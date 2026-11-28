@@ -14,7 +14,7 @@ The **project baseline** is the set of guardrails every repo Andy manages gets: 
 | Command                                                                                 | Does                                                                                                                                                 |
 | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `npx -y github:albernhagen/andy-intelligence#v1.2.0 onboard [owner/repo] [--ref <ref>]` | `files`, then `apply` (new or up-to-date repo) or the steps after the PR (existing repo); prints what's next                                         |
-| `… files <owner/repo> --ref <ref>`                                                      | Clones the repo, writes the files, runs `pnpm install` (lockfile + hooks). Empty repo: pushes to `main`. Otherwise: opens a PR from `baseline/<sha>` |
+| `… files <owner/repo> [--ref <ref>]`                                                    | Clones the repo, writes the files, runs `pnpm install` (lockfile + hooks). Empty repo: pushes to `main`. Otherwise: opens a PR from `baseline/<sha>` |
 | `… apply <owner/repo> [--dry-run]`                                                      | Sets repo, security, Actions, labels and `protect-main` ruleset (without `github/source-only.json` checks); `--dry-run` only prints the diff         |
 | `… check <owner/repo> [--only repo,security,actions,labels,ruleset,tags,files]`         | Prints drift; exit 1 on drift, 2 on error                                                                                                            |
 | `… finish <owner/repo> --ref <sha> --branch baseline/<sha7>`                            | Adds the workflows and agent settings the App's baseline PR left out to that PR's branch; missing ones only (AI-113)                                 |
@@ -162,7 +162,7 @@ npx -y github:albernhagen/andy-intelligence#v1.2.0 files albernhagen/<name> --re
 `files`, `onboard` and `finish` take `--deploy-kind none|cloud-run`; without it they use what the repo's `.andy/baseline.json` records, else `none`. `cloud-run` adds `deploy.yml` and `release.yml`; `check` reads the kind from the record. `files` and `onboard` also take `--environments prod-only|dev-and-prod` (default `prod-only`): `cloud-run` seeds the template Terraform root for it in `infra/`, plus `.terraform-version` (AI-109: M6.22; seed files, never overwritten). The App's baseline PR does the same from the project's settings. After setting the project to `cloud-run` (Settings or MCP `set_deploy_kind`), once per repo:
 
 ```sh
-npx -y github:albernhagen/andy-intelligence#v1.2.0 files albernhagen/<name> --ref origin/main --deploy-kind cloud-run --environments prod-only
+npx -y github:albernhagen/andy-intelligence#v1.2.0 files albernhagen/<name> --deploy-kind cloud-run --environments prod-only
 ```
 
 Then apply `infra/` and set its repo variables (`project-env.md`): until they are, every push to `main` fails `deploy.yml` at its first step, naming what is missing. Back to `none` leaves both workflows in the repo: delete them by hand. `check` renders from the recorded kind, so it can't see a setting changed since; the App's baseline PR report flags that mismatch on `.andy/baseline.json` with the command to run.
