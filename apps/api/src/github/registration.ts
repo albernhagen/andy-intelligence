@@ -92,7 +92,7 @@ export class BaselineProposer {
           `One registration opens at most ${MAX_BASELINE_REPOS} baseline PRs. Onboard the rest:`,
           "",
           "```bash",
-          ...rest.map((r) => `${BASELINE_CLI} onboard ${r} --ref origin/main`),
+          ...rest.map((r) => `${BASELINE_CLI} onboard ${r}`),
           "```",
         ].join("\n"),
       );
@@ -120,7 +120,7 @@ export class BaselineProposer {
         `The App didn't finish the baseline PR in ${repo} within ${this.deadlineMs / 1000} s. Look for a \`baseline/\` branch or PR there; if there is none:`,
         "",
         "```bash",
-        `${BASELINE_CLI} onboard ${repo} --ref origin/main${deployFlags(project)}`,
+        `${BASELINE_CLI} onboard ${repo}${deployFlags(project)}`,
         "```",
       ].join("\n"),
     );

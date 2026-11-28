@@ -104,6 +104,23 @@ describe("GitHub API reads", () => {
   });
 });
 
+describe("npx package (R-AI-409)", () => {
+  const pkg = JSON.parse(read("package.json"));
+
+  it("GivenRootPackage_WhenInstalledByNpx_ThenNoInstallHookButTheGuardedPostinstall", () => {
+    for (const hook of ["preinstall", "install", "prepare", "prepack", "postpack"])
+      expect(pkg.scripts[hook]).toBeUndefined();
+    expect(pkg.scripts.postinstall).toBe("node scripts/postinstall.mjs");
+    expect(read("scripts/postinstall.mjs")).toMatch(/pnpm-workspace\.yaml/);
+  });
+
+  it("GivenPackageFiles_WhenPacked_ThenOnlyTheCliShipsAndNotTheWorkspace", () => {
+    expect(pkg.bin).toEqual({ "andy-baseline": "platform/baseline/baseline.mjs" });
+    for (const f of pkg.files)
+      expect(f).toMatch(/^(platform\/baseline\/|scripts\/(git-env|postinstall)\.mjs$)/);
+  });
+});
+
 describe("repoOfRemote", () => {
   it("GivenHttpsOrSshRemote_WhenParsed_ThenOwnerRepo", () => {
     expect(repoOfRemote("https://github.com/albernhagen/medi.git\n")).toBe("albernhagen/medi");
