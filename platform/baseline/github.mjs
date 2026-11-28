@@ -170,31 +170,35 @@ async function findRuleset(gh, repo, name) {
   return list.find((r) => r.name === name) ?? null;
 }
 
-const rulesetSection = {
-  name: "ruleset",
+/** A ruleset section: matches the live ruleset by name, writes it whole. */
+const rulesetSectionFor = (name) => ({
+  name,
   async read(gh, repo, want) {
     const found = await findRuleset(gh, repo, want.name);
     if (!found) return null;
-    return normalizeRuleset(ok(await gh("GET", `repos/${repo}/rulesets/${found.id}`), "ruleset"));
+    return normalizeRuleset(ok(await gh("GET", `repos/${repo}/rulesets/${found.id}`), name));
   },
   async write(gh, repo, want) {
     const found = await findRuleset(gh, repo, want.name);
-    if (found) ok(await gh("PUT", `repos/${repo}/rulesets/${found.id}`, want), "ruleset");
-    else ok(await gh("POST", `repos/${repo}/rulesets`, want), "ruleset");
+    if (found) ok(await gh("PUT", `repos/${repo}/rulesets/${found.id}`, want), name);
+    else ok(await gh("POST", `repos/${repo}/rulesets`, want), name);
   },
-};
+});
 
 export const SECTIONS = [
   repoSection,
   securitySection,
   actionsSection,
   labelsSection,
-  rulesetSection,
+  rulesetSectionFor("ruleset"),
+  rulesetSectionFor("tags"),
 ];
 
 /** Desired value for a section, from the parsed github/*.json files. */
 export function desiredFor(name, config) {
-  return name === "ruleset" ? normalizeRuleset(config.ruleset) : config[name];
+  if (name === "ruleset") return normalizeRuleset(config.ruleset);
+  if (name === "tags") return normalizeRuleset(config.tags);
+  return config[name];
 }
 
 /**
@@ -243,6 +247,7 @@ export function parseConfig(read) {
     actions: json("actions.json"),
     labels: json("labels.json"),
     ruleset: json("ruleset-main.json"),
+    tags: json("ruleset-tags.json"),
     sourceOnlyChecks: json("source-only.json").required_status_checks,
   };
 }
@@ -254,6 +259,7 @@ export const CONFIG_FILES = [
   "actions.json",
   "labels.json",
   "ruleset-main.json",
+  "ruleset-tags.json",
   "source-only.json",
 ];
 

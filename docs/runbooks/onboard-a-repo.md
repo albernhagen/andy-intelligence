@@ -16,7 +16,7 @@ The **project baseline** is the set of guardrails every repo Andy manages gets: 
 | `npx -y github:albernhagen/andy-intelligence#v1.2.0 onboard [owner/repo] [--ref <ref>]` | `files`, then `apply` (new or up-to-date repo) or the steps after the PR (existing repo); prints what's next                                         |
 | `… files <owner/repo> --ref <ref>`                                                      | Clones the repo, writes the files, runs `pnpm install` (lockfile + hooks). Empty repo: pushes to `main`. Otherwise: opens a PR from `baseline/<sha>` |
 | `… apply <owner/repo> [--dry-run]`                                                      | Sets repo, security, Actions, labels and `protect-main` ruleset (without `github/source-only.json` checks); `--dry-run` only prints the diff         |
-| `… check <owner/repo> [--only repo,security,actions,labels,ruleset,files]`              | Prints drift; exit 1 on drift, 2 on error                                                                                                            |
+| `… check <owner/repo> [--only repo,security,actions,labels,ruleset,tags,files]`         | Prints drift; exit 1 on drift, 2 on error                                                                                                            |
 | `… finish <owner/repo> --ref <sha> --branch baseline/<sha7>`                            | Adds the workflows and agent settings the App's baseline PR left out to that PR's branch; missing ones only (AI-113)                                 |
 
 Before you start: `gh auth status` shows you logged in; Node 22+; `pnpm` (or `npx` falls back to pnpm 10.28.0). The baseline commit uses your git identity where you run it: if your global `user.email` is private, run from a folder whose git config sets your noreply address (GitHub rejects the push otherwise).
@@ -43,7 +43,7 @@ npx -y github:albernhagen/andy-intelligence#$SHA apply albernhagen/andy-intellig
 npx -y github:albernhagen/andy-intelligence#$SHA check albernhagen/andy-intelligence    # all ok; files: skipped (source repo)
 ```
 
-Then tag the baseline version that repos will pin. Every command runs the CLI pinned to a tag (`BASELINE_CLI` in `platform/baseline/files.mjs` and `packages/domain/src/onboarding.ts`, R-AI-409): for a new tag, bump both in a PR, merge, then tag that merge commit:
+Then tag the baseline version that repos will pin. Every command runs the CLI pinned to a tag (`BASELINE_CLI` in `platform/baseline/files.mjs` and `packages/domain/src/onboarding.ts`, R-AI-409): for a new tag, bump both in a PR, merge, then tag that merge commit. The `apply` above sets `protect-release-tags` (`tags` section), so only an admin (Andy) can push the tag; check it says `tags: ok` first:
 
 ```sh
 git tag v1.2.0 origin/main && git push origin v1.2.0

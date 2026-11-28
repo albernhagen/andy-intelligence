@@ -27,7 +27,15 @@ function sourceFiles(): Map<string, string> {
   for (const key of ["managed", "lines", "seed", "starter"]) {
     for (const f of manifest[key] as { from: string }[]) files.set(f.from, read(f.from));
   }
-  for (const f of ["repo", "security", "actions", "labels", "ruleset-main", "source-only"]) {
+  for (const f of [
+    "repo",
+    "security",
+    "actions",
+    "labels",
+    "ruleset-main",
+    "ruleset-tags",
+    "source-only",
+  ]) {
     const p = `platform/baseline/github/${f}.json`;
     files.set(p, read(p));
   }

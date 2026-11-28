@@ -71,14 +71,18 @@ function compliant() {
       [`repos/${REPO}/labels/no-auto-sync`]: { status: 200, data: config.labels[2] },
       [`repos/${REPO}/rulesets?includes_parents=false`]: {
         status: 200,
-        data: [{ id: 7, name: "protect-main" }],
+        data: [
+          { id: 7, name: "protect-main" },
+          { id: 8, name: "protect-release-tags" },
+        ],
       },
       [`repos/${REPO}/rulesets/7`]: { status: 200, data: ruleset },
+      [`repos/${REPO}/rulesets/8`]: { status: 200, data: { id: 8, ...config.tags } },
     },
   };
 }
 
-const ALL = ["repo", "security", "actions", "labels", "ruleset"];
+const ALL = ["repo", "security", "actions", "labels", "ruleset", "tags"];
 
 describe("diffValues", () => {
   it("GivenExtraLiveFields_WhenDiffed_ThenIgnored", () => {
@@ -229,6 +233,29 @@ describe("applySections", () => {
       `POST repos/${REPO}/rulesets`,
     ]);
     expect(writes[0].body.name).toBe("review-accepted");
+  });
+
+  it("GivenNoTagRuleset_WhenApplied_ThenOnlyAdminsMayCreateMoveOrDeleteVTags", async () => {
+    const state = compliant();
+    state.routes[`repos/${REPO}/rulesets?includes_parents=false`] = {
+      status: 200,
+      data: [{ id: 7, name: "protect-main" }],
+    };
+    const { gh, writes } = fakeGitHub(state);
+    await applySections(gh, REPO, config, ["ruleset", "tags"]);
+    expect(writes.map((w) => `${w.method} ${w.path}`)).toEqual([`POST repos/${REPO}/rulesets`]);
+    const body = writes[0].body;
+    expect(body).toMatchObject({ target: "tag", enforcement: "active" });
+    expect(body.conditions.ref_name.include).toEqual(["refs/tags/v*"]);
+    expect(body.rules.map((r) => r.type).sort()).toEqual([
+      "creation",
+      "deletion",
+      "non_fast_forward",
+      "update",
+    ]);
+    expect(body.bypass_actors).toEqual([
+      { actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "always" },
+    ]);
   });
 
   it("GivenAlertsOffAndFixesOff_WhenApplied_ThenAlertsEnabledFirst", async () => {
