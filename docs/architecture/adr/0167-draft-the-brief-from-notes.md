@@ -14,14 +14,14 @@ The brief step (ADR-0053, AI-373) asks for short answers. For many projects Andy
 
 ## Decision Outcome
 
-| Topic  | Decision                                                                                                                                                                                                                               |
-| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Task   | A project-level agent task, `draft-brief` (`platform/procedures/draft-brief.md`), started by the owner (`POST …/brief/draft/agent-task`, MCP `start_draft_brief`). Strong tier, 60 turns, 45 minutes, one in flight, no retry.         |
-| Input  | Andy's notes (≤ 60,000 characters), optional feedback (≤ 4,000) with the stored draft for a redraft. Untrusted data in the prompt, JSON-escaped with `<` escaped.                                                                      |
-| Tools  | Read, Glob, Grep, and `WebFetch(domain:<host>)` for each host of an `http(s)` link in the notes: at most 20, public DNS names only (no IPs, ports, user info or private suffixes). No host: WebFetch denied. No Bash, WebSearch, Task. |
-| Hosts  | Taken from the notes when the task starts, kept on the run (`fetchHosts`), served in its context, checked again by the executor's context job and by `executor-profile.mjs`.                                                           |
-| Result | `BriefDraftOutput`: every brief answer (empty when unsettled), a research summary (≤ 20,000 characters), sources, questions. Stored on the project as `briefDraft`; a failing result fails the run.                                    |
-| Use    | The brief form fills from the draft when Andy chooses; he edits and proposes as before. The brief PR also adds `docs/product/research.md` from the draft. Nothing merges without Andy.                                                 |
+| Topic  | Decision                                                                                                                                                                                                                                           |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Task   | A project-level agent task, `draft-brief` (`platform/procedures/draft-brief.md`), started by the owner (`POST …/brief/draft/agent-task`, MCP `start_draft_brief`). Strong tier, 60 turns, 45 minutes, one in flight, no retry.                     |
+| Input  | Andy's notes (≤ 60,000 characters), optional feedback (≤ 4,000) with the stored draft for a redraft. Untrusted data in the prompt, JSON-escaped with `<` escaped; over the run's prompt cap, a redraft drops the old research, then it is refused. |
+| Tools  | Read, Glob, Grep, and `WebFetch(domain:<host>)` for each host of an `http(s)` link in the notes: at most 20, public DNS names only (no IPs, ports, user info or private suffixes). No host: WebFetch denied. No Bash, WebSearch, Task.             |
+| Hosts  | Taken from the notes when the task starts, kept on the run (`fetchHosts`), served in its context, checked again by the executor's context job and by `executor-profile.mjs`.                                                                       |
+| Result | `BriefDraftOutput`: every brief answer (empty when unsettled), a research summary (≤ 20,000 characters), sources, questions. Stored on the project as `briefDraft` until a brief PR is opened with it; a failing result fails the run.             |
+| Use    | The brief form fills from the draft when Andy chooses; he edits and proposes as before. The brief PR also adds `docs/product/research.md` from the draft. Nothing merges without Andy.                                                             |
 
 ### Consequences
 

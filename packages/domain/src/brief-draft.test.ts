@@ -150,6 +150,34 @@ describe("draft-brief agent task", () => {
     ).rejects.toThrow();
   });
 
+  it("GivenNotesThatEscapePastThePromptCap_WhenStarted_ThenRefusedAsTooLongAndNoRunStarts", async () => {
+    const notes = "<".repeat(60_000);
+    await expect(
+      service.requestProjectTask(project.id, "draft-brief", { notes }, OWNER),
+    ).rejects.toMatchObject({ code: "brief_too_long" });
+    expect(await runs.listActive(project.id)).toEqual([]);
+  });
+
+  it("GivenAFullSizePreviousDraft_WhenRedrafted_ThenItsResearchIsDroppedToFitTheCap", async () => {
+    await tracker.updateProject(project.id, {
+      briefDraft: {
+        runId: "run-0",
+        draftedAt: NOW.toISOString(),
+        output: { ...output, research: "<\n".repeat(10_000) },
+      },
+    });
+    const notes = "x".repeat(55_000);
+    const run = await service.requestProjectTask(
+      project.id,
+      "draft-brief",
+      { notes, feedback: "Shorter goals" },
+      OWNER,
+    );
+    expect(run.prompt!.length).toBeLessThanOrEqual(100_000);
+    expect(run.prompt).toContain("omitted to fit");
+    expect(run.prompt).toContain("Shorter goals");
+  });
+
   it("GivenFeedbackButNoDraft_WhenStarted_ThenItIsRefused", async () => {
     await expect(
       service.requestProjectTask(project.id, "draft-brief", { notes: "x", feedback: "y" }, OWNER),
@@ -197,6 +225,7 @@ describe("draft-brief agent task", () => {
     const result = await brief.submit(project.id, answers, OWNER);
 
     expect(result.status).toBe("opened");
+    expect(await brief.draft(project.id, OWNER)).toBeNull();
     const [proposal] = host.proposals;
     expect(proposal!.proposal.path).toBe(BRIEF_PATH);
     expect(proposal!.proposal.extraFiles).toEqual([

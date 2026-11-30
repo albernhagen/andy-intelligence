@@ -1,5 +1,6 @@
 import {
   BriefDraftOutput,
+  RUN_PROMPT_MAX,
   IdeateSubmission,
   ProjectPlanProposal,
   type Project,
@@ -42,6 +43,9 @@ export const PROJECT_TASK_LIMITS: Record<
   // AI-412: reads the notes, the repo and up to 20 hosts' pages; more turns than ideate.
   "draft-brief": { maxTurns: 60, timeoutMinutes: 45 },
 };
+
+/** Stands in for a previous draft's research when the redraft prompt would pass its cap. */
+export const RESEARCH_OMITTED = "(omitted to fit: write the research summary again)";
 
 /** A draft-brief task's input (AI-412): Andy's notes, and feedback when it redrafts. */
 export interface BriefDraftInput {
@@ -92,25 +96,41 @@ export function projectTaskPrompt(
   if (step === "draft-brief") {
     // AI-412: the hosts are the trusted part (checked, from the notes); the rest is data.
     const hosts = draft?.fetchHosts.length ? draft.fetchHosts.join(", ") : "none";
-    const previous =
-      draft?.feedback && project.briefDraft
-        ? [
-            "<previous-draft>",
-            escape(JSON.stringify(project.briefDraft.output)),
-            "</previous-draft>",
-            "<feedback>",
-            escape(draft.feedback),
-            "</feedback>",
-          ]
-        : [];
-    return [
-      ...head,
-      `Hosts you may fetch: ${hosts}`,
-      "<notes>",
-      escape(draft?.notes ?? ""),
-      "</notes>",
-      ...previous,
-    ].join("\n");
+    const build = (withResearch: boolean) => {
+      const prior = project.briefDraft?.output;
+      const previous =
+        draft?.feedback && prior
+          ? [
+              "<previous-draft>",
+              escape(
+                JSON.stringify(
+                  withResearch ? prior : { ...prior, research: RESEARCH_OMITTED, sources: [] },
+                ),
+              ),
+              "</previous-draft>",
+              "<feedback>",
+              escape(draft.feedback),
+              "</feedback>",
+            ]
+          : [];
+      return [
+        ...head,
+        `Hosts you may fetch: ${hosts}`,
+        "<notes>",
+        escape(draft?.notes ?? ""),
+        "</notes>",
+        ...previous,
+      ].join("\n");
+    };
+    // Escaping can grow the text up to six-fold; a redraft drops the old research first.
+    const prompt = build(true).length <= RUN_PROMPT_MAX ? build(true) : build(false);
+    if (prompt.length > RUN_PROMPT_MAX) {
+      throw new DomainError(
+        "brief_too_long",
+        `the notes are too long once escaped (${prompt.length} of ${RUN_PROMPT_MAX} characters): shorten them`,
+      );
+    }
+    return prompt;
   }
   const rejected =
     project.projectPlan?.status === "rejected" && project.projectPlan.reason

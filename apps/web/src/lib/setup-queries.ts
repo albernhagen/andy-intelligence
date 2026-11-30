@@ -122,7 +122,11 @@ export function useSubmitBrief(projectId: string) {
           body: answers,
         }),
       ),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["brief", projectId] }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["brief", projectId] });
+      // AI-412: an opened brief PR clears the stored draft.
+      await queryClient.invalidateQueries({ queryKey: ["brief-draft", projectId] });
+    },
   });
 }
 

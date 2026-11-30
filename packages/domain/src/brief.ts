@@ -226,6 +226,8 @@ export class BriefService {
       }),
     );
     this.statusCache.delete(projectId);
+    // AI-412: the draft has done its job once its brief and research are in a PR.
+    if (project.briefDraft) await this.tracker.updateProject(projectId, { briefDraft: null });
     return { status: "opened", pullRequest, revised: current !== null };
   }
 

@@ -76,7 +76,7 @@ export const BriefDraftTaskRequest = z.strictObject({
 });
 export type BriefDraftTaskRequest = z.infer<typeof BriefDraftTaskRequest>;
 
-/** The latest draft, stored on the project until the brief is submitted. */
+/** The latest draft, stored on the project until a brief PR is opened with it. */
 export const BriefDraft = z.object({
   output: BriefDraftOutput,
   runId: z.string().min(1),
