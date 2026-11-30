@@ -20,7 +20,7 @@ So agent tasks never go without a token. If neither the environment nor the repo
 | 4   | Projects page                                | Start one refine on a ticket. In the Actions run, the `agent` job shows environment `agent` and "Check the model credential" passes.                                                                                                                                                                            |
 | 5   | —                                            | **Keep the repo secret `CLAUDE_CODE_OAUTH_TOKEN`.** The review agents (`security-review.yml`, `adversarial-review.yml`, the system review and agent evals; managed repos get the first two from the baseline) run on PR branches. They can't use a `main`-only environment, so they still read the repo secret. |
 
-From a terminal instead of steps 1 to 3 (zsh-safe; the PUT must come first, or GitHub answers the branch-rule POST with a 404):
+From a terminal instead of steps 1 to 3 (zsh-safe; the PUT must come first, or GitHub answers the branch-rule POST with a 404). The PUT replaces the environment's protection rules: `agent` has no reviewers or wait timer by design (step 2), so nothing is lost.
 
 ```sh
 gh api --silent -X PUT repos/<owner>/<name>/environments/agent -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'

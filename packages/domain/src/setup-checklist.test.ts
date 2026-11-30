@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   BASELINE_FILES,
   NOT_YET_M6,
-  SHOW_M6_ITEMS,
   setupChecklist,
   type RepoFacts,
   type SetupItemKey,
@@ -47,8 +46,7 @@ describe("setupChecklist", () => {
   });
 
   it("GivenTheM6ItemsAreHidden_WhenTheRestIsDone_ThenTheyAreLeftOutAndTheListIsComplete", () => {
-    expect(SHOW_M6_ITEMS).toBe(false);
-    const list = setupChecklist({ ...budgeted, monthlyBudgetUsd: null }, allRead);
+    const list = setupChecklist({ ...budgeted, monthlyBudgetUsd: null }, allRead, false, false);
 
     expect(list.items.map((i) => i.key)).toEqual([
       "repo_connected",

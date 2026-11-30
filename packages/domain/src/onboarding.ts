@@ -111,7 +111,9 @@ const unknown = (label: string, detail: string): OnboardingCheck => ({
 /**
  * The `agent` environment, limited to `main` (runbook agent-environment.md). Two calls in order:
  * GitHub's branch-policy POST is a 404 until the environment's `custom_branch_policies` is true.
- * Brackets are quoted for zsh; `--silent` keeps gh from opening a pager.
+ * Brackets are quoted for zsh; `--silent` keeps gh from opening a pager. The PUT replaces the
+ * environment's protection rules; `agent` has none by design (a run must not wait for a reviewer
+ * or timer), so re-running it only resets what shouldn't be there.
  */
 const envCreate = (repo: string) =>
   `gh api --silent -X PUT repos/${repo}/environments/agent -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'`;
