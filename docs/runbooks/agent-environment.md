@@ -12,6 +12,8 @@ So agent tasks never go without a token. If neither the environment nor the repo
 
 ## Steps (per repo, about 5 minutes)
 
+A managed repo: `npx -y github:albernhagen/andy-intelligence#<tag> token <owner/repo>` does steps 1 to 3 (and `onboard` runs it; `onboard-a-repo.md` §3). By hand:
+
 | #   | Where                                        | Do                                                                                                                                                                                                                                                                                                              |
 | --- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1   | Repo → Settings → Environments               | Open `agent` (it exists once a run has named it), or **New environment** `agent`.                                                                                                                                                                                                                               |
