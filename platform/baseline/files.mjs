@@ -9,7 +9,7 @@ const LOCAL_ACTION = /^(\s*(?:-\s+)?uses:\s+)\.\/platform\/actions\/([\w-]+)[ \t
  * his admin `gh` login, so never unpinned `main` (R-AI-409). Cutting a new tag: bump this (and
  * `BASELINE_CLI` in packages/domain/src/onboarding.ts) in a PR, merge, then tag that commit.
  */
-export const BASELINE_CLI = "npx -y github:albernhagen/andy-intelligence#v1.2.0";
+export const BASELINE_CLI = "npx -y github:albernhagen/andy-intelligence#v1.3.0";
 
 export function pinActions(text, { source, sha, ref }) {
   return text.replace(

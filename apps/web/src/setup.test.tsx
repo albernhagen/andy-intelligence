@@ -290,7 +290,9 @@ describe("setup path", () => {
     await h.user.click(screen.getByRole("button", { name: /^Mark done/ }));
 
     expect(await screen.findByRole("heading", { name: "Reviewer token" })).toBeTruthy();
-    expect(screen.getByText(`gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo ${REPO}`)).toBeTruthy();
+    expect(
+      screen.getByText(`npx -y github:albernhagen/andy-intelligence#v1.3.0 token ${REPO}`),
+    ).toBeTruthy();
     const stored = (await h.tracker.getProject("trl"))?.setupMarks.reusable_workflows;
     expect(stored?.by).toBe("andy@example.com");
     await h.user.click(screen.getByRole("button", { name: /Allow reusable workflows/ }));
@@ -307,7 +309,7 @@ describe("setup path", () => {
     expect(within(card).getAllByText("Can't tell").length).toBeGreaterThan(0);
     expect(
       within(card).getByText(
-        `npx -y github:albernhagen/andy-intelligence#v1.2.0 apply ${REPO} --dry-run`,
+        `npx -y github:albernhagen/andy-intelligence#v1.3.0 apply ${REPO} --dry-run`,
       ),
     ).toBeTruthy();
 

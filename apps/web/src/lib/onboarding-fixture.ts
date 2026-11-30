@@ -7,7 +7,7 @@ import type { Onboarding, OnboardingStatus, OnboardingStepKey } from "@andy/cont
 
 const REPO = "albernhagen/widgets";
 const gh = (path: string) => `https://github.com/${REPO}${path}`;
-const cmd = (c: string) => `npx -y github:albernhagen/andy-intelligence#v1.2.0 ${c}`;
+const cmd = (c: string) => `npx -y github:albernhagen/andy-intelligence#v1.3.0 ${c}`;
 
 type Base = Omit<Onboarding["steps"][number], "status" | "marked" | "checks">;
 
@@ -16,10 +16,10 @@ const BASE: Record<OnboardingStepKey, Base> = {
     key: "repo_app",
     label: "Repo and GitHub App",
     instruction:
-      "Create the repo (a new, empty one: run onboard now), then install the GitHub App on it.",
+      "Create the repo if it's new, then run onboard: it sets both Claude tokens, writes the baseline (an existing repo gets a PR it waits on and asks to merge), applies the settings and checks them, which covers steps 2 to 7. Then install the GitHub App on the repo.",
     commands: [
-      { label: "Create the repo", text: `gh repo create ${REPO} --public` },
-      { label: "Onboard a new repo", text: cmd(`onboard ${REPO}`) },
+      { label: "Create the repo (a new one only)", text: `gh repo create ${REPO} --public` },
+      { label: "Onboard (new or existing repo)", text: cmd(`onboard ${REPO}`) },
     ],
     link: {
       label: "Install the GitHub App",
@@ -31,7 +31,7 @@ const BASE: Record<OnboardingStepKey, Base> = {
     key: "baseline_pr",
     label: "Finish the baseline PR",
     instruction:
-      "Run the baseline PR's finish command (its description has the line with the sha), review, merge.",
+      "Ran onboard? It opened and merged the baseline PR: nothing to do. Else, on the App's baseline PR: run its finish command (the description has the line with the sha), review, merge.",
     commands: [
       {
         label: "Add what the App left out",
@@ -44,7 +44,8 @@ const BASE: Record<OnboardingStepKey, Base> = {
   repo_settings: {
     key: "repo_settings",
     label: "Apply the repo settings",
-    instruction: "After the baseline PR merges: preview, apply, then check the repo settings.",
+    instruction:
+      "Ran onboard? It applied and checked these after the merge. Else, after the baseline PR merges: preview, apply, then check.",
     commands: [
       { label: "Preview", text: cmd(`apply ${REPO} --dry-run`) },
       { label: "Apply", text: cmd(`apply ${REPO}`) },
@@ -65,8 +66,8 @@ const BASE: Record<OnboardingStepKey, Base> = {
     key: "reusable_workflows",
     label: "Allow reusable workflows",
     instruction:
-      "Actions → General: Allow all actions and reusable workflows; Workflow permissions: Read repository contents.",
-    commands: [],
+      "Apply sets this (Actions → General: all actions and reusable workflows allowed, workflows read-only), so once onboard or apply has run, mark it done.",
+    commands: [{ label: "Apply (if it hasn't run)", text: cmd(`apply ${REPO}`) }],
     link: { label: "Open Actions settings", url: gh("/settings/actions") },
     how: "hand",
   },
@@ -74,14 +75,8 @@ const BASE: Record<OnboardingStepKey, Base> = {
     key: "reviewer_token",
     label: "Reviewer token",
     instruction:
-      "Add a Claude token as repo secret CLAUDE_CODE_OAUTH_TOKEN; the review agents read it. Never paste it into chat.",
-    commands: [
-      { label: "Make a token", text: "claude setup-token" },
-      {
-        label: "Store it as a repo secret",
-        text: `gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo ${REPO}`,
-      },
-    ],
+      "Repo secret CLAUDE_CODE_OAUTH_TOKEN, which the review agents read. Onboard set it; to set it alone, run token: it reads $CLAUDE_CODE_OAUTH_TOKEN or your Keychain, else runs claude setup-token and asks for the token in a hidden prompt. Never paste it into chat.",
+    commands: [{ label: "Set the token secrets", text: cmd(`token ${REPO}`) }],
     link: { label: "Open Actions secrets", url: gh("/settings/secrets/actions") },
     how: "hand",
   },
@@ -89,8 +84,8 @@ const BASE: Record<OnboardingStepKey, Base> = {
     key: "agent_environment",
     label: "Agent environment",
     instruction:
-      "Environment agent, deployment branch main only, with its own CLAUDE_CODE_OAUTH_TOKEN (a new token).",
-    commands: [{ label: "Make a token", text: "claude setup-token" }],
+      "Environment agent, deployment branches main only, with its own CLAUDE_CODE_OAUTH_TOKEN: agent runs read it there, so a PR branch can't. Onboard set it up; alone, token creates the environment, allows main only and stores the token.",
+    commands: [{ label: "Set up the environment and its token", text: cmd(`token ${REPO}`) }],
     link: { label: "Open environments", url: gh("/settings/environments") },
     how: "both",
   },

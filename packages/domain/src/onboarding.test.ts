@@ -102,9 +102,9 @@ describe("onboarding", () => {
 
     expect(commands).toContain(`gh repo create ${REPO} --public`);
     expect(commands).toContain(
-      `npx -y github:albernhagen/andy-intelligence#v1.2.0 apply ${REPO} --dry-run`,
+      `npx -y github:albernhagen/andy-intelligence#v1.3.0 apply ${REPO} --dry-run`,
     );
-    expect(commands).toContain(`gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo ${REPO}`);
+    expect(commands).toContain(`npx -y github:albernhagen/andy-intelligence#v1.3.0 token ${REPO}`);
     expect(commands.filter((c) => c.includes("<owner>"))).toEqual([]);
   });
 
