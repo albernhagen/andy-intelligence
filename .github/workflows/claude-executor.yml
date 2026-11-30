@@ -199,7 +199,7 @@ jobs:
               # above, at most 20); none: no WebFetch at all. No Bash or WebSearch.
               read_only=true
               fetch_hosts=$(jq -r '(.fetchHosts // []) | join(",")' "$body")
-              # No regex repeat count: macOS bash 3.2 caps them at 255 (the tests run this on a Mac too).
+              # Length checked apart: macOS bash 3.2 regex caps {m,n} at 255, so {0,5100} never matches.
               [[ "$fetch_hosts" =~ ^[a-z0-9.,-]*$ && ${#fetch_hosts} -le 5100 ]] || fail "unexpected fetch hosts"
               if [ -n "$fetch_hosts" ]; then
                 fetch_allow=$(jq -r '(.fetchHosts // []) | map(",WebFetch(domain:\(.))") | join("")' "$body")
