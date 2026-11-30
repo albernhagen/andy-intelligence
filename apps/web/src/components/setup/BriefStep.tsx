@@ -7,16 +7,22 @@ import { toast } from "@/components/ui/toast";
 import {
   BRIEF_PAGES,
   draftFrom,
+  fromAgentDraft,
   loadDraft,
+  loadDraftRun,
+  loadNotes,
   loadOpenedBrief,
   missingOn,
   saveDraft,
+  saveDraftRun,
+  saveNotes,
   saveOpenedBrief,
   toAnswers,
   type BriefDraft,
   type OpenedBrief,
 } from "@/lib/brief-draft";
-import { useSubmitBrief } from "@/lib/setup-queries";
+import { useBriefDraft, useSubmitBrief } from "@/lib/setup-queries";
+import { NotesPage } from "./BriefNotes";
 import { MainButton, StepCard } from "./StepCard";
 
 /**
@@ -37,11 +43,20 @@ export function BriefStep({
   onDone: () => void;
 }) {
   const [draft, setDraft] = useState<BriefDraft>(() => loadDraft(projectId) ?? draftFrom(prefill));
-  const [page, setPage] = useState(0);
+  /** -1: the notes page (AI-412); 0 to 3: the form's pages. */
+  // A form already started opens on the form; a new one on the notes page.
+  const [page, setPage] = useState(() =>
+    Object.values(loadDraft(projectId) ?? {}).some((v) => v.trim() !== "") ? 0 : -1,
+  );
+  const [notes, setNotes] = useState(() => loadNotes(projectId));
+  const [draftRun, setDraftRun] = useState<string | null>(() => loadDraftRun(projectId));
+  const agentDraft = useBriefDraft(projectId, draftRun !== null);
   const [opened, setOpened] = useState<OpenedBrief | null>(() => loadOpenedBrief(projectId));
   const [editing, setEditing] = useState(false);
   const submit = useSubmitBrief(projectId);
   useEffect(() => saveDraft(projectId, draft), [projectId, draft]);
+  useEffect(() => saveNotes(projectId, notes), [projectId, notes]);
+  useEffect(() => saveDraftRun(projectId, draftRun), [projectId, draftRun]);
 
   if (opened && !editing)
     return (
@@ -52,7 +67,14 @@ export function BriefStep({
         hint="The plan step reads the brief from the default branch, so it starts once this PR merges."
         actions={
           <>
-            <Button variant="outline" className="h-11 sm:h-9" onClick={() => setEditing(true)}>
+            <Button
+              variant="outline"
+              className="h-11 sm:h-9"
+              onClick={() => {
+                setEditing(true);
+                setPage(0);
+              }}
+            >
               Edit the brief
             </Button>
             <Button asChild className="h-11 sm:h-9">
@@ -68,6 +90,25 @@ export function BriefStep({
           step ticks itself off when the brief is on the default branch.
         </p>
       </StepCard>
+    );
+
+  if (page === -1)
+    return (
+      <NotesPage
+        projectId={projectId}
+        notes={notes}
+        onNotes={setNotes}
+        draftRun={draftRun}
+        onDraftRun={setDraftRun}
+        agentDraft={agentDraft.data?.draft ?? null}
+        agentDraftError={agentDraft.error}
+        onUse={(answers) => {
+          setDraft((d) => fromAgentDraft(d, answers));
+          setPage(0);
+        }}
+        onSkip={() => setPage(0)}
+        onDone={onDone}
+      />
     );
 
   const current = BRIEF_PAGES[page]!;
@@ -100,21 +141,19 @@ export function BriefStep({
   return (
     <StepCard
       step="brief"
-      meta={`page ${page + 1} of ${BRIEF_PAGES.length} · about 3 minutes`}
+      meta={`page ${page + 2} of ${BRIEF_PAGES.length + 1} · about 3 minutes`}
       title={current.title}
       onSubmit={missing.length === 0 && !submit.isPending ? next : undefined}
-      hint="Saved as you type. The plan step reads this brief once its PR merges."
+      hint={
+        agentDraft.data?.draft
+          ? "Saved as you type. The PR also adds the draft's research summary as docs/product/research.md."
+          : "Saved as you type. The plan step reads this brief once its PR merges."
+      }
       actions={
         <>
-          {page > 0 ? (
-            <Button variant="outline" className="h-11 sm:h-9" onClick={() => setPage(page - 1)}>
-              Back
-            </Button>
-          ) : (
-            <Button variant="outline" className="h-11 sm:h-9" onClick={onDone}>
-              Save and finish later
-            </Button>
-          )}
+          <Button variant="outline" className="h-11 sm:h-9" onClick={() => setPage(page - 1)}>
+            Back
+          </Button>
           <MainButton onClick={next} disabled={missing.length > 0 || submit.isPending}>
             {last ? "Propose the brief" : "Next"}
           </MainButton>

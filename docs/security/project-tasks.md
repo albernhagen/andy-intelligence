@@ -1,6 +1,6 @@
 # Threat model: Project agent tasks
 
-`plan-project` and `ideate` as agent tasks (AI-134), and `plan-epic` (AI-383, ADR-0155). Index: [threat-model.md](threat-model.md); risks: [R-AI-134](risks/R-AI-134.md), [R-AI-383](risks/R-AI-383.md). A project agent task is a run with no ticket: it reads the project's repo and returns the procedure's result (`platform/procedures/plan-project.md`, `ideate.md`); the control plane stores it.
+`plan-project` and `ideate` as agent tasks (AI-134), `plan-epic` (AI-383, ADR-0155) and `draft-brief` (AI-412, ADR-0167). Index: [threat-model.md](threat-model.md); risks: [R-AI-134](risks/R-AI-134.md), [R-AI-383](risks/R-AI-383.md), [R-AI-412](risks/R-AI-412.md). A project agent task is a run with no ticket: it reads the project's repo and returns the procedure's result (`platform/procedures/plan-project.md`, `ideate.md`); the control plane stores it.
 
 ## Entry points
 
@@ -14,6 +14,9 @@
 | `POST …/tickets/:id/breakdown`, MCP `submit_epic_breakdown`                                     | Owner (`start_run`)       | Stores a hand-drafted breakdown as the proposal                                                 |
 | `POST …/tickets/:id/breakdown/decision`, MCP `approve_epic_breakdown` / `reject_epic_breakdown` | Owner (`decide_plan`)     | Creates the drafted tickets in Ideas, or records the send-back note                             |
 | `/runs/:id/report` of a plan-epic task                                                          | Its own executor run only | Stores the breakdown as `agent:<runId>`, only for the epic the run is on (`requireOwnEpicTask`) |
+| `POST …/brief/draft/agent-task` `{notes, feedback?}`, MCP `start_draft_brief`                   | Owner (`start_run`)       | Starts a draft-brief task; the notes' link hosts (≤ 20) are kept on the run as `fetchHosts`     |
+| `GET …/brief/draft`, MCP `brief_draft`                                                          | Owner (`submit_brief`)    | Reads the stored draft                                                                          |
+| `/runs/:id/report` of a draft-brief task                                                        | Its own executor run only | Stores the draft on the project as `agent:<runId>` (`requireOwnAgentTask`)                      |
 
 ## Trust boundaries
 
@@ -24,6 +27,8 @@
 
 - **plan-epic (AI-383).** It is read-only like the others, and listed in the workflow and the profile. The epic's text, its milestone's case, its children's titles and Andy's send-back note enter the prompt in one `<epic-data>` block, JSON-escaped with `<` escaped. The result passes `EpicBreakdownProposal`: every field is capped, there are at most 12 tickets, never an epic, and no blocker cycle. It stays a proposal until Andy approves it, and approval only creates tickets in Ideas. Nothing builds, and refine doesn't start until Andy moves them.
 
+- **draft-brief (AI-412, ADR-0167): the one project task that reaches the web.** Read-only, plus `WebFetch(domain:<host>)` for the hosts of links in Andy's notes only: at most 20 public DNS names (no IP, port, user info or private suffix), taken when the task starts and checked again by the executor's context job and `executor-profile.mjs`. No host: WebFetch is denied. Notes, fetched pages and the previous draft are untrusted data. The result passes `BriefDraftOutput` and is stored only as a draft; the brief and its research file reach the repo only through the brief PR Andy merges.
+
 ## Caps (ADR-0028)
 
-One task of each step per project in flight; the project's dial and the global cap count them; the oldest wins a race. Strong tier, at most 50 (plan-project) or 40 (ideate) turns and a 45-minute deadline; never retried automatically. plan-epic: one per epic in flight, 3 dispatched per epic in all, 12 tickets per proposal, 40 turns, 45 minutes, never retried.
+One task of each step per project in flight; the project's dial and the global cap count them; the oldest wins a race. Strong tier, at most 50 (plan-project) or 40 (ideate) turns and a 45-minute deadline; never retried automatically. plan-epic: one per epic in flight, 3 dispatched per epic in all, 12 tickets per proposal, 40 turns, 45 minutes, never retried. draft-brief: one per project in flight, 60 turns, 45 minutes, 20 fetchable hosts, notes ≤ 60,000 characters, never retried.

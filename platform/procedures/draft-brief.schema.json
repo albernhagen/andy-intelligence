@@ -1,0 +1,143 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["answers", "research", "sources", "questions"],
+  "properties": {
+    "answers": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "idea",
+        "problem",
+        "users",
+        "business",
+        "vision",
+        "goals",
+        "nonGoals",
+        "stack",
+        "cloud",
+        "environments",
+        "constraints",
+        "qualityBar",
+        "design",
+        "openQuestions"
+      ],
+      "description": "One answer per brief question (draft-brief.md). Empty when the notes and sources do not settle it.",
+      "properties": {
+        "idea": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "problem": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "users": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "business": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "vision": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "goals": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "nonGoals": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "stack": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "cloud": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "environments": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "constraints": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "qualityBar": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "design": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "openQuestions": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        }
+      }
+    },
+    "research": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 20000,
+      "description": "Markdown, at most 2,500 words: everything useful the brief caps leave out, grouped by topic, each fact with its source."
+    },
+    "sources": {
+      "type": "array",
+      "maxItems": 30,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ref", "read", "note"],
+        "properties": {
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "A link from the notes, a repo path, or \"notes\"."
+          },
+          "read": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "What it gave the brief, or why it could not be read."
+          }
+        }
+      }
+    },
+    "questions": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500
+      },
+      "description": "What only Andy can decide; one sentence each, ending in ?"
+    }
+  }
+}

@@ -55,6 +55,7 @@ export type HarnessKey = z.infer<typeof HarnessKey>;
  * ticket. The executor runs only the read-only steps it lists, build and sync, and refuses others.
  * `summarize` (AI-323, ADR-0137) writes the digest summary; its runs have no ticket either.
  * `plan-epic` (AI-383, ADR-0155) drafts an epic's child tickets; its runs are on the epic.
+ * `draft-brief` (AI-412, ADR-0167) is project-level: it drafts the brief from Andy's notes.
  */
 export const RunStep = z.enum([
   "refine",
@@ -68,6 +69,7 @@ export const RunStep = z.enum([
   "ideate",
   "plan-epic",
   "summarize",
+  "draft-brief",
 ]);
 export type RunStep = z.infer<typeof RunStep>;
 

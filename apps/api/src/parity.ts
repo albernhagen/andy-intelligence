@@ -86,6 +86,11 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["brief_status"],
   },
   {
+    action: "Project brief: draft it from notes, read the draft (AI-412)",
+    routes: [`POST ${P}/brief/draft/agent-task`, `GET ${P}/brief/draft`],
+    tools: ["start_draft_brief", "brief_draft"],
+  },
+  {
     action: "Ticket: create, list, read, edit, parent, comment, ask a question",
     routes: [
       `POST ${P}/tickets`,

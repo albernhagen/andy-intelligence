@@ -55,7 +55,7 @@ const Providers = z.preprocess(
 
 /**
  * Steps added after routing configs were first stored (AI-134: project agent tasks; AI-323: the
- * digest summary; AI-383: plan-epic). A stored config without them reads with these tiers, so older documents still
+ * digest summary; AI-383: plan-epic; AI-412: draft-brief). A stored config without them reads with these tiers, so older documents still
  * parse (additive change).
  */
 export const LATER_STEP_TIERS = {
@@ -63,6 +63,7 @@ export const LATER_STEP_TIERS = {
   ideate: "strong",
   summarize: "fast",
   "plan-epic": "strong",
+  "draft-brief": "strong",
 } as const;
 
 const StepTiers = z.preprocess(

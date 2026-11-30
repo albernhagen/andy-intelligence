@@ -67,6 +67,9 @@ jobs:
       packages: ${{ steps.context.outputs.packages }}
       verify_host: ${{ steps.context.outputs.verify_host }}
       verify_sha: ${{ steps.context.outputs.verify_sha }}
+      fetch_hosts: ${{ steps.context.outputs.fetch_hosts }}
+      fetch_allow: ${{ steps.context.outputs.fetch_allow }}
+      fetch_deny: ${{ steps.context.outputs.fetch_deny }}
       error: ${{ steps.context.outputs.error }}
     steps:
       - name: Validate inputs and fetch the run context
@@ -144,6 +147,12 @@ jobs:
             and (.step != "verify" or ((.verify.url | ltrimstr("https://") | split("/") | .[0])
               | test("[.](internal|local|localhost|localdomain|lan|home[.]arpa|intranet|corp)$") | not))
             and (.step == "verify" or ((.verify // null) == null))
+            and ((.fetchHosts // []) | type == "array" and length <= 20 and all(.[];
+              type == "string" and length <= 253
+              and test("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$")
+              and (test("[.](internal|local|localhost|localdomain|lan|home[.]arpa|intranet|corp)$") | not)))
+            and (.step == "draft-brief" or ((.fetchHosts // []) | length == 0))
+            and (.step != "draft-brief" or ((.ticket == null) and (.branch == null)))
             and (.baseBranch == null or (
               (.step == "build")
               and (.baseBranch | type == "string" and test("^epic/[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}$"))
@@ -180,8 +189,24 @@ jobs:
           no_tools=false
           verify_host=""
           verify_sha=""
+          fetch_hosts=""
+          fetch_allow=""
+          fetch_deny=""
           case "$step" in
             refine | plan | review | plan-project | ideate | plan-epic) read_only=true ;;
+            draft-brief)
+              # AI-412, ADR-0167: read-only, plus WebFetch of the hosts Andy's notes link (checked
+              # above, at most 20); none: no WebFetch at all. No Bash or WebSearch.
+              read_only=true
+              fetch_hosts=$(jq -r '(.fetchHosts // []) | join(",")' "$body")
+              # Length checked apart: macOS bash 3.2 regex caps {m,n} at 255, so {0,5100} never matches.
+              [[ "$fetch_hosts" =~ ^[a-z0-9.,-]*$ && ${#fetch_hosts} -le 5100 ]] || fail "unexpected fetch hosts"
+              if [ -n "$fetch_hosts" ]; then
+                fetch_allow=$(jq -r '(.fetchHosts // []) | map(",WebFetch(domain:\(.))") | join("")' "$body")
+              else
+                fetch_deny=",WebFetch"
+              fi
+              ;;
             summarize) read_only=true no_tools=true ;;
             verify)
               read_only=true
@@ -201,6 +226,9 @@ jobs:
             echo "no_tools=$no_tools"
             echo "verify_host=$verify_host"
             echo "verify_sha=$verify_sha"
+            echo "fetch_hosts=$fetch_hosts"
+            echo "fetch_allow=$fetch_allow"
+            echo "fetch_deny=$fetch_deny"
             echo "platform_sha=$platform_sha"
             echo "ticket_key=$(jq -r '.ticket.key // ""' "$body")"
             echo "project_id=$(jq -r '.ticket.projectId // ""' "$body")"
@@ -405,6 +433,7 @@ jobs:
         env:
           STEP: ${{ needs.context.outputs.step }}
           VERIFY_HOST: ${{ needs.context.outputs.verify_host }}
+          FETCH_HOSTS: ${{ needs.context.outputs.fetch_hosts }}
         run: |
           mv .executor-platform "$RUNNER_TEMP/platform"
           codeowners=""
@@ -413,7 +442,7 @@ jobs:
           done
           node "$RUNNER_TEMP/platform/scripts/executor-profile.mjs" --step "$STEP" \
             --root "$GITHUB_WORKSPACE" --codeowners "$codeowners" --verify-host "$VERIFY_HOST" \
-            --out "$RUNNER_TEMP/managed-settings.json"
+            --fetch-hosts "$FETCH_HOSTS" --out "$RUNNER_TEMP/managed-settings.json"
           # Managed settings are Claude Code's top-precedence source: the project's .claude/
           # can't loosen them. Root-owned, and the only managed source on the runner.
           sudo rm -rf /etc/claude-code
@@ -698,14 +727,15 @@ jobs:
           # model, max_turns and max_budget_usd (pay_per_use only, AI-260) were validated in `context`. The managed profile already holds
           # the step's allow/deny rules (allowManagedPermissionRulesOnly ignores --allowedTools);
           # the flags repeat them for read-only steps as a second layer (summarize: no tools at all,
-          # AI-323; verify: WebFetch of the deployed host only, AI-188). With a schema, the run
+          # AI-323; verify: WebFetch of the deployed host only, AI-188; draft-brief: WebFetch of the notes'
+          # linked hosts only, AI-412). With a schema, the run
           # must end in structured output matching it (the report sends it as `output`).
           claude_args: |
             --model ${{ needs.context.outputs.model }}
             --max-turns ${{ needs.context.outputs.max_turns }}
             ${{ needs.context.outputs.max_budget_usd != '' && format('--max-budget-usd {0}', needs.context.outputs.max_budget_usd) || '' }}
             ${{ steps.procedure.outputs.schema_args }}
-            ${{ needs.context.outputs.no_tools == 'true' && '--disallowedTools "Read,Glob,Grep,Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task"' || (needs.context.outputs.step == 'verify' && format('--allowedTools "Read,Glob,Grep,WebFetch(domain:{0})" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebSearch,Task"', needs.context.outputs.verify_host) || (needs.context.outputs.read_only == 'true' && '--allowedTools "Read,Glob,Grep" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch"' || '')) }}
+            ${{ needs.context.outputs.no_tools == 'true' && '--disallowedTools "Read,Glob,Grep,Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task"' || (needs.context.outputs.step == 'draft-brief' && format('--allowedTools "Read,Glob,Grep{0}" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebSearch,Task{1}"', needs.context.outputs.fetch_allow, needs.context.outputs.fetch_deny)) || (needs.context.outputs.step == 'verify' && format('--allowedTools "Read,Glob,Grep,WebFetch(domain:{0})" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebSearch,Task"', needs.context.outputs.verify_host) || (needs.context.outputs.read_only == 'true' && '--allowedTools "Read,Glob,Grep" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch"' || '')) }}
 
       # Build only. The checkout is hostile now: git reads the copy of .git taken before the agent
       # (no hooks, fsmonitor or filters the agent could plant), and the change leaves as a patch.

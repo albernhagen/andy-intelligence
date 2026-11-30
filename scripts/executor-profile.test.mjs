@@ -322,3 +322,53 @@ describe("buildProfile: verify host (AI-188)", () => {
     expect(JSON.stringify(settings)).not.toContain("app.example.com");
   });
 });
+
+describe("buildProfile: fetch hosts (AI-412, ADR-0167)", () => {
+  it("GivenTheDraftBriefStepAndHosts_WhenBuilt_ThenWebFetchIsAllowedForEachHostOnly", () => {
+    const settings = buildProfile({
+      profile,
+      step: "draft-brief",
+      root: ROOT,
+      fetchHosts: "docs.example.com,github.com",
+    });
+    expect(settings.permissions.allow).toEqual(
+      expect.arrayContaining([
+        "Read",
+        "WebFetch(domain:docs.example.com)",
+        "WebFetch(domain:github.com)",
+      ]),
+    );
+    expect(JSON.stringify(settings)).not.toContain("${FETCH_HOST}");
+    expect(settings.permissions.deny).toEqual(
+      expect.arrayContaining(["Bash", "Write", "Edit", "WebSearch", "Task"]),
+    );
+    expect(settings.permissions.deny).not.toContain("WebFetch");
+    expect(settings.sandbox).toBeUndefined();
+  });
+
+  it("GivenTheDraftBriefStepWithNoHosts_WhenBuilt_ThenWebFetchIsDenied", () => {
+    const settings = buildProfile({ profile, step: "draft-brief", root: ROOT });
+    expect(settings.permissions.allow.some((r) => r.startsWith("WebFetch"))).toBe(false);
+    expect(settings.permissions.deny).toContain("WebFetch");
+  });
+
+  it("GivenABadOrTooManyHosts_WhenBuilt_ThenRefused", () => {
+    const many = Array.from({ length: 21 }, (_, i) => `h${i}.example.com`).join(",");
+    for (const fetchHosts of ["localhost", "169.254.169.254", "db.internal", "a.b/c", many]) {
+      expect(
+        () => buildProfile({ profile, step: "draft-brief", root: ROOT, fetchHosts }),
+        fetchHosts,
+      ).toThrow(/--fetch-hosts/);
+    }
+  });
+
+  it("GivenAnotherStepAndHosts_WhenBuilt_ThenTheHostsAreIgnored", () => {
+    const settings = buildProfile({
+      profile,
+      step: "ideate",
+      root: ROOT,
+      fetchHosts: "x.example.com",
+    });
+    expect(JSON.stringify(settings)).not.toContain("x.example.com");
+  });
+});

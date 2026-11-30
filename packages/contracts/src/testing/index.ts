@@ -912,6 +912,26 @@ export function codeHostContract(
       await expect(host.proposeFile(knownRepo, proposal)).rejects.toThrow();
     });
 
+    itProposes(
+      "GivenExtraFiles_WhenProposed_ThenOnePrComesBackAndAnExtraUnderGithubThrows",
+      async () => {
+        const { host, knownRepo } = await make();
+        const pr = await host.proposeFile(knownRepo, {
+          ...proposal,
+          branch: "brief/contract-extra",
+          extraFiles: [{ path: "docs/product/research.md", content: "x" }],
+        });
+        expect(pr).toMatchObject({ branch: "brief/contract-extra" });
+        await expect(
+          host.proposeFile(knownRepo, {
+            ...proposal,
+            branch: "brief/contract-extra-2",
+            extraFiles: [{ path: ".github/workflows/x.yml", content: "x" }],
+          }),
+        ).rejects.toThrow();
+      },
+    );
+
     itProposes("GivenAPathUnderGithub_WhenProposed_ThenItThrows", async () => {
       const { host, knownRepo } = await make();
       await expect(

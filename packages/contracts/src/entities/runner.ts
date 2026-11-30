@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BRIEF_DRAFT_LIMITS, FetchHost } from "./brief-draft";
 import { Id, RunStep, Timestamp } from "./common";
 import { BaseBranch } from "./build";
 import { PACKAGE_LIMITS, PlanPackage } from "./packages";
@@ -198,6 +199,8 @@ export const RunContextResponse = z.object({
   packages: z.array(PlanPackage).max(PACKAGE_LIMITS.maxPackages).optional(),
   /** A verify task's deployed URL and commit (AI-188: M6.7); null or absent for other steps. */
   verify: VerifyTarget.nullable().optional(),
+  /** A draft-brief task's fetchable hosts (AI-412, ADR-0167); absent or empty otherwise. */
+  fetchHosts: z.array(FetchHost).max(BRIEF_DRAFT_LIMITS.fetchHosts).optional(),
 });
 export type RunContextResponse = z.infer<typeof RunContextResponse>;
 
