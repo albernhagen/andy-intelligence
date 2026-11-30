@@ -30,7 +30,7 @@ The setup path checks each one before the first step (Add project checks the fir
 | 6   | Reviewer token as a repo secret. The review agents run on PR branches and read it.                                                                                                                                                                                                                            | Mark done (the App can't read secrets)                                                              | [`onboard-a-repo.md`](onboard-a-repo.md) §3 step 1          |
 | 7   | Agent tasks' token: environment `agent`, `main` only, with its own `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`, a new token).                                                                                                                                                                             | Live: environment and branch rule; then Mark done for the token                                     | [`agent-environment.md`](agent-environment.md) steps 1 to 3 |
 | 8   | Run one refine on a ticket in the new project (the setup path offers one on an Up-next ticket). In the repo's Actions run, the `agent` job shows environment `agent` and "Check the model credential" passes.                                                                                                 | Live: a refine task succeeded; by hand if the app can't see back far enough                         | [`agent-environment.md`](agent-environment.md) step 4       |
-| 9   | Turn **Builds** on in the project's settings (the app only, no MCP tool). The setup checklist shows Repo connected, Baseline merged and Threat model started done; the other two stay "not yet" until M6.                                                                                                     | Live: builds on                                                                                     | —                                                           |
+| 9   | Turn **Builds** on in the project's settings (the app only, no MCP tool). The setup checklist shows Repo connected, Baseline merged and Threat model started done; Deploy proven and Budget caps set are hidden until M6 (`SHOW_M6_ITEMS`).                                                                   | Live: builds on                                                                                     | —                                                           |
 
 The setup path puts the brief, plan and approve steps between 7 and 8: the brief is a PR on the repo (its checks need steps 4 to 6), and the proving refine needs a ticket from the approved plan.
 
@@ -59,6 +59,11 @@ jq -r 'keys[]' repo-vars.json | while read -r name; do gh variable set "$name" -
 # 6 and 7. A token each; never paste one into chat or a file
 claude setup-token
 gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo <owner>/<name>
+
+# 7. Environment agent, main only: custom branch rules on first (else the POST is a 404)
+gh api --silent -X PUT repos/<owner>/<name>/environments/agent -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
+gh api --silent -X POST repos/<owner>/<name>/environments/agent/deployment-branch-policies -f name=main -f type=branch
+gh secret set CLAUDE_CODE_OAUTH_TOKEN --env agent --repo <owner>/<name>
 ```
 
 ## If it fails
