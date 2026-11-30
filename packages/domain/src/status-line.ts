@@ -257,6 +257,7 @@ const RUN_VERBS: Record<RunStep, string> = {
   ideate: "Shaping an idea",
   "plan-epic": "Drafting tickets",
   summarize: "Summarizing",
+  "draft-brief": "Drafting the brief",
 };
 
 /** "Refining · 3 min" while running; "Refine queued · 2 hours" before it starts (`durationText`). */

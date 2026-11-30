@@ -61,6 +61,7 @@ import {
   projectDispatchPatch,
   projectNotifyPatch,
   projectPlanPatch,
+  projectBriefDraftPatch,
   projectOnboardingPatch,
 } from "../entities";
 
@@ -248,6 +249,7 @@ export const ProjectPatch = z.strictObject({
   ...projectDispatchPatch,
   ...projectNotifyPatch,
   ...projectPlanPatch,
+  ...projectBriefDraftPatch,
   ...projectOnboardingPatch,
   defaultWorker: Worker.optional(),
   executor: ExecutorKind.optional(),
@@ -472,6 +474,7 @@ export const NewRun = Run.pick({
   routeSkips: true,
   deploymentId: true,
   verifyTicketIds: true,
+  fetchHosts: true,
 });
 export type NewRun = z.input<typeof NewRun>;
 

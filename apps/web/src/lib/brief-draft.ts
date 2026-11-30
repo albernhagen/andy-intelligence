@@ -1,4 +1,4 @@
-import { BriefAnswers } from "@andy/contracts";
+import { BriefAnswers, type BriefDraftAnswers } from "@andy/contracts";
 
 /**
  * The brief form's model (AI-373): the onboarding interview's answers (`onboard.md`, the same
@@ -225,4 +225,66 @@ export function saveOpenedBrief(projectId: string, pr: OpenedBrief): void {
   } catch {
     // The step still says a PR was opened until the page reloads.
   }
+}
+
+/**
+ * The form draft from an agent's brief draft (AI-412): every answer it settled replaces the
+ * form's; one it left empty keeps what the form had. Lists become one item per line.
+ */
+export function fromAgentDraft(form: BriefDraft, answers: BriefDraftAnswers): BriefDraft {
+  const out = { ...form };
+  for (const field of Object.keys(EMPTY_DRAFT) as DraftField[]) {
+    const value = answers[field];
+    const text = Array.isArray(value) ? value.join("\n") : value;
+    if (text.trim() !== "") out[field] = text;
+  }
+  return out;
+}
+
+/** Andy's notes and the draft-brief task started from this browser (per-viewer conveniences). */
+const notesKey = (projectId: string) => `brief-notes:${projectId}`;
+const draftRunKey = (projectId: string) => `brief-draft-run:${projectId}`;
+
+function load(k: string): string | null {
+  try {
+    return localStorage.getItem(k);
+  } catch {
+    return null;
+  }
+}
+
+function save(k: string, value: string | null): void {
+  try {
+    if (value === null) localStorage.removeItem(k);
+    else localStorage.setItem(k, value);
+  } catch {
+    // Without storage the step still works until the page reloads.
+  }
+}
+
+export const loadNotes = (projectId: string) => load(notesKey(projectId)) ?? "";
+export const saveNotes = (projectId: string, notes: string) => save(notesKey(projectId), notes);
+export const loadDraftRun = (projectId: string) => load(draftRunKey(projectId));
+export const saveDraftRun = (projectId: string, runId: string | null) =>
+  save(draftRunKey(projectId), runId);
+
+/**
+ * The feedback a redraft sends (AI-412): Andy's answers to the agent's questions, each under
+ * its question, then his free-text feedback. Unanswered questions are left out; the whole is cut
+ * to the feedback cap.
+ */
+export function composeFeedback(
+  feedback: string,
+  questions: readonly string[],
+  answers: Readonly<Record<string, string>>,
+  max: number,
+): string {
+  const answered = questions
+    .filter((q) => (answers[q] ?? "").trim() !== "")
+    .map((q) => `Q: ${q}\nA: ${answers[q]!.trim()}`);
+  const parts = [
+    ...(answered.length > 0 ? [`Answers to your questions:\n\n${answered.join("\n\n")}`] : []),
+    ...(feedback.trim() ? [feedback.trim()] : []),
+  ];
+  return parts.join("\n\n").slice(0, max);
 }

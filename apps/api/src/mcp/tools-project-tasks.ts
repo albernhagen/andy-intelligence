@@ -1,4 +1,10 @@
-import { IDEATE_LIMITS, Project, type EventActor, type Run as AgentTask } from "@andy/contracts";
+import {
+  BRIEF_DRAFT_LIMITS,
+  IDEATE_LIMITS,
+  Project,
+  type EventActor,
+  type Run as AgentTask,
+} from "@andy/contracts";
 import type { RunService } from "@andy/domain";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -42,6 +48,42 @@ export function registerProjectTaskTools(
   run: Run,
 ): void {
   const id = (key: string) => key.toLowerCase();
+
+  server.registerTool(
+    "start_draft_brief",
+    {
+      description:
+        "Owner only. Starts a draft-brief agent task now (AI-412, ADR-0167): an agent reads Andy's notes (ideas, links, pasted docs), the repo read-only and pages on the hosts of links in the notes (at most 20, nothing else), follows platform/procedures/draft-brief.md and stores a draft of every brief answer with a research summary, sources and questions (read it with `brief_draft`; about 5-30 minutes). With feedback it redrafts the stored draft. Spends Claude quota. Refused while one is in flight, at the agent-tasks-at-once dial or the cap across projects, or without a repo or GitHub connection.",
+      inputSchema: {
+        project: ProjectKey,
+        notes: z
+          .string()
+          .trim()
+          .min(1)
+          .max(BRIEF_DRAFT_LIMITS.notes)
+          .describe("Andy's notes, as he wrote them: ideas, links, pasted docs."),
+        feedback: z
+          .string()
+          .trim()
+          .min(1)
+          .max(BRIEF_DRAFT_LIMITS.feedback)
+          .optional()
+          .describe("What to change in the stored draft; omit for a first draft."),
+      },
+      annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    },
+    ({ project, notes, feedback }) =>
+      run(async () =>
+        started(
+          await deps.runs.requestProjectTask(
+            id(project),
+            "draft-brief",
+            { notes, feedback: feedback ?? null },
+            deps.actor,
+          ),
+        ),
+      ),
+  );
 
   server.registerTool(
     "start_plan_project",

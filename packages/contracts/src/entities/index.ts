@@ -29,6 +29,7 @@ import { runBaseFields } from "./build";
 import { PACKAGE_LIMITS, PackageName, PlanPackages } from "./packages";
 import { runIdeaFields } from "./ideate";
 import { runVerifyFields } from "./verify";
+import { projectBriefDraftFields, runFetchHostFields } from "./brief-draft";
 import { runRouteFields } from "./routing";
 import { ProjectSpendCaps } from "./spend-caps";
 import { MilestoneId } from "./milestone";
@@ -129,6 +130,7 @@ export const Project = z.object({
   ...projectDispatchFields,
   ...projectNotifyFields,
   ...projectPlanFields,
+  ...projectBriefDraftFields,
   ...projectOnboardingFields,
   /** Who does a ticket's work when it has no pick of its own (ADR-0082). */
   defaultWorker: Worker.default("agent"),
@@ -718,6 +720,7 @@ export const Run = z.object({
   ...runIdeaFields,
   ...runRouteFields,
   ...runVerifyFields,
+  ...runFetchHostFields,
 });
 export type Run = z.infer<typeof Run>;
 
@@ -974,6 +977,28 @@ export const FileProposal = z.object({
   message: z.string().min(1).max(200),
   title: z.string().min(1).max(200),
   body: z.string().max(2000),
+  /**
+   * More files in the same PR (AI-412: the brief's research summary), each its own commit on
+   * the branch; same path rules as `path`. Absent or empty: one file.
+   */
+  extraFiles: z
+    .array(
+      z.object({
+        path: z
+          .string()
+          .regex(/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/)
+          .max(200)
+          .refine((p) => p.split("/").every((seg) => seg !== "." && seg !== ".."))
+          .refine((p) => !/^\.(github|claude)(\/|$)/i.test(p))
+          // Only product docs (AI-412: the research summary); nothing that steers CI or review.
+          .refine((p) => /^docs\/product\/[A-Za-z0-9_-]+\.md$/.test(p), {
+            message: "an extra file must be docs/product/<name>.md",
+          }),
+        content: z.string().max(100_000),
+      }),
+    )
+    .max(3)
+    .optional(),
 });
 export type FileProposal = z.infer<typeof FileProposal>;
 

@@ -19,7 +19,8 @@ const MARKERS: Record<
 
 /**
  * The project's setup checklist (AI-95: M5.15, from AI-65): repo connected, baseline merged,
- * deploy proven, threat model started, budget caps set. Shown until every step is done, then
+ * deploy proven, threat model started, budget caps set (the two M6 ones hidden until M6:
+ * `SHOW_M6_ITEMS`). Shown until every step is done, then
  * hidden. Read-only: it never does a step. Open the first time it's seen in this browser, then
  * folded to its one-line summary (AI-339); a click opens it again.
  */

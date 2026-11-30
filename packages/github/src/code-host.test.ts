@@ -709,6 +709,56 @@ describe("GitHubCodeHost", () => {
       });
       expect(await host(fetch).proposeFile("albernhagen/other", proposal)).toBeNull();
     });
+
+    describe("extra files (AI-412)", () => {
+      const extra = { path: "docs/product/research.md", content: "# Research\n" };
+      const withExtra = { ...proposal, extraFiles: [extra] };
+
+      it("GivenANewAndAnExistingExtraFile_WhenProposed_ThenEachIsCommittedOnTheBranchBeforeThePr", async () => {
+        const put = vi.fn((_init?: RequestInit) => json(201, {}));
+        const putExtra = vi.fn((_init?: RequestInit) => json(200, {}));
+        const fetch = fakeGitHub({
+          ...routes(false, put),
+          [`GET ${R}/contents/docs/product/research.md`]: () =>
+            json(200, { type: "file", sha: "researchsha", size: 3 }),
+          [`PUT ${R}/contents/docs/product/research.md`]: putExtra,
+        });
+        expect(
+          await host(fetch).proposeFile("albernhagen/andy-intelligence", withExtra),
+        ).toMatchObject({ number: 7 });
+        const body = JSON.parse(String(putExtra.mock.calls[0]![0]!.body));
+        expect(body).toMatchObject({ branch: proposal.branch, sha: "researchsha" });
+        expect(Buffer.from(body.content, "base64").toString("utf8")).toBe(extra.content);
+        expect(put).toHaveBeenCalledOnce();
+      });
+
+      it("GivenAnExtraFileCommitFails_WhenProposed_ThenTheBranchIsDeletedAndNoPrOpens", async () => {
+        const del = vi.fn((_init?: RequestInit) => new Response(null, { status: 204 }));
+        const pulls = vi.fn(() => json(201, { number: 7, html_url: "x" }));
+        const fetch = fakeGitHub({
+          ...routes(false, () => json(201, {})),
+          [`GET ${R}/contents/docs/product/research.md`]: () => json(404, {}),
+          [`PUT ${R}/contents/docs/product/research.md`]: () => json(409, { message: "conflict" }),
+          [`DELETE ${R}/git/refs/heads/${proposal.branch}`]: del,
+          [`POST ${R}/pulls`]: pulls,
+        });
+        await expect(
+          host(fetch).proposeFile("albernhagen/andy-intelligence", withExtra),
+        ).rejects.toThrow(/conflict/);
+        expect(del).toHaveBeenCalledOnce();
+        expect(pulls).not.toHaveBeenCalled();
+      });
+
+      it("GivenAnExtraFileUnderGithub_WhenProposed_ThenRefusedBeforeAnyCall", async () => {
+        const fetch = fakeGitHub(routes(false, () => json(201, {})));
+        await expect(
+          host(fetch).proposeFile("albernhagen/andy-intelligence", {
+            ...proposal,
+            extraFiles: [{ path: ".github/workflows/x.yml", content: "x" }],
+          }),
+        ).rejects.toThrow();
+      });
+    });
   });
   describe("proposeFiles", () => {
     const R = "/repos/albernhagen/andy-intelligence";

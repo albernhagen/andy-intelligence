@@ -24,7 +24,7 @@ async function setup(opts: { connected?: boolean; repos?: string[] } = {}) {
 }
 
 describe("setup checklist API (AI-95: M5.15)", () => {
-  it("GivenAFullyBaselinedRepo_WhenRead_ThenRepoItemsAreDoneAndDeployAndBudgetAreNotYet", async () => {
+  it("GivenAFullyBaselinedRepo_WhenRead_ThenRepoItemsAreDoneAndTheM6ItemsAreHidden", async () => {
     const t = await setup();
     for (const path of [...BASELINE_FILES, THREAT_MODEL_PATH]) t.host.files.set(path, "x");
 
@@ -35,11 +35,9 @@ describe("setup checklist API (AI-95: M5.15)", () => {
     expect(t.statuses(body)).toEqual({
       repo_connected: "done",
       baseline_merged: "done",
-      deploy_proven: "not_yet",
       threat_model_started: "done",
-      budget_caps_set: "not_yet",
     });
-    expect(body.complete).toBe(false);
+    expect(body.complete).toBe(true);
   });
 
   it("GivenAnEmptyRepo_WhenRead_ThenBaselineAndThreatModelAreMissing", async () => {

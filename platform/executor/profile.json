@@ -74,6 +74,11 @@
       "allow": ["Read", "Glob", "Grep"],
       "deny": ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch"]
     },
+    "draft-brief": {
+      "$comment": "AI-412, ADR-0167: drafts the brief from Andy's notes. Read-only, plus WebFetch of the hosts of links in his notes alone: scripts/executor-profile.mjs turns the one `${FETCH_HOST}` rule into one rule per host (at most 20, checked by the workflow's context job), and with no host denies WebFetch outright. No Bash, WebSearch or Task, so it can't write or reach anywhere else.",
+      "allow": ["Read", "Glob", "Grep", "WebFetch(domain:${FETCH_HOST})"],
+      "deny": ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebSearch", "Task"]
+    },
     "plan-epic": {
       "allow": ["Read", "Glob", "Grep"],
       "deny": ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch"]

@@ -530,6 +530,7 @@ const STEP_VERBS: Record<RunStep, [going: string, done: string]> = {
   ideate: ["Ideating", "Ideated"],
   summarize: ["Summarizing", "Summarized"],
   "plan-epic": ["Drafting tickets", "Drafted tickets"],
+  "draft-brief": ["Drafting the brief", "Drafted the brief"],
 };
 
 /** The page title per step: "Refine", "Build". */
@@ -545,6 +546,7 @@ const STEP_TITLE: Record<RunStep, string> = {
   ideate: "Ideate",
   summarize: "Summarize",
   "plan-epic": "Draft an epic's tickets",
+  "draft-brief": "Draft the brief",
 };
 
 const STATUS_WORD: Record<Run["status"], string> = {

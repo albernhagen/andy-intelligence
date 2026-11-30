@@ -30,12 +30,9 @@ describe("setup checklist", () => {
     expect(row(list, "Repo connected").getByText("Done")).toBeTruthy();
     expect(row(list, "Baseline merged").getByText("Done")).toBeTruthy();
     expect(row(list, "Threat model started").getByText("Missing")).toBeTruthy();
-    expect(row(list, "Deploy proven").getByText("not yet (M6: Dev → prod releases)")).toBeTruthy();
-    expect(row(list, "Budget caps set").getByText("Not yet")).toBeTruthy();
-    expect(screen.getByText(/Setup: 3 of 5 left/)).toBeTruthy();
-    expect(
-      screen.getByText(/^Deploy proven and Budget caps set: nothing to do here yet/),
-    ).toBeTruthy();
+    expect(list.queryByText("Deploy proven")).toBeNull();
+    expect(list.queryByText("Budget caps set")).toBeNull();
+    expect(screen.getByText(/Setup: 1 of 3 left/)).toBeTruthy();
   });
 
   it("GivenTheRepoCannotBeRead_WhenTheProjectPageOpens_ThenRepoItemsShowUnknownWithTheError", async () => {
@@ -81,7 +78,7 @@ describe("setup checklist", () => {
   });
 
   describe("folding (AI-339)", () => {
-    const details = () => screen.getByText(/Setup: \d of 5 left/).closest("details")!;
+    const details = () => screen.getByText(/Setup: \d of 3 left/).closest("details")!;
 
     it("GivenAFirstVisit_WhenTheChecklistShows_ThenItIsOpenAndRememberedAsSeen", async () => {
       await open();

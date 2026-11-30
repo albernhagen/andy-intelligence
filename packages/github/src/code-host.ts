@@ -609,6 +609,27 @@ export class GitHubCodeHost implements CodeHost {
         branch: p.branch,
         ...(sha ? { sha } : {}),
       });
+      for (const extra of p.extraFiles ?? []) {
+        const found = await this.notFoundAsNull(() =>
+          client.octokit.request("GET /repos/{owner}/{repo}/contents/{path}", {
+            ...client.repo,
+            path: extra.path,
+            ref: p.branch,
+          }),
+        );
+        const extraSha =
+          found && !Array.isArray(found.data) && found.data.type === "file"
+            ? found.data.sha
+            : undefined;
+        await client.octokit.request("PUT /repos/{owner}/{repo}/contents/{path}", {
+          ...client.repo,
+          path: extra.path,
+          message: p.message,
+          content: Buffer.from(extra.content, "utf8").toString("base64"),
+          branch: p.branch,
+          ...(extraSha ? { sha: extraSha } : {}),
+        });
+      }
       const { data: pr } = await client.octokit.request("POST /repos/{owner}/{repo}/pulls", {
         ...client.repo,
         title: p.title,

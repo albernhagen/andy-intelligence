@@ -77,7 +77,7 @@ export const SCREENS: Screen[] = [
     route: "/p/$projectId/setup",
     name: "setup",
     url: "/p/ai/setup",
-    ready: "What are you building, and for whom?",
+    ready: "Start from your notes",
     dark: true,
   },
   {

@@ -5,9 +5,11 @@
 // owned files; the workflow installs the result as /etc/claude-code/managed-settings.json.
 //
 // Usage: executor-profile.mjs --step <step> --out <file> [--codeowners <file>] [--root <dir>]
-//        [--profile <profile.json>] [--verify-host <host>]
+//        [--profile <profile.json>] [--verify-host <host>] [--fetch-hosts <a,b,...>]
 // --verify-host fills `${VERIFY_HOST}` in a step's rules (the verify step, AI-188); a step that
 // names it is refused without a valid host.
+// --fetch-hosts expands a `${FETCH_HOST}` rule into one rule per host (the draft-brief step,
+// AI-412); with none, the rule is dropped and WebFetch denied. A bad host is refused.
 // --root is the project checkout (default: cwd); CODEOWNERS paths are anchored there.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -102,11 +104,44 @@ function withVerifyHost(stepRules, verifyHost) {
   return JSON.parse(text.replaceAll("${VERIFY_HOST}", verifyHost));
 }
 
-export function buildProfile({ profile, step, codeowners = "", root, verifyHost = "" }) {
+/** The most hosts a `${FETCH_HOST}` rule expands to (ADR-0028, AI-412). */
+export const MAX_FETCH_HOSTS = 20;
+
+/** Expands `${FETCH_HOST}` rules, one per host; no host: the rule goes and WebFetch is denied. */
+function withFetchHosts(stepRules, fetchHosts) {
+  if (!JSON.stringify(stepRules).includes("${FETCH_HOST}")) return stepRules;
+  const hosts = fetchHosts ? fetchHosts.split(",") : [];
+  if (
+    hosts.length > MAX_FETCH_HOSTS ||
+    hosts.some((h) => h.length > 253 || !HOST.test(h) || INTERNAL_SUFFIX.test(h))
+  ) {
+    throw new Error("--fetch-hosts needs at most 20 public host names");
+  }
+  const expand = (rules) =>
+    (rules ?? []).flatMap((rule) =>
+      rule.includes("${FETCH_HOST}")
+        ? hosts.map((h) => rule.replaceAll("${FETCH_HOST}", h))
+        : [rule],
+    );
+  return {
+    ...stepRules,
+    allow: expand(stepRules.allow),
+    deny: [...expand(stepRules.deny), ...(hosts.length === 0 ? ["WebFetch"] : [])],
+  };
+}
+
+export function buildProfile({
+  profile,
+  step,
+  codeowners = "",
+  root,
+  verifyHost = "",
+  fetchHosts = "",
+}) {
   const rulesFor = Object.hasOwn(STEP_ALIASES, step) ? STEP_ALIASES[step] : step;
   const found = Object.hasOwn(profile.steps, rulesFor) ? profile.steps[rulesFor] : null;
   if (!found) throw new Error(`unknown step "${step}"`);
-  const stepRules = withVerifyHost(found, verifyHost);
+  const stepRules = withFetchHosts(withVerifyHost(found, verifyHost), fetchHosts);
   const settings = JSON.parse(JSON.stringify(profile.settings));
   if (stepRules.sandbox) settings.sandbox = withRoot(stepRules.sandbox, root ?? process.cwd());
   const ownedPaths = codeownersPatterns(codeowners)
@@ -133,6 +168,7 @@ function main() {
       root: { type: "string" },
       profile: { type: "string" },
       "verify-host": { type: "string" },
+      "fetch-hosts": { type: "string" },
     },
   });
   if (!values.step || !values.out) throw new Error("--step and --out are required");
@@ -147,6 +183,7 @@ function main() {
     codeowners,
     root: values.root ?? process.cwd(),
     verifyHost: values["verify-host"] ?? "",
+    fetchHosts: values["fetch-hosts"] ?? "",
   });
   writeFileSync(values.out, `${JSON.stringify(settings, null, 2)}\n`);
 }

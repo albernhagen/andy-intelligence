@@ -25,6 +25,12 @@ export const HAND_STEPS_DONE = onboardingFixture(
 
 export async function mockBriefStep(page: Page) {
   await mockOnboarding(page, HAND_STEPS_DONE);
+  // AI-412: no agent draft yet.
+  await page.route(`**/api/projects/${PROJECT}/brief/draft`, (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({ json: { draft: null } })
+      : route.fallback(),
+  );
   await page.route(`**/api/projects/${PROJECT}/brief`, (route) =>
     route.request().method() === "GET"
       ? route.fulfill({
