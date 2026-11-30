@@ -191,6 +191,43 @@ export async function waitForMerge(api, repo, number, io, limits = {}) {
 }
 
 /**
+ * The baseline PR, to merged: its URL, its checks, then one merge prompt naming the head commit
+ * (else wait for a merge on GitHub). False when it can't merge yet (failing checks, or closed);
+ * onboard again picks up at the open PR. `cli` is the command prefix it prints.
+ */
+export async function landPr(api, repo, pr, io, cli) {
+  io.log(`\nBaseline PR: ${pr.url}\nWaiting for its checks...`);
+  const checks = await waitForChecks(api, repo, pr.sha, io, io.limits);
+  if (checks.failed.length) {
+    io.log(`Checks failed: ${checks.failed.join(", ")}`);
+    io.log(`Fix them on the PR (${pr.url}), then run \`${cli} onboard ${repo}\` again.`);
+    return false;
+  }
+  if (checks.ok && io.interactive) {
+    // The answer approves whatever the head is now, so show it (security review on PR #483).
+    io.log(`All ${checks.total} checks passed on ${headLine(api, repo, pr.sha)}.`);
+    const answer = await io.ask(`Merge ${pr.url} at that commit now (squash)? [y/N] `);
+    if (/^y/i.test(answer.trim())) {
+      if (mergePr(api, repo, pr)) return true;
+      io.log("GitHub refused the merge (see the PR).");
+    }
+  } else if (!checks.ok) {
+    io.log("No checks ran on the PR, so it isn't offered for merging here: look at it first.");
+  }
+  io.log(`Waiting for ${pr.url} to merge (Ctrl-C stops; onboard again resumes here)...`);
+  const merged = await waitForMerge(api, repo, pr.number, io, io.limits);
+  if (!merged) io.log(`${pr.url} was closed without merging.`);
+  return merged;
+}
+
+/** onboard's exit code: apply's or check's failure, else 1 while a token step lacks a token. */
+export function onboardExit({ applied, checked, token, agent }) {
+  if (applied) return applied;
+  if (checked) return checked;
+  return token === "missing" || agent === "missing" ? 1 : 0;
+}
+
+/**
  * A lazy source of the Claude token, asked for at most once per run, without it reaching argv,
  * the screen or a chat: $CLAUDE_CODE_OAUTH_TOKEN, else the macOS Keychain item, else `claude
  * setup-token` and a hidden prompt (then offers to keep it in the Keychain). Resolves to the
@@ -258,6 +295,24 @@ export async function ensureReviewerToken(api, repo, io, token = tokenSource(io)
 export const AGENT_ENVIRONMENT = "agent";
 
 /**
+ * An existing environment's wait timer and required reviewers, as the PUT body that keeps them:
+ * the update endpoint may reset what a PUT leaves out (adversarial review on PR #483).
+ */
+export function keptProtections(env) {
+  const body = {};
+  for (const rule of env?.protection_rules ?? []) {
+    if (rule.type === "wait_timer") body.wait_timer = rule.wait_timer;
+    if (rule.type === "required_reviewers") {
+      body.reviewers = (rule.reviewers ?? []).map((r) => ({ type: r.type, id: r.reviewer.id }));
+      if (rule.prevent_self_review !== undefined)
+        body.prevent_self_review = rule.prevent_self_review;
+    }
+  }
+  if (env?.can_admins_bypass !== undefined) body.can_admins_bypass = env.can_admins_bypass;
+  return body;
+}
+
+/**
  * The `agent` environment agent runs read their token from (runbook agent-environment.md,
  * AI-106): deployment branches `main` only, with its own CLAUDE_CODE_OAUTH_TOKEN secret. Creates
  * what's missing; leaves any other branch rule in place (and says so). Returns "ok", "set"
@@ -272,6 +327,7 @@ export async function ensureAgentEnvironment(api, repo, io, token = tokenSource(
     throw new Error(`read ${repo} environment ${AGENT_ENVIRONMENT}: HTTP ${env.status}`);
   if (env.status === 404 || env.data?.deployment_branch_policy?.custom_branch_policies !== true) {
     const put = api("PUT", base, {
+      ...(env.status === 200 ? keptProtections(env.data) : {}),
       deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
     });
     if (put.status !== 200) {

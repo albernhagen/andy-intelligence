@@ -53,15 +53,13 @@ import {
   createPr,
   ensureAgentEnvironment,
   ensureReviewerToken,
-  headLine,
-  mergePr,
+  landPr,
+  onboardExit,
   openPr,
   realIo,
   tokenSource,
   repoReadiness,
   TOKEN_SECRET,
-  waitForChecks,
-  waitForMerge,
 } from "./onboard.mjs";
 import { cleanGitEnv } from "../../scripts/git-env.mjs";
 
@@ -506,36 +504,6 @@ export function nextSteps({ outcome, token, agent, checked }, repo) {
   return ["Next:", ...steps.map((s, i) => `  ${i + 1}. ${s}`)].join("\n");
 }
 
-/**
- * The baseline PR, to merged: its URL, its checks, then one merge prompt (else wait for a merge
- * on GitHub). False when it can't merge yet (failing checks, or closed); onboard again picks up
- * at the open PR.
- */
-async function landPr(repo, pr, io) {
-  console.log(`\nBaseline PR: ${pr.url}\nWaiting for its checks...`);
-  const checks = await waitForChecks(ghApi, repo, pr.sha, io);
-  if (checks.failed.length) {
-    console.log(`Checks failed: ${checks.failed.join(", ")}`);
-    console.log(`Fix them on the PR (${pr.url}), then run \`${CLI} onboard ${repo}\` again.`);
-    return false;
-  }
-  if (checks.ok && io.interactive) {
-    // The answer approves whatever the head is now, so show it (security review on PR #483).
-    console.log(`All ${checks.total} checks passed on ${headLine(ghApi, repo, pr.sha)}.`);
-    const answer = await io.ask(`Merge ${pr.url} at that commit now (squash)? [y/N] `);
-    if (/^y/i.test(answer.trim())) {
-      if (mergePr(ghApi, repo, pr)) return true;
-      console.log("GitHub refused the merge (see the PR).");
-    }
-  } else if (!checks.ok) {
-    console.log("No checks ran on the PR, so it isn't offered for merging here: look at it first.");
-  }
-  console.log(`Waiting for ${pr.url} to merge (Ctrl-C stops; onboard again resumes here)...`);
-  const merged = await waitForMerge(ghApi, repo, pr.number, io);
-  if (!merged) console.log(`${pr.url} was closed without merging.`);
-  return merged;
-}
-
 /** `onboard`, end to end (AI-410). */
 async function onboardCommand(o, repo, ref) {
   const io = realIo();
@@ -544,13 +512,13 @@ async function onboardCommand(o, repo, ref) {
   const token = await ensureReviewerToken(ghApi, repo, io, source);
   const agent = await ensureAgentEnvironment(ghApi, repo, io, source);
   const { outcome, pr } = filesCommand(repo, ref, o.deployKind, o.environments);
-  if (outcome === "pr" && !(await landPr(repo, pr, io))) return 1;
+  if (outcome === "pr" && !(await landPr(ghApi, repo, pr, io, CLI))) return 1;
   const applied = await applyCommand(repo, false);
   console.log("\nChecking...");
   const checked = await checkCommand(repo);
   const next = nextSteps({ outcome, token, agent, checked }, repo);
   console.log(next ?? `\n${repo} is onboarded: settings applied, check passes.`);
-  return applied || checked || (token === "missing" || agent === "missing" ? 1 : 0);
+  return onboardExit({ applied, checked, token, agent });
 }
 
 async function main(argv) {

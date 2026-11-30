@@ -5,7 +5,10 @@ import {
   ensureAgentEnvironment,
   ensureReviewerToken,
   headLine,
+  keptProtections,
+  landPr,
   mergePr,
+  onboardExit,
   openPr,
   repoReadiness,
   summarizeChecks,
@@ -459,5 +462,132 @@ describe("tokenSource", () => {
   it("GivenAMalformedEnvToken_WhenAsked_ThenThrows", async () => {
     const source = tokenSource({ env: { CLAUDE_CODE_OAUTH_TOKEN: "nope" }, platform: "linux" });
     await expect(source()).rejects.toThrow("isn't a Claude token");
+  });
+});
+
+describe("landPr", () => {
+  const pr = { number: 7, url: "https://github.com/a/b/pull/7", sha: "abcdef123" };
+  const checksPath = "GET repos/a/b/commits/abcdef123/check-runs?per_page=100&page=1";
+  const green = {
+    status: 200,
+    data: { check_runs: [{ name: "check", status: "completed", conclusion: "success" }] },
+  };
+  const head = {
+    status: 200,
+    data: { commit: { message: "Project baseline" }, author: { login: "albernhagen" } },
+  };
+  const fast = { everyMs: 10, settleMs: 10, quietMs: 20 };
+  function io(over = {}) {
+    const said = [];
+    return { ...clock(), said, log: (s) => said.push(s), interactive: true, limits: fast, ...over };
+  }
+
+  it("GivenFailingChecks_WhenLanded_ThenStopsWithTheResumeCommand", async () => {
+    const { api } = fakeApi({
+      [checksPath]: {
+        status: 200,
+        data: { check_runs: [{ name: "check", status: "completed", conclusion: "failure" }] },
+      },
+    });
+    const t = io();
+    expect(await landPr(api, "a/b", pr, t, "CLI")).toBe(false);
+    expect(t.said.join("\n")).toContain("CLI onboard a/b");
+  });
+
+  it("GivenGreenChecksAndYes_WhenLanded_ThenMergedAfterShowingTheHead", async () => {
+    let asked = "";
+    const { api, calls } = fakeApi({
+      [checksPath]: green,
+      "GET repos/a/b/commits/abcdef123": head,
+      "PUT repos/a/b/pulls/7/merge": { status: 200, data: { merged: true } },
+    });
+    const t = io({ ask: async (q) => ((asked = q), "y") });
+    expect(await landPr(api, "a/b", pr, t, "CLI")).toBe(true);
+    expect(t.said.join("\n")).toContain("abcdef1 Project baseline (albernhagen)");
+    expect(asked).toContain("at that commit");
+    expect(calls.at(-1).method).toBe("PUT");
+  });
+
+  it("GivenARefusedMerge_WhenLanded_ThenWaitsForAManualMerge", async () => {
+    const { api } = fakeApi({
+      [checksPath]: green,
+      "GET repos/a/b/commits/abcdef123": head,
+      "PUT repos/a/b/pulls/7/merge": { status: 405, data: {} },
+      "GET repos/a/b/pulls/7": { status: 200, data: { merged: true } },
+    });
+    expect(await landPr(api, "a/b", pr, io({ ask: async () => "y" }), "CLI")).toBe(true);
+  });
+
+  it("GivenNoChecksRan_WhenLanded_ThenNoMergeOfferedAndAClosedPrIsFalse", async () => {
+    const { api } = fakeApi({
+      [checksPath]: { status: 200, data: { check_runs: [] } },
+      "GET repos/a/b/pulls/7": { status: 200, data: { merged: false, state: "closed" } },
+    });
+    const t = io({ ask: async () => expect.fail("offered a merge") });
+    expect(await landPr(api, "a/b", pr, t, "CLI")).toBe(false);
+    expect(t.said.join("\n")).toContain("isn't offered");
+  });
+
+  it("GivenNoTerminal_WhenLanded_ThenNeverAsksAndWaits", async () => {
+    const { api } = fakeApi({
+      [checksPath]: green,
+      "GET repos/a/b/pulls/7": { status: 200, data: { merged: true } },
+    });
+    const t = io({ interactive: false, ask: async () => expect.fail("asked") });
+    expect(await landPr(api, "a/b", pr, t, "CLI")).toBe(true);
+  });
+});
+
+describe("onboardExit", () => {
+  it("GivenEachOutcome_WhenExiting_ThenFailuresWin", () => {
+    const ok = { applied: 0, checked: 0, token: "set", agent: "ok" };
+    expect(onboardExit(ok)).toBe(0);
+    expect(onboardExit({ ...ok, agent: "unsupported" })).toBe(0);
+    expect(onboardExit({ ...ok, token: "missing" })).toBe(1);
+    expect(onboardExit({ ...ok, agent: "missing" })).toBe(1);
+    expect(onboardExit({ ...ok, checked: 1 })).toBe(1);
+    expect(onboardExit({ ...ok, applied: 1 })).toBe(1);
+  });
+});
+
+describe("keptProtections", () => {
+  it("GivenReviewersAndAWaitTimer_WhenKept_ThenResentInThePutShape", () => {
+    expect(
+      keptProtections({
+        can_admins_bypass: false,
+        protection_rules: [
+          { type: "wait_timer", wait_timer: 5 },
+          {
+            type: "required_reviewers",
+            prevent_self_review: true,
+            reviewers: [{ type: "User", reviewer: { id: 42 } }],
+          },
+          { type: "branch_policy" },
+        ],
+      }),
+    ).toEqual({
+      wait_timer: 5,
+      reviewers: [{ type: "User", id: 42 }],
+      prevent_self_review: true,
+      can_admins_bypass: false,
+    });
+  });
+
+  it("GivenAnEnvironmentWithoutCustomBranches_WhenEnsured_ThenItsProtectionsAreResent", async () => {
+    const base = "repos/a/b/environments/agent";
+    const { api, calls } = fakeApi({
+      [`GET ${base}`]: {
+        status: 200,
+        data: { protection_rules: [{ type: "wait_timer", wait_timer: 3 }] },
+      },
+      [`PUT ${base}`]: { status: 200, data: {} },
+      [`GET ${base}/deployment-branch-policies`]: {
+        status: 200,
+        data: { branch_policies: [{ name: "main" }] },
+      },
+      [`GET ${base}/secrets/CLAUDE_CODE_OAUTH_TOKEN`]: { status: 200, data: {} },
+    });
+    await ensureAgentEnvironment(api, "a/b", { log: () => {}, env: {} });
+    expect(calls.find((c) => c.method === "PUT").body.wait_timer).toBe(3);
   });
 });
