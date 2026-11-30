@@ -52,7 +52,10 @@ const setupRoute = createRoute({
   path: "/api/projects/{projectId}/setup",
   request: { params: ProjectParams },
   responses: {
-    200: json(SetupChecklistBody, "The five setup steps, each done, missing, unknown or not yet"),
+    200: json(
+      SetupChecklistBody,
+      "The setup steps (M6 ones hidden for now), each done, missing, unknown or not yet",
+    ),
     400: json(ErrorBody, "Invalid request"),
     404: json(ErrorBody, "Not found"),
   },

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   BASELINE_FILES,
   NOT_YET_M6,
+  SHOW_M6_ITEMS,
   setupChecklist,
   type RepoFacts,
   type SetupItemKey,
@@ -22,7 +23,7 @@ const statusOf = (list: ReturnType<typeof setupChecklist>, key: SetupItemKey) =>
 
 describe("setupChecklist", () => {
   it("GivenEveryStepDoneAndADeployFact_WhenChecked_ThenItIsComplete", () => {
-    const list = setupChecklist(budgeted, allRead, true);
+    const list = setupChecklist(budgeted, allRead, true, true);
 
     expect(list.complete).toBe(true);
     expect(list.items.map((i) => i.status)).toEqual(Array(5).fill("done"));
@@ -36,13 +37,25 @@ describe("setupChecklist", () => {
   });
 
   it("GivenNoDeployFact_WhenChecked_ThenDeployReadsNotYetAndTheListIsIncomplete", () => {
-    const list = setupChecklist(budgeted, allRead);
+    const list = setupChecklist(budgeted, allRead, false, true);
 
     expect(statusOf(list, "deploy_proven")).toMatchObject({
       status: "not_yet",
       detail: NOT_YET_M6,
     });
     expect(list.complete).toBe(false);
+  });
+
+  it("GivenTheM6ItemsAreHidden_WhenTheRestIsDone_ThenTheyAreLeftOutAndTheListIsComplete", () => {
+    expect(SHOW_M6_ITEMS).toBe(false);
+    const list = setupChecklist({ ...budgeted, monthlyBudgetUsd: null }, allRead);
+
+    expect(list.items.map((i) => i.key)).toEqual([
+      "repo_connected",
+      "baseline_merged",
+      "threat_model_started",
+    ]);
+    expect(list.complete).toBe(true);
   });
 
   it("GivenMissingBaselineFilesAndThreatModel_WhenChecked_ThenBothAreMissingWithWhatIsLeft", () => {
@@ -62,7 +75,7 @@ describe("setupChecklist", () => {
   });
 
   it("GivenNoMonthlyBudget_WhenChecked_ThenBudgetCapsReadNotYet", () => {
-    const list = setupChecklist({ ...budgeted, monthlyBudgetUsd: null }, allRead, true);
+    const list = setupChecklist({ ...budgeted, monthlyBudgetUsd: null }, allRead, true, true);
 
     expect(statusOf(list, "budget_caps_set")).toMatchObject({
       status: "not_yet",
@@ -72,7 +85,12 @@ describe("setupChecklist", () => {
   });
 
   it("GivenTheRepoCouldNotBeRead_WhenChecked_ThenRepoItemsAreUnknownWithTheErrorNotDone", () => {
-    const list = setupChecklist(budgeted, { kind: "error", repo: REPO, error: "Bad credentials" });
+    const list = setupChecklist(
+      budgeted,
+      { kind: "error", repo: REPO, error: "Bad credentials" },
+      false,
+      true,
+    );
 
     for (const key of ["repo_connected", "baseline_merged", "threat_model_started"] as const) {
       expect(statusOf(list, key)).toMatchObject({

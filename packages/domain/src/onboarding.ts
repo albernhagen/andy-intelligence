@@ -108,6 +108,16 @@ const unknown = (label: string, detail: string): OnboardingCheck => ({
   detail,
 });
 
+/**
+ * The `agent` environment, limited to `main` (runbook agent-environment.md). Two calls in order:
+ * GitHub's branch-policy POST is a 404 until the environment's `custom_branch_policies` is true.
+ * Brackets are quoted for zsh; `--silent` keeps gh from opening a pager.
+ */
+const envCreate = (repo: string) =>
+  `gh api --silent -X PUT repos/${repo}/environments/agent -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'`;
+const envMainOnly = (repo: string) =>
+  `gh api --silent -X POST repos/${repo}/environments/agent/deployment-branch-policies -f name=main -f type=branch`;
+
 /** The repo in commands: the project's, or a placeholder before it has one. */
 function repoName(facts: OnboardingRepoFacts): string {
   return facts.kind === "no_repo" ? "<owner>/<name>" : facts.repo;
@@ -351,7 +361,16 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
       key: "agent_environment",
       instruction:
         "Environment agent, deployment branch main only, with its own CLAUDE_CODE_OAUTH_TOKEN (a new token).",
-      commands: [{ label: "Make a token", text: "claude setup-token" }],
+      commands: [
+        // Custom branch rules must be on first, or the branch-policy POST answers 404.
+        { label: "Create it, custom branch rules on", text: envCreate(repo) },
+        { label: "Allow main only", text: envMainOnly(repo) },
+        { label: "Make a token", text: "claude setup-token" },
+        {
+          label: "Store it in the environment",
+          text: `gh secret set CLAUDE_CODE_OAUTH_TOKEN --env agent --repo ${repo}`,
+        },
+      ],
       link: link("Open environments", gh("/settings/environments")),
       how: "both",
       checks: envChecks,

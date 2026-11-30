@@ -67,6 +67,14 @@ export const THREAT_MODEL_PATH = "docs/security/threat-model.md";
  */
 export const NOT_YET_M6 = "not yet (M6: Dev → prod releases)";
 
+/**
+ * The items that wait on M6: Dev → prod releases. Hidden from the checklist (web page and MCP
+ * `project_setup`) until M6 can make them done, so a project isn't held "incomplete" by steps
+ * nobody can do yet. Re-enable: set this to true (one line; the tests pass `true` already).
+ */
+export const M6_ITEMS: readonly SetupItemKey[] = ["deploy_proven", "budget_caps_set"];
+export const SHOW_M6_ITEMS = false;
+
 /** What the API could learn about the project's first repo. */
 export type RepoFacts =
   | { kind: "read"; repo: string; missingBaselineFiles: string[]; threatModel: boolean }
@@ -81,8 +89,9 @@ export function setupChecklist(
   project: Pick<Project, "repos" | "monthlyBudgetUsd">,
   facts: RepoFacts,
   deployProven = false,
+  showM6Items = SHOW_M6_ITEMS,
 ): SetupChecklist {
-  const items: SetupItem[] = [
+  const all: SetupItem[] = [
     item("repo_connected", repoConnected(facts)),
     item("baseline_merged", repoFile(facts, baselineMerged)),
     item(
@@ -104,6 +113,7 @@ export function setupChecklist(
         : { status: "done", detail: null },
     ),
   ];
+  const items = showM6Items ? all : all.filter((i) => !M6_ITEMS.includes(i.key));
   return {
     repo: facts.kind === "no_repo" ? null : facts.repo,
     complete: items.every((i) => i.status === "done"),
