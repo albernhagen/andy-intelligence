@@ -53,6 +53,7 @@ import {
   createPr,
   ensureAgentEnvironment,
   ensureReviewerToken,
+  headLine,
   mergePr,
   openPr,
   realIo,
@@ -513,18 +514,21 @@ export function nextSteps({ outcome, token, agent, checked }, repo) {
 async function landPr(repo, pr, io) {
   console.log(`\nBaseline PR: ${pr.url}\nWaiting for its checks...`);
   const checks = await waitForChecks(ghApi, repo, pr.sha, io);
-  if (!checks.ok) {
+  if (checks.failed.length) {
     console.log(`Checks failed: ${checks.failed.join(", ")}`);
     console.log(`Fix them on the PR (${pr.url}), then run \`${CLI} onboard ${repo}\` again.`);
     return false;
   }
-  console.log(checks.total ? `All ${checks.total} checks passed.` : "No checks ran on the PR.");
-  if (io.interactive) {
-    const answer = await io.ask(`Merge ${pr.url} now (squash)? [y/N] `);
+  if (checks.ok && io.interactive) {
+    // The answer approves whatever the head is now, so show it (security review on PR #483).
+    console.log(`All ${checks.total} checks passed on ${headLine(ghApi, repo, pr.sha)}.`);
+    const answer = await io.ask(`Merge ${pr.url} at that commit now (squash)? [y/N] `);
     if (/^y/i.test(answer.trim())) {
       if (mergePr(ghApi, repo, pr)) return true;
       console.log("GitHub refused the merge (see the PR).");
     }
+  } else if (!checks.ok) {
+    console.log("No checks ran on the PR, so it isn't offered for merging here: look at it first.");
   }
   console.log(`Waiting for ${pr.url} to merge (Ctrl-C stops; onboard again resumes here)...`);
   const merged = await waitForMerge(ghApi, repo, pr.number, io);

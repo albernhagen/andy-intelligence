@@ -121,18 +121,32 @@ function checkRuns(api, repo, sha) {
 }
 
 /**
- * Waits until every check run on the PR's head has finished: { ok, failed, total }. Runs take a
- * moment to appear, so none after `quietMs` counts as nothing to wait for.
+ * Waits until every check run on the PR's head has finished: { ok, failed, total }. Workflows
+ * register their runs at different moments, so a green result counts only once it has held, with
+ * no new run, for `settleMs` (security review on PR #483). None after `quietMs`: total 0, which
+ * the caller treats as unverified, never as passed.
  */
 export async function waitForChecks(api, repo, sha, io, limits = {}) {
-  const { everyMs = 15_000, quietMs = 120_000, timeoutMs = 45 * 60_000 } = limits;
+  const {
+    everyMs = 15_000,
+    settleMs = 60_000,
+    quietMs = 120_000,
+    timeoutMs = 45 * 60_000,
+  } = limits;
   const start = io.now();
   let said = "";
+  let green = null; // { since, total } while every run so far has passed
   for (;;) {
     const s = summarizeChecks(checkRuns(api, repo, sha));
     const done = s.total > 0 && s.pending === 0;
-    if (done || (s.total === 0 && io.now() - start >= quietMs))
-      return { ok: s.failed.length === 0, failed: s.failed, total: s.total };
+    if (done && s.failed.length > 0) return { ok: false, failed: s.failed, total: s.total };
+    if (done) {
+      if (green?.total !== s.total) green = { since: io.now(), total: s.total };
+      if (io.now() - green.since >= settleMs) return { ok: true, failed: [], total: s.total };
+    } else {
+      green = null;
+    }
+    if (s.total === 0 && io.now() - start >= quietMs) return { ok: false, failed: [], total: 0 };
     if (io.now() - start >= timeoutMs)
       throw new Error(`checks still running after ${timeoutMs / 60_000} min`);
     const line = `checks: ${s.total - s.pending}/${s.total} done`;
@@ -140,6 +154,16 @@ export async function waitForChecks(api, repo, sha, io, limits = {}) {
     said = line;
     await io.sleep(everyMs);
   }
+}
+
+/** The PR head's commit, for the merge prompt: "<sha7> <subject> (<author>)". */
+export function headLine(api, repo, sha) {
+  const res = api("GET", `repos/${repo}/commits/${sha}`);
+  if (res.status !== 200)
+    throw new Error(`read ${repo} commit ${sha.slice(0, 7)}: HTTP ${res.status}`);
+  const subject = String(res.data.commit?.message ?? "").split("\n")[0];
+  const who = res.data.author?.login ?? res.data.commit?.author?.name ?? "unknown";
+  return `${sha.slice(0, 7)} ${subject} (${who})`;
 }
 
 /** Squash-merges the PR; true when merged. */

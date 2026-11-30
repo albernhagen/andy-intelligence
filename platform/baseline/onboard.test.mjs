@@ -4,6 +4,7 @@ import {
   createPr,
   ensureAgentEnvironment,
   ensureReviewerToken,
+  headLine,
   mergePr,
   openPr,
   repoReadiness,
@@ -174,9 +175,22 @@ describe("checks", () => {
         runs({ name: "check", status: "completed", conclusion: "success" }),
       ],
     });
-    const out = await waitForChecks(api, "a/b", "abc", clock(), { everyMs: 1 });
+    const out = await waitForChecks(api, "a/b", "abc", clock(), { everyMs: 10, settleMs: 20 });
     expect(out).toEqual({ ok: true, failed: [], total: 1 });
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(4); // queued, then green held for 20 ms
+  });
+
+  it("GivenAReviewRunAppearsAfterTheFirstGreen_WhenWaited_ThenItsResultCounts", async () => {
+    const ok = { name: "check", status: "completed", conclusion: "success" };
+    const { api } = fakeApi({
+      [path]: [
+        runs(ok),
+        runs(ok, { name: "security-review", status: "queued" }),
+        runs(ok, { name: "security-review", status: "completed", conclusion: "failure" }),
+      ],
+    });
+    const out = await waitForChecks(api, "a/b", "abc", clock(), { everyMs: 10, settleMs: 30 });
+    expect(out).toEqual({ ok: false, failed: ["security-review"], total: 2 });
   });
 
   it("GivenAFailedRun_WhenWaited_ThenNotOk", async () => {
@@ -190,10 +204,20 @@ describe("checks", () => {
     });
   });
 
-  it("GivenNoRunsEverAppear_WhenWaited_ThenOkAfterTheQuietPeriod", async () => {
+  it("GivenNoRunsEverAppear_WhenWaited_ThenUnverifiedNotPassed", async () => {
     const { api } = fakeApi({ [path]: runs() });
     const out = await waitForChecks(api, "a/b", "abc", clock(), { everyMs: 10, quietMs: 30 });
-    expect(out).toEqual({ ok: true, failed: [], total: 0 });
+    expect(out).toEqual({ ok: false, failed: [], total: 0 });
+  });
+
+  it("GivenAHeadCommit_WhenDescribed_ThenShaSubjectAndAuthor", () => {
+    const { api } = fakeApi({
+      "GET repos/a/b/commits/abcdef123": {
+        status: 200,
+        data: { commit: { message: "Project baseline v1\n\nbody" }, author: { login: "eve" } },
+      },
+    });
+    expect(headLine(api, "a/b", "abcdef123")).toBe("abcdef1 Project baseline v1 (eve)");
   });
 
   it("GivenRunsThatNeverFinish_WhenWaited_ThenTimesOut", async () => {
