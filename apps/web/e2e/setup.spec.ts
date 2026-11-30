@@ -48,6 +48,11 @@ test("setup: brief step on a phone fits", async ({ page }) => {
   await page.clock.setFixedTime(SEED_NOW);
   await mockBriefStep(page);
   await page.goto("/p/ai/setup");
+  // AI-412: the notes page first, then the form.
+  await expect(page.getByText("Start from your notes")).toBeVisible();
+  await expectPageFits(page);
+  await expectTouchTargets(page.locator('section[aria-labelledby^="step-"]'));
+  await page.getByRole("button", { name: "Skip, fill in by hand" }).click();
   await expect(page.getByText("What are you building, and for whom?")).toBeVisible();
   await expectPageFits(page);
   await expectTouchTargets(page.locator('section[aria-labelledby^="step-"]'));
