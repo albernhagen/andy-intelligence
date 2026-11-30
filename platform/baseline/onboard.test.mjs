@@ -223,6 +223,15 @@ describe("checks", () => {
     expect(headLine(api, "a/b", "abcdef123")).toBe("abcdef1 Project baseline v1 (eve)");
   });
 
+  it("GivenOver500Runs_WhenWaited_ThenThrowsInsteadOfJudgingPart", async () => {
+    const full = runs(...Array.from({ length: 100 }, () => ({ name: "x", status: "queued" })));
+    const routes = {};
+    for (let p = 1; p <= 5; p++)
+      routes[`GET repos/a/b/commits/abc/check-runs?per_page=100&page=${p}`] = full;
+    const { api } = fakeApi(routes);
+    await expect(waitForChecks(api, "a/b", "abc", clock())).rejects.toThrow("over 500");
+  });
+
   it("GivenRunsThatNeverFinish_WhenWaited_ThenTimesOut", async () => {
     const { api } = fakeApi({ [path]: runs({ name: "check", status: "queued" }) });
     await expect(
@@ -426,6 +435,14 @@ describe("ensureAgentEnvironment", () => {
       [`PUT ${base}`]: { status: 422, data: {} },
     });
     expect(await ensureAgentEnvironment(api, "a/b", io())).toBe("unsupported");
+  });
+
+  it("GivenAnotherPutFailure_WhenEnsured_ThenThrows", async () => {
+    const { api } = fakeApi({
+      [`GET ${base}`]: { status: 404, data: {} },
+      [`PUT ${base}`]: { status: 502, data: {} },
+    });
+    await expect(ensureAgentEnvironment(api, "a/b", io())).rejects.toThrow("HTTP 502");
   });
 
   it("GivenNoTokenAndNoTerminal_WhenEnsured_ThenMissing", async () => {

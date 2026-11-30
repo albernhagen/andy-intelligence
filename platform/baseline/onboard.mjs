@@ -115,9 +115,9 @@ function checkRuns(api, repo, sha) {
     if (res.status !== 200)
       throw new Error(`read checks on ${sha.slice(0, 7)}: HTTP ${res.status}`);
     runs.push(...res.data.check_runs);
-    if (res.data.check_runs.length < 100) break;
+    if (res.data.check_runs.length < 100) return runs;
   }
-  return runs;
+  throw new Error(`over 500 check runs on ${sha.slice(0, 7)}: too many to judge here`);
 }
 
 /**
@@ -330,6 +330,8 @@ export async function ensureAgentEnvironment(api, repo, io, token = tokenSource(
       ...(env.status === 200 ? keptProtections(env.data) : {}),
       deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
     });
+    if (put.status !== 200 && put.status !== 404 && put.status !== 422)
+      throw new Error(`set ${repo} environment ${AGENT_ENVIRONMENT}: HTTP ${put.status}`);
     if (put.status !== 200) {
       io.log(
         `${repo}: GitHub refused environment ${AGENT_ENVIRONMENT} (HTTP ${put.status}; a private repo on GitHub Free has none). Agent runs read the repo secret.`,

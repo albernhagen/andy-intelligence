@@ -515,6 +515,10 @@ export function nextSteps({ outcome, token, agent, checked }, repo) {
     steps.push(
       `Set the reviewer token: \`${CLI} token ${repo}\` (asks for it hidden, or reads $${TOKEN_SECRET}).`,
     );
+  if (agent === "unsupported")
+    steps.push(
+      `GitHub gave ${repo} no environments, so agent runs read the repo secret, which any branch's run can read: make the repo public or use GitHub Pro, then \`${CLI} token ${repo}\`.`,
+    );
   if (checked !== 0) steps.push(`Fix the drift above, then \`${CLI} check ${repo}\` exits 0.`);
   if (outcome === "pushed") steps.push("Open a first PR so every check runs once.");
   if (steps.length === 0) return null;

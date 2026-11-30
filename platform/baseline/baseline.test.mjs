@@ -145,6 +145,14 @@ describe("nextSteps", () => {
     expect(text).not.toContain("setup-token");
   });
 
+  it("GivenNoEnvironments_WhenListed_ThenSaysTheRepoSecretIsUsed", () => {
+    const text = nextSteps(
+      { outcome: "pr", token: "set", agent: "unsupported", checked: 0 },
+      "a/b",
+    );
+    expect(text).toContain("no environments");
+  });
+
   it("GivenAPushedRepo_WhenListed_ThenAFirstPr", () => {
     expect(nextSteps({ outcome: "pushed", token: "present", checked: 0 }, "a/b")).toContain(
       "first PR",
