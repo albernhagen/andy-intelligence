@@ -1,4 +1,5 @@
 import {
+  BriefDraftOutput,
   IdeateSubmission,
   ProjectPlanProposal,
   type Project,
@@ -6,6 +7,7 @@ import {
   type RunStep,
 } from "@andy/contracts";
 import { DomainError } from "./errors";
+import type { BriefService } from "./brief";
 import type { IdeateService } from "./ideate";
 import type { ProjectPlanService } from "./project-plan";
 
@@ -17,7 +19,11 @@ import type { ProjectPlanService } from "./project-plan";
  * `IdeateService.submitFromRun`).
  */
 
-export const PROJECT_TASK_STEPS = ["plan-project", "ideate"] as const satisfies readonly RunStep[];
+export const PROJECT_TASK_STEPS = [
+  "plan-project",
+  "ideate",
+  "draft-brief",
+] as const satisfies readonly RunStep[];
 export type ProjectTaskStep = (typeof PROJECT_TASK_STEPS)[number];
 
 export const isProjectTaskStep = (step: string): step is ProjectTaskStep =>
@@ -33,7 +39,16 @@ export const PROJECT_TASK_LIMITS: Record<
 > = {
   "plan-project": { maxTurns: 50, timeoutMinutes: 45 },
   ideate: { maxTurns: 40, timeoutMinutes: 45 },
+  // AI-412: reads the notes, the repo and up to 20 hosts' pages; more turns than ideate.
+  "draft-brief": { maxTurns: 60, timeoutMinutes: 45 },
 };
+
+/** A draft-brief task's input (AI-412): Andy's notes, and feedback when it redrafts. */
+export interface BriefDraftInput {
+  notes: string;
+  feedback: string | null;
+  fetchHosts: string[];
+}
 
 /** Refuses a start that couldn't be stored: a plan-project while a plan waits or is approved. */
 export function checkProjectTaskStartable(project: Project, step: ProjectTaskStep): void {
@@ -60,6 +75,7 @@ export function projectTaskPrompt(
   project: Project,
   repo: string,
   idea: string | null,
+  draft: BriefDraftInput | null = null,
 ): string {
   const head = [
     `You are the ${step} step of andy-intelligence, running headless and read-only in a checkout of the project's repository.`,
@@ -72,6 +88,29 @@ export function projectTaskPrompt(
   const escape = (text: string) => JSON.stringify(text).replace(/</g, "\\u003c");
   if (step === "ideate") {
     return [...head, "<idea>", escape(idea ?? ""), "</idea>"].join("\n");
+  }
+  if (step === "draft-brief") {
+    // AI-412: the hosts are the trusted part (checked, from the notes); the rest is data.
+    const hosts = draft?.fetchHosts.length ? draft.fetchHosts.join(", ") : "none";
+    const previous =
+      draft?.feedback && project.briefDraft
+        ? [
+            "<previous-draft>",
+            escape(JSON.stringify(project.briefDraft.output)),
+            "</previous-draft>",
+            "<feedback>",
+            escape(draft.feedback),
+            "</feedback>",
+          ]
+        : [];
+    return [
+      ...head,
+      `Hosts you may fetch: ${hosts}`,
+      "<notes>",
+      escape(draft?.notes ?? ""),
+      "</notes>",
+      ...previous,
+    ].join("\n");
   }
   const rejected =
     project.projectPlan?.status === "rejected" && project.projectPlan.reason
@@ -87,6 +126,8 @@ export class ProjectTaskResults {
   constructor(
     private readonly plans: Pick<ProjectPlanService, "proposeFromRun">,
     private readonly ideas: Pick<IdeateService, "submitFromRun">,
+    /** AI-412: stores draft-brief results; null: those results fail the run. */
+    private readonly drafts: Pick<BriefService, "recordDraftFromRun"> | null = null,
   ) {}
 
   /**
@@ -99,7 +140,9 @@ export class ProjectTaskResults {
     const checked =
       run.step === "ideate"
         ? IdeateSubmission.safeParse({ idea: run.idea, result: output })
-        : ProjectPlanProposal.safeParse(output);
+        : run.step === "draft-brief"
+          ? BriefDraftOutput.safeParse(output)
+          : ProjectPlanProposal.safeParse(output);
     if (!checked.success) {
       const issues = checked.error.issues
         .slice(0, 5)
@@ -133,6 +176,12 @@ export class ProjectTaskResults {
         return `The idea conflicts with the brief: ${result.ticket.key} in Ideas holds one question for Andy.`;
       }
       return `Already recorded as ${result.ticket.key}.`;
+    }
+    if (run.step === "draft-brief") {
+      if (!this.drafts) throw new DomainError("invalid_step", "brief drafts aren't wired here");
+      const draft = await this.drafts.recordDraftFromRun(run, output);
+      const read = draft.output.sources.filter((s) => s.read).length;
+      return `Drafted the brief from ${read} source(s) read, with ${draft.output.questions.length} question(s) for Andy. Open the brief step to review it.`;
     }
     throw new DomainError("invalid_step", `${run.step} is not a project-level agent task`);
   }

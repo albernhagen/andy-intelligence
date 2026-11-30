@@ -1,6 +1,12 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
-import { BriefAnswers, ProposedPullRequest } from "@andy/contracts";
-import type { BriefService } from "@andy/domain";
+import {
+  BriefAnswers,
+  BriefDraft,
+  BriefDraftTaskRequest,
+  ProposedPullRequest,
+  Run,
+} from "@andy/contracts";
+import type { BriefService, RunService } from "@andy/domain";
 import { actorOf, type AuthEnv } from "./auth";
 import type { RouteModule } from "./services";
 
@@ -76,7 +82,66 @@ const submitRoute = createRoute({
   },
 });
 
-export function registerBriefRoutes(app: OpenAPIHono<AuthEnv>, brief: BriefService): void {
+const draftRoute = createRoute({
+  security: [{ bearer: [] }],
+  method: "get",
+  path: "/api/projects/{projectId}/brief/draft",
+  request: { params: ProjectParams },
+  responses: {
+    200: json(z.object({ draft: BriefDraft.nullable() }), "The latest brief draft, or null"),
+    403: json(ErrorBody, "Only the owner"),
+    404: json(ErrorBody, "No such project"),
+  },
+});
+
+const draftTaskRoute = createRoute({
+  security: [{ bearer: [] }],
+  method: "post",
+  path: "/api/projects/{projectId}/brief/draft/agent-task",
+  request: {
+    params: ProjectParams,
+    body: { content: { "application/json": { schema: BriefDraftTaskRequest } }, required: true },
+  },
+  responses: {
+    201: json(Run, "A draft-brief agent task started on the notes"),
+    400: json(ErrorBody, "Invalid notes or feedback"),
+    403: json(ErrorBody, "Only the owner"),
+    404: json(ErrorBody, "No such project"),
+    409: json(
+      ErrorBody,
+      "A draft-brief task is in flight, the caps are reached, or no draft to redraft",
+    ),
+    422: json(ErrorBody, "No repo"),
+    502: json(ErrorBody, "The executor couldn't start it (GitHub not connected)"),
+    503: json(ErrorBody, "No executor"),
+  },
+});
+
+export function registerBriefRoutes(
+  app: OpenAPIHono<AuthEnv>,
+  brief: BriefService,
+  runs: Pick<RunService, "requestProjectTask">,
+): void {
+  app.openapi(draftRoute, async (c) =>
+    c.json(
+      {
+        draft: await brief.draft(c.req.valid("param").projectId, actorOf(c.get("identity"))),
+      },
+      200,
+    ),
+  );
+  app.openapi(draftTaskRoute, async (c) => {
+    const { notes, feedback } = c.req.valid("json");
+    return c.json(
+      await runs.requestProjectTask(
+        c.req.valid("param").projectId,
+        "draft-brief",
+        { notes, feedback: feedback ?? null },
+        actorOf(c.get("identity")),
+      ),
+      201,
+    );
+  });
   app.openapi(statusRoute, async (c) =>
     c.json(await brief.status(c.req.valid("param").projectId, actorOf(c.get("identity"))), 200),
   );
@@ -91,4 +156,4 @@ export function registerBriefRoutes(app: OpenAPIHono<AuthEnv>, brief: BriefServi
 }
 
 /** Listed in `api-routes.ts` (AI-145). */
-export const apiRoutes: RouteModule = (app, s) => registerBriefRoutes(app, s.brief);
+export const apiRoutes: RouteModule = (app, s) => registerBriefRoutes(app, s.brief, s.runs);

@@ -76,6 +76,11 @@ async function fill(h: Awaited<ReturnType<typeof project>>, label: string, text:
   await h.user.type(field, text);
 }
 
+/** Leaves the brief's notes page (AI-412) for the form. */
+async function skipNotes(h: Awaited<ReturnType<typeof project>>) {
+  await h.user.click(await screen.findByRole("button", { name: "Skip, fill in by hand" }));
+}
+
 describe("setup path", () => {
   it("GivenAddProject_WhenAndyTypesAnInstalledRepo_ThenTheRepoAndAppStepsShowItsLimits", async () => {
     const h = renderApp("/projects/new", { githubConnected: true });
@@ -103,6 +108,7 @@ describe("setup path", () => {
 
   it("GivenTheBriefForm_WhenAndySubmitsIt_ThenTheProposedBriefIsWhatSubmitBriefStores", async () => {
     const h = await project("/p/trl/setup");
+    await skipNotes(h);
     await fill(h, "The idea", "A log of trail runs.");
     await fill(h, "The problem it solves", "Runs hide in a watch app.");
     await fill(h, "Who uses it", "Andy.");
@@ -141,8 +147,49 @@ describe("setup path", () => {
     expect(proposal?.proposal.content).toBe(rendered.ok ? rendered.markdown : "");
   });
 
+  it("GivenAnAgentDraft_WhenAndyUsesIt_ThenTheFormHoldsItsAnswersAndItsQuestionsShow", async () => {
+    const h = await project("/p/trl/setup");
+    await h.tracker.updateProject("trl", {
+      briefDraft: {
+        runId: "run-1",
+        draftedAt: "2026-11-30T12:00:00.000Z",
+        output: {
+          answers: {
+            idea: "A log of trail runs.",
+            problem: "",
+            users: "",
+            business: "",
+            vision: "",
+            goals: ["Weekly totals", "Zero typing"],
+            nonGoals: [],
+            stack: "",
+            cloud: "",
+            environments: "",
+            constraints: "",
+            qualityBar: "",
+            design: "",
+            openQuestions: [],
+          },
+          research: "## Ideas",
+          sources: [],
+          questions: ["Which cloud?"],
+        },
+      },
+    });
+    await h.queryClient.invalidateQueries();
+    expect(await screen.findByText("Which cloud?")).toBeTruthy();
+    await h.user.click(screen.getByRole("button", { name: /^Use this draft/ }));
+    expect(await screen.findByDisplayValue("A log of trail runs.")).toBeTruthy();
+  });
+
+  it("GivenNotesWithALink_WhenTyped_ThenTheStepNamesTheOnlySiteTheAgentMayOpen", async () => {
+    const h = await project("/p/trl/setup");
+    await fill(h, "Your notes", "See https://docs.example.com/api");
+    expect(await screen.findByText(/may open pages on: docs\.example\.com\./)).toBeTruthy();
+  });
+
   it("GivenAPageWithAnUnansweredQuestion_WhenShown_ThenNextIsDisabled", async () => {
-    await project("/p/trl/setup");
+    await skipNotes(await project("/p/trl/setup"));
     expect(await screen.findByText("What are you building, and for whom?")).toBeTruthy();
     expect(screen.getByRole("button", { name: /^Next/ }).hasAttribute("disabled")).toBe(true);
   });
@@ -156,6 +203,7 @@ describe("setup path", () => {
     await h.tracker.createProject({ name: "Trail log", key: "TRL", repos: [REPO] });
     await onboard(h);
     await h.queryClient.invalidateQueries();
+    await skipNotes(h);
     expect(await screen.findByDisplayValue("Trail runs from the watch.")).toBeTruthy();
   });
 
@@ -166,7 +214,7 @@ describe("setup path", () => {
     const buttons = within(bar).getAllByRole("link");
     expect(buttons).toHaveLength(1);
     await h.user.click(buttons[0]!);
-    expect(await screen.findByText("What are you building, and for whom?")).toBeTruthy();
+    expect(await screen.findByText("Start from your notes")).toBeTruthy();
   });
 
   it("GivenAProjectWithStoryTickets_WhenItsBoardOpens_ThenNoSetupBar", async () => {
@@ -180,7 +228,7 @@ describe("setup path", () => {
 
   it("GivenTheBriefNotMerged_WhenSetupOpens_ThenThePlanStepCannotBeOpenedYet", async () => {
     await project("/p/trl/setup");
-    expect(await screen.findByText("What are you building, and for whom?")).toBeTruthy();
+    expect(await screen.findByText("Start from your notes")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Plan milestones/ }).hasAttribute("disabled")).toBe(
       true,
     );
@@ -313,7 +361,7 @@ describe("setup path", () => {
 
     await h.user.click(within(card).getByRole("button", { name: /^Mark done/ }));
 
-    expect(await screen.findByText("What are you building, and for whom?")).toBeTruthy();
+    expect(await screen.findByText("Start from your notes")).toBeTruthy();
     expect((await h.tracker.getProject("trl"))?.setupMarks.repo_settings).toBeTruthy();
   });
 });

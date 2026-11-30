@@ -251,3 +251,34 @@ export function useSetupFacts(projectId: string, enabled = true) {
     retry,
   };
 }
+
+/** The project's latest brief draft (AI-412), polled while a draft-brief task may land one. */
+export function useBriefDraft(projectId: string, polling: boolean) {
+  const api = useApi();
+  const poll = useLivePoll("slow");
+  return useQuery({
+    ...poll,
+    refetchInterval: (q) => (polling ? poll.refetchInterval(q) : false),
+    queryKey: ["brief-draft", projectId],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/projects/{projectId}/brief/draft", {
+          params: { path: { projectId } },
+        }),
+      ),
+  });
+}
+
+/** Starts a draft-brief agent task on the notes; feedback redrafts the stored draft. */
+export function useStartBriefDraft(projectId: string) {
+  const api = useApi();
+  return useMutation({
+    mutationFn: async (body: { notes: string; feedback?: string }) =>
+      unwrap(
+        await api.POST("/api/projects/{projectId}/brief/draft/agent-task", {
+          params: { path: { projectId } },
+          body,
+        }),
+      ),
+  });
+}

@@ -237,7 +237,15 @@ export function createServices(raw: AppDeps): Services {
   const ideasLater: Pick<IdeateService, "submitFromRun"> = {
     submitFromRun: (run, output) => ideate.submitFromRun(run, output),
   };
-  const projectTasks: ProjectTaskResults = new ProjectTaskResults(plansLater, ideasLater);
+  // AI-412: draft-brief results are stored by the brief service, built below.
+  const draftsLater: Pick<BriefService, "recordDraftFromRun"> = {
+    recordDraftFromRun: (run, output) => brief.recordDraftFromRun(run, output),
+  };
+  const projectTasks: ProjectTaskResults = new ProjectTaskResults(
+    plansLater,
+    ideasLater,
+    draftsLater,
+  );
   // AI-383: plan-epic tasks are checked, prompted and stored by the breakdown service, built
   // below with the ticket and milestone services; null without a breakdown or milestone store.
   const epicTasks: Pick<EpicBreakdownService, "prepareTask" | "applyRun"> | null =

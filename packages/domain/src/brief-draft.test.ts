@@ -1,0 +1,212 @@
+import {
+  InMemoryCodeHost,
+  InMemoryRunStore,
+  InMemoryWorkTracker,
+  fetchHostsOf,
+  type BriefAnswers,
+  type BriefDraftOutput,
+  type Project,
+  type RunExecutor,
+} from "@andy/contracts";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { BRIEF_PATH, BriefService, RESEARCH_PATH } from "./brief";
+import { IdeateService } from "./ideate";
+import { ProjectPlanService } from "./project-plan";
+import { ProjectTaskResults } from "./project-tasks";
+import { RunService } from "./runs";
+import { WorkflowExecutor } from "./test-executor";
+import { TicketService } from "./tickets";
+
+/** AI-412, ADR-0167: drafting the brief from Andy's notes. */
+
+const REPO = {
+  fullName: "albernhagen/trail-log",
+  defaultBranch: "main",
+  private: false,
+  url: "https://github.com/albernhagen/trail-log",
+};
+const OWNER = "user:uid-1" as const;
+const NOW = new Date("2026-11-30T12:00:00.000Z");
+
+const output: BriefDraftOutput = {
+  answers: {
+    idea: "A log of trail runs.",
+    problem: "Runs hide in a watch app.",
+    users: "Andy.",
+    business: "None.",
+    vision: "Monday totals without typing.",
+    goals: ["Weekly totals"],
+    nonGoals: [],
+    stack: "TypeScript.",
+    cloud: "",
+    environments: "",
+    constraints: "Free tier only.",
+    qualityBar: "",
+    design: "",
+    openQuestions: [],
+  },
+  research: "## Ideas\n\n- Weekly totals (notes)",
+  sources: [{ ref: "https://docs.example.com/a", read: true, note: "The API's limits." }],
+  questions: ["Which cloud?"],
+};
+const report = (out: unknown) => ({
+  status: "succeeded" as const,
+  summary: "done",
+  output: out,
+  tokensIn: 1,
+  tokensOut: 1,
+  costUsd: null,
+});
+
+describe("fetchHostsOf", () => {
+  it("GivenNotesWithLinks_WhenRead_ThenOnlyPublicHostsComeBackOnceInOrder", () => {
+    const notes = [
+      "See https://Docs.Example.com/a and http://docs.example.com/b?x=1",
+      "and https://github.com/x/y, https://10.0.0.1/meta, http://localhost:3000/,",
+      "https://db.internal/x, https://user:pw@evil.example.org/, https://blog.example.net:8443/p",
+    ].join("\n");
+    expect(fetchHostsOf(notes)).toEqual(["docs.example.com", "github.com", "blog.example.net"]);
+  });
+
+  it("GivenMoreThanTwentyHosts_WhenRead_ThenTheFirstTwentyAreKept", () => {
+    const notes = Array.from({ length: 25 }, (_, i) => `https://h${i}.example.com/`).join(" ");
+    const hosts = fetchHostsOf(notes);
+    expect(hosts).toHaveLength(20);
+    expect(hosts[0]).toBe("h0.example.com");
+  });
+});
+
+describe("draft-brief agent task", () => {
+  let tracker: InMemoryWorkTracker;
+  let runs: InMemoryRunStore;
+  let host: InMemoryCodeHost;
+  let brief: BriefService;
+  let service: RunService;
+  let project: Project;
+
+  const callerOf = async (runId: string): Promise<RunExecutor> =>
+    (await runs.get(runId))!.executor!;
+
+  beforeEach(async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    tracker = new InMemoryWorkTracker(() => NOW);
+    runs = new InMemoryRunStore(() => NOW);
+    host = new InMemoryCodeHost([REPO]);
+    project = await tracker.createProject({
+      name: "Trail log",
+      key: "TRL",
+      repos: [REPO.fullName],
+    });
+    const tickets = new TicketService(tracker, null, null, () => NOW);
+    brief = new BriefService(
+      tracker,
+      host,
+      () => NOW,
+      () => "tail0001",
+    );
+    service = new RunService(
+      tracker,
+      runs,
+      new WorkflowExecutor(host),
+      () => NOW,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      new ProjectTaskResults(
+        new ProjectPlanService(tracker, tickets, () => NOW),
+        new IdeateService(tracker, tickets, host, () => NOW),
+        brief,
+      ),
+    );
+  });
+
+  it("GivenNotesWithLinks_WhenStarted_ThenTheRunKeepsTheirHostsAndTheContextServesThem", async () => {
+    const notes = "Idea: trail log. <b>See</b> https://docs.example.com/api and https://10.0.0.1/";
+    const run = await service.requestProjectTask(project.id, "draft-brief", { notes }, OWNER);
+
+    expect(run).toMatchObject({ step: "draft-brief", ticketId: null, maxTurns: 60 });
+    expect(run.fetchHosts).toEqual(["docs.example.com"]);
+    const context = await service.context(run.id, await callerOf(run.id));
+    expect(context.fetchHosts).toEqual(["docs.example.com"]);
+    expect(context.prompt).toContain("Hosts you may fetch: docs.example.com");
+    expect(context.prompt).toContain("<notes>");
+    expect(context.prompt).not.toContain("<b>");
+  });
+
+  it("GivenAnotherStep_WhenItsContextIsServed_ThenItHasNoFetchHosts", async () => {
+    const run = await service.requestProjectTask(project.id, "plan-project", {}, OWNER);
+    const context = await service.context(run.id, await callerOf(run.id));
+    expect(context.fetchHosts).toBeUndefined();
+  });
+
+  it("GivenNoNotes_WhenStarted_ThenItIsRefused", async () => {
+    await expect(
+      service.requestProjectTask(project.id, "draft-brief", { notes: "  " }, OWNER),
+    ).rejects.toThrow();
+  });
+
+  it("GivenFeedbackButNoDraft_WhenStarted_ThenItIsRefused", async () => {
+    await expect(
+      service.requestProjectTask(project.id, "draft-brief", { notes: "x", feedback: "y" }, OWNER),
+    ).rejects.toMatchObject({ code: "not_acceptable" });
+  });
+
+  it("GivenAValidResult_WhenReported_ThenTheDraftIsStoredAndARedraftCarriesItAndTheFeedback", async () => {
+    const run = await service.requestProjectTask(project.id, "draft-brief", { notes: "x" }, OWNER);
+    await service.report(run.id, await callerOf(run.id), report(output));
+
+    expect((await runs.get(run.id))!).toMatchObject({ status: "succeeded" });
+    const draft = await brief.draft(project.id, OWNER);
+    expect(draft).toMatchObject({ runId: run.id, draftedAt: NOW.toISOString(), output });
+
+    const again = await service.requestProjectTask(
+      project.id,
+      "draft-brief",
+      { notes: "x", feedback: "Lead with offline mode" },
+      OWNER,
+    );
+    expect(again.prompt).toContain("<previous-draft>");
+    expect(again.prompt).toContain("Lead with offline mode");
+  });
+
+  it("GivenAResultThatFailsTheSchema_WhenReported_ThenTheRunFailsAndNoDraftIsStored", async () => {
+    const run = await service.requestProjectTask(project.id, "draft-brief", { notes: "x" }, OWNER);
+    await service.report(run.id, await callerOf(run.id), report({ ...output, extra: 1 }));
+
+    expect((await runs.get(run.id))!.status).toBe("failed");
+    expect(await brief.draft(project.id, OWNER)).toBeNull();
+  });
+
+  it("GivenAStoredDraft_WhenTheBriefIsSubmitted_ThenItsResearchShipsInTheSamePr", async () => {
+    const run = await service.requestProjectTask(project.id, "draft-brief", { notes: "x" }, OWNER);
+    await service.report(run.id, await callerOf(run.id), report(output));
+    const answers: BriefAnswers = {
+      ...output.answers,
+      projectName: "Trail log",
+      cloud: "GCP.",
+      environments: "Prod.",
+      qualityBar: "Tests.",
+      design: "Plain.",
+    };
+
+    const result = await brief.submit(project.id, answers, OWNER);
+
+    expect(result.status).toBe("opened");
+    const [proposal] = host.proposals;
+    expect(proposal!.proposal.path).toBe(BRIEF_PATH);
+    expect(proposal!.proposal.extraFiles).toEqual([
+      { path: RESEARCH_PATH, content: expect.stringContaining("- Weekly totals (notes)") },
+    ]);
+  });
+
+  it("GivenAnAgent_WhenTheDraftIsRead_ThenItIsRefused", async () => {
+    await expect(brief.draft(project.id, "agent:run-1")).rejects.toMatchObject({
+      code: "forbidden",
+    });
+  });
+});

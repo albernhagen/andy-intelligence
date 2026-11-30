@@ -3,7 +3,9 @@ import {
   ADR_NUMBER_MAX,
   DEFAULT_ROUTING,
   BuildOutput,
+  BriefDraftTaskRequest,
   IdeateTaskRequest,
+  fetchHostsOf,
   RUNNER_LIMITS,
   PLAN_REASON_MAX,
   PlanOutput,
@@ -110,6 +112,7 @@ import {
   checkProjectTaskStartable,
   isProjectTaskStep,
   projectTaskPrompt,
+  type BriefDraftInput,
   type ProjectTaskResults,
 } from "./project-tasks";
 import type { SpendGate } from "./spend-gate";
@@ -403,7 +406,7 @@ export class RunService {
   async requestProjectTask(
     projectId: string,
     step: string,
-    input: { idea?: string | null },
+    input: { idea?: string | null; notes?: string; feedback?: string | null },
     actor: EventActor,
   ): Promise<Run> {
     requireCan(actor, "start_run", projectId);
@@ -419,6 +422,11 @@ export class RunService {
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
     checkProjectTaskStartable(project, step);
     const idea = step === "ideate" ? IdeateTaskRequest.parse({ idea: input.idea }).idea : null;
+    // AI-412, ADR-0167: the notes, feedback (a redraft) and the hosts the notes link.
+    const draft = step === "draft-brief" ? briefDraftInput(input) : null;
+    if (draft?.feedback && !project.briefDraft) {
+      throw new DomainError("not_acceptable", "there is no draft to redraft: draft it first");
+    }
     const sameStep = (r: Run) => r.ticketId === null && r.step === step;
     const everywhere = await this.inFlightEverywhere();
     const active = everywhere.filter((r) => r.projectId === projectId);
@@ -449,9 +457,10 @@ export class RunService {
       route: TIER_ROUTES.strong,
       tier: "strong",
       deadline: new Date(this.now().getTime() + limits.timeoutMinutes * 60_000).toISOString(),
-      prompt: projectTaskPrompt(step, project, repo, idea),
+      prompt: projectTaskPrompt(step, project, repo, idea, draft),
       maxTurns: limits.maxTurns,
       idea,
+      fetchHosts: draft?.fetchHosts ?? [],
     });
     const after = await this.inFlightEverywhere();
     const inProject = after.filter((r) => r.projectId === projectId);
@@ -1332,6 +1341,8 @@ export class RunService {
       maxBudgetUsd,
       packages: await this.packagesFor(run),
       verify: await this.verifyTargetOf(run),
+      // AI-412, ADR-0167: the only hosts a draft-brief task may fetch.
+      ...(run.step === "draft-brief" ? { fetchHosts: run.fetchHosts } : {}),
     };
   }
 
@@ -2818,4 +2829,13 @@ export function refinePrompt(ticket: Ticket, repo: string, answered: Question[])
     JSON.stringify(snapshot, null, 2).replace(/</g, "\\u003c"),
     "</ticket>",
   ].join("\n");
+}
+
+/** A draft-brief task's checked input (AI-412): the request schema, then the notes' hosts. */
+function briefDraftInput(input: { notes?: string; feedback?: string | null }): BriefDraftInput {
+  const { notes, feedback } = BriefDraftTaskRequest.parse({
+    notes: input.notes,
+    ...(input.feedback ? { feedback: input.feedback } : {}),
+  });
+  return { notes, feedback: feedback ?? null, fetchHosts: fetchHostsOf(notes) };
 }
