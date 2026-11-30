@@ -26,7 +26,11 @@
 //                        (AI-113) to that PR's branch; only missing ones, never overwrites
 import { spawnSync } from "node:child_process";
 import {
+  closeSync,
   existsSync,
+  ftruncateSync,
+  openSync,
+  writeSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -327,18 +331,31 @@ function filesCommand(repo, ref, kindFlag, environments = "prod-only") {
  * Fills in what CI needs in an existing repo's package.json (AI-410: `repoReadiness`); returns
  * what's still missing, for the PR description.
  */
-function readiness(dir, starterFiles) {
-  const file = path.join(dir, "package.json");
-  if (!existsSync(file)) return [];
-  const starterText = (p) => starterFiles.find((f) => f.path === p)?.content;
-  const r = repoReadiness(readFileSync(file, "utf8"), (p) => existsSync(path.join(dir, p)), {
-    pkg: JSON.parse(starterText("package.json")),
-    nvmrc: starterText(".nvmrc"),
-  });
-  if (r.packageJson) writeFileSync(file, r.packageJson);
-  for (const f of r.writes) writeFile(dir, f.path, f.content);
-  if (r.added.length) console.log(`package.json: added ${r.added.join("; ")}`);
-  return r.missing.map((m) => `CI needs ${m}`);
+export function readiness(dir, starterFiles) {
+  // One open file for the read and the write, so nothing can swap it in between (CodeQL).
+  let fd;
+  try {
+    fd = openSync(path.join(dir, "package.json"), "r+");
+  } catch (e) {
+    if (e.code === "ENOENT") return [];
+    throw e;
+  }
+  try {
+    const starterText = (p) => starterFiles.find((f) => f.path === p)?.content;
+    const r = repoReadiness(readFileSync(fd, "utf8"), (p) => existsSync(path.join(dir, p)), {
+      pkg: JSON.parse(starterText("package.json")),
+      nvmrc: starterText(".nvmrc"),
+    });
+    if (r.packageJson) {
+      ftruncateSync(fd, 0);
+      writeSync(fd, r.packageJson, 0);
+    }
+    for (const f of r.writes) writeFile(dir, f.path, f.content);
+    if (r.added.length) console.log(`package.json: added ${r.added.join("; ")}`);
+    return r.missing.map((m) => `CI needs ${m}`);
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /**
