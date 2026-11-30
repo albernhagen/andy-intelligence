@@ -134,17 +134,21 @@ describe("repoOfRemote", () => {
 });
 
 describe("nextSteps", () => {
-  it("GivenAnOpenedPr_WhenListed_ThenMergeBeforeApply", () => {
-    const text = nextSteps("pr", "a/b");
-    expect(text).toContain("merge the baseline PR");
-    expect(text.indexOf("merge")).toBeLessThan(text.indexOf(`${CLI} apply a/b --dry-run`));
-    expect(text).toContain(`${CLI} check a/b`);
+  it("GivenEverythingDone_WhenListed_ThenNothing", () => {
+    expect(nextSteps({ outcome: "pr", token: "set", checked: 0 }, "a/b")).toBeNull();
   });
 
-  it("GivenAPushedRepo_WhenListed_ThenNoApplyStep", () => {
-    const text = nextSteps("pushed", "a/b");
-    expect(text).not.toContain("apply");
-    expect(text).toContain("gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo a/b");
+  it("GivenNoTokenAndDrift_WhenListed_ThenTheTokenCommandAndCheck", () => {
+    const text = nextSteps({ outcome: "unchanged", token: "missing", checked: 1 }, "a/b");
+    expect(text).toContain(`${CLI} token a/b`);
+    expect(text).toContain(`${CLI} check a/b`);
+    expect(text).not.toContain("setup-token");
+  });
+
+  it("GivenAPushedRepo_WhenListed_ThenAFirstPr", () => {
+    expect(nextSteps({ outcome: "pushed", token: "present", checked: 0 }, "a/b")).toContain(
+      "first PR",
+    );
   });
 
   it("GivenTheCli_WhenPrinted_ThenNpxFromGitHub", () => {
@@ -153,6 +157,10 @@ describe("nextSteps", () => {
 });
 
 describe("parseArgs", () => {
+  it("GivenToken_WhenParsed_ThenTheTokenCommand", () => {
+    expect(parseArgs(["token", "a/b"])).toMatchObject({ command: "token", repo: "a/b" });
+  });
+
   it("GivenOnboardWithRef_WhenParsed_ThenOptions", () => {
     expect(parseArgs(["onboard", "albernhagen/scratch", "--ref", "v1.0.0"])).toMatchObject({
       command: "onboard",

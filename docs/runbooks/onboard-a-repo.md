@@ -13,10 +13,11 @@ The **project baseline** is the set of guardrails every repo Andy manages gets: 
 
 | Command                                                                                 | Does                                                                                                                                                 |
 | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npx -y github:albernhagen/andy-intelligence#v1.2.0 onboard [owner/repo] [--ref <ref>]` | `files`, then `apply` (new or up-to-date repo) or the steps after the PR (existing repo); prints what's next                                         |
+| `npx -y github:albernhagen/andy-intelligence#v1.2.0 onboard [owner/repo] [--ref <ref>]` | End to end (§3, AI-410): reviewer token, `files`, the PR's checks and one merge prompt (existing repo), `apply`, `check`. Run again to resume        |
 | `… files <owner/repo> [--ref <ref>]`                                                    | Clones the repo, writes the files, runs `pnpm install` (lockfile + hooks). Empty repo: pushes to `main`. Otherwise: opens a PR from `baseline/<sha>` |
 | `… apply <owner/repo> [--dry-run]`                                                      | Sets repo, security, Actions, labels and `protect-main` ruleset (without `github/source-only.json` checks); `--dry-run` only prints the diff         |
 | `… check <owner/repo> [--only repo,security,actions,labels,ruleset,tags,files]`         | Prints drift; exit 1 on drift, 2 on error                                                                                                            |
+| `… token <owner/repo>`                                                                  | Sets what's missing of the `CLAUDE_CODE_OAUTH_TOKEN` repo secret and the `agent` environment (main only, own secret); §3 step 1                      |
 | `… finish <owner/repo> --ref <sha> --branch baseline/<sha7>`                            | Adds the workflows and agent settings the App's baseline PR left out to that PR's branch; missing ones only (AI-113)                                 |
 
 Before you start: `gh auth status` shows you logged in; Node 22+; `pnpm` (or `npx` falls back to pnpm 10.28.0). The baseline commit uses your git identity where you run it: if your global `user.email` is private, run from a folder whose git config sets your noreply address (GitHub rejects the push otherwise).
@@ -126,26 +127,18 @@ gh repo create albernhagen/<name> --public    # a new repo only
 npx -y github:albernhagen/andy-intelligence#v1.2.0 onboard albernhagen/<name>
 ```
 
-It uses the CLI's own baseline tag and tells new from existing by itself:
+It uses the CLI's own baseline tag, tells new from existing by itself, and needs nothing by hand but one merge answer (AI-410):
 
-| The repo is…             | `onboard` does                                                                                        | Then (it prints these)                                      |
-| ------------------------ | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| Empty (new)              | Pushes the baseline and starter to `main`, applies the GitHub settings                                | Open a first PR so every check runs once                    |
-| Has commits (existing)   | Opens a PR from `baseline/<sha7>`; settings wait (the ruleset's required checks must exist on `main`) | Review and merge the PR, then `apply --dry-run` and `apply` |
-| Already at that baseline | Changes no file, applies the GitHub settings                                                          | Nothing extra                                               |
+1. **Claude token** (`token`), first, so the baseline PR's review checks have it (without it they report "not reviewed" and fail, ADR-0140). It sets what's missing of: the repo secret `CLAUDE_CODE_OAUTH_TOKEN` (review agents), and the `agent` environment, deployment branches `main` only, with its own `CLAUDE_CODE_OAUTH_TOKEN` (agent runs; `agent-environment.md`). It never takes off another branch rule; it names it. The token comes from, in order: `$CLAUDE_CODE_OAUTH_TOKEN`; your macOS Keychain (item `andy-baseline`); else it runs `claude setup-token` once and asks you to paste the token into a hidden prompt, then offers to keep it in the Keychain so the next repo needs nothing. The token goes to `gh secret set` on stdin; never paste it into chat or a file. A private repo on GitHub Free has no environments: it says so, and agent runs read the repo secret.
+2. **Files.** Empty repo: pushes the baseline and starter to `main`. Existing repo: opens a PR from `baseline/<sha7>` and **prints its URL**. In an existing `package.json` it adds what CI needs where it can tell: `packageManager`, `.nvmrc`, `lint`/`typecheck`/`test` scripts when `eslint`/`typescript`/`vitest` are dev dependencies, `lefthook` and its `prepare` script, `@vitest/coverage-v8`. What it can't (e.g. a `build` script) is listed in the PR description and printed.
+3. **Existing repo: the PR.** Waits for its checks. Failing: prints which, and stops; fix them on the PR, then run `onboard` again (it finds the open PR and resumes there). Passing: asks `Merge <url> now (squash)? [y/N]`; `n`, or no terminal, waits for you to merge on GitHub (Ctrl-C stops; run again to resume).
+4. **`apply`** the GitHub settings (after the merge, since the ruleset's required checks must exist on `main`), then **`check`**. It prints `<repo> is onboarded` when check exits 0, else only what's left.
 
 Then, for every repo:
 
-1. Reviewer token (until it is set, the review agents report "not reviewed" and their checks fail, ADR-0140; nothing else needs it). Never paste it into chat or a file:
-   ```sh
-   claude setup-token
-   gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo albernhagen/<name>
-   ```
-2. `npx -y github:albernhagen/andy-intelligence#v1.2.0 check albernhagen/<name>` → exit 0.
-3. To manage it from the control plane: Settings → GitHub → **Install on repos** → add it, then create its project with the repo in the UI (`docs/runbooks/github-app.md` §4).
-4. Before agent tasks run there: the `agent` environment with its own token (`docs/runbooks/agent-environment.md`). The baseline's `agent-run.yml` caller reads it.
+1. To manage it from the control plane: Settings → GitHub → **Install on repos** → add it, then create its project with the repo in the UI (`docs/runbooks/github-app.md` §4).
 
-Use a **public** repo: on a free GitHub plan, rulesets and code scanning only work on public repos. An existing repo needs `pnpm lint/typecheck/test/build` scripts, `.nvmrc`, and `lefthook` as a dev dependency with `"prepare": "lefthook install"`.
+Use a **public** repo: on a free GitHub plan, rulesets and code scanning only work on public repos. An existing repo needs `pnpm lint/typecheck/test/build` scripts, `.nvmrc`, and `lefthook` as a dev dependency with `"prepare": "lefthook install"`; `onboard` adds what it can (step 2).
 
 `ci.yml` runs lint, typecheck, test (the whole suite with coverage, AI-407) and build as parallel `check-*` jobs; only the final `check` gate is required, so the ruleset is the same with an older baseline (AI-402). The `test` script must be vitest and accept `--coverage`; the repo needs `@vitest/coverage-v8` (same version as vitest) and floors in its vitest config (`coverage.thresholds`, reporters `json-summary` and `json`; the starter's `vitest.config.ts` is a template), or `check-test` fails naming what is missing.
 
