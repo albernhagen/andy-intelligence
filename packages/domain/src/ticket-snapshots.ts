@@ -54,6 +54,10 @@ export class TicketSnapshots {
     // A new version, or a write that didn't bump it (outside the app): read what changed. The
     // second shows within the cache's max age, as ADR-0126 promises.
     if (snap.version !== version || this.now() - snap.refreshedAt >= PROJECT_CACHE_MAX_AGE_MS) {
+      // Read while empty (a new project before its first ticket): no newest change to read
+      // since, so read in full; an empty date here threw "Invalid time value" on every poll.
+      if (snap.newest === "")
+        return this.keep(projectId, await this.readAll(projectId, version)).sorted;
       const since = new Date(Date.parse(snap.newest) - SNAPSHOT_OVERLAP_MS).toISOString();
       const changed = await this.tracker.listTicketsChangedSince(projectId, since);
       for (const t of changed) snap.byId.set(t.id, t);

@@ -81,6 +81,16 @@ describe("TicketSnapshots (AI-317)", () => {
     expect((await s.snapshots.tickets("ai", 1)).find((t) => t.id === renamed.id)).toEqual(renamed);
   });
 
+  it("GivenAProjectReadWhileEmpty_WhenItsFirstTicketLandsAtANewVersion_ThenTheTicketShows", async () => {
+    // A new project's board polls before its first ticket exists: the snapshot has no newest
+    // `updatedAt` to read changes since, so the next version reads every ticket instead of
+    // throwing "Invalid time value" (every poll 500'd: "Updates delayed").
+    const s = await setup(0);
+    expect(await s.snapshots.tickets("ai", 1)).toEqual([]);
+    const made = await s.raw.createTicket("ai", { title: "First", type: "chore" }, "andy");
+    expect((await s.snapshots.tickets("ai", 2)).map((t) => t.id)).toEqual([made.id]);
+  });
+
   it("GivenASnapshotPastItsFullReadAge_WhenRead_ThenEveryTicketIsReadAgain", async () => {
     const s = await setup(20);
     await s.snapshots.tickets("ai", 1);
