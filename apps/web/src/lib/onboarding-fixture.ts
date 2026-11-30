@@ -16,7 +16,7 @@ const BASE: Record<OnboardingStepKey, Base> = {
     key: "repo_app",
     label: "Repo and GitHub App",
     instruction:
-      "Create the repo if it's new, then run onboard: it sets both Claude tokens, writes the baseline (an existing repo gets a PR it waits on and asks to merge), applies the settings and checks them, which covers steps 2 to 7. Then install the GitHub App on the repo.",
+      "Create the repo if it's new, then run onboard: it sets both Claude tokens, writes the baseline (an existing repo gets a PR it waits on and asks to merge), applies the settings and checks them, so the baseline PR, repo settings, reusable workflows and both token steps are done (mark the ones the app can't read). Then install the GitHub App on the repo.",
     commands: [
       { label: "Create the repo (a new one only)", text: `gh repo create ${REPO} --public` },
       { label: "Onboard (new or existing repo)", text: cmd(`onboard ${REPO}`) },
