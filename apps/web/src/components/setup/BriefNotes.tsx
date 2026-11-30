@@ -6,6 +6,7 @@ import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/input";
 import { QueryError } from "@/components/Status";
 import { toast } from "@/components/ui/toast";
+import { composeFeedback } from "@/lib/brief-draft";
 import { isActiveRun, useRun } from "@/lib/queries";
 import { useStartBriefDraft } from "@/lib/setup-queries";
 import { MainButton, StepCard } from "./StepCard";
@@ -42,6 +43,13 @@ export function NotesPage({
 }) {
   const start = useStartBriefDraft(projectId);
   const [feedback, setFeedback] = useState("");
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const composed = composeFeedback(
+    feedback,
+    agentDraft?.output.questions ?? [],
+    answers,
+    BRIEF_DRAFT_LIMITS.feedback,
+  );
   const hosts = fetchHostsOf(notes);
   const running = draftRun !== null;
   const canDraft = notes.trim() !== "" && !running && !start.isPending;
@@ -50,12 +58,13 @@ export function NotesPage({
     start.mutate(
       {
         notes: notes.trim(),
-        ...(withFeedback && feedback.trim() ? { feedback: feedback.trim() } : {}),
+        ...(withFeedback && composed ? { feedback: composed } : {}),
       },
       {
         onSuccess: (run) => {
           onDraftRun(run.id);
           setFeedback("");
+          setAnswers({});
           toast({ title: "Drafting the brief", description: "About 5 to 30 minutes." });
         },
       },
@@ -109,10 +118,19 @@ export function NotesPage({
       {running && (
         <DraftRunStatus projectId={projectId} runId={draftRun} onEnded={() => onDraftRun(null)} />
       )}
-      {agentDraft && <DraftReview draft={agentDraft} />}
+      {agentDraft && (
+        <DraftReview
+          draft={agentDraft}
+          answers={answers}
+          onAnswer={(q, a) => setAnswers((all) => ({ ...all, [q]: a }))}
+        />
+      )}
       {agentDraft && (
         <div className="flex flex-col gap-2">
-          <Field label="Redraft with feedback" help="Optional: what to change in this draft">
+          <Field
+            label="Anything else to change?"
+            help="Optional. Your answers above and this go to the agent when you redraft."
+          >
             <Textarea
               value={feedback}
               rows={3}
@@ -126,10 +144,10 @@ export function NotesPage({
             <Button
               variant="outline"
               className="h-11 sm:h-9"
-              disabled={!canDraft || feedback.trim() === ""}
+              disabled={!canDraft || composed === ""}
               onClick={() => draftIt(true)}
             >
-              Redraft
+              Redraft with my answers
             </Button>
             <Button
               variant="outline"
@@ -185,20 +203,35 @@ function DraftRunStatus({
 }
 
 /** The agent's questions, sources and research summary, beside the draft it filled. */
-function DraftReview({ draft }: { draft: BriefDraft }) {
+function DraftReview({
+  draft,
+  answers,
+  onAnswer,
+}: {
+  draft: BriefDraft;
+  answers: Record<string, string>;
+  onAnswer: (question: string, answer: string) => void;
+}) {
   const { questions, sources, research } = draft.output;
   const when = new Date(draft.draftedAt).toLocaleString();
   return (
     <div className="flex flex-col gap-3 rounded-md border border-border p-3 text-sm">
       <p className="font-medium">Draft from {when}</p>
       {questions.length > 0 && (
-        <div>
+        <div className="flex flex-col gap-2">
           <p className="font-medium">Questions for you</p>
-          <ul className="list-disc pl-5">
-            {questions.map((q) => (
-              <li key={q}>{q}</li>
-            ))}
-          </ul>
+          {questions.map((q) => (
+            <Field key={q} label={q} help="Optional">
+              <Textarea
+                value={answers[q] ?? ""}
+                rows={2}
+                maxLength={BRIEF_DRAFT_LIMITS.question}
+                placeholder="Your answer"
+                onChange={(e) => onAnswer(q, e.target.value)}
+                className="text-base sm:text-sm"
+              />
+            </Field>
+          ))}
         </div>
       )}
       {sources.length > 0 && (

@@ -36,4 +36,4 @@ An answer the notes and sources don't settle is the empty string (an empty list 
 
 ## Redrafting
 
-With `<previous-draft>` and `<feedback>`: start from the previous draft and change what the feedback asks; keep the rest. Re-read sources only where the feedback needs them, or all of them when its research says it was omitted.
+With `<previous-draft>` and `<feedback>`: start from the previous draft and change what the feedback asks; keep the rest. Feedback may answer your earlier questions (`Q:` / `A:`): settle those answers, and ask new questions only where the answers open one. Re-read sources only where the feedback needs them, or all of them when its research says it was omitted.

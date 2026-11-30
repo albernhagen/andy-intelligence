@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   BRIEF_PAGES,
   EMPTY_DRAFT,
+  composeFeedback,
   draftFrom,
   loadOpenedBrief,
   missingOn,
@@ -70,5 +71,26 @@ describe("opened brief link", () => {
     const url = "https://github.com/o/r/pull/1";
     localStorage.setItem("brief-pr:y", JSON.stringify({ number: 1, url }));
     expect(loadOpenedBrief("y")).toEqual({ number: 1, url });
+  });
+});
+
+describe("composeFeedback (AI-412)", () => {
+  it("GivenAnswersAndFeedback_WhenComposed_ThenAnsweredQuestionsComeFirstThenTheFeedback", () => {
+    expect(
+      composeFeedback(
+        " Shorter goals ",
+        ["Which cloud?", "Who pays?"],
+        { "Which cloud?": " GCP " },
+        4000,
+      ),
+    ).toBe("Answers to your questions:\n\nQ: Which cloud?\nA: GCP\n\nShorter goals");
+  });
+
+  it("GivenNothing_WhenComposed_ThenEmpty", () => {
+    expect(composeFeedback("  ", ["Which cloud?"], { "Which cloud?": " " }, 4000)).toBe("");
+  });
+
+  it("GivenTooMuch_WhenComposed_ThenCutToTheCap", () => {
+    expect(composeFeedback("x".repeat(50), [], {}, 10)).toHaveLength(10);
   });
 });

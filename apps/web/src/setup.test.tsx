@@ -178,6 +178,11 @@ describe("setup path", () => {
     });
     await h.queryClient.invalidateQueries();
     expect(await screen.findByText("Which cloud?")).toBeTruthy();
+    const redraft = screen.getByRole("button", { name: "Redraft with my answers" });
+    expect(redraft.hasAttribute("disabled")).toBe(true);
+    await fill(h, "Your notes", "A trail log.");
+    await h.user.type(screen.getByLabelText("Which cloud?"), "GCP");
+    expect(redraft.hasAttribute("disabled")).toBe(false);
     await h.user.click(screen.getByRole("button", { name: /^Use this draft/ }));
     expect(await screen.findByDisplayValue("A log of trail runs.")).toBeTruthy();
   });
