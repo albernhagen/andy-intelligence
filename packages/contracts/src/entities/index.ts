@@ -989,7 +989,11 @@ export const FileProposal = z.object({
           .regex(/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/)
           .max(200)
           .refine((p) => p.split("/").every((seg) => seg !== "." && seg !== ".."))
-          .refine((p) => !/^\.(github|claude)(\/|$)/i.test(p)),
+          .refine((p) => !/^\.(github|claude)(\/|$)/i.test(p))
+          // Only product docs (AI-412: the research summary); nothing that steers CI or review.
+          .refine((p) => /^docs\/product\/[A-Za-z0-9_-]+\.md$/.test(p), {
+            message: "an extra file must be docs/product/<name>.md",
+          }),
         content: z.string().max(100_000),
       }),
     )
