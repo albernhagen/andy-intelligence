@@ -11,7 +11,7 @@ Chat turns call the Claude API from the control plane (AI-423, ADR-0171). Off un
 
 ## Use your Claude subscription for chat (AI-461, ADR-0185)
 
-Optional. Chat turns then try your subscription first and use the API key when they can't (no token, a limit, an error before any text, or a turn that reads web pages). Read the risk first: [R-AI-461](../security/risks/R-AI-461.md).
+Optional, and off by default. Andy's choice (2026-12-01): chat runs on the plan's API credits (next section); this route is a backup, to turn on only if those credits run out, and never with a second user of chat (that would break Anthropic's terms). Until you turn it on, none of the steps below are needed. With it on, chat turns try your subscription first and use the API key when they can't (no token, a limit, an error before any text, or a turn that reads web pages). Read the risk first: [R-AI-461](../security/risks/R-AI-461.md).
 
 | #   | Where                               | Do                                                                                                                                                                                                             |
 | --- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -29,6 +29,6 @@ Generated from tickets, never edited here (AI-148). Every ticket sits under a mi
 - M3: New UI and MCP: local executor part 7 (runbook, live proof) needs Andy's Mac (ADR-0089).
 - AI-111: M5.4: First managed project live needs a second repo (runbook `managed-project.md`).
 - The OpenRouter and Claude API keys (AI-266, AI-267, AI-269). The Claude key turns on chat (runbook `claude-chat.md`, ADR-0171); the brief and plan steps, the board's Ideate form and a milestone's interview chat once it's on, after applying `infra/control-plane` for the 240 s request timeout (AI-421, AI-432, AI-433, AI-434).
-- AI-461: Chat on the Claude subscription: apply `infra/control-plane` (2 to add, 1 to change), add the token, turn the switch on (runbook `claude-chat.md`, ADR-0185). Not yet run on Cloud Run.
+- AI-461: Chat on the Claude subscription: a backup, left off (Andy, 2026-12-01: chat runs on the plan's API credits). Only to turn it on: apply `infra/control-plane` (2 to add, 1 to change), add the token, set the switch (runbook `claude-chat.md`, ADR-0185). Not yet run on Cloud Run.
 - What's new: `release-note` as a required check.
 - AI-129: M4.23: First overnight run trial: which epic and budget (question in its ticket body); after the first managed project.
