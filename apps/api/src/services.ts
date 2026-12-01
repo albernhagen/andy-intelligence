@@ -76,6 +76,7 @@ import { noReviewFindings } from "./config-proposals";
 import { ConnectedCodeHost, GitHubConnection, gitHubCodeHost } from "./github/connection";
 import { BaselineProposer } from "./github/registration";
 import { ChatService } from "./chat-service";
+import { BriefChatService } from "./brief-chat-service";
 import { DirectExecutor } from "./direct-executor";
 import { actionsTokenVerifier, type ActionsTokenVerifier } from "./github/token";
 import type { ToolServices } from "./mcp/tools";
@@ -575,6 +576,8 @@ export function createServices(raw: AppDeps): Services {
     connection ? new ConnectedCodeHost(connection) : null,
     now,
   );
+  // AI-421: the brief chat, through the chat gateway; off (it says why) without one.
+  const briefChat = new BriefChatService(deps.tracker, brief, chat, now);
   const ideate = new IdeateService(
     deps.tracker,
     service,
@@ -667,6 +670,7 @@ export function createServices(raw: AppDeps): Services {
     notifyEmail: email,
     quota,
     brief,
+    briefChat,
     ideate,
     plans,
     breakdowns,

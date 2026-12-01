@@ -27,6 +27,12 @@ export function configFor(
   source: string,
   opts?: { tagAppId?: number | null },
 ): BaselineConfig;
+export function applySections(
+  gh: Gh,
+  repo: string,
+  config: BaselineConfig,
+  names: string[],
+): Promise<SectionResult[]>;
 export function checkSections(
   gh: Gh,
   repo: string,

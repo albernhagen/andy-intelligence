@@ -13,7 +13,13 @@ export interface TokenVerifier {
   verify(token: string): Promise<VerifiedIdentity>;
 }
 
-export type AuthEnv = { Variables: { identity: VerifiedIdentity } };
+export type AuthEnv = {
+  Variables: {
+    identity: VerifiedIdentity;
+    /** Moves this request's deadline to the chat turn's (AI-421); set by the app's timeout. */
+    extendDeadline?: () => void;
+  };
+};
 
 /** The actor a signed-in request acts as: `user:<uid>`, never the email (AI-19, ADR-0015). */
 export function actorOf(identity: VerifiedIdentity): EventActor {

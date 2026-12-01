@@ -41,6 +41,7 @@ import {
   type FileProposal,
   type BaselineProposal,
   type RepoSettingRead,
+  type RepoSettingMethod,
   type CodeHostEvent,
   type HeadCheck,
   type Listing,
@@ -61,6 +62,7 @@ import {
   projectNotifyPatch,
   projectPlanPatch,
   projectBriefDraftPatch,
+  projectBriefChatPatch,
   projectOnboardingPatch,
 } from "../entities";
 
@@ -249,6 +251,7 @@ export const ProjectPatch = z.strictObject({
   ...projectNotifyPatch,
   ...projectPlanPatch,
   ...projectBriefDraftPatch,
+  ...projectBriefChatPatch,
   ...projectOnboardingPatch,
   defaultWorker: Worker.optional(),
   executor: ExecutorKind.optional(),
@@ -803,6 +806,18 @@ export interface CodeHost {
    * installed. Read-only; throws for a subpath with `..`, a leading `/` or other unsafe text.
    */
   readRepoSetting(fullName: string, subpath: string): Promise<RepoSettingRead | null>;
+  /**
+   * One write of a repo setting with the App's identity (AI-429, ADR-0173: the baseline settings
+   * rollout). Only the writes `assertSettingWrite` allows; throws for anything else. Answers the
+   * host's status (403: the App has no administration permission). Null when the App isn't
+   * installed.
+   */
+  writeRepoSetting(
+    fullName: string,
+    method: RepoSettingMethod,
+    subpath: string,
+    body?: unknown,
+  ): Promise<RepoSettingRead | null>;
   /** The branch's tip commit; null when the branch, the repo or the App's install is missing. */
   branchSha(fullName: string, branch: string): Promise<string | null>;
   /**
