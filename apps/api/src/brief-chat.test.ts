@@ -76,9 +76,10 @@ async function setup(opts: { on?: boolean; key?: boolean } = {}) {
     },
   );
   await t.connections.save({ ...createdApp, connectedAt: "2026-11-03T00:00:00Z" });
-  await t.tracker.createProject({ name: "AI", key: "AI", repos: [REPO] });
+  // Not project AI: its Claude API provider is always on (AI-435), and these tests turn it off.
+  await t.tracker.createProject({ name: "AI", key: "WEB", repos: [REPO] });
   const send = (message: string) =>
-    t.call("/api/projects/ai/brief/chat", { method: "POST", body: JSON.stringify({ message }) });
+    t.call("/api/projects/web/brief/chat", { method: "POST", body: JSON.stringify({ message }) });
   return { ...t, model, grants, send };
 }
 
@@ -140,7 +141,7 @@ describe("brief chat", () => {
       outputTool: { name: "propose_draft" },
     });
 
-    const view = await json(await s.call("/api/projects/ai/brief/chat"));
+    const view = await json(await s.call("/api/projects/web/brief/chat"));
     expect(view).toMatchObject({
       status: { on: true },
       chat: {
@@ -153,7 +154,7 @@ describe("brief chat", () => {
     });
     expect(view.chat.spentMicroUsd).toBeGreaterThan(0);
     // "Use this draft" reads the same draft as an agent's.
-    const draft = await json(await s.call("/api/projects/ai/brief/draft"));
+    const draft = await json(await s.call("/api/projects/web/brief/draft"));
     expect(draft.draft.runId).toBe(view.chat.messages[1].runId);
   });
 
@@ -195,12 +196,12 @@ describe("brief chat", () => {
     [{ key: false }, /key is not set/],
   ])("GivenChatOff%j_WhenAndySends_ThenOffWithWhyAndNothingStored", async (opts, why) => {
     const s = await setup(opts);
-    const view = await json(await s.call("/api/projects/ai/brief/chat"));
+    const view = await json(await s.call("/api/projects/web/brief/chat"));
     expect(view.status).toMatchObject({ on: false, reason: expect.stringMatching(why) });
     const all = await events(await s.send("notes"));
     expect(all.at(-1)!.type).toBe("result");
     expect(all.at(-1)).toMatchObject({ result: { kind: "on" in opts ? "off" : "failed" } });
-    expect((await json(await s.call("/api/projects/ai/brief/chat"))).chat).toBeNull();
+    expect((await json(await s.call("/api/projects/web/brief/chat"))).chat).toBeNull();
   });
 
   it("GivenAFirstTurnThatFailsAfterSpending_ThenOnlyItsSpendIsStoredAgainstTheCap", async () => {
@@ -208,12 +209,12 @@ describe("brief chat", () => {
     s.model.answer = { status: 529 };
     const all = await events(await s.send("notes"));
     expect(all.at(-1)).toMatchObject({ result: { kind: "failed", reason: /529/ } });
-    const first = (await json(await s.call("/api/projects/ai/brief/chat"))).chat;
+    const first = (await json(await s.call("/api/projects/web/brief/chat"))).chat;
     expect(first.messages).toEqual([]);
     expect(first.spentMicroUsd).toBeGreaterThan(0);
     // A resend adds to it, so the conversation's cap sees every failed try.
     await events(await s.send("notes"));
-    const second = (await json(await s.call("/api/projects/ai/brief/chat"))).chat;
+    const second = (await json(await s.call("/api/projects/web/brief/chat"))).chat;
     expect(second.spentMicroUsd).toBeGreaterThan(first.spentMicroUsd);
   });
 
@@ -222,7 +223,7 @@ describe("brief chat", () => {
     s.model.answer = { status: 401 };
     const all = await events(await s.send("notes"));
     expect(all.at(-1)).toMatchObject({ result: { kind: "failed" } });
-    expect((await json(await s.call("/api/projects/ai/brief/chat"))).chat).toBeNull();
+    expect((await json(await s.call("/api/projects/web/brief/chat"))).chat).toBeNull();
   });
 
   it.each(["start over", "MCP reset"])(
@@ -239,18 +240,18 @@ describe("brief chat", () => {
       const sending = Promise.resolve(s.send("notes")).then(events);
       await vi.waitFor(() => expect(s.model.turn).toHaveBeenCalled());
       if (how === "start over") {
-        expect((await s.call("/api/projects/ai/brief/chat", { method: "DELETE" })).status).toBe(
+        expect((await s.call("/api/projects/web/brief/chat", { method: "DELETE" })).status).toBe(
           204,
         );
       } else {
         const call = await mcpCaller(s.app, s.grants, `${PUBLIC_URL}/mcp`);
-        expect((await call("brief_chat_reset", { project: "ai" })).isError).toBe(false);
+        expect((await call("brief_chat_reset", { project: "web" })).isError).toBe(false);
       }
       release();
       expect((await sending).at(-1)).toMatchObject({
         result: { kind: "failed", reason: /started over/ },
       });
-      const view = await json(await s.call("/api/projects/ai/brief/chat"));
+      const view = await json(await s.call("/api/projects/web/brief/chat"));
       expect(view.chat).toBeNull();
       expect(view.draft).toBeNull();
     },
@@ -279,14 +280,14 @@ describe("brief chat", () => {
       qualityBar: "Tests.",
       design: "Plain.",
     };
-    const submitted = await s.call("/api/projects/ai/brief", {
+    const submitted = await s.call("/api/projects/web/brief", {
       method: "POST",
       body: JSON.stringify(brief),
     });
     expect(submitted.status).toBe(201);
     release();
     expect((await sending).at(-1)).toMatchObject({ result: { kind: "failed" } });
-    const view = await json(await s.call("/api/projects/ai/brief/chat"));
+    const view = await json(await s.call("/api/projects/web/brief/chat"));
     expect(view.chat).toBeNull();
     expect(view.draft).toBeNull();
   });
@@ -318,7 +319,7 @@ describe("brief chat", () => {
             jsonrpc: "2.0",
             id: 1,
             method: "tools/call",
-            params: { name: "brief_chat", arguments: { project: "ai", ...args } },
+            params: { name: "brief_chat", arguments: { project: "web", ...args } },
           }),
         }),
       );
@@ -337,7 +338,7 @@ describe("brief chat", () => {
     vi.useFakeTimers();
     try {
       // A read (REST and MCP) stuck on the key check, and an MCP turn stuck on the model.
-      const slowRest = Promise.resolve(s.call("/api/projects/ai/brief/chat"));
+      const slowRest = Promise.resolve(s.call("/api/projects/web/brief/chat"));
       const slowMcp = mcp({});
       const turn = mcp({ message: "notes" });
       await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS + 1);
@@ -360,9 +361,9 @@ describe("brief chat", () => {
       method: "tools/call",
       params: { name, arguments: args },
     });
-    expect(runsChatTurn(call("brief_chat", { project: "ai", message: "hi" }))).toBe(true);
+    expect(runsChatTurn(call("brief_chat", { project: "web", message: "hi" }))).toBe(true);
     expect(runsChatTurn([call("status", {}), call("brief_chat", { message: "hi" })])).toBe(true);
-    expect(runsChatTurn(call("brief_chat", { project: "ai" }))).toBe(false);
+    expect(runsChatTurn(call("brief_chat", { project: "web" }))).toBe(false);
     expect(runsChatTurn(call("status", { message: "hi" }))).toBe(false);
     expect(runsChatTurn({ method: "tools/list" })).toBe(false);
     expect(runsChatTurn(null)).toBe(false);
@@ -371,8 +372,8 @@ describe("brief chat", () => {
   it("GivenAConversationAtItsSpendCap_WhenAndySends_Then409AndNoCall", async () => {
     const s = await setup();
     await events(await s.send("notes"));
-    const project = (await s.tracker.getProject("ai"))!;
-    await s.tracker.updateProject("ai", {
+    const project = (await s.tracker.getProject("web"))!;
+    await s.tracker.updateProject("web", {
       briefChat: { ...project.briefChat!, spentMicroUsd: BRIEF_CHAT_LIMITS.maxMicroUsd },
     });
     const res = await s.send("more");
@@ -384,9 +385,9 @@ describe("brief chat", () => {
   it("GivenAConversation_WhenAndyStartsOver_ThenItGoesAndTheDraftStays", async () => {
     const s = await setup();
     await events(await s.send("notes"));
-    const res = await s.call("/api/projects/ai/brief/chat", { method: "DELETE" });
+    const res = await s.call("/api/projects/web/brief/chat", { method: "DELETE" });
     expect(res.status).toBe(204);
-    const view = (await json(await s.call("/api/projects/ai/brief/chat"))) as {
+    const view = (await json(await s.call("/api/projects/web/brief/chat"))) as {
       chat: unknown;
       draft: unknown;
     };
@@ -403,14 +404,14 @@ describe("brief chat", () => {
     const s = await setup();
     await events(await s.send("notes from the web"));
     const call = await mcpCaller(s.app, s.grants, `${PUBLIC_URL}/mcp`);
-    const turn = await call("brief_chat", { project: "ai", message: "Q: Who pays?\nA: Nobody" });
+    const turn = await call("brief_chat", { project: "web", message: "Q: Who pays?\nA: Nobody" });
     expect(turn.isError).toBe(false);
     expect(turn.data).toMatchObject({ kind: "done", reply: "I drafted the idea." });
-    const read = await call("brief_chat", { project: "AI" });
-    const viaRest = await json(await s.call("/api/projects/ai/brief/chat"));
+    const read = await call("brief_chat", { project: "WEB" });
+    const viaRest = await json(await s.call("/api/projects/web/brief/chat"));
     expect(read.data).toEqual(viaRest);
     expect(read.data.chat.messages).toHaveLength(4);
-    expect((await call("brief_chat_reset", { project: "ai" })).data).toEqual({ cleared: true });
-    expect((await call("brief_chat", { project: "ai" })).data.chat).toBeNull();
+    expect((await call("brief_chat_reset", { project: "web" })).data).toEqual({ cleared: true });
+    expect((await call("brief_chat", { project: "web" })).data.chat).toBeNull();
   });
 });
