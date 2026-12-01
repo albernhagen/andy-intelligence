@@ -91,6 +91,13 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["start_draft_brief", "brief_draft"],
   },
   {
+    action:
+      "Project brief: chat with Claude to draft it, read the conversation, start over (AI-421)",
+    routes: [`POST ${P}/brief/chat`, `GET ${P}/brief/chat`, `DELETE ${P}/brief/chat`],
+    tools: ["brief_chat", "brief_chat_reset"],
+    note: "The web streams the reply as it is written (server-sent events); brief_chat returns it whole.",
+  },
+  {
     action: "Ticket: create, list, read, edit, parent, comment, ask a question",
     routes: [
       `POST ${P}/tickets`,

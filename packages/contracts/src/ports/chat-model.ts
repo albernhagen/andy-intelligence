@@ -25,6 +25,20 @@ export interface ChatTurnRequest {
   fetchHosts: string[];
   /** Pages the model may fetch this turn; at most `CHAT_LIMITS.maxFetches`. */
   maxFetches: number;
+  /**
+   * A tool the model may call once to hand back structured output (AI-421: the brief chat's
+   * `propose_draft`). Nothing runs it: its input is returned as `toolInput`, unchecked, and the
+   * turn ends there. Fixed text and schema from our code.
+   */
+  outputTool?: ChatOutputTool;
+}
+
+export interface ChatOutputTool {
+  /** `^[a-z_]{1,64}$`. */
+  name: string;
+  description: string;
+  /** A JSON Schema object for the input. */
+  inputSchema: Record<string, unknown>;
 }
 
 export interface ChatUsage {
@@ -57,6 +71,8 @@ export type ChatTurnResult =
       text: string;
       stop: "end" | "max_tokens" | "paused" | "refused";
       usage: ChatUsage | null;
+      /** The output tool's input, unchecked (untrusted model output); null when not called. */
+      toolInput: unknown;
     }
   | { outcome: "off" }
   | {
@@ -131,6 +147,10 @@ export function chatRequestRefusal(request: ChatTurnRequest): string | null {
   ) {
     return `maxFetches must be 0 to ${CHAT_LIMITS.maxFetches}`;
   }
+  const tool = request.outputTool;
+  if (tool && (!/^[a-z_]{1,64}$/.test(tool.name) || !tool.description.trim())) {
+    return "a bad output tool";
+  }
   return null;
 }
 
@@ -144,7 +164,9 @@ export function chatRequestRefusal(request: ChatTurnRequest): string | null {
  */
 export function chatInputTokenBound(request: ChatTurnRequest): number {
   const bytes = (s: string) => new TextEncoder().encode(s).length;
-  const toolOverhead = request.fetchHosts.length > 0 ? 2_000 : 0;
+  const toolOverhead =
+    (request.fetchHosts.length > 0 ? 2_000 : 0) +
+    (request.outputTool ? 1_000 + bytes(JSON.stringify(request.outputTool)) : 0);
   const base =
     bytes(request.system) +
     request.messages.reduce((n, m) => n + bytes(m.content) + 16, 0) +

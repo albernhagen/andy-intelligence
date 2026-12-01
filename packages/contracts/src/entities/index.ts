@@ -30,6 +30,7 @@ import { PACKAGE_LIMITS, PackageName, PlanPackages } from "./packages";
 import { runIdeaFields } from "./ideate";
 import { runVerifyFields } from "./verify";
 import { projectBriefDraftFields, runFetchHostFields } from "./brief-draft";
+import { projectBriefChatFields } from "./brief-chat";
 import { runRouteFields } from "./routing";
 import { ProjectSpendCaps } from "./spend-caps";
 import { MilestoneId } from "./milestone";
@@ -75,7 +76,7 @@ export type EnvironmentPolicy = z.infer<typeof EnvironmentPolicy>;
 /**
  * How a project ships (ADR-0114, AI-387: M6.21): `none` (the default; it does not deploy) or
  * `cloud-run`. `environments` is read only when it is `cloud-run`. Not a Deployment record's
- * `kind` (deploy, promote or rollback). Nothing reads it for behaviour yet; M6 tickets do.
+ * `kind` (deploy, promote or rollback). Not `none` turns on Verifying (ADR-0114) and releases.
  */
 export const DeployKind = z.enum(["none", "cloud-run"]);
 export type DeployKind = z.infer<typeof DeployKind>;
@@ -123,6 +124,7 @@ export const Project = z.object({
   ...projectNotifyFields,
   ...projectPlanFields,
   ...projectBriefDraftFields,
+  ...projectBriefChatFields,
   ...projectOnboardingFields,
   /** Who does a ticket's work when it has no pick of its own (ADR-0082). */
   defaultWorker: Worker.default("agent"),
@@ -1050,6 +1052,54 @@ export function assertSettingSubpath(subpath: string): void {
   const queryOk = query === undefined || /^[A-Za-z0-9_=&-]*$/.test(query);
   if (!pathOk || !segmentsOk || !queryOk || /%2f/i.test(path)) {
     throw new Error(`unsafe settings path: ${JSON.stringify(subpath)}`);
+  }
+}
+
+/** A settings write's method (AI-429): never a repo or ruleset delete. */
+export type RepoSettingMethod = "PUT" | "PATCH" | "POST" | "DELETE";
+
+/**
+ * The settings writes the baseline sections make (AI-429, ADR-0173), and nothing else: the repo
+ * itself (PATCH), the security toggles (PUT/DELETE), code scanning default setup (PATCH), Actions
+ * permissions (PUT), labels (POST, PATCH one), rulesets (POST, PUT one by id).
+ */
+const SETTING_WRITES: [RegExp, RepoSettingMethod[]][] = [
+  [/^$/, ["PATCH"]],
+  [
+    /^(vulnerability-alerts|automated-security-fixes|private-vulnerability-reporting)$/,
+    ["PUT", "DELETE"],
+  ],
+  [/^code-scanning\/default-setup$/, ["PATCH"]],
+  [/^actions\/permissions(\/workflow)?$/, ["PUT"]],
+  [/^labels$/, ["POST"]],
+  [/^labels\/[A-Za-z0-9._%-]+$/, ["PATCH"]],
+  [/^rulesets$/, ["POST"]],
+  [/^rulesets\/[0-9]{1,12}$/, ["PUT"]],
+];
+
+/** Repo fields a settings PATCH may never carry: renaming, moving, archiving or exposing it. */
+const FORBIDDEN_REPO_FIELDS = [
+  "name",
+  "owner",
+  "archived",
+  "private",
+  "visibility",
+  "default_branch",
+];
+
+/**
+ * Throws unless (`method`, `subpath`, `body`) is one of the baseline's settings writes (AI-429).
+ * The subpath passes `assertSettingSubpath` first; a query is never allowed on a write.
+ */
+export function assertSettingWrite(method: string, subpath: string, body: unknown): void {
+  assertSettingSubpath(subpath);
+  const allowed = SETTING_WRITES.some(
+    ([path, methods]) => path.test(subpath) && methods.includes(method as RepoSettingMethod),
+  );
+  if (!allowed) throw new Error(`settings write not allowed: ${method} ${JSON.stringify(subpath)}`);
+  if (subpath === "" && body !== null && typeof body === "object") {
+    const bad = FORBIDDEN_REPO_FIELDS.filter((f) => f in body);
+    if (bad.length) throw new Error(`settings write may not change: ${bad.join(", ")}`);
   }
 }
 

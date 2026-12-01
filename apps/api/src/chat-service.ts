@@ -6,6 +6,7 @@ import {
   type ChatEvent,
   type ChatMessage,
   type ChatModel,
+  type ChatOutputTool,
   type ChatTurnRequest,
   type ChatUsage,
   type RoutingConfigStore,
@@ -58,6 +59,8 @@ export interface ChatTurnCall {
   maxFetches: number;
   /** A ceiling on this turn's spend below the per-task cap (e.g. what a conversation has left). */
   maxMicroUsd?: number;
+  /** A tool the model may call to hand back structured output (fixed text from our code). */
+  outputTool?: ChatOutputTool;
   onEvent: (event: ChatEvent) => void;
 }
 
@@ -69,8 +72,18 @@ export type ChatTurnOutcome =
       run: Run;
       text: string;
       stop: "end" | "max_tokens" | "paused" | "refused";
+      /** The output tool's input, unchecked (untrusted model output); null when not called. */
+      toolInput: unknown;
+      /** What the turn cost: settled from usage, or the turn's worst case when usage is unknown. */
+      spentMicroUsd: number;
     }
-  | { kind: "failed"; run: Run; reason: string };
+  | {
+      kind: "failed";
+      run: Run;
+      reason: string;
+      /** What stays charged: 0 when released, else settled or the turn's worst case. */
+      spentMicroUsd: number;
+    };
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
   console.log(JSON.stringify({ severity, message, component: "chat-service", ...fields }));
@@ -195,8 +208,11 @@ export class ChatService {
     }
 
     let budget: number;
+    let reserved: number;
     try {
-      budget = (await this.gate.reserve(run)).budgetMicroUsd;
+      const reservation = await this.gate.reserve(run);
+      budget = reservation.budgetMicroUsd;
+      reserved = reservation.entry.reservedMicroUsd;
     } catch (err) {
       return this.fail(run, err instanceof Error ? err.message : String(err));
     }
@@ -204,6 +220,10 @@ export class ChatService {
 
     const model = await this.prices(route).catch(() => null);
     const sized = model ? affordableTurn(model, request, budget) : null;
+    // A turn's worst case: what a kept reservation charges a caller's own cap (`maxMicroUsd`).
+    const worstCase = Math.min(reserved, budget);
+    const spentOf = (u: RunUsage | null) =>
+      model && u ? (settleFor(model, u) ?? worstCase) : worstCase;
     if (!sized) {
       const reason = model
         ? "no paid call: the spend left for this turn affords no useful reply"
@@ -214,12 +234,15 @@ export class ChatService {
     // From here every throw ends as a failed run, never a stranded reservation.
     let sent = false;
     let usage: RunUsage | null = null;
-    let done: { run: Run; text: string; stop: "end" | "max_tokens" | "paused" | "refused" };
+    let done: Omit<Extract<ChatTurnOutcome, { kind: "done" }>, "kind">;
     try {
       await this.runs.update(run.id, { status: "running" }, ["queued"]);
       const sentAt = this.now();
       sent = true;
-      const result = await this.model.turn({ ...request, ...sized }, call.onEvent);
+      const result = await this.model.turn(
+        { ...request, ...sized, ...(call.outputTool ? { outputTool: call.outputTool } : {}) },
+        call.onEvent,
+      );
       const wallMs = Math.max(0, this.now().getTime() - sentAt.getTime());
       if (result.outcome === "off") {
         sent = false;
@@ -233,7 +256,13 @@ export class ChatService {
           return this.fail(run, `the chat turn failed: ${result.reason}`);
         }
         usage = result.usage ? chatRunUsage(result.usage, wallMs) : null;
-        return this.fail(run, `the chat turn failed: ${result.reason}`, { startedAt }, usage);
+        return this.fail(
+          run,
+          `the chat turn failed: ${result.reason}`,
+          { startedAt },
+          usage,
+          spentOf(usage),
+        );
       }
       usage = result.usage ? chatRunUsage(result.usage, wallMs) : null;
       const micro = model && usage ? settleFor(model, usage) : null;
@@ -251,7 +280,13 @@ export class ChatService {
         },
         ["running"],
       );
-      done = { run: ended, text: result.text, stop: result.stop };
+      done = {
+        run: ended,
+        text: result.text,
+        stop: result.stop,
+        toolInput: result.toolInput,
+        spentMicroUsd: micro ?? worstCase,
+      };
     } catch (err) {
       log("ERROR", "chat turn broke", { runId: run.id, error: String(err) });
       return this.fail(
@@ -259,6 +294,7 @@ export class ChatService {
         `the chat turn broke: ${err instanceof Error ? err.message : String(err)}`,
         sent ? { startedAt: this.now().toISOString() } : {},
         sent ? usage : undefined,
+        sent ? spentOf(usage) : 0,
       );
     }
     await this.closeSpend(run.id, done.run, usage);
@@ -289,6 +325,7 @@ export class ChatService {
     reason: string,
     patch: object = {},
     usage?: RunUsage | null,
+    spentMicroUsd = 0,
   ): Promise<ChatTurnOutcome> {
     log("WARNING", "chat turn failed", { runId: run.id, step: run.step, reason });
     let ended: Run | null = null;
@@ -310,7 +347,7 @@ export class ChatService {
       });
     }
     await this.closeSpend(run.id, ended, usage);
-    return { kind: "failed", run: ended ?? run, reason };
+    return { kind: "failed", run: ended ?? run, reason, spentMicroUsd };
   }
 
   private async routingOf(projectId: string) {

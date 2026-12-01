@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { AutoTextarea } from "@/components/ui/input";
-import { QueryError } from "@/components/Status";
+import { Loading, QueryError } from "@/components/Status";
 import { toast } from "@/components/ui/toast";
 import {
   BRIEF_PAGES,
@@ -24,7 +24,8 @@ import {
   type OpenedBrief,
   type SectionWords,
 } from "@/lib/brief-draft";
-import { useBriefDraft, useSubmitBrief } from "@/lib/setup-queries";
+import { useBriefChat, useBriefDraft, useSubmitBrief } from "@/lib/setup-queries";
+import { BriefChatPage } from "./BriefChat";
 import { NotesPage } from "./BriefNotes";
 import { MainButton, StepCard } from "./StepCard";
 
@@ -54,6 +55,9 @@ export function BriefStep({
   const [notes, setNotes] = useState(() => loadNotes(projectId));
   const [draftRun, setDraftRun] = useState<string | null>(() => loadDraftRun(projectId));
   const agentDraft = useBriefDraft(projectId, draftRun !== null);
+  // AI-421: chat with Claude when it's on; the draft-brief agent otherwise, or when Andy picks it.
+  const chat = useBriefChat(projectId);
+  const [agentMode, setAgentMode] = useState(false);
   const [opened, setOpened] = useState<OpenedBrief | null>(() => loadOpenedBrief(projectId));
   const [editing, setEditing] = useState(false);
   const submit = useSubmitBrief(projectId);
@@ -95,9 +99,33 @@ export function BriefStep({
       </StepCard>
     );
 
+  const useDraft = (answers: Parameters<typeof fromAgentDraft>[1]) => {
+    setDraft((d) => fromAgentDraft(d, answers));
+    setPage(0);
+  };
+  const chatOn = chat.data?.status.on === true;
+  // Which notes page shows waits for the chat's state, so it doesn't swap under Andy's typing.
+  if (page === -1 && chat.isPending) return <Loading />;
+  if (page === -1 && chatOn && !agentMode && draftRun === null)
+    return (
+      <BriefChatPage
+        projectId={projectId}
+        notes={notes}
+        onNotes={setNotes}
+        messages={chat.data?.chat?.messages ?? []}
+        draft={chat.data?.draft ?? null}
+        onUse={useDraft}
+        onSkip={() => setPage(0)}
+        onDone={onDone}
+        onAgent={() => setAgentMode(true)}
+      />
+    );
+
   if (page === -1)
     return (
       <NotesPage
+        chatOff={chat.data && !chat.data.status.on ? chat.data.status.reason : null}
+        onChat={chatOn && agentMode ? () => setAgentMode(false) : undefined}
         projectId={projectId}
         notes={notes}
         onNotes={setNotes}
@@ -105,10 +133,7 @@ export function BriefStep({
         onDraftRun={setDraftRun}
         agentDraft={agentDraft.data?.draft ?? null}
         agentDraftError={agentDraft.error}
-        onUse={(answers) => {
-          setDraft((d) => fromAgentDraft(d, answers));
-          setPage(0);
-        }}
+        onUse={useDraft}
         onSkip={() => setPage(0)}
         onDone={onDone}
       />

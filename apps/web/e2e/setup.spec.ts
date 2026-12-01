@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectShellLoaded } from "./shell";
 import { expectPageFits, expectTouchTargets } from "./phone";
-import { mockApproveStep, mockBriefStep } from "./setup-fixtures";
+import { CHAT_ROUND, mockApproveStep, mockBriefChat, mockBriefStep } from "./setup-fixtures";
 
 /**
  * AI-373: the setup path's approve step at 1280 px (light and dark) and 390 px, matching the
@@ -42,6 +42,26 @@ test("setup: approve step on a phone", async ({ page }) => {
   await expectTouchTargets(page.locator('section[aria-labelledby^="step-"]'));
   await expect(page).toHaveScreenshot("phone-setup-approve.png", { fullPage: true });
 });
+
+// AI-421: a round of the brief chat: the conversation, the draft's questions answered in place.
+for (const phone of [false, true]) {
+  test(`setup: brief chat round${phone ? " on a phone" : ""}`, async ({ page }) => {
+    if (phone) await page.setViewportSize({ width: 390, height: 844 });
+    await page.clock.setFixedTime(SEED_NOW);
+    await mockBriefStep(page);
+    await mockBriefChat(page, CHAT_ROUND.chat, CHAT_ROUND.draft);
+    await page.goto("/p/ai/setup");
+    await expect(page.getByText("Draft it with Claude")).toBeVisible();
+    await page.getByLabel("Which cloud should it run on?").fill("GCP, scale to zero");
+    if (phone) {
+      await expectPageFits(page);
+      await expectTouchTargets(page.locator('section[aria-labelledby^="step-"]'));
+    }
+    await expect(page).toHaveScreenshot(`${phone ? "phone-" : ""}setup-brief-chat.png`, {
+      fullPage: true,
+    });
+  });
+}
 
 test("setup: brief step on a phone fits", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
