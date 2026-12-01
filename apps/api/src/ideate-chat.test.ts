@@ -33,7 +33,7 @@ const usage = {
   cacheWriteTokens: 0,
   fetches: 0,
 };
-const CHAT = "/api/projects/ai/ideate/chat";
+const CHAT = "/api/projects/web/ideate/chat";
 
 async function setup(opts: { on?: boolean; key?: boolean; brief?: boolean } = {}) {
   const grants = new InMemoryOAuthGrantStore();
@@ -64,7 +64,8 @@ async function setup(opts: { on?: boolean; key?: boolean; brief?: boolean } = {}
     },
   );
   await t.connections.save({ ...createdApp, connectedAt: "2026-11-03T00:00:00Z" });
-  await t.tracker.createProject({ name: "AI", key: "AI", repos: [REPO] });
+  // Not project AI: its Claude API provider is always on (AI-435), and these tests turn it off.
+  await t.tracker.createProject({ name: "Web", key: "WEB", repos: [REPO] });
   if (opts.brief ?? true) t.host.files.set(BRIEF_PATH, "# Project brief\n\nGoals: log runs.");
   const send = (message: string) =>
     t.call(CHAT, { method: "POST", body: JSON.stringify({ message }) });
@@ -134,7 +135,7 @@ describe("ideate chat", () => {
     const run = await s.runs.get(view.chat.messages[1].runId);
     expect(run).toMatchObject({ step: "ideate-chat", ticketId: null });
     // Nothing exists before Andy records.
-    expect(await s.tracker.listTickets("ai")).toEqual([]);
+    expect(await s.tracker.listTickets("web")).toEqual([]);
     expect(s.host.proposals).toEqual([]);
   });
 
@@ -154,7 +155,7 @@ describe("ideate chat", () => {
     expect(res.status).toBe(201);
     expect(await json(res)).toMatchObject({
       outcome: "epic",
-      epic: { key: "AI-1", type: "epic", title: "Weekly digest" },
+      epic: { key: "WEB-1", type: "epic", title: "Weekly digest" },
       specPullRequest: { number: 1000 },
     });
     expect(s.host.proposals[0]!.proposal.path).toBe("specs/weekly-summary.md");
@@ -164,7 +165,7 @@ describe("ideate chat", () => {
     expect(view.draft).toBeNull();
     // Recording twice creates nothing more.
     expect((await s.record()).status).toBe(409);
-    expect(await s.tracker.listTickets("ai")).toHaveLength(1);
+    expect(await s.tracker.listTickets("web")).toHaveLength(1);
   });
 
   it("GivenNoProposal_WhenAndyRecords_Then409AndNothingCreated", async () => {
@@ -172,7 +173,7 @@ describe("ideate chat", () => {
     const res = await s.record();
     expect(res.status).toBe(409);
     expect((await json(res)).error).toMatch(/no proposal to record/);
-    expect(await s.tracker.listTickets("ai")).toEqual([]);
+    expect(await s.tracker.listTickets("web")).toEqual([]);
   });
 
   it("GivenTheSpecFileExists_WhenAndyRecords_Then409AndTheDraftStays", async () => {
@@ -182,7 +183,7 @@ describe("ideate chat", () => {
     const res = await s.record();
     expect(res.status).toBe(409);
     expect((await json(res)).error).toMatch(/already exists/);
-    expect(await s.tracker.listTickets("ai")).toEqual([]);
+    expect(await s.tracker.listTickets("web")).toEqual([]);
     expect((await s.view()).draft).not.toBeNull();
   });
 
@@ -192,14 +193,14 @@ describe("ideate chat", () => {
     const update = s.tracker.updateProject.bind(s.tracker);
     vi.spyOn(s.tracker, "updateProject").mockRejectedValueOnce(new Error("storage down"));
     expect((await s.record()).status).toBe(500);
-    expect(await s.tracker.listTickets("ai")).toEqual([]);
+    expect(await s.tracker.listTickets("web")).toEqual([]);
     expect(s.host.proposals).toEqual([]);
     expect((await s.view()).draft).not.toBeNull();
     // The epic exists but the PR is unmerged, so only the cleared draft stops a second one.
     vi.mocked(s.tracker.updateProject).mockImplementation(update);
     expect((await s.record()).status).toBe(201);
     expect((await s.record()).status).toBe(409);
-    expect(await s.tracker.listTickets("ai")).toHaveLength(1);
+    expect(await s.tracker.listTickets("web")).toHaveLength(1);
     expect(s.host.proposals).toHaveLength(1);
   });
 
@@ -326,7 +327,7 @@ describe("ideate chat", () => {
     expect((await s.call(`${CHAT}/record`, { method: "POST" }, "stranger")).status).toBe(403);
     expect((await s.call(CHAT, { method: "DELETE" }, "stranger")).status).toBe(403);
     expect(s.model.calls).toHaveLength(1);
-    expect(await s.tracker.listTickets("ai")).toEqual([]);
+    expect(await s.tracker.listTickets("web")).toEqual([]);
     expect((await s.view()).draft).not.toBeNull();
   });
 
@@ -345,17 +346,17 @@ describe("ideate chat", () => {
     const s = await setup();
     await events(await s.send("A weekly summary email"));
     const call = await mcpCaller(s.app, s.grants, `${PUBLIC_URL}/mcp`);
-    const turn = await call("ideate_chat", { project: "ai", message: "Keep it small" });
+    const turn = await call("ideate_chat", { project: "web", message: "Keep it small" });
     expect(turn.isError).toBe(false);
     expect(turn.data).toMatchObject({ kind: "done", draft: { idea: "A weekly summary email" } });
-    const read = await call("ideate_chat", { project: "AI" });
+    const read = await call("ideate_chat", { project: "WEB" });
     expect(read.data).toEqual(await s.view());
     expect(read.data.chat.messages).toHaveLength(4);
-    const recorded = await call("ideate_chat_record", { project: "ai" });
-    expect(recorded.data).toMatchObject({ outcome: "epic", epic: { key: "AI-1" } });
-    expect((await call("ideate_chat", { project: "ai" })).data.chat).toBeNull();
+    const recorded = await call("ideate_chat_record", { project: "web" });
+    expect(recorded.data).toMatchObject({ outcome: "epic", epic: { key: "WEB-1" } });
+    expect((await call("ideate_chat", { project: "web" })).data.chat).toBeNull();
     await events(await s.send("Another idea"));
-    expect((await call("ideate_chat_reset", { project: "ai" })).data).toEqual({ cleared: true });
+    expect((await call("ideate_chat_reset", { project: "web" })).data).toEqual({ cleared: true });
     expect((await s.view()).draft).toBeNull();
     const rpc = (name: string, args: object) => ({
       jsonrpc: "2.0",
@@ -363,8 +364,8 @@ describe("ideate chat", () => {
       method: "tools/call",
       params: { name, arguments: args },
     });
-    expect(runsChatTurn(rpc("ideate_chat", { project: "ai", message: "hi" }))).toBe(true);
-    expect(runsChatTurn(rpc("ideate_chat", { project: "ai" }))).toBe(false);
-    expect(runsChatTurn(rpc("ideate_chat_record", { project: "ai", message: "hi" }))).toBe(false);
+    expect(runsChatTurn(rpc("ideate_chat", { project: "web", message: "hi" }))).toBe(true);
+    expect(runsChatTurn(rpc("ideate_chat", { project: "web" }))).toBe(false);
+    expect(runsChatTurn(rpc("ideate_chat_record", { project: "web", message: "hi" }))).toBe(false);
   });
 });
