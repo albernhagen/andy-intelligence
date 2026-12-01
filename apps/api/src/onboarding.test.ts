@@ -208,6 +208,20 @@ describe("onboarding API (AI-381)", () => {
     expect(t.status(body, "reviewer_token")).toBe("done");
     expect(t.status(body, "reusable_workflows")).toBe("not_yet");
     expect(JSON.stringify(body)).not.toContain("reviewed-sha");
+
+    // The proof is a recent one: once 30 newer comments push the review out of the read, the
+    // step is "Can't tell" again (never "not yet"), and Andy can mark it.
+    t.host.settings.set(comments, {
+      status: 200,
+      data: Array.from({ length: 30 }, (_, i) => comment("someone", `comment ${i}`)),
+    });
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 3 * ONBOARDING_REFRESH_MIN_MS });
+    try {
+      ({ body } = await t.read("?refresh=true"));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(t.status(body, "reviewer_token")).toBe("unknown");
   });
 
   it("GivenTheAppMayNotReadActionsSettings_WhenRead_ThenUnknownAndAMarkCounts", async () => {
