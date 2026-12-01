@@ -2,11 +2,12 @@ import {
   InMemoryConfigChangeStore,
   InMemoryMilestoneStore,
   InMemoryWorkTracker,
+  type PlanChat,
   type ProjectPlanProposal,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MilestoneService } from "./milestone-service";
-import { ProjectPlanService, epicBody } from "./project-plan";
+import { ProjectPlanService, epicBody, planChatRefusal } from "./project-plan";
 import { TicketService } from "./tickets";
 
 const OWNER = "user:uid-1" as const;
@@ -47,6 +48,76 @@ async function setup() {
 describe("ProjectPlanService", () => {
   beforeEach(() => {
     vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+
+  describe("plan chat (AI-432)", () => {
+    const chat = (rev: string): PlanChat => ({
+      messages: [],
+      spentMicroUsd: 1,
+      startedAt: T0.toISOString(),
+      updatedAt: T0.toISOString(),
+      rev,
+    });
+
+    it("GivenAChatTurn_WhenRecorded_ThenThePlanIsTheProposal_AndALaterTurnReplacesIt", async () => {
+      const { tracker, project, plans } = await setup();
+      const first = await plans.recordChatTurn(project.id, null, chat("r1"), proposal, OWNER);
+      expect(first).toMatchObject({
+        stored: true,
+        plan: { status: "proposed", proposedBy: OWNER, epicIds: [] },
+      });
+      const fewer = { ...proposal, milestones: proposal.milestones.slice(0, 1) };
+      const second = await plans.recordChatTurn(project.id, "r1", chat("r2"), fewer, OWNER);
+      expect(second.plan?.proposal.milestones).toHaveLength(1);
+      // A turn without a plan keeps the proposal and stores the conversation.
+      const third = await plans.recordChatTurn(project.id, "r2", chat("r3"), null, OWNER);
+      expect(third).toMatchObject({ stored: true, plan: second.plan });
+      expect((await tracker.getProject(project.id))?.planChat?.rev).toBe("r3");
+    });
+
+    it("GivenAStaleTurn_WhenRecorded_ThenNothingIsWritten", async () => {
+      const { tracker, project, plans } = await setup();
+      await plans.recordChatTurn(project.id, null, chat("r1"), null, OWNER);
+      expect(await plans.recordChatTurn(project.id, "other", chat("r2"), proposal, OWNER)).toEqual({
+        stored: false,
+        plan: null,
+      });
+      await plans.clearChat(project.id, OWNER);
+      expect((await tracker.getProject(project.id))?.planChat).toBeNull();
+      await plans.clearChat(project.id, OWNER);
+      expect(
+        await plans.recordChatTurn(project.id, "r1", chat("r2"), proposal, OWNER),
+      ).toMatchObject({ stored: false });
+    });
+
+    it("GivenADecision_ThenTheConversationEnds_AndALateTurnCantChangeThePlan", async () => {
+      const { tracker, project, plans } = await setup();
+      await plans.recordChatTurn(project.id, null, chat("r1"), proposal, OWNER);
+      await plans.decide(project.id, { decision: "rejected", reason: "Too big" }, OWNER);
+      expect((await tracker.getProject(project.id))?.planChat).toBeNull();
+      // A rejected plan can be planned again in a new conversation.
+      await plans.recordChatTurn(project.id, null, chat("r2"), proposal, OWNER);
+      const { plan } = await plans.decide(project.id, { decision: "approved" }, OWNER);
+      expect(plan.status).toBe("approved");
+      expect((await tracker.getProject(project.id))?.planChat).toBeNull();
+      expect(
+        await plans.recordChatTurn(project.id, null, chat("r3"), proposal, OWNER),
+      ).toMatchObject({ stored: false, plan: { status: "approved" } });
+      expect(planChatRefusal(plan)).toMatch(/approved already/);
+      expect(planChatRefusal({ ...plan, status: "approving" })).toMatch(/being approved/);
+      expect(planChatRefusal({ ...plan, status: "rejected" })).toBeNull();
+      expect(planChatRefusal(null)).toBeNull();
+    });
+
+    it("GivenAnAgent_WhenItRecordsOrClears_ThenRefused", async () => {
+      const { project, plans } = await setup();
+      await expect(
+        plans.recordChatTurn(project.id, null, chat("r1"), proposal, "agent:run-1"),
+      ).rejects.toMatchObject({ code: "forbidden" });
+      await expect(plans.clearChat(project.id, "agent:run-1")).rejects.toMatchObject({
+        code: "forbidden",
+      });
+    });
   });
 
   it("GivenAPlanResult_WhenProposed_ThenItIsStoredWaitingAndNoTicketExists", async () => {

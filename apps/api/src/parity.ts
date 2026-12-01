@@ -98,6 +98,13 @@ export const PARITY: readonly ParityEntry[] = [
     note: "The web streams the reply as it is written (server-sent events); brief_chat returns it whole.",
   },
   {
+    action:
+      "Project plan: chat with Claude to plan milestones, read the conversation, start over (AI-432)",
+    routes: [`POST ${P}/plan/chat`, `GET ${P}/plan/chat`, `DELETE ${P}/plan/chat`],
+    tools: ["plan_chat", "plan_chat_reset"],
+    note: "The web streams the reply as it is written (server-sent events); plan_chat returns it whole.",
+  },
+  {
     action: "Ticket: create, list, read, edit, parent, comment, ask a question",
     routes: [
       `POST ${P}/tickets`,

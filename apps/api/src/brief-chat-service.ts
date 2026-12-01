@@ -1,8 +1,6 @@
 import {
   BRIEF_CHAT_LIMITS,
   WorkTrackerError,
-  type BriefChat,
-  type BriefChatFetch,
   type BriefChatTurnResult,
   type BriefChatView,
   type ChatEvent,
@@ -16,13 +14,12 @@ import {
   briefChatHosts,
   briefChatMessages,
   briefChatRefusal,
-  chatFetches,
   draftFromChat,
   requireCan,
   type BriefService,
 } from "@andy/domain";
-import { randomUUID } from "node:crypto";
-import type { ChatService, ChatTurnOutcome } from "./chat-service";
+import type { ChatService } from "./chat-service";
+import { storedChatTurn } from "./stored-chat";
 
 /**
  * The brief chat (AI-421, ADR-0172): one message from Andy, one streamed Claude turn through the
@@ -30,8 +27,7 @@ import type { ChatService, ChatTurnOutcome } from "./chat-service";
  * draft Claude handed back are stored on the project. Owner only, as the brief's write is.
  *
  * Caps (ADR-0028): `BRIEF_CHAT_LIMITS` per conversation (messages, characters, spend), the
- * gateway's per turn, one turn in flight per project. A failed turn stores nothing but its spend,
- * so Andy can send the same message again.
+ * gateway's per turn, one turn in flight per project. The turn itself is `storedChatTurn`.
  */
 
 const OFF_NO_GATEWAY = "chat needs the spend ledger and the Claude API adapter";
@@ -74,107 +70,39 @@ export class BriefChatService {
     const refused = briefChatRefusal(stored, message);
     if (refused) throw new DomainError("not_acceptable", refused);
 
-    // A first turn stores an empty conversation before the call, so its spend has a place to
-    // land if it fails, and a start-over or a proposed brief during the turn changes `rev`.
-    const sentAt = this.now().toISOString();
-    const prior: BriefChat = stored ?? {
-      messages: [],
-      spentMicroUsd: 0,
-      startedAt: sentAt,
-      updatedAt: sentAt,
-      rev: randomUUID(),
-    };
-    if (!stored && !(await this.brief.recordChatTurn(projectId, null, prior, null)).stored) {
-      throw new DomainError("run_limit", "the brief chat changed just now: send it again");
-    }
-    /** Removes the empty conversation a first turn stored, when the turn left nothing in it. */
-    const dropEmpty = async () => {
-      if (!stored) await this.brief.recordChatTurn(projectId, prior.rev, null, null);
-    };
-
-    const hosts = briefChatHosts(prior, message);
+    const hosts = briefChatHosts(stored, message);
     const current = project.briefDraft?.output ?? null;
-    const fetched: BriefChatFetch[] = [];
-    let outcome: ChatTurnOutcome;
-    try {
-      outcome = await this.chat.turn({
-        projectId,
-        step: "brief-chat",
-        system: BRIEF_CHAT_SYSTEM,
-        messages: briefChatMessages(prior, current, hosts, message),
-        fetchHosts: hosts,
-        maxOutputTokens: BRIEF_CHAT_LIMITS.maxOutputTokens,
-        maxFetches: BRIEF_CHAT_LIMITS.maxFetches,
-        maxMicroUsd: BRIEF_CHAT_LIMITS.maxMicroUsd - prior.spentMicroUsd,
-        outputTool: PROPOSE_DRAFT_TOOL,
-        onEvent: (event) => {
-          if (event.type === "fetch" && fetched.length < BRIEF_CHAT_LIMITS.fetchedPerTurn) {
-            fetched.push({ url: event.url.slice(0, BRIEF_CHAT_LIMITS.url), ok: event.ok });
-          }
-          onEvent(event);
-        },
-      });
-    } catch (err) {
-      await dropEmpty();
-      throw err;
-    }
-    if (outcome.kind === "off") {
-      await dropEmpty();
-      return { kind: "off", reason: outcome.reason };
-    }
-
-    const spent = prior.spentMicroUsd + outcome.spentMicroUsd;
-    const at = this.now().toISOString();
-    if (outcome.kind === "failed") {
-      // Nothing stored but the spend, so the caps still see it and Andy can resend.
-      if (outcome.spentMicroUsd > 0) {
-        await this.brief.recordChatTurn(
-          projectId,
-          prior.rev,
-          { ...prior, spentMicroUsd: spent, updatedAt: at, rev: randomUUID() },
-          null,
-        );
-      } else {
-        await dropEmpty();
-      }
-      return { kind: "failed", reason: outcome.reason };
-    }
-
-    const proposed = draftFromChat(outcome.toolInput, current, [...chatFetches(prior), ...fetched]);
-    const reply =
-      outcome.text.trim().slice(0, BRIEF_CHAT_LIMITS.reply) ||
-      (proposed.output ? "I updated the draft." : "(No reply.)");
-    const chat: BriefChat = {
-      messages: [
-        ...prior.messages,
-        { role: "user", text: message, at: sentAt, runId: null, fetched: [] },
-        { role: "assistant", text: reply, at, runId: outcome.run.id, fetched },
-      ],
-      spentMicroUsd: spent,
-      startedAt: prior.startedAt,
-      updatedAt: at,
-      rev: randomUUID(),
-    };
-    const written = await this.brief.recordChatTurn(
+    const result = await storedChatTurn({
+      chat: this.chat,
       projectId,
-      prior.rev,
-      chat,
-      proposed.output ? { output: proposed.output, runId: outcome.run.id } : null,
-    );
-    if (!written.stored) {
-      return {
-        kind: "failed",
-        reason:
-          "the chat was started over or the brief was proposed while Claude answered, so this reply was dropped",
-      };
-    }
+      step: "brief-chat",
+      stored,
+      message,
+      system: BRIEF_CHAT_SYSTEM,
+      outputTool: PROPOSE_DRAFT_TOOL,
+      hosts,
+      messages: briefChatMessages(stored, current, hosts, message),
+      limits: BRIEF_CHAT_LIMITS,
+      now: this.now,
+      onEvent,
+      parse: (input, fetched) => draftFromChat(input, current, fetched),
+      record: async (expectedRev, chat, draft) => {
+        const written = await this.brief.recordChatTurn(projectId, expectedRev, chat, draft);
+        return { stored: written.stored, value: written.draft };
+      },
+      silentReply: "I updated the draft.",
+      droppedReason:
+        "the chat was started over or the brief was proposed while Claude answered, so this reply was dropped",
+      changedReason: "the brief chat changed just now: send it again",
+    });
+    if (result.kind !== "done") return result;
     return {
       kind: "done",
-      reply,
-      stop: outcome.stop,
-      chat,
-      draft: written.draft,
-      draftProblem: proposed.problem,
+      reply: result.reply,
+      stop: result.stop,
+      chat: result.chat,
+      draft: result.value,
+      draftProblem: result.problem,
     };
   }
 

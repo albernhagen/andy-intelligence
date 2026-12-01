@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WhatsNext } from "./WhatsNext";
 
@@ -44,6 +44,23 @@ describe("WhatsNext", () => {
       ["Open setup", "/p/medi/setup"],
       ["Open MEDI-1", "/p/medi/t/MEDI-1"],
     ]);
+  });
+
+  it("GivenTwoActions_WhenTheMoreButtonIsPressed_ThenThePhoneShowsTheRest", () => {
+    const action = (kind: string) => ({
+      kind,
+      title: kind,
+      detail: null,
+      href: "/p/medi",
+      linkLabel: "Open",
+    });
+    next.data = { projectId: "medi", actions: [action("needs_you"), action("blocked")] };
+    render(<WhatsNext projectId="medi" />);
+    const second = () => screen.getByText("blocked").closest("li")!;
+    expect(second().className).toContain("max-sm:hidden");
+    fireEvent.click(screen.getByRole("button", { name: "Show 1 more next actions" }));
+    expect(second().className).not.toContain("max-sm:hidden");
+    expect(screen.getByRole("button", { name: "Show fewer next actions" })).toBeTruthy();
   });
 
   it("GivenNoActions_WhenRendered_ThenItSaysNothingNeedsYou", () => {

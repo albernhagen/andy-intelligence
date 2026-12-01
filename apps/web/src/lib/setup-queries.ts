@@ -1,11 +1,14 @@
 import { useCallback, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type {
-  BriefAnswers,
-  BriefChatTurnResult,
-  BriefChatView,
-  MarkStepBody,
-  ProjectPlan,
+import {
+  PlanChatStreamEvent,
+  type BriefAnswers,
+  type BriefChatTurnResult,
+  type BriefChatView,
+  type MarkStepBody,
+  type PlanChatTurnResult,
+  type PlanChatView,
+  type ProjectPlan,
 } from "@andy/contracts";
 import { readSse } from "@/lib/brief-chat";
 import { plainAnswer } from "@andy/domain";
@@ -388,4 +391,79 @@ export function useClearBriefChat(projectId: string) {
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["brief-chat", projectId] }),
   });
+}
+
+/** The plan chat (AI-432): the conversation, whether chat is on, and the project's plan. */
+export function usePlanChat(projectId: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["plan-chat", projectId],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/projects/{projectId}/plan/chat", {
+          params: { path: { projectId } },
+        }),
+      ) as PlanChatView,
+  });
+}
+
+/**
+ * Sends one message to the plan chat and streams Claude's reply (AI-432). When the turn ends, the
+ * plan is read from its result, so the milestones update at once and the setup path moves on.
+ */
+export function useSendPlanChat(projectId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const [streaming, setStreaming] = useState<{ message: string; text: string } | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [result, setResult] = useState<PlanChatTurnResult | null>(null);
+
+  const send = useCallback(
+    async (message: string): Promise<PlanChatTurnResult | null> => {
+      setError(null);
+      setResult(null);
+      setStreaming({ message, text: "" });
+      const ended: { result: PlanChatTurnResult | null } = { result: null };
+      try {
+        const res = await api.POST("/api/projects/{projectId}/plan/chat", {
+          params: { path: { projectId } },
+          body: { message },
+          parseAs: "stream",
+        });
+        if (!res.response.ok || !res.data) unwrap({ ...res, data: undefined });
+        await readSse<PlanChatStreamEvent>(
+          res.data as ReadableStream<Uint8Array>,
+          (event) => {
+            if (event.type === "text") {
+              setStreaming((s) => s && { ...s, text: s.text + event.text });
+            } else if (event.type === "result") {
+              ended.result = event.result;
+            } else {
+              throw new Error(event.error);
+            }
+          },
+          PlanChatStreamEvent,
+        );
+        const done = ended.result;
+        if (!done) throw new Error("the reply stopped before it finished: send it again");
+        setResult(done);
+        if (done.kind === "done") {
+          queryClient.setQueryData<PlanChatView>(["plan-chat", projectId], (view) =>
+            view ? { ...view, chat: done.chat, plan: done.plan } : view,
+          );
+          queryClient.setQueryData(["project-plan", projectId], { plan: done.plan });
+        }
+        void queryClient.invalidateQueries({ queryKey: ["plan-chat", projectId] });
+        return done;
+      } catch (err) {
+        setError(err);
+        return null;
+      } finally {
+        setStreaming(null);
+      }
+    },
+    [api, projectId, queryClient],
+  );
+
+  return { send, streaming, error, result, sending: streaming !== null };
 }
