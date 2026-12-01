@@ -6,6 +6,7 @@ import {
   RUN_PROMPT_MAX,
   type Deployment,
   type Project,
+  type Run,
   type RunExecutor,
   type Ticket,
   type VerifyVerdict,
@@ -16,14 +17,18 @@ import { RunService } from "./runs";
 import { WorkflowExecutor } from "./test-executor";
 import { TicketService } from "./tickets";
 import {
+  FIX_QUEUED_PREFIX,
+  MAX_FIX_TASKS_PER_TICKET,
   MAX_VERIFY_TASKS_PER_TICKET,
   VERIFY_RUN,
   VERIFY_STARTED_PREFIX,
   VerificationService,
   VerifyResults,
   firstEnvironment,
+  fixTasksQueued,
   verdictComment,
   verifiesDeployment,
+  verifyFindings,
   verifyPrompt,
   verifyStartsSinceEntry,
 } from "./verify-dispatch";
@@ -345,6 +350,122 @@ describe("VerificationService and VerifyResults (AI-188)", () => {
       (e) => e.kind === "comment",
     );
     expect(comments.at(-1)?.body).toContain("GET / 500");
+  });
+
+  describe("fix loop (AI-458)", () => {
+    /** One verification cycle: the ticket is in Verifying, a deploy finishes, the verdict fails. */
+    const failOnce = async (ticket: Ticket) => {
+      await verification.deploymentFinished(await deploy(), project);
+      const run = (await runs.listActive(project.id)).find((r) => r.step === "verify")!;
+      await report(run.id, verdict([{ key: ticket.key, pass: false }]));
+      return (await tracker.getTicket(project.id, ticket.id))!;
+    };
+    /** The fix build's PR merged: the ticket is back in Verifying. */
+    const backToVerifying = async (ticket: Ticket) => {
+      for (const to of ["in_progress", "ready_for_review", "verifying"] as const) {
+        await tracker.updateTicket(
+          project.id,
+          ticket.id,
+          { stage: { to, forced: true, reason: null } },
+          "system",
+        );
+      }
+    };
+    const comments = async (ticket: Ticket) =>
+      (await tracker.listEvents(project.id, ticket.id))
+        .filter((e) => e.kind === "comment")
+        .map((e) => e.body ?? "");
+
+    beforeEach(async () => {
+      project = await tracker.updateProject(project.id, { autoBuild: true });
+      contains = new Set([sha("1")]);
+    });
+
+    it("GivenAProjectThatBuildsOnItsOwn_WhenAVerdictFails_ThenTheTicketIsReadyUnflaggedAndItsBuildGetsTheFindings", async () => {
+      const t = await verifyingTicket("Runs", sha("1"));
+
+      const failed = await failOnce(t);
+
+      expect(failed).toMatchObject({ stage: "ready", needsAttention: false });
+      expect((await comments(t)).at(-1)).toContain(
+        `${FIX_QUEUED_PREFIX} (1 of ${MAX_FIX_TASKS_PER_TICKET})`,
+      );
+      const build = await runService.start(project.id, t.id, "build");
+      expect(build.step).toBe("build");
+      expect(build.prompt).toContain("<verify-findings>");
+      expect(build.prompt).toContain("GET / 500");
+    });
+
+    it("GivenTheFixCapIsUsedUp_WhenAVerdictFailsAgain_ThenAndyIsAskedAndNothingIsQueued", async () => {
+      const t = await verifyingTicket("Runs", sha("1"));
+      for (let i = 0; i < MAX_FIX_TASKS_PER_TICKET; i++) {
+        expect((await failOnce(t)).stage).toBe("ready");
+        await backToVerifying(t);
+      }
+
+      const failed = await failOnce(t);
+
+      expect(failed).toMatchObject({ stage: "in_progress", needsAttention: true });
+      const all = await comments(t);
+      expect(all.filter((c) => c.startsWith(FIX_QUEUED_PREFIX))).toHaveLength(
+        MAX_FIX_TASKS_PER_TICKET,
+      );
+      expect(all.at(-1)).toContain("check it by hand");
+    });
+
+    it("GivenAPausedProjectOrAndysOwnTicket_WhenAVerdictFails_ThenAndyIsAskedAsBefore", async () => {
+      const paused = await verifyingTicket("Runs", sha("1"));
+      project = await tracker.updateProject(project.id, { paused: true });
+      // A paused project starts no verify task, so the verdict is applied directly.
+      const results = new VerifyResults(tracker, tickets, deployments, () => NOW);
+      const d = await deploy();
+      const runFor = (id: string, ticketId: string) =>
+        ({ id, projectId: project.id, deploymentId: d.id, verifyTicketIds: [ticketId] }) as Run;
+      await results.apply(runFor("r1", paused.id), verdict([{ key: paused.key, pass: false }]));
+      expect(await tracker.getTicket(project.id, paused.id)).toMatchObject({
+        stage: "in_progress",
+        needsAttention: true,
+      });
+
+      project = await tracker.updateProject(project.id, { paused: false });
+      const mine = await verifyingTicket("Map", sha("1"));
+      await tracker.updateTicket(
+        project.id,
+        mine.id,
+        { fields: { overrides: { assignee: "me" } } },
+        "andy",
+      );
+      await results.apply(runFor("r2", mine.id), verdict([{ key: mine.key, pass: false }]));
+      const after = (await tracker.getTicket(project.id, mine.id))!;
+      expect(after).toMatchObject({ stage: "in_progress", needsAttention: true });
+      expect((await comments(mine)).some((c) => c.startsWith(FIX_QUEUED_PREFIX))).toBe(false);
+    });
+
+    it("GivenAFailThenAPassOrAMoveToReadyByAndy_WhenRead_ThenFindingsAndTheCountFollowTheLatestCycle", async () => {
+      const t = await verifyingTicket("Runs", sha("1"));
+      expect(verifyFindings(await tracker.listEvents(project.id, t.id))).toBeNull();
+      await failOnce(t);
+      const afterFail = await tracker.listEvents(project.id, t.id);
+      expect(verifyFindings(afterFail)).toContain("GET / 500");
+      expect(fixTasksQueued(afterFail)).toBe(1);
+
+      // Andy takes it back to Ready himself: a new count.
+      for (const to of ["in_progress", "ready"] as const) {
+        await tracker.updateTicket(
+          project.id,
+          t.id,
+          { stage: { to, forced: true, reason: null } },
+          "andy",
+        );
+      }
+      expect(fixTasksQueued(await tracker.listEvents(project.id, t.id))).toBe(0);
+
+      await backToVerifying(t);
+      await verification.deploymentFinished(await deploy(), project);
+      const run = (await runs.listActive(project.id)).find((r) => r.step === "verify")!;
+      await report(run.id, verdict([{ key: t.key, pass: true }]));
+      expect(verifyFindings(await tracker.listEvents(project.id, t.id))).toBeNull();
+    });
   });
 
   it("GivenAVerdictThatBreaksTheSchemaOrNamesAnotherTicket_WhenReported_ThenTheRunFailsAndNoTicketMoves", async () => {

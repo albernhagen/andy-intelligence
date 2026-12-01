@@ -17,7 +17,7 @@ Procedure for a session (Andy's, a coordinator's worker, any harness) that has a
 4. **Description.** Write it to a file from `.github/pull_request_template.md`: the ticket link `https://ai.andybernhagen.com/p/<project>/t/<KEY>` first (after any attribution lines your harness requires; the app skips leading HTML comments and a "_Requested by …_" line), then the release-note block (`What changed:` ≤ 25 words, `How it works:` ≤ 45, optional `Needs you:` ≤ 25), every heading filled in, every docs box ticked or marked n/a.
 5. **Check.** `pnpm ready --body <file>` runs every local check CI's `check` runs, plus the description. It runs every step even after one fails. Fix, then re-run only what failed: `pnpm ready --only <steps>`.
 6. **Open.** `git push -u origin <branch>`, then open the PR into `main`, titled `<KEY>: <ticket title>`, with the file as its body. Then, each as its own call and best effort: assign `albernhagen`, request his review. The ticket moves to Ready for review on its own. In a cloud session only `gh api` (REST) works: commands in [`coordinating-sessions.md`](../../docs/runbooks/coordinating-sessions.md) ("Brief paragraph for a cloud worker").
-7. **Screens.** Changed a screen: do "Screenshots" below before you go on.
+7. **Screens.** Changed a screen: nothing to refresh; see "Screenshots" below.
 8. **Watch.** Read the head commit's check runs until every one has finished (subscribe to the PR's events where your harness can; otherwise wait and read again, never a tight loop). A red check: read its log, fix it in a commit, push, and re-run locally only what failed. The security review and the adversarial review each count only when their comment's `reviewed-sha` is your head.
 9. **Findings.** Answer every review finding: fix it in a commit and reply "fixed in `<sha>`", or say why not. Only a fix clears a `blocker`. Ask Andy for `review-accepted` or `security-accepted` only when you truly disagree, with your reason ([`adversarial-review.md`](../../docs/runbooks/adversarial-review.md)).
 10. **`main` moved.** `git fetch origin main && git merge origin/main`, `pnpm ready`, push. Then step 8 again.
@@ -25,22 +25,17 @@ Procedure for a session (Andy's, a coordinator's worker, any harness) that has a
 
 ## Screenshots
 
-Stored images are Linux renders from CI's Playwright image, and a cloud session has no Docker, so this part runs on Andy's Mac.
+Nothing to run. `ui-screenshots` fails only on what a spec asserts about behaviour; how a screen looks never fails it. CI shows each screen your PR changes, before and after, in the PR description, between the `before-after` markers: leave that section in place when you edit the description. Read it: a row you did not intend is a visual change to fix. Commit no PNGs. Detail: [`screenshot-report.md`](../../docs/features/screenshot-report.md).
 
-1. Fix the e2e specs first (`apps/web/e2e/`), in the cloud or wherever you work.
-2. On the Mac, in the approved `andy-intelligence` folder, make a fresh `git worktree` on the PR branch. Never touch Andy's own checkout.
-3. `pnpm --filter @andy/web screenshots:update -g "<screens>"`, then commit only the PNGs and push.
-4. `pnpm screenshots:table --base main --write`, also on the Mac: an edit of the description from the cloud mangles the image links. Run it again after every push that changes a PNG.
-
-The Mac is for this, and for `actionlint` when a workflow changed and it isn't installed where you work. Never use Andy's login there to label, merge, approve, or touch secrets or settings.
+Andy's Mac is only for `actionlint` when a workflow changed and it isn't installed where you work: in the approved `andy-intelligence` folder, in a fresh `git worktree`, never Andy's own checkout. Never use Andy's login there to label, merge, approve, or touch secrets or settings.
 
 ## Known fixes
 
-| Check says                                | Do                                                                                  |
-| ----------------------------------------- | ----------------------------------------------------------------------------------- |
-| CodeQL "file system race"                 | Don't check a path and then use it: open it once and handle the error.              |
-| Pre-push `no merge base` (shallow clone)  | `git fetch --deepen=100 origin main`                                                |
-| `release-note` red                        | Fix the block in the description; editing it re-runs the check.                     |
-| Context budget: a file grew past its room | Trim the file, or move detail to an on-demand doc; a PR may use half the room left. |
-| Coverage floor                            | Add tests for what you changed.                                                     |
-| `ui-screenshots` diff you did not intend  | Fix the UI. One you intended: "Screenshots" above.                                  |
+| Check says                                | Do                                                                                      |
+| ----------------------------------------- | --------------------------------------------------------------------------------------- |
+| CodeQL "file system race"                 | Don't check a path and then use it: open it once and handle the error.                  |
+| Pre-push `no merge base` (shallow clone)  | `git fetch --deepen=100 origin main`                                                    |
+| `release-note` red                        | Fix the block in the description; editing it re-runs the check.                         |
+| Context budget: a file grew past its room | Trim the file, or move detail to an on-demand doc; a PR may use half the room left.     |
+| Coverage floor                            | Add tests for what you changed.                                                         |
+| `ui-screenshots` fails                    | A spec's assertion failed (images never fail it): read the log, fix the UI or the spec. |
