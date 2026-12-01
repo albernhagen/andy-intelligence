@@ -173,6 +173,8 @@ describe("MCP OAuth flow (MCP SDK client)", () => {
       "archive_ticket",
       "ask_question",
       "board",
+      "brief_chat",
+      "brief_chat_reset",
       "brief_draft",
       "brief_status",
       "build",
