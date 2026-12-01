@@ -214,11 +214,10 @@ for (const screen of SCREENS) {
 }
 
 // The check proves itself: a button that does nothing is caught, one that shows something isn't.
+// On a page of its own, not a screen of the app: a screen can change by itself (a read landing, a
+// live update) inside the wait, which made "Does nothing" look like it had done something (AI-467).
 test("the silent-button check goes red on a button that does nothing", async ({ page }) => {
-  const board = SCREENS.find((s) => s.name === SHELL_SCREEN)!;
-  await prepareScreen(page, board);
-  await refuseWrites(page);
-  await loadScreen(page, board);
+  await page.setContent("<main></main>");
   await page.evaluate((mark) => {
     const silent = document.createElement("button");
     silent.textContent = "Does nothing";

@@ -9,6 +9,8 @@
 
 **What the first crawl found:** no silent button on `main`. Picked toggle options and picked list rows do nothing when picked again, which the check accepts; drag handles are in `ALLOWED`.
 
+**Follow-up (AI-467):** the self-test ran on the live board, which can change by itself inside the wait, so its do-nothing button sometimes read as changed and failed PRs. It now runs on a page of its own.
+
 **Limits:** desktop width only; buttons visible when a screen opens, not ones inside a closed menu or dialog.
 
 **Cost:** about two and a half minutes more in the screenshot job (first CI run: the whole Playwright run took 4.5 minutes, the slowest screen 14 s of its 60 s cap). Playwright's whole-run cap went from 5 to 8 minutes; the job's own 10-minute cap is unchanged.
