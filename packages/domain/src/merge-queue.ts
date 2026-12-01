@@ -24,8 +24,8 @@ import type { MergeVerdict } from "./merge-verdict";
  *   compare-and-set, so it holds across API instances, and renewed just before each merge call
  *   (a lost lease aborts the merge). A lease expires (`MERGE_QUEUE_LEASE_MS`), so a crashed
  *   holder can't block the repo; the next one takes it over.
- * - **Sync, wait, merge**: a head behind the default branch gets one sync round per head (the
- *   existing paths: sync tasks for agent PRs, the re-sync workflow for the rest); the queue waits
+ * - **Sync, wait, merge**: a head behind the default branch gets one sync round per head (sync tasks
+ *   for agent PRs, GitHub's update-branch with the App's identity for the rest); the queue waits
  *   for the new head's checks and reviews, re-judges it, re-reads the base tip and merges pinned
  *   to the judged head. A head already up to date and clean merges with no extra round.
  * - **Drop**: failed checks, a cap, or a PR that stops being clean leaves the queue; failed checks

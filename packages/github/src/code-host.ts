@@ -426,7 +426,7 @@ export class GitHubCodeHost implements CodeHost {
     const client = await this.repoClient(fullName);
     if (!client) throw new Error(`the App isn't installed on ${fullName}`);
     try {
-      // GitHub merges the base branch in (a merge commit, as the re-sync workflow does: ADR-0111).
+      // GitHub merges the base branch in (a merge commit).
       await client.octokit.request("PUT /repos/{owner}/{repo}/pulls/{pull_number}/update-branch", {
         ...client.repo,
         pull_number: number,

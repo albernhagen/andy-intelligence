@@ -1,6 +1,6 @@
 ---
 title: Andy merges from the web app through the merge queue; PR sync is a project setting
-status: proposed
+status: proposed; amended by 0169 (the PR sync setting and `/github/pr-sync` are removed)
 date: 2026-11-26
 amends: 0124 (Andy's click waives what the mode keeps for him), 0150 (the queue syncs session PRs itself), 0111 (re-sync runs only when a project's PR sync is `all`)
 ---

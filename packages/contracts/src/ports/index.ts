@@ -6,7 +6,6 @@ import {
   MergeMode,
   EnvironmentPolicy,
   DeployKind,
-  PrSync,
   ProjectSpendCaps,
   BillingType,
   DorStatus,
@@ -255,7 +254,6 @@ export const ProjectPatch = z.strictObject({
   executor: ExecutorKind.optional(),
   environments: EnvironmentPolicy.optional(),
   deployKind: DeployKind.optional(),
-  prSync: PrSync.optional(),
   spendCaps: ProjectSpendCaps.optional(),
   /** Set only by the logo service (AI-393), never through ProjectSettings. */
   logoUpdatedAt: Timestamp.nullable().optional(),
@@ -278,7 +276,6 @@ export const ProjectSettings = ProjectPatch.pick({
   emailNotifications: true,
   environments: true,
   deployKind: true,
-  prSync: true,
   spendCaps: true,
 });
 export type ProjectSettings = z.infer<typeof ProjectSettings>;

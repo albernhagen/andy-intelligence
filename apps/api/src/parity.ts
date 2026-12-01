@@ -192,7 +192,6 @@ export const PARITY: readonly ParityEntry[] = [
       "set_email_notifications",
       "set_environments",
       "set_merge_mode",
-      "set_pr_sync",
       "set_paused",
       "set_plan_approval",
       "set_runs_at_once",
