@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,7 +14,9 @@ import { ROOT, stepBlock, stepScript } from "./executor-workflow-testlib.mjs";
 const STEP = "Build the run report";
 
 function buildReport(env) {
-  const dir = mkdtempSync(join(tmpdir(), "report-step-"));
+  // Resolved: macOS's tmpdir is a symlink, and the report script runs only when its own path
+  // equals argv[1].
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "report-step-")));
   mkdirSync(join(dir, "platform/scripts"), { recursive: true });
   cpSync(
     join(ROOT, "scripts/executor-report.mjs"),
