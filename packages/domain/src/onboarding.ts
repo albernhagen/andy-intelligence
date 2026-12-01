@@ -285,8 +285,10 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
           ),
         ];
 
-  // No review seen is not a "no": the token may be set with no pull request reviewed yet.
-  const REVIEW_LABEL = "A review agent ran on a pull request";
+  // A proof from a recent review, not the token's state now: the secret is never read. No review
+  // seen is not a "no": the token may be set with no pull request reviewed yet, or the review's
+  // comment may be older than the 30 newest comments read (then Andy marks the step).
+  const REVIEW_LABEL = "A review agent ran on a recent pull request";
   const reviewCheck: OnboardingCheck = !r
     ? unknown(REVIEW_LABEL, why!)
     : r.reviewed.kind === "unknown"
@@ -295,7 +297,7 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
         ? done(REVIEW_LABEL)
         : unknown(
             REVIEW_LABEL,
-            "none seen on the repo's recent pull requests: mark it done once the token is set",
+            "none among the repo's 30 newest pull request comments: mark it done once the token is set",
           );
 
   const refine = f.refine;
