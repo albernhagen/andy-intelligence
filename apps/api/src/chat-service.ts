@@ -14,6 +14,7 @@ import {
   type RunUsage,
 } from "@andy/contracts";
 import {
+  CHAT_STEPS,
   DomainError,
   chatRouteFor,
   effectiveRouting,
@@ -38,6 +39,8 @@ import {
 
 /** The smallest output cap worth a turn; a reservation that affords less fails the run. */
 export const CHAT_MIN_OUTPUT_TOKENS = 1_024;
+/** Chat turns in flight per project at once (ADR-0028): a second one is refused, not queued. */
+export const CHAT_TURNS_IN_FLIGHT = 1;
 /** A chat run's deadline past the turn's own timeout. */
 const DEADLINE_MARGIN_MS = 60_000;
 
@@ -155,6 +158,12 @@ export class ChatService {
     };
     const refused = chatRequestRefusal(request);
     if (refused) throw new DomainError("invalid_field", `chat turn: ${refused}`);
+    const inFlight = (await this.runs.listActive(call.projectId)).filter((r) =>
+      (CHAT_STEPS as readonly string[]).includes(r.step),
+    );
+    if (inFlight.length >= CHAT_TURNS_IN_FLIGHT) {
+      throw new DomainError("run_limit", "a chat turn is already running for this project");
+    }
 
     const run = await this.runs.create({
       projectId: call.projectId,

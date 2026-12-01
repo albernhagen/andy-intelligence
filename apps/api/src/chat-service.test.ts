@@ -221,6 +221,22 @@ describe("ChatService", () => {
     expect(await runs.listForTicket("ai", null as never)).toHaveLength(0);
   });
 
+  it("GivenATurnInFlight_WhenAnotherIsAsked_ThenRunLimitAndNoCall", async () => {
+    await claudeApiOn();
+    let release: () => void = () => {};
+    vi.spyOn(model, "turn").mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({ outcome: "ok", text: "x", stop: "end", usage: null });
+        }),
+    );
+    const first = service().turn(call());
+    await vi.waitFor(() => expect(model.turn).toHaveBeenCalledTimes(1));
+    await expect(service().turn(call())).rejects.toMatchObject({ code: "run_limit" });
+    release();
+    await expect(first).resolves.toMatchObject({ kind: "done" });
+  });
+
   it("GivenTheModelThrows_WhenATurnRuns_ThenTheRunFailsAndKeepsTheReservation", async () => {
     await claudeApiOn();
     vi.spyOn(model, "turn").mockRejectedValue(new Error("boom"));
