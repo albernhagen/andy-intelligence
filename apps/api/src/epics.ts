@@ -1,10 +1,15 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
-import { Size, Stage, TicketType, type RunStore, type WorkTracker } from "@andy/contracts";
-import { ProjectTickets, readEpicRollup, type EpicRollup as EpicRollupValue } from "@andy/domain";
+import { CostTotals, Size, Stage, TicketType, type WorkTracker } from "@andy/contracts";
+import {
+  ProjectTickets,
+  readEpicRollup,
+  type EpicRollup as EpicRollupValue,
+  type TicketCosts,
+} from "@andy/domain";
 import type { AuthEnv } from "./auth";
 import type { RouteModule } from "./services";
 
-/** An epic's children and roll-up (AI-85), computed on read. Read-only, signed-in. */
+/** An epic's children and roll-up (AI-85); cost from the stored totals (AI-455). Read-only, signed-in. */
 
 const ErrorBody = z.object({ error: z.string(), details: z.array(z.string()).optional() });
 const json = <S extends z.ZodType>(schema: S, description: string) => ({
@@ -30,11 +35,7 @@ export const EpicRollup = z
       }),
     ),
     progress: z.object({ done: z.number().int(), total: z.number().int() }),
-    cost: z.object({
-      estimatedCostUsd: z.number(),
-      completedRuns: z.number().int(),
-      unknownRuns: z.number().int(),
-    }),
+    cost: CostTotals.extend({ estimatedCostUsd: z.number() }),
     costedChildren: z.number().int(),
     partial: z.boolean(),
   })
@@ -56,7 +57,7 @@ const epicRoute = createRoute({
 export function registerEpicRoutes(
   app: OpenAPIHono<AuthEnv>,
   tracker: WorkTracker,
-  runs: RunStore,
+  costs: Pick<TicketCosts, "forProject">,
   /** AI-318: the project's tickets through the snapshot. */
   projectTickets: ProjectTickets = new ProjectTickets(tracker),
 ): void {
@@ -68,7 +69,7 @@ export function registerEpicRoutes(
     const rollup = await readEpicRollup(
       epic,
       tickets,
-      (p, t) => runs.listForTicket(p, t),
+      (p) => costs.forProject(p),
       (p) => projectTickets.list(p).catch(() => []),
     );
     return c.json(rollup, 200);
@@ -77,4 +78,4 @@ export function registerEpicRoutes(
 
 /** Listed in `api-routes.ts` (AI-145). */
 export const apiRoutes: RouteModule = (app, s) =>
-  registerEpicRoutes(app, s.tracker, s.deps.runs, s.tickets);
+  registerEpicRoutes(app, s.tracker, s.costs, s.tickets);

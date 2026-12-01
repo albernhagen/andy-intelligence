@@ -1,4 +1,4 @@
-import type { QuotaDelta, TicketCost } from "@andy/contracts";
+import type { CostTotals, QuotaDelta, TicketCost } from "@andy/contracts";
 import { ticketCost } from "@andy/domain";
 import { useRuns } from "@/lib/queries";
 
@@ -11,15 +11,40 @@ export function formatQuotaDelta(delta: QuotaDelta): string | null {
   return parts.length > 0 ? parts.join(", ") : null;
 }
 
+const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+const usd = (amount: number) => "$" + amount.toFixed(2);
+
+/** "1.2M tokens in, 34K out", or null when no finished task reported usage. */
+export function formatTokens(t: Pick<CostTotals, "tokensIn" | "tokensOut">): string | null {
+  if (t.tokensIn + t.tokensOut === 0) return null;
+  return `${compact.format(t.tokensIn)} tokens in, ${compact.format(t.tokensOut)} out`;
+}
+
+/**
+ * "Cost $0.42 paid, ~$1.50 subscription (estimate)": paid is money spent, subscription is what
+ * the usage would have cost at API prices (AI-455). "Cost unknown" when no finished task has a
+ * cost; `partial` marks totals that may miss tickets or older tasks.
+ */
+export function formatMoney(t: CostTotals, partial = false): string {
+  if (t.unknownRuns === t.completedRuns) return "Cost unknown";
+  const paid = t.paidCostUsd > 0 ? `${usd(t.paidCostUsd)} paid` : null;
+  const subscription =
+    t.subscriptionCostUsd > 0 || !paid
+      ? `~${usd(t.subscriptionCostUsd)} subscription (estimate)`
+      : null;
+  const money = [paid, subscription].filter(Boolean).join(", ");
+  return `Cost ${money}${partial ? ", partial" : ""}`;
+}
+
+/** "2 agent tasks unknown", or null: finished tasks whose cost isn't in the money shown. */
+export function formatUnknown(t: Pick<CostTotals, "unknownRuns">): string | null {
+  if (t.unknownRuns === 0) return null;
+  return `${t.unknownRuns} ${t.unknownRuns === 1 ? "agent task" : "agent tasks"} unknown`;
+}
+
 export function formatTicketCost(cost: TicketCost): string {
-  const allUnknown = cost.unknownRuns === cost.completedRuns;
   const quota = formatQuotaDelta(cost.quotaDelta);
-  return [
-    allUnknown ? "Cost unknown" : `Cost ~$${cost.estimatedCostUsd.toFixed(2)} (estimate)`,
-    quota && `quota ${quota}`,
-    cost.unknownRuns > 0 &&
-      `${cost.unknownRuns} ${cost.unknownRuns === 1 ? "agent task" : "agent tasks"} unknown`,
-  ]
+  return [formatMoney(cost), formatTokens(cost), quota && `quota ${quota}`, formatUnknown(cost)]
     .filter(Boolean)
     .join(" · ");
 }

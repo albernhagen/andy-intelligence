@@ -1,21 +1,16 @@
-import type { Run, Size, Stage, Ticket, TicketType } from "@andy/contracts";
+import type { CostTotals, Size, Stage, Ticket, TicketType } from "@andy/contracts";
 import { unfinishedBlockers } from "./builds";
-import { ticketCost } from "./cost";
+import { sumCostTotals, totalCostUsd } from "./cost";
 import { DomainError } from "./errors";
 import { blockerKeys, projectOfKey, ticketsByRef } from "./ticket-edits";
+import type { CostsOfProject, ProjectCosts } from "./ticket-costs";
 
 /**
- * An epic's children and roll-up (AI-85, workflow §4.4): computed on read (domain-and-ports
- * "Rollups"), never stored. Children and progress come from the project's ticket list, one read;
- * blockers in other projects need one ticket-list read per project, and cost one runs read per
- * child, both capped (ADR-0028).
+ * An epic's children and roll-up (AI-85, workflow §4.4). Children and progress come from the
+ * project's ticket list, one read; blockers in other projects need one ticket-list read per
+ * project, capped (ADR-0028); cost comes from the project's stored totals, one read (AI-455,
+ * ADR-0183).
  */
-
-/**
- * Children whose agent tasks are read for the cost roll-up, most likely spenders first
- * (`costOrder`); past it the cost is marked partial. Cancelled children are never read.
- */
-export const MAX_EPIC_COST_READS = 50;
 
 /** Other projects whose tickets are read to tell if a child's blocker is open; past it: open. */
 export const MAX_EPIC_BLOCKER_PROJECTS = 5;
@@ -36,10 +31,14 @@ export interface EpicRollup {
   children: EpicChild[];
   /** Done children of all children that aren't Cancelled. */
   progress: { done: number; total: number };
-  /** Summed over the finished agent tasks of the `costedChildren` children read; Cancelled excluded. */
-  cost: { estimatedCostUsd: number; completedRuns: number; unknownRuns: number };
+  /**
+   * Summed over the children's finished agent tasks; Cancelled children excluded.
+   * `estimatedCostUsd` is paid plus subscription.
+   */
+  cost: CostTotals & { estimatedCostUsd: number };
+  /** Children counted in `cost`: every one that isn't Cancelled. */
   costedChildren: number;
-  /** True when some non-cancelled children weren't read (over `MAX_EPIC_COST_READS`). */
+  /** True when the stored totals may miss tickets or older tasks (a read cap was reached). */
   partial: boolean;
 }
 
@@ -97,43 +96,19 @@ export function epicChildren(epic: Ticket, tickets: readonly Ticket[]): EpicChil
   }));
 }
 
-/** Where agent tasks are likeliest: past Backlog, then Up next, then Ideas (no agent spend). */
-const spendTier = (t: Ticket) => (t.stage !== "backlog" ? 0 : t.upNextRank !== null ? 1 : 2);
-
-/**
- * The non-cancelled children in the order their agent tasks are read for cost: likeliest
- * spenders first (`spendTier`), then dependency order. Cancelled children are left out.
- */
-export function costOrder(children: readonly Ticket[]): Ticket[] {
-  const open = dependencyOrder(children).filter((t) => t.stage !== "cancelled");
-  return open
-    .map((t, i) => ({ t, i }))
-    .sort((a, b) => spendTier(a.t) - spendTier(b.t) || a.i - b.i)
-    .map(({ t }) => t);
-}
-
-/** Progress and cost from the children and the agent tasks read for some of them. */
-export function epicRollup(
-  children: readonly EpicChild[],
-  runsByChild: ReadonlyMap<string, readonly Run[]>,
-): EpicRollup {
+/** Progress and cost from the children and the project's stored totals. */
+export function epicRollup(children: readonly EpicChild[], costs: ProjectCosts): EpicRollup {
   const counted = children.filter((c) => c.stage !== "cancelled");
-  const cost = ticketCost([...runsByChild.values()].flat());
+  const cost = sumCostTotals(counted.flatMap((c) => costs.byTicket.get(c.id) ?? []));
   return {
     children: [...children],
     progress: { done: counted.filter((c) => c.stage === "done").length, total: counted.length },
-    cost: {
-      estimatedCostUsd: cost.estimatedCostUsd,
-      completedRuns: cost.completedRuns,
-      unknownRuns: cost.unknownRuns,
-    },
-    costedChildren: runsByChild.size,
-    partial: runsByChild.size < counted.length,
+    cost: { ...cost, estimatedCostUsd: totalCostUsd(cost) },
+    costedChildren: counted.length,
+    partial: !costs.complete,
   };
 }
 
-/** Lists a ticket's runs; REST passes the run store, MCP the run service. */
-export type RunsOfTicket = (projectId: string, ticketId: string) => Promise<readonly Run[]>;
 /** Lists a project's tickets; empty for an unknown project. */
 export type TicketsOfProject = (projectId: string) => Promise<readonly Ticket[]>;
 
@@ -146,27 +121,22 @@ function blockerProjects(epic: Ticket, children: readonly Ticket[]): string[] {
 
 /**
  * Reads an epic's roll-up: the ticket list the caller already has, one `ticketsOf` call for each
- * other project a blocker names (at most `MAX_EPIC_BLOCKER_PROJECTS`), and one `runsOf` call for
- * each of at most `MAX_EPIC_COST_READS` children (`costOrder`). A ticket that isn't an epic is
- * refused.
+ * other project a blocker names (at most `MAX_EPIC_BLOCKER_PROJECTS`), and one `costsOf` call.
+ * A ticket that isn't an epic is refused.
  */
 export async function readEpicRollup(
   epic: Ticket,
   tickets: readonly Ticket[],
-  runsOf: RunsOfTicket,
+  costsOf: CostsOfProject,
   ticketsOf: TicketsOfProject,
 ): Promise<EpicRollup> {
   if (epic.type !== "epic") {
     throw new DomainError("invalid_reference", `${epic.key} is not an epic`);
   }
   const children = childrenOf(epic, tickets);
-  const read = costOrder(children).slice(0, MAX_EPIC_COST_READS);
-  const [others, runs] = await Promise.all([
+  const [others, costs] = await Promise.all([
     Promise.all(blockerProjects(epic, children).map((p) => ticketsOf(p))),
-    Promise.all(read.map((c) => runsOf(epic.projectId, c.id))),
+    costsOf(epic.projectId),
   ]);
-  return epicRollup(
-    epicChildren(epic, [...tickets, ...others.flat()]),
-    new Map(read.map((c, i) => [c.id, runs[i]!])),
-  );
+  return epicRollup(epicChildren(epic, [...tickets, ...others.flat()]), costs);
 }

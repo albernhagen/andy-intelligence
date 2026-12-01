@@ -65,6 +65,7 @@ import { isDispatchable, resolveWorker } from "./worker";
 import { cascadesFrom, withEpicOverrides } from "./overrides";
 import { resolveExecutor, wantedExecutor } from "./executor";
 import { runCost } from "./cost";
+import { PROVIDER_BILLING } from "./provider-billing";
 import {
   BUILDABLE_STAGES,
   MAX_BUILD_RUNS_PER_TICKET,
@@ -143,19 +144,6 @@ export const DEFAULT_ROUTE: Route = TIER_ROUTES.fast;
 function oldestFirst(a: Run, b: Run): number {
   return (a.createdAt ?? "").localeCompare(b.createdAt ?? "") || a.id.localeCompare(b.id);
 }
-
-/**
- * How each provider is billed (ARCHITECTURE §5 Provider). The executor takes the run's
- * credential kind from here (ADR-0050): moving Claude to a capped API key is a change here plus
- * one repo secret, until provider config moves to Firestore with M4: Epics + ticket board.
- */
-export const PROVIDER_BILLING: Record<ProviderKey, BillingType> = {
-  "claude-sub": "subscription",
-  "google-sub": "subscription",
-  openrouter: "pay_per_use",
-  // AI-260: Claude Code on an API key, held by the spend gate's caps (M10.7).
-  "claude-api": "pay_per_use",
-};
 
 /**
  * The executor's helper calls per step on top of the agent (claude-executor.yml): build's

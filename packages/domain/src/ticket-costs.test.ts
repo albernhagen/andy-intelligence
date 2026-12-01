@@ -1,0 +1,209 @@
+import {
+  InMemoryRunStore,
+  InMemoryTicketCostStore,
+  MAX_COSTED_TICKETS,
+  type Run,
+  type RunStore,
+  type TicketCostStore,
+} from "@andy/contracts";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MAX_COST_BUILD_RUNS, TicketCosts, recordCostsOnRunEnd } from "./ticket-costs";
+
+const usage = {
+  inputTokens: 100,
+  outputTokens: 10,
+  cacheReadTokens: 20,
+  cacheWriteTokens: 5,
+  turns: 1,
+  wallMs: 1000,
+};
+const now = () => new Date("2026-12-01T12:00:00.000Z");
+
+async function setup(over: { store?: TicketCostStore; runs?: RunStore } = {}) {
+  const raw = over.runs ?? new InMemoryRunStore();
+  const store = over.store ?? new InMemoryTicketCostStore(now);
+  const costs = new TicketCosts(store, raw, now);
+  const runs = recordCostsOnRunEnd(raw, costs);
+  const start = (ticketId: string | null, provider: Run["route"]["provider"] = "claude-sub") =>
+    raw.create({
+      projectId: "ai",
+      ticketId,
+      step: "refine",
+      route: { harness: "claude-code", provider, model: "sonnet" },
+      tier: null,
+      deadline: null,
+      prompt: "p",
+    });
+  const end = (run: Run, costUsd: number | null, on: RunStore = runs) =>
+    on.update(
+      run.id,
+      { status: "succeeded", endedAt: "2026-12-01T11:00:00.000Z", costUsd, usage },
+      ["queued"],
+    );
+  return { raw, store, costs, runs, start, end };
+}
+
+describe("ticket costs (AI-455)", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+
+  it("GivenATicketsTaskEnds_WhenTheRunStoreWriteLands_ThenTheTicketsTotalsAreStored", async () => {
+    const { runs, store, start, end } = await setup();
+    await end(await start("t1"), 1.5);
+    await end(await start("t1", "claude-api"), 0.25);
+    expect(await runs.listForTicket("ai", "t1")).toHaveLength(2);
+
+    expect(await store.list("ai", 10)).toEqual([
+      {
+        projectId: "ai",
+        ticketId: "t1",
+        updatedAt: now().toISOString(),
+        paidCostUsd: 0.25,
+        subscriptionCostUsd: 1.5,
+        tokensIn: 250,
+        tokensOut: 20,
+        completedRuns: 2,
+        unknownRuns: 0,
+      },
+    ]);
+  });
+
+  it("GivenATaskThatFailsWithNoCost_WhenItEnds_ThenItIsStoredAsUnknownNotZero", async () => {
+    const { runs, store, start } = await setup();
+    const run = await start("t1");
+    await runs.update(run.id, { status: "failed", endedAt: now().toISOString() }, ["queued"]);
+
+    expect((await store.list("ai", 10))[0]).toMatchObject({ completedRuns: 1, unknownRuns: 1 });
+  });
+
+  it("GivenAWriteThatDoesNotEndATaskOrTouchItsCost_WhenItLands_ThenNothingIsStored", async () => {
+    const { runs, store, start } = await setup();
+    const active = await start("t1");
+    await runs.update(active.id, { status: "running", startedAt: now().toISOString() }, ["queued"]);
+    expect(await store.list("ai", 10)).toEqual([]);
+
+    await runs.update(active.id, { status: "succeeded", costUsd: 1 }, ["running"]);
+    const put = vi.spyOn(store, "put");
+    await runs.update(active.id, { summary: "done" }, ["succeeded"]);
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("GivenATaskWithNoTicket_WhenItEnds_ThenNothingIsStored", async () => {
+    const { store, start, end } = await setup();
+    await end(await start(null), 1);
+
+    expect(await store.list("ai", 10)).toEqual([]);
+  });
+
+  it("GivenTheCostStoreFails_WhenATaskEnds_ThenTheRunWriteStillSucceeds", async () => {
+    const store = new InMemoryTicketCostStore(now);
+    vi.spyOn(store, "put").mockRejectedValue(new Error("store down"));
+    const { start, end } = await setup({ store });
+
+    const ended = await end(await start("t1"), 1);
+
+    expect(ended.status).toBe("succeeded");
+  });
+
+  it("GivenPastTasksAndNothingStored_WhenAProjectIsFirstRead_ThenItsTotalsAreBuiltOnce", async () => {
+    const { raw, store, costs, start, end } = await setup();
+    await end(await start("t1"), 1, raw);
+    await end(await start("t1"), 2, raw);
+    await end(await start("t2", "claude-api"), 0.5, raw);
+    await end(await start(null), 9, raw);
+    await start("t3");
+    const listed = vi.spyOn(raw, "listEndedBetween");
+
+    const first = await costs.forProject("ai");
+    const second = await costs.forProject("ai");
+
+    expect(first.complete).toBe(true);
+    expect([...first.byTicket.keys()].sort()).toEqual(["t1", "t2"]);
+    expect(first.byTicket.get("t1")).toMatchObject({ subscriptionCostUsd: 3, completedRuns: 2 });
+    expect(first.byTicket.get("t2")).toMatchObject({ paidCostUsd: 0.5, completedRuns: 1 });
+    expect(second.byTicket.size).toBe(2);
+    expect(listed).toHaveBeenCalledTimes(1);
+    expect(listed).toHaveBeenCalledWith(
+      "ai",
+      expect.any(String),
+      now().toISOString(),
+      MAX_COST_BUILD_RUNS,
+    );
+    expect(await store.getBuild("ai")).toMatchObject({ complete: true });
+  });
+
+  it("GivenTheBuildReadReachesItsCap_WhenAProjectIsRead_ThenItIsBuiltAndSaysIncomplete", async () => {
+    const { raw, costs, start, end } = await setup();
+    await end(await start("t1"), 1, raw);
+    const all = raw.listEndedBetween.bind(raw);
+    vi.spyOn(raw, "listEndedBetween").mockImplementation(async (...args) => ({
+      ...(await all(...args)),
+      complete: false,
+    }));
+
+    const read = await costs.forProject("ai");
+
+    expect(read.byTicket.get("t1")).toMatchObject({ subscriptionCostUsd: 1 });
+    expect(read.complete).toBe(false);
+    expect((await costs.forProject("ai")).complete).toBe(false);
+  });
+
+  it("GivenATaskEndedSinceTheBuildRead_WhenTheBuildWritesFewerTasks_ThenTheNewerTotalsStay", async () => {
+    const { raw, store, costs, start, end } = await setup();
+    await end(await start("t1"), 1, raw);
+    const all = raw.listEndedBetween.bind(raw);
+    vi.spyOn(raw, "listEndedBetween").mockImplementation(async (...args) => {
+      const read = await all(...args);
+      // A second task ends, and is recorded, between the build's read and its writes.
+      const later = await start("t1");
+      await end(later, 2, raw);
+      await costs.record(later);
+      return read;
+    });
+
+    await costs.forProject("ai");
+
+    expect((await store.list("ai", 10))[0]).toMatchObject({
+      subscriptionCostUsd: 3,
+      completedRuns: 2,
+    });
+  });
+
+  it("GivenTheBuildFails_WhenAProjectIsRead_ThenStoredTotalsComeBackIncompleteAndTheNextReadRetries", async () => {
+    const { raw, costs, start, end } = await setup();
+    await end(await start("t1"), 1, raw);
+    const listed = vi
+      .spyOn(raw, "listEndedBetween")
+      .mockRejectedValueOnce(new Error("unavailable"));
+
+    const failed = await costs.forProject("ai");
+    const retried = await costs.forProject("ai");
+
+    expect(failed).toMatchObject({ complete: false });
+    expect(failed.byTicket.size).toBe(0);
+    expect(retried.complete).toBe(true);
+    expect(retried.byTicket.size).toBe(1);
+    expect(listed).toHaveBeenCalledTimes(2);
+  });
+
+  it("GivenAsManyStoredRecordsAsTheReadCap_WhenAProjectIsRead_ThenItSaysIncomplete", async () => {
+    const store = new InMemoryTicketCostStore(now);
+    await store.markBuilt("ai", true);
+    const full = Array.from({ length: MAX_COSTED_TICKETS }, (_, i) => ({
+      projectId: "ai",
+      ticketId: `t${i}`,
+      updatedAt: now().toISOString(),
+      paidCostUsd: 0,
+      subscriptionCostUsd: 0,
+      tokensIn: 0,
+      tokensOut: 0,
+      completedRuns: 1,
+      unknownRuns: 1,
+    }));
+    vi.spyOn(store, "list").mockResolvedValue(full);
+    const { costs } = await setup({ store });
+
+    expect((await costs.forProject("ai")).complete).toBe(false);
+  });
+});

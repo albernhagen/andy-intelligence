@@ -7,7 +7,7 @@ Overview and reading map: [ARCHITECTURE.md](ARCHITECTURE.md). Section numbers ma
 - OTel traces/logs → Cloud Trace / Cloud Logging.
 - Run records (tokens, cost, outcome, quota snapshot) in Firestore drive the UI; rollups via aggregation queries (§5).
 - Paid cost from OpenRouter usage; subscription runs record **API-equivalent cost estimates** (labelled as estimates) alongside quota %.
-- Cost per run and ticket (AI-67): `packages/domain/src/cost.ts`; a run without usage is unknown, counted but not priced.
+- Cost per run and ticket (AI-67): `packages/domain/src/cost.ts`; a run without usage is unknown, counted but not priced. Totals split paid (pay-per-use providers) from subscription-equivalent and carry tokens; each ticket's are stored for roll-ups (AI-455, ADR-0183).
 - Dashboards (AI-102): `domain/src/dashboard.ts`; lead time: Done from its cycle's first Ready.
 - DORA (M6, ADR-0114): from Deployment records the release workflow reports, prod only, for any deploy kind (`domain/src/dora.ts`).
 - Transcripts are not stored; run detail links to the Action log / Jules session / PR.

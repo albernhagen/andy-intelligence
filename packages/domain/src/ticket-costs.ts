@@ -1,0 +1,159 @@
+import {
+  ACTIVE_RUN_STATUSES,
+  MAX_COSTED_TICKETS,
+  type CostTotals,
+  type Run,
+  type RunPatch,
+  type RunStore,
+  type TicketCostStore,
+} from "@andy/contracts";
+import { costTotals } from "./cost";
+
+/**
+ * Stored cost totals per ticket (AI-455, ADR-0183). The agent tasks stay the source: a ticket's
+ * record is rewritten from its tasks each time one ends, and a project's records are built once
+ * from its past tasks the first time they are read. Roll-ups (an epic, later a milestone or the
+ * board) then read one bounded list per project instead of every task.
+ */
+
+/**
+ * Ended agent tasks the one-time build reads (ADR-0028), newest first. The run store counts
+ * other projects' tasks toward it; past it the build is marked incomplete.
+ */
+export const MAX_COST_BUILD_RUNS = 5_000;
+/** Records the build writes at once. */
+const BUILD_WRITES_AT_ONCE = 20;
+const EPOCH = "1970-01-01T00:00:00.000Z";
+
+export interface ProjectCosts {
+  /** Totals by ticket id; a ticket with no finished agent task has no entry. */
+  byTicket: ReadonlyMap<string, CostTotals>;
+  /** False when some tickets or older tasks may be missing: a read cap was reached. */
+  complete: boolean;
+}
+
+/** What a caller with no cost store reads: nothing, and not complete. */
+export const NO_STORED_COSTS: ProjectCosts = { byTicket: new Map(), complete: false };
+
+/** Reads a project's stored totals; REST and MCP pass the same service. */
+export type CostsOfProject = (projectId: string) => Promise<ProjectCosts>;
+
+function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
+  console.log(JSON.stringify({ severity, message, component: "ticket-costs", ...fields }));
+}
+
+export class TicketCosts {
+  constructor(
+    private readonly store: TicketCostStore,
+    private readonly runs: Pick<RunStore, "listForTicket" | "listEndedBetween">,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
+
+  /**
+   * Rewrites the ticket's record from all its tasks. Never throws: the task has already ended,
+   * and the next task to end on the ticket rewrites the record again.
+   */
+  async record(run: Pick<Run, "id" | "projectId" | "ticketId">): Promise<void> {
+    if (!run.ticketId) return;
+    try {
+      const runs = await this.runs.listForTicket(run.projectId, run.ticketId);
+      await this.store.put(run.projectId, run.ticketId, costTotals(runs));
+    } catch (err) {
+      log("ERROR", "ticket cost not stored; the ticket's next ended task stores it", {
+        runId: run.id,
+        projectId: run.projectId,
+        ticketId: run.ticketId,
+        error: String(err),
+      });
+    }
+  }
+
+  /** The project's stored totals, building them from its past tasks the first time. */
+  async forProject(projectId: string): Promise<ProjectCosts> {
+    let [costs, build] = await this.read(projectId);
+    if (!build) {
+      await this.build(projectId);
+      [costs, build] = await this.read(projectId);
+    }
+    return {
+      byTicket: new Map(costs.map((c) => [c.ticketId, c])),
+      complete: costs.length < MAX_COSTED_TICKETS && build?.complete === true,
+    };
+  }
+
+  private read(projectId: string) {
+    return Promise.all([
+      this.store.list(projectId, MAX_COSTED_TICKETS),
+      this.store.getBuild(projectId),
+    ]);
+  }
+
+  /**
+   * Totals every ended task of the project, grouped by ticket, and marks the project built.
+   * Safe to run twice or beside `record`: a put that counts fewer finished tasks than the stored
+   * record is dropped by the store. A failure is logged and leaves the project unbuilt, so the
+   * next read tries again and this one reports incomplete.
+   */
+  private async build(projectId: string): Promise<void> {
+    try {
+      const { runs, complete } = await this.runs.listEndedBetween(
+        projectId,
+        EPOCH,
+        this.now().toISOString(),
+        MAX_COST_BUILD_RUNS,
+      );
+      const byTicket = new Map<string, Run[]>();
+      for (const run of runs) {
+        if (!run.ticketId) continue;
+        byTicket.set(run.ticketId, [...(byTicket.get(run.ticketId) ?? []), run]);
+      }
+      const entries = [...byTicket].slice(0, MAX_COSTED_TICKETS);
+      for (let i = 0; i < entries.length; i += BUILD_WRITES_AT_ONCE) {
+        await Promise.all(
+          entries
+            .slice(i, i + BUILD_WRITES_AT_ONCE)
+            .map(([ticketId, ticketRuns]) =>
+              this.store.put(projectId, ticketId, costTotals(ticketRuns)),
+            ),
+        );
+      }
+      const all = complete && byTicket.size <= MAX_COSTED_TICKETS;
+      await this.store.markBuilt(projectId, all);
+      log(all ? "INFO" : "WARNING", "ticket costs built from past agent tasks", {
+        projectId,
+        tickets: entries.length,
+        runs: runs.length,
+        complete: all,
+      });
+    } catch (err) {
+      log("ERROR", "ticket costs not built; the next read tries again", {
+        projectId,
+        error: String(err),
+      });
+    }
+  }
+}
+
+/** Run fields whose change can move a ticket's totals. */
+const COST_FIELDS = ["status", "costUsd", "usage"] as const satisfies readonly (keyof RunPatch)[];
+
+/**
+ * The run store with each write that ends a ticket's task, or changes an ended task's cost,
+ * followed by `record`. Wrapping the store covers every way a task ends (its report, the
+ * watchdog, a cancel, a failed start) without each caller remembering to.
+ */
+export function recordCostsOnRunEnd(runs: RunStore, costs: Pick<TicketCosts, "record">): RunStore {
+  return new Proxy(runs, {
+    get(target, prop, receiver) {
+      const value: unknown = Reflect.get(target, prop, receiver);
+      if (typeof value !== "function") return value;
+      if (prop !== "update") return (value as (...args: unknown[]) => unknown).bind(target);
+      return async (...args: Parameters<RunStore["update"]>) => {
+        const run = await target.update(...args);
+        const touched = COST_FIELDS.some((f) => args[1][f] !== undefined);
+        if (touched && !ACTIVE_RUN_STATUSES.includes(run.status)) await costs.record(run);
+        return run;
+      };
+    },
+  });
+}

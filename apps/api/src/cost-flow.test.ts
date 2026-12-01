@@ -1,4 +1,9 @@
-import { InMemoryOAuthGrantStore, InMemoryQuotaStore, type TicketCost } from "@andy/contracts";
+import {
+  InMemoryOAuthGrantStore,
+  InMemoryQuotaStore,
+  type CostTotals,
+  type TicketCost,
+} from "@andy/contracts";
 import { CLAUDE_EXECUTOR_REF } from "@andy/github";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -151,7 +156,11 @@ describe("cost per run", () => {
     });
 
     const cost: TicketCost = {
+      paidCostUsd: 0,
+      subscriptionCostUsd: 3,
       estimatedCostUsd: 3,
+      tokensIn: usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens,
+      tokensOut: usage.outputTokens,
       quotaDelta: { "5h": 5, weekly: 1 },
       completedRuns: 2,
       unknownRuns: 1,
@@ -159,6 +168,32 @@ describe("cost per run", () => {
     const byKey = (await (await call(`/api/tickets/${ticket.key}`)).json()) as { cost: TicketCost };
     expect(byKey.cost).toEqual(cost);
     expect((await mcpStatus()).cost).toEqual(cost);
+  });
+
+  it("GivenAnEpicAlreadyRead_WhenItsTicketsTaskReports_ThenTheEpicsStoredCostMoves", async () => {
+    const { call, tracker, project, runs, ticket, startRun, report } = await setup();
+    const epic = await tracker.createTicket(project.id, { type: "epic", title: "E" }, "andy");
+    await tracker.updateTicket(project.id, ticket.id, { fields: { parentId: epic.id } }, "andy");
+    const epicPath = `/api/projects/${project.id}/tickets/${epic.id}/epic`;
+    const read = async () =>
+      ((await (await call(epicPath)).json()) as { cost: CostTotals; partial: boolean }).cost;
+
+    // The first read builds the project's stored totals: nothing has finished yet.
+    expect(await read()).toMatchObject({ completedRuns: 0 });
+
+    await report(await startRun(), {});
+    const [retry] = await runs.listActive(project.id);
+    await report(retry as unknown as RunBody, { usage, costUsd: 9 });
+
+    expect(await read()).toEqual({
+      paidCostUsd: 0,
+      subscriptionCostUsd: 3,
+      estimatedCostUsd: 3,
+      tokensIn: usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens,
+      tokensOut: usage.outputTokens,
+      completedRuns: 2,
+      unknownRuns: 1,
+    });
   });
 
   it("GivenAGarbledUsage_WhenReported_ThenTheReportIsKeptAndTheCostUnknown", async () => {

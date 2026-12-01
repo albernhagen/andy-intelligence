@@ -1,6 +1,6 @@
 ---
 title: Rollups computed with Firestore aggregation queries
-status: accepted
+status: accepted, amended by 0183 (cost roll-ups over tickets read stored totals)
 date: 2026-10-22
 amends: 0017
 ---

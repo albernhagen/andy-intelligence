@@ -10,6 +10,7 @@ import {
 } from "@andy/contracts";
 import {
   DomainError,
+  NO_STORED_COSTS,
   inboxCards,
   waitingCounts,
   epicStateOf,
@@ -131,7 +132,7 @@ export async function statusLineOf<S extends TicketStatus>(
       ? readEpicRollup(
           ticket,
           tickets,
-          (p, t) => deps.runs.list(p, t),
+          (p) => deps.costs?.forProject(p) ?? Promise.resolve(NO_STORED_COSTS),
           (p) => listProjectTickets(deps, p).catch(() => []),
         )
       : Promise.resolve(undefined),
