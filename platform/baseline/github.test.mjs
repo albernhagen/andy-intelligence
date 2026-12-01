@@ -74,15 +74,17 @@ function compliant() {
         data: [
           { id: 7, name: "protect-main" },
           { id: 8, name: "protect-release-tags" },
+          { id: 9, name: "create-release-tags" },
         ],
       },
       [`repos/${REPO}/rulesets/7`]: { status: 200, data: ruleset },
       [`repos/${REPO}/rulesets/8`]: { status: 200, data: { id: 8, ...config.tags } },
+      [`repos/${REPO}/rulesets/9`]: { status: 200, data: { id: 9, ...config.tagCreate } },
     },
   };
 }
 
-const ALL = ["repo", "security", "actions", "labels", "ruleset", "tags"];
+const ALL = ["repo", "security", "actions", "labels", "ruleset", "tags", "tag-create"];
 
 describe("diffValues", () => {
   it("GivenExtraLiveFields_WhenDiffed_ThenIgnored", () => {
@@ -235,27 +237,44 @@ describe("applySections", () => {
     expect(writes[0].body.name).toBe("review-accepted");
   });
 
-  it("GivenNoTagRuleset_WhenApplied_ThenOnlyAdminsMayCreateMoveOrDeleteVTags", async () => {
+  it("GivenNoTagRulesets_WhenApplied_ThenOnlyAdminsMayCreateMoveOrDeleteVTags", async () => {
     const state = compliant();
     state.routes[`repos/${REPO}/rulesets?includes_parents=false`] = {
       status: 200,
       data: [{ id: 7, name: "protect-main" }],
     };
     const { gh, writes } = fakeGitHub(state);
-    await applySections(gh, REPO, config, ["ruleset", "tags"]);
-    expect(writes.map((w) => `${w.method} ${w.path}`)).toEqual([`POST repos/${REPO}/rulesets`]);
-    const body = writes[0].body;
-    expect(body).toMatchObject({ target: "tag", enforcement: "active" });
-    expect(body.conditions.ref_name.include).toEqual(["refs/tags/v*"]);
-    expect(body.rules.map((r) => r.type).sort()).toEqual([
-      "creation",
+    await applySections(gh, REPO, config, ["ruleset", "tags", "tag-create"]);
+    expect(writes.map((w) => `${w.method} ${w.path}`)).toEqual([
+      `POST repos/${REPO}/rulesets`,
+      `POST repos/${REPO}/rulesets`,
+    ]);
+    const [protect, create] = writes.map((w) => w.body);
+    for (const body of [protect, create]) {
+      expect(body).toMatchObject({ target: "tag", enforcement: "active" });
+      expect(body.conditions.ref_name.include).toEqual(["refs/tags/v*"]);
+      expect(body.bypass_actors).toEqual([
+        { actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "always" },
+      ]);
+    }
+    expect(protect.rules.map((r) => r.type).sort()).toEqual([
       "deletion",
       "non_fast_forward",
       "update",
     ]);
-    expect(body.bypass_actors).toEqual([
-      { actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "always" },
-    ]);
+    expect(create.rules.map((r) => r.type)).toEqual(["creation"]);
+  });
+
+  it("GivenTheSourceAndTheAppId_WhenConfigured_ThenTheAppMayOnlyCreateTags", () => {
+    // ADR-0168: the App bypasses `creation` on the source only; move and delete stay admin-only.
+    const app = { actor_id: 42, actor_type: "Integration", bypass_mode: "always" };
+    const source = configFor(config, REPO, REPO, { tagAppId: 42 });
+    expect(source.tagCreate.bypass_actors).toContainEqual(app);
+    expect(source.tags.bypass_actors).not.toContainEqual(app);
+    expect(source.ruleset.bypass_actors).not.toContainEqual(app);
+    const managed = configFor(config, REPO, "albernhagen/source", { tagAppId: 42 });
+    expect(managed.tagCreate.bypass_actors).not.toContainEqual(app);
+    expect(() => configFor(config, REPO, REPO, { tagAppId: -1 })).toThrow(/bad App id/);
   });
 
   it("GivenAlertsOffAndFixesOff_WhenApplied_ThenAlertsEnabledFirst", async () => {

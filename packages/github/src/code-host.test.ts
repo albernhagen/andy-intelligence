@@ -516,6 +516,73 @@ describe("GitHubCodeHost", () => {
       },
     );
 
+    it("GivenAReleaseTag_WhenCreated_ThenATagRefAtTheShaAndExistsWhenThere", async () => {
+      const post = vi.fn((_init?: RequestInit) => json(201, { ref: "refs/tags/v1.3.0" }));
+      const fetch = fakeGitHub({ ...installed, [`POST ${R}/git/refs`]: post });
+      expect(
+        await host(fetch).createReleaseTag("albernhagen/andy-intelligence", "v1.3.0", SHA),
+      ).toEqual({ result: "created", sha: SHA });
+      expect(JSON.parse(String(post.mock.calls[0]![0]!.body))).toEqual({
+        ref: "refs/tags/v1.3.0",
+        sha: SHA,
+      });
+      const old = "f".repeat(40);
+      const taken = {
+        [`POST ${R}/git/refs`]: () => json(422, { message: "Reference already exists" }),
+      };
+      const lightweight = fakeGitHub({
+        ...installed,
+        ...taken,
+        [`GET ${R}/git/ref/tags/v1.3.0`]: () => json(200, { object: { type: "commit", sha: old } }),
+      });
+      expect(
+        await host(lightweight).createReleaseTag("albernhagen/andy-intelligence", "v1.3.0", SHA),
+      ).toEqual({ result: "exists", sha: old });
+      const annotated = fakeGitHub({
+        ...installed,
+        ...taken,
+        [`GET ${R}/git/ref/tags/v1.3.0`]: () =>
+          json(200, { object: { type: "tag", sha: "1".repeat(40) } }),
+        [`GET ${R}/git/tags/${"1".repeat(40)}`]: () =>
+          json(200, { object: { type: "commit", sha: old } }),
+      });
+      expect(
+        await host(annotated).createReleaseTag("albernhagen/andy-intelligence", "v1.3.0", SHA),
+      ).toEqual({ result: "exists", sha: old });
+      const nested = fakeGitHub({
+        ...installed,
+        ...taken,
+        [`GET ${R}/git/ref/tags/v1.3.0`]: () =>
+          json(200, { object: { type: "tag", sha: "1".repeat(40) } }),
+        [`GET ${R}/git/tags/${"1".repeat(40)}`]: () =>
+          json(200, { object: { type: "tag", sha: "2".repeat(40) } }),
+      });
+      expect(
+        await host(nested).createReleaseTag("albernhagen/andy-intelligence", "v1.3.0", SHA),
+      ).toEqual({ result: "exists", sha: null });
+      const refused = fakeGitHub({
+        ...installed,
+        [`POST ${R}/git/refs`]: () => json(422, { message: "Repository rule violations found" }),
+      });
+      await expect(
+        host(refused).createReleaseTag("albernhagen/andy-intelligence", "v1.3.0", SHA),
+      ).rejects.toThrow(/rule violations/);
+    });
+
+    it.each(["main", "v1.3", "v1.3.0-rc1", "refs/tags/v1.3.0", "1.3.0"])(
+      "GivenTheTag%s_WhenCreated_ThenRefusedWithoutCallingGitHub",
+      async (tag) => {
+        const fetch = fakeGitHub(installed);
+        await expect(
+          host(fetch).createReleaseTag("albernhagen/andy-intelligence", tag, SHA),
+        ).rejects.toThrow(/only vX.Y.Z/);
+        await expect(
+          host(fetch).createReleaseTag("albernhagen/andy-intelligence", "v1.3.0", "HEAD"),
+        ).rejects.toThrow(/unexpected commit sha/);
+        expect(fetch).not.toHaveBeenCalled();
+      },
+    );
+
     it("GivenAnEpicBranch_WhenTheMorningPrOpens_ThenItTargetsTheBaseAndReturnsThePr", async () => {
       const post = vi.fn((_init?: RequestInit) =>
         json(201, { number: 900, html_url: "https://github.com/a/b/pull/900" }),

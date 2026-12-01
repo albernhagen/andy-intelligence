@@ -8,6 +8,8 @@ import { Timestamp } from "./common";
  * The executor workflow and `scripts/executor-publish.mjs` check the same pattern again.
  */
 export const EPIC_BRANCH_PATTERN = /^epic\/[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}$/;
+/** A release tag the App may create (AI-416): `v` and a semantic version, nothing else. */
+export const RELEASE_TAG_PATTERN = /^v[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$/;
 
 export const BaseBranch = z.string().regex(EPIC_BRANCH_PATTERN);
 export type BaseBranch = z.infer<typeof BaseBranch>;

@@ -701,6 +701,10 @@ export const RANGE_COMMITS_MAX = 100;
 /** What `CodeHost.updateBranch` did (AI-388). */
 export type UpdateBranchResult = "updated" | "conflict" | "head_moved";
 
+/** What `createReleaseTag` did, and the commit the tag points at. */
+export type ReleaseTagResult =
+  { result: "created"; sha: string } | { result: "exists"; sha: string | null };
+
 export interface CodeHost {
   /** The repo, or null when it doesn't exist or our App isn't installed on it. */
   getRepo(fullName: string): Promise<Repo | null>;
@@ -810,6 +814,13 @@ export interface CodeHost {
    * sha, or when the App isn't installed.
    */
   createBranch(fullName: string, branch: string, sha: string): Promise<"created" | "exists">;
+  /**
+   * Creates the release tag `tag` (`vMAJOR.MINOR.PATCH`) at `sha` with the App's identity
+   * (AI-416, ADR-0168: the baseline CLI's tag on merge). `exists` when that tag is already there
+   * (tags never move), with the commit it points at (null when the host can't say). Throws for
+   * any other name or sha, or when the App isn't installed.
+   */
+  createReleaseTag(fullName: string, tag: string, sha: string): Promise<ReleaseTagResult>;
   /**
    * Opens a PR from an `epic/<KEY>` branch into `base` with the App's identity (AI-124: a night
    * launch's morning PR); "exists" when an open PR for that head and base is already there.

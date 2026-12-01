@@ -404,9 +404,25 @@ function printSections(results) {
   }
 }
 
+/**
+ * The config for `repo`, with the control plane App's id on the baseline source so it may create
+ * release tags (ADR-0168). The id comes from the App's public slug (`release_tag_app`).
+ */
+export function repoConfig(repo, api = ghApi, config = loadConfig(), source = manifest().source) {
+  if (repo.toLowerCase() !== source.toLowerCase()) return configFor(config, repo, source);
+  const slug = config.releaseTagApp;
+  if (!/^[a-z0-9-]{1,64}$/.test(slug ?? ""))
+    throw new Error("source-only.json: bad release_tag_app");
+  const res = api("GET", `apps/${slug}`);
+  if (res.status !== 200 || !Number.isSafeInteger(res.data?.id)) {
+    throw new Error(`can't read the App ${slug} (HTTP ${res.status}): is the slug right?`);
+  }
+  return configFor(config, repo, source, { tagAppId: res.data.id });
+}
+
 async function applyCommand(repo, dryRun) {
   const names = SECTIONS.map((s) => s.name);
-  const config = configFor(loadConfig(), repo, manifest().source);
+  const config = repoConfig(repo);
   if (dryRun) {
     const results = await checkSections(ghApi, repo, config, names);
     printSections(results);
@@ -423,12 +439,7 @@ async function checkCommand(repo, only) {
   let failed = false;
   const settings = names.filter((n) => n !== "files");
   if (settings.length > 0) {
-    const results = await checkSections(
-      ghApi,
-      repo,
-      configFor(loadConfig(), repo, manifest().source),
-      settings,
-    );
+    const results = await checkSections(ghApi, repo, repoConfig(repo), settings);
     printSections(results);
     failed = results.some((r) => r.status === "drift");
   }

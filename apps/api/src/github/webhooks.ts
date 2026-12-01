@@ -20,6 +20,7 @@ import {
   PullRequestTickets,
   ReleaseNoteRecorder,
   projectForRepo,
+  tagReleaseOnMerge,
   type TicketService,
 } from "@andy/domain";
 import {
@@ -40,7 +41,8 @@ import { ConnectedCodeHost } from "./connection";
  * event type → registered repo → record once by delivery ID → (pull requests, first delivery
  * only) move the linked ticket (AI-14), run the gate, store a release note on merge (AI-159). Nothing is stored before the signature checks out, and
  * only deliveries about registered repos are stored. The rate cap counts signed deliveries
- * only, so unsigned floods can't lock GitHub out.
+ * only, so unsigned floods can't lock GitHub out. A merge into the baseline source repo
+ * also gets its CLI release tag (AI-416).
  */
 
 export const WEBHOOK_PATH = "/webhooks/github";
@@ -184,6 +186,26 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
   }
 
   /**
+   * AI-416 (ADR-0168): a merge into the baseline source's default branch whose CLI pin names a
+   * missing tag gets that tag. Runs on redeliveries too (creating is idempotent); logged, never
+   * retried: a redelivery or the next merge tags it while it's missing.
+   */
+  async function tagRelease(record: CodeHostEvent) {
+    if (record.kind !== "pull_request") return;
+    const fields = { deliveryId: record.deliveryId, pr: record.pullRequest.number };
+    try {
+      const outcome = await tagReleaseOnMerge(deps.codeHost, record);
+      if (outcome.result === "skipped") return;
+      // off-main: the tag was made outside this flow, on a commit main lacks (R-AI-416).
+      const severity = outcome.result === "off-main" ? "ERROR" : "INFO";
+      log(severity, "webhook release tag", { ...fields, ...outcome });
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      log("ERROR", "webhook release tag failed", { ...fields, error });
+    }
+  }
+
+  /**
    * AI-110: moves the merge queue on from this event (checks or a push on the head PR, main
    * moving, or a check finishing on main's red tip while the queue is held: AI-382). Logged, never retried: the next event in the repo advances it again.
    */
@@ -304,6 +326,8 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
           await applyGate(record, project);
           await recordNote(record, project);
         }
+        // Idempotent, so a redelivery retries a refused or failed tag (AI-416).
+        await tagRelease(record);
         const synced = await syncOnMove(record, project);
         if (result === "recorded") await advanceQueue(record);
         if (!synced) {

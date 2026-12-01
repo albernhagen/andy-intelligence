@@ -34,6 +34,7 @@ function sourceFiles(): Map<string, string> {
     "labels",
     "ruleset-main",
     "ruleset-tags",
+    "ruleset-tag-create",
     "source-only",
   ]) {
     const p = `platform/baseline/github/${f}.json`;
