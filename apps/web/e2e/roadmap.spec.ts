@@ -58,6 +58,7 @@ const ROADMAP: ProjectRoadmap = {
       counts: counts(),
       epicKeys: ["AI-21"],
       case: null,
+      spec: null,
       effort: effort(9, 3, 5, 1),
     },
     {
@@ -71,6 +72,7 @@ const ROADMAP: ProjectRoadmap = {
       counts: counts({ needsYou: 2, inReview: 3, inProgress: 1, blocked: 4, notStarted: 1 }),
       epicKeys: ["AI-84", "AI-285"],
       case: null,
+      spec: null,
       effort: effort(32, 10, 18, 2, 2),
     },
     {
@@ -84,6 +86,7 @@ const ROADMAP: ProjectRoadmap = {
       counts: counts({ inReview: 1, blocked: 13 }),
       epicKeys: ["AI-153"],
       case: null,
+      spec: null,
       effort: effort(20, 4, 12, 4),
     },
     {
@@ -96,6 +99,7 @@ const ROADMAP: ProjectRoadmap = {
       progress: { done: 0, total: 6 },
       counts: counts({ notStarted: 6 }),
       epicKeys: ["AI-290"],
+      spec: null,
       case: {
         serves: "People Andy brings onto a project",
         expectedReturn: "A second person reviews PRs; Andy's review queue halves.",

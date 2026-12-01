@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import {
   MILESTONE_INTERVIEW_LIMITS,
   milestoneInterviewStoryCount,
+  type MilestoneInterviewAcceptResult,
   type MilestoneInterviewDraft,
   type MilestoneInterviewView,
 } from "@andy/contracts";
@@ -10,6 +11,7 @@ import { QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
 import { Field, Textarea } from "@/components/ui/input";
 import {
+  useAcceptMilestoneInterview,
   useClearMilestoneInterview,
   useMilestoneInterview,
   useSendMilestoneInterview,
@@ -18,9 +20,10 @@ import {
 /**
  * A milestone's interview with Claude (AI-434, ADR-0181), on the milestone's page: Claude asks
  * about the milestone a round at a time, Andy answers each question in place, and every round
- * shows the spec so far and the epics and stories Claude proposes. The proposal is a draft:
- * nothing is created from it here. Replies and the proposal are untrusted model text: plain
- * text, never markdown or links.
+ * shows the spec so far and the epics and stories Claude proposes. The proposal is a draft until
+ * Andy accepts it (AI-452, ADR-0182): then its epics and stories are created on the milestone,
+ * once, and the interview goes. Replies and the proposal are untrusted model text: plain text,
+ * never markdown or links.
  */
 
 /** The first message when Andy starts with no notes of his own. */
@@ -95,11 +98,12 @@ function Interview({
 }) {
   const chat = useSendMilestoneInterview(projectId, milestoneId);
   const clear = useClearMilestoneInterview(projectId, milestoneId);
+  const accept = useAcceptMilestoneInterview(projectId, milestoneId);
   const [note, setNote] = useState("");
   const [answers, setAnswers] = useState<string[]>([]);
   const messages = view.chat?.messages ?? [];
   const started = messages.length > 0 || chat.streaming !== null;
-  const busy = chat.sending || clear.isPending;
+  const busy = chat.sending || clear.isPending || accept.isPending;
   const failed = chat.result && chat.result.kind !== "done" ? chat.result.reason : null;
   const problem = chat.result?.kind === "done" ? chat.result.draftProblem : null;
   const questions = view.draft?.proposal.questions ?? [];
@@ -107,6 +111,21 @@ function Interview({
     ? interviewMessage(questions, answers, note)
     : note.trim() || START_MESSAGE;
   const tooLong = composed.length > MILESTONE_INTERVIEW_LIMITS.message;
+  const epics = view.draft?.proposal.epics.length ?? 0;
+  const stories = view.draft ? milestoneInterviewStoryCount(view.draft.proposal) : 0;
+
+  if (view.accepting) {
+    return (
+      <Accepting
+        accepting={view.accepting}
+        pending={accept.isPending}
+        error={accept.error ?? clear.error}
+        onAccept={() => accept.mutate()}
+        onClear={() => clear.mutate()}
+        clearing={clear.isPending}
+      />
+    );
+  }
 
   const send = async () => {
     if (!composed || tooLong || busy) return;
@@ -127,6 +146,7 @@ function Interview({
         void send();
       }}
     >
+      {!started && accept.data && <Accepted result={accept.data} />}
       {!started && (
         <p>
           Claude asks about this milestone a round at a time, then proposes its epics and stories.
@@ -197,8 +217,16 @@ function Interview({
       )}
       <p className="text-xs text-muted-foreground">
         Each message is one paid Claude turn, within your spend caps. The proposal is a draft:
-        nothing is created from it.
+        nothing is created until you accept it.
       </p>
+      {epics > 0 && (
+        <p className="text-xs text-muted-foreground">
+          Accept creates {count(epics, "epic")} on this milestone and {count(stories, "story")}{" "}
+          under them, in Ideas. Nothing builds until you move a ticket on.
+          {questions.length > 0 &&
+            " Claude still has questions: accepting takes the proposal as it is."}
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" size="sm" className={BUTTON} disabled={!composed || tooLong || busy}>
           {chat.sending
@@ -209,6 +237,20 @@ function Interview({
                 ? "Send answers"
                 : "Send to Claude"}
         </Button>
+        {epics > 0 && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className={BUTTON}
+            disabled={busy}
+            onClick={() => accept.mutate()}
+          >
+            {accept.isPending
+              ? "Creating tickets…"
+              : `Accept: create ${count(epics, "epic")} and ${count(stories, "story")}`}
+          </Button>
+        )}
         {view.chat && (
           <Button
             type="button"
@@ -224,7 +266,73 @@ function Interview({
       </div>
       {chat.error ? <QueryError error={chat.error} /> : null}
       {clear.error && <QueryError error={clear.error} />}
+      {accept.error ? <QueryError error={accept.error} /> : null}
     </form>
+  );
+}
+
+const count = (n: number, one: "epic" | "story") =>
+  `${n} ${n === 1 ? one : one === "story" ? "stories" : "epics"}`;
+
+/** What an accept just created, shown where the interview was. */
+function Accepted({ result }: { result: MilestoneInterviewAcceptResult }) {
+  const stories = result.epics.reduce((n, e) => n + e.stories.length, 0);
+  return (
+    <p role="status" className="rounded-md border border-border bg-background p-2">
+      Created {count(result.epics.length, "epic")} and {count(stories, "story")}:{" "}
+      {result.epics.map((e) => e.key).join(", ")}. They are in this milestone&apos;s epics below.
+    </p>
+  );
+}
+
+/** An accept that is running, or stopped part way: how far it got and how to finish. */
+function Accepting({
+  accepting,
+  pending,
+  clearing,
+  error,
+  onAccept,
+  onClear,
+}: {
+  accepting: NonNullable<MilestoneInterviewView["accepting"]>;
+  pending: boolean;
+  clearing: boolean;
+  error: unknown;
+  onAccept: () => void;
+  onClear: () => void;
+}) {
+  const active = accepting.running || pending;
+  return (
+    <div className={PANEL}>
+      <p role="status">
+        {active
+          ? `Creating the proposal's tickets: ${accepting.created} of ${accepting.total} so far.`
+          : `Accepting stopped part way: ${accepting.created} of ${accepting.total} tickets were created. Accept again to create the rest; none is created twice.`}
+      </p>
+      {!active && (
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" size="sm" className={BUTTON} onClick={onAccept}>
+            Accept again
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className={BUTTON}
+            disabled={clearing}
+            onClick={onClear}
+          >
+            Start over
+          </Button>
+        </div>
+      )}
+      {!active && (
+        <p className="text-xs text-muted-foreground">
+          Start over drops the proposal and keeps the tickets already created.
+        </p>
+      )}
+      {error ? <QueryError error={error} /> : null}
+    </div>
   );
 }
 

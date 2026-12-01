@@ -12,8 +12,10 @@ import {
   type Milestone,
   type MilestoneInterview,
   type MilestoneInterviewDraft,
+  type Project,
   type WorkTracker,
 } from "@andy/contracts";
+import { DomainError } from "./errors";
 import { requireCan } from "./permissions";
 
 /**
@@ -21,7 +23,7 @@ import { requireCan } from "./permissions";
  * model sees it (with the brief, the milestone, its neighbours and the current proposal), the
  * caps, the check on a handed-back proposal, and where the interview is stored. The call itself,
  * its spend and its run are the chat gateway's (`ChatService`, ADR-0171). Nothing here creates a
- * ticket: accepting the proposal is AI-452.
+ * ticket: accepting the proposal is `MilestoneInterviewAccepts` (AI-452).
  */
 
 const L = MILESTONE_INTERVIEW_LIMITS;
@@ -157,11 +159,18 @@ export function breakdownFromInterview(input: unknown): {
   return { proposal: parsed.data, problem: null };
 }
 
+/** The stored conversation's `rev` for `milestoneId`: null with no interview, undefined when it is another milestone's. */
+function storedRev(project: Project, milestoneId: string): string | null | undefined {
+  const current = project.milestoneInterview;
+  if (!current) return null;
+  return current.milestoneId === milestoneId ? current.chat.rev : undefined;
+}
+
 /**
- * Where the interview is stored (AI-434): on the project, one at a time. Writes check the stored
- * conversation's `rev`, so a turn that ends after a start-over is dropped. The check and the
- * write are two steps, so two writes within milliseconds could still cross; only the owner makes
- * either, one turn runs per project, and the loser is a lost reply.
+ * Where the interview is stored (AI-434): on the project, one at a time. A write goes through
+ * only while the stored conversation's `rev` is the one the caller read and no accept has started
+ * (AI-452), checked in the same atomic step as the write, so a turn that ends after a start-over
+ * or an accept is dropped.
  */
 export class MilestoneInterviews {
   constructor(
@@ -172,7 +181,7 @@ export class MilestoneInterviews {
   /**
    * Stores a turn for `milestoneId`: the conversation (null: remove the interview), and the
    * proposal when Claude handed one back. Written only while the stored interview is this
-   * milestone's with `rev` `expectedRev` (null: no interview stored at all).
+   * milestone's with `rev` `expectedRev` (null: no interview stored at all) and isn't being accepted.
    */
   async recordTurn(
     projectId: string,
@@ -185,24 +194,59 @@ export class MilestoneInterviews {
     if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
     const current = project.milestoneInterview;
     const mine = current && current.milestoneId === milestoneId ? current : null;
-    const rev = current ? (mine ? mine.chat.rev : undefined) : null;
-    if (rev !== expectedRev) return { stored: false, draft: mine?.draft ?? null };
+    const unchanged = (p: Project) =>
+      storedRev(p, milestoneId) === expectedRev && !p.milestoneInterview?.accept;
+    if (!unchanged(project)) return { stored: false, draft: mine?.draft ?? null };
     const kept = mine?.draft ?? null;
     const stored: MilestoneInterviewDraft | null = draft
       ? { ...draft, draftedAt: this.now().toISOString() }
       : kept;
-    const next: MilestoneInterview | null = chat ? { milestoneId, chat, draft: stored } : null;
-    await this.tracker.updateProject(projectId, { milestoneInterview: next });
+    const next: MilestoneInterview | null = chat
+      ? { milestoneId, chat, draft: stored, accept: null }
+      : null;
+    try {
+      await this.tracker.updateProject(projectId, { milestoneInterview: next }, unchanged);
+    } catch (err) {
+      if (err instanceof WorkTrackerError && err.code === "conflict") {
+        return { stored: false, draft: kept };
+      }
+      throw err;
+    }
     return { stored: true, draft: next ? stored : null };
   }
 
-  /** Starts over: the milestone's conversation and proposal go. Owner only. Nothing was created. */
+  /**
+   * Starts over: the milestone's conversation and proposal go. Owner only. Refused while an
+   * accept runs; after one that stopped part way, the tickets it created stay.
+   */
   async clear(projectId: string, milestoneId: string, actor: EventActor): Promise<void> {
     requireCan(actor, "start_run", projectId);
     const project = await this.tracker.getProject(projectId);
     if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
-    if (project.milestoneInterview?.milestoneId === milestoneId) {
-      await this.tracker.updateProject(projectId, { milestoneInterview: null });
+    const stored = project.milestoneInterview;
+    if (stored?.milestoneId !== milestoneId) return;
+    const lease = stored.accept?.leaseUntil;
+    if (lease && Date.parse(lease) > this.now().getTime()) {
+      throw new DomainError(
+        "not_acceptable",
+        "the proposal is being accepted: try again in a few minutes",
+      );
+    }
+    const rev = stored.chat.rev;
+    const leaseWas = lease ?? null;
+    try {
+      await this.tracker.updateProject(
+        projectId,
+        { milestoneInterview: null },
+        (p) =>
+          storedRev(p, milestoneId) === rev &&
+          (p.milestoneInterview?.accept?.leaseUntil ?? null) === leaseWas,
+      );
+    } catch (err) {
+      if (err instanceof WorkTrackerError && err.code === "conflict") {
+        throw new DomainError("not_acceptable", "the interview changed just now: try again");
+      }
+      throw err;
     }
   }
 }

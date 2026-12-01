@@ -154,7 +154,7 @@ for (const phone of [false, true]) {
     page,
   }) => {
     // A tall desktop window, not a full-page capture: that remounts the page and empties the form.
-    await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1280, height: 1500 });
+    await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1280, height: 1700 });
     await page.clock.setFixedTime(SEED_NOW);
     await page.route("**/api/projects/ops/milestones/m1/interview", (route) =>
       route.request().method() === "GET"
@@ -193,6 +193,7 @@ const drillStory = (title: string, body: string, blockedBy: number[] = []) => ({
 const INTERVIEW_ROUND: MilestoneInterviewView = {
   status: { on: true },
   busyWith: null,
+  accepting: null,
   chat: {
     messages: [
       {
