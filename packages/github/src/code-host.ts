@@ -28,6 +28,7 @@ import {
   EPIC_BRANCH_PATTERN,
   RELEASE_TAG_PATTERN,
   type ReleaseTagResult,
+  descriptionFirstLine,
 } from "@andy/contracts";
 import { createAppAuth } from "@octokit/auth-app";
 import { Octokit } from "@octokit/core";
@@ -238,7 +239,7 @@ export class GitHubCodeHost implements CodeHost {
       state: pr.merged ? "merged" : pr.state === "open" ? "open" : "closed",
       draft: pr.draft ?? false,
       title: pr.title.slice(0, 256),
-      bodyFirstLine: (pr.body ?? "").split(/\r?\n/, 1)[0]?.trim().slice(0, 256) ?? "",
+      bodyFirstLine: descriptionFirstLine(pr.body),
       fromFork: pr.head.repo?.full_name !== pr.base.repo.full_name,
       intoDefaultBranch: pr.base.ref === pr.base.repo.default_branch,
       headRef: pr.head.ref,

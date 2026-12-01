@@ -926,7 +926,10 @@ export const PullRequest = z.object({
   draft: z.boolean(),
   /** Untrusted text; capped by the adapter. */
   title: z.string().max(256),
-  /** Untrusted text: the description's first line only (it may carry a ticket key), capped. */
+  /**
+   * Untrusted text: the description's first line only (it may carry a ticket key), capped. Leading
+   * HTML comments and a "_Requested by …_" line are skipped (`descriptionFirstLine`, AI-450).
+   */
   bodyFirstLine: z.string().max(256).default(""),
   /** Opened from another repo (anyone can do that on a public repo); never moves a ticket. */
   fromFork: z.boolean().default(false),
