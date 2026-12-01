@@ -311,7 +311,7 @@ describe("merge_pr (AI-220)", () => {
     // Judged again on the new main, the other one is behind: it waits for its sync.
     expect(t.host.behindDefault.has(t.host.pullRequests.get(next)!.pullRequest.headSha)).toBe(true);
 
-    // The re-sync workflow merges main into it: a new head, its checks running.
+    // The queue merges main into it: a new head, its checks running.
     const synced = "1".repeat(40);
     t.host.pullRequests.get(next)!.pullRequest.headSha = synced;
     checks8.set(synced, [

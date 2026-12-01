@@ -1,6 +1,6 @@
 ---
 title: Re-sync open PRs: the hourly cap is 12 and counts only runs that re-synced
-status: accepted (Andy, 2026-11-25)
+status: superseded by 0169 (the re-sync workflow was removed)
 date: 2026-11-21
 amends: 0111 (the hourly cap)
 ---

@@ -30,7 +30,7 @@ What any reviewer, ours or a hosted one, must post for `mergeVerdict` to count i
 
 **Where findings live.**
 
-- **Sticky PR comment** per check, by `github-actions[bot]`, starting `<!-- adversarial-review -->` or `<!-- security-review -->`. Only a completed review adds `<!-- reviewed-sha: <40-hex head> -->`, so the next incremental review never skips unreviewed commits (`review-gate.mjs` `evaluate`, `platform/actions/agent-review-finish`); re-sync carry-forward reads it (`scripts/review-carry.mjs`, ADR-0140). The gate never reads comments.
+- **Sticky PR comment** per check, by `github-actions[bot]`, starting `<!-- adversarial-review -->` or `<!-- security-review -->`. Only a completed review adds `<!-- reviewed-sha: <40-hex head> -->`, so the next incremental review never skips unreviewed commits (`review-gate.mjs` `evaluate`, `platform/actions/agent-review-finish`); the carry-forward over an App base-branch merge reads it (`scripts/review-carry.mjs`, ADR-0140). The gate never reads comments.
 - **Findings store**: `POST /review/findings` with the job's Actions OIDC token, whose `workflow_ref` must be `.github/workflows/(security|adversarial)-review.yml@refs/pull/<n>/merge`; body: head SHA plus each finding's severity, kind, title, file (`apps/api/src/review-findings.ts`, `scripts/review-findings.mjs`, ADR-0097). Wired in production (`apps/api/src/main.ts`).
 
 **Accepted labels** pass their check without re-running the agent (⚠️ in the comment) and are removed on the next push (`platform/actions/agent-review-prepare`); `mergeVerdict` still waits.
@@ -39,7 +39,7 @@ What any reviewer, ours or a hosted one, must post for `mergeVerdict` to count i
 
 **A hosted reviewer** must report both check names from the trusted reporter, `success` only with no blocking word open on that head, and honour the labels. Using the findings store needs a new caller in `reviewCaller`.
 
-**Frozen, no new features** (`docs/build-log/2026-11-23-review-outcome.md`): `scripts/resync-prs.mjs` and `scripts/coordinator/`. Worker sessions rely on Auto-fix for CI failures, conflicts and comments, so more PR babysitting would duplicate it; bug fixes still land. **Revisit a hosted reviewer** only when one is open to a personal account, comparing it with these reviews on ten real PRs.
+**Frozen, no new features** (`docs/build-log/2026-11-23-review-outcome.md`): `scripts/coordinator/`. Worker sessions rely on Auto-fix for CI failures, conflicts and comments, so more PR babysitting would duplicate it; bug fixes still land. **Revisit a hosted reviewer** only when one is open to a personal account, comparing it with these reviews on ten real PRs.
 
 ## Merge queue (AI-110)
 
@@ -47,7 +47,7 @@ Every control-plane merge into a default branch goes through the repo's merge qu
 
 - **Joins:** a PR whose verdict is `merge`, or `wait` for `behind_default_branch` alone. Order: oldest first, judged in order; the first one in flight stops the scan; one parked on its sync is passed over until an event about it arrives.
 - **Lease:** judging and merging happen under a lease on the repo's `mergeQueues` record (compare-and-set, 90 s, renewed just before the merge call; a lost lease aborts it; an expired lease is taken over), so it holds across instances.
-- **Head:** behind → one sync round per head (sync tick for agent PRs, the re-sync workflow for the rest); then wait for checks and reviews on the new head; re-judge with the full verdict, re-read the base tip, merge pinned to the judged head. Up to date and clean → merges at once.
+- **Head:** behind → one sync round per head (sync tick for agent PRs, GitHub's update-branch with the App's identity for the rest); then wait for checks and reviews on the new head; re-judge with the full verdict, re-read the base tip, merge pinned to the judged head. Up to date and clean → merges at once.
 - **Drops:** failed checks, 20 PRs per repo, 3 syncs per PR, 60 minutes from first judged → dropped and the ticket flagged (Needs-you). No longer clean → dropped with a ticket comment. Closed → dropped, logged.
 - **Held while main is red** (AI-382, ADR-0154): a PR whose verdict waits on `main_red` joins (or keeps its place) and waits: no merge, no sync, no drop; its own 60-minute cap is paused. The repo's record keeps `mainRed` (since when, failing checks). The first judgement with main not red releases it. Held over 30 minutes: one Needs-you note on the queue head's ticket naming the checks. Shown in the digest (`merge_held`) and MCP `status` (`mergeHolds`).
 - **Moves on:** webhooks (checks and PR events on the head, main moving; any event once the head is past its hold cap; while held, a check run completed on main's red tip `mainRed.sha`, since main's own checks name no PR) and `merge_pr` calls. Logs: `merge queue enqueue|sync|wait|merge|drop|busy|lease takeover|hold main_red|main_red past cap|release main_red`.

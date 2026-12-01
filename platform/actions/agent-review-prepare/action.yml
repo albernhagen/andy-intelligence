@@ -31,7 +31,8 @@ inputs:
     required: true
   resync-bot:
     description: >-
-      Login of the re-sync bot (ADR-0111), e.g. my-app[bot]. A push it makes can carry the
+      Login of the App that merges the base branch into PRs (the merge queue's update-branch,
+      ADR-0150), e.g. my-app[bot]. A push it makes can carry the
       previous verdict forward when the PR's own diff is unchanged (ADR-0140); "" turns that off.
     default: ""
   agent-bot:
@@ -168,7 +169,7 @@ runs:
         { echo "mode=$MODE"; echo "reason=$REASON"; } >> "$GITHUB_OUTPUT"
         echo "mode=$MODE"
 
-    # The review agent refuses a run a bot starts. When the re-sync bot merged the base branch
+    # The review agent refuses a run a bot starts. When that App merged the base branch
     # into the PR, carry the previous verdict forward if it still covers the head (ADR-0140);
     # otherwise the mode is unavailable and the check fails until a person pushes.
     - name: Carry the verdict over a re-sync merge
