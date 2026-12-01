@@ -139,12 +139,12 @@ export const CONFIG_PROPOSAL_MAX_TASKS = 20;
 
 /**
  * Why an agent task counts as a lesson (AI-459), read from its record's structured fields only
- * (status, metrics, cost), never from its transcript or summary.
+ * (status, metrics, cost), never from its transcript or summary. A task that failed for any
+ * other reason (no credential, an outage) has no cause: a rule in `AGENTS.md` can't fix it.
  */
 export const TaskCause = z.enum([
   "timed-out",
   "result-rejected",
-  "task-failed",
   "ci-red-first-try",
   "review-blocked",
   "reworked",

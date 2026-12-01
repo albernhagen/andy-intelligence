@@ -19,7 +19,7 @@ export function ConfigChanges({ projectId }: { projectId?: string }) {
   if (!projectId && pending.length === 0) return null;
   const check = projectId ? () => sweep.mutate(projectId) : null;
   const title =
-    "Look for finding kinds the PR reviews flagged on 3 or more recent PRs, and causes (failed, reworked, costly) repeated on 3 or more recent agent tasks, and propose a rule for each. Applies nothing.";
+    "Look for finding kinds the PR reviews flagged on 3 or more recent PRs, and causes (timed out, reworked, costly) repeated on 3 or more recent agent tasks, and propose a rule for each. Applies nothing.";
 
   // Nothing pending (a project's inbox): no zero row, only the check as a small link (AI-331).
   return (

@@ -26,6 +26,11 @@ export const TASK_PROPOSAL_LIMITS = {
   windowDays: 30,
   /** Tickets read per sweep, for their key and size (one read each, newest tasks first). */
   maxTicketReads: 100,
+  /**
+   * Decisions looked up per sweep (one read each). At least steps × causes, so every repeated
+   * kind is looked up each sweep and none waits behind a page (a test checks the product).
+   */
+  maxDecisionLookups: 80,
   /** Model calls per sweep: none, causes and rule text are fixed. */
   maxModelCalls: 0,
   /** A task costs "well above the norm" at this many times its step and size's median. */
@@ -71,7 +76,8 @@ function failureCause(run: Run): TaskCause | null {
   const error = run.error ?? "";
   if (TIMED_OUT.test(error)) return "timed-out";
   if (REJECTED.test(error)) return "result-rejected";
-  return "task-failed";
+  // Anything else (no credential, an outage, a cancelled ticket) is not an agent lesson.
+  return null;
 }
 
 function median(values: number[]): number {
@@ -193,10 +199,6 @@ const CAUSE_TEXT: Record<TaskCause, { what: string; rule: string }> = {
   "result-rejected": {
     what: "returned a result that was rejected or not recorded",
     rule: "Before finishing, check the result against the step's result schema; a result that doesn't match it is thrown away.",
-  },
-  "task-failed": {
-    what: "failed",
-    rule: "Open the listed tasks, find the shared failure, and add the missing setup step or rule here.",
   },
   "ci-red-first-try": {
     what: "had a required check fail on the first try",

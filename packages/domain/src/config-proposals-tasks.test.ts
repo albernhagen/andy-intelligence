@@ -4,12 +4,19 @@ import {
   InMemoryConfigChangeStore,
   InMemoryReviewFindingSource,
   InMemoryWorkTracker,
+  ReviewFinding,
+  RunStep,
+  TaskCause,
   TaskProposalDiff,
   type Run,
   type RunMetrics,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CONFIG_PROPOSAL_LIMITS, ConfigProposals } from "./config-proposals";
+import {
+  CONFIG_PROPOSAL_LIMITS,
+  ConfigProposals,
+  type ConfigProposalLimits,
+} from "./config-proposals";
 import {
   costNorms,
   proposeFromTasks,
@@ -77,8 +84,21 @@ describe("taskCauses", () => {
     expect(causes(run({ status: "failed", error: "Its result was rejected (x)." }))).toEqual([
       "result-rejected",
     ]);
-    expect(causes(run({ status: "failed", error: "no credential" }))).toEqual(["task-failed"]);
-    expect(causes(run({ status: "failed", error: null }))).toEqual(["task-failed"]);
+  });
+
+  it("GivenTasksThatFailedOnInfrastructure_WhenClassified_ThenNoCause", () => {
+    for (const error of ["no credential", "Bad credentials", "403", "ticket cancelled", null]) {
+      expect(causes(run({ status: "failed", error }))).toEqual([]);
+    }
+    const outage = [1, 2, 3].map(() => run({ status: "failed", error: "no credential" }));
+    expect(propose(outage)).toEqual([]);
+  });
+
+  it("GivenEveryAgentStepAndCause_WhenCounted_ThenTheLookupCapCoversEveryKind", () => {
+    const steps = RunStep.options.filter((s) => !s.endsWith("-chat"));
+    expect(steps.length * TaskCause.options.length).toBeLessThanOrEqual(
+      TASK_PROPOSAL_LIMITS.maxDecisionLookups,
+    );
   });
 
   it("GivenACleanOrCancelledTask_WhenClassified_ThenNoCause", () => {
@@ -154,7 +174,7 @@ describe("proposeFromTasks", () => {
   });
 
   it("GivenChatTurnsAndAnotherProjectsTasks_WhenGrouped_ThenTheyAreIgnored", () => {
-    const failed = (over: Partial<Run>) => run({ status: "failed", error: "boom", ...over });
+    const failed = (over: Partial<Run>) => run({ status: "failed", error: "timed out", ...over });
     const chat = [1, 2, 3].map(() => failed({ step: "brief-chat" }));
     const other = [1, 2, 3].map(() => failed({ projectId: "medi" }));
 
@@ -184,7 +204,7 @@ describe("proposeFromTasks", () => {
   });
 
   it("GivenMoreRepeatedKindsThanTheCap_WhenGrouped_ThenTheMostWidespreadComeFirst", () => {
-    const failed = (step: Run["step"]) => run({ status: "failed", error: "boom", step });
+    const failed = (step: Run["step"]) => run({ status: "failed", error: "timed out", step });
     const runs = [
       ...[1, 2, 3].map(() => failed("plan")),
       ...[1, 2, 3, 4].map(() => failed("refine")),
@@ -193,7 +213,7 @@ describe("proposeFromTasks", () => {
 
     const kinds = proposeFromTasks("ai", "AGENTS.md", runs, NO_TICKETS, 2).map((p) => p.diff.kind);
 
-    expect(kinds).toEqual(["refine-task-failed", "build-ci-red-first-try"]);
+    expect(kinds).toEqual(["refine-timed-out", "build-ci-red-first-try"]);
   });
 });
 
@@ -202,7 +222,10 @@ describe("ConfigProposals sweep over agent tasks", () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
   });
 
-  async function setup(runs: (projectId: string, ticketIds: string[]) => Run[]) {
+  async function setup(
+    runs: (projectId: string, ticketIds: string[]) => Run[],
+    limits: Partial<ConfigProposalLimits> = {},
+  ) {
     const tracker = new InMemoryWorkTracker();
     const project = await tracker.createProject({ name: "AI", key: "AI" });
     const ticketIds: string[] = [];
@@ -218,19 +241,28 @@ describe("ConfigProposals sweep over agent tasks", () => {
     }));
     let n = 0;
     let now = NOW;
+    const findings = new InMemoryReviewFindingSource();
     const service = (taskLimits: TaskProposalLimits = TASK_PROPOSAL_LIMITS) =>
       new ConfigProposals(
         tracker,
-        new InMemoryReviewFindingSource(),
+        findings,
         changes,
         () => now,
         () => `cc-${++n}`,
-        { ...CONFIG_PROPOSAL_LIMITS, minSweepIntervalMs: 0 },
+        { ...CONFIG_PROPOSAL_LIMITS, minSweepIntervalMs: 0, ...limits },
         { listEndedBetween },
         taskLimits,
       );
     const advance = (ms: number) => (now = new Date(now.getTime() + ms));
-    return { service, tracker, changes, projectId: project.id, listEndedBetween, advance };
+    return {
+      service,
+      tracker,
+      changes,
+      findings,
+      projectId: project.id,
+      listEndedBetween,
+      advance,
+    };
   }
 
   it("GivenThreeTasksWithCiRedOnTheFirstTry_WhenSwept_ThenOnePendingProposalNamesTheirTickets", async () => {
@@ -293,6 +325,38 @@ describe("ConfigProposals sweep over agent tasks", () => {
     expect(result.tasksRead).toBe(4);
     expect(getTicket).toHaveBeenCalledTimes(2);
     expect(TASK_PROPOSAL_LIMITS.maxModelCalls).toBe(0);
+  });
+
+  it("GivenFindingProposalsThatWouldFillThePendingCap_WhenSwept_ThenATaskProposalStillGetsASlot", async () => {
+    const s = await setup((projectId) => [1, 2, 3].map(() => ciRed({ projectId })), {
+      maxPendingPerProject: 2,
+    });
+    for (const kind of ["a-kind", "b-kind", "c-kind"]) {
+      for (const pullNumber of [1, 2, 3]) {
+        s.findings.add(
+          ReviewFinding.parse({
+            projectId: s.projectId,
+            repo: "albernhagen/andy-intelligence",
+            pullNumber,
+            reviewer: "adversarial",
+            severity: "should-fix",
+            kind,
+            title: "x",
+            file: null,
+            headSha: "abc1234",
+            recordedAt: ago(pullNumber),
+          }),
+        );
+      }
+    }
+
+    const result = await s.service().sweep(s.projectId);
+
+    expect(result).toMatchObject({ heldByCap: 2 });
+    const sources = (await s.changes.listPending(s.projectId)).map(
+      (c) => ConfigProposalDiff.parse(c.diff).source,
+    );
+    expect(sources.sort()).toEqual(["agent_tasks", "review_findings"]);
   });
 
   it("GivenNoTaskStore_WhenSwept_ThenOnlyFindingsAreRead", async () => {

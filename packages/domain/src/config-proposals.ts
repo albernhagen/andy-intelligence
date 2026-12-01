@@ -199,6 +199,16 @@ function proposal(
   };
 }
 
+/** `a[0], b[0], a[1], b[1], …`, then what is left of the longer one. */
+export function interleave<T>(a: readonly T[], b: readonly T[]): T[] {
+  const out: T[] = [];
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    if (i < a.length) out.push(a[i]!);
+    if (i < b.length) out.push(b[i]!);
+  }
+  return out;
+}
+
 function log(message: string, fields: Record<string, unknown>) {
   console.log(
     JSON.stringify({ severity: "INFO", message, component: "config-proposals", ...fields }),
@@ -257,10 +267,11 @@ export class ConfigProposals {
     const lookedUp = findings.filter((f) => !deferred.has(f.kind));
     const fromTasks = await this.taskProposals(projectId);
     result.tasksRead = fromTasks.tasksRead;
-    const proposals: (FindingProposal | TaskProposal)[] = [
-      ...proposeFromFindings(projectId, lookedUp, this.limits, decidedAt),
-      ...fromTasks.proposals,
-    ];
+    // Alternated, so neither source takes every slot left under the pending cap.
+    const proposals = interleave<FindingProposal | TaskProposal>(
+      proposeFromFindings(projectId, lookedUp, this.limits, decidedAt),
+      fromTasks.proposals,
+    );
     for (const p of proposals) {
       // The store checks duplicates and the pending cap in one transaction.
       const written = await this.changes.createPending(
@@ -290,8 +301,8 @@ export class ConfigProposals {
   /**
    * Proposals from the project's ended agent tasks (AI-459). Reads are capped: one query of at
    * most `maxTasks` tasks from the last `windowDays` days, `maxTicketReads` tickets (key and
-   * size), and `maxDecisionLookups` decisions, the most widespread kinds first; a kind past
-   * that isn't proposed this sweep. No model call.
+   * size), and one decision per repeated kind (`taskLimits.maxDecisionLookups` covers every
+   * possible kind, so none is left out). No model call.
    */
   private async taskProposals(
     projectId: string,
@@ -318,7 +329,7 @@ export class ConfigProposals {
     const kinds = repeatedTaskKinds(
       tasksByKind(projectId, runs, tickets, this.taskLimits),
       this.taskLimits.minTasks,
-    ).slice(0, this.limits.maxDecisionLookups);
+    ).slice(0, this.taskLimits.maxDecisionLookups);
     const decidedAt = new Map<string, string>();
     for (const kind of kinds) {
       const last = await this.changes.latestDecision(
