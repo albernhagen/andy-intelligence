@@ -7,6 +7,7 @@ import { EpicBreakdownsWaiting, useWaitingBreakdowns } from "@/components/EpicBr
 import { InboxTicketCard } from "@/components/inbox/InboxTicketCard";
 import { MergeDetail, mergeWhy } from "@/components/inbox/MergesWaiting";
 import { ProjectPlansWaiting, useWaitingPlans } from "@/components/ProjectPlan";
+import { EpicsToBreakDown, useEpicsToBreakDown } from "@/components/setup/FirstStories";
 import { Loading, QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
 import { inboxCards, type InboxCard } from "@/lib/needs-you";
@@ -36,6 +37,9 @@ export function InboxPage() {
   const projects = useProjects();
   const plans = useWaitingPlans(projectId);
   const breakdowns = useWaitingBreakdowns(projectId);
+  // An epic with a drafted breakdown waiting is listed there, not under "to break down".
+  const draftedKeys = breakdowns.shown.map((w) => w.epicKey);
+  const toBreakDown = useEpicsToBreakDown(projectId, draftedKeys);
   const phone = useIsPhone();
   // The picked row, and where it was: when it leaves (answered), the row now there is picked.
   const [picked, setPicked] = useState<{ id: string; index: number } | null>(null);
@@ -55,7 +59,13 @@ export function InboxPage() {
   const entries = inboxEntries(merges, active, stale, projects.data ?? [], !projectId);
   // Tickets, as the header and picker count them (AI-347); plans and merges have their own headings.
   const total = active.length + stale.length;
-  const nothing = total + plans.shown.length + breakdowns.shown.length + merges.length === 0;
+  const nothing =
+    total +
+      plans.shown.length +
+      breakdowns.shown.length +
+      toBreakDown.shown.length +
+      merges.length ===
+    0;
   const found = entries.findIndex((e) => e.id === picked?.id);
   const index = found !== -1 ? found : Math.min(picked?.index ?? 0, entries.length - 1);
   const current = entries[index];
@@ -73,6 +83,7 @@ export function InboxPage() {
         {heading}
         <ProjectPlansWaiting projectId={projectId} />
         <EpicBreakdownsWaiting projectId={projectId} />
+        <EpicsToBreakDown projectId={projectId} skipKeys={draftedKeys} />
         {nothing && <p className="text-muted-foreground">Nothing needs you.</p>}
         {current && (
           <PhoneDecision
@@ -92,6 +103,7 @@ export function InboxPage() {
         {heading}
         <ProjectPlansWaiting projectId={projectId} />
         <EpicBreakdownsWaiting projectId={projectId} />
+        <EpicsToBreakDown projectId={projectId} skipKeys={draftedKeys} />
         {nothing && <p className="text-muted-foreground">Nothing needs you.</p>}
         {groupsOf(entries).map(({ title, rows }) => (
           <section key={title ?? "tickets"} aria-label={title ?? "Tickets"} className="space-y-1">

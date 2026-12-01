@@ -532,6 +532,9 @@ const STEP_VERBS: Record<RunStep, [going: string, done: string]> = {
   "plan-epic": ["Drafting tickets", "Drafted tickets"],
   "draft-brief": ["Drafting the brief", "Drafted the brief"],
   "brief-chat": ["Chatting about the brief", "Chatted about the brief"],
+  "plan-chat": ["Chatting about the plan", "Chatted about the plan"],
+  "ideate-chat": ["Chatting about an idea", "Chatted about an idea"],
+  "milestone-chat": ["Interviewing about a milestone", "Interviewed about a milestone"],
 };
 
 /** The page title per step: "Refine", "Build". */
@@ -549,6 +552,9 @@ const STEP_TITLE: Record<RunStep, string> = {
   "plan-epic": "Draft an epic's tickets",
   "draft-brief": "Draft the brief",
   "brief-chat": "Brief chat turn",
+  "plan-chat": "Plan chat turn",
+  "ideate-chat": "Ideate chat turn",
+  "milestone-chat": "Milestone interview turn",
 };
 
 const STATUS_WORD: Record<Run["status"], string> = {

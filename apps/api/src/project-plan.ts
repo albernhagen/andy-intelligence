@@ -1,5 +1,7 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import {
+  PlanChatTurnRequest,
+  PlanChatView,
   Project,
   ProjectPlan,
   ProjectPlanDecision,
@@ -9,6 +11,8 @@ import {
 } from "@andy/contracts";
 import type { ProjectPlanService, RunService } from "@andy/domain";
 import { actorOf, type AuthEnv } from "./auth";
+import { streamChatTurn } from "./chat-sse";
+import type { PlanChatService } from "./plan-chat-service";
 import type { RouteModule } from "./services";
 
 /**
@@ -138,5 +142,74 @@ export function registerProjectPlanRoutes(
   app.openapi(routes.waiting, async (c) => c.json(await plans.waiting(), 200));
 }
 
+const chatRoutes = {
+  view: createRoute({
+    ...secured,
+    method: "get",
+    path: "/api/projects/{projectId}/plan/chat",
+    request: { params: ProjectParams },
+    responses: {
+      200: json(PlanChatView, "The plan chat, whether chat is on, and the project's plan"),
+      403: errors[403],
+      404: errors[404],
+    },
+  }),
+  turn: createRoute({
+    ...secured,
+    method: "post",
+    path: "/api/projects/{projectId}/plan/chat",
+    request: {
+      params: ProjectParams,
+      body: { content: { "application/json": { schema: PlanChatTurnRequest } }, required: true },
+    },
+    responses: {
+      200: {
+        content: { "text/event-stream": { schema: z.string() } },
+        description:
+          "Server-sent events, each `data` a PlanChatStreamEvent: `text` as the reply streams, then one `result` (done, off or failed), or one `error`",
+      },
+      400: errors[400],
+      403: errors[403],
+      404: errors[404],
+      409: json(ErrorBody, "The plan is approved, or the conversation is at a cap: start over"),
+    },
+  }),
+  clear: createRoute({
+    ...secured,
+    method: "delete",
+    path: "/api/projects/{projectId}/plan/chat",
+    request: { params: ProjectParams },
+    responses: {
+      204: { description: "The conversation is gone; the plan stays" },
+      403: errors[403],
+      404: errors[404],
+    },
+  }),
+};
+
+/** The plan chat's routes (AI-432, ADR-0179); MCP `plan_chat` reaches the same service. */
+export function registerPlanChatRoutes(app: OpenAPIHono<AuthEnv>, chat: PlanChatService): void {
+  app.openapi(chatRoutes.view, async (c) =>
+    c.json(await chat.view(c.req.valid("param").projectId, actorOf(c.get("identity"))), 200),
+  );
+  app.openapi(chatRoutes.clear, async (c) => {
+    await chat.clear(c.req.valid("param").projectId, actorOf(c.get("identity")));
+    return c.body(null, 204);
+  });
+  app.openapi(chatRoutes.turn, async (c) => {
+    const { projectId } = c.req.valid("param");
+    const { message } = c.req.valid("json");
+    const actor = actorOf(c.get("identity"));
+    // Refusals known before any call answer as plain HTTP; the stream carries the rest.
+    await chat.check(projectId, actor, message);
+    return streamChatTurn(c, "plan-chat", (onEvent) =>
+      chat.turn(projectId, actor, message, onEvent),
+    ) as never;
+  });
+}
+
 /** Listed in `api-routes.ts` (AI-145). */
-export const apiRoutes: RouteModule = (app, s) => registerProjectPlanRoutes(app, s.plans, s.runs);
+export const apiRoutes: RouteModule = (app, s) => {
+  registerProjectPlanRoutes(app, s.plans, s.runs);
+  registerPlanChatRoutes(app, s.planChat);
+};

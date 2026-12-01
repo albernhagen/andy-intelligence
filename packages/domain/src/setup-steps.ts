@@ -106,12 +106,18 @@ export function nextStep(f: SetupFacts): SetupStep | null {
 }
 
 /**
- * Whether the board shows the setup bar: only a project still being set up. A project with story
- * tickets is being built already (the projects made before this path have no plan), so it never
- * shows there; the setup page itself is always reachable.
+ * Whether the board shows the setup bar: a project still being set up, until its last step is
+ * done (AI-430: the last steps come after the first stories exist, so stories don't hide it).
+ * A project with stories and no plan was made before this path and never shows it; the setup
+ * page itself is always reachable (the palette's "Setup").
  */
 export function showsSetupBar(storyCount: number, f: SetupFacts): boolean {
-  return storyCount === 0 && nextStep(f) !== null;
+  return (storyCount === 0 || f.plan !== null) && nextStep(f) !== null;
+}
+
+/** How many steps are not done yet. */
+export function stepsLeft(f: SetupFacts): number {
+  return setupSteps(f).filter((s) => s.state !== "done").length;
 }
 
 /** Step N of 11, for the card's header. */
