@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { screen, within } from "@testing-library/react";
+import { NO_COST } from "@andy/contracts";
 import { TicketService, syncEpicStages } from "@andy/domain";
 import { renderApp } from "@/test/harness";
 import { formatEpicRollup } from "@/components/EpicChildren";
@@ -55,7 +56,11 @@ describe("epic panel", () => {
       route,
       tier: null,
     });
-    await runs.update(run.id, { status: "succeeded", costUsd: 2.5 }, ["queued"]);
+    await runs.update(
+      run.id,
+      { status: "succeeded", costUsd: 2.5, endedAt: "2026-11-30T10:00:00.000Z" },
+      ["queued"],
+    );
     return { harness, epic, outside };
   }
 
@@ -81,7 +86,7 @@ describe("epic panel", () => {
     await harness.router.navigate({ to: `/p/ai/t/${epic.key}` });
 
     const progress = await screen.findByLabelText("Epic progress");
-    expect(progress.textContent).toBe("1 of 2 done · Cost ~$2.50 (estimate)");
+    expect(progress.textContent).toBe("1 of 2 done · Cost ~$2.50 subscription (estimate)");
   });
 
   it("GivenAFeature_WhenItsPanelOpens_ThenNoTicketsSection", async () => {
@@ -97,16 +102,49 @@ describe("epic panel", () => {
   it("GivenAPartialRollUp_WhenFormatted_ThenTheCostSaysPartial", () => {
     const line = formatEpicRollup({
       progress: { done: 3, total: 60 },
-      cost: { estimatedCostUsd: 12, completedRuns: 40, unknownRuns: 0 },
+      cost: {
+        ...NO_COST,
+        subscriptionCostUsd: 12,
+        estimatedCostUsd: 12,
+        completedRuns: 40,
+      },
       partial: true,
     });
-    expect(line).toBe("3 of 60 done · Cost ~$12.00 (estimate, partial)");
+    expect(line).toBe("3 of 60 done · Cost ~$12.00 subscription (estimate), partial");
+  });
+
+  it("GivenPaidAndSubscriptionCostWithTokens_WhenFormatted_ThenEachShowsApartWithTokens", () => {
+    const line = formatEpicRollup({
+      progress: { done: 2, total: 4 },
+      cost: {
+        paidCostUsd: 0.42,
+        subscriptionCostUsd: 1.5,
+        estimatedCostUsd: 1.92,
+        tokensIn: 1_234_000,
+        tokensOut: 34_000,
+        completedRuns: 5,
+        unknownRuns: 1,
+      },
+      partial: false,
+    });
+    expect(line).toBe(
+      "2 of 4 done · Cost $0.42 paid, ~$1.50 subscription (estimate) · 1.2M tokens in, 34K out · 1 agent task unknown",
+    );
+  });
+
+  it("GivenOnlyPaidCost_WhenFormatted_ThenNoSubscriptionFigure", () => {
+    const line = formatEpicRollup({
+      progress: { done: 1, total: 1 },
+      cost: { ...NO_COST, paidCostUsd: 0.4, estimatedCostUsd: 0.4, completedRuns: 1 },
+      partial: false,
+    });
+    expect(line).toBe("1 of 1 done · Cost $0.40 paid");
   });
 
   it("GivenOnlyUnknownCosts_WhenFormatted_ThenCostUnknown", () => {
     const line = formatEpicRollup({
       progress: { done: 0, total: 1 },
-      cost: { estimatedCostUsd: 0, completedRuns: 2, unknownRuns: 2 },
+      cost: { ...NO_COST, estimatedCostUsd: 0, completedRuns: 2, unknownRuns: 2 },
       partial: false,
     });
     expect(line).toBe("0 of 1 done · Cost unknown");

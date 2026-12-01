@@ -26,6 +26,7 @@ import {
   type ReleaseNoteStore,
   type ProjectLogoStore,
   type SpendCapsStore,
+  type TicketCostStore,
   type SpendNoticeLedger,
 } from "@andy/contracts";
 import type { CreatedApp } from "@andy/github";
@@ -130,6 +131,11 @@ export interface AppDeps {
   chatModel?: ChatModel;
   /** The global spend caps (AI-276); without it the code defaults, read-only. */
   spendCapsStore?: SpendCapsStore;
+  /**
+   * Stored cost totals per ticket (AI-455, ADR-0183), read by roll-ups. Absent: kept in memory,
+   * rebuilt from the agent tasks on each instance's first read.
+   */
+  ticketCosts?: TicketCostStore;
   /** Project logos (AI-393); absent: no logo routes or tools, every project shows its default mark. */
   projectLogos?: ProjectLogoStore;
   /**

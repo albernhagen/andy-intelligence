@@ -63,11 +63,14 @@ import {
   DoraReader,
   RoadmapReader,
   bumpOnWrite,
+  recordCostsOnRunEnd,
+  TicketCosts,
   type EpicBranchOpener,
   AdrNumbers,
 } from "@andy/domain";
 import {
   InMemoryMergeQueueStore,
+  InMemoryTicketCostStore,
   type EventActor,
   type NightLaunchStore,
   type Ticket,
@@ -176,6 +179,7 @@ export const METERED_READS = {
   routing: ["getGlobal", "getProject"],
   spendLedger: ["get", "totals", "totalsByProvider"],
   spendCapsStore: ["getGlobal"],
+  ticketCosts: ["list", "getBuild"],
   projectLogos: ["get"],
   spendNotices: ["get"],
   projectVersions: ["get"],
@@ -202,10 +206,17 @@ export function createServices(raw: AppDeps): Services {
     ? { ...input, tracker: notifyOnNeedsYou(input.tracker, (t) => email.ticketNeedsYou(t)) }
     : input;
   // AI-222: every write bumps its project's counter, so cached board and list reads stay fresh.
-  const versions = notified.projectVersions;
+  // AI-455: each write that ends a ticket's agent task rewrites the ticket's stored cost
+  // totals, before the bump below, so a reader woken by the bump sees them.
+  const ticketCosts = new TicketCosts(
+    notified.ticketCosts ?? new InMemoryTicketCostStore(),
+    notified.runs,
+  );
+  const costed = { ...notified, runs: recordCostsOnRunEnd(notified.runs, ticketCosts) };
+  const versions = costed.projectVersions;
   const bumped = versions
-    ? { ...notified, ...bumpOnWrite(notified.tracker, notified.runs, versions) }
-    : notified;
+    ? { ...costed, ...bumpOnWrite(costed.tracker, costed.runs, versions) }
+    : costed;
   // ADR-0164: every ticket write keeps its epic's stage in step; the epic's write bumps too.
   const deps = { ...bumped, tracker: syncEpicStages(bumped.tracker) };
   const readCache = versions ? new ProjectReadCache(versions) : null;
@@ -740,6 +751,7 @@ export function createServices(raw: AppDeps): Services {
     verifying,
     verification,
     tickets,
+    costs: ticketCosts,
     setup: new SetupChecklistReader(
       deps.tracker,
       connection ? new ConnectedCodeHost(connection) : null,
