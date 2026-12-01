@@ -7,6 +7,7 @@ import {
   nextStep,
   setupSteps,
   showsSetupBar,
+  stepsLeft,
   type SetupFacts,
 } from "./setup-steps";
 
@@ -79,8 +80,19 @@ describe("setup steps", () => {
     expect(canOpen(steps.find((s) => s.key === "plan")!)).toBe(false);
   });
 
-  it("GivenStoryTickets_WhenSetupIsUnfinished_ThenTheBoardShowsNoBar", () => {
+  it("GivenStoryTicketsAndNoPlan_WhenSetupIsUnfinished_ThenTheBoardShowsNoBar", () => {
     expect(showsSetupBar(3, fresh)).toBe(false);
     expect(showsSetupBar(0, fresh)).toBe(true);
+  });
+
+  it("GivenStoryTicketsAndAPlan_WhenSetupIsUnfinished_ThenTheBarStaysWithTheStepsLeft", () => {
+    // AI-430: the last steps come after the first stories, so stories don't hide the bar.
+    const planned = { ...fresh, plan: plan("approved") };
+    expect(showsSetupBar(3, planned)).toBe(true);
+    expect(stepsLeft(planned)).toBe(setupSteps(planned).filter((s) => s.state !== "done").length);
+    expect(stepsLeft(planned)).toBeGreaterThan(0);
+    const done = { ...planned, onboarding: onboardingFixture() };
+    expect(showsSetupBar(3, done)).toBe(false);
+    expect(stepsLeft(done)).toBe(0);
   });
 });

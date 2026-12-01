@@ -1,0 +1,58 @@
+/** The parts of one project's roadmap this reads (the API's `ProjectRoadmap`). */
+export interface RoadmapLike {
+  projectId: string;
+  milestones: { id: string; name: string; status: string; done: boolean; epicKeys: string[] }[];
+  epics: { key: string; title: string; stage: string; progress: { total: number } }[];
+}
+
+/**
+ * From an approved plan to the first stories (AI-430). Approving milestones creates epics, not
+ * stories, so the board stays empty until Andy drafts tickets on an epic. This finds where he
+ * does that next: the first approved, unfinished milestone with an epic that has no tickets.
+ * Pure, so the board, the inbox and their tests read the same answer.
+ */
+
+export interface EpicToBreakDown {
+  projectId: string;
+  key: string;
+  title: string;
+  milestoneId: string;
+  milestoneName: string;
+}
+
+export type FirstStoriesStep =
+  { kind: "approve"; milestones: number } | { kind: "break_down"; epics: EpicToBreakDown[] } | null;
+
+/** Epics with no tickets in the first approved, unfinished milestone that has any; else []. */
+export function epicsToBreakDown(r: RoadmapLike): EpicToBreakDown[] {
+  const byKey = new Map(r.epics.map((e) => [e.key, e]));
+  for (const m of r.milestones) {
+    if (m.status !== "approved" || m.done) continue;
+    const empty = m.epicKeys
+      .map((k) => byKey.get(k))
+      .filter((e) => e !== undefined)
+      .filter((e) => e.progress.total === 0 && e.stage !== "done" && e.stage !== "cancelled");
+    if (empty.length > 0) {
+      return empty.map((e) => ({
+        projectId: r.projectId,
+        key: e.key,
+        title: e.title,
+        milestoneId: m.id,
+        milestoneName: m.name,
+      }));
+    }
+  }
+  return [];
+}
+
+/**
+ * What gets a project its first stories: break an epic down, or approve a milestone first when
+ * none is approved. Null when the roadmap has no milestones, or nothing is waiting.
+ */
+export function firstStoriesStep(r: RoadmapLike): FirstStoriesStep {
+  const epics = epicsToBreakDown(r);
+  if (epics.length > 0) return { kind: "break_down", epics };
+  const waiting = r.milestones.filter((m) => m.status === "not_reviewed").length;
+  const approved = r.milestones.some((m) => m.status === "approved");
+  return !approved && waiting > 0 ? { kind: "approve", milestones: waiting } : null;
+}
