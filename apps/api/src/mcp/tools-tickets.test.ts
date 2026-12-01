@@ -6,7 +6,7 @@ import {
   type NewTicket,
   type Ticket,
 } from "@andy/contracts";
-import { TicketService, inboxCards, ticketStatusLine } from "@andy/domain";
+import { TicketService, inboxCards, needsYouAdvice, ticketStatusLine } from "@andy/domain";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -139,6 +139,50 @@ describe("the inbox from any harness (real path)", () => {
     );
     expect(status.data.statusLine).toEqual(line);
     expect(status.data).toHaveProperty("cost");
+  });
+});
+
+// AI-444 (ADR-0177): the same reason and next step as the ticket page and the inbox row.
+describe("why a failed task needs you", () => {
+  it("GivenAFailedTaskFlaggedATicket_WhenStatusAndTheInboxAreRead_ThenBothCarryTheReasonAndNextStep", async () => {
+    const ctx = await setup();
+    const t = await ctx.service.create("ai", story("Board"), "andy");
+    await ctx.tracker.updateTicket(
+      "ai",
+      t.id,
+      {
+        fields: {
+          needsAttention: true,
+          needsYouReason: {
+            kind: "platform_failed",
+            step: "build",
+            runId: "run-1",
+            reason: "The sandbox check failed, so the agent did not run",
+            logUrl: "https://github.com/o/r/actions/runs/1",
+            at: "2026-12-01T05:00:00.000Z",
+          },
+        },
+      },
+      "system",
+    );
+    const advice = needsYouAdvice((await ctx.tracker.getTicket("ai", t.id))!);
+    expect(advice).toMatchObject({ platform: true, runId: "run-1" });
+
+    const status = await ctx.call("status", { ticket: "AI-1" });
+    expect(status.data.needsYou).toEqual(advice);
+    expect(status.data.statusLine.text).toBe(
+      "Waiting for you: the platform failed before the build agent ran: The sandbox check failed, so the agent did not run",
+    );
+    const listed = await ctx.call("list_needs_me");
+    expect(listed.data.cards[0].needsYou).toEqual(advice);
+
+    // A caller can't set the reason: the PATCH route and edit_ticket leave the field out.
+    const patched = await ctx.rest(`/api/projects/ai/tickets/${t.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ needsAttention: false }),
+    });
+    expect(patched.status).toBe(200);
+    expect((await ctx.call("status", { ticket: "AI-1" })).data.needsYou).toBeNull();
   });
 });
 

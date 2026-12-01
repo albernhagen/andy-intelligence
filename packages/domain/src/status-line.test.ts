@@ -91,6 +91,13 @@ describe("statusLine", () => {
 
   it("GivenNeedsAttentionWithoutQuestions_WhenComputed_ThenItWaitsForAndy", () => {
     expect(line({ needsAttention: true })).toEqual({ text: "Waiting for you", tone: "attention" });
+    // ADR-0177: a failed task's own reason; a stopped sync, the newer news, comes first.
+    expect(
+      line({ needsAttention: true, failedTask: "the build task failed: no change" }).text,
+    ).toBe("Waiting for you: the build task failed: no change");
+    expect(
+      line({ needsAttention: true, failedTask: "x", syncStopped: "sync with main stopped" }).text,
+    ).toBe("Waiting for you: sync with main stopped");
   });
 
   it("GivenARefineRunStartedAMinuteAgo_WhenComputed_ThenItSaysRefiningOneMin", () => {
@@ -229,6 +236,7 @@ const ticket = (over: Partial<Ticket>): Ticket => ({
   sizeReason: null,
   overrides: {},
   needsAttention: false,
+  needsYouReason: null,
   dorStatus: "not_met",
   blockedBy: [],
   archived: false,

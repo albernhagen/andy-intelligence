@@ -183,6 +183,30 @@ export const ScopeList = z
   .max(SCOPE_LIMITS.maxItems);
 
 const REFINE_REASON_MAX = 300;
+
+/** Longest stored reason a failed agent task leaves on its ticket (ADR-0177). */
+export const NEEDS_YOU_REASON_MAX = 300;
+
+/**
+ * Why a ticket waits on Andy after an agent task failed for good (ADR-0177), stored beside
+ * `needsAttention` so the ticket page, the inbox and MCP say the same thing without reading the
+ * timeline. `reason` is the task's own words: untrusted text, shown as plain text only.
+ */
+export const NeedsYouReason = z.object({
+  /**
+   * `task_failed`: the task ran and failed (or its result was rejected). `platform_failed`: the
+   * executor failed before the agent ran (sandbox check, setup, credential), so starting it again
+   * won't help. `task_lost`: a local task's runner went away.
+   */
+  kind: z.enum(["task_failed", "platform_failed", "task_lost"]),
+  step: RunStep,
+  runId: Id,
+  reason: z.string().max(NEEDS_YOU_REASON_MAX),
+  /** The task's log at its executor, when it has one. */
+  logUrl: z.url().nullable(),
+  at: Timestamp,
+});
+export type NeedsYouReason = z.infer<typeof NeedsYouReason>;
 /** Longest epic outcome: one line the roadmap shows (ADR-0108). */
 export const EPIC_OUTCOME_MAX = 300;
 /** An epic's outcome: what is true when it is done. Only epics have one (domain rule). */
@@ -254,6 +278,11 @@ export const Ticket = z.object({
   overrides: TicketOverrides,
   /** Blocked on a human (open questions, a flag); a fact about the ticket (ADR-0058). */
   needsAttention: z.boolean(),
+  /**
+   * Why it waits, when a failed agent task flagged it (ADR-0177); null for every other flag and on
+   * older documents. A write of `needsAttention` without it clears it, except a person resending the same value (`applyTicketChange`).
+   */
+  needsYouReason: NeedsYouReason.nullable().default(null),
   dorStatus: DorStatus,
   blockedBy: z.array(Id),
   /**

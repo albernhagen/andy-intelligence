@@ -27,6 +27,7 @@ import {
   type RefineChats,
 } from "@andy/domain";
 import type { ChatService } from "./chat-service";
+import { OFF_NO_GATEWAY } from "./milestone-interview-service";
 import { storedChatTurn } from "./stored-chat";
 
 /**
@@ -42,8 +43,6 @@ import { storedChatTurn } from "./stored-chat";
  * turn (context sizes), the gateway's per turn, one turn in flight per project, one refine chat
  * per project at a time, at most four code-host reads a turn.
  */
-
-const OFF_NO_GATEWAY = "chat needs the spend ledger and the Claude API adapter";
 
 /** Where the architecture overview may live, most likely first; the first on the file list wins. */
 const ARCHITECTURE_PATHS = [

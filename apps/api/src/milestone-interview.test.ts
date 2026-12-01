@@ -452,10 +452,17 @@ describe("milestone interview", () => {
     const call = await mcpCaller(s.app, s.grants, `${PUBLIC_URL}/mcp`);
     const args = { project: "WEB", milestone: s.m1 };
     expect((await call("milestone_interview", args)).data.accepting).toBeNull();
+    // AI-453: the roadmap reports the milestone's next step, the same over MCP and the API.
+    const step = { kind: "continue_interview", proposal: true, accepting: false };
+    const roadmap = await call("roadmap", { project: "WEB" });
+    expect(roadmap.data.milestones[0].nextStep).toEqual(step);
+    const read = await json(await s.call("/api/projects/web/roadmap"));
+    expect(read.milestones[0].nextStep).toEqual(step);
     const done = await call("milestone_interview_accept", args);
     expect(done.isError).toBe(false);
     expect(done.data.epics[0].stories).toHaveLength(2);
     expect(await s.tracker.listTickets("web")).toHaveLength(3);
+    expect((await call("roadmap", { project: "WEB" })).data.milestones[0].nextStep).toBe(null);
     const again = await call("milestone_interview_accept", args);
     expect(again.isError).toBe(true);
     expect(await s.tracker.listTickets("web")).toHaveLength(3);

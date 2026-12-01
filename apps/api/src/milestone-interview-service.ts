@@ -44,7 +44,7 @@ import { storedChatTurn } from "./stored-chat";
  * gateway's per turn, one turn in flight per project, one interview per project at a time.
  */
 
-const OFF_NO_GATEWAY = "chat needs the spend ledger and the Claude API adapter";
+export const OFF_NO_GATEWAY = "chat needs the spend ledger and the Claude API adapter";
 
 export class MilestoneInterviewService {
   constructor(

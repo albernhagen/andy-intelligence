@@ -82,7 +82,7 @@ import { ChatService } from "./chat-service";
 import { BriefChatService } from "./brief-chat-service";
 import { PlanChatService } from "./plan-chat-service";
 import { IdeateChatService } from "./ideate-chat-service";
-import { MilestoneInterviewService } from "./milestone-interview-service";
+import { MilestoneInterviewService, OFF_NO_GATEWAY } from "./milestone-interview-service";
 import { RefineChatService } from "./refine-chat-service";
 import { DirectExecutor } from "./direct-executor";
 import { actionsTokenVerifier, type ActionsTokenVerifier } from "./github/token";
@@ -694,7 +694,10 @@ export function createServices(raw: AppDeps): Services {
     now,
     deps.deployments ?? null,
   );
-  const roadmap = new RoadmapReader(deps.tracker, board, deps.milestones ?? null);
+  // AI-453: the roadmap says whether a milestone's interview can start, as the interview itself would.
+  const roadmap = new RoadmapReader(deps.tracker, board, deps.milestones ?? null, async (id) =>
+    chat ? chat.status(id, "milestone-chat") : { on: false, reason: OFF_NO_GATEWAY },
+  );
   return {
     deps,
     now,
