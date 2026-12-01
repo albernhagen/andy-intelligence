@@ -302,8 +302,8 @@ export function ApproveStep({ projectId, plan }: { projectId: string; plan: Proj
   return (
     <StepCard
       step="approve"
-      // A plan with a conversation behind it came from the chat; any other from the agent.
-      meta={`${view.data?.chat ? "Claude" : "the plan agent"} proposed ${milestones.length} milestones from your brief`}
+      // An agent run proposes as `agent:<run>`; a chat turn proposes as the owner who sent it.
+      meta={`${plan.proposedBy.startsWith("agent:") ? "the plan agent" : "Claude"} proposed ${milestones.length} milestones from your brief`}
       title="Approve the plan"
       // Cmd+Enter sends a typed change before it approves, so a half-asked change isn't lost.
       onSubmit={busy ? undefined : canAsk ? () => void ask() : go}

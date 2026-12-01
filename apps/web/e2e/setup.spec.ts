@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import type { ProjectPlan } from "@andy/contracts";
 import { expectShellLoaded } from "./shell";
 import { expectPageFits, expectTouchTargets } from "./phone";
 import {
@@ -20,9 +21,9 @@ import {
 
 const SEED_NOW = new Date("2026-11-04T15:00:00.000Z");
 
-async function openApprove(page: Page) {
+async function openApprove(page: Page, plan?: ProjectPlan) {
   await page.clock.setFixedTime(SEED_NOW);
-  await mockApproveStep(page);
+  await mockApproveStep(page, plan);
   await page.goto("/p/ai/setup");
   await expect(page.getByRole("heading", { name: "Approve the plan" })).toBeVisible();
   await expectShellLoaded(page);
@@ -86,8 +87,10 @@ test("setup: plan step with Claude", async ({ page }) => {
 for (const phone of [false, true]) {
   test(`setup: approve step with Claude${phone ? " on a phone" : ""}`, async ({ page }) => {
     if (phone) await page.setViewportSize({ width: 390, height: 844 });
-    await mockPlanChat(page, PLAN_ROUND, PROPOSED_PLAN);
-    await openApprove(page);
+    // Claude's plan: proposed in the chat by the owner's turn, not by an agent run.
+    const plan: ProjectPlan = { ...PROPOSED_PLAN, proposedBy: "user:andy" };
+    await mockPlanChat(page, PLAN_ROUND, plan);
+    await openApprove(page, plan);
     await page.getByLabel("Ask Claude for changes").fill("Move sharing before the summary");
     await expect(page.getByRole("button", { name: "Send to Claude" })).toBeEnabled();
     if (phone) {

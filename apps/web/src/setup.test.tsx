@@ -613,6 +613,8 @@ describe("setup path", () => {
       await h.user.click(screen.getByRole("button", { name: "Send to Claude" }));
       expect(await screen.findByText(/Claude couldn.t answer: .*529/)).toBeTruthy();
       expect(screen.getByRole("button", { name: "Send back with a note" })).toBeTruthy();
+      // A failed billed turn stores a conversation with no messages: the plan is still the agent's.
+      expect(screen.getByText(/the plan agent proposed 3 milestones/)).toBeTruthy();
       expect((screen.getByLabelText("Ask Claude for changes") as HTMLTextAreaElement).value).toBe(
         "Fewer",
       );

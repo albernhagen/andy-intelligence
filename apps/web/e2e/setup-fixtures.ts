@@ -150,7 +150,7 @@ export const PROPOSED_PLAN: ProjectPlan = {
 };
 
 /** The approve step: the brief merged and a plan waiting. */
-export async function mockApproveStep(page: Page) {
+export async function mockApproveStep(page: Page, plan: ProjectPlan = PROPOSED_PLAN) {
   await mockOnboarding(page, HAND_STEPS_DONE);
   await page.route(`**/api/projects/${PROJECT}/brief`, (route) =>
     route.request().method() === "GET"
@@ -158,9 +158,7 @@ export async function mockApproveStep(page: Page) {
       : route.fallback(),
   );
   await page.route(`**/api/projects/${PROJECT}/plan`, (route) =>
-    route.request().method() === "GET"
-      ? route.fulfill({ json: { plan: PROPOSED_PLAN } })
-      : route.fallback(),
+    route.request().method() === "GET" ? route.fulfill({ json: { plan } }) : route.fallback(),
   );
 }
 
