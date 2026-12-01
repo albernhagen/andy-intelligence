@@ -1,5 +1,5 @@
 import { InMemoryWorkTracker, type Ticket } from "@andy/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DomainError } from "./errors";
 import {
   MAX_MAP_EPICS,
@@ -201,5 +201,94 @@ describe("milestone map reader (AI-148)", () => {
     await expect(new MilestoneMapReader(tracker).map("nope")).rejects.toMatchObject({
       code: "not_found",
     });
+  });
+});
+
+describe("milestone map cost (AI-456)", () => {
+  const totals = (paidCostUsd: number, subscriptionCostUsd: number, unknownRuns = 0) => ({
+    paidCostUsd,
+    subscriptionCostUsd,
+    tokensIn: 1000,
+    tokensOut: 100,
+    completedRuns: 1 + unknownRuns,
+    unknownRuns,
+  });
+  const tickets = [
+    ticket(0, { type: "epic", parentId: null, title: "Epic" }),
+    ticket(1, { stage: "done" }),
+    ticket(2, { stage: "in_progress" }),
+    ticket(3, { stage: "cancelled" }),
+  ];
+
+  it("GivenStoredTotals_WhenBuilt_ThenTheEpicSumsItsChildren_CancelledLeftOut_AndTheTextSaysSo", () => {
+    const costs = {
+      byTicket: new Map([
+        ["t1", totals(0.5, 1)],
+        ["t2", totals(0, 2, 1)],
+        ["t3", totals(9, 9)],
+      ]),
+      complete: true,
+    };
+
+    const map = buildMilestoneMap({ key: "AI" }, tickets, new Map(), { costs });
+
+    expect(map.epics[0]!.cost).toEqual({
+      paidCostUsd: 0.5,
+      subscriptionCostUsd: 3,
+      tokensIn: 2000,
+      tokensOut: 200,
+      completedRuns: 3,
+      unknownRuns: 1,
+      partial: false,
+    });
+    expect(map.text).toContain(
+      "1 of 2 done · cost $0.50 paid, ~$3.00 subscription (estimate), 1 unknown",
+    );
+  });
+
+  it("GivenTotalsThatMayBeMissingSome_WhenBuilt_ThenPartial_AndNoCostMeansNoCostText", () => {
+    const some = { byTicket: new Map([["t1", totals(1, 0)]]), complete: false };
+
+    const partial = buildMilestoneMap({ key: "AI" }, tickets, new Map(), { costs: some });
+    const none = buildMilestoneMap({ key: "AI" }, tickets, new Map());
+
+    expect(partial.epics[0]!.cost.partial).toBe(true);
+    expect(partial.text).toContain("(partial)");
+    expect(none.text).not.toContain("cost");
+  });
+
+  it("GivenACostReader_WhenRead_ThenItIsAskedForTheShownEpicsChildren_AndAFailureCostsOnlyTheCost", async () => {
+    const tracker = new InMemoryWorkTracker();
+    await tracker.createProject({ name: "AI", key: "AI" });
+    const e = await tracker.createTicket("ai", { title: "Epic", type: "epic" }, "andy");
+    const child = await tracker.createTicket("ai", { title: "Child", parentId: e.id }, "andy");
+    const asked: string[][] = [];
+
+    const map = await new MilestoneMapReader(tracker, undefined, async (_p, ids) => {
+      asked.push([...ids]);
+      return { byTicket: new Map([[child.id, totals(2, 0)]]), complete: true };
+    }).map("ai");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const failed = await new MilestoneMapReader(tracker, undefined, () =>
+      Promise.reject(new Error("unavailable")),
+    ).map("ai");
+    const logged = log.mock.calls.map(([line]) => JSON.parse(String(line)) as object);
+    log.mockRestore();
+    const none = await new MilestoneMapReader(tracker).map("ai");
+
+    expect(asked).toEqual([[child.id]]);
+    expect(map.epics[0]!.cost).toMatchObject({ paidCostUsd: 2, partial: false });
+    expect(failed.epics[0]!.cost).toMatchObject({ completedRuns: 0, partial: true });
+    expect(logged).toEqual([
+      {
+        severity: "ERROR",
+        message: "milestone map cost totals not read; epics show no cost",
+        component: "milestone-map",
+        projectId: "ai",
+        error: "Error: unavailable",
+      },
+    ]);
+    // No cost service: nothing was read, so nothing is partial (as on the roadmap).
+    expect(none.epics[0]!.cost).toMatchObject({ completedRuns: 0, partial: false });
   });
 });

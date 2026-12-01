@@ -42,6 +42,23 @@ export function formatUnknown(t: Pick<CostTotals, "unknownRuns">): string | null
   return `${t.unknownRuns} ${t.unknownRuns === 1 ? "agent task" : "agent tasks"} unknown`;
 }
 
+/** A roll-up's line (AI-456): money, tokens and unknown tasks, as an epic's or a milestone's. */
+export function formatCostTotals(t: CostTotals, partial = false): string {
+  return [formatMoney(t, partial), formatTokens(t), formatUnknown(t)].filter(Boolean).join(" · ");
+}
+
+/**
+ * The short form for a board card or a roadmap row (AI-456): "$0.42 paid, ~$1.50 est.", or
+ * "Cost unknown". The "~" and "est." mark subscription use priced at API rates, not money spent.
+ */
+export function formatCostShort(t: CostTotals): string {
+  if (t.unknownRuns === t.completedRuns) return "Cost unknown";
+  const paid = t.paidCostUsd > 0 ? usd(t.paidCostUsd) + " paid" : null;
+  const subscription =
+    t.subscriptionCostUsd > 0 || !paid ? "~" + usd(t.subscriptionCostUsd) + " est." : null;
+  return [paid, subscription].filter(Boolean).join(", ");
+}
+
 export function formatTicketCost(cost: TicketCost): string {
   const quota = formatQuotaDelta(cost.quotaDelta);
   return [formatMoney(cost), formatTokens(cost), quota && `quota ${quota}`, formatUnknown(cost)]

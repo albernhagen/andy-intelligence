@@ -126,9 +126,11 @@ export class TicketCosts {
       for (const ticketId of missing.slice(0, MAX_COST_FILLS)) {
         const totals = costTotals(await this.runs.listForTicket(projectId, ticketId));
         // A ticket with no finished task is stored too, so the next read doesn't look again.
-        await this.store.put(projectId, ticketId, totals);
+        // A put the store drops is older than the stored record (a task ended meanwhile): this
+        // read still shows it, but it is not reused.
+        const stored = await this.store.put(projectId, ticketId, totals);
         byTicket.set(ticketId, totals);
-        this.remember(projectId, ticketId, totals, at);
+        if (stored) this.remember(projectId, ticketId, totals, at);
         filled++;
       }
     } catch (err) {

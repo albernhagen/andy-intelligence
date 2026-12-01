@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CostTotals } from "../entities/cost";
 import {
   Assumption,
   EpicOutcome,
@@ -216,6 +217,13 @@ export const TicketSummary = z.object({
   pullRequest: PullRequestLink.nullable(),
   /** Resolved at read time (ADR-0082). */
   worker: Worker,
+  /**
+   * The ticket's stored cost totals over its finished agent tasks (AI-456, ADR-0183); null or
+   * absent: none finished, or not read.
+   */
+  cost: CostTotals.nullable().optional(),
+  /** True when the ticket's totals could not be read, so `cost` may be missing some (AI-456). */
+  costMissing: z.boolean().optional(),
 });
 export type TicketSummary = z.infer<typeof TicketSummary>;
 

@@ -23,9 +23,10 @@ import {
   InMemoryQuotaStore,
   InMemoryRunStore,
   InMemoryRunnerStore,
+  InMemoryTicketCostStore,
   InMemoryWorkTracker,
 } from "@andy/contracts";
-import { TicketService } from "@andy/domain";
+import { TicketCosts, TicketService, recordCostsOnRunEnd } from "@andy/domain";
 import { createApp, ownerOnlyAccess } from "@andy/api/app";
 import { ApiContext, createApi } from "@/lib/api";
 import { makeQueryClient } from "@/lib/query-client";
@@ -58,6 +59,7 @@ export function renderApp(
   const milestones = new InMemoryMilestoneStore();
   const epicBreakdowns = new InMemoryEpicBreakdownStore();
   const runs = new InMemoryRunStore();
+  const ticketCosts = new InMemoryTicketCostStore();
   const quota = new InMemoryQuotaStore();
   const runners = new InMemoryRunnerStore();
   const configChanges = new InMemoryConfigChangeStore();
@@ -93,6 +95,7 @@ export function renderApp(
     webConfig: { firebaseApiKey: "k", firebaseAuthDomain: "d", projectId: "p" },
     tracker,
     runs,
+    ticketCosts,
     quota,
     runners,
     configChanges,
@@ -174,6 +177,11 @@ export function renderApp(
     queryClient,
     tracker,
     runs,
+    /**
+     * `runs` as the API writes them (AI-455): a task ended through it has its ticket's stored
+     * cost totals rewritten, whether or not a page has already read the project's costs.
+     */
+    costedRuns: recordCostsOnRunEnd(runs, new TicketCosts(ticketCosts, runs)),
     quota,
     codeHost,
     connections,

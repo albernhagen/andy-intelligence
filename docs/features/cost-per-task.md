@@ -2,7 +2,7 @@
 
 From report usage: tokens, quota delta, API-price cost estimate (rates: `packages/domain/src/cost.ts`); no usage: unknown, never $0. Per-task page: model, status, times, cost, outcome, gate, plan, checks, links.
 
-Totals per ticket and per epic (AI-455), over finished agent tasks:
+Totals per ticket, epic and milestone (AI-455, AI-456), over finished agent tasks:
 
 | Figure       | Meaning                                                                                                                                 |
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
@@ -12,6 +12,6 @@ Totals per ticket and per epic (AI-455), over finished agent tasks:
 | Unknown      | Finished tasks with no cost; counted, never added as $0                                                                                 |
 | Partial      | An epic only: some tickets' totals may be missing (more than 50 had no stored record; ADR-0183). It fills in as the panel is read again |
 
-An epic sums its tickets that aren't Cancelled, from totals stored per ticket when an agent task ends (ADR-0183: Stored ticket cost totals), so it has no ticket limit.
+An epic sums its tickets that aren't Cancelled, from totals stored per ticket when an agent task ends (ADR-0183: Stored ticket cost totals), so it has no ticket limit. A milestone sums its epics. Board cards, roadmap rows, the milestone page and the milestone map show the same totals (AI-456); a card or row shows `$0.42 paid, ~$1.50 est.`, the full line as its tooltip.
 
-**How to use:** Ticket panel (cost line; an epic's is on its Tickets list); Activity (a task: `/p/AI/runs/<id>`); MCP `status` (`cost`, and `epic.cost` for an epic); `GET /api/tickets/{key}`, `GET /api/projects/{id}/tickets/{id}/epic`
+**How to use:** Ticket panel (cost line; an epic's is on its Tickets list); Activity (a task: `/p/AI/runs/<id>`); Board card; Roadmap and milestone page; MCP `status` (`cost`, and `epic.cost` for an epic), `board`, `roadmap`, `milestone_map` (`cost`); `GET /api/tickets/{key}`, `GET /api/projects/{id}/tickets/{id}/epic`

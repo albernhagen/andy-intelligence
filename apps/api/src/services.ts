@@ -225,7 +225,7 @@ export function createServices(raw: AppDeps): Services {
   // AI-318: the readers that need every ticket read them through the same snapshots.
   const tickets = new ProjectTickets(deps.tracker, versions ?? null, snapshots);
   // Board reads served through the read cache: board polls, work lists and roadmaps (ADR-0126).
-  const board = new BoardReader(deps.tracker, deps.runs, readCache, snapshots);
+  const board = new BoardReader(deps.tracker, deps.runs, readCache, snapshots, ticketCosts);
 
   const github = deps.github;
   const now = github?.now ?? (() => new Date());
