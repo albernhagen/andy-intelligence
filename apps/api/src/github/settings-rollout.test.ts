@@ -116,6 +116,28 @@ describe("SettingsRollout", () => {
     expect(await tracker.listTickets("web")).toHaveLength(2);
   });
 
+  it("GivenAnOpenTicket_WhenAnotherRepoFailsLater_ThenItIsAddedToThatTicketOnce", async () => {
+    // Adversarial review: a ticket key is reported only for a repo the ticket names.
+    const rollout = new SettingsRollout(host, tracker);
+    await rollout.rollOut(SHA, "v1.4.0");
+    const web2 = "albernhagen/web2";
+    seedReads(host, web2);
+    const grown = Object.assign(Object.create(tracker) as InMemoryWorkTracker, {
+      listProjects: async () =>
+        (await tracker.listProjects()).map((p) =>
+          p.id === "web" ? { ...p, repos: [WEB, web2] } : p,
+        ),
+    });
+    await new SettingsRollout(host, grown).rollOut(SHA, "v1.5.0");
+    await new SettingsRollout(host, grown).rollOut(SHA, "v1.5.0");
+    const tickets = await tracker.listTickets("web");
+    expect(tickets).toHaveLength(1);
+    const body = tickets[0]!.body;
+    expect(body.split(`apply ${web2}\n`)).toHaveLength(2);
+    expect(body.split(`apply ${WEB}\n`)).toHaveLength(2);
+    expect(body).toContain("v1.5.0");
+  });
+
   it("GivenEverySectionOk_WhenRolledOut_ThenAppliedAndNoTicket", async () => {
     class Ok extends SettingsRollout {
       override applyTo = async () => [{ section: "repo", status: "ok" as const, diffs: [] }];

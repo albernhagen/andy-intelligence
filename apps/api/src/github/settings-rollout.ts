@@ -38,6 +38,21 @@ export const NEEDS_YOU_TITLE = "Baseline GitHub settings not applied";
 const CLOSED = new Set(["done", "cancelled"]);
 
 type Unfinished = { repo: string; error: string };
+
+const applyLine = (repo: string) => `${BASELINE_CLI} apply ${repo}`;
+
+/** What a Needs-you ticket says about these repos: why each failed, then its `apply` command. */
+function repoLines(tag: string, rows: Unfinished[]): string[] {
+  return [
+    `The App couldn't apply the ${tag} baseline GitHub settings:`,
+    "",
+    ...rows.map((r) => `- ${r.repo}: ${r.error.slice(0, 500)}`),
+    "",
+    "```bash",
+    ...rows.map((r) => applyLine(r.repo)),
+    "```",
+  ];
+}
 type Outcome =
   | { repo: string; result: "applied"; sections: SectionResult[] }
   | { repo: string; result: "incomplete"; sections: SectionResult[]; error: string }
@@ -74,7 +89,10 @@ export function rolloutRepos(projects: Project[], source = BASELINE_SOURCE): str
 export class SettingsRollout {
   constructor(
     private readonly codeHost: Pick<CodeHost, "readFile" | "readRepoSetting" | "writeRepoSetting">,
-    private readonly tracker: Pick<WorkTracker, "listProjects" | "listTickets" | "createTicket">,
+    private readonly tracker: Pick<
+      WorkTracker,
+      "listProjects" | "listTickets" | "createTicket" | "updateTicket"
+    >,
     private readonly deadlineMs = ROLLOUT_DEADLINE_MS,
   ) {}
 
@@ -214,30 +232,39 @@ export class SettingsRollout {
         const open = (await this.tracker.listTickets(project.id, { needsAttention: true })).find(
           (t) => t.title === NEEDS_YOU_TITLE && !t.archived && !CLOSED.has(t.stage),
         );
-        const ticket =
-          open ??
-          (await this.tracker.createTicket(
+        let ticket = open;
+        if (!open) {
+          ticket = await this.tracker.createTicket(
             project.id,
             {
               title: NEEDS_YOU_TITLE,
               type: "chore",
               body: [
-                `The App couldn't apply the ${tag} baseline GitHub settings:`,
+                ...repoLines(tag, rows),
                 "",
-                ...rows.map((r) => `- ${r.repo}: ${r.error.slice(0, 500)}`),
-                "",
-                "A 403 means the App has no Administration permission yet (runbook `docs/runbooks/github-app.md`). Or apply them with your `gh` login:",
-                "",
-                "```bash",
-                ...rows.map((r) => `${BASELINE_CLI} apply ${r.repo}`),
-                "```",
+                "A 403 means the App has no Administration permission yet (runbook `docs/runbooks/github-app.md`). Or apply them with your `gh` login, as below.",
                 "",
                 DATA_NOTE,
               ].join("\n"),
               needsAttention: true,
             },
             "system",
-          ));
+          );
+        } else {
+          // The open ticket names every unfinished repo: add the ones it lacks (once each).
+          const lines = new Set(open.body.split("\n"));
+          const missing = rows.filter((r) => !lines.has(applyLine(r.repo)));
+          if (missing.length > 0) {
+            const body = [open.body, "", ...repoLines(tag, missing)].join("\n");
+            ticket = await this.tracker.updateTicket(
+              project.id,
+              open.id,
+              { fields: { body } },
+              "system",
+            );
+          }
+        }
+        if (!ticket) continue;
         for (const r of rows) keys.set(r.repo, ticket.key);
       } catch (err) {
         log("ERROR", "settings rollout needs-you ticket not created", {
