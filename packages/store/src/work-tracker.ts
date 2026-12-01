@@ -19,6 +19,7 @@ import {
   compareRanks,
   event,
   notFound,
+  projectChanged,
   releaseAdrHoldsFrom,
   type AdrCounterState,
   type AdrHoldRequest,
@@ -111,12 +112,18 @@ export class FirestoreWorkTracker implements WorkTracker {
     return (await this.projects().get()).docs.map((d) => d.data());
   }
 
-  async updateProject(projectId: string, patch: ProjectPatch): Promise<Project> {
+  async updateProject(
+    projectId: string,
+    patch: ProjectPatch,
+    ifCurrent?: (current: Project) => boolean,
+  ): Promise<Project> {
     const changes = ProjectPatch.parse(patch);
     return this.db.runTransaction(async (tx) => {
       const ref = this.projects().doc(projectId);
       const project = (await tx.get(ref)).data();
       if (!project) throw notFound("project", projectId);
+      // Checked on the transaction's own read, so the check and the write are one step.
+      if (ifCurrent && !ifCurrent(project)) throw projectChanged(projectId);
       const updated = { ...project, ...changes };
       tx.set(ref, updated);
       return updated;

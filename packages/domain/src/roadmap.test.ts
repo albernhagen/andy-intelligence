@@ -368,6 +368,13 @@ describe("roadmap milestone case and effort (ADR-0149, AI-365)", () => {
     expect(buildRoadmap(PROJECT, [], [ms()]).milestones[0]!.case).toBeNull();
   });
 
+  it("GivenAMilestoneWithASpec_WhenBuilt_ThenItsSpecIsShown_AndNullWithout", () => {
+    expect(buildRoadmap(PROJECT, [], [ms({ spec: "## Goal" })]).milestones[0]!.spec).toBe(
+      "## Goal",
+    );
+    expect(buildRoadmap(PROJECT, [], [ms()]).milestones[0]!.spec).toBeNull();
+  });
+
   it("GivenTicketsOfSeveralSizesUnderItsEpics_WhenBuilt_ThenEffortCountsThemBySizeWithoutCancelledOrEpics", () => {
     const tickets = [
       epic(1, { milestoneId: "m1", size: "L" }),

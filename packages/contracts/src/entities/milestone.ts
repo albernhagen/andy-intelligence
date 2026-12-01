@@ -16,6 +16,8 @@ export const MILESTONES_PER_PROJECT_MAX = 50;
 export const MILESTONE_OUTCOME_MAX = 300;
 /** Longest milestone name. */
 export const MILESTONE_NAME_MAX = 120;
+/** Longest spec; equals the milestone interview's (drift test). */
+export const MILESTONE_SPEC_MAX = 8_000;
 
 /** Longest line in a milestone's case (ADR-0149). */
 export const MILESTONE_CASE_LINE_MAX = 300;
@@ -52,6 +54,8 @@ export const Milestone = z.object({
   status: MilestoneStatus.default("not_reviewed"),
   /** Why it is worth building (ADR-0149); absent on milestones made before it or without one. */
   case: MilestoneCase.optional(),
+  /** Its spec, markdown, from an accepted interview (AI-452, ADR-0182); absent until one. */
+  spec: z.string().trim().min(1).max(MILESTONE_SPEC_MAX).optional(),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });

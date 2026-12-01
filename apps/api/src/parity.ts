@@ -118,13 +118,14 @@ export const PARITY: readonly ParityEntry[] = [
   },
   {
     action:
-      "Milestone: interview with Claude that drafts its epics and stories, read it, start over (AI-434)",
+      "Milestone: interview with Claude that drafts its epics and stories, read it, start over (AI-434), accept it to create them (AI-452)",
     routes: [
       `POST ${P}/milestones/:milestoneId/interview`,
       `GET ${P}/milestones/:milestoneId/interview`,
       `DELETE ${P}/milestones/:milestoneId/interview`,
+      `POST ${P}/milestones/:milestoneId/interview/accept`,
     ],
-    tools: ["milestone_interview", "milestone_interview_reset"],
+    tools: ["milestone_interview", "milestone_interview_reset", "milestone_interview_accept"],
     note: "The web streams the reply as it is written (server-sent events); milestone_interview returns it whole.",
   },
   {

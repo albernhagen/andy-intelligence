@@ -149,6 +149,21 @@ export function workTrackerContract(name: string, make: () => Promise<WorkTracke
       });
     });
 
+    it("GivenACheckOnTheStoredProject_WhenItAnswersFalse_ThenConflictAndNothingIsWritten", async () => {
+      const tracker = await make();
+      const created = await tracker.createProject({ name: "Guarded", key: uniqueKey() });
+      const updated = await tracker.updateProject(
+        created.id,
+        { autoRefine: false },
+        (current) => current.autoRefine,
+      );
+      expect(updated.autoRefine).toBe(false);
+      await expect(
+        tracker.updateProject(created.id, { autoBuild: true }, (current) => current.autoRefine),
+      ).rejects.toMatchObject({ code: "conflict" });
+      expect((await tracker.getProject(created.id))?.autoBuild).toBe(false);
+    });
+
     it("GivenAutoRefineOff_WhenAutoBuildIsTurnedOn_ThenAutoRefineStaysOffAndAutoBuildDefaultsOff", async () => {
       const tracker = await make();
       const created = await tracker.createProject({ name: "Build", key: uniqueKey() });
