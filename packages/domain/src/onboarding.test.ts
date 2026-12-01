@@ -102,17 +102,9 @@ describe("onboarding", () => {
 
     expect(commands).toContain(`gh repo create ${REPO} --public`);
     expect(commands).toContain(
-      `npx -y github:albernhagen/andy-intelligence#v1.2.0 apply ${REPO} --dry-run`,
+      `npx -y github:albernhagen/andy-intelligence#v1.3.0 apply ${REPO} --dry-run`,
     );
-    expect(commands).toContain(`gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo ${REPO}`);
-    // Custom branch rules on before the main rule, or GitHub answers the POST with a 404.
-    const put = commands.findIndex((c) => c.includes(`-X PUT repos/${REPO}/environments/agent `));
-    const post = commands.findIndex((c) =>
-      c.includes("/environments/agent/deployment-branch-policies"),
-    );
-    expect(put).toBeGreaterThanOrEqual(0);
-    expect(commands[put]).toContain("'deployment_branch_policy[custom_branch_policies]=true'");
-    expect(post).toBeGreaterThan(put);
+    expect(commands).toContain(`npx -y github:albernhagen/andy-intelligence#v1.3.0 token ${REPO}`);
     expect(commands.filter((c) => c.includes("<owner>"))).toEqual([]);
   });
 

@@ -98,7 +98,7 @@ describe("GitHub API reads", () => {
   });
 
   it("GivenThePinnedCli_WhenDefaulted_ThenItsOwnTagElseThrows", () => {
-    expect(defaultRef("npx -y github:a/b#v1.2.0")).toBe("v1.2.0");
+    expect(defaultRef("npx -y github:a/b#v1.3.0")).toBe("v1.3.0");
     expect(cliTag(CLI)).toMatch(/^v\d+\.\d+\.\d+$/);
     expect(() => defaultRef("npx -y github:a/b")).toThrow("pass --ref");
   });

@@ -97,7 +97,7 @@ export function isMarkable(key: OnboardingStepKey): key is MarkableStepKey {
 }
 
 /** The baseline CLI, run from GitHub with no checkout, pinned to a tag (AI-409, R-AI-409); equals platform/baseline/files.mjs `BASELINE_CLI` (tested). */
-export const BASELINE_CLI = "npx -y github:albernhagen/andy-intelligence#v1.2.0";
+export const BASELINE_CLI = "npx -y github:albernhagen/andy-intelligence#v1.3.0";
 const baseline = (cmd: string) => `${BASELINE_CLI} ${cmd}`;
 const done = (label: string): OnboardingCheck => ({ label, status: "done", detail: null });
 const check = (label: string, ok: boolean, detail: string): OnboardingCheck =>
@@ -107,18 +107,6 @@ const unknown = (label: string, detail: string): OnboardingCheck => ({
   status: "unknown",
   detail,
 });
-
-/**
- * The `agent` environment, limited to `main` (runbook agent-environment.md). Two calls in order:
- * GitHub's branch-policy POST is a 404 until the environment's `custom_branch_policies` is true.
- * Brackets are quoted for zsh; `--silent` keeps gh from opening a pager. The PUT replaces the
- * environment's protection rules; `agent` has none by design (a run must not wait for a reviewer
- * or timer), so re-running it only resets what shouldn't be there.
- */
-const envCreate = (repo: string) =>
-  `gh api --silent -X PUT repos/${repo}/environments/agent -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'`;
-const envMainOnly = (repo: string) =>
-  `gh api --silent -X POST repos/${repo}/environments/agent/deployment-branch-policies -f name=main -f type=branch`;
 
 /** The repo in commands: the project's, or a placeholder before it has one. */
 function repoName(facts: OnboardingRepoFacts): string {
@@ -294,10 +282,10 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
     repo_app: {
       key: "repo_app",
       instruction:
-        "Create the repo (a new, empty one: run onboard now), then install the GitHub App on it.",
+        "Create the repo if it's new, then run onboard: it sets both Claude tokens, writes the baseline (an existing repo gets a PR it waits on and asks to merge), applies the settings and checks them, so the baseline PR, repo settings, reusable workflows and both token steps are done (mark the ones the app can't read). Then install the GitHub App on the repo.",
       commands: [
-        { label: "Create the repo", text: `gh repo create ${repo} --public` },
-        { label: "Onboard a new repo", text: baseline(`onboard ${repo}`) },
+        { label: "Create the repo (a new one only)", text: `gh repo create ${repo} --public` },
+        { label: "Onboard (new or existing repo)", text: baseline(`onboard ${repo}`) },
       ],
       link: link("Install the GitHub App", f.appInstallUrl),
       how: "live",
@@ -306,7 +294,7 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
     baseline_pr: {
       key: "baseline_pr",
       instruction:
-        "Run the baseline PR's finish command (its description has the line with the sha), review, merge.",
+        "Ran onboard? It opened and merged the baseline PR: nothing to do. Else, on the App's baseline PR: run its finish command (the description has the line with the sha), review, merge.",
       commands: [
         {
           label: "Add what the App left out",
@@ -319,7 +307,8 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
     },
     repo_settings: {
       key: "repo_settings",
-      instruction: "After the baseline PR merges: preview, apply, then check the repo settings.",
+      instruction:
+        "Ran onboard? It applied and checked these after the merge. Else, after the baseline PR merges: preview, apply, then check.",
       commands: [
         { label: "Preview", text: baseline(`apply ${repo} --dry-run`) },
         { label: "Apply", text: baseline(`apply ${repo}`) },
@@ -338,8 +327,8 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
     reusable_workflows: {
       key: "reusable_workflows",
       instruction:
-        "Actions → General: Allow all actions and reusable workflows; Workflow permissions: Read repository contents.",
-      commands: [],
+        "Apply sets this (Actions → General: all actions and reusable workflows allowed, workflows read-only), so once onboard or apply has run, mark it done.",
+      commands: [{ label: "Apply (if it hasn't run)", text: baseline(`apply ${repo}`) }],
       link: link("Open Actions settings", gh("/settings/actions")),
       how: "hand",
       checks: [],
@@ -347,14 +336,8 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
     reviewer_token: {
       key: "reviewer_token",
       instruction:
-        "Add a Claude token as repo secret CLAUDE_CODE_OAUTH_TOKEN; the review agents read it. Never paste it into chat.",
-      commands: [
-        { label: "Make a token", text: "claude setup-token" },
-        {
-          label: "Store it as a repo secret",
-          text: `gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo ${repo}`,
-        },
-      ],
+        "Repo secret CLAUDE_CODE_OAUTH_TOKEN, which the review agents read. Onboard set it; to set it alone, run token: it reads $CLAUDE_CODE_OAUTH_TOKEN or your Keychain, else runs claude setup-token and asks for the token in a hidden prompt. Never paste it into chat.",
+      commands: [{ label: "Set the token secrets", text: baseline(`token ${repo}`) }],
       link: link("Open Actions secrets", gh("/settings/secrets/actions")),
       how: "hand",
       checks: [],
@@ -362,16 +345,9 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
     agent_environment: {
       key: "agent_environment",
       instruction:
-        "Environment agent, deployment branch main only, with its own CLAUDE_CODE_OAUTH_TOKEN (a new token).",
+        "Environment agent, deployment branches main only, with its own CLAUDE_CODE_OAUTH_TOKEN: agent runs read it there, so a PR branch can't. Onboard set it up; alone, token creates the environment, allows main only and stores the token.",
       commands: [
-        // Custom branch rules must be on first, or the branch-policy POST answers 404.
-        { label: "Create it, custom branch rules on", text: envCreate(repo) },
-        { label: "Allow main only", text: envMainOnly(repo) },
-        { label: "Make a token", text: "claude setup-token" },
-        {
-          label: "Store it in the environment",
-          text: `gh secret set CLAUDE_CODE_OAUTH_TOKEN --env agent --repo ${repo}`,
-        },
+        { label: "Set up the environment and its token", text: baseline(`token ${repo}`) },
       ],
       link: link("Open environments", gh("/settings/environments")),
       how: "both",
