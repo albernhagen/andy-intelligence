@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import * as ToastPrimitive from "@radix-ui/react-toast";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { TOAST_VIEWPORT_ATTR } from "@/lib/toast-viewport";
 
 /**
  * shadcn/ui Toast on Radix (AI-369). After a write succeeds, any screen calls
@@ -119,7 +120,10 @@ export function Toaster() {
       ))}
       {/* Above the phone's bottom bar; bottom right on wider screens. The empty viewport lets
           clicks through to the page. */}
-      <ToastPrimitive.Viewport className="fixed right-0 bottom-[calc(env(safe-area-inset-bottom)+4rem)] pointer-events-none z-[60] flex w-full flex-col gap-2 p-4 outline-none sm:bottom-0 sm:max-w-sm" />
+      <ToastPrimitive.Viewport
+        {...{ [TOAST_VIEWPORT_ATTR]: "" }}
+        className="fixed right-0 bottom-[calc(env(safe-area-inset-bottom)+4rem)] pointer-events-none z-[60] flex w-full flex-col gap-2 p-4 outline-none sm:bottom-0 sm:max-w-sm"
+      />
     </ToastPrimitive.Provider>
   );
 }
