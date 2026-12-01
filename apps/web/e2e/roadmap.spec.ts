@@ -39,6 +39,20 @@ const M4_COST = {
   partial: false,
 };
 
+const NO_ESTIMATE = {
+  remainingLowUsd: 0,
+  remainingHighUsd: 0,
+  estimatedTickets: 0,
+  unestimatedTickets: 0,
+};
+/** AI-457: what M4's nine unfinished tickets are likely to cost still. */
+const M4_ESTIMATE = {
+  remainingLowUsd: 6.4,
+  remainingHighUsd: 14.9,
+  estimatedTickets: 7,
+  unestimatedTickets: 2,
+};
+
 const epic = (
   key: string,
   title: string,
@@ -56,6 +70,7 @@ const epic = (
   progress: { done, total },
   counts: counts(over),
   cost: NO_ROADMAP_COST,
+  estimate: NO_ESTIMATE,
   children: [],
 });
 
@@ -83,6 +98,7 @@ const ROADMAP: ProjectRoadmap = {
       spec: null,
       nextStep: null,
       cost: NO_ROADMAP_COST,
+      estimate: NO_ESTIMATE,
       effort: effort(9, 3, 5, 1),
     },
     {
@@ -100,6 +116,7 @@ const ROADMAP: ProjectRoadmap = {
       // AI-453: its interview has a proposal waiting, so the row leads back into it.
       nextStep: { kind: "continue_interview", proposal: true, accepting: false },
       cost: M4_COST,
+      estimate: M4_ESTIMATE,
       effort: effort(32, 10, 18, 2, 2),
     },
     {
@@ -116,6 +133,7 @@ const ROADMAP: ProjectRoadmap = {
       spec: null,
       nextStep: null,
       cost: NO_ROADMAP_COST,
+      estimate: NO_ESTIMATE,
       effort: effort(20, 4, 12, 4),
     },
     {
@@ -136,6 +154,7 @@ const ROADMAP: ProjectRoadmap = {
         cheapestTest: "Share one project read-only with one person for a week.",
       },
       cost: NO_ROADMAP_COST,
+      estimate: NO_ESTIMATE,
       effort: effort(6, 2, 3, 0, 1),
     },
   ],
@@ -152,6 +171,7 @@ const ROADMAP: ProjectRoadmap = {
         notStarted: 1,
       }),
       cost: M4_COST,
+      estimate: M4_ESTIMATE,
       children: [
         { ...epic("AI-302", "Board polish", "in_progress", 2, 5, { inProgress: 1 }), children: [] },
       ],
@@ -163,6 +183,11 @@ const ROADMAP: ProjectRoadmap = {
       inReview: 2,
     }),
   ],
+  estimates: {
+    S: { lowUsd: 0.4, highUsd: 1.1, samples: 9, from: "project" },
+    M: { lowUsd: 1.2, highUsd: 3.4, samples: 12, from: "project" },
+    L: null,
+  },
   truncated: false,
 };
 

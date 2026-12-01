@@ -1,6 +1,12 @@
-import type { CostTotals, QuotaDelta, TicketCost } from "@andy/contracts";
-import { ticketCost } from "@andy/domain";
+import type { CostTotals, QuotaDelta, Ticket, TicketCost } from "@andy/contracts";
+import {
+  ticketCost,
+  ticketEstimate,
+  type RemainingEstimate,
+  type SizeEstimate,
+} from "@andy/domain";
 import { useRuns } from "@/lib/queries";
+import { useRoadmap } from "@/lib/roadmap";
 
 /** "5h +3.2%, weekly +0.4%", or null with nothing to show. */
 export function formatQuotaDelta(delta: QuotaDelta): string | null {
@@ -59,6 +65,51 @@ export function formatCostShort(t: CostTotals): string {
   return [paid, subscription].filter(Boolean).join(", ");
 }
 
+/** "$1.20 to $3.40", or one figure when both ends round the same. */
+export function formatRange(lowUsd: number, highUsd: number): string {
+  return usd(lowUsd) === usd(highUsd) ? usd(lowUsd) : usd(lowUsd) + " to " + usd(highUsd);
+}
+
+const tickets = (n: number) => n + (n === 1 ? " ticket" : " tickets");
+
+/**
+ * "About $12.00 to $30.00 to go (4 tickets; 2 not estimated)" (AI-457): what an epic's or a
+ * milestone's unfinished tickets are likely to cost still. Null when none could be estimated.
+ */
+export function formatRemaining(e: RemainingEstimate): string | null {
+  if (e.estimatedTickets === 0) return null;
+  const missing = e.unestimatedTickets > 0 ? "; " + e.unestimatedTickets + " not estimated" : "";
+  return (
+    "About " +
+    formatRange(e.remainingLowUsd, e.remainingHighUsd) +
+    " to go (" +
+    tickets(e.estimatedTickets) +
+    missing +
+    ")"
+  );
+}
+
+/** The short form for a roadmap row: "~$12.00 to $30.00 to go". */
+export function formatRemainingShort(e: RemainingEstimate): string | null {
+  if (e.estimatedTickets === 0) return null;
+  return "~" + formatRange(e.remainingLowUsd, e.remainingHighUsd) + " to go";
+}
+
+/** "Estimate $1.20 to $3.40, from 12 finished M tickets in all projects" (AI-457). */
+export function formatTicketEstimate(e: SizeEstimate, size: string): string {
+  const where = e.from === "project" ? "in this project" : "in all projects";
+  return (
+    "Estimate " +
+    formatRange(e.lowUsd, e.highUsd) +
+    ", from " +
+    e.samples +
+    " finished " +
+    size +
+    " tickets " +
+    where
+  );
+}
+
 export function formatTicketCost(cost: TicketCost): string {
   const quota = formatQuotaDelta(cost.quotaDelta);
   return [formatMoney(cost), formatTokens(cost), quota && `quota ${quota}`, formatUnknown(cost)]
@@ -78,6 +129,33 @@ export function TicketCostLine(path: { projectId: string; ticketId: string }) {
   return (
     <p aria-label="Ticket cost" className="text-sm text-muted-foreground">
       {formatTicketCost(cost)}
+    </p>
+  );
+}
+
+/**
+ * What an unfinished ticket is likely to cost (AI-457): the range finished tickets of its size
+ * did cost, from the roadmap's read (shared with the Roadmap screen). Nothing for an epic, a
+ * finished ticket, one with no size, or a size with too few finished tickets.
+ */
+export function TicketEstimateLine({ ticket }: { ticket: EstimatedTicket }) {
+  // Only a ticket that can have an estimate reads the roadmap (from the shared query cache).
+  const eligible = ticketEstimate(ticket, ANY_ESTIMATE) !== null;
+  return eligible ? <EstimateLine ticket={ticket} /> : null;
+}
+
+type EstimatedTicket = Pick<Ticket, "projectId" | "type" | "stage" | "size" | "archived">;
+
+const ANY: SizeEstimate = { lowUsd: 0, highUsd: 0, samples: 0, from: "project" };
+const ANY_ESTIMATE = { S: ANY, M: ANY, L: ANY };
+
+function EstimateLine({ ticket }: { ticket: EstimatedTicket }) {
+  const model = useRoadmap(ticket.projectId).data?.projects[0]?.estimates;
+  const estimate = model ? ticketEstimate(ticket, model) : null;
+  if (!estimate || !ticket.size) return null;
+  return (
+    <p aria-label="Ticket cost estimate" className="text-sm text-muted-foreground">
+      {formatTicketEstimate(estimate, ticket.size)}
     </p>
   );
 }

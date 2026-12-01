@@ -16,6 +16,16 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { sumCostTotals } from "./cost";
+import {
+  NO_ESTIMATES,
+  estimatesOrNone,
+  remainingEstimate,
+  sumRemaining,
+  type CostEstimates,
+  type EstimateModel,
+  type EstimatePool,
+  type RemainingEstimate,
+} from "./cost-estimate";
 import { epicChildren } from "./epic-rollup";
 import { epicStateOf, type EpicState } from "./epic-state";
 import { childGroup } from "./milestone-map";
@@ -32,6 +42,11 @@ import { workViews } from "./work-views";
  *
  * Cost (AI-456, ADR-0183): each epic and milestone sums the stored cost totals its tickets carry
  * on the board read (`summary.cost`), so the roadmap adds no read of its own.
+ *
+ * Estimates (AI-457): each epic and milestone says what its unfinished tickets are likely to
+ * cost still, from finished tickets of the same size (`cost-estimate.ts`); `estimates` is the
+ * project's range per size. Other projects' boards are read only when a size has too few
+ * finished tickets in this one, and only those the caller can read.
  *
  * Milestones (AI-305: M4.35, ADR-0131): the project's milestones in order, each with its status,
  * whether it is done (computed: approved, with every epic Done), progress and counts summed over
@@ -84,6 +99,8 @@ interface RoadmapEpicFields {
   counts: RoadmapCounts;
   /** Summed over the same tickets as `progress`. */
   cost: RoadmapCost;
+  /** What its unfinished tickets are likely to cost still (AI-457). */
+  estimate: RemainingEstimate;
 }
 
 /** A child epic: nested one level only, so it never has children of its own. */
@@ -110,6 +127,8 @@ export interface RoadmapMilestone {
   counts: RoadmapCounts;
   /** Summed over its epics (AI-456). */
   cost: RoadmapCost;
+  /** What its epics' unfinished tickets are likely to cost still (AI-457). */
+  estimate: RemainingEstimate;
   /** Its top-level epics' keys in rank order; each is in `epics` unless that list was cut. */
   epicKeys: string[];
   /** Why it is worth building (ADR-0149), or null when nobody wrote one. */
@@ -189,6 +208,11 @@ export interface ProjectRoadmap {
   noMilestone: string[];
   epics: RoadmapEpic[];
   /**
+   * What a ticket of each size is likely to cost (AI-457): the middle half of what finished
+   * tickets of that size did cost, at API prices; null with too few of them.
+   */
+  estimates: EstimateModel;
+  /**
    * Something was left out: top-level or child epics (`MAX_ROADMAP_EPICS`,
    * `MAX_ROADMAP_CHILD_EPICS`), or milestones past `MILESTONES_PER_PROJECT_MAX`.
    */
@@ -231,6 +255,7 @@ function fields(
   epic: Ticket,
   tickets: readonly BoardTicket[],
   byId: ReadonlyMap<string, BoardTicket>,
+  model: EstimateModel,
 ): RoadmapEpicFields {
   const under = ticketsUnder(epic, tickets);
   const counts: RoadmapCounts = {
@@ -269,6 +294,10 @@ function fields(
     progress: { done, total },
     counts,
     cost: { ...sumCostTotals(costs), partial },
+    estimate: remainingEstimate(
+      under.flatMap((s) => byId.get(s.id) ?? []),
+      model,
+    ),
   };
 }
 
@@ -277,14 +306,15 @@ function entry(
   tickets: readonly BoardTicket[],
   byId: ReadonlyMap<string, BoardTicket>,
   cut: { truncated: boolean },
+  model: EstimateModel,
 ): RoadmapEpic {
   const subs = tickets.filter((t) => t.parentId === epic.id && listed(t)).sort(byRank);
   if (subs.length > MAX_ROADMAP_CHILD_EPICS) cut.truncated = true;
   return {
-    ...fields(epic, tickets, byId),
+    ...fields(epic, tickets, byId, model),
     children: subs
       .slice(0, MAX_ROADMAP_CHILD_EPICS)
-      .map((sub) => ({ ...fields(sub, tickets, byId), children: [] })),
+      .map((sub) => ({ ...fields(sub, tickets, byId, model), children: [] })),
   };
 }
 
@@ -337,6 +367,7 @@ function milestoneEntry(
       ...sumCostTotals(epics.map((e) => e.cost)),
       partial: epics.some((e) => e.cost.partial),
     },
+    estimate: sumRemaining(epics.map((e) => e.estimate)),
     epicKeys: epics.map((e) => e.key),
     case: m.case ?? null,
     spec: m.spec ?? null,
@@ -356,11 +387,13 @@ export function buildRoadmap(
   milestones: readonly Milestone[] = [],
   /** Whether the project's chat is on (AI-453); null: not known, so no step depends on it. */
   chat: RoadmapChat = null,
+  /** Each size's cost range (AI-457); without it nothing is estimated. */
+  model: EstimateModel = NO_ESTIMATES,
 ): ProjectRoadmap {
   const byId = new Map(tickets.map((t) => [t.id, t]));
   const top = tickets.filter((t) => listed(t) && t.parentId === null).sort(byRank);
   const cut = { truncated: top.length > MAX_ROADMAP_EPICS };
-  const epics = top.slice(0, MAX_ROADMAP_EPICS).map((e) => entry(e, tickets, byId, cut));
+  const epics = top.slice(0, MAX_ROADMAP_EPICS).map((e) => entry(e, tickets, byId, cut, model));
   const ordered = [...milestones].sort(byMilestoneOrder);
   const known = new Set(ordered.map((m) => m.id));
   const names = new Map(ordered.map((m) => [m.id, m.name]));
@@ -371,7 +404,7 @@ export function buildRoadmap(
   // Every top-level epic counts in its milestone, even one past the `epics` cap.
   const rolled = top.map((e) => ({
     epic: e,
-    fields: fields(e, tickets, byId),
+    fields: fields(e, tickets, byId, model),
     under: ticketsUnder(e, tickets),
   }));
   return {
@@ -394,6 +427,7 @@ export function buildRoadmap(
       .filter((e) => e.milestoneId === null || (unlisted(e) && !listCut))
       .map((e) => e.key),
     epics,
+    estimates: model,
     truncated: cut.truncated || (listCut && top.some(unlisted)),
   };
 }
@@ -410,15 +444,33 @@ export class RoadmapReader {
      * a project with an approved milestone that has no epics and no interview under way.
      */
     private readonly chatStatus: ((projectId: string) => Promise<RoadmapChat>) | null = null,
+    /** AI-457: each size's cost range; without it nothing is estimated. */
+    private readonly estimates: Pick<CostEstimates, "pool"> | null = null,
   ) {}
+
+  /** A failed read costs the estimates, never the roadmap (logged). */
+  private modelOf(
+    projectId: string,
+    tickets: readonly BoardTicket[],
+    pool: EstimatePool | null,
+  ): Promise<EstimateModel> {
+    if (!pool) return Promise.resolve(NO_ESTIMATES);
+    return estimatesOrNone(pool.model(projectId, tickets), "roadmap", projectId);
+  }
+
+  private poolFor(canRead: (projectId: string) => Promise<boolean>): EstimatePool | null {
+    return this.estimates ? this.estimates.pool(canRead) : null;
+  }
 
   /** The project's roadmap, with the chat-dependent next steps filled in when any row needs one. */
   private async build(
     project: Project,
     tickets: readonly BoardTicket[],
     milestones: readonly Milestone[],
+    pool: EstimatePool | null,
   ): Promise<ProjectRoadmap> {
-    const roadmap = buildRoadmap(project, tickets, milestones);
+    const model = await this.modelOf(project.id, tickets, pool);
+    const roadmap = buildRoadmap(project, tickets, milestones, null, model);
     const asks =
       this.chatStatus &&
       !project.milestoneInterview &&
@@ -426,21 +478,28 @@ export class RoadmapReader {
     if (!asks) return roadmap;
     // A failed status read costs the hint, never the roadmap.
     const chat = await this.chatStatus!(project.id).catch(() => null);
-    return chat ? buildRoadmap(project, tickets, milestones, chat) : roadmap;
+    return chat ? buildRoadmap(project, tickets, milestones, chat, model) : roadmap;
   }
 
   private async milestonesOf(projectId: string): Promise<Milestone[]> {
     return this.milestones ? this.milestones.list(projectId) : [];
   }
 
-  async project(projectId: string): Promise<ProjectRoadmap> {
+  /**
+   * `canRead` says which other projects' finished tickets may shape this one's estimates
+   * (AI-457); without it only the project's own do.
+   */
+  async project(
+    projectId: string,
+    canRead: (projectId: string) => Promise<boolean> = async () => false,
+  ): Promise<ProjectRoadmap> {
     const project = await this.tracker.getProject(projectId);
     if (!project) throw notFound("project", projectId);
     const [tickets, milestones] = await Promise.all([
       this.board.tickets(projectId),
       this.milestonesOf(projectId),
     ]);
-    return this.build(project, tickets, milestones);
+    return this.build(project, tickets, milestones, this.poolFor(canRead));
   }
 
   /** `canRead` leaves out projects the caller may not read, before the project cap. */
@@ -453,9 +512,11 @@ export class RoadmapReader {
       Promise.all(projects.map((p) => this.board.tickets(p.id))),
       Promise.all(projects.map((p) => this.milestonesOf(p.id))),
     ]);
+    // One pool for every project: the other projects' boards are read once, not once each.
+    const pool = this.poolFor(canRead);
     return {
       projects: await Promise.all(
-        projects.map((p, i) => this.build(p, boards[i]!, milestones[i]!)),
+        projects.map((p, i) => this.build(p, boards[i]!, milestones[i]!, pool)),
       ),
       truncated: readable.length > MAX_ROADMAP_PROJECTS,
     };
