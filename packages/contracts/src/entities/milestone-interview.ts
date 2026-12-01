@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { BriefChat, BriefChatStatus } from "./brief-chat";
-import { Timestamp } from "./common";
+import { Id, Timestamp } from "./common";
 import { DraftedTicket } from "./epic-breakdown";
 import { IDEATE_LIMITS } from "./ideate";
 import { MilestoneId } from "./milestone";
@@ -12,7 +12,7 @@ import { siblingDependencyIssues } from "./sibling-dependencies";
  * and stories it proposes, through the `propose_breakdown` tool. Each turn is a paid Claude API
  * call through the chat gateway (ADR-0171). The conversation and the proposal are stored on the
  * project as a draft, one interview per project at a time, and create nothing: turning the draft
- * into tickets is its own step (AI-452). Reply and proposal text are untrusted model output.
+ * into tickets is Andy's accept (AI-452, ADR-0182). Reply and proposal text are untrusted model output.
  */
 
 export const MILESTONE_INTERVIEW_LIMITS = {
@@ -83,11 +83,28 @@ export const MilestoneInterviewDraft = z.object({
 });
 export type MilestoneInterviewDraft = z.infer<typeof MilestoneInterviewDraft>;
 
+/**
+ * An accept under way or stopped part way (AI-452, ADR-0182): who started it and when, the lease
+ * that keeps a second accept out while one runs, and every ticket created so far, in the
+ * proposal's order (each epic, then its stories), so accepting again carries on from the next.
+ */
+export const MilestoneInterviewAccept = z.object({
+  /** An `EventActor` (defined in ./index, which imports this file); set only by the domain. */
+  by: z.string().regex(/^(andy|system|agent:.+|user:.+)$/),
+  startedAt: Timestamp,
+  /** Until when the running accept holds the interview; null: none runs (it stopped part way). */
+  leaseUntil: Timestamp.nullable(),
+  ticketIds: z.array(Id).max(L.epics * (L.stories + 1)),
+});
+export type MilestoneInterviewAccept = z.infer<typeof MilestoneInterviewAccept>;
+
 /** The project's one interview: which milestone, the conversation (the brief chat's shape), the draft. */
 export const MilestoneInterview = z.object({
   milestoneId: MilestoneId,
   chat: BriefChat,
   draft: MilestoneInterviewDraft.nullable().default(null),
+  /** Set from the moment Andy accepts until every ticket exists; then the interview is removed. */
+  accept: MilestoneInterviewAccept.nullable().default(null),
 });
 export type MilestoneInterview = z.infer<typeof MilestoneInterview>;
 
@@ -105,6 +122,18 @@ export const MilestoneInterviewView = z.object({
   draft: MilestoneInterviewDraft.nullable(),
   /** Another milestone's interview is under way in this project (one at a time); else null. */
   busyWith: z.object({ milestoneId: MilestoneId, name: z.string() }).nullable(),
+  /**
+   * An accept that started and hasn't finished (AI-452): how many of the proposal's tickets
+   * exist, and whether it is running now. Not running: accept again to create the rest.
+   */
+  accepting: z
+    .object({
+      created: z.number().int().min(0),
+      total: z.number().int().min(0),
+      running: z.boolean(),
+    })
+    .nullable()
+    .default(null),
 });
 export type MilestoneInterviewView = z.infer<typeof MilestoneInterviewView>;
 
@@ -135,6 +164,15 @@ export const MilestoneInterviewStreamEvent = z.discriminatedUnion("type", [
 ]);
 export type MilestoneInterviewStreamEvent = z.infer<typeof MilestoneInterviewStreamEvent>;
 
+/** One created ticket, as an accept names it. */
+const Created = z.object({ id: Id, key: z.string(), title: z.string() });
+
+/** `POST …/milestones/:id/interview/accept`: the epics now on the milestone, each with its stories. */
+export const MilestoneInterviewAcceptResult = z.object({
+  epics: z.array(Created.extend({ stories: z.array(Created) })),
+});
+export type MilestoneInterviewAcceptResult = z.infer<typeof MilestoneInterviewAcceptResult>;
+
 /** Spread into `Project`: null until Andy's first message, and again once he starts over. */
 export const projectMilestoneInterviewFields = {
   milestoneInterview: MilestoneInterview.nullable().default(null),
@@ -151,6 +189,11 @@ export function milestoneInterviewProposalJsonSchema(): Record<string, unknown> 
   });
   delete schema.$schema;
   return schema;
+}
+
+/** Tickets an accept of `proposal` creates: its epics and their stories (AI-452). */
+export function milestoneInterviewTicketCount(proposal: MilestoneInterviewProposal): number {
+  return proposal.epics.length + milestoneInterviewStoryCount(proposal);
 }
 
 /** Stories a proposal holds in all; at most `epics × stories`, within one breakdown's size each. */

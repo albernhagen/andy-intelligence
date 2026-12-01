@@ -252,7 +252,7 @@ export function parseConfig(read) {
     tags: json("ruleset-tags.json"),
     tagCreate: json("ruleset-tag-create.json"),
     sourceOnlyChecks: json("source-only.json").required_status_checks,
-    releaseTagApp: json("source-only.json").release_tag_app,
+    releaseTagAppId: json("source-only.json").release_tag_app_id,
   };
 }
 

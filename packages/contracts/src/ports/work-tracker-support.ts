@@ -247,6 +247,11 @@ export function notFound(what: string, id: string): WorkTrackerError {
   return new WorkTrackerError("not_found", `${what} not found: ${id}`);
 }
 
+/** `updateProject`'s `ifCurrent` answered false: the project moved since the caller read it. */
+export function projectChanged(projectId: string): WorkTrackerError {
+  return new WorkTrackerError("conflict", `project ${projectId} changed since it was read`);
+}
+
 /** A project's ADR counter as stored: the last number handed out and the sessions' holds. */
 export interface AdrCounterState {
   last: number;

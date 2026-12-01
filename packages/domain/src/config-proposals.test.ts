@@ -215,6 +215,7 @@ describe("ConfigProposals", () => {
       projectId,
       throttled: false,
       findingsRead: 3,
+      tasksRead: 0,
       created: ["cc-1"],
       alreadyPending: [],
       heldByCap: 0,

@@ -312,8 +312,16 @@ export interface WorkTracker {
   createProject(input: NewProject): Promise<Project>;
   getProject(projectId: string): Promise<Project | null>;
   listProjects(): Promise<Project[]>;
-  /** `not_found` for an unknown project. */
-  updateProject(projectId: string, patch: ProjectPatch): Promise<Project>;
+  /**
+   * `not_found` for an unknown project. With `ifCurrent`, the patch is written only when it
+   * answers true for the stored project, in the same atomic step as the write; else a
+   * `conflict` and nothing is written (AI-452: a claim only one caller wins).
+   */
+  updateProject(
+    projectId: string,
+    patch: ProjectPatch,
+    ifCurrent?: (current: Project) => boolean,
+  ): Promise<Project>;
   /**
    * Reserves the project's next ADR number atomically: one above both `atLeast` (the highest in
    * the repo's index) and every number reserved before. Never hands out a number twice (ADR-0080).

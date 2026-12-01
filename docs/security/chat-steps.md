@@ -23,6 +23,7 @@ As the plan chat, except:
 
 As the plan chat, except:
 
-- **Entry points:** `GET`, `POST`, `DELETE /api/projects/:id/milestones/:milestoneId/interview`; MCP `milestone_interview`, `milestone_interview_reset`. Owner only (`start_run`); approved milestones only; one interview per project.
+- **Entry points:** `GET`, `POST`, `DELETE /api/projects/:id/milestones/:milestoneId/interview`; MCP `milestone_interview`, `milestone_interview_reset`; accept below. Owner only (`start_run`); approved milestones only; one interview per project.
 - **Sent:** the brief, the milestone and its case, other milestones' names and outcomes, this milestone's epic titles: escaped, untrusted.
-- **Output tool:** `propose_breakdown` (spec, questions, epics with stories): checked and stored as a draft. Nothing creates tickets from it.
+- **Output tool:** `propose_breakdown` (spec, questions, epics with stories): checked and stored as a draft. A turn creates nothing.
+- **Accept (AI-452, ADR-0182, R-AI-452):** `POST …/interview/accept`; MCP `milestone_interview_accept`. Owner only (`start_run`, `change_milestones`). Creates the draft's epics on the milestone and their stories in Ideas (at most 6 of 6), stores the spec on the milestone, deletes the interview. Claimed by an atomic checked write and a lease; resumable; never twice. No model call.
