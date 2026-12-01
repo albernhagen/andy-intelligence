@@ -44,6 +44,7 @@ import {
   type ProjectAccess,
 } from "../project-access";
 import * as toolGroups from "./tool-groups";
+import type { NextActionsReader } from "../next-actions";
 import type { OnboardingReader } from "../onboarding";
 import type { ProjectLogoService } from "../project-logos";
 
@@ -106,6 +107,8 @@ export interface ToolDeps {
   dora?: DoraReader;
   /** The app's clock (the routes' `now`); absent: the system clock. */
   now?: () => Date;
+  /** A project's next actions (AI-445); the app always passes it, unit tests may not. */
+  nextActions?: NextActionsReader;
   /** What's new (AI-159); absent or null: no `whats_new` tool. */
   whatsNew?: WhatsNewReader | null;
   /** Releases (AI-183: M6.9); absent or null: no `list_releases` tool. */

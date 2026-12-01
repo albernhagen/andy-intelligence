@@ -307,6 +307,11 @@ export const PARITY: readonly ParityEntry[] = [
     note: "Both return milestones in order with their epics, and No milestone (AI-305); the web Roadmap screen (AI-202) shows it.",
   },
   {
+    action: "What's next: a project's next actions (AI-445)",
+    routes: [`GET ${P}/next-actions`],
+    tools: ["next_actions"],
+  },
+  {
     action: "What's new",
     routes: [`GET ${P}/whats-new`],
     tools: ["whats_new"],

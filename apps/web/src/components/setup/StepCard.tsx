@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Kbd } from "@/components/ui/kbd";
 import { Button } from "@/components/ui/button";
-import { STEP_COUNT, stepNumber, type SetupStepKey } from "@/lib/setup-steps";
+import { STEP_COUNT, stepNumber, type SetupStepKey } from "@andy/domain";
 
 /**
  * Direction B's one-step-at-a-time card (AI-373, design review 2026-11-23): where the step is, one

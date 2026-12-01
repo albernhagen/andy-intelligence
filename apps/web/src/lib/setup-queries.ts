@@ -14,7 +14,7 @@ import { useLivePoll } from "@/lib/live";
 import { toast } from "@/components/ui/toast";
 import { errorText } from "@/lib/api";
 import { useProjects } from "@/lib/queries";
-import type { SetupFacts } from "@/lib/setup-steps";
+import type { SetupFacts } from "@andy/domain";
 
 /** The setup path's reads and writes (AI-373), over routes the API already had plus GET brief. */
 

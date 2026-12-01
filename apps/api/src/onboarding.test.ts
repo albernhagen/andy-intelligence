@@ -323,6 +323,21 @@ describe("provingRefine (AI-381)", () => {
     expect(await provingRefine(tracker, runs, "wid", NOW)).toMatchObject({ status: "failed" });
   });
 
+  it("GivenACappedWindowAndARefinedTicketRetypedToAnEpic_WhenRead_ThenItsRefineCounts", async () => {
+    // Adversarial review (PR #505): refine can make its ticket an epic; the probe reads epics too.
+    const tracker = new InMemoryWorkTracker();
+    const runs = new InMemoryRunStore();
+    await tracker.createProject({ name: "Widgets", key: "WID" });
+    const ticket = await tracker.createTicket("wid", { title: "Big idea" }, "system");
+    const ok = await endedRun(runs, ticket.id, "refine", "succeeded", "2026-11-01T00:00:00.000Z");
+    await tracker.updateTicket("wid", ticket.id, { fields: { type: "epic" } }, "system");
+    await fillWindow(runs, ticket.id);
+    expect(await provingRefine(tracker, runs, "wid", NOW)).toMatchObject({
+      status: "succeeded",
+      runId: ok.id,
+    });
+  });
+
   it("GivenACappedWindowAndExactlyAsManyTicketsAsTheProbe_WhenNoRefineRan_ThenNone", async () => {
     // The boundary: every one of the 20 is read, so the answer is still certain.
     const tracker = new InMemoryWorkTracker();

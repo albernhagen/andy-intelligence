@@ -1,0 +1,15 @@
+# What's next
+
+Each project's board opens with a **What's next** card (AI-445): what Andy does next to move the project on, in order, each with one button that opens where it is done. Nothing to do: "What's next: nothing needs you."
+
+| Action                    | Shown when                                                                                                  | Opens       |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------- | ----------- |
+| Answer N tickets          | Open tickets are flagged Needs-you                                                                          | The inbox   |
+| Setup step N of 12        | The setup path ([setup-path.md](setup-path.md)) has a step left; not for a project with stories and no plan | Setup       |
+| Approve a milestone       | The roadmap has milestones and none is approved                                                             | The roadmap |
+| Draft tickets for an epic | The first approved, unfinished milestone has an epic with no tickets (AI-430)                               | That epic   |
+| N tickets are blocked     | Open tickets under the roadmap's epics wait on another ticket                                               | The roadmap |
+
+One rule (`nextActions` in `packages/domain`) and one reader serve the card and MCP, so they can't differ. It replaces the board's setup bar and its "No stories yet" card. The reader uses the reads those already made: one stage count, one Needs-you ticket list, the plan, the cached roadmap and, while setup is open, the cached onboarding steps and brief status (owner only: other readers get no setup action).
+
+**How to use:** open a project's board; MCP `next_actions` with `project`; `GET /api/projects/<id>/next-actions`.

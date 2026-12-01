@@ -29,8 +29,7 @@ import { BoardCard, BoardCardPreview } from "@/components/board/BoardCard";
 import { DragPreview } from "@/components/DragPreview";
 import { BoardDispatchStatus } from "@/components/DispatchControls";
 import { IdeateForm } from "@/components/IdeateForm";
-import { BoardFirstStories } from "@/components/setup/FirstStories";
-import { SetupNextStep } from "@/components/setup/SetupNextStep";
+import { WhatsNext } from "@/components/WhatsNext";
 import { EpicControls } from "@/components/board/EpicControls";
 import { WorkViewChips, WorkViewMenu } from "@/components/board/WorkViewChips";
 import {
@@ -165,12 +164,7 @@ export function BoardPage() {
 
   return (
     <section className="space-y-4 max-sm:space-y-2">
-      {board.data && (
-        <SetupNextStep projectId={projectId} storyCount={boardCards(board.data).length} />
-      )}
-      {board.data && (
-        <BoardFirstStories projectId={projectId} storyCount={boardCards(board.data).length} />
-      )}
+      <WhatsNext projectId={projectId} />
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         {/* Title and work views share one row, as in the approved board mockup (AI-374). */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
