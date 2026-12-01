@@ -30,7 +30,7 @@ import { requireCan } from "./permissions";
 export const MILESTONE_ENTITY = "milestone";
 
 /** The milestone fields a change can set. `case` (ADR-0149) is an object; `null` clears it. */
-const FIELDS = ["name", "outcome", "order", "status", "case"] as const;
+const FIELDS = ["name", "outcome", "order", "status", "case", "spec"] as const;
 type Field = (typeof FIELDS)[number];
 
 export interface NewMilestone {
@@ -54,6 +54,8 @@ export type MilestonePatch = Partial<{
   status: MilestoneStatus;
   /** A new case, or `null` to remove it. */
   case: MilestoneCase | null;
+  /** The spec an accepted interview left (AI-452), or `null` to remove it. Not on the API or MCP. */
+  spec: string | null;
 }>;
 
 type Diff = Record<string, { from: unknown; to: unknown }>;
@@ -160,6 +162,7 @@ export class MilestoneService {
     };
     // A removed case is left out, never stored as null (the field is optional, ADR-0035).
     if (merged.case === null) delete merged.case;
+    if (merged.spec === null) delete merged.spec;
     const next = Milestone.parse(merged);
     // Only if unchanged since the read: a concurrent write is a 409, never silently overwritten.
     const stored = await this.store.replace(next, current.updatedAt);
@@ -353,7 +356,7 @@ export class MilestoneService {
 
 /** A field's value as the change log records it: an absent case is `null`. */
 function valueOf(m: Milestone, field: Field): unknown {
-  return field === "case" ? (m.case ?? null) : m[field];
+  return field === "case" || field === "spec" ? (m[field] ?? null) : m[field];
 }
 
 /**
