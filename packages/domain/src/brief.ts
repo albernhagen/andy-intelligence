@@ -266,16 +266,22 @@ export class BriefService {
   }
 
   /**
-   * Stores a brief chat turn's checked draft as the project's draft (AI-421, ADR-0172), with the
-   * conversation it left, in one write. `runId` is the chat run that drafted it.
+   * Stores a brief chat turn's result (AI-421, ADR-0174): the conversation it left (null removes
+   * it) and, when given, its checked draft as the project's draft, in one write. Written only
+   * while the stored conversation's `rev` is still `expectedRev` (null: none stored); otherwise a
+   * start-over or a proposed brief came first, nothing is written and `stored` is false. The
+   * check and the write are two steps, so two writes within milliseconds could still cross.
    */
   async recordChatTurn(
     projectId: string,
-    chat: BriefChat,
+    expectedRev: string | null,
+    chat: BriefChat | null,
     draft: { output: BriefDraftOutput; runId: string } | null,
-  ): Promise<BriefDraft | null> {
+  ): Promise<{ stored: boolean; draft: BriefDraft | null }> {
     const project = await this.tracker.getProject(projectId);
     if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
+    const rev = project.briefChat ? project.briefChat.rev : null;
+    if (rev !== expectedRev) return { stored: false, draft: project.briefDraft };
     const stored: BriefDraft | null = draft
       ? { output: draft.output, runId: draft.runId, draftedAt: this.now().toISOString() }
       : null;
@@ -283,7 +289,7 @@ export class BriefService {
       briefChat: chat,
       ...(stored ? { briefDraft: stored } : {}),
     });
-    return stored ?? project.briefDraft;
+    return { stored: true, draft: stored ?? project.briefDraft };
   }
 
   /** Starts the brief chat over: the conversation goes; the draft stays (AI-421). Owner only. */

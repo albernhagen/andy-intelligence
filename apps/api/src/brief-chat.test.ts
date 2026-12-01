@@ -8,7 +8,8 @@ import {
   InMemorySpendLedger,
   type BriefDraftOutput,
 } from "@andy/contracts";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { REQUEST_TIMEOUT_MS } from "./app";
 import { PUBLIC_URL, REPO, createdApp, githubApp } from "./github/test-app";
 import { ClientMetadataResolver } from "./mcp/client-metadata";
 import { mcpCaller } from "./mcp/test-client";
@@ -95,7 +96,9 @@ async function events(res: Response) {
 describe("brief chat", () => {
   beforeEach(() => {
     vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
   });
+  afterEach(() => vi.restoreAllMocks());
 
   it("GivenChatOn_WhenAndySendsNotes_ThenTheReplyStreamsAndTheDraftAndConversationAreStored", async () => {
     const s = await setup();
@@ -198,12 +201,115 @@ describe("brief chat", () => {
     expect((await json(await s.call("/api/projects/ai/brief/chat"))).chat).toBeNull();
   });
 
-  it("GivenAProviderError_WhenAndySends_ThenFailedAndTheMessageIsNotStored", async () => {
+  it("GivenAFirstTurnThatFailsAfterSpending_ThenOnlyItsSpendIsStoredAgainstTheCap", async () => {
     const s = await setup();
     s.model.answer = { status: 529 };
     const all = await events(await s.send("notes"));
     expect(all.at(-1)).toMatchObject({ result: { kind: "failed", reason: /529/ } });
+    const first = (await json(await s.call("/api/projects/ai/brief/chat"))).chat;
+    expect(first.messages).toEqual([]);
+    expect(first.spentMicroUsd).toBeGreaterThan(0);
+    // A resend adds to it, so the conversation's cap sees every failed try.
+    await events(await s.send("notes"));
+    const second = (await json(await s.call("/api/projects/ai/brief/chat"))).chat;
+    expect(second.spentMicroUsd).toBeGreaterThan(first.spentMicroUsd);
+  });
+
+  it("GivenAFirstTurnRejectedUnbilled_ThenNothingIsStored", async () => {
+    const s = await setup();
+    s.model.answer = { status: 401 };
+    const all = await events(await s.send("notes"));
+    expect(all.at(-1)).toMatchObject({ result: { kind: "failed" } });
     expect((await json(await s.call("/api/projects/ai/brief/chat"))).chat).toBeNull();
+  });
+
+  it.each(["start over", "MCP reset"])(
+    "GivenATurnInFlight_WhenAndyDoes%s_ThenTheLateReplyIsDroppedAndNothingComesBack",
+    async (how) => {
+      const s = await setup();
+      const answer = s.model.turn.bind(s.model);
+      let release: () => void = () => {};
+      const held = new Promise<void>((r) => (release = r));
+      vi.spyOn(s.model, "turn").mockImplementation(async (request, onEvent) => {
+        await held;
+        return answer(request, onEvent);
+      });
+      const sending = Promise.resolve(s.send("notes")).then(events);
+      await vi.waitFor(() => expect(s.model.turn).toHaveBeenCalled());
+      if (how === "start over") {
+        expect((await s.call("/api/projects/ai/brief/chat", { method: "DELETE" })).status).toBe(
+          204,
+        );
+      } else {
+        const call = await mcpCaller(s.app, s.grants, `${PUBLIC_URL}/mcp`);
+        expect((await call("brief_chat_reset", { project: "ai" })).isError).toBe(false);
+      }
+      release();
+      expect((await sending).at(-1)).toMatchObject({
+        result: { kind: "failed", reason: /started over/ },
+      });
+      const view = await json(await s.call("/api/projects/ai/brief/chat"));
+      expect(view.chat).toBeNull();
+      expect(view.draft).toBeNull();
+    },
+  );
+
+  it("GivenATurnInFlight_WhenTheBriefIsProposed_ThenTheLateReplyIsDropped", async () => {
+    const s = await setup();
+    await events(await s.send("notes"));
+    const answer = s.model.turn.bind(s.model);
+    let release: () => void = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    vi.spyOn(s.model, "turn").mockImplementation(async (request, onEvent) => {
+      await held;
+      return answer(request, onEvent);
+    });
+    const sending = Promise.resolve(s.send("more")).then(events);
+    await vi.waitFor(() => expect(s.model.turn).toHaveBeenCalled());
+    const brief = {
+      ...answers,
+      projectName: "AI",
+      vision: "Less keyboard time.",
+      stack: "TypeScript.",
+      cloud: "GCP.",
+      environments: "Prod.",
+      constraints: "Public repo.",
+      qualityBar: "Tests.",
+      design: "Plain.",
+    };
+    const submitted = await s.call("/api/projects/ai/brief", {
+      method: "POST",
+      body: JSON.stringify(brief),
+    });
+    expect(submitted.status).toBe(201);
+    release();
+    expect((await sending).at(-1)).toMatchObject({ result: { kind: "failed" } });
+    const view = await json(await s.call("/api/projects/ai/brief/chat"));
+    expect(view.chat).toBeNull();
+    expect(view.draft).toBeNull();
+  });
+
+  it("GivenASlowRequest_WhenItPassesTheRequestTimeout_Then504_ButAChatTurnMayRunLonger", async () => {
+    vi.useFakeTimers();
+    try {
+      const s = await setup();
+      let release: () => void = () => {};
+      const held = new Promise<void>((r) => (release = r));
+      vi.spyOn(s.tracker, "getProject").mockImplementation(async () => {
+        await held;
+        return null;
+      });
+      const slow = s.call("/api/projects/ai/brief/draft");
+      const turn = s.send("notes");
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS + 1);
+      const res = await slow;
+      expect(res.status).toBe(504);
+      expect(await json(res)).toEqual({ error: "the request took too long" });
+      release();
+      expect((await turn).status).toBe(404);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("GivenAConversationAtItsSpendCap_WhenAndySends_Then409AndNoCall", async () => {

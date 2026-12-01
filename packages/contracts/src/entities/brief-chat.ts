@@ -57,6 +57,11 @@ export const BriefChat = z.object({
   spentMicroUsd: z.number().int().nonnegative(),
   startedAt: Timestamp,
   updatedAt: Timestamp,
+  /**
+   * A new random value on every write. A turn writes its result only while the stored value is
+   * the one it started from, so a turn that ends after a start-over or a proposed brief is dropped.
+   */
+  rev: z.string().max(64).default(""),
 });
 export type BriefChat = z.infer<typeof BriefChat>;
 

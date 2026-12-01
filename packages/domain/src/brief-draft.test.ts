@@ -331,21 +331,39 @@ describe("draft-brief agent task", () => {
     };
 
     // AI-421: a brief chat that drafted it goes too.
-    await brief.recordChatTurn(
-      project.id,
-      {
-        messages: [],
-        spentMicroUsd: 1,
-        startedAt: NOW.toISOString(),
-        updatedAt: NOW.toISOString(),
-      },
-      null,
-    );
+    const chat = {
+      messages: [],
+      spentMicroUsd: 1,
+      startedAt: NOW.toISOString(),
+      updatedAt: NOW.toISOString(),
+      rev: "r1",
+    };
+    expect(await brief.recordChatTurn(project.id, null, chat, null)).toMatchObject({
+      stored: true,
+    });
+    // A turn that started from another state is dropped.
+    expect(
+      await brief.recordChatTurn(project.id, "other", { ...chat, rev: "r2" }, null),
+    ).toMatchObject({ stored: false });
+    expect((await tracker.getProject(project.id))!.briefChat!.rev).toBe("r1");
     const result = await brief.submit(project.id, answers, OWNER);
 
     expect(result.status).toBe("opened");
     expect(await brief.draft(project.id, OWNER)).toBeNull();
     expect((await tracker.getProject(project.id))!.briefChat).toBeNull();
+    // A turn still running when the brief was proposed can't bring the conversation back.
+    expect(
+      await brief.recordChatTurn(
+        project.id,
+        "r1",
+        { ...chat, rev: "r3" },
+        {
+          output,
+          runId: "late",
+        },
+      ),
+    ).toMatchObject({ stored: false });
+    expect(await brief.draft(project.id, OWNER)).toBeNull();
     const [proposal] = host.proposals;
     expect(proposal!.proposal.path).toBe(BRIEF_PATH);
     expect(proposal!.proposal.extraFiles).toEqual([

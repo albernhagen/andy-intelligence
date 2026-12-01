@@ -33,6 +33,7 @@ const chat = (messages: BriefChatMessage[], spentMicroUsd = 0): BriefChat => ({
   spentMicroUsd,
   startedAt: AT,
   updatedAt: AT,
+  rev: "r",
 });
 
 const answers: BriefDraftOutput["answers"] = {

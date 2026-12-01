@@ -30,6 +30,8 @@ import {
 import type { CreatedApp } from "@andy/github";
 import { DomainError, type EmailNotificationsDeps } from "@andy/domain";
 import { bodyLimit } from "hono/body-limit";
+import { HTTPException } from "hono/http-exception";
+import { timeout } from "hono/timeout";
 import * as apiRoutes from "./api-routes";
 import { requireAllowedUser, type AuthEnv, type TokenVerifier } from "./auth";
 import type { CodeHostFactory } from "./github/connection";
@@ -45,6 +47,10 @@ import type { InvokerTokenVerifier } from "./watchdog";
 
 /** Request body cap for /api/* (ADR-0028: everything that can grow gets a cap). */
 export const MAX_BODY_BYTES = 256 * 1024;
+/** The longest any request but a chat turn may take (ADR-0028); Cloud Run allows 240 s (AI-421). */
+export const REQUEST_TIMEOUT_MS = 60_000;
+const requestTimeout = timeout(REQUEST_TIMEOUT_MS);
+const LONG_REQUEST = /^\/api\/projects\/[^/]+\/brief\/chat$/;
 
 export interface WebConfig {
   firebaseApiKey: string;
@@ -280,6 +286,9 @@ export function createApp(input: AppDeps) {
     if (err instanceof DomainError) {
       return c.json({ error: err.message, details: err.details }, DOMAIN_STATUS[err.code]);
     }
+    if (err instanceof HTTPException && err.status === 504) {
+      return c.json({ error: "the request took too long" }, 504);
+    }
     console.error(
       JSON.stringify({
         severity: "ERROR",
@@ -290,6 +299,15 @@ export function createApp(input: AppDeps) {
       }),
     );
     return c.json({ error: "internal error" }, 500);
+  });
+
+  // ADR-0028, AI-421: Cloud Run's request timeout is 240 s so a streamed chat turn can finish;
+  // every other request still ends at 60 s here. Long: the brief chat's turn and MCP (its
+  // `brief_chat` tool runs the same turn), each bounded by the turn's own 180 s deadline.
+  app.use("*", async (c, next) => {
+    const long =
+      c.req.path === "/mcp" || (c.req.method === "POST" && LONG_REQUEST.test(c.req.path));
+    return long ? next() : requestTimeout(c, next);
   });
 
   // AI-315: one log line per request with the documents it read (`read-meter.ts`).

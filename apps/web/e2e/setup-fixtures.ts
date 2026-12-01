@@ -55,6 +55,7 @@ export const CHAT_ROUND: { chat: BriefChat; draft: BriefDraft } = {
     spentMicroUsd: 61_000,
     startedAt: AT,
     updatedAt: AT,
+    rev: "r1",
   },
   draft: {
     runId: "run-chat-1",

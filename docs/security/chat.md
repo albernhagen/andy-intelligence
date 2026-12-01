@@ -25,4 +25,5 @@ Never in the repo, a request, a log, a prompt or the UI. Missing or blank: the t
 - **Output tool:** `propose_draft` is never run; its input is untrusted, checked with the draft-brief schema, and stored as the project's draft. A failing input keeps the old draft.
 - **Stored:** the conversation on the project, capped (20 messages from Andy, 200,000 characters, $5), cleared when the brief PR opens. Replies are shown as text (React escapes them; only http(s) links become links).
 - **Errors:** a refusal known before the call is plain HTTP (409); after the stream opens, only our own error messages are sent, anything else is logged and sent as "the chat turn broke".
-- **Request time:** Cloud Run's request timeout is 240 s (was 60 s) so a 180 s turn can finish.
+- **Request time:** Cloud Run's request timeout is 240 s (was 60 s) so a 180 s turn can finish. The app ends every other request at 60 s (504); only `POST …/brief/chat` and `/mcp` are exempt.
+- **Late writes:** each stored conversation has a random `rev`; a turn writes only while it is unchanged, so a reply after a start-over or a proposed brief is dropped (check then write, not a transaction).
