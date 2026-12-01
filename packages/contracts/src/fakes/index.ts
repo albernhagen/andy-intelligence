@@ -89,6 +89,7 @@ import {
   compareRanks,
   event,
   notFound,
+  projectChanged,
   releaseAdrHoldsFrom,
 } from "../ports/work-tracker-support";
 import { applyRunPatch, buildRun, newestFirst } from "../ports/run-support";
@@ -120,9 +121,14 @@ export class InMemoryWorkTracker implements WorkTracker {
     return [...this.projects.values()].map((p) => structuredClone(p));
   }
 
-  async updateProject(projectId: string, patch: ProjectPatch): Promise<Project> {
+  async updateProject(
+    projectId: string,
+    patch: ProjectPatch,
+    ifCurrent?: (current: Project) => boolean,
+  ): Promise<Project> {
     const project = this.projects.get(projectId);
     if (!project) throw notFound("project", projectId);
+    if (ifCurrent && !ifCurrent(structuredClone(project))) throw projectChanged(projectId);
     const updated = { ...project, ...ProjectPatch.parse(patch) };
     this.projects.set(projectId, updated);
     return structuredClone(updated);
@@ -800,6 +806,13 @@ export class InMemoryCodeHost implements CodeHost {
       .filter((p) => p.startsWith(prefix) && !p.slice(prefix.length).includes("/"))
       .map((p) => p.slice(prefix.length));
     return names.length > 0 ? names.sort() : null;
+  }
+
+  async listTree(fullName: string): Promise<{ paths: string[]; truncated: boolean } | null> {
+    const repo = await this.getRepo(fullName);
+    if (!repo) return null;
+    const own = this.repoFiles.get(repo.fullName.toLowerCase());
+    return { paths: [...(own ?? this.files).keys()].sort(), truncated: false };
   }
 
   async mergePullRequest(

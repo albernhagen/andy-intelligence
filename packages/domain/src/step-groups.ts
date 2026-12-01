@@ -1,4 +1,5 @@
 import { RunStep } from "@andy/contracts";
+import { CHAT_STEPS } from "./chat-route";
 
 /**
  * Steps in two groups (AI-439), by where they run and what pays for them: `chat` is a turn Andy
@@ -9,10 +10,11 @@ import { RunStep } from "@andy/contracts";
 export const STEP_GROUPS = ["chat", "background"] as const;
 export type StepGroup = (typeof STEP_GROUPS)[number];
 
-const CHAT_STEPS: ReadonlySet<RunStep> = new Set<RunStep>(["brief-chat", "plan-chat"]);
+/** The chat steps are the ones the chat gateway serves (`CHAT_STEPS`). */
+const CHAT: ReadonlySet<RunStep> = new Set<RunStep>(CHAT_STEPS);
 
 export function stepGroup(step: RunStep): StepGroup {
-  return CHAT_STEPS.has(step) ? "chat" : "background";
+  return CHAT.has(step) ? "chat" : "background";
 }
 
 /** Each group's steps, in `RunStep`'s order. */

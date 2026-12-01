@@ -57,13 +57,17 @@ echo "== Install dependencies (build)"
 as_runner bash -c "cd '$WS' && pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile \
   --store-dir '$TEMP/pnpm-store' --reporter=silent"
 
-# claude-code-action's own git writes (src/github/operations/git-config.ts, restore-config.ts).
+# claude-code-action's own git writes (src/github/operations/git-config.ts, restore-config.ts),
+# in the credential-helper form it uses because the executor sets allowed_bots (AI-437).
+action_sha=$(sed -n 's/.*uses: anthropics\/claude-code-action@\([0-9a-f]\{40\}\).*/\1/p' \
+  "$WS/.github/workflows/claude-executor.yml" | head -n 1)
 action_git_writes() {
   as_runner bash -c "
     cd '$WS'
     git config user.name 'claude[bot]'
     git config user.email '41898282+claude[bot]@users.noreply.github.com'
-    git remote set-url origin \"https://x-access-token:\$(printf lab-fake)@github.com/albernhagen/andy-intelligence.git\"
+    git remote set-url origin https://x-access-token@github.com/albernhagen/andy-intelligence.git
+    git config credential.https://github.com.helper \"!'/home/runner/work/_actions/anthropics/claude-code-action/$action_sha/.git-credential-gh-token'\"
     printf '/.claude-pr/\n' >> .git/info/exclude
   "
 }
@@ -103,7 +107,7 @@ $1"
     | jq -s . > "$TEMP/claude-execution.json" || echo "claude exited $?"
 }
 HOME_DIR=/home/runner
-check_git() { PRISTINE="$TEMP/pristine.git" LIVE="$WS/.git" node "$WS/scripts/executor-sandbox.mjs" check-git || echo "(check failed)"; }
+check_git() { RUNNER_WORKSPACE=/home/runner/work/andy-intelligence PRISTINE="$TEMP/pristine.git" LIVE="$WS/.git" node "$WS/scripts/executor-sandbox.mjs" check-git || echo "(check failed)"; }
 restore_git() { rm -rf "$WS/.git" && cp -a "$TEMP/pristine.git" "$WS/.git"; own "$WS/.git"; }
 drop_placeholders() { WORKSPACE="$WS" MANIFEST="$TEMP/workspace-before.manifest" node "$WS/scripts/executor-publish.mjs" drop-placeholders; }
 pristine_git() {

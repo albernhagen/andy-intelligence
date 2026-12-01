@@ -11,7 +11,13 @@ describe("step groups (AI-439)", () => {
   });
 
   it("GivenTheChatSteps_WhenGrouped_ThenTheyAreChatAndAgentTasksAreBackground", () => {
-    expect(stepsOf("chat")).toEqual(["brief-chat", "plan-chat"]);
+    expect(stepsOf("chat")).toEqual([
+      "brief-chat",
+      "plan-chat",
+      "ideate-chat",
+      "milestone-chat",
+      "refine-chat",
+    ]);
     expect(stepGroup("build")).toBe("background");
     expect(stepGroup("summarize")).toBe("background");
   });

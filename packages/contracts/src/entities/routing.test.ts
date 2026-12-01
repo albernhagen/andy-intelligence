@@ -71,6 +71,16 @@ describe("routing config", () => {
     expect(edit((c) => (c.providers["claude-sub"].dailyTaskLimit = 15))).toBe(false);
   });
 
+  it("GivenTheChatSwitch_WhenParsed_ThenOnlyClaudeSubMaySetItAndUnsetStillReads", () => {
+    expect(edit((c) => (c.providers["claude-sub"].chat = true))).toBe(true);
+    expect(edit((c) => (c.providers["claude-sub"].chat = false))).toBe(true);
+    expect(edit((c) => (c.providers["claude-api"].chat = false))).toBe(true);
+    expect(edit((c) => (c.providers["claude-api"].chat = true))).toBe(false);
+    expect(edit((c) => (c.providers.openrouter.chat = true))).toBe(false);
+    // Stored before AI-461: no key at all.
+    expect(RoutingConfig.parse(DEFAULT_ROUTING).providers["claude-sub"].chat).toBeUndefined();
+  });
+
   it("GivenAScopeAndProjectIdThatDisagree_WhenParsed_ThenRefused", () => {
     expect(edit((c) => Object.assign(c, { scope: "project", projectId: "ai" }))).toBe(true);
     expect(edit((c) => (c.scope = "project"))).toBe(false);

@@ -4,6 +4,7 @@ import {
   WorkTrackerError,
   runQuestionId,
   type Assumption,
+  type EventActor,
   type NewQuestion,
   type Question,
   type RefineGap,
@@ -118,7 +119,34 @@ export function answeredGaps(ticket: Ticket, run: Pick<Run, "createdAt">): Assum
   );
 }
 
-export type RefineApplied = { summary: string; asked: number; notice?: string } | { error: string };
+/**
+ * What a refine chat's apply writes (AI-436, ADR-0187): every proposed field, over the ticket's
+ * own, since Andy read the proposal and applied it himself. The body only when one was proposed.
+ */
+export function refineChatFills(output: RefineOutput): TicketFields {
+  return {
+    type: output.type,
+    size: output.size,
+    sizeReason: output.sizeReason,
+    risk: output.risk,
+    riskReason: output.riskReason,
+    confidence: output.confidence,
+    confidenceReason: output.confidenceReason,
+    outOfScope: output.outOfScope,
+    touches: output.touches,
+    acceptanceCriteria: output.acceptanceCriteria,
+    ...(output.body ? { body: output.body } : {}),
+  };
+}
+
+export type RefineApplied =
+  | {
+      summary: string;
+      asked: number;
+      /** Gaps recorded as assumptions. */ assumed?: number;
+      notice?: string;
+    }
+  | { error: string };
 
 /** The question line, context, choices and recommendation (AI-73); old readers keep `options`. */
 const formatOf = (gap: RefineGap) => ({
@@ -184,6 +212,22 @@ export class RefineGate {
     if (output.outcome === "send_back") return this.sendBack(ticket, output);
     if (output.outcome === "split") return this.split(run, ticket, output);
     return this.applyGaps(run, ticket, output, []);
+  }
+
+  /**
+   * Andy applies a refine chat's proposal (AI-436, ADR-0187): the usual outcome (`applyGaps`),
+   * except that every proposed field is written over the ticket's own and the write is his.
+   * `runId` is the chat run that handed the proposal back; question and assumption ids derive
+   * from it, so applying the same proposal twice writes nothing twice. The caller checks the
+   * ticket is still in Up next.
+   */
+  async applyChat(
+    ticket: Ticket,
+    runId: string,
+    output: RefineOutput,
+    actor: EventActor,
+  ): Promise<RefineApplied> {
+    return this.applyGaps({ id: runId }, ticket, output, [], { overwrite: true, actor });
   }
 
   private late(run: Run, ticket: Ticket, output: RefineOutput): RefineApplied {
@@ -292,10 +336,11 @@ export class RefineGate {
    * looks only at Andy's answered gaps: it fills nothing and acts on at most one new gap.
    */
   private async applyGaps(
-    run: Run,
+    run: Pick<Run, "id">,
     ticket: Ticket,
     output: RefineOutput,
     focused: Assumption[],
+    chat: { overwrite: true; actor: EventActor } | null = null,
   ): Promise<RefineApplied> {
     const refocus = focused.length > 0;
     const gaps = refocus ? output.gaps.slice(0, 1) : output.gaps;
@@ -335,7 +380,7 @@ export class RefineGate {
         run.id,
       );
     }
-    const fills = refocus ? {} : refineFills(ticket, output);
+    const fills = refocus ? {} : chat ? refineChatFills(output) : refineFills(ticket, output);
     const open = (await this.tracker.listQuestions({ ticketId: ticket.id, status: "open" })).length;
     const dor = checkDor({ ...ticket, ...fills, refineAssumptions }, open);
     const readyNow = open === 0 && dor.met;
@@ -359,7 +404,7 @@ export class RefineGate {
             }
           : {}),
       },
-      "system",
+      chat?.actor ?? "system",
     );
     const nightly = assumptions.filter((a) => a.nightLaunchId).length;
     const notices = [
@@ -373,7 +418,12 @@ export class RefineGate {
     }
     if (assumptions.length > 0) notices.push(`Recorded ${assumptions.length} assumption(s).`);
     const notice = notices.filter(Boolean).join("\n\n");
-    return { summary: output.summary, asked: plan.questions.length, ...(notice ? { notice } : {}) };
+    return {
+      summary: output.summary,
+      asked: plan.questions.length,
+      assumed: assumptions.length,
+      ...(notice ? { notice } : {}),
+    };
   }
 
   /**

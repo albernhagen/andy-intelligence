@@ -70,6 +70,8 @@ const PatchTicket = TicketFields.omit({
   upNextAt: true,
   sentBackReason: true,
   refineAssumptions: true,
+  // ADR-0177: only the run service writes why a failed task flagged the ticket.
+  needsYouReason: true,
 }).extend({
   ifUpdatedAt: Timestamp.optional(),
 });

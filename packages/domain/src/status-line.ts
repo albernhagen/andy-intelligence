@@ -17,6 +17,7 @@ import { overlappingKey } from "./dispatch-conflicts";
 import { heldGaps } from "./dor";
 import { CAP_WORDS } from "./refine-gate";
 import { durationText } from "./duration";
+import { needsYouAdvice, adviceLine } from "./needs-you-reason";
 
 /** The story panel's first line (ADR-0059): where the ticket is and what it waits for. */
 export type StatusTone = "default" | "attention" | "running" | "success" | "danger";
@@ -54,6 +55,8 @@ export interface StatusInput {
   executor?: ResolvedExecutor;
   /** Why its milestone holds it in Backlog or Ready (AI-306); null or absent: it doesn't. */
   milestoneHold?: string | null;
+  /** Why a failed agent task flagged it, on one line (ADR-0177); null or absent: no such flag. */
+  failedTask?: string | null;
   /** An epic: its stage follows its tickets (ADR-0164), so the line says so, not a next move. */
   epic?: boolean;
 }
@@ -101,10 +104,9 @@ function mainStatus(s: StatusInput, now: Date): { text: string; tone: StatusTone
     };
   }
   if (s.needsAttention) {
-    return {
-      text: s.syncStopped ? `Waiting for you: ${s.syncStopped}` : "Waiting for you",
-      tone: "attention",
-    };
+    // A stopped sync is the newer news; then the failed task's own reason (ADR-0177).
+    const why = s.syncStopped ?? s.failedTask;
+    return { text: why ? `Waiting for you: ${why}` : "Waiting for you", tone: "attention" };
   }
   // The same words as the run marker on the board card (`runLabel`).
   if (s.run) return { text: join(runLabel(s.run, now.getTime()), pr), tone: "running" };
@@ -260,6 +262,9 @@ const RUN_VERBS: Record<RunStep, string> = {
   "draft-brief": "Drafting the brief",
   "brief-chat": "Chatting about the brief",
   "plan-chat": "Chatting about the plan",
+  "ideate-chat": "Chatting about an idea",
+  "milestone-chat": "Interviewing about a milestone",
+  "refine-chat": "Chatting about a ticket",
 };
 
 /** "Refining · 3 min" while running; "Refine queued · 2 hours" before it starts (`durationText`). */
@@ -317,6 +322,17 @@ export function syncStopped(runs: readonly Run[]): string | null {
     : `sync with main stopped: checks failed after the merge${named}`;
 }
 
+const FAILED_TASK_LINE_MAX = 200;
+
+/** "the build task failed: <reason>" for a ticket a failed task flagged (ADR-0177), else null. */
+function failedTaskLine(ticket: Ticket): string | null {
+  const advice = needsYouAdvice(ticket);
+  if (!advice) return null;
+  const line = adviceLine(advice);
+  const cut = line.length > FAILED_TASK_LINE_MAX ? `${line.slice(0, FAILED_TASK_LINE_MAX)}…` : line;
+  return `${cut[0]!.toLowerCase()}${cut.slice(1)}`;
+}
+
 /** The held gaps and the cap behind them; the daily cap is named when any gap waits on it. */
 function heldLine(ticket: Ticket): StatusInput["held"] {
   const held = heldGaps(ticket);
@@ -341,6 +357,7 @@ export function ticketStatusLine(ticket: Ticket, facts: TicketFacts, now: Date) 
       worker: facts.worker,
       overlaps: ticket.stage === "ready" ? overlappingKey(ticket, facts.inFlight ?? []) : null,
       syncStopped: syncStopped(facts.runs),
+      failedTask: failedTaskLine(ticket),
       syncWaiting: syncWaiting(facts.runs),
       questionLine: facts.questionLine ?? null,
       held: heldLine(ticket),

@@ -800,6 +800,9 @@ jobs:
           OUTCOME: ${{ steps.claude.outcome }}
           EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
           REASON: ${{ steps.sandbox_verify.outcome == 'failure' && 'The sandbox check failed, so the agent did not run (a sandboxed Bash call could not write the checkout and .git with credentials unset)' || (steps.deps_apply.outcome == 'failure' && 'The packages the plan names could not be applied to the checkout, so the agent did not run (see the agent job log)' || (steps.claude.outcome == 'skipped' && 'Executor setup failed before the agent ran' || '')) }}
+          # AI-444 (ADR-0177): the executor, not the ticket, failed before the agent ran (sandbox
+          # check, or a setup step other than the plan's packages). The ticket then says so.
+          PLATFORM_FAILURE: ${{ steps.sandbox_verify.outcome == 'failure' || (steps.deps_apply.outcome != 'failure' && steps.claude.outcome == 'skipped') }}
           STEP: ${{ needs.context.outputs.step }}
           ALREADY_CURRENT: ${{ steps.merge.outputs.already_current }}
           INSTALL_DRIFT: ${{ steps.merge.outputs.install_drift }}
@@ -811,6 +814,9 @@ jobs:
             report=$(jq -cn '(env.INSTALL_DRIFT | try fromjson catch [] | map(tostring) | .[:50]) as $files | {status: "succeeded", summary: "The PR changes dependency or toolchain files, so the sync run did not install or run anything.", tokensIn: null, tokensOut: null, costUsd: null, output: {outcome: "checks_failed", summary: "The PR changes dependency or toolchain files; a sync run installs only what the default branch has.", conflictFiles: $files, reason: "The PR changes dependency or toolchain files against main; a sync run never installs from files a PR changed. Merge main into it by hand.", verification: []}}')
           else
             report=$(node "$RUNNER_TEMP/platform/scripts/executor-report.mjs")
+            if [ "$PLATFORM_FAILURE" = true ]; then
+              report=$(jq -c 'if .status == "failed" then .platformFailure = true else . end' <<<"$report")
+            fi
           fi
           echo "status: $(jq -r .status <<<"$report")"
           # Sync: an agent that says it synced only earns the executor's own run of the checks.
@@ -1050,15 +1056,19 @@ jobs:
           if [ -n "$REPORT" ] && jq -e 'type == "object" and (.status == "succeeded" or .status == "failed")' <<<"$REPORT" > /dev/null 2>&1; then
             printf '%s' "$REPORT" > "$body"
           else
+            # AI-444 (ADR-0177): no context or no credential is the platform's failure, not the ticket's.
+            platform=false
             if [ "$CONTEXT_RESULT" != success ]; then
               reason="Executor could not start: ${CONTEXT_ERROR:-context job $CONTEXT_RESULT}"
+              platform=true
             elif [ "$DEPS_RESULT" = failure ] || [ "$DEPS_RESULT" = cancelled ]; then
               # AI-386: the build didn't start; the ticket shows pnpm's reason.
               reason="Couldn't install the packages the plan names, so the build didn't start: ${DEPS_ERROR:-deps job $DEPS_RESULT}"
             else
               reason="Executor agent job $AGENT_RESULT before it built a report${CREDENTIAL_ERROR:+: $CREDENTIAL_ERROR}"
+              if [ -n "$CREDENTIAL_ERROR" ]; then platform=true; fi
             fi
-            jq -cn --arg s "$reason" '{status: "failed", summary: $s, tokensIn: null, tokensOut: null, costUsd: null}' > "$body"
+            jq -cn --arg s "$reason" --argjson p "$platform" '{status: "failed", summary: $s, tokensIn: null, tokensOut: null, costUsd: null} + (if $p then {platformFailure: true} else {} end)' > "$body"
           fi
           # Build: the publish job's branch and PR go with the report; a publish that failed after
           # a successful agent fails the run (the control plane retries it once). Sync: the branch

@@ -10,6 +10,7 @@ import {
 } from "@andy/contracts";
 import {
   DomainError,
+  NO_STORED_COSTS,
   inboxCards,
   waitingCounts,
   epicStateOf,
@@ -17,6 +18,7 @@ import {
   statusLineTickets,
   ticketMilestoneHold,
   ticketStatusLine,
+  needsYouAdvice,
   type InboxCard,
   type TicketStatus,
 } from "@andy/domain";
@@ -131,7 +133,7 @@ export async function statusLineOf<S extends TicketStatus>(
       ? readEpicRollup(
           ticket,
           tickets,
-          (p, t) => deps.runs.list(p, t),
+          (p, ids) => deps.costs?.forTickets(p, ids) ?? Promise.resolve(NO_STORED_COSTS),
           (p) => listProjectTickets(deps, p).catch(() => []),
         )
       : Promise.resolve(undefined),
@@ -140,6 +142,8 @@ export async function statusLineOf<S extends TicketStatus>(
   return {
     ...status,
     statusLine: line,
+    // AI-444: why a failed task flagged it and what to do, in the ticket page's words.
+    needsYou: needsYouAdvice(ticket),
     ...(epic && { epic: { ...epic, state: epicStateOf(ticket.stage) } }),
   };
 }
@@ -188,6 +192,8 @@ export async function listNeedsMe(deps: ToolDeps) {
       return {
         ticket: ticket ? summary(ticket) : null,
         stale: stale.includes(card),
+        // AI-444: the inbox row's reason and next step for a ticket a failed task flagged.
+        needsYou: ticket ? needsYouAdvice(ticket) : null,
         statusLine: detailed ? await lineFor(deps, ticket, tickets, card.questions.length) : null,
         questions: card.questions.map(questionView(ticket?.key ?? null)),
         plan: detailed && card.questions.length === 0 ? await planWaiting(deps, ticket) : null,

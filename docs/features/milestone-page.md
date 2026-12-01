@@ -4,10 +4,24 @@ Each milestone has its own page and URL, `/p/<project>/m/<milestone id>` (milest
 
 - reorder epics (drag, or Move up and Move down): the epic's place among this milestone's epics, the roadmap's order;
 - move an epic to another milestone, or to none;
-- open Draft tickets, the epic panel's breakdown (AI-383);
+- open **Breakdown**, the epic panel's breakdown box with its **Draft tickets** button (AI-383, AI-438);
 - add a **New epic**, created already in this milestone;
+- run its **Interview with Claude** while it is approved and not done (below);
 - see what waits on him here: questions, flagged tickets, PRs waiting for his merge and drafted tickets, each linking to its ticket.
 
 An unknown id, or another project's, shows "Page not found."
 
 **How to use:** open a milestone from its roadmap row (the arrow beside it), the milestone chip on an epic's panel or the board's epic groups, or the arrow on a milestone group in Ideas. Over MCP: `roadmap` reads it; `set_milestone_status`, `edit_milestone`; New epic is `create_ticket` (type `epic`) then `set_epic_milestone`; `reorder_ticket` moves a top-level epic among its milestone's epics, whatever their stages.
+
+## Interview with Claude (AI-434, AI-452; ADR-0181, ADR-0182)
+
+With chat on (runbook [`claude-chat.md`](../runbooks/claude-chat.md)), an approved milestone's page has **Interview with Claude**.
+
+1. **Start the interview** (notes first are optional). Claude reads the brief, this milestone and the other milestones' names; it can't read the repo.
+2. Each round shows Claude's reply, the **proposal so far** (the spec, folded away, and each epic with its stories) and **Claude's questions**, one answer box each. Answer the ones you want, add anything else, **Send answers**. Unanswered questions keep Claude's default.
+3. **Accept** (shown once the proposal has epics) creates each epic on this milestone and its stories under it, in Ideas, with their Done-when lines and sizes; stores the spec on the milestone (the page's **Spec** section); then removes the interview. Once only. If it stops part way, the panel says how far it got: **Accept again** creates the rest, none twice.
+4. **Start over** deletes the conversation and the proposal; tickets already created stay.
+
+**Next step (AI-453):** the roadmap row and this page show one line that leads here. Approved with no epics: start the interview. Interview under way, a proposal waiting, or an accept that stopped: reopen it. Another milestone's interview under way: which one. Chat off: why, a link to model routing, and the other way (add an epic, then Breakdown). MCP `roadmap` returns the same step as each milestone's `nextStep`.
+
+The proposal is a draft: nothing is created until you accept, and nothing builds after. An accept that can't run (no epics yet, milestone no longer approved, a ticket fails its check) says why and keeps the draft. One interview per project at a time; another milestone's page links to the one under way. Caps: 20 messages, $5 an interview. Chat off: the section says why and links to model routing. Over MCP: `milestone_interview` (read, or send a message), `milestone_interview_reset`, `milestone_interview_accept`.

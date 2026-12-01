@@ -105,6 +105,42 @@ export const PARITY: readonly ParityEntry[] = [
     note: "The web streams the reply as it is written (server-sent events); plan_chat returns it whole.",
   },
   {
+    action:
+      "Ideate: chat with Claude to shape an idea into an epic, read the conversation, start over, record the proposal (AI-433)",
+    routes: [
+      `POST ${P}/ideate/chat`,
+      `GET ${P}/ideate/chat`,
+      `DELETE ${P}/ideate/chat`,
+      `POST ${P}/ideate/chat/record`,
+    ],
+    tools: ["ideate_chat", "ideate_chat_reset", "ideate_chat_record"],
+    note: "The web streams the reply as it is written (server-sent events); ideate_chat returns it whole.",
+  },
+  {
+    action:
+      "Milestone: interview with Claude that drafts its epics and stories, read it, start over (AI-434), accept it to create them (AI-452)",
+    routes: [
+      `POST ${P}/milestones/:milestoneId/interview`,
+      `GET ${P}/milestones/:milestoneId/interview`,
+      `DELETE ${P}/milestones/:milestoneId/interview`,
+      `POST ${P}/milestones/:milestoneId/interview/accept`,
+    ],
+    tools: ["milestone_interview", "milestone_interview_reset", "milestone_interview_accept"],
+    note: "The web streams the reply as it is written (server-sent events); milestone_interview returns it whole.",
+  },
+  {
+    action:
+      "Ticket: refine it in a chat with Claude, read the chat, start over, apply its proposal to the ticket (AI-436)",
+    routes: [
+      `POST ${T}/refine-chat`,
+      `GET ${T}/refine-chat`,
+      `DELETE ${T}/refine-chat`,
+      `POST ${T}/refine-chat/apply`,
+    ],
+    tools: ["refine_chat", "refine_chat_reset", "refine_chat_apply"],
+    note: "The web streams the reply as it is written (server-sent events); refine_chat returns it whole.",
+  },
+  {
     action: "Ticket: create, list, read, edit, parent, comment, ask a question",
     routes: [
       `POST ${P}/tickets`,
@@ -314,6 +350,11 @@ export const PARITY: readonly ParityEntry[] = [
     routes: ["GET /api/roadmap", `GET ${P}/roadmap`, `GET ${P}/milestone-map`],
     tools: ["roadmap", "milestone_map"],
     note: "Both return milestones in order with their epics, and No milestone (AI-305); the web Roadmap screen (AI-202) shows it.",
+  },
+  {
+    action: "What's next: a project's next actions (AI-445)",
+    routes: [`GET ${P}/next-actions`],
+    tools: ["next_actions"],
   },
   {
     action: "What's new",

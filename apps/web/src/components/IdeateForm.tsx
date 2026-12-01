@@ -1,23 +1,66 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import type { Run } from "@andy/contracts";
+import { IdeateChat } from "@/components/IdeateChat";
 import { STATUS_VARIANT } from "@/components/Runs";
-import { QueryError } from "@/components/Status";
+import { Loading, QueryError } from "@/components/Status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, Textarea } from "@/components/ui/input";
+import { useIdeateChat } from "@/lib/ideate-queries";
 import { isActiveRun, useRun, useStartIdeate } from "@/lib/queries";
 
 /** IdeateTaskRequest's cap (IDEATE_LIMITS.idea). */
 const IDEA_MAX = 4000;
 
 /**
- * Ideate from the board (AI-299, parity with MCP `ideate`): Andy types an idea and starts an
+ * Ideate from the board. With chat on (AI-433, ADR-0180) Andy shapes the idea with Claude in
+ * seconds and records the epic himself; the ideate agent task below is the fallback.
+ */
+export function IdeateForm({ projectId, onClose }: { projectId: string; onClose: () => void }) {
+  const chat = useIdeateChat(projectId);
+  const [agentMode, setAgentMode] = useState(false);
+  // Which form shows waits for the chat's state, so it doesn't swap under Andy's typing.
+  if (chat.isPending) return <Loading />;
+  if (chat.data?.status.on && !agentMode) {
+    return (
+      <IdeateChat
+        projectId={projectId}
+        view={chat.data}
+        onAgent={() => setAgentMode(true)}
+        onClose={onClose}
+      />
+    );
+  }
+  return (
+    <IdeateAgentForm
+      projectId={projectId}
+      onClose={onClose}
+      chatOff={chat.data && !chat.data.status.on ? chat.data.status.reason : null}
+      onChat={chat.data?.status.on ? () => setAgentMode(false) : undefined}
+    />
+  );
+}
+
+/**
+ * The ideate agent task (AI-299, parity with MCP `start_ideate`): Andy types an idea and starts an
  * ideate agent task (`POST …/ideate/agent-task`, AI-134). It reads the brief and records its
  * result as MCP `ideate` does: an epic in Ideas with a spec draft PR, or a ticket with one
  * question. The task's own summary or refusal shows here, as untrusted plain text.
  */
-export function IdeateForm({ projectId, onClose }: { projectId: string; onClose: () => void }) {
+function IdeateAgentForm({
+  projectId,
+  onClose,
+  chatOff,
+  onChat,
+}: {
+  projectId: string;
+  onClose: () => void;
+  /** Why chat with Claude is off, so the form says it; null when it is on or unknown. */
+  chatOff: string | null;
+  /** Switches back to the chat, when it is on. */
+  onChat?: () => void;
+}) {
   const [idea, setIdea] = useState("");
   const start = useStartIdeate(projectId);
 
@@ -45,6 +88,20 @@ export function IdeateForm({ projectId, onClose }: { projectId: string; onClose:
         An agent task reads the brief and turns the idea into an epic in Ideas with a spec draft PR,
         or asks you one question. It uses Claude quota.
       </p>
+      {chatOff && (
+        <p className="text-xs text-muted-foreground">
+          Chat with Claude is off: {chatOff}. Turn the Claude API on in{" "}
+          <Link
+            to="/p/$projectId/settings"
+            params={{ projectId }}
+            hash="routing"
+            className="underline"
+          >
+            this project&apos;s routing settings
+          </Link>{" "}
+          to shape ideas in seconds.
+        </p>
+      )}
       <div className="flex gap-2">
         <Button
           type="submit"
@@ -57,6 +114,11 @@ export function IdeateForm({ projectId, onClose }: { projectId: string; onClose:
         <Button type="button" variant="ghost" size="sm" className="h-11 sm:h-8" onClick={onClose}>
           Cancel
         </Button>
+        {onChat && (
+          <Button type="button" variant="ghost" size="sm" className="h-11 sm:h-8" onClick={onChat}>
+            Chat with Claude instead
+          </Button>
+        )}
       </div>
       {start.error && <QueryError error={start.error} />}
     </form>

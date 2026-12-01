@@ -73,6 +73,7 @@ function providerSummary(
     before.reservePct !== after.reservePct && `reserve ${pct(after.reservePct)}%`,
     before.dailyTaskLimit !== after.dailyTaskLimit &&
       `tasks a day ${after.dailyTaskLimit ?? "not set"}`,
+    Boolean(before.chat) !== Boolean(after.chat) && `interactive chat ${after.chat ? "on" : "off"}`,
   ].filter(Boolean);
   return `${name}: ${levels.join(", ")}`;
 }
@@ -100,7 +101,10 @@ export function routingChanges(saved: RoutingFields, draft: RoutingFields): Rout
     });
   }
   for (const key of ProviderKey.options) {
-    if (JSON.stringify(saved.providers[key]) === JSON.stringify(draft.providers[key])) continue;
+    // An unset chat switch is off (AI-461): switching it on and off again is no change.
+    const flat = (p: RoutingFields["providers"][ProviderKey]) =>
+      JSON.stringify({ ...p, chat: Boolean(p.chat) });
+    if (flat(saved.providers[key]) === flat(draft.providers[key])) continue;
     changes.push({
       part: `provider:${key}`,
       summary: providerSummary(key, saved.providers[key], draft.providers[key]),

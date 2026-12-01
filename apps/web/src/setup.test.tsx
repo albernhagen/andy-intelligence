@@ -240,7 +240,7 @@ describe("setup path", () => {
     // Both groups, each step with the tier and first route it runs on.
     const chat = within(await card.findByRole("group", { name: "Chat in the web app" }));
     expect(chat.getByText("Brief chat")).toBeTruthy();
-    expect(chat.getByText(/chat is off until it is turned on/)).toBeTruthy();
+    expect(chat.getByText(/chat is off until one is/)).toBeTruthy();
     const background = within(card.getByRole("group", { name: "Background steps" }));
     expect(background.getByText("Build").parentElement?.textContent).toContain("By ticket size");
     expect(card.getByRole("link", { name: "Change the routing" }).getAttribute("href")).toBe(
@@ -277,22 +277,24 @@ describe("setup path", () => {
 
   it("GivenANewProjectWithNoTickets_WhenItsBoardOpens_ThenTheNextStepShowsWithOneButtonThatOpensIt", async () => {
     const h = await project("/p/trl");
-    const bar = await screen.findByRole("region", { name: "Setup" });
-    expect(within(bar).getByText(/step 9 of 13/)).toBeTruthy();
-    expect(within(bar).getByText(/\(5 steps left\)/)).toBeTruthy();
+    const bar = await screen.findByRole("region", { name: "What's next" });
+    expect(within(bar).getByText(/Setup step 9 of 13: Write the brief/)).toBeTruthy();
+    expect(within(bar).getByText(/5 steps left/)).toBeTruthy();
     const buttons = within(bar).getAllByRole("link");
-    expect(buttons).toHaveLength(1);
+    expect(buttons.map((b) => b.textContent)).toEqual(["Open setup"]);
     await h.user.click(buttons[0]!);
     expect(await screen.findByText("Start from your notes")).toBeTruthy();
   });
 
-  it("GivenAProjectWithStoryTickets_WhenItsBoardOpens_ThenNoSetupBar", async () => {
+  it("GivenAProjectWithStoryTickets_WhenItsBoardOpens_ThenWhatsNextSaysNothingNeedsYou", async () => {
     const h = await project("/p/trl");
     await h.service.create("trl", readyStory, "user:andy");
     await h.queryClient.invalidateQueries();
     expect(await screen.findByText("Board", { selector: "h2", exact: false })).toBeTruthy();
     await screen.findAllByText("Board");
-    expect(screen.queryByRole("region", { name: "Setup" })).toBeNull();
+    const card = await screen.findByRole("region", { name: "What's next" });
+    await within(card).findByText(/nothing needs you/);
+    expect(within(card).queryByRole("link")).toBeNull();
   });
 
   it("GivenTheBriefNotMerged_WhenSetupOpens_ThenThePlanStepCannotBeOpenedYet", async () => {

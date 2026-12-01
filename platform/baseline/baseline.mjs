@@ -53,6 +53,7 @@ import {
   seedsToWrite,
 } from "./files.mjs";
 import { heldToAdd } from "./plan.mjs";
+import { fitPrettier } from "./prettier.mjs";
 import {
   createPr,
   ensureAgentEnvironment,
@@ -273,6 +274,9 @@ function filesCommand(repo, ref, kindFlag, environments = "prod-only") {
   const empty =
     run("git", ["-C", dir, "rev-parse", "--verify", "HEAD"], { allowFail: true, env }).status !== 0;
   const starter = !existsSync(path.join(dir, "package.json"));
+  // What the repo already had, so Prettier's fit (AI-424) can tell its files from the baseline's.
+  const tracked = run("git", ["-C", dir, "ls-files", "-z"], { env }).stdout;
+  const preexisting = new Set(tracked.split("\0").filter(Boolean));
   // Commit as the identity where this runs (e.g. a noreply address set in the folder), not the
   // clone's default: GitHub rejects pushes that would publish a private email.
   for (const [key, value] of Object.entries(gitIdentity()))
@@ -302,6 +306,21 @@ function filesCommand(repo, ref, kindFlag, environments = "prod-only") {
   // Creates pnpm-lock.yaml for a starter repo (CI installs with --frozen-lockfile) and installs hooks.
   if (existsSync(path.join(dir, "package.json")))
     run("pnpm", ["install"], { cwd: dir, stdio: "inherit", env });
+  // A starter brings `prettier --check .`; keep it off code the repo already had (AI-424).
+  if (starter && !empty) {
+    const written = new Set(
+      [...rendered.managed, ...rendered.lines, ...rendered.seed, ...rendered.starter].map(
+        (f) => f.path,
+      ),
+    );
+    const fit = fitPrettier(dir, {
+      preexisting,
+      written,
+      run: (c, a, o) => run(c, a, { ...o, env }),
+    });
+    for (const n of fit) console.log(`${repo}: ${n.slice(2)}`);
+    notes.push(...fit);
+  }
 
   run("git", ["-C", dir, "add", "-A"], { env });
   if (
@@ -406,18 +425,16 @@ function printSections(results) {
 
 /**
  * The config for `repo`, with the control plane App's id on the baseline source so it may create
- * release tags (ADR-0168). The id comes from the App's public slug (`release_tag_app`).
+ * release tags (ADR-0168). The id is `release_tag_app_id` in source-only.json, not a lookup: the
+ * App is private, and GitHub answers 404 when a `gh` login reads a private App by slug (AI-463).
  */
-export function repoConfig(repo, api = ghApi, config = loadConfig(), source = manifest().source) {
+export function repoConfig(repo, config = loadConfig(), source = manifest().source) {
   if (repo.toLowerCase() !== source.toLowerCase()) return configFor(config, repo, source);
-  const slug = config.releaseTagApp;
-  if (!/^[a-z0-9-]{1,64}$/.test(slug ?? ""))
-    throw new Error("source-only.json: bad release_tag_app");
-  const res = api("GET", `apps/${slug}`);
-  if (res.status !== 200 || !Number.isSafeInteger(res.data?.id)) {
-    throw new Error(`can't read the App ${slug} (HTTP ${res.status}): is the slug right?`);
+  const id = config.releaseTagAppId;
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    throw new Error("source-only.json: release_tag_app_id must be the App's numeric id");
   }
-  return configFor(config, repo, source, { tagAppId: res.data.id });
+  return configFor(config, repo, source, { tagAppId: id });
 }
 
 async function applyCommand(repo, dryRun) {

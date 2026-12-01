@@ -176,6 +176,18 @@ export const STEP_LABELS: Record<RunStep, RoutingLabel> = {
   "draft-brief": { name: "Draft brief", description: "Drafts a project's brief from Andy's notes" },
   "brief-chat": { name: "Brief chat", description: "One chat turn with Claude on the brief step" },
   "plan-chat": { name: "Plan chat", description: "One chat turn with Claude on the plan step" },
+  "ideate-chat": {
+    name: "Ideate chat",
+    description: "One chat turn with Claude on the board's Ideate form",
+  },
+  "milestone-chat": {
+    name: "Milestone interview",
+    description: "One chat turn with Claude in a milestone's interview",
+  },
+  "refine-chat": {
+    name: "Refine chat",
+    description: "One chat turn with Claude refining a ticket",
+  },
 };
 
 /** The two step groups (AI-439): where each runs and what pays for it. */
@@ -183,7 +195,7 @@ export const STEP_GROUP_LABELS: Record<StepGroup, RoutingLabel> = {
   chat: {
     name: "Chat in the web app",
     description:
-      "A turn you wait on: one call straight to the Claude API, paid per use and held by the spend caps.",
+      "A turn you wait on: one model call, on your Claude subscription when its chat switch is on, else the Claude API, paid per use and held by the spend caps.",
   },
   background: {
     name: "Background steps",

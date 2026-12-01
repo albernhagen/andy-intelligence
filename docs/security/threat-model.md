@@ -50,6 +50,8 @@ Trust boundaries, entry points and credentials, moved by area (ADR-0046). PRs th
 | Verification run               | [`verification.md`](verification.md)                                     |
 | Model gateway (OpenRouter)     | [`model-gateway.md`](model-gateway.md)                                   |
 | Claude chat                    | [`chat.md`](chat.md)                                                     |
+| Claude chat steps              | [`chat-steps.md`](chat-steps.md)                                         |
+| Chat on the subscription       | [`chat-subscription.md`](chat-subscription.md)                           |
 | Project settings               | [`project-settings.md`](project-settings.md)                             |
 | Project logos (uploads)        | [`project-logos.md`](project-logos.md)                                   |
 | Project access                 | [`project-access.md`](project-access.md)                                 |

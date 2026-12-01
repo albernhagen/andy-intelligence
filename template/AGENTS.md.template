@@ -11,6 +11,16 @@ Rules for every agent working in this repo. `CLAUDE.md` may symlink here. This r
 5. A ticket that changes a UI follows `design.md`, the project's design file. If the ticket contradicts it, don't guess: in an interactive session, ask; an unattended build records the conflict as a deviation and carries on.
 6. Load only what the task needs: this file, then the docs and code the change touches. Use subagents for broad searches. Keep this file short (CI checks every `AGENTS.md`/`CLAUDE.md` is ≤ 200 lines).
 
+## Token use
+
+Every turn re-reads the whole session, so keep it small:
+
+- Read slices: `grep -n`, then `sed -n` a narrow range; never `cat` a big file or dump whole logs.
+- One PR per session; start a new session for follow-up work.
+- Wait for PR or CI events; don't re-check on a timer.
+- Run every local check before you push, so each push counts.
+- If your tools break, stop and say so; don't keep answering wakes.
+
 ## Docs ship with the change
 
 | If you changed…                              | Update                          |

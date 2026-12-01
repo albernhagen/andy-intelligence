@@ -1,0 +1,121 @@
+import { describe, expect, it } from "vitest";
+import type { Onboarding, ProjectPlan } from "@andy/contracts";
+import { nextActions, type NextActionFacts } from "./next-actions";
+
+const onboarding = (left: string[] = []) =>
+  ({
+    steps: [
+      "repo_app",
+      "baseline_pr",
+      "repo_settings",
+      "deploy_env",
+      "reusable_workflows",
+      "reviewer_token",
+      "agent_environment",
+      "model_routing",
+      "proving_refine",
+      "builds_on",
+    ].map((key) => ({
+      key,
+      label: `Label ${key}`,
+      status: left.includes(key) ? "not_yet" : "done",
+    })),
+  }) as unknown as Onboarding;
+const plan = (status: string) => ({ status }) as unknown as ProjectPlan;
+
+const quiet: NextActionFacts = {
+  projectId: "web",
+  storyCount: 3,
+  setup: { briefOnDefaultBranch: true, plan: plan("approved"), onboarding: onboarding() },
+  roadmap: { projectId: "web", milestones: [], epics: [] },
+  needsYou: 0,
+  blocked: 0,
+};
+
+describe("nextActions (AI-445)", () => {
+  it("GivenNothingWaiting_WhenAsked_ThenNoActions", () => {
+    expect(nextActions(quiet)).toEqual([]);
+    expect(nextActions({ ...quiet, setup: null, roadmap: null })).toEqual([]);
+  });
+
+  it("GivenSetupUnfinished_WhenAsked_ThenTheNextStepWithHowManyAreLeft", () => {
+    const setup = { ...quiet.setup!, onboarding: onboarding(["proving_refine", "builds_on"]) };
+    expect(nextActions({ ...quiet, setup })).toEqual([
+      {
+        kind: "setup",
+        title: "Setup step 12 of 13: Label proving_refine",
+        detail: "2 steps left",
+        href: "/p/web/setup",
+        linkLabel: "Open setup",
+      },
+    ]);
+  });
+
+  it("GivenStoriesAndNoPlan_WhenAsked_ThenNoSetupAction", () => {
+    // A project made before the setup path never shows it (AI-430).
+    const setup = { briefOnDefaultBranch: null, plan: null, onboarding: onboarding(["builds_on"]) };
+    expect(nextActions({ ...quiet, setup })).toEqual([]);
+  });
+
+  it("GivenNoApprovedMilestone_WhenAsked_ThenApproveOne", () => {
+    const roadmap = {
+      projectId: "web",
+      milestones: [{ id: "m1", name: "M1", status: "not_reviewed", done: false, epicKeys: [] }],
+      epics: [],
+    };
+    expect(nextActions({ ...quiet, roadmap })).toEqual([]);
+    expect(nextActions({ ...quiet, storyCount: 0, setup: null, roadmap })).toMatchObject([
+      {
+        kind: "approve_milestones",
+        href: "/p/web/roadmap",
+        detail: expect.stringMatching(/^1 milestone not/),
+      },
+    ]);
+  });
+
+  it("GivenAnApprovedMilestoneWithEmptyEpics_WhenAsked_ThenDraftTicketsForTheFirst", () => {
+    const epic = (key: string) => ({
+      key,
+      title: `Epic ${key}`,
+      stage: "backlog",
+      progress: { total: 0 },
+    });
+    const roadmap = {
+      projectId: "web",
+      milestones: [
+        { id: "m1", name: "M1", status: "approved", done: false, epicKeys: ["WEB-1", "WEB-2"] },
+      ],
+      epics: [epic("WEB-1"), epic("WEB-2")],
+    };
+    // A project that already has stories keeps its empty epics off the list.
+    expect(nextActions({ ...quiet, roadmap })).toEqual([]);
+    const fresh = { ...quiet, storyCount: 0, setup: null };
+    expect(nextActions({ ...fresh, roadmap })).toEqual([
+      {
+        kind: "break_down",
+        title: "Draft tickets for WEB-1: Epic WEB-1",
+        detail: "2 epics in M1 have no stories yet",
+        href: "/p/web/t/WEB-1",
+        linkLabel: "Open WEB-1",
+      },
+    ]);
+    roadmap.milestones[0]!.epicKeys = ["WEB-1"];
+    expect(nextActions({ ...fresh, roadmap })[0]?.detail).toBe("It has no stories yet (M1)");
+  });
+
+  it("GivenTicketsWaitingAndBlocked_WhenAsked_ThenNeedsYouFirstAndBlockedLast", () => {
+    const setup = { ...quiet.setup!, onboarding: onboarding(["builds_on"]) };
+    const actions = nextActions({ ...quiet, setup, needsYou: 2, blocked: 1 });
+    expect(actions.map((a) => a.kind)).toEqual(["needs_you", "setup", "blocked"]);
+    expect(actions[0]).toMatchObject({
+      title: "Answer 2 tickets waiting on you",
+      href: "/p/web/inbox",
+    });
+    expect(actions[1]?.detail).toBe("1 step left");
+    expect(actions[2]?.title).toBe("1 ticket is blocked by another ticket");
+    expect(nextActions({ ...quiet, needsYou: 1, blocked: 3 }).map((a) => a.title)).toEqual([
+      "Answer 1 ticket waiting on you",
+      "3 tickets are blocked by another ticket",
+    ]);
+  });
+});

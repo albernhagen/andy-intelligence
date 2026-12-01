@@ -456,6 +456,14 @@ describe("baseline consistency", () => {
     );
   });
 
+  it("GivenTheAgentRulesTemplate_WhenRead_ThenItCarriesTheTokenUseRules", () => {
+    const rules = read("template/AGENTS.md.template");
+    expect(rules).toMatch(/## Token use/);
+    expect(rules).toMatch(/never `cat` a big file/);
+    expect(rules).toMatch(/One PR per session/);
+    expect(rules).toMatch(/don't re-check on a timer/);
+  });
+
   it("GivenPinnedWorkflows_WhenRendered_ThenNoLocalActionsRemain", () => {
     for (const e of manifest.managed.filter((m) => m.pin)) {
       const out = pinActions(read(e.from), {
@@ -503,28 +511,28 @@ const requiredChecks = (config) =>
 describe("repoConfig", () => {
   const app = { actor_id: 7, actor_type: "Integration", bypass_mode: "always" };
 
-  it("GivenTheSource_WhenConfigured_ThenTheAppIdComesFromItsSlug", () => {
-    const calls = [];
-    const api = (method, p) => (calls.push(`${method} ${p}`), { status: 200, data: { id: 7 } });
-    const config = repoConfig(manifest.source, api);
-    expect(calls).toEqual(["GET apps/andy-intelligence-control"]);
+  it("GivenTheSource_WhenConfigured_ThenTheAppIdComesFromTheConfig", () => {
+    // AI-463: no lookup; a gh login gets 404 for a private App's slug.
+    const config = repoConfig(manifest.source, { ...loadConfig(), releaseTagAppId: 7 });
     expect(config.tagCreate.bypass_actors).toContainEqual(app);
   });
 
-  it("GivenAManagedRepo_WhenConfigured_ThenNoAppLookupAndNoAppBypass", () => {
-    const api = () => {
-      throw new Error("no call");
-    };
-    const config = repoConfig("albernhagen/managed", api);
-    expect(config.tagCreate.bypass_actors).not.toContainEqual(app);
+  it("GivenTheShippedConfig_WhenConfiguredForTheSource_ThenItNamesAnApp", () => {
+    const actors = repoConfig(manifest.source).tagCreate.bypass_actors;
+    expect(actors.filter((a) => a.actor_type === "Integration")).toHaveLength(1);
   });
 
-  it("GivenTheAppCantBeRead_WhenConfigured_ThenItThrows", () => {
-    expect(() => repoConfig(manifest.source, () => ({ status: 404, data: {} }))).toThrow(
-      /can't read the App/,
-    );
-    const bad = { ...loadConfig(), releaseTagApp: "Bad Slug" };
-    expect(() => repoConfig(manifest.source, () => ({}), bad)).toThrow(/release_tag_app/);
+  it("GivenAManagedRepo_WhenConfigured_ThenNoAppBypass", () => {
+    const config = repoConfig("albernhagen/managed", { ...loadConfig(), releaseTagAppId: 7 });
+    expect(config.tagCreate.bypass_actors.some((a) => a.actor_type === "Integration")).toBe(false);
+  });
+
+  it("GivenABadAppId_WhenConfiguredForTheSource_ThenItThrows", () => {
+    for (const releaseTagAppId of [undefined, null, "7", 0, -1, 1.5]) {
+      expect(() => repoConfig(manifest.source, { ...loadConfig(), releaseTagAppId })).toThrow(
+        /release_tag_app_id/,
+      );
+    }
   });
 });
 

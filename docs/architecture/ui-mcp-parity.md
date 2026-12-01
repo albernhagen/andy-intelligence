@@ -27,9 +27,14 @@ Step 1 of AI-285: Web UI and MCP parity: every action in both, enforced by a tes
 | Project setup checklist | `GET …/setup` | `project_setup` (AI-287) |
 | Brief chat: read, send a message, start over | `GET`/`POST`/`DELETE …/brief/chat` (the web streams the reply) | `brief_chat`, `brief_chat_reset` (AI-421) |
 | Plan chat: read, send a message, start over | `GET`/`POST`/`DELETE …/plan/chat` (the web streams the reply) | `plan_chat`, `plan_chat_reset` (AI-432) |
+| Ideate chat: read, send a message, start over, record the epic | `GET`/`POST`/`DELETE …/ideate/chat` (the web streams the reply), `POST …/ideate/chat/record` | `ideate_chat`, `ideate_chat_reset`, `ideate_chat_record` (AI-433) |
+| Milestone interview: read, send a message, start over | `GET`/`POST`/`DELETE …/milestones/:milestoneId/interview` (the web streams the reply) | `milestone_interview`, `milestone_interview_reset` (AI-434) |
+| Refine chat on a ticket: read, send a message, start over, apply the proposal | `GET`/`POST`/`DELETE …/tickets/:ticketId/refine-chat` (the web streams the reply), `POST …/refine-chat/apply` | `refine_chat`, `refine_chat_reset`, `refine_chat_apply` (AI-436) |
+| Milestone interview: accept the proposal (creates its epics and stories) | `POST …/milestones/:milestoneId/interview/accept` | `milestone_interview_accept` (AI-452) |
 | Onboarding steps: read, mark a hand step done | `GET …/onboarding`, `POST …/onboarding/marks` | `project_setup` (`onboarding`, `mark`; AI-381) |
 | The board, every stage | `GET …/board` | `board` (AI-296) |
 | Roadmap of milestones; milestone map | `GET /roadmap`, `…/roadmap` (AI-202 screen) | `roadmap`; `milestone_map` (MCP only) |
+| What's next: a project's next actions | `GET …/next-actions` (the board's card) | `next_actions` (AI-445) |
 | Create a project | `POST /projects` | `create_project` (AI-297) |
 | Milestones: list, create, edit, set status, attach an epic | `GET`/`POST …/milestones`, `PATCH …/milestones/:id`, `PUT …/tickets/:id/milestone` (AI-311: epic panel, roadmap, board) | `list_milestones`, `create_milestone`, `edit_milestone`, `set_milestone_status`, `set_epic_milestone` (AI-304) |
 | List local runners | `GET /runners` | `list_runners` (AI-294) |

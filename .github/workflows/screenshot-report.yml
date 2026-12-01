@@ -1,0 +1,59 @@
+name: Screenshot report
+run-name: "Screenshot report for ${{ github.event.workflow_run.head_branch || format('PR #{0}', inputs.pr) }}"
+
+# Shows a PR's changed screens, before and after, in its description (AI-464, ADR-0176).
+# Screenshots inform; they never fail a check. When a PR's UI screenshots check finishes, this
+# takes the screens that check rendered differently from the base (its `screenshot-changes`
+# artifact), stores them on the `screenshots` branch and writes the table. No changed screen: a
+# table left by an earlier push is removed. To write a PR's table again by hand:
+# Actions → Screenshot report → Run workflow on the default branch, with the PR's number.
+#
+# This workflow holds a write token, so it runs none of the PR's code (.github/AGENTS.md):
+# `workflow_run` and `workflow_dispatch` run the default branch's copy of this file, the job checks
+# out the default branch, and only that branch's script reads the images the PR's own run
+# uploaded, as data. The PR's code ran in its `pull_request` run, with that run's read-only token
+# and cache scope. A fork's run gets no job. The token is the job's own: a push made with it
+# starts no workflow, and it goes only to the unprotected `screenshots` branch.
+
+on:
+  workflow_run:
+    workflows: ["UI screenshots"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "Number of an open PR from a branch of this repo"
+        type: string
+        required: true
+
+permissions: {}
+
+# One report per PR branch at a time; a newer one waits, then replaces what the older wrote.
+concurrency:
+  group: screenshot-report-${{ github.event.workflow_run.head_branch || inputs.pr }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: >-
+      (github.event_name == 'workflow_dispatch'
+        && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+      || (github.event_name == 'workflow_run'
+        && github.event.workflow_run.event == 'pull_request'
+        && github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10 # cap (ADR-0028)
+    permissions:
+      contents: write # pushes images to the `screenshots` branch only
+      pull-requests: write # the table in the PR description
+      actions: read # the PR's UI screenshots run and its artifact
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: ./platform/actions/screenshot-report
+        with:
+          run-id: ${{ github.event.workflow_run.id }}
+          pr: ${{ inputs.pr }}
+          github-token: ${{ github.token }}

@@ -33,7 +33,8 @@ v1.x screens:
 - Inbox (AI-30): one card per ticket (type, key, linked title, stage) holding its open questions, or "Flagged for you" when it has none; under All projects, a counted heading per project.
   - Order (`inboxCards`, `lib/needs-you.ts`): Backlog tickets whose only Definition of Ready gap is their questions, then tickets past Backlog, then other Backlog; ties by rank, then urgency. Done, Cancelled and archived last, under "Stale".
   - Answers: suggested first, one click; free text stays. "Accept all suggested" answers a card's questions in order, stopping at the first error. An answer leaves the cached inbox at once, so counts update without a reload.
-- Screenshot checks: Playwright over the API with seeded fakes (`apps/web/e2e/`), CI job `ui-screenshots` (§8.1).
+- Browser checks: Playwright over the API with seeded fakes (`apps/web/e2e/`), CI job `ui-screenshots` (§8.1): assertions gate; screenshots only inform, shown before and after in the PR (ADR-0176).
+- No silent buttons (AI-449): a write in flight shows a bar, a failed write the screen doesn't show becomes a toast (`lib/query-client.ts`), and the same CI job clicks every button on every screen and fails on one that changes nothing (`e2e/silent-buttons.spec.ts`).
 
 **Built in AI-28: Board v2 (M3, ADR-0059 row "Board"):**
 - One read, `GET /api/projects/:id/board`: tickets with questions, run in flight, latest PR (≤ 50 history reads, ADR-0028).

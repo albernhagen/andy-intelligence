@@ -7,6 +7,8 @@ import { DRAG_PREVIEW_CLASS } from "@/components/DragPreview";
 import { EpicBreakdownPanel, useWaitingBreakdowns } from "@/components/EpicBreakdown";
 import { MilestoneCaseView } from "@/components/MilestoneCase";
 import { MILESTONE_STATUS } from "@/components/MilestoneControls";
+import { MilestoneInterview } from "@/components/MilestoneInterview";
+import { INTERVIEW_ANCHOR, MilestoneNextStep } from "@/components/MilestoneNextStep";
 import { NotFound } from "@/components/NotFound";
 import { PageHeader } from "@/components/PageHeader";
 import { ListSkeleton } from "@/components/PageSkeleton";
@@ -45,8 +47,10 @@ import { cn } from "@/lib/utils";
  * A milestone's own page (AI-405), at `/p/<project>/m/<milestone id>`: its name, outcome, status
  * (with the roadmap's status pick), progress, case and effort; every epic in it, Done ones
  * included and child epics nested, reordered and moved to another milestone as the roadmap's
- * writes do; Draft tickets per epic (AI-383); New epic, created straight into it; and what waits
- * on Andy inside it. Read from the roadmap's query, so the roadmap and this page share one cache.
+ * writes do; Breakdown per epic (AI-383, AI-438); New epic, created straight into it; and what waits
+ * on Andy inside it; and, while it is approved and not done, its interview with Claude (AI-434),
+ * whose accepted proposal becomes its epics and its spec (AI-452); a next step leads into it (AI-453).
+ * Read from the roadmap's query, so the roadmap and this page share one cache.
  * An unknown id, or another project's, shows the not-found page.
  */
 export function MilestonePage() {
@@ -95,6 +99,7 @@ export function MilestonePage() {
           <Progress done={m.progress.done} total={m.progress.total} />
           <CountChips counts={m.counts} />
         </div>
+        <MilestoneNextStep projectId={projectId} milestone={m} onPage />
       </section>
       <section aria-labelledby="milestone-case" className="space-y-2">
         <h3 id="milestone-case" className="text-sm font-medium">
@@ -102,7 +107,29 @@ export function MilestonePage() {
         </h3>
         <MilestoneCaseView projectId={projectId} milestone={m} />
       </section>
+      {m.spec && (
+        <section aria-labelledby="milestone-spec" className="space-y-2">
+          <h3 id="milestone-spec" className="text-sm font-medium">
+            Spec
+          </h3>
+          {/* Model text from the accepted interview (AI-452): plain text, never markdown or links. */}
+          <details className="max-w-2xl rounded-lg border border-border bg-raised p-3 text-sm">
+            <summary className="cursor-pointer">From the interview with Claude</summary>
+            <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-words text-xs">
+              {m.spec}
+            </pre>
+          </details>
+        </section>
+      )}
       <NeedsYouHere projectId={projectId} milestone={m} />
+      {m.status === "approved" && !m.done && (
+        <section aria-labelledby={INTERVIEW_ANCHOR} className="scroll-mt-16 space-y-2">
+          <h3 id={INTERVIEW_ANCHOR} className="text-sm font-medium">
+            Interview with Claude
+          </h3>
+          <MilestoneInterview projectId={projectId} milestoneId={m.id} />
+        </section>
+      )}
       <MilestoneEpics projectId={projectId} milestone={m} milestones={r.milestones} epics={epics} />
       {r.truncated && (
         <p className="text-xs text-muted-foreground">
@@ -271,7 +298,8 @@ function MilestoneEpics({
 
 /**
  * One top-level epic: its order controls, its summary, Move to (every milestone, with its status
- * and outcome), Draft tickets (the epic panel's breakdown, shown on request), then its child
+ * and outcome), Breakdown (the epic panel's breakdown with Draft tickets, shown on request;
+ * AI-438: named apart from the panel's own Draft tickets button), then its child
  * epics nested under it.
  */
 function EpicPageRow({
@@ -322,7 +350,7 @@ function EpicPageRow({
                 aria-expanded={drafting}
                 onClick={() => setDrafting(!drafting)}
               >
-                Draft tickets
+                Breakdown
               </Button>
             )}
           </div>

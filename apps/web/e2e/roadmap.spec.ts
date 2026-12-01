@@ -18,6 +18,41 @@ const counts = (over: Partial<RoadmapCounts> = {}): RoadmapCounts => ({
   ...over,
 });
 
+const NO_ROADMAP_COST = {
+  paidCostUsd: 0,
+  subscriptionCostUsd: 0,
+  tokensIn: 0,
+  tokensOut: 0,
+  completedRuns: 0,
+  unknownRuns: 0,
+  partial: false,
+};
+
+/** AI-456: what M4's tickets have cost so far: some paid, most on the subscription. */
+const M4_COST = {
+  paidCostUsd: 4.2,
+  subscriptionCostUsd: 61.35,
+  tokensIn: 48_200_000,
+  tokensOut: 1_310_000,
+  completedRuns: 57,
+  unknownRuns: 2,
+  partial: false,
+};
+
+const NO_ESTIMATE = {
+  remainingLowUsd: 0,
+  remainingHighUsd: 0,
+  estimatedTickets: 0,
+  unestimatedTickets: 0,
+};
+/** AI-457: what M4's nine unfinished tickets are likely to cost still. */
+const M4_ESTIMATE = {
+  remainingLowUsd: 6.4,
+  remainingHighUsd: 14.9,
+  estimatedTickets: 7,
+  unestimatedTickets: 2,
+};
+
 const epic = (
   key: string,
   title: string,
@@ -34,6 +69,8 @@ const epic = (
   state,
   progress: { done, total },
   counts: counts(over),
+  cost: NO_ROADMAP_COST,
+  estimate: NO_ESTIMATE,
   children: [],
 });
 
@@ -58,6 +95,10 @@ const ROADMAP: ProjectRoadmap = {
       counts: counts(),
       epicKeys: ["AI-21"],
       case: null,
+      spec: null,
+      nextStep: null,
+      cost: NO_ROADMAP_COST,
+      estimate: NO_ESTIMATE,
       effort: effort(9, 3, 5, 1),
     },
     {
@@ -71,6 +112,11 @@ const ROADMAP: ProjectRoadmap = {
       counts: counts({ needsYou: 2, inReview: 3, inProgress: 1, blocked: 4, notStarted: 1 }),
       epicKeys: ["AI-84", "AI-285"],
       case: null,
+      spec: null,
+      // AI-453: its interview has a proposal waiting, so the row leads back into it.
+      nextStep: { kind: "continue_interview", proposal: true, accepting: false },
+      cost: M4_COST,
+      estimate: M4_ESTIMATE,
       effort: effort(32, 10, 18, 2, 2),
     },
     {
@@ -84,6 +130,10 @@ const ROADMAP: ProjectRoadmap = {
       counts: counts({ inReview: 1, blocked: 13 }),
       epicKeys: ["AI-153"],
       case: null,
+      spec: null,
+      nextStep: null,
+      cost: NO_ROADMAP_COST,
+      estimate: NO_ESTIMATE,
       effort: effort(20, 4, 12, 4),
     },
     {
@@ -96,11 +146,15 @@ const ROADMAP: ProjectRoadmap = {
       progress: { done: 0, total: 6 },
       counts: counts({ notStarted: 6 }),
       epicKeys: ["AI-290"],
+      spec: null,
+      nextStep: null,
       case: {
         serves: "People Andy brings onto a project",
         expectedReturn: "A second person reviews PRs; Andy's review queue halves.",
         cheapestTest: "Share one project read-only with one person for a week.",
       },
+      cost: NO_ROADMAP_COST,
+      estimate: NO_ESTIMATE,
       effort: effort(6, 2, 3, 0, 1),
     },
   ],
@@ -116,6 +170,8 @@ const ROADMAP: ProjectRoadmap = {
         blocked: 4,
         notStarted: 1,
       }),
+      cost: M4_COST,
+      estimate: M4_ESTIMATE,
       children: [
         { ...epic("AI-302", "Board polish", "in_progress", 2, 5, { inProgress: 1 }), children: [] },
       ],
@@ -127,6 +183,11 @@ const ROADMAP: ProjectRoadmap = {
       inReview: 2,
     }),
   ],
+  estimates: {
+    S: { lowUsd: 0.4, highUsd: 1.1, samples: 9, from: "project" },
+    M: { lowUsd: 1.2, highUsd: 3.4, samples: 12, from: "project" },
+    L: null,
+  },
   truncated: false,
 };
 

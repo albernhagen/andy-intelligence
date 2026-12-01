@@ -1,5 +1,5 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
-import { MilestoneCase, MilestoneStatus, Stage } from "@andy/contracts";
+import { CostTotals, MilestoneCase, MilestoneStatus, Stage } from "@andy/contracts";
 import type {
   ProjectRoadmap as ProjectRoadmapValue,
   RoadmapEpic as RoadmapEpicValue,
@@ -25,6 +25,31 @@ const json = <S extends z.ZodType>(schema: S, description: string) => ({
 const ProjectParams = z.object({ projectId: z.string().regex(/^[a-z][a-z0-9]{0,9}$/) });
 const Count = z.number().int().nonnegative();
 
+const Cost = CostTotals.extend({
+  partial: z.boolean().describe("Some tickets' totals could not be read: the sums may be low"),
+}).describe(
+  "Summed over tickets that aren't Cancelled (AI-456, ADR-0183): paid dollars, subscription-equivalent dollars (an estimate, not money spent), tokens in and out, finished agent tasks and those with unknown cost",
+);
+
+const Estimate = z
+  .object({
+    remainingLowUsd: z.number().nonnegative(),
+    remainingHighUsd: z.number().nonnegative(),
+    estimatedTickets: Count,
+    unestimatedTickets: Count,
+  })
+  .describe(
+    "What its unfinished tickets are likely to cost still (AI-457), in dollars at API prices: each one's size range less what it has spent, summed. unestimatedTickets: unfinished tickets with no size, or too few finished tickets of their size",
+  );
+const SizeEstimate = z
+  .object({
+    lowUsd: z.number().nonnegative(),
+    highUsd: z.number().nonnegative(),
+    samples: Count,
+    from: z.enum(["project", "all"]),
+  })
+  .nullable();
+
 const epicFields = {
   key: z.string(),
   title: z.string(),
@@ -40,6 +65,8 @@ const epicFields = {
     blocked: Count,
     notStarted: Count,
   }),
+  cost: Cost,
+  estimate: Estimate,
 };
 const ChildEpic = z.object({
   ...epicFields,
@@ -59,14 +86,35 @@ const RoadmapMilestone = z.object({
   done: z.boolean().describe("Computed: approved, with every epic Done"),
   progress: z.object({ done: Count, total: Count }),
   counts: epicFields.counts,
+  cost: Cost,
+  estimate: Estimate,
   epicKeys: z.array(z.string()),
   case: MilestoneCase.nullable().describe("Why it is worth building (ADR-0149); null: none yet"),
+  spec: z
+    .string()
+    .nullable()
+    .describe("Its spec from an accepted interview (AI-452): untrusted model text; null: none"),
   effort: z
     .object({
       tickets: Count,
       sizes: z.object({ S: Count, M: Count, L: Count, unsized: Count }),
     })
     .describe("Derived: its tickets that aren't Cancelled, and how many of each size"),
+  nextStep: z
+    .discriminatedUnion("kind", [
+      z.object({ kind: z.literal("start_interview") }),
+      z.object({
+        kind: z.literal("continue_interview"),
+        proposal: z.boolean(),
+        accepting: z.boolean(),
+      }),
+      z.object({ kind: z.literal("interview_busy"), milestoneId: z.string(), name: z.string() }),
+      z.object({ kind: z.literal("chat_off"), reason: z.string() }),
+    ])
+    .nullable()
+    .describe(
+      "Derived (AI-453): the step that moves an approved milestone on through its interview with Claude. start_interview: no epics yet, chat on. continue_interview: its interview is under way (proposal: epics wait for the accept; accepting: an accept hasn't finished). interview_busy: another milestone's interview is under way. chat_off: why; add an epic and break it down instead. null: none",
+    ),
 });
 
 export const ProjectRoadmap = z
@@ -77,6 +125,11 @@ export const ProjectRoadmap = z
     milestones: z.array(RoadmapMilestone),
     noMilestone: z.array(z.string()).describe("Top-level epics with no milestone, by key"),
     epics: z.array(RoadmapEpic),
+    estimates: z
+      .object({ S: SizeEstimate, M: SizeEstimate, L: SizeEstimate })
+      .describe(
+        "What a ticket of each size is likely to cost (AI-457): the 25th to 75th percentile of what finished tickets of that size cost, at API prices; from: this project's tickets, or all readable projects' when it has too few; null: fewer than 3 finished",
+      ),
     truncated: z.boolean(),
   })
   .openapi("ProjectRoadmap") satisfies z.ZodType<ProjectRoadmapValue>;
@@ -111,9 +164,12 @@ export function registerRoadmapRoutes(
   roadmap: RoadmapReader,
   access: ProjectAccess,
 ): void {
-  app.openapi(projectRoute, async (c) =>
-    c.json(await roadmap.project(c.req.valid("param").projectId), 200),
-  );
+  app.openapi(projectRoute, async (c) => {
+    const { actor } = signedIn(c.get("identity"));
+    // AI-457: other projects' finished tickets shape an estimate only when the caller can read them.
+    const canRead = (projectId: string) => access.canRead(actor, projectId);
+    return c.json(await roadmap.project(c.req.valid("param").projectId, canRead), 200);
+  });
 
   app.openapi(allRoute, async (c) => {
     const { actor } = signedIn(c.get("identity"));

@@ -66,19 +66,19 @@ const BASE: Record<OnboardingStepKey, Base> = {
     key: "reusable_workflows",
     label: "Allow reusable workflows",
     instruction:
-      "Apply sets this (Actions → General: all actions and reusable workflows allowed, workflows read-only), so once onboard or apply has run, mark it done.",
+      "Apply sets this (Actions → General: all actions and reusable workflows allowed, workflows read-only). The app reads it once the GitHub App has Administration; until then, mark it done after onboard or apply has run.",
     commands: [{ label: "Apply (if it hasn't run)", text: cmd(`apply ${REPO}`) }],
     link: { label: "Open Actions settings", url: gh("/settings/actions") },
-    how: "hand",
+    how: "live",
   },
   reviewer_token: {
     key: "reviewer_token",
     label: "Reviewer token",
     instruction:
-      "Repo secret CLAUDE_CODE_OAUTH_TOKEN, which the review agents read. Onboard set it; to set it alone, run token: it reads $CLAUDE_CODE_OAUTH_TOKEN or your Keychain, else runs claude setup-token and asks for the token in a hidden prompt. Never paste it into chat.",
+      "Repo secret CLAUDE_CODE_OAUTH_TOKEN, which the review agents read. Onboard set it; to set it alone, run token: it reads $CLAUDE_CODE_OAUTH_TOKEN or your Keychain, else runs claude setup-token and asks for the token in a hidden prompt. Never paste it into chat. The app never reads the secret: it counts the step done once a review agent has run on a pull request, and until then you can mark it done.",
     commands: [{ label: "Set the token secrets", text: cmd(`token ${REPO}`) }],
     link: { label: "Open Actions secrets", url: gh("/settings/secrets/actions") },
-    how: "hand",
+    how: "live",
   },
   agent_environment: {
     key: "agent_environment",

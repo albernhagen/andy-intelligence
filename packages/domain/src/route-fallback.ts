@@ -9,7 +9,7 @@ import {
 } from "@andy/contracts";
 import { quotaStatus, readingsForDispatch, type QuotaThresholds } from "./quota";
 import type { EffectiveRouting, RouteCandidate, SkippedRoute } from "./route-resolver";
-import { PROVIDER_BILLING } from "./runs";
+import { PROVIDER_BILLING } from "./provider-billing";
 
 /**
  * Quota-aware route fallback (AI-261: M10.14, routing-and-policy.md). Pure: dispatch reads the
