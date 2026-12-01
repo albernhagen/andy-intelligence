@@ -55,3 +55,34 @@ describe("InMemoryCodeHost.createReleaseTag", () => {
     expect(h.tags.size).toBe(0);
   });
 });
+
+describe("InMemoryCodeHost.writeRepoSetting", () => {
+  const host = () =>
+    new InMemoryCodeHost([
+      { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
+    ]);
+
+  it("GivenAnAllowedWrite_WhenWritten_ThenRecordedAndTheSeededAnswerComesBack", async () => {
+    const h = host();
+    h.writeAnswers.set(`${REPO}#rulesets`, { status: 422, data: { message: "bad" } });
+    expect(await h.writeRepoSetting(REPO, "POST", "rulesets", { name: "x" })).toEqual({
+      status: 422,
+      data: { message: "bad" },
+    });
+    expect(await h.writeRepoSetting(REPO, "PUT", "vulnerability-alerts")).toEqual({
+      status: 200,
+      data: {},
+    });
+    expect(h.settingWrites).toEqual([
+      { key: `POST ${REPO}#rulesets`, body: { name: "x" } },
+      { key: `PUT ${REPO}#vulnerability-alerts`, body: null },
+    ]);
+  });
+
+  it("GivenAForbiddenWriteOrUnknownRepo_WhenWritten_ThenThrowsOrNull", async () => {
+    const h = host();
+    await expect(h.writeRepoSetting(REPO, "DELETE", "")).rejects.toThrow(/not allowed/);
+    expect(await h.writeRepoSetting("someone/else", "PUT", "vulnerability-alerts")).toBeNull();
+    expect(h.settingWrites).toEqual([]);
+  });
+});
