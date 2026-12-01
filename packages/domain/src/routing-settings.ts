@@ -26,12 +26,14 @@ import {
 } from "./config-changes";
 import { DomainError } from "./errors";
 import { requireCan } from "./permissions";
+import { alwaysOnProviders, withAlwaysOn } from "./route-resolver";
 import { routeProblem } from "./routing-rules";
 
 /**
  * Routing settings (AI-239: M9.7): read and edit the global and per-project routing config for
  * the REST routes and MCP alike. Every save is owner-only (`change_routing`), every route must
- * pass `routeProblem` (AI-231: M9.4), and a project config may only narrow global. Each accepted
+ * pass `routeProblem` (AI-231: M9.4), and a project keeps its always-on providers on (AI-435,
+ * ADR-0175). A project's config replaces global's defaults; it isn't checked against them. Each accepted
  * save appends one ConfigChange (entity `routing`), so it is audited with who changed what.
  */
 
@@ -46,7 +48,7 @@ export type RoutingFields = Pick<RoutingConfig, "providers" | "tiers" | "steps">
 export interface ProjectRouting {
   projectId: string;
   config: RoutingConfig | null;
-  /** The project's config when it has one, else global; narrowing is checked on save. */
+  /** The project's config when it has one, else global's defaults; always-on providers on. */
   effective: RoutingConfig;
 }
 
@@ -87,7 +89,7 @@ export class RoutingSettings {
       global,
       projects: ids.map((projectId, i) => {
         const config = configs[i] ?? null;
-        return { projectId, config, effective: config ?? global };
+        return { projectId, config, effective: effectiveConfig(projectId, config, global) };
       }),
       truncated: projectIds.length > ids.length,
     };
@@ -99,7 +101,7 @@ export class RoutingSettings {
       this.store.getGlobal(),
       this.store.getProject(projectId),
     ]);
-    return { projectId, config, effective: config ?? global };
+    return { projectId, config, effective: effectiveConfig(projectId, config, global) };
   }
 
   /** Saves the global config. `ifUpdatedAt` is the `updatedAt` read (null: never stored). */
@@ -118,10 +120,9 @@ export class RoutingSettings {
   }
 
   /**
-   * Saves a project's config; refused unless every part of it narrows global. The check reads
-   * global outside the store's write, so a global save in between can leave a stored project
-   * config wider than global: the route resolver (AI-238: M9.6) narrows to the current global
-   * at run time, so a wider stored config never widens what runs.
+   * Saves a project's config (AI-435, ADR-0175): it replaces global's defaults for that project,
+   * so it isn't compared with global. Refused when it turns off a provider the project must keep
+   * on (`ALWAYS_ON_PROVIDERS`).
    */
   async putProject(
     projectId: string,
@@ -133,14 +134,11 @@ export class RoutingSettings {
     requireCan(actor, "change_routing", projectId);
     await this.requireProject(projectId);
     const input = this.input(projectId, fields);
-    const [global, before] = await Promise.all([
-      this.store.getGlobal(),
-      this.store.getProject(projectId),
-    ]);
-    const wider = widerThanGlobal(input, global);
-    if (wider.length > 0) {
-      throw new DomainError("invalid_field", "a project's routing may only narrow global", wider);
+    const off = alwaysOnProblems(projectId, input);
+    if (off.length > 0) {
+      throw new DomainError("invalid_field", "this project must keep a provider on", off);
     }
+    const before = await this.store.getProject(projectId);
     const saved = await this.store.put(input, ifUpdatedAt);
     await this.record(projectId, before, saved, actor, reason);
     return saved;
@@ -298,10 +296,11 @@ export class RoutingSettings {
   /**
    * Reverts one applied routing change, global or a project's (AI-275): each part it changed goes
    * back to its before value through the normal save, so the result is validated
-   * (`routeProblem`, and for a project narrowing to global), stored against the current version
+   * (`routeProblem`, and for a project its always-on providers), stored against the current version
    * and logged as a new change; then the original is marked `reverted`. Refused when a later
    * change touched the same parts, when the stored config no longer holds the change's values,
-   * and for a project's first save (there is no config to go back to).
+   * and for a project's first save (there is no config to go back to), and when the before values
+   * turn off a provider the project must keep on (the save refuses it).
    */
   async revert(
     changeId: string,
@@ -405,41 +404,22 @@ export function routingDiff(before: RoutingConfig | null, after: RoutingConfig):
   return diff;
 }
 
-/**
- * How `project` is wider than `global`, one line each; empty when it only narrows. A project may
- * turn a provider off but not on, keep a larger reserve and lower warn and pause levels, a lower
- * daily task limit, and use only routes global lists for the same tier.
- */
-export function widerThanGlobal(project: RoutingFields, global: RoutingFields): string[] {
-  const problems: string[] = [];
-  for (const key of ProviderKey.options) {
-    const p = project.providers[key];
-    const g = global.providers[key];
-    if (p.enabled && !g.enabled) problems.push(`provider ${key} is off globally`);
-    if (p.reservePct < g.reservePct) {
-      problems.push(`provider ${key}: reserve ${p.reservePct}% is below global ${g.reservePct}%`);
-    }
-    if (p.warnPct > g.warnPct) {
-      problems.push(`provider ${key}: warn at ${p.warnPct}% is above global ${g.warnPct}%`);
-    }
-    if (p.pausePct > g.pausePct) {
-      problems.push(`provider ${key}: pause at ${p.pausePct}% is above global ${g.pausePct}%`);
-    }
-    if (g.dailyTaskLimit !== null && (p.dailyTaskLimit ?? Infinity) > g.dailyTaskLimit) {
-      problems.push(`provider ${key}: daily task limit is above global ${g.dailyTaskLimit}`);
-    }
-  }
-  for (const [tier, routes] of Object.entries(project.tiers) as [TierKey, Route[]][]) {
-    const allowed = global.tiers[tier].map((r) => JSON.stringify(r));
-    routes.forEach((route, i) => {
-      if (!allowed.includes(JSON.stringify(route))) {
-        problems.push(
-          `tier ${tier}, route ${i + 1}: ${route.harness} on ${route.provider} (${route.model}) isn't a global ${tier} route`,
-        );
-      }
-    });
-  }
-  return problems;
+/** The routing a project reads as applying: its config or global's, always-on providers on. */
+function effectiveConfig(
+  projectId: string,
+  config: RoutingConfig | null,
+  global: RoutingConfig,
+): RoutingConfig {
+  const base = config ?? global;
+  const providers = withAlwaysOn(projectId, base.providers);
+  return providers === base.providers ? base : { ...base, providers };
+}
+
+/** Each always-on provider `fields` turns off for `projectId`, one line each; empty when none. */
+export function alwaysOnProblems(projectId: string | null, fields: RoutingFields): string[] {
+  return alwaysOnProviders(projectId)
+    .filter((k) => !fields.providers[k].enabled)
+    .map((k) => `provider ${k} stays on for this project`);
 }
 
 /**

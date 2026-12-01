@@ -1,6 +1,7 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { ClaudeCodeActionsExecutor } from "@andy/github";
 import {
+  MilestoneInterviews,
   MilestoneService,
   BuildDispatcher,
   SyncRuns,
@@ -78,6 +79,9 @@ import { ConnectedCodeHost, GitHubConnection, gitHubCodeHost } from "./github/co
 import { BaselineProposer } from "./github/registration";
 import { ChatService } from "./chat-service";
 import { BriefChatService } from "./brief-chat-service";
+import { PlanChatService } from "./plan-chat-service";
+import { IdeateChatService } from "./ideate-chat-service";
+import { MilestoneInterviewService } from "./milestone-interview-service";
 import { DirectExecutor } from "./direct-executor";
 import { actionsTokenVerifier, type ActionsTokenVerifier } from "./github/token";
 import type { ToolServices } from "./mcp/tools";
@@ -87,6 +91,7 @@ import { runnerCredentials } from "./runners";
 import { OpenRouterGateway } from "./openrouter";
 import { PullRequestMerger } from "./merge";
 import { SetupChecklistReader } from "./setup";
+import { NextActionsReader } from "./next-actions";
 import { OnboardingReader } from "./onboarding";
 import { SpendSettingsService } from "./spend";
 import { ProjectLogoService } from "./project-logos";
@@ -610,6 +615,21 @@ export function createServices(raw: AppDeps): Services {
     email ? (id, plan) => email.planNeedsYou(id, plan.proposal.milestones.length) : undefined,
     milestoneService,
   );
+  // AI-432: the plan chat, through the chat gateway; off (it says why) without one.
+  const planChat = new PlanChatService(deps.tracker, plans, brief, chat, now);
+  // AI-433: the ideate chat, the same way.
+  const ideateChat = new IdeateChatService(deps.tracker, ideate, brief, chat, now);
+  // AI-434: a milestone's interview, the same way; absent without a milestone store.
+  const milestoneInterview = milestoneService
+    ? new MilestoneInterviewService(
+        deps.tracker,
+        milestoneService,
+        new MilestoneInterviews(deps.tracker, now),
+        brief,
+        chat,
+        now,
+      )
+    : null;
   const breakdowns: EpicBreakdownService | null =
     deps.epicBreakdowns && milestoneService
       ? new EpicBreakdownService(deps.tracker, deps.epicBreakdowns, service, milestoneService, now)
@@ -662,6 +682,18 @@ export function createServices(raw: AppDeps): Services {
     ? new ConfigRevert(deps.tracker, projects, deps.configChanges, now, routing, milestoneService)
     : null;
 
+  const onboarding = new OnboardingReader(
+    deps.tracker,
+    deps.runs,
+    connection ? new ConnectedCodeHost(connection) : null,
+    async () => {
+      const slug = (await connection?.get())?.slug;
+      return slug ? `https://github.com/apps/${slug}/installations/new` : null;
+    },
+    now,
+    deps.deployments ?? null,
+  );
+  const roadmap = new RoadmapReader(deps.tracker, board, deps.milestones ?? null);
   return {
     deps,
     now,
@@ -688,6 +720,9 @@ export function createServices(raw: AppDeps): Services {
     briefChat,
     ideate,
     plans,
+    planChat,
+    ideateChat,
+    milestoneInterview,
     breakdowns,
     configProposals,
     configRevert,
@@ -705,17 +740,9 @@ export function createServices(raw: AppDeps): Services {
       deps.tracker,
       connection ? new ConnectedCodeHost(connection) : null,
     ),
-    onboarding: new OnboardingReader(
-      deps.tracker,
-      deps.runs,
-      connection ? new ConnectedCodeHost(connection) : null,
-      async () => {
-        const slug = (await connection?.get())?.slug;
-        return slug ? `https://github.com/apps/${slug}/installations/new` : null;
-      },
-      now,
-      deps.deployments ?? null,
-    ),
+    onboarding,
+    // AI-445: the What's next card and MCP `next_actions` share this reader.
+    nextActions: new NextActionsReader(deps.tracker, board, plans, brief, onboarding, roadmap),
     spend: new SpendSettingsService(
       projects,
       async (id) => (await deps.tracker.getProject(id))?.spendCaps ?? null,
@@ -728,7 +755,7 @@ export function createServices(raw: AppDeps): Services {
     board,
     // AI-198, AI-193: each project's board through the same read cache as board polls.
     work: new WorkReader(deps.tracker, board),
-    roadmap: new RoadmapReader(deps.tracker, board, deps.milestones ?? null),
+    roadmap,
     whatsNew,
     releases,
     // AI-393: project logos; absent without a logo store (routes and tools both).

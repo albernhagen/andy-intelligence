@@ -38,9 +38,27 @@ const proposal: EpicBreakdownProposal = {
   ],
 };
 
-async function seeded(status: MilestoneStatus = "approved", path = "/") {
-  const h = renderApp(path);
-  await h.tracker.createProject({ name: "AI", key: "AI" });
+/** Set true to make the next reads of the epic's agent tasks fail (AI-438). */
+const runsRead = { fail: false };
+
+async function seeded(status: MilestoneStatus = "approved", path = "/", withRepo = false) {
+  runsRead.fail = false;
+  const h = renderApp(path, {
+    ...(withRepo ? { githubConnected: true } : {}),
+    beforeFetch: async (request: Request) => {
+      if (
+        runsRead.fail &&
+        request.method === "GET" &&
+        /\/runs$/.test(new URL(request.url).pathname)
+      )
+        throw new TypeError("network down");
+    },
+  });
+  await h.tracker.createProject({
+    name: "AI",
+    key: "AI",
+    ...(withRepo ? { repos: ["albernhagen/andy-intelligence"] } : {}),
+  });
   await h.milestones.create({
     id: "m4",
     projectId: "ai",
@@ -107,8 +125,48 @@ describe("epic breakdown on the epic panel (AI-383)", () => {
       ),
     ).toBe(true);
     expect(
-      within(section).getByText("M4: Epics is parked: approve it on the roadmap first."),
+      within(section).getByText(
+        /Can't draft yet: M4: Epics is parked: approve it on the roadmap first\./,
+      ),
     ).toBeTruthy();
+    expect(
+      within(section).getByRole("link", { name: "Open the roadmap" }).getAttribute("href"),
+    ).toBe("/p/ai/roadmap");
+  });
+
+  it("GivenAStartableEpic_WhenTheTaskStarts_ThenThePanelLinksItAtOnceAndNoSecondRequestGoes", async () => {
+    const { h, epic } = await seeded("approved", "/", true);
+    const section = await openPanel(h, epic.key);
+    const button = await within(section).findByRole("button", { name: "Draft tickets" });
+    await h.user.click(button);
+    const link = await within(section).findByRole("link", { name: "Agent task · plan-epic" });
+    expect(within(section).queryByRole("button", { name: /Draft tickets/ })).toBeNull();
+    const runs = (await h.runs.listForTicket("ai", epic.id)).filter((r) => r.step === "plan-epic");
+    expect(runs).toHaveLength(1);
+    expect(link.getAttribute("href")).toBe(`/p/ai/runs/${runs[0]!.id}`);
+  });
+
+  it("GivenTheAgentTasksReadFails_WhenThePanelOpens_ThenTheBoxShowsTheErrorWithRetry", async () => {
+    const { h, epic } = await seeded();
+    runsRead.fail = true;
+    const section = await openPanel(h, epic.key);
+    expect(await within(section).findByRole("alert")).toBeTruthy();
+    runsRead.fail = false;
+    await h.user.click(within(section).getByRole("button", { name: "Retry" }));
+    expect(await within(section).findByRole("button", { name: "Draft tickets" })).toBeTruthy();
+  });
+
+  it("GivenAWaitingDraftOnScreen_WhenABackgroundReadFails_ThenTheDraftKeepsItsControls", async () => {
+    const { h, epic } = await withWaiting();
+    const section = await openPanel(h, epic.key);
+    await within(section).findByRole("button", { name: "Approve: create 2 tickets" });
+    runsRead.fail = true;
+    await h.queryClient.refetchQueries({ queryKey: ["runs"] });
+    expect(h.queryClient.getQueryCache().findAll({ queryKey: ["runs"] })[0]?.state.status).toBe(
+      "error",
+    );
+    expect(within(section).getByRole("button", { name: "Approve: create 2 tickets" })).toBeTruthy();
+    runsRead.fail = false;
   });
 
   it("GivenAChildEpic_WhenItsPanelOpens_ThenThereIsNoBreakdown", async () => {

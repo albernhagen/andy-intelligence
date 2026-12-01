@@ -8,10 +8,11 @@ Moved unchanged from [domain-and-ports.md](domain-and-ports.md) (AI-221): the ro
 | **Harness** | key (claude-code, jules, opencode, direct), runtime (actions / api / in-process), compatible providers, capabilities (agentic, skills, subagents) |
 | **Model** | id, provider, price in/out, context, metadata, last_scouted |
 | **Tier** | key (frontier, strong, fast, cheap), ordered **routes** of (harness, provider, model) |
-| **Policy** | scope (global / project / epic / ticket), gates, autonomy, auto-merge rules, write policy, step→tier mapping |
+| **Policy** | scope (global defaults / project / epic / ticket), gates, autonomy, auto-merge rules, write policy, step→tier mapping |
 
 ### Configuration rules
-- **Global config is the ceiling; project config can only narrow** (disable providers, lower caps, raise reserves, pin tiers).
+- **A project's own routing replaces global for it; global only supplies the defaults** for projects without their own (ADR-0175: Model routing is set per project, AI-435). Edited in project settings → Routing; Settings → Models edits the defaults. Spend caps stay global ceilings ([`spend-and-caps.md`](spend-and-caps.md)).
+- **Always-on providers:** project AI keeps `claude-api` on (`ALWAYS_ON_PROVIDERS`, `packages/domain/src/route-resolver.ts`); a save turning it off is refused.
 - **Compatibility enforced on save:** `claude-code` ↔ `claude-sub` or `claude-api` (AI-260) + Claude models; `jules` ↔ `google-sub`; `opencode` / `direct` ↔ `openrouter` + any model. Rule: `routeProblem` in `packages/domain/src/routing-rules.ts` (AI-231).
 - **Override precedence:** ticket → epic (not `executor`) → project → global; the names are under Layers below.
 - Every change is a ConfigChange (audited, revertable). Agent/scout proposals are `pending` until Andy approves.
@@ -23,8 +24,8 @@ Who sets a ticket's worker, tier and route; first match wins (`packages/domain/s
 |---|---|
 | Ticket override | Set on the ticket itself. |
 | Epic override | Set on its epic; the tickets under it inherit. A milestone is an epic titled `M<N>: …`. |
-| Project default | The project's default worker and its routing config, which can only narrow global. |
-| Global | Andy's routing config: the ceiling. A tier from size (S → fast, M/L → strong) counts here. |
+| Project default | The project's default worker and its own routing config, which replaces global's. |
+| Global | Andy's default routing, for projects without their own. A tier from size (S → fast, M/L → strong) counts here. |
 
 ### Default global quota policy
 ```

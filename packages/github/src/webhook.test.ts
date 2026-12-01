@@ -143,6 +143,19 @@ describe("toCodeHostEvent", () => {
     expect(long.kind === "pull_request" && long.pullRequest.bodyFirstLine.length).toBe(256);
   });
 
+  it("GivenABodyThatOpensWithAttributionLines_WhenMapped_ThenTheFirstLineIsTheOneAfterThem", () => {
+    const body = [
+      '<!-- claude-projects-attribution: {"github_login":"someone"} -->',
+      "_Requested by **Someone** · [project thread](https://claude.ai/code/project/x)_",
+      "",
+      "https://ai.andybernhagen.com/p/ai/t/AI-14",
+    ].join("\n");
+    const event = toCodeHostEvent(meta("pull_request"), pullRequest({ body }));
+    expect(event.kind === "pull_request" && event.pullRequest.bodyFirstLine).toBe(
+      "https://ai.andybernhagen.com/p/ai/t/AI-14",
+    );
+  });
+
   it("GivenACompletedCheckRunWithAnUnknownConclusion_WhenMapped_ThenConclusionIsOther", () => {
     const event = toCodeHostEvent(meta("check_run"), {
       action: "completed",

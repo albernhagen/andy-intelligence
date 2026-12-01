@@ -10,7 +10,8 @@ stubResizeObserver();
 
 /**
  * AI-243: M9.8, rebuilt by AI-376: Models: Settings → Models against the in-process API and
- * routing store. Every change collects in one save bar; Save writes them as one change.
+ * routing store. Every change collects in one save bar; Save writes them as one change. Since
+ * AI-435 it edits only the global defaults; a project's routing is in its settings.
  */
 
 beforeAll(() => {
@@ -224,17 +225,12 @@ describe("Models settings page", () => {
     expect(form).toBeTruthy();
   });
 
-  it("GivenAProjectWithoutItsOwnRouting_WhenPicked_ThenItsNarrowedViewAndAProjectEditor", async () => {
-    const { h } = await modelsPage();
-    await h.user.click(screen.getByRole("combobox", { name: "Routing for" }));
-    await h.user.click(await screen.findByRole("option", { name: /AI: Andy Intelligence/ }));
-    expect(await screen.findByText(/This project follows global/)).toBeTruthy();
-    const narrowed = screen.getByRole("region", { name: "Narrowed view" });
-    // Frontier and Strong both run on Opus by default.
+  it("GivenTheModelsPage_WhenOpened_ThenItEditsOnlyTheGlobalDefaults", async () => {
+    await modelsPage();
     expect(
-      within(narrowed).getAllByText(/Opus \(Claude Code · Claude subscription\)/),
-    ).toHaveLength(2);
-    expect(screen.getByRole("form", { name: "Routing for ai" })).toBeTruthy();
+      screen.getByText(/Default routing for projects that haven't set their own/),
+    ).toBeTruthy();
+    expect(screen.queryByRole("combobox", { name: "Routing for" })).toBeNull();
   });
 
   it("GivenRoutingChangedElsewhere_WhenItArrives_ThenTheDraftStaysAndReloadIsOffered", async () => {
@@ -306,23 +302,6 @@ describe("Models settings page", () => {
 
   describe("unsaved changes are never dropped silently", () => {
     afterEach(() => vi.restoreAllMocks());
-
-    it("GivenUnsavedChanges_WhenAnotherScopeIsPickedAndKept_ThenTheDraftStays", async () => {
-      const { h, form } = await modelsPage();
-      await h.user.click(within(form).getByRole("switch", { name: "OpenRouter on" }));
-      const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-      await h.user.click(screen.getByRole("combobox", { name: "Routing for" }));
-      await h.user.click(await screen.findByRole("option", { name: /AI: Andy Intelligence/ }));
-
-      expect(confirm).toHaveBeenCalledWith("Discard 1 unsaved routing change?");
-      expect(screen.getByRole("form", { name: "Global routing" })).toBeTruthy();
-      expect(within(bar()!).getByText("OpenRouter: on")).toBeTruthy();
-
-      confirm.mockReturnValue(true);
-      await h.user.click(screen.getByRole("combobox", { name: "Routing for" }));
-      await h.user.click(await screen.findByRole("option", { name: /AI: Andy Intelligence/ }));
-      expect(await screen.findByRole("form", { name: "Routing for ai" })).toBeTruthy();
-    });
 
     it("GivenUnsavedChanges_WhenLeavingThePageAndKept_ThenItStays", async () => {
       const { h, form } = await modelsPage();

@@ -50,7 +50,7 @@ export function routeLayers(input: {
   ticket: LayerTicket;
   /** The ticket's epic when its overrides cascade (`cascadesFrom`), else null. */
   epic: LayerEpic;
-  project: Pick<Project, "defaultWorker">;
+  project: Pick<Project, "id" | "defaultWorker">;
   global: RoutingConfig;
   /** The project's own routing config; null when it follows global. */
   projectConfig: RoutingConfig | null;
@@ -58,7 +58,7 @@ export function routeLayers(input: {
 }): TicketRouting {
   const { ticket, epic, project, global, projectConfig } = input;
   const step = input.step ?? "build";
-  const routing = effectiveRouting(global, projectConfig);
+  const routing = effectiveRouting(global, projectConfig, project.id);
   const merged = withEpicOverrides(ticket, epic);
   const resolved = buildRoute(merged, routing, step);
 

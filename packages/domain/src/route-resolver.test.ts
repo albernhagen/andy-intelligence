@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { buildRoute } from "./builds";
 import { effectiveRouting, resolveRoute, skippedText } from "./route-resolver";
 
-/** AI-238: M9.6: narrowing and first usable route. */
+/** AI-238: M9.6 first usable route; AI-435: a project's routing replaces global. */
 
 const claude = (model: string): Route => ({
   harness: "claude-code",
@@ -72,82 +72,87 @@ describe("default routing picks today's routes", () => {
   });
 });
 
-describe("effectiveRouting: a project only narrows", () => {
-  it("GivenAProjectThatEnablesAProviderGlobalDisables_WhenNarrowed_ThenItStaysOff", () => {
+describe("effectiveRouting: a project's own routing replaces global (AI-435)", () => {
+  const other = (change: (c: RoutingConfig) => void = () => {}) =>
+    project((c) => {
+      c.projectId = "web";
+      change(c);
+    });
+
+  it("GivenAProjectThatEnablesAProviderGlobalDisables_WhenRead_ThenItIsOn", () => {
     const routing = effectiveRouting(
       DEFAULT_ROUTING,
-      project((c) => (c.providers["google-sub"].enabled = true)),
+      other((c) => (c.providers["google-sub"].enabled = true)),
     );
-    expect(routing.providers["google-sub"].enabled).toBe(false);
+    expect(routing.providers["google-sub"].enabled).toBe(true);
   });
 
-  it("GivenAProjectThatDisablesAProvider_WhenNarrowed_ThenItIsOff", () => {
+  it("GivenAProjectThatDisablesAProvider_WhenRead_ThenItIsOff", () => {
     const routing = effectiveRouting(
       DEFAULT_ROUTING,
-      project((c) => (c.providers["claude-sub"].enabled = false)),
+      other((c) => (c.providers["claude-sub"].enabled = false)),
     );
     expect(routing.providers["claude-sub"].enabled).toBe(false);
   });
 
-  it("GivenDifferentLevels_WhenNarrowed_ThenHigherReserveAndLowerWarnPauseAndLimitWin", () => {
+  it("GivenDifferentLevels_WhenRead_ThenTheProjectLevelsStand", () => {
+    const levels = { enabled: true, reservePct: 5, warnPct: 90, pausePct: 95, dailyTaskLimit: 40 };
+    const routing = effectiveRouting(
+      DEFAULT_ROUTING,
+      other((c) => (c.providers["google-sub"] = levels)),
+    );
+    expect(routing.providers["google-sub"]).toEqual(levels);
+  });
+
+  it("GivenAProjectTierWithARouteGlobalLacks_WhenRead_ThenTheProjectTierStandsInOrder", () => {
+    const tier = [claude("haiku"), claude("sonnet"), claude("opus")];
+    const routing = effectiveRouting(
+      DEFAULT_ROUTING,
+      other((c) => (c.tiers.strong = tier)),
+    );
+    expect(routing.tiers.strong).toEqual(tier);
+  });
+
+  it("GivenGlobalChangedAfterAProjectSavedItsOwn_WhenRead_ThenTheProjectStands", () => {
     const global = config((c) => {
-      c.providers["google-sub"] = {
-        enabled: true,
-        reservePct: 20,
-        warnPct: 70,
-        pausePct: 80,
-        dailyTaskLimit: 15,
-      };
+      c.steps.build = "strong";
+      c.tiers.fast = [claude("opus")];
     });
-    const routing = effectiveRouting(
-      global,
-      project((c) => {
-        c.providers["google-sub"] = {
-          enabled: true,
-          reservePct: 10,
-          warnPct: 75,
-          pausePct: 60,
-          dailyTaskLimit: 20,
-        };
-        c.providers["claude-sub"] = { ...c.providers["claude-sub"], reservePct: 40, warnPct: 50 };
-      }),
-    );
-    expect(routing.providers["google-sub"]).toEqual({
-      enabled: true,
-      reservePct: 20,
-      warnPct: 70,
-      pausePct: 60,
-      dailyTaskLimit: 15,
-    });
-    expect(routing.providers["claude-sub"]).toMatchObject({
-      reservePct: 40,
-      warnPct: 50,
-      pausePct: 80,
-    });
-  });
-
-  it("GivenAProjectTierWithARouteGlobalLacks_WhenNarrowed_ThenThatRouteIsDroppedAndOrderKept", () => {
-    const global = config((c) => (c.tiers.strong = [claude("opus"), claude("sonnet")]));
-    const routing = effectiveRouting(
-      global,
-      project((c) => (c.tiers.strong = [claude("haiku"), claude("sonnet"), claude("opus")])),
-    );
-    expect(routing.tiers.strong).toEqual([claude("sonnet"), claude("opus")]);
-  });
-
-  it("GivenGlobalStepsChangedAfterAProjectSavedItsOwn_WhenNarrowed_ThenTheProjectStepsStand", () => {
-    const global = config((c) => (c.steps.build = "strong"));
-    const routing = effectiveRouting(global, project());
+    const routing = effectiveRouting(global, other());
     expect(routing.steps.build).toBe("by_size");
+    expect(routing.tiers.fast).toEqual([claude("sonnet")]);
     expect(effectiveRouting(global, null).steps.build).toBe("strong");
   });
 
-  it("GivenAProjectThatPicksAnotherTierForAStep_WhenNarrowed_ThenTheProjectStepWins", () => {
+  it("GivenAProjectThatPicksAnotherTierForAStep_WhenResolved_ThenTheProjectStepWins", () => {
     const routing = effectiveRouting(
       DEFAULT_ROUTING,
-      project((c) => (c.steps.refine = "strong")),
+      other((c) => (c.steps.refine = "strong")),
     );
     expect(resolveRoute("refine", "fast", routing).route).toEqual(claude("opus"));
+  });
+});
+
+describe("effectiveRouting: always-on providers (AI-435)", () => {
+  it("GivenProjectAIWithClaudeApiOffInItsConfig_WhenRead_ThenItIsOn", () => {
+    const routing = effectiveRouting(
+      DEFAULT_ROUTING,
+      project((c) => (c.providers["claude-api"].enabled = false)),
+    );
+    expect(routing.providers["claude-api"].enabled).toBe(true);
+  });
+
+  it("GivenProjectAIWithNoConfigAndGlobalClaudeApiOff_WhenRead_ThenItIsOn", () => {
+    expect(effectiveRouting(DEFAULT_ROUTING, null, "ai").providers["claude-api"].enabled).toBe(
+      true,
+    );
+  });
+
+  it("GivenAnotherProjectOrGlobal_WhenRead_ThenClaudeApiFollowsTheConfig", () => {
+    expect(effectiveRouting(DEFAULT_ROUTING, null, "web").providers["claude-api"].enabled).toBe(
+      false,
+    );
+    expect(effectiveRouting(DEFAULT_ROUTING, null).providers["claude-api"].enabled).toBe(false);
   });
 });
 
@@ -187,14 +192,6 @@ describe("resolveRoute: the first usable route", () => {
       "claude-code/claude-sub/opus skipped: provider claude-sub is off",
     );
   });
-
-  it("GivenAProjectTierLeftEmpty_WhenResolved_ThenNoRoute", () => {
-    const routing = effectiveRouting(
-      DEFAULT_ROUTING,
-      project((c) => (c.tiers.fast = [claude("haiku")])),
-    );
-    expect(resolveRoute("build", "fast", routing).route).toBeNull();
-  });
 });
 
 describe("resolveRoute: the ticket's model pin", () => {
@@ -221,8 +218,7 @@ describe("resolveRoute: the ticket's model pin", () => {
         c.tiers.cheap = [claude("sonnet")];
       }),
     );
-    // Global's frontier and strong hold only Opus, so the project keeps no route there; fast and
-    // cheap keep Sonnet. Opus is in no tier the project has.
+    // Every tier of the project's own routing holds only Sonnet, so Opus is in none.
     const resolved = buildRoute({ size: "S", overrides: { modelPin: claude("opus") } }, routing);
     expect(resolved.route).toEqual(claude("sonnet"));
     expect(resolved.skipped[0]?.reason).toContain("not a route in this project's routing");

@@ -14,7 +14,7 @@ import type { RouteModule } from "./services";
 /**
  * Model routing settings (AI-239: M9.7) under /api (Firebase sign-in + allow-list): read the
  * global and each project's routing, save either. Saving is owner-only (`change_routing`); every
- * route must pass `routeProblem` and a project config may only narrow global (422 naming each
+ * route must pass `routeProblem` and a project must keep its always-on providers on (422 naming each
  * problem). A stale `ifUpdatedAt` is a 409. Each accepted save writes one ConfigChange.
  */
 
@@ -50,7 +50,7 @@ const RoutingSave = z.object({
 const errors = {
   403: json(ErrorBody, "Only the owner changes routing"),
   409: json(ErrorBody, "The routing changed since it was read"),
-  422: json(ErrorBody, "A route can't run, or a project config is wider than global"),
+  422: json(ErrorBody, "A route can't run, or a project turns off a provider it must keep on"),
 };
 
 const routes = {
