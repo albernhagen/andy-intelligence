@@ -30,6 +30,13 @@ export const BUILD_RETRY_MS = 60_000;
  * totals may be missing some (ADR-0028): one task-list read and one write each.
  */
 export const MAX_COST_FILLS = 50;
+/**
+ * How long an instance reuses a total it filled (ADR-0028). A project past `MAX_COSTED_TICKETS`
+ * never lists some records, so without this each read would total the same tickets again.
+ */
+export const FILL_REUSE_MS = 5 * 60_000;
+/** Filled totals an instance remembers; past it the oldest are forgotten. */
+const MAX_REMEMBERED_FILLS = 5_000;
 const EPOCH = "1970-01-01T00:00:00.000Z";
 
 export interface ProjectCosts {
@@ -63,6 +70,8 @@ export class TicketCosts {
   private readonly building = new Map<string, Promise<void>>();
   /** When this instance's last build of a project failed. */
   private readonly failedAt = new Map<string, number>();
+  /** Totals this instance filled, by project and ticket, with when: reused for `FILL_REUSE_MS`. */
+  private readonly filled = new Map<string, { totals: CostTotals; at: number }>();
 
   /**
    * Rewrites the ticket's record from all its tasks. Never throws: the task has already ended,
@@ -71,6 +80,7 @@ export class TicketCosts {
   async record(run: Pick<Run, "id" | "projectId" | "ticketId">): Promise<void> {
     if (!run.ticketId) return;
     try {
+      this.filled.delete(fillKey(run.projectId, run.ticketId));
       const runs = await this.runs.listForTicket(run.projectId, run.ticketId);
       await this.store.put(run.projectId, run.ticketId, costTotals(runs));
     } catch (err) {
@@ -102,8 +112,15 @@ export class TicketCosts {
   async forTickets(projectId: string, ticketIds: readonly string[]): Promise<ProjectCosts> {
     const all = await this.forProject(projectId);
     if (all.complete) return all;
-    const missing = [...new Set(ticketIds)].filter((id) => !all.byTicket.has(id));
     const byTicket = new Map(all.byTicket);
+    const at = this.now().getTime();
+    const missing: string[] = [];
+    for (const id of new Set(ticketIds)) {
+      if (byTicket.has(id)) continue;
+      const known = this.filled.get(fillKey(projectId, id));
+      if (known && at - known.at < FILL_REUSE_MS) byTicket.set(id, known.totals);
+      else missing.push(id);
+    }
     let filled = 0;
     try {
       for (const ticketId of missing.slice(0, MAX_COST_FILLS)) {
@@ -111,6 +128,7 @@ export class TicketCosts {
         // A ticket with no finished task is stored too, so the next read doesn't look again.
         await this.store.put(projectId, ticketId, totals);
         byTicket.set(ticketId, totals);
+        this.remember(projectId, ticketId, totals, at);
         filled++;
       }
     } catch (err) {
@@ -138,6 +156,17 @@ export class TicketCosts {
     }
     await running;
     return true;
+  }
+
+  private remember(projectId: string, ticketId: string, totals: CostTotals, at: number): void {
+    if (this.filled.size >= MAX_REMEMBERED_FILLS) {
+      // A Map keeps insertion order: the first key is the oldest.
+      for (const key of this.filled.keys()) {
+        this.filled.delete(key);
+        break;
+      }
+    }
+    this.filled.set(fillKey(projectId, ticketId), { totals, at });
   }
 
   private read(projectId: string) {
@@ -193,6 +222,10 @@ export class TicketCosts {
       });
     }
   }
+}
+
+function fillKey(projectId: string, ticketId: string): string {
+  return `${encodeURIComponent(projectId)}|${encodeURIComponent(ticketId)}`;
 }
 
 /** Run fields whose change can move a ticket's totals. */

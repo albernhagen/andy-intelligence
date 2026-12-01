@@ -9,6 +9,7 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   BUILD_RETRY_MS,
+  FILL_REUSE_MS,
   MAX_COST_BUILD_RUNS,
   MAX_COST_FILLS,
   TicketCosts,
@@ -267,6 +268,32 @@ describe("ticket costs (AI-455)", () => {
     expect(first.byTicket.size).toBe(MAX_COST_FILLS);
     expect(second.complete).toBe(true);
     expect(perTicket).toHaveBeenCalledTimes(MAX_COST_FILLS + 3);
+  });
+
+  it("GivenAFilledTicketTheListNeverReturns_WhenAskedAgain_ThenItIsNotReadAgainForAWhile", async () => {
+    const { raw, store, costs, runs, start, end } = await setup();
+    await store.markBuilt("ai", false);
+    // A project past the read cap: the list never returns t1's record.
+    vi.spyOn(store, "list").mockResolvedValue([]);
+    await end(await start("t1"), 1, raw);
+    const perTicket = vi.spyOn(raw, "listForTicket");
+
+    await costs.forTickets("ai", ["t1"]);
+    const again = await costs.forTickets("ai", ["t1"]);
+    expect(again.byTicket.get("t1")).toMatchObject({ subscriptionCostUsd: 1 });
+    expect(perTicket).toHaveBeenCalledTimes(1);
+
+    // Another task ends on the ticket: the remembered total is dropped.
+    await end(await start("t1"), 2, runs);
+    expect((await costs.forTickets("ai", ["t1"])).byTicket.get("t1")).toMatchObject({
+      subscriptionCostUsd: 3,
+    });
+
+    // Past the reuse time it is read again.
+    perTicket.mockClear();
+    clock = new Date(clock.getTime() + FILL_REUSE_MS);
+    await costs.forTickets("ai", ["t1"]);
+    expect(perTicket).toHaveBeenCalledTimes(1);
   });
 
   it("GivenACompleteProject_WhenTicketsAreAsked_ThenNoTicketIsReadOnItsOwn", async () => {
