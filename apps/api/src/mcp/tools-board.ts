@@ -2,6 +2,7 @@ import { Project, Stage, type BoardTicket } from "@andy/contracts";
 import {
   NO_ESTIMATES,
   boardCards,
+  estimatesOrNone,
   boardLanes,
   showsVerifyingLane,
   ticketEstimate,
@@ -73,13 +74,13 @@ export function registerBoardTools(server: McpServer, deps: ToolDeps, run: Run):
         const byId = new Map(tickets.map((t) => [t.id, t]));
         // AI-457: the same ranges the roadmap returns; a failed read costs only the estimates.
         const model = deps.estimates
-          ? await deps.estimates
-              .model(
-                project.toLowerCase(),
-                (id) => deps.projectAccess.canRead(deps.actor, id),
-                tickets,
-              )
-              .catch(() => NO_ESTIMATES)
+          ? await estimatesOrNone(
+              deps.estimates
+                .pool((id) => deps.projectAccess.canRead(deps.actor, id))
+                .model(project.toLowerCase(), tickets),
+              "mcp-board",
+              project.toLowerCase(),
+            )
           : NO_ESTIMATES;
         let room = MAX_BOARD_TOOL_TICKETS;
         // AI-181: the Verifying lane as the web board shows it (projects that deploy).

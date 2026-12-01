@@ -125,7 +125,7 @@ export interface ToolDeps {
   /** Stored cost totals per ticket (AI-455), for roll-ups; the app always passes it. */
   costs?: Pick<TicketCosts, "forTickets">;
   /** Cost ranges per ticket size (AI-457), for `board`; the app always passes it. */
-  estimates?: Pick<CostEstimates, "model">;
+  estimates?: Pick<CostEstimates, "pool">;
   /** The app's clock (the routes' `now`); absent: the system clock. */
   now?: () => Date;
   /** A project's next actions (AI-445); the app always passes it, unit tests may not. */

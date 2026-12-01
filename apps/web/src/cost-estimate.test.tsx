@@ -107,7 +107,8 @@ describe("cost estimates on the screens (AI-457)", () => {
     }
     const medium = await sized("Next medium", "M");
     const small = await sized("Next small", "S");
-    return { harness, medium, small };
+    const unsized = await sized("No size", null);
+    return { harness, medium, small, unsized };
   }
 
   it("GivenFinishedTicketsOfASize_WhenTheRoadmapOpens_ThenTheMilestoneAndItsEpicSayWhatIsLeft", async () => {
@@ -125,7 +126,7 @@ describe("cost estimates on the screens (AI-457)", () => {
     expect(
       document.querySelector("li[data-milestone='m1'] [data-remaining]")?.getAttribute("title"),
     ).toBe(
-      "About $1.50 to $2.50 to go (1 ticket; 1 not estimated). An estimate at API prices, from finished tickets of the same size.",
+      "About $1.50 to $2.50 to go (1 ticket; 2 not estimated). An estimate at API prices, from finished tickets of the same size.",
     );
   });
 
@@ -137,7 +138,7 @@ describe("cost estimates on the screens (AI-457)", () => {
     expect(
       (await screen.findByLabelText("Estimate for M1", undefined, PAGE_LOAD)).textContent,
     ).toBe(
-      "About $1.50 to $2.50 to go (1 ticket; 1 not estimated), an estimate from finished tickets of the same size",
+      "About $1.50 to $2.50 to go (1 ticket; 2 not estimated), an estimate from finished tickets of the same size",
     );
   });
 
@@ -152,5 +153,17 @@ describe("cost estimates on the screens (AI-457)", () => {
     await harness.router.navigate({ href: `/p/ai/t/${small.key}` });
     await screen.findByText("Next small", undefined, PAGE_LOAD);
     await waitFor(() => expect(screen.queryByLabelText("Ticket cost estimate")).toBeNull());
+  });
+
+  it("GivenATicketWithNoSize_WhenItsPanelOpens_ThenTheRoadmapIsNotRead", async () => {
+    const { harness, unsized } = await seeded();
+
+    await harness.router.navigate({ href: `/p/ai/t/${unsized.key}` });
+    await screen.findAllByText("No size", undefined, PAGE_LOAD);
+
+    expect(screen.queryByLabelText("Ticket cost estimate")).toBeNull();
+    expect(
+      harness.queryClient.getQueryCache().find({ queryKey: ["roadmap", "ai"] }),
+    ).toBeUndefined();
   });
 });

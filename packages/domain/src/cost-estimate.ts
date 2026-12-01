@@ -167,9 +167,40 @@ function merge(a: Record<Size, number[]>, b: Record<Size, number[]>): Record<Siz
 }
 
 /**
- * Reads a project's estimate model. Its own board is one read through the board's cache; only
- * when a size has too few samples there does it read the other projects' boards (the caller's
- * readable ones, at most `MAX_ESTIMATE_PROJECTS`, each through the same cache).
+ * A failed estimate read costs the estimates, never the read that wanted them: logged, then
+ * no estimate. `component` names the caller (roadmap, MCP board).
+ */
+export async function estimatesOrNone(
+  read: Promise<EstimateModel>,
+  component: string,
+  projectId: string,
+): Promise<EstimateModel> {
+  try {
+    return await read;
+  } catch (err) {
+    console.log(
+      JSON.stringify({
+        severity: "ERROR",
+        message: "cost estimates not read; none shown",
+        component,
+        projectId,
+        error: String(err),
+      }),
+    );
+    return NO_ESTIMATES;
+  }
+}
+
+/** One call's estimates: the other projects' samples are read at most once, however many ask. */
+export interface EstimatePool {
+  /** `tickets`: the project's board, when the caller has already read it. */
+  model(projectId: string, tickets?: readonly BoardTicket[]): Promise<EstimateModel>;
+}
+
+/**
+ * Reads estimate models. A project's own board is one read through the board's cache; only when
+ * a size has too few samples there does a pool read the other projects' boards: the caller's
+ * readable ones, first by key, at most `MAX_ESTIMATE_PROJECTS` (ADR-0028), once per pool.
  */
 export class CostEstimates {
   constructor(
@@ -178,26 +209,56 @@ export class CostEstimates {
   ) {}
 
   /**
-   * `canRead` leaves out projects the caller may not read, so another project's costs never
-   * shape an estimate for someone who can't see them. `tickets`: the project's board, when the
-   * caller has already read it.
+   * A pool for one call (one roadmap, one board read, or every project's roadmap). `canRead`
+   * leaves out projects the caller may not read, so another project's costs never shape an
+   * estimate for someone who can't see them.
    */
-  async model(
+  pool(canRead: (projectId: string) => Promise<boolean>): EstimatePool {
+    let others: Promise<Map<string, Record<Size, number[]>>> | null = null;
+    // Projects whose board this pool's callers already read: not read again.
+    const known = new Map<string, Record<Size, number[]>>();
+    const read = async () => {
+      const all = [...(await this.tracker.listProjects())].sort((a, b) =>
+        a.key.localeCompare(b.key),
+      );
+      // Asked in batches in key order, stopping once the cap is met, so the access checks are
+      // bounded by how many projects are needed, not how many exist.
+      const readable: string[] = [];
+      for (let i = 0; i < all.length && readable.length < MAX_ESTIMATE_PROJECTS;) {
+        const batch = all.slice(i, i + MAX_ESTIMATE_PROJECTS);
+        i += batch.length;
+        const allowed = await Promise.all(batch.map((p) => canRead(p.id)));
+        readable.push(...batch.filter((_, j) => allowed[j]).map((p) => p.id));
+      }
+      const ids = readable.slice(0, MAX_ESTIMATE_PROJECTS);
+      const samples = await Promise.all(
+        ids.map(async (id) => known.get(id) ?? sizeSamples(await this.board.tickets(id))),
+      );
+      return new Map(ids.map((id, j) => [id, samples[j]!]));
+    };
+    return {
+      model: async (projectId, tickets) => {
+        const own = sizeSamples(tickets ?? (await this.board.tickets(projectId)));
+        known.set(projectId, own);
+        if (SIZES.every((s) => own[s].length >= MIN_ESTIMATE_SAMPLES)) return estimateModel(own);
+        // A failed read is not kept, so the next project in the same call tries again.
+        others ??= read().catch((err: unknown) => {
+          others = null;
+          throw err;
+        });
+        let all = own;
+        for (const [id, samples] of await others) if (id !== projectId) all = merge(all, samples);
+        return estimateModel(own, all);
+      },
+    };
+  }
+
+  /** One project's model, with a pool of its own. */
+  model(
     projectId: string,
     canRead: (projectId: string) => Promise<boolean>,
     tickets?: readonly BoardTicket[],
   ): Promise<EstimateModel> {
-    const own = sizeSamples(tickets ?? (await this.board.tickets(projectId)));
-    if (SIZES.every((s) => own[s].length >= MIN_ESTIMATE_SAMPLES)) return estimateModel(own);
-    const others = [...(await this.tracker.listProjects())]
-      .filter((p) => p.id !== projectId)
-      .sort((a, b) => a.key.localeCompare(b.key));
-    const allowed = await Promise.all(others.map((p) => canRead(p.id)));
-    const readable = others.filter((_, i) => allowed[i]).slice(0, MAX_ESTIMATE_PROJECTS);
-    const boards = await Promise.all(readable.map((p) => this.board.tickets(p.id)));
-    return estimateModel(
-      own,
-      boards.reduce((all, b) => merge(all, sizeSamples(b)), own),
-    );
+    return this.pool(canRead).model(projectId, tickets);
   }
 }

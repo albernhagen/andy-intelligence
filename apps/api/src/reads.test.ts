@@ -194,4 +194,21 @@ describe("reads per call (AI-222)", () => {
       .filter((t) => t.archived);
     expect(archived).toEqual([]);
   });
+
+  it("GivenSparseProjects_WhenEveryProjectsRoadmapIsRead_ThenReadsGrowWithProjectsNotTheirSquare", async () => {
+    // AI-457: no project has 3 finished tickets of a size, so each one's estimates look at the
+    // others' boards; one pool per call reads each of them once, not once per project.
+    const at = async (projects: number) => {
+      const s = await setup(0);
+      for (let i = 1; i < projects; i++)
+        await s.tracker.store.createProject({ name: `P${i}`, key: `P${i}` });
+      await s.get("/api/roadmap");
+      s.reset();
+      await s.get("/api/roadmap");
+      return s.reads();
+    };
+    const [three, six, twelve] = [await at(3), await at(6), await at(12)];
+
+    expect(twelve - six).toBe(2 * (six - three));
+  });
 });

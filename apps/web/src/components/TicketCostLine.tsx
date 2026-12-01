@@ -138,11 +138,18 @@ export function TicketCostLine(path: { projectId: string; ticketId: string }) {
  * did cost, from the roadmap's read (shared with the Roadmap screen). Nothing for an epic, a
  * finished ticket, one with no size, or a size with too few finished tickets.
  */
-export function TicketEstimateLine({
-  ticket,
-}: {
-  ticket: Pick<Ticket, "projectId" | "type" | "stage" | "size" | "archived">;
-}) {
+export function TicketEstimateLine({ ticket }: { ticket: EstimatedTicket }) {
+  // Only a ticket that can have an estimate reads the roadmap (from the shared query cache).
+  const eligible = ticketEstimate(ticket, ANY_ESTIMATE) !== null;
+  return eligible ? <EstimateLine ticket={ticket} /> : null;
+}
+
+type EstimatedTicket = Pick<Ticket, "projectId" | "type" | "stage" | "size" | "archived">;
+
+const ANY: SizeEstimate = { lowUsd: 0, highUsd: 0, samples: 0, from: "project" };
+const ANY_ESTIMATE = { S: ANY, M: ANY, L: ANY };
+
+function EstimateLine({ ticket }: { ticket: EstimatedTicket }) {
   const model = useRoadmap(ticket.projectId).data?.projects[0]?.estimates;
   const estimate = model ? ticketEstimate(ticket, model) : null;
   if (!estimate || !ticket.size) return null;

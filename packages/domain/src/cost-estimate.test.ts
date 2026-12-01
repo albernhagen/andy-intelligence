@@ -1,10 +1,11 @@
 import { NO_COST, type BoardTicket, type Project, type Size, type Stage } from "@andy/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   CostEstimates,
   MAX_ESTIMATE_PROJECTS,
   NO_ESTIMATES,
   estimateModel,
+  estimatesOrNone,
   remainingEstimate,
   sizeSamples,
   sumRemaining,
@@ -175,7 +176,60 @@ describe("CostEstimates reader (AI-457)", () => {
 
     await estimates.model("ai", all, []);
 
-    expect(read).toHaveLength(MAX_ESTIMATE_PROJECTS);
+    // AI's own board counts toward the cap and was passed in, so it is not read again.
+    expect(read).toHaveLength(MAX_ESTIMATE_PROJECTS - 1);
     expect(read).not.toContain(`p${String(MAX_ESTIMATE_PROJECTS).padStart(3, "0")}`);
+  });
+
+  it("GivenOnePoolForManyProjects_WhenEachIsModelled_ThenTheOtherBoardsAreReadOnce_AndEachLeavesItselfOut", async () => {
+    const { estimates, read } = reader({
+      ai: three("M", 2),
+      medi: three("M", 10),
+      ops: [],
+    });
+    const pool = estimates.pool(all);
+
+    const [ai, medi, ops] = await Promise.all([
+      pool.model("ai", three("M", 2)),
+      pool.model("medi", three("M", 10)),
+      pool.model("ops", []),
+    ]);
+
+    // Each caller passed its own board, so the pool read none again.
+    expect(read).toEqual([]);
+    expect(ai.M).toMatchObject({ highUsd: 2, from: "project" });
+    expect(medi.M).toMatchObject({ highUsd: 10, from: "project" });
+    expect(ops.M).toMatchObject({ lowUsd: 2, highUsd: 10, samples: 6, from: "all" });
+  });
+
+  it("GivenManyProjects_WhenTheFirstBatchHasEnoughReadable_ThenNoMoreAccessChecksRun", async () => {
+    const boards: Record<string, BoardTicket[]> = {};
+    for (let i = 0; i < MAX_ESTIMATE_PROJECTS * 3; i += 1)
+      boards[`p${String(i).padStart(3, "0")}`] = [];
+    const { estimates } = reader(boards);
+    const asked: string[] = [];
+
+    await estimates.model("x", async (id) => (asked.push(id), true), []);
+
+    expect(asked).toHaveLength(MAX_ESTIMATE_PROJECTS);
+  });
+
+  it("GivenAFailedRead_WhenWrapped_ThenItIsLogged_AndNothingIsEstimated", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+
+    const model = await estimatesOrNone(Promise.reject(new Error("down")), "mcp-board", "ai");
+    const logged = log.mock.calls.map(([line]) => JSON.parse(String(line)) as object);
+    log.mockRestore();
+
+    expect(model).toEqual(NO_ESTIMATES);
+    expect(logged).toEqual([
+      {
+        severity: "ERROR",
+        message: "cost estimates not read; none shown",
+        component: "mcp-board",
+        projectId: "ai",
+        error: "Error: down",
+      },
+    ]);
   });
 });

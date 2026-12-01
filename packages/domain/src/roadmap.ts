@@ -18,10 +18,12 @@ import {
 import { sumCostTotals } from "./cost";
 import {
   NO_ESTIMATES,
+  estimatesOrNone,
   remainingEstimate,
   sumRemaining,
   type CostEstimates,
   type EstimateModel,
+  type EstimatePool,
   type RemainingEstimate,
 } from "./cost-estimate";
 import { epicChildren } from "./epic-rollup";
@@ -443,30 +445,21 @@ export class RoadmapReader {
      */
     private readonly chatStatus: ((projectId: string) => Promise<RoadmapChat>) | null = null,
     /** AI-457: each size's cost range; without it nothing is estimated. */
-    private readonly estimates: Pick<CostEstimates, "model"> | null = null,
+    private readonly estimates: Pick<CostEstimates, "pool"> | null = null,
   ) {}
 
-  /** A failed read costs the estimates, never the roadmap. */
-  private async modelOf(
+  /** A failed read costs the estimates, never the roadmap (logged). */
+  private modelOf(
     projectId: string,
     tickets: readonly BoardTicket[],
-    canRead: (projectId: string) => Promise<boolean>,
+    pool: EstimatePool | null,
   ): Promise<EstimateModel> {
-    if (!this.estimates) return NO_ESTIMATES;
-    try {
-      return await this.estimates.model(projectId, canRead, tickets);
-    } catch (err) {
-      console.log(
-        JSON.stringify({
-          severity: "ERROR",
-          message: "cost estimates not read; the roadmap shows none",
-          component: "roadmap",
-          projectId,
-          error: String(err),
-        }),
-      );
-      return NO_ESTIMATES;
-    }
+    if (!pool) return Promise.resolve(NO_ESTIMATES);
+    return estimatesOrNone(pool.model(projectId, tickets), "roadmap", projectId);
+  }
+
+  private poolFor(canRead: (projectId: string) => Promise<boolean>): EstimatePool | null {
+    return this.estimates ? this.estimates.pool(canRead) : null;
   }
 
   /** The project's roadmap, with the chat-dependent next steps filled in when any row needs one. */
@@ -474,9 +467,9 @@ export class RoadmapReader {
     project: Project,
     tickets: readonly BoardTicket[],
     milestones: readonly Milestone[],
-    canRead: (projectId: string) => Promise<boolean>,
+    pool: EstimatePool | null,
   ): Promise<ProjectRoadmap> {
-    const model = await this.modelOf(project.id, tickets, canRead);
+    const model = await this.modelOf(project.id, tickets, pool);
     const roadmap = buildRoadmap(project, tickets, milestones, null, model);
     const asks =
       this.chatStatus &&
@@ -506,7 +499,7 @@ export class RoadmapReader {
       this.board.tickets(projectId),
       this.milestonesOf(projectId),
     ]);
-    return this.build(project, tickets, milestones, canRead);
+    return this.build(project, tickets, milestones, this.poolFor(canRead));
   }
 
   /** `canRead` leaves out projects the caller may not read, before the project cap. */
@@ -519,9 +512,11 @@ export class RoadmapReader {
       Promise.all(projects.map((p) => this.board.tickets(p.id))),
       Promise.all(projects.map((p) => this.milestonesOf(p.id))),
     ]);
+    // One pool for every project: the other projects' boards are read once, not once each.
+    const pool = this.poolFor(canRead);
     return {
       projects: await Promise.all(
-        projects.map((p, i) => this.build(p, boards[i]!, milestones[i]!, canRead)),
+        projects.map((p, i) => this.build(p, boards[i]!, milestones[i]!, pool)),
       ),
       truncated: readable.length > MAX_ROADMAP_PROJECTS,
     };
