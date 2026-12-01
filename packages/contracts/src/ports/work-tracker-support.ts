@@ -57,6 +57,7 @@ export function buildProject(input: NewProject): Project {
     emailNotifications: true,
     projectPlan: null,
     briefDraft: null,
+    briefChat: null,
     setupMarks: {},
     logoUpdatedAt: null,
   };

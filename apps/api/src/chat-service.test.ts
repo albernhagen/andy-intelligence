@@ -132,6 +132,7 @@ describe("ChatService", () => {
     expect(run?.costUsd).toBeCloseTo(0.008, 6);
     const entry = await ledger.get(run!.id);
     expect(entry).toMatchObject({ state: "settled", settledMicroUsd: 8_000 });
+    expect(outcome).toMatchObject({ spentMicroUsd: 8_000, toolInput: null });
   });
 
   it("GivenTheStepOnFast_WhenATurnRuns_ThenSonnet", async () => {
@@ -167,6 +168,8 @@ describe("ChatService", () => {
     const entry = await ledger.get(run!.id);
     expect(entry?.state).toBe("settled");
     expect(entry?.settledMicroUsd).toBe(entry?.reservedMicroUsd);
+    // AI-421: the caller's own cap is charged the turn's worst case.
+    expect(outcome).toMatchObject({ spentMicroUsd: entry?.reservedMicroUsd });
   });
 
   it.each([401, 400, 403])(
@@ -175,7 +178,7 @@ describe("ChatService", () => {
       await claudeApiOn();
       model.answer = { status };
       const outcome = await service().turn(call());
-      expect(outcome).toMatchObject({ kind: "failed" });
+      expect(outcome).toMatchObject({ kind: "failed", spentMicroUsd: 0 });
       const run = outcome.kind === "failed" ? outcome.run : null;
       expect(await ledger.get(run!.id)).toMatchObject({ state: "released" });
     },
@@ -253,7 +256,8 @@ describe("ChatService", () => {
     vi.spyOn(model, "turn").mockImplementationOnce(
       () =>
         new Promise((resolve) => {
-          release = () => resolve({ outcome: "ok", text: "x", stop: "end", usage: null });
+          release = () =>
+            resolve({ outcome: "ok", text: "x", stop: "end", usage: null, toolInput: null });
         }),
     );
     const first = service().turn(call());

@@ -1,5 +1,6 @@
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import {
+  CHAT_LIMITS,
   WorkTrackerError,
   type ChatModel,
   type CodeEventLog,
@@ -30,6 +31,7 @@ import {
 import type { CreatedApp } from "@andy/github";
 import { DomainError, type EmailNotificationsDeps } from "@andy/domain";
 import { bodyLimit } from "hono/body-limit";
+import { HTTPException } from "hono/http-exception";
 import * as apiRoutes from "./api-routes";
 import { requireAllowedUser, type AuthEnv, type TokenVerifier } from "./auth";
 import type { CodeHostFactory } from "./github/connection";
@@ -45,6 +47,10 @@ import type { InvokerTokenVerifier } from "./watchdog";
 
 /** Request body cap for /api/* (ADR-0028: everything that can grow gets a cap). */
 export const MAX_BODY_BYTES = 256 * 1024;
+/** The longest any request but a chat turn may take (ADR-0028); Cloud Run allows 240 s (AI-421). */
+export const REQUEST_TIMEOUT_MS = 60_000;
+/** A request that runs a whole chat turn before it answers (MCP `brief_chat`): the turn and a margin. */
+export const CHAT_REQUEST_TIMEOUT_MS = CHAT_LIMITS.timeoutMs + 20_000;
 
 export interface WebConfig {
   firebaseApiKey: string;
@@ -280,6 +286,9 @@ export function createApp(input: AppDeps) {
     if (err instanceof DomainError) {
       return c.json({ error: err.message, details: err.details }, DOMAIN_STATUS[err.code]);
     }
+    if (err instanceof HTTPException && err.status === 504) {
+      return c.json({ error: "the request took too long" }, 504);
+    }
     console.error(
       JSON.stringify({
         severity: "ERROR",
@@ -290,6 +299,28 @@ export function createApp(input: AppDeps) {
       }),
     );
     return c.json({ error: "internal error" }, 500);
+  });
+
+  // ADR-0028, AI-421: Cloud Run's request timeout is 240 s so a chat turn can finish; every
+  // request still ends at 60 s here (504) unless its handler extends the deadline, which only
+  // MCP `brief_chat` with a message does, after auth and the body limit. A streamed turn answers
+  // at once, so it needs no extension; the turn's own 180 s deadline ends its stream. The
+  // response ends at the deadline; a handler still running is not cancelled.
+  app.use("*", async (c, next) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      const arm = (ms: number) => {
+        clearTimeout(timer);
+        timer = setTimeout(() => reject(new HTTPException(504)), ms);
+      };
+      c.set("extendDeadline", () => arm(CHAT_REQUEST_TIMEOUT_MS));
+      arm(REQUEST_TIMEOUT_MS);
+    });
+    try {
+      await Promise.race([next(), late]);
+    } finally {
+      clearTimeout(timer);
+    }
   });
 
   // AI-315: one log line per request with the documents it read (`read-meter.ts`).

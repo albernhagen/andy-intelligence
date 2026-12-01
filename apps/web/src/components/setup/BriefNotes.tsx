@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { BRIEF_DRAFT_LIMITS, linkedHostsOf, type BriefDraft } from "@andy/contracts";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
@@ -19,6 +20,8 @@ import { MainButton, StepCard } from "./StepCard";
  * form, or redrafts with feedback. Skipping goes straight to the form, as before.
  */
 export function NotesPage({
+  chatOff = null,
+  onChat,
   projectId,
   notes,
   onNotes,
@@ -30,6 +33,10 @@ export function NotesPage({
   onSkip,
   onDone,
 }: {
+  /** Why chat with Claude is off (AI-421); null when it's on or not known yet. */
+  chatOff?: string | null;
+  /** Back to the chat, when Andy switched to the agent from it. */
+  onChat?: () => void;
   projectId: string;
   notes: string;
   onNotes: (notes: string) => void;
@@ -103,6 +110,27 @@ export function NotesPage({
         </>
       }
     >
+      {chatOff && (
+        <p className="text-sm text-muted-foreground" role="status">
+          Chat with Claude is off: {chatOff}. Turn it on in{" "}
+          <Link
+            to="/p/$projectId/settings"
+            params={{ projectId }}
+            hash="routing"
+            className="underline"
+          >
+            this project&apos;s routing settings
+          </Link>{" "}
+          to draft in seconds; the agent below takes 5 to 30 minutes.
+        </p>
+      )}
+      {onChat && (
+        <div>
+          <Button variant="ghost" className="h-11 sm:h-9" onClick={onChat}>
+            Back to the chat with Claude
+          </Button>
+        </div>
+      )}
       <Field
         label="Your notes"
         help={
@@ -222,7 +250,7 @@ function DraftRunStatus({
 }
 
 /** The agent's questions, sources and research summary, beside the draft it filled. */
-function DraftReview({
+export function DraftReview({
   draft,
   answers,
   onAnswer,

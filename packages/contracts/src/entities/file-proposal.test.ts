@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { assertSettingSubpath, BaselineProposal, FileProposal, MAX_BASELINE_FILES } from "./index";
+import {
+  assertSettingSubpath,
+  assertSettingWrite,
+  BaselineProposal,
+  FileProposal,
+  MAX_BASELINE_FILES,
+} from "./index";
 
 /** AI-107: what a proposed file may be; the App's credential writes it. */
 
@@ -72,6 +78,43 @@ describe("BaselineProposal", () => {
       false,
     );
   });
+});
+
+describe("assertSettingWrite (AI-429)", () => {
+  it.each([
+    ["PATCH", "", { has_wiki: false }],
+    ["PUT", "vulnerability-alerts", undefined],
+    ["DELETE", "automated-security-fixes", undefined],
+    ["PATCH", "code-scanning/default-setup", { state: "configured" }],
+    ["PUT", "actions/permissions", {}],
+    ["PUT", "actions/permissions/workflow", {}],
+    ["POST", "labels", { name: "x" }],
+    ["PATCH", "labels/security-accepted", { name: "security-accepted" }],
+    ["POST", "rulesets", { name: "protect-main" }],
+    ["PUT", "rulesets/123", { name: "protect-main" }],
+  ])("GivenTheBaselineWrite%s %s_WhenChecked_ThenAccepted", (method, subpath, body) => {
+    expect(() => assertSettingWrite(method, subpath, body)).not.toThrow();
+  });
+
+  it.each([
+    ["DELETE", ""],
+    ["DELETE", "rulesets/123"],
+    ["PUT", "rulesets"],
+    ["DELETE", "labels/x"],
+    ["PUT", "collaborators/someone"],
+    ["POST", "hooks"],
+    ["PUT", "rulesets/123?x=1"],
+    ["PATCH", "contents/README.md"],
+  ])("GivenTheWrite%s %s_WhenChecked_ThenRefused", (method, subpath) => {
+    expect(() => assertSettingWrite(method, subpath, {})).toThrow(/not allowed|unsafe/);
+  });
+
+  it.each(["name", "archived", "private", "visibility", "default_branch", "owner"])(
+    "GivenARepoPatchChanging%s_WhenChecked_ThenRefused",
+    (field) => {
+      expect(() => assertSettingWrite("PATCH", "", { [field]: "x" })).toThrow(/may not change/);
+    },
+  );
 });
 
 describe("assertSettingSubpath", () => {
