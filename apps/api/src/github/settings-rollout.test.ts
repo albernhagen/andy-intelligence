@@ -113,6 +113,21 @@ describe("SettingsRollout", () => {
     ]);
   });
 
+  it("GivenTheSourceRepo_WhenAppliedDirectly_ThenRefused", async () => {
+    // Defense in depth (security review): not only the repo list keeps the source out.
+    const rollout = new SettingsRollout(host, tracker);
+    await expect(rollout.applyTo(BASELINE_SOURCE, {} as never)).rejects.toThrow(/never writes/);
+  });
+
+  it("GivenTheDeadlinePassed_WhenAWriteIsDue_ThenItIsSkipped", async () => {
+    const rollout = new SettingsRollout(host, tracker);
+    const cfg = (await import("../../../../platform/baseline/github.mjs")).parseConfig((f) =>
+      readFileSync(new URL(`platform/baseline/github/${f}`, ROOT), "utf8"),
+    );
+    await expect(rollout.applyTo(WEB, cfg, { expired: true })).rejects.toThrow(/deadline/);
+    expect(host.settingWrites).toEqual([]);
+  });
+
   it("GivenTheConfigMissingAtTheSha_WhenRolledOut_ThenNothingRuns", async () => {
     host.repoFiles.set(BASELINE_SOURCE.toLowerCase(), new Map());
     expect(await new SettingsRollout(host, tracker).rollOut(SHA, "v1.4.0")).toEqual([]);

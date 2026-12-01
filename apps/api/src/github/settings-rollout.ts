@@ -76,7 +76,9 @@ export class SettingsRollout {
     const now = repos.slice(0, MAX_ROLLOUT_REPOS);
     const later = repos.slice(MAX_ROLLOUT_REPOS);
     const results = await Promise.all(
-      now.map((repo) => this.withDeadline(repo, tag, projects, () => this.applyTo(repo, config))),
+      now.map((repo) =>
+        this.withDeadline(repo, tag, projects, (stop) => this.applyTo(repo, config, stop)),
+      ),
     );
     for (const repo of later) {
       const error = `over the ${MAX_ROLLOUT_REPOS}-repo cap for one release`;
@@ -105,10 +107,18 @@ export class SettingsRollout {
     return parseConfig((f) => texts.get(f)!);
   }
 
-  private async applyTo(repo: string, base: ReturnType<typeof parseConfig>) {
+  /**
+   * Applies the sections to one repo. Refuses the source repo here too, not only in the repo
+   * list, and makes no write once `stop.expired` is set (the deadline passed).
+   */
+  async applyTo(repo: string, base: ReturnType<typeof parseConfig>, stop = { expired: false }) {
+    if (repo.toLowerCase() === BASELINE_SOURCE.toLowerCase()) {
+      throw new Error("the App never writes the baseline source's settings");
+    }
     const config = configFor(base, repo, BASELINE_SOURCE);
     const prefix = `repos/${repo}`;
     const gh: Gh = async (method, path, body) => {
+      if (method !== "GET" && stop.expired) throw new Error("deadline passed: write skipped");
       if (path !== prefix && !path.startsWith(`${prefix}/`)) {
         throw new Error(`settings call outside ${repo}: ${path}`);
       }
@@ -132,14 +142,18 @@ export class SettingsRollout {
     repo: string,
     tag: string,
     projects: Project[],
-    work: () => Promise<SectionResult[]>,
+    work: (stop: { expired: boolean }) => Promise<SectionResult[]>,
   ): Promise<RepoRollout> {
+    const stop = { expired: false };
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<"timeout">((resolve) => {
-      timer = setTimeout(() => resolve("timeout"), this.deadlineMs);
+      timer = setTimeout(() => {
+        stop.expired = true;
+        resolve("timeout");
+      }, this.deadlineMs);
     });
     try {
-      const sections = await Promise.race([work(), timeout]);
+      const sections = await Promise.race([work(stop), timeout]);
       if (sections === "timeout") {
         const error = `not done within ${this.deadlineMs / 1000} s`;
         log("ERROR", "settings rollout timed out", { repo, tag });
