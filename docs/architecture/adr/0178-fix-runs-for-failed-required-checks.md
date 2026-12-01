@@ -1,0 +1,40 @@
+---
+title: "Fix runs: a failed required check on an agent PR starts a fix task, at most twice"
+status: proposed
+date: 2026-12-01
+amends: 0063 (a third step pushes), 0079 (what counts against the dial), 0083 (the report gets a sync's branch)
+---
+
+# 0178 — Fix runs: a failed required check on an open agent PR starts a fix task; caps
+
+AI-443: Auto CI fixer. Andy, 2026-12-01, on the gap review's item 7 ("when a required check goes red on an agent PR, dispatch the executor with the failing log, capped at 2 tries"): "should all be done".
+
+## Context
+
+A build run opens a PR; if a required check then fails, nothing acts on it. The ticket sits in Ready for review until Andy or a coordinator session reads the log and fixes the branch by hand. A fix task spends quota and pushes to a branch without a person starting it, so it needs caps (ADR-0028: Caps on everything that scales or spends) and the build's containment (ADR-0063: Build run protocol).
+
+## Decision
+
+| Topic      | Decision                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Trigger    | A signed `check_run` `completed` webhook (first delivery), for at most 3 PRs it names (`MAX_PRS_PER_CHECK_EVENT`), still at that head. A fix that had to wait is tried again on every dispatch tick, at most 10 PRs a tick (`MAX_FIX_PRS_PER_TICK`).                                                                                                                                                                                                                                                              |
+| Which PRs  | Only a PR a build run opened: open, on the run's own branch `agent/<KEY>/<run>`, not from a fork, into the default branch, ticket In progress or Ready for review. Human PRs never.                                                                                                                                                                                                                                                                                                                               |
+| When       | Every required check of the base branch that is not a review check (`adversarial-review`, `security-review`) has finished on the head, from the reporter the branch rules name, and at least one ended `failure` or `timed_out`. One run then sees every failure. Review findings are answered, not fixed blind (ADR-0026: Adversarial PR review). A cancelled or stale check is rerun by GitHub, not fixed.                                                                                                      |
+| Caps       | **At most 2 fix runs per PR, ever** (`MAX_FIX_RUNS_PER_PR`, runs that reached the executor), one per PR head, never retried. A third failure flags the ticket Needs-you, once per head. One run per ticket at a time. Global cap: counts. Per-project dial: doesn't (like a sync run, ADR-0083: Sync runs). Pause, quota reserve and warn cap, and Builds off: respected. A fix that waits records why on the PR's build run (`prFix.waiting`).                                                                   |
+| Input      | The failing checks' names (at most 3) and the last 20,000 characters of each one's log (`CodeHost.checkLog`: the Actions job log, else the check's own summary), in the prompt as untrusted JSON data, cut further to fit the prompt cap.                                                                                                                                                                                                                                                                         |
+| Run        | Step `fix`, routed by ticket size, 80 turns, deadline 105 minutes. Build's profile and sandbox (`STEP_ALIASES` in `executor-profile.mjs`). Procedure `platform/procedures/fix.md`: fix the cause, never the check.                                                                                                                                                                                                                                                                                                |
+| Install    | The dependency install runs outside the sandbox from the checkout, here the PR head. A head whose install inputs (`INSTALL_INPUT_GLOBS`) differ from the default branch's gets no install and no agent: outcome `not_fixed`, Needs-you.                                                                                                                                                                                                                                                                           |
+| Publish    | The agent saying `fixed` isn't enough: the executor reruns the project's checks in the sandbox (the sync run's check steps), and needs a change. The publish job (no agent code, the run's one App token) checks the patch against build path rules in a scratch index, commits it as one commit on the head the run started from and pushes it as a fast forward. Never force: a branch that moved rejects the push. Tooling files are flagged as for a build. `claimPushGrant` admits build, sync and fix runs. |
+| Outcomes   | `fixed` (pushed; CI and both reviews rerun on the new head; the gate decides as usual) or `not_fixed` (nothing pushed; ticket in Needs-you with the reason). A run that fails, or says `fixed` without a push, flags the ticket too.                                                                                                                                                                                                                                                                              |
+| Also fixed | The publish job never passed a sync run's branch to the report job, so the control plane would have recorded a pushed sync as "finished without pushing". The job's `branch` output now carries a sync's and a fix's branch.                                                                                                                                                                                                                                                                                      |
+
+New Run fields (`fixRun`, `prFix`), `HeadCheck.id` and the `fix` step default or read tolerantly: no schema version bump.
+
+## Consequences
+
+- Good: a red agent PR gets up to two tries at a fix before Andy hears of it, with the log already read.
+- Good: it can't loop: 2 runs per PR, one per head, none on a head whose fix failed.
+- Bad: each `check_run` result for an agent PR costs up to three host reads; each fix a run of quota plus a Haiku check run.
+- Bad: a PR that changes dependency or toolchain files, stored screenshots, or a protected path is never fixed this way.
+- Accepted: the log is output of the PR's own code, so it can carry text aimed at the agent. The agent holds no credential and its change passes the build's path rules, the executor's checks, CI and both review agents (risk R-AI-443).
+- Accepted: the executor's checks stop an honest-but-wrong agent, not a hostile one (as ADR-0083 says of sync runs).

@@ -16,6 +16,9 @@ import {
   RUN_PROMPT_MAX,
   RUN_SUMMARY_MAX,
   SYNC_LIMITS,
+  FIX_LIMITS,
+  FixOutput,
+  type FixRunRecord,
   SYNC_STOP_OUTCOMES,
   SyncOutput,
   WorkTrackerError,
@@ -109,6 +112,7 @@ import {
 import { DIGEST_SUMMARY_RUN, type DigestSummaryResults } from "./digest-summary";
 import { VERIFY_RUN, verifyFindings, type VerifyResults } from "./verify-dispatch";
 import { afterFailure, deadlineAction, MAX_RUN_ATTEMPTS } from "./watchdog";
+import { fixPrompt, type FailedCheck, type FixTarget } from "./ci-fix-runs";
 import { syncPrompt, type SyncTarget } from "./sync-runs";
 import { winsNightSlot, type NightSlot } from "./night-budget";
 import {
@@ -153,7 +157,7 @@ function oldestFirst(a: Run, b: Run): number {
  * HELPER_CALL_BUDGET_MICRO_USD on the API key, so a pay_per_use run's agent gets its
  * reservation less these, and its settled cost counts them in full (AI-260).
  */
-export const HELPER_CALLS: Partial<Record<RunStep, number>> = { build: 1, sync: 2 };
+export const HELPER_CALLS: Partial<Record<RunStep, number>> = { build: 1, sync: 2, fix: 2 };
 export const HELPER_CALL_BUDGET_MICRO_USD = 250_000;
 const helperAllowance = (step: RunStep) => (HELPER_CALLS[step] ?? 0) * HELPER_CALL_BUDGET_MICRO_USD;
 
@@ -173,8 +177,14 @@ export const STEP_LIMITS: Record<StartableStep, { maxTurns: number; timeoutMinut
  */
 export const SYNC_RUN_LIMITS = { maxTurns: 80, timeoutMinutes: 105 } as const;
 
-/** Runs that count against a project's dial: every step but sync (ADR-0083). */
-const countsForDial = (r: Run) => r.step !== "sync";
+/**
+ * Fix runs (AI-443, ADR-0178): the same jobs and worst case as a sync run; the turns to read a
+ * log, fix and check.
+ */
+export const FIX_RUN_LIMITS = { maxTurns: 80, timeoutMinutes: 105 } as const;
+
+/** Runs that count against a project's dial: every step but sync (ADR-0083) and fix (ADR-0178). */
+const countsForDial = (r: Run) => r.step !== "sync" && r.step !== "fix";
 
 /** A plan-epic task's caps (ADR-0028), read-only like plan-project: turns and deadline. */
 export const EPIC_TASK_LIMITS = { maxTurns: 40, timeoutMinutes: 45 } as const;
@@ -1040,6 +1050,77 @@ export class RunService {
     }
   }
 
+  /**
+   * A fix run on an open agent PR whose required checks failed (AI-443, ADR-0178): the
+   * `CiFixRuns` dispatcher checked the caps. Like `startSync`: the global cap, not the dial; one
+   * run per ticket at a time; builds must be on. The oldest run wins a race.
+   */
+  async startFix(
+    projectId: string,
+    ticketId: string,
+    target: FixTarget,
+    failures: readonly FailedCheck[],
+  ): Promise<Run> {
+    if (!this.executor) {
+      throw new DomainError("executor_unavailable", "no executor: connect GitHub first");
+    }
+    const project = await this.tracker.getProject(projectId);
+    if (!project) throw notFound("project", projectId);
+    const ticket = await this.requireTicket(projectId, ticketId);
+    if (!project.buildEnabled) {
+      throw new DomainError("not_buildable", `builds are off for project ${project.key}`);
+    }
+    const repo = project.repos[0];
+    if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
+    const everywhere = await this.inFlightEverywhere();
+    if (everywhere.some((r) => r.projectId === projectId && r.ticketId === ticketId)) {
+      throw new DomainError("run_limit", `${ticket.key} already has an agent task in flight`);
+    }
+    if (everywhere.length >= MAX_ACTIVE_RUNS_GLOBAL) {
+      throw new DomainError("run_limit", "the cap on agent tasks across all projects is reached");
+    }
+    const build = await this.routeFor(await this.withEpic(ticket), "fix");
+    const checks = failures.slice(0, FIX_LIMITS.checks).map((f) => f.name);
+    const run = await this.runs.create({
+      projectId,
+      ticketId,
+      step: "fix",
+      route: build.route,
+      tier: build.tier,
+      deadline: new Date(
+        this.now().getTime() + FIX_RUN_LIMITS.timeoutMinutes * 60_000,
+      ).toISOString(),
+      prompt: fixPrompt(ticket, repo, target, failures),
+      maxTurns: FIX_RUN_LIMITS.maxTurns,
+      attempt: 1,
+      retryOf: null,
+      planRunId: null,
+      planPolicy: null,
+      fixRun: { ...target, checks, outcome: null, pushedSha: null, reason: null },
+    });
+    const after = await this.inFlightEverywhere();
+    const won =
+      after.slice(0, MAX_ACTIVE_RUNS_GLOBAL).some((r) => r.id === run.id) &&
+      after.find((r) => r.projectId === projectId && r.ticketId === ticketId)?.id === run.id;
+    if (!won) {
+      await this.fail(run.id, "another agent task started at the same time");
+      throw new DomainError("run_limit", "the cap on agent tasks across all projects is reached");
+    }
+    const budget = await this.reserveSpend(run);
+    try {
+      return await this.dispatchRun(
+        run,
+        ticket,
+        repo,
+        `Started a fix task: ${checks.join(", ")} failed on PR #${target.number} (${run.route.model})${skippedNote(build)}`,
+        budget,
+      );
+    } catch (err) {
+      await this.closeSpend(run);
+      throw err;
+    }
+  }
+
   /** The project's routing (AI-435): its own config, else global's defaults. */
   async routingOf(projectId: string): Promise<EffectiveRouting> {
     if (!this.routing) return effectiveRouting(DEFAULT_ROUTING, null, projectId);
@@ -1329,11 +1410,16 @@ export class RunService {
           ? branchFor(ticket.key, run.id)
           : run.step === "sync"
             ? (run.syncRun?.branch ?? null)
-            : null,
+            : run.step === "fix"
+              ? (run.fixRun?.branch ?? null)
+              : null,
+      // The open PR the run works on: a sync run's, or a fix run's (ADR-0178).
       sync:
         run.step === "sync" && run.syncRun
           ? { pullRequest: run.syncRun.number, headSha: run.syncRun.headSha }
-          : null,
+          : run.step === "fix" && run.fixRun
+            ? { pullRequest: run.fixRun.number, headSha: run.fixRun.headSha }
+            : null,
       baseBranch: run.step === "build" ? run.baseBranch : null,
       billingType,
       maxBudgetUsd,
@@ -1413,6 +1499,7 @@ export class RunService {
     let lateRefine = "";
     let built: BuildRecord | null = null;
     let synced: SyncRunRecord | null = null;
+    let fixed: FixRunRecord | null = null;
     let planned: PlanOutput | null = null;
     // The outcome is applied before the run is closed: the write is idempotent per run, so a
     // report replayed after a crash here finishes the job instead of duplicating it.
@@ -1506,6 +1593,15 @@ export class RunService {
       }
       if (checked.summary) summary = checked.summary;
     }
+    if (run.step === "fix") {
+      const checked = checkFix(run, result);
+      fixed = checked.record;
+      if (status === "succeeded" && checked.error) {
+        status = "failed";
+        error = checked.error;
+      }
+      if (checked.summary) summary = checked.summary;
+    }
     const usage = result.usage ?? null;
     const billing = PROVIDER_BILLING[run.route.provider];
     const cost = runCost(run.route.model, billing, usage, result.costUsd);
@@ -1536,6 +1632,7 @@ export class RunService {
               }
             : {}),
           ...(synced ? { syncRun: synced, toolingFiles: toolingOf(result) } : {}),
+          ...(fixed ? { fixRun: fixed, toolingFiles: toolingOf(result) } : {}),
         },
         ACTIVE_RUN_STATUSES,
       );
@@ -1571,11 +1668,17 @@ export class RunService {
         synced && done.toolingFiles.length > 0
           ? `\n\nThe merge changes tooling or dependency files (the gate won't auto-merge it): ${done.toolingFiles.join(", ")}`
           : "";
+      const fixTooling =
+        fixed && done.toolingFiles.length > 0
+          ? `\n\nThe fix changes tooling or dependency files (the gate won't auto-merge it): ${done.toolingFiles.join(", ")}`
+          : "";
       const body = synced
         ? `${syncComment(done, synced, status, error, summary)}${syncTooling}`
-        : status === "succeeded"
-          ? `${summary ?? "The agent task finished without a summary."}${asks}${lateRefine}${pr}${tooling}${decide}`
-          : `The ${done.step} task failed.${error ? ` ${error}` : ""}${summary ? `\n\n${summary}` : ""}${kept}${needs}`;
+        : fixed
+          ? `${fixComment(done, fixed, status, error, summary)}${fixTooling}`
+          : status === "succeeded"
+            ? `${summary ?? "The agent task finished without a summary."}${asks}${lateRefine}${pr}${tooling}${decide}`
+            : `The ${done.step} task failed.${error ? ` ${error}` : ""}${summary ? `\n\n${summary}` : ""}${kept}${needs}`;
       await this.tracker.addComment(done.projectId, done.ticketId, body, `agent:${run.id}`);
     }
     // A reported failure gets the watchdog policy (one retry, then Needs-you); a refine result
@@ -1584,6 +1687,8 @@ export class RunService {
     else if (result.status === "failed") {
       await this.retryOrFlag(done, "reported a failure", result.platformFailure === true);
     } else if (done.step === "sync" && status === "failed") await this.flagTicket(done, error);
+    // A fix that didn't push leaves red checks on a head no fix runs on again: Andy's (ADR-0178).
+    else if (done.step === "fix" && fixed?.pushedSha == null) await this.flagTicket(done, error);
     else if (done.step === "refine" && status === "failed") await this.flagFailedRefine(done);
     // AI-383: a rejected draft flags the epic, so Andy sees it was lost (the comment says why).
     else if (done.step === "plan-epic" && status === "failed") await this.flagTicket(done, error);
@@ -1668,10 +1773,10 @@ export class RunService {
    */
   async claimPushGrant(runId: string, caller: RunCaller): Promise<Run> {
     const run = await this.requireCaller(runId, caller);
-    if (run.step !== "build" && run.step !== "sync") {
+    if (run.step !== "build" && run.step !== "sync" && run.step !== "fix") {
       throw new DomainError(
         "forbidden",
-        `run ${runId} is a ${run.step} run; only build and sync runs push`,
+        `run ${runId} is a ${run.step} run; only build, sync and fix runs push`,
       );
     }
     if (run.status !== "running")
@@ -2434,6 +2539,9 @@ export class RunService {
     } else if (run.step === "sync") {
       // No automatic retry (ADR-0083): the next move of main, or a run ending, queues another.
       why += "; sync tasks aren't retried";
+    } else if (run.step === "fix") {
+      // No retry (ADR-0178): each fix task counts against the PR's cap of fix tasks.
+      why += "; fix tasks aren't retried";
     } else if (run.localRun) {
       // ADR-0089: a local run that failed is never re-run on its own; Andy decides.
       why +=
@@ -2804,6 +2912,62 @@ export function checkSync(
     };
   }
   return { record: { ...record, pushedSha: pushed }, summary: out.summary, error: null };
+}
+
+/**
+ * Checks a fix run's report (AI-443): the agent's checked result. `fixed` needs the push of the
+ * run's own branch with a commit SHA. The record keeps the PR and head the run started on.
+ */
+export function checkFix(
+  run: Run,
+  result: RunResult,
+): { record: FixRunRecord | null; summary: string | null; error: string | null } {
+  const base = run.fixRun;
+  if (!base)
+    return { record: null, summary: null, error: "The agent task has no pull request recorded." };
+  const parsed = FixOutput.safeParse(result.output);
+  if (!parsed.success) {
+    return {
+      record: base,
+      summary: null,
+      error: `Its result was rejected (${issuesOf(parsed.error)}).`,
+    };
+  }
+  const out = parsed.data;
+  const record: FixRunRecord = { ...base, outcome: out.outcome, reason: out.reason.trim() || null };
+  if (out.outcome !== "fixed") return { record, summary: out.summary, error: null };
+  const pushed =
+    result.branch === base.branch && /^[0-9a-f]{40}$/.test(result.headSha ?? "")
+      ? result.headSha!
+      : null;
+  if (!pushed) {
+    return {
+      record: { ...record, outcome: null },
+      summary: out.summary,
+      error: "It finished without pushing a fix to the PR branch.",
+    };
+  }
+  return { record: { ...record, pushedSha: pushed }, summary: out.summary, error: null };
+}
+
+/** The ticket comment for a fix run's report: what happened to the PR, in plain words. */
+function fixComment(
+  run: Run,
+  fixed: FixRunRecord,
+  status: "succeeded" | "failed",
+  error: string | null,
+  summary: string | null,
+): string {
+  const pr = `PR #${fixed.number}`;
+  const checks = fixed.checks.join(", ");
+  const detail = summary ? `\n\n${summary}` : "";
+  if (status === "succeeded" && fixed.outcome === "fixed" && fixed.pushedSha) {
+    return `Pushed a fix for ${checks} to ${pr} (${fixed.pushedSha.slice(0, 7)}); its checks and reviews rerun on the new head.${detail}`;
+  }
+  if (status === "succeeded" && fixed.outcome === "not_fixed") {
+    return `Needs you: the fix task couldn't fix ${checks} on ${pr}.${fixed.reason ? ` ${fixed.reason}` : ""} Nothing was pushed; no fix task runs on this head again.${detail}`;
+  }
+  return `Needs you: the fix task for ${checks} on ${pr} failed.${error ? ` ${error}` : ""} Nothing was pushed (${run.id}).${detail}`;
 }
 
 /** The tooling files a run reported, capped and cleaned (the publish job's list). */

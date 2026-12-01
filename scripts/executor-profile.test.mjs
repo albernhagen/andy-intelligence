@@ -22,6 +22,12 @@ describe("buildProfile", () => {
     expect(build("sync").sandbox).toMatchObject({ enabled: true, failIfUnavailable: true });
   });
 
+  it("GivenTheFixStep_WhenBuilt_ThenItGetsExactlyTheBuildsToolsAndSandbox", () => {
+    const codeowners = "* @andy\n/infra/ @andy\n";
+    expect(build("fix", codeowners)).toEqual(build("build", codeowners));
+    expect(build("fix").sandbox).toMatchObject({ enabled: true, failIfUnavailable: true });
+  });
+
   it("GivenAnyStep_WhenBuilt_ThenEnvFileReadsAreDenied", () => {
     for (const step of Object.keys(profile.steps)) {
       const { deny } = build(step).permissions;

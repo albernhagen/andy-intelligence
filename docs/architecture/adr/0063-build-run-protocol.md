@@ -1,6 +1,6 @@
 ---
 title: "Build run: `autoBuild` dispatcher, sandboxed Bash, App token per run"
-status: accepted, amended by 0071 (Bash containment, sandbox check), 0072 (dependencies)
+status: accepted, amended by 0071 (Bash containment, sandbox check), 0072 (dependencies), 0178 (fix runs push)
 date: 2026-11-05
 amends: 0051 (permission profile, token policy)
 ---

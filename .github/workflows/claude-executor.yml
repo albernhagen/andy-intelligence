@@ -14,6 +14,9 @@ name: Claude Code executor
 # build-sandboxed run on an open agent PR: the agent job merges the default branch into the PR
 # head before the agent, the agent resolves conflicts and runs the checks, and `publish` repeats
 # the merge, applies only the agent's edits and pushes the merge commit as a fast forward.
+# A fix run (AI-443, ADR-0178) is a build-sandboxed run on an open agent PR whose required checks
+# failed: no merge; the agent fixes the cause, the executor runs the checks itself, and `publish`
+# applies the agent's edits as one commit on the PR head and pushes it as a fast forward.
 # A build whose approved plan names packages (AI-386, ADR-0156) first runs `deps`: with no model
 # credential, OIDC token or write token, it resolves them into the manifests and lockfile (newest
 # version at least 7 days old, install scripts off) for the agent job to apply before its install.
@@ -129,7 +132,7 @@ jobs:
               and (.ticket.projectId | type == "string" and test("^[a-z][a-z0-9]{0,9}$"))
               and (.ticket.title | type == "string" and length > 0 and length <= 500)
               and (.branch == "agent/\(.ticket.key)/\($id)")))
-            and (.step != "sync" or (
+            and ((.step != "sync" and .step != "fix") or (
               (.ticket.key | type == "string" and test("^[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}$"))
               and (.ticket.projectId | type == "string" and test("^[a-z][a-z0-9]{0,9}$"))
               and (.ticket.title | type == "string" and length > 0 and length <= 500)
@@ -181,7 +184,7 @@ jobs:
 
           step=$(jq -r .step "$body")
           # The only steps this executor runs (AI-134): the read-only ones get read-only tools;
-          # build and sync are the editing ones. Any other step is refused before the agent job.
+          # build, sync and fix are the editing ones. Any other step is refused before the agent job.
           # summarize (AI-323) is read-only with no tools at all: its input is in the prompt.
           # plan-epic (AI-383) is read-only: it drafts an epic's tickets as a proposal.
           # verify (AI-188, ADR-0159) is read-only too, plus WebFetch of the deployed host alone:
@@ -214,7 +217,7 @@ jobs:
               verify_sha=$(jq -r .verify.gitSha "$body")
               [[ "$verify_host" =~ ^[a-z0-9.-]{1,253}$ && "$verify_sha" =~ ^[0-9a-f]{40}$ ]] || fail "unexpected verify target"
               ;;
-            build | sync) read_only=false ;;
+            build | sync | fix) read_only=false ;;
             *) fail "step $step is not one this executor runs: refusing it" ;;
           esac
           {
@@ -329,7 +332,7 @@ jobs:
     # AI-386: runs after `deps` when it ran, and never after it failed (the report says why).
     if: ${{ !cancelled() && needs.context.result == 'success' && (needs.deps.result == 'success' || needs.deps.result == 'skipped') }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ needs.context.outputs.step == 'build' && 65 || (needs.context.outputs.step == 'sync' && 80) || 30 }}
+    timeout-minutes: ${{ needs.context.outputs.step == 'build' && 65 || ((needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix') && 80) || 30 }}
     # AI-106 (ADR-0096): the model credential lives in the calling repo's `agent` environment,
     # deployable from `main` only, so a workflow on another branch can't read it. An environment
     # secret wins over the repo secret of the same name the caller passes; with none set (an
@@ -370,14 +373,15 @@ jobs:
           esac
 
       # A sync run checks out the PR head it was started on, with history, to merge the default
-      # branch into it; a night launch's story build checks out its epic branch (AI-122, checked in
+      # branch into it; a fix run (AI-443) the same head, with history, to compare it with the
+      # default branch; a night launch's story build checks out its epic branch (AI-122, checked in
       # the context job), with history, to compare it with the default branch; every other step
       # starts from the default branch, but a verify task (AI-188) reads the deployed commit.
       - name: Check out the project
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.context.outputs.step == 'sync' && needs.context.outputs.head_sha || needs.context.outputs.verify_sha || needs.context.outputs.base_branch || github.event.repository.default_branch }}
-          fetch-depth: ${{ fromJSON((needs.context.outputs.step == 'sync' || needs.context.outputs.base_branch != '') && '0' || '1') }}
+          ref: ${{ (needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix') && needs.context.outputs.head_sha || needs.context.outputs.verify_sha || needs.context.outputs.base_branch || github.event.repository.default_branch }}
+          fetch-depth: ${{ fromJSON((needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix' || needs.context.outputs.base_branch != '') && '0' || '1') }}
           persist-credentials: false
 
       # The profile and scripts come from the platform at the commit this workflow runs from
@@ -505,14 +509,49 @@ jobs:
           fi
           echo "Merged $main_sha; conflicted files: $(tr '\0' '\n' < "$RUNNER_TEMP/sync-conflicts" | grep -c .)."
 
-      # Whether the agent edits (build, or a sync with something to merge: everything below that
-      # sandboxes Bash keys on this) and whether it runs at all (an already-current sync doesn't).
+      # Fix only (AI-443, ADR-0178), before the agent: git alone (hooks, fsmonitor and global
+      # config off), no project code. The dependency install below runs outside the sandbox, from
+      # the checkout's manifests, lockfile and .npmrc, which here are the PR head's. So a PR head
+      # whose install inputs differ from the default branch's stops here, before any install or
+      # agent, as a sync does: a fix run installs only what the default branch has.
+      - name: Guard the install (fix)
+        id: fixguard
+        if: needs.context.outputs.step == 'fix'
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          HEAD_SHA: ${{ needs.context.outputs.head_sha }}
+        run: |
+          export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          git() { command git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
+          if [ "$(git rev-parse HEAD)" != "$HEAD_SHA" ]; then
+            echo "::error title=claude-executor::The checkout isn't the PR head the fix run started from."
+            exit 1
+          fi
+          main_sha=$(git rev-parse --verify "refs/remotes/origin/$DEFAULT_BRANCH^{commit}") || {
+            echo "::error title=claude-executor::The default branch wasn't fetched."
+            exit 1
+          }
+          drift=$(git diff --name-only -z --no-renames "$main_sha" HEAD \
+            | node "$RUNNER_TEMP/platform/scripts/executor-publish.mjs" install-drift) || {
+            echo "::error title=claude-executor::Couldn't compare the install inputs with the default branch."
+            exit 1
+          }
+          if [ "$drift" != "[]" ]; then
+            echo "install_drift=$drift" >> "$GITHUB_OUTPUT"
+            echo "The PR head's install inputs differ from the default branch's: $drift. No install, no agent."
+          else
+            echo "The PR head's install inputs match $main_sha."
+          fi
+
+      # Whether the agent edits (build, a sync with something to merge, or a fix: everything below
+      # that sandboxes Bash keys on this) and whether it runs at all (an already-current sync, or
+      # a sync or fix whose install inputs differ from the default branch's, doesn't).
       - name: Decide the agent's mode
         id: mode
         env:
           STEP: ${{ needs.context.outputs.step }}
           ALREADY_CURRENT: ${{ steps.merge.outputs.already_current }}
-          INSTALL_DRIFT: ${{ steps.merge.outputs.install_drift }}
+          INSTALL_DRIFT: ${{ steps.merge.outputs.install_drift || steps.fixguard.outputs.install_drift }}
         run: |
           edits=false
           skip_agent=false
@@ -520,6 +559,13 @@ jobs:
             build) edits=true ;;
             sync)
               if [ "$ALREADY_CURRENT" = true ] || [ -n "$INSTALL_DRIFT" ]; then
+                skip_agent=true
+              else
+                edits=true
+              fi
+              ;;
+            fix)
+              if [ -n "$INSTALL_DRIFT" ]; then
                 skip_agent=true
               else
                 edits=true
@@ -702,10 +748,10 @@ jobs:
         id: claude
         if: steps.mode.outputs.skip_agent != 'true'
         continue-on-error: true # a failed agent is reported as a failed run, not a crashed job
-        timeout-minutes: ${{ needs.context.outputs.step == 'build' && 55 || (needs.context.outputs.step == 'sync' && 40) || (needs.context.outputs.step == 'summarize' && 10) || (needs.context.outputs.step == 'verify' && 20) || 25 }}
+        timeout-minutes: ${{ needs.context.outputs.step == 'build' && 55 || ((needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix') && 40) || (needs.context.outputs.step == 'summarize' && 10) || (needs.context.outputs.step == 'verify' && 20) || 25 }}
         uses: anthropics/claude-code-action@c84e279f859e2591391e95bd309286eb111c345f # v1.0.284
         env:
-          # Build and sync: strip credentials from every subprocess and give Bash its own PID
+          # Build, sync and fix: strip credentials from every subprocess and give Bash its own PID
           # namespace, so `cat /proc/<pid>/environ` can't reach the model credential (ADR-0063).
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: ${{ steps.mode.outputs.edits == 'true' && '1' || '0' }}
           # Inside the sandbox's writable paths (profile: filesystem.allowWrite).
@@ -805,7 +851,7 @@ jobs:
           PLATFORM_FAILURE: ${{ steps.sandbox_verify.outcome == 'failure' || (steps.deps_apply.outcome != 'failure' && steps.claude.outcome == 'skipped') }}
           STEP: ${{ needs.context.outputs.step }}
           ALREADY_CURRENT: ${{ steps.merge.outputs.already_current }}
-          INSTALL_DRIFT: ${{ steps.merge.outputs.install_drift }}
+          INSTALL_DRIFT: ${{ steps.merge.outputs.install_drift || steps.fixguard.outputs.install_drift }}
         run: |
           if [ "$ALREADY_CURRENT" = true ]; then
             report=$(jq -cn '{status: "succeeded", summary: "The PR already contained the default branch.", alreadyCurrent: true, tokensIn: null, tokensOut: null, costUsd: null}')
@@ -818,9 +864,17 @@ jobs:
               report=$(jq -c 'if .status == "failed" then .platformFailure = true else . end' <<<"$report")
             fi
           fi
+          if [ "$STEP" = fix ] && [ -n "$INSTALL_DRIFT" ]; then
+            # The executor's own verdict (AI-443): no install or agent ran.
+            report=$(jq -cn '(env.INSTALL_DRIFT | try fromjson catch [] | map(tostring) | .[:20] | join(", ") | .[:1500]) as $files | {status: "succeeded", summary: "The PR changes dependency or toolchain files, so the fix run did not install or run anything.", tokensIn: null, tokensOut: null, costUsd: null, output: {outcome: "not_fixed", summary: "The PR changes dependency or toolchain files; a fix run installs only what the default branch has.", reason: ("The PR changes dependency or toolchain files against main (" + $files + "); a fix run never installs from files a PR changed. Fix the checks by hand."), verification: []}}')
+          fi
           echo "status: $(jq -r .status <<<"$report")"
           # Sync: an agent that says it synced only earns the executor's own run of the checks.
+          # Fix (AI-443): the same for an agent that says it fixed the checks.
           if [ "$STEP" = sync ] && jq -e '.status == "succeeded" and .output.outcome == "synced"' <<<"$report" > /dev/null 2>&1; then
+            echo "agent_synced=true" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$STEP" = fix ] && jq -e '.status == "succeeded" and .output.outcome == "fixed"' <<<"$report" > /dev/null 2>&1; then
             echo "agent_synced=true" >> "$GITHUB_OUTPUT"
           fi
           delimiter="REPORT_$(openssl rand -hex 16)"
@@ -901,17 +955,29 @@ jobs:
 
       # Sync only: publish when the agent synced and the executor's checks passed; an agent that
       # said synced but whose checks failed becomes checks_failed (Needs-you, no push).
+      # Fix (AI-443): publish when the agent said fixed, changed something and the executor's
+      # checks passed; otherwise a "fixed" becomes not_fixed (Needs-you, no push).
       - name: Settle the sync result (sync)
         id: settle
-        if: always() && needs.context.outputs.step == 'sync' && steps.report.outcome == 'success'
+        if: always() && (needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix') && steps.report.outcome == 'success'
         env:
+          STEP: ${{ needs.context.outputs.step }}
+          HAS_CHANGE: ${{ steps.change.outputs.has_change }}
           REPORT: ${{ steps.report.outputs.report }}
           AGENT_SYNCED: ${{ steps.report.outputs.agent_synced }}
           CHECKS_PASSED: ${{ steps.checks_verify.outputs.passed }}
           CHECKS_PROBLEM: ${{ steps.checks_verify.outputs.problem || 'the checks did not run' }}
         run: |
           report="$REPORT"
-          if [ "$AGENT_SYNCED" = true ] && [ "$CHECKS_PASSED" = true ]; then
+          if [ "$STEP" = fix ]; then
+            if [ "$AGENT_SYNCED" = true ] && [ "$HAS_CHANGE" != true ]; then
+              report=$(jq -c '.output.outcome = "not_fixed" | .output.reason = "The agent reported the checks fixed but changed no file; nothing was pushed."' <<<"$REPORT")
+            elif [ "$AGENT_SYNCED" = true ] && [ "$CHECKS_PASSED" = true ]; then
+              echo "sync_publish=true" >> "$GITHUB_OUTPUT"
+            elif [ "$AGENT_SYNCED" = true ]; then
+              report=$(jq -c '.output.outcome = "not_fixed" | .output.reason = ("The executor ran the project'"'"'s checks after the agent and they did not pass (" + env.CHECKS_PROBLEM + "); nothing was pushed.")' <<<"$REPORT")
+            fi
+          elif [ "$AGENT_SYNCED" = true ] && [ "$CHECKS_PASSED" = true ]; then
             echo "sync_publish=true" >> "$GITHUB_OUTPUT"
           elif [ "$AGENT_SYNCED" = true ]; then
             report=$(jq -c '.output.outcome = "checks_failed" | .output.reason = ("The executor ran the project'"'"'s checks after the agent and they did not pass (" + env.CHECKS_PROBLEM + "); nothing was pushed.")' <<<"$REPORT")
@@ -927,12 +993,15 @@ jobs:
   # Sync (AI-72, ADR-0083): the same job and token rule; it checks out the PR head instead, rebuilds
   # the merge, proves it is the tree the agent started from, applies only the agent's edits (the
   # same path checks), refuses leftover conflict markers and pushes the merge as a fast forward.
+  # Fix (AI-443, ADR-0178): the same job and token rule; it checks out the PR head, applies the
+  # agent's edits (the same path checks) as one commit on it and pushes it as a fast forward.
   publish:
     needs: [context, agent]
     if: >-
       always() && (
         (needs.context.outputs.step == 'build' && needs.agent.outputs.has_change == 'true') ||
-        (needs.context.outputs.step == 'sync' && needs.agent.outputs.sync_publish == 'true' && needs.agent.outputs.change_error == '')
+        (needs.context.outputs.step == 'sync' && needs.agent.outputs.sync_publish == 'true' && needs.agent.outputs.change_error == '') ||
+        (needs.context.outputs.step == 'fix' && needs.agent.outputs.sync_publish == 'true' && needs.agent.outputs.change_error == '' && needs.agent.outputs.has_change == 'true')
       )
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -940,15 +1009,17 @@ jobs:
       contents: read # checkout; the push uses the App token
       id-token: write # Actions OIDC token for POST /github/token
     outputs:
-      branch: ${{ steps.push.outputs.branch }}
+      # The report needs the branch a sync or fix pushed too: the control plane checks it is the
+      # run's own before it records the push (AI-443: a sync's branch was not passed on before).
+      branch: ${{ steps.push.outputs.branch || steps.sync.outputs.branch || steps.fix.outputs.branch }}
       pull_request: ${{ steps.push.outputs.pull_request }}
-      tooling_files: ${{ steps.push.outputs.tooling_files || steps.sync.outputs.tooling_files }}
-      head_sha: ${{ steps.sync.outputs.head_sha }}
+      tooling_files: ${{ steps.push.outputs.tooling_files || steps.sync.outputs.tooling_files || steps.fix.outputs.tooling_files }}
+      head_sha: ${{ steps.sync.outputs.head_sha || steps.fix.outputs.head_sha }}
     steps:
       - name: Check out the agent's base commit (the PR head with history for sync)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.context.outputs.step == 'sync' && needs.context.outputs.head_sha || needs.agent.outputs.base_sha }}
+          ref: ${{ (needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix') && needs.context.outputs.head_sha || needs.agent.outputs.base_sha }}
           fetch-depth: ${{ fromJSON(needs.context.outputs.step == 'sync' && '0' || '1') }}
           persist-credentials: false
 
@@ -1023,6 +1094,26 @@ jobs:
           PROFILE="$RUNNER_TEMP/platform/platform/executor/profile.json" CODEOWNERS="$codeowners" \
             node "$RUNNER_TEMP/platform/scripts/executor-publish.mjs" sync
 
+      # Same safety as above: git and the token only, nothing from the change runs; one commit on
+      # the PR head the run started from, never forced.
+      - name: Publish the fix (fix)
+        id: fix
+        if: needs.context.outputs.step == 'fix'
+        env:
+          PATCH: ${{ runner.temp }}/change/change.patch
+          RUN_ID: ${{ inputs.run_id }}
+          BRANCH: ${{ needs.context.outputs.branch }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ needs.context.outputs.head_sha }}
+        run: |
+          mv .executor-platform "$RUNNER_TEMP/platform"
+          codeowners=""
+          for f in .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS; do
+            if [ -f "$f" ]; then codeowners="$f"; break; fi
+          done
+          PROFILE="$RUNNER_TEMP/platform/platform/executor/profile.json" CODEOWNERS="$codeowners" \
+            node "$RUNNER_TEMP/platform/scripts/executor-publish.mjs" fix
+
   report:
     needs: [context, deps, agent, publish]
     if: always()
@@ -1071,8 +1162,8 @@ jobs:
             jq -cn --arg s "$reason" --argjson p "$platform" '{status: "failed", summary: $s, tokensIn: null, tokensOut: null, costUsd: null} + (if $p then {platformFailure: true} else {} end)' > "$body"
           fi
           # Build: the publish job's branch and PR go with the report; a publish that failed after
-          # a successful agent fails the run (the control plane retries it once). Sync: the branch
-          # and the merge commit pushed (headSha).
+          # a successful agent fails the run (the control plane retries it once). Sync and fix: the
+          # branch and the commit pushed (headSha).
           if [ -n "$CHANGE_ERROR" ]; then
             jq -c '.status = "failed" | .summary = (env.CHANGE_ERROR + "\n\n" + (.summary // ""))' "$body" > "$body.tmp" && mv "$body.tmp" "$body"
           elif [ "$PUBLISH_RESULT" = failure ] || [ "$PUBLISH_RESULT" = cancelled ]; then

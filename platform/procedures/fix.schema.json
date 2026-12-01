@@ -1,0 +1,49 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "outcome": {
+      "type": "string",
+      "enum": ["fixed", "not_fixed"],
+      "description": "fixed: you changed code and the checks pass. not_fixed: you could not; say why in reason."
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000,
+      "description": "What failed, why, and what you changed, markdown, at most 150 words."
+    },
+    "reason": {
+      "type": "string",
+      "maxLength": 2000,
+      "description": "Empty when fixed; else what is needed, for Andy."
+    },
+    "verification": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "The exact command you ran."
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "output": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "The last lines of its output."
+          }
+        },
+        "required": ["command", "passed", "output"]
+      },
+      "maxItems": 10,
+      "description": "The checks you ran last, after your final edit."
+    }
+  },
+  "required": ["outcome", "summary", "reason", "verification"]
+}

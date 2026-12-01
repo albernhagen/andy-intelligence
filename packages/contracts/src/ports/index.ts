@@ -496,6 +496,7 @@ export const NewRun = Run.pick({
   touches: true,
   reservedAdr: true,
   syncRun: true,
+  fixRun: true,
   localRun: true,
   baseBranch: true,
   idea: true,
@@ -542,6 +543,8 @@ export const RunPatch = Run.pick({
   metrics: true,
   syncRun: true,
   prSync: true,
+  fixRun: true,
+  prFix: true,
   localRun: true,
   epicMerge: true,
 }).partial();
@@ -764,6 +767,12 @@ export interface CodeHost {
   listChangedFiles(fullName: string, number: number): Promise<Listing<ChangedFile>>;
   /** The latest result per check on a commit. */
   listHeadChecks(fullName: string, sha: string): Promise<Listing<HeadCheck>>;
+  /**
+   * The end of a completed check run's log, at most `maxChars` characters (AI-443): the job's log
+   * when the host keeps one, else the check's own summary; null when there is neither. Untrusted
+   * text: a PR's code wrote it.
+   */
+  checkLog(fullName: string, checkId: number, maxChars: number): Promise<string | null>;
   /** The checks `branch` requires before a merge; empty when none are configured. */
   listRequiredChecks(fullName: string, branch: string): Promise<RequiredCheck[]>;
   listPullRequestCommits(fullName: string, number: number): Promise<Listing<PullRequestCommit>>;

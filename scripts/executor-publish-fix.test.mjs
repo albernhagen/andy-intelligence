@@ -1,0 +1,167 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { DEFAULT_PROFILE } from "./executor-profile.mjs";
+import { PublishRefused, gitRunner, publishFix } from "./executor-publish.mjs";
+
+/**
+ * The fix run's publish (AI-443, ADR-0178) against a real git repository: the agent's patch over
+ * the PR head becomes one commit on top of it. Only `push` is intercepted.
+ */
+
+// Git hooks run tests with GIT_DIR and the like set for the outer repo: none is inherited.
+for (const key of Object.keys(process.env)) {
+  if (key.startsWith("GIT_")) delete process.env[key];
+}
+
+const GIT_ENV = {
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_AUTHOR_NAME: "t",
+  GIT_AUTHOR_EMAIL: "t@example.com",
+  GIT_COMMITTER_NAME: "t",
+  GIT_COMMITTER_EMAIL: "t@example.com",
+};
+const sh = (cwd, ...args) =>
+  execFileSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    env: { ...process.env, ...GIT_ENV },
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
+const write = (root, path, text) => {
+  mkdirSync(dirname(join(root, path)), { recursive: true });
+  writeFileSync(join(root, path), text);
+};
+
+/** A repo checked out at a PR head with one failing file. */
+function repo() {
+  const root = mkdtempSync(join(tmpdir(), "fix-publish-"));
+  sh(root, "init", "-q", "-b", "main");
+  write(root, "a.ts", "export const a = 1;\n");
+  sh(root, "add", "-A");
+  sh(root, "commit", "-q", "-m", "base");
+  sh(root, "checkout", "-q", "-b", "pr");
+  write(root, "a.ts", "export const a: string = 1;\n");
+  sh(root, "commit", "-q", "-am", "pr");
+  const head = sh(root, "rev-parse", "HEAD");
+  sh(root, "checkout", "-q", head);
+  return { root, head };
+}
+
+/** The agent's change as a patch over the PR head, written in a scratch worktree. */
+function change(root, files) {
+  const work = mkdtempSync(join(tmpdir(), "fix-agent-"));
+  sh(root, "worktree", "add", "-q", "--detach", work, "HEAD");
+  for (const [path, text] of Object.entries(files)) write(work, path, text);
+  sh(work, "add", "-A");
+  const patch = join(mkdtempSync(join(tmpdir(), "fix-patch-")), "change.patch");
+  writeFileSync(patch, execFileSync("git", ["diff", "--cached", "--binary"], { cwd: work }));
+  return patch;
+}
+
+function harness(root, env) {
+  const real = gitRunner(root);
+  const pushes = [];
+  const git = (args, extra = {}) => {
+    if (args[0] === "push") {
+      pushes.push({ args, env: extra });
+      return "";
+    }
+    return real(args, extra);
+  };
+  const reply = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => "" });
+  const fetch = async (url) =>
+    String(url).includes("/github/token") ? reply({ token: "ghs_secret" }) : reply({ value: "o" });
+  const outputs = {};
+  const run = () =>
+    publishFix({
+      env: {
+        PROFILE: DEFAULT_PROFILE,
+        CODEOWNERS: "",
+        RUN_ID: "fix1",
+        BRANCH: "agent/AI-3/build1",
+        REPO: "albernhagen/andy-intelligence",
+        CONTROL_PLANE_URL: "https://ai.andybernhagen.com",
+        ACTIONS_ID_TOKEN_REQUEST_URL: "https://actions.example/token?x=1",
+        ACTIONS_ID_TOKEN_REQUEST_TOKEN: "req",
+        RUNNER_TEMP: mkdtempSync(join(tmpdir(), "fix-runner-")),
+        ...env,
+      },
+      git,
+      fetch,
+      emit: () => {},
+      output: (k, v) => (outputs[k] = v),
+    });
+  return { pushes, outputs, run };
+}
+
+describe("fix publish", () => {
+  it("GivenAFix_WhenPublished_ThenOneCommitOnThePrHeadIsPushedWithoutForce", async () => {
+    const { root, head } = repo();
+    const patch = change(root, { "a.ts": "export const a: number = 1;\n" });
+    const h = harness(root, { PATCH: patch, HEAD_SHA: head });
+    const result = await h.run();
+    expect(sh(root, "rev-list", "--parents", "-n", "1", result.headSha).split(" ")).toEqual([
+      result.headSha,
+      head,
+    ]);
+    expect(sh(root, "show", `${result.headSha}:a.ts`)).toBe("export const a: number = 1;");
+    expect(sh(root, "log", "-1", "--format=%B", result.headSha)).toContain("Agent-Run: fix1");
+    expect(h.pushes).toHaveLength(1);
+    expect(h.pushes[0].args.at(-1)).toBe(`${result.headSha}:refs/heads/agent/AI-3/build1`);
+    expect(h.pushes[0].args).not.toContain("--force");
+    expect(h.outputs).toEqual({
+      branch: "agent/AI-3/build1",
+      head_sha: result.headSha,
+      tooling_files: "[]",
+    });
+  });
+
+  it("GivenAFixThatEditsAWorkflow_WhenPublished_ThenItIsRefusedBeforeAnythingIsApplied", async () => {
+    const { root, head } = repo();
+    const patch = change(root, {
+      "a.ts": "export const a: number = 1;\n",
+      ".github/workflows/ci.yml": "on: push\n",
+    });
+    const h = harness(root, { PATCH: patch, HEAD_SHA: head });
+    await expect(h.run()).rejects.toBeInstanceOf(PublishRefused);
+    expect(h.pushes).toEqual([]);
+    expect(existsSync(join(root, ".github/workflows/ci.yml"))).toBe(false);
+    expect(sh(root, "diff", "--cached", "--name-only")).toBe("");
+  });
+
+  it("GivenAFixThatTouchesADependencyFile_WhenPublished_ThenItIsPushedAndFlagged", async () => {
+    const { root, head } = repo();
+    const patch = change(root, { "package.json": '{"name":"x"}\n' });
+    const h = harness(root, { PATCH: patch, HEAD_SHA: head });
+    expect((await h.run()).tooling).toEqual(["package.json"]);
+    expect(h.outputs.tooling_files).toBe('["package.json"]');
+  });
+
+  it("GivenAnEmptyChangeOrNoPatch_WhenPublished_ThenItIsRefused", async () => {
+    const { root, head } = repo();
+    // An empty patch file never applies; either way nothing is pushed.
+    const h = harness(root, { PATCH: change(root, {}), HEAD_SHA: head });
+    await expect(h.run()).rejects.toThrow();
+    await expect(harness(root, { PATCH: "", HEAD_SHA: head }).run()).rejects.toThrow(/no change/);
+    expect(h.pushes).toEqual([]);
+  });
+
+  it("GivenACheckoutAtAnotherCommitOrBadInputs_WhenPublished_ThenItIsRefused", async () => {
+    const { root, head } = repo();
+    const patch = change(root, { "a.ts": "export const a: number = 1;\n" });
+    const other = sh(root, "rev-parse", "main");
+    await expect(harness(root, { PATCH: patch, HEAD_SHA: other }).run()).rejects.toThrow(
+      /isn't the PR head/,
+    );
+    await expect(
+      harness(root, { PATCH: patch, HEAD_SHA: head, BRANCH: "main" }).run(),
+    ).rejects.toThrow(/unexpected branch name/);
+    await expect(harness(root, { PATCH: patch, HEAD_SHA: "x" }).run()).rejects.toThrow(
+      /unexpected HEAD_SHA/,
+    );
+  });
+});

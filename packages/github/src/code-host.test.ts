@@ -261,6 +261,46 @@ describe("GitHubCodeHost", () => {
       });
     });
 
+    it("GivenAnActionsCheck_WhenItsLogIsRead_ThenTheEndOfTheJobLogReturns", async () => {
+      const redirect = (to: string) => () =>
+        new Response(null, { status: 302, headers: { location: `https://logs.example${to}` } });
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/actions/jobs/7/logs`]: redirect("/blob/7"),
+        "GET /blob/7": () => new Response(`start\n${"é".repeat(5000)}\nerror TS2322`),
+        [`GET ${R}/actions/jobs/9/logs`]: redirect("/blob/9"),
+        "GET /blob/9": () =>
+          new Response(
+            new ReadableStream({
+              pull(controller) {
+                controller.enqueue(new Uint8Array(4 * 1024 * 1024));
+              },
+            }),
+          ),
+        [`GET ${R}/check-runs/9`]: () => json(200, { output: { title: "too big", summary: null } }),
+      });
+      expect(await host(fetch).checkLog("albernhagen/andy-intelligence", 7, 12)).toBe(
+        "error TS2322",
+      );
+      // A log over the byte cap is dropped, not buffered: the check's summary stands in.
+      expect(await host(fetch).checkLog("albernhagen/andy-intelligence", 9, 12)).toBe("too big");
+    });
+
+    it("GivenACheckWithoutAJobLog_WhenItsLogIsRead_ThenItsSummaryReturnsOrNull", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/actions/jobs/7/logs`]: () => json(404, { message: "Not Found" }),
+        [`GET ${R}/check-runs/7`]: () =>
+          json(200, { output: { title: "2 errors", summary: "a.ts is wrong", text: null } }),
+        [`GET ${R}/actions/jobs/8/logs`]: () => json(404, { message: "Not Found" }),
+        [`GET ${R}/check-runs/8`]: () => json(404, { message: "Not Found" }),
+      });
+      expect(await host(fetch).checkLog("albernhagen/andy-intelligence", 7, 1000)).toBe(
+        "2 errors\n\na.ts is wrong",
+      );
+      expect(await host(fetch).checkLog("albernhagen/andy-intelligence", 8, 1000)).toBeNull();
+    });
+
     it("GivenBranchRules_WhenRequiredChecksRead_ThenOnlyStatusChecksReturn", async () => {
       const fetch = fakeGitHub({
         ...installed,
