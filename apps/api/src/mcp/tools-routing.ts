@@ -47,7 +47,7 @@ export function registerRoutingTools(
     "get_routing",
     {
       description:
-        "Model routing: which providers are on (with reserve, warn and pause levels), each tier's routes in order (harness, provider, model; the first usable one runs), and which tier each step uses (`by_size`: the ticket's tier). Without a project: the global routing, the defaults for projects without their own. With one: also the project's own config (null when it uses global's defaults) and the effective one it runs on.",
+        "Model routing: which providers are on (with reserve, warn and pause levels; claude-sub's `chat`: interactive chat tries the subscription first), each tier's routes in order (harness, provider, model; the first usable one runs), and which tier each step uses (`by_size`: the ticket's tier). Without a project: the global routing, the defaults for projects without their own. With one: also the project's own config (null when it uses global's defaults) and the effective one it runs on.",
       inputSchema: { project: ProjectKey.optional() },
       annotations: { readOnlyHint: true },
     },
@@ -100,7 +100,7 @@ export function registerRoutingTools(
     "set_provider_routing",
     {
       description:
-        "Sets one provider's switch and quota levels as Andy (owner only): enabled, reservePct, warnPct, pausePct (warn at most pause), dailyTaskLimit (google-sub only, else null). Global (the defaults for projects without their own routing) without a project; with one, that project's own routing, which replaces global's for it (project AI keeps claude-api on). Logged as a settings change.",
+        "Sets one provider's switch and quota levels as Andy (owner only): enabled, reservePct, warnPct, pausePct (warn at most pause), dailyTaskLimit (google-sub only, else null), and chat (claude-sub only, optional: true makes interactive chat turns try the Claude subscription first and the Claude API second; turns that read web pages stay on the Claude API). Global (the defaults for projects without their own routing) without a project; with one, that project's own routing, which replaces global's for it (project AI keeps claude-api on). Logged as a settings change.",
       inputSchema: {
         project: ProjectKey.optional(),
         provider: ProviderKey,

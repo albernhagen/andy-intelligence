@@ -153,6 +153,34 @@ describe("Models settings page", () => {
     expect(within(changes).getAllByText(/try it/)).toHaveLength(1);
   });
 
+  it("GivenTheClaudeSubscription_WhenInteractiveChatIsSwitchedOnAndSaved_ThenTheChatFlagIsStored", async () => {
+    const { h, form } = await modelsPage();
+    const chat = within(form).getByRole("switch", {
+      name: "Use the Claude subscription for interactive chat",
+    });
+    expect(chat.getAttribute("aria-checked")).toBe("false");
+    await h.user.click(chat);
+    expect(within(bar()!).getByText("Claude subscription: interactive chat on")).toBeTruthy();
+    await h.user.click(within(bar()!).getByRole("button", { name: /^Save/ }));
+
+    await waitFor(() => expect(bar()).toBeNull());
+    expect((await h.routing.getGlobal()).providers["claude-sub"].chat).toBe(true);
+    const row = within(form).getByRole("listitem", { name: "Claude subscription" });
+    expect(within(row).getByText(/interactive chat first/)).toBeTruthy();
+    // No other provider gets the switch.
+    expect(within(form).getAllByRole("switch", { name: /interactive chat/ })).toHaveLength(1);
+  });
+
+  it("GivenTheClaudeSubscriptionOff_WhenShown_ThenItsChatSwitchIsOffAndLocked", async () => {
+    const { h, form } = await modelsPage();
+    await h.user.click(within(form).getByRole("switch", { name: "Claude subscription on" }));
+    const chat = within(form).getByRole("switch", {
+      name: "Use the Claude subscription for interactive chat",
+    });
+    expect(chat.hasAttribute("disabled")).toBe(true);
+    expect(chat.getAttribute("aria-checked")).toBe("false");
+  });
+
   it("GivenAnEdit_WhenCmdSIsPressed_ThenItSaves", async () => {
     const { h, form } = await modelsPage();
     const review = within(form).getByRole("listitem", { name: "Review" });

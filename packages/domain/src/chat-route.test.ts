@@ -29,13 +29,13 @@ describe("chatRouteFor", () => {
     expect(result).toEqual({
       kind: "route",
       tier: "strong",
-      route: { harness: "direct", provider: "claude-api", model: "claude-opus-5-5" },
+      routes: [{ harness: "direct", provider: "claude-api", model: "claude-opus-5-5" }],
     });
   });
 
   it("GivenTheStepOnFast_ThenSonnet", () => {
     const result = chatRouteFor("brief-chat", effectiveRouting(withClaudeApi(true, "fast"), null));
-    expect(result).toMatchObject({ tier: "fast", route: { model: "claude-sonnet-5-5" } });
+    expect(result).toMatchObject({ tier: "fast", routes: [{ model: "claude-sonnet-5-5" }] });
   });
 
   it("GivenTheStepByTicketSize_ThenTheStrongTier", () => {
@@ -43,7 +43,7 @@ describe("chatRouteFor", () => {
       "brief-chat",
       effectiveRouting(withClaudeApi(true, "by_size"), null),
     );
-    expect(result).toMatchObject({ tier: "strong", route: { model: "claude-opus-5-5" } });
+    expect(result).toMatchObject({ tier: "strong", routes: [{ model: "claude-opus-5-5" }] });
   });
 
   it("GivenAProjectThatTurnsClaudeApiOff_ThenChatIsOff", () => {
@@ -51,6 +51,49 @@ describe("chatRouteFor", () => {
     expect(chatRouteFor("brief-chat", effectiveRouting(withClaudeApi(true), project)).kind).toBe(
       "off",
     );
+  });
+});
+
+describe("chatRouteFor with the subscription chat switch (AI-461)", () => {
+  const withSub = (api: boolean, sub: { enabled: boolean; chat?: boolean }): RoutingConfig => ({
+    ...withClaudeApi(api),
+    providers: {
+      ...withClaudeApi(api).providers,
+      "claude-sub": { ...DEFAULT_ROUTING.providers["claude-sub"], ...sub },
+    },
+  });
+  const providersOf = (config: RoutingConfig) => {
+    const result = chatRouteFor("brief-chat", effectiveRouting(config, null));
+    return result.kind === "route" ? result.routes.map((r) => r.provider) : result.kind;
+  };
+
+  it("GivenChatSetAndBothProvidersOn_ThenTheSubscriptionGoesFirst", () => {
+    expect(providersOf(withSub(true, { enabled: true, chat: true }))).toEqual([
+      "claude-sub",
+      "claude-api",
+    ]);
+  });
+
+  it("GivenChatSetAndClaudeApiOff_ThenOnlyTheSubscription", () => {
+    const result = chatRouteFor(
+      "plan-chat",
+      effectiveRouting(withSub(false, { enabled: true, chat: true }), null),
+    );
+    expect(result).toEqual({
+      kind: "route",
+      tier: "strong",
+      routes: [{ harness: "direct", provider: "claude-sub", model: "claude-opus-5-5" }],
+    });
+  });
+
+  it("GivenChatUnsetOrFalse_ThenOnlyTheClaudeApi", () => {
+    expect(providersOf(withSub(true, { enabled: true }))).toEqual(["claude-api"]);
+    expect(providersOf(withSub(true, { enabled: true, chat: false }))).toEqual(["claude-api"]);
+  });
+
+  it("GivenChatSetButTheSubscriptionProviderOff_ThenItIsLeftOut", () => {
+    expect(providersOf(withSub(true, { enabled: false, chat: true }))).toEqual(["claude-api"]);
+    expect(providersOf(withSub(false, { enabled: false, chat: true }))).toBe("off");
   });
 });
 

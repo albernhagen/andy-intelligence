@@ -1,6 +1,6 @@
 ---
 title: "Claude Code executor: prompt over OIDC, three jobs, managed settings, subscription billing verified"
-status: accepted, amended by 0063 (permission profile, token policy)
+status: accepted, amended by 0063 (permission profile, token policy), 0185 (the token also serves chat on the control plane)
 date: 2026-11-04
 ---
 

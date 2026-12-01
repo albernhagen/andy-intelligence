@@ -8,6 +8,7 @@ import {
   type ChatEvent,
   type ChatTurnRequest,
 } from "../ports/chat-model";
+import { chatModelContract } from "../testing";
 import { InMemoryChatModel } from "./chat-model";
 
 const request: ChatTurnRequest = {
@@ -160,4 +161,9 @@ describe("chatErrorBilled", () => {
   ])("GivenStatus%s_ThenBilled%s", (status, billed) => {
     expect(chatErrorBilled(status)).toBe(billed);
   });
+});
+
+chatModelContract("in-memory", async (answer) => {
+  const model = answer ? new InMemoryChatModel(answer) : new InMemoryChatModel(undefined, false);
+  return { model, delivered: () => model.calls.length };
 });

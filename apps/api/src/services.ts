@@ -330,6 +330,8 @@ export function createServices(raw: AppDeps): Services {
           spendPrices,
           deps.routing ?? null,
           now,
+          // AI-461: the subscription route, tried first where routing sets it.
+          deps.chatSubscription ?? null,
         )
       : null;
   // AI-216: in the `epic` merge mode a child ticket builds on and merges into its epic's branch.

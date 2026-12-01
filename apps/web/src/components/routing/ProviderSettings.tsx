@@ -20,14 +20,16 @@ export function providerSummary(key: ProviderKey, p: ProviderRouting): string {
   const levels = `Warn at ${pct(p.warnPct)}%, pause at ${pct(p.pausePct)}%`;
   const reserve = p.reservePct !== 0 ? `, keep ${pct(p.reservePct)}% in reserve` : "";
   const daily = p.dailyTaskLimit === null ? "" : `, at most ${count(p.dailyTaskLimit)} tasks a day`;
-  return `${levels}${reserve}${daily}${paid}`;
+  const chat = p.chat ? ", interactive chat first" : "";
+  return `${levels}${reserve}${daily}${chat}${paid}`;
 }
 
 /**
  * Each provider as a row (AI-376: Models): a switch with its plain name, its levels in a line,
  * and Edit to change the reserve, warn and pause percentages (and google-sub's daily task
  * limit, the only provider that counts tasks). Every change waits in the save bar. A provider in
- * `alwaysOn` (project AI's Claude API, AI-435) shows on and its switch is locked.
+ * `alwaysOn` (project AI's Claude API, AI-435) shows on and its switch is locked. The Claude
+ * subscription row has a second switch (AI-461): interactive chat tries the subscription first.
  */
 export function ProviderSettings({
   providers,
@@ -91,6 +93,18 @@ export function ProviderSettings({
                   {open === key ? "Close" : "Edit"}
                 </Button>
               </div>
+              {key === "claude-sub" && (
+                <div className="pl-9">
+                  <Switch
+                    aria-label="Use the Claude subscription for interactive chat"
+                    checked={p.enabled && Boolean(p.chat)}
+                    disabled={!p.enabled}
+                    onCheckedChange={(chat) => set(key, { chat })}
+                    label="Use for interactive chat"
+                    description="Brief, plan, ideate and interview chats try your subscription first, then the Claude API. Chats that read web pages always use the Claude API."
+                  />
+                </div>
+              )}
               {open === key && (
                 <div className="flex flex-wrap gap-x-4 gap-y-2 pl-9">
                   <PercentField
