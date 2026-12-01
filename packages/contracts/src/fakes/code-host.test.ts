@@ -34,3 +34,24 @@ describe("InMemoryCodeHost.listCommitsBetween", () => {
     expect(await h.listCommitsBetween("someone/else", A, B)).toBeNull();
   });
 });
+
+describe("InMemoryCodeHost.createReleaseTag", () => {
+  const host = () =>
+    new InMemoryCodeHost([
+      { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
+    ]);
+
+  it("GivenANewTag_WhenCreated_ThenCreatedAndThenExistsWithTheFirstSha", async () => {
+    const h = host();
+    expect(await h.createReleaseTag(REPO, "v1.3.0", A)).toEqual({ result: "created", sha: A });
+    expect(await h.createReleaseTag(REPO, "v1.3.0", B)).toEqual({ result: "exists", sha: A });
+  });
+
+  it("GivenABadTagShaOrRepo_WhenCreated_ThenItThrows", async () => {
+    const h = host();
+    await expect(h.createReleaseTag(REPO, "main", A)).rejects.toThrow(/only vX.Y.Z/);
+    await expect(h.createReleaseTag(REPO, "v1.3.0", "HEAD")).rejects.toThrow(/unexpected/);
+    await expect(h.createReleaseTag("someone/else", "v1.3.0", A)).rejects.toThrow(/installed/);
+    expect(h.tags.size).toBe(0);
+  });
+});
