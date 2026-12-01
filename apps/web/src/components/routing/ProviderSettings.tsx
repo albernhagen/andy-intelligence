@@ -26,15 +26,18 @@ export function providerSummary(key: ProviderKey, p: ProviderRouting): string {
 /**
  * Each provider as a row (AI-376: Models): a switch with its plain name, its levels in a line,
  * and Edit to change the reserve, warn and pause percentages (and google-sub's daily task
- * limit, the only provider that counts tasks). Every change waits in the save bar.
+ * limit, the only provider that counts tasks). Every change waits in the save bar. A provider in
+ * `alwaysOn` (project AI's Claude API, AI-435) shows on and its switch is locked.
  */
 export function ProviderSettings({
   providers,
+  alwaysOn = [],
   edited,
   saved,
   onChange,
 }: {
   providers: Providers;
+  alwaysOn?: readonly ProviderKey[];
   edited: (key: ProviderKey) => boolean;
   saved: (key: ProviderKey) => boolean;
   onChange: (providers: Providers) => void;
@@ -47,7 +50,8 @@ export function ProviderSettings({
       <h2 className="font-medium">Providers</h2>
       <ul className="divide-y divide-border rounded-lg border border-border bg-raised">
         {ProviderKey.options.map((key) => {
-          const p = providers[key];
+          const locked = alwaysOn.includes(key);
+          const p = locked ? { ...providers[key], enabled: true } : providers[key];
           const name = PROVIDER_LABELS[key].name;
           return (
             <li key={key} aria-label={name} className="flex flex-col gap-2 px-3 py-2">
@@ -55,6 +59,7 @@ export function ProviderSettings({
                 <Switch
                   aria-label={`${name} on`}
                   checked={p.enabled}
+                  disabled={locked}
                   onCheckedChange={(enabled) => set(key, { enabled })}
                   label={
                     <span className="flex items-center gap-2">
@@ -68,7 +73,11 @@ export function ProviderSettings({
                       ) : null}
                     </span>
                   }
-                  description={providerSummary(key, p)}
+                  description={
+                    locked
+                      ? `Always on for this project. ${providerSummary(key, p)}`
+                      : providerSummary(key, p)
+                  }
                 />
                 <Button
                   type="button"

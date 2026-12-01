@@ -14,7 +14,7 @@ import { routeProblem } from "./routing-rules";
  * aren't checked here: `route-fallback.ts` (AI-261: M10.14) walks `routeCandidates` with them.
  */
 
-/** The routing a project runs under: its config only narrows global. */
+/** The routing a project runs under: its own config when it has one, else global's defaults. */
 export interface EffectiveRouting {
   providers: Record<ProviderKey, ProviderRouting>;
   tiers: Record<TierKey, Route[]>;
@@ -24,48 +24,49 @@ export interface EffectiveRouting {
 const sameRoute = (a: Route, b: Route) =>
   a.harness === b.harness && a.provider === b.provider && a.model === b.model;
 
-/** The lower of two daily task limits; null is no limit. */
-function lowerLimit(a: number | null, b: number | null): number | null {
-  if (a === null) return b;
-  if (b === null) return a;
-  return Math.min(a, b);
+/**
+ * Providers a project always has on, whatever its config or global says (AI-435, ADR-0175):
+ * project AI keeps the Claude API on for chat (Andy, 2026-12-01). A save turning one off is
+ * refused; a read shows it on.
+ */
+export const ALWAYS_ON_PROVIDERS: Readonly<Record<string, readonly ProviderKey[]>> = {
+  ai: ["claude-api"],
+};
+
+/** The providers `projectId` must keep on; empty for global and most projects. */
+export function alwaysOnProviders(projectId: string | null): readonly ProviderKey[] {
+  return projectId === null ? [] : (ALWAYS_ON_PROVIDERS[projectId] ?? []);
 }
 
-function narrowProvider(global: ProviderRouting, project: ProviderRouting): ProviderRouting {
-  return {
-    enabled: global.enabled && project.enabled,
-    reservePct: Math.max(global.reservePct, project.reservePct),
-    warnPct: Math.min(global.warnPct, project.warnPct),
-    pausePct: Math.min(global.pausePct, project.pausePct),
-    dailyTaskLimit: lowerLimit(global.dailyTaskLimit, project.dailyTaskLimit),
-  };
+/** `providers` with `projectId`'s always-on providers switched on (levels kept). */
+export function withAlwaysOn(
+  projectId: string | null,
+  providers: Record<ProviderKey, ProviderRouting>,
+): Record<ProviderKey, ProviderRouting> {
+  const keys = alwaysOnProviders(projectId);
+  if (keys.every((k) => providers[k].enabled)) return providers;
+  const next = { ...providers };
+  for (const k of keys) next[k] = { ...next[k], enabled: true };
+  return next;
 }
 
 /**
- * "Global is the ceiling; a project can only narrow it." A provider is on only if both have it
- * on; the higher reserve and the lower warn, pause and task limit win. A project's tier keeps
- * only routes global's tier also has, in the project's order (it may drop or reorder, never
- * add); none left means the tier has no route for that project. A project's `steps` are an
- * explicit override, not a narrowing: a project config holds every step, so a later change to
- * global's steps doesn't reach a project that has its own config.
+ * Project routing is set per project (AI-435, ADR-0175): a project with its own config runs on
+ * exactly that config (providers, tier routes, step tiers); one without runs on global, which
+ * only supplies the defaults. Global is no longer a ceiling (spend caps still are). `projectId`
+ * applies the project's always-on providers; it defaults to the project config's own id.
  */
 export function effectiveRouting(
   global: RoutingConfig,
   project: RoutingConfig | null,
+  projectId: string | null = project?.projectId ?? null,
 ): EffectiveRouting {
-  if (!project) {
-    return { providers: global.providers, tiers: global.tiers, steps: global.steps };
-  }
-  const providers = Object.fromEntries(
-    ProviderKey.options.map((k) => [k, narrowProvider(global.providers[k], project.providers[k])]),
-  ) as Record<ProviderKey, ProviderRouting>;
-  const tiers = Object.fromEntries(
-    TierKey.options.map((k) => [
-      k,
-      project.tiers[k].filter((r) => global.tiers[k].some((g) => sameRoute(g, r))),
-    ]),
-  ) as Record<TierKey, Route[]>;
-  return { providers, tiers, steps: project.steps };
+  const base = project ?? global;
+  return {
+    providers: withAlwaysOn(projectId, base.providers),
+    tiers: base.tiers,
+    steps: base.steps,
+  };
 }
 
 /** A route not taken, and why. */
@@ -97,7 +98,7 @@ function unusable(route: Route, routing: EffectiveRouting): string | null {
   return routeSkipReason(route, routing.providers);
 }
 
-/** A pin must be one of the routes some tier allows: global is the ceiling for pins too. */
+/** A pin must be one of the routes some tier of the project's routing allows. */
 function pinProblem(pin: Route, routing: EffectiveRouting): string | null {
   const allowed = TierKey.options.some((k) => routing.tiers[k].some((r) => sameRoute(r, pin)));
   return allowed ? unusable(pin, routing) : "not a route in this project's routing";

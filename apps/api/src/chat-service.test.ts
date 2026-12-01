@@ -55,7 +55,7 @@ describe("ChatService", () => {
     );
 
   const call = (patch: Partial<ChatTurnCall> = {}): ChatTurnCall => ({
-    projectId: "ai",
+    projectId: "web",
     step: "brief-chat",
     system: "You help Andy draft a project brief.",
     messages: [{ role: "user", content: "Read https://example.com and summarize it." }],
@@ -98,10 +98,10 @@ describe("ChatService", () => {
     const outcome = await service().turn(call());
     expect(outcome).toEqual({
       kind: "off",
-      reason: "the Claude API provider is off in routing settings",
+      reason: "the Claude API provider is off in this project's routing settings",
     });
     expect(model.calls).toHaveLength(0);
-    expect(await runs.listForTicket("ai", null as never)).toHaveLength(0);
+    expect(await runs.listForTicket("web", null as never)).toHaveLength(0);
   });
 
   it("GivenChatOn_WhenATurnRuns_ThenItStreamsAndSettlesAtTheUsage", async () => {
@@ -247,7 +247,7 @@ describe("ChatService", () => {
   it("GivenABadRequest_WhenATurnIsAsked_ThenInvalidFieldAndNoRun", async () => {
     await claudeApiOn();
     await expect(service().turn(call({ messages: [] }))).rejects.toBeInstanceOf(DomainError);
-    expect(await runs.listForTicket("ai", null as never)).toHaveLength(0);
+    expect(await runs.listForTicket("web", null as never)).toHaveLength(0);
   });
 
   it("GivenATurnInFlight_WhenAnotherIsAsked_ThenRunLimitAndNoCall", async () => {
@@ -285,12 +285,17 @@ describe("ChatService", () => {
     expect((await ledger.get(run!.id))?.state).toBe("settled");
   });
 
-  it("GivenChatOn_WhenStatusIsAsked_ThenOn", async () => {
-    expect(await service().status("ai", "brief-chat")).toMatchObject({ on: false });
-    await claudeApiOn();
+  it("GivenProjectAIWithGlobalClaudeApiOff_WhenStatusIsAsked_ThenOn", async () => {
+    // AI-435: project AI keeps the Claude API on whatever its routing says.
     expect(await service().status("ai", "brief-chat")).toEqual({ on: true });
+  });
+
+  it("GivenChatOn_WhenStatusIsAsked_ThenOn", async () => {
+    expect(await service().status("web", "brief-chat")).toMatchObject({ on: false });
+    await claudeApiOn();
+    expect(await service().status("web", "brief-chat")).toEqual({ on: true });
     model.enabled = false;
-    expect(await service().status("ai", "brief-chat")).toEqual({
+    expect(await service().status("web", "brief-chat")).toEqual({
       on: false,
       reason: "the Claude API key is not set",
     });
