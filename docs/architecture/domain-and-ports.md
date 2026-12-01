@@ -6,7 +6,7 @@ Overview and reading map: [ARCHITECTURE.md](ARCHITECTURE.md). Section numbers ma
 
 All records carry `project_id` where applicable. Zod schemas in `packages/contracts` validate every read and write; tickets and their events nest under their project (`projects/{p}/tickets/{t}/events/{e}`). Ticket numbers come from a per-project counter (`counters/tickets-{p}`), in the ticket's transaction; ADR numbers from `counters/adr-{p}` (`last`, plus sessions' `holds`: AI-384). Queries need no composite index (ADR-0121); results are sorted in memory.
 
-**Rollups** (cost per ticket/epic/model/provider) are **computed on read with Firestore aggregation queries** in v1.x; no denormalized counters.
+**Rollups** (cost per ticket/epic/model/provider) are **computed on read with Firestore aggregation queries** in v1.x; no denormalized counters. One exception (ADR-0183): each ticket's cost totals are stored (`StoredTicketCost`), rewritten from its agent tasks when one ends, so an epic's cost is one read per project.
 
 | Entity | Key fields |
 |---|---|
@@ -17,6 +17,7 @@ All records carry `project_id` where applicable. Zod schemas in `packages/contra
 | **TicketEvent** | ticket, kind (comment / stage_change / field_change / run_linked / pr_linked …), actor (`user:<uid>` for a signed-in user by auth uid, never an email (AI-19); legacy `andy`, read as the owner; agent:<run> / system; label derived on read), body/diff, timestamp; the ticket's full history |
 | **Question** | ticket, text (the question line), context, choices (label, consequence), recommendation (answer, reason), options, suggested_answer, assumptions, urgency, status, answer, answered_via, run (if an agent asked), timestamps; the format fields are null or empty on questions from before AI-73 |
 | **Run** | ticket, step (refine/plan/build/review/verify/scout), harness, provider, model, tier, status, started/ended, deadline, attempt + retry_of, tokens, usage (input, output, cache read and write tokens, turns, wall time; null = cost unknown), cost_usd (actual or API-equivalent estimate), quota delta (percentage points per window since the previous reading), quota snapshot, links (Action run, Jules session, PR), build plan, branch, base (AI-122; ADR-0063), plan decision (who, when, reason) and a build's approved plan run (ADR-0050), executor identity (Actions `run_id`, Jules session id) to correlate completion signals, **outcome** (merged_clean / reworked / reverted / failed), would_auto_merge |
+| **StoredTicketCost** | project, ticket, tokens in and out, paid dollars, subscription-equivalent dollars, finished tasks, tasks with unknown cost, updated at; derived from the ticket's Runs (ADR-0183); `TicketCostBuild`: when a project's records were built from past tasks, and whether that read them all |
 | **QuotaReading** | provider, window (5h / weekly / daily-tasks), used_pct, resets_at, source, taken_at, confidence |
 | **ConfigChange** | entity, diff, actor (andy/ui/agent/scout), reason, status (pending/accepted/applied/reverted/rejected), project, dedupe key, decided by/at, timestamps; project-settings writes log, revert (built, M4.11-12) |
 | **Release** | project, artifact (image digest for `cloud-run`), tickets included, notes, status |

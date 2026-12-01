@@ -808,6 +808,13 @@ export class InMemoryCodeHost implements CodeHost {
     return names.length > 0 ? names.sort() : null;
   }
 
+  async listTree(fullName: string): Promise<{ paths: string[]; truncated: boolean } | null> {
+    const repo = await this.getRepo(fullName);
+    if (!repo) return null;
+    const own = this.repoFiles.get(repo.fullName.toLowerCase());
+    return { paths: [...(own ?? this.files).keys()].sort(), truncated: false };
+  }
+
   async mergePullRequest(
     fullName: string,
     number: number,

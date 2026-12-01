@@ -1,5 +1,5 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
-import { MilestoneCase, MilestoneStatus, Stage } from "@andy/contracts";
+import { CostTotals, MilestoneCase, MilestoneStatus, Stage } from "@andy/contracts";
 import type {
   ProjectRoadmap as ProjectRoadmapValue,
   RoadmapEpic as RoadmapEpicValue,
@@ -25,6 +25,12 @@ const json = <S extends z.ZodType>(schema: S, description: string) => ({
 const ProjectParams = z.object({ projectId: z.string().regex(/^[a-z][a-z0-9]{0,9}$/) });
 const Count = z.number().int().nonnegative();
 
+const Cost = CostTotals.extend({
+  partial: z.boolean().describe("Some tickets' totals could not be read: the sums may be low"),
+}).describe(
+  "Summed over tickets that aren't Cancelled (AI-456, ADR-0183): paid dollars, subscription-equivalent dollars (an estimate, not money spent), tokens in and out, finished agent tasks and those with unknown cost",
+);
+
 const epicFields = {
   key: z.string(),
   title: z.string(),
@@ -40,6 +46,7 @@ const epicFields = {
     blocked: Count,
     notStarted: Count,
   }),
+  cost: Cost,
 };
 const ChildEpic = z.object({
   ...epicFields,
@@ -59,6 +66,7 @@ const RoadmapMilestone = z.object({
   done: z.boolean().describe("Computed: approved, with every epic Done"),
   progress: z.object({ done: Count, total: Count }),
   counts: epicFields.counts,
+  cost: Cost,
   epicKeys: z.array(z.string()),
   case: MilestoneCase.nullable().describe("Why it is worth building (ADR-0149); null: none yet"),
   spec: z

@@ -1,14 +1,13 @@
-import type { Run, Ticket } from "@andy/contracts";
+import { NO_COST, type CostTotals, type Ticket } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
 import { DomainError } from "./errors";
 import {
   MAX_EPIC_BLOCKER_PROJECTS,
-  MAX_EPIC_COST_READS,
-  costOrder,
   dependencyOrder,
   epicChildren,
   readEpicRollup,
 } from "./epic-rollup";
+import type { ProjectCosts } from "./ticket-costs";
 
 const ticket = (n: number, over: Partial<Ticket> = {}): Ticket =>
   ({
@@ -28,9 +27,11 @@ const ticket = (n: number, over: Partial<Ticket> = {}): Ticket =>
   }) as Ticket;
 
 const epic = ticket(0, { type: "epic", parentId: null, title: "The epic" });
-const run = (over: Partial<Run>) =>
-  ({ status: "succeeded", costUsd: null, quotaDelta: null, ...over }) as Run;
-const noRuns = async () => [];
+const stored = (byTicket: Record<string, Partial<CostTotals>>, complete = true): ProjectCosts => ({
+  byTicket: new Map(Object.entries(byTicket).map(([id, t]) => [id, { ...NO_COST, ...t }])),
+  complete,
+});
+const noRuns = async () => stored({});
 const noTickets = async () => [];
 
 describe("epic roll-up (AI-85)", () => {
@@ -121,93 +122,59 @@ describe("epic roll-up (AI-85)", () => {
     ]);
   });
 
-  it("GivenDoneOpenAndCancelledChildren_WhenRolledUp_ThenProgressExcludesCancelledAndCostSums", async () => {
+  it("GivenDoneOpenAndCancelledChildren_WhenRolledUp_ThenProgressAndCostExcludeCancelled", async () => {
     const tickets = [
       epic,
       ticket(1, { stage: "done" }),
       ticket(2, { stage: "in_progress" }),
       ticket(3, { stage: "cancelled" }),
     ];
-    const runs: Record<string, Run[]> = {
-      t1: [run({ costUsd: 1.25 }), run({ costUsd: null })],
-      t2: [run({ costUsd: 0.5 }), run({ status: "running", costUsd: null })],
-    };
+    const costs = stored({
+      t1: {
+        subscriptionCostUsd: 1.25,
+        tokensIn: 900,
+        tokensOut: 100,
+        completedRuns: 2,
+        unknownRuns: 1,
+      },
+      t2: { paidCostUsd: 0.5, tokensIn: 50, tokensOut: 5, completedRuns: 1 },
+      t3: { paidCostUsd: 9, completedRuns: 4 },
+      other: { paidCostUsd: 7, completedRuns: 1 },
+    });
+    const read: string[] = [];
 
-    const rollup = await readEpicRollup(epic, tickets, async (_, id) => runs[id] ?? [], noTickets);
+    const rollup = await readEpicRollup(
+      epic,
+      tickets,
+      async (p, ids) => {
+        read.push(`${p}: ${[...ids].sort().join(",")}`);
+        return costs;
+      },
+      noTickets,
+    );
 
+    // Cancelled children are not asked for.
+    expect(read).toEqual(["ai: t1,t2"]);
     expect(rollup.progress).toEqual({ done: 1, total: 2 });
-    expect(rollup.cost).toEqual({ estimatedCostUsd: 1.75, completedRuns: 3, unknownRuns: 1 });
+    expect(rollup.cost).toEqual({
+      paidCostUsd: 0.5,
+      subscriptionCostUsd: 1.25,
+      estimatedCostUsd: 1.75,
+      tokensIn: 950,
+      tokensOut: 105,
+      completedRuns: 3,
+      unknownRuns: 1,
+    });
     expect(rollup).toMatchObject({ costedChildren: 2, partial: false });
   });
 
-  it("GivenACancelledChild_WhenRolledUp_ThenItsAgentTasksAreNotRead", async () => {
-    const tickets = [epic, ticket(1, { stage: "cancelled" }), ticket(2)];
-    const read: string[] = [];
+  it("GivenStoredTotalsThatMayMissTasks_WhenRolledUp_ThenItSaysPartial", async () => {
+    const costs = stored({ t1: { paidCostUsd: 1, completedRuns: 1 } }, false);
 
-    await readEpicRollup(
-      epic,
-      tickets,
-      async (_, id) => {
-        read.push(id);
-        return [];
-      },
-      noTickets,
-    );
+    const rollup = await readEpicRollup(epic, [epic, ticket(1)], async () => costs, noTickets);
 
-    expect(read).toEqual(["t2"]);
-  });
-
-  it("GivenChildrenInEveryStage_WhenCostOrdered_ThenPastBacklogFirstThenUpNextThenIdeas", () => {
-    const idea = ticket(1);
-    const upNext = ticket(2, { upNextRank: "a" });
-    const done = ticket(3, { stage: "done" });
-    const building = ticket(4, { stage: "in_progress" });
-    const cancelled = ticket(5, { stage: "cancelled" });
-
-    const order = costOrder([idea, upNext, done, building, cancelled]).map((t) => t.key);
-
-    expect(order).toEqual(["AI-3", "AI-4", "AI-2", "AI-1"]);
-  });
-
-  it("GivenIdeasPastTheCap_WhenRolledUp_ThenTheReadsGoToStoriesPastBacklog", async () => {
-    const ideas = Array.from({ length: MAX_EPIC_COST_READS }, (_, i) => ticket(i + 1));
-    const done = ticket(MAX_EPIC_COST_READS + 1, { stage: "done" });
-    const read = new Set<string>();
-
-    const rollup = await readEpicRollup(
-      epic,
-      [epic, ...ideas, done],
-      async (_, id) => {
-        read.add(id);
-        return [run({ costUsd: id === done.id ? 3 : 0 })];
-      },
-      noTickets,
-    );
-
-    expect(read.has(done.id)).toBe(true);
-    expect(rollup.cost.estimatedCostUsd).toBe(3);
-    expect(rollup).toMatchObject({ costedChildren: MAX_EPIC_COST_READS, partial: true });
-  });
-
-  it("GivenMoreChildrenThanTheReadCap_WhenRolledUp_ThenRunsAreReadForTheCapOnlyAndItSaysPartial", async () => {
-    const children = Array.from({ length: MAX_EPIC_COST_READS + 2 }, (_, i) => ticket(i + 1));
-    let reads = 0;
-
-    const rollup = await readEpicRollup(
-      epic,
-      [epic, ...children],
-      async () => {
-        reads++;
-        return [run({ costUsd: 1 })];
-      },
-      noTickets,
-    );
-
-    expect(reads).toBe(MAX_EPIC_COST_READS);
-    expect(rollup.children).toHaveLength(MAX_EPIC_COST_READS + 2);
-    expect(rollup.progress.total).toBe(MAX_EPIC_COST_READS + 2);
-    expect(rollup).toMatchObject({ costedChildren: MAX_EPIC_COST_READS, partial: true });
-    expect(rollup.cost.estimatedCostUsd).toBe(MAX_EPIC_COST_READS);
+    expect(rollup.cost.paidCostUsd).toBe(1);
+    expect(rollup.partial).toBe(true);
   });
 
   it("GivenAFeature_WhenRolledUp_ThenRefused", async () => {
@@ -221,7 +188,7 @@ describe("epic roll-up (AI-85)", () => {
     expect(await readEpicRollup(epic, [epic], noRuns, noTickets)).toEqual({
       children: [],
       progress: { done: 0, total: 0 },
-      cost: { estimatedCostUsd: 0, completedRuns: 0, unknownRuns: 0 },
+      cost: { ...NO_COST, estimatedCostUsd: 0 },
       costedChildren: 0,
       partial: false,
     });

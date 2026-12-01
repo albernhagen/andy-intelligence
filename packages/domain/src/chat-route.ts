@@ -5,8 +5,8 @@ import type { PricedModel } from "./spend-estimate";
 
 /**
  * Chat turns' routes (AI-423, ADR-0171; AI-461, ADR-0185). A chat step (`brief-chat`, `plan-chat`,
- * `ideate-chat`, `milestone-chat`) never runs an agent: it is one model call with no tools of its
- * own (`direct` harness). Two providers can serve it, tried in this order:
+ * `ideate-chat`, `milestone-chat`, `refine-chat`) never runs an agent: it is one model call with no
+ * tools of its own (`direct` harness). Two providers can serve it, tried in this order:
  *
  * 1. `claude-sub`, when that provider is on and its `chat` switch is set: the Claude Code CLI on
  *    the control plane, signed in with Andy's subscription. No spend.
@@ -21,6 +21,7 @@ export const CHAT_STEPS = [
   "plan-chat",
   "ideate-chat",
   "milestone-chat",
+  "refine-chat",
 ] as const satisfies readonly RunStep[];
 export type ChatStep = (typeof CHAT_STEPS)[number];
 

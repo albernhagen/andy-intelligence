@@ -1,6 +1,13 @@
-import { InMemoryRunStore, type QuotaReading, type Run } from "@andy/contracts";
+import { InMemoryRunStore, NO_COST, type QuotaReading, type Run } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
-import { estimateCostUsd, quotaDelta, runCost, ticketCost } from "./cost";
+import {
+  costTotals,
+  estimateCostUsd,
+  quotaDelta,
+  runCost,
+  sumCostTotals,
+  ticketCost,
+} from "./cost";
 
 const usage = {
   inputTokens: 1_000_000,
@@ -114,7 +121,11 @@ describe("ticketCost", () => {
       { status: "running", costUsd: null },
     ]);
     expect(ticketCost(runs)).toEqual({
+      paidCostUsd: 0,
+      subscriptionCostUsd: 1.75,
       estimatedCostUsd: 1.75,
+      tokensIn: 0,
+      tokensOut: 0,
       quotaDelta: { "5h": 3.5, weekly: null },
       completedRuns: 3,
       unknownRuns: 1,
@@ -123,10 +134,74 @@ describe("ticketCost", () => {
 
   it("GivenNoRuns_WhenTotalled_ThenZeros", () => {
     expect(ticketCost([])).toEqual({
+      ...NO_COST,
       estimatedCostUsd: 0,
       quotaDelta: { "5h": null, weekly: null },
-      completedRuns: 0,
+    });
+  });
+});
+
+describe("costTotals (AI-455)", () => {
+  const run = (provider: Run["route"]["provider"], over: Partial<Run> = {}) =>
+    ({
+      status: "succeeded",
+      route: { harness: "claude-code", provider, model: "sonnet" },
+      costUsd: null,
+      usage: null,
+      ...over,
+    }) as Run;
+
+  it("GivenPaidAndSubscriptionRuns_WhenTotalled_ThenEachCostLandsOnItsOwnSideAndTokensSum", () => {
+    const totals = costTotals([
+      run("claude-api", { costUsd: 0.4, usage }),
+      run("openrouter", { costUsd: 0.1 }),
+      run("claude-sub", { costUsd: 2.5, usage }),
+      run("google-sub", { costUsd: 0.25 }),
+    ]);
+
+    expect(totals).toEqual({
+      paidCostUsd: 0.5,
+      subscriptionCostUsd: 2.75,
+      tokensIn: 4_200_000,
+      tokensOut: 200_000,
+      completedRuns: 4,
       unknownRuns: 0,
     });
+  });
+
+  it("GivenARunWithNoCost_WhenTotalled_ThenItCountsAsUnknownAndAddsNoMoney", () => {
+    const totals = costTotals([run("claude-api"), run("claude-sub", { costUsd: 1 })]);
+
+    expect(totals).toMatchObject({ paidCostUsd: 0, subscriptionCostUsd: 1, unknownRuns: 1 });
+  });
+
+  it("GivenAnActiveRun_WhenTotalled_ThenItIsNotCounted", () => {
+    const totals = costTotals([
+      run("claude-api", { status: "running", costUsd: 5, usage }),
+      run("claude-api", { status: "queued" }),
+    ]);
+
+    expect(totals).toEqual(NO_COST);
+  });
+
+  it("GivenSeveralTotals_WhenSummed_ThenEveryFieldAddsAndMoneyIsRounded", () => {
+    const a = { ...NO_COST, paidCostUsd: 0.1, tokensIn: 5, completedRuns: 1 };
+    const b = {
+      ...NO_COST,
+      paidCostUsd: 0.2,
+      subscriptionCostUsd: 1,
+      tokensOut: 7,
+      unknownRuns: 2,
+    };
+
+    expect(sumCostTotals([a, b])).toEqual({
+      paidCostUsd: 0.3,
+      subscriptionCostUsd: 1,
+      tokensIn: 5,
+      tokensOut: 7,
+      completedRuns: 1,
+      unknownRuns: 2,
+    });
+    expect(sumCostTotals([])).toEqual(NO_COST);
   });
 });

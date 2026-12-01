@@ -3,6 +3,7 @@ import { ClaudeCodeActionsExecutor } from "@andy/github";
 import {
   MilestoneInterviewAccepts,
   MilestoneInterviews,
+  RefineChats,
   MilestoneService,
   BuildDispatcher,
   SyncRuns,
@@ -62,11 +63,14 @@ import {
   DoraReader,
   RoadmapReader,
   bumpOnWrite,
+  recordCostsOnRunEnd,
+  TicketCosts,
   type EpicBranchOpener,
   AdrNumbers,
 } from "@andy/domain";
 import {
   InMemoryMergeQueueStore,
+  InMemoryTicketCostStore,
   type EventActor,
   type NightLaunchStore,
   type Ticket,
@@ -82,6 +86,7 @@ import { BriefChatService } from "./brief-chat-service";
 import { PlanChatService } from "./plan-chat-service";
 import { IdeateChatService } from "./ideate-chat-service";
 import { MilestoneInterviewService, OFF_NO_GATEWAY } from "./milestone-interview-service";
+import { RefineChatService } from "./refine-chat-service";
 import { DirectExecutor } from "./direct-executor";
 import { actionsTokenVerifier, type ActionsTokenVerifier } from "./github/token";
 import type { ToolServices } from "./mcp/tools";
@@ -174,6 +179,7 @@ export const METERED_READS = {
   routing: ["getGlobal", "getProject"],
   spendLedger: ["get", "totals", "totalsByProvider"],
   spendCapsStore: ["getGlobal"],
+  ticketCosts: ["list", "getBuild"],
   projectLogos: ["get"],
   spendNotices: ["get"],
   projectVersions: ["get"],
@@ -200,10 +206,17 @@ export function createServices(raw: AppDeps): Services {
     ? { ...input, tracker: notifyOnNeedsYou(input.tracker, (t) => email.ticketNeedsYou(t)) }
     : input;
   // AI-222: every write bumps its project's counter, so cached board and list reads stay fresh.
-  const versions = notified.projectVersions;
+  // AI-455: each write that ends a ticket's agent task rewrites the ticket's stored cost
+  // totals, before the bump below, so a reader woken by the bump sees them.
+  const ticketCosts = new TicketCosts(
+    notified.ticketCosts ?? new InMemoryTicketCostStore(),
+    notified.runs,
+  );
+  const costed = { ...notified, runs: recordCostsOnRunEnd(notified.runs, ticketCosts) };
+  const versions = costed.projectVersions;
   const bumped = versions
-    ? { ...notified, ...bumpOnWrite(notified.tracker, notified.runs, versions) }
-    : notified;
+    ? { ...costed, ...bumpOnWrite(costed.tracker, costed.runs, versions) }
+    : costed;
   // ADR-0164: every ticket write keeps its epic's stage in step; the epic's write bumps too.
   const deps = { ...bumped, tracker: syncEpicStages(bumped.tracker) };
   const readCache = versions ? new ProjectReadCache(versions) : null;
@@ -212,7 +225,7 @@ export function createServices(raw: AppDeps): Services {
   // AI-318: the readers that need every ticket read them through the same snapshots.
   const tickets = new ProjectTickets(deps.tracker, versions ?? null, snapshots);
   // Board reads served through the read cache: board polls, work lists and roadmaps (ADR-0126).
-  const board = new BoardReader(deps.tracker, deps.runs, readCache, snapshots);
+  const board = new BoardReader(deps.tracker, deps.runs, readCache, snapshots, ticketCosts);
 
   const github = deps.github;
   const now = github?.now ?? (() => new Date());
@@ -620,6 +633,14 @@ export function createServices(raw: AppDeps): Services {
         now,
       )
     : null;
+  // AI-436: a ticket's refine chat, the same way; applying goes through the refine gate.
+  const refineChat = new RefineChatService(
+    deps.tracker,
+    new RefineChats(deps.tracker, runs.refineGate(), deps.runs, now),
+    connection ? new ConnectedCodeHost(connection) : null,
+    chat,
+    now,
+  );
   const breakdowns: EpicBreakdownService | null =
     deps.epicBreakdowns && milestoneService
       ? new EpicBreakdownService(deps.tracker, deps.epicBreakdowns, service, milestoneService, now)
@@ -718,6 +739,7 @@ export function createServices(raw: AppDeps): Services {
     planChat,
     ideateChat,
     milestoneInterview,
+    refineChat,
     breakdowns,
     configProposals,
     configRevert,
@@ -731,6 +753,7 @@ export function createServices(raw: AppDeps): Services {
     verifying,
     verification,
     tickets,
+    costs: ticketCosts,
     setup: new SetupChecklistReader(
       deps.tracker,
       connection ? new ConnectedCodeHost(connection) : null,

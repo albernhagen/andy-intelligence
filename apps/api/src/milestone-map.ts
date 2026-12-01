@@ -1,5 +1,5 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
-import { Stage, TicketKey } from "@andy/contracts";
+import { CostTotals, Stage, TicketKey } from "@andy/contracts";
 import { MilestoneMapReader, type MilestoneMap as MilestoneMapValue } from "@andy/domain";
 import type { AuthEnv } from "./auth";
 import type { RouteModule } from "./services";
@@ -44,6 +44,9 @@ export const MilestoneMap = z
         blocked: z.array(MapItem),
         notStarted: z.array(MapItem),
         cancelled: z.number().int(),
+        cost: CostTotals.extend({ partial: z.boolean() }).describe(
+          "Summed over children that aren't Cancelled (AI-456): paid dollars, subscription-equivalent dollars (an estimate), tokens, finished agent tasks and those with unknown cost; partial: some totals were not read",
+        ),
       }),
     ),
     unassigned: z.array(z.string()),
@@ -77,4 +80,7 @@ export function registerMilestoneMapRoutes(
 
 /** Listed in `api-routes.ts` (AI-145). */
 export const apiRoutes: RouteModule = (app, s) =>
-  registerMilestoneMapRoutes(app, new MilestoneMapReader(s.tracker, s.tickets));
+  registerMilestoneMapRoutes(
+    app,
+    new MilestoneMapReader(s.tracker, s.tickets, (p, ids) => s.costs.forTickets(p, ids)),
+  );

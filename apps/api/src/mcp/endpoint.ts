@@ -86,6 +86,7 @@ const CHAT_TURN_TOOLS: readonly unknown[] = [
   "plan_chat",
   "ideate_chat",
   "milestone_interview",
+  "refine_chat",
 ];
 
 /** Whether a JSON-RPC body (one message or a batch) calls a chat tool with a message. */
