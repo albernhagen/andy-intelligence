@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { IdeateChatView, MilestoneInterviewView } from "@andy/contracts";
+import type { IdeateChatView, MilestoneInterviewView, RefineChatView } from "@andy/contracts";
 import { cancelDrag, holdMidDrag } from "./drag";
 import { expectShellLoaded } from "./shell";
 import { expectPageFits, expectTouchTargets } from "./phone";
@@ -177,6 +177,102 @@ for (const phone of [false, true]) {
     });
   });
 }
+
+/** AI-436: a ticket's refine chat, one round done: a gap to answer and the proposal so far. */
+for (const phone of [false, true]) {
+  test(`ticket: Refine with Claude, a round done${phone ? " on a phone" : ""}`, async ({
+    page,
+  }) => {
+    // A tall desktop window, so the whole section is in the panel without scrolling.
+    await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1280, height: 1700 });
+    await page.clock.setFixedTime(SEED_NOW);
+    await page.route("**/api/projects/ai/tickets/*/refine-chat", (route) =>
+      route.request().method() === "GET" ? route.fulfill({ json: REFINE_ROUND }) : route.fallback(),
+    );
+    await open(page, "/p/ai/t/AI-4", "Command palette");
+    const form = page.getByRole("form", { name: "Refine chat" });
+    await form
+      .getByLabel("1. Should the palette search ticket bodies or only titles?")
+      .fill("Titles");
+    await expect(form.getByRole("button", { name: "Send answers" })).toBeEnabled();
+    await form.getByRole("button", { name: "Apply to the ticket" }).scrollIntoViewIfNeeded();
+    if (phone) {
+      await expectPageFits(page);
+      await expectTouchTargets(form);
+    }
+    await expect(page).toHaveScreenshot(`${phone ? "phone-" : ""}ticket-refine-chat.png`, {
+      fullPage: phone,
+    });
+  });
+}
+
+/** One round of a ticket's refine chat: Claude's reply, one gap and a first proposal. */
+const REFINE_ROUND: RefineChatView = {
+  status: { on: true },
+  problem: null,
+  busyWith: null,
+  chat: {
+    messages: [
+      {
+        role: "user",
+        text: "Refine this ticket.",
+        at: "2026-11-04T14:55:00.000Z",
+        runId: null,
+        fetched: [],
+      },
+      {
+        role: "assistant",
+        text: "A palette on Cmd+K that jumps to a project or a ticket. I sized it M: one component and a search route. One answer would change the scope.",
+        at: "2026-11-04T14:55:20.000Z",
+        runId: "run-refine-chat-1",
+        fetched: [],
+      },
+    ],
+    spentMicroUsd: 41_000,
+    startedAt: "2026-11-04T14:55:00.000Z",
+    updatedAt: "2026-11-04T14:55:20.000Z",
+    rev: "rev-1",
+  },
+  draft: {
+    runId: "run-refine-chat-1",
+    draftedAt: "2026-11-04T14:55:20.000Z",
+    proposal: {
+      summary:
+        "Ask: open a palette with Cmd+K and jump to a project or ticket. Missing: acceptance criteria and a size. Files: the shell and one new component.",
+      type: "feature",
+      size: "M",
+      sizeReason: "One new component in apps/web and a search route in apps/api.",
+      risk: "low",
+      riskReason: "One area (the shell); a revert undoes it.",
+      confidence: "medium",
+      confidenceReason: "Whether search covers bodies changes the API work.",
+      outOfScope: ["Running actions from the palette"],
+      touches: ["apps/web/src/components/shell/**", "apps/api/src/tickets.ts"],
+      body: null,
+      acceptanceCriteria: [
+        "WHEN Andy presses Cmd+K the system shall open the palette with the search box focused",
+        "WHEN he picks a result the system shall open that project or ticket",
+        "IF nothing matches THEN the system shall say so and keep the palette open",
+      ],
+      gaps: [
+        {
+          question: "Should the palette search ticket bodies or only titles?",
+          assumption: "Titles and keys only.",
+          context:
+            "The command palette finds tickets by typing. Today there is no search at all. Bodies would need a new index, which changes the size.",
+          options: [
+            { label: "Titles", consequence: "Fits the M size; no new index." },
+            { label: "Bodies too", consequence: "Needs a search index; closer to L." },
+          ],
+          recommendation: { answer: "Titles", reason: "Enough to jump to a ticket you know." },
+          cost: "scope",
+          confidence: "sure",
+          urgency: "normal",
+        },
+      ],
+    },
+  },
+};
 
 const drillStory = (title: string, body: string, blockedBy: number[] = []) => ({
   title,

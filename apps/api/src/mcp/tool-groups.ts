@@ -27,6 +27,7 @@ export { registerProjectPlanTools as projectPlan } from "./tools-project-plan";
 export { registerProjectTaskTools as projectTasks } from "./tools-project-tasks";
 export { registerProjectTools as projects } from "./tools-projects";
 export { registerQuotaTools as quota } from "./tools-quota";
+export { registerRefineChatTools as refineChat } from "./tools-refine-chat";
 export { registerReleaseRequestTools as releaseRequests } from "./tools-release-requests";
 export { registerReleaseTools as releases } from "./tools-releases";
 export { registerRoadmapTools as roadmap } from "./tools-roadmap";

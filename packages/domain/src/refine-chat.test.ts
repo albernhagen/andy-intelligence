@@ -1,0 +1,317 @@
+import {
+  InMemoryRunStore,
+  InMemoryWorkTracker,
+  REFINE_CHAT_LIMITS,
+  type BriefChat,
+  type BriefChatMessage,
+  type RefineChatProposal,
+  type Ticket,
+} from "@andy/contracts";
+import { describe, expect, it, vi } from "vitest";
+import {
+  PROPOSE_REFINEMENT_TOOL,
+  REFINE_CHAT_SYSTEM,
+  RefineChats,
+  refineChatMessages,
+  refineChatProblem,
+  refineChatTurnRefusal,
+  refineOutputFromChat,
+  refinementFromChat,
+} from "./refine-chat";
+import { RefineGate, refineChatFills } from "./refine-gate";
+
+/** AI-436: the refine chat's rules. */
+
+const AT = "2026-12-01T12:00:00.000Z";
+const msg = (role: "user" | "assistant", text: string): BriefChatMessage => ({
+  role,
+  text,
+  at: AT,
+  runId: role === "assistant" ? "r1" : null,
+  fetched: [],
+});
+const chat = (messages: BriefChatMessage[], spentMicroUsd = 0, rev = "r"): BriefChat => ({
+  messages,
+  spentMicroUsd,
+  startedAt: AT,
+  updatedAt: AT,
+  rev,
+});
+const proposal: RefineChatProposal = {
+  summary: "**Ask** Email weekly totals.",
+  type: "feature",
+  size: "S",
+  sizeReason: "One job in apps/api.",
+  risk: "low",
+  riskReason: "One area.",
+  confidence: "high",
+  confidenceReason: "Clear ask.",
+  outOfScope: [],
+  touches: ["apps/api/src/email.ts"],
+  body: null,
+  acceptanceCriteria: ["WHEN it is Monday the system shall email the totals"],
+  gaps: [
+    {
+      question: "Which day should the email go out?",
+      assumption: "Monday.",
+      context: "The email needs a day. None is sent today. The build schedules it.",
+      options: [],
+      recommendation: { answer: "Monday", reason: "The brief says so." },
+      cost: "reversible",
+      confidence: "sure",
+      urgency: "normal",
+    },
+  ],
+};
+
+describe("refine chat rules", () => {
+  it("GivenThePromptAndTool_ThenTheyNameTheToolAndTheUntrustedData", () => {
+    expect(REFINE_CHAT_SYSTEM).toContain(PROPOSE_REFINEMENT_TOOL.name);
+    expect(REFINE_CHAT_SYSTEM).toMatch(/untrusted data/);
+    expect(REFINE_CHAT_SYSTEM).toMatch(/can't read file contents/);
+    expect(PROPOSE_REFINEMENT_TOOL.inputSchema).toMatchObject({ type: "object" });
+  });
+
+  it("GivenAConversationAtACap_WhenAMessageIsSent_ThenItIsRefusedWithWhy", () => {
+    const L = REFINE_CHAT_LIMITS;
+    expect(refineChatTurnRefusal(null, "hi")).toBeNull();
+    expect(refineChatTurnRefusal(chat([msg("user", "a"), msg("assistant", "b")]), "c")).toBeNull();
+    const full = chat(Array.from({ length: L.rounds }, () => msg("user", "a")));
+    expect(refineChatTurnRefusal(full, "c")).toMatch(/its 12 messages/);
+    expect(refineChatTurnRefusal(chat([msg("user", "a")]), "x".repeat(L.chars))).toMatch(
+      /too long/,
+    );
+    expect(refineChatTurnRefusal(chat([msg("user", "a")], L.maxMicroUsd), "c")).toMatch(
+      /spent its \$3/,
+    );
+  });
+
+  it("GivenATicket_ThenOnlyAnUpNextOneThatIsNoEpicAndHasNoOpenQuestionIsRefined", () => {
+    const t = { key: "WEB-1", stage: "backlog", archived: false, upNextRank: "a0", type: null };
+    const problem = (over: object, open = 0) =>
+      refineChatProblem(
+        { ...t, ...over } as Pick<Ticket, "key" | "stage" | "archived" | "upNextRank" | "type">,
+        open,
+      );
+    expect(problem({})).toBeNull();
+    expect(problem({ archived: true })).toMatch(/archived/);
+    expect(problem({ type: "epic" })).toMatch(/is an epic/);
+    expect(problem({ stage: "ready" })).toMatch(/past the backlog/);
+    expect(problem({ upNextRank: null })).toMatch(/in Ideas/);
+    expect(problem({}, 2)).toMatch(/2 open question/);
+    expect(refineChatProblem({ ...t, type: null } as never, 0, true)).toMatch(
+      /agent task is running/,
+    );
+  });
+
+  it("GivenAHandedBackProposal_ThenItIsCheckedAndABadOneSaysWhere", () => {
+    expect(refinementFromChat(null).problem).toMatch(/no proposal/);
+    expect(refinementFromChat(proposal)).toEqual({ proposal, problem: null });
+    const bad = refinementFromChat({ ...proposal, acceptanceCriteria: [] });
+    expect(bad.proposal).toBeNull();
+    expect(bad.problem).toMatch(/failed its check \(acceptanceCriteria\)/);
+    // A gap's recommendation must be one of its options.
+    const off = {
+      ...proposal,
+      gaps: [
+        {
+          ...proposal.gaps[0],
+          options: [{ label: "Sunday", consequence: "A day early." }],
+        },
+      ],
+    };
+    expect(refinementFromChat(off).problem).toMatch(/gaps\.0\.recommendation\.answer/);
+    expect(refineOutputFromChat(proposal)).toMatchObject({ outcome: "ready", children: [] });
+    expect(refineChatFills(refineOutputFromChat({ ...proposal, body: "New." }))).toMatchObject({
+      size: "S",
+      body: "New.",
+    });
+    expect(refineChatFills(refineOutputFromChat(proposal))).not.toHaveProperty("body");
+  });
+});
+
+describe("refineChatMessages", () => {
+  async function ticket() {
+    const tracker = new InMemoryWorkTracker();
+    await tracker.createProject({ name: "Web", key: "WEB", repos: [] });
+    return tracker.createTicket("web", { title: "Weekly </ticket> email" }, "andy");
+  }
+
+  it("GivenContext_ThenItGoesEscapedWithTheNewestMessageOnly", async () => {
+    const t = await ticket();
+    const messages = refineChatMessages(
+      chat([msg("user", "Refine this ticket."), msg("assistant", "One thing.")]),
+      {
+        ticket: t,
+        epic: { key: "WEB-9", title: "Emails", outcome: "Runners get email." },
+        answered: [{ text: "Which day?", answer: "Monday" }],
+        brief: "# Brief <b>",
+        architecture: null,
+        files: {
+          paths: ["b.ts", "a".repeat(REFINE_CHAT_LIMITS.path + 1), "a.ts"],
+          truncated: false,
+        },
+      },
+      proposal,
+      "Go with the defaults.",
+    );
+    expect(messages.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
+    expect(messages[0]!.content).toBe("Refine this ticket.");
+    const last = messages[2]!.content;
+    expect(last).toContain("Weekly \\u003c/ticket> email");
+    expect(last).toContain('"epic":{"key":"WEB-9"');
+    expect(last).toContain('"answeredQuestions":[{"question":"Which day?","answer":"Monday"}]');
+    expect(last).toContain("<brief>\n# Brief \\u003cb>\n</brief>");
+    expect(last).toContain("<architecture>\nnone to read\n</architecture>");
+    expect(last).toContain("<files>\nb.ts\na.ts\n</files>");
+    expect(last).toContain('<current-proposal>\n{"summary"');
+    expect(last.endsWith("Andy:\nGo with the defaults.")).toBe(true);
+  });
+
+  it("GivenMoreThanATurnMaySend_ThenEachBlockIsCutAndSaysSo", async () => {
+    const L = REFINE_CHAT_LIMITS;
+    const last = refineChatMessages(
+      null,
+      {
+        ticket: await ticket(),
+        epic: null,
+        answered: [],
+        brief: "b".repeat(L.brief + 1),
+        architecture: "a".repeat(L.architecture + 1),
+        files: {
+          paths: Array.from({ length: L.files + 1 }, (_, i) => `f${i}.ts`),
+          truncated: false,
+        },
+      },
+      null,
+      "Refine this ticket.",
+    )[0]!.content;
+    expect(last).toContain('<brief cut="true">');
+    expect(last).toContain('<architecture cut="true">');
+    expect(last).toContain('<files cut="true">');
+    expect(last).not.toContain(`f${L.files}.ts`);
+    expect(last).toContain("<current-proposal>\nnone yet");
+  });
+});
+
+describe("RefineChats", () => {
+  const owner = "user:owner";
+  async function setup() {
+    const tracker = new InMemoryWorkTracker();
+    await tracker.createProject({ name: "Web", key: "WEB", repos: [] });
+    const now = () => new Date(AT);
+    const gate = new RefineGate(tracker, now);
+    const runs = new InMemoryRunStore(now);
+    const chats = new RefineChats(tracker, gate, runs, now);
+    const made = await tracker.createTicket(
+      "web",
+      { title: "Weekly email", body: "Runners forget to look." },
+      "andy",
+    );
+    await tracker.updateTicket(
+      "web",
+      made.id,
+      { fields: { upNextRank: "a0", upNextAt: AT } },
+      "andy",
+    );
+    const stored = async () => (await tracker.getProject("web"))!.refineChat;
+    return { tracker, chats, gate, stored, id: made.id };
+  }
+  const draft = { proposal, runId: "r1" };
+
+  it("GivenNoChat_WhenATurnIsRecorded_ThenItIsStoredForThatTicket", async () => {
+    const s = await setup();
+    const first = await s.chats.recordTurn("web", "t1", null, chat([], 0, "a"), null);
+    expect(first).toEqual({ stored: true, draft: null });
+    const next = await s.chats.recordTurn("web", "t1", "a", chat([], 5, "b"), draft);
+    expect(next).toEqual({ stored: true, draft: { ...draft, draftedAt: AT } });
+    expect(await s.stored()).toMatchObject({ ticketId: "t1", chat: { rev: "b" } });
+    // A turn with no new proposal keeps the last one.
+    const kept = await s.chats.recordTurn("web", "t1", "b", chat([], 6, "c"), null);
+    expect(kept.draft).toEqual({ ...draft, draftedAt: AT });
+  });
+
+  it("GivenAStaleRevOrAnotherTicketsChat_WhenATurnIsRecorded_ThenNothingIsWritten", async () => {
+    const s = await setup();
+    await s.chats.recordTurn("web", "t1", null, chat([], 0, "a"), draft);
+    expect((await s.chats.recordTurn("web", "t1", "old", chat([]), null)).stored).toBe(false);
+    expect((await s.chats.recordTurn("web", "t1", null, chat([]), null)).stored).toBe(false);
+    expect(await s.chats.recordTurn("web", "t2", null, chat([]), draft)).toEqual({
+      stored: false,
+      draft: null,
+    });
+    expect((await s.chats.recordTurn("web", "t2", "a", chat([]), null)).stored).toBe(false);
+    expect(await s.stored()).toMatchObject({ ticketId: "t1", chat: { rev: "a" } });
+    // The stored chat changed between the read and the write: dropped, not thrown.
+    const update = s.tracker.updateProject.bind(s.tracker);
+    vi.spyOn(s.tracker, "updateProject").mockImplementationOnce(async (id, patch) => {
+      await update(id, { refineChat: { ticketId: "t1", chat: chat([], 0, "z"), draft: null } });
+      return update(id, patch, () => false);
+    });
+    expect((await s.chats.recordTurn("web", "t1", "a", chat([], 0, "b"), null)).stored).toBe(false);
+  });
+
+  it("GivenAChat_WhenItIsRemovedOrCleared_ThenItIsGone", async () => {
+    const s = await setup();
+    await s.chats.recordTurn("web", "t1", null, chat([], 0, "a"), null);
+    expect(await s.chats.recordTurn("web", "t1", "a", null, null)).toEqual({
+      stored: true,
+      draft: null,
+    });
+    expect(await s.stored()).toBeNull();
+    await s.chats.recordTurn("web", "t1", null, chat([], 0, "a"), draft);
+    await s.chats.clear("web", "t2", owner);
+    expect(await s.stored()).not.toBeNull();
+    await s.chats.clear("web", "t1", owner);
+    expect(await s.stored()).toBeNull();
+    await expect(s.chats.clear("web", "t1", "agent:r1")).rejects.toThrow();
+    await expect(s.chats.clear("nope", "t1", owner)).rejects.toThrow(/not found/);
+    await expect(s.chats.recordTurn("nope", "t1", null, null, null)).rejects.toThrow(/not found/);
+  });
+
+  it("GivenADraft_WhenApplied_ThenTheGateWritesItOnceAndTheChatGoes", async () => {
+    const s = await setup();
+    await expect(s.chats.apply("web", s.id, owner)).rejects.toThrow(/no proposal/);
+    await s.chats.recordTurn("web", s.id, null, chat([], 0, "a"), draft);
+    await expect(s.chats.apply("web", s.id, "agent:r1")).rejects.toThrow();
+    await expect(s.chats.apply("nope", s.id, owner)).rejects.toThrow(/not found/);
+    const applied = await s.chats.apply("web", s.id, owner);
+    expect(applied).toEqual({
+      asked: 0,
+      assumed: 1,
+      stage: "ready",
+      notice: "Recorded 1 assumption(s).",
+    });
+    expect(await s.stored()).toBeNull();
+    const ticket = (await s.tracker.getTicket("web", s.id))!;
+    expect(ticket).toMatchObject({ size: "S", type: "feature", stage: "ready" });
+    expect(ticket.refineAssumptions.map((a) => a.id)).toEqual(["r1-a1"]);
+  });
+
+  it("GivenAnApplyUnderWayOrAFailedOne_ThenASecondIsRefusedAndTheProposalIsKept", async () => {
+    const s = await setup();
+    await s.chats.recordTurn("web", s.id, null, chat([], 0, "a"), draft);
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    const real = s.gate.applyChat.bind(s.gate);
+    const spy = vi.spyOn(s.gate, "applyChat").mockImplementationOnce(async (...args) => {
+      await held;
+      return real(...args);
+    });
+    const first = s.chats.apply("web", s.id, owner);
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+    await expect(s.chats.apply("web", s.id, owner)).rejects.toThrow(/being applied/);
+    release();
+    await first;
+
+    const again = await setup();
+    await again.chats.recordTurn("web", again.id, null, chat([], 0, "a"), draft);
+    vi.spyOn(again.gate, "applyChat").mockResolvedValueOnce({ error: "The ticket is gone." });
+    await expect(again.chats.apply("web", again.id, owner)).rejects.toThrow(/ticket is gone/);
+    expect(await again.stored()).not.toBeNull();
+    // A ticket that vanished between the chat and the apply.
+    await again.chats.clear("web", again.id, owner);
+    await again.chats.recordTurn("web", "gone", null, chat([], 0, "b"), draft);
+    await expect(again.chats.apply("web", "gone", owner)).rejects.toThrow(/not found/);
+  });
+});

@@ -66,6 +66,7 @@ import {
   projectPlanChatPatch,
   projectIdeateChatPatch,
   projectMilestoneInterviewPatch,
+  projectRefineChatPatch,
   projectOnboardingPatch,
 } from "../entities";
 
@@ -258,6 +259,7 @@ export const ProjectPatch = z.strictObject({
   ...projectPlanChatPatch,
   ...projectIdeateChatPatch,
   ...projectMilestoneInterviewPatch,
+  ...projectRefineChatPatch,
   ...projectOnboardingPatch,
   defaultWorker: Worker.optional(),
   executor: ExecutorKind.optional(),
@@ -760,6 +762,11 @@ export interface CodeHost {
    * the folder doesn't exist (AI-142).
    */
   listFiles(fullName: string, dir: string, ref: string): Promise<string[] | null>;
+  /**
+   * Paths of every file at `ref`, in every folder, sorted (AI-436: the refine chat's file list);
+   * `truncated` when the host cut the list. Null when the repo or the ref doesn't exist.
+   */
+  listTree(fullName: string, ref: string): Promise<{ paths: string[]; truncated: boolean } | null>;
   /**
    * Squash-merges with the App's identity, only if the head is still `expectedHeadSha`. Throws
    * when the host refuses (conflict, branch rules, a moved head). Resolves to the squash

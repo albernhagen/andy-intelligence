@@ -1,0 +1,13 @@
+# Refine chat
+
+Refine a ticket in a conversation with Claude on its panel, a round in seconds (AI-436, ADR-0187). The control plane calls the Claude API; no agent task runs. Claude reads the ticket, the brief, the architecture overview and the repo's file names (it can't open files) and proposes type, size, risk, confidence, scope and acceptance criteria, plus what it would have to guess. Nothing changes on the ticket until Andy applies.
+
+**How to use:** open a ticket in Up next (not an epic, no open question); its panel has **Refine with Claude**. With chat on (runbook [`claude-chat.md`](../runbooks/claude-chat.md)):
+
+1. **Refine with Claude** (a note first is optional). The reply streams in.
+2. Read **Proposal so far**. "(now L)" marks a value of yours it would replace.
+3. Answer **What Claude would have to guess** under each question, or ask for changes; **Send answers**. Each gap shows its default, options and Claude's recommendation.
+4. **Apply to the ticket** writes the fields. Gaps still open are asked on the ticket or recorded as assumptions, by refine's rule (ADR-0075). With nothing open and the Definition of Ready met, the ticket moves to Ready.
+5. **Start over** drops the conversation and the proposal.
+
+One refine chat per project at a time; another ticket's panel names it and can discard it. Caps: 12 messages, $3 a chat. Chat off or a failed turn: the panel says why and offers **Start refine task instead**. Auto-refine stays an agent task. Over MCP: `refine_chat` (read, or send a message), `refine_chat_apply`, `refine_chat_reset`.

@@ -3,6 +3,7 @@ import { ClaudeCodeActionsExecutor } from "@andy/github";
 import {
   MilestoneInterviewAccepts,
   MilestoneInterviews,
+  RefineChats,
   MilestoneService,
   BuildDispatcher,
   SyncRuns,
@@ -82,6 +83,7 @@ import { BriefChatService } from "./brief-chat-service";
 import { PlanChatService } from "./plan-chat-service";
 import { IdeateChatService } from "./ideate-chat-service";
 import { MilestoneInterviewService } from "./milestone-interview-service";
+import { RefineChatService } from "./refine-chat-service";
 import { DirectExecutor } from "./direct-executor";
 import { actionsTokenVerifier, type ActionsTokenVerifier } from "./github/token";
 import type { ToolServices } from "./mcp/tools";
@@ -618,6 +620,14 @@ export function createServices(raw: AppDeps): Services {
         now,
       )
     : null;
+  // AI-436: a ticket's refine chat, the same way; applying goes through the refine gate.
+  const refineChat = new RefineChatService(
+    deps.tracker,
+    new RefineChats(deps.tracker, runs.refineGate(), deps.runs, now),
+    connection ? new ConnectedCodeHost(connection) : null,
+    chat,
+    now,
+  );
   const breakdowns: EpicBreakdownService | null =
     deps.epicBreakdowns && milestoneService
       ? new EpicBreakdownService(deps.tracker, deps.epicBreakdowns, service, milestoneService, now)
@@ -713,6 +723,7 @@ export function createServices(raw: AppDeps): Services {
     planChat,
     ideateChat,
     milestoneInterview,
+    refineChat,
     breakdowns,
     configProposals,
     configRevert,
