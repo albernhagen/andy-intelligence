@@ -290,13 +290,26 @@ describe("RunService watchdog", () => {
     expect(await lastComment()).toMatch(/starting it again won't help until that is fixed\.$/);
   });
 
-  it("GivenAFlaggedTicketWithAReason_WhenTheFlagIsClearedOrSetForSomethingElse_ThenTheReasonGoes", async () => {
+  it("GivenAFlaggedTicketWithAReason_WhenTheFlagIsWrittenAgainThenCleared_ThenOnlyClearingDropsIt", async () => {
     const run = await service.start(projectId, ticketId, "refine");
     await service.report(run.id, (await runs.get(run.id))!.executor!, failedReport);
     const [retry] = await runs.listActive(projectId);
     await service.report(retry!.id, (await runs.get(retry!.id))!.executor!, failedReport);
     expect((await ticket()).needsYouReason).not.toBeNull();
+    // Writing the same flag again keeps the why; clearing it, or flagging anew, drops it.
     await tracker.updateTicket(projectId, ticketId, { fields: { needsAttention: true } }, "andy");
+    expect((await ticket()).needsYouReason).not.toBeNull();
+    await tracker.updateTicket(projectId, ticketId, { fields: { needsAttention: false } }, "andy");
+    expect((await ticket()).needsYouReason).toBeNull();
+  });
+
+  it("GivenAFlaggedTicketWithAReason_WhenAnotherTaskStarts_ThenTheOldReasonGoes", async () => {
+    const run = await service.start(projectId, ticketId, "refine");
+    await service.report(run.id, (await runs.get(run.id))!.executor!, failedReport);
+    const [retry] = await runs.listActive(projectId);
+    await service.report(retry!.id, (await runs.get(retry!.id))!.executor!, failedReport);
+    expect((await ticket()).needsYouReason).not.toBeNull();
+    await service.start(projectId, ticketId, "refine");
     expect((await ticket()).needsYouReason).toBeNull();
   });
 

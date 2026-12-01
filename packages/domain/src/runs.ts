@@ -975,6 +975,7 @@ export class RunService {
       throw err;
     }
     if (startable === "build") await this.markInProgress(ticket);
+    else if (ticket.needsYouReason) await this.dropNeedsYouReason(ticket);
     return dispatched;
   }
 
@@ -1105,7 +1106,7 @@ export class RunService {
       await this.tracker.updateTicket(
         ticket.projectId,
         ticket.id,
-        { fields: { needsAttention: true } },
+        { fields: { needsAttention: true, needsYouReason: null } },
         "system",
       );
     }
@@ -1603,7 +1604,10 @@ export class RunService {
     }
     // A plan waits for Andy (ADR-0050): the ticket is flagged and nothing starts. A rejected
     // plan result is flagged at once, like a rejected build.
-    else if (done.step === "plan") await this.flagTicket(done);
+    // ADR-0177: a rejected plan result keeps its reason; a plan waiting for approval has none.
+    else if (done.step === "plan") {
+      await this.flagTicket(done, status === "failed" ? error : undefined);
+    }
     // After the retry, so a retry keeps the project's run slot.
     await this.runEnded(done);
     return "recorded";
@@ -1798,7 +1802,7 @@ export class RunService {
       await this.tracker.updateTicket(
         projectId,
         ticketId,
-        { fields: { needsAttention: true } },
+        { fields: { needsAttention: true, needsYouReason: null } },
         decider.actor,
       );
     }
@@ -2095,6 +2099,26 @@ export class RunService {
       log("WARNING", "sync stopped", { runId: run.id, outcome: synced.outcome });
     } catch (err) {
       log("ERROR", "sync stop not recorded", { runId: run.id, error: String(err) });
+    }
+  }
+
+  /**
+   * A new task was dispatched: an older failed task's reason no longer says why the ticket waits
+   * (ADR-0177). The flag itself stays. Logs, never throws: the run is dispatched either way.
+   */
+  private async dropNeedsYouReason(ticket: Ticket): Promise<void> {
+    try {
+      await this.tracker.updateTicket(
+        ticket.projectId,
+        ticket.id,
+        { fields: { needsYouReason: null } },
+        "system",
+      );
+    } catch (err) {
+      log("ERROR", "stale Needs-you reason not cleared", {
+        ticket: ticket.key,
+        error: String(err),
+      });
     }
   }
 

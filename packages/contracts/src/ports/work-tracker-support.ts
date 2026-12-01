@@ -166,9 +166,14 @@ export function applyTicketChange(
     if (change.stage.to !== "backlog") Object.assign(fields, { upNextRank: null, upNextAt: null });
     if (change.stage.to === "done") fields.needsAttention = false;
   }
-  // ADR-0177: the stored reason belongs to one flag. Any write of the flag without a reason
-  // (cleared, or flagged for something else) drops it, on every write path.
-  if (fields.needsAttention !== undefined && fields.needsYouReason === undefined) {
+  // ADR-0177: the stored reason belongs to one flag. A write that changes the flag without a
+  // reason (cleared, or flagged anew for something else) drops it, on every write path. Writing
+  // the same value again keeps it: a re-flag of a flagged ticket doesn't lose its why.
+  if (
+    fields.needsAttention !== undefined &&
+    fields.needsAttention !== current.needsAttention &&
+    fields.needsYouReason === undefined
+  ) {
     fields.needsYouReason = null;
   }
 
