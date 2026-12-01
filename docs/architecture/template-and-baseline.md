@@ -59,7 +59,7 @@ Build runs (plan approval, sandbox, publish limits) and read caps (AI-222): [`ba
 | Threat model seed | 0025 | `template/docs/security/threat-model.md` | S | carried (M1.16) |
 | Design file seed; UI tickets follow it (agent rule, build prompt) | 0045, 0132 | `template/design.md` | S | carried (AI-128) |
 | Dispatch, sync, night and local-runner caps (2 runners, claim/10 s, lookup caps), pause, warn cap | 0079, 0083, 0094, 0049, 0100 | `dispatch-caps.ts`, `night-budget.ts`, `sync-runs.ts`, `runners.ts`, `local-claims.ts` | — | control plane |
-| Fix runs: 2 per PR ever, one per head; 3 checks and 20,000 log characters a run; 3 PRs a check event, 10 a tick | 0178 | `ci-fix-runs.ts`, `entities/ci-fix.ts` | — | control plane |
+| Fix runs: 2 per PR ever, one per head; 3 checks and 20,000 log characters a run (a log over 20 MB is not read); 3 PRs a check event, 10 a tick | 0178 | `ci-fix-runs.ts`, `entities/ci-fix.ts` | — | control plane |
 | Merge queue caps: 20 PRs/repo, 3 syncs/PR, 60 min queued, 90 s lease | 0150 | `merge-queue.ts` | — | control plane |
 | Verify task caps: one per deployment and per project in flight, 50 tickets, 30 turns, 20 min agent step / 25 min deadline, 3 tasks per ticket; WebFetch of the deployed host only | 0159 | `verify-dispatch.ts`, `runs.ts`, `profile.json` (`verify`) | `claude-executor.yml` (called by `agent-run.yml`) | control plane + executor |
 | Draft-brief task caps: one per project in flight, 60 turns, 45 min deadline, notes ≤ 60,000 characters, WebFetch of at most 50 hosts from Andy's own text only | 0167, 0170 | `project-tasks.ts`, `brief-draft.ts` (contracts), `profile.json` (`draft-brief`) | `claude-executor.yml` (called by `agent-run.yml`) | control plane + executor |

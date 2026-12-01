@@ -262,17 +262,28 @@ describe("GitHubCodeHost", () => {
     });
 
     it("GivenAnActionsCheck_WhenItsLogIsRead_ThenTheEndOfTheJobLogReturns", async () => {
+      const redirect = (to: string) => () =>
+        new Response(null, { status: 302, headers: { location: `https://logs.example${to}` } });
       const fetch = fakeGitHub({
         ...installed,
-        [`GET ${R}/actions/jobs/7/logs`]: () =>
-          new Response(`start\n${"x".repeat(50)}\nerror TS2322`, {
-            status: 200,
-            headers: { "content-type": "text/plain" },
-          }),
+        [`GET ${R}/actions/jobs/7/logs`]: redirect("/blob/7"),
+        "GET /blob/7": () => new Response(`start\n${"é".repeat(5000)}\nerror TS2322`),
+        [`GET ${R}/actions/jobs/9/logs`]: redirect("/blob/9"),
+        "GET /blob/9": () =>
+          new Response(
+            new ReadableStream({
+              pull(controller) {
+                controller.enqueue(new Uint8Array(4 * 1024 * 1024));
+              },
+            }),
+          ),
+        [`GET ${R}/check-runs/9`]: () => json(200, { output: { title: "too big", summary: null } }),
       });
       expect(await host(fetch).checkLog("albernhagen/andy-intelligence", 7, 12)).toBe(
         "error TS2322",
       );
+      // A log over the byte cap is dropped, not buffered: the check's summary stands in.
+      expect(await host(fetch).checkLog("albernhagen/andy-intelligence", 9, 12)).toBe("too big");
     });
 
     it("GivenACheckWithoutAJobLog_WhenItsLogIsRead_ThenItsSummaryReturnsOrNull", async () => {

@@ -84,6 +84,39 @@ const toRepo = (r: GitHubRepo) =>
  * CodeHost on a GitHub App. App-level calls use the App's JWT; repo reads use a short-lived
  * installation token (cached by @octokit/auth-app until shortly before it expires).
  */
+/** Most bytes of a check's log read before it is given up (ADR-0028). */
+export const MAX_CHECK_LOG_BYTES = 20 * 1024 * 1024;
+
+/** The end of a response body, read as a stream; "" when it failed or is over the byte cap. */
+async function readTail(res: Response, maxChars: number): Promise<string> {
+  if (!res.ok || !res.body) return "";
+  // A character is at most 4 bytes, so the last maxChars characters are within this many bytes.
+  const keep = maxChars * 4;
+  let tail = new Uint8Array(0);
+  let total = 0;
+  const reader = res.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_CHECK_LOG_BYTES) {
+      await reader.cancel();
+      return "";
+    }
+    const joined = new Uint8Array(Math.min(keep, tail.byteLength + value.byteLength));
+    const all = tail.byteLength + value.byteLength;
+    const skip = all - joined.byteLength;
+    if (skip < tail.byteLength) {
+      joined.set(tail.subarray(skip), 0);
+      joined.set(value, tail.byteLength - skip);
+    } else {
+      joined.set(value.subarray(skip - tail.byteLength), 0);
+    }
+    tail = joined;
+  }
+  return new TextDecoder().decode(tail);
+}
+
 export class GitHubCodeHost implements CodeHost {
   private readonly octokit: Octokit;
   private readonly request: { fetch?: typeof fetch; timeout: number };
@@ -315,14 +348,23 @@ export class GitHubCodeHost implements CodeHost {
   async checkLog(fullName: string, checkId: number, maxChars: number): Promise<string | null> {
     const client = await this.repoClient(fullName);
     if (!client) return null;
-    // An Actions check run's id is its job's id. Any failure (another app's check, an expired
-    // log) falls back to the check's own summary.
+    // An Actions check run's id is its job's id. GitHub answers with a redirect to the log file:
+    // it is read as a stream, keeping only the end, and dropped past MAX_CHECK_LOG_BYTES
+    // (ADR-0028: the PR's own code writes the log). Any failure (another app's check, an expired
+    // or oversized log) falls back to the check's own summary.
     try {
+      const signal = AbortSignal.timeout(20_000);
       const res = await client.octokit.request(
         "GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs",
-        { ...client.repo, job_id: checkId, request: { signal: AbortSignal.timeout(20_000) } },
+        { ...client.repo, job_id: checkId, request: { signal, redirect: "manual" } },
       );
-      const text = typeof res.data === "string" ? res.data : "";
+      const location = res.headers.location;
+      const text =
+        typeof location === "string" && location.startsWith("https://")
+          ? await readTail(await (this.request.fetch ?? fetch)(location, { signal }), maxChars)
+          : typeof res.data === "string"
+            ? res.data
+            : "";
       if (text.trim() !== "") return text.slice(-maxChars);
     } catch {
       // fall through
