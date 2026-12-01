@@ -89,7 +89,11 @@ describe("refine chat", () => {
     expect(within(proposed).getByText(/Monday 07:00/)).toBeTruthy();
     expect(screen.getByText("One thing to settle.")).toBeTruthy();
     expect(model.calls[0]!.messages[0]!.content.endsWith("Andy:\nRefine this ticket.")).toBe(true);
-    expect(screen.getByText(/1 would be asked as a question on the ticket/)).toBeTruthy();
+    expect(
+      screen.getByText(
+        /up to 1 would be asked as a question on the ticket \(fewer if its question caps/,
+      ),
+    ).toBeTruthy();
 
     // The gap has its own answer box; the answer goes with its question.
     model.answer = { chunks: ["Settled."], usage, toolInput: proposal([], "S") };
@@ -124,7 +128,7 @@ describe("refine chat", () => {
     const form = await screen.findByRole("form", { name: "Refine chat" });
     await harness.user.click(within(form).getByRole("button", { name: "Refine with Claude" }));
     await screen.findByRole("region", { name: "Proposal so far" });
-    expect(screen.getByText(/1 recorded as an assumption/)).toBeTruthy();
+    expect(screen.getByText(/all would be recorded as assumptions/)).toBeTruthy();
     await harness.user.click(screen.getByRole("button", { name: "Apply to the ticket" }));
     await waitFor(async () =>
       expect(await harness.tracker.getTicket("ai", harness.first.id)).toMatchObject({

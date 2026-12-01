@@ -258,7 +258,7 @@ function Chat({ ticket, view }: { ticket: Ticket; view: RefineChatView }) {
         <p className="text-xs text-muted-foreground">
           Apply writes the proposed fields over the ticket&apos;s own.
           {gaps.length > 0 &&
-            ` Of the ${count(gaps.length, "guess")} still open, ${asks} would be asked as ${asks === 1 ? "a question" : "questions"} on the ticket and ${gaps.length - asks} recorded as ${gaps.length - asks === 1 ? "an assumption" : "assumptions"}.`}{" "}
+            ` Of the ${count(gaps.length, "guess")} still open, ${applyPreview(asks)}`}{" "}
           With nothing left to ask, the ticket moves to Ready.
         </p>
       )}
@@ -303,6 +303,12 @@ function Chat({ ticket, view }: { ticket: Ticket; view: RefineChatView }) {
     </form>
   );
 }
+
+/** What an apply does with the open gaps; the ticket's question caps can turn an ask into an assumption. */
+const applyPreview = (asks: number) =>
+  asks === 0
+    ? "all would be recorded as assumptions."
+    : `up to ${asks} would be asked as ${asks === 1 ? "a question" : "questions"} on the ticket (fewer if its question caps are reached) and the rest recorded as assumptions.`;
 
 const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}es`}`;
 

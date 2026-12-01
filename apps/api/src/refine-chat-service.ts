@@ -146,7 +146,13 @@ export class RefineChatService {
           ticketId,
           expectedRev,
           chat,
-          proposal ? { proposal: proposal.output, runId: proposal.runId } : null,
+          proposal
+            ? {
+                proposal: proposal.output,
+                runId: proposal.runId,
+                ticketUpdatedAt: ticket.updatedAt,
+              }
+            : null,
         );
         return { stored: written.stored, value: written.draft };
       },

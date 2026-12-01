@@ -14,6 +14,8 @@ import {
   RefineChats,
   refineChatMessages,
   refineChatProblem,
+  folderCounts,
+  shallowest,
   refineChatTurnRefusal,
   refineOutputFromChat,
   refinementFromChat,
@@ -179,7 +181,12 @@ describe("refineChatMessages", () => {
         brief: "b".repeat(L.brief + 1),
         architecture: "a".repeat(L.architecture + 1),
         files: {
-          paths: Array.from({ length: L.files + 1 }, (_, i) => `f${i}.ts`),
+          // One folder alone is over the cap: the cut keeps the shallow paths of every folder.
+          paths: [
+            ...Array.from({ length: L.files + 1 }, (_, i) => `apps/api/src/deep/f${i}.ts`),
+            "packages/web/index.ts",
+            "README.md",
+          ],
           truncated: false,
         },
       },
@@ -189,8 +196,31 @@ describe("refineChatMessages", () => {
     expect(last).toContain('<brief cut="true">');
     expect(last).toContain('<architecture cut="true">');
     expect(last).toContain('<files cut="true">');
-    expect(last).not.toContain(`f${L.files}.ts`);
+    expect(last).toContain("README.md\n");
+    expect(last).toContain("packages/web/index.ts");
+    expect(last).not.toContain("deep/f999.ts");
+    expect(last).toContain(`<folders>\napps/ (${L.files + 1} files)\n`);
+    expect(last).toContain("packages/web/ (1 files)");
     expect(last).toContain("<current-proposal>\nnone yet");
+  });
+});
+
+describe("shallowest and folderCounts", () => {
+  it("GivenMorePathsThanFit_ThenTheShallowestAreKeptInOrder", () => {
+    const paths = ["a/b/c.ts", "a/x.ts", "z.ts", "m/n.ts"];
+    expect(shallowest(paths, 9)).toBe(paths);
+    expect(shallowest(paths, 3)).toEqual(["a/x.ts", "m/n.ts", "z.ts"]);
+  });
+
+  it("GivenPaths_ThenFoldersAreCountedToThreeLevelsTheFullestKept", () => {
+    const paths = ["a/b/c/d/e.ts", "a/b/f.ts", "a/g.ts", "h/i.ts", "top.ts"];
+    expect(folderCounts(paths, 9)).toEqual([
+      "a/ (3 files)",
+      "a/b/ (2 files)",
+      "a/b/c/ (1 files)",
+      "h/ (1 files)",
+    ]);
+    expect(folderCounts(paths, 2)).toEqual(["a/ (3 files)", "a/b/ (2 files)"]);
   });
 });
 
@@ -217,7 +247,12 @@ describe("RefineChats", () => {
     const stored = async () => (await tracker.getProject("web"))!.refineChat;
     return { tracker, chats, gate, stored, id: made.id };
   }
-  const draft = { proposal, runId: "r1" };
+  const draft = { proposal, runId: "r1", ticketUpdatedAt: AT };
+  /** A draft made from the ticket as it is now. */
+  const fresh = async (s: Awaited<ReturnType<typeof setup>>, id = s.id) => ({
+    ...draft,
+    ticketUpdatedAt: (await s.tracker.getTicket("web", id))!.updatedAt,
+  });
 
   it("GivenNoChat_WhenATurnIsRecorded_ThenItIsStoredForThatTicket", async () => {
     const s = await setup();
@@ -272,7 +307,7 @@ describe("RefineChats", () => {
   it("GivenADraft_WhenApplied_ThenTheGateWritesItOnceAndTheChatGoes", async () => {
     const s = await setup();
     await expect(s.chats.apply("web", s.id, owner)).rejects.toThrow(/no proposal/);
-    await s.chats.recordTurn("web", s.id, null, chat([], 0, "a"), draft);
+    await s.chats.recordTurn("web", s.id, null, chat([], 0, "a"), await fresh(s));
     await expect(s.chats.apply("web", s.id, "agent:r1")).rejects.toThrow();
     await expect(s.chats.apply("nope", s.id, owner)).rejects.toThrow(/not found/);
     const applied = await s.chats.apply("web", s.id, owner);
@@ -290,7 +325,7 @@ describe("RefineChats", () => {
 
   it("GivenAnApplyUnderWayOrAFailedOne_ThenASecondIsRefusedAndTheProposalIsKept", async () => {
     const s = await setup();
-    await s.chats.recordTurn("web", s.id, null, chat([], 0, "a"), draft);
+    await s.chats.recordTurn("web", s.id, null, chat([], 0, "a"), await fresh(s));
     let release = () => {};
     const held = new Promise<void>((r) => (release = r));
     const real = s.gate.applyChat.bind(s.gate);
@@ -305,7 +340,7 @@ describe("RefineChats", () => {
     await first;
 
     const again = await setup();
-    await again.chats.recordTurn("web", again.id, null, chat([], 0, "a"), draft);
+    await again.chats.recordTurn("web", again.id, null, chat([], 0, "a"), await fresh(again));
     vi.spyOn(again.gate, "applyChat").mockResolvedValueOnce({ error: "The ticket is gone." });
     await expect(again.chats.apply("web", again.id, owner)).rejects.toThrow(/ticket is gone/);
     expect(await again.stored()).not.toBeNull();
@@ -313,5 +348,41 @@ describe("RefineChats", () => {
     await again.chats.clear("web", again.id, owner);
     await again.chats.recordTurn("web", "gone", null, chat([], 0, "b"), draft);
     await expect(again.chats.apply("web", "gone", owner)).rejects.toThrow(/not found/);
+  });
+
+  it("GivenTheTicketChangedSinceTheProposal_WhenApplied_ThenItIsRefusedAndTheProposalKept", async () => {
+    const s = await setup();
+    await s.chats.recordTurn("web", s.id, null, chat([], 0, "a"), await fresh(s));
+    vi.useFakeTimers({ now: new Date("2026-12-01T12:05:00.000Z") });
+    await s.tracker.updateTicket("web", s.id, { fields: { title: "Monthly email" } }, "andy");
+    vi.useRealTimers();
+    await expect(s.chats.apply("web", s.id, owner)).rejects.toThrow(/changed since this proposal/);
+    expect((await s.stored())?.draft).not.toBeNull();
+    expect((await s.tracker.getTicket("web", s.id))!.title).toBe("Monthly email");
+    // A draft stored before the check existed (null) still applies.
+    const old = await setup();
+    await old.chats.recordTurn("web", old.id, null, chat([], 0, "a"), draft);
+    await old.tracker.updateProject("web", {
+      refineChat: {
+        ...(await old.stored())!,
+        draft: { ...draft, draftedAt: AT, ticketUpdatedAt: null },
+      },
+    });
+    expect((await old.chats.apply("web", old.id, owner)).stage).toBe("ready");
+  });
+
+  it("GivenTheChatCannotBeRemovedAfterTheApply_ThenTheResultSaysSo", async () => {
+    const s = await setup();
+    await s.chats.recordTurn("web", s.id, null, chat([], 0, "a"), await fresh(s));
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(s.tracker, "updateProject").mockRejectedValueOnce(new Error("store down"));
+    const applied = await s.chats.apply("web", s.id, owner);
+    expect(applied.stage).toBe("ready");
+    expect(applied.notice).toMatch(
+      /Recorded 1 assumption[\s\S]*could not be cleared: use Start over/,
+    );
+    expect(log.mock.calls[0]![0]).toContain("refine chat applied but not removed");
+    expect(await s.stored()).not.toBeNull();
+    log.mockRestore();
   });
 });

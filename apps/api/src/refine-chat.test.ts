@@ -236,6 +236,21 @@ describe("refine chat", () => {
     expect(s.model.calls).toHaveLength(1);
   });
 
+  it("GivenTheTicketWasEditedAfterTheProposal_WhenAndyApplies_ThenItIsRefusedAndTheProposalKept", async () => {
+    const s = await setup();
+    await events(await s.send("Refine this ticket."));
+    await new Promise((r) => setTimeout(r, 5)); // a later `updatedAt` than the turn read
+    await s.tracker.updateTicket("web", s.t1.id, { fields: { title: "Monthly email" } }, "andy");
+    const res = await s.apply();
+    expect(res.status).toBe(409);
+    expect(JSON.stringify(await json(res))).toMatch(/changed since this proposal/);
+    expect(await s.view()).toMatchObject({ draft: { proposal: { size: "M" } } });
+    expect((await s.tracker.getTicket("web", s.t1.id))!.size).toBe("L");
+    // Another round reads the ticket again; then it applies.
+    await events(await s.send("I renamed it."));
+    expect((await s.apply()).status).toBe(200);
+  });
+
   it("GivenNothingLeftToAsk_WhenAndyApplies_ThenAssumptionsAreRecordedAndTheTicketIsReady", async () => {
     const s = await setup();
     s.model.answer = {

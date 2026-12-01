@@ -241,6 +241,7 @@ const REFINE_ROUND: RefineChatView = {
   draft: {
     runId: "run-refine-chat-1",
     draftedAt: "2026-11-04T14:55:20.000Z",
+    ticketUpdatedAt: null,
     proposal: {
       summary:
         "Ask: open a palette with Cmd+K and jump to a project or ticket. Missing: acceptance criteria and a size. Files: the shell and one new component.",

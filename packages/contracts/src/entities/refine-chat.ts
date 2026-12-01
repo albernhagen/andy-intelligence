@@ -37,6 +37,8 @@ export const REFINE_CHAT_LIMITS = {
   files: 1_500,
   /** One path's characters; a longer path is left out. */
   path: 200,
+  /** Folders a cut file list is summarised by (each with its file count). */
+  folders: 300,
   summary: 2_000,
   body: 4_000,
   criteria: 20,
@@ -91,6 +93,11 @@ export const RefineChatDraft = z.object({
   /** The chat run that handed it back. */
   runId: z.string().min(1),
   draftedAt: Timestamp,
+  /**
+   * The ticket's `updatedAt` as the turn read it. An apply is refused once the ticket has changed
+   * since, so a stale proposal never overwrites a newer edit. Null: not recorded, not checked.
+   */
+  ticketUpdatedAt: Timestamp.nullable().default(null),
 });
 export type RefineChatDraft = z.infer<typeof RefineChatDraft>;
 
