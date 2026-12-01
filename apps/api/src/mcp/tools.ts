@@ -31,6 +31,7 @@ import {
 } from "@andy/domain";
 import type { AdrNumbers, MergeHoldReader, RunnerService } from "@andy/domain";
 import type { SetupChecklistReader } from "../setup";
+import type { BriefChatService } from "../brief-chat-service";
 import type { SpendSettingsService } from "../spend";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -66,6 +67,8 @@ export interface ToolDeps {
   quota?: QuotaClearer;
   /** The project brief's write (AI-107); the app always passes it, unit tests may not. */
   brief?: BriefService;
+  /** The brief chat (AI-421); the app always passes it, unit tests may not. */
+  briefChat?: BriefChatService;
   /** Ideation (AI-114); the app always passes it, unit tests may not. */
   ideate?: IdeateService;
   /** Project plans (AI-108); the app always passes it, unit tests may not. */

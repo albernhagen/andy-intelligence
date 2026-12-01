@@ -15,6 +15,11 @@ export const APP_PERMISSIONS = {
   checks: "read",
   // Write: the control plane dispatches agent runs (M1.6a: Claude Code executor).
   actions: "write",
+  // AI-429 (ADR-0173): the baseline settings rollout. Code writes only `assertSettingWrite`'s
+  // paths: repo settings and rulesets (administration), labels (issues), code scanning setup.
+  administration: "write",
+  issues: "write",
+  security_events: "write",
 } as const;
 
 /**

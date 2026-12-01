@@ -59,6 +59,9 @@ export function githubApp(
     | "epicBreakdowns"
     | "deployments"
     | "releaseRequests"
+    | "spendLedger"
+    | "chatModel"
+    | "routing"
   > &
     Partial<Pick<AppDeps, "projectAccess">> = {},
 ) {

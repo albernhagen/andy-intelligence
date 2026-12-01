@@ -111,7 +111,7 @@ export function registerSettingsTools(
     "set_environments",
     {
       description:
-        "Sets a project's release environments: prod-only (default; one prod environment plus PR previews) or dev-and-prod (dev first, then a promote to prod). Only Andy. Nothing deploys from it yet; later M6 slices read it. Logged in the config change log.",
+        "Sets a project's release environments: prod-only (default; one prod environment plus PR previews) or dev-and-prod (dev first, then a promote to prod). Only Andy. Merges deploy to the first environment (dev, or prod when prod-only), where Verifying checks them; promote needs dev-and-prod. Logged in the config change log.",
       inputSchema: EnvironmentsInput,
       annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
@@ -131,7 +131,7 @@ export function registerSettingsTools(
     "set_deploy_kind",
     {
       description:
-        "Sets how a project ships: none (default; it does not deploy) or cloud-run (Cloud Run on GCP). The environments setting is read only while it is cloud-run. Only Andy. Nothing deploys from it yet; later M6 tickets read it. Logged in the config change log.",
+        "Sets how a project ships: none (default; it does not deploy) or cloud-run (Cloud Run on GCP). The environments setting is read only while it is cloud-run. cloud-run turns on the Verifying stage (a verify run after each deploy) and promote or rollback; the project's deploy.yml and release.yml must report to the control plane (the baseline adds them). Only Andy. Logged in the config change log.",
       inputSchema: DeployKindInput,
       annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },

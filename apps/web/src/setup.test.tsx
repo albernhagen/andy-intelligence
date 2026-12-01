@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Toaster, resetToasts } from "@/components/ui/toast";
 import { BASELINE_FILES, BRIEF_PATH, DISCOVERY_PATH, renderBrief } from "@andy/domain";
-import type { BriefAnswers, ProjectPlan } from "@andy/contracts";
+import {
+  DEFAULT_ROUTING,
+  InMemoryChatModel,
+  type BriefAnswers,
+  type BriefDraftOutput,
+  type ProjectPlan,
+} from "@andy/contracts";
 import { readyStory, renderApp } from "@/test/harness";
 
 /** AI-373: a new project's setup path, against the in-process API with the GitHub fake. */
@@ -59,8 +65,11 @@ async function onboard(h: ReturnType<typeof renderApp>) {
   });
 }
 
-async function project(path: string, opts: { brief?: boolean; plan?: ProjectPlan } = {}) {
-  const h = renderApp(path, { githubConnected: true });
+async function project(
+  path: string,
+  opts: { brief?: boolean; plan?: ProjectPlan; chatModel?: InMemoryChatModel } = {},
+) {
+  const h = renderApp(path, { githubConnected: true, chatModel: opts.chatModel });
   await h.tracker.createProject({ name: "Trail log", key: "TRL", repos: [REPO] });
   await onboard(h);
   if (opts.brief) h.codeHost.files.set(BRIEF_PATH, "# Project brief");
@@ -376,5 +385,100 @@ describe("setup path", () => {
 
     expect(await screen.findByText("Start from your notes")).toBeTruthy();
     expect((await h.tracker.getProject("trl"))?.setupMarks.repo_settings).toBeTruthy();
+  });
+
+  describe("brief chat (AI-421)", () => {
+    const answers: BriefDraftOutput["answers"] = {
+      idea: "A log of trail runs.",
+      problem: "",
+      users: "",
+      business: "",
+      vision: "",
+      goals: ["Weekly totals"],
+      nonGoals: [],
+      stack: "",
+      cloud: "",
+      environments: "",
+      constraints: "",
+      qualityBar: "",
+      design: "",
+      openQuestions: [],
+    };
+    const usage = {
+      inputTokens: 1_000,
+      outputTokens: 200,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      fetches: 0,
+    };
+
+    async function chatOn(h: Awaited<ReturnType<typeof project>>) {
+      await h.routing.put(
+        {
+          ...DEFAULT_ROUTING,
+          providers: {
+            ...DEFAULT_ROUTING.providers,
+            "claude-api": { ...DEFAULT_ROUTING.providers["claude-api"], enabled: true },
+          },
+        },
+        null,
+      );
+      await h.queryClient.invalidateQueries();
+    }
+
+    it("GivenChatOn_WhenAndySendsNotesAndAnswersAQuestion_ThenEachRoundUpdatesTheDraftInPlace", async () => {
+      const model = new InMemoryChatModel({
+        chunks: ["I drafted ", "the idea."],
+        usage,
+        fetched: ["https://trails.example.com/"],
+        toolInput: { answers, questions: ["Which cloud?"], research: "## Ideas" },
+      });
+      const h = await project("/p/trl/setup", { chatModel: model });
+      await chatOn(h);
+      const draftIt = await screen.findByRole("button", { name: /^Draft it with Claude/ });
+      await fill(h, "Your notes", "A trail log. https://trails.example.com");
+      await h.user.click(draftIt);
+      expect(await screen.findByText("I drafted the idea.")).toBeTruthy();
+      expect(await screen.findByLabelText("Which cloud?")).toBeTruthy();
+      expect(model.calls[0]).toMatchObject({ fetchHosts: ["trails.example.com"] });
+
+      // Round two: answer in place and send; the questions update from the turn.
+      model.answer = {
+        chunks: ["Cloud settled."],
+        usage,
+        toolInput: { answers: { ...answers, cloud: "GCP" }, questions: ["Who uses it?"] },
+      };
+      await h.user.type(screen.getByLabelText("Which cloud?"), "GCP");
+      await h.user.click(screen.getByRole("button", { name: /^Send/ }));
+      expect(await screen.findByText("Cloud settled.")).toBeTruthy();
+      expect(await screen.findByLabelText("Who uses it?")).toBeTruthy();
+      expect(model.calls[1]!.messages.at(-1)!.content).toContain("Q: Which cloud?\nA: GCP");
+
+      await h.user.click(screen.getByRole("button", { name: /^Use this draft/ }));
+      expect(await screen.findByDisplayValue("A log of trail runs.")).toBeTruthy();
+    });
+
+    it("GivenAFailedTurn_WhenShown_ThenItSaysWhyAndOffersTheAgentDraft", async () => {
+      const model = new InMemoryChatModel({ status: 529 });
+      const h = await project("/p/trl/setup", { chatModel: model });
+      await chatOn(h);
+      const draftIt = await screen.findByRole("button", { name: /^Draft it with Claude/ });
+      await fill(h, "Your notes", "A trail log.");
+      await h.user.click(draftIt);
+      expect(await screen.findByText(/Claude couldn.t answer: .*529/)).toBeTruthy();
+      await h.user.click(screen.getByRole("button", { name: "Use the agent draft instead" }));
+      expect(await screen.findByRole("button", { name: /^Draft it for me/ })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Back to the chat with Claude" })).toBeTruthy();
+    });
+
+    it("GivenChatOff_WhenTheNotesPageOpens_ThenItSaysWhyAndLinksToTheProjectsRouting", async () => {
+      await project("/p/trl/setup", { chatModel: new InMemoryChatModel() });
+      expect(
+        await screen.findByText(/Chat with Claude is off: the Claude API provider is off/),
+      ).toBeTruthy();
+      expect(
+        screen.getByRole("link", { name: "this project's routing settings" }).getAttribute("href"),
+      ).toBe("/p/trl/settings#routing");
+    });
   });
 });
