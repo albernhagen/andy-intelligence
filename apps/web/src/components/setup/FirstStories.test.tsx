@@ -72,6 +72,13 @@ describe("EpicsToBreakDown", () => {
     expect(within(section).getByText(/press Draft tickets/)).toBeTruthy();
   });
 
+  it("GivenAnEstablishedProjectWithAnEmptyEpic_WhenRendered_ThenNothing", () => {
+    // Adversarial review: a placeholder epic in a project that has stories is not Needs-you.
+    roadmap.data = project("approved", 3);
+    render(<EpicsToBreakDown projectId="medi" />);
+    expect(screen.queryByRole("region", { name: "Epics to break down" })).toBeNull();
+  });
+
   it("GivenNothingToBreakDown_WhenRendered_ThenNothing", () => {
     roadmap.data = project("parked", 0);
     render(<EpicsToBreakDown projectId="medi" />);

@@ -46,6 +46,15 @@ export function epicsToBreakDown(r: RoadmapLike): EpicToBreakDown[] {
 }
 
 /**
+ * No epic has a ticket yet: the project is still on its way to its first stories. Needs-you lists
+ * epics to break down only then, so an established project's empty epic (a placeholder, or one
+ * left empty on purpose) never keeps the inbox from clearing.
+ */
+export function hasNoStories(r: RoadmapLike): boolean {
+  return r.epics.every((e) => e.progress.total === 0);
+}
+
+/**
  * What gets a project its first stories: break an epic down, or approve a milestone first when
  * none is approved. Null when the roadmap has no milestones, or nothing is waiting.
  */

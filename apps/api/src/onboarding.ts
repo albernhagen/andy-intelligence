@@ -50,8 +50,10 @@ export const ONBOARDING_REFRESH_MIN_MS = 10_000;
 export const REFINE_LOOKBACK_RUNS = 50;
 const REFINE_LOOKBACK_MS = 90 * 24 * 60 * 60_000;
 /**
- * When the window read was capped and held no refine, this many tickets that left Backlog are
- * asked for their own runs (one read each): other steps' runs can't hide a refine then.
+ * When the window read was capped and held no succeeded refine, at most this many tickets
+ * (epics left out; those that left Backlog first) are asked for their own runs, one read each,
+ * side by side: other steps' runs can't hide a refine then. A project with no more tickets than
+ * this is read whole, so its answer is certain.
  */
 export const REFINE_TICKET_PROBES = 20;
 /** Cap on a code-host error shown in a check's detail (ADR-0028). */
@@ -212,8 +214,8 @@ export async function provingRefine(
 /**
  * The window read hit its cap (other steps' runs, or other projects' in the store, fill it), so
  * read the tickets' own refine runs instead: tickets that left Backlog first, newest first, at
- * most REFINE_TICKET_PROBES reads. Stops at the first succeeded refine. `complete`: every
- * ticket that can hold a refine was read, so no refine is out of sight.
+ * most REFINE_TICKET_PROBES reads, side by side. `complete`: every ticket that can hold a refine
+ * was read, so no refine is out of sight.
  */
 async function probeTickets(
   runs: RunStore,
@@ -228,12 +230,10 @@ async function probeTickets(
         Number(a.stage === "backlog") - Number(b.stage === "backlog") ||
         (b.upNextAt ?? "").localeCompare(a.upNextAt ?? ""),
     );
-  const found: Run[] = [];
-  for (const t of able.slice(0, REFINE_TICKET_PROBES)) {
-    const own = (await runs.listForTicket(projectId, t.id)).filter(refine);
-    found.push(...own);
-    if (own.some((r) => r.status === "succeeded")) break;
-  }
+  const own = await Promise.all(
+    able.slice(0, REFINE_TICKET_PROBES).map((t) => runs.listForTicket(projectId, t.id)),
+  );
+  const found = own.flat().filter(refine);
   found.sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
   return { runs: found, complete: able.length <= REFINE_TICKET_PROBES };
 }

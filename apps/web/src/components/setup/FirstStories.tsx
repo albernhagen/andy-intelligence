@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
-import { epicsToBreakDown, firstStoriesStep } from "@/lib/first-stories";
+import { epicsToBreakDown, firstStoriesStep, hasNoStories } from "@/lib/first-stories";
 import { useRoadmap } from "@/lib/roadmap";
 
 /**
@@ -61,11 +61,15 @@ export function BoardFirstStories({
   );
 }
 
-/** Epics that wait for "Draft tickets" (one project's, or every project's), for the inbox. */
+/**
+ * Epics that wait for "Draft tickets" (one project's, or every project's), for the inbox: only
+ * of projects with no stories yet (`hasNoStories`).
+ */
 export function useEpicsToBreakDown(projectId?: string, skipKeys: readonly string[] = []) {
   const roadmap = useRoadmap(projectId);
   const skip = new Set(skipKeys);
   const shown = (roadmap.data?.projects ?? [])
+    .filter(hasNoStories)
     .flatMap((p) => epicsToBreakDown(p))
     .filter((e) => !skip.has(e.key));
   return { shown };

@@ -323,6 +323,19 @@ describe("provingRefine (AI-381)", () => {
     expect(await provingRefine(tracker, runs, "wid", NOW)).toMatchObject({ status: "failed" });
   });
 
+  it("GivenACappedWindowAndExactlyAsManyTicketsAsTheProbe_WhenNoRefineRan_ThenNone", async () => {
+    // The boundary: every one of the 20 is read, so the answer is still certain.
+    const tracker = new InMemoryWorkTracker();
+    const runs = new InMemoryRunStore();
+    await tracker.createProject({ name: "Widgets", key: "WID" });
+    let last = "";
+    for (let i = 0; i < REFINE_TICKET_PROBES; i++) {
+      last = (await tracker.createTicket("wid", { title: `Story ${i}` }, "system")).id;
+    }
+    await fillWindow(runs, last);
+    expect(await provingRefine(tracker, runs, "wid", NOW)).toMatchObject({ status: "none" });
+  });
+
   it("GivenACappedWindowAndMoreTicketsThanTheProbe_WhenNoneSeen_ThenUnknownNotNone", async () => {
     const tracker = new InMemoryWorkTracker();
     const runs = new InMemoryRunStore();

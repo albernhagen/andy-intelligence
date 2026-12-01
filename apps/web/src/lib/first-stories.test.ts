@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { epicsToBreakDown, firstStoriesStep, type RoadmapLike } from "./first-stories";
+import {
+  epicsToBreakDown,
+  firstStoriesStep,
+  hasNoStories,
+  type RoadmapLike,
+} from "./first-stories";
 
 const epic = (key: string, total = 0, stage = "backlog") => ({
   key,
@@ -60,5 +65,18 @@ describe("first stories (AI-430)", () => {
     expect(firstStoriesStep(built)).toBeNull();
     const finished = roadmap([milestone("m1", "approved", ["A-1"], true)], [epic("A-1")]);
     expect(firstStoriesStep(finished)).toBeNull();
+  });
+});
+
+describe("hasNoStories", () => {
+  it("GivenEpics_WhenAnyHasATicket_ThenFalse", () => {
+    const r = (totals: number[]): RoadmapLike => ({
+      projectId: "p",
+      milestones: [],
+      epics: totals.map((t, i) => epic(`P-${i}`, t)),
+    });
+    expect(hasNoStories(r([0, 0]))).toBe(true);
+    expect(hasNoStories(r([]))).toBe(true);
+    expect(hasNoStories(r([0, 2]))).toBe(false);
   });
 });
