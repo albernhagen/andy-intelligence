@@ -456,6 +456,14 @@ describe("baseline consistency", () => {
     );
   });
 
+  it("GivenTheAgentRulesTemplate_WhenRead_ThenItCarriesTheTokenUseRules", () => {
+    const rules = read("template/AGENTS.md.template");
+    expect(rules).toMatch(/## Token use/);
+    expect(rules).toMatch(/never `cat` a big file/);
+    expect(rules).toMatch(/One PR per session/);
+    expect(rules).toMatch(/don't re-check on a timer/);
+  });
+
   it("GivenPinnedWorkflows_WhenRendered_ThenNoLocalActionsRemain", () => {
     for (const e of manifest.managed.filter((m) => m.pin)) {
       const out = pinActions(read(e.from), {

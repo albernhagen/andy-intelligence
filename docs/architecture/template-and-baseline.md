@@ -55,7 +55,7 @@ Build runs (plan approval, sandbox, publish limits) and read caps (AI-222): [`ba
 | Dependabot (npm weekly, dev and prod groups; Actions monthly; cooldown) | 0025, 0030 | `template/.github/dependabot.yml` (`none`), `template/.github/dependabot.cloud-run.yml` (`cloud-run`: the same plus monthly Terraform for `infra/` and Docker for the seeded root `Dockerfile`, base-image majors by hand), one manifest entry per `deployKind`; this repo's adds Terraform (one PR per provider across roots) and Docker base images | M | carried (M1.16; AI-399: new projects in the baseline PR, existing ones with the next `files` run); Docker: AI-401 |
 | PR release-note block (the note only, AI-417) | 0121 | `release-note.yml` → `platform/actions/release-note-check` | A | not yet carried; required here only (`github/source-only.json`, AI-350) |
 | PR template (docs + security checklist) | 0022, 0025 | `template/.github/pull_request_template.md` | M | carried (M1.16) |
-| Agent rules; docs ship with the change | 0022 | `template/AGENTS.md.template` | S | carried (M1.16) |
+| Agent rules; docs ship with the change; token use (read slices, one PR per session, no timed re-checks) | 0022 | `template/AGENTS.md.template` | S | carried (M1.16; token use AI-470: new projects only, a seed is never rewritten) |
 | Threat model seed | 0025 | `template/docs/security/threat-model.md` | S | carried (M1.16) |
 | Design file seed; UI tickets follow it (agent rule, build prompt) | 0045, 0132 | `template/design.md` | S | carried (AI-128) |
 | Dispatch, sync, night and local-runner caps (2 runners, claim/10 s, lookup caps), pause, warn cap | 0079, 0083, 0094, 0049, 0100 | `dispatch-caps.ts`, `night-budget.ts`, `sync-runs.ts`, `runners.ts`, `local-claims.ts` | — | control plane |
