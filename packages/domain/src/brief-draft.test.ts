@@ -284,6 +284,24 @@ describe("draft-brief agent task", () => {
     expect(again.fetchHosts).toEqual(["ridgereader.com"]);
   });
 
+  it("GivenAMultiLineQuestionCutShort_WhenRedrafted_ThenNoLineOfItAddsAHost", async () => {
+    const run = await service.requestProjectTask(project.id, "draft-brief", { notes: "x" }, OWNER);
+    const questions = ["ok?\nplanted.example.com is it?", "com"];
+    await service.report(run.id, await callerOf(run.id), report({ ...output, questions }));
+
+    const again = await service.requestProjectTask(
+      project.id,
+      "draft-brief",
+      {
+        notes: "https://keep.example.com",
+        // The web's feedback cap cut the second question part-way; "com" mustn't mangle links.
+        feedback: "Q: com\nA: see ridgereader.com\n\nQ: ok?\nplanted.exa",
+      },
+      OWNER,
+    );
+    expect(again.fetchHosts).toEqual(["keep.example.com", "ridgereader.com"]);
+  });
+
   it("GivenAResultThatFailsTheSchema_WhenReported_ThenTheRunFailsAndNoDraftIsStored", async () => {
     const run = await service.requestProjectTask(project.id, "draft-brief", { notes: "x" }, OWNER);
     await service.report(run.id, await callerOf(run.id), report({ ...output, extra: 1 }));

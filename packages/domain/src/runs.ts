@@ -2852,14 +2852,22 @@ export function refinePrompt(ticket: Ticket, repo: string, answered: Question[])
 /**
  * The feedback without the agent's own words (AI-419): the web quotes each answered question as
  * a `Q:` line, and question text is agent output, so a host in it must not become fetchable.
- * The stored draft's questions are cut wherever they appear, then any line left starting `Q:`.
+ * The stored draft's questions are cut wherever they appear, then each `Q:` block.
  */
 function andysWords(feedback: string, agentQuestions: readonly string[]): string {
   let text = feedback;
-  for (const q of agentQuestions) if (q) text = text.split(q).join(" ");
+  // Short questions ("com") would cut into Andy's own links; the line rule below covers them.
+  for (const q of agentQuestions) if (q.trim().length >= 12) text = text.split(q).join(" ");
+  // A question can run over several lines or be cut short at the feedback cap: drop every line
+  // from a `Q:` line until the next `A:` line (or the end).
+  let inQuestion = false;
   return text
     .split("\n")
-    .filter((line) => !/^\s*Q:/i.test(line))
+    .filter((line) => {
+      if (/^\s*Q:/i.test(line)) inQuestion = true;
+      else if (/^\s*A:/i.test(line)) inQuestion = false;
+      return !inQuestion;
+    })
     .join("\n");
 }
 
