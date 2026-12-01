@@ -3,6 +3,7 @@ import {
   CodeHostEvent,
   type CheckStatus,
   type CodeHostEvent as CodeHostEventType,
+  descriptionFirstLine,
 } from "@andy/contracts";
 import { verify } from "@octokit/webhooks-methods";
 import { z } from "zod";
@@ -51,9 +52,6 @@ export function webhookRepo(payload: unknown): string | null {
 }
 
 const cap = (s: string, n = 256) => (s.length > n ? s.slice(0, n) : s);
-
-/** Only the description's first line is kept: it may carry the ticket key (AI-14). */
-const firstLine = (s: string) => s.split(/\r?\n/, 1)[0]?.trim() ?? "";
 
 const status = (s: string): CheckStatus =>
   s === "completed" ? "completed" : s === "in_progress" ? "in_progress" : "queued";
@@ -170,7 +168,8 @@ function build(event: RecordedEvent, base: { repo: string }, payload: unknown): 
           state: pr.merged ? "merged" : pr.state === "open" ? "open" : "closed",
           draft: pr.draft ?? false,
           title: cap(pr.title),
-          bodyFirstLine: cap(firstLine(pr.body ?? "")),
+          // Only the description's first line is kept: it may carry the ticket key (AI-14).
+          bodyFirstLine: descriptionFirstLine(pr.body),
           fromFork: pr.head.repo?.full_name !== repo,
           intoDefaultBranch: pr.base.ref === defaultBranch,
           headRef: pr.head.ref,

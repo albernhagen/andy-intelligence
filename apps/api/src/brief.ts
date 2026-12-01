@@ -1,19 +1,17 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
-import { streamSSE } from "hono/streaming";
 import {
   BriefAnswers,
   BriefChatTurnRequest,
   BriefChatView,
-  type BriefChatStreamEvent,
   BriefDraft,
   BriefDraftTaskRequest,
   ProposedPullRequest,
   Run,
-  WorkTrackerError,
 } from "@andy/contracts";
-import { DomainError, type BriefService, type RunService } from "@andy/domain";
+import type { BriefService, RunService } from "@andy/domain";
 import { actorOf, type AuthEnv } from "./auth";
 import type { BriefChatService } from "./brief-chat-service";
+import { streamChatTurn } from "./chat-sse";
 import type { RouteModule } from "./services";
 
 /**
@@ -183,33 +181,9 @@ export function registerBriefChatRoutes(app: OpenAPIHono<AuthEnv>, chat: BriefCh
     const actor = actorOf(c.get("identity"));
     // Refusals known before any call answer as plain HTTP; the stream carries the rest.
     await chat.check(projectId, actor, message);
-    return streamSSE(c, async (stream) => {
-      const send = (event: BriefChatStreamEvent) =>
-        stream.writeSSE({ data: JSON.stringify(event) }).catch(() => {});
-      let sending = Promise.resolve();
-      try {
-        const result = await chat.turn(projectId, actor, message, (event) => {
-          sending = sending.then(() => send(event));
-        });
-        await sending;
-        await send({ type: "result", result });
-      } catch (err) {
-        await sending;
-        // A domain refusal's message is ours; anything else stays in the log.
-        const known = err instanceof DomainError || err instanceof WorkTrackerError;
-        if (!known) {
-          console.log(
-            JSON.stringify({
-              severity: "ERROR",
-              message: "brief chat turn broke",
-              component: "brief-chat",
-              error: String(err),
-            }),
-          );
-        }
-        await send({ type: "error", error: known ? err.message : "the chat turn broke" });
-      }
-    }) as never;
+    return streamChatTurn(c, "brief-chat", (onEvent) =>
+      chat.turn(projectId, actor, message, onEvent),
+    ) as never;
   });
 }
 

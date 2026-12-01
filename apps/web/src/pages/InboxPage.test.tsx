@@ -79,6 +79,10 @@ vi.mock("@/components/EpicBreakdown", () => ({
   EpicBreakdownsWaiting: () => null,
   useWaitingBreakdowns: () => ({ shown: [], error: null }),
 }));
+vi.mock("@/components/setup/FirstStories", () => ({
+  EpicsToBreakDown: () => null,
+  useEpicsToBreakDown: () => ({ shown: [] }),
+}));
 vi.mock("@/components/ConfigChanges", () => ({ ConfigChanges: () => null }));
 vi.mock("@/components/inbox/InboxTicketCard", () => ({
   InboxTicketCard: ({ card }: { card: { ticket: Ticket } }) => (
