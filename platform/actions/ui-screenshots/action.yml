@@ -9,12 +9,17 @@ description: >-
   on a PR), in the Playwright container image so renders match the stored ones; the image's version
   must match the locked `@playwright/test` (scripts/playwright-image.mjs), or the job fails first.
   On a PR it also prints the before-and-after table of changed stored screenshots to the job
-  summary and warns, never fails, when the PR description lacks it (AI-417, ADR-0153).
+  summary and warns, never fails, when the PR description lacks it (AI-417, ADR-0153). When the
+  checks fail on a PR it renders once more with `--update-snapshots` and uploads the stored images
+  as the `screenshot-refresh` artifact, which the screenshot refresh commits (AI-442, ADR-0176).
 
 inputs:
   working-directory:
     description: The web app's folder (holds playwright.config.ts).
     default: apps/web
+  screenshots-directory:
+    description: The stored screenshots' folder (flat, *.png), for the refresh artifact.
+    default: apps/web/e2e/__screenshots__
   base-ref:
     description: Ref to diff HEAD against to skip a change that can't alter the web app (HEAD^1 on a PR merge commit). Empty runs always.
     default: ""
@@ -79,6 +84,7 @@ runs:
       shell: bash
       run: pnpm install --frozen-lockfile --ignore-scripts
     - name: Screenshot checks
+      id: checks
       if: steps.scope.outputs.run == 'true'
       shell: bash
       working-directory: ${{ inputs.working-directory }}
@@ -93,3 +99,20 @@ runs:
           ${{ inputs.working-directory }}/playwright-report/
         retention-days: 14
         if-no-files-found: ignore
+    # Screenshot refresh (AI-442, ADR-0176): on a PR whose checks failed, render again writing the
+    # stored images and upload them; screenshot-refresh.yml commits them when asked. A spec that
+    # fails for another reason fails this step too, so nothing is uploaded: fix the spec first.
+    - name: Render for a refresh
+      id: refresh
+      if: failure() && steps.checks.outcome == 'failure' && inputs.base-ref != ''
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: pnpm exec playwright test --update-snapshots --reporter=line --output="$RUNNER_TEMP/refresh-results"
+    - name: Upload the refreshed images
+      if: failure() && steps.refresh.outcome == 'success'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: screenshot-refresh
+        path: ${{ inputs.screenshots-directory }}/*.png
+        retention-days: 3
+        if-no-files-found: error

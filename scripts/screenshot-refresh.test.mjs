@@ -11,6 +11,7 @@ import {
   RefreshError,
   checkPull,
   filesOfCompare,
+  findRun,
   isSafeBranch,
   pickImages,
   refresh,
@@ -101,6 +102,7 @@ describe("checkPull", () => {
 
   it("GivenAnOpenSameRepoPrAtTheRenderedHead_ThenItsBranchesAndBody", () => {
     expect(check(pullOf())).toEqual({
+      headSha: HEAD,
       headRef: "agent/AI-1/run-1",
       baseRef: "main",
       isPrivate: false,
@@ -120,7 +122,7 @@ describe("checkPull", () => {
 
   it("GivenTheBranchMovedSinceTheRender_ThenRefused", () => {
     const head = { ...pullOf().head, sha: "c".repeat(40) };
-    expect(() => check(pullOf({ head }))).toThrow(/moved since the render/);
+    expect(() => check(pullOf({ head }))).toThrow(/moved since the refresh started/);
   });
 
   it("GivenAnUnsafeBranchNameOrTheDefaultBranch_ThenRefused", () => {
@@ -199,6 +201,7 @@ describe("refresh", () => {
     const images = join(root, "images");
     mkdirSync(images);
     const calls = [];
+    const isProtected = { value: false };
     const pull = pullOf({
       head: { sha: head, ref: "agent/AI-1/run-1", repo: { full_name: "o/r" } },
       base: { sha: base, ref: "main", repo: { default_branch: "main", private: false } },
@@ -208,6 +211,7 @@ describe("refresh", () => {
       const path = args.find((a) => a.startsWith("repos/") || a.startsWith("users/"));
       if (args.includes("PATCH")) return {};
       if (path.startsWith("users/")) return { id: 42 };
+      if (path.includes("/branches/")) return { protected: isProtected.value };
       if (path.includes("/compare/")) {
         const to = path.split("...")[1].split("?")[0];
         const names = run(remote, "diff", "--name-status", base, to).split("\n").filter(Boolean);
@@ -233,7 +237,21 @@ describe("refresh", () => {
     const branchHead = () => run(remote, "rev-parse", "refs/heads/agent/AI-1/run-1");
     const log = (format) => run(remote, "log", "-1", `--format=${format}`, branchHead());
     const tree = () => run(remote, "ls-tree", "-r", "--name-only", branchHead()).split("\n");
-    return { env, gh, calls, images, pull, head, base, branchHead, log, tree, remote, run };
+    return {
+      env,
+      gh,
+      calls,
+      images,
+      pull,
+      isProtected,
+      head,
+      base,
+      branchHead,
+      log,
+      tree,
+      remote,
+      run,
+    };
   }
 
   it("GivenAChangedAndANewImage_WhenRefreshed_ThenOneCommitOnThePrBranchAndTheTableInTheDescription", () => {
@@ -281,6 +299,25 @@ describe("refresh", () => {
 
     expect(refresh({ env: t.env, gh: t.gh }).table).toBe("unchanged");
     expect(t.calls.some((c) => c.args.includes("PATCH"))).toBe(false);
+  });
+
+  it("GivenNoImages_WhenRefreshed_ThenOnlyTheTableIsWritten", () => {
+    const t = setup();
+
+    const result = refresh({ env: { ...t.env, IMAGES_DIR: "" }, gh: t.gh });
+
+    expect(result).toMatchObject({ sha: t.head, changed: [], table: "updated" });
+    expect(t.branchHead()).toBe(t.head);
+    expect(t.calls.some((c) => c.args.some((a) => a.includes("/branches/")))).toBe(false);
+  });
+
+  it("GivenAProtectedPrBranch_WhenRefreshed_ThenNothingIsPushed", () => {
+    const t = setup();
+    t.isProtected.value = true;
+    writeFileSync(join(t.images, "board.png"), png("new"));
+
+    expect(() => refresh({ env: t.env, gh: t.gh })).toThrow(/protected/);
+    expect(t.branchHead()).toBe(t.head);
   });
 
   it("GivenAPrivateRepo_WhenRefreshed_ThenImagesCommittedAndTheTableSkipped", () => {
@@ -352,5 +389,79 @@ describe("refresh", () => {
     expect(() => refresh({ env: { ...t.env, RENDERED_SHA: sha }, gh: t.gh })).toThrow(
       /could not fetch/,
     );
+  });
+});
+
+describe("findRun", () => {
+  const env = { GH_REPO: "o/r", PR: "7" };
+  const runOf = (over = {}) => ({
+    id: 99,
+    head_sha: HEAD,
+    event: "pull_request",
+    status: "completed",
+    conclusion: "failure",
+    head_repository: { full_name: "o/r" },
+    ...over,
+  });
+  const ghWith = ({
+    pull = pullOf(),
+    runs = [runOf()],
+    artifacts = [{ name: "screenshot-refresh" }],
+  }) => {
+    const calls = [];
+    const gh = (args) => {
+      calls.push(args[1]);
+      if (args[1].includes("/artifacts")) return { artifacts };
+      if (args[1].includes("/actions/workflows/")) return { workflow_runs: runs };
+      return pull;
+    };
+    return { gh, calls };
+  };
+
+  it("GivenAFailedScreenshotRunWithImages_ThenItsRunIdAndThePrHead", () => {
+    const { gh, calls } = ghWith({});
+    expect(findRun({ env, gh })).toEqual({ headSha: HEAD, runId: "99" });
+    expect(calls[1]).toBe(
+      `repos/o/r/actions/workflows/ui-screenshots.yml/runs?head_sha=${HEAD}&event=pull_request&per_page=20`,
+    );
+    expect(calls[2]).toBe("repos/o/r/actions/runs/99/artifacts?name=screenshot-refresh");
+  });
+
+  it("GivenAPassedRunWithNoImages_ThenNoRunSoOnlyTheTable", () => {
+    const { gh } = ghWith({ runs: [runOf({ conclusion: "success" })], artifacts: [] });
+    expect(findRun({ env, gh })).toEqual({ headSha: HEAD, runId: null });
+  });
+
+  it("GivenAFailedRunWithNoOrExpiredImages_ThenRefused", () => {
+    expect(() => findRun({ env, ...ghWith({ artifacts: [] }) })).toThrow(/without rendering/);
+    const expired = [{ name: "screenshot-refresh", expired: true }];
+    expect(() => findRun({ env, ...ghWith({ artifacts: expired }) })).toThrow(/without rendering/);
+  });
+
+  it("GivenNoRunOrOneStillRunning_ThenRefused", () => {
+    expect(() => findRun({ env, ...ghWith({ runs: [] }) })).toThrow(/has not run/);
+    const running = [runOf({ status: "in_progress", conclusion: null })];
+    expect(() => findRun({ env, ...ghWith({ runs: running }) })).toThrow(/still running/);
+  });
+
+  it("GivenRunsOfAnotherHeadEventOrRepo_ThenTheyDoNotCount", () => {
+    const others = [
+      runOf({ head_sha: "c".repeat(40) }),
+      runOf({ event: "workflow_dispatch" }),
+      runOf({ head_repository: { full_name: "evil/r" } }),
+    ];
+    expect(() => findRun({ env, ...ghWith({ runs: others }) })).toThrow(/has not run/);
+  });
+
+  it("GivenAForkOrClosedPrOrBadInputs_ThenRefused", () => {
+    const fork = pullOf({ head: { ...pullOf().head, repo: { full_name: "evil/r" } } });
+    expect(() => findRun({ env, ...ghWith({ pull: fork }) })).toThrow(/fork/);
+    expect(() => findRun({ env, ...ghWith({ pull: pullOf({ state: "closed" }) }) })).toThrow(
+      /not open/,
+    );
+    expect(() => findRun({ env: { ...env, PR: "x" }, ...ghWith({}) })).toThrow(/PR must be/);
+    expect(() =>
+      findRun({ env: { ...env, SCREENSHOTS_WORKFLOW: "../x.yml" }, ...ghWith({}) }),
+    ).toThrow(/SCREENSHOTS_WORKFLOW/);
   });
 });

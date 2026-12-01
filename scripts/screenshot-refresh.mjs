@@ -1,19 +1,23 @@
 #!/usr/bin/env node
-// Screenshot refresh, the publish half (AI-442, ADR-0176). The `render` job of
-// screenshot-refresh.yml runs a PR's own code with no credential and uploads the screenshots it
-// rendered. This script runs in the `publish` job, from the default branch's checkout, with a
-// 1-hour repo token from the control plane: it checks the rendered files, commits the changed
-// ones to the PR branch (a plain push, never forced) and rewrites the before-and-after table in
-// the PR description (scripts/screenshot-table.mjs).
+// Screenshot refresh (AI-442, ADR-0176). A PR's code never runs here. Its UI screenshots check
+// (a pull_request run with a read-only token) renders the stored images again when it fails and
+// uploads them as the `screenshot-refresh` artifact. This script runs in screenshot-refresh.yml,
+// from the default branch's checkout:
+//   `find`     reads the PR and names that run (the job's own token); the action downloads the
+//              artifact.
+//   (default)  with a 1-hour repo token from the control plane, checks the files, commits the
+//              changed ones to the PR branch (a plain push, never forced) and rewrites the
+//              before-and-after table in the PR description (scripts/screenshot-table.mjs).
 //
 // Everything from the PR is untrusted: the rendered files, the branch name, the description.
 // Only regular `*.png` files with a safe name and a PNG signature are taken, within the caps
 // below; only the stored-screenshots folder of the PR head is checked out, and none of its code
 // runs; nothing from the PR reaches a shell.
 //
-// Env: GH_TOKEN (repo token), GH_REPO (owner/repo), PR (number), RENDERED_SHA (the head the
-// render job used), IMAGES_DIR (downloaded renders), SCREENSHOTS_DIR (default
-// apps/web/e2e/__screenshots__), ACTOR (the token's bot login), REMOTE_URL (tests only).
+// Env: GH_TOKEN, GH_REPO (owner/repo), PR (number); `find`: SCREENSHOTS_WORKFLOW (file name);
+// default: RENDERED_SHA (the head `find` saw), IMAGES_DIR (downloaded images; empty: table only),
+// SCREENSHOTS_DIR (default apps/web/e2e/__screenshots__), ACTOR (the token's bot login),
+// REMOTE_URL (tests only).
 import { Buffer } from "node:buffer";
 import { execFileSync } from "node:child_process";
 import {
@@ -47,6 +51,9 @@ const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0
 const SHA = /^[0-9a-f]{40}$/;
 const REPO = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
 const FOLDER = /^(?!.*\.\.)[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/;
+const WORKFLOW_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.ya?ml$/;
+/** The artifact platform/actions/ui-screenshots uploads when its checks fail on a PR. */
+export const ARTIFACT = "screenshot-refresh";
 
 /** A problem that stops the run with a message for the job log; nothing was pushed. */
 export class RefreshError extends Error {}
@@ -80,9 +87,9 @@ export function pickImages(dir) {
   try {
     names = readdirSync(dir).sort();
   } catch {
-    throw new RefreshError("the render job uploaded no screenshots");
+    throw new RefreshError("the screenshot run uploaded no screenshots");
   }
-  if (names.length === 0) throw new RefreshError("the render job uploaded no screenshots");
+  if (names.length === 0) throw new RefreshError("the screenshot run uploaded no screenshots");
   if (names.length > MAX_IMAGES) {
     throw new RefreshError(`${names.length} files rendered; the cap is ${MAX_IMAGES}`);
   }
@@ -116,9 +123,9 @@ export function checkPull(pull, { repo, renderedSha }) {
   if (!SHA.test(String(pull.head?.sha)) || !SHA.test(String(pull.base?.sha))) {
     throw new RefreshError("GitHub returned no head or base commit for the PR");
   }
-  if (pull.head.sha !== renderedSha) {
+  if (renderedSha !== null && pull.head.sha !== renderedSha) {
     throw new RefreshError(
-      `the PR branch moved since the render (${renderedSha.slice(0, 7)} → ${pull.head.sha.slice(0, 7)}); start the refresh again`,
+      `the PR branch moved since the refresh started (${renderedSha.slice(0, 7)} → ${pull.head.sha.slice(0, 7)}); start it again`,
     );
   }
   if (!isSafeBranch(pull.head.ref) || !isSafeBranch(pull.base?.ref)) {
@@ -128,6 +135,7 @@ export function checkPull(pull, { repo, renderedSha }) {
     throw new RefreshError("a refresh never pushes to the default branch");
   }
   return {
+    headSha: pull.head.sha,
     headRef: pull.head.ref,
     baseRef: pull.base.ref,
     isPrivate: pull.base.repo?.private !== false,
@@ -221,6 +229,78 @@ export function commitImages({ remoteUrl, headSha, headRef, folder, imagesDir, i
   }
 }
 
+/** Refuses a protected branch, then commits the images to the PR branch as the token's bot. */
+function commitTo({ env, gh, repo, pull, folder, images }) {
+  const ref = pull.headRef.split("/").map(encodeURIComponent).join("/");
+  if (gh(["api", `repos/${repo}/branches/${ref}`])?.protected !== false) {
+    throw new RefreshError(
+      "the PR's branch is protected; a refresh pushes only to unprotected branches",
+    );
+  }
+  const login = String(env.ACTOR || "github-actions[bot]");
+  const user = gh(["api", `users/${encodeURIComponent(login)}`]);
+  return commitImages({
+    remoteUrl: env.REMOTE_URL || `https://x-access-token:${env.GH_TOKEN}@github.com/${repo}.git`,
+    headSha: pull.headSha,
+    headRef: pull.headRef,
+    folder,
+    imagesDir: env.IMAGES_DIR,
+    images,
+    actor: { name: login, email: `${user?.id ?? 0}+${login}@users.noreply.github.com` },
+  });
+}
+
+/**
+ * `find`: the PR's head and the run of the screenshot workflow on it that uploaded images.
+ * `runId` is null when that run passed (nothing to commit; the table is still written). Throws
+ * RefreshError when the run is missing, unfinished, or failed without rendering images.
+ * @returns {{ headSha: string, runId: string | null }}
+ */
+export function findRun({ env, gh }) {
+  const repo = String(env.GH_REPO ?? "");
+  const pr = String(env.PR ?? "");
+  const workflow = String(env.SCREENSHOTS_WORKFLOW || "ui-screenshots.yml");
+  if (!REPO.test(repo)) throw new RefreshError("GH_REPO must be owner/repo");
+  if (!/^[1-9][0-9]{0,8}$/.test(pr)) throw new RefreshError("PR must be a number");
+  if (!WORKFLOW_FILE.test(workflow)) throw new RefreshError("SCREENSHOTS_WORKFLOW is not a file");
+  const { headSha } = checkPull(gh(["api", `repos/${repo}/pulls/${pr}`]), {
+    repo,
+    renderedSha: null,
+  });
+  const listed = gh([
+    "api",
+    `repos/${repo}/actions/workflows/${workflow}/runs?head_sha=${headSha}&event=pull_request&per_page=20`,
+  ]);
+  // Newest first. Only a pull_request run of this repo on the PR's head counts.
+  const run = (Array.isArray(listed?.workflow_runs) ? listed.workflow_runs : []).find(
+    (r) =>
+      r?.head_sha === headSha &&
+      r.event === "pull_request" &&
+      String(r.head_repository?.full_name ?? "").toLowerCase() === repo.toLowerCase(),
+  );
+  if (!run) {
+    throw new RefreshError(
+      "the screenshot check has not run on the PR's head yet; start again when it has",
+    );
+  }
+  if (run.status !== "completed") {
+    throw new RefreshError(
+      "the screenshot check is still running on the PR's head; start again when it finishes",
+    );
+  }
+  const runId = String(run.id);
+  if (!/^[1-9][0-9]{0,18}$/.test(runId)) throw new RefreshError("unexpected run id");
+  const artifacts = gh(["api", `repos/${repo}/actions/runs/${runId}/artifacts?name=${ARTIFACT}`]);
+  const found = (Array.isArray(artifacts?.artifacts) ? artifacts.artifacts : []).some(
+    (a) => a?.name === ARTIFACT && a.expired !== true,
+  );
+  if (found) return { headSha, runId };
+  if (run.conclusion === "success") return { headSha, runId: null };
+  throw new RefreshError(
+    "the screenshot check failed without rendering new images: a spec fails for a reason other than an image, or the images expired; fix the spec or rerun the check",
+  );
+}
+
 /**
  * The whole publish step. `gh(args, input?)` calls the GitHub API and returns parsed JSON.
  * @returns {{ sha: string, changed: string[], table: "updated" | "unchanged" | "skipped", note?: string }}
@@ -235,19 +315,12 @@ export function refresh({ env, gh }) {
   if (!SHA.test(renderedSha)) throw new RefreshError("RENDERED_SHA must be a full commit SHA");
   if (!FOLDER.test(folder)) throw new RefreshError("SCREENSHOTS_DIR is not a safe folder path");
 
-  const images = pickImages(String(env.IMAGES_DIR ?? ""));
+  // No images: the screenshot check passed, so only the table is written.
+  const images = env.IMAGES_DIR ? pickImages(String(env.IMAGES_DIR)) : [];
   const pull = checkPull(gh(["api", `repos/${repo}/pulls/${pr}`]), { repo, renderedSha });
-  const login = String(env.ACTOR || "github-actions[bot]");
-  const user = gh(["api", `users/${encodeURIComponent(login)}`]);
-  const { sha, changed } = commitImages({
-    remoteUrl: env.REMOTE_URL || `https://x-access-token:${env.GH_TOKEN}@github.com/${repo}.git`,
-    headSha: renderedSha,
-    headRef: pull.headRef,
-    folder,
-    imagesDir: env.IMAGES_DIR,
-    images,
-    actor: { name: login, email: `${user?.id ?? 0}+${login}@users.noreply.github.com` },
-  });
+  let sha = renderedSha;
+  let changed = [];
+  if (images.length > 0) ({ sha, changed } = commitTo({ env, gh, repo, pull, folder, images }));
 
   if (pull.isPrivate) {
     return { sha, changed, table: "skipped", note: "raw image URLs need a public repo" };
@@ -285,6 +358,7 @@ function ghCli(args, input) {
 }
 
 function main() {
+  if (process.argv[2] === "find") return mainFind();
   const say = (line) => {
     process.stdout.write(`${line}\n`);
     if (process.env.GITHUB_STEP_SUMMARY)
@@ -302,6 +376,27 @@ function main() {
     if (!(err instanceof RefreshError)) throw err;
     process.stdout.write(`::error title=screenshot-refresh::${err.message}\n`);
     say(`Screenshot refresh: nothing pushed, ${err.message}.`);
+    process.exitCode = 1;
+  }
+}
+
+function mainFind() {
+  try {
+    const { headSha, runId } = findRun({ env: process.env, gh: ghCli });
+    appendFileSync(process.env.GITHUB_OUTPUT, `head_sha=${headSha}\nrun_id=${runId ?? ""}\n`);
+    process.stdout.write(
+      runId
+        ? `Images from screenshot run ${runId} on ${headSha}.\n`
+        : `The screenshot check passed on ${headSha}: only the table is written.\n`,
+    );
+  } catch (err) {
+    if (!(err instanceof RefreshError)) throw err;
+    process.stdout.write(`::error title=screenshot-refresh::${err.message}\n`);
+    if (process.env.GITHUB_STEP_SUMMARY)
+      appendFileSync(
+        process.env.GITHUB_STEP_SUMMARY,
+        `Screenshot refresh: nothing pushed, ${err.message}.\n`,
+      );
     process.exitCode = 1;
   }
 }

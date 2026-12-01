@@ -5,7 +5,8 @@ name: UI screenshots
 # apps/web/e2e/__screenshots__ and uploads the actual images. Steps: platform/actions/ui-screenshots.
 # A PR that is docs-only (AI-358), or where no changed file can affect the web app (AI-406), reports
 # a pass without running, naming why; pushes to main always run. On a PR it also prints the
-# before-and-after table to the job summary and warns when the description lacks it (AI-417).
+# before-and-after table to the job summary and warns when the description lacks it (AI-417),
+# and a failing run uploads re-rendered images for screenshot-refresh.yml (AI-442).
 
 on:
   pull_request:
@@ -21,8 +22,9 @@ concurrency:
 jobs:
   ui-screenshots:
     runs-on: ubuntu-latest
-    # Cap (ADR-0028); the Playwright config also caps the test run at 5 minutes.
-    timeout-minutes: 10
+    # Cap (ADR-0028); the Playwright config also caps each test run at 5 minutes. A failing PR
+    # run renders twice (AI-442: the second writes the images the screenshot refresh commits).
+    timeout-minutes: 15
     permissions:
       contents: read
     # Same image as `pnpm --filter @andy/web screenshots:update`, so fonts and rendering match.

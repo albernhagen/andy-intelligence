@@ -34,8 +34,8 @@ The security and adversarial review agents skip, and their checks pass with the 
 
 `screenshot-refresh.yml` (`workflow_dispatch` on `main`, input `pr`). Risk: [R-AI-442](risks/R-AI-442.md).
 
-- **Untrusted input.** The PR's code, the files it renders, its branch name and description. The code runs only in `render` (read-only token, no secret, no OIDC token).
-- **Write token.** `publish` runs the default branch's `scripts/screenshot-refresh.mjs` with a 1-hour repo token; `POST /github/token` issues it only to this file at `refs/heads/main`. It takes only safely named regular PNG files within caps, checks out only the screenshots folder (symlinks off, no hooks), pushes one commit to the PR's own same-repo branch without force and revokes the token.
+- **Untrusted input.** The images, the PR's branch name and description. The PR's code never runs here: its own `ui-screenshots` run (`pull_request`, read-only token, PR cache scope) renders the images and uploads them; a run dispatched on `main` that ran PR code could poison `main`'s Actions caches.
+- **Write token.** The one job runs the default branch's `scripts/screenshot-refresh.mjs` with a 1-hour repo token; `POST /github/token` issues it only to this file at `refs/heads/main`. It takes the artifact of a finished `pull_request` run of this repo on the PR's current head, only safely named regular PNG files within caps, checks out only the screenshots folder (symlinks off, no hooks), pushes one commit to the PR's own unprotected same-repo branch without force and revokes the token.
 - **Residual.** Anyone with write access can start it for any open same-repo PR; the bot's commit is images only and is reviewed like any other.
 
 ## Which PRs skip the screenshot check (AI-406)
