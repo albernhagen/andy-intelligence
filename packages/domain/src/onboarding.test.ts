@@ -37,6 +37,8 @@ const readRepo = (over: Partial<Extract<OnboardingRepoFacts, { kind: "read" }>> 
     files: allFiles(),
     ruleset: { kind: "read", value: true },
     environment: { kind: "read", value: { exists: true, mainOnly: true } },
+    actions: { kind: "read", value: { allowed: true, readOnly: true } },
+    reviewed: { kind: "read", value: true },
     ...over,
   }) satisfies OnboardingRepoFacts;
 
@@ -123,13 +125,57 @@ describe("onboarding", () => {
     expect(step(o, "repo_app").link?.url).toBe("https://github.com/apps/andy-ai/installations/new");
   });
 
-  it("GivenNoMarks_WhenDecided_ThenHandStepsAreNotYetAndShowNoMark", () => {
+  it("GivenNoMarks_WhenDecided_ThenTheEnvironmentStepIsNotYetAndShowsNoMark", () => {
     const o = onboarding(facts({ marks: {} }));
 
-    expect(step(o, "reusable_workflows")).toMatchObject({ status: "not_yet", marked: null });
-    expect(step(o, "reviewer_token")).toMatchObject({ status: "not_yet", how: "hand" });
-    expect(step(o, "agent_environment").status).toBe("not_yet");
+    expect(step(o, "agent_environment")).toMatchObject({ status: "not_yet", marked: null });
     expect(o.complete).toBe(false);
+  });
+
+  describe("steps read live since AI-446", () => {
+    const cantRead = { kind: "unknown", error: "the GitHub App may not read it" } as const;
+
+    it("GivenTheSettingsAndAReviewRead_WhenDecided_ThenBothStepsAreDoneWithoutAMark", () => {
+      const o = onboarding(facts({ marks: {} }));
+      expect(step(o, "reusable_workflows")).toMatchObject({ status: "done", how: "live" });
+      expect(step(o, "reviewer_token")).toMatchObject({ status: "done", how: "live" });
+    });
+
+    it("GivenActionsNotAllowed_WhenMarkedDone_ThenTheStepStaysNotYetAndNamesTheCheck", () => {
+      const repo = readRepo({
+        actions: { kind: "read", value: { allowed: false, readOnly: true } },
+      });
+      const s = step(onboarding(facts({ repo })), "reusable_workflows");
+      expect(s.status).toBe("not_yet");
+      expect(s.checks.map((c) => c.status)).toEqual(["not_yet", "done"]);
+    });
+
+    it("GivenTheAppMayNotReadActionsSettings_WhenDecided_ThenUnknownAndAMarkCounts", () => {
+      const repo = readRepo({ actions: cantRead });
+      expect(step(onboarding(facts({ repo, marks: {} })), "reusable_workflows").status).toBe(
+        "unknown",
+      );
+      expect(step(onboarding(facts({ repo })), "reusable_workflows").status).toBe("done");
+    });
+
+    it("GivenNoReviewSeen_WhenDecided_ThenUnknownNotNotYetAndAMarkCounts", () => {
+      // The token may be set with no pull request reviewed yet: never a "no".
+      for (const reviewed of [{ kind: "read", value: false } as const, cantRead]) {
+        const repo = readRepo({ reviewed });
+        const s = step(onboarding(facts({ repo, marks: {} })), "reviewer_token");
+        expect(s.status).toBe("unknown");
+        expect(s.checks[0]?.detail).toBeTruthy();
+        expect(step(onboarding(facts({ repo })), "reviewer_token").status).toBe("done");
+      }
+    });
+
+    it("GivenTheRepoCantBeRead_WhenDecided_ThenBothStepsAreUnknown", () => {
+      const o = onboarding(
+        facts({ repo: { kind: "error", repo: REPO, error: "boom" }, marks: {} }),
+      );
+      expect(step(o, "reusable_workflows").status).toBe("unknown");
+      expect(step(o, "reviewer_token").status).toBe("unknown");
+    });
   });
 
   it("GivenAMark_WhenDecided_ThenTheStepShowsWhoMarkedItByHand", () => {

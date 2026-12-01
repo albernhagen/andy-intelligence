@@ -89,6 +89,7 @@ import {
   compareRanks,
   event,
   notFound,
+  projectChanged,
   releaseAdrHoldsFrom,
 } from "../ports/work-tracker-support";
 import { applyRunPatch, buildRun, newestFirst } from "../ports/run-support";
@@ -120,9 +121,14 @@ export class InMemoryWorkTracker implements WorkTracker {
     return [...this.projects.values()].map((p) => structuredClone(p));
   }
 
-  async updateProject(projectId: string, patch: ProjectPatch): Promise<Project> {
+  async updateProject(
+    projectId: string,
+    patch: ProjectPatch,
+    ifCurrent?: (current: Project) => boolean,
+  ): Promise<Project> {
     const project = this.projects.get(projectId);
     if (!project) throw notFound("project", projectId);
+    if (ifCurrent && !ifCurrent(structuredClone(project))) throw projectChanged(projectId);
     const updated = { ...project, ...ProjectPatch.parse(patch) };
     this.projects.set(projectId, updated);
     return structuredClone(updated);

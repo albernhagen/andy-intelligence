@@ -9,6 +9,7 @@ import { MilestonePageLink } from "@/components/MilestoneControls";
 import { PageHeader } from "@/components/PageHeader";
 import { ProjectMark } from "@/components/ProjectMark";
 import { ListSkeleton } from "@/components/PageSkeleton";
+import { MilestoneNextStep } from "@/components/MilestoneNextStep";
 import { EpicList, MilestoneSummary, StatusPick } from "@/components/roadmap/RoadmapParts";
 import {
   ReorderControls,
@@ -293,6 +294,8 @@ function MilestoneRow({
           </div>
         )}
       </div>
+      {/* AI-453: the step that leads into the milestone's interview, seen without opening the row. */}
+      <MilestoneNextStep projectId={projectId} milestone={m} className="px-3 pb-2 pl-10" />
       {open && (
         <div className="space-y-2 border-t border-border bg-background/40 px-3 pt-2 pb-3 pl-10">
           {m.done && <p className="text-sm text-muted-foreground">{m.outcome}</p>}

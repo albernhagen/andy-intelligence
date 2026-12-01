@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   MilestoneInterviewStreamEvent,
+  type MilestoneInterviewAcceptResult,
   type MilestoneInterviewTurnResult,
   type MilestoneInterviewView,
 } from "@andy/contracts";
@@ -17,11 +18,12 @@ const key = (projectId: string, milestoneId: string) => [
   milestoneId,
 ];
 
-/** The milestone's interview, its proposal, and whether chat is on. */
+/** The milestone's interview, its proposal, and whether chat is on. Polls while an accept runs. */
 export function useMilestoneInterview(projectId: string, milestoneId: string) {
   const api = useApi();
   return useQuery({
     queryKey: key(projectId, milestoneId),
+    refetchInterval: (q) => (q.state.data?.accepting?.running ? 3_000 : false),
     queryFn: async () =>
       unwrap(
         await api.GET(PATH, { params: { path: { projectId, milestoneId } } }),
@@ -72,6 +74,8 @@ export function useSendMilestoneInterview(projectId: string, milestoneId: string
           );
         }
         void queryClient.invalidateQueries({ queryKey: key(projectId, milestoneId) });
+        // The roadmap's next step follows the interview (AI-453).
+        void queryClient.invalidateQueries({ queryKey: ["roadmap"] });
         return done;
       } catch (err) {
         setError(err);
@@ -96,7 +100,26 @@ export function useClearMilestoneInterview(projectId: string, milestoneId: strin
       if (!res.response.ok) unwrap({ ...res, data: undefined });
     },
     // Every milestone's view: another one's `busyWith` clears too.
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: ["milestone-interview", projectId] }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["roadmap"] });
+      return queryClient.invalidateQueries({ queryKey: ["milestone-interview", projectId] });
+    },
+  });
+}
+
+/**
+ * Accepts the proposal (AI-452): its epics and stories are created on the milestone and the
+ * interview goes. Everything is read again after, so the page shows the new epics.
+ */
+export function useAcceptMilestoneInterview(projectId: string, milestoneId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () =>
+      unwrap(
+        await api.POST(`${PATH}/accept`, { params: { path: { projectId, milestoneId } } }),
+      ) as MilestoneInterviewAcceptResult,
+    // Also after a failure: an accept that stopped part way created some tickets.
+    onSettled: () => queryClient.invalidateQueries(),
   });
 }

@@ -12,6 +12,7 @@ import {
   EventActor,
   Id,
   MilestoneId,
+  NeedsYouReason,
   Project,
   Worker,
   ExecutorKind,
@@ -132,6 +133,7 @@ export const TicketFields = Ticket.pick({
   touches: true,
   overrides: true,
   needsAttention: true,
+  needsYouReason: true,
   dorStatus: true,
   blockedBy: true,
   rank: true,
@@ -157,6 +159,8 @@ export const TicketFields = Ticket.pick({
     upNextRank: z.string().min(1).nullable().optional(),
     upNextAt: Timestamp.nullable().optional(),
     sentBackReason: z.string().max(300).nullable().optional(),
+    /** Set only by the run service (ADR-0177); the edit paths leave it out. */
+    needsYouReason: NeedsYouReason.nullable().optional(),
     refineAssumptions: z.array(Assumption).optional(),
     outcome: EpicOutcome.nullable().optional(),
     needsCheck: z.boolean().optional(),
@@ -308,8 +312,16 @@ export interface WorkTracker {
   createProject(input: NewProject): Promise<Project>;
   getProject(projectId: string): Promise<Project | null>;
   listProjects(): Promise<Project[]>;
-  /** `not_found` for an unknown project. */
-  updateProject(projectId: string, patch: ProjectPatch): Promise<Project>;
+  /**
+   * `not_found` for an unknown project. With `ifCurrent`, the patch is written only when it
+   * answers true for the stored project, in the same atomic step as the write; else a
+   * `conflict` and nothing is written (AI-452: a claim only one caller wins).
+   */
+  updateProject(
+    projectId: string,
+    patch: ProjectPatch,
+    ifCurrent?: (current: Project) => boolean,
+  ): Promise<Project>;
   /**
    * Reserves the project's next ADR number atomically: one above both `atLeast` (the highest in
    * the repo's index) and every number reserved before. Never hands out a number twice (ADR-0080).

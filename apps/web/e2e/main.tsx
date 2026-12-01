@@ -1,11 +1,13 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { HeaderEndContext } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { ApiContext, createApi } from "@/lib/api";
+import { makeQueryClient } from "@/lib/query-client";
 import { makeRouter } from "@/router";
+import { Toaster } from "@/components/ui/toast";
 import { E2E_TOKEN } from "./token";
 import "./e2e.css";
 
@@ -14,7 +16,7 @@ import "./e2e.css";
  * the fake API that e2e/vite.config.ts serves. Only the screenshot checks load this page.
  */
 const api = createApi({ baseUrl: window.location.origin, getToken: async () => E2E_TOKEN });
-const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+const queryClient = makeQueryClient({ defaultOptions: { queries: { retry: false } } });
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
@@ -31,5 +33,6 @@ createRoot(document.getElementById("root")!).render(
         </HeaderEndContext.Provider>
       </ApiContext.Provider>
     </QueryClientProvider>
+    <Toaster />
   </StrictMode>,
 );

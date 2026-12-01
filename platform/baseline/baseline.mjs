@@ -406,18 +406,16 @@ function printSections(results) {
 
 /**
  * The config for `repo`, with the control plane App's id on the baseline source so it may create
- * release tags (ADR-0168). The id comes from the App's public slug (`release_tag_app`).
+ * release tags (ADR-0168). The id is `release_tag_app_id` in source-only.json, not a lookup: the
+ * App is private, and GitHub answers 404 when a `gh` login reads a private App by slug (AI-463).
  */
-export function repoConfig(repo, api = ghApi, config = loadConfig(), source = manifest().source) {
+export function repoConfig(repo, config = loadConfig(), source = manifest().source) {
   if (repo.toLowerCase() !== source.toLowerCase()) return configFor(config, repo, source);
-  const slug = config.releaseTagApp;
-  if (!/^[a-z0-9-]{1,64}$/.test(slug ?? ""))
-    throw new Error("source-only.json: bad release_tag_app");
-  const res = api("GET", `apps/${slug}`);
-  if (res.status !== 200 || !Number.isSafeInteger(res.data?.id)) {
-    throw new Error(`can't read the App ${slug} (HTTP ${res.status}): is the slug right?`);
+  const id = config.releaseTagAppId;
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    throw new Error("source-only.json: release_tag_app_id must be the App's numeric id");
   }
-  return configFor(config, repo, source, { tagAppId: res.data.id });
+  return configFor(config, repo, source, { tagAppId: id });
 }
 
 async function applyCommand(repo, dryRun) {

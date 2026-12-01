@@ -13,6 +13,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { isOwner, requireCan } from "./permissions";
+import { adviceLine, needsYouAdvice } from "./needs-you-reason";
 
 /**
  * Email for the Needs-you inbox (AI-77, ADR-0060). When a ticket starts to need Andy, it waits
@@ -176,8 +177,14 @@ export function composeEmail(batch: Batch, appUrl: string): Notice | null {
 }
 
 /** The line an email shows for a ticket: its first open question, or why it waits. */
-export function needsYouLine(open: readonly Question[]): string {
+export function needsYouLine(
+  open: readonly Question[],
+  ticket?: Pick<Ticket, "needsAttention" | "needsYouReason">,
+): string {
   const first = open[0];
+  // ADR-0177: a failed task's own reason and the next step, when that is why it waits.
+  const advice = first || !ticket ? null : needsYouAdvice(ticket);
+  if (advice) return plainLine(`${adviceLine(advice)}. ${advice.nextStep}`, 500);
   if (!first) return "Waiting for you: open the ticket to see why.";
   // The question line is `text`, also under AI-73's question format.
   const text = first.text;
@@ -222,7 +229,7 @@ export class EmailNotifications {
         ticketId: ticket.id,
         key: ticket.key,
         title: plainLine(ticket.title, 300),
-        line: needsYouLine(open),
+        line: needsYouLine(open, ticket),
         link: `${this.deps.appUrl}/p/${encodeURIComponent(ticket.projectId)}/t/${ticket.key}`,
       };
       const now = this.now();

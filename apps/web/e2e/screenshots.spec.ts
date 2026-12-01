@@ -1,5 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
-import type { IdeateChatView, MilestoneInterviewView } from "@andy/contracts";
+import { expect, test, type Page, type Route } from "@playwright/test";
+import type { IdeateChatView, MilestoneInterviewView, Ticket } from "@andy/contracts";
 import { cancelDrag, holdMidDrag } from "./drag";
 import { expectShellLoaded } from "./shell";
 import { expectPageFits, expectTouchTargets } from "./phone";
@@ -154,7 +154,7 @@ for (const phone of [false, true]) {
     page,
   }) => {
     // A tall desktop window, not a full-page capture: that remounts the page and empties the form.
-    await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1280, height: 1500 });
+    await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1280, height: 1700 });
     await page.clock.setFixedTime(SEED_NOW);
     await page.route("**/api/projects/ops/milestones/m1/interview", (route) =>
       route.request().method() === "GET"
@@ -193,6 +193,7 @@ const drillStory = (title: string, body: string, blockedBy: number[] = []) => ({
 const INTERVIEW_ROUND: MilestoneInterviewView = {
   status: { on: true },
   busyWith: null,
+  accepting: null,
   chat: {
     messages: [
       {
@@ -318,6 +319,82 @@ test("story panel over the board", async ({ page }) => {
   await open(page, "/p/ai/t/AI-1", "Picking a project should feel like picking a tenant.");
   await expect(page.getByText("Ship it")).toBeVisible();
   await expect(page).toHaveScreenshot("story-panel.png");
+});
+
+/**
+ * AI-444 (ADR-0177): flags the seeded AI-1 as a failed build task would, in every response that
+ * carries it (the ticket, the project's list, the inbox).
+ */
+async function flagFailedTask(page: Page, kind: "task_failed" | "platform_failed") {
+  const flag = (t: Ticket): Ticket =>
+    t.key !== "AI-1"
+      ? t
+      : {
+          ...t,
+          needsAttention: true,
+          needsYouReason: {
+            kind,
+            step: "build",
+            runId: "seeded-failed-run",
+            reason:
+              kind === "platform_failed"
+                ? "The sandbox check failed, so the agent did not run (a sandboxed Bash call could not write the checkout and .git with credentials unset)"
+                : "Agent stopped: error_max_turns",
+            logUrl: "https://github.com/albernhagen/andy-intelligence/actions/runs/42",
+            at: SEED_NOW.toISOString(),
+          },
+        };
+  const tickets = async (route: Route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as Ticket | Ticket[];
+    await route.fulfill({ response, json: Array.isArray(body) ? body.map(flag) : flag(body) });
+  };
+  await page.route(/\/api\/projects\/ai\/tickets(\/[^/?]+)?(\?.*)?$/, tickets);
+  await page.route("**/api/tickets/AI-1", tickets);
+  await page.route("**/api/needs-you", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { tickets: Ticket[] };
+    // The seed doesn't flag AI-1, so the inbox doesn't list it: read it and add it, flagged.
+    const { authorization } = route.request().headers();
+    const seeded = await page.request.get("/api/tickets/AI-1", {
+      headers: { authorization: authorization ?? "" },
+    });
+    const more = body.tickets.some((t) => t.key === "AI-1")
+      ? []
+      : [flag((await seeded.json()) as Ticket)];
+    await route.fulfill({
+      response,
+      json: { ...body, tickets: [...body.tickets.map(flag), ...more] },
+    });
+  });
+}
+
+test("ticket panel: a failed task says why it needs you (AI-444)", async ({ page }) => {
+  await page.clock.setFixedTime(SEED_NOW);
+  await flagFailedTask(page, "task_failed");
+  await open(page, "/p/ai/t/AI-1", "Picking a project should feel like picking a tenant.");
+  await expect(page.getByRole("region", { name: "Why it needs you" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start build task again" })).toBeVisible();
+  await expect(page).toHaveScreenshot("ticket-failed-task.png");
+});
+
+test("ticket panel: the platform failed before the agent ran (AI-444)", async ({ page }) => {
+  await page.clock.setFixedTime(SEED_NOW);
+  await flagFailedTask(page, "platform_failed");
+  await open(page, "/p/ai/t/AI-1", "Picking a project should feel like picking a tenant.");
+  const why = page.getByRole("region", { name: "Why it needs you" });
+  await expect(why.getByText("Not your ticket's fault: the platform needs a fix.")).toBeVisible();
+  await expect(why.getByRole("button", { name: /Start build task/ })).toHaveCount(0);
+  await expect(page).toHaveScreenshot("ticket-platform-failed.png");
+});
+
+test("inbox: a failed task's row says why (AI-444)", async ({ page }) => {
+  await page.clock.setFixedTime(SEED_NOW);
+  await flagFailedTask(page, "task_failed");
+  await page.goto("/p/ai/inbox");
+  await page.getByRole("button", { name: /^AI-1: / }).click();
+  await expect(page.getByRole("region", { name: "Why it needs you" })).toBeVisible();
+  await expect(page).toHaveScreenshot("inbox-failed-task.png");
 });
 
 test("story panel editing the description", async ({ page }) => {
