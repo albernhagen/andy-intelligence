@@ -289,13 +289,22 @@ describe("accepting a milestone interview (AI-452)", () => {
     expect(made.filter((t) => t.title === "Weekly email")).toHaveLength(2);
   });
 
-  it("GivenAStoppedAccept_WhenStartedOver_ThenTheInterviewGoesAndItsTicketsStay", async () => {
+  it("GivenAStoppedAccept_WhenStartedOver_ThenTheInterviewGoesAndItsTicketsStayOnTheMilestone", async () => {
     await draft();
-    vi.spyOn(tickets, "create").mockImplementationOnce(async () => {
-      throw new Error("store down");
+    const create = tickets.create.bind(tickets);
+    let calls = 0;
+    vi.spyOn(tickets, "create").mockImplementation(async (...args) => {
+      calls += 1;
+      if (calls === 3) throw new Error("store down");
+      return create(...args);
     });
     await expect(accepts.accept(project.id, milestoneId, OWNER)).rejects.toThrow("store down");
     await interviews.clear(project.id, milestoneId, OWNER);
     expect(await stored()).toBeNull();
+    const made = await all();
+    expect(made.map((t) => t.title).sort()).toEqual(["List runs", "Log a run"]);
+    const epic = made.find((t) => t.type === "epic")!;
+    expect(epic.milestoneId).toBe(milestoneId);
+    expect(made.find((t) => t.title === "List runs")!.parentId).toBe(epic.id);
   });
 });

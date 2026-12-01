@@ -178,6 +178,7 @@ export class MilestoneInterviewAccepts {
     try {
       const made = await this.createTickets(
         projectId,
+        milestoneId,
         proposal,
         accept,
         before !== null,
@@ -192,6 +193,7 @@ export class MilestoneInterviewAccepts {
         const epic = made[at]!;
         const stories = made.slice(at + 1, at + 1 + e.stories.length);
         at += 1 + e.stories.length;
+        // Each epic was attached as it was created; this pass catches one moved off since.
         await this.milestones.setEpicMilestone(
           projectId,
           epic.id,
@@ -239,6 +241,7 @@ export class MilestoneInterviewAccepts {
    */
   private async createTickets(
     projectId: string,
+    milestoneId: string,
     proposal: MilestoneInterviewProposal,
     start: MilestoneInterviewAccept,
     resuming: boolean,
@@ -282,11 +285,21 @@ export class MilestoneInterviewAccepts {
       const ticket =
         (found >= 0 ? orphans.splice(found, 1)[0] : undefined) ??
         (await this.tickets.create(projectId, input, accept.by));
-      if (!item.story) parent = ticket;
-      made.push(ticket);
+      if (!item.story) {
+        // On the milestone before its stories exist: an accept that stops here, or is started
+        // over, leaves every created ticket in place.
+        parent = await this.milestones.setEpicMilestone(
+          projectId,
+          ticket.id,
+          milestoneId,
+          accept.by,
+          MILESTONE_ACCEPT_REASON,
+        );
+      }
+      made.push(item.story ? ticket : parent!);
       const next = {
         ...accept,
-        ticketIds: [...accept.ticketIds, ticket.id],
+        ticketIds: [...accept.ticketIds, made[made.length - 1]!.id],
         leaseUntil: this.leaseUntil(),
       };
       await record(next);
