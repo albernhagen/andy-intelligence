@@ -180,6 +180,10 @@ export const STEP_LABELS: Record<RunStep, RoutingLabel> = {
     name: "Ideate chat",
     description: "One chat turn with Claude on the board's Ideate form",
   },
+  "milestone-chat": {
+    name: "Milestone interview",
+    description: "One chat turn with Claude in a milestone's interview",
+  },
 };
 
 /** Providers: who serves the model and how it is paid for. */

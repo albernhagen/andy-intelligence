@@ -1,6 +1,7 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { ClaudeCodeActionsExecutor } from "@andy/github";
 import {
+  MilestoneInterviews,
   MilestoneService,
   BuildDispatcher,
   SyncRuns,
@@ -79,6 +80,7 @@ import { ChatService } from "./chat-service";
 import { BriefChatService } from "./brief-chat-service";
 import { PlanChatService } from "./plan-chat-service";
 import { IdeateChatService } from "./ideate-chat-service";
+import { MilestoneInterviewService } from "./milestone-interview-service";
 import { DirectExecutor } from "./direct-executor";
 import { actionsTokenVerifier, type ActionsTokenVerifier } from "./github/token";
 import type { ToolServices } from "./mcp/tools";
@@ -602,6 +604,17 @@ export function createServices(raw: AppDeps): Services {
   const planChat = new PlanChatService(deps.tracker, plans, brief, chat, now);
   // AI-433: the ideate chat, the same way.
   const ideateChat = new IdeateChatService(deps.tracker, ideate, brief, chat, now);
+  // AI-434: a milestone's interview, the same way; absent without a milestone store.
+  const milestoneInterview = milestoneService
+    ? new MilestoneInterviewService(
+        deps.tracker,
+        milestoneService,
+        new MilestoneInterviews(deps.tracker, now),
+        brief,
+        chat,
+        now,
+      )
+    : null;
   const breakdowns: EpicBreakdownService | null =
     deps.epicBreakdowns && milestoneService
       ? new EpicBreakdownService(deps.tracker, deps.epicBreakdowns, service, milestoneService, now)
@@ -681,6 +694,7 @@ export function createServices(raw: AppDeps): Services {
     plans,
     planChat,
     ideateChat,
+    milestoneInterview,
     breakdowns,
     configProposals,
     configRevert,
