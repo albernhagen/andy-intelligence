@@ -156,6 +156,45 @@ describe("GitHub webhook receiver", () => {
     expect(host.settingWrites.every((w) => !w.key.includes(REPO))).toBe(true);
   });
 
+  describe("no rollout without this merge's own tag (AI-429)", () => {
+    const sha = "d".repeat(40);
+    const older = "e".repeat(40);
+    const pin = (tag: string) =>
+      `export const BASELINE_CLI = "npx -y github:albernhagen/andy-intelligence#${tag}";\n`;
+
+    async function mergeWith(setup: () => void) {
+      await tracker.createProject({ name: "Web", key: "WEB", repos: [WEB] });
+      setup();
+      const merged = prPayload();
+      merged.action = "closed";
+      Object.assign(merged.pull_request, { state: "closed", merged: true, merge_commit_sha: sha });
+      expect((await deliver({ payload: merged })).status).toBe(200);
+      expect(host.settingWrites).toEqual([]);
+      expect(await tracker.listTickets("web")).toEqual([]);
+    }
+
+    it("GivenTheTagAlreadyOnAnOlderCommit_WhenAMergeIsDelivered_ThenNothingRollsOut", async () => {
+      await mergeWith(() => {
+        host.files.set("platform/baseline/files.mjs", pin("v9.9.9"));
+        host.tags.set(`${REPO}#v9.9.9`, older);
+      });
+      expect(host.tags.get(`${REPO}#v9.9.9`)).toBe(older);
+    });
+
+    it("GivenNoCliPin_WhenAMergeIsDelivered_ThenNothingRollsOut", async () => {
+      await mergeWith(() => host.files.set("platform/baseline/files.mjs", "export {};\n"));
+      expect(host.tags.size).toBe(0);
+    });
+
+    it("GivenTheTagOffMain_WhenAMergeIsDelivered_ThenNothingRollsOut", async () => {
+      await mergeWith(() => {
+        host.files.set("platform/baseline/files.mjs", pin("v9.9.9"));
+        host.tags.set(`${REPO}#v9.9.9`, sha);
+        host.behindDefault.add(sha);
+      });
+    });
+  });
+
   it("GivenASignedPullRequestEventOnARegisteredRepo_WhenDelivered_ThenItIsRecorded", async () => {
     const res = await deliver();
     expect(res.status).toBe(200);

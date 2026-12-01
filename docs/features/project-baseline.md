@@ -8,4 +8,4 @@ Same checks, files and GitHub settings for another repo. A new repo also gets a 
 
 **Releases (AI-416):** the CLI's tag is cut on merge. A PR that bumps `BASELINE_CLI` merges, and the control plane App creates that `v*` tag at the merge commit (ADR-0168). Only admins and, on andy-intelligence only, the App create `v*` tags; only admins move or delete them.
 
-**Settings on release (AI-429):** when a CLI release is tagged, the App applies that release's GitHub settings to every managed repo (not andy-intelligence), up to 10 per release (ADR-0173). A repo it can't finish (for example before Andy grants the App Administration: runbook `github-app.md` §8) gets a Needs-you ticket with the `apply` command.
+**Settings on release (AI-429):** when a CLI release is tagged, the App applies that release's GitHub settings to every managed repo (not andy-intelligence), up to 10 per release (ADR-0173). A repo it can't finish (for example before Andy grants the App Administration: runbook `github-app.md` §8) is named on its project's Needs-you ticket "Baseline GitHub settings not applied" with the `apply` command (one open ticket per project).

@@ -194,24 +194,39 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
   /**
    * AI-416 (ADR-0168): a merge into the baseline source's default branch whose CLI pin names a
    * missing tag gets that tag. Runs on redeliveries too (creating is idempotent); logged, never
-   * retried: a redelivery or the next merge tags it while it's missing.
+   * retried: a redelivery or the next merge tags it while it's missing. Returns this merge's own
+   * tag (new, or there already from a first delivery) for the settings rollout, else null.
    */
-  async function tagRelease(record: CodeHostEvent) {
-    if (record.kind !== "pull_request") return;
+  async function tagRelease(record: CodeHostEvent): Promise<{ sha: string; tag: string } | null> {
+    if (record.kind !== "pull_request") return null;
     const fields = { deliveryId: record.deliveryId, pr: record.pullRequest.number };
     try {
       const outcome = await tagReleaseOnMerge(deps.codeHost, record);
-      if (outcome.result === "skipped") return;
+      if (outcome.result === "skipped") return null;
       // off-main: the tag was made outside this flow, on a commit main lacks (R-AI-416).
       const severity = outcome.result === "off-main" ? "ERROR" : "INFO";
       log(severity, "webhook release tag", { ...fields, ...outcome });
-      // This merge's own tag (new, or there already from a first delivery): roll the settings
-      // out. Idempotent, so a redelivery retries it (AI-429).
-      const ownTag = outcome.result !== "off-main" && outcome.sha === record.pullRequest.mergeSha;
-      if (ownTag && deps.rollOutSettings) await deps.rollOutSettings(outcome.sha!, outcome.tag);
+      const own = outcome.result !== "off-main" && outcome.sha === record.pullRequest.mergeSha;
+      return own ? { sha: outcome.sha!, tag: outcome.tag } : null;
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);
       log("ERROR", "webhook release tag failed", { ...fields, error });
+      return null;
+    }
+  }
+
+  /**
+   * AI-429 (ADR-0173): rolls the release's settings out to the managed repos. Slow (up to
+   * `ROLLOUT_DEADLINE_MS`), so it runs last: the sync and the merge queue never wait for it.
+   * Idempotent, so a redelivery retries it. Logged, never thrown.
+   */
+  async function rollOut(release: { sha: string; tag: string } | null, deliveryId: string) {
+    if (!release || !deps.rollOutSettings) return;
+    try {
+      await deps.rollOutSettings(release.sha, release.tag);
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      log("ERROR", "webhook settings rollout failed", { deliveryId, ...release, error });
     }
   }
 
@@ -337,9 +352,10 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
           await recordNote(record, project);
         }
         // Idempotent, so a redelivery retries a refused or failed tag (AI-416).
-        await tagRelease(record);
+        const release = await tagRelease(record);
         const synced = await syncOnMove(record, project);
         if (result === "recorded") await advanceQueue(record);
+        await rollOut(release, record.deliveryId);
         if (!synced) {
           return c.json({ error: "sync queueing failed; redeliver to retry" }, 500);
         }

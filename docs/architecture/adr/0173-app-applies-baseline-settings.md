@@ -14,17 +14,18 @@ The baseline's GitHub settings (rulesets, security toggles, Actions permissions,
 
 ## Decision Outcome
 
-| Topic   | Decision                                                                                                                                                                                                                                                                      |
-| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Trigger | The merge webhook, once that merge's release tag exists at its merge commit (ADR-0168). A redelivery re-runs it; `applySections` writes only what drifts.                                                                                                                     |
-| Config  | `platform/baseline/github/*.json` read from the source repo at that merge commit, through `configFor` like `apply` (managed repos drop source-only checks).                                                                                                                   |
-| Repos   | Every registered project repo except andy-intelligence, at most 10 per release side by side, within 40 s (Cloud Run's 60 s request; ADR-0028). The rest, and any repo not finished, get a Needs-you ticket with the `apply` command.                                          |
-| Write   | `CodeHost.writeRepoSetting`, only what `assertSettingWrite` allows: repo PATCH (never name, owner, archived, visibility, default branch), security toggles, code scanning setup, Actions permissions, labels, ruleset create and replace. No deletes of rulesets or the repo. |
-| Grant   | The App asks for `administration`, `issues` and `security_events` write (`APP_PERMISSIONS`; runbook `github-app.md` §8). CI repo tokens stay contents and pull requests only.                                                                                                 |
-| Source  | andy-intelligence keeps its settings under Andy's `apply`: the App never edits the rules that guard its own merges and tags.                                                                                                                                                  |
+| Topic   | Decision                                                                                                                                                                                                                                                                                      |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Trigger | The merge webhook, once that merge's release tag exists at its merge commit (ADR-0168), after the sync and merge queue steps. A redelivery re-runs it; `applySections` writes only what drifts.                                                                                               |
+| Config  | `platform/baseline/github/*.json` read from the source repo at that merge commit, through `configFor` like `apply` (managed repos drop source-only checks).                                                                                                                                   |
+| Repos   | Every registered project repo except andy-intelligence, at most 10 per release side by side, within 25 s (Cloud Run's 60 s request; ADR-0028). The rest, and any repo not finished, are named on one Needs-you ticket per project with the `apply` commands; none is added while one is open. |
+| Write   | `CodeHost.writeRepoSetting`, only what `assertSettingWrite` allows: repo PATCH (never name, owner, archived, visibility, default branch), security toggles, code scanning setup, Actions permissions, labels, ruleset create and replace. No deletes of rulesets or the repo.                 |
+| Grant   | The App asks for `administration`, `issues` and `security_events` write (`APP_PERMISSIONS`; runbook `github-app.md` §8). CI repo tokens stay contents and pull requests only.                                                                                                                 |
+| Source  | andy-intelligence keeps its settings under Andy's `apply`: the App never edits the rules that guard its own merges and tags.                                                                                                                                                                  |
 
 ### Consequences
 
 - Good: a release that changes settings reaches every managed repo with no step from Andy; drift from hand edits is undone on the next release.
 - Bad: the App's key now carries repo administration on managed repos. Code limits the writes, but a stolen key outside this code could change rulesets or delete a repo (R-AI-429).
-- Before the grant is accepted, each repo reports 403 and gets a Needs-you ticket; nothing else changes.
+- Before the grant is accepted, each repo reports 403 and its project gets one Needs-you ticket; nothing else changes.
+- The delivery can outlast GitHub's 10 s webhook timeout and show as timed out there; the work still finishes, and nothing else waits on it.

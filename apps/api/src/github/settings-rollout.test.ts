@@ -3,7 +3,12 @@ import { InMemoryCodeHost, InMemoryWorkTracker } from "@andy/contracts";
 import { beforeEach, describe, expect, it } from "vitest";
 import { CONFIG_FILES } from "../../../../platform/baseline/github.mjs";
 import { BASELINE_SOURCE } from "./registration";
-import { MAX_ROLLOUT_REPOS, SettingsRollout, rolloutRepos } from "./settings-rollout";
+import {
+  MAX_ROLLOUT_REPOS,
+  NEEDS_YOU_TITLE,
+  SettingsRollout,
+  rolloutRepos,
+} from "./settings-rollout";
 
 const ROOT = new URL("../../../../", import.meta.url);
 const SHA = "d".repeat(40);
@@ -80,9 +85,63 @@ describe("SettingsRollout", () => {
     const names = host.settingWrites.map((w) => (w.body as { name: string }).name);
     expect(names).toEqual(["protect-main", "protect-release-tags", "create-release-tags"]);
     const tickets = await tracker.listTickets("web");
-    expect(tickets.map((t) => t.title)).toEqual([`Baseline settings v1.4.0 not applied to ${WEB}`]);
+    expect(tickets.map((t) => t.title)).toEqual([NEEDS_YOU_TITLE]);
+    expect(result && "ticket" in result ? result.ticket : null).toBe(tickets[0]?.key);
+    expect(tickets[0]?.body).toContain("v1.4.0");
     expect(tickets[0]?.needsAttention).toBe(true);
     expect(tickets[0]?.body).toContain(`apply ${WEB}`);
+  });
+
+  it("GivenAnOpenNeedsYouTicket_WhenRedeliveredOrReleasedAgain_ThenNoSecondTicket", async () => {
+    // Adversarial review: a redelivery or the next release must not pile tickets up.
+    const rollout = new SettingsRollout(host, tracker);
+    const [first] = await rollout.rollOut(SHA, "v1.4.0");
+    const [again] = await rollout.rollOut(SHA, "v1.4.0");
+    const [next] = await rollout.rollOut(SHA, "v1.5.0");
+    const tickets = await tracker.listTickets("web");
+    expect(tickets).toHaveLength(1);
+    expect([first, again, next].map((r) => (r && "ticket" in r ? r.ticket : null))).toEqual([
+      tickets[0]!.key,
+      tickets[0]!.key,
+      tickets[0]!.key,
+    ]);
+    // Once Andy closes it, a later failure asks again.
+    await tracker.updateTicket(
+      "web",
+      tickets[0]!.id,
+      { stage: { to: "cancelled", forced: true, reason: null } },
+      "andy",
+    );
+    await rollout.rollOut(SHA, "v1.6.0");
+    expect(await tracker.listTickets("web")).toHaveLength(2);
+  });
+
+  it("GivenEverySectionOk_WhenRolledOut_ThenAppliedAndNoTicket", async () => {
+    class Ok extends SettingsRollout {
+      override applyTo = async () => [{ section: "repo", status: "ok" as const, diffs: [] }];
+    }
+    expect(await new Ok(host, tracker).rollOut(SHA, "v1.4.0")).toEqual([
+      { repo: WEB, result: "applied", sections: [{ section: "repo", status: "ok", diffs: [] }] },
+    ]);
+    expect(await tracker.listTickets("web")).toEqual([]);
+  });
+
+  it("GivenASectionStillDrifts_WhenRolledOut_ThenIncompleteAndNeedsYouNamesIt", async () => {
+    class Drift extends SettingsRollout {
+      override applyTo = async () => [
+        { section: "repo", status: "ok" as const, diffs: [] },
+        { section: "labels", status: "drift" as const, diffs: [] },
+        { section: "actions", status: "unreadable" as const, diffs: [], error: "HTTP 403" },
+      ];
+    }
+    const [result] = await new Drift(host, tracker).rollOut(SHA, "v1.4.0");
+    expect(result).toMatchObject({
+      repo: WEB,
+      result: "incomplete",
+      error: "labels: drift; actions: unreadable (HTTP 403)",
+    });
+    const [ticket] = await tracker.listTickets("web");
+    expect(ticket?.body).toContain(`- ${WEB}: labels: drift; actions: unreadable (HTTP 403)`);
   });
 
   it("GivenAWriteRefused_WhenRolledOut_ThenFailedWithTheReason", async () => {
@@ -111,6 +170,10 @@ describe("SettingsRollout", () => {
       many[MAX_ROLLOUT_REPOS],
       WEB,
     ]);
+    // One ticket per project, naming each of its unfinished repos (not one per repo).
+    const tickets = await tracker.listTickets("many");
+    expect(tickets).toHaveLength(1);
+    for (const r of many) expect(tickets[0]!.body).toContain(`apply ${r}`);
   });
 
   it("GivenTheSourceRepo_WhenAppliedDirectly_ThenRefused", async () => {

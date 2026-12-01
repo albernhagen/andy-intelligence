@@ -27,14 +27,31 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
 /**
  * At most this many repos per release, side by side, all within `ROLLOUT_DEADLINE_MS`, so the
  * webhook answers inside Cloud Run's 60 s request timeout (CPU is throttled after a response, so
- * the work can't move after it). The rest get a Needs-you ticket with the `apply` command.
+ * the work can't move after it; the webhook runs it last). The rest are named on their project's
+ * Needs-you ticket with the `apply` command.
  */
 export const MAX_ROLLOUT_REPOS = 10;
-export const ROLLOUT_DEADLINE_MS = 40_000;
+export const ROLLOUT_DEADLINE_MS = 25_000;
+
+/** No tag in it: one open ticket per project, whatever the release (see `needsYou`). */
+export const NEEDS_YOU_TITLE = "Baseline GitHub settings not applied";
+const CLOSED = new Set(["done", "cancelled"]);
+
+type Unfinished = { repo: string; error: string };
+type Outcome =
+  | { repo: string; result: "applied"; sections: SectionResult[] }
+  | { repo: string; result: "incomplete"; sections: SectionResult[]; error: string }
+  | { repo: string; result: "failed" | "timed_out" | "over_cap"; error: string };
 
 export type RepoRollout =
   | { repo: string; result: "applied"; sections: SectionResult[] }
-  | { repo: string; result: "incomplete"; sections: SectionResult[]; ticket: string | null }
+  | {
+      repo: string;
+      result: "incomplete";
+      sections: SectionResult[];
+      error: string;
+      ticket: string | null;
+    }
   | {
       repo: string;
       result: "failed" | "timed_out" | "over_cap";
@@ -57,7 +74,7 @@ export function rolloutRepos(projects: Project[], source = BASELINE_SOURCE): str
 export class SettingsRollout {
   constructor(
     private readonly codeHost: Pick<CodeHost, "readFile" | "readRepoSetting" | "writeRepoSetting">,
-    private readonly tracker: Pick<WorkTracker, "listProjects" | "createTicket">,
+    private readonly tracker: Pick<WorkTracker, "listProjects" | "listTickets" | "createTicket">,
     private readonly deadlineMs = ROLLOUT_DEADLINE_MS,
   ) {}
 
@@ -75,16 +92,18 @@ export class SettingsRollout {
     const repos = rolloutRepos(projects);
     const now = repos.slice(0, MAX_ROLLOUT_REPOS);
     const later = repos.slice(MAX_ROLLOUT_REPOS);
-    const results = await Promise.all(
-      now.map((repo) =>
-        this.withDeadline(repo, tag, projects, (stop) => this.applyTo(repo, config, stop)),
-      ),
+    const outcomes: Outcome[] = await Promise.all(
+      now.map((repo) => this.withDeadline(repo, tag, (stop) => this.applyTo(repo, config, stop))),
     );
     for (const repo of later) {
       const error = `over the ${MAX_ROLLOUT_REPOS}-repo cap for one release`;
-      const ticket = await this.needsYou(projects, repo, tag, error);
-      results.push({ repo, result: "over_cap", error, ticket });
+      outcomes.push({ repo, result: "over_cap", error });
     }
+    const left = outcomes.flatMap((o) => (o.result === "applied" ? [] : [o]));
+    const tickets = await this.needsYou(projects, tag, left);
+    const results = outcomes.map((o): RepoRollout =>
+      o.result === "applied" ? o : { ...o, ticket: tickets.get(o.repo) ?? null },
+    );
     log("INFO", "settings rollout done", {
       sha,
       tag,
@@ -141,9 +160,8 @@ export class SettingsRollout {
   private async withDeadline(
     repo: string,
     tag: string,
-    projects: Project[],
     work: (stop: { expired: boolean }) => Promise<SectionResult[]>,
-  ): Promise<RepoRollout> {
+  ): Promise<Outcome> {
     const stop = { expired: false };
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<"timeout">((resolve) => {
@@ -157,57 +175,77 @@ export class SettingsRollout {
       if (sections === "timeout") {
         const error = `not done within ${this.deadlineMs / 1000} s`;
         log("ERROR", "settings rollout timed out", { repo, tag });
-        const ticket = await this.needsYou(projects, repo, tag, error);
-        return { repo, result: "timed_out", error, ticket };
+        return { repo, result: "timed_out", error };
       }
       const left = sections.filter((s) => s.status !== "ok");
       if (left.length === 0) return { repo, result: "applied", sections };
-      const detail = left
+      const error = left
         .map((s) => `${s.section}: ${s.status}${s.error ? ` (${s.error})` : ""}`)
         .join("; ");
-      log("WARNING", "settings rollout incomplete", { repo, tag, detail });
-      const ticket = await this.needsYou(projects, repo, tag, detail);
-      return { repo, result: "incomplete", sections, ticket };
+      log("WARNING", "settings rollout incomplete", { repo, tag, detail: error });
+      return { repo, result: "incomplete", sections, error };
     } catch (err) {
       // A refusal the sections don't treat as "needs admin" (e.g. 422) lands here.
       const error = err instanceof Error ? err.message : String(err);
       log("ERROR", "settings rollout failed", { repo, tag, error });
-      const ticket = await this.needsYou(projects, repo, tag, error);
-      return { repo, result: "failed", error, ticket };
+      return { repo, result: "failed", error };
     } finally {
       clearTimeout(timer);
     }
   }
 
-  /** A Needs-you ticket in the repo's project with the `apply` command; its key, or null. */
-  private async needsYou(projects: Project[], repo: string, tag: string, why: string) {
-    const project = projectForRepo(projects, repo);
-    if (!project) return null;
-    try {
-      const ticket = await this.tracker.createTicket(
-        project.id,
-        {
-          title: `Baseline settings ${tag} not applied to ${repo}`,
-          type: "chore",
-          body: [
-            `The App couldn't apply the ${tag} baseline GitHub settings to ${repo}: ${why.slice(0, 2000)}`,
-            "",
-            "A 403 means the App has no Administration permission yet (runbook `docs/runbooks/github-app.md`). Or apply them with your `gh` login:",
-            "",
-            "```bash",
-            `${BASELINE_CLI} apply ${repo}`,
-            "```",
-            "",
-            DATA_NOTE,
-          ].join("\n"),
-          needsAttention: true,
-        },
-        "system",
-      );
-      return ticket.key;
-    } catch (err) {
-      log("ERROR", "settings rollout needs-you ticket not created", { repo, error: String(err) });
-      return null;
+  /**
+   * One Needs-you ticket per project for its unfinished repos, with the `apply` commands. The
+   * title carries no tag: while one is open, a redelivery or a later release adds no second
+   * (adversarial review). Returns each repo's ticket key (the open one's, when skipped).
+   */
+  private async needsYou(projects: Project[], tag: string, left: Unfinished[]) {
+    const byProject = new Map<string, { project: Project; rows: Unfinished[] }>();
+    for (const row of left) {
+      const project = projectForRepo(projects, row.repo);
+      if (!project) continue;
+      const group = byProject.get(project.id) ?? { project, rows: [] };
+      group.rows.push(row);
+      byProject.set(project.id, group);
     }
+    const keys = new Map<string, string>();
+    for (const { project, rows } of byProject.values()) {
+      try {
+        const open = (await this.tracker.listTickets(project.id, { needsAttention: true })).find(
+          (t) => t.title === NEEDS_YOU_TITLE && !t.archived && !CLOSED.has(t.stage),
+        );
+        const ticket =
+          open ??
+          (await this.tracker.createTicket(
+            project.id,
+            {
+              title: NEEDS_YOU_TITLE,
+              type: "chore",
+              body: [
+                `The App couldn't apply the ${tag} baseline GitHub settings:`,
+                "",
+                ...rows.map((r) => `- ${r.repo}: ${r.error.slice(0, 500)}`),
+                "",
+                "A 403 means the App has no Administration permission yet (runbook `docs/runbooks/github-app.md`). Or apply them with your `gh` login:",
+                "",
+                "```bash",
+                ...rows.map((r) => `${BASELINE_CLI} apply ${r.repo}`),
+                "```",
+                "",
+                DATA_NOTE,
+              ].join("\n"),
+              needsAttention: true,
+            },
+            "system",
+          ));
+        for (const r of rows) keys.set(r.repo, ticket.key);
+      } catch (err) {
+        log("ERROR", "settings rollout needs-you ticket not created", {
+          projectId: project.id,
+          error: String(err),
+        });
+      }
+    }
+    return keys;
   }
 }

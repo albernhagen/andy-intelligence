@@ -91,7 +91,7 @@ Andy, 2026-12-01. Lets the App apply the baseline GitHub settings to every manag
    - **Issues** → **Read and write** (labels)
    - **Code scanning alerts** → **Read and write** (default setup)
 2. **Save changes**, then accept on the installation as in §7 step 3.
-3. Check: the next release's Cloud Logging line `jsonPayload.message="settings rollout done"` lists each repo as `applied`. Until accepted, each repo gets a Needs-you ticket "Baseline settings … not applied" (403).
+3. Check: the next release's Cloud Logging line `jsonPayload.message="settings rollout done"` lists each repo as `applied`. Until accepted, each project gets one Needs-you ticket "Baseline GitHub settings not applied" (403).
 
 To revoke, set the three back to **No access**; repos then need `apply` with your login again.
 
