@@ -24,7 +24,6 @@
     "test": "node scripts/gen-exports.mjs && vitest run",
     "context:check": "node scripts/context-budget.mjs",
     "ready": "node scripts/ready.mjs",
-    "screenshots:table": "node scripts/screenshot-table.mjs",
     "risks": "node scripts/risks.mjs",
     "adr": "node scripts/adr-index.mjs",
     "features": "node scripts/features.mjs",
