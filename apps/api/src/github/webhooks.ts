@@ -35,6 +35,7 @@ import type { AuthEnv } from "../auth";
 import { FixedWindowLimiter } from "../mcp/rate-limit";
 import type { RouteModule } from "../services";
 import { ConnectedCodeHost } from "./connection";
+import { SettingsRollout } from "./settings-rollout";
 
 /**
  * GitHub App webhook receiver (ADR-0041, ADR-0043: secret read from the connection). Order of checks: body cap → HMAC → rate cap →
@@ -75,6 +76,11 @@ export interface WebhookDeps {
   epicMode?: EpicMode;
   /** Release notes (AI-159): a PR merged into the default branch stores one. Off when unset. */
   releaseNotes?: ReleaseNoteStore;
+  /**
+   * Baseline settings rollout (AI-429): applies a release's GitHub settings to every registered
+   * repo. Called once the merge's release tag exists at that merge commit. Off when unset.
+   */
+  rollOutSettings?: (sha: string, tag: string) => Promise<unknown>;
   /**
    * Review findings per PR head (ADR-0097), for the merge verdict (AI-215). Unset: the verdict
    * can't see open should-fix findings, so nothing merges into the default branch.
@@ -199,6 +205,10 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
       // off-main: the tag was made outside this flow, on a commit main lacks (R-AI-416).
       const severity = outcome.result === "off-main" ? "ERROR" : "INFO";
       log(severity, "webhook release tag", { ...fields, ...outcome });
+      // This merge's own tag (new, or there already from a first delivery): roll the settings
+      // out. Idempotent, so a redelivery retries it (AI-429).
+      const ownTag = outcome.result !== "off-main" && outcome.sha === record.pullRequest.mergeSha;
+      if (ownTag && deps.rollOutSettings) await deps.rollOutSettings(outcome.sha!, outcome.tag);
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);
       log("ERROR", "webhook release tag failed", { ...fields, error });
@@ -370,6 +380,8 @@ export const publicRoutes: RouteModule = (app, s) => {
     nightLaunches: s.deps.nightLaunches,
     epicMode: s.epicMode,
     releaseNotes: s.deps.releaseNotes,
+    rollOutSettings: (sha, tag) =>
+      new SettingsRollout(new ConnectedCodeHost(connection), s.tracker).rollOut(sha, tag),
     reviewFindings: s.deps.reviewFindings,
     mergeQueue: s.mergeQueue,
     now: s.now,

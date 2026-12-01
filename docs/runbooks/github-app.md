@@ -82,6 +82,19 @@ Andy, 2026-11-26. Lets GitHub accept the App's merges of PRs that edit `.github/
 
 Reconnecting GitHub from the UI (§2) creates an App without `workflows` until AI-164 adds it to `APP_PERMISSIONS`: repeat this section after a reconnect. To revoke, set Workflows back to **No access**.
 
+## 8. Grant the settings permissions (ADR-0173)
+
+Andy, 2026-12-01. Lets the App apply the baseline GitHub settings to every managed repo when a CLI release is tagged (AI-429), so you never run `apply` per repo. Code writes only the baseline's settings paths (`assertSettingWrite`) and never touches andy-intelligence's own settings.
+
+1. GitHub → your avatar → **Settings** → **Developer settings** → **GitHub Apps** → `andy-intelligence-control` → **Edit** → **Permissions & events** → **Repository permissions**:
+   - **Administration** → **Read and write**
+   - **Issues** → **Read and write** (labels)
+   - **Code scanning alerts** → **Read and write** (default setup)
+2. **Save changes**, then accept on the installation as in §7 step 3.
+3. Check: the next release's Cloud Logging line `jsonPayload.message="settings rollout done"` lists each repo as `applied`. Until accepted, each repo gets a Needs-you ticket "Baseline settings … not applied" (403).
+
+To revoke, set the three back to **No access**; repos then need `apply` with your login again.
+
 ## Troubleshooting
 
 | Symptom                                                               | Fix                                                                                                                                                   |

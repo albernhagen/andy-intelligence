@@ -6,15 +6,18 @@ import {
   InMemoryRunStore,
   type Stage,
 } from "@andy/contracts";
+import { readFileSync } from "node:fs";
 import { sign } from "@octokit/webhooks-methods";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../app";
 import type { TokenVerifier } from "../auth";
 import { MAX_WEBHOOK_BYTES, REPO_INDEX_TTL_MS, WEBHOOK_PATH, WEBHOOK_RATE_LIMIT } from "./webhooks";
 import { ownerOnlyAccess } from "../project-access";
+import { CONFIG_FILES } from "../../../../platform/baseline/github.mjs";
 
 const SECRET = "test-webhook-secret";
 const REPO = "albernhagen/andy-intelligence";
+const WEB = "albernhagen/web";
 
 const verifier: TokenVerifier = {
   async verify(token) {
@@ -52,6 +55,7 @@ describe("GitHub webhook receiver", () => {
     await tracker.createProject({ name: "andy-intelligence", key: "AI", repos: [REPO] });
     host = new InMemoryCodeHost([
       { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
+      { fullName: WEB, defaultBranch: "main", private: false, url: `https://github.com/${WEB}` },
     ]);
     const connections = new InMemoryCodeHostConnectionStore();
     await connections.save({
@@ -113,6 +117,43 @@ describe("GitHub webhook receiver", () => {
     Object.assign(merged.pull_request, { state: "closed", merged: true, merge_commit_sha: sha });
     expect((await deliver({ payload: merged })).status).toBe(200);
     expect(host.tags.get(`${REPO}#v9.9.9`)).toBe(sha);
+  });
+
+  it("GivenTheMergesOwnTag_WhenDeliveredAgain_ThenSettingsRollOutToManagedRepos", async () => {
+    // AI-429 (ADR-0173): the tag this merge made triggers the rollout, on a redelivery too.
+    const sha = "d".repeat(40);
+    const web = WEB;
+    await tracker.createProject({ name: "Web", key: "WEB", repos: [web] });
+    for (const f of CONFIG_FILES) {
+      const p = `platform/baseline/github/${f}`;
+      host.files.set(p, readFileSync(new URL(`../../../../${p}`, import.meta.url), "utf8"));
+    }
+    host.files.set(
+      "platform/baseline/files.mjs",
+      'export const BASELINE_CLI = "npx -y github:albernhagen/andy-intelligence#v9.9.9";\n',
+    );
+    // No administration grant: every read refused but the (empty) rulesets list.
+    const refused = { status: 403, data: null };
+    for (const sub of ["", "vulnerability-alerts", "automated-security-fixes"]) {
+      host.settings.set(`${web}#${sub}`, refused);
+    }
+    for (const sub of ["private-vulnerability-reporting", "code-scanning/default-setup"]) {
+      host.settings.set(`${web}#${sub}`, refused);
+    }
+    for (const sub of ["actions/permissions", "actions/permissions/workflow"]) {
+      host.settings.set(`${web}#${sub}`, refused);
+    }
+    for (const label of ["security-accepted", "review-accepted", "no-auto-sync"]) {
+      host.settings.set(`${web}#labels/${label}`, refused);
+    }
+    host.settings.set(`${web}#rulesets?includes_parents=false`, { status: 200, data: [] });
+    host.tags.set(`${REPO}#v9.9.9`, sha);
+    const merged = prPayload();
+    merged.action = "closed";
+    Object.assign(merged.pull_request, { state: "closed", merged: true, merge_commit_sha: sha });
+    expect((await deliver({ payload: merged })).status).toBe(200);
+    expect(host.settingWrites.map((w) => w.key)).toContain(`POST ${web}#rulesets`);
+    expect(host.settingWrites.every((w) => !w.key.includes(REPO))).toBe(true);
   });
 
   it("GivenASignedPullRequestEventOnARegisteredRepo_WhenDelivered_ThenItIsRecorded", async () => {

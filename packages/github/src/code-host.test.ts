@@ -977,6 +977,44 @@ describe("GitHubCodeHost", () => {
       },
     );
 
+    it("GivenASettingsWrite_WhenWritten_ThenTheBodyIsSentAndARefusalComesBackAsStatus", async () => {
+      // AI-429: the rollout's writes; owner/repo in the body can't redirect the call.
+      const put = vi.fn((_init?: RequestInit) => json(200, { id: 9 }));
+      const fetch = fakeGitHub({
+        ...installed,
+        [`PUT ${R}/rulesets/9`]: put,
+        [`POST ${R}/rulesets`]: () => json(403, { message: "Resource not accessible" }),
+      });
+      const h = host(fetch);
+      const body = { name: "protect-main", owner: "evil" };
+      expect(
+        await h.writeRepoSetting("albernhagen/andy-intelligence", "PUT", "rulesets/9", body),
+      ).toEqual({ status: 200, data: { id: 9 } });
+      expect(JSON.parse(String(put.mock.calls[0]![0]!.body))).toMatchObject({
+        name: "protect-main",
+      });
+      expect(
+        await h.writeRepoSetting("albernhagen/andy-intelligence", "POST", "rulesets", body),
+      ).toMatchObject({ status: 403 });
+    });
+
+    it("GivenAWriteOutsideTheBaseline_WhenWritten_ThenItThrowsWithoutCallingGitHub", async () => {
+      const fetch = fakeGitHub(installed);
+      await expect(
+        host(fetch).writeRepoSetting("albernhagen/andy-intelligence", "DELETE", ""),
+      ).rejects.toThrow(/not allowed/);
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it("GivenTheAppIsNotInstalled_WhenWritten_ThenNull", async () => {
+      const fetch = fakeGitHub({
+        "GET /repos/albernhagen/other/installation": () => json(404, { message: "Not Found" }),
+      });
+      expect(
+        await host(fetch).writeRepoSetting("albernhagen/other", "PUT", "vulnerability-alerts"),
+      ).toBeNull();
+    });
+
     it("GivenTheAppIsNotInstalled_WhenRead_ThenNull", async () => {
       const fetch = fakeGitHub({
         "GET /repos/albernhagen/other/installation": () => json(404, { message: "Not Found" }),
