@@ -7,7 +7,7 @@ import {
 import { BASELINE_FILES } from "@andy/domain";
 import { describe, expect, it } from "vitest";
 import { createdApp, githubApp, REPO } from "./github/test-app";
-import { provingRefine, REFINE_LOOKBACK_RUNS } from "./onboarding";
+import { provingRefine, REFINE_LOOKBACK_RUNS, REFINE_TICKET_PROBES } from "./onboarding";
 
 /** AI-381: GET /api/projects/{p}/onboarding and POST …/onboarding/marks over the CodeHost fake. */
 
@@ -295,14 +295,56 @@ describe("provingRefine (AI-381)", () => {
     });
   });
 
-  it("GivenACappedWindowAndASuccessOutOfTheProbe_WhenRead_ThenUnknownNotNone", async () => {
+  it("GivenACappedWindowAndASuccessOnABacklogTicket_WhenRead_ThenTheProbeFindsIt", async () => {
+    // AI-430: Backlog tickets are probed too, so a refine there isn't out of sight.
     const tracker = new InMemoryWorkTracker();
     const runs = new InMemoryRunStore();
     await tracker.createProject({ name: "Widgets", key: "WID" });
-    // The succeeded refine's ticket is still in Backlog, so the probe never asks it.
     const ticket = await tracker.createTicket("wid", { title: "First story" }, "system");
-    await endedRun(runs, ticket.id, "refine", "succeeded", "2026-11-01T00:00:00.000Z");
+    const ok = await endedRun(runs, ticket.id, "refine", "succeeded", "2026-11-01T00:00:00.000Z");
     await fillWindow(runs, ticket.id);
+
+    expect(await provingRefine(tracker, runs, "wid", NOW)).toMatchObject({
+      runId: ok.id,
+      status: "succeeded",
+    });
+  });
+
+  it("GivenACappedWindowAndEveryTicketRead_WhenNoRefineRan_ThenNoneNotUnknown", async () => {
+    // AI-430: a new project (few tickets, or none) is certain: a refine always runs on a ticket.
+    const tracker = new InMemoryWorkTracker();
+    const runs = new InMemoryRunStore();
+    await tracker.createProject({ name: "Widgets", key: "WID" });
+    const ticket = await tracker.createTicket("wid", { title: "First story" }, "system");
+    await fillWindow(runs, ticket.id);
+    expect(await provingRefine(tracker, runs, "wid", NOW)).toMatchObject({ status: "none" });
+
+    await endedRun(runs, ticket.id, "refine", "failed", "2026-10-01T00:00:00.000Z");
+    expect(await provingRefine(tracker, runs, "wid", NOW)).toMatchObject({ status: "failed" });
+  });
+
+  it("GivenACappedWindowAndExactlyAsManyTicketsAsTheProbe_WhenNoRefineRan_ThenNone", async () => {
+    // The boundary: every one of the 20 is read, so the answer is still certain.
+    const tracker = new InMemoryWorkTracker();
+    const runs = new InMemoryRunStore();
+    await tracker.createProject({ name: "Widgets", key: "WID" });
+    let last = "";
+    for (let i = 0; i < REFINE_TICKET_PROBES; i++) {
+      last = (await tracker.createTicket("wid", { title: `Story ${i}` }, "system")).id;
+    }
+    await fillWindow(runs, last);
+    expect(await provingRefine(tracker, runs, "wid", NOW)).toMatchObject({ status: "none" });
+  });
+
+  it("GivenACappedWindowAndMoreTicketsThanTheProbe_WhenNoneSeen_ThenUnknownNotNone", async () => {
+    const tracker = new InMemoryWorkTracker();
+    const runs = new InMemoryRunStore();
+    await tracker.createProject({ name: "Widgets", key: "WID" });
+    let last = "";
+    for (let i = 0; i <= REFINE_TICKET_PROBES; i++) {
+      last = (await tracker.createTicket("wid", { title: `Story ${i}` }, "system")).id;
+    }
+    await fillWindow(runs, last);
 
     expect(await provingRefine(tracker, runs, "wid", NOW)).toMatchObject({ status: "unknown" });
   });

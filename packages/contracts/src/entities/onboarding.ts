@@ -114,7 +114,7 @@ export const ProvingRefine = z.object({
   /** The task, or null when none has run yet. */
   runId: Id.nullable(),
   ticketKey: z.string().nullable(),
-  /** `unknown`: more tasks ended than the app reads, and none it read was a succeeded refine. */
+  /** `unknown`: more tasks ended and more tickets exist than the app reads, and none it read was a succeeded refine. */
   status: z.enum(["none", "running", "succeeded", "failed", "unknown"]),
   /** The executor's run page, where the agent job's environment shows. */
   url: z.url().nullable(),

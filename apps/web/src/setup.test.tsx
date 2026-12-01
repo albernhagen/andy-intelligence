@@ -231,6 +231,7 @@ describe("setup path", () => {
     const h = await project("/p/trl");
     const bar = await screen.findByRole("region", { name: "Setup" });
     expect(within(bar).getByText(/step 8 of 12/)).toBeTruthy();
+    expect(within(bar).getByText(/\(5 steps left\)/)).toBeTruthy();
     const buttons = within(bar).getAllByRole("link");
     expect(buttons).toHaveLength(1);
     await h.user.click(buttons[0]!);
