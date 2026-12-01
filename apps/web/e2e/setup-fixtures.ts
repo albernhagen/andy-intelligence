@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import type { Onboarding, ProjectPlan } from "@andy/contracts";
+import type { BriefChat, BriefDraft, Onboarding, ProjectPlan } from "@andy/contracts";
 import { onboardingFixture } from "../src/lib/onboarding-fixture";
 
 /**
@@ -23,8 +23,69 @@ export const HAND_STEPS_DONE = onboardingFixture(
   { marked: ["reusable_workflows", "reviewer_token", "agent_environment"] },
 );
 
+/** AI-421: the brief chat on, with the conversation given (none: the notes come first). */
+export async function mockBriefChat(page: Page, chat: BriefChat | null, draft: BriefDraft | null) {
+  await page.route(`**/api/projects/${PROJECT}/brief/chat`, (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({ json: { status: { on: true }, chat, draft } })
+      : route.fallback(),
+  );
+}
+
+const AT = "2026-11-30T12:00:00.000Z";
+/** One round done: Andy's notes, Claude's reply, a draft with questions to answer in place. */
+export const CHAT_ROUND: { chat: BriefChat; draft: BriefDraft } = {
+  chat: {
+    messages: [
+      {
+        role: "user",
+        text: "Trail log: pull my runs from the watch, weekly totals with climb, share with two friends. Prior art: https://www.strava.com",
+        at: AT,
+        runId: null,
+        fetched: [],
+      },
+      {
+        role: "assistant",
+        text: "I drafted the idea, users and goals from your notes, and read Strava's home page for prior art. Cloud and the quality bar aren't settled: two questions below.",
+        at: AT,
+        runId: "run-chat-1",
+        fetched: [{ url: "https://www.strava.com/", ok: true }],
+      },
+    ],
+    spentMicroUsd: 61_000,
+    startedAt: AT,
+    updatedAt: AT,
+  },
+  draft: {
+    runId: "run-chat-1",
+    draftedAt: AT,
+    output: {
+      answers: {
+        idea: "A log of trail runs pulled from the watch.",
+        problem: "Copying runs by hand every week.",
+        users: "Andy and two friends.",
+        business: "None.",
+        vision: "Monday morning shows last week's distance and climb.",
+        goals: ["Import runs from the watch", "Weekly totals with climb"],
+        nonGoals: ["Social feed"],
+        stack: "",
+        cloud: "",
+        environments: "",
+        constraints: "",
+        qualityBar: "",
+        design: "",
+        openQuestions: [],
+      },
+      research: "## Prior art\n\nStrava: feeds and segments (https://www.strava.com).",
+      sources: [{ ref: "https://www.strava.com/", read: true, note: "read in the brief chat" }],
+      questions: ["Which cloud should it run on?", "What quality bar should a change meet?"],
+    },
+  },
+};
+
 export async function mockBriefStep(page: Page) {
   await mockOnboarding(page, HAND_STEPS_DONE);
+  await mockBriefChat(page, null, null);
   // AI-412: no agent draft yet.
   await page.route(`**/api/projects/${PROJECT}/brief/draft`, (route) =>
     route.request().method() === "GET"

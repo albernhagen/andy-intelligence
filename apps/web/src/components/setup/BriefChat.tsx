@@ -166,7 +166,7 @@ export function BriefChatPage({
           <div>
             <Button
               variant="ghost"
-              size="sm"
+              className="h-11 sm:h-9"
               disabled={chat.sending || clear.isPending}
               onClick={() => clear.mutate()}
             >

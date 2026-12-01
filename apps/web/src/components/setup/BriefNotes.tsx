@@ -126,7 +126,7 @@ export function NotesPage({
       )}
       {onChat && (
         <div>
-          <Button variant="ghost" size="sm" onClick={onChat}>
+          <Button variant="ghost" className="h-11 sm:h-9" onClick={onChat}>
             Back to the chat with Claude
           </Button>
         </div>
