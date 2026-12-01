@@ -135,9 +135,10 @@
       "items": {
         "type": "string",
         "minLength": 1,
-        "maxLength": 500
+        "maxLength": 500,
+        "pattern": "^[^\\r\\n]*$"
       },
-      "description": "What only Andy can decide; one sentence each, ending in ?"
+      "description": "What only Andy can decide; one sentence on one line each, ending in ?"
     }
   }
 }

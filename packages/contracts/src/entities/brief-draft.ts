@@ -68,7 +68,11 @@ export const BriefDraftOutput = z.strictObject({
   research: text(L.research),
   sources: z.array(BriefDraftSource).max(L.sources),
   /** What the agent needs Andy to decide; shown beside the draft. */
-  questions: z.array(text(L.question)).max(L.questions),
+  // One line each (AI-419): the redraft quotes each as one `Q:` line, which the control plane
+  // drops before reading hosts, so a question can't pose as one of Andy's answers.
+  questions: z
+    .array(text(L.question).regex(/^[^\r\n]*$/, "one line, no line breaks"))
+    .max(L.questions),
 });
 export type BriefDraftOutput = z.infer<typeof BriefDraftOutput>;
 

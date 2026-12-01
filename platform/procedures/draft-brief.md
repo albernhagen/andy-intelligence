@@ -32,7 +32,7 @@ An answer the notes and sources don't settle is the empty string (an empty list 
 ## Sources and questions
 
 - `sources`: each link from the notes and each repo file you used: `ref` (the URL, path or "notes"), `read` (true or false), `note` (what it gave, or why it couldn't be read: another host, sign-in needed, not found).
-- `questions`: at most 10, one plain sentence each ending in `?`, for what only Andy can decide. Most important first.
+- `questions`: at most 10, one plain sentence each on one line (no line breaks) ending in `?`, for what only Andy can decide. Most important first.
 
 ## Redrafting
 

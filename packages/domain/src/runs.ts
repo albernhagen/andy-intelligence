@@ -426,11 +426,7 @@ export class RunService {
     // his notes, his answers and feedback, and discovery on the default branch; never the agent's.
     const draft =
       step === "draft-brief"
-        ? briefDraftInput(
-            input,
-            await this.readRepoDoc(projectId, repo, DISCOVERY_PATH),
-            project.briefDraft?.output.questions ?? [],
-          )
+        ? briefDraftInput(input, await this.readRepoDoc(projectId, repo, DISCOVERY_PATH))
         : null;
     if (draft?.feedback && !project.briefDraft) {
       throw new DomainError("not_acceptable", "there is no draft to redraft: draft it first");
@@ -2851,23 +2847,13 @@ export function refinePrompt(ticket: Ticket, repo: string, answered: Question[])
 
 /**
  * The feedback without the agent's own words (AI-419): the web quotes each answered question as
- * a `Q:` line, and question text is agent output, so a host in it must not become fetchable.
- * The stored draft's questions are cut wherever they appear, then each `Q:` block.
+ * one `Q:` line (`BriefDraftOutput` keeps questions to one line), and question text is agent
+ * output, so a host in it must not become fetchable. Every `Q:` line is dropped.
  */
-function andysWords(feedback: string, agentQuestions: readonly string[]): string {
-  let text = feedback;
-  // Short questions ("com") would cut into Andy's own links; the line rule below covers them.
-  for (const q of agentQuestions) if (q.trim().length >= 12) text = text.split(q).join(" ");
-  // A question can run over several lines or be cut short at the feedback cap: drop every line
-  // from a `Q:` line until the next `A:` line (or the end).
-  let inQuestion = false;
-  return text
+function andysWords(feedback: string): string {
+  return feedback
     .split("\n")
-    .filter((line) => {
-      if (/^\s*Q:/i.test(line)) inQuestion = true;
-      else if (/^\s*A:/i.test(line)) inQuestion = false;
-      return !inQuestion;
-    })
+    .filter((line) => !/^\s*Q:/i.test(line))
     .join("\n");
 }
 
@@ -2878,7 +2864,6 @@ function andysWords(feedback: string, agentQuestions: readonly string[]): string
 function briefDraftInput(
   input: { notes?: string; feedback?: string | null },
   discovery: string | null,
-  agentQuestions: readonly string[],
 ): BriefDraftInput {
   const { notes, feedback } = BriefDraftTaskRequest.parse({
     notes: input.notes,
@@ -2887,6 +2872,6 @@ function briefDraftInput(
   return {
     notes,
     feedback: feedback ?? null,
-    fetchHosts: fetchHostsOf(notes, feedback && andysWords(feedback, agentQuestions), discovery),
+    fetchHosts: fetchHostsOf(notes, feedback && andysWords(feedback), discovery),
   };
 }
