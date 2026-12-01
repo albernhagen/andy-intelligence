@@ -5,10 +5,13 @@
 // table stays true after the branch is deleted. `--write` puts the table into the PR description
 // (between the markers below) with `gh`; `--base <branch>` picks the base (default: the PR's).
 //
-// The release-note check (`release-note-check.mjs`) parses the same table out of the PR
-// description, which is untrusted text: `parseTable` accepts only rows of the exact shape
+// `--ci <base-ref>` is the UI screenshots check's step (AI-417; before that, a rule of the
+// release-note check): on a PR's merge commit it prints the table to the job summary, built from
+// the diff itself, and warns when the description's table is missing or behind. It never fails.
+// The description is untrusted text: `parseTable` accepts only rows of the exact shape
 // `formatRow` writes, and nothing from it reaches a shell.
 import { execFileSync } from "node:child_process";
+import { appendFileSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 export const START = "<!-- before-after:start -->";
@@ -145,6 +148,55 @@ export function filesOfNameStatus(out) {
   return files;
 }
 
+const HOW_TO = "run `pnpm screenshots:table --write` after pushing";
+
+/**
+ * What the UI screenshots check says about a PR (AI-417). `files`: the PR's changed files
+ * (`{ path, status }`); `body`: the PR description (untrusted); `uiSrc`: the web app's source
+ * folder. Warnings only: a missing or stale table never fails the check.
+ * @returns {{ summary: string | null, warnings: string[] }}
+ */
+export function ciReport({ owner, repo, baseSha, headSha, files, body, uiSrc, isPrivate }) {
+  const images = files.filter((f) => isStoredImage(f.path));
+  if (images.length === 0) {
+    const src = `${uiSrc.replace(/\/+$/, "")}/`;
+    return {
+      summary: null,
+      warnings: files.some((f) => f.path.startsWith(src))
+        ? [
+            `Before and after: this PR changes ${src} but no stored screenshot. If a screen changed, update or add its screenshot.`,
+          ]
+        : [],
+    };
+  }
+  if (isPrivate) {
+    return {
+      summary: "Before and after: skipped, raw image URLs need a public repo.",
+      warnings: [],
+    };
+  }
+  const warnings = [];
+  // File names are the PR author's: only safe ones are printed or linked (`rowsFor`).
+  const unsafe = images.filter((f) => !SAFE_PATH.test(f.path)).length;
+  if (unsafe > 0) {
+    warnings.push(
+      `Before and after: ${unsafe} stored screenshot name(s) use characters outside A-Z a-z 0-9 . _ / - and are not shown; rename them.`,
+    );
+  }
+  const shown = rowsFor(files).filter((r) => r.status !== "removed");
+  const table = parseTable(body);
+  if (table === null) {
+    warnings.push(
+      `Before and after: ${images.length} stored screenshot(s) changed and the PR description has no table; ${HOW_TO}.`,
+    );
+  } else if (
+    shown.some((r) => !table.rows.some((t) => t.path === r.path && t.after.sha === headSha))
+  ) {
+    warnings.push(`Before and after: the PR description's table is behind the head; ${HOW_TO}.`);
+  }
+  return { summary: buildTable({ owner, repo, baseSha, headSha, files }), warnings };
+}
+
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
 const gh = (args, input) =>
   execFileSync("gh", args, { encoding: "utf8", ...(input === undefined ? {} : { input }) }).trim();
@@ -159,7 +211,40 @@ function baseBranch(argv) {
   }
 }
 
+/** `--ci <base-ref>`: HEAD is the PR's merge commit, so its second parent is the PR's head. */
+function ci(baseRef) {
+  const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
+  const [owner, repo] = String(process.env.GITHUB_REPOSITORY ?? "").split("/");
+  const baseSha = git("rev-parse", baseRef);
+  const { summary, warnings } = ciReport({
+    owner,
+    repo,
+    baseSha,
+    headSha: git("rev-parse", "HEAD^2"),
+    files: filesOfNameStatus(git("diff", "--name-status", "-M", baseSha, "HEAD")),
+    body: event.pull_request?.body,
+    uiSrc: process.env.UI_SRC || "apps/web/src",
+    isPrivate: event.repository?.private !== false,
+  });
+  for (const w of warnings) process.stdout.write(`::warning::${w}\n`);
+  const out = [summary, ...warnings].filter(Boolean).join("\n\n");
+  if (out && process.env.GITHUB_STEP_SUMMARY)
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${out}\n`);
+  if (!out) process.stdout.write("Before and after: no stored screenshot changed.\n");
+}
+
 function main(argv) {
+  const ciAt = argv.indexOf("--ci");
+  if (ciAt !== -1) {
+    // Never fails the check: a table that can't be built is a warning.
+    try {
+      ci(argv[ciAt + 1] || "HEAD^1");
+    } catch (err) {
+      const text = (err instanceof Error ? err.message : String(err)).replace(/[\r\n]+/g, " ");
+      process.stdout.write(`::warning::Before and after: not built (${text.slice(0, 200)})\n`);
+    }
+    return;
+  }
   const base = baseBranch(argv);
   const repo = repoOfRemote(git("remote", "get-url", "origin"));
   const headSha = git("rev-parse", "HEAD");

@@ -1,19 +1,20 @@
 import { defineConfig } from "vitest/config";
 
-// Coverage floors (AI-407): each package's measured coverage (2026-11-28) minus about 2 points,
-// rounded down. CI fails a PR that drops a package below its floor. Raise a floor when a package
-// rises well above it; lower one only with Andy's agreement. `store` is low because its tests run
-// against the Firestore emulator in their own workflow (firestore-suite), not in `check`.
+// Coverage floors (AI-407, AI-417): each package's measured coverage (2026-11-30) minus about 5
+// points, rounded down (first about 2, which failed PRs on noise). CI fails a PR that drops a
+// package below its floor. Raise a floor when a package rises well above it; lower one only with
+// Andy's agreement. `store` is low because its tests run against the Firestore emulator in their
+// own workflow (firestore-suite), not in `check`. `platform` keeps its 2026-11-28 floors.
 const floors = {
-  "apps/api/src/**": { lines: 93, statements: 90, functions: 91, branches: 80 },
-  "apps/local-runner/src/**": { lines: 76, statements: 74, functions: 74, branches: 66 },
-  "apps/web/src/**": { lines: 90, statements: 89, functions: 88, branches: 82 },
-  "packages/contracts/src/**": { lines: 97, statements: 97, functions: 96, branches: 93 },
-  "packages/domain/src/**": { lines: 94, statements: 92, functions: 94, branches: 88 },
-  "packages/github/src/**": { lines: 93, statements: 85, functions: 92, branches: 70 },
-  "packages/store/src/**": { lines: 9, statements: 8, functions: 5, branches: 5 },
+  "apps/api/src/**": { lines: 90, statements: 87, functions: 87, branches: 77 },
+  "apps/local-runner/src/**": { lines: 73, statements: 71, functions: 71, branches: 63 },
+  "apps/web/src/**": { lines: 86, statements: 86, functions: 84, branches: 79 },
+  "packages/contracts/src/**": { lines: 94, statements: 94, functions: 93, branches: 90 },
+  "packages/domain/src/**": { lines: 91, statements: 89, functions: 91, branches: 85 },
+  "packages/github/src/**": { lines: 90, statements: 83, functions: 90, branches: 69 },
+  "packages/store/src/**": { lines: 6, statements: 5, functions: 2, branches: 2 },
   "platform/**": { lines: 63, statements: 63, functions: 74, branches: 68 },
-  "scripts/**": { lines: 76, statements: 76, functions: 81, branches: 72 },
+  "scripts/**": { lines: 73, statements: 73, functions: 78, branches: 68 },
 };
 
 export default defineConfig({

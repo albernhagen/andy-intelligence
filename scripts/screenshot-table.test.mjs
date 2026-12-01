@@ -3,6 +3,7 @@ import {
   END,
   START,
   buildTable,
+  ciReport,
   filesOfNameStatus,
   isStoredImage,
   parseTable,
@@ -122,5 +123,74 @@ describe("helpers", () => {
       { path: "d.png", status: "removed" },
       { path: "e.png", status: "added" },
     ]);
+  });
+});
+
+describe("ciReport (AI-417)", () => {
+  const IMG = `${DIR}/board.png`;
+  const changed = [{ path: IMG, status: "modified" }];
+  const report = (files, body, extra = {}) =>
+    ciReport({
+      owner: "o",
+      repo: "r",
+      baseSha: BASE,
+      headSha: HEAD,
+      files,
+      body,
+      uiSrc: "apps/web/src",
+      isPrivate: false,
+      ...extra,
+    });
+
+  it("GivenAChangedImageAndNoTable_WhenReported_ThenTheTableIsBuiltAndAWarningSaysHow", () => {
+    const { summary, warnings } = report(changed, "What changed: x");
+    expect(summary).toBe(table(changed));
+    expect(warnings).toEqual([expect.stringContaining("pnpm screenshots:table --write")]);
+  });
+
+  it("GivenTheDescriptionCarriesTheHeadsTable_WhenReported_ThenNoWarning", () => {
+    expect(report(changed, table(changed)).warnings).toEqual([]);
+  });
+
+  it("GivenATableFromAnOlderCommit_WhenReported_ThenWarnsItIsBehind", () => {
+    const old = buildTable({
+      owner: "o",
+      repo: "r",
+      baseSha: BASE,
+      headSha: "c".repeat(40),
+      files: changed,
+    });
+    expect(report(changed, old).warnings).toEqual([expect.stringContaining("behind the head")]);
+  });
+
+  it("GivenOnlyARemovedImage_WhenReported_ThenATableWithoutItIsNotBehind", () => {
+    const removed = [{ path: IMG, status: "removed" }];
+    expect(report(removed, table(removed)).warnings).toEqual([]);
+  });
+
+  it("GivenWebSourceChangedAndNoImage_WhenReported_ThenWarnsOnly", () => {
+    const out = report([{ path: "apps/web/src/App.tsx", status: "modified" }], "");
+    expect(out).toEqual({ summary: null, warnings: [expect.stringContaining("apps/web/src/")] });
+  });
+
+  it("GivenNothingOfTheWebApp_WhenReported_ThenSilent", () => {
+    expect(report([{ path: "README.md", status: "modified" }], "")).toEqual({
+      summary: null,
+      warnings: [],
+    });
+  });
+
+  it("GivenAPrivateRepo_WhenReported_ThenSkippedWithANote", () => {
+    const out = report(changed, "", { isPrivate: true });
+    expect(out.warnings).toEqual([]);
+    expect(out.summary).toContain("public repo");
+  });
+
+  it("GivenAnUnsafeImageName_WhenReported_ThenCountedNeverPrinted", () => {
+    const bad = `${DIR}/a|b.png`;
+    const out = report([{ path: bad, status: "added" }], "");
+    expect(out.summary).toBeNull();
+    expect(out.warnings.join("\n")).not.toContain(bad);
+    expect(out.warnings[0]).toContain("1 stored screenshot name(s)");
   });
 });
