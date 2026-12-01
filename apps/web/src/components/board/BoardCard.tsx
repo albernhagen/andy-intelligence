@@ -14,6 +14,7 @@ import { scoreMarkers, startScore } from "@andy/domain";
 import { Badge } from "@/components/ui/badge";
 import { DRAG_PREVIEW_CLASS, MOVE_TRANSITION } from "@/components/DragPreview";
 import { QueryError } from "@/components/Status";
+import { formatCostShort, formatCostTotals } from "@/components/TicketCostLine";
 import { WorkerBadges } from "@/components/WorkerControls";
 import { plural, runLabel } from "@/lib/board";
 import { workerStatus } from "@/lib/needs-you";
@@ -103,7 +104,7 @@ type BodyProps = Pick<CardProps, "ticket" | "blockers" | "position" | "next" | "
 /** What a card shows, on the board and in its dragged copy. */
 function CardBody({ ticket: t, blockers, position, next, now }: BodyProps) {
   const Icon = t.type ? TYPE_ICONS[t.type] : CircleDashed;
-  const { openQuestions, run, pullRequest } = t.summary;
+  const { openQuestions, run, pullRequest, cost } = t.summary;
   return (
     <>
       <span className="flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
@@ -145,6 +146,15 @@ function CardBody({ ticket: t, blockers, position, next, now }: BodyProps) {
         type={t.type}
         sentBack={t.upNextRank === null ? t.sentBackReason : null}
       />
+      {cost && (
+        <span
+          className="text-xs text-muted-foreground tabular-nums"
+          title={formatCostTotals(cost)}
+          data-card-cost
+        >
+          {formatCostShort(cost)}
+        </span>
+      )}
     </>
   );
 }

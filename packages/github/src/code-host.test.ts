@@ -383,6 +383,28 @@ describe("GitHubCodeHost", () => {
       expect(await gh.listFiles("albernhagen/andy-intelligence", "missing", "main")).toBeNull();
     });
 
+    it("GivenATree_WhenListed_ThenFilePathsSortedAndAMissingRefNull", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/git/trees/main`]: () =>
+          json(200, {
+            truncated: true,
+            tree: [
+              { type: "blob", path: "src/b.ts" },
+              { type: "tree", path: "src" },
+              { type: "blob", path: "README.md" },
+            ],
+          }),
+        [`GET ${R}/git/trees/gone`]: () => json(404, { message: "Not Found" }),
+      });
+      const gh = host(fetch);
+      expect(await gh.listTree("albernhagen/andy-intelligence", "main")).toEqual({
+        paths: ["README.md", "src/b.ts"],
+        truncated: true,
+      });
+      expect(await gh.listTree("albernhagen/andy-intelligence", "gone")).toBeNull();
+    });
+
     it("GivenAMerge_WhenCalled_ThenItSquashesPinnedToTheHeadSha", async () => {
       const put = vi.fn((_init?: RequestInit) => json(200, { merged: true, sha: SHA }));
       const fetch = fakeGitHub({ ...installed, [`PUT ${R}/pulls/5/merge`]: put });

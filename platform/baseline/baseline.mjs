@@ -53,6 +53,7 @@ import {
   seedsToWrite,
 } from "./files.mjs";
 import { heldToAdd } from "./plan.mjs";
+import { fitPrettier } from "./prettier.mjs";
 import {
   createPr,
   ensureAgentEnvironment,
@@ -273,6 +274,9 @@ function filesCommand(repo, ref, kindFlag, environments = "prod-only") {
   const empty =
     run("git", ["-C", dir, "rev-parse", "--verify", "HEAD"], { allowFail: true, env }).status !== 0;
   const starter = !existsSync(path.join(dir, "package.json"));
+  // What the repo already had, so Prettier's fit (AI-424) can tell its files from the baseline's.
+  const tracked = run("git", ["-C", dir, "ls-files", "-z"], { env }).stdout;
+  const preexisting = new Set(tracked.split("\0").filter(Boolean));
   // Commit as the identity where this runs (e.g. a noreply address set in the folder), not the
   // clone's default: GitHub rejects pushes that would publish a private email.
   for (const [key, value] of Object.entries(gitIdentity()))
@@ -302,6 +306,21 @@ function filesCommand(repo, ref, kindFlag, environments = "prod-only") {
   // Creates pnpm-lock.yaml for a starter repo (CI installs with --frozen-lockfile) and installs hooks.
   if (existsSync(path.join(dir, "package.json")))
     run("pnpm", ["install"], { cwd: dir, stdio: "inherit", env });
+  // A starter brings `prettier --check .`; keep it off code the repo already had (AI-424).
+  if (starter && !empty) {
+    const written = new Set(
+      [...rendered.managed, ...rendered.lines, ...rendered.seed, ...rendered.starter].map(
+        (f) => f.path,
+      ),
+    );
+    const fit = fitPrettier(dir, {
+      preexisting,
+      written,
+      run: (c, a, o) => run(c, a, { ...o, env }),
+    });
+    for (const n of fit) console.log(`${repo}: ${n.slice(2)}`);
+    notes.push(...fit);
+  }
 
   run("git", ["-C", dir, "add", "-A"], { env });
   if (

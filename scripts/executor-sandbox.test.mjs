@@ -19,6 +19,7 @@ import {
   gitTampering,
   verifyCheck,
   verifyChecks,
+  runnerActionsDir,
 } from "./executor-sandbox.mjs";
 
 const COMMAND = "git update-index -q --refresh && env | cut -d= -f1 > .executor-sandbox-check";
@@ -216,6 +217,37 @@ describe("git tampering", () => {
     expect(gitTampering(r)).toEqual(["config", "hooks"]);
   });
 
+  it("GivenClaudeCodesEmptyPinDirsAndAnEmptyAlternatesPlaceholder_WhenChecked_ThenNothingIsReported", () => {
+    // Claude Code 2.1.329's sandbox (AI-437, run 46574823604).
+    const r = repo();
+    mkdirSync(join(r.live, "info", ".claude-sandbox-noreplace"));
+    mkdirSync(join(r.live, "objects", "info", ".claude-sandbox-noreplace"));
+    writeFileSync(join(r.live, "objects", "info", "alternates"), "");
+    expect(gitTampering(r)).toEqual([]);
+  });
+
+  it("GivenAPinDirWithContentsOrAPinSymlink_WhenChecked_ThenItsDirectoryIsReported", () => {
+    const r = repo();
+    mkdirSync(join(r.live, "info", ".claude-sandbox-noreplace"));
+    writeFileSync(join(r.live, "info", ".claude-sandbox-noreplace", "x"), "y");
+    symlinkSync("/tmp", join(r.live, "hooks", ".claude-sandbox-noreplace"));
+    expect(describeTampering(r)).toEqual([
+      "hooks (.claude-sandbox-noreplace)",
+      "info (.claude-sandbox-noreplace)",
+    ]);
+  });
+
+  it("GivenANonEmptyOrSymlinkedPlaceholderOrAnEmptiedFile_WhenChecked_ThenItIsReported", () => {
+    const r = repo();
+    writeFileSync(join(r.pristine, "commondir"), ".\n");
+    writeFileSync(join(r.live, "commondir"), "");
+    writeFileSync(join(r.live, "objects", "info", "alternates"), "/tmp/agent/objects\n");
+    expect(gitTampering(r)).toEqual(["commondir", "objects/info/alternates"]);
+    const s = repo();
+    symlinkSync("/dev/null", join(s.live, "objects", "info", "alternates"));
+    expect(gitTampering(s)).toEqual(["objects/info/alternates"]);
+  });
+
   it("GivenGitReplacedByASymlink_WhenChecked_ThenGitItselfIsReported", () => {
     const r = repo();
     const live = join(r.root, "link");
@@ -259,6 +291,55 @@ describe("git tampering with claude-code-action's own writes", () => {
     const c = checkout();
     actionWrites(c.git);
     expect(gitTampering(c)).toEqual([]);
+  });
+
+  // The action's form when `allowed_bots` is set (v1.0.284, AI-437): a helper, no token in the URL.
+  const helper =
+    "!'/home/runner/work/_actions/anthropics/claude-code-action/c84e279f859e2591391e95bd309286eb111c345f/.git-credential-gh-token'";
+  const helperWrites = (git) => {
+    git("config", "user.name", "claude[bot]");
+    git("config", "user.email", "41898282+claude[bot]@users.noreply.github.com");
+    git("remote", "set-url", "origin", "https://x-access-token@github.com/o/r.git");
+    git("config", "credential.https://github.com.helper", helper);
+    appendFileSync(join(git.dir, "info", "exclude"), "/.claude-pr/\n");
+  };
+
+  const actionsDir = runnerActionsDir({ RUNNER_WORKSPACE: "/home/runner/work/r" });
+
+  it("GivenTheActionsCredentialHelperForm_WhenChecked_ThenNothingIsReported", () => {
+    const c = checkout();
+    helperWrites(c.git);
+    expect(gitTampering({ ...c, actionsDir })).toEqual([]);
+  });
+
+  it("GivenTheActionsHelperFormButNoRunnerActionsDir_WhenChecked_ThenConfigIsReported", () => {
+    const c = checkout();
+    helperWrites(c.git);
+    expect(gitTampering(c)).toEqual(["config"]);
+    expect(runnerActionsDir({})).toBeNull();
+  });
+
+  it("GivenAHelperThatIsNotTheActionsOwn_WhenChecked_ThenConfigIsReported", () => {
+    for (const [key, value] of [
+      ["credential.https://github.com.helper", "!/tmp/agent/steal"],
+      ["credential.https://github.com.helper", "!'/tmp/agent/.git-credential-gh-token'"],
+      // The action's directory shape somewhere the agent can write.
+      [
+        "credential.https://github.com.helper",
+        helper.replace("/home/runner/work/_actions", "/tmp/agent/_actions"),
+      ],
+      [
+        "credential.https://github.com.helper",
+        helper.replace("/home/runner/work/_actions", "/home/runner/work/_actions/../x/_actions"),
+      ],
+      ["credential.https://evil.example.helper", helper],
+      ["credential.helper", helper],
+    ]) {
+      const c = checkout();
+      helperWrites(c.git);
+      c.git("config", "--add", key, value);
+      expect(gitTampering({ ...c, actionsDir })).toEqual(["config"]);
+    }
   });
 
   it("GivenACredentialHelperOrFsmonitorBesideTheActionsWrites_WhenChecked_ThenConfigIsReported", () => {

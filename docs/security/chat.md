@@ -1,12 +1,13 @@
 # Threat model: Claude chat (interactive steps)
 
-Chat turns with Claude from the control plane (AI-423, ADR-0171). Risk: [R-AI-423](risks/R-AI-423.md). PRs that change this area update this file. Built: the `ChatModel` port (`packages/contracts/src/ports/chat-model.ts`), the Claude API adapter (`apps/api/src/claude-chat.ts`), the spend-gated `ChatService` (`apps/api/src/chat-service.ts`). Callers: the brief chat (AI-421, ADR-0174; risk [R-AI-421](risks/R-AI-421.md)), `apps/api/src/brief-chat-service.ts`; the plan chat (AI-432, ADR-0179; risk [R-AI-432](risks/R-AI-432.md)), `apps/api/src/plan-chat-service.ts`; the ideate chat (AI-433, ADR-0180; risk [R-AI-433](risks/R-AI-433.md)), `apps/api/src/ideate-chat-service.ts`; the milestone interview (AI-434, ADR-0181; risk [R-AI-434](risks/R-AI-434.md)), `apps/api/src/milestone-interview-service.ts`. All run their turn through `apps/api/src/stored-chat.ts`. The plan chat, the ideate chat and the milestone interview: [`chat-steps.md`](chat-steps.md).
+Chat turns with Claude from the control plane (AI-423, ADR-0171). Risk: [R-AI-423](risks/R-AI-423.md). PRs that change this area update this file. Built: the `ChatModel` port (`packages/contracts/src/ports/chat-model.ts`), the Claude API adapter (`apps/api/src/claude-chat.ts`), the spend-gated `ChatService` (`apps/api/src/chat-service.ts`). Callers: the brief chat (AI-421, ADR-0174; risk [R-AI-421](risks/R-AI-421.md)), `apps/api/src/brief-chat-service.ts`; the plan chat (AI-432, ADR-0179; risk [R-AI-432](risks/R-AI-432.md)), `apps/api/src/plan-chat-service.ts`; the ideate chat (AI-433, ADR-0180; risk [R-AI-433](risks/R-AI-433.md)), `apps/api/src/ideate-chat-service.ts`; the milestone interview (AI-434, ADR-0181; risk [R-AI-434](risks/R-AI-434.md)), `apps/api/src/milestone-interview-service.ts`; the refine chat (AI-436, ADR-0187; risk [R-AI-436](risks/R-AI-436.md)), `apps/api/src/refine-chat-service.ts`. All run their turn through `apps/api/src/stored-chat.ts`. The plan chat, the ideate chat, the milestone interview and the refine chat: [`chat-steps.md`](chat-steps.md).
 
 ## Credentials
 
-| What           | Grants                                               | Where                                                                                           |
-| -------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| Claude API key | Spend up to the Anthropic workspace limit, any model | Secret Manager `claude-api-key`; runtime SA `secretAccessor` on that secret only; read per turn |
+| What                               | Grants                                                  | Where                                                                                                             |
+| ---------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Claude API key                     | Spend up to the Anthropic workspace limit, any model    | Secret Manager `claude-api-key`; runtime SA `secretAccessor` on that secret only; read per turn                   |
+| Claude subscription token (AI-461) | Model calls on Andy's plan, within its limits; no spend | Secret Manager `claude-subscription-token`; same grant and read; handed only to the Claude Code CLI's environment |
 
 Never in the repo, a request, a log, a prompt or the UI. Missing or blank: the turn is `off`, nothing is sent. Unreadable: `error` (fail closed).
 
@@ -18,6 +19,10 @@ Never in the repo, a request, a log, a prompt or the UI. Missing or blank: the t
 - **Spend:** every turn is a run reserved in the ledger before the call; output cap and fetches are sized to the reservation; usage settles it; unknown usage keeps it in full, and a failure that proves nothing was billed (nothing sent, a 4xx rejection other than 408/409 before any output) releases it. No price (any model outside `CLAUDE_API_PRICES`) refuses the turn.
 - **Untrusted output:** reply text and fetched pages are data. Only text, fetch URLs and usage leave the adapter. Logs carry model, status, stop reason and usage only: never the key, messages, reply or error bodies (tested).
 
+## Subscription route (AI-461)
+
+Opt-in: the Claude Code CLI with no tools, falling back to this API route. Its own file: [`chat-subscription.md`](chat-subscription.md).
+
 ## Brief chat (AI-421)
 
 - **Entry points:** `GET`, `POST` (server-sent events) and `DELETE /api/projects/:id/brief/chat`; MCP `brief_chat`, `brief_chat_reset`. Owner only (`submit_brief`), behind the allow-list. Body ≤ 60,000 characters.
@@ -25,5 +30,5 @@ Never in the repo, a request, a log, a prompt or the UI. Missing or blank: the t
 - **Output tool:** `propose_draft` is never run; its input is untrusted, checked with the draft-brief schema, and stored as the project's draft. A failing input keeps the old draft.
 - **Stored:** the conversation on the project, capped (20 messages from Andy, 200,000 characters, $5), cleared when the brief PR opens. Replies are shown as text (escaped; only http(s) links become links).
 - **Errors:** a refusal known before the call is plain HTTP (409); once the stream is open, only our own error messages are sent; anything else is logged and sent as "the chat turn broke".
-- **Request time:** Cloud Run's request timeout is 240 s (was 60 s) so a 180 s turn can finish. The app ends every request at 60 s (504), except an MCP chat call that sends a message (`brief_chat`, `plan_chat`, `ideate_chat`, `milestone_interview`): 200 s after auth and the body limit. A streamed turn answers at once; its stream ends at the turn's 180 s deadline. A timed-out handler isn't cancelled, only its response.
+- **Request time:** Cloud Run's request timeout is 240 s (was 60 s) so a 180 s turn can finish. The app ends every request at 60 s (504), except an MCP chat call that sends a message (`brief_chat`, `plan_chat`, `ideate_chat`, `milestone_interview`, `refine_chat`): 200 s after auth and the body limit. A streamed turn answers at once; its stream ends at the turn's 180 s deadline. A timed-out handler isn't cancelled, only its response.
 - **Late writes:** each stored conversation has a random `rev`; a turn writes only while it is unchanged, so a reply after a start-over or a proposed brief is dropped (check then write, not a transaction).

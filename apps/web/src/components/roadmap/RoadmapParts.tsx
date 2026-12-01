@@ -2,6 +2,12 @@ import { Link } from "@tanstack/react-router";
 import { MilestoneStatus } from "@andy/contracts";
 import { MILESTONE_STATUS } from "@/components/MilestoneControls";
 import { QueryError } from "@/components/Status";
+import {
+  formatCostShort,
+  formatCostTotals,
+  formatRemaining,
+  formatRemainingShort,
+} from "@/components/TicketCostLine";
 import { Badge } from "@/components/ui/badge";
 import { Segmented } from "@/components/ui/segmented";
 import { useSetMilestoneStatus } from "@/lib/queries";
@@ -24,8 +30,47 @@ export function MilestoneSummary({ milestone: m }: { milestone: Milestone }) {
       </span>
       {m.done && <Badge variant={status.variant}>{status.label}</Badge>}
       <Progress done={m.progress.done} total={m.progress.total} />
+      <CostChip cost={m.cost} />
+      <RemainingChip estimate={m.estimate} />
       {!m.done && <CountChips counts={m.counts} />}
     </>
+  );
+}
+
+/**
+ * What a milestone's or an epic's tickets have cost so far (AI-456), in short: paid dollars and
+ * the subscription estimate; the full line with tokens is its tooltip. Nothing until an agent
+ * task has finished.
+ */
+export function CostChip({ cost }: { cost: Milestone["cost"] }) {
+  if (cost.completedRuns === 0) return null;
+  return (
+    <span
+      data-cost
+      className="text-xs whitespace-nowrap text-muted-foreground tabular-nums"
+      title={formatCostTotals(cost, cost.partial)}
+    >
+      {formatCostShort(cost)}
+      {cost.partial && ", partial"}
+    </span>
+  );
+}
+
+/**
+ * What a milestone's or an epic's unfinished tickets are likely to cost still (AI-457), from
+ * finished tickets of the same size. Nothing when none could be estimated.
+ */
+export function RemainingChip({ estimate }: { estimate: Milestone["estimate"] }) {
+  const short = formatRemainingShort(estimate);
+  if (!short) return null;
+  return (
+    <span
+      data-remaining
+      className="text-xs whitespace-nowrap text-muted-foreground tabular-nums"
+      title={`${formatRemaining(estimate)}. An estimate at API prices, from finished tickets of the same size.`}
+    >
+      {short}
+    </span>
   );
 }
 
@@ -107,6 +152,8 @@ export function EpicSummary({
         </span>
       )}
       <Progress done={e.progress.done} total={e.progress.total} />
+      <CostChip cost={e.cost} />
+      <RemainingChip estimate={e.estimate} />
       {e.state !== "done" && <CountChips counts={e.counts} />}
     </>
   );

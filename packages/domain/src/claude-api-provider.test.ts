@@ -14,7 +14,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { effectiveRouting, resolveRoute } from "./route-resolver";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { HELPER_CALL_BUDGET_MICRO_USD, HELPER_CALLS, PROVIDER_BILLING, RunService } from "./runs";
+import { PROVIDER_BILLING } from "./provider-billing";
+import { HELPER_CALL_BUDGET_MICRO_USD, HELPER_CALLS, RunService } from "./runs";
 import { SpendGate, type SpendPrices } from "./spend-gate";
 import { WorkflowExecutor } from "./test-executor";
 

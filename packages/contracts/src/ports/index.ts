@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CostTotals } from "../entities/cost";
 import {
   Assumption,
   EpicOutcome,
@@ -67,6 +68,7 @@ import {
   projectPlanChatPatch,
   projectIdeateChatPatch,
   projectMilestoneInterviewPatch,
+  projectRefineChatPatch,
   projectOnboardingPatch,
 } from "../entities";
 
@@ -215,6 +217,13 @@ export const TicketSummary = z.object({
   pullRequest: PullRequestLink.nullable(),
   /** Resolved at read time (ADR-0082). */
   worker: Worker,
+  /**
+   * The ticket's stored cost totals over its finished agent tasks (AI-456, ADR-0183); null or
+   * absent: none finished, or not read.
+   */
+  cost: CostTotals.nullable().optional(),
+  /** True when the ticket's totals could not be read, so `cost` may be missing some (AI-456). */
+  costMissing: z.boolean().optional(),
 });
 export type TicketSummary = z.infer<typeof TicketSummary>;
 
@@ -262,6 +271,7 @@ export const ProjectPatch = z.strictObject({
   ...projectPlanChatPatch,
   ...projectIdeateChatPatch,
   ...projectMilestoneInterviewPatch,
+  ...projectRefineChatPatch,
   ...projectOnboardingPatch,
   defaultWorker: Worker.optional(),
   executor: ExecutorKind.optional(),
@@ -773,6 +783,11 @@ export interface CodeHost {
    * the folder doesn't exist (AI-142).
    */
   listFiles(fullName: string, dir: string, ref: string): Promise<string[] | null>;
+  /**
+   * Paths of every file at `ref`, in every folder, sorted (AI-436: the refine chat's file list);
+   * `truncated` when the host cut the list. Null when the repo or the ref doesn't exist.
+   */
+  listTree(fullName: string, ref: string): Promise<{ paths: string[]; truncated: boolean } | null>;
   /**
    * Squash-merges with the App's identity, only if the head is still `expectedHeadSha`. Throws
    * when the host refuses (conflict, branch rules, a moved head). Resolves to the squash

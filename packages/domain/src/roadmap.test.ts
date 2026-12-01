@@ -538,3 +538,130 @@ describe("a milestone's next step (AI-453)", () => {
     expect((await reader.project("ai")).milestones[0]!.nextStep).toBeNull();
   });
 });
+
+describe("roadmap cost (AI-456)", () => {
+  const ms = (id: string, order: number): Milestone => ({
+    id,
+    projectId: "ai",
+    name: id.toUpperCase(),
+    outcome: `${id} works`,
+    order,
+    status: "approved",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    updatedAt: "2026-12-01T00:00:00.000Z",
+  });
+  const cost = (paidCostUsd: number, subscriptionCostUsd: number, unknownRuns = 0) => ({
+    paidCostUsd,
+    subscriptionCostUsd,
+    tokensIn: 1000,
+    tokensOut: 100,
+    completedRuns: 1 + unknownRuns,
+    unknownRuns,
+  });
+
+  it("GivenTicketsWithStoredTotals_WhenBuilt_ThenEachEpicAndMilestoneSumsThem_CancelledLeftOut", () => {
+    const tickets = [
+      epic(1, { milestoneId: "m1" }),
+      epic(2, { milestoneId: "m1" }),
+      epic(3, { parentId: "ai-t1" }),
+      under(1, 10, { stage: "done", summary: { cost: cost(0.5, 1) } }),
+      under(1, 11, { stage: "cancelled", summary: { cost: cost(9, 9) } }),
+      under(3, 30, { summary: { cost: cost(0, 2, 1) } }),
+      under(2, 20, { summary: { cost: cost(0.25, 0) } }),
+      under(2, 21, { summary: { cost: null } }),
+    ];
+
+    const roadmap = buildRoadmap(PROJECT, tickets, [ms("m1", 1)]);
+
+    // The child epic's ticket counts in its parent, as progress does.
+    expect(roadmap.epics[0]!.cost).toEqual({
+      paidCostUsd: 0.5,
+      subscriptionCostUsd: 3,
+      tokensIn: 2000,
+      tokensOut: 200,
+      completedRuns: 3,
+      unknownRuns: 1,
+      partial: false,
+    });
+    expect(roadmap.epics[0]!.children[0]!.cost).toMatchObject({ subscriptionCostUsd: 2 });
+    expect(roadmap.milestones[0]!.cost).toEqual({
+      paidCostUsd: 0.75,
+      subscriptionCostUsd: 3,
+      tokensIn: 3000,
+      tokensOut: 300,
+      completedRuns: 4,
+      unknownRuns: 1,
+      partial: false,
+    });
+  });
+
+  it("GivenATicketWhoseTotalsWereNotRead_WhenBuilt_ThenItsEpicAndMilestoneSayPartial", () => {
+    const tickets = [
+      epic(1, { milestoneId: "m1" }),
+      epic(2, { milestoneId: "m1" }),
+      under(1, 10, { summary: { cost: null, costMissing: true } }),
+      under(2, 20, { summary: { cost: cost(1, 0) } }),
+    ];
+
+    const roadmap = buildRoadmap(PROJECT, tickets, [ms("m1", 1)]);
+
+    expect(roadmap.epics.map((e) => e.cost.partial)).toEqual([true, false]);
+    expect(roadmap.milestones[0]!.cost).toMatchObject({ paidCostUsd: 1, partial: true });
+  });
+
+  it("GivenNoCostOnTheBoardRead_WhenBuilt_ThenCostIsZeroAndNotPartial", () => {
+    const roadmap = buildRoadmap(PROJECT, [epic(1), under(1, 10)]);
+
+    expect(roadmap.epics[0]!.cost).toMatchObject({ completedRuns: 0, partial: false });
+  });
+});
+
+describe("roadmap estimates (AI-457)", () => {
+  const model = {
+    S: null,
+    M: { lowUsd: 2, highUsd: 4, samples: 5, from: "project" as const },
+    L: null,
+  };
+  const ms: Milestone = {
+    id: "m1",
+    projectId: "ai",
+    name: "M1",
+    outcome: "m1 works",
+    order: 1,
+    status: "approved",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    updatedAt: "2026-12-01T00:00:00.000Z",
+  };
+  const tickets = [
+    epic(1, { milestoneId: "m1" }),
+    epic(2, { milestoneId: "m1" }),
+    under(1, 10, { size: "M" }),
+    under(1, 11, { size: "M", stage: "done" }),
+    under(1, 12),
+    under(2, 20, { size: "M" }),
+  ];
+
+  it("GivenASizeRange_WhenBuilt_ThenEachEpicAndMilestoneSaysWhatIsLeft_AndTheRangesComeBack", () => {
+    const roadmap = buildRoadmap(PROJECT, tickets, [ms], null, model);
+
+    expect(roadmap.estimates).toEqual(model);
+    expect(roadmap.epics[0]!.estimate).toEqual({
+      remainingLowUsd: 2,
+      remainingHighUsd: 4,
+      estimatedTickets: 1,
+      unestimatedTickets: 1,
+    });
+    expect(roadmap.milestones[0]!.estimate).toEqual({
+      remainingLowUsd: 4,
+      remainingHighUsd: 8,
+      estimatedTickets: 2,
+      unestimatedTickets: 1,
+    });
+  });
+
+  it("GivenNoRanges_WhenBuilt_ThenNothingIsEstimated", () => {
+    const roadmap = buildRoadmap(PROJECT, tickets, [ms]);
+
+    expect(roadmap.epics[0]!.estimate).toMatchObject({ estimatedTickets: 0, remainingHighUsd: 0 });
+  });
+});

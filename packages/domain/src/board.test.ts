@@ -1,11 +1,13 @@
 import {
   InMemoryRunStore,
+  InMemoryTicketCostStore,
   InMemoryWorkTracker,
   type BoardTicket,
   type Stage,
 } from "@andy/contracts";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BoardReader, MAX_PR_LOOKUPS, boardLanes, showsVerifyingLane } from "./board";
+import { TicketCosts, recordCostsOnRunEnd } from "./ticket-costs";
 
 const NOW = new Date("2026-11-05T12:00:00.000Z");
 const route = { harness: "claude-code", provider: "claude-sub", model: "sonnet" } as const;
@@ -174,5 +176,83 @@ describe("boardLanes (AI-296)", () => {
 
   it("GivenAStage_WhenGrouped_ThenOnlyThatLane", () => {
     expect(boardLanes(tickets, { stage: "ready" }).map((l) => l.stage)).toEqual(["ready"]);
+  });
+});
+
+describe("BoardReader cost (AI-456)", () => {
+  const usage = {
+    inputTokens: 100,
+    outputTokens: 10,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    turns: 1,
+    wallMs: 1000,
+  };
+
+  async function setup() {
+    const tracker = new InMemoryWorkTracker(() => NOW);
+    const raw = new InMemoryRunStore(() => NOW);
+    const costs = new TicketCosts(new InMemoryTicketCostStore(() => NOW), raw, () => NOW);
+    const runs = recordCostsOnRunEnd(raw, costs, () => NOW);
+    await tracker.createProject({ name: "AI", key: "AI" });
+    const finish = async (ticketId: string, provider: "claude-sub" | "claude-api", usd: number) => {
+      const run = await runs.create({
+        projectId: "ai",
+        ticketId,
+        step: "refine",
+        route: { ...route, provider },
+        tier: null,
+      });
+      await runs.update(
+        run.id,
+        { status: "succeeded", endedAt: NOW.toISOString(), costUsd: usd, usage },
+        ["queued"],
+      );
+    };
+    return { tracker, runs, costs, finish };
+  }
+
+  it("GivenFinishedAgentTasks_WhenRead_ThenTheCardCarriesItsStoredTotals", async () => {
+    const { tracker, runs, costs, finish } = await setup();
+    const costed = await tracker.createTicket("ai", { title: "Costed" }, "andy");
+    const quiet = await tracker.createTicket("ai", { title: "Quiet" }, "andy");
+    await finish(costed.id, "claude-sub", 1.5);
+    await finish(costed.id, "claude-api", 0.25);
+
+    const cards = await new BoardReader(tracker, runs, null, null, costs).tickets("ai");
+    const of = (id: string) => cards.find((c) => c.id === id)!.summary;
+
+    expect(of(costed.id).cost).toEqual({
+      paidCostUsd: 0.25,
+      subscriptionCostUsd: 1.5,
+      tokensIn: 200,
+      tokensOut: 20,
+      completedRuns: 2,
+      unknownRuns: 0,
+    });
+    expect(of(costed.id).costMissing).toBe(false);
+    expect(of(quiet.id)).toMatchObject({ cost: null, costMissing: false });
+  });
+
+  it("GivenAnEpic_WhenRead_ThenItCarriesNoCostOfItsOwn", async () => {
+    const { tracker, runs, costs } = await setup();
+    await tracker.createTicket("ai", { title: "Epic", type: "epic" }, "andy");
+
+    const [epic] = await new BoardReader(tracker, runs, null, null, costs).tickets("ai");
+
+    expect(epic!.summary).not.toHaveProperty("cost");
+  });
+
+  it("GivenTheCostReadFails_WhenRead_ThenTheBoardStillLoadsAndSaysCostIsMissing", async () => {
+    const { tracker, runs } = await setup();
+    await tracker.createTicket("ai", { title: "Card" }, "andy");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const failing = { forTickets: () => Promise.reject(new Error("unavailable")) };
+
+    const [card] = await new BoardReader(tracker, runs, null, null, failing).tickets("ai");
+
+    expect(card!.summary).toMatchObject({ cost: null, costMissing: true });
+    expect(log).toHaveBeenCalledOnce();
+    log.mockRestore();
   });
 });

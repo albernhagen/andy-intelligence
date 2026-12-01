@@ -1,12 +1,14 @@
 import {
   ACTIVE_RUN_STATUSES,
   type BillingType,
+  type CostTotals,
   type QuotaDelta,
   type QuotaReading,
   type Run,
   type RunUsage,
   type TicketCost,
 } from "@andy/contracts";
+import { PROVIDER_BILLING } from "./provider-billing";
 import { quotaFreshness } from "./quota";
 
 /**
@@ -62,7 +64,7 @@ export const COST_RATES: Readonly<Record<string, Rate>> = {
 };
 
 const USD_DECIMALS = 1_000_000;
-const roundUsd = (usd: number) => Math.round(usd * USD_DECIMALS) / USD_DECIMALS;
+export const roundUsd = (usd: number) => Math.round(usd * USD_DECIMALS) / USD_DECIMALS;
 const roundPct = (pct: number) => Math.round(pct * 10) / 10;
 
 /** What the usage would cost at API prices; null for a model not in the table. */
@@ -127,21 +129,69 @@ export function quotaDelta(before: QuotaReading[], after: QuotaReading[]): Quota
 const addPct = (total: number | null, delta: number | null | undefined) =>
   delta === null || delta === undefined ? total : roundPct((total ?? 0) + delta);
 
-/** Totals over the ticket's finished runs; a run with no cost counts as unknown, not as $0. */
+/** What `costTotals` reads of an agent task. */
+export type CostedRun = Pick<Run, "status" | "route" | "costUsd" | "usage">;
+
+/**
+ * Totals over the finished runs (AI-455); a run with no cost counts as unknown, not as $0. A
+ * run on a pay-per-use provider is paid, whether its cost was reported or worked out from its
+ * usage; any other is a subscription run, priced at API rates.
+ */
+export function costTotals(runs: readonly CostedRun[]): CostTotals {
+  const done = runs.filter((r) => !ACTIVE_RUN_STATUSES.includes(r.status));
+  let paid = 0;
+  let subscription = 0;
+  let tokensIn = 0;
+  let tokensOut = 0;
+  for (const run of done) {
+    if (PROVIDER_BILLING[run.route.provider] === "pay_per_use") paid += run.costUsd ?? 0;
+    else subscription += run.costUsd ?? 0;
+    if (run.usage) {
+      const u = run.usage;
+      tokensIn += u.inputTokens + u.cacheReadTokens + u.cacheWriteTokens;
+      tokensOut += u.outputTokens;
+    }
+  }
+  return {
+    paidCostUsd: roundUsd(paid),
+    subscriptionCostUsd: roundUsd(subscription),
+    tokensIn,
+    tokensOut,
+    completedRuns: done.length,
+    unknownRuns: done.filter((r) => r.costUsd === null).length,
+  };
+}
+
+/** The sum of several totals, e.g. an epic's tickets. */
+export function sumCostTotals(all: readonly CostTotals[]): CostTotals {
+  const sum = (pick: (t: CostTotals) => number) => all.reduce((n, t) => n + pick(t), 0);
+  return {
+    paidCostUsd: roundUsd(sum((t) => t.paidCostUsd)),
+    subscriptionCostUsd: roundUsd(sum((t) => t.subscriptionCostUsd)),
+    tokensIn: sum((t) => t.tokensIn),
+    tokensOut: sum((t) => t.tokensOut),
+    completedRuns: sum((t) => t.completedRuns),
+    unknownRuns: sum((t) => t.unknownRuns),
+  };
+}
+
+/** Paid plus subscription: the one figure older readers show. */
+export const totalCostUsd = (t: Pick<CostTotals, "paidCostUsd" | "subscriptionCostUsd">) =>
+  roundUsd(t.paidCostUsd + t.subscriptionCostUsd);
+
+/** A ticket's totals with the quota its finished runs used. */
 export function ticketCost(runs: readonly Run[]): TicketCost {
   const done = runs.filter((r) => !ACTIVE_RUN_STATUSES.includes(r.status));
-  let usd = 0;
   let fiveHour: number | null = null;
   let weekly: number | null = null;
   for (const run of done) {
-    usd += run.costUsd ?? 0;
     fiveHour = addPct(fiveHour, run.quotaDelta?.["5h"]);
     weekly = addPct(weekly, run.quotaDelta?.weekly);
   }
+  const totals = costTotals(done);
   return {
-    estimatedCostUsd: roundUsd(usd),
+    ...totals,
+    estimatedCostUsd: totalCostUsd(totals),
     quotaDelta: { "5h": fiveHour, weekly },
-    completedRuns: done.length,
-    unknownRuns: done.filter((r) => r.costUsd === null).length,
   };
 }

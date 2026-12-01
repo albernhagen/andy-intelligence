@@ -57,6 +57,20 @@ describe("routingChanges", () => {
     ]);
   });
 
+  it("GivenTheSubscriptionChatSwitch_WhenChanged_ThenItReadsOnOrOffAndUnsetIsOff", () => {
+    const on = base();
+    on.providers["claude-sub"] = { ...on.providers["claude-sub"], chat: true };
+    expect(routingChanges(base(), on)).toEqual([
+      { part: "provider:claude-sub", summary: "Claude subscription: interactive chat on" },
+    ]);
+    const off = base();
+    off.providers["claude-sub"] = { ...off.providers["claude-sub"], chat: false };
+    expect(routingChanges(on, off)).toEqual([
+      { part: "provider:claude-sub", summary: "Claude subscription: interactive chat off" },
+    ]);
+    expect(routingChanges(base(), off)).toEqual([]);
+  });
+
   it("GivenOnlyAHarnessOrProvider_WhenChanged_ThenTheSummaryNamesThatFieldNotTheModel", () => {
     const draft = base();
     draft.tiers.fast = [{ ...draft.tiers.fast[0]!, harness: "opencode" }];

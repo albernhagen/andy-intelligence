@@ -7,14 +7,15 @@ Always loaded (`CLAUDE.md` is a symlink to this file). Full operating rules: [`d
 1. Read `docs/build-log.md` (pending decisions, blockers) and your ticket in project `AI` (MCP `status`, ADR-0047); work on exactly one ticket, on a branch `m<N>.<n>/<short-name>` cut from the latest `main`. No stacked PRs: if a blocker hasn't merged, the ticket isn't ready.
 2. Stop and ask before anything that costs money, touches cloud resources, IAM, secrets, external accounts, or `main` (a coordinator merges only through MCP `merge_pr`, by the project's merge mode; Andy keeps the kept kinds: ADR-0124), or deviates from ARCHITECTURE.md.
 3. The repo is public: no secrets, tokens, personal emails, `*.tfvars`, `.env*`, or Terraform state — ever (ADR-0015).
-4. Talking to Andy (chat, PRs, docs): be brief, and never use a bare ID. Write `ID: title`: "M1.2: Ticket core", "M0: Foundations: repo, sign-in, GCP infra", "ADR-0019: Actions OIDC callbacks", "PR #1: Foundations". Milestone titles: ARCHITECTURE §12. Ask Andy a question as a plain line ending in `?`, then two to four sentences of context, the options with what each does or costs, and your recommendation (`platform/procedures/refine.md`).
+4. Talking to Andy (chat, PRs, docs): be brief, and never use a bare ID. Write `ID: title`: "M1.2: Ticket core", "PR #1: Foundations". Milestone titles: ARCHITECTURE §12. Ask Andy a question as a plain line ending in `?`, then two to four sentences of context, the options with what each does or costs, and your recommendation (`platform/procedures/refine.md`).
 
 ## Context: load only what the task needs (ADR-0046)
 
 - ARCHITECTURE.md is a short overview with a reading map (ADR-0061); open only the topic files (`docs/architecture/*.md`) your ticket needs.
 - ADRs: grep `^title:` and `^status:` in `docs/architecture/adr/*.md` (or `pnpm adr`), then open only the ones you need.
-- Build-log history (`docs/build-log/`, one file per entry): only when you need why something happened.
-- Broad searches or reading many files: use a subagent and keep its summary, not the file dumps.
+- Build-log history (`docs/build-log/`): only to learn why.
+- Read slices (`grep -n`, then `sed -n`), never a whole big file. Broad searches: a subagent; keep its summary.
+- Every turn re-reads the session: one PR each; PR events, not timers; stop if tools break.
 - `pnpm context:check` enforces budgets (`context-budget.json`; ADR-0138: a PR's own change); trim, don't raise one, unless Andy agrees.
 
 ## Docs ship with the change (ADR-0022)

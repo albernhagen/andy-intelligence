@@ -127,8 +127,9 @@ describe("reads per call (AI-222)", () => {
     });
     expect(large).toBe(small);
     // AI-296: the same reader and read cache as the route (ADR-0126): the version counter, and
-    // the project (AI-181: whether it deploys, for the Verifying lane).
-    expect(large).toBe(2);
+    // the project (AI-181: whether it deploys, for the Verifying lane), and the project list
+    // (AI-457: no size has 3 finished tickets, so estimates look at the other projects' boards).
+    expect(large).toBe(3);
   });
 
   it("GivenAnUnchangedBoard_WhenTheRoadmapIsRead_ThenItReadsTheProjectOneCounterAndOneMilestoneList", async () => {
@@ -140,8 +141,9 @@ describe("reads per call (AI-222)", () => {
       });
     });
     expect(large).toBe(small);
-    // AI-305: the project, its version counter (ADR-0126) and its milestone list.
-    expect(large).toBe(3);
+    // AI-305: the project, its version counter (ADR-0126) and its milestone list; AI-457: the
+    // project list, as no size has 3 finished tickets for an estimate.
+    expect(large).toBe(4);
   });
 
   it("GivenAnUnchangedProject_WhenWorkIsPolledAgain_ThenItReadsTheProjectsAndOneCounterEach", async () => {
@@ -191,5 +193,22 @@ describe("reads per call (AI-222)", () => {
       )
       .filter((t) => t.archived);
     expect(archived).toEqual([]);
+  });
+
+  it("GivenSparseProjects_WhenEveryProjectsRoadmapIsRead_ThenReadsGrowWithProjectsNotTheirSquare", async () => {
+    // AI-457: no project has 3 finished tickets of a size, so each one's estimates look at the
+    // others' boards; one pool per call reads each of them once, not once per project.
+    const at = async (projects: number) => {
+      const s = await setup(0);
+      for (let i = 1; i < projects; i++)
+        await s.tracker.store.createProject({ name: `P${i}`, key: `P${i}` });
+      await s.get("/api/roadmap");
+      s.reset();
+      await s.get("/api/roadmap");
+      return s.reads();
+    };
+    const [three, six, twelve] = [await at(3), await at(6), await at(12)];
+
+    expect(twelve - six).toBe(2 * (six - three));
   });
 });

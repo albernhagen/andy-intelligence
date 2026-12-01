@@ -459,6 +459,28 @@ export class GitHubCodeHost implements CodeHost {
       .sort();
   }
 
+  async listTree(
+    fullName: string,
+    ref: string,
+  ): Promise<{ paths: string[]; truncated: boolean } | null> {
+    const client = await this.repoClient(fullName);
+    if (!client) return null;
+    // One call; the host cuts a very large tree (about 100,000 entries) and says so.
+    const res = await this.notFoundAsNull(() =>
+      client.octokit.request("GET /repos/{owner}/{repo}/git/trees/{tree_sha}", {
+        ...client.repo,
+        tree_sha: ref,
+        recursive: "1",
+      }),
+    );
+    if (!res) return null;
+    const paths = res.data.tree
+      .filter((entry) => entry.type === "blob")
+      .map((entry) => entry.path)
+      .sort();
+    return { paths, truncated: res.data.truncated };
+  }
+
   async mergePullRequest(
     fullName: string,
     number: number,

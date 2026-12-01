@@ -24,6 +24,8 @@ One check decides whether a caller may read a project, for API routes and MCP to
 
 `ownerOnlyAccess()`: every allow-listed caller is the owner and reads every project, so nothing changes. `projectAccess` is a required `createApp` argument with no default: `main.ts` and the tests pass the rule explicitly, and an app without one doesn't typecheck and throws at start-up. The app hands the same rule to the `/api` middleware and the MCP endpoint; M8.5 (Members sign in) swaps it for membership lookups.
 
+**Cost estimates (AI-457):** a project's roadmap and MCP `board` may use other projects' finished-ticket costs for a size range (two dollar figures and a count, no ticket data), only from projects `canRead` allows the caller, checked per project on both entry points.
+
 ## What it doesn't cover yet
 
 - **Cross-project routes and tools** (lists, dashboard, inbox, question answers, config changes by id, owner settings): allowed by the lists above, each with how M8.7 (Cross-project lists per member) filters it.

@@ -35,6 +35,8 @@ import { projectBriefChatFields } from "./brief-chat";
 import { projectPlanChatFields } from "./plan-chat";
 import { projectIdeateChatFields } from "./ideate-chat";
 import { projectMilestoneInterviewFields } from "./milestone-interview";
+import { projectRefineChatFields } from "./refine-chat";
+import { GapConfidence, GapCost } from "./gap";
 import { runRouteFields } from "./routing";
 import { ProjectSpendCaps } from "./spend-caps";
 import { MilestoneId } from "./milestone";
@@ -132,6 +134,7 @@ export const Project = z.object({
   ...projectPlanChatFields,
   ...projectIdeateChatFields,
   ...projectMilestoneInterviewFields,
+  ...projectRefineChatFields,
   ...projectOnboardingFields,
   /** Who does a ticket's work when it has no pick of its own (ADR-0082). */
   defaultWorker: Worker.default("agent"),
@@ -209,13 +212,6 @@ export type NeedsYouReason = z.infer<typeof NeedsYouReason>;
 export const EPIC_OUTCOME_MAX = 300;
 /** An epic's outcome: what is true when it is done. Only epics have one (domain rule). */
 export const EpicOutcome = z.string().trim().min(1).max(EPIC_OUTCOME_MAX);
-
-/** What a wrong guess would cost (ADR-0075). Anything but `reversible` is worth asking Andy. */
-export const GapCost = z.enum(["reversible", "direction", "scope", "trust", "spend"]);
-export type GapCost = z.infer<typeof GapCost>;
-
-export const GapConfidence = z.enum(["sure", "unsure"]);
-export type GapConfidence = z.infer<typeof GapConfidence>;
 
 /**
  * `assumed`: refine's default stands. `promoted`: Andy turned it into a question. `answered`: he

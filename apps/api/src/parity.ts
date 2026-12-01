@@ -129,6 +129,18 @@ export const PARITY: readonly ParityEntry[] = [
     note: "The web streams the reply as it is written (server-sent events); milestone_interview returns it whole.",
   },
   {
+    action:
+      "Ticket: refine it in a chat with Claude, read the chat, start over, apply its proposal to the ticket (AI-436)",
+    routes: [
+      `POST ${T}/refine-chat`,
+      `GET ${T}/refine-chat`,
+      `DELETE ${T}/refine-chat`,
+      `POST ${T}/refine-chat/apply`,
+    ],
+    tools: ["refine_chat", "refine_chat_reset", "refine_chat_apply"],
+    note: "The web streams the reply as it is written (server-sent events); refine_chat returns it whole.",
+  },
+  {
     action: "Ticket: create, list, read, edit, parent, comment, ask a question",
     routes: [
       `POST ${P}/tickets`,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { InMemoryWorkTracker, type Stage } from "@andy/contracts";
 import { syncEpicStages } from "@andy/domain";
 import { PAGE_LOAD, renderApp } from "@/test/harness";
@@ -270,5 +270,61 @@ describe("every epic on the roadmap", () => {
     expect(within(item).getByText("Not started")).toBeTruthy();
     await harness.user.click(within(item).getByRole("link", { name: new RegExp(childKey) }));
     await waitFor(() => expect(harness.router.state.location.pathname).toBe(`/p/ai/t/${childKey}`));
+  });
+});
+
+/** AI-456: what a milestone's and an epic's tickets have cost, from the stored totals. */
+describe("roadmap cost (AI-456)", () => {
+  const usage = {
+    inputTokens: 1_200_000,
+    outputTokens: 34_000,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    turns: 1,
+    wallMs: 1000,
+  };
+
+  it("GivenFinishedAgentTasksUnderAMilestone_WhenRoadmapOpens_ThenItsCostShows_AndItsEpicsOnExpand", async () => {
+    const { hosting } = await seeded(
+      "/p/ai/roadmap",
+      async ({ tracker, costedRuns: runs }, epics) => {
+        const child = (await tracker.listTickets("ai")).find(
+          (t) => t.parentId === epics.hosting.id,
+        )!;
+        const ended = async (provider: "claude-sub" | "claude-api", costUsd: number) => {
+          const run = await runs.create({
+            projectId: "ai",
+            ticketId: child.id,
+            step: "build",
+            route: { harness: "claude-code", provider, model: "sonnet" },
+            tier: null,
+          });
+          await runs.update(
+            run.id,
+            { status: "succeeded", endedAt: "2026-12-01T10:00:00.000Z", costUsd, usage },
+            ["queued"],
+          );
+        };
+        await ended("claude-sub", 1.5);
+        await ended("claude-api", 0.42);
+      },
+    );
+
+    const full = "Cost $0.42 paid, ~$1.50 subscription (estimate) · 2.4M tokens in, 68K out";
+    const chip = await waitFor(() => {
+      const el = row(/^M2: Self-hosting/).querySelector("[data-cost]");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    expect(chip.textContent).toBe("$0.42 paid, ~$1.50 est.");
+    expect(chip.getAttribute("title")).toBe(full);
+    // A milestone with no finished agent task shows no cost.
+    expect(row(/^M3: Mobile/).querySelector("[data-cost]")).toBeNull();
+
+    // Open, a not-reviewed milestone shows the full line with its case, and each epic its own.
+    fireEvent.click(row(/^M2: Self-hosting/));
+    expect((await screen.findByLabelText("Cost of M2: Self-hosting")).textContent).toBe(full);
+    const epicRow = document.querySelector(`li[data-epic="${hosting.key}"]`)!;
+    expect(epicRow.querySelector("[data-cost]")?.textContent).toBe("$0.42 paid, ~$1.50 est.");
   });
 });

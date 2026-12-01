@@ -234,7 +234,7 @@ describe("ticket cost line", () => {
     const section = await open();
 
     expect((await screen.findByLabelText("Ticket cost")).textContent).toBe(
-      "Cost ~$1.25 (estimate) · quota 5h +3.5%, weekly +0.5% · 1 agent task unknown",
+      "Cost ~$1.25 subscription (estimate) · 1.5K tokens in, 200 out · quota 5h +3.5%, weekly +0.5% · 1 agent task unknown",
     );
     await within(section).findByText(
       "900 cache read · 100 cache write · 4 turns · 1 min 2 s · quota 5h +3.5%, weekly +0.5%",
