@@ -57,7 +57,9 @@ export function nextActions(f: NextActionFacts): NextAction[] {
     });
   }
 
-  const stories = f.roadmap ? firstStoriesStep(f.roadmap) : null;
+  // First stories only (AI-430): an established project's empty epic or unreviewed milestone
+  // must not keep the list from clearing.
+  const stories = f.roadmap && f.storyCount === 0 ? firstStoriesStep(f.roadmap) : null;
   if (stories?.kind === "approve") {
     actions.push({
       kind: "approve_milestones",

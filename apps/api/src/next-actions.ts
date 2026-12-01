@@ -58,7 +58,8 @@ export class NextActionsReader {
 
   /**
    * The setup path's facts, as the board's setup bar reads them: only for a project with no
-   * stories or one with a plan. Null for a reader who may not see the brief (owner only).
+   * stories or one with a plan. Null for a reader who may not see the brief (owner only), and
+   * when a setup read fails.
    */
   private async setupFacts(
     projectId: string,
@@ -68,15 +69,28 @@ export class NextActionsReader {
     const plan = await this.plans.get(projectId);
     if (storyCount > 0 && plan === null) return null;
     if (!can(actor, "submit_brief", projectId)) return null;
-    const [brief, onboarding] = await Promise.all([
-      this.brief.status(projectId, actor),
-      this.onboarding.read(projectId),
-    ]);
-    return {
-      briefOnDefaultBranch: brief.readable ? brief.onDefaultBranch : null,
-      plan,
-      onboarding,
-    };
+    try {
+      const [brief, onboarding] = await Promise.all([
+        this.brief.status(projectId, actor),
+        this.onboarding.read(projectId),
+      ]);
+      return {
+        briefOnDefaultBranch: brief.readable ? brief.onDefaultBranch : null,
+        plan,
+        onboarding,
+      };
+    } catch (err) {
+      // A failed setup read hides only the setup action; tickets waiting on Andy still show.
+      console.error(
+        JSON.stringify({
+          severity: "ERROR",
+          message: "next actions: setup read failed",
+          projectId,
+          error: String(err),
+        }),
+      );
+      return null;
+    }
   }
 }
 

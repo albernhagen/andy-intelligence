@@ -7,11 +7,12 @@ import {
 } from "@andy/contracts";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "./app";
 import type { TokenVerifier } from "./auth";
 import { ClientMetadataResolver } from "./mcp/client-metadata";
 import { hashToken, newToken } from "./mcp/tokens";
+import { NextActionsReader } from "./next-actions";
 import { ownerOnlyAccess } from "./project-access";
 
 const PUBLIC_URL = "https://control-plane.example.run.app";
@@ -147,6 +148,27 @@ describe("next actions over API and MCP (AI-445)", () => {
     expect(kinds(json)).toEqual(["needs_you", "blocked"]);
     expect(json.actions[0].title).toBe("Answer 1 ticket waiting on you");
     expect(json.actions[1].title).toBe("1 ticket is blocked by another ticket");
+  });
+
+  it("GivenAFailingSetupRead_WhenRead_ThenTheOtherActionsStillShow", async () => {
+    await tracker.createTicket("web", { title: "Ask", needsAttention: true }, "andy");
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const reader = new NextActionsReader(
+      tracker,
+      // A plan, so the setup path is read although the project has a story.
+      { get: async () => ({ status: "approved" }) as never },
+      { status: async () => ({ readable: false }) as never },
+      {
+        read: async () => {
+          throw new Error("code host down");
+        },
+      },
+      { project: async () => ({ projectId: "web", milestones: [], epics: [] }) as never },
+    );
+    const read = await reader.read("web", "andy");
+    expect(read.actions.map((a) => a.kind)).toEqual(["needs_you"]);
+    expect(logged).toHaveBeenCalledOnce();
+    logged.mockRestore();
   });
 
   it("GivenAnUnknownProjectOrNoToken_WhenRead_Then404Or401", async () => {

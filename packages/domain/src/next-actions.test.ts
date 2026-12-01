@@ -62,7 +62,8 @@ describe("nextActions (AI-445)", () => {
       milestones: [{ id: "m1", name: "M1", status: "not_reviewed", done: false, epicKeys: [] }],
       epics: [],
     };
-    expect(nextActions({ ...quiet, roadmap })).toMatchObject([
+    expect(nextActions({ ...quiet, roadmap })).toEqual([]);
+    expect(nextActions({ ...quiet, storyCount: 0, setup: null, roadmap })).toMatchObject([
       {
         kind: "approve_milestones",
         href: "/p/web/roadmap",
@@ -85,7 +86,10 @@ describe("nextActions (AI-445)", () => {
       ],
       epics: [epic("WEB-1"), epic("WEB-2")],
     };
-    expect(nextActions({ ...quiet, roadmap })).toEqual([
+    // A project that already has stories keeps its empty epics off the list.
+    expect(nextActions({ ...quiet, roadmap })).toEqual([]);
+    const fresh = { ...quiet, storyCount: 0, setup: null };
+    expect(nextActions({ ...fresh, roadmap })).toEqual([
       {
         kind: "break_down",
         title: "Draft tickets for WEB-1: Epic WEB-1",
@@ -95,7 +99,7 @@ describe("nextActions (AI-445)", () => {
       },
     ]);
     roadmap.milestones[0]!.epicKeys = ["WEB-1"];
-    expect(nextActions({ ...quiet, roadmap })[0]?.detail).toBe("It has no stories yet (M1)");
+    expect(nextActions({ ...fresh, roadmap })[0]?.detail).toBe("It has no stories yet (M1)");
   });
 
   it("GivenTicketsWaitingAndBlocked_WhenAsked_ThenNeedsYouFirstAndBlockedLast", () => {
