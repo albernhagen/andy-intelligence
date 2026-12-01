@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { PLAN_CHAT_LIMITS, type ProjectPlan, type Run } from "@andy/contracts";
+import { PLAN_CHAT_LIMITS, type PlanChat, type ProjectPlan, type Run } from "@andy/contracts";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { AutoTextarea, Textarea } from "@/components/ui/input";
@@ -302,8 +302,7 @@ export function ApproveStep({ projectId, plan }: { projectId: string; plan: Proj
   return (
     <StepCard
       step="approve"
-      // An agent run proposes as `agent:<run>`; a chat turn proposes as the owner who sent it.
-      meta={`${plan.proposedBy.startsWith("agent:") ? "the plan agent" : "Claude"} proposed ${milestones.length} milestones from your brief`}
+      meta={proposedMeta(plan, view.data?.chat ?? null, milestones.length)}
       title="Approve the plan"
       // Cmd+Enter sends a typed change before it approves, so a half-asked change isn't lost.
       onSubmit={busy ? undefined : canAsk ? () => void ask() : go}
@@ -441,4 +440,17 @@ export function ApproveStep({ projectId, plan }: { projectId: string; plan: Proj
       {sendBack.error && <QueryError error={sendBack.error} />}
     </StepCard>
   );
+}
+
+/**
+ * Who proposed the plan, for the Approve step. An agent run proposes as `agent:<run>`; a chat turn
+ * proposes as the owner who sent it. An owner can also submit a plan with no chat (MCP), and a
+ * failed billed turn stores a conversation with no messages: neither is Claude's plan.
+ */
+function proposedMeta(plan: ProjectPlan, chat: PlanChat | null, count: number): string {
+  if (plan.proposedBy.startsWith("agent:"))
+    return `the plan agent proposed ${count} milestones from your brief`;
+  if (chat && chat.messages.length > 0)
+    return `Claude proposed ${count} milestones from your brief`;
+  return `${count} milestones proposed from your brief`;
 }

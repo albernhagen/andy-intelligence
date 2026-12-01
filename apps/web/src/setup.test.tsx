@@ -599,6 +599,19 @@ describe("setup path", () => {
       ).toBe("/p/trl/settings#routing");
     });
 
+    it("GivenAPlanTheOwnerSubmittedWithNoChat_WhenApproveOpens_ThenItIsNotCalledClaudes", async () => {
+      const h = await project("/p/trl/setup", {
+        brief: true,
+        chatModel: new InMemoryChatModel(),
+        plan,
+      });
+      await chatOn(h);
+      await screen.findByRole("heading", { name: "Approve the plan" });
+      await screen.findByLabelText("Ask Claude for changes");
+      expect(screen.getByText(/3 milestones proposed from your brief/)).toBeTruthy();
+      expect(screen.queryByText(/Claude proposed/)).toBeNull();
+    });
+
     it("GivenAnAgentsPlanAndChatOn_WhenATurnFails_ThenSendBackIsOfferedAgain", async () => {
       const model = new InMemoryChatModel({ status: 529 });
       const h = await project("/p/trl/setup", {
