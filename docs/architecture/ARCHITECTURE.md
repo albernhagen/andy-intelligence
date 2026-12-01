@@ -129,7 +129,7 @@ Per-project deploy kind, one release contract; GitHub Actions promotes by digest
 
 ## 5. Domain model (Firestore documents)
 
-Project, Ticket, TicketEvent, Question, Run, Provider, Harness, Model, Tier, Policy, QuotaReading, ConfigChange, Release, CodeHostEvent; Zod-validated on every read and write; rollups computed on read (ticket cost totals stored, ADR-0183); configuration rules (project routing replaces global, ADR-0175) and the default quota policy. Detail: [`domain-and-ports.md` §5](domain-and-ports.md#5-domain-model-firestore-documents)
+Project, Ticket, TicketEvent, Question, Run, Provider, Harness, Model, Tier, Policy, QuotaReading, ConfigChange, Release, CodeHostEvent; Zod-validated on every read and write; rollups computed on read; configuration rules (project routing replaces global, ADR-0175) and the default quota policy. Detail: [`domain-and-ports.md` §5](domain-and-ports.md#5-domain-model-firestore-documents)
 
 ## 6. Ports (contracts) and adapters
 
