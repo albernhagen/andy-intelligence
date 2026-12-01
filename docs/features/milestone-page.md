@@ -4,7 +4,7 @@ Each milestone has its own page and URL, `/p/<project>/m/<milestone id>` (milest
 
 - reorder epics (drag, or Move up and Move down): the epic's place among this milestone's epics, the roadmap's order;
 - move an epic to another milestone, or to none;
-- open Draft tickets, the epic panel's breakdown (AI-383);
+- open **Breakdown**, the epic panel's breakdown box with its **Draft tickets** button (AI-383, AI-438);
 - add a **New epic**, created already in this milestone;
 - see what waits on him here: questions, flagged tickets, PRs waiting for his merge and drafted tickets, each linking to its ticket.
 
