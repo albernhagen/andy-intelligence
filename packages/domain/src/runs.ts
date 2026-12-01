@@ -1047,14 +1047,14 @@ export class RunService {
     }
   }
 
-  /** The project's routing (AI-238): global narrowed by the project's config. */
+  /** The project's routing (AI-435): its own config, else global's defaults. */
   async routingOf(projectId: string): Promise<EffectiveRouting> {
-    if (!this.routing) return effectiveRouting(DEFAULT_ROUTING, null);
+    if (!this.routing) return effectiveRouting(DEFAULT_ROUTING, null, projectId);
     const [global, project] = await Promise.all([
       this.routing.getGlobal(),
       this.routing.getProject(projectId),
     ]);
-    return effectiveRouting(global, project);
+    return effectiveRouting(global, project, projectId);
   }
 
   /**

@@ -32,8 +32,8 @@ const view = (c: RoutingConfig) => ({
 
 /**
  * Model routing over MCP (AI-239: M9.7): the same RoutingSettings rules as the REST routes.
- * `set_tier_routes` is owner-only, checks every route's compatibility and, for a project, that it
- * only narrows global; each save is logged as a ConfigChange.
+ * Saves are owner-only and check every route's compatibility; a project's routing replaces
+ * global's defaults for it (AI-435, ADR-0175). Each save is logged as a ConfigChange.
  */
 export function registerRoutingTools(
   server: McpServer,
@@ -47,7 +47,7 @@ export function registerRoutingTools(
     "get_routing",
     {
       description:
-        "Model routing: which providers are on (with reserve, warn and pause levels), each tier's routes in order (harness, provider, model; the first usable one runs), and which tier each step uses (`by_size`: the ticket's tier). Without a project: the global routing. With one: also the project's own config (null when it follows global) and the effective one.",
+        "Model routing: which providers are on (with reserve, warn and pause levels), each tier's routes in order (harness, provider, model; the first usable one runs), and which tier each step uses (`by_size`: the ticket's tier). Without a project: the global routing, the defaults for projects without their own. With one: also the project's own config (null when it uses global's defaults) and the effective one it runs on.",
       inputSchema: { project: ProjectKey.optional() },
       annotations: { readOnlyHint: true },
     },
@@ -70,7 +70,7 @@ export function registerRoutingTools(
   server.registerTool(
     "set_tier_routes",
     {
-      description: `Replaces one tier's routes, first choice first (at most ${ROUTING_LIMITS.routesPerTier}), as Andy (owner only). Global without a project; with one, the project's config (started from global when it has none), which may only use routes global lists for that tier. Refused with the reason when a route can't run (claude-code needs claude-sub and a Claude model; jules needs google-sub; opencode and direct need openrouter). Logged as a settings change.`,
+      description: `Replaces one tier's routes, first choice first (at most ${ROUTING_LIMITS.routesPerTier}), as Andy (owner only). Global without a project; with one, the project's own routing (started from global's defaults when it has none), which replaces global's for it. Refused with the reason when a route can't run (claude-code needs claude-sub and a Claude model; jules needs google-sub; opencode and direct need openrouter). Logged as a settings change.`,
       inputSchema: {
         project: ProjectKey.optional(),
         tier: TierKey,
@@ -100,7 +100,7 @@ export function registerRoutingTools(
     "set_provider_routing",
     {
       description:
-        "Sets one provider's switch and quota levels as Andy (owner only): enabled, reservePct, warnPct, pausePct (warn at most pause), dailyTaskLimit (google-sub only, else null). Global without a project; a project may only narrow global (stay off where global is off, keep a larger reserve, lower levels and limit). Logged as a settings change.",
+        "Sets one provider's switch and quota levels as Andy (owner only): enabled, reservePct, warnPct, pausePct (warn at most pause), dailyTaskLimit (google-sub only, else null). Global (the defaults for projects without their own routing) without a project; with one, that project's own routing, which replaces global's for it (project AI keeps claude-api on). Logged as a settings change.",
       inputSchema: {
         project: ProjectKey.optional(),
         provider: ProviderKey,

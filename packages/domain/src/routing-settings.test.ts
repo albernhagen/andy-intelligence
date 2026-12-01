@@ -7,12 +7,7 @@ import {
   type Route,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  ROUTING_VIEW_MAX_PROJECTS,
-  RoutingSettings,
-  widerThanGlobal,
-  type RoutingFields,
-} from "./routing-settings";
+import { ROUTING_VIEW_MAX_PROJECTS, RoutingSettings, type RoutingFields } from "./routing-settings";
 
 const OWNER = "user:uid-1" as const;
 const T0 = new Date("2026-11-21T10:00:00.000Z");
@@ -27,6 +22,7 @@ const jules: Route = { harness: "jules", provider: "google-sub", model: "jules" 
 async function setup(changes: ConfigChangeLog = new InMemoryConfigChangeStore()) {
   const tracker = new InMemoryWorkTracker();
   await tracker.createProject({ name: "Andy Intelligence", key: "AI" });
+  await tracker.createProject({ name: "Website", key: "WEB" });
   // A second per call, so each save and its change get their own time.
   let tick = 0;
   const now = () => new Date(T0.getTime() + 1000 * tick++);
@@ -44,8 +40,8 @@ describe("RoutingSettings", () => {
   it("GivenNothingStored_WhenRead_ThenTheDefaultsAndAProjectFollowsThem", async () => {
     const { settings } = await setup();
     expect((await settings.global()).tiers.fast).toEqual(DEFAULT_ROUTING.tiers.fast);
-    expect(await settings.project("ai")).toEqual({
-      projectId: "ai",
+    expect(await settings.project("web")).toEqual({
+      projectId: "web",
       config: null,
       effective: DEFAULT_ROUTING,
     });
@@ -87,21 +83,50 @@ describe("RoutingSettings", () => {
     const narrower = fields();
     narrower.providers["claude-sub"].pausePct = 60;
     narrower.providers["claude-sub"].warnPct = 50;
-    await settings.putProject("ai", narrower, null, OWNER);
-    const log = await changes.listForProject("ai");
+    await settings.putProject("web", narrower, null, OWNER);
+    const log = await changes.listForProject("web");
     expect(log).toHaveLength(1);
-    expect(log[0]).toMatchObject({ entity: "routing", entityId: "ai", projectId: "ai" });
-    expect((await settings.project("ai")).effective.providers["claude-sub"].pausePct).toBe(60);
+    expect(log[0]).toMatchObject({ entity: "routing", entityId: "web", projectId: "web" });
+    expect((await settings.project("web")).effective.providers["claude-sub"].pausePct).toBe(60);
   });
 
-  it("GivenAProjectEnablingAProviderGlobalDisables_WhenSaved_ThenRefused", async () => {
+  it("GivenAProjectEnablingAProviderGlobalDisables_WhenSaved_ThenStored", async () => {
     const { settings } = await setup();
-    const wider = fields();
-    wider.providers["google-sub"].enabled = true;
-    await expect(settings.putProject("ai", wider, null, OWNER)).rejects.toMatchObject({
+    const own = fields();
+    own.providers["google-sub"].enabled = true;
+    own.providers["claude-sub"].reservePct = 5;
+    const saved = await settings.putProject("web", own, null, OWNER);
+    expect(saved.providers["google-sub"].enabled).toBe(true);
+    expect((await settings.project("web")).effective.providers["claude-sub"].reservePct).toBe(5);
+  });
+
+  it("GivenProjectAITurningClaudeApiOff_WhenSaved_ThenRefusedAndNothingStored", async () => {
+    const { settings, store } = await setup();
+    const off = fields();
+    off.providers["claude-api"].enabled = false;
+    await expect(settings.putProject("ai", off, null, OWNER)).rejects.toMatchObject({
       code: "invalid_field",
-      details: ["provider google-sub is off globally"],
+      details: ["provider claude-api stays on for this project"],
     });
+    expect(await store.getProject("ai")).toBeNull();
+  });
+
+  it("GivenProjectAIWithNoConfig_WhenRead_ThenClaudeApiReadsOn", async () => {
+    const { settings } = await setup();
+    const ai = await settings.project("ai");
+    expect(ai.config).toBeNull();
+    expect(ai.effective.providers["claude-api"].enabled).toBe(true);
+    expect(
+      (await settings.overview(["ai", "web"])).projects.map(
+        (p) => p.effective.providers["claude-api"].enabled,
+      ),
+    ).toEqual([true, false]);
+  });
+
+  it("GivenProjectAIWithNoConfig_WhenATierIsSet_ThenItSavesWithClaudeApiOn", async () => {
+    const { settings } = await setup();
+    const saved = await settings.setStepTier("ai", "refine", "cheap", OWNER);
+    expect(saved.providers["claude-api"].enabled).toBe(true);
   });
 
   it("GivenAnUnchangedSave_WhenSaved_ThenNoConfigChange", async () => {
@@ -119,7 +144,7 @@ describe("RoutingSettings", () => {
       await expect(settings.putGlobal(fields(), null, actor)).rejects.toMatchObject({
         code: "forbidden",
       });
-      await expect(settings.setTierRoutes("ai", "fast", [], actor)).rejects.toMatchObject({
+      await expect(settings.setTierRoutes("web", "fast", [], actor)).rejects.toMatchObject({
         code: "forbidden",
       });
     },
@@ -138,7 +163,7 @@ describe("RoutingSettings", () => {
   it("GivenATierEdit_WhenSetForAProjectWithoutAConfig_ThenItStartsFromGlobal", async () => {
     const { settings } = await setup();
     const saved = await settings.setTierRoutes(
-      "ai",
+      "web",
       "fast",
       [{ harness: "claude-code", provider: "claude-sub", model: "sonnet" }],
       OWNER,
@@ -147,16 +172,11 @@ describe("RoutingSettings", () => {
     expect(saved.steps).toEqual(DEFAULT_ROUTING.steps);
   });
 
-  it("GivenAProjectRouteGlobalDoesntList_WhenSet_ThenRefused", async () => {
+  it("GivenAProjectRouteGlobalDoesntList_WhenSet_ThenStored", async () => {
     const { settings } = await setup();
-    await expect(
-      settings.setTierRoutes(
-        "ai",
-        "fast",
-        [{ harness: "claude-code", provider: "claude-sub", model: "opus" }],
-        OWNER,
-      ),
-    ).rejects.toMatchObject({ code: "invalid_field" });
+    const routes = [{ harness: "claude-code", provider: "claude-sub", model: "opus" }] as Route[];
+    const saved = await settings.setTierRoutes("web", "fast", routes, OWNER);
+    expect(saved.tiers.fast).toEqual(routes);
   });
 
   it("GivenTheChangeLogFails_WhenSaved_ThenTheSaveStandsAndAnErrorIsLogged", async () => {
@@ -214,13 +234,13 @@ describe("RoutingSettings edits and overview", () => {
     });
   });
 
-  it("GivenAProjectTurningOnAProviderGlobalHasOff_WhenSet_ThenRefused", async () => {
+  it("GivenProjectAITurningClaudeApiOffOverMcp_WhenSet_ThenRefused", async () => {
     const { settings } = await setup();
     await expect(
       settings.setProvider(
         "ai",
-        "google-sub",
-        { ...DEFAULT_ROUTING.providers["google-sub"], enabled: true },
+        "claude-api",
+        { ...DEFAULT_ROUTING.providers["claude-api"], enabled: false },
         OWNER,
       ),
     ).rejects.toMatchObject({ code: "invalid_field" });
@@ -270,25 +290,42 @@ describe("RoutingSettings revert and global log (AI-275)", () => {
     const { settings, changes } = await setup();
     const narrower = fields();
     narrower.providers["claude-sub"].warnPct = 60;
-    await settings.putProject("ai", narrower, null, OWNER);
-    const [change] = await changes.listForProject("ai");
+    await settings.putProject("web", narrower, null, OWNER);
+    const [change] = await changes.listForProject("web");
     await expect(settings.revert(change!.id, OWNER)).rejects.toMatchObject({
       code: "not_revertible",
       message: expect.stringContaining("was the first save"),
     });
   });
 
-  it("GivenAProjectsSecondSave_WhenReverted_ThenItsBeforeValuesAreBackAndNarrowingChecked", async () => {
+  it("GivenAProjectsSecondSave_WhenReverted_ThenItsBeforeValuesAreBack", async () => {
     const { settings, changes, store } = await setup();
     const first = fields();
     first.providers["claude-sub"].warnPct = 60;
-    const saved = await settings.putProject("ai", first, null, OWNER);
+    const saved = await settings.putProject("web", first, null, OWNER);
     const second = structuredClone(first);
     second.providers["claude-sub"].warnPct = 50;
-    await settings.putProject("ai", second, saved.updatedAt, OWNER);
-    const [latest] = await changes.listForProject("ai");
+    await settings.putProject("web", second, saved.updatedAt, OWNER);
+    const [latest] = await changes.listForProject("web");
     await settings.revert(latest!.id, OWNER);
-    expect((await store.getProject("ai"))?.providers["claude-sub"].warnPct).toBe(60);
+    expect((await store.getProject("web"))?.providers["claude-sub"].warnPct).toBe(60);
+  });
+
+  it("GivenAProjectAIChangeWhoseBeforeValuesTurnClaudeApiOff_WhenReverted_ThenRefusedAndTheConfigStands", async () => {
+    // A config stored before the always-on rule (written past the save check).
+    const { settings, changes, store } = await setup();
+    const off = fields();
+    off.providers["claude-api"].enabled = false;
+    const stored = await store.put({ scope: "project", projectId: "ai", ...off }, null);
+    const on = fields();
+    on.providers["claude-api"].enabled = true;
+    await settings.putProject("ai", on, stored.updatedAt, OWNER);
+    const [change] = await changes.listForProject("ai");
+    await expect(settings.revert(change!.id, OWNER)).rejects.toMatchObject({
+      code: "invalid_field",
+      details: ["provider claude-api stays on for this project"],
+    });
+    expect((await store.getProject("ai"))?.providers["claude-api"].enabled).toBe(true);
   });
 
   it("GivenMarkingFailedOnce_WhenTheRevertIsRetried_ThenTheMarkCompletesWithoutSavingAgain", async () => {
@@ -310,15 +347,15 @@ describe("RoutingSettings revert and global log (AI-275)", () => {
     const { settings, changes, store } = await setup();
     const first = fields();
     first.providers["claude-sub"].warnPct = 60;
-    const saved = await settings.putProject("ai", first, null, OWNER);
+    const saved = await settings.putProject("web", first, null, OWNER);
     const second = structuredClone(first);
     second.providers["claude-sub"].warnPct = 50;
-    await settings.putProject("ai", second, saved.updatedAt, OWNER);
-    const [latest] = await changes.listForProject("ai");
+    await settings.putProject("web", second, saved.updatedAt, OWNER);
+    const [latest] = await changes.listForProject("web");
     await expect(settings.revert(latest!.id, OWNER, async () => false)).rejects.toMatchObject({
       code: "not_found",
     });
-    expect((await store.getProject("ai"))?.providers["claude-sub"].warnPct).toBe(50);
+    expect((await store.getProject("web"))?.providers["claude-sub"].warnPct).toBe(50);
   });
 
   it.each(["agent:run-1", "system"] as const)(
@@ -364,24 +401,8 @@ describe("RoutingSettings revert and global log (AI-275)", () => {
     await settings.putGlobal(cheaperRefine(), null, OWNER);
     const narrower = fields();
     narrower.providers["claude-sub"].warnPct = 60;
-    await settings.putProject("ai", narrower, null, OWNER);
+    await settings.putProject("web", narrower, null, OWNER);
     expect((await settings.globalChanges(OWNER)).map((c) => c.entityId)).toEqual(["global"]);
-    expect(await changes.listForProject("ai")).toHaveLength(1);
-  });
-});
-
-describe("widerThanGlobal", () => {
-  it("GivenAHigherPauseLevelOrLowerReserve_WhenChecked_ThenEachIsNamed", () => {
-    const project = fields();
-    project.providers["claude-sub"].pausePct = 90;
-    project.providers["claude-sub"].reservePct = 10;
-    expect(widerThanGlobal(project, fields())).toEqual([
-      "provider claude-sub: reserve 10% is below global 20%",
-      "provider claude-sub: pause at 90% is above global 80%",
-    ]);
-  });
-
-  it("GivenTheSameConfig_WhenChecked_ThenNothingIsWider", () => {
-    expect(widerThanGlobal(fields(), fields())).toEqual([]);
+    expect(await changes.listForProject("web")).toHaveLength(1);
   });
 });

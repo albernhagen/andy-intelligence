@@ -53,7 +53,10 @@ export type ChatRouteResult =
 /** The chat step's route under the effective routing, or why chat is off. */
 export function chatRouteFor(step: ChatStep, routing: EffectiveRouting): ChatRouteResult {
   if (!routing.providers["claude-api"]?.enabled) {
-    return { kind: "off", reason: "the Claude API provider is off in routing settings" };
+    return {
+      kind: "off",
+      reason: "the Claude API provider is off in this project's routing settings",
+    };
   }
   const stepTier = routing.steps[step];
   // A chat turn has no ticket, so `by_size` (a ticket's tier) reads as the default tier.
