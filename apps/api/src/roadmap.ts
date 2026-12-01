@@ -71,6 +71,21 @@ const RoadmapMilestone = z.object({
       sizes: z.object({ S: Count, M: Count, L: Count, unsized: Count }),
     })
     .describe("Derived: its tickets that aren't Cancelled, and how many of each size"),
+  nextStep: z
+    .discriminatedUnion("kind", [
+      z.object({ kind: z.literal("start_interview") }),
+      z.object({
+        kind: z.literal("continue_interview"),
+        proposal: z.boolean(),
+        accepting: z.boolean(),
+      }),
+      z.object({ kind: z.literal("interview_busy"), milestoneId: z.string(), name: z.string() }),
+      z.object({ kind: z.literal("chat_off"), reason: z.string() }),
+    ])
+    .nullable()
+    .describe(
+      "Derived (AI-453): the step that moves an approved milestone on through its interview with Claude. start_interview: no epics yet, chat on. continue_interview: its interview is under way (proposal: epics wait for the accept; accepting: an accept hasn't finished). interview_busy: another milestone's interview is under way. chat_off: why; add an epic and break it down instead. null: none",
+    ),
 });
 
 export const ProjectRoadmap = z

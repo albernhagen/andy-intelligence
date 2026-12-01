@@ -12,7 +12,9 @@ import {
   MAX_ROADMAP_PROJECTS,
   RoadmapReader,
   buildRoadmap,
+  milestoneNextStep,
   roadmapState,
+  type RoadmapChat,
 } from "./roadmap";
 
 type Over = Partial<Omit<BoardTicket, "summary">> & { summary?: Partial<BoardTicket["summary"]> };
@@ -402,5 +404,137 @@ describe("roadmap milestone case and effort (ADR-0149, AI-365)", () => {
       tickets: 0,
       sizes: { S: 0, M: 0, L: 0, unsized: 0 },
     });
+  });
+});
+
+describe("a milestone's next step (AI-453)", () => {
+  const AT = "2026-12-01T00:00:00.000Z";
+  const ms = (id: string, status: Milestone["status"] = "approved"): Milestone => ({
+    id,
+    projectId: "ai",
+    name: id.toUpperCase(),
+    outcome: `${id} works`,
+    order: Number(id.slice(1)),
+    status,
+    createdAt: AT,
+    updatedAt: AT,
+  });
+  const interview = (milestoneId: string, epics: number, accepting = false) => ({
+    milestoneId,
+    chat: { messages: [], spentMicroUsd: 0, startedAt: AT, updatedAt: AT, rev: "r" },
+    draft: {
+      runId: "run-1",
+      draftedAt: AT,
+      proposal: {
+        summary: "s",
+        spec: "## Goal",
+        questions: [],
+        epics: Array.from({ length: epics }, () => ({
+          title: "E",
+          outcome: "O",
+          body: "B",
+          acceptanceCriteria: ["c"],
+          stories: [],
+        })),
+      },
+    },
+    accept: accepting ? { by: "user:andy", startedAt: AT, leaseUntil: null, ticketIds: [] } : null,
+  });
+  const ON: RoadmapChat = { on: true };
+  const steps = (
+    project: Parameters<typeof buildRoadmap>[0],
+    chat: RoadmapChat,
+    tickets = [epic(1, { milestoneId: "m3" })],
+  ) =>
+    buildRoadmap(
+      project,
+      tickets,
+      [ms("m1"), ms("m2", "not_reviewed"), ms("m3")],
+      chat,
+    ).milestones.map((m) => m.nextStep);
+
+  it("GivenAnApprovedMilestoneWithNoEpics_ThenStartItsInterview_AndOthersHaveNoStep", () => {
+    expect(steps(PROJECT, ON)).toEqual([{ kind: "start_interview" }, null, null]);
+  });
+
+  it("GivenChatOff_ThenTheStepSaysWhy_AndUnknownChatGivesNone", () => {
+    const off: RoadmapChat = { on: false, reason: "the Claude API provider is off" };
+    expect(steps(PROJECT, off)[0]).toEqual({
+      kind: "chat_off",
+      reason: "the Claude API provider is off",
+    });
+    expect(steps(PROJECT, null)).toEqual([null, null, null]);
+  });
+
+  it("GivenItsInterviewUnderWay_ThenReopenIt_SayingWhetherAProposalWaitsOrAnAcceptStopped", () => {
+    const at = (i: ReturnType<typeof interview>) =>
+      steps({ ...PROJECT, milestoneInterview: i }, null)[0];
+    expect(at(interview("m1", 0))).toEqual({
+      kind: "continue_interview",
+      proposal: false,
+      accepting: false,
+    });
+    expect(at(interview("m1", 2))).toMatchObject({ proposal: true, accepting: false });
+    expect(at(interview("m1", 2, true))).toMatchObject({ proposal: true, accepting: true });
+    // A milestone with epics still reopens its own interview.
+    expect(steps({ ...PROJECT, milestoneInterview: interview("m3", 1) }, ON)[2]).toMatchObject({
+      kind: "continue_interview",
+    });
+  });
+
+  it("GivenAnotherMilestonesInterview_ThenThisOneWaitsForIt_ByName", () => {
+    const project = { ...PROJECT, milestoneInterview: interview("m3", 0) };
+    expect(steps(project, ON)[0]).toEqual({
+      kind: "interview_busy",
+      milestoneId: "m3",
+      name: "M3",
+    });
+    expect(
+      milestoneNextStep(
+        { id: "m1", status: "approved", done: false, epicKeys: [] },
+        interview("gone", 0),
+        new Map(),
+        ON,
+      ),
+    ).toMatchObject({ name: "another milestone" });
+  });
+
+  it("GivenADoneOrParkedMilestone_ThenNoStep", () => {
+    const row = { id: "m1", epicKeys: [] };
+    expect(milestoneNextStep({ ...row, status: "approved", done: true }, null, new Map(), ON)).toBe(
+      null,
+    );
+    expect(milestoneNextStep({ ...row, status: "parked", done: false }, null, new Map(), ON)).toBe(
+      null,
+    );
+  });
+
+  it("GivenTheReader_ThenChatIsAskedOnlyWhenARowNeedsIt_AndAFailedReadCostsOnlyTheStep", async () => {
+    const tracker = new InMemoryWorkTracker();
+    await tracker.createProject({ name: "AI", key: "AI" });
+    const asked: string[] = [];
+    let fail = false;
+    let tickets = [epic(1, { milestoneId: "m1" })];
+    const reader = new RoadmapReader(
+      tracker,
+      { tickets: async () => tickets },
+      { list: async () => [ms("m1")] },
+      async (id) => {
+        asked.push(id);
+        if (fail) throw new Error("routing down");
+        return ON;
+      },
+    );
+    expect((await reader.project("ai")).milestones[0]!.nextStep).toBeNull();
+    expect(asked).toEqual([]);
+    tickets = [];
+    expect((await reader.project("ai")).milestones[0]!.nextStep).toEqual({
+      kind: "start_interview",
+    });
+    const all = await reader.all(async () => true);
+    expect(all.projects[0]!.milestones[0]!.nextStep).toEqual({ kind: "start_interview" });
+    expect(asked).toEqual(["ai", "ai"]);
+    fail = true;
+    expect((await reader.project("ai")).milestones[0]!.nextStep).toBeNull();
   });
 });

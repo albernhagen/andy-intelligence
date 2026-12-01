@@ -19,6 +19,7 @@ const ticket: Ticket = {
   sizeReason: null,
   overrides: {},
   needsAttention: false,
+  needsYouReason: null,
   dorStatus: "not_met",
   blockedBy: [],
   archived: false,

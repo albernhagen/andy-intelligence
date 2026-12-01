@@ -227,6 +227,12 @@ export const RunReportRequest = z.object({
   toolingFiles: z.array(z.string().max(300)).max(50).optional(),
   /** Sync: the PR already contained the default branch, so the agent didn't run (AI-72). */
   alreadyCurrent: z.boolean().optional(),
+  /**
+   * A failed run only: the executor failed before the agent ran (sandbox check, setup,
+   * credential), so the fault is the platform's, not the ticket's (ADR-0177). Changes only the
+   * words the ticket shows.
+   */
+  platformFailure: z.boolean().optional(),
   /** Sync: the merge commit the publish step pushed. */
   headSha: z
     .string()

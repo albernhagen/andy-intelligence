@@ -934,7 +934,7 @@ export function useConnectGitHub() {
   );
 }
 
-/** Pending config changes from review findings (ADR-0097), of one project when given. */
+/** Pending config changes from review findings and agent tasks (ADR-0097, AI-459), of one project when given. */
 export function useConfigChanges(projectId?: string) {
   const api = useApi();
   return useQuery({
@@ -945,7 +945,7 @@ export function useConfigChanges(projectId?: string) {
   });
 }
 
-/** Checks a project's review findings for repeated kinds; writes pending proposals only. */
+/** Checks a project's review findings and agent tasks for repeats; writes pending proposals only. */
 export function useSweepConfigProposals() {
   const api = useApi();
   return useWrite(async (projectId: string) =>
