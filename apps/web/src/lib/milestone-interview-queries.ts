@@ -1,0 +1,102 @@
+import { useCallback, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  MilestoneInterviewStreamEvent,
+  type MilestoneInterviewTurnResult,
+  type MilestoneInterviewView,
+} from "@andy/contracts";
+import { unwrap, useApi } from "@/lib/api";
+import { readSse } from "@/lib/brief-chat";
+
+/** The milestone interview's reads and writes (AI-434, ADR-0181). */
+
+const PATH = "/api/projects/{projectId}/milestones/{milestoneId}/interview";
+const key = (projectId: string, milestoneId: string) => [
+  "milestone-interview",
+  projectId,
+  milestoneId,
+];
+
+/** The milestone's interview, its proposal, and whether chat is on. */
+export function useMilestoneInterview(projectId: string, milestoneId: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: key(projectId, milestoneId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET(PATH, { params: { path: { projectId, milestoneId } } }),
+      ) as MilestoneInterviewView,
+  });
+}
+
+/** Sends one message to the interview and streams Claude's reply. */
+export function useSendMilestoneInterview(projectId: string, milestoneId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const [streaming, setStreaming] = useState<{ message: string; text: string } | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [result, setResult] = useState<MilestoneInterviewTurnResult | null>(null);
+
+  const send = useCallback(
+    async (message: string): Promise<MilestoneInterviewTurnResult | null> => {
+      setError(null);
+      setResult(null);
+      setStreaming({ message, text: "" });
+      const ended: { result: MilestoneInterviewTurnResult | null } = { result: null };
+      try {
+        const res = await api.POST(PATH, {
+          params: { path: { projectId, milestoneId } },
+          body: { message },
+          parseAs: "stream",
+        });
+        if (!res.response.ok || !res.data) unwrap({ ...res, data: undefined });
+        await readSse<MilestoneInterviewStreamEvent>(
+          res.data as ReadableStream<Uint8Array>,
+          (event) => {
+            if (event.type === "text") {
+              setStreaming((s) => s && { ...s, text: s.text + event.text });
+            } else if (event.type === "result") {
+              ended.result = event.result;
+            } else {
+              throw new Error(event.error);
+            }
+          },
+          MilestoneInterviewStreamEvent,
+        );
+        const done = ended.result;
+        if (!done) throw new Error("the reply stopped before it finished: send it again");
+        setResult(done);
+        if (done.kind === "done") {
+          queryClient.setQueryData<MilestoneInterviewView>(key(projectId, milestoneId), (view) =>
+            view ? { ...view, chat: done.chat, draft: done.draft } : view,
+          );
+        }
+        void queryClient.invalidateQueries({ queryKey: key(projectId, milestoneId) });
+        return done;
+      } catch (err) {
+        setError(err);
+        return null;
+      } finally {
+        setStreaming(null);
+      }
+    },
+    [api, projectId, milestoneId, queryClient],
+  );
+
+  return { send, streaming, error, result, sending: streaming !== null };
+}
+
+/** Starts the interview over: the conversation and its proposal go. */
+export function useClearMilestoneInterview(projectId: string, milestoneId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const res = await api.DELETE(PATH, { params: { path: { projectId, milestoneId } } });
+      if (!res.response.ok) unwrap({ ...res, data: undefined });
+    },
+    // Every milestone's view: another one's `busyWith` clears too.
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: ["milestone-interview", projectId] }),
+  });
+}

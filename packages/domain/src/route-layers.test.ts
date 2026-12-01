@@ -13,7 +13,7 @@ import { TicketService } from "./tickets";
 
 const sonnet = DEFAULT_ROUTING.tiers.fast[0]!;
 const opus = DEFAULT_ROUTING.tiers.strong[0]!;
-const project = { defaultWorker: "agent" as const };
+const project = { id: "web", defaultWorker: "agent" as const };
 const ticket = (overrides: TicketOverrides = {}, size: "S" | "M" | null = "S") => ({
   size,
   overrides,

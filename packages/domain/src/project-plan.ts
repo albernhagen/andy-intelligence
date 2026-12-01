@@ -3,6 +3,7 @@ import {
   ProjectPlanProposal,
   WorkTrackerError,
   type EventActor,
+  type PlanChat,
   type PlannedMilestone,
   type Project,
   type ProjectPlan,
@@ -110,6 +111,59 @@ export class ProjectPlanService {
   }
 
   /**
+   * A plan chat turn's result (AI-432, ADR-0179): stores the conversation and, when Claude handed
+   * back a plan that passed its check, that plan as the proposal, replacing one that waits or was
+   * rejected. Andy is on the screen, so no Needs-you email goes out. Written only while the stored
+   * conversation is the one the turn started from (`expectedRev`; null: none stored) and the plan
+   * isn't being approved or approved: else nothing is written and `stored` is false. The check
+   * and the write are two steps, so two writes within milliseconds could still cross.
+   */
+  async recordChatTurn(
+    projectId: string,
+    expectedRev: string | null,
+    chat: PlanChat | null,
+    proposal: ProjectPlanProposal | null,
+    actor: EventActor,
+  ): Promise<{ stored: boolean; plan: ProjectPlan | null }> {
+    requireCan(actor, "decide_plan", projectId);
+    const project = await this.project(projectId);
+    const rev = project.planChat ? project.planChat.rev : null;
+    if (rev !== expectedRev || planChatRefusal(project.projectPlan) !== null) {
+      return { stored: false, plan: project.projectPlan };
+    }
+    const plan: ProjectPlan | null = proposal
+      ? {
+          status: "proposed",
+          proposal: ProjectPlanProposal.parse(proposal),
+          proposedBy: actor,
+          proposedAt: this.now().toISOString(),
+          decidedBy: null,
+          decidedAt: null,
+          reason: null,
+          epicIds: [],
+        }
+      : null;
+    await this.tracker.updateProject(projectId, {
+      planChat: chat,
+      ...(plan ? { projectPlan: plan } : {}),
+    });
+    if (plan) {
+      log("project plan proposed from chat", {
+        projectId,
+        milestones: plan.proposal.milestones.length,
+      });
+    }
+    return { stored: true, plan: plan ?? project.projectPlan };
+  }
+
+  /** Starts the plan chat over: the conversation goes; the plan stays (AI-432). Owner only. */
+  async clearChat(projectId: string, actor: EventActor): Promise<void> {
+    requireCan(actor, "decide_plan", projectId);
+    const project = await this.project(projectId);
+    if (project.planChat) await this.tracker.updateProject(projectId, { planChat: null });
+  }
+
+  /**
    * Approves (one epic per milestone, in order) or rejects with a reason (nothing created).
    * Approval is resumable: the plan is `approving` while its epics are created and records each
    * epic as it lands, so if a create fails, approving again carries on from the next milestone
@@ -153,7 +207,8 @@ export class ProjectPlanService {
         decidedBy: actor,
         decidedAt: this.now().toISOString(),
       };
-      await this.tracker.updateProject(projectId, { projectPlan: rejected });
+      // The conversation ends with the decision (AI-432), so a turn still running is dropped.
+      await this.tracker.updateProject(projectId, { projectPlan: rejected, planChat: null });
       log("project plan rejected", { projectId });
       return { plan: rejected, epics: [] };
     }
@@ -162,7 +217,7 @@ export class ProjectPlanService {
         ? plan
         : { ...plan, status: "approving", decidedBy: actor, decidedAt: this.now().toISOString() };
     if (plan.status !== "approving") {
-      await this.tracker.updateProject(projectId, { projectPlan: current });
+      await this.tracker.updateProject(projectId, { projectPlan: current, planChat: null });
     }
     const epics: Ticket[] = [];
     // An epic created by an earlier attempt that failed before recording it is found by its
@@ -245,6 +300,13 @@ export class ProjectPlanService {
     if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
     return project;
   }
+}
+
+/** Why a chat turn can't change the plan now (it is being approved, or approved), or null. */
+export function planChatRefusal(plan: ProjectPlan | null): string | null {
+  if (plan?.status === "approving") return "the plan is being approved: finish its approval";
+  if (plan?.status === "approved") return "the plan is approved already";
+  return null;
 }
 
 /** An epic's body: the milestone's goal, its checks and its rough slices, one line each. */

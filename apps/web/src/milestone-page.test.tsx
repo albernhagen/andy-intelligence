@@ -199,17 +199,22 @@ describe("milestone page (AI-405)", () => {
     await waitFor(() => expect(order()).not.toContain(shipped.key));
   });
 
-  it("GivenATopLevelEpic_WhenDraftTicketsIsOpened_ThenTheEpicPanelsBreakdownShows", async () => {
+  it("GivenATopLevelEpic_WhenBreakdownIsOpened_ThenTheEpicPanelsBreakdownShows", async () => {
     const { harness, flow } = await seeded("/p/ai/m/m1");
 
     const row = (
       await screen.findByRole("link", { name: new RegExp(`^${flow.key} `) }, PAGE_LOAD)
     ).closest("li")!;
-    await harness.user.click(await within(row).findByRole("button", { name: "Draft tickets" }));
+    const toggle = await within(row).findByRole("button", { name: "Breakdown" });
+    await harness.user.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
 
     const breakdown = await within(row).findByRole("region", { name: "Breakdown" });
-    // M1 is not reviewed, so drafting waits, as on the epic panel.
-    expect(within(breakdown).getByText(/approve it on the roadmap first/)).toBeTruthy();
+    // M1 is not reviewed, so drafting waits, as on the epic panel, and says so where it is seen.
+    expect(
+      await within(breakdown).findByText(/Can't draft yet: .*approve it on the roadmap first/),
+    ).toBeTruthy();
+    expect(within(breakdown).getByRole("link", { name: "Open the roadmap" })).toBeTruthy();
   });
 
   it("GivenAnOpenQuestionOnATicketInTheMilestone_WhenThePageShows_ThenNeedsYouLinksToIt", async () => {

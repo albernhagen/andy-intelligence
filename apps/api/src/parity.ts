@@ -98,6 +98,36 @@ export const PARITY: readonly ParityEntry[] = [
     note: "The web streams the reply as it is written (server-sent events); brief_chat returns it whole.",
   },
   {
+    action:
+      "Project plan: chat with Claude to plan milestones, read the conversation, start over (AI-432)",
+    routes: [`POST ${P}/plan/chat`, `GET ${P}/plan/chat`, `DELETE ${P}/plan/chat`],
+    tools: ["plan_chat", "plan_chat_reset"],
+    note: "The web streams the reply as it is written (server-sent events); plan_chat returns it whole.",
+  },
+  {
+    action:
+      "Ideate: chat with Claude to shape an idea into an epic, read the conversation, start over, record the proposal (AI-433)",
+    routes: [
+      `POST ${P}/ideate/chat`,
+      `GET ${P}/ideate/chat`,
+      `DELETE ${P}/ideate/chat`,
+      `POST ${P}/ideate/chat/record`,
+    ],
+    tools: ["ideate_chat", "ideate_chat_reset", "ideate_chat_record"],
+    note: "The web streams the reply as it is written (server-sent events); ideate_chat returns it whole.",
+  },
+  {
+    action:
+      "Milestone: interview with Claude that drafts its epics and stories, read it, start over (AI-434)",
+    routes: [
+      `POST ${P}/milestones/:milestoneId/interview`,
+      `GET ${P}/milestones/:milestoneId/interview`,
+      `DELETE ${P}/milestones/:milestoneId/interview`,
+    ],
+    tools: ["milestone_interview", "milestone_interview_reset"],
+    note: "The web streams the reply as it is written (server-sent events); milestone_interview returns it whole.",
+  },
+  {
     action: "Ticket: create, list, read, edit, parent, comment, ask a question",
     routes: [
       `POST ${P}/tickets`,
@@ -305,6 +335,11 @@ export const PARITY: readonly ParityEntry[] = [
     routes: ["GET /api/roadmap", `GET ${P}/roadmap`, `GET ${P}/milestone-map`],
     tools: ["roadmap", "milestone_map"],
     note: "Both return milestones in order with their epics, and No milestone (AI-305); the web Roadmap screen (AI-202) shows it.",
+  },
+  {
+    action: "What's next: a project's next actions (AI-445)",
+    routes: [`GET ${P}/next-actions`],
+    tools: ["next_actions"],
   },
   {
     action: "What's new",
