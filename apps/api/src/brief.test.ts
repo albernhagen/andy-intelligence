@@ -67,7 +67,7 @@ describe("POST /api/projects/{projectId}/brief", () => {
 
   it("GivenASectionOverItsCap_WhenSubmitted_Then422NamingItAndNoPr", async () => {
     const s = await setup();
-    const vision = Array.from({ length: 81 }, (_, i) => `w${i}`).join(" ");
+    const vision = Array.from({ length: 201 }, (_, i) => `w${i}`).join(" ");
     const res = await s.submit({ ...answers, vision });
     expect(res.status).toBe(422);
     expect(await res.json()).toMatchObject({ details: ["Vision"] });

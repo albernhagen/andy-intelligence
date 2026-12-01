@@ -15,6 +15,28 @@ export function Textarea({ className, ...props }: React.ComponentProps<"textarea
   return <textarea className={cn(field, "min-h-20", className)} {...props} />;
 }
 
+/**
+ * A textarea that grows with its text up to 60% of the viewport, then scrolls (AI-419): long
+ * answers stay readable when Andy reviews a draft. `rows` sets its smallest height.
+ */
+export function AutoTextarea({ className, value, ...props }: React.ComponentProps<"textarea">) {
+  const ref = React.useRef<HTMLTextAreaElement>(null);
+  React.useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+  }, [value]);
+  return (
+    <textarea
+      ref={ref}
+      value={value}
+      className={cn(field, "max-h-[60vh] resize-y overflow-y-auto", className)}
+      {...props}
+    />
+  );
+}
+
 export function Select({ className, ...props }: React.ComponentProps<"select">) {
   return <select className={cn(field, "h-9", className)} {...props} />;
 }

@@ -66,6 +66,18 @@ const SECTION_BODIES: Record<BriefSectionTitle, (a: BriefAnswers) => string> = {
   "Open questions": (a) => (a.openQuestions.length === 0 ? "None yet." : bullets(a.openQuestions)),
 };
 
+/** Each section's words and cap, as `renderBrief` counts them: the form shows them live (AI-419). */
+export function briefSectionWords(
+  answers: BriefAnswers,
+): { title: BriefSectionTitle; words: number; maxWords: number; fields: readonly string[] }[] {
+  return BRIEF_SECTIONS.map(({ title, maxWords, fields }) => ({
+    title,
+    words: countWords(SECTION_BODIES[title](answers)),
+    maxWords,
+    fields,
+  }));
+}
+
 export function renderBrief(answers: BriefAnswers): BriefRender {
   const parts = [
     `# Project brief — ${plainAnswer(answers.projectName)}`,

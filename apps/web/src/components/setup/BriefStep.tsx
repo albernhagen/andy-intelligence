@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
-import { Input, Textarea } from "@/components/ui/input";
+import { AutoTextarea } from "@/components/ui/input";
 import { QueryError } from "@/components/Status";
 import { toast } from "@/components/ui/toast";
 import {
@@ -12,7 +12,9 @@ import {
   loadDraftRun,
   loadNotes,
   loadOpenedBrief,
+  fieldProblem,
   missingOn,
+  sectionWordsOf,
   saveDraft,
   saveDraftRun,
   saveNotes,
@@ -20,6 +22,7 @@ import {
   toAnswers,
   type BriefDraft,
   type OpenedBrief,
+  type SectionWords,
 } from "@/lib/brief-draft";
 import { useBriefDraft, useSubmitBrief } from "@/lib/setup-queries";
 import { NotesPage } from "./BriefNotes";
@@ -114,9 +117,13 @@ export function BriefStep({
   const current = BRIEF_PAGES[page]!;
   const last = page === BRIEF_PAGES.length - 1;
   const missing = missingOn(current, draft);
+  // AI-419: word caps checked live, per section, so nothing surprises Andy at submit.
+  const sectionWords = sectionWordsOf(draft);
+  const problems = current.questions.filter((q) => fieldProblem(q, draft) !== null);
+  const blocked = missing.length > 0 || problems.length > 0;
   const answers = last ? toAnswers(projectName, draft) : null;
   const next = () => {
-    if (missing.length > 0) return;
+    if (blocked) return;
     if (!last) return setPage(page + 1);
     if (!answers) return;
     submit.mutate(answers, {
@@ -143,7 +150,7 @@ export function BriefStep({
       step="brief"
       meta={`page ${page + 2} of ${BRIEF_PAGES.length + 1} · about 3 minutes`}
       title={current.title}
-      onSubmit={missing.length === 0 && !submit.isPending ? next : undefined}
+      onSubmit={!blocked && !submit.isPending ? next : undefined}
       hint={
         agentDraft.data?.draft
           ? "Saved as you type. The PR also adds the draft's research summary as docs/product/research.md."
@@ -154,7 +161,7 @@ export function BriefStep({
           <Button variant="outline" className="h-11 sm:h-9" onClick={() => setPage(page - 1)}>
             Back
           </Button>
-          <MainButton onClick={next} disabled={missing.length > 0 || submit.isPending}>
+          <MainButton onClick={next} disabled={blocked || submit.isPending}>
             {last ? "Propose the brief" : "Next"}
           </MainButton>
         </>
@@ -169,16 +176,24 @@ export function BriefStep({
           className: "text-base sm:text-sm",
         };
         return (
-          <Field key={q.field} label={q.label} help={q.optional ? "Optional" : undefined}>
-            {q.list || q.field === "idea" ? (
-              <Textarea {...props} rows={q.field === "idea" ? 3 : 2} />
-            ) : (
-              <Input {...props} className={`${props.className} max-sm:h-11`} />
-            )}
+          <Field
+            key={q.field}
+            label={q.label}
+            help={wordsHelp(q.optional ?? false, sectionWords[q.field])}
+            error={fieldProblem(q, draft) ?? undefined}
+          >
+            {/* AI-419: every answer grows with its text, so a drafted one reads in full. */}
+            <AutoTextarea {...props} rows={q.list || q.field === "idea" ? 3 : 2} />
           </Field>
         );
       })}
       {submit.error && <QueryError error={submit.error} />}
     </StepCard>
   );
+}
+
+/** "Vision: 94 of 200 words", shared by a section's answers; "Optional · " first if it is. */
+function wordsHelp(optional: boolean, w: SectionWords): string {
+  const count = `${w.title}: ${w.words} of ${w.maxWords} words`;
+  return optional ? `Optional · ${count}` : count;
 }

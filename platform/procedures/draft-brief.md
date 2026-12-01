@@ -14,7 +14,7 @@ Procedure for drafting the brief (AI-412, ADR-0167; the brief: ADR-0053). Andy p
 
 ## The answers
 
-One per brief question (`onboard.md`). Plain text, one line each (lists: one item per entry, at most 10, most important first). Each is short: the brief caps a section at 80 to 200 words, so aim for one to three sentences.
+One per brief question (`onboard.md`). Plain text, one line each (lists: one item per entry, at most 15 of 500 characters, most important first). Keep each section within its word cap (`onboard.md`: Idea 200, Users and business 200, Vision 200, Goals and non-goals 300, Architectural expectations 400 shared by six answers, Open questions 150), counted over all of its answers; a section over its cap cannot be proposed. Detail beyond a cap goes in `research`.
 
 - `idea`, `problem`: what it is; what hurts today.
 - `users`, `business`: who uses it; revenue intent, or "none".

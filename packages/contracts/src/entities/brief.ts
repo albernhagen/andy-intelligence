@@ -7,15 +7,19 @@ import { z } from "zod";
  */
 
 /** The brief's word budget (`docs/product/brief.md` in `context-budget.json`). */
-export const BRIEF_MAX_WORDS = 800;
+export const BRIEF_MAX_WORDS = 1600;
 /**
  * Characters of brief text, as encoded, an agent task's prompt carries at most (AI-112): a
  * rendered brief at its word budget fits with room to spare; a longer one is cut and marked.
  */
-export const BRIEF_CONTEXT_MAX_CHARS = 12_000;
+export const BRIEF_CONTEXT_MAX_CHARS = 24_000;
 
-const Answer = z.string().trim().min(1).max(2000);
-const ListItem = z.string().trim().min(1).max(300);
+/** List limits (AI-419: were 10 items of 300 characters). */
+export const BRIEF_LIST_ITEMS = 15;
+export const BRIEF_LIST_ITEM_CHARS = 500;
+export const BRIEF_ANSWER_CHARS = 2000;
+const ListItem = z.string().trim().min(1).max(BRIEF_LIST_ITEM_CHARS);
+const Answer = z.string().trim().min(1).max(BRIEF_ANSWER_CHARS);
 
 export const BriefAnswers = z.object({
   projectName: z.string().trim().min(1).max(60),
@@ -24,8 +28,8 @@ export const BriefAnswers = z.object({
   users: Answer,
   business: Answer,
   vision: Answer,
-  goals: z.array(ListItem).min(1).max(10),
-  nonGoals: z.array(ListItem).max(10),
+  goals: z.array(ListItem).min(1).max(BRIEF_LIST_ITEMS),
+  nonGoals: z.array(ListItem).max(BRIEF_LIST_ITEMS),
   stack: Answer,
   cloud: Answer,
   environments: Answer,
@@ -36,7 +40,7 @@ export const BriefAnswers = z.object({
    * answer sets from before it still parse; the procedure always asks it.
    */
   design: Answer.optional(),
-  openQuestions: z.array(ListItem).max(10),
+  openQuestions: z.array(ListItem).max(BRIEF_LIST_ITEMS),
 });
 export type BriefAnswers = z.infer<typeof BriefAnswers>;
 export type BriefField = keyof BriefAnswers;
@@ -46,18 +50,19 @@ export type BriefField = keyof BriefAnswers;
  * plus the heading lines, keep a full brief within BRIEF_MAX_WORDS.
  */
 export const BRIEF_SECTIONS = [
-  { title: "Idea", maxWords: 100, fields: ["idea", "problem"] },
-  { title: "Users and business", maxWords: 100, fields: ["users", "business"] },
-  { title: "Vision", maxWords: 80, fields: ["vision"] },
-  { title: "Goals and non-goals", maxWords: 150, fields: ["goals", "nonGoals"] },
+  // AI-419: about double ADR-0053's first caps; Andy found 80 words too short for a vision.
+  { title: "Idea", maxWords: 200, fields: ["idea", "problem"] },
+  { title: "Users and business", maxWords: 200, fields: ["users", "business"] },
+  { title: "Vision", maxWords: 200, fields: ["vision"] },
+  { title: "Goals and non-goals", maxWords: 300, fields: ["goals", "nonGoals"] },
   {
     title: "Architectural expectations",
     // Shared by its six answers, the design answer included (AI-128): raising it would push a
     // brief at every cap past BRIEF_MAX_WORDS.
-    maxWords: 200,
+    maxWords: 400,
     fields: ["stack", "cloud", "environments", "constraints", "qualityBar", "design"],
   },
-  { title: "Open questions", maxWords: 80, fields: ["openQuestions"] },
+  { title: "Open questions", maxWords: 150, fields: ["openQuestions"] },
 ] as const satisfies readonly {
   title: string;
   maxWords: number;

@@ -4,9 +4,12 @@ import {
   EMPTY_DRAFT,
   composeFeedback,
   draftFrom,
+  fieldProblem,
   loadOpenedBrief,
   missingOn,
+  sectionWordsOf,
   toAnswers,
+  type BriefDraft,
 } from "./brief-draft";
 
 const full = {
@@ -92,5 +95,37 @@ describe("composeFeedback (AI-412)", () => {
 
   it("GivenTooMuch_WhenComposed_ThenCutToTheCap", () => {
     expect(composeFeedback("x".repeat(50), [], {}, 10)).toHaveLength(10);
+  });
+});
+
+describe("fieldProblem (AI-419)", () => {
+  const empty: BriefDraft = EMPTY_DRAFT;
+  const question = (field: string) =>
+    BRIEF_PAGES.flatMap((p) => p.questions).find((q) => q.field === field)!;
+
+  it("GivenAVisionOverItsCap_WhenChecked_ThenItSaysByHowMuch", () => {
+    const draft = { ...empty, vision: "word ".repeat(205) };
+    expect(sectionWordsOf(draft).vision).toEqual({ title: "Vision", words: 205, maxWords: 200 });
+    expect(fieldProblem(question("vision"), draft)).toMatch(/^Vision is 205 words; cut 5/);
+    expect(fieldProblem(question("vision"), { ...empty, vision: "word ".repeat(150) })).toBeNull();
+  });
+
+  it("GivenGoalsAndNonGoals_WhenTheirSectionIsOver_ThenBothFieldsSayIt", () => {
+    const draft = {
+      ...empty,
+      goals: "a b c d e f g h i j k l m n o p q r s t\n".repeat(15),
+      nonGoals: "x y z w\n".repeat(15),
+    };
+    expect(fieldProblem(question("goals"), draft)).toMatch(/^Goals and non-goals is \d+ words/);
+    expect(fieldProblem(question("nonGoals"), draft)).toMatch(/^Goals and non-goals is/);
+  });
+
+  it("GivenTooManyOrTooLongListItems_WhenChecked_ThenTheLimitIsNamed", () => {
+    expect(fieldProblem(question("goals"), { ...empty, goals: "g\n".repeat(16) })).toBe(
+      "16 items; at most 15, one per line.",
+    );
+    expect(fieldProblem(question("goals"), { ...empty, goals: `ok\n${"x".repeat(501)}` })).toBe(
+      "Line 2 is 501 characters; at most 500.",
+    );
   });
 });
