@@ -8,8 +8,9 @@ ARG NODE_VERSION=24.22.2
 ARG NODE_SHA256_X64=48cc0e21e048790e54c0cf5749c2725005313d652651c40b7a21feb9697aaf75
 ARG NODE_SHA256_ARM64=eb187837a2230d4047161ac0be008584e16b46f726e9c9490ee35dc6b17d9ba8
 ARG PNPM_VERSION=10.28.0
-# The version claude-code-action installed in the live runs (agent job log, 2026-11-07).
-ARG CLAUDE_CODE_VERSION=2.1.312
+# The version the pinned claude-code-action installs (its src/entrypoints/run.ts); the self-test
+# fails when they differ (AI-437).
+ARG CLAUDE_CODE_VERSION=2.1.329
 
 RUN apt-get update -qq \
   && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \

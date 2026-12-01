@@ -155,6 +155,30 @@ export const GIT_SENSITIVE = [
   "objects/info/http-alternates",
 ];
 
+/**
+ * The empty directory Claude Code's sandbox (2.1.329 on, AI-437) creates in each write-denied
+ * directory to pin it against replacement. Empty, it can't steer git, so fingerprints skip it.
+ */
+export const SANDBOX_NOREPLACE = ".claude-sandbox-noreplace";
+
+/** True when `path` is the sandbox's empty pin directory (a real directory, not a symlink). */
+function isNoReplacePin(path) {
+  const r = readNoFollow(path);
+  if (r.code || !r.stat.isDirectory()) return false;
+  try {
+    return readdirSync(path).length === 0;
+  } catch {
+    return false;
+  }
+}
+
+/** A directory's entry names, sorted, without the sandbox's empty pin directory. */
+function childNames(path) {
+  return readdirSync(path)
+    .sort()
+    .filter((n) => !(n === SANDBOX_NOREPLACE && isNoReplacePin(join(path, n))));
+}
+
 /** A fingerprint of a path (never followed if it is a symlink): "" when absent. */
 export function fingerprint(path) {
   const r = readNoFollow(path);
@@ -171,19 +195,29 @@ export function fingerprint(path) {
     return `file:${r.stat.mode & 0o777}:${createHash("sha256").update(r.data).digest("hex")}`;
   }
   if (r.stat.isDirectory()) {
-    const names = readdirSync(path).sort();
+    const names = childNames(path);
     return `dir:[${names.map((n) => `${n}=${fingerprint(join(path, n))}`).join(",")}]`;
   }
   return "other";
 }
 
 /**
- * What claude-code-action (pinned d70510b) writes to `.git` itself, outside the sandbox, before
- * Claude starts (AI-47): `git config user.name`/`user.email` and `git remote set-url origin
- * https://x-access-token:<token>@…` (src/github/operations/git-config.ts), and a `/.claude-pr/`
- * line in `info/exclude` (restore-config.ts). check-git ignores the user entries and the remote URL in the action's form of the same URL; `info/exclude` isn't compared at all (see entries()).
+ * What claude-code-action (pinned c84e279, v1.0.284) writes to `.git` itself, outside the
+ * sandbox, before Claude starts (AI-47, AI-437; src/github/operations/git-config.ts):
+ * `git config user.name`/`user.email`; then, because the executor sets `allowed_bots`, a
+ * credential helper (`credential.https://github.com.helper` = `!'<action path>/.git-credential-gh-token'`)
+ * and `git remote set-url origin https://x-access-token@…` (no token); without `allowed_bots`,
+ * `https://x-access-token:<token>@…` instead. It also adds a `/.claude-pr/` line to
+ * `info/exclude` (restore-config.ts). check-git ignores the user entries, that exact helper
+ * entry, and the remote URL in either of the action's forms of the same URL; `info/exclude`
+ * isn't compared at all (see entries()).
  */
 const ACTION_CONFIG_KEYS = new Set(["user.name", "user.email"]);
+
+/** The action's helper entry: its key, and its value naming the script in the action's own checkout. */
+const ACTION_HELPER_KEY = "credential.https://github.com.helper";
+const ACTION_HELPER_VALUE =
+  /^!'\/[^'\n]*\/_actions\/anthropics\/claude-code-action\/[0-9a-f]{40}\/\.git-credential-gh-token'$/;
 
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
 
@@ -209,14 +243,19 @@ export function configFingerprint(path) {
     .split("\0")
     .filter((e) => e !== "")
     .filter((e) => !ACTION_CONFIG_KEYS.has(e.split("\n")[0]))
+    .filter((e) => {
+      const [key, ...rest] = e.split("\n");
+      return !(key === ACTION_HELPER_KEY && ACTION_HELPER_VALUE.test(rest.join("\n")));
+    })
     .map((e) => {
       const [key, ...rest] = e.split("\n");
       if (key !== "remote.origin.url") return e;
-      // The action's URL is the checkout's with its token as userinfo and `.git` appended; only
+      // The action's URL is the checkout's with `x-access-token` (and its token, without the
+      // helper) as userinfo and `.git` appended; only
       // that form compares equal to the pristine URL (another host, repo or scheme doesn't).
       const url = rest
         .join("\n")
-        .replace(/^https:\/\/x-access-token:[^@/]*@/, "https://")
+        .replace(/^https:\/\/x-access-token(:[^@/]*)?@/, "https://")
         .replace(/\.git$/, "");
       return `${key}\n${url}`;
     });
@@ -233,7 +272,7 @@ function entries(path, sensitive) {
   const r = readNoFollow(path);
   if (r.code || !r.stat.isDirectory()) return null;
   const out = new Map();
-  for (const n of readdirSync(path).sort()) {
+  for (const n of childNames(path)) {
     const child = join(path, n);
     if (sensitive === "info" && n === "exclude") {
       const f = readNoFollow(child);
@@ -253,6 +292,9 @@ export function infoFingerprint(path) {
 
 const FINGERPRINTS = { config: configFingerprint, info: infoFingerprint };
 
+/** The fingerprint of an empty regular file, whatever its mode. */
+const EMPTY_FILE = new RegExp(`^file:\\d+:${createHash("sha256").update("").digest("hex")}$`);
+
 /** check-git: the sensitive paths that differ between the pristine and the live `.git`. */
 export function gitTampering({ pristine, live }) {
   let top;
@@ -264,7 +306,12 @@ export function gitTampering({ pristine, live }) {
   if (!top.isDirectory()) return [".git"];
   return GIT_SENSITIVE.filter((p) => {
     const fp = FINGERPRINTS[p] ?? fingerprint;
-    return fp(join(pristine, p)) !== fp(join(live, p));
+    const before = fp(join(pristine, p));
+    const after = fp(join(live, p));
+    // The sandbox binds an empty file over a write-denied path that doesn't exist (AI-437,
+    // e.g. objects/info/alternates). Empty, none of these paths can steer git.
+    if (before === "" && EMPTY_FILE.test(after)) return false;
+    return before !== after;
   });
 }
 
