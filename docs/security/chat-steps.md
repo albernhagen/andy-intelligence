@@ -1,4 +1,4 @@
-# Threat model: Claude chat steps (plan, ideate, milestone interview)
+# Threat model: Claude chat steps (plan, ideate, milestone interview, refine)
 
 The chat steps after the brief chat. The gateway, the key, outbound requests, spend, request time and late writes (`rev`): [`chat.md`](chat.md). PRs that change one of these steps update this file.
 
@@ -27,3 +27,12 @@ As the plan chat, except:
 - **Sent:** the brief, the milestone and its case, other milestones' names and outcomes, this milestone's epic titles: escaped, untrusted.
 - **Output tool:** `propose_breakdown` (spec, questions, epics with stories): checked and stored as a draft. A turn creates nothing.
 - **Accept (AI-452, ADR-0182, R-AI-452):** `POST …/interview/accept`; MCP `milestone_interview_accept`. Owner only (`start_run`, `change_milestones`). Creates the draft's epics on the milestone and their stories in Ideas (at most 6 of 6), stores the spec on the milestone, deletes the interview. Claimed by an atomic checked write and a lease; resumable; never twice. No model call.
+
+## Refine chat (AI-436, ADR-0187, R-AI-436)
+
+As the plan chat, except:
+
+- **Entry points:** `GET`, `POST`, `DELETE /api/projects/:id/tickets/:ticketId/refine-chat`; MCP `refine_chat`, `refine_chat_reset`; apply below. Owner only (`start_run`); Up-next tickets with no open question, never an epic; one refine chat per project. Message ≤ 4,000 characters.
+- **Sent:** the ticket (fields, its epic, answered questions, assumptions), the brief and the architecture overview (each cut at 30,000 characters) and the repo's file paths (≤ 1,500), read with the App's installation token: escaped, untrusted. No file contents beyond those two.
+- **Output tool:** `propose_refinement` (fields and gaps in a refine result's shape): checked and stored as a draft. A turn changes nothing on the ticket.
+- **Apply:** `POST …/refine-chat/apply`; MCP `refine_chat_apply`. Owner only. Through the refine gate (`RefineGate.applyChat`): the proposed fields over the ticket's own, open gaps asked or assumed under ADR-0075's caps, Ready when nothing is open; then the chat is deleted. Ids derive from the chat run, so a repeat writes nothing new. No model call.

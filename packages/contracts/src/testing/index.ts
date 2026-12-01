@@ -1100,6 +1100,11 @@ export function codeHostContract(
       expect(await host.listFiles(knownRepo, "no/such/folder", "main")).toBeNull();
       expect(await host.listFiles(unknownRepo, "docs", "main")).toBeNull();
     });
+
+    it("GivenAnUnknownRepo_WhenItsTreeIsListed_ThenNull", async () => {
+      const { host, unknownRepo } = await make();
+      expect(await host.listTree(unknownRepo, "main")).toBeNull();
+    });
   });
 }
 

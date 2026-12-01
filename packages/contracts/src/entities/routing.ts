@@ -72,6 +72,8 @@ export const LATER_STEP_TIERS = {
   "ideate-chat": "strong",
   // AI-434: a milestone's interview.
   "milestone-chat": "strong",
+  // AI-436: a ticket's refine chat.
+  "refine-chat": "strong",
 } as const;
 
 const StepTiers = z.preprocess(
