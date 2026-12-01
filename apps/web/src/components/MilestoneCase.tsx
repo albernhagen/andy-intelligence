@@ -1,13 +1,19 @@
 import { useState } from "react";
-import { MILESTONE_CASE_LINE_MAX, type MilestoneCase as Case } from "@andy/contracts";
+import {
+  MILESTONE_CASE_LINE_MAX,
+  type CostTotals,
+  type MilestoneCase as Case,
+} from "@andy/contracts";
 import { QueryError } from "@/components/Status";
+import { formatCostTotals } from "@/components/TicketCostLine";
 import { Button } from "@/components/ui/button";
 import { Field, Textarea } from "@/components/ui/input";
 import { useSetMilestoneCase } from "@/lib/queries";
 
 /**
  * A milestone's case beside its status control (ADR-0149, AI-365): who it serves, the expected
- * return, the cheapest way to test it, and its effort (derived on the server from its tickets).
+ * return, the cheapest way to test it, its effort (derived on the server from its tickets) and
+ * what its tickets' agent tasks have cost so far (AI-456).
  * The owner writes or edits it here; each save goes through the milestone route, so the API
  * refuses anyone else and logs the change. With no case it says so, and approving still works.
  */
@@ -37,7 +43,13 @@ export function MilestoneCaseView({
   milestone: m,
 }: {
   projectId: string;
-  milestone: { id: string; name: string; case: Case | null; effort: Effort };
+  milestone: {
+    id: string;
+    name: string;
+    case: Case | null;
+    effort: Effort;
+    cost?: CostTotals & { partial: boolean };
+  };
 }) {
   const [editing, setEditing] = useState(false);
   return (
@@ -60,6 +72,9 @@ export function MilestoneCaseView({
         <span className="text-muted-foreground">Effort </span>
         {effortText(m.effort)}
       </p>
+      {m.cost && m.cost.completedRuns > 0 && (
+        <p aria-label={`Cost of ${m.name}`}>{formatCostTotals(m.cost, m.cost.partial)}</p>
+      )}
       {!editing && (
         <Button type="button" variant="outline" size="sm" onClick={() => setEditing(true)}>
           {m.case ? "Edit case" : "Write case"}

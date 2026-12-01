@@ -296,6 +296,21 @@ describe("ticket costs (AI-455)", () => {
     expect(perTicket).toHaveBeenCalledTimes(1);
   });
 
+  it("GivenAFillTheStoreDropsAsOlder_WhenAskedAgain_ThenItIsNotReused", async () => {
+    const { raw, store, costs, start, end } = await setup();
+    await store.markBuilt("ai", false);
+    vi.spyOn(store, "list").mockResolvedValue([]);
+    await end(await start("t1"), 1, raw);
+    // A task ended while the fill was reading: the store holds a newer record and drops the put.
+    vi.spyOn(store, "put").mockResolvedValue(false);
+    const perTicket = vi.spyOn(raw, "listForTicket");
+
+    await costs.forTickets("ai", ["t1"]);
+    await costs.forTickets("ai", ["t1"]);
+
+    expect(perTicket).toHaveBeenCalledTimes(2);
+  });
+
   it("GivenACompleteProject_WhenTicketsAreAsked_ThenNoTicketIsReadOnItsOwn", async () => {
     const { raw, costs, start, end } = await setup();
     await end(await start("t1"), 1, raw);

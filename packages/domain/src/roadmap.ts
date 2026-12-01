@@ -4,6 +4,7 @@ import {
   compareRanks,
   notFound,
   type BoardTicket,
+  type CostTotals,
   type Milestone,
   type MilestoneCase,
   type MilestoneStatus,
@@ -14,6 +15,7 @@ import {
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
+import { sumCostTotals } from "./cost";
 import { epicChildren } from "./epic-rollup";
 import { epicStateOf, type EpicState } from "./epic-state";
 import { childGroup } from "./milestone-map";
@@ -26,7 +28,10 @@ import { workViews } from "./work-views";
  * and counts of open tickets. Computed on read, never stored; tickets are grouped as the
  * milestone map groups them (`childGroup`). Reads (ADR-0028): each project's board through the
  * board's read cache (ADR-0126), so an unchanged poll reads one version counter per project; no
- * per-ticket agent-task reads (cost stays on the epic panel).
+ * per-ticket agent-task reads.
+ *
+ * Cost (AI-456, ADR-0183): each epic and milestone sums the stored cost totals its tickets carry
+ * on the board read (`summary.cost`), so the roadmap adds no read of its own.
  *
  * Milestones (AI-305: M4.35, ADR-0131): the project's milestones in order, each with its status,
  * whether it is done (computed: approved, with every epic Done), progress and counts summed over
@@ -58,6 +63,13 @@ export interface RoadmapCounts {
   notStarted: number;
 }
 
+/**
+ * Cost summed over tickets that aren't Cancelled (AI-456): paid dollars, subscription-equivalent
+ * dollars (an estimate, not money spent), tokens, finished agent tasks and those with unknown
+ * cost. `partial`: some tickets' totals could not be read, so the sums may be low.
+ */
+export type RoadmapCost = CostTotals & { partial: boolean };
+
 interface RoadmapEpicFields {
   key: string;
   title: string;
@@ -70,6 +82,8 @@ interface RoadmapEpicFields {
   /** Done tickets of all tickets that aren't Cancelled, child epics' tickets included. */
   progress: { done: number; total: number };
   counts: RoadmapCounts;
+  /** Summed over the same tickets as `progress`. */
+  cost: RoadmapCost;
 }
 
 /** A child epic: nested one level only, so it never has children of its own. */
@@ -94,6 +108,8 @@ export interface RoadmapMilestone {
   /** Summed over its epics (child epics' tickets included). */
   progress: { done: number; total: number };
   counts: RoadmapCounts;
+  /** Summed over its epics (AI-456). */
+  cost: RoadmapCost;
   /** Its top-level epics' keys in rank order; each is in `epics` unless that list was cut. */
   epicKeys: string[];
   /** Why it is worth building (ADR-0149), or null when nobody wrote one. */
@@ -226,10 +242,15 @@ function fields(
   };
   let done = 0;
   let total = 0;
+  const costs: CostTotals[] = [];
+  let partial = false;
   for (const s of under) {
     const group = childGroup(s);
     if (group === "cancelled") continue;
     total += 1;
+    const summary = byId.get(s.id)?.summary;
+    if (summary?.cost) costs.push(summary.cost);
+    if (summary?.costMissing) partial = true;
     if (group === "done") {
       done += 1;
       continue;
@@ -247,6 +268,7 @@ function fields(
     state: roadmapState(epic),
     progress: { done, total },
     counts,
+    cost: { ...sumCostTotals(costs), partial },
   };
 }
 
@@ -311,6 +333,10 @@ function milestoneEntry(
       total: epics.reduce((n, e) => n + e.progress.total, 0),
     },
     counts: epics.reduce((c, e) => sum(c, e.counts), NO_COUNTS),
+    cost: {
+      ...sumCostTotals(epics.map((e) => e.cost)),
+      partial: epics.some((e) => e.cost.partial),
+    },
     epicKeys: epics.map((e) => e.key),
     case: m.case ?? null,
     spec: m.spec ?? null,

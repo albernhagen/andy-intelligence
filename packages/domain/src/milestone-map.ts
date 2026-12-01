@@ -1,7 +1,16 @@
-import { notFound, type Project, type Stage, type Ticket, type WorkTracker } from "@andy/contracts";
+import {
+  notFound,
+  type CostTotals,
+  type Project,
+  type Stage,
+  type Ticket,
+  type WorkTracker,
+} from "@andy/contracts";
+import { sumCostTotals } from "./cost";
 import { epicChildren, type EpicChild } from "./epic-rollup";
 import { epicStateOf, type EpicState } from "./epic-state";
 import { DomainError } from "./errors";
+import { NO_STORED_COSTS, type CostsOfTickets, type ProjectCosts } from "./ticket-costs";
 import { ProjectTickets } from "./ticket-snapshots";
 
 /**
@@ -9,7 +18,8 @@ import { ProjectTickets } from "./ticket-snapshots";
  * review (with the PR), in progress, blocked (and on what) or not started. Computed on read from
  * ticket data, never stored or hand-edited; it replaces the table that lived in
  * `docs/build-log.md`. Reads: the project's ticket list once, and the history of at most
- * `MAX_MAP_PR_READS` tickets in review for their PR number (ADR-0028).
+ * `MAX_MAP_PR_READS` tickets in review for their PR number (ADR-0028). With the cost service,
+ * each epic's cost from its children's stored totals (AI-456, ADR-0183): one more call.
  */
 
 /** Open epics one map shows, in rank order; past it the map says `truncated.epics`. */
@@ -47,6 +57,12 @@ export interface MilestoneMapEpic {
   /** Backlog or Ready with nothing blocking. */
   notStarted: MapItem[];
   cancelled: number;
+  /**
+   * Cost summed over children that aren't Cancelled (AI-456): paid dollars, subscription-equivalent
+   * dollars (an estimate), tokens, finished agent tasks and those with unknown cost. `partial`:
+   * some children's totals were not read, so the sums may be low.
+   */
+  cost: CostTotals & { partial: boolean };
 }
 
 export interface MilestoneMap {
@@ -125,6 +141,7 @@ function epicEntry(
   tickets: readonly Ticket[],
   byId: Map<string, Ticket>,
   prs: ReadonlyMap<string, number>,
+  costs: ProjectCosts,
 ): MilestoneMapEpic {
   const children = epicChildren(epic, tickets);
   const of = (group: ChildGroup) =>
@@ -142,6 +159,10 @@ function epicEntry(
     blocked: of("blocked"),
     notStarted: of("notStarted"),
     cancelled: children.length - counted.length,
+    cost: {
+      ...sumCostTotals(counted.flatMap((c) => costs.byTicket.get(c.id) ?? [])),
+      partial: !costs.complete && counted.some((c) => !costs.byTicket.has(c.id)),
+    },
   };
 }
 
@@ -153,7 +174,7 @@ export function buildMilestoneMap(
   project: Pick<Project, "key">,
   tickets: readonly Ticket[],
   prs: ReadonlyMap<string, number>,
-  options: { epicKey?: string; prsTruncated?: boolean } = {},
+  options: { epicKey?: string; prsTruncated?: boolean; costs?: ProjectCosts } = {},
 ): MilestoneMap {
   const all = mapEpics(tickets, options.epicKey);
   const epics = all.slice(0, MAX_MAP_EPICS);
@@ -168,7 +189,7 @@ export function buildMilestoneMap(
       : [];
   const map: Omit<MilestoneMap, "text"> = {
     projectKey: project.key,
-    epics: epics.map((e) => epicEntry(e, tickets, byId, prs)),
+    epics: epics.map((e) => epicEntry(e, tickets, byId, prs, options.costs ?? NO_STORED_COSTS)),
     unassigned: unassignedAll.slice(0, MAX_MAP_UNASSIGNED),
     truncated: {
       epics: all.length > epics.length,
@@ -188,6 +209,19 @@ const itemText = (i: MapItem) => {
   return notes.length > 0 ? `${i.key} (${notes.join("; ")})` : i.key;
 };
 
+const usd = (n: number) => "$" + n.toFixed(2);
+
+/** " · cost $1.00 paid, ~$2.00 subscription (estimate)", or nothing with no finished agent task. */
+function costText(c: MilestoneMapEpic["cost"]): string {
+  if (c.completedRuns === 0) return "";
+  const known = c.completedRuns > c.unknownRuns;
+  const money = known
+    ? usd(c.paidCostUsd) + " paid, ~" + usd(c.subscriptionCostUsd) + " subscription (estimate)"
+    : "unknown";
+  const unknown = known && c.unknownRuns > 0 ? ", " + c.unknownRuns + " unknown" : "";
+  return " · cost " + money + unknown + (c.partial ? " (partial)" : "");
+}
+
 /** One block per epic: a line per non-empty group, keys with PR, blockers and Needs-you. */
 export function renderMilestoneMapText(map: Omit<MilestoneMap, "text">): string {
   const lines = [`${map.projectKey} milestone map (from tickets)`];
@@ -196,7 +230,7 @@ export function renderMilestoneMapText(map: Omit<MilestoneMap, "text">): string 
     const waiting = e.state === "waiting_for_check" ? " · waiting for your check" : "";
     lines.push(
       "",
-      `${e.key}: ${e.title}: ${e.progress.done} of ${e.progress.total} done${waiting}`,
+      `${e.key}: ${e.title}: ${e.progress.done} of ${e.progress.total} done${waiting}${costText(e.cost)}`,
     );
     const groups: [string, string[]][] = [
       ["Done", e.done],
@@ -230,7 +264,15 @@ export class MilestoneMapReader {
     >,
     /** AI-318: the project's tickets through the snapshot, so a call reads only what changed. */
     private readonly tickets: ProjectTickets = new ProjectTickets(tracker),
+    /** AI-456: the stored cost totals of the shown epics' children; without it, no cost. */
+    private readonly costsOf: CostsOfTickets | null = null,
   ) {}
+
+  /** A failed read costs the cost figures, never the map. */
+  private async costs(projectId: string, ids: readonly string[]): Promise<ProjectCosts> {
+    if (!this.costsOf) return NO_STORED_COSTS;
+    return this.costsOf(projectId, ids).catch(() => NO_STORED_COSTS);
+  }
 
   async map(projectId: string, epicKey?: string): Promise<MilestoneMap> {
     const project = await this.tracker.getProject(projectId);
@@ -239,10 +281,16 @@ export class MilestoneMapReader {
     const all = mapEpics(tickets, epicKey).slice(0, MAX_MAP_EPICS);
     const review = inReviewUnder(all, tickets).sort(byRank);
     const read = review.slice(0, MAX_MAP_PR_READS);
-    const numbers = await Promise.all(
-      // Only the ticket's PR links, not its whole history (AI-318).
-      read.map(async (t) => (await this.tracker.getLatestPullRequest(projectId, t.id))?.number),
-    );
+    const [numbers, costs] = await Promise.all([
+      Promise.all(
+        // Only the ticket's PR links, not its whole history (AI-318).
+        read.map(async (t) => (await this.tracker.getLatestPullRequest(projectId, t.id))?.number),
+      ),
+      this.costs(
+        projectId,
+        all.flatMap((e) => epicChildren(e, tickets).map((c) => c.id)),
+      ),
+    ]);
     const prs = new Map<string, number>();
     read.forEach((t, i) => {
       const n = numbers[i];
@@ -251,6 +299,7 @@ export class MilestoneMapReader {
     return buildMilestoneMap(project, tickets, prs, {
       epicKey,
       prsTruncated: review.length > read.length,
+      costs,
     });
   }
 }
