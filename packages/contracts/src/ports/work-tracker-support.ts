@@ -58,6 +58,7 @@ export function buildProject(input: NewProject): Project {
     projectPlan: null,
     briefDraft: null,
     briefChat: null,
+    planChat: null,
     setupMarks: {},
     logoUpdatedAt: null,
   };

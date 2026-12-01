@@ -58,7 +58,12 @@ export const PROJECTS_LINKS: readonly { label: string; to: string }[] = [
 /** Screens under a destination, reached from its page and the palette (AI-189: M6.10). */
 export function projectPageLinks(scope: Scope): { label: string; to: string }[] {
   if (scope.kind !== "project") return [];
-  return [{ label: "Releases", to: `/p/${encodeURIComponent(scope.projectId)}/releases` }];
+  const base = `/p/${encodeURIComponent(scope.projectId)}`;
+  // Setup (AI-430): always reachable from the palette, finished or not.
+  return [
+    { label: "Releases", to: `${base}/releases` },
+    { label: "Setup", to: `${base}/setup` },
+  ];
 }
 
 /** Every page the shell can open in this scope: what the palette's "Go to" lists. */

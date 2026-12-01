@@ -265,7 +265,7 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
         ? {
             label: "A refine task succeeded",
             status: "unknown",
-            detail: `more tasks ended than the app reads${refine.error ? ` (the newest refine seen failed: ${refine.error})` : ""}: mark this done if a refine passed`,
+            detail: `more tasks ended and more tickets exist than the app reads${refine.error ? ` (the newest refine seen failed: ${refine.error})` : ""}: mark this done if a refine passed`,
           }
         : {
             label: "A refine task succeeded",

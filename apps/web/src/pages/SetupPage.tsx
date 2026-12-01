@@ -326,6 +326,13 @@ function RefineStep({
       actions={
         <>
           {refine.url && <ExternalButton label="Open the refine's run" url={refine.url} />}
+          {!done && !candidate && refine.status !== "running" && (
+            <Button asChild variant="outline" className="h-11 sm:h-9">
+              <Link to="/p/$projectId/roadmap" params={{ projectId }}>
+                Open the roadmap
+              </Link>
+            </Button>
+          )}
           {canMark(step) && !step.marked && (
             <Button
               type="button"
@@ -346,7 +353,7 @@ function RefineStep({
         <p className="text-sm text-muted-foreground">
           {candidate
             ? `It runs on ${candidate.key}: ${candidate.title}.`
-            : "No ticket is in Up next yet: move one there on the board (auto-refine then starts it)."}
+            : "No ticket is in Up next yet. Stories come from epics: on the roadmap, open a milestone's epic and press Draft tickets, approve them, then move one to Up next on the board (auto-refine then starts it)."}
         </p>
       )}
       <RefineResult refine={refine} />

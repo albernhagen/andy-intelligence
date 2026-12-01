@@ -300,6 +300,31 @@ export class BriefService {
     if (project.briefChat) await this.tracker.updateProject(projectId, { briefChat: null });
   }
 
+  /**
+   * The brief on the default branch (AI-432: the plan chat reads it), or why there is none to
+   * read. Two code-host reads, uncached: callers are capped (one chat turn each). No actor check:
+   * the caller's own rule applies.
+   */
+  async merged(projectId: string): Promise<{ text: string } | { problem: string }> {
+    const project = await this.tracker.getProject(projectId);
+    if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
+    if (!this.codeHost) return { problem: "GitHub is not connected" };
+    const repoName = project.repos[0];
+    if (!repoName) return { problem: `project ${project.key} has no repo` };
+    try {
+      const repo = await this.codeHost.getRepo(repoName);
+      if (!repo) return { problem: `the App isn't installed on ${repoName}` };
+      const text = await this.codeHost.readFile(repo.fullName, BRIEF_PATH, repo.defaultBranch);
+      if (text === null || text.trim() === "") {
+        return { problem: "the brief isn't on the default branch yet: merge its PR first" };
+      }
+      return { text };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return { problem: `couldn't read ${repoName}: ${message.slice(0, 200)}` };
+    }
+  }
+
   /** The project's latest brief draft, or null. Owner only, as the brief's write is. */
   async draft(projectId: string, actor: EventActor): Promise<BriefDraft | null> {
     requireCan(actor, "submit_brief", projectId);
