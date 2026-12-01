@@ -12,7 +12,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { REQUEST_TIMEOUT_MS } from "./app";
 import { PUBLIC_URL, REPO, createdApp, githubApp } from "./github/test-app";
 import { ClientMetadataResolver } from "./mcp/client-metadata";
+import { runsChatTurn } from "./mcp/endpoint";
 import { mcpCaller } from "./mcp/test-client";
+import { hashToken, newToken } from "./mcp/tokens";
 
 /** AI-421: the brief chat end to end in-process: fake model, ledger, routing and code host. */
 
@@ -289,27 +291,81 @@ describe("brief chat", () => {
     expect(view.draft).toBeNull();
   });
 
-  it("GivenASlowRequest_WhenItPassesTheRequestTimeout_Then504_ButAChatTurnMayRunLonger", async () => {
+  it("GivenSlowRequests_WhenTheyPass60s_Then504_ExceptAnMcpChatTurn", async () => {
+    const s = await setup();
+    const token = newToken();
+    await s.grants.put(hashToken(token), {
+      kind: "access",
+      clientId: "https://claude.ai/oauth/mcp-client-metadata",
+      email: "andy@example.com",
+      uid: "andy",
+      resource: `${PUBLIC_URL}/mcp`,
+      scope: "",
+      redirectUri: null,
+      codeChallenge: null,
+      expiresAt: "2999-01-01T00:00:00.000Z",
+    });
+    const mcp = (args: object) =>
+      Promise.resolve(
+        s.app.request(`${PUBLIC_URL}/mcp`, {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${token}`,
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+          },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: { name: "brief_chat", arguments: { project: "ai", ...args } },
+          }),
+        }),
+      );
+    let release: () => void = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    const answer = s.model.turn.bind(s.model);
+    vi.spyOn(s.model, "turn").mockImplementation(async (request, onEvent) => {
+      await held;
+      return answer(request, onEvent);
+    });
+    const available = s.model.available.bind(s.model);
+    vi.spyOn(s.model, "available").mockImplementation(async () => {
+      await held;
+      return available();
+    });
     vi.useFakeTimers();
     try {
-      const s = await setup();
-      let release: () => void = () => {};
-      const held = new Promise<void>((r) => (release = r));
-      vi.spyOn(s.tracker, "getProject").mockImplementation(async () => {
-        await held;
-        return null;
-      });
-      const slow = s.call("/api/projects/ai/brief/draft");
-      const turn = s.send("notes");
+      // A read (REST and MCP) stuck on the key check, and an MCP turn stuck on the model.
+      const slowRest = Promise.resolve(s.call("/api/projects/ai/brief/chat"));
+      const slowMcp = mcp({});
+      const turn = mcp({ message: "notes" });
       await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS + 1);
-      const res = await slow;
-      expect(res.status).toBe(504);
-      expect(await json(res)).toEqual({ error: "the request took too long" });
+      for (const res of [await slowRest, await slowMcp]) {
+        expect(res.status).toBe(504);
+        expect(await json(res)).toEqual({ error: "the request took too long" });
+      }
       release();
-      expect((await turn).status).toBe(404);
+      await vi.advanceTimersByTimeAsync(1);
+      const done = await turn;
+      expect(done.status).toBe(200);
+      expect(JSON.stringify(await json(done))).toContain("I drafted the idea.");
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("GivenJsonRpcBodies_ThenOnlyABriefChatCallWithAMessageRunsAChatTurn", () => {
+    const call = (name: string, args: object) => ({
+      method: "tools/call",
+      params: { name, arguments: args },
+    });
+    expect(runsChatTurn(call("brief_chat", { project: "ai", message: "hi" }))).toBe(true);
+    expect(runsChatTurn([call("status", {}), call("brief_chat", { message: "hi" })])).toBe(true);
+    expect(runsChatTurn(call("brief_chat", { project: "ai" }))).toBe(false);
+    expect(runsChatTurn(call("status", { message: "hi" }))).toBe(false);
+    expect(runsChatTurn({ method: "tools/list" })).toBe(false);
+    expect(runsChatTurn(null)).toBe(false);
   });
 
   it("GivenAConversationAtItsSpendCap_WhenAndySends_Then409AndNoCall", async () => {

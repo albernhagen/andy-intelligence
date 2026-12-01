@@ -297,7 +297,7 @@ resource "google_cloud_run_v2_service" "control_plane" {
     # Cost caps (ADR-0028): bound billed time per request and requests per instance.
     # API, webhook and Cloud Tasks handlers should answer fast; MCP streams reconnect.
     # 240s (AI-421, ADR-0174): a streamed brief chat turn runs up to 180s (CHAT_LIMITS.timeoutMs),
-    # one per project at a time; the app ends every other request at 60s (REQUEST_TIMEOUT_MS).
+    # one per project at a time; the app ends every request but an MCP brief_chat turn at 60s (REQUEST_TIMEOUT_MS).
     timeout                          = "240s"
     max_instance_request_concurrency = 80
 

@@ -1,5 +1,6 @@
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import {
+  CHAT_LIMITS,
   WorkTrackerError,
   type ChatModel,
   type CodeEventLog,
@@ -31,7 +32,6 @@ import type { CreatedApp } from "@andy/github";
 import { DomainError, type EmailNotificationsDeps } from "@andy/domain";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
-import { timeout } from "hono/timeout";
 import * as apiRoutes from "./api-routes";
 import { requireAllowedUser, type AuthEnv, type TokenVerifier } from "./auth";
 import type { CodeHostFactory } from "./github/connection";
@@ -49,8 +49,8 @@ import type { InvokerTokenVerifier } from "./watchdog";
 export const MAX_BODY_BYTES = 256 * 1024;
 /** The longest any request but a chat turn may take (ADR-0028); Cloud Run allows 240 s (AI-421). */
 export const REQUEST_TIMEOUT_MS = 60_000;
-const requestTimeout = timeout(REQUEST_TIMEOUT_MS);
-const LONG_REQUEST = /^\/api\/projects\/[^/]+\/brief\/chat$/;
+/** A request that runs a whole chat turn before it answers (MCP `brief_chat`): the turn and a margin. */
+export const CHAT_REQUEST_TIMEOUT_MS = CHAT_LIMITS.timeoutMs + 20_000;
 
 export interface WebConfig {
   firebaseApiKey: string;
@@ -301,13 +301,26 @@ export function createApp(input: AppDeps) {
     return c.json({ error: "internal error" }, 500);
   });
 
-  // ADR-0028, AI-421: Cloud Run's request timeout is 240 s so a streamed chat turn can finish;
-  // every other request still ends at 60 s here. Long: the brief chat's turn and MCP (its
-  // `brief_chat` tool runs the same turn), each bounded by the turn's own 180 s deadline.
+  // ADR-0028, AI-421: Cloud Run's request timeout is 240 s so a chat turn can finish; every
+  // request still ends at 60 s here (504) unless its handler extends the deadline, which only
+  // MCP `brief_chat` with a message does, after auth and the body limit. A streamed turn answers
+  // at once, so it needs no extension; the turn's own 180 s deadline ends its stream. The
+  // response ends at the deadline; a handler still running is not cancelled.
   app.use("*", async (c, next) => {
-    const long =
-      c.req.path === "/mcp" || (c.req.method === "POST" && LONG_REQUEST.test(c.req.path));
-    return long ? next() : requestTimeout(c, next);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      const arm = (ms: number) => {
+        clearTimeout(timer);
+        timer = setTimeout(() => reject(new HTTPException(504)), ms);
+      };
+      c.set("extendDeadline", () => arm(CHAT_REQUEST_TIMEOUT_MS));
+      arm(REQUEST_TIMEOUT_MS);
+    });
+    try {
+      await Promise.race([next(), late]);
+    } finally {
+      clearTimeout(timer);
+    }
   });
 
   // AI-315: one log line per request with the documents it read (`read-meter.ts`).
