@@ -12,6 +12,8 @@ import {
   InMemoryEpicBreakdownStore,
   InMemoryMilestoneStore,
   InMemoryRoutingConfigStore,
+  InMemoryChatModel,
+  InMemorySpendLedger,
   InMemorySpendCapsStore,
   InMemoryProjectLogoStore,
   InMemoryNightLaunchStore,
@@ -48,6 +50,8 @@ export function renderApp(
     tracker?: InMemoryWorkTracker;
     /** A component to render alone, against the same API, instead of the router. */
     ui?: React.ReactElement;
+    /** AI-421: a chat model (with a spend ledger) for the brief chat; absent: chat is off. */
+    chatModel?: InMemoryChatModel;
   } = {},
 ) {
   const tracker = opts.tracker ?? new InMemoryWorkTracker();
@@ -103,6 +107,9 @@ export function renderApp(
     routing,
     spendCapsStore,
     projectLogos,
+    ...(opts.chatModel
+      ? { chatModel: opts.chatModel, spendLedger: new InMemorySpendLedger() }
+      : {}),
     email: opts.email,
     github: {
       publicUrl: "http://localhost",

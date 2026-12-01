@@ -2,6 +2,7 @@ import {
   BRIEF_SECTIONS,
   BriefDraftOutput,
   WorkTrackerError,
+  type BriefChat,
   type BriefDraft,
   type Run,
   type BriefAnswers,
@@ -238,8 +239,11 @@ export class BriefService {
       }),
     );
     this.statusCache.delete(projectId);
-    // AI-412: the draft has done its job once its brief and research are in a PR.
-    if (project.briefDraft) await this.tracker.updateProject(projectId, { briefDraft: null });
+    // AI-412: the draft has done its job once its brief and research are in a PR; so has the
+    // brief chat that drafted it (AI-421).
+    if (project.briefDraft || project.briefChat) {
+      await this.tracker.updateProject(projectId, { briefDraft: null, briefChat: null });
+    }
     return { status: "opened", pullRequest, revised: current !== null };
   }
 
@@ -259,6 +263,41 @@ export class BriefService {
     };
     await this.tracker.updateProject(run.projectId, { briefDraft: draft });
     return draft;
+  }
+
+  /**
+   * Stores a brief chat turn's result (AI-421, ADR-0174): the conversation it left (null removes
+   * it) and, when given, its checked draft as the project's draft, in one write. Written only
+   * while the stored conversation's `rev` is still `expectedRev` (null: none stored); otherwise a
+   * start-over or a proposed brief came first, nothing is written and `stored` is false. The
+   * check and the write are two steps, so two writes within milliseconds could still cross.
+   */
+  async recordChatTurn(
+    projectId: string,
+    expectedRev: string | null,
+    chat: BriefChat | null,
+    draft: { output: BriefDraftOutput; runId: string } | null,
+  ): Promise<{ stored: boolean; draft: BriefDraft | null }> {
+    const project = await this.tracker.getProject(projectId);
+    if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
+    const rev = project.briefChat ? project.briefChat.rev : null;
+    if (rev !== expectedRev) return { stored: false, draft: project.briefDraft };
+    const stored: BriefDraft | null = draft
+      ? { output: draft.output, runId: draft.runId, draftedAt: this.now().toISOString() }
+      : null;
+    await this.tracker.updateProject(projectId, {
+      briefChat: chat,
+      ...(stored ? { briefDraft: stored } : {}),
+    });
+    return { stored: true, draft: stored ?? project.briefDraft };
+  }
+
+  /** Starts the brief chat over: the conversation goes; the draft stays (AI-421). Owner only. */
+  async clearChat(projectId: string, actor: EventActor): Promise<void> {
+    requireCan(actor, "submit_brief", projectId);
+    const project = await this.tracker.getProject(projectId);
+    if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
+    if (project.briefChat) await this.tracker.updateProject(projectId, { briefChat: null });
   }
 
   /** The project's latest brief draft, or null. Owner only, as the brief's write is. */

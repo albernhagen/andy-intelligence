@@ -6,6 +6,8 @@ import {
   FileProposal,
   BaselineProposal,
   assertSettingSubpath,
+  assertSettingWrite,
+  type RepoSettingMethod,
   type RepoSettingRead,
   Repo,
   RepoName,
@@ -892,6 +894,25 @@ export class InMemoryCodeHost implements CodeHost {
     const key = `${repo.fullName.toLowerCase()}#${subpath}`;
     this.settingReads.push(key);
     return structuredClone(this.settings.get(key) ?? { status: 404, data: null });
+  }
+
+  /** Settings writes that went through, in order (`<METHOD> <repo>#<subpath>` and the body). */
+  readonly settingWrites: { key: string; body: unknown }[] = [];
+  /** Test seam: answers to `writeRepoSetting` by `<repo, lower-cased>#<subpath>`; others are 200. */
+  readonly writeAnswers = new Map<string, RepoSettingRead>();
+
+  async writeRepoSetting(
+    fullName: string,
+    method: RepoSettingMethod,
+    subpath: string,
+    body?: unknown,
+  ): Promise<RepoSettingRead | null> {
+    assertSettingWrite(method, subpath, body);
+    const repo = await this.getRepo(fullName);
+    if (!repo) return null;
+    const key = `${repo.fullName.toLowerCase()}#${subpath}`;
+    this.settingWrites.push({ key: `${method} ${key}`, body: structuredClone(body ?? null) });
+    return structuredClone(this.writeAnswers.get(key) ?? { status: 200, data: {} });
   }
 
   async branchSha(fullName: string, branch: string): Promise<string | null> {
