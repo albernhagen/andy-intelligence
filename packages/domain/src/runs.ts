@@ -104,7 +104,7 @@ import {
   type ResolvedRoute,
 } from "./route-resolver";
 import { DIGEST_SUMMARY_RUN, type DigestSummaryResults } from "./digest-summary";
-import { VERIFY_RUN, type VerifyResults } from "./verify-dispatch";
+import { VERIFY_RUN, verifyFindings, type VerifyResults } from "./verify-dispatch";
 import { afterFailure, deadlineAction, MAX_RUN_ATTEMPTS } from "./watchdog";
 import { syncPrompt, type SyncTarget } from "./sync-runs";
 import { winsNightSlot, type NightSlot } from "./night-budget";
@@ -1871,6 +1871,17 @@ export class RunService {
     return prompt;
   }
 
+  /** AI-458: the failed verdict a build after a failed verification should fix, if any. */
+  private async findingsFor(ticket: Ticket): Promise<string | null> {
+    try {
+      return verifyFindings(await this.tracker.listEvents(ticket.projectId, ticket.id));
+    } catch (err) {
+      // Optional context: a build still starts without it.
+      log("WARNING", "verify findings unreadable", { ticket: ticket.key, error: String(err) });
+      return null;
+    }
+  }
+
   private async basePrompt(
     step: StartableStep,
     ticket: Ticket,
@@ -1880,7 +1891,14 @@ export class RunService {
     reservedAdr: number | null,
   ): Promise<string> {
     if (step === "build") {
-      return buildPrompt(ticket, repo, questions, approved?.plan ?? null, reservedAdr);
+      return buildPrompt(
+        ticket,
+        repo,
+        questions,
+        approved?.plan ?? null,
+        reservedAdr,
+        await this.findingsFor(ticket),
+      );
     }
     if (step === "refine") return refinePrompt(ticket, repo, questions);
     const runs = await this.runs.listForTicket(ticket.projectId, ticket.id);
