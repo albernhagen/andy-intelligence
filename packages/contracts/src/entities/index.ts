@@ -75,7 +75,7 @@ export type EnvironmentPolicy = z.infer<typeof EnvironmentPolicy>;
 /**
  * How a project ships (ADR-0114, AI-387: M6.21): `none` (the default; it does not deploy) or
  * `cloud-run`. `environments` is read only when it is `cloud-run`. Not a Deployment record's
- * `kind` (deploy, promote or rollback). Nothing reads it for behaviour yet; M6 tickets do.
+ * `kind` (deploy, promote or rollback). Not `none` turns on Verifying (ADR-0114) and releases.
  */
 export const DeployKind = z.enum(["none", "cloud-run"]);
 export type DeployKind = z.infer<typeof DeployKind>;

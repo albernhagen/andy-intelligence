@@ -316,13 +316,13 @@ function PlanApprovalPicker({ project }: { project: Project }) {
   );
 }
 
-/** How the project ships (ADR-0114, AI-387: M6.21); later M6 tickets read it. */
+/** How the project ships (ADR-0114, AI-387: M6.21): Verifying, verify runs and releases read it. */
 function DeployKindPicker({ project }: { project: Project }) {
   const update = useUpdateProject(project.id);
   return (
     <PickerRow
       label={SETTING_LABELS.deployKind}
-      description="How this project ships. Nothing deploys from it yet."
+      description="How this project ships. Cloud Run turns on the Verifying stage and promote or rollback."
       value={project.deployKind}
       options={DEPLOY_KIND_OPTIONS}
       disabled={update.isPending}
@@ -344,7 +344,7 @@ function EnvironmentsPicker({ project }: { project: Project }) {
       description={
         project.deployKind === "none"
           ? "Not in use: this project does not deploy. Set Deploy kind to Cloud Run to use it."
-          : "Where releases go. Nothing deploys from it yet."
+          : "Where releases go. Merges deploy to the first environment, where they are verified."
       }
       value={project.environments}
       options={ENVIRONMENT_OPTIONS}
