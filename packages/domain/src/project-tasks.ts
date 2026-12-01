@@ -40,7 +40,7 @@ export const PROJECT_TASK_LIMITS: Record<
 > = {
   "plan-project": { maxTurns: 50, timeoutMinutes: 45 },
   ideate: { maxTurns: 40, timeoutMinutes: 45 },
-  // AI-412: reads the notes, the repo and up to 20 hosts' pages; more turns than ideate.
+  // AI-412: reads the notes, the repo and up to 50 hosts' pages (AI-419); more turns than ideate.
   "draft-brief": { maxTurns: 60, timeoutMinutes: 45 },
 };
 

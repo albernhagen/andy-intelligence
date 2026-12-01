@@ -22,8 +22,11 @@ export const BRIEF_DRAFT_LIMITS = {
   source: 500,
   questions: 10,
   question: 500,
-  /** Hosts the agent may fetch: those of links in the notes, first ones first (ADR-0028). */
-  fetchHosts: 20,
+  /**
+   * Hosts the agent may fetch: those Andy links in his notes, his answers and discovery, first
+   * ones first (ADR-0028). Fits a long list of links; past it, the rest aren't opened.
+   */
+  fetchHosts: 50,
 } as const;
 
 const L = BRIEF_DRAFT_LIMITS;
@@ -106,20 +109,34 @@ export const runFetchHostFields = {
   fetchHosts: z.array(FetchHost).max(L.fetchHosts).default([]),
 };
 
+/** File extensions that look like a TLD in bare text ("brief.md", "next.js"): never a host. */
+const FILE_LIKE = new Set(
+  "md mdx txt json yml yaml toml ts tsx js jsx mjs cjs py go rs rb java kt cs tf sh css scss html htm xml svg png jpg jpeg gif webp pdf csv lock env log sql zip".split(
+    " ",
+  ),
+);
+
 /**
- * The hosts of `http(s)` links in Andy's notes, lowercased, de-duplicated, first seen first,
- * at most `fetchHosts`. IP addresses, single labels and internal suffixes are left out, so the
- * agent can reach only public names Andy wrote down.
+ * The hosts Andy links in his own text (notes, his answers and feedback, discovery), lowercased,
+ * de-duplicated, first seen first, at most `fetchHosts`: `http(s)://` links, and bare names such
+ * as `www.example.com` or `example.com/page` (AI-415). IP addresses, single labels, internal
+ * suffixes, e-mail domains and file names ("brief.md") are left out, so the agent can reach only
+ * public names Andy wrote down.
  */
-export function fetchHostsOf(notes: string): string[] {
+export function fetchHostsOf(...texts: (string | null | undefined)[]): string[] {
   const hosts: string[] = [];
-  for (const m of notes.matchAll(/https?:\/\/([^\s/?#"'<>)\]]+)/gi)) {
-    let host = m[1]!.toLowerCase();
-    if (host.includes("@")) continue;
-    host = host.replace(/:\d+$/, "").replace(/\.$/, "");
-    if (!FetchHost.safeParse(host).success || hosts.includes(host)) continue;
-    hosts.push(host);
-    if (hosts.length >= L.fetchHosts) break;
+  const link =
+    /https?:\/\/([^\s/?#"'<>)\]]+)|(?<![\w.@/:-])((?:[a-z0-9-]+\.)+[a-z]{2,63})(?![\w@-])/gi;
+  for (const text of texts) {
+    for (const m of (text ?? "").matchAll(link)) {
+      let host = (m[1] ?? m[2]!).toLowerCase();
+      if (host.includes("@")) continue;
+      host = host.replace(/:\d+$/, "").replace(/\.$/, "");
+      if (m[2] && FILE_LIKE.has(host.slice(host.lastIndexOf(".") + 1))) continue;
+      if (!FetchHost.safeParse(host).success || hosts.includes(host)) continue;
+      hosts.push(host);
+      if (hosts.length >= L.fetchHosts) return hosts;
+    }
   }
   return hosts;
 }

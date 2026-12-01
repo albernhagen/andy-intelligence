@@ -178,11 +178,15 @@ describe("setup path", () => {
     });
     await h.queryClient.invalidateQueries();
     expect(await screen.findByText("Which cloud?")).toBeTruthy();
-    const redraft = screen.getByRole("button", { name: "Redraft with my answers" });
+    const redraft = screen.getByRole("button", { name: "Redraft" });
     expect(redraft.hasAttribute("disabled")).toBe(true);
     await fill(h, "Your notes", "A trail log.");
-    await h.user.type(screen.getByLabelText("Which cloud?"), "GCP");
     expect(redraft.hasAttribute("disabled")).toBe(false);
+    await h.user.type(screen.getByLabelText("Which cloud?"), "GCP, see https://cloud.example.com");
+    // AI-419: a site linked in an answer counts too, and shows as a link.
+    expect(
+      (await screen.findByRole("link", { name: "cloud.example.com" })).getAttribute("href"),
+    ).toBe("https://cloud.example.com");
     await h.user.click(screen.getByRole("button", { name: /^Use this draft/ }));
     expect(await screen.findByDisplayValue("A log of trail runs.")).toBeTruthy();
   });
@@ -190,7 +194,9 @@ describe("setup path", () => {
   it("GivenNotesWithALink_WhenTyped_ThenTheStepNamesTheOnlySiteTheAgentMayOpen", async () => {
     const h = await project("/p/trl/setup");
     await fill(h, "Your notes", "See https://docs.example.com/api");
-    expect(await screen.findByText(/may open pages on: docs\.example\.com\./)).toBeTruthy();
+    const link = await screen.findByRole("link", { name: "docs.example.com" });
+    expect(link.getAttribute("href")).toBe("https://docs.example.com");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer nofollow");
   });
 
   it("GivenAPageWithAnUnansweredQuestion_WhenShown_ThenNextIsDisabled", async () => {

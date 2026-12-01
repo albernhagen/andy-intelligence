@@ -216,7 +216,7 @@ describe("executor context step: draft-brief (AI-412, ADR-0167)", () => {
   });
 
   it("GivenBadHostsOrAnotherStepWithHosts_WhenTheContextIsRead_ThenRefused", () => {
-    const many = Array.from({ length: 21 }, (_, i) => `h${i}.example.com`);
+    const many = Array.from({ length: 51 }, (_, i) => `h${i}.example.com`);
     for (const c of [
       context("draft-brief", { fetchHosts: ["169.254.169.254"] }),
       context("draft-brief", { fetchHosts: ["db.internal"] }),
