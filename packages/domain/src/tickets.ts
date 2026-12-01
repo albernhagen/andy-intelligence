@@ -113,6 +113,11 @@ export interface RunCanceller {
 export interface MoveOptions {
   force?: boolean;
   reason?: string | null;
+  /**
+   * AI-458 (ADR-0184): a ticket leaving Verifying for In progress isn't flagged Needs-you,
+   * because a fix build is queued for it. Only the verify verdict's own move sets it.
+   */
+  fixQueued?: boolean;
 }
 
 /**
@@ -627,7 +632,7 @@ export class TicketService {
     ticketId: string,
     to: Stage,
     actor: EventActor,
-    { force = false, reason = null }: MoveOptions = {},
+    { force = false, reason = null, fixQueued = false }: MoveOptions = {},
   ): Promise<Ticket> {
     const ticket = await this.require(projectId, ticketId);
     if (to === "cancelled") {
@@ -656,7 +661,7 @@ export class TicketService {
         }
       }
     }
-    return this.writeMove(ticket, to, actor, force, reason);
+    return this.writeMove(ticket, to, actor, force, reason, fixQueued && actor === "system");
   }
 
   /** Writes a checked stage move and runs what follows it (unarchive, reopen, dispatch, wake). */
@@ -666,6 +671,7 @@ export class TicketService {
     actor: EventActor,
     force: boolean,
     reason: string | null,
+    fixQueued = false,
   ): Promise<Ticket> {
     const { projectId, id: ticketId } = ticket;
     // Only Done or Cancelled tickets stay archived, so moving out of them unarchives.
@@ -674,8 +680,9 @@ export class TicketService {
     // before the stage changes, so a failure leaves the ticket cancelled (hidden) and retryable.
     const reopen = ticket.stage === "cancelled";
     if (reopen) await this.withdrawOpenQuestions(ticketId, actor);
-    // ADR-0114: a ticket sent back from Verifying (failed verification) needs Andy.
-    const failedVerify = ticket.stage === "verifying" && to === "in_progress";
+    // ADR-0114: a ticket sent back from Verifying (failed verification) needs Andy, unless a
+    // fix build is queued for it (AI-458, ADR-0184).
+    const failedVerify = ticket.stage === "verifying" && to === "in_progress" && !fixQueued;
     const moved = await this.tracker.updateTicket(
       projectId,
       ticketId,
