@@ -74,6 +74,8 @@ export function useSendMilestoneInterview(projectId: string, milestoneId: string
           );
         }
         void queryClient.invalidateQueries({ queryKey: key(projectId, milestoneId) });
+        // The roadmap's next step follows the interview (AI-453).
+        void queryClient.invalidateQueries({ queryKey: ["roadmap"] });
         return done;
       } catch (err) {
         setError(err);
@@ -98,8 +100,10 @@ export function useClearMilestoneInterview(projectId: string, milestoneId: strin
       if (!res.response.ok) unwrap({ ...res, data: undefined });
     },
     // Every milestone's view: another one's `busyWith` clears too.
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: ["milestone-interview", projectId] }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["roadmap"] });
+      return queryClient.invalidateQueries({ queryKey: ["milestone-interview", projectId] });
+    },
   });
 }
 

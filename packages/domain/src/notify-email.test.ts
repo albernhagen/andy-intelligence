@@ -153,6 +153,24 @@ describe("needsYouLine", () => {
     expect(needsYouLine([])).toMatch(/^Waiting for you/);
   });
 
+  it("GivenAFailedTaskFlaggedTheTicket_WhenLined_ThenItsReasonAndTheNextStep", () => {
+    const ticket = {
+      needsAttention: true,
+      needsYouReason: {
+        kind: "platform_failed" as const,
+        step: "build" as const,
+        runId: "r1",
+        reason: "The sandbox check failed",
+        logUrl: null,
+        at: T0.toISOString(),
+      },
+    };
+    expect(needsYouLine([], ticket)).toBe(
+      "The platform failed before the build agent ran: The sandbox check failed. Not your ticket's fault: the platform needs a fix. Starting the task again won't help until it is fixed.",
+    );
+    expect(needsYouLine([q("Which board?")], ticket)).toBe("Question: Which board?");
+  });
+
   it("GivenTwoQuestions_WhenLined_ThenTheFirstQuestionLineAndACount", () => {
     expect(needsYouLine([q("Which board?", { context: "Long context." }), q("b")])).toBe(
       "Question: Which board? (+1 more question)",
