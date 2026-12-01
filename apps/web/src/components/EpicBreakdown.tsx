@@ -90,12 +90,13 @@ function TopLevelBreakdown({ ticket }: { ticket: Ticket }) {
   const breakdown = useEpicBreakdown(path);
   const milestones = useMilestones(ticket.projectId);
   const runs = useRuns(path);
-  // AI-438: never render nothing. A missing read shows why, a slow one says it is loading.
+  // AI-438: never render nothing. A missing read shows why, a slow one says it is loading. A
+  // failed background poll keeps the last data on screen (a waiting draft keeps its controls).
   const failed = [
     { query: breakdown, what: "the epic's breakdown" },
     { query: milestones, what: "the milestones" },
     { query: runs, what: "the epic's agent tasks" },
-  ].find((r) => r.query.error);
+  ].find((r) => r.query.error && r.query.data === undefined);
   let body: ReactNode;
   if (failed) {
     body = (

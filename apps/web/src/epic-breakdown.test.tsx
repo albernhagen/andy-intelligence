@@ -38,8 +38,22 @@ const proposal: EpicBreakdownProposal = {
   ],
 };
 
+/** Set true to make the next reads of the epic's agent tasks fail (AI-438). */
+const runsRead = { fail: false };
+
 async function seeded(status: MilestoneStatus = "approved", path = "/", withRepo = false) {
-  const h = renderApp(path, withRepo ? { githubConnected: true } : undefined);
+  runsRead.fail = false;
+  const h = renderApp(path, {
+    ...(withRepo ? { githubConnected: true } : {}),
+    beforeFetch: async (request: Request) => {
+      if (
+        runsRead.fail &&
+        request.method === "GET" &&
+        /\/runs$/.test(new URL(request.url).pathname)
+      )
+        throw new TypeError("network down");
+    },
+  });
   await h.tracker.createProject({
     name: "AI",
     key: "AI",
@@ -130,6 +144,29 @@ describe("epic breakdown on the epic panel (AI-383)", () => {
     const runs = (await h.runs.listForTicket("ai", epic.id)).filter((r) => r.step === "plan-epic");
     expect(runs).toHaveLength(1);
     expect(link.getAttribute("href")).toBe(`/p/ai/runs/${runs[0]!.id}`);
+  });
+
+  it("GivenTheAgentTasksReadFails_WhenThePanelOpens_ThenTheBoxShowsTheErrorWithRetry", async () => {
+    const { h, epic } = await seeded();
+    runsRead.fail = true;
+    const section = await openPanel(h, epic.key);
+    expect(await within(section).findByRole("alert")).toBeTruthy();
+    runsRead.fail = false;
+    await h.user.click(within(section).getByRole("button", { name: "Retry" }));
+    expect(await within(section).findByRole("button", { name: "Draft tickets" })).toBeTruthy();
+  });
+
+  it("GivenAWaitingDraftOnScreen_WhenABackgroundReadFails_ThenTheDraftKeepsItsControls", async () => {
+    const { h, epic } = await withWaiting();
+    const section = await openPanel(h, epic.key);
+    await within(section).findByRole("button", { name: "Approve: create 2 tickets" });
+    runsRead.fail = true;
+    await h.queryClient.refetchQueries({ queryKey: ["runs"] });
+    expect(h.queryClient.getQueryCache().findAll({ queryKey: ["runs"] })[0]?.state.status).toBe(
+      "error",
+    );
+    expect(within(section).getByRole("button", { name: "Approve: create 2 tickets" })).toBeTruthy();
+    runsRead.fail = false;
   });
 
   it("GivenAChildEpic_WhenItsPanelOpens_ThenThereIsNoBreakdown", async () => {
