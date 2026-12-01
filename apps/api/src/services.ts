@@ -78,6 +78,7 @@ import { BaselineProposer } from "./github/registration";
 import { ChatService } from "./chat-service";
 import { BriefChatService } from "./brief-chat-service";
 import { PlanChatService } from "./plan-chat-service";
+import { IdeateChatService } from "./ideate-chat-service";
 import { DirectExecutor } from "./direct-executor";
 import { actionsTokenVerifier, type ActionsTokenVerifier } from "./github/token";
 import type { ToolServices } from "./mcp/tools";
@@ -599,6 +600,8 @@ export function createServices(raw: AppDeps): Services {
   );
   // AI-432: the plan chat, through the chat gateway; off (it says why) without one.
   const planChat = new PlanChatService(deps.tracker, plans, brief, chat, now);
+  // AI-433: the ideate chat, the same way.
+  const ideateChat = new IdeateChatService(deps.tracker, ideate, brief, chat, now);
   const breakdowns: EpicBreakdownService | null =
     deps.epicBreakdowns && milestoneService
       ? new EpicBreakdownService(deps.tracker, deps.epicBreakdowns, service, milestoneService, now)
@@ -677,6 +680,7 @@ export function createServices(raw: AppDeps): Services {
     ideate,
     plans,
     planChat,
+    ideateChat,
     breakdowns,
     configProposals,
     configRevert,

@@ -80,8 +80,8 @@ function withToolNames(server: McpServer): McpServer {
   return server;
 }
 
-/** MCP tools that run a whole chat turn when called with a message (AI-421, AI-432). */
-const CHAT_TURN_TOOLS: readonly unknown[] = ["brief_chat", "plan_chat"];
+/** MCP tools that run a whole chat turn when called with a message (AI-421, AI-432, AI-433). */
+const CHAT_TURN_TOOLS: readonly unknown[] = ["brief_chat", "plan_chat", "ideate_chat"];
 
 /** Whether a JSON-RPC body (one message or a batch) calls a chat tool with a message. */
 export function runsChatTurn(body: unknown): boolean {
@@ -125,7 +125,7 @@ export function registerMcpEndpoint(app: Hono<AuthEnv>, deps: McpEndpointDeps) {
       enableJsonResponse: true,
     });
     await server.connect(transport);
-    // AI-421, AI-432: only a `brief_chat` or `plan_chat` call that sends a message runs a whole chat turn before it
+    // AI-421, AI-432, AI-433: only a chat tool call that sends a message runs a whole chat turn before it
     // answers, so only it gets the longer deadline. The body is already under the body limit.
     if (
       c.req.method === "POST" &&

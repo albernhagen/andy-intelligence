@@ -3,6 +3,9 @@ import {
   WorkTrackerError,
   type CodeHost,
   type EventActor,
+  type IdeateChat,
+  type IdeateChatDraft,
+  type IdeateChatProposal,
   type IdeateEpic,
   type IdeateQuestion,
   type NewQuestion,
@@ -23,7 +26,8 @@ import type { TicketService } from "./tickets";
  * (`platform/procedures/ideate.md`) become an epic in Ideas and a PR with the `specs/<slug>.md`
  * draft, or, when the idea contradicts the brief, an Ideas ticket holding one question for
  * Andy and no epic. The result comes from an ideate agent task (AI-134, `submitFromRun`), or the
- * owner submits it (Claude desktop follows the procedure itself and calls MCP `ideate`).
+ * owner submits it (Claude desktop follows the procedure itself and calls MCP `ideate`), or Andy
+ * records the proposal he shaped in the ideate chat (AI-433, ADR-0180: `recordFromChat`).
  */
 
 /** Ideas submitted per instance per rolling hour, either outcome (ADR-0028). */
@@ -41,6 +45,8 @@ export type IdeateResult =
 
 export class IdeateService {
   private readonly opened: number[] = [];
+  /** Projects whose chat proposal is being recorded now, so a double click records once. */
+  private readonly recording = new Set<string>();
 
   constructor(
     private readonly tracker: WorkTracker,
@@ -69,6 +75,74 @@ export class IdeateService {
     const earlier = await this.createdBy(run.projectId, actor, run.startedAt);
     if (earlier) return { outcome: "recorded", ticket: earlier };
     return this.apply(run.projectId, { idea: run.idea, result: output }, actor);
+  }
+
+  /**
+   * Stores an ideate chat turn (AI-433): the conversation, and the proposal when Claude handed
+   * one back, as a draft that creates nothing. Written only while the stored conversation's
+   * `rev` is `expectedRev` (null: none stored), so a turn that ends after a start-over or a
+   * recording is dropped. The check and the write are two steps, so two writes within
+   * milliseconds could still cross; only the owner makes either, and the loser is a lost reply.
+   */
+  async recordChatTurn(
+    projectId: string,
+    expectedRev: string | null,
+    chat: IdeateChat | null,
+    draft: { proposal: IdeateChatProposal; idea: string; runId: string } | null,
+  ): Promise<{ stored: boolean; draft: IdeateChatDraft | null }> {
+    const project = await this.tracker.getProject(projectId);
+    if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
+    const rev = project.ideateChat ? project.ideateChat.rev : null;
+    if (rev !== expectedRev) return { stored: false, draft: project.ideateDraft };
+    const stored: IdeateChatDraft | null = draft
+      ? { ...draft, draftedAt: this.now().toISOString() }
+      : null;
+    await this.tracker.updateProject(projectId, {
+      ideateChat: chat,
+      ...(stored ? { ideateDraft: stored } : {}),
+    });
+    return { stored: true, draft: stored ?? project.ideateDraft };
+  }
+
+  /** Starts the ideate chat over: the conversation and its proposal go. Owner only. */
+  async clearChat(projectId: string, actor: EventActor): Promise<void> {
+    requireCan(actor, "start_run", projectId);
+    const project = await this.tracker.getProject(projectId);
+    if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
+    if (project.ideateChat || project.ideateDraft) {
+      await this.tracker.updateProject(projectId, { ideateChat: null, ideateDraft: null });
+    }
+  }
+
+  /**
+   * Records the ideate chat's proposal (AI-433): the same check and effects as `submit` with an
+   * `epic` outcome (the epic in Ideas, the spec draft PR, the hourly cap), then the conversation
+   * and the draft go. Nothing exists before this call. One at a time per project.
+   */
+  async recordFromChat(projectId: string, actor: EventActor): Promise<IdeateResult> {
+    requireCan(actor, "start_run", projectId);
+    const project = await this.tracker.getProject(projectId);
+    if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
+    const draft = project.ideateDraft;
+    if (!draft) throw new DomainError("not_acceptable", "there is no proposal to record yet");
+    if (this.recording.has(projectId)) {
+      throw new DomainError("not_acceptable", "this proposal is being recorded already");
+    }
+    this.recording.add(projectId);
+    try {
+      const result = await this.apply(
+        projectId,
+        {
+          idea: draft.idea,
+          result: { ...draft.proposal, outcome: "epic", questions: [] },
+        },
+        actor,
+      );
+      await this.tracker.updateProject(projectId, { ideateChat: null, ideateDraft: null });
+      return result;
+    } finally {
+      this.recording.delete(projectId);
+    }
   }
 
   /**

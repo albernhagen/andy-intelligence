@@ -68,6 +68,8 @@ export const LATER_STEP_TIERS = {
   "brief-chat": "strong",
   // AI-432: the plan step's chat, as the brief's.
   "plan-chat": "strong",
+  // AI-433: the ideate form's chat.
+  "ideate-chat": "strong",
 } as const;
 
 const StepTiers = z.preprocess(
