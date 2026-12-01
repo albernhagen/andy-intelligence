@@ -362,4 +362,102 @@ describe("milestone interview", () => {
     expect(runsChatTurn(rpc("milestone_interview", args))).toBe(false);
     expect(runsChatTurn(rpc("milestone_interview_reset", { ...args, message: "hi" }))).toBe(false);
   });
+
+  it("GivenADraft_WhenAndyAccepts_ThenItsEpicsAndStoriesExistOnTheMilestone_AndTheInterviewIsGone", async () => {
+    const s = await setup();
+    await events(await s.send("Start the interview."));
+    const accept = () => s.call(`${s.path(s.m1)}/accept`, { method: "POST" });
+    expect((await s.call(`${s.path(s.m1)}/accept`, { method: "POST" }, "stranger")).status).toBe(
+      403,
+    );
+    expect((await s.tracker.listTickets("web")).length).toBe(0);
+
+    const res = await accept();
+    expect(res.status).toBe(200);
+    const made = await json(res);
+    expect(made.epics).toHaveLength(1);
+    expect(made.epics[0]).toMatchObject({ title: "Weekly email", key: "WEB-1" });
+    expect(made.epics[0].stories.map((t: { title: string }) => t.title)).toEqual([
+      "Totals query",
+      "Email template",
+    ]);
+    const tickets = await s.tracker.listTickets("web");
+    expect(tickets).toHaveLength(3);
+    const epic = tickets.find((t) => t.type === "epic")!;
+    expect(epic.milestoneId).toBe(s.m1);
+    const template = tickets.find((t) => t.title === "Email template")!;
+    expect(template).toMatchObject({ parentId: epic.id, size: "S", blockedBy: ["WEB-2"] });
+    const milestones = await json(await s.call("/api/projects/web/milestones"));
+    expect(JSON.stringify(milestones)).toContain("Weekly totals.");
+    expect(await s.view()).toMatchObject({ chat: null, draft: null, accepting: null });
+    // No model call, and a second accept finds nothing to create.
+    expect(s.model.calls).toHaveLength(1);
+    const again = await accept();
+    expect(again.status).toBe(409);
+    expect((await json(again)).error).toMatch(/no interview to accept/);
+    expect(await s.tracker.listTickets("web")).toHaveLength(3);
+  });
+
+  it("GivenNoEpicsYetOrAMilestoneNoLongerApproved_WhenAndyAccepts_Then409WithWhyAndTheDraftKept", async () => {
+    const s = await setup();
+    s.model.answer = {
+      chunks: ["First, "],
+      usage,
+      toolInput: { ...proposal("x"), epics: [] },
+    };
+    await events(await s.send("Start the interview."));
+    const accept = () => s.call(`${s.path(s.m1)}/accept`, { method: "POST" });
+    const none = await accept();
+    expect(none.status).toBe(409);
+    expect((await json(none)).error).toMatch(/no epics yet/);
+    expect((await s.view()).draft).not.toBeNull();
+    expect(await s.tracker.listTickets("web")).toHaveLength(0);
+    expect((await s.call(`${s.path("nope")}/accept`, { method: "POST" })).status).toBe(404);
+  });
+
+  it("GivenAnAcceptStoppedPartWay_ThenTheViewSaysSo_SendsAreRefused_AndAcceptingAgainFinishes", async () => {
+    const s = await setup();
+    await events(await s.send("Start the interview."));
+    const project = (await s.tracker.getProject("web"))!;
+    const epic = await s.tracker.createTicket(
+      "web",
+      { type: "epic", title: "Weekly email", body: "Runners forget to look." },
+      "user:andy",
+    );
+    await s.tracker.updateProject("web", {
+      milestoneInterview: {
+        ...project.milestoneInterview!,
+        accept: {
+          by: "user:andy",
+          startedAt: "2026-01-01T00:00:00.000Z",
+          leaseUntil: null,
+          ticketIds: [epic.id],
+        },
+      },
+    });
+    expect((await s.view()).accepting).toEqual({ created: 1, total: 3, running: false });
+    const refused = await s.send("One more thing");
+    expect(refused.status).toBe(409);
+    expect((await json(refused)).error).toMatch(/being accepted/);
+
+    const res = await s.call(`${s.path(s.m1)}/accept`, { method: "POST" });
+    expect(res.status).toBe(200);
+    expect(await s.tracker.listTickets("web")).toHaveLength(3);
+    expect((await s.view()).chat).toBeNull();
+  });
+
+  it("GivenMcp_WhenMilestoneInterviewAcceptIsCalled_ThenTheSameStepAsTheWeb", async () => {
+    const s = await setup();
+    await events(await s.send("Start the interview."));
+    const call = await mcpCaller(s.app, s.grants, `${PUBLIC_URL}/mcp`);
+    const args = { project: "WEB", milestone: s.m1 };
+    expect((await call("milestone_interview", args)).data.accepting).toBeNull();
+    const done = await call("milestone_interview_accept", args);
+    expect(done.isError).toBe(false);
+    expect(done.data.epics[0].stories).toHaveLength(2);
+    expect(await s.tracker.listTickets("web")).toHaveLength(3);
+    const again = await call("milestone_interview_accept", args);
+    expect(again.isError).toBe(true);
+    expect(await s.tracker.listTickets("web")).toHaveLength(3);
+  });
 });
