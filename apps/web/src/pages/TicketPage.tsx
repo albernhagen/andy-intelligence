@@ -30,6 +30,7 @@ import { WorkerControl } from "@/components/WorkerControls";
 import { EXECUTOR_LABELS, ExecutorControl } from "@/components/ExecutorControls";
 import { useInFlight } from "@/components/InFlightPanel";
 import { TicketMilestone } from "@/components/MilestoneControls";
+import { NeedsYouWhy } from "@/components/NeedsYouWhy";
 import { MoveControls } from "@/components/MoveControls";
 import { QuestionCard } from "@/components/QuestionCard";
 import { ScoreReasons } from "@/components/ScoreReasons";
@@ -342,6 +343,7 @@ function Next({ ticket: t }: { ticket: Ticket }) {
           </>
         }
       />
+      <NeedsYouWhy ticket={t} />
       {t.type !== "epic" && <ReadinessMissing {...pathOf(t)} />}
       <OpenQuestions {...pathOf(t)} />
     </section>
