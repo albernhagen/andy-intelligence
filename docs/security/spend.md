@@ -20,3 +20,7 @@ Never in the repo, a log, a prompt or the UI. Each provider limit is at or below
 | A leaked key used outside the control plane                          | Provider limit bounds it; key only in Secret Manager or a repo secret; rotate per runbook.                                                                                     |
 | Prompt injection steering a paid task to spend more                  | The per-task budget is set by the control plane from the reservation, not by the agent. The harness checks it between turns (a soft cap); the provider limit is the hard stop. |
 | A project raising its own cap                                        | Project caps can only be lower than global; owner-only settings routes; every change is a ConfigChange.                                                                        |
+
+## Stored cost totals (AI-455, ADR-0183: Stored ticket cost totals)
+
+Firestore `ticketCosts` and `ticketCostBuilds` hold derived cost figures only (no secret, no prompt); server-only like every collection, read through the signed-in, project-scoped epic route and MCP `status`. No new trust boundary. Caps (ADR-0028): 2,000 records a read (`MAX_COSTED_TICKETS`), one build of at most 5,000 ended tasks per project per instance (`MAX_COST_BUILD_RUNS`), 50 fills a read (`MAX_COST_FILLS`), a filled total reused for 5 minutes per instance (`FILL_REUSE_MS`).

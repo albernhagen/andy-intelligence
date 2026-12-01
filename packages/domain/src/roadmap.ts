@@ -4,6 +4,7 @@ import {
   compareRanks,
   notFound,
   type BoardTicket,
+  type CostTotals,
   type Milestone,
   type MilestoneCase,
   type MilestoneStatus,
@@ -14,6 +15,7 @@ import {
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
+import { sumCostTotals } from "./cost";
 import { epicChildren } from "./epic-rollup";
 import { epicStateOf, type EpicState } from "./epic-state";
 import { childGroup } from "./milestone-map";
@@ -26,7 +28,10 @@ import { workViews } from "./work-views";
  * and counts of open tickets. Computed on read, never stored; tickets are grouped as the
  * milestone map groups them (`childGroup`). Reads (ADR-0028): each project's board through the
  * board's read cache (ADR-0126), so an unchanged poll reads one version counter per project; no
- * per-ticket agent-task reads (cost stays on the epic panel).
+ * per-ticket agent-task reads.
+ *
+ * Cost (AI-456, ADR-0183): each epic and milestone sums the stored cost totals its tickets carry
+ * on the board read (`summary.cost`), so the roadmap adds no read of its own.
  *
  * Milestones (AI-305: M4.35, ADR-0131): the project's milestones in order, each with its status,
  * whether it is done (computed: approved, with every epic Done), progress and counts summed over
@@ -58,6 +63,13 @@ export interface RoadmapCounts {
   notStarted: number;
 }
 
+/**
+ * Cost summed over tickets that aren't Cancelled (AI-456): paid dollars, subscription-equivalent
+ * dollars (an estimate, not money spent), tokens, finished agent tasks and those with unknown
+ * cost. `partial`: some tickets' totals could not be read, so the sums may be low.
+ */
+export type RoadmapCost = CostTotals & { partial: boolean };
+
 interface RoadmapEpicFields {
   key: string;
   title: string;
@@ -70,6 +82,8 @@ interface RoadmapEpicFields {
   /** Done tickets of all tickets that aren't Cancelled, child epics' tickets included. */
   progress: { done: number; total: number };
   counts: RoadmapCounts;
+  /** Summed over the same tickets as `progress`. */
+  cost: RoadmapCost;
 }
 
 /** A child epic: nested one level only, so it never has children of its own. */
@@ -94,12 +108,66 @@ export interface RoadmapMilestone {
   /** Summed over its epics (child epics' tickets included). */
   progress: { done: number; total: number };
   counts: RoadmapCounts;
+  /** Summed over its epics (AI-456). */
+  cost: RoadmapCost;
   /** Its top-level epics' keys in rank order; each is in `epics` unless that list was cut. */
   epicKeys: string[];
   /** Why it is worth building (ADR-0149), or null when nobody wrote one. */
   case: MilestoneCase | null;
+  /** Its spec from an accepted interview (AI-452), markdown as written by Claude; null: none. */
+  spec: string | null;
   /** Derived, never stored (ADR-0149): its tickets that aren't Cancelled, and their sizes. */
   effort: RoadmapEffort;
+  /** Derived (AI-453): the one step that moves it on through its interview with Claude, or null. */
+  nextStep: MilestoneNextStep | null;
+}
+
+/**
+ * A milestone's next step (AI-453), so the roadmap and its page lead into the interview
+ * (ADR-0181, ADR-0182). Null when there is none: not approved, done, or it has epics and no
+ * interview of its own.
+ */
+export type MilestoneNextStep =
+  /** Approved, no epics, chat on, no interview in the project: start its interview. */
+  | { kind: "start_interview" }
+  /**
+   * Its interview is under way: reopen it. `proposal`: epics wait for Andy's accept.
+   * `accepting`: an accept started and hasn't finished.
+   */
+  | { kind: "continue_interview"; proposal: boolean; accepting: boolean }
+  /** Approved, no epics, and another milestone's interview is under way (one per project). */
+  | { kind: "interview_busy"; milestoneId: string; name: string }
+  /** Approved, no epics, chat off: why; add an epic and break it down with the agent task instead. */
+  | { kind: "chat_off"; reason: string };
+
+/** Whether the project's chat is on, as the roadmap needs it; null: not known (no next step from it). */
+export type RoadmapChat = { on: true } | { on: false; reason: string } | null;
+
+/** The next step for one milestone row. Pure. */
+export function milestoneNextStep(
+  m: Pick<RoadmapMilestone, "id" | "status" | "done" | "epicKeys">,
+  interview: Project["milestoneInterview"],
+  names: ReadonlyMap<string, string>,
+  chat: RoadmapChat,
+): MilestoneNextStep | null {
+  if (m.status !== "approved" || m.done) return null;
+  if (interview?.milestoneId === m.id) {
+    return {
+      kind: "continue_interview",
+      proposal: (interview.draft?.proposal.epics.length ?? 0) > 0,
+      accepting: interview.accept !== null,
+    };
+  }
+  if (m.epicKeys.length > 0) return null;
+  if (interview) {
+    return {
+      kind: "interview_busy",
+      milestoneId: interview.milestoneId,
+      name: names.get(interview.milestoneId) ?? "another milestone",
+    };
+  }
+  if (!chat) return null;
+  return chat.on ? { kind: "start_interview" } : { kind: "chat_off", reason: chat.reason };
 }
 
 /** A milestone's effort: its tickets (not epics, not Cancelled) and how many of each size. */
@@ -174,10 +242,15 @@ function fields(
   };
   let done = 0;
   let total = 0;
+  const costs: CostTotals[] = [];
+  let partial = false;
   for (const s of under) {
     const group = childGroup(s);
     if (group === "cancelled") continue;
     total += 1;
+    const summary = byId.get(s.id)?.summary;
+    if (summary?.cost) costs.push(summary.cost);
+    if (summary?.costMissing) partial = true;
     if (group === "done") {
       done += 1;
       continue;
@@ -195,6 +268,7 @@ function fields(
     state: roadmapState(epic),
     progress: { done, total },
     counts,
+    cost: { ...sumCostTotals(costs), partial },
   };
 }
 
@@ -259,9 +333,15 @@ function milestoneEntry(
       total: epics.reduce((n, e) => n + e.progress.total, 0),
     },
     counts: epics.reduce((c, e) => sum(c, e.counts), NO_COUNTS),
+    cost: {
+      ...sumCostTotals(epics.map((e) => e.cost)),
+      partial: epics.some((e) => e.cost.partial),
+    },
     epicKeys: epics.map((e) => e.key),
     case: m.case ?? null,
+    spec: m.spec ?? null,
     effort: effortOf(tickets),
+    nextStep: null,
   };
 }
 
@@ -271,9 +351,11 @@ function milestoneEntry(
  * its `milestoneId` names (only top-level epics hold one, ADR-0131).
  */
 export function buildRoadmap(
-  project: Pick<Project, "id" | "key" | "name">,
+  project: Pick<Project, "id" | "key" | "name"> & Partial<Pick<Project, "milestoneInterview">>,
   tickets: readonly BoardTicket[],
   milestones: readonly Milestone[] = [],
+  /** Whether the project's chat is on (AI-453); null: not known, so no step depends on it. */
+  chat: RoadmapChat = null,
 ): ProjectRoadmap {
   const byId = new Map(tickets.map((t) => [t.id, t]));
   const top = tickets.filter((t) => listed(t) && t.parentId === null).sort(byRank);
@@ -281,6 +363,7 @@ export function buildRoadmap(
   const epics = top.slice(0, MAX_ROADMAP_EPICS).map((e) => entry(e, tickets, byId, cut));
   const ordered = [...milestones].sort(byMilestoneOrder);
   const known = new Set(ordered.map((m) => m.id));
+  const names = new Map(ordered.map((m) => [m.id, m.name]));
   // A list at the store's cap may have been cut: an epic naming an unlisted milestone may belong
   // to one past it, so it isn't called "no milestone" and the roadmap says it is partial.
   const listCut = milestones.length >= MILESTONES_PER_PROJECT_MAX;
@@ -297,11 +380,15 @@ export function buildRoadmap(
     projectName: project.name,
     milestones: ordered.map((m) => {
       const own = rolled.filter((r) => r.epic.milestoneId === m.id);
-      return milestoneEntry(
+      const row = milestoneEntry(
         m,
         own.map((r) => r.fields),
         own.flatMap((r) => r.under),
       );
+      return {
+        ...row,
+        nextStep: milestoneNextStep(row, project.milestoneInterview ?? null, names, chat),
+      };
     }),
     noMilestone: top
       .filter((e) => e.milestoneId === null || (unlisted(e) && !listCut))
@@ -318,7 +405,29 @@ export class RoadmapReader {
     private readonly board: BoardSource,
     /** AI-305: one list read per project; without it every epic is under `noMilestone`. */
     private readonly milestones: Pick<MilestoneStore, "list"> | null = null,
+    /**
+     * AI-453: whether a project's milestone interview can run now, and why not. Asked only for
+     * a project with an approved milestone that has no epics and no interview under way.
+     */
+    private readonly chatStatus: ((projectId: string) => Promise<RoadmapChat>) | null = null,
   ) {}
+
+  /** The project's roadmap, with the chat-dependent next steps filled in when any row needs one. */
+  private async build(
+    project: Project,
+    tickets: readonly BoardTicket[],
+    milestones: readonly Milestone[],
+  ): Promise<ProjectRoadmap> {
+    const roadmap = buildRoadmap(project, tickets, milestones);
+    const asks =
+      this.chatStatus &&
+      !project.milestoneInterview &&
+      roadmap.milestones.some((m) => m.status === "approved" && !m.done && m.epicKeys.length === 0);
+    if (!asks) return roadmap;
+    // A failed status read costs the hint, never the roadmap.
+    const chat = await this.chatStatus!(project.id).catch(() => null);
+    return chat ? buildRoadmap(project, tickets, milestones, chat) : roadmap;
+  }
 
   private async milestonesOf(projectId: string): Promise<Milestone[]> {
     return this.milestones ? this.milestones.list(projectId) : [];
@@ -331,7 +440,7 @@ export class RoadmapReader {
       this.board.tickets(projectId),
       this.milestonesOf(projectId),
     ]);
-    return buildRoadmap(project, tickets, milestones);
+    return this.build(project, tickets, milestones);
   }
 
   /** `canRead` leaves out projects the caller may not read, before the project cap. */
@@ -345,7 +454,9 @@ export class RoadmapReader {
       Promise.all(projects.map((p) => this.milestonesOf(p.id))),
     ]);
     return {
-      projects: projects.map((p, i) => buildRoadmap(p, boards[i]!, milestones[i]!)),
+      projects: await Promise.all(
+        projects.map((p, i) => this.build(p, boards[i]!, milestones[i]!)),
+      ),
       truncated: readable.length > MAX_ROADMAP_PROJECTS,
     };
   }

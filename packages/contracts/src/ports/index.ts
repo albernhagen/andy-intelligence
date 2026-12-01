@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CostTotals } from "../entities/cost";
 import {
   Assumption,
   EpicOutcome,
@@ -12,6 +13,7 @@ import {
   EventActor,
   Id,
   MilestoneId,
+  NeedsYouReason,
   Project,
   Worker,
   ExecutorKind,
@@ -41,6 +43,7 @@ import {
   type FileProposal,
   type BaselineProposal,
   type RepoSettingRead,
+  type RepoSettingMethod,
   type CodeHostEvent,
   type HeadCheck,
   type Listing,
@@ -61,6 +64,11 @@ import {
   projectNotifyPatch,
   projectPlanPatch,
   projectBriefDraftPatch,
+  projectBriefChatPatch,
+  projectPlanChatPatch,
+  projectIdeateChatPatch,
+  projectMilestoneInterviewPatch,
+  projectRefineChatPatch,
   projectOnboardingPatch,
 } from "../entities";
 
@@ -127,6 +135,7 @@ export const TicketFields = Ticket.pick({
   touches: true,
   overrides: true,
   needsAttention: true,
+  needsYouReason: true,
   dorStatus: true,
   blockedBy: true,
   rank: true,
@@ -152,6 +161,8 @@ export const TicketFields = Ticket.pick({
     upNextRank: z.string().min(1).nullable().optional(),
     upNextAt: Timestamp.nullable().optional(),
     sentBackReason: z.string().max(300).nullable().optional(),
+    /** Set only by the run service (ADR-0177); the edit paths leave it out. */
+    needsYouReason: NeedsYouReason.nullable().optional(),
     refineAssumptions: z.array(Assumption).optional(),
     outcome: EpicOutcome.nullable().optional(),
     needsCheck: z.boolean().optional(),
@@ -206,6 +217,13 @@ export const TicketSummary = z.object({
   pullRequest: PullRequestLink.nullable(),
   /** Resolved at read time (ADR-0082). */
   worker: Worker,
+  /**
+   * The ticket's stored cost totals over its finished agent tasks (AI-456, ADR-0183); null or
+   * absent: none finished, or not read.
+   */
+  cost: CostTotals.nullable().optional(),
+  /** True when the ticket's totals could not be read, so `cost` may be missing some (AI-456). */
+  costMissing: z.boolean().optional(),
 });
 export type TicketSummary = z.infer<typeof TicketSummary>;
 
@@ -249,6 +267,11 @@ export const ProjectPatch = z.strictObject({
   ...projectNotifyPatch,
   ...projectPlanPatch,
   ...projectBriefDraftPatch,
+  ...projectBriefChatPatch,
+  ...projectPlanChatPatch,
+  ...projectIdeateChatPatch,
+  ...projectMilestoneInterviewPatch,
+  ...projectRefineChatPatch,
   ...projectOnboardingPatch,
   defaultWorker: Worker.optional(),
   executor: ExecutorKind.optional(),
@@ -299,8 +322,16 @@ export interface WorkTracker {
   createProject(input: NewProject): Promise<Project>;
   getProject(projectId: string): Promise<Project | null>;
   listProjects(): Promise<Project[]>;
-  /** `not_found` for an unknown project. */
-  updateProject(projectId: string, patch: ProjectPatch): Promise<Project>;
+  /**
+   * `not_found` for an unknown project. With `ifCurrent`, the patch is written only when it
+   * answers true for the stored project, in the same atomic step as the write; else a
+   * `conflict` and nothing is written (AI-452: a claim only one caller wins).
+   */
+  updateProject(
+    projectId: string,
+    patch: ProjectPatch,
+    ifCurrent?: (current: Project) => boolean,
+  ): Promise<Project>;
   /**
    * Reserves the project's next ADR number atomically: one above both `atLeast` (the highest in
    * the repo's index) and every number reserved before. Never hands out a number twice (ADR-0080).
@@ -744,6 +775,11 @@ export interface CodeHost {
    */
   listFiles(fullName: string, dir: string, ref: string): Promise<string[] | null>;
   /**
+   * Paths of every file at `ref`, in every folder, sorted (AI-436: the refine chat's file list);
+   * `truncated` when the host cut the list. Null when the repo or the ref doesn't exist.
+   */
+  listTree(fullName: string, ref: string): Promise<{ paths: string[]; truncated: boolean } | null>;
+  /**
    * Squash-merges with the App's identity, only if the head is still `expectedHeadSha`. Throws
    * when the host refuses (conflict, branch rules, a moved head). Resolves to the squash
    * commit's sha, or null when the host didn't report one.
@@ -803,6 +839,18 @@ export interface CodeHost {
    * installed. Read-only; throws for a subpath with `..`, a leading `/` or other unsafe text.
    */
   readRepoSetting(fullName: string, subpath: string): Promise<RepoSettingRead | null>;
+  /**
+   * One write of a repo setting with the App's identity (AI-429, ADR-0173: the baseline settings
+   * rollout). Only the writes `assertSettingWrite` allows; throws for anything else. Answers the
+   * host's status (403: the App has no administration permission). Null when the App isn't
+   * installed.
+   */
+  writeRepoSetting(
+    fullName: string,
+    method: RepoSettingMethod,
+    subpath: string,
+    body?: unknown,
+  ): Promise<RepoSettingRead | null>;
   /** The branch's tip commit; null when the branch, the repo or the App's install is missing. */
   branchSha(fullName: string, branch: string): Promise<string | null>;
   /**

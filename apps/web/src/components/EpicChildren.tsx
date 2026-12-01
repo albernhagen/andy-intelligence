@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { NightLaunch } from "@/components/NightLaunch";
 import { Loading, QueryError } from "@/components/Status";
+import { formatMoney, formatTokens, formatUnknown } from "@/components/TicketCostLine";
 import { StageBadge, TypeMarker } from "@/components/TicketMarkers";
 import { Badge } from "@/components/ui/badge";
 import { unwrap, useApi } from "@/lib/api";
@@ -13,8 +14,8 @@ type EpicRollup = components["schemas"]["EpicRollup"];
 type TicketPath = { projectId: string; ticketId: string };
 
 /**
- * An epic's children and roll-up (AI-85), computed by the API on read. Polled slowly: one
- * roll-up reads every child's agent tasks (capped), so it isn't worth a 5 s poll.
+ * An epic's children and roll-up (AI-85), computed by the API on read; cost from the stored
+ * totals (AI-455). Polled slowly: it changes only when a ticket moves or an agent task ends.
  */
 export function useEpicRollup(path: TicketPath) {
   const api = useApi();
@@ -28,20 +29,18 @@ export function useEpicRollup(path: TicketPath) {
   });
 }
 
-/** "3 of 5 done · Cost ~$1.50 (estimate)", with "partial" when the cost missed some tickets. */
+/**
+ * "3 of 5 done · Cost $0.42 paid, ~$1.50 subscription (estimate) · 1.2M tokens in, 34K out", with
+ * "partial" when the stored totals may miss tickets or older tasks (AI-455).
+ */
 export function formatEpicRollup(r: Pick<EpicRollup, "progress" | "cost" | "partial">): string {
   const { cost } = r;
-  const allUnknown = cost.completedRuns > 0 && cost.unknownRuns === cost.completedRuns;
+  const allUnknown = cost.unknownRuns === cost.completedRuns;
   return [
     `${r.progress.done} of ${r.progress.total} done`,
-    cost.completedRuns === 0
-      ? null
-      : allUnknown
-        ? "Cost unknown"
-        : `Cost ~$${cost.estimatedCostUsd.toFixed(2)} (estimate${r.partial ? ", partial" : ""})`,
-    cost.unknownRuns > 0 &&
-      !allUnknown &&
-      `${cost.unknownRuns} ${cost.unknownRuns === 1 ? "agent task" : "agent tasks"} unknown`,
+    ...(cost.completedRuns === 0
+      ? []
+      : [formatMoney(cost, r.partial), formatTokens(cost), !allUnknown && formatUnknown(cost)]),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -88,8 +87,7 @@ function EpicTickets({ path }: { path: TicketPath }) {
           </p>
           {r.partial && (
             <p className="text-xs text-muted-foreground">
-              Cost counts {r.costedChildren} of {r.progress.total} tickets, those likeliest to have
-              agent tasks.
+              Cost may miss some tickets&apos; agent tasks: it fills in as this panel is read again.
             </p>
           )}
           <ul className="divide-y divide-border rounded-md border border-border text-sm">

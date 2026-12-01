@@ -18,6 +18,7 @@ import {
   FirestoreRoutingConfigStore,
   FirestoreProjectLogoStore,
   FirestoreSpendCapsStore,
+  FirestoreTicketCostStore,
   FirestoreNightLaunchStore,
   FirestoreProjectVersions,
   FirestoreRunStore,
@@ -112,6 +113,7 @@ async function main() {
     epicBreakdowns: new FirestoreEpicBreakdownStore(db),
     routing: new FirestoreRoutingConfigStore(db),
     spendCapsStore: new FirestoreSpendCapsStore(db),
+    ticketCosts: new FirestoreTicketCostStore(db),
     projectLogos: new FirestoreProjectLogoStore(db),
     spendLedger: new FirestoreSpendLedger(db),
     // AI-423: the key is read on each turn, so adding it turns chat on without a deploy.

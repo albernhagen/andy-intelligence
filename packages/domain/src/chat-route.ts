@@ -4,13 +4,19 @@ import type { SpendPrices } from "./spend-gate";
 import type { PricedModel } from "./spend-estimate";
 
 /**
- * Chat turns' route (AI-423, ADR-0171). A chat step (`brief-chat`) never runs an agent: it calls
+ * Chat turns' route (AI-423, ADR-0171). A chat step (`brief-chat`, `plan-chat`, `ideate-chat`, `milestone-chat`, `refine-chat`) never runs an agent: it calls
  * the Claude API directly (`direct` harness, `claude-api` provider). Its model follows the step's
  * tier in routing settings: frontier and strong use Opus 5.5 (the default, Andy 2026-12-01),
  * fast and cheap Sonnet 5.5. The `claude-api` provider switch in routing turns chat on and off.
  */
 
-export const CHAT_STEPS = ["brief-chat"] as const satisfies readonly RunStep[];
+export const CHAT_STEPS = [
+  "brief-chat",
+  "plan-chat",
+  "ideate-chat",
+  "milestone-chat",
+  "refine-chat",
+] as const satisfies readonly RunStep[];
 export type ChatStep = (typeof CHAT_STEPS)[number];
 
 /** Claude API model ids per tier. */
@@ -53,7 +59,10 @@ export type ChatRouteResult =
 /** The chat step's route under the effective routing, or why chat is off. */
 export function chatRouteFor(step: ChatStep, routing: EffectiveRouting): ChatRouteResult {
   if (!routing.providers["claude-api"]?.enabled) {
-    return { kind: "off", reason: "the Claude API provider is off in routing settings" };
+    return {
+      kind: "off",
+      reason: "the Claude API provider is off in this project's routing settings",
+    };
   }
   const stepTier = routing.steps[step];
   // A chat turn has no ticket, so `by_size` (a ticket's tier) reads as the default tier.

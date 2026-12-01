@@ -1,3 +1,4 @@
+import { RefineChat, refineChatApplies } from "@/components/RefineChat";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useBlocker, useNavigate, useParams } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -30,6 +31,7 @@ import { WorkerControl } from "@/components/WorkerControls";
 import { EXECUTOR_LABELS, ExecutorControl } from "@/components/ExecutorControls";
 import { useInFlight } from "@/components/InFlightPanel";
 import { TicketMilestone } from "@/components/MilestoneControls";
+import { NeedsYouWhy } from "@/components/NeedsYouWhy";
 import { MoveControls } from "@/components/MoveControls";
 import { QuestionCard } from "@/components/QuestionCard";
 import { ScoreReasons } from "@/components/ScoreReasons";
@@ -308,6 +310,7 @@ function Story({ ticket: t }: { ticket: Ticket }) {
         <Rail ticket={t} />
       </div>
       <ScoreReasons ticket={t} />
+      {refineChatApplies(t) && <RefineChat ticket={t} />}
       <Questions {...pathOf(t)} />
       <Assumptions ticket={t} />
       <Timeline path={pathOf(t)} ticket={t} />
@@ -342,6 +345,7 @@ function Next({ ticket: t }: { ticket: Ticket }) {
           </>
         }
       />
+      <NeedsYouWhy ticket={t} />
       {t.type !== "epic" && <ReadinessMissing {...pathOf(t)} />}
       <OpenQuestions {...pathOf(t)} />
     </section>

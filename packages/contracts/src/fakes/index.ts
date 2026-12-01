@@ -6,6 +6,8 @@ import {
   FileProposal,
   BaselineProposal,
   assertSettingSubpath,
+  assertSettingWrite,
+  type RepoSettingMethod,
   type RepoSettingRead,
   Repo,
   RepoName,
@@ -87,6 +89,7 @@ import {
   compareRanks,
   event,
   notFound,
+  projectChanged,
   releaseAdrHoldsFrom,
 } from "../ports/work-tracker-support";
 import { applyRunPatch, buildRun, newestFirst } from "../ports/run-support";
@@ -118,9 +121,14 @@ export class InMemoryWorkTracker implements WorkTracker {
     return [...this.projects.values()].map((p) => structuredClone(p));
   }
 
-  async updateProject(projectId: string, patch: ProjectPatch): Promise<Project> {
+  async updateProject(
+    projectId: string,
+    patch: ProjectPatch,
+    ifCurrent?: (current: Project) => boolean,
+  ): Promise<Project> {
     const project = this.projects.get(projectId);
     if (!project) throw notFound("project", projectId);
+    if (ifCurrent && !ifCurrent(structuredClone(project))) throw projectChanged(projectId);
     const updated = { ...project, ...ProjectPatch.parse(patch) };
     this.projects.set(projectId, updated);
     return structuredClone(updated);
@@ -800,6 +808,13 @@ export class InMemoryCodeHost implements CodeHost {
     return names.length > 0 ? names.sort() : null;
   }
 
+  async listTree(fullName: string): Promise<{ paths: string[]; truncated: boolean } | null> {
+    const repo = await this.getRepo(fullName);
+    if (!repo) return null;
+    const own = this.repoFiles.get(repo.fullName.toLowerCase());
+    return { paths: [...(own ?? this.files).keys()].sort(), truncated: false };
+  }
+
   async mergePullRequest(
     fullName: string,
     number: number,
@@ -892,6 +907,25 @@ export class InMemoryCodeHost implements CodeHost {
     const key = `${repo.fullName.toLowerCase()}#${subpath}`;
     this.settingReads.push(key);
     return structuredClone(this.settings.get(key) ?? { status: 404, data: null });
+  }
+
+  /** Settings writes that went through, in order (`<METHOD> <repo>#<subpath>` and the body). */
+  readonly settingWrites: { key: string; body: unknown }[] = [];
+  /** Test seam: answers to `writeRepoSetting` by `<repo, lower-cased>#<subpath>`; others are 200. */
+  readonly writeAnswers = new Map<string, RepoSettingRead>();
+
+  async writeRepoSetting(
+    fullName: string,
+    method: RepoSettingMethod,
+    subpath: string,
+    body?: unknown,
+  ): Promise<RepoSettingRead | null> {
+    assertSettingWrite(method, subpath, body);
+    const repo = await this.getRepo(fullName);
+    if (!repo) return null;
+    const key = `${repo.fullName.toLowerCase()}#${subpath}`;
+    this.settingWrites.push({ key: `${method} ${key}`, body: structuredClone(body ?? null) });
+    return structuredClone(this.writeAnswers.get(key) ?? { status: 200, data: {} });
   }
 
   async branchSha(fullName: string, branch: string): Promise<string | null> {

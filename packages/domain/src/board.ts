@@ -3,6 +3,7 @@ import {
   compareRanks,
   notFound,
   type BoardTicket,
+  type CostTotals,
   type Project,
   type Run,
   type RunStore,
@@ -13,6 +14,7 @@ import {
 
 import type { ProjectReadCache } from "./project-versions";
 import type { TicketSnapshots } from "./ticket-snapshots";
+import { NO_STORED_COSTS, type ProjectCosts, type TicketCosts } from "./ticket-costs";
 import { resolveWorker } from "./worker";
 import { epicOf } from "./overrides";
 
@@ -29,7 +31,8 @@ export const MAX_PR_LOOKUPS = 50;
  * The board's tickets with what each card shows (AI-28: Board v2): open questions, the run in
  * flight, the latest pull request. A fixed number of reads per board (tickets, open questions,
  * active runs) plus one PR link read per card in `PR_STAGES`, so the UI makes one request, not
- * one per card. With the read cache, a poll while nothing changed reads only the project's
+ * one per card. With the cost service, each ticket's stored cost totals too (AI-456, ADR-0183):
+ * one list read and one marker read per project, behind the same cache. With the read cache, a poll while nothing changed reads only the project's
  * version (AI-222); with the snapshots too, a poll after a write reads only the changed tickets
  * (AI-317).
  */
@@ -41,7 +44,32 @@ export class BoardReader {
     private readonly cache: ProjectReadCache | null = null,
     /** AI-317: with it (and the cache), a changed board reads only the changed tickets. */
     private readonly snapshots: TicketSnapshots | null = null,
+    /** AI-456: with it, each ticket's summary carries its stored cost totals. */
+    private readonly costs: Pick<TicketCosts, "forTickets"> | null = null,
   ) {}
+
+  /**
+   * The stored totals of the board's tickets (epics have none of their own). A failed read costs
+   * the cost line, never the board: every ticket then says its cost is missing.
+   */
+  private async costsOf(projectId: string, tickets: readonly Ticket[]): Promise<ProjectCosts> {
+    if (!this.costs) return NO_STORED_COSTS;
+    const ids = tickets.filter((t) => t.type !== "epic").map((t) => t.id);
+    try {
+      return await this.costs.forTickets(projectId, ids);
+    } catch (err) {
+      console.log(
+        JSON.stringify({
+          severity: "ERROR",
+          message: "board cost totals not read; cards show no cost",
+          component: "board",
+          projectId,
+          error: String(err),
+        }),
+      );
+      return NO_STORED_COSTS;
+    }
+  }
 
   async tickets(projectId: string): Promise<BoardTicket[]> {
     return this.cache
@@ -71,13 +99,15 @@ export class BoardReader {
     const withPr = tickets
       .filter((t) => !t.archived && PR_STAGES.includes(t.stage))
       .slice(0, MAX_PR_LOOKUPS);
-    const prs = new Map(
-      await Promise.all(
+    const [prLinks, costs] = await Promise.all([
+      Promise.all(
         withPr.map(
           async (t) => [t.id, await this.tracker.getLatestPullRequest(projectId, t.id)] as const,
         ),
       ),
-    );
+      this.costsOf(projectId, tickets),
+    ]);
+    const prs = new Map(prLinks);
 
     return tickets.map((t) => {
       const run = runs.get(t.id);
@@ -97,10 +127,29 @@ export class BoardReader {
           pullRequest: prs.get(t.id) ?? null,
           // AI-116: a child without its own pick takes its epic's.
           worker: resolveWorker(t, project, epicOf(t, tickets)),
+          ...(this.costs && t.type !== "epic"
+            ? {
+                cost: cardCost(costs.byTicket.get(t.id)),
+                costMissing: !costs.complete && !costs.byTicket.has(t.id),
+              }
+            : {}),
         },
       };
     });
   }
+}
+
+/** A card's cost: the six totals, or null when the ticket has no finished agent task. */
+function cardCost(stored: CostTotals | undefined): CostTotals | null {
+  if (!stored || stored.completedRuns === 0) return null;
+  return {
+    paidCostUsd: stored.paidCostUsd,
+    subscriptionCostUsd: stored.subscriptionCostUsd,
+    tokensIn: stored.tokensIn,
+    tokensOut: stored.tokensOut,
+    completedRuns: stored.completedRuns,
+    unknownRuns: stored.unknownRuns,
+  };
 }
 
 /** What a lane needs of a ticket. */

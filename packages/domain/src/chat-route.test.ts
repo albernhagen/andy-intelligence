@@ -20,7 +20,7 @@ describe("chatRouteFor", () => {
     const result = chatRouteFor("brief-chat", effectiveRouting(DEFAULT_ROUTING, null));
     expect(result).toEqual({
       kind: "off",
-      reason: "the Claude API provider is off in routing settings",
+      reason: "the Claude API provider is off in this project's routing settings",
     });
   });
 
@@ -47,7 +47,7 @@ describe("chatRouteFor", () => {
   });
 
   it("GivenAProjectThatTurnsClaudeApiOff_ThenChatIsOff", () => {
-    const project = { ...withClaudeApi(false), scope: "project" as const, projectId: "ai" };
+    const project = { ...withClaudeApi(false), scope: "project" as const, projectId: "web" };
     expect(chatRouteFor("brief-chat", effectiveRouting(withClaudeApi(true), project)).kind).toBe(
       "off",
     );

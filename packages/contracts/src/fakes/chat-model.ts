@@ -16,6 +16,8 @@ export type FakeChatAnswer =
       stop?: "end" | "max_tokens" | "paused" | "refused";
       /** URLs fetched before the text; each is checked against the request's hosts. */
       fetched?: string[];
+      /** The output tool's input; returned only when the request offers an output tool. */
+      toolInput?: unknown;
     }
   | { status: number; reason?: string };
 
@@ -72,6 +74,7 @@ export class InMemoryChatModel implements ChatModel {
       text: this.answer.chunks.join(""),
       stop: this.answer.stop ?? "end",
       usage: this.answer.usage,
+      toolInput: request.outputTool ? (this.answer.toolInput ?? null) : null,
     };
   }
 }

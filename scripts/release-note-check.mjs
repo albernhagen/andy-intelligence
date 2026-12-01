@@ -4,8 +4,8 @@
 // is the domain's own (`packages/domain/src/release-note.ts`), imported with Node's type
 // stripping, so the check and the control plane read the block the same way.
 //
-// It checks the note and nothing else (AI-417): the before-and-after screenshot table is the UI
-// screenshots check's job (`screenshot-table.mjs --ci`), where it never fails a PR.
+// It checks the note and nothing else (AI-417): the before-and-after screenshot table is
+// written by the screenshot report (AI-464), and never fails a PR.
 //
 // Reads the PR from the event file ($GITHUB_EVENT_PATH), never from an interpolated expression:
 // the description is untrusted text. Dependabot PRs and PRs into other branches are skipped.

@@ -1,5 +1,5 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
-import { MilestoneCase, MilestoneStatus, Stage } from "@andy/contracts";
+import { CostTotals, MilestoneCase, MilestoneStatus, Stage } from "@andy/contracts";
 import type {
   ProjectRoadmap as ProjectRoadmapValue,
   RoadmapEpic as RoadmapEpicValue,
@@ -25,6 +25,12 @@ const json = <S extends z.ZodType>(schema: S, description: string) => ({
 const ProjectParams = z.object({ projectId: z.string().regex(/^[a-z][a-z0-9]{0,9}$/) });
 const Count = z.number().int().nonnegative();
 
+const Cost = CostTotals.extend({
+  partial: z.boolean().describe("Some tickets' totals could not be read: the sums may be low"),
+}).describe(
+  "Summed over tickets that aren't Cancelled (AI-456, ADR-0183): paid dollars, subscription-equivalent dollars (an estimate, not money spent), tokens in and out, finished agent tasks and those with unknown cost",
+);
+
 const epicFields = {
   key: z.string(),
   title: z.string(),
@@ -40,6 +46,7 @@ const epicFields = {
     blocked: Count,
     notStarted: Count,
   }),
+  cost: Cost,
 };
 const ChildEpic = z.object({
   ...epicFields,
@@ -59,14 +66,34 @@ const RoadmapMilestone = z.object({
   done: z.boolean().describe("Computed: approved, with every epic Done"),
   progress: z.object({ done: Count, total: Count }),
   counts: epicFields.counts,
+  cost: Cost,
   epicKeys: z.array(z.string()),
   case: MilestoneCase.nullable().describe("Why it is worth building (ADR-0149); null: none yet"),
+  spec: z
+    .string()
+    .nullable()
+    .describe("Its spec from an accepted interview (AI-452): untrusted model text; null: none"),
   effort: z
     .object({
       tickets: Count,
       sizes: z.object({ S: Count, M: Count, L: Count, unsized: Count }),
     })
     .describe("Derived: its tickets that aren't Cancelled, and how many of each size"),
+  nextStep: z
+    .discriminatedUnion("kind", [
+      z.object({ kind: z.literal("start_interview") }),
+      z.object({
+        kind: z.literal("continue_interview"),
+        proposal: z.boolean(),
+        accepting: z.boolean(),
+      }),
+      z.object({ kind: z.literal("interview_busy"), milestoneId: z.string(), name: z.string() }),
+      z.object({ kind: z.literal("chat_off"), reason: z.string() }),
+    ])
+    .nullable()
+    .describe(
+      "Derived (AI-453): the step that moves an approved milestone on through its interview with Claude. start_interview: no epics yet, chat on. continue_interview: its interview is under way (proposal: epics wait for the accept; accepting: an accept hasn't finished). interview_busy: another milestone's interview is under way. chat_off: why; add an epic and break it down instead. null: none",
+    ),
 });
 
 export const ProjectRoadmap = z

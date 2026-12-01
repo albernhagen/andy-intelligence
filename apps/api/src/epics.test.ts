@@ -1,5 +1,4 @@
 import { InMemoryOAuthGrantStore, InMemoryRunStore, InMemoryWorkTracker } from "@andy/contracts";
-import { MAX_EPIC_COST_READS } from "@andy/domain";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -77,7 +76,11 @@ describe("epic roll-up API and MCP status (AI-85)", () => {
 
   const finishedRun = async (ticketId: string, costUsd: number) => {
     const run = await runs.create({ projectId: "ai", ticketId, step: "build", route, tier: null });
-    await runs.update(run.id, { status: "succeeded", costUsd }, ["queued"]);
+    await runs.update(
+      run.id,
+      { status: "succeeded", costUsd, endedAt: "2026-11-30T10:00:00.000Z" },
+      ["queued"],
+    );
   };
 
   /** An epic with a Done child (cost $1.50), a child blocked by it and a Cancelled one. */
@@ -126,7 +129,15 @@ describe("epic roll-up API and MCP status (AI-85)", () => {
     expect(json.children[1]).toMatchObject({ title: "Second", openBlockers: [] });
     expect(json.children[0]).toMatchObject({ id: first.id, stage: "done" });
     expect(json.progress).toEqual({ done: 1, total: 2 });
-    expect(json.cost).toEqual({ estimatedCostUsd: 1.5, completedRuns: 1, unknownRuns: 0 });
+    expect(json.cost).toEqual({
+      paidCostUsd: 0,
+      subscriptionCostUsd: 1.5,
+      estimatedCostUsd: 1.5,
+      tokensIn: 0,
+      tokensOut: 0,
+      completedRuns: 1,
+      unknownRuns: 0,
+    });
     expect(json.partial).toBe(false);
   });
 
@@ -165,16 +176,16 @@ describe("epic roll-up API and MCP status (AI-85)", () => {
     expect((await get(path)).json.children[0].openBlockers).toEqual([]);
   });
 
-  it("GivenMoreChildrenThanTheReadCap_WhenRead_ThenTheRollUpSaysPartial", async () => {
+  it("GivenMoreChildrenThanTheOldReadCap_WhenRead_ThenEveryChildIsCostedFromOneRead", async () => {
     const epic = await tracker.createTicket("ai", { title: "Epic", type: "epic" }, "andy");
-    for (let i = 0; i <= MAX_EPIC_COST_READS; i++) {
+    for (let i = 0; i <= 50; i++) {
       await tracker.createTicket("ai", { title: `Child ${i}`, parentId: epic.id }, "andy");
     }
 
     const { json } = await get(`/api/projects/ai/tickets/${epic.id}/epic`);
 
-    expect(json).toMatchObject({ partial: true, costedChildren: MAX_EPIC_COST_READS });
-    expect(json.children).toHaveLength(MAX_EPIC_COST_READS + 1);
+    expect(json).toMatchObject({ partial: false, costedChildren: 51 });
+    expect(json.children).toHaveLength(51);
   });
 
   it("GivenAFeature_WhenItsRollUpIsRead_Then422", async () => {

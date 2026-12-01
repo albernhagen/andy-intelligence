@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import {
   assertSettingSubpath,
+  assertSettingWrite,
+  type RepoSettingMethod,
   BaselineProposal,
   ChangedFile,
   FileProposal,
@@ -26,6 +28,7 @@ import {
   EPIC_BRANCH_PATTERN,
   RELEASE_TAG_PATTERN,
   type ReleaseTagResult,
+  descriptionFirstLine,
 } from "@andy/contracts";
 import { createAppAuth } from "@octokit/auth-app";
 import { Octokit } from "@octokit/core";
@@ -236,7 +239,7 @@ export class GitHubCodeHost implements CodeHost {
       state: pr.merged ? "merged" : pr.state === "open" ? "open" : "closed",
       draft: pr.draft ?? false,
       title: pr.title.slice(0, 256),
-      bodyFirstLine: (pr.body ?? "").split(/\r?\n/, 1)[0]?.trim().slice(0, 256) ?? "",
+      bodyFirstLine: descriptionFirstLine(pr.body),
       fromFork: pr.head.repo?.full_name !== pr.base.repo.full_name,
       intoDefaultBranch: pr.base.ref === pr.base.repo.default_branch,
       headRef: pr.head.ref,
@@ -385,6 +388,28 @@ export class GitHubCodeHost implements CodeHost {
       .filter((entry) => entry.type === "file")
       .map((entry) => entry.name)
       .sort();
+  }
+
+  async listTree(
+    fullName: string,
+    ref: string,
+  ): Promise<{ paths: string[]; truncated: boolean } | null> {
+    const client = await this.repoClient(fullName);
+    if (!client) return null;
+    // One call; the host cuts a very large tree (about 100,000 entries) and says so.
+    const res = await this.notFoundAsNull(() =>
+      client.octokit.request("GET /repos/{owner}/{repo}/git/trees/{tree_sha}", {
+        ...client.repo,
+        tree_sha: ref,
+        recursive: "1",
+      }),
+    );
+    if (!res) return null;
+    const paths = res.data.tree
+      .filter((entry) => entry.type === "blob")
+      .map((entry) => entry.path)
+      .sort();
+    return { paths, truncated: res.data.truncated };
   }
 
   async mergePullRequest(
@@ -780,6 +805,34 @@ export class GitHubCodeHost implements CodeHost {
     const route = `GET /repos/{owner}/{repo}${subpath === "" ? "" : `/${subpath}`}`;
     try {
       const res = await client.octokit.request(route, client.repo);
+      return { status: res.status, data: res.data ?? null };
+    } catch (err) {
+      const e = err as { status?: number; response?: { data?: unknown } };
+      if (typeof e.status !== "number" || e.status < 400) throw err;
+      return { status: e.status, data: e.response?.data ?? null };
+    }
+  }
+
+  /**
+   * One baseline settings write (AI-429, ADR-0173): only what `assertSettingWrite` allows. A
+   * refusal (4xx) comes back as its status, so a missing administration grant reads as 403.
+   */
+  async writeRepoSetting(
+    fullName: string,
+    method: RepoSettingMethod,
+    subpath: string,
+    body?: unknown,
+  ): Promise<RepoSettingRead | null> {
+    assertSettingWrite(method, subpath, body);
+    const client = await this.repoClient(fullName);
+    if (!client) return null;
+    const route = `${method} /repos/{owner}/{repo}${subpath === "" ? "" : `/${subpath}`}`;
+    try {
+      const params =
+        body !== undefined && body !== null && typeof body === "object" && !Array.isArray(body)
+          ? { ...(body as Record<string, unknown>), ...client.repo }
+          : client.repo;
+      const res = await client.octokit.request(route, params);
       return { status: res.status, data: res.data ?? null };
     } catch (err) {
       const e = err as { status?: number; response?: { data?: unknown } };

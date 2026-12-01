@@ -11,6 +11,7 @@ import {
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RunService } from "./runs";
+import { needsYouAdvice } from "./needs-you-reason";
 import { afterFailure, deadlineAction, MAX_RUN_ATTEMPTS } from "./watchdog";
 
 const REPO = {
@@ -236,6 +237,10 @@ describe("RunService watchdog", () => {
     expect(await runs.listActive(projectId)).toEqual([]);
     expect((await ticket()).needsAttention).toBe(true);
     expect(await lastComment()).toMatch(/^Needs you: The refine task failed without reporting/);
+    expect((await ticket()).needsYouReason).toMatchObject({
+      kind: "task_failed",
+      reason: "the agent task failed without reporting",
+    });
   });
 
   it("GivenAFirstRunReportsAFailure_WhenRecorded_ThenItIsRetried", async () => {
@@ -253,6 +258,70 @@ describe("RunService watchdog", () => {
     await service.report(retry!.id, (await runs.get(retry!.id))!.executor!, failedReport);
     expect(await runs.listActive(projectId)).toEqual([]);
     expect((await ticket()).needsAttention).toBe(true);
+    // ADR-0177: the ticket keeps the task's own reason, not only a timeline comment.
+    expect((await ticket()).needsYouReason).toMatchObject({
+      kind: "task_failed",
+      step: "refine",
+      runId: retry!.id,
+      reason: "Agent stopped: error_max_turns",
+    });
+    expect(await lastComment()).toMatch(/Check the task log, then start it again\.$/);
+  });
+
+  it("GivenARetryReportsThePlatformFailed_WhenRecorded_ThenTheTicketSaysARestartWontHelp", async () => {
+    const sandbox = {
+      ...failedReport,
+      summary: "The sandbox check failed, so the agent did not run\n\nmore detail",
+      platformFailure: true,
+    };
+    const run = await service.start(projectId, ticketId, "refine");
+    await service.report(run.id, (await runs.get(run.id))!.executor!, sandbox);
+    const [retry] = await runs.listActive(projectId);
+    await service.report(retry!.id, (await runs.get(retry!.id))!.executor!, sandbox);
+    const flagged = await ticket();
+    expect(flagged.needsYouReason).toMatchObject({
+      kind: "platform_failed",
+      reason: "The sandbox check failed, so the agent did not run",
+    });
+    expect(needsYouAdvice(flagged)).toMatchObject({
+      platform: true,
+      headline: "The platform failed before the refine agent ran",
+    });
+    expect(await lastComment()).toMatch(/starting it again won't help until that is fixed\.$/);
+  });
+
+  it("GivenAFlaggedTicketWithAReason_WhenTheFlagIsWrittenAgainThenCleared_ThenOnlyClearingDropsIt", async () => {
+    const run = await service.start(projectId, ticketId, "refine");
+    await service.report(run.id, (await runs.get(run.id))!.executor!, failedReport);
+    const [retry] = await runs.listActive(projectId);
+    await service.report(retry!.id, (await runs.get(retry!.id))!.executor!, failedReport);
+    expect((await ticket()).needsYouReason).not.toBeNull();
+    // Writing the same flag again keeps the why; clearing it, or flagging anew, drops it.
+    await tracker.updateTicket(projectId, ticketId, { fields: { needsAttention: true } }, "andy");
+    expect((await ticket()).needsYouReason).not.toBeNull();
+    await tracker.updateTicket(projectId, ticketId, { fields: { needsAttention: false } }, "andy");
+    expect((await ticket()).needsYouReason).toBeNull();
+  });
+
+  it("GivenAFlaggedTicketWithAReason_WhenTheSystemFlagsItForAnotherCause_ThenTheOldReasonGoes", async () => {
+    const run = await service.start(projectId, ticketId, "refine");
+    await service.report(run.id, (await runs.get(run.id))!.executor!, failedReport);
+    const [retry] = await runs.listActive(projectId);
+    await service.report(retry!.id, (await runs.get(retry!.id))!.executor!, failedReport);
+    expect((await ticket()).needsYouReason).not.toBeNull();
+    // As the sync, verify, night and dispatch writers do: the flag again, for their own cause.
+    await tracker.updateTicket(projectId, ticketId, { fields: { needsAttention: true } }, "system");
+    expect((await ticket()).needsYouReason).toBeNull();
+  });
+
+  it("GivenAFlaggedTicketWithAReason_WhenAnotherTaskStarts_ThenTheOldReasonGoes", async () => {
+    const run = await service.start(projectId, ticketId, "refine");
+    await service.report(run.id, (await runs.get(run.id))!.executor!, failedReport);
+    const [retry] = await runs.listActive(projectId);
+    await service.report(retry!.id, (await runs.get(retry!.id))!.executor!, failedReport);
+    expect((await ticket()).needsYouReason).not.toBeNull();
+    await service.start(projectId, ticketId, "refine");
+    expect((await ticket()).needsYouReason).toBeNull();
   });
 
   it("GivenTheRetryCommentFails_WhenTheRetryIsDispatched_ThenRetriedAndNotFlagged", async () => {

@@ -1,12 +1,23 @@
+import { useCallback, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { BriefAnswers, MarkStepBody, ProjectPlan } from "@andy/contracts";
+import {
+  PlanChatStreamEvent,
+  type BriefAnswers,
+  type BriefChatTurnResult,
+  type BriefChatView,
+  type MarkStepBody,
+  type PlanChatTurnResult,
+  type PlanChatView,
+  type ProjectPlan,
+} from "@andy/contracts";
+import { readSse } from "@/lib/brief-chat";
 import { plainAnswer } from "@andy/domain";
 import { unwrap, useApi } from "@/lib/api";
 import { useLivePoll } from "@/lib/live";
 import { toast } from "@/components/ui/toast";
 import { errorText } from "@/lib/api";
 import { useProjects } from "@/lib/queries";
-import type { SetupFacts } from "@/lib/setup-steps";
+import type { SetupFacts } from "@andy/domain";
 
 /** The setup path's reads and writes (AI-373), over routes the API already had plus GET brief. */
 
@@ -62,7 +73,11 @@ export function useCheckAgain(projectId: string) {
           params: { path: { projectId }, query: { refresh: "true" } },
         }),
       ),
-    onSuccess: (data) => queryClient.setQueryData(["onboarding", projectId], data),
+    onSuccess: (data) => {
+      queryClient.setQueryData(["onboarding", projectId], data);
+      // The board's What's next card shows the next setup step (AI-445).
+      void queryClient.invalidateQueries({ queryKey: ["next-actions", projectId] });
+    },
   });
 }
 
@@ -78,7 +93,11 @@ export function useMarkStep(projectId: string) {
           body,
         }),
       ),
-    onSuccess: (data) => queryClient.setQueryData(["onboarding", projectId], data),
+    onSuccess: (data) => {
+      queryClient.setQueryData(["onboarding", projectId], data);
+      // The board's What's next card shows the next setup step (AI-445).
+      void queryClient.invalidateQueries({ queryKey: ["next-actions", projectId] });
+    },
   });
 }
 
@@ -285,4 +304,174 @@ export function useStartBriefDraft(projectId: string) {
         }),
       ),
   });
+}
+
+/** The brief chat (AI-421): the conversation, whether chat is on, and the latest draft. */
+export function useBriefChat(projectId: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["brief-chat", projectId],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/projects/{projectId}/brief/chat", {
+          params: { path: { projectId } },
+        }),
+      ) as BriefChatView,
+  });
+}
+
+/** A turn as it streams: the reply so far and the pages fetched. */
+export interface BriefChatStreaming {
+  message: string;
+  text: string;
+  fetches: { url: string; ok: boolean }[];
+}
+
+/**
+ * Sends one message and streams Claude's reply (AI-421). When the turn ends, the conversation and
+ * the draft are read from its result, so the form and the questions update at once.
+ */
+export function useSendBriefChat(projectId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const [streaming, setStreaming] = useState<BriefChatStreaming | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [result, setResult] = useState<BriefChatTurnResult | null>(null);
+
+  const send = useCallback(
+    async (message: string): Promise<BriefChatTurnResult | null> => {
+      setError(null);
+      setResult(null);
+      setStreaming({ message, text: "", fetches: [] });
+      const ended: { result: BriefChatTurnResult | null } = { result: null };
+      try {
+        const res = await api.POST("/api/projects/{projectId}/brief/chat", {
+          params: { path: { projectId } },
+          body: { message },
+          parseAs: "stream",
+        });
+        if (!res.response.ok || !res.data) unwrap({ ...res, data: undefined });
+        await readSse(res.data as ReadableStream<Uint8Array>, (event) => {
+          if (event.type === "text") {
+            setStreaming((s) => s && { ...s, text: s.text + event.text });
+          } else if (event.type === "fetch") {
+            setStreaming((s) => s && { ...s, fetches: [...s.fetches, event] });
+          } else if (event.type === "result") {
+            ended.result = event.result;
+          } else {
+            throw new Error(event.error);
+          }
+        });
+        const done = ended.result;
+        if (!done) throw new Error("the reply stopped before it finished: send it again");
+        setResult(done);
+        if (done.kind === "done") {
+          queryClient.setQueryData<BriefChatView>(["brief-chat", projectId], (view) =>
+            view ? { ...view, chat: done.chat, draft: done.draft } : view,
+          );
+          queryClient.setQueryData(["brief-draft", projectId], { draft: done.draft });
+        }
+        void queryClient.invalidateQueries({ queryKey: ["brief-chat", projectId] });
+        return done;
+      } catch (err) {
+        setError(err);
+        return null;
+      } finally {
+        setStreaming(null);
+      }
+    },
+    [api, projectId, queryClient],
+  );
+
+  return { send, streaming, error, result, sending: streaming !== null };
+}
+
+/** Starts the brief chat over: the conversation goes, the draft stays (AI-421). */
+export function useClearBriefChat(projectId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const res = await api.DELETE("/api/projects/{projectId}/brief/chat", {
+        params: { path: { projectId } },
+      });
+      if (!res.response.ok) unwrap({ ...res, data: undefined });
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["brief-chat", projectId] }),
+  });
+}
+
+/** The plan chat (AI-432): the conversation, whether chat is on, and the project's plan. */
+export function usePlanChat(projectId: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["plan-chat", projectId],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/projects/{projectId}/plan/chat", {
+          params: { path: { projectId } },
+        }),
+      ) as PlanChatView,
+  });
+}
+
+/**
+ * Sends one message to the plan chat and streams Claude's reply (AI-432). When the turn ends, the
+ * plan is read from its result, so the milestones update at once and the setup path moves on.
+ */
+export function useSendPlanChat(projectId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const [streaming, setStreaming] = useState<{ message: string; text: string } | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [result, setResult] = useState<PlanChatTurnResult | null>(null);
+
+  const send = useCallback(
+    async (message: string): Promise<PlanChatTurnResult | null> => {
+      setError(null);
+      setResult(null);
+      setStreaming({ message, text: "" });
+      const ended: { result: PlanChatTurnResult | null } = { result: null };
+      try {
+        const res = await api.POST("/api/projects/{projectId}/plan/chat", {
+          params: { path: { projectId } },
+          body: { message },
+          parseAs: "stream",
+        });
+        if (!res.response.ok || !res.data) unwrap({ ...res, data: undefined });
+        await readSse<PlanChatStreamEvent>(
+          res.data as ReadableStream<Uint8Array>,
+          (event) => {
+            if (event.type === "text") {
+              setStreaming((s) => s && { ...s, text: s.text + event.text });
+            } else if (event.type === "result") {
+              ended.result = event.result;
+            } else {
+              throw new Error(event.error);
+            }
+          },
+          PlanChatStreamEvent,
+        );
+        const done = ended.result;
+        if (!done) throw new Error("the reply stopped before it finished: send it again");
+        setResult(done);
+        if (done.kind === "done") {
+          queryClient.setQueryData<PlanChatView>(["plan-chat", projectId], (view) =>
+            view ? { ...view, chat: done.chat, plan: done.plan } : view,
+          );
+          queryClient.setQueryData(["project-plan", projectId], { plan: done.plan });
+        }
+        void queryClient.invalidateQueries({ queryKey: ["plan-chat", projectId] });
+        return done;
+      } catch (err) {
+        setError(err);
+        return null;
+      } finally {
+        setStreaming(null);
+      }
+    },
+    [api, projectId, queryClient],
+  );
+
+  return { send, streaming, error, result, sending: streaming !== null };
 }

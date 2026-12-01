@@ -25,7 +25,12 @@ const usage = {
 type FakeEvent = Record<string, unknown>;
 
 /** A fake client whose stream yields `events` then a final message, or throws `error`. */
-function fakeClient(opts: { events?: FakeEvent[]; stop?: string; error?: unknown }) {
+function fakeClient(opts: {
+  events?: FakeEvent[];
+  stop?: string;
+  error?: unknown;
+  content?: unknown[];
+}) {
   const params: unknown[] = [];
   const client = {
     messages: {
@@ -36,7 +41,11 @@ function fakeClient(opts: { events?: FakeEvent[]; stop?: string; error?: unknown
             for (const e of opts.events ?? []) yield e;
             if (opts.error) throw opts.error;
           },
-          finalMessage: async () => ({ stop_reason: opts.stop ?? "end_turn", usage }),
+          finalMessage: async () => ({
+            stop_reason: opts.stop ?? "end_turn",
+            usage,
+            content: opts.content ?? [],
+          }),
         };
       },
     },
@@ -102,6 +111,7 @@ describe("ClaudeChatModel", () => {
         cacheWriteTokens: 7,
         fetches: 1,
       },
+      toolInput: null,
     });
     expect(fake.params[0]).toMatchObject({
       model: "claude-opus-5-5",
@@ -113,6 +123,35 @@ describe("ClaudeChatModel", () => {
           allowed_domains: ["example.com"],
           max_uses: 3,
           max_content_tokens: 20_000,
+        },
+      ],
+    });
+  });
+
+  it("GivenAnOutputTool_WhenTheModelCallsIt_ThenItsInputReturnsUnrun", async () => {
+    const fake = fakeClient({
+      events: [text("Updated.")],
+      stop: "tool_use",
+      content: [
+        { type: "text", text: "Updated." },
+        { type: "tool_use", id: "t1", name: "other", input: { no: 1 } },
+        { type: "tool_use", id: "t2", name: "propose_draft", input: { idea: "x" } },
+      ],
+    });
+    const model = new ClaudeChatModel({ readKey: async () => "k", client: () => fake.client });
+    const outputTool = {
+      name: "propose_draft",
+      description: "Hand back the draft.",
+      inputSchema: { type: "object", properties: { idea: { type: "string" } } },
+    };
+    const result = await model.turn({ ...request, fetchHosts: [], outputTool }, () => {});
+    expect(result).toMatchObject({ outcome: "ok", stop: "end", toolInput: { idea: "x" } });
+    expect(fake.params[0]).toMatchObject({
+      tools: [
+        {
+          name: "propose_draft",
+          description: "Hand back the draft.",
+          input_schema: outputTool.inputSchema,
         },
       ],
     });

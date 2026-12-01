@@ -4,12 +4,14 @@ A new project opens on its setup path, `/p/<project>/setup` (AI-373, AI-381): on
 
 - **Repo limits** sit above every step (public, default branch `main`, `pnpm-lock.yaml`, `.nvmrc`, one repo); each failure is named.
 - **Hand steps** show a one-line instruction, each command with the repo filled in and Copy, and the GitHub page. They open in any order.
-- **Status:** Done, Not yet or Can't tell, read live through the App. Where it can't read (Actions settings, secrets) or a read fails: **Mark done**, stored with who and when, shown as "Marked by hand".
+- **Status:** Done, Not yet or Can't tell, read live through the App. Actions settings are read once the App has Administration; the reviewer token counts as set while a review agent's finished review is among the repo's 30 newest pull request comments: proof it worked then, not a check of the token now; the secret is never read (AI-446). Where it can't read or a read fails: **Mark done**, stored with who and when, shown as "Marked by hand".
 - **Add project** shows the repo and App steps first: a project needs its repo, with the App installed, to be created.
 - **GitHub steps before the brief:** the brief is a PR whose checks need the baseline and reviewer token.
 - The app never runs a step or sees a token. A domain test keeps the commands equal to the runbook's.
-- The board shows the next step until setup is done.
+- The board's What's next card ([whats-next.md](whats-next.md)) shows the next step and how many are left until setup is done, also after the first stories exist (AI-430). The palette's "Setup" always opens the path.
+- **First stories (AI-430):** approving milestones makes epics, not stories. The board's What's next card names the first epic with no stories and links to it; Needs-you lists those epics under "Epics to break down" (the first approved, unfinished milestone's) until the project has its first story. On the epic, **Draft tickets** drafts them for approval.
+- **Prove one refine** is certain for a project with 20 or fewer tickets: each ticket's own tasks are read when the 50-task window is full. "Can't tell" shows only past both.
 
 Routes (owner only): `GET …/brief`, `GET …/onboarding` (`?refresh=true`: Check again), `POST …/onboarding/marks`. MCP `project_setup` returns `onboarding` and takes `mark`.
 
-**How to use:** picker → Add project. Come back from the board's setup bar.
+**How to use:** picker → Add project. Come back from the board's What's next card, or the palette (Cmd/Ctrl-K) → Setup.

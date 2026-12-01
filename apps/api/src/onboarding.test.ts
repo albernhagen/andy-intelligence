@@ -5,9 +5,14 @@ import {
   type Onboarding,
 } from "@andy/contracts";
 import { BASELINE_FILES } from "@andy/domain";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createdApp, githubApp, REPO } from "./github/test-app";
-import { provingRefine, REFINE_LOOKBACK_RUNS } from "./onboarding";
+import {
+  ONBOARDING_REFRESH_MIN_MS,
+  provingRefine,
+  REFINE_LOOKBACK_RUNS,
+  REFINE_TICKET_PROBES,
+} from "./onboarding";
 
 /** AI-381: GET /api/projects/{p}/onboarding and POST …/onboarding/marks over the CodeHost fake. */
 
@@ -89,7 +94,9 @@ describe("onboarding API (AI-381)", () => {
     expect(t.status(body, "repo_app")).toBe("done");
     expect(t.status(body, "baseline_pr")).toBe("done");
     expect(t.status(body, "repo_settings")).toBe("done");
-    expect(t.status(body, "reusable_workflows")).toBe("not_yet");
+    // AI-446: not read here (no answer seeded), so they wait for a read or Andy's mark.
+    expect(t.status(body, "reusable_workflows")).toBe("unknown");
+    expect(t.status(body, "reviewer_token")).toBe("unknown");
     expect(t.status(body, "agent_environment")).toBe("not_yet");
     expect(body.steps.find((s) => s.key === "repo_app")?.link?.url).toBe(
       "https://github.com/apps/andy-intelligence/installations/new",
@@ -153,7 +160,76 @@ describe("onboarding API (AI-381)", () => {
       marked: { by: "andy@example.com" },
     });
     const cleared = await t.mark("reusable_workflows", false);
-    expect(t.status(cleared.body, "reusable_workflows")).toBe("not_yet");
+    expect(t.status(cleared.body, "reusable_workflows")).toBe("unknown");
+  });
+
+  it("GivenActionsSettingsAndAFinishedReview_WhenRead_ThenBothStepsAreDoneLive", async () => {
+    // AI-446: read through the App; the reviewer token is proven by a review, never read.
+    const t = await setup();
+    t.fullyOnboard();
+    t.host.settings.set(`${KEY}#actions/permissions`, {
+      status: 200,
+      data: { enabled: true, allowed_actions: "all" },
+    });
+    t.host.settings.set(`${KEY}#actions/permissions/workflow`, {
+      status: 200,
+      data: { default_workflow_permissions: "read" },
+    });
+    const comment = (login: string, body: string) => ({ user: { login }, body });
+    const reviewed = `<!-- security-review -->\n<!-- reviewed-sha: ${"a".repeat(40)} -->\n### ok`;
+    const comments = `${KEY}#issues/comments?sort=updated&direction=desc&per_page=30`;
+    // Someone else's comment with the same text proves nothing; nor does a review that didn't run.
+    t.host.settings.set(comments, {
+      status: 200,
+      data: [
+        comment("mallory", reviewed),
+        comment("github-actions[bot]", "<!-- security-review -->\n### not run"),
+      ],
+    });
+    let { body } = await t.read();
+    expect(t.status(body, "reusable_workflows")).toBe("done");
+    expect(t.status(body, "reviewer_token")).toBe("unknown");
+
+    t.host.settings.set(comments, {
+      status: 200,
+      data: [comment("github-actions[bot]", reviewed)],
+    });
+    t.host.settings.set(`${KEY}#actions/permissions/workflow`, {
+      status: 200,
+      data: { default_workflow_permissions: "write" },
+    });
+    // "Check again" reads afresh once the cached read is 10 s old.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + ONBOARDING_REFRESH_MIN_MS });
+    try {
+      ({ body } = await t.read("?refresh=true"));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(t.status(body, "reviewer_token")).toBe("done");
+    expect(t.status(body, "reusable_workflows")).toBe("not_yet");
+    expect(JSON.stringify(body)).not.toContain("reviewed-sha");
+
+    // The proof is a recent one: once 30 newer comments push the review out of the read, the
+    // step is "Can't tell" again (never "not yet"), and Andy can mark it.
+    t.host.settings.set(comments, {
+      status: 200,
+      data: Array.from({ length: 30 }, (_, i) => comment("someone", `comment ${i}`)),
+    });
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 3 * ONBOARDING_REFRESH_MIN_MS });
+    try {
+      ({ body } = await t.read("?refresh=true"));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(t.status(body, "reviewer_token")).toBe("unknown");
+  });
+
+  it("GivenTheAppMayNotReadActionsSettings_WhenRead_ThenUnknownAndAMarkCounts", async () => {
+    const t = await setup();
+    t.fullyOnboard();
+    t.host.settings.set(`${KEY}#actions/permissions`, { status: 403, data: null });
+    expect(t.status((await t.read()).body, "reusable_workflows")).toBe("unknown");
+    expect(t.status((await t.mark("reusable_workflows")).body, "reusable_workflows")).toBe("done");
   });
 
   it("GivenAStepTheAppReads_WhenMarked_ThenRefusedAsInvalid", async () => {
@@ -295,14 +371,71 @@ describe("provingRefine (AI-381)", () => {
     });
   });
 
-  it("GivenACappedWindowAndASuccessOutOfTheProbe_WhenRead_ThenUnknownNotNone", async () => {
+  it("GivenACappedWindowAndASuccessOnABacklogTicket_WhenRead_ThenTheProbeFindsIt", async () => {
+    // AI-430: Backlog tickets are probed too, so a refine there isn't out of sight.
     const tracker = new InMemoryWorkTracker();
     const runs = new InMemoryRunStore();
     await tracker.createProject({ name: "Widgets", key: "WID" });
-    // The succeeded refine's ticket is still in Backlog, so the probe never asks it.
     const ticket = await tracker.createTicket("wid", { title: "First story" }, "system");
-    await endedRun(runs, ticket.id, "refine", "succeeded", "2026-11-01T00:00:00.000Z");
+    const ok = await endedRun(runs, ticket.id, "refine", "succeeded", "2026-11-01T00:00:00.000Z");
     await fillWindow(runs, ticket.id);
+
+    expect(await provingRefine(tracker, runs, "wid", NOW)).toMatchObject({
+      runId: ok.id,
+      status: "succeeded",
+    });
+  });
+
+  it("GivenACappedWindowAndEveryTicketRead_WhenNoRefineRan_ThenNoneNotUnknown", async () => {
+    // AI-430: a new project (few tickets, or none) is certain: a refine always runs on a ticket.
+    const tracker = new InMemoryWorkTracker();
+    const runs = new InMemoryRunStore();
+    await tracker.createProject({ name: "Widgets", key: "WID" });
+    const ticket = await tracker.createTicket("wid", { title: "First story" }, "system");
+    await fillWindow(runs, ticket.id);
+    expect(await provingRefine(tracker, runs, "wid", NOW)).toMatchObject({ status: "none" });
+
+    await endedRun(runs, ticket.id, "refine", "failed", "2026-10-01T00:00:00.000Z");
+    expect(await provingRefine(tracker, runs, "wid", NOW)).toMatchObject({ status: "failed" });
+  });
+
+  it("GivenACappedWindowAndARefinedTicketRetypedToAnEpic_WhenRead_ThenItsRefineCounts", async () => {
+    // Adversarial review (PR #505): refine can make its ticket an epic; the probe reads epics too.
+    const tracker = new InMemoryWorkTracker();
+    const runs = new InMemoryRunStore();
+    await tracker.createProject({ name: "Widgets", key: "WID" });
+    const ticket = await tracker.createTicket("wid", { title: "Big idea" }, "system");
+    const ok = await endedRun(runs, ticket.id, "refine", "succeeded", "2026-11-01T00:00:00.000Z");
+    await tracker.updateTicket("wid", ticket.id, { fields: { type: "epic" } }, "system");
+    await fillWindow(runs, ticket.id);
+    expect(await provingRefine(tracker, runs, "wid", NOW)).toMatchObject({
+      status: "succeeded",
+      runId: ok.id,
+    });
+  });
+
+  it("GivenACappedWindowAndExactlyAsManyTicketsAsTheProbe_WhenNoRefineRan_ThenNone", async () => {
+    // The boundary: every one of the 20 is read, so the answer is still certain.
+    const tracker = new InMemoryWorkTracker();
+    const runs = new InMemoryRunStore();
+    await tracker.createProject({ name: "Widgets", key: "WID" });
+    let last = "";
+    for (let i = 0; i < REFINE_TICKET_PROBES; i++) {
+      last = (await tracker.createTicket("wid", { title: `Story ${i}` }, "system")).id;
+    }
+    await fillWindow(runs, last);
+    expect(await provingRefine(tracker, runs, "wid", NOW)).toMatchObject({ status: "none" });
+  });
+
+  it("GivenACappedWindowAndMoreTicketsThanTheProbe_WhenNoneSeen_ThenUnknownNotNone", async () => {
+    const tracker = new InMemoryWorkTracker();
+    const runs = new InMemoryRunStore();
+    await tracker.createProject({ name: "Widgets", key: "WID" });
+    let last = "";
+    for (let i = 0; i <= REFINE_TICKET_PROBES; i++) {
+      last = (await tracker.createTicket("wid", { title: `Story ${i}` }, "system")).id;
+    }
+    await fillWindow(runs, last);
 
     expect(await provingRefine(tracker, runs, "wid", NOW)).toMatchObject({ status: "unknown" });
   });

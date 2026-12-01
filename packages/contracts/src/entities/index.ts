@@ -30,6 +30,12 @@ import { PACKAGE_LIMITS, PackageName, PlanPackages } from "./packages";
 import { runIdeaFields } from "./ideate";
 import { runVerifyFields } from "./verify";
 import { projectBriefDraftFields, runFetchHostFields } from "./brief-draft";
+import { projectBriefChatFields } from "./brief-chat";
+import { projectPlanChatFields } from "./plan-chat";
+import { projectIdeateChatFields } from "./ideate-chat";
+import { projectMilestoneInterviewFields } from "./milestone-interview";
+import { projectRefineChatFields } from "./refine-chat";
+import { GapConfidence, GapCost } from "./gap";
 import { runRouteFields } from "./routing";
 import { ProjectSpendCaps } from "./spend-caps";
 import { MilestoneId } from "./milestone";
@@ -75,7 +81,7 @@ export type EnvironmentPolicy = z.infer<typeof EnvironmentPolicy>;
 /**
  * How a project ships (ADR-0114, AI-387: M6.21): `none` (the default; it does not deploy) or
  * `cloud-run`. `environments` is read only when it is `cloud-run`. Not a Deployment record's
- * `kind` (deploy, promote or rollback). Nothing reads it for behaviour yet; M6 tickets do.
+ * `kind` (deploy, promote or rollback). Not `none` turns on Verifying (ADR-0114) and releases.
  */
 export const DeployKind = z.enum(["none", "cloud-run"]);
 export type DeployKind = z.infer<typeof DeployKind>;
@@ -123,6 +129,11 @@ export const Project = z.object({
   ...projectNotifyFields,
   ...projectPlanFields,
   ...projectBriefDraftFields,
+  ...projectBriefChatFields,
+  ...projectPlanChatFields,
+  ...projectIdeateChatFields,
+  ...projectMilestoneInterviewFields,
+  ...projectRefineChatFields,
   ...projectOnboardingFields,
   /** Who does a ticket's work when it has no pick of its own (ADR-0082). */
   defaultWorker: Worker.default("agent"),
@@ -172,17 +183,34 @@ export const ScopeList = z
   .max(SCOPE_LIMITS.maxItems);
 
 const REFINE_REASON_MAX = 300;
+
+/** Longest stored reason a failed agent task leaves on its ticket (ADR-0177). */
+export const NEEDS_YOU_REASON_MAX = 300;
+
+/**
+ * Why a ticket waits on Andy after an agent task failed for good (ADR-0177), stored beside
+ * `needsAttention` so the ticket page, the inbox and MCP say the same thing without reading the
+ * timeline. `reason` is the task's own words: untrusted text, shown as plain text only.
+ */
+export const NeedsYouReason = z.object({
+  /**
+   * `task_failed`: the task ran and failed (or its result was rejected). `platform_failed`: the
+   * executor failed before the agent ran (sandbox check, setup, credential), so starting it again
+   * won't help. `task_lost`: a local task's runner went away.
+   */
+  kind: z.enum(["task_failed", "platform_failed", "task_lost"]),
+  step: RunStep,
+  runId: Id,
+  reason: z.string().max(NEEDS_YOU_REASON_MAX),
+  /** The task's log at its executor, when it has one. */
+  logUrl: z.url().nullable(),
+  at: Timestamp,
+});
+export type NeedsYouReason = z.infer<typeof NeedsYouReason>;
 /** Longest epic outcome: one line the roadmap shows (ADR-0108). */
 export const EPIC_OUTCOME_MAX = 300;
 /** An epic's outcome: what is true when it is done. Only epics have one (domain rule). */
 export const EpicOutcome = z.string().trim().min(1).max(EPIC_OUTCOME_MAX);
-
-/** What a wrong guess would cost (ADR-0075). Anything but `reversible` is worth asking Andy. */
-export const GapCost = z.enum(["reversible", "direction", "scope", "trust", "spend"]);
-export type GapCost = z.infer<typeof GapCost>;
-
-export const GapConfidence = z.enum(["sure", "unsure"]);
-export type GapConfidence = z.infer<typeof GapConfidence>;
 
 /**
  * `assumed`: refine's default stands. `promoted`: Andy turned it into a question. `answered`: he
@@ -250,6 +278,11 @@ export const Ticket = z.object({
   overrides: TicketOverrides,
   /** Blocked on a human (open questions, a flag); a fact about the ticket (ADR-0058). */
   needsAttention: z.boolean(),
+  /**
+   * Why it waits, when a failed agent task flagged it (ADR-0177); null for every other flag and on
+   * older documents. A write of `needsAttention` without it clears it, except a person resending the same value (`applyTicketChange`).
+   */
+  needsYouReason: NeedsYouReason.nullable().default(null),
   dorStatus: DorStatus,
   blockedBy: z.array(Id),
   /**
@@ -922,7 +955,10 @@ export const PullRequest = z.object({
   draft: z.boolean(),
   /** Untrusted text; capped by the adapter. */
   title: z.string().max(256),
-  /** Untrusted text: the description's first line only (it may carry a ticket key), capped. */
+  /**
+   * Untrusted text: the description's first line only (it may carry a ticket key), capped. Leading
+   * HTML comments and a "_Requested by …_" line are skipped (`descriptionFirstLine`, AI-450).
+   */
   bodyFirstLine: z.string().max(256).default(""),
   /** Opened from another repo (anyone can do that on a public repo); never moves a ticket. */
   fromFork: z.boolean().default(false),
@@ -1050,6 +1086,54 @@ export function assertSettingSubpath(subpath: string): void {
   const queryOk = query === undefined || /^[A-Za-z0-9_=&-]*$/.test(query);
   if (!pathOk || !segmentsOk || !queryOk || /%2f/i.test(path)) {
     throw new Error(`unsafe settings path: ${JSON.stringify(subpath)}`);
+  }
+}
+
+/** A settings write's method (AI-429): never a repo or ruleset delete. */
+export type RepoSettingMethod = "PUT" | "PATCH" | "POST" | "DELETE";
+
+/**
+ * The settings writes the baseline sections make (AI-429, ADR-0173), and nothing else: the repo
+ * itself (PATCH), the security toggles (PUT/DELETE), code scanning default setup (PATCH), Actions
+ * permissions (PUT), labels (POST, PATCH one), rulesets (POST, PUT one by id).
+ */
+const SETTING_WRITES: [RegExp, RepoSettingMethod[]][] = [
+  [/^$/, ["PATCH"]],
+  [
+    /^(vulnerability-alerts|automated-security-fixes|private-vulnerability-reporting)$/,
+    ["PUT", "DELETE"],
+  ],
+  [/^code-scanning\/default-setup$/, ["PATCH"]],
+  [/^actions\/permissions(\/workflow)?$/, ["PUT"]],
+  [/^labels$/, ["POST"]],
+  [/^labels\/[A-Za-z0-9._%-]+$/, ["PATCH"]],
+  [/^rulesets$/, ["POST"]],
+  [/^rulesets\/[0-9]{1,12}$/, ["PUT"]],
+];
+
+/** Repo fields a settings PATCH may never carry: renaming, moving, archiving or exposing it. */
+const FORBIDDEN_REPO_FIELDS = [
+  "name",
+  "owner",
+  "archived",
+  "private",
+  "visibility",
+  "default_branch",
+];
+
+/**
+ * Throws unless (`method`, `subpath`, `body`) is one of the baseline's settings writes (AI-429).
+ * The subpath passes `assertSettingSubpath` first; a query is never allowed on a write.
+ */
+export function assertSettingWrite(method: string, subpath: string, body: unknown): void {
+  assertSettingSubpath(subpath);
+  const allowed = SETTING_WRITES.some(
+    ([path, methods]) => path.test(subpath) && methods.includes(method as RepoSettingMethod),
+  );
+  if (!allowed) throw new Error(`settings write not allowed: ${method} ${JSON.stringify(subpath)}`);
+  if (subpath === "" && body !== null && typeof body === "object") {
+    const bad = FORBIDDEN_REPO_FIELDS.filter((f) => f in body);
+    if (bad.length) throw new Error(`settings write may not change: ${bad.join(", ")}`);
   }
 }
 

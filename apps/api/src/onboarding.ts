@@ -29,10 +29,11 @@ import type { RouteModule } from "./services";
 /**
  * A managed project's onboarding (AI-381): every step of runbook `managed-project.md` with its
  * status, for the setup path and MCP `project_setup`. The steps are decided by the domain from
- * facts read here: the repo, five folder listings and three settings through the `CodeHost` port
- * (at most 10 code-host calls, ADR-0028), cached per project, plus the project's refine tasks.
- * Read-only toward the code host: no step is run, no secret or token is read. Steps the App's
- * permissions can't read (Actions settings, secrets) are marked done by Andy, owner only.
+ * facts read here: the repo, five folder listings and six settings through the `CodeHost` port
+ * (at most 12 code-host calls, ADR-0028), cached per project, plus the project's refine tasks.
+ * Read-only toward the code host: no step is run, no secret or token is read. Actions settings
+ * read only once the App has Administration, and the reviewer token is proven by a finished
+ * review (AI-446); until then Andy marks those steps done, owner only.
  */
 
 const ErrorBody = z.object({ error: z.string(), details: z.array(z.string()).optional() });
@@ -50,10 +51,12 @@ export const ONBOARDING_REFRESH_MIN_MS = 10_000;
 export const REFINE_LOOKBACK_RUNS = 50;
 const REFINE_LOOKBACK_MS = 90 * 24 * 60 * 60_000;
 /**
- * When the window read was capped and held no refine, this many tickets that left Backlog are
- * asked for their own runs (one read each): other steps' runs can't hide a refine then.
+ * When the window read was capped and held no succeeded refine, at most this many tickets
+ * (those that left Backlog first) are asked for their own runs, one read each,
+ * side by side: other steps' runs can't hide a refine then. A project with no more tickets than
+ * this is read whole, so its answer is certain.
  */
-export const REFINE_TICKET_PROBES = 5;
+export const REFINE_TICKET_PROBES = 20;
 /** Cap on a code-host error shown in a check's detail (ADR-0028). */
 const ERROR_MAX = 200;
 /** Cached projects at most; the oldest entry goes first. */
@@ -88,6 +91,44 @@ async function setting<T>(
   }
 }
 
+/** The repo's newest pull-request comments, one page (ADR-0028). */
+const REVIEW_COMMENTS = "issues/comments?sort=updated&direction=desc&per_page=30";
+/** A review agent's finished review: its marker, then the head it reviewed (`review-gate.mjs`). */
+const REVIEW_DONE =
+  /^<!-- (security|adversarial)-review -->\r?\n<!-- reviewed-sha: [0-9a-f]{40} -->/;
+
+/**
+ * Whether a review agent finished a review: a comment by the repo's own Actions bot that starts
+ * with a review marker and the reviewed sha, which is written only when the agent ran (so the
+ * reviewer token is set and works). Comment text is untrusted: only the author and that fixed
+ * prefix are read, and nothing from it is shown.
+ */
+const reviewSeen = (data: unknown) =>
+  Array.isArray(data) &&
+  data.some((c: { user?: { login?: unknown }; body?: unknown } | null) => {
+    return (
+      c?.user?.login === "github-actions[bot]" &&
+      typeof c.body === "string" &&
+      REVIEW_DONE.test(c.body)
+    );
+  });
+
+/** A read that only a 200 answers: these paths always exist, so a 404 says nothing. */
+async function found200<T>(
+  host: CodeHost,
+  repo: string,
+  subpath: string,
+  decide: (data: unknown) => T,
+): Promise<SettingFact<T>> {
+  const read = await setting(host, repo, subpath, (status, data) =>
+    status === 200 ? { value: decide(data) } : null,
+  );
+  if (read.kind === "unknown") return read;
+  return read.value
+    ? { kind: "read", value: read.value.value }
+    : { kind: "unknown", error: `${subpath.split("?")[0]} wasn't found` };
+}
+
 const rulesetActive = (status: number, data: unknown) =>
   status === 200 &&
   Array.isArray(data) &&
@@ -111,8 +152,22 @@ export async function readOnboardingRepo(
       ONBOARDING_DIRS.map((dir) => host.listFiles(name, dir, found.defaultBranch)),
     );
     const env = `environments/${AGENT_ENVIRONMENT}`;
-    const [ruleset, environment] = await Promise.all([
+    const [ruleset, actionsAllowed, actionsReadOnly, reviewed, environment] = await Promise.all([
       setting(host, name, "rulesets", rulesetActive),
+      // AI-446: the hand steps the App can now read (three more reads, cached with the rest).
+      found200(host, name, "actions/permissions", (data) => {
+        const d = data as { enabled?: unknown; allowed_actions?: unknown } | null;
+        return d?.enabled === true && d.allowed_actions === "all";
+      }),
+      found200(
+        host,
+        name,
+        "actions/permissions/workflow",
+        (data) =>
+          (data as { default_workflow_permissions?: unknown } | null)
+            ?.default_workflow_permissions === "read",
+      ),
+      found200(host, name, REVIEW_COMMENTS, reviewSeen),
       setting(host, name, env, (status, data) => ({
         exists: status === 200,
         custom:
@@ -151,6 +206,16 @@ export async function readOnboardingRepo(
       files: Object.fromEntries(ONBOARDING_DIRS.map((dir, i) => [dir, listings[i] ?? null])),
       ruleset,
       environment: env2,
+      actions:
+        actionsAllowed.kind === "unknown"
+          ? actionsAllowed
+          : actionsReadOnly.kind === "unknown"
+            ? actionsReadOnly
+            : {
+                kind: "read",
+                value: { allowed: actionsAllowed.value, readOnly: actionsReadOnly.value },
+              },
+      reviewed,
     };
   } catch (err) {
     const error = errorText(err);
@@ -176,13 +241,16 @@ export async function provingRefine(
   const succeeded = (r: Run) => refine(r) && r.status === "succeeded";
   // One succeeded refine proves the step: a later failed or running one doesn't undo it. A capped
   // window may have cut it off, so the ticket probe runs before an older failure is reported.
-  const proved =
-    ended.runs.find(succeeded) ??
-    (ended.complete ? undefined : await probeTickets(runs, projectId, tickets, succeeded));
-  const latest: Run | undefined = proved ?? active.find(refine) ?? ended.runs.find(refine);
-  // Capped and no success found: say so rather than "none" or "failed", since a refine may have
-  // passed out of sight; the newest one seen still gives its link and error.
-  const unseen = !proved && !ended.complete && !active.some(refine);
+  const inWindow = ended.runs.find(succeeded);
+  const probe =
+    inWindow || ended.complete ? null : await probeTickets(runs, projectId, tickets, refine);
+  const proved = inWindow ?? probe?.runs.find(succeeded);
+  const latest: Run | undefined =
+    proved ?? active.find(refine) ?? ended.runs.find(refine) ?? probe?.runs[0];
+  // Capped, no success found and not every ticket's runs read: say so rather than "none" or
+  // "failed", since a refine may have passed out of sight. When every ticket was read (AI-430: a
+  // new project has few or none), the answer is certain: a refine always runs on a ticket.
+  const unseen = !proved && !ended.complete && !active.some(refine) && probe?.complete !== true;
   const keyOf = (id: string | null) => tickets.find((t) => t.id === id)?.key ?? null;
   const candidate = tickets.find(
     (t) => t.stage === "backlog" && !t.archived && t.upNextRank !== null && t.type !== "epic",
@@ -208,23 +276,28 @@ export async function provingRefine(
 
 /**
  * The window read hit its cap (other steps' runs, or other projects' in the store, fill it), so
- * look at the newest refined tickets' own runs instead, at most REFINE_TICKET_PROBES reads.
+ * read the tickets' own refine runs instead: tickets that left Backlog first, newest first, at
+ * most REFINE_TICKET_PROBES reads, side by side. `complete`: every ticket that can hold a refine
+ * was read, so no refine is out of sight.
  */
 async function probeTickets(
   runs: RunStore,
   projectId: string,
   tickets: Ticket[],
-  succeeded: (r: Run) => boolean,
-): Promise<Run | undefined> {
-  const refined = tickets
-    .filter((t) => t.stage !== "backlog" && t.type !== "epic")
-    .sort((a, b) => (b.upNextAt ?? "").localeCompare(a.upNextAt ?? ""))
-    .slice(0, REFINE_TICKET_PROBES);
-  for (const t of refined) {
-    const hit = (await runs.listForTicket(projectId, t.id)).find(succeeded);
-    if (hit) return hit;
-  }
-  return undefined;
+  refine: (r: Run) => boolean,
+): Promise<{ runs: Run[]; complete: boolean }> {
+  // Epics too: refine can retype a ticket to an epic after it ran on it.
+  const able = [...tickets].sort(
+    (a, b) =>
+      Number(a.stage === "backlog") - Number(b.stage === "backlog") ||
+      (b.upNextAt ?? "").localeCompare(a.upNextAt ?? ""),
+  );
+  const own = await Promise.all(
+    able.slice(0, REFINE_TICKET_PROBES).map((t) => runs.listForTicket(projectId, t.id)),
+  );
+  const found = own.flat().filter(refine);
+  found.sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
+  return { runs: found, complete: able.length <= REFINE_TICKET_PROBES };
 }
 
 interface Cached {

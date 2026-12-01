@@ -508,15 +508,20 @@ export function useClearQuotaIdle() {
   return useWrite(async () => unwrap(await api.POST("/api/quota/clear")));
 }
 
-/** Model routing (AI-243: M9.8): global, and each project's own and effective routing. */
-export function useRouting() {
+/**
+ * Model routing (AI-243: M9.8): global, and each project's own and effective routing. With
+ * `projectId` (project settings → Routing, AI-435) only that project is read.
+ */
+export function useRouting(projectId?: string) {
   const api = useApi();
   return useQuery({
     ...useLivePoll("slow"),
-    queryKey: ["routing"],
+    queryKey: projectId ? ["routing", projectId] : ["routing"],
     // The generated types read enum-keyed records as partial; the contract's schema restores them.
     queryFn: async () => {
-      const view = unwrap(await api.GET("/api/routing"));
+      const view = unwrap(
+        await api.GET("/api/routing", projectId ? { params: { query: { projectId } } } : {}),
+      );
       return {
         global: RoutingConfig.parse(view.global),
         projects: view.projects.map((p) => ({
@@ -929,7 +934,7 @@ export function useConnectGitHub() {
   );
 }
 
-/** Pending config changes from review findings (ADR-0097), of one project when given. */
+/** Pending config changes from review findings and agent tasks (ADR-0097, AI-459), of one project when given. */
 export function useConfigChanges(projectId?: string) {
   const api = useApi();
   return useQuery({
@@ -940,7 +945,7 @@ export function useConfigChanges(projectId?: string) {
   });
 }
 
-/** Checks a project's review findings for repeated kinds; writes pending proposals only. */
+/** Checks a project's review findings and agent tasks for repeats; writes pending proposals only. */
 export function useSweepConfigProposals() {
   const api = useApi();
   return useWrite(async (projectId: string) =>

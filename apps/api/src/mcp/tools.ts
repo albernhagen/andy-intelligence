@@ -29,8 +29,13 @@ import {
   type ReleaseReader,
   type ReleaseService,
 } from "@andy/domain";
-import type { AdrNumbers, MergeHoldReader, RunnerService } from "@andy/domain";
+import type { AdrNumbers, MergeHoldReader, RunnerService, TicketCosts } from "@andy/domain";
 import type { SetupChecklistReader } from "../setup";
+import type { BriefChatService } from "../brief-chat-service";
+import type { PlanChatService } from "../plan-chat-service";
+import type { IdeateChatService } from "../ideate-chat-service";
+import type { MilestoneInterviewService } from "../milestone-interview-service";
+import type { RefineChatService } from "../refine-chat-service";
 import type { SpendSettingsService } from "../spend";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -43,6 +48,7 @@ import {
   type ProjectAccess,
 } from "../project-access";
 import * as toolGroups from "./tool-groups";
+import type { NextActionsReader } from "../next-actions";
 import type { OnboardingReader } from "../onboarding";
 import type { ProjectLogoService } from "../project-logos";
 
@@ -66,10 +72,19 @@ export interface ToolDeps {
   quota?: QuotaClearer;
   /** The project brief's write (AI-107); the app always passes it, unit tests may not. */
   brief?: BriefService;
+  /** The brief chat (AI-421); the app always passes it, unit tests may not. */
+  briefChat?: BriefChatService;
   /** Ideation (AI-114); the app always passes it, unit tests may not. */
   ideate?: IdeateService;
   /** Project plans (AI-108); the app always passes it, unit tests may not. */
   plans?: ProjectPlanService;
+  /** The plan chat (AI-432); the app always passes it, unit tests may not. */
+  planChat?: PlanChatService;
+  ideateChat?: IdeateChatService;
+  /** The milestone interview (AI-434); absent or null: no interview tools (no milestone store). */
+  milestoneInterview?: MilestoneInterviewService | null;
+  /** The refine chat (AI-436). */
+  refineChat?: RefineChatService;
   /** Epic breakdowns (AI-383); absent or null: no breakdown tools, none in `list_needs_me`. */
   breakdowns?: EpicBreakdownService | null;
   /** Config proposals from review findings (ADR-0097); absent or null: no config tools. */
@@ -101,8 +116,12 @@ export interface ToolDeps {
   /** The Dashboards reads (AI-295); absent: no `dashboard` tool. */
   dashboard?: DashboardReader;
   dora?: DoraReader;
+  /** Stored cost totals per ticket (AI-455), for roll-ups; the app always passes it. */
+  costs?: Pick<TicketCosts, "forTickets">;
   /** The app's clock (the routes' `now`); absent: the system clock. */
   now?: () => Date;
+  /** A project's next actions (AI-445); the app always passes it, unit tests may not. */
+  nextActions?: NextActionsReader;
   /** What's new (AI-159); absent or null: no `whats_new` tool. */
   whatsNew?: WhatsNewReader | null;
   /** Releases (AI-183: M6.9); absent or null: no `list_releases` tool. */

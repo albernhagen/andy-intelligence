@@ -1,6 +1,6 @@
 import { render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import {
   InMemoryCodeEventLog,
@@ -12,6 +12,8 @@ import {
   InMemoryEpicBreakdownStore,
   InMemoryMilestoneStore,
   InMemoryRoutingConfigStore,
+  InMemoryChatModel,
+  InMemorySpendLedger,
   InMemorySpendCapsStore,
   InMemoryProjectLogoStore,
   InMemoryNightLaunchStore,
@@ -21,11 +23,13 @@ import {
   InMemoryQuotaStore,
   InMemoryRunStore,
   InMemoryRunnerStore,
+  InMemoryTicketCostStore,
   InMemoryWorkTracker,
 } from "@andy/contracts";
-import { TicketService } from "@andy/domain";
+import { TicketCosts, TicketService, recordCostsOnRunEnd } from "@andy/domain";
 import { createApp, ownerOnlyAccess } from "@andy/api/app";
 import { ApiContext, createApi } from "@/lib/api";
+import { makeQueryClient } from "@/lib/query-client";
 import { makeRouter } from "@/router";
 
 /** Now the default wait for every `findBy*` (`setup.ts`); kept for tests that name it. */
@@ -47,12 +51,15 @@ export function renderApp(
     tracker?: InMemoryWorkTracker;
     /** A component to render alone, against the same API, instead of the router. */
     ui?: React.ReactElement;
+    /** AI-421: a chat model (with a spend ledger) for the brief chat; absent: chat is off. */
+    chatModel?: InMemoryChatModel;
   } = {},
 ) {
   const tracker = opts.tracker ?? new InMemoryWorkTracker();
   const milestones = new InMemoryMilestoneStore();
   const epicBreakdowns = new InMemoryEpicBreakdownStore();
   const runs = new InMemoryRunStore();
+  const ticketCosts = new InMemoryTicketCostStore();
   const quota = new InMemoryQuotaStore();
   const runners = new InMemoryRunnerStore();
   const configChanges = new InMemoryConfigChangeStore();
@@ -88,6 +95,7 @@ export function renderApp(
     webConfig: { firebaseApiKey: "k", firebaseAuthDomain: "d", projectId: "p" },
     tracker,
     runs,
+    ticketCosts,
     quota,
     runners,
     configChanges,
@@ -102,6 +110,9 @@ export function renderApp(
     routing,
     spendCapsStore,
     projectLogos,
+    ...(opts.chatModel
+      ? { chatModel: opts.chatModel, spendLedger: new InMemorySpendLedger() }
+      : {}),
     email: opts.email,
     github: {
       publicUrl: "http://localhost",
@@ -138,7 +149,7 @@ export function renderApp(
       return app.fetch(request);
     },
   });
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const queryClient = makeQueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = makeRouter(createMemoryHistory({ initialEntries: [path] }));
   // No timer tick between keystrokes and clicks: under load each tick waits behind every other
   // test worker, and the UI under test doesn't depend on the gaps (AI-219).
@@ -166,6 +177,11 @@ export function renderApp(
     queryClient,
     tracker,
     runs,
+    /**
+     * `runs` as the API writes them (AI-455): a task ended through it has its ticket's stored
+     * cost totals rewritten, whether or not a page has already read the project's costs.
+     */
+    costedRuns: recordCostsOnRunEnd(runs, new TicketCosts(ticketCosts, runs)),
     quota,
     codeHost,
     connections,
