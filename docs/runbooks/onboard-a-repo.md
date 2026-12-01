@@ -44,13 +44,7 @@ npx -y github:albernhagen/andy-intelligence#$SHA apply albernhagen/andy-intellig
 npx -y github:albernhagen/andy-intelligence#$SHA check albernhagen/andy-intelligence    # all ok; files: skipped (source repo)
 ```
 
-Then tag the baseline version that repos will pin. Every command runs the CLI pinned to a tag (`BASELINE_CLI` in `platform/baseline/files.mjs` and `packages/domain/src/onboarding.ts`, R-AI-409): for a new tag, bump both in a PR, merge, then tag that merge commit. The `apply` above sets `protect-release-tags` (`tags` section), so only an admin (Andy) can push the tag; check it says `tags: ok` first:
-
-```sh
-git tag v1.3.0 origin/main && git push origin v1.3.0
-```
-
-Do this right after the merge, before anyone onboards or the API deploys: until the tag exists, every printed command fails. Then check the pinned CLI runs:
+Release tags are automatic. Every command runs the CLI pinned to a tag (`BASELINE_CLI` in `platform/baseline/files.mjs` and `packages/domain/src/onboarding.ts`, R-AI-409). For a new tag, bump both in a PR and merge it: the control plane App creates the tag at the merge commit within seconds (AI-416, ADR-0168). The `apply` above sets `protect-release-tags` (`tags`: only admins move or delete tags) and `create-release-tags` (`tag-create`: admins and, here only, the App create them); check both say `ok`. If the tag doesn't appear, Cloud Logging `jsonPayload.message="webhook release tag failed"` says why. An `ERROR` "webhook release tag" with `result: "off-main"` means the tag already existed on a commit `main` lacks: delete it (admin), then redeliver that merge's `pull_request` delivery (GitHub App settings → Advanced → Recent Deliveries) (R-AI-416). Then check the pinned CLI runs:
 
 ```sh
 npx -y github:albernhagen/andy-intelligence#v1.3.0 check albernhagen/andy-intelligence --only files   # files: skipped (source repo)

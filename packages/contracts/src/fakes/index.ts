@@ -2,6 +2,7 @@ import {
   CodeHostConnection,
   CodeHostEvent,
   EPIC_BRANCH_PATTERN,
+  RELEASE_TAG_PATTERN,
   FileProposal,
   BaselineProposal,
   assertSettingSubpath,
@@ -44,6 +45,7 @@ import {
   WorkTrackerError,
   type CodeEventLog,
   type CodeHost,
+  type ReleaseTagResult,
   type CodeHostConnectionStore,
   EvalCapError,
   type EvalCaseResult,
@@ -910,6 +912,21 @@ export class InMemoryCodeHost implements CodeHost {
     if (this.branches.has(key)) return "exists";
     this.branches.set(key, sha);
     return "created";
+  }
+
+  /** Release tags made with `createReleaseTag`, by `owner/repo#tag` (lowercased repo). */
+  readonly tags = new Map<string, string>();
+
+  async createReleaseTag(fullName: string, tag: string, sha: string): Promise<ReleaseTagResult> {
+    if (!RELEASE_TAG_PATTERN.test(tag)) throw new Error("only vX.Y.Z tags are created");
+    if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error("unexpected commit sha");
+    const repo = await this.getRepo(fullName);
+    if (!repo) throw new Error(`the App isn't installed on ${fullName}`);
+    const key = `${repo.fullName.toLowerCase()}#${tag}`;
+    const there = this.tags.get(key);
+    if (there) return { result: "exists", sha: there };
+    this.tags.set(key, sha);
+    return { result: "created", sha };
   }
 
   async openEpicPullRequest(

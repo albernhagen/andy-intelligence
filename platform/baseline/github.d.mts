@@ -21,7 +21,12 @@ export const UNREADABLE: string;
 export const SECTIONS: { name: string }[];
 export const CONFIG_FILES: string[];
 export function parseConfig(read: (name: string) => string): BaselineConfig;
-export function configFor(config: BaselineConfig, repo: string, source: string): BaselineConfig;
+export function configFor(
+  config: BaselineConfig,
+  repo: string,
+  source: string,
+  opts?: { tagAppId?: number | null },
+): BaselineConfig;
 export function checkSections(
   gh: Gh,
   repo: string,

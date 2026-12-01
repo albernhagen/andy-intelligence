@@ -6,6 +6,7 @@ import {
   CLI,
   cliTag,
   configFor,
+  repoConfig,
   deployKindFor,
   loadConfig,
   defaultRef,
@@ -498,6 +499,34 @@ const requiredChecks = (config) =>
   config.ruleset.rules
     .find((r) => r.type === "required_status_checks")
     .parameters.required_status_checks.map((c) => c.context);
+
+describe("repoConfig", () => {
+  const app = { actor_id: 7, actor_type: "Integration", bypass_mode: "always" };
+
+  it("GivenTheSource_WhenConfigured_ThenTheAppIdComesFromItsSlug", () => {
+    const calls = [];
+    const api = (method, p) => (calls.push(`${method} ${p}`), { status: 200, data: { id: 7 } });
+    const config = repoConfig(manifest.source, api);
+    expect(calls).toEqual(["GET apps/andy-intelligence-control"]);
+    expect(config.tagCreate.bypass_actors).toContainEqual(app);
+  });
+
+  it("GivenAManagedRepo_WhenConfigured_ThenNoAppLookupAndNoAppBypass", () => {
+    const api = () => {
+      throw new Error("no call");
+    };
+    const config = repoConfig("albernhagen/managed", api);
+    expect(config.tagCreate.bypass_actors).not.toContainEqual(app);
+  });
+
+  it("GivenTheAppCantBeRead_WhenConfigured_ThenItThrows", () => {
+    expect(() => repoConfig(manifest.source, () => ({ status: 404, data: {} }))).toThrow(
+      /can't read the App/,
+    );
+    const bad = { ...loadConfig(), releaseTagApp: "Bad Slug" };
+    expect(() => repoConfig(manifest.source, () => ({}), bad)).toThrow(/release_tag_app/);
+  });
+});
 
 describe("configFor", () => {
   it("GivenTheSourceRepo_WhenConfigured_ThenSourceOnlyChecksStayRequired", () => {

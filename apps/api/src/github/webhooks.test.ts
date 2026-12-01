@@ -42,6 +42,7 @@ describe("GitHub webhook receiver", () => {
   let clock: Date;
   let tracker: InMemoryWorkTracker;
   let events: InMemoryCodeEventLog;
+  let host: InMemoryCodeHost;
   let app: ReturnType<typeof createApp>;
 
   beforeEach(async () => {
@@ -49,6 +50,9 @@ describe("GitHub webhook receiver", () => {
     tracker = new InMemoryWorkTracker();
     events = new InMemoryCodeEventLog();
     await tracker.createProject({ name: "andy-intelligence", key: "AI", repos: [REPO] });
+    host = new InMemoryCodeHost([
+      { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
+    ]);
     const connections = new InMemoryCodeHostConnectionStore();
     await connections.save({
       appId: "1",
@@ -70,15 +74,7 @@ describe("GitHub webhook receiver", () => {
       github: {
         publicUrl: "https://cp.example",
         connections,
-        codeHostFor: () =>
-          new InMemoryCodeHost([
-            {
-              fullName: REPO,
-              defaultBranch: "main",
-              private: false,
-              url: `https://github.com/${REPO}`,
-            },
-          ]),
+        codeHostFor: () => host,
         events,
         now: () => clock,
       },
@@ -104,6 +100,20 @@ describe("GitHub webhook receiver", () => {
     if (id !== null) headers["x-github-delivery"] = id;
     return app.request(WEBHOOK_PATH, { method: "POST", headers, body });
   }
+
+  it("GivenAMergeThatPinsANewCliTag_WhenDelivered_ThenTheAppTagsTheMergeCommit", async () => {
+    // AI-416 (ADR-0168): the baseline source's merge gets the tag its CLI pin names.
+    const sha = "d".repeat(40);
+    host.files.set(
+      "platform/baseline/files.mjs",
+      'export const BASELINE_CLI = "npx -y github:albernhagen/andy-intelligence#v9.9.9";\n',
+    );
+    const merged = prPayload();
+    merged.action = "closed";
+    Object.assign(merged.pull_request, { state: "closed", merged: true, merge_commit_sha: sha });
+    expect((await deliver({ payload: merged })).status).toBe(200);
+    expect(host.tags.get(`${REPO}#v9.9.9`)).toBe(sha);
+  });
 
   it("GivenASignedPullRequestEventOnARegisteredRepo_WhenDelivered_ThenItIsRecorded", async () => {
     const res = await deliver();

@@ -192,12 +192,14 @@ export const SECTIONS = [
   labelsSection,
   rulesetSectionFor("ruleset"),
   rulesetSectionFor("tags"),
+  rulesetSectionFor("tag-create"),
 ];
 
 /** Desired value for a section, from the parsed github/*.json files. */
 export function desiredFor(name, config) {
   if (name === "ruleset") return normalizeRuleset(config.ruleset);
   if (name === "tags") return normalizeRuleset(config.tags);
+  if (name === "tag-create") return normalizeRuleset(config.tagCreate);
   return config[name];
 }
 
@@ -248,7 +250,9 @@ export function parseConfig(read) {
     labels: json("labels.json"),
     ruleset: json("ruleset-main.json"),
     tags: json("ruleset-tags.json"),
+    tagCreate: json("ruleset-tag-create.json"),
     sourceOnlyChecks: json("source-only.json").required_status_checks,
+    releaseTagApp: json("source-only.json").release_tag_app,
   };
 }
 
@@ -260,12 +264,24 @@ export const CONFIG_FILES = [
   "labels.json",
   "ruleset-main.json",
   "ruleset-tags.json",
+  "ruleset-tag-create.json",
   "source-only.json",
 ];
 
-/** The config for one repo: repos other than the baseline source don't get source-only checks. */
-export function configFor(config, repo, source) {
-  if (repo.toLowerCase() === source.toLowerCase()) return config;
+/**
+ * The config for one repo: repos other than the baseline source don't get source-only checks. On
+ * the source, `tagAppId` (the control plane App's numeric id) may create `v*` tags: the
+ * `create-release-tags` ruleset lets it bypass `creation` only (ADR-0168, AI-416); moving and
+ * deleting stay admin-only in `protect-release-tags`.
+ */
+export function configFor(config, repo, source, { tagAppId = null } = {}) {
+  if (repo.toLowerCase() === source.toLowerCase()) {
+    if (tagAppId === null) return config;
+    if (!Number.isSafeInteger(tagAppId) || tagAppId <= 0) throw new Error("bad App id");
+    const app = { actor_id: tagAppId, actor_type: "Integration", bypass_mode: "always" };
+    const bypass = [...config.tagCreate.bypass_actors, app];
+    return { ...config, tagCreate: { ...config.tagCreate, bypass_actors: bypass } };
+  }
   const drop = new Set(config.sourceOnlyChecks);
   const rules = config.ruleset.rules.map((rule) =>
     rule.type === "required_status_checks"

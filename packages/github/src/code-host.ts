@@ -24,6 +24,8 @@ import {
   type CodeHost,
   type Listing,
   EPIC_BRANCH_PATTERN,
+  RELEASE_TAG_PATTERN,
+  type ReleaseTagResult,
 } from "@andy/contracts";
 import { createAppAuth } from "@octokit/auth-app";
 import { Octokit } from "@octokit/core";
@@ -527,6 +529,57 @@ export class GitHubCodeHost implements CodeHost {
       if (status === 422 && /already exists/i.test(message ?? "")) return "exists";
       throw err;
     }
+  }
+
+  /**
+   * Creates the release tag `tag` at `sha` (AI-416, ADR-0168): a lightweight `refs/tags/vX.Y.Z`
+   * ref. The source repo's `create-release-tags` ruleset lets the App create one; moving or
+   * deleting a tag stays admin-only. "exists" when GitHub says the ref is already there.
+   */
+  async createReleaseTag(fullName: string, tag: string, sha: string): Promise<ReleaseTagResult> {
+    if (!RELEASE_TAG_PATTERN.test(tag)) throw new Error("only vX.Y.Z tags are created");
+    if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error("unexpected commit sha");
+    const client = await this.repoClient(fullName);
+    if (!client) throw new Error(`the App isn't installed on ${fullName}`);
+    try {
+      await client.octokit.request("POST /repos/{owner}/{repo}/git/refs", {
+        ...client.repo,
+        ref: `refs/tags/${tag}`,
+        sha,
+      });
+      return { result: "created", sha };
+    } catch (err) {
+      const { status, message } = err as { status?: number; message?: string };
+      if (status === 422 && /already exists/i.test(message ?? "")) {
+        return { result: "exists", sha: await this.tagCommit(client, tag) };
+      }
+      throw err;
+    }
+  }
+
+  /** The commit a tag points at, through one annotated tag object at most; null when unclear. */
+  private async tagCommit(
+    client: NonNullable<Awaited<ReturnType<GitHubCodeHost["repoClient"]>>>,
+    tag: string,
+  ): Promise<string | null> {
+    const { data: ref } = await client.octokit.request("GET /repos/{owner}/{repo}/git/ref/{ref}", {
+      ...client.repo,
+      ref: `tags/${tag}`,
+    });
+    let object = (ref as { object?: { type?: string; sha?: string } }).object;
+    if (object?.type === "tag" && object.sha) {
+      const { data } = await client.octokit.request(
+        "GET /repos/{owner}/{repo}/git/tags/{tag_sha}",
+        {
+          ...client.repo,
+          tag_sha: object.sha,
+        },
+      );
+      object = (data as { object?: { type?: string; sha?: string } }).object;
+    }
+    return object?.type === "commit" && /^[0-9a-f]{40}$/.test(object.sha ?? "")
+      ? object.sha!
+      : null;
   }
 
   /**
