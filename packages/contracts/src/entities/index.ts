@@ -33,6 +33,7 @@ import { projectBriefDraftFields, runFetchHostFields } from "./brief-draft";
 import { projectBriefChatFields } from "./brief-chat";
 import { projectPlanChatFields } from "./plan-chat";
 import { projectIdeateChatFields } from "./ideate-chat";
+import { projectMilestoneInterviewFields } from "./milestone-interview";
 import { runRouteFields } from "./routing";
 import { ProjectSpendCaps } from "./spend-caps";
 import { MilestoneId } from "./milestone";
@@ -129,6 +130,7 @@ export const Project = z.object({
   ...projectBriefChatFields,
   ...projectPlanChatFields,
   ...projectIdeateChatFields,
+  ...projectMilestoneInterviewFields,
   ...projectOnboardingFields,
   /** Who does a ticket's work when it has no pick of its own (ADR-0082). */
   defaultWorker: Worker.default("agent"),

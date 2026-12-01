@@ -1,0 +1,344 @@
+import { useEffect, useRef, useState } from "react";
+import { Link } from "@tanstack/react-router";
+import {
+  MILESTONE_INTERVIEW_LIMITS,
+  type MilestoneInterviewDraft,
+  type MilestoneInterviewView,
+} from "@andy/contracts";
+import { QueryError } from "@/components/Status";
+import { Button } from "@/components/ui/button";
+import { Field, Textarea } from "@/components/ui/input";
+import {
+  useClearMilestoneInterview,
+  useMilestoneInterview,
+  useSendMilestoneInterview,
+} from "@/lib/milestone-interview-queries";
+
+/**
+ * A milestone's interview with Claude (AI-434, ADR-0181), on the milestone's page: Claude asks
+ * about the milestone a round at a time, Andy answers each question in place, and every round
+ * shows the spec so far and the epics and stories Claude proposes. The proposal is a draft:
+ * nothing is created from it here. Replies and the proposal are untrusted model text: plain
+ * text, never markdown or links.
+ */
+
+/** The first message when Andy starts with no notes of his own. */
+export const START_MESSAGE = "Start the interview.";
+
+export function MilestoneInterview({
+  projectId,
+  milestoneId,
+}: {
+  projectId: string;
+  milestoneId: string;
+}) {
+  const view = useMilestoneInterview(projectId, milestoneId);
+  if (view.isPending) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (!view.data) return <QueryError error={view.error} what="the interview" />;
+  if (view.data.busyWith) {
+    const other = view.data.busyWith;
+    return (
+      <p className={NOTE}>
+        An interview for{" "}
+        <Link
+          to="/p/$projectId/m/$milestoneId"
+          params={{ projectId, milestoneId: other.milestoneId }}
+          className="underline"
+        >
+          {other.name}
+        </Link>{" "}
+        is under way. Finish it or start it over there first: one interview at a time.
+      </p>
+    );
+  }
+  if (!view.data.status.on && !view.data.chat) {
+    return (
+      <p className={NOTE}>
+        Chat with Claude is off for this project: {view.data.status.reason}.{" "}
+        <Link
+          to="/p/$projectId/settings"
+          params={{ projectId }}
+          hash="routing"
+          className="underline"
+        >
+          Model routing
+        </Link>{" "}
+        turns it on. Until then, add epics below and use Breakdown on each.
+      </p>
+    );
+  }
+  return <Interview projectId={projectId} milestoneId={milestoneId} view={view.data} />;
+}
+
+const NOTE = "max-w-2xl rounded-lg border border-border bg-raised p-3 text-sm";
+const PANEL = "max-w-2xl space-y-3 rounded-lg border border-border bg-raised p-3 text-sm";
+const BUTTON = "h-11 sm:h-8";
+
+/** Andy's answers and note as one message: each answered question, numbered, then the note. */
+export function interviewMessage(questions: string[], answers: string[], note: string): string {
+  const answered = questions.flatMap((q, i) => {
+    const a = (answers[i] ?? "").trim();
+    return a ? [`${i + 1}. ${q}\nAnswer: ${a}`] : [];
+  });
+  return [...answered, note.trim()].filter(Boolean).join("\n\n");
+}
+
+function Interview({
+  projectId,
+  milestoneId,
+  view,
+}: {
+  projectId: string;
+  milestoneId: string;
+  view: MilestoneInterviewView;
+}) {
+  const chat = useSendMilestoneInterview(projectId, milestoneId);
+  const clear = useClearMilestoneInterview(projectId, milestoneId);
+  const [note, setNote] = useState("");
+  const [answers, setAnswers] = useState<string[]>([]);
+  const messages = view.chat?.messages ?? [];
+  const started = messages.length > 0 || chat.streaming !== null;
+  const busy = chat.sending || clear.isPending;
+  const failed = chat.result && chat.result.kind !== "done" ? chat.result.reason : null;
+  const problem = chat.result?.kind === "done" ? chat.result.draftProblem : null;
+  const questions = view.draft?.proposal.questions ?? [];
+  const composed = started
+    ? interviewMessage(questions, answers, note)
+    : note.trim() || START_MESSAGE;
+  const tooLong = composed.length > MILESTONE_INTERVIEW_LIMITS.message;
+
+  const send = async () => {
+    if (!composed || tooLong || busy) return;
+    const done = await chat.send(composed);
+    // A failed turn keeps what Andy typed, so sending again is one click.
+    if (done?.kind === "done") {
+      setNote("");
+      setAnswers([]);
+    }
+  };
+
+  return (
+    <form
+      aria-label="Interview with Claude"
+      className={PANEL}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void send();
+      }}
+    >
+      {!started && (
+        <p>
+          Claude asks about this milestone a round at a time, then proposes its epics and stories.
+          It reads the brief, this milestone and the others&apos; names; it can&apos;t read the
+          repo.
+        </p>
+      )}
+      {started && <Conversation messages={messages} streaming={chat.streaming} />}
+      {view.draft && <Proposal draft={view.draft} />}
+      {problem && (
+        <p role="status" className="text-muted-foreground">
+          {problem}.
+        </p>
+      )}
+      {failed && (
+        <p role="alert" className="rounded-md border border-border p-2">
+          Claude couldn&apos;t answer: {failed}. Your answers weren&apos;t lost; send them again.
+        </p>
+      )}
+      {started && questions.length > 0 && (
+        <fieldset className="space-y-2" disabled={chat.sending}>
+          <legend className="font-medium">Claude&apos;s questions</legend>
+          {questions.map((q, i) => (
+            <Field key={`${view.draft?.runId}-${i}`} label={`${i + 1}. ${q}`}>
+              <Textarea
+                name={`answer-${i}`}
+                autoComplete="off"
+                rows={2}
+                className="text-base sm:text-sm"
+                value={answers[i] ?? ""}
+                onChange={(e) => {
+                  const next = [...answers];
+                  next[i] = e.target.value;
+                  setAnswers(next);
+                }}
+              />
+            </Field>
+          ))}
+        </fieldset>
+      )}
+      <Field
+        label={
+          !started
+            ? "Anything Claude should know first (optional)"
+            : questions.length > 0
+              ? "Anything else, or what to change (optional)"
+              : "Ask Claude for changes"
+        }
+      >
+        <Textarea
+          name="message"
+          autoComplete="off"
+          maxLength={MILESTONE_INTERVIEW_LIMITS.message}
+          className="text-base sm:text-sm"
+          value={note}
+          disabled={chat.sending}
+          onChange={(e) => setNote(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void send();
+          }}
+        />
+      </Field>
+      {tooLong && (
+        <p role="alert">
+          That is over {MILESTONE_INTERVIEW_LIMITS.message.toLocaleString("en-US")} characters in
+          all: shorten an answer.
+        </p>
+      )}
+      <p className="text-xs text-muted-foreground">
+        Each message is one paid Claude turn, within your spend caps. The proposal is a draft:
+        nothing is created from it.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" size="sm" className={BUTTON} disabled={!composed || tooLong || busy}>
+          {chat.sending
+            ? "Claude is answering…"
+            : !started
+              ? "Start the interview"
+              : questions.length > 0
+                ? "Send answers"
+                : "Send to Claude"}
+        </Button>
+        {view.chat && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className={BUTTON}
+            disabled={busy}
+            onClick={() => clear.mutate()}
+          >
+            Start over
+          </Button>
+        )}
+      </div>
+      {chat.error ? <QueryError error={chat.error} /> : null}
+      {clear.error && <QueryError error={clear.error} />}
+    </form>
+  );
+}
+
+/** The messages so far and the reply streaming in, newest at the bottom. */
+function Conversation({
+  messages,
+  streaming,
+}: {
+  messages: NonNullable<MilestoneInterviewView["chat"]>["messages"];
+  streaming: { message: string; text: string } | null;
+}) {
+  const end = useRef<HTMLDivElement>(null);
+  const size = messages.length + (streaming?.text.length ?? 0);
+  useEffect(() => {
+    end.current?.scrollIntoView?.({ block: "nearest" });
+  }, [size]);
+  return (
+    <div
+      className="flex max-h-80 flex-col gap-2 overflow-y-auto rounded-md border border-border p-2"
+      aria-label="Conversation with Claude"
+    >
+      {messages.map((m, i) => (
+        <Bubble key={`${m.at}-${i}`} mine={m.role === "user"} text={m.text} />
+      ))}
+      {streaming && (
+        <>
+          <Bubble mine text={streaming.message} />
+          <p
+            className="mr-6 whitespace-pre-wrap break-words rounded-md bg-muted p-2"
+            role="status"
+            aria-live="polite"
+          >
+            {streaming.text || "Claude is reading the brief and the milestone…"}
+          </p>
+        </>
+      )}
+      <div ref={end} />
+    </div>
+  );
+}
+
+function Bubble({ mine, text }: { mine: boolean; text: string }) {
+  return (
+    <div className={mine ? "ml-6 self-end" : "mr-6"}>
+      <p className="sr-only">{mine ? "You:" : "Claude:"}</p>
+      <p
+        className={`whitespace-pre-wrap break-words rounded-md p-2 ${mine ? "bg-accent" : "bg-muted"}`}
+      >
+        {text}
+      </p>
+    </div>
+  );
+}
+
+/** The draft: the spec so far, folded away, and each proposed epic with its stories. */
+function Proposal({ draft }: { draft: MilestoneInterviewDraft }) {
+  const { spec, epics, summary } = draft.proposal;
+  const stories = epics.reduce((n, e) => n + e.stories.length, 0);
+  return (
+    <section
+      aria-label="Proposal so far"
+      className="space-y-2 rounded-md border border-border bg-background p-3"
+    >
+      <p className="text-xs text-muted-foreground">
+        Proposal so far:{" "}
+        {epics.length === 0
+          ? "no epics yet"
+          : `${epics.length} ${epics.length === 1 ? "epic" : "epics"}, ${stories} ${stories === 1 ? "story" : "stories"}`}
+      </p>
+      <p className="whitespace-pre-wrap break-words">{summary}</p>
+      <details>
+        <summary className="cursor-pointer">Spec so far</summary>
+        <pre className="mt-1 max-h-80 overflow-auto whitespace-pre-wrap break-words text-xs">
+          {spec}
+        </pre>
+      </details>
+      {epics.length > 0 && (
+        <ol aria-label="Proposed epics" className="space-y-2">
+          {epics.map((epic, i) => (
+            <li key={i} className="rounded-md border border-border p-2">
+              <h4 className="break-words font-medium">
+                {i + 1}. {epic.title}
+              </h4>
+              <p className="break-words text-muted-foreground">{epic.outcome}</p>
+              <details className="mt-1">
+                <summary className="cursor-pointer">
+                  {epic.stories.length} {epic.stories.length === 1 ? "story" : "stories"},{" "}
+                  {epic.acceptanceCriteria.length} done-when
+                </summary>
+                <ul className="mt-1 list-disc space-y-1 break-words pl-5">
+                  {epic.acceptanceCriteria.map((c, j) => (
+                    <li key={j}>{c}</li>
+                  ))}
+                </ul>
+                <ol className="mt-2 list-decimal space-y-2 break-words pl-5">
+                  {epic.stories.map((s, j) => (
+                    <li key={j}>
+                      <span className="font-medium">{s.title}</span>{" "}
+                      <span className="text-xs text-muted-foreground">
+                        {s.type} · {s.size}
+                      </span>
+                      <p>{s.body}</p>
+                      <ul className="list-disc pl-5 text-muted-foreground">
+                        {s.acceptanceCriteria.map((c, k) => (
+                          <li key={k}>{c}</li>
+                        ))}
+                      </ul>
+                    </li>
+                  ))}
+                </ol>
+              </details>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}

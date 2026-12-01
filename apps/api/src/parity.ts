@@ -117,6 +117,17 @@ export const PARITY: readonly ParityEntry[] = [
     note: "The web streams the reply as it is written (server-sent events); ideate_chat returns it whole.",
   },
   {
+    action:
+      "Milestone: interview with Claude that drafts its epics and stories, read it, start over (AI-434)",
+    routes: [
+      `POST ${P}/milestones/:milestoneId/interview`,
+      `GET ${P}/milestones/:milestoneId/interview`,
+      `DELETE ${P}/milestones/:milestoneId/interview`,
+    ],
+    tools: ["milestone_interview", "milestone_interview_reset"],
+    note: "The web streams the reply as it is written (server-sent events); milestone_interview returns it whole.",
+  },
+  {
     action: "Ticket: create, list, read, edit, parent, comment, ask a question",
     routes: [
       `POST ${P}/tickets`,
