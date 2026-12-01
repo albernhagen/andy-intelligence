@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import type { BriefChat, BriefDraft, Onboarding, ProjectPlan } from "@andy/contracts";
+import type { BriefChat, BriefDraft, Onboarding, PlanChat, ProjectPlan } from "@andy/contracts";
 import { onboardingFixture } from "../src/lib/onboarding-fixture";
 
 /**
@@ -150,7 +150,7 @@ export const PROPOSED_PLAN: ProjectPlan = {
 };
 
 /** The approve step: the brief merged and a plan waiting. */
-export async function mockApproveStep(page: Page) {
+export async function mockApproveStep(page: Page, plan: ProjectPlan = PROPOSED_PLAN) {
   await mockOnboarding(page, HAND_STEPS_DONE);
   await page.route(`**/api/projects/${PROJECT}/brief`, (route) =>
     route.request().method() === "GET"
@@ -158,8 +158,50 @@ export async function mockApproveStep(page: Page) {
       : route.fallback(),
   );
   await page.route(`**/api/projects/${PROJECT}/plan`, (route) =>
+    route.request().method() === "GET" ? route.fulfill({ json: { plan } }) : route.fallback(),
+  );
+}
+
+/** AI-432: the plan chat on, with the conversation given (none: nothing planned yet). */
+export async function mockPlanChat(page: Page, chat: PlanChat | null, plan: ProjectPlan | null) {
+  await page.route(`**/api/projects/${PROJECT}/plan/chat`, (route) =>
     route.request().method() === "GET"
-      ? route.fulfill({ json: { plan: PROPOSED_PLAN } })
+      ? route.fulfill({ json: { status: { on: true }, chat, plan } })
       : route.fallback(),
   );
+}
+
+/** One round done: Andy asked for a plan and Claude proposed `PROPOSED_PLAN`. */
+export const PLAN_ROUND: PlanChat = {
+  messages: [
+    {
+      role: "user",
+      text: "Plan the milestones from the brief.",
+      at: "2026-11-04T14:00:00.000Z",
+      runId: null,
+      fetched: [],
+    },
+    {
+      role: "assistant",
+      text: "Three milestones, smallest useful slice first: sign-in with one imported run, then the weekly summary, then sharing. Open: the brief doesn't say which watch; I planned for one export file.",
+      at: "2026-11-04T14:00:00.000Z",
+      runId: "run-plan-chat-1",
+      fetched: [],
+    },
+  ],
+  spentMicroUsd: 48_000,
+  startedAt: "2026-11-04T14:00:00.000Z",
+  updatedAt: "2026-11-04T14:00:00.000Z",
+  rev: "r1",
+};
+
+/** The plan step with chat on: the brief merged, no plan yet. */
+export async function mockPlanStep(page: Page) {
+  await mockOnboarding(page, HAND_STEPS_DONE);
+  await page.route(`**/api/projects/${PROJECT}/brief`, (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({ json: { readable: true, onDefaultBranch: true, prefill: {} } })
+      : route.fallback(),
+  );
+  await mockPlanChat(page, null, null);
 }

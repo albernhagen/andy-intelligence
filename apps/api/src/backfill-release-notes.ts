@@ -1,6 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import type { Project, ReleaseNote, ReleaseNoteStore, Ticket } from "@andy/contracts";
+import {
+  descriptionFirstLine,
+  type Project,
+  type ReleaseNote,
+  type ReleaseNoteStore,
+  type Ticket,
+} from "@andy/contracts";
 import { buildReleaseNote, firstSentence, ticketKeyFor } from "@andy/domain";
 
 /**
@@ -49,7 +55,7 @@ export function backfillNotes(
     const body = pr.body ?? "";
     const key = ticketKeyFor(project.key, {
       headRef: pr.headRefName,
-      bodyFirstLine: body.split(/\r?\n/, 1)[0]?.trim().slice(0, 256) ?? "",
+      bodyFirstLine: descriptionFirstLine(body),
     });
     return buildReleaseNote({
       projectId: project.id,

@@ -50,10 +50,12 @@ export const ONBOARDING_REFRESH_MIN_MS = 10_000;
 export const REFINE_LOOKBACK_RUNS = 50;
 const REFINE_LOOKBACK_MS = 90 * 24 * 60 * 60_000;
 /**
- * When the window read was capped and held no refine, this many tickets that left Backlog are
- * asked for their own runs (one read each): other steps' runs can't hide a refine then.
+ * When the window read was capped and held no succeeded refine, at most this many tickets
+ * (those that left Backlog first) are asked for their own runs, one read each,
+ * side by side: other steps' runs can't hide a refine then. A project with no more tickets than
+ * this is read whole, so its answer is certain.
  */
-export const REFINE_TICKET_PROBES = 5;
+export const REFINE_TICKET_PROBES = 20;
 /** Cap on a code-host error shown in a check's detail (ADR-0028). */
 const ERROR_MAX = 200;
 /** Cached projects at most; the oldest entry goes first. */
@@ -176,13 +178,16 @@ export async function provingRefine(
   const succeeded = (r: Run) => refine(r) && r.status === "succeeded";
   // One succeeded refine proves the step: a later failed or running one doesn't undo it. A capped
   // window may have cut it off, so the ticket probe runs before an older failure is reported.
-  const proved =
-    ended.runs.find(succeeded) ??
-    (ended.complete ? undefined : await probeTickets(runs, projectId, tickets, succeeded));
-  const latest: Run | undefined = proved ?? active.find(refine) ?? ended.runs.find(refine);
-  // Capped and no success found: say so rather than "none" or "failed", since a refine may have
-  // passed out of sight; the newest one seen still gives its link and error.
-  const unseen = !proved && !ended.complete && !active.some(refine);
+  const inWindow = ended.runs.find(succeeded);
+  const probe =
+    inWindow || ended.complete ? null : await probeTickets(runs, projectId, tickets, refine);
+  const proved = inWindow ?? probe?.runs.find(succeeded);
+  const latest: Run | undefined =
+    proved ?? active.find(refine) ?? ended.runs.find(refine) ?? probe?.runs[0];
+  // Capped, no success found and not every ticket's runs read: say so rather than "none" or
+  // "failed", since a refine may have passed out of sight. When every ticket was read (AI-430: a
+  // new project has few or none), the answer is certain: a refine always runs on a ticket.
+  const unseen = !proved && !ended.complete && !active.some(refine) && probe?.complete !== true;
   const keyOf = (id: string | null) => tickets.find((t) => t.id === id)?.key ?? null;
   const candidate = tickets.find(
     (t) => t.stage === "backlog" && !t.archived && t.upNextRank !== null && t.type !== "epic",
@@ -208,23 +213,28 @@ export async function provingRefine(
 
 /**
  * The window read hit its cap (other steps' runs, or other projects' in the store, fill it), so
- * look at the newest refined tickets' own runs instead, at most REFINE_TICKET_PROBES reads.
+ * read the tickets' own refine runs instead: tickets that left Backlog first, newest first, at
+ * most REFINE_TICKET_PROBES reads, side by side. `complete`: every ticket that can hold a refine
+ * was read, so no refine is out of sight.
  */
 async function probeTickets(
   runs: RunStore,
   projectId: string,
   tickets: Ticket[],
-  succeeded: (r: Run) => boolean,
-): Promise<Run | undefined> {
-  const refined = tickets
-    .filter((t) => t.stage !== "backlog" && t.type !== "epic")
-    .sort((a, b) => (b.upNextAt ?? "").localeCompare(a.upNextAt ?? ""))
-    .slice(0, REFINE_TICKET_PROBES);
-  for (const t of refined) {
-    const hit = (await runs.listForTicket(projectId, t.id)).find(succeeded);
-    if (hit) return hit;
-  }
-  return undefined;
+  refine: (r: Run) => boolean,
+): Promise<{ runs: Run[]; complete: boolean }> {
+  // Epics too: refine can retype a ticket to an epic after it ran on it.
+  const able = [...tickets].sort(
+    (a, b) =>
+      Number(a.stage === "backlog") - Number(b.stage === "backlog") ||
+      (b.upNextAt ?? "").localeCompare(a.upNextAt ?? ""),
+  );
+  const own = await Promise.all(
+    able.slice(0, REFINE_TICKET_PROBES).map((t) => runs.listForTicket(projectId, t.id)),
+  );
+  const found = own.flat().filter(refine);
+  found.sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
+  return { runs: found, complete: able.length <= REFINE_TICKET_PROBES };
 }
 
 interface Cached {

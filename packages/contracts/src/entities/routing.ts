@@ -66,6 +66,12 @@ export const LATER_STEP_TIERS = {
   "draft-brief": "strong",
   // AI-423: Opus 5.5 by default (Andy, 2026-12-01); "fast" moves it to Sonnet 5.5.
   "brief-chat": "strong",
+  // AI-432: the plan step's chat, as the brief's.
+  "plan-chat": "strong",
+  // AI-433: the ideate form's chat.
+  "ideate-chat": "strong",
+  // AI-434: a milestone's interview.
+  "milestone-chat": "strong",
 } as const;
 
 const StepTiers = z.preprocess(

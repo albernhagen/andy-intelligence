@@ -24,8 +24,14 @@ const verifier: TokenVerifier = {
   },
 };
 
+// Project AI keeps the Claude API on (AI-435), so its saves send it on.
+const aiProviders = () => {
+  const p = structuredClone(DEFAULT_ROUTING.providers);
+  p["claude-api"].enabled = true;
+  return p;
+};
 const save = (overrides: Record<string, unknown> = {}) => ({
-  providers: structuredClone(DEFAULT_ROUTING.providers),
+  providers: aiProviders(),
   tiers: structuredClone(DEFAULT_ROUTING.tiers),
   steps: structuredClone(DEFAULT_ROUTING.steps),
   ifUpdatedAt: null,
@@ -92,14 +98,27 @@ describe("routing settings (AI-239)", () => {
     expect(tool.text).toContain("harness jules doesn't run on provider claude-sub");
   });
 
-  it("GivenAProjectEnablingAProviderGlobalDisables_WhenSaved_ThenRefused", async () => {
+  it("GivenAProjectEnablingAProviderGlobalDisables_WhenSaved_ThenStored", async () => {
     const { request } = await setup();
-    const providers = structuredClone(DEFAULT_ROUTING.providers);
+    const providers = aiProviders();
     providers["google-sub"].enabled = true;
+    const res = await request("PUT", "/api/projects/ai/routing", save({ providers }));
+    expect(res.status).toBe(200);
+    expect(
+      ((await res.json()) as { providers: Record<string, { enabled: boolean }> }).providers[
+        "google-sub"
+      ]!.enabled,
+    ).toBe(true);
+  });
+
+  it("GivenProjectAITurningClaudeApiOff_WhenSaved_Then422", async () => {
+    const { request } = await setup();
+    const providers = aiProviders();
+    providers["claude-api"].enabled = false;
     const res = await request("PUT", "/api/projects/ai/routing", save({ providers }));
     expect(res.status).toBe(422);
     expect(((await res.json()) as { details: string[] }).details).toContain(
-      "provider google-sub is off globally",
+      "provider claude-api stays on for this project",
     );
   });
 
@@ -172,14 +191,14 @@ describe("routing settings (AI-239)", () => {
 
   it("GivenProviderAndStepEditsOverMcp_WhenCalled_ThenSavedOrRefusedWithTheReason", async () => {
     const { call } = await setup();
-    const off = { ...DEFAULT_ROUTING.providers["google-sub"], enabled: true };
+    const off = { ...DEFAULT_ROUTING.providers["claude-api"], enabled: false };
     const refused = await call("set_provider_routing", {
       project: "ai",
-      provider: "google-sub",
+      provider: "claude-api",
       settings: off,
     });
     expect(refused.isError).toBe(true);
-    expect(refused.text).toContain("provider google-sub is off globally");
+    expect(refused.text).toContain("provider claude-api stays on for this project");
     const step = await call("set_step_tier", { step: "review", tier: "cheap" });
     expect(step.isError).toBe(false);
     expect(step.data.steps.review).toBe("cheap");

@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { ProviderKey, TierKey, type Route, type RoutingConfig } from "@andy/contracts";
-import { effectiveRouting, routeSkipReason } from "@andy/domain";
+import { alwaysOnProviders, withAlwaysOn, routeSkipReason } from "@andy/domain";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
 import { useSaveRouting } from "@/lib/queries";
-import { PROVIDER_LABELS, TIER_LABELS } from "@/lib/settings-labels";
+import { PROVIDER_LABELS } from "@/lib/settings-labels";
 import { ProviderSettings } from "./ProviderSettings";
 import { StepTiers } from "./StepTiers";
 import { TierCard } from "./TierCard";
@@ -14,9 +14,6 @@ import { routingChanges, type RoutingFields, type RoutingPart } from "./routing-
 
 const fieldsOf = (c: RoutingConfig): RoutingFields =>
   structuredClone({ providers: c.providers, tiers: c.tiers, steps: c.steps });
-
-const sameRoute = (a: Route, b: Route) =>
-  a.harness === b.harness && a.provider === b.provider && a.model === b.model;
 
 /** "Cmd+S" on a Mac, "Ctrl+S" elsewhere, for the Save button's key hint. */
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -28,20 +25,18 @@ const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigat
  * the whole draft against the version it was read at, as one change. When it lands, each changed
  * card or row says "Saved" where the change was made; a refusal keeps the draft and puts each of
  * the API's reasons next to the route it names, or in the bar. A newer version arriving (another
- * tab, MCP) keeps unsaved edits and offers a reload. For a project, a route global doesn't list
- * for that tier is skipped, since global is the ceiling.
+ * tab, MCP) keeps unsaved edits and offers a reload. A project's routing replaces global's
+ * defaults for it (AI-435); a provider the project must keep on shows locked on.
  */
 export function RoutingEditor({
   projectId,
   start,
   ifUpdatedAt,
-  global,
   onDirtyChange,
 }: {
   projectId: string | null;
   start: RoutingConfig;
   ifUpdatedAt: string | null;
-  global: RoutingConfig;
   /** How many unsaved changes the draft holds, so the page can ask before dropping them. */
   onDirtyChange?: (count: number) => void;
 }) {
@@ -119,17 +114,9 @@ export function RoutingEditor({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // The providers a route runs under: the draft's, narrowed to global for a project.
-  const providers =
-    projectId === null
-      ? draft.providers
-      : effectiveRouting(global, { ...start, ...draft }).providers;
-  const skipReason = (tier: TierKey) => (route: Route) => {
-    if (projectId !== null && !global.tiers[tier].some((g) => sameRoute(g, route))) {
-      return `not a global ${TIER_LABELS[tier].name.toLowerCase()} route`;
-    }
-    return routeSkipReason(route, providers);
-  };
+  // The providers a route runs under: the draft's, with the project's always-on ones on.
+  const providers = withAlwaysOn(projectId, draft.providers);
+  const skipReason = (_tier: TierKey) => (route: Route) => routeSkipReason(route, providers);
   const isSaved = (part: RoutingPart) => justSaved.has(part) && !edited.has(part);
 
   return (
@@ -185,6 +172,7 @@ export function RoutingEditor({
         <ProviderSettings
           key={loads}
           providers={draft.providers}
+          alwaysOn={alwaysOnProviders(projectId)}
           edited={(k) => edited.has(`provider:${k}`)}
           saved={(k) => isSaved(`provider:${k}`)}
           onChange={(p) => edit({ ...draft, providers: p })}

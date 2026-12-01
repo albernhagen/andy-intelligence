@@ -31,6 +31,9 @@ import { runIdeaFields } from "./ideate";
 import { runVerifyFields } from "./verify";
 import { projectBriefDraftFields, runFetchHostFields } from "./brief-draft";
 import { projectBriefChatFields } from "./brief-chat";
+import { projectPlanChatFields } from "./plan-chat";
+import { projectIdeateChatFields } from "./ideate-chat";
+import { projectMilestoneInterviewFields } from "./milestone-interview";
 import { runRouteFields } from "./routing";
 import { ProjectSpendCaps } from "./spend-caps";
 import { MilestoneId } from "./milestone";
@@ -125,6 +128,9 @@ export const Project = z.object({
   ...projectPlanFields,
   ...projectBriefDraftFields,
   ...projectBriefChatFields,
+  ...projectPlanChatFields,
+  ...projectIdeateChatFields,
+  ...projectMilestoneInterviewFields,
   ...projectOnboardingFields,
   /** Who does a ticket's work when it has no pick of its own (ADR-0082). */
   defaultWorker: Worker.default("agent"),
@@ -924,7 +930,10 @@ export const PullRequest = z.object({
   draft: z.boolean(),
   /** Untrusted text; capped by the adapter. */
   title: z.string().max(256),
-  /** Untrusted text: the description's first line only (it may carry a ticket key), capped. */
+  /**
+   * Untrusted text: the description's first line only (it may carry a ticket key), capped. Leading
+   * HTML comments and a "_Requested by …_" line are skipped (`descriptionFirstLine`, AI-450).
+   */
   bodyFirstLine: z.string().max(256).default(""),
   /** Opened from another repo (anyone can do that on a public repo); never moves a ticket. */
   fromFork: z.boolean().default(false),
