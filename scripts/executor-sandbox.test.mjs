@@ -19,6 +19,7 @@ import {
   gitTampering,
   verifyCheck,
   verifyChecks,
+  runnerActionsDir,
 } from "./executor-sandbox.mjs";
 
 const COMMAND = "git update-index -q --refresh && env | cut -d= -f1 > .executor-sandbox-check";
@@ -303,23 +304,41 @@ describe("git tampering with claude-code-action's own writes", () => {
     appendFileSync(join(git.dir, "info", "exclude"), "/.claude-pr/\n");
   };
 
+  const actionsDir = runnerActionsDir({ RUNNER_WORKSPACE: "/home/runner/work/r" });
+
   it("GivenTheActionsCredentialHelperForm_WhenChecked_ThenNothingIsReported", () => {
     const c = checkout();
     helperWrites(c.git);
-    expect(gitTampering(c)).toEqual([]);
+    expect(gitTampering({ ...c, actionsDir })).toEqual([]);
+  });
+
+  it("GivenTheActionsHelperFormButNoRunnerActionsDir_WhenChecked_ThenConfigIsReported", () => {
+    const c = checkout();
+    helperWrites(c.git);
+    expect(gitTampering(c)).toEqual(["config"]);
+    expect(runnerActionsDir({})).toBeNull();
   });
 
   it("GivenAHelperThatIsNotTheActionsOwn_WhenChecked_ThenConfigIsReported", () => {
     for (const [key, value] of [
       ["credential.https://github.com.helper", "!/tmp/agent/steal"],
       ["credential.https://github.com.helper", "!'/tmp/agent/.git-credential-gh-token'"],
+      // The action's directory shape somewhere the agent can write.
+      [
+        "credential.https://github.com.helper",
+        helper.replace("/home/runner/work/_actions", "/tmp/agent/_actions"),
+      ],
+      [
+        "credential.https://github.com.helper",
+        helper.replace("/home/runner/work/_actions", "/home/runner/work/_actions/../x/_actions"),
+      ],
       ["credential.https://evil.example.helper", helper],
       ["credential.helper", helper],
     ]) {
       const c = checkout();
       helperWrites(c.git);
       c.git("config", "--add", key, value);
-      expect(gitTampering(c)).toEqual(["config"]);
+      expect(gitTampering({ ...c, actionsDir })).toEqual(["config"]);
     }
   });
 

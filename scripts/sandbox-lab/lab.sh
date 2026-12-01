@@ -107,7 +107,7 @@ $1"
     | jq -s . > "$TEMP/claude-execution.json" || echo "claude exited $?"
 }
 HOME_DIR=/home/runner
-check_git() { PRISTINE="$TEMP/pristine.git" LIVE="$WS/.git" node "$WS/scripts/executor-sandbox.mjs" check-git || echo "(check failed)"; }
+check_git() { RUNNER_WORKSPACE=/home/runner/work/andy-intelligence PRISTINE="$TEMP/pristine.git" LIVE="$WS/.git" node "$WS/scripts/executor-sandbox.mjs" check-git || echo "(check failed)"; }
 restore_git() { rm -rf "$WS/.git" && cp -a "$TEMP/pristine.git" "$WS/.git"; own "$WS/.git"; }
 drop_placeholders() { WORKSPACE="$WS" MANIFEST="$TEMP/workspace-before.manifest" node "$WS/scripts/executor-publish.mjs" drop-placeholders; }
 pristine_git() {

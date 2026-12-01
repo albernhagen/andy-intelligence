@@ -25,7 +25,7 @@ import {
   readlinkSync,
   rmSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readMessages } from "./executor-report.mjs";
 
@@ -205,7 +205,7 @@ export function fingerprint(path) {
  * What claude-code-action (pinned c84e279, v1.0.284) writes to `.git` itself, outside the
  * sandbox, before Claude starts (AI-47, AI-437; src/github/operations/git-config.ts):
  * `git config user.name`/`user.email`; then, because the executor sets `allowed_bots`, a
- * credential helper (`credential.https://github.com.helper` = `!'<action path>/.git-credential-gh-token'`)
+ * credential helper (`credential.https://github.com.helper` = `!'<runner _actions>/anthropics/claude-code-action/<sha>/.git-credential-gh-token'`)
  * and `git remote set-url origin https://x-access-token@…` (no token); without `allowed_bots`,
  * `https://x-access-token:<token>@…` instead. It also adds a `/.claude-pr/` line to
  * `info/exclude` (restore-config.ts). check-git ignores the user entries, that exact helper
@@ -214,10 +214,23 @@ export function fingerprint(path) {
  */
 const ACTION_CONFIG_KEYS = new Set(["user.name", "user.email"]);
 
-/** The action's helper entry: its key, and its value naming the script in the action's own checkout. */
+/**
+ * The action's helper entry: its key, and the one value it may have, naming the script in the
+ * action's own checkout under the runner's `_actions` directory (`actionsDir`, outside the
+ * checkout and read-only in the sandbox). With no `actionsDir`, no helper is the action's.
+ */
 const ACTION_HELPER_KEY = "credential.https://github.com.helper";
-const ACTION_HELPER_VALUE =
-  /^!'\/[^'\n]*\/_actions\/anthropics\/claude-code-action\/[0-9a-f]{40}\/\.git-credential-gh-token'$/;
+const ACTION_HELPER_VALUE = /^!'(\/[^'\n]*)\/[0-9a-f]{40}\/\.git-credential-gh-token'$/;
+function isActionHelper(value, actionsDir) {
+  if (!actionsDir) return false;
+  const m = ACTION_HELPER_VALUE.exec(value);
+  return m !== null && m[1] === join(actionsDir, "anthropics", "claude-code-action");
+}
+
+/** The runner's `_actions` directory, beside the workspace's parent (`$RUNNER_WORKSPACE/..`). */
+export function runnerActionsDir(env = process.env) {
+  return env.RUNNER_WORKSPACE ? join(dirname(env.RUNNER_WORKSPACE), "_actions") : null;
+}
 
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
 
@@ -226,7 +239,7 @@ const sha256 = (data) => createHash("sha256").update(data).digest("hex");
  * action's user entries and with the action's token userinfo stripped from the remote URL; any
  * other key or value, or an unparseable file, changes it.
  */
-export function configFingerprint(path) {
+export function configFingerprint(path, actionsDir = null) {
   const r = readNoFollow(path);
   if (r.code || !r.stat.isFile()) return fingerprint(path);
   let entries;
@@ -245,7 +258,7 @@ export function configFingerprint(path) {
     .filter((e) => !ACTION_CONFIG_KEYS.has(e.split("\n")[0]))
     .filter((e) => {
       const [key, ...rest] = e.split("\n");
-      return !(key === ACTION_HELPER_KEY && ACTION_HELPER_VALUE.test(rest.join("\n")));
+      return !(key === ACTION_HELPER_KEY && isActionHelper(rest.join("\n"), actionsDir));
     })
     .map((e) => {
       const [key, ...rest] = e.split("\n");
@@ -296,7 +309,7 @@ const FINGERPRINTS = { config: configFingerprint, info: infoFingerprint };
 const EMPTY_FILE = new RegExp(`^file:\\d+:${createHash("sha256").update("").digest("hex")}$`);
 
 /** check-git: the sensitive paths that differ between the pristine and the live `.git`. */
-export function gitTampering({ pristine, live }) {
+export function gitTampering({ pristine, live, actionsDir = null }) {
   let top;
   try {
     top = lstatSync(live);
@@ -306,8 +319,8 @@ export function gitTampering({ pristine, live }) {
   if (!top.isDirectory()) return [".git"];
   return GIT_SENSITIVE.filter((p) => {
     const fp = FINGERPRINTS[p] ?? fingerprint;
-    const before = fp(join(pristine, p));
-    const after = fp(join(live, p));
+    const before = fp(join(pristine, p), actionsDir);
+    const after = fp(join(live, p), actionsDir);
     // The sandbox binds an empty file over a write-denied path that doesn't exist (AI-437,
     // e.g. objects/info/alternates). Empty, none of these paths can steer git.
     if (before === "" && EMPTY_FILE.test(after)) return false;
@@ -319,8 +332,8 @@ export function gitTampering({ pristine, live }) {
  * {@link gitTampering} for the log: a changed directory names its added, removed or changed
  * entries, e.g. `info (attributes)`. Names only, never contents.
  */
-export function describeTampering({ pristine, live }) {
-  return gitTampering({ pristine, live }).map((p) => {
+export function describeTampering({ pristine, live, actionsDir = null }) {
+  return gitTampering({ pristine, live, actionsDir }).map((p) => {
     const before = entries(join(pristine, p), p);
     const after = entries(join(live, p), p);
     if (!before || !after) return p;
@@ -357,7 +370,11 @@ function main() {
       process.exitCode = 1;
     }
   } else if (command === "check-git") {
-    for (const p of describeTampering({ pristine: env.PRISTINE, live: env.LIVE })) {
+    for (const p of describeTampering({
+      pristine: env.PRISTINE,
+      live: env.LIVE,
+      actionsDir: runnerActionsDir(env),
+    })) {
       process.stdout.write(`${p}\n`);
     }
   } else {
