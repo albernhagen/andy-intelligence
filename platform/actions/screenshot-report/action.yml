@@ -1,0 +1,60 @@
+name: Baseline — screenshot report
+description: >-
+  Screenshot report (AI-464, ADR-0176; project baseline ADR-0031/ADR-0038). Finds a PR's finished
+  UI screenshots run (from `run-id`, or the newest on the head of `pr`) and the `screenshot-changes`
+  artifact it uploaded (platform/actions/ui-screenshots), then runs scripts/screenshot-report.mjs:
+  only safely named PNG files within the caps are taken, stored on the storage branch under
+  `pr-<number>/before|after/` with a plain push, and shown in a before-and-after table in the PR
+  description. With no changed screen, an old table is removed. A fork, a closed PR, or a PR that
+  moved on gets nothing written and the run passes. The job holds a write token and runs none of
+  the PR's code: call it from `workflow_run` or `workflow_dispatch`, check out the default branch,
+  never the PR, and give the job `contents: write`, `pull-requests: write` and `actions: read`.
+
+inputs:
+  run-id:
+    description: The finished UI screenshots run (a `workflow_run` event's run). Empty uses `pr`.
+    default: ""
+  pr:
+    description: The PR's number, when there is no `run-id`.
+    default: ""
+  github-token:
+    description: The job's own token.
+    required: true
+  screenshots-workflow:
+    description: File name of the workflow whose run uploads the `screenshot-changes` artifact.
+    default: ui-screenshots.yml
+  storage-branch:
+    description: The branch that holds the images. Never the default branch or a protected one.
+    default: screenshots
+
+runs:
+  using: composite
+  steps:
+    - name: Find the PR and its screenshot run
+      id: find
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        GH_REPO: ${{ github.repository }}
+        RUN_ID: ${{ inputs.run-id }}
+        PR: ${{ inputs.pr }}
+        SCREENSHOTS_WORKFLOW: ${{ inputs.screenshots-workflow }}
+      run: node "$GITHUB_ACTION_PATH/../../../scripts/screenshot-report.mjs" find
+    - if: steps.find.outputs.run_id != ''
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: screenshot-changes
+        path: ${{ runner.temp }}/screenshot-changes
+        run-id: ${{ steps.find.outputs.run_id }}
+        github-token: ${{ inputs.github-token }}
+    - name: Store the images and write the table
+      if: steps.find.outputs.pr != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        GH_REPO: ${{ github.repository }}
+        PR: ${{ steps.find.outputs.pr }}
+        RENDERED_SHA: ${{ steps.find.outputs.head_sha }}
+        IMAGES_DIR: ${{ steps.find.outputs.run_id != '' && format('{0}/screenshot-changes', runner.temp) || '' }}
+        STORAGE_BRANCH: ${{ inputs.storage-branch }}
+      run: node "$GITHUB_ACTION_PATH/../../../scripts/screenshot-report.mjs"
