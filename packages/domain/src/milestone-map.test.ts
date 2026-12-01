@@ -1,5 +1,5 @@
 import { InMemoryWorkTracker, type Ticket } from "@andy/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DomainError } from "./errors";
 import {
   MAX_MAP_EPICS,
@@ -268,12 +268,27 @@ describe("milestone map cost (AI-456)", () => {
       asked.push([...ids]);
       return { byTicket: new Map([[child.id, totals(2, 0)]]), complete: true };
     }).map("ai");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const failed = await new MilestoneMapReader(tracker, undefined, () =>
       Promise.reject(new Error("unavailable")),
     ).map("ai");
+    const logged = log.mock.calls.map(([line]) => JSON.parse(String(line)) as object);
+    log.mockRestore();
+    const none = await new MilestoneMapReader(tracker).map("ai");
 
     expect(asked).toEqual([[child.id]]);
     expect(map.epics[0]!.cost).toMatchObject({ paidCostUsd: 2, partial: false });
     expect(failed.epics[0]!.cost).toMatchObject({ completedRuns: 0, partial: true });
+    expect(logged).toEqual([
+      {
+        severity: "ERROR",
+        message: "milestone map cost totals not read; epics show no cost",
+        component: "milestone-map",
+        projectId: "ai",
+        error: "Error: unavailable",
+      },
+    ]);
+    // No cost service: nothing was read, so nothing is partial (as on the roadmap).
+    expect(none.epics[0]!.cost).toMatchObject({ completedRuns: 0, partial: false });
   });
 });

@@ -75,6 +75,9 @@ export interface MilestoneMap {
   text: string;
 }
 
+/** No cost service: no totals and nothing missing, so no epic says partial. */
+const NO_COSTS_READ: ProjectCosts = { byTicket: new Map(), complete: true };
+
 const isOpen = (s: Stage) => s !== "done" && s !== "cancelled";
 const byRank = (a: Ticket, b: Ticket) => (a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0);
 
@@ -189,7 +192,7 @@ export function buildMilestoneMap(
       : [];
   const map: Omit<MilestoneMap, "text"> = {
     projectKey: project.key,
-    epics: epics.map((e) => epicEntry(e, tickets, byId, prs, options.costs ?? NO_STORED_COSTS)),
+    epics: epics.map((e) => epicEntry(e, tickets, byId, prs, options.costs ?? NO_COSTS_READ)),
     unassigned: unassignedAll.slice(0, MAX_MAP_UNASSIGNED),
     truncated: {
       epics: all.length > epics.length,
@@ -268,10 +271,26 @@ export class MilestoneMapReader {
     private readonly costsOf: CostsOfTickets | null = null,
   ) {}
 
-  /** A failed read costs the cost figures, never the map. */
+  /**
+   * A failed read costs the cost figures, never the map: it is logged and every epic says
+   * partial. With no cost service nothing is read, so nothing is partial (as on the roadmap).
+   */
   private async costs(projectId: string, ids: readonly string[]): Promise<ProjectCosts> {
-    if (!this.costsOf) return NO_STORED_COSTS;
-    return this.costsOf(projectId, ids).catch(() => NO_STORED_COSTS);
+    if (!this.costsOf) return NO_COSTS_READ;
+    try {
+      return await this.costsOf(projectId, ids);
+    } catch (err) {
+      console.log(
+        JSON.stringify({
+          severity: "ERROR",
+          message: "milestone map cost totals not read; epics show no cost",
+          component: "milestone-map",
+          projectId,
+          error: String(err),
+        }),
+      );
+      return NO_STORED_COSTS;
+    }
   }
 
   async map(projectId: string, epicKey?: string): Promise<MilestoneMap> {
