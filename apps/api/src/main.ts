@@ -33,6 +33,7 @@ import {
 } from "@andy/store";
 import { createApp } from "./app";
 import { CLAUDE_API_KEY_SECRET, ClaudeChatModel } from "./claude-chat";
+import { CLAUDE_SUBSCRIPTION_TOKEN_SECRET, ClaudeCliChatModel } from "./claude-cli-chat";
 import { parseAllowList } from "./auth";
 import { firebaseVerifier } from "./firebase";
 import { ClientMetadataResolver } from "./mcp";
@@ -119,6 +120,11 @@ async function main() {
     // AI-423: the key is read on each turn, so adding it turns chat on without a deploy.
     chatModel: new ClaudeChatModel({
       readKey: () => chatSecrets.latest(CLAUDE_API_KEY_SECRET),
+    }),
+    // AI-461: chat on the Claude subscription, through the CLI the image installs (CLAUDE_BIN).
+    chatSubscription: new ClaudeCliChatModel({
+      readToken: () => chatSecrets.latest(CLAUDE_SUBSCRIPTION_TOKEN_SECRET),
+      bin: process.env.CLAUDE_BIN?.trim() || null,
     }),
     spendNotices: new FirestoreSpendNoticeLedger(db),
     configChanges: new FirestoreConfigChangeStore(db),
