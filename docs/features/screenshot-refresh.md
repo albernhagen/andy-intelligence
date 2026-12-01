@@ -1,5 +1,0 @@
-# Screenshot refresh in CI
-
-Commits a PR's re-rendered UI screenshots to the PR branch and rewrites the before-and-after table in the PR description (AI-442, ADR-0176). No Docker or Mac needed. When the `ui-screenshots` check fails on a PR, it renders the stored images again in CI's Playwright image and uploads them; the Screenshot refresh workflow commits those images with the control plane's GitHub App token, so the PR's checks run on the new commit. Works for open PRs from an unprotected branch of this repo. A fork PR, a closed PR, a check still running, or a branch that moved during the run gets nothing pushed, and the run says why. A spec that fails for a reason other than an image uploads nothing: fix the spec first. If the check passed, only the table is written.
-
-**How to use:** push, wait for `ui-screenshots` to finish, then GitHub → Actions → Screenshot refresh → Run workflow on `main` with the PR number. Or: `gh api -X POST repos/albernhagen/andy-intelligence/actions/workflows/screenshot-refresh.yml/dispatches -f ref=main -f 'inputs[pr]=<number>'`. The run's summary says what it committed.

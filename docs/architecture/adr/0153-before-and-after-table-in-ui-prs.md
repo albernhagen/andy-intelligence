@@ -1,6 +1,6 @@
 ---
 title: "UI PRs carry a before-and-after table; the release-note check enforces it"
-status: accepted (Andy, 2026-11-23; AI-353); the rule moved to the ui-screenshots check as a warning, never a failure (Andy, 2026-11-30; AI-417); CI can write the table (ADR-0176)
+status: accepted (Andy, 2026-11-23; AI-353); the rule moved to the ui-screenshots check as a warning, never a failure (Andy, 2026-11-30; AI-417); CI writes the table from its own renders and the warning is gone (ADR-0176, AI-464)
 date: 2026-11-23
 amends: 0121 (the release-note check gains a screenshot rule), 0059 (UI changes show their screens in the PR)
 ---

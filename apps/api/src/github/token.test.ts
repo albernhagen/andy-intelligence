@@ -43,17 +43,6 @@ describe("repo token endpoint", () => {
     });
   });
 
-  it("GivenTheScreenshotRefreshWorkflow_WhenItAsks_ThenATokenOnlyFromMain", async () => {
-    const { mint } = await setup();
-    const refresh = TOKEN_POLICY.find((p) => p.workflow_ref.includes("screenshot-refresh.yml"))!;
-    expect(TOKEN_POLICY).toHaveLength(2);
-    expect((await mint(refresh)).status).toBe(200);
-    const fromPr = refresh.workflow_ref.replace("refs/heads/main", "refs/pull/7/merge");
-    expect((await mint({ ...refresh, workflow_ref: fromPr })).status).toBe(403);
-    const fromBranch = refresh.workflow_ref.replace("refs/heads/main", "refs/heads/agent/AI-1/x");
-    expect((await mint({ ...refresh, workflow_ref: fromBranch })).status).toBe(403);
-  });
-
   it("GivenNoOrAnInvalidToken_WhenAsking_Then401", async () => {
     const { mint } = await setup();
     expect((await mint(null)).status).toBe(401);

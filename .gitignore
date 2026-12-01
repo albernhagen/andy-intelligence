@@ -26,6 +26,9 @@ firestore-debug.log
 # Playwright screenshot checks (apps/web/e2e): actual images and reports
 test-results/
 playwright-report/
+# Written by a run with SCREENSHOT_COMPARE=1; never committed (ADR-0176).
+__screenshots__/
+/screenshot-changes/
 
 # Generated API client types (AI-145): `pnpm --filter @andy/web gen:api`, or any `pnpm typecheck`
 apps/web/src/lib/api.gen.ts

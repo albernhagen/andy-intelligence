@@ -49,8 +49,7 @@ export function checkPlaywrightImage({ lockText, workflows }) {
     message:
       `@playwright/test is ${version} but the Playwright image in ${where} is not, so the browsers won't launch. ` +
       `Fix in the same PR: set the image to mcr.microsoft.com/playwright:v${version}-noble@sha256:<digest> ` +
-      `(digest: docker buildx imagetools inspect mcr.microsoft.com/playwright:v${version}-noble), ` +
-      `then re-render screenshots if they changed (apps/web: pnpm screenshots:update).`,
+      `(digest: docker buildx imagetools inspect mcr.microsoft.com/playwright:v${version}-noble).`,
   };
 }
 
