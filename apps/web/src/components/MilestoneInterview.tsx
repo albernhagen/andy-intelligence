@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   MILESTONE_INTERVIEW_LIMITS,
+  milestoneInterviewStoryCount,
   type MilestoneInterviewDraft,
   type MilestoneInterviewView,
 } from "@andy/contracts";
@@ -281,7 +282,7 @@ function Bubble({ mine, text }: { mine: boolean; text: string }) {
 /** The draft: the spec so far, folded away, and each proposed epic with its stories. */
 function Proposal({ draft }: { draft: MilestoneInterviewDraft }) {
   const { spec, epics, summary } = draft.proposal;
-  const stories = epics.reduce((n, e) => n + e.stories.length, 0);
+  const stories = milestoneInterviewStoryCount(draft.proposal);
   return (
     <section
       aria-label="Proposal so far"
