@@ -1,11 +1,12 @@
 import { useState } from "react";
+import type { RemainingEstimate } from "@andy/domain";
 import {
   MILESTONE_CASE_LINE_MAX,
   type CostTotals,
   type MilestoneCase as Case,
 } from "@andy/contracts";
 import { QueryError } from "@/components/Status";
-import { formatCostTotals } from "@/components/TicketCostLine";
+import { formatCostTotals, formatRemaining } from "@/components/TicketCostLine";
 import { Button } from "@/components/ui/button";
 import { Field, Textarea } from "@/components/ui/input";
 import { useSetMilestoneCase } from "@/lib/queries";
@@ -49,6 +50,7 @@ export function MilestoneCaseView({
     case: Case | null;
     effort: Effort;
     cost?: CostTotals & { partial: boolean };
+    estimate?: RemainingEstimate;
   };
 }) {
   const [editing, setEditing] = useState(false);
@@ -74,6 +76,11 @@ export function MilestoneCaseView({
       </p>
       {m.cost && m.cost.completedRuns > 0 && (
         <p aria-label={`Cost of ${m.name}`}>{formatCostTotals(m.cost, m.cost.partial)}</p>
+      )}
+      {m.estimate && formatRemaining(m.estimate) && (
+        <p aria-label={`Estimate for ${m.name}`}>
+          {formatRemaining(m.estimate)}, an estimate from finished tickets of the same size
+        </p>
       )}
       {!editing && (
         <Button type="button" variant="outline" size="sm" onClick={() => setEditing(true)}>

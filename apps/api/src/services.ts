@@ -62,6 +62,7 @@ import {
   DashboardReader,
   DoraReader,
   RoadmapReader,
+  CostEstimates,
   bumpOnWrite,
   recordCostsOnRunEnd,
   TicketCosts,
@@ -706,8 +707,15 @@ export function createServices(raw: AppDeps): Services {
     deps.deployments ?? null,
   );
   // AI-453: the roadmap says whether a milestone's interview can start, as the interview itself would.
-  const roadmap = new RoadmapReader(deps.tracker, board, deps.milestones ?? null, async (id) =>
-    chat ? chat.status(id, "milestone-chat") : { on: false, reason: OFF_NO_GATEWAY },
+  // AI-457: what unfinished tickets are likely to cost, from each project's cached board.
+  const estimates = new CostEstimates(board, deps.tracker);
+  const roadmap = new RoadmapReader(
+    deps.tracker,
+    board,
+    deps.milestones ?? null,
+    async (id) =>
+      chat ? chat.status(id, "milestone-chat") : { on: false, reason: OFF_NO_GATEWAY },
+    estimates,
   );
   return {
     deps,
@@ -752,6 +760,7 @@ export function createServices(raw: AppDeps): Services {
     verification,
     tickets,
     costs: ticketCosts,
+    estimates,
     setup: new SetupChecklistReader(
       deps.tracker,
       connection ? new ConnectedCodeHost(connection) : null,

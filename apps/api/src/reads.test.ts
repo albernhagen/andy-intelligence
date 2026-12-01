@@ -127,8 +127,9 @@ describe("reads per call (AI-222)", () => {
     });
     expect(large).toBe(small);
     // AI-296: the same reader and read cache as the route (ADR-0126): the version counter, and
-    // the project (AI-181: whether it deploys, for the Verifying lane).
-    expect(large).toBe(2);
+    // the project (AI-181: whether it deploys, for the Verifying lane), and the project list
+    // (AI-457: no size has 3 finished tickets, so estimates look at the other projects' boards).
+    expect(large).toBe(3);
   });
 
   it("GivenAnUnchangedBoard_WhenTheRoadmapIsRead_ThenItReadsTheProjectOneCounterAndOneMilestoneList", async () => {
@@ -140,8 +141,9 @@ describe("reads per call (AI-222)", () => {
       });
     });
     expect(large).toBe(small);
-    // AI-305: the project, its version counter (ADR-0126) and its milestone list.
-    expect(large).toBe(3);
+    // AI-305: the project, its version counter (ADR-0126) and its milestone list; AI-457: the
+    // project list, as no size has 3 finished tickets for an estimate.
+    expect(large).toBe(4);
   });
 
   it("GivenAnUnchangedProject_WhenWorkIsPolledAgain_ThenItReadsTheProjectsAndOneCounterEach", async () => {

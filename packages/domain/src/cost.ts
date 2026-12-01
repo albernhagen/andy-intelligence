@@ -64,7 +64,7 @@ export const COST_RATES: Readonly<Record<string, Rate>> = {
 };
 
 const USD_DECIMALS = 1_000_000;
-const roundUsd = (usd: number) => Math.round(usd * USD_DECIMALS) / USD_DECIMALS;
+export const roundUsd = (usd: number) => Math.round(usd * USD_DECIMALS) / USD_DECIMALS;
 const roundPct = (pct: number) => Math.round(pct * 10) / 10;
 
 /** What the usage would cost at API prices; null for a model not in the table. */

@@ -35,7 +35,7 @@ import { NeedsYouWhy } from "@/components/NeedsYouWhy";
 import { MoveControls } from "@/components/MoveControls";
 import { QuestionCard } from "@/components/QuestionCard";
 import { ScoreReasons } from "@/components/ScoreReasons";
-import { TicketCostLine } from "@/components/TicketCostLine";
+import { TicketCostLine, TicketEstimateLine } from "@/components/TicketCostLine";
 import { Markdown } from "@/components/Markdown";
 import { Loading, QueryError } from "@/components/Status";
 import { Badge } from "@/components/ui/badge";
@@ -280,6 +280,7 @@ function Story({ ticket: t }: { ticket: Ticket }) {
           )}
         />
         <TicketCostLine {...pathOf(t)} />
+        <TicketEstimateLine ticket={t} />
       </div>
       {isEpic && (
         <>
