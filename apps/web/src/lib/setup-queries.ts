@@ -17,7 +17,7 @@ import { useLivePoll } from "@/lib/live";
 import { toast } from "@/components/ui/toast";
 import { errorText } from "@/lib/api";
 import { useProjects } from "@/lib/queries";
-import type { SetupFacts } from "@/lib/setup-steps";
+import type { SetupFacts } from "@andy/domain";
 
 /** The setup path's reads and writes (AI-373), over routes the API already had plus GET brief. */
 
@@ -73,7 +73,11 @@ export function useCheckAgain(projectId: string) {
           params: { path: { projectId }, query: { refresh: "true" } },
         }),
       ),
-    onSuccess: (data) => queryClient.setQueryData(["onboarding", projectId], data),
+    onSuccess: (data) => {
+      queryClient.setQueryData(["onboarding", projectId], data);
+      // The board's What's next card shows the next setup step (AI-445).
+      void queryClient.invalidateQueries({ queryKey: ["next-actions", projectId] });
+    },
   });
 }
 
@@ -89,7 +93,11 @@ export function useMarkStep(projectId: string) {
           body,
         }),
       ),
-    onSuccess: (data) => queryClient.setQueryData(["onboarding", projectId], data),
+    onSuccess: (data) => {
+      queryClient.setQueryData(["onboarding", projectId], data);
+      // The board's What's next card shows the next setup step (AI-445).
+      void queryClient.invalidateQueries({ queryKey: ["next-actions", projectId] });
+    },
   });
 }
 

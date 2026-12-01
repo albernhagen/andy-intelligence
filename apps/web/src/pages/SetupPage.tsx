@@ -20,7 +20,7 @@ import {
   stepNumber,
   type SetupStep,
   type SetupStepKey,
-} from "@/lib/setup-steps";
+} from "@andy/domain";
 import type { ProvingRefine } from "@andy/contracts";
 import { cn } from "@/lib/utils";
 

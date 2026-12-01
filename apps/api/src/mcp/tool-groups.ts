@@ -20,6 +20,7 @@ export { registerMergeTools as merge } from "./tools-merge";
 export { registerMilestoneInterviewTools as milestoneInterview } from "./tools-milestone-interview";
 export { registerMilestoneMapTools as milestoneMap } from "./tools-milestone-map";
 export { registerMilestoneTools as milestones } from "./tools-milestones";
+export { registerNextActionsTools as nextActions } from "./tools-next-actions";
 export { registerNightTools as night } from "./tools-night";
 export { registerNotifyTools as notify } from "./tools-notify";
 export { registerProjectPlanTools as projectPlan } from "./tools-project-plan";

@@ -229,22 +229,24 @@ describe("setup path", () => {
 
   it("GivenANewProjectWithNoTickets_WhenItsBoardOpens_ThenTheNextStepShowsWithOneButtonThatOpensIt", async () => {
     const h = await project("/p/trl");
-    const bar = await screen.findByRole("region", { name: "Setup" });
-    expect(within(bar).getByText(/step 8 of 12/)).toBeTruthy();
-    expect(within(bar).getByText(/\(5 steps left\)/)).toBeTruthy();
+    const bar = await screen.findByRole("region", { name: "What's next" });
+    expect(within(bar).getByText(/Setup step 8 of 12: Write the brief/)).toBeTruthy();
+    expect(within(bar).getByText(/5 steps left/)).toBeTruthy();
     const buttons = within(bar).getAllByRole("link");
-    expect(buttons).toHaveLength(1);
+    expect(buttons.map((b) => b.textContent)).toEqual(["Open setup"]);
     await h.user.click(buttons[0]!);
     expect(await screen.findByText("Start from your notes")).toBeTruthy();
   });
 
-  it("GivenAProjectWithStoryTickets_WhenItsBoardOpens_ThenNoSetupBar", async () => {
+  it("GivenAProjectWithStoryTickets_WhenItsBoardOpens_ThenWhatsNextSaysNothingNeedsYou", async () => {
     const h = await project("/p/trl");
     await h.service.create("trl", readyStory, "user:andy");
     await h.queryClient.invalidateQueries();
     expect(await screen.findByText("Board", { selector: "h2", exact: false })).toBeTruthy();
     await screen.findAllByText("Board");
-    expect(screen.queryByRole("region", { name: "Setup" })).toBeNull();
+    const card = await screen.findByRole("region", { name: "What's next" });
+    await within(card).findByText(/nothing needs you/);
+    expect(within(card).queryByRole("link")).toBeNull();
   });
 
   it("GivenTheBriefNotMerged_WhenSetupOpens_ThenThePlanStepCannotBeOpenedYet", async () => {

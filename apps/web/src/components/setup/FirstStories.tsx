@@ -1,65 +1,12 @@
 import { Link } from "@tanstack/react-router";
-import { Button } from "@/components/ui/button";
-import { epicsToBreakDown, firstStoriesStep, hasNoStories } from "@/lib/first-stories";
+import { epicsToBreakDown, hasNoStories } from "@andy/domain";
 import { useRoadmap } from "@/lib/roadmap";
 
 /**
  * From an approved plan to the first stories (AI-430): approving milestones makes epics, not
- * stories, so an empty board says where stories come from, and the inbox lists the epics that
- * wait for "Draft tickets".
+ * stories, so the inbox lists the epics that wait for "Draft tickets". The board says it on
+ * its "What's next" card (AI-445).
  */
-
-/** The board with no stories yet: the next step and one button that opens it. */
-export function BoardFirstStories({
-  projectId,
-  storyCount,
-}: {
-  projectId: string;
-  storyCount: number;
-}) {
-  const roadmap = useRoadmap(storyCount === 0 ? projectId : undefined);
-  const own = roadmap.data?.projects.find((p) => p.projectId === projectId);
-  if (storyCount > 0 || !own) return null;
-  const step = firstStoriesStep(own);
-  if (!step) return null;
-  const first = step.kind === "break_down" ? step.epics[0]! : null;
-  return (
-    <section
-      aria-label="First stories"
-      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-raised px-3 py-2"
-    >
-      <p className="text-sm">
-        <span className="text-muted-foreground">No stories yet.</span>{" "}
-        {first ? (
-          <span className="font-medium">
-            Draft tickets for {first.key}: {first.title}
-            {step.kind === "break_down" && step.epics.length > 1
-              ? ` (${step.epics.length} epics in ${first.milestoneName} have none)`
-              : ""}
-          </span>
-        ) : (
-          <span className="font-medium">
-            Approve a milestone on the roadmap: its epics become stories from there.
-          </span>
-        )}
-      </p>
-      <div className="flex flex-wrap gap-2">
-        <Button asChild size="sm" variant="outline" className="h-11 sm:h-8">
-          <Link to="/p/$projectId/roadmap" params={{ projectId }}>
-            Open the roadmap
-          </Link>
-        </Button>
-        {first && (
-          <Button asChild size="sm" className="h-11 sm:h-8">
-            <Link to="/p/$projectId/t/$ticketRef" params={{ projectId, ticketRef: first.key }}>
-              Open {first.key}
-            </Link>
-          </Button>
-        )}
-      </div>
-    </section>
-  );
-}
 
 /**
  * Epics that wait for "Draft tickets" (one project's, or every project's), for the inbox: only

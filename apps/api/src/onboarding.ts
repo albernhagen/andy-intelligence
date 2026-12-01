@@ -51,7 +51,7 @@ export const REFINE_LOOKBACK_RUNS = 50;
 const REFINE_LOOKBACK_MS = 90 * 24 * 60 * 60_000;
 /**
  * When the window read was capped and held no succeeded refine, at most this many tickets
- * (epics left out; those that left Backlog first) are asked for their own runs, one read each,
+ * (those that left Backlog first) are asked for their own runs, one read each,
  * side by side: other steps' runs can't hide a refine then. A project with no more tickets than
  * this is read whole, so its answer is certain.
  */
@@ -223,13 +223,12 @@ async function probeTickets(
   tickets: Ticket[],
   refine: (r: Run) => boolean,
 ): Promise<{ runs: Run[]; complete: boolean }> {
-  const able = tickets
-    .filter((t) => t.type !== "epic")
-    .sort(
-      (a, b) =>
-        Number(a.stage === "backlog") - Number(b.stage === "backlog") ||
-        (b.upNextAt ?? "").localeCompare(a.upNextAt ?? ""),
-    );
+  // Epics too: refine can retype a ticket to an epic after it ran on it.
+  const able = [...tickets].sort(
+    (a, b) =>
+      Number(a.stage === "backlog") - Number(b.stage === "backlog") ||
+      (b.upNextAt ?? "").localeCompare(a.upNextAt ?? ""),
+  );
   const own = await Promise.all(
     able.slice(0, REFINE_TICKET_PROBES).map((t) => runs.listForTicket(projectId, t.id)),
   );

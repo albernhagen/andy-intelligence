@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ProjectPlan } from "@andy/contracts";
-import { onboardingFixture } from "./onboarding-fixture";
+import type { Onboarding, OnboardingStatus, OnboardingStepKey, ProjectPlan } from "@andy/contracts";
 import {
   STEP_COUNT,
   canOpen,
@@ -12,6 +11,30 @@ import {
 } from "./setup-steps";
 
 const plan = (status: ProjectPlan["status"]) => ({ status }) as ProjectPlan;
+const ONBOARDING_KEYS: OnboardingStepKey[] = [
+  "repo_app",
+  "baseline_pr",
+  "repo_settings",
+  "deploy_env",
+  "reusable_workflows",
+  "reviewer_token",
+  "agent_environment",
+  "proving_refine",
+  "builds_on",
+];
+
+/** An onboarding answer with every step done but the named ones. */
+function onboardingFixture(
+  statuses: Partial<Record<OnboardingStepKey, OnboardingStatus>> = {},
+): Onboarding {
+  const steps = ONBOARDING_KEYS.map((key) => ({
+    key,
+    label: key,
+    status: statuses[key] ?? "done",
+  }));
+  return { steps, complete: steps.every((s) => s.status === "done") } as unknown as Onboarding;
+}
+
 const handDone = onboardingFixture({ proving_refine: "not_yet", builds_on: "not_yet" });
 const fresh: SetupFacts = { briefOnDefaultBranch: false, plan: null, onboarding: handDone };
 
