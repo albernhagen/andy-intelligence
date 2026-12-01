@@ -162,12 +162,9 @@ export class ChatService {
     };
     const refused = chatRequestRefusal(request);
     if (refused) throw new DomainError("invalid_field", `chat turn: ${refused}`);
-    const inFlight = (await this.runs.listActive(call.projectId)).filter((r) =>
-      (CHAT_STEPS as readonly string[]).includes(r.step),
-    );
-    if (inFlight.length >= CHAT_TURNS_IN_FLIGHT) {
-      throw new DomainError("run_limit", "a chat turn is already running for this project");
-    }
+    const busy = () =>
+      new DomainError("run_limit", "a chat turn is already running for this project");
+    if ((await this.chatRunsInFlight(call.projectId)).length >= CHAT_TURNS_IN_FLIGHT) throw busy();
 
     const run = await this.runs.create({
       projectId: call.projectId,
@@ -183,6 +180,19 @@ export class ChatService {
       attempt: 1,
       retryOf: null,
     });
+
+    // Check again now this run exists: of two that raced past the first check, only the oldest
+    // keeps going; the newer fails before any reservation (ADR-0028).
+    const ahead = (await this.chatRunsInFlight(call.projectId))
+      .filter((r) => r.id !== run.id)
+      .filter((r) => {
+        const [mine, theirs] = [run.createdAt ?? "", r.createdAt ?? ""];
+        return theirs < mine || (theirs === mine && r.id < run.id);
+      });
+    if (ahead.length >= CHAT_TURNS_IN_FLIGHT) {
+      await this.fail(run, busy().message);
+      throw busy();
+    }
 
     let budget: number;
     try {
@@ -254,6 +264,12 @@ export class ChatService {
     await this.closeSpend(run.id, done.run, usage);
     log("INFO", "chat turn done", { runId: run.id, step: call.step, model: route.model });
     return { kind: "done", ...done };
+  }
+
+  private async chatRunsInFlight(projectId: string): Promise<Run[]> {
+    return (await this.runs.listActive(projectId)).filter((r) =>
+      (CHAT_STEPS as readonly string[]).includes(r.step),
+    );
   }
 
   private async closeSpend(runId: string, run: Run | null, usage?: RunUsage | null) {

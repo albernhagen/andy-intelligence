@@ -263,6 +263,15 @@ describe("ChatService", () => {
     await expect(first).resolves.toMatchObject({ kind: "done" });
   });
 
+  it("GivenTwoTurnsAtOnce_WhenBothRun_ThenExactlyOneReachesTheModel", async () => {
+    await claudeApiOn();
+    const results = await Promise.allSettled([service().turn(call()), service().turn(call())]);
+    expect(model.calls).toHaveLength(1);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const rejected = results.find((r) => r.status === "rejected");
+    expect(rejected && rejected.reason).toMatchObject({ code: "run_limit" });
+  });
+
   it("GivenTheModelThrows_WhenATurnRuns_ThenTheRunFailsAndKeepsTheReservation", async () => {
     await claudeApiOn();
     vi.spyOn(model, "turn").mockRejectedValue(new Error("boom"));
