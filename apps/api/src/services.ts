@@ -77,6 +77,7 @@ import { ConnectedCodeHost, GitHubConnection, gitHubCodeHost } from "./github/co
 import { BaselineProposer } from "./github/registration";
 import { ChatService } from "./chat-service";
 import { BriefChatService } from "./brief-chat-service";
+import { PlanChatService } from "./plan-chat-service";
 import { DirectExecutor } from "./direct-executor";
 import { actionsTokenVerifier, type ActionsTokenVerifier } from "./github/token";
 import type { ToolServices } from "./mcp/tools";
@@ -596,6 +597,8 @@ export function createServices(raw: AppDeps): Services {
     email ? (id, plan) => email.planNeedsYou(id, plan.proposal.milestones.length) : undefined,
     milestoneService,
   );
+  // AI-432: the plan chat, through the chat gateway; off (it says why) without one.
+  const planChat = new PlanChatService(deps.tracker, plans, brief, chat, now);
   const breakdowns: EpicBreakdownService | null =
     deps.epicBreakdowns && milestoneService
       ? new EpicBreakdownService(deps.tracker, deps.epicBreakdowns, service, milestoneService, now)
@@ -673,6 +676,7 @@ export function createServices(raw: AppDeps): Services {
     briefChat,
     ideate,
     plans,
+    planChat,
     breakdowns,
     configProposals,
     configRevert,

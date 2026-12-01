@@ -1,7 +1,16 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectShellLoaded } from "./shell";
 import { expectPageFits, expectTouchTargets } from "./phone";
-import { CHAT_ROUND, mockApproveStep, mockBriefChat, mockBriefStep } from "./setup-fixtures";
+import {
+  CHAT_ROUND,
+  PLAN_ROUND,
+  PROPOSED_PLAN,
+  mockApproveStep,
+  mockBriefChat,
+  mockBriefStep,
+  mockPlanChat,
+  mockPlanStep,
+} from "./setup-fixtures";
 
 /**
  * AI-373: the setup path's approve step at 1280 px (light and dark) and 390 px, matching the
@@ -58,6 +67,34 @@ for (const phone of [false, true]) {
       await expectTouchTargets(page.locator('section[aria-labelledby^="step-"]'));
     }
     await expect(page).toHaveScreenshot(`${phone ? "phone-" : ""}setup-brief-chat.png`, {
+      fullPage: true,
+    });
+  });
+}
+
+// AI-432: the plan chat: the plan step's one button, then changes asked for on the approve step.
+test("setup: plan step with Claude", async ({ page }) => {
+  await page.clock.setFixedTime(SEED_NOW);
+  await mockPlanStep(page);
+  await page.goto("/p/ai/setup");
+  await expect(page.getByRole("heading", { name: "Plan milestones with Claude" })).toBeVisible();
+  await expectShellLoaded(page);
+  await page.getByLabel("Anything Claude should know first?").fill("Keep it to three milestones");
+  await expect(page).toHaveScreenshot("setup-plan-chat.png");
+});
+
+for (const phone of [false, true]) {
+  test(`setup: approve step with Claude${phone ? " on a phone" : ""}`, async ({ page }) => {
+    if (phone) await page.setViewportSize({ width: 390, height: 844 });
+    await mockPlanChat(page, PLAN_ROUND, PROPOSED_PLAN);
+    await openApprove(page);
+    await page.getByLabel("Ask Claude for changes").fill("Move sharing before the summary");
+    await expect(page.getByRole("button", { name: "Send to Claude" })).toBeEnabled();
+    if (phone) {
+      await expectPageFits(page);
+      await expectTouchTargets(page.locator('section[aria-labelledby^="step-"]'));
+    }
+    await expect(page).toHaveScreenshot(`${phone ? "phone-" : ""}setup-approve-chat.png`, {
       fullPage: true,
     });
   });
