@@ -615,6 +615,69 @@ export async function publishSync({ env, git, fetch: fetchImpl = globalThis.fetc
 }
 
 /**
+ * A fix run's publish (AI-443, ADR-0178). In the project checkout at the PR head the agent
+ * started from, it checks the agent's patch with the same path checks as a build (in a scratch
+ * index first; an empty change is refused), applies it, commits it on top of that head and pushes
+ * it as a fast forward of the PR branch. Never rebases or forces; runs none of the change.
+ */
+export async function publishFix({ env, git, fetch: fetchImpl = globalThis.fetch, emit, output }) {
+  const reasons = [];
+  if (!BRANCH.test(env.BRANCH ?? "")) reasons.push("unexpected branch name");
+  if (!RUN_ID.test(env.RUN_ID ?? "")) reasons.push("unexpected run id");
+  if (!REPO.test(env.REPO ?? "")) reasons.push("unexpected repository");
+  if (!SHA.test(env.HEAD_SHA ?? "")) reasons.push("unexpected HEAD_SHA");
+  if (!env.PATCH) reasons.push("no change to publish");
+  if (reasons.length > 0) throw new PublishRefused(reasons);
+  if (git(["rev-parse", "HEAD"]).trim() !== env.HEAD_SHA) {
+    throw new PublishRefused(["the checkout isn't the PR head the run started from"]);
+  }
+
+  // Check before anything is applied: the patch goes into a scratch index seeded with the PR
+  // head's tree (never the checkout or the real index). Only a patch that passes is applied.
+  const scratch = {
+    GIT_INDEX_FILE: join(env.RUNNER_TEMP || tmpdir(), `fix-check-${env.RUN_ID}.index`),
+  };
+  git(["read-tree", env.HEAD_SHA], scratch);
+  git(["apply", "--cached", "--binary", env.PATCH], scratch);
+  const entries = parseRaw(
+    git(["diff-index", "--cached", "--raw", "-z", "--no-renames", env.HEAD_SHA], scratch),
+  );
+  const profile = JSON.parse(readFileSync(env.PROFILE, "utf8"));
+  let owners;
+  try {
+    owners = env.CODEOWNERS ? readFileSync(env.CODEOWNERS, "utf8") : "";
+  } catch {
+    owners = "";
+  }
+  const refused = checkChange(entries, protectedGlobs(profile, owners));
+  if (refused.length > 0) throw new PublishRefused(refused);
+  // Allowed but flagged, as for a build (ADR-0063): the run records them and the gate vetoes them.
+  const tooling = toolingFiles(entries);
+  git(["apply", "--index", "--binary", env.PATCH]);
+
+  git(["config", "user.name", "andy-intelligence-control[bot]"]);
+  git(["config", "user.email", "andy-intelligence-control[bot]@users.noreply.github.com"]);
+  const tree = git(["write-tree"]).trim();
+  const commit = git([
+    "commit-tree",
+    tree,
+    "-p",
+    env.HEAD_SHA,
+    "-m",
+    `Fix failed checks on ${env.BRANCH}`,
+    "-m",
+    `Agent-Run: ${env.RUN_ID}`,
+  ]).trim();
+  const token = await repoToken({ env, fetchImpl, emit });
+  pushRef({ env, git, emit, token, source: commit });
+  output("branch", env.BRANCH);
+  output("head_sha", commit);
+  output("tooling_files", JSON.stringify(tooling));
+  emit(`Pushed the fix to ${env.BRANCH}.`);
+  return { branch: env.BRANCH, headSha: commit, tooling };
+}
+
+/**
  * The whole publish job. `git` and `fetch` are injectable for tests; `emit` writes a workflow
  * command or log line; `output` a step output.
  */
@@ -712,8 +775,8 @@ async function main() {
   const [command] = process.argv.slice(2);
   const env = process.env;
   if (command === "install-drift") {
-    // The sync merge step (AI-72): NUL-separated paths on stdin (git diff -z against the default
-    // branch); prints the install inputs among them as a JSON array.
+    // The sync merge step (AI-72) and the fix guard (AI-443): NUL-separated paths on stdin (git
+    // diff -z against the default branch); prints the install inputs among them as a JSON array.
     const paths = readFileSync(0, "utf8")
       .split("\0")
       .filter((p) => p !== "");
@@ -734,13 +797,13 @@ async function main() {
     }
     return;
   }
-  if (command !== "publish" && command !== "sync") {
+  if (command !== "publish" && command !== "sync" && command !== "fix") {
     throw new Error(
-      "usage: executor-publish.mjs publish | sync | install-drift | drop-placeholders",
+      "usage: executor-publish.mjs publish | sync | fix | install-drift | drop-placeholders",
     );
   }
   try {
-    await (command === "sync" ? publishSync : publish)({
+    await (command === "sync" ? publishSync : command === "fix" ? publishFix : publish)({
       env,
       git: gitRunner(process.cwd()),
       emit: (line) => process.stdout.write(`${line}\n`),

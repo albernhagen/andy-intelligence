@@ -162,7 +162,9 @@ export function nextUp(input: NextUpInput): NextUp {
 
   const off = gateOff(project, facts);
   const counts = {
-    projectActive: input.activeRuns.filter((r) => r.step !== "sync" && isInFlight(r, now)).length,
+    projectActive: input.activeRuns.filter(
+      (r) => r.step !== "sync" && r.step !== "fix" && isInFlight(r, now),
+    ).length,
     globalActive: facts.globalActive,
     prsWaiting: prsWaiting(tickets, input.ticketRuns),
     quotaLevel: facts.quotaLevel,

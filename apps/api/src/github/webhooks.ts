@@ -69,6 +69,14 @@ export interface WebhookDeps {
    * Resolves false when the tick failed (it logs why). Must not throw.
    */
   onDefaultBranchMoved?: (projectId: string) => Promise<boolean>;
+  /**
+   * A check finished on these PRs' head (first delivery only): the fix-run dispatcher looks
+   * whether required checks failed on an agent PR (AI-443, ADR-0178). Must not throw.
+   */
+  onCheckCompleted?: (
+    project: Project,
+    check: { headSha: string; pullRequestNumbers: readonly number[] },
+  ) => Promise<void>;
   /** Night launches: a story PR into its launch's epic branch merges there (AI-124). */
   nightLaunches?: NightLaunchStore;
   /** The `epic` merge mode (AI-216); absent: only night launches merge into epic branches. */
@@ -324,6 +332,9 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         if (result === "recorded") {
           await moveTicket(record, project);
           await applyGate(record, project);
+          if (record.kind === "check_run" && record.action === "completed") {
+            await deps.onCheckCompleted?.(project, record.checkRun);
+          }
           await recordNote(record, project);
         }
         // Idempotent, so a redelivery retries a refused or failed tag (AI-416).
@@ -367,6 +378,7 @@ export const publicRoutes: RouteModule = (app, s) => {
     codeHost: new ConnectedCodeHost(connection),
     runs: s.deps.runs,
     onDefaultBranchMoved: (projectId) => s.syncer.defaultBranchMoved(projectId),
+    onCheckCompleted: (project, check) => s.fixer.checkCompleted(project, check),
     nightLaunches: s.deps.nightLaunches,
     epicMode: s.epicMode,
     releaseNotes: s.deps.releaseNotes,

@@ -42,6 +42,7 @@ What is built on `main` now, moved from `README.md` so its "How it works today" 
 - Blockers can be in any project (AI-96).
 - **Clear quota idle** (banner, Project settings, MCP `clear_quota_idle`) discards a quota reading you don't believe, logged with who and when; the digest lists it (AI-74).
 - When `main` moves, each open agent PR lacking it gets a sync task: merge `main`, resolve conflicts, rerun checks, push; an unsettled conflict goes to Needs you; no auto-merge while a sync is pending (ADR-0083).
+- When a required CI check fails on an open agent PR, a fix task gets the failing logs, fixes the cause, reruns the checks and pushes; at most 2 per PR; couldn't fix or a third failure goes to Needs you (ADR-0178).
 - Paid (`pay_per_use`) routes reserve their per-task cap in the spend ledger first and don't start past a cap or without a price (`spend_cap`, AI-248); none has a price yet.
 - `claude-api` (Claude Code on an API key, off by default) runs paid tasks under their reserved budget (AI-260).
 

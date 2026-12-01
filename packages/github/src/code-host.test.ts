@@ -261,6 +261,35 @@ describe("GitHubCodeHost", () => {
       });
     });
 
+    it("GivenAnActionsCheck_WhenItsLogIsRead_ThenTheEndOfTheJobLogReturns", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/actions/jobs/7/logs`]: () =>
+          new Response(`start\n${"x".repeat(50)}\nerror TS2322`, {
+            status: 200,
+            headers: { "content-type": "text/plain" },
+          }),
+      });
+      expect(await host(fetch).checkLog("albernhagen/andy-intelligence", 7, 12)).toBe(
+        "error TS2322",
+      );
+    });
+
+    it("GivenACheckWithoutAJobLog_WhenItsLogIsRead_ThenItsSummaryReturnsOrNull", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/actions/jobs/7/logs`]: () => json(404, { message: "Not Found" }),
+        [`GET ${R}/check-runs/7`]: () =>
+          json(200, { output: { title: "2 errors", summary: "a.ts is wrong", text: null } }),
+        [`GET ${R}/actions/jobs/8/logs`]: () => json(404, { message: "Not Found" }),
+        [`GET ${R}/check-runs/8`]: () => json(404, { message: "Not Found" }),
+      });
+      expect(await host(fetch).checkLog("albernhagen/andy-intelligence", 7, 1000)).toBe(
+        "2 errors\n\na.ts is wrong",
+      );
+      expect(await host(fetch).checkLog("albernhagen/andy-intelligence", 8, 1000)).toBeNull();
+    });
+
     it("GivenBranchRules_WhenRequiredChecksRead_ThenOnlyStatusChecksReturn", async () => {
       const fetch = fakeGitHub({
         ...installed,

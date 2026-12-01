@@ -58,6 +58,7 @@ export type HarnessKey = z.infer<typeof HarnessKey>;
  * `draft-brief` (AI-412, ADR-0167) is project-level: it drafts the brief from Andy's notes.
  * `brief-chat` (AI-423, ADR-0171) is one chat turn on the brief step: a direct Claude API call,
  * never an agent task; its runs have no ticket.
+ * `fix` (AI-443, ADR-0178) fixes failed required checks on an open agent PR; an editing step like sync.
  */
 export const RunStep = z.enum([
   "refine",
@@ -73,6 +74,7 @@ export const RunStep = z.enum([
   "summarize",
   "draft-brief",
   "brief-chat",
+  "fix",
 ]);
 export type RunStep = z.infer<typeof RunStep>;
 

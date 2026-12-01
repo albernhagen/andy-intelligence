@@ -169,6 +169,7 @@ export const STEP_LABELS: Record<RunStep, RoutingLabel> = {
   verify: { name: "Verify", description: "Checks a merged change does what the ticket asked" },
   scout: { name: "Scout", description: "Reads the repo for context before other steps" },
   sync: { name: "Sync", description: "Merges the default branch into an agent's PR" },
+  fix: { name: "Fix", description: "Fixes failed required checks on an agent's PR" },
   "plan-project": { name: "Plan project", description: "Turns a brief into milestones and epics" },
   ideate: { name: "Ideate", description: "Suggests new tickets for a project" },
   summarize: { name: "Summarize", description: "Writes the digest's summary" },

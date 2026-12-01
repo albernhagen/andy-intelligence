@@ -66,6 +66,8 @@ export const LATER_STEP_TIERS = {
   "draft-brief": "strong",
   // AI-423: Opus 5.5 by default (Andy, 2026-12-01); "fast" moves it to Sonnet 5.5.
   "brief-chat": "strong",
+  // AI-443: a fix run edits code like a build, sized by its ticket.
+  fix: "by_size",
 } as const;
 
 const StepTiers = z.preprocess(

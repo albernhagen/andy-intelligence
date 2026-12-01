@@ -23,6 +23,7 @@ import { projectOnboardingFields } from "./onboarding";
 import { configChangeProposalFields } from "./config-proposals";
 import { RunCostFields } from "./cost";
 import { runInFlightFields } from "./in-flight";
+import { runFixFields } from "./ci-fix";
 import { runSyncFields } from "./sync";
 import { runLocalFields } from "./runner";
 import { runBaseFields } from "./build";
@@ -705,6 +706,7 @@ export const Run = z.object({
   ...RunCostFields,
   ...runInFlightFields,
   ...runSyncFields,
+  ...runFixFields,
   ...runLocalFields,
   ...runBaseFields,
   ...runIdeaFields,
@@ -1100,6 +1102,8 @@ export const HeadCheck = z.object({
   status: CheckStatus,
   conclusion: CheckConclusion.nullable(),
   sourceId: z.string().nullable(),
+  /** The host's id of this check run, for reading its log (AI-443); null or absent when unknown. */
+  id: z.number().int().positive().nullable().optional(),
 });
 export type HeadCheck = z.infer<typeof HeadCheck>;
 

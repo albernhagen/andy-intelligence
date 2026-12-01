@@ -306,9 +306,36 @@ export class GitHubCodeHost implements CodeHost {
           status: c.status === "completed" || c.status === "in_progress" ? c.status : "queued",
           conclusion: c.conclusion ? toConclusion(c.conclusion) : null,
           sourceId: c.app ? String(c.app.id) : null,
+          id: c.id,
         }),
       ),
     };
+  }
+
+  async checkLog(fullName: string, checkId: number, maxChars: number): Promise<string | null> {
+    const client = await this.repoClient(fullName);
+    if (!client) return null;
+    // An Actions check run's id is its job's id. Any failure (another app's check, an expired
+    // log) falls back to the check's own summary.
+    try {
+      const res = await client.octokit.request(
+        "GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs",
+        { ...client.repo, job_id: checkId, request: { signal: AbortSignal.timeout(20_000) } },
+      );
+      const text = typeof res.data === "string" ? res.data : "";
+      if (text.trim() !== "") return text.slice(-maxChars);
+    } catch {
+      // fall through
+    }
+    const check = await this.notFoundAsNull(() =>
+      client.octokit.request("GET /repos/{owner}/{repo}/check-runs/{check_run_id}", {
+        ...client.repo,
+        check_run_id: checkId,
+      }),
+    );
+    const out = check?.data.output;
+    const text = [out?.title, out?.summary, out?.text].filter(Boolean).join("\n\n");
+    return text.trim() === "" ? null : text.slice(-maxChars);
   }
 
   async listRequiredChecks(fullName: string, branch: string): Promise<RequiredCheck[]> {

@@ -22,6 +22,7 @@ const VITEST = join(
 const SUITES = [
   "scripts/executor-publish.test.mjs",
   "scripts/executor-publish-sync.test.mjs",
+  "scripts/executor-publish-fix.test.mjs",
   "scripts/executor-sync-steps.test.mjs",
   "scripts/executor-sandbox.test.mjs",
   "scripts/executor-base-branch.test.mjs",

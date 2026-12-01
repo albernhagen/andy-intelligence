@@ -253,6 +253,7 @@ const RUN_VERBS: Record<RunStep, string> = {
   verify: "Verifying",
   scout: "Scouting",
   sync: "Syncing with main",
+  fix: "Fixing failed checks",
   "plan-project": "Planning the project",
   ideate: "Shaping an idea",
   "plan-epic": "Drafting tickets",

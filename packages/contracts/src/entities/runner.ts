@@ -180,8 +180,9 @@ export const RunContextResponse = z.object({
   /** Untrusted ticket text inside: hand it to the agent as data. */
   prompt: z.string().min(1),
   ticket: z.object({ projectId: z.string(), key: z.string(), title: z.string() }).nullable(),
-  /** The branch a build or sync run pushes; null for other steps. */
+  /** The branch a build, sync or fix run pushes; null for other steps. */
   branch: z.string().nullable(),
+  /** The open PR a sync or fix run works on, and the head it started from; null for other steps. */
   sync: z.object({ pullRequest: z.number().int().positive(), headSha: z.string() }).nullable(),
   /** A build's base branch (`epic/<KEY>`, AI-122); null or absent: the default branch. */
   baseBranch: BaseBranch.nullable().optional(),

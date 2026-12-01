@@ -253,9 +253,9 @@ describe("a claude-api agent task", () => {
       );
       const usd = HELPER_CALL_BUDGET_MICRO_USD / 1_000_000;
       const flags = workflow.match(/--max-budget-usd [0-9.]+'/g) ?? [];
-      // One per helper call step (sandbox check, sync checks); sync runs both.
+      // One per helper call step (sandbox check, sync checks); sync and fix runs both.
       expect(flags).toEqual([`--max-budget-usd ${usd}'`, `--max-budget-usd ${usd}'`]);
-      expect(HELPER_CALLS).toEqual({ build: 1, sync: 2 });
+      expect(HELPER_CALLS).toEqual({ build: 1, sync: 2, fix: 2 });
     });
   });
 

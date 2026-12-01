@@ -155,6 +155,15 @@ Dispatch stops while a fresh quota reading is at 80% or more (ADR-0079). A plaus
 3. Expect: the readings at the reserve are kept but marked discarded with your email and the time; the gauge shows **unknown**; dispatch wakes every project and starts under its other caps; the digest lists a `quota_cleared` exception. The next run's reading is believed even if far lower.
 4. "Nothing to clear" (409, or an MCP tool error): no fresh reading is at the reserve now, or this one was already cleared (once per reading). A new high reading after a clear is a new reading: clear it again only if you still don't believe it, and check the executor's rate-limit report if it repeats (`docs/runbooks/quota.md`).
 
+## 12. Fix tasks: a failed required check on an agent PR (AI-443)
+
+What it does (ADR-0178): when every required CI check has finished on an open agent PR and at least one failed, one fix run gets the end of the failing logs, fixes the cause on the PR branch, reruns the checks and pushes one commit. Needs **Builds** on (§8 step 0). No Terraform, secret or App permission change; nothing to set up.
+
+1. Expect on the ticket: "Started a fix task: `<checks>` failed on PR #…", then "Pushed a fix for … to PR #… (`<sha>`)". CI and both review agents rerun on the new head.
+2. **"Needs you: the fix task couldn't fix …"**: nothing was pushed; the comment says what is needed. No fix task runs on that head again. Fix the branch (a push gives a new head and the second try) or close the PR.
+3. **"Needs you: required checks still fail … after 2 fix tasks"**: the cap (2 per PR, ever) is used up. Fix the branch by hand.
+4. No fix task started: a required check is still running; only a review check failed (answer its findings); the PR is a human's or from a fork; the PR changes dependency or toolchain files (the task says so and stops); or it waits: the PR's build task shows why (`prFix.waiting`: `paused`, `global_cap`, `quota_reserve`, `quota_warn`, `ticket_busy`, `builds_off`) and it starts on the next tick.
+
 ## Troubleshooting
 
 | Symptom                                                                                       | Fix                                                                                                                                                                                                                                                                                                                                                                                                                      |

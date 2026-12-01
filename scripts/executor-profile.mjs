@@ -75,9 +75,10 @@ function withRoot(value, root) {
  */
 /**
  * Steps that run under another step's rules. A sync run (AI-72, ADR-0083) merges main and runs the
- * project's checks: exactly the build's tools and sandbox, so it can't drift from them.
+ * project's checks: exactly the build's tools and sandbox, so it can't drift from them. A fix run
+ * (AI-443, ADR-0178) edits an open PR's branch and runs the checks: the same.
  */
-export const STEP_ALIASES = { sync: "build" };
+export const STEP_ALIASES = { sync: "build", fix: "build" };
 
 /**
  * A lowercase DNS host name: labels of letters, digits and inner hyphens, at least one dot, and a
