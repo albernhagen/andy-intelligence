@@ -22,6 +22,7 @@ import {
   cliPrompt,
   cliSystemPrompt,
   cliUsageOf,
+  redactedTail,
 } from "./claude-cli-chat";
 
 /**
@@ -372,6 +373,34 @@ describe("ClaudeCliChatModel", () => {
       expect(JSON.parse(logs.at(-1)!).stderr.length).toBeLessThanOrEqual(300);
     },
   );
+
+  it.each([1, 2, 5, 6, 7, 8, 15, TOKEN.length - 1, TOKEN.length, 40])(
+    "GivenTheTokenTwiceInALongStderrCut%iCharactersIntoTheFirst_ThenNoPartOfTheTokenIsLogged",
+    async (cutAt) => {
+      // The kept buffer is 300 + the token's length; pad so its start falls inside the first copy.
+      const between = "m".repeat(20);
+      const tail = "z".repeat(300 + cutAt - between.length - TOKEN.length);
+      const s = stub({
+        stderr: `${"e".repeat(500)}${TOKEN}${between}${TOKEN}${tail}`,
+        exit: 1,
+      });
+      await model(s).turn(request, () => {});
+      const stderr: string = JSON.parse(logs.at(-1)!).stderr;
+      // Only the filler and the markers are left: not one character of either copy.
+      expect(stderr.split("[token]").join("")).toMatch(/^[emz]*$/);
+      expect(stderr).toContain("[token]");
+      expect(stderr.length).toBeLessThanOrEqual(300);
+    },
+  );
+
+  it("GivenATokenThatOverlapsItself_WhenACutPieceTouchesAWholeCopy_ThenBothAreCut", () => {
+    const token = "abcab";
+    expect(redactedTail(`ab${token} tail`, token, true)).toBe("[token] tail");
+    expect(redactedTail(`cab mid ${token}${token} end`, token, true)).toBe(
+      "[token] mid [token] end",
+    );
+    expect(redactedTail(`cab ${token}`, token, false)).toBe("cab [token]");
+  });
 
   it("GivenTheCliExitsWithoutAResult_ThenAnError", async () => {
     const s = stub({ lines: [{ type: "system", subtype: "init" }], exit: 1 });

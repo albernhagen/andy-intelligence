@@ -163,6 +163,33 @@ const STOP: Record<string, "end" | "max_tokens" | "paused" | "refused"> = {
 const failed = (reason: string, usage: ChatUsage | null = null, status: number | null = null) =>
   ({ outcome: "error", status, reason, usage, billed: false }) as const;
 
+/**
+ * The last `STDERR_TAIL_CHARS` of `raw` with the token cut out: every whole copy, and, when
+ * `cut` (the start of `raw` was dropped), a leading piece that is the end of a copy. Copies are
+ * found in `raw` itself, before anything is replaced, so no replacement can uncover a piece.
+ */
+export function redactedTail(raw: string, token: string, cut: boolean): string {
+  if (token.length === 0) return raw.slice(-STDERR_TAIL_CHARS);
+  const hide = new Array<boolean>(raw.length).fill(false);
+  if (cut) {
+    for (let k = Math.min(token.length - 1, raw.length); k >= 1; k--) {
+      if (raw.startsWith(token.slice(token.length - k))) {
+        hide.fill(true, 0, k);
+        break;
+      }
+    }
+  }
+  for (let at = raw.indexOf(token); at !== -1; at = raw.indexOf(token, at + 1)) {
+    hide.fill(true, at, at + token.length);
+  }
+  let out = "";
+  for (let i = 0; i < raw.length; i++) {
+    if (!hide[i]) out += raw[i];
+    else if (!hide[i - 1]) out += "[token]";
+  }
+  return out.slice(-STDERR_TAIL_CHARS);
+}
+
 export class ClaudeCliChatModel implements ChatModel {
   private running = 0;
 
@@ -239,6 +266,7 @@ export class ClaudeCliChatModel implements ChatModel {
       let bytes = 0;
       let buffer = "";
       let stderrTail = "";
+      let stderrCut = false;
       const seen: { result: Json | null } = { result: null };
       const texts: string[] = [];
       const streamed: string[] = [];
@@ -315,9 +343,10 @@ export class ClaudeCliChatModel implements ChatModel {
       });
       child.stderr.setEncoding("utf8");
       child.stderr.on("data", (chunk: string) => {
-        // Longer than what is logged by the token's length: a token cut by this buffer's start
-        // then lies wholly outside the last STDERR_TAIL_CHARS, and one inside them is whole.
-        stderrTail = `${stderrTail}${chunk}`.slice(-(STDERR_TAIL_CHARS + token.length));
+        const all = `${stderrTail}${chunk}`;
+        const keep = STDERR_TAIL_CHARS + token.length;
+        if (all.length > keep) stderrCut = true;
+        stderrTail = all.slice(-keep);
       });
       // A closed pipe (the CLI died early) must not throw: `close` reports the turn.
       child.stdin.on("error", () => {});
@@ -333,8 +362,7 @@ export class ClaudeCliChatModel implements ChatModel {
             model: request.model,
             reason,
             exitCode: code,
-            // Cut the token out first, then keep the tail: never part of a token.
-            stderr: stderrTail.split(token).join("[token]").slice(-STDERR_TAIL_CHARS),
+            stderr: redactedTail(stderrTail, token, stderrCut),
             ...extra,
           });
         };
