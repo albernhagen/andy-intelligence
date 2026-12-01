@@ -73,7 +73,8 @@ async function page(chatModel?: InMemoryChatModel, path = "/p/ai/m/m1") {
     harness.codeHost.files.set(BRIEF_PATH, "# Project brief");
   }
   await harness.router.navigate({ href: path });
-  await screen.findByRole("heading", { name: /^M\d: / }, PAGE_LOAD);
+  if (path.endsWith("/roadmap")) await screen.findByText("M1: Summaries", {}, PAGE_LOAD);
+  else await screen.findByRole("heading", { name: /^M\d: / }, PAGE_LOAD);
   return harness;
 }
 
@@ -213,6 +214,46 @@ describe("milestone interview", () => {
   it("GivenAMilestoneNotApproved_ThenThereIsNoInterview", async () => {
     await page(undefined, "/p/ai/m/m3");
     expect(screen.queryByRole("heading", { name: "Interview with Claude" })).toBeNull();
+  });
+
+  it("GivenAnApprovedMilestoneWithNoEpics_ThenTheRoadmapAndItsPageLeadIntoTheInterview", async () => {
+    const model = new InMemoryChatModel({ chunks: ["Hi."], usage, toolInput: proposal("E", []) });
+    const harness = await page(model, "/p/ai/roadmap");
+    const row = () => document.querySelector('[data-milestone="m1"]') as HTMLElement;
+    const lead = await within(row()).findByRole("link", { name: "Interview with Claude" });
+    expect(lead.getAttribute("href")).toBe("/p/ai/m/m1#milestone-interview");
+    expect(row().textContent).toContain("Next step: No epics yet.");
+    // Not reviewed: no step.
+    const later = document.querySelector('[data-milestone="m3"]') as HTMLElement;
+    expect(within(later).queryByText(/Next step/)).toBeNull();
+
+    await harness.user.click(lead);
+    const form = await screen.findByRole("form", { name: "Interview with Claude" }, PAGE_LOAD);
+    expect(screen.getAllByText(/Next step:/)).toHaveLength(1);
+    await harness.user.click(within(form).getByRole("button", { name: "Start the interview" }));
+    await screen.findByRole("region", { name: "Proposal so far" });
+    // Under way with a proposal: the step reopens it; the other milestone waits for this one.
+    expect(
+      await screen.findByText(/A proposal from your interview waits for your accept\./),
+    ).toBeTruthy();
+    await harness.router.navigate({ href: "/p/ai/roadmap" });
+    const reopen = await within(row()).findByRole("link", { name: "Reopen the interview" });
+    expect(reopen.getAttribute("href")).toBe("/p/ai/m/m1#milestone-interview");
+    const other = document.querySelector('[data-milestone="m2"]') as HTMLElement;
+    expect(other.textContent).toContain("can start once the one for M1: Summaries");
+  });
+
+  it("GivenChatOff_ThenTheNextStepSaysWhy_LinksToRouting_AndOffersBreakdown", async () => {
+    await page(undefined, "/p/ai/roadmap");
+    const row = document.querySelector('[data-milestone="m1"]') as HTMLElement;
+    expect(await within(row).findByText(/Chat with Claude is off:/)).toBeTruthy();
+    expect(within(row).getByRole("link", { name: "Model routing" }).getAttribute("href")).toBe(
+      "/p/ai/settings#routing",
+    );
+    expect(within(row).getByRole("link", { name: "add an epic" }).getAttribute("href")).toBe(
+      "/p/ai/m/m1",
+    );
+    expect(row.textContent).toContain("use Breakdown to draft its tickets");
   });
 
   it("GivenAnswersAndANote_ThenTheMessageHoldsOnlyAnsweredQuestionsNumberedThenTheNote", () => {
