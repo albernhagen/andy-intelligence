@@ -12,8 +12,20 @@ import {
   type EventActor,
   type ReviewFinding,
   type ReviewFindingSource,
+  type RunStore,
   type WorkTracker,
 } from "@andy/contracts";
+import {
+  isAgentTask,
+  proposeFromTasks,
+  repeatedTaskKinds,
+  TASK_PROPOSAL_LIMITS,
+  taskProposalKey,
+  tasksByKind,
+  type TaskProposal,
+  type TaskProposalLimits,
+  type TaskTicket,
+} from "./config-proposals-tasks";
 import { DomainError } from "./errors";
 import { requireCan } from "./permissions";
 
@@ -23,6 +35,9 @@ import { requireCan } from "./permissions";
  * the project's `AGENTS.md`. Nothing here applies a change: Andy accepts or rejects it, and
  * applying an accepted one is M4 config editing. Finding text is untrusted (an agent wrote it after reading PR content): only the
  * kind slug and PR numbers shape the proposal; titles appear as flattened examples.
+ *
+ * A second source (AI-459): causes repeated on a project's ended agent tasks, in
+ * `config-proposals-tasks.ts`. One sweep reads both.
  */
 
 /** Caps and the threshold (ADR-0028; the ticket's assumption: 3 PRs). */
@@ -184,6 +199,16 @@ function proposal(
   };
 }
 
+/** `a[0], b[0], a[1], b[1], …`, then what is left of the longer one. */
+export function interleave<T>(a: readonly T[], b: readonly T[]): T[] {
+  const out: T[] = [];
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    if (i < a.length) out.push(a[i]!);
+    if (i < b.length) out.push(b[i]!);
+  }
+  return out;
+}
+
 function log(message: string, fields: Record<string, unknown>) {
   console.log(
     JSON.stringify({ severity: "INFO", message, component: "config-proposals", ...fields }),
@@ -195,16 +220,20 @@ export class ConfigProposals {
   private readonly lastSweep = new Map<string, number>();
 
   constructor(
-    private readonly tracker: Pick<WorkTracker, "getProject">,
+    private readonly tracker: Pick<WorkTracker, "getProject" | "getTicket">,
     private readonly findings: ReviewFindingSource,
     private readonly changes: ConfigChangeStore,
     private readonly now: () => Date = () => new Date(),
     private readonly newId: () => string = () => configChangeId(),
     private readonly limits: ConfigProposalLimits = CONFIG_PROPOSAL_LIMITS,
+    /** The agent task records (AI-459); null: the sweep reads findings only. */
+    private readonly runs: Pick<RunStore, "listEndedBetween"> | null = null,
+    private readonly taskLimits: TaskProposalLimits = TASK_PROPOSAL_LIMITS,
   ) {}
 
   /**
-   * Reads the project's recent findings and writes a pending proposal per repeated kind. A
+   * Reads the project's recent findings and ended agent tasks, and writes a pending proposal
+   * per repeated finding kind and per repeated task cause (at most `maxNewPerSweep` each). A
    * second sweep of the project within `minSweepIntervalMs` reads nothing (`throttled`).
    */
   async sweep(projectId: string): Promise<ConfigProposalSweep> {
@@ -215,6 +244,7 @@ export class ConfigProposals {
       projectId,
       throttled: false,
       findingsRead: 0,
+      tasksRead: 0,
       created: [],
       alreadyPending: [],
       heldByCap: 0,
@@ -235,7 +265,13 @@ export class ConfigProposals {
     // Deferred kinds weren't looked up: they wait for their page rather than risk re-proposing
     // a kind Andy decided (AI-137).
     const lookedUp = findings.filter((f) => !deferred.has(f.kind));
-    const proposals = proposeFromFindings(projectId, lookedUp, this.limits, decidedAt);
+    const fromTasks = await this.taskProposals(projectId);
+    result.tasksRead = fromTasks.tasksRead;
+    // Alternated, so neither source takes every slot left under the pending cap.
+    const proposals = interleave<FindingProposal | TaskProposal>(
+      proposeFromFindings(projectId, lookedUp, this.limits, decidedAt),
+      fromTasks.proposals,
+    );
     for (const p of proposals) {
       // The store checks duplicates and the pending cap in one transaction.
       const written = await this.changes.createPending(
@@ -260,6 +296,58 @@ export class ConfigProposals {
     }
     log("config proposal sweep", { ...result });
     return result;
+  }
+
+  /**
+   * Proposals from the project's ended agent tasks (AI-459). Reads are capped: one query of at
+   * most `maxTasks` tasks from the last `windowDays` days, `maxTicketReads` tickets (key and
+   * size), and one decision per repeated kind (`taskLimits.maxDecisionLookups` covers every
+   * possible kind, so none is left out). No model call.
+   */
+  private async taskProposals(
+    projectId: string,
+  ): Promise<{ tasksRead: number; proposals: TaskProposal[] }> {
+    if (!this.runs) return { tasksRead: 0, proposals: [] };
+    const to = this.now();
+    const from = new Date(to.getTime() - this.taskLimits.windowDays * 86_400_000);
+    const read = await this.runs.listEndedBetween(
+      projectId,
+      from.toISOString(),
+      to.toISOString(),
+      this.taskLimits.maxTasks,
+    );
+    const runs = read.runs.filter((r) => r.projectId === projectId && isAgentTask(r));
+    const ticketIds = [...new Set(runs.flatMap((r) => (r.ticketId ? [r.ticketId] : [])))].slice(
+      0,
+      this.taskLimits.maxTicketReads,
+    );
+    const tickets = new Map<string, TaskTicket>();
+    for (const id of ticketIds) {
+      const ticket = await this.tracker.getTicket(projectId, id);
+      if (ticket) tickets.set(id, { key: ticket.key, size: ticket.size });
+    }
+    const kinds = repeatedTaskKinds(
+      tasksByKind(projectId, runs, tickets, this.taskLimits),
+      this.taskLimits.minTasks,
+    ).slice(0, this.taskLimits.maxDecisionLookups);
+    const decidedAt = new Map<string, string>();
+    for (const kind of kinds) {
+      const last = await this.changes.latestDecision(
+        taskProposalKey(projectId, PROPOSAL_TARGET_FILE, kind),
+      );
+      if (last?.decidedAt) decidedAt.set(kind, last.decidedAt);
+    }
+    const proposals = proposeFromTasks(
+      projectId,
+      PROPOSAL_TARGET_FILE,
+      runs,
+      tickets,
+      this.limits.maxNewPerSweep,
+      this.taskLimits,
+      decidedAt,
+      new Set(kinds),
+    );
+    return { tasksRead: runs.length, proposals };
   }
 
   /**

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useParams } from "@tanstack/react-router";
 import type { Project, WaitingMerge } from "@andy/contracts";
+import { adviceLine, needsYouAdvice } from "@andy/domain";
 import { ConfigChanges } from "@/components/ConfigChanges";
 import { EpicBreakdownsWaiting, useWaitingBreakdowns } from "@/components/EpicBreakdown";
 import { InboxTicketCard } from "@/components/inbox/InboxTicketCard";
@@ -187,7 +188,11 @@ function groupsOf(entries: Entry[]) {
 function summary(entry: Entry): string {
   if (entry.kind === "merge") return `PR #${entry.merge.prNumber} · ${mergeWhy(entry.merge)}`;
   const { questions } = entry.card;
-  if (questions.length === 0) return "Flagged for you";
+  if (questions.length === 0) {
+    // AI-444: a failed task's own reason, the same line the ticket page leads with.
+    const advice = entry.card.ticket ? needsYouAdvice(entry.card.ticket) : null;
+    return advice ? adviceLine(advice) : "Flagged for you";
+  }
   if (questions.length === 1) return questions[0]!.text;
   const urgent = questions.filter((q) => q.urgency === "high").length;
   const suggested = questions.filter((q) => q.suggestedAnswer).length;

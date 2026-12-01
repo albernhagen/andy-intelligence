@@ -45,6 +45,7 @@ import { KeyboardShortcuts } from "@/components/KeyboardShortcuts";
 import { KeyTile, ProjectMark } from "@/components/ProjectMark";
 import { cn } from "@/lib/utils";
 import { Brand, LogoMark } from "@/components/Logo";
+import { WriteProgress } from "@/components/WriteProgress";
 
 /** Extra header controls from outside the router (the signed-in App adds Sign out). */
 export const HeaderEndContext = createContext<ReactNode>(null);
@@ -93,6 +94,7 @@ export function AppShell() {
             <NeedsYouCount />
           </div>
         </header>
+        <WriteProgress />
         <LiveUpdatesBanner />
         <QuotaBanner />
         <main className="px-4 py-4 pb-[calc(5rem+env(safe-area-inset-bottom))]">
@@ -115,6 +117,7 @@ export function AppShell() {
         openPalette={() => setPaletteOpen(true)}
       />
       <div className="min-w-0 flex-1">
+        <WriteProgress />
         <LiveUpdatesBanner />
         <QuotaBanner />
         <main className="px-4 py-4 sm:px-6">

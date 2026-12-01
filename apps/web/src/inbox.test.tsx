@@ -279,6 +279,59 @@ describe("inbox v2", () => {
     expect(within(flagged).getByText(/Flagged for you/)).toBeTruthy();
   });
 
+  // AI-444 (ADR-0177): the row and the card say why the failed task needs Andy and what to do.
+  it("GivenATicketAFailedTaskFlagged_WhenTheInboxOpens_ThenItsRowAndCardSayWhyAndWhatToDo", async () => {
+    const h = renderApp("/all/board");
+    await h.tracker.createProject({ name: "Andy Intelligence", key: "AI" });
+    const t = await h.service.create("ai", readyStory, "andy");
+    const reason = {
+      kind: "task_failed" as const,
+      step: "build" as const,
+      runId: "run-1",
+      reason: "Agent stopped: error_max_turns",
+      logUrl: "https://github.com/o/r/actions/runs/1",
+      at: "2026-12-01T05:00:00.000Z",
+    };
+    await h.tracker.updateTicket(
+      "ai",
+      t.id,
+      { fields: { needsAttention: true, needsYouReason: reason } },
+      "system",
+    );
+    await open(h, "/p/ai/inbox");
+
+    const flagged = await card("AI-1: Board");
+    const row = screen.getByRole("button", { name: "AI-1: Board" });
+    expect(row.textContent).toContain("The build task failed: Agent stopped: error_max_turns");
+    const why = within(flagged).getByRole("region", { name: "Why it needs you" });
+    expect(within(why).getByText("The build task failed")).toBeTruthy();
+    expect(within(why).getByText("Agent stopped: error_max_turns")).toBeTruthy();
+    expect(within(why).getByRole("button", { name: "Start build task again" })).toBeTruthy();
+    expect(within(why).getByRole("link", { name: "Open the task" }).getAttribute("href")).toBe(
+      "/p/ai/runs/run-1",
+    );
+    expect(within(why).getByRole("link", { name: "Task log" }).getAttribute("href")).toBe(
+      reason.logUrl,
+    );
+
+    // The platform failed before the agent ran: it says so and offers no restart.
+    await h.tracker.updateTicket(
+      "ai",
+      t.id,
+      { fields: { needsAttention: true, needsYouReason: { ...reason, kind: "platform_failed" } } },
+      "system",
+    );
+    await open(h, `/p/ai/t/AI-1`);
+    const onTicket = await screen.findByRole("region", { name: "Why it needs you" });
+    expect(
+      within(onTicket).getByText("The platform failed before the build agent ran"),
+    ).toBeTruthy();
+    expect(
+      within(onTicket).getByText(/Not your ticket's fault: the platform needs a fix\./),
+    ).toBeTruthy();
+    expect(within(onTicket).queryByRole("button", { name: /Start build task/ })).toBeNull();
+  });
+
   it("GivenAllProjects_WhenTheInboxOpens_ThenCardsSitUnderAHeadingPerProjectWithItsCount", async () => {
     const h = await twoTickets("/all/inbox", async (h) => {
       await h.tracker.createProject({ name: "Ops", key: "OPS" });
