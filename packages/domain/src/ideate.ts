@@ -116,8 +116,8 @@ export class IdeateService {
 
   /**
    * Records the ideate chat's proposal (AI-433): the same check and effects as `submit` with an
-   * `epic` outcome (the epic in Ideas, the spec draft PR, the hourly cap), then the conversation
-   * and the draft go. Nothing exists before this call. One at a time per project.
+   * `epic` outcome (the epic in Ideas, the spec draft PR, the hourly cap). The conversation and the
+   * draft are deleted first and put back if nothing was created. One at a time per project.
    */
   async recordFromChat(projectId: string, actor: EventActor): Promise<IdeateResult> {
     requireCan(actor, "start_run", projectId);
@@ -130,18 +130,37 @@ export class IdeateService {
     }
     this.recording.add(projectId);
     try {
-      const result = await this.apply(
-        projectId,
-        {
-          idea: draft.idea,
-          result: { ...draft.proposal, outcome: "epic", questions: [] },
-        },
-        actor,
-      );
+      // The draft goes first: if this write fails, nothing was created, and once it lands a
+      // second Record finds no draft, so one draft never becomes two epics.
       await this.tracker.updateProject(projectId, { ideateChat: null, ideateDraft: null });
-      return result;
+      try {
+        return await this.apply(
+          projectId,
+          { idea: draft.idea, result: { ...draft.proposal, outcome: "epic", questions: [] } },
+          actor,
+        );
+      } catch (err) {
+        // `apply` throws only before it creates anything: put the draft back so Andy can fix
+        // it (another spec path) and record again. A conversation started meanwhile wins.
+        await this.restoreChat(projectId, project.ideateChat, draft);
+        throw err;
+      }
     } finally {
       this.recording.delete(projectId);
+    }
+  }
+
+  private async restoreChat(
+    projectId: string,
+    chat: IdeateChat | null,
+    draft: IdeateChatDraft,
+  ): Promise<void> {
+    try {
+      const now = await this.tracker.getProject(projectId);
+      if (!now || now.ideateChat || now.ideateDraft) return;
+      await this.tracker.updateProject(projectId, { ideateChat: chat, ideateDraft: draft });
+    } catch {
+      // The refusal still reaches Andy; the draft is lost, which is safer than a second epic.
     }
   }
 

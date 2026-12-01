@@ -186,6 +186,45 @@ describe("ideate chat", () => {
     expect((await s.view()).draft).not.toBeNull();
   });
 
+  it("GivenTheDraftCantBeCleared_WhenAndyRecords_ThenNothingIsCreated_AndARetryCreatesOneEpic", async () => {
+    const s = await setup();
+    await events(await s.send("A weekly summary email"));
+    const update = s.tracker.updateProject.bind(s.tracker);
+    vi.spyOn(s.tracker, "updateProject").mockRejectedValueOnce(new Error("storage down"));
+    expect((await s.record()).status).toBe(500);
+    expect(await s.tracker.listTickets("ai")).toEqual([]);
+    expect(s.host.proposals).toEqual([]);
+    expect((await s.view()).draft).not.toBeNull();
+    // The epic exists but the PR is unmerged, so only the cleared draft stops a second one.
+    vi.mocked(s.tracker.updateProject).mockImplementation(update);
+    expect((await s.record()).status).toBe(201);
+    expect((await s.record()).status).toBe(409);
+    expect(await s.tracker.listTickets("ai")).toHaveLength(1);
+    expect(s.host.proposals).toHaveLength(1);
+  });
+
+  it("GivenAFirstTurnInFlight_WhenAndyStartsOver_ThenTheLateReplyIsDropped", async () => {
+    const s = await setup();
+    const answer = s.model.turn.bind(s.model);
+    let release: () => void = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    vi.spyOn(s.model, "turn").mockImplementation(async (request, onEvent) => {
+      await held;
+      return answer(request, onEvent);
+    });
+    const sending = Promise.resolve(s.send("A weekly summary email")).then(events);
+    await vi.waitFor(() => expect(s.model.turn).toHaveBeenCalled());
+    // The first turn stored an empty conversation before the call, so start over has one to end.
+    expect((await s.call(CHAT, { method: "DELETE" })).status).toBe(204);
+    release();
+    expect((await sending).at(-1)).toMatchObject({
+      result: { kind: "failed", reason: /started over/ },
+    });
+    const view = await s.view();
+    expect(view.chat).toBeNull();
+    expect(view.draft).toBeNull();
+  });
+
   it("GivenAQuestionInsteadOfAProposal_OrABadOne_WhenATurnEnds_ThenTheReplyIsStoredAndTheDraftKept", async () => {
     const s = await setup();
     await events(await s.send("A weekly summary email"));
