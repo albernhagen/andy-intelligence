@@ -202,15 +202,27 @@ const COST_FIELDS = ["status", "costUsd", "usage"] as const satisfies readonly (
  * The run store with each write that ends a ticket's task, or changes an ended task's cost,
  * followed by `record`. Wrapping the store covers every way a task ends (its report, the
  * watchdog, a cancel, a failed start) without each caller remembering to.
+ *
+ * It also gives an ended task with no `endedAt` one: the one-time build finds past tasks by
+ * `endedAt` (`listEndedBetween`), so a task ended without it would be counted by `record` and
+ * missed by the build. Every caller sets it today; this keeps a later one from breaking that.
  */
-export function recordCostsOnRunEnd(runs: RunStore, costs: Pick<TicketCosts, "record">): RunStore {
+export function recordCostsOnRunEnd(
+  runs: RunStore,
+  costs: Pick<TicketCosts, "record">,
+  now: () => Date = () => new Date(),
+): RunStore {
   return new Proxy(runs, {
     get(target, prop, receiver) {
       const value: unknown = Reflect.get(target, prop, receiver);
       if (typeof value !== "function") return value;
       if (prop !== "update") return (value as (...args: unknown[]) => unknown).bind(target);
       return async (...args: Parameters<RunStore["update"]>) => {
-        const run = await target.update(...args);
+        let run = await target.update(...args);
+        if (!ACTIVE_RUN_STATUSES.includes(run.status) && !run.endedAt) {
+          log("WARNING", "agent task ended with no endedAt; set to now", { runId: run.id });
+          run = await target.update(run.id, { endedAt: now().toISOString() }, [run.status]);
+        }
         const touched = COST_FIELDS.some((f) => args[1][f] !== undefined);
         if (touched && !ACTIVE_RUN_STATUSES.includes(run.status)) await costs.record(run);
         return run;

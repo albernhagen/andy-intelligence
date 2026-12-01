@@ -30,7 +30,7 @@ async function setup(over: { store?: TicketCostStore; runs?: RunStore } = {}) {
   const raw = over.runs ?? new InMemoryRunStore();
   const store = over.store ?? new InMemoryTicketCostStore(now);
   const costs = new TicketCosts(store, raw, now);
-  const runs = recordCostsOnRunEnd(raw, costs);
+  const runs = recordCostsOnRunEnd(raw, costs, now);
   const start = (ticketId: string | null, provider: Run["route"]["provider"] = "claude-sub") =>
     raw.create({
       projectId: "ai",
@@ -54,6 +54,20 @@ describe("ticket costs (AI-455)", () => {
   beforeEach(() => {
     clock = new Date("2026-12-01T12:00:00.000Z");
     vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+
+  it("GivenATaskEndsWithNoEndTime_WhenTheWriteLands_ThenItGetsOneAndTheBuildCountsIt", async () => {
+    const { raw, runs, start, end } = await setup();
+    await end(await start("t1"), 2);
+    const failed = await start("t1");
+    const ended = await runs.update(failed.id, { status: "failed", error: "x" }, ["queued"]);
+    expect(ended.endedAt).toBe(now().toISOString());
+
+    // A fresh store, as at a project's first read: the build finds both tasks by their end time.
+    const rebuilt = new TicketCosts(new InMemoryTicketCostStore(now), raw, now);
+    const { byTicket, complete } = await rebuilt.forProject("ai");
+    expect(complete).toBe(true);
+    expect(byTicket.get("t1")).toMatchObject({ completedRuns: 2, unknownRuns: 1 });
   });
 
   it("GivenATicketsTaskEnds_WhenTheRunStoreWriteLands_ThenTheTicketsTotalsAreStored", async () => {
