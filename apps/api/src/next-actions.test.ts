@@ -150,25 +150,88 @@ describe("next actions over API and MCP (AI-445)", () => {
     expect(json.actions[1].title).toBe("1 ticket is blocked by another ticket");
   });
 
+  /** Onboarding with only its last step left. */
+  const STEPS = [
+    "repo_app",
+    "baseline_pr",
+    "repo_settings",
+    "deploy_env",
+    "reusable_workflows",
+    "reviewer_token",
+    "agent_environment",
+    "proving_refine",
+    "builds_on",
+  ].map((key) => ({ key, label: key, status: key === "builds_on" ? "not_yet" : "done" }));
+
+  /** The reader over stubs, counting the setup reads. */
+  const stubbed = (over: { onboarding?: () => never; roadmap?: () => never } = {}) => {
+    const calls = { brief: 0, onboarding: 0 };
+    const reader = new NextActionsReader(
+      tracker,
+      { tickets: async (id) => (await tracker.listTickets(id)) as never },
+      // A plan, so the setup path is read even when the project has a story.
+      { get: async () => ({ status: "approved" }) as never },
+      {
+        status: async () => {
+          calls.brief += 1;
+          return { readable: false } as never;
+        },
+      },
+      {
+        read: async () => {
+          calls.onboarding += 1;
+          return (over.onboarding ?? (() => ({ steps: STEPS }) as never))();
+        },
+      },
+      {
+        project: async () =>
+          (over.roadmap ?? (() => ({ projectId: "web", milestones: [], epics: [] }) as never))(),
+      },
+    );
+    return { reader, calls };
+  };
+  const down = () => {
+    throw new Error("down");
+  };
+
   it("GivenAFailingSetupRead_WhenRead_ThenTheOtherActionsStillShow", async () => {
     await tracker.createTicket("web", { title: "Ask", needsAttention: true }, "andy");
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const reader = new NextActionsReader(
-      tracker,
-      // A plan, so the setup path is read although the project has a story.
-      { get: async () => ({ status: "approved" }) as never },
-      { status: async () => ({ readable: false }) as never },
-      {
-        read: async () => {
-          throw new Error("code host down");
-        },
-      },
-      { project: async () => ({ projectId: "web", milestones: [], epics: [] }) as never },
-    );
-    const read = await reader.read("web", "andy");
+    const read = await stubbed({ onboarding: down }).reader.read("web", "andy");
     expect(read.actions.map((a) => a.kind)).toEqual(["needs_you"]);
     expect(logged).toHaveBeenCalledOnce();
     logged.mockRestore();
+  });
+
+  it("GivenAFailingRoadmapRead_WhenRead_ThenTheOtherActionsStillShow", async () => {
+    await tracker.createTicket("web", { title: "Ask", needsAttention: true }, "andy");
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const read = await stubbed({ roadmap: down }).reader.read("web", "andy");
+    expect(read.actions.map((a) => a.kind)).toEqual(["needs_you", "setup"]);
+    expect(logged).toHaveBeenCalledOnce();
+    logged.mockRestore();
+  });
+
+  it("GivenSomeoneWhoIsNotTheOwner_WhenRead_ThenNoSetupActionAndNoSetupReads", async () => {
+    // A new project: the owner gets its setup step; an agent or another reader never does.
+    for (const actor of ["agent:run-1", "member:someone"] as const) {
+      const { reader, calls } = stubbed();
+      const read = await reader.read("web", actor as never);
+      expect(read.actions.map((a) => a.kind)).toEqual([]);
+      expect(calls).toEqual({ brief: 0, onboarding: 0 });
+    }
+    const owner = stubbed();
+    expect((await owner.reader.read("web", "andy")).actions.map((a) => a.kind)).toEqual(["setup"]);
+    expect(owner.calls).toEqual({ brief: 1, onboarding: 1 });
+  });
+
+  it("GivenArchivedClosedAndEpicTickets_WhenRead_ThenOnlyOpenTicketsCount", async () => {
+    await tracker.createTicket("web", { title: "Epic", type: "epic" }, "andy");
+    const gone = await tracker.createTicket("web", { title: "Gone", needsAttention: true }, "andy");
+    await tracker.updateTicket("web", gone.id, { fields: { archived: true } }, "andy");
+    // Only an epic and an archived ticket: still no stories, so the owner's setup step shows.
+    const read = await stubbed().reader.read("web", "andy");
+    expect(read.actions.map((a) => a.kind)).toEqual(["setup"]);
   });
 
   it("GivenAnUnknownProjectOrNoToken_WhenRead_Then404Or401", async () => {

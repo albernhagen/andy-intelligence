@@ -73,7 +73,11 @@ export function useCheckAgain(projectId: string) {
           params: { path: { projectId }, query: { refresh: "true" } },
         }),
       ),
-    onSuccess: (data) => queryClient.setQueryData(["onboarding", projectId], data),
+    onSuccess: (data) => {
+      queryClient.setQueryData(["onboarding", projectId], data);
+      // The board's What's next card shows the next setup step (AI-445).
+      void queryClient.invalidateQueries({ queryKey: ["next-actions", projectId] });
+    },
   });
 }
 
@@ -89,7 +93,11 @@ export function useMarkStep(projectId: string) {
           body,
         }),
       ),
-    onSuccess: (data) => queryClient.setQueryData(["onboarding", projectId], data),
+    onSuccess: (data) => {
+      queryClient.setQueryData(["onboarding", projectId], data);
+      // The board's What's next card shows the next setup step (AI-445).
+      void queryClient.invalidateQueries({ queryKey: ["next-actions", projectId] });
+    },
   });
 }
 
