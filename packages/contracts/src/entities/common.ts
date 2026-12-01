@@ -56,6 +56,8 @@ export type HarnessKey = z.infer<typeof HarnessKey>;
  * `summarize` (AI-323, ADR-0137) writes the digest summary; its runs have no ticket either.
  * `plan-epic` (AI-383, ADR-0155) drafts an epic's child tickets; its runs are on the epic.
  * `draft-brief` (AI-412, ADR-0167) is project-level: it drafts the brief from Andy's notes.
+ * `brief-chat` (AI-423, ADR-0171) is one chat turn on the brief step: a direct Claude API call,
+ * never an agent task; its runs have no ticket.
  */
 export const RunStep = z.enum([
   "refine",
@@ -70,6 +72,7 @@ export const RunStep = z.enum([
   "plan-epic",
   "summarize",
   "draft-brief",
+  "brief-chat",
 ]);
 export type RunStep = z.infer<typeof RunStep>;
 

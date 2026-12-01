@@ -174,6 +174,7 @@ export const STEP_LABELS: Record<RunStep, RoutingLabel> = {
   summarize: { name: "Summarize", description: "Writes the digest's summary" },
   "plan-epic": { name: "Plan epic", description: "Drafts an epic's tickets for Andy's approval" },
   "draft-brief": { name: "Draft brief", description: "Drafts a project's brief from Andy's notes" },
+  "brief-chat": { name: "Brief chat", description: "One chat turn with Claude on the brief step" },
 };
 
 /** Providers: who serves the model and how it is paid for. */

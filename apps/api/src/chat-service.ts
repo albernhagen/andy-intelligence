@@ -1,0 +1,324 @@
+import {
+  CHAT_LIMITS,
+  DEFAULT_ROUTING,
+  chatInputTokenBound,
+  chatRequestRefusal,
+  type ChatEvent,
+  type ChatMessage,
+  type ChatModel,
+  type ChatTurnRequest,
+  type ChatUsage,
+  type RoutingConfigStore,
+  type Run,
+  type RunStore,
+  type RunUsage,
+} from "@andy/contracts";
+import {
+  CHAT_STEPS,
+  DomainError,
+  chatRouteFor,
+  effectiveRouting,
+  reserveFor,
+  settleFor,
+  type ChatStep,
+  type PricedModel,
+  type SpendGate,
+  type SpendPrices,
+} from "@andy/domain";
+
+/**
+ * Chat turns behind the spend caps (AI-423, ADR-0171). Each turn is a run on the chat step's
+ * route (`direct`, `claude-api`): resolve the route (off unless the Claude API provider is on),
+ * create the run, reserve its worst case in the spend ledger (ADR-0129), size the output cap and
+ * page fetches to the reservation, stream the turn, and settle from the reported usage.
+ *
+ * Fails closed: a refused reservation, no price, or a budget too small for a useful reply fails
+ * the run before any call. Unknown usage keeps the full reservation. Reply text is untrusted:
+ * returned to the caller, never logged or stored on the run.
+ */
+
+/** The smallest output cap worth a turn; a reservation that affords less fails the run. */
+export const CHAT_MIN_OUTPUT_TOKENS = 1_024;
+/** Chat turns in flight per project at once (ADR-0028): a second one is refused, not queued. */
+export const CHAT_TURNS_IN_FLIGHT = 1;
+/** A chat run's deadline past the turn's own timeout. */
+const DEADLINE_MARGIN_MS = 60_000;
+
+export interface ChatTurnCall {
+  projectId: string;
+  step: ChatStep;
+  /** Fixed operator text from our code. */
+  system: string;
+  messages: ChatMessage[];
+  /** Hosts the model may fetch; the caller takes them from Andy's own text, never model output. */
+  fetchHosts: string[];
+  /** The step's own output ceiling; the reservation may lower it. */
+  maxOutputTokens: number;
+  /** The step's own fetch ceiling; the reservation may lower it. */
+  maxFetches: number;
+  /** A ceiling on this turn's spend below the per-task cap (e.g. what a conversation has left). */
+  maxMicroUsd?: number;
+  onEvent: (event: ChatEvent) => void;
+}
+
+export type ChatTurnOutcome =
+  /** Chat is off (provider switch or no key): nothing ran or was reserved, except a run when no key. */
+  | { kind: "off"; reason: string }
+  | {
+      kind: "done";
+      run: Run;
+      text: string;
+      stop: "end" | "max_tokens" | "paused" | "refused";
+    }
+  | { kind: "failed"; run: Run; reason: string };
+
+function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
+  console.log(JSON.stringify({ severity, message, component: "chat-service", ...fields }));
+}
+
+/** The turn's usage as a run's. */
+export function chatRunUsage(usage: ChatUsage, wallMs: number): RunUsage {
+  return {
+    inputTokens: usage.inputTokens,
+    outputTokens: usage.outputTokens,
+    cacheReadTokens: usage.cacheReadTokens,
+    cacheWriteTokens: usage.cacheWriteTokens,
+    turns: 1,
+    wallMs,
+  };
+}
+
+/**
+ * The most fetches (at most `request.maxFetches`) and output tokens (at most
+ * `request.maxOutputTokens`) whose worst case fits `budgetMicroUsd`. Fetches go first: each one
+ * grows the input bound, so the cap lowers them before it drops the output under the minimum.
+ * Null when not even the minimum output fits with no fetches.
+ */
+export function affordableTurn(
+  model: PricedModel,
+  request: ChatTurnRequest,
+  budgetMicroUsd: number,
+): { maxFetches: number; maxOutputTokens: number } | null {
+  const minOut = Math.min(CHAT_MIN_OUTPUT_TOKENS, request.maxOutputTokens);
+  for (let fetches = request.maxFetches; fetches >= 0; fetches--) {
+    const inputTokens = chatInputTokenBound({ ...request, maxFetches: fetches });
+    const fits = (out: number) => {
+      const cost = reserveFor(model, { kind: "call", inputTokens, maxOutputTokens: out });
+      return cost !== null && cost <= budgetMicroUsd;
+    };
+    if (!fits(minOut)) continue;
+    if (fits(request.maxOutputTokens)) {
+      return { maxFetches: fetches, maxOutputTokens: request.maxOutputTokens };
+    }
+    let lo = minOut;
+    let hi = request.maxOutputTokens;
+    while (hi - lo > 1) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (fits(mid)) lo = mid;
+      else hi = mid;
+    }
+    return { maxFetches: fetches, maxOutputTokens: lo };
+  }
+  return null;
+}
+
+export class ChatService {
+  constructor(
+    private readonly runs: RunStore,
+    private readonly model: ChatModel,
+    private readonly gate: SpendGate,
+    /** The same price source as the gate's: sizes the turn to the reservation. */
+    private readonly prices: SpendPrices,
+    /** Null: `DEFAULT_ROUTING`, where the Claude API provider is off. */
+    private readonly routing: Pick<RoutingConfigStore, "getGlobal" | "getProject"> | null = null,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
+
+  /** Whether chat is on for the project now, or why not (routing only; the key is read per turn). */
+  async status(
+    projectId: string,
+    step: ChatStep,
+  ): Promise<{ on: true } | { on: false; reason: string }> {
+    const resolved = chatRouteFor(step, await this.routingOf(projectId));
+    if (resolved.kind === "off") return { on: false, reason: resolved.reason };
+    if (!(await this.model.available())) {
+      return { on: false, reason: "the Claude API key is not set" };
+    }
+    return { on: true };
+  }
+
+  async turn(call: ChatTurnCall): Promise<ChatTurnOutcome> {
+    const resolved = chatRouteFor(call.step, await this.routingOf(call.projectId));
+    if (resolved.kind === "off") return { kind: "off", reason: resolved.reason };
+    const { route, tier } = resolved;
+    const request: ChatTurnRequest = {
+      model: route.model,
+      system: call.system,
+      messages: call.messages,
+      maxOutputTokens: Math.min(call.maxOutputTokens, CHAT_LIMITS.maxOutputTokens),
+      fetchHosts: call.fetchHosts,
+      maxFetches:
+        call.fetchHosts.length > 0 ? Math.min(call.maxFetches, CHAT_LIMITS.maxFetches) : 0,
+    };
+    const refused = chatRequestRefusal(request);
+    if (refused) throw new DomainError("invalid_field", `chat turn: ${refused}`);
+    const busy = () =>
+      new DomainError("run_limit", "a chat turn is already running for this project");
+    if ((await this.chatRunsInFlight(call.projectId)).length >= CHAT_TURNS_IN_FLIGHT) throw busy();
+
+    const run = await this.runs.create({
+      projectId: call.projectId,
+      ticketId: null,
+      step: call.step,
+      route,
+      tier,
+      deadline: new Date(
+        this.now().getTime() + CHAT_LIMITS.timeoutMs + DEADLINE_MARGIN_MS,
+      ).toISOString(),
+      prompt: null,
+      maxTurns: 1,
+      attempt: 1,
+      retryOf: null,
+    });
+
+    // Check again now this run exists: of two that raced past the first check, only the oldest
+    // keeps going; the newer fails before any reservation (ADR-0028).
+    const ahead = (await this.chatRunsInFlight(call.projectId))
+      .filter((r) => r.id !== run.id)
+      .filter((r) => {
+        const [mine, theirs] = [run.createdAt ?? "", r.createdAt ?? ""];
+        return theirs < mine || (theirs === mine && r.id < run.id);
+      });
+    if (ahead.length >= CHAT_TURNS_IN_FLIGHT) {
+      await this.fail(run, busy().message);
+      throw busy();
+    }
+
+    let budget: number;
+    try {
+      budget = (await this.gate.reserve(run)).budgetMicroUsd;
+    } catch (err) {
+      return this.fail(run, err instanceof Error ? err.message : String(err));
+    }
+    if (call.maxMicroUsd !== undefined) budget = Math.min(budget, Math.max(0, call.maxMicroUsd));
+
+    const model = await this.prices(route).catch(() => null);
+    const sized = model ? affordableTurn(model, request, budget) : null;
+    if (!sized) {
+      const reason = model
+        ? "no paid call: the spend left for this turn affords no useful reply"
+        : `no paid call: no price for ${route.provider}/${route.model}`;
+      return this.fail(run, reason);
+    }
+
+    // From here every throw ends as a failed run, never a stranded reservation.
+    let sent = false;
+    let usage: RunUsage | null = null;
+    let done: { run: Run; text: string; stop: "end" | "max_tokens" | "paused" | "refused" };
+    try {
+      await this.runs.update(run.id, { status: "running" }, ["queued"]);
+      const sentAt = this.now();
+      sent = true;
+      const result = await this.model.turn({ ...request, ...sized }, call.onEvent);
+      const wallMs = Math.max(0, this.now().getTime() - sentAt.getTime());
+      if (result.outcome === "off") {
+        sent = false;
+        return this.fail(run, "no paid call: the Claude API key is not set");
+      }
+      const startedAt = sentAt.toISOString();
+      if (result.outcome === "error") {
+        if (!result.billed) {
+          // Nothing billed: startedAt stays null, so the reservation is released.
+          sent = false;
+          return this.fail(run, `the chat turn failed: ${result.reason}`);
+        }
+        usage = result.usage ? chatRunUsage(result.usage, wallMs) : null;
+        return this.fail(run, `the chat turn failed: ${result.reason}`, { startedAt }, usage);
+      }
+      usage = result.usage ? chatRunUsage(result.usage, wallMs) : null;
+      const micro = model && usage ? settleFor(model, usage) : null;
+      const ended = await this.runs.update(
+        run.id,
+        {
+          status: "succeeded",
+          startedAt,
+          endedAt: this.now().toISOString(),
+          usage,
+          tokensIn: result.usage?.inputTokens ?? null,
+          tokensOut: result.usage?.outputTokens ?? null,
+          costUsd: micro === null ? null : micro / 1_000_000,
+          costIsEstimate: true,
+        },
+        ["running"],
+      );
+      done = { run: ended, text: result.text, stop: result.stop };
+    } catch (err) {
+      log("ERROR", "chat turn broke", { runId: run.id, error: String(err) });
+      return this.fail(
+        run,
+        `the chat turn broke: ${err instanceof Error ? err.message : String(err)}`,
+        sent ? { startedAt: this.now().toISOString() } : {},
+        sent ? usage : undefined,
+      );
+    }
+    await this.closeSpend(run.id, done.run, usage);
+    log("INFO", "chat turn done", { runId: run.id, step: call.step, model: route.model });
+    return { kind: "done", ...done };
+  }
+
+  private async chatRunsInFlight(projectId: string): Promise<Run[]> {
+    return (await this.runs.listActive(projectId)).filter((r) =>
+      (CHAT_STEPS as readonly string[]).includes(r.step),
+    );
+  }
+
+  private async closeSpend(runId: string, run: Run | null, usage?: RunUsage | null) {
+    try {
+      await this.gate.close(runId, run, usage);
+    } catch (err) {
+      log("ERROR", "chat spend close failed; it stays reserved", { runId, error: String(err) });
+    }
+  }
+
+  /**
+   * Fails the run, then closes its spend: `usage` undefined releases it when nothing was sent,
+   * null keeps it in full, else it settles at the usage.
+   */
+  private async fail(
+    run: Run,
+    reason: string,
+    patch: object = {},
+    usage?: RunUsage | null,
+  ): Promise<ChatTurnOutcome> {
+    log("WARNING", "chat turn failed", { runId: run.id, step: run.step, reason });
+    let ended: Run | null = null;
+    try {
+      ended = await this.runs.update(
+        run.id,
+        {
+          status: "failed",
+          endedAt: this.now().toISOString(),
+          error: reason.slice(0, 2000),
+          ...patch,
+        },
+        ["queued", "running"],
+      );
+    } catch (err) {
+      log("ERROR", "chat run unwritable; its spend stays reserved", {
+        runId: run.id,
+        error: String(err),
+      });
+    }
+    await this.closeSpend(run.id, ended, usage);
+    return { kind: "failed", run: ended ?? run, reason };
+  }
+
+  private async routingOf(projectId: string) {
+    if (!this.routing) return effectiveRouting(DEFAULT_ROUTING, null);
+    const [global, project] = await Promise.all([
+      this.routing.getGlobal(),
+      this.routing.getProject(projectId),
+    ]);
+    return effectiveRouting(global, project);
+  }
+}

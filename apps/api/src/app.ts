@@ -1,6 +1,7 @@
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import {
   WorkTrackerError,
+  type ChatModel,
   type CodeEventLog,
   type ConfigChangeStore,
   type ReviewFindingLog,
@@ -116,6 +117,11 @@ export interface AppDeps {
    * totals (AI-249). Without it every pay_per_use task is refused and spend reads unknown.
    */
   spendLedger?: SpendLedger;
+  /**
+   * Chat turns with Claude (AI-423, ADR-0171), behind the spend gate. Absent: chat is off. The
+   * Claude API adapter reads its key per turn, so a missing key also reads as off.
+   */
+  chatModel?: ChatModel;
   /** The global spend caps (AI-276); without it the code defaults, read-only. */
   spendCapsStore?: SpendCapsStore;
   /** Project logos (AI-393); absent: no logo routes or tools, every project shows its default mark. */

@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { cleanGitEnv } from "./git-env.mjs";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -217,7 +218,9 @@ describe("cli --ci (AI-417)", { timeout: 30_000 }, () => {
           "commit.gpgsign=false",
           ...args,
         ],
-        { cwd: dir, encoding: "utf8" },
+        // Hooks export GIT_DIR and friends: without this the temp repo's commands write to the
+        // repository running the hook (AI-20).
+        { cwd: dir, encoding: "utf8", env: cleanGitEnv() },
       ).trim();
     git("init", "-q", "-b", "main");
     writeFileSync(join(dir, "a.txt"), "a");
@@ -245,7 +248,7 @@ describe("cli --ci (AI-417)", { timeout: 30_000 }, () => {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       env: {
-        ...process.env,
+        ...cleanGitEnv(),
         GITHUB_EVENT_PATH: event,
         GITHUB_REPOSITORY: "o/r",
         GITHUB_STEP_SUMMARY: summary,

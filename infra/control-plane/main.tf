@@ -450,6 +450,29 @@ resource "google_secret_manager_secret_iam_member" "runtime_reads_resend_api_key
   member    = "serviceAccount:${google_service_account.runtime.email}"
 }
 
+# ── Claude API chat (AI-423, ADR-0171) ──────────────────────────────────────────
+# The Claude API key's container only: Andy adds its version by hand (runbook claude-chat.md),
+# so the key never passes through Terraform, state or the repo. The service reads it on each
+# chat turn; no version means chat is off. Spend is capped by the ledger (ADR-0129) and by the
+# Anthropic workspace's own spend limit.
+
+resource "google_secret_manager_secret" "claude_api_key" {
+  secret_id = "claude-api-key"
+
+  replication {
+    auto {}
+  }
+
+  depends_on = [google_project_service.apis]
+}
+
+# The runtime reads this secret only; nothing can add versions but Andy.
+resource "google_secret_manager_secret_iam_member" "runtime_reads_claude_api_key" {
+  secret_id = google_secret_manager_secret.claude_api_key.id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.runtime.email}"
+}
+
 # Webhook records (codeHostEvents) carry a `ttl` 30 days after receipt; Firestore deletes them
 # after it passes (ADR-0028: bounded storage).
 resource "google_firestore_field" "code_host_event_ttl" {
