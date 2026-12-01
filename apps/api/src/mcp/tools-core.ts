@@ -207,7 +207,7 @@ export function registerCoreTools(server: McpServer, deps: ToolDeps, run: Run): 
     "refine",
     {
       description:
-        "Starts a refine task on an Up-next ticket now: an agent reads the ticket and the repo, proposes values for the fields still empty, and records assumptions or asks up to 3 questions, which arrive in `list_needs_me` when the task ends (a few minutes). With nothing to ask, the ticket moves to Ready. Only needed when auto-refine is off or a refine failed.",
+        "Starts a refine task on an Up-next ticket now: an agent reads the ticket and the repo, proposes values for the fields still empty, and records assumptions or asks up to 3 questions, which arrive in `list_needs_me` when the task ends (a few minutes). With nothing to ask, the ticket moves to Ready. Only needed when auto-refine is off or a refine failed. With Andy at the desk, `refine_chat` refines in seconds instead.",
       inputSchema: RefineInput,
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },

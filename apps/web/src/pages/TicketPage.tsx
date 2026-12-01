@@ -1,3 +1,4 @@
+import { RefineChat, refineChatApplies } from "@/components/RefineChat";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useBlocker, useNavigate, useParams } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -309,6 +310,7 @@ function Story({ ticket: t }: { ticket: Ticket }) {
         <Rail ticket={t} />
       </div>
       <ScoreReasons ticket={t} />
+      {refineChatApplies(t) && <RefineChat ticket={t} />}
       <Questions {...pathOf(t)} />
       <Assumptions ticket={t} />
       <Timeline path={pathOf(t)} ticket={t} />
