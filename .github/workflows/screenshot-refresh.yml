@@ -1,0 +1,105 @@
+name: Screenshot refresh
+run-name: "Screenshot refresh for PR #${{ inputs.pr }}"
+
+# Re-renders a PR's stored UI screenshots in CI and commits them to the PR branch, then rewrites
+# the before-and-after table in the PR description (AI-442, ADR-0176), so no one needs Docker.
+# Start it from the default branch: Actions → Screenshot refresh → Run workflow, or
+#   gh api -X POST repos/<owner>/<repo>/actions/workflows/screenshot-refresh.yml/dispatches \
+#     -f ref=main -f 'inputs[pr]=<number>'
+#
+# Three jobs keep the PR's code away from the write token (.github/AGENTS.md):
+# - `pr` reads the PR and the Playwright image (the one ui-screenshots.yml pins) and runs no PR code.
+# - `render` runs the PR's code in that image with a read-only token and no secret or OIDC token.
+# - `publish` runs only this branch's code: it checks the rendered files and pushes them with a
+#   1-hour repo token from the control plane, which issues one only to this file on main
+#   (ADR-0043). A push with that token starts the PR's checks; one with the job's own would not.
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "Number of an open PR from a branch of this repo"
+        type: string
+        required: true
+
+permissions: {}
+
+# One refresh per PR; a newer dispatch replaces a running one.
+concurrency:
+  group: screenshot-refresh-${{ inputs.pr }}
+  cancel-in-progress: true
+
+jobs:
+  pr:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5 # cap (ADR-0028)
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      head_sha: ${{ steps.pr.outputs.head_sha }}
+      image: ${{ steps.pr.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/workflows
+      - name: Read the PR and the Playwright image
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ inputs.pr }}
+        run: |
+          fail() { echo "::error title=screenshot-refresh::$1"; exit 1; }
+          [[ "$PR" =~ ^[1-9][0-9]{0,8}$ ]] || fail "pr must be a number"
+          pull=$(gh api "repos/$GH_REPO/pulls/$PR") || fail "PR #$PR not found"
+          [ "$(jq -r .state <<<"$pull")" = open ] || fail "PR #$PR is not open"
+          # A fork's branch can't be pushed to, and a fork's code doesn't run here.
+          [ "$(jq -r '.head.repo.full_name // "" | ascii_downcase' <<<"$pull")" = "${GH_REPO,,}" ] \
+            || fail "PR #$PR comes from a fork"
+          sha=$(jq -r .head.sha <<<"$pull")
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || fail "PR #$PR has no head commit"
+          # The image the screenshot check runs in, so renders match what it compares against.
+          image=$(sed -n 's/^ *image: *\(mcr\.microsoft\.com\/playwright[^ ]*\).*/\1/p' .github/workflows/ui-screenshots.yml | head -n 1)
+          [[ "$image" =~ ^mcr\.microsoft\.com/playwright:v[0-9]+\.[0-9]+\.[0-9]+-[a-z]+@sha256:[0-9a-f]{64}$ ]] \
+            || fail "no Playwright image pinned by digest in ui-screenshots.yml"
+          echo "head_sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+  # Runs the PR's code: read-only token, no secret, no OIDC token.
+  render:
+    needs: pr
+    runs-on: ubuntu-latest
+    timeout-minutes: 15 # cap (ADR-0028); the Playwright config also caps the run at 5 minutes
+    permissions:
+      contents: read
+    container:
+      image: ${{ needs.pr.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./platform/actions/screenshot-refresh-render
+        with:
+          head-sha: ${{ needs.pr.outputs.head_sha }}
+
+  # Holds the write token, so it runs this branch's code only: the PR's files arrive as an
+  # artifact of images and are never executed.
+  publish:
+    needs: [pr, render]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10 # cap (ADR-0028)
+    permissions:
+      contents: read
+      id-token: write # Actions OIDC token for the control plane's /github/token
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./platform/actions/screenshot-refresh-publish
+        with:
+          pr: ${{ inputs.pr }}
+          rendered-sha: ${{ needs.pr.outputs.head_sha }}
+          control-plane-url: https://ai.andybernhagen.com # public; also the OIDC audience

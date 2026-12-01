@@ -30,6 +30,14 @@ The security and adversarial review agents skip, and their checks pass with the 
 - **No new permission or credential.** The step reads git and the event payload only.
 - **Residual (R-AI-394).** No agent reads a skipped bump: a minor or patch release that is itself malicious is caught only by the 7-day cooldown, dependency review and CodeQL.
 
+## Screenshot refresh (AI-442, ADR-0176)
+
+`screenshot-refresh.yml` (`workflow_dispatch` on `main`, input `pr`). Risk: [R-AI-442](risks/R-AI-442.md).
+
+- **Untrusted input.** The PR's code, the files it renders, its branch name and description. The code runs only in `render` (read-only token, no secret, no OIDC token).
+- **Write token.** `publish` runs the default branch's `scripts/screenshot-refresh.mjs` with a 1-hour repo token; `POST /github/token` issues it only to this file at `refs/heads/main`. It takes only safely named regular PNG files within caps, checks out only the screenshots folder (symlinks off, no hooks), pushes one commit to the PR's own same-repo branch without force and revokes the token.
+- **Residual.** Anyone with write access can start it for any open same-repo PR; the bot's commit is images only and is reviewed like any other.
+
 ## Which PRs skip the screenshot check (AI-406)
 
 `ui-screenshots` (required) passes without running, naming why, for a docs-only change or one where no changed file can affect the web app: `canAffectWebApp` in `scripts/review-scope.mjs`, called by `platform/actions/ui-screenshots`. Only paths on an explicit can't-affect list skip; unknown paths, unreadable diffs, renames, deletions, a change to the gate itself and pushes to `main` run. No new permission. Residual: [R-AI-406](risks/R-AI-406.md).

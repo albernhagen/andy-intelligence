@@ -1,6 +1,6 @@
 ---
 title: GitHub App setup in UI; CI uses repo tokens, no review-bot App
-status: accepted, amended by 0111, 0169
+status: accepted, amended by 0111, 0169, 0176
 date: 2026-11-03
 amends: 0041
 ---

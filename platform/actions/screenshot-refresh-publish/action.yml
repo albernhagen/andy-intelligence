@@ -1,0 +1,66 @@
+name: Baseline — screenshot refresh, publish
+description: >-
+  Second half of the screenshot refresh (AI-442, ADR-0176; project baseline ADR-0031/ADR-0038).
+  Downloads the images screenshot-refresh-render uploaded, gets a 1-hour repo token from the
+  control plane with the job's Actions OIDC token (ADR-0043), and runs
+  scripts/screenshot-refresh.mjs: only safely named PNG files within the caps are taken, the
+  changed ones are committed to the PR branch with a plain push (refused if the branch moved),
+  and the before-and-after table in the PR description is rewritten. The token is revoked at the
+  end. The job holds a write token: check out the default branch, never the PR, and give it
+  `id-token: write` and `contents: read` only.
+
+inputs:
+  pr:
+    description: The PR's number.
+    required: true
+  rendered-sha:
+    description: The head commit the render job used; a PR that moved since gets nothing pushed.
+    required: true
+  control-plane-url:
+    description: The control plane's public URL (also the OIDC audience).
+    required: true
+  screenshots-directory:
+    description: The stored screenshots' folder in the repo (flat, *.png).
+    default: apps/web/e2e/__screenshots__
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: screenshot-refresh
+        path: ${{ runner.temp }}/screenshot-refresh
+    - name: Repo token from the control plane
+      id: token
+      shell: bash
+      env:
+        CONTROL_PLANE_URL: ${{ inputs.control-plane-url }}
+      run: |
+        oidc=$(curl -sS --fail-with-body -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+          "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$CONTROL_PLANE_URL" | jq -r .value)
+        echo "::add-mask::$oidc"
+        if ! resp=$(curl -sS --fail-with-body -X POST -H "Authorization: Bearer $oidc" "$CONTROL_PLANE_URL/github/token"); then
+          echo "::error title=screenshot-refresh::Control plane refused a repo token: $resp (docs/runbooks/github-app.md)."
+          exit 1
+        fi
+        token=$(jq -r .token <<<"$resp")
+        echo "::add-mask::$token"
+        echo "token=$token" >> "$GITHUB_OUTPUT"
+        echo "actor=$(jq -r .actor <<<"$resp")" >> "$GITHUB_OUTPUT"
+    - name: Commit the images and update the table
+      shell: bash
+      env:
+        GH_TOKEN: ${{ steps.token.outputs.token }}
+        GH_REPO: ${{ github.repository }}
+        ACTOR: ${{ steps.token.outputs.actor }}
+        PR: ${{ inputs.pr }}
+        RENDERED_SHA: ${{ inputs.rendered-sha }}
+        IMAGES_DIR: ${{ runner.temp }}/screenshot-refresh
+        SCREENSHOTS_DIR: ${{ inputs.screenshots-directory }}
+      run: node "$GITHUB_ACTION_PATH/../../../scripts/screenshot-refresh.mjs"
+    - name: Revoke the token
+      if: always() && steps.token.outputs.token != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ steps.token.outputs.token }}
+      run: gh api -X DELETE /installation/token || true

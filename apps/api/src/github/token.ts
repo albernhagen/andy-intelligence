@@ -51,14 +51,20 @@ export interface TokenPolicyEntry {
 }
 
 /**
- * Fixed workflows that may get a repo token (this repo only): the system security review. Agent
- * tasks' publish jobs go through `executorEntry` (ADR-0096).
+ * Fixed workflows that may get a repo token (this repo only): the system security review and the
+ * screenshot refresh (AI-442, ADR-0176), each only from `main`. Agent tasks' publish jobs go
+ * through `executorEntry` (ADR-0096).
  */
 export const TOKEN_POLICY: readonly TokenPolicyEntry[] = [
   {
     repository: "albernhagen/andy-intelligence",
     workflow_ref:
       "albernhagen/andy-intelligence/.github/workflows/system-security-review.yml@refs/heads/main",
+  },
+  {
+    repository: "albernhagen/andy-intelligence",
+    workflow_ref:
+      "albernhagen/andy-intelligence/.github/workflows/screenshot-refresh.yml@refs/heads/main",
   },
 ];
 
