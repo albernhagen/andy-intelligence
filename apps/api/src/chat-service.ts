@@ -140,7 +140,11 @@ export class ChatService {
     step: ChatStep,
   ): Promise<{ on: true } | { on: false; reason: string }> {
     const resolved = chatRouteFor(step, await this.routingOf(projectId));
-    return resolved.kind === "off" ? { on: false, reason: resolved.reason } : { on: true };
+    if (resolved.kind === "off") return { on: false, reason: resolved.reason };
+    if (!(await this.model.available())) {
+      return { on: false, reason: "the Claude API key is not set" };
+    }
+    return { on: true };
   }
 
   async turn(call: ChatTurnCall): Promise<ChatTurnOutcome> {
@@ -213,6 +217,11 @@ export class ChatService {
       }
       const startedAt = sentAt.toISOString();
       if (result.outcome === "error") {
+        if (!result.billed) {
+          // Nothing billed: startedAt stays null, so the reservation is released.
+          sent = false;
+          return this.fail(run, `the chat turn failed: ${result.reason}`);
+        }
         usage = result.usage ? chatRunUsage(result.usage, wallMs) : null;
         return this.fail(run, `the chat turn failed: ${result.reason}`, { startedAt }, usage);
       }

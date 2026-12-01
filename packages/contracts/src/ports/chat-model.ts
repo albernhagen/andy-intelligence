@@ -47,8 +47,9 @@ export type ChatEvent =
  *   `refused` (the provider declined). `usage` is null when the provider reported none.
  * - `off`: no key is configured; nothing was sent.
  * - `error`: refused before sending, or a provider status, timeout or network failure. `usage`
- *   is what was reported before the failure, or null when unknown (the caller keeps the full
- *   reservation then).
+ *   is what was reported before the failure, or null when unknown. `billed` is false only when
+ *   the failure proves nothing was billed (nothing sent, or a provider rejection before any
+ *   output: `chatErrorBilled`); the caller releases the reservation then, else keeps it in full.
  */
 export type ChatTurnResult =
   | {
@@ -58,9 +59,17 @@ export type ChatTurnResult =
       usage: ChatUsage | null;
     }
   | { outcome: "off" }
-  | { outcome: "error"; status: number | null; reason: string; usage: ChatUsage | null };
+  | {
+      outcome: "error";
+      status: number | null;
+      reason: string;
+      usage: ChatUsage | null;
+      billed: boolean;
+    };
 
 export interface ChatModel {
+  /** Whether a key is configured, without calling the provider. Never throws (false on error). */
+  available(): Promise<boolean>;
   /** Runs one turn; `onEvent` is called as text and fetches stream in. Never throws. */
   turn(request: ChatTurnRequest, onEvent: (event: ChatEvent) => void): Promise<ChatTurnResult>;
 }
@@ -82,6 +91,16 @@ export const CHAT_LIMITS = {
   /** Longest a turn may run, fetches included. */
   timeoutMs: 180_000,
 } as const;
+
+/**
+ * Whether a provider status may have been billed. A rejection (4xx) answers before any output and
+ * isn't billed, except 408 and 409, which can follow work. 5xx, or no status (timeout, network),
+ * may have been: keep the full reservation.
+ */
+export function chatErrorBilled(status: number | null): boolean {
+  if (status === null) return true;
+  return !(status >= 400 && status < 500 && status !== 408 && status !== 409);
+}
 
 /** Why `request` is refused before any call, or null. Shared by every adapter and the fake. */
 export function chatRequestRefusal(request: ChatTurnRequest): string | null {
@@ -120,6 +139,8 @@ export function chatRequestRefusal(request: ChatTurnRequest): string | null {
  * `maxFetchTokens` to the context, and the provider re-reads the context once per fetch, so
  * with n fetches: (n + 1) × base + maxFetchTokens × (1 + 2 + … + n). Base is UTF-8 bytes (no
  * tokenizer emits more tokens than bytes) plus a per-message overhead and the tool definition.
+ * Times `CACHE_WRITE_FACTOR`: adapters may cache the prompt, and a cache write bills at up to
+ * 1.25 × the input price, which the spend estimate prices at the plain input rate.
  */
 export function chatInputTokenBound(request: ChatTurnRequest): number {
   const bytes = (s: string) => new TextEncoder().encode(s).length;
@@ -129,5 +150,10 @@ export function chatInputTokenBound(request: ChatTurnRequest): number {
     request.messages.reduce((n, m) => n + bytes(m.content) + 16, 0) +
     toolOverhead;
   const n = request.fetchHosts.length > 0 ? request.maxFetches : 0;
-  return (n + 1) * base + (CHAT_LIMITS.maxFetchTokens * n * (n + 1)) / 2;
+  return Math.ceil(
+    ((n + 1) * base + (CHAT_LIMITS.maxFetchTokens * n * (n + 1)) / 2) * CACHE_WRITE_FACTOR,
+  );
 }
+
+/** Highest cache-write premium over the input price (Anthropic's 5-minute cache write). */
+export const CACHE_WRITE_FACTOR = 1.25;

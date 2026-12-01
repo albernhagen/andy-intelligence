@@ -169,6 +169,32 @@ describe("ChatService", () => {
     expect(entry?.settledMicroUsd).toBe(entry?.reservedMicroUsd);
   });
 
+  it.each([401, 400, 403])(
+    "GivenARejection%i_WhenATurnRuns_ThenTheRunFailsAndTheReservationIsReleased",
+    async (status) => {
+      await claudeApiOn();
+      model.answer = { status };
+      const outcome = await service().turn(call());
+      expect(outcome).toMatchObject({ kind: "failed" });
+      const run = outcome.kind === "failed" ? outcome.run : null;
+      expect(await ledger.get(run!.id)).toMatchObject({ state: "released" });
+    },
+  );
+
+  it("GivenAnUnreadableKey_WhenATurnRuns_ThenTheReservationIsReleased", async () => {
+    await claudeApiOn();
+    vi.spyOn(model, "turn").mockResolvedValue({
+      outcome: "error",
+      status: null,
+      reason: "the key can't be read",
+      usage: null,
+      billed: false,
+    });
+    const outcome = await service().turn(call());
+    const run = outcome.kind === "failed" ? outcome.run : null;
+    expect(await ledger.get(run!.id)).toMatchObject({ state: "released" });
+  });
+
   it("GivenNoPrice_WhenATurnRuns_ThenItFailsBeforeAnyCall", async () => {
     await claudeApiOn();
     const outcome = await service(NO_PRICES).turn(call());
@@ -250,6 +276,11 @@ describe("ChatService", () => {
     expect(await service().status("ai", "brief-chat")).toMatchObject({ on: false });
     await claudeApiOn();
     expect(await service().status("ai", "brief-chat")).toEqual({ on: true });
+    model.enabled = false;
+    expect(await service().status("ai", "brief-chat")).toEqual({
+      on: false,
+      reason: "the Claude API key is not set",
+    });
   });
 });
 

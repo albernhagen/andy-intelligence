@@ -150,7 +150,11 @@ describe("ClaudeChatModel", () => {
       },
       client,
     });
-    expect(await model.turn(request, () => {})).toMatchObject({ outcome: "error", status: null });
+    expect(await model.turn(request, () => {})).toMatchObject({
+      outcome: "error",
+      status: null,
+      billed: false,
+    });
     expect(client).not.toHaveBeenCalled();
   });
 
@@ -177,11 +181,43 @@ describe("ClaudeChatModel", () => {
       status: 529,
       reason: "the Claude API answered 529",
       usage: null,
+      billed: true,
     });
     const all = logs.join("\n");
     expect(all).not.toContain("sk-key");
     expect(all).not.toContain("secret notes");
     expect(all).not.toContain("partial");
+  });
+
+  it("GivenARejectionBeforeAnyOutput_WhenATurnRuns_ThenNotBilled", async () => {
+    const error = new Anthropic.APIError(401, { error: "bad key" }, "unauthorized", undefined);
+    const fake = fakeClient({ error });
+    const model = new ClaudeChatModel({ readKey: async () => "k", client: () => fake.client });
+    expect(await model.turn(request, () => {})).toMatchObject({
+      outcome: "error",
+      status: 401,
+      billed: false,
+    });
+  });
+
+  it("GivenARejectionAfterOutputStarted_WhenATurnRuns_ThenBilled", async () => {
+    const error = new Anthropic.APIError(400, { error: "x" }, "bad", undefined);
+    const fake = fakeClient({ events: [text("partial")], error });
+    const model = new ClaudeChatModel({ readKey: async () => "k", client: () => fake.client });
+    expect(await model.turn(request, () => {})).toMatchObject({ billed: true });
+  });
+
+  const denied = async (): Promise<string | null> => {
+    throw new Error("denied");
+  };
+  it.each<[string, () => Promise<string | null>, boolean]>([
+    ["a key", async () => "k", true],
+    ["a blank key", async () => " ", false],
+    ["no key", async () => null, false],
+    ["an unreadable key", denied, false],
+  ])("GivenAvailableIsAskedWith%s_Then%s", async (_, readKey, expected) => {
+    const model = new ClaudeChatModel({ readKey });
+    expect(await model.available()).toBe(expected);
   });
 
   it("GivenANetworkFailure_WhenATurnRuns_ThenError", async () => {

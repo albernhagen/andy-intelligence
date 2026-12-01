@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import {
   CHAT_LIMITS,
+  chatErrorBilled,
   chatRequestRefusal,
   type ChatEvent,
   type ChatModel,
@@ -62,19 +63,36 @@ export class ClaudeChatModel implements ChatModel {
       ((apiKey) => new Anthropic({ apiKey, maxRetries: 0, timeout: CHAT_LIMITS.timeoutMs }));
   }
 
+  async available(): Promise<boolean> {
+    try {
+      return Boolean((await this.config.readKey())?.trim());
+    } catch (err) {
+      log("ERROR", "Claude API key unreadable", { error: String(err) });
+      return false;
+    }
+  }
+
   async turn(
     request: ChatTurnRequest,
     onEvent: (event: ChatEvent) => void,
   ): Promise<ChatTurnResult> {
     const refused = chatRequestRefusal(request);
-    if (refused) return { outcome: "error", status: null, reason: refused, usage: null };
+    if (refused) {
+      return { outcome: "error", status: null, reason: refused, usage: null, billed: false };
+    }
 
     let apiKey: string | null;
     try {
       apiKey = (await this.config.readKey())?.trim() || null;
     } catch (err) {
       log("ERROR", "Claude API key unreadable", { error: String(err) });
-      return { outcome: "error", status: null, reason: "the key can't be read", usage: null };
+      return {
+        outcome: "error",
+        status: null,
+        reason: "the key can't be read",
+        usage: null,
+        billed: false,
+      };
     }
     if (!apiKey) return { outcome: "off" };
 
@@ -94,6 +112,7 @@ export class ClaudeChatModel implements ChatModel {
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), CHAT_LIMITS.timeoutMs);
     const text: string[] = [];
+    let streamed = false;
     try {
       const stream = this.makeClient(apiKey).messages.stream(
         {
@@ -106,6 +125,7 @@ export class ClaudeChatModel implements ChatModel {
         { signal: abort.signal },
       );
       for await (const event of stream) {
+        streamed = true;
         if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
           text.push(event.delta.text);
           onEvent({ type: "text", text: event.delta.text });
@@ -136,7 +156,9 @@ export class ClaudeChatModel implements ChatModel {
       // Never the error body or message: it may echo the request.
       log("WARNING", "chat turn failed", { model: request.model, status, reason });
       // Usage is unknown once a stream has started: the caller keeps the full reservation.
-      return { outcome: "error", status, reason, usage: null };
+      // A rejection before any streamed output wasn't billed; anything else may have been.
+      const billed = streamed || chatErrorBilled(status);
+      return { outcome: "error", status, reason, usage: null, billed };
     } finally {
       clearTimeout(timer);
     }

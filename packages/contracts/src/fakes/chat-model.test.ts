@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  CACHE_WRITE_FACTOR,
   CHAT_LIMITS,
+  chatErrorBilled,
   chatInputTokenBound,
   chatRequestRefusal,
   type ChatEvent,
@@ -46,6 +48,7 @@ describe("InMemoryChatModel", () => {
   it("GivenNoKey_WhenATurnRuns_ThenOffAndNothingIsSent", async () => {
     const model = new InMemoryChatModel(undefined, false);
     expect(await model.turn(request, () => {})).toEqual({ outcome: "off" });
+    expect(await model.available()).toBe(false);
     expect(model.calls).toHaveLength(0);
   });
 
@@ -55,6 +58,7 @@ describe("InMemoryChatModel", () => {
       outcome: "error",
       status: 529,
       usage: null,
+      billed: true,
     });
   });
 
@@ -130,12 +134,30 @@ describe("chatRequestRefusal", () => {
 describe("chatInputTokenBound", () => {
   it("GivenNoHosts_ThenOneReadOfTheContext", () => {
     const bound = chatInputTokenBound({ ...request, fetchHosts: [], maxFetches: 5 });
-    // system 23 bytes + "Hi" 2 bytes + 16 overhead
-    expect(bound).toBe(41);
+    // (system 23 bytes + "Hi" 2 bytes + 16 overhead) × the cache-write premium
+    expect(bound).toBe(Math.ceil(41 * CACHE_WRITE_FACTOR));
   });
 
   it("GivenFetches_ThenEveryFetchRereadsTheGrowingContext", () => {
     const base = 41 + 2_000;
-    expect(chatInputTokenBound(request)).toBe(3 * base + CHAT_LIMITS.maxFetchTokens * 3);
+    expect(chatInputTokenBound(request)).toBe(
+      Math.ceil((3 * base + CHAT_LIMITS.maxFetchTokens * 3) * CACHE_WRITE_FACTOR),
+    );
+  });
+});
+
+describe("chatErrorBilled", () => {
+  it.each([
+    [null, true],
+    [400, false],
+    [401, false],
+    [403, false],
+    [429, false],
+    [408, true],
+    [409, true],
+    [500, true],
+    [529, true],
+  ])("GivenStatus%s_ThenBilled%s", (status, billed) => {
+    expect(chatErrorBilled(status)).toBe(billed);
   });
 });
