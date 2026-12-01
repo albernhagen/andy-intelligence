@@ -87,6 +87,8 @@ async function main() {
         }
       : undefined;
 
+  // One Secret Manager client for chat turns (AI-423), shared across reads of the key.
+  const chatSecrets = new SecretManagerVersions(projectId);
   const app = createApp({
     projectAccess: ownerOnlyAccess(),
     email,
@@ -114,7 +116,7 @@ async function main() {
     spendLedger: new FirestoreSpendLedger(db),
     // AI-423: the key is read on each turn, so adding it turns chat on without a deploy.
     chatModel: new ClaudeChatModel({
-      readKey: () => new SecretManagerVersions(projectId).latest(CLAUDE_API_KEY_SECRET),
+      readKey: () => chatSecrets.latest(CLAUDE_API_KEY_SECRET),
     }),
     spendNotices: new FirestoreSpendNoticeLedger(db),
     configChanges: new FirestoreConfigChangeStore(db),
