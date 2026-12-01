@@ -330,10 +330,22 @@ describe("draft-brief agent task", () => {
       design: "Plain.",
     };
 
+    // AI-421: a brief chat that drafted it goes too.
+    await brief.recordChatTurn(
+      project.id,
+      {
+        messages: [],
+        spentMicroUsd: 1,
+        startedAt: NOW.toISOString(),
+        updatedAt: NOW.toISOString(),
+      },
+      null,
+    );
     const result = await brief.submit(project.id, answers, OWNER);
 
     expect(result.status).toBe("opened");
     expect(await brief.draft(project.id, OWNER)).toBeNull();
+    expect((await tracker.getProject(project.id))!.briefChat).toBeNull();
     const [proposal] = host.proposals;
     expect(proposal!.proposal.path).toBe(BRIEF_PATH);
     expect(proposal!.proposal.extraFiles).toEqual([
