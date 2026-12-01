@@ -24,5 +24,6 @@ Routing (providers on/off and their quota levels, each tier's routes, each step'
 ## Consequences
 
 - A project can turn on a paid provider global has off. Paid spend is still held by the global and per-project spend caps and the fail-closed spend gate, so the ceiling on money is unchanged.
+- Subscription quota is shared across projects: a project that lowers its reserve or raises its warn, pause or daily task limit can use quota other projects wanted. Accepted: only Andy saves routing, and each save is logged (R-AI-239).
 - A project's routing no longer drifts with global once saved; changing every project means editing each.
 - Stored project configs need no migration: they are read as-is, now without narrowing.
