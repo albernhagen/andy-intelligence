@@ -276,7 +276,7 @@ export const Ticket = z.object({
   needsAttention: z.boolean(),
   /**
    * Why it waits, when a failed agent task flagged it (ADR-0177); null for every other flag and on
-   * older documents. Any write of `needsAttention` without it clears it (`applyTicketChange`).
+   * older documents. A write that changes `needsAttention` without it clears it (`applyTicketChange`).
    */
   needsYouReason: NeedsYouReason.nullable().default(null),
   dorStatus: DorStatus,
