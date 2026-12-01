@@ -146,14 +146,15 @@ describe("epic roll-up (AI-85)", () => {
     const rollup = await readEpicRollup(
       epic,
       tickets,
-      async (p) => {
-        read.push(p);
+      async (p, ids) => {
+        read.push(`${p}: ${[...ids].sort().join(",")}`);
         return costs;
       },
       noTickets,
     );
 
-    expect(read).toEqual(["ai"]);
+    // Cancelled children are not asked for.
+    expect(read).toEqual(["ai: t1,t2"]);
     expect(rollup.progress).toEqual({ done: 1, total: 2 });
     expect(rollup.cost).toEqual({
       paidCostUsd: 0.5,

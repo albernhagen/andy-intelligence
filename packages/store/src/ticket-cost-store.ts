@@ -3,6 +3,7 @@ import {
   CostTotals,
   StoredTicketCost,
   TicketCostBuild,
+  isStaleCost,
   type TicketCostStore,
 } from "@andy/contracts";
 import { zodConverter } from "./index";
@@ -57,7 +58,7 @@ export class FirestoreTicketCostStore implements TicketCostStore {
     const ref = this.costs().doc(costDocId(projectId, ticketId));
     return this.db.runTransaction(async (tx) => {
       const stored = (await tx.get(ref)).data();
-      if (stored && stored.completedRuns > parsed.completedRuns) return false;
+      if (stored && isStaleCost(stored, parsed)) return false;
       tx.set(
         ref,
         StoredTicketCost.parse({

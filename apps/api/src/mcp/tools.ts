@@ -114,7 +114,7 @@ export interface ToolDeps {
   dashboard?: DashboardReader;
   dora?: DoraReader;
   /** Stored cost totals per ticket (AI-455), for roll-ups; the app always passes it. */
-  costs?: Pick<TicketCosts, "forProject">;
+  costs?: Pick<TicketCosts, "forTickets">;
   /** The app's clock (the routes' `now`); absent: the system clock. */
   now?: () => Date;
   /** A project's next actions (AI-445); the app always passes it, unit tests may not. */

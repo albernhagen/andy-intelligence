@@ -4,13 +4,13 @@ From report usage: tokens, quota delta, API-price cost estimate (rates: `package
 
 Totals per ticket and per epic (AI-455), over finished agent tasks:
 
-| Figure       | Meaning                                                                                   |
-| ------------ | ----------------------------------------------------------------------------------------- |
-| Paid         | Money spent: tasks on a pay-per-use provider (`claude-api`, `openrouter`)                 |
-| Subscription | What subscription tasks would have cost at API prices: an estimate, not money spent       |
-| Tokens       | In (input plus cache read and write) and out                                              |
-| Unknown      | Finished tasks with no cost; counted, never added as $0                                   |
-| Partial      | An epic only: the stored totals may miss older tasks (a read limit was reached; ADR-0183) |
+| Figure       | Meaning                                                                                                                                 |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Paid         | Money spent: tasks on a pay-per-use provider (`claude-api`, `openrouter`)                                                               |
+| Subscription | What subscription tasks would have cost at API prices: an estimate, not money spent                                                     |
+| Tokens       | In (input plus cache read and write) and out                                                                                            |
+| Unknown      | Finished tasks with no cost; counted, never added as $0                                                                                 |
+| Partial      | An epic only: some tickets' totals may be missing (more than 50 had no stored record; ADR-0183). It fills in as the panel is read again |
 
 An epic sums its tickets that aren't Cancelled, from totals stored per ticket when an agent task ends (ADR-0183: Stored ticket cost totals), so it has no ticket limit.
 

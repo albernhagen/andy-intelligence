@@ -1,4 +1,4 @@
-import { CostTotals, StoredTicketCost, TicketCostBuild } from "../entities/cost";
+import { CostTotals, StoredTicketCost, TicketCostBuild, isStaleCost } from "../entities/cost";
 import type { TicketCostStore } from "../ports/ticket-costs";
 
 /**
@@ -29,7 +29,7 @@ export class InMemoryTicketCostStore implements TicketCostStore {
       updatedAt: this.now().toISOString(),
     });
     const stored = this.costs.get(key);
-    if (stored && stored.completedRuns > next.completedRuns) return false;
+    if (stored && isStaleCost(stored, next)) return false;
     this.costs.set(key, next);
     return true;
   }

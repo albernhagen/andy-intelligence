@@ -70,6 +70,19 @@ export const StoredTicketCost = CostTotals.extend({
 });
 export type StoredTicketCost = z.infer<typeof StoredTicketCost>;
 
+/**
+ * Whether `next` is older than `stored` and must be dropped (ADR-0183). A ticket's finished
+ * tasks only grow in number, and a finished task's cost only goes from unknown to known, so the
+ * totals that count fewer finished tasks, or as many with more unknown, were read earlier.
+ */
+export function isStaleCost(
+  stored: Pick<CostTotals, "completedRuns" | "unknownRuns">,
+  next: Pick<CostTotals, "completedRuns" | "unknownRuns">,
+): boolean {
+  if (stored.completedRuns !== next.completedRuns) return stored.completedRuns > next.completedRuns;
+  return next.unknownRuns > stored.unknownRuns;
+}
+
 /** Whether a project's stored totals were built from its past tasks, and if that read them all. */
 export const TicketCostBuild = z.object({
   projectId: Id,

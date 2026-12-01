@@ -47,6 +47,16 @@ export function ticketCostStoreContract(
       expect((await store.list("ai", 10))[0]).toMatchObject(totals(3, 1));
     });
 
+    it("GivenStoredTotals_WhenAPutCountsAsManyTasksButMoreUnknown_ThenItIsDropped", async () => {
+      const store = await fresh();
+      await store.put("ai", "t1", { ...totals(2, 1), unknownRuns: 0 });
+      expect(await store.put("ai", "t1", { ...totals(2, 0.5), unknownRuns: 1 })).toBe(false);
+      expect((await store.list("ai", 10))[0]).toMatchObject({ paidCostUsd: 1, unknownRuns: 0 });
+      expect(await store.put("ai", "t1", { ...totals(2, 0.5), unknownRuns: 1 })).toBe(false);
+      await store.put("ai", "t2", { ...totals(2, 0.5), unknownRuns: 1 });
+      expect(await store.put("ai", "t2", { ...totals(2, 1), unknownRuns: 0 })).toBe(true);
+    });
+
     it("GivenRacingPutsForOneTicket_WhenAllSettle_ThenTheOneCountingMostTasksIsStored", async () => {
       const store = await fresh();
       await Promise.all([3, 1, 5, 2, 4].map((n) => store.put("ai", "t1", totals(n))));

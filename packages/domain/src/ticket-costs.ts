@@ -23,6 +23,13 @@ import { costTotals } from "./cost";
 export const MAX_COST_BUILD_RUNS = 5_000;
 /** Records the build writes at once. */
 const BUILD_WRITES_AT_ONCE = 20;
+/** How long an instance waits after a failed build before it tries that project again. */
+export const BUILD_RETRY_MS = 60_000;
+/**
+ * Tickets with no stored record that one roll-up totals from their own tasks, when the stored
+ * totals may be missing some (ADR-0028): one task-list read and one write each.
+ */
+export const MAX_COST_FILLS = 50;
 const EPOCH = "1970-01-01T00:00:00.000Z";
 
 export interface ProjectCosts {
@@ -35,8 +42,11 @@ export interface ProjectCosts {
 /** What a caller with no cost store reads: nothing, and not complete. */
 export const NO_STORED_COSTS: ProjectCosts = { byTicket: new Map(), complete: false };
 
-/** Reads a project's stored totals; REST and MCP pass the same service. */
-export type CostsOfProject = (projectId: string) => Promise<ProjectCosts>;
+/** Reads the stored totals of some of a project's tickets; REST and MCP pass the same service. */
+export type CostsOfTickets = (
+  projectId: string,
+  ticketIds: readonly string[],
+) => Promise<ProjectCosts>;
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
   console.log(JSON.stringify({ severity, message, component: "ticket-costs", ...fields }));
@@ -48,6 +58,11 @@ export class TicketCosts {
     private readonly runs: Pick<RunStore, "listForTicket" | "listEndedBetween">,
     private readonly now: () => Date = () => new Date(),
   ) {}
+
+  /** Builds under way on this instance, by project: readers that arrive meanwhile share one. */
+  private readonly building = new Map<string, Promise<void>>();
+  /** When this instance's last build of a project failed. */
+  private readonly failedAt = new Map<string, number>();
 
   /**
    * Rewrites the ticket's record from all its tasks. Never throws: the task has already ended,
@@ -71,14 +86,58 @@ export class TicketCosts {
   /** The project's stored totals, building them from its past tasks the first time. */
   async forProject(projectId: string): Promise<ProjectCosts> {
     let [costs, build] = await this.read(projectId);
-    if (!build) {
-      await this.build(projectId);
-      [costs, build] = await this.read(projectId);
-    }
+    if (!build && (await this.buildOnce(projectId))) [costs, build] = await this.read(projectId);
     return {
       byTicket: new Map(costs.map((c) => [c.ticketId, c])),
       complete: costs.length < MAX_COSTED_TICKETS && build?.complete === true,
     };
+  }
+
+  /**
+   * The stored totals of `ticketIds`. When the project's totals may be missing some (a read cap
+   * was reached, or the build failed), each asked ticket with no record is totalled from its own
+   * tasks and stored, at most `MAX_COST_FILLS` a call, so an incomplete project still gives exact
+   * figures for what is asked and fills in over time. `complete` is then about these tickets.
+   */
+  async forTickets(projectId: string, ticketIds: readonly string[]): Promise<ProjectCosts> {
+    const all = await this.forProject(projectId);
+    if (all.complete) return all;
+    const missing = [...new Set(ticketIds)].filter((id) => !all.byTicket.has(id));
+    const byTicket = new Map(all.byTicket);
+    let filled = 0;
+    try {
+      for (const ticketId of missing.slice(0, MAX_COST_FILLS)) {
+        const totals = costTotals(await this.runs.listForTicket(projectId, ticketId));
+        // A ticket with no finished task is stored too, so the next read doesn't look again.
+        await this.store.put(projectId, ticketId, totals);
+        byTicket.set(ticketId, totals);
+        filled++;
+      }
+    } catch (err) {
+      log("ERROR", "missing ticket costs not filled; the next read tries again", {
+        projectId,
+        error: String(err),
+      });
+    }
+    return { byTicket, complete: filled === missing.length };
+  }
+
+  /**
+   * Runs the build unless this instance is already running it for the project (the caller then
+   * waits for that one) or it failed here less than `BUILD_RETRY_MS` ago (the caller reads what
+   * is stored). Returns whether a build ran. Each instance may build once: the builds write the
+   * same records.
+   */
+  private async buildOnce(projectId: string): Promise<boolean> {
+    const failed = this.failedAt.get(projectId);
+    if (failed !== undefined && this.now().getTime() - failed < BUILD_RETRY_MS) return false;
+    let running = this.building.get(projectId);
+    if (!running) {
+      running = this.build(projectId).finally(() => this.building.delete(projectId));
+      this.building.set(projectId, running);
+    }
+    await running;
+    return true;
   }
 
   private read(projectId: string) {
@@ -91,8 +150,8 @@ export class TicketCosts {
   /**
    * Totals every ended task of the project, grouped by ticket, and marks the project built.
    * Safe to run twice or beside `record`: a put that counts fewer finished tasks than the stored
-   * record is dropped by the store. A failure is logged and leaves the project unbuilt, so the
-   * next read tries again and this one reports incomplete.
+   * record is dropped by the store. A failure is logged and leaves the project unbuilt: this
+   * read reports incomplete, and a read after `BUILD_RETRY_MS` tries again.
    */
   private async build(projectId: string): Promise<void> {
     try {
@@ -119,6 +178,7 @@ export class TicketCosts {
       }
       const all = complete && byTicket.size <= MAX_COSTED_TICKETS;
       await this.store.markBuilt(projectId, all);
+      this.failedAt.delete(projectId);
       log(all ? "INFO" : "WARNING", "ticket costs built from past agent tasks", {
         projectId,
         tickets: entries.length,
@@ -126,7 +186,8 @@ export class TicketCosts {
         complete: all,
       });
     } catch (err) {
-      log("ERROR", "ticket costs not built; the next read tries again", {
+      this.failedAt.set(projectId, this.now().getTime());
+      log("ERROR", "ticket costs not built; a read in a minute tries again", {
         projectId,
         error: String(err),
       });

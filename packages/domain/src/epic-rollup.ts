@@ -3,7 +3,7 @@ import { unfinishedBlockers } from "./builds";
 import { sumCostTotals, totalCostUsd } from "./cost";
 import { DomainError } from "./errors";
 import { blockerKeys, projectOfKey, ticketsByRef } from "./ticket-edits";
-import type { CostsOfProject, ProjectCosts } from "./ticket-costs";
+import type { CostsOfTickets, ProjectCosts } from "./ticket-costs";
 
 /**
  * An epic's children and roll-up (AI-85, workflow §4.4). Children and progress come from the
@@ -38,7 +38,7 @@ export interface EpicRollup {
   cost: CostTotals & { estimatedCostUsd: number };
   /** Children counted in `cost`: every one that isn't Cancelled. */
   costedChildren: number;
-  /** True when the stored totals may miss tickets or older tasks (a read cap was reached). */
+  /** True when some children's totals may be missing (more than one read fills in at once). */
   partial: boolean;
 }
 
@@ -127,7 +127,7 @@ function blockerProjects(epic: Ticket, children: readonly Ticket[]): string[] {
 export async function readEpicRollup(
   epic: Ticket,
   tickets: readonly Ticket[],
-  costsOf: CostsOfProject,
+  costsOf: CostsOfTickets,
   ticketsOf: TicketsOfProject,
 ): Promise<EpicRollup> {
   if (epic.type !== "epic") {
@@ -136,7 +136,10 @@ export async function readEpicRollup(
   const children = childrenOf(epic, tickets);
   const [others, costs] = await Promise.all([
     Promise.all(blockerProjects(epic, children).map((p) => ticketsOf(p))),
-    costsOf(epic.projectId),
+    costsOf(
+      epic.projectId,
+      children.filter((c) => c.stage !== "cancelled").map((c) => c.id),
+    ),
   ]);
   return epicRollup(epicChildren(epic, [...tickets, ...others.flat()]), costs);
 }

@@ -57,7 +57,7 @@ const epicRoute = createRoute({
 export function registerEpicRoutes(
   app: OpenAPIHono<AuthEnv>,
   tracker: WorkTracker,
-  costs: Pick<TicketCosts, "forProject">,
+  costs: Pick<TicketCosts, "forTickets">,
   /** AI-318: the project's tickets through the snapshot. */
   projectTickets: ProjectTickets = new ProjectTickets(tracker),
 ): void {
@@ -69,7 +69,7 @@ export function registerEpicRoutes(
     const rollup = await readEpicRollup(
       epic,
       tickets,
-      (p) => costs.forProject(p),
+      (p, ids) => costs.forTickets(p, ids),
       (p) => projectTickets.list(p).catch(() => []),
     );
     return c.json(rollup, 200);

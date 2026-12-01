@@ -7,7 +7,13 @@ import {
   type TicketCostStore,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { MAX_COST_BUILD_RUNS, TicketCosts, recordCostsOnRunEnd } from "./ticket-costs";
+import {
+  BUILD_RETRY_MS,
+  MAX_COST_BUILD_RUNS,
+  MAX_COST_FILLS,
+  TicketCosts,
+  recordCostsOnRunEnd,
+} from "./ticket-costs";
 
 const usage = {
   inputTokens: 100,
@@ -17,7 +23,8 @@ const usage = {
   turns: 1,
   wallMs: 1000,
 };
-const now = () => new Date("2026-12-01T12:00:00.000Z");
+let clock = new Date("2026-12-01T12:00:00.000Z");
+const now = () => clock;
 
 async function setup(over: { store?: TicketCostStore; runs?: RunStore } = {}) {
   const raw = over.runs ?? new InMemoryRunStore();
@@ -45,6 +52,7 @@ async function setup(over: { store?: TicketCostStore; runs?: RunStore } = {}) {
 
 describe("ticket costs (AI-455)", () => {
   beforeEach(() => {
+    clock = new Date("2026-12-01T12:00:00.000Z");
     vi.spyOn(console, "log").mockImplementation(() => {});
   });
 
@@ -170,7 +178,7 @@ describe("ticket costs (AI-455)", () => {
     });
   });
 
-  it("GivenTheBuildFails_WhenAProjectIsRead_ThenStoredTotalsComeBackIncompleteAndTheNextReadRetries", async () => {
+  it("GivenTheBuildFails_WhenAProjectIsReadAgain_ThenItWaitsAMinuteBeforeTryingAgain", async () => {
     const { raw, costs, start, end } = await setup();
     await end(await start("t1"), 1, raw);
     const listed = vi
@@ -178,13 +186,96 @@ describe("ticket costs (AI-455)", () => {
       .mockRejectedValueOnce(new Error("unavailable"));
 
     const failed = await costs.forProject("ai");
+    const tooSoon = await costs.forProject("ai");
+    expect(listed).toHaveBeenCalledTimes(1);
+    clock = new Date(clock.getTime() + BUILD_RETRY_MS);
     const retried = await costs.forProject("ai");
 
     expect(failed).toMatchObject({ complete: false });
     expect(failed.byTicket.size).toBe(0);
+    expect(tooSoon).toMatchObject({ complete: false });
     expect(retried.complete).toBe(true);
     expect(retried.byTicket.size).toBe(1);
     expect(listed).toHaveBeenCalledTimes(2);
+  });
+
+  it("GivenSeveralFirstReadsAtOnce_WhenTheProjectIsUnbuilt_ThenOneBuildServesThemAll", async () => {
+    const { raw, costs, start, end } = await setup();
+    await end(await start("t1"), 1, raw);
+    const listed = vi.spyOn(raw, "listEndedBetween");
+
+    const reads = await Promise.all([1, 2, 3, 4].map(() => costs.forProject("ai")));
+
+    expect(listed).toHaveBeenCalledTimes(1);
+    expect(reads.map((r) => r.byTicket.size)).toEqual([1, 1, 1, 1]);
+    expect(reads.every((r) => r.complete)).toBe(true);
+  });
+
+  it("GivenAnIncompleteBuild_WhenTicketsWithNoRecordAreAsked_ThenTheyAreTotalledFromTheirTasksAndStored", async () => {
+    const { raw, store, costs, start, end } = await setup();
+    await end(await start("old"), 4, raw);
+    await end(await start("new"), 1, raw);
+    const all = raw.listEndedBetween.bind(raw);
+    // The capped build sees only the newest task: `old` gets no record.
+    vi.spyOn(raw, "listEndedBetween").mockImplementation(async (...args) => {
+      const read = await all(...args);
+      return { runs: read.runs.filter((r) => r.ticketId === "new"), complete: false };
+    });
+    expect((await costs.forProject("ai")).byTicket.has("old")).toBe(false);
+    const perTicket = vi.spyOn(raw, "listForTicket");
+
+    const asked = await costs.forTickets("ai", ["old", "new", "idle", "old"]);
+    const again = await costs.forTickets("ai", ["old", "new", "idle"]);
+
+    expect(asked.complete).toBe(true);
+    expect(asked.byTicket.get("old")).toMatchObject({ subscriptionCostUsd: 4, completedRuns: 1 });
+    expect(asked.byTicket.get("idle")).toMatchObject({ completedRuns: 0 });
+    expect(again.byTicket.get("old")).toMatchObject({ subscriptionCostUsd: 4 });
+    // `old` and `idle` once each: the second read finds their records.
+    expect(perTicket).toHaveBeenCalledTimes(2);
+    expect((await store.list("ai", 10)).map((c) => c.ticketId).sort()).toEqual([
+      "idle",
+      "new",
+      "old",
+    ]);
+  });
+
+  it("GivenMoreMissingTicketsThanTheFillCap_WhenAsked_ThenOnlyTheCapIsReadAndItSaysIncomplete", async () => {
+    const { raw, store, costs } = await setup();
+    await store.markBuilt("ai", false);
+    const perTicket = vi.spyOn(raw, "listForTicket");
+    const ids = Array.from({ length: MAX_COST_FILLS + 3 }, (_, i) => `t${i}`);
+
+    const first = await costs.forTickets("ai", ids);
+    const second = await costs.forTickets("ai", ids);
+
+    expect(first.complete).toBe(false);
+    expect(first.byTicket.size).toBe(MAX_COST_FILLS);
+    expect(second.complete).toBe(true);
+    expect(perTicket).toHaveBeenCalledTimes(MAX_COST_FILLS + 3);
+  });
+
+  it("GivenACompleteProject_WhenTicketsAreAsked_ThenNoTicketIsReadOnItsOwn", async () => {
+    const { raw, costs, start, end } = await setup();
+    await end(await start("t1"), 1, raw);
+    const perTicket = vi.spyOn(raw, "listForTicket");
+
+    const asked = await costs.forTickets("ai", ["t1", "t2"]);
+
+    expect(asked.complete).toBe(true);
+    expect(asked.byTicket.has("t2")).toBe(false);
+    expect(perTicket).not.toHaveBeenCalled();
+  });
+
+  it("GivenAFillFails_WhenTicketsAreAsked_ThenWhatIsStoredComesBackIncomplete", async () => {
+    const { raw, store, costs } = await setup();
+    await store.markBuilt("ai", false);
+    vi.spyOn(raw, "listForTicket").mockRejectedValue(new Error("unavailable"));
+
+    const asked = await costs.forTickets("ai", ["t1"]);
+
+    expect(asked).toMatchObject({ complete: false });
+    expect(asked.byTicket.size).toBe(0);
   });
 
   it("GivenAsManyStoredRecordsAsTheReadCap_WhenAProjectIsRead_ThenItSaysIncomplete", async () => {

@@ -85,9 +85,9 @@ function EpicTickets({ path }: { path: TicketPath }) {
           <p aria-label="Epic progress" className="text-sm text-muted-foreground tabular-nums">
             {formatEpicRollup(r)}
           </p>
-          {r.partial && r.cost.completedRuns > 0 && (
+          {r.partial && (
             <p className="text-xs text-muted-foreground">
-              Cost may miss older agent tasks: the stored totals reached a read limit.
+              Cost may miss some tickets&apos; agent tasks: it fills in as this panel is read again.
             </p>
           )}
           <ul className="divide-y divide-border rounded-md border border-border text-sm">

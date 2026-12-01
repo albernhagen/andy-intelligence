@@ -132,7 +132,7 @@ export async function statusLineOf<S extends TicketStatus>(
       ? readEpicRollup(
           ticket,
           tickets,
-          (p) => deps.costs?.forProject(p) ?? Promise.resolve(NO_STORED_COSTS),
+          (p, ids) => deps.costs?.forTickets(p, ids) ?? Promise.resolve(NO_STORED_COSTS),
           (p) => listProjectTickets(deps, p).catch(() => []),
         )
       : Promise.resolve(undefined),
