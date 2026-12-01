@@ -417,6 +417,29 @@ describe("ClaudeCliChatModel", () => {
     expect(readdirSync(s.work)).toEqual([]);
   });
 
+  it.each([
+    ["a tool of its own", { tools: ["StructuredOutput", "Bash"], mcp_servers: [] }],
+    ["an MCP server", { tools: [], mcp_servers: [{ name: "x", status: "connected" }] }],
+  ])("GivenTheCliStartsWith%s_ThenTheTurnFailsAndNothingStreams", async (_, init) => {
+    const [, ...rest] = linesFor({ chunks: ["Hi"], usage: null }, false);
+    const s = stub({ lines: [{ type: "system", subtype: "init", ...init }, ...rest] });
+    const events: ChatEvent[] = [];
+    const result = await model(s).turn(request, (e) => events.push(e));
+    expect(result).toMatchObject({
+      outcome: "error",
+      reason: "the Claude CLI started with tools",
+      billed: false,
+    });
+    expect(events).toEqual([]);
+  });
+
+  it("GivenTheCliListsOnlyItsStructuredOutputTool_ThenTheTurnRuns", async () => {
+    const [, ...rest] = linesFor({ chunks: ["Hi"], usage: null }, false);
+    const init = { type: "system", subtype: "init", tools: ["StructuredOutput"], mcp_servers: [] };
+    const result = await model(stub({ lines: [init, ...rest] })).turn(request, () => {});
+    expect(result).toMatchObject({ outcome: "ok", text: "Hi" });
+  });
+
   it("GivenTheCliFloodsItsOutput_ThenTheTurnFails", async () => {
     const s = stub({ flood: 9 * 1024 * 1024 });
     expect(await model(s).turn(request, () => {})).toMatchObject({

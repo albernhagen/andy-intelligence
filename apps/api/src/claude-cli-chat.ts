@@ -44,6 +44,8 @@ export const CHAT_CLI_PROCESSES = 2;
 /** The CLI's output kept for one turn; past it the turn fails (a reply is far smaller). */
 const STDOUT_MAX_BYTES = 8 * 1024 * 1024;
 const STDERR_TAIL_CHARS = 300;
+/** The one tool the CLI may list: its own, for `--json-schema` output. It runs nothing. */
+const STRUCTURED_OUTPUT_TOOL = "StructuredOutput";
 /** The field of the structured output that holds the reply text. */
 const REPLY_FIELD = "reply";
 /** The CLI's own turns: one answer, plus the structured-output call and one retry of it. */
@@ -267,6 +269,7 @@ export class ClaudeCliChatModel implements ChatModel {
       let buffer = "";
       let stderrTail = "";
       let stderrCut = false;
+      let hasTools = false;
       const seen: { result: Json | null } = { result: null };
       const texts: string[] = [];
       const streamed: string[] = [];
@@ -286,6 +289,17 @@ export class ClaudeCliChatModel implements ChatModel {
       };
 
       const onMessage = (message: Json) => {
+        if (message.type === "system" && message.subtype === "init") {
+          // Second check on `--tools ""`: stop a CLI that starts with any tool or MCP server.
+          const tools = Array.isArray(message.tools) ? message.tools : [];
+          const servers = Array.isArray(message.mcp_servers) ? message.mcp_servers : [];
+          if (tools.some((t) => t !== STRUCTURED_OUTPUT_TOOL) || servers.length > 0) {
+            hasTools = true;
+            child.kill("SIGKILL");
+          }
+          return;
+        }
+        if (hasTools) return;
         if (message.type === "result") {
           seen.result = message;
           return;
@@ -369,6 +383,10 @@ export class ClaudeCliChatModel implements ChatModel {
         if (spawnError) {
           warn("the Claude CLI could not start", { error: spawnError.message });
           return resolve(failed("the Claude CLI could not start"));
+        }
+        if (hasTools) {
+          warn("the Claude CLI started with tools");
+          return resolve(failed("the Claude CLI started with tools"));
         }
         if (timedOut) {
           warn("the turn timed out");
