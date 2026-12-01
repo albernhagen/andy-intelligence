@@ -426,7 +426,11 @@ export class RunService {
     // his notes, his answers and feedback, and discovery on the default branch; never the agent's.
     const draft =
       step === "draft-brief"
-        ? briefDraftInput(input, await this.readRepoDoc(projectId, repo, DISCOVERY_PATH))
+        ? briefDraftInput(
+            input,
+            await this.readRepoDoc(projectId, repo, DISCOVERY_PATH),
+            project.briefDraft?.output.questions ?? [],
+          )
         : null;
     if (draft?.feedback && !project.briefDraft) {
       throw new DomainError("not_acceptable", "there is no draft to redraft: draft it first");
@@ -2846,12 +2850,27 @@ export function refinePrompt(ticket: Ticket, repo: string, answered: Question[])
 }
 
 /**
+ * The feedback without the agent's own words (AI-419): the web quotes each answered question as
+ * a `Q:` line, and question text is agent output, so a host in it must not become fetchable.
+ * The stored draft's questions are cut wherever they appear, then any line left starting `Q:`.
+ */
+function andysWords(feedback: string, agentQuestions: readonly string[]): string {
+  let text = feedback;
+  for (const q of agentQuestions) if (q) text = text.split(q).join(" ");
+  return text
+    .split("\n")
+    .filter((line) => !/^\s*Q:/i.test(line))
+    .join("\n");
+}
+
+/**
  * A draft-brief task's checked input (AI-412): the request schema, then the hosts Andy linked:
  * notes first, then his answers and feedback, then discovery (AI-419).
  */
 function briefDraftInput(
   input: { notes?: string; feedback?: string | null },
   discovery: string | null,
+  agentQuestions: readonly string[],
 ): BriefDraftInput {
   const { notes, feedback } = BriefDraftTaskRequest.parse({
     notes: input.notes,
@@ -2860,6 +2879,6 @@ function briefDraftInput(
   return {
     notes,
     feedback: feedback ?? null,
-    fetchHosts: fetchHostsOf(notes, feedback, discovery),
+    fetchHosts: fetchHostsOf(notes, feedback && andysWords(feedback, agentQuestions), discovery),
   };
 }

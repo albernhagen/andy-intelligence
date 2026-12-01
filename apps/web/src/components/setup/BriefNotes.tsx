@@ -52,7 +52,7 @@ export function NotesPage({
     BRIEF_DRAFT_LIMITS.feedback,
   );
   // AI-419: the control plane also adds discovery's links, which this page doesn't read.
-  const hosts = fetchHostsOf(notes, composed);
+  const hosts = fetchHostsOf(notes, ...Object.values(answers), feedback);
   const running = draftRun !== null;
   const canDraft = notes.trim() !== "" && !running && !start.isPending;
   // AI-419: one action. A redraft sends the current notes, plus answers and feedback if any.

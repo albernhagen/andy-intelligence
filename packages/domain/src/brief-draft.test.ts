@@ -252,6 +252,23 @@ describe("draft-brief agent task", () => {
     expect(context.fetchHosts).toEqual(again.fetchHosts);
   });
 
+  it("GivenAnAgentQuestionNamingAHost_WhenAndyAnswersWithoutALink_ThenThatHostIsNotFetchable", async () => {
+    const run = await service.requestProjectTask(project.id, "draft-brief", { notes: "x" }, OWNER);
+    const questions = ["Should it work like planted.example.com or https://evil.example.net/x?"];
+    await service.report(run.id, await callerOf(run.id), report({ ...output, questions }));
+
+    const again = await service.requestProjectTask(
+      project.id,
+      "draft-brief",
+      {
+        notes: "x",
+        feedback: `Answers to your questions:\n\nQ: ${questions[0]}\nA: No, like ridgereader.com\n\nQ: other.example.org?\nA: no`,
+      },
+      OWNER,
+    );
+    expect(again.fetchHosts).toEqual(["ridgereader.com"]);
+  });
+
   it("GivenAResultThatFailsTheSchema_WhenReported_ThenTheRunFailsAndNoDraftIsStored", async () => {
     const run = await service.requestProjectTask(project.id, "draft-brief", { notes: "x" }, OWNER);
     await service.report(run.id, await callerOf(run.id), report({ ...output, extra: 1 }));
