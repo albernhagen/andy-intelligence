@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -70,7 +71,8 @@ interface Stub {
 }
 
 function stub(config: object): Stub {
-  const dir = mkdtempSync(join(tmpdir(), "stub-claude-"));
+  // Resolved: on macOS the temp folder is a symlink, and the stand-in reports its real cwd.
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "stub-claude-")));
   roots.push(dir);
   const bin = join(dir, "claude.mjs");
   writeFileSync(bin, STUB);
