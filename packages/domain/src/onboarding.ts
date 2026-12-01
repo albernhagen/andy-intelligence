@@ -52,6 +52,16 @@ export type OnboardingRepoFacts =
       /** Ruleset `protect-main` is active. */
       ruleset: SettingFact<boolean>;
       environment: SettingFact<{ exists: boolean; mainOnly: boolean }>;
+      /**
+       * Actions settings (AI-446): every action and reusable workflow allowed, and workflows'
+       * default token read-only. Unknown until the App may read them (Administration, ADR-0173).
+       */
+      actions: SettingFact<{ allowed: boolean; readOnly: boolean }>;
+      /**
+       * A review agent finished a review on one of the repo's recent pull requests (AI-446):
+       * proof the reviewer token is set and works. False only means none was seen.
+       */
+      reviewed: SettingFact<boolean>;
     };
 
 export interface OnboardingFacts {
@@ -257,6 +267,37 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
           ),
         ];
 
+  const ACTIONS_LABEL = "All actions and reusable workflows allowed";
+  const actionsChecks: OnboardingCheck[] = !r
+    ? [unknown(ACTIONS_LABEL, why!)]
+    : r.actions.kind === "unknown"
+      ? [unknown(ACTIONS_LABEL, r.actions.error)]
+      : [
+          check(
+            ACTIONS_LABEL,
+            r.actions.value.allowed,
+            "run apply, or set it in Actions → General",
+          ),
+          check(
+            "Workflow permissions: read repository contents",
+            r.actions.value.readOnly,
+            "run apply, or set it in Actions → General",
+          ),
+        ];
+
+  // No review seen is not a "no": the token may be set with no pull request reviewed yet.
+  const REVIEW_LABEL = "A review agent ran on a pull request";
+  const reviewCheck: OnboardingCheck = !r
+    ? unknown(REVIEW_LABEL, why!)
+    : r.reviewed.kind === "unknown"
+      ? unknown(REVIEW_LABEL, r.reviewed.error)
+      : r.reviewed.value
+        ? done(REVIEW_LABEL)
+        : unknown(
+            REVIEW_LABEL,
+            "none seen on the repo's recent pull requests: mark it done once the token is set",
+          );
+
   const refine = f.refine;
   const refineCheck: OnboardingCheck =
     refine.status === "succeeded"
@@ -327,20 +368,20 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
     reusable_workflows: {
       key: "reusable_workflows",
       instruction:
-        "Apply sets this (Actions → General: all actions and reusable workflows allowed, workflows read-only), so once onboard or apply has run, mark it done.",
+        "Apply sets this (Actions → General: all actions and reusable workflows allowed, workflows read-only). The app reads it once the GitHub App has Administration; until then, mark it done after onboard or apply has run.",
       commands: [{ label: "Apply (if it hasn't run)", text: baseline(`apply ${repo}`) }],
       link: link("Open Actions settings", gh("/settings/actions")),
-      how: "hand",
-      checks: [],
+      how: "live",
+      checks: actionsChecks,
     },
     reviewer_token: {
       key: "reviewer_token",
       instruction:
-        "Repo secret CLAUDE_CODE_OAUTH_TOKEN, which the review agents read. Onboard set it; to set it alone, run token: it reads $CLAUDE_CODE_OAUTH_TOKEN or your Keychain, else runs claude setup-token and asks for the token in a hidden prompt. Never paste it into chat.",
+        "Repo secret CLAUDE_CODE_OAUTH_TOKEN, which the review agents read. Onboard set it; to set it alone, run token: it reads $CLAUDE_CODE_OAUTH_TOKEN or your Keychain, else runs claude setup-token and asks for the token in a hidden prompt. Never paste it into chat. The app never reads the secret: it counts the step done once a review agent has run on a pull request, and until then you can mark it done.",
       commands: [{ label: "Set the token secrets", text: baseline(`token ${repo}`) }],
       link: link("Open Actions secrets", gh("/settings/secrets/actions")),
-      how: "hand",
-      checks: [],
+      how: "live",
+      checks: [reviewCheck],
     },
     agent_environment: {
       key: "agent_environment",

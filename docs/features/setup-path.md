@@ -4,7 +4,7 @@ A new project opens on its setup path, `/p/<project>/setup` (AI-373, AI-381): on
 
 - **Repo limits** sit above every step (public, default branch `main`, `pnpm-lock.yaml`, `.nvmrc`, one repo); each failure is named.
 - **Hand steps** show a one-line instruction, each command with the repo filled in and Copy, and the GitHub page. They open in any order.
-- **Status:** Done, Not yet or Can't tell, read live through the App. Where it can't read (Actions settings, secrets) or a read fails: **Mark done**, stored with who and when, shown as "Marked by hand".
+- **Status:** Done, Not yet or Can't tell, read live through the App. Actions settings are read once the App has Administration; the reviewer token counts as set once a review agent has run on a pull request (the secret is never read) (AI-446). Where it can't read or a read fails: **Mark done**, stored with who and when, shown as "Marked by hand".
 - **Add project** shows the repo and App steps first: a project needs its repo, with the App installed, to be created.
 - **GitHub steps before the brief:** the brief is a PR whose checks need the baseline and reviewer token.
 - The app never runs a step or sees a token. A domain test keeps the commands equal to the runbook's.
