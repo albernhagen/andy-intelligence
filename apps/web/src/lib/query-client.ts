@@ -22,7 +22,7 @@ function reportUnlessShown(error: unknown) {
   setTimeout(() => {
     if (typeof document === "undefined") return;
     const message = error instanceof Error ? error.message : String(error);
-    if (message && shownOnScreen(message)) return;
+    if (shownOnScreen([message, errorText(error)])) return;
     toast({ title: "That didn't work", description: errorText(error), tone: "destructive" });
   }, SHOWN_CHECK_MS);
 }
@@ -30,11 +30,15 @@ function reportUnlessShown(error: unknown) {
 /** A toast, or the hidden copy Radix adds for a second while a screen reader announces one. */
 const NOT_THE_SCREEN = `[${TOAST_VIEWPORT_ATTR}], [role="status"][aria-live]`;
 
-/** True when some text on the page, outside the toasts, contains the message. */
-function shownOnScreen(message: string): boolean {
+/**
+ * True when a piece of text on the page, outside the toasts, is exactly one of `lines`. A whole
+ * piece, not a part: "Not found" inside an unrelated sentence is not the failure being shown.
+ */
+function shownOnScreen(lines: string[]): boolean {
+  const wanted = new Set(lines.map((l) => l.trim()).filter(Boolean));
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (!node.textContent?.includes(message)) continue;
+    if (!wanted.has(node.textContent?.trim() ?? "")) continue;
     if (!node.parentElement?.closest(NOT_THE_SCREEN)) return true;
   }
   return false;

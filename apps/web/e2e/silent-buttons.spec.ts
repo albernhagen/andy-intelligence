@@ -62,6 +62,34 @@ async function markButtons(page: Page, shell: boolean): Promise<number> {
   );
 }
 
+/**
+ * Waits until the page has stopped changing by itself (a read landing, a live update), so that
+ * churn isn't taken for the next click's feedback. Gives up after a second.
+ */
+async function quiet(page: Page) {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const started = performance.now();
+        let last = started;
+        const observer = new MutationObserver(() => (last = performance.now()));
+        observer.observe(document.documentElement, {
+          subtree: true,
+          childList: true,
+          attributes: true,
+          characterData: true,
+        });
+        const check = () => {
+          const now = performance.now();
+          if (now - last < 100 && now - started < 1000) return setTimeout(check, 20);
+          observer.disconnect();
+          resolve();
+        };
+        check();
+      }),
+  );
+}
+
 type Press = { state: "gone" } | { state: "changed" | "silent" | "disabled"; name: string };
 
 /**
@@ -79,7 +107,17 @@ async function press(page: Page, index: number): Promise<Press> {
           return resolve({ state: "disabled", name });
         const url = location.href;
         let changed = false;
-        const observer = new MutationObserver(() => (changed = true));
+        // The bar that shows while a write is in flight (WriteProgress) doesn't count: every
+        // write gets it, so with it a button that writes could never fail this check.
+        const isBar = (node: Node) =>
+          node instanceof Element && node.matches('[role="progressbar"][aria-label="Saving"]');
+        const fromBar = (record: MutationRecord) =>
+          isBar(record.target) ||
+          (record.type === "childList" &&
+            [...record.addedNodes, ...record.removedNodes].every(isBar));
+        const observer = new MutationObserver((records) => {
+          if (!records.every(fromBar)) changed = true;
+        });
         // A form the browser refuses to submit shows its own "fill this in" bubble.
         document.addEventListener("invalid", () => (changed = true), { capture: true, once: true });
         observer.observe(document.documentElement, {
@@ -134,6 +172,7 @@ async function silentButtons(page: Page, screen: Screen): Promise<string[]> {
   for (let index = 0; index < total; index++) {
     let result: Press;
     try {
+      await quiet(page);
       result = await press(page, index);
       if (result.state === "gone") {
         // An earlier click changed the screen under it: start clean and try once more.
@@ -188,9 +227,21 @@ test("the silent-button check goes red on a button that does nothing", async ({ 
     loud.textContent = "Says so";
     loud.setAttribute(mark, "9002");
     loud.addEventListener("click", () => (loud.textContent = "Said"));
-    document.querySelector("main")!.append(silent, loud);
+    // A write whose only sign is the shell's in-flight bar, as when a screen shows nothing.
+    const barOnly = document.createElement("button");
+    barOnly.textContent = "Only the bar";
+    barOnly.setAttribute(mark, "9003");
+    barOnly.addEventListener("click", () => {
+      const bar = document.createElement("div");
+      bar.setAttribute("role", "progressbar");
+      bar.setAttribute("aria-label", "Saving");
+      document.querySelector("main")!.before(bar);
+      setTimeout(() => bar.remove(), 50);
+    });
+    document.querySelector("main")!.append(silent, loud, barOnly);
   }, MARK);
 
   expect(await press(page, 9001)).toEqual({ state: "silent", name: "Does nothing" });
+  expect(await press(page, 9003)).toEqual({ state: "silent", name: "Only the bar" });
   expect(await press(page, 9002)).toEqual({ state: "changed", name: "Says so" });
 });

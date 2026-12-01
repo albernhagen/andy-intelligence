@@ -57,6 +57,15 @@ describe("makeQueryClient", () => {
     expect(screen.queryByText("That didn't work")).toBeNull();
   });
 
+  it("GivenUnrelatedTextThatContainsTheMessage_WhenAWriteFails_ThenTheToastStillShows", async () => {
+    render(<p>Not found: nothing matches that filter.</p>);
+    renderWrite({ fn: () => Promise.reject(new Error("Not found")) });
+
+    screen.getByRole("button", { name: "Save" }).click();
+
+    expect(await screen.findByText("That didn't work")).toBeTruthy();
+  });
+
   it("GivenTheSameFailureAlreadyInAToast_WhenTheWriteFailsAgain_ThenASecondToastShows", async () => {
     renderWrite({ fn: () => Promise.reject(new Error("No runner online")) });
 
