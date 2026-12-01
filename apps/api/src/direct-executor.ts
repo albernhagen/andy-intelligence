@@ -354,11 +354,11 @@ export class DirectExecutor {
   }
 
   private async routingOf(projectId: string) {
-    if (!this.routing) return effectiveRouting(DEFAULT_ROUTING, null);
+    if (!this.routing) return effectiveRouting(DEFAULT_ROUTING, null, projectId);
     const [global, project] = await Promise.all([
       this.routing.getGlobal(),
       this.routing.getProject(projectId),
     ]);
-    return effectiveRouting(global, project);
+    return effectiveRouting(global, project, projectId);
   }
 }

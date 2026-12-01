@@ -67,14 +67,15 @@ async function setup(opts: { on?: boolean; key?: boolean; brief?: boolean } = {}
     },
   );
   await t.connections.save({ ...createdApp, connectedAt: "2026-11-03T00:00:00Z" });
-  await t.tracker.createProject({ name: "AI", key: "AI", repos: [REPO] });
+  // Not project AI: its Claude API provider is always on (AI-435), and these tests turn it off.
+  await t.tracker.createProject({ name: "AI", key: "WEB", repos: [REPO] });
   if (opts.brief ?? true) t.host.files.set(BRIEF_PATH, "# Project brief\n\nGoals: log runs.");
   const send = (message?: string) =>
-    t.call("/api/projects/ai/plan/chat", {
+    t.call("/api/projects/web/plan/chat", {
       method: "POST",
       body: JSON.stringify(message === undefined ? {} : { message }),
     });
-  const view = async () => json(await t.call("/api/projects/ai/plan/chat"));
+  const view = async () => json(await t.call("/api/projects/web/plan/chat"));
   return { ...t, model, grants, send, view };
 }
 
@@ -140,7 +141,7 @@ describe("plan chat", () => {
     });
     expect(view.chat.spentMicroUsd).toBeGreaterThan(0);
     // The same proposal the plan routes and the inbox read; its run is a plan-chat run.
-    expect((await json(await s.call("/api/projects/ai/plan"))).plan).toEqual(view.plan);
+    expect((await json(await s.call("/api/projects/web/plan"))).plan).toEqual(view.plan);
     expect(await json(await s.call("/api/project-plans/waiting"))).toHaveLength(1);
     const run = await s.runs.get(view.chat.messages[1].runId);
     expect(run).toMatchObject({ step: "plan-chat", ticketId: null });
@@ -161,7 +162,7 @@ describe("plan chat", () => {
     // History carries no brief: it goes with the newest message only.
     expect(sent.messages[0]!.content).toBe("Plan the milestones from the brief.");
 
-    const decided = await s.call("/api/projects/ai/plan/decision", {
+    const decided = await s.call("/api/projects/web/plan/decision", {
       method: "POST",
       body: JSON.stringify({ decision: "approved" }),
     });
@@ -229,7 +230,7 @@ describe("plan chat", () => {
     const first = (await s.view()).chat;
     expect(first.messages).toEqual([]);
     expect(first.spentMicroUsd).toBeGreaterThan(0);
-    await s.call("/api/projects/ai/plan/chat", { method: "DELETE" });
+    await s.call("/api/projects/web/plan/chat", { method: "DELETE" });
     s.model.answer = { status: 401 };
     expect((await events(await s.send())).at(-1)).toMatchObject({ result: { kind: "failed" } });
     expect((await s.view()).chat).toBeNull();
@@ -251,9 +252,11 @@ describe("plan chat", () => {
       const sending = Promise.resolve(s.send("more")).then(events);
       await vi.waitFor(() => expect(s.model.turn).toHaveBeenCalled());
       if (how === "start over") {
-        expect((await s.call("/api/projects/ai/plan/chat", { method: "DELETE" })).status).toBe(204);
+        expect((await s.call("/api/projects/web/plan/chat", { method: "DELETE" })).status).toBe(
+          204,
+        );
       } else {
-        const rejected = await s.call("/api/projects/ai/plan/decision", {
+        const rejected = await s.call("/api/projects/web/plan/decision", {
           method: "POST",
           body: JSON.stringify({ decision: "rejected", reason: "Too big" }),
         });
@@ -271,9 +274,9 @@ describe("plan chat", () => {
 
   it("GivenAStranger_WhenTheyReadOrSend_Then403", async () => {
     const s = await setup();
-    expect((await s.call("/api/projects/ai/plan/chat", {}, "stranger")).status).toBe(403);
+    expect((await s.call("/api/projects/web/plan/chat", {}, "stranger")).status).toBe(403);
     const sent = await s.call(
-      "/api/projects/ai/plan/chat",
+      "/api/projects/web/plan/chat",
       { method: "POST", body: "{}" },
       "stranger",
     );
@@ -284,7 +287,7 @@ describe("plan chat", () => {
   it("GivenAnUnknownFieldOrALongMessage_WhenSent_Then400", async () => {
     const s = await setup();
     expect((await s.send("x".repeat(8_001))).status).toBe(400);
-    const res = await s.call("/api/projects/ai/plan/chat", {
+    const res = await s.call("/api/projects/web/plan/chat", {
       method: "POST",
       body: JSON.stringify({ message: "hi", plan: {} }),
     });
@@ -295,14 +298,14 @@ describe("plan chat", () => {
     const s = await setup();
     await events(await s.send());
     const call = await mcpCaller(s.app, s.grants, `${PUBLIC_URL}/mcp`);
-    const turn = await call("plan_chat", { project: "ai", message: "Keep it to two" });
+    const turn = await call("plan_chat", { project: "web", message: "Keep it to two" });
     expect(turn.isError).toBe(false);
     expect(turn.data).toMatchObject({ kind: "done", plan: { status: "proposed" } });
-    const read = await call("plan_chat", { project: "AI" });
+    const read = await call("plan_chat", { project: "WEB" });
     expect(read.data).toEqual(await s.view());
     expect(read.data.chat.messages).toHaveLength(4);
-    expect((await call("plan_chat_reset", { project: "ai" })).data).toEqual({ cleared: true });
-    const after = await call("plan_chat", { project: "ai" });
+    expect((await call("plan_chat_reset", { project: "web" })).data).toEqual({ cleared: true });
+    const after = await call("plan_chat", { project: "web" });
     expect(after.data.chat).toBeNull();
     expect(after.data.plan).not.toBeNull();
     const rpc = (name: string, args: object) => ({
@@ -311,8 +314,8 @@ describe("plan chat", () => {
       method: "tools/call",
       params: { name, arguments: args },
     });
-    expect(runsChatTurn(rpc("plan_chat", { project: "ai", message: "hi" }))).toBe(true);
-    expect(runsChatTurn(rpc("plan_chat", { project: "ai" }))).toBe(false);
-    expect(runsChatTurn(rpc("plan_chat_reset", { project: "ai", message: "hi" }))).toBe(false);
+    expect(runsChatTurn(rpc("plan_chat", { project: "web", message: "hi" }))).toBe(true);
+    expect(runsChatTurn(rpc("plan_chat", { project: "web" }))).toBe(false);
+    expect(runsChatTurn(rpc("plan_chat_reset", { project: "web", message: "hi" }))).toBe(false);
   });
 });

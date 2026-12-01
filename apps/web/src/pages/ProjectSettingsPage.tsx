@@ -12,6 +12,7 @@ import { ProjectPlanPanel } from "@/components/ProjectPlan";
 import { EmailNotificationsControl } from "@/components/EmailControls";
 import { SetupChecklist } from "@/components/SetupChecklist";
 import { SpendCaps } from "@/components/spend/SpendCaps";
+import { ProjectRouting } from "@/components/routing/ProjectRouting";
 import { Loading, QueryError } from "@/components/Status";
 import { DefaultWorkerSelect } from "@/components/WorkerControls";
 import { DefaultExecutorSelect } from "@/components/ExecutorControls";
@@ -42,8 +43,9 @@ import {
  * section links on the left, one section beside them, picked by the URL's hash (`#limits`) so a
  * section can be linked. Every control saves on change through PATCH /api/projects/{id}, the
  * same rules MCP's set_* tools use, and confirms at the control. Builds has no MCP setter
- * (ADR-0063); `get_project_settings` reads all of them. Changes lists every change with Revert
- * (M4.12).
+ * (ADR-0063); `get_project_settings` reads all of them. Routing (AI-435) is the exception: its
+ * editor collects changes and saves them together, like Settings → Models. Changes lists every
+ * change with Revert (M4.12).
  */
 
 const SECTIONS = [
@@ -52,6 +54,11 @@ const SECTIONS = [
   { id: "automation", title: "Automation", what: "What runs on its own, and what waits for you." },
   { id: "limits", title: "Limits", what: "How much this project may do at once, ask and spend." },
   { id: "defaults", title: "Defaults", what: "What a ticket gets when it has no pick of its own." },
+  {
+    id: "routing",
+    title: "Routing",
+    what: "Which models this project's steps run on: tiers, step tiers and providers.",
+  },
   { id: "notifications", title: "Notifications", what: "When this project emails you." },
   {
     id: "changes",
@@ -192,6 +199,8 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
           <EnvironmentsPicker project={project} />
         </Rows>
       );
+    case "routing":
+      return <ProjectRouting projectId={project.id} />;
     case "notifications":
       return (
         <Rows label="Notifications">
