@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -89,22 +90,34 @@ function TopLevelBreakdown({ ticket }: { ticket: Ticket }) {
   const breakdown = useEpicBreakdown(path);
   const milestones = useMilestones(ticket.projectId);
   const runs = useRuns(path);
-  if (breakdown.error)
-    return (
+  // AI-438: never render nothing. A missing read shows why, a slow one says it is loading.
+  const failed = [
+    { query: breakdown, what: "the epic's breakdown" },
+    { query: milestones, what: "the milestones" },
+    { query: runs, what: "the epic's agent tasks" },
+  ].find((r) => r.query.error);
+  let body: ReactNode;
+  if (failed) {
+    body = (
       <QueryError
-        error={breakdown.error}
-        what="the epic's breakdown"
-        onRetry={() => void breakdown.refetch()}
+        error={failed.query.error}
+        what={failed.what}
+        onRetry={() => void failed.query.refetch()}
       />
     );
-  if (!breakdown.data || !milestones.data || !runs.data) return null;
-  const current = breakdown.data.breakdown;
-  const drafts = runs.data.filter((r) => r.step === "plan-epic");
-  const drafting = drafts.find((r) => isInFlight(r, new Date()));
-  return (
-    <section aria-label="Breakdown" className="space-y-2 rounded-md border border-border p-3">
-      <h3 className="text-sm font-medium">Breakdown</h3>
-      {current && (current.status === "proposed" || current.status === "approving") ? (
+  } else if (!breakdown.data || !milestones.data || !runs.data) {
+    body = (
+      <p role="status" className="text-sm text-muted-foreground">
+        Loading the breakdown…
+      </p>
+    );
+  } else {
+    const current = breakdown.data.breakdown;
+    const drafts = runs.data.filter((r) => r.step === "plan-epic");
+    const drafting = drafts.find((r) => isInFlight(r, new Date()));
+    const milestone = milestones.data.find((m) => m.id === ticket.milestoneId);
+    body =
+      current && (current.status === "proposed" || current.status === "approving") ? (
         <WaitingBreakdown path={path} breakdown={current} />
       ) : current?.status === "approved" ? (
         <p className="text-sm">
@@ -112,7 +125,7 @@ function TopLevelBreakdown({ ticket }: { ticket: Ticket }) {
           {current.ticketIds.length === 1 ? "ticket" : "tickets"} created in Ideas.
         </p>
       ) : drafting ? (
-        <p className="text-sm">
+        <p role="status" className="text-sm">
           <Link
             to="/p/$projectId/runs/$runId"
             params={{ projectId: ticket.projectId, runId: drafting.id }}
@@ -132,22 +145,36 @@ function TopLevelBreakdown({ ticket }: { ticket: Ticket }) {
           <StartDraft
             path={path}
             blocker={draftBlocker(ticket, milestones.data, drafts)}
+            roadmap={milestone !== undefined && milestone.status !== "approved"}
             again={current?.status === "rejected"}
           />
         </>
-      )}
+      );
+  }
+  return (
+    <section aria-label="Breakdown" className="space-y-2 rounded-md border border-border p-3">
+      <h3 className="text-sm font-medium">Breakdown</h3>
+      {body}
     </section>
   );
 }
 
-/** "Draft tickets": starts a plan-epic agent task, or says why it can't. */
+/**
+ * "Draft tickets": starts a plan-epic agent task, or says why it can't (AI-438: the reason is a
+ * visible notice, not small print). While starting it reads "Starting…" and stays disabled; the
+ * started task goes straight into the runs cache, so the panel swaps the button for its link and a
+ * repeat click can't send a second request. An API refusal shows under the button.
+ */
 function StartDraft({
   path,
   blocker,
+  roadmap,
   again,
 }: {
   path: TicketPath;
   blocker: string | null;
+  /** The epic's milestone isn't approved: link the roadmap, where Andy approves it. */
+  roadmap: boolean;
   again: boolean;
 }) {
   const api = useApi();
@@ -159,8 +186,15 @@ function StartDraft({
           params: { path },
         }),
       ),
-    onSuccess: () => queryClient.invalidateQueries(),
+    onSuccess: async (run) => {
+      queryClient.setQueryData<Run[]>(["runs", path], (old) => [
+        run,
+        ...(old ?? []).filter((r) => r.id !== run.id),
+      ]);
+      await queryClient.invalidateQueries();
+    },
   });
+  const label = again ? "Draft tickets again" : "Draft tickets";
   return (
     <div className="space-y-1">
       <Button
@@ -168,16 +202,39 @@ function StartDraft({
         variant="outline"
         size="sm"
         className="h-11 sm:h-8"
-        disabled={blocker !== null || start.isPending}
+        disabled={blocker !== null || start.isPending || start.isSuccess}
         aria-describedby="draft-tickets-note"
-        onClick={() => start.mutate()}
+        onClick={() => {
+          if (!start.isPending) start.mutate();
+        }}
       >
-        {again ? "Draft tickets again" : "Draft tickets"}
+        {start.isPending ? "Starting…" : label}
       </Button>
-      <p id="draft-tickets-note" className="text-xs text-muted-foreground">
-        {blocker ??
-          `An agent drafts this epic's tickets (up to ${BREAKDOWN_LIMITS.tickets}) for you to approve; uses Claude quota.`}
-      </p>
+      {blocker ? (
+        <p
+          id="draft-tickets-note"
+          role="status"
+          className="rounded-md border border-border bg-muted px-2 py-1 text-sm"
+        >
+          Can't draft yet: {blocker}
+          {roadmap && (
+            <>
+              {" "}
+              <Link
+                to="/p/$projectId/roadmap"
+                params={{ projectId: path.projectId }}
+                className="underline underline-offset-2"
+              >
+                Open the roadmap
+              </Link>
+            </>
+          )}
+        </p>
+      ) : (
+        <p id="draft-tickets-note" className="text-xs text-muted-foreground">
+          {`An agent drafts this epic's tickets (up to ${BREAKDOWN_LIMITS.tickets}) for you to approve; uses Claude quota.`}
+        </p>
+      )}
       {start.error && <QueryError error={start.error} />}
     </div>
   );
