@@ -311,6 +311,23 @@ describe("RoutingSettings revert and global log (AI-275)", () => {
     expect((await store.getProject("web"))?.providers["claude-sub"].warnPct).toBe(60);
   });
 
+  it("GivenAProjectAIChangeWhoseBeforeValuesTurnClaudeApiOff_WhenReverted_ThenRefusedAndTheConfigStands", async () => {
+    // A config stored before the always-on rule (written past the save check).
+    const { settings, changes, store } = await setup();
+    const off = fields();
+    off.providers["claude-api"].enabled = false;
+    const stored = await store.put({ scope: "project", projectId: "ai", ...off }, null);
+    const on = fields();
+    on.providers["claude-api"].enabled = true;
+    await settings.putProject("ai", on, stored.updatedAt, OWNER);
+    const [change] = await changes.listForProject("ai");
+    await expect(settings.revert(change!.id, OWNER)).rejects.toMatchObject({
+      code: "invalid_field",
+      details: ["provider claude-api stays on for this project"],
+    });
+    expect((await store.getProject("ai"))?.providers["claude-api"].enabled).toBe(true);
+  });
+
   it("GivenMarkingFailedOnce_WhenTheRevertIsRetried_ThenTheMarkCompletesWithoutSavingAgain", async () => {
     const { settings, store, changes } = await setup();
     await settings.putGlobal(cheaperRefine(), null, OWNER);

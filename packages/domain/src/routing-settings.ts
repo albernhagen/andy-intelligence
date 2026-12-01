@@ -299,7 +299,8 @@ export class RoutingSettings {
    * (`routeProblem`, and for a project its always-on providers), stored against the current version
    * and logged as a new change; then the original is marked `reverted`. Refused when a later
    * change touched the same parts, when the stored config no longer holds the change's values,
-   * and for a project's first save (there is no config to go back to).
+   * and for a project's first save (there is no config to go back to), and when the before values
+   * turn off a provider the project must keep on (the save refuses it).
    */
   async revert(
     changeId: string,
