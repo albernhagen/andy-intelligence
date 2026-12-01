@@ -1,6 +1,7 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { ClaudeCodeActionsExecutor } from "@andy/github";
 import {
+  MilestoneInterviewAccepts,
   MilestoneInterviews,
   MilestoneService,
   BuildDispatcher,
@@ -625,6 +626,7 @@ export function createServices(raw: AppDeps): Services {
         deps.tracker,
         milestoneService,
         new MilestoneInterviews(deps.tracker, now),
+        new MilestoneInterviewAccepts(deps.tracker, service, milestoneService, now),
         brief,
         chat,
         now,

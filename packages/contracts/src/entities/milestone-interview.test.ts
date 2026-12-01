@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BREAKDOWN_LIMITS } from "./epic-breakdown";
+import { MILESTONE_SPEC_MAX, Milestone } from "./milestone";
 import {
   MILESTONE_INTERVIEW_LIMITS,
   MilestoneInterview,
@@ -8,6 +9,9 @@ import {
   MilestoneInterviewTurnRequest,
   milestoneInterviewProposalJsonSchema,
   milestoneInterviewStoryCount,
+  milestoneInterviewTicketCount,
+  MilestoneInterviewAccept,
+  MilestoneInterviewAcceptResult,
 } from "./milestone-interview";
 
 /** AI-434: the milestone interview's schemas. */
@@ -84,6 +88,36 @@ describe("milestone interview schemas", () => {
     expect(MILESTONE_INTERVIEW_LIMITS.stories).toBeLessThanOrEqual(BREAKDOWN_LIMITS.tickets);
   });
 
+  it("GivenAnAccept_ThenItHoldsAtMostEveryTicketOfOneProposal_AndTheStoredInterviewDefaultsToNone", () => {
+    const accept = {
+      by: "user:u1",
+      startedAt: "2026-12-01T10:00:00.000Z",
+      leaseUntil: null,
+      ticketIds: [],
+    };
+    expect(MilestoneInterviewAccept.parse(accept).ticketIds).toEqual([]);
+    const most = MILESTONE_INTERVIEW_LIMITS.epics * (MILESTONE_INTERVIEW_LIMITS.stories + 1);
+    const ids = Array.from({ length: most + 1 }, (_, i) => `t${i}`);
+    expect(MilestoneInterviewAccept.safeParse({ ...accept, ticketIds: ids }).success).toBe(false);
+    expect(MilestoneInterviewAccept.safeParse({ ...accept, by: "nobody" }).success).toBe(false);
+    expect(milestoneInterviewTicketCount(MilestoneInterviewProposal.parse(proposal))).toBe(3);
+    expect(
+      MilestoneInterviewAcceptResult.parse({
+        epics: [{ id: "e", key: "OPS-1", title: "Epic", stories: [] }],
+      }).epics,
+    ).toHaveLength(1);
+  });
+
+  it("GivenTheMilestoneSpecCap_ThenItEqualsTheInterviews_AndAMilestoneMayHoldASpec", () => {
+    expect(MILESTONE_SPEC_MAX).toBe(MILESTONE_INTERVIEW_LIMITS.spec);
+    const at = "2026-12-01T10:00:00.000Z";
+    const m = { id: "m1", projectId: "ops", name: "M1", outcome: "Done.", order: 0 };
+    expect(Milestone.parse({ ...m, createdAt: at, updatedAt: at }).spec).toBeUndefined();
+    expect(Milestone.parse({ ...m, spec: " # Spec ", createdAt: at, updatedAt: at }).spec).toBe(
+      "# Spec",
+    );
+  });
+
   it("GivenAMessage_ThenItIsTrimmed_AndAnEmptyOrLongOneIsRefused", () => {
     expect(MilestoneInterviewTurnRequest.parse({ message: "  Monday " }).message).toBe("Monday");
     expect(MilestoneInterviewTurnRequest.safeParse({ message: " " }).success).toBe(false);
@@ -100,6 +134,7 @@ describe("milestone interview schemas", () => {
       updatedAt: "2026-12-01T10:00:00.000Z",
     };
     expect(MilestoneInterview.parse({ milestoneId: "m1", chat }).draft).toBeNull();
+    expect(MilestoneInterview.parse({ milestoneId: "m1", chat }).accept).toBeNull();
     expect(MilestoneInterview.safeParse({ milestoneId: "a/b", chat }).success).toBe(false);
   });
 

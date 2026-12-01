@@ -1,6 +1,7 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import {
   MilestoneId,
+  MilestoneInterviewAcceptResult,
   MilestoneInterviewTurnRequest,
   MilestoneInterviewView,
 } from "@andy/contracts";
@@ -11,8 +12,9 @@ import type { RouteModule } from "./services";
 
 /**
  * The milestone interview's routes (AI-434, ADR-0181), under /api: read the interview, send a
- * message (the reply streams as server-sent events), start over. Owner only. MCP
- * `milestone_interview` reaches the same service.
+ * message (the reply streams as server-sent events), start over, and accept the proposal
+ * (AI-452: its epics and stories are created, once). Owner only. MCP `milestone_interview`,
+ * `milestone_interview_reset` and `milestone_interview_accept` reach the same service.
  */
 
 const ErrorBody = z.object({ error: z.string(), details: z.array(z.string()).optional() });
@@ -68,13 +70,32 @@ const routes = {
       ),
     },
   }),
+  accept: createRoute({
+    ...secured,
+    method: "post",
+    path: `${path}/accept`,
+    request: { params: Params },
+    responses: {
+      200: json(
+        MilestoneInterviewAcceptResult,
+        "The epics now on the milestone, each with its stories; the interview is gone",
+      ),
+      403: json(ErrorBody, "Only the owner"),
+      404: json(ErrorBody, "No such project or milestone"),
+      409: json(
+        ErrorBody,
+        "Nothing to accept, the milestone isn't approved, the proposal fails a ticket check or a cap, or an accept is running: nothing was created by this call and the draft is kept",
+      ),
+    },
+  }),
   clear: createRoute({
     ...secured,
     method: "delete",
     path,
     request: { params: Params },
     responses: {
-      204: { description: "The interview and its proposal are gone; nothing was created" },
+      204: { description: "The interview and its proposal are gone" },
+      409: json(ErrorBody, "An accept is running: try again in a few minutes"),
       403: json(ErrorBody, "Only the owner"),
       404: json(ErrorBody, "No such project or milestone"),
     },
@@ -88,6 +109,10 @@ export function registerMilestoneInterviewRoutes(
   app.openapi(routes.view, async (c) => {
     const { projectId, milestoneId } = c.req.valid("param");
     return c.json(await interview.view(projectId, milestoneId, actorOf(c.get("identity"))), 200);
+  });
+  app.openapi(routes.accept, async (c) => {
+    const { projectId, milestoneId } = c.req.valid("param");
+    return c.json(await interview.accept(projectId, milestoneId, actorOf(c.get("identity"))), 200);
   });
   app.openapi(routes.clear, async (c) => {
     const { projectId, milestoneId } = c.req.valid("param");

@@ -61,6 +61,10 @@ const RoadmapMilestone = z.object({
   counts: epicFields.counts,
   epicKeys: z.array(z.string()),
   case: MilestoneCase.nullable().describe("Why it is worth building (ADR-0149); null: none yet"),
+  spec: z
+    .string()
+    .nullable()
+    .describe("Its spec from an accepted interview (AI-452): untrusted model text; null: none"),
   effort: z
     .object({
       tickets: Count,

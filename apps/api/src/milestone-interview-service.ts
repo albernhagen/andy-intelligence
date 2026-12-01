@@ -1,10 +1,12 @@
 import {
   MILESTONE_INTERVIEW_LIMITS,
   WorkTrackerError,
+  milestoneInterviewTicketCount,
   notFound,
   type ChatEvent,
   type EventActor,
   type Milestone,
+  type MilestoneInterviewAcceptResult,
   type MilestoneInterviewDraft,
   type MilestoneInterviewProposal,
   type MilestoneInterviewTurnResult,
@@ -22,6 +24,7 @@ import {
   milestoneInterviewTurnRefusal,
   requireCan,
   type BriefService,
+  type MilestoneInterviewAccepts,
   type MilestoneInterviews,
   type MilestoneService,
 } from "@andy/domain";
@@ -33,7 +36,8 @@ import { storedChatTurn } from "./stored-chat";
  * through the chat gateway (`ChatService`: run, spend reservation, settle) over the brief on the
  * default branch, the milestone and its neighbours, then the conversation and the proposal Claude
  * handed back (the spec so far, open questions, epics and their stories) are stored on the
- * project as a draft. Nothing is created here (accepting is AI-452). Owner only. Nothing is
+ * project as a draft. Nothing is created until Andy accepts (`accept`, AI-452, ADR-0182: the epics
+ * and stories, once). Owner only. Nothing is
  * fetched: the control plane reads the context and sends it as untrusted data.
  *
  * Caps (ADR-0028): `MILESTONE_INTERVIEW_LIMITS` per interview (messages, characters, spend), the
@@ -47,6 +51,7 @@ export class MilestoneInterviewService {
     private readonly tracker: Pick<WorkTracker, "getProject" | "listTickets">,
     private readonly milestones: Pick<MilestoneService, "list">,
     private readonly interviews: Pick<MilestoneInterviews, "recordTurn" | "clear">,
+    private readonly accepts: Pick<MilestoneInterviewAccepts, "accept">,
     private readonly brief: Pick<BriefService, "merged">,
     /** Null: no spend ledger or chat model in this deployment; chat is off. */
     private readonly chat: ChatService | null,
@@ -65,7 +70,20 @@ export class MilestoneInterviewService {
       : { on: false as const, reason: OFF_NO_GATEWAY };
     const stored = project.milestoneInterview;
     if (!stored || stored.milestoneId === milestoneId) {
-      return { status, chat: stored?.chat ?? null, draft: stored?.draft ?? null, busyWith: null };
+      const lease = stored?.accept?.leaseUntil;
+      return {
+        status,
+        chat: stored?.chat ?? null,
+        draft: stored?.draft ?? null,
+        busyWith: null,
+        accepting: stored?.accept
+          ? {
+              created: stored.accept.ticketIds.length,
+              total: stored.draft ? milestoneInterviewTicketCount(stored.draft.proposal) : 0,
+              running: !!lease && Date.parse(lease) > this.now().getTime(),
+            }
+          : null,
+      };
     }
     const other = all.find((m) => m.id === stored.milestoneId);
     return {
@@ -73,6 +91,7 @@ export class MilestoneInterviewService {
       chat: null,
       draft: null,
       busyWith: { milestoneId: stored.milestoneId, name: other?.name ?? "another milestone" },
+      accepting: null,
     };
   }
 
@@ -168,7 +187,21 @@ export class MilestoneInterviewService {
     };
   }
 
-  /** Starts over: the conversation and its proposal go; nothing was created. */
+  /**
+   * Andy accepts the proposal (AI-452): its epics are created on the milestone and each epic's
+   * stories under it, once, then the interview is removed. Refused with the reason, nothing
+   * created and the draft kept, when it can't be. No model call: it costs nothing.
+   */
+  async accept(
+    projectId: string,
+    milestoneId: string,
+    actor: EventActor,
+  ): Promise<MilestoneInterviewAcceptResult> {
+    await this.own(projectId, milestoneId, actor);
+    return this.accepts.accept(projectId, milestoneId, actor);
+  }
+
+  /** Starts over: the conversation and its proposal go; tickets an accept already created stay. */
   async clear(projectId: string, milestoneId: string, actor: EventActor): Promise<void> {
     await this.own(projectId, milestoneId, actor);
     await this.interviews.clear(projectId, milestoneId, actor);
@@ -183,6 +216,12 @@ export class MilestoneInterviewService {
       throw new DomainError(
         "not_acceptable",
         `an interview for ${name} is under way: finish it or start it over first (one at a time)`,
+      );
+    }
+    if (stored?.accept) {
+      throw new DomainError(
+        "not_acceptable",
+        "this proposal is being accepted: accept it again to finish, or start over",
       );
     }
     const refused = milestoneInterviewTurnRefusal(stored?.chat ?? null, message);
