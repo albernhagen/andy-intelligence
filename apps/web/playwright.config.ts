@@ -21,7 +21,7 @@ export default defineConfig({
   ignoreSnapshots: process.env.SCREENSHOT_COMPARE !== "1",
   timeout: 30_000,
   // Cap the whole run (ADR-0028): a hung browser can't hold a CI runner.
-  globalTimeout: 5 * 60_000,
+  globalTimeout: 8 * 60_000,
   reporter: CI
     ? [["list"], ["html", { open: "never", outputFolder: "playwright-report" }]]
     : "list",

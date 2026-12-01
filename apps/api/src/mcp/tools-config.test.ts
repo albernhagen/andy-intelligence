@@ -29,6 +29,7 @@ async function setup() {
   const tracker = new InMemoryWorkTracker();
   const findings = new InMemoryReviewFindingSource();
   const grants = new InMemoryOAuthGrantStore();
+  const runs = new InMemoryRunStore();
   const app = createApp({
     projectAccess: ownerOnlyAccess(),
     verifier,
@@ -36,7 +37,7 @@ async function setup() {
     version: "test",
     webConfig: { firebaseApiKey: "k", firebaseAuthDomain: "d", projectId: "p" },
     tracker,
-    runs: new InMemoryRunStore(),
+    runs,
     mcp: { publicUrl: PUBLIC_URL, grants, clients: new ClientMetadataResolver() },
     configChanges: new InMemoryConfigChangeStore(),
     reviewFindings: findings,
@@ -68,7 +69,7 @@ async function setup() {
     return { isError: result.isError === true, text, data: result.structuredContent as any };
   };
   await tracker.createProject({ name: "Andy Intelligence", key: "AI" });
-  return { call, findings };
+  return { call, findings, tracker, runs };
 }
 
 const finding = (pullNumber: number): ReviewFinding =>
@@ -120,5 +121,39 @@ describe("config change tools", () => {
     const rejected = await ctx.call("reject_config_change", { id: data.created[0] });
 
     expect(rejected.data).toMatchObject({ status: "rejected", decidedBy: "user:andy" });
+  });
+
+  it("GivenThreeFailedAgentTasks_WhenSweptAndListed_ThenTheProposalIsMarkedAsFromAgentTasks", async () => {
+    const ctx = await setup();
+    for (let i = 0; i < 3; i++) {
+      const ticket = await ctx.tracker.createTicket("ai", { title: `t${i}` }, "andy");
+      const run = await ctx.runs.create({
+        projectId: "ai",
+        ticketId: ticket.id,
+        step: "build",
+        route: { harness: "claude-code", provider: "claude-sub", model: "sonnet" },
+        tier: null,
+      });
+      await ctx.runs.update(
+        run.id,
+        { status: "failed", endedAt: new Date().toISOString(), error: "timed out" },
+        ["queued"],
+      );
+    }
+
+    const sweep = await ctx.call("sweep_config_proposals", { project: "ai" });
+    const listed = await ctx.call("list_config_changes", { project: "AI" });
+
+    expect(sweep.data).toMatchObject({ tasksRead: 3, findingsRead: 0 });
+    expect(sweep.data.created).toHaveLength(1);
+    expect(listed.data.changes).toHaveLength(1);
+    expect(listed.data.changes[0]).toMatchObject({ status: "pending", appliedAt: null });
+    expect(listed.data.changes[0].diff).toMatchObject({
+      source: "agent_tasks",
+      kind: "build-timed-out",
+    });
+    expect(
+      listed.data.changes[0].diff.tasks.map((t: { ticketKey: string }) => t.ticketKey),
+    ).toEqual(expect.arrayContaining(["AI-1", "AI-2", "AI-3"]));
   });
 });

@@ -1,0 +1,9 @@
+# No silent buttons
+
+Every click in the web app shows something (AI-449). Three parts:
+
+- **A write in flight:** a thin bar along the top of the window until it settles.
+- **A write that fails:** the screen's own error line, as before; when the screen shows none, a red toast, "That didn't work", with the API's message.
+- **A check on every PR:** the `ui-screenshots` job clicks every enabled button on every screen (desktop width, writes refused) and fails, naming the button, when a click changes nothing on the page. It covers buttons visible when the screen opens, not ones inside a closed menu or dialog.
+
+**How to use:** nothing to turn on. When the check names a button, make its click show something (a state, a line of text, a toast). If doing nothing is right (a drag handle), add it to `ALLOWED` in [`apps/web/e2e/silent-buttons.spec.ts`](../../apps/web/e2e/silent-buttons.spec.ts) with the reason. New code gets the failed-write toast by using `makeQueryClient` (`apps/web/src/lib/query-client.ts`), which the app already does. No MCP side: this is about the web's own controls.

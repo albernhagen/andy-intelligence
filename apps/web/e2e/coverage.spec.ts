@@ -1,9 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
-import { expectShellLoaded } from "./shell";
-import { mockDashboards, waitForStableCharts } from "./dashboard-fixtures";
-import { mockBriefStep } from "./setup-fixtures";
-import { mockReleases } from "./release-fixtures";
-import { SCREENS, type Screen } from "./screens";
+import { expect, test } from "@playwright/test";
+import { openScreen } from "./open-screen";
+import { SCREENS } from "./screens";
 import { expectPageFits, expectTouchTargets } from "./phone";
 
 /**
@@ -12,36 +9,8 @@ import { expectPageFits, expectTouchTargets } from "./phone";
  * Andy sees; the other specs keep the full-page and state-specific images.
  */
 
-/** The seed's clock (e2e/fake-api.ts), so relative times never change. */
-const SEED_NOW = new Date("2026-11-04T15:00:00.000Z");
 const PHONE = { width: 390, height: 844 };
-
-/** Screens that need more than a URL to open. */
-const OPEN: Record<string, (page: Page) => Promise<void>> = {
-  // The dashboard reads use the server's real clock; serve the fixed ones.
-  "all-dashboards": mockDashboards,
-  dashboards: mockDashboards,
-  // AI-373: the fake API has no GitHub, so the brief's state is served.
-  setup: mockBriefStep,
-  // AI-189: M6.10: the fake API has no GitHub, so releases are served.
-  releases: mockReleases,
-};
-
-async function open(page: Page, screen: Screen) {
-  await page.clock.setFixedTime(SEED_NOW);
-  await OPEN[screen.name]?.(page);
-  await page.goto(screen.url);
-  if (screen.name === "agent-task") {
-    // The run's id is random, so open it from its ticket's panel.
-    await page.getByRole("link", { name: "Agent task · refine" }).click();
-    await expect(page.getByRole("heading", { name: "Agent task · Refine" })).toBeVisible();
-  }
-  if (screen.name === "releases")
-    await page.getByRole("button", { name: /control-plane-00043/ }).click();
-  await expect(page.getByText(screen.ready).first()).toBeVisible();
-  await expectShellLoaded(page);
-  if (screen.name.endsWith("dashboards")) await waitForStableCharts(page);
-}
+const open = openScreen;
 
 for (const screen of SCREENS) {
   test(`screen ${screen.route} at desktop`, async ({ page }) => {
