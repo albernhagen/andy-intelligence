@@ -153,6 +153,10 @@ const NO_CREDENTIAL = (routes: Route[]) =>
     ? "the Claude API key is not set"
     : "the Claude subscription token is not set";
 
+/** The subscription route passed the turn on; `after` is its failed run, when it made one. */
+type FallBack = { kind: "fall_back"; after: string | null };
+const FALL_BACK: FallBack = { kind: "fall_back", after: null };
+
 export class ChatService {
   constructor(
     private readonly runs: RunStore,
@@ -202,14 +206,16 @@ export class ChatService {
     const sub = routes.find(isSubscriptionChat) ?? null;
     if (sub) {
       const outcome = await this.subscriptionTurn(call, request, sub, tier, paid !== null);
-      if (outcome) return outcome;
+      if (outcome.kind !== "fall_back") return outcome;
+      if (!paid) return { kind: "off", reason: NO_CREDENTIAL(routes) };
+      return this.paidTurn(call, request, paid, tier, outcome.after);
     }
     if (!paid) return { kind: "off", reason: NO_CREDENTIAL(routes) };
     return this.paidTurn(call, request, paid, tier);
   }
 
   /**
-   * The turn on the subscription route, or null when the Claude API route should run it instead
+   * The turn on the subscription route, or `fall_back` when the Claude API route should run it instead
    * (`canFallBack` and: no subscription model or token, the turn names hosts, or it failed before
    * any reply text streamed). Nothing is reserved or charged; the run's cost is an estimate at
    * the Claude API's list prices.
@@ -220,12 +226,12 @@ export class ChatService {
     route: Route,
     tier: TierKey,
     canFallBack: boolean,
-  ): Promise<ChatTurnOutcome | null> {
+  ): Promise<ChatTurnOutcome | FallBack> {
     const model = this.subscription;
     // Web pages are the Claude API's (fetched by Anthropic, ADR-0171): the subscription has none.
-    if (canFallBack && call.fetchHosts.length > 0) return null;
+    if (canFallBack && call.fetchHosts.length > 0) return FALL_BACK;
     if (!model || !(await model.available())) {
-      return canFallBack ? null : { kind: "off", reason: NO_CREDENTIAL([route]) };
+      return canFallBack ? FALL_BACK : { kind: "off", reason: NO_CREDENTIAL([route]) };
     }
     const run = await this.startRun(call, route, tier);
     let streamed = false;
@@ -254,7 +260,9 @@ export class ChatService {
           `the subscription chat turn failed: ${why}${fallBack ? "; the Claude API ran it instead" : ""}`,
           { startedAt: sentAt.toISOString() },
         );
-        return fallBack ? null : { kind: "failed", run: failed, reason: why, spentMicroUsd: 0 };
+        return fallBack
+          ? { kind: "fall_back", after: run.id }
+          : { kind: "failed", run: failed, reason: why, spentMicroUsd: 0 };
       }
       const usage = result.usage ? chatRunUsage(result.usage, wallMs) : null;
       const list = CLAUDE_API_PRICES[route.model];
@@ -292,7 +300,7 @@ export class ChatService {
       const reason = `the chat turn broke: ${err instanceof Error ? err.message : String(err)}`;
       const failed = await this.endFailed(run, reason);
       return canFallBack && !streamed
-        ? null
+        ? { kind: "fall_back", after: run.id }
         : { kind: "failed", run: failed, reason, spentMicroUsd: 0 };
     }
   }
@@ -301,7 +309,16 @@ export class ChatService {
    * Creates the turn's run, then checks again now it exists: of two that raced past the first
    * check, only the oldest keeps going; the newer fails before any reservation (ADR-0028).
    */
-  private async startRun(call: ChatTurnCall, route: Route, tier: TierKey): Promise<Run> {
+  private async startRun(
+    call: ChatTurnCall,
+    route: Route,
+    tier: TierKey,
+    /**
+     * The subscription run this turn falls back from: it has ended, so it never counts as ahead,
+     * even when its failed status could not be written (it would block its own fallback).
+     */
+    after: string | null = null,
+  ): Promise<Run> {
     const run = await this.runs.create({
       projectId: call.projectId,
       ticketId: null,
@@ -317,7 +334,7 @@ export class ChatService {
       retryOf: null,
     });
     const ahead = (await this.chatRunsInFlight(call.projectId))
-      .filter((r) => r.id !== run.id)
+      .filter((r) => r.id !== run.id && r.id !== after)
       .filter((r) => {
         const [mine, theirs] = [run.createdAt ?? "", r.createdAt ?? ""];
         return theirs < mine || (theirs === mine && r.id < run.id);
@@ -335,8 +352,9 @@ export class ChatService {
     request: ChatTurnRequest,
     route: Route,
     tier: TierKey,
+    after: string | null = null,
   ): Promise<ChatTurnOutcome> {
-    const run = await this.startRun(call, route, tier);
+    const run = await this.startRun(call, route, tier, after);
 
     let budget: number;
     let reserved: number;

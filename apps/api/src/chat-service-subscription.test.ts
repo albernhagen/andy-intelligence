@@ -163,6 +163,20 @@ describe("ChatService on the subscription route", () => {
     expect(await ledger.get(first!.id)).toBeNull();
   });
 
+  it("GivenTheFailedStatusCannotBeWritten_WhenFallingBack_ThenTheStaleRunDoesNotBlockTheClaudeApi", async () => {
+    await route({ api: true, chat: true });
+    sub.answer = { status: 429 };
+    const update = runs.update.bind(runs);
+    vi.spyOn(runs, "update").mockImplementation(async (id, patch, from) => {
+      if ((patch as { status?: string }).status === "failed") throw new Error("store down");
+      return update(id, patch, from);
+    });
+    const outcome = await service().turn(call());
+    expect(outcome).toMatchObject({ kind: "done", text: "From the API" });
+    // The subscription run is still marked running: it did not count as ahead of its fallback.
+    expect(await runOn("claude-sub")).toMatchObject({ status: "running" });
+  });
+
   it("GivenTheSubscriptionFailsAfterTextStreamed_WhenATurnRuns_ThenItFailsWithNoSecondAnswer", async () => {
     await route({ api: true, chat: true });
     const broken: ChatModel = {

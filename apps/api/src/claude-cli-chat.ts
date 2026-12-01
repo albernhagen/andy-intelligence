@@ -315,7 +315,9 @@ export class ClaudeCliChatModel implements ChatModel {
       });
       child.stderr.setEncoding("utf8");
       child.stderr.on("data", (chunk: string) => {
-        stderrTail = `${stderrTail}${chunk}`.slice(-STDERR_TAIL_CHARS);
+        // Longer than what is logged by the token's length: a token cut by this buffer's start
+        // then lies wholly outside the last STDERR_TAIL_CHARS, and one inside them is whole.
+        stderrTail = `${stderrTail}${chunk}`.slice(-(STDERR_TAIL_CHARS + token.length));
       });
       // A closed pipe (the CLI died early) must not throw: `close` reports the turn.
       child.stdin.on("error", () => {});
@@ -331,7 +333,8 @@ export class ClaudeCliChatModel implements ChatModel {
             model: request.model,
             reason,
             exitCode: code,
-            stderr: stderrTail.split(token).join("[token]"),
+            // Cut the token out first, then keep the tail: never part of a token.
+            stderr: stderrTail.split(token).join("[token]").slice(-STDERR_TAIL_CHARS),
             ...extra,
           });
         };

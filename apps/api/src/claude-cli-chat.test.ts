@@ -359,6 +359,20 @@ describe("ClaudeCliChatModel", () => {
     expect(logs.join("\n")).not.toContain("tea shop");
   });
 
+  it.each([0, 1, 10, TOKEN.length - 1, TOKEN.length, 150, 299, 300, 301])(
+    "GivenALongStderrWithTheToken%iCharactersFromItsEnd_ThenNoPartOfTheTokenIsLogged",
+    async (after) => {
+      const s = stub({ stderr: `${"e".repeat(500)}${TOKEN}${"z".repeat(after)}`, exit: 1 });
+      await model(s).turn(request, () => {});
+      const logged = logs.join("\n");
+      // No run of the token's characters survives: not the whole token, not a piece of it.
+      for (let i = 0; i + 6 <= TOKEN.length; i++) {
+        expect(logged).not.toContain(TOKEN.slice(i, i + 6));
+      }
+      expect(JSON.parse(logs.at(-1)!).stderr.length).toBeLessThanOrEqual(300);
+    },
+  );
+
   it("GivenTheCliExitsWithoutAResult_ThenAnError", async () => {
     const s = stub({ lines: [{ type: "system", subtype: "init" }], exit: 1 });
     expect(await model(s).turn(request, () => {})).toMatchObject({
