@@ -12,8 +12,8 @@
 // means the check fails.
 //
 // Modes (ADR-0140): `skipped` is a skip by design (docs-only, draft, Dependabot) and passes;
-// `unavailable` means the review should have run and didn't (no token, agent failure, a re-sync
-// commit that changed the PR), and fails unless Andy adds the override label.
+// `unavailable` means the review should have run and didn't (no token, agent failure, a base-branch
+// merge that changed the PR), and fails unless Andy adds the override label.
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { passingVerdict } from "./review-carry.mjs";
@@ -178,7 +178,7 @@ export function evaluate({
 
   if (mode === "carried") {
     if (passingVerdict(previous, carriedFrom)) {
-      const note = `\n\n<sub>Carried forward from ${sanitize(carriedFrom)} to ${safeSha}: the re-sync bot merged the base branch and the PR's own diff is unchanged (ADR-0140).</sub>`;
+      const note = `\n\n<sub>Carried forward from ${sanitize(carriedFrom)} to ${safeSha}: the App merged the base branch and the PR's own diff is unchanged (ADR-0140).</sub>`;
       return {
         pass: true,
         body: `${previous.replace(reviewedShaMarker(carriedFrom), reviewedShaMarker(safeSha)).trimEnd()}${note}`,

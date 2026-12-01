@@ -13,7 +13,6 @@ import type {
   MilestoneStatus,
   DeployKind,
   EnvironmentPolicy,
-  PrSync,
   ExecutorKind,
   PlanApproval,
   Run,
@@ -624,7 +623,6 @@ export function useUpdateProject(projectId: string) {
       emailNotifications?: boolean;
       environments?: EnvironmentPolicy;
       deployKind?: DeployKind;
-      prSync?: PrSync;
     }) =>
       unwrap(
         await api.PATCH("/api/projects/{projectId}", { params: { path: { projectId } }, body }),

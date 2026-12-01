@@ -8,6 +8,8 @@ description: >-
   (AI-406); if the change can't be read, a path is unknown, or the gate itself changed, it runs. Run after actions/checkout (fetch-depth 2
   on a PR), in the Playwright container image so renders match the stored ones; the image's version
   must match the locked `@playwright/test` (scripts/playwright-image.mjs), or the job fails first.
+  On a PR it also prints the before-and-after table of changed stored screenshots to the job
+  summary and warns, never fails, when the PR description lacks it (AI-417, ADR-0153).
 
 inputs:
   working-directory:
@@ -49,6 +51,15 @@ runs:
         if [ "$run" = false ]; then
           echo "UI screenshots: skipped, ${reason:-no reason given}." | tee -a "$GITHUB_STEP_SUMMARY"
         fi
+    # Before and after (AI-417): the table goes to the job summary, built from the diff; a missing
+    # or stale table in the description is a warning. Reads the description from the event file.
+    - name: Before and after
+      if: inputs.base-ref != ''
+      shell: bash
+      env:
+        BASE_REF: ${{ inputs.base-ref }}
+        UI_SRC: ${{ inputs.working-directory }}/src
+      run: node "$GITHUB_ACTION_PATH/../../../scripts/screenshot-table.mjs" --ci "$BASE_REF" || true
     # The browsers come from the job's image, so its version must match the locked package
     # (AI-394); a mismatch fails here in seconds, naming the fix, instead of at every test.
     - name: Playwright image matches the package

@@ -43,7 +43,7 @@ function repo() {
 const verdict = (sha, heading = "✅ Adversarial review: no blocker findings") =>
   `<!-- adversarial-review -->\n<!-- reviewed-sha: ${sha} -->\n### ${heading}\n\nblocker 0`;
 
-/** The re-sync bot merges main into the PR, as GitHub's update-branch does. */
+/** The App merges main into the PR, as GitHub's update-branch does. */
 function botMerge(r, { extraEdit, also } = {}) {
   r.bot(["merge", "-q", "--no-ff", "--no-commit", "main"]);
   if (extraEdit) r.write("app.js", extraEdit);

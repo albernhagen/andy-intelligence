@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Review carry-forward (ADR-0140): the review agents refuse a run a bot starts, so when the
-// re-sync bot (ADR-0111) merges the base branch into a PR, its new head would get no verdict.
+// control App (the merge queue's update-branch, ADR-0150) merges the base branch into a PR, its new head would get no verdict.
 // This decides whether the previous verdict still covers the new head. It does only when all hold:
 //   1. the new head is a merge whose first parent is the commit the previous verdict reviewed;
 //   2. its second parent is on the base branch (the bot merged the base, nothing else);
@@ -8,7 +8,7 @@
 //   4. the PR's own diff is the same before and after (`git patch-id --verbatim`, whitespace
 //      kept), so the merge brought in no PR change the reviewer didn't see.
 // Anything else is "not reviewed", which fails the check; a person pushes to get a real review.
-// The workflow checks that the re-sync bot started the run; this never trusts commit authorship.
+// The workflow checks that that App started the run; this never trusts commit authorship.
 //
 // Env: PREVIOUS_FILE (this role's previous sticky comment), HEAD_SHA (the PR head), BASE_REF.
 // Prints `mode=carried` + `carried-from=<sha>`, or `mode=unavailable` + `reason=…`, for
@@ -91,7 +91,7 @@ export function outputLines(result) {
     ? ["mode=carried", `carried-from=${result.from}`]
     : [
         "mode=unavailable",
-        `reason=the re-sync bot updated this PR and ${result.reason}; push a commit to get a review`,
+        `reason=the App updated this PR and ${result.reason}; push a commit to get a review`,
       ];
 }
 

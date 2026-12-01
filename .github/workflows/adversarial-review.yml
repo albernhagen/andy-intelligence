@@ -46,7 +46,7 @@ jobs:
           schema: platform/procedures/adversarial-review.schema.json
           incremental: "true"
           has-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
-          resync-bot: andy-intelligence-control[bot] # ADR-0111 re-sync App; ADR-0140
+          resync-bot: andy-intelligence-control[bot] # merge queue update-branch (ADR-0150); ADR-0140
           agent-bot: andy-intelligence-control[bot] # agent PRs (agent/*) get a real review; ADR-0141
           github-token: ${{ github.token }}
 

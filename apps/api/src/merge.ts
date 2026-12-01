@@ -223,7 +223,7 @@ export class PullRequestMerger {
 
   /**
    * AI-388: the queue syncs its head itself, merging the default branch in with the App's identity
-   * pinned to `headSha`, so it doesn't depend on the re-sync workflow (now a project setting).
+   * pinned to `headSha`.
    * Bounded by the queue's caps: one sync per head, three per PR. A moved head waits for its event.
    */
   private async syncQueued(
