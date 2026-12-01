@@ -20,6 +20,7 @@
     "@andy/domain": "workspace:*",
     "@andy/github": "workspace:*",
     "@andy/store": "workspace:*",
+    "@anthropic-ai/sdk": "1.9.0",
     "@google-cloud/firestore": "^9.4.1",
     "@google-cloud/secret-manager": "^8.0.0",
     "@google-cloud/tasks": "^7.3.1",

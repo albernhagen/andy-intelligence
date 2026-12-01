@@ -28,6 +28,6 @@ Generated from tickets, never edited here (AI-148). Every ticket sits under a mi
 - M2: Self-hosting: the "Done when" trial (auto-build on), Andy's to start.
 - M3: New UI and MCP: local executor part 7 (runbook, live proof) needs Andy's Mac (ADR-0089).
 - AI-111: M5.4: First managed project live needs a second repo (runbook `managed-project.md`).
-- The OpenRouter and Claude API keys (AI-266, AI-267, AI-269).
+- The OpenRouter and Claude API keys (AI-266, AI-267, AI-269). The Claude key turns on chat (runbook `claude-chat.md`, ADR-0171).
 - What's new: `release-note` as a required check.
 - AI-129: M4.23: First overnight run trial: which epic and budget (question in its ticket body); after the first managed project.

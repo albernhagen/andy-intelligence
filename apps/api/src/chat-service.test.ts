@@ -1,0 +1,268 @@
+import {
+  CHAT_LIMITS,
+  DEFAULT_ROUTING,
+  DEFAULT_SPEND_CAPS,
+  InMemoryChatModel,
+  InMemoryRoutingConfigStore,
+  InMemoryRunStore,
+  InMemorySpendLedger,
+  type ChatEvent,
+  type ChatTurnRequest,
+} from "@andy/contracts";
+import {
+  CLAUDE_API_PRICES,
+  DomainError,
+  NO_PRICES,
+  SpendGate,
+  withClaudeApiPrices,
+  type SpendPrices,
+} from "@andy/domain";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  affordableTurn,
+  ChatService,
+  CHAT_MIN_OUTPUT_TOKENS,
+  type ChatTurnCall,
+} from "./chat-service";
+
+/** AI-423: Claude chat gateway behind the spend caps. Fake model, ledger and stores only. */
+
+const NOW = new Date("2026-12-01T12:00:00.000Z");
+const PRICES = withClaudeApiPrices(NO_PRICES);
+const usage = {
+  inputTokens: 1_000,
+  outputTokens: 200,
+  cacheReadTokens: 0,
+  cacheWriteTokens: 0,
+  fetches: 1,
+};
+
+describe("ChatService", () => {
+  let runs: InMemoryRunStore;
+  let ledger: InMemorySpendLedger;
+  let routing: InMemoryRoutingConfigStore;
+  let model: InMemoryChatModel;
+  let events: ChatEvent[];
+
+  const service = (prices: SpendPrices = PRICES) =>
+    new ChatService(
+      runs,
+      model,
+      new SpendGate(ledger, prices, undefined, () => NOW),
+      prices,
+      routing,
+      () => NOW,
+    );
+
+  const call = (patch: Partial<ChatTurnCall> = {}): ChatTurnCall => ({
+    projectId: "ai",
+    step: "brief-chat",
+    system: "You help Andy draft a project brief.",
+    messages: [{ role: "user", content: "Read https://example.com and summarize it." }],
+    fetchHosts: ["example.com"],
+    maxOutputTokens: 4_000,
+    maxFetches: 3,
+    onEvent: (e) => events.push(e),
+    ...patch,
+  });
+
+  async function claudeApiOn(tier?: "fast") {
+    await routing.put(
+      {
+        ...DEFAULT_ROUTING,
+        providers: {
+          ...DEFAULT_ROUTING.providers,
+          "claude-api": { ...DEFAULT_ROUTING.providers["claude-api"], enabled: true },
+        },
+        steps: tier ? { ...DEFAULT_ROUTING.steps, "brief-chat": tier } : DEFAULT_ROUTING.steps,
+      },
+      null,
+    );
+  }
+
+  beforeEach(() => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    runs = new InMemoryRunStore();
+    ledger = new InMemorySpendLedger();
+    routing = new InMemoryRoutingConfigStore(() => NOW);
+    model = new InMemoryChatModel({
+      chunks: ["Hel", "lo"],
+      usage,
+      fetched: ["https://example.com/"],
+    });
+    events = [];
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("GivenTheClaudeApiProviderOff_WhenATurnIsAsked_ThenOffAndNothingRunsOrIsReserved", async () => {
+    const outcome = await service().turn(call());
+    expect(outcome).toEqual({
+      kind: "off",
+      reason: "the Claude API provider is off in routing settings",
+    });
+    expect(model.calls).toHaveLength(0);
+    expect(await runs.listForTicket("ai", null as never)).toHaveLength(0);
+  });
+
+  it("GivenChatOn_WhenATurnRuns_ThenItStreamsAndSettlesAtTheUsage", async () => {
+    await claudeApiOn();
+    const outcome = await service().turn(call());
+
+    expect(outcome).toMatchObject({ kind: "done", text: "Hello", stop: "end" });
+    expect(events).toEqual([
+      { type: "fetch", url: "https://example.com/", ok: true },
+      { type: "text", text: "Hel" },
+      { type: "text", text: "lo" },
+    ]);
+    const sent = model.calls[0]!;
+    expect(sent.model).toBe("claude-opus-5-5");
+    expect(sent.fetchHosts).toEqual(["example.com"]);
+    expect(sent.maxFetches).toBe(3);
+    expect(sent.maxOutputTokens).toBe(4_000);
+
+    const run = outcome.kind === "done" ? outcome.run : null;
+    expect(run).toMatchObject({
+      step: "brief-chat",
+      ticketId: null,
+      status: "succeeded",
+      route: { harness: "direct", provider: "claude-api", model: "claude-opus-5-5" },
+      usage: { inputTokens: 1_000, outputTokens: 200, turns: 1 },
+    });
+    // $4/M in, $20/M out: 1,000 × 4 + 200 × 20 = 8,000 micro-USD.
+    expect(run?.costUsd).toBeCloseTo(0.008, 6);
+    const entry = await ledger.get(run!.id);
+    expect(entry).toMatchObject({ state: "settled", settledMicroUsd: 8_000 });
+  });
+
+  it("GivenTheStepOnFast_WhenATurnRuns_ThenSonnet", async () => {
+    await claudeApiOn("fast");
+    await service().turn(call());
+    expect(model.calls[0]!.model).toBe("claude-sonnet-5-5");
+  });
+
+  it("GivenNoHosts_WhenATurnRuns_ThenNoFetches", async () => {
+    await claudeApiOn();
+    await service().turn(call({ fetchHosts: [] }));
+    expect(model.calls[0]).toMatchObject({ fetchHosts: [], maxFetches: 0 });
+  });
+
+  it("GivenNoKey_WhenATurnRuns_ThenTheRunFailsAndTheReservationIsReleased", async () => {
+    await claudeApiOn();
+    model.enabled = false;
+    const outcome = await service().turn(call());
+    expect(outcome).toMatchObject({
+      kind: "failed",
+      reason: "no paid call: the Claude API key is not set",
+    });
+    const run = outcome.kind === "failed" ? outcome.run : null;
+    expect(await ledger.get(run!.id)).toMatchObject({ state: "released" });
+  });
+
+  it("GivenAProviderError_WhenATurnRuns_ThenTheRunFailsAndKeepsTheFullReservation", async () => {
+    await claudeApiOn();
+    model.answer = { status: 529 };
+    const outcome = await service().turn(call());
+    expect(outcome).toMatchObject({ kind: "failed" });
+    const run = outcome.kind === "failed" ? outcome.run : null;
+    const entry = await ledger.get(run!.id);
+    expect(entry?.state).toBe("settled");
+    expect(entry?.settledMicroUsd).toBe(entry?.reservedMicroUsd);
+  });
+
+  it("GivenNoPrice_WhenATurnRuns_ThenItFailsBeforeAnyCall", async () => {
+    await claudeApiOn();
+    const outcome = await service(NO_PRICES).turn(call());
+    expect(outcome).toMatchObject({ kind: "failed" });
+    expect(model.calls).toHaveLength(0);
+  });
+
+  it("GivenADailyCapAlreadySpent_WhenATurnRuns_ThenRefusedBeforeAnyCall", async () => {
+    await claudeApiOn();
+    const capped = new ChatService(
+      runs,
+      model,
+      new SpendGate(
+        ledger,
+        PRICES,
+        async () => ({
+          global: { ...DEFAULT_SPEND_CAPS, dailyMicroUsd: 1 },
+          project: null,
+        }),
+        () => NOW,
+      ),
+      PRICES,
+      routing,
+      () => NOW,
+    );
+    const outcome = await capped.turn(call());
+    expect(outcome).toMatchObject({ kind: "failed" });
+    expect(outcome.kind === "failed" && outcome.reason).toMatch(/cap/);
+    expect(model.calls).toHaveLength(0);
+  });
+
+  it("GivenASmallTurnCeiling_WhenATurnRuns_ThenFetchesAreCutFirst", async () => {
+    await claudeApiOn();
+    // Enough for the base input and output, not for 20k-token pages at $4/M.
+    await service().turn(call({ maxMicroUsd: 120_000 }));
+    expect(model.calls[0]!.maxFetches).toBeLessThan(3);
+    expect(model.calls[0]!.maxOutputTokens).toBeGreaterThanOrEqual(CHAT_MIN_OUTPUT_TOKENS);
+  });
+
+  it("GivenNoSpendLeftForTheConversation_WhenATurnRuns_ThenItFailsBeforeAnyCall", async () => {
+    await claudeApiOn();
+    const outcome = await service().turn(call({ maxMicroUsd: 0 }));
+    expect(outcome).toMatchObject({ kind: "failed" });
+    expect(model.calls).toHaveLength(0);
+  });
+
+  it("GivenABadRequest_WhenATurnIsAsked_ThenInvalidFieldAndNoRun", async () => {
+    await claudeApiOn();
+    await expect(service().turn(call({ messages: [] }))).rejects.toBeInstanceOf(DomainError);
+    expect(await runs.listForTicket("ai", null as never)).toHaveLength(0);
+  });
+
+  it("GivenTheModelThrows_WhenATurnRuns_ThenTheRunFailsAndKeepsTheReservation", async () => {
+    await claudeApiOn();
+    vi.spyOn(model, "turn").mockRejectedValue(new Error("boom"));
+    const outcome = await service().turn(call());
+    expect(outcome).toMatchObject({ kind: "failed", reason: "the chat turn broke: boom" });
+    const run = outcome.kind === "failed" ? outcome.run : null;
+    expect((await ledger.get(run!.id))?.state).toBe("settled");
+  });
+
+  it("GivenChatOn_WhenStatusIsAsked_ThenOn", async () => {
+    expect(await service().status("ai", "brief-chat")).toMatchObject({ on: false });
+    await claudeApiOn();
+    expect(await service().status("ai", "brief-chat")).toEqual({ on: true });
+  });
+});
+
+describe("affordableTurn", () => {
+  const opus = CLAUDE_API_PRICES["claude-opus-5-5"]!;
+  const request: ChatTurnRequest = {
+    model: "claude-opus-5-5",
+    system: "s",
+    messages: [{ role: "user", content: "hi" }],
+    maxOutputTokens: CHAT_LIMITS.maxOutputTokens,
+    fetchHosts: ["example.com"],
+    maxFetches: CHAT_LIMITS.maxFetches,
+  };
+
+  it("GivenAmpleBudget_ThenEverythingAsked", () => {
+    expect(affordableTurn(opus, request, 2_000_000)).toEqual({
+      maxFetches: CHAT_LIMITS.maxFetches,
+      maxOutputTokens: CHAT_LIMITS.maxOutputTokens,
+    });
+  });
+
+  it("GivenATightBudget_ThenTheOutputIsSizedDownBeforeFetchesDrop", () => {
+    const sized = affordableTurn(opus, { ...request, maxFetches: 0, fetchHosts: [] }, 30_000);
+    expect(sized?.maxFetches).toBe(0);
+    expect(sized?.maxOutputTokens).toBeGreaterThanOrEqual(CHAT_MIN_OUTPUT_TOKENS);
+    expect(sized?.maxOutputTokens).toBeLessThan(CHAT_LIMITS.maxOutputTokens);
+  });
+
+  it("GivenTooLittleBudget_ThenNull", () => {
+    expect(affordableTurn(opus, request, 1_000)).toBeNull();
+  });
+});

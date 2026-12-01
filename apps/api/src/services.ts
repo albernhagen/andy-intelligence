@@ -53,6 +53,7 @@ import {
   SpendAlerts,
   SpendGate,
   NO_PRICES,
+  withClaudeApiPrices,
   BoardReader,
   WorkReader,
   DashboardReader,
@@ -74,6 +75,7 @@ import type { AuthEnv } from "./auth";
 import { noReviewFindings } from "./config-proposals";
 import { ConnectedCodeHost, GitHubConnection, gitHubCodeHost } from "./github/connection";
 import { BaselineProposer } from "./github/registration";
+import { ChatService } from "./chat-service";
 import { DirectExecutor } from "./direct-executor";
 import { actionsTokenVerifier, type ActionsTokenVerifier } from "./github/token";
 import type { ToolServices } from "./mcp/tools";
@@ -113,6 +115,8 @@ export interface Services extends Required<ToolServices> {
   readCache: ProjectReadCache | null;
   /** Single-call steps on a `direct` route (AI-258); null without a spend ledger. */
   direct: DirectExecutor | null;
+  /** Chat turns with Claude (AI-423); null without a spend ledger or chat model. */
+  chat: ChatService | null;
   snapshots: TicketSnapshots | null;
   /** The 2-hour Verifying check (AI-181), delivered by the watchdog queue. */
   verifying: VerifyingChecks;
@@ -282,12 +286,13 @@ export function createServices(raw: AppDeps): Services {
         now,
       })
     : null;
-  // AI-248: no price source yet (M10.5), so the gate refuses every pay_per_use start. Caps:
-  // the defaults, narrowed by the project's own (AI-249).
+  // AI-248: prices only for the Claude API chat models (AI-423), so the gate refuses every other
+  // pay_per_use start. Caps: the defaults, narrowed by the project's own (AI-249).
+  const spendPrices = withClaudeApiPrices(NO_PRICES);
   const spendGate = deps.spendLedger
     ? new SpendGate(
         deps.spendLedger,
-        NO_PRICES,
+        spendPrices,
         async (id) => ({
           // Unreadable global caps throw here, and the gate starts no paid task (fail closed).
           global: await globalSpendCaps.caps(),
@@ -309,6 +314,18 @@ export function createServices(raw: AppDeps): Services {
         now,
       )
     : null;
+  // AI-423: chat turns on the Claude API, off until the provider is on and the key exists.
+  const chat =
+    spendGate && deps.chatModel
+      ? new ChatService(
+          deps.runs,
+          deps.chatModel,
+          spendGate,
+          spendPrices,
+          deps.routing ?? null,
+          now,
+        )
+      : null;
   // AI-216: in the `epic` merge mode a child ticket builds on and merges into its epic's branch.
   const epicMode = new EpicMode(
     deps.tracker,
@@ -660,6 +677,7 @@ export function createServices(raw: AppDeps): Services {
     night,
     readCache,
     direct,
+    chat,
     snapshots,
     verifying,
     verification,
