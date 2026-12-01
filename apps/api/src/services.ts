@@ -704,6 +704,7 @@ export function createServices(raw: AppDeps): Services {
       },
       now,
       deps.deployments ?? null,
+      routing,
     ),
     spend: new SpendSettingsService(
       projects,

@@ -9,6 +9,7 @@ import { BriefStep } from "@/components/setup/BriefStep";
 import { ApproveStep, PlanStep } from "@/components/setup/PlanSteps";
 import { ExternalButton, HandStep, MarkedLine, canMark } from "@/components/setup/HandStep";
 import { RepoLimits } from "@/components/setup/RepoLimits";
+import { RoutingStep } from "@/components/setup/RoutingStep";
 import { MainButton, StepCard } from "@/components/setup/StepCard";
 import { clearDraft } from "@/lib/brief-draft";
 import { useMarkStep, useSetupFacts, useStartRefine } from "@/lib/setup-queries";
@@ -179,6 +180,14 @@ function StepBody({
     case "reviewer_token":
     case "agent_environment":
       return <HandStep projectId={projectId} step={onboardingStep(facts, shown)} onNext={onNext} />;
+    case "model_routing":
+      return (
+        <RoutingStep
+          projectId={projectId}
+          step={onboardingStep(facts, "model_routing")}
+          onNext={onNext}
+        />
+      );
     case "brief":
       if (facts.briefOnDefaultBranch === true || (plan && plan.status !== "rejected"))
         return (

@@ -12,6 +12,7 @@ import {
 } from "@andy/contracts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { STEP_GROUPS, stepsOf } from "@andy/domain";
 import { z } from "zod";
 import type { ToolDeps } from "./tools";
 
@@ -30,6 +31,12 @@ const view = (c: RoutingConfig) => ({
   updatedAt: c.updatedAt,
 });
 
+/** Steps as the routing editor groups them (AI-439): each group's steps with their tier. */
+const groups = (c: RoutingConfig) =>
+  Object.fromEntries(
+    STEP_GROUPS.map((g) => [g, Object.fromEntries(stepsOf(g).map((s) => [s, c.steps[s]]))]),
+  );
+
 /**
  * Model routing over MCP (AI-239: M9.7): the same RoutingSettings rules as the REST routes.
  * Saves are owner-only and check every route's compatibility; a project's routing replaces
@@ -47,7 +54,7 @@ export function registerRoutingTools(
     "get_routing",
     {
       description:
-        "Model routing: which providers are on (with reserve, warn and pause levels), each tier's routes in order (harness, provider, model; the first usable one runs), and which tier each step uses (`by_size`: the ticket's tier). Without a project: the global routing, the defaults for projects without their own. With one: also the project's own config (null when it uses global's defaults) and the effective one it runs on.",
+        "Model routing: which providers are on (with reserve, warn and pause levels), each tier's routes in order (harness, provider, model; the first usable one runs), and which tier each step uses (`by_size`: the ticket's tier). Without a project: the global routing, the defaults for projects without their own. With one: also the project's own config (null when it uses global's defaults: not confirmed yet), the effective one it runs on, and `stepGroups`, its steps as the web shows them: `chat` (a turn in the web app, a direct Claude API call paid per use) and `background` (agent tasks on Actions or the local runner, and jobs nobody waits on; the subscription by default).",
       inputSchema: { project: ProjectKey.optional() },
       annotations: { readOnlyHint: true },
     },
@@ -62,6 +69,7 @@ export function registerRoutingTools(
             key: project,
             config: p.config && view(p.config),
             effective: view(p.effective),
+            stepGroups: groups(p.effective),
           },
         };
       }),
@@ -127,6 +135,23 @@ export function registerRoutingTools(
       run(async () =>
         view(await routing.setStepTier(scope(project), step, tier, deps.actor, reason)),
       ),
+  );
+
+  server.registerTool(
+    "confirm_routing",
+    {
+      description:
+        "Confirms a project's model routing as Andy (owner only), as the setup path's Confirm model routing step does: saves what the project runs on now (global's defaults) as its own routing, so a later change to the global defaults doesn't move it, and the setup step reads done. A project that already has its own routing is confirmed: nothing is saved. Answers the config and `stepGroups` (chat and background steps with their tier). Read get_routing first and confirm only after Andy says the routing is right. The first save is logged as a settings change.",
+      inputSchema: {
+        project: ProjectKey.describe('Project key, e.g. "AI".'),
+      },
+      annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    ({ project }) =>
+      run(async () => {
+        const config = await routing.confirmProject(project.toLowerCase(), deps.actor);
+        return { confirmed: true, config: view(config), stepGroups: groups(config) };
+      }),
   );
 
   server.registerTool(

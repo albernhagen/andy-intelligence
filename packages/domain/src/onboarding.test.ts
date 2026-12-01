@@ -69,6 +69,7 @@ function facts(over: Partial<OnboardingFacts> = {}): OnboardingFacts {
       reviewer_token: { by: "andy@example.com", at: AT },
       agent_environment: { by: "andy@example.com", at: AT },
     },
+    routingConfirmed: true,
     readAt: AT,
     ...over,
   };
@@ -90,11 +91,36 @@ describe("onboarding", () => {
       "reusable_workflows",
       "reviewer_token",
       "agent_environment",
+      "model_routing",
       "proving_refine",
       "builds_on",
     ]);
     expect(o.steps.every((s) => s.status === "done")).toBe(true);
     expect(o.limits.every((l) => l.status === "ok")).toBe(true);
+  });
+
+  it.each([
+    [false, "not_yet", "confirm the routing shown, or save it in project settings → Routing"],
+    [true, "done", null],
+    // No routing store: every task runs on the built-in routing, so there is nothing to confirm.
+    [null, "done", null],
+  ] as const)(
+    "GivenRoutingConfirmed%j_WhenDecided_ThenTheRoutingStepIs%s",
+    (routingConfirmed, status, detail) => {
+      const routing = step(onboarding(facts({ routingConfirmed })), "model_routing");
+
+      expect(routing).toMatchObject({ status, how: "live", marked: null, commands: [] });
+      expect(routing.checks[0]?.detail).toBe(detail);
+    },
+  );
+
+  it("GivenTheRoutingStepMarked_WhenDecided_ThenTheMarkDoesNotCount", () => {
+    const marks = { model_routing: { by: "andy@example.com", at: AT } } as never;
+
+    const o = onboarding(facts({ routingConfirmed: false, marks }));
+
+    expect(step(o, "model_routing")).toMatchObject({ status: "not_yet", marked: null });
+    expect(o.complete).toBe(false);
   });
 
   it("GivenARepo_WhenDecided_ThenEveryCommandHasTheRepoFilledIn", () => {

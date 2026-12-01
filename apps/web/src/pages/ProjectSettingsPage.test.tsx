@@ -563,6 +563,22 @@ describe("project settings: Routing (AI-435)", () => {
     expect((await h.routing.getGlobal()).providers["google-sub"].enabled).toBe(false);
   });
 
+  it("GivenAProjectOnTheGlobalDefaults_WhenAndyKeepsThem_ThenTheyAreItsOwnRoutingAndTheButtonGoes", async () => {
+    const h = await withProjects("/p/ops/settings#routing");
+    const section = within(await screen.findByRole("region", { name: "Routing" }));
+    expect(await h.routing.getProject("ops")).toBeNull();
+
+    await h.user.click(
+      await section.findByRole("button", { name: "Keep these as this project's routing" }),
+    );
+
+    await waitFor(async () => expect(await h.routing.getProject("ops")).not.toBeNull());
+    expect(await section.findByText(/This project has its own routing/)).toBeTruthy();
+    expect(
+      section.queryByRole("button", { name: "Keep these as this project's routing" }),
+    ).toBeNull();
+  });
+
   it("GivenProjectAI_WhenRoutingOpens_ThenTheClaudeApiIsOnAndLocked", async () => {
     await withProjects("/p/ai/settings#routing");
     const section = within(await screen.findByRole("region", { name: "Routing" }));

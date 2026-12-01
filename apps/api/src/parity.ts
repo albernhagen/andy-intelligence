@@ -279,11 +279,12 @@ export const PARITY: readonly ParityEntry[] = [
     ],
   },
   {
-    action: "Routing: read, edit (global, project), history, revert",
+    action: "Routing: read, edit (global, project), confirm a project's, history, revert",
     routes: [
       "GET /api/routing",
       "PUT /api/routing",
       `PUT ${P}/routing`,
+      `POST ${P}/routing/confirm`,
       "GET /api/routing/changes",
       "POST /api/routing/changes/:changeId/revert",
     ],
@@ -292,6 +293,7 @@ export const PARITY: readonly ParityEntry[] = [
       "set_tier_routes",
       "set_provider_routing",
       "set_step_tier",
+      "confirm_routing",
       "list_routing_changes",
       "revert_routing_change",
     ],

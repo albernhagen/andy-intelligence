@@ -166,6 +166,51 @@ describe("routing settings (AI-239)", () => {
     expect(result.data.project).toMatchObject({ key: "AI", config: null });
   });
 
+  it("GivenAProjectOnTheDefaults_WhenConfirmedOverRest_ThenItsOwnRoutingIsSavedAndTheSetupStepIsDone", async () => {
+    const { request, changes } = await setup();
+    const routingStep = async () => {
+      const res = await request("GET", "/api/projects/ai/onboarding");
+      const body = (await res.json()) as { steps: { key: string; status: string }[] };
+      return body.steps.find((s) => s.key === "model_routing")?.status;
+    };
+    expect(await routingStep()).toBe("not_yet");
+
+    const res = await request("POST", "/api/projects/ai/routing/confirm");
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ scope: "project", projectId: "ai" });
+    expect(await routingStep()).toBe("done");
+    expect(await changes.listForProject("ai")).toHaveLength(1);
+    // Again: confirmed already, nothing more is saved or logged.
+    expect((await request("POST", "/api/projects/ai/routing/confirm")).status).toBe(200);
+    expect(await changes.listForProject("ai")).toHaveLength(1);
+    expect(
+      (await request("POST", "/api/projects/ai/routing/confirm", undefined, "eve")).status,
+    ).toBe(403);
+    expect((await request("POST", "/api/projects/nope/routing/confirm")).status).toBe(404);
+  });
+
+  it("GivenConfirmRoutingOverMcp_WhenCalled_ThenSavedAndTheStepsComeInTwoGroups", async () => {
+    const { call, changes } = await setup();
+    const before = await call("get_routing", { project: "ai" });
+    expect(before.data.project.config).toBeNull();
+    expect(Object.keys(before.data.project.stepGroups.chat)).toEqual(["brief-chat", "plan-chat"]);
+    expect(before.data.project.stepGroups.background.build).toBe(DEFAULT_ROUTING.steps.build);
+
+    const result = await call("confirm_routing", { project: "ai" });
+
+    expect(result.isError).toBe(false);
+    expect(result.data).toMatchObject({ confirmed: true, config: { scope: "project" } });
+    expect(Object.keys(result.data.stepGroups)).toEqual(["chat", "background"]);
+    expect((await call("get_routing", { project: "ai" })).data.project.config).not.toBeNull();
+    expect(await changes.listForProject("ai")).toHaveLength(1);
+    const setupRead = await call("project_setup", { project: "ai" });
+    expect(
+      setupRead.data.onboarding.steps.find((s: { key: string }) => s.key === "model_routing")
+        .status,
+    ).toBe("done");
+  });
+
   it("GivenSetTierRoutesOverMcp_WhenValid_ThenSavedAndLogged", async () => {
     const { call, changes } = await setup();
     const result = await call("set_tier_routes", {

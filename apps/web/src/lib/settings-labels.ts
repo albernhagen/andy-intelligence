@@ -11,7 +11,7 @@ import type {
   TierKey,
   Worker,
 } from "@andy/contracts";
-import { MERGE_MODE_TEXT } from "@andy/domain";
+import { MERGE_MODE_TEXT, type StepGroup } from "@andy/domain";
 import { count } from "@/lib/format";
 
 /**
@@ -176,6 +176,20 @@ export const STEP_LABELS: Record<RunStep, RoutingLabel> = {
   "draft-brief": { name: "Draft brief", description: "Drafts a project's brief from Andy's notes" },
   "brief-chat": { name: "Brief chat", description: "One chat turn with Claude on the brief step" },
   "plan-chat": { name: "Plan chat", description: "One chat turn with Claude on the plan step" },
+};
+
+/** The two step groups (AI-439): where each runs and what pays for it. */
+export const STEP_GROUP_LABELS: Record<StepGroup, RoutingLabel> = {
+  chat: {
+    name: "Chat in the web app",
+    description:
+      "A turn you wait on: one call straight to the Claude API, paid per use and held by the spend caps.",
+  },
+  background: {
+    name: "Background steps",
+    description:
+      "Agent tasks on GitHub Actions or the local runner, and jobs nobody waits on. On your subscription by default, held by quota.",
+  },
 };
 
 /** Providers: who serves the model and how it is paid for. */

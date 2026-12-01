@@ -6,7 +6,8 @@ import type { Onboarding, OnboardingStepKey, ProjectPlan } from "@andy/contracts
  * setup page, the board's next-step bar and their tests read the same answer.
  *
  * Order: the GitHub and terminal steps come first because the brief is a PR on the repo (its
- * checks need the baseline workflows and the reviewer token); the proving refine needs a ticket
+ * checks need the baseline workflows and the reviewer token); model routing is confirmed before
+ * the brief, whose chat is the first step to use it (AI-439); the proving refine needs a ticket
  * from the approved plan; Builds on comes last, as in the runbook. Creating the repo and
  * installing the App also show on Add project, since the project needs both first.
  */
@@ -35,6 +36,7 @@ const ORDER: readonly SetupStepKey[] = [
   "reusable_workflows",
   "reviewer_token",
   "agent_environment",
+  "model_routing",
   "brief",
   "plan",
   "approve",
@@ -120,7 +122,7 @@ export function stepsLeft(f: SetupFacts): number {
   return setupSteps(f).filter((s) => s.state !== "done").length;
 }
 
-/** Step N of 11, for the card's header. */
+/** Step N of 13, for the card's header. */
 export function stepNumber(key: SetupStepKey): number {
   return ORDER.indexOf(key) + 1;
 }

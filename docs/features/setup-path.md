@@ -6,12 +6,13 @@ A new project opens on its setup path, `/p/<project>/setup` (AI-373, AI-381): on
 - **Hand steps** show a one-line instruction, each command with the repo filled in and Copy, and the GitHub page. They open in any order.
 - **Status:** Done, Not yet or Can't tell, read live through the App. Where it can't read (Actions settings, secrets) or a read fails: **Mark done**, stored with who and when, shown as "Marked by hand".
 - **Add project** shows the repo and App steps first: a project needs its repo, with the App installed, to be created.
+- **Confirm model routing (AI-439)** comes after the GitHub steps and before the brief, whose chat is the first step to use it. The card shows what each step runs on in two groups: chat in the web app (Claude API, paid per use) and background steps (agent tasks and jobs nobody waits on; the subscription by default). **Confirm this routing** saves it as the project's own routing; **Change the routing** opens project settings → Routing, where a save also completes the step. It is never marked by hand.
 - **GitHub steps before the brief:** the brief is a PR whose checks need the baseline and reviewer token.
 - The app never runs a step or sees a token. A domain test keeps the commands equal to the runbook's.
 - The board shows the next step and how many are left until setup is done, also after the first stories exist (AI-430). The palette's "Setup" always opens the path.
 - **First stories (AI-430):** approving milestones makes epics, not stories. An empty board names the first epic with no stories and links to it and the roadmap; Needs-you lists those epics under "Epics to break down" (the first approved, unfinished milestone's) until the project has its first story. On the epic, **Draft tickets** drafts them for approval.
 - **Prove one refine** is certain for a project with 20 or fewer tickets: each ticket's own tasks are read when the 50-task window is full. "Can't tell" shows only past both.
 
-Routes (owner only): `GET …/brief`, `GET …/onboarding` (`?refresh=true`: Check again), `POST …/onboarding/marks`. MCP `project_setup` returns `onboarding` and takes `mark`.
+Routes (owner only): `GET …/brief`, `GET …/onboarding` (`?refresh=true`: Check again), `POST …/onboarding/marks`. MCP `project_setup` returns `onboarding` and takes `mark`. Confirm model routing: `POST …/routing/confirm`, MCP `confirm_routing`.
 
 **How to use:** picker → Add project. Come back from the board's setup bar, or the palette (Cmd/Ctrl-K) → Setup.

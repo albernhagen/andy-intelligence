@@ -66,6 +66,11 @@ export interface OnboardingFacts {
   /** The project has a succeeded deployment: its environments are applied already. */
   deployed: boolean;
   marks: OnboardingMarks;
+  /**
+   * The project has its own routing config (AI-439): Andy confirmed or saved it. Null when the
+   * routing store isn't configured: every task then runs on the built-in routing.
+   */
+  routingConfirmed: boolean | null;
   readAt: string;
 }
 
@@ -77,6 +82,7 @@ export const ONBOARDING_LABELS: Record<OnboardingStepKey, string> = {
   reusable_workflows: "Allow reusable workflows",
   reviewer_token: "Reviewer token",
   agent_environment: "Agent environment",
+  model_routing: "Confirm model routing",
   proving_refine: "Prove one refine",
   builds_on: "Turn builds on",
 };
@@ -352,6 +358,23 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
       link: link("Open environments", gh("/settings/environments")),
       how: "both",
       checks: envChecks,
+    },
+    model_routing: {
+      key: "model_routing",
+      instruction:
+        "Check which model each step uses, in two groups: chat in the web app (Claude API, paid per use) and background agent tasks (Actions or the local runner, on your subscription). Confirm it as shown, or change it in project settings → Routing. Either saves it as the project's own routing, so a later change to the global defaults doesn't move it.",
+      commands: [],
+      link: null,
+      how: "live",
+      checks: [
+        f.routingConfirmed === null
+          ? done("Built-in routing (routing settings aren't configured)")
+          : check(
+              "The project has its own routing",
+              f.routingConfirmed,
+              "confirm the routing shown, or save it in project settings → Routing",
+            ),
+      ],
     },
     proving_refine: {
       key: "proving_refine",

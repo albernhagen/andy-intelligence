@@ -21,6 +21,7 @@ import {
   onboarding,
   type OnboardingRepoFacts,
   type ProjectService,
+  type RoutingSettings,
   type SettingFact,
 } from "@andy/domain";
 import { signedIn, type AuthEnv } from "./auth";
@@ -257,17 +258,21 @@ export class OnboardingReader {
     private readonly now: () => Date = () => new Date(),
     /** Deployment records (AI-109): a succeeded one shows the deploy environments applied. */
     private readonly deployments: DeploymentStore | null = null,
+    /** Routing settings (AI-439): the project's own config shows its routing confirmed. */
+    private readonly routing: Pick<RoutingSettings, "project"> | null = null,
   ) {}
 
   async read(projectId: string, opts: { refresh?: boolean } = {}): Promise<Onboarding> {
     const project = await this.tracker.getProject(projectId);
     if (!project) throw notFound("project", projectId);
     const now = this.now();
-    const [repo, appInstallUrl, refine, deployed] = await Promise.all([
+    const [repo, appInstallUrl, refine, deployed, routing] = await Promise.all([
       this.repoFacts(project, now.getTime(), opts.refresh === true),
       this.appInstallUrl(),
       provingRefine(this.tracker, this.runs, projectId, now),
       this.hasDeployed(project),
+      // Two store reads (the project's config and global's), never cached: a confirm shows at once.
+      this.routing?.project(projectId) ?? null,
     ]);
     return onboarding({
       repoCount: project.repos.length,
@@ -278,6 +283,7 @@ export class OnboardingReader {
       deployKind: project.deployKind,
       deployed,
       marks: project.setupMarks,
+      routingConfirmed: routing ? routing.config !== null : null,
       readAt: new Date(repo.at).toISOString(),
     });
   }

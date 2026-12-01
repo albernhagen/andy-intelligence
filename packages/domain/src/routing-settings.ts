@@ -54,6 +54,9 @@ export interface ProjectRouting {
 
 const FIELDS = ["providers", "tiers", "steps"] as const;
 
+/** The change log's reason for a confirm (AI-439). */
+export const CONFIRM_REASON = "Confirmed the routing at setup";
+
 /** The ConfigChange entity of a routing save (AI-239). */
 export const ROUTING_ENTITY = "routing";
 
@@ -142,6 +145,18 @@ export class RoutingSettings {
     const saved = await this.store.put(input, ifUpdatedAt);
     await this.record(projectId, before, saved, actor, reason);
     return saved;
+  }
+
+  /**
+   * Confirms a project's routing (AI-439): saves what it runs on now (global's defaults, always-on
+   * providers on) as its own config, so a later change to global doesn't move it. A project that
+   * already has its own config is confirmed: it is returned unchanged, nothing is saved or logged.
+   */
+  async confirmProject(projectId: string, actor: EventActor): Promise<RoutingConfig> {
+    requireCan(actor, "change_routing", projectId);
+    const { config, effective } = await this.project(projectId);
+    if (config) return config;
+    return this.putProject(projectId, pick(effective), null, actor, CONFIRM_REASON);
   }
 
   /** Replaces one tier's routes, global (`projectId` null) or a project's. */

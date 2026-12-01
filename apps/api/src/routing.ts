@@ -15,7 +15,8 @@ import type { RouteModule } from "./services";
  * Model routing settings (AI-239: M9.7) under /api (Firebase sign-in + allow-list): read the
  * global and each project's routing, save either. Saving is owner-only (`change_routing`); every
  * route must pass `routeProblem` and a project must keep its always-on providers on (422 naming each
- * problem). A stale `ifUpdatedAt` is a 409. Each accepted save writes one ConfigChange.
+ * problem). A stale `ifUpdatedAt` is a 409. Each accepted save writes one ConfigChange. Confirm
+ * (AI-439) saves what a project runs on as its own config.
  */
 
 const ErrorBody = z.object({ error: z.string(), details: z.array(z.string()).optional() });
@@ -117,6 +118,20 @@ const routes = {
       ...errors,
     },
   }),
+  confirmProject: createRoute({
+    ...secured,
+    method: "post",
+    path: "/api/projects/{projectId}/routing/confirm",
+    request: { params: z.object({ projectId: RoutingProjectId }) },
+    responses: {
+      200: json(
+        RoutingConfig,
+        "The project's own routing: what it ran on, saved as its own (unchanged when it had one)",
+      ),
+      404: json(ErrorBody, "Unknown project"),
+      ...errors,
+    },
+  }),
 };
 
 export function registerRoutingRoutes(
@@ -161,6 +176,12 @@ export function registerRoutingRoutes(
     const { actor } = signedIn(c.get("identity"));
     const { projectId } = c.req.valid("param");
     return c.json(await routing.putProject(projectId, fields, ifUpdatedAt, actor, reason), 200);
+  });
+
+  // AI-439: the setup path's "Confirm model routing" and MCP `confirm_routing`.
+  app.openapi(routes.confirmProject, async (c) => {
+    const { actor } = signedIn(c.get("identity"));
+    return c.json(await routing.confirmProject(c.req.valid("param").projectId, actor), 200);
   });
 }
 
