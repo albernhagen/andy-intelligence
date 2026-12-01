@@ -1,6 +1,6 @@
 import { render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import {
   InMemoryCodeEventLog,
@@ -26,6 +26,7 @@ import {
 import { TicketService } from "@andy/domain";
 import { createApp, ownerOnlyAccess } from "@andy/api/app";
 import { ApiContext, createApi } from "@/lib/api";
+import { makeQueryClient } from "@/lib/query-client";
 import { makeRouter } from "@/router";
 
 /** Now the default wait for every `findBy*` (`setup.ts`); kept for tests that name it. */
@@ -138,7 +139,7 @@ export function renderApp(
       return app.fetch(request);
     },
   });
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const queryClient = makeQueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = makeRouter(createMemoryHistory({ initialEntries: [path] }));
   // No timer tick between keystrokes and clicks: under load each tick waits behind every other
   // test worker, and the UI under test doesn't depend on the gaps (AI-219).
