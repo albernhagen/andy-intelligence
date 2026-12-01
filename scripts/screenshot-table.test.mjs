@@ -1,3 +1,8 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   END,
@@ -192,5 +197,74 @@ describe("ciReport (AI-417)", () => {
     expect(out.summary).toBeNull();
     expect(out.warnings.join("\n")).not.toContain(bad);
     expect(out.warnings[0]).toContain("1 stored screenshot name(s)");
+  });
+});
+
+describe("cli --ci (AI-417)", { timeout: 30_000 }, () => {
+  const script = join(dirname(fileURLToPath(import.meta.url)), "screenshot-table.mjs");
+  /** A repo whose HEAD is a PR's merge commit (when `merge`) adding one stored image. */
+  const setup = (merge) => {
+    const dir = mkdtempSync(join(tmpdir(), "screenshot-ci-"));
+    const git = (...args) =>
+      execFileSync(
+        "git",
+        [
+          "-c",
+          "user.name=t",
+          "-c",
+          "user.email=t@example.com",
+          "-c",
+          "commit.gpgsign=false",
+          ...args,
+        ],
+        { cwd: dir, encoding: "utf8" },
+      ).trim();
+    git("init", "-q", "-b", "main");
+    writeFileSync(join(dir, "a.txt"), "a");
+    git("add", "-A");
+    git("commit", "-q", "-m", "base");
+    git("checkout", "-q", "-b", "pr");
+    mkdirSync(join(dir, DIR), { recursive: true });
+    writeFileSync(join(dir, DIR, "new.png"), "png");
+    git("add", "-A");
+    git("commit", "-q", "-m", "image");
+    const head = git("rev-parse", "HEAD");
+    if (merge) {
+      git("checkout", "-q", "main");
+      git("merge", "-q", "--no-ff", "-m", "merge", "pr");
+    }
+    const event = join(dir, "event.json");
+    writeFileSync(
+      event,
+      JSON.stringify({ repository: { private: false }, pull_request: { body: "" } }),
+    );
+    const summary = join(dir, "summary.md");
+    writeFileSync(summary, "");
+    const out = execFileSync("node", [script, "--ci", "HEAD^1"], {
+      cwd: dir,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      env: {
+        ...process.env,
+        GITHUB_EVENT_PATH: event,
+        GITHUB_REPOSITORY: "o/r",
+        GITHUB_STEP_SUMMARY: summary,
+      },
+    });
+    return { out, head, summary: readFileSync(summary, "utf8") };
+  };
+
+  it("GivenAMergeCommitAddingAnImage_WhenRun_ThenTheSummaryHoldsThePrHeadsTableAndItWarns", () => {
+    const { out, head, summary } = setup(true);
+    expect(summary).toContain(
+      `| \`${DIR}/new.png\` | new | ![after](https://raw.githubusercontent.com/o/r/${head}/${DIR}/new.png) |`,
+    );
+    expect(out).toContain("::warning::Before and after: 1 stored screenshot(s) changed");
+  });
+
+  it("GivenACheckoutThatIsNotAMergeCommit_WhenRun_ThenWarnsNotBuiltAndExitsZero", () => {
+    const { out, summary } = setup(false);
+    expect(out).toContain("::warning::Before and after: not built");
+    expect(summary).toBe("");
   });
 });

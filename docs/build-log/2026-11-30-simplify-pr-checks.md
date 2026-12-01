@@ -1,6 +1,6 @@
 # 2026-11-30 — AI-417: Simplify PR checks
 
-Andy, 2026-11-30: PR checks failed too often for reasons that weren't real problems.
+Andy, 2026-11-30: PR checks failed too often for reasons that weren't real problems. His words in the project thread, answering a proposal to widen floors from about 2 to about 5 points and to stop the release-note check failing over the screenshot table: "Coverage floor widening is fine"; "release note feels like it should just be made better so that it doesn't fail".
 
 | Change                                                                                                                                                        | Why                                                                                        |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
