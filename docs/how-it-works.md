@@ -31,6 +31,7 @@ What is built on `main` now, moved from `README.md` so its "How it works today" 
 - Dashboards chart delivery and cost per week (AI-117), and a project's DORA metrics over 30 or 90 days from its production deployment records (AI-200; lead time not measured until commit times are recorded).
 - Verifying stage (AI-181): between Ready for review and Done for projects that deploy; a merge goes there unless it changed only docs or `infra/`; over 2 hours → Needs-you.
 - Verification run (AI-188, ADR-0159): a deploy to the first environment starts one read-only `verify` agent task for the Verifying tickets it contains (WebFetch of the deployed host only); pass → Done, fail → In progress + Needs-you with the evidence; a failed deploy sends them back.
+- Fix loop (AI-458, ADR-0184): with auto-build on, a ticket that fails verification goes back to Ready for a fix build that gets the failed criteria, at most twice per ticket; then Needs-you.
 - No silent buttons (AI-449): a bar while a write is in flight, a toast for a failed write the screen doesn't show, and a check that clicks every button on every screen ([feature](features/no-silent-buttons.md)).
 - Needs-you email (AI-77): each ticket that needs Andy, batched per 10 minutes, 20 a day; off until configured (runbook `email-notifications.md`).
 - Config proposals (inbox, MCP): a finding kind on 3+ PRs becomes a pending `AGENTS.md` change, never applied; idle until findings are stored (ADR-0097).

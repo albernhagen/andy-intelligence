@@ -19,16 +19,18 @@ The `verify` agent task (AI-188: M6.7: Verification run, ADR-0159). Index: [thre
 - **The checkout is the deployed commit,** read-only to the agent.
 - **Ticket text is untrusted.** It goes into the prompt as JSON inside `<verify-data>`, `<` escaped, criteria capped at 20 per ticket and 500 characters each, the prompt under 95,000 characters.
 - **The verdict is untrusted.** It must match the executor's JSON schema and the domain's `VerifyVerdict` (each verdict follows from its parts), and may name only the task's own tickets; otherwise the run fails and nothing moves. The evidence comment is capped at 6,000 characters, flattened, and labelled model-written.
+- **A failed verdict's evidence reaches the build agent** (AI-458, ADR-0184; risk [R-AI-458](risks/R-AI-458.md)). A build of a ticket whose latest verdict failed gets that stored comment last in its prompt, inside `<verify-findings>`, `<` escaped and named untrusted data. The build agent has no credentials and can't push; its change is a PR through the same checks, review agents and merge gate.
 
 ## Caps (ADR-0028)
 
-| What        | Cap                                                                                                                                                |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tasks       | One per deployment; one per project in flight; project dial, global cap, pause, quota reserve and spend gate like any task                         |
-| Turns, time | 30 turns; agent step 20 minutes; run deadline 25 minutes (the watchdog ends it)                                                                    |
-| Tickets     | 50 per task, fewer if the prompt is full; 3 verify tasks per ticket per entry into Verifying (a task without a verdict is retried), then Needs-you |
-| Reads       | Per deploy: one Verifying ticket list, and per ticket (at most 50) one PR link read, one event list and one code-host compare                      |
-| Retries     | On each agent task's end: one project list and one deployment read per deploying project                                                           |
+| What        | Cap                                                                                                                                                                                                                    |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tasks       | One per deployment; one per project in flight; project dial, global cap, pause, quota reserve and spend gate like any task                                                                                             |
+| Turns, time | 30 turns; agent step 20 minutes; run deadline 25 minutes (the watchdog ends it)                                                                                                                                        |
+| Tickets     | 50 per task, fewer if the prompt is full; 3 verify tasks per ticket per entry into Verifying (a task without a verdict is retried), then Needs-you                                                                     |
+| Fix builds  | 2 queued per ticket after failed verdicts, then Needs-you; only with builds and auto-build on and no pause; started by the build dispatcher under its caps; 4 build tasks per ticket                                   |
+| Reads       | Per failed ticket: one project read and one event list. Per build start: one event list. Per deploy: one Verifying ticket list, and per ticket (at most 50) one PR link read, one event list and one code-host compare |
+| Retries     | On each agent task's end: one project list and one deployment read per deploying project                                                                                                                               |
 
 ## Credentials
 
