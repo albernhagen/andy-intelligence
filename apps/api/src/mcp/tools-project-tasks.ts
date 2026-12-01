@@ -53,7 +53,7 @@ export function registerProjectTaskTools(
     "start_draft_brief",
     {
       description:
-        "Owner only. Starts a draft-brief agent task now (AI-412, ADR-0167): an agent reads Andy's notes (ideas, links, pasted docs), the repo read-only and pages on the hosts of links in the notes (at most 20, nothing else), follows platform/procedures/draft-brief.md and stores a draft of every brief answer with a research summary, sources and questions (read it with `brief_draft`; about 5-30 minutes). With feedback it redrafts the stored draft. Spends Claude quota. Refused while one is in flight, at the agent-tasks-at-once dial or the cap across projects, or without a repo or GitHub connection.",
+        "Owner only. Starts a draft-brief agent task now (AI-412, ADR-0167): an agent reads Andy's notes (ideas, links, pasted docs), the repo read-only and pages on the hosts Andy links in the notes, the feedback and docs/product/discovery.md (bare names count; at most 50, nothing else; ADR-0170), follows platform/procedures/draft-brief.md and stores a draft of every brief answer with a research summary, sources and questions (read it with `brief_draft`; about 5-30 minutes). With feedback it redrafts the stored draft. Spends Claude quota. Refused while one is in flight, at the agent-tasks-at-once dial or the cap across projects, or without a repo or GitHub connection.",
       inputSchema: {
         project: ProjectKey,
         notes: z

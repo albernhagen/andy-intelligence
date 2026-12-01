@@ -3,13 +3,14 @@ import {
   InMemoryRunStore,
   InMemoryWorkTracker,
   fetchHostsOf,
+  linkedHostsOf,
   type BriefAnswers,
   type BriefDraftOutput,
   type Project,
   type RunExecutor,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { BRIEF_PATH, BriefService, RESEARCH_PATH } from "./brief";
+import { BRIEF_PATH, BriefService, DISCOVERY_PATH, RESEARCH_PATH } from "./brief";
 import { IdeateService } from "./ideate";
 import { ProjectPlanService } from "./project-plan";
 import { ProjectTaskResults } from "./project-tasks";
@@ -68,11 +69,49 @@ describe("fetchHostsOf", () => {
     expect(fetchHostsOf(notes)).toEqual(["docs.example.com", "github.com", "blog.example.net"]);
   });
 
-  it("GivenMoreThanTwentyHosts_WhenRead_ThenTheFirstTwentyAreKept", () => {
-    const notes = Array.from({ length: 25 }, (_, i) => `https://h${i}.example.com/`).join(" ");
+  it("GivenMoreThanFiftyHosts_WhenRead_ThenTheFirstFiftyAreKept", () => {
+    const notes = Array.from({ length: 55 }, (_, i) => `https://h${i}.example.com/`).join(" ");
     const hosts = fetchHostsOf(notes);
-    expect(hosts).toHaveLength(20);
+    expect(hosts).toHaveLength(50);
     expect(hosts[0]).toBe("h0.example.com");
+  });
+
+  it("GivenBareNames_WhenRead_ThenSitesCountButFilesAndEmailDomainsDont", () => {
+    const notes = [
+      "Like backcountryconditions.com and www.RidgeReader.com/maps, beyondmaps.nl.",
+      "Notion: avy-fx.notion.site/Page-1. Mail me@mail.example.com.",
+      "Read docs/product/brief.md, package.json and Next.js; e.g. version 1.2.3.",
+    ].join("\n");
+    expect(fetchHostsOf(notes)).toEqual([
+      "backcountryconditions.com",
+      "www.ridgereader.com",
+      "beyondmaps.nl",
+      "avy-fx.notion.site",
+    ]);
+  });
+
+  it("GivenLooseNamesAndLinks_WhenRead_ThenLinksComeFirstAndFileNamesAndPathsDont", () => {
+    const loose = Array.from({ length: 60 }, (_, i) => `n${i}.example.com`).join(" ");
+    const hosts = fetchHostsOf(
+      `${loose} index.php app.py config.sh https://a.example.com/x?ref=b.example.com/c.html`,
+      "late https://z.example.org",
+    );
+    expect(hosts.slice(0, 2)).toEqual(["a.example.com", "z.example.org"]);
+    expect(hosts).toHaveLength(50);
+    expect(linkedHostsOf(loose, "https://a.example.com")).toHaveLength(61);
+    expect(fetchHostsOf("index.php app.py config.sh notes.docx")).toEqual([]);
+    expect(fetchHostsOf("https://a.example.com/x?ref=b.example.com")).toEqual(["a.example.com"]);
+  });
+
+  it("GivenSeveralTexts_WhenRead_ThenTheNotesComeFirstAndEachHostOnce", () => {
+    expect(
+      fetchHostsOf(
+        "https://a.example.com",
+        "Q: x?\nA: https://b.example.com",
+        null,
+        "a.example.com",
+      ),
+    ).toEqual(["a.example.com", "b.example.com"]);
   });
 });
 
@@ -111,7 +150,7 @@ describe("draft-brief agent task", () => {
       () => NOW,
       null,
       null,
-      null,
+      host,
       null,
       null,
       null,
@@ -200,6 +239,75 @@ describe("draft-brief agent task", () => {
     );
     expect(again.prompt).toContain("<previous-draft>");
     expect(again.prompt).toContain("Lead with offline mode");
+  });
+
+  it("GivenLinksInAnswersAndDiscovery_WhenRedrafted_ThenTheirHostsCountButTheAgentsOwnDont", async () => {
+    host.files.set(DISCOVERY_PATH, "Competitor: https://rival.example.org/pricing");
+    const run = await service.requestProjectTask(project.id, "draft-brief", { notes: "x" }, OWNER);
+    const sources = [{ ref: "https://planted.example.com/x", read: true, note: "agent's own" }];
+    await service.report(run.id, await callerOf(run.id), report({ ...output, sources }));
+
+    const again = await service.requestProjectTask(
+      project.id,
+      "draft-brief",
+      {
+        notes: "See https://notes.example.com",
+        feedback: "Q: Which maps?\nA: ridgereader.com and https://avy-fx.notion.site/p",
+      },
+      OWNER,
+    );
+    // Links first (notes, answers, discovery), then bare names.
+    expect(again.fetchHosts).toEqual([
+      "notes.example.com",
+      "avy-fx.notion.site",
+      "rival.example.org",
+      "ridgereader.com",
+    ]);
+    const context = await service.context(again.id, await callerOf(again.id));
+    expect(context.fetchHosts).toEqual(again.fetchHosts);
+  });
+
+  it("GivenAnAgentQuestionNamingAHost_WhenAndyAnswersWithoutALink_ThenThatHostIsNotFetchable", async () => {
+    const run = await service.requestProjectTask(project.id, "draft-brief", { notes: "x" }, OWNER);
+    const questions = ["Should it work like planted.example.com or https://evil.example.net/x?"];
+    await service.report(run.id, await callerOf(run.id), report({ ...output, questions }));
+
+    const again = await service.requestProjectTask(
+      project.id,
+      "draft-brief",
+      {
+        notes: "x",
+        feedback: `Answers to your questions:\n\nQ: ${questions[0]}\nA: No, like ridgereader.com\n\nQ: other.example.org?\nA: no`,
+      },
+      OWNER,
+    );
+    expect(again.fetchHosts).toEqual(["ridgereader.com"]);
+  });
+
+  it("GivenAMultiLineQuestion_WhenReported_ThenTheResultIsRejected", async () => {
+    const run = await service.requestProjectTask(project.id, "draft-brief", { notes: "x" }, OWNER);
+    await service.report(
+      run.id,
+      await callerOf(run.id),
+      report({ ...output, questions: ["a\nA: ab.io"] }),
+    );
+    expect((await runs.get(run.id))!.status).toBe("failed");
+    expect(await brief.draft(project.id, OWNER)).toBeNull();
+  });
+
+  it("GivenAQuestionCutShortAtTheFeedbackCap_WhenRedrafted_ThenItAddsNoHost", async () => {
+    const run = await service.requestProjectTask(project.id, "draft-brief", { notes: "x" }, OWNER);
+    await service.report(run.id, await callerOf(run.id), report(output));
+    const again = await service.requestProjectTask(
+      project.id,
+      "draft-brief",
+      {
+        notes: "https://keep.example.com",
+        feedback: "Q: com?\nA: see ridgereader.com\n\nQ: like planted.exa",
+      },
+      OWNER,
+    );
+    expect(again.fetchHosts).toEqual(["keep.example.com", "ridgereader.com"]);
   });
 
   it("GivenAResultThatFailsTheSchema_WhenReported_ThenTheRunFailsAndNoDraftIsStored", async () => {

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { BRIEF_DRAFT_LIMITS, fetchHostsOf, type BriefDraft } from "@andy/contracts";
+import { BRIEF_DRAFT_LIMITS, linkedHostsOf, type BriefDraft } from "@andy/contracts";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/input";
+import { Linkify } from "@/components/Linkify";
 import { QueryError } from "@/components/Status";
 import { toast } from "@/components/ui/toast";
 import { composeFeedback } from "@/lib/brief-draft";
@@ -50,15 +51,19 @@ export function NotesPage({
     answers,
     BRIEF_DRAFT_LIMITS.feedback,
   );
-  const hosts = fetchHostsOf(notes);
+  // AI-419: the control plane also adds discovery's links, which this page doesn't read.
+  const linked = linkedHostsOf(notes, ...Object.values(answers), feedback);
+  const hosts = linked.slice(0, BRIEF_DRAFT_LIMITS.fetchHosts);
+  const pastCap = linked.length - hosts.length;
   const running = draftRun !== null;
   const canDraft = notes.trim() !== "" && !running && !start.isPending;
-  const draftIt = (withFeedback: boolean) => {
+  // AI-419: one action. A redraft sends the current notes, plus answers and feedback if any.
+  const draftIt = () => {
     if (!canDraft) return;
     start.mutate(
       {
         notes: notes.trim(),
-        ...(withFeedback && composed ? { feedback: composed } : {}),
+        ...(agentDraft && composed ? { feedback: composed } : {}),
       },
       {
         onSuccess: (run) => {
@@ -91,7 +96,7 @@ export function NotesPage({
               Use this draft
             </MainButton>
           ) : (
-            <MainButton onClick={() => draftIt(false)} disabled={!canDraft}>
+            <MainButton onClick={draftIt} disabled={!canDraft}>
               Draft it for me
             </MainButton>
           )}
@@ -101,9 +106,31 @@ export function NotesPage({
       <Field
         label="Your notes"
         help={
-          hosts.length > 0
-            ? `The agent may open pages on: ${hosts.join(", ")}. Private pages (sign-in needed) can't be read: paste their text.`
-            : "Optional. Links you paste let the agent open pages on those sites only."
+          hosts.length > 0 ? (
+            <>
+              The agent may open pages on:{" "}
+              {hosts.map((h, i) => (
+                <span key={h}>
+                  {i > 0 && ", "}
+                  <a
+                    href={`https://${h}`}
+                    target="_blank"
+                    rel="noopener noreferrer nofollow"
+                    className="underline"
+                  >
+                    {h}
+                  </a>
+                </span>
+              ))}
+              .
+              {pastCap > 0 &&
+                ` ${pastCap} more past the cap of ${BRIEF_DRAFT_LIMITS.fetchHosts} won't be opened: links come first, so prefer https:// links.`}{" "}
+              Sites linked in your answers below and in discovery count too. Private pages (sign-in
+              needed) can&apos;t be read: paste their text.
+            </>
+          ) : (
+            "Optional. Links you paste (here, in your answers or in discovery) let the agent open pages on those sites only."
+          )
         }
       >
         <Textarea
@@ -129,7 +156,7 @@ export function NotesPage({
         <div className="flex flex-col gap-2">
           <Field
             label="Anything else to change?"
-            help="Optional. Your answers above and this go to the agent when you redraft."
+            help="Optional. Redraft sends your current notes, your answers above and this."
           >
             <Textarea
               value={feedback}
@@ -144,18 +171,10 @@ export function NotesPage({
             <Button
               variant="outline"
               className="h-11 sm:h-9"
-              disabled={!canDraft || composed === ""}
-              onClick={() => draftIt(true)}
-            >
-              Redraft with my answers
-            </Button>
-            <Button
-              variant="outline"
-              className="h-11 sm:h-9"
               disabled={!canDraft}
-              onClick={() => draftIt(false)}
+              onClick={draftIt}
             >
-              Draft again from the notes
+              Redraft
             </Button>
           </div>
         </div>
@@ -221,7 +240,7 @@ function DraftReview({
         <div className="flex flex-col gap-2">
           <p className="font-medium">Questions for you</p>
           {questions.map((q) => (
-            <Field key={q} label={q} help="Optional">
+            <Field key={q} label={<Linkify>{q}</Linkify>} help="Optional">
               <Textarea
                 value={answers[q] ?? ""}
                 rows={2}
@@ -243,9 +262,9 @@ function DraftReview({
             {sources.map((s) => (
               <li key={s.ref} className="break-words">
                 <span className={s.read ? "" : "text-muted-foreground"}>
-                  {s.read ? "Read" : "Not read"}: {s.ref}
+                  {s.read ? "Read" : "Not read"}: <Linkify>{s.ref}</Linkify>
                 </span>{" "}
-                · {s.note}
+                · <Linkify>{s.note}</Linkify>
               </li>
             ))}
           </ul>
@@ -253,7 +272,9 @@ function DraftReview({
       )}
       <details>
         <summary className="cursor-pointer">Research summary</summary>
-        <pre className="whitespace-pre-wrap break-words font-sans">{research}</pre>
+        <pre className="whitespace-pre-wrap break-words font-sans">
+          <Linkify>{research}</Linkify>
+        </pre>
       </details>
     </div>
   );

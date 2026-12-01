@@ -104,8 +104,8 @@ function withVerifyHost(stepRules, verifyHost) {
   return JSON.parse(text.replaceAll("${VERIFY_HOST}", verifyHost));
 }
 
-/** The most hosts a `${FETCH_HOST}` rule expands to (ADR-0028, AI-412). */
-export const MAX_FETCH_HOSTS = 20;
+/** The most hosts a `${FETCH_HOST}` rule expands to (ADR-0028, AI-412, AI-419). */
+export const MAX_FETCH_HOSTS = 50;
 
 /** Expands `${FETCH_HOST}` rules, one per host; no host: the rule goes and WebFetch is denied. */
 function withFetchHosts(stepRules, fetchHosts) {
@@ -115,7 +115,7 @@ function withFetchHosts(stepRules, fetchHosts) {
     hosts.length > MAX_FETCH_HOSTS ||
     hosts.some((h) => h.length > 253 || !HOST.test(h) || INTERNAL_SUFFIX.test(h))
   ) {
-    throw new Error("--fetch-hosts needs at most 20 public host names");
+    throw new Error(`--fetch-hosts needs at most ${MAX_FETCH_HOSTS} public host names`);
   }
   const expand = (rules) =>
     (rules ?? []).flatMap((rule) =>

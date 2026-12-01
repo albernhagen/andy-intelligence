@@ -86,7 +86,7 @@ import {
   type PlanState,
 } from "./plans";
 import { checkDor } from "./dor";
-import { BRIEF_PATH } from "./brief";
+import { BRIEF_PATH, DISCOVERY_PATH } from "./brief";
 import { briefContext } from "./brief-context";
 import type { NightUnattended } from "./night-unattended";
 import { RefineGate } from "./refine-gate";
@@ -422,8 +422,12 @@ export class RunService {
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
     checkProjectTaskStartable(project, step);
     const idea = step === "ideate" ? IdeateTaskRequest.parse({ idea: input.idea }).idea : null;
-    // AI-412, ADR-0167: the notes, feedback (a redraft) and the hosts the notes link.
-    const draft = step === "draft-brief" ? briefDraftInput(input) : null;
+    // AI-412, ADR-0167: the notes, feedback (a redraft) and the hosts Andy links. AI-419: in
+    // his notes, his answers and feedback, and discovery on the default branch; never the agent's.
+    const draft =
+      step === "draft-brief"
+        ? briefDraftInput(input, await this.readRepoDoc(projectId, repo, DISCOVERY_PATH))
+        : null;
     if (draft?.feedback && !project.briefDraft) {
       throw new DomainError("not_acceptable", "there is no draft to redraft: draft it first");
     }
@@ -1887,12 +1891,22 @@ export class RunService {
    * host at dispatch, never by the agent. Missing, or unreadable: null, and the task starts.
    */
   private async readBrief(projectId: string, repo: string): Promise<string | null> {
+    return this.readRepoDoc(projectId, repo, BRIEF_PATH, "project brief");
+  }
+
+  /** A doc on the repo's default branch; missing or unreadable: null, and the task starts. */
+  private async readRepoDoc(
+    projectId: string,
+    repo: string,
+    path: string,
+    name = path,
+  ): Promise<string | null> {
     if (!this.codeHost) return null;
     try {
       const info = await this.codeHost.getRepo(repo);
-      return info ? await this.codeHost.readFile(repo, BRIEF_PATH, info.defaultBranch) : null;
+      return info ? await this.codeHost.readFile(repo, path, info.defaultBranch) : null;
     } catch (err) {
-      log("WARNING", "project brief not read; the agent task starts without it", {
+      log("WARNING", `${name} not read; the agent task starts without it`, {
         projectId,
         repo,
         error: String(err),
@@ -2831,11 +2845,33 @@ export function refinePrompt(ticket: Ticket, repo: string, answered: Question[])
   ].join("\n");
 }
 
-/** A draft-brief task's checked input (AI-412): the request schema, then the notes' hosts. */
-function briefDraftInput(input: { notes?: string; feedback?: string | null }): BriefDraftInput {
+/**
+ * The feedback without the agent's own words (AI-419): the web quotes each answered question as
+ * one `Q:` line (`BriefDraftOutput` keeps questions to one line), and question text is agent
+ * output, so a host in it must not become fetchable. Every `Q:` line is dropped.
+ */
+function andysWords(feedback: string): string {
+  return feedback
+    .split("\n")
+    .filter((line) => !/^\s*Q:/i.test(line))
+    .join("\n");
+}
+
+/**
+ * A draft-brief task's checked input (AI-412): the request schema, then the hosts Andy linked:
+ * notes first, then his answers and feedback, then discovery (AI-419).
+ */
+function briefDraftInput(
+  input: { notes?: string; feedback?: string | null },
+  discovery: string | null,
+): BriefDraftInput {
   const { notes, feedback } = BriefDraftTaskRequest.parse({
     notes: input.notes,
     ...(input.feedback ? { feedback: input.feedback } : {}),
   });
-  return { notes, feedback: feedback ?? null, fetchHosts: fetchHostsOf(notes) };
+  return {
+    notes,
+    feedback: feedback ?? null,
+    fetchHosts: fetchHostsOf(notes, feedback && andysWords(feedback), discovery),
+  };
 }

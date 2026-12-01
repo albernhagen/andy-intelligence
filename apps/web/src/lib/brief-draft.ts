@@ -1,4 +1,11 @@
-import { BriefAnswers, type BriefDraftAnswers } from "@andy/contracts";
+import {
+  BRIEF_ANSWER_CHARS,
+  BRIEF_LIST_ITEM_CHARS,
+  BRIEF_LIST_ITEMS,
+  BriefAnswers,
+  type BriefDraftAnswers,
+} from "@andy/contracts";
+import { briefSectionWords } from "@andy/domain";
 
 /**
  * The brief form's model (AI-373): the onboarding interview's answers (`onboard.md`, the same
@@ -128,6 +135,57 @@ const lines = (text: string) =>
 /** The questions on a page still unanswered (optional ones never are). */
 export function missingOn(page: BriefPage, draft: BriefDraft): DraftQuestion[] {
   return page.questions.filter((q) => !q.optional && draft[q.field].trim() === "");
+}
+
+export interface SectionWords {
+  title: string;
+  words: number;
+  maxWords: number;
+}
+
+/**
+ * Each answer's section with its words and cap, counted as the submit check counts them
+ * (AI-419), so the form shows an over-cap section while Andy types, not when he proposes.
+ */
+export function sectionWordsOf(draft: BriefDraft): Record<DraftField, SectionWords> {
+  const answers = {
+    projectName: "",
+    ...draft,
+    goals: lines(draft.goals),
+    nonGoals: lines(draft.nonGoals),
+    openQuestions: lines(draft.openQuestions),
+    design: draft.design.trim() ? draft.design : undefined,
+  } as BriefAnswers;
+  const out = {} as Record<DraftField, SectionWords>;
+  for (const { title, words, maxWords, fields } of briefSectionWords(answers)) {
+    for (const f of fields) out[f as DraftField] = { title, words, maxWords };
+  }
+  return out;
+}
+
+/**
+ * Why one answer can't be submitted as typed (AI-419): too many list items, an item or an answer
+ * too long, or its section over its word cap. Null when it fits. Shown under the field.
+ */
+export function fieldProblem(q: DraftQuestion, draft: BriefDraft): string | null {
+  const text = draft[q.field];
+  if (q.list) {
+    const items = lines(text);
+    if (items.length > BRIEF_LIST_ITEMS) {
+      return `${items.length} items; at most ${BRIEF_LIST_ITEMS}, one per line.`;
+    }
+    const long = items.findIndex((i) => i.length > BRIEF_LIST_ITEM_CHARS);
+    if (long >= 0) {
+      return `Line ${long + 1} is ${items[long]!.length} characters; at most ${BRIEF_LIST_ITEM_CHARS}.`;
+    }
+  } else if (text.trim().length > BRIEF_ANSWER_CHARS) {
+    return `${text.trim().length} characters; at most ${BRIEF_ANSWER_CHARS}.`;
+  }
+  const w = sectionWordsOf(draft)[q.field];
+  if (w.words > w.maxWords) {
+    return `${w.title} is ${w.words} words; cut ${w.words - w.maxWords} to fit its cap of ${w.maxWords}. Detail can go in the research file.`;
+  }
+  return null;
 }
 
 /** The answers MCP `submit_brief` takes, checked by the same schema; null while incomplete. */

@@ -15,15 +15,18 @@ export const BRIEF_DRAFT_LIMITS = {
   notes: 60_000,
   feedback: 4000,
   answer: 2000,
-  listItem: 300,
-  listItems: 10,
+  listItem: 500,
+  listItems: 15,
   research: 20_000,
   sources: 30,
   source: 500,
   questions: 10,
   question: 500,
-  /** Hosts the agent may fetch: those of links in the notes, first ones first (ADR-0028). */
-  fetchHosts: 20,
+  /**
+   * Hosts the agent may fetch: those Andy links in his notes, his answers and discovery, first
+   * ones first (ADR-0028). Fits a long list of links; past it, the rest aren't opened.
+   */
+  fetchHosts: 50,
 } as const;
 
 const L = BRIEF_DRAFT_LIMITS;
@@ -65,7 +68,11 @@ export const BriefDraftOutput = z.strictObject({
   research: text(L.research),
   sources: z.array(BriefDraftSource).max(L.sources),
   /** What the agent needs Andy to decide; shown beside the draft. */
-  questions: z.array(text(L.question)).max(L.questions),
+  // One line each (AI-419): the redraft quotes each as one `Q:` line, which the control plane
+  // drops before reading hosts, so a question can't pose as one of Andy's answers.
+  questions: z
+    .array(text(L.question).regex(/^[^\r\n]*$/, "one line, no line breaks"))
+    .max(L.questions),
 });
 export type BriefDraftOutput = z.infer<typeof BriefDraftOutput>;
 
@@ -106,20 +113,44 @@ export const runFetchHostFields = {
   fetchHosts: z.array(FetchHost).max(L.fetchHosts).default([]),
 };
 
+/** File extensions that look like a TLD in bare text ("brief.md", "next.js"): never a host. */
+const FILE_LIKE = new Set(
+  "md mdx txt json yml yaml toml ini cfg conf ts tsx js jsx mjs cjs vue svelte py pyc ipynb go rs rb php java kt kts gradle cs c h cpp swift dart tf sh bat ps1 css scss html htm xml svg png jpg jpeg gif webp mp3 mp4 mov wav pdf doc docx xls xlsx ppt pptx csv tsv lock env log sql zip tar gz bak tmp exe dll bin".split(
+    " ",
+  ),
+);
+
 /**
- * The hosts of `http(s)` links in Andy's notes, lowercased, de-duplicated, first seen first,
- * at most `fetchHosts`. IP addresses, single labels and internal suffixes are left out, so the
- * agent can reach only public names Andy wrote down.
+ * The hosts Andy links in his own text (notes, his answers and feedback, discovery), lowercased,
+ * de-duplicated, first seen first, at most `fetchHosts`: `http(s)://` links, and bare names such
+ * as `www.example.com` or `example.com/page` (AI-415). IP addresses, single labels, internal
+ * suffixes, e-mail domains and file names ("brief.md") are left out, so the agent can reach only
+ * public names Andy wrote down.
  */
-export function fetchHostsOf(notes: string): string[] {
+export function fetchHostsOf(...texts: (string | null | undefined)[]): string[] {
+  return linkedHostsOf(...texts).slice(0, L.fetchHosts);
+}
+
+/**
+ * Every host `fetchHostsOf` would take, uncapped: `http(s)://` links from all texts first, then
+ * bare names, so loose names can't push a real link past the cap. The web shows how many fall
+ * past it (AI-419).
+ */
+export function linkedHostsOf(...texts: (string | null | undefined)[]): string[] {
   const hosts: string[] = [];
-  for (const m of notes.matchAll(/https?:\/\/([^\s/?#"'<>)\]]+)/gi)) {
-    let host = m[1]!.toLowerCase();
-    if (host.includes("@")) continue;
-    host = host.replace(/:\d+$/, "").replace(/\.$/, "");
-    if (!FetchHost.safeParse(host).success || hosts.includes(host)) continue;
-    hosts.push(host);
-    if (hosts.length >= L.fetchHosts) break;
+  const add = (raw: string, bare: boolean) => {
+    if (raw.includes("@")) return;
+    const host = raw.toLowerCase().replace(/:\d+$/, "").replace(/\.$/, "");
+    if (bare && FILE_LIKE.has(host.slice(host.lastIndexOf(".") + 1))) return;
+    if (FetchHost.safeParse(host).success && !hosts.includes(host)) hosts.push(host);
+  };
+  const link = /https?:\/\/([^\s/?#"'<>)\]]+)/gi;
+  const bareName = /(?<![\w.@/:-])((?:[a-z0-9-]+\.)+[a-z]{2,63})(?![\w@-])/gi;
+  for (const text of texts) for (const m of (text ?? "").matchAll(link)) add(m[1]!, false);
+  for (const text of texts) {
+    // Whole links are blanked first, so their hosts and paths aren't read again as bare names.
+    const rest = (text ?? "").replace(/https?:\/\/[^\s<>"'`]+/gi, " ");
+    for (const m of rest.matchAll(bareName)) add(m[1]!, true);
   }
   return hosts;
 }

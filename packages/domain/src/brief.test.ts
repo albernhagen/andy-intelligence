@@ -9,6 +9,7 @@ import {
 import { describe, expect, it, vi } from "vitest";
 import {
   BRIEF_PATH,
+  briefSectionWords,
   BRIEF_PRS_PER_HOUR,
   BRIEF_STATUS_CACHE_MS,
   BriefService,
@@ -83,8 +84,15 @@ describe("renderBrief", () => {
   });
 
   it("GivenASectionOverItsCap_WhenRendered_ThenRejectedNamingThatSection", () => {
-    const result = renderBrief({ ...full, vision: words(81) });
-    expect(result).toEqual({ ok: false, section: "Vision", words: 81, maxWords: 80 });
+    const result = renderBrief({ ...full, vision: words(201) });
+    expect(result).toEqual({ ok: false, section: "Vision", words: 201, maxWords: 200 });
+  });
+
+  it("GivenAnswers_WhenSectionWordsAreCounted_ThenTheyMatchWhatRenderBriefChecks", () => {
+    const answers = { ...full, vision: words(201) };
+    const vision = briefSectionWords(answers).find((s) => s.title === "Vision");
+    expect(vision).toMatchObject({ words: 201, maxWords: 200, fields: ["vision"] });
+    expect(renderBrief(answers)).toMatchObject({ ok: false, words: vision!.words });
   });
 
   it("GivenTwoSectionsOverTheirCaps_WhenRendered_ThenTheFirstIsNamed", () => {
@@ -108,15 +116,15 @@ describe("renderBrief", () => {
   });
 
   it("GivenADesignAnswer_WhenTheArchitectureSectionIsFull_ThenTheDesignAnswerSharesTheCap", () => {
-    // Pad the design answer until the six answers fill exactly the section's 200 words.
+    // Pad the design answer until the six answers fill exactly the section's 400 words.
     const answers: BriefAnswers = { ...full, design: "x" };
-    answers.design = `x ${words(200 - sectionWords(answers, "design"))}`;
-    expect(sectionWords(answers, "design")).toBe(200);
+    answers.design = `x ${words(400 - sectionWords(answers, "design"))}`;
+    expect(sectionWords(answers, "design")).toBe(400);
     expect(renderBrief({ ...answers, design: `${answers.design} more` })).toMatchObject({
       ok: false,
       section: "Architectural expectations",
-      words: 201,
-      maxWords: 200,
+      words: 401,
+      maxWords: 400,
     });
   });
 
@@ -296,7 +304,7 @@ describe("BriefService", () => {
   it("GivenASectionOverItsCap_WhenSubmitted_ThenRefusedNamingItAndNoPr", async () => {
     const { host, project, service } = await setup();
     const err = await service
-      .submit(project.id, { ...full, vision: words(81) }, OWNER)
+      .submit(project.id, { ...full, vision: words(201) }, OWNER)
       .catch((e: unknown) => e);
     expect(err).toBeInstanceOf(DomainError);
     expect(err).toMatchObject({ code: "brief_too_long", details: ["Vision"] });

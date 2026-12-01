@@ -147,7 +147,7 @@ jobs:
             and (.step != "verify" or ((.verify.url | ltrimstr("https://") | split("/") | .[0])
               | test("[.](internal|local|localhost|localdomain|lan|home[.]arpa|intranet|corp)$") | not))
             and (.step == "verify" or ((.verify // null) == null))
-            and ((.fetchHosts // []) | type == "array" and length <= 20 and all(.[];
+            and ((.fetchHosts // []) | type == "array" and length <= 50 and all(.[];
               type == "string" and length <= 253
               and test("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$")
               and (test("[.](internal|local|localhost|localdomain|lan|home[.]arpa|intranet|corp)$") | not)))
@@ -199,8 +199,8 @@ jobs:
               # above, at most 20); none: no WebFetch at all. No Bash or WebSearch.
               read_only=true
               fetch_hosts=$(jq -r '(.fetchHosts // []) | join(",")' "$body")
-              # Length checked apart: macOS bash 3.2 regex caps {m,n} at 255, so {0,5100} never matches.
-              [[ "$fetch_hosts" =~ ^[a-z0-9.,-]*$ && ${#fetch_hosts} -le 5100 ]] || fail "unexpected fetch hosts"
+              # Length checked apart: macOS bash 3.2 regex caps {m,n} at 255, so {0,12750} never matches.
+              [[ "$fetch_hosts" =~ ^[a-z0-9.,-]*$ && ${#fetch_hosts} -le 12750 ]] || fail "unexpected fetch hosts"
               if [ -n "$fetch_hosts" ]; then
                 fetch_allow=$(jq -r '(.fetchHosts // []) | map(",WebFetch(domain:\(.))") | join("")' "$body")
               else

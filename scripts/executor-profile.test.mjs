@@ -353,7 +353,7 @@ describe("buildProfile: fetch hosts (AI-412, ADR-0167)", () => {
   });
 
   it("GivenABadOrTooManyHosts_WhenBuilt_ThenRefused", () => {
-    const many = Array.from({ length: 21 }, (_, i) => `h${i}.example.com`).join(",");
+    const many = Array.from({ length: 51 }, (_, i) => `h${i}.example.com`).join(",");
     for (const fetchHosts of ["localhost", "169.254.169.254", "db.internal", "a.b/c", many]) {
       expect(
         () => buildProfile({ profile, step: "draft-brief", root: ROOT, fetchHosts }),
