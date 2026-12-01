@@ -163,7 +163,8 @@ export function BoardPage() {
   );
 
   return (
-    <section className="space-y-4 max-sm:space-y-2">
+    <section className="flex flex-col gap-4 max-sm:gap-2">
+      {/* On a phone the card sits below the stage, so the first ticket stays near the top. */}
       <WhatsNext projectId={projectId} />
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         {/* Title and work views share one row, as in the approved board mockup (AI-374). */}

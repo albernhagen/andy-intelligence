@@ -10,8 +10,8 @@ import { useNextActions } from "@/lib/next-actions";
  * tickets. The first action's button is the primary one. Nothing to do: it says so in one line.
  * Shows nothing while loading or when the read fails (the board below has its own error).
  *
- * On a phone it is one line, so the first ticket stays near the top (AI-337): the first action
- * with its title cut to fit, and a "+N" button that shows the rest.
+ * On a phone it sits below the board's stage, so the first ticket stays near the top (AI-337),
+ * and is one line: the first action with its title cut to fit, and a "+N" button for the rest.
  */
 export function WhatsNext({ projectId }: { projectId: string }) {
   const next = useNextActions(projectId);
@@ -20,7 +20,10 @@ export function WhatsNext({ projectId }: { projectId: string }) {
   const { actions } = next.data;
   if (actions.length === 0)
     return (
-      <section aria-label="What's next" className="px-1 text-sm text-muted-foreground">
+      <section
+        aria-label="What's next"
+        className="px-1 text-sm text-muted-foreground max-sm:order-last"
+      >
         What's next: nothing needs you.
       </section>
     );
@@ -28,7 +31,7 @@ export function WhatsNext({ projectId }: { projectId: string }) {
   return (
     <section
       aria-label="What's next"
-      className="rounded-lg border border-border bg-raised px-3 py-2 max-sm:py-0.5"
+      className="rounded-lg border border-border bg-raised px-3 py-2 max-sm:order-last max-sm:py-0.5"
     >
       <h3 className="text-xs font-medium text-muted-foreground max-sm:sr-only">What's next</h3>
       <ul className="divide-y divide-border">

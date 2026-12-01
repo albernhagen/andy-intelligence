@@ -1,6 +1,6 @@
 # What's next
 
-Each project's board opens with a **What's next** card (AI-445): what Andy does next to move the project on, in order, each with one button that opens where it is done. Nothing to do: "What's next: nothing needs you."
+Each project's board opens with a **What's next** card (AI-445): what Andy does next to move the project on, in order, each with one button that opens where it is done. Nothing to do: "What's next: nothing needs you." On a phone the card sits below the stage and is one line (the first action, "+N" for the rest), so the first ticket stays near the top.
 
 | Action                    | Shown when                                                                                                  | Opens       |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------- | ----------- |
