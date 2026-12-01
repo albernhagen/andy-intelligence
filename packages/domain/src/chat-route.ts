@@ -4,7 +4,7 @@ import type { SpendPrices } from "./spend-gate";
 import type { PricedModel } from "./spend-estimate";
 
 /**
- * Chat turns' route (AI-423, ADR-0171). A chat step (`brief-chat`, `plan-chat`, `ideate-chat`) never runs an agent: it calls
+ * Chat turns' route (AI-423, ADR-0171). A chat step (`brief-chat`, `plan-chat`, `ideate-chat`, `milestone-chat`) never runs an agent: it calls
  * the Claude API directly (`direct` harness, `claude-api` provider). Its model follows the step's
  * tier in routing settings: frontier and strong use Opus 5.5 (the default, Andy 2026-12-01),
  * fast and cheap Sonnet 5.5. The `claude-api` provider switch in routing turns chat on and off.
@@ -14,6 +14,7 @@ export const CHAT_STEPS = [
   "brief-chat",
   "plan-chat",
   "ideate-chat",
+  "milestone-chat",
 ] as const satisfies readonly RunStep[];
 export type ChatStep = (typeof CHAT_STEPS)[number];
 

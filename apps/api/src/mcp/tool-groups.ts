@@ -17,6 +17,7 @@ export { registerIdeateTools as ideate } from "./tools-ideate";
 export { registerInFlightTools as inFlight } from "./tools-inflight";
 export { registerLogoTools as logo } from "./tools-logo";
 export { registerMergeTools as merge } from "./tools-merge";
+export { registerMilestoneInterviewTools as milestoneInterview } from "./tools-milestone-interview";
 export { registerMilestoneMapTools as milestoneMap } from "./tools-milestone-map";
 export { registerMilestoneTools as milestones } from "./tools-milestones";
 export { registerNextActionsTools as nextActions } from "./tools-next-actions";

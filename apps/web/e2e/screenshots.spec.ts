@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { IdeateChatView } from "@andy/contracts";
+import type { IdeateChatView, MilestoneInterviewView } from "@andy/contracts";
 import { cancelDrag, holdMidDrag } from "./drag";
 import { expectShellLoaded } from "./shell";
 import { expectPageFits, expectTouchTargets } from "./phone";
@@ -147,6 +147,114 @@ for (const phone of [false, true]) {
     });
   });
 }
+
+/** AI-434: an approved milestone's interview, one round done: questions to answer and the proposal so far. */
+for (const phone of [false, true]) {
+  test(`milestone: Interview with Claude, a round done${phone ? " on a phone" : ""}`, async ({
+    page,
+  }) => {
+    // A tall desktop window, not a full-page capture: that remounts the page and empties the form.
+    await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1280, height: 1500 });
+    await page.clock.setFixedTime(SEED_NOW);
+    await page.route("**/api/projects/ops/milestones/m1/interview", (route) =>
+      route.request().method() === "GET"
+        ? route.fulfill({ json: INTERVIEW_ROUND })
+        : route.fallback(),
+    );
+    await open(page, "/p/ops/m/m1", "Every service has a timed, rehearsed restore");
+    const form = page.getByRole("form", { name: "Interview with Claude" });
+    await form
+      .getByLabel("1. Which services are in scope? (default: the API and its database)")
+      .fill("The API, its database and the file store");
+    await form.getByText("2 stories, 2 done-when").first().click();
+    await expect(form.getByRole("button", { name: "Send answers" })).toBeEnabled();
+    if (phone) {
+      await expectPageFits(page);
+      await expectTouchTargets(form);
+    }
+    await expect(page).toHaveScreenshot(`${phone ? "phone-" : ""}milestone-interview.png`, {
+      fullPage: phone,
+    });
+  });
+}
+
+const drillStory = (title: string, body: string, blockedBy: number[] = []) => ({
+  title,
+  type: "chore" as const,
+  size: "S" as const,
+  sizeReason: "One runbook and one timed run.",
+  body,
+  acceptanceCriteria: ["WHEN the drill runs the system shall record how long the restore took"],
+  touches: [],
+  blockedBy,
+});
+
+/** One round of a milestone's interview: Claude's reply, two open questions and a first proposal. */
+const INTERVIEW_ROUND: MilestoneInterviewView = {
+  status: { on: true },
+  busyWith: null,
+  chat: {
+    messages: [
+      {
+        role: "user",
+        text: "Start the interview.",
+        at: "2026-11-04T14:55:00.000Z",
+        runId: null,
+        fetched: [],
+      },
+      {
+        role: "assistant",
+        text: "I read this as: every service can be restored from backup by following a runbook, and each restore has been timed once. I drafted two epics on that reading. Two answers would change them.",
+        at: "2026-11-04T14:55:30.000Z",
+        runId: "run-milestone-chat-1",
+        fetched: [],
+      },
+    ],
+    spentMicroUsd: 62_000,
+    startedAt: "2026-11-04T14:55:00.000Z",
+    updatedAt: "2026-11-04T14:55:30.000Z",
+    rev: "rev-1",
+  },
+  draft: {
+    runId: "run-milestone-chat-1",
+    draftedAt: "2026-11-04T14:55:30.000Z",
+    proposal: {
+      summary:
+        "Two epics: write and rehearse a restore per service, then keep the timings visible. Open: which services, and how often drills repeat.",
+      spec: "## Goal\n\nEvery service has a timed, rehearsed restore.\n\n## In scope\n\nA runbook and one timed drill per service.\n\n## Out of scope\n\nNew backup tooling (M2: Backups).",
+      questions: [
+        "Which services are in scope? (default: the API and its database)",
+        "How often should a drill repeat? (default: every quarter)",
+      ],
+      epics: [
+        {
+          title: "Restore any service from its runbook",
+          outcome: "Anyone on call can restore each service by following its runbook.",
+          body: "Restores live in people's heads. Write one runbook per service and rehearse it once.",
+          acceptanceCriteria: [
+            "WHEN a service's runbook is followed the system shall be restored from last night's backup",
+            "IF a step fails THEN the runbook shall say how to roll back",
+          ],
+          stories: [
+            drillStory("Restore runbook for the API", "Write the steps and rehearse them once."),
+            drillStory(
+              "Restore runbook for the database",
+              "Point-in-time restore, rehearsed.",
+              [0],
+            ),
+          ],
+        },
+        {
+          title: "See how long each restore takes",
+          outcome: "Each service shows its last drill's date and restore time.",
+          body: "A restore nobody timed is a guess. Record each drill and show the latest.",
+          acceptanceCriteria: ["WHEN a drill ends the system shall store its date and duration"],
+          stories: [drillStory("Record a drill's timing", "Store date, service and minutes.")],
+        },
+      ],
+    },
+  },
+};
 
 /** One round of the ideate chat: Andy's idea, Claude's reply and the proposal it handed back. */
 const IDEATE_ROUND: IdeateChatView = {

@@ -34,6 +34,7 @@ import type { SetupChecklistReader } from "../setup";
 import type { BriefChatService } from "../brief-chat-service";
 import type { PlanChatService } from "../plan-chat-service";
 import type { IdeateChatService } from "../ideate-chat-service";
+import type { MilestoneInterviewService } from "../milestone-interview-service";
 import type { SpendSettingsService } from "../spend";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -79,6 +80,8 @@ export interface ToolDeps {
   /** The plan chat (AI-432); the app always passes it, unit tests may not. */
   planChat?: PlanChatService;
   ideateChat?: IdeateChatService;
+  /** The milestone interview (AI-434); absent or null: no interview tools (no milestone store). */
+  milestoneInterview?: MilestoneInterviewService | null;
   /** Epic breakdowns (AI-383); absent or null: no breakdown tools, none in `list_needs_me`. */
   breakdowns?: EpicBreakdownService | null;
   /** Config proposals from review findings (ADR-0097); absent or null: no config tools. */

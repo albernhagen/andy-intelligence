@@ -17,6 +17,7 @@ export { apiRoutes as ideate } from "./ideate";
 export { apiRoutes as inFlight } from "./in-flight";
 export { apiRoutes as mcp } from "./mcp";
 export { apiRoutes as merges } from "./merges";
+export { apiRoutes as milestoneInterview } from "./milestone-interview";
 export { apiRoutes as milestoneMap } from "./milestone-map";
 export { apiRoutes as milestones } from "./milestones";
 export { apiRoutes as nextActions } from "./next-actions";

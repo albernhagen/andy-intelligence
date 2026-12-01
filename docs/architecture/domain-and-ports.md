@@ -40,7 +40,7 @@ Contracts live in `packages/contracts` (Zod schemas, TypeScript interfaces; Open
 | `Executor` | RunRequest, RunStatus, RunResult, CompletionSignal, Artifact links | **Claude Code via Actions**, **Jules REST API**, **OpenCode via Actions** | Cloud Run Jobs, Agent SDK, Replicas |
 | `RunStore` | Run (status changes conditional on the current one: a late callback can't undo an ended run) | **Firestore** (M1.6a) | Local store (ADR-0032) |
 | `ModelGateway` | Completion, Usage, Cost | **OpenRouter** (AI-250: built, unwired; direct single-call steps) | LiteLLM, direct providers |
-| `ChatModel` | Chat turn, streamed text, page fetch, Usage | **Claude API** (AI-423: streamed, web fetch on given hosts, an output tool nothing runs (AI-421, AI-432, AI-433); behind the spend gate, ADR-0171) | Other chat providers |
+| `ChatModel` | Chat turn, streamed text, page fetch, Usage | **Claude API** (AI-423: streamed, web fetch on given hosts, an output tool nothing runs (AI-421, AI-432, AI-433, AI-434); behind the spend gate, ADR-0171) | Other chat providers |
 | `QuotaSource` (`QuotaStore` adds `save`) | QuotaReading | Claude `rate_limit_event` capture from run reports (§10.5), Jules task counter | Official APIs when available |
 | `Notifier` | Notice, Urgency | UI (banner + Needs-you inbox); **Email** on Resend (AI-77: batched, 20 a day; `NotifyLedger`, `NotifyFlushQueue`) | Web Push (`PushSender`: AI-178), `PushSubscriptionStore` (ADR-0052), Slack |
 | `Deployer` | Release, Promotion, Rollback | `release.yml` by `workflow_dispatch` (ADR-0114) | other deploy kinds |
