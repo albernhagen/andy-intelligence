@@ -11,4 +11,4 @@
 
 **Limits:** desktop width only; buttons visible when a screen opens, not ones inside a closed menu or dialog.
 
-**Cost:** about a minute more in the screenshot job. Playwright's whole-run cap went from 5 to 8 minutes; the job's own 10-minute cap is unchanged.
+**Cost:** about two and a half minutes more in the screenshot job (first CI run: the whole Playwright run took 4.5 minutes, the slowest screen 14 s of its 60 s cap). Playwright's whole-run cap went from 5 to 8 minutes; the job's own 10-minute cap is unchanged.
