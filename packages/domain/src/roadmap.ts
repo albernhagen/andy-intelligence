@@ -98,6 +98,8 @@ export interface RoadmapMilestone {
   epicKeys: string[];
   /** Why it is worth building (ADR-0149), or null when nobody wrote one. */
   case: MilestoneCase | null;
+  /** Its spec from an accepted interview (AI-452), markdown as written by Claude; null: none. */
+  spec: string | null;
   /** Derived, never stored (ADR-0149): its tickets that aren't Cancelled, and their sizes. */
   effort: RoadmapEffort;
 }
@@ -261,6 +263,7 @@ function milestoneEntry(
     counts: epics.reduce((c, e) => sum(c, e.counts), NO_COUNTS),
     epicKeys: epics.map((e) => e.key),
     case: m.case ?? null,
+    spec: m.spec ?? null,
     effort: effortOf(tickets),
   };
 }
