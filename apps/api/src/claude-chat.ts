@@ -12,9 +12,10 @@ import {
 
 /**
  * The `ChatModel` port's Claude API adapter (AI-423, ADR-0171). One streamed Messages API call per
- * turn. The only tool is Anthropic's server-side web fetch, limited to the caller's hosts
- * (`allowed_domains`), so pages are fetched by Anthropic, never from our network. No hosts: no
- * tool. No retries (a retried call may be billed twice), one deadline per turn.
+ * turn. Tools: Anthropic's server-side web fetch, limited to the caller's hosts
+ * (`allowed_domains`), so pages are fetched by Anthropic, never from our network (no hosts: no
+ * fetch tool); and the caller's output tool, which nothing runs: its input is handed back
+ * (AI-421). No retries (a retried call may be billed twice), one deadline per turn.
  *
  * The key is read at call time from a secret by name, never from the request, and never logged.
  * Reply text and fetched pages are untrusted: only text, fetch URLs and usage leave this file.
@@ -108,6 +109,14 @@ export class ClaudeChatModel implements ChatModel {
             },
           ]
         : [];
+    const out = request.outputTool;
+    if (out) {
+      tools.push({
+        name: out.name,
+        description: out.description,
+        input_schema: out.inputSchema as Anthropic.Tool.InputSchema,
+      });
+    }
 
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), CHAT_LIMITS.timeoutMs);
@@ -144,8 +153,17 @@ export class ClaudeChatModel implements ChatModel {
       const message = await stream.finalMessage();
       const usage = chatUsageOf(message.usage);
       const stop = (message.stop_reason && STOP[message.stop_reason]) ?? "end";
-      log("INFO", "chat turn done", { model: request.model, stop, usage });
-      return { outcome: "ok", text: text.join(""), stop, usage };
+      const called = out
+        ? (message.content ?? []).find((b) => b.type === "tool_use" && b.name === out.name)
+        : undefined;
+      const toolInput = called?.type === "tool_use" ? called.input : null;
+      log("INFO", "chat turn done", {
+        model: request.model,
+        stop,
+        usage,
+        tool: toolInput !== null,
+      });
+      return { outcome: "ok", text: text.join(""), stop, usage, toolInput };
     } catch (err) {
       const status = err instanceof Anthropic.APIError ? (err.status ?? null) : null;
       const reason = abort.signal.aborted

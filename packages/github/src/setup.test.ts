@@ -13,13 +13,17 @@ describe("appManifest", () => {
     expect(m.default_events.sort()).toEqual(["check_run", "pull_request", "push", "workflow_run"]);
   });
 
-  it("GivenTheApp_WhenBuilt_ThenItCanNotEditWorkflowsOrAdministerRepos", () => {
+  it("GivenTheApp_WhenBuilt_ThenItCanNotEditWorkflowsAndAdministersOnlyForTheRollout", () => {
+    // ADR-0173: administration, issues and security events for the baseline settings rollout.
     expect(APP_PERMISSIONS).toEqual({
       metadata: "read",
       contents: "write",
       pull_requests: "write",
       checks: "read",
       actions: "write",
+      administration: "write",
+      issues: "write",
+      security_events: "write",
     });
   });
 

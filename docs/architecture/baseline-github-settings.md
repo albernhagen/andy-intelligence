@@ -1,6 +1,6 @@
 # andy-intelligence — §8.1 baseline: GitHub settings rows
 
-Rows moved unchanged from the §8.1 table in [template-and-baseline.md](template-and-baseline.md) (AI-221).
+Rows moved unchanged from the §8.1 table in [template-and-baseline.md](template-and-baseline.md) (AI-221). Since AI-429 the App applies the G rows to every managed repo when a CLI release is tagged (ADR-0173); `apply` with Andy's login stays for andy-intelligence and for a repo's first onboarding.
 
 | Guardrail | ADR | Source in this repo | Carried by | Status |
 |---|---|---|---|---|

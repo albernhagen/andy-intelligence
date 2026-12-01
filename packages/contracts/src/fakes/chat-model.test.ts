@@ -41,7 +41,7 @@ describe("InMemoryChatModel", () => {
       { type: "text", text: "Hel" },
       { type: "text", text: "lo" },
     ]);
-    expect(result).toEqual({ outcome: "ok", text: "Hello", stop: "end", usage });
+    expect(result).toEqual({ outcome: "ok", text: "Hello", stop: "end", usage, toolInput: null });
     expect(model.calls).toHaveLength(1);
   });
 
