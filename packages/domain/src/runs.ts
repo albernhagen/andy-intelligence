@@ -90,6 +90,7 @@ import {
 } from "./plans";
 import { checkDor } from "./dor";
 import { BRIEF_PATH, DISCOVERY_PATH } from "./brief";
+import { andysWords } from "./brief-chat";
 import { briefContext } from "./brief-context";
 import type { NightUnattended } from "./night-unattended";
 import { RefineGate } from "./refine-gate";
@@ -3007,18 +3008,6 @@ export function refinePrompt(ticket: Ticket, repo: string, answered: Question[])
     JSON.stringify(snapshot, null, 2).replace(/</g, "\\u003c"),
     "</ticket>",
   ].join("\n");
-}
-
-/**
- * The feedback without the agent's own words (AI-419): the web quotes each answered question as
- * one `Q:` line (`BriefDraftOutput` keeps questions to one line), and question text is agent
- * output, so a host in it must not become fetchable. Every `Q:` line is dropped.
- */
-function andysWords(feedback: string): string {
-  return feedback
-    .split("\n")
-    .filter((line) => !/^\s*Q:/i.test(line))
-    .join("\n");
 }
 
 /**

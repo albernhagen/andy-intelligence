@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import {
   assertSettingSubpath,
+  assertSettingWrite,
+  type RepoSettingMethod,
   BaselineProposal,
   ChangedFile,
   FileProposal,
@@ -849,6 +851,34 @@ export class GitHubCodeHost implements CodeHost {
     const route = `GET /repos/{owner}/{repo}${subpath === "" ? "" : `/${subpath}`}`;
     try {
       const res = await client.octokit.request(route, client.repo);
+      return { status: res.status, data: res.data ?? null };
+    } catch (err) {
+      const e = err as { status?: number; response?: { data?: unknown } };
+      if (typeof e.status !== "number" || e.status < 400) throw err;
+      return { status: e.status, data: e.response?.data ?? null };
+    }
+  }
+
+  /**
+   * One baseline settings write (AI-429, ADR-0173): only what `assertSettingWrite` allows. A
+   * refusal (4xx) comes back as its status, so a missing administration grant reads as 403.
+   */
+  async writeRepoSetting(
+    fullName: string,
+    method: RepoSettingMethod,
+    subpath: string,
+    body?: unknown,
+  ): Promise<RepoSettingRead | null> {
+    assertSettingWrite(method, subpath, body);
+    const client = await this.repoClient(fullName);
+    if (!client) return null;
+    const route = `${method} /repos/{owner}/{repo}${subpath === "" ? "" : `/${subpath}`}`;
+    try {
+      const params =
+        body !== undefined && body !== null && typeof body === "object" && !Array.isArray(body)
+          ? { ...(body as Record<string, unknown>), ...client.repo }
+          : client.repo;
+      const res = await client.octokit.request(route, params);
       return { status: res.status, data: res.data ?? null };
     } catch (err) {
       const e = err as { status?: number; response?: { data?: unknown } };

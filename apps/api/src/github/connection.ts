@@ -4,6 +4,7 @@ import type {
   CodeHostConnectionStore,
   BaselineProposal,
   FileProposal,
+  RepoSettingMethod,
 } from "@andy/contracts";
 import { GitHubCodeHost } from "@andy/github";
 
@@ -156,6 +157,16 @@ export class ConnectedCodeHost implements CodeHost {
 
   async readRepoSetting(fullName: string, subpath: string) {
     return (await this.connection.codeHost())?.readRepoSetting(fullName, subpath) ?? null;
+  }
+
+  async writeRepoSetting(
+    fullName: string,
+    method: RepoSettingMethod,
+    subpath: string,
+    body?: unknown,
+  ) {
+    const host = await this.connection.codeHost();
+    return host ? host.writeRepoSetting(fullName, method, subpath, body) : null;
   }
 
   async branchSha(fullName: string, branch: string) {
