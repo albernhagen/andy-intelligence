@@ -111,7 +111,7 @@ export const runFetchHostFields = {
 
 /** File extensions that look like a TLD in bare text ("brief.md", "next.js"): never a host. */
 const FILE_LIKE = new Set(
-  "md mdx txt json yml yaml toml ts tsx js jsx mjs cjs py go rs rb java kt cs tf sh css scss html htm xml svg png jpg jpeg gif webp pdf csv lock env log sql zip".split(
+  "md mdx txt json yml yaml toml ini cfg conf ts tsx js jsx mjs cjs vue svelte py pyc ipynb go rs rb php java kt kts gradle cs c h cpp swift dart tf sh bat ps1 css scss html htm xml svg png jpg jpeg gif webp mp3 mp4 mov wav pdf doc docx xls xlsx ppt pptx csv tsv lock env log sql zip tar gz bak tmp exe dll bin".split(
     " ",
   ),
 );
@@ -124,19 +124,29 @@ const FILE_LIKE = new Set(
  * public names Andy wrote down.
  */
 export function fetchHostsOf(...texts: (string | null | undefined)[]): string[] {
+  return linkedHostsOf(...texts).slice(0, L.fetchHosts);
+}
+
+/**
+ * Every host `fetchHostsOf` would take, uncapped: `http(s)://` links from all texts first, then
+ * bare names, so loose names can't push a real link past the cap. The web shows how many fall
+ * past it (AI-419).
+ */
+export function linkedHostsOf(...texts: (string | null | undefined)[]): string[] {
   const hosts: string[] = [];
-  const link =
-    /https?:\/\/([^\s/?#"'<>)\]]+)|(?<![\w.@/:-])((?:[a-z0-9-]+\.)+[a-z]{2,63})(?![\w@-])/gi;
+  const add = (raw: string, bare: boolean) => {
+    if (raw.includes("@")) return;
+    const host = raw.toLowerCase().replace(/:\d+$/, "").replace(/\.$/, "");
+    if (bare && FILE_LIKE.has(host.slice(host.lastIndexOf(".") + 1))) return;
+    if (FetchHost.safeParse(host).success && !hosts.includes(host)) hosts.push(host);
+  };
+  const link = /https?:\/\/([^\s/?#"'<>)\]]+)/gi;
+  const bareName = /(?<![\w.@/:-])((?:[a-z0-9-]+\.)+[a-z]{2,63})(?![\w@-])/gi;
+  for (const text of texts) for (const m of (text ?? "").matchAll(link)) add(m[1]!, false);
   for (const text of texts) {
-    for (const m of (text ?? "").matchAll(link)) {
-      let host = (m[1] ?? m[2]!).toLowerCase();
-      if (host.includes("@")) continue;
-      host = host.replace(/:\d+$/, "").replace(/\.$/, "");
-      if (m[2] && FILE_LIKE.has(host.slice(host.lastIndexOf(".") + 1))) continue;
-      if (!FetchHost.safeParse(host).success || hosts.includes(host)) continue;
-      hosts.push(host);
-      if (hosts.length >= L.fetchHosts) return hosts;
-    }
+    // Whole links are blanked first, so their hosts and paths aren't read again as bare names.
+    const rest = (text ?? "").replace(/https?:\/\/[^\s<>"'`]+/gi, " ");
+    for (const m of rest.matchAll(bareName)) add(m[1]!, true);
   }
   return hosts;
 }

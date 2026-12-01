@@ -3,6 +3,7 @@ import {
   InMemoryRunStore,
   InMemoryWorkTracker,
   fetchHostsOf,
+  linkedHostsOf,
   type BriefAnswers,
   type BriefDraftOutput,
   type Project,
@@ -87,6 +88,19 @@ describe("fetchHostsOf", () => {
       "beyondmaps.nl",
       "avy-fx.notion.site",
     ]);
+  });
+
+  it("GivenLooseNamesAndLinks_WhenRead_ThenLinksComeFirstAndFileNamesAndPathsDont", () => {
+    const loose = Array.from({ length: 60 }, (_, i) => `n${i}.example.com`).join(" ");
+    const hosts = fetchHostsOf(
+      `${loose} index.php app.py config.sh https://a.example.com/x?ref=b.example.com/c.html`,
+      "late https://z.example.org",
+    );
+    expect(hosts.slice(0, 2)).toEqual(["a.example.com", "z.example.org"]);
+    expect(hosts).toHaveLength(50);
+    expect(linkedHostsOf(loose, "https://a.example.com")).toHaveLength(61);
+    expect(fetchHostsOf("index.php app.py config.sh notes.docx")).toEqual([]);
+    expect(fetchHostsOf("https://a.example.com/x?ref=b.example.com")).toEqual(["a.example.com"]);
   });
 
   it("GivenSeveralTexts_WhenRead_ThenTheNotesComeFirstAndEachHostOnce", () => {
@@ -242,11 +256,12 @@ describe("draft-brief agent task", () => {
       },
       OWNER,
     );
+    // Links first (notes, answers, discovery), then bare names.
     expect(again.fetchHosts).toEqual([
       "notes.example.com",
-      "ridgereader.com",
       "avy-fx.notion.site",
       "rival.example.org",
+      "ridgereader.com",
     ]);
     const context = await service.context(again.id, await callerOf(again.id));
     expect(context.fetchHosts).toEqual(again.fetchHosts);

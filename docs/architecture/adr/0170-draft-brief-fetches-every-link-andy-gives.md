@@ -14,13 +14,13 @@ ADR-0167 let the agent fetch only hosts linked in the notes, as `http(s)://` lin
 
 ## Decision Outcome
 
-| Topic   | Decision                                                                                                                                                                                                            |
-| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sources | Hosts come from Andy's own text: the notes, the redraft's feedback (his answers and "Anything else"), and `docs/product/discovery.md` on the default branch (merged by him). In that order, first seen first.       |
-| Never   | Hosts the agent wrote (its sources, research, questions, the previous draft) never count, so a page it read can't widen what the next run reaches.                                                                  |
-| Names   | `http(s)://` links and bare names (`www.example.com`, `example.com/page`); file names (`brief.md`), e-mail domains, IPs, ports and private suffixes are left out.                                                   |
-| Cap     | 50 hosts (was 20), checked by the domain, the executor's context job and `executor-profile.mjs`. Recomputed by the control plane on every run; nothing comes from the browser.                                      |
-| UI      | One **Redraft** button sends the current notes, answers and feedback. The hosts show as links under the notes; links in the agent's questions, sources and research are clickable (new tab, no opener or referrer). |
+| Topic   | Decision                                                                                                                                                                                                                                                                                             |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sources | Hosts come from Andy's own text: the notes, the redraft's feedback (his answers and "Anything else"), and `docs/product/discovery.md` on the default branch (merged by him). In that order, first seen first.                                                                                        |
+| Never   | Hosts the agent wrote (its sources, research, questions, the previous draft) never count, so a page it read can't widen what the next run reaches. The feedback quotes its questions as `Q:` lines: the stored questions and those lines are cut before hosts are read.                              |
+| Names   | `http(s)://` links from all of it first, then bare names (`www.example.com`, `example.com/page`), so loose names can't push a link past the cap; file names (`brief.md`, `index.php`), e-mail domains, IPs, ports and private suffixes are left out. The notes page says how many fall past the cap. |
+| Cap     | 50 hosts (was 20), checked by the domain, the executor's context job and `executor-profile.mjs`. Recomputed by the control plane on every run; nothing comes from the browser.                                                                                                                       |
+| UI      | One **Redraft** button sends the current notes, answers and feedback. The hosts show as links under the notes; links in the agent's questions, sources and research are clickable (new tab, no opener or referrer).                                                                                  |
 
 ### Consequences
 

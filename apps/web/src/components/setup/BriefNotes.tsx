@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { BRIEF_DRAFT_LIMITS, fetchHostsOf, type BriefDraft } from "@andy/contracts";
+import { BRIEF_DRAFT_LIMITS, linkedHostsOf, type BriefDraft } from "@andy/contracts";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/input";
@@ -52,7 +52,9 @@ export function NotesPage({
     BRIEF_DRAFT_LIMITS.feedback,
   );
   // AI-419: the control plane also adds discovery's links, which this page doesn't read.
-  const hosts = fetchHostsOf(notes, ...Object.values(answers), feedback);
+  const linked = linkedHostsOf(notes, ...Object.values(answers), feedback);
+  const hosts = linked.slice(0, BRIEF_DRAFT_LIMITS.fetchHosts);
+  const pastCap = linked.length - hosts.length;
   const running = draftRun !== null;
   const canDraft = notes.trim() !== "" && !running && !start.isPending;
   // AI-419: one action. A redraft sends the current notes, plus answers and feedback if any.
@@ -120,8 +122,11 @@ export function NotesPage({
                   </a>
                 </span>
               ))}
-              . Sites linked in your answers below and in discovery count too. Private pages
-              (sign-in needed) can&apos;t be read: paste their text.
+              .
+              {pastCap > 0 &&
+                ` ${pastCap} more past the cap of ${BRIEF_DRAFT_LIMITS.fetchHosts} won't be opened: links come first, so prefer https:// links.`}{" "}
+              Sites linked in your answers below and in discovery count too. Private pages (sign-in
+              needed) can&apos;t be read: paste their text.
             </>
           ) : (
             "Optional. Links you paste (here, in your answers or in discovery) let the agent open pages on those sites only."
