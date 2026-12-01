@@ -18,7 +18,8 @@ import { VERIFYING_SWITCH, skipsVerifying, verifiesMerges } from "./verifying";
  * Done from any open stage (ADR-0067), or Verifying when the Verifying switch is on, the project
  * deploys and the PR changed files that deploy (ADR-0114); closed unmerged → In progress +
  * Needs-you. The ticket key
- * comes from the PR's head branch or the first line of its description. PR text is untrusted
+ * comes from the PR's head branch or the first line of its description (after any leading HTML
+ * comments and "_Requested by …_" line, AI-450). PR text is untrusted
  * data: it only ever selects a ticket of the repo's own project; nothing in it is executed or
  * followed. PRs from forks are ignored: on a public repo anyone can open one. Epics only get the
  * link. Moves are by "system", one step at a time, never forced.
