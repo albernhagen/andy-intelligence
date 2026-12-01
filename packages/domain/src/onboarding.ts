@@ -68,9 +68,10 @@ export interface OnboardingFacts {
   marks: OnboardingMarks;
   /**
    * The project has its own routing config (AI-439): Andy confirmed or saved it. Null when the
-   * routing store isn't configured: every task then runs on the built-in routing.
+   * routing store isn't configured: every task then runs on the built-in routing. `unknown`: the
+   * read failed, so the step can't tell (it never fails the whole onboarding read).
    */
-  routingConfirmed: boolean | null;
+  routingConfirmed: SettingFact<boolean> | null;
   readAt: string;
 }
 
@@ -369,11 +370,13 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
       checks: [
         f.routingConfirmed === null
           ? done("Built-in routing (routing settings aren't configured)")
-          : check(
-              "The project has its own routing",
-              f.routingConfirmed,
-              "confirm the routing shown, or save it in project settings → Routing",
-            ),
+          : f.routingConfirmed.kind === "unknown"
+            ? unknown("The project has its own routing", f.routingConfirmed.error)
+            : check(
+                "The project has its own routing",
+                f.routingConfirmed.value,
+                "confirm the routing shown, or save it in project settings → Routing",
+              ),
       ],
     },
     proving_refine: {

@@ -74,6 +74,11 @@ export function RoutingStep({
       ) : project ? (
         <RoutingSummary config={project.effective} />
       ) : null}
+      {step.status === "unknown" && (
+        <p role="status" className="text-sm text-attention">
+          Can't tell whether this is confirmed: {step.checks[0]?.detail}
+        </p>
+      )}
       {confirm.error && <QueryError error={confirm.error} />}
     </StepCard>
   );

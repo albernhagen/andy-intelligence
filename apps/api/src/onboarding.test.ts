@@ -1,5 +1,6 @@
 import {
   InMemoryDeploymentStore,
+  InMemoryRoutingConfigStore,
   InMemoryRunStore,
   InMemoryWorkTracker,
   type Onboarding,
@@ -13,8 +14,20 @@ import { provingRefine, REFINE_LOOKBACK_RUNS, REFINE_TICKET_PROBES } from "./onb
 
 const KEY = REPO.toLowerCase();
 
-async function setup(opts: { connected?: boolean; deployments?: InMemoryDeploymentStore } = {}) {
-  const t = githubApp({}, opts.deployments ? { deployments: opts.deployments } : {});
+async function setup(
+  opts: {
+    connected?: boolean;
+    deployments?: InMemoryDeploymentStore;
+    routing?: InMemoryRoutingConfigStore;
+  } = {},
+) {
+  const t = githubApp(
+    {},
+    {
+      ...(opts.deployments ? { deployments: opts.deployments } : {}),
+      ...(opts.routing ? { routing: opts.routing } : {}),
+    },
+  );
   if (opts.connected !== false) {
     await t.connections.save({ ...createdApp, connectedAt: "2026-11-03T00:00:00.000Z" });
   }
@@ -94,6 +107,28 @@ describe("onboarding API (AI-381)", () => {
     expect(body.steps.find((s) => s.key === "repo_app")?.link?.url).toBe(
       "https://github.com/apps/andy-intelligence/installations/new",
     );
+  });
+
+  it("GivenARoutingStoreThatFails_WhenRead_ThenOnlyTheRoutingStepCantTell", async () => {
+    const routing = new InMemoryRoutingConfigStore();
+    const t = await setup({ routing });
+    t.fullyOnboard();
+    expect(t.status((await t.read()).body, "model_routing")).toBe("not_yet");
+    routing.getProject = () => Promise.reject(new Error("deadline exceeded"));
+
+    const { status, body } = await t.read();
+
+    expect(status).toBe(200);
+    const step = body.steps.find((s) => s.key === "model_routing");
+    expect(step?.status).toBe("unknown");
+    expect(step?.checks[0]?.detail).toBe("couldn't read the routing settings: deadline exceeded");
+    expect(t.status(body, "baseline_pr")).toBe("done");
+  });
+
+  it("GivenNoRoutingStore_WhenRead_ThenTheRoutingStepIsDoneOnTheBuiltInRouting", async () => {
+    const t = await setup();
+
+    expect(t.status((await t.read()).body, "model_routing")).toBe("done");
   });
 
   it("GivenAnEmptyRepo_WhenRead_ThenEachFailingLimitIsNamed", async () => {

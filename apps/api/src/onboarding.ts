@@ -271,8 +271,7 @@ export class OnboardingReader {
       this.appInstallUrl(),
       provingRefine(this.tracker, this.runs, projectId, now),
       this.hasDeployed(project),
-      // Two store reads (the project's config and global's), never cached: a confirm shows at once.
-      this.routing?.project(projectId) ?? null,
+      this.routingConfirmed(projectId),
     ]);
     return onboarding({
       repoCount: project.repos.length,
@@ -283,7 +282,7 @@ export class OnboardingReader {
       deployKind: project.deployKind,
       deployed,
       marks: project.setupMarks,
-      routingConfirmed: routing ? routing.config !== null : null,
+      routingConfirmed: routing,
       readAt: new Date(repo.at).toISOString(),
     });
   }
@@ -305,6 +304,22 @@ export class OnboardingReader {
         error: err instanceof Error ? err.message : String(err),
       });
       return false;
+    }
+  }
+
+  /**
+   * Whether the project has its own routing (AI-439): two store reads (its config and global's),
+   * never cached, so a confirm shows at once. A failed read is `unknown` for that one step, as the
+   * code-host reads are: it never fails the whole onboarding read.
+   */
+  private async routingConfirmed(projectId: string): Promise<SettingFact<boolean> | null> {
+    if (!this.routing) return null;
+    try {
+      return { kind: "read", value: (await this.routing.project(projectId)).config !== null };
+    } catch (err) {
+      const error = errorText(err);
+      log("WARNING", "onboarding routing read failed", { projectId, error });
+      return { kind: "unknown", error: `couldn't read the routing settings: ${error}` };
     }
   }
 

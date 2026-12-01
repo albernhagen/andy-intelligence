@@ -69,7 +69,7 @@ function facts(over: Partial<OnboardingFacts> = {}): OnboardingFacts {
       reviewer_token: { by: "andy@example.com", at: AT },
       agent_environment: { by: "andy@example.com", at: AT },
     },
-    routingConfirmed: true,
+    routingConfirmed: { kind: "read", value: true },
     readAt: AT,
     ...over,
   };
@@ -100,8 +100,18 @@ describe("onboarding", () => {
   });
 
   it.each([
-    [false, "not_yet", "confirm the routing shown, or save it in project settings → Routing"],
-    [true, "done", null],
+    [
+      { kind: "read", value: false },
+      "not_yet",
+      "confirm the routing shown, or save it in project settings → Routing",
+    ],
+    [{ kind: "read", value: true }, "done", null],
+    // The read failed: the step can't tell, and no mark stands in for it.
+    [
+      { kind: "unknown", error: "the routing store timed out" },
+      "unknown",
+      "the routing store timed out",
+    ],
     // No routing store: every task runs on the built-in routing, so there is nothing to confirm.
     [null, "done", null],
   ] as const)(
@@ -117,7 +127,7 @@ describe("onboarding", () => {
   it("GivenTheRoutingStepMarked_WhenDecided_ThenTheMarkDoesNotCount", () => {
     const marks = { model_routing: { by: "andy@example.com", at: AT } } as never;
 
-    const o = onboarding(facts({ routingConfirmed: false, marks }));
+    const o = onboarding(facts({ routingConfirmed: { kind: "read", value: false }, marks }));
 
     expect(step(o, "model_routing")).toMatchObject({ status: "not_yet", marked: null });
     expect(o.complete).toBe(false);
