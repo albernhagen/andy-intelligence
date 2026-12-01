@@ -5,8 +5,8 @@ import { expectShellLoaded } from "./shell";
 import { expectPageFits, expectTouchTargets } from "./phone";
 
 /**
- * AI-26: screenshot checks for the shell, board, story panel (AI-29), inbox (AI-30), agent task page (AI-101) and project settings (M4.12). A diff fails CI; a deliberate
- * change updates the stored images in the same PR (README: "Screenshot checks").
+ * AI-26: screenshot checks for the shell, board, story panel (AI-29), inbox (AI-30), agent task page (AI-101) and project settings (M4.12). Assertions gate; a
+ * visual diff never fails CI, which shows it in the PR instead (ADR-0176, README: "Browser checks").
  */
 
 /** The seed's clock (e2e/fake-api.ts), so "Building · 12 min" on a card or the panel never changes. */

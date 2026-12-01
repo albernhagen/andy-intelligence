@@ -14,11 +14,11 @@ How PR review findings reach the control plane (ADR-0097: review findings become
 - **Forged findings (R5).** A PR can edit its own review workflow and post made-up findings for itself. They are untrusted data: they only feed the config proposals sweep, whose titles are sanitized and shown as plain text ([`ui-and-mcp.md`](ui-and-mcp.md)), and nothing changes until Andy accepts a proposal.
 - **No new credential.** It reuses the Actions OIDC verifier; no secret, IAM grant or GitHub permission is added.
 
-## UI screenshots check: the before-and-after table (AI-353, AI-417)
+## UI screenshots check: base and PR renders (AI-464, ADR-0176)
 
-- **Untrusted input.** The PR description and its file names are data. `parseTable` (`scripts/screenshot-table.mjs`) accepts only rows of the exact shape the script writes: a safe `__screenshots__/*.png` path and `raw.githubusercontent.com` URLs of this repo pinned to 40-hex SHAs. Nothing reaches a shell; the job summary is built from the PR's own diff (`git diff` on the merge commit), never copied from the description. A changed stored image whose file name isn't safe is counted in a warning and never printed (no workflow-command injection).
-- **No new permission.** The step runs in the `ui-screenshots` job (`contents: read`, no secret) and makes no API call; the release-note job no longer uses its token (AI-417). Private repos skip the table. The step only warns, so it can't be used to block or pass a PR.
-- **Residual.** As before, the check runs the PR's own copy of its scripts, so a PR could weaken it. ADR-0120 keeps `platform/actions/**` for Andy but not `scripts/release-note-check.mjs` or `scripts/screenshot-table.mjs`; the review agents still read such a change.
+- **What runs.** The `ui-screenshots` job (`contents: read`, no secret) renders the PR's base commit, then the PR, and uploads the screens that differ as the `screenshot-changes` artifact. The base is the PR's target commit: it gets the same read-only job as the PR's code.
+- **Not a gate on looks.** A visual diff never fails the check, so it can't be used to block a PR, and an unintended visual change can merge if the reviewer misses its row. Assertions about behaviour still fail it.
+- **Residual.** The check runs the PR's own copy of its scripts, so a PR could weaken it or upload any PNG as its own "screens"; `platform/actions/**` is kept for Andy (ADR-0120) and the review agents read such a change.
 
 ## Which PRs the review agents skip (AI-394)
 
@@ -30,6 +30,14 @@ The security and adversarial review agents skip, and their checks pass with the 
 - **No new permission or credential.** The step reads git and the event payload only.
 - **Residual (R-AI-394).** No agent reads a skipped bump: a minor or patch release that is itself malicious is caught only by the 7-day cooldown, dependency review and CodeQL.
 
+## Screenshot report (AI-464, ADR-0176)
+
+`screenshot-report.yml` (`workflow_run` of UI screenshots, or `workflow_dispatch` on `main` with input `pr`). Risk: [R-AI-464](risks/R-AI-464.md).
+
+- **Untrusted input.** The images, the run's branch name, the PR description. The PR's code never runs here: its own `ui-screenshots` run (`pull_request`, read-only token, PR cache scope) renders the images and uploads them; a run on `main` that ran PR code could poison `main`'s Actions caches.
+- **Write token.** The job's own `GITHUB_TOKEN` (`contents: write`, `pull-requests: write`, `actions: read`), on the default branch's checkout and script only. Runs of forks get no job. The script finds the PR from the run's head commit and branch as GitHub reports them, takes only `before/` and `after/` folders of safely named regular PNG files within caps, writes them as blobs (nothing checked out, no hooks) under `pr-<n>/` on the `screenshots` branch with a plain push, refuses the default branch and protected branches, and replaces only the text between the table's markers in that PR's description, after reading the PR again.
+- **Residual.** A PR author chooses the PNGs stored for their PR and shown in its description; the `screenshots` branch grows until deleted. Anyone with write access can start it for any open same-repo PR.
+
 ## Which PRs skip the screenshot check (AI-406)
 
-`ui-screenshots` (required) passes without running, naming why, for a docs-only change or one where no changed file can affect the web app: `canAffectWebApp` in `scripts/review-scope.mjs`, called by `platform/actions/ui-screenshots`. Only paths on an explicit can't-affect list skip; unknown paths, unreadable diffs, renames, deletions, a change to the gate itself and pushes to `main` run. No new permission. Residual: [R-AI-406](risks/R-AI-406.md).
+`ui-screenshots` (required: assertions about behaviour, never images, AI-464) passes without running, naming why, for a docs-only change or one where no changed file can affect the web app: `canAffectWebApp` in `scripts/review-scope.mjs`, called by `platform/actions/ui-screenshots`. Only paths on an explicit can't-affect list skip; unknown paths, unreadable diffs, renames, deletions, a change to the gate itself and pushes to `main` run. No new permission. Residual: [R-AI-406](risks/R-AI-406.md).

@@ -4,9 +4,10 @@ const PORT = 4174;
 const CI = !!process.env.CI;
 
 /**
- * Screenshot checks (ADR-0059: Visual checks): the shell, board and ticket page against the
- * real API over seeded fakes. Stored images are Linux renders; update them with
- * `pnpm --filter @andy/web screenshots:update` (runs in the Playwright Docker image).
+ * Browser checks (ADR-0059: Visual checks): every screen against the real API over seeded
+ * fakes. What a spec asserts about behaviour is the gate. `toHaveScreenshot` is skipped unless
+ * SCREENSHOT_COMPARE=1, which only CI sets: it renders a PR and its base and shows the screens
+ * that differ in the PR description, and never fails on one (AI-464, ADR-0176).
  */
 export default defineConfig({
   testDir: "e2e",
@@ -17,6 +18,7 @@ export default defineConfig({
   workers: 2,
   retries: 0,
   forbidOnly: CI,
+  ignoreSnapshots: process.env.SCREENSHOT_COMPARE !== "1",
   timeout: 30_000,
   // Cap the whole run (ADR-0028): a hung browser can't hold a CI runner.
   globalTimeout: 8 * 60_000,
