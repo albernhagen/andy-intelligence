@@ -1,6 +1,6 @@
 # Threat model: Claude chat (interactive steps)
 
-Chat turns with Claude from the control plane (AI-423, ADR-0171). Risk: [R-AI-423](risks/R-AI-423.md). PRs that change this area update this file. Built: the `ChatModel` port (`packages/contracts/src/ports/chat-model.ts`), the Claude API adapter (`apps/api/src/claude-chat.ts`), the spend-gated `ChatService` (`apps/api/src/chat-service.ts`). Callers: the brief chat (AI-421, ADR-0174; risk [R-AI-421](risks/R-AI-421.md)), `apps/api/src/brief-chat-service.ts`; the plan chat (AI-432, ADR-0179; risk [R-AI-432](risks/R-AI-432.md)), `apps/api/src/plan-chat-service.ts`. Both run their turn through `apps/api/src/stored-chat.ts`.
+Chat turns with Claude from the control plane (AI-423, ADR-0171). Risk: [R-AI-423](risks/R-AI-423.md). PRs that change this area update this file. Built: the `ChatModel` port (`packages/contracts/src/ports/chat-model.ts`), the Claude API adapter (`apps/api/src/claude-chat.ts`), the spend-gated `ChatService` (`apps/api/src/chat-service.ts`). Callers: the brief chat (AI-421, ADR-0174; risk [R-AI-421](risks/R-AI-421.md)), `apps/api/src/brief-chat-service.ts`; the plan chat (AI-432, ADR-0179; risk [R-AI-432](risks/R-AI-432.md)), `apps/api/src/plan-chat-service.ts`; the ideate chat (AI-433, ADR-0180; risk [R-AI-433](risks/R-AI-433.md)), `apps/api/src/ideate-chat-service.ts`. All run their turn through `apps/api/src/stored-chat.ts`.
 
 ## Credentials
 
@@ -37,3 +37,11 @@ Never in the repo, a request, a log, a prompt or the UI. Missing or blank: the t
 - **Stored:** the conversation on the project, capped (20 messages from Andy, 100,000 characters, $5), removed when the plan is approved or rejected. Replies and plan text are shown as plain text.
 - **Late writes:** as the brief chat's `rev`; also nothing is written once the plan is being approved or approved.
 - **Request time:** as the brief chat: an MCP `plan_chat` call that sends a message gets 200 s.
+
+## Ideate chat (AI-433)
+
+As the plan chat, except:
+
+- **Entry points:** `GET`, `POST`, `DELETE /api/projects/:id/ideate/chat`, `POST …/ideate/chat/record`; MCP `ideate_chat`, `ideate_chat_reset`, `ideate_chat_record`. Owner only (`start_run`).
+- **Output tool:** `propose_epic`: its input is checked (ideate schema) and stored as a draft that creates nothing.
+- **Record:** the draft is recorded as a submitted ideate result is (ADR-0050), one at a time; then conversation and draft are deleted.

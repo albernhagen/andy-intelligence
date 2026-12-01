@@ -260,6 +260,7 @@ const RUN_VERBS: Record<RunStep, string> = {
   "draft-brief": "Drafting the brief",
   "brief-chat": "Chatting about the brief",
   "plan-chat": "Chatting about the plan",
+  "ideate-chat": "Chatting about an idea",
 };
 
 /** "Refining · 3 min" while running; "Refine queued · 2 hours" before it starts (`durationText`). */

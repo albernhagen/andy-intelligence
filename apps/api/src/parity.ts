@@ -105,6 +105,18 @@ export const PARITY: readonly ParityEntry[] = [
     note: "The web streams the reply as it is written (server-sent events); plan_chat returns it whole.",
   },
   {
+    action:
+      "Ideate: chat with Claude to shape an idea into an epic, read the conversation, start over, record the proposal (AI-433)",
+    routes: [
+      `POST ${P}/ideate/chat`,
+      `GET ${P}/ideate/chat`,
+      `DELETE ${P}/ideate/chat`,
+      `POST ${P}/ideate/chat/record`,
+    ],
+    tools: ["ideate_chat", "ideate_chat_reset", "ideate_chat_record"],
+    note: "The web streams the reply as it is written (server-sent events); ideate_chat returns it whole.",
+  },
+  {
     action: "Ticket: create, list, read, edit, parent, comment, ask a question",
     routes: [
       `POST ${P}/tickets`,

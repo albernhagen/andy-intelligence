@@ -64,6 +64,7 @@ import {
   projectBriefDraftPatch,
   projectBriefChatPatch,
   projectPlanChatPatch,
+  projectIdeateChatPatch,
   projectOnboardingPatch,
 } from "../entities";
 
@@ -254,6 +255,7 @@ export const ProjectPatch = z.strictObject({
   ...projectBriefDraftPatch,
   ...projectBriefChatPatch,
   ...projectPlanChatPatch,
+  ...projectIdeateChatPatch,
   ...projectOnboardingPatch,
   defaultWorker: Worker.optional(),
   executor: ExecutorKind.optional(),

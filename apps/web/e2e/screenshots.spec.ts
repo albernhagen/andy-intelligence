@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
+import type { IdeateChatView } from "@andy/contracts";
 import { cancelDrag, holdMidDrag } from "./drag";
 import { expectShellLoaded } from "./shell";
+import { expectPageFits, expectTouchTargets } from "./phone";
 
 /**
  * AI-26: screenshot checks for the shell, board, story panel (AI-29), inbox (AI-30), agent task page (AI-101) and project settings (M4.12). A diff fails CI; a deliberate
@@ -120,6 +122,83 @@ test("board: Ideate form open", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Start ideate" })).toBeEnabled();
   await expect(page).toHaveScreenshot("board-ideate.png");
 });
+
+/** AI-433: the same form with chat on, one round done: the conversation and the proposal to record. */
+for (const phone of [false, true]) {
+  test(`board: Ideate with Claude, a proposal ready${phone ? " on a phone" : ""}`, async ({
+    page,
+  }) => {
+    if (phone) await page.setViewportSize({ width: 390, height: 844 });
+    await page.clock.setFixedTime(SEED_NOW);
+    await page.route("**/api/projects/ai/ideate/chat", (route) =>
+      route.request().method() === "GET" ? route.fulfill({ json: IDEATE_ROUND }) : route.fallback(),
+    );
+    await open(page, "/p/ai", phone ? "Story side panel" : "Building · 12 min");
+    if (phone) await page.getByRole("button", { name: "Options" }).click();
+    await page.getByRole("button", { name: "Ideate" }).click();
+    await page.getByLabel("Ask Claude for changes").fill("Send it on Monday morning");
+    await expect(page.getByRole("button", { name: "Record epic" })).toBeEnabled();
+    if (phone) {
+      await expectPageFits(page);
+      await expectTouchTargets(page.getByRole("form", { name: "Ideate with Claude" }));
+    }
+    await expect(page).toHaveScreenshot(`${phone ? "phone-" : ""}board-ideate-chat.png`, {
+      fullPage: phone,
+    });
+  });
+}
+
+/** One round of the ideate chat: Andy's idea, Claude's reply and the proposal it handed back. */
+const IDEATE_ROUND: IdeateChatView = {
+  status: { on: true },
+  chat: {
+    messages: [
+      {
+        role: "user",
+        text: "A weekly summary email of what shipped",
+        at: "2026-11-04T14:58:00.000Z",
+        runId: null,
+        fetched: [],
+      },
+      {
+        role: "assistant",
+        text: "This fits the brief's goal of knowing what changed without opening the app. I kept it to one email a week, built from merged PRs' release notes. Open: which day it goes out; I assumed Friday.",
+        at: "2026-11-04T14:58:20.000Z",
+        runId: "run-ideate-chat-1",
+        fetched: [],
+      },
+    ],
+    spentMicroUsd: 41_000,
+    startedAt: "2026-11-04T14:58:00.000Z",
+    updatedAt: "2026-11-04T14:58:20.000Z",
+    rev: "rev-1",
+  },
+  draft: {
+    idea: "A weekly summary email of what shipped",
+    proposal: {
+      summary: "One email a week listing what shipped, from release notes.",
+      epic: {
+        title: "Get a weekly email of what shipped",
+        outcome: "Andy reads what shipped last week in one email, without opening the app.",
+        body: "Shipped work is easy to miss. Send one email a week built from release notes.",
+        acceptanceCriteria: [
+          "WHEN it is Friday 16:00 the system shall email the week's release notes",
+          "IF nothing shipped THEN the system shall send no email",
+        ],
+        slices: [
+          { title: "Collect the week's release notes", summary: "Read merged PRs' notes." },
+          { title: "Send the email", summary: "One email, grouped by project." },
+        ],
+      },
+      spec: {
+        path: "specs/weekly-shipped-email.md",
+        markdown: "## Problem\n\nShipped work is easy to miss.",
+      },
+    },
+    runId: "run-ideate-chat-1",
+    draftedAt: "2026-11-04T14:58:20.000Z",
+  },
+};
 
 test("board under All projects asks for a project", async ({ page }) => {
   await open(page, "/all/board", "A board shows one project");

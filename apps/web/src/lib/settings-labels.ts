@@ -176,6 +176,10 @@ export const STEP_LABELS: Record<RunStep, RoutingLabel> = {
   "draft-brief": { name: "Draft brief", description: "Drafts a project's brief from Andy's notes" },
   "brief-chat": { name: "Brief chat", description: "One chat turn with Claude on the brief step" },
   "plan-chat": { name: "Plan chat", description: "One chat turn with Claude on the plan step" },
+  "ideate-chat": {
+    name: "Ideate chat",
+    description: "One chat turn with Claude on the board's Ideate form",
+  },
 };
 
 /** Providers: who serves the model and how it is paid for. */
