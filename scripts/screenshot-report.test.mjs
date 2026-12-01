@@ -470,6 +470,9 @@ describe("findRun", () => {
     const moved = pullOf({ head: { ...pullOf().head, sha: "c".repeat(40) } });
     expect(() => byRun({ open: [moved], artifacts: IMAGES })).toThrow(Skip);
     expect(() => byRun({ open: null, artifacts: IMAGES })).toThrow(Skip);
+    expect(() => byRun({ open: [pullOf(), pullOf({ number: 8 })], artifacts: IMAGES })).toThrow(
+      /more than one open PR/,
+    );
   });
 
   it("GivenARunStillRunning_ThenSkipped", () => {

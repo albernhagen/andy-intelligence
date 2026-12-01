@@ -213,8 +213,15 @@ export function findRun({ env, gh }) {
       "api",
       `repos/${repo}/pulls?state=open&head=${owner}:${encodeURIComponent(run.head_branch)}&per_page=20`,
     ]);
-    const match = (Array.isArray(open) ? open : []).find((p) => p?.head?.sha === run.head_sha);
-    if (!match) throw new Skip("no open PR has the run's commit as its head; its next run reports");
+    const matches = (Array.isArray(open) ? open : []).filter((p) => p?.head?.sha === run.head_sha);
+    if (matches.length === 0) {
+      throw new Skip("no open PR has the run's commit as its head; its next run reports");
+    }
+    // One branch open against two bases: the run rendered one base and doesn't say which.
+    if (matches.length > 1) {
+      throw new Skip("more than one open PR has this branch; start the report with a PR number");
+    }
+    const match = matches[0];
     pull = checkPull(match, { repo, renderedSha: run.head_sha });
   } else {
     const pr = String(env.PR ?? "");
