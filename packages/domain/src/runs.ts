@@ -55,7 +55,9 @@ import {
   type NightLaunchStore,
   type BaseBranch,
   BREAKDOWN_LIMITS,
+  type NeedsYouReason,
 } from "@andy/contracts";
+import { needsYouReasonOf } from "./needs-you-reason";
 import { buildBaseBranch } from "./night-branch";
 import type { EpicMode } from "./epic-mode";
 import { MAX_ACTIVE_RUNS_GLOBAL, isInFlight, wasDispatched } from "./dispatch-caps";
@@ -245,6 +247,8 @@ export interface RunResult {
   alreadyCurrent?: boolean;
   /** Sync: the merge commit the publish job pushed, if any. */
   headSha?: string | null;
+  /** A failed run: the executor failed before the agent ran, so the fault is the platform's. */
+  platformFailure?: boolean;
 }
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
@@ -1587,13 +1591,14 @@ export class RunService {
     // A reported failure gets the watchdog policy (one retry, then Needs-you); a refine result
     // the control plane rejected is flagged at once: retrying the same agent rarely fixes it.
     if (synced && SYNC_STOP_OUTCOMES.includes(synced.outcome!)) await this.stopSyncs(done, synced);
-    else if (result.status === "failed") await this.retryOrFlag(done, "reported a failure");
-    else if (done.step === "sync" && status === "failed") await this.flagTicket(done);
+    else if (result.status === "failed") {
+      await this.retryOrFlag(done, "reported a failure", result.platformFailure === true);
+    } else if (done.step === "sync" && status === "failed") await this.flagTicket(done, error);
     else if (done.step === "refine" && status === "failed") await this.flagFailedRefine(done);
     // AI-383: a rejected draft flags the epic, so Andy sees it was lost (the comment says why).
-    else if (done.step === "plan-epic" && status === "failed") await this.flagTicket(done);
+    else if (done.step === "plan-epic" && status === "failed") await this.flagTicket(done, error);
     else if (done.step === "build" && status === "failed") {
-      await this.flagTicket(done);
+      await this.flagTicket(done, error);
       await this.stopForTheNight(done, `its build was rejected: ${error ?? "no reason recorded"}`);
     }
     // A plan waits for Andy (ADR-0050): the ticket is flagged and nothing starts. A rejected
@@ -1647,10 +1652,16 @@ export class RunService {
     if (!run.ticketId) return;
     const ticket = await this.tracker.getTicket(run.projectId, run.ticketId);
     if (ticket?.stage !== "backlog") return;
+    const needsYouReason = needsYouReasonOf(
+      run,
+      "task_failed",
+      run.error ?? run.summary,
+      this.now(),
+    );
     await this.tracker.updateTicket(
       run.projectId,
       run.ticketId,
-      { fields: { needsAttention: true } },
+      { fields: { needsAttention: true, needsYouReason } },
       "system",
     );
   }
@@ -2089,14 +2100,19 @@ export class RunService {
 
   /**
    * Flags the run's ticket Needs-you: a build or plan result the control plane rejected (retrying
-   * the same agent rarely fixes it), or a plan waiting for Andy's decision.
+   * the same agent rarely fixes it), or a plan waiting for Andy's decision. `rejected`: why the
+   * result was rejected, kept on the ticket as its Needs-you reason (ADR-0177).
    */
-  private async flagTicket(run: Run): Promise<void> {
+  private async flagTicket(run: Run, rejected?: string | null): Promise<void> {
     if (!run.ticketId) return;
+    const needsYouReason =
+      rejected === undefined
+        ? null
+        : needsYouReasonOf(run, "task_failed", rejected ?? run.error ?? run.summary, this.now());
     await this.tracker.updateTicket(
       run.projectId,
       run.ticketId,
-      { fields: { needsAttention: true } },
+      { fields: { needsAttention: true, needsYouReason } },
       "system",
     );
   }
@@ -2251,6 +2267,7 @@ export class RunService {
     await this.flagNeedsYou(
       ended,
       `Local agent task lost: the runner went away (lease_lost, the ${ended.step} task). It isn't retried. Start it again once the runner is back, set the ticket's executor to actions to run it on GitHub Actions, or take it over`,
+      needsYouReasonOf(ended, "task_lost", "the runner went away", this.now()),
     );
     await this.runEnded(ended);
     return "lost";
@@ -2372,7 +2389,12 @@ export class RunService {
    * After a run failed or was killed: one automatic retry, else Needs-you on the ticket. Never
    * throws: the run is already recorded as ended, so errors are logged for Andy.
    */
-  private async retryOrFlag(run: Run, reason: string): Promise<"retried" | "flagged"> {
+  private async retryOrFlag(
+    run: Run,
+    reason: string,
+    /** The executor said it failed before the agent ran (ADR-0177). */
+    platformFailure = false,
+  ): Promise<"retried" | "flagged"> {
     if (!run.ticketId) return "flagged";
     let why = `The ${run.step} task ${reason}`;
     if (run.step === "plan-epic") {
@@ -2399,7 +2421,17 @@ export class RunService {
       why += ` on its retry (attempt ${run.attempt} of ${MAX_RUN_ATTEMPTS})`;
     }
     if (run.branch) why += `; its branch ${run.branch} is kept`;
-    await this.flagNeedsYou(run, `${why} (${run.id}). Check the task log, then start it again`);
+    // ADR-0177: the ticket keeps the task's own reason, and whether the platform failed.
+    const stored = needsYouReasonOf(
+      run,
+      platformFailure ? "platform_failed" : "task_failed",
+      run.error ?? run.summary,
+      this.now(),
+    );
+    const next = platformFailure
+      ? "The platform failed before the agent ran: starting it again won't help until that is fixed"
+      : "Check the task log, then start it again";
+    await this.flagNeedsYou(run, `${why} (${run.id}). ${next}`, stored);
     await this.stopForTheNight(run, why);
     return "flagged";
   }
@@ -2410,14 +2442,17 @@ export class RunService {
     await this.night.stopStory(run.projectId, run.ticketId, reason);
   }
 
-  /** Flags the run's ticket Needs-you with `why` as a comment. Logs, never throws. */
-  private async flagNeedsYou(run: Run, why: string): Promise<void> {
+  /**
+   * Flags the run's ticket Needs-you with `why` as a comment and `reason` stored on the ticket
+   * (ADR-0177), so the ticket page, inbox and MCP say why. Logs, never throws.
+   */
+  private async flagNeedsYou(run: Run, why: string, reason: NeedsYouReason): Promise<void> {
     if (!run.ticketId) return;
     try {
       await this.tracker.updateTicket(
         run.projectId,
         run.ticketId,
-        { fields: { needsAttention: true } },
+        { fields: { needsAttention: true, needsYouReason: reason } },
         "system",
       );
       await this.tracker.addComment(run.projectId, run.ticketId, `Needs you: ${why}.`, "system");

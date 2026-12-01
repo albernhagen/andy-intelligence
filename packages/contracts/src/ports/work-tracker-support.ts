@@ -132,6 +132,7 @@ export function buildTicket(
     upNextRank: null,
     upNextAt: null,
     sentBackReason: null,
+    needsYouReason: null,
     refineAssumptions: [],
     milestoneId: null,
     risk: null,
@@ -164,6 +165,11 @@ export function applyTicketChange(
   if (change.stage && change.stage.to !== current.stage) {
     if (change.stage.to !== "backlog") Object.assign(fields, { upNextRank: null, upNextAt: null });
     if (change.stage.to === "done") fields.needsAttention = false;
+  }
+  // ADR-0177: the stored reason belongs to one flag. Any write of the flag without a reason
+  // (cleared, or flagged for something else) drops it, on every write path.
+  if (fields.needsAttention !== undefined && fields.needsYouReason === undefined) {
+    fields.needsYouReason = null;
   }
 
   const diff: Record<string, { from: unknown; to: unknown }> = {};

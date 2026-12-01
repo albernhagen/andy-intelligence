@@ -2,6 +2,8 @@ import { useState } from "react";
 import { useIsMutating } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { Question } from "@andy/contracts";
+import { needsYouAdvice } from "@andy/domain";
+import { NeedsYouWhy } from "@/components/NeedsYouWhy";
 import { StageBadge, TypeMarker } from "@/components/TicketMarkers";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -76,6 +78,11 @@ export function InboxTicketCard({
             />
           ))}
         </ul>
+      ) : ticket && needsYouAdvice(ticket) ? (
+        // AI-444: why the failed task flagged it, with the same actions as the ticket page.
+        <div className="mt-3 flex-1">
+          <NeedsYouWhy ticket={ticket} />
+        </div>
       ) : (
         <p className="mt-3 flex flex-1 items-start gap-2 text-muted-foreground">
           <Badge variant="attention">Needs you</Badge>
