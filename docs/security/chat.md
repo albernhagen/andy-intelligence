@@ -4,9 +4,10 @@ Chat turns with Claude from the control plane (AI-423, ADR-0171). Risk: [R-AI-42
 
 ## Credentials
 
-| What           | Grants                                               | Where                                                                                           |
-| -------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| Claude API key | Spend up to the Anthropic workspace limit, any model | Secret Manager `claude-api-key`; runtime SA `secretAccessor` on that secret only; read per turn |
+| What                               | Grants                                                  | Where                                                                                                             |
+| ---------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Claude API key                     | Spend up to the Anthropic workspace limit, any model    | Secret Manager `claude-api-key`; runtime SA `secretAccessor` on that secret only; read per turn                   |
+| Claude subscription token (AI-461) | Model calls on Andy's plan, within its limits; no spend | Secret Manager `claude-subscription-token`; same grant and read; handed only to the Claude Code CLI's environment |
 
 Never in the repo, a request, a log, a prompt or the UI. Missing or blank: the turn is `off`, nothing is sent. Unreadable: `error` (fail closed).
 
@@ -17,6 +18,10 @@ Never in the repo, a request, a log, a prompt or the UI. Missing or blank: the t
 - **Web fetch:** Anthropic's server tool with `allowed_domains` = the caller's hosts (ADR-0167 rule: public DNS names, no IPs, ports or internal suffixes, checked again by `chatRequestRefusal`). The API also fetches only URLs present in the conversation. Our network never fetches a page. Hosts come from Andy's own text, never from model output (AI-421).
 - **Spend:** every turn is a run reserved in the ledger before the call; output cap and fetches are sized to the reservation; usage settles it; unknown usage keeps it in full, and a failure that proves nothing was billed (nothing sent, a 4xx rejection other than 408/409 before any output) releases it. No price (any model outside `CLAUDE_API_PRICES`) refuses the turn.
 - **Untrusted output:** reply text and fetched pages are data. Only text, fetch URLs and usage leave the adapter. Logs carry model, status, stop reason and usage only: never the key, messages, reply or error bodies (tested).
+
+## Subscription route (AI-461)
+
+Opt-in: the Claude Code CLI with no tools, falling back to this API route. Its own file: [`chat-subscription.md`](chat-subscription.md).
 
 ## Brief chat (AI-421)
 

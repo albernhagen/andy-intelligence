@@ -82,6 +82,8 @@ Package barrels (ADR-0130): `exports.gen.ts` beside the `index.ts` of `packages/
 
 GitHub (ADR-0043: GitHub App setup from the UI) is on when `PUBLIC_URL` is set: connect it from `/settings/github`. The App's key and webhook secret live in Secret Manager (written by the API, read at runtime); CI jobs get repo tokens from `POST /github/token` with their Actions OIDC token. Locally without `PUBLIC_URL`, repos on projects are only format-checked. Setup: [`docs/runbooks/github-app.md`](docs/runbooks/github-app.md).
 
+Chat on the Claude subscription (AI-461, ADR-0185) is on when `CLAUDE_BIN` names the Claude Code binary (the image sets `/opt/claude/claude`), the secret `claude-subscription-token` has a version and a project's routing sets the switch; locally it is off. Setup: [`docs/runbooks/claude-chat.md`](docs/runbooks/claude-chat.md).
+
 ### Web UI (M1.3: UI: tickets + inbox; AI-26: Design source and app shell)
 
 Design rules: [`apps/web/design.md`](apps/web/design.md). One shell on every screen (AI-370): on desktop a left sidebar with the project picker (the scope, remembered), Inbox, Board, Roadmap, Work, Dashboards, What's new (in a project), the projects with their Needs-you counts, the quota, "Search and commands" (Cmd+K: tickets and commands) and a Settings menu (project settings, GitHub, Local runners, Models, theme, Sign out); on a phone a header and a bottom bar.

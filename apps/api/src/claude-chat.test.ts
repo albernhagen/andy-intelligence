@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { ChatEvent, ChatTurnRequest } from "@andy/contracts";
+import { chatModelContract } from "@andy/contracts/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ClaudeChatModel, chatUsageOf } from "./claude-chat";
 
@@ -286,4 +287,46 @@ describe("chatUsageOf", () => {
       fetches: 0,
     });
   });
+});
+
+// AI-461: the port's shared suite, on the same fake SDK client.
+chatModelContract("Claude API against a fake SDK client", async (answer) => {
+  let delivered = 0;
+  const client = {
+    messages: {
+      stream: () => {
+        delivered += 1;
+        return {
+          async *[Symbol.asyncIterator]() {
+            if (!answer) return;
+            if ("status" in answer) {
+              throw new Anthropic.APIError(answer.status, undefined, "no", new Headers());
+            }
+            for (const chunk of answer.chunks) yield text(chunk);
+          },
+          finalMessage: async () => {
+            const a = answer as Extract<typeof answer, { chunks: string[] }>;
+            return {
+              stop_reason: a.stop === "max_tokens" ? "max_tokens" : "end_turn",
+              usage: a.usage && {
+                input_tokens: a.usage.inputTokens,
+                output_tokens: a.usage.outputTokens,
+                cache_read_input_tokens: a.usage.cacheReadTokens,
+                cache_creation_input_tokens: a.usage.cacheWriteTokens,
+              },
+              content:
+                a.toolInput === undefined
+                  ? []
+                  : [{ type: "tool_use", id: "t", name: "propose_draft", input: a.toolInput }],
+            };
+          },
+        };
+      },
+    },
+  } as unknown as Pick<Anthropic, "messages">;
+  const model = new ClaudeChatModel({
+    readKey: async () => (answer ? "k" : null),
+    client: () => client,
+  });
+  return { model, delivered: () => delivered };
 });

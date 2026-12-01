@@ -311,9 +311,11 @@ resource "google_cloud_run_v2_service" "control_plane" {
       image = "us-docker.pkg.dev/cloudrun/container/hello"
 
       resources {
+        # 1Gi (AI-461, ADR-0185): the API plus at most two Claude Code CLI processes for chat
+        # (about 230 MB each at peak, CHAT_CLI_PROCESSES). Was 512Mi.
         limits = {
           cpu    = "1"
-          memory = "512Mi"
+          memory = "1Gi"
         }
         cpu_idle = true
       }
@@ -471,6 +473,29 @@ resource "google_secret_manager_secret" "claude_api_key" {
 # The runtime reads this secret only; nothing can add versions but Andy.
 resource "google_secret_manager_secret_iam_member" "runtime_reads_claude_api_key" {
   secret_id = google_secret_manager_secret.claude_api_key.id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.runtime.email}"
+}
+
+# ── Chat on the Claude subscription (AI-461, ADR-0185) ──────────────────────────
+# The container for Andy's `claude setup-token` token only: he adds its version by hand
+# (runbook claude-chat.md), so the token never passes through Terraform, state or the repo.
+# The service reads it on each subscription chat turn and hands it to the Claude Code CLI only.
+# No version: those turns use the Claude API key instead.
+
+resource "google_secret_manager_secret" "claude_subscription_token" {
+  secret_id = "claude-subscription-token"
+
+  replication {
+    auto {}
+  }
+
+  depends_on = [google_project_service.apis]
+}
+
+# The runtime reads this secret only; nothing can add versions but Andy.
+resource "google_secret_manager_secret_iam_member" "runtime_reads_claude_subscription_token" {
+  secret_id = google_secret_manager_secret.claude_subscription_token.id
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${google_service_account.runtime.email}"
 }

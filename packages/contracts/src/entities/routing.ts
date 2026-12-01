@@ -28,6 +28,11 @@ export const ProviderRouting = z
     pausePct: Pct,
     /** Tasks a day the plan allows; only google-sub counts tasks (M9.5), others keep null. */
     dailyTaskLimit: z.number().int().positive().max(ROUTING_LIMITS.dailyTaskLimit).nullable(),
+    /**
+     * claude-sub only (AI-461, ADR-0185): chat turns try the Claude subscription first, then the
+     * Claude API. Unset reads as false, so stored configs still parse (additive).
+     */
+    chat: z.boolean().optional(),
   })
   .refine((p) => p.warnPct <= p.pausePct, { message: "warnPct must not exceed pausePct" });
 export type ProviderRouting = z.infer<typeof ProviderRouting>;
@@ -100,19 +105,24 @@ type Limited = { providers: Record<ProviderKey, ProviderRouting> };
 const scopeMatches = (c: Scoped) => (c.scope === "project") === (c.projectId !== null);
 const tasksOnlyForGoogle = (c: Limited) =>
   ProviderKey.options.every((k) => k === "google-sub" || c.providers[k].dailyTaskLimit === null);
+const chatOnlyForClaudeSub = (c: Limited) =>
+  ProviderKey.options.every((k) => k === "claude-sub" || !c.providers[k].chat);
+const CHAT_ONLY_CLAUDE_SUB = { message: "only claude-sub has a chat switch" };
 
 /** A config to store; the store stamps `updatedAt`. */
 export const RoutingConfigInput = z
   .object({ ...scopeFields, ...routingFields })
   .refine(scopeMatches, { message: "projectId must be set for project scope and null for global" })
-  .refine(tasksOnlyForGoogle, { message: "only google-sub has a daily task limit" });
+  .refine(tasksOnlyForGoogle, { message: "only google-sub has a daily task limit" })
+  .refine(chatOnlyForClaudeSub, CHAT_ONLY_CLAUDE_SUB);
 export type RoutingConfigInput = z.infer<typeof RoutingConfigInput>;
 
 /** A stored config. `updatedAt` null: never stored (the global default). */
 export const RoutingConfig = z
   .object({ ...scopeFields, ...routingFields, updatedAt: Timestamp.nullable() })
   .refine(scopeMatches, { message: "projectId must be set for project scope and null for global" })
-  .refine(tasksOnlyForGoogle, { message: "only google-sub has a daily task limit" });
+  .refine(tasksOnlyForGoogle, { message: "only google-sub has a daily task limit" })
+  .refine(chatOnlyForClaudeSub, CHAT_ONLY_CLAUDE_SUB);
 export type RoutingConfig = z.infer<typeof RoutingConfig>;
 
 const claude = (model: string) => [{ harness: "claude-code", provider: "claude-sub", model }];

@@ -1,6 +1,6 @@
 ---
 title: Interactive steps call the Claude API from the control plane, with web fetch run by Anthropic on hosts Andy linked
-status: accepted
+status: accepted, amended by 0185 (chat may try the Claude subscription first)
 date: 2026-12-01
 amends: 0129 (prices for the chat models), 0167 (the brief can be drafted in a chat as well as by the agent task)
 ---
