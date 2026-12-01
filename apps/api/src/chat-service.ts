@@ -14,6 +14,7 @@ import {
   type RunUsage,
 } from "@andy/contracts";
 import {
+  CHAT_STEPS,
   DomainError,
   chatRouteFor,
   effectiveRouting,
@@ -38,6 +39,8 @@ import {
 
 /** The smallest output cap worth a turn; a reservation that affords less fails the run. */
 export const CHAT_MIN_OUTPUT_TOKENS = 1_024;
+/** Chat turns in flight per project at once (ADR-0028): a second one is refused, not queued. */
+export const CHAT_TURNS_IN_FLIGHT = 1;
 /** A chat run's deadline past the turn's own timeout. */
 const DEADLINE_MARGIN_MS = 60_000;
 
@@ -137,7 +140,11 @@ export class ChatService {
     step: ChatStep,
   ): Promise<{ on: true } | { on: false; reason: string }> {
     const resolved = chatRouteFor(step, await this.routingOf(projectId));
-    return resolved.kind === "off" ? { on: false, reason: resolved.reason } : { on: true };
+    if (resolved.kind === "off") return { on: false, reason: resolved.reason };
+    if (!(await this.model.available())) {
+      return { on: false, reason: "the Claude API key is not set" };
+    }
+    return { on: true };
   }
 
   async turn(call: ChatTurnCall): Promise<ChatTurnOutcome> {
@@ -155,6 +162,12 @@ export class ChatService {
     };
     const refused = chatRequestRefusal(request);
     if (refused) throw new DomainError("invalid_field", `chat turn: ${refused}`);
+    const inFlight = (await this.runs.listActive(call.projectId)).filter((r) =>
+      (CHAT_STEPS as readonly string[]).includes(r.step),
+    );
+    if (inFlight.length >= CHAT_TURNS_IN_FLIGHT) {
+      throw new DomainError("run_limit", "a chat turn is already running for this project");
+    }
 
     const run = await this.runs.create({
       projectId: call.projectId,
@@ -204,6 +217,11 @@ export class ChatService {
       }
       const startedAt = sentAt.toISOString();
       if (result.outcome === "error") {
+        if (!result.billed) {
+          // Nothing billed: startedAt stays null, so the reservation is released.
+          sent = false;
+          return this.fail(run, `the chat turn failed: ${result.reason}`);
+        }
         usage = result.usage ? chatRunUsage(result.usage, wallMs) : null;
         return this.fail(run, `the chat turn failed: ${result.reason}`, { startedAt }, usage);
       }

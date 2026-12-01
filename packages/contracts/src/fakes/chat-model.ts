@@ -1,4 +1,5 @@
 import {
+  chatErrorBilled,
   chatRequestRefusal,
   type ChatEvent,
   type ChatModel,
@@ -36,13 +37,19 @@ export class InMemoryChatModel implements ChatModel {
     public enabled = true,
   ) {}
 
+  async available(): Promise<boolean> {
+    return this.enabled;
+  }
+
   async turn(
     request: ChatTurnRequest,
     onEvent: (event: ChatEvent) => void,
   ): Promise<ChatTurnResult> {
     if (!this.enabled) return { outcome: "off" };
     const refused = chatRequestRefusal(request);
-    if (refused) return { outcome: "error", status: null, reason: refused, usage: null };
+    if (refused) {
+      return { outcome: "error", status: null, reason: refused, usage: null, billed: false };
+    }
     this.calls.push(structuredClone(request));
     if ("status" in this.answer) {
       const { status, reason } = this.answer;
@@ -51,6 +58,7 @@ export class InMemoryChatModel implements ChatModel {
         status,
         reason: reason ?? `provider answered ${status}`,
         usage: null,
+        billed: chatErrorBilled(status),
       };
     }
     for (const url of (this.answer.fetched ?? []).slice(0, request.maxFetches)) {
