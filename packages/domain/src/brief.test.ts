@@ -446,6 +446,33 @@ describe("BriefService.status", () => {
     });
   });
 
+  it("GivenTheBriefOnTheDefaultBranch_WhenMergedIsRead_ThenItsText_ElseWhyNot", async () => {
+    // AI-432: the plan chat reads the merged brief.
+    const { host, project, service } = await setup();
+    expect(await service.merged(project.id)).toEqual({
+      problem: "the brief isn't on the default branch yet: merge its PR first",
+    });
+    host.files.set(BRIEF_PATH, "# Project brief");
+    expect(await service.merged(project.id)).toEqual({ text: "# Project brief" });
+    vi.spyOn(host, "readFile").mockRejectedValueOnce(new Error("rate limited"));
+    expect(await service.merged(project.id)).toEqual({
+      problem: `couldn't read ${REPO}: rate limited`,
+    });
+    const bare = await setup([]);
+    expect(await bare.service.merged(bare.project.id)).toEqual({
+      problem: "project TRL has no repo",
+    });
+    const tracker = new InMemoryWorkTracker();
+    const offline = await tracker.createProject({ name: "Trail log", key: "TRL", repos: [REPO] });
+    expect(await new BriefService(tracker, null, () => new Date()).merged(offline.id)).toEqual({
+      problem: "GitHub is not connected",
+    });
+    const gone = new BriefService(tracker, new InMemoryCodeHost([]), () => new Date());
+    expect(await gone.merged(offline.id)).toEqual({
+      problem: `the App isn't installed on ${REPO}`,
+    });
+  });
+
   it("GivenAProjectWithoutARepo_WhenRead_ThenUnreadableWithTheReason", async () => {
     const { project, service } = await setup([]);
     expect(await service.status(project.id, OWNER)).toMatchObject({

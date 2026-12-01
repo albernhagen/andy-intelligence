@@ -1,6 +1,6 @@
 # Threat model: Claude chat (interactive steps)
 
-Chat turns with Claude from the control plane (AI-423, ADR-0171). Risk: [R-AI-423](risks/R-AI-423.md). PRs that change this area update this file. Built: the `ChatModel` port (`packages/contracts/src/ports/chat-model.ts`), the Claude API adapter (`apps/api/src/claude-chat.ts`), the spend-gated `ChatService` (`apps/api/src/chat-service.ts`). First caller: the brief chat (AI-421, ADR-0174; risk [R-AI-421](risks/R-AI-421.md)), `apps/api/src/brief-chat-service.ts`.
+Chat turns with Claude from the control plane (AI-423, ADR-0171). Risk: [R-AI-423](risks/R-AI-423.md). PRs that change this area update this file. Built: the `ChatModel` port (`packages/contracts/src/ports/chat-model.ts`), the Claude API adapter (`apps/api/src/claude-chat.ts`), the spend-gated `ChatService` (`apps/api/src/chat-service.ts`). Callers: the brief chat (AI-421, ADR-0174; risk [R-AI-421](risks/R-AI-421.md)), `apps/api/src/brief-chat-service.ts`; the plan chat (AI-432, ADR-0179; risk [R-AI-432](risks/R-AI-432.md)), `apps/api/src/plan-chat-service.ts`. Both run their turn through `apps/api/src/stored-chat.ts`.
 
 ## Credentials
 
@@ -27,3 +27,13 @@ Never in the repo, a request, a log, a prompt or the UI. Missing or blank: the t
 - **Errors:** a refusal known before the call is plain HTTP (409); after the stream opens, only our own error messages are sent, anything else is logged and sent as "the chat turn broke".
 - **Request time:** Cloud Run's request timeout is 240 s (was 60 s) so a 180 s turn can finish. The app ends every request at 60 s (504), except an MCP `brief_chat` call that sends a message, which gets 200 s after auth and the body limit. A streamed turn answers at once and its stream ends at the turn's 180 s deadline. A timed-out handler isn't cancelled, only its response.
 - **Late writes:** each stored conversation has a random `rev`; a turn writes only while it is unchanged, so a reply after a start-over or a proposed brief is dropped (check then write, not a transaction).
+
+## Plan chat (AI-432)
+
+- **Entry points:** `GET`, `POST` (server-sent events) and `DELETE /api/projects/:id/plan/chat`; MCP `plan_chat`, `plan_chat_reset`. Owner only (`decide_plan`), behind the allow-list. Message ≤ 8,000 characters.
+- **Brief:** read by the control plane from the default branch each turn and sent as escaped, untrusted data, cut at 60,000 characters. The brief's text leaves for the Claude API; nothing else from the repo does.
+- **No fetch:** the turn passes no hosts, so the web fetch tool isn't offered.
+- **Output tool:** `propose_plan` is never run; its input is untrusted, checked with the plan schema (every milestone with its case), and stored as the project's proposal. A failing input keeps the old plan. Nothing is created until Andy approves.
+- **Stored:** the conversation on the project, capped (20 messages from Andy, 100,000 characters, $5), removed when the plan is approved or rejected. Replies and plan text are shown as plain text.
+- **Late writes:** as the brief chat's `rev`; also nothing is written once the plan is being approved or approved.
+- **Request time:** as the brief chat: an MCP `plan_chat` call that sends a message gets 200 s.

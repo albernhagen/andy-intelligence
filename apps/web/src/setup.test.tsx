@@ -482,4 +482,156 @@ describe("setup path", () => {
       ).toBe("/p/trl/settings#routing");
     });
   });
+  describe("plan chat (AI-432)", () => {
+    const usage = {
+      inputTokens: 1_000,
+      outputTokens: 200,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      fetches: 0,
+    };
+    const milestone = (title: string) => ({
+      title,
+      goal: "You sign in and see one run.",
+      doneWhen: ["One run shows"],
+      slices: ["Sign-in"],
+      case: { serves: "Andy", expectedReturn: "No copying.", cheapestTest: "Import once." },
+    });
+    const proposed = (...titles: string[]) => ({
+      summary: "Smallest slice first.",
+      milestones: titles.map(milestone),
+    });
+
+    async function chatOn(h: Awaited<ReturnType<typeof project>>) {
+      await h.routing.put(
+        {
+          ...DEFAULT_ROUTING,
+          providers: {
+            ...DEFAULT_ROUTING.providers,
+            "claude-api": { ...DEFAULT_ROUTING.providers["claude-api"], enabled: true },
+          },
+        },
+        null,
+      );
+      await h.queryClient.invalidateQueries();
+    }
+
+    it("GivenChatOn_WhenAndyPlansAndAsksForAChange_ThenThePlanUpdatesInPlaceAndIsApprovable", async () => {
+      const model = new InMemoryChatModel({
+        chunks: ["Two milestones, skeleton first."],
+        usage,
+        toolInput: proposed("Walking skeleton", "Log a run"),
+      });
+      const h = await project("/p/trl/setup", { brief: true, chatModel: model });
+      await chatOn(h);
+      await h.user.type(
+        await screen.findByLabelText("Anything Claude should know first?"),
+        "Keep it small",
+      );
+      await h.user.click(screen.getByRole("button", { name: /^Plan with Claude/ }));
+      // The plan arrives and the path moves to the approve step by itself.
+      expect(await screen.findByRole("heading", { name: "Approve the plan" })).toBeTruthy();
+      expect(screen.getByText("M2: Log a run")).toBeTruthy();
+      expect(screen.getByText("Two milestones, skeleton first.")).toBeTruthy();
+      expect(screen.getByText(/Claude proposed 2 milestones/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Send back with a note" })).toBeNull();
+      expect(model.calls[0]!.messages[0]!.content).toContain("Andy:\nKeep it small");
+
+      // Round two: a parked choice belongs to the old plan; the new one starts from Approve.
+      await h.user.click(
+        within(screen.getByRole("group", { name: "M2: Log a run" })).getByRole("button", {
+          name: "Park",
+        }),
+      );
+      expect(screen.getByRole("button", { name: /^Approve 1, park 1/ })).toBeTruthy();
+      model.answer = {
+        chunks: ["Folded logging in."],
+        usage,
+        toolInput: proposed("Walking skeleton with logging"),
+      };
+      await h.user.type(screen.getByLabelText("Ask Claude for changes"), "Fold M2 into M1");
+      await h.user.click(screen.getByRole("button", { name: "Send to Claude" }));
+      expect(await screen.findByText("M1: Walking skeleton with logging")).toBeTruthy();
+      expect(screen.getByText("Folded logging in.")).toBeTruthy();
+      expect(screen.queryByText("M2: Log a run")).toBeNull();
+      expect((screen.getByLabelText("Ask Claude for changes") as HTMLTextAreaElement).value).toBe(
+        "",
+      );
+
+      await h.user.click(screen.getByRole("button", { name: /^Approve 1/ }));
+      await waitFor(async () =>
+        expect((await h.milestones.list("trl")).map((m) => m.name)).toEqual([
+          "M1: Walking skeleton with logging",
+        ]),
+      );
+    });
+
+    it("GivenAFailedTurn_WhenShown_ThenItSaysWhyAndOffersThePlanAgent", async () => {
+      const model = new InMemoryChatModel({ status: 529 });
+      const h = await project("/p/trl/setup", { brief: true, chatModel: model });
+      await chatOn(h);
+      await h.user.click(await screen.findByRole("button", { name: /^Plan with Claude/ }));
+      expect(await screen.findByText(/Claude couldn.t answer: .*529/)).toBeTruthy();
+      await h.user.click(screen.getByRole("button", { name: "Use the plan agent instead" }));
+      expect(await screen.findByRole("button", { name: /Start the plan agent/ })).toBeTruthy();
+      await h.user.click(screen.getByRole("button", { name: "Back to planning with Claude" }));
+      expect(await screen.findByRole("button", { name: /^Plan with Claude/ })).toBeTruthy();
+    });
+
+    it("GivenATurnWithoutAPlan_WhenItEnds_ThenTheReplyAndWhyShowAndAndyCanSendAgain", async () => {
+      const model = new InMemoryChatModel({ chunks: ["The brief has no goals."], usage });
+      const h = await project("/p/trl/setup", { brief: true, chatModel: model });
+      await chatOn(h);
+      await h.user.click(await screen.findByRole("button", { name: /^Plan with Claude/ }));
+      expect(
+        await screen.findByText(/The brief has no goals\. \(Claude didn.t hand back a plan/),
+      ).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: /^Plan with Claude/ }).hasAttribute("disabled"),
+      ).toBe(false);
+    });
+
+    it("GivenChatOff_WhenThePlanStepOpens_ThenTheAgentStepSaysWhyAndLinksToRouting", async () => {
+      await project("/p/trl/setup", { brief: true, chatModel: new InMemoryChatModel() });
+      expect(await screen.findByRole("button", { name: /Start the plan agent/ })).toBeTruthy();
+      expect(screen.getByText(/Chat with Claude is off: .*provider is off/)).toBeTruthy();
+      expect(
+        screen.getByRole("link", { name: "this project's routing settings" }).getAttribute("href"),
+      ).toBe("/p/trl/settings#routing");
+    });
+
+    it("GivenAPlanTheOwnerSubmittedWithNoChat_WhenApproveOpens_ThenItIsNotCalledClaudes", async () => {
+      const h = await project("/p/trl/setup", {
+        brief: true,
+        chatModel: new InMemoryChatModel(),
+        plan,
+      });
+      await chatOn(h);
+      await screen.findByRole("heading", { name: "Approve the plan" });
+      await screen.findByLabelText("Ask Claude for changes");
+      expect(screen.getByText(/3 milestones proposed from your brief/)).toBeTruthy();
+      expect(screen.queryByText(/Claude proposed/)).toBeNull();
+    });
+
+    it("GivenAnAgentsPlanAndChatOn_WhenATurnFails_ThenSendBackIsOfferedAgain", async () => {
+      const model = new InMemoryChatModel({ status: 529 });
+      const h = await project("/p/trl/setup", {
+        brief: true,
+        chatModel: model,
+        plan: { ...plan, proposedBy: "agent:run-1" },
+      });
+      await chatOn(h);
+      await screen.findByRole("heading", { name: "Approve the plan" });
+      expect(screen.getByText(/the plan agent proposed 3 milestones/)).toBeTruthy();
+      await h.user.type(await screen.findByLabelText("Ask Claude for changes"), "Fewer");
+      await h.user.click(screen.getByRole("button", { name: "Send to Claude" }));
+      expect(await screen.findByText(/Claude couldn.t answer: .*529/)).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Send back with a note" })).toBeTruthy();
+      // A failed billed turn stores a conversation with no messages: the plan is still the agent's.
+      expect(screen.getByText(/the plan agent proposed 3 milestones/)).toBeTruthy();
+      expect((screen.getByLabelText("Ask Claude for changes") as HTMLTextAreaElement).value).toBe(
+        "Fewer",
+      );
+    });
+  });
 });
