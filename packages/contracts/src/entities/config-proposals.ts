@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Id, Timestamp } from "./common";
+import { Id, RunStep, Timestamp } from "./common";
 
 /**
  * Review findings and the config proposals made from them (ADR-0040 row 5, ADR-0097).
@@ -121,6 +121,8 @@ export const AGENT_CONFIG_ENTITY = "agent_config";
  * reviewer wrote them (untrusted text, already stripped to one plain line each).
  */
 export const FindingProposalDiff = z.object({
+  /** Where the evidence came from; stored proposals from before AI-459 have none. */
+  source: z.literal("review_findings").default("review_findings"),
   file: z.string().min(1).max(200),
   kind: FindingKind,
   proposedText: z.string().min(1).max(CONFIG_PROPOSAL_TEXT_MAX),
@@ -131,6 +133,51 @@ export const FindingProposalDiff = z.object({
   examples: z.array(z.string().max(REVIEW_FINDING_LIMITS.title)).max(CONFIG_PROPOSAL_MAX_EXAMPLES),
 });
 export type FindingProposalDiff = z.infer<typeof FindingProposalDiff>;
+
+/** Caps on agent-task proposals (ADR-0028, AI-459). */
+export const CONFIG_PROPOSAL_MAX_TASKS = 20;
+
+/**
+ * Why an agent task counts as a lesson (AI-459), read from its record's structured fields only
+ * (status, metrics, cost), never from its transcript or summary.
+ */
+export const TaskCause = z.enum([
+  "timed-out",
+  "result-rejected",
+  "task-failed",
+  "ci-red-first-try",
+  "review-blocked",
+  "reworked",
+  "cost-above-norm",
+]);
+export type TaskCause = z.infer<typeof TaskCause>;
+
+/**
+ * `ConfigChange.diff` for a proposal from repeated agent-task causes (AI-459): the target file,
+ * the text to add (a fixed rule per cause; no agent-written text), and the tasks behind it.
+ * `kind` is `<step>-<cause>`.
+ */
+export const TaskProposalDiff = z.object({
+  source: z.literal("agent_tasks"),
+  file: z.string().min(1).max(200),
+  kind: FindingKind,
+  step: RunStep,
+  cause: TaskCause,
+  proposedText: z.string().min(1).max(CONFIG_PROPOSAL_TEXT_MAX),
+  tasks: z
+    .array(z.object({ runId: Id, ticketKey: z.string().min(1).max(40).nullable() }))
+    .min(1)
+    .max(CONFIG_PROPOSAL_MAX_TASKS),
+});
+export type TaskProposalDiff = z.infer<typeof TaskProposalDiff>;
+
+/** A proposal's diff, from either source; one without `source` is from review findings. */
+export const ConfigProposalDiff = z.union([TaskProposalDiff, FindingProposalDiff]);
+export type ConfigProposalDiff = z.infer<typeof ConfigProposalDiff>;
+
+/** Where proposals come from. */
+export const ConfigProposalSource = z.enum(["review_findings", "agent_tasks"]);
+export type ConfigProposalSource = z.infer<typeof ConfigProposalSource>;
 
 /**
  * Additive ConfigChange fields (ADR-0097); every one defaults, so stored documents without them
@@ -152,6 +199,8 @@ export const ConfigProposalSweep = z.object({
   projectId: Id,
   throttled: z.boolean(),
   findingsRead: z.number().int().nonnegative(),
+  /** Ended agent tasks read (AI-459); 0 when the instance has no task store wired. */
+  tasksRead: z.number().int().nonnegative().default(0),
   created: z.array(z.string()),
   alreadyPending: z.array(z.string()),
   heldByCap: z.number().int().nonnegative(),
