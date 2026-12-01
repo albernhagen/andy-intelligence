@@ -1,8 +1,14 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   END,
   START,
   buildTable,
+  ciReport,
   filesOfNameStatus,
   isStoredImage,
   parseTable,
@@ -122,5 +128,143 @@ describe("helpers", () => {
       { path: "d.png", status: "removed" },
       { path: "e.png", status: "added" },
     ]);
+  });
+});
+
+describe("ciReport (AI-417)", () => {
+  const IMG = `${DIR}/board.png`;
+  const changed = [{ path: IMG, status: "modified" }];
+  const report = (files, body, extra = {}) =>
+    ciReport({
+      owner: "o",
+      repo: "r",
+      baseSha: BASE,
+      headSha: HEAD,
+      files,
+      body,
+      uiSrc: "apps/web/src",
+      isPrivate: false,
+      ...extra,
+    });
+
+  it("GivenAChangedImageAndNoTable_WhenReported_ThenTheTableIsBuiltAndAWarningSaysHow", () => {
+    const { summary, warnings } = report(changed, "What changed: x");
+    expect(summary).toBe(table(changed));
+    expect(warnings).toEqual([expect.stringContaining("pnpm screenshots:table --write")]);
+  });
+
+  it("GivenTheDescriptionCarriesTheHeadsTable_WhenReported_ThenNoWarning", () => {
+    expect(report(changed, table(changed)).warnings).toEqual([]);
+  });
+
+  it("GivenATableFromAnOlderCommit_WhenReported_ThenWarnsItIsBehind", () => {
+    const old = buildTable({
+      owner: "o",
+      repo: "r",
+      baseSha: BASE,
+      headSha: "c".repeat(40),
+      files: changed,
+    });
+    expect(report(changed, old).warnings).toEqual([expect.stringContaining("behind the head")]);
+  });
+
+  it("GivenOnlyARemovedImage_WhenReported_ThenATableWithoutItIsNotBehind", () => {
+    const removed = [{ path: IMG, status: "removed" }];
+    expect(report(removed, table(removed)).warnings).toEqual([]);
+  });
+
+  it("GivenWebSourceChangedAndNoImage_WhenReported_ThenWarnsOnly", () => {
+    const out = report([{ path: "apps/web/src/App.tsx", status: "modified" }], "");
+    expect(out).toEqual({ summary: null, warnings: [expect.stringContaining("apps/web/src/")] });
+  });
+
+  it("GivenNothingOfTheWebApp_WhenReported_ThenSilent", () => {
+    expect(report([{ path: "README.md", status: "modified" }], "")).toEqual({
+      summary: null,
+      warnings: [],
+    });
+  });
+
+  it("GivenAPrivateRepo_WhenReported_ThenSkippedWithANote", () => {
+    const out = report(changed, "", { isPrivate: true });
+    expect(out.warnings).toEqual([]);
+    expect(out.summary).toContain("public repo");
+  });
+
+  it("GivenAnUnsafeImageName_WhenReported_ThenCountedNeverPrinted", () => {
+    const bad = `${DIR}/a|b.png`;
+    const out = report([{ path: bad, status: "added" }], "");
+    expect(out.summary).toBeNull();
+    expect(out.warnings.join("\n")).not.toContain(bad);
+    expect(out.warnings[0]).toContain("1 stored screenshot name(s)");
+  });
+});
+
+describe("cli --ci (AI-417)", { timeout: 30_000 }, () => {
+  const script = join(dirname(fileURLToPath(import.meta.url)), "screenshot-table.mjs");
+  /** A repo whose HEAD is a PR's merge commit (when `merge`) adding one stored image. */
+  const setup = (merge) => {
+    const dir = mkdtempSync(join(tmpdir(), "screenshot-ci-"));
+    const git = (...args) =>
+      execFileSync(
+        "git",
+        [
+          "-c",
+          "user.name=t",
+          "-c",
+          "user.email=t@example.com",
+          "-c",
+          "commit.gpgsign=false",
+          ...args,
+        ],
+        { cwd: dir, encoding: "utf8" },
+      ).trim();
+    git("init", "-q", "-b", "main");
+    writeFileSync(join(dir, "a.txt"), "a");
+    git("add", "-A");
+    git("commit", "-q", "-m", "base");
+    git("checkout", "-q", "-b", "pr");
+    mkdirSync(join(dir, DIR), { recursive: true });
+    writeFileSync(join(dir, DIR, "new.png"), "png");
+    git("add", "-A");
+    git("commit", "-q", "-m", "image");
+    const head = git("rev-parse", "HEAD");
+    if (merge) {
+      git("checkout", "-q", "main");
+      git("merge", "-q", "--no-ff", "-m", "merge", "pr");
+    }
+    const event = join(dir, "event.json");
+    writeFileSync(
+      event,
+      JSON.stringify({ repository: { private: false }, pull_request: { body: "" } }),
+    );
+    const summary = join(dir, "summary.md");
+    writeFileSync(summary, "");
+    const out = execFileSync("node", [script, "--ci", "HEAD^1"], {
+      cwd: dir,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      env: {
+        ...process.env,
+        GITHUB_EVENT_PATH: event,
+        GITHUB_REPOSITORY: "o/r",
+        GITHUB_STEP_SUMMARY: summary,
+      },
+    });
+    return { out, head, summary: readFileSync(summary, "utf8") };
+  };
+
+  it("GivenAMergeCommitAddingAnImage_WhenRun_ThenTheSummaryHoldsThePrHeadsTableAndItWarns", () => {
+    const { out, head, summary } = setup(true);
+    expect(summary).toContain(
+      `| \`${DIR}/new.png\` | new | ![after](https://raw.githubusercontent.com/o/r/${head}/${DIR}/new.png) |`,
+    );
+    expect(out).toContain("::warning::Before and after: 1 stored screenshot(s) changed");
+  });
+
+  it("GivenACheckoutThatIsNotAMergeCommit_WhenRun_ThenWarnsNotBuiltAndExitsZero", () => {
+    const { out, summary } = setup(false);
+    expect(out).toContain("::warning::Before and after: not built");
+    expect(summary).toBe("");
   });
 });
