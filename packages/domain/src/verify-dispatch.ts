@@ -21,6 +21,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { DomainError } from "./errors";
+import { isDispatchable } from "./worker";
 
 /**
  * The verification run (AI-188: M6.7, ADR-0159): makes the Verifying stage (AI-181: M6.5) exit on
@@ -36,6 +37,18 @@ export const VERIFY_RUN = { maxTurns: 30, timeoutMinutes: 25 } as const;
 
 /** Verify tasks one ticket may be in per entry into Verifying; past it, Andy is asked. */
 export const MAX_VERIFY_TASKS_PER_TICKET = 3;
+
+/**
+ * Fix builds one ticket gets after failed verdicts before Andy is asked (AI-458, ADR-0184;
+ * ADR-0028). Counted since Andy (or a session) last moved the ticket to Ready.
+ */
+export const MAX_FIX_TASKS_PER_TICKET = 2;
+
+/** Ticket comments that mark a queued fix build; counted for the fix cap. */
+export const FIX_QUEUED_PREFIX = "Fix task queued";
+
+/** How every verdict comment starts (`verdictComment`). */
+const VERDICT_PREFIX = "Verify task: **";
 
 /** Prompt room kept for the procedure's framing; the tickets get the rest (ADR-0028). */
 const PROMPT_BUDGET = RUN_PROMPT_MAX - 5_000;
@@ -141,7 +154,7 @@ function render(data: VerifyData): string {
 /** The ticket text a verdict comment carries: failed and skipped criteria, with evidence. */
 export function verdictComment(verdict: TicketVerdict, deploymentUrl: string | null): string {
   const lines = [
-    `Verify task: **${verdict.verdict}** against ${deploymentUrl ?? "the deployment"} (model-written, untrusted).`,
+    `${VERDICT_PREFIX}${verdict.verdict}** against ${deploymentUrl ?? "the deployment"} (model-written, untrusted).`,
     "",
   ];
   for (const c of verdict.criteria) {
@@ -175,7 +188,7 @@ export interface VerifyTickets {
     ticketId: string,
     to: Stage,
     actor: "system",
-    opts: { reason: string },
+    opts: { reason: string; fixQueued?: boolean },
   ): Promise<Ticket>;
   flag(projectId: string, ticketId: string, actor: "system"): Promise<Ticket>;
 }
@@ -435,6 +448,36 @@ export function verifyStartsSinceEntry(events: TicketEvent[]): number {
     ).length;
 }
 
+const isSystemComment = (e: TicketEvent, prefix: string) =>
+  e.kind === "comment" && e.actor === "system" && (e.body ?? "").startsWith(prefix);
+
+/**
+ * Fix builds queued for the ticket (AI-458) since someone other than the system last moved it to
+ * Ready: a move by Andy or a session starts a new count.
+ */
+export function fixTasksQueued(events: TicketEvent[]): number {
+  const reset = events.findLastIndex(
+    (e) => e.kind === "stage_changed" && e.data.to === "ready" && e.actor !== "system",
+  );
+  return events.slice(reset + 1).filter((e) => isSystemComment(e, FIX_QUEUED_PREFIX)).length;
+}
+
+/**
+ * What the next build of the ticket should fix (AI-458): the evidence comment of the latest
+ * verdict since the ticket last entered Verifying, when that verdict failed it. Null when it was
+ * never verified or the latest verdict passed. Model-written text: the build prompt carries it
+ * as untrusted data.
+ */
+export function verifyFindings(events: TicketEvent[]): string | null {
+  const entry = events.findLastIndex(
+    (e) => e.kind === "stage_changed" && e.data.to === "verifying",
+  );
+  if (entry < 0) return null;
+  const last = events.slice(entry + 1).findLast((e) => isSystemComment(e, VERDICT_PREFIX));
+  const body = last?.body ?? "";
+  return body.startsWith(`${VERDICT_PREFIX}fail**`) ? body : null;
+}
+
 /**
  * A verify task's report (from `RunService.report`): checks the verdict and moves each ticket it
  * names that is still in Verifying. A ticket the verdict leaves out stays (the 2-hour check flags
@@ -442,7 +485,10 @@ export function verifyStartsSinceEntry(events: TicketEvent[]): number {
  */
 export class VerifyResults {
   constructor(
-    private readonly tracker: Pick<WorkTracker, "getTicket" | "addComment">,
+    private readonly tracker: Pick<
+      WorkTracker,
+      "getTicket" | "addComment" | "getProject" | "listEvents"
+    >,
     private readonly tickets: VerifyTickets,
     private readonly deployments: Pick<DeploymentStore, "get" | "setVerification">,
     private readonly now: () => Date = () => new Date(),
@@ -513,13 +559,26 @@ export class VerifyResults {
         await this.tickets.move(run.projectId, ticket.id, "done", "system", {
           reason: `Verify task ${run.id} passed it on ${url ?? "the deployment"}`,
         });
+        await this.tracker.addComment(run.projectId, ticket.id, verdictComment(tv, url), "system");
       } else {
+        // AI-458: decided before the move, so a ticket with a fix queued is never flagged.
+        const fix = await this.fixPlan(run, ticket);
         await this.tickets.move(run.projectId, ticket.id, "in_progress", "system", {
           reason: `Verify task ${run.id} failed it`,
+          fixQueued: fix.kind === "queue",
         });
-        await this.tickets.flag(run.projectId, ticket.id, "system");
+        if (fix.kind !== "queue") await this.tickets.flag(run.projectId, ticket.id, "system");
+        await this.tracker.addComment(run.projectId, ticket.id, verdictComment(tv, url), "system");
+        if (fix.kind === "queue") await this.queueFix(run, ticket, fix.attempt);
+        else if (fix.kind === "cap") {
+          await this.tracker.addComment(
+            run.projectId,
+            ticket.id,
+            `${MAX_FIX_TASKS_PER_TICKET} fix tasks didn't get this ticket past verification: check it by hand.`,
+            "system",
+          );
+        }
       }
-      await this.tracker.addComment(run.projectId, ticket.id, verdictComment(tv, url), "system");
       moved.push(`${tv.key} ${tv.verdict}`);
     }
     const left = tickets.length - verdict.tickets.length;
@@ -529,6 +588,51 @@ export class VerifyResults {
         VERIFY_LIMITS.summary + 500,
       ),
     };
+  }
+
+  /**
+   * What follows a failed verdict (AI-458, ADR-0184). `queue`: the project builds on its own,
+   * an agent builds the ticket and it has fix builds left. `cap`: those are used up. `ask`:
+   * anything else, including a failed read: Andy is asked, as before this loop existed.
+   */
+  private async fixPlan(
+    run: Run,
+    ticket: Ticket,
+  ): Promise<{ kind: "queue"; attempt: number } | { kind: "cap" } | { kind: "ask" }> {
+    try {
+      const project = await this.tracker.getProject(run.projectId);
+      if (!project?.buildEnabled || !project.autoBuild || project.paused) return { kind: "ask" };
+      if (!isDispatchable(ticket, project)) return { kind: "ask" };
+      const queued = fixTasksQueued(await this.tracker.listEvents(run.projectId, ticket.id));
+      return queued < MAX_FIX_TASKS_PER_TICKET
+        ? { kind: "queue", attempt: queued + 1 }
+        : { kind: "cap" };
+    } catch (err) {
+      log("ERROR", "fix plan unreadable", { ticket: ticket.key, error: String(err) });
+      return { kind: "ask" };
+    }
+  }
+
+  /**
+   * Sends the ticket back to Ready unflagged, so the build dispatcher starts a build for it
+   * under every cap it already applies; that build's prompt carries the failed criteria
+   * (`verifyFindings`). A failure here flags the ticket: a failed verdict is never left unseen.
+   */
+  private async queueFix(run: Run, ticket: Ticket, attempt: number): Promise<void> {
+    try {
+      await this.tracker.addComment(
+        run.projectId,
+        ticket.id,
+        `${FIX_QUEUED_PREFIX} (${attempt} of ${MAX_FIX_TASKS_PER_TICKET}): the ticket is back in Ready, and its next build gets the failed criteria above.`,
+        "system",
+      );
+      await this.tickets.move(run.projectId, ticket.id, "ready", "system", {
+        reason: `Fix ${attempt} of ${MAX_FIX_TASKS_PER_TICKET} after verify task ${run.id} failed it`,
+      });
+    } catch (err) {
+      log("ERROR", "fix task not queued", { ticket: ticket.key, error: String(err) });
+      await this.tickets.flag(run.projectId, ticket.id, "system");
+    }
   }
 }
 
