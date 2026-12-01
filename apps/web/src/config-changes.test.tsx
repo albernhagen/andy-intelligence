@@ -40,13 +40,14 @@ describe("config proposals in the inbox", () => {
   it("GivenRepeatedFindings_WhenAndyChecksAndAccepts_ThenTheProposalShowsAsPlainTextThenLeaves", async () => {
     const { h, section } = await open();
 
-    await h.user.click(within(section).getByRole("button", { name: "Check review findings" }));
+    await h.user.click(within(section).getByRole("button", { name: "Check for lessons" }));
     const card = await within(section).findByRole("article", {
       name: "Config change for AGENTS.md",
     });
 
-    expect(within(section).getByText(/3 findings read: 1 new/)).toBeTruthy();
+    expect(within(section).getByText(/3 findings and 0 agent tasks read: 1 new/)).toBeTruthy();
     expect(card.querySelector("pre")?.textContent).toContain("## Review lesson: missing-test");
+    expect(within(card).getByText("From review findings")).toBeTruthy();
     expect(card.querySelector("a, b, strong")).toBeNull();
     expect(card.textContent).not.toContain("evil.example");
 
@@ -56,12 +57,12 @@ describe("config proposals in the inbox", () => {
       timeout: 2000,
     });
     expect(within(section).queryByRole("heading")).toBeNull();
-    expect(within(section).getByRole("button", { name: "Check review findings" })).toBeTruthy();
+    expect(within(section).getByRole("button", { name: "Check for lessons" })).toBeTruthy();
   });
 
   it("GivenAPendingProposal_WhenAndyRejectsIt_ThenItLeavesTheInbox", async () => {
     const { h, section } = await open();
-    await h.user.click(within(section).getByRole("button", { name: "Check review findings" }));
+    await h.user.click(within(section).getByRole("button", { name: "Check for lessons" }));
     const card = await within(section).findByRole("article", {
       name: "Config change for AGENTS.md",
     });
@@ -80,6 +81,50 @@ describe("config proposals in the inbox", () => {
     const section = await screen.findByRole("region", { name: "Config proposals" }, PAGE_LOAD);
     expect(within(section).queryByRole("heading")).toBeNull();
     expect(within(section).queryByText(/Config proposals/)).toBeNull();
-    expect(within(section).getByRole("button", { name: "Check review findings" })).toBeTruthy();
+    expect(within(section).getByRole("button", { name: "Check for lessons" })).toBeTruthy();
+  });
+
+  it("GivenThreeAgentTasksWithCiRedOnTheFirstTry_WhenAndyChecks_ThenTheProposalIsMarkedFromAgentTasks", async () => {
+    const h = renderApp("/p/ai/inbox");
+    await h.tracker.createProject({ name: "Andy Intelligence", key: "AI" });
+    for (let i = 0; i < 3; i++) {
+      const ticket = await h.tracker.createTicket("ai", { title: `t${i}` }, "andy");
+      const run = await h.runs.create({
+        projectId: "ai",
+        ticketId: ticket.id,
+        step: "build",
+        route: { harness: "claude-code", provider: "claude-sub", model: "sonnet" },
+        tier: null,
+      });
+      await h.runs.update(
+        run.id,
+        {
+          status: "succeeded",
+          endedAt: new Date().toISOString(),
+          metrics: {
+            ciGreenFirstTry: false,
+            reviewFailures: [],
+            reviewBlockers: 0,
+            andyCommits: 0,
+            reworks: 0,
+            costEstimateUsd: null,
+          },
+        },
+        ["queued"],
+      );
+    }
+    await h.queryClient.invalidateQueries();
+    const section = await screen.findByRole("region", { name: "Config proposals" });
+
+    await h.user.click(within(section).getByRole("button", { name: "Check for lessons" }));
+    const card = await within(section).findByRole("article", {
+      name: "Config change for AGENTS.md",
+    });
+
+    expect(within(section).getByText(/0 findings and 3 agent tasks read: 1 new/)).toBeTruthy();
+    expect(within(card).getByText("From agent tasks")).toBeTruthy();
+    expect(card.querySelector("pre")?.textContent).toContain(
+      "3 of the project's recent build agent tasks had a required check fail on the first try (AI-",
+    );
   });
 });

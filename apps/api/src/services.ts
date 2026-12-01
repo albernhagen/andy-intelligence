@@ -628,6 +628,9 @@ export function createServices(raw: AppDeps): Services {
         deps.reviewFindings ?? noReviewFindings,
         deps.configChanges,
         now,
+        undefined,
+        undefined,
+        deps.runs,
       )
     : null;
   // AI-159: the What's new read; absent without a release-note store (route and tool both).
