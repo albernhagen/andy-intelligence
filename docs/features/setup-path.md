@@ -8,8 +8,10 @@ A new project opens on its setup path, `/p/<project>/setup` (AI-373, AI-381): on
 - **Add project** shows the repo and App steps first: a project needs its repo, with the App installed, to be created.
 - **GitHub steps before the brief:** the brief is a PR whose checks need the baseline and reviewer token.
 - The app never runs a step or sees a token. A domain test keeps the commands equal to the runbook's.
-- The board shows the next step until setup is done.
+- The board shows the next step and how many are left until setup is done, also after the first stories exist (AI-430). The palette's "Setup" always opens the path.
+- **First stories (AI-430):** approving milestones makes epics, not stories. An empty board names the first epic with no stories and links to it and the roadmap; Needs-you lists those epics under "Epics to break down" (the first approved, unfinished milestone's) until the project has its first story. On the epic, **Draft tickets** drafts them for approval.
+- **Prove one refine** is certain for a project with 20 or fewer tickets: each ticket's own tasks are read when the 50-task window is full. "Can't tell" shows only past both.
 
 Routes (owner only): `GET …/brief`, `GET …/onboarding` (`?refresh=true`: Check again), `POST …/onboarding/marks`. MCP `project_setup` returns `onboarding` and takes `mark`.
 
-**How to use:** picker → Add project. Come back from the board's setup bar.
+**How to use:** picker → Add project. Come back from the board's setup bar, or the palette (Cmd/Ctrl-K) → Setup.
