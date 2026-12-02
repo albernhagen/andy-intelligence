@@ -1,4 +1,5 @@
 import { Children, isValidElement, useEffect, useState, type ReactNode } from "react";
+import { TicketKey } from "@/components/TicketKey";
 import { Link, useParams } from "@tanstack/react-router";
 import { ChevronRight, ExternalLink } from "lucide-react";
 import type {
@@ -294,13 +295,23 @@ function SidePanel({
       </SideFact>
       {run.ticketId && (
         <SideFact label="Ticket">
-          <Link
-            to="/p/$projectId/t/$ticketRef"
-            params={{ projectId: run.projectId, ticketRef: ticket?.key ?? run.ticketId }}
-            className="underline"
-          >
-            {ticket ? `${ticket.key}: ${ticket.title}` : "Ticket"}
-          </Link>
+          {ticket ? (
+            <TicketKey
+              projectId={run.projectId}
+              ticketKey={ticket.key}
+              title={ticket.title}
+              keyClassName="tabular-nums"
+              className="underline"
+            />
+          ) : (
+            <Link
+              to="/p/$projectId/t/$ticketRef"
+              params={{ projectId: run.projectId, ticketRef: run.ticketId }}
+              className="underline"
+            >
+              Ticket
+            </Link>
+          )}
         </SideFact>
       )}
     </aside>

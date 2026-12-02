@@ -49,6 +49,15 @@ describe("EpicBreakdownProposal", () => {
     expect(EpicBreakdownProposal.safeParse(valid).success).toBe(true);
   });
 
+  it("GivenThirtyTicketsWithTheLastBlockedByTheFirst_WhenParsed_ThenAccepted", () => {
+    // AI-472: the cap is 30, so an epic can draft well past the old 12 in one proposal.
+    expect(BREAKDOWN_LIMITS.tickets).toBe(30);
+    const tickets = Array.from({ length: 30 }, (_, i) =>
+      ticket({ blockedBy: i === 29 ? [0] : [] }),
+    );
+    expect(EpicBreakdownProposal.safeParse({ summary: "x", tickets }).success).toBe(true);
+  });
+
   it("GivenMoreTicketsThanTheCap_WhenParsed_ThenRefused", () => {
     const tickets = Array.from({ length: BREAKDOWN_LIMITS.tickets + 1 }, () => ticket());
     expect(EpicBreakdownProposal.safeParse({ summary: "x", tickets }).success).toBe(false);

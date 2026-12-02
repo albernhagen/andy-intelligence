@@ -1,5 +1,6 @@
 import ReactMarkdown, { type Components } from "react-markdown";
 import { cn } from "@/lib/utils";
+import { splitTicketKeys, TicketKey, useProjectKeys } from "@/components/TicketKey";
 
 /**
  * Markdown for untrusted ticket text: descriptions, comments and questions, partly agent-written
@@ -9,8 +10,10 @@ import { cn } from "@/lib/utils";
  * - Only http, https and mailto URLs survive `safeUrl`; any other link renders as plain text.
  * - No image is ever loaded: an image becomes a link labelled with its alt text.
  * - Links open in a new tab, without an opener or referrer, and show their host.
+ * - Ticket keys of known projects (`AI-423`) in plain text become in-app ticket links (AI-475).
  */
 export function Markdown({ children, className }: { children: string; className?: string }) {
+  const projectKeys = useProjectKeys();
   return (
     <div
       className={cn(
@@ -24,7 +27,11 @@ export function Markdown({ children, className }: { children: string; className?
         className,
       )}
     >
-      <ReactMarkdown urlTransform={safeUrl} components={COMPONENTS}>
+      <ReactMarkdown
+        urlTransform={markdownUrl}
+        components={COMPONENTS}
+        remarkPlugins={[[remarkTicketKeys, projectKeys]]}
+      >
         {children}
       </ReactMarkdown>
     </div>
@@ -42,8 +49,53 @@ export function safeUrl(url: string): string {
   }
 }
 
+/** The href of a ticket-key link `remarkTicketKeys` made: `ticket:AI-1`. */
+const TICKET_HREF = "ticket:";
+const WHOLE_KEY = /^[A-Z][A-Z0-9]{0,9}-\d+$/;
+
+function markdownUrl(url: string): string {
+  return url.startsWith(TICKET_HREF) && WHOLE_KEY.test(url.slice(TICKET_HREF.length))
+    ? url
+    : safeUrl(url);
+}
+
+/** Minimal mdast: only what the ticket-key pass reads and writes. */
+interface MdNode {
+  type: string;
+  value?: string;
+  url?: string;
+  children?: MdNode[];
+}
+
+/** Nodes whose text is not prose: code, and text that is already a link. */
+const NO_KEYS = new Set(["code", "inlineCode", "link", "linkReference", "definition", "html"]);
+
+/** A remark plugin: ticket keys of known projects in text become `ticket:` links. */
+function remarkTicketKeys(projectKeys: ReadonlySet<string>) {
+  const walk = (node: MdNode) => {
+    if (!node.children || NO_KEYS.has(node.type)) return;
+    node.children = node.children.flatMap((child): MdNode[] => {
+      if (child.type !== "text" || child.value === undefined) {
+        walk(child);
+        return [child];
+      }
+      return splitTicketKeys(child.value, projectKeys).map((p) =>
+        typeof p === "string"
+          ? { type: "text", value: p }
+          : {
+              type: "link",
+              url: TICKET_HREF + p.ticketKey,
+              children: [{ type: "text", value: p.ticketKey }],
+            },
+      );
+    });
+  };
+  return (tree: MdNode) => walk(tree);
+}
+
 function SafeLink({ href, children }: { href?: string; children: React.ReactNode }) {
   if (!href) return <span>{children}</span>;
+  if (href.startsWith(TICKET_HREF)) return <TicketKey ticketKey={href.slice(TICKET_HREF.length)} />;
   const url = new URL(href);
   return (
     <>

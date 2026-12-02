@@ -89,9 +89,10 @@ describe("inbox v2", () => {
     expect(within(board).getByRole("listitem", { name: "Question: Which layout?" })).toBeTruthy();
     expect(within(board).getByText("Feature")).toBeTruthy();
     expect(within(board).getByText("Backlog")).toBeTruthy();
-    expect(within(board).getByRole("link", { name: "Open ticket" }).getAttribute("href")).toBe(
+    expect(within(board).getByRole("link", { name: "AI-1" }).getAttribute("href")).toBe(
       "/p/ai/t/AI-1",
     );
+    expect(within(board).queryByRole("link", { name: "Open ticket" })).toBeNull();
 
     const panel = await card("AI-2: Panel");
     expect(within(panel).getByRole("listitem", { name: "Question: Who signs off?" })).toBeTruthy();

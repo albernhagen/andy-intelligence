@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { TicketKey } from "@/components/TicketKey";
 import { Link, useParams } from "@tanstack/react-router";
 import { ChevronRight, GripVertical } from "lucide-react";
 import type { Ticket } from "@andy/contracts";
@@ -194,16 +195,13 @@ function NeedsYouHere({ projectId, milestone: m }: { projectId: string; mileston
               key={`${i.key}:${i.what}`}
               className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm"
             >
-              <Link
-                to="/p/$projectId/t/$ticketRef"
-                params={{ projectId, ticketRef: i.key }}
-                className="min-w-0 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                  {i.key}
-                </span>{" "}
-                {i.title}
-              </Link>
+              <TicketKey
+                projectId={projectId}
+                ticketKey={i.key}
+                title={i.title}
+                keyClassName="font-mono text-xs text-muted-foreground tabular-nums"
+                className="min-w-0 focus-visible:outline-2 focus-visible:outline-ring"
+              />
               <Badge variant="attention">{i.what}</Badge>
             </li>
           ))}

@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router";
+import { TicketKey } from "@/components/TicketKey";
 import type { DigestHandover, DigestNextUpItem, DigestOpenPr } from "@andy/contracts";
 import { Badge } from "@/components/ui/badge";
 
@@ -60,7 +60,12 @@ function OpenPrRow({ pr, projectId }: { pr: DigestOpenPr; projectId: string }) {
   return (
     <li className="space-y-1">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-        <TicketLink projectId={projectId} ticketKey={pr.ticketKey} title={pr.title} />
+        <TicketKey
+          projectId={projectId}
+          ticketKey={pr.ticketKey}
+          title={pr.title}
+          keyClassName="text-xs text-muted-foreground tabular-nums"
+        />
         {GITHUB_PR.test(pr.prUrl) ? (
           <a
             href={pr.prUrl}
@@ -99,7 +104,12 @@ function NextUpRow({ item, projectId }: { item: DigestNextUpItem; projectId: str
     <li className="space-y-0.5">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <Badge variant={state.variant}>{state.label}</Badge>
-        <TicketLink projectId={projectId} ticketKey={item.ticketKey} title={item.title} />
+        <TicketKey
+          projectId={projectId}
+          ticketKey={item.ticketKey}
+          title={item.title}
+          keyClassName="text-xs text-muted-foreground tabular-nums"
+        />
       </div>
       {item.reason && <p className="text-muted-foreground">{item.reason}</p>}
     </li>
@@ -108,17 +118,4 @@ function NextUpRow({ item, projectId }: { item: DigestNextUpItem; projectId: str
 
 function CutShort({ what }: { what: string }) {
   return <p className="text-xs text-muted-foreground">List cut short: more {what} than shown.</p>;
-}
-
-function TicketLink(props: { projectId: string; ticketKey: string; title: string }) {
-  return (
-    <Link
-      to="/p/$projectId/t/$ticketRef"
-      params={{ projectId: props.projectId, ticketRef: props.ticketKey }}
-      className="underline-offset-2 hover:underline"
-    >
-      <span className="text-xs text-muted-foreground tabular-nums">{props.ticketKey}:</span>{" "}
-      {props.title}
-    </Link>
-  );
 }

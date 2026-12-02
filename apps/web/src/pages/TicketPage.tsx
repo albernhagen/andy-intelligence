@@ -1,4 +1,5 @@
 import { RefineChat, refineChatApplies } from "@/components/RefineChat";
+import { TicketKey } from "@/components/TicketKey";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useBlocker, useNavigate, useParams } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -316,7 +317,7 @@ function Story({ ticket: t }: { ticket: Ticket }) {
             // The key above the title in mono (mockup); the heading still reads "AI-1: …".
             <h2 className="text-lg font-semibold">
               <span className="block font-mono text-xs font-normal text-muted-foreground">
-                {t.key}
+                <TicketKey projectId={t.projectId} ticketKey={t.key} />
                 <span className="sr-only">:</span>
               </span>{" "}
               {button}
@@ -674,13 +675,13 @@ function BlockedBy({ ticket: t, tickets }: { ticket: Ticket; tickets: Ticket[] }
             return (
               <li key={ref} className="flex items-center justify-between gap-1">
                 {b ? (
-                  <Link
-                    to="/p/$projectId/t/$ticketRef"
-                    params={{ projectId: b.projectId, ticketRef: b.key }}
+                  <TicketKey
+                    projectId={b.projectId}
+                    ticketKey={b.key}
+                    title={b.title}
+                    keyClassName="tabular-nums"
                     className="truncate underline"
-                  >
-                    {b.key}: {b.title}
-                  </Link>
+                  />
                 ) : elsewhere ? (
                   <Link
                     to="/p/$projectId/t/$ticketRef"
