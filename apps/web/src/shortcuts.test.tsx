@@ -203,6 +203,18 @@ describe("go-to shortcuts and help", () => {
     expect(path(h)).toBe("/p/ai");
   });
 
+  it("GivenTheHelpListOverTheTicketPanel_WhenTheBackdropIsClicked_ThenOnlyTheListCloses", async () => {
+    const h = await inProject();
+    await h.service.create("ai", { type: "feature", title: "Board" }, "andy");
+    await h.router.navigate({ href: "/p/ai/t/AI-1" });
+    await screen.findByRole("dialog", { name: /^AI-1: / });
+    await h.user.keyboard("?");
+    const help = await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
+    await h.user.click(help.parentElement!);
+    expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull();
+    expect(path(h)).toBe("/p/ai/t/AI-1");
+  });
+
   it("GivenTheHelpListOpen_WhenOtherShortcutsArePressed_ThenNothingHappensBehindIt", async () => {
     const h = await inProject();
     await h.user.keyboard("?");
