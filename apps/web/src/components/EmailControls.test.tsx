@@ -5,8 +5,11 @@ import { renderApp } from "@/test/harness";
 
 /** AI-77: the settings page's email row, against the in-process API. */
 
-async function open(email?: NonNullable<Parameters<typeof renderApp>[1]>["email"]) {
-  const h = renderApp("/p/ai/settings#notifications", { email });
+async function open(
+  email?: NonNullable<Parameters<typeof renderApp>[1]>["email"],
+  emailKeyInvalid?: boolean,
+) {
+  const h = renderApp("/p/ai/settings#notifications", { email, emailKeyInvalid });
   await h.tracker.createProject({ name: "Andy Intelligence", key: "AI" });
   await h.queryClient.invalidateQueries();
   const list = await screen.findByRole("region", { name: "Settings" });
@@ -23,6 +26,17 @@ describe("email notifications setting", () => {
     expect(box.getAttribute("aria-checked")).toBe("false");
     expect((box as HTMLButtonElement).disabled).toBe(true);
     expect(within(list).queryByRole("button", { name: "Send test email" })).toBeNull();
+  });
+
+  it("GivenTheKeyIsInvalid_WhenThePageOpens_ThenItSaysSoWithTheStepsToFixIt", async () => {
+    const { list } = await open(undefined, true);
+    expect(await within(list).findByText(/Off: the Resend API key is invalid/)).toBeTruthy();
+    expect(within(list).getByText(/replace the resend-api-key secret/)).toBeTruthy();
+    const steps = within(list).getByRole("link", { name: "email setup steps" });
+    expect(steps.getAttribute("href")).toMatch(/docs\/runbooks\/email-notifications\.md$/);
+    expect(within(list).queryByText(/email is not configured/)).toBeNull();
+    const box = within(list).getByRole("switch", { name: "Email notifications" });
+    expect((box as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("GivenEmailIsConfigured_WhenAndyTurnsItOffAndSendsATest_ThenTheProjectSavesAndOneTestGoesOut", async () => {

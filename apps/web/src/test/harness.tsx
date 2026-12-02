@@ -48,6 +48,8 @@ export function renderApp(
     beforeFetch?: (request: Request) => Promise<void>;
     /** Needs-you email (AI-77); absent: not configured. */
     email?: Parameters<typeof createApp>[0]["email"];
+    /** AI-479: the Resend key is set but malformed. */
+    emailKeyInvalid?: boolean;
     /** A tracker to use instead of a fresh one (e.g. one that reports epics' milestones). */
     tracker?: InMemoryWorkTracker;
     /** A component to render alone, against the same API, instead of the router. */
@@ -117,6 +119,7 @@ export function renderApp(
       ? { chatModel: opts.chatModel, spendLedger: new InMemorySpendLedger() }
       : {}),
     email: opts.email,
+    emailKeyInvalid: opts.emailKeyInvalid,
     github: {
       publicUrl: "http://localhost",
       connections,

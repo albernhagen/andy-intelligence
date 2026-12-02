@@ -773,6 +773,7 @@ export function createServices(raw: AppDeps): Services {
     projects,
     digest,
     notifyEmail: email,
+    emailKeyInvalid: deps.emailKeyInvalid ?? false,
     quota,
     brief,
     briefChat,

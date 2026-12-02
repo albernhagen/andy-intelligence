@@ -77,7 +77,8 @@ async function main() {
 
   // Needs-you email (AI-77): off, logged once here, until the key and both addresses are set.
   // The window's flush rides the watchdog queue; without it, an in-process timer (local dev).
-  const emailConfig = emailConfigFromEnv(process.env);
+  // A malformed key leaves email off (AI-479) rather than failing startup.
+  const { config: emailConfig, problem: emailProblem } = emailConfigFromEnv(process.env);
   const email =
     emailConfig && publicUrl
       ? {
@@ -96,6 +97,7 @@ async function main() {
   const app = createApp({
     projectAccess: ownerOnlyAccess(),
     email,
+    emailKeyInvalid: emailProblem === "key_invalid",
     verifier: firebaseVerifier(projectId),
     allowedEmails,
     version: process.env.K_REVISION ?? "dev",

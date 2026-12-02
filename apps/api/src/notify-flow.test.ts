@@ -210,7 +210,13 @@ describe("notify flow (AI-77)", () => {
     expect((await t.post("/api/notify/email/test")).status).toBe(200);
     expect(server.requests).toHaveLength(1);
     const status = await t.json<EmailStatus>(t.call("/api/notify/email"));
-    expect(status).toEqual({ configured: true, sentToday: 1, dailyCap: 20, windowMinutes: 10 });
+    expect(status).toEqual({
+      configured: true,
+      keyInvalid: false,
+      sentToday: 1,
+      dailyCap: 20,
+      windowMinutes: 10,
+    });
   });
 
   it("GivenTheProviderRefusesTheTest_WhenSent_Then502WithTheReasonAndNothingCounted", async () => {

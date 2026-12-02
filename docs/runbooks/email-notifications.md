@@ -36,7 +36,7 @@ terraform apply email.tfplan
 
 ## 3. Add the key
 
-The key goes from your clipboard straight to Secret Manager (not in shell history or a file):
+Copy the key itself in Resend (it starts `re_`), then, without copying anything else, run this: the key goes from your clipboard straight to Secret Manager (not in shell history or a file). Copying these commands first would store the command text as the key.
 
 ```sh
 pbpaste | gcloud secrets versions add resend-api-key --data-file=- --project=andy-intelligence-512400
@@ -59,6 +59,8 @@ The new revision reads the key at start. Check the logs: no `email not configure
 ## 5. Send a test
 
 Project settings (`/p/ai/settings`) → "Email notifications" now shows "(0 of 20 sent today)" → **Send test email**. One email "andy-intelligence: test email" arrives; the count shows 1. It counts toward the day's 20.
+
+If the row says **the Resend API key is invalid** (log line `email off: key invalid`): the secret holds something other than the bare key, such as pasted command text. Email stays off and the service runs (AI-479). Copy the key again in Resend, redo step 3, then redeploy as in "Leaked key" below so a new revision reads it.
 
 If nothing arrives: Cloud Logging, `jsonPayload.component="notify-email"`. `email send failed` carries the provider's error name (e.g. a domain not verified).
 

@@ -27,7 +27,7 @@ export function registerNotifyTools(server: McpServer, deps: ToolDeps, run: Run)
     "set_email_notifications",
     {
       description:
-        "Turns a project's Needs-you email on or off. On: when a ticket starts to need Andy, an email names it (items within 10 minutes share one email; at most 20 a day). Nothing is sent while email is not configured (emailConfigured false: runbook email-notifications.md).",
+        "Turns a project's Needs-you email on or off. On: when a ticket starts to need Andy, an email names it (items within 10 minutes share one email; at most 20 a day). Nothing is sent while email is not configured (emailConfigured false: runbook email-notifications.md); emailKeyInvalid true means the Resend key is set but malformed and must be replaced.",
       inputSchema: EmailInput,
       annotations: { destructiveHint: false, idempotentHint: true },
     },
@@ -42,6 +42,7 @@ export function registerNotifyTools(server: McpServer, deps: ToolDeps, run: Run)
           project: updated.key,
           emailNotifications: updated.emailNotifications,
           emailConfigured: Boolean(deps.notifyEmail),
+          emailKeyInvalid: !deps.notifyEmail && Boolean(deps.emailKeyInvalid),
         };
       }),
   );
@@ -56,7 +57,11 @@ export function registerNotifyTools(server: McpServer, deps: ToolDeps, run: Run)
     },
     () =>
       run(async () => {
-        const outcome = await sendTestEmail(deps.notifyEmail ?? null, deps.actor);
+        const outcome = await sendTestEmail(
+          deps.notifyEmail ?? null,
+          deps.actor,
+          deps.emailKeyInvalid,
+        );
         if (!outcome.sent) throw new WorkTrackerError("conflict", outcome.error);
         return { sent: true, emailConfigured: true };
       }),

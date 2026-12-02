@@ -24,7 +24,7 @@ const verifier: TokenVerifier = {
 };
 
 /** AI-77: set_email_notifications. The app with MCP on, a connected client, and two projects (AI and OPS). */
-async function setup(email?: AppDeps["email"]) {
+async function setup(email?: AppDeps["email"], emailKeyInvalid?: boolean) {
   const tracker = new InMemoryWorkTracker();
   const grants = new InMemoryOAuthGrantStore();
   const app = createApp({
@@ -37,6 +37,7 @@ async function setup(email?: AppDeps["email"]) {
     runs: new InMemoryRunStore(),
     mcp: { publicUrl: PUBLIC_URL, grants, clients: new ClientMetadataResolver() },
     email,
+    emailKeyInvalid,
   });
   const token = newToken();
   await grants.put(hashToken(token), {
@@ -87,7 +88,12 @@ describe("set_email_notifications", () => {
   it("GivenEmailIsNotConfigured_WhenTurnedOff_ThenSavedAndItSaysNotConfigured", async () => {
     const ctx = await setup();
     const res = await ctx.call("set_email_notifications", { project: "ai", enabled: false });
-    expect(res.data).toEqual({ project: "AI", emailNotifications: false, emailConfigured: false });
+    expect(res.data).toEqual({
+      project: "AI",
+      emailNotifications: false,
+      emailConfigured: false,
+      emailKeyInvalid: false,
+    });
     expect((await ctx.tracker.getProject("ai"))?.emailNotifications).toBe(false);
     expect((await ctx.call("get_project_settings", { project: "AI" })).data).toMatchObject({
       emailNotifications: false,
@@ -103,7 +109,12 @@ describe("set_email_notifications", () => {
     });
     await ctx.tracker.updateProject("ops", { emailNotifications: false });
     const res = await ctx.call("set_email_notifications", { project: "OPS", enabled: true });
-    expect(res.data).toEqual({ project: "OPS", emailNotifications: true, emailConfigured: true });
+    expect(res.data).toEqual({
+      project: "OPS",
+      emailNotifications: true,
+      emailConfigured: true,
+      emailKeyInvalid: false,
+    });
   });
 
   it("GivenAnUnknownProject_WhenSet_ThenAnError", async () => {
@@ -132,6 +143,17 @@ describe("test_email (AI-289 parity with POST /api/notify/email/test)", () => {
     expect(viaMcp.isError).toBe(true);
     expect(viaMcp.text).toBe(viaRest.body.error);
     expect(viaMcp.text).toBe("email is not configured");
+  });
+
+  it("GivenTheKeyIsInvalid_WhenTestedOrSet_ThenBothSayTheKeyIsInvalidAndHowToFixIt", async () => {
+    const ctx = await setup(undefined, true);
+    const viaRest = await ctx.restTest();
+    const viaMcp = await ctx.call("test_email");
+    expect(viaRest.status).toBe(409);
+    expect(viaMcp.text).toBe(viaRest.body.error);
+    expect(viaMcp.text).toMatch(/Resend API key is invalid.*replace the resend-api-key secret/i);
+    const set = await ctx.call("set_email_notifications", { project: "ai", enabled: true });
+    expect(set.data).toMatchObject({ emailConfigured: false, emailKeyInvalid: true });
   });
 
   it("GivenEmailIsConfigured_WhenTested_ThenBothSendOneEmailEach", async () => {
