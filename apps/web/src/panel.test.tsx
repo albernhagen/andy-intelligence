@@ -59,6 +59,30 @@ describe("ticket panel", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/p/ai"));
   });
 
+  it("GivenThePanel_WhenAndyClicksTheBoardOutsideIt_ThenItClosesToTheBoard", async () => {
+    const { open, router, user } = await seeded();
+    await open();
+    await user.click(await screen.findByRole("region", { name: "Backlog" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/p/ai"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("GivenThePanel_WhenAndyClicksAnotherCard_ThenThatTicketOpens", async () => {
+    const { open, router, service, user } = await seeded();
+    await service.create("ai", { type: "feature", title: "Inbox" }, "andy");
+    await open();
+    await user.click(await screen.findByRole("link", { name: /^AI-2 / }));
+    expect(await screen.findByRole("dialog", { name: "AI-2: Inbox" })).toBeTruthy();
+    expect(router.state.location.pathname).toBe("/p/ai/t/AI-2");
+  });
+
+  it("GivenThePanel_WhenAndyClicksInsideIt_ThenItStays", async () => {
+    const { open, router, user } = await seeded();
+    const panel = await open();
+    await user.click(within(panel).getByRole("heading", { name: "AI-1: Board" }));
+    expect(router.state.location.pathname).toBe("/p/ai/t/AI-1");
+  });
+
   it("GivenAFieldBeingEdited_WhenAndyPressesEsc_ThenTheEditIsCancelledAndThePanelStays", async () => {
     const { open, router, user } = await seeded();
     const panel = await open();

@@ -4,3 +4,5 @@ A ticket slides in over the board, led by the decision (AI-336; direction A, AI-
 **Why it needs you** (AI-444, ADR-0177): when a failed agent task flagged the ticket, a box under Next says what failed, the task's own reason, the next step, links to the task and its log, and "Start build task again"; when the platform failed before the agent ran, it says "Not your ticket's fault: the platform needs a fix" and offers no restart. The status line carries the same reason ("Waiting for you: the build task failed: …"); MCP `status` returns it as `needsYou`.
 
 **How to use:** click a card on the board, or open `/p/<project>/t/<KEY>`; MCP `move_ticket`, `set_worker`, `set_executor` and `edit_ticket` do the same
+
+**Closing:** Close, `Esc`, or a click outside the panel on empty space (AI-474). A click on another card, a link or a button outside opens that instead; while a menu or dialog is open, the click only closes that.
