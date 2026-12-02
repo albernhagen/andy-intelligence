@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { TicketKey } from "@/components/TicketKey";
 import { ArrowUpRight } from "lucide-react";
 import { MilestoneStatus, type Milestone, type Ticket } from "@andy/contracts";
 import { milestoneOf, topLevelOf } from "@andy/domain";
@@ -202,7 +203,11 @@ export function TicketMilestone({ ticket: t }: { ticket: Ticket }) {
       {milestone && (
         <p className="flex min-w-0 flex-wrap items-center gap-1">
           <MilestoneChipLink projectId={t.projectId} milestone={milestone} />
-          {!own && <span className="text-xs text-muted-foreground">from {top.key}</span>}
+          {!own && (
+            <span className="text-xs text-muted-foreground">
+              from <TicketKey projectId={t.projectId} ticketKey={top.key} />
+            </span>
+          )}
         </p>
       )}
       {milestone && own && <MilestoneStatusPick projectId={t.projectId} milestone={milestone} />}

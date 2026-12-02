@@ -221,7 +221,10 @@ describe("epic breakdowns (AI-383)", () => {
     });
 
     it("GivenAResultOverTheTicketCap_WhenReported_ThenTheRunFailsAndNothingIsStored", async () => {
-      const tooMany = { summary: "x", tickets: Array.from({ length: 13 }, () => drafted()) };
+      const tooMany = {
+        summary: "x",
+        tickets: Array.from({ length: BREAKDOWN_LIMITS.tickets + 1 }, () => drafted()),
+      };
       const run = await runToReport(tooMany);
 
       expect(run.status).toBe("failed");

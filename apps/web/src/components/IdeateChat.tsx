@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { TicketKey } from "@/components/TicketKey";
 import { IDEATE_CHAT_LIMITS, type IdeateChatDraft, type IdeateChatView } from "@andy/contracts";
 import { QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
@@ -49,7 +50,7 @@ export function IdeateChat({
     return (
       <section aria-label="Ideate with Claude" className={PANEL}>
         <p role="status">
-          Recorded: {ticket.key} is in Ideas.{" "}
+          Recorded: <TicketKey ticketKey={ticket.key} /> is in Ideas.{" "}
           {pr ? (
             <a href={pr.url} target="_blank" rel="noreferrer" className="underline">
               Spec draft PR #{pr.number}

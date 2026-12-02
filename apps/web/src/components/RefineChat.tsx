@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { TicketKey } from "@/components/TicketKey";
 import { Link } from "@tanstack/react-router";
 import {
   REFINE_CHAT_LIMITS,
@@ -54,13 +55,13 @@ export function RefineChat({ ticket }: { ticket: Ticket }) {
         <div className={NOTE}>
           <p>
             A refine chat for{" "}
-            <Link
-              to="/p/$projectId/t/$ticketRef"
-              params={{ projectId, ticketRef: data.busyWith.key }}
+            <TicketKey
+              projectId={projectId}
+              ticketKey={data.busyWith.key}
+              title={data.busyWith.title}
+              keyClassName=""
               className="underline"
-            >
-              {data.busyWith.key}: {data.busyWith.title}
-            </Link>{" "}
+            />{" "}
             is under way. Apply it or start it over first: one refine chat at a time.
           </p>
           <Button

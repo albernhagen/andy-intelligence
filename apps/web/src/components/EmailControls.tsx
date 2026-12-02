@@ -7,6 +7,10 @@ import { useUpdateProject } from "@/lib/queries";
 import { SwitchRow } from "@/components/SettingRow";
 import { SETTING_LABELS } from "@/lib/settings-labels";
 
+/** Andy's steps to turn email on: a Resend key, then a Terraform apply (AI-476). */
+export const EMAIL_RUNBOOK =
+  "https://github.com/albernhagen/andy-intelligence/blob/main/docs/runbooks/email-notifications.md";
+
 /**
  * Needs-you email for one project (AI-77). Off, whatever the switch says, until email is
  * configured (runbook email-notifications.md); a test send counts toward the daily cap.
@@ -32,9 +36,11 @@ export function EmailNotificationsControl({ project }: { project: Project }) {
         description="Email you when a ticket here starts to need you: items within 10 minutes share one email, at most 20 a day."
         note={
           status.data &&
-          (configured
-            ? `${status.data.sentToday} of ${status.data.dailyCap} sent today.`
-            : "Off: email is not configured.")
+          (configured ? (
+            `${status.data.sentToday} of ${status.data.dailyCap} sent today.`
+          ) : (
+            <NotConfiguredNote />
+          ))
         }
         checked={configured && project.emailNotifications}
         disabled={!configured || update.isPending}
@@ -62,6 +68,24 @@ export function EmailNotificationsControl({ project }: { project: Project }) {
           onRetry={() => void status.refetch()}
         />
       )}
+    </>
+  );
+}
+
+/** Why the switch is off and how Andy turns it on, so the row is never a dead end (AI-473). */
+function NotConfiguredNote() {
+  return (
+    <>
+      Off: email is not configured. Andy turns it on with a Resend API key and a Terraform apply:{" "}
+      <a
+        href={EMAIL_RUNBOOK}
+        target="_blank"
+        rel="noreferrer"
+        className="underline underline-offset-2"
+      >
+        email setup steps
+      </a>
+      .
     </>
   );
 }

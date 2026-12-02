@@ -14,9 +14,11 @@ async function open(email?: NonNullable<Parameters<typeof renderApp>[1]>["email"
 }
 
 describe("email notifications setting", () => {
-  it("GivenEmailIsNotConfigured_WhenThePageOpens_ThenItShowsOffAndCannotBeTurnedOn", async () => {
+  it("GivenEmailIsNotConfigured_WhenThePageOpens_ThenItShowsOffWithTheStepsToTurnItOn", async () => {
     const { list } = await open();
-    expect(await within(list).findByText("Off: email is not configured.")).toBeTruthy();
+    expect(await within(list).findByText(/Off: email is not configured\./)).toBeTruthy();
+    const steps = within(list).getByRole("link", { name: "email setup steps" });
+    expect(steps.getAttribute("href")).toMatch(/docs\/runbooks\/email-notifications\.md$/);
     const box = within(list).getByRole("switch", { name: "Email notifications" });
     expect(box.getAttribute("aria-checked")).toBe("false");
     expect((box as HTMLButtonElement).disabled).toBe(true);

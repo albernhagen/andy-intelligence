@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
+import { TicketKey } from "@/components/TicketKey";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import type { WhatsNew, WhatsNewMilestone, WhatsNewNote } from "@andy/contracts";
 import { mergedByText } from "@andy/domain";
@@ -152,14 +153,26 @@ function Status({ whatsNew, projectId }: { whatsNew: WhatsNew; projectId: string
       )}
       {finished.length > 0 && (
         <p className="text-xs text-muted-foreground">
-          Done: {finished.map((m) => `${m.key}: ${m.title}`).join(" · ")}
+          Done:{" "}
+          {finished.map((m, i) => (
+            <Fragment key={m.key}>
+              {i > 0 && " · "}
+              <TicketKey projectId={projectId} ticketKey={m.key} title={m.title} keyClassName="" />
+            </Fragment>
+          ))}
         </p>
       )}
       {needsYou.count > 0 && (
         <div className="flex flex-wrap items-center gap-2 pt-1 text-sm">
           <Badge variant="attention">Needs you {needsYou.count}</Badge>
           {needsYou.tickets.map((t) => (
-            <TicketLink key={t.key} projectId={projectId} ticketKey={t.key} title={t.title} />
+            <TicketKey
+              key={t.key}
+              projectId={projectId}
+              ticketKey={t.key}
+              title={t.title}
+              keyClassName="text-xs text-muted-foreground tabular-nums"
+            />
           ))}
         </div>
       )}
@@ -178,7 +191,12 @@ function MilestoneRow({
   return (
     <tr className="align-top">
       <td className="py-1.5 pr-2">
-        <TicketLink projectId={projectId} ticketKey={m.key} title={m.title} />
+        <TicketKey
+          projectId={projectId}
+          ticketKey={m.key}
+          title={m.title}
+          keyClassName="text-xs text-muted-foreground tabular-nums"
+        />
         <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
           <span
             role="progressbar"
@@ -261,7 +279,7 @@ function ChangeLine({ note: n, projectId }: { note: WhatsNewNote; projectId: str
             <span className="block text-xs text-muted-foreground">
               {n.ticketKey && (
                 <>
-                  <TicketKeyLink projectId={projectId} ticketKey={n.ticketKey} /> ·{" "}
+                  <TicketKey projectId={projectId} ticketKey={n.ticketKey} /> ·{" "}
                 </>
               )}
               <a href={n.prUrl} rel="noreferrer" className="underline-offset-2 hover:underline">
@@ -291,7 +309,17 @@ function ChangeLine({ note: n, projectId }: { note: WhatsNewNote; projectId: str
           )}
           <Field label="Merged">
             {dateTime(n.mergedAt)}
-            {n.epicKey ? ` · ${n.epicKey}: ${n.epicTitle}` : ""}
+            {n.epicKey && (
+              <>
+                {" · "}
+                <TicketKey
+                  projectId={projectId}
+                  ticketKey={n.epicKey}
+                  title={n.epicTitle}
+                  keyClassName=""
+                />
+              </>
+            )}
           </Field>
         </dl>
       </details>
@@ -305,31 +333,6 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd>{children}</dd>
     </>
-  );
-}
-
-function TicketKeyLink({ projectId, ticketKey }: { projectId: string; ticketKey: string }) {
-  return (
-    <Link
-      to="/p/$projectId/t/$ticketRef"
-      params={{ projectId, ticketRef: ticketKey }}
-      className="tabular-nums underline-offset-2 hover:underline"
-    >
-      {ticketKey}
-    </Link>
-  );
-}
-
-function TicketLink(props: { projectId: string; ticketKey: string; title: string }) {
-  return (
-    <Link
-      to="/p/$projectId/t/$ticketRef"
-      params={{ projectId: props.projectId, ticketRef: props.ticketKey }}
-      className="underline-offset-2 hover:underline"
-    >
-      <span className="text-xs text-muted-foreground tabular-nums">{props.ticketKey}:</span>{" "}
-      {props.title}
-    </Link>
   );
 }
 
@@ -366,7 +369,12 @@ function Exceptions({ projectId }: { projectId: string }) {
         {exceptions.map((e, i) => (
           <li key={i}>
             {e.ticketKey ? (
-              <TicketLink projectId={projectId} ticketKey={e.ticketKey} title={e.title ?? ""} />
+              <TicketKey
+                projectId={projectId}
+                ticketKey={e.ticketKey}
+                title={e.title ?? ""}
+                keyClassName="text-xs text-muted-foreground tabular-nums"
+              />
             ) : (
               "Project"
             )}{" "}
