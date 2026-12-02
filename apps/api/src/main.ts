@@ -18,6 +18,7 @@ import {
   FirestoreRoutingConfigStore,
   FirestoreProjectLogoStore,
   FirestoreSpendCapsStore,
+  FirestoreModelCatalogStore,
   FirestoreTicketCostStore,
   FirestoreNightLaunchStore,
   FirestoreProjectVersions,
@@ -33,6 +34,7 @@ import {
 } from "@andy/store";
 import { createApp } from "./app";
 import { CLAUDE_API_KEY_SECRET, ClaudeChatModel } from "./claude-chat";
+import { anthropicModelLister } from "./model-refresh";
 import { CLAUDE_SUBSCRIPTION_TOKEN_SECRET, ClaudeCliChatModel } from "./claude-cli-chat";
 import { parseAllowList } from "./auth";
 import { firebaseVerifier } from "./firebase";
@@ -114,10 +116,15 @@ async function main() {
     epicBreakdowns: new FirestoreEpicBreakdownStore(db),
     routing: new FirestoreRoutingConfigStore(db),
     spendCapsStore: new FirestoreSpendCapsStore(db),
+    modelCatalogStore: new FirestoreModelCatalogStore(db),
     ticketCosts: new FirestoreTicketCostStore(db),
     projectLogos: new FirestoreProjectLogoStore(db),
     spendLedger: new FirestoreSpendLedger(db),
     // AI-423: the key is read on each turn, so adding it turns chat on without a deploy.
+    // AI-477: the weekly model refresh lists Anthropic's models with the same key.
+    modelProviders: [
+      anthropicModelLister({ readKey: () => chatSecrets.latest(CLAUDE_API_KEY_SECRET) }),
+    ],
     chatModel: new ClaudeChatModel({
       readKey: () => chatSecrets.latest(CLAUDE_API_KEY_SECRET),
     }),

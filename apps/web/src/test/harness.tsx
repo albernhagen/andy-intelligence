@@ -15,6 +15,7 @@ import {
   InMemoryChatModel,
   InMemorySpendLedger,
   InMemorySpendCapsStore,
+  InMemoryModelCatalogStore,
   InMemoryProjectLogoStore,
   InMemoryNightLaunchStore,
   InMemoryReleaseNoteStore,
@@ -68,6 +69,7 @@ export function renderApp(
   const releaseRequests = new InMemoryReleaseRequestStore();
   const routing = new InMemoryRoutingConfigStore();
   const spendCapsStore = new InMemorySpendCapsStore();
+  const modelCatalogStore = new InMemoryModelCatalogStore();
   const projectLogos = new InMemoryProjectLogoStore();
   const releaseNotes = new InMemoryReleaseNoteStore();
   const digestSummaries = new InMemoryDigestSummaryStore();
@@ -109,6 +111,7 @@ export function renderApp(
     reviewFindings,
     routing,
     spendCapsStore,
+    modelCatalogStore,
     projectLogos,
     ...(opts.chatModel
       ? { chatModel: opts.chatModel, spendLedger: new InMemorySpendLedger() }
@@ -167,6 +170,7 @@ export function renderApp(
     epicBreakdowns,
     runners,
     spendCapsStore,
+    modelCatalogStore,
     projectLogos,
     releaseNotes,
     digestSummaries,

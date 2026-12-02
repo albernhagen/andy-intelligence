@@ -23,3 +23,4 @@ Built: logic (AI-237); weekly job (AI-268): steps 1, 4, 5; step 3 on `direct`.
 3. Optionally run Ori Eval smoke tests on new candidates.
 4. Read Run outcomes per tier/model.
 5. Emit a **pending ConfigChange** for tiers with rationale → Needs-you inbox.
+6. **Model refresh** (AI-477, ADR-0190): each provider's model list (Anthropic `GET /v1/models`) moves the model catalog's aliases to each family's newest version; a new model's price is provisional until Andy confirms it (Inbox, Settings → Models, MCP).

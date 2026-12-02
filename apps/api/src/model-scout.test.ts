@@ -496,6 +496,25 @@ describe("model scout route", () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
+  it("GivenAModelRefresh_WhenCalled_ThenItRunsAfterTheScoutAndReports_EvenWhenTheScoutFails", async () => {
+    const models = [{ provider: "anthropic", outcome: "refreshed" as const, listed: 3, moves: [] }];
+    const refresh = vi.fn(async () => models);
+    const run = vi.fn(async () => ({
+      outcome: "no_change" as const,
+      week: "2026-W47",
+      unchecked: [],
+    }));
+    const hono = new Hono<AuthEnv>();
+    registerModelScout(hono, { job: { run }, verify: async () => {}, refresh, now: () => NOW });
+    const call = () =>
+      hono.request(MODEL_SCOUT_PATH, { method: "POST", headers: { authorization: "Bearer good" } });
+    expect(await (await call()).json()).toMatchObject({ outcome: "no_change", models });
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    run.mockRejectedValueOnce(new Error("scout broke"));
+    expect((await call()).status).toBe(500);
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
   it("GivenTooManyCallsInAnHour_WhenCalledAgain_Then429", async () => {
     const { run, call } = app();
     for (let i = 0; i < MODEL_SCOUT_CALLS_PER_HOUR; i++) await call("Bearer good");

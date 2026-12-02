@@ -148,7 +148,7 @@ describe("withClaudeApiPrices", () => {
   it("GivenAClaudeApiRoute_ThenItsListPrice", async () => {
     expect(
       await prices({ harness: "direct", provider: "claude-api", model: "claude-opus-5-5" }),
-    ).toBe(CLAUDE_API_PRICES["claude-opus-5-5"]);
+    ).toEqual(CLAUDE_API_PRICES["claude-opus-5-5"]);
   });
 
   it("GivenAnUnlistedClaudeApiModel_ThenNoPrice", async () => {

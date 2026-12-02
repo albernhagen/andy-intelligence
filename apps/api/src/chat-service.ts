@@ -15,10 +15,11 @@ import {
   type RunStore,
   type RunUsage,
   type TierKey,
+  type ModelCatalog,
 } from "@andy/contracts";
 import {
   CHAT_STEPS,
-  CLAUDE_API_PRICES,
+  DEFAULT_MODEL_CATALOG,
   DomainError,
   chatRouteFor,
   isSubscriptionChat,
@@ -169,6 +170,8 @@ export class ChatService {
     private readonly now: () => Date = () => new Date(),
     /** The subscription route's model (AI-461); null: that route is never taken. */
     private readonly subscription: ChatModel | null = null,
+    /** The model catalog (AI-477): aliases in routing resolve through it. */
+    private readonly catalog: () => Promise<ModelCatalog> = async () => DEFAULT_MODEL_CATALOG,
   ) {}
 
   /** Whether chat is on for the project now, or why not (routing, then each route's credential). */
@@ -176,7 +179,7 @@ export class ChatService {
     projectId: string,
     step: ChatStep,
   ): Promise<{ on: true } | { on: false; reason: string }> {
-    const resolved = chatRouteFor(step, await this.routingOf(projectId));
+    const resolved = chatRouteFor(step, await this.routingOf(projectId), await this.catalog());
     if (resolved.kind === "off") return { on: false, reason: resolved.reason };
     for (const route of resolved.routes) {
       const model = isSubscriptionChat(route) ? this.subscription : this.model;
@@ -186,7 +189,11 @@ export class ChatService {
   }
 
   async turn(call: ChatTurnCall): Promise<ChatTurnOutcome> {
-    const resolved = chatRouteFor(call.step, await this.routingOf(call.projectId));
+    const resolved = chatRouteFor(
+      call.step,
+      await this.routingOf(call.projectId),
+      await this.catalog(),
+    );
     if (resolved.kind === "off") return { kind: "off", reason: resolved.reason };
     const { routes, tier } = resolved;
     const request: ChatTurnRequest = {
@@ -265,7 +272,8 @@ export class ChatService {
           : { kind: "failed", run: failed, reason: why, spentMicroUsd: 0 };
       }
       const usage = result.usage ? chatRunUsage(result.usage, wallMs) : null;
-      const list = CLAUDE_API_PRICES[route.model];
+      // The API list price for the same model: what the turn would have cost (AI-477 catalog).
+      const list = await this.prices({ ...route, provider: "claude-api" });
       const estimate = list && usage ? settleFor(list, usage) : null;
       const ended = await this.runs.update(
         run.id,
