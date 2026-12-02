@@ -7,6 +7,7 @@ import { EpicBreakdownsWaiting, useWaitingBreakdowns } from "@/components/EpicBr
 import { InboxTicketCard } from "@/components/inbox/InboxTicketCard";
 import { MergeDetail, mergeWhy } from "@/components/inbox/MergesWaiting";
 import { ProjectPlansWaiting, useWaitingPlans } from "@/components/ProjectPlan";
+import { ModelPricesToConfirm } from "@/components/models/ModelCatalog";
 import { EpicsToBreakDown, useEpicsToBreakDown } from "@/components/setup/FirstStories";
 import { Loading, QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
@@ -98,6 +99,7 @@ export function InboxPage() {
           />
         )}
         <ConfigChanges projectId={projectId} />
+        <ModelPricesToConfirm />
       </section>
     );
 
@@ -134,6 +136,7 @@ export function InboxPage() {
           </section>
         ))}
         <ConfigChanges projectId={projectId} />
+        <ModelPricesToConfirm />
       </div>
       <div id={DETAIL_ID} data-nav-detail-root className="bg-raised px-6 py-4">
         {current && <Detail entry={current} />}

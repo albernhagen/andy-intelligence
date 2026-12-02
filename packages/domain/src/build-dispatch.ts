@@ -16,6 +16,7 @@ import {
   type RunStore,
   type Ticket,
   type WorkTracker,
+  type NeedsYouCause,
 } from "@andy/contracts";
 import { MilestoneHolds, type MilestoneReader } from "./milestone-holds";
 import { MAX_BUILD_RUNS_PER_TICKET, unfinishedBlockers } from "./builds";
@@ -39,6 +40,7 @@ import {
   type NightUsage,
 } from "./night-budget";
 import type { MorningPrOpener } from "./night-merge";
+import { flagForAndy } from "./needs-you-reason";
 
 /** The project's active night launch as this dispatch call found it. */
 interface NightState {
@@ -236,6 +238,7 @@ export class BuildDispatcher {
           await this.flag(
             ticket,
             `Build couldn't start: ${err.message}. Start it again from the ticket.`,
+            "start_failed",
           );
         }
         // AI-248, AI-261: a task with no route left (every one at its reserve or refused at a
@@ -357,6 +360,7 @@ export class BuildDispatcher {
       await this.flag(
         t,
         `Night launch of ${launch.epicKey} ended before this story finished: ${NIGHT_END_TEXT[reason]}. Build it by hand or launch again.`,
+        "night_skipped",
       );
     }
   }
@@ -428,6 +432,7 @@ export class BuildDispatcher {
       await this.flag(
         ticket,
         `Build ran ${builds.length} times without a merged change. Finish the ticket by hand.`,
+        "build_cap",
       );
       return null;
     }
@@ -479,6 +484,7 @@ export class BuildDispatcher {
       await this.flag(
         ticket,
         `Plan ran ${plans.length} times without an approved plan. Finish the ticket by hand or set the project's plan approval to none.`,
+        "build_cap",
       );
       return false;
     }
@@ -486,13 +492,7 @@ export class BuildDispatcher {
   }
 
   /** Puts the ticket in Needs-you with the reason as a comment; the flag keeps it skipped. */
-  private async flag(ticket: Ticket, reason: string): Promise<void> {
-    await this.tracker.addComment(ticket.projectId, ticket.id, reason, "system");
-    await this.tracker.updateTicket(
-      ticket.projectId,
-      ticket.id,
-      { fields: { needsAttention: true } },
-      "system",
-    );
+  private async flag(ticket: Ticket, reason: string, cause: NeedsYouCause): Promise<void> {
+    await flagForAndy(this.tracker, ticket, cause, reason, this.now());
   }
 }

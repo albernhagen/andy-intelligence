@@ -227,7 +227,7 @@ describe("milestone page (AI-405)", () => {
     await harness.router.navigate({ href: "/p/ai/m/m1" });
 
     const needs = await screen.findByRole("region", { name: "Needs you" }, PAGE_LOAD);
-    const link = await within(needs).findByRole("link", { name: new RegExp(`^${merges.key} `) });
+    const link = await within(needs).findByRole("link", { name: new RegExp(`^${merges.key}: `) });
     expect(within(link.closest("li")!).getByText("1 question")).toBeTruthy();
     expect(child.key).toBeTruthy();
   });

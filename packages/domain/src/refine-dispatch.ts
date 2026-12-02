@@ -5,6 +5,7 @@ import {
   type RunStore,
   type Ticket,
   type WorkTracker,
+  type NeedsYouCause,
 } from "@andy/contracts";
 import { wasDispatched } from "./dispatch-caps";
 import { checkDor } from "./dor";
@@ -12,6 +13,7 @@ import { epicChainOf, MilestoneHolds, type MilestoneReader } from "./milestone-h
 import { MAX_REFINE_RUNS_PER_TICKET, type RunService } from "./runs";
 import { DomainError } from "./tickets";
 import { ACTIONS_ROUTE, routeTakes, type DispatchRoute } from "./executor";
+import { flagForAndy } from "./needs-you-reason";
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
   console.log(JSON.stringify({ severity, message, component: "refine-dispatch", ...fields }));
@@ -107,6 +109,7 @@ export class RefineDispatcher {
           await this.flag(
             ticket,
             `Refine couldn't start: ${err.message}. Start it again from the ticket.`,
+            "start_failed",
           );
         }
         return null;
@@ -194,20 +197,18 @@ export class RefineDispatcher {
       const still = dor.met
         ? ""
         : ` and the Definition of Ready still misses: ${dor.missing.join(", ")}`;
-      await this.flag(ticket, `Refine ran ${counted} times${still}. Finish the ticket by hand.`);
+      await this.flag(
+        ticket,
+        `Refine ran ${counted} times${still}. Finish the ticket by hand.`,
+        "refine_cap",
+      );
       return false;
     }
     return true;
   }
 
   /** Puts the ticket in Needs-you with the reason as a comment; the flag keeps it skipped. */
-  private async flag(ticket: Ticket, reason: string): Promise<void> {
-    await this.tracker.addComment(ticket.projectId, ticket.id, reason, "system");
-    await this.tracker.updateTicket(
-      ticket.projectId,
-      ticket.id,
-      { fields: { needsAttention: true } },
-      "system",
-    );
+  private async flag(ticket: Ticket, reason: string, cause: NeedsYouCause): Promise<void> {
+    await flagForAndy(this.tracker, ticket, cause, reason, this.now());
   }
 }

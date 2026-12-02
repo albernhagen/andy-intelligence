@@ -88,7 +88,11 @@ function ShortcutHelp({ onClose }: { onClose: () => void }) {
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-40 flex items-start justify-center bg-foreground/20 p-4 pt-16">
+    // A click on the backdrop, outside the list, closes it too (AI-474).
+    <div
+      className="fixed inset-0 z-40 flex items-start justify-center bg-foreground/20 p-4 pt-16"
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+    >
       <div
         role="dialog"
         aria-modal="true"

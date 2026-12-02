@@ -27,18 +27,30 @@ describe("overrides editor", () => {
     await harness.router.navigate({ to: `/p/ai/t/${child.key}` });
 
     const overrides = await screen.findByRole("region", { name: "Overrides" });
-    await within(overrides).findByText(`From epic ${epic.key}`);
+    await within(overrides).findByText(
+      (_, el) => el?.tagName === "P" && el.textContent === `From epic ${epic.key}`,
+    );
     const tier = within(overrides).getByRole("combobox", { name: "Tier" });
     expect(tier.textContent).toBe(`frontier (from epic ${epic.key})`);
-    expect(within(overrides).getAllByText(`From epic ${epic.key}`)).toHaveLength(1);
-    expect(within(overrides).getByText(`Worker: Andy (from epic ${epic.key})`)).toBeTruthy();
+    expect(
+      within(overrides).getAllByText(
+        (_, el) => el?.tagName === "P" && el.textContent === `From epic ${epic.key}`,
+      ),
+    ).toHaveLength(1);
+    expect(
+      within(overrides).getByText(
+        (_, el) => el?.tagName === "P" && el.textContent === `Worker: Andy (from epic ${epic.key})`,
+      ),
+    ).toBeTruthy();
   });
 
   it("GivenAnInheritedTier_WhenAndyPicksOne_ThenItIsTheTicketsOwn", async () => {
     const { harness, epic, child } = await withEpicTier();
     await harness.router.navigate({ to: `/p/ai/t/${child.key}` });
     const overrides = await screen.findByRole("region", { name: "Overrides" });
-    await within(overrides).findByText(`From epic ${epic.key}`);
+    await within(overrides).findByText(
+      (_, el) => el?.tagName === "P" && el.textContent === `From epic ${epic.key}`,
+    );
 
     await pick(
       harness.user,
@@ -50,7 +62,13 @@ describe("overrides editor", () => {
       expect((await harness.tracker.getTicket("ai", child.id))!.overrides.tier).toBe("cheap");
     });
     expect((await harness.tracker.getTicket("ai", epic.id))!.overrides.tier).toBe("frontier");
-    await waitFor(() => expect(within(overrides).queryByText(`From epic ${epic.key}`)).toBeNull());
+    await waitFor(() =>
+      expect(
+        within(overrides).queryByText(
+          (_, el) => el?.tagName === "P" && el.textContent === `From epic ${epic.key}`,
+        ),
+      ).toBeNull(),
+    );
   });
 
   it("GivenAnEpic_WhenItsPanelOpens_ThenItsOwnOverridesEditInPlace", async () => {

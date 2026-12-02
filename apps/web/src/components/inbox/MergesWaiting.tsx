@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router";
+import { TicketKey } from "@/components/TicketKey";
 import type { MergeWaitReason, WaitingMerge } from "@andy/contracts";
 import { Badge } from "@/components/ui/badge";
 import { MergeButton, repoOfPullRequest } from "./MergeButton";
@@ -29,15 +29,12 @@ export function MergeDetail({ merge: m }: { merge: WaitingMerge }) {
     <article aria-label={`${m.ticketKey}: ${m.ticketTitle}`} className="space-y-3 text-sm">
       <header className="flex flex-wrap items-center gap-2 text-muted-foreground">
         <span>Waiting for your merge</span>
-        <span className="font-mono text-xs tabular-nums">{m.ticketKey}</span>
-        <Link
-          to="/p/$projectId/t/$ticketRef"
-          params={{ projectId: m.projectId, ticketRef: m.ticketKey }}
-          data-nav-open
-          className="ml-auto inline-flex items-center text-foreground underline-offset-2 hover:underline max-sm:min-h-11"
-        >
-          Open ticket
-        </Link>
+        <TicketKey
+          ticketKey={m.ticketKey}
+          projectId={m.projectId}
+          navOpen
+          className="font-mono text-xs text-foreground max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"
+        />
       </header>
       <h3 className="text-lg font-semibold">{m.ticketTitle}</h3>
       <p className="flex flex-wrap items-center gap-2">

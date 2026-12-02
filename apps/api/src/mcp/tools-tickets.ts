@@ -142,7 +142,7 @@ export async function statusLineOf<S extends TicketStatus>(
   return {
     ...status,
     statusLine: line,
-    // AI-444: why a failed task flagged it and what to do, in the ticket page's words.
+    // AI-444, AI-473: why it was flagged and what to do, in the ticket page's words.
     needsYou: needsYouAdvice(ticket),
     ...(epic && { epic: { ...epic, state: epicStateOf(ticket.stage) } }),
   };
@@ -192,7 +192,7 @@ export async function listNeedsMe(deps: ToolDeps) {
       return {
         ticket: ticket ? summary(ticket) : null,
         stale: stale.includes(card),
-        // AI-444: the inbox row's reason and next step for a ticket a failed task flagged.
+        // AI-444, AI-473: the inbox row's reason and next step for a flagged ticket.
         needsYou: ticket ? needsYouAdvice(ticket) : null,
         statusLine: detailed ? await lineFor(deps, ticket, tickets, card.questions.length) : null,
         questions: card.questions.map(questionView(ticket?.key ?? null)),

@@ -1043,7 +1043,22 @@ describe("BuildDispatcher", () => {
         "andy",
       );
       for (const t of [a, b]) {
-        await tracker.updateTicket(projectId, t.id, { fields: { needsAttention: true } }, "system");
+        await tracker.updateTicket(
+          projectId,
+          t.id,
+          {
+            fields: {
+              needsAttention: true,
+              needsYouReason: {
+                kind: "system",
+                cause: "todo",
+                note: "Test flag.",
+                at: "2026-01-01T00:00:00.000Z",
+              },
+            },
+          },
+          "system",
+        );
       }
       const at = new Date(ms).toISOString();
       await launch([a, b, c], {

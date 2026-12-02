@@ -26,7 +26,7 @@ What is built on `main` now, moved from `README.md` so its "How it works today" 
 - Coordinator sessions merge only through MCP `merge_pr` (AI-220): the merge mode decides, the App merges at the judged head, else it answers `wait` with every reason.
 - Epic merge mode (AI-216): a child ticket builds on and merges into `epic/<KEY>`; when the epic's last child ticket is Done one PR to `main` opens for Andy.
 - Merge queue per repo (AI-110): the gate's and `merge_pr`'s merges go one at a time per repo, oldest clean first; the next PR is synced with `main` and re-checked before it merges; a failed sync goes to Needs-you. While `main` is red (a required check failed on its tip), merges wait (`main_red`) and resume when it is green; over 30 minutes, one Needs-you note (AI-382).
-- A failed task says why (AI-444, ADR-0177): the ticket page, the inbox row and MCP `status` / `list_needs_me` show the task's own reason, links to the task and its log, and the next step; when the platform failed before the agent ran, they say so and offer no restart.
+- A failed task says why (AI-444, ADR-0177): the ticket page, the inbox row and MCP `status` / `list_needs_me` show the task's own reason, links to the task and its log, and the next step; when the platform failed before the agent ran, they say so and offer no restart. Every other flag says why and what to do too, and the system can't flag without a reason (AI-473, ADR-0189).
 - Needs-you lists "Waiting for your merge": clean PRs the merge mode leaves for Andy, with why and the release note (AI-218), and a Merge button (also on the ticket panel in Ready for review): Andy's click goes through the merge queue and waives only what the mode keeps for him, pinned to the PR's diff (AI-388, ADR-0157).
 - Dashboards chart delivery and cost per week (AI-117), and a project's DORA metrics over 30 or 90 days from its production deployment records (AI-200; lead time not measured until commit times are recorded).
 - Verifying stage (AI-181): between Ready for review and Done for projects that deploy; a merge goes there unless it changed only docs or `infra/`; over 2 hours → Needs-you.
@@ -35,7 +35,7 @@ What is built on `main` now, moved from `README.md` so its "How it works today" 
 - No silent buttons (AI-449): a bar while a write is in flight, a toast for a failed write the screen doesn't show, and a check that clicks every button on every screen ([feature](features/no-silent-buttons.md)).
 - Needs-you email (AI-77): each ticket that needs Andy, batched per 10 minutes, 20 a day; off until configured (runbook `email-notifications.md`).
 - Config proposals (inbox, MCP): a finding kind on 3+ PRs becomes a pending `AGENTS.md` change, never applied; idle until findings are stored (ADR-0097).
-- A weekly model scout (AI-268) proposes a tier change from OpenRouter's public models list, at most one a week, never applied; off until its Terraform is applied.
+- A weekly model scout (AI-268) proposes a tier change from OpenRouter's public models list, at most one a week, never applied; off until its Terraform is applied. The same weekly call keeps the model aliases (opus, sonnet, haiku, fable) on each family's newest version from Anthropic's model list; a new model's price waits for Andy's confirm in the Inbox (AI-477).
 
 **Dispatch:**
 

@@ -328,7 +328,10 @@ export class MorningReports {
     // Flag first: a flag that fails leaves no report behind, so the next end call tries both
     // again. The other order could leave a report that is never flagged (the marker stops a
     // second try). Flagging is idempotent.
-    await this.tickets.flag(launch.projectId, launch.epicId, "system");
+    await this.tickets.flag(launch.projectId, launch.epicId, "system", {
+      cause: "night_report",
+      note: `The night launch of ${launch.epicKey} ended: its morning report is on the timeline. Merge or rework its PR.`,
+    });
     await this.tracker.addComment(launch.projectId, launch.epicId, body, "system");
     log("INFO", "morning report posted", { launchId: launch.id, stories: stories.length });
     return true;

@@ -59,8 +59,9 @@ import {
   type BaseBranch,
   BREAKDOWN_LIMITS,
   type NeedsYouReason,
+  type ModelCatalog,
 } from "@andy/contracts";
-import { needsYouReasonOf } from "./needs-you-reason";
+import { needsYouReasonOf, flagForAndy, systemReasonOf } from "./needs-you-reason";
 import { buildBaseBranch } from "./night-branch";
 import type { EpicMode } from "./epic-mode";
 import { MAX_ACTIVE_RUNS_GLOBAL, isInFlight, wasDispatched } from "./dispatch-caps";
@@ -69,7 +70,8 @@ import { blockingRun, editingRuns, runTouches } from "./dispatch-conflicts";
 import { isDispatchable, resolveWorker } from "./worker";
 import { cascadesFrom, withEpicOverrides } from "./overrides";
 import { resolveExecutor, wantedExecutor } from "./executor";
-import { runCost } from "./cost";
+import { costRatesOf, runCost } from "./cost";
+import { DEFAULT_MODEL_CATALOG } from "./model-catalog";
 import { PROVIDER_BILLING } from "./provider-billing";
 import {
   BUILDABLE_STAGES,
@@ -317,6 +319,8 @@ export class RunService {
     > | null = null,
     /** Applies verify verdicts (AI-188: M6.7); null: verify tasks can't start. */
     private readonly verifyResults: Pick<VerifyResults, "apply" | "target" | "ended"> | null = null,
+    /** The model catalog (AI-477): run costs price aliases and new models from it. */
+    private readonly modelCatalog: () => Promise<ModelCatalog> = async () => DEFAULT_MODEL_CATALOG,
   ) {}
 
   /** The refine gate with this service's tracker, clock and night launches. */
@@ -1167,17 +1171,12 @@ export class RunService {
     if (resolved.route) return resolved;
     const reason = `no usable route for the ${resolved.tier} tier${resolved.skipped.length > 0 ? `: ${skippedText(resolved.skipped)}` : ""}`;
     if (!opts.quiet && !ticket.needsAttention) {
-      await this.tracker.addComment(
-        ticket.projectId,
-        ticket.id,
+      await flagForAndy(
+        this.tracker,
+        ticket,
+        "start_failed",
         `Couldn't start a ${step} task: ${reason}. Fix the routing (Settings) or the ticket's model pin, then start it again from the ticket: dispatch skips it while it needs you.`,
-        "system",
-      );
-      await this.tracker.updateTicket(
-        ticket.projectId,
-        ticket.id,
-        { fields: { needsAttention: true, needsYouReason: null } },
-        "system",
+        this.now(),
       );
     }
     throw new DomainError(
@@ -1604,7 +1603,8 @@ export class RunService {
     }
     const usage = result.usage ?? null;
     const billing = PROVIDER_BILLING[run.route.provider];
-    const cost = runCost(run.route.model, billing, usage, result.costUsd);
+    const rates = costRatesOf(await this.modelCatalog());
+    const cost = runCost(run.route.model, billing, usage, result.costUsd, rates);
     let done: Run;
     try {
       done = await this.runs.update(
@@ -1896,7 +1896,16 @@ export class RunService {
       await this.tracker.updateTicket(
         projectId,
         ticketId,
-        { fields: { needsAttention: true, needsYouReason: null } },
+        {
+          fields: {
+            needsAttention: true,
+            needsYouReason: systemReasonOf(
+              "plan_rejected",
+              reason ? `Plan rejected: ${reason}` : "Plan rejected.",
+              this.now(),
+            ),
+          },
+        },
         decider.actor,
       );
     }
@@ -2243,7 +2252,7 @@ export class RunService {
     if (!run.ticketId) return;
     const needsYouReason =
       rejected === undefined
-        ? null
+        ? systemReasonOf("plan_review", "A plan waits for your approval.", this.now())
         : needsYouReasonOf(run, "task_failed", rejected ?? run.error ?? run.summary, this.now());
     await this.tracker.updateTicket(
       run.projectId,

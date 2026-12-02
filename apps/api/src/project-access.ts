@@ -61,6 +61,10 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
   "POST /api/runners": "Local runners: owner only.",
   "POST /api/runners/:runnerId/revoke": "Local runners: owner only.",
   "PUT /api/routing": "Global model routing: owner only.",
+  "GET /api/models/catalog": "The model catalog (AI-477): global, nothing per project to filter.",
+  "PUT /api/models/catalog/:modelId/price":
+    "Confirms a catalog price: owner only (`change_routing`, enforced); no project.",
+  "GET /api/models/catalog/changes": "The model catalog's change log: global, no project.",
   "GET /api/spend-caps": "The global spend caps (AI-276): nothing per project to filter.",
   "PUT /api/spend-caps": "Global spend caps: owner only (`change_spend_caps`, enforced).",
   "GET /api/spend-caps/changes": "Global spend caps' change log: owner only (enforced).",
@@ -94,6 +98,8 @@ export const CROSS_PROJECT_TOOLS: Readonly<Record<string, string>> = {
     "Local runners, like POST /api/runners/:runnerId/revoke: owner only (`revoke_runner`, enforced).",
   revert_routing_change:
     "Reverts a global or project routing change (AI-275): the change's project is checked with canRead.",
+  get_model_catalog: "The model catalog (AI-477): global, nothing per project to filter.",
+  confirm_model_price: "Confirms a catalog price: owner only (`change_routing`, enforced).",
   set_global_spend_caps:
     "The global spend caps (AI-276): owner only (`change_spend_caps`, enforced).",
   list_spend_cap_changes: "Global spend caps' change log: owner only (enforced).",

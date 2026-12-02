@@ -134,8 +134,11 @@ describe("plan approval", () => {
     expect(plan).toMatchObject({ status: "succeeded", plan: buildOutput.plan, planDecision: null });
     expect(plan.summary).toContain("Adds the board page.");
     expect((await ticketOf(ticket.id)).needsAttention).toBe(true);
-    // ADR-0177: a plan waiting for approval is not a failure, so no failure reason is stored.
-    expect((await ticketOf(ticket.id)).needsYouReason).toBeNull();
+    // ADR-0189: a plan waiting for approval is not a failure; the plan is the ask.
+    expect((await ticketOf(ticket.id)).needsYouReason).toMatchObject({
+      kind: "system",
+      cause: "plan_review",
+    });
     expect(await runsOf(ticket.id)).toHaveLength(1);
     const events = await tracker.listEvents(projectId, ticket.id);
     expect(events.some((e) => e.body?.includes("approve or reject this plan"))).toBe(true);

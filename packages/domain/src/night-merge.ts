@@ -274,13 +274,12 @@ export class MorningPullRequests implements MorningPrOpener {
   private async flagEpic(launch: NightLaunch, error: string): Promise<void> {
     const branch = launch.epicBranch?.name ?? `epic/${launch.epicKey}`;
     try {
-      await this.tickets.flag(launch.projectId, launch.epicId, "system");
-      await this.tracker.addComment(
-        launch.projectId,
-        launch.epicId,
-        `The night launch ended, but its morning PR from ${branch} couldn't be opened: ${error}. Open a PR from ${branch} into the default branch by hand.`,
-        "system",
-      );
+      const note = `The night launch ended, but its morning PR from ${branch} couldn't be opened: ${error}. Open a PR from ${branch} into the default branch by hand.`;
+      await this.tickets.flag(launch.projectId, launch.epicId, "system", {
+        cause: "night_report",
+        note,
+      });
+      await this.tracker.addComment(launch.projectId, launch.epicId, note, "system");
     } catch (err) {
       const why = err instanceof Error ? err.message : String(err);
       log("ERROR", "flagging the epic after a failed morning PR failed", {

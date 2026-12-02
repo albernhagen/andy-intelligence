@@ -6,6 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { ProjectKeysProvider } from "@/components/TicketKey";
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Check, ChevronsUpDown, Ellipsis, Layers, Plus, Settings } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -56,7 +57,16 @@ export const HeaderEndContext = createContext<ReactNode>(null);
  * (AI-370). Phone: a header and a bottom bar (AI-173). The scope comes from the URL; screens
  * outside a scope (settings) show the remembered one.
  */
+/** The shell, with the project keys free text may link as tickets (AI-475). */
 export function AppShell() {
+  return (
+    <ProjectKeysProvider>
+      <ShellLayout />
+    </ProjectKeysProvider>
+  );
+}
+
+function ShellLayout() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const urlScope = scopeFromPath(pathname);
   const scope = urlScope ?? loadScope();

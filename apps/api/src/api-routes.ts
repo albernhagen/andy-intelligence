@@ -20,6 +20,7 @@ export { apiRoutes as merges } from "./merges";
 export { apiRoutes as milestoneInterview } from "./milestone-interview";
 export { apiRoutes as milestoneMap } from "./milestone-map";
 export { apiRoutes as milestones } from "./milestones";
+export { apiRoutes as modelCatalog } from "./model-catalog";
 export { apiRoutes as nextActions } from "./next-actions";
 export { apiRoutes as night } from "./night";
 export { apiRoutes as notify } from "./notify";

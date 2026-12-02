@@ -71,4 +71,29 @@ describe("ticket links", () => {
       expect((await harness.tracker.getTicket("ai", ticket.id))?.blockedBy).toEqual(["OPS-1"]),
     );
   });
+
+  it("GivenKeysInATicketsDescription_WhenShown_ThenKnownProjectKeysLinkAndLookAlikesStayText", async () => {
+    const { harness, ticket } = await seeded();
+    await harness.service.create("ai", { type: "feature", title: "Inbox" }, "andy");
+    await harness.service.update(
+      "ai",
+      ticket.id,
+      { body: "Needs AI-2 first. Encode as UTF-8, hash with SHA-256; `AI-2` in code stays." },
+      "andy",
+    );
+    await harness.router.navigate({ to: "/p/ai/t/AI-1" });
+    const link = await screen.findByRole("link", { name: "AI-2" });
+    expect(link.getAttribute("href")).toBe("/p/ai/t/AI-2");
+    expect(screen.getAllByRole("link", { name: "AI-2" })).toHaveLength(1);
+    expect(screen.queryByRole("link", { name: "UTF-8" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "SHA-256" })).toBeNull();
+  });
+
+  it("GivenATicketPage_WhenShown_ThenItsOwnKeyIsALink", async () => {
+    const { harness } = await seeded();
+    await harness.router.navigate({ to: "/p/ai/t/AI-1" });
+    await screen.findByRole("heading", { name: "AI-1: Board" });
+    const own = screen.getAllByRole("link", { name: "AI-1" });
+    expect(own[0]!.getAttribute("href")).toBe("/p/ai/t/AI-1");
+  });
 });

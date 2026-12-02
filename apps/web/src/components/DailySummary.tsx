@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router";
+import { TicketKey } from "@/components/TicketKey";
 import { QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
 import { useDigest, useRetryDigestSummary } from "@/lib/queries";
@@ -19,14 +19,7 @@ export function DailySummary({ projectId }: { projectId: string }) {
   const refs = (r: Refs) => (
     <span className="text-xs text-muted-foreground">
       {r.tickets.map((key) => (
-        <Link
-          key={key}
-          to="/p/$projectId/t/$ticketRef"
-          params={{ projectId, ticketRef: key }}
-          className="mr-1 underline-offset-2 hover:underline"
-        >
-          {key}
-        </Link>
+        <TicketKey key={key} projectId={projectId} ticketKey={key} className="mr-1" />
       ))}
       {r.prs.map((n) => (
         <span key={n} className="mr-1 tabular-nums">

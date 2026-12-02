@@ -15,8 +15,8 @@ const Actor = z.string().min(1).max(200);
  */
 
 export const BREAKDOWN_LIMITS = {
-  /** Tickets one proposal may hold; a bigger epic is cut into child epics instead. */
-  tickets: 12,
+  /** Tickets one proposal may hold (AI-472: was 12); an epic that needs more is split into more epics. */
+  tickets: 30,
   /** Drafting tasks one epic may run in all, whatever their outcome. */
   draftsPerEpic: 3,
   summary: 4000,

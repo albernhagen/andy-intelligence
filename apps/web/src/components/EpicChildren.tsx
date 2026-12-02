@@ -1,5 +1,5 @@
 import type * as React from "react";
-import { Link } from "@tanstack/react-router";
+import { TicketKey } from "@/components/TicketKey";
 import { useQuery } from "@tanstack/react-query";
 import { NightLaunch } from "@/components/NightLaunch";
 import { Loading, QueryError } from "@/components/Status";
@@ -93,13 +93,12 @@ function EpicTickets({ path }: { path: TicketPath }) {
           <ul className="divide-y divide-border rounded-md border border-border text-sm">
             {r.children.map((c) => (
               <li key={c.id} className="flex min-h-8 flex-wrap items-center gap-2 px-2 py-1">
-                <Link
-                  to="/p/$projectId/t/$ticketRef"
-                  params={{ projectId: path.projectId, ticketRef: c.key }}
-                  className="min-w-0 flex-1 truncate hover:underline"
-                >
-                  <span className="text-muted-foreground tabular-nums">{c.key}:</span> {c.title}
-                </Link>
+                <TicketKey
+                  projectId={path.projectId}
+                  ticketKey={c.key}
+                  title={c.title}
+                  className="min-w-0 flex-1 truncate"
+                />
                 <TypeMarker type={c.type} />
                 {c.size && <Badge>{c.size}</Badge>}
                 <StageBadge stage={c.stage} archived={false} />

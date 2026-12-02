@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { TicketKey } from "@/components/TicketKey";
 import { useIsMutating } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { Question } from "@andy/contracts";
@@ -54,16 +55,25 @@ export function InboxTicketCard({
       <header className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
         {projectName && <span>{projectName}</span>}
         {ticket && <TypeMarker type={ticket.type} />}
-        {ticket && <span className="font-mono text-xs tabular-nums">{ticket.key}</span>}
+        {ticket && (
+          <TicketKey
+            ticketKey={ticket.key}
+            projectId={card.projectId}
+            navOpen
+            className="font-mono text-xs text-foreground max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"
+          />
+        )}
         {ticket && <StageBadge stage={ticket.stage} archived={ticket.archived} />}
-        <Link
-          to="/p/$projectId/t/$ticketRef"
-          params={{ projectId: card.projectId, ticketRef: ticket?.key ?? card.ticketId }}
-          data-nav-open
-          className="ml-auto inline-flex items-center text-foreground underline-offset-2 hover:underline max-sm:min-h-11"
-        >
-          Open ticket
-        </Link>
+        {!ticket && (
+          <Link
+            to="/p/$projectId/t/$ticketRef"
+            params={{ projectId: card.projectId, ticketRef: card.ticketId }}
+            data-nav-open
+            className="ml-auto inline-flex items-center text-foreground underline-offset-2 hover:underline max-sm:min-h-11"
+          >
+            Open ticket
+          </Link>
+        )}
       </header>
       {ticket && <h3 className="mt-3 text-lg font-semibold">{ticket.title}</h3>}
       {questions.length > 0 ? (
@@ -79,14 +89,14 @@ export function InboxTicketCard({
           ))}
         </ul>
       ) : ticket && needsYouAdvice(ticket) ? (
-        // AI-444: why the failed task flagged it, with the same actions as the ticket page.
+        // AI-444, AI-473: why it was flagged and what to do, with the ticket page's actions.
         <div className="mt-3 flex-1">
           <NeedsYouWhy ticket={ticket} />
         </div>
       ) : (
         <p className="mt-3 flex flex-1 items-start gap-2 text-muted-foreground">
           <Badge variant="attention">Needs you</Badge>
-          Flagged for you; open the ticket to see what it waits for.
+          No reason stored: the ticket's timeline has the note.
         </p>
       )}
       <footer className="mt-4 flex flex-wrap items-center gap-3 border-t border-border pt-3">

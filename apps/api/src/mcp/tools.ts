@@ -20,6 +20,7 @@ import {
   type RoadmapReader,
   type BoardReader,
   type GlobalSpendCaps,
+  type ModelCatalogService,
   type WaitingMergesReader,
   type WhatsNewReader,
   type DigestSummaryService,
@@ -119,6 +120,8 @@ export interface ToolDeps {
   spend?: SpendSettingsService;
   /** The global spend caps (AI-276); the app always passes it, unit tests may not. */
   globalSpendCaps?: GlobalSpendCaps;
+  /** The model catalog (AI-477); the app always passes it, unit tests may not. */
+  modelCatalog?: ModelCatalogService;
   /** The Dashboards reads (AI-295); absent: no `dashboard` tool. */
   dashboard?: DashboardReader;
   dora?: DoraReader;
