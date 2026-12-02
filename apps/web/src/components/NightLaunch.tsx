@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { TicketKey } from "@/components/TicketKey";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loading, QueryError } from "@/components/Status";
@@ -124,13 +125,12 @@ function Checklist({ projectId, night }: { projectId: string; night: NightStatus
             return (
               <li key={s.id} className="space-y-1 px-2 py-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Link
-                    to="/p/$projectId/t/$ticketRef"
-                    params={{ projectId, ticketRef: s.key }}
-                    className="min-w-0 flex-1 truncate hover:underline"
-                  >
-                    <span className="text-muted-foreground tabular-nums">{s.key}:</span> {s.title}
-                  </Link>
+                  <TicketKey
+                    projectId={projectId}
+                    ticketKey={s.key}
+                    title={s.title}
+                    className="min-w-0 flex-1 truncate"
+                  />
                   {open.length === 0 ? (
                     <Badge variant="success">Clear</Badge>
                   ) : (
@@ -330,7 +330,7 @@ function NightReport({ night }: { night: NightStatus }) {
         <ul aria-label="Stopped for the night" className="list-disc pl-5">
           {stopped.map((s) => (
             <li key={s.key}>
-              <span className="font-medium">{s.key}</span> stopped: {s.reason}
+              <TicketKey ticketKey={s.key} className="font-medium" /> stopped: {s.reason}
               {s.skipped.length > 0 && (
                 <span className="text-muted-foreground"> (skipped {s.skipped.join(", ")})</span>
               )}

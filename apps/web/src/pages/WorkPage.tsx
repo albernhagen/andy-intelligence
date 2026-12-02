@@ -1,4 +1,5 @@
 import { Link, useLocation, useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import { TicketKey } from "@/components/TicketKey";
 import { useQuery } from "@tanstack/react-query";
 import { CircleDashed } from "lucide-react";
 import type { Run } from "@andy/contracts";
@@ -141,7 +142,7 @@ function Row({ ticket: t, projectId }: { ticket: WorkRow; projectId: string }) {
         <span title={typeLabel(t.type)}>
           <Icon className="size-3.5" aria-hidden />
         </span>
-        {t.key}
+        <TicketKey projectId={projectId} ticketKey={t.key} />
       </span>
       <Link
         to="/p/$projectId/t/$ticketRef"

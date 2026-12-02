@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { TicketKey } from "@/components/TicketKey";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { Check } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -271,7 +272,12 @@ function RefineResult({ refine }: { refine: ProvingRefine }) {
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3 text-sm">
       <span>
         {text}
-        {refine.ticketKey ? ` on ${refine.ticketKey}` : ""}
+        {refine.ticketKey && (
+          <>
+            {" on "}
+            <TicketKey ticketKey={refine.ticketKey} />
+          </>
+        )}
         {refine.error && <span className="block text-xs text-destructive">{refine.error}</span>}
       </span>
       <Badge
@@ -360,9 +366,14 @@ function RefineStep({
       <p className="text-sm">{step.instruction}</p>
       {!done && refine.status !== "running" && (
         <p className="text-sm text-muted-foreground">
-          {candidate
-            ? `It runs on ${candidate.key}: ${candidate.title}.`
-            : "No ticket is in Up next yet. Stories come from epics: on the roadmap, open a milestone's epic and press Draft tickets, approve them, then move one to Up next on the board (auto-refine then starts it)."}
+          {candidate ? (
+            <>
+              It runs on{" "}
+              <TicketKey ticketKey={candidate.key} title={candidate.title} keyClassName="" />.
+            </>
+          ) : (
+            "No ticket is in Up next yet. Stories come from epics: on the roadmap, open a milestone's epic and press Draft tickets, approve them, then move one to Up next on the board (auto-refine then starts it)."
+          )}
         </p>
       )}
       <RefineResult refine={refine} />

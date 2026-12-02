@@ -5,6 +5,7 @@ import {
   type Ticket,
   type TicketOverrides,
 } from "@andy/contracts";
+import { TicketKey } from "@/components/TicketKey";
 import { TIER_FOR_SIZE, TIER_ROUTES, epicOf, inheritedOverrides } from "@andy/domain";
 import { useTicketSave } from "@/components/InlineEdit";
 import { PanelSelect } from "@/components/PanelSelect";
@@ -76,7 +77,8 @@ export function OverridesEditor({ ticket, tickets }: { ticket: Ticket; tickets: 
       <span className="text-xs text-muted-foreground">Overrides</span>
       {epic && inherited.includes("assignee") && (
         <p className="text-xs text-muted-foreground">
-          Worker: {epic.overrides.assignee === "me" ? "Andy" : "agent"} (from epic {epic.key})
+          Worker: {epic.overrides.assignee === "me" ? "Andy" : "agent"} (from epic{" "}
+          <TicketKey projectId={epic.projectId} ticketKey={epic.key} />)
         </p>
       )}
       {(Object.keys(SPECS) as Field[]).map((field) => (
@@ -132,7 +134,11 @@ function OverrideField({
           ...[...spec.options, ...extra].map(([v, text]) => ({ value: v, label: text })),
         ]}
       />
-      {epic && <p className="text-xs text-muted-foreground">From epic {epic.key}</p>}
+      {epic && (
+        <p className="text-xs text-muted-foreground">
+          From epic <TicketKey projectId={epic.projectId} ticketKey={epic.key} />
+        </p>
+      )}
       {s.error}
     </div>
   );
