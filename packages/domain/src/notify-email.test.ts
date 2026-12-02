@@ -223,7 +223,22 @@ describe("EmailNotifications", () => {
   it("GivenAnAgentFlagsATicket_WhenTheWindowFlushes_ThenOneEmailWithItsQuestion", async () => {
     const { tracker, flagged, notifications, queue, sent, ticket, setNow } = await setup();
     await tracker.askQuestion("ai", ticket.id, { text: "Which one?", options: [] }, "agent:r1");
-    await flagged.updateTicket("ai", ticket.id, { fields: { needsAttention: true } }, "agent:r1");
+    await flagged.updateTicket(
+      "ai",
+      ticket.id,
+      {
+        fields: {
+          needsAttention: true,
+          needsYouReason: {
+            kind: "system",
+            cause: "todo",
+            note: "Test flag.",
+            at: "2026-01-01T00:00:00.000Z",
+          },
+        },
+      },
+      "agent:r1",
+    );
     expect([...queue.scheduled]).toEqual([at(EMAIL_BATCH_WINDOW_MS).toISOString()]);
     expect(await notifications.flush()).toBe("early");
     setNow(at(EMAIL_BATCH_WINDOW_MS));
@@ -241,15 +256,60 @@ describe("EmailNotifications", () => {
 
   it("GivenATicketAlreadyFlagged_WhenFlaggedAgain_ThenNothingNewIsQueued", async () => {
     const { flagged, ledger, ticket } = await setup();
-    await flagged.updateTicket("ai", ticket.id, { fields: { needsAttention: true } }, "system");
-    await flagged.updateTicket("ai", ticket.id, { fields: { needsAttention: true } }, "system");
+    await flagged.updateTicket(
+      "ai",
+      ticket.id,
+      {
+        fields: {
+          needsAttention: true,
+          needsYouReason: {
+            kind: "system",
+            cause: "todo",
+            note: "Test flag.",
+            at: "2026-01-01T00:00:00.000Z",
+          },
+        },
+      },
+      "system",
+    );
+    await flagged.updateTicket(
+      "ai",
+      ticket.id,
+      {
+        fields: {
+          needsAttention: true,
+          needsYouReason: {
+            kind: "system",
+            cause: "todo",
+            note: "Test flag.",
+            at: "2026-01-01T00:00:00.000Z",
+          },
+        },
+      },
+      "system",
+    );
     expect((await ledger.get())?.pending).toHaveLength(1);
   });
 
   it("GivenTheProjectTurnedEmailOff_WhenFlagged_ThenNothingIsQueued", async () => {
     const { tracker, flagged, ledger, ticket } = await setup();
     await tracker.updateProject("ai", { emailNotifications: false });
-    await flagged.updateTicket("ai", ticket.id, { fields: { needsAttention: true } }, "system");
+    await flagged.updateTicket(
+      "ai",
+      ticket.id,
+      {
+        fields: {
+          needsAttention: true,
+          needsYouReason: {
+            kind: "system",
+            cause: "todo",
+            note: "Test flag.",
+            at: "2026-01-01T00:00:00.000Z",
+          },
+        },
+      },
+      "system",
+    );
     expect(await ledger.get()).toBeNull();
   });
 
@@ -271,7 +331,17 @@ describe("EmailNotifications", () => {
     const after = await flagged.updateTicket(
       "ai",
       t.id,
-      { fields: { needsAttention: true } },
+      {
+        fields: {
+          needsAttention: true,
+          needsYouReason: {
+            kind: "system",
+            cause: "todo",
+            note: "Test flag.",
+            at: "2026-01-01T00:00:00.000Z",
+          },
+        },
+      },
       "system",
     );
     expect(after.needsAttention).toBe(true);
@@ -298,10 +368,40 @@ describe("EmailNotifications", () => {
     const spy = vi.spyOn(console, "log").mockImplementation(() => {});
     const a = await tracker.createTicket("ai", { type: "feature", title: "A" }, "andy");
     const b = await tracker.createTicket("ai", { type: "feature", title: "B" }, "andy");
-    await flagged.updateTicket("ai", a.id, { fields: { needsAttention: true } }, "system");
+    await flagged.updateTicket(
+      "ai",
+      a.id,
+      {
+        fields: {
+          needsAttention: true,
+          needsYouReason: {
+            kind: "system",
+            cause: "todo",
+            note: "Test flag.",
+            at: "2026-01-01T00:00:00.000Z",
+          },
+        },
+      },
+      "system",
+    );
     expect(spy.mock.calls.some(([l]) => String(l).includes("email flush not queued"))).toBe(true);
     now = at(EMAIL_BATCH_WINDOW_MS + 1);
-    await flagged.updateTicket("ai", b.id, { fields: { needsAttention: true } }, "system");
+    await flagged.updateTicket(
+      "ai",
+      b.id,
+      {
+        fields: {
+          needsAttention: true,
+          needsYouReason: {
+            kind: "system",
+            cause: "todo",
+            note: "Test flag.",
+            at: "2026-01-01T00:00:00.000Z",
+          },
+        },
+      },
+      "system",
+    );
     expect(sent).toHaveLength(1);
     expect(sent[0]?.title).toBe("andy-intelligence: 2 items need you");
     spy.mockRestore();
@@ -338,7 +438,17 @@ describe("EmailNotifications", () => {
     await notifyOnNeedsYou(tracker, (x) => n.ticketNeedsYou(x)).updateTicket(
       "ai",
       ticket.id,
-      { fields: { needsAttention: true } },
+      {
+        fields: {
+          needsAttention: true,
+          needsYouReason: {
+            kind: "system",
+            cause: "todo",
+            note: "Test flag.",
+            at: "2026-01-01T00:00:00.000Z",
+          },
+        },
+      },
       "system",
     );
     now = at(EMAIL_BATCH_WINDOW_MS);

@@ -21,7 +21,18 @@ async function askAsRun(h: Harness, ticketId: string, runId: string, questions: 
   await h.tracker.updateTicket(
     "ai",
     ticketId,
-    { fields: { needsAttention: true, dorStatus: "not_met" } },
+    {
+      fields: {
+        needsAttention: true,
+        dorStatus: "not_met",
+        needsYouReason: {
+          kind: "system",
+          cause: "questions",
+          note: "Test flag.",
+          at: "2026-01-01T00:00:00.000Z",
+        },
+      },
+    },
     "system",
   );
   return asked;
@@ -276,7 +287,7 @@ describe("inbox v2", () => {
     await open(h, "/p/ai/inbox");
 
     const flagged = await card("AI-1: Board");
-    expect(within(flagged).getByText(/Flagged for you/)).toBeTruthy();
+    expect(within(flagged).getByText(/No reason stored/)).toBeTruthy();
   });
 
   // AI-444 (ADR-0177): the row and the card say why the failed task needs Andy and what to do.
@@ -330,6 +341,52 @@ describe("inbox v2", () => {
       within(onTicket).getByText(/Not your ticket's fault: the platform needs a fix\./),
     ).toBeTruthy();
     expect(within(onTicket).queryByRole("button", { name: /Start build task/ })).toBeNull();
+  });
+
+  // AI-473 (ADR-0189): a system flag says why and what to do, and a stuck Verifying ticket
+  // offers the move that settles it.
+  it("GivenATicketStuckInVerifying_WhenTheInboxAndTicketOpen_ThenTheySayWhyAndOfferMoveToDone", async () => {
+    const h = renderApp("/all/board");
+    const project = await h.tracker.createProject({ name: "Andy Intelligence", key: "AI" });
+    await h.tracker.updateProject(project.id, { deployKind: "cloud-run" });
+    const t = await h.service.create("ai", readyStory, "andy");
+    await h.service.move("ai", t.id, "ready_for_review", "andy", { force: true });
+    await h.service.move("ai", t.id, "verifying", "andy");
+    await h.tracker.updateTicket(
+      "ai",
+      t.id,
+      {
+        fields: {
+          needsAttention: true,
+          needsYouReason: {
+            kind: "system",
+            cause: "verifying_moved_by_hand",
+            note: "In Verifying for over 2 hours after a hand move, so no deploy watch or verify task checks it.",
+            at: "2026-12-02T00:00:00.000Z",
+          },
+        },
+      },
+      "system",
+    );
+    await open(h, "/p/ai/inbox");
+
+    const flagged = await card("AI-1: Board");
+    const row = screen.getByRole("button", { name: "AI-1: Board" });
+    expect(row.textContent).toContain("Moved to Verifying by hand, so no verify task checks it");
+    const why = within(flagged).getByRole("region", { name: "Why it needs you" });
+    expect(within(why).getByText(/after a hand move/)).toBeTruthy();
+    expect(within(why).getByText(/If the change is live, move the ticket to Done/)).toBeTruthy();
+    expect(within(why).queryByRole("link", { name: "Open the task" })).toBeNull();
+
+    await open(h, "/p/ai/t/AI-1");
+    const onTicket = await screen.findByRole("region", { name: "Why it needs you" });
+    await h.user.click(within(onTicket).getByRole("button", { name: "Move to Done" }));
+    await waitFor(async () =>
+      expect(await h.tracker.getTicket("ai", t.id)).toMatchObject({
+        stage: "done",
+        needsAttention: false,
+      }),
+    );
   });
 
   it("GivenAllProjects_WhenTheInboxOpens_ThenCardsSitUnderAHeadingPerProjectWithItsCount", async () => {

@@ -1,5 +1,6 @@
 import type { EventActor, Ticket, TicketChange, WorkTracker } from "@andy/contracts";
 import { Stage as StageSchema, WorkTrackerError, type Stage } from "@andy/contracts";
+import { flagForAndy } from "./needs-you-reason";
 
 const STAGES = StageSchema.options;
 
@@ -112,12 +113,11 @@ async function reportFailedSync(
 ): Promise<void> {
   log("ERROR", EPIC_SYNC_FAILED, { ticket: key, epicId, projectId, error: String(err) });
   try {
-    await tracker.updateTicket(projectId, epicId, { fields: { needsAttention: true } }, "system");
-    await tracker.addComment(
-      projectId,
-      epicId,
+    await flagForAndy(
+      tracker,
+      { projectId, id: epicId },
+      "epic_sync",
       `Couldn't put this epic's stage in step with its tickets after ${key} changed (${String(err).slice(0, 200)}). Its next ticket change retries; or run the fix-up (runbook epic-state-fixup.md).`,
-      "system",
     );
   } catch (flagErr) {
     log("ERROR", "epic stage sync failure not flagged", { epicId, error: String(flagErr) });

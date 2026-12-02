@@ -47,12 +47,38 @@ describe("work across projects (AI-198)", () => {
     await tracker.askQuestion("ai", asked.id, { text: "Which?" }, "andy");
     await tracker.createTicket("ai", { title: "Waits", blockedBy: [asked.key] }, "andy");
     const flagged = await tracker.createTicket("ops", { title: "Flagged" }, "andy");
-    await tracker.updateTicket("ops", flagged.id, { fields: { needsAttention: true } }, "system");
+    await tracker.updateTicket(
+      "ops",
+      flagged.id,
+      {
+        fields: {
+          needsAttention: true,
+          needsYouReason: {
+            kind: "system",
+            cause: "todo",
+            note: "Test flag.",
+            at: "2026-01-01T00:00:00.000Z",
+          },
+        },
+      },
+      "system",
+    );
     const done = await tracker.createTicket("ops", { title: "Done" }, "andy");
     await tracker.updateTicket(
       "ops",
       done.id,
-      { stage: { to: "done", forced: true, reason: null }, fields: { needsAttention: true } },
+      {
+        stage: { to: "done", forced: true, reason: null },
+        fields: {
+          needsAttention: true,
+          needsYouReason: {
+            kind: "system",
+            cause: "todo",
+            note: "Test flag.",
+            at: "2026-01-01T00:00:00.000Z",
+          },
+        },
+      },
       "andy",
     );
   });

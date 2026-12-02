@@ -1,6 +1,6 @@
 ---
 title: A failed agent task stores why its ticket needs Andy; the executor says when the platform failed
-status: proposed
+status: proposed; amended by 0189 (every system flag stores its cause and note; none without one)
 date: 2026-12-01
 ---
 

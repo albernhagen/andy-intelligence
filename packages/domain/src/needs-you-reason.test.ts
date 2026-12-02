@@ -1,9 +1,19 @@
-import type { NeedsYouReason, Run } from "@andy/contracts";
+import type { RunNeedsYouReason, Run } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
-import { adviceLine, failureReason, needsYouAdvice, needsYouReasonOf } from "./needs-you-reason";
+import { InMemoryWorkTracker, NeedsYouCause, NEEDS_YOU_NOTE_MAX } from "@andy/contracts";
+import {
+  adviceLine,
+  CAUSE_ADVICE,
+  failureReason,
+  flagForAndy,
+  needsYouAdvice,
+  needsYouReasonOf,
+  questionsFlag,
+  systemReasonOf,
+} from "./needs-you-reason";
 
 const AT = "2026-12-01T05:00:00.000Z";
-const reason = (over: Partial<NeedsYouReason> = {}): NeedsYouReason => ({
+const reason = (over: Partial<RunNeedsYouReason> = {}): RunNeedsYouReason => ({
   kind: "task_failed",
   step: "build",
   runId: "run-1",
@@ -47,6 +57,45 @@ describe("needsYouAdvice", () => {
     expect(advice.nextStep).toMatch(/once the runner is back/);
   });
 
+  it("GivenASystemFlag_WhenAdvised_ThenItsHeadlineNoteAndNextStep", () => {
+    const advice = needsYouAdvice({
+      needsAttention: true,
+      needsYouReason: systemReasonOf(
+        "fix_cap",
+        "Needs you: checks still fail on PR #9.",
+        new Date(AT),
+      ),
+    })!;
+    expect(advice).toMatchObject({
+      kind: "system",
+      cause: "fix_cap",
+      headline: "CI fix tasks are used up for this PR",
+      reason: "checks still fail on PR #9.",
+      nextStep: "Fix the PR's branch by hand, or close the PR.",
+      move: null,
+      runId: null,
+    });
+    expect(adviceLine(advice)).toBe("CI fix tasks are used up for this PR");
+  });
+
+  it("GivenAStuckVerifyingTicketWithNoStoredReason_WhenAdvised_ThenItSaysWhyAndOffersDone", () => {
+    const advice = needsYouAdvice({
+      needsAttention: true,
+      needsYouReason: null,
+      stage: "verifying",
+    })!;
+    expect(advice).toMatchObject({ cause: "verifying_stuck", move: "done", reason: "" });
+    expect(advice.nextStep).toMatch(/move the ticket to Done/);
+  });
+
+  it("GivenEveryCause_WhenAdvised_ThenEachHasAHeadlineAndANextStep", () => {
+    // ADR-0189 (Andy, 2026-12-02): nothing flags Andy without a why and a next step.
+    for (const cause of NeedsYouCause.options) {
+      expect(CAUSE_ADVICE[cause].headline.length).toBeGreaterThan(0);
+      expect(CAUSE_ADVICE[cause].nextStep).toMatch(/\.$/);
+    }
+  });
+
   it("GivenNoStoredReasonOrAClearedFlag_WhenAdvised_ThenNull", () => {
     expect(needsYouAdvice({ needsAttention: true, needsYouReason: null })).toBeNull();
     expect(needsYouAdvice({ needsAttention: false, needsYouReason: reason() })).toBeNull();
@@ -78,5 +127,46 @@ describe("needsYouReasonOf", () => {
     expect(
       needsYouReasonOf(run("http://x.test/log"), "task_failed", "why", new Date(AT)).logUrl,
     ).toBeNull();
+  });
+});
+
+describe("systemReasonOf", () => {
+  it("GivenALongNoteWithANeedsYouPrefix_WhenStored_ThenThePrefixGoesAndItIsCut", () => {
+    const r = systemReasonOf("sync_cap", `Needs you: ${"x".repeat(900)}`, new Date(AT));
+    expect(r.note.startsWith("x")).toBe(true);
+    expect(r.note).toHaveLength(NEEDS_YOU_NOTE_MAX);
+    expect(r.note.endsWith("…")).toBe(true);
+  });
+
+  it("GivenAnEmptyNote_WhenStored_ThenTheHeadlineStandsIn", () => {
+    expect(systemReasonOf("todo", "  ", new Date(AT)).note).toBe("A step for you");
+  });
+});
+
+describe("questionsFlag", () => {
+  it("GivenWaitingOrNot_WhenBuilt_ThenFlaggedWithTheQuestionsOrCleared", () => {
+    expect(questionsFlag(true, new Date(AT))).toMatchObject({
+      needsAttention: true,
+      needsYouReason: { kind: "system", cause: "questions" },
+    });
+    expect(questionsFlag(false, new Date(AT))).toEqual({ needsAttention: false });
+  });
+});
+
+describe("flagForAndy", () => {
+  it("GivenATicket_WhenFlagged_ThenTheNoteIsOnTheTimelineAndStoredBesideTheFlag", async () => {
+    const tracker = new InMemoryWorkTracker();
+    const project = await tracker.createProject({ name: "AI", key: "AI" });
+    const t = await tracker.createTicket(project.id, { title: "x" }, "andy");
+    await flagForAndy(tracker, t, "epic_sync", "Couldn't sync the epic.", new Date(AT));
+    const flagged = await tracker.getTicket(project.id, t.id);
+    expect(flagged).toMatchObject({
+      needsAttention: true,
+      needsYouReason: { kind: "system", cause: "epic_sync", note: "Couldn't sync the epic." },
+    });
+    const events = await tracker.listEvents(project.id, t.id);
+    expect(events.some((e) => e.kind === "comment" && e.body === "Couldn't sync the epic.")).toBe(
+      true,
+    );
   });
 });

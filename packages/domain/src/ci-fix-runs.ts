@@ -24,6 +24,7 @@ import { REVIEW_CHECKS } from "./gate";
 import { quotaStatus, readingsForDispatch } from "./quota";
 import type { RunService } from "./runs";
 import { DomainError } from "./tickets";
+import { flagForAndy } from "./needs-you-reason";
 
 /**
  * Fix runs (AI-443, ADR-0178). When every required CI check of an open agent PR has finished on
@@ -360,17 +361,11 @@ export class CiFixRuns {
       waiting: null,
       capFlaggedHeadSha: pr.headSha,
     });
-    await this.tracker.addComment(
-      ticket.projectId,
-      ticket.id,
+    await flagForAndy(
+      this.tracker,
+      ticket,
+      "fix_cap",
       `Needs you: required checks still fail on PR #${pr.number} after ${MAX_FIX_RUNS_PER_PR} fix tasks (${names.join(", ")}). No more fix tasks start for this PR; fix the branch by hand or close the PR.`,
-      "system",
-    );
-    await this.tracker.updateTicket(
-      ticket.projectId,
-      ticket.id,
-      { fields: { needsAttention: true } },
-      "system",
     );
   }
 

@@ -1,5 +1,5 @@
 import type { CodeHost, Project, RepoSettingMethod, WorkTracker } from "@andy/contracts";
-import { projectForRepo } from "@andy/domain";
+import { projectForRepo, systemReasonOf } from "@andy/domain";
 import { BASELINE_CLI } from "../../../../platform/baseline/files.mjs";
 import {
   applySections,
@@ -247,6 +247,11 @@ export class SettingsRollout {
                 DATA_NOTE,
               ].join("\n"),
               needsAttention: true,
+              needsYouReason: systemReasonOf(
+                "todo",
+                "Repo settings couldn't be applied: the description lists each repo and the command to apply them.",
+                new Date(),
+              ),
             },
             "system",
           );

@@ -17,6 +17,7 @@ import { MAX_ACTIVE_RUNS_GLOBAL, atWarnCap, isInFlight, wasDispatched } from "./
 import { quotaStatus, readingsForDispatch } from "./quota";
 import type { RunService } from "./runs";
 import { DomainError } from "./tickets";
+import { flagForAndy } from "./needs-you-reason";
 
 /**
  * Sync runs (AI-72, ADR-0083, ADR-0047 "Open PRs fall behind main"). When a project's default
@@ -304,17 +305,11 @@ export class SyncRuns {
       ...(flag ? { capFlaggedDay: today } : {}),
     });
     if (!flag) return;
-    await this.tracker.addComment(
-      ticket.projectId,
-      ticket.id,
+    await flagForAndy(
+      this.tracker,
+      ticket,
+      "sync_cap",
       `Needs you: the PR has had ${MAX_SYNC_RUNS_PER_PR_PER_DAY} sync tasks in 24 hours and still lacks main. Merge main into it by hand, or wait: the next sync starts once the 24 hours pass.`,
-      "system",
-    );
-    await this.tracker.updateTicket(
-      ticket.projectId,
-      ticket.id,
-      { fields: { needsAttention: true } },
-      "system",
     );
   }
 

@@ -406,7 +406,22 @@ describe("TicketService", () => {
     it("GivenTheTicketChangesWhileItsRunsStop_WhenCancelled_ThenItIsStillCancelled", async () => {
       const t = await service.create(projectId, readyStory, "andy");
       canceller.cancelForTicket.mockImplementation(async () => {
-        await tracker.updateTicket(projectId, t.id, { fields: { needsAttention: true } }, "system");
+        await tracker.updateTicket(
+          projectId,
+          t.id,
+          {
+            fields: {
+              needsAttention: true,
+              needsYouReason: {
+                kind: "system",
+                cause: "todo",
+                note: "Test flag.",
+                at: "2026-01-01T00:00:00.000Z",
+              },
+            },
+          },
+          "system",
+        );
         return [];
       });
       expect((await service.cancel(projectId, t.id, "andy")).stage).toBe("cancelled");
@@ -444,7 +459,22 @@ describe("TicketService", () => {
       const t = await cancelled();
       // A question that landed between cancel's stage check and its withdraw step.
       const late = await tracker.askQuestion(projectId, t.id, { text: "Late?" }, "agent:r1");
-      await tracker.updateTicket(projectId, t.id, { fields: { needsAttention: true } }, "system");
+      await tracker.updateTicket(
+        projectId,
+        t.id,
+        {
+          fields: {
+            needsAttention: true,
+            needsYouReason: {
+              kind: "system",
+              cause: "todo",
+              note: "Test flag.",
+              at: "2026-01-01T00:00:00.000Z",
+            },
+          },
+        },
+        "system",
+      );
 
       const reopened = await service.move(projectId, t.id, "backlog", "andy");
       expect(reopened).toMatchObject({ stage: "backlog", needsAttention: false });
@@ -742,7 +772,7 @@ describe("TicketService", () => {
 
   it("GivenAFlaggedTicket_WhenUnflagged_ThenClearedUnlessAQuestionIsOpen", async () => {
     const t = await service.create(projectId, readyStory, "andy");
-    await service.flag(projectId, t.id, "system");
+    await service.flag(projectId, t.id, "system", { cause: "todo", note: "Test flag." });
     expect((await service.unflag(projectId, t.id, "system")).needsAttention).toBe(false);
     await service.ask(projectId, t.id, { text: "Which?" }, "agent:r1");
     expect((await service.unflag(projectId, t.id, "system")).needsAttention).toBe(true);
@@ -750,7 +780,10 @@ describe("TicketService", () => {
 
   it("GivenATicket_WhenFlagged_ThenNeedsYou", async () => {
     const t = await service.create(projectId, readyStory, "andy");
-    expect((await service.flag(projectId, t.id, "system")).needsAttention).toBe(true);
+    expect(
+      (await service.flag(projectId, t.id, "system", { cause: "todo", note: "Test flag." }))
+        .needsAttention,
+    ).toBe(true);
     expect((await service.needsYou()).tickets.map((x) => x.id)).toEqual([t.id]);
   });
 });

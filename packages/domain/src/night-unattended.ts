@@ -1,4 +1,5 @@
 import type { NightLaunch, NightLaunchStore, Ticket, WorkTracker } from "@andy/contracts";
+import { flagForAndy } from "./needs-you-reason";
 
 /**
  * While unattended (ADR-0049, AI-123): a ticket covered by a running night launch gets no new
@@ -84,17 +85,12 @@ export class NightUnattended {
       for (const key of skipped) {
         const t = tickets.find((x) => x.key === key);
         if (!t || t.needsAttention) continue;
-        await this.tracker.updateTicket(
-          projectId,
-          t.id,
-          { fields: { needsAttention: true } },
-          "system",
-        );
-        await this.tracker.addComment(
-          projectId,
-          t.id,
+        await flagForAndy(
+          this.tracker,
+          { projectId, id: t.id },
+          "night_skipped",
           `Skipped for the night (launch ${launch.id}): it waits on ${ticket.key}, which stopped. Build it by hand once ${ticket.key} is done, or launch again.`,
-          "system",
+          this.now(),
         );
       }
       await this.tracker.addComment(

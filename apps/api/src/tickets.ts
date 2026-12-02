@@ -57,7 +57,11 @@ const TicketParams = ProjectParams.extend({ ticketId: z.uuid() });
 const QuestionParams = z.object({ questionId: QuestionId });
 
 /** Callers can't set derived fields; the domain computes them. */
-const CreateTicket = NewTicket.omit({ dorStatus: true, needsAttention: true }).extend({
+const CreateTicket = NewTicket.omit({
+  dorStatus: true,
+  needsAttention: true,
+  needsYouReason: true,
+}).extend({
   /** Skip Ideas: this also starts refine (ADR-0075). */
   upNext: z.boolean().default(false),
 });

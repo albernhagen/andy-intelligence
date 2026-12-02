@@ -296,9 +296,26 @@ describe("VerifyingChecks", () => {
     const t = await verifyingTicket();
     clock += VERIFYING_NEEDS_YOU_MS + 1000;
     expect(await checks.check(project.id, t.id)).toBe("flagged");
-    expect((await tracker.getTicket(project.id, t.id))?.needsAttention).toBe(true);
+    const flagged = await tracker.getTicket(project.id, t.id);
+    expect(flagged?.needsAttention).toBe(true);
+    // ADR-0189: moved in by hand, so the note says no verify task checks it.
+    expect(flagged?.needsYouReason).toMatchObject({
+      kind: "system",
+      cause: "verifying_moved_by_hand",
+    });
     const events = await tracker.listEvents(project.id, t.id);
-    expect(events.at(-1)).toMatchObject({ kind: "comment", actor: "system" });
+    expect(events.some((e) => e.kind === "comment" && e.actor === "system")).toBe(true);
+  });
+
+  it("GivenAMergeMovedItIntoVerifying_WhenStuckTwoHours_ThenTheNoteSaysCheckTheDeploy", async () => {
+    const t = await service.create(project.id, story, "andy");
+    await service.move(project.id, t.id, "ready_for_review", "andy", { force: true });
+    await service.move(project.id, t.id, "verifying", "system");
+    clock += VERIFYING_NEEDS_YOU_MS + 1000;
+    expect(await checks.check(project.id, t.id)).toBe("flagged");
+    const reason = (await tracker.getTicket(project.id, t.id))?.needsYouReason;
+    expect(reason).toMatchObject({ kind: "system", cause: "verifying_stuck" });
+    expect(reason?.kind === "system" && reason.note).toMatch(/check the deploy/);
   });
 
   it("GivenAFlaggedTicket_WhenCheckedAgain_ThenNothingChanges", async () => {

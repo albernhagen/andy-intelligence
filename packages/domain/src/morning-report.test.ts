@@ -255,7 +255,12 @@ describe("MorningReports", () => {
     expect(comment!.body).toContain("| merged | [#61]");
     expect(comment!.body).toContain("1 blocker");
     expect(comment!.actor).toBe("system");
-    expect(flag).toHaveBeenCalledWith("ai", epicId, "system");
+    expect(flag).toHaveBeenCalledWith(
+      "ai",
+      epicId,
+      "system",
+      expect.objectContaining({ cause: "night_report" }),
+    );
   });
 
   it("GivenTheReportWasPosted_WhenPostedAgain_ThenThereIsStillOneComment", async () => {
