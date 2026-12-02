@@ -1,6 +1,6 @@
 # Needs-you email — runbook (Andy)
 
-Turns on email for the Needs-you inbox (AI-77: Email notifications for the inbox, ADR-0060). Until every step is done the control plane sends nothing: it logs `email not configured` once at start, and Project settings shows "Email notifications (off: email is not configured)".
+Turns on email for the Needs-you inbox (AI-77: Email notifications for the inbox, ADR-0060). Until every step is done the control plane sends nothing: it logs `email not configured` once at start, and Project settings shows "Off: email is not configured" with a link to this runbook (AI-476).
 
 | Term             | Meaning                                                                                                                                                                                              |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
