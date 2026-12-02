@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { MilestoneStatus } from "@andy/contracts";
+import { useWaitingBreakdowns } from "@/components/EpicBreakdown";
 import { MILESTONE_STATUS } from "@/components/MilestoneControls";
 import { QueryError } from "@/components/Status";
 import {
@@ -155,7 +156,64 @@ export function EpicSummary({
       <CostChip cost={e.cost} />
       <RemainingChip estimate={e.estimate} />
       {e.state !== "done" && <CountChips counts={e.counts} />}
+      <DraftWaitingLink projectId={projectId} epicKey={e.key} />
     </>
+  );
+}
+
+/**
+ * AI-478: an epic whose drafted tickets wait for approval says so on its row, linking to its
+ * panel, where Approve is. Nothing when no draft waits.
+ */
+function DraftWaitingLink({ projectId, epicKey }: { projectId: string; epicKey: string }) {
+  const draft = useWaitingBreakdowns(projectId).shown.find((w) => w.epicKey === epicKey);
+  if (!draft) return null;
+  const n = draft.breakdown.proposal.tickets.length;
+  return (
+    <Link
+      to="/p/$projectId/t/$ticketRef"
+      params={{ projectId, ticketRef: epicKey }}
+      className="inline-flex min-h-11 items-center sm:min-h-0 focus-visible:outline-2 focus-visible:outline-ring"
+    >
+      <Badge variant="attention" className="tabular-nums">
+        {n} {n === 1 ? "ticket" : "tickets"} drafted: review and approve
+      </Badge>
+    </Link>
+  );
+}
+
+/**
+ * AI-478: on a milestone's roadmap row, without opening it, each of its epics (child epics too)
+ * whose drafted tickets wait for approval, linking to the epic's panel. Nothing when none waits.
+ */
+export function DraftsWaitingStep({
+  projectId,
+  epics,
+  className,
+}: {
+  projectId: string;
+  epics: Epic[];
+  className?: string;
+}) {
+  const keys = new Set(epics.flatMap((e) => [e.key, ...e.children.map((c) => c.key)]));
+  const drafts = useWaitingBreakdowns(projectId).shown.filter((w) => keys.has(w.epicKey));
+  if (drafts.length === 0) return null;
+  return (
+    <p data-next-step="approve_breakdown" className={cn("text-sm", className)}>
+      <span className="font-medium">Next step:</span> drafted tickets wait for your approval:{" "}
+      {drafts.map((w, i) => (
+        <span key={w.epicKey}>
+          {i > 0 && ", "}
+          <Link
+            to="/p/$projectId/t/$ticketRef"
+            params={{ projectId, ticketRef: w.epicKey }}
+            className="inline-flex min-h-11 items-center underline sm:min-h-0 focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            {w.epicKey}: {w.epicTitle}
+          </Link>
+        </span>
+      ))}
+    </p>
   );
 }
 

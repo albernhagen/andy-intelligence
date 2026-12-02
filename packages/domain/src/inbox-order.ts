@@ -29,11 +29,12 @@ export function inboxItems(data: NeedsYou, projectId?: string) {
 }
 
 /**
- * How many tickets wait on the viewer: in total (header, inbox heading) and per project (picker).
+ * What waits on the viewer: in total (header, sidebar, inbox heading) and per project (picker).
  * One inbox card = one ticket, however many questions it holds (AI-347); `stale` is the part of
- * `total` whose ticket is Done, listed last.
+ * `tickets` whose ticket is Done, listed last. `decisions` are the epic breakdowns and project
+ * plans waiting for approval, one each (AI-478): counted, so a waiting draft never shows as 0.
  */
-export function waitingCounts(data: NeedsYou) {
+export function waitingCounts(data: NeedsYou, decisions: readonly { projectId: string }[] = []) {
   const { questions, flagged } = inboxItems(data);
   const tickets = new Map(data.tickets.map((t) => [t.id, t]));
   // One entry per inbox card: the ticket a question is on, or the flagged ticket itself.
@@ -41,12 +42,20 @@ export function waitingCounts(data: NeedsYou) {
   for (const q of questions) cards.set(q.ticketId, q.projectId);
   for (const t of flagged) cards.set(t.id, t.projectId);
   const byProject = new Map<string, number>();
+  const add = (projectId: string) => byProject.set(projectId, (byProject.get(projectId) ?? 0) + 1);
   let stale = 0;
   for (const [ticketId, projectId] of cards) {
-    byProject.set(projectId, (byProject.get(projectId) ?? 0) + 1);
+    add(projectId);
     if (isStale(tickets.get(ticketId))) stale++;
   }
-  return { total: cards.size, stale, byProject };
+  for (const d of decisions) add(d.projectId);
+  return {
+    total: cards.size + decisions.length,
+    tickets: cards.size,
+    stale,
+    decisions: decisions.length,
+    byProject,
+  };
 }
 
 /**

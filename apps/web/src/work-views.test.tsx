@@ -110,7 +110,7 @@ describe("board work views", () => {
       expect(chip(/^Needs you · 2 tickets · 1 stale · 1 to pick a worker$/)).toBeTruthy(),
     );
     await waitFor(() =>
-      expect(screen.getByRole("link", { name: "Inbox 2 tickets waiting on you" })).toBeTruthy(),
+      expect(screen.getByRole("link", { name: "Inbox 2 waiting on you" })).toBeTruthy(),
     );
   });
 

@@ -259,6 +259,29 @@ describe("epic breakdowns in the inbox (AI-383)", () => {
     expect(within(section).getByText("2 tickets drafted, waiting for you")).toBeTruthy();
     expect(screen.queryByText("Nothing needs you.")).toBeNull();
   });
+
+  it("GivenOnlyAWaitingDraft_WhenAnyScreenShows_ThenTheHeaderAndInboxCountIt", async () => {
+    await withWaiting("/all/inbox");
+    await screen.findByRole("region", { name: "Epic breakdowns" }, PAGE_LOAD);
+    // AI-478: a waiting draft is one in every Needs-you number, so it never reads 0.
+    expect(screen.getByRole("heading", { name: /Needs you/ }).textContent).toBe("Needs you 1");
+    expect(
+      await screen.findByRole("link", { name: "Inbox 1 waiting on you" }, PAGE_LOAD),
+    ).toBeTruthy();
+  });
+});
+
+describe("waiting drafts on the roadmap (AI-478)", () => {
+  it("GivenAWaitingDraft_WhenTheRoadmapOpens_ThenItsMilestoneAndEpicRowsLinkToTheEpicToApprove", async () => {
+    const { h, epic } = await withWaiting("/p/ai/roadmap");
+    const step = await screen.findByText(/drafted tickets wait for your approval/, {}, PAGE_LOAD);
+    const link = within(step.closest("p")!).getByRole("link", { name: `${epic.key}: Backups` });
+    expect(link.getAttribute("href")).toBe(`/p/ai/t/${epic.key}`);
+
+    await h.user.click(screen.getByRole("button", { name: /M4: Epics/ }));
+    const chip = await screen.findByRole("link", { name: "2 tickets drafted: review and approve" });
+    expect(chip.getAttribute("href")).toBe(`/p/ai/t/${epic.key}`);
+  });
 });
 
 describe("draftBlocker (AI-383)", () => {

@@ -37,23 +37,17 @@ describe("app shell", () => {
   it("GivenItemsInTwoProjects_WhenAProjectScreenIsOpen_ThenTheSidebarCountsEachProject", async () => {
     const harness = await twoProjects("/p/ai");
     const main = await screen.findByRole("navigation", { name: "Main" });
-    expect(
-      await within(main).findByRole("link", { name: "Inbox 1 ticket waiting on you" }),
-    ).toBeTruthy();
+    expect(await within(main).findByRole("link", { name: "Inbox 1 waiting on you" })).toBeTruthy();
     const projects = screen.getByRole("navigation", { name: "Projects" });
     expect(
-      within(projects)
-        .getByRole("link", { name: "Ops 1 ticket waiting on you" })
-        .getAttribute("href"),
+      within(projects).getByRole("link", { name: "Ops 1 waiting on you" }).getAttribute("href"),
     ).toBe("/p/ops");
     expect(pathname(harness)).toBe("/p/ai");
   });
 
   it("GivenItemsInTwoProjects_WhenAllProjectsIsOpen_ThenTheInboxCountsAllOfThem", async () => {
     await twoProjects("/all/work");
-    expect(
-      await screen.findByRole("link", { name: "Inbox 2 tickets waiting on you" }),
-    ).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "Inbox 2 waiting on you" })).toBeTruthy();
   });
 
   it("GivenAllProjects_WhenTheInboxOpens_ThenItListsEveryProjectsQuestions", async () => {
@@ -76,7 +70,7 @@ describe("app shell", () => {
     await user.click(await screen.findByRole("button", { name: /All projects/ }));
     const menu = await screen.findByRole("menu");
     const ops = within(menu).getByRole("menuitem", { name: /Ops/ });
-    expect(within(ops).getByLabelText("1 ticket waiting on you")).toBeTruthy();
+    expect(within(ops).getByLabelText("1 waiting on you")).toBeTruthy();
     expect(within(menu).getByRole("menuitem", { name: /Add project/ })).toBeTruthy();
 
     await user.click(ops);

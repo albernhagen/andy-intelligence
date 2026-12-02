@@ -200,20 +200,25 @@ export async function listNeedsMe(deps: ToolDeps) {
       };
     }),
   );
-  const counts = waitingCounts(inbox);
+  const projectPlans = deps.plans ? await deps.plans.waiting() : [];
+  const epicBreakdowns = deps.breakdowns ? await deps.breakdowns.waiting() : [];
+  const counts = waitingCounts(inbox, [...projectPlans, ...epicBreakdowns]);
   return {
-    // The same numbers as the header and picker (AI-347).
+    // The same numbers as the header and picker (AI-347); `total` adds waiting drafts and plans
+    // (AI-478), as the header's number does.
     counts: {
-      tickets: counts.total,
+      total: counts.total,
+      tickets: counts.tickets,
       stale: counts.stale,
+      decisions: counts.decisions,
       byProject: Object.fromEntries(counts.byProject),
     },
     cards,
     questions: cards.flatMap((c) => c.questions),
     tickets: await withWorkers(deps, inbox.tickets),
-    projectPlans: deps.plans ? await deps.plans.waiting() : [],
+    projectPlans,
     // AI-383: epics' drafted tickets waiting for approve_epic_breakdown or reject_epic_breakdown.
-    epicBreakdowns: deps.breakdowns ? await deps.breakdowns.waiting() : [],
+    epicBreakdowns,
     // AI-218: the same list as the inbox's "Waiting for your merge".
     waitingMerges: deps.waitingMerges
       ? await deps.waitingMerges.read()

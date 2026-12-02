@@ -46,6 +46,23 @@ describe("needs you", () => {
     expect(counts.stale).toBe(1);
     expect(Object.fromEntries(counts.byProject)).toEqual({ ai: 3, ops: 1 });
   });
+
+  it("GivenWaitingDraftsAndPlans_WhenCounted_ThenEachCountsOnceInTheTotalAndItsProject", () => {
+    const counts = waitingCounts(data, [
+      { projectId: "medi" },
+      { projectId: "medi" },
+      { projectId: "ai" },
+    ]);
+    expect(counts.total).toBe(6);
+    expect(counts.tickets).toBe(3);
+    expect(counts.decisions).toBe(3);
+    expect(Object.fromEntries(counts.byProject)).toEqual({ ai: 3, ops: 1, medi: 2 });
+  });
+
+  it("GivenOnlyAWaitingDraft_WhenCounted_ThenTheTotalIsNotZero", () => {
+    const counts = waitingCounts({ questions: [], tickets: [] }, [{ projectId: "medi" }]);
+    expect(counts).toMatchObject({ total: 1, tickets: 0, decisions: 1 });
+  });
 });
 
 const full = (id: string, fields: Partial<Ticket>) =>

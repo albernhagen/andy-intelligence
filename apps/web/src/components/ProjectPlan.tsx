@@ -105,10 +105,14 @@ function StartPlanTask({ projectId }: { projectId: string }) {
   );
 }
 
-/** Plans waiting for Andy (every project's, or one project's), for the inbox and its count. */
+/**
+ * Plans waiting for Andy (every project's, or one project's), for the inbox and the shell's
+ * Needs-you counts; polled like the waiting breakdowns, so a new plan reaches the header (AI-478).
+ */
 export function useWaitingPlans(projectId?: string) {
   const api = useApi();
   const waiting = useQuery({
+    ...useLivePoll("slow"),
     queryKey: ["project-plans-waiting"],
     queryFn: async () => unwrap(await api.GET("/api/project-plans/waiting")),
   });
