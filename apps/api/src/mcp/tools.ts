@@ -75,6 +75,8 @@ export interface ToolDeps {
   digest?: DigestReader;
   /** Needs-you email (AI-77); null or absent: not configured. */
   notifyEmail?: EmailNotifications | null;
+  /** AI-479: email is off because the Resend key is malformed. */
+  emailKeyInvalid?: boolean;
   /** Clears a quota idle (AI-74); the app always passes it, unit tests may not. */
   quota?: QuotaClearer;
   /** The project brief's write (AI-107); the app always passes it, unit tests may not. */

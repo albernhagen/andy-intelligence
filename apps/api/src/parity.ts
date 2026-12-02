@@ -288,7 +288,7 @@ export const PARITY: readonly ParityEntry[] = [
     action: "Needs-you email: configured?, test send",
     routes: ["GET /api/notify/email", "POST /api/notify/email/test"],
     tools: ["set_email_notifications", "test_email"],
-    note: "Today's count and the cap are web only; MCP reports whether email is configured.",
+    note: "Today's count and the cap are web only; MCP reports whether email is configured and whether the key is invalid.",
   },
   {
     action: "Quota: read, clear idle",

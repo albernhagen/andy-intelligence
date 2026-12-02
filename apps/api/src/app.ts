@@ -207,6 +207,8 @@ export interface AppDeps {
    * capped. Absent: email is off and the settings page says so.
    */
   email?: Omit<EmailNotificationsDeps, "tracker">;
+  /** AI-479: `RESEND_API_KEY` is set but malformed, so email is off; the settings page says so. */
+  emailKeyInvalid?: boolean;
   /**
    * GitHub App (ADR-0041, ADR-0043): setup from the UI, webhook receiver, repo checks at
    * registration, repo tokens for CI. Off (routes absent) when not configured, e.g. local dev.

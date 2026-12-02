@@ -5,7 +5,10 @@ import { startFakeEmailServer, type FakeEmailServer } from "./notify-test-server
 describe("emailConfigFromEnv", () => {
   it("GivenNoKey_WhenRead_ThenNullAndEmailNotConfiguredIsLogged", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
-    expect(emailConfigFromEnv({ EMAIL_FROM: "a@x.test", EMAIL_TO: "b@x.test" })).toBeNull();
+    expect(emailConfigFromEnv({ EMAIL_FROM: "a@x.test", EMAIL_TO: "b@x.test" })).toEqual({
+      config: null,
+      problem: "not_configured",
+    });
     const line = JSON.parse(String(log.mock.calls[0]?.[0])) as {
       message: string;
       missing: string[];
@@ -15,10 +18,51 @@ describe("emailConfigFromEnv", () => {
     log.mockRestore();
   });
 
-  it("GivenKeyAndBothAddresses_WhenRead_ThenTheConfig", () => {
+  it("GivenKeyAndBothAddresses_WhenRead_ThenTheTrimmedConfig", () => {
     expect(
-      emailConfigFromEnv({ RESEND_API_KEY: " k ", EMAIL_FROM: "a@x.test", EMAIL_TO: "b@x.test" }),
-    ).toEqual({ apiKey: "k", from: "a@x.test", to: "b@x.test" });
+      emailConfigFromEnv({
+        RESEND_API_KEY: " re_abc_123\n",
+        EMAIL_FROM: "a@x.test",
+        EMAIL_TO: "b@x.test",
+      }),
+    ).toEqual({
+      config: { apiKey: "re_abc_123", from: "a@x.test", to: "b@x.test" },
+      problem: null,
+    });
+  });
+
+  // AI-479: the secret once held pasted shell text, and `new Resend()` crashed startup on it.
+  it.each([
+    [
+      "pasted command text",
+      "pbpaste | gcloud secrets versions add resend-api-key\npbcopy < /dev/null",
+    ],
+    ["an inner newline", "re_abc\nre_def"],
+    ["an inner space", "re_abc def"],
+    ["a tab", "re_abc\tdef"],
+    ["no re_ prefix", "sk_abc123"],
+    ["the prefix alone", "re_"],
+    ["a non-ASCII character", "re_abcé"],
+    ["a control character", "re_abc\u0007"],
+  ])("GivenAKeyWith %s_WhenRead_ThenEmailIsOffAndTheKeyIsNotLogged", (_, key) => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    expect(
+      emailConfigFromEnv({ RESEND_API_KEY: key, EMAIL_FROM: "a@x.test", EMAIL_TO: "b@x.test" }),
+    ).toEqual({ config: null, problem: "key_invalid" });
+    const raw = String(log.mock.calls[0]?.[0]);
+    expect((JSON.parse(raw) as { message: string }).message).toBe("email off: key invalid");
+    if (key.trim().length > 3) expect(raw).not.toContain(key.trim());
+    log.mockRestore();
+  });
+
+  it("GivenAValidKey_WhenTheNotifierIsBuilt_ThenItDoesNotThrow", () => {
+    const env = emailConfigFromEnv({
+      RESEND_API_KEY: "re_Ab1-_x.Y",
+      EMAIL_FROM: "a@x.test",
+      EMAIL_TO: "b@x.test",
+    });
+    expect(env.config).not.toBeNull();
+    expect(() => new ResendNotifier(env.config!)).not.toThrow();
   });
 });
 

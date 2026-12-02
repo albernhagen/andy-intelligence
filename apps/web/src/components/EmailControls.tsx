@@ -38,6 +38,8 @@ export function EmailNotificationsControl({ project }: { project: Project }) {
           status.data &&
           (configured ? (
             `${status.data.sentToday} of ${status.data.dailyCap} sent today.`
+          ) : status.data.keyInvalid ? (
+            <KeyInvalidNote />
           ) : (
             <NotConfiguredNote />
           ))
@@ -68,6 +70,26 @@ export function EmailNotificationsControl({ project }: { project: Project }) {
           onRetry={() => void status.refetch()}
         />
       )}
+    </>
+  );
+}
+
+/** The key is set but malformed (AI-479): what's wrong and the steps to fix it. */
+function KeyInvalidNote() {
+  return (
+    <>
+      Off: the Resend API key is invalid (it must start with re_ and hold no spaces or line breaks).
+      To fix: copy the key from Resend, replace the resend-api-key secret with only the key, then
+      redeploy control-plane:{" "}
+      <a
+        href={EMAIL_RUNBOOK}
+        target="_blank"
+        rel="noreferrer"
+        className="underline underline-offset-2"
+      >
+        email setup steps
+      </a>
+      .
     </>
   );
 }
