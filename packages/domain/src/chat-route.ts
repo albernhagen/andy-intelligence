@@ -83,15 +83,34 @@ export function chatModelFor(
   return CHAT_MODEL_BY_TIER[tier];
 }
 
-/** Prices for `claude-api` routes; every other provider is left to `fallback`. */
+/**
+ * A provisional price (copied from the model an alias moved from, AI-477) is reserved at this
+ * multiple until Andy confirms it, so a pricier successor can't slip past the spend caps.
+ */
+export const PROVISIONAL_PRICE_RESERVE_FACTOR = 2;
+
+/**
+ * Prices for `claude-api` routes; every other provider is left to `fallback`. A provisional
+ * catalog price is raised by PROVISIONAL_PRICE_RESERVE_FACTOR (fail safe, AI-477).
+ */
 export function withClaudeApiPrices(
   fallback: SpendPrices,
   catalog: () => Promise<ModelCatalog> = async () => DEFAULT_MODEL_CATALOG,
 ): SpendPrices {
   return async (route) => {
     if (route.provider !== "claude-api") return fallback(route);
-    const price = catalogPrice(await catalog(), route.model);
-    return price ? pricedModelOf(price) : null;
+    const current = await catalog();
+    const price = catalogPrice(current, route.model);
+    if (!price) return null;
+    const id = aliasModel(current, route.model) ?? route.model;
+    if (!current.models[id]?.provisional) return pricedModelOf(price);
+    const k = PROVISIONAL_PRICE_RESERVE_FACTOR;
+    return pricedModelOf({
+      inputUsdPerMTok: price.inputUsdPerMTok * k,
+      outputUsdPerMTok: price.outputUsdPerMTok * k,
+      cacheReadUsdPerMTok: price.cacheReadUsdPerMTok * k,
+      cacheWriteUsdPerMTok: price.cacheWriteUsdPerMTok * k,
+    });
   };
 }
 

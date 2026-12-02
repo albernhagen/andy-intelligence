@@ -56,19 +56,32 @@ export class ModelCatalogService {
     private readonly newId: () => string = () => configChangeId(),
   ) {}
 
+  /**
+   * The catalog in force. A store that can't be read gives the last good read (stale) when there
+   * is one, else the code's catalog: never a silent jump back to older aliases.
+   */
   async read(): Promise<CatalogRead> {
-    if (!this.store) return { catalog: DEFAULT_MODEL_CATALOG, source: "default", updatedAt: null };
     try {
-      const stored = await this.store.get();
-      if (!stored) return { catalog: DEFAULT_MODEL_CATALOG, source: "default", updatedAt: null };
-      const { updatedAt, ...catalog } = stored;
-      const read: CatalogRead = { catalog: mergeCatalog(catalog), source: "stored", updatedAt };
-      this.cached = { at: this.now().getTime(), read };
-      return read;
+      return await this.readStrict();
     } catch (err) {
-      log("ERROR", "model catalog unreadable; using the code's catalog", { error: String(err) });
-      return { catalog: DEFAULT_MODEL_CATALOG, source: "default", updatedAt: null };
+      log("ERROR", "model catalog unreadable; using the last read or the code's catalog", {
+        error: String(err),
+      });
+      return (
+        this.cached?.read ?? { catalog: DEFAULT_MODEL_CATALOG, source: "default", updatedAt: null }
+      );
     }
+  }
+
+  /** The stored catalog over the code's; throws when the store can't be read. */
+  private async readStrict(): Promise<CatalogRead> {
+    if (!this.store) return { catalog: DEFAULT_MODEL_CATALOG, source: "default", updatedAt: null };
+    const stored = await this.store.get();
+    if (!stored) return { catalog: DEFAULT_MODEL_CATALOG, source: "default", updatedAt: null };
+    const { updatedAt, ...catalog } = stored;
+    const read: CatalogRead = { catalog: mergeCatalog(catalog), source: "stored", updatedAt };
+    this.cached = { at: this.now().getTime(), read };
+    return read;
   }
 
   /** The catalog alone, reused for MODEL_CATALOG_CACHE_MS: for chat and run costs. */
@@ -81,12 +94,13 @@ export class ModelCatalogService {
   /**
    * Applies a provider's listed model ids (the weekly refresh): moves aliases, adds provisional
    * prices, stamps `checkedAt`, and logs one change per moved alias. A conflicting save (Andy
-   * confirmed a price meanwhile) is retried once on a fresh read.
+   * confirmed a price meanwhile) is retried once on a fresh read. An unreadable store throws:
+   * the refresh never writes over the stored catalog from a fallback read.
    */
   async refresh(listedIds: readonly string[]): Promise<AliasMove[]> {
     const store = this.requireStore();
     for (let attempt = 0; ; attempt += 1) {
-      const before = await this.read();
+      const before = await this.readStrict();
       const { catalog, moves } = refreshCatalog(before.catalog, listedIds, this.now());
       try {
         await store.put(catalog, before.updatedAt);
@@ -122,7 +136,7 @@ export class ModelCatalogService {
     requireCan(actor, "change_routing", null);
     const store = this.requireStore();
     const parsed = ModelPrice.parse(price);
-    const before = await this.read();
+    const before = await this.readStrict();
     if (before.updatedAt !== ifUpdatedAt) {
       throw new WorkTrackerError("conflict", "the model catalog changed since it was read");
     }

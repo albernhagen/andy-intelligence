@@ -26,9 +26,9 @@ C (Andy chose it, 2026-12-02).
 
 - **Data:** one document, `settings/modelCatalog` (port `ModelCatalogStore`): alias → model id, model id → price (`provisional`, `priceFrom`), `checkedAt`, `updatedAt` (optimistic concurrency). Read over the code's default catalog (`mergeCatalog`): code-known models are added, and an alias takes the newer of the stored and code versions.
 - **Refresh:** the weekly model scout call (Mondays 06:00 UTC) also runs each provider's adapter. Anthropic's lists `GET /v1/models` with the existing Claude API key. An alias moves only forward and only within its family (`claude-<family>-<major>[-<minor>]`; dated snapshots and other ids are ignored). A newly seen model copies the replaced model's price, marked provisional.
-- **Prices:** never guessed silently. A provisional price shows in the Inbox and on Settings → Models with a form; MCP `get_model_catalog` / `confirm_model_price` match. Successors have cost the same or less, so the copied price keeps spend caps safe.
+- **Prices:** never guessed silently. A provisional price shows in the Inbox and on Settings → Models with a form; MCP `get_model_catalog` / `confirm_model_price` match. The chat spend gate reserves and counts a provisional price at 2× (`PROVISIONAL_PRICE_RESERVE_FACTOR`), so a pricier successor can't slip past the spend caps; cost figures show the copied price.
 - **Pins:** only aliases move. A route naming a full id stays on it.
-- **Readers:** chat model choice, the chat spend gate and run costs read the catalog (cached one minute). An unreadable store falls back to the code's catalog.
+- **Readers:** chat model choice, the chat spend gate and run costs read the catalog (cached one minute). An unreadable store gives the last good read, else the code's catalog; the refresh and price confirms never write from a fallback read.
 - **Log:** each alias move (actor `scout`) and each price confirm is a global ConfigChange, entity `model-catalog`.
 
 ### Consequences

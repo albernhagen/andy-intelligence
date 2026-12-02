@@ -20,6 +20,8 @@ import {
 import {
   CHAT_STEPS,
   DEFAULT_MODEL_CATALOG,
+  catalogPrice,
+  pricedModelOf,
   DomainError,
   chatRouteFor,
   isSubscriptionChat,
@@ -273,7 +275,8 @@ export class ChatService {
       }
       const usage = result.usage ? chatRunUsage(result.usage, wallMs) : null;
       // The API list price for the same model: what the turn would have cost (AI-477 catalog).
-      const list = await this.prices({ ...route, provider: "claude-api" });
+      const listed = catalogPrice(await this.catalog(), route.model);
+      const list = listed ? pricedModelOf(listed) : null;
       const estimate = list && usage ? settleFor(list, usage) : null;
       const ended = await this.runs.update(
         run.id,

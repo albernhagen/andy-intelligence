@@ -5,7 +5,7 @@ import {
   type ModelCatalog,
 } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
-import { chatModelFor, withClaudeApiPrices } from "./chat-route";
+import { chatModelFor, PROVISIONAL_PRICE_RESERVE_FACTOR, withClaudeApiPrices } from "./chat-route";
 import { costRatesOf, estimateCostUsd } from "./cost";
 import {
   aliasModel,
@@ -152,6 +152,28 @@ describe("catalog readers", () => {
     expect(chatModelFor("strong", routing("claude-fable-5-2"), moved)).toBe("claude-fable-5-2");
   });
 
+  it("GivenAProvisionalPrice_ThenTheSpendGateReservesAtTheSafetyFactor_UntilConfirmed", async () => {
+    const prices = withClaudeApiPrices(
+      async () => null,
+      async () => moved,
+    );
+    const route = { harness: "direct", provider: "claude-api", model: "fable" } as const;
+    expect(await prices(route)).toMatchObject({
+      priceInPerMTokUsd: 8 * PROVISIONAL_PRICE_RESERVE_FACTOR,
+      priceOutPerMTokUsd: 40 * PROVISIONAL_PRICE_RESERVE_FACTOR,
+    });
+    const confirmed = confirmPrice(
+      moved,
+      "claude-fable-5-3",
+      moved.models["claude-fable-5-3"]!.price,
+    )!;
+    const after = withClaudeApiPrices(
+      async () => null,
+      async () => confirmed,
+    );
+    expect(await after(route)).toMatchObject({ priceInPerMTokUsd: 8 });
+  });
+
   it("GivenTheCatalog_ThenSpendPricesAndCostRatesFollowIt", async () => {
     const prices = withClaudeApiPrices(
       async () => null,
@@ -159,7 +181,10 @@ describe("catalog readers", () => {
     );
     expect(
       await prices({ harness: "direct", provider: "claude-api", model: "claude-fable-5-3" }),
-    ).toMatchObject({ priceInPerMTokUsd: 8, priceOutPerMTokUsd: 40 });
+    ).toMatchObject({
+      priceInPerMTokUsd: 8 * PROVISIONAL_PRICE_RESERVE_FACTOR,
+      priceOutPerMTokUsd: 40 * PROVISIONAL_PRICE_RESERVE_FACTOR,
+    });
     const usage = {
       inputTokens: 1_000_000,
       outputTokens: 0,
@@ -235,6 +260,26 @@ describe("ModelCatalogService", () => {
     await expect(
       svc.confirmPrice("claude-fable-5-3", price, updatedAt, "agent:run1"),
     ).rejects.toThrow();
+  });
+
+  it("GivenAStoreThatFailsAfterAGoodRead_ThenTheLastReadIsKept_AndRefreshThrowsWithoutWriting", async () => {
+    const { svc, store } = make();
+    await svc.refresh(["claude-fable-5-3"]);
+    const good = await svc.read();
+    const saved = await store.get();
+    store.get = async () => Promise.reject(new Error("unavailable"));
+    let puts = 0;
+    const put = store.put.bind(store);
+    store.put = async (...args) => {
+      puts += 1;
+      return put(...args);
+    };
+    expect((await svc.read()).catalog.aliases.fable).toBe("claude-fable-5-3");
+    expect((await svc.read()).updatedAt).toBe(good.updatedAt);
+    await expect(svc.refresh(["claude-fable-5-4"])).rejects.toThrow("unavailable");
+    expect(puts).toBe(0);
+    store.get = async () => saved;
+    expect((await svc.read()).catalog.aliases.fable).toBe("claude-fable-5-3");
   });
 
   it("GivenARead_ThenCatalogIsReusedForAMinute", async () => {
