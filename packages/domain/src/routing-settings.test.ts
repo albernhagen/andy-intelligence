@@ -7,7 +7,12 @@ import {
   type Route,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ROUTING_VIEW_MAX_PROJECTS, RoutingSettings, type RoutingFields } from "./routing-settings";
+import {
+  CONFIRM_REASON,
+  ROUTING_VIEW_MAX_PROJECTS,
+  RoutingSettings,
+  type RoutingFields,
+} from "./routing-settings";
 
 const OWNER = "user:uid-1" as const;
 const T0 = new Date("2026-11-21T10:00:00.000Z");
@@ -44,6 +49,45 @@ describe("RoutingSettings", () => {
       projectId: "web",
       config: null,
       effective: DEFAULT_ROUTING,
+    });
+  });
+
+  it("GivenAProjectOnTheDefaults_WhenConfirmed_ThenTheyAreSavedAsItsOwnAndLoggedOnce", async () => {
+    const { settings, store, changes } = await setup();
+
+    const saved = await settings.confirmProject("web", OWNER);
+
+    expect(saved).toMatchObject({ scope: "project", projectId: "web", ...fields() });
+    expect((await store.getProject("web"))?.updatedAt).toBe(saved.updatedAt);
+    // A later change to global no longer moves the project.
+    const global = fields();
+    global.steps.build = "cheap";
+    await settings.putGlobal(global, null, OWNER);
+    expect((await settings.project("web")).effective.steps.build).toBe(DEFAULT_ROUTING.steps.build);
+    // Confirming again saves and logs nothing.
+    expect(await settings.confirmProject("web", OWNER)).toEqual(saved);
+    const logged = await changes.listForProject("web");
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toMatchObject({ entity: "routing", reason: CONFIRM_REASON });
+  });
+
+  it("GivenProjectAI_WhenConfirmed_ThenItsOwnRoutingKeepsTheClaudeApiOn", async () => {
+    const { settings } = await setup();
+
+    const saved = await settings.confirmProject("ai", OWNER);
+
+    expect(saved.providers["claude-api"].enabled).toBe(true);
+  });
+
+  it("GivenAnAgent_WhenItConfirms_ThenRefusedAndNothingStored", async () => {
+    const { settings, store } = await setup();
+
+    await expect(settings.confirmProject("web", "agent:run-1")).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    expect(await store.getProject("web")).toBeNull();
+    await expect(settings.confirmProject("nope", OWNER)).rejects.toMatchObject({
+      code: "not_found",
     });
   });
 

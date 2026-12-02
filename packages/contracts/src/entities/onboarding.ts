@@ -16,6 +16,7 @@ export const OnboardingStepKey = z.enum([
   "reusable_workflows",
   "reviewer_token",
   "agent_environment",
+  "model_routing",
   "proving_refine",
   "builds_on",
 ]);
@@ -25,7 +26,8 @@ export type OnboardingStepKey = z.infer<typeof OnboardingStepKey>;
  * Steps Andy may mark done by hand: those done in GitHub or the terminal. A mark counts for a
  * step the app can't read (`hand`), after the live part of a `both` step, and for a live step
  * only while its read fails (`unknown`). The proving refine is read from the app's own tasks; a
- * mark counts there only when that read can't see far enough back. Builds on: never marked.
+ * mark counts there only when that read can't see far enough back. Builds on and Confirm model
+ * routing (AI-439: confirmed by saving the project's routing) are never marked.
  */
 export const MarkableStepKey = z.enum([
   "repo_app",

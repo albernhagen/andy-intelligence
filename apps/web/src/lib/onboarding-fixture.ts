@@ -89,6 +89,15 @@ const BASE: Record<OnboardingStepKey, Base> = {
     link: { label: "Open environments", url: gh("/settings/environments") },
     how: "both",
   },
+  model_routing: {
+    key: "model_routing",
+    label: "Confirm model routing",
+    instruction:
+      "Check which model each step uses, in two groups: chat in the web app (Claude API, paid per use) and background agent tasks (Actions or the local runner, on your subscription). Confirm it as shown, or change it in project settings → Routing. Either saves it as the project's own routing, so a later change to the global defaults doesn't move it.",
+    commands: [],
+    link: null,
+    how: "live",
+  },
   proving_refine: {
     key: "proving_refine",
     label: "Prove one refine",
@@ -114,6 +123,7 @@ const CHECKS: Partial<Record<OnboardingStepKey, string[]>> = {
   repo_settings: ["Ruleset protect-main active"],
   deploy_env: ["Deploy kind none"],
   agent_environment: ["Environment agent exists", "Deployment branches: main only"],
+  model_routing: ["The project has its own routing"],
   proving_refine: ["A refine task succeeded"],
   builds_on: ["Builds on"],
 };

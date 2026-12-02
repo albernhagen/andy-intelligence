@@ -721,6 +721,7 @@ export function createServices(raw: AppDeps): Services {
     },
     now,
     deps.deployments ?? null,
+    routing,
   );
   // AI-453: the roadmap says whether a milestone's interview can start, as the interview itself would.
   // AI-457: what unfinished tickets are likely to cost, from each project's cached board.

@@ -555,6 +555,18 @@ export function useSaveRouting(projectId: string | null) {
   );
 }
 
+/** Saves what a project runs on as its own routing (AI-439): the setup step and its settings. */
+export function useConfirmRouting(projectId: string) {
+  const api = useApi();
+  return useWrite(async () =>
+    unwrap(
+      await api.POST("/api/projects/{projectId}/routing/confirm", {
+        params: { path: { projectId } },
+      }),
+    ),
+  );
+}
+
 /** Global routing's changes, newest first (AI-275); a project's are in its settings log. */
 export function useRoutingChanges() {
   const api = useApi();

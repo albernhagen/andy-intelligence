@@ -21,6 +21,7 @@ import {
   onboarding,
   type OnboardingRepoFacts,
   type ProjectService,
+  type RoutingSettings,
   type SettingFact,
 } from "@andy/domain";
 import { signedIn, type AuthEnv } from "./auth";
@@ -319,17 +320,20 @@ export class OnboardingReader {
     private readonly now: () => Date = () => new Date(),
     /** Deployment records (AI-109): a succeeded one shows the deploy environments applied. */
     private readonly deployments: DeploymentStore | null = null,
+    /** Routing settings (AI-439): the project's own config shows its routing confirmed. */
+    private readonly routing: Pick<RoutingSettings, "project"> | null = null,
   ) {}
 
   async read(projectId: string, opts: { refresh?: boolean } = {}): Promise<Onboarding> {
     const project = await this.tracker.getProject(projectId);
     if (!project) throw notFound("project", projectId);
     const now = this.now();
-    const [repo, appInstallUrl, refine, deployed] = await Promise.all([
+    const [repo, appInstallUrl, refine, deployed, routing] = await Promise.all([
       this.repoFacts(project, now.getTime(), opts.refresh === true),
       this.appInstallUrl(),
       provingRefine(this.tracker, this.runs, projectId, now),
       this.hasDeployed(project),
+      this.routingConfirmed(projectId),
     ]);
     return onboarding({
       repoCount: project.repos.length,
@@ -340,6 +344,7 @@ export class OnboardingReader {
       deployKind: project.deployKind,
       deployed,
       marks: project.setupMarks,
+      routingConfirmed: routing,
       readAt: new Date(repo.at).toISOString(),
     });
   }
@@ -361,6 +366,22 @@ export class OnboardingReader {
         error: err instanceof Error ? err.message : String(err),
       });
       return false;
+    }
+  }
+
+  /**
+   * Whether the project has its own routing (AI-439): two store reads (its config and global's),
+   * never cached, so a confirm shows at once. A failed read is `unknown` for that one step, as the
+   * code-host reads are: it never fails the whole onboarding read.
+   */
+  private async routingConfirmed(projectId: string): Promise<SettingFact<boolean> | null> {
+    if (!this.routing) return null;
+    try {
+      return { kind: "read", value: (await this.routing.project(projectId)).config !== null };
+    } catch (err) {
+      const error = errorText(err);
+      log("WARNING", "onboarding routing read failed", { projectId, error });
+      return { kind: "unknown", error: `couldn't read the routing settings: ${error}` };
     }
   }
 

@@ -43,7 +43,7 @@ const plan: ProjectPlan = {
  * AI-381: the GitHub and terminal steps done, as the App reads them (baseline files, ruleset,
  * main-only environment) plus Andy's marks for the steps it can't read.
  */
-async function onboard(h: ReturnType<typeof renderApp>) {
+async function onboard(h: ReturnType<typeof renderApp>, routingConfirmed = true) {
   for (const path of [...BASELINE_FILES, "pnpm-lock.yaml", ".nvmrc"])
     h.codeHost.files.set(path, "x");
   const key = REPO.toLowerCase();
@@ -63,15 +63,39 @@ async function onboard(h: ReturnType<typeof renderApp>) {
   await h.tracker.updateProject("trl", {
     setupMarks: { reusable_workflows: mark, reviewer_token: mark, agent_environment: mark },
   });
+  if (routingConfirmed) await projectRouting(h, false);
+}
+
+/** AI-439: the project's own routing, as Confirm model routing saves it; the Claude API on or off. */
+async function projectRouting(h: ReturnType<typeof renderApp>, claudeApi: boolean) {
+  const stored = await h.routing.getProject("trl");
+  await h.routing.put(
+    {
+      ...DEFAULT_ROUTING,
+      scope: "project",
+      projectId: "trl",
+      providers: {
+        ...DEFAULT_ROUTING.providers,
+        "claude-api": { ...DEFAULT_ROUTING.providers["claude-api"], enabled: claudeApi },
+      },
+    },
+    stored?.updatedAt ?? null,
+  );
 }
 
 async function project(
   path: string,
-  opts: { brief?: boolean; plan?: ProjectPlan; chatModel?: InMemoryChatModel } = {},
+  opts: {
+    brief?: boolean;
+    plan?: ProjectPlan;
+    chatModel?: InMemoryChatModel;
+    /** False: the project still runs on the global defaults (AI-439). */
+    routingConfirmed?: boolean;
+  } = {},
 ) {
   const h = renderApp(path, { githubConnected: true, chatModel: opts.chatModel });
   await h.tracker.createProject({ name: "Trail log", key: "TRL", repos: [REPO] });
-  await onboard(h);
+  await onboard(h, opts.routingConfirmed);
   if (opts.brief) h.codeHost.files.set(BRIEF_PATH, "# Project brief");
   if (opts.plan) await h.tracker.updateProject("trl", { projectPlan: opts.plan });
   await h.queryClient.invalidateQueries();
@@ -112,7 +136,7 @@ describe("setup path", () => {
     // AI-381: the repo and App steps came before Add project; the baseline PR is next.
     expect(await screen.findByRole("heading", { name: "Finish the baseline PR" })).toBeTruthy();
     expect(h.router.state.location.pathname).toBe("/p/trl/setup");
-    expect(screen.getAllByText("Step 2 of 12", { exact: false }).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Step 2 of 13", { exact: false }).length).toBeGreaterThan(0);
   });
 
   it("GivenTheBriefForm_WhenAndySubmitsIt_ThenTheProposedBriefIsWhatSubmitBriefStores", async () => {
@@ -208,6 +232,30 @@ describe("setup path", () => {
     expect(link.getAttribute("rel")).toBe("noopener noreferrer nofollow");
   });
 
+  it("GivenAProjectOnTheGlobalDefaults_WhenAndyConfirmsItsRouting_ThenItIsSavedAndTheBriefStepIsNext", async () => {
+    const h = await project("/p/trl/setup", { routingConfirmed: false });
+
+    const card = within(await screen.findByRole("region", { name: "Confirm model routing" }));
+    expect(card.getByText("Step 8 of 13", { exact: false })).toBeTruthy();
+    // Both groups, each step with the tier and first route it runs on.
+    const chat = within(await card.findByRole("group", { name: "Chat in the web app" }));
+    expect(chat.getByText("Brief chat")).toBeTruthy();
+    expect(chat.getByText(/chat is off until one is/)).toBeTruthy();
+    const background = within(card.getByRole("group", { name: "Background steps" }));
+    expect(background.getByText("Build").parentElement?.textContent).toContain("By ticket size");
+    expect(card.getByRole("link", { name: "Change the routing" }).getAttribute("href")).toBe(
+      "/p/trl/settings#routing",
+    );
+    expect(await h.routing.getProject("trl")).toBeNull();
+
+    await h.user.click(card.getByRole("button", { name: /Confirm this routing/ }));
+
+    await waitFor(async () => expect(await h.routing.getProject("trl")).not.toBeNull());
+    // The step ticks itself off and the brief step, the first to use the routing, opens.
+    expect(await screen.findByRole("button", { name: "Skip, fill in by hand" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Confirm model routing" })).toBeNull();
+  });
+
   it("GivenAPageWithAnUnansweredQuestion_WhenShown_ThenNextIsDisabled", async () => {
     await skipNotes(await project("/p/trl/setup"));
     expect(await screen.findByText("What are you building, and for whom?")).toBeTruthy();
@@ -230,7 +278,7 @@ describe("setup path", () => {
   it("GivenANewProjectWithNoTickets_WhenItsBoardOpens_ThenTheNextStepShowsWithOneButtonThatOpensIt", async () => {
     const h = await project("/p/trl");
     const bar = await screen.findByRole("region", { name: "What's next" });
-    expect(within(bar).getByText(/Setup step 8 of 12: Write the brief/)).toBeTruthy();
+    expect(within(bar).getByText(/Setup step 9 of 13: Write the brief/)).toBeTruthy();
     expect(within(bar).getByText(/5 steps left/)).toBeTruthy();
     const buttons = within(bar).getAllByRole("link");
     expect(buttons.map((b) => b.textContent)).toEqual(["Open setup"]);
@@ -416,16 +464,7 @@ describe("setup path", () => {
     };
 
     async function chatOn(h: Awaited<ReturnType<typeof project>>) {
-      await h.routing.put(
-        {
-          ...DEFAULT_ROUTING,
-          providers: {
-            ...DEFAULT_ROUTING.providers,
-            "claude-api": { ...DEFAULT_ROUTING.providers["claude-api"], enabled: true },
-          },
-        },
-        null,
-      );
+      await projectRouting(h, true);
       await h.queryClient.invalidateQueries();
     }
 
@@ -505,16 +544,7 @@ describe("setup path", () => {
     });
 
     async function chatOn(h: Awaited<ReturnType<typeof project>>) {
-      await h.routing.put(
-        {
-          ...DEFAULT_ROUTING,
-          providers: {
-            ...DEFAULT_ROUTING.providers,
-            "claude-api": { ...DEFAULT_ROUTING.providers["claude-api"], enabled: true },
-          },
-        },
-        null,
-      );
+      await projectRouting(h, true);
       await h.queryClient.invalidateQueries();
     }
 

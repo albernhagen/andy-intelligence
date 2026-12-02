@@ -159,6 +159,7 @@ describe("next actions over API and MCP (AI-445)", () => {
     "reusable_workflows",
     "reviewer_token",
     "agent_environment",
+    "model_routing",
     "proving_refine",
     "builds_on",
   ].map((key) => ({ key, label: key, status: key === "builds_on" ? "not_yet" : "done" }));

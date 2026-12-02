@@ -12,6 +12,7 @@ const onboarding = (left: string[] = []) =>
       "reusable_workflows",
       "reviewer_token",
       "agent_environment",
+      "model_routing",
       "proving_refine",
       "builds_on",
     ].map((key) => ({
@@ -42,7 +43,7 @@ describe("nextActions (AI-445)", () => {
     expect(nextActions({ ...quiet, setup })).toEqual([
       {
         kind: "setup",
-        title: "Setup step 11 of 12: Label proving_refine",
+        title: "Setup step 12 of 13: Label proving_refine",
         detail: "2 steps left",
         href: "/p/web/setup",
         linkLabel: "Open setup",

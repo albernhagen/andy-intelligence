@@ -19,6 +19,7 @@ const ONBOARDING_KEYS: OnboardingStepKey[] = [
   "reusable_workflows",
   "reviewer_token",
   "agent_environment",
+  "model_routing",
   "proving_refine",
   "builds_on",
 ];
@@ -48,13 +49,14 @@ describe("setup steps", () => {
       "reusable_workflows",
       "reviewer_token",
       "agent_environment",
+      "model_routing",
       "brief",
       "plan",
       "approve",
       "proving_refine",
       "builds_on",
     ]);
-    expect(STEP_COUNT).toBe(12);
+    expect(STEP_COUNT).toBe(13);
   });
 
   it("GivenANewProjectWithoutTheBaseline_WhenRead_ThenTheBaselineStepIsNext", () => {

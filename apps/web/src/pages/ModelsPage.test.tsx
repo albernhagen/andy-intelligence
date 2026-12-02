@@ -1,3 +1,4 @@
+import { CHAT_STEPS } from "@andy/domain";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { HarnessKey, ProviderKey, RunStep, TierKey } from "@andy/contracts";
@@ -52,7 +53,16 @@ describe("Models settings page", () => {
       const card = within(form).getByRole("region", { name: `Tier ${TIER_LABELS[key].name}` });
       expect(within(card).getByText(TIER_LABELS[key].description)).toBeTruthy();
     }
-    await h.user.click(within(form).getByRole("button", { name: /more steps/ }));
+    // AI-439: steps in two groups, each saying where it runs and what pays for it.
+    const chat = within(within(form).getByRole("group", { name: "Chat in the web app" }));
+    expect(chat.getByText(/else the Claude API, paid per use/)).toBeTruthy();
+    expect(chat.getAllByRole("listitem").map((li) => li.getAttribute("aria-label"))).toEqual(
+      CHAT_STEPS.map((step) => STEP_LABELS[step].name),
+    );
+    const background = within(within(form).getByRole("group", { name: "Background steps" }));
+    expect(background.getByText(/On your subscription by default/)).toBeTruthy();
+    expect(background.queryByRole("listitem", { name: "Brief chat" })).toBeNull();
+    await h.user.click(background.getByRole("button", { name: /more steps/ }));
     for (const step of RunStep.options) {
       const row = within(form).getByRole("listitem", { name: STEP_LABELS[step].name });
       expect(within(row).getByText(STEP_LABELS[step].description)).toBeTruthy();
