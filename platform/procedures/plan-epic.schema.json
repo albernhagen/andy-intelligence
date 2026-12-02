@@ -6,12 +6,12 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 4000,
-      "description": "Markdown, at most 200 words: how the tickets cover the epic Done-when, the order to build them in, Open (gaps and the default you used), and anything you left out and why (procedure plan-epic.md)."
+      "description": "Markdown, at most 200 words: how the tickets cover the epic Done-when, the order to build them in, Open (gaps and the default you used), anything you left out and why, and Split (further epics to create, each with a one-line outcome) when the epic is too big for one draft (procedure plan-epic.md)."
     },
     "tickets": {
       "type": "array",
       "minItems": 1,
-      "maxItems": 12,
+      "maxItems": 30,
       "description": "The child tickets of the epic, in build order. Each becomes a ticket in Ideas only after Andy approves.",
       "items": {
         "type": "object",
@@ -60,9 +60,9 @@
           },
           "blockedBy": {
             "type": "array",
-            "maxItems": 11,
+            "maxItems": 29,
             "description": "0-based indexes of other tickets in this list it cannot start before. No self, no cycle.",
-            "items": { "type": "integer", "minimum": 0, "maximum": 11 }
+            "items": { "type": "integer", "minimum": 0, "maximum": 29 }
           }
         },
         "required": [
