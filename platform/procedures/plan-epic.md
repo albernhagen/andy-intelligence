@@ -18,7 +18,7 @@ Procedure for epic breakdowns (AI-383: Break an approved milestone's epic into t
 
 1. **Build order.** List the tickets in the order they should be built. The first is the thinnest slice that works end to end.
 2. **Each ticket is usable or verifiable on its own**: when it merges, something works that didn't before, and a reviewer can check it.
-3. **Thirty at most; split an epic that is too big.** If the epic needs more than 30 tickets, or holds more than one outcome a user would see separately, draft only the first outcome's tickets. In `summary`, under **Split**, name each further epic to create: a title and a one-line outcome, in build order. Andy creates those epics and breaks each down on its own.
+3. **Thirty at most; split an epic that is too big.** If the epic needs more than 30 tickets, or holds more than one outcome a user would see separately, draft only the first outcome's tickets. In `summary`, under **Split**, name each further epic to create: a title and a one-line outcome, in build order. Andy creates those epics and breaks each down on its own. Keep each ticket short (body at most 120 words, at most 5 acceptance criteria) so a full draft fits in one reply; a draft that is cut off fails the run.
 4. **Title**: what changes, in plain words (at most 200 characters).
 5. **Type**: `feature` for a change a user sees, `chore` for internal work, `bug` for a fix, `spike` for a time-boxed question. Never `epic`.
 6. **Size**: `S` is under a day, `M` is one to two days, `L` is up to a week. Prefer S and M. Write a one-line `sizeReason`.
