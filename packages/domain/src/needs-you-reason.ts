@@ -155,7 +155,8 @@ const MOVES_TO_DONE: ReadonlySet<NeedsYouCause> = new Set([
 
 /**
  * The advice for a flagged ticket; null when it isn't flagged or nothing explains it. A flagged
- * ticket in Verifying with no stored reason (flagged before ADR-0189) reads as `verifying_stuck`.
+ * ticket in Verifying with no stored reason (flagged by hand, or before ADR-0189) gets the
+ * Verifying next step and Move to Done, without claiming how long it has waited.
  */
 export function needsYouAdvice(
   ticket: Pick<Ticket, "needsAttention" | "needsYouReason"> & Partial<Pick<Ticket, "stage">>,
@@ -163,9 +164,11 @@ export function needsYouAdvice(
   if (!ticket.needsAttention) return null;
   const r = ticket.needsYouReason;
   if (!r) {
-    return ticket.stage === "verifying"
-      ? systemAdvice({ kind: "system", cause: "verifying_stuck", note: "", at: "" })
-      : null;
+    if (ticket.stage !== "verifying") return null;
+    return {
+      ...systemAdvice({ kind: "system", cause: "verifying_stuck", note: "", at: "" }),
+      headline: "Flagged for you while in Verifying",
+    };
   }
   if (r.kind === "system") return systemAdvice(r);
   return {

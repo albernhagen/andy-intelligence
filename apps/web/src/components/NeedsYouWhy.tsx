@@ -58,7 +58,11 @@ export function NeedsYouWhy({ ticket }: { ticket: Ticket }) {
             variant="outline"
             disabled={move.isPending}
             onClick={() =>
-              move.mutate({ to: "done", force: false, reason: "Checked live by hand" })
+              move.mutate({
+                to: "done",
+                force: false,
+                reason: "Moved to Done from the Needs-you box",
+              })
             }
           >
             Move to Done

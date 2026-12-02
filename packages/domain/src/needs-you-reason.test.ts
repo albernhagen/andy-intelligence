@@ -84,7 +84,12 @@ describe("needsYouAdvice", () => {
       needsYouReason: null,
       stage: "verifying",
     })!;
-    expect(advice).toMatchObject({ cause: "verifying_stuck", move: "done", reason: "" });
+    // Flagged by hand or before ADR-0189: no claim about how long it has waited.
+    expect(advice).toMatchObject({
+      headline: "Flagged for you while in Verifying",
+      move: "done",
+      reason: "",
+    });
     expect(advice.nextStep).toMatch(/move the ticket to Done/);
   });
 
