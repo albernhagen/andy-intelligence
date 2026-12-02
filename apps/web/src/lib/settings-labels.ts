@@ -196,7 +196,7 @@ export const STEP_GROUP_LABELS: Record<StepGroup, RoutingLabel> = {
   chat: {
     name: "Chat in the web app",
     description:
-      "A turn you wait on: one model call, on your Claude subscription when its chat switch is on, else the Claude API, paid per use and held by the spend caps.",
+      "A turn you wait on: one model call, on your Claude subscription when its chat switch is on, else the Claude API, paid per use and held by the spend caps. The model is the tier's first Claude route.",
   },
   background: {
     name: "Background steps",
@@ -236,6 +236,14 @@ export const HARNESS_LABELS: Record<HarnessKey, RoutingLabel> = {
   opencode: { name: "OpenCode", description: "An open coding agent for any provider's models" },
   direct: { name: "Direct call", description: "One model call, no agent; for summaries" },
 };
+
+/** Claude Code's model aliases, offered as quick picks on a Claude route (AI-471). */
+export const CLAUDE_MODEL_PICKS: readonly { model: string; description: string }[] = [
+  { model: "opus", description: "Opus 5.5: the default for hard work" },
+  { model: "sonnet", description: "Sonnet 5.5: fast, everyday work" },
+  { model: "haiku", description: "Haiku 5.5: the cheapest" },
+  { model: "fable", description: "Fable 5.2: the most capable, about twice Opus's price" },
+];
 
 /** A model id as a name: "opus" reads "Opus", "gemini-2.5-flash" reads "Gemini 2.5 flash". */
 export const modelName = (model: string) =>

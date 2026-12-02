@@ -16,7 +16,7 @@ import { quotaFreshness } from "./quota";
  * an estimate is what the run would have cost at API prices, not money spent.
  */
 
-export const COST_RATES_AS_OF = "2026-10-06";
+export const COST_RATES_AS_OF = "2026-12-02";
 
 interface Rate {
   inputUsdPerMTok: number;
@@ -35,7 +35,7 @@ const OPUS: Rate = {
 const SONNET: Rate = {
   inputUsdPerMTok: 2,
   outputUsdPerMTok: 10,
-  cacheReadUsdPerMTok: 0.2,
+  cacheReadUsdPerMTok: 0.1,
   cacheWriteUsdPerMTok: 2.5,
 };
 const HAIKU: Rate = {
@@ -44,7 +44,14 @@ const HAIKU: Rate = {
   cacheReadUsdPerMTok: 0.01,
   cacheWriteUsdPerMTok: 0.125,
 };
+/** Fable 5.2, what the `fable` alias runs (AI-471). */
 const FABLE: Rate = {
+  inputUsdPerMTok: 8,
+  outputUsdPerMTok: 40,
+  cacheReadUsdPerMTok: 0.2,
+  cacheWriteUsdPerMTok: 10,
+};
+const FABLE_5_1: Rate = {
   inputUsdPerMTok: 10,
   outputUsdPerMTok: 50,
   cacheReadUsdPerMTok: 0.25,
@@ -60,7 +67,8 @@ export const COST_RATES: Readonly<Record<string, Rate>> = {
   haiku: HAIKU,
   "claude-haiku-5-5": HAIKU,
   fable: FABLE,
-  "claude-fable-5-1": FABLE,
+  "claude-fable-5-2": FABLE,
+  "claude-fable-5-1": FABLE_5_1,
 };
 
 const USD_DECIMALS = 1_000_000;

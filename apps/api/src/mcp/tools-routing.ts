@@ -78,7 +78,7 @@ export function registerRoutingTools(
   server.registerTool(
     "set_tier_routes",
     {
-      description: `Replaces one tier's routes, first choice first (at most ${ROUTING_LIMITS.routesPerTier}), as Andy (owner only). Global without a project; with one, the project's own routing (started from global's defaults when it has none), which replaces global's for it. Refused with the reason when a route can't run (claude-code needs claude-sub and a Claude model; jules needs google-sub; opencode and direct need openrouter). Logged as a settings change.`,
+      description: `Replaces one tier's routes, first choice first (at most ${ROUTING_LIMITS.routesPerTier}), as Andy (owner only). Global without a project; with one, the project's own routing (started from global's defaults when it has none), which replaces global's for it. Refused with the reason when a route can't run (claude-code needs claude-sub or claude-api and a Claude model: opus, sonnet, haiku, fable or a claude-… id; jules needs google-sub; opencode and direct need openrouter). Chat steps on the tier use its first Claude route's model (fable runs Fable 5.2). Logged as a settings change.`,
       inputSchema: {
         project: ProjectKey.optional(),
         tier: TierKey,
