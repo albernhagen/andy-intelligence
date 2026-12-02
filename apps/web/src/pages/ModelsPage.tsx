@@ -3,6 +3,7 @@ import { useBlocker } from "@tanstack/react-router";
 import { LayerOrderHint } from "@/components/RouteLayers";
 import { RoutingChanges } from "@/components/routing/RoutingChanges";
 import { RoutingEditor } from "@/components/routing/RoutingEditor";
+import { ModelCatalogSection } from "@/components/models/ModelCatalog";
 import { GlobalSpendCaps } from "@/components/spend/GlobalSpendCaps";
 import { Loading, QueryError } from "@/components/Status";
 import { useRouting } from "@/lib/queries";
@@ -13,8 +14,8 @@ import { SettingsTabs } from "@/components/SettingsTabs";
  * defaults. Since AI-435 (ADR-0175) each project sets its own routing in its settings (Routing);
  * global is only what a project uses until it saves its own, never a ceiling. Four tier cards say
  * what each tier is for and which route runs now; steps pick a tier; providers are switches with
- * plain names. Every change collects in one save bar. Below: the change log and the global spend
- * caps, which still cap every project.
+ * plain names. Every change collects in one save bar. Below: the change log, the model versions
+ * the weekly refresh keeps current (AI-477), and the global spend caps, which cap every project.
  */
 export function ModelsPage() {
   const routing = useRouting();
@@ -62,6 +63,7 @@ export function ModelsPage() {
           {/* A revert starts the editor again from the reverted routing. With unsaved changes it
               doesn't: the editor keeps them and offers Reload, as for any change made elsewhere. */}
           <RoutingChanges onReverted={() => dirty === 0 && setReverts((n) => n + 1)} />
+          <ModelCatalogSection />
           <GlobalSpendCaps />
         </>
       )}

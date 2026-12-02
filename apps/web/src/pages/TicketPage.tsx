@@ -1,4 +1,5 @@
 import { RefineChat, refineChatApplies } from "@/components/RefineChat";
+import { TicketKey } from "@/components/TicketKey";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useBlocker, useNavigate, useParams } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -62,12 +63,13 @@ import {
 } from "@/lib/queries";
 import { TYPE_LABELS } from "@/lib/tickets";
 import { showsError } from "@/lib/live";
+import { TOAST_VIEWPORT_ATTR } from "@/lib/toast-viewport";
 
 /**
  * The ticket panel (ADR-0059: UX foundation, row "Story panel"): the ticket over the board,
  * rendered in the board route's `<Outlet />`. A status line, then one document (title,
  * description, checklist, scope) beside a rail of facts, then questions and one activity
- * timeline. Every field edits in place. Esc or Close goes back to the board.
+ * timeline. Every field edits in place. Esc, Close or a click outside goes back to the board.
  *
  * Below 900 px the panel fills the screen under the header (AI-175: M7.5: Phone ticket detail):
  * on a phone the status line may wrap instead of truncating and Close is a 44 px target.
@@ -101,6 +103,7 @@ export function TicketPage() {
     [navigate, projectId],
   );
   useEscapeToClose(close);
+  useOutsideClickToClose(panel, close);
   const drafts = useConfirmLeavingDrafts();
   // Keyboard first: the panel takes focus when it opens or shows another ticket.
   useEffect(() => panel.current?.focus({ preventScroll: true }), [ticketRef]);
@@ -202,6 +205,48 @@ function useEscapeToClose(close: () => void) {
   }, [close]);
 }
 
+/** What a click outside the panel leaves alone: it does its own thing (another card, a link). */
+const OWN_ACTION = `a, button, input, textarea, select, label, summary, [role=button], [role=link], [role=option], [role=menuitem], [contenteditable=true], [${TOAST_VIEWPORT_ATTR}]`;
+/** Layers above the panel (menus, selects, dialogs): an outside click closes them, not the panel. */
+const LAYER =
+  "[role=dialog], [role=alertdialog], [role=menu], [role=listbox], [data-radix-popper-content-wrapper]";
+
+/**
+ * A click outside the panel on empty space closes it, as Esc does (AI-474). Links, buttons and
+ * fields outside keep their own action (another card opens that ticket), and while a menu or
+ * dialog is open the click only dismisses that. Press and release must both land outside, so a
+ * text selection dragged out of the panel doesn't close it.
+ */
+function useOutsideClickToClose(panel: React.RefObject<HTMLElement | null>, close: () => void) {
+  useEffect(() => {
+    let pressedOutside = false;
+    const outside = (e: Event) => {
+      const target = e.target instanceof Element ? e.target : null;
+      const el = panel.current;
+      if (!target || !el || !target.isConnected || el.contains(target)) return false;
+      return !target.closest(OWN_ACTION) && !target.closest(LAYER);
+    };
+    function onPointerDown(e: PointerEvent) {
+      // A hover tooltip isn't a layer to dismiss.
+      const layerOpen = [...document.querySelectorAll(LAYER)].some(
+        (l) => l !== panel.current && !l.querySelector("[role=tooltip]"),
+      );
+      pressedOutside = e.button === 0 && !layerOpen && outside(e);
+    }
+    function onClick(e: MouseEvent) {
+      const shouldClose = pressedOutside && !e.defaultPrevented && outside(e);
+      pressedOutside = false;
+      if (shouldClose) close();
+    }
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("click", onClick);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("click", onClick);
+    };
+  }, [panel, close]);
+}
+
 type TicketPath = { projectId: string; ticketId: string };
 const pathOf = (t: Ticket): TicketPath => ({ projectId: t.projectId, ticketId: t.id });
 
@@ -272,7 +317,7 @@ function Story({ ticket: t }: { ticket: Ticket }) {
             // The key above the title in mono (mockup); the heading still reads "AI-1: …".
             <h2 className="text-lg font-semibold">
               <span className="block font-mono text-xs font-normal text-muted-foreground">
-                {t.key}
+                <TicketKey projectId={t.projectId} ticketKey={t.key} />
                 <span className="sr-only">:</span>
               </span>{" "}
               {button}
@@ -630,13 +675,13 @@ function BlockedBy({ ticket: t, tickets }: { ticket: Ticket; tickets: Ticket[] }
             return (
               <li key={ref} className="flex items-center justify-between gap-1">
                 {b ? (
-                  <Link
-                    to="/p/$projectId/t/$ticketRef"
-                    params={{ projectId: b.projectId, ticketRef: b.key }}
+                  <TicketKey
+                    projectId={b.projectId}
+                    ticketKey={b.key}
+                    title={b.title}
+                    keyClassName="tabular-nums"
                     className="truncate underline"
-                  >
-                    {b.key}: {b.title}
-                  </Link>
+                  />
                 ) : elsewhere ? (
                   <Link
                     to="/p/$projectId/t/$ticketRef"

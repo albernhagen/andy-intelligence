@@ -315,6 +315,16 @@ export const PARITY: readonly ParityEntry[] = [
     ],
   },
   {
+    action: "Model catalog: read (aliases, prices, prices to confirm), confirm a price, history",
+    routes: [
+      "GET /api/models/catalog",
+      "PUT /api/models/catalog/:modelId/price",
+      "GET /api/models/catalog/changes",
+    ],
+    tools: ["get_model_catalog", "confirm_model_price"],
+    note: "The change log is web only; MCP get_model_catalog shows the catalog as it stands.",
+  },
+  {
     action: "Routing: read, edit (global, project), confirm a project's, history, revert",
     routes: [
       "GET /api/routing",

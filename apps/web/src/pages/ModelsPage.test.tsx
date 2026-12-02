@@ -240,6 +240,31 @@ describe("Models settings page", () => {
     expect(within(tier("Fast")).queryByText(/Refused/)).toBeNull();
   });
 
+  it("GivenAClaudeRoute_WhenTheFablePickIsClickedAndSaved_ThenTheTierStoresFable", async () => {
+    const { h } = await modelsPage();
+    const sheet = await addRoute(h, "Frontier");
+    const picks = within(sheet).getByRole("group", { name: "Frontier route 2 Claude models" });
+    expect(
+      within(picks)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["Opus", "Sonnet", "Haiku", "Fable"]);
+    await h.user.click(within(picks).getByRole("button", { name: "Fable" }));
+    expect(within(picks).getByRole("button", { name: "Fable" }).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    expect(within(sheet).getByText(/Fable 5\.2: the most capable/)).toBeTruthy();
+    await h.user.click(within(sheet).getByRole("button", { name: "Done" }));
+
+    await h.user.click(within(bar()!).getByRole("button", { name: /^Save/ }));
+    await waitFor(async () =>
+      expect((await h.routing.getGlobal()).tiers.frontier.map((r) => r.model)).toEqual([
+        "opus",
+        "fable",
+      ]),
+    );
+  });
+
   it("GivenTwoRoutes_WhenReorderedAndSaved_ThenAReloadShowsTheNewOrder", async () => {
     const { h, form } = await modelsPage();
     const sheet = await addRoute(h, "Cheap");

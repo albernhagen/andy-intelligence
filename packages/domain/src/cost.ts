@@ -1,6 +1,9 @@
 import {
   ACTIVE_RUN_STATUSES,
+  CatalogAlias,
   type BillingType,
+  type ModelCatalog,
+  type ModelPrice,
   type CostTotals,
   type QuotaDelta,
   type QuotaReading,
@@ -8,6 +11,7 @@ import {
   type RunUsage,
   type TicketCost,
 } from "@andy/contracts";
+import { catalogPrice, DEFAULT_MODEL_CATALOG } from "./model-catalog";
 import { PROVIDER_BILLING } from "./provider-billing";
 import { quotaFreshness } from "./quota";
 
@@ -16,60 +20,37 @@ import { quotaFreshness } from "./quota";
  * an estimate is what the run would have cost at API prices, not money spent.
  */
 
-export const COST_RATES_AS_OF = "2026-10-06";
+export const COST_RATES_AS_OF = "2026-12-02";
 
-interface Rate {
-  inputUsdPerMTok: number;
-  outputUsdPerMTok: number;
-  cacheReadUsdPerMTok: number;
-  /** The 5-minute cache write price: 1.25 × input. */
-  cacheWriteUsdPerMTok: number;
+type Rate = ModelPrice;
+
+/**
+ * API list prices in the code's catalog (AI-477), by id and by alias: what a Route's model may
+ * hold. `costRatesOf` gives the same table for the stored catalog, read at run time.
+ */
+export function costRatesOf(catalog: ModelCatalog): Readonly<Record<string, Rate>> {
+  const rates: Record<string, Rate> = {};
+  for (const m of Object.values(catalog.models)) rates[m.id] = m.price;
+  for (const alias of [...CatalogAlias.options, "opusplan"]) {
+    const price = catalogPrice(catalog, alias);
+    if (price) rates[alias] = price;
+  }
+  return rates;
 }
 
-const OPUS: Rate = {
-  inputUsdPerMTok: 4,
-  outputUsdPerMTok: 20,
-  cacheReadUsdPerMTok: 0.2,
-  cacheWriteUsdPerMTok: 5,
-};
-const SONNET: Rate = {
-  inputUsdPerMTok: 2,
-  outputUsdPerMTok: 10,
-  cacheReadUsdPerMTok: 0.2,
-  cacheWriteUsdPerMTok: 2.5,
-};
-const HAIKU: Rate = {
-  inputUsdPerMTok: 0.1,
-  outputUsdPerMTok: 0.5,
-  cacheReadUsdPerMTok: 0.01,
-  cacheWriteUsdPerMTok: 0.125,
-};
-const FABLE: Rate = {
-  inputUsdPerMTok: 10,
-  outputUsdPerMTok: 50,
-  cacheReadUsdPerMTok: 0.25,
-  cacheWriteUsdPerMTok: 12.5,
-};
-
-/** API list prices as of COST_RATES_AS_OF. Aliases are what a Route's model may hold. */
-export const COST_RATES: Readonly<Record<string, Rate>> = {
-  opus: OPUS,
-  "claude-opus-5-5": OPUS,
-  sonnet: SONNET,
-  "claude-sonnet-5-5": SONNET,
-  haiku: HAIKU,
-  "claude-haiku-5-5": HAIKU,
-  fable: FABLE,
-  "claude-fable-5-1": FABLE,
-};
+export const COST_RATES: Readonly<Record<string, Rate>> = costRatesOf(DEFAULT_MODEL_CATALOG);
 
 const USD_DECIMALS = 1_000_000;
 export const roundUsd = (usd: number) => Math.round(usd * USD_DECIMALS) / USD_DECIMALS;
 const roundPct = (pct: number) => Math.round(pct * 10) / 10;
 
 /** What the usage would cost at API prices; null for a model not in the table. */
-export function estimateCostUsd(model: string, usage: RunUsage): number | null {
-  const rate = Object.hasOwn(COST_RATES, model) ? COST_RATES[model] : undefined;
+export function estimateCostUsd(
+  model: string,
+  usage: RunUsage,
+  rates: Readonly<Record<string, Rate>> = COST_RATES,
+): number | null {
+  const rate = Object.hasOwn(rates, model) ? rates[model] : undefined;
   if (!rate) return null;
   const perMillion =
     usage.inputTokens * rate.inputUsdPerMTok +
@@ -89,12 +70,13 @@ export function runCost(
   billing: BillingType,
   usage: RunUsage | null,
   reportedUsd: number | null,
+  rates: Readonly<Record<string, Rate>> = COST_RATES,
 ): { costUsd: number | null; costIsEstimate: boolean } {
   if (billing === "pay_per_use" && reportedUsd !== null) {
     return { costUsd: reportedUsd, costIsEstimate: false };
   }
   if (!usage) return { costUsd: null, costIsEstimate: billing === "subscription" };
-  return { costUsd: estimateCostUsd(model, usage) ?? reportedUsd, costIsEstimate: true };
+  return { costUsd: estimateCostUsd(model, usage, rates) ?? reportedUsd, costIsEstimate: true };
 }
 
 function windowDelta(

@@ -54,6 +54,7 @@ import {
   ProjectTickets,
   RoutingSettings,
   GlobalSpendCaps,
+  ModelCatalogService,
   SpendAlerts,
   SpendGate,
   NO_PRICES,
@@ -184,6 +185,7 @@ export const METERED_READS = {
   routing: ["getGlobal", "getProject"],
   spendLedger: ["get", "totals", "totalsByProvider"],
   spendCapsStore: ["getGlobal"],
+  modelCatalogStore: ["get"],
   ticketCosts: ["list", "getBuild"],
   projectLogos: ["get"],
   spendNotices: ["get"],
@@ -240,6 +242,14 @@ export function createServices(raw: AppDeps): Services {
     deps.configChanges ?? null,
     now,
   );
+  // AI-477: the model catalog, read by chat, the spend gate and run costs; the weekly refresh
+  // moves its aliases.
+  const modelCatalog = new ModelCatalogService(
+    deps.modelCatalogStore ?? null,
+    deps.configChanges ?? null,
+    now,
+  );
+  const catalogNow = () => modelCatalog.catalog();
   const connection = github
     ? new GitHubConnection(github.connections, github.codeHostFor ?? gitHubCodeHost, () =>
         now().getTime(),
@@ -314,7 +324,7 @@ export function createServices(raw: AppDeps): Services {
     : null;
   // AI-248: prices only for the Claude API chat models (AI-423), so the gate refuses every other
   // pay_per_use start. Caps: the defaults, narrowed by the project's own (AI-249).
-  const spendPrices = withClaudeApiPrices(NO_PRICES);
+  const spendPrices = withClaudeApiPrices(NO_PRICES, catalogNow);
   const spendGate = deps.spendLedger
     ? new SpendGate(
         deps.spendLedger,
@@ -352,6 +362,7 @@ export function createServices(raw: AppDeps): Services {
           now,
           // AI-461: the subscription route, tried first where routing sets it.
           deps.chatSubscription ?? null,
+          catalogNow,
         )
       : null;
   // AI-216: in the `epic` merge mode a child ticket builds on and merges into its epic's branch.
@@ -380,6 +391,7 @@ export function createServices(raw: AppDeps): Services {
     epicMode,
     epicTasks,
     verifyResults,
+    catalogNow,
   );
   const refiner = new RefineDispatcher(deps.tracker, deps.runs, runs, now, deps.milestones ?? null);
   // AI-124/AI-125: when a launch ends, its morning PR opens (or an empty epic branch goes),
@@ -800,6 +812,7 @@ export function createServices(raw: AppDeps): Services {
       globalSpendCaps,
     ),
     globalSpendCaps,
+    modelCatalog,
     // AI-296: the board route and MCP `board` share one reader (cache and snapshots).
     board,
     // AI-198, AI-193: each project's board through the same read cache as board polls.

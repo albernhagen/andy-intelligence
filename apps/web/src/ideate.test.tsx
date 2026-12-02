@@ -177,7 +177,8 @@ describe("ideate with Claude", () => {
 
     await harness.user.click(screen.getByRole("button", { name: "Record epic" }));
     const done = await screen.findByRole("region", { name: "Ideate with Claude" });
-    expect(await within(done).findByText(/Recorded: AI-1 is in Ideas/)).toBeTruthy();
+    expect(await within(done).findByRole("link", { name: "AI-1" })).toBeTruthy();
+    expect(done.textContent).toMatch(/Recorded: AI-1 is in Ideas/);
     expect(within(done).getByRole("link", { name: /Spec draft PR #/ })).toBeTruthy();
     const [epic] = await harness.tracker.listTickets("ai");
     expect(epic).toMatchObject({ type: "epic", title: "Weekly digest" });

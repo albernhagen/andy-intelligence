@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { TicketKey } from "@/components/TicketKey";
 import { Link, useParams } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
@@ -564,13 +565,7 @@ function ExpensiveRuns({ runs, partial }: { runs: DashboardRun[]; partial: Set<D
                 </td>
                 <td className="tabular-nums">
                   {r.ticketKey ? (
-                    <Link
-                      to="/p/$projectId/t/$ticketRef"
-                      params={{ projectId: r.projectId, ticketRef: r.ticketKey }}
-                      className="underline-offset-2 hover:underline"
-                    >
-                      {r.ticketKey}
-                    </Link>
+                    <TicketKey projectId={r.projectId} ticketKey={r.ticketKey} />
                   ) : (
                     <span className="text-muted-foreground">No ticket</span>
                   )}
