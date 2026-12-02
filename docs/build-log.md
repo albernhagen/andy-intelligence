@@ -24,7 +24,6 @@ Generated from tickets, never edited here (AI-148). Every ticket sits under a mi
 ## Blocked on Andy
 
 - Firestore export before the next schema-changing deploy (runbook `ticket-core.md`); the bucket exists.
-- For AI-77: Email notifications: a Resend account, a verified domain, one secret, then `terraform apply` (runbook `email-notifications.md`).
 - M2: Self-hosting: the "Done when" trial (auto-build on), Andy's to start.
 - M3: New UI and MCP: local executor part 7 (runbook, live proof) needs Andy's Mac (ADR-0089).
 - AI-111: M5.4: First managed project live needs a second repo (runbook `managed-project.md`).
