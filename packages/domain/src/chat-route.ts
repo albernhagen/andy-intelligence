@@ -1,4 +1,5 @@
-import type { Route, RunStep, TierKey } from "@andy/contracts";
+import type { ModelCatalog, ModelPrice, Route, RunStep, TierKey } from "@andy/contracts";
+import { aliasModel, catalogPrice, DEFAULT_MODEL_CATALOG } from "./model-catalog";
 import type { EffectiveRouting } from "./route-resolver";
 import { isClaudeModel } from "./routing-rules";
 import type { SpendPrices } from "./spend-gate";
@@ -36,68 +37,81 @@ export const CHAT_MODEL_BY_TIER: Record<TierKey, string> = {
   cheap: "claude-sonnet-5-5",
 };
 
-/**
- * Anthropic's list prices (USD per million tokens) for the chat models, as of 2026-12-01.
- * Cache writes are the 5-minute rate (1.25 × input), the only one chat uses. A model not listed
- * has no price, so the spend gate refuses it (fail closed).
- */
-export const CLAUDE_API_PRICES: Readonly<Record<string, PricedModel>> = {
-  "claude-opus-5-5": {
-    priceInPerMTokUsd: 4,
-    priceOutPerMTokUsd: 20,
-    priceCacheReadPerMTokUsd: 0.2,
-    priceCacheWritePerMTokUsd: 5,
-  },
-  "claude-sonnet-5-5": {
-    priceInPerMTokUsd: 2,
-    priceOutPerMTokUsd: 10,
-    priceCacheReadPerMTokUsd: 0.1,
-    priceCacheWritePerMTokUsd: 2.5,
-  },
-  "claude-haiku-5-5": {
-    priceInPerMTokUsd: 0.1,
-    priceOutPerMTokUsd: 0.5,
-    priceCacheReadPerMTokUsd: 0.01,
-    priceCacheWritePerMTokUsd: 0.125,
-  },
-  // AI-471: Fable 5.2, Anthropic's most capable widely released model.
-  "claude-fable-5-2": {
-    priceInPerMTokUsd: 8,
-    priceOutPerMTokUsd: 40,
-    priceCacheReadPerMTokUsd: 0.2,
-    priceCacheWritePerMTokUsd: 10,
-  },
-};
+/** A catalog price in the spend gate's shape. */
+export function pricedModelOf(price: ModelPrice): PricedModel {
+  return {
+    priceInPerMTokUsd: price.inputUsdPerMTok,
+    priceOutPerMTokUsd: price.outputUsdPerMTok,
+    priceCacheReadPerMTokUsd: price.cacheReadUsdPerMTok,
+    priceCacheWritePerMTokUsd: price.cacheWriteUsdPerMTok,
+  };
+}
 
-/** Claude Code's model aliases as Claude API ids (AI-471). */
+/**
+ * The chat models' list prices (USD per million tokens) in the code's catalog (AI-477: the stored
+ * catalog, read at run time, can add or re-price models). Cache writes are the 5-minute rate, the
+ * only one chat uses. A model not listed has no price, so the spend gate refuses it (fail closed).
+ */
+export const CLAUDE_API_PRICES: Readonly<Record<string, PricedModel>> = Object.fromEntries(
+  Object.values(DEFAULT_MODEL_CATALOG.models).map((m) => [m.id, pricedModelOf(m.price)]),
+);
+
+/** Claude Code's model aliases as Claude API ids in the code's catalog (AI-471). */
 export const CLAUDE_ALIAS_MODELS: Readonly<Record<string, string>> = {
-  opus: "claude-opus-5-5",
-  opusplan: "claude-opus-5-5",
-  sonnet: "claude-sonnet-5-5",
-  haiku: "claude-haiku-5-5",
-  fable: "claude-fable-5-2",
+  ...DEFAULT_MODEL_CATALOG.aliases,
+  opusplan: DEFAULT_MODEL_CATALOG.aliases.opus ?? "claude-opus-5-5",
 };
 
 /**
  * The chat model for `tier`: its first Claude route's model as a priced Claude API id, else the
- * tier's default. A trailing option such as `[1m]` is dropped (chat has a 1M window anyway).
+ * tier's default. Aliases resolve through `catalog` (AI-477), so they follow the weekly refresh;
+ * a full id stays pinned. A trailing option such as `[1m]` is dropped (chat has a 1M window).
  */
-export function chatModelFor(tier: TierKey, routing: EffectiveRouting): string {
+export function chatModelFor(
+  tier: TierKey,
+  routing: EffectiveRouting,
+  catalog: ModelCatalog = DEFAULT_MODEL_CATALOG,
+): string {
   const first = (routing.tiers[tier] ?? []).find((r) => isClaudeModel(r.model));
   if (first) {
     const raw = first.model.trim().toLowerCase();
     const open = raw.endsWith("]") ? raw.lastIndexOf("[") : -1;
     const id = open === -1 ? raw : raw.slice(0, open);
-    const model = Object.hasOwn(CLAUDE_ALIAS_MODELS, id) ? CLAUDE_ALIAS_MODELS[id] : id;
-    if (model && Object.hasOwn(CLAUDE_API_PRICES, model)) return model;
+    const model = aliasModel(catalog, id) ?? id;
+    if (catalogPrice(catalog, model)) return model;
   }
   return CHAT_MODEL_BY_TIER[tier];
 }
 
-/** Prices for `claude-api` routes; every other provider is left to `fallback`. */
-export function withClaudeApiPrices(fallback: SpendPrices): SpendPrices {
-  return async (route) =>
-    route.provider === "claude-api" ? (CLAUDE_API_PRICES[route.model] ?? null) : fallback(route);
+/**
+ * A provisional price (copied from the model an alias moved from, AI-477) is reserved at this
+ * multiple until Andy confirms it, so a pricier successor can't slip past the spend caps.
+ */
+export const PROVISIONAL_PRICE_RESERVE_FACTOR = 2;
+
+/**
+ * Prices for `claude-api` routes; every other provider is left to `fallback`. A provisional
+ * catalog price is raised by PROVISIONAL_PRICE_RESERVE_FACTOR (fail safe, AI-477).
+ */
+export function withClaudeApiPrices(
+  fallback: SpendPrices,
+  catalog: () => Promise<ModelCatalog> = async () => DEFAULT_MODEL_CATALOG,
+): SpendPrices {
+  return async (route) => {
+    if (route.provider !== "claude-api") return fallback(route);
+    const current = await catalog();
+    const price = catalogPrice(current, route.model);
+    if (!price) return null;
+    const id = aliasModel(current, route.model) ?? route.model;
+    if (!current.models[id]?.provisional) return pricedModelOf(price);
+    const k = PROVISIONAL_PRICE_RESERVE_FACTOR;
+    return pricedModelOf({
+      inputUsdPerMTok: price.inputUsdPerMTok * k,
+      outputUsdPerMTok: price.outputUsdPerMTok * k,
+      cacheReadUsdPerMTok: price.cacheReadUsdPerMTok * k,
+      cacheWriteUsdPerMTok: price.cacheWriteUsdPerMTok * k,
+    });
+  };
 }
 
 export type ChatRouteResult =
@@ -108,7 +122,11 @@ export type ChatRouteResult =
 export const isSubscriptionChat = (route: Route) => route.provider === "claude-sub";
 
 /** The chat step's routes under the effective routing, or why chat is off. */
-export function chatRouteFor(step: ChatStep, routing: EffectiveRouting): ChatRouteResult {
+export function chatRouteFor(
+  step: ChatStep,
+  routing: EffectiveRouting,
+  catalog: ModelCatalog = DEFAULT_MODEL_CATALOG,
+): ChatRouteResult {
   const sub = routing.providers["claude-sub"];
   const providers: Route["provider"][] = [];
   if (sub?.enabled && sub.chat) providers.push("claude-sub");
@@ -122,7 +140,7 @@ export function chatRouteFor(step: ChatStep, routing: EffectiveRouting): ChatRou
   const stepTier = routing.steps[step];
   // A chat turn has no ticket, so `by_size` (a ticket's tier) reads as the default tier.
   const tier: TierKey = !stepTier || stepTier === "by_size" ? "strong" : stepTier;
-  const model = chatModelFor(tier, routing);
+  const model = chatModelFor(tier, routing, catalog);
   return {
     kind: "route",
     tier,

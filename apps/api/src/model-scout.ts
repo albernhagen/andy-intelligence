@@ -15,6 +15,7 @@ import { scoutProposal, type UncheckedTier } from "@andy/domain";
 import { z } from "zod";
 import type { AuthEnv } from "./auth";
 import type { DirectExecutor } from "./direct-executor";
+import { refreshModelCatalog, type ProviderRefresh } from "./model-refresh";
 import type { RouteModule } from "./services";
 import { invokerTokenVerifier, type InvokerTokenVerifier } from "./watchdog";
 
@@ -358,6 +359,8 @@ export class ModelScoutJob {
 
 export interface ModelScoutRouteDeps {
   job: Pick<ModelScoutJob, "run">;
+  /** The model refresh (AI-477), run after the scout on the same weekly call; absent: none. */
+  refresh?: () => Promise<ProviderRefresh[]>;
   verify: InvokerTokenVerifier;
   now?: () => Date;
 }
@@ -392,9 +395,19 @@ export function registerModelScout(app: Hono<AuthEnv>, deps: ModelScoutRouteDeps
         return c.json({ outcome: "busy" as const }, 200);
       }
       running = true;
-      const result = await deps.job.run().finally(() => {
-        running = false;
-      });
+      const result = await (async () => {
+        try {
+          // AI-477: a failed scout doesn't stop the refresh (it never throws; each provider reports).
+          const scout = await deps.job.run().catch(async (err: unknown) => {
+            if (deps.refresh) await deps.refresh();
+            throw err;
+          });
+          const models = deps.refresh ? await deps.refresh() : undefined;
+          return models ? { ...scout, models } : scout;
+        } finally {
+          running = false;
+        }
+      })();
       return c.json(result, 200);
     } catch (err) {
       log("ERROR", "model scout failed", { error: String(err) });
@@ -422,6 +435,9 @@ export const publicRoutes: RouteModule = (app, s) => {
       now: s.now,
     }),
     verify: scout.verifyInvokerToken ?? invokerTokenVerifier(scout.publicUrl, scout.invokerEmail),
+    refresh: s.deps.modelProviders?.length
+      ? () => refreshModelCatalog(s.modelCatalog, s.deps.modelProviders ?? [])
+      : undefined,
     now: s.now,
   });
 };

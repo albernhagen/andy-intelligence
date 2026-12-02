@@ -26,6 +26,7 @@ import {
   type ReleaseNoteStore,
   type ProjectLogoStore,
   type SpendCapsStore,
+  type ModelCatalogStore,
   type TicketCostStore,
   type SpendNoticeLedger,
 } from "@andy/contracts";
@@ -44,6 +45,7 @@ import { readMeterMiddleware } from "./read-meter";
 export { ownerOnlyAccess } from "./project-access";
 import * as publicRoutes from "./public-routes";
 import { createServices, type RouteModule } from "./services";
+import type { ProviderModelLister } from "./model-refresh";
 import type { InvokerTokenVerifier } from "./watchdog";
 
 /** Request body cap for /api/* (ADR-0028: everything that can grow gets a cap). */
@@ -136,6 +138,10 @@ export interface AppDeps {
   chatSubscription?: ChatModel;
   /** The global spend caps (AI-276); without it the code defaults, read-only. */
   spendCapsStore?: SpendCapsStore;
+  /** The model catalog (AI-477); without it the code's catalog, read-only. */
+  modelCatalogStore?: ModelCatalogStore;
+  /** Providers whose model lists the weekly refresh reads (AI-477); absent: no refresh. */
+  modelProviders?: ProviderModelLister[];
   /**
    * Stored cost totals per ticket (AI-455, ADR-0183), read by roll-ups. Absent: kept in memory,
    * rebuilt from the agent tasks on each instance's first read.

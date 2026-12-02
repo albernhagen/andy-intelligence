@@ -84,6 +84,7 @@ vi.mock("@/components/setup/FirstStories", () => ({
   useEpicsToBreakDown: () => ({ shown: [] }),
 }));
 vi.mock("@/components/ConfigChanges", () => ({ ConfigChanges: () => null }));
+vi.mock("@/components/models/ModelCatalog", () => ({ ModelPricesToConfirm: () => null }));
 vi.mock("@/components/inbox/InboxTicketCard", () => ({
   InboxTicketCard: ({ card }: { card: { ticket: Ticket } }) => (
     <article aria-label={card.ticket.key} />

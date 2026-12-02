@@ -59,6 +59,7 @@ import {
   type BaseBranch,
   BREAKDOWN_LIMITS,
   type NeedsYouReason,
+  type ModelCatalog,
 } from "@andy/contracts";
 import { needsYouReasonOf } from "./needs-you-reason";
 import { buildBaseBranch } from "./night-branch";
@@ -69,7 +70,8 @@ import { blockingRun, editingRuns, runTouches } from "./dispatch-conflicts";
 import { isDispatchable, resolveWorker } from "./worker";
 import { cascadesFrom, withEpicOverrides } from "./overrides";
 import { resolveExecutor, wantedExecutor } from "./executor";
-import { runCost } from "./cost";
+import { costRatesOf, runCost } from "./cost";
+import { DEFAULT_MODEL_CATALOG } from "./model-catalog";
 import { PROVIDER_BILLING } from "./provider-billing";
 import {
   BUILDABLE_STAGES,
@@ -317,6 +319,8 @@ export class RunService {
     > | null = null,
     /** Applies verify verdicts (AI-188: M6.7); null: verify tasks can't start. */
     private readonly verifyResults: Pick<VerifyResults, "apply" | "target" | "ended"> | null = null,
+    /** The model catalog (AI-477): run costs price aliases and new models from it. */
+    private readonly modelCatalog: () => Promise<ModelCatalog> = async () => DEFAULT_MODEL_CATALOG,
   ) {}
 
   /** The refine gate with this service's tracker, clock and night launches. */
@@ -1604,7 +1608,8 @@ export class RunService {
     }
     const usage = result.usage ?? null;
     const billing = PROVIDER_BILLING[run.route.provider];
-    const cost = runCost(run.route.model, billing, usage, result.costUsd);
+    const rates = costRatesOf(await this.modelCatalog());
+    const cost = runCost(run.route.model, billing, usage, result.costUsd, rates);
     let done: Run;
     try {
       done = await this.runs.update(

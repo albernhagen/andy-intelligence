@@ -35,7 +35,7 @@ What is built on `main` now, moved from `README.md` so its "How it works today" 
 - No silent buttons (AI-449): a bar while a write is in flight, a toast for a failed write the screen doesn't show, and a check that clicks every button on every screen ([feature](features/no-silent-buttons.md)).
 - Needs-you email (AI-77): each ticket that needs Andy, batched per 10 minutes, 20 a day; off until configured (runbook `email-notifications.md`).
 - Config proposals (inbox, MCP): a finding kind on 3+ PRs becomes a pending `AGENTS.md` change, never applied; idle until findings are stored (ADR-0097).
-- A weekly model scout (AI-268) proposes a tier change from OpenRouter's public models list, at most one a week, never applied; off until its Terraform is applied.
+- A weekly model scout (AI-268) proposes a tier change from OpenRouter's public models list, at most one a week, never applied; off until its Terraform is applied. The same weekly call keeps the model aliases (opus, sonnet, haiku, fable) on each family's newest version from Anthropic's model list; a new model's price waits for Andy's confirm in the Inbox (AI-477).
 
 **Dispatch:**
 

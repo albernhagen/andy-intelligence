@@ -8,6 +8,7 @@ import {
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_ROUTE, MAX_REFINE_RUNS_PER_TICKET, RunService, refinePrompt } from "./runs";
+import { confirmPrice, DEFAULT_MODEL_CATALOG, refreshCatalog } from "./model-catalog";
 import { MAX_ACTIVE_RUNS_GLOBAL } from "./dispatch-caps";
 import { WorkflowExecutor } from "./test-executor";
 import { TicketService, type DomainError } from "./tickets";
@@ -289,6 +290,60 @@ describe("RunService", () => {
       );
     }
     expect((await runs.get(run.id))?.status).toBe("queued");
+  });
+
+  it("GivenAMovedSonnetAlias_WhenARunOnSonnetReportsUsage_ThenItIsPricedFromTheCatalog", async () => {
+    // AI-477: the weekly refresh moved `sonnet` to a newer model whose price Andy set at $1 / $5.
+    const moved = confirmPrice(
+      refreshCatalog(DEFAULT_MODEL_CATALOG, ["claude-sonnet-5-6"], NOW).catalog,
+      "claude-sonnet-5-6",
+      {
+        inputUsdPerMTok: 1,
+        outputUsdPerMTok: 5,
+        cacheReadUsdPerMTok: 0.1,
+        cacheWriteUsdPerMTok: 1.25,
+      },
+    )!;
+    const priced = new RunService(
+      tracker,
+      runs,
+      new WorkflowExecutor(host),
+      () => NOW,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      async () => moved,
+    );
+    const run = await priced.start(projectId, ticketId, "refine");
+    expect(run.route.model).toBe("sonnet");
+    const caller = await callerOf(run.id);
+    await priced.context(run.id, caller);
+    await priced.report(run.id, caller, {
+      status: "failed",
+      summary: "stopped",
+      tokensIn: 1_000_000,
+      tokensOut: 0,
+      costUsd: null,
+      usage: {
+        inputTokens: 1_000_000,
+        outputTokens: 0,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        turns: 1,
+        wallMs: 1,
+      },
+    });
+    expect(await runs.get(run.id)).toMatchObject({ costUsd: 1, costIsEstimate: true });
   });
 
   it("GivenARunningRun_WhenItReports_ThenTheResultIsRecordedAndCommentedByTheAgent", async () => {
