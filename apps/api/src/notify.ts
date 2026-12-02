@@ -25,6 +25,8 @@ export const EmailStatus = z
   .object({
     /** The API key and both addresses are set; off otherwise, whatever the project setting. */
     configured: z.boolean(),
+    /** AI-479: the Resend key is set but malformed (spaces, newline, no `re_`), so email is off. */
+    keyInvalid: z.boolean(),
     sentToday: z.number().int().min(0),
     dailyCap: z.number().int(),
     windowMinutes: z.number().int(),
@@ -67,10 +69,18 @@ const testRoute = createRoute({
   },
 });
 
-/** Status for the settings page; null `email`: not configured. */
-export async function emailStatus(email: EmailNotifications | null): Promise<EmailStatus> {
+/** Why the test send is refused when the key is malformed: what to do, not only what's wrong. */
+export const EMAIL_KEY_INVALID_ERROR =
+  "email is off: the Resend API key is invalid. Replace the resend-api-key secret with the bare key (starts re_, no spaces or newlines), then redeploy (runbook email-notifications.md)";
+
+/** Status for the settings page; null `email`: not configured (or the key is invalid). */
+export async function emailStatus(
+  email: EmailNotifications | null,
+  keyInvalid = false,
+): Promise<EmailStatus> {
   return {
     configured: email !== null,
+    keyInvalid: email === null && keyInvalid,
     sentToday: email ? await email.sentToday() : 0,
     dailyCap: EMAIL_DAILY_CAP,
     windowMinutes: EMAIL_BATCH_WINDOW_MS / 60_000,
@@ -85,11 +95,15 @@ export async function emailStatus(email: EmailNotifications | null): Promise<Ema
 export async function sendTestEmail(
   email: EmailNotifications | null,
   by: EventActor,
+  keyInvalid = false,
 ): Promise<{ sent: true } | { sent: false; status: 409 | 502; error: string }> {
   // Owner only (`send_test_email`), checked before anything else so a non-owner always gets the
   // same refusal; `sendTest` checks again for any other caller.
   requireCan(by, "send_test_email", null);
-  if (!email) return { sent: false, status: 409, error: "email is not configured" };
+  if (!email) {
+    const error = keyInvalid ? EMAIL_KEY_INVALID_ERROR : "email is not configured";
+    return { sent: false, status: 409, error };
+  }
   const outcome = await email.sendTest(by);
   if (outcome.result === "cap_reached") {
     return { sent: false, status: 409, error: `today's ${EMAIL_DAILY_CAP} emails are used` };
@@ -104,11 +118,12 @@ export async function sendTestEmail(
 export function registerNotifyRoutes(
   app: OpenAPIHono<AuthEnv>,
   email: EmailNotifications | null,
+  keyInvalid = false,
 ): void {
-  app.openapi(statusRoute, async (c) => c.json(await emailStatus(email), 200));
+  app.openapi(statusRoute, async (c) => c.json(await emailStatus(email, keyInvalid), 200));
 
   app.openapi(testRoute, async (c) => {
-    const outcome = await sendTestEmail(email, actorOf(c.get("identity")));
+    const outcome = await sendTestEmail(email, actorOf(c.get("identity")), keyInvalid);
     if (outcome.sent) return c.json({ sent: true as const }, 200);
     return outcome.status === 409
       ? c.json({ error: outcome.error }, 409)
@@ -150,7 +165,8 @@ export function registerNotifyFlush(
 }
 
 /** Listed in `api-routes.ts` (AI-145). */
-export const apiRoutes: RouteModule = (app, s) => registerNotifyRoutes(app, s.notifyEmail ?? null);
+export const apiRoutes: RouteModule = (app, s) =>
+  registerNotifyRoutes(app, s.notifyEmail ?? null, s.emailKeyInvalid);
 
 /** Listed in `public-routes.ts` (AI-145); needs email and the watchdog queue's invoker. */
 export const publicRoutes: RouteModule = (app, s) => {
