@@ -30,8 +30,14 @@ const reading = (window: "5h" | "weekly", usedPct: number, over = {}): QuotaRead
 
 describe("estimateCostUsd", () => {
   it("GivenAKnownModel_WhenEstimated_ThenEveryTokenKindIsPriced", () => {
-    expect(estimateCostUsd("sonnet", usage)).toBe(3.45);
+    expect(estimateCostUsd("sonnet", usage)).toBe(3.35);
     expect(estimateCostUsd("claude-opus-5-5", usage)).toBe(6.7);
+  });
+
+  it("GivenFable_WhenEstimated_ThenTheAliasIsFable52AndFable51KeepsItsPrice", () => {
+    expect(estimateCostUsd("fable", usage)).toBe(13.2);
+    expect(estimateCostUsd("claude-fable-5-2", usage)).toBe(13.2);
+    expect(estimateCostUsd("claude-fable-5-1", usage)).toBe(16.5);
   });
 
   it("GivenAnUnknownOrInheritedName_WhenEstimated_ThenNull", () => {
@@ -43,7 +49,7 @@ describe("estimateCostUsd", () => {
 describe("runCost", () => {
   it("GivenASubscriptionRunWithUsage_WhenCosted_ThenTheRateTableEstimate", () => {
     expect(runCost("sonnet", "subscription", usage, 9)).toEqual({
-      costUsd: 3.45,
+      costUsd: 3.35,
       costIsEstimate: true,
     });
   });

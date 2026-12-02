@@ -6,7 +6,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { OptionCards } from "@/components/ui/option-cards";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { HARNESS_LABELS, PROVIDER_LABELS, TIER_LABELS, modelName } from "@/lib/settings-labels";
+import {
+  CLAUDE_MODEL_PICKS,
+  HARNESS_LABELS,
+  PROVIDER_LABELS,
+  TIER_LABELS,
+  modelName,
+} from "@/lib/settings-labels";
 import { cn } from "@/lib/utils";
 
 const NEW_ROUTE: Route = { harness: "claude-code", provider: "claude-sub", model: "sonnet" };
@@ -218,9 +224,37 @@ function RouteSheet({
                 onChange={(e) => set({ model: e.target.value })}
               />
               <span className="font-normal">
-                The provider&apos;s model id, e.g. opus or sonnet.
+                The provider&apos;s model id, e.g. opus, sonnet or fable. Chat steps on this tier
+                use its first Claude route&apos;s model.
               </span>
             </label>
+            {route.harness === "claude-code" && (
+              <div
+                role="group"
+                aria-label={`${name} Claude models`}
+                className="flex flex-wrap gap-2"
+              >
+                {CLAUDE_MODEL_PICKS.map((pick) => (
+                  <Button
+                    key={pick.model}
+                    type="button"
+                    variant={route.model === pick.model ? "default" : "outline"}
+                    size="sm"
+                    className="h-11 sm:h-8"
+                    title={pick.description}
+                    aria-pressed={route.model === pick.model}
+                    onClick={() => set({ model: pick.model })}
+                  >
+                    {modelName(pick.model)}
+                  </Button>
+                ))}
+                {CLAUDE_MODEL_PICKS.find((p) => p.model === route.model) && (
+                  <p className="basis-full text-xs text-muted-foreground">
+                    {CLAUDE_MODEL_PICKS.find((p) => p.model === route.model)!.description}
+                  </p>
+                )}
+              </div>
+            )}
             {skipped && (
               <p className="text-xs">
                 <Badge>Skipped</Badge> {skipped}
