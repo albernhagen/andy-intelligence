@@ -18,7 +18,7 @@ Procedure for epic breakdowns (AI-383: Break an approved milestone's epic into t
 
 1. **Build order.** List the tickets in the order they should be built. The first is the thinnest slice that works end to end.
 2. **Each ticket is usable or verifiable on its own**: when it merges, something works that didn't before, and a reviewer can check it.
-3. **Twelve at most.** If the epic needs more, draft the first twelve. In `summary`, recommend cutting the epic into child epics.
+3. **Thirty at most; split an epic that is too big.** If the epic needs more than 30 tickets, or holds more than one outcome a user would see separately, draft only the first outcome's tickets. In `summary`, under **Split**, name each further epic to create: a title and a one-line outcome, in build order. Andy creates those epics and breaks each down on its own.
 4. **Title**: what changes, in plain words (at most 200 characters).
 5. **Type**: `feature` for a change a user sees, `chore` for internal work, `bug` for a fix, `spike` for a time-boxed question. Never `epic`.
 6. **Size**: `S` is under a day, `M` is one to two days, `L` is up to a week. Prefer S and M. Write a one-line `sizeReason`.
@@ -39,7 +39,7 @@ Procedure for epic breakdowns (AI-383: Break an approved milestone's epic into t
 
 End with the structured output the run asks for. The schema is `plan-epic.schema.json`, next to this file.
 
-- `summary`: markdown, at most 200 words. Say how the tickets cover the Done-when lines, and the build order. List **Open** items (gaps, and the default you used). Say what you left out and why.
+- `summary`: markdown, at most 200 words. Say how the tickets cover the Done-when lines, and the build order. List **Open** items (gaps, and the default you used). Say what you left out and why. Add **Split** when rule 3 applies.
 - `tickets`: in build order. Each has `title`, `type`, `size`, `sizeReason`, `body`, `acceptanceCriteria`, `touches`, `blockedBy`.
 
 The draft waits for Andy, who approves it or sends it back with a note. A result that doesn't match the schema fails the run, and nothing is recorded.

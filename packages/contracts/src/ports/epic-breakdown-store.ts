@@ -3,7 +3,7 @@ import type { EpicBreakdown } from "../entities/epic-breakdown";
 // ── EpicBreakdownStore ───────────────────────────────────────────────────────
 // Epic breakdowns (AI-383, ADR-0155): one per top-level epic, keyed by the epic's id. Storage
 // only; `EpicBreakdownService` is its one caller. Kept apart from the ticket so a proposal of up
-// to 12 drafted tickets isn't copied into the ticket's history on every status change.
+// to 30 drafted tickets isn't copied into the ticket's history on every status change.
 
 /** Breakdowns `listWaiting` returns per project at most (ADR-0028). */
 export const WAITING_BREAKDOWNS_MAX = 50;
