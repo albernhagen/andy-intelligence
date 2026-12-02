@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { TicketKey } from "@/components/TicketKey";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 import type { ReleaseListItem } from "@andy/contracts";
@@ -98,13 +99,12 @@ export function DeploymentRow({
             <ul aria-label="Tickets shipped" className="flex flex-wrap gap-x-3 gap-y-1">
               {item.tickets.map((t) => (
                 <li key={t.key}>
-                  <Link
-                    to="/p/$projectId/t/$ticketRef"
-                    params={{ projectId, ticketRef: t.key }}
-                    className="underline-offset-2 hover:underline"
-                  >
-                    {t.title ? `${t.key}: ${t.title}` : t.key}
-                  </Link>
+                  <TicketKey
+                    projectId={projectId}
+                    ticketKey={t.key}
+                    title={t.title}
+                    keyClassName="tabular-nums"
+                  />
                 </li>
               ))}
             </ul>

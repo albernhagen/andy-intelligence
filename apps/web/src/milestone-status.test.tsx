@@ -68,7 +68,7 @@ describe("milestone on the epic panel (AI-311)", () => {
     await harness.router.navigate({ to: `/p/ai/t/${child.key}` });
 
     const section = await screen.findByRole("region", { name: "Milestone" }, PAGE_LOAD);
-    await within(section).findByText(`from ${epic.key}`);
+    await within(section).findByRole("link", { name: epic.key });
     expect(chip(section)?.getAttribute("data-milestone-status")).toBe("parked");
     expect(within(section).queryByRole("combobox")).toBeNull();
   });

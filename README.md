@@ -99,7 +99,7 @@ Design rules: [`apps/web/design.md`](apps/web/design.md). One shell on every scr
 | `/p/:projectId/setup`                         | A new project's setup: every onboarding step (commands, live checks, Mark done), confirm model routing, brief, plan, approve, proving refine, builds (AI-381) |
 | `/settings/github`                            | Connect the GitHub App, install link, installed repos                                                                                                         |
 | `/p/:projectId`                               | Board: lanes with status on cards, quick add, drag to reorder or move                                                                                         |
-| `/p/:projectId/t/:ticketRef`                  | Ticket detail (ref = key, e.g. `AI-2`): edit, Definition of Ready, moves, agent tasks, questions, history                                                     |
+| `/p/:projectId/t/:ticketRef`                  | Ticket detail (ref = key, e.g. `AI-2`; every key the UI shows links here, AI-475): edit, Definition of Ready, moves, agent tasks, questions, history          |
 
 - API client: `openapi-fetch` typed by `apps/web/src/lib/api.gen.ts`, generated (not committed) by `pnpm typecheck` or `pnpm --filter @andy/web gen:api`.
 - Tests (`apps/web/src/**/*.test.tsx`, jsdom) render the UI against the real API in-process (`createApp` + fakes), so they also exercise auth and the ticket rules.
