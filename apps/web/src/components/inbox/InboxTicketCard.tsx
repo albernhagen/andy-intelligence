@@ -89,14 +89,14 @@ export function InboxTicketCard({
           ))}
         </ul>
       ) : ticket && needsYouAdvice(ticket) ? (
-        // AI-444: why the failed task flagged it, with the same actions as the ticket page.
+        // AI-444, AI-473: why it was flagged and what to do, with the ticket page's actions.
         <div className="mt-3 flex-1">
           <NeedsYouWhy ticket={ticket} />
         </div>
       ) : (
         <p className="mt-3 flex flex-1 items-start gap-2 text-muted-foreground">
           <Badge variant="attention">Needs you</Badge>
-          Flagged for you; open the ticket to see what it waits for.
+          No reason stored: the ticket's timeline has the note.
         </p>
       )}
       <footer className="mt-4 flex flex-wrap items-center gap-3 border-t border-border pt-3">

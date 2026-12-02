@@ -27,6 +27,7 @@ import {
 } from "@andy/contracts";
 import { checkDor, heldGaps, isHeld, type DorResult } from "./dor";
 import { DomainError } from "./errors";
+import { questionsFlag, questionsReason, systemReasonOf, type FlagWhy } from "./needs-you-reason";
 import { requireCan } from "./permissions";
 import { inboxCards, waitingCounts } from "./inbox-order";
 import {
@@ -245,7 +246,7 @@ export class TicketService {
           upNextAt: this.now().toISOString(),
           sentBackReason: null,
           // Pulling it forward is Andy's decision, so an old flag doesn't hold it back.
-          needsAttention: open > 0,
+          ...questionsFlag(open > 0, this.now()),
         },
         ifUpdatedAt: ticket.updatedAt,
       },
@@ -302,6 +303,7 @@ export class TicketService {
         {
           fields: {
             needsAttention: true,
+            needsYouReason: questionsReason(this.now()),
             dorStatus: "not_met",
             refineAssumptions: ticket.refineAssumptions.map((a) =>
               a.id === assumptionId ? { ...a, status: "promoted", questionId: question.id } : a,
@@ -361,7 +363,16 @@ export class TicketService {
         fields: {
           refineAssumptions,
           dorStatus: met ? "met" : "not_met",
-          needsAttention: open > 0 || (!met && !gapWaiting),
+          ...(open === 0 && !met && !gapWaiting
+            ? {
+                needsAttention: true,
+                needsYouReason: systemReasonOf(
+                  "not_ready",
+                  "The held gap is accepted, but the Definition of Ready still misses fields.",
+                  this.now(),
+                ),
+              }
+            : questionsFlag(open > 0, this.now())),
         },
         ifUpdatedAt: ticket.updatedAt,
       },
@@ -690,7 +701,16 @@ export class TicketService {
         fields: {
           ...(unarchive ? { archived: false } : {}),
           ...(reopen ? { needsAttention: false } : {}),
-          ...(failedVerify ? { needsAttention: true } : {}),
+          ...(failedVerify
+            ? {
+                needsAttention: true,
+                needsYouReason: systemReasonOf(
+                  "verify_failed",
+                  reason?.trim() || "Sent back from Verifying.",
+                  this.now(),
+                ),
+              }
+            : {}),
         },
         stage: { to, forced: force, reason: reason?.trim() || null },
         ifUpdatedAt: ticket.updatedAt,
@@ -912,17 +932,31 @@ export class TicketService {
     return this.tracker.updateTicket(
       projectId,
       ticketId,
-      { fields: { needsAttention: open > 0 } },
+      {
+        fields:
+          open > 0
+            ? { needsAttention: true, needsYouReason: questionsReason(this.now()) }
+            : { needsAttention: false },
+      },
       actor,
     );
   }
 
-  /** Puts the ticket in the Needs-you inbox. */
-  flag(projectId: string, ticketId: string, actor: EventActor): Promise<Ticket> {
+  /**
+   * Puts the ticket in the Needs-you inbox. The system and agents say why (ADR-0189): the cause
+   * and a note that says what to do, stored beside the flag. The caller writes its own timeline
+   * comment. A person may flag without one.
+   */
+  flag(projectId: string, ticketId: string, actor: EventActor, why?: FlagWhy): Promise<Ticket> {
     return this.tracker.updateTicket(
       projectId,
       ticketId,
-      { fields: { needsAttention: true } },
+      {
+        fields: {
+          needsAttention: true,
+          ...(why ? { needsYouReason: systemReasonOf(why.cause, why.note, this.now()) } : {}),
+        },
+      },
       actor,
     );
   }
@@ -950,7 +984,13 @@ export class TicketService {
     await this.tracker.updateTicket(
       projectId,
       ticketId,
-      { fields: { needsAttention: true, dorStatus: "not_met" } },
+      {
+        fields: {
+          needsAttention: true,
+          needsYouReason: questionsReason(this.now()),
+          dorStatus: "not_met",
+        },
+      },
       "system",
     );
     return question;
@@ -990,7 +1030,7 @@ export class TicketService {
       ticket.id,
       {
         fields: {
-          needsAttention: open > 0 || held,
+          ...questionsFlag(open > 0 || held, this.now()),
           dorStatus: met ? "met" : "not_met",
           ...(promotedGap
             ? {

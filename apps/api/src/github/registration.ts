@@ -21,6 +21,7 @@ import {
   renderReport,
   type BaselinePlan,
 } from "../../../../platform/baseline/plan.mjs";
+import { systemReasonOf } from "@andy/domain";
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
   console.log(JSON.stringify({ severity, message, component: "baseline-pr", ...fields }));
@@ -316,6 +317,11 @@ export class BaselineProposer {
               : body
           }\n\n${DATA_NOTE}`,
           needsAttention: true,
+          needsYouReason: systemReasonOf(
+            "todo",
+            `${title}: the description says what to do.`,
+            new Date(),
+          ),
         },
         "system",
       );

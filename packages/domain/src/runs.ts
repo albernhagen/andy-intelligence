@@ -61,7 +61,7 @@ import {
   type NeedsYouReason,
   type ModelCatalog,
 } from "@andy/contracts";
-import { needsYouReasonOf } from "./needs-you-reason";
+import { needsYouReasonOf, flagForAndy, systemReasonOf } from "./needs-you-reason";
 import { buildBaseBranch } from "./night-branch";
 import type { EpicMode } from "./epic-mode";
 import { MAX_ACTIVE_RUNS_GLOBAL, isInFlight, wasDispatched } from "./dispatch-caps";
@@ -1171,17 +1171,12 @@ export class RunService {
     if (resolved.route) return resolved;
     const reason = `no usable route for the ${resolved.tier} tier${resolved.skipped.length > 0 ? `: ${skippedText(resolved.skipped)}` : ""}`;
     if (!opts.quiet && !ticket.needsAttention) {
-      await this.tracker.addComment(
-        ticket.projectId,
-        ticket.id,
+      await flagForAndy(
+        this.tracker,
+        ticket,
+        "start_failed",
         `Couldn't start a ${step} task: ${reason}. Fix the routing (Settings) or the ticket's model pin, then start it again from the ticket: dispatch skips it while it needs you.`,
-        "system",
-      );
-      await this.tracker.updateTicket(
-        ticket.projectId,
-        ticket.id,
-        { fields: { needsAttention: true, needsYouReason: null } },
-        "system",
+        this.now(),
       );
     }
     throw new DomainError(
@@ -1901,7 +1896,16 @@ export class RunService {
       await this.tracker.updateTicket(
         projectId,
         ticketId,
-        { fields: { needsAttention: true, needsYouReason: null } },
+        {
+          fields: {
+            needsAttention: true,
+            needsYouReason: systemReasonOf(
+              "plan_rejected",
+              reason ? `Plan rejected: ${reason}` : "Plan rejected.",
+              this.now(),
+            ),
+          },
+        },
         decider.actor,
       );
     }
@@ -2248,7 +2252,7 @@ export class RunService {
     if (!run.ticketId) return;
     const needsYouReason =
       rejected === undefined
-        ? null
+        ? systemReasonOf("plan_review", "A plan waits for your approval.", this.now())
         : needsYouReasonOf(run, "task_failed", rejected ?? run.error ?? run.summary, this.now());
     await this.tracker.updateTicket(
       run.projectId,

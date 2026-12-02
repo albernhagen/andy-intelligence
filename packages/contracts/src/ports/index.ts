@@ -117,6 +117,8 @@ export const NewTicket = Ticket.pick({ title: true }).extend({
   overrides: Ticket.shape.overrides.default({}),
   blockedBy: z.array(Id).default([]),
   needsAttention: z.boolean().default(false),
+  /** Why the system made a flagged ticket (ADR-0189); required with `needsAttention` from it. */
+  needsYouReason: NeedsYouReason.nullable().default(null),
   dorStatus: DorStatus.default("not_met"),
 });
 export type NewTicket = z.input<typeof NewTicket>;
@@ -161,7 +163,7 @@ export const TicketFields = Ticket.pick({
     upNextRank: z.string().min(1).nullable().optional(),
     upNextAt: Timestamp.nullable().optional(),
     sentBackReason: z.string().max(300).nullable().optional(),
-    /** Set only by the run service (ADR-0177); the edit paths leave it out. */
+    /** Set only by the system (ADR-0177, ADR-0188); the edit paths leave it out. */
     needsYouReason: NeedsYouReason.nullable().optional(),
     refineAssumptions: z.array(Assumption).optional(),
     outcome: EpicOutcome.nullable().optional(),

@@ -288,6 +288,47 @@ export function workTrackerContract(name: string, make: () => Promise<WorkTracke
       expect(done.needsAttention).toBe(false);
     });
 
+    it("GivenTheSystemOrAnAgent_WhenItFlagsWithoutAReason_ThenRefused", async () => {
+      // ADR-0189 (Andy, 2026-12-02): nothing flags Andy without a why and a next step.
+      const { tracker, project: p, ticket: t } = await setup();
+      for (const actor of ["system", "agent:r1"] as const) {
+        await expect(
+          tracker.updateTicket(p.id, t.id, { fields: { needsAttention: true } }, actor),
+        ).rejects.toThrow(/without a reason/);
+        await expect(
+          tracker.createTicket(p.id, { title: "Flagged", needsAttention: true }, actor),
+        ).rejects.toThrow(/without a reason/);
+      }
+      expect((await tracker.getTicket(p.id, t.id))?.needsAttention).toBe(false);
+    });
+
+    it("GivenASystemFlagWithAReason_WhenWritten_ThenTheReasonIsStored", async () => {
+      const { tracker, project: p, ticket: t } = await setup();
+      const needsYouReason = {
+        kind: "system" as const,
+        cause: "verifying_stuck" as const,
+        note: "In Verifying for over 2 hours.",
+        at: "2026-12-02T00:00:00.000Z",
+      };
+      const flagged = await tracker.updateTicket(
+        p.id,
+        t.id,
+        { fields: { needsAttention: true, needsYouReason } },
+        "system",
+      );
+      expect(flagged).toMatchObject({ needsAttention: true, needsYouReason });
+      const made = await tracker.createTicket(
+        p.id,
+        {
+          title: "Todo",
+          needsAttention: true,
+          needsYouReason: { ...needsYouReason, cause: "todo" },
+        },
+        "system",
+      );
+      expect(made.needsYouReason).toMatchObject({ kind: "system", cause: "todo" });
+    });
+
     it("GivenFractionalRanks_WhenListed_ThenSortedByCodeUnitOrder", async () => {
       // Board reorders (AI-28) write ranks such as "0000000001.5"; '.' sorts before digits.
       const { tracker, project, ticket } = await setup();
@@ -330,7 +371,7 @@ export function workTrackerContract(name: string, make: () => Promise<WorkTracke
         project.id,
         ticket.id,
         { fields: { needsAttention: true } },
-        "system",
+        "andy",
       );
       expect(
         (await tracker.listTickets(project.id, { needsAttention: true })).map((t) => t.id),

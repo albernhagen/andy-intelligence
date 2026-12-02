@@ -289,15 +289,17 @@ export class PullRequestGate {
       return;
     }
     const { ticket } = found.agent;
-    if (flag) await this.tickets.flag(ticket.projectId, ticket.id, "system");
-    await this.tracker.addComment(
-      ticket.projectId,
-      ticket.id,
+    const text =
       note === "held"
         ? `${flag ? "Needs you: " : ""}the merge queue is holding PR #${entry.number}: ${reason}. It stays queued and merges once the default branch is green.`
-        : `${flag ? "Needs you: " : ""}the merge queue dropped PR #${entry.number}: ${reason}. The gate offers it again once it is clean, or merge it yourself.`,
-      "system",
-    );
+        : `${flag ? "Needs you: " : ""}the merge queue dropped PR #${entry.number}: ${reason}. The gate offers it again once it is clean, or merge it yourself.`;
+    if (flag) {
+      await this.tickets.flag(ticket.projectId, ticket.id, "system", {
+        cause: "merge_failed",
+        note: text,
+      });
+    }
+    await this.tracker.addComment(ticket.projectId, ticket.id, text, "system");
   }
 
   private async queuedPr(
@@ -404,13 +406,12 @@ export class PullRequestGate {
       const mergeError = errorText(err);
       log("ERROR", "auto-merge failed", { ...base, error: mergeError });
       await this.runs.update(run.id, { mergeError }, ["succeeded"]);
-      await this.tickets.flag(ticket.projectId, ticket.id, "system");
-      await this.tracker.addComment(
-        ticket.projectId,
-        ticket.id,
-        `Auto-merge of PR #${pr.number} failed; it waits for you: ${mergeError}`,
-        "system",
-      );
+      const note = `Auto-merge of PR #${pr.number} failed; it waits for you: ${mergeError}`;
+      await this.tickets.flag(ticket.projectId, ticket.id, "system", {
+        cause: "merge_failed",
+        note,
+      });
+      await this.tracker.addComment(ticket.projectId, ticket.id, note, "system");
       return { result: "merge_failed", ...base };
     }
     if (epicKey) {
@@ -459,13 +460,12 @@ export class PullRequestGate {
       const error = errorText(err);
       log("ERROR", "epic merge bookkeeping failed", { pr: pr.number, runId: run.id, error });
       try {
-        await this.tickets.flag(ticket.projectId, ticket.id, "system");
-        await this.tracker.addComment(
-          ticket.projectId,
-          ticket.id,
-          `PR #${pr.number} merged into ${pr.baseRef}, but recording it failed (retried when its close arrives): ${error}`,
-          "system",
-        );
+        const note = `PR #${pr.number} merged into ${pr.baseRef}, but recording it failed (retried when its close arrives): ${error}`;
+        await this.tickets.flag(ticket.projectId, ticket.id, "system", {
+          cause: "merge_failed",
+          note,
+        });
+        await this.tracker.addComment(ticket.projectId, ticket.id, note, "system");
       } catch (flagErr) {
         log("ERROR", "flag after epic merge failed", { runId: run.id, error: errorText(flagErr) });
       }
@@ -635,17 +635,13 @@ export class PullRequestGate {
   private async flagOnce(run: Run, ticket: Ticket, decision: GateDecision): Promise<void> {
     if (run.gateFlaggedAt) return;
     await this.runs.update(run.id, { gateFlaggedAt: this.now().toISOString() }, ["succeeded"]);
-    await this.tickets.flag(ticket.projectId, ticket.id, "system");
     // A spike's protected path is also outside docs/: list it once.
     const files = [...new Set([...decision.protectedFiles, ...decision.outsideDocs])]
       .slice(0, MAX_LISTED_FILES)
       .join(", ");
-    await this.tracker.addComment(
-      ticket.projectId,
-      ticket.id,
-      `The PR won't auto-merge (${decision.reasons.join(", ")})${files ? `: ${files}` : ""}.`,
-      "system",
-    );
+    const note = `The PR won't auto-merge (${decision.reasons.join(", ")})${files ? `: ${files}` : ""}. Review it, then merge it yourself or send it back.`;
+    await this.tickets.flag(ticket.projectId, ticket.id, "system", { cause: "merge_hold", note });
+    await this.tracker.addComment(ticket.projectId, ticket.id, note, "system");
   }
 
   /** The build run that owns this PR, or null for anything else (human PRs, forks, look-alikes). */

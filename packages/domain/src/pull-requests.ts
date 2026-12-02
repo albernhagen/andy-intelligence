@@ -219,7 +219,10 @@ export class PullRequestTickets {
     if (rework) {
       await this.tickets.move(ticket.projectId, ticket.id, "in_progress", "system", { reason });
     }
-    await this.tickets.flag(ticket.projectId, ticket.id, "system");
+    await this.tickets.flag(ticket.projectId, ticket.id, "system", {
+      cause: "pr_closed",
+      note: `${reason}. Start a build again, move the ticket back to Backlog, or cancel it.`,
+    });
     return { ...base, moves: rework ? ["in_progress"] : [], flagged: true };
   }
 

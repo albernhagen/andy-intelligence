@@ -372,7 +372,22 @@ describe("GitHub webhook receiver", () => {
       it("GivenOpenQuestions_WhenItsPullRequestMerges_ThenWithdrawnAndNeedsYouCleared", async () => {
         const t = await ticketAt("backlog");
         await tracker.askQuestion("ai", t.id, { text: "Which?" }, "agent:r1");
-        await tracker.updateTicket("ai", t.id, { fields: { needsAttention: true } }, "system");
+        await tracker.updateTicket(
+          "ai",
+          t.id,
+          {
+            fields: {
+              needsAttention: true,
+              needsYouReason: {
+                kind: "system",
+                cause: "todo",
+                note: "Test flag.",
+                at: "2026-01-01T00:00:00.000Z",
+              },
+            },
+          },
+          "system",
+        );
         await deliver({ payload: merged() });
         expect(await tracker.getTicket("ai", t.id)).toMatchObject({
           stage: "done",

@@ -236,7 +236,22 @@ describe("PullRequestTickets", () => {
     tracker.updateTicket = async (projectId, ticketId, change, actor) => {
       if (change.stage && ++stageWrites === 2) {
         // A run report lands between the first and second step.
-        await update(projectId, ticketId, { fields: { needsAttention: true } }, "system");
+        await update(
+          projectId,
+          ticketId,
+          {
+            fields: {
+              needsAttention: true,
+              needsYouReason: {
+                kind: "system",
+                cause: "todo",
+                note: "Test flag.",
+                at: "2026-01-01T00:00:00.000Z",
+              },
+            },
+          },
+          "system",
+        );
       }
       return update(projectId, ticketId, change, actor);
     };
@@ -364,7 +379,7 @@ describe("PullRequestTickets", () => {
 
   it("GivenAFlagFromSomethingElse_WhenAPullRequestOpens_ThenTheFlagStays", async () => {
     const t = await ticketAt("in_progress");
-    await service.flag(project.id, t.id, "system");
+    await service.flag(project.id, t.id, "system", { cause: "todo", note: "Test flag." });
     await prs.apply(prEvent("closed", { number: 69, state: "closed" }), project);
     const result = await prs.apply(prEvent("opened"), project);
     expect(result.unflagged).toBeUndefined();

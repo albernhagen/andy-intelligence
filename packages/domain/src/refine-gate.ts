@@ -16,6 +16,7 @@ import {
 import { checkDor, heldGaps } from "./dor";
 import { linkSiblingBlockers } from "./sibling-links";
 import type { NightUnattended } from "./night-unattended";
+import { questionsReason, questionsFlag, systemReasonOf } from "./needs-you-reason";
 
 function log(severity: "INFO" | "WARNING", message: string, fields: object = {}) {
   console.log(JSON.stringify({ severity, message, component: "refine-gate", ...fields }));
@@ -387,7 +388,19 @@ export class RefineGate {
     // ADR-0164: an epic's stage follows its tickets, so refine never moves it.
     const toReady = readyNow && ticket.type !== "epic";
     // Nothing to ask and still not ready: another run would learn nothing new, so Andy decides.
-    const needsAttention = !readyNow;
+    // ADR-0189: open questions are the ask; with none, the missing fields are.
+    const flag = readyNow
+      ? { needsAttention: false as const }
+      : open > 0
+        ? questionsFlag(true, this.now())
+        : {
+            needsAttention: true as const,
+            needsYouReason: systemReasonOf(
+              "not_ready",
+              `Refine has nothing more to ask, but the Definition of Ready still misses: ${dor.missing.join(", ")}.`,
+              this.now(),
+            ),
+          };
     await this.tracker.updateTicket(
       ticket.projectId,
       ticket.id,
@@ -395,7 +408,7 @@ export class RefineGate {
         fields: {
           ...fills,
           refineAssumptions,
-          needsAttention,
+          ...flag,
           dorStatus: dor.met ? "met" : "not_met",
         },
         ...(toReady
@@ -503,7 +516,12 @@ export class RefineGate {
         ticket.projectId,
         ticket.id,
         {
-          fields: { needsAttention: true, dorStatus: "not_met", refineAssumptions },
+          fields: {
+            needsAttention: true,
+            needsYouReason: questionsReason(this.now()),
+            dorStatus: "not_met",
+            refineAssumptions,
+          },
           ifUpdatedAt: ticket.updatedAt,
         },
         "system",

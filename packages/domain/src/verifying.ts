@@ -6,6 +6,7 @@ import type {
   WatchdogQueue,
   WorkTracker,
 } from "@andy/contracts";
+import { flagForAndy } from "./needs-you-reason";
 
 /**
  * The Verifying stage (AI-181: M6.5, ADR-0114): Ready for review → Verifying → Done for every
@@ -107,17 +108,17 @@ export class VerifyingChecks {
     if (left > EARLY_SLACK_MS) return "superseded";
     if (left > 0) return "early";
     if (ticket.needsAttention) return "already_flagged";
-    await this.tracker.updateTicket(
-      projectId,
-      ticketId,
-      { fields: { needsAttention: true } },
-      "system",
-    );
-    await this.tracker.addComment(
-      projectId,
-      ticketId,
-      "In Verifying for over 2 hours: check the deploy and the verify task, or move the ticket by hand.",
-      "system",
+    // ADR-0189: a hand move into Verifying starts no deploy watch or verify task, so say so.
+    const byHand =
+      entry !== undefined && entry.actor !== "system" && !entry.actor.startsWith("agent:");
+    await flagForAndy(
+      this.tracker,
+      ticket,
+      byHand ? "verifying_moved_by_hand" : "verifying_stuck",
+      byHand
+        ? "In Verifying for over 2 hours after a hand move, so no deploy watch or verify task checks it. If the change is live, move the ticket to Done; if not, move it back to In progress."
+        : "In Verifying for over 2 hours: check the deploy and the verify task. If the change is live, move the ticket to Done; if not, move it back to In progress.",
+      this.now(),
     );
     return "flagged";
   }

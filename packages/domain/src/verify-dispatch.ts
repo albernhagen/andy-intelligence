@@ -22,6 +22,7 @@ import {
 } from "@andy/contracts";
 import { DomainError } from "./errors";
 import { isDispatchable } from "./worker";
+import { type FlagWhy } from "./needs-you-reason";
 
 /**
  * The verification run (AI-188: M6.7, ADR-0159): makes the Verifying stage (AI-181: M6.5) exit on
@@ -190,7 +191,7 @@ export interface VerifyTickets {
     actor: "system",
     opts: { reason: string; fixQueued?: boolean },
   ): Promise<Ticket>;
-  flag(projectId: string, ticketId: string, actor: "system"): Promise<Ticket>;
+  flag(projectId: string, ticketId: string, actor: "system", why: FlagWhy): Promise<Ticket>;
 }
 
 export interface VerificationDeps {
@@ -351,7 +352,10 @@ export class VerificationService {
 
   private async sendTicketBack(projectId: string, ticket: Ticket, why: string): Promise<void> {
     await this.deps.tickets.move(projectId, ticket.id, "in_progress", "system", { reason: why });
-    await this.deps.tickets.flag(projectId, ticket.id, "system");
+    await this.deps.tickets.flag(projectId, ticket.id, "system", {
+      cause: "deploy_failed",
+      note: why,
+    });
     await this.deps.tracker.addComment(projectId, ticket.id, why, "system");
   }
 
@@ -396,13 +400,9 @@ export class VerificationService {
         continue;
       }
       if (ticket.needsAttention) continue;
-      await this.deps.tickets.flag(projectId, ticket.id, "system");
-      await this.deps.tracker.addComment(
-        projectId,
-        ticket.id,
-        `${MAX_VERIFY_TASKS_PER_TICKET} verify tasks ended without a verdict for this ticket: check it by hand and move it.`,
-        "system",
-      );
+      const note = `${MAX_VERIFY_TASKS_PER_TICKET} verify tasks ended without a verdict for this ticket: check it by hand and move it.`;
+      await this.deps.tickets.flag(projectId, ticket.id, "system", { cause: "verify_cap", note });
+      await this.deps.tracker.addComment(projectId, ticket.id, note, "system");
     }
     return kept;
   }
@@ -567,7 +567,12 @@ export class VerifyResults {
           reason: `Verify task ${run.id} failed it`,
           fixQueued: fix.kind === "queue",
         });
-        if (fix.kind !== "queue") await this.tickets.flag(run.projectId, ticket.id, "system");
+        if (fix.kind !== "queue") {
+          await this.tickets.flag(run.projectId, ticket.id, "system", {
+            cause: "verify_failed",
+            note: `Verify task ${run.id} failed it: its report is on the timeline.`,
+          });
+        }
         await this.tracker.addComment(run.projectId, ticket.id, verdictComment(tv, url), "system");
         if (fix.kind === "queue") await this.queueFix(run, ticket, fix.attempt);
         else if (fix.kind === "cap") {
@@ -631,7 +636,10 @@ export class VerifyResults {
       });
     } catch (err) {
       log("ERROR", "fix task not queued", { ticket: ticket.key, error: String(err) });
-      await this.tickets.flag(run.projectId, ticket.id, "system");
+      await this.tickets.flag(run.projectId, ticket.id, "system", {
+        cause: "verify_failed",
+        note: `Verify task ${run.id} failed it and its fix build couldn't be queued: start a build by hand.`,
+      });
     }
   }
 }

@@ -27,6 +27,7 @@ import {
   readMainChecks,
   type QueueJudgement,
   type QueueMergeResult,
+  systemReasonOf,
 } from "@andy/domain";
 import { FixedWindowLimiter } from "./mcp/rate-limit";
 
@@ -434,21 +435,24 @@ export class PullRequestMerger {
       });
       return;
     }
+    const text =
+      note === "held"
+        ? `${flag ? "Needs you: " : ""}the merge queue is holding PR #${entry.number} (asked by ${entry.enqueuedBy}): ${reason}. It stays queued and merges once the default branch is green, with no second call.`
+        : `${flag ? "Needs you: " : ""}the merge queue dropped PR #${entry.number} (asked by ${entry.enqueuedBy}): ${reason}. ${entry.approval === "owner" ? "Click Merge again" : "Call merge_pr again"} once it is clean on the latest default branch, or merge it yourself.`;
     if (flag) {
       await this.tracker.updateTicket(
         ticket.projectId,
         ticket.id,
-        { fields: { needsAttention: true } },
+        {
+          fields: {
+            needsAttention: true,
+            needsYouReason: systemReasonOf("merge_failed", text, this.now()),
+          },
+        },
         "system",
       );
     }
-    await this.record(
-      ticket,
-      "system",
-      note === "held"
-        ? `${flag ? "Needs you: " : ""}the merge queue is holding PR #${entry.number} (asked by ${entry.enqueuedBy}): ${reason}. It stays queued and merges once the default branch is green, with no second call.`
-        : `${flag ? "Needs you: " : ""}the merge queue dropped PR #${entry.number} (asked by ${entry.enqueuedBy}): ${reason}. ${entry.approval === "owner" ? "Click Merge again" : "Call merge_pr again"} once it is clean on the latest default branch, or merge it yourself.`,
-    );
+    await this.record(ticket, "system", text);
   }
 
   private async queuedPr(

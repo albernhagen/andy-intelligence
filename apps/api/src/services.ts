@@ -70,6 +70,7 @@ import {
   TicketCosts,
   type EpicBranchOpener,
   AdrNumbers,
+  type FlagWhy,
 } from "@andy/domain";
 import {
   InMemoryMergeQueueStore,
@@ -302,7 +303,8 @@ export function createServices(raw: AppDeps): Services {
   const verifyTickets: VerifyTickets = {
     move: (projectId, ticketId, to, actor, opts): Promise<Ticket> =>
       service.move(projectId, ticketId, to, actor, opts),
-    flag: (projectId, ticketId, actor): Promise<Ticket> => service.flag(projectId, ticketId, actor),
+    flag: (projectId, ticketId, actor, why): Promise<Ticket> =>
+      service.flag(projectId, ticketId, actor, why),
   };
   const verifyResults: VerifyResults | null = deps.deployments
     ? new VerifyResults(deps.tracker, verifyTickets, deps.deployments, now)
@@ -397,8 +399,12 @@ export function createServices(raw: AppDeps): Services {
   // places a launch ends: `NightLaunches.end` (stop, stop time) and the build dispatcher (done,
   // a budget limit). `flag` is looked up when a launch ends: `service` is built further down.
   const flagger: Pick<TicketService, "flag"> = {
-    flag: (projectId: string, ticketId: string, actor: EventActor): Promise<Ticket> =>
-      service.flag(projectId, ticketId, actor),
+    flag: (
+      projectId: string,
+      ticketId: string,
+      actor: EventActor,
+      why?: FlagWhy,
+    ): Promise<Ticket> => service.flag(projectId, ticketId, actor, why),
   };
   const morning = deps.nightLaunches
     ? new MorningSteps(

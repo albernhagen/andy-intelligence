@@ -126,6 +126,10 @@ export function buildTicket(
   at: Date,
 ): { ticket: Ticket; events: TicketEvent[] } {
   const t = NewTicket.parse(input);
+  const byPerson = actor !== "system" && !actor.startsWith("agent:");
+  if (!byPerson && t.needsAttention && !t.needsYouReason) {
+    throw new Error(`${actor} made a Needs-you ticket without a reason (ADR-0189)`);
+  }
   const now = at.toISOString();
   const ticket: Ticket = {
     ...t,
@@ -138,7 +142,7 @@ export function buildTicket(
     upNextRank: null,
     upNextAt: null,
     sentBackReason: null,
-    needsYouReason: null,
+    needsYouReason: t.needsAttention ? t.needsYouReason : null,
     refineAssumptions: [],
     milestoneId: null,
     risk: null,
@@ -182,6 +186,14 @@ export function applyTicketChange(
     !(byPerson && fields.needsAttention === current.needsAttention)
   ) {
     fields.needsYouReason = null;
+  }
+
+  // ADR-0189 (Andy, 2026-12-02): nothing flags Andy without a why and a next step. The system
+  // and agents always store a reason with the flag; only a person may flag without one.
+  if (!byPerson && fields.needsAttention === true && !fields.needsYouReason) {
+    throw new Error(
+      `ticket ${current.key}: ${actor} flagged it Needs-you without a reason (ADR-0189)`,
+    );
   }
 
   const diff: Record<string, { from: unknown; to: unknown }> = {};

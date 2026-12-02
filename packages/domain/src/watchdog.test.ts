@@ -303,15 +303,30 @@ describe("RunService watchdog", () => {
     expect((await ticket()).needsYouReason).toBeNull();
   });
 
-  it("GivenAFlaggedTicketWithAReason_WhenTheSystemFlagsItForAnotherCause_ThenTheOldReasonGoes", async () => {
+  it("GivenAFlaggedTicketWithAReason_WhenTheSystemFlagsItForAnotherCause_ThenThatCauseReplacesIt", async () => {
     const run = await service.start(projectId, ticketId, "refine");
     await service.report(run.id, (await runs.get(run.id))!.executor!, failedReport);
     const [retry] = await runs.listActive(projectId);
     await service.report(retry!.id, (await runs.get(retry!.id))!.executor!, failedReport);
     expect((await ticket()).needsYouReason).not.toBeNull();
     // As the sync, verify, night and dispatch writers do: the flag again, for their own cause.
-    await tracker.updateTicket(projectId, ticketId, { fields: { needsAttention: true } }, "system");
-    expect((await ticket()).needsYouReason).toBeNull();
+    await tracker.updateTicket(
+      projectId,
+      ticketId,
+      {
+        fields: {
+          needsAttention: true,
+          needsYouReason: {
+            kind: "system",
+            cause: "todo",
+            note: "Test flag.",
+            at: "2026-01-01T00:00:00.000Z",
+          },
+        },
+      },
+      "system",
+    );
+    expect((await ticket()).needsYouReason).toMatchObject({ kind: "system", cause: "todo" });
   });
 
   it("GivenAFlaggedTicketWithAReason_WhenAnotherTaskStarts_ThenTheOldReasonGoes", async () => {

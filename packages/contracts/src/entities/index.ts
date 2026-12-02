@@ -193,7 +193,7 @@ export const NEEDS_YOU_REASON_MAX = 300;
  * `needsAttention` so the ticket page, the inbox and MCP say the same thing without reading the
  * timeline. `reason` is the task's own words: untrusted text, shown as plain text only.
  */
-export const NeedsYouReason = z.object({
+export const RunNeedsYouReason = z.object({
   /**
    * `task_failed`: the task ran and failed (or its result was rejected). `platform_failed`: the
    * executor failed before the agent ran (sandbox check, setup, credential), so starting it again
@@ -207,6 +207,80 @@ export const NeedsYouReason = z.object({
   logUrl: z.url().nullable(),
   at: Timestamp,
 });
+export type RunNeedsYouReason = z.infer<typeof RunNeedsYouReason>;
+
+/** Longest stored note a system flag leaves on its ticket (ADR-0189). */
+export const NEEDS_YOU_NOTE_MAX = 600;
+
+/**
+ * What made the system flag a ticket (ADR-0189), other than a failed agent task. Every system or
+ * agent flag names one, so Andy is never flagged without a why and a next step. The words for
+ * each live in `CAUSE_ADVICE` (packages/domain/src/needs-you-reason.ts).
+ */
+export const NeedsYouCause = z.enum([
+  /** Open questions (asked, promoted or held gaps): the questions are the ask. */
+  "questions",
+  /** A plan waits for Andy's approval: the plan is the ask. */
+  "plan_review",
+  /** Refine ended with nothing to ask, but the Definition of Ready still misses fields. */
+  "not_ready",
+  /** 2 hours in Verifying. */
+  "verifying_stuck",
+  /** 2 hours in Verifying after a hand move in, so no verify task watches it. */
+  "verifying_moved_by_hand",
+  /** The verify task failed it, or its fix couldn't be queued. */
+  "verify_failed",
+  /** Verify tasks ended without a verdict too often. */
+  "verify_cap",
+  /** The deploy of its merge failed. */
+  "deploy_failed",
+  /** Refine gave up (or couldn't start, see `start_failed`). */
+  "refine_cap",
+  /** Build or plan tasks gave up. */
+  "build_cap",
+  /** A task couldn't start (routing, dispatch). */
+  "start_failed",
+  /** CI fix tasks used up on its PR. */
+  "fix_cap",
+  /** Sync tasks used up on its PR for the day. */
+  "sync_cap",
+  /** Its PR was closed unmerged. */
+  "pr_closed",
+  /** The PR is one only Andy merges (kept or protected paths). */
+  "merge_hold",
+  /** A merge (queue, auto-merge, epic bookkeeping) failed or was held. */
+  "merge_failed",
+  /** Andy rejected its plan. */
+  "plan_rejected",
+  /** The epic's stage couldn't follow its tickets. */
+  "epic_sync",
+  /** A night launch skipped it or ended before it finished. */
+  "night_skipped",
+  /** A night launch ended: its morning report waits. */
+  "night_report",
+  /** A ticket the system made for Andy: its description holds the steps. */
+  "todo",
+]);
+export type NeedsYouCause = z.infer<typeof NeedsYouCause>;
+
+/**
+ * Why the system flagged a ticket (ADR-0189): the cause and the note it wrote on the timeline,
+ * which says what to do. System-written, but it can quote names from outside (check names, PR
+ * numbers): plain text only.
+ */
+export const SystemNeedsYouReason = z.object({
+  kind: z.literal("system"),
+  cause: NeedsYouCause,
+  note: z.string().min(1).max(NEEDS_YOU_NOTE_MAX),
+  at: Timestamp,
+});
+export type SystemNeedsYouReason = z.infer<typeof SystemNeedsYouReason>;
+
+/** A failed task's reason (ADR-0177) or a system flag's (ADR-0189). */
+export const NeedsYouReason = z.discriminatedUnion("kind", [
+  RunNeedsYouReason,
+  SystemNeedsYouReason,
+]);
 export type NeedsYouReason = z.infer<typeof NeedsYouReason>;
 /** Longest epic outcome: one line the roadmap shows (ADR-0108). */
 export const EPIC_OUTCOME_MAX = 300;
