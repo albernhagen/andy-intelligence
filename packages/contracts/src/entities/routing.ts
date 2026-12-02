@@ -77,6 +77,8 @@ export const LATER_STEP_TIERS = {
   "ideate-chat": "strong",
   // AI-434: a milestone's interview.
   "milestone-chat": "strong",
+  // AI-443: a fix run edits code like a build, sized by its ticket.
+  fix: "by_size",
   // AI-436: a ticket's refine chat.
   "refine-chat": "strong",
 } as const;

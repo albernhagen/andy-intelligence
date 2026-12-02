@@ -780,6 +780,13 @@ export class InMemoryCodeHost implements CodeHost {
     return structuredClone(pr?.checks ?? { items: [], complete: true });
   }
 
+  /** Test seam: check logs by check id. */
+  readonly checkLogs = new Map<number, string>();
+
+  async checkLog(_fullName: string, checkId: number, maxChars: number): Promise<string | null> {
+    return this.checkLogs.get(checkId)?.slice(-maxChars) ?? null;
+  }
+
   async listRequiredChecks(fullName: string): Promise<RequiredCheck[]> {
     return (await this.getRepo(fullName)) ? structuredClone(this.requiredChecks) : [];
   }

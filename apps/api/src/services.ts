@@ -7,6 +7,7 @@ import {
   MilestoneService,
   BuildDispatcher,
   SyncRuns,
+  CiFixRuns,
   MergeHoldReader,
   MergeQueue,
   ProjectService,
@@ -117,6 +118,8 @@ export interface Services extends Required<ToolServices> {
   runners: RunnerService | null;
   claims: LocalClaims | null;
   syncer: SyncRuns;
+  /** Fix runs for agent PRs whose required checks failed (AI-443, ADR-0178). */
+  fixer: CiFixRuns;
   /** The merge queue per repo (AI-110), shared by the gate and `merge_pr`; null without GitHub. */
   mergeQueue: MergeQueue | null;
   /** The `epic` merge mode (AI-216): epic branches for builds and the epic PR. */
@@ -426,6 +429,15 @@ export function createServices(raw: AppDeps): Services {
     now,
     deps.quota ?? null,
   );
+  // AI-443 (ADR-0178): a fix run for an agent PR whose required checks failed; at most 2 per PR.
+  const fixer = new CiFixRuns(
+    deps.tracker,
+    deps.runs,
+    runs,
+    connection ? new ConnectedCodeHost(connection) : null,
+    now,
+    deps.quota ?? null,
+  );
   // AI-110 (ADR-0150): one queue per process over the shared store, so every merge into a
   // default branch (the gate's and merge_pr's) is serialised per repo across instances.
   const mergeQueues = deps.mergeQueues ?? new InMemoryMergeQueueStore();
@@ -438,6 +450,8 @@ export function createServices(raw: AppDeps): Services {
     // AI-75 (ADR-0087): held gaps are asked first, as the question caps allow; no run needed.
     await refiner.askHeld(projectId);
     await syncer.next(projectId);
+    // A fix that waited for a slot or for another run of its ticket (ADR-0178).
+    await fixer.next(projectId);
     if (wakeWaiters) await builder.wakeGlobalCapWaiters(projectId);
     return (await builder.next(projectId)) ?? (await refiner.next(projectId));
   };
@@ -727,6 +741,7 @@ export function createServices(raw: AppDeps): Services {
     runners,
     claims,
     syncer,
+    fixer,
     mergeQueue,
     epicMode,
     dispatchNext,

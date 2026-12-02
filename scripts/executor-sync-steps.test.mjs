@@ -179,6 +179,86 @@ describe("sync steps of the executor workflow", () => {
     expect(passed.outputs.sync_publish).toBe("true");
   });
 
+  // Fix runs (AI-443, ADR-0178) share the sync steps: the same install rule, checks and settle.
+  it("GivenAFixOnAPrThatChangesTheLockfile_WhenGuarded_ThenTheDriftIsReportedAndNothingInstallsOrRuns", () => {
+    const c = checkout({ "pnpm-lock.yaml": "lockfileVersion: 9\n", "src/x.ts": "1\n" });
+    const guard = runStep("Guard the install (fix)", c.root, c.env);
+    expect(guard.status).toBe(0);
+    expect(JSON.parse(guard.outputs.install_drift)).toEqual(["pnpm-lock.yaml"]);
+    const mode = runStep("Decide the agent's mode", c.root, {
+      STEP: "fix",
+      INSTALL_DRIFT: guard.outputs.install_drift,
+    });
+    expect(mode.outputs).toEqual({ edits: "false", skip_agent: "true" });
+  });
+
+  it("GivenAFixOnAPrThatChangesOnlyCode_WhenGuarded_ThenTheAgentRunsInEditMode", () => {
+    const c = checkout({ "src/x.ts": "export const x = 1;\n" });
+    const guard = runStep("Guard the install (fix)", c.root, c.env);
+    expect(guard.status).toBe(0);
+    expect(guard.outputs.install_drift).toBeUndefined();
+    const mode = runStep("Decide the agent's mode", c.root, { STEP: "fix", INSTALL_DRIFT: "" });
+    expect(mode.outputs).toEqual({ edits: "true", skip_agent: "false" });
+  });
+
+  it("GivenAFixCheckoutThatIsNotThePrHead_WhenGuarded_ThenTheStepFails", () => {
+    const c = checkout({ "src/x.ts": "1\n" });
+    const guard = runStep("Guard the install (fix)", c.root, {
+      ...c.env,
+      HEAD_SHA: "0".repeat(40),
+    });
+    expect(guard.status).toBe(1);
+    expect(guard.stdout).toContain("isn't the PR head");
+  });
+
+  it("GivenTheAgentSaysFixed_WhenSettled_ThenOnlyAChangeWhoseChecksPassedPublishes", () => {
+    const report = JSON.stringify({
+      status: "succeeded",
+      output: { outcome: "fixed", summary: "s", reason: "", verification: [] },
+    });
+    const settle = (env) =>
+      runStep("Settle the sync result (sync)", tmpdir(), {
+        STEP: "fix",
+        REPORT: report,
+        AGENT_SYNCED: "true",
+        CHECKS_PROBLEM: "the checks didn't all pass",
+        ...env,
+      });
+    const settled = (run) =>
+      JSON.parse(/report<<\S+\n(.*)\n/.exec(readFileSync(run.outputFile, "utf8"))[1]).output;
+
+    const passed = settle({ HAS_CHANGE: "true", CHECKS_PASSED: "true" });
+    expect(passed.outputs.sync_publish).toBe("true");
+    expect(settled(passed).outcome).toBe("fixed");
+
+    const failed = settle({ HAS_CHANGE: "true", CHECKS_PASSED: "" });
+    expect(failed.outputs.sync_publish).toBeUndefined();
+    expect(settled(failed)).toMatchObject({
+      outcome: "not_fixed",
+      reason: expect.stringContaining("the checks didn't all pass"),
+    });
+
+    const empty = settle({ HAS_CHANGE: "", CHECKS_PASSED: "true" });
+    expect(empty.outputs.sync_publish).toBeUndefined();
+    expect(settled(empty)).toMatchObject({
+      outcome: "not_fixed",
+      reason: expect.stringContaining("changed no file"),
+    });
+  });
+
+  it("GivenTheWorkflow_WhenRead_ThenAFixPublishesOnlyThroughThePublishJobAndTheReportGetsItsBranch", () => {
+    const publish = stepBlock("Publish the fix (fix)").join("\n");
+    expect(publish).toContain("if: needs.context.outputs.step == 'fix'");
+    expect(publish).toContain('executor-publish.mjs" fix');
+    expect(WORKFLOW).toContain(
+      "(needs.context.outputs.step == 'fix' && needs.agent.outputs.sync_publish == 'true' && needs.agent.outputs.change_error == '' && needs.agent.outputs.has_change == 'true')",
+    );
+    expect(WORKFLOW).toContain(
+      "branch: ${{ steps.push.outputs.branch || steps.sync.outputs.branch || steps.fix.outputs.branch }}",
+    );
+    expect(WORKFLOW).toContain("build | sync | fix) read_only=false ;;");
+  });
+
   it("GivenTheChecksStep_WhenRead_ThenItRunsInTheSandboxWithTheScrubAndOnlyAfterTheAgentSynced", () => {
     const block = stepBlock("Run the checks (sync)").join("\n");
     expect(block).toContain('CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"');

@@ -45,6 +45,12 @@ describe("executor-procedure", () => {
     expect(outputs(files, "ticket")).toContain("schema_args=--json-schema '{");
   });
 
+  it("GivenTheFixStep_WhenLoaded_ThenItsProcedureAndSchemaArePassedToTheAgent", () => {
+    const files = loadStep(PROCEDURES, "fix");
+    expect(files.procedure).toContain("# /fix");
+    expect(outputs(files, "ticket")).toContain("schema_args=--json-schema '{");
+  });
+
   it.each([
     ["invalid JSON", "{", "not valid JSON"],
     ["an array", "[]", "not a JSON object"],
