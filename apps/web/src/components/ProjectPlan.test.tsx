@@ -76,10 +76,14 @@ describe("project plan", () => {
   });
 
   it("GivenOnlyAWaitingPlan_WhenTheInboxOpens_ThenItCountsThePlanAndDoesNotSayNothingNeedsYou", async () => {
-    await open("/all/inbox");
+    const h = await open("/all/inbox");
     await screen.findByRole("region", { name: "Project plans" });
     expect(screen.queryByText("Nothing needs you.")).toBeNull();
     // A waiting plan counts, as it does in the header (AI-478).
     expect(screen.getByRole("heading", { name: /Needs you/ }).textContent).toBe("Needs you 1");
+    expect(await screen.findByRole("link", { name: "Inbox 1 waiting on you" })).toBeTruthy();
+    // Polled like every live view, so a plan drafted later reaches the header without a reload.
+    const query = h.queryClient.getQueryCache().find({ queryKey: ["project-plans-waiting"] });
+    expect(query?.meta?.live).toBe(true);
   });
 });
