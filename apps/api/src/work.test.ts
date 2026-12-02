@@ -92,7 +92,13 @@ describe("work across projects (AI-198)", () => {
 
     expect(body.needsYou).toEqual({ tickets: 3, stale: 1, toPickWorker: 1 });
     expect(work.data.needsYou).toEqual(body.needsYou);
-    expect(inbox.data.counts).toEqual({ tickets: 3, stale: 1, byProject: { ai: 1, ops: 2 } });
+    expect(inbox.data.counts).toEqual({
+      total: 3,
+      tickets: 3,
+      stale: 1,
+      decisions: 0,
+      byProject: { ai: 1, ops: 2 },
+    });
     expect(status.data.needsYou).toMatchObject({ tickets: 3, stale: 1 });
   });
 

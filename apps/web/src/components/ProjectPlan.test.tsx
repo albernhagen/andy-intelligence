@@ -75,11 +75,11 @@ describe("project plan", () => {
     expect(await h.tracker.listTickets("trl")).toEqual([]);
   });
 
-  it("GivenOnlyAWaitingPlan_WhenTheInboxOpens_ThenItCountsNoTicketsAndDoesNotSayNothingNeedsYou", async () => {
+  it("GivenOnlyAWaitingPlan_WhenTheInboxOpens_ThenItCountsThePlanAndDoesNotSayNothingNeedsYou", async () => {
     await open("/all/inbox");
     await screen.findByRole("region", { name: "Project plans" });
     expect(screen.queryByText("Nothing needs you.")).toBeNull();
-    // The heading counts tickets, as the header does (AI-347); the plan has its own section.
-    expect(screen.getByRole("heading", { name: /Needs you/ }).textContent).toBe("Needs you 0");
+    // A waiting plan counts, as it does in the header (AI-478).
+    expect(screen.getByRole("heading", { name: /Needs you/ }).textContent).toBe("Needs you 1");
   });
 });

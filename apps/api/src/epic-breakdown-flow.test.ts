@@ -130,6 +130,8 @@ describe("epic breakdowns over MCP and REST (AI-383)", () => {
     expect(inbox.data.epicBreakdowns).toEqual([
       expect.objectContaining({ epicKey: epic.key, epicTitle: "M1: Log runs" }),
     ]);
+    // AI-478: the waiting draft counts in the header's number, so it never reads 0.
+    expect(inbox.data.counts).toMatchObject({ decisions: 1, total: inbox.data.counts.tickets + 1 });
     const overview = await mcp("status");
     expect(overview.data.needsYou.epicBreakdowns).toBe(1);
     const waiting = await t.call("/api/epic-breakdowns/waiting");

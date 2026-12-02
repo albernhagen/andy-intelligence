@@ -25,8 +25,8 @@ import { LiveUpdatesBanner } from "@/components/LiveUpdatesBanner";
 import { QuotaBanner } from "@/components/QuotaBanner";
 import { QuotaGauge, QuotaMeters } from "@/components/QuotaGauge";
 import { Kbd } from "@/components/ui/kbd";
-import { waitingCounts } from "@/lib/needs-you";
-import { useNeedsYou, useProjects } from "@/lib/queries";
+import { useWaitingCounts, waitingLabel } from "@/components/useWaitingCounts";
+import { useProjects } from "@/lib/queries";
 import {
   ALL,
   loadScope,
@@ -147,8 +147,7 @@ function Sidebar(props: {
   openPalette: () => void;
 }) {
   const { scope, section, pathname, links, settings, headerEnd, openPalette } = props;
-  const needsYou = useNeedsYou();
-  const counts = needsYou.data ? waitingCounts(needsYou.data) : null;
+  const counts = useWaitingCounts();
   const inboxCount =
     counts && (scope.kind === "all" ? counts.total : (counts.byProject.get(scope.projectId) ?? 0));
   return (
@@ -193,7 +192,7 @@ function Sidebar(props: {
 function ProjectsGroup(props: {
   scope: Scope;
   section: Section | null;
-  counts: ReturnType<typeof waitingCounts> | null;
+  counts: ReturnType<typeof useWaitingCounts>;
 }) {
   const { scope, section, counts } = props;
   const projects = useProjects();
@@ -243,9 +242,7 @@ function SideLink({
     <Link
       to={item.to}
       aria-current={item.current ? "page" : undefined}
-      aria-label={
-        count ? `${item.label} ${count} ticket${count === 1 ? "" : "s"} waiting on you` : undefined
-      }
+      aria-label={count ? `${item.label} ${waitingLabel(count)}` : undefined}
       className={cn(
         "flex h-8 items-center justify-between gap-2 rounded-md px-2 text-sm font-medium text-muted-foreground hover:bg-raised hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
         item.current && "bg-raised text-foreground ring-1 ring-border",
@@ -397,9 +394,8 @@ function SignOutItem({ headerEnd, className }: { headerEnd: ReactNode; className
 function ProjectPicker(props: { scope: Scope; section: Section; wide?: boolean }) {
   const { scope, section, wide } = props;
   const projects = useProjects();
-  const needsYou = useNeedsYou();
   const navigate = useNavigate();
-  const counts = needsYou.data ? waitingCounts(needsYou.data) : null;
+  const counts = useWaitingCounts();
   const current =
     scope.kind === "project" ? projects.data?.find((p) => p.id === scope.projectId) : undefined;
   const go = (to: Scope) => void navigate({ to: scopePath(to, section) });
@@ -485,10 +481,7 @@ function PickerItem(props: {
       {props.children}
       <span className="ml-auto flex items-center gap-2 pl-4">
         {props.waiting > 0 && (
-          <Badge
-            variant="attention"
-            aria-label={`${props.waiting} ticket${props.waiting === 1 ? "" : "s"} waiting on you`}
-          >
+          <Badge variant="attention" aria-label={waitingLabel(props.waiting)}>
             {props.waiting}
           </Badge>
         )}
@@ -499,14 +492,16 @@ function PickerItem(props: {
 }
 
 /** A project's key, e.g. "AI": the tenant mark beside its name. */
-/** Tickets waiting on Andy across every project, one per inbox card (AI-347); opens that inbox. */
+/**
+ * What waits on Andy across every project: one per inbox card (AI-347), plus waiting drafts and
+ * plans (AI-478); opens that inbox.
+ */
 function NeedsYouCount() {
-  const needsYou = useNeedsYou();
-  const total = needsYou.data ? waitingCounts(needsYou.data).total : null;
+  const total = useWaitingCounts()?.total ?? null;
   return (
     <Link
       to={scopePath(ALL, "inbox")}
-      title={total === null ? undefined : `${total} ticket${total === 1 ? "" : "s"} waiting on you`}
+      title={total === null ? undefined : waitingLabel(total)}
       className={cn(
         "inline-flex h-11 items-center gap-1.5 whitespace-nowrap sm:h-7 rounded-md px-2 text-xs font-medium tabular-nums",
         total ? "bg-attention/15 text-attention" : "text-muted-foreground hover:bg-muted",

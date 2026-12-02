@@ -57,7 +57,8 @@ export function InboxPage() {
   const { waitingMerges } = needsYou.data;
   const merges = waitingMerges.merges.filter((m) => !projectId || m.projectId === projectId);
   const entries = inboxEntries(merges, active, stale, projects.data ?? [], !projectId);
-  // Tickets, as the header and picker count them (AI-347); plans and merges have their own headings.
+  // Tickets, as the header and picker count them (AI-347); the heading adds waiting drafts and
+  // plans as the header does (AI-478); merges have their own heading.
   const total = active.length + stale.length;
   const nothing =
     total +
@@ -73,7 +74,10 @@ export function InboxPage() {
 
   const heading = (
     <h2 className="text-md font-medium">
-      Needs you <span className="text-muted-foreground tabular-nums">{total}</span>
+      Needs you{" "}
+      <span className="text-muted-foreground tabular-nums">
+        {total + plans.shown.length + breakdowns.shown.length}
+      </span>
     </h2>
   );
 
