@@ -46,6 +46,50 @@ describe("chatRouteFor", () => {
     expect(result).toMatchObject({ tier: "strong", routes: [{ model: "claude-opus-5-5" }] });
   });
 
+  it("GivenTheTierRoutedToFable_ThenChatUsesFable52", () => {
+    const config: RoutingConfig = {
+      ...withClaudeApi(true, "frontier"),
+      tiers: {
+        ...DEFAULT_ROUTING.tiers,
+        frontier: [{ harness: "claude-code", provider: "claude-sub", model: "fable" }],
+      },
+    };
+    const result = chatRouteFor("brief-chat", effectiveRouting(config, null));
+    expect(result).toMatchObject({ tier: "frontier", routes: [{ model: "claude-fable-5-2" }] });
+  });
+
+  it.each([
+    ["haiku", "claude-haiku-5-5"],
+    ["Sonnet[1m]", "claude-sonnet-5-5"],
+    ["claude-fable-5-2", "claude-fable-5-2"],
+    ["claude-opus-4-1", "claude-opus-5-5"],
+  ])("GivenTheTierFirstClaudeRouteIs%s_ThenChatUses%s", (model, expected) => {
+    const config: RoutingConfig = {
+      ...withClaudeApi(true),
+      tiers: {
+        ...DEFAULT_ROUTING.tiers,
+        strong: [
+          { harness: "opencode", provider: "openrouter", model: "openai/gpt-5" },
+          { harness: "claude-code", provider: "claude-sub", model },
+        ],
+      },
+    };
+    const result = chatRouteFor("brief-chat", effectiveRouting(config, null));
+    expect(result).toMatchObject({ routes: [{ model: expected }] });
+  });
+
+  it("GivenATierWithNoClaudeRoute_ThenTheTierDefault", () => {
+    const config: RoutingConfig = {
+      ...withClaudeApi(true, "fast"),
+      tiers: {
+        ...DEFAULT_ROUTING.tiers,
+        fast: [{ harness: "opencode", provider: "openrouter", model: "openai/gpt-5" }],
+      },
+    };
+    const result = chatRouteFor("brief-chat", effectiveRouting(config, null));
+    expect(result).toMatchObject({ routes: [{ model: "claude-sonnet-5-5" }] });
+  });
+
   it("GivenAProjectThatTurnsClaudeApiOff_ThenChatIsOff", () => {
     const project = { ...withClaudeApi(false), scope: "project" as const, projectId: "web" };
     expect(chatRouteFor("brief-chat", effectiveRouting(withClaudeApi(true), project)).kind).toBe(

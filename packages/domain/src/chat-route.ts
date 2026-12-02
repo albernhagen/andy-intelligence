@@ -1,5 +1,6 @@
 import type { Route, RunStep, TierKey } from "@andy/contracts";
 import type { EffectiveRouting } from "./route-resolver";
+import { isClaudeModel } from "./routing-rules";
 import type { SpendPrices } from "./spend-gate";
 import type { PricedModel } from "./spend-estimate";
 
@@ -12,8 +13,10 @@ import type { PricedModel } from "./spend-estimate";
  *    the control plane, signed in with Andy's subscription. No spend.
  * 2. `claude-api`, when that provider is on: the Claude API with a key, behind the spend caps.
  *
- * Neither: chat is off. The model follows the step's tier in routing settings: frontier and strong
- * use Opus 5.5 (the default, Andy 2026-12-01), fast and cheap Sonnet 5.5.
+ * Neither: chat is off. The model follows the step's tier in routing settings: the tier's first
+ * Claude route names it (`opus`, `sonnet`, `haiku`, `fable` or a priced `claude-…` id, AI-471), so
+ * the defaults give Opus 5.5 for frontier and strong (Andy 2026-12-01) and Sonnet 5.5 for fast and
+ * cheap. A tier with no Claude route, or one naming an unpriced model, uses CHAT_MODEL_BY_TIER.
  */
 
 export const CHAT_STEPS = [
@@ -25,7 +28,7 @@ export const CHAT_STEPS = [
 ] as const satisfies readonly RunStep[];
 export type ChatStep = (typeof CHAT_STEPS)[number];
 
-/** Claude API model ids per tier. */
+/** Claude API model ids per tier, when the tier's routes name no priced Claude model. */
 export const CHAT_MODEL_BY_TIER: Record<TierKey, string> = {
   frontier: "claude-opus-5-5",
   strong: "claude-opus-5-5",
@@ -51,7 +54,45 @@ export const CLAUDE_API_PRICES: Readonly<Record<string, PricedModel>> = {
     priceCacheReadPerMTokUsd: 0.1,
     priceCacheWritePerMTokUsd: 2.5,
   },
+  "claude-haiku-5-5": {
+    priceInPerMTokUsd: 0.1,
+    priceOutPerMTokUsd: 0.5,
+    priceCacheReadPerMTokUsd: 0.01,
+    priceCacheWritePerMTokUsd: 0.125,
+  },
+  // AI-471: Fable 5.2, Anthropic's most capable widely released model.
+  "claude-fable-5-2": {
+    priceInPerMTokUsd: 8,
+    priceOutPerMTokUsd: 40,
+    priceCacheReadPerMTokUsd: 0.2,
+    priceCacheWritePerMTokUsd: 10,
+  },
 };
+
+/** Claude Code's model aliases as Claude API ids (AI-471). */
+export const CLAUDE_ALIAS_MODELS: Readonly<Record<string, string>> = {
+  opus: "claude-opus-5-5",
+  opusplan: "claude-opus-5-5",
+  sonnet: "claude-sonnet-5-5",
+  haiku: "claude-haiku-5-5",
+  fable: "claude-fable-5-2",
+};
+
+/**
+ * The chat model for `tier`: its first Claude route's model as a priced Claude API id, else the
+ * tier's default. A trailing option such as `[1m]` is dropped (chat has a 1M window anyway).
+ */
+export function chatModelFor(tier: TierKey, routing: EffectiveRouting): string {
+  const first = (routing.tiers[tier] ?? []).find((r) => isClaudeModel(r.model));
+  if (first) {
+    const raw = first.model.trim().toLowerCase();
+    const open = raw.endsWith("]") ? raw.lastIndexOf("[") : -1;
+    const id = open === -1 ? raw : raw.slice(0, open);
+    const model = Object.hasOwn(CLAUDE_ALIAS_MODELS, id) ? CLAUDE_ALIAS_MODELS[id] : id;
+    if (model && Object.hasOwn(CLAUDE_API_PRICES, model)) return model;
+  }
+  return CHAT_MODEL_BY_TIER[tier];
+}
 
 /** Prices for `claude-api` routes; every other provider is left to `fallback`. */
 export function withClaudeApiPrices(fallback: SpendPrices): SpendPrices {
@@ -81,7 +122,7 @@ export function chatRouteFor(step: ChatStep, routing: EffectiveRouting): ChatRou
   const stepTier = routing.steps[step];
   // A chat turn has no ticket, so `by_size` (a ticket's tier) reads as the default tier.
   const tier: TierKey = !stepTier || stepTier === "by_size" ? "strong" : stepTier;
-  const model = CHAT_MODEL_BY_TIER[tier];
+  const model = chatModelFor(tier, routing);
   return {
     kind: "route",
     tier,
