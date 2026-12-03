@@ -404,8 +404,14 @@ export class BaselineDriftService {
     if (froms.length + 1 > MAX_SOURCE_READS)
       throw new Error(`the baseline names more than ${MAX_SOURCE_READS} source files`);
     const texts = await Promise.all(froms.map(read));
-    const byFrom = new Map(froms.map((f, i) => [f, texts[i] ?? ""]));
-    const rendered = renderFiles(manifest, (from) => byFrom.get(from) ?? "", {
+    const byFrom = new Map(froms.map((f, i) => [f, texts[i]]));
+    // Every source read either answered or threw above; a missing one is a bug, never an empty file.
+    const text = (from: string): string => {
+      const t = byFrom.get(from);
+      if (t === undefined) throw new Error(`no source text for ${from}`);
+      return t;
+    };
+    const rendered = renderFiles(manifest, text, {
       sha,
       ref: BASELINE_REF,
       deployKind: project.deployKind,

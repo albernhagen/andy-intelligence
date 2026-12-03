@@ -172,11 +172,12 @@ export class EpicBreakdownService {
     // new draft, answered, so they show and the next redraft (or "Redraft with answers") uses them.
     const late =
       prompt !== undefined && current?.status === "proposed"
-        ? (await this.asked(current)).filter(
-            (a) =>
-              a.drafted &&
-              a.stored?.status === "answered" &&
-              !prompt.includes(promptAnswer(a.question, a.stored.answer ?? "")),
+        ? (await this.asked(current)).flatMap(({ question, drafted, stored }) =>
+            drafted &&
+            stored?.status === "answered" &&
+            !prompt.includes(promptAnswer(question, stored.answer ?? ""))
+              ? [{ question, drafted, stored }]
+              : [],
           )
         : [];
     // A redraft replaces the waiting draft: its unanswered questions go (kept in history).
@@ -197,10 +198,7 @@ export class EpicBreakdownService {
     const kept = carried.length
       ? {
           ...proposal,
-          questions: [
-            ...proposal.questions,
-            ...carried.flatMap((c) => (c.drafted ? [c.drafted] : [])),
-          ],
+          questions: [...proposal.questions, ...carried.map((c) => c.drafted)],
         }
       : proposal;
     const at = this.now().toISOString();
@@ -216,10 +214,7 @@ export class EpicBreakdownService {
         decidedAt: null,
         reason: null,
         ticketIds: [],
-        questionIds: [
-          ...asked.map((q) => q.id),
-          ...carried.flatMap((c) => (c.stored ? [c.stored.id] : [])),
-        ],
+        questionIds: [...asked.map((q) => q.id), ...carried.map((c) => c.stored.id)],
         approvalLeaseUntil: null,
         updatedAt: at,
       },
