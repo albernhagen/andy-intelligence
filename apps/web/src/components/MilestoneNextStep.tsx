@@ -61,7 +61,7 @@ export function MilestoneNextStep({
     line = (
       <>
         No epics yet. Chat with Claude is off: {step.reason}.{" "}
-        <Link to="/p/$projectId/settings" params={{ projectId }} hash="routing" className={LINK}>
+        <Link to="/p/$projectId/settings" params={{ projectId }} hash="models" className={LINK}>
           Model routing
         </Link>{" "}
         turns it on. Or{" "}

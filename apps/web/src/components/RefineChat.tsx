@@ -117,7 +117,7 @@ function ChatOff({ ticket, reason }: { ticket: Ticket; reason: string }) {
         <Link
           to="/p/$projectId/settings"
           params={{ projectId: ticket.projectId }}
-          hash="routing"
+          hash="models"
           className="underline"
         >
           Model routing

@@ -226,10 +226,10 @@ function PlanAgentStep({
           <Link
             to="/p/$projectId/settings"
             params={{ projectId }}
-            hash="routing"
+            hash="models"
             className="underline"
           >
-            this project&apos;s routing settings
+            this project&apos;s model settings
           </Link>{" "}
           to plan in seconds; the agent takes a few minutes.
         </p>

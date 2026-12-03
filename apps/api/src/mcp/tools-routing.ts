@@ -54,7 +54,7 @@ export function registerRoutingTools(
     "get_routing",
     {
       description:
-        "Model routing: which providers are on (with reserve, warn and pause levels; claude-sub's `chat`: interactive chat tries the subscription first), each tier's routes in order (harness, provider, model; the first usable one runs), and which tier each step uses (`by_size`: the ticket's tier). Without a project: the global routing, the defaults for projects without their own. With one: also the project's own config (null when it uses global's defaults: not confirmed yet) and the effective one it runs on, and `stepGroups`, its steps as the web shows them: `chat` (a turn in the web app, a direct Claude API call paid per use) and `background` (agent tasks on Actions or the local runner, and jobs nobody waits on; the subscription by default).",
+        "Model routing (the web: project settings → Models; global defaults: Settings → Models): which providers are on (with reserve, warn and pause levels; claude-sub's `chat`: interactive chat tries the subscription first), each tier's routes in order (harness, provider, model; the first usable one runs), and which tier each step uses (`by_size`: the ticket's tier). Without a project: the global routing, the defaults for projects without their own. With one: also the project's own config (null when it uses global's defaults: not confirmed yet) and the effective one it runs on, and `stepGroups`, its steps as the web shows them: `chat` (a turn in the web app, a direct Claude API call paid per use) and `background` (agent tasks on Actions or the local runner, and jobs nobody waits on; the subscription by default).",
       inputSchema: { project: ProjectKey.optional() },
       annotations: { readOnlyHint: true },
     },

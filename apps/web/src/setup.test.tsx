@@ -246,7 +246,7 @@ describe("setup path", () => {
     const background = within(card.getByRole("group", { name: "Background steps" }));
     expect(background.getByText("Build").parentElement?.textContent).toContain("By ticket size");
     expect(card.getByRole("link", { name: "Change the routing" }).getAttribute("href")).toBe(
-      "/p/trl/settings#routing",
+      "/p/trl/settings#models",
     );
     expect(await h.routing.getProject("trl")).toBeNull();
 
@@ -521,8 +521,8 @@ describe("setup path", () => {
         await screen.findByText(/Chat with Claude is off: the Claude API provider is off/),
       ).toBeTruthy();
       expect(
-        screen.getByRole("link", { name: "this project's routing settings" }).getAttribute("href"),
-      ).toBe("/p/trl/settings#routing");
+        screen.getByRole("link", { name: "this project's model settings" }).getAttribute("href"),
+      ).toBe("/p/trl/settings#models");
     });
   });
   describe("plan chat (AI-432)", () => {
@@ -630,8 +630,8 @@ describe("setup path", () => {
       expect(await screen.findByRole("button", { name: /Start the plan agent/ })).toBeTruthy();
       expect(screen.getByText(/Chat with Claude is off: .*provider is off/)).toBeTruthy();
       expect(
-        screen.getByRole("link", { name: "this project's routing settings" }).getAttribute("href"),
-      ).toBe("/p/trl/settings#routing");
+        screen.getByRole("link", { name: "this project's model settings" }).getAttribute("href"),
+      ).toBe("/p/trl/settings#models");
     });
 
     it("GivenAPlanTheOwnerSubmittedWithNoChat_WhenApproveOpens_ThenItIsNotCalledClaudes", async () => {
