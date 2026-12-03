@@ -1,0 +1,71 @@
+import type { MiddlewareHandler } from "hono";
+
+/**
+ * Security headers on every response (AI-492): the SPA, the OAuth consent page and the JSON API.
+ * The built SPA has no inline scripts, so scripts come from 'self' only, plus Google's loader that
+ * Firebase's sign-in popup needs. Styles allow 'unsafe-inline' because Radix and its scroll lock
+ * inject <style> tags at runtime. Sign-in talks to Google's identity APIs and frames the auth domain.
+ */
+export function contentSecurityPolicy(firebaseAuthDomain: string): string {
+  const authOrigin = authDomainOrigin(firebaseAuthDomain);
+  const directives: [string, ...string[]][] = [
+    ["default-src", "'self'"],
+    ["script-src", "'self'", "https://apis.google.com"],
+    ["style-src", "'self'", "'unsafe-inline'"],
+    ["img-src", "'self'", "data:", "blob:"],
+    ["font-src", "'self'"],
+    [
+      "connect-src",
+      "'self'",
+      "https://identitytoolkit.googleapis.com",
+      "https://securetoken.googleapis.com",
+      "https://www.googleapis.com",
+      "https://apis.google.com",
+    ],
+    ["frame-src", ...(authOrigin ? [authOrigin] : ["'none'"])],
+    ["worker-src", "'self'"],
+    ["manifest-src", "'self'"],
+    ["object-src", "'none'"],
+    ["base-uri", "'self'"],
+    ["form-action", "'self'"],
+    ["frame-ancestors", "'none'"],
+  ];
+  return directives.map((d) => d.join(" ")).join("; ");
+}
+
+/** The auth domain as an https origin, or null if it is empty or not a bare host[:port]. */
+function authDomainOrigin(domain: string): string | null {
+  const host = domain.trim().toLowerCase();
+  return /^[a-z0-9.-]+(:\d+)?$/.test(host) ? `https://${host}` : null;
+}
+
+export const PERMISSIONS_POLICY = [
+  "camera=()",
+  "microphone=()",
+  "geolocation=()",
+  "payment=()",
+  "usb=()",
+  "serial=()",
+  "hid=()",
+  "midi=()",
+  "magnetometer=()",
+  "gyroscope=()",
+  "accelerometer=()",
+  "display-capture=()",
+  "browsing-topics=()",
+].join(", ");
+
+export function securityHeaders(firebaseAuthDomain: string): MiddlewareHandler {
+  const csp = contentSecurityPolicy(firebaseAuthDomain);
+  return async (c, next) => {
+    await next();
+    c.header("content-security-policy", csp);
+    c.header("x-frame-options", "DENY");
+    c.header("strict-transport-security", "max-age=63072000; includeSubDomains");
+    c.header("x-content-type-options", "nosniff");
+    c.header("referrer-policy", "strict-origin-when-cross-origin");
+    c.header("permissions-policy", PERMISSIONS_POLICY);
+    // Firebase's sign-in popup reports back through window.opener.
+    c.header("cross-origin-opener-policy", "same-origin-allow-popups");
+  };
+}
