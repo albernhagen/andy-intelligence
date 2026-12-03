@@ -287,7 +287,17 @@ function StatusLine({ ticket }: { ticket: Ticket }) {
           {text}
         </Badge>
       </p>
-      {pr && <span className="text-sm text-muted-foreground">PR #{pr.number} waits for you</span>}
+      {pr && (
+        // AI-505: a link, so the header leads straight to where it is settled.
+        <a
+          href={pr.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-sm text-muted-foreground underline underline-offset-2 hover:text-foreground"
+        >
+          PR #{pr.number} waits for you
+        </a>
+      )}
     </div>
   );
 }

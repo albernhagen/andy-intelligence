@@ -331,7 +331,7 @@ describe("buildDigest", () => {
   });
 
   it("GivenARepoHeldWhileMainIsRed_WhenBuiltNow_ThenAMergeHeldExceptionNamesTheFailingCheck", () => {
-    const hold = { repo: "o/r", since: IN, checks: ["ci"], waiting: 2, raised: false };
+    const hold = { repo: "o/r", since: IN, checks: ["ci"], waiting: 2, raised: false, sha: null };
     const d = buildDigest(WINDOW, data({ mergeHolds: [hold] }));
     expect(d.exceptions).toEqual([
       expect.objectContaining({

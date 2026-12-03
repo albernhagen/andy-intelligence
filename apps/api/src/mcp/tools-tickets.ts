@@ -18,7 +18,9 @@ import {
   statusLineTickets,
   ticketMilestoneHold,
   ticketStatusLine,
+  linkedPullRequest,
   needsYouAdvice,
+  needsYouLinks,
   type InboxCard,
   type TicketStatus,
 } from "@andy/domain";
@@ -143,8 +145,25 @@ export async function statusLineOf<S extends TicketStatus>(
     ...status,
     statusLine: line,
     // AI-444, AI-473: why it was flagged and what to do, in the ticket page's words.
-    needsYou: needsYouAdvice(ticket),
+    needsYou: await adviceWithLinks(deps, ticket),
     ...(epic && { epic: { ...epic, state: epicStateOf(ticket.stage) } }),
+  };
+}
+
+/**
+ * The Needs-you advice with where it is settled (AI-505): the PR for a cause on the PR, the task's
+ * log, as the ticket page's box links them. Reads the history and project only when flagged.
+ */
+async function adviceWithLinks(deps: ToolDeps, ticket: Ticket) {
+  const advice = needsYouAdvice(ticket);
+  if (!advice) return null;
+  const [events, project] = await Promise.all([
+    deps.tracker.listEvents(ticket.projectId, ticket.id),
+    deps.tracker.getProject(ticket.projectId),
+  ]);
+  return {
+    ...advice,
+    links: needsYouLinks(advice, linkedPullRequest(events, project?.repos ?? [])),
   };
 }
 
@@ -193,7 +212,7 @@ export async function listNeedsMe(deps: ToolDeps) {
         ticket: ticket ? summary(ticket) : null,
         stale: stale.includes(card),
         // AI-444, AI-473: the inbox row's reason and next step for a flagged ticket.
-        needsYou: ticket ? needsYouAdvice(ticket) : null,
+        needsYou: ticket ? await adviceWithLinks(deps, ticket) : null,
         statusLine: detailed ? await lineFor(deps, ticket, tickets, card.questions.length) : null,
         questions: card.questions.map(questionView(ticket?.key ?? null)),
         plan: detailed && card.questions.length === 0 ? await planWaiting(deps, ticket) : null,

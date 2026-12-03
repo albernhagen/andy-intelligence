@@ -118,4 +118,27 @@ describe("nextActions (AI-445)", () => {
       "3 tickets are blocked by another ticket",
     ]);
   });
+
+  it("GivenARepoHeldForARedMain_WhenAsked_ThenItLeadsWithTheChecksLink", () => {
+    const actions = nextActions({
+      ...quiet,
+      needsYou: 1,
+      mainRed: [
+        {
+          repo: "o/r",
+          checks: ["check"],
+          waiting: 2,
+          checksUrl: "https://github.com/o/r/commit/abc1234",
+        },
+      ],
+    });
+    expect(actions.map((a) => a.kind)).toEqual(["needs_you", "main_red"]);
+    expect(actions[1]).toEqual({
+      kind: "main_red",
+      title: "Merges held: the default branch of o/r is red",
+      detail: "failing: check; 2 PRs wait to merge once it is green",
+      href: "https://github.com/o/r/commit/abc1234",
+      linkLabel: "Open its checks",
+    });
+  });
 });

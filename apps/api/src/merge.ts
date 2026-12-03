@@ -20,6 +20,7 @@ import {
   queueStateOf,
   mergeVerdict,
   openFindingsFor,
+  isOwner,
   requireCan,
   ticketKeyFor,
   ticketMergeMode,
@@ -435,10 +436,12 @@ export class PullRequestMerger {
       });
       return;
     }
+    // AI-505: "asked by you", not the owner's raw uid.
+    const by = isOwner(entry.enqueuedBy) ? "you" : entry.enqueuedBy;
     const text =
       note === "held"
-        ? `${flag ? "Needs you: " : ""}the merge queue is holding PR #${entry.number} (asked by ${entry.enqueuedBy}): ${reason}. It stays queued and merges once the default branch is green, with no second call.`
-        : `${flag ? "Needs you: " : ""}the merge queue dropped PR #${entry.number} (asked by ${entry.enqueuedBy}): ${reason}. ${entry.approval === "owner" ? "Click Merge again" : "Call merge_pr again"} once it is clean on the latest default branch, or merge it yourself.`;
+        ? `${flag ? "Needs you: " : ""}the merge queue is holding PR #${entry.number} (asked by ${by}): ${reason}. It stays queued and merges once the default branch is green, with no second call.`
+        : `${flag ? "Needs you: " : ""}the merge queue dropped PR #${entry.number} (asked by ${by}): ${reason}. ${entry.approval === "owner" ? "Click Merge again" : "Call merge_pr again"} once it is clean on the latest default branch, or merge it yourself.`;
     if (flag) {
       await this.tracker.updateTicket(
         ticket.projectId,

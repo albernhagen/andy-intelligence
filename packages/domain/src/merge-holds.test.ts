@@ -40,7 +40,14 @@ describe("MergeHoldReader", () => {
     await store.put({ ...emptyMergeQueue("o/red"), entries: [entry], mainRed }, 0);
     await store.put({ ...emptyMergeQueue("o/green"), entries: [entry] }, 0);
     expect(await new MergeHoldReader(store).forRepos(["o/red", "o/green"])).toEqual([
-      { repo: "o/red", since: mainRed.since, checks: ["ci"], waiting: 1, raised: false },
+      {
+        repo: "o/red",
+        since: mainRed.since,
+        checks: ["ci"],
+        waiting: 1,
+        raised: false,
+        sha: mainRed.sha,
+      },
     ]);
   });
 

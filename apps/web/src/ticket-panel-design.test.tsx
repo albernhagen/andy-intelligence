@@ -43,7 +43,7 @@ const nativeControls = (root: HTMLElement) =>
     .map((el) => el.outerHTML.slice(0, 80));
 
 describe("the header's PR line", () => {
-  async function withPr(state: "open" | "merged", inReview = false) {
+  async function withPr(state: "open" | "merged", inReview = false, mergeFailed = false) {
     const h = renderApp();
     await h.tracker.createProject({
       name: "AI",
@@ -62,6 +62,24 @@ describe("the header's PR line", () => {
       { number: 88, url: "https://github.com/albernhagen/andy-intelligence/pull/88", state },
       "agent",
     );
+    if (mergeFailed) {
+      await h.tracker.updateTicket(
+        "ai",
+        ticket.id,
+        {
+          fields: {
+            needsAttention: true,
+            needsYouReason: {
+              kind: "system",
+              cause: "merge_failed",
+              note: "the merge queue dropped PR #88: it conflicts with the default branch",
+              at: "2026-12-03T16:00:00.000Z",
+            },
+          },
+        },
+        "system",
+      );
+    }
     await h.router.navigate({ to: `/p/ai/t/${ticket.key}` });
     const panel = await screen.findByRole("dialog", { name: /^AI-1: / });
     await within(panel).findByRole("status", { name: "Status" });
@@ -72,6 +90,17 @@ describe("the header's PR line", () => {
     const panel = await withPr("open");
     expect(await within(panel).findByText("PR #88 waits for you")).toBeTruthy();
     expect(within(panel).getByRole("link", { name: "Open PR #88" })).toBeTruthy();
+  });
+
+  // AI-505: the header line and the Needs-you box both lead to where it is settled.
+  it("GivenItsPrCouldNotMerge_WhenThePanelOpens_ThenTheHeaderAndTheBoxLinkToThePr", async () => {
+    const PR = "https://github.com/albernhagen/andy-intelligence/pull/88";
+    const panel = await withPr("open", false, true);
+    const header = await within(panel).findByRole("link", { name: "PR #88 waits for you" });
+    expect(header.getAttribute("href")).toBe(PR);
+    const why = within(panel).getByRole("region", { name: "Why it needs you" });
+    const link = await within(why).findByRole("link", { name: "Open PR #88" });
+    expect(link.getAttribute("href")).toBe(PR);
   });
 
   it("GivenAnOpenPrOnATicketInReview_WhenThePanelOpens_ThenItOffersMergeThroughTheQueue", async () => {
