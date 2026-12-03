@@ -1,5 +1,6 @@
 import {
   DEPENDENCY_ALERT_REPOS_MAX,
+  DEPENDENCY_ALERT_RETRY_MS,
   DEPENDENCY_ALERT_TTL_MS,
   InMemoryCodeHost,
   InMemoryWorkTracker,
@@ -132,6 +133,17 @@ describe("dependency alerts", () => {
     const read = await mixed.read();
     expect(read.problems.map((p) => p.kind)).toEqual(["read_failed"]);
     expect(read.alerts).toHaveLength(1);
+  });
+
+  it("GivenAFailedRead_WhenReadAfterAMinute_ThenItIsReadAgain", async () => {
+    host.failDependencyAlerts = new Error("502");
+    expect((await reader.read("ai")).problems.map((p) => p.kind)).toEqual(["read_failed"]);
+    host.failDependencyAlerts = null;
+    clock += DEPENDENCY_ALERT_RETRY_MS - 1;
+    expect((await reader.read("ai")).problems).toHaveLength(1);
+    clock += 1;
+    expect((await reader.read("ai")).problems).toEqual([]);
+    expect(host.dependencyAlertReads).toEqual([AI, AI]);
   });
 
   it("GivenARepoTheAppIsNotOn_WhenRead_ThenNotInstalled", async () => {

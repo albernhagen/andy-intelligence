@@ -10,6 +10,8 @@ export const DEPENDENCY_ALERT_REPOS_MAX = 20;
 export const DEPENDENCY_ALERTS_PER_REPO_MAX = 100;
 /** A repo's alerts are read again at most this often per instance (ADR-0028). */
 export const DEPENDENCY_ALERT_TTL_MS = 15 * 60_000;
+/** A failed read, or no answer (no connection, App not installed), is reused this long (ADR-0028). */
+export const DEPENDENCY_ALERT_RETRY_MS = 60_000;
 
 export const DependencyAlertSeverity = z.enum(["low", "medium", "high", "critical"]);
 export type DependencyAlertSeverity = z.infer<typeof DependencyAlertSeverity>;

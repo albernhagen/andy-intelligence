@@ -1,5 +1,6 @@
 import {
   DEPENDENCY_ALERT_REPOS_MAX,
+  DEPENDENCY_ALERT_RETRY_MS,
   DEPENDENCY_ALERT_TTL_MS,
   type CodeHost,
   type DependencyAlert,
@@ -16,7 +17,8 @@ import {
  * alerts, read from the code host. Each item says why and what to do (AI-473, ADR-0189). An
  * alert that closes on the host drops out on the next read after its repo's cache expires
  * (`DEPENDENCY_ALERT_TTL_MS`); nothing is stored. Caps (ADR-0028): `DEPENDENCY_ALERT_REPOS_MAX`
- * repos per read, one page per repo, one host read per repo per TTL per instance.
+ * repos per read, one page per repo, one host read per repo per TTL per instance (a failure
+ * or no answer: per `DEPENDENCY_ALERT_RETRY_MS`, so a blip or a new grant clears in a minute).
  */
 
 /** Where the App's alerts grant is given (runbook `github-app.md` §9). */
@@ -59,7 +61,7 @@ export function dependencyAlertProblem(
     read_failed: {
       headline: `Reading ${repo}'s security alerts failed`,
       nextStep:
-        "Nothing to do now: the next read tries again. If it keeps failing, check the API logs.",
+        "Nothing to do now: it's read again within a minute. If it keeps failing, check the API logs.",
     },
   };
   const url =
@@ -70,6 +72,10 @@ export function dependencyAlertProblem(
 }
 
 type Read = { at: number; listing: DependencyAlertListing | null | "failed" };
+
+/** A read listing is reused for the TTL; a failure or no answer is retried sooner. */
+const ttlOf = (listing: Read["listing"]) =>
+  listing === "failed" || listing === null ? DEPENDENCY_ALERT_RETRY_MS : DEPENDENCY_ALERT_TTL_MS;
 
 export class DependencyAlertsReader {
   private readonly cache = new Map<string, Read>();
@@ -117,12 +123,12 @@ export class DependencyAlertsReader {
     return { alerts, problems, truncated };
   }
 
-  /** The repo's listing, read from the host at most once per TTL (a failure is cached too). */
+  /** The repo's listing: an answer reused for the TTL, a failure or no answer for a minute. */
   private async listing(repo: string): Promise<Read["listing"]> {
     const key = repo.toLowerCase();
     const at = this.now().getTime();
     const hit = this.cache.get(key);
-    if (hit && at - hit.at < DEPENDENCY_ALERT_TTL_MS) return hit.listing;
+    if (hit && at - hit.at < ttlOf(hit.listing)) return hit.listing;
     let listing: Read["listing"];
     try {
       listing = await this.host!.listDependencyAlerts(repo);
