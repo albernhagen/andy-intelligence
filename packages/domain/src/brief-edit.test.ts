@@ -160,7 +160,7 @@ describe("BriefService current and edit", () => {
       sources: [],
       questions: [],
     };
-    const draft = { output, runId: "r1", draftedAt: "2026-12-01T00:00:00.000Z" };
+    const draft = { output, runId: "r1", draftedAt: "2026-12-01T00:00:00.000Z", answers: [] };
     await tracker.updateProject(project.id, { briefDraft: draft });
     const edited = { ...full, vision: "A sharper vision." };
     const result = await service.edit(project.id, edited, OWNER);

@@ -7,14 +7,8 @@ import {
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MilestoneService } from "./milestone-service";
-import {
-  ProjectPlanService,
-  draftRedraftDue,
-  draftRedraftable,
-  epicBody,
-  planChatRefusal,
-  planPriorAnswers,
-} from "./project-plan";
+import { draftRedraftDue, draftRedraftable } from "./draft-questions";
+import { ProjectPlanService, epicBody, planChatRefusal, planPriorAnswers } from "./project-plan";
 import { TicketService } from "./tickets";
 
 const OWNER = "user:uid-1" as const;

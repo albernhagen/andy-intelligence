@@ -328,27 +328,6 @@ export const saveDraftRun = (projectId: string, runId: string | null) =>
   save(draftRunKey(projectId), runId);
 
 /**
- * The feedback a redraft sends (AI-412): Andy's answers to the agent's questions, each under
- * its question, then his free-text feedback. Unanswered questions are left out; the whole is cut
- * to the feedback cap.
- */
-export function composeFeedback(
-  feedback: string,
-  questions: readonly string[],
-  answers: Readonly<Record<string, string>>,
-  max: number,
-): string {
-  const answered = questions
-    .filter((q) => (answers[q] ?? "").trim() !== "")
-    .map((q) => `Q: ${q}\nA: ${answers[q]!.trim()}`);
-  const parts = [
-    ...(answered.length > 0 ? [`Answers to your questions:\n\n${answered.join("\n\n")}`] : []),
-    ...(feedback.trim() ? [feedback.trim()] : []),
-  ];
-  return parts.join("\n\n").slice(0, max);
-}
-
-/**
  * The edit form's draft from a brief read back off the default branch (AI-484): lists one item
  * per line, missing answers empty, so the form shows what is still to fill.
  */

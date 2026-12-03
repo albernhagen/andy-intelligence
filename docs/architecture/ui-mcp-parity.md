@@ -27,6 +27,7 @@ Step 1 of AI-285: Web UI and MCP parity: every action in both, enforced by a tes
 | Project setup checklist | `GET …/setup` | `project_setup` (AI-287) |
 | Brief chat: read, send a message, start over | `GET`/`POST`/`DELETE …/brief/chat` (the web streams the reply) | `brief_chat`, `brief_chat_reset` (AI-421) |
 | Plan chat: read, send a message, start over | `GET`/`POST`/`DELETE …/plan/chat` (the web streams the reply) | `plan_chat`, `plan_chat_reset` (AI-432) |
+| Brief questions: answer one, redraft with answers (AI-502) | `POST …/brief/draft/answers`, `POST …/brief/draft/redraft` | `answer_brief_question`, `redraft_brief` |
 | Plan questions: answer one, redraft with answers (AI-486) | `POST …/plan/answers`, `POST …/plan/redraft` | `answer_plan_question`, `redraft_project_plan` |
 | Ideate chat: read, send a message, start over, record the epic | `GET`/`POST`/`DELETE …/ideate/chat` (the web streams the reply), `POST …/ideate/chat/record` | `ideate_chat`, `ideate_chat_reset`, `ideate_chat_record` (AI-433) |
 | Milestone interview: read, send a message, start over | `GET`/`POST`/`DELETE …/milestones/:milestoneId/interview` (the web streams the reply) | `milestone_interview`, `milestone_interview_reset` (AI-434) |
