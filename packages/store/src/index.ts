@@ -25,6 +25,7 @@ import {
   DigestSummary,
   EpicBreakdown,
   Milestone,
+  MilestoneReview,
   Release,
   ReleaseNote,
   Run,
@@ -87,6 +88,11 @@ export const collections = {
   epicBreakdowns: {
     path: (projectId: string) => `projects/${projectId}/epicBreakdowns`,
     schema: EpicBreakdown,
+  },
+  /** AI-483: one review per milestone, keyed by the milestone's id (ADR-0200). */
+  milestoneReviews: {
+    path: (projectId: string) => `projects/${projectId}/milestoneReviews`,
+    schema: MilestoneReview,
   },
   /** AI-323: one model-written summary per project per day (ADR-0137). */
   digestSummaries: {

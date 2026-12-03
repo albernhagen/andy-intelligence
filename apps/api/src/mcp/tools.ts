@@ -11,6 +11,7 @@ import {
   type IdeateService,
   type ProjectPlanService,
   type EpicBreakdownService,
+  type MilestoneReviewService,
   type ConfigProposals,
   type ConfigRevert,
   type RoutingSettings,
@@ -100,6 +101,8 @@ export interface ToolDeps {
   refineChat?: RefineChatService;
   /** Epic breakdowns (AI-383); absent or null: no breakdown tools, none in `list_needs_me`. */
   breakdowns?: EpicBreakdownService | null;
+  /** Milestone reviews (AI-483); absent or null: no review tools, none in `list_needs_me`. */
+  milestoneReviews?: MilestoneReviewService | null;
   /** Config proposals from review findings (ADR-0097); absent or null: no config tools. */
   configProposals?: ConfigProposals | null;
   /** The settings change log and revert (M4.12); absent or null: no change-log tools. */

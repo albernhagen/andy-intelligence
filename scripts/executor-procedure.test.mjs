@@ -26,7 +26,7 @@ describe("executor-procedure", () => {
     expect(schemaArgs(files.schema)).toMatch(/^--json-schema '\{"type":"object".*\}'$/);
   });
 
-  it.each(["plan-project", "ideate", "plan-epic", "verify", "draft-brief"])(
+  it.each(["plan-project", "ideate", "plan-epic", "verify", "draft-brief", "milestone-review"])(
     "GivenThe%sStep_WhenLoaded_ThenItsProcedureAndSchemaMakeValidArgs",
     (step) => {
       const files = loadStep(PROCEDURES, step);

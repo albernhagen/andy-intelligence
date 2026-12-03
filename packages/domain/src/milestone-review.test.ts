@@ -1,0 +1,385 @@
+import {
+  InMemoryCodeHost,
+  InMemoryMilestoneReviewStore,
+  InMemoryMilestoneStore,
+  InMemoryRunStore,
+  InMemoryWorkTracker,
+  type MilestoneReviewOutput,
+  type Project,
+  type RunExecutor,
+  type Ticket,
+} from "@andy/contracts";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { syncEpicStages } from "./epic-state";
+import { listedMilestoneHold, MilestoneHolds, milestoneOrderOf } from "./milestone-holds";
+import { MilestoneReviewService, waitingReason } from "./milestone-review";
+import { MilestoneService } from "./milestone-service";
+import { RunService } from "./runs";
+import { WorkflowExecutor } from "./test-executor";
+import { TicketService } from "./tickets";
+
+const REPO = {
+  fullName: "albernhagen/trail-log",
+  defaultBranch: "main",
+  private: false,
+  url: "https://github.com/albernhagen/trail-log",
+};
+const OWNER = "user:uid-1" as const;
+const NOW = new Date("2026-12-03T12:00:00.000Z");
+
+const finding = (title: string, severity: "low" | "high", epicKey: string | null = null) => ({
+  title,
+  severity,
+  evidence: "apps/web/src/log.tsx saves without a check",
+  suggestedTicket: { title: `Fix: ${title}`, body: "Check the input before saving." },
+  epicKey,
+});
+const output = (epicKey: string | null = null): MilestoneReviewOutput => ({
+  summary: "The outcome holds; one gap.",
+  architecture: { summary: "Fits the ADRs.", findings: [] },
+  security: { summary: "One unchecked input.", findings: [finding("Unchecked input", "high")] },
+  product: {
+    summary: "Runs log end to end.",
+    findings: [finding("No empty state", "low", epicKey)],
+  },
+});
+const report = (out: unknown) => ({
+  status: "succeeded" as const,
+  summary: "done",
+  output: out,
+  tokensIn: 1,
+  tokensOut: 1,
+  costUsd: null,
+});
+
+describe("milestone reviews (AI-483)", () => {
+  let tracker: InMemoryWorkTracker;
+  let runs: InMemoryRunStore;
+  let store: InMemoryMilestoneReviewStore;
+  let milestoneStore: InMemoryMilestoneStore;
+  let milestones: MilestoneService;
+  let tickets: TicketService;
+  let reviews: MilestoneReviewService;
+  let service: RunService;
+  let project: Project;
+  let epic: Ticket;
+  let story: Ticket;
+  let milestoneId: string;
+
+  const callerOf = async (runId: string): Promise<RunExecutor> =>
+    (await runs.get(runId))!.executor!;
+  const land = async (runId: string, out: unknown) => {
+    await service.context(runId, await callerOf(runId));
+    await service.report(runId, await callerOf(runId), report(out));
+    return (await runs.get(runId))!;
+  };
+  const finish = () => tickets.move(project.id, story.id, "done", OWNER, { force: true });
+  const review = () => store.get(project.id, milestoneId);
+
+  beforeEach(async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    tracker = new InMemoryWorkTracker(() => NOW);
+    runs = new InMemoryRunStore(() => NOW);
+    store = new InMemoryMilestoneReviewStore();
+    milestoneStore = new InMemoryMilestoneStore();
+    project = await tracker.createProject({
+      name: "Trail log",
+      key: "TRL",
+      repos: [REPO.fullName],
+    });
+    await tracker.updateProject(project.id, { runsAtOnce: 4 });
+    // As services.ts wires it: an epic reaching Done may finish its milestone.
+    const synced = syncEpicStages(tracker, (e) =>
+      reviews.epicDone(e, (p, m) => service.requestMilestoneReview(p, m, "system", { auto: true })),
+    );
+    tickets = new TicketService(synced, null, null, () => NOW);
+    milestones = new MilestoneService(synced, milestoneStore, null, () => NOW);
+    epic = await tickets.create(
+      project.id,
+      { type: "epic", title: "Log runs", body: "", outcome: "Andy logs a run." },
+      OWNER,
+    );
+    const m = await milestones.create(
+      project.id,
+      { name: "M1: Log runs", outcome: "Andy logs a run.", status: "approved" },
+      OWNER,
+    );
+    milestoneId = m.id;
+    await milestones.setEpicMilestone(project.id, epic.id, m.id, OWNER);
+    story = await tickets.create(project.id, { title: "Log form", parentId: epic.id }, OWNER);
+    epic = (await tracker.getTicket(project.id, epic.id))!;
+    reviews = new MilestoneReviewService(synced, store, milestoneStore, tickets, runs, () => NOW);
+    service = new RunService(
+      synced,
+      runs,
+      new WorkflowExecutor(new InMemoryCodeHost([REPO])),
+      () => NOW,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null, // routing
+      null, // spend gate
+      null, // project tasks
+      null, // digest summaries
+      null, // epic mode
+      null, // epic tasks
+      null, // verify results
+      undefined, // model catalog
+      reviews,
+    );
+  });
+
+  describe("the automatic start", () => {
+    it("GivenTheLastEpicReachesDone_WhenItsMilestoneIsApproved_ThenOneReadOnlyReviewStarts", async () => {
+      await finish();
+
+      const r = await review();
+      expect(r).toMatchObject({ status: "running", starts: 1, auto: true, startedBy: "system" });
+      const run = (await runs.get(r!.runId!))!;
+      expect(run).toMatchObject({
+        step: "milestone-review",
+        ticketId: null,
+        milestoneId,
+        tier: "strong",
+        maxTurns: 80,
+      });
+      expect(run.prompt).toContain("Log form");
+      expect(run.prompt!.match(/<\/milestone-data>/g)).toHaveLength(1);
+    });
+
+    it("GivenAnotherEpicNotDone_WhenOneEpicReachesDone_ThenNoReview", async () => {
+      const other = await tickets.create(
+        project.id,
+        { type: "epic", title: "Share runs", body: "", outcome: "Andy shares a run." },
+        OWNER,
+      );
+      await milestones.setEpicMilestone(project.id, other.id, milestoneId, OWNER);
+      await tickets.create(project.id, { title: "Share link", parentId: other.id }, OWNER);
+
+      await finish();
+
+      expect(await review()).toBeNull();
+    });
+
+    it("GivenAMilestoneNotApproved_WhenItsLastEpicReachesDone_ThenNoReview", async () => {
+      await milestones.update(project.id, milestoneId, { status: "parked" }, OWNER);
+      await finish();
+      expect(await review()).toBeNull();
+    });
+
+    it("GivenTheDialIsFull_WhenTheLastEpicReachesDone_ThenTheReviewShowsWhyItDidNotStart", async () => {
+      await tracker.updateProject(project.id, { runsAtOnce: 1 });
+      await service.requestMilestoneReview(project.id, milestoneId, OWNER);
+      await store.put({ ...(await review())!, status: "done" }, (await review())!.updatedAt);
+      // A second milestone whose last epic finishes while the first one's task holds the dial.
+      const m2 = await milestones.create(
+        project.id,
+        { name: "M2: Share", outcome: "Andy shares a run.", status: "approved" },
+        OWNER,
+      );
+      const e2 = await tickets.create(
+        project.id,
+        { type: "epic", title: "Share", body: "", outcome: "Shared." },
+        OWNER,
+      );
+      await milestones.setEpicMilestone(project.id, e2.id, m2.id, OWNER);
+      const s2 = await tickets.create(project.id, { title: "Link", parentId: e2.id }, OWNER);
+
+      await tickets.move(project.id, s2.id, "done", OWNER, { force: true });
+
+      const r = await store.get(project.id, m2.id);
+      expect(r).toMatchObject({ status: "failed", starts: 0 });
+      expect(r!.error).toMatch(/automatic review couldn't start: .*dial/);
+      expect((await reviews.waiting())[0]!.reason).toMatch(/Start it again \(3 left\)/);
+    });
+
+    it("GivenAMilestoneReviewedBefore_WhenItFinishesAgain_ThenNoSecondAutomaticReview", async () => {
+      await finish();
+      const first = await review();
+      await tickets.move(project.id, story.id, "in_progress", OWNER, { force: true });
+      await finish();
+      expect((await review())!.runId).toBe(first!.runId);
+    });
+  });
+
+  describe("results and decisions", () => {
+    it("GivenAResult_WhenReported_ThenFindingsWaitForAndyInNeedsYou", async () => {
+      await finish();
+      const run = await land((await review())!.runId!, output());
+
+      expect(run.status).toBe("succeeded");
+      expect(run.summary).toMatch(/2 finding\(s\)/);
+      expect(await review()).toMatchObject({ status: "waiting", outputRunId: run.id });
+      const [waiting] = await reviews.waiting();
+      expect(waiting).toMatchObject({ milestoneId, open: 2, severe: 1, status: "waiting" });
+      expect(waiting!.reason).toBe(
+        "2 finding(s) (1 high or critical) to decide: turn each into a ticket or dismiss it, then mark the review done.",
+      );
+    });
+
+    it("GivenAResultMissingASection_WhenReported_ThenTheRunFailsAndTheReviewShowsIt", async () => {
+      await finish();
+      const { product: _p, ...partial } = output();
+      void _p;
+      const run = await land((await review())!.runId!, partial);
+
+      expect(run.status).toBe("failed");
+      expect(run.error).toMatch(/product/);
+      expect(await review()).toMatchObject({ status: "failed", output: null });
+    });
+
+    it("GivenAFinding_WhenTurnedIntoATicket_ThenItLandsInIdeasUnderTheNamedEpicOnce", async () => {
+      await finish();
+      await land((await review())!.runId!, output(epic.key));
+
+      const { ticket, review: stored } = await reviews.decide(
+        project.id,
+        milestoneId,
+        "product-1",
+        { decision: "ticket" },
+        OWNER,
+      );
+
+      expect(ticket).toMatchObject({
+        title: "Fix: No empty state",
+        parentId: epic.id,
+        stage: "backlog",
+      });
+      expect(ticket!.body).toContain("apps/web/src/log.tsx saves without a check");
+      expect(stored.decisions["product-1"]).toMatchObject({
+        state: "ticketed",
+        ticketKey: ticket!.key,
+      });
+      await expect(
+        reviews.decide(project.id, milestoneId, "product-1", { decision: "ticket" }, OWNER),
+      ).rejects.toThrow(/already/);
+    });
+
+    it("GivenAFinding_WhenDismissed_ThenTheReasonIsKeptAndNoTicketMade", async () => {
+      await finish();
+      await land((await review())!.runId!, output());
+      const before = (await tracker.listTickets(project.id)).length;
+
+      const { ticket, review: stored } = await reviews.decide(
+        project.id,
+        milestoneId,
+        "security-1",
+        { decision: "dismiss", reason: "Checked server-side." },
+        OWNER,
+      );
+
+      expect(ticket).toBeNull();
+      expect(stored.decisions["security-1"]).toMatchObject({ reason: "Checked server-side." });
+      expect((await tracker.listTickets(project.id)).length).toBe(before);
+    });
+
+    it("GivenAWaitingReview_WhenMarkedDone_ThenItLeavesNeedsYou", async () => {
+      await finish();
+      await land((await review())!.runId!, output());
+      await reviews.markDone(project.id, milestoneId, OWNER);
+      expect(await review()).toMatchObject({ status: "done", doneBy: OWNER });
+      expect(await reviews.waiting()).toEqual([]);
+    });
+
+    it("GivenAnAgentOrSystemActor_WhenDecidingOrMarkingDone_ThenRefused", async () => {
+      await finish();
+      await land((await review())!.runId!, output());
+      await expect(reviews.markDone(project.id, milestoneId, "system")).rejects.toThrow();
+      await expect(
+        reviews.decide(project.id, milestoneId, "security-1", { decision: "ticket" }, "agent:x"),
+      ).rejects.toThrow();
+    });
+  });
+
+  describe("manual starts and the cap", () => {
+    it("GivenThreeStarts_WhenAFourthIsAsked_ThenRefusedWithTheReason", async () => {
+      for (let i = 0; i < 3; i++) {
+        const run = await service.requestMilestoneReview(project.id, milestoneId, OWNER);
+        await land(run.id, output());
+      }
+      await expect(service.requestMilestoneReview(project.id, milestoneId, OWNER)).rejects.toThrow(
+        /no review starts left: each milestone gets at most 3/,
+      );
+      expect((await reviews.view(project.id, milestoneId)).startRefused).toMatch(
+        /no review starts/,
+      );
+    });
+
+    it("GivenAReviewRunning_WhenAnotherIsAsked_ThenRefused", async () => {
+      await service.requestMilestoneReview(project.id, milestoneId, OWNER);
+      await expect(service.requestMilestoneReview(project.id, milestoneId, OWNER)).rejects.toThrow(
+        /is running/,
+      );
+    });
+
+    it("GivenAMilestoneNotApproved_WhenStartedByHand_ThenRefused", async () => {
+      await milestones.update(project.id, milestoneId, { status: "not_reviewed" }, OWNER);
+      await expect(service.requestMilestoneReview(project.id, milestoneId, OWNER)).rejects.toThrow(
+        /isn't approved/,
+      );
+    });
+
+    it("GivenAnAutomaticStartAsked_WhenTheCallerIsNotTheOwner_ThenOnlyTheAutoFlagSkipsTheCheck", async () => {
+      await expect(
+        service.requestMilestoneReview(project.id, milestoneId, "system"),
+      ).rejects.toThrow();
+    });
+  });
+
+  describe("milestones in order", () => {
+    it("GivenAFinishedMilestoneWhoseReviewIsOpen_WhenALaterTicketDispatches_ThenItWaitsNamingTheReview", async () => {
+      await tracker.updateProject(project.id, { milestonesInOrder: true });
+      await finish();
+      const m2 = await milestones.create(
+        project.id,
+        { name: "M2: Share", outcome: "Andy shares a run.", status: "approved" },
+        OWNER,
+      );
+      const e2 = await tickets.create(
+        project.id,
+        { type: "epic", title: "Share", body: "", outcome: "Shared." },
+        OWNER,
+      );
+      await milestones.setEpicMilestone(project.id, e2.id, m2.id, OWNER);
+      const s2 = await tickets.create(project.id, { title: "Link", parentId: e2.id }, OWNER);
+      const all = await tracker.listTickets(project.id);
+      const p = (await tracker.getProject(project.id))!;
+      const reader = {
+        get: (pid: string, id: string) => milestoneStore.get(pid, id),
+        list: (pid: string) => milestoneStore.list(pid),
+        listOpenReviews: async (pid: string) =>
+          (await store.listOpen(pid)).map((r) => r.milestoneId),
+      };
+      const hold = () =>
+        new MilestoneHolds(reader, project.id, milestoneOrderOf(p, tracker)).reasonFor(s2, all);
+
+      expect(await hold()).toBe(
+        "The review of milestone M1: Log runs isn't marked done (milestones in order)",
+      );
+      expect(
+        listedMilestoneHold(
+          { ...s2, stage: "ready" },
+          all,
+          await milestoneStore.list(project.id),
+          true,
+          [milestoneId],
+        ),
+      ).toBe("The review of milestone M1: Log runs isn't marked done (milestones in order)");
+
+      await land((await review())!.runId!, output());
+      await reviews.markDone(project.id, milestoneId, OWNER);
+      expect(await hold()).toBeNull();
+      expect((await reviews.view(project.id, milestoneId)).holdsNext).toBe(false);
+    });
+  });
+
+  it("GivenAFailedReview_WhenItsLineIsWritten_ThenItSaysWhatToDo", () => {
+    expect(
+      waitingReason({ status: "failed", error: "The review failed.", starts: 3 }, 0, 0, true),
+    ).toBe("The review failed. Mark it done. The next milestone waits until then.");
+  });
+});

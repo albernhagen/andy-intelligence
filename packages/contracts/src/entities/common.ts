@@ -61,6 +61,8 @@ export type HarnessKey = z.infer<typeof HarnessKey>;
  * plan step, `ideate-chat` (AI-433, ADR-0180) on the board's ideate form, `milestone-chat`
  * (AI-434, ADR-0181) in a milestone's interview, and `refine-chat` (AI-436, ADR-0187) on a
  * ticket (its runs carry no ticket either, as every chat step's).
+ * `milestone-review` (AI-483, ADR-0200) reviews a finished milestone read-only; its runs carry the
+ * milestone, not a ticket.
  * `fix` (AI-443, ADR-0178) fixes failed required checks on an open agent PR; an editing step like sync.
  */
 export const RunStep = z.enum([
@@ -82,6 +84,7 @@ export const RunStep = z.enum([
   "milestone-chat",
   "fix",
   "refine-chat",
+  "milestone-review",
 ]);
 export type RunStep = z.infer<typeof RunStep>;
 

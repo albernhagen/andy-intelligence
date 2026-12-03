@@ -40,6 +40,7 @@ import { GapConfidence, GapCost } from "./gap";
 import { runRouteFields } from "./routing";
 import { ProjectSpendCaps } from "./spend-caps";
 import { MilestoneId } from "./milestone";
+import { runMilestoneFields } from "./milestone-review";
 import { MergeMode } from "./merge-mode";
 import { siblingDependencyIssues } from "./sibling-dependencies";
 import { RefineScores, TicketScores } from "./scores";
@@ -820,6 +821,7 @@ export const Run = z.object({
   ...runRouteFields,
   ...runVerifyFields,
   ...runFetchHostFields,
+  ...runMilestoneFields,
 });
 export type Run = z.infer<typeof Run>;
 

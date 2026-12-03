@@ -6,6 +6,7 @@ import { ConfigChanges } from "@/components/ConfigChanges";
 import { EpicBreakdownsWaiting, useWaitingBreakdowns } from "@/components/EpicBreakdown";
 import { InboxTicketCard } from "@/components/inbox/InboxTicketCard";
 import { MilestoneInterviewsWaiting } from "@/components/MilestoneInterviewQuestions";
+import { MilestoneReviewsWaiting, useWaitingReviews } from "@/components/MilestoneReview";
 import { MergeDetail, mergeWhy } from "@/components/inbox/MergesWaiting";
 import { ProjectPlansWaiting, useWaitingPlans } from "@/components/ProjectPlan";
 import { ModelPricesToConfirm } from "@/components/models/ModelCatalog";
@@ -41,6 +42,7 @@ export function InboxPage() {
   const plans = useWaitingPlans(projectId);
   const breakdowns = useWaitingBreakdowns(projectId);
   const interviews = useWaitingInterviews(projectId);
+  const reviews = useWaitingReviews(projectId);
   // An epic with a drafted breakdown waiting is listed there, not under "to break down".
   const draftedKeys = breakdowns.shown.map((w) => w.epicKey);
   const toBreakDown = useEpicsToBreakDown(projectId, draftedKeys);
@@ -69,6 +71,7 @@ export function InboxPage() {
       plans.shown.length +
       breakdowns.shown.length +
       interviews.shown.length +
+      reviews.shown.length +
       toBreakDown.shown.length +
       merges.length ===
     0;
@@ -81,7 +84,11 @@ export function InboxPage() {
     <h2 className="text-md font-medium">
       Needs you{" "}
       <span className="text-muted-foreground tabular-nums">
-        {total + plans.shown.length + breakdowns.shown.length + interviews.shown.length}
+        {total +
+          plans.shown.length +
+          breakdowns.shown.length +
+          interviews.shown.length +
+          reviews.shown.length}
       </span>
     </h2>
   );
@@ -93,6 +100,7 @@ export function InboxPage() {
         <ProjectPlansWaiting projectId={projectId} />
         <EpicBreakdownsWaiting projectId={projectId} />
         <MilestoneInterviewsWaiting projectId={projectId} />
+        <MilestoneReviewsWaiting projectId={projectId} />
         <EpicsToBreakDown projectId={projectId} skipKeys={draftedKeys} />
         {nothing && <p className="text-muted-foreground">Nothing needs you.</p>}
         {current && (
@@ -115,6 +123,7 @@ export function InboxPage() {
         <ProjectPlansWaiting projectId={projectId} />
         <EpicBreakdownsWaiting projectId={projectId} />
         <MilestoneInterviewsWaiting projectId={projectId} />
+        <MilestoneReviewsWaiting projectId={projectId} />
         <EpicsToBreakDown projectId={projectId} skipKeys={draftedKeys} />
         {nothing && <p className="text-muted-foreground">Nothing needs you.</p>}
         {groupsOf(entries).map(({ title, rows }) => (

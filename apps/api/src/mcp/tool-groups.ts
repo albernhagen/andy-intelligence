@@ -20,6 +20,7 @@ export { registerLogoTools as logo } from "./tools-logo";
 export { registerMergeTools as merge } from "./tools-merge";
 export { registerMilestoneInterviewTools as milestoneInterview } from "./tools-milestone-interview";
 export { registerMilestoneMapTools as milestoneMap } from "./tools-milestone-map";
+export { registerMilestoneReviewTools as milestoneReview } from "./tools-milestone-review";
 export { registerMilestoneTools as milestones } from "./tools-milestones";
 export { registerModelTools as models } from "./tools-models";
 export { registerNextActionsTools as nextActions } from "./tools-next-actions";
