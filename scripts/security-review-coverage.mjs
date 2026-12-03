@@ -36,6 +36,8 @@ export const REPORT = "docs/security/review-coverage.md";
 export const FLOORS = { areas: 1, openRisks: 1, entryPoints: 1, changed: 0.8 };
 /** Changed files one run must cover; the rest (least churn first) are listed, not required. */
 export const MAX_CHANGED = 120;
+/** Entry points one run must cover (AI-491: a large managed repo); the rest are listed. */
+export const MAX_ENTRY_POINTS = 150;
 /** A Read with a smaller `limit` (lines) doesn't count: one line proves nothing. */
 export const MIN_READ_LINES = 50;
 
@@ -52,6 +54,9 @@ const ROUTE = /\.(get|post|put|patch|delete|all|route)\(\s*["'`]\//;
 const IAM_TF =
   /google_[a-z_]*iam_|service_account|workload_identity|ingress|invoker|secret_manager/;
 const SOURCE = /\.(ts|tsx|js|jsx|mjs|cjs|go|py|cs|java|rb|php|rs)$/;
+// Vendored, built or generated code: nobody reviews it by hand.
+const GENERATED =
+  /(^|\/)(node_modules|vendor|third_party|dist|build|out|coverage|generated|__generated__)\/|\.(gen|generated|min)\.[a-z]+$/;
 
 /**
  * Which files count, per repo layout. `platform`: this repo (server code, CI, infra: where trust
@@ -103,7 +108,7 @@ export function buildScope({ files, read, changed, base, profile = "platform" })
       statusOf(read(f)) !== "closed",
   );
   const entryPoints = files.filter((f) => {
-    if (TEST_FILE.test(f)) return false;
+    if (TEST_FILE.test(f) || (profile === "managed" && GENERATED.test(f))) return false;
     if (WORKFLOW.test(f)) return true;
     if (p.terraform.test(f)) return IAM_TF.test(read(f));
     if (p.server.test(f)) {
@@ -113,13 +118,21 @@ export function buildScope({ files, read, changed, base, profile = "platform" })
   });
   const tracked = new Set(files);
   const changedFiles = [...new Set(changed)].filter(
-    (f) => tracked.has(f) && !TEST_FILE.test(f) && p.changed.some((re) => re.test(f)),
+    (f) =>
+      tracked.has(f) &&
+      !TEST_FILE.test(f) &&
+      !(profile === "managed" && GENERATED.test(f)) &&
+      p.changed.some((re) => re.test(f)),
   );
+  // Past the cap, workflows and IAM Terraform first, then auth files, then routes.
+  const rank = (f) => (WORKFLOW.test(f) ? 0 : p.terraform.test(f) ? 1 : p.authFile.test(f) ? 2 : 3);
+  const ranked = sorted(entryPoints).sort((a, b) => rank(a) - rank(b));
   return {
     base,
     areas: sorted(areas),
     openRisks: sorted(openRisks),
-    entryPoints: sorted(entryPoints),
+    entryPoints: sorted(ranked.slice(0, MAX_ENTRY_POINTS)),
+    entryOverflow: sorted(ranked.slice(MAX_ENTRY_POINTS)),
     changed: sorted(changedFiles.slice(0, MAX_CHANGED)),
     overflow: sorted(changedFiles.slice(MAX_CHANGED)),
   };
@@ -150,6 +163,15 @@ export function renderScope(scope) {
       "",
     );
     for (const f of overflow) out.push(`- ${f}`);
+  }
+  const entryOverflow = scope.entryOverflow ?? [];
+  if (entryOverflow.length > 0) {
+    out.push(
+      "",
+      `## Also entry points, over the ${MAX_ENTRY_POINTS}-file cap (${entryOverflow.length}): read if turns allow`,
+      "",
+    );
+    for (const f of entryOverflow) out.push(`- ${f}`);
   }
   return out.join("\n") + "\n";
 }
@@ -242,6 +264,11 @@ export function renderReport({ cov, scope, date, runUrl, totalReads, end }) {
     ...((scope.overflow ?? []).length > 0
       ? [
           `- Changed files over the ${MAX_CHANGED}-file cap (least churn, not required): ${scope.overflow.length}`,
+        ]
+      : []),
+    ...((scope.entryOverflow ?? []).length > 0
+      ? [
+          `- Entry points over the ${MAX_ENTRY_POINTS}-file cap (routes last, not required): ${scope.entryOverflow.length}`,
         ]
       : []),
     ...(runUrl ? [`- Run: ${runUrl}`] : []),

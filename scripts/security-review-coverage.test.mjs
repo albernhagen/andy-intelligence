@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   MAX_CHANGED,
+  MAX_ENTRY_POINTS,
   buildScope,
   byChurn,
   lastReviewCommit,
@@ -128,6 +129,24 @@ describe("buildScope, managed profile (AI-491)", () => {
 
   it("GivenChangedFiles_WhenScoped_ThenAnySourceTerraformAndDockerfileButNoTestsOrDocs", () => {
     expect(scope.changed).toEqual(["Dockerfile", "src/lib/math.ts", "terraform/dns.tf"]);
+  });
+
+  it("GivenManyRoutesAndGeneratedCode_WhenScoped_ThenCappedWithWorkflowsFirstAndNoGenerated", () => {
+    const routes = Array.from({ length: MAX_ENTRY_POINTS + 5 }, (_, i) => `src/r${i}.ts`);
+    const all = [...routes, ".github/workflows/ci.yml", "dist/server.js", "src/api.gen.ts"];
+    const big = buildScope({
+      files: all,
+      read: () => 'app.get("/x", h);',
+      changed: ["dist/server.js", "src/api.gen.ts"],
+      base: null,
+      profile: "managed",
+    });
+    expect(big.entryPoints).toHaveLength(MAX_ENTRY_POINTS);
+    expect(big.entryPoints).toContain(".github/workflows/ci.yml");
+    expect(big.entryOverflow).toHaveLength(6);
+    expect([...big.entryPoints, ...big.entryOverflow]).not.toContain("dist/server.js");
+    expect(big.changed).toEqual([]);
+    expect(renderScope(big)).toContain(`over the ${MAX_ENTRY_POINTS}-file cap (6)`);
   });
 
   it("GivenAnUnknownProfile_WhenScoped_ThenThrows", () => {
