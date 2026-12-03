@@ -5,7 +5,7 @@ import { adviceLine, needsYouAdvice } from "@andy/domain";
 import { ConfigChanges } from "@/components/ConfigChanges";
 import { EpicBreakdownsWaiting, useWaitingBreakdowns } from "@/components/EpicBreakdown";
 import { InboxTicketCard } from "@/components/inbox/InboxTicketCard";
-import { MilestoneInterviewsWaiting } from "@/components/MilestoneInterview";
+import { MilestoneInterviewsWaiting } from "@/components/MilestoneInterviewQuestions";
 import { MergeDetail, mergeWhy } from "@/components/inbox/MergesWaiting";
 import { ProjectPlansWaiting, useWaitingPlans } from "@/components/ProjectPlan";
 import { ModelPricesToConfirm } from "@/components/models/ModelCatalog";
@@ -35,7 +35,7 @@ const DETAIL_ID = "inbox-detail";
  * it. On a phone, one decision at a time with its place in the queue.
  */
 export function InboxPage() {
-  const { projectId } = useParams({ strict: false });
+  const { projectId }: { projectId?: string } = useParams({ strict: false });
   const needsYou = useNeedsYou();
   const projects = useProjects();
   const plans = useWaitingPlans(projectId);

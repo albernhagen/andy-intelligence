@@ -154,12 +154,12 @@ export function milestoneInterviewMessage(
   note: string,
 ): string {
   const asked = draft ? milestoneInterviewQuestions(draft) : [];
-  const answered = asked.filter((q) => q.answer);
+  const answered = asked.flatMap((q) => (q.answer ? [{ ...q, answer: q.answer }] : []));
   if (answered.length === 0) return note.trim();
   const left = asked.filter((q) => !q.answer);
   return [
     "My answers:",
-    ...answered.map((q, i) => `${i + 1}. ${q.question}\nAnswer: ${q.answer!.answer}`),
+    ...answered.map((q, i) => `${i + 1}. ${q.question}\nAnswer: ${q.answer.answer}`),
     ...(left.length > 0
       ? [
           "Unanswered, so keep your recommendation:",
@@ -327,7 +327,7 @@ export class MilestoneInterviews {
           p.milestoneInterview?.draft?.runId === runId &&
           // Another answer landed since the read: answering again rebuilds on it.
           JSON.stringify(p.milestoneInterview.draft.answers) === read &&
-          !p.milestoneInterview?.accept,
+          !p.milestoneInterview.accept,
       );
     } catch (err) {
       if (err instanceof WorkTrackerError && err.code === "conflict") {

@@ -2,8 +2,6 @@ import { useCallback, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   MilestoneInterviewStreamEvent,
-  type MilestoneInterviewAcceptResult,
-  type MilestoneInterviewAnswerResult,
   type MilestoneInterviewTurnResult,
   type MilestoneInterviewView,
 } from "@andy/contracts";
@@ -27,9 +25,7 @@ export function useMilestoneInterview(projectId: string, milestoneId: string) {
     queryKey: key(projectId, milestoneId),
     refetchInterval: (q) => (q.state.data?.accepting?.running ? 3_000 : false),
     queryFn: async () =>
-      unwrap(
-        await api.GET(PATH, { params: { path: { projectId, milestoneId } } }),
-      ) as MilestoneInterviewView,
+      unwrap(await api.GET(PATH, { params: { path: { projectId, milestoneId } } })),
   });
 }
 
@@ -118,9 +114,7 @@ export function useAcceptMilestoneInterview(projectId: string, milestoneId: stri
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async () =>
-      unwrap(
-        await api.POST(`${PATH}/accept`, { params: { path: { projectId, milestoneId } } }),
-      ) as MilestoneInterviewAcceptResult,
+      unwrap(await api.POST(`${PATH}/accept`, { params: { path: { projectId, milestoneId } } })),
     // Also after a failure: an accept that stopped part way created some tickets.
     onSettled: () => queryClient.invalidateQueries(),
   });
@@ -137,7 +131,7 @@ export function useAnswerMilestoneInterview(projectId: string, milestoneId: stri
     mutationFn: async (body: { runId: string; question: number; answer: string }) =>
       unwrap(
         await api.POST(`${PATH}/answers`, { params: { path: { projectId, milestoneId } }, body }),
-      ) as MilestoneInterviewAnswerResult,
+      ),
     onSuccess: (result) => {
       queryClient.setQueryData<MilestoneInterviewView>(key(projectId, milestoneId), (view) =>
         view

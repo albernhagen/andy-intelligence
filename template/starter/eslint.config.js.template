@@ -1,12 +1,18 @@
-import js from "@eslint/js";
-import tseslint from "typescript-eslint";
+// The shared strict preset (eslint.preset.js, kept in step by the Andy Intelligence baseline; edit
+// it there, not here). Add this project's layers as it grows, e.g.
+// { files: ["src/domain/**"], forbid: ["src/adapters/**"], message: "domain sees ports only" }.
+// A file in several layers gets all their restrictions.
+import { strictPreset } from "./eslint.preset.js";
 
-export default tseslint.config(
-  { ignores: ["**/dist/**", "**/node_modules/**", "infra/**"] },
-  js.configs.recommended,
-  ...tseslint.configs.recommended,
+export default [
+  ...strictPreset({
+    rootDir: import.meta.dirname,
+    ignores: ["infra/**"],
+    untyped: ["vitest.config.ts"],
+    layers: [],
+  }),
   {
     files: ["scripts/**/*.mjs"],
     languageOptions: { globals: { process: "readonly" } },
   },
-);
+];
