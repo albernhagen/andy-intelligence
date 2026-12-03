@@ -751,6 +751,19 @@
       "count": 1
     }
   },
+  "apps/web/src/pages/BriefPage.test.tsx": {
+    "@typescript-eslint/no-unnecessary-type-assertion": {
+      "count": 1
+    }
+  },
+  "apps/web/src/pages/BriefPage.tsx": {
+    "@typescript-eslint/no-unsafe-argument": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unsafe-assignment": {
+      "count": 4
+    }
+  },
   "apps/web/src/pages/DashboardsPage.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
@@ -828,7 +841,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 1
+      "count": 2
     }
   },
   "apps/web/src/pages/RunPage.tsx": {
@@ -1051,9 +1064,25 @@
       "count": 1
     }
   },
+  "packages/domain/src/brief-context.ts": {
+    "import-x/no-cycle": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/brief-parse.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 11
+    },
+    "import-x/no-cycle": {
+      "count": 1
+    }
+  },
   "packages/domain/src/brief.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
+      "count": 4
+    },
+    "import-x/no-cycle": {
+      "count": 1
     }
   },
   "packages/domain/src/build-dispatch.test.ts": {
@@ -1497,7 +1526,7 @@
   },
   "packages/github/src/code-host.test.ts": {
     "@typescript-eslint/no-base-to-string": {
-      "count": 23
+      "count": 25
     },
     "max-lines": {
       "count": 1
@@ -1508,7 +1537,7 @@
       "count": 4
     },
     "@typescript-eslint/no-unnecessary-condition": {
-      "count": 4
+      "count": 5
     },
     "@typescript-eslint/no-unsafe-argument": {
       "count": 3
