@@ -760,6 +760,77 @@ describe("GitHubCodeHost", () => {
       ).toBeNull();
     });
   });
+  describe("listOpenPullRequests", () => {
+    const R = "/repos/albernhagen/andy-intelligence";
+    const pr = (number: number, ref: string, opts: { fork?: boolean; base?: string } = {}) => ({
+      number,
+      html_url: `https://github.com/albernhagen/andy-intelligence/pull/${number}`,
+      head: {
+        ref,
+        repo: { full_name: opts.fork ? "someone/fork" : "albernhagen/andy-intelligence" },
+      },
+      base: {
+        ref: opts.base ?? "main",
+        repo: { full_name: "albernhagen/andy-intelligence", default_branch: "main" },
+      },
+    });
+
+    it("GivenOpenPrs_WhenListedByPrefix_ThenOnlyOwnBranchesIntoTheDefaultBranchWithThePrefix", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/pulls`]: () =>
+          json(200, [
+            pr(9, "brief/ai-2026"),
+            pr(8, "brief/ai-fork", { fork: true }),
+            pr(7, "brief/ai-other-base", { base: "dev" }),
+            pr(6, "feature/x"),
+          ]),
+      });
+      expect(
+        await host(fetch).listOpenPullRequests("albernhagen/andy-intelligence", "brief/ai-"),
+      ).toEqual([
+        {
+          number: 9,
+          url: "https://github.com/albernhagen/andy-intelligence/pull/9",
+          branch: "brief/ai-2026",
+        },
+      ]);
+      const url = new URL(String(fetch.mock.calls.at(-1)![0]));
+      expect(url.searchParams.get("state")).toBe("open");
+    });
+
+    it("GivenMoreThanAPageOfOpenPrs_WhenListed_ThenLaterPagesAreReadUpToTheCap", async () => {
+      const pages: number[] = [];
+      const base = fakeGitHub(installed);
+      const fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const url = new URL(typeof input === "string" ? input : input.toString());
+        if (url.pathname !== `${R}/pulls`) return base(input, init);
+        const page = Number(url.searchParams.get("page"));
+        pages.push(page);
+        // Every page is full, and the brief PR sits on page 3.
+        return json(
+          200,
+          Array.from({ length: 100 }, (_, i) =>
+            pr(10_000 - page * 100 - i, page === 3 && i === 0 ? "brief/ai-old" : `feature/${i}`),
+          ),
+        );
+      });
+      const found = await host(fetch).listOpenPullRequests(
+        "albernhagen/andy-intelligence",
+        "brief/ai-",
+      );
+      expect(found?.map((p) => p.branch)).toEqual(["brief/ai-old"]);
+      expect(pages).toEqual([1, 2, 3, 4, 5]);
+    });
+
+    it("GivenTheAppIsNotInstalled_WhenListed_ThenNull", async () => {
+      const fetch = fakeGitHub({
+        "GET /repos/albernhagen/other/installation": () => json(404, { message: "Not Found" }),
+      });
+      expect(await host(fetch).listOpenPullRequests("albernhagen/other", "brief/")).toBeNull();
+    });
+  });
+
   describe("proposeFile", () => {
     const R = "/repos/albernhagen/andy-intelligence";
     const proposal = {

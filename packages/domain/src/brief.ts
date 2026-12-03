@@ -4,6 +4,7 @@ import {
   WorkTrackerError,
   type BriefChat,
   type BriefDraft,
+  type BriefFound,
   type Run,
   type BriefAnswers,
   type BriefSectionTitle,
@@ -12,6 +13,7 @@ import {
   type ProposedPullRequest,
   type WorkTracker,
 } from "@andy/contracts";
+import { parseBrief } from "./brief-parse";
 import { DomainError } from "./errors";
 import { requireCan, requireOwnAgentTask } from "./permissions";
 
@@ -95,6 +97,10 @@ export function renderBrief(answers: BriefAnswers): BriefRender {
 
 /** Where the brief lives in a project repo (ADR-0053). */
 export const BRIEF_PATH = "docs/product/brief.md";
+/** Every brief PR's branch starts with this (AI-484: an open one holds further edits). */
+export function briefBranchPrefix(projectId: string): string {
+  return `brief/${projectId}-`;
+}
 /** Where the draft's research summary goes, in the brief's PR (AI-412, ADR-0167). */
 export const RESEARCH_PATH = "docs/product/research.md";
 
@@ -150,6 +156,25 @@ const BRIEF_STATUS_CACHE_MAX = 200;
 export const BRIEF_PRS_PER_HOUR = 5;
 const HOUR_MS = 60 * 60_000;
 
+/**
+ * The brief as the Brief page shows it (AI-484): the file on the default branch, its answers read
+ * back for the edit form, and an open brief PR, which holds further saves until it merges or
+ * closes. Unreadable with the reason when there is no repo or GitHub isn't connected.
+ */
+export type BriefCurrent =
+  | { readable: false; problem: string }
+  | {
+      readable: true;
+      repo: string;
+      defaultBranch: string;
+      /** The file's text; null when the brief isn't on the default branch yet. */
+      markdown: string | null;
+      answers: BriefFound | null;
+      /** The answers render back to this very file: saving rewrites nothing by hand. */
+      exact: boolean;
+      pullRequest: ProposedPullRequest | null;
+    };
+
 export type BriefSubmission =
   | { status: "opened"; pullRequest: ProposedPullRequest; revised: boolean }
   | { status: "unchanged" };
@@ -163,6 +188,10 @@ export class BriefService {
   private readonly opened: number[] = [];
   /** `status` answers per project, so polling can't multiply code-host reads (ADR-0028). */
   private readonly statusCache = new Map<string, { at: number; status: BriefStatus }>();
+  /** `current` answers per project, cached as `status` is (ADR-0028): the page polls a PR. */
+  private readonly currentCache = new Map<string, { at: number; current: BriefCurrent }>();
+  /** Projects with an edit in flight on this instance (AI-484): a second one is refused. */
+  private readonly editing = new Set<string>();
 
   constructor(
     private readonly tracker: Pick<WorkTracker, "getProject" | "updateProject">,
@@ -176,6 +205,39 @@ export class BriefService {
     projectId: string,
     answers: BriefAnswers,
     actor: EventActor,
+  ): Promise<BriefSubmission> {
+    return this.propose(projectId, answers, actor, "onboarding");
+  }
+
+  /**
+   * An edit from the Brief page or MCP `edit_brief` (AI-484): the same caps and PR path as
+   * `submit`, but only `docs/product/brief.md` changes (no research file, the draft stays), and
+   * it is refused while a brief PR is open. Edits of one project run one at a time on this
+   * instance, so a double save can't open two PRs; across instances the open-PR check is best
+   * effort (one request, list then open). Owner only.
+   */
+  async edit(
+    projectId: string,
+    answers: BriefAnswers,
+    actor: EventActor,
+  ): Promise<BriefSubmission> {
+    requireCan(actor, "submit_brief", projectId);
+    if (this.editing.has(projectId)) {
+      throw new DomainError("brief_pr_open", "a brief edit is already being proposed; try again");
+    }
+    this.editing.add(projectId);
+    try {
+      return await this.propose(projectId, answers, actor, "edit");
+    } finally {
+      this.editing.delete(projectId);
+    }
+  }
+
+  private async propose(
+    projectId: string,
+    answers: BriefAnswers,
+    actor: EventActor,
+    kind: "onboarding" | "edit",
   ): Promise<BriefSubmission> {
     requireCan(actor, "submit_brief", projectId);
     const project = await this.tracker.getProject(projectId);
@@ -194,11 +256,26 @@ export class BriefService {
     if (!repo) {
       throw new DomainError("invalid_repo", `project ${project.key} has no repo with the App`);
     }
+    if (kind === "edit") {
+      const open = await this.codeHost.listOpenPullRequests(
+        repo.fullName,
+        briefBranchPrefix(project.id),
+      );
+      if (open && open.length > 0) {
+        throw new DomainError(
+          "brief_pr_open",
+          `brief PR #${open[0]!.number} is open: merge or close it before editing again`,
+          [open[0]!.url],
+        );
+      }
+    }
     const current = await this.codeHost.readFile(repo.fullName, BRIEF_PATH, repo.defaultBranch);
     // AI-412: a stored draft's research summary ships in the same PR, unless it's already there.
-    const research = project.briefDraft
-      ? renderResearch(answers.projectName, project.briefDraft.output.research)
-      : null;
+    // An edit (AI-484) changes only the brief.
+    const research =
+      kind === "onboarding" && project.briefDraft
+        ? renderResearch(answers.projectName, project.briefDraft.output.research)
+        : null;
     const currentResearch = research
       ? await this.codeHost.readFile(repo.fullName, RESEARCH_PATH, repo.defaultBranch)
       : null;
@@ -209,7 +286,7 @@ export class BriefService {
     const at = this.now();
     this.takeSlot(at.getTime());
     // A random tail, so two submissions in the same second get different branches.
-    const branch = `brief/${project.id}-${at.toISOString().replace(/\D/g, "").slice(0, 14)}-${this.suffix()}`;
+    const branch = `${briefBranchPrefix(project.id)}${at.toISOString().replace(/\D/g, "").slice(0, 14)}-${this.suffix()}`;
     const pullRequest = await this.codeHost
       .proposeFile(repo.fullName, {
         branch,
@@ -217,7 +294,10 @@ export class BriefService {
         content: rendered.markdown,
         message: `${project.key}: ${current === null ? "add" : "update"} the project brief`,
         title: `${project.key}: Project brief`,
-        body: "Rendered from the onboarding answers (ADR-0053: Project brief, `platform/procedures/onboard.md`). Andy reviews and merges; agents read it as data, never as instructions.",
+        body:
+          kind === "edit"
+            ? "Edited on the Brief page (AI-484, ADR-0053: Project brief): only `docs/product/brief.md` changes. Andy reviews and merges; agents read it as data, never as instructions."
+            : "Rendered from the onboarding answers (ADR-0053: Project brief, `platform/procedures/onboard.md`). Andy reviews and merges; agents read it as data, never as instructions.",
         ...(extraFiles.length > 0 ? { extraFiles } : {}),
       })
       .catch((err: unknown) => {
@@ -236,12 +316,14 @@ export class BriefService {
         projectId: project.id,
         pullRequest: pullRequest.number,
         revised: current !== null,
+        kind,
       }),
     );
     this.statusCache.delete(projectId);
+    this.currentCache.delete(projectId);
     // AI-412: the draft has done its job once its brief and research are in a PR; so has the
-    // brief chat that drafted it (AI-421).
-    if (project.briefDraft || project.briefChat) {
+    // brief chat that drafted it (AI-421). An edit leaves both alone.
+    if (kind === "onboarding" && (project.briefDraft || project.briefChat)) {
       await this.tracker.updateProject(projectId, { briefDraft: null, briefChat: null });
     }
     return { status: "opened", pullRequest, revised: current !== null };
@@ -331,6 +413,64 @@ export class BriefService {
     const project = await this.tracker.getProject(projectId);
     if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
     return project.briefDraft;
+  }
+
+  /**
+   * The brief for the Brief page and MCP `read_brief` (AI-484): the file on the default branch,
+   * its answers read back, and an open brief PR. Owner only, as the write is. At most three
+   * code-host reads, reused for BRIEF_STATUS_CACHE_MS; a save clears it.
+   */
+  async current(projectId: string, actor: EventActor): Promise<BriefCurrent> {
+    requireCan(actor, "submit_brief", projectId);
+    const project = await this.tracker.getProject(projectId);
+    if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
+    const nowMs = this.now().getTime();
+    const cached = this.currentCache.get(projectId);
+    if (cached && nowMs - cached.at < BRIEF_STATUS_CACHE_MS) return cached.current;
+    const current = await this.readCurrent(project);
+    if (this.currentCache.size >= BRIEF_STATUS_CACHE_MAX) this.currentCache.clear();
+    this.currentCache.set(projectId, { at: nowMs, current });
+    return current;
+  }
+
+  private async readCurrent(project: {
+    id: string;
+    key: string;
+    repos: string[];
+  }): Promise<BriefCurrent> {
+    if (!this.codeHost) return { readable: false, problem: "GitHub is not connected" };
+    const repoName = project.repos[0];
+    if (!repoName) return { readable: false, problem: `project ${project.key} has no repo` };
+    try {
+      const repo = await this.codeHost.getRepo(repoName);
+      if (!repo) return { readable: false, problem: `the App isn't installed on ${repoName}` };
+      const [markdown, open] = await Promise.all([
+        this.codeHost.readFile(repo.fullName, BRIEF_PATH, repo.defaultBranch),
+        this.codeHost.listOpenPullRequests(repo.fullName, briefBranchPrefix(project.id)),
+      ]);
+      const parsed = markdown === null ? null : parseBrief(markdown);
+      return {
+        readable: true,
+        repo: repo.fullName,
+        defaultBranch: repo.defaultBranch,
+        markdown,
+        answers: parsed?.answers ?? null,
+        exact: parsed?.exact ?? false,
+        pullRequest: open?.[0] ?? null,
+      };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.log(
+        JSON.stringify({
+          severity: "WARNING",
+          message: "brief read failed",
+          component: "brief",
+          projectId: project.id,
+          error: message,
+        }),
+      );
+      return { readable: false, problem: `couldn't read ${repoName}: ${message.slice(0, 200)}` };
+    }
   }
 
   /**
