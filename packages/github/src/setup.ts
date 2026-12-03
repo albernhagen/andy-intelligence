@@ -20,6 +20,8 @@ export const APP_PERMISSIONS = {
   administration: "write",
   issues: "write",
   security_events: "write",
+  // AI-498: open dependency alerts for Needs-you ("Dependabot alerts: read" in App settings).
+  vulnerability_alerts: "read",
 } as const;
 
 /**

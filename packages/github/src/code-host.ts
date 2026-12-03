@@ -29,6 +29,10 @@ import {
   RELEASE_TAG_PATTERN,
   type ReleaseTagResult,
   descriptionFirstLine,
+  DEPENDENCY_ALERTS_PER_REPO_MAX,
+  DependencyAlertSeverity,
+  HostDependencyAlert,
+  type DependencyAlertListing,
 } from "@andy/contracts";
 import { createAppAuth } from "@octokit/auth-app";
 import { Octokit } from "@octokit/core";
@@ -118,6 +122,45 @@ async function readTail(res: Response, maxChars: number): Promise<string> {
     tail = joined;
   }
   return new TextDecoder().decode(tail);
+}
+
+type GitHubAlert = {
+  number?: unknown;
+  html_url?: unknown;
+  dependency?: { package?: { name?: unknown; ecosystem?: unknown }; manifest_path?: unknown };
+  security_advisory?: {
+    ghsa_id?: unknown;
+    cve_id?: unknown;
+    summary?: unknown;
+    severity?: unknown;
+  };
+  security_vulnerability?: {
+    severity?: unknown;
+    first_patched_version?: { identifier?: unknown } | null;
+  };
+};
+
+const str = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v : null);
+
+/** One alert from the host's answer; null when it lacks what Needs-you shows. */
+export function toDependencyAlert(raw: unknown): HostDependencyAlert | null {
+  const a = raw as GitHubAlert;
+  const severity = DependencyAlertSeverity.safeParse(
+    a.security_vulnerability?.severity ?? a.security_advisory?.severity,
+  );
+  const parsed = HostDependencyAlert.safeParse({
+    number: a.number,
+    url: a.html_url,
+    severity: severity.success ? severity.data : undefined,
+    packageName: str(a.dependency?.package?.name),
+    ecosystem: str(a.dependency?.package?.ecosystem) ?? "",
+    manifestPath: str(a.dependency?.manifest_path),
+    advisoryId: str(a.security_advisory?.ghsa_id) ?? "",
+    cveId: str(a.security_advisory?.cve_id),
+    summary: (str(a.security_advisory?.summary) ?? "").slice(0, 500),
+    patchedVersion: str(a.security_vulnerability?.first_patched_version?.identifier),
+  });
+  return parsed.success ? parsed.data : null;
 }
 
 export class GitHubCodeHost implements CodeHost {
@@ -907,6 +950,42 @@ export class GitHubCodeHost implements CodeHost {
       const e = err as { status?: number; response?: { data?: unknown } };
       if (typeof e.status !== "number" || e.status < 400) throw err;
       return { status: e.status, data: e.response?.data ?? null };
+    }
+  }
+
+  /**
+   * Open high and critical dependency alerts (AI-498): one page (ADR-0028). A 403 is told apart
+   * by its message: alerts turned off on the repo, else the App lacks the alerts read grant.
+   */
+  async listDependencyAlerts(fullName: string): Promise<DependencyAlertListing | null> {
+    const client = await this.repoClient(fullName);
+    if (!client) return null;
+    try {
+      const res = await client.octokit.request("GET /repos/{owner}/{repo}/dependabot/alerts", {
+        ...client.repo,
+        state: "open",
+        severity: "high,critical",
+        per_page: DEPENDENCY_ALERTS_PER_REPO_MAX,
+      });
+      const rows = (res.data as unknown[]).flatMap((a) => {
+        const parsed = toDependencyAlert(a);
+        return parsed ? [parsed] : [];
+      });
+      return {
+        status: "ok",
+        alerts: rows,
+        complete: (res.data as unknown[]).length < DEPENDENCY_ALERTS_PER_REPO_MAX,
+      };
+    } catch (err) {
+      const e = err as { status?: number; message?: string; response?: { data?: unknown } };
+      if (e.status === 403 || e.status === 404) {
+        const body = e.response?.data as { message?: unknown } | undefined;
+        const text = `${typeof body?.message === "string" ? body.message : ""} ${e.message ?? ""}`;
+        if (/disabled/i.test(text)) return { status: "alerts_off" };
+        if (e.status === 403) return { status: "no_permission" };
+        return null;
+      }
+      throw err;
     }
   }
 

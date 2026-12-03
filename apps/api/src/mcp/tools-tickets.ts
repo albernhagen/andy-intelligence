@@ -7,6 +7,7 @@ import {
   type Ticket,
   type Worker,
   type Run as AgentTask,
+  NO_DEPENDENCY_ALERTS,
 } from "@andy/contracts";
 import {
   DomainError,
@@ -223,6 +224,10 @@ export async function listNeedsMe(deps: ToolDeps) {
     waitingMerges: deps.waitingMerges
       ? await deps.waitingMerges.read()
       : { merges: [], truncated: false },
+    // AI-498: the same list as the inbox's "Security alerts".
+    dependencyAlerts: deps.dependencyAlerts
+      ? await deps.dependencyAlerts.read()
+      : NO_DEPENDENCY_ALERTS,
   };
 }
 

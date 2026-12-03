@@ -41,6 +41,7 @@ import {
   type AdrHoldResult,
 } from "../entities";
 import {
+  type DependencyAlertListing,
   ProjectPatch,
   PullRequestLink,
   RunRequest,
@@ -905,6 +906,27 @@ export class InMemoryCodeHost implements CodeHost {
     const opened = { number, url: `${repo.url}/pull/${number}`, branch: parsed.branch };
     this.baselineProposals.push({ fullName: repo.fullName, proposal: parsed, opened });
     return structuredClone(opened);
+  }
+
+  /** Test seam: answers to `listDependencyAlerts` by `<repo, lower-cased>`; others have none. */
+  readonly dependencyAlerts = new Map<string, DependencyAlertListing>();
+  /** Test seam: make `listDependencyAlerts` throw. */
+  failDependencyAlerts: Error | null = null;
+  /** Alert reads, in order (repo names). */
+  readonly dependencyAlertReads: string[] = [];
+
+  async listDependencyAlerts(fullName: string): Promise<DependencyAlertListing | null> {
+    const repo = await this.getRepo(fullName);
+    if (!repo) return null;
+    this.dependencyAlertReads.push(repo.fullName);
+    if (this.failDependencyAlerts) throw this.failDependencyAlerts;
+    return structuredClone(
+      this.dependencyAlerts.get(repo.fullName.toLowerCase()) ?? {
+        status: "ok",
+        alerts: [],
+        complete: true,
+      },
+    );
   }
 
   async readRepoSetting(fullName: string, subpath: string): Promise<RepoSettingRead | null> {

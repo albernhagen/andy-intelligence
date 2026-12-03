@@ -223,6 +223,7 @@ describe("list_needs_me", () => {
       projectPlans: [],
       epicBreakdowns: [],
       waitingMerges: { merges: [], truncated: false },
+      dependencyAlerts: { alerts: [], problems: [], truncated: false },
     });
   });
 
@@ -274,6 +275,7 @@ describe("answer_question", () => {
       projectPlans: [],
       epicBreakdowns: [],
       waitingMerges: { merges: [], truncated: false },
+      dependencyAlerts: { alerts: [], problems: [], truncated: false },
     });
   });
 

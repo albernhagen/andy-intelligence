@@ -15,6 +15,8 @@ import {
   TicketFields,
   Timestamp,
   WaitingMerges,
+  DependencyAlerts,
+  NO_DEPENDENCY_ALERTS,
 } from "@andy/contracts";
 import {
   matchesTicketFilter,
@@ -24,6 +26,7 @@ import {
   type TicketService,
   type TicketSnapshots,
   type WaitingMergesReader,
+  type DependencyAlertsReader,
 } from "@andy/domain";
 import type { WorkTracker } from "@andy/contracts";
 import { actorOf, signedIn, type AuthEnv } from "./auth";
@@ -105,6 +108,8 @@ const NeedsYou = z.object({
   tickets: z.array(Ticket),
   /** AI-218: clean PRs the merge mode leaves for Andy, in the order they should merge. */
   waitingMerges: WaitingMerges,
+  /** AI-498: open high and critical dependency alerts on project repos, with what to do. */
+  dependencyAlerts: DependencyAlerts.default(NO_DEPENDENCY_ALERTS),
 });
 const BoolQuery = z
   .enum(["true", "false"])
@@ -289,6 +294,7 @@ export function registerTicketRoutes(
   readCache: ProjectReadCache | null = null,
   snapshots: TicketSnapshots | null = null,
   waiting: Pick<WaitingMergesReader, "read"> | null = null,
+  alerts: Pick<DependencyAlertsReader, "read"> | null = null,
 ): void {
   const withCost = async (t: Ticket) => ({ ...t, cost: await costOfTicket(runs, t) });
 
@@ -471,11 +477,12 @@ export function registerTicketRoutes(
   });
 
   app.openapi(routes.needsYou, async (c) => {
-    const [inbox, waitingMerges] = await Promise.all([
+    const [inbox, waitingMerges, dependencyAlerts] = await Promise.all([
       service.needsYou(),
       waiting ? waiting.read() : { merges: [], truncated: false },
+      alerts ? alerts.read() : NO_DEPENDENCY_ALERTS,
     ]);
-    return c.json({ ...inbox, waitingMerges }, 200);
+    return c.json({ ...inbox, waitingMerges, dependencyAlerts }, 200);
   });
   registerWorkerRoutes(app, service);
   registerExecutorRoutes(app, service);
@@ -492,4 +499,5 @@ export const apiRoutes: RouteModule = (app, s) =>
     s.readCache,
     s.snapshots,
     s.waitingMerges,
+    s.dependencyAlerts,
   );

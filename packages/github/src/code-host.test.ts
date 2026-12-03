@@ -1084,4 +1084,79 @@ describe("GitHubCodeHost", () => {
       expect(await host(fetch).readRepoSetting("albernhagen/other", "")).toBeNull();
     });
   });
+
+  describe("listDependencyAlerts", () => {
+    const A = "/repos/albernhagen/andy-intelligence/dependabot/alerts";
+    const alert = {
+      number: 7,
+      html_url: "https://github.com/albernhagen/andy-intelligence/security/dependabot/7",
+      dependency: {
+        package: { name: "undici", ecosystem: "npm" },
+        manifest_path: "pnpm-lock.yaml",
+      },
+      security_advisory: { ghsa_id: "GHSA-aaaa-bbbb-cccc", cve_id: null, summary: "Bad thing" },
+      security_vulnerability: { severity: "high", first_patched_version: { identifier: "7.1.2" } },
+    };
+
+    it("GivenOpenAlerts_WhenListed_ThenOnlyOpenHighAndCriticalAreAskedForAndMapped", async () => {
+      let query = "";
+      const fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const url = new URL(typeof input === "string" ? input : input.toString());
+        if (decodeURIComponent(url.pathname) === A) {
+          query = url.search;
+          return json(200, [alert, { number: 8 }]);
+        }
+        return fakeGitHub(installed)(input, init);
+      });
+      const listing = await host(fetch).listDependencyAlerts("albernhagen/andy-intelligence");
+      expect(new URLSearchParams(query).get("state")).toBe("open");
+      expect(new URLSearchParams(query).get("severity")).toBe("high,critical");
+      expect(listing).toEqual({
+        status: "ok",
+        complete: true,
+        alerts: [
+          {
+            number: 7,
+            url: alert.html_url,
+            severity: "high",
+            packageName: "undici",
+            ecosystem: "npm",
+            manifestPath: "pnpm-lock.yaml",
+            advisoryId: "GHSA-aaaa-bbbb-cccc",
+            cveId: null,
+            summary: "Bad thing",
+            patchedVersion: "7.1.2",
+          },
+        ],
+      });
+    });
+
+    it("GivenTheAppLacksTheGrant_WhenListed_ThenNoPermission", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${A}`]: () => json(403, { message: "Resource not accessible by integration" }),
+      });
+      expect(await host(fetch).listDependencyAlerts("albernhagen/andy-intelligence")).toEqual({
+        status: "no_permission",
+      });
+    });
+
+    it("GivenAlertsAreOff_WhenListed_ThenAlertsOff", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${A}`]: () =>
+          json(403, { message: "Dependabot alerts are disabled for this repository." }),
+      });
+      expect(await host(fetch).listDependencyAlerts("albernhagen/andy-intelligence")).toEqual({
+        status: "alerts_off",
+      });
+    });
+
+    it("GivenTheAppIsNotInstalled_WhenListed_ThenNull", async () => {
+      const fetch = fakeGitHub({
+        "GET /repos/albernhagen/other/installation": () => json(404, { message: "Not Found" }),
+      });
+      expect(await host(fetch).listDependencyAlerts("albernhagen/other")).toBeNull();
+    });
+  });
 });

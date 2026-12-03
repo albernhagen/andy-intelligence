@@ -6,9 +6,9 @@ You never handle the App's private key or webhook secret: GitHub hands them to t
 
 The App's URLs come from `PUBLIC_URL` (`https://ai.andybernhagen.com`, ADR-0044). If you connected before the custom domain, change the App's Homepage, Setup and Webhook URLs by hand (runbook `custom-domain.md` §6).
 
-| App                                                      | Permissions                                                                                                                         | Webhook events                                                   | Credentials                                                                                            |
-| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Control plane (default name `andy-intelligence-control`) | read: metadata, checks · write: contents, pull requests, actions (agent tasks, [`agent-runs.md`](agent-runs.md) §1), workflows (§7) | `pull_request`, `check_run`, `workflow_run` → `/webhooks/github` | Secret Manager (`github-app-private-key`, `github-webhook-secret`); IDs in Firestore `config/codeHost` |
+| App                                                      | Permissions                                                                                                                                                 | Webhook events                                                   | Credentials                                                                                            |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Control plane (default name `andy-intelligence-control`) | read: metadata, checks, Dependabot alerts (§9) · write: contents, pull requests, actions (agent tasks, [`agent-runs.md`](agent-runs.md) §1), workflows (§7) | `pull_request`, `check_run`, `workflow_run` → `/webhooks/github` | Secret Manager (`github-app-private-key`, `github-webhook-secret`); IDs in Firestore `config/codeHost` |
 
 ## 1. Apply Terraform (`infra/control-plane`)
 
@@ -94,6 +94,16 @@ Andy, 2026-12-01. Lets the App apply the baseline GitHub settings to every manag
 3. Check: the next release's Cloud Logging line `jsonPayload.message="settings rollout done"` lists each repo as `applied`. Until accepted, each project gets one Needs-you ticket "Baseline GitHub settings not applied" (403).
 
 To revoke, set the three back to **No access**; repos then need `apply` with your login again.
+
+## 9. Grant "Dependabot alerts: read" (AI-498)
+
+Lets Needs-you list open high and critical Dependabot alerts on every project repo. Read-only; nothing is written. Until granted, Needs-you shows each repo under "Security alerts" as "Can't read … security alerts". Apps made by Connect GitHub after AI-498 ask for it already.
+
+1. GitHub → your avatar → **Settings** → **Developer settings** → **GitHub Apps** → `andy-intelligence-control` → **Edit** → **Permissions & events** → **Repository permissions** → **Dependabot alerts** → **Read-only** → **Save changes**.
+2. Accept it on the installation as in §7 step 3.
+3. Check: Needs-you's "Can't read" rows go within 15 minutes (each repo's read is cached that long).
+
+Also needs Dependabot alerts on in each repo (Settings → Code security; runbook `security-review.md`). To revoke, set it back to **No access**.
 
 ## Troubleshooting
 

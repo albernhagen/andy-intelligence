@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CostTotals } from "../entities/cost";
+import type { DependencyAlertListing } from "./dependency-alerts";
 import {
   Assumption,
   EpicOutcome,
@@ -862,6 +863,13 @@ export interface CodeHost {
     subpath: string,
     body?: unknown,
   ): Promise<RepoSettingRead | null>;
+  /**
+   * The repo's open high and critical dependency security alerts (AI-498): one page of at most
+   * `DEPENDENCY_ALERTS_PER_REPO_MAX`, read with the App's identity. `no_permission` when the App
+   * lacks the alerts read grant; `alerts_off` when the repo has alerts turned off. Null when the
+   * repo or the App's install isn't known.
+   */
+  listDependencyAlerts(fullName: string): Promise<DependencyAlertListing | null>;
   /** The branch's tip commit; null when the branch, the repo or the App's install is missing. */
   branchSha(fullName: string, branch: string): Promise<string | null>;
   /**
