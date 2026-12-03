@@ -86,6 +86,11 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["brief_status"],
   },
   {
+    action: "Project brief: read it and edit it after onboarding (AI-484)",
+    routes: [`GET ${P}/brief/current`, `POST ${P}/brief/edit`],
+    tools: ["read_brief", "edit_brief"],
+  },
+  {
     action: "Project brief: draft it from notes, read the draft (AI-412)",
     routes: [`POST ${P}/brief/draft/agent-task`, `GET ${P}/brief/draft`],
     tools: ["start_draft_brief", "brief_draft"],
@@ -103,6 +108,11 @@ export const PARITY: readonly ParityEntry[] = [
     routes: [`POST ${P}/plan/chat`, `GET ${P}/plan/chat`, `DELETE ${P}/plan/chat`],
     tools: ["plan_chat", "plan_chat_reset"],
     note: "The web streams the reply as it is written (server-sent events); plan_chat returns it whole.",
+  },
+  {
+    action: "Project plan: answer its open questions, redraft with the answers (AI-486)",
+    routes: [`POST ${P}/plan/answers`, `POST ${P}/plan/redraft`],
+    tools: ["answer_plan_question", "redraft_project_plan"],
   },
   {
     action:

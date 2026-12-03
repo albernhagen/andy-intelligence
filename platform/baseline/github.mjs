@@ -252,6 +252,7 @@ export function parseConfig(read) {
     tags: json("ruleset-tags.json"),
     tagCreate: json("ruleset-tag-create.json"),
     sourceOnlyChecks: json("source-only.json").required_status_checks,
+    managedOnlyChecks: json("source-only.json").managed_only_checks ?? [],
     releaseTagAppId: json("source-only.json").release_tag_app_id,
   };
 }
@@ -268,22 +269,10 @@ export const CONFIG_FILES = [
   "source-only.json",
 ];
 
-/**
- * The config for one repo: repos other than the baseline source don't get source-only checks. On
- * the source, `tagAppId` (the control plane App's numeric id) may create `v*` tags: the
- * `create-release-tags` ruleset lets it bypass `creation` only (ADR-0168, AI-416); moving and
- * deleting stay admin-only in `protect-release-tags`.
- */
-export function configFor(config, repo, source, { tagAppId = null } = {}) {
-  if (repo.toLowerCase() === source.toLowerCase()) {
-    if (tagAppId === null) return config;
-    if (!Number.isSafeInteger(tagAppId) || tagAppId <= 0) throw new Error("bad App id");
-    const app = { actor_id: tagAppId, actor_type: "Integration", bypass_mode: "always" };
-    const bypass = [...config.tagCreate.bypass_actors, app];
-    return { ...config, tagCreate: { ...config.tagCreate, bypass_actors: bypass } };
-  }
-  const drop = new Set(config.sourceOnlyChecks);
-  const rules = config.ruleset.rules.map((rule) =>
+/** The ruleset with the named required checks left out. */
+function withoutChecks(ruleset, names) {
+  const drop = new Set(names);
+  const rules = ruleset.rules.map((rule) =>
     rule.type === "required_status_checks"
       ? {
           ...rule,
@@ -296,5 +285,27 @@ export function configFor(config, repo, source, { tagAppId = null } = {}) {
         }
       : rule,
   );
-  return { ...config, ruleset: { ...config.ruleset, rules } };
+  return { ...ruleset, rules };
+}
+
+/**
+ * The config for one repo: repos other than the baseline source don't get source-only checks,
+ * and the source doesn't get managed-only ones (`e2e`, AI-490). On the source, `tagAppId` (the
+ * control plane App's numeric id) may create `v*` tags: the `create-release-tags` ruleset lets it
+ * bypass `creation` only (ADR-0168, AI-416); moving and deleting stay admin-only in
+ * `protect-release-tags`.
+ */
+export function configFor(config, repo, source, { tagAppId = null } = {}) {
+  if (repo.toLowerCase() === source.toLowerCase()) {
+    const own = {
+      ...config,
+      ruleset: withoutChecks(config.ruleset, config.managedOnlyChecks ?? []),
+    };
+    if (tagAppId === null) return own;
+    if (!Number.isSafeInteger(tagAppId) || tagAppId <= 0) throw new Error("bad App id");
+    const app = { actor_id: tagAppId, actor_type: "Integration", bypass_mode: "always" };
+    const bypass = [...config.tagCreate.bypass_actors, app];
+    return { ...own, tagCreate: { ...config.tagCreate, bypass_actors: bypass } };
+  }
+  return { ...config, ruleset: withoutChecks(config.ruleset, config.sourceOnlyChecks) };
 }

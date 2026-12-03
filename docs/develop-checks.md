@@ -4,15 +4,16 @@ Moved unchanged from [README.md](../README.md) "Develop" (AI-221); one link path
 
 ### Security checks on PRs (ADR-0025, ADR-0030)
 
-| Check                                                | Workflow                 | Fails on                                                                                                  |
-| ---------------------------------------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------- |
-| `trufflehog`                                         | `secret-scan.yml`        | Verified or unverifiable secrets                                                                          |
-| `codeql (javascript-typescript)`, `codeql (actions)` | `security-scans.yml`     | Code scanning alerts, high or higher (ruleset)                                                            |
-| `dependency-review`                                  | `security-scans.yml`     | New dependency with a high/critical advisory                                                              |
-| `terraform-misconfig`                                | `security-scans.yml`     | Trivy HIGH/CRITICAL in `infra/`                                                                           |
-| `security-review`                                    | `security-review.yml`    | Agent finding high/critical, unless labelled `security-accepted` (docs-only PRs skip the agent)           |
-| `adversarial-review`                                 | `adversarial-review.yml` | Agent `blocker` with a failing scenario, unless labelled `review-accepted` (docs-only PRs skip the agent) |
-| `agent-evals` (not required yet)                     | `agent-evals.yml`        | Agent-config change: pass rate under 90%, or input tokens +20%                                            |
+| Check                                                | Workflow                 | Fails on                                                                                                           |
+| ---------------------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| `trufflehog`                                         | `secret-scan.yml`        | Verified or unverifiable secrets                                                                                   |
+| `codeql (javascript-typescript)`, `codeql (actions)` | `security-scans.yml`     | Code scanning alerts, high or higher (ruleset)                                                                     |
+| `dependency-review`                                  | `security-scans.yml`     | New dependency with a high/critical advisory                                                                       |
+| `terraform-misconfig`                                | `security-scans.yml`     | Trivy HIGH/CRITICAL in `infra/`                                                                                    |
+| `image-scan` (not required yet)                      | `security-scans.yml`     | Root `Dockerfile` image: Trivy HIGH/CRITICAL with a fix, minus `.github/trivyignore.yaml`; also gates `deploy.yml` |
+| `security-review`                                    | `security-review.yml`    | Agent finding high/critical, unless labelled `security-accepted` (docs-only PRs skip the agent)                    |
+| `adversarial-review`                                 | `adversarial-review.yml` | Agent `blocker` with a failing scenario, unless labelled `review-accepted` (docs-only PRs skip the agent)          |
+| `agent-evals` (not required yet)                     | `agent-evals.yml`        | Agent-config change: pass rate under 90%, or input tokens +20%                                                     |
 
 Weekly + manual: `system-security-review.yml` opens a PR updating the threat model. Action pins are commit SHAs, bumped by Dependabot.
 

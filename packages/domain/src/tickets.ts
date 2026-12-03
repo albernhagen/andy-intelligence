@@ -149,6 +149,12 @@ export class TicketService {
      * (`VerifyingChecks.entered`). It never throws.
      */
     private readonly enteredVerifying: ((ticket: Ticket) => Promise<void>) | null = null,
+    /**
+     * After a question is answered (AI-481): an epic breakdown's last open decision starts its
+     * redraft with the answers. It never throws: the answer stands whatever it does.
+     */
+    private readonly answered:
+      ((question: Question, actor: EventActor) => Promise<void>) | null = null,
   ) {}
 
   private async runnerPresent(projectId: string): Promise<boolean> {
@@ -1051,6 +1057,7 @@ export class TicketService {
       // Refine waits for the last answer by itself; a freed slot may ask a held gap (AI-75).
       await this.dispatchNext?.(ticket.projectId);
     }
+    await this.answered?.(question, actor);
     return question;
   }
 

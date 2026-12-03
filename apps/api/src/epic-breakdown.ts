@@ -91,7 +91,7 @@ const routes = {
       ...errors,
       409: json(
         ErrorBody,
-        "The epic can't take a breakdown, a task is in flight, the epic used its drafting tasks, or a cap is reached",
+        "The epic can't take a breakdown, a task is in flight, or a cap is reached",
       ),
       422: json(ErrorBody, "No repo"),
       502: json(ErrorBody, "The executor couldn't start it (GitHub not connected)"),

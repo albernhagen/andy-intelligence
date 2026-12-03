@@ -93,5 +93,7 @@ export const REACHED_OTHERWISE: Readonly<Record<string, string>> = {
     "a milestone: its roadmap row, an epic panel's milestone chip, or the board's milestone groups (AI-405)",
   "/p/$projectId/setup":
     "a new project's setup: Add project opens it, and the board's setup bar (AI-373)",
+  "/p/$projectId/brief":
+    "the project brief: the Roadmap header's Brief link and Project settings → Setup (AI-484)",
   "/settings/github/callback": "GitHub's return address after connecting",
 };
