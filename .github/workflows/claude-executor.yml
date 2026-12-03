@@ -631,7 +631,7 @@ jobs:
         if: steps.mode.outputs.edits == 'true'
         continue-on-error: true # the next step fails the job with the reason
         timeout-minutes: 5
-        uses: anthropics/claude-code-action@c84e279f859e2591391e95bd309286eb111c345f # v1.0.284
+        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
         env:
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
           TMPDIR: /tmp/agent
@@ -750,7 +750,7 @@ jobs:
         if: steps.mode.outputs.skip_agent != 'true'
         continue-on-error: true # a failed agent is reported as a failed run, not a crashed job
         timeout-minutes: ${{ needs.context.outputs.step == 'build' && 55 || ((needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix') && 40) || (needs.context.outputs.step == 'summarize' && 10) || (needs.context.outputs.step == 'verify' && 20) || 25 }}
-        uses: anthropics/claude-code-action@c84e279f859e2591391e95bd309286eb111c345f # v1.0.284
+        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
         env:
           # Build, sync and fix: strip credentials from every subprocess and give Bash its own PID
           # namespace, so `cat /proc/<pid>/environ` can't reach the model credential (ADR-0063).
@@ -901,7 +901,7 @@ jobs:
         if: steps.checks_prepare.outcome == 'success'
         continue-on-error: true # the verify step judges it
         timeout-minutes: 30
-        uses: anthropics/claude-code-action@c84e279f859e2591391e95bd309286eb111c345f # v1.0.284
+        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
         env:
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
           TMPDIR: /tmp/agent
