@@ -49,6 +49,11 @@ export const projectDispatchFields = {
   runsAtOnce: RunsAtOnce.default(RUNS_AT_ONCE_DEFAULT),
   /** The dispatchers start nothing in this project; runs in flight finish (ADR-0079). */
   paused: z.boolean().default(false),
+  /**
+   * Milestones in order (AI-482, ADR-0194): refine and build dispatch start only tickets of the
+   * first approved milestone that isn't done, in roadmap order, or of none. Default off.
+   */
+  milestonesInOrder: z.boolean().default(false),
   /** Written only by the build dispatcher; null until its first decision. */
   lastDispatch: LastDispatch.nullable().default(null),
 };
@@ -57,5 +62,6 @@ export const projectDispatchFields = {
 export const projectDispatchPatch = {
   runsAtOnce: RunsAtOnce.optional(),
   paused: z.boolean().optional(),
+  milestonesInOrder: z.boolean().optional(),
   lastDispatch: LastDispatch.nullable().optional(),
 };

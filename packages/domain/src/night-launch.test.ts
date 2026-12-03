@@ -272,6 +272,26 @@ describe("NightLaunches", () => {
       const launch = await (await withMilestone("approved")).start("ai", input(), "andy");
       expect(launch.status).toBe("running");
     });
+
+    it("GivenMilestonesInOrderAndAnEarlierMilestoneNotDone_WhenStarted_ThenRefusedNamingIt", async () => {
+      await story();
+      const launches = await withMilestone("approved");
+      const milestones = (launches as unknown as { milestones: InMemoryMilestoneStore }).milestones;
+      await milestones.create({
+        ...{ id: "5", projectId: "ai", name: "M5: Earlier", outcome: "It works." },
+        ...{ order: 5, status: "approved", createdAt: AT, updatedAt: AT },
+      });
+      const earlier = await tracker.createTicket("ai", { type: "epic", title: "Earlier" }, "andy");
+      (tracker as unknown as { tickets: Map<string, Ticket> }).tickets.get(
+        earlier.id,
+      )!.milestoneId = "5";
+      await tracker.updateProject("ai", { milestonesInOrder: true });
+
+      await expect(launches.start("ai", input(), "andy")).rejects.toMatchObject({
+        code: "not_buildable",
+        details: ["Milestone M5: Earlier goes first (milestones in order)"],
+      });
+    });
   });
 
   it("GivenAnEpicWhoseStoriesAreAllClear_WhenStarted_ThenARunningLaunchIsStored", async () => {

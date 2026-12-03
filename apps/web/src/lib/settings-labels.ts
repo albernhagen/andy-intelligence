@@ -28,6 +28,7 @@ export const SETTING_LABELS: Record<keyof ProjectSettings, string> = {
   mergeMode: "Merge mode",
   runsAtOnce: "Agent tasks at once",
   paused: "Paused",
+  milestonesInOrder: "Milestones in order",
   defaultWorker: "Default worker",
   executor: "Default executor",
   emailNotifications: "Email notifications",

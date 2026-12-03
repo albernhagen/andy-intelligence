@@ -635,6 +635,7 @@ export function useUpdateProject(projectId: string) {
       mergeMode?: MergeMode;
       runsAtOnce?: number;
       paused?: boolean;
+      milestonesInOrder?: boolean;
       defaultWorker?: Worker;
       executor?: ExecutorKind;
       emailNotifications?: boolean;

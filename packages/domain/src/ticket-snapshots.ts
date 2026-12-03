@@ -101,7 +101,8 @@ export function matchesTicketFilter(ticket: Ticket, filter: TicketFilter): boole
     (filter.needsAttention === undefined || ticket.needsAttention === filter.needsAttention) &&
     (filter.archived === undefined || ticket.archived === filter.archived) &&
     (!filter.upNext || (ticket.stage === "backlog" && ticket.upNextRank != null)) &&
-    (filter.parentId === undefined || ticket.parentId === filter.parentId)
+    (filter.parentId === undefined || ticket.parentId === filter.parentId) &&
+    (filter.milestoneId === undefined || ticket.milestoneId === filter.milestoneId)
   );
 }
 

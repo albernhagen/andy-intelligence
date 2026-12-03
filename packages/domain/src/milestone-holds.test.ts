@@ -182,3 +182,52 @@ describe("milestone hold from loaded data (AI-311)", () => {
     expect(listedMilestoneHold({ ...story, stage: "done" }, all, parked)).toBeNull();
   });
 });
+
+/** AI-482: milestones in order, from loaded data (the web's status line) and at dispatch. */
+describe("milestones in order (AI-482)", () => {
+  const at = (id: string, order: number, status: Milestone["status"]): Milestone => ({
+    ...milestone(id, status),
+    order,
+  });
+  const e1 = t({ id: "11", type: "epic", milestoneId: "1", stage: "in_progress" });
+  const e2 = t({ id: "12", type: "epic", milestoneId: "2", stage: "backlog" });
+  const story = t({ id: "13", parentId: "12" });
+  const all = [e1, e2, story];
+  const list = [at("2", 2, "approved"), at("1", 1, "approved")];
+
+  it("GivenAnEarlierApprovedMilestoneNotDone_WhenListedInOrder_ThenItIsNamed", () => {
+    expect(listedMilestoneHold(story, all, list, true)).toBe(
+      "Milestone M1: Things goes first (milestones in order)",
+    );
+    expect(listedMilestoneHold(story, all, list, false)).toBeNull();
+  });
+
+  it("GivenTheEarlierMilestoneDoneOrParked_WhenListedInOrder_ThenThereIsNone", () => {
+    const done = [{ ...e1, stage: "done" as const }, e2, story];
+    expect(listedMilestoneHold(story, done, list, true)).toBeNull();
+    expect(
+      listedMilestoneHold(story, all, [at("2", 2, "approved"), at("1", 1, "parked")], true),
+    ).toBeNull();
+  });
+
+  it("GivenAStore_WhenHoldsAreCheckedInOrder_ThenTheListIsReadOnceAndEachMilestoneOnce", async () => {
+    const store = { ...storeOf(...list), list: vi.fn(async () => list) };
+    const epics = vi.fn(async (id: string) => all.filter((x) => x.milestoneId === id));
+    const holds = new MilestoneHolds(store, "ai", epics);
+    expect(await holds.reasonFor(story, all)).toBe(
+      "Milestone M1: Things goes first (milestones in order)",
+    );
+    expect(await holds.reasonFor({ ...story, id: "14" }, all)).not.toBeNull();
+    expect(await holds.reasonFor(e1, all)).toBeNull();
+    expect(store.list).toHaveBeenCalledTimes(1);
+    expect(epics).toHaveBeenCalledTimes(1);
+  });
+
+  it("GivenEpicsThatCantBeReadOrAStoreWithoutList_WhenHeldInOrder_ThenTheTicketWaits", async () => {
+    const store = { ...storeOf(...list), list: vi.fn(async () => list) };
+    const failing = new MilestoneHolds(store, "ai", () => Promise.reject(new Error("down")));
+    expect(await failing.reasonFor(story, all)).toBe("Milestone M1: Things can't be read");
+    const noList = new MilestoneHolds(storeOf(...list), "ai", async () => []);
+    expect(await noList.reasonFor(story, all)).toBe("Milestone order can't be read");
+  });
+});

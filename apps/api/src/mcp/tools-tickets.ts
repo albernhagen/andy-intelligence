@@ -17,6 +17,7 @@ import {
   epicStateOf,
   readEpicRollup,
   statusLineTickets,
+  milestoneOrderOf,
   ticketMilestoneHold,
   ticketStatusLine,
   needsYouAdvice,
@@ -162,7 +163,17 @@ async function lineFor(
     ticketRuns ?? deps.runs.list(ticket.projectId, ticket.id),
     deps.tracker.listEvents(ticket.projectId, ticket.id),
     deps.runs.inFlight(ticket.projectId),
-    ticketMilestoneHold(deps.tracker, deps.milestones ?? null, ticket, tickets),
+    deps.tracker
+      .getProject(ticket.projectId)
+      .then((project) =>
+        ticketMilestoneHold(
+          deps.tracker,
+          deps.milestones ?? null,
+          ticket,
+          tickets,
+          project ? milestoneOrderOf(project, deps.tracker) : null,
+        ),
+      ),
   ]);
   const facts = { tickets, runs, events, openQuestions, worker, inFlight, executor, milestoneHold };
   return ticketStatusLine(ticket, facts, new Date());
