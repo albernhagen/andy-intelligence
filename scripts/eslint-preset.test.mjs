@@ -33,6 +33,13 @@ describe("layers/boundaries", () => {
         errors: [{ messageId: "forbidden" }, { messageId: "forbidden" }],
       },
       {
+        // A forbid glob covers deep subpaths too.
+        code: 'import d from "@app/db/internal/pool";',
+        filename: at("src/ui/page.js"),
+        options,
+        errors: [{ messageId: "forbidden" }],
+      },
+      {
         code: 'export * from "@app/db";\nconst m = import("../adapters/x.js");',
         filename: at("src/ui/page.js"),
         options,

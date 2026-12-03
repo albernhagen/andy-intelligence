@@ -1,7 +1,7 @@
 // The shared strict preset (eslint.preset.js, AI-497) plus this repo's layers and globals.
 import { strictPreset } from "./eslint.preset.js";
 
-const OWN = (...names) => names.map((n) => `@andy/${n}`).flatMap((p) => [p, `${p}/*`]);
+const OWN = (...names) => names.map((n) => `@andy/${n}`);
 
 export default [
   ...strictPreset({

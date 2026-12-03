@@ -35,7 +35,7 @@ const toPosix = (p) => p.split(sep).join("/");
 /**
  * layers/boundaries: reports an import (static, re-export or dynamic) that a layer the file belongs
  * to forbids. Options: `{ rootDir, layers }` as in strictPreset. A forbid glob is matched against
- * the import as written (`@app/db`, `@app/db/*`) and, for a relative import, against the path it
+ * the import as written (`@app/db` also covers `@app/db/a/b`) and, for a relative import, the path it
  * points to from the repo root (`src/adapters/**`).
  */
 export const layerBoundaries = {
@@ -57,7 +57,9 @@ export const layerBoundaries = {
       const targets = [source];
       if (source.startsWith(".")) targets.push(posix.join(posix.dirname(file), source));
       for (const layer of active) {
-        if (targets.some((t) => matches(t, layer.forbid))) {
+        // A forbid glob also covers everything under it: `@app/db` forbids `@app/db/a/b`.
+        const under = layer.forbid.map((g) => `${g}/**`);
+        if (targets.some((t) => matches(t, layer.forbid) || matches(t, under))) {
           context.report({
             node,
             messageId: "forbidden",
