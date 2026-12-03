@@ -123,6 +123,19 @@ describe("BaselineDriftService", () => {
     expect(proposal.body).toContain(`files ${TARGET} --ref ${"f".repeat(40)}`);
   });
 
+  it("GivenOnlyTheRecordMissing_WhenUpdated_ThenThePrWritesTheRecordAlone", async () => {
+    await service.openUpdate(project.id, TARGET, OWNER);
+    merge();
+    target.delete(".andy/baseline.json");
+    host.branches.set(`${BASELINE_SOURCE.toLowerCase()}#main`, "f".repeat(40));
+    const s = await repoStatus();
+    expect(s.drift.filter((d) => d.fixer === "app").map((d) => d.path)).toEqual([
+      ".andy/baseline.json",
+    ]);
+    const pr = await service.openUpdate(project.id, TARGET, OWNER);
+    expect(pr.files).toEqual([".andy/baseline.json"]);
+  });
+
   it("GivenARecordOfAnOlderCommit_WhenFilesMatch_ThenItIsBehindButNotDrift", async () => {
     await service.openUpdate(project.id, TARGET, OWNER);
     merge();
@@ -154,7 +167,9 @@ describe("BaselineDriftService", () => {
 
   it("GivenAnUpdateOpenForThisVersion_WhenUpdatedAgain_ThenRefusedAsAlreadyOpen", async () => {
     await service.openUpdate(project.id, TARGET, OWNER);
-    await expect(service.openUpdate(project.id, TARGET, OWNER)).rejects.toThrow(/already open/);
+    await expect(service.openUpdate(project.id, TARGET, OWNER)).rejects.toThrow(
+      /branch baseline\/update-eeeeeee already exists/,
+    );
   });
 
   it("GivenANonOwnerOrAForeignRepo_WhenUpdated_ThenRefused", async () => {

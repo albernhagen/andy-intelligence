@@ -141,7 +141,11 @@ export function updateFiles(
     const content = managed.get(e.path);
     if (e.path !== RECORD_PATH && content !== undefined) files.set(e.path, content);
   }
-  if (files.size === 0) return [];
+  // A missing record, or one naming another deploy kind, is drift the App fixes on its own.
+  const recordDrift =
+    plan.applied.some((e) => e.path === RECORD_PATH) ||
+    plan.differs.some((e) => e.path === RECORD_PATH && /deploy kind/.test(e.note));
+  if (files.size === 0 && !recordDrift) return [];
   files.set(
     RECORD_PATH,
     baselineRecord({ ...record, deployKind: record.deployKind as Project["deployKind"] }),
@@ -248,12 +252,13 @@ export class BaselineDriftService {
         body: updateBody(repo, sha, files, read.status.drift, project),
       });
     } catch (err) {
-      // GitHub answers 422 when the branch exists: an update for this version is already open.
+      // Only the branch-exists answer ("Reference already exists", 422); any other error is
+      // thrown as it is. The branch may hold an open PR, or one closed without deleting it.
       const e = err as { status?: number; message?: string };
-      if (e.status === 422 || /already exists/.test(e.message ?? "")) {
+      if (/already exists/i.test(e.message ?? "")) {
         throw new DomainError(
           "not_acceptable",
-          `an update for ${sha.slice(0, 7)} is already open: branch ${branch} exists in ${repo}`,
+          `branch ${branch} already exists in ${repo}: open its PR, or delete the branch if that PR was closed, then try again`,
         );
       }
       throw err;
