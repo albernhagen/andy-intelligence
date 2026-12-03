@@ -55,3 +55,16 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./platform/actions/terraform-misconfig
+
+  # Builds the root Dockerfile (never pushed) and fails on fixable high/critical findings (AI-495).
+  # The weekly schedule catches new advisories against main's image. No credentials in this job.
+  image-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./platform/actions/image-scan

@@ -26,7 +26,31 @@ env:
   CONTROL_PLANE_URL: https://ai.andybernhagen.com
 
 jobs:
+  # Same build as the deploy job, scanned before it runs (AI-495): a fixable high or critical
+  # finding stops the deploy before any push or revision. Its own job, so the scanner never runs
+  # beside the deploy job's OIDC token.
+  image-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.actor != 'github-actions[bot]' &&
+      github.actor != 'dependabot[bot]'
+    steps:
+      # Missing repo variables fail here, before the image build, as in the deploy job.
+      - uses: ./platform/actions/cloud-run-caller-config
+        with:
+          workflow: deploy
+          vars: ${{ toJSON(vars) }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./platform/actions/image-scan
+
   deploy:
+    needs: image-scan
     runs-on: ubuntu-latest
     permissions:
       contents: read
