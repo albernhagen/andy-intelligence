@@ -78,7 +78,7 @@ describe("project settings page", () => {
     expect(within(menu).getByRole("menuitem", { name: "Models" })).toBeTruthy();
   });
 
-  it("GivenAProject_WhenItsSettingsOpen_ThenEightSectionLinksInOrderAndOneSectionShows", async () => {
+  it("GivenAProject_WhenItsSettingsOpen_ThenNineSectionLinksInOrderAndOneSectionShows", async () => {
     await withProjects("/p/ai/settings");
     const nav = await screen.findByRole("navigation", { name: "Settings sections" });
 
@@ -87,6 +87,7 @@ describe("project settings page", () => {
       .map((l) => l.textContent?.replace(/\d+ left$/, "").trim());
     expect(names).toEqual([
       "Setup",
+      "Baseline",
       "Logo",
       "Automation",
       "Limits",
