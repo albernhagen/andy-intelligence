@@ -31,7 +31,7 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
 export const BASELINE_SOURCE = manifestFile.source;
 export const BASELINE_REF = "main";
 /** Caps on one baseline PR's reads (ADR-0028): source files, target files. */
-export const MAX_SOURCE_READS = 60;
+export const MAX_SOURCE_READS = 100;
 export const MAX_TARGET_READS = 40;
 /** A Needs-you ticket's body stays under this; the PR holds the full report. */
 const MAX_TICKET_BODY = 4000;
