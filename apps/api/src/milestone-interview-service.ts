@@ -1,27 +1,34 @@
 import {
   MILESTONE_INTERVIEW_LIMITS,
   WorkTrackerError,
+  milestoneInterviewQuestions,
   milestoneInterviewTicketCount,
   notFound,
   type ChatEvent,
   type EventActor,
   type Milestone,
   type MilestoneInterviewAcceptResult,
+  type MilestoneInterviewAnswerRequest,
+  type MilestoneInterviewAnswerResult,
   type MilestoneInterviewDraft,
   type MilestoneInterviewProposal,
   type MilestoneInterviewTurnResult,
   type MilestoneInterviewView,
   type Project,
+  type WaitingMilestoneInterview,
   type WorkTracker,
 } from "@andy/contracts";
 import {
   DomainError,
   MILESTONE_INTERVIEW_SYSTEM,
   PROPOSE_BREAKDOWN_TOOL,
+  REDRAFT_NOTE,
   breakdownFromInterview,
+  milestoneInterviewMessage,
   milestoneInterviewMessages,
   milestoneInterviewProblem,
   milestoneInterviewTurnRefusal,
+  can,
   requireCan,
   type BriefService,
   type MilestoneInterviewAccepts,
@@ -48,9 +55,9 @@ export const OFF_NO_GATEWAY = "chat needs the spend ledger and the Claude API ad
 
 export class MilestoneInterviewService {
   constructor(
-    private readonly tracker: Pick<WorkTracker, "getProject" | "listTickets">,
+    private readonly tracker: Pick<WorkTracker, "getProject" | "listTickets" | "listProjects">,
     private readonly milestones: Pick<MilestoneService, "list">,
-    private readonly interviews: Pick<MilestoneInterviews, "recordTurn" | "clear">,
+    private readonly interviews: Pick<MilestoneInterviews, "recordTurn" | "clear" | "recordAnswer">,
     private readonly accepts: Pick<MilestoneInterviewAccepts, "accept">,
     private readonly brief: Pick<BriefService, "merged">,
     /** Null: no spend ledger or chat model in this deployment; chat is off. */
@@ -103,7 +110,17 @@ export class MilestoneInterviewService {
     message: string,
   ): Promise<void> {
     const { project, milestone, all } = await this.own(projectId, milestoneId, actor);
-    this.refuse(project, milestone, all, message);
+    this.refuse(project, milestone, all, this.compose(project, milestoneId, message));
+  }
+
+  /**
+   * Andy's message with the answers he gave the draft's questions before it (AI-485): what a turn
+   * sends and stores, so Claude gets every answer, and the conversation shows them.
+   */
+  private compose(project: Project, milestoneId: string, note: string): string {
+    const stored = project.milestoneInterview;
+    const draft = stored?.milestoneId === milestoneId ? stored.draft : null;
+    return milestoneInterviewMessage(draft, note);
   }
 
   /** Runs one turn; `onEvent` gets reply text as it streams. */
@@ -111,11 +128,12 @@ export class MilestoneInterviewService {
     projectId: string,
     milestoneId: string,
     actor: EventActor,
-    message: string,
+    note: string,
     onEvent: (event: ChatEvent) => void,
   ): Promise<MilestoneInterviewTurnResult> {
     const { project, milestone, all } = await this.own(projectId, milestoneId, actor);
     if (!this.chat) return { kind: "off", reason: OFF_NO_GATEWAY };
+    const message = this.compose(project, milestoneId, note);
     this.refuse(project, milestone, all, message);
     const stored = project.milestoneInterview;
     // Read fresh each turn: the brief and the board may have changed since the last round.
@@ -167,6 +185,7 @@ export class MilestoneInterviewService {
             expectedRev,
             chat,
             proposal ? { proposal: proposal.output, runId: proposal.runId } : null,
+            message,
           );
           return { stored: written.stored, value: written.draft };
         },
@@ -185,6 +204,68 @@ export class MilestoneInterviewService {
       draft: result.value,
       draftProblem: result.problem,
     };
+  }
+
+  /**
+   * Andy answers one of the draft's questions (AI-485, ADR-0191). The answer is stored on the
+   * draft; when it settles the last required one (or the last one, with none required), a redraft
+   * turn runs now with every answer, as Andy, and its result comes back with the draft. A redraft
+   * that can't run (a cap, chat off) answers failed or off; the answers stay for the next message.
+   * No cap of its own: each redraft is started by Andy's answer, within the interview's caps.
+   */
+  async answer(
+    projectId: string,
+    milestoneId: string,
+    actor: EventActor,
+    request: MilestoneInterviewAnswerRequest,
+    via: "ui" | "mcp",
+  ): Promise<MilestoneInterviewAnswerResult> {
+    await this.own(projectId, milestoneId, actor);
+    const recorded = await this.interviews.recordAnswer(projectId, milestoneId, actor, {
+      runId: request.runId,
+      index: request.question,
+      answer: request.answer,
+      via,
+    });
+    if (!recorded.due) return { draft: recorded.draft, redraft: null };
+    let redraft: MilestoneInterviewTurnResult;
+    try {
+      redraft = await this.turn(projectId, milestoneId, actor, REDRAFT_NOTE, () => {});
+    } catch (err) {
+      if (!(err instanceof DomainError)) throw err;
+      redraft = { kind: "failed", reason: err.message };
+    }
+    const draft = redraft.kind === "done" && redraft.draft ? redraft.draft : recorded.draft;
+    return { draft, redraft };
+  }
+
+  /**
+   * Every milestone interview whose draft has questions Andy hasn't answered (AI-485), across
+   * projects, for the Needs-you inbox. An accept under way leaves it out. The interview is the
+   * owner's, so anyone else gets an empty list (not an error: every inbox and status read calls it).
+   */
+  async waiting(actor: EventActor): Promise<WaitingMilestoneInterview[]> {
+    if (!can(actor, "start_run", null)) return [];
+    const out: WaitingMilestoneInterview[] = [];
+    for (const project of await this.tracker.listProjects()) {
+      const stored = project.milestoneInterview;
+      if (!stored?.draft || stored.accept) continue;
+      const open = milestoneInterviewQuestions(stored.draft).filter((q) => !q.answer);
+      if (open.length === 0) continue;
+      const milestone = (await this.milestones.list(project.id)).find(
+        (m) => m.id === stored.milestoneId,
+      );
+      if (!milestone) continue;
+      out.push({
+        projectId: project.id,
+        projectKey: project.key,
+        milestoneId: milestone.id,
+        milestoneName: milestone.name,
+        open: open.length,
+        requiredOpen: open.filter((q) => q.required).length,
+      });
+    }
+    return out;
   }
 
   /**

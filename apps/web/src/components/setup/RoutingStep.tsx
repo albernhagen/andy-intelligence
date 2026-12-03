@@ -10,7 +10,7 @@ import { useConfirmRouting, useRouting } from "@/lib/queries";
 /**
  * Setup's Confirm model routing step (AI-439): the routing the project runs on, in the two step
  * groups, with one button that saves it as the project's own. Changing it happens in project
- * settings → Routing; a save there also completes the step.
+ * settings → Models; a save there also completes the step.
  */
 export function RoutingStep({
   projectId,
@@ -44,7 +44,7 @@ export function RoutingStep({
       actions={
         <>
           <Button asChild variant="outline" className="h-11 sm:h-9">
-            <Link to="/p/$projectId/settings" params={{ projectId }} hash="routing">
+            <Link to="/p/$projectId/settings" params={{ projectId }} hash="models">
               Change the routing
             </Link>
           </Button>

@@ -9,7 +9,12 @@ import {
 } from "@andy/contracts";
 import { wasDispatched } from "./dispatch-caps";
 import { checkDor } from "./dor";
-import { epicChainOf, MilestoneHolds, type MilestoneReader } from "./milestone-holds";
+import {
+  epicChainOf,
+  MilestoneHolds,
+  milestoneOrderOf,
+  type MilestoneReader,
+} from "./milestone-holds";
 import { MAX_REFINE_RUNS_PER_TICKET, type RunService } from "./runs";
 import { DomainError } from "./tickets";
 import { ACTIONS_ROUTE, routeTakes, type DispatchRoute } from "./executor";
@@ -76,7 +81,12 @@ export class RefineDispatcher {
     if (await this.busy(projectId)) return null;
     const runnerPresent = local || (await this.runs.runnerPresent(projectId));
     // AI-306: a ticket whose milestone isn't approved stays in Up next. Epics read once each.
-    const holds = new MilestoneHolds(this.milestones, projectId);
+    // AI-482: with milestones in order, also behind an earlier milestone that isn't done.
+    const holds = new MilestoneHolds(
+      this.milestones,
+      projectId,
+      milestoneOrderOf(project, this.tracker),
+    );
     const epics: Ticket[] = [];
 
     for (const ticket of await this.upNext(projectId)) {

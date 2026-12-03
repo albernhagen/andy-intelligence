@@ -33,6 +33,7 @@ import {
   ProjectTaskResults,
   TicketService,
   WaitingMergesReader,
+  DependencyAlertsReader,
   WhatsNewReader,
   ReleaseReader,
   ReleaseService,
@@ -867,6 +868,12 @@ export function createServices(raw: AppDeps): Services {
       now,
       // AI-388: each listed PR's place in its repo's merge queue.
       mergeQueue,
+    ),
+    // AI-498: open high and critical dependency alerts, read from the connected host and cached.
+    dependencyAlerts: new DependencyAlertsReader(
+      deps.tracker,
+      connection ? new ConnectedCodeHost(connection) : null,
+      now,
     ),
     digestSummaries,
     // AI-220: MCP `merge_pr`, through the connected host with the gate's findings source.

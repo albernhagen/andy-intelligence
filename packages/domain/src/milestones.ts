@@ -77,3 +77,33 @@ export function milestoneReorder(
     m.order === i * ORDER_STEP ? [] : [{ id: m.id, order: i * ORDER_STEP }],
   );
 }
+
+type MilestoneEpic = Pick<Ticket, "type" | "parentId" | "archived" | "stage" | "milestoneId">;
+
+/** A milestone's epics as the roadmap counts them: top-level, not archived, not Cancelled. */
+export function milestoneEpics<T extends MilestoneEpic>(
+  tickets: readonly T[],
+  milestoneId: string,
+): T[] {
+  return tickets.filter(
+    (t) =>
+      t.type === "epic" &&
+      t.parentId === null &&
+      t.milestoneId === milestoneId &&
+      !t.archived &&
+      t.stage !== "cancelled",
+  );
+}
+
+/**
+ * Whether a milestone is done (computed, never stored; ADR-0131): approved, with at least one
+ * epic, and every one Done. `epics` are its epics as `milestoneEpics` returns them.
+ */
+export function milestoneDone(
+  milestone: Pick<Milestone, "status">,
+  epics: readonly Pick<Ticket, "stage">[],
+): boolean {
+  return (
+    milestone.status === "approved" && epics.length > 0 && epics.every((e) => e.stage === "done")
+  );
+}

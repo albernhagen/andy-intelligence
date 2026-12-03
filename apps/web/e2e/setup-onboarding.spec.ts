@@ -93,7 +93,7 @@ test("setup: confirm model routing at desktop", async ({ page }) => {
   await expect(card.getByRole("button", { name: /Confirm this routing/ })).toBeEnabled();
   await expect(card.getByRole("link", { name: "Change the routing" })).toHaveAttribute(
     "href",
-    "/p/ai/settings#routing",
+    "/p/ai/settings#models",
   );
   await expect(page).toHaveScreenshot("setup-model-routing.png", { fullPage: true });
 });

@@ -24,12 +24,12 @@ test("models: global routing with a skipped fallback and the save bar", async ({
 });
 
 /**
- * AI-435: a project's routing lives in its settings (Routing). Project AI uses the global
+ * AI-435: a project's routing lives in its settings (Models, AI-507). Project AI uses the global
  * defaults, with the Claude API locked on. The image holds the section only.
  */
 test("project routing: AI's routing section with the Claude API locked on", async ({ page }) => {
-  await page.goto("/p/ai/settings#routing");
-  const section = page.getByRole("region", { name: "Routing" });
+  await page.goto("/p/ai/settings#models");
+  const section = page.getByRole("region", { name: "Models" });
   await expect(section.getByText("Runs now").first()).toBeVisible();
   await expect(section.getByRole("switch", { name: "Claude API on" })).toBeDisabled();
   await expect(section).toHaveScreenshot("project-routing.png");

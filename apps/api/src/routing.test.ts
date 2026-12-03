@@ -162,7 +162,7 @@ describe("routing settings (AI-239)", () => {
     expect(result.data.global.tiers.fast).toEqual([
       { harness: "claude-code", provider: "claude-sub", model: "sonnet" },
     ]);
-    expect(result.data.global.tiers.frontier[0].model).toBe("opus");
+    expect(result.data.global.tiers.frontier[0].model).toBe("fable");
     expect(result.data.project).toMatchObject({ key: "AI", config: null });
   });
 

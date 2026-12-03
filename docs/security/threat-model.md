@@ -1,6 +1,6 @@
 ---
-version: 9
-last_reviewed: 2026-11-09
+version: 10
+last_reviewed: 2026-12-03
 reviewed_by: system security review
 ---
 

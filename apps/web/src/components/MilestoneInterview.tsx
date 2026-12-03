@@ -10,8 +10,10 @@ import {
 import { QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
 import { Field, Textarea } from "@/components/ui/input";
+import { InterviewQuestions } from "@/components/MilestoneInterviewQuestions";
 import {
   useAcceptMilestoneInterview,
+  useAnswerMilestoneInterview,
   useClearMilestoneInterview,
   useMilestoneInterview,
   useSendMilestoneInterview,
@@ -19,8 +21,10 @@ import {
 
 /**
  * A milestone's interview with Claude (AI-434, ADR-0181), on the milestone's page: Claude asks
- * about the milestone a round at a time, Andy answers each question in place, and every round
- * shows the spec so far and the epics and stories Claude proposes. The proposal is a draft until
+ * about the milestone a round at a time, and every round shows the spec so far and the epics and
+ * stories Claude proposes. Its questions (AI-485, ADR-0191) are decisions, required or optional,
+ * each with options and Claude's pick, which the proposal already uses: Andy answers them one at a
+ * time, here or from the inbox, and the last required answer redrafts with every answer. The proposal is a draft until
  * Andy accepts it (AI-452, ADR-0182): then its epics and stories are created on the milestone,
  * once, and the interview goes. Replies and the proposal are untrusted model text: plain text,
  * never markdown or links.
@@ -62,7 +66,7 @@ export function MilestoneInterview({
         <Link
           to="/p/$projectId/settings"
           params={{ projectId }}
-          hash="routing"
+          hash="models"
           className="underline"
         >
           Model routing
@@ -78,14 +82,8 @@ const NOTE = "max-w-2xl rounded-lg border border-border bg-raised p-3 text-sm";
 const PANEL = "max-w-2xl space-y-3 rounded-lg border border-border bg-raised p-3 text-sm";
 const BUTTON = "h-11 sm:h-8";
 
-/** Andy's answers and note as one message: each answered question, numbered, then the note. */
-export function interviewMessage(questions: string[], answers: string[], note: string): string {
-  const answered = questions.flatMap((q, i) => {
-    const a = (answers[i] ?? "").trim();
-    return a ? [`${i + 1}. ${q}\nAnswer: ${a}`] : [];
-  });
-  return [...answered, note.trim()].filter(Boolean).join("\n\n");
-}
+/** What a message with no note says when Andy has answered questions (AI-485). */
+export const REDRAFT_MESSAGE = "Redraft with these answers.";
 
 function Interview({
   projectId,
@@ -99,16 +97,19 @@ function Interview({
   const chat = useSendMilestoneInterview(projectId, milestoneId);
   const clear = useClearMilestoneInterview(projectId, milestoneId);
   const accept = useAcceptMilestoneInterview(projectId, milestoneId);
+  const answer = useAnswerMilestoneInterview(projectId, milestoneId);
   const [note, setNote] = useState("");
-  const [answers, setAnswers] = useState<string[]>([]);
   const messages = view.chat?.messages ?? [];
   const started = messages.length > 0 || chat.streaming !== null;
-  const busy = chat.sending || clear.isPending || accept.isPending;
+  const busy = chat.sending || clear.isPending || accept.isPending || answer.isPending;
   const failed = chat.result && chat.result.kind !== "done" ? chat.result.reason : null;
   const problem = chat.result?.kind === "done" ? chat.result.draftProblem : null;
-  const questions = view.draft?.proposal.questions ?? [];
+  const draft = view.draft;
+  const questions = draft?.proposal.questions ?? [];
+  const answered = view.draft?.answers.length ?? 0;
+  // Answers already given go with the message on the server; a message of answers alone redrafts.
   const composed = started
-    ? interviewMessage(questions, answers, note)
+    ? note.trim() || (answered > 0 ? REDRAFT_MESSAGE : "")
     : note.trim() || START_MESSAGE;
   const tooLong = composed.length > MILESTONE_INTERVIEW_LIMITS.message;
   const epics = view.draft?.proposal.epics.length ?? 0;
@@ -131,10 +132,7 @@ function Interview({
     if (!composed || tooLong || busy) return;
     const done = await chat.send(composed);
     // A failed turn keeps what Andy typed, so sending again is one click.
-    if (done?.kind === "done") {
-      setNote("");
-      setAnswers([]);
-    }
+    if (done?.kind === "done") setNote("");
   };
 
   return (
@@ -166,33 +164,29 @@ function Interview({
           Claude couldn&apos;t answer: {failed}. Your answers weren&apos;t lost; send them again.
         </p>
       )}
-      {started && questions.length > 0 && (
-        <fieldset className="space-y-2" disabled={chat.sending}>
-          <legend className="font-medium">Claude&apos;s questions</legend>
-          {questions.map((q, i) => (
-            <Field key={`${view.draft?.runId}-${i}`} label={`${i + 1}. ${q}`}>
-              <Textarea
-                name={`answer-${i}`}
-                autoComplete="off"
-                rows={2}
-                className="text-base sm:text-sm"
-                value={answers[i] ?? ""}
-                onChange={(e) => {
-                  const next = [...answers];
-                  next[i] = e.target.value;
-                  setAnswers(next);
-                }}
-              />
-            </Field>
-          ))}
-        </fieldset>
+      {started && draft && questions.length > 0 && (
+        <InterviewQuestions
+          draft={draft}
+          disabled={busy}
+          pending={answer.isPending ? answer.variables : undefined}
+          onAnswer={(question, text) =>
+            answer.mutate({ runId: draft.runId, question, answer: text })
+          }
+        />
       )}
+      {answer.data?.redraft && answer.data.redraft.kind !== "done" && (
+        <p role="alert" className="rounded-md border border-border p-2">
+          Claude couldn&apos;t redraft: {answer.data.redraft.reason}. Your answers are kept; send
+          them when you&apos;re ready.
+        </p>
+      )}
+      {answer.error ? <QueryError error={answer.error} /> : null}
       <Field
         label={
           !started
             ? "Anything Claude should know first (optional)"
             : questions.length > 0
-              ? "Anything else, or what to change (optional)"
+              ? "Anything else, or what to change (optional; your answers go with it)"
               : "Ask Claude for changes"
         }
       >
@@ -224,7 +218,7 @@ function Interview({
           Accept creates {count(epics, "epic")} on this milestone and {count(stories, "story")}{" "}
           under them, in Ideas. Nothing builds until you move a ticket on.
           {questions.length > 0 &&
-            " Claude still has questions: accepting takes the proposal as it is."}
+            " Unanswered questions keep Claude's recommendation: accepting takes the proposal as it is."}
         </p>
       )}
       <div className="flex flex-wrap gap-2">
@@ -233,8 +227,8 @@ function Interview({
             ? "Claude is answering…"
             : !started
               ? "Start the interview"
-              : questions.length > 0
-                ? "Send answers"
+              : !note.trim() && answered > 0
+                ? "Redraft with my answers"
                 : "Send to Claude"}
         </Button>
         {epics > 0 && (

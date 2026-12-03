@@ -240,6 +240,7 @@ describe("MCP OAuth flow (MCP SDK client)", () => {
       "set_executor",
       "set_global_spend_caps",
       "set_merge_mode",
+      "set_milestones_in_order",
       "set_paused",
       "set_plan_approval",
       "set_runs_at_once",

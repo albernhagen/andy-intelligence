@@ -227,9 +227,9 @@ describe("ideate with Claude", () => {
     expect(within(form).getByText(/Chat with Claude is off: /)).toBeTruthy();
     expect(
       within(form)
-        .getByRole("link", { name: "this project's routing settings" })
+        .getByRole("link", { name: "this project's model settings" })
         .getAttribute("href"),
-    ).toBe("/p/ai/settings#routing");
+    ).toBe("/p/ai/settings#models");
     expect(within(form).queryByRole("button", { name: "Chat with Claude instead" })).toBeNull();
   });
 });
