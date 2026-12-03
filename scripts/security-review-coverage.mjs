@@ -246,9 +246,12 @@ export const versionOf = (text) => {
 };
 
 // --numstat lines: "added<TAB>deleted<TAB>path" ("-" for binary); a log repeats paths, so sum.
-const numstat = (range) => [
+// --no-renames: a rename prints "{old => new}", which matches no tracked path; as add + delete,
+// the new path is kept.
+export const numstat = (range) => [
   range[0],
   "--numstat",
+  "--no-renames",
   ...range.slice(1).filter((a) => a !== "--name-only"),
 ];
 export function byChurn(text) {

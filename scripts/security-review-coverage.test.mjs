@@ -1,6 +1,6 @@
 /* global URL */
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,6 +9,7 @@ import {
   MAX_CHANGED,
   buildScope,
   byChurn,
+  numstat,
   coverage,
   parseLog,
   readPaths,
@@ -149,6 +150,26 @@ describe("byChurn and the changed-file cap", () => {
   it("GivenNumstatLines_WhenRanked_ThenMostChurnFirstSummedAcrossCommits", () => {
     const text = "1\t1\ta.ts\n10\t0\tb.ts\n-\t-\tlogo.png\n5\t5\ta.ts\n\n";
     expect(byChurn(text)).toEqual(["a.ts", "b.ts", "logo.png"]);
+  });
+
+  it("GivenARenamedFile_WhenScoped_ThenItsNewPathIsRequired", () => {
+    const dir = mkdtempSync(join(tmpdir(), "churn-"));
+    const git = (...args) =>
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], {
+        cwd: dir,
+        encoding: "utf8",
+      });
+    git("init", "-q");
+    mkdirSync(join(dir, "apps/api/src"), { recursive: true });
+    writeFileSync(join(dir, "apps/api/src/old.ts"), "a\n".repeat(40));
+    git("add", "-A");
+    git("commit", "-qm", "base");
+    git("mv", "apps/api/src/old.ts", "apps/api/src/new.ts");
+    git("commit", "-qm", "rename");
+    const changed = byChurn(
+      git(...numstat(["diff", "--name-only", "--diff-filter=AMR", "HEAD~1", "HEAD"])),
+    );
+    expect(changed).toEqual(["apps/api/src/new.ts"]);
   });
 
   it("GivenMoreChangedFilesThanTheCap_WhenScoped_ThenTopChurnRequiredRestOverflow", () => {
