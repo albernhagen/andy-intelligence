@@ -57,6 +57,13 @@ describe("skipReason", () => {
     expect(skipReason(["pnpm-lock.yaml"], paths)).toBeNull();
   });
 
+  it("runs on a change to the suite itself: a config, a spec or a config's folder", () => {
+    expect(skipReason(["playwright.config.ts"], paths, ["."])).toBeNull();
+    expect(skipReason(["e2e/login.spec.ts"], paths, ["."])).toBeNull();
+    expect(skipReason(["tests/e2e/fixtures.ts"], paths, ["tests/e2e"])).toBeNull();
+    expect(skipReason(["apps/api/src/a.ts"], paths, ["."])).toMatch(/web-app paths/);
+  });
+
   it("skips a change outside the web-app paths, naming why", () => {
     expect(skipReason(["apps/api/src/a.ts"], paths)).toMatch(/web-app paths/);
   });
@@ -80,6 +87,14 @@ describe("scopeOutput", () => {
     expect(scopeOutput("HEAD^1", io())).toBe(
       "run=false\nreason=no changed file is under the web-app paths in .github/e2e-paths\ndir=apps/web",
     );
+  });
+
+  it("runs when a spec outside the paths changes", () => {
+    const rootSuite = io({
+      files: () => ["playwright.config.ts"],
+      changed: () => ["e2e/a.spec.ts"],
+    });
+    expect(scopeOutput("HEAD^1", rootSuite)).toBe("run=true\ndir=.");
   });
 
   it("always runs on a push (no base ref)", () => {

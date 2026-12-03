@@ -3,8 +3,9 @@
 // The check is carried to every managed repo; one with no Playwright config passes, naming why.
 // The skip rule reads the repo's own web-app paths from `.github/e2e-paths` (one path per line,
 // `#` comments): a PR that changes none of them, nor a shared install input, passes without
-// running. No such file, or an empty one, means always run. A change to that file or to the e2e
-// workflow always runs, so a PR can't skip its own gate. Anything unreadable runs.
+// running. No such file, or an empty one, means always run. A change to that file, the e2e
+// workflow, a Playwright config, a spec or a config's folder always runs, so a PR can't skip its
+// own gate. Anything unreadable runs.
 //
 // CLI: `node e2e-scope.mjs [<base-ref>]` in the repo's checkout. Prints `run=true|false`, a
 // `reason=` line when it skips, and one `dir=<folder>` line per Playwright config, for the action.
@@ -50,14 +51,29 @@ export function underAny(file, paths) {
   return paths.some((p) => file === p || file.startsWith(`${p}/`));
 }
 
+// A spec file anywhere (Playwright's default naming): editing one always runs.
+const SPEC = /\.spec\.[cm]?[jt]sx?$/;
+
+/**
+ * True when `file` is part of the e2e suite itself: a Playwright config, a spec file, or anything
+ * under a config's folder (`dirs`; the root folder "." is left out, or nothing would ever skip).
+ */
+export function isSuiteFile(file, dirs = []) {
+  if (CONFIG.test(file) || SPEC.test(file)) return true;
+  return underAny(
+    file,
+    dirs.filter((d) => d !== "."),
+  );
+}
+
 /** Why the e2e check may skip this change, or null when it must run. */
-export function skipReason(changed, paths) {
+export function skipReason(changed, paths, dirs = []) {
   const files = changed.map((f) => f.trim()).filter((f) => f !== "");
   if (paths.length === 0 || files.length === 0) return null;
   if (files.some((f) => f === PATHS_FILE || f === WORKFLOW_FILE || SHARED_INPUTS.has(f))) {
     return null;
   }
-  if (files.some((f) => underAny(f, paths))) return null;
+  if (files.some((f) => underAny(f, paths) || isSuiteFile(f, dirs))) return null;
   return `no changed file is under the web-app paths in ${PATHS_FILE}`;
 }
 
@@ -77,7 +93,7 @@ export function scopeOutput(baseRef, io) {
   let reason = null;
   if (baseRef) {
     try {
-      reason = skipReason(io.changed(baseRef), parsePaths(io.pathsText() ?? ""));
+      reason = skipReason(io.changed(baseRef), parsePaths(io.pathsText() ?? ""), dirs);
     } catch {
       reason = null;
     }
