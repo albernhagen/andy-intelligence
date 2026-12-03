@@ -1,20 +1,45 @@
-import js from "@eslint/js";
-import tseslint from "typescript-eslint";
+// The shared strict preset (eslint.preset.js, AI-497) plus this repo's layers and globals.
+import { strictPreset } from "./eslint.preset.js";
 
-export default tseslint.config(
-  {
+const OWN = (...names) => names.map((n) => `@andy/${n}`);
+
+export default [
+  ...strictPreset({
+    rootDir: import.meta.dirname,
     // template/ is linted in the repos it is copied into (its own tsconfig would confuse this one).
-    ignores: ["**/dist/**", "**/node_modules/**", "**/*.gen.ts", "infra/**", "template/**"],
-  },
-  js.configs.recommended,
-  ...tseslint.configs.recommended,
-  {
-    // template/starter has its own tsconfig; pin the root so typescript-eslint doesn't guess.
-    languageOptions: { parserOptions: { tsconfigRootDir: import.meta.dirname } },
-    rules: {
-      "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_" }],
-    },
-  },
+    ignores: ["**/*.gen.ts", "infra/**", "template/**"],
+    untyped: ["vitest.*.ts", "**/vitest.config.ts", "**/*.d.mts", "platform/evals/inputs/**"],
+    // Layers (domain-and-ports.md): contracts at the bottom; domain and the adapters see only
+    // contracts; apps sit on top and never import each other (web's test harness may build the API).
+    layers: [
+      {
+        files: ["packages/contracts/**"],
+        forbid: OWN("domain", "store", "github", "api", "web", "local-runner"),
+        message: "contracts is the bottom layer: no other @andy package.",
+      },
+      {
+        files: ["packages/domain/**", "packages/store/**", "packages/github/**"],
+        forbid: OWN("domain", "store", "github", "api", "web", "local-runner"),
+        message: "domain and the adapters depend on @andy/contracts only (ports, ADR-0032).",
+      },
+      {
+        files: ["apps/local-runner/**"],
+        forbid: OWN("domain", "store", "github", "api", "web"),
+        message: "local-runner depends on @andy/contracts only.",
+      },
+      {
+        files: ["apps/api/**"],
+        forbid: OWN("web", "local-runner"),
+        message: "apps don't import each other.",
+      },
+      {
+        files: ["apps/web/src/**"],
+        ignores: ["apps/web/src/test/**"],
+        forbid: OWN("store", "github", "api", "local-runner"),
+        message: "web talks to the API over HTTP; only its test harness may build the app.",
+      },
+    ],
+  }),
   {
     files: ["scripts/**/*.mjs"],
     languageOptions: { globals: { process: "readonly" } },
@@ -23,4 +48,4 @@ export default tseslint.config(
     files: ["platform/**/*.mjs"],
     languageOptions: { globals: { process: "readonly", console: "readonly", Buffer: "readonly" } },
   },
-);
+];

@@ -54,6 +54,8 @@ export const BASELINE_FILES = [
   ".github/dependabot.yml",
   ".github/pull_request_template.md",
   ".prettierrc.json",
+  "eslint.preset.js",
+  "tsconfig.strict.json",
   "lefthook.yml",
   ".claude/settings.json",
   "scripts/format-edited-file.mjs",
