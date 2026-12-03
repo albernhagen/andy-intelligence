@@ -116,7 +116,8 @@ jobs:
 
       - name: System security-review agent
         id: review
-        # Caps (ADR-0028): 60 minutes and 250 turns; the subscription token, not a paid key.
+        # Caps (ADR-0028): 60 minutes and 400 turns; the subscription token, not a paid key. A first run over a
+        # 2.5-week backlog took 280 turns (AI-501), and the action fails any run over the cap.
         timeout-minutes: 60
         uses: anthropics/claude-code-action@c84e279f859e2591391e95bd309286eb111c345f # v1.0.284
         with:
@@ -135,7 +136,7 @@ jobs:
           claude_args: |
             --allowedTools "Read,Glob,Grep,Edit(docs/security/*.md),Edit(docs/security/risks/*.md),Write(docs/security/risks/*.md)"
             --disallowedTools "Bash,MultiEdit,NotebookEdit,WebFetch,WebSearch"
-            --max-turns 250
+            --max-turns 400
             --json-schema '{"type":"object","properties":{"summary":{"type":"string"},"open_high_or_critical":{"type":"integer"},"new_findings":{"type":"integer"}},"required":["summary","open_high_or_critical","new_findings"]}'
 
       # Coverage from the agent's own tool calls, not its claims (AI-493). Fails a shallow run,
