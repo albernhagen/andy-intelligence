@@ -510,6 +510,32 @@ describe("epic breakdowns (AI-383)", () => {
       expect(drafts.find((r) => r.status !== "succeeded")?.prompt).toContain('"answer":"Yes"');
     });
 
+    it("GivenAnAgent_WhenItAnswersTheLastRequiredQuestion_ThenRefusedAndNoRedraftStarts", async () => {
+      let started = 0;
+      const hooked = new TicketService(
+        tracker,
+        null,
+        null,
+        () => NOW,
+        null,
+        null,
+        undefined,
+        null,
+        async (q, actor) => {
+          if (await breakdowns.redraftDue(q)) {
+            await service.requestEpicTask(q.projectId, q.ticketId, actor);
+            started++;
+          }
+        },
+      );
+      await runToReport(asking);
+      const [required] = await asked();
+      await rejects(hooked.answer(required!.id, "Yes", "mcp", "agent:r9"), "forbidden");
+      await rejects(service.requestEpicTask(project.id, epic.key, "agent:r9"), "forbidden");
+      expect(started).toBe(0);
+      expect((await tracker.getQuestion(required!.id))?.status).toBe("open");
+    });
+
     it("GivenAWaitingDraftWithOpenQuestions_WhenApproved_ThenTheyAreWithdrawnAndTheFlagClears", async () => {
       await runToReport(asking);
       await breakdowns.decide(project.id, epic.key, { decision: "approved" }, OWNER);
