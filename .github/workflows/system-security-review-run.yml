@@ -159,6 +159,12 @@ jobs:
           node "$PLATFORM/platform/baseline/baseline.mjs" check "$GH_REPO" --only labels,ruleset \
             > .security-review/baseline-drift.txt 2>&1 || true
 
+      # The repo's own Claude Code config (`.claude/`: settings, `apiKeyHelper`, `env`; project
+      # `.mcp.json`) could run code in the job that holds the Claude token. Out of the way for the
+      # agent; restored from git before the edit check, so it never counts as a change.
+      - name: Set aside the repo's Claude config
+        run: rm -rf .claude .mcp.json
+
       - name: System security-review agent
         id: review
         # Caps (ADR-0028): 60 minutes and 400 turns; the subscription token, not a paid key. A first run over a
@@ -210,6 +216,7 @@ jobs:
           RESULT: ${{ steps.review.outputs.structured_output }}
         run: |
           rm -rf .security-review
+          git ls-files -z -- .claude .mcp.json | xargs -0 -r git checkout HEAD --
           # The agent's edit isn't Prettier-formatted; CI's lint would fail the PR. Keep the
           # version in step with prettier in pnpm-lock.yaml.
           shopt -s nullglob
