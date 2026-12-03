@@ -27,7 +27,8 @@ export function contentSecurityPolicy(firebaseAuthDomain: string): string {
     ["manifest-src", "'self'"],
     ["object-src", "'none'"],
     ["base-uri", "'self'"],
-    ["form-action", "'self'"],
+    // GitHub's App manifest flow posts a form to github.com (ADR-0043, `github-setup.ts`).
+    ["form-action", "'self'", "https://github.com"],
     ["frame-ancestors", "'none'"],
   ];
   return directives.map((d) => d.join(" ")).join("; ");
@@ -57,6 +58,16 @@ export const PERMISSIONS_POLICY = [
 
 export function securityHeaders(firebaseAuthDomain: string): MiddlewareHandler {
   const csp = contentSecurityPolicy(firebaseAuthDomain);
+  // A rejected auth domain leaves frame-src 'none', which breaks Google sign-in: say so loudly.
+  if (firebaseAuthDomain.trim() && !authDomainOrigin(firebaseAuthDomain)) {
+    console.warn(
+      JSON.stringify({
+        severity: "WARNING",
+        message:
+          "FIREBASE_AUTH_DOMAIN is not a bare host; CSP frame-src is 'none' and sign-in will fail",
+      }),
+    );
+  }
   return async (c, next) => {
     await next();
     c.header("content-security-policy", csp);

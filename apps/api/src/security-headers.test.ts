@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { contentSecurityPolicy, securityHeaders } from "./security-headers";
 
 function directive(csp: string, name: string): string | undefined {
@@ -37,6 +37,18 @@ describe("securityHeaders", () => {
   });
 });
 
+describe("securityHeaders auth domain check", () => {
+  it("GivenARejectedAuthDomain_WhenBuilt_ThenItWarns", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    securityHeaders("https://demo.firebaseapp.com/");
+    securityHeaders("demo.firebaseapp.com");
+    securityHeaders("");
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain("FIREBASE_AUTH_DOMAIN");
+    warn.mockRestore();
+  });
+});
+
 describe("contentSecurityPolicy", () => {
   const csp = contentSecurityPolicy("Demo.FirebaseApp.com");
 
@@ -50,10 +62,10 @@ describe("contentSecurityPolicy", () => {
     expect(directive(csp, "frame-ancestors")).toBe("'none'");
   });
 
-  it("GivenAnyPolicy_WhenBuilt_ThenPluginsAndBaseHijackAreBlocked", () => {
+  it("GivenAnyPolicy_WhenBuilt_ThenPluginsAndBaseHijackAreBlockedAndFormsGoOnlyToSelfOrGitHub", () => {
     expect(directive(csp, "object-src")).toBe("'none'");
     expect(directive(csp, "base-uri")).toBe("'self'");
-    expect(directive(csp, "form-action")).toBe("'self'");
+    expect(directive(csp, "form-action")).toBe("'self' https://github.com");
   });
 
   it("GivenStoredLogos_WhenBuilt_ThenDataImagesAreAllowed", () => {
