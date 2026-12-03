@@ -30,7 +30,7 @@ describe("architecture foundation", () => {
     expect(await screen.findByText(/PR #1000 opened/)).toBeTruthy();
     expect(h.codeHost.proposals).toHaveLength(1);
     expect(
-      (screen.getByRole("button", { name: "Open architecture PR" }) as HTMLButtonElement).disabled,
+      screen.getByRole<HTMLButtonElement>("button", { name: "Open architecture PR" }).disabled,
     ).toBe(true);
   });
 
@@ -40,7 +40,7 @@ describe("architecture foundation", () => {
       await screen.findByText(/No PR: the brief isn't on the default branch yet/),
     ).toBeTruthy();
     expect(
-      (screen.getByRole("button", { name: "Open architecture PR" }) as HTMLButtonElement).disabled,
+      screen.getByRole<HTMLButtonElement>("button", { name: "Open architecture PR" }).disabled,
     ).toBe(true);
   });
 });

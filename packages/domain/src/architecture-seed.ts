@@ -321,11 +321,12 @@ export class ArchitectureSeedService {
     this.takeSlot(at.getTime());
     const branch = `architecture/${projectId}-${at.toISOString().replace(/\D/g, "").slice(0, 14)}-${this.suffix()}`;
     const [first, ...extraFiles] = writes;
+    if (!first) return { status: "nothing_to_do", reason: "nothing is missing" };
     const pullRequest = await this.codeHost
       .proposeFile(repo, {
         branch,
-        path: first!.path,
-        content: first!.content,
+        path: first.path,
+        content: first.content,
         message: `${key}: architecture foundation from the brief`,
         title: `${key}: Architecture foundation`,
         body: `Rendered from \`docs/product/brief.md\` by Andy Intelligence (AI-494), only what was missing: ${writes.map((w) => `\`${w.path}\``).join(", ")}. The overview and ADR-0001 are a starting point to edit; the \`AGENTS.md\` block holds the layering, testing and ADR rules review agents judge against. Andy reviews and merges.`,
@@ -428,7 +429,10 @@ export class ArchitectureSeedService {
   }
 
   private takeSlot(nowMs: number): void {
-    while (this.opened.length > 0 && this.opened[0]! <= nowMs - HOUR_MS) this.opened.shift();
+    for (let oldest = this.opened[0]; oldest !== undefined && oldest <= nowMs - HOUR_MS;) {
+      this.opened.shift();
+      oldest = this.opened[0];
+    }
     if (this.opened.length >= ARCHITECTURE_PRS_PER_HOUR) {
       throw new DomainError(
         "rate_limited",

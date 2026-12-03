@@ -1,4 +1,5 @@
-import { BriefAnswers, FileProposal, InMemoryCodeHost, InMemoryWorkTracker } from "@andy/contracts";
+import type { BriefAnswers } from "@andy/contracts";
+import { FileProposal, InMemoryCodeHost, InMemoryWorkTracker } from "@andy/contracts";
 import { describe, expect, it, vi } from "vitest";
 import {
   AGENTS_PATH,
