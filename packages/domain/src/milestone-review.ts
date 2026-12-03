@@ -1,7 +1,6 @@
 import {
   FindingDecisionInput,
   MILESTONE_REVIEW_LIMITS,
-  MILESTONE_REVIEW_STARTS_MAX,
   MilestoneReviewOutput,
   RUN_PROMPT_MAX,
   WorkTrackerError,
@@ -24,6 +23,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { DomainError } from "./errors";
+import { startRefusal, startsLeft, waitingReason } from "./milestone-review-text";
 import { milestoneDone, milestoneEpics } from "./milestones";
 import { requireCan } from "./permissions";
 import type { TicketService } from "./tickets";
@@ -86,7 +86,7 @@ export class MilestoneReviewService {
     private readonly tracker: WorkTracker,
     private readonly store: MilestoneReviewStore,
     private readonly milestones: Pick<MilestoneStore, "get">,
-    private readonly tickets: Pick<TicketService, "create">,
+    private readonly tickets: Pick<TicketService, "create" | "cancel">,
     private readonly runs: Pick<RunStore, "get">,
     private readonly now: () => Date,
   ) {}
@@ -400,23 +400,65 @@ export class MilestoneReviewService {
       );
       throw err;
     }
-    const { review: stored } = await this.updateReview(projectId, milestoneId, (review) => {
-      if (!review) throw notFoundError(`milestone ${milestone.name} has no review`);
-      // Another call reclaimed this finding after our claim went stale: its decision stands (it
-      // reuses this ticket by its marker), so this call doesn't overwrite it.
-      if (review.decisions[finding]?.decidedAt !== at) return { review, write: false };
-      return {
-        review: {
-          ...review,
-          decisions: {
-            ...review.decisions,
-            [finding]: { ...claim, ticketId: ticket.id, ticketKey: ticket.key },
+    const { review: stored, superseded } = await this.updateReview(
+      projectId,
+      milestoneId,
+      (review) => {
+        if (!review) throw notFoundError(`milestone ${milestone.name} has no review`);
+        // Another call reclaimed this finding after our claim went stale: its decision stands.
+        const current = review.decisions[finding];
+        if (current?.decidedAt !== at) return { review, write: false, superseded: current ?? null };
+        return {
+          superseded: undefined,
+          review: {
+            ...review,
+            decisions: {
+              ...review.decisions,
+              [finding]: { ...claim, ticketId: ticket.id, ticketKey: ticket.key },
+            },
+            updatedAt: this.now().toISOString(),
           },
-          updatedAt: this.now().toISOString(),
-        },
-      };
-    });
+        };
+      },
+    );
+    if (superseded !== undefined) {
+      // The newer decision is final and isn't this ticket: this one would be a duplicate or an
+      // orphan, so cancel it. A newer claim still in flight sweeps it instead (below).
+      const final = !superseded || superseded.state === "dismissed" || superseded.ticketId !== null;
+      if (final && superseded?.ticketId !== ticket.id) {
+        await this.cancelDuplicate(projectId, ticket, actor, finding);
+      }
+    } else if (retried) {
+      // A stale claim's earlier call may have landed its ticket after our lookup: keep only ours.
+      const others = (await this.tracker.listTickets(projectId)).filter(
+        (t) => t.id !== ticket.id && t.stage !== "cancelled" && t.body.includes(marker),
+      );
+      for (const other of others) await this.cancelDuplicate(projectId, other, actor, finding);
+    }
     return { review: stored, ticket };
+  }
+
+  /** Best effort: a duplicate stays visible (and logged) rather than failing the decision. */
+  private async cancelDuplicate(
+    projectId: string,
+    ticket: Ticket,
+    actor: EventActor,
+    finding: string,
+  ) {
+    await this.tickets
+      .cancel(
+        projectId,
+        ticket.id,
+        actor,
+        `Duplicate: milestone review finding ${finding} was decided by another call.`,
+      )
+      .catch((err: unknown) =>
+        log("ERROR", "duplicate review ticket not cancelled", {
+          projectId,
+          ticket: ticket.key,
+          error: errorText(err),
+        }),
+      );
   }
 
   /**
@@ -624,42 +666,4 @@ export class MilestoneReviewService {
     if (!milestone) throw notFoundError(`milestone ${milestoneId} not found`);
     return milestone;
   }
-}
-
-/** Starts left of the cap. */
-export function startsLeft(review: Pick<MilestoneReview, "starts"> | null): number {
-  return Math.max(0, MILESTONE_REVIEW_STARTS_MAX - (review?.starts ?? 0));
-}
-
-/** Why a start is refused now, or null: not approved, a task in flight, or the cap used up. */
-export function startRefusal(
-  milestone: Pick<Milestone, "name" | "status">,
-  review: Pick<MilestoneReview, "status" | "starts"> | null,
-): string | null {
-  if (milestone.status !== "approved") {
-    return `milestone ${milestone.name} isn't approved: approve it first`;
-  }
-  if (review?.status === "running") return "a review of this milestone is running";
-  if (startsLeft(review) === 0) {
-    return `no review starts left: each milestone gets at most ${MILESTONE_REVIEW_STARTS_MAX}`;
-  }
-  return null;
-}
-
-/** Needs-you's one line for a waiting review (AI-473): why it is here, and what to do. */
-export function waitingReason(
-  review: Pick<MilestoneReview, "status" | "error" | "starts">,
-  open: number,
-  severe: number,
-  inOrder: boolean,
-): string {
-  const holds = inOrder ? " The next milestone waits until then." : "";
-  if (review.status === "failed") {
-    const left = startsLeft(review);
-    const again = left > 0 ? `Start it again (${left} left) or mark it done.` : "Mark it done.";
-    return `${review.error ?? "The review failed."} ${again}${holds}`;
-  }
-  if (open === 0) return `Every finding is decided: mark the review done.${holds}`;
-  const high = severe > 0 ? ` (${severe} high or critical)` : "";
-  return `${open} finding(s)${high} to decide: turn each into a ticket or dismiss it, then mark the review done.${holds}`;
 }

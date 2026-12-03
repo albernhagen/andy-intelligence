@@ -12,7 +12,8 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { syncEpicStages } from "./epic-state";
 import { listedMilestoneHold, MilestoneHolds, milestoneOrderOf } from "./milestone-holds";
-import { MilestoneReviewService, waitingReason } from "./milestone-review";
+import { MilestoneReviewService } from "./milestone-review";
+import { waitingReason } from "./milestone-review-text";
 import { MilestoneService } from "./milestone-service";
 import { RunService } from "./runs";
 import { WorkflowExecutor } from "./test-executor";
@@ -449,13 +450,101 @@ describe("milestone reviews (AI-483)", () => {
         return create(...args);
       });
 
-      await reviews.decide(project.id, milestoneId, "security-1", { decision: "ticket" }, OWNER);
+      const { ticket } = await reviews.decide(
+        project.id,
+        milestoneId,
+        "security-1",
+        { decision: "ticket" },
+        OWNER,
+      );
 
       expect(retaken).not.toBeNull();
       expect((await review())!.decisions["security-1"]).toMatchObject({
         state: "dismissed",
         reason: "Fine.",
       });
+      // Its ticket would be an orphan: cancelled.
+      expect((await tracker.getTicket(project.id, ticket!.id))!.stage).toBe("cancelled");
+    });
+
+    it("GivenASlowCallRetakenByAnotherTicketDecision_ThenOnlyOneTicketStaysOpen", async () => {
+      await finish();
+      await land((await review())!.runId!, output());
+      const later = new MilestoneReviewService(
+        tracker,
+        store,
+        milestoneStore,
+        tickets,
+        runs,
+        () => new Date(NOW.getTime() + 10 * 60_000),
+      );
+      const create = tickets.create.bind(tickets);
+      let newer: Ticket | null = null;
+      vi.spyOn(tickets, "create").mockImplementationOnce(async (...args) => {
+        // While this call's create is in flight, its claim goes stale and another call tickets it.
+        newer = (
+          await later.decide(project.id, milestoneId, "security-1", { decision: "ticket" }, OWNER)
+        ).ticket;
+        return create(...args);
+      });
+
+      await reviews.decide(project.id, milestoneId, "security-1", { decision: "ticket" }, OWNER);
+
+      const open = (await tracker.listTickets(project.id)).filter(
+        (t) => t.body.includes("finding security-1)") && t.stage !== "cancelled",
+      );
+      expect(open.map((t) => t.id)).toEqual([newer!.id]);
+      expect((await review())!.decisions["security-1"]).toMatchObject({ ticketId: newer!.id });
+    });
+
+    it("GivenAStaleClaimsCallLandsAfterTheRetry_ThenTheRetrySweepsItsDuplicate", async () => {
+      await finish();
+      await land((await review())!.runId!, output());
+      const later = new MilestoneReviewService(
+        tracker,
+        store,
+        milestoneStore,
+        tickets,
+        runs,
+        () => new Date(NOW.getTime() + 10 * 60_000),
+      );
+      // The first call claims, then dies before its ticket lands (its create hangs).
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      const create = tickets.create.bind(tickets);
+      vi.spyOn(tickets, "create")
+        .mockImplementationOnce(async (...args) => {
+          await gate;
+          return create(...args);
+        })
+        .mockImplementationOnce(async (...args) => {
+          // The retry's lookup found nothing; now the first call's ticket lands, then ours.
+          release();
+          await new Promise((r) => setTimeout(r, 0));
+          return create(...args);
+        });
+      const first = reviews.decide(
+        project.id,
+        milestoneId,
+        "security-1",
+        { decision: "ticket" },
+        OWNER,
+      );
+      await new Promise((r) => setTimeout(r, 0));
+
+      const { ticket } = await later.decide(
+        project.id,
+        milestoneId,
+        "security-1",
+        { decision: "ticket" },
+        OWNER,
+      );
+      await first;
+
+      const open = (await tracker.listTickets(project.id)).filter(
+        (t) => t.body.includes("finding security-1)") && t.stage !== "cancelled",
+      );
+      expect(open.map((t) => t.id)).toEqual([ticket!.id]);
     });
 
     it("GivenAPausedProject_WhenAReviewIsAsked_ThenRefused", async () => {
