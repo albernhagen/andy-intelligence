@@ -275,8 +275,9 @@ function StatusLine({ ticket }: { ticket: Ticket }) {
       executor,
       // Dispatch's own rule (AI-306), once both lists are in; the API holds the same tickets.
       milestoneHold:
-        loadedTickets && milestones
-          ? listedMilestoneHold(ticket, loadedTickets, milestones, project?.milestonesInOrder)
+        // AI-482: the project too, so milestones in order never shows a hold too few.
+        loadedTickets && milestones && project
+          ? listedMilestoneHold(ticket, loadedTickets, milestones, project.milestonesInOrder)
           : null,
     },
     new Date(),

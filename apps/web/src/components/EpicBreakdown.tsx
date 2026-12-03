@@ -134,7 +134,8 @@ function TopLevelBreakdown({ ticket }: { ticket: Ticket }) {
       ) : current?.status === "approved" ? (
         <p className="text-sm">
           Approved: {current.ticketIds.length}{" "}
-          {current.ticketIds.length === 1 ? "ticket" : "tickets"} created in Ideas.
+          {current.ticketIds.length === 1 ? "ticket" : "tickets"} created in{" "}
+          {current.toUpNext ? "Up next" : "Ideas"}.
         </p>
       ) : drafting ? (
         <p role="status" className="text-sm">

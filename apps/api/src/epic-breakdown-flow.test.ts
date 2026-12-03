@@ -151,6 +151,19 @@ describe("epic breakdowns over MCP and REST (AI-383)", () => {
     expect((await mcp("list_needs_me")).data.epicBreakdowns).toEqual([]);
   });
 
+  it("GivenASubmittedBreakdown_WhenApprovedOverMcpWithUpNext_ThenTheTicketsAreInUpNext", async () => {
+    const { mcp, epic, children } = await setup();
+    await mcp("submit_epic_breakdown", { ticket: epic.key, breakdown: proposal });
+
+    const approved = await mcp("approve_epic_breakdown", { ticket: epic.key, upNext: true });
+
+    expect(approved.isError).toBe(false);
+    expect(approved.data.breakdown).toMatchObject({ status: "approved", toUpNext: true });
+    const made = await children();
+    expect(made.map((c) => c.stage)).toEqual(["backlog", "backlog"]);
+    expect(made.every((c) => c.upNextRank !== null)).toBe(true);
+  });
+
   it("GivenASubmittedBreakdown_WhenSentBackOverRest_ThenNothingIsCreatedAndMcpCantDecideItAgain", async () => {
     const { mcp, rest, epic, children } = await setup();
     await mcp("submit_epic_breakdown", { ticket: epic.key, breakdown: proposal });
