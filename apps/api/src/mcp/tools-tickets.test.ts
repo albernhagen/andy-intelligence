@@ -167,14 +167,19 @@ describe("why a failed task needs you", () => {
     );
     const advice = needsYouAdvice((await ctx.tracker.getTicket("ai", t.id))!);
     expect(advice).toMatchObject({ platform: true, runId: "run-1" });
+    // AI-505: where it is settled rides along; no PR is linked, so only the task's log.
+    const withLinks = {
+      ...advice,
+      links: [{ label: "Task log", url: "https://github.com/o/r/actions/runs/1" }],
+    };
 
     const status = await ctx.call("status", { ticket: "AI-1" });
-    expect(status.data.needsYou).toEqual(advice);
+    expect(status.data.needsYou).toEqual(withLinks);
     expect(status.data.statusLine.text).toBe(
       "Waiting for you: the platform failed before the build agent ran: The sandbox check failed, so the agent did not run",
     );
     const listed = await ctx.call("list_needs_me");
-    expect(listed.data.cards[0].needsYou).toEqual(advice);
+    expect(listed.data.cards[0].needsYou).toEqual(withLinks);
 
     // A caller can't set the reason: the PATCH route and edit_ticket leave the field out.
     const patched = await ctx.rest(`/api/projects/ai/tickets/${t.id}`, {

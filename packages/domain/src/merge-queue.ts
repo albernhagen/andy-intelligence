@@ -454,8 +454,9 @@ export class MergeQueue {
 
   /**
    * Holds the queue for a red main (AI-382): records when the hold began (logged once), pauses
-   * every entry's own hold cap, and past `MAX_MAIN_RED_HOLD_MS` raises one Needs-you note on the
-   * head entry's ticket naming the checks.
+   * every entry's own hold cap, and past `MAX_MAIN_RED_HOLD_MS` writes one note on the head
+   * entry's ticket naming the checks. A comment, not a Needs-you flag (AI-505): a red default
+   * branch is the repo's, not the ticket's, so What's next shows it instead (`MergeHoldReader`).
    */
   private async hold(
     repo: string,
@@ -502,8 +503,8 @@ export class MergeQueue {
       await this.notify(
         repo,
         head,
-        `the default branch of ${repo} has been red for over ${minutes} minutes (failing: ${named}), so every merge into it is held; fix or re-run ${named} on the default branch, or merge by hand`,
-        true,
+        `the default branch of ${repo} has been red for over ${minutes} minutes (failing: ${named}), so every merge into it is held; fixing or re-running ${named} on the default branch releases it`,
+        false,
         "held",
       );
     }

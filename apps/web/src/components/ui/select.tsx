@@ -20,7 +20,9 @@ export function SelectTrigger({
   return (
     <SelectPrimitive.Trigger
       className={cn(
-        "inline-flex h-11 w-full items-center justify-between gap-2 rounded-md border border-border bg-raised px-3 text-base text-foreground sm:h-8 sm:text-sm",
+        "inline-flex h-11 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-border bg-raised px-3 text-base text-foreground sm:h-8 sm:text-sm",
+        // A long value (an epic's title) stays on one line, cut with an ellipsis (AI-505).
+        "[&>span]:min-w-0 [&>span]:truncate [&>span]:text-left",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
         "disabled:opacity-50 data-[placeholder]:text-muted-foreground aria-[invalid=true]:border-destructive",
         className,

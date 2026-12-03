@@ -623,7 +623,7 @@ describe("MergeQueue while main is red (AI-382)", () => {
     expect((await store.get(REPO)).entries.map((e) => e.number)).toEqual([1]);
   });
 
-  it("GivenMainRedPastTheCap_WhenAnyEventArrives_ThenOneNeedsYouNoteNamesTheCheckAndThePrStaysQueued", async () => {
+  it("GivenMainRedPastTheCap_WhenAnyEventArrives_ThenOneCommentNotAFlagNamesTheCheckAndThePrStaysQueued", async () => {
     world.red.set(REPO, ["ci", "e2e"]);
     world.add(1);
     const q = queue();
@@ -636,7 +636,8 @@ describe("MergeQueue while main is red (AI-382)", () => {
     // No check completed: the cap alone wakes the queue.
     await q.advanceFor(REPO, [], false);
     expect(world.notes).toEqual([
-      { number: 1, reason: expect.stringContaining("failing: ci, e2e"), flag: true, note: "held" },
+      // AI-505: a red main is the repo's, not the ticket's: a comment, never a Needs-you flag.
+      { number: 1, reason: expect.stringContaining("failing: ci, e2e"), flag: false, note: "held" },
     ]);
     expect((await store.get(REPO)).mainRed?.raisedAt).toBe(clock.toISOString());
 

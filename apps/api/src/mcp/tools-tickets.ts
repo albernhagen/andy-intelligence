@@ -20,7 +20,10 @@ import {
   milestoneOrderOf,
   ticketMilestoneHold,
   ticketStatusLine,
+  linkedPullRequest,
+  adviceNeedsPr,
   needsYouAdvice,
+  needsYouLinks,
   type InboxCard,
   type TicketStatus,
 } from "@andy/domain";
@@ -145,9 +148,36 @@ export async function statusLineOf<S extends TicketStatus>(
     ...status,
     statusLine: line,
     // AI-444, AI-473: why it was flagged and what to do, in the ticket page's words.
-    needsYou: needsYouAdvice(ticket),
+    needsYou: await adviceWithLinks(deps, ticket, reposReader(deps)),
     ...(epic && { epic: { ...epic, state: epicStateOf(ticket.stage) } }),
   };
+}
+
+/** A project's repos, read once per call (AI-505: one read for many inbox cards). */
+type ReposOf = (projectId: string) => Promise<readonly string[]>;
+function reposReader(deps: ToolDeps): ReposOf {
+  const seen = new Map<string, Promise<readonly string[]>>();
+  return (id) => {
+    const read = seen.get(id) ?? deps.tracker.getProject(id).then((p) => p?.repos ?? []);
+    seen.set(id, read);
+    return read;
+  };
+}
+
+/**
+ * The Needs-you advice with where it is settled (AI-505): the PR for a cause on the PR, the task's
+ * log, as the ticket page's box links them. Reads the history only for a cause on the PR, and
+ * only when `readPr` (the inbox: its detailed cards).
+ */
+async function adviceWithLinks(deps: ToolDeps, ticket: Ticket, repos: ReposOf, readPr = true) {
+  const advice = needsYouAdvice(ticket);
+  if (!advice) return null;
+  if (!readPr || !adviceNeedsPr(advice)) return { ...advice, links: needsYouLinks(advice, null) };
+  const [events, projectRepos] = await Promise.all([
+    deps.tracker.listEvents(ticket.projectId, ticket.id),
+    repos(ticket.projectId),
+  ]);
+  return { ...advice, links: needsYouLinks(advice, linkedPullRequest(events, projectRepos)) };
 }
 
 async function lineFor(
@@ -192,6 +222,7 @@ export async function listNeedsMe(deps: ToolDeps) {
   const inbox = await deps.service.needsYou();
   const { active, stale } = inboxCards(inbox);
   const ordered = [...active, ...stale];
+  const repos = reposReader(deps);
   const cards = await Promise.all(
     ordered.map(async (card, index) => {
       // One read per card, not one project list per card's project (AI-222).
@@ -205,7 +236,7 @@ export async function listNeedsMe(deps: ToolDeps) {
         ticket: ticket ? summary(ticket) : null,
         stale: stale.includes(card),
         // AI-444, AI-473: the inbox row's reason and next step for a flagged ticket.
-        needsYou: ticket ? needsYouAdvice(ticket) : null,
+        needsYou: ticket ? await adviceWithLinks(deps, ticket, repos, !!detailed) : null,
         statusLine: detailed ? await lineFor(deps, ticket, tickets, card.questions.length) : null,
         questions: card.questions.map(questionView(ticket?.key ?? null)),
         plan: detailed && card.questions.length === 0 ? await planWaiting(deps, ticket) : null,

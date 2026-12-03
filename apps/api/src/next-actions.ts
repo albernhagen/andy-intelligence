@@ -11,6 +11,7 @@ import {
   nextActions,
   type BoardReader,
   type BriefService,
+  type MergeHoldReader,
   type ProjectPlanService,
   type RoadmapReader,
   type SetupFacts,
@@ -40,6 +41,13 @@ const failed = (what: string, projectId: string, err: unknown) =>
 
 const CLOSED = new Set(["done", "cancelled"]);
 
+/** The red tip's checks on GitHub, or the repo's Actions runs when the tip isn't known. */
+export function checksUrlOf(repo: string, sha: string | null): string {
+  return sha && /^[0-9a-f]{7,64}$/i.test(sha)
+    ? `https://github.com/${repo}/commit/${sha}`
+    : `https://github.com/${repo}/actions`;
+}
+
 export class NextActionsReader {
   constructor(
     private readonly tracker: Pick<WorkTracker, "getProject">,
@@ -48,17 +56,24 @@ export class NextActionsReader {
     private readonly brief: Pick<BriefService, "status">,
     private readonly onboarding: Pick<OnboardingReader, "read">,
     private readonly roadmap: Pick<RoadmapReader, "project">,
+    /** AI-505: repos whose merges are held for a red default branch; null: not read. */
+    private readonly holds: Pick<MergeHoldReader, "forRepos"> | null = null,
   ) {}
 
   async read(projectId: string, actor: EventActor): Promise<NextActions> {
     const project = await this.tracker.getProject(projectId);
     if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
-    const [tickets, roadmap] = await Promise.all([
+    const [tickets, roadmap, holds] = await Promise.all([
       this.board.tickets(projectId),
       this.roadmap.project(projectId).catch((err: unknown) => {
         failed("roadmap", projectId, err);
         return null;
       }),
+      // A failed read drops only this action; the reader logs a repo it can't read.
+      this.holds?.forRepos(project.repos).catch((err: unknown) => {
+        failed("merge holds", projectId, err);
+        return [];
+      }) ?? Promise.resolve([]),
     ]);
     const open = tickets.filter((t) => !t.archived);
     // Stories as the board's stage counts have them: epics left out (ADR-0164).
@@ -70,6 +85,15 @@ export class NextActionsReader {
       roadmap,
       needsYou: open.filter((t) => t.needsAttention && !CLOSED.has(t.stage)).length,
       blocked: roadmap ? roadmap.epics.reduce((n, e) => n + e.counts.blocked, 0) : 0,
+      // Past the cap only: a flaky check re-running for a few minutes isn't worth a line.
+      mainRed: holds
+        .filter((h) => h.raised)
+        .map((h) => ({
+          repo: h.repo,
+          checks: h.checks,
+          waiting: h.waiting,
+          checksUrl: checksUrlOf(h.repo, h.sha),
+        })),
     });
     return { projectId, actions: actions.slice(0, NEXT_ACTIONS_MAX) };
   }

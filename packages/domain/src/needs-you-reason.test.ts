@@ -1,4 +1,4 @@
-import type { RunNeedsYouReason, Run } from "@andy/contracts";
+import type { RunNeedsYouReason, Run, TicketEvent } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
 import { InMemoryWorkTracker, NeedsYouCause, NEEDS_YOU_NOTE_MAX } from "@andy/contracts";
 import {
@@ -6,7 +6,9 @@ import {
   CAUSE_ADVICE,
   failureReason,
   flagForAndy,
+  linkedPullRequest,
   needsYouAdvice,
+  needsYouLinks,
   needsYouReasonOf,
   questionsFlag,
   systemReasonOf,
@@ -173,5 +175,54 @@ describe("flagForAndy", () => {
     expect(events.some((e) => e.kind === "comment" && e.body === "Couldn't sync the epic.")).toBe(
       true,
     );
+  });
+});
+
+describe("needsYouLinks (AI-505)", () => {
+  const PR = { number: 551, url: "https://github.com/o/r/pull/551" };
+  const flagged = (cause: NeedsYouCause) =>
+    needsYouAdvice({
+      needsAttention: true,
+      needsYouReason: { kind: "system", cause, note: "n", at: AT },
+    })!;
+
+  it("GivenACauseOnThePr_WhenLinked_ThenThePrLeads", () => {
+    expect(needsYouLinks(flagged("merge_failed"), PR)).toEqual([
+      { label: "Open PR #551", url: PR.url },
+    ]);
+  });
+
+  it("GivenACauseOffThePr_WhenLinked_ThenNoPrLink", () => {
+    expect(needsYouLinks(flagged("not_ready"), PR)).toEqual([]);
+  });
+
+  it("GivenAFailedTask_WhenLinked_ThenItsLog", () => {
+    const advice = needsYouAdvice({ needsAttention: true, needsYouReason: reason() })!;
+    expect(needsYouLinks(advice, PR)).toEqual([
+      { label: "Task log", url: "https://github.com/o/r/actions/runs/1" },
+    ]);
+  });
+});
+
+describe("linkedPullRequest (AI-505)", () => {
+  const link = (url: string, state = "open", number = 7) =>
+    ({ kind: "pr_linked", data: { number, url, state } }) as unknown as TicketEvent;
+
+  it("GivenTwoLinks_WhenRead_ThenTheNewestInAnyState", () => {
+    const events = [
+      link("https://github.com/o/r/pull/7"),
+      link("https://github.com/O/R/pull/8", "closed", 8),
+    ];
+    expect(linkedPullRequest(events, ["o/r"])).toEqual({
+      number: 8,
+      url: "https://github.com/O/R/pull/8",
+      state: "closed",
+    });
+  });
+
+  it("GivenALinkOutsideTheProjectsRepos_WhenRead_ThenNull", () => {
+    expect(linkedPullRequest([link("https://github.com/x/y/pull/7")], ["o/r"])).toBeNull();
+    expect(linkedPullRequest([link("https://evil.example/o/r/pull/7")], ["o/r"])).toBeNull();
+    expect(linkedPullRequest([], ["o/r"])).toBeNull();
   });
 });

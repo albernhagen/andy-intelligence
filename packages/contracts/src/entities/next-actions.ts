@@ -21,6 +21,8 @@ export const NextActionKind = z.enum([
   "needs_you",
   /** Open tickets that wait on another ticket. */
   "blocked",
+  /** A repo's merges are held because its default branch is red (AI-505). */
+  "main_red",
 ]);
 export type NextActionKind = z.infer<typeof NextActionKind>;
 
@@ -30,8 +32,13 @@ export const NextAction = z.object({
   title: z.string(),
   /** Why, or how much is left; null when the title says it all. */
   detail: z.string().nullable(),
-  /** Where it is done: a path in the web app, e.g. `/p/ai/roadmap`. */
-  href: z.string().startsWith("/"),
+  /**
+   * Where it is done: a path in the web app, e.g. `/p/ai/roadmap`, or, for a step done on the code
+   * host (`main_red`: the default branch's checks), an https URL.
+   */
+  href: z.string().refine((h) => h.startsWith("/") || h.startsWith("https://"), {
+    message: "a web path or an https URL",
+  }),
   /** The button's label. */
   linkLabel: z.string(),
 });

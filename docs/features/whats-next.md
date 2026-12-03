@@ -2,13 +2,14 @@
 
 Each project's board opens with a **What's next** card (AI-445): what Andy does next to move the project on, in order, each with one button that opens where it is done. Nothing to do: "What's next: nothing needs you." On a phone the card sits below the stage and is one line (the first action, "+N" for the rest), so the first ticket stays near the top.
 
-| Action                    | Shown when                                                                                                       | Opens       |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------- | ----------- |
-| Answer N tickets          | Open tickets are flagged Needs-you                                                                               | The inbox   |
-| Setup step N of 12        | The setup path ([setup-path.md](setup-path.md)) has a step left; not for a project with stories and no plan      | Setup       |
-| Approve a milestone       | The project has no stories yet, its roadmap has milestones and none is approved                                  | The roadmap |
-| Draft tickets for an epic | The project has no stories yet and the first approved, unfinished milestone has an epic with no tickets (AI-430) | That epic   |
-| N tickets are blocked     | Open tickets under the roadmap's epics wait on another ticket                                                    | The roadmap |
+| Action                    | Shown when                                                                                                       | Opens                          |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| Answer N tickets          | Open tickets are flagged Needs-you                                                                               | The inbox                      |
+| Merges held: main is red  | A repo's merge queue has been held over 30 minutes because its default branch is red (AI-505, ADR-0199)          | Its checks on GitHub (new tab) |
+| Setup step N of 12        | The setup path ([setup-path.md](setup-path.md)) has a step left; not for a project with stories and no plan      | Setup                          |
+| Approve a milestone       | The project has no stories yet, its roadmap has milestones and none is approved                                  | The roadmap                    |
+| Draft tickets for an epic | The project has no stories yet and the first approved, unfinished milestone has an epic with no tickets (AI-430) | That epic                      |
+| N tickets are blocked     | Open tickets under the roadmap's epics wait on another ticket                                                    | The roadmap                    |
 
 One rule (`nextActions` in `packages/domain`) and one reader serve the card and MCP, so they can't differ. It replaces the board's setup bar and its "No stories yet" card. The reader uses cached reads only: the board's tickets (one document read while the project is unchanged), the roadmap built from them, the plan and, while setup is open, the onboarding steps and brief status (owner only: other readers get no setup action). A failed roadmap or setup read drops only its own actions.
 
