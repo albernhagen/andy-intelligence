@@ -83,6 +83,12 @@ describe("scopeOutput", () => {
     );
   });
 
+  it("says so when the PR removes the Playwright config", () => {
+    const removed = io({ files: () => ["src/a.ts"], changed: () => ["playwright.config.ts"] });
+    expect(scopeOutput("HEAD^1", removed)).toMatch(/removes the repo's Playwright config/);
+    expect(scopeOutput("", removed)).toMatch(/no Playwright config in this repo/);
+  });
+
   it("skips outside the paths and lists the config folders", () => {
     expect(scopeOutput("HEAD^1", io())).toBe(
       "run=false\nreason=no changed file is under the web-app paths in .github/e2e-paths\ndir=apps/web",

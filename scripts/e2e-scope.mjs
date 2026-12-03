@@ -88,7 +88,18 @@ export function scopeOutput(baseRef, io) {
   } catch {
     return "run=true\ndir=.";
   }
-  if (dirs.length === 0) return "run=false\nreason=no Playwright config in this repo";
+  if (dirs.length === 0) {
+    // Removing the suite is allowed, but the check says so, so a reviewer sees it.
+    let removed;
+    try {
+      removed = Boolean(baseRef) && io.changed(baseRef).some((f) => CONFIG.test(f.trim()));
+    } catch {
+      removed = false;
+    }
+    return removed
+      ? "run=false\nreason=this PR removes the repo's Playwright config, so there is nothing left to run"
+      : "run=false\nreason=no Playwright config in this repo";
+  }
   const lines = dirs.map((d) => `dir=${d}`);
   let reason = null;
   if (baseRef) {
