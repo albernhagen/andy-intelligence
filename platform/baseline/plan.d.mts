@@ -29,6 +29,7 @@ export function planBaselinePr(
   },
 ): BaselinePlan;
 export function heldToAdd(rendered: Rendered, exists: (path: string) => boolean): RenderedFile[];
+export function baselineReleaseNote(ref: string): string;
 export function pathsToRead(rendered: Rendered): string[];
 export function renderReport(r: {
   repo: string;

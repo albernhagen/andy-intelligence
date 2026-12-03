@@ -180,7 +180,9 @@ describe("source-only checks", () => {
   /** Live ruleset as on the source repo (with `firestore-suite`); bypass_actors hidden, as for a non-admin token. */
   function sourceRepo() {
     const state = compliant();
-    const live = { ...state.routes[`repos/${REPO}/rulesets/7`].data };
+    // The source's own ruleset: no managed-only checks (`e2e`, AI-490).
+    const own = configFor(config, REPO, REPO).ruleset;
+    const live = { ...state.routes[`repos/${REPO}/rulesets/7`].data, rules: own.rules };
     delete live.bypass_actors;
     state.routes[`repos/${REPO}/rulesets/7`] = { status: 200, data: live };
     return state;

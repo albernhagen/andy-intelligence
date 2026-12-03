@@ -8,6 +8,7 @@ import {
   RECORD_PATH,
   renderReport,
 } from "./plan.mjs";
+import { parseReleaseNote } from "../../packages/domain/src/release-note.ts";
 
 const SOURCE = "albernhagen/andy-intelligence";
 const SHA = "a".repeat(40);
@@ -165,6 +166,14 @@ describe("renderReport", () => {
   it("GivenACloudRunProject_WhenRendered_ThenTheFinishCommandCarriesTheKind", () => {
     const md = renderReport({ ...base, settings: { results: [] }, deployKind: "cloud-run" });
     expect(md).toContain("--branch baseline/aaaaaaa --deploy-kind cloud-run\n");
+  });
+
+  it("GivenAReport_WhenParsed_ThenItsReleaseNoteBlockPassesTheCheck", () => {
+    // AI-490: the baseline PR brings the required release-note check, so it must pass it.
+    for (const ref of ["v1.3.0", "a".repeat(40)]) {
+      const md = renderReport({ ...base, ref, settings: { results: [] } });
+      expect(parseReleaseNote(md).problems).toEqual([]);
+    }
   });
 
   it("GivenANoneProject_WhenRendered_ThenTheFinishCommandHasNoKind", () => {
