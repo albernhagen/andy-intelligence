@@ -7,6 +7,7 @@ import {
   ARCHITECTURE_BLOCK_START,
   ARCHITECTURE_PRS_PER_HOUR,
   ArchitectureSeedService,
+  DATA_NOTE,
   FIRST_ADR_PATH,
   OVERVIEW_PATH,
   parseBrief,
@@ -77,6 +78,7 @@ describe("renderOverview and renderFirstAdr", () => {
     expect(md).toContain("| Stack | TypeScript \\| React. |");
     expect(md).toContain("1. Zero typing\n2. Weekly summary");
     expect(md).toContain("## Layers");
+    expect(md).toContain(DATA_NOTE);
     expect(md).toContain("- Which weather API?");
   });
 
@@ -89,6 +91,7 @@ describe("renderOverview and renderFirstAdr", () => {
     const md = renderFirstAdr(parseBrief(brief()), "2026-12-03");
     expect(md).toMatch(/^---\ntitle: Architecture from the brief\nstatus: accepted\n/);
     expect(md).toContain("- **Cloud:** GCP, scale to zero.");
+    expect(md).toContain(DATA_NOTE);
     expect(md).toContain("- **Quality bar:** Tests and CI green.");
   });
 });
