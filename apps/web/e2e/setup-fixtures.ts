@@ -79,8 +79,34 @@ export const CHAT_ROUND: { chat: BriefChat; draft: BriefDraft } = {
       },
       research: "## Prior art\n\nStrava: feeds and segments (https://www.strava.com).",
       sources: [{ ref: "https://www.strava.com/", read: true, note: "read in the brief chat" }],
-      questions: ["Which cloud should it run on?", "What quality bar should a change meet?"],
+      questions: [
+        {
+          question: "Which cloud should it run on?",
+          required: true,
+          context:
+            "Your notes don't name a cloud. It sets the stack, the first environment and what free tiers apply.",
+          options: [
+            {
+              label: "GCP",
+              consequence: "Cloud Run and Firestore free tiers; same as your other projects.",
+            },
+            { label: "AWS", consequence: "Lambda and DynamoDB; a second cloud to run." },
+          ],
+          recommendation: { answer: "GCP", reason: "Your other projects run there." },
+        },
+        {
+          question: "What quality bar should a change meet?",
+          required: false,
+          context: "Not in your notes. It sets what CI checks before a merge.",
+          options: [
+            { label: "Tests and lint pass", consequence: "The baseline's CI as is." },
+            { label: "Plus e2e on every PR", consequence: "Slower PRs, fewer broken flows." },
+          ],
+          recommendation: { answer: "Tests and lint pass", reason: "Enough for a personal tool." },
+        },
+      ],
     },
+    answers: [],
   },
 };
 

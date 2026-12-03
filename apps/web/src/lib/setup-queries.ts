@@ -340,6 +340,46 @@ export function useStartBriefDraft(projectId: string) {
   });
 }
 
+/**
+ * Answers one of the brief draft's questions (AI-502); the last required answer redrafts the brief
+ * on the server (a brief chat turn, or a draft-brief task) and the result says which.
+ */
+export function useAnswerBriefQuestion(projectId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: { draftedAt: string; question: number; answer: string }) =>
+      unwrap(
+        await api.POST("/api/projects/{projectId}/brief/draft/answers", {
+          params: { path: { projectId } },
+          body,
+        }),
+      ),
+    onSuccess: (result) => {
+      queryClient.setQueryData(["brief-draft", projectId], { draft: result.draft });
+      void queryClient.invalidateQueries({ queryKey: ["brief-chat", projectId] });
+    },
+  });
+}
+
+/** "Redraft with answers" for the brief (AI-502): once every required question is answered. */
+export function useRedraftBrief(projectId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () =>
+      unwrap(
+        await api.POST("/api/projects/{projectId}/brief/draft/redraft", {
+          params: { path: { projectId } },
+        }),
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["brief-draft", projectId] });
+      void queryClient.invalidateQueries({ queryKey: ["brief-chat", projectId] });
+    },
+  });
+}
+
 /** The brief chat (AI-421): the conversation, whether chat is on, and the latest draft. */
 export function useBriefChat(projectId: string) {
   const api = useApi();

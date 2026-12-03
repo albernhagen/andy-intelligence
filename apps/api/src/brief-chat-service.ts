@@ -72,6 +72,8 @@ export class BriefChatService {
 
     const hosts = briefChatHosts(stored, message);
     const current = project.briefDraft?.output ?? null;
+    // AI-502: answers given after this point missed the turn's prompt; the record carries them.
+    const since = this.now().toISOString();
     const result = await storedChatTurn({
       chat: this.chat,
       projectId,
@@ -81,13 +83,13 @@ export class BriefChatService {
       system: BRIEF_CHAT_SYSTEM,
       outputTool: PROPOSE_DRAFT_TOOL,
       hosts,
-      messages: briefChatMessages(stored, current, hosts, message),
+      messages: briefChatMessages(stored, current, hosts, message, project.briefDraft),
       limits: BRIEF_CHAT_LIMITS,
       now: this.now,
       onEvent,
       parse: (input, fetched) => draftFromChat(input, current, fetched),
       record: async (expectedRev, chat, draft) => {
-        const written = await this.brief.recordChatTurn(projectId, expectedRev, chat, draft);
+        const written = await this.brief.recordChatTurn(projectId, expectedRev, chat, draft, since);
         return { stored: written.stored, value: written.draft };
       },
       silentReply: "I updated the draft.",
