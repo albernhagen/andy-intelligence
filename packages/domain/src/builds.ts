@@ -46,7 +46,8 @@ export function branchFor(ticketKey: string, runId: string): string {
  * A run's tier and route (AI-238: M9.6): the ticket's tier from `tierFor` (`overrides.tier`
  * wins, else from size; fast without a size), then `resolveRoute` under the project's routing.
  * Pass the ticket with its epic's overrides (`withEpicOverrides`), so an epic's pin and tier
- * apply. With `DEFAULT_ROUTING`: Sonnet for fast and cheap, Opus for strong and frontier.
+ * apply. With `DEFAULT_ROUTING`: Fable, Opus, Sonnet, Haiku for frontier,
+ * strong, fast, cheap (`DEFAULT_TIER_MODELS`).
  */
 /** Under `DEFAULT_ROUTING`, which has a usable route for every tier. */
 export function buildRoute(

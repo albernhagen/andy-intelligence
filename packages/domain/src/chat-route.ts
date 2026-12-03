@@ -1,4 +1,11 @@
-import type { ModelCatalog, ModelPrice, Route, RunStep, TierKey } from "@andy/contracts";
+import {
+  DEFAULT_TIER_MODELS,
+  TierKey,
+  type ModelCatalog,
+  type ModelPrice,
+  type Route,
+  type RunStep,
+} from "@andy/contracts";
 import { aliasModel, catalogPrice, DEFAULT_MODEL_CATALOG } from "./model-catalog";
 import type { EffectiveRouting } from "./route-resolver";
 import { isClaudeModel } from "./routing-rules";
@@ -16,8 +23,9 @@ import type { PricedModel } from "./spend-estimate";
  *
  * Neither: chat is off. The model follows the step's tier in routing settings: the tier's first
  * Claude route names it (`opus`, `sonnet`, `haiku`, `fable` or a priced `claude-…` id, AI-471), so
- * the defaults give Opus 5.5 for frontier and strong (Andy 2026-12-01) and Sonnet 5.5 for fast and
- * cheap. A tier with no Claude route, or one naming an unpriced model, uses CHAT_MODEL_BY_TIER.
+ * the defaults give Fable 5.2 for frontier, Opus 5.5 for strong (Andy 2026-12-01), Sonnet 5.5 for
+ * fast and Haiku 5.5 for cheap (AI-508). A tier with no Claude route, or one naming an unpriced
+ * model, uses CHAT_MODEL_BY_TIER.
  */
 
 export const CHAT_STEPS = [
@@ -29,13 +37,18 @@ export const CHAT_STEPS = [
 ] as const satisfies readonly RunStep[];
 export type ChatStep = (typeof CHAT_STEPS)[number];
 
-/** Claude API model ids per tier, when the tier's routes name no priced Claude model. */
-export const CHAT_MODEL_BY_TIER: Record<TierKey, string> = {
-  frontier: "claude-opus-5-5",
-  strong: "claude-opus-5-5",
-  fast: "claude-sonnet-5-5",
-  cheap: "claude-sonnet-5-5",
-};
+/**
+ * Claude API model ids per tier, when the tier's routes name no priced Claude model: each tier's
+ * default Claude alias (`DEFAULT_TIER_MODELS`, AI-508) as the code catalog's id.
+ */
+export const CHAT_MODEL_BY_TIER: Readonly<Record<TierKey, string>> = Object.fromEntries(
+  TierKey.options.map((tier) => {
+    const alias = DEFAULT_TIER_MODELS.claude[tier];
+    const id = aliasModel(DEFAULT_MODEL_CATALOG, alias);
+    if (!id) throw new Error(`no catalog model for default alias ${alias}`);
+    return [tier, id];
+  }),
+) as Record<TierKey, string>;
 
 /** A catalog price in the spend gate's shape. */
 export function pricedModelOf(price: ModelPrice): PricedModel {
