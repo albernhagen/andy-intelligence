@@ -130,7 +130,7 @@ jobs:
           DRIFT_SUMMARY: ${{ inputs.drift_summary }}
           DRIFT_CHANGES: ${{ inputs.drift_changes }}
           PROFILE: ${{ inputs.scope_profile }}
-          GH_TOKEN: ${{ github.token }} # this step only (baseline check), never the agent's
+          GH_TOKEN: ${{ github.token }} # here for the baseline check; the action below gets it for its setup
         run: |
           mkdir -p .security-review
           cp "$PLATFORM/platform/procedures/threat-model.md" .security-review/procedure.md
