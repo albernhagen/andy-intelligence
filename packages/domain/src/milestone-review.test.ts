@@ -404,6 +404,60 @@ describe("milestone reviews (AI-483)", () => {
       expect(await review()).toMatchObject({ status: "failed", starts: 0 });
     });
 
+    it("GivenTheDispatchFails_ThenTheStartStaysCounted", async () => {
+      vi.spyOn(WorkflowExecutor.prototype, "start").mockRejectedValueOnce(new Error("GitHub down"));
+      await expect(service.requestMilestoneReview(project.id, milestoneId, OWNER)).rejects.toThrow(
+        /GitHub down/,
+      );
+      expect(await review()).toMatchObject({ status: "failed", starts: 1 });
+    });
+
+    it("GivenTheSpendCapRefuses_ThenTheStartIsGivenBack", async () => {
+      vi.spyOn(
+        service as unknown as { reserveSpend: () => Promise<number | null> },
+        "reserveSpend",
+      ).mockRejectedValueOnce(new Error("spend cap reached"));
+      await expect(service.requestMilestoneReview(project.id, milestoneId, OWNER)).rejects.toThrow(
+        /spend cap/,
+      );
+      expect(await review()).toMatchObject({ status: "failed", starts: 0 });
+    });
+
+    it("GivenASlowCallWhoseClaimWasRetaken_WhenItsTicketLands_ThenTheNewerDecisionStands", async () => {
+      await finish();
+      await land((await review())!.runId!, output());
+      const later = new MilestoneReviewService(
+        tracker,
+        store,
+        milestoneStore,
+        tickets,
+        runs,
+        () => new Date(NOW.getTime() + 10 * 60_000),
+      );
+      let retaken: Promise<unknown> | null = null;
+      const create = tickets.create.bind(tickets);
+      vi.spyOn(tickets, "create").mockImplementationOnce(async (...args) => {
+        // While this call's create is in flight, its claim goes stale and another call decides.
+        retaken = later.decide(
+          project.id,
+          milestoneId,
+          "security-1",
+          { decision: "dismiss", reason: "Fine." },
+          OWNER,
+        );
+        await retaken;
+        return create(...args);
+      });
+
+      await reviews.decide(project.id, milestoneId, "security-1", { decision: "ticket" }, OWNER);
+
+      expect(retaken).not.toBeNull();
+      expect((await review())!.decisions["security-1"]).toMatchObject({
+        state: "dismissed",
+        reason: "Fine.",
+      });
+    });
+
     it("GivenAPausedProject_WhenAReviewIsAsked_ThenRefused", async () => {
       await tracker.updateProject(project.id, { paused: true });
       await expect(service.requestMilestoneReview(project.id, milestoneId, OWNER)).rejects.toThrow(

@@ -402,6 +402,9 @@ export class MilestoneReviewService {
     }
     const { review: stored } = await this.updateReview(projectId, milestoneId, (review) => {
       if (!review) throw notFoundError(`milestone ${milestone.name} has no review`);
+      // Another call reclaimed this finding after our claim went stale: its decision stands (it
+      // reuses this ticket by its marker), so this call doesn't overwrite it.
+      if (review.decisions[finding]?.decidedAt !== at) return { review, write: false };
       return {
         review: {
           ...review,
@@ -428,9 +431,9 @@ export class MilestoneReviewService {
 
   /**
    * Read, change and write the review under its `updatedAt` guard, re-reading after a conflict.
-   * `change` returns the review to write (null: write nothing) and anything else to pass back.
+   * `change` returns the review to write (null or `write: false`: write nothing) and anything else.
    */
-  private async updateReview<T extends { review: MilestoneReview | null }>(
+  private async updateReview<T extends { review: MilestoneReview | null; write?: boolean }>(
     projectId: string,
     milestoneId: string,
     change: (review: MilestoneReview | null) => T,
@@ -438,7 +441,7 @@ export class MilestoneReviewService {
     for (let attempt = 1; ; attempt++) {
       const current = await this.store.get(projectId, milestoneId);
       const next = change(current);
-      if (!next.review) return next;
+      if (!next.review || next.write === false) return next;
       try {
         return { ...next, review: await this.put(next.review, current?.updatedAt ?? null) };
       } catch (err) {
