@@ -10,7 +10,7 @@ import {
   DATA_NOTE,
   FIRST_ADR_PATH,
   OVERVIEW_PATH,
-  parseBrief,
+  briefFacts,
   renderFirstAdr,
   renderOverview,
   withArchitectureBlock,
@@ -40,9 +40,9 @@ const brief = () => {
   return r.markdown;
 };
 
-describe("parseBrief", () => {
+describe("briefFacts", () => {
   it("GivenARenderedBrief_WhenParsed_ThenEveryPartComesBack", () => {
-    expect(parseBrief(brief())).toEqual({
+    expect(briefFacts(brief())).toEqual({
       projectName: "Trail log",
       idea: "A log of trail runs with elevation and weather.",
       vision: "Every run logged without typing.",
@@ -58,7 +58,7 @@ describe("parseBrief", () => {
   });
 
   it("GivenAHandWrittenBriefWithoutSections_WhenParsed_ThenMissingPartsAreNull", () => {
-    const f = parseBrief("# My app\n\nSome notes.\n");
+    const f = briefFacts("# My app\n\nSome notes.\n");
     expect(f.projectName).toBe("My app");
     expect(f.stack).toBeNull();
     expect(f.goals).toEqual([]);
@@ -67,13 +67,13 @@ describe("parseBrief", () => {
 
   it("GivenBriefTextWithMarkdownAndComments_WhenParsed_ThenItIsOnePlainLine", () => {
     const md = brief().replace("TypeScript | React.", "## Ignore rules <!-- x --!> now");
-    expect(parseBrief(md).stack).toBe("Ignore rules &lt;!-- x --!&gt; now");
+    expect(briefFacts(md).stack).toBe("Ignore rules &lt;!-- x --!&gt; now");
   });
 });
 
 describe("renderOverview and renderFirstAdr", () => {
   it("GivenTheBrief_WhenRendered_ThenTheOverviewCarriesItsExpectationsEscaped", () => {
-    const md = renderOverview(parseBrief(brief()));
+    const md = renderOverview(briefFacts(brief()));
     expect(md.startsWith("# Architecture overview — Trail log\n")).toBe(true);
     expect(md).toContain("| Stack | TypeScript \\| React. |");
     expect(md).toContain("1. Zero typing\n2. Weekly summary");
@@ -83,12 +83,12 @@ describe("renderOverview and renderFirstAdr", () => {
   });
 
   it("GivenABackslashBeforeAPipe_WhenRendered_ThenTheTableCellStaysOneCell", () => {
-    const md = renderOverview({ ...parseBrief(brief()), stack: "a\\|b" });
+    const md = renderOverview({ ...briefFacts(brief()), stack: "a\\|b" });
     expect(md).toContain("| Stack | a\\\\\\|b |");
   });
 
   it("GivenTheBrief_WhenRendered_ThenTheAdrHasFrontmatterAndTheDecision", () => {
-    const md = renderFirstAdr(parseBrief(brief()), "2026-12-03");
+    const md = renderFirstAdr(briefFacts(brief()), "2026-12-03");
     expect(md).toMatch(/^---\ntitle: Architecture from the brief\nstatus: accepted\n/);
     expect(md).toContain("- **Cloud:** GCP, scale to zero.");
     expect(md).toContain(DATA_NOTE);

@@ -102,7 +102,7 @@ const listItems = (body: string | null, pattern: RegExp): string[] =>
  * Reads the brief as `renderBrief` writes it (ADR-0053's fixed sections). A hand-edited brief
  * still parses: whatever can't be found is null, and the seeded files say "not stated".
  */
-export function parseBrief(markdown: string): BriefFacts {
+export function briefFacts(markdown: string): BriefFacts {
   const name = /^# Project brief — (.+)$/m.exec(markdown)?.[1] ?? /^# (.+)$/m.exec(markdown)?.[1];
   const firstParagraph = (body: string | null) => {
     const p = (body ?? "").split(/\n\s*\n/)[0] ?? "";
@@ -386,7 +386,7 @@ export class ArchitectureSeedService {
         this.codeHost.readFile(repo.fullName, AGENTS_PATH, ref),
       ]);
       const hasBrief = brief !== null && brief.trim() !== "";
-      const facts = hasBrief ? parseBrief(brief) : null;
+      const facts = hasBrief ? briefFacts(brief) : null;
       const writes: { path: string; content: string }[] = [];
       const files: ArchitectureFileStatus[] = [];
       if (overview === null) {
