@@ -151,7 +151,8 @@ echo "== Runbook §9 expectations"
 for name in pnpm.lint pnpm.typecheck pnpm.test pnpm.build; do
   code=$(sed -n "s/^$name=//p" "$OUT/report/report.txt" 2>/dev/null)
   if [ -n "$code" ] && [ "$code" != 0 ]; then
-    echo "-- $name exited $code; last 40 lines of its log:"
+    echo "-- $name exited $code; its FAIL lines, then the last 40 lines of its log:"
+    grep -E '(^| )FAIL ' "$OUT/report/$name.log" 2>/dev/null | head -n 20 || true
     tail -n 40 "$OUT/report/$name.log" 2>/dev/null || true
   fi
 done

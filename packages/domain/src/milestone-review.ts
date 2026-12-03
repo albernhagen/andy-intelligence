@@ -361,9 +361,7 @@ export class MilestoneReviewService {
         );
       }
       // A stale claim's call may have made the ticket before it died: reuse it, never duplicate.
-      const made = retried
-        ? (await this.tracker.listTickets(projectId)).find((t) => t.body.includes(marker))
-        : undefined;
+      const made = retried ? (await this.markedTickets(projectId, marker))[0] : undefined;
       ticket =
         made ??
         (await this.tickets.create(
@@ -430,12 +428,19 @@ export class MilestoneReviewService {
       }
     } else if (retried) {
       // A stale claim's earlier call may have landed its ticket after our lookup: keep only ours.
-      const others = (await this.tracker.listTickets(projectId)).filter(
-        (t) => t.id !== ticket.id && t.stage !== "cancelled" && t.body.includes(marker),
+      const others = (await this.markedTickets(projectId, marker)).filter(
+        (t) => t.id !== ticket.id,
       );
       for (const other of others) await this.cancelDuplicate(projectId, other, actor, finding);
     }
     return { review: stored, ticket };
+  }
+
+  /** Open tickets made from this finding (its marker in the body); cancelled duplicates don't count. */
+  private async markedTickets(projectId: string, marker: string): Promise<Ticket[]> {
+    return (await this.tracker.listTickets(projectId)).filter(
+      (t) => t.stage !== "cancelled" && t.body.includes(marker),
+    );
   }
 
   /** Best effort: a duplicate stays visible (and logged) rather than failing the decision. */

@@ -467,6 +467,41 @@ describe("milestone reviews (AI-483)", () => {
       expect((await tracker.getTicket(project.id, ticket!.id))!.stage).toBe("cancelled");
     });
 
+    it("GivenOnlyACancelledTicketCarriesTheMarker_WhenAStaleClaimIsRetried_ThenAFreshTicketIsMade", async () => {
+      await finish();
+      await land((await review())!.runId!, output());
+      const put = store.put.bind(store);
+      vi.spyOn(store, "put")
+        .mockImplementationOnce(put)
+        .mockRejectedValueOnce(new Error("store down"));
+      await expect(
+        reviews.decide(project.id, milestoneId, "security-1", { decision: "ticket" }, OWNER),
+      ).rejects.toThrow(/store down/);
+      const orphan = (await tracker.listTickets(project.id)).find((t) =>
+        t.body.includes("finding security-1)"),
+      )!;
+      await tickets.cancel(project.id, orphan.id, OWNER);
+      const later = new MilestoneReviewService(
+        tracker,
+        store,
+        milestoneStore,
+        tickets,
+        runs,
+        () => new Date(NOW.getTime() + 10 * 60_000),
+      );
+
+      const { ticket } = await later.decide(
+        project.id,
+        milestoneId,
+        "security-1",
+        { decision: "ticket" },
+        OWNER,
+      );
+
+      expect(ticket!.id).not.toBe(orphan.id);
+      expect(ticket!.stage).not.toBe("cancelled");
+    });
+
     it("GivenASlowCallRetakenByAnotherTicketDecision_ThenOnlyOneTicketStaysOpen", async () => {
       await finish();
       await land((await review())!.runId!, output());
