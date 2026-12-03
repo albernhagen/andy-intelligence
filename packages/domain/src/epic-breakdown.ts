@@ -26,7 +26,7 @@ import type { TicketService } from "./tickets";
  * Epic breakdowns (AI-383, ADR-0155): for one top-level epic in an approved milestone, a
  * plan-epic agent task (`platform/procedures/plan-epic.md`) drafts its child tickets, or the owner
  * submits them over MCP. The draft is stored as a proposal; no ticket exists until Andy approves
- * it. Approval creates the tickets under the epic in Ideas, in order, then turns their sibling
+ * it. Approval creates the tickets under the epic in Ideas (or Up next, AI-482), in order, then turns their sibling
  * indexes into `blockedBy` keys; nothing builds. A send-back records his note for the next draft.
  * Same lifecycle as a project plan (`project-plan.ts`): one waits at a time, approval resumes.
  *
@@ -56,7 +56,7 @@ export class EpicBreakdownService {
   constructor(
     private readonly tracker: WorkTracker,
     private readonly store: EpicBreakdownStore,
-    private readonly tickets: Pick<TicketService, "create">,
+    private readonly tickets: Pick<TicketService, "create" | "setUpNext">,
     private readonly milestones: Pick<MilestoneService, "list">,
     private readonly now: () => Date,
   ) {}
@@ -216,6 +216,7 @@ export class EpicBreakdownService {
         ticketIds: [],
         questionIds: [...asked.map((q) => q.id), ...carried.map((c) => c.stored.id)],
         approvalLeaseUntil: null,
+        toUpNext: false,
         updatedAt: at,
       },
       current,
@@ -231,14 +232,15 @@ export class EpicBreakdownService {
   }
 
   /**
-   * Approves (the tickets, in order, under the epic in Ideas) or sends back with a note (nothing
+   * Approves (the tickets, in order, under the epic in Ideas, or in Up next with `upNext`) or sends back with a note (nothing
    * created). Approval is resumable: the breakdown is `approving` while tickets are created and
    * records each as it lands, so approving again after a failure carries on from the next one.
    */
   async decide(
     projectId: string,
     epicRef: string,
-    input: EpicBreakdownDecision,
+    // `upNext` may be left out: Ideas, as before AI-482.
+    input: EpicBreakdownDecision | { decision: "approved"; upNext?: boolean },
     actor: EventActor,
   ): Promise<{ breakdown: EpicBreakdown; tickets: Ticket[] }> {
     requireCan(actor, "decide_plan", projectId);
@@ -294,12 +296,17 @@ export class EpicBreakdownService {
     // is created. The lease keeps a second caller out until this one finishes or dies.
     let current = await this.write(
       resuming
-        ? { ...stored, approvalLeaseUntil: this.leaseUntil() }
+        ? {
+            ...stored,
+            toUpNext: stored.toUpNext || decision.upNext,
+            approvalLeaseUntil: this.leaseUntil(),
+          }
         : {
             ...stored,
             status: "approving",
             decidedBy: actor,
             decidedAt: at,
+            toUpNext: decision.upNext,
             approvalLeaseUntil: this.leaseUntil(),
           },
       stored,
@@ -309,6 +316,7 @@ export class EpicBreakdownService {
         current = next;
       });
       await linkSiblingBlockers(this.tracker, current.proposal.tickets, made, new Set(), actor);
+      if (current.toUpNext) await this.sendToUpNext(made, current.decidedBy ?? actor);
       const done = await this.write(
         { ...current, status: "approved", approvalLeaseUntil: null },
         current,
@@ -318,6 +326,7 @@ export class EpicBreakdownService {
         projectId: epic.projectId,
         epic: epic.key,
         tickets: made.length,
+        upNext: done.toUpNext,
       });
       return { breakdown: done, tickets: made };
     } catch (err) {
@@ -389,6 +398,18 @@ export class EpicBreakdownService {
       recorded(current);
     }
     return made;
+  }
+
+  /**
+   * AI-482: each created ticket still in Ideas goes to the end of Up next, in draft order, so
+   * auto-refine takes them in order. Before the approval is recorded, so a failure resumes here.
+   */
+  private async sendToUpNext(made: readonly Ticket[], actor: EventActor): Promise<void> {
+    for (const t of made) {
+      const now = await this.tracker.getTicket(t.projectId, t.id);
+      if (!now || now.stage !== "backlog" || now.upNextRank !== null) continue;
+      await this.tickets.setUpNext(t.projectId, t.id, { upNext: true }, actor);
+    }
   }
 
   private leaseUntil(): string {

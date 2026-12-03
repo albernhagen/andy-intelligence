@@ -63,12 +63,27 @@ export function registerEpicBreakdownTools(
     "approve_epic_breakdown",
     {
       description:
-        "Owner only. Approves the epic's waiting breakdown: creates its drafted tickets under the epic in Ideas, in order, with type, size, acceptance criteria, touches and blockers set to the created keys. Starts no build; the draft's open questions are withdrawn (their recommendations stand). Approving again after a failure resumes without duplicates.",
-      inputSchema: { ticket: EpicKey },
+        "Owner only. Approves the epic's waiting breakdown: creates its drafted tickets under the epic in Ideas (or, with upNext true, in Up next, in draft order, so auto-refine starts on them), in order, with type, size, acceptance criteria, touches and blockers set to the created keys. Starts no build; the draft's open questions are withdrawn (their recommendations stand). Approving again after a failure resumes without duplicates.",
+      inputSchema: {
+        ticket: EpicKey,
+        upNext: z
+          .boolean()
+          .optional()
+          .describe(
+            "true: create the tickets in Up next instead of Ideas, so auto-refine starts on them (AI-482). Default false.",
+          ),
+      },
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    ({ ticket }) =>
-      run(() => breakdowns.decide(projectOf(ticket), ticket, { decision: "approved" }, deps.actor)),
+    ({ ticket, upNext }) =>
+      run(() =>
+        breakdowns.decide(
+          projectOf(ticket),
+          ticket,
+          { decision: "approved", upNext: upNext ?? false },
+          deps.actor,
+        ),
+      ),
   );
 
   server.registerTool(

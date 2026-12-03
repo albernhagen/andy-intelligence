@@ -24,7 +24,7 @@ import {
 import { ticketCost } from "./cost";
 import { ProjectTickets } from "./ticket-snapshots";
 import { isInFlight } from "./dispatch-caps";
-import { MilestoneHolds, type MilestoneReader } from "./milestone-holds";
+import { MilestoneHolds, milestoneOrderOf, type MilestoneReader } from "./milestone-holds";
 import {
   idleText,
   nextUp,
@@ -711,7 +711,11 @@ export class DigestReader {
     tickets: readonly Ticket[],
     active: readonly Run[],
   ): Promise<DigestData["handover"] | undefined> {
-    const holds = new MilestoneHolds(this.milestones, project.id);
+    const holds = new MilestoneHolds(
+      this.milestones,
+      project.id,
+      milestoneOrderOf(project, this.tracker),
+    );
     const ready = tickets.filter((t) => t.stage === "ready" && t.type !== "epic" && !t.archived);
     let facts: DispatchFacts;
     let reasons: (readonly [string, string | null])[];
