@@ -1,6 +1,6 @@
 ---
 title: The App opens the baseline PR; workflows, agent settings and GitHub settings stay Andy's
-status: accepted (Andy, 2026-11-22: no `workflows` permission for the App)
+status: accepted (Andy, 2026-11-22: no `workflows` permission for the App); amended by 0192 (update PRs overwrite differing managed files)
 date: 2026-11-22
 ---
 

@@ -38,6 +38,7 @@ import type {
   TicketCosts,
 } from "@andy/domain";
 import type { SetupChecklistReader } from "../setup";
+import type { BaselineDriftService } from "../github/baseline-drift";
 import type { BriefChatService } from "../brief-chat-service";
 import type { PlanChatService } from "../plan-chat-service";
 import type { IdeateChatService } from "../ideate-chat-service";
@@ -118,6 +119,8 @@ export interface ToolDeps {
   setup?: SetupChecklistReader;
   /** A project's onboarding steps (AI-381), in `project_setup`; unit tests may not pass it. */
   onboarding?: OnboardingReader;
+  /** Baseline version and drift per repo, and the update PR (AI-496); unit tests may not pass it. */
+  baselineDrift?: BaselineDriftService;
   /** Spend caps settings (AI-249); the app always passes it, unit tests may not. */
   spend?: SpendSettingsService;
   /** The global spend caps (AI-276); the app always passes it, unit tests may not. */

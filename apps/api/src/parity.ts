@@ -260,6 +260,11 @@ export const PARITY: readonly ParityEntry[] = [
     note: "`project_setup` returns the steps as `onboarding` and marks with `mark`.",
   },
   {
+    action: "Baseline version and drift per repo; open the App's update PR (AI-496)",
+    routes: [`GET ${P}/baseline`, `POST ${P}/baseline/update`],
+    tools: ["baseline_status", "open_baseline_update"],
+  },
+  {
     action: "Create a project",
     routes: ["POST /api/projects"],
     tools: ["create_project"],
