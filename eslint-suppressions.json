@@ -675,11 +675,6 @@
       "count": 1
     }
   },
-  "apps/web/src/lib/milestone-interview-queries.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
   "apps/web/src/lib/queries.ts": {
     "max-lines": {
       "count": 1
@@ -721,11 +716,6 @@
   },
   "apps/web/src/main.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
-  "apps/web/src/milestone-interview.test.tsx": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -788,12 +778,6 @@
   "apps/web/src/pages/InboxPage.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
-    },
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 4
-    },
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 9
     }
   },
   "apps/web/src/pages/MilestonePage.tsx": {
