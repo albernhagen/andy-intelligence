@@ -55,6 +55,8 @@ export class ProjectPlanService {
       MilestoneService,
       "list" | "create" | "setEpicMilestone"
     > | null = null,
+    /** AI-494: told once a plan is approved (the architecture PR); must not throw or wait. */
+    private readonly onApproved: (projectId: string, actor: EventActor) => void = () => {},
   ) {}
 
   async get(projectId: string): Promise<ProjectPlan | null> {
@@ -285,6 +287,7 @@ export class ProjectPlanService {
     const done: ProjectPlan = { ...current, status: "approved" };
     await this.tracker.updateProject(projectId, { projectPlan: done });
     log("project plan approved", { projectId, epics: done.epicIds.length });
+    this.onApproved(projectId, actor);
     return { plan: done, epics };
   }
 

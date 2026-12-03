@@ -9,6 +9,7 @@ import { ClearQuotaIdle } from "@/components/ClearQuotaIdle";
 import { ConfigHistory } from "@/components/ConfigHistory";
 import { DispatchControls } from "@/components/DispatchControls";
 import { ProjectPlanPanel } from "@/components/ProjectPlan";
+import { ArchitectureSeed } from "@/components/ArchitectureSeed";
 import { EmailNotificationsControl } from "@/components/EmailControls";
 import { SetupChecklist } from "@/components/SetupChecklist";
 import { SpendCaps } from "@/components/spend/SpendCaps";
@@ -161,6 +162,7 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
           )}
           <ProjectPlanPanel projectId={project.id} />
           <SetupChecklist projectId={project.id} />
+          <ArchitectureSeed projectId={project.id} />
         </section>
       );
     case "logo":

@@ -1125,3 +1125,33 @@ export function useRemoveProjectLogo(projectId: string) {
     unwrap(await api.DELETE("/api/projects/{projectId}/logo", { params: { path: { projectId } } })),
   );
 }
+
+/** The architecture foundation's state (AI-494): overview, first ADR, AGENTS.md block. */
+export function useArchitectureStatus(projectId: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["architecture", projectId],
+    staleTime: 60_000,
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/projects/{projectId}/architecture", {
+          params: { path: { projectId } },
+        }),
+      ),
+  });
+}
+
+/** Opens the architecture PR with what is missing (AI-494); owner only. */
+export function useSeedArchitecture(projectId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () =>
+      unwrap(
+        await api.POST("/api/projects/{projectId}/architecture", {
+          params: { path: { projectId } },
+        }),
+      ),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["architecture", projectId] }),
+  });
+}

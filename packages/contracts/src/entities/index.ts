@@ -1055,6 +1055,14 @@ export const PullRequest = z.object({
 });
 export type PullRequest = z.infer<typeof PullRequest>;
 
+/** Where a file proposal's extra files may go (AI-412, AI-494). */
+const EXTRA_FILE_PATHS: readonly RegExp[] = [
+  /^docs\/product\/[A-Za-z0-9_-]+\.md$/,
+  /^docs\/architecture\/overview\.md$/,
+  /^docs\/architecture\/adr\/\d{4}-[a-z0-9-]+\.md$/,
+  /^AGENTS\.md$/,
+];
+
 /**
  * One file proposed as a pull request (AI-107): committed on a new branch cut from the default
  * branch, then opened into it. `content` is untrusted text; nothing reads it as instructions.
@@ -1092,9 +1100,12 @@ export const FileProposal = z.object({
           .max(200)
           .refine((p) => p.split("/").every((seg) => seg !== "." && seg !== ".."))
           .refine((p) => !/^\.(github|claude)(\/|$)/i.test(p))
-          // Only product docs (AI-412: the research summary); nothing that steers CI or review.
-          .refine((p) => /^docs\/product\/[A-Za-z0-9_-]+\.md$/.test(p), {
-            message: "an extra file must be docs/product/<name>.md",
+          // Product docs (AI-412: the research summary) and the architecture foundation
+          // (AI-494: the overview, an ADR, AGENTS.md, whose block is fixed text); nothing that
+          // steers CI.
+          .refine((p) => EXTRA_FILE_PATHS.some((re) => re.test(p)), {
+            message:
+              "an extra file must be docs/product/<name>.md, docs/architecture/overview.md, docs/architecture/adr/NNNN-<slug>.md or AGENTS.md",
           }),
         content: z.string().max(100_000),
       }),

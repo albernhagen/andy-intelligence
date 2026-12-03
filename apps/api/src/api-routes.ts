@@ -3,6 +3,7 @@
 // `registries.test.ts`. One line per module, sorted by module
 // path (AI-145): a module exports `apiRoutes: RouteModule` and gets one line here. Order is not
 // significant: `routes.test.ts` proves no two routes can match the same request.
+export { apiRoutes as architecture } from "./architecture-seed";
 export { apiRoutes as board } from "./board";
 export { apiRoutes as brief } from "./brief";
 export { apiRoutes as configChanges } from "./config-changes";

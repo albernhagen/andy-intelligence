@@ -132,3 +132,29 @@ describe("assertSettingSubpath", () => {
     },
   );
 });
+
+describe("FileProposal extra files (AI-412, AI-494)", () => {
+  const withExtra = (path: string) => ({ ...ok, extraFiles: [{ path, content: "x" }] });
+
+  it.each([
+    "docs/product/research.md",
+    "docs/architecture/overview.md",
+    "docs/architecture/adr/0001-architecture-from-the-brief.md",
+    "AGENTS.md",
+  ])("GivenTheExtraPath%s_WhenParsed_ThenAccepted", (path) => {
+    expect(FileProposal.safeParse(withExtra(path)).success).toBe(true);
+  });
+
+  it.each([
+    "CLAUDE.md",
+    "docs/AGENTS.md",
+    ".github/AGENTS.md",
+    "docs/architecture/other.md",
+    "docs/architecture/adr/1-x.md",
+    "docs/architecture/adr/0001-X.md",
+    "package.json",
+    "lefthook.yml",
+  ])("GivenTheExtraPath%s_WhenParsed_ThenRefused", (path) => {
+    expect(FileProposal.safeParse(withExtra(path)).success).toBe(false);
+  });
+});

@@ -26,6 +26,7 @@ import {
   CLAUDE_SUB_THRESHOLDS,
   QuotaClearer,
   lowestThresholds,
+  ArchitectureSeedService,
   BriefService,
   IdeateService,
   ProjectPlanService,
@@ -642,13 +643,21 @@ export function createServices(raw: AppDeps): Services {
   const milestoneService = deps.milestones
     ? new MilestoneService(deps.tracker, deps.milestones, deps.configChanges ?? null, now)
     : null;
+  // AI-494: the architecture foundation PR, rendered from the merged brief.
+  const architecture = new ArchitectureSeedService(
+    deps.tracker,
+    connection ? new ConnectedCodeHost(connection) : null,
+    now,
+  );
   // ADR-0149: approving a plan also creates its milestones, approved, each with its case.
+  // AI-494: and opens the architecture PR, without waiting for it.
   const plans = new ProjectPlanService(
     deps.tracker,
     service,
     now,
     email ? (id, plan) => email.planNeedsYou(id, plan.proposal.milestones.length) : undefined,
     milestoneService,
+    (id, actor) => architecture.afterPlanApproved(id, actor),
   );
   // AI-432: the plan chat, through the chat gateway; off (it says why) without one.
   const planChat = new PlanChatService(deps.tracker, plans, brief, chat, now);
@@ -777,6 +786,7 @@ export function createServices(raw: AppDeps): Services {
     quota,
     brief,
     briefChat,
+    architecture,
     ideate,
     plans,
     planChat,

@@ -7,6 +7,7 @@ import {
   type EmailNotifications,
   type ProjectService,
   type QuotaClearer,
+  type ArchitectureSeedService,
   type BriefService,
   type IdeateService,
   type ProjectPlanService,
@@ -83,6 +84,8 @@ export interface ToolDeps {
   brief?: BriefService;
   /** The brief chat (AI-421); the app always passes it, unit tests may not. */
   briefChat?: BriefChatService;
+  /** The architecture foundation PR (AI-494); the app always passes it, unit tests may not. */
+  architecture?: ArchitectureSeedService;
   /** Ideation (AI-114); the app always passes it, unit tests may not. */
   ideate?: IdeateService;
   /** Project plans (AI-108); the app always passes it, unit tests may not. */

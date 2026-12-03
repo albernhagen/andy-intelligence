@@ -21,7 +21,7 @@ infra/                            # Terraform per deploy kind (`cloud-run`: Clou
 ```
 **Required CI checks** on `main`: tests, lint, typecheck, protected-path check, secret scan, security scans and security-review agent (§9.1), "PR references a ticket" (ticket key in branch name or PR body, verified against the control-plane API).
 
-Onboarding a project = optional discovery in Andy's session (`/discover`, ADR-0145) → UI/MCP "Add project" → each repo gets a baseline PR from the App (ADR-0142; runbook `onboard-a-repo.md`) → onboarding interview → brief PR (ADR-0053) → Andy approves Terraform PR.
+Onboarding a project = optional discovery in Andy's session (`/discover`, ADR-0145) → UI/MCP "Add project" → each repo gets a baseline PR from the App (ADR-0142; runbook `onboard-a-repo.md`) → onboarding interview → brief PR (ADR-0053) → plan approved → architecture foundation PR (`overview.md`, ADR-0001, the `AGENTS.md` Architecture block; AI-494) → Andy approves Terraform PR.
 
 ### 8.1 Project baseline (ADR-0031)
 
@@ -56,6 +56,7 @@ Build runs (plan approval, sandbox, publish limits) and read caps (AI-222): [`ba
 | PR release-note block (the note only, AI-417) | 0121 | `release-note.yml` → `platform/actions/release-note-check` | A | not yet carried; required here only (`github/source-only.json`, AI-350) |
 | PR template (docs + security checklist) | 0022, 0025 | `template/.github/pull_request_template.md` | M | carried (M1.16) |
 | Agent rules; docs ship with the change; token use (read slices, one PR per session, no timed re-checks) | 0022 | `template/AGENTS.md.template` | S | carried (M1.16; token use AI-470: new projects only, a seed is never rewritten) |
+| Architecture foundation: overview, ADR-0001 and the `AGENTS.md` Architecture block (layering, testing, ADR rules; fixed text, no brief text), rendered from the merged brief; only what is missing; 5 PRs/hour | 0053, 0124 | `packages/domain/src/architecture-seed.ts` | — (an App PR: on plan approval, or Project settings → Setup / MCP `seed_architecture`) | built (AI-494); existing projects (MEDI) open it from Setup |
 | Threat model seed | 0025 | `template/docs/security/threat-model.md` | S | carried (M1.16) |
 | Design file seed; UI tickets follow it (agent rule, build prompt) | 0045, 0132 | `template/design.md` | S | carried (AI-128) |
 | Dispatch, sync, night and local-runner caps (2 runners, claim/10 s, lookup caps), pause, warn cap | 0079, 0083, 0094, 0049, 0100 | `dispatch-caps.ts`, `night-budget.ts`, `sync-runs.ts`, `runners.ts`, `local-claims.ts` | — | control plane |
