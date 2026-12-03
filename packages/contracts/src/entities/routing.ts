@@ -81,6 +81,8 @@ export const LATER_STEP_TIERS = {
   fix: "by_size",
   // AI-436: a ticket's refine chat.
   "refine-chat": "strong",
+  // AI-483: the milestone-end review weighs the whole milestone.
+  "milestone-review": "strong",
 } as const;
 
 const StepTiers = z.preprocess(

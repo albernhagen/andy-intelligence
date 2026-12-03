@@ -3,7 +3,8 @@
 // nothing across ~400 commits. This makes it prove what it examined, from the agent's own tool
 // calls rather than its claims, and fail the run when it is shallow.
 //
-//   scope  --out <scope.json>             Required scope: security area files, open risks, entry
+//   scope  --out <scope.json> [--profile platform|managed]
+//                                         Required scope: security area files, open risks, entry
 //                                         points, security-relevant files changed since the last
 //                                         merged "Security: system review" commit. Also prints
 //                                         it as a Markdown list for the agent (stdout).
@@ -35,6 +36,8 @@ export const REPORT = "docs/security/review-coverage.md";
 export const FLOORS = { areas: 1, openRisks: 1, entryPoints: 1, changed: 0.8 };
 /** Changed files one run must cover; the rest (least churn first) are listed, not required. */
 export const MAX_CHANGED = 120;
+/** Entry points one run must cover (AI-491: a large managed repo); the rest are listed. */
+export const MAX_ENTRY_POINTS = 150;
 /** A Read with a smaller `limit` (lines) doesn't count: one line proves nothing. */
 export const MIN_READ_LINES = 50;
 
@@ -46,20 +49,46 @@ const LABELS = {
 };
 
 const TEST_FILE = /(\.test\.|\.spec\.|testlib|__tests__|\/testing\/|\/fakes\/)/;
-// Server code, CI and infra: where trust boundaries, credentials and entry points live.
-const CHANGED = [
-  /^apps\/(api|local-runner)\/src\/.+\.(ts|mjs|js)$/,
-  /^packages\/(github|store)\/src\/.+\.ts$/,
-  /^infra\/.+\.tf$/,
-  /^\.github\/workflows\/.+\.ya?ml$/,
-  /^platform\/actions\/.+\.(ya?ml|mjs|sh)$/,
-  /(^|\/)Dockerfile[^/]*$/,
-];
-const SERVER_SRC = /^apps\/(api|local-runner)\/src\/.+\.ts$/;
+const WORKFLOW = /^\.github\/workflows\/.+\.ya?ml$/;
 const ROUTE = /\.(get|post|put|patch|delete|all|route)\(\s*["'`]\//;
-const AUTH_FILE = /\/(auth|oauth|token)\.ts$/;
 const IAM_TF =
   /google_[a-z_]*iam_|service_account|workload_identity|ingress|invoker|secret_manager/;
+const SOURCE = /\.(ts|tsx|js|jsx|mjs|cjs|go|py|cs|java|rb|php|rs)$/;
+// Vendored, built or generated code: nobody reviews it by hand.
+const GENERATED_DIR =
+  /(^|\/)(node_modules|vendor|third_party|dist|build|out|coverage|generated|__generated__)\//;
+const GENERATED_FILE = /\.(gen|generated|min)\.[a-z]+$/;
+const generated = (f) => GENERATED_DIR.test(f) || GENERATED_FILE.test(f);
+
+/**
+ * Which files count, per repo layout. `platform`: this repo (server code, CI, infra: where trust
+ * boundaries, credentials and entry points live). `managed`: any managed repo (AI-491), whose
+ * layout we don't know: every source file, Terraform, workflows and Dockerfiles.
+ */
+export const PROFILES = {
+  platform: {
+    changed: [
+      /^apps\/(api|local-runner)\/src\/.+\.(ts|mjs|js)$/,
+      /^packages\/(github|store)\/src\/.+\.ts$/,
+      /^infra\/.+\.tf$/,
+      WORKFLOW,
+      /^platform\/actions\/.+\.(ya?ml|mjs|sh)$/,
+      /(^|\/)Dockerfile[^/]*$/,
+    ],
+    terraform: /^infra\/.+\.tf$/,
+    server: /^apps\/(api|local-runner)\/src\/.+\.ts$/,
+    authFile: /\/(auth|oauth|token)\.ts$/,
+    routeFile: null,
+  },
+  managed: {
+    changed: [SOURCE, /\.tf$/, WORKFLOW, /(^|\/)Dockerfile[^/]*$/],
+    terraform: /\.tf$/,
+    server: SOURCE,
+    authFile: /(^|\/)(auth|oauth|token|middleware)\.[a-z]+$/,
+    // Next.js-style route handlers and API pages.
+    routeFile: /(^|\/)(app\/(.+\/)?route|pages\/api\/.+)\.[a-z]+$/,
+  },
+};
 
 const git = (args, cwd) => execFileSync("git", args, { cwd, encoding: "utf8" });
 const lines = (s) => s.split("\n").filter(Boolean);
@@ -68,9 +97,11 @@ const sorted = (xs) => [...new Set(xs)].sort();
 /**
  * Pure: the required scope from the tracked files, a file reader and the changed paths.
  * `changed` is ordered most churn first; past MAX_CHANGED the rest go to `overflow`.
- * @param {{ files: string[], read: (path: string) => string, changed: string[], base: string | null }} input
+ * @param {{ files: string[], read: (path: string) => string, changed: string[], base: string | null, profile?: keyof typeof PROFILES }} input
  */
-export function buildScope({ files, read, changed, base }) {
+export function buildScope({ files, read, changed, base, profile = "platform" }) {
+  const p = PROFILES[profile];
+  if (!p) throw new Error(`unknown profile ${profile} (${Object.keys(PROFILES).join(", ")})`);
   const areas = files.filter((f) => /^docs\/security\/[^/]+\.md$/.test(f) && f !== REPORT);
   const openRisks = files.filter(
     (f) =>
@@ -79,21 +110,31 @@ export function buildScope({ files, read, changed, base }) {
       statusOf(read(f)) !== "closed",
   );
   const entryPoints = files.filter((f) => {
-    if (TEST_FILE.test(f)) return false;
-    if (/^\.github\/workflows\/.+\.ya?ml$/.test(f)) return true;
-    if (/^infra\/.+\.tf$/.test(f)) return IAM_TF.test(read(f));
-    if (SERVER_SRC.test(f)) return AUTH_FILE.test(f) || ROUTE.test(read(f));
+    if (TEST_FILE.test(f) || (profile === "managed" && generated(f))) return false;
+    if (WORKFLOW.test(f)) return true;
+    if (p.terraform.test(f)) return IAM_TF.test(read(f));
+    if (p.server.test(f)) {
+      return p.authFile.test(f) || p.routeFile?.test(f) === true || ROUTE.test(read(f));
+    }
     return false;
   });
   const tracked = new Set(files);
   const changedFiles = [...new Set(changed)].filter(
-    (f) => tracked.has(f) && !TEST_FILE.test(f) && CHANGED.some((re) => re.test(f)),
+    (f) =>
+      tracked.has(f) &&
+      !TEST_FILE.test(f) &&
+      !(profile === "managed" && generated(f)) &&
+      p.changed.some((re) => re.test(f)),
   );
+  // Past the cap, workflows and IAM Terraform first, then auth files, then routes.
+  const rank = (f) => (WORKFLOW.test(f) ? 0 : p.terraform.test(f) ? 1 : p.authFile.test(f) ? 2 : 3);
+  const ranked = sorted(entryPoints).sort((a, b) => rank(a) - rank(b));
   return {
     base,
     areas: sorted(areas),
     openRisks: sorted(openRisks),
-    entryPoints: sorted(entryPoints),
+    entryPoints: sorted(ranked.slice(0, MAX_ENTRY_POINTS)),
+    entryOverflow: sorted(ranked.slice(MAX_ENTRY_POINTS)),
     changed: sorted(changedFiles.slice(0, MAX_CHANGED)),
     overflow: sorted(changedFiles.slice(MAX_CHANGED)),
   };
@@ -124,6 +165,15 @@ export function renderScope(scope) {
       "",
     );
     for (const f of overflow) out.push(`- ${f}`);
+  }
+  const entryOverflow = scope.entryOverflow ?? [];
+  if (entryOverflow.length > 0) {
+    out.push(
+      "",
+      `## Also entry points, over the ${MAX_ENTRY_POINTS}-file cap (${entryOverflow.length}): read if turns allow`,
+      "",
+    );
+    for (const f of entryOverflow) out.push(`- ${f}`);
   }
   return out.join("\n") + "\n";
 }
@@ -218,6 +268,11 @@ export function renderReport({ cov, scope, date, runUrl, totalReads, end }) {
           `- Changed files over the ${MAX_CHANGED}-file cap (least churn, not required): ${scope.overflow.length}`,
         ]
       : []),
+    ...((scope.entryOverflow ?? []).length > 0
+      ? [
+          `- Entry points over the ${MAX_ENTRY_POINTS}-file cap (routes last, not required): ${scope.entryOverflow.length}`,
+        ]
+      : []),
     ...(runUrl ? [`- Run: ${runUrl}`] : []),
     "",
     "| Scope | Required | Read | Coverage | Floor |",
@@ -293,6 +348,7 @@ function main(argv) {
       read: (f) => readFileSync(f, "utf8"),
       changed: byChurn(git(numstat(range), cwd)),
       base,
+      profile: arg(argv, "--profile") ?? "platform",
     });
     writeFileSync(arg(argv, "--out") ?? "scope.json", JSON.stringify(scope, null, 2));
     process.stdout.write(renderScope(scope));

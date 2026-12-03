@@ -7,6 +7,7 @@ Each milestone has its own page and URL, `/p/<project>/m/<milestone id>` (milest
 - open **Breakdown**, the epic panel's breakdown box with its **Draft tickets** button (AI-383, AI-438);
 - add a **New epic**, created already in this milestone;
 - run its **Interview with Claude** while it is approved and not done (below);
+- once it is done, read and decide its **Milestone review** (AI-483, [milestone-review.md](milestone-review.md));
 - see what waits on him here: questions, flagged tickets, PRs waiting for his merge and drafted tickets, each linking to its ticket.
 
 An unknown id, or another project's, shows "Page not found."

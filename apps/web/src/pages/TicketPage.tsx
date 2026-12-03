@@ -32,6 +32,7 @@ import { WorkerControl } from "@/components/WorkerControls";
 import { EXECUTOR_LABELS, ExecutorControl } from "@/components/ExecutorControls";
 import { useInFlight } from "@/components/InFlightPanel";
 import { TicketMilestone } from "@/components/MilestoneControls";
+import { useOpenReviews } from "@/components/MilestoneReview";
 import { NeedsYouWhy } from "@/components/NeedsYouWhy";
 import { MoveControls } from "@/components/MoveControls";
 import { QuestionCard } from "@/components/QuestionCard";
@@ -263,6 +264,8 @@ function StatusLine({ ticket }: { ticket: Ticket }) {
   const executor = useExecutor(path).data?.next;
   const inFlight = useInFlight(ticket.projectId).data;
   const project = useProjects().data?.find((p) => p.id === ticket.projectId);
+  // AI-483: a finished milestone's review not marked done holds later ones too.
+  const openReviews = useOpenReviews(ticket.projectId, project?.milestonesInOrder ?? false).data;
   const { text, tone } = ticketStatusLine(
     ticket,
     {
@@ -276,8 +279,14 @@ function StatusLine({ ticket }: { ticket: Ticket }) {
       // Dispatch's own rule (AI-306), once both lists are in; the API holds the same tickets.
       milestoneHold:
         // AI-482: the project too, so milestones in order never shows a hold too few.
-        loadedTickets && milestones && project
-          ? listedMilestoneHold(ticket, loadedTickets, milestones, project.milestonesInOrder)
+        loadedTickets && milestones && project && (!project.milestonesInOrder || openReviews)
+          ? listedMilestoneHold(
+              ticket,
+              loadedTickets,
+              milestones,
+              project.milestonesInOrder,
+              openReviews ?? [],
+            )
           : null,
     },
     new Date(),

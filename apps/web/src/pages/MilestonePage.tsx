@@ -9,6 +9,7 @@ import { EpicBreakdownPanel, useWaitingBreakdowns } from "@/components/EpicBreak
 import { MilestoneCaseView } from "@/components/MilestoneCase";
 import { MILESTONE_STATUS } from "@/components/MilestoneControls";
 import { MilestoneInterview } from "@/components/MilestoneInterview";
+import { MilestoneReviewSection } from "@/components/MilestoneReview";
 import { INTERVIEW_ANCHOR, MilestoneNextStep } from "@/components/MilestoneNextStep";
 import { NotFound } from "@/components/NotFound";
 import { PageHeader } from "@/components/PageHeader";
@@ -50,7 +51,8 @@ import { cn } from "@/lib/utils";
  * included and child epics nested, reordered and moved to another milestone as the roadmap's
  * writes do; Breakdown per epic (AI-383, AI-438); New epic, created straight into it; and what waits
  * on Andy inside it; and, while it is approved and not done, its interview with Claude (AI-434),
- * whose accepted proposal becomes its epics and its spec (AI-452); a next step leads into it (AI-453).
+ * whose accepted proposal becomes its epics and its spec (AI-452); a next step leads into it (AI-453);
+ * and, once done, its end review (AI-483).
  * Read from the roadmap's query, so the roadmap and this page share one cache.
  * An unknown id, or another project's, shows the not-found page.
  */
@@ -123,6 +125,9 @@ export function MilestonePage() {
         </section>
       )}
       <NeedsYouHere projectId={projectId} milestone={m} />
+      {m.status === "approved" && (
+        <MilestoneReviewSection projectId={r.projectId} milestoneId={m.id} done={m.done} />
+      )}
       {m.status === "approved" && !m.done && (
         <section aria-labelledby={INTERVIEW_ANCHOR} className="scroll-mt-16 space-y-2">
           <h3 id={INTERVIEW_ANCHOR} className="text-sm font-medium">

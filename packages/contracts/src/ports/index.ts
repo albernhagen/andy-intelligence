@@ -513,6 +513,7 @@ export const NewRun = Run.pick({
   deploymentId: true,
   verifyTicketIds: true,
   fetchHosts: true,
+  milestoneId: true,
 });
 export type NewRun = z.input<typeof NewRun>;
 

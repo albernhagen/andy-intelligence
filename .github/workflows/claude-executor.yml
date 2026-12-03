@@ -187,6 +187,7 @@ jobs:
           # build, sync and fix are the editing ones. Any other step is refused before the agent job.
           # summarize (AI-323) is read-only with no tools at all: its input is in the prompt.
           # plan-epic (AI-383) is read-only: it drafts an epic's tickets as a proposal.
+          # milestone-review (AI-483) is read-only: it returns a finished milestone's findings.
           # verify (AI-188, ADR-0159) is read-only too, plus WebFetch of the deployed host alone:
           # the host and commit were checked above; no Bash, so it can't write or reach elsewhere.
           no_tools=false
@@ -196,7 +197,7 @@ jobs:
           fetch_allow=""
           fetch_deny=""
           case "$step" in
-            refine | plan | review | plan-project | ideate | plan-epic) read_only=true ;;
+            refine | plan | review | plan-project | ideate | plan-epic | milestone-review) read_only=true ;;
             draft-brief)
               # AI-412, ADR-0167: read-only, plus WebFetch of the hosts Andy's notes link (checked
               # above, at most 20); none: no WebFetch at all. No Bash or WebSearch.

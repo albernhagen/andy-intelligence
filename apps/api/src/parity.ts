@@ -154,6 +154,27 @@ export const PARITY: readonly ParityEntry[] = [
   },
   {
     action:
+      "Milestone end review (AI-483): read it, start one, turn a finding into a ticket or dismiss it, mark it done, list the waiting ones",
+    routes: [
+      `GET ${P}/milestones/:milestoneId/review`,
+      `POST ${P}/milestones/:milestoneId/review/agent-task`,
+      `POST ${P}/milestones/:milestoneId/review/findings/:findingId/decision`,
+      `POST ${P}/milestones/:milestoneId/review/done`,
+      "GET /api/milestone-reviews/waiting",
+      `GET ${P}/milestone-reviews/open`,
+    ],
+    tools: [
+      "milestone_review",
+      "start_milestone_review",
+      "decide_milestone_review_finding",
+      "mark_milestone_review_done",
+      "list_needs_me",
+      "status",
+    ],
+    note: "One service (`MilestoneReviewService`, `RunService.requestMilestoneReview`), same caps and refusals. The open list feeds the web status line's milestones-in-order hold; MCP `status` reads the same hold server-side.",
+  },
+  {
+    action:
       "Ticket: refine it in a chat with Claude, read the chat, start over, apply its proposal to the ticket (AI-436)",
     routes: [
       `POST ${T}/refine-chat`,

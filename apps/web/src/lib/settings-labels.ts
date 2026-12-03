@@ -190,6 +190,10 @@ export const STEP_LABELS: Record<RunStep, RoutingLabel> = {
     name: "Refine chat",
     description: "One chat turn with Claude refining a ticket",
   },
+  "milestone-review": {
+    name: "Milestone review",
+    description: "Reviews a finished milestone's architecture, security and product",
+  },
 };
 
 /** The two step groups (AI-439): where each runs and what pays for it. */

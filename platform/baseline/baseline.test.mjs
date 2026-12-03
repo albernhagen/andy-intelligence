@@ -646,6 +646,58 @@ describe("managed-repo caller", () => {
   });
 });
 
+/**
+ * AI-491: the managed system security review caller (ADR-0197). The control plane gives the run's
+ * `publish` job a repo token only when the caller is `SYSTEM_REVIEW_WORKFLOW` on `main` and the
+ * job runs `SYSTEM_REVIEW_RUN_REF`, so the caller must call exactly that workflow.
+ */
+describe("managed system security review caller", () => {
+  const CALLER = "template/.github/workflows/system-security-review.yml";
+  const tokenTs = read("apps/api/src/github/token.ts");
+  const platformRepo = /PLATFORM_REPO = "([^"]+)"/.exec(
+    read("packages/github/src/executor.ts"),
+  )?.[1];
+  const uses = (text) => [...text.matchAll(/^\s+uses:\s+(\S+)/gm)].map((m) => m[1]);
+
+  it("GivenTheManifest_WhenRead_ThenTheCallerIsAManagedFileNamedAsTheTokenRuleExpects", () => {
+    const workflow = /SYSTEM_REVIEW_WORKFLOW = "([^"]+)"/.exec(tokenTs)?.[1];
+    expect(workflow).toBe("system-security-review.yml");
+    expect(manifest.managed).toContainEqual({
+      path: `.github/workflows/${workflow}`,
+      from: CALLER,
+    });
+  });
+
+  it("GivenTheCaller_WhenRead_ThenItCallsTheRunTheControlPlaneAccepts", () => {
+    expect(tokenTs).toContain(
+      "export const SYSTEM_REVIEW_RUN_REF = `${PLATFORM_REPO}/.github/workflows/system-security-review-run.yml@refs/heads/main`",
+    );
+    const [only, ...rest] = uses(read(CALLER));
+    expect(rest).toEqual([]);
+    expect(only.replace(/@main$/, "@refs/heads/main")).toBe(
+      `${platformRepo}/.github/workflows/system-security-review-run.yml@refs/heads/main`,
+    );
+    // This repo's caller runs the same file locally.
+    expect(uses(read(".github/workflows/system-security-review.yml"))).toContain(
+      "./.github/workflows/system-security-review-run.yml",
+    );
+  });
+
+  it("GivenTheCaller_WhenRead_ThenOnlyTheRunsPermissionsAndTheReviewToken", () => {
+    const text = read(CALLER);
+    expect(text).toMatch(/^permissions: \{\}$/m);
+    const jobPermissions = /^ {4}permissions:\n((?: {6}.+\n)+)/m.exec(text)?.[1] ?? "";
+    expect(
+      jobPermissions
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => l.trim().split(" #")[0]),
+    ).toEqual(["contents: read", "pull-requests: write", "id-token: write"]);
+    expect(text).toContain("CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}");
+    expect(text).not.toContain("secrets: inherit");
+  });
+});
+
 /** Dependabot by deploy kind (AI-399): a `none` repo gets no entry for a directory it lacks. */
 describe("dependabot.yml in the baseline", () => {
   const dependabot = (deployKind) =>

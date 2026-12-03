@@ -4,11 +4,17 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignoreExportsUsedInFile": true,
+  // The repo has no .mcp.json; the build sandbox leaves an empty read-only one (and other 0-byte
+  // placeholders, scripts/executor-publish.mjs), which the MCP plugin fails to parse.
+  "mcp": false,
   "workspaces": {
     ".": {
       "entry": ["scripts/**/*.mjs", "platform/**/*.mjs", "eslint.preset.js"],
       "project": ["scripts/**", "platform/**", "*.js", "*.ts"],
       "ignore": ["platform/evals/inputs/**"],
+      // Used by scripts/postinstall.mjs. knip counts it only with CI set or git hooks installed;
+      // the build sandbox has neither, so its `pnpm lint` failed (sandbox-self-test).
+      "ignoreDependencies": ["lefthook"],
     },
     "apps/api": {
       "ignoreDependencies": [
