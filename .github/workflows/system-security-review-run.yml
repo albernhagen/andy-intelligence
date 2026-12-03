@@ -216,6 +216,7 @@ jobs:
           RESULT: ${{ steps.review.outputs.structured_output }}
         run: |
           rm -rf .security-review
+          rm -rf .claude .mcp.json
           git ls-files -z -- .claude .mcp.json | xargs -0 -r git checkout HEAD --
           # The agent's edit isn't Prettier-formatted; CI's lint would fail the PR. Keep the
           # version in step with prettier in pnpm-lock.yaml.
