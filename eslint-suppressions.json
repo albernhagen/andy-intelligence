@@ -1167,11 +1167,6 @@
       "count": 1
     }
   },
-  "packages/domain/src/epic-breakdown.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
   "packages/domain/src/epic-mode.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
@@ -1317,11 +1312,6 @@
   "packages/domain/src/plans.ts": {
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 2
-    }
-  },
-  "packages/domain/src/project-plan.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
     }
   },
   "packages/domain/src/project-versions.ts": {
