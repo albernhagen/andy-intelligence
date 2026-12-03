@@ -224,6 +224,7 @@ describe("list_needs_me", () => {
       epicBreakdowns: [],
       milestoneInterviews: [],
       waitingMerges: { merges: [], truncated: false },
+      dependencyAlerts: { alerts: [], problems: [], truncated: false },
     });
   });
 
@@ -276,6 +277,7 @@ describe("answer_question", () => {
       epicBreakdowns: [],
       milestoneInterviews: [],
       waitingMerges: { merges: [], truncated: false },
+      dependencyAlerts: { alerts: [], problems: [], truncated: false },
     });
   });
 

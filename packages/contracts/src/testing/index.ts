@@ -14,6 +14,7 @@ import {
   TicketEvent,
 } from "../entities";
 import {
+  DependencyAlertListing,
   RunHandle,
   RunReport,
   WorkTrackerError,
@@ -1087,6 +1088,14 @@ export function codeHostContract(
       const { host, knownRepo, unknownRepo } = await make();
       await expect(host.readRepoSetting(knownRepo, "../../orgs/x")).rejects.toThrow();
       expect(await host.readRepoSetting(unknownRepo, "")).toBeNull();
+    });
+
+    it("GivenARepo_WhenItsDependencyAlertsAreListed_ThenAListingOrNullComesBack", async () => {
+      // AI-498: a listing (or a reason it couldn't be read) for a known repo; null for unknown.
+      const { host, knownRepo, unknownRepo } = await make();
+      const listing = await host.listDependencyAlerts(knownRepo);
+      expect(DependencyAlertListing.safeParse(listing).success).toBe(true);
+      expect(await host.listDependencyAlerts(unknownRepo)).toBeNull();
     });
 
     it("GivenAnInstalledRepo_WhenItsDefaultBranchIsRead_ThenItsTipShaComesBack", async () => {
