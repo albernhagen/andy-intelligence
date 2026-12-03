@@ -1,4 +1,11 @@
-import type { ModelCatalog, ModelPrice, Route, RunStep, TierKey } from "@andy/contracts";
+import {
+  DEFAULT_TIER_MODELS,
+  TierKey,
+  type ModelCatalog,
+  type ModelPrice,
+  type Route,
+  type RunStep,
+} from "@andy/contracts";
 import { aliasModel, catalogPrice, DEFAULT_MODEL_CATALOG } from "./model-catalog";
 import type { EffectiveRouting } from "./route-resolver";
 import { isClaudeModel } from "./routing-rules";
@@ -30,13 +37,18 @@ export const CHAT_STEPS = [
 ] as const satisfies readonly RunStep[];
 export type ChatStep = (typeof CHAT_STEPS)[number];
 
-/** Claude API model ids per tier, when the tier's routes name no priced Claude model. */
-export const CHAT_MODEL_BY_TIER: Record<TierKey, string> = {
-  frontier: "claude-fable-5-2",
-  strong: "claude-opus-5-5",
-  fast: "claude-sonnet-5-5",
-  cheap: "claude-haiku-5-5",
-};
+/**
+ * Claude API model ids per tier, when the tier's routes name no priced Claude model: each tier's
+ * default Claude alias (`DEFAULT_TIER_MODELS`, AI-508) as the code catalog's id.
+ */
+export const CHAT_MODEL_BY_TIER: Readonly<Record<TierKey, string>> = Object.fromEntries(
+  TierKey.options.map((tier) => {
+    const alias = DEFAULT_TIER_MODELS.claude[tier];
+    const id = aliasModel(DEFAULT_MODEL_CATALOG, alias);
+    if (!id) throw new Error(`no catalog model for default alias ${alias}`);
+    return [tier, id];
+  }),
+) as Record<TierKey, string>;
 
 /** A catalog price in the spend gate's shape. */
 export function pricedModelOf(price: ModelPrice): PricedModel {

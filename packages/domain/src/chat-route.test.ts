@@ -1,6 +1,11 @@
 import { DEFAULT_ROUTING, type RoutingConfig } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
-import { chatRouteFor, CLAUDE_API_PRICES, withClaudeApiPrices } from "./chat-route";
+import {
+  CHAT_MODEL_BY_TIER,
+  chatRouteFor,
+  CLAUDE_API_PRICES,
+  withClaudeApiPrices,
+} from "./chat-route";
 import { effectiveRouting } from "./route-resolver";
 
 const withClaudeApi = (
@@ -162,5 +167,17 @@ describe("withClaudeApiPrices", () => {
       priceInPerMTokUsd: 1,
       priceOutPerMTokUsd: 1,
     });
+  });
+});
+
+describe("CHAT_MODEL_BY_TIER (AI-508)", () => {
+  it("GivenTheDefaultTierModels_ThenEachTierFallsBackToItsAliasAsAPricedApiId", () => {
+    expect(CHAT_MODEL_BY_TIER).toEqual({
+      frontier: "claude-fable-5-2",
+      strong: "claude-opus-5-5",
+      fast: "claude-sonnet-5-5",
+      cheap: "claude-haiku-5-5",
+    });
+    for (const id of Object.values(CHAT_MODEL_BY_TIER)) expect(CLAUDE_API_PRICES[id]).toBeDefined();
   });
 });
