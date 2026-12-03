@@ -1,5 +1,10 @@
 Ticket: <!-- link to the ticket; PR title: `<KEY>: <ticket title>` -->
 
+<!-- Release note, required (`release-note` check): "What changed:" ≤ 25 words, "How it works:" ≤ 45, optional "Needs you:" ≤ 25 (a step only the owner can take). -->
+
+What changed:
+How it works:
+
 ## What
 
 ## Why

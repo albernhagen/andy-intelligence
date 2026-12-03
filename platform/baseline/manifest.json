@@ -29,6 +29,16 @@
       "pin": true
     },
     {
+      "path": ".github/workflows/release-note.yml",
+      "from": ".github/workflows/release-note.yml",
+      "pin": true
+    },
+    {
+      "path": ".github/workflows/e2e.yml",
+      "from": "template/.github/workflows/e2e.yml",
+      "pin": true
+    },
+    {
       "path": ".github/workflows/agent-run.yml",
       "from": "template/.github/workflows/agent-run.yml"
     },
