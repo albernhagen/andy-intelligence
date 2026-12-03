@@ -217,7 +217,7 @@ export async function listNeedsMe(deps: ToolDeps) {
   const milestoneInterviews = deps.milestoneInterview
     ? await deps.milestoneInterview.waiting(deps.actor)
     : [];
-  const milestoneReviews = deps.milestoneReviews ? await deps.milestoneReviews.waiting() : [];
+  const milestoneReviews = await readableWaitingReviews(deps);
   const counts = waitingCounts(inbox, [
     ...projectPlans,
     ...epicBreakdowns,
@@ -401,4 +401,13 @@ export function registerTicketTools(server: McpServer, deps: ToolDeps): void {
 async function withWorkers(deps: ToolDeps, tickets: Ticket[]) {
   const workers = await deps.service.workersFor(tickets);
   return tickets.map((t) => ({ ...summary(t), worker: workers.get(t.id) }));
+}
+
+/** Reviews waiting for Andy, only on projects this caller may read (as the REST route filters). */
+export async function readableWaitingReviews(deps: ToolDeps) {
+  const all = deps.milestoneReviews ? await deps.milestoneReviews.waiting() : [];
+  const readable = await Promise.all(
+    all.map((w) => deps.projectAccess.canRead(deps.actor, w.projectId)),
+  );
+  return all.filter((_, i) => readable[i]);
 }

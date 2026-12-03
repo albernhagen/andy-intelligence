@@ -11,7 +11,7 @@ import { DomainError, ticketCost, type RunService, type TicketService } from "@a
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { summary, type Run, type ToolDeps } from "./tools";
-import { listNeedsMe, statusLineOf } from "./tools-tickets";
+import { listNeedsMe, readableWaitingReviews, statusLineOf } from "./tools-tickets";
 import { withStartScore } from "./tools-scores";
 
 /**
@@ -407,9 +407,7 @@ export function registerCoreTools(server: McpServer, deps: ToolDeps, run: Run): 
               const interviews = deps.milestoneInterview
                 ? (await deps.milestoneInterview.waiting(deps.actor)).length
                 : 0;
-              const reviews = deps.milestoneReviews
-                ? (await deps.milestoneReviews.waiting()).length
-                : 0;
+              const reviews = (await readableWaitingReviews(deps)).length;
               return {
                 signedInAs: deps.email,
                 ...overview,
