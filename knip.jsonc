@@ -9,6 +9,9 @@
       "entry": ["scripts/**/*.mjs", "platform/**/*.mjs", "eslint.preset.js"],
       "project": ["scripts/**", "platform/**", "*.js", "*.ts"],
       "ignore": ["platform/evals/inputs/**"],
+      // Used by scripts/postinstall.mjs. knip counts it only with CI set or git hooks installed;
+      // the build sandbox has neither, so its `pnpm lint` failed (sandbox-self-test).
+      "ignoreDependencies": ["lefthook"],
     },
     "apps/api": {
       "ignoreDependencies": [
