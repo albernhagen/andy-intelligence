@@ -7,6 +7,7 @@ import {
   WorkTrackerError,
   reviewFindings,
   type EventActor,
+  type FindingDecision,
   type FindingId,
   type Milestone,
   type MilestoneReview,
@@ -67,6 +68,18 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
 const notFoundError = (message: string) => new WorkTrackerError("not_found", message);
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** Guarded writes retried after a conflict, before giving up. */
+const UPDATE_ATTEMPTS = 5;
+/** A ticket claim with no ticket after this long died mid-way (a create takes seconds). */
+const CLAIM_STALE_MS = 5 * 60_000;
+
+const decided = (d: FindingDecision) =>
+  d.state === "dismissed"
+    ? "dismissed"
+    : d.ticketKey
+      ? `turned into ${d.ticketKey}`
+      : "being turned into a ticket";
 
 export class MilestoneReviewService {
   constructor(
@@ -135,7 +148,7 @@ export class MilestoneReviewService {
     const at = this.now().toISOString();
     const prior = start.current;
     try {
-      return await this.store.put(
+      return await this.put(
         {
           projectId: run.projectId,
           milestoneId: start.milestone.id,
@@ -176,16 +189,19 @@ export class MilestoneReviewService {
     actor: EventActor,
     auto: boolean,
     reason: string,
+    runId: string | null = null,
   ) {
     try {
       const current = await this.store.get(projectId, milestoneId);
       const at = this.now().toISOString();
-      await this.store.put(
+      // `started` counted this run; it never reached the executor, so it gives the start back.
+      const refund = runId !== null && current?.runId === runId && current.status === "running";
+      await this.put(
         {
           projectId,
           milestoneId,
           status: "failed",
-          starts: current?.starts ?? 0,
+          starts: Math.max(0, (current?.starts ?? 0) - (refund ? 1 : 0)),
           runId: current?.runId ?? null,
           auto,
           startedBy: actor,
@@ -234,7 +250,7 @@ export class MilestoneReviewService {
       o.architecture.findings.length + o.security.findings.length + o.product.findings.length;
     if (current.outputRunId !== run.id) {
       const at = this.now().toISOString();
-      await this.store.put(
+      await this.put(
         {
           ...current,
           status: "waiting",
@@ -265,7 +281,7 @@ export class MilestoneReviewService {
       if (current?.runId !== run.id || current.status !== "running") return;
       const latest = await this.runs.get(run.id);
       if (latest?.status === "succeeded") return;
-      await this.store.put(
+      await this.put(
         {
           ...current,
           status: "failed",
@@ -296,20 +312,36 @@ export class MilestoneReviewService {
     requireCan(actor, "start_run", projectId);
     const decision = FindingDecisionInput.parse(input);
     const milestone = await this.milestone(projectId, milestoneId);
-    const review = await this.store.get(projectId, milestoneId);
-    const found = review ? reviewFindings(review).find((f) => f.id === finding) : undefined;
-    if (!review || !found) {
-      throw notFoundError(`milestone ${milestone.name}'s review has no finding ${finding}`);
-    }
-    if (found.decision) {
-      throw new DomainError(
-        "not_acceptable",
-        `finding ${finding} was already ${found.decision.state === "ticketed" ? `turned into ${found.decision.ticketKey}` : "dismissed"}`,
-      );
-    }
     const at = this.now().toISOString();
-    let ticket: Ticket | null = null;
-    if (decision.decision === "ticket") {
+    const claim: FindingDecision = {
+      state: decision.decision === "ticket" ? "ticketed" : "dismissed",
+      // A ticketed claim without a ticket yet: "creating", so a racing decision is refused.
+      ticketId: null,
+      ticketKey: null,
+      reason: decision.decision === "dismiss" ? decision.reason : null,
+      decidedBy: actor,
+      decidedAt: at,
+    };
+    // The decision is recorded before the ticket exists, so two racing calls can't both make one.
+    const { review: claimed, found } = await this.updateReview(projectId, milestoneId, (review) => {
+      const found = review ? reviewFindings(review).find((f) => f.id === finding) : undefined;
+      if (!review || !found) {
+        throw notFoundError(`milestone ${milestone.name}'s review has no finding ${finding}`);
+      }
+      if (found.decision && !this.staleClaim(found.decision)) {
+        throw new DomainError(
+          "not_acceptable",
+          `finding ${finding} was already ${decided(found.decision)}`,
+        );
+      }
+      return {
+        review: { ...review, decisions: { ...review.decisions, [finding]: claim }, updatedAt: at },
+        found,
+      };
+    });
+    if (decision.decision === "dismiss") return { review: claimed, ticket: null };
+    let ticket: Ticket;
+    try {
       const epics = milestoneEpics(
         await this.tracker.listTickets(projectId, { milestoneId }),
         milestoneId,
@@ -338,26 +370,78 @@ export class MilestoneReviewService {
         },
         actor,
       );
+    } catch (err) {
+      // No ticket was made: release the claim so the finding can be decided again.
+      await this.updateReview(projectId, milestoneId, (review) => {
+        if (!review || review.decisions[finding]?.decidedAt !== at) return { review: null };
+        const { [finding]: _released, ...rest } = review.decisions;
+        void _released;
+        return { review: { ...review, decisions: rest, updatedAt: this.now().toISOString() } };
+      }).catch((releaseErr: unknown) =>
+        log("ERROR", "milestone review finding claim not released", {
+          projectId,
+          milestoneId,
+          finding,
+          error: errorText(releaseErr),
+        }),
+      );
+      throw err;
     }
-    const stored = await this.store.put(
-      {
-        ...review,
-        decisions: {
-          ...review.decisions,
-          [finding]: {
-            state: ticket ? "ticketed" : "dismissed",
-            ticketId: ticket?.id ?? null,
-            ticketKey: ticket?.key ?? null,
-            reason: decision.decision === "dismiss" ? decision.reason : null,
-            decidedBy: actor,
-            decidedAt: at,
+    const { review: stored } = await this.updateReview(projectId, milestoneId, (review) => {
+      if (!review) throw notFoundError(`milestone ${milestone.name} has no review`);
+      return {
+        review: {
+          ...review,
+          decisions: {
+            ...review.decisions,
+            [finding]: { ...claim, ticketId: ticket.id, ticketKey: ticket.key },
           },
+          updatedAt: this.now().toISOString(),
         },
-        updatedAt: at,
-      },
-      review.updatedAt,
-    );
+      };
+    });
     return { review: stored, ticket };
+  }
+
+  /**
+   * Every write goes through here: `updatedAt` is the concurrency guard, so it always moves
+   * forward, even when two writes land in the same millisecond.
+   */
+  private put(review: MilestoneReview, ifUpdatedAt: string | null): Promise<MilestoneReview> {
+    const prev = ifUpdatedAt === null ? -Infinity : Date.parse(ifUpdatedAt);
+    const at = Math.max(Date.parse(review.updatedAt), prev + 1);
+    return this.store.put({ ...review, updatedAt: new Date(at).toISOString() }, ifUpdatedAt);
+  }
+
+  /** A ticket claim whose ticket never landed (the call died mid-way) can be decided again. */
+  private staleClaim(d: FindingDecision): boolean {
+    return (
+      d.state === "ticketed" &&
+      d.ticketId === null &&
+      this.now().getTime() - Date.parse(d.decidedAt) > CLAIM_STALE_MS
+    );
+  }
+
+  /**
+   * Read, change and write the review under its `updatedAt` guard, re-reading after a conflict.
+   * `change` returns the review to write (null: write nothing) and anything else to pass back.
+   */
+  private async updateReview<T extends { review: MilestoneReview | null }>(
+    projectId: string,
+    milestoneId: string,
+    change: (review: MilestoneReview | null) => T,
+  ): Promise<T> {
+    for (let attempt = 1; ; attempt++) {
+      const current = await this.store.get(projectId, milestoneId);
+      const next = change(current);
+      if (!next.review) return next;
+      try {
+        return { ...next, review: await this.put(next.review, current?.updatedAt ?? null) };
+      } catch (err) {
+        const conflict = err instanceof WorkTrackerError && err.code === "conflict";
+        if (!conflict || attempt >= UPDATE_ATTEMPTS) throw err;
+      }
+    }
   }
 
   /** Andy marks the review done: it leaves Needs-you and stops holding the next milestone. */
@@ -378,7 +462,7 @@ export class MilestoneReviewService {
       );
     }
     const at = this.now().toISOString();
-    return this.store.put(
+    return this.put(
       { ...review, status: "done", doneBy: actor, doneAt: at, updatedAt: at },
       review.updatedAt,
     );
@@ -462,7 +546,7 @@ export class MilestoneReviewService {
       updatedAt: this.now().toISOString(),
     };
     try {
-      return await this.store.put(failed, review.updatedAt);
+      return await this.put(failed, review.updatedAt);
     } catch (err) {
       if (err instanceof WorkTrackerError && err.code === "conflict") {
         return this.store.get(review.projectId, review.milestoneId);

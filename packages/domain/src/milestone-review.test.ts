@@ -259,6 +259,56 @@ describe("milestone reviews (AI-483)", () => {
       ).rejects.toThrow(/already/);
     });
 
+    it("GivenTwoDecisionsAtOnce_WhenBothAreTickets_ThenOneTicketPerFindingAndBothRecorded", async () => {
+      await finish();
+      await land((await review())!.runId!, output(epic.key));
+      const before = (await tracker.listTickets(project.id)).length;
+
+      const [a, b] = await Promise.all([
+        reviews.decide(project.id, milestoneId, "security-1", { decision: "ticket" }, OWNER),
+        reviews.decide(project.id, milestoneId, "product-1", { decision: "ticket" }, OWNER),
+      ]);
+
+      expect((await tracker.listTickets(project.id)).length).toBe(before + 2);
+      const stored = (await review())!;
+      expect(stored.decisions["security-1"]).toMatchObject({ ticketKey: a.ticket!.key });
+      expect(stored.decisions["product-1"]).toMatchObject({ ticketKey: b.ticket!.key });
+    });
+
+    it("GivenTheSameFindingDecidedTwiceAtOnce_ThenOnlyOneTicketIsMade", async () => {
+      await finish();
+      await land((await review())!.runId!, output());
+      const before = (await tracker.listTickets(project.id)).length;
+
+      const results = await Promise.allSettled([
+        reviews.decide(project.id, milestoneId, "security-1", { decision: "ticket" }, OWNER),
+        reviews.decide(project.id, milestoneId, "security-1", { decision: "ticket" }, OWNER),
+      ]);
+
+      expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+      expect((await tracker.listTickets(project.id)).length).toBe(before + 1);
+    });
+
+    it("GivenTheTicketCreateFails_WhenDeciding_ThenTheFindingIsOpenAgain", async () => {
+      await finish();
+      await land((await review())!.runId!, output());
+      vi.spyOn(tickets, "create").mockRejectedValueOnce(new Error("tracker down"));
+
+      await expect(
+        reviews.decide(project.id, milestoneId, "security-1", { decision: "ticket" }, OWNER),
+      ).rejects.toThrow(/tracker down/);
+
+      expect((await review())!.decisions["security-1"]).toBeUndefined();
+      const { ticket } = await reviews.decide(
+        project.id,
+        milestoneId,
+        "security-1",
+        { decision: "ticket" },
+        OWNER,
+      );
+      expect(ticket).not.toBeNull();
+    });
+
     it("GivenAFinding_WhenDismissed_ThenTheReasonIsKeptAndNoTicketMade", async () => {
       await finish();
       await land((await review())!.runId!, output());
@@ -307,6 +357,15 @@ describe("milestone reviews (AI-483)", () => {
       expect((await reviews.view(project.id, milestoneId)).startRefused).toMatch(
         /no review starts/,
       );
+    });
+
+    it("GivenAStartThatFailsBeforeDispatch_ThenItDoesNotUseUpAStart", async () => {
+      const run = await service.requestMilestoneReview(project.id, milestoneId, OWNER);
+      expect(await review()).toMatchObject({ starts: 1 });
+
+      await reviews.startFailed(project.id, milestoneId, OWNER, false, "spend cap", run.id);
+
+      expect(await review()).toMatchObject({ status: "failed", starts: 0 });
     });
 
     it("GivenAReviewRunning_WhenAnotherIsAsked_ThenRefused", async () => {

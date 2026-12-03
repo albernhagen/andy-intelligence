@@ -331,8 +331,8 @@ export function createServices(raw: AppDeps): Services {
           prepareTask: (project, milestoneId, repo, auto) =>
             reviewService().prepareTask(project, milestoneId, repo, auto),
           started: (run, start, actor, auto) => reviewService().started(run, start, actor, auto),
-          startFailed: (projectId, milestoneId, actor, auto, reason) =>
-            reviewService().startFailed(projectId, milestoneId, actor, auto, reason),
+          startFailed: (projectId, milestoneId, actor, auto, reason, runId) =>
+            reviewService().startFailed(projectId, milestoneId, actor, auto, reason, runId),
           applyRun: (run, output) => reviewService().applyRun(run, output),
           ended: (run) => reviewService().ended(run),
         }

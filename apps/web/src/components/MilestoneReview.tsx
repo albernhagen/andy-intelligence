@@ -258,6 +258,8 @@ function Finding({ path, finding: f }: { path: MilestonePath; finding: ReviewFin
               Ticket <TicketKey ticketKey={f.decision.ticketKey} projectId={path.projectId} />{" "}
               created in Ideas.
             </>
+          ) : f.decision.state === "ticketed" ? (
+            <>Creating the ticket…</>
           ) : (
             <>Dismissed: {f.decision.reason}</>
           )}

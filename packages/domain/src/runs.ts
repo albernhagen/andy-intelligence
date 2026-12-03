@@ -661,6 +661,7 @@ export class RunService {
         actor,
         auto,
         err instanceof Error ? err.message : String(err),
+        run.id,
       );
       throw err;
     });
@@ -680,6 +681,7 @@ export class RunService {
         actor,
         auto,
         err instanceof Error ? err.message : String(err),
+        run.id,
       );
       throw err;
     }
