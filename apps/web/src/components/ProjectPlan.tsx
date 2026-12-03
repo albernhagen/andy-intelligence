@@ -3,7 +3,9 @@ import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ProjectPlan as Plan } from "@andy/contracts";
 import { Button } from "@/components/ui/button";
+import { DraftQuestions, type RedraftOutcome } from "@/components/DraftQuestions";
 import { QueryError } from "@/components/Status";
+import { useAnswerPlanQuestion, useRedraftPlan } from "@/lib/setup-queries";
 import { unwrap, useApi } from "@/lib/api";
 import { useLivePoll } from "@/lib/live";
 
@@ -178,6 +180,7 @@ function WaitingPlan({ projectId, plan }: { projectId: string; plan: Plan }) {
           </li>
         ))}
       </ol>
+      {!approving && <PlanQuestions projectId={projectId} plan={plan} />}
       <div className="flex flex-wrap items-center gap-2">
         <Button
           size="sm"
@@ -198,6 +201,33 @@ function WaitingPlan({ projectId, plan }: { projectId: string; plan: Plan }) {
       </div>
       {decide.error && <QueryError error={decide.error} />}
     </div>
+  );
+}
+
+/**
+ * The waiting plan's open decisions (AI-486), answerable here, in the inbox and on the approve
+ * step; the last required answer redrafts the plan (a chat turn, or a plan-project task).
+ */
+export function PlanQuestions({ projectId, plan }: { projectId: string; plan: Plan }) {
+  const answer = useAnswerPlanQuestion(projectId);
+  const redraft = useRedraftPlan(projectId);
+  const outcome: RedraftOutcome | null = redraft.data ?? answer.data?.redraft ?? null;
+  return (
+    <DraftQuestions
+      questions={plan.proposal.questions}
+      answers={plan.answers}
+      pending={answer.isPending || redraft.isPending}
+      outcome={outcome}
+      error={answer.error ?? redraft.error}
+      onAnswer={(question, text) => {
+        redraft.reset();
+        answer.mutate({ question, answer: text });
+      }}
+      onRedraft={() => {
+        answer.reset();
+        redraft.mutate();
+      }}
+    />
   );
 }
 

@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { IdeateService } from "./ideate";
 import { requireOwnAgentTask } from "./permissions";
 import { ProjectPlanService } from "./project-plan";
-import { ProjectTaskResults, projectTaskPrompt } from "./project-tasks";
+import { ProjectTaskResults, checkProjectTaskStartable, projectTaskPrompt } from "./project-tasks";
 import { RunService } from "./runs";
 import { WorkflowExecutor } from "./test-executor";
 import { TicketService, type DomainError } from "./tickets";
@@ -35,6 +35,7 @@ const proposal: ProjectPlanProposal = {
       slices: ["CI"],
     },
   ],
+  questions: [],
 };
 const epicResult = {
   summary: "Weekly summary for runs.",
@@ -327,6 +328,35 @@ describe("project-level agent tasks (AI-134)", () => {
       expect(prompt).toContain(
         '<rejected-plan-reason>\n"Too \\u003cbig>"\n</rejected-plan-reason>',
       );
+    });
+
+    it("GivenAWaitingPlanWithItsRequiredAnswer_WhenRedrafted_ThenStartableAndTheAnswersAreInThePrompt", async () => {
+      const asking = {
+        ...proposal,
+        questions: [
+          {
+            question: "Is billing <in> v1?",
+            required: true,
+            context: "The brief doesn't say.",
+            options: [
+              { label: "Now", consequence: "In M1." },
+              { label: "Later", consequence: "Last." },
+            ],
+            recommendation: { answer: "Later", reason: "Smaller." },
+          },
+        ],
+      };
+      await plans.propose(project.id, asking, OWNER);
+      const waiting = (await tracker.getProject(project.id))!;
+      expect(() => checkProjectTaskStartable(waiting, "plan-project")).toThrow(/required/);
+      await plans.answer(project.id, { question: 0, answer: "Now" }, OWNER);
+      const answered = (await tracker.getProject(project.id))!;
+      expect(() => checkProjectTaskStartable(answered, "plan-project")).not.toThrow();
+      const prompt = projectTaskPrompt("plan-project", answered, REPO.fullName, null);
+      expect(prompt).toContain("<previous-plan>");
+      expect(prompt).toContain("<answers>");
+      expect(prompt).toContain("Is billing \\u003cin> v1?");
+      expect(prompt).not.toContain("<in>");
     });
   });
 });

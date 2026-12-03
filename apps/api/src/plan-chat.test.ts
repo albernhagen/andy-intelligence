@@ -176,6 +176,54 @@ describe("plan chat", () => {
     expect(s.model.calls).toHaveLength(2);
   });
 
+  it("GivenAPlanWithQuestions_WhenAndyAnswersTheLastRequired_ThenAChatTurnRedraftsWithTheAnswers", async () => {
+    const s = await setup();
+    const question = (q: string, required: boolean) => ({
+      question: q,
+      required,
+      context: "The brief doesn't say.",
+      options: [
+        { label: "Now", consequence: "In M1." },
+        { label: "Later", consequence: "Last." },
+      ],
+      recommendation: { answer: "Later", reason: "Smaller first slice." },
+    });
+    s.model.answer = {
+      chunks: ["Two milestones; two questions."],
+      usage,
+      toolInput: {
+        ...plan("Walking skeleton", "Log a run"),
+        questions: [question("Is billing in v1?", true), question("Phone first?", false)],
+      },
+    };
+    await events(await s.send());
+    const answer = (question: number, text: string) =>
+      s.call("/api/projects/web/plan/answers", {
+        method: "POST",
+        body: JSON.stringify({ question, answer: text }),
+      });
+    // An optional answer first: nothing redrafts; "Redraft with answers" waits on the required one.
+    const optional = await json(await answer(1, "Yes"));
+    expect(optional).toMatchObject({ redraft: null, plan: { answers: [{ question: 1 }] } });
+    const early = await s.call("/api/projects/web/plan/redraft", { method: "POST" });
+    expect(early.status).toBe(409);
+    expect(s.model.calls).toHaveLength(1);
+
+    s.model.answer = { chunks: ["Billing is in M1 now."], usage, toolInput: plan("Billing first") };
+    const last = await answer(0, "Now");
+    expect(last.status).toBe(200);
+    expect(await json(last)).toMatchObject({
+      redraft: { kind: "chat", plan: { proposal: { milestones: [{ title: "Billing first" }] } } },
+      plan: { answers: [], proposal: { questions: [] } },
+    });
+    const sent = s.model.calls[1]!.messages.at(-1)!.content;
+    expect(sent).toContain("<answers>");
+    expect(sent).toContain('"question":"Is billing in v1?","answer":"Now"');
+    expect(sent).toContain("Redraft the plan with every answer");
+    // The redraft's plan asks nothing, so there is nothing left to answer.
+    expect((await answer(0, "Later")).status).toBe(409);
+  });
+
   it("GivenNoOrABadPlanHandedBack_WhenATurnEnds_ThenTheReplyIsStoredAndThePlanKept", async () => {
     const s = await setup();
     await events(await s.send());

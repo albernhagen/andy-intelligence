@@ -220,6 +220,40 @@ export function useApprovePlan(projectId: string) {
   });
 }
 
+/**
+ * Answers one of the waiting plan's questions (AI-486); the last required answer redrafts the plan
+ * on the server (a chat turn, or a plan-project task) and the result says which.
+ */
+export function useAnswerPlanQuestion(projectId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: { question: number; answer: string }) =>
+      unwrap(
+        await api.POST("/api/projects/{projectId}/plan/answers", {
+          params: { path: { projectId } },
+          body,
+        }),
+      ),
+    onSuccess: () => queryClient.invalidateQueries(),
+  });
+}
+
+/** "Redraft with answers" (AI-486): once every required question is answered. */
+export function useRedraftPlan(projectId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () =>
+      unwrap(
+        await api.POST("/api/projects/{projectId}/plan/redraft", {
+          params: { path: { projectId } },
+        }),
+      ),
+    onSuccess: () => queryClient.invalidateQueries(),
+  });
+}
+
 /** Sends the plan back with Andy's note: the API's rejection with a reason. */
 export function useSendBackPlan(projectId: string) {
   const api = useApi();

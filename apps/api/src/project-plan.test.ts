@@ -35,6 +35,7 @@ const proposal: ProjectPlanProposal = {
     },
     { title: "Log a run", goal: "Andy logs a run.", doneWhen: ["Run listed"], slices: ["Form"] },
   ],
+  questions: [],
 };
 
 async function setup() {
@@ -135,6 +136,47 @@ describe("project plans", () => {
     expect(res.isError).toBe(false);
     expect(await s.titles()).toEqual(["M1: Walking skeleton", "M2: Log a run"]);
     expect((await s.call("list_needs_me")).data.projectPlans).toEqual([]);
+  });
+
+  it("GivenAPlanWithARequiredQuestion_WhenAnsweredOverMcpWithNoChatOrExecutor_ThenTheAnswerStandsAndWhyNotRedrafted", async () => {
+    const s = await setup();
+    const asking = {
+      ...proposal,
+      questions: [
+        {
+          question: "Is billing in v1?",
+          required: true,
+          context: "The brief doesn't say.",
+          options: [
+            { label: "Now", consequence: "In M1." },
+            { label: "Later", consequence: "Last." },
+          ],
+          recommendation: { answer: "Later", reason: "Smaller." },
+        },
+      ],
+    };
+    expect((await s.call("submit_project_plan", { project: "trl", plan: asking })).isError).toBe(
+      false,
+    );
+    const needs = await s.call("list_needs_me");
+    expect(needs.data.projectPlans[0].plan.proposal.questions).toHaveLength(1);
+    const answered = await s.call("answer_plan_question", {
+      project: "TRL",
+      question: 0,
+      answer: "Now",
+    });
+    expect(answered.isError).toBe(false);
+    expect(answered.data).toMatchObject({
+      plan: { answers: [{ question: 0, answer: "Now", answeredBy: "user:andy" }] },
+      redraft: { kind: "failed", reason: expect.stringMatching(/executor/) },
+    });
+    // The same over REST: the plan stays waiting, redraftable by hand.
+    const again = await s.call("redraft_project_plan", { project: "trl" });
+    expect(again.data).toMatchObject({ kind: "failed" });
+    const missing = await s.rest("/api/projects/trl/plan/answers", { question: 3, answer: "x" });
+    expect(missing.status).toBe(409);
+    const bad = await s.rest("/api/projects/trl/plan/answers", { question: 0, answer: "" });
+    expect(bad.status).toBe(400);
   });
 
   it("GivenAMalformedPlan_WhenSubmitted_Then400AndNothingStored", async () => {

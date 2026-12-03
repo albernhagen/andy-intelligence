@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { AutoTextarea, Textarea } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
+import { PlanQuestions } from "@/components/ProjectPlan";
 import { Loading, QueryError } from "@/components/Status";
 import { toast } from "@/components/ui/toast";
 import {
@@ -362,6 +363,7 @@ export function ApproveStep({ projectId, plan }: { projectId: string; plan: Proj
           </li>
         ))}
       </ol>
+      {!resuming && <PlanQuestions projectId={projectId} plan={plan} />}
       {chatOn && (
         <div className="space-y-2">
           {chat.streaming ? (

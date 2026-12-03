@@ -88,6 +88,7 @@ import { BaselineProposer } from "./github/registration";
 import { ChatService } from "./chat-service";
 import { BriefChatService } from "./brief-chat-service";
 import { PlanChatService } from "./plan-chat-service";
+import { PlanQuestions } from "./plan-questions";
 import { IdeateChatService } from "./ideate-chat-service";
 import { MilestoneInterviewService, OFF_NO_GATEWAY } from "./milestone-interview-service";
 import { RefineChatService } from "./refine-chat-service";
@@ -671,6 +672,8 @@ export function createServices(raw: AppDeps): Services {
   );
   // AI-432: the plan chat, through the chat gateway; off (it says why) without one.
   const planChat = new PlanChatService(deps.tracker, plans, brief, chat, now);
+  // AI-486: the plan's questions; the last required answer redrafts (chat on, else a task).
+  const planQuestions = new PlanQuestions(plans, planChat, runs);
   // AI-433: the ideate chat, the same way.
   const ideateChat = new IdeateChatService(deps.tracker, ideate, brief, chat, now);
   // AI-434: a milestone's interview, the same way; absent without a milestone store.
@@ -799,6 +802,7 @@ export function createServices(raw: AppDeps): Services {
     ideate,
     plans,
     planChat,
+    planQuestions,
     ideateChat,
     milestoneInterview,
     refineChat,

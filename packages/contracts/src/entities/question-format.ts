@@ -46,6 +46,75 @@ export const questionLine = (max: number) =>
   });
 
 /**
+ * An open decision a drafting step asks Andy instead of choosing silently (AI-481, AI-486,
+ * ADR-0191): the question line, context, 2-5 options each with its consequence, and the drafter's
+ * pick, which the draft already uses. `required`: the draft can't be right without his answer;
+ * answering the last required one redrafts with every answer so far. An optional one keeps the
+ * recommendation unless he answers it first. Untrusted agent output, every field capped.
+ */
+export const DRAFT_QUESTION_LIMITS = {
+  /** Questions one draft may ask. */
+  questions: 10,
+  question: 500,
+  options: 5,
+  /** One answer Andy types (or an option's label). */
+  answer: 2000,
+} as const;
+
+export const DraftQuestion = z
+  .strictObject({
+    question: questionLine(DRAFT_QUESTION_LIMITS.question),
+    required: z.boolean(),
+    context: capped(QUESTION_FORMAT_LIMITS.context),
+    options: z
+      .array(
+        z.strictObject({
+          label: capped(QUESTION_FORMAT_LIMITS.label),
+          consequence: capped(QUESTION_FORMAT_LIMITS.consequence),
+        }),
+      )
+      .min(2)
+      .max(DRAFT_QUESTION_LIMITS.options),
+    recommendation: z.strictObject({
+      answer: capped(QUESTION_FORMAT_LIMITS.label),
+      reason: capped(QUESTION_FORMAT_LIMITS.reason),
+    }),
+  })
+  .refine((q) => q.options.some((o) => o.label === q.recommendation.answer), {
+    path: ["recommendation", "answer"],
+    message: "the recommended answer must equal one option's label",
+  });
+export type DraftQuestion = z.infer<typeof DraftQuestion>;
+
+/**
+ * Andy's answer to one of a project-level draft's questions (AI-486): the brief and the project
+ * plan have no ticket to ask on, so their answers are stored on the draft itself, by the
+ * question's 0-based index. Set only by the domain; `answeredBy` is an `EventActor`.
+ */
+export const DraftAnswer = z.object({
+  question: z
+    .number()
+    .int()
+    .min(0)
+    .max(DRAFT_QUESTION_LIMITS.questions - 1),
+  answer: z.string().trim().min(1).max(DRAFT_QUESTION_LIMITS.answer),
+  answeredBy: z.string().min(1).max(200),
+  answeredAt: z.iso.datetime({ offset: true }),
+});
+export type DraftAnswer = z.infer<typeof DraftAnswer>;
+
+/** `POST …/questions/answer`: answer one question of a waiting draft, by its 0-based index. */
+export const DraftAnswerRequest = z.strictObject({
+  question: z
+    .number()
+    .int()
+    .min(0)
+    .max(DRAFT_QUESTION_LIMITS.questions - 1),
+  answer: z.string().trim().min(1).max(DRAFT_QUESTION_LIMITS.answer),
+});
+export type DraftAnswerRequest = z.infer<typeof DraftAnswerRequest>;
+
+/**
  * What refine writes for each gap (untrusted agent output, every field capped, ADR-0028). The
  * refine gate rejects a gap with no context or an option without a consequence (ADR-0054).
  */

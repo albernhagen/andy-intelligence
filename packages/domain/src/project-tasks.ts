@@ -10,7 +10,7 @@ import {
 import { DomainError } from "./errors";
 import type { BriefService } from "./brief";
 import type { IdeateService } from "./ideate";
-import type { ProjectPlanService } from "./project-plan";
+import { planPriorAnswers, planRedraftable, type ProjectPlanService } from "./project-plan";
 
 /**
  * Project-level agent tasks (AI-134): `plan-project` (`platform/procedures/plan-project.md`) and
@@ -54,14 +54,18 @@ export interface BriefDraftInput {
   fetchHosts: string[];
 }
 
-/** Refuses a start that couldn't be stored: a plan-project while a plan waits or is approved. */
+/**
+ * Refuses a start that couldn't be stored: a plan-project while a plan waits or is approved. A
+ * waiting plan with an answer and no required question open may be redrafted (AI-486).
+ */
 export function checkProjectTaskStartable(project: Project, step: ProjectTaskStep): void {
   if (step !== "plan-project") return;
-  const status = project.projectPlan?.status;
-  if (status === "proposed" || status === "approving") {
+  const plan = project.projectPlan;
+  const status = plan?.status;
+  if ((status === "proposed" && !planRedraftable(plan!)) || status === "approving") {
     throw new DomainError(
       "not_acceptable",
-      `project ${project.key} already has a plan waiting for Andy: approve or reject it first`,
+      `project ${project.key} already has a plan waiting for Andy: approve or reject it, or answer its required questions first`,
     );
   }
   if (status === "approved") {
@@ -136,7 +140,23 @@ export function projectTaskPrompt(
     project.projectPlan?.status === "rejected" && project.projectPlan.reason
       ? ["<rejected-plan-reason>", escape(project.projectPlan.reason), "</rejected-plan-reason>"]
       : [];
-  return [...head, ...rejected].join("\n");
+  // AI-486: a redraft carries the last plan and Andy's answers to its questions.
+  const prior = planPriorAnswers(project.projectPlan);
+  const redraft = prior
+    ? [
+        "<previous-plan>",
+        escape(JSON.stringify(project.projectPlan!.proposal)),
+        "</previous-plan>",
+        "<answers>",
+        escape(JSON.stringify(prior)),
+        "</answers>",
+      ]
+    : [];
+  const prompt = [...head, ...rejected, ...redraft].join("\n");
+  // The previous plan is context only; the answers are what the redraft must use.
+  return prompt.length <= RUN_PROMPT_MAX
+    ? prompt
+    : [...head, ...rejected, ...redraft.slice(3)].join("\n").slice(0, RUN_PROMPT_MAX);
 }
 
 export type ProjectTaskOutcome = { summary: string } | { error: string };
