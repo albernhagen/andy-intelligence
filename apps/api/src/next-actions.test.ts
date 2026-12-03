@@ -12,7 +12,8 @@ import { createApp } from "./app";
 import type { TokenVerifier } from "./auth";
 import { ClientMetadataResolver } from "./mcp/client-metadata";
 import { hashToken, newToken } from "./mcp/tokens";
-import { NextActionsReader } from "./next-actions";
+import type { MergeHold } from "@andy/domain";
+import { checksUrlOf, NextActionsReader } from "./next-actions";
 import { ownerOnlyAccess } from "./project-access";
 
 const PUBLIC_URL = "https://control-plane.example.run.app";
@@ -165,7 +166,9 @@ describe("next actions over API and MCP (AI-445)", () => {
   ].map((key) => ({ key, label: key, status: key === "builds_on" ? "not_yet" : "done" }));
 
   /** The reader over stubs, counting the setup reads. */
-  const stubbed = (over: { onboarding?: () => never; roadmap?: () => never } = {}) => {
+  const stubbed = (
+    over: { onboarding?: () => never; roadmap?: () => never; holds?: MergeHold[] } = {},
+  ) => {
     const calls = { brief: 0, onboarding: 0 };
     const reader = new NextActionsReader(
       tracker,
@@ -188,6 +191,7 @@ describe("next actions over API and MCP (AI-445)", () => {
         project: async () =>
           (over.roadmap ?? (() => ({ projectId: "web", milestones: [], epics: [] }) as never))(),
       },
+      { forRepos: async () => over.holds ?? [] },
     );
     return { reader, calls };
   };
@@ -202,6 +206,28 @@ describe("next actions over API and MCP (AI-445)", () => {
     expect(read.actions.map((a) => a.kind)).toEqual(["needs_you"]);
     expect(logged).toHaveBeenCalledOnce();
     logged.mockRestore();
+  });
+
+  it("GivenMergesHeldForARedMain_WhenRead_ThenOnlyThoseHeldPastTheCapShowWithTheirChecks", async () => {
+    const hold = (repo: string, raised: boolean): MergeHold => ({
+      repo,
+      since: "2026-12-03T15:00:00.000Z",
+      checks: ["check"],
+      waiting: 1,
+      raised,
+      sha: "abc1234",
+    });
+    const read = await stubbed({
+      holds: [hold("o/long", true), hold("o/brief", false)],
+    }).reader.read("web", "andy");
+    const red = read.actions.filter((a) => a.kind === "main_red");
+    expect(red.map((a) => a.href)).toEqual(["https://github.com/o/long/commit/abc1234"]);
+    expect(NextActions.parse(read)).toEqual(read);
+  });
+
+  it("GivenNoKnownTip_WhenItsChecksAreLinked_ThenTheRepoActionsPage", () => {
+    expect(checksUrlOf("o/r", null)).toBe("https://github.com/o/r/actions");
+    expect(checksUrlOf("o/r", "not a sha")).toBe("https://github.com/o/r/actions");
   });
 
   it("GivenAFailingRoadmapRead_WhenRead_ThenTheOtherActionsStillShow", async () => {

@@ -1,6 +1,7 @@
 import {
   NEEDS_YOU_NOTE_MAX,
   NEEDS_YOU_REASON_MAX,
+  PullRequestLink,
   type NeedsYouCause,
   type NeedsYouReason,
   type Run,
@@ -8,6 +9,7 @@ import {
   type RunStep,
   type SystemNeedsYouReason,
   type Ticket,
+  type TicketEvent,
   type WorkTracker,
 } from "@andy/contracts";
 
@@ -199,6 +201,62 @@ function systemAdvice(r: Omit<SystemNeedsYouReason, "note"> & { note: string }):
     runId: null,
     logUrl: null,
   };
+}
+
+/** A place Andy settles a Needs-you flag (AI-505): a label and an https URL. */
+export interface NeedsYouLink {
+  label: string;
+  url: string;
+}
+
+/** Causes settled on the ticket's pull request: its link leads the box. */
+const PR_CAUSES: ReadonlySet<NeedsYouCause> = new Set([
+  "merge_failed",
+  "merge_hold",
+  "fix_cap",
+  "sync_cap",
+  "pr_closed",
+  "night_report",
+]);
+
+/** Whether its links need the ticket's PR: read the history only then. */
+export function adviceNeedsPr(advice: NeedsYouAdvice): boolean {
+  return advice.cause !== null && PR_CAUSES.has(advice.cause);
+}
+
+/**
+ * Where Andy settles it (AI-505): the ticket's PR for a cause that lives on the PR, then the
+ * failed task's log. `pr`: the ticket's newest linked PR (`linkedPullRequest`), or null.
+ */
+export function needsYouLinks(
+  advice: NeedsYouAdvice,
+  pr: { number: number; url: string } | null,
+): NeedsYouLink[] {
+  const links: NeedsYouLink[] = [];
+  if (pr && adviceNeedsPr(advice)) {
+    links.push({ label: `Open PR #${pr.number}`, url: pr.url });
+  }
+  if (advice.logUrl?.startsWith("https://")) links.push({ label: "Task log", url: advice.logUrl });
+  return links;
+}
+
+/** A pull request page on github.com; group 1 is `owner/repo`. */
+const PR_URL = /^https:\/\/github\.com\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/pull\/\d+$/;
+
+/**
+ * The ticket's newest linked PR, any state, when its URL is a pull request page in one of the
+ * project's repos (`owner/repo`, any case): the URL comes from a webhook, so it is checked.
+ */
+export function linkedPullRequest(
+  events: readonly TicketEvent[],
+  repos: readonly string[],
+): { number: number; url: string; state: PullRequestLink["state"] } | null {
+  const e = events.findLast((e) => e.kind === "pr_linked");
+  const pr = PullRequestLink.safeParse(e?.data);
+  if (!pr.success) return null;
+  const repo = PR_URL.exec(pr.data.url)?.[1]?.toLowerCase();
+  if (!repo || !repos.some((r) => r.toLowerCase() === repo)) return null;
+  return { number: pr.data.number, url: pr.data.url, state: pr.data.state };
 }
 
 /** "The build task failed: <reason>": the advice on one line (status line, inbox row). */

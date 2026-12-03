@@ -899,7 +899,15 @@ export function createServices(raw: AppDeps): Services {
       now,
     ),
     // AI-445: the What's next card and MCP `next_actions` share this reader.
-    nextActions: new NextActionsReader(deps.tracker, board, plans, brief, onboarding, roadmap),
+    nextActions: new NextActionsReader(
+      deps.tracker,
+      board,
+      plans,
+      brief,
+      onboarding,
+      roadmap,
+      mergeHolds,
+    ),
     spend: new SpendSettingsService(
       projects,
       async (id) => (await deps.tracker.getProject(id))?.spendCaps ?? null,

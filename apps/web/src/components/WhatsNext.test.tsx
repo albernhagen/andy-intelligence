@@ -46,6 +46,25 @@ describe("WhatsNext", () => {
     ]);
   });
 
+  it("GivenMainIsRed_WhenRendered_ThenItsChecksOpenOnTheCodeHostInANewTab", () => {
+    next.data = {
+      projectId: "ai",
+      actions: [
+        {
+          kind: "main_red",
+          title: "Merges held: the default branch of o/r is red",
+          detail: "failing: check; 1 PR waits to merge once it is green",
+          href: "https://github.com/o/r/commit/abc1234",
+          linkLabel: "Open its checks",
+        },
+      ],
+    };
+    render(<WhatsNext projectId="ai" />);
+    const link = screen.getByRole("link", { name: "Open its checks" });
+    expect(link.getAttribute("href")).toBe("https://github.com/o/r/commit/abc1234");
+    expect(link.getAttribute("target")).toBe("_blank");
+  });
+
   it("GivenTwoActions_WhenTheMoreButtonIsPressed_ThenThePhoneShowsTheRest", () => {
     const action = (kind: string) => ({
       kind,

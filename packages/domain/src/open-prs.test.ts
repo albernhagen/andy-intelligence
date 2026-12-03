@@ -103,6 +103,7 @@ describe("openPrs", () => {
       checks: ["ci / test"],
       waiting: 2,
       raised: false,
+      sha: null,
     };
     expect(lines(one({ mergeVerdict: "wait", verdictReasons: ["main_red"] }, [hold]))).toEqual([
       "Held because main is red (failing: ci / test); it merges once main is green",
