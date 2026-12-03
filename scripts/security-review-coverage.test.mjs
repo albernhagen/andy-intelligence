@@ -1,0 +1,218 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildScope,
+  coverage,
+  parseLog,
+  readPaths,
+  renderReport,
+  renderScope,
+  stampFrontMatter,
+  versionOf,
+} from "./security-review-coverage.mjs";
+
+const risk = (status) => `---\nid: R1\nseverity: high\nstatus: ${status}\nowner: Andy\n---\n`;
+const contents = {
+  "docs/security/threat-model.md": "",
+  "docs/security/chat.md": "",
+  "docs/security/review-coverage.md": "",
+  "docs/security/risks/R1.md": risk("open"),
+  "docs/security/risks/R2.md": risk("closed"),
+  "docs/security/risks/README.md": "",
+  ".github/workflows/ci.yml": "",
+  "infra/control-plane/main.tf": 'resource "google_project_iam_member" "x" {}',
+  "infra/control-plane/versions.tf": "terraform {}",
+  "apps/api/src/app.ts": 'app.post("/api/x", h)',
+  "apps/api/src/auth.ts": "",
+  "apps/api/src/chat.ts": "export const x = 1",
+  "apps/api/src/chat.test.ts": 'app.get("/y")',
+  "apps/web/src/page.tsx": "",
+  "packages/store/src/repo.ts": "",
+  "README.md": "",
+};
+const files = Object.keys(contents);
+const read = (f) => contents[f];
+
+describe("buildScope", () => {
+  const scope = buildScope({
+    files,
+    read,
+    changed: [
+      "apps/api/src/chat.ts",
+      "apps/api/src/chat.test.ts",
+      "apps/web/src/page.tsx",
+      "packages/store/src/repo.ts",
+      "README.md",
+      "apps/api/src/gone.ts",
+    ],
+    base: "abc",
+  });
+
+  it("GivenSecurityDocs_WhenScoped_ThenEveryAreaFileButTheCoverageReport", () => {
+    expect(scope.areas).toEqual(["docs/security/chat.md", "docs/security/threat-model.md"]);
+  });
+
+  it("GivenRiskFiles_WhenScoped_ThenOnlyRisksNotClosed", () => {
+    expect(scope.openRisks).toEqual(["docs/security/risks/R1.md"]);
+  });
+
+  it("GivenServerCodeWorkflowsAndTerraform_WhenScoped_ThenRoutesAuthWorkflowsAndIamTerraform", () => {
+    expect(scope.entryPoints).toEqual([
+      ".github/workflows/ci.yml",
+      "apps/api/src/app.ts",
+      "apps/api/src/auth.ts",
+      "infra/control-plane/main.tf",
+    ]);
+  });
+
+  it("GivenChangedFiles_WhenScoped_ThenServerSourceOnlyNoTestsWebDocsOrDeleted", () => {
+    expect(scope.changed).toEqual(["apps/api/src/chat.ts", "packages/store/src/repo.ts"]);
+  });
+
+  it("GivenAScope_WhenRendered_ThenListsEveryPathAndTheFloors", () => {
+    const text = renderScope(scope);
+    expect(text).toContain("- apps/api/src/app.ts");
+    expect(text).toContain("changed 80%");
+    expect(text).toContain("Changed since: abc");
+  });
+});
+
+const toolUse = (name, input) => ({
+  type: "assistant",
+  message: {
+    content: [
+      { type: "text", text: "x" },
+      { type: "tool_use", name, input },
+    ],
+  },
+});
+
+describe("readPaths", () => {
+  const root = "/home/runner/work/repo/repo";
+  const messages = [
+    toolUse("Read", { file_path: `${root}/docs/security/chat.md` }),
+    toolUse("Read", { file_path: "./apps/api/src/app.ts", offset: 10 }),
+    toolUse("Grep", { pattern: "x", path: `${root}/apps/api/src/auth.ts` }),
+    { type: "user", message: { content: [{ type: "tool_result", content: "Read" }] } },
+    { type: "result", subtype: "success" },
+  ];
+
+  it("GivenReadGrepAndOtherMessages_WhenCollected_ThenOnlyReadPathsRelativeToRoot", () => {
+    expect([...readPaths(messages, root)].sort()).toEqual([
+      "apps/api/src/app.ts",
+      "docs/security/chat.md",
+    ]);
+  });
+
+  it("GivenJsonLinesOrArray_WhenParsed_ThenSameMessages", () => {
+    const arr = parseLog(JSON.stringify(messages));
+    const jsonl = parseLog(messages.map((m) => JSON.stringify(m)).join("\n"));
+    expect(jsonl).toEqual(arr);
+    expect(parseLog("  ")).toEqual([]);
+  });
+});
+
+describe("coverage", () => {
+  const scope = {
+    base: "abc1234567",
+    areas: ["a.md"],
+    openRisks: ["r.md"],
+    entryPoints: ["e.ts"],
+    changed: ["c1.ts", "c2.ts", "c3.ts", "c4.ts", "c5.ts"],
+  };
+
+  it("GivenEveryRequiredFileButOneChanged_WhenJudged_ThenPassesAt80Percent", () => {
+    const cov = coverage(
+      scope,
+      new Set(["a.md", "r.md", "e.ts", "c1.ts", "c2.ts", "c3.ts", "c4.ts"]),
+    );
+    expect(Object.values(cov).every((c) => c.ok)).toBe(true);
+    expect(cov.changed.missed).toEqual(["c5.ts"]);
+  });
+
+  it("GivenOneAreaFileUnread_WhenJudged_ThenFailsAndNamesIt", () => {
+    const cov = coverage(
+      scope,
+      new Set(["r.md", "e.ts", "c1.ts", "c2.ts", "c3.ts", "c4.ts", "c5.ts"]),
+    );
+    expect(cov.areas.ok).toBe(false);
+    expect(cov.areas.missed).toEqual(["a.md"]);
+  });
+
+  it("GivenTheDec1ShallowRun_WhenJudged_ThenFails", () => {
+    const cov = coverage(scope, new Set(["a.md"]));
+    expect(cov.openRisks.ok).toBe(false);
+    expect(cov.entryPoints.ok).toBe(false);
+    expect(cov.changed.ok).toBe(false);
+  });
+
+  it("GivenAnEmptyScope_WhenJudged_ThenPasses", () => {
+    const cov = coverage(
+      { base: null, areas: [], openRisks: [], entryPoints: [], changed: [] },
+      new Set(),
+    );
+    expect(Object.values(cov).every((c) => c.ok)).toBe(true);
+  });
+
+  it("GivenCoverage_WhenReported_ThenTableResultAndMissedFiles", () => {
+    const cov = coverage(scope, new Set(["a.md"]));
+    const text = renderReport({
+      cov,
+      scope,
+      date: "2026-12-07",
+      runUrl: "https://x/run",
+      totalReads: 1,
+    });
+    expect(text).toContain("result: shallow");
+    expect(text).toContain("`abc12345` (last merged review)");
+    expect(text).toContain("| 0% ✗ | 80% |");
+    expect(text).toContain("- changed: c5.ts");
+    expect(text).toContain("- Run: https://x/run");
+    const passing = renderReport({
+      cov: coverage({ ...scope, base: null, changed: [] }, new Set(["a.md", "r.md", "e.ts"])),
+      scope: { ...scope, base: null },
+      date: "d",
+      totalReads: 3,
+    });
+    expect(passing).toContain("result: pass");
+    expect(passing).not.toContain("Not read");
+  });
+
+  it("GivenManyMissed_WhenReported_ThenListsTheFirst25", () => {
+    const many = {
+      base: null,
+      areas: [],
+      openRisks: [],
+      entryPoints: [],
+      changed: Array.from({ length: 30 }, (_, i) => `f${i}`),
+    };
+    const text = renderReport({
+      cov: coverage(many, new Set()),
+      scope: many,
+      date: "d",
+      totalReads: 0,
+    });
+    expect(text).toContain("Not read (30, first 25)");
+    expect(text).not.toContain("- changed: f25");
+  });
+});
+
+describe("stampFrontMatter", () => {
+  const doc =
+    "---\nversion: 9\nlast_reviewed: 2026-11-09\nreviewed_by: Andy\n---\n\n# T\n\nversion: 1 in body\n";
+
+  it("GivenMainAtVersion9_WhenStamped_ThenVersion10TodayAndReviewer", () => {
+    const out = stampFrontMatter(doc, versionOf(doc), "2026-12-07");
+    expect(out).toContain(
+      "---\nversion: 10\nlast_reviewed: 2026-12-07\nreviewed_by: system security review\n---",
+    );
+    expect(out).toContain("version: 1 in body");
+  });
+
+  it("GivenNoVersionOnMain_WhenStamped_ThenAddsMissingKeys", () => {
+    const out = stampFrontMatter("---\ntitle: x\n---\n# T\n", null, "2026-12-07");
+    expect(out).toMatch(
+      /^---\nreviewed_by: system security review\nlast_reviewed: 2026-12-07\nversion: 1\ntitle: x\n---/,
+    );
+    expect(versionOf("# no front matter")).toBe(null);
+  });
+});

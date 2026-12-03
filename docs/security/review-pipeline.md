@@ -14,6 +14,15 @@ How PR review findings reach the control plane (ADR-0097: review findings become
 - **Forged findings (R5).** A PR can edit its own review workflow and post made-up findings for itself. They are untrusted data: they only feed the config proposals sweep, whose titles are sanitized and shown as plain text ([`ui-and-mcp.md`](ui-and-mcp.md)), and nothing changes until Andy accepts a proposal.
 - **No new credential.** It reuses the Actions OIDC verifier; no secret, IAM grant or GitHub permission is added.
 
+## System security review coverage (AI-493)
+
+The weekly review (`system-security-review.yml`) must prove what it read. `scripts/security-review-coverage.mjs` (main's code, not agent output) lists the required scope before the agent runs, then reads the agent's execution log and counts its Read calls; Grep, Glob and the agent's own JSON don't count.
+
+- **Floors.** 100% of area files, risk files not closed and entry points (route and auth files, workflows, IAM Terraform); 80% of security-relevant files changed since the last merged review. Below a floor the job fails and no PR opens, so the next run's scope still starts at the last merged review.
+- **Record.** After the agent's edits pass the path checks, CI writes [`review-coverage.md`](review-coverage.md) and the threat model's `version` and `last_reviewed`; the agent can't author either. Every passing run opens a PR.
+- **No new credential or permission.** Same jobs and tokens; caps (ADR-0028): 250 turns, 60 minutes, on the subscription token.
+- **Residual.** A Read proves a file was opened, not understood; the floors stop a skim, not a careless reading.
+
 ## UI screenshots check: base and PR renders (AI-464, ADR-0176)
 
 - **What runs.** The `ui-screenshots` job (`contents: read`, no secret) renders the PR's base commit, then the PR, and uploads the screens that differ as the `screenshot-changes` artifact. The base is the PR's target commit: it gets the same read-only job as the PR's code.
