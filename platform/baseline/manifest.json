@@ -43,6 +43,10 @@
       "from": "template/.github/workflows/agent-run.yml"
     },
     {
+      "path": ".github/workflows/system-security-review.yml",
+      "from": "template/.github/workflows/system-security-review.yml"
+    },
+    {
       "path": ".github/workflows/deploy.yml",
       "from": "template/.github/workflows/deploy.yml",
       "pin": true,

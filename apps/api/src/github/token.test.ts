@@ -8,7 +8,9 @@ import {
   TOKEN_POLICY,
   TOKEN_RATE_LIMIT,
   actionsTokenVerifier,
+  SYSTEM_REVIEW_RUN_REF,
   executorEntry,
+  systemReviewEntry,
   type ActionsClaims,
 } from "./token";
 
@@ -267,5 +269,64 @@ describe("repo token endpoint: executor publish job (ADR-0063, ADR-0096)", () =>
       t.call(`/runs/${runId}/context`, { method: "GET" }, JSON.stringify(claims(OTHER)));
     expect((await context(await runFor(t, "BB", OTHER))).status).toBe(403);
     expect((await context(await runFor(t, "MG", OTHER))).status).toBe(200);
+  });
+});
+
+describe("repo token endpoint: a managed repo's system security review (ADR-0197)", () => {
+  const OTHER = "albernhagen/managed";
+  const review = (repository = OTHER, extra: Partial<ActionsClaims> = {}): ActionsClaims => ({
+    repository,
+    workflow_ref: `${repository}/.github/workflows/system-security-review.yml@refs/heads/main`,
+    job_workflow_ref: SYSTEM_REVIEW_RUN_REF,
+    run_id: "7",
+    ...extra,
+  });
+  async function setupWith(projects: { key: string; repos: string[] }[]) {
+    const t = githubApp({ verifyActionsToken: verify });
+    t.host.install(repo(OTHER));
+    await t.connections.save({ ...createdApp, connectedAt: "2026-11-03T00:00:00Z" });
+    for (const p of projects) {
+      await t.tracker.createProject({ name: p.key, key: p.key, repos: p.repos });
+    }
+    const ask = (c: ActionsClaims) => t.call(TOKEN_PATH, { method: "POST" }, JSON.stringify(c));
+    return { ...t, ask };
+  }
+
+  it("GivenARegisteredReposCallerRunningThePlatformReview_WhenItAsks_ThenATokenForThatRepo", async () => {
+    const { ask } = await setupWith([{ key: "MG", repos: [OTHER] }]);
+    const res = await ask(review());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ token: `fake-token-${OTHER}` });
+  });
+
+  it("GivenAnUnregisteredRepo_WhenItAsks_Then403", async () => {
+    const { ask } = await setupWith([{ key: "AI", repos: [REPO] }]);
+    expect((await ask(review())).status).toBe(403);
+  });
+
+  it("GivenTheReposOwnStepsOrAnotherBranchOrRef_WhenAsking_Then403", async () => {
+    const { ask } = await setupWith([{ key: "MG", repos: [OTHER] }]);
+    const callerRef = `${OTHER}/.github/workflows/system-security-review.yml@refs/heads/main`;
+    for (const extra of [
+      // The caller's own job, not the platform's reusable workflow.
+      { job_workflow_ref: callerRef },
+      { job_workflow_ref: undefined },
+      { job_workflow_ref: SYSTEM_REVIEW_RUN_REF.replace("refs/heads/main", "refs/heads/dev") },
+      { workflow_ref: callerRef.replace("refs/heads/main", "refs/heads/evil") },
+      { workflow_ref: `${OTHER}/.github/workflows/ci.yml@refs/heads/main` },
+      { workflow_ref: callerRef.replace(OTHER, REPO) },
+    ]) {
+      expect((await ask(review(OTHER, extra))).status).toBe(403);
+    }
+  });
+
+  it("GivenADisabledProject_WhenTheRuleIsChecked_ThenNoEntry", async () => {
+    const { tracker } = await setupWith([{ key: "MG", repos: [OTHER] }]);
+    const [project] = await tracker.listProjects();
+    expect(await systemReviewEntry(review(), async () => project!)).not.toBeNull();
+    expect(
+      await systemReviewEntry(review(), async () => ({ ...project!, enabled: false })),
+    ).toBeNull();
+    expect(await systemReviewEntry(review(), async () => null)).toBeNull();
   });
 });

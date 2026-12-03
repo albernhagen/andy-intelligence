@@ -87,6 +87,56 @@ describe("buildScope", () => {
   });
 });
 
+describe("buildScope, managed profile (AI-491)", () => {
+  const managed = {
+    "docs/security/threat-model.md": "",
+    ".github/workflows/ci.yml": "",
+    "src/server.ts": 'app.get("/health", h);',
+    "src/lib/math.ts": "export const add = 1;",
+    "src/auth.ts": "",
+    "web/app/api/users/route.ts": "export async function GET() {}",
+    "src/server.test.ts": 'app.get("/x", h);',
+    "infra/main.tf": 'resource "google_project_iam_member" "x" {}',
+    "terraform/dns.tf": 'resource "google_dns_record_set" "x" {}',
+    Dockerfile: "",
+    "README.md": "",
+  };
+  const names = Object.keys(managed);
+  const scope = buildScope({
+    files: names,
+    read: (f) => managed[f],
+    changed: [
+      "src/lib/math.ts",
+      "src/server.test.ts",
+      "terraform/dns.tf",
+      "Dockerfile",
+      "README.md",
+    ],
+    base: null,
+    profile: "managed",
+  });
+
+  it("GivenAnyLayout_WhenScoped_ThenRoutesAuthRouteHandlersWorkflowsAndIamTerraform", () => {
+    expect(scope.entryPoints).toEqual([
+      ".github/workflows/ci.yml",
+      "infra/main.tf",
+      "src/auth.ts",
+      "src/server.ts",
+      "web/app/api/users/route.ts",
+    ]);
+  });
+
+  it("GivenChangedFiles_WhenScoped_ThenAnySourceTerraformAndDockerfileButNoTestsOrDocs", () => {
+    expect(scope.changed).toEqual(["Dockerfile", "src/lib/math.ts", "terraform/dns.tf"]);
+  });
+
+  it("GivenAnUnknownProfile_WhenScoped_ThenThrows", () => {
+    expect(() => buildScope({ files: [], read, changed: [], base: null, profile: "x" })).toThrow(
+      /unknown profile/,
+    );
+  });
+});
+
 let nextId = 0;
 // An assistant tool_use and the user tool_result answering it, as the SDK logs them.
 const call = (name, input, { error = false, answered = true } = {}) => {

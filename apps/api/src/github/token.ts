@@ -1,5 +1,5 @@
 import { WorkTrackerError, type Project, type RunExecutor } from "@andy/contracts";
-import { AGENT_RUN_WORKFLOW, CLAUDE_EXECUTOR_REF } from "@andy/github";
+import { AGENT_RUN_WORKFLOW, CLAUDE_EXECUTOR_REF, PLATFORM_REPO } from "@andy/github";
 import { DomainError } from "@andy/domain";
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -18,7 +18,8 @@ import { RepoIndex } from "./webhooks";
  * token with contents + pull requests write on their own repo. No secret is stored in GitHub.
  * The executor's rule is narrower (ADR-0063, ADR-0096): a registered project's caller running the
  * platform executor gets one token per build run in flight, for the workflow run it was
- * dispatched to; the body names the run (`{"runId": "..."}`).
+ * dispatched to; the body names the run (`{"runId": "..."}`). A registered repo's system security
+ * review gets one through the platform's reusable workflow (ADR-0197).
  */
 
 export const TOKEN_PATH = "/github/token";
@@ -81,6 +82,29 @@ export async function executorEntry(
   const project = await registered(claims.repository);
   if (!project?.enabled) return null;
   return { ...claims, job_workflow_ref: CLAUDE_EXECUTOR_REF, runGrant: true };
+}
+
+/** A managed repo's caller of the system security review (template, AI-491). */
+export const SYSTEM_REVIEW_WORKFLOW = "system-security-review.yml";
+/** The platform's reusable review workflow, whose `publish` job asks for the token. */
+export const SYSTEM_REVIEW_RUN_REF = `${PLATFORM_REPO}/.github/workflows/system-security-review-run.yml@refs/heads/main`;
+
+/**
+ * The system review rule (ADR-0197): the caller is `system-security-review.yml` on `main` in its
+ * own repo, the job runs the platform's `system-security-review-run.yml@refs/heads/main` (so the
+ * job's steps are ours, not the repo's), and the repo is registered to an enabled project.
+ */
+export async function systemReviewEntry(
+  claims: ActionsClaims,
+  registered: RegisteredProject,
+): Promise<TokenPolicyEntry | null> {
+  const callerRef = `${claims.repository}/.github/workflows/${SYSTEM_REVIEW_WORKFLOW}@refs/heads/main`;
+  if (claims.job_workflow_ref !== SYSTEM_REVIEW_RUN_REF || claims.workflow_ref !== callerRef) {
+    return null;
+  }
+  const project = await registered(claims.repository);
+  if (!project?.enabled) return null;
+  return { ...claims, job_workflow_ref: SYSTEM_REVIEW_RUN_REF };
 }
 
 /** Claims a build run's one push grant; throws DomainError when refused. */
@@ -171,7 +195,11 @@ export function registerGitHubToken(app: Hono<AuthEnv>, deps: TokenDeps): void {
             p.repository === claims.repository &&
             p.workflow_ref === claims.workflow_ref &&
             (p.job_workflow_ref === undefined || p.job_workflow_ref === claims.job_workflow_ref),
-        ) ?? (deps.registeredProject ? await executorEntry(claims, deps.registeredProject) : null);
+        ) ??
+        (deps.registeredProject
+          ? ((await executorEntry(claims, deps.registeredProject)) ??
+            (await systemReviewEntry(claims, deps.registeredProject)))
+          : null);
       if (!entry) {
         log("WARNING", "workflow not allowed a repo token", { ...claims });
         return c.json({ error: "forbidden" }, 403);
