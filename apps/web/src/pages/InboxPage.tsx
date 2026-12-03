@@ -1,25 +1,44 @@
 import { useState } from "react";
 import { useParams } from "@tanstack/react-router";
-import type { Project, WaitingMerge } from "@andy/contracts";
+import type {
+  DependencyAlert,
+  DependencyAlertProblem,
+  Project,
+  WaitingMerge,
+} from "@andy/contracts";
 import { adviceLine, needsYouAdvice } from "@andy/domain";
 import { ConfigChanges } from "@/components/ConfigChanges";
 import { EpicBreakdownsWaiting, useWaitingBreakdowns } from "@/components/EpicBreakdown";
+import {
+  ALERT_GROUP,
+  AlertDetail,
+  AlertProblemDetail,
+  severityLabel,
+} from "@/components/inbox/DependencyAlerts";
 import { InboxTicketCard } from "@/components/inbox/InboxTicketCard";
+import { MilestoneInterviewsWaiting } from "@/components/MilestoneInterviewQuestions";
+import { MilestoneReviewsWaiting, useWaitingReviews } from "@/components/MilestoneReview";
 import { MergeDetail, mergeWhy } from "@/components/inbox/MergesWaiting";
 import { ProjectPlansWaiting, useWaitingPlans } from "@/components/ProjectPlan";
 import { ModelPricesToConfirm } from "@/components/models/ModelCatalog";
 import { EpicsToBreakDown, useEpicsToBreakDown } from "@/components/setup/FirstStories";
 import { Loading, QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
+import { useWaitingInterviews } from "@/lib/milestone-interview-queries";
 import { inboxCards, type InboxCard } from "@/lib/needs-you";
 import { useNeedsYou, useProjects } from "@/lib/queries";
 import { showsError } from "@/lib/live";
 import { useIsPhone } from "@/lib/use-phone";
 import { cn } from "@/lib/utils";
 
-/** One row of the inbox list: a PR waiting for Andy's merge, or a ticket waiting on him. */
+/**
+ * One row of the inbox list: a PR waiting for Andy's merge, a dependency alert or a repo whose
+ * alerts couldn't be checked (AI-498), or a ticket waiting on him.
+ */
 type Entry =
   | { kind: "merge"; id: string; group: string; merge: WaitingMerge }
+  | { kind: "alert"; id: string; group: string; alert: DependencyAlert }
+  | { kind: "alert-problem"; id: string; group: string; problem: DependencyAlertProblem }
   | { kind: "ticket"; id: string; group: string | null; card: InboxCard; projectName: string };
 
 /** The detail pane's id: list rows point `1`–`9`, `a` and Enter at it (shortcuts.ts). */
@@ -33,11 +52,13 @@ const DETAIL_ID = "inbox-detail";
  * it. On a phone, one decision at a time with its place in the queue.
  */
 export function InboxPage() {
-  const { projectId } = useParams({ strict: false });
+  const { projectId }: { projectId?: string } = useParams({ strict: false });
   const needsYou = useNeedsYou();
   const projects = useProjects();
   const plans = useWaitingPlans(projectId);
   const breakdowns = useWaitingBreakdowns(projectId);
+  const interviews = useWaitingInterviews(projectId);
+  const reviews = useWaitingReviews(projectId);
   // An epic with a drafted breakdown waiting is listed there, not under "to break down".
   const draftedKeys = breakdowns.shown.map((w) => w.epicKey);
   const toBreakDown = useEpicsToBreakDown(projectId, draftedKeys);
@@ -57,7 +78,17 @@ export function InboxPage() {
   const { active, stale } = inboxCards(needsYou.data, projectId);
   const { waitingMerges } = needsYou.data;
   const merges = waitingMerges.merges.filter((m) => !projectId || m.projectId === projectId);
-  const entries = inboxEntries(merges, active, stale, projects.data ?? [], !projectId);
+  const { dependencyAlerts } = needsYou.data;
+  const alerts = dependencyAlerts.alerts.filter((a) => !projectId || a.projectId === projectId);
+  const problems = dependencyAlerts.problems.filter((p) => !projectId || p.projectId === projectId);
+  const entries = inboxEntries(
+    merges,
+    { alerts, problems },
+    active,
+    stale,
+    projects.data ?? [],
+    !projectId,
+  );
   // Tickets, as the header and picker count them (AI-347); the heading adds waiting drafts and
   // plans as the header does (AI-478); merges have their own heading.
   const total = active.length + stale.length;
@@ -65,8 +96,12 @@ export function InboxPage() {
     total +
       plans.shown.length +
       breakdowns.shown.length +
+      interviews.shown.length +
+      reviews.shown.length +
       toBreakDown.shown.length +
-      merges.length ===
+      merges.length +
+      alerts.length +
+      problems.length ===
     0;
   const found = entries.findIndex((e) => e.id === picked?.id);
   const index = found !== -1 ? found : Math.min(picked?.index ?? 0, entries.length - 1);
@@ -77,7 +112,11 @@ export function InboxPage() {
     <h2 className="text-md font-medium">
       Needs you{" "}
       <span className="text-muted-foreground tabular-nums">
-        {total + plans.shown.length + breakdowns.shown.length}
+        {total +
+          plans.shown.length +
+          breakdowns.shown.length +
+          interviews.shown.length +
+          reviews.shown.length}
       </span>
     </h2>
   );
@@ -88,6 +127,8 @@ export function InboxPage() {
         {heading}
         <ProjectPlansWaiting projectId={projectId} />
         <EpicBreakdownsWaiting projectId={projectId} />
+        <MilestoneInterviewsWaiting projectId={projectId} />
+        <MilestoneReviewsWaiting projectId={projectId} />
         <EpicsToBreakDown projectId={projectId} skipKeys={draftedKeys} />
         {nothing && <p className="text-muted-foreground">Nothing needs you.</p>}
         {current && (
@@ -109,6 +150,8 @@ export function InboxPage() {
         {heading}
         <ProjectPlansWaiting projectId={projectId} />
         <EpicBreakdownsWaiting projectId={projectId} />
+        <MilestoneInterviewsWaiting projectId={projectId} />
+        <MilestoneReviewsWaiting projectId={projectId} />
         <EpicsToBreakDown projectId={projectId} skipKeys={draftedKeys} />
         {nothing && <p className="text-muted-foreground">Nothing needs you.</p>}
         {groupsOf(entries).map(({ title, rows }) => (
@@ -133,6 +176,11 @@ export function InboxPage() {
                 More tickets are in review than one read checks: some PRs may be missing.
               </p>
             )}
+            {title === ALERT_GROUP && dependencyAlerts.truncated && (
+              <p className="px-2 text-xs text-muted-foreground">
+                More repos or alerts than one read checks: some alerts may be missing.
+              </p>
+            )}
           </section>
         ))}
         <ConfigChanges projectId={projectId} />
@@ -150,6 +198,7 @@ const MERGE_GROUP = "Waiting for your merge";
 /** The list's rows in order: merges, the active tickets (by project under All projects), Stale. */
 function inboxEntries(
   merges: WaitingMerge[],
+  security: { alerts: DependencyAlert[]; problems: DependencyAlertProblem[] },
   active: InboxCard[],
   stale: InboxCard[],
   projects: Project[],
@@ -175,6 +224,18 @@ function inboxEntries(
     : active.map((c) => ticket(c, null));
   return [
     ...merges.map((m): Entry => ({ kind: "merge", id: m.prUrl, group: MERGE_GROUP, merge: m })),
+    ...security.alerts.map((a): Entry => ({
+      kind: "alert",
+      id: a.url,
+      group: ALERT_GROUP,
+      alert: a,
+    })),
+    ...security.problems.map((p): Entry => ({
+      kind: "alert-problem",
+      id: `alert-problem:${p.projectId}:${p.repo}`,
+      group: ALERT_GROUP,
+      problem: p,
+    })),
     ...activeRows,
     ...stale.map((c) => ticket(c, "Stale")),
   ];
@@ -194,6 +255,8 @@ function groupsOf(entries: Entry[]) {
 /** What a row says under its title: the one question, or how many and what kind. */
 function summary(entry: Entry): string {
   if (entry.kind === "merge") return `PR #${entry.merge.prNumber} · ${mergeWhy(entry.merge)}`;
+  if (entry.kind === "alert") return `${entry.alert.repo} · ${entry.alert.nextStep}`;
+  if (entry.kind === "alert-problem") return entry.problem.nextStep;
   const { questions } = entry.card;
   if (questions.length === 0) {
     // AI-444: a failed task's own reason, the same line the ticket page leads with.
@@ -213,11 +276,17 @@ function summary(entry: Entry): string {
 }
 
 function entryKey(entry: Entry): string {
-  return entry.kind === "merge" ? entry.merge.ticketKey : (entry.card.ticket?.key ?? "");
+  if (entry.kind === "merge") return entry.merge.ticketKey;
+  if (entry.kind === "alert") return severityLabel(entry.alert);
+  if (entry.kind === "alert-problem") return "Not checked";
+  return entry.card.ticket?.key ?? "";
 }
 
 function entryTitle(entry: Entry): string {
-  return entry.kind === "merge" ? entry.merge.ticketTitle : (entry.card.ticket?.title ?? "Ticket");
+  if (entry.kind === "merge") return entry.merge.ticketTitle;
+  if (entry.kind === "alert") return `${entry.alert.packageName}: ${entry.alert.summary}`;
+  if (entry.kind === "alert-problem") return entry.problem.headline;
+  return entry.card.ticket?.title ?? "Ticket";
 }
 
 /**
@@ -251,11 +320,10 @@ function Row({ entry, picked, onPick }: { entry: Entry; picked: boolean; onPick:
 }
 
 function Detail({ entry, only }: { entry: Entry; only?: boolean }) {
-  return entry.kind === "merge" ? (
-    <MergeDetail merge={entry.merge} />
-  ) : (
-    <InboxTicketCard card={entry.card} projectName={entry.projectName} only={only} />
-  );
+  if (entry.kind === "merge") return <MergeDetail merge={entry.merge} />;
+  if (entry.kind === "alert") return <AlertDetail alert={entry.alert} />;
+  if (entry.kind === "alert-problem") return <AlertProblemDetail problem={entry.problem} />;
+  return <InboxTicketCard card={entry.card} projectName={entry.projectName} only={only} />;
 }
 
 /** The phone's one decision (AI-371): its place in the queue, then the first question. */

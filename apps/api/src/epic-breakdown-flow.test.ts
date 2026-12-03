@@ -40,6 +40,7 @@ const proposal: EpicBreakdownProposal = {
       blockedBy: [0],
     },
   ],
+  questions: [],
 };
 
 async function setup({ approved = true } = {}) {
@@ -150,6 +151,19 @@ describe("epic breakdowns over MCP and REST (AI-383)", () => {
     expect((await mcp("list_needs_me")).data.epicBreakdowns).toEqual([]);
   });
 
+  it("GivenASubmittedBreakdown_WhenApprovedOverMcpWithUpNext_ThenTheTicketsAreInUpNext", async () => {
+    const { mcp, epic, children } = await setup();
+    await mcp("submit_epic_breakdown", { ticket: epic.key, breakdown: proposal });
+
+    const approved = await mcp("approve_epic_breakdown", { ticket: epic.key, upNext: true });
+
+    expect(approved.isError).toBe(false);
+    expect(approved.data.breakdown).toMatchObject({ status: "approved", toUpNext: true });
+    const made = await children();
+    expect(made.map((c) => c.stage)).toEqual(["backlog", "backlog"]);
+    expect(made.every((c) => c.upNextRank !== null)).toBe(true);
+  });
+
   it("GivenASubmittedBreakdown_WhenSentBackOverRest_ThenNothingIsCreatedAndMcpCantDecideItAgain", async () => {
     const { mcp, rest, epic, children } = await setup();
     await mcp("submit_epic_breakdown", { ticket: epic.key, breakdown: proposal });
@@ -162,5 +176,86 @@ describe("epic breakdowns over MCP and REST (AI-383)", () => {
     const again = await mcp("reject_epic_breakdown", { ticket: epic.key, reason: "x" });
     expect(again.isError).toBe(true);
     expect(again.text).toContain("no breakdown to decide");
+  });
+});
+
+describe("epic breakdown questions through the real services (AI-481)", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+
+  const decision = (question: string, required: boolean) => ({
+    question,
+    required,
+    context: "Changes two tickets.",
+    options: [
+      { label: "Yes", consequence: "Adds a ticket." },
+      { label: "No", consequence: "Keeps it small." },
+    ],
+    recommendation: { answer: "No", reason: "Smaller." },
+  });
+  const asking = {
+    ...proposal,
+    questions: [decision("Sync to Strava?", true), decision("Show pace?", false)],
+  };
+  const planEpicRuns = async (t: Awaited<ReturnType<typeof setup>>["t"], projectId: string) =>
+    (await t.runs.listActive(projectId)).filter((r) => r.step === "plan-epic");
+
+  it("GivenADraftWithQuestions_WhenAndyAnswersTheLastRequiredOneOverMcp_ThenTheRedraftStarts", async () => {
+    const { t, mcp, rest, project, epic } = await setup();
+    expect((await rest("", asking)).status).toBe(201);
+    const [required, optional] = await t.tracker.listQuestions({ ticketId: epic.id });
+
+    expect(
+      (await mcp("answer_question", { questionId: optional!.id, answer: "Yes" })).isError,
+    ).toBe(false);
+    expect(await planEpicRuns(t, project.id)).toEqual([]);
+
+    expect(
+      (await mcp("answer_question", { questionId: required!.id, answer: "Yes" })).isError,
+    ).toBe(false);
+    const [run] = await planEpicRuns(t, project.id);
+    expect(run).toMatchObject({ ticketId: epic.id, status: "queued" });
+    expect(run!.prompt).toContain('"answers":[{"question":"Sync to Strava?","answer":"Yes"}');
+  });
+
+  it("GivenTheDialIsFull_WhenTheLastRequiredQuestionIsAnswered_ThenTheAnswerStandsAndTheRefusalIsLogged", async () => {
+    const { t, mcp, rest, project, epic } = await setup();
+    await t.tracker.updateProject(project.id, { runsAtOnce: 1 });
+    await t.runs.create({
+      projectId: project.id,
+      ticketId: "other",
+      step: "build",
+      route: { harness: "claude-code", provider: "claude-sub", model: "sonnet" },
+      tier: "fast",
+      deadline: null,
+      prompt: "x",
+      maxTurns: 1,
+    });
+    expect((await rest("", asking)).status).toBe(201);
+    const [required] = await t.tracker.listQuestions({ ticketId: epic.id });
+
+    const answered = await mcp("answer_question", { questionId: required!.id, answer: "Yes" });
+    expect(answered.isError).toBe(false);
+    expect((await t.tracker.getQuestion(required!.id))?.status).toBe("answered");
+    expect(await planEpicRuns(t, project.id)).toEqual([]);
+    expect(
+      vi
+        .mocked(console.log)
+        .mock.calls.some((c) => String(c[0]).includes("epic breakdown redraft not started")),
+    ).toBe(true);
+
+    // With a free slot, start_epic_breakdown redrafts the waiting draft by hand.
+    await t.tracker.updateProject(project.id, { runsAtOnce: 4 });
+    expect((await mcp("start_epic_breakdown", { ticket: epic.key })).isError).toBe(false);
+    expect(await planEpicRuns(t, project.id)).toHaveLength(1);
+  });
+
+  it("GivenARequiredQuestionOpen_WhenStartEpicBreakdownIsCalled_ThenRefusedWithTheReason", async () => {
+    const { mcp, rest, epic } = await setup();
+    expect((await rest("", asking)).status).toBe(201);
+    const res = await mcp("start_epic_breakdown", { ticket: epic.key });
+    expect(res.isError).toBe(true);
+    expect(res.text).toContain("answer its required questions");
   });
 });

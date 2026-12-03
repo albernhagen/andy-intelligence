@@ -81,6 +81,8 @@ export const LATER_STEP_TIERS = {
   fix: "by_size",
   // AI-436: a ticket's refine chat.
   "refine-chat": "strong",
+  // AI-483: the milestone-end review weighs the whole milestone.
+  "milestone-review": "strong",
 } as const;
 
 const StepTiers = z.preprocess(
@@ -127,11 +129,23 @@ export const RoutingConfig = z
   .refine(chatOnlyForClaudeSub, CHAT_ONLY_CLAUDE_SUB);
 export type RoutingConfig = z.infer<typeof RoutingConfig>;
 
+/**
+ * Each model family's default model per tier (AI-508, Andy 2026-12-03): one row per provider
+ * family, so another provider can add its comparable tiers later. Claude's are Claude Code
+ * aliases, which the weekly model refresh moves to each family's newest version (AI-477).
+ */
+export const DEFAULT_TIER_MODELS = {
+  claude: { frontier: "fable", strong: "opus", fast: "sonnet", cheap: "haiku" },
+} as const satisfies Record<string, Record<TierKey, string>>;
+
 const claude = (model: string) => [{ harness: "claude-code", provider: "claude-sub", model }];
+const claudeTier = (tier: TierKey) => claude(DEFAULT_TIER_MODELS.claude[tier]);
 
 /**
- * Today's routing (`TIER_ROUTES` and `buildRoute` in @andy/domain, ADR-0050): Opus for frontier
- * and strong, Sonnet for fast and cheap; refine on fast, plan, build and sync by size. Only
+ * The default routing (`TIER_ROUTES` and `buildRoute` in @andy/domain, ADR-0050): Fable for
+ * frontier, Opus for strong, Sonnet for fast, Haiku for cheap (`DEFAULT_TIER_MODELS`); no default
+ * step uses frontier or cheap, only a ticket or epic pin or a step moved there. Refine on fast,
+ * plan, build and sync by size. Only
  * claude-sub is on; its levels match the quota policy (reserve 20%, warn 70%, pause 80%).
  * What `RoutingConfigStore.getGlobal` returns until Andy saves one.
  */
@@ -158,10 +172,10 @@ export const DEFAULT_ROUTING: RoutingConfig = RoutingConfig.parse({
     // claude-api (AI-260): LATER_PROVIDERS, off until Andy enables it.
   },
   tiers: {
-    frontier: claude("opus"),
-    strong: claude("opus"),
-    fast: claude("sonnet"),
-    cheap: claude("sonnet"),
+    frontier: claudeTier("frontier"),
+    strong: claudeTier("strong"),
+    fast: claudeTier("fast"),
+    cheap: claudeTier("cheap"),
   },
   steps: {
     refine: "fast",

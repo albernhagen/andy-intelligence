@@ -1,0 +1,6 @@
+// Dead-code check: unused files, exports and dependencies. Runs in `pnpm lint`. Knip finds
+// src/index.ts and src/main.ts as entries on its own; add more under "entry" as the project grows.
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignoreExportsUsedInFile": true,
+}

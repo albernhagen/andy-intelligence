@@ -1,29 +1,33 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BREAKDOWN_LIMITS,
   type EpicBreakdown,
   type Milestone,
+  type Question,
   type Run,
   type Ticket,
 } from "@andy/contracts";
-import { isInFlight, wasDispatched } from "@andy/domain";
+import { isInFlight } from "@andy/domain";
 import { MILESTONE_STATUS } from "@/components/MilestoneControls";
 import { RejectControls } from "@/components/ProjectPlan";
 import { QueryError } from "@/components/Status";
 import { TypeMarker } from "@/components/TicketMarkers";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { unwrap, useApi } from "@/lib/api";
 import { useLivePoll } from "@/lib/live";
-import { useMilestones, useRuns } from "@/lib/queries";
+import { useMilestones, useRuns, useTicketQuestions } from "@/lib/queries";
 
 /**
  * Epic breakdowns (AI-383, ADR-0155): on a top-level epic's panel, "Draft tickets" starts a
  * plan-epic agent task; its drafted tickets wait here (and in the inbox) until Andy approves them
- * (they land under the epic in Ideas) or sends them back with a note. Every drafted field is
- * untrusted agent output: shown as plain text, never markdown.
+ * (they land under the epic in Ideas) or sends them back with a note. A draft's open decisions
+ * (AI-481) are questions on the epic, answered on its panel or in the inbox; the last required
+ * answer redrafts with the answers. Every drafted field is untrusted agent output: shown as plain
+ * text, never markdown.
  */
 
 type TicketPath = { projectId: string; ticketId: string };
@@ -64,7 +68,6 @@ export function useWaitingBreakdowns(projectId?: string) {
 export function draftBlocker(
   epic: Pick<Ticket, "key" | "stage" | "archived" | "milestoneId">,
   milestones: Milestone[],
-  drafts: Pick<Run, "executor" | "localRun">[],
 ): string | null {
   if (epic.archived) return `${epic.key} is archived.`;
   if (epic.stage === "cancelled" || epic.stage === "done")
@@ -73,8 +76,6 @@ export function draftBlocker(
   if (!milestone) return "Pick a milestone for this epic first.";
   if (milestone.status !== "approved")
     return `${milestone.name} is ${MILESTONE_STATUS[milestone.status].label.toLowerCase()}: approve it on the roadmap first.`;
-  if (drafts.filter(wasDispatched).length >= BREAKDOWN_LIMITS.draftsPerEpic)
-    return `Used its ${BREAKDOWN_LIMITS.draftsPerEpic} drafting tasks: write the tickets by hand, or submit them over MCP (submit_epic_breakdown).`;
   return null;
 }
 
@@ -90,6 +91,7 @@ function TopLevelBreakdown({ ticket }: { ticket: Ticket }) {
   const breakdown = useEpicBreakdown(path);
   const milestones = useMilestones(ticket.projectId);
   const runs = useRuns(path);
+  const questions = useTicketQuestions(path);
   // AI-438: never render nothing. A missing read shows why, a slow one says it is loading. A
   // failed background poll keeps the last data on screen (a waiting draft keeps its controls).
   const failed = [
@@ -119,11 +121,21 @@ function TopLevelBreakdown({ ticket }: { ticket: Ticket }) {
     const milestone = milestones.data.find((m) => m.id === ticket.milestoneId);
     body =
       current && (current.status === "proposed" || current.status === "approving") ? (
-        <WaitingBreakdown path={path} breakdown={current} />
+        <>
+          <BreakdownQuestions
+            path={path}
+            breakdown={current}
+            questions={questions.data ?? []}
+            drafting={drafting}
+            blocker={draftBlocker(ticket, milestones.data)}
+          />
+          <WaitingBreakdown path={path} breakdown={current} />
+        </>
       ) : current?.status === "approved" ? (
         <p className="text-sm">
           Approved: {current.ticketIds.length}{" "}
-          {current.ticketIds.length === 1 ? "ticket" : "tickets"} created in Ideas.
+          {current.ticketIds.length === 1 ? "ticket" : "tickets"} created in{" "}
+          {current.toUpNext ? "Up next" : "Ideas"}.
         </p>
       ) : drafting ? (
         <p role="status" className="text-sm">
@@ -145,7 +157,7 @@ function TopLevelBreakdown({ ticket }: { ticket: Ticket }) {
           )}
           <StartDraft
             path={path}
-            blocker={draftBlocker(ticket, milestones.data, drafts)}
+            blocker={draftBlocker(ticket, milestones.data)}
             roadmap={milestone !== undefined && milestone.status !== "approved"}
             again={current?.status === "rejected"}
           />
@@ -171,12 +183,15 @@ function StartDraft({
   blocker,
   roadmap,
   again,
+  redraft = false,
 }: {
   path: TicketPath;
   blocker: string | null;
   /** The epic's milestone isn't approved: link the roadmap, where Andy approves it. */
   roadmap: boolean;
   again: boolean;
+  /** A waiting draft with answers (AI-481): the new draft replaces it. */
+  redraft?: boolean;
 }) {
   const api = useApi();
   const queryClient = useQueryClient();
@@ -195,7 +210,7 @@ function StartDraft({
       await queryClient.invalidateQueries();
     },
   });
-  const label = again ? "Draft tickets again" : "Draft tickets";
+  const label = redraft ? "Redraft with answers" : again ? "Draft tickets again" : "Draft tickets";
   return (
     <div className="space-y-1">
       <Button
@@ -241,14 +256,106 @@ function StartDraft({
   );
 }
 
+/** Whether a waiting draft may be redrafted: an answer, and no required question open (AI-481). */
+export function redraftReady(breakdown: EpicBreakdown, questions: Question[]): boolean {
+  const asked = breakdown.questionIds.map((id, i) => ({
+    required: breakdown.proposal.questions[i]?.required ?? false,
+    status: questions.find((q) => q.id === id)?.status,
+  }));
+  return (
+    asked.some((a) => a.status === "answered") &&
+    !asked.some((a) => a.required && a.status === "open")
+  );
+}
+
+/**
+ * A waiting draft's questions (AI-481): each with Required or Optional and its answer, or that it
+ * waits (answer it in Open questions above, or in the inbox). While the redraft runs, its task's
+ * link; when it could not start on its own (a cap), "Redraft with answers".
+ */
+function BreakdownQuestions({
+  path,
+  breakdown,
+  questions,
+  drafting,
+  blocker,
+}: {
+  path: TicketPath;
+  breakdown: EpicBreakdown;
+  questions: Question[];
+  drafting: Run | undefined;
+  blocker: string | null;
+}) {
+  if (breakdown.questionIds.length === 0 && !drafting) return null;
+  const rows = breakdown.questionIds.map((id, i) => ({
+    id,
+    drafted: breakdown.proposal.questions[i],
+    stored: questions.find((q) => q.id === id),
+  }));
+  const requiredOpen = rows.filter(
+    (r) => r.drafted?.required && r.stored?.status === "open",
+  ).length;
+  const ready = breakdown.status === "proposed" && redraftReady(breakdown, questions);
+  return (
+    <div className="space-y-2 text-sm">
+      {rows.length > 0 && (
+        <>
+          <p>
+            {requiredOpen > 0
+              ? `${requiredOpen} required ${requiredOpen === 1 ? "question waits" : "questions wait"} for you. The draft below uses the recommendations; answering the last required one redrafts it with your answers.`
+              : "The draft below uses the recommendations where a question is unanswered."}
+          </p>
+          <ul aria-label="Breakdown questions" className="space-y-1">
+            {rows.map((r) => (
+              <li key={r.id} className="rounded-md border border-border p-2">
+                <p className="flex flex-wrap items-center gap-2">
+                  <span className="min-w-0 flex-1 wrap-anywhere">
+                    {r.drafted?.question ?? r.stored?.text}
+                  </span>
+                  <Badge>{r.drafted?.required ? "Required" : "Optional"}</Badge>
+                </p>
+                <p className="text-xs text-muted-foreground wrap-anywhere">
+                  {r.stored?.status === "answered"
+                    ? `Answered: ${r.stored.answer ?? ""}`
+                    : r.stored?.status === "withdrawn"
+                      ? `Withdrawn; the draft uses: ${r.drafted?.recommendation.answer ?? ""}`
+                      : `Waiting for you; the draft uses: ${r.drafted?.recommendation.answer ?? ""}`}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {drafting ? (
+        <p role="status">
+          <Link
+            to="/p/$projectId/runs/$runId"
+            params={{ projectId: path.projectId, runId: drafting.id }}
+            className="underline underline-offset-2"
+          >
+            Agent task · plan-epic
+          </Link>{" "}
+          is redrafting with your answers. The new draft replaces this one.
+        </p>
+      ) : (
+        ready && <StartDraft path={path} blocker={blocker} roadmap={false} again redraft />
+      )}
+    </div>
+  );
+}
+
 /** A waiting draft: the summary, each drafted ticket, then Approve and Send back. */
 function WaitingBreakdown({ path, breakdown }: { path: TicketPath; breakdown: EpicBreakdown }) {
   const api = useApi();
   const queryClient = useQueryClient();
   const { tickets } = breakdown.proposal;
   const approving = breakdown.status === "approving";
+  // AI-482: approve into Up next, so auto-refine starts on the tickets in draft order.
+  const [upNext, setUpNext] = useState(breakdown.toUpNext);
   const decide = useMutation({
-    mutationFn: async (body: { decision: "approved" } | { decision: "rejected"; reason: string }) =>
+    mutationFn: async (
+      body: { decision: "approved"; upNext: boolean } | { decision: "rejected"; reason: string },
+    ) =>
       unwrap(
         await api.POST("/api/projects/{projectId}/tickets/{ticketId}/breakdown/decision", {
           params: { path },
@@ -298,12 +405,19 @@ function WaitingBreakdown({ path, breakdown }: { path: TicketPath; breakdown: Ep
           </li>
         ))}
       </ol>
+      <Checkbox
+        label="Send to Up next"
+        description="Auto-refine starts on them in this order. Off: they land in Ideas."
+        checked={upNext}
+        disabled={decide.isPending || approving}
+        onCheckedChange={(on) => setUpNext(on === true)}
+      />
       <div className="flex flex-wrap items-center gap-2">
         <Button
           size="sm"
           className="h-11 sm:h-8"
           disabled={decide.isPending}
-          onClick={() => decide.mutate({ decision: "approved" })}
+          onClick={() => decide.mutate({ decision: "approved", upNext })}
         >
           {approving
             ? `Finish approval: ${breakdown.ticketIds.length} of ${tickets.length} tickets created`

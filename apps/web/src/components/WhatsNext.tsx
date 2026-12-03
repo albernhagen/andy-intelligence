@@ -53,7 +53,14 @@ export function WhatsNext({ projectId }: { projectId: string }) {
                 variant={i === 0 ? "default" : "outline"}
                 className="h-11 sm:h-8"
               >
-                <Link to={a.href as string}>{a.linkLabel}</Link>
+                {a.href.startsWith("https://") ? (
+                  // AI-505: a step done on the code host (main's checks) opens there.
+                  <a href={a.href} target="_blank" rel="noopener noreferrer">
+                    {a.linkLabel}
+                  </a>
+                ) : (
+                  <Link to={a.href as string}>{a.linkLabel}</Link>
+                )}
               </Button>
               {i === 0 && more > 0 && (
                 <Button

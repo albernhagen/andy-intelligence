@@ -31,9 +31,11 @@ import {
   IdeateService,
   ProjectPlanService,
   EpicBreakdownService,
+  MilestoneReviewService,
   ProjectTaskResults,
   TicketService,
   WaitingMergesReader,
+  DependencyAlertsReader,
   WhatsNewReader,
   ReleaseReader,
   ReleaseService,
@@ -77,6 +79,8 @@ import {
   InMemoryMergeQueueStore,
   InMemoryTicketCostStore,
   type EventActor,
+  type MilestoneReviewStore,
+  type MilestoneStore,
   type NightLaunchStore,
   type Ticket,
   type WorkTracker,
@@ -89,6 +93,7 @@ import { BaselineProposer } from "./github/registration";
 import { ChatService } from "./chat-service";
 import { BriefChatService } from "./brief-chat-service";
 import { PlanChatService } from "./plan-chat-service";
+import { PlanQuestions } from "./plan-questions";
 import { IdeateChatService } from "./ideate-chat-service";
 import { MilestoneInterviewService, OFF_NO_GATEWAY } from "./milestone-interview-service";
 import { RefineChatService } from "./refine-chat-service";
@@ -101,6 +106,7 @@ import { runnerCredentials } from "./runners";
 import { OpenRouterGateway } from "./openrouter";
 import { PullRequestMerger } from "./merge";
 import { SetupChecklistReader } from "./setup";
+import { BaselineDriftService } from "./github/baseline-drift";
 import { NextActionsReader } from "./next-actions";
 import { OnboardingReader } from "./onboarding";
 import { SpendSettingsService } from "./spend";
@@ -179,6 +185,7 @@ export const METERED_READS = {
   reviewFindings: ["recent"],
   releaseNotes: ["get", "listForProject"],
   milestones: ["list", "get"],
+  milestoneReviews: ["get", "listOpen"],
   quota: ["latest", "clearsSince"],
   nightLaunches: ["get", "listForProject", "findActive"],
   deployments: ["get", "list", "latestGood"],
@@ -226,7 +233,26 @@ export function createServices(raw: AppDeps): Services {
     ? { ...costed, ...bumpOnWrite(costed.tracker, costed.runs, versions) }
     : costed;
   // ADR-0164: every ticket write keeps its epic's stage in step; the epic's write bumps too.
-  const deps = { ...bumped, tracker: syncEpicStages(bumped.tracker) };
+  // AI-483: an epic reaching Done may finish its milestone, which starts the milestone's review.
+  // AI-483: dispatch's milestone reads also list the reviews not marked done (milestones in order).
+  const deps = {
+    ...bumped,
+    tracker: syncEpicStages(
+      bumped.tracker,
+      bumped.milestoneReviews
+        ? async (epic) => {
+            if (!reviews) return;
+            await reviews.epicDone(epic, (projectId, milestoneId) =>
+              runs.requestMilestoneReview(projectId, milestoneId, "system", { auto: true }),
+            );
+          }
+        : undefined,
+    ),
+    milestones:
+      bumped.milestones && bumped.milestoneReviews
+        ? withOpenReviews(bumped.milestones, bumped.milestoneReviews)
+        : bumped.milestones,
+  };
   const readCache = versions ? new ProjectReadCache(versions) : null;
   // AI-317: the board and ticket list refresh from changed tickets, not the whole project.
   const snapshots = readCache ? new TicketSnapshots(deps.tracker) : null;
@@ -295,6 +321,28 @@ export function createServices(raw: AppDeps): Services {
           applyRun: (run, output) => breakdowns!.applyRun(run, output),
         }
       : null;
+  // AI-483: milestone-review tasks are checked, prompted and stored by the review service, built
+  // below with the ticket service; null without a review or milestone store.
+  const milestoneTasks: Pick<
+    MilestoneReviewService,
+    "prepareTask" | "started" | "startFailed" | "applyRun" | "ended"
+  > | null =
+    deps.milestoneReviews && deps.milestones
+      ? {
+          prepareTask: (project, milestoneId, repo, auto) =>
+            reviewService().prepareTask(project, milestoneId, repo, auto),
+          started: (run, start, actor, auto) => reviewService().started(run, start, actor, auto),
+          startFailed: (projectId, milestoneId, actor, auto, reason, runId) =>
+            reviewService().startFailed(projectId, milestoneId, actor, auto, reason, runId),
+          applyRun: (run, output) => reviewService().applyRun(run, output),
+          ended: (run) => reviewService().ended(run),
+        }
+      : null;
+  /** The review service, built below; only called once both stores are set. */
+  function reviewService(): MilestoneReviewService {
+    if (!reviews) throw new Error("milestone reviews aren't wired on this instance");
+    return reviews;
+  }
   // AI-323: stores and fails digest summaries from summarize runs' reports and ends.
   const summaryResults =
     deps.digestSummaries && deps.releaseNotes
@@ -393,6 +441,7 @@ export function createServices(raw: AppDeps): Services {
     epicTasks,
     verifyResults,
     catalogNow,
+    milestoneTasks,
   );
   const refiner = new RefineDispatcher(deps.tracker, deps.runs, runs, now, deps.milestones ?? null);
   // AI-124/AI-125: when a launch ends, its morning PR opens (or an empty epic branch goes),
@@ -522,6 +571,25 @@ export function createServices(raw: AppDeps): Services {
     deps.routing ?? null,
     tickets,
     (ticket) => verifying.entered(ticket),
+    // AI-481: answering an epic breakdown's last open decision redrafts it with the answers, as
+    // the one who answered; a refusal (drafts used, a cap) leaves the Redraft button.
+    async (question, actor) => {
+      try {
+        if (breakdowns && (await breakdowns.redraftDue(question))) {
+          await runs.requestEpicTask(question.projectId, question.ticketId, actor);
+        }
+      } catch (err) {
+        console.log(
+          JSON.stringify({
+            severity: "WARNING",
+            message: "epic breakdown redraft not started",
+            component: "epic-breakdown",
+            questionId: question.id,
+            reason: err instanceof Error ? err.message : String(err),
+          }),
+        );
+      }
+    },
   );
   // AI-188: a deploy to a project's first environment starts its verify task (ADR-0159).
   const verification =
@@ -661,6 +729,8 @@ export function createServices(raw: AppDeps): Services {
   );
   // AI-432: the plan chat, through the chat gateway; off (it says why) without one.
   const planChat = new PlanChatService(deps.tracker, plans, brief, chat, now);
+  // AI-486: the plan's questions; the last required answer redrafts (chat on, else a task).
+  const planQuestions = new PlanQuestions(plans, planChat, runs);
   // AI-433: the ideate chat, the same way.
   const ideateChat = new IdeateChatService(deps.tracker, ideate, brief, chat, now);
   // AI-434: a milestone's interview, the same way; absent without a milestone store.
@@ -686,6 +756,19 @@ export function createServices(raw: AppDeps): Services {
   const breakdowns: EpicBreakdownService | null =
     deps.epicBreakdowns && milestoneService
       ? new EpicBreakdownService(deps.tracker, deps.epicBreakdowns, service, milestoneService, now)
+      : null;
+  // AI-483: milestone-end reviews; their tasks start through `runs` (automatically, via the epic
+  // stage hook above, or by Andy).
+  const reviews: MilestoneReviewService | null =
+    deps.milestoneReviews && deps.milestones
+      ? new MilestoneReviewService(
+          deps.tracker,
+          deps.milestoneReviews,
+          deps.milestones,
+          service,
+          deps.runs,
+          now,
+        )
       : null;
   const configProposals = deps.configChanges
     ? new ConfigProposals(
@@ -790,10 +873,12 @@ export function createServices(raw: AppDeps): Services {
     ideate,
     plans,
     planChat,
+    planQuestions,
     ideateChat,
     milestoneInterview,
     refineChat,
     breakdowns,
+    milestoneReviews: reviews,
     configProposals,
     configRevert,
     routing,
@@ -813,8 +898,22 @@ export function createServices(raw: AppDeps): Services {
       connection ? new ConnectedCodeHost(connection) : null,
     ),
     onboarding,
+    // AI-496: baseline version and drift per repo, and the App's update PR.
+    baselineDrift: new BaselineDriftService(
+      deps.tracker,
+      connection ? new ConnectedCodeHost(connection) : null,
+      now,
+    ),
     // AI-445: the What's next card and MCP `next_actions` share this reader.
-    nextActions: new NextActionsReader(deps.tracker, board, plans, brief, onboarding, roadmap),
+    nextActions: new NextActionsReader(
+      deps.tracker,
+      board,
+      plans,
+      brief,
+      onboarding,
+      roadmap,
+      mergeHolds,
+    ),
     spend: new SpendSettingsService(
       projects,
       async (id) => (await deps.tracker.getProject(id))?.spendCaps ?? null,
@@ -843,6 +942,12 @@ export function createServices(raw: AppDeps): Services {
       now,
       // AI-388: each listed PR's place in its repo's merge queue.
       mergeQueue,
+    ),
+    // AI-498: open high and critical dependency alerts, read from the connected host and cached.
+    dependencyAlerts: new DependencyAlertsReader(
+      deps.tracker,
+      connection ? new ConnectedCodeHost(connection) : null,
+      now,
     ),
     digestSummaries,
     // AI-220: MCP `merge_pr`, through the connected host with the gate's findings source.
@@ -881,5 +986,23 @@ function connectedEpicBranches(
   return {
     open: async (projectId, epic) =>
       (await connection.codeHost()) ? branches.open(projectId, epic) : null,
+  };
+}
+
+/**
+ * The milestone store with the ids of milestones whose review isn't marked done (AI-483), which
+ * the milestones-in-order dispatch rule reads (`MilestoneReader.listOpenReviews`).
+ */
+function withOpenReviews(
+  store: MilestoneStore,
+  reviews: MilestoneReviewStore,
+): MilestoneStore & { listOpenReviews: (projectId: string) => Promise<string[]> } {
+  return {
+    list: (projectId) => store.list(projectId),
+    get: (projectId, id) => store.get(projectId, id),
+    create: (milestone) => store.create(milestone),
+    replace: (milestone, ifUpdatedAt) => store.replace(milestone, ifUpdatedAt),
+    listOpenReviews: async (projectId) =>
+      (await reviews.listOpen(projectId)).map((r) => r.milestoneId),
   };
 }

@@ -28,6 +28,7 @@ export const SETTING_LABELS: Record<keyof ProjectSettings, string> = {
   mergeMode: "Merge mode",
   runsAtOnce: "Agent tasks at once",
   paused: "Paused",
+  milestonesInOrder: "Milestones in order",
   defaultWorker: "Default worker",
   executor: "Default executor",
   emailNotifications: "Email notifications",
@@ -144,7 +145,7 @@ export interface RoutingLabel {
 export const TIER_LABELS: Record<TierKey, RoutingLabel> = {
   frontier: {
     name: "Frontier",
-    description: "The most capable model, for work a step or ticket pins here.",
+    description: "The most capable model (Fable by default), for work a step or ticket pins here.",
   },
   strong: {
     name: "Strong",
@@ -156,7 +157,7 @@ export const TIER_LABELS: Record<TierKey, RoutingLabel> = {
   },
   cheap: {
     name: "Cheap",
-    description: "The lowest cost, for steps you move here.",
+    description: "The lowest cost (Haiku by default), for steps you move here.",
   },
 };
 
@@ -188,6 +189,10 @@ export const STEP_LABELS: Record<RunStep, RoutingLabel> = {
   "refine-chat": {
     name: "Refine chat",
     description: "One chat turn with Claude refining a ticket",
+  },
+  "milestone-review": {
+    name: "Milestone review",
+    description: "Reviews a finished milestone's architecture, security and product",
   },
 };
 

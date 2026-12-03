@@ -1,8 +1,9 @@
-import { useId, type ReactNode } from "react";
-import { Link, useParams, useRouterState } from "@tanstack/react-router";
+import { useEffect, useId, type ReactNode } from "react";
+import { Link, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import { MergeMode, type Project } from "@andy/contracts";
 import { suggestedMergeMode } from "@andy/domain";
 import { LayerOrderHint } from "@/components/RouteLayers";
+import { BaselineStatus } from "@/components/BaselineStatus";
 import { LogoSettings } from "@/components/LogoSettings";
 import { ProjectMark } from "@/components/ProjectMark";
 import { ClearQuotaIdle } from "@/components/ClearQuotaIdle";
@@ -44,20 +45,26 @@ import {
  * section links on the left, one section beside them, picked by the URL's hash (`#limits`) so a
  * section can be linked. Every control saves on change through PATCH /api/projects/{id}, the
  * same rules MCP's set_* tools use, and confirms at the control. Builds has no MCP setter
- * (ADR-0063); `get_project_settings` reads all of them. Routing (AI-435) is the exception: its
+ * (ADR-0063); `get_project_settings` reads all of them. Models (AI-435; named Routing until
+ * AI-507, whose old `#routing` hash still opens it) is the exception: its
  * editor collects changes and saves them together, like Settings → Models. Changes lists every
  * change with Revert (M4.12).
  */
 
 const SECTIONS = [
   { id: "setup", title: "Setup", what: "Where this project's plan and setup stand." },
+  {
+    id: "baseline",
+    title: "Baseline",
+    what: "Each repo's guardrail files: the baseline version it records and what differs.",
+  },
   { id: "logo", title: "Logo", what: "The mark shown wherever this project is named." },
   { id: "automation", title: "Automation", what: "What runs on its own, and what waits for you." },
   { id: "limits", title: "Limits", what: "How much this project may do at once, ask and spend." },
   { id: "defaults", title: "Defaults", what: "What a ticket gets when it has no pick of its own." },
   {
-    id: "routing",
-    title: "Routing",
+    id: "models",
+    title: "Models",
     what: "Which models this project's steps run on: tiers, step tiers and providers.",
   },
   { id: "notifications", title: "Notifications", what: "When this project emails you." },
@@ -73,8 +80,17 @@ type SectionId = (typeof SECTIONS)[number]["id"];
 /** Automation unless the hash names another section. */
 const DEFAULT_SECTION: SectionId = "automation";
 
+/** Old section hashes still linked from bookmarks and emails (AI-507: Routing became Models). */
+const RENAMED: Record<string, SectionId> = { routing: "models" };
+
+/** The section an old hash now names; own keys only, so `#constructor` isn't a section. */
+function renamedFrom(raw: string): SectionId | undefined {
+  return Object.hasOwn(RENAMED, raw) ? RENAMED[raw] : undefined;
+}
+
 function sectionFrom(hash: string): SectionId {
-  const id = hash.replace(/^#/, "");
+  const raw = hash.replace(/^#/, "");
+  const id = renamedFrom(raw) ?? raw;
   return SECTIONS.some((s) => s.id === id) ? (id as SectionId) : DEFAULT_SECTION;
 }
 
@@ -82,6 +98,12 @@ export function ProjectSettingsPage() {
   const { projectId } = useParams({ strict: false });
   const projects = useProjects();
   const hash = useRouterState({ select: (s) => s.location.hash });
+  const navigate = useNavigate();
+  const renamed = renamedFrom(hash.replace(/^#/, ""));
+  // An old hash redirects in place, so the address bar and any copied link name the section now.
+  useEffect(() => {
+    if (renamed) void navigate({ to: ".", hash: renamed, replace: true });
+  }, [renamed, navigate]);
   if (projects.isPending) return <Loading />;
   if (projects.data === undefined || showsError(projects))
     return (
@@ -174,6 +196,8 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
           <ArchitectureSeed projectId={project.id} />
         </section>
       );
+    case "baseline":
+      return <BaselineStatus projectId={project.id} />;
     case "logo":
       return <LogoSettings project={project} />;
     case "automation":
@@ -184,6 +208,7 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
           <AutoRefineSwitch project={project} />
           <BuildsSwitch project={project} />
           <AutoBuildSwitch project={project} />
+          <MilestonesInOrderSwitch project={project} />
         </Rows>
       );
     case "limits":
@@ -210,7 +235,7 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
           <EnvironmentsPicker project={project} />
         </Rows>
       );
-    case "routing":
+    case "models":
       return <ProjectRouting projectId={project.id} />;
     case "notifications":
       return (
@@ -315,6 +340,24 @@ function AutoBuildSwitch({ project }: { project: Project }) {
       checked={project.autoBuild}
       disabled={update.isPending || !project.buildEnabled}
       onCheckedChange={(autoBuild) => update.mutate({ autoBuild })}
+      state={update}
+    />
+  );
+}
+
+/**
+ * On: refine and build take only the first approved milestone that isn't done, in roadmap order
+ * (AI-482); later milestones' tickets wait, and their status line names the one ahead.
+ */
+function MilestonesInOrderSwitch({ project }: { project: Project }) {
+  const update = useUpdateProject(project.id);
+  return (
+    <SwitchRow
+      label={SETTING_LABELS.milestonesInOrder}
+      description="Refine and build work on one milestone at a time, in roadmap order. Later milestones wait until the one ahead is done."
+      checked={project.milestonesInOrder}
+      disabled={update.isPending}
+      onCheckedChange={(milestonesInOrder) => update.mutate({ milestonesInOrder })}
       state={update}
     />
   );

@@ -560,14 +560,23 @@ describe("configFor", () => {
     for (const check of evalChecks) expect(requiredChecks(config)).not.toContain(check);
   });
 
-  it("GivenAManagedRepoWithoutTheJobs_WhenConfigured_ThenReleaseNoteAndUiScreenshotsAreNotRequired", () => {
-    const base = loadConfig();
-    const config = configFor(base, "albernhagen/managed", manifest.source);
-    expect(requiredChecks(base)).toEqual(
-      expect.arrayContaining(["release-note", "ui-screenshots"]),
-    );
-    expect(requiredChecks(config)).not.toContain("release-note");
+  it("GivenAManagedRepo_WhenConfigured_ThenReleaseNoteAndE2eAreRequiredButNotUiScreenshots", () => {
+    // AI-490: release-note and e2e are carried; ui-screenshots is this repo's own.
+    const config = configFor(loadConfig(), "albernhagen/managed", manifest.source);
+    expect(requiredChecks(config)).toEqual(expect.arrayContaining(["release-note", "e2e"]));
     expect(requiredChecks(config)).not.toContain("ui-screenshots");
+  });
+
+  it("GivenTheSourceRepo_WhenConfigured_ThenManagedOnlyChecksAreDropped", () => {
+    const base = loadConfig();
+    expect(base.managedOnlyChecks).toEqual(["e2e"]);
+    for (const tagAppId of [null, 7]) {
+      const config = configFor(base, manifest.source, manifest.source, { tagAppId });
+      expect(requiredChecks(config)).not.toContain("e2e");
+      expect(requiredChecks(config)).toEqual(
+        expect.arrayContaining(["release-note", "ui-screenshots"]),
+      );
+    }
   });
 });
 
@@ -634,6 +643,58 @@ describe("managed-repo caller", () => {
     expect(template.replace(uses(template)[0], "./.github/workflows/claude-executor.yml")).toBe(
       local,
     );
+  });
+});
+
+/**
+ * AI-491: the managed system security review caller (ADR-0197). The control plane gives the run's
+ * `publish` job a repo token only when the caller is `SYSTEM_REVIEW_WORKFLOW` on `main` and the
+ * job runs `SYSTEM_REVIEW_RUN_REF`, so the caller must call exactly that workflow.
+ */
+describe("managed system security review caller", () => {
+  const CALLER = "template/.github/workflows/system-security-review.yml";
+  const tokenTs = read("apps/api/src/github/token.ts");
+  const platformRepo = /PLATFORM_REPO = "([^"]+)"/.exec(
+    read("packages/github/src/executor.ts"),
+  )?.[1];
+  const uses = (text) => [...text.matchAll(/^\s+uses:\s+(\S+)/gm)].map((m) => m[1]);
+
+  it("GivenTheManifest_WhenRead_ThenTheCallerIsAManagedFileNamedAsTheTokenRuleExpects", () => {
+    const workflow = /SYSTEM_REVIEW_WORKFLOW = "([^"]+)"/.exec(tokenTs)?.[1];
+    expect(workflow).toBe("system-security-review.yml");
+    expect(manifest.managed).toContainEqual({
+      path: `.github/workflows/${workflow}`,
+      from: CALLER,
+    });
+  });
+
+  it("GivenTheCaller_WhenRead_ThenItCallsTheRunTheControlPlaneAccepts", () => {
+    expect(tokenTs).toContain(
+      "export const SYSTEM_REVIEW_RUN_REF = `${PLATFORM_REPO}/.github/workflows/system-security-review-run.yml@refs/heads/main`",
+    );
+    const [only, ...rest] = uses(read(CALLER));
+    expect(rest).toEqual([]);
+    expect(only.replace(/@main$/, "@refs/heads/main")).toBe(
+      `${platformRepo}/.github/workflows/system-security-review-run.yml@refs/heads/main`,
+    );
+    // This repo's caller runs the same file locally.
+    expect(uses(read(".github/workflows/system-security-review.yml"))).toContain(
+      "./.github/workflows/system-security-review-run.yml",
+    );
+  });
+
+  it("GivenTheCaller_WhenRead_ThenOnlyTheRunsPermissionsAndTheReviewToken", () => {
+    const text = read(CALLER);
+    expect(text).toMatch(/^permissions: \{\}$/m);
+    const jobPermissions = /^ {4}permissions:\n((?: {6}.+\n)+)/m.exec(text)?.[1] ?? "";
+    expect(
+      jobPermissions
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => l.trim().split(" #")[0]),
+    ).toEqual(["contents: read", "pull-requests: write", "id-token: write"]);
+    expect(text).toContain("CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}");
+    expect(text).not.toContain("secrets: inherit");
   });
 });
 

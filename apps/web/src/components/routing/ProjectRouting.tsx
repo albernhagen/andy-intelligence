@@ -9,7 +9,7 @@ import { PROVIDER_LABELS } from "@/lib/settings-labels";
 import { RoutingEditor } from "./RoutingEditor";
 
 /**
- * Project settings → Routing (AI-435, ADR-0175): this project's model routing. A project with
+ * Project settings → Models (AI-435, ADR-0175): this project's model routing. A project with
  * its own routing runs exactly that; one without runs on the global defaults (Settings → Models)
  * until it saves here, or keeps the defaults as its own with one button (AI-439). Leaving the page or the section with unsaved changes asks first. Its
  * changes are in the project's Changes section.
@@ -41,7 +41,7 @@ export function ProjectRouting({ projectId }: { projectId: string }) {
   if (!project) return <p className="text-muted-foreground">Project not found.</p>;
   const locked = alwaysOnProviders(projectId);
   return (
-    <section aria-label="Routing" className="flex flex-col gap-4">
+    <section aria-label="Models" className="flex flex-col gap-4">
       <p className="text-sm text-muted-foreground">
         {project.config
           ? "This project has its own routing."

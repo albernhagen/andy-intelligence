@@ -82,6 +82,8 @@ export class PlanChatService {
     // A rejected plan is not what a new conversation starts from; its reason is Andy's to give.
     const current =
       project.projectPlan?.status === "proposed" ? project.projectPlan.proposal : null;
+    // AI-486: answers given after this point missed the turn's prompt; the record carries them.
+    const since = this.now().toISOString();
     const result = await storedChatTurn<ProjectPlanProposal, PlanChatView["plan"]>({
       chat: this.chat,
       projectId,
@@ -91,7 +93,7 @@ export class PlanChatService {
       system: PLAN_CHAT_SYSTEM,
       outputTool: PROPOSE_PLAN_TOOL,
       hosts: [],
-      messages: planChatMessages(stored, brief.text, current, message),
+      messages: planChatMessages(stored, brief.text, current, message, project.projectPlan),
       limits: { ...PLAN_CHAT_LIMITS, maxFetches: 0, fetchedPerTurn: 0, url: 0 },
       now: this.now,
       onEvent,
@@ -106,6 +108,7 @@ export class PlanChatService {
           chat,
           plan?.output ?? null,
           actor,
+          since,
         );
         return { stored: written.stored, value: written.plan };
       },

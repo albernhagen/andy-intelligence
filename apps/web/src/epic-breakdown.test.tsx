@@ -36,6 +36,7 @@ const proposal: EpicBreakdownProposal = {
       blockedBy: [0],
     },
   ],
+  questions: [],
 };
 
 /** Set true to make the next reads of the epic's agent tasks fail (AI-438). */
@@ -88,7 +89,9 @@ async function withWaiting(path = "/") {
       decidedAt: null,
       reason: null,
       ticketIds: [],
+      questionIds: [],
       approvalLeaseUntil: null,
+      toUpNext: false,
       updatedAt: AT,
     },
     null,
@@ -211,6 +214,67 @@ describe("epic breakdown on the epic panel (AI-383)", () => {
     expect(within(second).getByText("Blocked by: 1. Restore drill **now**")).toBeTruthy();
   });
 
+  it("GivenADraftWithQuestions_WhenTheRequiredOneIsAnswered_ThenTheBoxShowsAnswersAndRedraftWithAnswers", async () => {
+    // AI-481: the draft's open decisions, each Required or Optional, with its answer or default.
+    const s = await seeded();
+    const decision = (question: string, required: boolean) => ({
+      question,
+      required,
+      context: "Changes two tickets.",
+      options: [
+        { label: "Yes", consequence: "Adds a ticket." },
+        { label: "No", consequence: "Keeps it small." },
+      ],
+      recommendation: { answer: "No", reason: "Smaller." },
+    });
+    const qs = await s.h.tracker.askQuestions(
+      "ai",
+      s.epic.id,
+      [
+        { text: "Copy to a second region?", suggestedAnswer: "No", options: ["Yes", "No"] },
+        { text: "Page on-call?", suggestedAnswer: "No", options: ["Yes", "No"] },
+      ],
+      "system",
+    );
+    await s.h.epicBreakdowns.put(
+      {
+        projectId: "ai",
+        epicId: s.epic.id,
+        status: "proposed",
+        proposal: {
+          ...proposal,
+          questions: [decision("Copy to a second region?", true), decision("Page on-call?", false)],
+        },
+        proposedBy: "agent",
+        proposedAt: AT,
+        decidedBy: null,
+        decidedAt: null,
+        reason: null,
+        ticketIds: [],
+        questionIds: qs.map((q) => q.id),
+        approvalLeaseUntil: null,
+        toUpNext: false,
+        updatedAt: AT,
+      },
+      null,
+    );
+    const section = await openPanel(s.h, s.epic.key);
+    const list = await within(section).findByRole("list", { name: "Breakdown questions" });
+    expect(within(list).getByText("Required")).toBeTruthy();
+    expect(within(list).getByText("Optional")).toBeTruthy();
+    expect(within(list).getAllByText("Waiting for you; the draft uses: No")).toHaveLength(2);
+    expect(within(section).getByText(/1 required question waits for you/)).toBeTruthy();
+    expect(within(section).queryByRole("button", { name: "Redraft with answers" })).toBeNull();
+
+    await s.h.tracker.answerQuestion(qs[0]!.id, "Yes", "ui", "andy");
+    await s.h.queryClient.invalidateQueries();
+
+    expect(await within(section).findByText("Answered: Yes")).toBeTruthy();
+    expect(
+      await within(section).findByRole("button", { name: "Redraft with answers" }),
+    ).toBeTruthy();
+  });
+
   it("GivenAWaitingDraft_WhenAndyApproves_ThenTheTicketsAreCreatedUnderTheEpic", async () => {
     const { h, epic } = await withWaiting();
     const section = await openPanel(h, epic.key);
@@ -228,6 +292,27 @@ describe("epic breakdown on the epic panel (AI-383)", () => {
       ]),
     );
     expect(await within(section).findByText("Approved: 2 tickets created in Ideas.")).toBeTruthy();
+  });
+
+  it("GivenAWaitingDraft_WhenAndyTicksSendToUpNextAndApproves_ThenTheTicketsAreInUpNext", async () => {
+    // AI-482: the box sends `upNext: true`, so auto-refine takes the tickets in draft order.
+    const { h, epic } = await withWaiting();
+    const section = await openPanel(h, epic.key);
+    await h.user.click(await within(section).findByRole("checkbox", { name: /Send to Up next/ }));
+    await h.user.click(within(section).getByRole("button", { name: "Approve: create 2 tickets" }));
+    await waitFor(async () =>
+      expect(
+        (await h.tracker.listTickets("ai"))
+          .filter((t) => t.parentId === epic.id)
+          .map((t) => [t.title, t.upNextRank !== null]),
+      ).toEqual([
+        ["Restore drill **now**", true],
+        ["Alert on a failed backup", true],
+      ]),
+    );
+    expect(
+      await within(section).findByText("Approved: 2 tickets created in Up next."),
+    ).toBeTruthy();
   });
 
   it("GivenAWaitingDraft_WhenAndySendsItBackWithANote_ThenTheNoteShowsAndDraftingCanStartAgain", async () => {
@@ -296,25 +381,18 @@ describe("draftBlocker (AI-383)", () => {
     createdAt: AT,
     updatedAt: AT,
   };
-  const dispatched = { executor: { repo: "o/r", ref: "main", externalId: "1" }, localRun: null };
-
-  it("GivenThreeDispatchedDrafts_WhenChecked_ThenTheEpicHasUsedItsDraftingTasks", () => {
-    expect(draftBlocker(epic, [approved], [dispatched, dispatched, dispatched])).toMatch(
-      /^Used its 3 drafting tasks/,
-    );
-  });
 
   it("GivenNoMilestone_WhenChecked_ThenItAsksForOne", () => {
-    expect(draftBlocker({ ...epic, milestoneId: null }, [approved], [])).toBe(
+    expect(draftBlocker({ ...epic, milestoneId: null }, [approved])).toBe(
       "Pick a milestone for this epic first.",
     );
   });
 
   it("GivenADoneEpic_WhenChecked_ThenItSaysSo", () => {
-    expect(draftBlocker({ ...epic, stage: "done" }, [approved], [])).toBe("AI-1 is done.");
+    expect(draftBlocker({ ...epic, stage: "done" }, [approved])).toBe("AI-1 is done.");
   });
 
   it("GivenAnApprovedMilestoneAndNoDrafts_WhenChecked_ThenNothingBlocks", () => {
-    expect(draftBlocker(epic, [approved], [])).toBeNull();
+    expect(draftBlocker(epic, [approved])).toBeNull();
   });
 });

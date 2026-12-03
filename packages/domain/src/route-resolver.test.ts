@@ -48,10 +48,10 @@ describe("default routing picks today's routes", () => {
   });
 
   it.each<[TierKey, string]>([
-    ["frontier", "opus"],
+    ["frontier", "fable"],
     ["strong", "opus"],
     ["fast", "sonnet"],
-    ["cheap", "sonnet"],
+    ["cheap", "haiku"],
   ])("GivenTierPin%s_WhenABuildResolves_ThenModel%s", (tier, model) => {
     expect(buildRoute({ size: "M", overrides: { tier } }, defaults).route).toEqual(claude(model));
   });
@@ -201,7 +201,10 @@ describe("resolveRoute: the ticket's model pin", () => {
   });
 
   it("GivenAPinNoTierHas_WhenABuildResolves_ThenTheTierRouteAndWhyThePinWasSkipped", () => {
-    const resolved = buildRoute({ size: "S", overrides: { modelPin: claude("haiku") } }, defaults);
+    const resolved = buildRoute(
+      { size: "S", overrides: { modelPin: claude("claude-opus-4-1") } },
+      defaults,
+    );
     expect(resolved.route).toEqual(claude("sonnet"));
     expect(resolved.skipped[0]?.reason).toBe(
       "the ticket's model pin: not a route in this project's routing",

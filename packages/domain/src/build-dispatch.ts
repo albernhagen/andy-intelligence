@@ -18,7 +18,7 @@ import {
   type WorkTracker,
   type NeedsYouCause,
 } from "@andy/contracts";
-import { MilestoneHolds, type MilestoneReader } from "./milestone-holds";
+import { MilestoneHolds, milestoneOrderOf, type MilestoneReader } from "./milestone-holds";
 import { MAX_BUILD_RUNS_PER_TICKET, unfinishedBlockers } from "./builds";
 import { isInFlight, mayDispatch, waitsForSlot, wasDispatched } from "./dispatch-caps";
 import { blockingRun, editingRuns } from "./dispatch-conflicts";
@@ -166,7 +166,12 @@ export class BuildDispatcher {
     let first: Run | null = null;
     let overlapSkipped = false;
     // AI-306: tickets whose milestone isn't approved stay in Ready; one read per milestone.
-    const holds = new MilestoneHolds(this.milestones, projectId);
+    // AI-482: with milestones in order, also those behind an earlier milestone not done.
+    const holds = new MilestoneHolds(
+      this.milestones,
+      projectId,
+      milestoneOrderOf(project, this.tracker),
+    );
     let milestoneHeld = false;
     // Build runs in flight here, kept current as this call starts more (ADR-0080).
     const inFlight = editingRuns(await this.runStore.listActive(projectId), this.now());

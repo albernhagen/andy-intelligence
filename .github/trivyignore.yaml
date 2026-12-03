@@ -1,0 +1,10 @@
+# Accepted image-scan findings (platform/actions/image-scan, AI-495). A kept path (`.github/`),
+# so only Andy merges a change here. Fix first; list a finding only when no fix can ship yet.
+# Every entry needs a statement (why, and the ticket that removes it) and an expired_at date at
+# most 30 days out: after it, the finding fails the scan again.
+#
+# vulnerabilities:
+#   - id: CVE-2026-00000
+#     statement: "No fixed release of <package> yet; AI-123 removes it."
+#     expired_at: 2027-01-01
+vulnerabilities: []

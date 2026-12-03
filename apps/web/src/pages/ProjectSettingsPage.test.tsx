@@ -78,7 +78,7 @@ describe("project settings page", () => {
     expect(within(menu).getByRole("menuitem", { name: "Models" })).toBeTruthy();
   });
 
-  it("GivenAProject_WhenItsSettingsOpen_ThenEightSectionLinksInOrderAndOneSectionShows", async () => {
+  it("GivenAProject_WhenItsSettingsOpen_ThenNineSectionLinksInOrderAndOneSectionShows", async () => {
     await withProjects("/p/ai/settings");
     const nav = await screen.findByRole("navigation", { name: "Settings sections" });
 
@@ -87,11 +87,12 @@ describe("project settings page", () => {
       .map((l) => l.textContent?.replace(/\d+ left$/, "").trim());
     expect(names).toEqual([
       "Setup",
+      "Baseline",
       "Logo",
       "Automation",
       "Limits",
       "Defaults",
-      "Routing",
+      "Models",
       "Notifications",
       "Changes",
     ]);
@@ -544,14 +545,14 @@ describe("/projects", () => {
   });
 });
 
-describe("project settings: Routing (AI-435)", () => {
+describe("project settings: Models (AI-435, AI-507)", () => {
   // The routing editor renders Radix Switch, which needs ResizeObserver.
   stubResizeObserver();
   afterEach(() => vi.restoreAllMocks());
 
   it("GivenAProjectWithoutItsOwnRouting_WhenAProviderIsTurnedOnAndSaved_ThenItHasItsOwnRouting", async () => {
-    const h = await withProjects("/p/ops/settings#routing");
-    const section = within(await screen.findByRole("region", { name: "Routing" }));
+    const h = await withProjects("/p/ops/settings#models");
+    const section = within(await screen.findByRole("region", { name: "Models" }));
     expect(section.getByText(/uses the global defaults/)).toBeTruthy();
     const form = within(section.getByRole("form", { name: "Routing for ops" }));
     // Off globally, yet a project may turn it on: global is only the default.
@@ -564,8 +565,8 @@ describe("project settings: Routing (AI-435)", () => {
   });
 
   it("GivenAProjectOnTheGlobalDefaults_WhenAndyKeepsThem_ThenTheyAreItsOwnRoutingAndTheButtonGoes", async () => {
-    const h = await withProjects("/p/ops/settings#routing");
-    const section = within(await screen.findByRole("region", { name: "Routing" }));
+    const h = await withProjects("/p/ops/settings#models");
+    const section = within(await screen.findByRole("region", { name: "Models" }));
     expect(await h.routing.getProject("ops")).toBeNull();
 
     await h.user.click(
@@ -579,9 +580,22 @@ describe("project settings: Routing (AI-435)", () => {
     ).toBeNull();
   });
 
+  it("GivenAnOldRoutingLink_WhenItOpens_ThenModelsShowsAndTheHashIsReplaced", async () => {
+    const h = await withProjects("/p/ops/settings#routing");
+    expect(await screen.findByRole("region", { name: "Models" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Models" })).toBeTruthy();
+    await waitFor(() => expect(h.router.state.location.hash).toBe("models"));
+  });
+
+  it("GivenAnInheritedObjectKeyAsTheHash_WhenItOpens_ThenTheDefaultSectionShowsAndTheHashStays", async () => {
+    const h = await withProjects("/p/ops/settings#constructor");
+    expect(await screen.findByRole("heading", { name: "Automation" })).toBeTruthy();
+    expect(h.router.state.location.hash).toBe("constructor");
+  });
+
   it("GivenProjectAI_WhenRoutingOpens_ThenTheClaudeApiIsOnAndLocked", async () => {
-    await withProjects("/p/ai/settings#routing");
-    const section = within(await screen.findByRole("region", { name: "Routing" }));
+    await withProjects("/p/ai/settings#models");
+    const section = within(await screen.findByRole("region", { name: "Models" }));
     expect(section.getByText(/stays on for this project/)).toBeTruthy();
     const api = section.getByRole("switch", { name: "Claude API on" });
     expect(isOn(api)).toBe(true);
@@ -589,13 +603,13 @@ describe("project settings: Routing (AI-435)", () => {
   });
 
   it("GivenUnsavedRouting_WhenAnotherSectionIsPickedAndKept_ThenTheDraftStays", async () => {
-    const h = await withProjects("/p/ops/settings#routing");
-    const section = within(await screen.findByRole("region", { name: "Routing" }));
+    const h = await withProjects("/p/ops/settings#models");
+    const section = within(await screen.findByRole("region", { name: "Models" }));
     await h.user.click(section.getByRole("switch", { name: "OpenRouter on" }));
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     const nav = screen.getByRole("navigation", { name: "Settings sections" });
     await h.user.click(within(nav).getByRole("link", { name: "Limits" }));
     expect(confirm).toHaveBeenCalledWith("Discard 1 unsaved routing change?");
-    expect(screen.getByRole("region", { name: "Routing" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Models" })).toBeTruthy();
   });
 });

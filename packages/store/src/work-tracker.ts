@@ -203,6 +203,7 @@ export class FirestoreWorkTracker implements WorkTracker {
           (t) => filter.needsAttention === undefined || t.needsAttention === filter.needsAttention,
         )
         .filter((t) => filter.parentId === undefined || t.parentId === filter.parentId)
+        .filter((t) => filter.milestoneId === undefined || t.milestoneId === filter.milestoneId)
         .sort((a, b) => compareRanks(a.rank, b.rank));
     }
     // v2 documents may still store `monitoring` for Done until their next write (ticketV2toV3),
@@ -219,6 +220,10 @@ export class FirestoreWorkTracker implements WorkTracker {
     if (filter.archived === true) query = query.where("archived", "==", true);
     // ADR-0164: an epic's children. Equality filters only, so no composite index is needed.
     if (filter.parentId !== undefined) query = query.where("parentId", "==", filter.parentId);
+    // AI-482: a milestone's top-level epics. Equality only, so the automatic index serves it.
+    if (filter.milestoneId !== undefined) {
+      query = query.where("milestoneId", "==", filter.milestoneId);
+    }
     const tickets = (await query.get()).docs
       .map((d) => d.data())
       .filter((t) => filter.archived !== false || !t.archived)

@@ -140,6 +140,7 @@ export const PROPOSED_PLAN: ProjectPlan = {
         slices: ["Invites", "Per-user data", "Sharing page", "Limits", "Email", "Docs"],
       },
     ],
+    questions: [],
   },
   proposedBy: "agent:run-1",
   proposedAt: "2026-11-04T14:00:00.000Z",
@@ -147,6 +148,7 @@ export const PROPOSED_PLAN: ProjectPlan = {
   decidedAt: null,
   reason: null,
   epicIds: [],
+  answers: [],
 };
 
 /** The approve step: the brief merged and a plan waiting. */

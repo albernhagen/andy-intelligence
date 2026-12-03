@@ -27,6 +27,7 @@ const verifier: TokenVerifier = {
 async function setup() {
   const tracker = new InMemoryWorkTracker();
   const grants = new InMemoryOAuthGrantStore();
+  const configChanges = new InMemoryConfigChangeStore();
   const app = createApp({
     projectAccess: ownerOnlyAccess(),
     verifier,
@@ -35,7 +36,7 @@ async function setup() {
     webConfig: { firebaseApiKey: "k", firebaseAuthDomain: "d", projectId: "p" },
     tracker,
     runs: new InMemoryRunStore(),
-    configChanges: new InMemoryConfigChangeStore(),
+    configChanges,
     mcp: { publicUrl: PUBLIC_URL, grants, clients: new ClientMetadataResolver() },
   });
   const token = newToken();
@@ -72,7 +73,7 @@ async function setup() {
     });
   await tracker.createProject({ name: "Andy Intelligence", key: "AI" });
   await tracker.createProject({ name: "Ops", key: "OPS" });
-  return { tracker, call, rest };
+  return { tracker, call, rest, configChanges };
 }
 
 describe("get_project_settings", () => {
@@ -89,6 +90,7 @@ describe("get_project_settings", () => {
       mergeMode: "epic",
       runsAtOnce: 3,
       paused: true,
+      milestonesInOrder: true,
       defaultWorker: "ask",
       executor: "local",
       emailNotifications: false,
@@ -114,6 +116,7 @@ describe("get_project_settings", () => {
       suggestedMergeMode: null,
       runsAtOnce: 3,
       paused: true,
+      milestonesInOrder: true,
       defaultWorker: "ask",
       executor: "local",
       emailNotifications: false,
@@ -148,6 +151,24 @@ describe("get_project_settings", () => {
     const res = await ctx.call("set_build_enabled", { project: "AI", enabled: true });
     expect(res.isError).toBe(true);
     expect((await ctx.tracker.getProject("ai"))?.buildEnabled).toBe(false);
+  });
+});
+
+describe("set_milestones_in_order (AI-482)", () => {
+  it("GivenItOff_WhenTurnedOnOverMcpAndOverTheRoute_ThenSavedAndLogged", async () => {
+    const ctx = await setup();
+    expect((await ctx.tracker.getProject("ai"))?.milestonesInOrder).toBe(false);
+
+    const res = await ctx.call("set_milestones_in_order", { project: "ai", enabled: true });
+
+    expect(res.data).toEqual({ project: "AI", milestonesInOrder: true });
+    expect((await ctx.tracker.getProject("ops"))?.milestonesInOrder).toBe(false);
+    expect((await ctx.rest("/api/projects/ops", { milestonesInOrder: true })).status).toBe(200);
+    expect((await ctx.tracker.getProject("ops"))?.milestonesInOrder).toBe(true);
+    const logged = await ctx.configChanges.listForProject("ai");
+    expect(logged.map((c) => c.diff)).toContainEqual({
+      milestonesInOrder: { from: false, to: true },
+    });
   });
 });
 

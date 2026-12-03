@@ -3,6 +3,7 @@
 // when a `tools-*.ts` file is missing. Order is not significant: tool names are unique.
 export { registerAdrTools as adr } from "./tools-adr";
 export { registerArchitectureTools as architecture } from "./tools-architecture";
+export { registerBaselineTools as baseline } from "./tools-baseline";
 export { registerBoardTools as board } from "./tools-board";
 export { registerBriefTools as brief } from "./tools-brief";
 export { registerConfigTools as config } from "./tools-config";
@@ -20,6 +21,7 @@ export { registerLogoTools as logo } from "./tools-logo";
 export { registerMergeTools as merge } from "./tools-merge";
 export { registerMilestoneInterviewTools as milestoneInterview } from "./tools-milestone-interview";
 export { registerMilestoneMapTools as milestoneMap } from "./tools-milestone-map";
+export { registerMilestoneReviewTools as milestoneReview } from "./tools-milestone-review";
 export { registerMilestoneTools as milestones } from "./tools-milestones";
 export { registerModelTools as models } from "./tools-models";
 export { registerNextActionsTools as nextActions } from "./tools-next-actions";

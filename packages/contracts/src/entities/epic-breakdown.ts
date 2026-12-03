@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Id, Size, Timestamp } from "./common";
 import { ProjectPlanStatus } from "./project-plan";
+import { DRAFT_QUESTION_LIMITS, DraftQuestion } from "./question-format";
 import { siblingDependencyIssues } from "./sibling-dependencies";
 
 /** An `EventActor` (defined in ./index, which imports this file); set only by the domain. */
@@ -17,8 +18,6 @@ const Actor = z.string().min(1).max(200);
 export const BREAKDOWN_LIMITS = {
   /** Tickets one proposal may hold (AI-472: was 12); an epic that needs more is split into more epics. */
   tickets: 30,
-  /** Drafting tasks one epic may run in all, whatever their outcome. */
-  draftsPerEpic: 3,
   summary: 4000,
   title: 200,
   body: 2000,
@@ -28,6 +27,10 @@ export const BREAKDOWN_LIMITS = {
   touches: 20,
   touch: 300,
   reason: 2000,
+  /** Open decisions one draft may ask Andy (AI-481); each becomes a question on the epic. */
+  questions: DRAFT_QUESTION_LIMITS.questions,
+  question: DRAFT_QUESTION_LIMITS.question,
+  options: DRAFT_QUESTION_LIMITS.options,
 } as const;
 
 const capped = (max: number) => z.string().trim().min(1).max(max);
@@ -60,10 +63,19 @@ export const DraftedTicket = z.strictObject({
 });
 export type DraftedTicket = z.infer<typeof DraftedTicket>;
 
+/**
+ * An open decision the drafter asks Andy (AI-481), asked as a question on the epic (Needs-you).
+ * The shared draft question format (`DraftQuestion`, AI-486).
+ */
+export const BreakdownQuestion = DraftQuestion;
+export type BreakdownQuestion = DraftQuestion;
+
 export const EpicBreakdownProposal = z
   .strictObject({
     summary: capped(BREAKDOWN_LIMITS.summary),
     tickets: z.array(DraftedTicket).min(1).max(BREAKDOWN_LIMITS.tickets),
+    /** AI-481: open decisions for Andy; the draft uses each recommendation. Older drafts: none. */
+    questions: z.array(BreakdownQuestion).max(BREAKDOWN_LIMITS.questions).default([]),
   })
   .superRefine((p, ctx) => {
     for (const message of siblingDependencyIssues(p.tickets)) {
@@ -91,11 +103,21 @@ export const EpicBreakdown = z.object({
   /** The tickets approval created, in proposal order. */
   ticketIds: z.array(Id).max(BREAKDOWN_LIMITS.tickets),
   /**
+   * AI-481: the questions this draft asked on the epic, in `proposal.questions` order. A redraft
+   * reads their answers; deciding the draft withdraws the open ones. The default keeps older ones.
+   */
+  questionIds: z.array(Id).max(BREAKDOWN_LIMITS.questions).default([]),
+  /**
    * While an approval creates tickets: until when it holds the breakdown. Another approval (any
    * instance) is refused until then, so two can't create the same tickets; a crashed one's lease
    * runs out and approving again resumes. Null otherwise; the default keeps older documents.
    */
   approvalLeaseUntil: Timestamp.nullable().default(null),
+  /**
+   * AI-482: approval sends the tickets to Up next instead of Ideas; kept so a resumed approval
+   * does the same. The default keeps older documents.
+   */
+  toUpNext: z.boolean().default(false),
   /** Optimistic concurrency stamp for the store. */
   updatedAt: Timestamp,
 });
@@ -103,7 +125,11 @@ export type EpicBreakdown = z.infer<typeof EpicBreakdown>;
 
 /** Andy's decision: approve, or send back with a note. */
 export const EpicBreakdownDecision = z.discriminatedUnion("decision", [
-  z.object({ decision: z.literal("approved") }),
+  z.object({
+    decision: z.literal("approved"),
+    /** AI-482: create the tickets in Up next (auto-refine takes them) instead of Ideas. */
+    upNext: z.boolean().default(false),
+  }),
   z.object({
     decision: z.literal("rejected"),
     reason: z.string().trim().min(1).max(BREAKDOWN_LIMITS.reason),

@@ -28,6 +28,16 @@ const ticket = (over: Partial<DraftedTicket> = {}): DraftedTicket => ({
   ...over,
 });
 const valid = { summary: "Two tickets.", tickets: [ticket(), ticket({ blockedBy: [0] })] };
+const question = {
+  question: "Should runs sync to Strava?",
+  required: true,
+  context: "The epic logs runs. Syncing changes two tickets.",
+  options: [
+    { label: "Sync", consequence: "Adds an OAuth ticket." },
+    { label: "Don't sync", consequence: "Runs stay local." },
+  ],
+  recommendation: { answer: "Don't sync", reason: "Smaller first slice." },
+};
 
 describe("EpicBreakdownProposal", () => {
   it("GivenTheAgentSchema_WhenComparedWithTheCheck_ThenTheCapsAndFieldsMatch", () => {
@@ -43,6 +53,37 @@ describe("EpicBreakdownProposal", () => {
     expect(item.properties.blockedBy.items.maximum).toBe(BREAKDOWN_LIMITS.tickets - 1);
     expect(item.properties.type.enum).toEqual(["feature", "chore", "bug", "spike"]);
     expect(item.required.sort()).toEqual(Object.keys(ticket()).sort());
+  });
+
+  it("GivenTheAgentSchema_WhenComparedWithTheCheck_ThenTheQuestionCapsMatch", () => {
+    const q = schema.properties.questions;
+    expect(schema.required).toContain("questions");
+    expect(q.maxItems).toBe(BREAKDOWN_LIMITS.questions);
+    expect(q.items.properties.question.maxLength).toBe(BREAKDOWN_LIMITS.question);
+    expect(q.items.properties.options.maxItems).toBe(BREAKDOWN_LIMITS.options);
+    expect(q.items.required.sort()).toEqual(Object.keys(question).sort());
+  });
+
+  it("GivenNoQuestions_WhenParsed_ThenTheyDefaultToNone", () => {
+    expect(EpicBreakdownProposal.parse(valid).questions).toEqual([]);
+  });
+
+  it("GivenAWellFormedQuestion_WhenParsed_ThenAccepted", () => {
+    expect(EpicBreakdownProposal.safeParse({ ...valid, questions: [question] }).success).toBe(true);
+  });
+
+  it("GivenABadQuestion_WhenParsed_ThenRejected", () => {
+    const bad = [
+      { ...question, question: "Strava sync" },
+      { ...question, context: "" },
+      { ...question, options: [question.options[0]] },
+      { ...question, recommendation: { answer: "Maybe", reason: "x" } },
+    ];
+    for (const q of bad) {
+      expect(EpicBreakdownProposal.safeParse({ ...valid, questions: [q] }).success).toBe(false);
+    }
+    const six = Array.from({ length: BREAKDOWN_LIMITS.questions + 1 }, () => question);
+    expect(EpicBreakdownProposal.safeParse({ ...valid, questions: six }).success).toBe(false);
   });
 
   it("GivenAValidProposal_WhenParsed_ThenAccepted", () => {

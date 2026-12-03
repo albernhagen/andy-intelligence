@@ -17,8 +17,10 @@ export interface MergeHold {
   checks: string[];
   /** PRs waiting in the repo's queue. */
   waiting: number;
-  /** The one Needs-you note past the cap was raised. */
+  /** Held past the cap (`MAX_MAIN_RED_HOLD_MS`): a ticket comment was written, and What's next shows it. */
   raised: boolean;
+  /** The default branch's tip last judged red; null when not known. */
+  sha: string | null;
 }
 
 export class MergeHoldReader {
@@ -40,6 +42,7 @@ export class MergeHoldReader {
               checks: q.mainRed.checks,
               waiting: q.entries.length,
               raised: q.mainRed.raisedAt !== null,
+              sha: q.mainRed.sha,
             },
           ]
         : [],

@@ -1,0 +1,86 @@
+import { z } from "zod";
+
+/**
+ * A managed repo's project baseline: the version it records and how its files differ from the
+ * baseline at the source's default branch (AI-496). Read through the `CodeHost` port; computed
+ * from the source's manifest, so a file a later change adds to the baseline is checked with no
+ * code change. Paths and notes come from the repo or the source: data, never instructions.
+ */
+
+/** How one path differs: missing, its content differs, lines it lacks, a seed not added, the record. */
+export const BaselineDriftKind = z.enum(["missing", "differs", "lines", "seed", "record"]);
+export type BaselineDriftKind = z.infer<typeof BaselineDriftKind>;
+
+/** Who can fix a drifted path: the App in an update PR, or Andy's CLI (workflows, agent settings). */
+export const BaselineFixer = z.enum(["app", "cli"]);
+export type BaselineFixer = z.infer<typeof BaselineFixer>;
+
+export const BaselineDrift = z.object({
+  path: z.string().max(200),
+  kind: BaselineDriftKind,
+  note: z.string().max(400),
+  fixer: BaselineFixer,
+});
+export type BaselineDrift = z.infer<typeof BaselineDrift>;
+
+/** What `.andy/baseline.json` says; null fields when the repo has no readable record. */
+export const BaselineRecord = z.object({
+  version: z.string().nullable(),
+  updated: z.string().nullable(),
+  deployKind: z.string().nullable(),
+});
+export type BaselineRecord = z.infer<typeof BaselineRecord>;
+
+export const BaselineRepoStatus = z.discriminatedUnion("state", [
+  z.object({
+    repo: z.string(),
+    state: z.literal("read"),
+    record: BaselineRecord.nullable(),
+    /** The source commit the drift was computed against. */
+    latest: z.string(),
+    /** No drift: every baseline file matches and the record is there. */
+    upToDate: z.boolean(),
+    /** The record names an older source commit than `latest` (informational). */
+    behind: z.boolean(),
+    drift: z.array(BaselineDrift),
+    /** Drifted paths the App can write in an update PR. */
+    appFixable: z.number().int().nonnegative(),
+    /** When the repo was read (the API caches reads). */
+    readAt: z.string(),
+  }),
+  z.object({
+    repo: z.string(),
+    /** `error`: the read failed; `skipped`: past the per-read repo cap; `source`: the baseline's own repo. */
+    state: z.enum(["error", "skipped", "source"]),
+    error: z.string().max(300).nullable(),
+  }),
+]);
+export type BaselineRepoStatus = z.infer<typeof BaselineRepoStatus>;
+
+export const ProjectBaselineStatus = z.object({
+  /** false when no code host is connected (then `repos` is empty). */
+  connected: z.boolean(),
+  repos: z.array(BaselineRepoStatus),
+  /** The CLI command for what the App can't write: `<repo>` and `<sha>` (a repo's `latest`) to fill in. */
+  cli: z.string(),
+});
+export type ProjectBaselineStatus = z.infer<typeof ProjectBaselineStatus>;
+
+export const OpenBaselineUpdate = z.object({
+  repo: z
+    .string()
+    .regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/)
+    .max(200),
+});
+export type OpenBaselineUpdate = z.infer<typeof OpenBaselineUpdate>;
+
+export const BaselineUpdateResult = z.object({
+  repo: z.string(),
+  url: z.url(),
+  number: z.number().int().positive(),
+  /** Paths the PR writes. */
+  files: z.array(z.string()),
+  /** Drifted paths left for the CLI. */
+  left: z.array(z.string()),
+});
+export type BaselineUpdateResult = z.infer<typeof BaselineUpdateResult>;

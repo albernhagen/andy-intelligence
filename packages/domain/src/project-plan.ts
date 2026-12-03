@@ -1,7 +1,10 @@
 import {
+  DRAFT_QUESTION_LIMITS,
+  DraftAnswerRequest,
   ProjectPlanDecision,
   ProjectPlanProposal,
   WorkTrackerError,
+  type DraftAnswer,
   type EventActor,
   type PlanChat,
   type PlannedMilestone,
@@ -29,6 +32,12 @@ import type { TicketService } from "./tickets";
  * per planned milestone (named like its epic, its goal as the outcome, its case) and attaches the
  * epic to it. Created approved (Andy, 2026-11-23): approving the plan approves its milestones, so
  * nothing is held. Both writes are logged in the project's change log like any milestone change.
+ *
+ * Questions (AI-486, ADR-0191): a draft may ask Andy up to 10 open decisions, each required or
+ * optional, stored on the plan (it has no ticket to ask on) and shown with it in Needs-you. The
+ * plan uses each recommendation, so it can be approved as is. Answering the last required one (or,
+ * with none required, the last one) makes a redraft due (`answer`); the caller starts it. A
+ * waiting plan with an answer and no required question open may be redrafted by hand too.
  */
 
 export interface WaitingPlan {
@@ -77,17 +86,28 @@ export class ProjectPlanService {
     const actor = requireOwnAgentTask(run, "plan-project");
     const current = (await this.project(run.projectId)).projectPlan;
     if (current?.proposedBy === actor) return current;
-    return this.store(run.projectId, output, actor);
+    return this.store(run.projectId, output, actor, run.createdAt ?? undefined);
   }
 
-  private async store(projectId: string, input: unknown, actor: EventActor): Promise<ProjectPlan> {
-    const proposal = ProjectPlanProposal.parse(input);
+  /**
+   * `since`: when the redraft that produced `input` started; answers given after it missed its
+   * prompt and are carried into the new plan. Absent: a plain submission, nothing is carried.
+   */
+  private async store(
+    projectId: string,
+    input: unknown,
+    actor: EventActor,
+    since?: string,
+  ): Promise<ProjectPlan> {
+    const parsed = ProjectPlanProposal.parse(input);
     const project = await this.project(projectId);
     const current = project.projectPlan?.status;
-    if (current === "proposed" || current === "approving") {
+    // AI-486: a redraft replaces a waiting plan once it has an answer and no required one is open.
+    const redraft = project.projectPlan !== null && planRedraftable(project.projectPlan);
+    if ((current === "proposed" && !redraft) || current === "approving") {
       throw new DomainError(
         "not_acceptable",
-        `project ${project.key} already has a plan waiting for Andy: approve or reject it first`,
+        `project ${project.key} already has a plan waiting for Andy: approve or reject it, or answer its required questions first`,
       );
     }
     if (current === "approved") {
@@ -96,6 +116,7 @@ export class ProjectPlanService {
         `project ${project.key} already has an approved plan`,
       );
     }
+    const { proposal, answers } = carryLateAnswers(parsed, project.projectPlan, since);
     const plan: ProjectPlan = {
       status: "proposed",
       proposal,
@@ -105,6 +126,7 @@ export class ProjectPlanService {
       decidedAt: null,
       reason: null,
       epicIds: [],
+      answers,
     };
     await this.tracker.updateProject(projectId, { projectPlan: plan });
     log("project plan proposed", { projectId, milestones: proposal.milestones.length });
@@ -126,6 +148,8 @@ export class ProjectPlanService {
     chat: PlanChat | null,
     proposal: ProjectPlanProposal | null,
     actor: EventActor,
+    /** When the turn started: answers given after it missed its prompt and are carried (AI-486). */
+    since?: string,
   ): Promise<{ stored: boolean; plan: ProjectPlan | null }> {
     requireCan(actor, "decide_plan", projectId);
     const project = await this.project(projectId);
@@ -133,16 +157,20 @@ export class ProjectPlanService {
     if (rev !== expectedRev || planChatRefusal(project.projectPlan) !== null) {
       return { stored: false, plan: project.projectPlan };
     }
-    const plan: ProjectPlan | null = proposal
+    const carried = proposal
+      ? carryLateAnswers(ProjectPlanProposal.parse(proposal), project.projectPlan, since)
+      : null;
+    const plan: ProjectPlan | null = carried
       ? {
           status: "proposed",
-          proposal: ProjectPlanProposal.parse(proposal),
+          proposal: carried.proposal,
           proposedBy: actor,
           proposedAt: this.now().toISOString(),
           decidedBy: null,
           decidedAt: null,
           reason: null,
           epicIds: [],
+          answers: carried.answers,
         }
       : null;
     await this.tracker.updateProject(projectId, {
@@ -156,6 +184,78 @@ export class ProjectPlanService {
       });
     }
     return { stored: true, plan: plan ?? project.projectPlan };
+  }
+
+  /**
+   * Andy answers one of the waiting plan's questions (AI-486), by its 0-based index; a second
+   * answer to the same question replaces the first. `redraftDue`: this answer settled the last open
+   * decision, so the caller starts a redraft with every answer (`PlanRedraft` in the API). Refused
+   * unless the plan waits (`proposed`) and has that question.
+   */
+  async answer(
+    projectId: string,
+    input: DraftAnswerRequest,
+    actor: EventActor,
+  ): Promise<{ plan: ProjectPlan; redraftDue: boolean }> {
+    requireCan(actor, "decide_plan", projectId);
+    const parsed = DraftAnswerRequest.parse(input);
+    // An answer and a decision on the same plan never interleave in this instance, so an answer
+    // can't write a stale `proposed` plan over an approval (across instances: check then write,
+    // as for chat turns).
+    if (this.deciding.has(projectId)) {
+      throw new DomainError("plan_not_decidable", `a decision on ${projectId}'s plan is running`);
+    }
+    this.deciding.add(projectId);
+    try {
+      return await this.answerOnce(projectId, parsed, actor);
+    } finally {
+      this.deciding.delete(projectId);
+    }
+  }
+
+  private async answerOnce(
+    projectId: string,
+    { draftedAt, question, answer }: DraftAnswerRequest,
+    actor: EventActor,
+  ): Promise<{ plan: ProjectPlan; redraftDue: boolean }> {
+    const project = await this.project(projectId);
+    const plan = project.projectPlan;
+    if (plan?.status !== "proposed") {
+      throw new DomainError(
+        "plan_not_decidable",
+        `project ${project.key} has no plan waiting for answers`,
+      );
+    }
+    if (plan.proposedAt !== draftedAt) {
+      throw new DomainError(
+        "not_acceptable",
+        "the plan was redrafted since you read it: read it again and answer its questions",
+      );
+    }
+    if (question >= plan.proposal.questions.length) {
+      throw new DomainError(
+        "not_acceptable",
+        `the plan has ${plan.proposal.questions.length} question(s); there is no question ${question + 1}`,
+      );
+    }
+    const entry: DraftAnswer = {
+      question,
+      answer,
+      answeredBy: actor,
+      answeredAt: this.now().toISOString(),
+    };
+    const next: ProjectPlan = {
+      ...plan,
+      answers: [...plan.answers.filter((a) => a.question !== question), entry].sort(
+        (a, b) => a.question - b.question,
+      ),
+    };
+    await this.tracker.updateProject(projectId, { projectPlan: next });
+    log("project plan question answered", { projectId, question });
+    return {
+      plan: next,
+      redraftDue: draftRedraftDue(next.proposal.questions, next.answers, question),
+    };
   }
 
   /** Starts the plan chat over: the conversation goes; the plan stays (AI-432). Owner only. */
@@ -293,9 +393,11 @@ export class ProjectPlanService {
 
   /** Every project whose plan waits for Andy, for the Needs-you inbox. */
   async waiting(): Promise<WaitingPlan[]> {
-    return (await this.tracker.listProjects())
-      .filter((p) => p.projectPlan?.status === "proposed" || p.projectPlan?.status === "approving")
-      .map((p) => ({ projectId: p.id, key: p.key, name: p.name, plan: p.projectPlan! }));
+    return (await this.tracker.listProjects()).flatMap((p) =>
+      p.projectPlan?.status === "proposed" || p.projectPlan?.status === "approving"
+        ? [{ projectId: p.id, key: p.key, name: p.name, plan: p.projectPlan }]
+        : [],
+    );
   }
 
   private async project(projectId: string): Promise<Project> {
@@ -303,6 +405,91 @@ export class ProjectPlanService {
     if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
     return project;
   }
+}
+
+/**
+ * After Andy answers question `index` (AI-481's rule, ADR-0191): a redraft is due when no required
+ * question is open and either this one was required or none is open at all. So optional answers
+ * given first ride along with the last required one, and an all-optional draft waits for all.
+ */
+export function draftRedraftDue(
+  questions: readonly { required: boolean }[],
+  answers: readonly Pick<DraftAnswer, "question">[],
+  index: number,
+): boolean {
+  const answered = new Set(answers.map((a) => a.question));
+  const open = questions.map((_, i) => i).filter((i) => !answered.has(i));
+  if (open.some((i) => questions[i]?.required)) return false;
+  return Boolean(questions[index]?.required) || open.length === 0;
+}
+
+/** A waiting draft may be redrafted once it has an answer and no required question is open. */
+export function draftRedraftable(
+  questions: readonly { required: boolean }[],
+  answers: readonly Pick<DraftAnswer, "question">[],
+): boolean {
+  const answered = new Set(answers.map((a) => a.question));
+  return answers.length > 0 && !questions.some((q, i) => q.required && !answered.has(i));
+}
+
+export const planRedraftable = (plan: ProjectPlan): boolean =>
+  plan.status === "proposed" && draftRedraftable(plan.proposal.questions, plan.answers);
+
+/**
+ * For the next draft's prompt: the plan's answered questions (settled: fold them in) and the ones
+ * Andy left (the recommendation stands: don't ask again). Null when it asked nothing.
+ */
+export function planPriorAnswers(plan: ProjectPlan | null): {
+  answers: { question: string; answer: string }[];
+  unanswered: { question: string; used: string }[];
+} | null {
+  if (!plan || (plan.status !== "proposed" && plan.status !== "rejected")) return null;
+  const questions = plan.proposal.questions;
+  if (questions.length === 0) return null;
+  const byIndex = new Map(plan.answers.map((a) => [a.question, a.answer]));
+  return {
+    answers: questions.flatMap((q, i) => {
+      const answer = byIndex.get(i);
+      return answer !== undefined ? [{ question: q.question, answer }] : [];
+    }),
+    unanswered: questions.flatMap((q, i) =>
+      byIndex.has(i) ? [] : [{ question: q.question, used: q.recommendation.answer }],
+    ),
+  };
+}
+
+/**
+ * A redraft replaces the waiting plan, and its answers with it: the redraft's prompt carried them.
+ * Answers given after the redraft started (`since`) missed that prompt, so their questions move
+ * into the new plan, answered, after its own (while there is room): they show, and the next
+ * redraft uses them.
+ */
+function carryLateAnswers(
+  proposal: ProjectPlanProposal,
+  previous: ProjectPlan | null,
+  since: string | undefined,
+): { proposal: ProjectPlanProposal; answers: DraftAnswer[] } {
+  if (since === undefined || previous?.status !== "proposed") return { proposal, answers: [] };
+  const start = Date.parse(since);
+  const late = previous.answers.filter(
+    (a) => Date.parse(a.answeredAt) > start && previous.proposal.questions[a.question],
+  );
+  const room = Math.max(0, DRAFT_QUESTION_LIMITS.questions - proposal.questions.length);
+  const carried = late.slice(0, room);
+  if (carried.length === 0) return { proposal, answers: [] };
+  return {
+    proposal: {
+      ...proposal,
+      questions: [
+        ...proposal.questions,
+        ...carried.flatMap((a) => {
+          const q = previous.proposal.questions[a.question];
+          return q ? [q] : [];
+        }),
+      ],
+    },
+    answers: carried.map((a, i) => ({ ...a, question: proposal.questions.length + i })),
+  };
 }
 
 /** Why a chat turn can't change the plan now (it is being approved, or approved), or null. */

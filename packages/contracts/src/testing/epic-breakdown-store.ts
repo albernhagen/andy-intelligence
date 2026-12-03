@@ -21,6 +21,7 @@ export const breakdown = (over: Partial<EpicBreakdown> = {}): EpicBreakdown => (
         blockedBy: [],
       },
     ],
+    questions: [],
   },
   proposedBy: "agent:r1",
   proposedAt: "2026-11-25T12:00:00.000Z",
@@ -28,7 +29,9 @@ export const breakdown = (over: Partial<EpicBreakdown> = {}): EpicBreakdown => (
   decidedAt: null,
   reason: null,
   ticketIds: [],
+  questionIds: [],
   approvalLeaseUntil: null,
+  toUpNext: false,
   updatedAt: "2026-11-25T12:00:00.000Z",
   ...over,
 });

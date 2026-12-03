@@ -40,7 +40,7 @@ export function registerEpicBreakdownTools(
   server.registerTool(
     "start_epic_breakdown",
     {
-      description: `Owner only. Starts a plan-epic agent task on a top-level epic in an approved milestone: an agent reads the repo read-only, follows platform/procedures/plan-epic.md and stores up to ${BREAKDOWN_LIMITS.tickets} drafted child tickets as a proposal for Andy (Needs-you); no ticket is created yet (about 10-40 minutes). Spends Claude quota. Refused, with the reason, when the milestone isn't approved, a breakdown waits or was approved, a task for the epic is in flight, the epic used its ${BREAKDOWN_LIMITS.draftsPerEpic} drafting tasks, at the agent-tasks-at-once dial or the cap across projects, or without a repo or GitHub connection.`,
+      description: `Owner only. Starts a plan-epic agent task on a top-level epic in an approved milestone: an agent reads the repo read-only, follows platform/procedures/plan-epic.md and stores up to ${BREAKDOWN_LIMITS.tickets} drafted child tickets as a proposal for Andy (Needs-you), plus up to ${BREAKDOWN_LIMITS.questions} open decisions asked as questions on the epic (each required or optional; answer with answer_question). No ticket is created yet (about 10-40 minutes). Answering the last required question starts the redraft with the answers by itself; this tool also redrafts a waiting breakdown once it has an answer and no required question is open. Spends Claude quota. Refused, with the reason, when the milestone isn't approved, a breakdown waits (with a required question open, or none answered) or was approved, a task for the epic is in flight, at the agent-tasks-at-once dial or the cap across projects, or without a repo or GitHub connection.`,
       inputSchema: { ticket: EpicKey },
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
@@ -51,7 +51,7 @@ export function registerEpicBreakdownTools(
     "submit_epic_breakdown",
     {
       description:
-        "Owner only. Stores a top-level epic's drafted child tickets (the result of platform/procedures/plan-epic.md: summary and tickets in build order, blockedBy as 0-based sibling indexes) as a proposal for Andy. Creates no tickets. Refused under the same rules as start_epic_breakdown's epic checks.",
+        "Owner only. Stores a top-level epic's drafted child tickets (the result of platform/procedures/plan-epic.md: summary, tickets in build order with blockedBy as 0-based sibling indexes, and optional questions: open decisions asked on the epic) as a proposal for Andy. Creates no tickets. Refused under the same rules as start_epic_breakdown's epic checks.",
       inputSchema: { ticket: EpicKey, breakdown: EpicBreakdownProposal },
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
@@ -63,19 +63,34 @@ export function registerEpicBreakdownTools(
     "approve_epic_breakdown",
     {
       description:
-        "Owner only. Approves the epic's waiting breakdown: creates its drafted tickets under the epic in Ideas, in order, with type, size, acceptance criteria, touches and blockers set to the created keys. Starts no build. Approving again after a failure resumes without duplicates.",
-      inputSchema: { ticket: EpicKey },
+        "Owner only. Approves the epic's waiting breakdown: creates its drafted tickets under the epic in Ideas (or, with upNext true, in Up next, in draft order, so auto-refine starts on them), in order, with type, size, acceptance criteria, touches and blockers set to the created keys. Starts no build; the draft's open questions are withdrawn (their recommendations stand). Approving again after a failure resumes without duplicates.",
+      inputSchema: {
+        ticket: EpicKey,
+        upNext: z
+          .boolean()
+          .optional()
+          .describe(
+            "true: create the tickets in Up next instead of Ideas, so auto-refine starts on them (AI-482). Default false.",
+          ),
+      },
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    ({ ticket }) =>
-      run(() => breakdowns.decide(projectOf(ticket), ticket, { decision: "approved" }, deps.actor)),
+    ({ ticket, upNext }) =>
+      run(() =>
+        breakdowns.decide(
+          projectOf(ticket),
+          ticket,
+          { decision: "approved", upNext: upNext ?? false },
+          deps.actor,
+        ),
+      ),
   );
 
   server.registerTool(
     "reject_epic_breakdown",
     {
       description:
-        "Owner only. Sends the epic's waiting breakdown back with a note; no tickets are created. The next drafting task reads the note.",
+        "Owner only. Sends the epic's waiting breakdown back with a note; no tickets are created and its open questions are withdrawn. The next drafting task reads the note and any answers.",
       inputSchema: {
         ticket: EpicKey,
         reason: z

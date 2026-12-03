@@ -12,6 +12,11 @@ import {
   milestoneInterviewTicketCount,
   MilestoneInterviewAccept,
   MilestoneInterviewAcceptResult,
+  MilestoneInterviewAnswerRequest,
+  MilestoneInterviewDraft,
+  MilestoneInterviewProposalInput,
+  asInterviewQuestion,
+  milestoneInterviewRedraftDue,
 } from "./milestone-interview";
 
 /** AI-434: the milestone interview's schemas. */
@@ -47,7 +52,7 @@ describe("milestone interview schemas", () => {
     expect(schema).toMatchObject({
       type: "object",
       additionalProperties: false,
-      required: ["summary", "spec", "questions", "epics"],
+      required: ["summary", "spec", "epics", "questions"],
     });
     expect(JSON.stringify(schema)).toContain("stories");
     expect(JSON.stringify(schema).length).toBeLessThan(6_000);
@@ -82,6 +87,71 @@ describe("milestone interview schemas", () => {
     expect(
       refused({ ...proposal, epics: [{ ...epic, stories: [{ ...story, type: "epic" }] }] }),
     ).toBe(true);
+  });
+
+  it("GivenAQuestion_ThenTheToolTakesOnlyTheDecisionFormat_AndStorageAlsoKeepsOldLines", () => {
+    const decision = {
+      question: "Which day?",
+      required: true,
+      context: "The email goes out weekly.",
+      options: [
+        { label: "Monday", consequence: "Start of the week." },
+        { label: "Friday", consequence: "End of the week." },
+      ],
+      recommendation: { answer: "Monday", reason: "Plans the week." },
+    };
+    const input = (q: unknown) =>
+      MilestoneInterviewProposalInput.safeParse({ ...proposal, questions: [q] }).success;
+    expect(input(decision)).toBe(true);
+    expect(input("Which day?")).toBe(false);
+    expect(input({ ...decision, question: "Which day" })).toBe(false);
+    expect(input({ ...decision, options: [decision.options[0]] })).toBe(false);
+    expect(
+      MilestoneInterviewProposalInput.safeParse({ ...proposal, questions: [decision, decision] })
+        .success,
+    ).toBe(false);
+    const old = MilestoneInterviewProposal.parse(proposal);
+    expect(asInterviewQuestion(old.questions[0]!)).toMatchObject({
+      question: "Which day should the email go out?",
+      required: false,
+    });
+  });
+
+  it("GivenAnswers_ThenARedraftIsDueOnlyWhenTheLastRequiredOrTheLastOneIsAnswered", () => {
+    const q = (question: string, required: boolean) => ({
+      question,
+      required,
+      context: "c",
+      options: [
+        { label: "A", consequence: "a" },
+        { label: "B", consequence: "b" },
+      ],
+      recommendation: { answer: "A", reason: "r" },
+    });
+    const draft = (answered: string[]) => ({
+      proposal: MilestoneInterviewProposal.parse({
+        ...proposal,
+        questions: [q("R1?", true), q("O1?", false), q("R2?", true)],
+      }),
+      answers: answered.map((question) => ({
+        question,
+        answer: "B",
+        answeredAt: "2026-12-03T00:00:00.000Z",
+        answeredVia: "ui" as const,
+      })),
+    });
+    expect(milestoneInterviewRedraftDue(draft(["O1?"]), 1)).toBe(false);
+    expect(milestoneInterviewRedraftDue(draft(["R1?"]), 0)).toBe(false);
+    expect(milestoneInterviewRedraftDue(draft(["R1?", "R2?"]), 2)).toBe(true);
+    expect(milestoneInterviewRedraftDue(draft(["R1?", "R2?"]), 1)).toBe(false); // O1 unanswered
+    expect(milestoneInterviewRedraftDue(draft(["R1?", "R2?", "O1?"]), 1)).toBe(true);
+    expect(
+      MilestoneInterviewDraft.parse({ proposal, runId: "r", draftedAt: "2026-12-03T00:00:00.000Z" })
+        .answers,
+    ).toEqual([]);
+    expect(MilestoneInterviewAnswerRequest.safeParse({ question: 10, answer: "x" }).success).toBe(
+      false,
+    );
   });
 
   it("GivenTheStoryCap_ThenItFitsOneBreakdown", () => {

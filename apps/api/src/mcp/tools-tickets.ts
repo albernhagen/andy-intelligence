@@ -11,14 +11,19 @@ import {
 import {
   DomainError,
   NO_STORED_COSTS,
+  NO_DEPENDENCY_ALERTS,
   inboxCards,
   waitingCounts,
   epicStateOf,
   readEpicRollup,
   statusLineTickets,
+  milestoneOrderOf,
   ticketMilestoneHold,
   ticketStatusLine,
+  linkedPullRequest,
+  adviceNeedsPr,
   needsYouAdvice,
+  needsYouLinks,
   type InboxCard,
   type TicketStatus,
 } from "@andy/domain";
@@ -143,9 +148,36 @@ export async function statusLineOf<S extends TicketStatus>(
     ...status,
     statusLine: line,
     // AI-444, AI-473: why it was flagged and what to do, in the ticket page's words.
-    needsYou: needsYouAdvice(ticket),
+    needsYou: await adviceWithLinks(deps, ticket, reposReader(deps)),
     ...(epic && { epic: { ...epic, state: epicStateOf(ticket.stage) } }),
   };
+}
+
+/** A project's repos, read once per call (AI-505: one read for many inbox cards). */
+type ReposOf = (projectId: string) => Promise<readonly string[]>;
+function reposReader(deps: ToolDeps): ReposOf {
+  const seen = new Map<string, Promise<readonly string[]>>();
+  return (id) => {
+    const read = seen.get(id) ?? deps.tracker.getProject(id).then((p) => p?.repos ?? []);
+    seen.set(id, read);
+    return read;
+  };
+}
+
+/**
+ * The Needs-you advice with where it is settled (AI-505): the PR for a cause on the PR, the task's
+ * log, as the ticket page's box links them. Reads the history only for a cause on the PR, and
+ * only when `readPr` (the inbox: its detailed cards).
+ */
+async function adviceWithLinks(deps: ToolDeps, ticket: Ticket, repos: ReposOf, readPr = true) {
+  const advice = needsYouAdvice(ticket);
+  if (!advice) return null;
+  if (!readPr || !adviceNeedsPr(advice)) return { ...advice, links: needsYouLinks(advice, null) };
+  const [events, projectRepos] = await Promise.all([
+    deps.tracker.listEvents(ticket.projectId, ticket.id),
+    repos(ticket.projectId),
+  ]);
+  return { ...advice, links: needsYouLinks(advice, linkedPullRequest(events, projectRepos)) };
 }
 
 async function lineFor(
@@ -161,7 +193,17 @@ async function lineFor(
     ticketRuns ?? deps.runs.list(ticket.projectId, ticket.id),
     deps.tracker.listEvents(ticket.projectId, ticket.id),
     deps.runs.inFlight(ticket.projectId),
-    ticketMilestoneHold(deps.tracker, deps.milestones ?? null, ticket, tickets),
+    deps.tracker
+      .getProject(ticket.projectId)
+      .then((project) =>
+        ticketMilestoneHold(
+          deps.tracker,
+          deps.milestones ?? null,
+          ticket,
+          tickets,
+          project ? milestoneOrderOf(project, deps.tracker) : null,
+        ),
+      ),
   ]);
   const facts = { tickets, runs, events, openQuestions, worker, inFlight, executor, milestoneHold };
   return ticketStatusLine(ticket, facts, new Date());
@@ -180,6 +222,7 @@ export async function listNeedsMe(deps: ToolDeps) {
   const inbox = await deps.service.needsYou();
   const { active, stale } = inboxCards(inbox);
   const ordered = [...active, ...stale];
+  const repos = reposReader(deps);
   const cards = await Promise.all(
     ordered.map(async (card, index) => {
       // One read per card, not one project list per card's project (AI-222).
@@ -193,7 +236,7 @@ export async function listNeedsMe(deps: ToolDeps) {
         ticket: ticket ? summary(ticket) : null,
         stale: stale.includes(card),
         // AI-444, AI-473: the inbox row's reason and next step for a flagged ticket.
-        needsYou: ticket ? needsYouAdvice(ticket) : null,
+        needsYou: ticket ? await adviceWithLinks(deps, ticket, repos, !!detailed) : null,
         statusLine: detailed ? await lineFor(deps, ticket, tickets, card.questions.length) : null,
         questions: card.questions.map(questionView(ticket?.key ?? null)),
         plan: detailed && card.questions.length === 0 ? await planWaiting(deps, ticket) : null,
@@ -202,7 +245,16 @@ export async function listNeedsMe(deps: ToolDeps) {
   );
   const projectPlans = deps.plans ? await deps.plans.waiting() : [];
   const epicBreakdowns = deps.breakdowns ? await deps.breakdowns.waiting() : [];
-  const counts = waitingCounts(inbox, [...projectPlans, ...epicBreakdowns]);
+  const milestoneInterviews = deps.milestoneInterview
+    ? await deps.milestoneInterview.waiting(deps.actor)
+    : [];
+  const milestoneReviews = await readableWaitingReviews(deps);
+  const counts = waitingCounts(inbox, [
+    ...projectPlans,
+    ...epicBreakdowns,
+    ...milestoneInterviews,
+    ...milestoneReviews,
+  ]);
   return {
     // The same numbers as the header and picker (AI-347); `total` adds waiting drafts and plans
     // (AI-478), as the header's number does.
@@ -219,10 +271,18 @@ export async function listNeedsMe(deps: ToolDeps) {
     projectPlans,
     // AI-383: epics' drafted tickets waiting for approve_epic_breakdown or reject_epic_breakdown.
     epicBreakdowns,
+    // AI-485: milestone interviews whose questions wait; answer with milestone_interview_answer.
+    milestoneInterviews,
+    // AI-483: milestone reviews with findings to decide, or a failure; read with milestone_review.
+    milestoneReviews,
     // AI-218: the same list as the inbox's "Waiting for your merge".
     waitingMerges: deps.waitingMerges
       ? await deps.waitingMerges.read()
       : { merges: [], truncated: false },
+    // AI-498: the same list as the inbox's "Security alerts".
+    dependencyAlerts: deps.dependencyAlerts
+      ? await deps.dependencyAlerts.read()
+      : NO_DEPENDENCY_ALERTS,
   };
 }
 
@@ -372,4 +432,13 @@ export function registerTicketTools(server: McpServer, deps: ToolDeps): void {
 async function withWorkers(deps: ToolDeps, tickets: Ticket[]) {
   const workers = await deps.service.workersFor(tickets);
   return tickets.map((t) => ({ ...summary(t), worker: workers.get(t.id) }));
+}
+
+/** Reviews waiting for Andy, only on projects this caller may read (the REST route does too). */
+export async function readableWaitingReviews(deps: ToolDeps) {
+  const all = deps.milestoneReviews ? await deps.milestoneReviews.waiting() : [];
+  const readable = await Promise.all(
+    all.map((w) => deps.projectAccess.canRead(deps.actor, w.projectId)),
+  );
+  return all.filter((_, i) => readable[i]);
 }

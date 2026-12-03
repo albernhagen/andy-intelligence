@@ -12,6 +12,7 @@ import {
   type IdeateService,
   type ProjectPlanService,
   type EpicBreakdownService,
+  type MilestoneReviewService,
   type ConfigProposals,
   type ConfigRevert,
   type RoutingSettings,
@@ -23,6 +24,7 @@ import {
   type GlobalSpendCaps,
   type ModelCatalogService,
   type WaitingMergesReader,
+  type DependencyAlertsReader,
   type WhatsNewReader,
   type DigestSummaryService,
   type ProjectTickets,
@@ -39,8 +41,10 @@ import type {
   TicketCosts,
 } from "@andy/domain";
 import type { SetupChecklistReader } from "../setup";
+import type { BaselineDriftService } from "../github/baseline-drift";
 import type { BriefChatService } from "../brief-chat-service";
 import type { PlanChatService } from "../plan-chat-service";
+import type { PlanQuestions } from "../plan-questions";
 import type { IdeateChatService } from "../ideate-chat-service";
 import type { MilestoneInterviewService } from "../milestone-interview-service";
 import type { RefineChatService } from "../refine-chat-service";
@@ -92,6 +96,8 @@ export interface ToolDeps {
   plans?: ProjectPlanService;
   /** The plan chat (AI-432); the app always passes it, unit tests may not. */
   planChat?: PlanChatService;
+  /** A plan's questions and redraft (AI-486); the app always passes it, unit tests may not. */
+  planQuestions?: PlanQuestions;
   ideateChat?: IdeateChatService;
   /** The milestone interview (AI-434); absent or null: no interview tools (no milestone store). */
   milestoneInterview?: MilestoneInterviewService | null;
@@ -99,6 +105,8 @@ export interface ToolDeps {
   refineChat?: RefineChatService;
   /** Epic breakdowns (AI-383); absent or null: no breakdown tools, none in `list_needs_me`. */
   breakdowns?: EpicBreakdownService | null;
+  /** Milestone reviews (AI-483); absent or null: no review tools, none in `list_needs_me`. */
+  milestoneReviews?: MilestoneReviewService | null;
   /** Config proposals from review findings (ADR-0097); absent or null: no config tools. */
   configProposals?: ConfigProposals | null;
   /** The settings change log and revert (M4.12); absent or null: no change-log tools. */
@@ -121,6 +129,8 @@ export interface ToolDeps {
   setup?: SetupChecklistReader;
   /** A project's onboarding steps (AI-381), in `project_setup`; unit tests may not pass it. */
   onboarding?: OnboardingReader;
+  /** Baseline version and drift per repo, and the update PR (AI-496); unit tests may not pass it. */
+  baselineDrift?: BaselineDriftService;
   /** Spend caps settings (AI-249); the app always passes it, unit tests may not. */
   spend?: SpendSettingsService;
   /** The global spend caps (AI-276); the app always passes it, unit tests may not. */
@@ -150,6 +160,8 @@ export interface ToolDeps {
   releaseRequests?: ReleaseService | null;
   /** PRs waiting for Andy's merge (AI-218), in `list_needs_me`; absent or null: none listed. */
   waitingMerges?: WaitingMergesReader | null;
+  /** Open high and critical dependency alerts (AI-498), in `list_needs_me`; absent or null: none. */
+  dependencyAlerts?: DependencyAlertsReader | null;
   /** AI-323: the digest's model-written summary; null where it isn't wired. */
   digestSummaries?: DigestSummaryService | null;
   /** The app's public URL for page links in tool text (the digest links What's new); null in dev. */

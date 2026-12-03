@@ -167,14 +167,19 @@ describe("why a failed task needs you", () => {
     );
     const advice = needsYouAdvice((await ctx.tracker.getTicket("ai", t.id))!);
     expect(advice).toMatchObject({ platform: true, runId: "run-1" });
+    // AI-505: where it is settled rides along; no PR is linked, so only the task's log.
+    const withLinks = {
+      ...advice,
+      links: [{ label: "Task log", url: "https://github.com/o/r/actions/runs/1" }],
+    };
 
     const status = await ctx.call("status", { ticket: "AI-1" });
-    expect(status.data.needsYou).toEqual(advice);
+    expect(status.data.needsYou).toEqual(withLinks);
     expect(status.data.statusLine.text).toBe(
       "Waiting for you: the platform failed before the build agent ran: The sandbox check failed, so the agent did not run",
     );
     const listed = await ctx.call("list_needs_me");
-    expect(listed.data.cards[0].needsYou).toEqual(advice);
+    expect(listed.data.cards[0].needsYou).toEqual(withLinks);
 
     // A caller can't set the reason: the PATCH route and edit_ticket leave the field out.
     const patched = await ctx.rest(`/api/projects/ai/tickets/${t.id}`, {
@@ -638,5 +643,38 @@ describe("milestone holds in status (AI-306)", () => {
     expect(status.data.statusLine.text).toBe("Waiting: Milestone M6: Dev to prod is parked");
     const other = await ctx.call("status", { ticket: free.key });
     expect(other.data.statusLine.text).not.toContain("Milestone");
+  });
+
+  it("GivenMilestonesInOrderAndAnEarlierMilestoneNotDone_WhenStatusIsRead_ThenTheLineNamesIt", async () => {
+    const milestones = new InMemoryMilestoneStore();
+    const at = "2026-11-21T12:00:00.000Z";
+    for (const [id, order] of [
+      ["m1", 1],
+      ["m2", 2],
+    ] as const) {
+      await milestones.create({
+        ...{ id, projectId: "ai", name: `M${order}: Things`, outcome: "Things work." },
+        ...{ order, status: "approved", createdAt: at, updatedAt: at },
+      });
+    }
+    const ctx = await setup(milestones);
+    await ctx.tracker.updateProject("ai", { milestonesInOrder: true });
+    const stored = (ctx.tracker as unknown as { tickets: Map<string, Ticket> }).tickets;
+    const first = await ctx.service.create("ai", { title: "First", type: "epic" }, "andy");
+    stored.get(first.id)!.milestoneId = "m1";
+    const later = await ctx.service.create("ai", { title: "Later", type: "epic" }, "andy");
+    stored.get(later.id)!.milestoneId = "m2";
+    const held = await ctx.service.create("ai", { ...story("Held"), parentId: later.id }, "andy");
+    await ctx.tracker.updateTicket(
+      "ai",
+      held.id,
+      { stage: { to: "ready", forced: true, reason: null } },
+      "andy",
+    );
+
+    const status = await ctx.call("status", { ticket: held.key });
+    expect(status.data.statusLine.text).toBe(
+      "Waiting: Milestone M1: Things goes first (milestones in order)",
+    );
   });
 });

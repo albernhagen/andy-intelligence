@@ -117,9 +117,15 @@ export function loadRisks(dir) {
   const folder = join(dir, RISKS_DIR);
   const risks = [];
   const errors = [];
-  const files = readdirSync(folder)
-    .filter((f) => f.endsWith(".md") && f !== "README.md")
-    .sort();
+  let names;
+  try {
+    names = readdirSync(folder);
+  } catch (err) {
+    // A repo without the folder keeps its risks in the threat model's table (managed repos).
+    if (err?.code === "ENOENT") return { risks: [], errors: [] };
+    throw err;
+  }
+  const files = names.filter((f) => f.endsWith(".md") && f !== "README.md").sort();
   for (const file of files) {
     try {
       risks.push({ ...parseRisk(file, readFileSync(join(folder, file), "utf8")), file });

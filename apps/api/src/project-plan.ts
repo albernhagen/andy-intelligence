@@ -1,5 +1,6 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import {
+  DraftAnswerRequest,
   PlanChatTurnRequest,
   PlanChatView,
   Project,
@@ -13,6 +14,7 @@ import type { ProjectPlanService, RunService } from "@andy/domain";
 import { actorOf, type AuthEnv } from "./auth";
 import { streamChatTurn } from "./chat-sse";
 import type { PlanChatService } from "./plan-chat-service";
+import { PlanAnswerResult, PlanRedraftOutcome, type PlanQuestions } from "./plan-questions";
 import type { RouteModule } from "./services";
 
 /**
@@ -92,6 +94,34 @@ const routes = {
       503: json(ErrorBody, "No executor"),
     },
   }),
+  answer: createRoute({
+    ...secured,
+    method: "post",
+    path: "/api/projects/{projectId}/plan/answers",
+    request: {
+      params: ProjectParams,
+      body: { content: { "application/json": { schema: DraftAnswerRequest } }, required: true },
+    },
+    responses: {
+      200: json(
+        PlanAnswerResult,
+        "Answered; when it settled the last open decision, the redraft it started (AI-486)",
+      ),
+      ...errors,
+      409: json(ErrorBody, "No plan waits, or it has no such question"),
+    },
+  }),
+  redraft: createRoute({
+    ...secured,
+    method: "post",
+    path: "/api/projects/{projectId}/plan/redraft",
+    request: { params: ProjectParams },
+    responses: {
+      200: json(PlanRedraftOutcome, "Redrafted in a chat turn, a task started, or why not"),
+      ...errors,
+      409: json(ErrorBody, "No answer yet, or a required question is still open"),
+    },
+  }),
   waiting: createRoute({
     ...secured,
     method: "get",
@@ -104,7 +134,24 @@ export function registerProjectPlanRoutes(
   app: OpenAPIHono<AuthEnv>,
   plans: ProjectPlanService,
   runs: Pick<RunService, "requestProjectTask">,
+  questions: PlanQuestions,
 ): void {
+  app.openapi(routes.answer, async (c) =>
+    c.json(
+      await questions.answer(
+        c.req.valid("param").projectId,
+        c.req.valid("json"),
+        actorOf(c.get("identity")),
+      ),
+      200,
+    ),
+  );
+  app.openapi(routes.redraft, async (c) =>
+    c.json(
+      await questions.redraft(c.req.valid("param").projectId, actorOf(c.get("identity"))),
+      200,
+    ),
+  );
   app.openapi(routes.startTask, async (c) =>
     c.json(
       await runs.requestProjectTask(
@@ -210,6 +257,6 @@ export function registerPlanChatRoutes(app: OpenAPIHono<AuthEnv>, chat: PlanChat
 
 /** Listed in `api-routes.ts` (AI-145). */
 export const apiRoutes: RouteModule = (app, s) => {
-  registerProjectPlanRoutes(app, s.plans, s.runs);
+  registerProjectPlanRoutes(app, s.plans, s.runs, s.planQuestions);
   registerPlanChatRoutes(app, s.planChat);
 };

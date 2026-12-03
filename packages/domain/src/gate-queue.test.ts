@@ -250,7 +250,7 @@ describe("PullRequestGate with the merge queue (AI-110)", () => {
     expect((await queue.state(REPO.fullName)).mainRed).toBeNull();
   });
 
-  it("GivenAnAgentPrHeldWhileMainIsRedPastTheCap_WhenAnEventArrives_ThenItsTicketNeedsAndyOnceAndThePrStaysQueued", async () => {
+  it("GivenAnAgentPrHeldWhileMainIsRedPastTheCap_WhenAnEventArrives_ThenItsTicketGetsOneCommentNoFlagAndThePrStaysQueued", async () => {
     let clock = now();
     queue = new MergeQueue(new InMemoryMergeQueueStore(), host, () => clock);
     const listHeadChecks = host.listHeadChecks.bind(host);
@@ -268,12 +268,13 @@ describe("PullRequestGate with the merge queue (AI-110)", () => {
 
     expect(host.merges).toEqual([]);
     expect((await queue.state(REPO.fullName)).entries.map((e) => e.number)).toEqual([pr.number]);
-    expect((await tracker.getTicket(projectId, ticket.id))?.needsAttention).toBe(true);
+    // AI-505 (ADR-0199): a red main is the repo's; the ticket gets a comment, never a flag.
+    expect((await tracker.getTicket(projectId, ticket.id))?.needsAttention).toBe(false);
     const notes = (await tracker.listEvents(projectId, ticket.id)).filter(
       (e) => e.kind === "comment" && e.body?.includes("merge queue"),
     );
     expect(notes.map((n) => n.body)).toEqual([
-      expect.stringMatching(/^Needs you: the merge queue is holding PR #\d+: .*failing: check/),
+      expect.stringMatching(/^the merge queue is holding PR #\d+: .*failing: check/),
     ]);
   });
 

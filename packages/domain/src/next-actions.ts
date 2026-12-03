@@ -27,6 +27,20 @@ export interface NextActionFacts {
   needsYou: number;
   /** Open tickets under the roadmap's epics that wait on another ticket. */
   blocked: number;
+  /**
+   * Repos whose merges have been held past the cap for a red default branch (AI-505), each with
+   * the https page of its failing checks. Absent: none read.
+   */
+  mainRed?: readonly MainRedFact[];
+}
+
+export interface MainRedFact {
+  repo: string;
+  checks: readonly string[];
+  /** PRs waiting in its merge queue. */
+  waiting: number;
+  /** The default branch's checks on the code host. */
+  checksUrl: string;
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -42,6 +56,18 @@ export function nextActions(f: NextActionFacts): NextAction[] {
       detail: null,
       href: `${p}/inbox`,
       linkLabel: "Open the inbox",
+    });
+  }
+
+  // A red default branch holds every merge: fixing it comes before anything that would merge.
+  for (const red of f.mainRed ?? []) {
+    const failing = red.checks.length > 0 ? red.checks.join(", ") : "a required check";
+    actions.push({
+      kind: "main_red",
+      title: `Merges held: the default branch of ${red.repo} is red`,
+      detail: `failing: ${failing}; ${plural(red.waiting, "PR")} wait to merge once it is green`,
+      href: red.checksUrl,
+      linkLabel: "Open its checks",
     });
   }
 
