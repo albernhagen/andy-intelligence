@@ -4,22 +4,25 @@ Overview and reading map: [ARCHITECTURE.md](ARCHITECTURE.md). Section numbers ma
 
 ## 8. Project template (what each managed project gets)
 
+What the baseline writes (`platform/baseline/manifest.json`; AI-495 corrected this list to match it):
+
 ```
-AGENTS.md                         # rules for all agents (CLAUDE.md symlink)
-docs/roadmap.md
-docs/features.md                  # living catalog of shipped features (updated on merge)
-docs/architecture/overview.md     # current HLD; C4 L1–L2 in Mermaid
-docs/architecture/adr/NNNN-*.md   # MADR, immutable
-docs/agent/*.md                   # shared procedures: size-rubric, build, review, escalation, security
-docs/product/brief.md             # project brief (ADR-0053) + further product docs
-docs/security/threat-model.md     # living threat model + open risks (§9.1)
-specs/NNN-name/{design.md, tech-design.md, tasks.md, tickets/*.md, mockups/}
-.github/workflows/                # thin callers → platform composite actions, pinned by SHA (ADR-0038)
-.andy/baseline.json               # baseline version (andy-intelligence commit) this repo is on
-CODEOWNERS                        # kept paths only (ADR-0124): code-owner review set, not enforced (AI-380); no `*` line
-infra/                            # Terraform per deploy kind (`cloud-run`: Cloud Run, deployers, read-only agent SAs; ADR-0114)
+AGENTS.md                         # seed: rules for all agents (CLAUDE.md symlink)
+design.md                         # seed: UI design file (ADR-0132)
+docs/security/threat-model.md     # seed: living threat model + open risks (§9.1)
+.github/CODEOWNERS                # seed: kept paths only (ADR-0124); code-owner review set, not enforced (AI-380); no `*` line
+.github/workflows/                # managed: thin callers → platform composite actions, pinned by SHA (ADR-0038)
+.github/dependabot.yml, .github/pull_request_template.md, .prettierrc.json, lefthook.yml,
+.claude/settings.json, scripts/format-edited-file.mjs   # managed
+.gitignore                        # managed lines (tfvars, state, .env*)
+Dockerfile, .dockerignore, infra/, .terraform-version   # seeds, `cloud-run` deploy kind only (ADR-0114)
+package.json, src/, tsconfig.json, …                    # starter app, only for a repo with no package.json
+.andy/baseline.json               # baseline commit, date and deploy kind (written by the CLI, not a manifest file)
 ```
-**Required CI checks** on `main`: tests, lint, typecheck, protected-path check, secret scan, security scans and security-review agent (§9.1), "PR references a ticket" (ticket key in branch name or PR body, verified against the control-plane API).
+
+Written later, not by the baseline: `docs/product/brief.md` (the brief PR, ADR-0053). Not provided today: a roadmap, a features catalog, an architecture overview or ADR folder, shared agent procedures, or `specs/`.
+
+**Required CI checks** on `main` (`github/ruleset-main.json` minus `github/source-only.json`): `check`, `actionlint`, `terraform`, `trufflehog`, `codeql (javascript-typescript)`, `codeql (actions)`, `dependency-review`, `terraform-misconfig`, `security-review`, `adversarial-review`. Kept paths are refused in code by the gate and `merge_pr`, not by a check; the PR-to-ticket link is made by the control plane's webhook (AI-14), not a check. `image-scan` runs but is not required yet.
 
 Onboarding a project = optional discovery in Andy's session (`/discover`, ADR-0145) → UI/MCP "Add project" → each repo gets a baseline PR from the App (ADR-0142; runbook `onboard-a-repo.md`) → onboarding interview → brief PR (ADR-0053) → Andy approves Terraform PR.
 
@@ -45,6 +48,7 @@ Build runs (plan approval, sandbox, publish limits) and read caps (AI-222): [`ba
 | Public-safe Terraform plan summary | 0011 | `terraform-plan.yml` | — | not yet carried (M6: Dev → prod releases; needs per-project WIF) |
 | Secret scan (TruffleHog) | 0015 | `secret-scan.yml` → `platform/actions/secret-scan` | A | carried (M1.16) |
 | CodeQL, dependency review, Terraform misconfig scan | 0025, 0030 | `security-scans.yml` → `platform/actions/{codeql,dependency-review,terraform-misconfig}` | A | carried (M1.16) |
+| Container image scan: builds the root `Dockerfile` locally (never pushed) and fails on a fixable HIGH/CRITICAL finding (Trivy release binary, checksum-checked); accepted findings in `.github/trivyignore.yaml` (kept path; statement + `expired_at`); runs on PRs, `main` and weekly, and as a job before `deploy.yml`'s deploy job (no credentials in it); passes with a notice without a `Dockerfile`; the starter and this repo's final stage take Debian security updates and drop npm, corepack and yarn | 0025, 0030 | `security-scans.yml`, `deploy.yml`, `template/.github/workflows/deploy.yml` → `platform/actions/image-scan`; `Dockerfile`, `template/docker/Dockerfile` | A, M, S | built (AI-495); enforced here; a managed repo warns only until it sets `IMAGE_SCAN_ENFORCE=true` (a Dockerfile seeded earlier lacks the fix); manual deploy input `skip-image-scan` is the break-glass; not a required check yet (a managed repo on an older pin would wait forever on it) |
 | Security-review agent + gate | 0025, 0030, 0037 | `security-review.yml`, `platform/actions/agent-review-*`, `scripts/review-*.mjs`, `platform/procedures/security-review.md` | A | carried (M1.16); procedure read from the pinned commit |
 | Adversarial PR review | 0026, 0037 | `adversarial-review.yml`, `platform/actions/agent-review-*`, `scripts/review-gate.mjs`, `platform/procedures/adversarial-review.md` | A | carried (M1.16); procedure read from the pinned commit |
 | "Not reviewed" fails the review check; an App base-branch merge (merge queue) carries the verdict when the PR's diff is unchanged | 0140, 0141 | `platform/actions/agent-review-*` (`resync-bot`, `agent-bot` inputs), `scripts/review-carry.mjs`, `scripts/review-gate.mjs` | A | built (AI-346); managed repos get it with the next baseline pin |
