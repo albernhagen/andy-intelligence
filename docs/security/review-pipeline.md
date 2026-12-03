@@ -50,3 +50,7 @@ The security and adversarial review agents skip, and their checks pass with the 
 ## Which PRs skip the screenshot check (AI-406)
 
 `ui-screenshots` (required: assertions about behaviour, never images, AI-464) passes without running, naming why, for a docs-only change or one where no changed file can affect the web app: `canAffectWebApp` in `scripts/review-scope.mjs`, called by `platform/actions/ui-screenshots`. Only paths on an explicit can't-affect list skip; unknown paths, unreadable diffs, renames, deletions, a change to the gate itself and pushes to `main` run. No new permission. Residual: [R-AI-406](risks/R-AI-406.md).
+
+## Managed repos' e2e check (AI-490)
+
+`e2e` (required on every managed repo, not here) runs the PR's Playwright specs on `pull_request` with `contents: read`, no secret and no persisted credentials, like `check`. It skips, passing with the reason, only when the repo lists web-app paths in `.github/e2e-paths` and the PR touches none of them, nor that file, the workflow, a root install input or the suite itself (a Playwright config, a `*.spec.*` or `*.test.*` file, a top-level `e2e/` or `tests/` folder, a non-root config's folder; `scripts/e2e-scope.mjs`); anything unreadable runs. A PR can't skip its own gate by editing the list: a change to the list runs. A PR that removes the last Playwright config fails; the owner merges it with admin bypass if meant. Residual: [R-AI-490](risks/R-AI-490.md).

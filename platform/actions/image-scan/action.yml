@@ -1,0 +1,78 @@
+name: Baseline — container image scan
+description: >-
+  Builds the repo's root Dockerfile locally (never pushed) and fails on any high or critical
+  vulnerability that has a fix (ADR-0025, ADR-0030, project baseline ADR-0031/ADR-0038; AI-495).
+  Trivy release binary, checksum-verified, as in terraform-misconfig (not aquasecurity/trivy-action:
+  its tags were hijacked in March 2026). Accepted findings: .github/trivyignore.yaml (a kept path,
+  so only Andy merges an ignore; each entry gives a statement and an expired_at date). Passes with a
+  notice when the repo has no root Dockerfile. Holds no credentials: run it in a job without
+  id-token or secrets, after actions/checkout.
+
+inputs:
+  enforce:
+    description: >-
+      "true" fails the job on a finding; anything else reports it as a warning and passes (managed
+      repos until their Dockerfile passes, and deploy's break-glass input).
+    required: false
+    default: "true"
+  ignore-file:
+    description: Trivy YAML ignore file (vulnerability ids with statement and expired_at).
+    required: false
+    default: .github/trivyignore.yaml
+
+runs:
+  using: composite
+  steps:
+    - name: install trivy (checksum-verified release binary)
+      id: trivy
+      shell: bash
+      env:
+        VERSION: 0.76.1
+        # sha256 of trivy_${VERSION}_Linux-64bit.tar.gz from the release's checksums.txt.
+        SHA256: c7cbe3137fb8a48a17574bede3dd6beb16742d1e9772929940fc90082c39d9c0
+      run: |
+        if [ ! -f Dockerfile ]; then
+          echo "::notice title=image-scan::no root Dockerfile; no image to scan"
+          echo "skip=true" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        curl -sSfLo "$RUNNER_TEMP/trivy.tar.gz" \
+          "https://github.com/aquasecurity/trivy/releases/download/v${VERSION}/trivy_${VERSION}_Linux-64bit.tar.gz"
+        echo "${SHA256}  $RUNNER_TEMP/trivy.tar.gz" | sha256sum -c -
+        tar -xzf "$RUNNER_TEMP/trivy.tar.gz" -C "$RUNNER_TEMP" trivy
+
+    - if: steps.trivy.outputs.skip != 'true'
+      uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+    # Same context and Dockerfile as deploy.yml, loaded into the local daemon instead of pushed.
+    # Reads deploy's layer cache; writes none, so a PR can't seed the cache deploy builds from.
+    - if: steps.trivy.outputs.skip != 'true'
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      with:
+        context: .
+        push: false
+        load: true
+        tags: image-scan:local
+        cache-from: type=gha
+
+    - name: trivy image (fails on fixable high/critical)
+      if: steps.trivy.outputs.skip != 'true'
+      shell: bash
+      env:
+        IGNORE_FILE: ${{ inputs.ignore-file }}
+        ENFORCE: ${{ inputs.enforce }}
+      # Trivy reads trivy.yaml and .trivyignore from its working directory, so a PR could add
+      # either at the root to loosen the scan. Run it from an empty folder with only the ignore
+      # file named here (or an empty one).
+      run: |
+        ignore="$RUNNER_TEMP/image-scan-ignore.yaml"
+        if [ -f "$IGNORE_FILE" ]; then cp "$IGNORE_FILE" "$ignore"; else : > "$ignore"; fi
+        mkdir -p "$RUNNER_TEMP/image-scan" && cd "$RUNNER_TEMP/image-scan"
+        status=0
+        "$RUNNER_TEMP/trivy" image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+          --no-progress --ignorefile "$ignore" image-scan:local || status=$?
+        if [ "$status" -ne 0 ] && [ "$ENFORCE" != "true" ]; then
+          echo "::warning title=image-scan::fixable high/critical findings (or a scan error); warn-only here, see the log"
+          exit 0
+        fi
+        exit "$status"

@@ -48,6 +48,8 @@ export const BASELINE_FILES = [
   ".github/workflows/security-review.yml",
   ".github/workflows/adversarial-review.yml",
   ".github/workflows/dependabot-auto-merge.yml",
+  ".github/workflows/release-note.yml",
+  ".github/workflows/e2e.yml",
   ".github/workflows/agent-run.yml",
   ".github/dependabot.yml",
   ".github/pull_request_template.md",

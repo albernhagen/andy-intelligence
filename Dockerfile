@@ -25,6 +25,14 @@ RUN npm pack --silent "@anthropic-ai/claude-code-linux-x64@${CLAUDE_CODE_VERSION
     && chmod 0555 /opt/claude/claude
 
 FROM node:24-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
+# Image scan (AI-495): take Debian's security fixes newer than the pinned base, and drop npm,
+# corepack and yarn, which the server never runs (their bundled packages carry most findings).
+RUN apt-get update --error-on=any \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* \
+    && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
+        /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn \
+        /usr/local/bin/yarnpkg
 WORKDIR /app
 ENV NODE_ENV=production \
     WEB_ROOT=/app/public \

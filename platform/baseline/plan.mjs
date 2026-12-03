@@ -197,6 +197,17 @@ function settingsReport(settings, repo) {
   return [...lines, ...apply].join("\n");
 }
 
+/**
+ * The release-note block a baseline PR carries, so it passes the `release-note` check it brings
+ * (AI-490, ADR-0121): within the word caps whatever the ref.
+ */
+export function baselineReleaseNote(ref) {
+  return [
+    `What changed: This repo moves to the andy-intelligence project baseline \`${ref}\`: shared checks, workflows, agent settings and GitHub settings.`,
+    "How it works: Managed files are rewritten to match the baseline at that commit; seed files are only added when missing. Settings are applied separately.",
+  ].join("\n");
+}
+
 /** Markdown for the PR description: what was applied, differs, was skipped or left out. */
 export function renderReport({
   repo,
@@ -212,6 +223,7 @@ export function renderReport({
   const section = (title, entries, empty) =>
     `### ${title} (${entries.length})\n\n${entries.length ? list(entries) : empty}`;
   const parts = [
+    baselineReleaseNote(ref),
     "## Project baseline",
     `From \`${source}\` at \`${sha.slice(0, 7)}\` (\`${ref}\`), opened by the andy-intelligence App when this repo was registered (AI-113). Nothing that was already here is overwritten.`,
     section("Applied", plan.applied, "Nothing: every file the App may write is already here."),

@@ -101,6 +101,7 @@ import { runnerCredentials } from "./runners";
 import { OpenRouterGateway } from "./openrouter";
 import { PullRequestMerger } from "./merge";
 import { SetupChecklistReader } from "./setup";
+import { BaselineDriftService } from "./github/baseline-drift";
 import { NextActionsReader } from "./next-actions";
 import { OnboardingReader } from "./onboarding";
 import { SpendSettingsService } from "./spend";
@@ -826,6 +827,12 @@ export function createServices(raw: AppDeps): Services {
       connection ? new ConnectedCodeHost(connection) : null,
     ),
     onboarding,
+    // AI-496: baseline version and drift per repo, and the App's update PR.
+    baselineDrift: new BaselineDriftService(
+      deps.tracker,
+      connection ? new ConnectedCodeHost(connection) : null,
+      now,
+    ),
     // AI-445: the What's next card and MCP `next_actions` share this reader.
     nextActions: new NextActionsReader(deps.tracker, board, plans, brief, onboarding, roadmap),
     spend: new SpendSettingsService(
