@@ -141,6 +141,8 @@ jobs:
       # Coverage from the agent's own tool calls, not its claims (AI-493). Fails a shallow run,
       # so no PR opens and the next run's scope still starts at the last merged review.
       - name: Coverage gate
+        # Also after a failed agent step (turn or time cap), so the summary says what was read.
+        if: ${{ !cancelled() && steps.review.outcome != 'skipped' }}
         env:
           EXECUTION_FILE: ${{ steps.review.outputs.execution_file }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

@@ -1,11 +1,20 @@
+/* global URL */
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  MAX_CHANGED,
   buildScope,
+  byChurn,
   coverage,
   parseLog,
   readPaths,
   renderReport,
   renderScope,
+  sessionEnd,
   stampFrontMatter,
   versionOf,
 } from "./security-review-coverage.mjs";
@@ -76,31 +85,56 @@ describe("buildScope", () => {
   });
 });
 
-const toolUse = (name, input) => ({
-  type: "assistant",
-  message: {
-    content: [
-      { type: "text", text: "x" },
-      { type: "tool_use", name, input },
-    ],
-  },
-});
+let nextId = 0;
+// An assistant tool_use and the user tool_result answering it, as the SDK logs them.
+const call = (name, input, { error = false, answered = true } = {}) => {
+  const id = `toolu_${nextId++}`;
+  return [
+    {
+      type: "assistant",
+      message: {
+        content: [
+          { type: "text", text: "x" },
+          { type: "tool_use", id, name, input },
+        ],
+      },
+    },
+    ...(answered
+      ? [
+          {
+            type: "user",
+            message: {
+              content: [{ type: "tool_result", tool_use_id: id, is_error: error, content: "..." }],
+            },
+          },
+        ]
+      : []),
+  ];
+};
 
 describe("readPaths", () => {
   const root = "/home/runner/work/repo/repo";
   const messages = [
-    toolUse("Read", { file_path: `${root}/docs/security/chat.md` }),
-    toolUse("Read", { file_path: "./apps/api/src/app.ts", offset: 10 }),
-    toolUse("Grep", { pattern: "x", path: `${root}/apps/api/src/auth.ts` }),
-    { type: "user", message: { content: [{ type: "tool_result", content: "Read" }] } },
-    { type: "result", subtype: "success" },
+    { type: "system", subtype: "init" },
+    ...call("Read", { file_path: `${root}/docs/security/chat.md` }),
+    ...call("Read", { file_path: "./apps/api/src/app.ts", offset: 10, limit: 200 }),
+    ...call("Grep", { pattern: "x", path: `${root}/apps/api/src/auth.ts` }),
+    ...call("Read", { file_path: `${root}/apps/api/src/one-line.ts`, limit: 1 }),
+    ...call("Read", { file_path: `${root}/apps/api/src/missing.ts` }, { error: true }),
+    ...call("Read", { file_path: `${root}/apps/api/src/unanswered.ts` }, { answered: false }),
+    { type: "result", subtype: "error_max_turns", num_turns: 250 },
   ];
 
-  it("GivenReadGrepAndOtherMessages_WhenCollected_ThenOnlyReadPathsRelativeToRoot", () => {
+  it("GivenReadGrepTinyFailedAndUnansweredCalls_WhenCollected_ThenOnlyRealReadsRelativeToRoot", () => {
     expect([...readPaths(messages, root)].sort()).toEqual([
       "apps/api/src/app.ts",
       "docs/security/chat.md",
     ]);
+  });
+
+  it("GivenAResultMessage_WhenEndRead_ThenSubtypeAndTurns", () => {
+    expect(sessionEnd(messages)).toEqual({ subtype: "error_max_turns", turns: 250 });
+    expect(sessionEnd([])).toEqual({ subtype: "", turns: null });
   });
 
   it("GivenJsonLinesOrArray_WhenParsed_ThenSameMessages", () => {
@@ -108,6 +142,81 @@ describe("readPaths", () => {
     const jsonl = parseLog(messages.map((m) => JSON.stringify(m)).join("\n"));
     expect(jsonl).toEqual(arr);
     expect(parseLog("  ")).toEqual([]);
+  });
+});
+
+describe("byChurn and the changed-file cap", () => {
+  it("GivenNumstatLines_WhenRanked_ThenMostChurnFirstSummedAcrossCommits", () => {
+    const text = "1\t1\ta.ts\n10\t0\tb.ts\n-\t-\tlogo.png\n5\t5\ta.ts\n\n";
+    expect(byChurn(text)).toEqual(["a.ts", "b.ts", "logo.png"]);
+  });
+
+  it("GivenMoreChangedFilesThanTheCap_WhenScoped_ThenTopChurnRequiredRestOverflow", () => {
+    const many = Array.from(
+      { length: MAX_CHANGED + 3 },
+      (_, i) => `apps/api/src/f${String(i).padStart(3, "0")}.ts`,
+    );
+    const scope = buildScope({ files: many, read: () => "", changed: many, base: null });
+    expect(scope.changed).toHaveLength(MAX_CHANGED);
+    expect(scope.overflow).toEqual(many.slice(MAX_CHANGED));
+    expect(renderScope(scope)).toContain(`over the ${MAX_CHANGED}-file cap (3)`);
+  });
+});
+
+describe("check (CLI)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "coverage-"));
+  const scopeFile = join(dir, "scope.json");
+  const logFile = join(dir, "log.json");
+  const report = join(dir, "report.md");
+  const script = fileURLToPath(new URL("./security-review-coverage.mjs", import.meta.url));
+  writeFileSync(
+    scopeFile,
+    JSON.stringify({
+      base: null,
+      areas: ["a.md"],
+      openRisks: [],
+      entryPoints: [],
+      changed: [],
+      overflow: [],
+    }),
+  );
+  const run = (messages) => {
+    writeFileSync(logFile, JSON.stringify(messages));
+    return spawnSync(
+      process.execPath,
+      [
+        script,
+        "check",
+        "--scope",
+        scopeFile,
+        "--log",
+        logFile,
+        "--root",
+        "/w",
+        "--report",
+        report,
+        "--date",
+        "2026-12-07",
+      ],
+      { encoding: "utf8" },
+    );
+  };
+
+  it("GivenEveryRequiredFileRead_WhenChecked_ThenExit0AndPassingReport", () => {
+    const r = run([
+      ...call("Read", { file_path: "/w/a.md" }),
+      { type: "result", subtype: "success", num_turns: 3 },
+    ]);
+    expect(r.status).toBe(0);
+    expect(readFileSync(report, "utf8")).toContain("result: pass");
+    expect(readFileSync(report, "utf8")).toContain("Agent session: success, 3 turns");
+  });
+
+  it("GivenTheTurnCapHitBeforeReading_WhenChecked_ThenExit1NamingTheCap", () => {
+    const r = run([{ type: "result", subtype: "error_max_turns", num_turns: 250 }]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("Shallow review: areas 0% read");
+    expect(r.stderr).toContain('ended with "error_max_turns"');
   });
 });
 

@@ -23,6 +23,10 @@ export const REPORT = "docs/security/review-coverage.md";
 
 /** Share of each scope the agent must Read. Changed files allow a few skipped (lockstep renames). */
 export const FLOORS = { areas: 1, openRisks: 1, entryPoints: 1, changed: 0.8 };
+/** Changed files one run must cover; the rest (least churn first) are listed, not required. */
+export const MAX_CHANGED = 120;
+/** A Read with a smaller `limit` (lines) doesn't count: one line proves nothing. */
+export const MIN_READ_LINES = 50;
 
 const LABELS = {
   areas: "Security area files (`docs/security/*.md`)",
@@ -53,6 +57,7 @@ const sorted = (xs) => [...new Set(xs)].sort();
 
 /**
  * Pure: the required scope from the tracked files, a file reader and the changed paths.
+ * `changed` is ordered most churn first; past MAX_CHANGED the rest go to `overflow`.
  * @param {{ files: string[], read: (path: string) => string, changed: string[], base: string | null }} input
  */
 export function buildScope({ files, read, changed, base }) {
@@ -71,7 +76,7 @@ export function buildScope({ files, read, changed, base }) {
     return false;
   });
   const tracked = new Set(files);
-  const changedFiles = changed.filter(
+  const changedFiles = [...new Set(changed)].filter(
     (f) => tracked.has(f) && !TEST_FILE.test(f) && CHANGED.some((re) => re.test(f)),
   );
   return {
@@ -79,7 +84,8 @@ export function buildScope({ files, read, changed, base }) {
     areas: sorted(areas),
     openRisks: sorted(openRisks),
     entryPoints: sorted(entryPoints),
-    changed: sorted(changedFiles),
+    changed: sorted(changedFiles.slice(0, MAX_CHANGED)),
+    overflow: sorted(changedFiles.slice(MAX_CHANGED)),
   };
 }
 
@@ -100,6 +106,15 @@ export function renderScope(scope) {
     out.push("", `## ${key}: ${LABELS[key]} (${scope[key].length})`, "");
     for (const f of scope[key]) out.push(`- ${f}`);
   }
+  const overflow = scope.overflow ?? [];
+  if (overflow.length > 0) {
+    out.push(
+      "",
+      `## Also changed, over the ${MAX_CHANGED}-file cap (${overflow.length}): read if turns allow`,
+      "",
+    );
+    for (const f of overflow) out.push(`- ${f}`);
+  }
   return out.join("\n") + "\n";
 }
 
@@ -111,21 +126,40 @@ export function parseLog(text) {
   return lines(trimmed).map((l) => JSON.parse(l));
 }
 
-/** Repo-relative paths the agent opened with Read. */
+const contentOf = (messages, role) =>
+  messages
+    .filter((m) => m?.type === role && Array.isArray(m.message?.content))
+    .flatMap((m) => m.message.content)
+    .filter((b) => b && typeof b === "object");
+
+/**
+ * Repo-relative paths the agent read: Read calls whose result came back without an error and
+ * that asked for at least MIN_READ_LINES lines (no `limit` means the whole file). Same SDK
+ * message shape as `scripts/executor-sandbox.mjs` reads from the executor's execution file.
+ */
 export function readPaths(messages, root) {
   const prefix = root.endsWith("/") ? root : `${root}/`;
+  const ok = new Set(
+    contentOf(messages, "user")
+      .filter((b) => b.type === "tool_result" && b.is_error !== true)
+      .map((b) => b.tool_use_id),
+  );
   const paths = new Set();
-  for (const m of messages) {
-    const content = m?.type === "assistant" ? m.message?.content : null;
-    if (!Array.isArray(content)) continue;
-    for (const block of content) {
-      if (block?.type !== "tool_use" || block.name !== "Read") continue;
-      const p = block.input?.file_path;
-      if (typeof p !== "string") continue;
-      paths.add(p.startsWith(prefix) ? p.slice(prefix.length) : p.replace(/^\.\//, ""));
-    }
+  for (const block of contentOf(messages, "assistant")) {
+    if (block.type !== "tool_use" || block.name !== "Read" || !ok.has(block.id)) continue;
+    const p = block.input?.file_path;
+    const limit = block.input?.limit;
+    if (typeof p !== "string") continue;
+    if (limit !== undefined && !(Number(limit) >= MIN_READ_LINES)) continue;
+    paths.add(p.startsWith(prefix) ? p.slice(prefix.length) : p.replace(/^\.\//, ""));
   }
   return paths;
+}
+
+/** How the agent's session ended: the SDK result message's subtype and turns. */
+export function sessionEnd(messages) {
+  const r = [...messages].reverse().find((m) => m?.type === "result");
+  return { subtype: r?.subtype ?? "", turns: Number.isInteger(r?.num_turns) ? r.num_turns : null };
 }
 
 /** Per scope: required, read, missed, ratio, floor, ok. */
@@ -150,7 +184,7 @@ export function coverage(scope, read) {
 const pct = (r) => `${Math.floor(r * 100)}%`;
 
 /** docs/security/review-coverage.md: written by CI after each review, never by the agent. */
-export function renderReport({ cov, scope, date, runUrl, totalReads }) {
+export function renderReport({ cov, scope, date, runUrl, totalReads, end }) {
   const ok = Object.values(cov).every((c) => c.ok);
   const out = [
     "---",
@@ -164,6 +198,16 @@ export function renderReport({ cov, scope, date, runUrl, totalReads }) {
     "",
     `- Changed since: ${scope.base ? `\`${scope.base.slice(0, 8)}\` (last merged review)` : "no earlier merged review (last 35 days)"}`,
     `- Files read in total: ${totalReads}`,
+    ...(end
+      ? [
+          `- Agent session: ${end.subtype || "no result"}${end.turns === null ? "" : `, ${end.turns} turns`}`,
+        ]
+      : []),
+    ...((scope.overflow ?? []).length > 0
+      ? [
+          `- Changed files over the ${MAX_CHANGED}-file cap (least churn, not required): ${scope.overflow.length}`,
+        ]
+      : []),
     ...(runUrl ? [`- Run: ${runUrl}`] : []),
     "",
     "| Scope | Required | Read | Coverage | Floor |",
@@ -201,6 +245,22 @@ export const versionOf = (text) => {
   return m ? Number(m[1]) : null;
 };
 
+// --numstat lines: "added<TAB>deleted<TAB>path" ("-" for binary); a log repeats paths, so sum.
+const numstat = (range) => [
+  range[0],
+  "--numstat",
+  ...range.slice(1).filter((a) => a !== "--name-only"),
+];
+export function byChurn(text) {
+  const churn = new Map();
+  for (const line of lines(text)) {
+    const [a, d, path] = line.split("\t");
+    if (!path) continue;
+    churn.set(path, (churn.get(path) ?? 0) + (Number(a) || 0) + (Number(d) || 0));
+  }
+  return [...churn].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).map(([p]) => p);
+}
+
 function arg(argv, name) {
   const at = argv.indexOf(name);
   return at === -1 ? undefined : argv[at + 1];
@@ -219,7 +279,7 @@ function main(argv) {
     const scope = buildScope({
       files: lines(git(["ls-files"], cwd)),
       read: (f) => readFileSync(f, "utf8"),
-      changed: sorted(lines(git(range, cwd))),
+      changed: byChurn(git(numstat(range), cwd)),
       base,
     });
     writeFileSync(arg(argv, "--out") ?? "scope.json", JSON.stringify(scope, null, 2));
@@ -228,10 +288,9 @@ function main(argv) {
   }
   if (cmd === "check") {
     const scope = JSON.parse(readFileSync(arg(argv, "--scope"), "utf8"));
-    const read = readPaths(
-      parseLog(readFileSync(arg(argv, "--log"), "utf8")),
-      arg(argv, "--root") ?? cwd,
-    );
+    const messages = parseLog(readFileSync(arg(argv, "--log"), "utf8"));
+    const read = readPaths(messages, arg(argv, "--root") ?? cwd);
+    const end = sessionEnd(messages);
     const cov = coverage(scope, read);
     const report = renderReport({
       cov,
@@ -239,6 +298,7 @@ function main(argv) {
       date: today,
       runUrl: arg(argv, "--run-url"),
       totalReads: read.size,
+      end,
     });
     const out = arg(argv, "--report");
     if (out) writeFileSync(out, report);
@@ -247,6 +307,11 @@ function main(argv) {
     for (const [key, c] of failed) {
       process.stderr.write(
         `::error title=system-security-review::Shallow review: ${key} ${pct(c.ratio)} read, floor ${pct(c.floor)} (${c.missed.length} not read).\n`,
+      );
+    }
+    if (failed.length > 0 && end.subtype && end.subtype !== "success") {
+      process.stderr.write(
+        `::error title=system-security-review::The agent's session ended with "${end.subtype}" (turn or time cap, or an error); raise the cap or re-run.\n`,
       );
     }
     return failed.length > 0 ? 1 : 0;
