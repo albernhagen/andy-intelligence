@@ -5,7 +5,9 @@ import {
   MilestoneReviewOutput,
   RUN_PROMPT_MAX,
   WorkTrackerError,
+  findingTicketMarker,
   reviewFindings,
+  staleFindingClaim,
   type EventActor,
   type FindingDecision,
   type FindingId,
@@ -71,8 +73,6 @@ const errorText = (err: unknown) => (err instanceof Error ? err.message : String
 
 /** Guarded writes retried after a conflict, before giving up. */
 const UPDATE_ATTEMPTS = 5;
-/** A ticket claim with no ticket after this long died mid-way (a create takes seconds). */
-const CLAIM_STALE_MS = 5 * 60_000;
 
 const decided = (d: FindingDecision) =>
   d.state === "dismissed"
@@ -323,12 +323,17 @@ export class MilestoneReviewService {
       decidedAt: at,
     };
     // The decision is recorded before the ticket exists, so two racing calls can't both make one.
-    const { review: claimed, found } = await this.updateReview(projectId, milestoneId, (review) => {
+    const {
+      review: claimed,
+      found,
+      marker,
+      retried,
+    } = await this.updateReview(projectId, milestoneId, (review) => {
       const found = review ? reviewFindings(review).find((f) => f.id === finding) : undefined;
       if (!review || !found) {
         throw notFoundError(`milestone ${milestone.name}'s review has no finding ${finding}`);
       }
-      if (found.decision && !this.staleClaim(found.decision)) {
+      if (found.decision && !staleFindingClaim(found.decision, this.now().getTime())) {
         throw new DomainError(
           "not_acceptable",
           `finding ${finding} was already ${decided(found.decision)}`,
@@ -337,6 +342,8 @@ export class MilestoneReviewService {
       return {
         review: { ...review, decisions: { ...review.decisions, [finding]: claim }, updatedAt: at },
         found,
+        marker: findingTicketMarker(review.outputRunId, finding),
+        retried: found.decision !== null,
       };
     });
     if (decision.decision === "dismiss") return { review: claimed, ticket: null };
@@ -353,23 +360,29 @@ export class MilestoneReviewService {
           `milestone ${milestone.name} has no epic to put the ticket under`,
         );
       }
-      ticket = await this.tickets.create(
-        projectId,
-        {
-          title: found.suggestedTicket.title,
-          body: [
-            found.suggestedTicket.body,
-            "",
-            `From the ${found.section} review of milestone ${milestone.name} (finding ${found.id}, ${found.severity}): ${found.title}`,
-            "",
-            `Evidence: ${found.evidence}`,
-          ]
-            .join("\n")
-            .slice(0, 20_000),
-          parentId: epic.id,
-        },
-        actor,
-      );
+      // A stale claim's call may have made the ticket before it died: reuse it, never duplicate.
+      const made = retried
+        ? (await this.tracker.listTickets(projectId)).find((t) => t.body.includes(marker))
+        : undefined;
+      ticket =
+        made ??
+        (await this.tickets.create(
+          projectId,
+          {
+            title: found.suggestedTicket.title,
+            body: [
+              found.suggestedTicket.body,
+              "",
+              `From the ${found.section} review of milestone ${milestone.name} ${marker}, ${found.severity}: ${found.title}`,
+              "",
+              `Evidence: ${found.evidence}`,
+            ]
+              .join("\n")
+              .slice(0, 20_000),
+            parentId: epic.id,
+          },
+          actor,
+        ));
     } catch (err) {
       // No ticket was made: release the claim so the finding can be decided again.
       await this.updateReview(projectId, milestoneId, (review) => {
@@ -411,15 +424,6 @@ export class MilestoneReviewService {
     const prev = ifUpdatedAt === null ? -Infinity : Date.parse(ifUpdatedAt);
     const at = Math.max(Date.parse(review.updatedAt), prev + 1);
     return this.store.put({ ...review, updatedAt: new Date(at).toISOString() }, ifUpdatedAt);
-  }
-
-  /** A ticket claim whose ticket never landed (the call died mid-way) can be decided again. */
-  private staleClaim(d: FindingDecision): boolean {
-    return (
-      d.state === "ticketed" &&
-      d.ticketId === null &&
-      this.now().getTime() - Date.parse(d.decidedAt) > CLAIM_STALE_MS
-    );
   }
 
   /**

@@ -309,6 +309,42 @@ describe("milestone reviews (AI-483)", () => {
       expect(ticket).not.toBeNull();
     });
 
+    it("GivenTheFinalWriteFails_WhenDecidedAgainLater_ThenTheTicketIsReusedNotDuplicated", async () => {
+      await finish();
+      await land((await review())!.runId!, output());
+      const put = store.put.bind(store);
+      vi.spyOn(store, "put")
+        .mockImplementationOnce(put)
+        .mockRejectedValueOnce(new Error("store down"));
+      await expect(
+        reviews.decide(project.id, milestoneId, "security-1", { decision: "ticket" }, OWNER),
+      ).rejects.toThrow(/store down/);
+      const count = (await tracker.listTickets(project.id)).length;
+      expect((await review())!.decisions["security-1"]).toMatchObject({ ticketId: null });
+      await expect(
+        reviews.decide(project.id, milestoneId, "security-1", { decision: "ticket" }, OWNER),
+      ).rejects.toThrow(/being turned into a ticket/);
+
+      const later = new MilestoneReviewService(
+        tracker,
+        store,
+        milestoneStore,
+        tickets,
+        runs,
+        () => new Date(NOW.getTime() + 10 * 60_000),
+      );
+      const { ticket } = await later.decide(
+        project.id,
+        milestoneId,
+        "security-1",
+        { decision: "ticket" },
+        OWNER,
+      );
+
+      expect((await tracker.listTickets(project.id)).length).toBe(count);
+      expect((await review())!.decisions["security-1"]).toMatchObject({ ticketKey: ticket!.key });
+    });
+
     it("GivenAFinding_WhenDismissed_ThenTheReasonIsKeptAndNoTicketMade", async () => {
       await finish();
       await land((await review())!.runId!, output());
@@ -366,6 +402,13 @@ describe("milestone reviews (AI-483)", () => {
       await reviews.startFailed(project.id, milestoneId, OWNER, false, "spend cap", run.id);
 
       expect(await review()).toMatchObject({ status: "failed", starts: 0 });
+    });
+
+    it("GivenAPausedProject_WhenAReviewIsAsked_ThenRefused", async () => {
+      await tracker.updateProject(project.id, { paused: true });
+      await expect(service.requestMilestoneReview(project.id, milestoneId, OWNER)).rejects.toThrow(
+        /paused/,
+      );
     });
 
     it("GivenAReviewRunning_WhenAnotherIsAsked_ThenRefused", async () => {

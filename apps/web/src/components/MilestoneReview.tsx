@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   MILESTONE_REVIEW_SECTIONS,
   reviewFindings,
+  staleFindingClaim,
   type MilestoneReview,
   type MilestoneReviewSectionKey,
   type ReviewFindingSeverity,
@@ -251,7 +252,7 @@ function Finding({ path, finding: f }: { path: MilestonePath; finding: ReviewFin
       </p>
       <p className="whitespace-pre-wrap text-xs text-muted-foreground">{f.evidence}</p>
       <p className="text-xs">Suggested ticket: {f.suggestedTicket.title}</p>
-      {f.decision ? (
+      {f.decision && !staleFindingClaim(f.decision, Date.now()) ? (
         <p className="text-xs">
           {f.decision.state === "ticketed" && f.decision.ticketKey ? (
             <>

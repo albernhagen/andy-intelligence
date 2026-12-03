@@ -144,6 +144,26 @@ export interface ReviewFindingView extends MilestoneReviewFinding {
   decision: FindingDecision | null;
 }
 
+/** A ticket claim with no ticket after this long died mid-way (a create takes seconds). */
+export const FINDING_CLAIM_STALE_MS = 5 * 60_000;
+
+/**
+ * A decision recorded as `ticketed` before its ticket landed, whose call then died: the finding
+ * can be decided again (the domain reuses a ticket that already carries the finding's marker).
+ */
+export function staleFindingClaim(d: FindingDecision, nowMs: number): boolean {
+  return (
+    d.state === "ticketed" &&
+    d.ticketId === null &&
+    nowMs - Date.parse(d.decidedAt) > FINDING_CLAIM_STALE_MS
+  );
+}
+
+/** The line a finding's ticket carries, so a retried decision finds it instead of a duplicate. */
+export function findingTicketMarker(runId: string | null, id: FindingId): string {
+  return `(milestone review ${runId ?? "-"}, finding ${id})`;
+}
+
 /** Every finding of `output` in section order, with its id and decision. */
 export function reviewFindings(review: Pick<MilestoneReview, "output" | "decisions">) {
   const out: ReviewFindingView[] = [];

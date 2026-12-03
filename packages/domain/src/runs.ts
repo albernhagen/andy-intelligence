@@ -605,6 +605,7 @@ export class RunService {
     const tasks = this.milestoneTasks;
     const project = await this.tracker.getProject(projectId);
     if (!project) throw notFound("project", projectId);
+    if (project.paused) throw new DomainError("paused", `dispatch is paused for ${project.key}`);
     const repo = project.repos[0];
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
     const start = await tasks.prepareTask(project, milestoneId, repo, auto);
@@ -681,7 +682,7 @@ export class RunService {
         actor,
         auto,
         err instanceof Error ? err.message : String(err),
-        run.id,
+        null, // a dispatch failure may follow a launched job: the start stays counted
       );
       throw err;
     }
