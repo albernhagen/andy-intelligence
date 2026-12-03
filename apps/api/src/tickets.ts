@@ -16,7 +16,6 @@ import {
   Timestamp,
   WaitingMerges,
   DependencyAlerts,
-  NO_DEPENDENCY_ALERTS,
 } from "@andy/contracts";
 import {
   matchesTicketFilter,
@@ -27,6 +26,7 @@ import {
   type TicketSnapshots,
   type WaitingMergesReader,
   type DependencyAlertsReader,
+  NO_DEPENDENCY_ALERTS,
 } from "@andy/domain";
 import type { WorkTracker } from "@andy/contracts";
 import { actorOf, signedIn, type AuthEnv } from "./auth";

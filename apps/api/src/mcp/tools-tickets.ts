@@ -7,11 +7,11 @@ import {
   type Ticket,
   type Worker,
   type Run as AgentTask,
-  NO_DEPENDENCY_ALERTS,
 } from "@andy/contracts";
 import {
   DomainError,
   NO_STORED_COSTS,
+  NO_DEPENDENCY_ALERTS,
   inboxCards,
   waitingCounts,
   epicStateOf,

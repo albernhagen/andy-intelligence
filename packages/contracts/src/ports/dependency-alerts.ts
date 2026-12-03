@@ -4,15 +4,6 @@ import { z } from "zod";
 // AI-498: open high and critical security alerts on a project repo's dependencies, in
 // Needs-you and over MCP `list_needs_me`. Read from the code host on read, cached per repo.
 
-/** At most this many repos are checked per read (ADR-0028); `truncated` says so. */
-export const DEPENDENCY_ALERT_REPOS_MAX = 20;
-/** At most this many open alerts are read per repo (one page; ADR-0028). */
-export const DEPENDENCY_ALERTS_PER_REPO_MAX = 100;
-/** A repo's alerts are read again at most this often per instance (ADR-0028). */
-export const DEPENDENCY_ALERT_TTL_MS = 15 * 60_000;
-/** A failed read, or no answer (no connection, App not installed), is reused this long (ADR-0028). */
-export const DEPENDENCY_ALERT_RETRY_MS = 60_000;
-
 export const DependencyAlertSeverity = z.enum(["low", "medium", "high", "critical"]);
 export type DependencyAlertSeverity = z.infer<typeof DependencyAlertSeverity>;
 
@@ -89,13 +80,7 @@ export const DependencyAlerts = z.object({
   /** Critical first, then high; then by project, repo and alert number. */
   alerts: z.array(DependencyAlert),
   problems: z.array(DependencyAlertProblem),
-  /** More than `DEPENDENCY_ALERT_REPOS_MAX` repos, or a repo past one page: some may be missing. */
+  /** More repos than one read checks, or a repo past one page: some may be missing. */
   truncated: z.boolean(),
 });
 export type DependencyAlerts = z.infer<typeof DependencyAlerts>;
-
-export const NO_DEPENDENCY_ALERTS: DependencyAlerts = {
-  alerts: [],
-  problems: [],
-  truncated: false,
-};

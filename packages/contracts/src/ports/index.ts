@@ -871,7 +871,7 @@ export interface CodeHost {
   ): Promise<RepoSettingRead | null>;
   /**
    * The repo's open high and critical dependency security alerts (AI-498): one page of at most
-   * `DEPENDENCY_ALERTS_PER_REPO_MAX`, read with the App's identity. `no_permission` when the App
+   * 100, read with the App's identity. `no_permission` when the App
    * lacks the alerts read grant; `alerts_off` when the repo has alerts turned off. Null when the
    * repo or the App's install isn't known.
    */

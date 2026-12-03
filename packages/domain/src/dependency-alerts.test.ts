@@ -1,13 +1,9 @@
+import { InMemoryCodeHost, InMemoryWorkTracker, type HostDependencyAlert } from "@andy/contracts";
+import { beforeEach, describe, expect, it } from "vitest";
 import {
   DEPENDENCY_ALERT_REPOS_MAX,
   DEPENDENCY_ALERT_RETRY_MS,
   DEPENDENCY_ALERT_TTL_MS,
-  InMemoryCodeHost,
-  InMemoryWorkTracker,
-  type HostDependencyAlert,
-} from "@andy/contracts";
-import { beforeEach, describe, expect, it } from "vitest";
-import {
   DependencyAlertsReader,
   dependencyAlertAdvice,
   dependencyAlertProblem,

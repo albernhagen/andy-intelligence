@@ -1,7 +1,4 @@
 import {
-  DEPENDENCY_ALERT_REPOS_MAX,
-  DEPENDENCY_ALERT_RETRY_MS,
-  DEPENDENCY_ALERT_TTL_MS,
   type CodeHost,
   type DependencyAlert,
   type DependencyAlertListing,
@@ -20,6 +17,20 @@ import {
  * repos per read, one page per repo, one host read per repo per TTL per instance (a failure
  * or no answer: per `DEPENDENCY_ALERT_RETRY_MS`, so a blip or a new grant clears in a minute).
  */
+
+/** At most this many repos are checked per read (ADR-0028); `truncated` says so. */
+export const DEPENDENCY_ALERT_REPOS_MAX = 20;
+/** A repo's alerts are read again at most this often per instance (ADR-0028). */
+export const DEPENDENCY_ALERT_TTL_MS = 15 * 60_000;
+/** A failed read, or no answer (no connection, App not installed), is reused this long. */
+export const DEPENDENCY_ALERT_RETRY_MS = 60_000;
+
+/** Nothing listed: no code host, or where the reader isn't wired. */
+export const NO_DEPENDENCY_ALERTS: DependencyAlerts = {
+  alerts: [],
+  problems: [],
+  truncated: false,
+};
 
 /** Where the App's alerts grant is given (runbook `github-app.md` §9). */
 export const ALERTS_GRANT_RUNBOOK = "docs/runbooks/github-app.md §9";
@@ -89,7 +100,8 @@ export class DependencyAlertsReader {
 
   /** Every project's open high and critical alerts, or one project's. */
   async read(projectId?: string): Promise<DependencyAlerts> {
-    if (!this.host) return { alerts: [], problems: [], truncated: false };
+    const host = this.host;
+    if (!host) return NO_DEPENDENCY_ALERTS;
     const projects = (await this.tracker.listProjects()).filter(
       (p) => !projectId || p.id === projectId,
     );
@@ -98,9 +110,10 @@ export class DependencyAlertsReader {
     let truncated = pairs.length > checked.length;
     const alerts: DependencyAlert[] = [];
     const problems: DependencyAlertProblem[] = [];
-    const listings = await Promise.all(checked.map((p) => this.listing(p.repo)));
-    checked.forEach(({ projectId: id, repo }, i) => {
-      const listing = listings[i]!;
+    const listings = await Promise.all(
+      checked.map(async (p) => ({ ...p, listing: await this.listing(host, p.repo) })),
+    );
+    for (const { projectId: id, repo, listing } of listings) {
       if (listing === "failed") problems.push(dependencyAlertProblem(id, repo, "read_failed"));
       else if (listing === null) problems.push(dependencyAlertProblem(id, repo, "not_installed"));
       else if (listing.status !== "ok")
@@ -112,7 +125,7 @@ export class DependencyAlertsReader {
           alerts.push({ ...a, projectId: id, repo, ...dependencyAlertAdvice(a) });
         }
       }
-    });
+    }
     alerts.sort(
       (a, b) =>
         SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] ||
@@ -124,14 +137,17 @@ export class DependencyAlertsReader {
   }
 
   /** The repo's listing: an answer reused for the TTL, a failure or no answer for a minute. */
-  private async listing(repo: string): Promise<Read["listing"]> {
+  private async listing(
+    host: Pick<CodeHost, "listDependencyAlerts">,
+    repo: string,
+  ): Promise<Read["listing"]> {
     const key = repo.toLowerCase();
     const at = this.now().getTime();
     const hit = this.cache.get(key);
     if (hit && at - hit.at < ttlOf(hit.listing)) return hit.listing;
     let listing: Read["listing"];
     try {
-      listing = await this.host!.listDependencyAlerts(repo);
+      listing = await host.listDependencyAlerts(repo);
     } catch (err) {
       console.log(
         JSON.stringify({

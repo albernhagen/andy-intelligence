@@ -29,7 +29,6 @@ import {
   RELEASE_TAG_PATTERN,
   type ReleaseTagResult,
   descriptionFirstLine,
-  DEPENDENCY_ALERTS_PER_REPO_MAX,
   DependencyAlertSeverity,
   HostDependencyAlert,
   type DependencyAlertListing,
@@ -165,6 +164,9 @@ export function toDependencyAlert(raw: unknown): HostDependencyAlert | null {
 
 /** Pages of 100 open PRs `listOpenPullRequests` reads at most (AI-484, ADR-0028). */
 export const OPEN_PR_PAGES = 5;
+
+/** Open dependency alerts read per repo: one page (AI-498, ADR-0028). */
+const ALERTS_PER_PAGE = 100;
 
 export class GitHubCodeHost implements CodeHost {
   private readonly octokit: Octokit;
@@ -1002,7 +1004,7 @@ export class GitHubCodeHost implements CodeHost {
         ...client.repo,
         state: "open",
         severity: "high,critical",
-        per_page: DEPENDENCY_ALERTS_PER_REPO_MAX,
+        per_page: ALERTS_PER_PAGE,
       });
       const rows = (res.data as unknown[]).flatMap((a) => {
         const parsed = toDependencyAlert(a);
@@ -1011,7 +1013,7 @@ export class GitHubCodeHost implements CodeHost {
       return {
         status: "ok",
         alerts: rows,
-        complete: (res.data as unknown[]).length < DEPENDENCY_ALERTS_PER_REPO_MAX,
+        complete: (res.data as unknown[]).length < ALERTS_PER_PAGE,
       };
     } catch (err) {
       const e = err as { status?: number; message?: string; response?: { data?: unknown } };
