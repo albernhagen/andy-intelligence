@@ -98,7 +98,7 @@ describe("ChatService", () => {
     const outcome = await service().turn(call());
     expect(outcome).toEqual({
       kind: "off",
-      reason: "the Claude API provider is off in this project's routing settings",
+      reason: "the Claude API provider is off in this project's model settings",
     });
     expect(model.calls).toHaveLength(0);
     expect(await runs.listForTicket("web", null as never)).toHaveLength(0);

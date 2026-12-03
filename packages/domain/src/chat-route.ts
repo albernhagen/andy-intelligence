@@ -147,7 +147,7 @@ export function chatRouteFor(
   if (providers.length === 0) {
     return {
       kind: "off",
-      reason: "the Claude API provider is off in this project's routing settings",
+      reason: "the Claude API provider is off in this project's model settings",
     };
   }
   const stepTier = routing.steps[step];

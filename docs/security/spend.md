@@ -1,6 +1,6 @@
 # Threat model: Paid model spend
 
-Paid model calls and agent tasks (M10: Paid models + spend caps, ADR-0129, design: [`spend-and-caps.md`](../architecture/spend-and-caps.md)). Risk: [R-AI-227](risks/R-AI-227.md). PRs that change this area update this file. Today nothing is built: no paid provider, key or ledger exists.
+Paid model calls and agent tasks (M10: Paid models + spend caps, ADR-0129, design: [`spend-and-caps.md`](../architecture/spend-and-caps.md)). Risk: [R-AI-227](risks/R-AI-227.md). PRs that change this area update this file. Built: the Firestore spend ledger and gate (AI-247, AI-248), the global and project caps, the OpenRouter adapter ([`model-gateway.md`](model-gateway.md)) and paid Claude API chat turns ([`chat.md`](chat.md)). The Anthropic key lives in Secret Manager (`claude-api-key`); the credentials below marked planned are not yet set.
 
 ## Credentials (planned)
 
