@@ -7,4 +7,13 @@
 #   - id: CVE-2026-00000
 #     statement: "No fixed release of <package> yet; AI-123 removes it."
 #     expired_at: 2027-01-01
-vulnerabilities: []
+vulnerabilities:
+  - id: CVE-2026-137199
+    statement: "cross-spawn 7.0.6 (critical); AI-487: Fix open Dependabot alerts (PR #539) bumps it. Remove when that merges."
+    expired_at: 2026-12-17
+  - id: CVE-2026-140001
+    statement: "websocket-driver 0.8.0 via firebase-admin; AI-487 (PR #539) bumps it. Remove when that merges."
+    expired_at: 2026-12-17
+  - id: CVE-2026-140002
+    statement: "websocket-driver 0.8.0 via firebase-admin; AI-487 (PR #539) bumps it. Remove when that merges."
+    expired_at: 2026-12-17
