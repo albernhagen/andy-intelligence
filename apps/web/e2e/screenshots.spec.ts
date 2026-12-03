@@ -153,7 +153,7 @@ for (const phone of [false, true]) {
   });
 }
 
-/** AI-434: an approved milestone's interview, one round done: questions to answer and the proposal so far. */
+/** AI-434, AI-485: an approved milestone's interview, one round done: a required question open, an optional one answered, and the proposal so far. */
 for (const phone of [false, true]) {
   test(`milestone: Interview with Claude, a round done${phone ? " on a phone" : ""}`, async ({
     page,
@@ -168,11 +168,17 @@ for (const phone of [false, true]) {
     );
     await open(page, "/p/ops/m/m1", "Every service has a timed, rehearsed restore");
     const form = page.getByRole("form", { name: "Interview with Claude" });
-    await form
-      .getByLabel("1. Which services are in scope? (default: the API and its database)")
+    // AI-485: each question with Required or Optional, its options and Claude's pick.
+    const asked = form.getByRole("region", { name: "Claude's questions" });
+    await expect(
+      asked.getByText("1 required question waits for you", { exact: false }),
+    ).toBeVisible();
+    await expect(asked.getByText("Answered: Every quarter")).toBeVisible();
+    await asked
+      .getByLabel("Your own answer to question 1")
       .fill("The API, its database and the file store");
+    await expect(asked.getByRole("button", { name: "Answer" }).first()).toBeEnabled();
     await form.getByText("2 stories, 2 done-when").first().click();
-    await expect(form.getByRole("button", { name: "Send answers" })).toBeEnabled();
     if (phone) {
       await expectPageFits(page);
       await expectTouchTargets(form);
@@ -321,7 +327,14 @@ const INTERVIEW_ROUND: MilestoneInterviewView = {
   draft: {
     runId: "run-milestone-chat-1",
     draftedAt: "2026-11-04T14:55:30.000Z",
-    answers: [],
+    answers: [
+      {
+        question: "How often should a drill repeat?",
+        answer: "Every quarter",
+        answeredAt: "2026-11-04T14:56:00.000Z",
+        answeredVia: "ui",
+      },
+    ],
     proposal: {
       summary:
         "Two epics: write and rehearse a restore per service, then keep the timings visible. Open: which services, and how often drills repeat.",
