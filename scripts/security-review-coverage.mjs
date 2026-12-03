@@ -55,8 +55,10 @@ const IAM_TF =
   /google_[a-z_]*iam_|service_account|workload_identity|ingress|invoker|secret_manager/;
 const SOURCE = /\.(ts|tsx|js|jsx|mjs|cjs|go|py|cs|java|rb|php|rs)$/;
 // Vendored, built or generated code: nobody reviews it by hand.
-const GENERATED =
-  /(^|\/)(node_modules|vendor|third_party|dist|build|out|coverage|generated|__generated__)\/|\.(gen|generated|min)\.[a-z]+$/;
+const GENERATED_DIR =
+  /(^|\/)(node_modules|vendor|third_party|dist|build|out|coverage|generated|__generated__)\//;
+const GENERATED_FILE = /\.(gen|generated|min)\.[a-z]+$/;
+const generated = (f) => GENERATED_DIR.test(f) || GENERATED_FILE.test(f);
 
 /**
  * Which files count, per repo layout. `platform`: this repo (server code, CI, infra: where trust
@@ -108,7 +110,7 @@ export function buildScope({ files, read, changed, base, profile = "platform" })
       statusOf(read(f)) !== "closed",
   );
   const entryPoints = files.filter((f) => {
-    if (TEST_FILE.test(f) || (profile === "managed" && GENERATED.test(f))) return false;
+    if (TEST_FILE.test(f) || (profile === "managed" && generated(f))) return false;
     if (WORKFLOW.test(f)) return true;
     if (p.terraform.test(f)) return IAM_TF.test(read(f));
     if (p.server.test(f)) {
@@ -121,7 +123,7 @@ export function buildScope({ files, read, changed, base, profile = "platform" })
     (f) =>
       tracked.has(f) &&
       !TEST_FILE.test(f) &&
-      !(profile === "managed" && GENERATED.test(f)) &&
+      !(profile === "managed" && generated(f)) &&
       p.changed.some((re) => re.test(f)),
   );
   // Past the cap, workflows and IAM Terraform first, then auth files, then routes.
