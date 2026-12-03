@@ -38,6 +38,8 @@ export interface ActionsClaims {
   run_id?: string;
   /** The commit the workflow run is for (deployment callbacks, AI-180). */
   sha?: string;
+  /** What started the run (`schedule`, `workflow_dispatch`, `push`, …). */
+  event_name?: string;
 }
 
 export type ActionsTokenVerifier = (jwt: string) => Promise<ActionsClaims>;
@@ -86,6 +88,8 @@ export async function executorEntry(
 
 /** A managed repo's caller of the system security review (template, AI-491). */
 export const SYSTEM_REVIEW_WORKFLOW = "system-security-review.yml";
+/** The triggers the baseline caller has (weekly and by hand). */
+export const SYSTEM_REVIEW_EVENTS: ReadonlySet<string> = new Set(["schedule", "workflow_dispatch"]);
 /** The platform's reusable review workflow, whose `publish` job asks for the token. */
 export const SYSTEM_REVIEW_RUN_REF = `${PLATFORM_REPO}/.github/workflows/system-security-review-run.yml@refs/heads/main`;
 
@@ -102,6 +106,8 @@ export async function systemReviewEntry(
   if (claims.job_workflow_ref !== SYSTEM_REVIEW_RUN_REF || claims.workflow_ref !== callerRef) {
     return null;
   }
+  // Only the caller's own triggers; a caller edited to run on push gets no token.
+  if (!SYSTEM_REVIEW_EVENTS.has(claims.event_name ?? "")) return null;
   const project = await registered(claims.repository);
   if (!project?.enabled) return null;
   return { ...claims, job_workflow_ref: SYSTEM_REVIEW_RUN_REF };
@@ -130,6 +136,7 @@ export function actionsTokenVerifier(
       job_workflow_ref: optional(payload.job_workflow_ref),
       run_id: optional(payload.run_id),
       sha: optional(payload.sha),
+      event_name: optional(payload.event_name),
     };
   };
 }

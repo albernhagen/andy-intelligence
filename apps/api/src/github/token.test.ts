@@ -279,6 +279,7 @@ describe("repo token endpoint: a managed repo's system security review (ADR-0197
     workflow_ref: `${repository}/.github/workflows/system-security-review.yml@refs/heads/main`,
     job_workflow_ref: SYSTEM_REVIEW_RUN_REF,
     run_id: "7",
+    event_name: "schedule",
     ...extra,
   });
   async function setupWith(projects: { key: string; repos: string[] }[]) {
@@ -315,6 +316,9 @@ describe("repo token endpoint: a managed repo's system security review (ADR-0197
       { workflow_ref: callerRef.replace("refs/heads/main", "refs/heads/evil") },
       { workflow_ref: `${OTHER}/.github/workflows/ci.yml@refs/heads/main` },
       { workflow_ref: callerRef.replace(OTHER, REPO) },
+      // A caller edited to run on push, or a token without the claim.
+      { event_name: "push" },
+      { event_name: undefined },
     ]) {
       expect((await ask(review(OTHER, extra))).status).toBe(403);
     }
