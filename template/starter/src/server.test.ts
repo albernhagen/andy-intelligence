@@ -1,6 +1,6 @@
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createApp } from "./server.js";
+import { SECURITY_HEADERS, createApp } from "./server.js";
 
 describe("createApp", () => {
   const server = createApp();
@@ -26,5 +26,12 @@ describe("createApp", () => {
 
   it("GivenTheApp_WhenAnUnknownPathIsRequested_ThenItAnswers404", async () => {
     expect((await fetch(`${base}/nope`)).status).toBe(404);
+  });
+
+  it("GivenAnyResponse_WhenServed_ThenSecurityHeadersAreSet", async () => {
+    const res = await fetch(`${base}/nope`);
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+      expect(res.headers.get(name)).toBe(value);
+    }
   });
 });
