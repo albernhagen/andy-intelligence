@@ -2,12 +2,12 @@ import { useCallback, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   MilestoneInterviewStreamEvent,
-  type MilestoneInterviewAcceptResult,
   type MilestoneInterviewTurnResult,
   type MilestoneInterviewView,
 } from "@andy/contracts";
 import { unwrap, useApi } from "@/lib/api";
 import { readSse } from "@/lib/brief-chat";
+import { useLivePoll } from "@/lib/live";
 
 /** The milestone interview's reads and writes (AI-434, ADR-0181). */
 
@@ -25,9 +25,7 @@ export function useMilestoneInterview(projectId: string, milestoneId: string) {
     queryKey: key(projectId, milestoneId),
     refetchInterval: (q) => (q.state.data?.accepting?.running ? 3_000 : false),
     queryFn: async () =>
-      unwrap(
-        await api.GET(PATH, { params: { path: { projectId, milestoneId } } }),
-      ) as MilestoneInterviewView,
+      unwrap(await api.GET(PATH, { params: { path: { projectId, milestoneId } } })),
   });
 }
 
@@ -116,10 +114,49 @@ export function useAcceptMilestoneInterview(projectId: string, milestoneId: stri
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async () =>
-      unwrap(
-        await api.POST(`${PATH}/accept`, { params: { path: { projectId, milestoneId } } }),
-      ) as MilestoneInterviewAcceptResult,
+      unwrap(await api.POST(`${PATH}/accept`, { params: { path: { projectId, milestoneId } } })),
     // Also after a failure: an accept that stopped part way created some tickets.
     onSettled: () => queryClient.invalidateQueries(),
   });
+}
+
+/**
+ * Answers one of the draft's questions (AI-485). The last required answer runs Claude's redraft
+ * before it returns (10-90 seconds); the view takes the draft it hands back.
+ */
+export function useAnswerMilestoneInterview(projectId: string, milestoneId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: { runId: string; question: number; answer: string }) =>
+      unwrap(
+        await api.POST(`${PATH}/answers`, { params: { path: { projectId, milestoneId } }, body }),
+      ),
+    onSuccess: (result) => {
+      queryClient.setQueryData<MilestoneInterviewView>(key(projectId, milestoneId), (view) =>
+        view
+          ? {
+              ...view,
+              draft: result.draft,
+              chat: result.redraft?.kind === "done" ? result.redraft.chat : view.chat,
+            }
+          : view,
+      );
+      void queryClient.invalidateQueries({ queryKey: key(projectId, milestoneId) });
+      void queryClient.invalidateQueries({ queryKey: ["milestone-interviews-waiting"] });
+      void queryClient.invalidateQueries({ queryKey: ["roadmap"] });
+    },
+  });
+}
+
+/** Milestone interviews whose drafts ask questions (AI-485), every project's or one project's. */
+export function useWaitingInterviews(projectId?: string) {
+  const api = useApi();
+  const waiting = useQuery({
+    ...useLivePoll("slow"),
+    queryKey: ["milestone-interviews-waiting"],
+    queryFn: async () => unwrap(await api.GET("/api/milestone-interviews/waiting")),
+  });
+  const shown = (waiting.data ?? []).filter((w) => !projectId || w.projectId === projectId);
+  return { shown, error: waiting.error, refetch: waiting.refetch };
 }

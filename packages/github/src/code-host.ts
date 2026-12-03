@@ -163,6 +163,9 @@ export function toDependencyAlert(raw: unknown): HostDependencyAlert | null {
   return parsed.success ? parsed.data : null;
 }
 
+/** Pages of 100 open PRs `listOpenPullRequests` reads at most (AI-484, ADR-0028). */
+export const OPEN_PR_PAGES = 5;
+
 export class GitHubCodeHost implements CodeHost {
   private readonly octokit: Octokit;
   private readonly request: { fetch?: typeof fetch; timeout: number };
@@ -760,6 +763,40 @@ export class GitHubCodeHost implements CodeHost {
         branch,
       }),
     );
+  }
+
+  async listOpenPullRequests(
+    fullName: string,
+    headPrefix: string,
+  ): Promise<ProposedPullRequest[] | null> {
+    const client = await this.repoClient(fullName);
+    if (!client) return null;
+    // Newest first, up to OPEN_PR_PAGES pages of 100 (AI-484): a repo with more open PRs than
+    // that hides older ones, which the port's doc states.
+    const found: ProposedPullRequest[] = [];
+    for (let page = 1; page <= OPEN_PR_PAGES; page++) {
+      const { data } = await client.octokit.request("GET /repos/{owner}/{repo}/pulls", {
+        ...client.repo,
+        state: "open",
+        sort: "created",
+        direction: "desc",
+        per_page: 100,
+        page,
+      });
+      for (const pr of data) {
+        if (
+          pr.head.repo?.full_name === pr.base.repo.full_name &&
+          pr.base.ref === pr.base.repo.default_branch &&
+          pr.head.ref.startsWith(headPrefix)
+        ) {
+          found.push(
+            ProposedPullRequest.parse({ number: pr.number, url: pr.html_url, branch: pr.head.ref }),
+          );
+        }
+      }
+      if (data.length < 100) break;
+    }
+    return found;
   }
 
   async proposeFile(fullName: string, proposal: FileProposal): Promise<ProposedPullRequest | null> {

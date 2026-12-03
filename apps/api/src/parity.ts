@@ -87,6 +87,11 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["brief_status"],
   },
   {
+    action: "Project brief: read it and edit it after onboarding (AI-484)",
+    routes: [`GET ${P}/brief/current`, `POST ${P}/brief/edit`],
+    tools: ["read_brief", "edit_brief"],
+  },
+  {
     action: "Project brief: draft it from notes, read the draft (AI-412)",
     routes: [`POST ${P}/brief/draft/agent-task`, `GET ${P}/brief/draft`],
     tools: ["start_draft_brief", "brief_draft"],
@@ -106,6 +111,11 @@ export const PARITY: readonly ParityEntry[] = [
     note: "The web streams the reply as it is written (server-sent events); plan_chat returns it whole.",
   },
   {
+    action: "Project plan: answer its open questions, redraft with the answers (AI-486)",
+    routes: [`POST ${P}/plan/answers`, `POST ${P}/plan/redraft`],
+    tools: ["answer_plan_question", "redraft_project_plan"],
+  },
+  {
     action:
       "Ideate: chat with Claude to shape an idea into an epic, read the conversation, start over, record the proposal (AI-433)",
     routes: [
@@ -119,14 +129,22 @@ export const PARITY: readonly ParityEntry[] = [
   },
   {
     action:
-      "Milestone: interview with Claude that drafts its epics and stories, read it, start over (AI-434), accept it to create them (AI-452)",
+      "Milestone: interview with Claude that drafts its epics and stories, read it, start over (AI-434), accept it to create them (AI-452), answer its questions, list the waiting ones (AI-485)",
     routes: [
       `POST ${P}/milestones/:milestoneId/interview`,
       `GET ${P}/milestones/:milestoneId/interview`,
       `DELETE ${P}/milestones/:milestoneId/interview`,
       `POST ${P}/milestones/:milestoneId/interview/accept`,
+      `POST ${P}/milestones/:milestoneId/interview/answers`,
+      "GET /api/milestone-interviews/waiting",
     ],
-    tools: ["milestone_interview", "milestone_interview_reset", "milestone_interview_accept"],
+    tools: [
+      "milestone_interview",
+      "milestone_interview_reset",
+      "milestone_interview_accept",
+      "milestone_interview_answer",
+      "list_needs_me",
+    ],
     note: "The web streams the reply as it is written (server-sent events); milestone_interview returns it whole.",
   },
   {
@@ -259,6 +277,11 @@ export const PARITY: readonly ParityEntry[] = [
     routes: [`GET ${P}/onboarding`, `POST ${P}/onboarding/marks`],
     tools: ["project_setup"],
     note: "`project_setup` returns the steps as `onboarding` and marks with `mark`.",
+  },
+  {
+    action: "Baseline version and drift per repo; open the App's update PR (AI-496)",
+    routes: [`GET ${P}/baseline`, `POST ${P}/baseline/update`],
+    tools: ["baseline_status", "open_baseline_update"],
   },
   {
     action: "Create a project",

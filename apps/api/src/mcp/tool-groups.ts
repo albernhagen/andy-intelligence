@@ -2,6 +2,7 @@
 // `ToolGroup` (`registerXTools(server, deps, run)`) and gets one line here; `tools.test.ts` fails
 // when a `tools-*.ts` file is missing. Order is not significant: tool names are unique.
 export { registerAdrTools as adr } from "./tools-adr";
+export { registerBaselineTools as baseline } from "./tools-baseline";
 export { registerBoardTools as board } from "./tools-board";
 export { registerBriefTools as brief } from "./tools-brief";
 export { registerConfigTools as config } from "./tools-config";

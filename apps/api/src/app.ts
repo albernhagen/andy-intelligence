@@ -44,6 +44,7 @@ import { readMeterMiddleware } from "./read-meter";
 // Callers outside the package (web tests, e2e, gen:api) pass today's rule explicitly.
 export { ownerOnlyAccess } from "./project-access";
 import * as publicRoutes from "./public-routes";
+import { securityHeaders } from "./security-headers";
 import { createServices, type RouteModule } from "./services";
 import type { ProviderModelLister } from "./model-refresh";
 import type { InvokerTokenVerifier } from "./watchdog";
@@ -276,6 +277,7 @@ const DOMAIN_STATUS = {
   runner_limit: 409,
   runs_elsewhere: 409,
   brief_too_long: 422,
+  brief_pr_open: 409,
   code_host_unavailable: 503,
   rate_limited: 429,
   not_revertible: 409,
@@ -322,7 +324,8 @@ export function createApp(input: AppDeps) {
 
   // ADR-0028, AI-421: Cloud Run's request timeout is 240 s so a chat turn can finish; every
   // request still ends at 60 s here (504) unless its handler extends the deadline, which only
-  // MCP `brief_chat` with a message does, after auth and the body limit. A streamed turn answers
+  // MCP `brief_chat` with a message does, after auth and the body limit (and a milestone
+  // interview's answer, which may redraft: AI-485). A streamed turn answers
   // at once, so it needs no extension; the turn's own 180 s deadline ends its stream. The
   // response ends at the deadline; a handler still running is not cancelled.
   app.use("*", async (c, next) => {
@@ -345,12 +348,9 @@ export function createApp(input: AppDeps) {
   // AI-315: one log line per request with the documents it read (`read-meter.ts`).
   app.use("*", readMeterMiddleware());
 
-  // No page of ours may be framed: the OAuth consent page must not be clickjacked.
-  app.use("*", async (c, next) => {
-    await next();
-    c.header("x-frame-options", "DENY");
-    c.header("content-security-policy", "frame-ancestors 'none'");
-  });
+  // CSP, HSTS, nosniff and friends on every response (AI-492). No page of ours may be framed:
+  // the OAuth consent page must not be clickjacked.
+  app.use("*", securityHeaders(deps.webConfig.firebaseAuthDomain));
 
   const publicHost = deps.publicHost?.toLowerCase();
   if (publicHost) {

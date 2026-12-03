@@ -69,3 +69,27 @@ export const BRIEF_SECTIONS = [
   fields: readonly BriefField[];
 }[];
 export type BriefSectionTitle = (typeof BRIEF_SECTIONS)[number]["title"];
+
+/**
+ * The answers read back from a brief on the default branch (AI-484), to pre-fill the edit form.
+ * Every field is optional and unbounded: a hand-edited brief may hold what the form refuses, and
+ * the form shows that under the field rather than the read failing. Untrusted repo text.
+ */
+export const BriefFound = z.object({
+  projectName: z.string().optional(),
+  idea: z.string().optional(),
+  problem: z.string().optional(),
+  users: z.string().optional(),
+  business: z.string().optional(),
+  vision: z.string().optional(),
+  goals: z.array(z.string()).optional(),
+  nonGoals: z.array(z.string()).optional(),
+  stack: z.string().optional(),
+  cloud: z.string().optional(),
+  environments: z.string().optional(),
+  constraints: z.string().optional(),
+  qualityBar: z.string().optional(),
+  design: z.string().optional(),
+  openQuestions: z.array(z.string()).optional(),
+});
+export type BriefFound = z.infer<typeof BriefFound>;

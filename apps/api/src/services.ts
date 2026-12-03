@@ -89,6 +89,7 @@ import { BaselineProposer } from "./github/registration";
 import { ChatService } from "./chat-service";
 import { BriefChatService } from "./brief-chat-service";
 import { PlanChatService } from "./plan-chat-service";
+import { PlanQuestions } from "./plan-questions";
 import { IdeateChatService } from "./ideate-chat-service";
 import { MilestoneInterviewService, OFF_NO_GATEWAY } from "./milestone-interview-service";
 import { RefineChatService } from "./refine-chat-service";
@@ -101,6 +102,7 @@ import { runnerCredentials } from "./runners";
 import { OpenRouterGateway } from "./openrouter";
 import { PullRequestMerger } from "./merge";
 import { SetupChecklistReader } from "./setup";
+import { BaselineDriftService } from "./github/baseline-drift";
 import { NextActionsReader } from "./next-actions";
 import { OnboardingReader } from "./onboarding";
 import { SpendSettingsService } from "./spend";
@@ -522,6 +524,25 @@ export function createServices(raw: AppDeps): Services {
     deps.routing ?? null,
     tickets,
     (ticket) => verifying.entered(ticket),
+    // AI-481: answering an epic breakdown's last open decision redrafts it with the answers, as
+    // the one who answered; a refusal (drafts used, a cap) leaves the Redraft button.
+    async (question, actor) => {
+      try {
+        if (breakdowns && (await breakdowns.redraftDue(question))) {
+          await runs.requestEpicTask(question.projectId, question.ticketId, actor);
+        }
+      } catch (err) {
+        console.log(
+          JSON.stringify({
+            severity: "WARNING",
+            message: "epic breakdown redraft not started",
+            component: "epic-breakdown",
+            questionId: question.id,
+            reason: err instanceof Error ? err.message : String(err),
+          }),
+        );
+      }
+    },
   );
   // AI-188: a deploy to a project's first environment starts its verify task (ADR-0159).
   const verification =
@@ -653,6 +674,8 @@ export function createServices(raw: AppDeps): Services {
   );
   // AI-432: the plan chat, through the chat gateway; off (it says why) without one.
   const planChat = new PlanChatService(deps.tracker, plans, brief, chat, now);
+  // AI-486: the plan's questions; the last required answer redrafts (chat on, else a task).
+  const planQuestions = new PlanQuestions(plans, planChat, runs);
   // AI-433: the ideate chat, the same way.
   const ideateChat = new IdeateChatService(deps.tracker, ideate, brief, chat, now);
   // AI-434: a milestone's interview, the same way; absent without a milestone store.
@@ -781,6 +804,7 @@ export function createServices(raw: AppDeps): Services {
     ideate,
     plans,
     planChat,
+    planQuestions,
     ideateChat,
     milestoneInterview,
     refineChat,
@@ -804,6 +828,12 @@ export function createServices(raw: AppDeps): Services {
       connection ? new ConnectedCodeHost(connection) : null,
     ),
     onboarding,
+    // AI-496: baseline version and drift per repo, and the App's update PR.
+    baselineDrift: new BaselineDriftService(
+      deps.tracker,
+      connection ? new ConnectedCodeHost(connection) : null,
+      now,
+    ),
     // AI-445: the What's next card and MCP `next_actions` share this reader.
     nextActions: new NextActionsReader(deps.tracker, board, plans, brief, onboarding, roadmap),
     spend: new SpendSettingsService(

@@ -837,6 +837,12 @@ export interface CodeHost {
    */
   proposeFile(fullName: string, proposal: FileProposal): Promise<ProposedPullRequest | null>;
   /**
+   * Open pull requests into the default branch whose head branch is in the same repo and starts
+   * with `headPrefix` (AI-484: an open brief PR), newest first, read from at most the 500 newest
+   * open PRs. Null when the App isn't installed.
+   */
+  listOpenPullRequests(fullName: string, headPrefix: string): Promise<ProposedPullRequest[] | null>;
+  /**
    * Commits the project baseline's files in one commit on a new `baseline/<x>` branch cut from
    * the default branch, with the App's identity, and opens a pull request into the default
    * branch (AI-113). Null when the App isn't installed. Throws when the repo is empty, the branch
@@ -977,7 +983,7 @@ export interface EvalRunOptions {
 }
 
 export class EvalCapError extends Error {
-  readonly name = "EvalCapError";
+  override readonly name = "EvalCapError";
 }
 
 export interface Evaluator {

@@ -203,7 +203,10 @@ export async function listNeedsMe(deps: ToolDeps) {
   );
   const projectPlans = deps.plans ? await deps.plans.waiting() : [];
   const epicBreakdowns = deps.breakdowns ? await deps.breakdowns.waiting() : [];
-  const counts = waitingCounts(inbox, [...projectPlans, ...epicBreakdowns]);
+  const milestoneInterviews = deps.milestoneInterview
+    ? await deps.milestoneInterview.waiting(deps.actor)
+    : [];
+  const counts = waitingCounts(inbox, [...projectPlans, ...epicBreakdowns, ...milestoneInterviews]);
   return {
     // The same numbers as the header and picker (AI-347); `total` adds waiting drafts and plans
     // (AI-478), as the header's number does.
@@ -220,6 +223,8 @@ export async function listNeedsMe(deps: ToolDeps) {
     projectPlans,
     // AI-383: epics' drafted tickets waiting for approve_epic_breakdown or reject_epic_breakdown.
     epicBreakdowns,
+    // AI-485: milestone interviews whose questions wait; answer with milestone_interview_answer.
+    milestoneInterviews,
     // AI-218: the same list as the inbox's "Waiting for your merge".
     waitingMerges: deps.waitingMerges
       ? await deps.waitingMerges.read()

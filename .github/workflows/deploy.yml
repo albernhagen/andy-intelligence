@@ -8,6 +8,11 @@ on:
       - "infra/**"
       - "**.md"
   workflow_dispatch:
+    inputs:
+      skip-image-scan:
+        description: "Break-glass: deploy even if the image scan finds fixable high/critical vulnerabilities"
+        type: boolean
+        default: false
 
 concurrency:
   group: deploy-prod # shared with release.yml for prod (AI-190: M6.11)
@@ -22,7 +27,30 @@ env:
   CONTROL_PLANE_URL: https://ai.andybernhagen.com
 
 jobs:
+  # Same build as the deploy job, scanned before it runs (AI-495): a fixable high or critical
+  # finding stops the deploy before any push or revision. Its own job, so the scanner never runs
+  # beside the deploy job's OIDC token.
+  image-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    if: >-
+      vars.GCP_WIF_PROVIDER != '' &&
+      github.actor != 'github-actions[bot]' &&
+      github.actor != 'dependabot[bot]'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Warn-only on a manual run with skip-image-scan, and in a managed repo until it sets
+      # IMAGE_SCAN_ENFORCE (its seeded Dockerfile may predate the fix; see security-scans.yml).
+      - uses: ./platform/actions/image-scan
+        with:
+          enforce: ${{ !inputs.skip-image-scan && (github.repository == 'albernhagen/andy-intelligence' || vars.IMAGE_SCAN_ENFORCE == 'true') }}
+
   deploy:
+    needs: image-scan
     runs-on: ubuntu-latest
     permissions:
       contents: read

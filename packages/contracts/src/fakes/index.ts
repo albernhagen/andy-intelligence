@@ -875,6 +875,26 @@ export class InMemoryCodeHost implements CodeHost {
     return range ? structuredClone(range) : null;
   }
 
+  /** Test seam: proposals (by number) closed or merged since; others stay open. */
+  readonly closedProposals = new Set<number>();
+
+  async listOpenPullRequests(
+    fullName: string,
+    headPrefix: string,
+  ): Promise<ProposedPullRequest[] | null> {
+    const repo = await this.getRepo(fullName);
+    if (!repo) return null;
+    return this.proposals
+      .filter(
+        (p) =>
+          p.fullName === repo.fullName &&
+          p.opened.branch.startsWith(headPrefix) &&
+          !this.closedProposals.has(p.opened.number),
+      )
+      .map((p) => structuredClone(p.opened))
+      .reverse();
+  }
+
   async proposeFile(fullName: string, proposal: FileProposal): Promise<ProposedPullRequest | null> {
     const repo = await this.getRepo(fullName);
     if (!repo) return null;

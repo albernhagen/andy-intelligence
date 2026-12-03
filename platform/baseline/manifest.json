@@ -29,6 +29,16 @@
       "pin": true
     },
     {
+      "path": ".github/workflows/release-note.yml",
+      "from": ".github/workflows/release-note.yml",
+      "pin": true
+    },
+    {
+      "path": ".github/workflows/e2e.yml",
+      "from": "template/.github/workflows/e2e.yml",
+      "pin": true
+    },
+    {
       "path": ".github/workflows/agent-run.yml",
       "from": "template/.github/workflows/agent-run.yml"
     },
@@ -65,6 +75,8 @@
       "from": "template/.github/pull_request_template.md"
     },
     { "path": ".prettierrc.json", "from": ".prettierrc.json" },
+    { "path": "eslint.preset.js", "from": "eslint.preset.js" },
+    { "path": "tsconfig.strict.json", "from": "tsconfig.strict.json" },
     { "path": "lefthook.yml", "from": "lefthook.yml" },
     { "path": ".claude/settings.json", "from": ".claude/settings.json" },
     { "path": "scripts/format-edited-file.mjs", "from": "scripts/format-edited-file.mjs" }
@@ -166,7 +178,9 @@
     { "path": "package.json", "from": "template/starter/package.json.template" },
     { "path": ".nvmrc", "from": "template/starter/.nvmrc" },
     { "path": "tsconfig.json", "from": "template/starter/tsconfig.json.template" },
+    { "path": "tsconfig.build.json", "from": "template/starter/tsconfig.build.json" },
     { "path": "eslint.config.js", "from": "template/starter/eslint.config.js.template" },
+    { "path": "knip.jsonc", "from": "template/starter/knip.jsonc" },
     { "path": "vitest.config.ts", "from": "template/starter/vitest.config.ts" },
     { "path": ".prettierignore", "from": "template/starter/.prettierignore" },
     { "path": "src/index.ts", "from": "template/starter/src/index.ts" },

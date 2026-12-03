@@ -44,6 +44,21 @@ const proposal: EpicBreakdownProposal = {
     drafted({ title: "List runs", body: "The list.", blockedBy: [1] }),
     drafted({ title: "Log a run", type: "chore", size: "M" }),
   ],
+  questions: [],
+};
+const decision = (q: string, required: boolean) => ({
+  question: q,
+  required,
+  context: "The epic logs runs. This changes two tickets.",
+  options: [
+    { label: "Yes", consequence: "Adds a ticket." },
+    { label: "No", consequence: "Keeps it small." },
+  ],
+  recommendation: { answer: "No", reason: "Smaller first slice." },
+});
+const asking: EpicBreakdownProposal = {
+  ...proposal,
+  questions: [decision("Sync to Strava?", true), decision("Show pace?", false)],
 };
 const report = (output: unknown) => ({
   status: "succeeded" as const,
@@ -192,13 +207,10 @@ describe("epic breakdowns (AI-383)", () => {
       await rejects(service.requestEpicTask(project.id, epic.key, OWNER), "run_limit");
     });
 
-    it("GivenTheEpicUsedItsDraftingTasks_WhenAnotherIsStarted_ThenRunLimitSayingTheCap", async () => {
-      for (let i = 0; i < BREAKDOWN_LIMITS.draftsPerEpic; i++) {
-        await runToReport({ wrong: true });
-      }
-      await expect(service.requestEpicTask(project.id, epic.key, OWNER)).rejects.toThrow(
-        `has used its ${BREAKDOWN_LIMITS.draftsPerEpic} drafting tasks`,
-      );
+    it("GivenManyFailedDrafts_WhenAnotherIsStarted_ThenItStarts", async () => {
+      // AI-481: no cap on drafts per epic; Andy starts each one.
+      for (let i = 0; i < 4; i++) await runToReport({ wrong: true });
+      await expect(service.requestEpicTask(project.id, epic.key, OWNER)).resolves.toBeTruthy();
     });
 
     it("GivenAnAgent_WhenItStartsADraftingTask_ThenForbidden", async () => {
@@ -407,6 +419,157 @@ describe("epic breakdowns (AI-383)", () => {
         breakdowns.decide(project.id, epic.key, { decision: "approved" }, "agent:r1"),
         "forbidden",
       );
+    });
+  });
+
+  describe("questions (AI-481)", () => {
+    const asked = async () => tracker.listQuestions({ ticketId: epic.id });
+    const answer = (id: string, text: string) => tickets.answer(id, text, "ui", OWNER);
+
+    it("GivenADraftWithQuestions_WhenReported_ThenEachIsAskedOnTheEpicAndItIsFlagged", async () => {
+      const run = await runToReport(asking);
+
+      expect(run.summary).toContain(`asked 2 question(s) on ${epic.key}`);
+      const qs = await asked();
+      expect(qs.map((q) => [q.text, q.urgency, q.status, q.suggestedAnswer])).toEqual([
+        ["Sync to Strava?", "high", "open", "No"],
+        ["Show pace?", "low", "open", "No"],
+      ]);
+      expect(qs[0]!.choices).toHaveLength(2);
+      const { breakdown } = await breakdowns.get(project.id, epic.key);
+      expect(breakdown?.questionIds).toEqual(qs.map((q) => q.id));
+      const flagged = await tracker.getTicket(project.id, epic.id);
+      expect(flagged).toMatchObject({
+        needsAttention: true,
+        needsYouReason: { kind: "system", cause: "questions" },
+      });
+    });
+
+    it("GivenARequiredQuestionOpen_WhenARedraftIsStarted_ThenRefused", async () => {
+      await runToReport(asking);
+      const [, optional] = await asked();
+      await answer(optional!.id, "Yes");
+      expect(await breakdowns.redraftDue(optional!)).toBe(false);
+      await expect(service.requestEpicTask(project.id, epic.key, OWNER)).rejects.toThrow(
+        /answer its required questions/,
+      );
+    });
+
+    it("GivenTheLastRequiredAnswer_WhenRedrafted_ThenThePromptCarriesTheAnswersAndTheNewDraftReplacesTheOld", async () => {
+      await runToReport(asking);
+      const [required, optional] = await asked();
+      await answer(required!.id, "Yes");
+      expect(await breakdowns.redraftDue(required!)).toBe(true);
+
+      const run = await service.requestEpicTask(project.id, epic.key, OWNER);
+      expect(run.prompt).toContain('"answers":[{"question":"Sync to Strava?","answer":"Yes"}]');
+      expect(run.prompt).toContain('"unanswered":[{"question":"Show pace?","used":"No"}]');
+      await service.context(run.id, await callerOf(run.id));
+      await service.report(run.id, await callerOf(run.id), report(proposal));
+
+      const { breakdown } = await breakdowns.get(project.id, epic.key);
+      expect(breakdown).toMatchObject({ status: "proposed", proposedBy: `agent:${run.id}` });
+      expect(breakdown?.questionIds).toEqual([]);
+      expect((await tracker.getQuestion(optional!.id))?.status).toBe("withdrawn");
+      expect((await tracker.getTicket(project.id, epic.id))?.needsAttention).toBe(false);
+    });
+
+    it("GivenAnAnswerGivenWhileTheRedraftRan_WhenTheRedraftLands_ThenThatQuestionIsCarriedIntoTheNewDraftAnswered", async () => {
+      await runToReport(asking);
+      const [required, optional] = await asked();
+      await answer(required!.id, "Yes");
+      const run = await service.requestEpicTask(project.id, epic.key, OWNER);
+      // Andy answers the optional one after the redraft's prompt was built.
+      await answer(optional!.id, "Yes");
+      await service.context(run.id, await callerOf(run.id));
+      await service.report(
+        run.id,
+        await callerOf(run.id),
+        report({ ...proposal, questions: [decision("Units?", true)] }),
+      );
+
+      const { breakdown } = await breakdowns.get(project.id, epic.key);
+      expect(breakdown?.proposal.questions.map((q) => q.question)).toEqual([
+        "Units?",
+        "Show pace?",
+      ]);
+      expect(breakdown?.questionIds[1]).toBe(optional!.id);
+      expect((await tracker.getQuestion(optional!.id))?.status).toBe("answered");
+      const units = (await asked()).find((q) => q.text === "Units?")!;
+      await answer(units.id, "km");
+      const next = await service.requestEpicTask(project.id, epic.key, OWNER);
+      expect(next.prompt).toContain('{"question":"Show pace?","answer":"Yes"}');
+      expect(next.prompt).toContain('{"question":"Units?","answer":"km"}');
+    });
+
+    it("GivenOnlyOptionalQuestions_WhenAnswered_ThenARedraftIsDueOnlyAfterTheLast", async () => {
+      await runToReport({ ...proposal, questions: [decision("A?", false), decision("B?", false)] });
+      const [a, b] = await asked();
+      await answer(a!.id, "Yes");
+      expect(await breakdowns.redraftDue(a!)).toBe(false);
+      await answer(b!.id, "No");
+      expect(await breakdowns.redraftDue(b!)).toBe(true);
+    });
+
+    it("GivenTheAnswerHook_WhenTheLastRequiredQuestionIsAnswered_ThenTheRedraftStarts", async () => {
+      const hooked = new TicketService(
+        tracker,
+        null,
+        null,
+        () => NOW,
+        null,
+        null,
+        undefined,
+        null,
+        async (q, actor) => {
+          if (await breakdowns.redraftDue(q)) {
+            await service.requestEpicTask(q.projectId, q.ticketId, actor);
+          }
+        },
+      );
+      await runToReport(asking);
+      const [required] = await asked();
+      await hooked.answer(required!.id, "Yes", "ui", OWNER);
+
+      const drafts = (await runs.listForTicket(project.id, epic.id)).filter(
+        (r) => r.step === "plan-epic",
+      );
+      expect(drafts).toHaveLength(2);
+      expect(drafts.find((r) => r.status !== "succeeded")?.prompt).toContain('"answer":"Yes"');
+    });
+
+    it("GivenAnAgent_WhenItAnswersTheLastRequiredQuestion_ThenRefusedAndNoRedraftStarts", async () => {
+      let started = 0;
+      const hooked = new TicketService(
+        tracker,
+        null,
+        null,
+        () => NOW,
+        null,
+        null,
+        undefined,
+        null,
+        async (q, actor) => {
+          if (await breakdowns.redraftDue(q)) {
+            await service.requestEpicTask(q.projectId, q.ticketId, actor);
+            started++;
+          }
+        },
+      );
+      await runToReport(asking);
+      const [required] = await asked();
+      await rejects(hooked.answer(required!.id, "Yes", "mcp", "agent:r9"), "forbidden");
+      await rejects(service.requestEpicTask(project.id, epic.key, "agent:r9"), "forbidden");
+      expect(started).toBe(0);
+      expect((await tracker.getQuestion(required!.id))?.status).toBe("open");
+    });
+
+    it("GivenAWaitingDraftWithOpenQuestions_WhenApproved_ThenTheyAreWithdrawnAndTheFlagClears", async () => {
+      await runToReport(asking);
+      await breakdowns.decide(project.id, epic.key, { decision: "approved" }, OWNER);
+
+      expect((await asked()).map((q) => q.status)).toEqual(["withdrawn", "withdrawn"]);
+      expect((await tracker.getTicket(project.id, epic.id))?.needsAttention).toBe(false);
     });
   });
 });

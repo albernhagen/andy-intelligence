@@ -6,7 +6,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 4000,
-      "description": "The plan in markdown, at most 300 words: its shape, which goals each milestone serves, Open (gaps or contradictions in the brief and the default you used), and what you left out (procedure plan-project.md)."
+      "description": "The plan in markdown, at most 300 words: its shape, which goals each milestone serves, and what you left out (procedure plan-project.md). Open decisions go in questions, not here."
     },
     "milestones": {
       "type": "array",
@@ -80,7 +80,78 @@
         },
         "required": ["title", "goal", "doneWhen", "slices", "case"]
       }
+    },
+    "questions": {
+      "type": "array",
+      "maxItems": 10,
+      "description": "Open decisions for Andy (0-10): gaps or contradictions in the brief where a wrong guess changes the milestones, their order, scope, trust or spend. The plan already uses each recommendation. Empty when nothing is open. Format: plan-project.md.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "One plain sentence ending in a question mark."
+          },
+          "required": {
+            "type": "boolean",
+            "description": "true: the plan cannot be right without the answer from Andy, and the redraft waits for it. false: nice to know; the recommendation stands unless he answers."
+          },
+          "context": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 800,
+            "description": "Two to four sentences: what the decision is about, what the brief says today, which milestones it changes."
+          },
+          "options": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 5,
+            "description": "Choices (2-5), each with what choosing it does or costs.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "description": "The option as Andy would answer it."
+                },
+                "consequence": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300,
+                  "description": "What choosing it does or costs."
+                }
+              },
+              "required": ["label", "consequence"]
+            }
+          },
+          "recommendation": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "The option the draft uses: exactly the label of one option, with a one-line reason.",
+            "properties": {
+              "answer": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              }
+            },
+            "required": ["answer", "reason"]
+          }
+        },
+        "required": ["question", "required", "context", "options", "recommendation"]
+      }
     }
   },
-  "required": ["summary", "milestones"]
+  "required": ["summary", "milestones", "questions"]
 }

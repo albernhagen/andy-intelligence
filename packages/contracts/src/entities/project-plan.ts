@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Id, Timestamp } from "./common";
 import { MilestoneCase } from "./milestone";
+import { DRAFT_QUESTION_LIMITS, DraftAnswer, DraftQuestion } from "./question-format";
 
 /** An `EventActor` (defined in ./index, which imports this file); set only by the domain. */
 const Actor = z.string().min(1).max(200);
@@ -41,6 +42,11 @@ export type PlannedMilestone = z.infer<typeof PlannedMilestone>;
 export const ProjectPlanProposal = z.strictObject({
   summary: z.string().trim().min(1).max(PLAN_LIMITS.summary),
   milestones: z.array(PlannedMilestone).min(1).max(PLAN_LIMITS.milestones),
+  /**
+   * AI-486 (ADR-0191): open decisions for Andy, each required or optional; the plan already uses
+   * each recommendation. Plans stored before it: none.
+   */
+  questions: z.array(DraftQuestion).max(DRAFT_QUESTION_LIMITS.questions).default([]),
 });
 export type ProjectPlanProposal = z.infer<typeof ProjectPlanProposal>;
 
@@ -59,6 +65,11 @@ export const ProjectPlan = z.object({
   reason: z.string().max(PLAN_LIMITS.reason).nullable(),
   /** The epics approval created, in milestone order. */
   epicIds: z.array(Id).max(PLAN_LIMITS.milestones),
+  /**
+   * AI-486: Andy's answers to `proposal.questions`, by index, one per question at most. Answering
+   * the last required one redrafts the plan with them. The default keeps older plans.
+   */
+  answers: z.array(DraftAnswer).max(DRAFT_QUESTION_LIMITS.questions).default([]),
 });
 export type ProjectPlan = z.infer<typeof ProjectPlan>;
 

@@ -4,6 +4,7 @@ import {
   BRIEF_LIST_ITEMS,
   BriefAnswers,
   type BriefDraftAnswers,
+  type BriefFound,
 } from "@andy/contracts";
 import { briefSectionWords } from "@andy/domain";
 
@@ -345,4 +346,19 @@ export function composeFeedback(
     ...(feedback.trim() ? [feedback.trim()] : []),
   ];
   return parts.join("\n\n").slice(0, max);
+}
+
+/**
+ * The edit form's draft from a brief read back off the default branch (AI-484): lists one item
+ * per line, missing answers empty, so the form shows what is still to fill.
+ */
+export function draftFromFound(found: BriefFound | null): BriefDraft {
+  const out: BriefDraft = { ...EMPTY_DRAFT };
+  if (!found) return out;
+  for (const field of Object.keys(EMPTY_DRAFT) as DraftField[]) {
+    const value = found[field];
+    if (typeof value === "string") out[field] = value;
+    else if (Array.isArray(value)) out[field] = value.join("\n");
+  }
+  return out;
 }
