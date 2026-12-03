@@ -246,7 +246,7 @@ describe("milestone interview", () => {
     await page();
     expect(await screen.findByText(/Chat with Claude is off for this project/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Model routing" }).getAttribute("href")).toBe(
-      "/p/ai/settings#routing",
+      "/p/ai/settings#models",
     );
     expect(screen.queryByRole("form", { name: "Interview with Claude" })).toBeNull();
   });
@@ -288,7 +288,7 @@ describe("milestone interview", () => {
     const row = document.querySelector('[data-milestone="m1"]') as HTMLElement;
     expect(await within(row).findByText(/Chat with Claude is off:/)).toBeTruthy();
     expect(within(row).getByRole("link", { name: "Model routing" }).getAttribute("href")).toBe(
-      "/p/ai/settings#routing",
+      "/p/ai/settings#models",
     );
     expect(within(row).getByRole("link", { name: "add an epic" }).getAttribute("href")).toBe(
       "/p/ai/m/m1",

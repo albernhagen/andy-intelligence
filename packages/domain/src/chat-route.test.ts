@@ -20,7 +20,7 @@ describe("chatRouteFor", () => {
     const result = chatRouteFor("brief-chat", effectiveRouting(DEFAULT_ROUTING, null));
     expect(result).toEqual({
       kind: "off",
-      reason: "the Claude API provider is off in this project's routing settings",
+      reason: "the Claude API provider is off in this project's model settings",
     });
   });
 

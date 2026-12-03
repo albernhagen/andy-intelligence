@@ -93,7 +93,7 @@ const BASE: Record<OnboardingStepKey, Base> = {
     key: "model_routing",
     label: "Confirm model routing",
     instruction:
-      "Check which model each step uses, in two groups: chat in the web app (Claude API, paid per use) and background agent tasks (Actions or the local runner, on your subscription). Confirm it as shown, or change it in project settings → Routing. Either saves it as the project's own routing, so a later change to the global defaults doesn't move it.",
+      "Check which model each step uses, in two groups: chat in the web app (Claude API, paid per use) and background agent tasks (Actions or the local runner, on your subscription). Confirm it as shown, or change it in project settings → Models. Either saves it as the project's own routing, so a later change to the global defaults doesn't move it.",
     commands: [],
     link: null,
     how: "live",

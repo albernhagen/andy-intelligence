@@ -510,7 +510,7 @@ export function useClearQuotaIdle() {
 
 /**
  * Model routing (AI-243: M9.8): global, and each project's own and effective routing. With
- * `projectId` (project settings → Routing, AI-435) only that project is read.
+ * `projectId` (project settings → Models, AI-435) only that project is read.
  */
 export function useRouting(projectId?: string) {
   const api = useApi();
