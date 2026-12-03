@@ -4,6 +4,9 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignoreExportsUsedInFile": true,
+  // The repo has no .mcp.json; the build sandbox leaves an empty read-only one (and other 0-byte
+  // placeholders, scripts/executor-publish.mjs), which the MCP plugin fails to parse.
+  "mcp": false,
   "workspaces": {
     ".": {
       "entry": ["scripts/**/*.mjs", "platform/**/*.mjs", "eslint.preset.js"],
