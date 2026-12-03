@@ -639,4 +639,37 @@ describe("milestone holds in status (AI-306)", () => {
     const other = await ctx.call("status", { ticket: free.key });
     expect(other.data.statusLine.text).not.toContain("Milestone");
   });
+
+  it("GivenMilestonesInOrderAndAnEarlierMilestoneNotDone_WhenStatusIsRead_ThenTheLineNamesIt", async () => {
+    const milestones = new InMemoryMilestoneStore();
+    const at = "2026-11-21T12:00:00.000Z";
+    for (const [id, order] of [
+      ["m1", 1],
+      ["m2", 2],
+    ] as const) {
+      await milestones.create({
+        ...{ id, projectId: "ai", name: `M${order}: Things`, outcome: "Things work." },
+        ...{ order, status: "approved", createdAt: at, updatedAt: at },
+      });
+    }
+    const ctx = await setup(milestones);
+    await ctx.tracker.updateProject("ai", { milestonesInOrder: true });
+    const stored = (ctx.tracker as unknown as { tickets: Map<string, Ticket> }).tickets;
+    const first = await ctx.service.create("ai", { title: "First", type: "epic" }, "andy");
+    stored.get(first.id)!.milestoneId = "m1";
+    const later = await ctx.service.create("ai", { title: "Later", type: "epic" }, "andy");
+    stored.get(later.id)!.milestoneId = "m2";
+    const held = await ctx.service.create("ai", { ...story("Held"), parentId: later.id }, "andy");
+    await ctx.tracker.updateTicket(
+      "ai",
+      held.id,
+      { stage: { to: "ready", forced: true, reason: null } },
+      "andy",
+    );
+
+    const status = await ctx.call("status", { ticket: held.key });
+    expect(status.data.statusLine.text).toBe(
+      "Waiting: Milestone M1: Things goes first (milestones in order)",
+    );
+  });
 });

@@ -277,4 +277,107 @@ describe("milestone holds at dispatch (AI-306)", () => {
       expect((await refiner().next(projectId))?.ticketId).toBe(ticket.id);
     });
   });
+
+  /** AI-482: milestones in order. */
+  describe("milestones in order", () => {
+    const setStage = (id: string, stage: Ticket["stage"]) => {
+      (tracker as unknown as { tickets: Map<string, Ticket> }).tickets.get(id)!.stage = stage;
+    };
+    const upNext = async (parentId: string | null) => {
+      const t = await tracker.createTicket(
+        projectId,
+        { title: "Idea", type: "feature", parentId },
+        "andy",
+      );
+      return tracker.updateTicket(
+        projectId,
+        t.id,
+        { fields: { upNextRank: "a", upNextAt: new Date(ms).toISOString() } },
+        "andy",
+      );
+    };
+    const refiner = () => new RefineDispatcher(tracker, runStore, runs, now, milestones);
+
+    beforeEach(() => tracker.updateProject(projectId, { milestonesInOrder: true }));
+
+    it("GivenAnEarlierApprovedMilestoneNotDone_WhenNext_ThenTheLaterTicketWaitsAndTheEarlierOneStarts", async () => {
+      await milestone("1", "approved");
+      await milestone("2", "approved");
+      const later = await inReady("Later", (await epicIn("2")).id);
+      const first = await inReady("First", (await epicIn("1")).id);
+      const run = await builder().next(projectId);
+      expect(run?.ticketId).toBe(first.id);
+      expect(await builds(later.id)).toBe(0);
+    });
+
+    it("GivenOnlyLaterMilestoneTickets_WhenNext_ThenNothingStartsAndTheDecisionSaysMilestoneHeld", async () => {
+      await milestone("1", "approved");
+      await milestone("2", "approved");
+      await epicIn("1");
+      const later = await inReady("Later", (await epicIn("2")).id);
+      expect(await builder().next(projectId)).toBeNull();
+      expect(await builds(later.id)).toBe(0);
+      expect(await decision()).toBe("milestone_held");
+    });
+
+    it("GivenTheEarlierMilestoneBecomesDone_WhenNext_ThenTheNextMilestonesTicketStarts", async () => {
+      await milestone("1", "approved");
+      await milestone("2", "approved");
+      const epic1 = await epicIn("1");
+      const later = await inReady("Later", (await epicIn("2")).id);
+      expect(await builder().next(projectId)).toBeNull();
+      setStage(epic1.id, "done");
+      expect((await builder().next(projectId))?.ticketId).toBe(later.id);
+    });
+
+    it("GivenAnEarlierMilestoneParkedOrWithACancelledEpic_WhenNext_ThenItDoesNotHold", async () => {
+      await milestone("1", "parked");
+      await milestone("2", "approved");
+      await milestone("3", "approved");
+      await epicIn("1");
+      const done = await epicIn("2");
+      setStage(done.id, "done");
+      setStage((await epicIn("2")).id, "cancelled");
+      const ticket = await inReady("Third", (await epicIn("3")).id);
+      expect((await builder().next(projectId))?.ticketId).toBe(ticket.id);
+    });
+
+    it("GivenAnEarlierApprovedMilestoneWithNoEpics_WhenNext_ThenItHolds", async () => {
+      await milestone("1", "approved");
+      await milestone("2", "approved");
+      const later = await inReady("Later", (await epicIn("2")).id);
+      expect(await builder().next(projectId)).toBeNull();
+      expect(await builds(later.id)).toBe(0);
+    });
+
+    it("GivenAMilestoneListThatCantBeRead_WhenNext_ThenTicketsInMilestonesWaitAndOthersStart", async () => {
+      await milestone("2", "approved");
+      vi.spyOn(milestones, "list").mockRejectedValue(new Error("down"));
+      await inReady("Held", (await epicIn("2")).id);
+      const free = await inReady("Free", null);
+      expect((await builder().next(projectId))?.ticketId).toBe(free.id);
+    });
+
+    it("GivenTheSettingOff_WhenNext_ThenEveryApprovedMilestoneStartsAsBefore", async () => {
+      await tracker.updateProject(projectId, { milestonesInOrder: false });
+      await milestone("1", "approved");
+      await milestone("2", "approved");
+      await epicIn("1");
+      const later = await inReady("Later", (await epicIn("2")).id);
+      const list = vi.spyOn(milestones, "list");
+      expect((await builder().next(projectId))?.ticketId).toBe(later.id);
+      expect(list).not.toHaveBeenCalled();
+    });
+
+    it("GivenAnUpNextTicketInALaterMilestone_WhenRefineNext_ThenItWaitsUntilTheEarlierIsDone", async () => {
+      await tracker.updateProject(projectId, { autoRefine: true });
+      await milestone("1", "approved");
+      await milestone("2", "approved");
+      const epic1 = await epicIn("1");
+      const later = await upNext((await epicIn("2")).id);
+      expect(await refiner().next(projectId)).toBeNull();
+      setStage(epic1.id, "done");
+      expect((await refiner().next(projectId))?.ticketId).toBe(later.id);
+    });
+  });
 });

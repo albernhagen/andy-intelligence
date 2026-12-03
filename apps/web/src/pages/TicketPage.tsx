@@ -262,6 +262,7 @@ function StatusLine({ ticket }: { ticket: Ticket }) {
   const worker = useWorker(path).data?.worker;
   const executor = useExecutor(path).data?.next;
   const inFlight = useInFlight(ticket.projectId).data;
+  const project = useProjects().data?.find((p) => p.id === ticket.projectId);
   const { text, tone } = ticketStatusLine(
     ticket,
     {
@@ -274,11 +275,14 @@ function StatusLine({ ticket }: { ticket: Ticket }) {
       executor,
       // Dispatch's own rule (AI-306), once both lists are in; the API holds the same tickets.
       milestoneHold:
-        loadedTickets && milestones ? listedMilestoneHold(ticket, loadedTickets, milestones) : null,
+        // AI-482: the project too, so milestones in order never shows a hold too few.
+        loadedTickets && milestones && project
+          ? listedMilestoneHold(ticket, loadedTickets, milestones, project.milestonesInOrder)
+          : null,
     },
     new Date(),
   );
-  const repos = useProjects().data?.find((p) => p.id === ticket.projectId)?.repos ?? [];
+  const repos = project?.repos ?? [];
   const pr = waitingPullRequest(events, repos);
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">

@@ -14,6 +14,7 @@ import {
   TicketEvent,
 } from "../entities";
 import {
+  DependencyAlertListing,
   RunHandle,
   RunReport,
   WorkTrackerError,
@@ -392,6 +393,21 @@ export function workTrackerContract(name: string, make: () => Promise<WorkTracke
       const ids = (await tracker.listTickets(project.id, { upNext: true })).map((t) => t.id);
       expect(ids).toEqual([upNext.id]);
       expect(ids).not.toContain(ticket.id);
+    });
+
+    it("GivenEpicsInMilestones_WhenListedByMilestone_ThenOnlyThatMilestonesTicketsReturn", async () => {
+      const { tracker, project } = await setup();
+      const epic = async (title: string, milestoneId: string | null) => {
+        const t = await tracker.createTicket(project.id, { title, type: "epic" }, "andy");
+        return tracker.updateTicket(project.id, t.id, { fields: { milestoneId } }, "andy");
+      };
+      const e1 = await epic("E1", "m1");
+      await epic("E2", "m2");
+      await epic("E3", null);
+
+      const listed = await tracker.listTickets(project.id, { milestoneId: "m1" });
+
+      expect(listed.map((t) => t.id)).toEqual([e1.id]);
     });
 
     it("GivenAnEpicWithChildren_WhenListedOrCountedByParent_ThenOnlyItsChildrenCountArchivedToo", async () => {
@@ -1072,6 +1088,14 @@ export function codeHostContract(
       const { host, knownRepo, unknownRepo } = await make();
       await expect(host.readRepoSetting(knownRepo, "../../orgs/x")).rejects.toThrow();
       expect(await host.readRepoSetting(unknownRepo, "")).toBeNull();
+    });
+
+    it("GivenARepo_WhenItsDependencyAlertsAreListed_ThenAListingOrNullComesBack", async () => {
+      // AI-498: a listing (or a reason it couldn't be read) for a known repo; null for unknown.
+      const { host, knownRepo, unknownRepo } = await make();
+      const listing = await host.listDependencyAlerts(knownRepo);
+      expect(DependencyAlertListing.safeParse(listing).success).toBe(true);
+      expect(await host.listDependencyAlerts(unknownRepo)).toBeNull();
     });
 
     it("GivenAnInstalledRepo_WhenItsDefaultBranchIsRead_ThenItsTipShaComesBack", async () => {

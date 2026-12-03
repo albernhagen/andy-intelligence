@@ -94,10 +94,10 @@ function IdeateAgentForm({
           <Link
             to="/p/$projectId/settings"
             params={{ projectId }}
-            hash="routing"
+            hash="models"
             className="underline"
           >
-            this project&apos;s routing settings
+            this project&apos;s model settings
           </Link>{" "}
           to shape ideas in seconds.
         </p>

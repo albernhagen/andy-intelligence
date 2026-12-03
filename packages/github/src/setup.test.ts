@@ -24,6 +24,7 @@ describe("appManifest", () => {
       administration: "write",
       issues: "write",
       security_events: "write",
+      vulnerability_alerts: "read",
     });
   });
 

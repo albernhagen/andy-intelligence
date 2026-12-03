@@ -31,7 +31,7 @@ function groupNote(config: RoutingConfig, group: StepGroup): string | null {
 /**
  * A routing config read-only, in the two step groups (AI-439): each step with its tier and the
  * first route of that tier. The setup path's Confirm model routing step shows it before Andy
- * confirms; the editor in project settings → Routing changes it.
+ * confirms; the editor in project settings → Models changes it.
  */
 export function RoutingSummary({ config }: { config: RoutingConfig }) {
   return (

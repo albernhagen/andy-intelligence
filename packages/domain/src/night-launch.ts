@@ -215,7 +215,14 @@ export class NightLaunches {
       now: this.now(),
       active: await this.store.findActive(projectId),
       // AI-306: the project's tickets are read already, so the epic chain costs nothing more.
-      milestoneHold: await new MilestoneHolds(this.milestones, projectId).reasonFor(epic, all),
+      milestoneHold: await new MilestoneHolds(
+        this.milestones,
+        projectId,
+        // AI-482: milestones in order, from the tickets already read.
+        (await this.tracker.getProject(projectId))?.milestonesInOrder
+          ? (id) => Promise.resolve(all.filter((t) => t.milestoneId === id))
+          : null,
+      ).reasonFor(epic, all),
     });
     return { epic, storyKeys: stories.map((s) => s.ticket.key), problems };
   }

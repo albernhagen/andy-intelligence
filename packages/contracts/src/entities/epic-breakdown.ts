@@ -113,6 +113,11 @@ export const EpicBreakdown = z.object({
    * runs out and approving again resumes. Null otherwise; the default keeps older documents.
    */
   approvalLeaseUntil: Timestamp.nullable().default(null),
+  /**
+   * AI-482: approval sends the tickets to Up next instead of Ideas; kept so a resumed approval
+   * does the same. The default keeps older documents.
+   */
+  toUpNext: z.boolean().default(false),
   /** Optimistic concurrency stamp for the store. */
   updatedAt: Timestamp,
 });
@@ -120,7 +125,11 @@ export type EpicBreakdown = z.infer<typeof EpicBreakdown>;
 
 /** Andy's decision: approve, or send back with a note. */
 export const EpicBreakdownDecision = z.discriminatedUnion("decision", [
-  z.object({ decision: z.literal("approved") }),
+  z.object({
+    decision: z.literal("approved"),
+    /** AI-482: create the tickets in Up next (auto-refine takes them) instead of Ideas. */
+    upNext: z.boolean().default(false),
+  }),
   z.object({
     decision: z.literal("rejected"),
     reason: z.string().trim().min(1).max(BREAKDOWN_LIMITS.reason),

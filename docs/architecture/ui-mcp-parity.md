@@ -32,6 +32,7 @@ Step 1 of AI-285: Web UI and MCP parity: every action in both, enforced by a tes
 | Milestone interview: read, send a message, start over | `GET`/`POST`/`DELETE …/milestones/:milestoneId/interview` (the web streams the reply) | `milestone_interview`, `milestone_interview_reset` (AI-434) |
 | Refine chat on a ticket: read, send a message, start over, apply the proposal | `GET`/`POST`/`DELETE …/tickets/:ticketId/refine-chat` (the web streams the reply), `POST …/refine-chat/apply` | `refine_chat`, `refine_chat_reset`, `refine_chat_apply` (AI-436) |
 | Milestone interview: accept the proposal (creates its epics and stories) | `POST …/milestones/:milestoneId/interview/accept` | `milestone_interview_accept` (AI-452) |
+| Milestone interview: answer a question (the last required one redrafts); list drafts with open questions | `POST …/milestones/:milestoneId/interview/answers`, `GET /api/milestone-interviews/waiting` | `milestone_interview_answer`, `list_needs_me` (AI-485) |
 | Onboarding steps: read, mark a hand step done | `GET …/onboarding`, `POST …/onboarding/marks` | `project_setup` (`onboarding`, `mark`; AI-381) |
 | Baseline version and drift; open the App's update PR | `GET …/baseline`, `POST …/baseline/update` | `baseline_status`, `open_baseline_update` (AI-496) |
 | The board, every stage | `GET …/board` | `board` (AI-296) |

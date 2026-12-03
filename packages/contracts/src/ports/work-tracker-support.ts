@@ -53,6 +53,7 @@ export function buildProject(input: NewProject): Project {
     mergeMode: "low-risk",
     runsAtOnce: RUNS_AT_ONCE_DEFAULT,
     paused: false,
+    milestonesInOrder: false,
     lastDispatch: null,
     emailNotifications: true,
     projectPlan: null,
