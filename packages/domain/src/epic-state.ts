@@ -136,11 +136,21 @@ async function syncWithRetries(tracker: WorkTracker, projectId: string, epicId: 
   }
 }
 
+/** Called with an epic that just reached Done (AI-483); its errors are its own to handle. */
+export type EpicDoneHook = (epic: Ticket) => Promise<void>;
+
 /** Syncs an epic, then each epic above it whose child just changed stage. */
-async function syncUp(tracker: WorkTracker, projectId: string, epicId: string): Promise<void> {
+async function syncUp(
+  tracker: WorkTracker,
+  projectId: string,
+  epicId: string,
+  done: Ticket[],
+): Promise<void> {
   let next: string | null = epicId;
   for (let depth = 0; next && depth < EPIC_SYNC_MAX_DEPTH; depth++) {
-    next = (await syncWithRetries(tracker, projectId, next))?.parentId ?? null;
+    const synced = await syncWithRetries(tracker, projectId, next);
+    if (synced?.stage === "done") done.push(synced);
+    next = synced?.parentId ?? null;
   }
 }
 
@@ -158,14 +168,29 @@ function touchesSync(change: TicketChange): boolean {
  * tracker, so they never loop. A sync that still fails never fails the write: it is logged and the
  * epic is flagged Needs-you (`reportFailedSync`); the next write or the fix-up heals it.
  */
-export function syncEpicStages(tracker: WorkTracker): WorkTracker {
-  const sync = async (projectId: string, epicIds: readonly (string | null)[], key: string) => {
+export function syncEpicStages(tracker: WorkTracker, onEpicDone?: EpicDoneHook): WorkTracker {
+  const sync = async (
+    projectId: string,
+    epicIds: readonly (string | null)[],
+    key: string,
+    done: Ticket[] = [],
+  ) => {
     for (const id of new Set(epicIds.filter((x): x is string => x !== null))) {
       try {
-        await syncUp(tracker, projectId, id);
+        await syncUp(tracker, projectId, id, done);
       } catch (err) {
         await reportFailedSync(tracker, projectId, id, key, err);
       }
+    }
+    await reportDone(done);
+  };
+  // AI-483: each epic that reached Done on this write, once; a hook error never fails the write.
+  const reportDone = async (done: readonly Ticket[]) => {
+    if (!onEpicDone) return;
+    for (const epic of new Map(done.map((e) => [e.id, e])).values()) {
+      await onEpicDone(epic).catch((err: unknown) =>
+        log("ERROR", "epic done hook failed", { epic: epic.key, error: String(err) }),
+      );
     }
   };
   const createTicket: WorkTracker["createTicket"] = async (projectId, input, actor) => {
@@ -189,7 +214,9 @@ export function syncEpicStages(tracker: WorkTracker): WorkTracker {
     const after = await tracker.updateTicket(projectId, ticketId, change, actor);
     // Any other write to an epic's stage, type or flag is put back in step with its tickets.
     const self = after.type === "epic" ? after.id : null;
-    await sync(projectId, [after.parentId, before?.parentId ?? null, self], after.key);
+    // Andy closing an epic that waited for his check (ADR-0164) reaches Done on this write.
+    const closed = self && change.stage?.to === "done" && after.stage === "done" ? [after] : [];
+    await sync(projectId, [after.parentId, before?.parentId ?? null, self], after.key, closed);
     // An epic may have been put back in step just now: callers see the stage it ended with.
     return self ? ((await tracker.getTicket(projectId, self)) ?? after) : after;
   };

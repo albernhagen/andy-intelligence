@@ -18,6 +18,7 @@ import {
   type ReleaseRequestStore,
   type MilestoneStore,
   type EpicBreakdownStore,
+  type MilestoneReviewStore,
   type DigestSummaryStore,
   type RoutingConfigStore,
   type NightLaunchStore,
@@ -104,6 +105,11 @@ export interface AppDeps {
    * tools and plan-epic tasks can't start.
    */
   epicBreakdowns?: EpicBreakdownStore;
+  /**
+   * Milestone reviews (AI-483, ADR-0200). Needs `milestones` too; absent, no review routes or
+   * tools, and a finished milestone starts none.
+   */
+  milestoneReviews?: MilestoneReviewStore;
   /**
    * Digest summaries (AI-323, ADR-0137): one per project per day. Needs `releaseNotes` too;
    * absent, the digest has no summary and the retry route answers 503.

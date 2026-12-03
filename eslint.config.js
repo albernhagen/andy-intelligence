@@ -7,7 +7,8 @@ export default [
   ...strictPreset({
     rootDir: import.meta.dirname,
     // template/ is linted in the repos it is copied into (its own tsconfig would confuse this one).
-    ignores: ["**/*.gen.ts", "infra/**", "template/**"],
+    // `.env*`: the build sandbox leaves empty read-only placeholders such as `.env.test.local`.
+    ignores: ["**/*.gen.ts", "infra/**", "template/**", "**/.env*"],
     untyped: ["vitest.*.ts", "**/vitest.config.ts", "**/*.d.mts", "platform/evals/inputs/**"],
     // Layers (domain-and-ports.md): contracts at the bottom; domain and the adapters see only
     // contracts; apps sit on top and never import each other (web's test harness may build the API).

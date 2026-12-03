@@ -25,6 +25,7 @@ const FAKES: Record<keyof typeof METERED_READS, string> = {
   reviewFindings: "InMemoryReviewFindingSource",
   releaseNotes: "InMemoryReleaseNoteStore",
   milestones: "InMemoryMilestoneStore",
+  milestoneReviews: "InMemoryMilestoneReviewStore",
   quota: "InMemoryQuotaStore",
   nightLaunches: "InMemoryNightLaunchStore",
   deployments: "InMemoryDeploymentStore",

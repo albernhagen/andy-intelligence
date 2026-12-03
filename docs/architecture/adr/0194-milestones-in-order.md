@@ -1,6 +1,6 @@
 ---
 title: "Milestones in order: a project switch that builds one milestone at a time"
-status: accepted (Andy, 2026-12-03: picked AI-482, "refine each milestone, then auto-build everything per milestone")
+status: accepted (Andy, 2026-12-03: picked AI-482, "refine each milestone, then auto-build everything per milestone"); amended by 0200 (an open milestone review holds later milestones)
 date: 2026-12-03
 amends: 0131 (dispatch rule), 0155 (where approved breakdown tickets land)
 ---

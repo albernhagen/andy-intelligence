@@ -147,6 +147,15 @@ pristine_git add -A
 collected=$(pristine_git diff --cached --name-status --no-renames --no-ext-diff | tr '\n' ' ')
 
 echo "== Runbook §9 expectations"
+# A failed check's log tail here, so a red run needs no artifact download.
+for name in pnpm.lint pnpm.typecheck pnpm.test pnpm.build; do
+  code=$(sed -n "s/^$name=//p" "$OUT/report/report.txt" 2>/dev/null)
+  if [ -n "$code" ] && [ "$code" != 0 ]; then
+    echo "-- $name exited $code; its FAIL lines, then the last 40 lines of its log:"
+    grep -E '(^| )FAIL ' "$OUT/report/$name.log" 2>/dev/null | head -n 20 || true
+    tail -n 40 "$OUT/report/$name.log" 2>/dev/null || true
+  fi
+done
 echo "Logs: $OUT/report/ (one file per check). Execution log: $TEMP/claude-execution.json."
 REPORT="$OUT/report/report.txt" HOST_PID1="$(tr '\0' ' ' < /proc/1/cmdline | cut -c1-80)" \
   VERIFY="$verify" CHECK_TAMPERED="$check_tampered" CHECK_DIRTY="${check_dirty% }" \
