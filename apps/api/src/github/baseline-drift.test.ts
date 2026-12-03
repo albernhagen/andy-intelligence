@@ -216,3 +216,12 @@ describe("parseRecord", () => {
     });
   });
 });
+
+describe("read caps", () => {
+  it("GivenTheManifestInThisCheckout_WhenCounted_ThenItFitsTheSourceReadCap", async () => {
+    const { MAX_SOURCE_READS } = await import("./registration");
+    const configs = 8; // platform/baseline/github/*.json the registration PR reads too
+    // A manifest that outgrows the cap breaks every baseline PR: raise the cap in that PR.
+    expect(sourceFiles().size + configs).toBeLessThanOrEqual(MAX_SOURCE_READS);
+  });
+});
