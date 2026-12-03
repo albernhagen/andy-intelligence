@@ -158,7 +158,16 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
       return (
         <section aria-label="Setup" className="space-y-4">
           {project.repos.length > 0 && (
-            <p className="text-sm text-muted-foreground">Repos: {project.repos.join(", ")}</p>
+            <p className="text-sm text-muted-foreground">
+              Repos: {project.repos.join(", ")} · {/* AI-484: the brief after onboarding. */}
+              <Link
+                to="/p/$projectId/brief"
+                params={{ projectId: project.id }}
+                className="underline underline-offset-2 hover:text-foreground"
+              >
+                View or edit the brief
+              </Link>
+            </p>
           )}
           <ProjectPlanPanel projectId={project.id} />
           <SetupChecklist projectId={project.id} />

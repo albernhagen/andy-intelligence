@@ -1,6 +1,7 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import {
   BriefAnswers,
+  BriefFound,
   BriefChatTurnRequest,
   BriefChatView,
   BriefDraft,
@@ -48,6 +49,58 @@ export const BriefStatusView = z.discriminatedUnion("readable", [
   z.object({ readable: z.literal(true), onDefaultBranch: z.boolean(), prefill: Prefill }),
   z.object({ readable: z.literal(false), problem: z.string(), prefill: Prefill }),
 ]);
+
+/** The Brief page's read (AI-484): the file, its answers read back, and an open brief PR. */
+export const BriefCurrentView = z.discriminatedUnion("readable", [
+  z.object({
+    readable: z.literal(true),
+    repo: z.string(),
+    defaultBranch: z.string(),
+    markdown: z.string().nullable(),
+    answers: BriefFound.nullable(),
+    exact: z.boolean(),
+    pullRequest: ProposedPullRequest.nullable(),
+  }),
+  z.object({ readable: z.literal(false), problem: z.string() }),
+]);
+
+const currentRoute = createRoute({
+  security: [{ bearer: [] }],
+  method: "get",
+  path: "/api/projects/{projectId}/brief/current",
+  request: { params: ProjectParams },
+  responses: {
+    200: json(
+      BriefCurrentView,
+      "The brief on the default branch, its answers and an open brief PR",
+    ),
+    403: json(ErrorBody, "Only the owner reads the brief"),
+    404: json(ErrorBody, "No such project"),
+  },
+});
+
+const editRoute = createRoute({
+  security: [{ bearer: [] }],
+  method: "post",
+  path: "/api/projects/{projectId}/brief/edit",
+  request: {
+    params: ProjectParams,
+    body: { content: { "application/json": { schema: BriefAnswers } }, required: true },
+  },
+  responses: {
+    201: json(BriefSubmissionView, "A PR proposes the edited brief, changing only the brief"),
+    200: json(BriefSubmissionView, "The brief on the default branch is already this; no PR"),
+    400: json(ErrorBody, "Invalid answers"),
+    403: json(ErrorBody, "Only the owner edits the brief"),
+    404: json(ErrorBody, "No such project"),
+    409: json(ErrorBody, "A brief PR is open (details link it): merge or close it first"),
+    422: json(
+      ErrorBody,
+      "A section is over its word cap (details name it), or no repo with the App (GitHub not connected)",
+    ),
+    429: json(ErrorBody, "The hourly cap on brief PRs is reached"),
+  },
+});
 
 const statusRoute = createRoute({
   security: [{ bearer: [] }],
@@ -211,6 +264,17 @@ export function registerBriefRoutes(
       ),
       201,
     );
+  });
+  app.openapi(currentRoute, async (c) =>
+    c.json(await brief.current(c.req.valid("param").projectId, actorOf(c.get("identity"))), 200),
+  );
+  app.openapi(editRoute, async (c) => {
+    const result = await brief.edit(
+      c.req.valid("param").projectId,
+      c.req.valid("json"),
+      actorOf(c.get("identity")),
+    );
+    return result.status === "opened" ? c.json(result, 201) : c.json(result, 200);
   });
   app.openapi(statusRoute, async (c) =>
     c.json(await brief.status(c.req.valid("param").projectId, actorOf(c.get("identity"))), 200),

@@ -218,7 +218,7 @@ export function BriefStep({
 }
 
 /** "Vision: 94 of 200 words", shared by a section's answers; "Optional · " first if it is. */
-function wordsHelp(optional: boolean, w: SectionWords): string {
+export function wordsHelp(optional: boolean, w: SectionWords): string {
   const count = `${w.title}: ${w.words} of ${w.maxWords} words`;
   return optional ? `Optional · ${count}` : count;
 }
