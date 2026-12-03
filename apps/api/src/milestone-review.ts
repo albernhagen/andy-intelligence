@@ -11,6 +11,7 @@ import {
 } from "@andy/contracts";
 import type { MilestoneReviewService, RunService } from "@andy/domain";
 import { actorOf, type AuthEnv } from "./auth";
+import type { ProjectAccess } from "./project-access";
 import type { RouteModule } from "./services";
 
 /**
@@ -121,6 +122,7 @@ export function registerMilestoneReviewRoutes(
   app: OpenAPIHono<AuthEnv>,
   reviews: MilestoneReviewService,
   runs: Pick<RunService, "requestMilestoneReview">,
+  access: ProjectAccess,
 ): void {
   app.openapi(routes.get, async (c) => {
     const { projectId, milestoneId } = c.req.valid("param");
@@ -150,7 +152,16 @@ export function registerMilestoneReviewRoutes(
     const { projectId, milestoneId } = c.req.valid("param");
     return c.json(await reviews.markDone(projectId, milestoneId, actorOf(c.get("identity"))), 200);
   });
-  app.openapi(routes.waiting, async (c) => c.json(await reviews.waiting(), 200));
+  app.openapi(routes.waiting, async (c) => {
+    // Every project's waiting reviews, kept to the ones this caller may read.
+    const actor = actorOf(c.get("identity"));
+    const all = await reviews.waiting();
+    const readable = await Promise.all(all.map((w) => access.canRead(actor, w.projectId)));
+    return c.json(
+      all.filter((_, i) => readable[i]),
+      200,
+    );
+  });
   app.openapi(routes.open, async (c) => {
     const { projectId } = c.req.valid("param");
     return c.json({ milestoneIds: await reviews.openIds(projectId) }, 200);
@@ -159,5 +170,6 @@ export function registerMilestoneReviewRoutes(
 
 /** Listed in `api-routes.ts`; absent without a review store. */
 export const apiRoutes: RouteModule = (app, s) => {
-  if (s.milestoneReviews) registerMilestoneReviewRoutes(app, s.milestoneReviews, s.runs);
+  if (s.milestoneReviews)
+    registerMilestoneReviewRoutes(app, s.milestoneReviews, s.runs, s.deps.projectAccess);
 };

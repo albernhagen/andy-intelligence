@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { REPO, createdApp, githubApp } from "./github/test-app";
 import { ClientMetadataResolver } from "./mcp/client-metadata";
 import { mcpCaller } from "./mcp/test-client";
+import type { ProjectAccess } from "./project-access";
 
 /**
  * AI-483: milestone end reviews over REST and MCP, in-process (ADR-0148 parity): the same service,
@@ -34,7 +35,7 @@ const output = MilestoneReviewOutput.parse({
   product: { summary: "Runs log end to end.", findings: [] },
 });
 
-async function setup() {
+async function setup(projectAccess?: ProjectAccess) {
   const grants = new InMemoryOAuthGrantStore();
   const milestones = new InMemoryMilestoneStore();
   const reviews = new InMemoryMilestoneReviewStore();
@@ -44,6 +45,7 @@ async function setup() {
       mcp: { publicUrl: PUBLIC_URL, grants, clients: new ClientMetadataResolver() },
       milestones,
       milestoneReviews: reviews,
+      ...(projectAccess ? { projectAccess } : {}),
     },
   );
   await t.connections.save({ ...createdApp, connectedAt: "2026-11-03T00:00:00Z" });
@@ -145,6 +147,33 @@ describe("milestone reviews over MCP and REST (AI-483)", () => {
 
     const done = await mcp("mark_milestone_review_done", { project: "TRL", milestone: "m1" });
     expect(done.isError).toBe(false);
+    expect((await mcp("list_needs_me")).data.milestoneReviews).toEqual([]);
+  });
+
+  it("GivenAWaitingReview_WhenTheCallerCannotReadItsProject_ThenRestAndMcpListNone", async () => {
+    const { t, mcp, project, reviews } = await setup({ canRead: () => Promise.resolve(false) });
+    await reviews.put(
+      {
+        projectId: project.id,
+        milestoneId: "m1",
+        status: "waiting",
+        starts: 1,
+        runId: null,
+        auto: true,
+        startedBy: "system",
+        startedAt: "2026-12-03T00:00:00.000Z",
+        error: null,
+        output,
+        outputRunId: null,
+        decisions: {},
+        doneBy: null,
+        doneAt: null,
+        updatedAt: "2026-12-03T00:00:00.000Z",
+      },
+      null,
+    );
+
+    expect(await (await t.call("/api/milestone-reviews/waiting")).json()).toEqual([]);
     expect((await mcp("list_needs_me")).data.milestoneReviews).toEqual([]);
   });
 });

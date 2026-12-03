@@ -403,7 +403,7 @@ async function withWorkers(deps: ToolDeps, tickets: Ticket[]) {
   return tickets.map((t) => ({ ...summary(t), worker: workers.get(t.id) }));
 }
 
-/** Reviews waiting for Andy, only on projects this caller may read (as the REST route filters). */
+/** Reviews waiting for Andy, only on projects this caller may read (the REST route does too). */
 export async function readableWaitingReviews(deps: ToolDeps) {
   const all = deps.milestoneReviews ? await deps.milestoneReviews.waiting() : [];
   const readable = await Promise.all(
