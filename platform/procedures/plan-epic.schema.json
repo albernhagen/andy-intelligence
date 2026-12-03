@@ -6,7 +6,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 4000,
-      "description": "Markdown, at most 200 words: how the tickets cover the epic Done-when, the order to build them in, Open (gaps and the default you used), anything you left out and why, and Split (further epics to create, each with a one-line outcome) when the epic is too big for one draft (procedure plan-epic.md)."
+      "description": "Markdown, at most 200 words: how the tickets cover the epic Done-when, the order to build them in, anything you left out and why, and Split (further epics to create, each with a one-line outcome) when the epic is too big for one draft. Open decisions go in questions, not here (procedure plan-epic.md)."
     },
     "tickets": {
       "type": "array",
@@ -49,20 +49,32 @@
             "type": "array",
             "minItems": 1,
             "maxItems": 10,
-            "description": "Checks for done. Features in EARS form (\"When …, the system shall …\").",
-            "items": { "type": "string", "minLength": 1, "maxLength": 500 }
+            "description": "Checks for done. Features in EARS form (\"When \u2026, the system shall \u2026\").",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            }
           },
           "touches": {
             "type": "array",
             "maxItems": 20,
             "description": "Path globs or areas it expects to edit, from the repo as it is.",
-            "items": { "type": "string", "minLength": 1, "maxLength": 300 }
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            }
           },
           "blockedBy": {
             "type": "array",
             "maxItems": 29,
             "description": "0-based indexes of other tickets in this list it cannot start before. No self, no cycle.",
-            "items": { "type": "integer", "minimum": 0, "maximum": 29 }
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 29
+            }
           }
         },
         "required": [
@@ -76,7 +88,78 @@
           "blockedBy"
         ]
       }
+    },
+    "questions": {
+      "type": "array",
+      "maxItems": 10,
+      "description": "Open decisions for Andy (0-10): where a wrong guess would change direction, scope, trust or spend, and the epic, brief and repo do not answer it. The draft already uses each recommendation. Empty when nothing is open. Format: plan-epic.md.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "One plain sentence ending in a question mark; every ID with its title."
+          },
+          "required": {
+            "type": "boolean",
+            "description": "true: the tickets cannot be right without the answer from Andy, and the redraft waits for it. false: nice to know; the recommendation stands unless he answers."
+          },
+          "context": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 800,
+            "description": "Two to four sentences: what the decision is about, what the epic and repo say today, which tickets it changes."
+          },
+          "options": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 5,
+            "description": "Choices (2-5), each with what choosing it does or costs.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "description": "The option as Andy would answer it."
+                },
+                "consequence": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300,
+                  "description": "What choosing it does or costs."
+                }
+              },
+              "required": ["label", "consequence"]
+            }
+          },
+          "recommendation": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "The option the draft uses: exactly the label of one option, with a one-line reason.",
+            "properties": {
+              "answer": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              }
+            },
+            "required": ["answer", "reason"]
+          }
+        },
+        "required": ["question", "required", "context", "options", "recommendation"]
+      }
     }
   },
-  "required": ["summary", "tickets"]
+  "required": ["summary", "tickets", "questions"]
 }

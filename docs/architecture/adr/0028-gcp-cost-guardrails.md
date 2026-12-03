@@ -1,6 +1,6 @@
 ---
 title: "GCP cost guardrails: budgets, alerts, caps on all that scales"
-status: accepted, amended by 0029 and 0036
+status: accepted, amended by 0029, 0036 and 0191 (caps only where spend is automatic or risky)
 date: 2026-10-27
 ---
 

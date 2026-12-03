@@ -57,7 +57,6 @@ import {
   type WorkTracker,
   type NightLaunchStore,
   type BaseBranch,
-  BREAKDOWN_LIMITS,
   type NeedsYouReason,
   type ModelCatalog,
 } from "@andy/contracts";
@@ -505,8 +504,9 @@ export class RunService {
    * A plan-epic agent task the owner asks for (AI-383, ADR-0155): drafts one top-level epic's
    * child tickets as a proposal. A run on the epic, read-only on the cloud executor, never
    * retried. Refused (with the reason) when the epic can't take one (`prepareTask`), while one is
-   * in flight for the epic, after BREAKDOWN_LIMITS.draftsPerEpic dispatched ones, at the project's
-   * dial or the global cap; the oldest wins a race, as for `requestProjectTask`.
+   * in flight for the epic, at the project's dial or the global cap; the oldest wins a race, as for
+   * `requestProjectTask`. No cap on drafts per epic (AI-481, Andy 2026-12-03): every draft is
+   * started by Andy (a click, or answering its questions), so redrafting can't loop on its own.
    */
   async requestEpicTask(projectId: string, epicRef: string, actor: EventActor): Promise<Run> {
     requireCan(actor, "start_run", projectId);
@@ -523,13 +523,6 @@ export class RunService {
     );
     if (drafts.some((r) => isInFlight(r, this.now()))) {
       throw new DomainError("run_limit", `a plan-epic task for ${epic.key} is in flight`);
-    }
-    if (drafts.filter(wasDispatched).length >= BREAKDOWN_LIMITS.draftsPerEpic) {
-      throw new DomainError(
-        "run_limit",
-        `${epic.key} has used its ${BREAKDOWN_LIMITS.draftsPerEpic} drafting tasks: write the tickets by hand or submit them over MCP (submit_epic_breakdown)`,
-        [`limit: ${BREAKDOWN_LIMITS.draftsPerEpic}`],
-      );
     }
     const everywhere = await this.inFlightEverywhere();
     const active = everywhere.filter((r) => r.projectId === projectId);
