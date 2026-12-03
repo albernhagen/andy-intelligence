@@ -274,7 +274,10 @@ jobs:
           summary=${summary//@/(at)} # agent text: no @-mentions
           open=$(jq -r '.open_high_or_critical // "unknown"' <<<"$RESULT")
           new=$(jq -r '.new_findings // "unknown"' <<<"$RESULT")
-          body=$(printf '%s\n\n%s\n%s\n\n%s\n\n%s\n' \
+          # The release-note block first (ADR-0121; the release-note check fails without it, AI-506).
+          body=$(printf '%s\n\n%s\n\n%s\n\n%s\n%s\n\n%s\n\n%s\n' \
+            "What changed: Weekly system security review: threat model and risk files refreshed ($new new findings)." \
+            "How it works: The review agent read the required scope; CI checked its coverage (docs/security/review-coverage.md) and opened this PR." \
             "Automated system security review (ADR-0025: Agentic security review)." \
             "- New findings: $new" "- Open high/critical risks: $open" \
             "$summary" \
