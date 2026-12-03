@@ -136,8 +136,6 @@ export const EpicBreakdownDecision = z.discriminatedUnion("decision", [
   }),
 ]);
 export type EpicBreakdownDecision = z.infer<typeof EpicBreakdownDecision>;
-/** What callers pass: `upNext` may be left out (Ideas). */
-export type EpicBreakdownDecisionInput = z.input<typeof EpicBreakdownDecision>;
 
 /** A breakdown waiting for Andy, with what the Needs-you inbox shows about its epic. */
 export const WaitingEpicBreakdown = z.object({

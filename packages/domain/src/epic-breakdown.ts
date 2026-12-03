@@ -6,7 +6,6 @@ import {
   type BreakdownQuestion,
   type EpicBreakdown,
   type EpicBreakdownStore,
-  type EpicBreakdownDecisionInput,
   type EventActor,
   type Milestone,
   type Project,
@@ -240,7 +239,8 @@ export class EpicBreakdownService {
   async decide(
     projectId: string,
     epicRef: string,
-    input: EpicBreakdownDecisionInput,
+    // `upNext` may be left out: Ideas, as before AI-482.
+    input: EpicBreakdownDecision | { decision: "approved"; upNext?: boolean },
     actor: EventActor,
   ): Promise<{ breakdown: EpicBreakdown; tickets: Ticket[] }> {
     requireCan(actor, "decide_plan", projectId);
