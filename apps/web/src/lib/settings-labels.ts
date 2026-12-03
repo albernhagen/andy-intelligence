@@ -145,7 +145,7 @@ export interface RoutingLabel {
 export const TIER_LABELS: Record<TierKey, RoutingLabel> = {
   frontier: {
     name: "Frontier",
-    description: "The most capable model, for work a step or ticket pins here.",
+    description: "The most capable model (Fable by default), for work a step or ticket pins here.",
   },
   strong: {
     name: "Strong",
@@ -157,7 +157,7 @@ export const TIER_LABELS: Record<TierKey, RoutingLabel> = {
   },
   cheap: {
     name: "Cheap",
-    description: "The lowest cost, for steps you move here.",
+    description: "The lowest cost (Haiku by default), for steps you move here.",
   },
 };
 
