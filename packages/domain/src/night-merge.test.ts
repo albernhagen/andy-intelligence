@@ -40,16 +40,16 @@ const REQUIRED = ["check", "adversarial-review", "security-review"];
 
 /** The CodeHost fake plus the morning PR writes, recorded. */
 class NightHost extends InMemoryCodeHost implements MorningPrHost {
-  readonly branches = new Map<string, string>();
+  override readonly branches = new Map<string, string>();
   readonly opened: { head: string; base: string; title: string; body: string }[] = [];
   readonly deleted: string[] = [];
   /** Test seam: an open PR from this head is already there. */
   existing: string | null = null;
 
-  async branchSha(_fullName: string, branch: string) {
+  override async branchSha(_fullName: string, branch: string) {
     return this.branches.get(branch) ?? null;
   }
-  async openEpicPullRequest(
+  override async openEpicPullRequest(
     _fullName: string,
     pr: { head: string; base: string; title: string; body: string },
   ) {
@@ -57,7 +57,7 @@ class NightHost extends InMemoryCodeHost implements MorningPrHost {
     this.opened.push(pr);
     return { number: 900, url: `${REPO.url}/pull/900` };
   }
-  async deleteEpicBranch(_fullName: string, branch: string) {
+  override async deleteEpicBranch(_fullName: string, branch: string) {
     this.deleted.push(branch);
     this.branches.delete(branch);
   }
