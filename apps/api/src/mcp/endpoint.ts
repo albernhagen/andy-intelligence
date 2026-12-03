@@ -89,16 +89,18 @@ const CHAT_TURN_TOOLS: readonly unknown[] = [
   "refine_chat",
 ];
 
-/** Whether a JSON-RPC body (one message or a batch) calls a chat tool with a message. */
+/**
+ * Whether a JSON-RPC body (one message or a batch) calls a chat tool with a message, or answers a
+ * milestone interview's question (which may redraft).
+ */
 export function runsChatTurn(body: unknown): boolean {
   return (Array.isArray(body) ? body : [body]).some((m) => {
     const call = m as { method?: unknown; params?: { name?: unknown; arguments?: unknown } } | null;
     const args = call?.params?.arguments as { message?: unknown } | null | undefined;
-    return (
-      call?.method === "tools/call" &&
-      CHAT_TURN_TOOLS.includes(call.params?.name) &&
-      typeof args?.message === "string"
-    );
+    if (call?.method !== "tools/call") return false;
+    // AI-485: an answer may start the interview's redraft turn, so it gets the deadline too.
+    if (call.params?.name === "milestone_interview_answer") return true;
+    return CHAT_TURN_TOOLS.includes(call.params?.name) && typeof args?.message === "string";
   });
 }
 

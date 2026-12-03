@@ -321,13 +321,36 @@ const INTERVIEW_ROUND: MilestoneInterviewView = {
   draft: {
     runId: "run-milestone-chat-1",
     draftedAt: "2026-11-04T14:55:30.000Z",
+    answers: [],
     proposal: {
       summary:
         "Two epics: write and rehearse a restore per service, then keep the timings visible. Open: which services, and how often drills repeat.",
       spec: "## Goal\n\nEvery service has a timed, rehearsed restore.\n\n## In scope\n\nA runbook and one timed drill per service.\n\n## Out of scope\n\nNew backup tooling (M2: Backups).",
       questions: [
-        "Which services are in scope? (default: the API and its database)",
-        "How often should a drill repeat? (default: every quarter)",
+        {
+          question: "Which services are in scope?",
+          required: true,
+          context:
+            "Each service in scope gets a runbook and a timed drill. More services mean more stories in the first epic.",
+          options: [
+            { label: "The API and its database", consequence: "Two runbooks; the rest later." },
+            { label: "Every service", consequence: "Five runbooks; the milestone takes longer." },
+          ],
+          recommendation: {
+            answer: "The API and its database",
+            reason: "They hold the data; the rest restart from images.",
+          },
+        },
+        {
+          question: "How often should a drill repeat?",
+          required: false,
+          context: "A repeat keeps the timings honest; each drill takes about an hour.",
+          options: [
+            { label: "Every quarter", consequence: "Four drills a year per service." },
+            { label: "Every month", consequence: "Twelve drills a year per service." },
+          ],
+          recommendation: { answer: "Every quarter", reason: "Enough to catch drift." },
+        },
       ],
       epics: [
         {

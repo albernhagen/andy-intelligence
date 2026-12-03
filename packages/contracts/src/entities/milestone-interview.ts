@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { BriefChat, BriefChatStatus } from "./brief-chat";
 import { Id, Timestamp } from "./common";
-import { DraftedTicket } from "./epic-breakdown";
+import { BreakdownQuestion, DraftedTicket } from "./epic-breakdown";
 import { IDEATE_LIMITS } from "./ideate";
 import { MilestoneId } from "./milestone";
 import { siblingDependencyIssues } from "./sibling-dependencies";
@@ -33,9 +33,14 @@ export const MILESTONE_INTERVIEW_LIMITS = {
   summary: 2_000,
   /** The milestone's spec so far, markdown. */
   spec: 8_000,
-  /** Questions Claude may leave open in one round. */
-  questions: 5,
+  /**
+   * Open decisions Claude may ask in one round (AI-485: was 5 plain lines), each required or
+   * optional with options and a recommendation, the epic breakdown's question (AI-481).
+   */
+  questions: 10,
   question: 500,
+  /** One answer Andy gives to one question (AI-485). */
+  answer: 1_000,
   /** Epics one proposal may hold. */
   epics: 6,
   /** Stories under one proposed epic. */
@@ -64,15 +69,70 @@ export const MilestoneInterviewEpic = z
   });
 export type MilestoneInterviewEpic = z.infer<typeof MilestoneInterviewEpic>;
 
-/** `propose_breakdown`'s input: the whole proposal, every round. Early rounds may hold no epics. */
-export const MilestoneInterviewProposal = z.strictObject({
+/**
+ * An open decision Claude asks Andy (AI-485, ADR-0191): the epic breakdown's question (AI-481),
+ * required or optional, with options, their consequences and Claude's pick, which the proposal
+ * already uses. Answering the last required one redrafts with every answer so far.
+ */
+export const MilestoneInterviewQuestion = BreakdownQuestion;
+export type MilestoneInterviewQuestion = BreakdownQuestion;
+
+const LEGACY_DEFAULT = "Keep the default";
+
+/**
+ * A plain question line stored before AI-485, read as an optional question whose answers are
+ * "keep the default" or Andy's own words, so an interview under way at the upgrade keeps it.
+ * Stored as it was (the stored schema allows both), converted where it is read.
+ */
+export function asInterviewQuestion(
+  q: MilestoneInterviewQuestion | string,
+): MilestoneInterviewQuestion {
+  if (typeof q !== "string") return q;
+  return {
+    question: q,
+    required: false,
+    context: "Asked before questions had options: answer in your own words, or keep the default.",
+    options: [
+      { label: LEGACY_DEFAULT, consequence: "The proposal keeps Claude's default." },
+      { label: "Something else", consequence: "Type your answer; Claude redrafts with it." },
+    ],
+    recommendation: { answer: LEGACY_DEFAULT, reason: "The default Claude named in the question." },
+  };
+}
+
+const proposalFields = {
   summary: text(L.summary),
   spec: text(L.spec),
-  /** What Claude still needs from Andy; empty when the proposal is ready to accept. */
-  questions: z.array(text(L.question)).max(L.questions),
   epics: z.array(MilestoneInterviewEpic).max(L.epics),
+};
+
+/**
+ * `propose_breakdown`'s input: the whole proposal, every round. Early rounds may hold no epics.
+ * `questions`: what Claude still needs from Andy (AI-485: each a decision with options, required
+ * or optional); empty when the proposal is ready to accept.
+ */
+export const MilestoneInterviewProposalInput = z.strictObject({
+  ...proposalFields,
+  questions: z.array(MilestoneInterviewQuestion).max(L.questions),
+});
+
+/** The proposal as stored: `MilestoneInterviewProposalInput`, plus plain question lines from before AI-485. */
+export const MilestoneInterviewProposal = z.strictObject({
+  ...proposalFields,
+  questions: z.array(z.union([MilestoneInterviewQuestion, text(L.question)])).max(L.questions),
 });
 export type MilestoneInterviewProposal = z.infer<typeof MilestoneInterviewProposal>;
+
+/** Andy's answer to one of the draft's questions (AI-485), kept until the next turn sends it. */
+export const MilestoneInterviewAnswer = z.object({
+  /** The question line it answers, as the draft asks it. */
+  question: text(L.question),
+  answer: text(L.answer),
+  answeredAt: Timestamp,
+  /** Where he answered: `AnsweredVia` (defined in ./index, which imports this file). */
+  answeredVia: z.enum(["ui", "mcp"]),
+});
+export type MilestoneInterviewAnswer = z.infer<typeof MilestoneInterviewAnswer>;
 
 /** The proposal as stored. */
 export const MilestoneInterviewDraft = z.object({
@@ -80,6 +140,11 @@ export const MilestoneInterviewDraft = z.object({
   /** The chat run that handed it back. */
   runId: z.string().min(1),
   draftedAt: Timestamp,
+  /**
+   * AI-485: Andy's answers to this draft's questions, one per question. The next turn sends them
+   * to Claude; answering the last required one starts that turn. Older drafts: none.
+   */
+  answers: z.array(MilestoneInterviewAnswer).max(L.questions).default([]),
 });
 export type MilestoneInterviewDraft = z.infer<typeof MilestoneInterviewDraft>;
 
@@ -155,6 +220,45 @@ export const MilestoneInterviewTurnResult = z.discriminatedUnion("kind", [
 ]);
 export type MilestoneInterviewTurnResult = z.infer<typeof MilestoneInterviewTurnResult>;
 
+/**
+ * `POST …/milestones/:id/interview/answers` (AI-485): Andy answers one of the draft's questions.
+ * `runId` names the draft he read; a newer draft refuses the answer. MCP may leave it out.
+ */
+export const MilestoneInterviewAnswerRequest = z.strictObject({
+  runId: z.string().min(1).max(200).optional(),
+  /** The question's 0-based place in the draft's `questions`. */
+  question: z
+    .number()
+    .int()
+    .min(0)
+    .max(L.questions - 1),
+  answer: text(L.answer),
+});
+export type MilestoneInterviewAnswerRequest = z.infer<typeof MilestoneInterviewAnswerRequest>;
+
+/**
+ * An answer recorded: the draft with it, and, when it settled the last required question (or the
+ * last one, with none required), the redraft turn it started: done, off or failed. Null: no
+ * redraft due yet.
+ */
+export const MilestoneInterviewAnswerResult = z.object({
+  draft: MilestoneInterviewDraft,
+  redraft: MilestoneInterviewTurnResult.nullable(),
+});
+export type MilestoneInterviewAnswerResult = z.infer<typeof MilestoneInterviewAnswerResult>;
+
+/** A milestone interview whose draft has questions waiting for Andy (AI-485), for Needs-you. */
+export const WaitingMilestoneInterview = z.object({
+  projectId: Id,
+  projectKey: z.string(),
+  milestoneId: MilestoneId,
+  milestoneName: z.string(),
+  /** Questions unanswered, and how many of them are required. */
+  open: z.number().int().min(1),
+  requiredOpen: z.number().int().min(0),
+});
+export type WaitingMilestoneInterview = z.infer<typeof WaitingMilestoneInterview>;
+
 /** One server-sent event of a streamed turn: text as it comes, then the result. */
 export const MilestoneInterviewStreamEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("text"), text: z.string() }),
@@ -184,7 +288,7 @@ export const projectMilestoneInterviewPatch = {
 
 /** The JSON Schema of `propose_breakdown`'s input, for the model (checked again with the Zod schema). */
 export function milestoneInterviewProposalJsonSchema(): Record<string, unknown> {
-  const schema: Record<string, unknown> = z.toJSONSchema(MilestoneInterviewProposal, {
+  const schema: Record<string, unknown> = z.toJSONSchema(MilestoneInterviewProposalInput, {
     io: "input",
   });
   delete schema.$schema;
@@ -199,4 +303,34 @@ export function milestoneInterviewTicketCount(proposal: MilestoneInterviewPropos
 /** Stories a proposal holds in all; at most `epics × stories`, within one breakdown's size each. */
 export function milestoneInterviewStoryCount(proposal: MilestoneInterviewProposal): number {
   return proposal.epics.reduce((n, e) => n + e.stories.length, 0);
+}
+
+/**
+ * The draft's questions with their answers (AI-485), in order: unanswered ones are open. A
+ * question is matched to its answer by its line.
+ */
+export function milestoneInterviewQuestions(
+  draft: Pick<MilestoneInterviewDraft, "proposal" | "answers">,
+) {
+  return draft.proposal.questions.map(asInterviewQuestion).map((q) => ({
+    ...q,
+    answer: draft.answers.find((a) => a.question === q.question) ?? null,
+  }));
+}
+
+/**
+ * Whether answering the question at `index` settles the draft's last open decision, so a redraft
+ * with the answers is due (AI-485; the epic breakdown's rule, AI-481): no required question is
+ * open and either this one was required or none is open at all. Optional answers given first ride
+ * along with the last required one; an all-optional draft waits for all of them.
+ */
+export function milestoneInterviewRedraftDue(
+  draft: Pick<MilestoneInterviewDraft, "proposal" | "answers">,
+  index: number,
+): boolean {
+  const asked = milestoneInterviewQuestions(draft);
+  const self = asked[index];
+  if (!self?.answer) return false;
+  if (asked.some((q) => q.required && !q.answer)) return false;
+  return self.required || asked.every((q) => q.answer);
 }

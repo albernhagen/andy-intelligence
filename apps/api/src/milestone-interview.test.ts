@@ -26,7 +26,17 @@ const story = (title: string, blockedBy: number[] = []) => ({
   touches: [],
   blockedBy,
 });
-const proposal = (title: string, questions: string[] = ["Which day? (default: Monday)"]) => ({
+const question = (q: string, required = true) => ({
+  question: q,
+  required,
+  context: "The email goes out once a week.",
+  options: [
+    { label: "Monday", consequence: "Start of the week." },
+    { label: "Friday", consequence: "End of the week." },
+  ],
+  recommendation: { answer: "Monday", reason: "Plans the week." },
+});
+const proposal = (title: string, questions: unknown[] = [question("Which day?")]) => ({
   summary: "One epic so far.",
   spec: "## Goal\n\nWeekly totals.",
   questions,
@@ -153,7 +163,7 @@ describe("milestone interview", () => {
         kind: "done",
         reply: "Two things to settle.",
         draftProblem: null,
-        draft: { proposal: { questions: ["Which day? (default: Monday)"] } },
+        draft: { proposal: { questions: [{ question: "Which day?", required: true }] } },
       },
     });
     // The context goes as data; nothing is fetchable; the breakdown tool goes with the turn.
@@ -326,6 +336,124 @@ describe("milestone interview", () => {
     expect((await s.call(path, { method: "DELETE" }, "stranger")).status).toBe(403);
     expect(s.model.calls).toHaveLength(1);
     expect((await s.view()).draft).not.toBeNull();
+  });
+
+  describe("questions (AI-485)", () => {
+    async function asked() {
+      const s = await setup();
+      s.model.answer = {
+        chunks: ["Two decisions."],
+        usage,
+        toolInput: proposal("Weekly email", [
+          question("Which day?"),
+          question("Which time?", false),
+        ]),
+      };
+      await events(await s.send("Start the interview."));
+      const runId = (await s.view()).draft.runId as string;
+      const answer = (q: number, a: string, user?: string) =>
+        s.call(
+          `${s.path(s.m1)}/answers`,
+          { method: "POST", body: JSON.stringify({ runId, question: q, answer: a }) },
+          user,
+        );
+      const waiting = async () => json(await s.call("/api/milestone-interviews/waiting"));
+      return { ...s, runId, answer, waiting };
+    }
+
+    it("GivenADraftAsks_WhenAndyAnswersTheOptionalThenTheRequiredOne_ThenOnlyTheLastRedraftsWithBoth", async () => {
+      const s = await asked();
+      expect(await s.waiting()).toEqual([
+        {
+          projectId: "web",
+          projectKey: "WEB",
+          milestoneId: s.m1,
+          milestoneName: "Summaries",
+          open: 2,
+          requiredOpen: 1,
+        },
+      ]);
+      const first = await json(await s.answer(1, "Noon"));
+      expect(first).toMatchObject({ redraft: null, draft: { answers: [{ answer: "Noon" }] } });
+      expect(s.model.calls).toHaveLength(1);
+      expect(await s.waiting()).toMatchObject([{ open: 1, requiredOpen: 1 }]);
+
+      s.model.answer = { chunks: ["Done."], usage, toolInput: proposal("Weekly digest", []) };
+      const last = await json(await s.answer(0, "Friday"));
+      expect(last).toMatchObject({
+        redraft: { kind: "done", reply: "Done." },
+        draft: { answers: [], proposal: { questions: [], epics: [{ title: "Weekly digest" }] } },
+      });
+      const sent = s.model.calls[1]!.messages.at(-1)!.content;
+      expect(sent).toContain("1. Which day?\nAnswer: Friday");
+      expect(sent).toContain("2. Which time?\nAnswer: Noon");
+      expect(sent.endsWith("Redraft with these answers.")).toBe(true);
+      // The conversation shows what was sent; nothing waits on Andy now.
+      expect((await s.view()).chat.messages[2].text).toContain("Answer: Friday");
+      expect(await s.waiting()).toEqual([]);
+    });
+
+    it("GivenAnswersStored_WhenAndySendsANote_ThenTheAnswersGoWithIt", async () => {
+      const s = await asked();
+      await s.answer(1, "Noon");
+      await events(await s.send("Also weekends."));
+      const sent = s.model.calls[1]!.messages.at(-1)!.content;
+      expect(sent).toContain("Answer: Noon");
+      expect(sent).toContain("- Which day? (Monday)");
+      expect(sent.endsWith("Also weekends.")).toBe(true);
+    });
+
+    it("GivenAStaleDraftABadIndexOrAStranger_ThenTheAnswerIsRefused", async () => {
+      const s = await asked();
+      const stale = await s.call(`${s.path(s.m1)}/answers`, {
+        method: "POST",
+        body: JSON.stringify({ runId: "old", question: 0, answer: "x" }),
+      });
+      expect(stale.status).toBe(409);
+      expect((await s.answer(5, "x")).status).toBe(409);
+      expect((await s.answer(0, " ")).status).toBe(400);
+      expect((await s.answer(0, "x", "stranger")).status).toBe(403);
+      expect((await s.call("/api/milestone-interviews/waiting", {}, "stranger")).status).toBe(403);
+      expect((await s.view()).draft.answers).toEqual([]);
+    });
+
+    it("GivenMcp_WhenAndyAnswers_ThenTheSameStepAsTheWeb_AndTheInboxListsIt", async () => {
+      const s = await asked();
+      const call = await mcpCaller(s.app, s.grants, `${PUBLIC_URL}/mcp`);
+      const needs = await call("list_needs_me", {});
+      expect(needs.data.milestoneInterviews).toMatchObject([{ milestoneId: s.m1, open: 2 }]);
+      expect(needs.data.counts.decisions).toBe(1);
+      const args = { project: "web", milestone: s.m1 };
+      const one = await call("milestone_interview_answer", {
+        ...args,
+        question: 2,
+        answer: "Noon",
+      });
+      expect(one.data).toMatchObject({
+        redraft: null,
+        draft: { answers: [{ answeredVia: "mcp" }] },
+      });
+      const two = await call("milestone_interview_answer", {
+        ...args,
+        question: 1,
+        answer: "Friday",
+        draft: "old",
+      });
+      expect(two.isError).toBe(true);
+      const three = await call("milestone_interview_answer", {
+        ...args,
+        question: 1,
+        answer: "Friday",
+      });
+      expect(three.data).toMatchObject({ redraft: { kind: "done" } });
+      const rpc = {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "milestone_interview_answer", arguments: args },
+      };
+      expect(runsChatTurn(rpc)).toBe(true);
+    });
   });
 
   it("GivenAnEmptyOrLongMessageOrAnUnknownField_WhenSent_Then400", async () => {

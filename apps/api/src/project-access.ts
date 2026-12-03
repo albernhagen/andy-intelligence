@@ -37,6 +37,8 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
   "GET /api/project-plans/waiting": "Every project's waiting plan: keep readable projects.",
   "GET /api/epic-breakdowns/waiting":
     "Every project's waiting epic breakdown: keep readable projects.",
+  "GET /api/milestone-interviews/waiting":
+    "Every project's milestone interview with open questions (AI-485): owner only (enforced).",
   "GET /api/projects": "Every project: keep readable projects.",
   "GET /api/roadmap": "Every project's roadmap: readable projects only (canRead, enforced).",
   "GET /api/routing":

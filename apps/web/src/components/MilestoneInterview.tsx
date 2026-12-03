@@ -2,25 +2,32 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   MILESTONE_INTERVIEW_LIMITS,
+  milestoneInterviewQuestions,
+  milestoneInterviewRedraftDue,
   milestoneInterviewStoryCount,
   type MilestoneInterviewAcceptResult,
   type MilestoneInterviewDraft,
   type MilestoneInterviewView,
 } from "@andy/contracts";
 import { QueryError } from "@/components/Status";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Field, Textarea } from "@/components/ui/input";
+import { Field, Input, Textarea } from "@/components/ui/input";
 import {
   useAcceptMilestoneInterview,
+  useAnswerMilestoneInterview,
   useClearMilestoneInterview,
   useMilestoneInterview,
   useSendMilestoneInterview,
+  useWaitingInterviews,
 } from "@/lib/milestone-interview-queries";
 
 /**
  * A milestone's interview with Claude (AI-434, ADR-0181), on the milestone's page: Claude asks
- * about the milestone a round at a time, Andy answers each question in place, and every round
- * shows the spec so far and the epics and stories Claude proposes. The proposal is a draft until
+ * about the milestone a round at a time, and every round shows the spec so far and the epics and
+ * stories Claude proposes. Its questions (AI-485, ADR-0191) are decisions, required or optional,
+ * each with options and Claude's pick, which the proposal already uses: Andy answers them one at a
+ * time, here or from the inbox, and the last required answer redrafts with every answer. The proposal is a draft until
  * Andy accepts it (AI-452, ADR-0182): then its epics and stories are created on the milestone,
  * once, and the interview goes. Replies and the proposal are untrusted model text: plain text,
  * never markdown or links.
@@ -78,14 +85,8 @@ const NOTE = "max-w-2xl rounded-lg border border-border bg-raised p-3 text-sm";
 const PANEL = "max-w-2xl space-y-3 rounded-lg border border-border bg-raised p-3 text-sm";
 const BUTTON = "h-11 sm:h-8";
 
-/** Andy's answers and note as one message: each answered question, numbered, then the note. */
-export function interviewMessage(questions: string[], answers: string[], note: string): string {
-  const answered = questions.flatMap((q, i) => {
-    const a = (answers[i] ?? "").trim();
-    return a ? [`${i + 1}. ${q}\nAnswer: ${a}`] : [];
-  });
-  return [...answered, note.trim()].filter(Boolean).join("\n\n");
-}
+/** What a message with no note says when Andy has answered questions (AI-485). */
+export const REDRAFT_MESSAGE = "Redraft with these answers.";
 
 function Interview({
   projectId,
@@ -99,16 +100,18 @@ function Interview({
   const chat = useSendMilestoneInterview(projectId, milestoneId);
   const clear = useClearMilestoneInterview(projectId, milestoneId);
   const accept = useAcceptMilestoneInterview(projectId, milestoneId);
+  const answer = useAnswerMilestoneInterview(projectId, milestoneId);
   const [note, setNote] = useState("");
-  const [answers, setAnswers] = useState<string[]>([]);
   const messages = view.chat?.messages ?? [];
   const started = messages.length > 0 || chat.streaming !== null;
-  const busy = chat.sending || clear.isPending || accept.isPending;
+  const busy = chat.sending || clear.isPending || accept.isPending || answer.isPending;
   const failed = chat.result && chat.result.kind !== "done" ? chat.result.reason : null;
   const problem = chat.result?.kind === "done" ? chat.result.draftProblem : null;
   const questions = view.draft?.proposal.questions ?? [];
+  const answered = view.draft?.answers.length ?? 0;
+  // Answers already given go with the message on the server; a message of answers alone redrafts.
   const composed = started
-    ? interviewMessage(questions, answers, note)
+    ? note.trim() || (answered > 0 ? REDRAFT_MESSAGE : "")
     : note.trim() || START_MESSAGE;
   const tooLong = composed.length > MILESTONE_INTERVIEW_LIMITS.message;
   const epics = view.draft?.proposal.epics.length ?? 0;
@@ -131,10 +134,7 @@ function Interview({
     if (!composed || tooLong || busy) return;
     const done = await chat.send(composed);
     // A failed turn keeps what Andy typed, so sending again is one click.
-    if (done?.kind === "done") {
-      setNote("");
-      setAnswers([]);
-    }
+    if (done?.kind === "done") setNote("");
   };
 
   return (
@@ -166,33 +166,29 @@ function Interview({
           Claude couldn&apos;t answer: {failed}. Your answers weren&apos;t lost; send them again.
         </p>
       )}
-      {started && questions.length > 0 && (
-        <fieldset className="space-y-2" disabled={chat.sending}>
-          <legend className="font-medium">Claude&apos;s questions</legend>
-          {questions.map((q, i) => (
-            <Field key={`${view.draft?.runId}-${i}`} label={`${i + 1}. ${q}`}>
-              <Textarea
-                name={`answer-${i}`}
-                autoComplete="off"
-                rows={2}
-                className="text-base sm:text-sm"
-                value={answers[i] ?? ""}
-                onChange={(e) => {
-                  const next = [...answers];
-                  next[i] = e.target.value;
-                  setAnswers(next);
-                }}
-              />
-            </Field>
-          ))}
-        </fieldset>
+      {started && view.draft && questions.length > 0 && (
+        <InterviewQuestions
+          draft={view.draft}
+          disabled={busy}
+          pending={answer.isPending ? answer.variables : undefined}
+          onAnswer={(question, text) =>
+            answer.mutate({ runId: view.draft!.runId, question, answer: text })
+          }
+        />
       )}
+      {answer.data?.redraft && answer.data.redraft.kind !== "done" && (
+        <p role="alert" className="rounded-md border border-border p-2">
+          Claude couldn&apos;t redraft: {answer.data.redraft.reason}. Your answers are kept; send
+          them when you&apos;re ready.
+        </p>
+      )}
+      {answer.error ? <QueryError error={answer.error} /> : null}
       <Field
         label={
           !started
             ? "Anything Claude should know first (optional)"
             : questions.length > 0
-              ? "Anything else, or what to change (optional)"
+              ? "Anything else, or what to change (optional; your answers go with it)"
               : "Ask Claude for changes"
         }
       >
@@ -224,7 +220,7 @@ function Interview({
           Accept creates {count(epics, "epic")} on this milestone and {count(stories, "story")}{" "}
           under them, in Ideas. Nothing builds until you move a ticket on.
           {questions.length > 0 &&
-            " Claude still has questions: accepting takes the proposal as it is."}
+            " Unanswered questions keep Claude's recommendation: accepting takes the proposal as it is."}
         </p>
       )}
       <div className="flex flex-wrap gap-2">
@@ -233,8 +229,8 @@ function Interview({
             ? "Claude is answering…"
             : !started
               ? "Start the interview"
-              : questions.length > 0
-                ? "Send answers"
+              : !note.trim() && answered > 0
+                ? "Redraft with my answers"
                 : "Send to Claude"}
         </Button>
         {epics > 0 && (
@@ -448,6 +444,208 @@ function Proposal({ draft }: { draft: MilestoneInterviewDraft }) {
           ))}
         </ol>
       )}
+    </section>
+  );
+}
+
+/**
+ * The draft's questions (AI-485): each with Required or Optional, its context, the options with
+ * what each does (Claude's pick marked), and a box for Andy's own words. Clicking an option or
+ * Answer stores it at once; the last required answer redrafts, which takes a while.
+ */
+function InterviewQuestions({
+  draft,
+  disabled,
+  pending,
+  onAnswer,
+}: {
+  draft: MilestoneInterviewDraft;
+  disabled: boolean;
+  /** The answer being stored now, if any. */
+  pending: { question: number; answer: string } | undefined;
+  onAnswer: (question: number, answer: string) => void;
+}) {
+  const asked = milestoneInterviewQuestions(draft);
+  const requiredOpen = asked.filter((q) => q.required && !q.answer).length;
+  // Whether the answer being stored now settles the last required one: then Claude redrafts.
+  const redrafting =
+    pending !== undefined &&
+    milestoneInterviewRedraftDue(
+      {
+        proposal: draft.proposal,
+        answers: [
+          ...draft.answers,
+          {
+            question: asked[pending.question]?.question ?? "",
+            answer: pending.answer,
+            answeredAt: draft.draftedAt,
+            answeredVia: "ui",
+          },
+        ],
+      },
+      pending.question,
+    );
+  return (
+    <section aria-label="Claude's questions" className="space-y-2">
+      <h4 className="font-medium">Claude&apos;s questions</h4>
+      <p className="text-muted-foreground">
+        {requiredOpen > 0
+          ? `${requiredOpen} required ${requiredOpen === 1 ? "question waits" : "questions wait"} for you. The proposal uses Claude's recommendations; answering the last required one redrafts it with your answers.`
+          : "The proposal uses Claude's recommendation where a question is unanswered."}
+      </p>
+      <ol className="space-y-2">
+        {asked.map((q, i) => (
+          <InterviewQuestion
+            key={`${draft.runId}-${i}`}
+            index={i}
+            question={q}
+            disabled={disabled}
+            onAnswer={(text) => onAnswer(i, text)}
+          />
+        ))}
+      </ol>
+      {pending && (
+        <p role="status" aria-live="polite">
+          {redrafting
+            ? "Claude is redrafting with your answers (10 to 90 seconds)…"
+            : "Saving your answer…"}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function InterviewQuestion({
+  index,
+  question: q,
+  disabled,
+  onAnswer,
+}: {
+  index: number;
+  question: ReturnType<typeof milestoneInterviewQuestions>[number];
+  disabled: boolean;
+  onAnswer: (answer: string) => void;
+}) {
+  const [own, setOwn] = useState("");
+  const id = `interview-question-${index}`;
+  return (
+    <li
+      aria-labelledby={id}
+      className="space-y-2 rounded-md border border-border bg-background p-2"
+    >
+      <p className="flex flex-wrap items-center gap-2">
+        <span id={id} className="min-w-0 flex-1 font-medium wrap-anywhere">
+          {index + 1}. {q.question}
+        </span>
+        <Badge>{q.required ? "Required" : "Optional"}</Badge>
+      </p>
+      <p className="whitespace-pre-wrap wrap-anywhere text-muted-foreground">{q.context}</p>
+      <ul className="space-y-1">
+        {q.options.map((o) => {
+          const picked = q.answer?.answer === o.label;
+          const recommended = q.recommendation.answer === o.label;
+          return (
+            <li key={o.label}>
+              <Button
+                type="button"
+                variant={picked ? "default" : "outline"}
+                size="sm"
+                aria-pressed={picked}
+                className="h-auto min-h-11 w-full flex-col items-start gap-0 whitespace-normal py-1 text-left sm:min-h-8"
+                disabled={disabled}
+                onClick={() => onAnswer(o.label)}
+              >
+                <span className="wrap-anywhere">
+                  {o.label}
+                  {recommended && " (Claude's pick)"}
+                </span>
+                <span className="text-xs font-normal wrap-anywhere opacity-80">
+                  {o.consequence}
+                </span>
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+      {q.recommendation.reason && (
+        <p className="text-xs text-muted-foreground wrap-anywhere">
+          Why Claude picks {q.recommendation.answer}: {q.recommendation.reason}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          aria-label={`Your own answer to question ${index + 1}`}
+          placeholder="Or your own answer"
+          autoComplete="off"
+          maxLength={MILESTONE_INTERVIEW_LIMITS.answer}
+          className="min-w-0 flex-1 text-base sm:text-sm"
+          value={own}
+          disabled={disabled}
+          onChange={(e) => setOwn(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && own.trim()) {
+              e.preventDefault();
+              onAnswer(own.trim());
+            }
+          }}
+        />
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-11 sm:h-8"
+          disabled={disabled || !own.trim()}
+          onClick={() => onAnswer(own.trim())}
+        >
+          Answer
+        </Button>
+      </div>
+      <p className="text-xs text-muted-foreground wrap-anywhere">
+        {q.answer
+          ? `Answered: ${q.answer.answer}`
+          : `Waiting for you; the proposal uses: ${q.recommendation.answer}`}
+      </p>
+    </li>
+  );
+}
+
+/** Milestone interviews whose drafts ask questions (AI-485), for the inbox: each links to its page. */
+export function MilestoneInterviewsWaiting({ projectId }: { projectId?: string }) {
+  const { shown, error, refetch } = useWaitingInterviews(projectId);
+  if (error)
+    return (
+      <QueryError
+        error={error}
+        what="the milestone interviews waiting"
+        onRetry={() => void refetch()}
+      />
+    );
+  if (shown.length === 0) return null;
+  return (
+    <section aria-label="Milestone questions" className="space-y-1">
+      <h3 className="px-2 text-xs font-medium text-muted-foreground">
+        Milestone questions <span className="tabular-nums">{shown.length}</span>
+      </h3>
+      <ul className="space-y-0.5">
+        {shown.map((w) => (
+          <li key={`${w.projectId}-${w.milestoneId}`}>
+            <Link
+              to="/p/$projectId/m/$milestoneId"
+              params={{ projectId: w.projectId, milestoneId: w.milestoneId }}
+              className="flex min-h-11 flex-col justify-center rounded-md px-2 py-1 hover:bg-muted sm:min-h-8"
+            >
+              <span className="min-w-0 truncate text-sm">
+                <span className="font-mono text-xs text-muted-foreground">{w.projectKey}:</span>{" "}
+                {w.milestoneName}
+              </span>
+              <span className="text-xs text-muted-foreground">
+                {w.open} {w.open === 1 ? "question" : "questions"} from Claude
+                {w.requiredOpen > 0 ? `, ${w.requiredOpen} required` : ""}; the draft waits
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
