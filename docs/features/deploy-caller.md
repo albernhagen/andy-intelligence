@@ -4,6 +4,8 @@ A managed project whose `deployKind` is `cloud-run` gets `deploy.yml` and `relea
 
 Repo variables, from `infra/modules/project-env` (`GCP_*` prod, `GCP_DEV_*` dev; dev's presence makes dev the first environment): `PROJECT_ID`, `REGION`, `SERVICE`, `SERVICE_URL` (output `service_url`), `WIF_PROVIDER` (`workload_identity_provider`), `DEPLOYER_SA` (`deployer_email`), `IMAGE_REPO` (`image_repository`). Plus `DEPLOY_SMOKE_CHECKS`: lines `<path> <status>[,<status>…]`, e.g. `/health 200`; optional `DEPLOY_SMOKE_CHECKS_OTHER_HOSTS` for an app whose non-public hosts answer differently. Rollback also checks `/health` for 200.
 
+**Image scan (AI-495):** `deploy.yml` runs `image-scan` (Trivy on the built image) before the deploy job. In a managed repo it only warns until the repo variable `IMAGE_SCAN_ENFORCE` is `true`; set it once the PR `image-scan` check shows no findings (a Dockerfile seeded before AI-495 needs the starter's `apt-get upgrade` and npm/corepack/yarn removal copied in). Break-glass: run Deploy by hand with `skip-image-scan`.
+
 **PR previews:** `preview.yml`, same baseline and variables: [`pr-previews.md`](pr-previews.md).
 
 **How to use:** `npx -y github:albernhagen/andy-intelligence#v1.3.0 files <owner/repo> --deploy-kind cloud-run`, then set the variables ([runbook](../runbooks/project-env.md) "After")

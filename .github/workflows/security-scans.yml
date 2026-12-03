@@ -67,4 +67,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Enforced here; a managed repo turns it on with the IMAGE_SCAN_ENFORCE variable once its
+      # seeded Dockerfile passes (until then findings are warnings, so its merges aren't blocked).
       - uses: ./platform/actions/image-scan
+        with:
+          enforce: ${{ github.repository == 'albernhagen/andy-intelligence' || vars.IMAGE_SCAN_ENFORCE == 'true' }}

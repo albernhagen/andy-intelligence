@@ -8,6 +8,11 @@ on:
       - "infra/**"
       - "**.md"
   workflow_dispatch:
+    inputs:
+      skip-image-scan:
+        description: "Break-glass: deploy even if the image scan finds fixable high/critical vulnerabilities"
+        type: boolean
+        default: false
 
 concurrency:
   group: deploy-prod # shared with release.yml for prod (AI-190: M6.11)
@@ -38,7 +43,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Warn-only on a manual run with skip-image-scan, and in a managed repo until it sets
+      # IMAGE_SCAN_ENFORCE (its seeded Dockerfile may predate the fix; see security-scans.yml).
       - uses: ./platform/actions/image-scan
+        with:
+          enforce: ${{ !inputs.skip-image-scan && (github.repository == 'albernhagen/andy-intelligence' || vars.IMAGE_SCAN_ENFORCE == 'true') }}
 
   deploy:
     needs: image-scan

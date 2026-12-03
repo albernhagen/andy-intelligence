@@ -9,6 +9,12 @@ description: >-
   id-token or secrets, after actions/checkout.
 
 inputs:
+  enforce:
+    description: >-
+      "true" fails the job on a finding; anything else reports it as a warning and passes (managed
+      repos until their Dockerfile passes, and deploy's break-glass input).
+    required: false
+    default: "true"
   ignore-file:
     description: Trivy YAML ignore file (vulnerability ids with statement and expired_at).
     required: false
@@ -54,6 +60,7 @@ runs:
       shell: bash
       env:
         IGNORE_FILE: ${{ inputs.ignore-file }}
+        ENFORCE: ${{ inputs.enforce }}
       # Trivy reads trivy.yaml and .trivyignore from its working directory, so a PR could add
       # either at the root to loosen the scan. Run it from an empty folder with only the ignore
       # file named here (or an empty one).
@@ -61,5 +68,11 @@ runs:
         ignore="$RUNNER_TEMP/image-scan-ignore.yaml"
         if [ -f "$IGNORE_FILE" ]; then cp "$IGNORE_FILE" "$ignore"; else : > "$ignore"; fi
         mkdir -p "$RUNNER_TEMP/image-scan" && cd "$RUNNER_TEMP/image-scan"
+        status=0
         "$RUNNER_TEMP/trivy" image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
-          --no-progress --ignorefile "$ignore" image-scan:local
+          --no-progress --ignorefile "$ignore" image-scan:local || status=$?
+        if [ "$status" -ne 0 ] && [ "$ENFORCE" != "true" ]; then
+          echo "::warning title=image-scan::fixable high/critical findings (or a scan error); warn-only here, see the log"
+          exit 0
+        fi
+        exit "$status"
