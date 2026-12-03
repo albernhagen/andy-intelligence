@@ -40,6 +40,7 @@ const proposal: EpicBreakdownProposal = {
       blockedBy: [0],
     },
   ],
+  questions: [],
 };
 
 async function setup({ approved = true } = {}) {

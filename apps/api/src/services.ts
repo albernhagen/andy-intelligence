@@ -521,6 +521,25 @@ export function createServices(raw: AppDeps): Services {
     deps.routing ?? null,
     tickets,
     (ticket) => verifying.entered(ticket),
+    // AI-481: answering an epic breakdown's last open decision redrafts it with the answers, as
+    // the one who answered; a refusal (drafts used, a cap) leaves the Redraft button.
+    async (question, actor) => {
+      try {
+        if (breakdowns && (await breakdowns.redraftDue(question))) {
+          await runs.requestEpicTask(question.projectId, question.ticketId, actor);
+        }
+      } catch (err) {
+        console.log(
+          JSON.stringify({
+            severity: "WARNING",
+            message: "epic breakdown redraft not started",
+            component: "epic-breakdown",
+            questionId: question.id,
+            reason: err instanceof Error ? err.message : String(err),
+          }),
+        );
+      }
+    },
   );
   // AI-188: a deploy to a project's first environment starts its verify task (ADR-0159).
   const verification =

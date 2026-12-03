@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Id, Size, Timestamp } from "./common";
 import { ProjectPlanStatus } from "./project-plan";
+import { QUESTION_FORMAT_LIMITS, questionLine } from "./question-format";
 import { siblingDependencyIssues } from "./sibling-dependencies";
 
 /** An `EventActor` (defined in ./index, which imports this file); set only by the domain. */
@@ -17,8 +18,6 @@ const Actor = z.string().min(1).max(200);
 export const BREAKDOWN_LIMITS = {
   /** Tickets one proposal may hold (AI-472: was 12); an epic that needs more is split into more epics. */
   tickets: 30,
-  /** Drafting tasks one epic may run in all, whatever their outcome. */
-  draftsPerEpic: 3,
   summary: 4000,
   title: 200,
   body: 2000,
@@ -28,6 +27,10 @@ export const BREAKDOWN_LIMITS = {
   touches: 20,
   touch: 300,
   reason: 2000,
+  /** Open decisions one draft may ask Andy (AI-481); each becomes a question on the epic. */
+  questions: 10,
+  question: 500,
+  options: 5,
 } as const;
 
 const capped = (max: number) => z.string().trim().min(1).max(max);
@@ -60,10 +63,44 @@ export const DraftedTicket = z.strictObject({
 });
 export type DraftedTicket = z.infer<typeof DraftedTicket>;
 
+/**
+ * An open decision the drafter asks Andy (AI-481) instead of choosing silently: a decision with
+ * options, each with its consequence, and the drafter's pick, which the draft already uses. Asked as
+ * a question on the epic (Needs-you). `required`: the tickets can't be right without Andy's answer;
+ * answering the last required one redrafts with every answer so far. An optional one keeps the
+ * recommendation unless he answers it first.
+ */
+export const BreakdownQuestion = z
+  .strictObject({
+    question: questionLine(BREAKDOWN_LIMITS.question),
+    required: z.boolean(),
+    context: capped(QUESTION_FORMAT_LIMITS.context),
+    options: z
+      .array(
+        z.strictObject({
+          label: capped(QUESTION_FORMAT_LIMITS.label),
+          consequence: capped(QUESTION_FORMAT_LIMITS.consequence),
+        }),
+      )
+      .min(2)
+      .max(BREAKDOWN_LIMITS.options),
+    recommendation: z.strictObject({
+      answer: capped(QUESTION_FORMAT_LIMITS.label),
+      reason: capped(QUESTION_FORMAT_LIMITS.reason),
+    }),
+  })
+  .refine((q) => q.options.some((o) => o.label === q.recommendation.answer), {
+    path: ["recommendation", "answer"],
+    message: "the recommended answer must equal one option's label",
+  });
+export type BreakdownQuestion = z.infer<typeof BreakdownQuestion>;
+
 export const EpicBreakdownProposal = z
   .strictObject({
     summary: capped(BREAKDOWN_LIMITS.summary),
     tickets: z.array(DraftedTicket).min(1).max(BREAKDOWN_LIMITS.tickets),
+    /** AI-481: open decisions for Andy; the draft uses each recommendation. Older drafts: none. */
+    questions: z.array(BreakdownQuestion).max(BREAKDOWN_LIMITS.questions).default([]),
   })
   .superRefine((p, ctx) => {
     for (const message of siblingDependencyIssues(p.tickets)) {
@@ -90,6 +127,11 @@ export const EpicBreakdown = z.object({
   reason: z.string().max(BREAKDOWN_LIMITS.reason).nullable(),
   /** The tickets approval created, in proposal order. */
   ticketIds: z.array(Id).max(BREAKDOWN_LIMITS.tickets),
+  /**
+   * AI-481: the questions this draft asked on the epic, in `proposal.questions` order. A redraft
+   * reads their answers; deciding the draft withdraws the open ones. The default keeps older ones.
+   */
+  questionIds: z.array(Id).max(BREAKDOWN_LIMITS.questions).default([]),
   /**
    * While an approval creates tickets: until when it holds the breakdown. Another approval (any
    * instance) is refused until then, so two can't create the same tickets; a crashed one's lease

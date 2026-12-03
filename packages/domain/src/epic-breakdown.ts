@@ -7,6 +7,7 @@ import {
   type EventActor,
   type Milestone,
   type Project,
+  type Question,
   type Run,
   type Ticket,
   type WaitingEpicBreakdown,
@@ -14,6 +15,7 @@ import {
 } from "@andy/contracts";
 import { DomainError } from "./errors";
 import type { MilestoneService } from "./milestone-service";
+import { questionsFlag } from "./needs-you-reason";
 import { requireCan, requireOwnEpicTask } from "./permissions";
 import { linkSiblingBlockers } from "./sibling-links";
 import type { TicketService } from "./tickets";
@@ -25,6 +27,12 @@ import type { TicketService } from "./tickets";
  * it. Approval creates the tickets under the epic in Ideas, in order, then turns their sibling
  * indexes into `blockedBy` keys; nothing builds. A send-back records his note for the next draft.
  * Same lifecycle as a project plan (`project-plan.ts`): one waits at a time, approval resumes.
+ *
+ * Questions (AI-481): a draft may ask Andy its open decisions, each required or optional, as
+ * questions on the epic (Needs-you). The draft uses each recommendation, so it can be approved as
+ * is. Answering the last required one (or, with none required, the last one) redrafts once with
+ * every answer (`redraftDue`); a waiting draft with answers and no open required question may be
+ * redrafted by hand too. Deciding a draft withdraws its open questions.
  */
 
 /** Existing children's titles the prompt lists at most, and the epic body it quotes at most. */
@@ -84,6 +92,7 @@ export class EpicBreakdownService {
       milestone: { name: milestone.name, outcome: milestone.outcome, case: milestone.case ?? null },
       existingChildren: children,
       sentBackNote: breakdown?.status === "rejected" ? breakdown.reason : null,
+      ...(await this.priorAnswers(breakdown)),
     };
     const prompt = [
       "You are the plan-epic step of andy-intelligence, running headless and read-only in a checkout of the project's repository.",
@@ -134,9 +143,10 @@ export class EpicBreakdownService {
       const stored =
         current?.proposedBy === actor
           ? current
-          : await this.storeProposal(epic, checked.data, actor);
+          : await this.storeProposal(epic, checked.data, actor, run.id);
+      const asked = stored.questionIds.length;
       return {
-        summary: `Drafted ${stored.proposal.tickets.length} ticket(s) for Andy to approve or send back (Needs you).\n\n${stored.proposal.summary}`,
+        summary: `Drafted ${stored.proposal.tickets.length} ticket(s) for Andy to approve or send back (Needs you)${asked > 0 ? `, and asked ${asked} question(s) on ${epic.key}` : ""}.\n\n${stored.proposal.summary}`,
       };
     } catch (err) {
       if (err instanceof DomainError)
@@ -149,10 +159,24 @@ export class EpicBreakdownService {
     epic: Ticket,
     proposal: EpicBreakdownProposal,
     actor: EventActor,
+    runId?: string,
   ): Promise<EpicBreakdown> {
     const project = await this.project(epic.projectId);
     const current = await this.store.get(epic.projectId, epic.id);
     await this.checkStartable(project, epic, current);
+    // A redraft replaces the waiting draft: its unanswered questions go (kept in history).
+    if (current) await this.withdrawOpen(current);
+    // Asked before the write: with a run id the ask is idempotent, so a replay can't ask twice.
+    const asked =
+      proposal.questions.length > 0
+        ? await this.tracker.askQuestions(
+            epic.projectId,
+            epic.id,
+            proposal.questions.map(toQuestion),
+            actor,
+            runId,
+          )
+        : [];
     const at = this.now().toISOString();
     const stored = await this.write(
       {
@@ -166,15 +190,18 @@ export class EpicBreakdownService {
         decidedAt: null,
         reason: null,
         ticketIds: [],
+        questionIds: asked.map((q) => q.id),
         approvalLeaseUntil: null,
         updatedAt: at,
       },
       current,
     );
+    await this.refreshFlag(epic);
     log("epic breakdown proposed", {
       projectId: epic.projectId,
       epic: epic.key,
       tickets: proposal.tickets.length,
+      questions: asked.length,
     });
     return stored;
   }
@@ -225,6 +252,7 @@ export class EpicBreakdownService {
         { ...stored, status: "rejected", reason: decision.reason, decidedBy: actor, decidedAt: at },
         stored,
       );
+      await this.settleQuestions(epic, rejected);
       log("epic breakdown sent back", { projectId: epic.projectId, epic: epic.key });
       return { breakdown: rejected, tickets: [] };
     }
@@ -261,6 +289,7 @@ export class EpicBreakdownService {
         { ...current, status: "approved", approvalLeaseUntil: null },
         current,
       );
+      await this.settleQuestions(epic, done);
       log("epic breakdown approved", {
         projectId: epic.projectId,
         epic: epic.key,
@@ -393,10 +422,11 @@ export class EpicBreakdownService {
         `${epic.key}'s milestone ${milestone.name} is not approved: approve it on the roadmap first`,
       );
     }
-    if (breakdown?.status === "proposed" || breakdown?.status === "approving") {
+    const redraft = breakdown?.status === "proposed" && (await this.redraftable(breakdown));
+    if ((breakdown?.status === "proposed" && !redraft) || breakdown?.status === "approving") {
       throw new DomainError(
         "not_acceptable",
-        `${epic.key} already has a breakdown waiting for Andy: approve it or send it back first`,
+        `${epic.key} already has a breakdown waiting for Andy: approve it, send it back, or answer its required questions first`,
       );
     }
     if (breakdown?.status === "approved") {
@@ -406,6 +436,112 @@ export class EpicBreakdownService {
       );
     }
     return milestone;
+  }
+
+  /**
+   * After Andy answers `question` (AI-481): whether it settles the last open decision of the epic's
+   * waiting draft, so a redraft with the answers is due. Due when no required question is open and
+   * either this one was required or none is open at all; so optional answers given first ride
+   * along with the last required one, and an all-optional draft waits for all of them.
+   */
+  async redraftDue(question: Pick<Question, "id" | "projectId" | "ticketId">): Promise<boolean> {
+    const breakdown = await this.store.get(question.projectId, question.ticketId);
+    if (breakdown?.status !== "proposed" || !breakdown.questionIds.includes(question.id)) {
+      return false;
+    }
+    const asked = await this.asked(breakdown);
+    if (asked.some((a) => a.required && a.stored?.status === "open")) return false;
+    const self = asked.find((a) => a.stored?.id === question.id);
+    return Boolean(self?.required) || asked.every((a) => a.stored?.status !== "open");
+  }
+
+  /** A waiting draft may be redrafted once it has an answer and no required question is open. */
+  private async redraftable(breakdown: EpicBreakdown): Promise<boolean> {
+    const asked = await this.asked(breakdown);
+    return (
+      asked.some((a) => a.stored?.status === "answered") &&
+      !asked.some((a) => a.required && a.stored?.status === "open")
+    );
+  }
+
+  /** The draft's questions with their stored state, in proposal order. */
+  private async asked(
+    breakdown: EpicBreakdown,
+  ): Promise<
+    { question: string; recommended: string; required: boolean; stored: Question | null }[]
+  > {
+    return Promise.all(
+      breakdown.questionIds.map(async (id, i) => {
+        const q = breakdown.proposal.questions[i];
+        return {
+          question: q?.question ?? "",
+          recommended: q?.recommendation.answer ?? "",
+          required: q?.required ?? false,
+          stored: await this.tracker.getQuestion(id),
+        };
+      }),
+    );
+  }
+
+  /**
+   * For the next draft's prompt: the last draft's answered questions (settled: fold them in) and
+   * the ones Andy left (the recommendation stands: don't ask again). Empty when there is none.
+   */
+  private async priorAnswers(breakdown: EpicBreakdown | null): Promise<{
+    answers?: { question: string; answer: string }[];
+    unanswered?: { question: string; used: string }[];
+  }> {
+    if (!breakdown || (breakdown.status !== "proposed" && breakdown.status !== "rejected"))
+      return {};
+    const asked = await this.asked(breakdown);
+    if (asked.length === 0) return {};
+    return {
+      answers: asked
+        .filter((a) => a.stored?.status === "answered")
+        .map((a) => ({ question: a.question, answer: a.stored!.answer ?? "" })),
+      unanswered: asked
+        .filter((a) => a.stored?.status !== "answered")
+        .map((a) => ({ question: a.question, used: a.recommended })),
+    };
+  }
+
+  /** Deciding a draft settles its questions: the open ones are withdrawn, Needs-you refreshed. */
+  private async settleQuestions(epic: Ticket, breakdown: EpicBreakdown): Promise<void> {
+    if (breakdown.questionIds.length === 0) return;
+    await this.withdrawOpen(breakdown);
+    await this.refreshFlag(epic);
+  }
+
+  private async withdrawOpen(breakdown: EpicBreakdown): Promise<void> {
+    for (const id of breakdown.questionIds) {
+      const q = await this.tracker.getQuestion(id);
+      if (q?.status !== "open") continue;
+      try {
+        await this.tracker.withdrawQuestion(id, "system");
+      } catch (err) {
+        if (!(err instanceof WorkTrackerError && err.code === "conflict")) throw err;
+      }
+    }
+  }
+
+  /**
+   * The epic is flagged while any question on it is open (ADR-0189: the questions are the ask);
+   * with none, a flag that only stood for questions is cleared and any other flag is kept.
+   */
+  private async refreshFlag(epic: Ticket): Promise<void> {
+    const open = (await this.tracker.listQuestions({ ticketId: epic.id, status: "open" })).length;
+    const fresh = (await this.tracker.getTicket(epic.projectId, epic.id)) ?? epic;
+    const questionsOnly =
+      fresh.needsAttention &&
+      fresh.needsYouReason?.kind === "system" &&
+      fresh.needsYouReason.cause === "questions";
+    if (open === 0 && !questionsOnly) return;
+    await this.tracker.updateTicket(
+      epic.projectId,
+      epic.id,
+      { fields: questionsFlag(open > 0, this.now()) },
+      "system",
+    );
   }
 
   /** Writes against what was read; the stamp always moves forward, even within a millisecond. */
@@ -430,6 +566,17 @@ export class EpicBreakdownService {
     return project;
   }
 }
+
+/** A drafted question as asked on the epic: required ones are urgent (AI-481). */
+const toQuestion = (q: EpicBreakdownProposal["questions"][number]) => ({
+  text: q.question,
+  options: q.options.map((o) => o.label),
+  suggestedAnswer: q.recommendation.answer,
+  urgency: q.required ? ("high" as const) : ("low" as const),
+  context: q.context,
+  choices: q.options,
+  recommendation: q.recommendation,
+});
 
 function log(message: string, fields: Record<string, unknown>) {
   console.log(

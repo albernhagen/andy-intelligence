@@ -54,6 +54,7 @@ const breakdown: EpicBreakdown = {
         blockedBy: [],
       },
     ],
+    questions: [],
   },
   proposedBy: "agent",
   proposedAt: AT,
@@ -61,6 +62,7 @@ const breakdown: EpicBreakdown = {
   decidedAt: null,
   reason: null,
   ticketIds: [],
+  questionIds: [],
   approvalLeaseUntil: null,
   updatedAt: AT,
 };
