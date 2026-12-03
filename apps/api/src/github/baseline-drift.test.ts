@@ -1,6 +1,8 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { InMemoryCodeHost, InMemoryWorkTracker, type Project } from "@andy/contracts";
 import { beforeEach, describe, expect, it } from "vitest";
+import { renderFiles, type Manifest } from "../../../../platform/baseline/files.mjs";
+import { pathsToRead } from "../../../../platform/baseline/plan.mjs";
 import { BaselineDriftService, parseRecord } from "./baseline-drift";
 import { BASELINE_SOURCE } from "./registration";
 
@@ -214,5 +216,30 @@ describe("parseRecord", () => {
       updated: "2026-12-01",
       deployKind: "none",
     });
+  });
+});
+
+describe("read caps", () => {
+  it("GivenTheManifestInThisCheckout_WhenCounted_ThenItFitsTheSourceReadCap", async () => {
+    const { MAX_SOURCE_READS, MAX_TARGET_READS } = await import("./registration");
+    const configs = readdirSync(new URL("platform/baseline/github/", ROOT)).filter((f) =>
+      f.endsWith(".json"),
+    ).length;
+    // A manifest that outgrows a cap breaks every baseline PR: raise the cap in that PR.
+    expect(sourceFiles().size + configs + 1).toBeLessThanOrEqual(MAX_SOURCE_READS);
+    const files = sourceFiles();
+    const manifest = JSON.parse(files.get("platform/baseline/manifest.json") ?? "{}") as Manifest;
+    for (const deployKind of ["none", "cloud-run"] as const) {
+      for (const environments of ["prod-only", "dev-and-prod"] as const) {
+        const rendered = renderFiles(manifest, (from) => files.get(from) ?? "", {
+          sha: SOURCE_TIP,
+          ref: "main",
+          deployKind,
+          environments,
+        });
+        const reads = new Set(pathsToRead(rendered)).size;
+        expect(reads, `${deployKind}/${environments}`).toBeLessThanOrEqual(MAX_TARGET_READS);
+      }
+    }
   });
 });

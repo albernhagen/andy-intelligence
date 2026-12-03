@@ -275,8 +275,14 @@ export class BaselineDriftService {
     return { repo, url: pr.url, number: pr.number, files: files.map((f) => f.path), left };
   }
 
+  /** The code host; callers check it is connected first. */
+  private host(): CodeHost {
+    if (!this.codeHost) throw new DomainError("code_host_unavailable", "GitHub isn't connected");
+    return this.codeHost;
+  }
+
   private async sourceSha(): Promise<string> {
-    const sha = await this.codeHost!.branchSha(BASELINE_SOURCE, BASELINE_REF);
+    const sha = await this.host().branchSha(BASELINE_SOURCE, BASELINE_REF);
     if (!sha)
       throw new DomainError(
         "code_host_unavailable",
@@ -321,7 +327,10 @@ export class BaselineDriftService {
     }
     this.repos.delete(cacheKey);
     this.repos.set(cacheKey, entry);
-    if (this.repos.size > REPO_CACHE_MAX) this.repos.delete(this.repos.keys().next().value!);
+    if (this.repos.size > REPO_CACHE_MAX) {
+      const oldest = this.repos.keys().next().value;
+      if (oldest !== undefined) this.repos.delete(oldest);
+    }
     return entry;
   }
 
@@ -333,7 +342,7 @@ export class BaselineDriftService {
     now: number,
     hit: RepoRead | undefined,
   ): Promise<RepoRead> {
-    const host = this.codeHost!;
+    const host = this.host();
     const target = await host.getRepo(repo);
     if (!target) throw new Error(`the App isn't installed on ${repo}`);
     const tip = await host.branchSha(target.fullName, target.defaultBranch);
@@ -380,7 +389,7 @@ export class BaselineDriftService {
     const hit = this.rendered.get(key);
     if (hit) return hit;
     const read = async (path: string) => {
-      const text = await this.codeHost!.readFile(BASELINE_SOURCE, path, sha);
+      const text = await this.host().readFile(BASELINE_SOURCE, path, sha);
       if (text === null) throw new Error(`${BASELINE_SOURCE}@${sha.slice(0, 7)} has no ${path}`);
       return text;
     };
@@ -395,16 +404,24 @@ export class BaselineDriftService {
     if (froms.length + 1 > MAX_SOURCE_READS)
       throw new Error(`the baseline names more than ${MAX_SOURCE_READS} source files`);
     const texts = await Promise.all(froms.map(read));
-    const byFrom = new Map(froms.map((f, i) => [f, texts[i]!]));
-    const rendered = renderFiles(manifest, (from) => byFrom.get(from)!, {
+    const byFrom = new Map(froms.map((f, i) => [f, texts[i]]));
+    // Every source read either answered or threw above; a missing one is a bug, never an empty file.
+    const text = (from: string): string => {
+      const t = byFrom.get(from);
+      if (t === undefined) throw new Error(`no source text for ${from}`);
+      return t;
+    };
+    const rendered = renderFiles(manifest, text, {
       sha,
       ref: BASELINE_REF,
       deployKind: project.deployKind,
       environments: project.environments,
     });
     this.rendered.set(key, rendered);
-    if (this.rendered.size > RENDER_CACHE_MAX)
-      this.rendered.delete(this.rendered.keys().next().value!);
+    if (this.rendered.size > RENDER_CACHE_MAX) {
+      const oldest = this.rendered.keys().next().value;
+      if (oldest !== undefined) this.rendered.delete(oldest);
+    }
     return rendered;
   }
 }

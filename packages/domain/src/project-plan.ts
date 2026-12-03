@@ -396,9 +396,11 @@ export class ProjectPlanService {
 
   /** Every project whose plan waits for Andy, for the Needs-you inbox. */
   async waiting(): Promise<WaitingPlan[]> {
-    return (await this.tracker.listProjects())
-      .filter((p) => p.projectPlan?.status === "proposed" || p.projectPlan?.status === "approving")
-      .map((p) => ({ projectId: p.id, key: p.key, name: p.name, plan: p.projectPlan! }));
+    return (await this.tracker.listProjects()).flatMap((p) =>
+      p.projectPlan?.status === "proposed" || p.projectPlan?.status === "approving"
+        ? [{ projectId: p.id, key: p.key, name: p.name, plan: p.projectPlan }]
+        : [],
+    );
   }
 
   private async project(projectId: string): Promise<Project> {
