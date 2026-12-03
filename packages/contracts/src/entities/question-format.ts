@@ -103,8 +103,13 @@ export const DraftAnswer = z.object({
 });
 export type DraftAnswer = z.infer<typeof DraftAnswer>;
 
-/** `POST …/questions/answer`: answer one question of a waiting draft, by its 0-based index. */
+/**
+ * `POST …/answers`: answer one question of a waiting draft, by its 0-based index. `draftedAt` is
+ * the draft's stamp as the client read it (a plan's `proposedAt`): a redraft changes it, so a
+ * stale click can't answer the new draft's question at the same index.
+ */
 export const DraftAnswerRequest = z.strictObject({
+  draftedAt: z.iso.datetime({ offset: true }),
   question: z
     .number()
     .int()

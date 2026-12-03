@@ -196,13 +196,38 @@ export class ProjectPlanService {
     actor: EventActor,
   ): Promise<{ plan: ProjectPlan; redraftDue: boolean }> {
     requireCan(actor, "decide_plan", projectId);
-    const { question, answer } = DraftAnswerRequest.parse(input);
+    const parsed = DraftAnswerRequest.parse(input);
+    // An answer and a decision on the same plan never interleave in this instance, so an answer
+    // can't write a stale `proposed` plan over an approval (across instances: check then write,
+    // as for chat turns).
+    if (this.deciding.has(projectId)) {
+      throw new DomainError("plan_not_decidable", `a decision on ${projectId}'s plan is running`);
+    }
+    this.deciding.add(projectId);
+    try {
+      return await this.answerOnce(projectId, parsed, actor);
+    } finally {
+      this.deciding.delete(projectId);
+    }
+  }
+
+  private async answerOnce(
+    projectId: string,
+    { draftedAt, question, answer }: DraftAnswerRequest,
+    actor: EventActor,
+  ): Promise<{ plan: ProjectPlan; redraftDue: boolean }> {
     const project = await this.project(projectId);
     const plan = project.projectPlan;
     if (plan?.status !== "proposed") {
       throw new DomainError(
         "plan_not_decidable",
         `project ${project.key} has no plan waiting for answers`,
+      );
+    }
+    if (plan.proposedAt !== draftedAt) {
+      throw new DomainError(
+        "not_acceptable",
+        "the plan was redrafted since you read it: read it again and answer its questions",
       );
     }
     if (question >= plan.proposal.questions.length) {

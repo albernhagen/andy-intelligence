@@ -221,7 +221,7 @@ export function PlanQuestions({ projectId, plan }: { projectId: string; plan: Pl
       error={answer.error ?? redraft.error}
       onAnswer={(question, text) => {
         redraft.reset();
-        answer.mutate({ question, answer: text });
+        answer.mutate({ draftedAt: plan.proposedAt, question, answer: text });
       }}
       onRedraft={() => {
         answer.reset();

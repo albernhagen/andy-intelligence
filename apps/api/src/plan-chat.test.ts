@@ -197,10 +197,14 @@ describe("plan chat", () => {
       },
     };
     await events(await s.send());
-    const answer = (question: number, text: string) =>
+    const answer = async (question: number, text: string) =>
       s.call("/api/projects/web/plan/answers", {
         method: "POST",
-        body: JSON.stringify({ question, answer: text }),
+        body: JSON.stringify({
+          draftedAt: (await s.view()).plan.proposedAt,
+          question,
+          answer: text,
+        }),
       });
     // An optional answer first: nothing redrafts; "Redraft with answers" waits on the required one.
     const optional = await json(await answer(1, "Yes"));

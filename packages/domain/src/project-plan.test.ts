@@ -158,13 +158,29 @@ describe("ProjectPlanService", () => {
     it("GivenAPlanWithQuestions_WhenAnswered_ThenTheRedraftIsDueOnlyAtTheLastRequired", async () => {
       const { tracker, project, plans } = await setup();
       await plans.propose(project.id, asking, OWNER);
-      const optional = await plans.answer(project.id, { question: 1, answer: "Yes" }, OWNER);
+      const optional = await plans.answer(
+        project.id,
+        { draftedAt: T0.toISOString(), question: 1, answer: "Yes" },
+        OWNER,
+      );
       expect(optional.redraftDue).toBe(false);
-      const first = await plans.answer(project.id, { question: 0, answer: "Now" }, OWNER);
+      const first = await plans.answer(
+        project.id,
+        { draftedAt: T0.toISOString(), question: 0, answer: "Now" },
+        OWNER,
+      );
       expect(first.redraftDue).toBe(false);
       // Answering again replaces the answer.
-      await plans.answer(project.id, { question: 0, answer: "Later" }, OWNER);
-      const last = await plans.answer(project.id, { question: 2, answer: "Now" }, OWNER);
+      await plans.answer(
+        project.id,
+        { draftedAt: T0.toISOString(), question: 0, answer: "Later" },
+        OWNER,
+      );
+      const last = await plans.answer(
+        project.id,
+        { draftedAt: T0.toISOString(), question: 2, answer: "Now" },
+        OWNER,
+      );
       expect(last.redraftDue).toBe(true);
       const stored = (await tracker.getProject(project.id))?.projectPlan;
       expect(stored?.answers.map((a) => [a.question, a.answer])).toEqual([
@@ -178,25 +194,87 @@ describe("ProjectPlanService", () => {
     it("GivenNoSuchQuestionOrNoWaitingPlan_WhenAnswered_ThenRefused", async () => {
       const { project, plans } = await setup();
       await expect(
-        plans.answer(project.id, { question: 0, answer: "Now" }, OWNER),
+        plans.answer(
+          project.id,
+          { draftedAt: T0.toISOString(), question: 0, answer: "Now" },
+          OWNER,
+        ),
       ).rejects.toMatchObject({ code: "plan_not_decidable" });
       await plans.propose(project.id, asking, OWNER);
       await expect(
-        plans.answer(project.id, { question: 5, answer: "Now" }, OWNER),
+        plans.answer(
+          project.id,
+          { draftedAt: T0.toISOString(), question: 5, answer: "Now" },
+          OWNER,
+        ),
       ).rejects.toMatchObject({ code: "not_acceptable" });
       await expect(
-        plans.answer(project.id, { question: 0, answer: "Now" }, "agent:run-1"),
+        plans.answer(
+          project.id,
+          { draftedAt: T0.toISOString(), question: 0, answer: "Now" },
+          "agent:run-1",
+        ),
       ).rejects.toMatchObject({ code: "forbidden" });
+    });
+
+    it("GivenAStaleRead_WhenAnsweredAfterARedraft_ThenRefusedAndNothingStored", async () => {
+      const { tracker, project } = await setup();
+      let now = T0;
+      const plans = new ProjectPlanService(
+        tracker,
+        new TicketService(tracker, null, null, () => now),
+        () => now,
+      );
+      await plans.propose(project.id, asking, OWNER);
+      await plans.answer(
+        project.id,
+        { draftedAt: T0.toISOString(), question: 0, answer: "Now" },
+        OWNER,
+      );
+      await plans.answer(
+        project.id,
+        { draftedAt: T0.toISOString(), question: 2, answer: "Now" },
+        OWNER,
+      );
+      now = new Date(T0.getTime() + 60_000);
+      const redrafted = await plans.propose(
+        project.id,
+        { ...asking, questions: [question("Teams later?", true)] },
+        OWNER,
+      );
+      // A tab still showing the first draft answers its question 0: refused, not stored on Teams.
+      await expect(
+        plans.answer(
+          project.id,
+          { draftedAt: T0.toISOString(), question: 0, answer: "Now" },
+          OWNER,
+        ),
+      ).rejects.toMatchObject({ code: "not_acceptable", message: /redrafted since/ });
+      expect((await tracker.getProject(project.id))?.projectPlan?.answers).toEqual([]);
+      const fresh = await plans.answer(
+        project.id,
+        { draftedAt: redrafted.proposedAt, question: 0, answer: "Later" },
+        OWNER,
+      );
+      expect(fresh.redraftDue).toBe(true);
     });
 
     it("GivenAWaitingPlan_WhenARedraftIsSubmitted_ThenRefusedUntilEveryRequiredIsAnswered", async () => {
       const { project, plans } = await setup();
       await plans.propose(project.id, asking, OWNER);
-      await plans.answer(project.id, { question: 0, answer: "Now" }, OWNER);
+      await plans.answer(
+        project.id,
+        { draftedAt: T0.toISOString(), question: 0, answer: "Now" },
+        OWNER,
+      );
       await expect(plans.propose(project.id, proposal, OWNER)).rejects.toMatchObject({
         code: "not_acceptable",
       });
-      await plans.answer(project.id, { question: 2, answer: "Now" }, OWNER);
+      await plans.answer(
+        project.id,
+        { draftedAt: T0.toISOString(), question: 2, answer: "Now" },
+        OWNER,
+      );
       const redrafted = await plans.propose(project.id, proposal, OWNER);
       expect(redrafted).toMatchObject({ status: "proposed", answers: [] });
     });
@@ -207,12 +285,24 @@ describe("ProjectPlanService", () => {
       const tickets = new TicketService(tracker, null, null, () => now);
       const plans = new ProjectPlanService(tracker, tickets, () => now);
       await plans.recordChatTurn(project.id, null, chat("r1"), asking, OWNER);
-      await plans.answer(project.id, { question: 0, answer: "Now" }, OWNER);
-      await plans.answer(project.id, { question: 2, answer: "Now" }, OWNER);
+      await plans.answer(
+        project.id,
+        { draftedAt: T0.toISOString(), question: 0, answer: "Now" },
+        OWNER,
+      );
+      await plans.answer(
+        project.id,
+        { draftedAt: T0.toISOString(), question: 2, answer: "Now" },
+        OWNER,
+      );
       const since = new Date(T0.getTime() + 1000).toISOString();
       now = new Date(T0.getTime() + 2000);
       // Answered after the redraft turn started: its prompt missed it.
-      await plans.answer(project.id, { question: 1, answer: "Yes" }, OWNER);
+      await plans.answer(
+        project.id,
+        { draftedAt: T0.toISOString(), question: 1, answer: "Yes" },
+        OWNER,
+      );
       const fresh = { ...proposal, questions: [question("Teams later?", false)] };
       const out = await plans.recordChatTurn(project.id, "r1", chat("r2"), fresh, OWNER, since);
       expect(out.plan?.proposal.questions.map((q) => q.question)).toEqual([
@@ -227,7 +317,11 @@ describe("ProjectPlanService", () => {
     it("GivenAnsweredAndLeftQuestions_ThenThePromptDataSplitsThem", async () => {
       const { project, plans } = await setup();
       await plans.propose(project.id, asking, OWNER);
-      const { plan } = await plans.answer(project.id, { question: 0, answer: "Now" }, OWNER);
+      const { plan } = await plans.answer(
+        project.id,
+        { draftedAt: T0.toISOString(), question: 0, answer: "Now" },
+        OWNER,
+      );
       expect(planPriorAnswers(plan)).toEqual({
         answers: [{ question: "Is billing in v1?", answer: "Now" }],
         unanswered: [

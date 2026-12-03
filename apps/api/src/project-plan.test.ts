@@ -160,8 +160,10 @@ describe("project plans", () => {
     );
     const needs = await s.call("list_needs_me");
     expect(needs.data.projectPlans[0].plan.proposal.questions).toHaveLength(1);
+    const waiting = (await s.call("list_needs_me")).data.projectPlans[0].plan;
     const answered = await s.call("answer_plan_question", {
       project: "TRL",
+      draftedAt: waiting.proposedAt,
       question: 0,
       answer: "Now",
     });
@@ -173,9 +175,17 @@ describe("project plans", () => {
     // The same over REST: the plan stays waiting, redraftable by hand.
     const again = await s.call("redraft_project_plan", { project: "trl" });
     expect(again.data).toMatchObject({ kind: "failed" });
-    const missing = await s.rest("/api/projects/trl/plan/answers", { question: 3, answer: "x" });
+    const missing = await s.rest("/api/projects/trl/plan/answers", {
+      draftedAt: waiting.proposedAt,
+      question: 3,
+      answer: "x",
+    });
     expect(missing.status).toBe(409);
-    const bad = await s.rest("/api/projects/trl/plan/answers", { question: 0, answer: "" });
+    const bad = await s.rest("/api/projects/trl/plan/answers", {
+      draftedAt: waiting.proposedAt,
+      question: 0,
+      answer: "",
+    });
     expect(bad.status).toBe(400);
   });
 

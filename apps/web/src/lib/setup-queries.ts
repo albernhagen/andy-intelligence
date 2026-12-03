@@ -228,7 +228,7 @@ export function useAnswerPlanQuestion(projectId: string) {
   const api = useApi();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (body: { question: number; answer: string }) =>
+    mutationFn: async (body: { draftedAt: string; question: number; answer: string }) =>
       unwrap(
         await api.POST("/api/projects/{projectId}/plan/answers", {
           params: { path: { projectId } },

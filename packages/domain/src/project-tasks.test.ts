@@ -313,6 +313,61 @@ describe("project-level agent tasks (AI-134)", () => {
     });
   });
 
+  describe("plan questions (AI-486)", () => {
+    it("GivenARedraftTask_WhenAnAnswerArrivesMidRun_ThenItsResultReplacesThePlanAndCarriesTheAnswer", async () => {
+      let now = NOW;
+      const clock = () => now;
+      const tickets = new TicketService(tracker, null, null, clock);
+      const plans2 = new ProjectPlanService(tracker, tickets, clock);
+      const service2 = new RunService(
+        tracker,
+        new InMemoryRunStore(clock),
+        new WorkflowExecutor(host),
+        clock,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        new ProjectTaskResults(plans2, ideate),
+      );
+      const q = (text: string, required: boolean) => ({
+        question: text,
+        required,
+        context: "The brief doesn't say.",
+        options: [
+          { label: "Now", consequence: "In M1." },
+          { label: "Later", consequence: "Last." },
+        ],
+        recommendation: { answer: "Later", reason: "Smaller." },
+      });
+      const first = await plans2.propose(
+        project.id,
+        { ...proposal, questions: [q("Billing in v1?", true), q("Phone first?", false)] },
+        OWNER,
+      );
+      const at = first.proposedAt;
+      await plans2.answer(project.id, { draftedAt: at, question: 0, answer: "Now" }, OWNER);
+      now = new Date(NOW.getTime() + 1_000);
+      const run = await service2.requestProjectTask(project.id, "plan-project", {}, OWNER);
+      const caller = run.executor!;
+      expect((await service2.context(run.id, caller)).prompt).toContain("Billing in v1?");
+      // Answered while the task runs: its prompt missed this one.
+      now = new Date(NOW.getTime() + 2_000);
+      await plans2.answer(project.id, { draftedAt: at, question: 1, answer: "Yes" }, OWNER);
+      now = new Date(NOW.getTime() + 3_000);
+      const outcome = await service2.report(run.id, caller, report(proposal));
+      expect(outcome).toBeDefined();
+      const stored = (await tracker.getProject(project.id))!.projectPlan!;
+      expect(stored).toMatchObject({ status: "proposed", proposedBy: `agent:${run.id}` });
+      expect(stored.proposal.questions.map((x) => x.question)).toEqual(["Phone first?"]);
+      expect(stored.answers).toMatchObject([{ question: 0, answer: "Yes" }]);
+    });
+  });
+
   describe("projectTaskPrompt", () => {
     it("GivenARejectedPlan_WhenPlanningAgain_ThenTheReasonIsInTheUntrustedBlock", async () => {
       await plans.propose(project.id, proposal, OWNER);
@@ -349,7 +404,11 @@ describe("project-level agent tasks (AI-134)", () => {
       await plans.propose(project.id, asking, OWNER);
       const waiting = (await tracker.getProject(project.id))!;
       expect(() => checkProjectTaskStartable(waiting, "plan-project")).toThrow(/required/);
-      await plans.answer(project.id, { question: 0, answer: "Now" }, OWNER);
+      await plans.answer(
+        project.id,
+        { draftedAt: NOW.toISOString(), question: 0, answer: "Now" },
+        OWNER,
+      );
       const answered = (await tracker.getProject(project.id))!;
       expect(() => checkProjectTaskStartable(answered, "plan-project")).not.toThrow();
       const prompt = projectTaskPrompt("plan-project", answered, REPO.fullName, null);
