@@ -1,6 +1,6 @@
 # Threat model: Project settings
 
-Per-project settings Andy changes. Environments (AI-160), deploy kind (AI-387), merge mode (AI-214); questions per day: MCP `set_daily_question_cap` (AI-292), rules and log as `PATCH`; others: [ui-and-mcp.md](ui-and-mcp.md).
+Per-project settings Andy changes. Environments (AI-160), deploy kind (AI-387), merge mode (AI-214); questions per day: MCP `set_daily_question_cap` (AI-292); milestones in order: MCP `set_milestones_in_order` (AI-482, ADR-0194: only narrows what dispatch starts); rules and log as `PATCH`; others: [ui-and-mcp.md](ui-and-mcp.md).
 
 ## Entry points
 

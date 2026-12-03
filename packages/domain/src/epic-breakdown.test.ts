@@ -1,5 +1,6 @@
 import {
   BREAKDOWN_LIMITS,
+  compareRanks,
   InMemoryCodeHost,
   InMemoryEpicBreakdownStore,
   InMemoryMilestoneStore,
@@ -296,6 +297,47 @@ describe("epic breakdowns (AI-383)", () => {
       expect(listed[1]!.touches).toEqual(["apps/web/**"]);
       expect(await runs.listActive(project.id)).toEqual([]);
       expect(await breakdowns.waiting()).toEqual([]);
+    });
+
+    it("GivenAProposal_WhenApprovedToUpNext_ThenTheTicketsAreInUpNextInDraftOrder", async () => {
+      await breakdowns.propose(project.id, epic.key, proposal, OWNER);
+
+      const { breakdown } = await breakdowns.decide(
+        project.id,
+        epic.key,
+        { decision: "approved", upNext: true },
+        OWNER,
+      );
+
+      expect(breakdown).toMatchObject({ status: "approved", toUpNext: true });
+      const byId = new Map((await children()).map((t) => [t.id, t]));
+      const made = breakdown.ticketIds.map((id) => byId.get(id)!);
+      expect(made.map((t) => [t.title, t.stage])).toEqual([
+        ["List runs", "backlog"],
+        ["Log a run", "backlog"],
+      ]);
+      const [first, second] = made.map((t) => t.upNextRank);
+      expect(first).not.toBeNull();
+      expect(second).not.toBeNull();
+      expect(compareRanks(first!, second!)).toBeLessThan(0);
+    });
+
+    it("GivenAnUpNextApprovalThatFailedWhileMoving_WhenApprovedAgain_ThenEveryTicketEndsInUpNext", async () => {
+      await breakdowns.propose(project.id, epic.key, proposal, OWNER);
+      const move = vi.spyOn(tickets, "setUpNext");
+      move.mockImplementationOnce((...args) =>
+        TicketService.prototype.setUpNext.apply(tickets, args),
+      );
+      move.mockRejectedValueOnce(new Error("store down"));
+
+      await expect(
+        breakdowns.decide(project.id, epic.key, { decision: "approved", upNext: true }, OWNER),
+      ).rejects.toThrow("store down");
+      expect((await breakdowns.get(project.id, epic.key)).breakdown?.status).toBe("approving");
+
+      move.mockRestore();
+      await breakdowns.decide(project.id, epic.key, { decision: "approved" }, OWNER);
+      expect((await children()).every((t) => t.upNextRank !== null)).toBe(true);
     });
 
     it("GivenAnApprovalThatFailedHalfway_WhenApprovedAgain_ThenItResumesWithoutDuplicates", async () => {

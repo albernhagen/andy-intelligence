@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -16,6 +16,7 @@ import { QueryError } from "@/components/Status";
 import { TypeMarker } from "@/components/TicketMarkers";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { unwrap, useApi } from "@/lib/api";
 import { useLivePoll } from "@/lib/live";
 import { useMilestones, useRuns, useTicketQuestions } from "@/lib/queries";
@@ -348,8 +349,12 @@ function WaitingBreakdown({ path, breakdown }: { path: TicketPath; breakdown: Ep
   const queryClient = useQueryClient();
   const { tickets } = breakdown.proposal;
   const approving = breakdown.status === "approving";
+  // AI-482: approve into Up next, so auto-refine starts on the tickets in draft order.
+  const [upNext, setUpNext] = useState(breakdown.toUpNext);
   const decide = useMutation({
-    mutationFn: async (body: { decision: "approved" } | { decision: "rejected"; reason: string }) =>
+    mutationFn: async (
+      body: { decision: "approved"; upNext: boolean } | { decision: "rejected"; reason: string },
+    ) =>
       unwrap(
         await api.POST("/api/projects/{projectId}/tickets/{ticketId}/breakdown/decision", {
           params: { path },
@@ -399,12 +404,19 @@ function WaitingBreakdown({ path, breakdown }: { path: TicketPath; breakdown: Ep
           </li>
         ))}
       </ol>
+      <Checkbox
+        label="Send to Up next"
+        description="Auto-refine starts on them in this order. Off: they land in Ideas."
+        checked={upNext}
+        disabled={decide.isPending || approving}
+        onCheckedChange={(on) => setUpNext(on === true)}
+      />
       <div className="flex flex-wrap items-center gap-2">
         <Button
           size="sm"
           className="h-11 sm:h-8"
           disabled={decide.isPending}
-          onClick={() => decide.mutate({ decision: "approved" })}
+          onClick={() => decide.mutate({ decision: "approved", upNext })}
         >
           {approving
             ? `Finish approval: ${breakdown.ticketIds.length} of ${tickets.length} tickets created`

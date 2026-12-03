@@ -182,6 +182,7 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
           <AutoRefineSwitch project={project} />
           <BuildsSwitch project={project} />
           <AutoBuildSwitch project={project} />
+          <MilestonesInOrderSwitch project={project} />
         </Rows>
       );
     case "limits":
@@ -313,6 +314,24 @@ function AutoBuildSwitch({ project }: { project: Project }) {
       checked={project.autoBuild}
       disabled={update.isPending || !project.buildEnabled}
       onCheckedChange={(autoBuild) => update.mutate({ autoBuild })}
+      state={update}
+    />
+  );
+}
+
+/**
+ * On: refine and build take only the first approved milestone that isn't done, in roadmap order
+ * (AI-482); later milestones' tickets wait, and their status line names the one ahead.
+ */
+function MilestonesInOrderSwitch({ project }: { project: Project }) {
+  const update = useUpdateProject(project.id);
+  return (
+    <SwitchRow
+      label={SETTING_LABELS.milestonesInOrder}
+      description="Refine and build work on one milestone at a time, in roadmap order. Later milestones wait until the one ahead is done."
+      checked={project.milestonesInOrder}
+      disabled={update.isPending}
+      onCheckedChange={(milestonesInOrder) => update.mutate({ milestonesInOrder })}
       state={update}
     />
   );

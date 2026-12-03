@@ -29,6 +29,7 @@ import {
 import { epicChildren } from "./epic-rollup";
 import { epicStateOf, type EpicState } from "./epic-state";
 import { childGroup } from "./milestone-map";
+import { milestoneDone } from "./milestones";
 import type { BoardSource } from "./work-list";
 import { workViews } from "./work-views";
 
@@ -357,7 +358,7 @@ function milestoneEntry(
     outcome: m.outcome,
     order: m.order,
     status: m.status,
-    done: m.status === "approved" && epics.length > 0 && epics.every((e) => e.stage === "done"),
+    done: milestoneDone(m, epics),
     progress: {
       done: epics.reduce((n, e) => n + e.progress.done, 0),
       total: epics.reduce((n, e) => n + e.progress.total, 0),

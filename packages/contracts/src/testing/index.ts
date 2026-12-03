@@ -394,6 +394,21 @@ export function workTrackerContract(name: string, make: () => Promise<WorkTracke
       expect(ids).not.toContain(ticket.id);
     });
 
+    it("GivenEpicsInMilestones_WhenListedByMilestone_ThenOnlyThatMilestonesTicketsReturn", async () => {
+      const { tracker, project } = await setup();
+      const epic = async (title: string, milestoneId: string | null) => {
+        const t = await tracker.createTicket(project.id, { title, type: "epic" }, "andy");
+        return tracker.updateTicket(project.id, t.id, { fields: { milestoneId } }, "andy");
+      };
+      const e1 = await epic("E1", "m1");
+      await epic("E2", "m2");
+      await epic("E3", null);
+
+      const listed = await tracker.listTickets(project.id, { milestoneId: "m1" });
+
+      expect(listed.map((t) => t.id)).toEqual([e1.id]);
+    });
+
     it("GivenAnEpicWithChildren_WhenListedOrCountedByParent_ThenOnlyItsChildrenCountArchivedToo", async () => {
       const { tracker, project, ticket } = await setup();
       const epic = await tracker.createTicket(project.id, { title: "E", type: "epic" }, "andy");
