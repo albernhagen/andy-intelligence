@@ -114,6 +114,20 @@ describe("BriefQuestions", () => {
     });
   });
 
+  it("GivenAChatTurnAlreadyRunning_WhenTheLastAnswerIsSentTwice_ThenTheSecondStartsNothing", async () => {
+    const s = setup({
+      chatOn: true,
+      turn: async () => {
+        throw new DomainError("run_limit", "a chat turn is already running for this project");
+      },
+    });
+    expect((await s.questions.answer("trl", input, "user:andy")).redraft).toEqual({
+      kind: "failed",
+      reason: "a chat turn is already running for this project",
+    });
+    expect(s.runs.requestProjectTask).not.toHaveBeenCalled();
+  });
+
   it("GivenAnAnswerThatSettlesNothing_ThenNoRedraft", async () => {
     const s = setup({ chatOn: true });
     s.brief.answer.mockResolvedValueOnce({ draft: answered, redraftDue: false });

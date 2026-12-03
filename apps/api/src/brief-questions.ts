@@ -90,6 +90,11 @@ export class BriefQuestions {
         if (turn.kind === "failed") return { kind: "failed", reason: turn.reason };
         // Off since the view: the agent task below.
       } catch (err) {
+        // A turn already running (a double click on the last answer): that turn is the redraft,
+        // so this one starts nothing (ADR-0028: one chat turn per project).
+        if (err instanceof DomainError && err.code === "run_limit") {
+          return { kind: "failed", reason: err.message };
+        }
         // A conversation at its cap: the agent task drafts instead of stopping here.
         if (!(err instanceof DomainError && err.code === "not_acceptable")) throw err;
       }
