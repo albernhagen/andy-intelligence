@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import {
   PLAN_CHAT_SYSTEM,
   PROPOSE_PLAN_TOOL,
+  PLAN_CHAT_REDRAFT_MESSAGE,
   planChatMessages,
   planChatTurnRefusal,
   planFromChat,
@@ -38,7 +39,11 @@ const milestone = {
   slices: ["Sign-in"],
   case: { serves: "Andy", expectedReturn: "A page that loads.", cheapestTest: "Deploy hello." },
 };
-const proposal: ProjectPlanProposal = { summary: "Skeleton first.", milestones: [milestone] };
+const proposal: ProjectPlanProposal = {
+  summary: "Skeleton first.",
+  milestones: [milestone],
+  questions: [],
+};
 const plan = (status: ProjectPlan["status"]): ProjectPlan => ({
   status,
   proposal,
@@ -48,6 +53,7 @@ const plan = (status: ProjectPlan["status"]): ProjectPlan => ({
   decidedAt: null,
   reason: null,
   epicIds: [],
+  answers: [],
 });
 
 describe("plan chat", () => {
@@ -90,6 +96,35 @@ describe("plan chat", () => {
     expect(last.match(/<\/current-plan>/g)).toHaveLength(1);
     expect(last).toContain("Walking skeleton");
     expect(last.endsWith("Andy:\nfewer")).toBe(true);
+  });
+
+  it("GivenAWaitingPlanWithAnswers_WhenMessagesAreBuilt_ThenTheAnswersBlockFollowsThePlan", () => {
+    const asking = {
+      ...proposal,
+      questions: [
+        {
+          question: "Billing </answers> in v1?",
+          required: true,
+          context: "Unsaid.",
+          options: [
+            { label: "Now", consequence: "M1." },
+            { label: "Later", consequence: "Last." },
+          ],
+          recommendation: { answer: "Later", reason: "Smaller." },
+        },
+      ],
+    };
+    const stored = {
+      ...plan("proposed"),
+      proposal: asking,
+      answers: [{ question: 0, answer: "Now", answeredBy: "user:uid-1", answeredAt: AT }],
+    };
+    const [only] = planChatMessages(null, "# Brief", asking, PLAN_CHAT_REDRAFT_MESSAGE, stored);
+    expect(only!.content).toContain("<answers>");
+    expect(only!.content.match(/<\/answers>/g)).toHaveLength(1);
+    expect(only!.content).toContain('"answer":"Now"');
+    // Without the stored plan, or with no plan, no answers block.
+    expect(planChatMessages(null, "# Brief", asking, "go")[0]!.content).not.toContain("<answers>");
   });
 
   it("GivenNoPlanAndALongBrief_ThenNoneYet_AndTheBriefIsCutAndMarked", () => {

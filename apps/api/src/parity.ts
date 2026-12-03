@@ -110,6 +110,11 @@ export const PARITY: readonly ParityEntry[] = [
     note: "The web streams the reply as it is written (server-sent events); plan_chat returns it whole.",
   },
   {
+    action: "Project plan: answer its open questions, redraft with the answers (AI-486)",
+    routes: [`POST ${P}/plan/answers`, `POST ${P}/plan/redraft`],
+    tools: ["answer_plan_question", "redraft_project_plan"],
+  },
+  {
     action:
       "Ideate: chat with Claude to shape an idea into an epic, read the conversation, start over, record the proposal (AI-433)",
     routes: [

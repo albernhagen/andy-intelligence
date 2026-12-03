@@ -1,0 +1,15 @@
+{
+  "$comment": "Shared strict compiler flags (AI-497). Extended by this repo's tsconfig.base.json and copied to managed repos by the baseline (platform/baseline/manifest.json, managed). Module settings stay in each repo's own tsconfig. exactOptionalPropertyTypes is left off for now: ~550 errors here (follow-up ticket).",
+  "compilerOptions": {
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "allowUnreachableCode": false,
+    "allowUnusedLabels": false,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true
+  }
+}

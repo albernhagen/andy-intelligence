@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { Id, Size, Timestamp } from "./common";
 import { ProjectPlanStatus } from "./project-plan";
-import { QUESTION_FORMAT_LIMITS, questionLine } from "./question-format";
+import { DRAFT_QUESTION_LIMITS, DraftQuestion } from "./question-format";
 import { siblingDependencyIssues } from "./sibling-dependencies";
 
 /** An `EventActor` (defined in ./index, which imports this file); set only by the domain. */
@@ -28,9 +28,9 @@ export const BREAKDOWN_LIMITS = {
   touch: 300,
   reason: 2000,
   /** Open decisions one draft may ask Andy (AI-481); each becomes a question on the epic. */
-  questions: 10,
-  question: 500,
-  options: 5,
+  questions: DRAFT_QUESTION_LIMITS.questions,
+  question: DRAFT_QUESTION_LIMITS.question,
+  options: DRAFT_QUESTION_LIMITS.options,
 } as const;
 
 const capped = (max: number) => z.string().trim().min(1).max(max);
@@ -64,36 +64,11 @@ export const DraftedTicket = z.strictObject({
 export type DraftedTicket = z.infer<typeof DraftedTicket>;
 
 /**
- * An open decision the drafter asks Andy (AI-481) instead of choosing silently: a decision with
- * options, each with its consequence, and the drafter's pick, which the draft already uses. Asked as
- * a question on the epic (Needs-you). `required`: the tickets can't be right without Andy's answer;
- * answering the last required one redrafts with every answer so far. An optional one keeps the
- * recommendation unless he answers it first.
+ * An open decision the drafter asks Andy (AI-481), asked as a question on the epic (Needs-you).
+ * The shared draft question format (`DraftQuestion`, AI-486).
  */
-export const BreakdownQuestion = z
-  .strictObject({
-    question: questionLine(BREAKDOWN_LIMITS.question),
-    required: z.boolean(),
-    context: capped(QUESTION_FORMAT_LIMITS.context),
-    options: z
-      .array(
-        z.strictObject({
-          label: capped(QUESTION_FORMAT_LIMITS.label),
-          consequence: capped(QUESTION_FORMAT_LIMITS.consequence),
-        }),
-      )
-      .min(2)
-      .max(BREAKDOWN_LIMITS.options),
-    recommendation: z.strictObject({
-      answer: capped(QUESTION_FORMAT_LIMITS.label),
-      reason: capped(QUESTION_FORMAT_LIMITS.reason),
-    }),
-  })
-  .refine((q) => q.options.some((o) => o.label === q.recommendation.answer), {
-    path: ["recommendation", "answer"],
-    message: "the recommended answer must equal one option's label",
-  });
-export type BreakdownQuestion = z.infer<typeof BreakdownQuestion>;
+export const BreakdownQuestion = DraftQuestion;
+export type BreakdownQuestion = DraftQuestion;
 
 export const EpicBreakdownProposal = z
   .strictObject({

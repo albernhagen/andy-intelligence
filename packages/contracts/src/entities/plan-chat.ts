@@ -2,6 +2,7 @@ import { z } from "zod";
 import { BriefChat, BriefChatStatus } from "./brief-chat";
 import { MilestoneCase } from "./milestone";
 import { PLAN_LIMITS, PlannedMilestone, ProjectPlan } from "./project-plan";
+import { DRAFT_QUESTION_LIMITS, DraftQuestion } from "./question-format";
 
 /**
  * Plan chat (AI-432, ADR-0179): Andy plans a new project's milestones in a conversation with
@@ -48,6 +49,8 @@ export const PlanChatProposalInput = z.strictObject({
     .array(PlannedMilestone.extend({ case: MilestoneCase }))
     .min(1)
     .max(PLAN_LIMITS.milestones),
+  /** AI-486: open decisions for Andy (required or optional); the plan uses each recommendation. */
+  questions: z.array(DraftQuestion).max(DRAFT_QUESTION_LIMITS.questions).default([]),
 });
 export type PlanChatProposalInput = z.infer<typeof PlanChatProposalInput>;
 

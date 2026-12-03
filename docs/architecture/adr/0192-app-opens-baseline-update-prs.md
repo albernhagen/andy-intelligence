@@ -1,6 +1,6 @@
 ---
 title: The App opens baseline update PRs that overwrite differing managed files; workflows and agent settings stay the CLI's
-status: proposed (waiting on Andy: may update PRs overwrite differing managed files?)
+status: accepted (Andy, 2026-12-03: update PRs may overwrite differing managed files)
 date: 2026-12-03
 ---
 

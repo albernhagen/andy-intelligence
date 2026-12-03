@@ -975,7 +975,7 @@ export interface EvalRunOptions {
 }
 
 export class EvalCapError extends Error {
-  readonly name = "EvalCapError";
+  override readonly name = "EvalCapError";
 }
 
 export interface Evaluator {

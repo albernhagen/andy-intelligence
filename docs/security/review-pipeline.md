@@ -20,7 +20,7 @@ The weekly review (`system-security-review.yml`) must prove what it read. `scrip
 
 - **Floors.** 100% of area files, risk files not closed and entry points (route and auth files, workflows, IAM Terraform); 80% of security-relevant files changed since the last merged review, capped at the 120 with the most churn (the rest are listed, and counted in the report, not required). Below a floor the job fails and no PR opens, so the next run's scope still starts at the last merged review.
 - **Record.** After the agent's edits pass the path checks, CI writes [`review-coverage.md`](review-coverage.md) and the threat model's `version` and `last_reviewed`; the agent can't author either. Every passing run opens a PR.
-- **No new credential or permission.** Same jobs and tokens; caps (ADR-0028): 250 turns, 60 minutes, on the subscription token.
+- **No new credential or permission.** Same jobs and tokens; caps (ADR-0028): 400 turns, 60 minutes, on the subscription token.
 - **Residual.** A Read proves a file was opened, not understood; the floors stop a skim, not a careless reading.
 
 ## UI screenshots check: base and PR renders (AI-464, ADR-0176)

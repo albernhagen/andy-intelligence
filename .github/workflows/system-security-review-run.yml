@@ -157,7 +157,8 @@ jobs:
 
       - name: System security-review agent
         id: review
-        # Caps (ADR-0028): 60 minutes and 400 turns; the subscription token, not a paid key.
+        # Caps (ADR-0028): 60 minutes and 400 turns; the subscription token, not a paid key. A first run over a
+        # 2.5-week backlog took 280 turns (AI-501), and the action fails any run over the cap.
         timeout-minutes: 60
         uses: anthropics/claude-code-action@c84e279f859e2591391e95bd309286eb111c345f # v1.0.284
         with:
