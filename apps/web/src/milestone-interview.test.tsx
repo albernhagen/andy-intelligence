@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import { DEFAULT_ROUTING, InMemoryChatModel } from "@andy/contracts";
 import { BRIEF_PATH } from "@andy/domain";
-import { interviewMessage } from "@/components/MilestoneInterview";
 import { PAGE_LOAD, renderApp } from "@/test/harness";
 
 /** AI-434: a milestone's interview with Claude on its page, over the real API in-process. */
@@ -16,7 +15,17 @@ const usage = {
   cacheWriteTokens: 0,
   fetches: 0,
 };
-const proposal = (title: string, questions: string[]) => ({
+const question = (q: string, required: boolean) => ({
+  question: q,
+  required,
+  context: "The email goes out once a week.",
+  options: [
+    { label: "Monday", consequence: "Start of the week." },
+    { label: "Friday", consequence: "End of the week." },
+  ],
+  recommendation: { answer: "Monday", reason: "Plans the week." },
+});
+const proposal = (title: string, questions: unknown[]) => ({
   summary: "One epic so far.",
   spec: "## Goal\n\nWeekly totals.",
   questions,
@@ -83,7 +92,10 @@ describe("milestone interview", () => {
     const model = new InMemoryChatModel({
       chunks: ["Two things to settle."],
       usage,
-      toolInput: proposal("Weekly email", ["Which day? (default: Monday)", "Who gets it?"]),
+      toolInput: proposal("Weekly email", [
+        question("Which day?", true),
+        question("Who gets it?", false),
+      ]),
     });
     const harness = await page(model);
     const form = await screen.findByRole("form", { name: "Interview with Claude" });
@@ -96,20 +108,31 @@ describe("milestone interview", () => {
     expect(screen.getByText("Two things to settle.")).toBeTruthy();
     expect(model.calls[0]!.messages[0]!.content.endsWith("Andy:\nStart the interview.")).toBe(true);
 
-    // Each question has its own answer box; only answered ones are sent, with their question.
+    // AI-485: each question says Required or Optional, its options and Claude's pick.
+    const asked = screen.getByRole("region", { name: "Claude's questions" });
+    const day = within(asked).getByRole("listitem", { name: "1. Which day?" });
+    expect(within(day).getByText("Required")).toBeTruthy();
+    expect(within(day).getByRole("button", { name: /Monday \(Claude's pick\)/ })).toBeTruthy();
+    expect(within(asked).getByText(/1 required question waits for you/)).toBeTruthy();
+
+    // An optional answer is stored at once, with no turn.
+    await harness.user.type(screen.getByLabelText("Your own answer to question 2"), "Only me");
+    await harness.user.click(
+      within(within(asked).getByRole("listitem", { name: "2. Who gets it?" })).getByRole("button", {
+        name: "Answer",
+      }),
+    );
+    expect(await screen.findByText("Answered: Only me")).toBeTruthy();
+    expect(model.calls).toHaveLength(1);
+
+    // The last required answer redrafts with every answer.
     model.answer = { chunks: ["Settled."], usage, toolInput: proposal("Weekly digest", []) };
-    await harness.user.type(screen.getByLabelText("2. Who gets it?"), "Only me");
-    await harness.user.type(
-      screen.getByLabelText("Anything else, or what to change (optional)"),
-      "Call it a digest",
-    );
-    await harness.user.click(screen.getByRole("button", { name: "Send answers" }));
+    await harness.user.click(within(day).getByRole("button", { name: /^Friday/ }));
     expect(await screen.findByRole("heading", { name: "1. Weekly digest" })).toBeTruthy();
-    expect(model.calls[1]!.messages[2]!.content).toContain(
-      "Andy:\n2. Who gets it?\nAnswer: Only me\n\nCall it a digest",
-    );
+    const sent = model.calls[1]!.messages[2]!.content;
+    expect(sent).toContain("1. Which day?\nAnswer: Friday");
+    expect(sent).toContain("2. Who gets it?\nAnswer: Only me");
     await waitFor(() => expect(screen.queryByText("Claude's questions")).toBeNull());
-    expect((screen.getByLabelText("Ask Claude for changes") as HTMLTextAreaElement).value).toBe("");
     expect(await harness.tracker.listTickets("ai")).toEqual([]);
 
     await harness.user.click(screen.getByRole("button", { name: "Start over" }));
@@ -117,6 +140,23 @@ describe("milestone interview", () => {
       expect(screen.queryByRole("region", { name: "Proposal so far" })).toBeNull(),
     );
     expect((await harness.tracker.getProject("ai"))!.milestoneInterview).toBeNull();
+  });
+
+  it("GivenADraftWithQuestions_ThenTheInboxListsItAndLinksToTheMilestone", async () => {
+    const model = new InMemoryChatModel({
+      chunks: ["One question."],
+      usage,
+      toolInput: proposal("Weekly email", [question("Which day?", true)]),
+    });
+    const harness = await page(model);
+    const form = await screen.findByRole("form", { name: "Interview with Claude" });
+    await harness.user.click(within(form).getByRole("button", { name: "Start the interview" }));
+    await screen.findByRole("region", { name: "Claude's questions" });
+    await harness.router.navigate({ href: "/all/inbox" });
+    const waiting = await screen.findByRole("region", { name: "Milestone questions" }, PAGE_LOAD);
+    const link = within(waiting).getByRole("link", { name: /M1: Summaries/ });
+    expect(link.textContent).toContain("1 question from Claude, 1 required");
+    expect(link.getAttribute("href")).toBe("/p/ai/m/m1");
   });
 
   it("GivenAProposalWithEpics_WhenAndyAccepts_ThenTheyAreCreatedOnTheMilestone_AndTheInterviewGoes", async () => {
@@ -254,12 +294,5 @@ describe("milestone interview", () => {
       "/p/ai/m/m1",
     );
     expect(row.textContent).toContain("use Breakdown to draft its tickets");
-  });
-
-  it("GivenAnswersAndANote_ThenTheMessageHoldsOnlyAnsweredQuestionsNumberedThenTheNote", () => {
-    expect(interviewMessage(["A?", "B?"], ["", " yes "], " and more ")).toBe(
-      "2. B?\nAnswer: yes\n\nand more",
-    );
-    expect(interviewMessage(["A?"], [], "")).toBe("");
   });
 });

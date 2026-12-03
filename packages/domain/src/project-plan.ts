@@ -390,9 +390,11 @@ export class ProjectPlanService {
 
   /** Every project whose plan waits for Andy, for the Needs-you inbox. */
   async waiting(): Promise<WaitingPlan[]> {
-    return (await this.tracker.listProjects())
-      .filter((p) => p.projectPlan?.status === "proposed" || p.projectPlan?.status === "approving")
-      .map((p) => ({ projectId: p.id, key: p.key, name: p.name, plan: p.projectPlan! }));
+    return (await this.tracker.listProjects()).flatMap((p) =>
+      p.projectPlan?.status === "proposed" || p.projectPlan?.status === "approving"
+        ? [{ projectId: p.id, key: p.key, name: p.name, plan: p.projectPlan }]
+        : [],
+    );
   }
 
   private async project(projectId: string): Promise<Project> {
@@ -414,7 +416,7 @@ export function draftRedraftDue(
 ): boolean {
   const answered = new Set(answers.map((a) => a.question));
   const open = questions.map((_, i) => i).filter((i) => !answered.has(i));
-  if (open.some((i) => questions[i]!.required)) return false;
+  if (open.some((i) => questions[i]?.required)) return false;
   return Boolean(questions[index]?.required) || open.length === 0;
 }
 
@@ -443,9 +445,10 @@ export function planPriorAnswers(plan: ProjectPlan | null): {
   if (questions.length === 0) return null;
   const byIndex = new Map(plan.answers.map((a) => [a.question, a.answer]));
   return {
-    answers: questions.flatMap((q, i) =>
-      byIndex.has(i) ? [{ question: q.question, answer: byIndex.get(i)! }] : [],
-    ),
+    answers: questions.flatMap((q, i) => {
+      const answer = byIndex.get(i);
+      return answer !== undefined ? [{ question: q.question, answer }] : [];
+    }),
     unanswered: questions.flatMap((q, i) =>
       byIndex.has(i) ? [] : [{ question: q.question, used: q.recommendation.answer }],
     ),
@@ -476,7 +479,10 @@ function carryLateAnswers(
       ...proposal,
       questions: [
         ...proposal.questions,
-        ...carried.map((a) => previous.proposal.questions[a.question]!),
+        ...carried.flatMap((a) => {
+          const q = previous.proposal.questions[a.question];
+          return q ? [q] : [];
+        }),
       ],
     },
     answers: carried.map((a, i) => ({ ...a, question: proposal.questions.length + i })),

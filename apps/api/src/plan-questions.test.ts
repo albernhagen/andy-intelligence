@@ -29,7 +29,7 @@ function setup(opts: { chatOn: boolean; turn?: () => Promise<unknown> }) {
   };
   const runs = { requestProjectTask: vi.fn(async () => run) };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- stubs of the three services
-  const questions = new PlanQuestions(plans as any, chat as any, runs as any);
+  const questions = new PlanQuestions(plans, chat as any, runs);
   return { questions, plans, chat, runs };
 }
 

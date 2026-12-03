@@ -425,6 +425,7 @@ describe("a milestone's next step (AI-453)", () => {
     draft: {
       runId: "run-1",
       draftedAt: AT,
+      answers: [],
       proposal: {
         summary: "s",
         spec: "## Goal",
