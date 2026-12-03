@@ -474,6 +474,34 @@ describe("epic breakdowns (AI-383)", () => {
       expect((await tracker.getTicket(project.id, epic.id))?.needsAttention).toBe(false);
     });
 
+    it("GivenAnAnswerGivenWhileTheRedraftRan_WhenTheRedraftLands_ThenThatQuestionIsCarriedIntoTheNewDraftAnswered", async () => {
+      await runToReport(asking);
+      const [required, optional] = await asked();
+      await answer(required!.id, "Yes");
+      const run = await service.requestEpicTask(project.id, epic.key, OWNER);
+      // Andy answers the optional one after the redraft's prompt was built.
+      await answer(optional!.id, "Yes");
+      await service.context(run.id, await callerOf(run.id));
+      await service.report(
+        run.id,
+        await callerOf(run.id),
+        report({ ...proposal, questions: [decision("Units?", true)] }),
+      );
+
+      const { breakdown } = await breakdowns.get(project.id, epic.key);
+      expect(breakdown?.proposal.questions.map((q) => q.question)).toEqual([
+        "Units?",
+        "Show pace?",
+      ]);
+      expect(breakdown?.questionIds[1]).toBe(optional!.id);
+      expect((await tracker.getQuestion(optional!.id))?.status).toBe("answered");
+      const units = (await asked()).find((q) => q.text === "Units?")!;
+      await answer(units.id, "km");
+      const next = await service.requestEpicTask(project.id, epic.key, OWNER);
+      expect(next.prompt).toContain('{"question":"Show pace?","answer":"Yes"}');
+      expect(next.prompt).toContain('{"question":"Units?","answer":"km"}');
+    });
+
     it("GivenOnlyOptionalQuestions_WhenAnswered_ThenARedraftIsDueOnlyAfterTheLast", async () => {
       await runToReport({ ...proposal, questions: [decision("A?", false), decision("B?", false)] });
       const [a, b] = await asked();

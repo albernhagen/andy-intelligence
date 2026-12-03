@@ -1,7 +1,9 @@
 import {
+  BREAKDOWN_LIMITS,
   EpicBreakdownDecision,
   EpicBreakdownProposal,
   WorkTrackerError,
+  type BreakdownQuestion,
   type EpicBreakdown,
   type EpicBreakdownStore,
   type EventActor,
@@ -143,7 +145,7 @@ export class EpicBreakdownService {
       const stored =
         current?.proposedBy === actor
           ? current
-          : await this.storeProposal(epic, checked.data, actor, run.id);
+          : await this.storeProposal(epic, checked.data, actor, run.id, run.prompt ?? "");
       const asked = stored.questionIds.length;
       return {
         summary: `Drafted ${stored.proposal.tickets.length} ticket(s) for Andy to approve or send back (Needs you)${asked > 0 ? `, and asked ${asked} question(s) on ${epic.key}` : ""}.\n\n${stored.proposal.summary}`,
@@ -160,10 +162,23 @@ export class EpicBreakdownService {
     proposal: EpicBreakdownProposal,
     actor: EventActor,
     runId?: string,
+    /** The drafting task's prompt: an answer not in it was given while the task ran. */
+    prompt?: string,
   ): Promise<EpicBreakdown> {
     const project = await this.project(epic.projectId);
     const current = await this.store.get(epic.projectId, epic.id);
     await this.checkStartable(project, epic, current);
+    // Answers Andy gave while this redraft ran missed its prompt: carry those questions into the
+    // new draft, answered, so they show and the next redraft (or "Redraft with answers") uses them.
+    const late =
+      prompt !== undefined && current?.status === "proposed"
+        ? (await this.asked(current)).filter(
+            (a) =>
+              a.drafted &&
+              a.stored?.status === "answered" &&
+              !prompt.includes(promptAnswer(a.question, a.stored.answer ?? "")),
+          )
+        : [];
     // A redraft replaces the waiting draft: its unanswered questions go (kept in history).
     if (current) await this.withdrawOpen(current);
     // Asked before the write: with a run id the ask is idempotent, so a replay can't ask twice.
@@ -177,20 +192,25 @@ export class EpicBreakdownService {
             runId,
           )
         : [];
+    const room = BREAKDOWN_LIMITS.questions - asked.length;
+    const carried = late.slice(0, Math.max(0, room));
+    const kept = carried.length
+      ? { ...proposal, questions: [...proposal.questions, ...carried.map((c) => c.drafted!)] }
+      : proposal;
     const at = this.now().toISOString();
     const stored = await this.write(
       {
         projectId: epic.projectId,
         epicId: epic.id,
         status: "proposed",
-        proposal,
+        proposal: kept,
         proposedBy: actor,
         proposedAt: at,
         decidedBy: null,
         decidedAt: null,
         reason: null,
         ticketIds: [],
-        questionIds: asked.map((q) => q.id),
+        questionIds: [...asked.map((q) => q.id), ...carried.map((c) => c.stored!.id)],
         approvalLeaseUntil: null,
         updatedAt: at,
       },
@@ -465,10 +485,14 @@ export class EpicBreakdownService {
   }
 
   /** The draft's questions with their stored state, in proposal order. */
-  private async asked(
-    breakdown: EpicBreakdown,
-  ): Promise<
-    { question: string; recommended: string; required: boolean; stored: Question | null }[]
+  private async asked(breakdown: EpicBreakdown): Promise<
+    {
+      question: string;
+      recommended: string;
+      required: boolean;
+      drafted: BreakdownQuestion | undefined;
+      stored: Question | null;
+    }[]
   > {
     return Promise.all(
       breakdown.questionIds.map(async (id, i) => {
@@ -477,6 +501,7 @@ export class EpicBreakdownService {
           question: q?.question ?? "",
           recommended: q?.recommendation.answer ?? "",
           required: q?.required ?? false,
+          drafted: q,
           stored: await this.tracker.getQuestion(id),
         };
       }),
@@ -498,7 +523,7 @@ export class EpicBreakdownService {
     return {
       answers: asked
         .filter((a) => a.stored?.status === "answered")
-        .map((a) => ({ question: a.question, answer: a.stored!.answer ?? "" })),
+        .map((a) => answerEntry(a.question, a.stored!.answer ?? "")),
       unanswered: asked
         .filter((a) => a.stored?.status !== "answered")
         .map((a) => ({ question: a.question, used: a.recommended })),
@@ -566,6 +591,11 @@ export class EpicBreakdownService {
     return project;
   }
 }
+
+const answerEntry = (question: string, answer: string) => ({ question, answer });
+/** An answer as the prompt's escaped data block holds it. */
+const promptAnswer = (question: string, answer: string) =>
+  JSON.stringify(answerEntry(question, answer)).replace(/</g, "\\u003c");
 
 /** A drafted question as asked on the epic: required ones are urgent (AI-481). */
 const toQuestion = (q: EpicBreakdownProposal["questions"][number]) => ({
