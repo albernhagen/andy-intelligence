@@ -9,6 +9,7 @@ import {
   MAX_CHANGED,
   buildScope,
   byChurn,
+  lastReviewCommit,
   numstat,
   coverage,
   parseLog,
@@ -344,5 +345,18 @@ describe("stampFrontMatter", () => {
       /^---\nreviewed_by: system security review\nlast_reviewed: 2026-12-07\nversion: 1\ntitle: x\n---/,
     );
     expect(versionOf("# no front matter")).toBe(null);
+  });
+});
+
+describe("lastReviewCommit", () => {
+  it("GivenSubjectsOnly_WhenSearched_ThenNewestMergedReviewNotLookalikes", () => {
+    const log = [
+      "aaa\tAI-1: Docs that mention Security: system review 2026-12-01",
+      "bbb\tSecurity: system review of the gateway",
+      "ccc\tSecurity: system review 2026-11-16 (#202)",
+      "ddd\tSecurity: system review 2026-11-09",
+    ].join("\n");
+    expect(lastReviewCommit(log)).toBe("ccc");
+    expect(lastReviewCommit("eee\tAI-2: x\n")).toBe(null);
   });
 });

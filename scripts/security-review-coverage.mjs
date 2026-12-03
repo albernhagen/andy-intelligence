@@ -17,7 +17,17 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { RISK_ID, statusOf } from "./risks.mjs";
 
-export const REVIEW_SUBJECT = "^Security: system review ";
+/** A merged review's subject exactly (squash adds " (#n)"); never a line in a commit body. */
+export const REVIEW_SUBJECT = /^Security: system review \d{4}-\d{2}-\d{2}( \(#\d+\))?$/;
+
+/** The newest commit whose subject is a merged review, from `git log --format=%H%x09%s`. */
+export function lastReviewCommit(logText) {
+  for (const line of lines(logText)) {
+    const tab = line.indexOf("\t");
+    if (tab > 0 && REVIEW_SUBJECT.test(line.slice(tab + 1))) return line.slice(0, tab);
+  }
+  return null;
+}
 export const THREAT_MODEL = "docs/security/threat-model.md";
 export const REPORT = "docs/security/review-coverage.md";
 
@@ -274,8 +284,7 @@ function main(argv) {
   const cwd = process.cwd();
   const today = arg(argv, "--date") ?? new Date().toISOString().slice(0, 10);
   if (cmd === "scope") {
-    const base =
-      git(["log", "-1", "--format=%H", `--grep=${REVIEW_SUBJECT}`, "HEAD"], cwd).trim() || null;
+    const base = lastReviewCommit(git(["log", "--format=%H%x09%s", "HEAD"], cwd));
     const range = base
       ? ["diff", "--name-only", "--diff-filter=AMR", base, "HEAD"]
       : ["log", "--since=35 days ago", "--name-only", "--format="];
