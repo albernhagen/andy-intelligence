@@ -1,0 +1,32 @@
+name: System security review
+
+# Managed by the project baseline (ADR-0031, ADR-0038; AI-491). The weekly whole-repo security
+# review: an agent reads the repo and its threat model, then a PR updates docs/security/. The
+# jobs are the platform's own reusable workflow (`@main`, like agent-run.yml, ADR-0096), so the
+# control plane gives its publish job a repo token (ADR-0197). Weekly when anything merged in the
+# last 7 days; on demand (Actions → System security review → Run workflow), for example at the end
+# of a milestone. No Terraform drift summary here; the PR says so.
+# Caps: one run at a time, 60 minutes and 400 agent turns on CLAUDE_CODE_OAUTH_TOKEN.
+
+on:
+  schedule:
+    - cron: "0 14 * * 1" # Mondays 14:00 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: system-security-review
+  cancel-in-progress: false
+
+jobs:
+  review:
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write # the run's `changes` (its own commit) and `publish` (repo token) jobs
+    uses: albernhagen/andy-intelligence/.github/workflows/system-security-review-run.yml@main
+    with:
+      force: ${{ github.event_name == 'workflow_dispatch' }}
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

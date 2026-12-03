@@ -134,6 +134,14 @@ describe("loadRisks", () => {
     const { errors } = loadRisks(repo({ "R1.md": risk("R1"), "R2.md": "nope\n" }));
     expect(errors).toEqual(["docs/security/risks/R2.md: needs frontmatter between --- lines"]);
   });
+
+  it("GivenRepoWithoutRisksFolder_WhenLoaded_ThenEmpty", () => {
+    // A managed repo keeps its risks in the threat model's table (AI-491).
+    expect(loadRisks(mkdtempSync(join(tmpdir(), "risks-none-")))).toEqual({
+      risks: [],
+      errors: [],
+    });
+  });
 });
 
 describe("duplicateIds", () => {

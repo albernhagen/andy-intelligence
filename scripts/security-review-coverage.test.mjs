@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   MAX_CHANGED,
+  MAX_ENTRY_POINTS,
   buildScope,
   byChurn,
   lastReviewCommit,
@@ -84,6 +85,74 @@ describe("buildScope", () => {
     expect(text).toContain("- apps/api/src/app.ts");
     expect(text).toContain("changed 80%");
     expect(text).toContain("Changed since: abc");
+  });
+});
+
+describe("buildScope, managed profile (AI-491)", () => {
+  const managed = {
+    "docs/security/threat-model.md": "",
+    ".github/workflows/ci.yml": "",
+    "src/server.ts": 'app.get("/health", h);',
+    "src/lib/math.ts": "export const add = 1;",
+    "src/auth.ts": "",
+    "web/app/api/users/route.ts": "export async function GET() {}",
+    "src/server.test.ts": 'app.get("/x", h);',
+    "infra/main.tf": 'resource "google_project_iam_member" "x" {}',
+    "terraform/dns.tf": 'resource "google_dns_record_set" "x" {}',
+    Dockerfile: "",
+    "README.md": "",
+  };
+  const names = Object.keys(managed);
+  const scope = buildScope({
+    files: names,
+    read: (f) => managed[f],
+    changed: [
+      "src/lib/math.ts",
+      "src/server.test.ts",
+      "terraform/dns.tf",
+      "Dockerfile",
+      "README.md",
+    ],
+    base: null,
+    profile: "managed",
+  });
+
+  it("GivenAnyLayout_WhenScoped_ThenRoutesAuthRouteHandlersWorkflowsAndIamTerraform", () => {
+    expect(scope.entryPoints).toEqual([
+      ".github/workflows/ci.yml",
+      "infra/main.tf",
+      "src/auth.ts",
+      "src/server.ts",
+      "web/app/api/users/route.ts",
+    ]);
+  });
+
+  it("GivenChangedFiles_WhenScoped_ThenAnySourceTerraformAndDockerfileButNoTestsOrDocs", () => {
+    expect(scope.changed).toEqual(["Dockerfile", "src/lib/math.ts", "terraform/dns.tf"]);
+  });
+
+  it("GivenManyRoutesAndGeneratedCode_WhenScoped_ThenCappedWithWorkflowsFirstAndNoGenerated", () => {
+    const routes = Array.from({ length: MAX_ENTRY_POINTS + 5 }, (_, i) => `src/r${i}.ts`);
+    const all = [...routes, ".github/workflows/ci.yml", "dist/server.js", "src/api.gen.ts"];
+    const big = buildScope({
+      files: all,
+      read: () => 'app.get("/x", h);',
+      changed: ["dist/server.js", "src/api.gen.ts"],
+      base: null,
+      profile: "managed",
+    });
+    expect(big.entryPoints).toHaveLength(MAX_ENTRY_POINTS);
+    expect(big.entryPoints).toContain(".github/workflows/ci.yml");
+    expect(big.entryOverflow).toHaveLength(6);
+    expect([...big.entryPoints, ...big.entryOverflow]).not.toContain("dist/server.js");
+    expect(big.changed).toEqual([]);
+    expect(renderScope(big)).toContain(`over the ${MAX_ENTRY_POINTS}-file cap (6)`);
+  });
+
+  it("GivenAnUnknownProfile_WhenScoped_ThenThrows", () => {
+    expect(() => buildScope({ files: [], read, changed: [], base: null, profile: "x" })).toThrow(
+      /unknown profile/,
+    );
   });
 });
 
