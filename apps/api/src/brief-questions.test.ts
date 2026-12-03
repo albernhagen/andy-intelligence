@@ -1,7 +1,7 @@
 import type { BriefDraft, Run } from "@andy/contracts";
-import { BRIEF_CHAT_REDRAFT_MESSAGE, BRIEF_REDRAFT_NOTES, DomainError } from "@andy/domain";
+import { BRIEF_CHAT_REDRAFT_MESSAGE, DomainError } from "@andy/domain";
 import { describe, expect, it, vi } from "vitest";
-import { BriefQuestions } from "./brief-questions";
+import { BRIEF_REDRAFT_NOTES, BriefQuestions } from "./brief-questions";
 
 /** AI-502: where a due brief redraft goes, with the chat and the task path stubbed. */
 

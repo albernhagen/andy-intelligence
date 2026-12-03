@@ -20,7 +20,6 @@ import {
   carryLateDraftAnswers,
   draftPriorAnswers,
   draftRedraftDue,
-  draftRedraftable,
   type DraftPriorAnswers,
 } from "./draft-questions";
 import { DomainError } from "./errors";
@@ -103,10 +102,6 @@ export function renderBrief(answers: BriefAnswers): BriefRender {
   }
   return { ok: true, markdown: `${parts.join("\n\n")}\n` };
 }
-
-/** A draft may be redrafted by hand once it has an answer and no required question is open. */
-export const briefRedraftable = (draft: BriefDraft): boolean =>
-  draftRedraftable(draft.output.questions, draft.answers);
 
 /** For a redraft's prompt: the draft's answered and unanswered questions; null when it asked none. */
 export const briefPriorAnswers = (draft: BriefDraft | null): DraftPriorAnswers | null =>

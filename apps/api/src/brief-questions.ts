@@ -2,10 +2,8 @@ import { z } from "@hono/zod-openapi";
 import { BriefDraft, Run, type DraftAnswerRequest, type EventActor } from "@andy/contracts";
 import {
   BRIEF_CHAT_REDRAFT_MESSAGE,
-  BRIEF_REDRAFT_FEEDBACK,
-  BRIEF_REDRAFT_NOTES,
   DomainError,
-  briefRedraftable,
+  draftRedraftable,
   type BriefService,
   type RunService,
 } from "@andy/domain";
@@ -23,6 +21,13 @@ import type { BriefChatService } from "./brief-chat-service";
  * answer standing and the draft redraftable, so "Redraft with answers" can try again. No cap of its
  * own (ADR-0191): every redraft is Andy's action; the chat and task caps still apply.
  */
+
+/**
+ * A draft-brief task started by Andy's last required answer: his notes live only in his browser,
+ * so the previous draft (its research keeps his whole list of ideas) and the answers stand in.
+ */
+export const BRIEF_REDRAFT_NOTES =
+  "(Redraft from answers: work from the previous draft; its research summary holds Andy's notes.)";
 
 export const BriefRedraftOutcome = z.discriminatedUnion("kind", [
   /** A chat turn redrafted the brief: `draft` is the new one. */
@@ -67,7 +72,7 @@ export class BriefQuestions {
    */
   async redraft(projectId: string, actor: EventActor): Promise<BriefRedraftOutcome> {
     const draft = await this.brief.draft(projectId, actor);
-    if (!draft || !briefRedraftable(draft)) {
+    if (!draft || !draftRedraftable(draft.output.questions, draft.answers)) {
       throw new DomainError(
         "not_acceptable",
         "the brief can be redrafted once it has an answer and every required question is answered",
@@ -103,7 +108,7 @@ export class BriefQuestions {
       const run = await this.runs.requestProjectTask(
         projectId,
         "draft-brief",
-        { notes: BRIEF_REDRAFT_NOTES, feedback: BRIEF_REDRAFT_FEEDBACK },
+        { notes: BRIEF_REDRAFT_NOTES, feedback: BRIEF_CHAT_REDRAFT_MESSAGE },
         actor,
       );
       return { kind: "task", run };

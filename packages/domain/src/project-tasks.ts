@@ -8,7 +8,6 @@ import {
   type RunStep,
 } from "@andy/contracts";
 import { briefPriorAnswers } from "./brief";
-import { BRIEF_CHAT_REDRAFT_MESSAGE } from "./brief-chat";
 import { DomainError } from "./errors";
 import type { BriefService } from "./brief";
 import type { IdeateService } from "./ideate";
@@ -48,15 +47,6 @@ export const PROJECT_TASK_LIMITS: Record<
 
 /** Stands in for a previous draft's research when the redraft prompt would pass its cap. */
 export const RESEARCH_OMITTED = "(omitted to fit: write the research summary again)";
-
-/**
- * A draft-brief task started by Andy's last required answer (AI-502): his notes live only in his
- * browser, so the previous draft (its research keeps his whole list of ideas) and the answers
- * stand in for them.
- */
-export const BRIEF_REDRAFT_NOTES =
-  "(Redraft from answers: work from the previous draft; its research summary holds Andy's notes.)";
-export const BRIEF_REDRAFT_FEEDBACK = BRIEF_CHAT_REDRAFT_MESSAGE;
 
 /** A draft-brief task's input (AI-412): Andy's notes, and feedback when it redrafts. */
 export interface BriefDraftInput {
