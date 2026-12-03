@@ -74,8 +74,12 @@ jobs:
           payload=$(cut -d. -f2 <<<"$oidc" | tr '_-' '/+')
           while [ $(( ${#payload} % 4 )) -ne 0 ]; do payload="$payload="; done
           sha=$(base64 -d <<<"$payload" 2>/dev/null | jq -r '.job_workflow_sha // empty' 2>/dev/null) || sha=""
-          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || sha=""
-          echo "platform commit: ${sha:-main}"
+          # No fallback to main: the scripts must be the commit the token rule authorised.
+          if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=system-security-review::Could not read this workflow's own commit (job_workflow_sha)."
+            exit 1
+          fi
+          echo "platform commit: $sha"
           echo "platform_sha=$sha" >> "$GITHUB_OUTPUT"
 
   review:
@@ -101,7 +105,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: albernhagen/andy-intelligence
-          ref: ${{ needs.changes.outputs.platform_sha || 'main' }}
+          ref: ${{ needs.changes.outputs.platform_sha }}
           path: .review-platform
           fetch-depth: 1
           persist-credentials: false
@@ -210,7 +214,11 @@ jobs:
           # version in step with prettier in pnpm-lock.yaml.
           shopt -s nullglob
           risks=(docs/security/risks/*.md)
-          npx --yes prettier@3.9.10 --write docs/security/*.md "${risks[@]}" > /dev/null
+          fmt() { (cd "$RUNNER_TEMP" && npx --yes prettier@3.9.10 --config "$PLATFORM/.prettierrc.json" \
+            --no-editorconfig --write "${@/#/$GITHUB_WORKSPACE/}" > /dev/null); }
+          # From outside the workspace with the platform's config: no repo .npmrc, package.json or
+          # Prettier plugin runs in this job before its output is published.
+          fmt docs/security/*.md "${risks[@]}"
           changed=$(git status --porcelain --untracked-files=all)
           # Only edits to existing docs/security/*.md files, and edited or new risk files named exactly
           # like an id (scripts/risks.mjs RISK_ID; nothing deleted: a risk is never removed, only closed).
@@ -239,7 +247,7 @@ jobs:
           # passing run therefore opens a PR, and merging it moves the next run's baseline.
           cp "$RUNNER_TEMP/review-coverage.md" docs/security/review-coverage.md
           node "$PLATFORM/scripts/security-review-coverage.mjs" stamp
-          npx --yes prettier@3.9.10 --write docs/security/review-coverage.md docs/security/threat-model.md > /dev/null
+          fmt docs/security/review-coverage.md docs/security/threat-model.md
           mkdir -p out/security/risks
           cp docs/security/*.md out/security/
           risks=(docs/security/risks/*.md)
