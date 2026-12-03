@@ -11,6 +11,7 @@ import {
 import {
   DomainError,
   NO_STORED_COSTS,
+  NO_DEPENDENCY_ALERTS,
   inboxCards,
   waitingCounts,
   epicStateOf,
@@ -247,6 +248,10 @@ export async function listNeedsMe(deps: ToolDeps) {
     waitingMerges: deps.waitingMerges
       ? await deps.waitingMerges.read()
       : { merges: [], truncated: false },
+    // AI-498: the same list as the inbox's "Security alerts".
+    dependencyAlerts: deps.dependencyAlerts
+      ? await deps.dependencyAlerts.read()
+      : NO_DEPENDENCY_ALERTS,
   };
 }
 

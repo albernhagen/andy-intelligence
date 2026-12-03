@@ -225,6 +225,7 @@ describe("list_needs_me", () => {
       milestoneInterviews: [],
       milestoneReviews: [],
       waitingMerges: { merges: [], truncated: false },
+      dependencyAlerts: { alerts: [], problems: [], truncated: false },
     });
   });
 
@@ -278,6 +279,7 @@ describe("answer_question", () => {
       milestoneInterviews: [],
       milestoneReviews: [],
       waitingMerges: { merges: [], truncated: false },
+      dependencyAlerts: { alerts: [], problems: [], truncated: false },
     });
   });
 
