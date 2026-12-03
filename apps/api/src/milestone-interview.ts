@@ -2,8 +2,11 @@ import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import {
   MilestoneId,
   MilestoneInterviewAcceptResult,
+  MilestoneInterviewAnswerRequest,
+  MilestoneInterviewAnswerResult,
   MilestoneInterviewTurnRequest,
   MilestoneInterviewView,
+  WaitingMilestoneInterview,
 } from "@andy/contracts";
 import { actorOf, type AuthEnv } from "./auth";
 import { streamChatTurn } from "./chat-sse";
@@ -88,6 +91,42 @@ const routes = {
       ),
     },
   }),
+  answer: createRoute({
+    ...secured,
+    method: "post",
+    path: `${path}/answers`,
+    request: {
+      params: Params,
+      body: {
+        content: { "application/json": { schema: MilestoneInterviewAnswerRequest } },
+        required: true,
+      },
+    },
+    responses: {
+      200: json(
+        MilestoneInterviewAnswerResult,
+        "The draft with the answer; `redraft`: the turn the last required answer started (AI-485), or null",
+      ),
+      400: json(ErrorBody, "Invalid answer"),
+      403: json(ErrorBody, "Only the owner"),
+      404: json(ErrorBody, "No such project or milestone"),
+      409: json(
+        ErrorBody,
+        "No draft, a newer draft, no such question, or an accept has started: nothing stored",
+      ),
+    },
+  }),
+  waiting: createRoute({
+    ...secured,
+    method: "get",
+    path: "/api/milestone-interviews/waiting",
+    responses: {
+      200: json(
+        z.array(WaitingMilestoneInterview),
+        "Milestone interviews whose drafts ask questions, every project (AI-485); empty for anyone but the owner",
+      ),
+    },
+  }),
   clear: createRoute({
     ...secured,
     method: "delete",
@@ -114,6 +153,17 @@ export function registerMilestoneInterviewRoutes(
     const { projectId, milestoneId } = c.req.valid("param");
     return c.json(await interview.accept(projectId, milestoneId, actorOf(c.get("identity"))), 200);
   });
+  app.openapi(routes.answer, async (c) => {
+    const { projectId, milestoneId } = c.req.valid("param");
+    const body = c.req.valid("json");
+    const actor = actorOf(c.get("identity"));
+    // AI-485: the last required answer runs a whole redraft turn before it answers.
+    c.get("extendDeadline")?.();
+    return c.json(await interview.answer(projectId, milestoneId, actor, body, "ui"), 200);
+  });
+  app.openapi(routes.waiting, async (c) =>
+    c.json(await interview.waiting(actorOf(c.get("identity"))), 200),
+  );
   app.openapi(routes.clear, async (c) => {
     const { projectId, milestoneId } = c.req.valid("param");
     await interview.clear(projectId, milestoneId, actorOf(c.get("identity")));
