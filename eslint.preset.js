@@ -5,12 +5,15 @@
 //
 // What it checks, beyond js + typescript-eslint recommended:
 // - type-aware rules (typescript-eslint recommendedTypeChecked + a few strict ones);
-// - layer boundaries: `layers` lists, per file glob, the imports those files may not use;
+// - layer boundaries (layers/boundaries): `layers` lists, per file glob, the imports those files
+//   may not use; every layer a file matches applies, so overlapping layers add up;
 // - import cycles (import-x/no-cycle, resolved through tsconfig paths and workspace packages);
 // - file size: max-lines for source files, a higher one for tests.
+import { posix, relative, sep } from "node:path";
 import js from "@eslint/js";
 import { createTypeScriptImportResolver } from "eslint-import-resolver-typescript";
 import importX from "eslint-plugin-import-x";
+import { minimatch } from "minimatch";
 import tseslint from "typescript-eslint";
 
 // import-x's TypeScript settings, with the resolver swapped for the flat-config one below.
@@ -27,6 +30,51 @@ const TEST_FILES = [
   "**/fakes/**",
 ];
 
+const toPosix = (p) => p.split(sep).join("/");
+
+/**
+ * layers/boundaries: reports an import (static, re-export or dynamic) that a layer the file belongs
+ * to forbids. Options: `{ rootDir, layers }` as in strictPreset. A forbid glob is matched against
+ * the import as written (`@app/db`, `@app/db/*`) and, for a relative import, against the path it
+ * points to from the repo root (`src/adapters/**`).
+ */
+export const layerBoundaries = {
+  meta: {
+    type: "problem",
+    docs: { description: "Forbid imports across layer boundaries" },
+    schema: false,
+    messages: { forbidden: "'{{source}}' crosses a layer boundary: {{message}}" },
+  },
+  create(context) {
+    const [{ rootDir, layers = [] } = {}] = context.options;
+    const file = toPosix(relative(rootDir, context.filename));
+    const matches = (path, globs = []) => globs.some((g) => minimatch(path, g, { dot: true }));
+    const active = layers.filter((l) => matches(file, l.files) && !matches(file, l.ignores));
+    if (active.length === 0) return {};
+    const check = (node) => {
+      const source = node.source?.value;
+      if (typeof source !== "string") return;
+      const targets = [source];
+      if (source.startsWith(".")) targets.push(posix.join(posix.dirname(file), source));
+      for (const layer of active) {
+        if (targets.some((t) => matches(t, layer.forbid))) {
+          context.report({
+            node,
+            messageId: "forbidden",
+            data: { source, message: layer.message },
+          });
+        }
+      }
+    };
+    return {
+      ImportDeclaration: check,
+      ExportNamedDeclaration: check,
+      ExportAllDeclaration: check,
+      ImportExpression: check,
+    };
+  },
+};
+
 /**
  * @param {object} options
  * @param {string} options.rootDir The repo root (`import.meta.dirname` in eslint.config.js).
@@ -34,7 +82,8 @@ const TEST_FILES = [
  * @param {string[]} [options.untyped] TS files no tsconfig includes (tool configs, .d.mts):
  *   linted without type information.
  * @param {{ files: string[], ignores?: string[], forbid: string[], message: string }[]} [options.layers]
- *   Layer boundaries: files matching `files` may not import a module matching any `forbid` glob.
+ *   Layer boundaries: files matching `files` (minus `ignores`) may not import a module matching any
+ *   `forbid` glob. A file in several layers gets every one's restrictions.
  * @param {{ source?: number, test?: number }} [options.maxLines] Default 600 and 1000.
  */
 export function strictPreset({ rootDir, ignores = [], untyped = [], layers = [], maxLines = {} }) {
@@ -98,15 +147,9 @@ export function strictPreset({ rootDir, ignores = [], untyped = [], layers = [],
         "@typescript-eslint/consistent-type-imports": "off",
       },
     },
-    ...layers.map((layer) => ({
-      files: layer.files,
-      ...(layer.ignores ? { ignores: layer.ignores } : {}),
-      rules: {
-        "no-restricted-imports": [
-          "error",
-          { patterns: [{ group: layer.forbid, message: layer.message }] },
-        ],
-      },
-    })),
+    {
+      plugins: { layers: { rules: { boundaries: layerBoundaries } } },
+      rules: { "layers/boundaries": ["error", { rootDir, layers }] },
+    },
   );
 }

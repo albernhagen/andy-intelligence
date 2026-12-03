@@ -1,6 +1,7 @@
 // The shared strict preset (eslint.preset.js, kept in step by the Andy Intelligence baseline; edit
 // it there, not here). Add this project's layers as it grows, e.g.
-// { files: ["src/domain/**"], forbid: ["**/adapters/**"], message: "domain sees ports only" }.
+// { files: ["src/domain/**"], forbid: ["src/adapters/**"], message: "domain sees ports only" }.
+// A file in several layers gets all their restrictions.
 import { strictPreset } from "./eslint.preset.js";
 
 export default [

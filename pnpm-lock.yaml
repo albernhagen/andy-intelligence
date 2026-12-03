@@ -7,8 +7,8 @@ settings:
 overrides:
   '@grpc/grpc-js@<1.13.6': 1.14.6
   glob@>=9.0.0 <14.0.2: 14.0.3
-  minimatch@>=7.0.0 <11.0.1: 11.0.4
-  glob>minimatch: 11.0.4
+  minimatch@>=7.0.0 <11.0.1: 11.0.9
+  glob>minimatch: 11.0.9
 
 importers:
 
@@ -38,6 +38,9 @@ importers:
       lefthook:
         specifier: ^2.2.2
         version: 2.2.2
+      minimatch:
+        specifier: ^11.0.9
+        version: 11.0.9
       prettier:
         specifier: ^3.10.1
         version: 3.10.1
@@ -3646,10 +3649,6 @@ packages:
   minimalistic-assert@1.0.1:
     resolution: {integrity: sha512-UtJcAD4yEaGtjPezWuO9wC4nwUnVH/8/Im3yEHQP4b67cXlD/Qr9hdITCU1xDbSEXg2XKNaP8jsReV7vQd00/A==}
 
-  minimatch@11.0.4:
-    resolution: {integrity: sha512-/UJ1dEoVQTjPNDh6SGlUo+ueLMmoHTas4q+8yaAR/5t6nLAIiBDJtoYUh20IYleix7ehiQkgczb84PE3uzHkxg==}
-    engines: {node: 20 || >=22}
-
   minimatch@11.0.9:
     resolution: {integrity: sha512-KCFkfyjqerNlSstjlhIGNXIKZGA/6O4V4RlhZ+Dsr621SPPw0mzlypE9D9ZOoPiVefHID+j7/XuMMlqfD/F60Q==}
     engines: {node: 20 || >=22}
@@ -7040,7 +7039,7 @@ snapshots:
       eslint: 10.15.0(jiti@2.7.0)
       eslint-import-context: 0.1.9(unrs-resolver@1.13.0)
       is-glob: 4.0.3
-      minimatch: 11.0.4
+      minimatch: 11.0.9
       semver: 7.8.6
       stable-hash-x: 0.2.0
       unrs-resolver: 1.13.0
@@ -8099,11 +8098,6 @@ snapshots:
     optional: true
 
   minimalistic-assert@1.0.1: {}
-
-  minimatch@11.0.4:
-    dependencies:
-      '@isaacs/nonrecursive-glob-match': 1.1.0
-      brace-expansion: 5.0.13
 
   minimatch@11.0.9:
     dependencies:
