@@ -90,18 +90,18 @@ export class MilestoneHolds {
     if (id === null) return null;
     const own = milestoneHoldReason(id, await this.milestone(id));
     if (own !== null || this.order === null) return own;
-    return this.aheadReason(id);
+    return this.aheadReason(id, this.order);
   }
 
   /** In-order mode: why milestone `id` waits for an earlier approved one, or null. */
-  private async aheadReason(id: string): Promise<string | null> {
+  private async aheadReason(id: string, order: MilestoneEpicReader): Promise<string | null> {
     const ordered = await this.ordered();
     const at = ordered?.findIndex((m) => m.id === id) ?? -1;
     // Fail closed: a list that can't be read, or misses the milestone, holds its tickets.
     if (!ordered || at < 0) return ORDER_UNREADABLE;
     for (const earlier of ordered.slice(0, at)) {
       if (earlier.status !== "approved") continue;
-      const done = await this.isDone(earlier);
+      const done = await this.isDone(earlier, order);
       if (done === null) return `Milestone ${earlier.name} can't be read`;
       if (!done) return milestoneAheadReason(earlier);
     }
@@ -125,10 +125,10 @@ export class MilestoneHolds {
   }
 
   /** Whether `m` is done, read once per pass; null when its epics can't be read. */
-  private isDone(m: Milestone): Promise<boolean | null> {
+  private isDone(m: Milestone, order: MilestoneEpicReader): Promise<boolean | null> {
     let pending = this.done.get(m.id);
     if (!pending) {
-      pending = this.order!(m.id)
+      pending = order(m.id)
         .then((tickets) => milestoneDone(m, milestoneEpics(tickets, m.id)))
         .catch((err: unknown) => {
           log("milestone epics not read: later milestones wait", {

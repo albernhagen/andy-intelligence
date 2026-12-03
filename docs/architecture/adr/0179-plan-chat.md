@@ -1,6 +1,6 @@
 ---
 title: The plan step plans milestones in a chat with Claude over the merged brief, stored as the project's proposal
-status: accepted
+status: accepted; amended by 0195 (an answer to the plan's last required question runs a redraft turn)
 date: 2026-12-01
 amends: 0171 (second caller; a second chat step), 0174 (the stored-conversation turn is shared)
 ---

@@ -110,6 +110,11 @@ export const PARITY: readonly ParityEntry[] = [
     note: "The web streams the reply as it is written (server-sent events); plan_chat returns it whole.",
   },
   {
+    action: "Project plan: answer its open questions, redraft with the answers (AI-486)",
+    routes: [`POST ${P}/plan/answers`, `POST ${P}/plan/redraft`],
+    tools: ["answer_plan_question", "redraft_project_plan"],
+  },
+  {
     action:
       "Ideate: chat with Claude to shape an idea into an epic, read the conversation, start over, record the proposal (AI-433)",
     routes: [
@@ -264,6 +269,11 @@ export const PARITY: readonly ParityEntry[] = [
     routes: [`GET ${P}/onboarding`, `POST ${P}/onboarding/marks`],
     tools: ["project_setup"],
     note: "`project_setup` returns the steps as `onboarding` and marks with `mark`.",
+  },
+  {
+    action: "Baseline version and drift per repo; open the App's update PR (AI-496)",
+    routes: [`GET ${P}/baseline`, `POST ${P}/baseline/update`],
+    tools: ["baseline_status", "open_baseline_update"],
   },
   {
     action: "Create a project",

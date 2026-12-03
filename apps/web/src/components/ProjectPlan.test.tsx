@@ -18,6 +18,7 @@ const plan = {
       },
       { title: "Log a run", goal: "Andy logs a run.", doneWhen: ["Run listed"], slices: ["Form"] },
     ],
+    questions: [],
   },
   proposedBy: "user:andy",
   proposedAt: "2026-11-12T10:00:00.000Z",
@@ -25,6 +26,7 @@ const plan = {
   decidedAt: null,
   reason: null,
   epicIds: [],
+  answers: [],
 };
 
 async function open(path: string) {
@@ -73,6 +75,49 @@ describe("project plan", () => {
     await h.user.click(reject);
     expect(await within(section).findByText("Too big")).toBeTruthy();
     expect(await h.tracker.listTickets("trl")).toEqual([]);
+  });
+
+  it("GivenAPlanWithQuestions_WhenAndyAnswersInTheInbox_ThenTheAnswerIsStoredAndTheRedraftSaysWhyNot", async () => {
+    const h = renderApp("/all/inbox");
+    await h.tracker.createProject({ name: "Trail log", key: "TRL" });
+    const question = (q: string, required: boolean) => ({
+      question: q,
+      required,
+      context: "The brief doesn't say.",
+      options: [
+        { label: "Now", consequence: "In M1." },
+        { label: "Later", consequence: "A last milestone." },
+      ],
+      recommendation: { answer: "Later", reason: "Smaller first slice." },
+    });
+    await h.tracker.updateProject("trl", {
+      projectPlan: {
+        ...plan,
+        proposal: {
+          ...plan.proposal,
+          questions: [question("Is billing in v1?", true), question("Phone first?", false)],
+        },
+      },
+    });
+    await h.queryClient.invalidateQueries();
+    const section = await screen.findByRole("region", { name: "Open questions" });
+    expect(within(section).getByText("1 required question before the plan is right")).toBeTruthy();
+    expect(within(section).getByText("Required")).toBeTruthy();
+    expect(within(section).getByText("Optional")).toBeTruthy();
+    const billing = within(section).getByRole("listitem", { name: "Question: Is billing in v1?" });
+    await h.user.click(within(billing).getByRole("button", { name: "Now" }));
+    // The harness has no chat or executor, so the redraft says why; the answer stands.
+    expect(
+      await within(section).findByText(/Not redrafted: .*Your answers are kept\./),
+    ).toBeTruthy();
+    await waitFor(async () =>
+      expect((await h.tracker.getProject("trl"))?.projectPlan?.answers).toMatchObject([
+        { question: 0, answer: "Now" },
+      ]),
+    );
+    expect(
+      await within(section).findByRole("button", { name: "Redraft with answers" }),
+    ).toBeTruthy();
   });
 
   it("GivenOnlyAWaitingPlan_WhenTheInboxOpens_ThenItCountsThePlanAndDoesNotSayNothingNeedsYou", async () => {

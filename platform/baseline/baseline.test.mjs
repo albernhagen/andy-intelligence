@@ -560,14 +560,23 @@ describe("configFor", () => {
     for (const check of evalChecks) expect(requiredChecks(config)).not.toContain(check);
   });
 
-  it("GivenAManagedRepoWithoutTheJobs_WhenConfigured_ThenReleaseNoteAndUiScreenshotsAreNotRequired", () => {
-    const base = loadConfig();
-    const config = configFor(base, "albernhagen/managed", manifest.source);
-    expect(requiredChecks(base)).toEqual(
-      expect.arrayContaining(["release-note", "ui-screenshots"]),
-    );
-    expect(requiredChecks(config)).not.toContain("release-note");
+  it("GivenAManagedRepo_WhenConfigured_ThenReleaseNoteAndE2eAreRequiredButNotUiScreenshots", () => {
+    // AI-490: release-note and e2e are carried; ui-screenshots is this repo's own.
+    const config = configFor(loadConfig(), "albernhagen/managed", manifest.source);
+    expect(requiredChecks(config)).toEqual(expect.arrayContaining(["release-note", "e2e"]));
     expect(requiredChecks(config)).not.toContain("ui-screenshots");
+  });
+
+  it("GivenTheSourceRepo_WhenConfigured_ThenManagedOnlyChecksAreDropped", () => {
+    const base = loadConfig();
+    expect(base.managedOnlyChecks).toEqual(["e2e"]);
+    for (const tagAppId of [null, 7]) {
+      const config = configFor(base, manifest.source, manifest.source, { tagAppId });
+      expect(requiredChecks(config)).not.toContain("e2e");
+      expect(requiredChecks(config)).toEqual(
+        expect.arrayContaining(["release-note", "ui-screenshots"]),
+      );
+    }
   });
 });
 

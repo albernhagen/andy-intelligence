@@ -3,6 +3,7 @@ import { Link, useParams, useRouterState } from "@tanstack/react-router";
 import { MergeMode, type Project } from "@andy/contracts";
 import { suggestedMergeMode } from "@andy/domain";
 import { LayerOrderHint } from "@/components/RouteLayers";
+import { BaselineStatus } from "@/components/BaselineStatus";
 import { LogoSettings } from "@/components/LogoSettings";
 import { ProjectMark } from "@/components/ProjectMark";
 import { ClearQuotaIdle } from "@/components/ClearQuotaIdle";
@@ -50,6 +51,11 @@ import {
 
 const SECTIONS = [
   { id: "setup", title: "Setup", what: "Where this project's plan and setup stand." },
+  {
+    id: "baseline",
+    title: "Baseline",
+    what: "Each repo's guardrail files: the baseline version it records and what differs.",
+  },
   { id: "logo", title: "Logo", what: "The mark shown wherever this project is named." },
   { id: "automation", title: "Automation", what: "What runs on its own, and what waits for you." },
   { id: "limits", title: "Limits", what: "How much this project may do at once, ask and spend." },
@@ -172,6 +178,8 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
           <SetupChecklist projectId={project.id} />
         </section>
       );
+    case "baseline":
+      return <BaselineStatus projectId={project.id} />;
     case "logo":
       return <LogoSettings project={project} />;
     case "automation":

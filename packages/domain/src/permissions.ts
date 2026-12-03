@@ -34,6 +34,7 @@ export const OWNER_ACTIONS = {
   release: "promote or roll back a release",
   reserve_adr_number: "reserve an ADR number",
   epic_check: "turn an epic's check on or off, or close an epic waiting for it",
+  update_baseline: "open a baseline update PR",
 } as const;
 
 export type OwnerAction = keyof typeof OWNER_ACTIONS;

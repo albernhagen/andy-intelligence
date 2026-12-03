@@ -1126,3 +1126,49 @@ export function useRemoveProjectLogo(projectId: string) {
     unwrap(await api.DELETE("/api/projects/{projectId}/logo", { params: { path: { projectId } } })),
   );
 }
+
+/**
+ * Each repo's project baseline: recorded version and drift (AI-496). Not polled: the API caches
+ * the GitHub reads for 5 minutes; "Check again" reads afresh.
+ */
+export function useBaselineStatus(projectId: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["baseline", projectId],
+    staleTime: 5 * 60_000,
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/projects/{projectId}/baseline", {
+          params: { path: { projectId }, query: {} },
+        }),
+      ),
+  });
+}
+
+/** "Check again" for the baseline: reads GitHub afresh (the API allows it every 10 s at most). */
+export function useBaselineRecheck(projectId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () =>
+      unwrap(
+        await api.GET("/api/projects/{projectId}/baseline", {
+          params: { path: { projectId }, query: { refresh: "true" } },
+        }),
+      ),
+    onSuccess: (data) => queryClient.setQueryData(["baseline", projectId], data),
+  });
+}
+
+/** "Open update PR" (AI-496): the App opens one PR bringing the repo to the baseline. */
+export function useOpenBaselineUpdate(projectId: string) {
+  const api = useApi();
+  return useWrite(async (repo: string) =>
+    unwrap(
+      await api.POST("/api/projects/{projectId}/baseline/update", {
+        params: { path: { projectId } },
+        body: { repo },
+      }),
+    ),
+  );
+}

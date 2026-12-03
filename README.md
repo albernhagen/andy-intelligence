@@ -16,7 +16,7 @@ What is built on `main` now. Target design: [ARCHITECTURE.md](docs/architecture/
  Agent tasks ◀─▶ agent-run.yml → claude-executor.yml (GitHub Actions; dispatched by the App, call back with OIDC)
 ```
 
-**Working** (full list: [`docs/how-it-works.md`](docs/how-it-works.md)): a board and Needs-you inbox, the Claude connector (MCP), Refine and Build agent tasks on GitHub Actions or a local runner (a build gets the packages its approved plan names, added outside the sandbox), PR checks and review agents, a fix task when a required check fails on an agent PR (at most 2 per PR), the merge gate, MCP `merge_pr` for coordinator sessions and Andy's Merge button (Needs-you, ticket panel) through a merge queue per repo that syncs only the next PR (held while `main` is red; syncing every open PR is a project setting), dispatch under quota and spend caps, product discovery before the brief (`/discover`), one command for every local check and a skill for the PR rules (`pnpm ready`, `/ship-pr`), a setup path that walks a new managed repo through every onboarding step, a What's next card per project (MCP `next_actions`), epics and the roadmap (a page and a case per milestone; an agent drafts an epic's tickets for Andy's approval on its panel, into Ideas or Up next; a project switch builds one milestone at a time, in order; the `epic` merge mode merges child tickets into the epic's branch), digest, What's new, releases (a page and MCP) with promote and rollback, a verify agent task after each deploy that moves Verifying tickets (a failed one gets up to two fix builds before it asks Andy), dashboards, project logos and Needs-you email. Each feature: [`docs/features/`](docs/features/). New detail goes in `docs/how-it-works.md`, so this section stays one screen.
+**Working** (full list: [`docs/how-it-works.md`](docs/how-it-works.md)): a board and Needs-you inbox, the Claude connector (MCP), Refine and Build agent tasks on GitHub Actions or a local runner (a build gets the packages its approved plan names, added outside the sandbox), PR checks and review agents, a fix task when a required check fails on an agent PR (at most 2 per PR), the merge gate, MCP `merge_pr` for coordinator sessions and Andy's Merge button (Needs-you, ticket panel) through a merge queue per repo that syncs only the next PR (held while `main` is red; syncing every open PR is a project setting), dispatch under quota and spend caps, product discovery before the brief (`/discover`), one command for every local check and a skill for the PR rules (`pnpm ready`, `/ship-pr`), a setup path that walks a new managed repo through every onboarding step, a What's next card per project (MCP `next_actions`), epics and the roadmap (a page and a case per milestone; an agent drafts an epic's tickets for Andy's approval on its panel, into Ideas or Up next; a project switch builds one milestone at a time, in order; the `epic` merge mode merges child tickets into the epic's branch), digest, What's new, releases (a page and MCP) with promote and rollback, a verify agent task after each deploy that moves Verifying tickets (a failed one gets up to two fix builds before it asks Andy), dashboards, project logos, Needs-you email and each repo's baseline version and drift with an update PR from the App (project settings → Baseline). Each feature: [`docs/features/`](docs/features/). New detail goes in `docs/how-it-works.md`, so this section stays one screen.
 
 **Not built yet:** releases: each project stores a deploy kind (`none` or `cloud-run`) and its environments, but nothing deploys from them; Needs you has no push notification (M7); one task at a time per ticket; the digest is not sent anywhere.
 
@@ -45,7 +45,7 @@ Tools: Node from `.nvmrc`; pnpm (`corepack enable`); Terraform from `.terraform-
 pnpm install
 pnpm test        # vitest, all packages (`--coverage`: coverage and its floors, as CI runs it)
 pnpm typecheck
-pnpm lint
+pnpm lint        # eslint (strict shared preset), knip (dead code), prettier
 pnpm build
 pnpm ready       # all of the above checks in one run, as CI's `check` (`--body <file>`: a PR description too)
 pnpm format      # prettier --write
@@ -69,6 +69,8 @@ node scripts/coordinator/<tool>.mjs --help  # coordinator tools (runbook coordin
 | pre-push   | `pnpm typecheck`, tests the push affects on a quarter of the cores (ADR-0113, AI-219) |
 
 Claude Code runs `scripts/format-edited-file.mjs` after each Edit/Write (`.claude/settings.json`): Prettier + ESLint `--fix` on that file; unfixable lint errors go to the agent. CI runs these plus build and actionlint; job `check` waits on parallel parts (lint, typecheck, test with coverage, build) and passes only when all succeed (AI-402). Format failure on commit: `pnpm format`, re-stage. `--no-verify` is for emergencies only.
+
+Strict lint (AI-497): `eslint.preset.js` (type-aware rules, layer boundaries, import cycles, max-lines) and `tsconfig.strict.json` are shared with managed projects; this repo's layers are in `eslint.config.js`. Findings older than the preset live in `eslint-suppressions.json`; a new one fails. Fixed one? `pnpm exec eslint <file> --prune-suppressions`. Dead code: `knip` (`knip.jsonc`, whose `ignoreIssues` is its baseline).
 
 Security checks on PRs, the project baseline and running locally: [`docs/develop-checks.md`](docs/develop-checks.md).
 
@@ -113,28 +115,31 @@ pnpm --filter @andy/web icons                # rebuild favicon and app icons fro
 
 ## Layout
 
-| Path                  | What                                                                                                                                   |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/api`            | Hono API, MCP endpoint + its OAuth server; serves the SPA                                                                              |
-| `apps/web`            | React + Vite + shadcn UI; design rules in `design.md`                                                                                  |
-| `apps/local-runner`   | Local runner CLI: claims agent tasks, runs them on Andy's Mac                                                                          |
-| `packages/contracts`  | Zod entities, ports, fakes, contract suites                                                                                            |
-| `packages/domain`     | Ticket and project rules: stages, DoR, Needs-you, repo registration                                                                    |
-| `packages/store`      | Firestore client, converters, `FirestoreWorkTracker`                                                                                   |
-| `packages/github`     | GitHub App adapter: `GitHubCodeHost`, webhook HMAC + mapping                                                                           |
-| `infra/bootstrap`     | One-time GCP bootstrap (state bucket, GitHub OIDC)                                                                                     |
-| `infra/control-plane` | Control-plane GCP resources                                                                                                            |
-| `infra/billing`       | Budgets (control plane + managed projects), opt-in kill switches                                                                       |
-| `infra/dns`           | Cloudflare records for `ai.andybernhagen.com` (local plans only)                                                                       |
-| `infra/modules`       | Terraform modules, managed projects: `project-env`, `-budget`, `-alerts`                                                               |
-| `scripts`             | Repo tooling: format hook, review gate, coordinator tools                                                                              |
-| `platform/actions`    | Composite actions behind every required check (baseline)                                                                               |
-| `platform/baseline`   | Baseline manifest, GitHub config JSON, `baseline.mjs` (the root package's `bin`: `npx -y github:albernhagen/andy-intelligence#v1.3.0`) |
-| `platform/executor`   | Permission profile for headless agent tasks (ADR-0051)                                                                                 |
-| `platform/procedures` | Agent procedures and their output schemas                                                                                              |
-| `context-budget.json` | Size budgets for agent-loaded docs (`pnpm context:check`, ADR-0046)                                                                    |
-| `template`            | Files copied into managed repos (managed, seed, starter)                                                                               |
-| `lefthook.yml`        | Git hooks: pre-commit lint/format, pre-push checks                                                                                     |
-| `firebase.json`       | Firestore emulator config for `pnpm test:firestore`                                                                                    |
+| Path                                     | What                                                                                                                                   |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/api`                               | Hono API, MCP endpoint + its OAuth server; serves the SPA                                                                              |
+| `apps/web`                               | React + Vite + shadcn UI; design rules in `design.md`                                                                                  |
+| `apps/local-runner`                      | Local runner CLI: claims agent tasks, runs them on Andy's Mac                                                                          |
+| `packages/contracts`                     | Zod entities, ports, fakes, contract suites                                                                                            |
+| `packages/domain`                        | Ticket and project rules: stages, DoR, Needs-you, repo registration                                                                    |
+| `packages/store`                         | Firestore client, converters, `FirestoreWorkTracker`                                                                                   |
+| `packages/github`                        | GitHub App adapter: `GitHubCodeHost`, webhook HMAC + mapping                                                                           |
+| `infra/bootstrap`                        | One-time GCP bootstrap (state bucket, GitHub OIDC)                                                                                     |
+| `infra/control-plane`                    | Control-plane GCP resources                                                                                                            |
+| `infra/billing`                          | Budgets (control plane + managed projects), opt-in kill switches                                                                       |
+| `infra/dns`                              | Cloudflare records for `ai.andybernhagen.com` (local plans only)                                                                       |
+| `infra/modules`                          | Terraform modules, managed projects: `project-env`, `-budget`, `-alerts`                                                               |
+| `scripts`                                | Repo tooling: format hook, review gate, coordinator tools                                                                              |
+| `platform/actions`                       | Composite actions behind every required check (baseline)                                                                               |
+| `platform/baseline`                      | Baseline manifest, GitHub config JSON, `baseline.mjs` (the root package's `bin`: `npx -y github:albernhagen/andy-intelligence#v1.3.0`) |
+| `platform/executor`                      | Permission profile for headless agent tasks (ADR-0051)                                                                                 |
+| `platform/procedures`                    | Agent procedures and their output schemas                                                                                              |
+| `context-budget.json`                    | Size budgets for agent-loaded docs (`pnpm context:check`, ADR-0046)                                                                    |
+| `template`                               | Files copied into managed repos (managed, seed, starter)                                                                               |
+| `lefthook.yml`                           | Git hooks: pre-commit lint/format, pre-push checks                                                                                     |
+| `eslint.preset.js`                       | Shared strict ESLint preset (AI-497); `eslint.config.js` adds this repo's layers                                                       |
+| `tsconfig.strict.json`                   | Shared strict compiler flags; `tsconfig.base.json` extends it                                                                          |
+| `eslint-suppressions.json`, `knip.jsonc` | Lint and dead-code baselines of findings older than the preset                                                                         |
+| `firebase.json`                          | Firestore emulator config for `pnpm test:firestore`                                                                                    |
 
 Runbooks for every manual step: [`docs/runbooks/`](docs/runbooks/). Deploys (`deploy.yml`), and promote or rollback (`release.yml`, `workflow_dispatch` on `main`): [`deploy-and-rollback.md`](docs/runbooks/deploy-and-rollback.md).
