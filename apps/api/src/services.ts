@@ -87,6 +87,7 @@ import { ConnectedCodeHost, GitHubConnection, gitHubCodeHost } from "./github/co
 import { BaselineProposer } from "./github/registration";
 import { ChatService } from "./chat-service";
 import { BriefChatService } from "./brief-chat-service";
+import { BriefQuestions } from "./brief-questions";
 import { PlanChatService } from "./plan-chat-service";
 import { PlanQuestions } from "./plan-questions";
 import { IdeateChatService } from "./ideate-chat-service";
@@ -675,6 +676,8 @@ export function createServices(raw: AppDeps): Services {
   const planChat = new PlanChatService(deps.tracker, plans, brief, chat, now);
   // AI-486: the plan's questions; the last required answer redrafts (chat on, else a task).
   const planQuestions = new PlanQuestions(plans, planChat, runs);
+  // AI-502: the brief draft's questions, the same way (chat on, else a draft-brief task).
+  const briefQuestions = new BriefQuestions(brief, briefChat, runs);
   // AI-433: the ideate chat, the same way.
   const ideateChat = new IdeateChatService(deps.tracker, ideate, brief, chat, now);
   // AI-434: a milestone's interview, the same way; absent without a milestone store.
@@ -804,6 +807,7 @@ export function createServices(raw: AppDeps): Services {
     plans,
     planChat,
     planQuestions,
+    briefQuestions,
     ideateChat,
     milestoneInterview,
     refineChat,

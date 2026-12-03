@@ -1,7 +1,9 @@
 import {
   BRIEF_SECTIONS,
   BriefDraftOutput,
+  DraftAnswerRequest,
   WorkTrackerError,
+  type DraftAnswer,
   type BriefChat,
   type BriefDraft,
   type BriefFound,
@@ -14,6 +16,13 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { parseBrief } from "./brief-parse";
+import {
+  carryLateDraftAnswers,
+  draftPriorAnswers,
+  draftRedraftDue,
+  draftRedraftable,
+  type DraftPriorAnswers,
+} from "./draft-questions";
 import { DomainError } from "./errors";
 import { requireCan, requireOwnAgentTask } from "./permissions";
 
@@ -94,6 +103,14 @@ export function renderBrief(answers: BriefAnswers): BriefRender {
   }
   return { ok: true, markdown: `${parts.join("\n\n")}\n` };
 }
+
+/** A draft may be redrafted by hand once it has an answer and no required question is open. */
+export const briefRedraftable = (draft: BriefDraft): boolean =>
+  draftRedraftable(draft.output.questions, draft.answers);
+
+/** For a redraft's prompt: the draft's answered and unanswered questions; null when it asked none. */
+export const briefPriorAnswers = (draft: BriefDraft | null): DraftPriorAnswers | null =>
+  draft ? draftPriorAnswers(draft.output.questions, draft.answers) : null;
 
 /** Where the brief lives in a project repo (ADR-0053). */
 export const BRIEF_PATH = "docs/product/brief.md";
@@ -338,13 +355,92 @@ export class BriefService {
     const project = await this.tracker.getProject(run.projectId);
     if (!project) throw new WorkTrackerError("not_found", `project ${run.projectId} not found`);
     if (project.briefDraft?.runId === run.id) return project.briefDraft;
-    const draft: BriefDraft = {
-      output: BriefDraftOutput.parse(output),
-      runId: run.id,
-      draftedAt: this.now().toISOString(),
-    };
+    // AI-502: answers given after the task started missed its prompt; the new draft carries them.
+    const draft = this.newDraft(
+      BriefDraftOutput.parse(output),
+      run.id,
+      project.briefDraft,
+      run.createdAt ?? undefined,
+    );
     await this.tracker.updateProject(run.projectId, { briefDraft: draft });
     return draft;
+  }
+
+  private newDraft(
+    output: BriefDraftOutput,
+    runId: string,
+    previous: BriefDraft | null,
+    since: string | undefined,
+  ): BriefDraft {
+    const carried = carryLateDraftAnswers(
+      output.questions,
+      previous ? { questions: previous.output.questions, answers: previous.answers } : null,
+      since,
+    );
+    return {
+      output: { ...output, questions: carried.questions },
+      runId,
+      draftedAt: this.now().toISOString(),
+      answers: carried.answers,
+    };
+  }
+
+  /**
+   * Andy answers one of the draft's questions (AI-502, ADR-0198), by its 0-based index; a second
+   * answer to the same question replaces the first. `redraftDue`: this answer settled the last
+   * open decision, so the caller starts a redraft with every answer (`BriefQuestions` in the API).
+   * Refused without a draft, when the draft changed since the client read it (`draftedAt`), or
+   * without that question. Owner only.
+   */
+  async answer(
+    projectId: string,
+    input: DraftAnswerRequest,
+    actor: EventActor,
+  ): Promise<{ draft: BriefDraft; redraftDue: boolean }> {
+    requireCan(actor, "submit_brief", projectId);
+    const { draftedAt, question, answer } = DraftAnswerRequest.parse(input);
+    const project = await this.tracker.getProject(projectId);
+    if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
+    const draft = project.briefDraft;
+    if (!draft) {
+      throw new DomainError("not_acceptable", `project ${project.key} has no brief draft`);
+    }
+    if (draft.draftedAt !== draftedAt) {
+      throw new DomainError(
+        "not_acceptable",
+        "the brief was redrafted since you read it: read it again and answer its questions",
+      );
+    }
+    const questions = draft.output.questions;
+    if (question >= questions.length) {
+      throw new DomainError(
+        "not_acceptable",
+        `the draft has ${questions.length} question(s); there is no question ${question + 1}`,
+      );
+    }
+    const entry: DraftAnswer = {
+      question,
+      answer,
+      answeredBy: actor,
+      answeredAt: this.now().toISOString(),
+    };
+    const next: BriefDraft = {
+      ...draft,
+      answers: [...draft.answers.filter((a) => a.question !== question), entry].sort(
+        (a, b) => a.question - b.question,
+      ),
+    };
+    await this.tracker.updateProject(projectId, { briefDraft: next });
+    console.log(
+      JSON.stringify({
+        severity: "INFO",
+        message: "brief draft question answered",
+        component: "brief",
+        projectId,
+        question,
+      }),
+    );
+    return { draft: next, redraftDue: draftRedraftDue(questions, next.answers, question) };
   }
 
   /**
@@ -359,13 +455,15 @@ export class BriefService {
     expectedRev: string | null,
     chat: BriefChat | null,
     draft: { output: BriefDraftOutput; runId: string } | null,
+    /** When the turn started: answers given after it missed its prompt and are carried (AI-502). */
+    since?: string,
   ): Promise<{ stored: boolean; draft: BriefDraft | null }> {
     const project = await this.tracker.getProject(projectId);
     if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
     const rev = project.briefChat ? project.briefChat.rev : null;
     if (rev !== expectedRev) return { stored: false, draft: project.briefDraft };
     const stored: BriefDraft | null = draft
-      ? { output: draft.output, runId: draft.runId, draftedAt: this.now().toISOString() }
+      ? this.newDraft(draft.output, draft.runId, project.briefDraft, since)
       : null;
     await this.tracker.updateProject(projectId, {
       briefChat: chat,

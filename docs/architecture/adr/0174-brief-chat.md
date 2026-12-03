@@ -1,6 +1,6 @@
 ---
 title: The brief step drafts the brief in a chat with Claude, stored on the project, with a per-conversation spend cap
-status: accepted
+status: accepted, amended by 0198
 date: 2026-12-01
 amends: 0167 (the draft can come from a chat turn as well as the agent task), 0171 (first caller; an output tool on the port)
 ---

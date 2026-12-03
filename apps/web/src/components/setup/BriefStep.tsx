@@ -118,6 +118,7 @@ export function BriefStep({
         onSkip={() => setPage(0)}
         onDone={onDone}
         onAgent={() => setAgentMode(true)}
+        onRedraftRun={setDraftRun}
       />
     );
 

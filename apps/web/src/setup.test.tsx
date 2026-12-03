@@ -116,6 +116,18 @@ async function skipNotes(h: Awaited<ReturnType<typeof project>>) {
   await h.user.click(await screen.findByRole("button", { name: "Skip, fill in by hand" }));
 }
 
+/** An optional draft question (AI-502) whose recommendation is GCP. */
+const question = (line: string) => ({
+  question: line,
+  required: false,
+  context: "The notes don't say.",
+  options: [
+    { label: "GCP", consequence: "Cloud Run." },
+    { label: "AWS", consequence: "Lambda." },
+  ],
+  recommendation: { answer: "GCP", reason: "Your other projects run there." },
+});
+
 describe("setup path", () => {
   it("GivenAddProject_WhenAndyTypesAnInstalledRepo_ThenTheRepoAndAppStepsShowItsLimits", async () => {
     const h = renderApp("/projects/new", { githubConnected: true });
@@ -182,7 +194,7 @@ describe("setup path", () => {
     expect(proposal?.proposal.content).toBe(rendered.ok ? rendered.markdown : "");
   });
 
-  it("GivenAnAgentDraft_WhenAndyUsesIt_ThenTheFormHoldsItsAnswersAndItsQuestionsShow", async () => {
+  it("GivenAnAgentDraft_WhenAndyAnswersAQuestionAndUsesIt_ThenTheAnswerIsStoredAndTheFormHoldsTheDraft", async () => {
     const h = await project("/p/trl/setup");
     await h.tracker.updateProject("trl", {
       briefDraft: {
@@ -207,8 +219,9 @@ describe("setup path", () => {
           },
           research: "## Ideas",
           sources: [],
-          questions: ["Which cloud?"],
+          questions: [question("Which cloud?"), question("Which quality bar?")],
         },
+        answers: [],
       },
     });
     await h.queryClient.invalidateQueries();
@@ -217,11 +230,12 @@ describe("setup path", () => {
     expect(redraft.hasAttribute("disabled")).toBe(true);
     await fill(h, "Your notes", "A trail log.");
     expect(redraft.hasAttribute("disabled")).toBe(false);
-    await h.user.type(screen.getByLabelText("Which cloud?"), "GCP, see https://cloud.example.com");
-    // AI-419: a site linked in an answer counts too, and shows as a link.
-    expect(
-      (await screen.findByRole("link", { name: "cloud.example.com" })).getAttribute("href"),
-    ).toBe("https://cloud.example.com");
+    // AI-502: one click on an option answers; one optional question left, so no redraft yet.
+    const cloud = within(screen.getByRole("listitem", { name: "Question: Which cloud?" }));
+    await h.user.click(cloud.getByRole("button", { name: /^GCP/ }));
+    expect(await cloud.findByLabelText("Your answer")).toBeTruthy();
+    const stored = (await h.tracker.getProject("trl"))?.briefDraft;
+    expect(stored?.answers.map((a) => [a.question, a.answer])).toEqual([[0, "GCP"]]);
     await h.user.click(screen.getByRole("button", { name: /^Use this draft/ }));
     expect(await screen.findByDisplayValue("A log of trail runs.")).toBeTruthy();
   });
@@ -470,12 +484,16 @@ describe("setup path", () => {
       await h.queryClient.invalidateQueries();
     }
 
-    it("GivenChatOn_WhenAndySendsNotesAndAnswersAQuestion_ThenEachRoundUpdatesTheDraftInPlace", async () => {
+    it("GivenChatOn_WhenAndySendsNotesAndAnswersTheRequiredQuestion_ThenClaudeRedraftsInPlace", async () => {
       const model = new InMemoryChatModel({
         chunks: ["I drafted ", "the idea."],
         usage,
         fetched: ["https://trails.example.com/"],
-        toolInput: { answers, questions: ["Which cloud?"], research: "## Ideas" },
+        toolInput: {
+          answers,
+          questions: [{ ...question("Which cloud?"), required: true }],
+          research: "## Ideas",
+        },
       });
       const h = await project("/p/trl/setup", { chatModel: model });
       await chatOn(h);
@@ -483,20 +501,23 @@ describe("setup path", () => {
       await fill(h, "Your notes", "A trail log. https://trails.example.com");
       await h.user.click(draftIt);
       expect(await screen.findByText("I drafted the idea.")).toBeTruthy();
-      expect(await screen.findByLabelText("Which cloud?")).toBeTruthy();
+      expect(await screen.findByText("1 required question before the brief is right")).toBeTruthy();
       expect(model.calls[0]).toMatchObject({ fetchHosts: ["trails.example.com"] });
 
-      // Round two: answer in place and send; the questions update from the turn.
+      // AI-502: answering the last required question redrafts at once, with the answer.
       model.answer = {
         chunks: ["Cloud settled."],
         usage,
-        toolInput: { answers: { ...answers, cloud: "GCP" }, questions: ["Who uses it?"] },
+        toolInput: {
+          answers: { ...answers, cloud: "GCP" },
+          questions: [question("Who uses it?")],
+        },
       };
-      await h.user.type(screen.getByLabelText("Which cloud?"), "GCP");
-      await h.user.click(screen.getByRole("button", { name: /^Send/ }));
-      expect(await screen.findByText("Cloud settled.")).toBeTruthy();
-      expect(await screen.findByLabelText("Who uses it?")).toBeTruthy();
-      expect(model.calls[1]!.messages.at(-1)!.content).toContain("Q: Which cloud?\nA: GCP");
+      const cloud = within(screen.getByRole("listitem", { name: "Question: Which cloud?" }));
+      await h.user.click(cloud.getByRole("button", { name: /^GCP/ }));
+      expect(await screen.findByText("Claude redrafted the brief with your answers.")).toBeTruthy();
+      expect(await screen.findByText("Who uses it?")).toBeTruthy();
+      expect(model.calls[1]!.messages.at(-1)!.content).toContain('"answer":"GCP"');
 
       await h.user.click(screen.getByRole("button", { name: /^Use this draft/ }));
       expect(await screen.findByDisplayValue("A log of trail runs.")).toBeTruthy();

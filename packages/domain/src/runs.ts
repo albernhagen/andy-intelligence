@@ -12,6 +12,7 @@ import {
   PACKAGE_LIMITS,
   PlanPackages,
   type PlanPackage,
+  type BriefDraft,
   PR_SYNC_EMPTY,
   RUN_PROMPT_MAX,
   RUN_SUMMARY_MAX,
@@ -95,6 +96,7 @@ import {
 import { checkDor } from "./dor";
 import { BRIEF_PATH, DISCOVERY_PATH } from "./brief";
 import { andysWords } from "./brief-chat";
+import { typedAnswers } from "./draft-questions";
 import { briefContext } from "./brief-context";
 import type { NightUnattended } from "./night-unattended";
 import { RefineGate } from "./refine-gate";
@@ -432,7 +434,11 @@ export class RunService {
     // his notes, his answers and feedback, and discovery on the default branch; never the agent's.
     const draft =
       step === "draft-brief"
-        ? briefDraftInput(input, await this.readRepoDoc(projectId, repo, DISCOVERY_PATH))
+        ? briefDraftInput(
+            input,
+            await this.readRepoDoc(projectId, repo, DISCOVERY_PATH),
+            project.briefDraft,
+          )
         : null;
     if (draft?.feedback && !project.briefDraft) {
       throw new DomainError("not_acceptable", "there is no draft to redraft: draft it first");
@@ -3084,14 +3090,17 @@ export function refinePrompt(ticket: Ticket, repo: string, answered: Question[])
 function briefDraftInput(
   input: { notes?: string; feedback?: string | null },
   discovery: string | null,
+  stored: BriefDraft | null,
 ): BriefDraftInput {
   const { notes, feedback } = BriefDraftTaskRequest.parse({
     notes: input.notes,
     ...(input.feedback ? { feedback: input.feedback } : {}),
   });
+  // AI-502: answers Andy typed to the draft's questions are his words; a clicked option isn't.
+  const typed = stored ? typedAnswers(stored.output.questions, stored.answers) : [];
   return {
     notes,
     feedback: feedback ?? null,
-    fetchHosts: fetchHostsOf(notes, feedback && andysWords(feedback), discovery),
+    fetchHosts: fetchHostsOf(notes, feedback && andysWords(feedback), ...typed, discovery),
   };
 }

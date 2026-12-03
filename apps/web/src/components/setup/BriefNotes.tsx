@@ -8,16 +8,17 @@ import { Textarea } from "@/components/ui/input";
 import { Linkify } from "@/components/Linkify";
 import { QueryError } from "@/components/Status";
 import { toast } from "@/components/ui/toast";
-import { composeFeedback } from "@/lib/brief-draft";
+import { DraftQuestions, type RedraftOutcome } from "@/components/DraftQuestions";
 import { isActiveRun, useRun } from "@/lib/queries";
-import { useStartBriefDraft } from "@/lib/setup-queries";
+import { useAnswerBriefQuestion, useRedraftBrief, useStartBriefDraft } from "@/lib/setup-queries";
 import { MainButton, StepCard } from "./StepCard";
 
 /**
  * The brief step's first page (AI-412, ADR-0167): Andy pastes his notes (ideas, links, docs);
  * a draft-brief agent task reads them, the repo and pages on the hosts they link, and drafts
  * every answer with a research summary, sources and questions. He uses the draft to fill the
- * form, or redrafts with feedback. Skipping goes straight to the form, as before.
+ * form, answers its open questions (the last required answer redrafts it, AI-502), or redrafts
+ * with feedback. Skipping goes straight to the form, as before.
  */
 export function NotesPage({
   chatOff = null,
@@ -51,15 +52,9 @@ export function NotesPage({
 }) {
   const start = useStartBriefDraft(projectId);
   const [feedback, setFeedback] = useState("");
-  const [answers, setAnswers] = useState<Record<string, string>>({});
-  const composed = composeFeedback(
-    feedback,
-    agentDraft?.output.questions ?? [],
-    answers,
-    BRIEF_DRAFT_LIMITS.feedback,
-  );
-  // AI-419: the control plane also adds discovery's links, which this page doesn't read.
-  const linked = linkedHostsOf(notes, ...Object.values(answers), feedback);
+  const composed = feedback.trim();
+  // AI-419: the control plane also adds discovery's links and typed answers, not read here.
+  const linked = linkedHostsOf(notes, feedback);
   const hosts = linked.slice(0, BRIEF_DRAFT_LIMITS.fetchHosts);
   const pastCap = linked.length - hosts.length;
   const running = draftRun !== null;
@@ -76,7 +71,6 @@ export function NotesPage({
         onSuccess: (run) => {
           onDraftRun(run.id);
           setFeedback("");
-          setAnswers({});
           toast({ title: "Drafting the brief", description: "About 5 to 30 minutes." });
         },
       },
@@ -174,11 +168,7 @@ export function NotesPage({
         <DraftRunStatus projectId={projectId} runId={draftRun} onEnded={() => onDraftRun(null)} />
       )}
       {agentDraft && (
-        <DraftReview
-          draft={agentDraft}
-          answers={answers}
-          onAnswer={(q, a) => setAnswers((all) => ({ ...all, [q]: a }))}
-        />
+        <DraftReview draft={agentDraft} projectId={projectId} onRedraftRun={onDraftRun} />
       )}
       {agentDraft && (
         <div className="flex flex-col gap-2">
@@ -249,38 +239,23 @@ function DraftRunStatus({
   );
 }
 
-/** The agent's questions, sources and research summary, beside the draft it filled. */
+/** The draft's open questions, sources and research summary, beside the draft it filled. */
 export function DraftReview({
   draft,
-  answers,
-  onAnswer,
+  projectId,
+  onRedraftRun,
 }: {
   draft: BriefDraft;
-  answers: Record<string, string>;
-  onAnswer: (question: string, answer: string) => void;
+  projectId: string;
+  /** A redraft started a draft-brief task: the step follows it until its draft lands. */
+  onRedraftRun: (runId: string) => void;
 }) {
-  const { questions, sources, research } = draft.output;
+  const { sources, research } = draft.output;
   const when = new Date(draft.draftedAt).toLocaleString();
   return (
     <div className="flex flex-col gap-3 rounded-md border border-border p-3 text-sm">
       <p className="font-medium">Draft from {when}</p>
-      {questions.length > 0 && (
-        <div className="flex flex-col gap-2">
-          <p className="font-medium">Questions for you</p>
-          {questions.map((q) => (
-            <Field key={q} label={<Linkify>{q}</Linkify>} help="Optional">
-              <Textarea
-                value={answers[q] ?? ""}
-                rows={2}
-                maxLength={BRIEF_DRAFT_LIMITS.question}
-                placeholder="Your answer"
-                onChange={(e) => onAnswer(q, e.target.value)}
-                className="text-base sm:text-sm"
-              />
-            </Field>
-          ))}
-        </div>
-      )}
+      <BriefQuestions projectId={projectId} draft={draft} onRedraftRun={onRedraftRun} />
       {sources.length > 0 && (
         <details>
           <summary className="cursor-pointer">
@@ -305,5 +280,47 @@ export function DraftReview({
         </pre>
       </details>
     </div>
+  );
+}
+
+/**
+ * The draft's open decisions (AI-502, ADR-0198), answerable in place; the last required answer
+ * redrafts the brief on the server (a brief chat turn, or a draft-brief task).
+ */
+export function BriefQuestions({
+  projectId,
+  draft,
+  onRedraftRun,
+}: {
+  projectId: string;
+  draft: BriefDraft;
+  onRedraftRun: (runId: string) => void;
+}) {
+  const answer = useAnswerBriefQuestion(projectId);
+  const redraft = useRedraftBrief(projectId);
+  const outcome: RedraftOutcome | null = redraft.data ?? answer.data?.redraft ?? null;
+  const follow = (result: RedraftOutcome | null | undefined) => {
+    if (result?.kind === "task") onRedraftRun(result.run.id);
+  };
+  return (
+    <DraftQuestions
+      what="brief"
+      questions={draft.output.questions}
+      answers={draft.answers}
+      pending={answer.isPending || redraft.isPending}
+      outcome={outcome}
+      error={answer.error ?? redraft.error}
+      onAnswer={(question, text) => {
+        redraft.reset();
+        answer.mutate(
+          { draftedAt: draft.draftedAt, question, answer: text },
+          { onSuccess: (r) => follow(r.redraft) },
+        );
+      }}
+      onRedraft={() => {
+        answer.reset();
+        redraft.mutate(undefined, { onSuccess: follow });
+      }}
+    />
   );
 }

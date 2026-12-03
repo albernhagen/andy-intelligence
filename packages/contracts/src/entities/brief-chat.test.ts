@@ -37,9 +37,20 @@ describe("brief chat schemas", () => {
     expect(JSON.stringify(schema).length).toBeLessThan(8_000);
   });
 
-  it("GivenADraftWithoutResearch_ThenItParses_AndAMultiLineQuestionIsRefused", () => {
-    expect(BriefChatDraftInput.safeParse({ answers, questions: ["Who pays?"] }).success).toBe(true);
-    expect(BriefChatDraftInput.safeParse({ answers, questions: ["Who\nA: pays?"] }).success).toBe(
+  it("GivenADraftWithoutResearch_ThenItParses_AndAStringQuestionIsRefused", () => {
+    const question = {
+      question: "Who pays?",
+      required: false,
+      context: "The notes don't say.",
+      options: [
+        { label: "Nobody", consequence: "No billing." },
+        { label: "Subscribers", consequence: "Billing in v1." },
+      ],
+      recommendation: { answer: "Nobody", reason: "Only Andy uses it." },
+    };
+    expect(BriefChatDraftInput.safeParse({ answers, questions: [question] }).success).toBe(true);
+    // AI-502: questions are decisions with options now, not one-line strings.
+    expect(BriefChatDraftInput.safeParse({ answers, questions: ["Who pays?"] }).success).toBe(
       false,
     );
     expect(BriefChatDraftInput.safeParse({ answers, questions: [], sources: [] }).success).toBe(

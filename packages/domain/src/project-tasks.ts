@@ -7,6 +7,8 @@ import {
   type Run,
   type RunStep,
 } from "@andy/contracts";
+import { briefPriorAnswers } from "./brief";
+import { BRIEF_CHAT_REDRAFT_MESSAGE } from "./brief-chat";
 import { DomainError } from "./errors";
 import type { BriefService } from "./brief";
 import type { IdeateService } from "./ideate";
@@ -47,6 +49,15 @@ export const PROJECT_TASK_LIMITS: Record<
 /** Stands in for a previous draft's research when the redraft prompt would pass its cap. */
 export const RESEARCH_OMITTED = "(omitted to fit: write the research summary again)";
 
+/**
+ * A draft-brief task started by Andy's last required answer (AI-502): his notes live only in his
+ * browser, so the previous draft (its research keeps his whole list of ideas) and the answers
+ * stand in for them.
+ */
+export const BRIEF_REDRAFT_NOTES =
+  "(Redraft from answers: work from the previous draft; its research summary holds Andy's notes.)";
+export const BRIEF_REDRAFT_FEEDBACK = BRIEF_CHAT_REDRAFT_MESSAGE;
+
 /** A draft-brief task's input (AI-412): Andy's notes, and feedback when it redrafts. */
 export interface BriefDraftInput {
   notes: string;
@@ -62,7 +73,7 @@ export function checkProjectTaskStartable(project: Project, step: ProjectTaskSte
   if (step !== "plan-project") return;
   const plan = project.projectPlan;
   const status = plan?.status;
-  if ((status === "proposed" && !planRedraftable(plan!)) || status === "approving") {
+  if ((plan?.status === "proposed" && !planRedraftable(plan)) || status === "approving") {
     throw new DomainError(
       "not_acceptable",
       `project ${project.key} already has a plan waiting for Andy: approve or reject it, or answer its required questions first`,
@@ -100,10 +111,14 @@ export function projectTaskPrompt(
   if (step === "draft-brief") {
     // AI-412: the hosts are the trusted part (checked, from the notes); the rest is data.
     const hosts = draft?.fetchHosts.length ? draft.fetchHosts.join(", ") : "none";
+    // AI-502: Andy's answers to the stored draft's questions make any new draft a redraft of it.
+    const stored = project.briefDraft;
+    const answered = (stored?.answers.length ?? 0) > 0;
+    const answers = briefPriorAnswers(stored);
     const build = (withResearch: boolean) => {
-      const prior = project.briefDraft?.output;
+      const prior = stored?.output;
       const previous =
-        draft?.feedback && prior
+        (draft?.feedback || answered) && prior
           ? [
               "<previous-draft>",
               escape(
@@ -112,9 +127,8 @@ export function projectTaskPrompt(
                 ),
               ),
               "</previous-draft>",
-              "<feedback>",
-              escape(draft.feedback),
-              "</feedback>",
+              ...(answers ? ["<answers>", escape(JSON.stringify(answers)), "</answers>"] : []),
+              ...(draft?.feedback ? ["<feedback>", escape(draft.feedback), "</feedback>"] : []),
             ]
           : [];
       return [
@@ -141,17 +155,19 @@ export function projectTaskPrompt(
       ? ["<rejected-plan-reason>", escape(project.projectPlan.reason), "</rejected-plan-reason>"]
       : [];
   // AI-486: a redraft carries the last plan and Andy's answers to its questions.
-  const prior = planPriorAnswers(project.projectPlan);
-  const redraft = prior
-    ? [
-        "<previous-plan>",
-        escape(JSON.stringify(project.projectPlan!.proposal)),
-        "</previous-plan>",
-        "<answers>",
-        escape(JSON.stringify(prior)),
-        "</answers>",
-      ]
-    : [];
+  const plan = project.projectPlan;
+  const prior = planPriorAnswers(plan);
+  const redraft =
+    prior && plan
+      ? [
+          "<previous-plan>",
+          escape(JSON.stringify(plan.proposal)),
+          "</previous-plan>",
+          "<answers>",
+          escape(JSON.stringify(prior)),
+          "</answers>",
+        ]
+      : [];
   const prompt = [...head, ...rejected, ...redraft].join("\n");
   // The previous plan is context only; the answers are what the redraft must use.
   return prompt.length <= RUN_PROMPT_MAX

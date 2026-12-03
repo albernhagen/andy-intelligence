@@ -34,6 +34,17 @@ const answers: BriefDraftOutput["answers"] = {
   design: "",
   openQuestions: [],
 };
+/** AI-502: a required open decision the first draft asks. */
+const WHO_PAYS = {
+  question: "Who pays?",
+  required: true,
+  context: "The notes don't say whether it earns money.",
+  options: [
+    { label: "Nobody", consequence: "A personal tool; no billing." },
+    { label: "Subscribers", consequence: "Billing and accounts in v1." },
+  ],
+  recommendation: { answer: "Nobody", reason: "The notes name only Andy as a user." },
+};
 const usage = {
   inputTokens: 1_000,
   outputTokens: 200,
@@ -50,7 +61,7 @@ async function setup(opts: { on?: boolean; key?: boolean } = {}) {
       chunks: ["I drafted ", "the idea."],
       usage,
       fetched: ["https://example.com/page", "https://other.com/x"],
-      toolInput: { answers, questions: ["Who pays?"], research: "## Notes\nFrom the notes." },
+      toolInput: { answers, questions: [WHO_PAYS], research: "## Notes\nFrom the notes." },
     },
     opts.key ?? true,
   );
@@ -125,7 +136,7 @@ describe("brief chat", () => {
         draft: {
           output: {
             answers: { idea: answers.idea },
-            questions: ["Who pays?"],
+            questions: [{ question: "Who pays?" }],
             research: "## Notes\nFrom the notes.",
             sources: [
               { ref: "https://example.com/page", read: true },
@@ -150,7 +161,7 @@ describe("brief chat", () => {
           { role: "assistant", text: "I drafted the idea." },
         ],
       },
-      draft: { output: { questions: ["Who pays?"] } },
+      draft: { output: { questions: [{ question: "Who pays?" }] } },
     });
     expect(view.chat.spentMicroUsd).toBeGreaterThan(0);
     // "Use this draft" reads the same draft as an agent's.
@@ -176,6 +187,37 @@ describe("brief chat", () => {
     expect(sent.fetchHosts).toEqual(["pay.com"]);
   });
 
+  it("GivenADraftWithARequiredQuestion_WhenAndyAnswersIt_ThenAChatTurnRedraftsWithTheAnswer", async () => {
+    const s = await setup();
+    await events(await s.send("notes"));
+    const { draft } = await json(await s.call("/api/projects/web/brief/draft"));
+    expect(draft.answers).toEqual([]);
+    s.model.answer = { chunks: ["Redrafted."], usage, toolInput: { answers, questions: [] } };
+    const res = await s.call("/api/projects/web/brief/draft/answers", {
+      method: "POST",
+      body: JSON.stringify({ draftedAt: draft.draftedAt, question: 0, answer: "Nobody" }),
+    });
+    expect(res.status).toBe(200);
+    const out = await json(res);
+    expect(out).toMatchObject({
+      redraft: { kind: "chat", reply: "Redrafted." },
+      draft: { output: { questions: [] }, answers: [] },
+    });
+    const sent = s.model.calls[1]!.messages.at(-1)!.content;
+    expect(sent).toContain("<answers>");
+    expect(sent).toContain('"answer":"Nobody"');
+    expect(sent).toContain("I answered your open questions");
+    // The old stamp is refused now: the brief was redrafted.
+    const stale = await s.call("/api/projects/web/brief/draft/answers", {
+      method: "POST",
+      body: JSON.stringify({ draftedAt: draft.draftedAt, question: 0, answer: "Nobody" }),
+    });
+    expect(stale.status).toBe(409);
+    // Nothing to redraft by hand: no answer on the new draft.
+    const byHand = await s.call("/api/projects/web/brief/draft/redraft", { method: "POST" });
+    expect(byHand.status).toBe(409);
+  });
+
   it("GivenNoDraftHandedBack_WhenATurnEnds_ThenTheReplyIsStoredAndTheDraftKept", async () => {
     const s = await setup();
     await events(await s.send("notes"));
@@ -186,7 +228,7 @@ describe("brief chat", () => {
         kind: "done",
         reply: "Just chatting.",
         draftProblem: expect.stringMatching(/failed its check/),
-        draft: { output: { questions: ["Who pays?"] } },
+        draft: { output: { questions: [{ question: "Who pays?" }] } },
       },
     });
   });
