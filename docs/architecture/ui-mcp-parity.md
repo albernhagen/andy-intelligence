@@ -25,6 +25,7 @@ Step 1 of AI-285: Web UI and MCP parity: every action in both, enforced by a tes
 | Promote and rollback, and their requests | `ReleaseActions` on the Releases page (AI-199: M6.12) | `promote`, `rollback`, `list_release_requests` |
 | Project list; settings (except below)                    | `GET /projects`, `GET`/`PATCH /projects/:id`                                    | `list_projects`, `get_project_settings`, the `set_*` tools, `set_spend_caps`                                               |
 | Project setup checklist | `GET …/setup` | `project_setup` (AI-287) |
+| Architecture foundation: read, open the PR | `GET`/`POST …/architecture` (Project settings → Setup) | `architecture_status`, `seed_architecture` (AI-494) |
 | Brief chat: read, send a message, start over | `GET`/`POST`/`DELETE …/brief/chat` (the web streams the reply) | `brief_chat`, `brief_chat_reset` (AI-421) |
 | Plan chat: read, send a message, start over | `GET`/`POST`/`DELETE …/plan/chat` (the web streams the reply) | `plan_chat`, `plan_chat_reset` (AI-432) |
 | Brief questions: answer one, redraft with answers (AI-502) | `POST …/brief/draft/answers`, `POST …/brief/draft/redraft` | `answer_brief_question`, `redraft_brief` |

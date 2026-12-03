@@ -47,6 +47,11 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["approve_plan", "reject_plan"],
   },
   {
+    action: "Architecture foundation: read what the repo has, open the PR (AI-494)",
+    routes: [`GET ${P}/architecture`, `POST ${P}/architecture`],
+    tools: ["architecture_status", "seed_architecture"],
+  },
+  {
     action: "Project plan: submit, read, decide",
     routes: [
       `POST ${P}/plan`,
