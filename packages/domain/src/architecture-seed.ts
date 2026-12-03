@@ -66,12 +66,16 @@ const EXPECTATIONS = [
 
 /** One plain line: no markdown structure can come from the brief into a seeded file. */
 function plain(text: string): string {
-  return text
-    .replace(/\s+/g, " ")
-    .replace(/^[#>\-*\s]+/, "")
-    .replace(/<!--|-->/g, "")
-    .trim()
-    .slice(0, 2000);
+  return (
+    text
+      .replace(/\s+/g, " ")
+      .replace(/^[#>\-*\s]+/, "")
+      // No raw HTML at all (comments, tags): angle brackets become entities, shown as typed.
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .trim()
+      .slice(0, 2000)
+  );
 }
 
 /** The body under `## <title>`, up to the next `## `; null when there is no such section. */
@@ -130,7 +134,7 @@ export function parseBrief(markdown: string): BriefFacts {
 }
 
 const NOT_STATED = "not stated in the brief";
-const cell = (v: string | null) => (v ?? NOT_STATED).replace(/\|/g, "\\|");
+const cell = (v: string | null) => (v ?? NOT_STATED).replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
 const orNot = (v: string | null) => v ?? NOT_STATED;
 
 /** `docs/architecture/overview.md`: the starting HLD, from the brief. */

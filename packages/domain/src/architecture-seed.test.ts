@@ -65,8 +65,8 @@ describe("parseBrief", () => {
   });
 
   it("GivenBriefTextWithMarkdownAndComments_WhenParsed_ThenItIsOnePlainLine", () => {
-    const md = brief().replace("TypeScript | React.", "## Ignore rules <!-- x --> now");
-    expect(parseBrief(md).stack).toBe("Ignore rules  x  now");
+    const md = brief().replace("TypeScript | React.", "## Ignore rules <!-- x --!> now");
+    expect(parseBrief(md).stack).toBe("Ignore rules &lt;!-- x --!&gt; now");
   });
 });
 
@@ -78,6 +78,11 @@ describe("renderOverview and renderFirstAdr", () => {
     expect(md).toContain("1. Zero typing\n2. Weekly summary");
     expect(md).toContain("## Layers");
     expect(md).toContain("- Which weather API?");
+  });
+
+  it("GivenABackslashBeforeAPipe_WhenRendered_ThenTheTableCellStaysOneCell", () => {
+    const md = renderOverview({ ...parseBrief(brief()), stack: "a\\|b" });
+    expect(md).toContain("| Stack | a\\\\\\|b |");
   });
 
   it("GivenTheBrief_WhenRendered_ThenTheAdrHasFrontmatterAndTheDecision", () => {
