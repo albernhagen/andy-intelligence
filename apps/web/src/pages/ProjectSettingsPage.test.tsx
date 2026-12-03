@@ -587,6 +587,12 @@ describe("project settings: Models (AI-435, AI-507)", () => {
     await waitFor(() => expect(h.router.state.location.hash).toBe("models"));
   });
 
+  it("GivenAnInheritedObjectKeyAsTheHash_WhenItOpens_ThenTheDefaultSectionShowsAndTheHashStays", async () => {
+    const h = await withProjects("/p/ops/settings#constructor");
+    expect(await screen.findByRole("heading", { name: "Automation" })).toBeTruthy();
+    expect(h.router.state.location.hash).toBe("constructor");
+  });
+
   it("GivenProjectAI_WhenRoutingOpens_ThenTheClaudeApiIsOnAndLocked", async () => {
     await withProjects("/p/ai/settings#models");
     const section = within(await screen.findByRole("region", { name: "Models" }));

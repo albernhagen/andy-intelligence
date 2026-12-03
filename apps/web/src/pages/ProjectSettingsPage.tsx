@@ -82,9 +82,14 @@ const DEFAULT_SECTION: SectionId = "automation";
 /** Old section hashes still linked from bookmarks and emails (AI-507: Routing became Models). */
 const RENAMED: Record<string, SectionId> = { routing: "models" };
 
+/** The section an old hash now names; own keys only, so `#constructor` isn't a section. */
+function renamedFrom(raw: string): SectionId | undefined {
+  return Object.hasOwn(RENAMED, raw) ? RENAMED[raw] : undefined;
+}
+
 function sectionFrom(hash: string): SectionId {
   const raw = hash.replace(/^#/, "");
-  const id = RENAMED[raw] ?? raw;
+  const id = renamedFrom(raw) ?? raw;
   return SECTIONS.some((s) => s.id === id) ? (id as SectionId) : DEFAULT_SECTION;
 }
 
@@ -93,7 +98,7 @@ export function ProjectSettingsPage() {
   const projects = useProjects();
   const hash = useRouterState({ select: (s) => s.location.hash });
   const navigate = useNavigate();
-  const renamed = RENAMED[hash.replace(/^#/, "")];
+  const renamed = renamedFrom(hash.replace(/^#/, ""));
   // An old hash redirects in place, so the address bar and any copied link name the section now.
   useEffect(() => {
     if (renamed) void navigate({ to: ".", hash: renamed, replace: true });
