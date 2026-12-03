@@ -28,6 +28,7 @@ import {
   milestoneInterviewMessages,
   milestoneInterviewProblem,
   milestoneInterviewTurnRefusal,
+  can,
   requireCan,
   type BriefService,
   type MilestoneInterviewAccepts,
@@ -240,11 +241,11 @@ export class MilestoneInterviewService {
 
   /**
    * Every milestone interview whose draft has questions Andy hasn't answered (AI-485), across
-   * projects, for the Needs-you inbox. An accept under way leaves it out. Owner only, as the
-   * interview is.
+   * projects, for the Needs-you inbox. An accept under way leaves it out. The interview is the
+   * owner's, so anyone else gets an empty list (not an error: every inbox and status read calls it).
    */
   async waiting(actor: EventActor): Promise<WaitingMilestoneInterview[]> {
-    requireCan(actor, "start_run", null);
+    if (!can(actor, "start_run", null)) return [];
     const out: WaitingMilestoneInterview[] = [];
     for (const project of await this.tracker.listProjects()) {
       const stored = project.milestoneInterview;

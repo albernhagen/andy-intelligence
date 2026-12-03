@@ -123,9 +123,8 @@ const routes = {
     responses: {
       200: json(
         z.array(WaitingMilestoneInterview),
-        "Milestone interviews whose drafts ask questions, every project (AI-485)",
+        "Milestone interviews whose drafts ask questions, every project (AI-485); empty for anyone but the owner",
       ),
-      403: json(ErrorBody, "Only the owner"),
     },
   }),
   clear: createRoute({

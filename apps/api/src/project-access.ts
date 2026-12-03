@@ -38,7 +38,7 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
   "GET /api/epic-breakdowns/waiting":
     "Every project's waiting epic breakdown: keep readable projects.",
   "GET /api/milestone-interviews/waiting":
-    "Every project's milestone interview with open questions (AI-485): owner only (enforced).",
+    "Every project's milestone interview with open questions (AI-485): the owner's only; anyone else gets an empty list.",
   "GET /api/projects": "Every project: keep readable projects.",
   "GET /api/roadmap": "Every project's roadmap: readable projects only (canRead, enforced).",
   "GET /api/routing":
@@ -69,7 +69,8 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
   "GET /api/models/catalog/changes": "The model catalog's change log: global, no project.",
   "GET /api/spend-caps": "The global spend caps (AI-276): nothing per project to filter.",
   "PUT /api/spend-caps": "Global spend caps: owner only (`change_spend_caps`, enforced).",
-  "GET /api/spend-caps/changes": "Global spend caps' change log: owner only (enforced).",
+  "GET /api/spend-caps/changes":
+    "Global spend caps' change log: the owner's only; anyone else gets an empty list.",
   "POST /api/spend-caps/changes/:changeId/revert":
     "Reverts a global spend caps change: owner only (enforced); global, no project.",
 };
@@ -104,7 +105,8 @@ export const CROSS_PROJECT_TOOLS: Readonly<Record<string, string>> = {
   confirm_model_price: "Confirms a catalog price: owner only (`change_routing`, enforced).",
   set_global_spend_caps:
     "The global spend caps (AI-276): owner only (`change_spend_caps`, enforced).",
-  list_spend_cap_changes: "Global spend caps' change log: owner only (enforced).",
+  list_spend_cap_changes:
+    "Global spend caps' change log: the owner's only; anyone else gets an empty list.",
   revert_spend_cap_change: "Reverts a global spend caps change: owner only (enforced); no project.",
   roadmap:
     "Without `project`, every project's roadmap: readable projects only (canRead, enforced).",

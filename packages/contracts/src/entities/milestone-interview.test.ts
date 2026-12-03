@@ -106,6 +106,10 @@ describe("milestone interview schemas", () => {
     expect(input("Which day?")).toBe(false);
     expect(input({ ...decision, question: "Which day" })).toBe(false);
     expect(input({ ...decision, options: [decision.options[0]] })).toBe(false);
+    expect(
+      MilestoneInterviewProposalInput.safeParse({ ...proposal, questions: [decision, decision] })
+        .success,
+    ).toBe(false);
     const old = MilestoneInterviewProposal.parse(proposal);
     expect(asInterviewQuestion(old.questions[0]!)).toMatchObject({
       question: "Which day should the email go out?",

@@ -280,11 +280,22 @@ describe("MilestoneInterviews", () => {
         ["Which day?", "Friday"],
         ["Who?", "Andy"],
       ]);
-      // Answering again replaces the answer; with none open, any answer is the last one.
+      // Answering again replaces the answer and starts no redraft (only settling one does).
       const again = await s.answer(1, "Monday");
-      expect(again.due).toBe(true);
+      expect(again.due).toBe(false);
       expect(again.draft.answers).toHaveLength(3);
       expect((await s.stored())?.draft?.answers.at(-1)).toMatchObject({ answer: "Monday" });
+    });
+
+    it("GivenTwoAnswersAtOnce_ThenTheSecondIsRefused_NotLost", async () => {
+      const s = await answering();
+      const both = await Promise.allSettled([s.answer(0, "Friday"), s.answer(1, "Noon")]);
+      const kept = (await s.stored())!.draft!.answers;
+      const ok = both.filter((r) => r.status === "fulfilled").length;
+      expect(ok).toBe(1);
+      expect(kept).toHaveLength(1);
+      for (const r of both)
+        if (r.status === "rejected") expect(String(r.reason)).toMatch(/answer again/);
     });
 
     it("GivenOnlyOptionalQuestions_ThenTheRedraftWaitsForTheLastOne", async () => {

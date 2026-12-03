@@ -13,6 +13,7 @@ import { PUBLIC_URL, REPO, createdApp, githubApp } from "./github/test-app";
 import { ClientMetadataResolver } from "./mcp/client-metadata";
 import { runsChatTurn } from "./mcp/endpoint";
 import { mcpCaller } from "./mcp/test-client";
+import { MilestoneInterviewService } from "./milestone-interview-service";
 
 /** AI-434: the milestone interview end to end in-process: fake model, ledger, routing, code host. */
 
@@ -415,6 +416,16 @@ describe("milestone interview", () => {
       expect((await s.answer(0, "x", "stranger")).status).toBe(403);
       expect((await s.call("/api/milestone-interviews/waiting", {}, "stranger")).status).toBe(403);
       expect((await s.view()).draft.answers).toEqual([]);
+    });
+
+    it("GivenAnActorNotTheOwner_ThenTheWaitingListIsEmpty_AndNothingIsRead", async () => {
+      // Every inbox and status read calls it, so anyone else gets [] rather than an error.
+      const unread = {
+        listProjects: () => Promise.reject(new Error("read")),
+      } as unknown as ConstructorParameters<typeof MilestoneInterviewService>[0];
+      const none = {} as never;
+      const service = new MilestoneInterviewService(unread, none, none, none, none, null);
+      expect(await service.waiting("agent:r1")).toEqual([]);
     });
 
     it("GivenMcp_WhenAndyAnswers_ThenTheSameStepAsTheWeb_AndTheInboxListsIt", async () => {

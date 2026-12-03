@@ -263,7 +263,9 @@ export class MilestoneInterviews {
    * Records Andy's answer to the draft's question at `index` (AI-485), replacing an earlier one.
    * Owner only. Refused when there is no draft, `runId` names an older one, no such question, or
    * an accept has started. Written in one checked step, so an answer never lands on a newer draft.
-   * Returns the draft and whether a redraft with the answers is due now.
+   * Returns the draft and whether a redraft with the answers is due now: only when this answer
+   * settled a question that was open (changing one starts no turn, so a failed redraft isn't
+   * retried by re-answering; Andy sends the answers instead).
    */
   async recordAnswer(
     projectId: string,
@@ -307,6 +309,9 @@ export class MilestoneInterviews {
       answeredAt: this.now().toISOString(),
       answeredVia: input.via,
     };
+    // Only the answer that settles a question can redraft: changing an answer starts no turn.
+    const first = !draft.answers.some((a) => a.question === question.question);
+    const read = JSON.stringify(draft.answers);
     const next: MilestoneInterviewDraft = {
       ...draft,
       answers: [...draft.answers.filter((a) => a.question !== question.question), answer],
@@ -320,6 +325,8 @@ export class MilestoneInterviews {
         (p) =>
           storedRev(p, milestoneId) === rev &&
           p.milestoneInterview?.draft?.runId === runId &&
+          // Another answer landed since the read: answering again rebuilds on it.
+          JSON.stringify(p.milestoneInterview.draft.answers) === read &&
           !p.milestoneInterview?.accept,
       );
     } catch (err) {
@@ -328,7 +335,7 @@ export class MilestoneInterviews {
       }
       throw err;
     }
-    return { draft: next, due: milestoneInterviewRedraftDue(next, input.index) };
+    return { draft: next, due: first && milestoneInterviewRedraftDue(next, input.index) };
   }
 
   /**

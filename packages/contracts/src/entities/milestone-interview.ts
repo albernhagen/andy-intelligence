@@ -111,10 +111,16 @@ const proposalFields = {
  * `questions`: what Claude still needs from Andy (AI-485: each a decision with options, required
  * or optional); empty when the proposal is ready to accept.
  */
-export const MilestoneInterviewProposalInput = z.strictObject({
-  ...proposalFields,
-  questions: z.array(MilestoneInterviewQuestion).max(L.questions),
-});
+export const MilestoneInterviewProposalInput = z
+  .strictObject({
+    ...proposalFields,
+    questions: z.array(MilestoneInterviewQuestion).max(L.questions),
+  })
+  .refine((p) => new Set(p.questions.map((q) => q.question)).size === p.questions.length, {
+    // Answers are matched to questions by their line.
+    path: ["questions"],
+    message: "each question must be asked once",
+  });
 
 /** The proposal as stored: `MilestoneInterviewProposalInput`, plus plain question lines from before AI-485. */
 export const MilestoneInterviewProposal = z.strictObject({
