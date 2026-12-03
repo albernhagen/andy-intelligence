@@ -10,6 +10,7 @@ import { AppShell } from "@/components/AppShell";
 import { NotFound } from "@/components/NotFound";
 import { loadScope, scopePath } from "@/lib/scope";
 import { BoardPage } from "@/pages/BoardPage";
+import { BriefPage } from "@/pages/BriefPage";
 import { DashboardsPage } from "@/pages/DashboardsPage";
 import { PickProjectPage } from "@/pages/PickProjectPage";
 import { GitHubCallbackPage, GitHubPage } from "@/pages/GitHubPage";
@@ -140,6 +141,12 @@ const routeTree = rootRoute.addChildren([
     getParentRoute: () => rootRoute,
     path: "/p/$projectId/settings",
     component: ProjectSettingsPage,
+  }),
+  // AI-484: the project brief after onboarding, viewed and edited.
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/p/$projectId/brief",
+    component: BriefPage,
   }),
   // AI-373: a new project's setup path, from create to first build.
   createRoute({

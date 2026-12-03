@@ -719,6 +719,32 @@ export class GitHubCodeHost implements CodeHost {
     );
   }
 
+  async listOpenPullRequests(
+    fullName: string,
+    headPrefix: string,
+  ): Promise<ProposedPullRequest[] | null> {
+    const client = await this.repoClient(fullName);
+    if (!client) return null;
+    // One page of the newest open PRs: enough to find a proposal this service opened (AI-484).
+    const { data } = await client.octokit.request("GET /repos/{owner}/{repo}/pulls", {
+      ...client.repo,
+      state: "open",
+      sort: "created",
+      direction: "desc",
+      per_page: 100,
+    });
+    return data
+      .filter(
+        (pr) =>
+          pr.head.repo?.full_name === pr.base.repo.full_name &&
+          pr.base.ref === pr.base.repo.default_branch &&
+          pr.head.ref.startsWith(headPrefix),
+      )
+      .map((pr) =>
+        ProposedPullRequest.parse({ number: pr.number, url: pr.html_url, branch: pr.head.ref }),
+      );
+  }
+
   async proposeFile(fullName: string, proposal: FileProposal): Promise<ProposedPullRequest | null> {
     const client = await this.repoClient(fullName);
     if (!client) return null;

@@ -53,7 +53,19 @@ export function RoadmapPage() {
       <PageHeader
         title="Roadmap"
         actions={
-          <Segmented label="Show milestones" value={show} options={SHOW} onChange={setShow} />
+          <div className="flex items-center gap-3">
+            {/* AI-484: the brief the milestones were planned from, viewed and edited. */}
+            {projectId && (
+              <Link
+                to="/p/$projectId/brief"
+                params={{ projectId }}
+                className="inline-flex items-center text-sm text-muted-foreground underline-offset-2 hover:underline max-sm:min-h-11"
+              >
+                Brief
+              </Link>
+            )}
+            <Segmented label="Show milestones" value={show} options={SHOW} onChange={setShow} />
+          </div>
         }
       />
       <div className="space-y-6">

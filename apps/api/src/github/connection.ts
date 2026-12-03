@@ -155,6 +155,10 @@ export class ConnectedCodeHost implements CodeHost {
     return (await this.connection.codeHost())?.proposeFile(fullName, proposal) ?? null;
   }
 
+  async listOpenPullRequests(fullName: string, headPrefix: string) {
+    return (await this.connection.codeHost())?.listOpenPullRequests(fullName, headPrefix) ?? null;
+  }
+
   async proposeFiles(fullName: string, proposal: BaselineProposal) {
     return (await this.connection.codeHost())?.proposeFiles(fullName, proposal) ?? null;
   }

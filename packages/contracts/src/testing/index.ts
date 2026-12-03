@@ -988,11 +988,27 @@ export function codeHostContract(
       },
     );
 
+    itProposes(
+      "GivenAProposedFile_WhenOpenPrsAreListedByItsBranchPrefix_ThenItIsListedAndOthersAreNot",
+      async () => {
+        const { host, knownRepo } = await make();
+        const pr = await host.proposeFile(knownRepo, { ...proposal, branch: "brief/list-test" });
+        const found = await host.listOpenPullRequests(knownRepo, "brief/list-");
+        expect(found?.map((p) => p.number)).toContain(pr!.number);
+        expect(await host.listOpenPullRequests(knownRepo, "other/")).toEqual([]);
+      },
+    );
+
     itProposes("GivenAPathUnderGithub_WhenProposed_ThenItThrows", async () => {
       const { host, knownRepo } = await make();
       await expect(
         host.proposeFile(knownRepo, { ...proposal, path: ".github/workflows/x.yml" }),
       ).rejects.toThrow();
+    });
+
+    it("GivenARepoWithoutTheApp_WhenOpenPrsAreListed_ThenNull", async () => {
+      const { host, unknownRepo } = await make();
+      expect(await host.listOpenPullRequests(unknownRepo, "brief/")).toBeNull();
     });
 
     it("GivenARepoWithoutTheApp_WhenAFileIsProposed_ThenNullAndNothingOpens", async () => {

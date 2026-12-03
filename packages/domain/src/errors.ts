@@ -27,6 +27,7 @@ export class DomainError extends Error {
       | "runner_limit"
       | "runs_elsewhere"
       | "brief_too_long"
+      | "brief_pr_open"
       | "code_host_unavailable"
       | "rate_limited"
       | "not_revertible"
