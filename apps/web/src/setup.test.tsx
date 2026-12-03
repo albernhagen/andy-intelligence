@@ -30,6 +30,7 @@ const plan: ProjectPlan = {
       { title: "Weekly summary", goal: "Monday totals.", doneWhen: ["Totals"], slices: ["Totals"] },
       { title: "Share", goal: "Friends see runs.", doneWhen: ["Invite"], slices: ["Invites"] },
     ],
+    questions: [],
   },
   proposedBy: "user:andy",
   proposedAt: "2026-11-12T10:00:00.000Z",
@@ -37,6 +38,7 @@ const plan: ProjectPlan = {
   decidedAt: null,
   reason: null,
   epicIds: [],
+  answers: [],
 };
 
 /**

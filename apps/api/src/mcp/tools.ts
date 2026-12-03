@@ -41,6 +41,7 @@ import type { SetupChecklistReader } from "../setup";
 import type { BaselineDriftService } from "../github/baseline-drift";
 import type { BriefChatService } from "../brief-chat-service";
 import type { PlanChatService } from "../plan-chat-service";
+import type { PlanQuestions } from "../plan-questions";
 import type { IdeateChatService } from "../ideate-chat-service";
 import type { MilestoneInterviewService } from "../milestone-interview-service";
 import type { RefineChatService } from "../refine-chat-service";
@@ -90,6 +91,8 @@ export interface ToolDeps {
   plans?: ProjectPlanService;
   /** The plan chat (AI-432); the app always passes it, unit tests may not. */
   planChat?: PlanChatService;
+  /** A plan's questions and redraft (AI-486); the app always passes it, unit tests may not. */
+  planQuestions?: PlanQuestions;
   ideateChat?: IdeateChatService;
   /** The milestone interview (AI-434); absent or null: no interview tools (no milestone store). */
   milestoneInterview?: MilestoneInterviewService | null;

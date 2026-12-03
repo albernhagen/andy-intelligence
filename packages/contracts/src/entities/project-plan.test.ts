@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { MILESTONE_CASE_LINE_MAX, MilestoneCase } from "./milestone";
 import { PLAN_LIMITS, ProjectPlanDecision, ProjectPlanProposal } from "./project-plan";
+import { DRAFT_QUESTION_LIMITS } from "./question-format";
 
 // The schema the plan-project agent gets; ProjectPlanProposal is the control plane's check.
 const schema = JSON.parse(
@@ -45,6 +46,31 @@ describe("ProjectPlanProposal", () => {
     }
   });
 
+  it("GivenTheAgentSchemaQuestions_WhenComparedWithTheCheck_ThenTheCapsMatch_AndOlderPlansParse", () => {
+    const q = schema.properties.questions;
+    expect(q.maxItems).toBe(DRAFT_QUESTION_LIMITS.questions);
+    expect(q.items.properties.question.maxLength).toBe(DRAFT_QUESTION_LIMITS.question);
+    expect(q.items.properties.options.maxItems).toBe(DRAFT_QUESTION_LIMITS.options);
+    // Plans stored before AI-486 have neither questions nor answers.
+    expect(ProjectPlanProposal.parse(valid).questions).toEqual([]);
+    const bad = {
+      ...valid,
+      questions: [
+        {
+          question: "Billing in v1?",
+          required: true,
+          context: "Unsaid.",
+          options: [
+            { label: "Now", consequence: "M1." },
+            { label: "Later", consequence: "Last." },
+          ],
+          recommendation: { answer: "Never", reason: "Not an option." },
+        },
+      ],
+    };
+    expect(ProjectPlanProposal.safeParse(bad).success).toBe(false);
+  });
+
   it("GivenAPlanStoredBeforeCases_WhenParsed_ThenStillAccepted", () => {
     expect(ProjectPlanProposal.parse(valid).milestones[0]!.case).toBeUndefined();
   });
@@ -64,7 +90,7 @@ describe("ProjectPlanProposal", () => {
   });
 
   it("GivenAValidResult_WhenParsed_ThenAccepted", () => {
-    expect(ProjectPlanProposal.parse(valid)).toEqual(valid);
+    expect(ProjectPlanProposal.parse(valid)).toEqual({ ...valid, questions: [] });
   });
 
   it.each([
