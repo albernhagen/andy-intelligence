@@ -105,7 +105,7 @@ describe("onboarding", () => {
     [
       { kind: "read", value: false },
       "not_yet",
-      "confirm the routing shown, or save it in project settings → Routing",
+      "confirm the routing shown, or save it in project settings → Models",
     ],
     [{ kind: "read", value: true }, "done", null],
     // The read failed: the step can't tell, and no mark stands in for it.

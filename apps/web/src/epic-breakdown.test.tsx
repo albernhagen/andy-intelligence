@@ -91,6 +91,7 @@ async function withWaiting(path = "/") {
       ticketIds: [],
       questionIds: [],
       approvalLeaseUntil: null,
+      toUpNext: false,
       updatedAt: AT,
     },
     null,
@@ -252,6 +253,7 @@ describe("epic breakdown on the epic panel (AI-383)", () => {
         ticketIds: [],
         questionIds: qs.map((q) => q.id),
         approvalLeaseUntil: null,
+        toUpNext: false,
         updatedAt: AT,
       },
       null,
@@ -290,6 +292,27 @@ describe("epic breakdown on the epic panel (AI-383)", () => {
       ]),
     );
     expect(await within(section).findByText("Approved: 2 tickets created in Ideas.")).toBeTruthy();
+  });
+
+  it("GivenAWaitingDraft_WhenAndyTicksSendToUpNextAndApproves_ThenTheTicketsAreInUpNext", async () => {
+    // AI-482: the box sends `upNext: true`, so auto-refine takes the tickets in draft order.
+    const { h, epic } = await withWaiting();
+    const section = await openPanel(h, epic.key);
+    await h.user.click(await within(section).findByRole("checkbox", { name: /Send to Up next/ }));
+    await h.user.click(within(section).getByRole("button", { name: "Approve: create 2 tickets" }));
+    await waitFor(async () =>
+      expect(
+        (await h.tracker.listTickets("ai"))
+          .filter((t) => t.parentId === epic.id)
+          .map((t) => [t.title, t.upNextRank !== null]),
+      ).toEqual([
+        ["Restore drill **now**", true],
+        ["Alert on a failed backup", true],
+      ]),
+    );
+    expect(
+      await within(section).findByText("Approved: 2 tickets created in Up next."),
+    ).toBeTruthy();
   });
 
   it("GivenAWaitingDraft_WhenAndySendsItBackWithANote_ThenTheNoteShowsAndDraftingCanStartAgain", async () => {

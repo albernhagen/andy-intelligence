@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { Question, Ticket, WaitingMerge } from "@andy/contracts";
+import type { DependencyAlert, Question, Ticket, WaitingMerge } from "@andy/contracts";
 import { inboxCards } from "@andy/domain";
 import { InboxPage } from "./InboxPage";
 
@@ -48,10 +48,41 @@ const merge = (projectId: string, ticketKey: string): WaitingMerge => ({
   note: { whatChanged: "Lanes show.", howItWorks: "One read.", needsYou: null },
   queue: null,
 });
+const alert = (projectId: string, number: number): DependencyAlert => ({
+  projectId,
+  repo: `albernhagen/${projectId}`,
+  number,
+  url: `https://github.com/albernhagen/${projectId}/security/dependabot/${number}`,
+  severity: "critical",
+  packageName: "undici",
+  ecosystem: "npm",
+  manifestPath: "pnpm-lock.yaml",
+  advisoryId: "GHSA-aaaa-bbbb-cccc",
+  cveId: null,
+  summary: "Request smuggling",
+  patchedVersion: "7.1.2",
+  headline: "Critical security alert on undici: Request smuggling",
+  nextStep: "Merge Dependabot's security update PR for undici, or bump it to 7.1.2 or later.",
+});
 const data = {
   questions,
   tickets,
   waitingMerges: { merges: [merge("ai", "AI-9"), merge("ops", "OPS-1")], truncated: false },
+  // AI-498: this project's alert and a repo it couldn't check; another project's is left out.
+  dependencyAlerts: {
+    alerts: [alert("ai", 7), alert("ops", 2)],
+    problems: [
+      {
+        projectId: "ai",
+        repo: "albernhagen/ai-two",
+        kind: "no_permission",
+        headline: "Can't read albernhagen/ai-two's security alerts",
+        nextStep: "Grant it in the App's settings (docs/runbooks/github-app.md §9).",
+        url: null,
+      },
+    ],
+    truncated: false,
+  },
 };
 
 vi.mock("@tanstack/react-router", () => ({
@@ -79,6 +110,12 @@ vi.mock("@/components/EpicBreakdown", () => ({
   EpicBreakdownsWaiting: () => null,
   useWaitingBreakdowns: () => ({ shown: [], error: null }),
 }));
+vi.mock("@/lib/milestone-interview-queries", () => ({
+  useWaitingInterviews: () => ({ shown: [], error: null }),
+}));
+vi.mock("@/components/MilestoneInterviewQuestions", () => ({
+  MilestoneInterviewsWaiting: () => null,
+}));
 vi.mock("@/components/setup/FirstStories", () => ({
   EpicsToBreakDown: () => null,
   useEpicsToBreakDown: () => ({ shown: [] }),
@@ -92,6 +129,30 @@ vi.mock("@/components/inbox/InboxTicketCard", () => ({
 }));
 
 describe("InboxPage", () => {
+  it("GivenAnOpenAlert_WhenPicked_ThenItSaysWhyWhatToDoAndLinksTheAlert", () => {
+    render(<InboxPage />);
+    const list = screen.getByRole("region", { name: "Security alerts" });
+    fireEvent.click(
+      within(list).getByRole("button", { name: "Critical: undici: Request smuggling" }),
+    );
+    const detail = screen.getByRole("article", {
+      name: "Critical security alert on undici: Request smuggling",
+    });
+    expect(within(detail).getByText(/Merge Dependabot's security update PR/)).toBeTruthy();
+    expect(
+      within(detail).getByRole("link", { name: "Alert #7 on GitHub" }).getAttribute("href"),
+    ).toBe("https://github.com/albernhagen/ai/security/dependabot/7");
+    fireEvent.click(
+      within(list).getByRole("button", {
+        name: "Not checked: Can't read albernhagen/ai-two's security alerts",
+      }),
+    );
+    const problem = screen.getByRole("article", {
+      name: "Can't read albernhagen/ai-two's security alerts",
+    });
+    expect(within(problem).getByText(/github-app\.md §9/)).toBeTruthy();
+  });
+
   it("GivenAnInbox_WhenRendered_ThenRowsFollowTheSharedDomainOrder", () => {
     render(<InboxPage />);
     const { active, stale } = inboxCards(data, "ai");
@@ -101,8 +162,13 @@ describe("InboxPage", () => {
       .getAllByRole("button")
       .filter((b) => b.hasAttribute("data-nav-item"))
       .map((b) => b.getAttribute("aria-label"));
-    // This project's merge first, then the tickets (AI-371: list beside detail).
-    expect(rows).toEqual(["AI-9: AI-9 title", ...expected]);
+    // This project's merge first, then its security alerts (AI-498), then the tickets (AI-371).
+    expect(rows).toEqual([
+      "AI-9: AI-9 title",
+      "Critical: undici: Request smuggling",
+      "Not checked: Can't read albernhagen/ai-two's security alerts",
+      ...expected,
+    ]);
   });
 
   it("GivenAPrWaitingForAndysMerge_WhenRendered_ThenThisProjectsIsListedWithWhyAndItsNote", () => {

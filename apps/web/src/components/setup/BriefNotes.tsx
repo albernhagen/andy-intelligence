@@ -116,10 +116,10 @@ export function NotesPage({
           <Link
             to="/p/$projectId/settings"
             params={{ projectId }}
-            hash="routing"
+            hash="models"
             className="underline"
           >
-            this project&apos;s routing settings
+            this project&apos;s model settings
           </Link>{" "}
           to draft in seconds; the agent below takes 5 to 30 minutes.
         </p>

@@ -43,6 +43,7 @@ export const settingsOf = (p: Project) => ({
   suggestedMergeMode: p.mergeMode === null ? suggestedMergeMode(p) : null,
   runsAtOnce: p.runsAtOnce,
   paused: p.paused,
+  milestonesInOrder: p.milestonesInOrder,
   defaultWorker: p.defaultWorker,
   executor: p.executor,
   emailNotifications: p.emailNotifications,
@@ -78,6 +79,16 @@ const DailyQuestionCapInput = {
     ),
 };
 
+// AI-482: the settings page's "Milestones in order" switch.
+const MilestonesInOrderInput = {
+  project: SettingsInput.project,
+  enabled: z
+    .boolean()
+    .describe(
+      "true: refine and build start only tickets of the first approved milestone that isn't done (roadmap order), or with no milestone. false (default): every approved milestone's tickets may start.",
+    ),
+};
+
 const MergeModeInput = {
   project: SettingsInput.project,
   mode: MergeMode.describe(
@@ -94,7 +105,7 @@ export function registerSettingsTools(
     "get_project_settings",
     {
       description:
-        "Reads every setting of one project: Builds (buildEnabled, with who turned it on or off and when; set only in the app), auto-build, plan approval, auto-refine, questions per day, merge mode (mergeMode: who merges PRs; null until one is saved, and then nothing merges without Andy; suggestedMergeMode while unset), agent tasks at once (runsAtOnce), paused, default worker, default executor (actions or local), email notifications (sent only once email is configured: set_email_notifications says), release environments (prod-only or dev-and-prod; read only when deployKind is cloud-run), deploy kind (deployKind: none or cloud-run), when the logo last changed (logoUpdatedAt, null for the default mark; get_project_logo reads it), and the dispatcher's last decision (lastDispatch: why it is idle, or what it did). Each setting has its own set_* tool except Builds.",
+        "Reads every setting of one project: Builds (buildEnabled, with who turned it on or off and when; set only in the app), auto-build, plan approval, auto-refine, questions per day, merge mode (mergeMode: who merges PRs; null until one is saved, and then nothing merges without Andy; suggestedMergeMode while unset), agent tasks at once (runsAtOnce), paused, milestones in order (milestonesInOrder), default worker, default executor (actions or local), email notifications (sent only once email is configured: set_email_notifications says), release environments (prod-only or dev-and-prod; read only when deployKind is cloud-run), deploy kind (deployKind: none or cloud-run), when the logo last changed (logoUpdatedAt, null for the default mark; get_project_logo reads it), and the dispatcher's last decision (lastDispatch: why it is idle, or what it did). Each setting has its own set_* tool except Builds.",
       inputSchema: SettingsInput,
       annotations: { readOnlyHint: true },
     },
@@ -163,6 +174,26 @@ export function registerSettingsTools(
           { actor: deps.actor, email: deps.email },
         );
         return { project: updated.key, dailyQuestionCap: updated.dailyQuestionCap };
+      }),
+  );
+
+  // AI-482: one milestone at a time; same rule as PATCH /api/projects/{id} (AI-40 parity).
+  server.registerTool(
+    "set_milestones_in_order",
+    {
+      description:
+        "Turns a project's milestones-in-order on or off. On: refine and build dispatch start only tickets of the first approved milestone that isn't done, in roadmap order (and tickets with no milestone); later milestones' tickets wait, and their status line names the milestone ahead. When that milestone is done the next one starts on its own. Only Andy. Logged in the config change log.",
+      inputSchema: MilestonesInOrderInput,
+      annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    ({ project, enabled }) =>
+      run(async () => {
+        const updated = await deps.projects.update(
+          project.toLowerCase(),
+          { milestonesInOrder: enabled },
+          { actor: deps.actor, email: deps.email },
+        );
+        return { project: updated.key, milestonesInOrder: updated.milestonesInOrder };
       }),
   );
 

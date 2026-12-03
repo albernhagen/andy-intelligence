@@ -406,7 +406,7 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
     model_routing: {
       key: "model_routing",
       instruction:
-        "Check which model each step uses, in two groups: chat in the web app (Claude API, paid per use) and background agent tasks (Actions or the local runner, on your subscription). Confirm it as shown, or change it in project settings → Routing. Either saves it as the project's own routing, so a later change to the global defaults doesn't move it.",
+        "Check which model each step uses, in two groups: chat in the web app (Claude API, paid per use) and background agent tasks (Actions or the local runner, on your subscription). Confirm it as shown, or change it in project settings → Models. Either saves it as the project's own routing, so a later change to the global defaults doesn't move it.",
       commands: [],
       link: null,
       how: "live",
@@ -418,7 +418,7 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
             : check(
                 "The project has its own routing",
                 f.routingConfirmed.value,
-                "confirm the routing shown, or save it in project settings → Routing",
+                "confirm the routing shown, or save it in project settings → Models",
               ),
       ],
     },

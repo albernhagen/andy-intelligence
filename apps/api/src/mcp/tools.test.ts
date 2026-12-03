@@ -222,7 +222,9 @@ describe("list_needs_me", () => {
       tickets: [],
       projectPlans: [],
       epicBreakdowns: [],
+      milestoneInterviews: [],
       waitingMerges: { merges: [], truncated: false },
+      dependencyAlerts: { alerts: [], problems: [], truncated: false },
     });
   });
 
@@ -273,7 +275,9 @@ describe("answer_question", () => {
       tickets: [],
       projectPlans: [],
       epicBreakdowns: [],
+      milestoneInterviews: [],
       waitingMerges: { merges: [], truncated: false },
+      dependencyAlerts: { alerts: [], problems: [], truncated: false },
     });
   });
 
@@ -339,7 +343,13 @@ describe("status", () => {
           dispatch: { runsAtOnce: 2, paused: false, lastDispatch: null },
         },
       ],
-      needsYou: { tickets: 0, stale: 0, projectPlans: 0, epicBreakdowns: 0 },
+      needsYou: {
+        tickets: 0,
+        stale: 0,
+        projectPlans: 0,
+        epicBreakdowns: 0,
+        milestoneInterviews: 0,
+      },
       mergeHolds: [],
     });
   });
