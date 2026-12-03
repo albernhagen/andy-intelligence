@@ -57,6 +57,15 @@ describe("parseBrief", () => {
     expect(exact).toBe(true);
   });
 
+  it("GivenMultiParagraphAnswers_WhenRenderedAndParsed_ThenEachIsOneLineAndStaysInItsField", () => {
+    const multi = { ...full, idea: "First part.\n\nSecond part.", vision: "One.\n\nTwo." };
+    const { answers, exact } = parseBrief(rendered(multi));
+    expect(answers.idea).toBe("First part. Second part.");
+    expect(answers.problem).toBe(full.problem);
+    expect(answers.vision).toBe("One. Two.");
+    expect(exact).toBe(true);
+  });
+
   it("GivenAHandEditedBrief_WhenParsed_ThenWhatFitsTheTemplateComesBackAndItIsNotExact", () => {
     const edited = rendered(full).replace("## Vision\n\n", "## Vision\n\nAdded by hand.\n\n");
     const { answers, exact } = parseBrief(edited.replace(/- \*\*Cloud:\*\*.*\n/, ""));
@@ -176,6 +185,18 @@ describe("BriefService current and edit", () => {
     expect(await service.edit(project.id, { ...full, vision: "Again." }, OWNER)).toMatchObject({
       status: "opened",
     });
+  });
+
+  it("GivenTwoEditsAtOnce_WhenSaved_ThenOnlyOnePrOpensAndTheOtherIsRefused", async () => {
+    const { host, project, service } = await setup();
+    const results = await Promise.allSettled([
+      service.edit(project.id, full, OWNER),
+      service.edit(project.id, { ...full, vision: "Other." }, OWNER),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    const refused = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
+    expect(refused.reason).toMatchObject({ code: "brief_pr_open" });
+    expect(host.proposals).toHaveLength(1);
   });
 
   it("GivenAnOpenBriefPr_WhenRead_ThenItIsLinked", async () => {

@@ -190,6 +190,8 @@ export class BriefService {
   private readonly statusCache = new Map<string, { at: number; status: BriefStatus }>();
   /** `current` answers per project, cached as `status` is (ADR-0028): the page polls a PR. */
   private readonly currentCache = new Map<string, { at: number; current: BriefCurrent }>();
+  /** Projects with an edit in flight on this instance (AI-484): a second one is refused. */
+  private readonly editing = new Set<string>();
 
   constructor(
     private readonly tracker: Pick<WorkTracker, "getProject" | "updateProject">,
@@ -210,14 +212,25 @@ export class BriefService {
   /**
    * An edit from the Brief page or MCP `edit_brief` (AI-484): the same caps and PR path as
    * `submit`, but only `docs/product/brief.md` changes (no research file, the draft stays), and
-   * it is refused while a brief PR is open, so two edits never race. Owner only.
+   * it is refused while a brief PR is open. Edits of one project run one at a time on this
+   * instance, so a double save can't open two PRs; across instances the open-PR check is best
+   * effort (one request, list then open). Owner only.
    */
   async edit(
     projectId: string,
     answers: BriefAnswers,
     actor: EventActor,
   ): Promise<BriefSubmission> {
-    return this.propose(projectId, answers, actor, "edit");
+    requireCan(actor, "submit_brief", projectId);
+    if (this.editing.has(projectId)) {
+      throw new DomainError("brief_pr_open", "a brief edit is already being proposed; try again");
+    }
+    this.editing.add(projectId);
+    try {
+      return await this.propose(projectId, answers, actor, "edit");
+    } finally {
+      this.editing.delete(projectId);
+    }
   }
 
   private async propose(
