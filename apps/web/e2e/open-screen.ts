@@ -3,6 +3,7 @@ import { expectShellLoaded } from "./shell";
 import { mockDashboards, waitForStableCharts } from "./dashboard-fixtures";
 import { mockBriefStep } from "./setup-fixtures";
 import { mockReleases } from "./release-fixtures";
+import { mockBrief } from "./brief-fixtures";
 import type { Screen } from "./screens";
 
 /** The seed's clock (e2e/fake-api.ts), so relative times never change. */
@@ -17,6 +18,8 @@ const MOCKS: Record<string, (page: Page) => Promise<void>> = {
   setup: mockBriefStep,
   // AI-189: M6.10: the fake API has no GitHub, so releases are served.
   releases: mockReleases,
+  // AI-484: the fake API has no GitHub, so the brief is served.
+  brief: mockBrief,
 };
 
 /** Once per page, before `loadScreen`: the fixed clock and the reads the fake API can't serve. */
