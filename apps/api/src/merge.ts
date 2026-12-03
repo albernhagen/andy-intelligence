@@ -112,6 +112,11 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
 const errorText = (err: unknown) =>
   (err instanceof Error ? err.message : String(err)).slice(0, 2000);
 
+/** Who asked for a queued merge, as a ticket note says it (AI-505): the owner is "you". */
+export function askedBy(actor: string): string {
+  return isOwner(actor) ? "you" : actor;
+}
+
 export class PullRequestMerger {
   private readonly limiters = new Map<string, FixedWindowLimiter>();
   private readonly queue: MergeQueue | null;
@@ -436,8 +441,7 @@ export class PullRequestMerger {
       });
       return;
     }
-    // AI-505: "asked by you", not the owner's raw uid.
-    const by = isOwner(entry.enqueuedBy) ? "you" : entry.enqueuedBy;
+    const by = askedBy(entry.enqueuedBy);
     const text =
       note === "held"
         ? `${flag ? "Needs you: " : ""}the merge queue is holding PR #${entry.number} (asked by ${by}): ${reason}. It stays queued and merges once the default branch is green, with no second call.`

@@ -17,7 +17,7 @@ import { MergeQueue } from "@andy/domain";
 import { createApp } from "../app";
 import { WEBHOOK_PATH } from "../github/webhooks";
 import type { TokenVerifier } from "../auth";
-import { MERGE_PR_HOURLY_CAP, PullRequestMerger } from "../merge";
+import { askedBy, MERGE_PR_HOURLY_CAP, PullRequestMerger } from "../merge";
 import { ownerOnlyAccess } from "../project-access";
 import { ClientMetadataResolver } from "./client-metadata";
 import { mcpCaller } from "./test-client";
@@ -360,7 +360,10 @@ describe("merge_pr (AI-220)", () => {
     const ticket = await t.tracker.getTicket("ai", t.ticket.id);
     expect(ticket?.needsAttention).toBe(true);
     const events = await t.tracker.listEvents("ai", t.ticket.id);
-    expect(events.some((e) => e.body?.includes("merge queue dropped PR #7"))).toBe(true);
+    // AI-505: the owner who asked reads as "you", not a raw uid.
+    expect(events.some((e) => e.body?.includes("merge queue dropped PR #7 (asked by you)"))).toBe(
+      true,
+    );
   });
 
   it("GivenAQueuedPrThatIsNoLongerCleanAfterItsSync_WhenTheCheckWebhookArrives_ThenItIsDroppedWithATicketCommentButNotFlagged", async () => {
@@ -606,5 +609,14 @@ describe("merge_pr owner rule (AI-220)", () => {
     const events = await tracker.listEvents("ai", ticket.id);
     expect(events.some((e) => e.body?.includes("may no longer merge"))).toBe(true);
     expect((await queue.state(REPO)).entries).toEqual([]);
+  });
+});
+
+describe("askedBy (AI-505)", () => {
+  it("GivenTheOwnerOrSomeoneElse_WhenNamedInAQueueNote_ThenTheOwnerIsYouAndOthersKeepTheirActor", () => {
+    expect(askedBy("user:abc123")).toBe("you");
+    expect(askedBy("andy")).toBe("you");
+    expect(askedBy("agent:run-1")).toBe("agent:run-1");
+    expect(askedBy("system")).toBe("system");
   });
 });

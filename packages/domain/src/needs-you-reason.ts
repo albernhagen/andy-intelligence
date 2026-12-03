@@ -219,6 +219,11 @@ const PR_CAUSES: ReadonlySet<NeedsYouCause> = new Set([
   "night_report",
 ]);
 
+/** Whether its links need the ticket's PR: read the history only then. */
+export function adviceNeedsPr(advice: NeedsYouAdvice): boolean {
+  return advice.cause !== null && PR_CAUSES.has(advice.cause);
+}
+
 /**
  * Where Andy settles it (AI-505): the ticket's PR for a cause that lives on the PR, then the
  * failed task's log. `pr`: the ticket's newest linked PR (`linkedPullRequest`), or null.
@@ -228,7 +233,7 @@ export function needsYouLinks(
   pr: { number: number; url: string } | null,
 ): NeedsYouLink[] {
   const links: NeedsYouLink[] = [];
-  if (pr && advice.cause && PR_CAUSES.has(advice.cause)) {
+  if (pr && adviceNeedsPr(advice)) {
     links.push({ label: `Open PR #${pr.number}`, url: pr.url });
   }
   if (advice.logUrl?.startsWith("https://")) links.push({ label: "Task log", url: advice.logUrl });
