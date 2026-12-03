@@ -140,7 +140,7 @@ export class EpicBreakdownService {
     }
     try {
       const actor = requireOwnEpicTask(run, run.ticketId ?? "");
-      const epic = await this.epic(run.projectId, run.ticketId!);
+      const epic = await this.epic(run.projectId, run.ticketId ?? "");
       const current = await this.store.get(run.projectId, epic.id);
       const stored =
         current?.proposedBy === actor
@@ -195,7 +195,13 @@ export class EpicBreakdownService {
     const room = BREAKDOWN_LIMITS.questions - asked.length;
     const carried = late.slice(0, Math.max(0, room));
     const kept = carried.length
-      ? { ...proposal, questions: [...proposal.questions, ...carried.map((c) => c.drafted!)] }
+      ? {
+          ...proposal,
+          questions: [
+            ...proposal.questions,
+            ...carried.flatMap((c) => (c.drafted ? [c.drafted] : [])),
+          ],
+        }
       : proposal;
     const at = this.now().toISOString();
     const stored = await this.write(
@@ -210,7 +216,10 @@ export class EpicBreakdownService {
         decidedAt: null,
         reason: null,
         ticketIds: [],
-        questionIds: [...asked.map((q) => q.id), ...carried.map((c) => c.stored!.id)],
+        questionIds: [
+          ...asked.map((q) => q.id),
+          ...carried.flatMap((c) => (c.stored ? [c.stored.id] : [])),
+        ],
         approvalLeaseUntil: null,
         updatedAt: at,
       },
@@ -523,7 +532,7 @@ export class EpicBreakdownService {
     return {
       answers: asked
         .filter((a) => a.stored?.status === "answered")
-        .map((a) => answerEntry(a.question, a.stored!.answer ?? "")),
+        .map((a) => answerEntry(a.question, a.stored?.answer ?? "")),
       unanswered: asked
         .filter((a) => a.stored?.status !== "answered")
         .map((a) => ({ question: a.question, used: a.recommended })),

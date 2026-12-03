@@ -62,7 +62,7 @@ export function checkProjectTaskStartable(project: Project, step: ProjectTaskSte
   if (step !== "plan-project") return;
   const plan = project.projectPlan;
   const status = plan?.status;
-  if ((status === "proposed" && !planRedraftable(plan!)) || status === "approving") {
+  if ((plan?.status === "proposed" && !planRedraftable(plan)) || status === "approving") {
     throw new DomainError(
       "not_acceptable",
       `project ${project.key} already has a plan waiting for Andy: approve or reject it, or answer its required questions first`,
@@ -145,7 +145,7 @@ export function projectTaskPrompt(
   const redraft = prior
     ? [
         "<previous-plan>",
-        escape(JSON.stringify(project.projectPlan!.proposal)),
+        escape(JSON.stringify(project.projectPlan?.proposal)),
         "</previous-plan>",
         "<answers>",
         escape(JSON.stringify(prior)),
