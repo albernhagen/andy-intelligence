@@ -8,7 +8,7 @@
 // own gate. Anything unreadable runs.
 //
 // CLI: `node e2e-scope.mjs [<base-ref>]` in the repo's checkout. Prints `run=true|false`, a
-// `reason=` line when it skips, and one `dir=<folder>` line per Playwright config, for the action.
+// `reason=` line when it skips, a `fail=` line when the PR removes the suite, and one `dir=<folder>` line per Playwright config, for the action.
 // An empty base ref (a push) always runs.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -51,15 +51,17 @@ export function underAny(file, paths) {
   return paths.some((p) => file === p || file.startsWith(`${p}/`));
 }
 
-// A spec file anywhere (Playwright's default naming): editing one always runs.
-const SPEC = /\.spec\.[cm]?[jt]sx?$/;
+// A test file anywhere (Playwright's default testMatch, `*.spec.*` or `*.test.*`), or anything in
+// a top-level e2e/ or tests/ folder: editing one always runs.
+const SPEC = /\.(spec|test)\.[cm]?[jt]sx?$/;
+const TEST_DIRS = ["e2e", "tests"];
 
 /**
- * True when `file` is part of the e2e suite itself: a Playwright config, a spec file, or anything
- * under a config's folder (`dirs`; the root folder "." is left out, or nothing would ever skip).
+ * True when `file` is part of the e2e suite itself: a Playwright config, a test file, anything in
+ * a top-level e2e/ or tests/ folder, or anything under a config's folder (`dirs`; the root folder "." is left out, or nothing would ever skip).
  */
 export function isSuiteFile(file, dirs = []) {
-  if (CONFIG.test(file) || SPEC.test(file)) return true;
+  if (CONFIG.test(file) || SPEC.test(file) || underAny(file, TEST_DIRS)) return true;
   return underAny(
     file,
     dirs.filter((d) => d !== "."),
@@ -89,7 +91,8 @@ export function scopeOutput(baseRef, io) {
     return "run=true\ndir=.";
   }
   if (dirs.length === 0) {
-    // Removing the suite is allowed, but the check says so, so a reviewer sees it.
+    // A PR that removes the last config fails: the required check can't pass by deleting the
+    // suite. An owner who means it merges with the ruleset's admin bypass.
     let removed;
     try {
       removed = Boolean(baseRef) && io.changed(baseRef).some((f) => CONFIG.test(f.trim()));
@@ -97,7 +100,7 @@ export function scopeOutput(baseRef, io) {
       removed = false;
     }
     return removed
-      ? "run=false\nreason=this PR removes the repo's Playwright config, so there is nothing left to run"
+      ? "run=false\nfail=this PR removes the repo's Playwright config; the repo owner merges it with admin bypass if that is meant"
       : "run=false\nreason=no Playwright config in this repo";
   }
   const lines = dirs.map((d) => `dir=${d}`);

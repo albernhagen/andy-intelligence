@@ -61,6 +61,8 @@ describe("skipReason", () => {
     expect(skipReason(["playwright.config.ts"], paths, ["."])).toBeNull();
     expect(skipReason(["e2e/login.spec.ts"], paths, ["."])).toBeNull();
     expect(skipReason(["tests/e2e/fixtures.ts"], paths, ["tests/e2e"])).toBeNull();
+    expect(skipReason(["src/login.test.ts"], paths, ["."])).toBeNull();
+    expect(skipReason(["e2e/fixtures.ts"], paths, ["."])).toBeNull();
     expect(skipReason(["apps/api/src/a.ts"], paths, ["."])).toMatch(/web-app paths/);
   });
 
@@ -83,9 +85,11 @@ describe("scopeOutput", () => {
     );
   });
 
-  it("says so when the PR removes the Playwright config", () => {
+  it("fails when the PR removes the Playwright config", () => {
     const removed = io({ files: () => ["src/a.ts"], changed: () => ["playwright.config.ts"] });
-    expect(scopeOutput("HEAD^1", removed)).toMatch(/removes the repo's Playwright config/);
+    expect(scopeOutput("HEAD^1", removed)).toMatch(
+      /^run=false\nfail=.*removes the repo's Playwright config/,
+    );
     expect(scopeOutput("", removed)).toMatch(/no Playwright config in this repo/);
   });
 

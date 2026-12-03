@@ -3,7 +3,8 @@ description: >-
   Browser end-to-end checks for a managed repo's web app (AI-490, project baseline
   ADR-0031/ADR-0038). Runs `playwright test --ignore-snapshots` in every folder holding a
   Playwright config: what a spec asserts about behaviour fails the check; how a screen looks never
-  does (AI-464). A repo with no Playwright config passes, naming why. On a PR (`base-ref` set) it
+  does (AI-464). A repo with no Playwright config passes, naming why; a PR that removes the last
+  one fails. On a PR (`base-ref` set) it
   passes without running when no changed file is under the repo's own web-app paths in
   `.github/e2e-paths` (scripts/e2e-scope.mjs); no such file means always run. Browsers come from
   the repo's own locked `@playwright/test` (`playwright install --with-deps`), so no image has to
@@ -27,6 +28,10 @@ runs:
         out=$(node "$GITHUB_ACTION_PATH/../../../scripts/e2e-scope.mjs" "$BASE_REF") || { echo "scope failed: running at the root"; out=$'run=true\ndir=.'; }
         run=$(printf '%s\n' "$out" | sed -n 's/^run=//p')
         reason=$(printf '%s\n' "$out" | sed -n 's/^reason=//p')
+        fail=$(printf '%s\n' "$out" | sed -n 's/^fail=//p')
+        if [ -n "$fail" ]; then
+          echo "::error title=e2e::$fail" ; echo "e2e: failed, $fail." >> "$GITHUB_STEP_SUMMARY"; exit 1
+        fi
         printf '%s\n' "$out" | sed -n 's/^dir=//p' > "$RUNNER_TEMP/e2e-dirs"
         [ "$run" = false ] || run=true
         echo "run=$run" >> "$GITHUB_OUTPUT"

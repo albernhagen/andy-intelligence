@@ -34,7 +34,7 @@ Every turn re-reads the whole session, so keep it small:
 
 - `pnpm lint && pnpm typecheck && pnpm test && pnpm build` must pass before opening a PR. Git hooks (lefthook, installed by `pnpm install`) run them; don't bypass them with `--no-verify`.
 - Every PR description starts with the release-note block (`release-note` check): `What changed:` (≤ 25 words), `How it works:` (≤ 45), optional `Needs you:` (≤ 25).
-- A web app's Playwright specs are the `e2e` check: a failed assertion fails, screenshots never do. List the web app's folders in `.github/e2e-paths` so PRs elsewhere skip it.
+- A web app's Playwright specs are the `e2e` check: a failed assertion fails, screenshots never do. List the web app's folders and its test folders in `.github/e2e-paths` so PRs elsewhere skip it.
 - Pin third-party GitHub Actions to commit SHAs. Never use `pull_request_target`. Give workflows the fewest permissions that work.
 - Anything that can scale or spend (instances, queues, jobs, API calls) needs an explicit cap.
 
