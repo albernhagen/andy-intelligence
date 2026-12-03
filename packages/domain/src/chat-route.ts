@@ -16,8 +16,9 @@ import type { PricedModel } from "./spend-estimate";
  *
  * Neither: chat is off. The model follows the step's tier in routing settings: the tier's first
  * Claude route names it (`opus`, `sonnet`, `haiku`, `fable` or a priced `claude-…` id, AI-471), so
- * the defaults give Opus 5.5 for frontier and strong (Andy 2026-12-01) and Sonnet 5.5 for fast and
- * cheap. A tier with no Claude route, or one naming an unpriced model, uses CHAT_MODEL_BY_TIER.
+ * the defaults give Fable 5.2 for frontier, Opus 5.5 for strong (Andy 2026-12-01), Sonnet 5.5 for
+ * fast and Haiku 5.5 for cheap (AI-508). A tier with no Claude route, or one naming an unpriced
+ * model, uses CHAT_MODEL_BY_TIER.
  */
 
 export const CHAT_STEPS = [
@@ -31,10 +32,10 @@ export type ChatStep = (typeof CHAT_STEPS)[number];
 
 /** Claude API model ids per tier, when the tier's routes name no priced Claude model. */
 export const CHAT_MODEL_BY_TIER: Record<TierKey, string> = {
-  frontier: "claude-opus-5-5",
+  frontier: "claude-fable-5-2",
   strong: "claude-opus-5-5",
   fast: "claude-sonnet-5-5",
-  cheap: "claude-sonnet-5-5",
+  cheap: "claude-haiku-5-5",
 };
 
 /** A catalog price in the spend gate's shape. */

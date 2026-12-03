@@ -85,7 +85,7 @@ describe("Models settings page", () => {
     for (const id of [...ProviderKey.options, ...HarnessKey.options]) {
       expect(form.textContent).not.toContain(id);
     }
-    expect(routeNames("Frontier")).toEqual(["Opus"]);
+    expect(routeNames("Frontier")).toEqual(["Fable"]);
     expect(within(tier("Frontier")).getByText("Runs now")).toBeTruthy();
     expect(bar()).toBeNull();
   });
@@ -206,7 +206,7 @@ describe("Models settings page", () => {
     await h.user.keyboard("{Escape}");
     expect(routeNames("Cheap")).toHaveLength(2);
     await h.user.click(within(bar()!).getByRole("button", { name: "Discard" }));
-    expect(routeNames("Cheap")).toEqual(["Sonnet"]);
+    expect(routeNames("Cheap")).toEqual(["Haiku"]);
     expect(bar()).toBeNull();
     expect((await h.routing.getGlobal()).updatedAt).toBeNull();
   });
@@ -242,8 +242,8 @@ describe("Models settings page", () => {
 
   it("GivenAClaudeRoute_WhenTheFablePickIsClickedAndSaved_ThenTheTierStoresFable", async () => {
     const { h } = await modelsPage();
-    const sheet = await addRoute(h, "Frontier");
-    const picks = within(sheet).getByRole("group", { name: "Frontier route 2 Claude models" });
+    const sheet = await addRoute(h, "Strong");
+    const picks = within(sheet).getByRole("group", { name: "Strong route 2 Claude models" });
     expect(
       within(picks)
         .getAllByRole("button")
@@ -258,7 +258,7 @@ describe("Models settings page", () => {
 
     await h.user.click(within(bar()!).getByRole("button", { name: /^Save/ }));
     await waitFor(async () =>
-      expect((await h.routing.getGlobal()).tiers.frontier.map((r) => r.model)).toEqual([
+      expect((await h.routing.getGlobal()).tiers.strong.map((r) => r.model)).toEqual([
         "opus",
         "fable",
       ]),
@@ -270,21 +270,21 @@ describe("Models settings page", () => {
     const sheet = await addRoute(h, "Cheap");
     const model = within(sheet).getByRole("textbox", { name: "Cheap route 2 model" });
     await h.user.clear(model);
-    await h.user.type(model, "haiku");
+    await h.user.type(model, "sonnet");
     await h.user.click(within(sheet).getByRole("button", { name: "Move Cheap route 2 up" }));
     await h.user.click(within(sheet).getByRole("button", { name: "Done" }));
-    expect(routeNames("Cheap")).toEqual(["Haiku", "Sonnet"]);
+    expect(routeNames("Cheap")).toEqual(["Sonnet", "Haiku"]);
 
     await h.user.click(within(bar()!).getByRole("button", { name: /^Save/ }));
     await waitFor(async () =>
       expect((await h.routing.getGlobal()).tiers.cheap.map((r) => r.model)).toEqual([
-        "haiku",
         "sonnet",
+        "haiku",
       ]),
     );
     await h.queryClient.resetQueries();
     await screen.findByRole("form", { name: "Global routing" });
-    await waitFor(() => expect(routeNames("Cheap")).toEqual(["Haiku", "Sonnet"]));
+    await waitFor(() => expect(routeNames("Cheap")).toEqual(["Sonnet", "Haiku"]));
     expect(form).toBeTruthy();
   });
 
@@ -315,7 +315,7 @@ describe("Models settings page", () => {
     expect(await within(form).findByText(/Routing changed since you opened it/)).toBeTruthy();
     expect(routeNames("Cheap")).toHaveLength(2);
     await h.user.click(within(form).getByRole("button", { name: "Reload" }));
-    expect(routeNames("Cheap")).toEqual(["Sonnet"]);
+    expect(routeNames("Cheap")).toEqual(["Haiku"]);
     expect(within(form).queryByText(/Routing changed since/)).toBeNull();
   });
 

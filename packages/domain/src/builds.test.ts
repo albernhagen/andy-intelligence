@@ -59,8 +59,8 @@ describe("build rules", () => {
       tier: "strong",
       route: { model: "opus" },
     });
-    expect(buildRoute({ size: "S", overrides: { tier: "frontier" } }).route.model).toBe("opus");
-    expect(buildRoute({ size: "L", overrides: { tier: "cheap" } }).route.model).toBe("sonnet");
+    expect(buildRoute({ size: "S", overrides: { tier: "frontier" } }).route.model).toBe("fable");
+    expect(buildRoute({ size: "L", overrides: { tier: "cheap" } }).route.model).toBe("haiku");
   });
 
   it("GivenBlockers_WhenChecked_ThenOnlyDoneOnesAreFinishedAndUnknownKeysBlock", () => {
