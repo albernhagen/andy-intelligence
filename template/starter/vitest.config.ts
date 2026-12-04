@@ -6,6 +6,11 @@ import { defineConfig } from "vitest/config";
 // `pnpm test --coverage` runs it locally.
 export default defineConfig({
   test: {
+    // Fast tests (AI-511, AI-513): one module graph per worker instead of one per test file, which
+    // cut re-imports that were ~40% of the run. A test file that swaps modules (`vi.mock`,
+    // `vi.doMock`) needs its own graph: put such files in a second project with `isolate: true`
+    // (andy-intelligence's `vitest.isolation.ts` finds them on every run).
+    isolate: false,
     coverage: {
       provider: "v8",
       include: ["src/**/*.ts"],

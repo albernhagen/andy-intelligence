@@ -39,6 +39,11 @@
       "pin": true
     },
     {
+      "path": ".github/workflows/check-time.yml",
+      "from": ".github/workflows/check-time.yml",
+      "pin": true
+    },
+    {
       "path": ".github/workflows/e2e.yml",
       "from": "template/.github/workflows/e2e.yml",
       "pin": true
