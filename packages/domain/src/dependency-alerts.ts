@@ -133,6 +133,9 @@ export function groupDependencyAlerts(alerts: readonly DependencyAlert[]): Depen
       nextStep,
       url: packageAlertsUrl(repo, pkg),
       numbers: list.map((a) => a.number),
+      bump: null,
+      bumpNote: null,
+      canStartBump: false,
     };
   });
 }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DependencyBumpView } from "../entities/dependency-bumps";
 
 // ── Dependency alerts (read model) ───────────────────────────────────────────
 // AI-498: open high and critical security alerts on a project repo's dependencies, in
@@ -102,6 +103,15 @@ export const DependencyAlertGroup = z.object({
   url: z.url(),
   /** Its alerts' numbers, in `alerts` order. */
   numbers: z.array(z.number().int().positive()),
+  /** AI-518: the group's latest bump ticket, open or not; null when none was started. */
+  bump: DependencyBumpView.nullable().default(null),
+  /**
+   * AI-518: why no bump started on its own (auto-bump off, the daily cap, no fix yet, the same
+   * version already bumped), one line; null when one is open or nothing is in the way.
+   */
+  bumpNote: z.string().nullable().default(null),
+  /** AI-518: a fix exists and no bump is open, so Start bump may start one by hand. */
+  canStartBump: z.boolean().default(false),
 });
 export type DependencyAlertGroup = z.infer<typeof DependencyAlertGroup>;
 

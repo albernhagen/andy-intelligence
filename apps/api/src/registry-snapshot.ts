@@ -46,6 +46,7 @@ export function fullAppDeps(
     digestSummaries: new contracts.InMemoryDigestSummaryStore(),
     projectVersions: new contracts.InMemoryProjectVersions(),
     projectLogos: new contracts.InMemoryProjectLogoStore(),
+    dependencyBumps: new contracts.InMemoryDependencyBumpLedger(),
     publicHost: "localhost",
     watchdog: {
       queue: new contracts.InMemoryWatchdogQueue(),

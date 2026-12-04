@@ -13,6 +13,7 @@ import { EpicBreakdownsWaiting, useWaitingBreakdowns } from "@/components/EpicBr
 import {
   ALERT_GROUP,
   AlertGroupDetail,
+  bumpLine,
   AlertProblemDetail,
   groupLabel,
 } from "@/components/inbox/DependencyAlerts";
@@ -278,7 +279,10 @@ function summary(entry: Entry): string {
   if (entry.kind === "merge") return `PR #${entry.merge.prNumber} · ${mergeWhy(entry.merge)}`;
   if (entry.kind === "alert") {
     const g = entry.alerts;
-    return `${g.repo} · ${g.fixVersion ? `Bump to ${g.fixVersion}` : "No fix yet"}`;
+    const bump = bumpLine(g);
+    return [g.repo, g.fixVersion ? `Bump to ${g.fixVersion}` : "No fix yet", bump]
+      .filter(Boolean)
+      .join(" · ");
   }
   if (entry.kind === "alert-problem") return entry.problem.nextStep;
   const { questions } = entry.card;

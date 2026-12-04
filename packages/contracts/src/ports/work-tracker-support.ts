@@ -38,6 +38,7 @@ export function buildProject(input: NewProject): Project {
     monthlyBudgetUsd: null,
     enabled: true,
     autoRefine: true,
+    autoBump: true,
     autoBuild: false,
     buildEnabled: false,
     buildEnabledBy: null,

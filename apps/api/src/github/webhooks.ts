@@ -403,7 +403,21 @@ export const publicRoutes: RouteModule = (app, s) => {
     tickets: s.service,
     codeHost: new ConnectedCodeHost(connection),
     runs: s.deps.runs,
-    onDefaultBranchMoved: (projectId) => s.syncer.defaultBranchMoved(projectId),
+    onDefaultBranchMoved: async (projectId) => {
+      // AI-518: main moved, so the project's alert groups get their automatic bumps checked even
+      // when no one has the inbox open. Never throws: a failure logs and the sync still runs.
+      await s.dependencyBumps?.read(projectId).catch((err: unknown) =>
+        console.log(
+          JSON.stringify({
+            severity: "WARNING",
+            message: "security bump check after a default-branch move failed",
+            projectId,
+            error: String(err).slice(0, 300),
+          }),
+        ),
+      );
+      return s.syncer.defaultBranchMoved(projectId);
+    },
     onCheckCompleted: (project, check) => s.fixer.checkCompleted(project, check),
     nightLaunches: s.deps.nightLaunches,
     epicMode: s.epicMode,

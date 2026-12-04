@@ -36,6 +36,11 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["list_needs_me", "answer_question"],
   },
   {
+    action: "Start a security bump for an alert group by hand (AI-518)",
+    routes: [`POST ${P}/dependency-bumps`],
+    tools: ["start_bump"],
+  },
+  {
     action: "Merge a PR through the repo's merge queue (AI-220, AI-388)",
     routes: [`POST ${P}/merges`],
     tools: ["merge_pr"],
@@ -284,6 +289,7 @@ export const PARITY: readonly ParityEntry[] = [
       "list_projects",
       "get_project_settings",
       "set_auto_build",
+      "set_auto_bump",
       "set_auto_refine",
       "set_daily_question_cap",
       "set_default_executor",

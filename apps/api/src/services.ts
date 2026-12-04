@@ -36,6 +36,7 @@ import {
   TicketService,
   WaitingMergesReader,
   DependencyAlertsReader,
+  DependencyBumps,
   WhatsNewReader,
   ReleaseReader,
   ReleaseService,
@@ -198,6 +199,7 @@ export const METERED_READS = {
   ticketCosts: ["list", "getBuild"],
   projectLogos: ["get"],
   spendNotices: ["get"],
+  dependencyBumps: ["get"],
   projectVersions: ["get"],
   mergeQueues: ["get"],
 } satisfies { [K in keyof AppDeps]?: readonly (keyof NonNullable<AppDeps[K]> & string)[] };
@@ -847,6 +849,16 @@ export function createServices(raw: AppDeps): Services {
       chat ? chat.status(id, "milestone-chat") : { on: false, reason: OFF_NO_GATEWAY },
     estimates,
   );
+  // AI-498: open high and critical dependency alerts, read from the connected host and cached.
+  const alertsReader = new DependencyAlertsReader(
+    deps.tracker,
+    connection ? new ConnectedCodeHost(connection) : null,
+    now,
+  );
+  // AI-518: each alert group's bump ticket, started on its own (deduped, capped) or by hand.
+  const dependencyBumps = deps.dependencyBumps
+    ? new DependencyBumps(alertsReader, deps.tracker, service, deps.dependencyBumps, now)
+    : null;
   return {
     deps,
     now,
@@ -947,12 +959,9 @@ export function createServices(raw: AppDeps): Services {
       // AI-388: each listed PR's place in its repo's merge queue.
       mergeQueue,
     ),
-    // AI-498: open high and critical dependency alerts, read from the connected host and cached.
-    dependencyAlerts: new DependencyAlertsReader(
-      deps.tracker,
-      connection ? new ConnectedCodeHost(connection) : null,
-      now,
-    ),
+    // AI-518: read through the bumps, which start each group's bump ticket on its own.
+    dependencyAlerts: dependencyBumps ?? alertsReader,
+    dependencyBumps,
     digestSummaries,
     // AI-220: MCP `merge_pr`, through the connected host with the gate's findings source.
     merges: new PullRequestMerger(

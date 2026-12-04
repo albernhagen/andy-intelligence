@@ -35,6 +35,7 @@ export const OWNER_ACTIONS = {
   reserve_adr_number: "reserve an ADR number",
   epic_check: "turn an epic's check on or off, or close an epic waiting for it",
   update_baseline: "open a baseline update PR",
+  start_bump: "start a security bump ticket by hand",
 } as const;
 
 export type OwnerAction = keyof typeof OWNER_ACTIONS;

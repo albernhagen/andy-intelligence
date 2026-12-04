@@ -103,6 +103,7 @@ vi.mock("@/lib/queries", () => ({
   useNeedsYou: () => ({ isPending: false, isError: false, data }),
   useProjects: () => ({ data: [] }),
   useMergePr: () => mergeMutation,
+  useStartBump: () => ({ mutate: vi.fn(), isPending: false, isError: false, isSuccess: false }),
 }));
 vi.mock("@/components/ProjectPlan", () => ({
   ProjectPlansWaiting: () => null,
