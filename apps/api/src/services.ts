@@ -541,8 +541,6 @@ export function createServices(raw: AppDeps): Services {
   const runEnded = async (projectId: string) => {
     // AI-188: a freed slot may let a waiting verification start; it never throws.
     if (verification) await verification.retryWaiting();
-    // AI-515: an ended agent task is new evidence: sweep for repeated problems (capped; never throws).
-    await configProposals?.autoSweep(projectId);
     await wakeAfterRunEnd({
       freedBy: projectId,
       listProjects: () => deps.tracker.listProjects(),
@@ -562,6 +560,9 @@ export function createServices(raw: AppDeps): Services {
             ),
         ),
     });
+    // AI-515: an ended agent task is new evidence: sweep for repeated problems, after the freed
+    // slot is handed on (capped and time-boxed; never throws).
+    await configProposals?.autoSweep(projectId);
   };
   // AI-181: a ticket entering Verifying queues its 2-hour Needs-you check on the watchdog queue.
   const verifying = new VerifyingChecks(deps.tracker, deps.watchdog?.queue ?? null, now);

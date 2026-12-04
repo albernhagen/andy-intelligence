@@ -64,9 +64,13 @@ export const CONFIG_PROPOSAL_LIMITS = {
   maxDecisionLookups: 20,
   /**
    * Automatic sweeps (AI-515), started when a review verdict is recorded or an agent task ends:
-   * at most one per project this far apart, per instance (max 2 instances; ADR-0191 cap).
+   * at most one per project this far apart, per instance (max 2 instances; ADR-0191 cap). Short,
+   * so evidence landing just after a sweep is still swept by the next event; reads stay bounded
+   * by the per-sweep caps above.
    */
-  autoSweepIntervalMs: 6 * 60 * 60_000,
+  autoSweepIntervalMs: 10 * 60_000,
+  /** An automatic sweep's caller waits this long at most; the sweep then counts as failed. */
+  autoSweepTimeoutMs: 15_000,
 } as const;
 
 export type ConfigProposalLimits = { [K in keyof typeof CONFIG_PROPOSAL_LIMITS]: number };
@@ -251,19 +255,29 @@ export class ConfigProposals {
 
   /**
    * The automatic sweep (AI-515): new evidence landed for the project (a review verdict was
-   * recorded, an agent task ended), so sweep it, at most once per `autoSweepIntervalMs`. Never
-   * throws: the caller's own work (the review callback, the run's end) must not fail on it.
+   * recorded, an agent task ended), so sweep it, at most once per `autoSweepIntervalMs` and for
+   * `autoSweepTimeoutMs` at most. Never throws: the caller's own work (the review callback, the
+   * run's end) must not fail on it. Evidence landing inside the interval is swept by the next
+   * event's sweep (sweeps read stored records); a project that goes quiet has the button.
    */
   async autoSweep(projectId: string): Promise<ConfigProposalSweep | null> {
     const nowMs = this.now().getTime();
     const last = this.lastAutoSweep.get(projectId);
     if (last !== undefined && nowMs - last < this.limits.autoSweepIntervalMs) return null;
     this.lastAutoSweep.set(projectId, nowMs);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("timed out")), this.limits.autoSweepTimeoutMs);
+    });
     try {
-      return await this.run(projectId);
+      return await Promise.race([this.run(projectId), timeout]);
     } catch (err) {
+      // A failed sweep doesn't hold the project for the interval: the next event tries again.
+      if (this.lastAutoSweep.get(projectId) === nowMs) this.lastAutoSweep.delete(projectId);
       log("automatic config proposal sweep failed", { projectId, error: String(err) });
       return null;
+    } finally {
+      clearTimeout(timer);
     }
   }
 

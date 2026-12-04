@@ -263,11 +263,11 @@ describe("ConfigProposals", () => {
     expect(await changes.listPending(projectId)).toHaveLength(1);
   });
 
-  it("GivenAnAutoSweepUnderSixHoursAgo_WhenAutoSweptAgain_ThenSkippedUntilTheIntervalPasses", async () => {
+  it("GivenAnAutoSweepUnderTenMinutesAgo_WhenAutoSweptAgain_ThenSkippedUntilTheIntervalPasses", async () => {
     const { service, findings, projectId, repeated, advance } = await setup();
     await service.autoSweep(projectId);
     findings.add(...repeated("missing-test"));
-    advance(6 * 60 * 60_000 - 1);
+    advance(10 * 60_000 - 1);
 
     expect(await service.autoSweep(projectId)).toBeNull();
     advance(1);
@@ -282,11 +282,28 @@ describe("ConfigProposals", () => {
     expect(await service.sweep(projectId)).toMatchObject({ throttled: false, created: ["cc-1"] });
   });
 
-  it("GivenAFailingSource_WhenAutoSwept_ThenNullAndNoThrow", async () => {
-    const { service, findings, projectId } = await setup();
-    vi.spyOn(findings, "recent").mockRejectedValue(new Error("firestore down"));
+  it("GivenAFailingSource_WhenAutoSwept_ThenNullAndTheNextEventTriesAgain", async () => {
+    const { service, findings, projectId, repeated } = await setup();
+    findings.add(...repeated("missing-test"));
+    vi.spyOn(findings, "recent").mockRejectedValueOnce(new Error("firestore down"));
 
     expect(await service.autoSweep(projectId)).toBeNull();
+    expect(await service.autoSweep(projectId)).toMatchObject({ created: ["cc-1"] });
+  });
+
+  it("GivenAHungSource_WhenAutoSwept_ThenItGivesUpAfterTheTimeout", async () => {
+    vi.useFakeTimers();
+    try {
+      const { service, findings, projectId } = await setup();
+      vi.spyOn(findings, "recent").mockReturnValue(new Promise(() => {}));
+
+      const swept = service.autoSweep(projectId);
+      await vi.advanceTimersByTimeAsync(15_000);
+
+      expect(await swept).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("GivenAnUnknownProject_WhenAutoSwept_ThenNullAndNoThrow", async () => {
