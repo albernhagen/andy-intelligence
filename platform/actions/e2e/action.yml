@@ -12,7 +12,7 @@ description: >-
   action. Run after actions/checkout (fetch-depth 2 on a PR). Sharding (AI-513): with
   `shard-total` above 1, this job runs only its part of each config's tests (Playwright's own
   `--shard`, split by test when the config sets `fullyParallel: true`, else by file); a shard left
-  with no tests passes.
+  with no tests passes, but a config with no tests at all fails.
 
 inputs:
   base-ref:
@@ -74,13 +74,16 @@ runs:
           echo "::error title=e2e::bad shard $SHARD_INDEX/$SHARD_TOTAL"; exit 1
         fi
         # A shard can get no tests of a small suite: that passes. The whole suite still runs, since
-        # the shards together cover every test.
+        # the shards together cover every test. An empty suite still fails: when sharding, each
+        # config is first listed whole, and `--list` fails with "No tests found".
         [ "$SHARD_TOTAL" -eq 1 ] || shard=(--shard="$SHARD_INDEX/$SHARD_TOTAL" --pass-with-no-tests)
         status=0
         while IFS= read -r dir; do
           [ -n "$dir" ] || continue
           echo "::group::playwright in $dir"
-          if ! (cd "$dir" && pnpm exec playwright install --with-deps && pnpm exec playwright test --ignore-snapshots "${shard[@]}"); then
+          if ! (cd "$dir" && pnpm exec playwright install --with-deps \
+            && { [ "$SHARD_TOTAL" -eq 1 ] || pnpm exec playwright test --list > /dev/null; } \
+            && pnpm exec playwright test --ignore-snapshots "${shard[@]}"); then
             echo "::error title=e2e::Playwright checks failed in $dir"
             status=1
           fi
