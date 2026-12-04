@@ -6,7 +6,9 @@ import { configDefaults, defineConfig } from "vitest/config";
 // Fast tests (AI-511, AI-513): test files share one module graph per worker (`isolate: false`)
 // instead of re-importing every module per file. A file that swaps modules (`vi.mock`,
 // `vi.doMock`) can't share a graph, so the scan below finds those on every run and gives them
-// their own project with a fresh graph per file. Nothing to list by hand.
+// their own project with a fresh graph per file. Nothing to list by hand. Only test files are
+// scanned: a mock made in a setup file or a shared helper isn't found, so move it into the test file
+// or add that file to `MOCKING` below.
 const ROOT = fileURLToPath(new URL(".", import.meta.url));
 const SKIP = new Set(["node_modules", "dist", "coverage", ".git"]);
 const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
