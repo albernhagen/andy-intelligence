@@ -56,7 +56,13 @@ export function report(answer, base) {
       ),
     );
   }
-  lines.push("", answer?.swept ? "Swept just now." : "Last swept in the past 10 minutes.");
+  // A sweep not run here may have run recently, still be running, or have failed: say only that.
+  lines.push(
+    "",
+    answer?.swept === true
+      ? "Swept just now."
+      : "Not swept by this check (a sweep ran recently, is still running, or failed), so this list is the last stored one.",
+  );
   return { summary: `${lines.join("\n")}\n`, notices };
 }
 

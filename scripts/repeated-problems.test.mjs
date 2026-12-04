@@ -35,6 +35,8 @@ describe("report", () => {
     const r = report({ projectId: "ai", swept: false, problems: [] }, BASE);
     expect(r.notices).toEqual([]);
     expect(r.summary).toContain("No repeated problems");
+    expect(r.summary).toContain("Not swept by this check");
+    expect(r.summary).not.toContain("10 minutes");
   });
 
   it("GivenMarkupInTheAnswer_WhenReported_ThenItIsDropped", () => {
