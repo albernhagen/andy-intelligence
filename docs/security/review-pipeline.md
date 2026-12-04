@@ -48,6 +48,14 @@ The security and adversarial review agents skip, and their checks pass with the 
 - **Write token.** The job's own `GITHUB_TOKEN` (`contents: write`, `pull-requests: write`, `actions: read`), on the default branch's checkout and script only. Runs of forks get no job. The script finds the PR from the run's head commit and branch as GitHub reports them, takes only `before/` and `after/` folders of safely named regular PNG files within caps, writes them as blobs (nothing checked out, no hooks) under `pr-<n>/` on the `screenshots` branch with a plain push, refuses the default branch and protected branches, and replaces only the text between the table's markers in that PR's description, after reading the PR again.
 - **Residual.** A PR author chooses the PNGs stored for their PR and shown in its description; the `screenshots` branch grows until deleted. Anyone with write access can start it for any open same-repo PR.
 
+## Slow-check warning (AI-513, ADR-0203)
+
+`check-time.yml` (`workflow_run` of PR workflows, here and in every managed repo). Risk: [R-AI-513](risks/R-AI-513.md).
+
+- **Untrusted input.** The finished run's job and workflow names (a PR can change its own workflows). Read through the API as data and made plain text.
+- **Write token.** The job's own `GITHUB_TOKEN` (`checks: write`, `actions: read`), on the default branch's checkout and script only; forks get no job. It writes only a `neutral` `slow check: <workflow>` check run on the run's commit, which can't block a merge.
+- **Residual.** A same-repo PR author chooses the job names shown on their own PR's check.
+
 ## Which PRs skip the screenshot check (AI-406)
 
 `ui-screenshots` (required: assertions about behaviour, never images, AI-464) passes without running, naming why, for a docs-only change or one where no changed file can affect the web app: `canAffectWebApp` in `scripts/review-scope.mjs`, called by `platform/actions/ui-screenshots`. Only paths on an explicit can't-affect list skip; unknown paths, unreadable diffs, renames, deletions, a change to the gate itself and pushes to `main` run. No new permission. Residual: [R-AI-406](risks/R-AI-406.md).
