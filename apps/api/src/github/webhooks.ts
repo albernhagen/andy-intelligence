@@ -246,8 +246,8 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
 
   /**
    * ADR-0202: a move of the baseline source's default branch opens update PRs in managed repos.
-   * Runs last (after the settings rollout), on redeliveries too: an open update PR or a matching
-   * repo is skipped, so a repeat opens nothing new. Logged, never thrown.
+   * Runs last (after the settings rollout), on a first delivery only (a redelivery is not
+   * re-run; the next merge catches up). Logged, never thrown.
    */
   async function updateBaselines(record: CodeHostEvent) {
     if (!deps.onBaselineSourceMoved || !movesDefaultBranch(record)) return;
@@ -389,7 +389,8 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         const synced = await syncOnMove(record, project);
         if (result === "recorded") await advanceQueue(record);
         await rollOut(release, record.deliveryId);
-        await updateBaselines(record);
+        // First delivery only: a redelivery re-runs nothing here; the next merge catches up.
+        if (result === "recorded") await updateBaselines(record);
         if (!synced) {
           return c.json({ error: "sync queueing failed; redeliver to retry" }, 500);
         }
