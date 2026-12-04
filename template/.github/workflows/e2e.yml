@@ -5,7 +5,9 @@ name: E2E
 # runs `playwright test`; a failed assertion fails, how a screen looks never does (AI-464). A repo
 # with no Playwright config passes, naming why. On a PR, a change outside the web-app paths listed
 # in `.github/e2e-paths` (the repo's own file; none means always run) passes without running.
-# Steps: platform/actions/e2e in andy-intelligence.
+# Steps: platform/actions/e2e in andy-intelligence. The tests are split across 4 parallel shard
+# jobs so the check takes a few minutes (AI-513); `e2e`, the required check, is the last job and
+# passes only when every shard passed.
 
 on:
   pull_request:
@@ -19,12 +21,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  e2e:
+  shard:
     runs-on: ubuntu-latest
-    # Cap (ADR-0028): one install and one browser run per Playwright config.
-    timeout-minutes: 20
+    # Cap (ADR-0028): one install and a quarter of the browser run per Playwright config.
+    timeout-minutes: 15
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        index: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,3 +39,20 @@ jobs:
       - uses: ./platform/actions/e2e
         with:
           base-ref: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+          shard-index: ${{ matrix.index }}
+          shard-total: 4
+
+  # The required check (its name is in the baseline's ruleset): every shard passed.
+  e2e:
+    needs: shard
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5 # cap (ADR-0028)
+    permissions: {}
+    steps:
+      - name: Every shard passed
+        env:
+          RESULT: ${{ needs.shard.result }}
+        run: |
+          echo "e2e shards: $RESULT"
+          [ "$RESULT" = success ]

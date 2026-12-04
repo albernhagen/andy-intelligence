@@ -9,12 +9,21 @@ description: >-
   `.github/e2e-paths` (scripts/e2e-scope.mjs); no such file means always run. Browsers come from
   the repo's own locked `@playwright/test` (`playwright install --with-deps`), so no image has to
   match it. Needs pnpm (package.json `packageManager`, pnpm-lock.yaml, .nvmrc), like the check
-  action. Run after actions/checkout (fetch-depth 2 on a PR).
+  action. Run after actions/checkout (fetch-depth 2 on a PR). Sharding (AI-513): with
+  `shard-total` above 1, this job runs only its part of each config's tests (Playwright's own
+  `--shard`, split by test when the config sets `fullyParallel: true`, else by file); a shard left
+  with no tests passes, but a config with no tests at all fails.
 
 inputs:
   base-ref:
     description: Ref to diff HEAD against for the skip rule (HEAD^1 on a PR merge commit). Empty runs always.
     default: ""
+  shard-index:
+    description: This job's shard, 1 to shard-total.
+    default: "1"
+  shard-total:
+    description: How many shard jobs split the tests. 1 runs them all here.
+    default: "1"
 
 runs:
   using: composite
@@ -56,12 +65,25 @@ runs:
     - name: Checks
       if: steps.scope.outputs.run == 'true'
       shell: bash
+      env:
+        SHARD_INDEX: ${{ inputs.shard-index }}
+        SHARD_TOTAL: ${{ inputs.shard-total }}
       run: |
+        shard=()
+        if ! [[ "$SHARD_INDEX" =~ ^[1-9][0-9]*$ && "$SHARD_TOTAL" =~ ^[1-9][0-9]*$ ]] || [ "$SHARD_INDEX" -gt "$SHARD_TOTAL" ]; then
+          echo "::error title=e2e::bad shard $SHARD_INDEX/$SHARD_TOTAL"; exit 1
+        fi
+        # A shard can get no tests of a small suite: that passes. The whole suite still runs, since
+        # the shards together cover every test. An empty suite still fails: when sharding, each
+        # config is first listed whole, and `--list` fails with "No tests found".
+        [ "$SHARD_TOTAL" -eq 1 ] || shard=(--shard="$SHARD_INDEX/$SHARD_TOTAL" --pass-with-no-tests)
         status=0
         while IFS= read -r dir; do
           [ -n "$dir" ] || continue
           echo "::group::playwright in $dir"
-          if ! (cd "$dir" && pnpm exec playwright install --with-deps && pnpm exec playwright test --ignore-snapshots); then
+          if ! (cd "$dir" && pnpm exec playwright install --with-deps \
+            && { [ "$SHARD_TOTAL" -eq 1 ] || pnpm exec playwright test --list > /dev/null; } \
+            && pnpm exec playwright test --ignore-snapshots "${shard[@]}"); then
             echo "::error title=e2e::Playwright checks failed in $dir"
             status=1
           fi
@@ -72,7 +94,7 @@ runs:
       if: failure() && steps.scope.outputs.run == 'true'
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: e2e
+        name: e2e-${{ inputs.shard-index }}
         path: |
           **/test-results/
           **/playwright-report/

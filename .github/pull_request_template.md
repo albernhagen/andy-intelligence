@@ -18,6 +18,10 @@ Needs you: <!-- ≤ 25 words: a step only Andy can take -->
 
 ## Assumptions
 
+## Managed projects (ADR-0031)
+
+<!-- A platform feature or guardrail: how managed projects get it (baseline file, action, control plane) or why not. Else "n/a". -->
+
 ## Security (ADR-0025)
 
 <!-- Trust boundaries, entry points, credentials, IAM, workflow permissions, or dependencies touched? Say which, or "none". -->
