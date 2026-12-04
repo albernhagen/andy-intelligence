@@ -282,25 +282,32 @@ describe("ConfigProposals", () => {
     expect(await service.sweep(projectId)).toMatchObject({ throttled: false, created: ["cc-1"] });
   });
 
-  it("GivenAFailingSource_WhenAutoSwept_ThenNullAndTheNextEventTriesAgain", async () => {
-    const { service, findings, projectId, repeated } = await setup();
+  it("GivenAFailingSource_WhenAutoSwept_ThenNullAndAnEventAMinuteLaterTriesAgain", async () => {
+    const { service, findings, projectId, repeated, advance } = await setup();
     findings.add(...repeated("missing-test"));
     vi.spyOn(findings, "recent").mockRejectedValueOnce(new Error("firestore down"));
 
     expect(await service.autoSweep(projectId)).toBeNull();
+    advance(60_000 - 1);
+    expect(await service.autoSweep(projectId)).toBeNull();
+    advance(1);
     expect(await service.autoSweep(projectId)).toMatchObject({ created: ["cc-1"] });
   });
 
-  it("GivenAHungSource_WhenAutoSwept_ThenItGivesUpAfterTheTimeout", async () => {
+  it("GivenAHungSource_WhenAutoSwept_ThenItGivesUpAfterTheTimeoutAndStartsNoSecond", async () => {
     vi.useFakeTimers();
     try {
-      const { service, findings, projectId } = await setup();
+      const { service, findings, projectId, advance } = await setup();
       vi.spyOn(findings, "recent").mockReturnValue(new Promise(() => {}));
 
       const swept = service.autoSweep(projectId);
-      await vi.advanceTimersByTimeAsync(15_000);
+      await vi.advanceTimersByTimeAsync(5_000);
 
       expect(await swept).toBeNull();
+      // Still hung: a later event doesn't start a second sweep of the project.
+      advance(10 * 60_000);
+      expect(await service.autoSweep(projectId)).toBeNull();
+      expect(findings.recent).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
     }

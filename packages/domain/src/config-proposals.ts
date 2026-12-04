@@ -70,7 +70,9 @@ export const CONFIG_PROPOSAL_LIMITS = {
    */
   autoSweepIntervalMs: 10 * 60_000,
   /** An automatic sweep's caller waits this long at most; the sweep then counts as failed. */
-  autoSweepTimeoutMs: 15_000,
+  autoSweepTimeoutMs: 5_000,
+  /** After a failed or timed-out automatic sweep, the next one waits this long at least. */
+  autoSweepRetryMs: 60_000,
 } as const;
 
 export type ConfigProposalLimits = { [K in keyof typeof CONFIG_PROPOSAL_LIMITS]: number };
@@ -240,6 +242,8 @@ function log(message: string, fields: Record<string, unknown>) {
 export class ConfigProposals {
   private readonly lastSweep = new Map<string, number>();
   private readonly lastAutoSweep = new Map<string, number>();
+  /** Projects with an automatic sweep still running (a timed-out one included). */
+  private readonly autoSweeping = new Set<string>();
 
   constructor(
     private readonly tracker: Pick<WorkTracker, "getProject" | "getTicket">,
@@ -264,16 +268,23 @@ export class ConfigProposals {
     const nowMs = this.now().getTime();
     const last = this.lastAutoSweep.get(projectId);
     if (last !== undefined && nowMs - last < this.limits.autoSweepIntervalMs) return null;
+    // One at a time per project: a hung sweep (past its timeout) holds the next ones off.
+    if (this.autoSweeping.has(projectId)) return null;
     this.lastAutoSweep.set(projectId, nowMs);
+    this.autoSweeping.add(projectId);
+    const sweeping = this.run(projectId).finally(() => this.autoSweeping.delete(projectId));
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new Error("timed out")), this.limits.autoSweepTimeoutMs);
     });
     try {
-      return await Promise.race([this.run(projectId), timeout]);
+      return await Promise.race([sweeping, timeout]);
     } catch (err) {
-      // A failed sweep doesn't hold the project for the interval: the next event tries again.
-      if (this.lastAutoSweep.get(projectId) === nowMs) this.lastAutoSweep.delete(projectId);
+      // A failed sweep holds the project for `autoSweepRetryMs` only, not the whole interval.
+      this.lastAutoSweep.set(
+        projectId,
+        nowMs - this.limits.autoSweepIntervalMs + this.limits.autoSweepRetryMs,
+      );
       log("automatic config proposal sweep failed", { projectId, error: String(err) });
       return null;
     } finally {
