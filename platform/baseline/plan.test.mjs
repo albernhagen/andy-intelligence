@@ -98,6 +98,20 @@ describe("planBaselinePr", () => {
     expect(p.differs.map((d) => d.path)).toContain(RECORD_PATH);
   });
 
+  it("GivenHoldWorkflowsFalse_WhenPlanned_ThenWorkflowsAndAgentSettingsArePlannedLikeManagedFiles", () => {
+    const p = planBaselinePr(
+      rendered,
+      new Map(Object.entries({ "package.json": "{}", ".github/workflows/ci.yml": "mine: true\n" })),
+      { ...opts, holdWorkflows: false },
+    );
+    expect(p.held).toEqual([]);
+    expect(p.files.map((f) => f.path)).toContain(".claude/settings.json");
+    expect(p.differs).toContainEqual({
+      path: ".github/workflows/ci.yml",
+      note: "differs from the baseline; left unchanged",
+    });
+  });
+
   it("GivenEveryPlannedPath_WhenListed_ThenPathsToReadCoversThem", () => {
     const paths = pathsToRead(rendered);
     for (const f of plan({}).files) expect(paths).toContain(f.path);

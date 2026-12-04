@@ -146,11 +146,14 @@ function RepoBaseline({
           {update.error && (
             <span className="text-xs text-destructive">{errorText(update.error)}</span>
           )}
+          <span className="text-xs text-muted-foreground">
+            The App also opens this PR on its own after each baseline change, one at a time.
+          </span>
         </div>
       )}
       {forCli.length > 0 && (
         <p className="text-xs text-muted-foreground">
-          The App can't write workflows or agent settings. With your <code>gh</code> login:{" "}
+          The App can't write these. With your <code>gh</code> login:{" "}
           <code className="break-all">
             {cli.replace("<repo>", status.repo).replace("<sha>", status.latest)}
           </code>

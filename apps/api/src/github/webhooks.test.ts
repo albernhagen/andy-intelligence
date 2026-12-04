@@ -156,6 +156,50 @@ describe("GitHub webhook receiver", () => {
     expect(host.settingWrites.every((w) => !w.key.includes(REPO))).toBe(true);
   });
 
+  it("GivenAMergeIntoTheBaselineSource_WhenDelivered_ThenABehindManagedRepoGetsAnUpdatePr", async () => {
+    // ADR-0202: the source's main moved, so a managed repo that differs gets one update PR.
+    await tracker.createProject({ name: "Web", key: "WEB", repos: [WEB] });
+    const read = (p: string) => readFileSync(new URL(`../../../../${p}`, import.meta.url), "utf8");
+    const manifest = JSON.parse(read("platform/baseline/manifest.json")) as Record<
+      string,
+      { from: string }[] | string
+    >;
+    const source = new Map([
+      ["platform/baseline/manifest.json", read("platform/baseline/manifest.json")],
+    ]);
+    for (const key of ["managed", "lines", "seed", "starter"]) {
+      for (const f of manifest[key] as { from: string }[]) source.set(f.from, read(f.from));
+    }
+    host.repoFiles.set(REPO.toLowerCase(), source);
+    host.repoFiles.set(WEB.toLowerCase(), new Map([["package.json", "{}\n"]]));
+    const merged = prPayload();
+    merged.action = "closed";
+    Object.assign(merged.pull_request, {
+      state: "closed",
+      merged: true,
+      merge_commit_sha: "d".repeat(40),
+    });
+    expect((await deliver({ payload: merged })).status).toBe(200);
+    expect(host.baselineProposals.map((p) => p.fullName)).toEqual([WEB]);
+    const paths = host.baselineProposals[0]!.proposal.files.map((f) => f.path);
+    expect(paths).toContain(".github/workflows/repeated-problems.yml");
+    // A redelivery of the same merge runs nothing: with the PR closed, a run would open another.
+    host.closedProposals.add(host.baselineProposals[0]!.opened.number);
+    host.branches.set(`${REPO.toLowerCase()}#main`, "f".repeat(40));
+    expect((await deliver({ payload: merged })).status).toBe(200);
+    expect(host.baselineProposals).toHaveLength(1);
+    // A merge in a managed repo opens nothing.
+    const other = prPayload(WEB);
+    other.action = "closed";
+    Object.assign(other.pull_request, {
+      state: "closed",
+      merged: true,
+      merge_commit_sha: "e".repeat(40),
+    });
+    await deliver({ payload: other, id: "72d3162e-cc78-11e3-81ab-4c9367dc0959" });
+    expect(host.baselineProposals).toHaveLength(1);
+  });
+
   describe("no rollout without this merge's own tag (AI-429)", () => {
     const sha = "d".repeat(40);
     const older = "e".repeat(40);

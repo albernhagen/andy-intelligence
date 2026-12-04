@@ -51,17 +51,25 @@ describe("BaselineProposal", () => {
   const base = { branch: "baseline/abc1234", message: "m", title: "t", body: "" };
   const withPath = (path: string) => ({ ...base, files: [{ path, content: "x" }] });
 
-  it.each([".github/dependabot.yml", ".github/CODEOWNERS", "lefthook.yml", ".andy/baseline.json"])(
-    "GivenTheBaselinePath%s_WhenParsed_ThenAccepted",
-    (path) => {
-      expect(BaselineProposal.safeParse(withPath(path)).success).toBe(true);
-    },
-  );
+  it.each([
+    ".github/dependabot.yml",
+    ".github/CODEOWNERS",
+    "lefthook.yml",
+    ".andy/baseline.json",
+    ".github/workflows/ci.yml",
+    ".github/workflows/e2e.yaml",
+    ".claude/settings.json",
+  ])("GivenTheBaselinePath%s_WhenParsed_ThenAccepted", (path) => {
+    expect(BaselineProposal.safeParse(withPath(path)).success).toBe(true);
+  });
 
   it.each([
-    ".github/workflows/ci.yml",
     ".GitHub/Workflows/x.yml",
-    ".claude/settings.json",
+    ".github/workflows/sub/x.yml",
+    ".github/workflows/run.sh",
+    ".github/workflows",
+    ".claude/settings.local.json",
+    ".claude/hooks/x.mjs",
     "a/../.github/workflows/x.yml",
     "/etc/passwd",
   ])("GivenTheHeldPath%s_WhenParsed_ThenRefused", (path) => {

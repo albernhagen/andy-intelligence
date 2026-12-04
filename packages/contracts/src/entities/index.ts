@@ -1140,20 +1140,35 @@ const PlainRepoPath = z
 export const MAX_BASELINE_FILES = 40;
 
 /**
+ * The only workflow and agent-settings paths a baseline proposal may write (ADR-0202): a workflow
+ * file directly under `.github/workflows/` (exact case), and `.claude/settings.json`. Anything else
+ * under either folder is refused, whoever calls it.
+ */
+const BASELINE_WORKFLOW_PATH = /^\.github\/workflows\/[A-Za-z0-9_-][A-Za-z0-9._-]*\.ya?ml$/;
+const BASELINE_AGENT_SETTINGS = ".claude/settings.json";
+
+/** Whether a baseline proposal may write `p` under the held folders (true outside them). */
+export function baselineHeldPathAllowed(p: string): boolean {
+  if (/^\.github\/workflows(\/|$)/i.test(p)) return BASELINE_WORKFLOW_PATH.test(p);
+  if (/^\.claude(\/|$)/i.test(p)) return p === BASELINE_AGENT_SETTINGS;
+  return true;
+}
+
+/**
  * The project baseline as one pull request from the App (AI-113): its files committed on a new
  * branch cut from the default branch, opened into it, with the report as the description. The
- * files come from the platform's pinned source, never from agent text. Never workflows (the App
- * has no `workflows` permission) or agent settings, whoever calls it: Andy adds those himself.
+ * files come from the platform's source at its default branch, never from agent text. A
+ * registration PR leaves workflows and agent settings out (ADR-0142); an update PR may write
+ * top-level workflow files and `.claude/settings.json` only (ADR-0202).
  */
 export const BaselineProposal = z.object({
   branch: z.string().regex(/^baseline\/[a-z0-9-]{1,60}$/),
   files: z
     .array(
       z.object({
-        path: PlainRepoPath.refine((p) => !/^\.github\/workflows(\/|$)/i.test(p), {
-          message: "a baseline proposal can't write workflows",
-        }).refine((p) => !/^\.claude(\/|$)/i.test(p), {
-          message: "a baseline proposal can't write under .claude/",
+        path: PlainRepoPath.refine(baselineHeldPathAllowed, {
+          message:
+            "a baseline proposal writes only top-level workflow files and .claude/settings.json there",
         }),
         content: z.string().max(100_000),
       }),

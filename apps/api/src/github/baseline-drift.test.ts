@@ -1,9 +1,14 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { InMemoryCodeHost, InMemoryWorkTracker, type Project } from "@andy/contracts";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderFiles, type Manifest } from "../../../../platform/baseline/files.mjs";
 import { pathsToRead } from "../../../../platform/baseline/plan.mjs";
-import { BaselineDriftService, parseRecord } from "./baseline-drift";
+import {
+  autoUpdateStart,
+  BaselineDriftService,
+  MAX_AUTO_UPDATE_REPOS,
+  parseRecord,
+} from "./baseline-drift";
 import { BASELINE_SOURCE } from "./registration";
 
 const ROOT = new URL("../../../../", import.meta.url);
@@ -74,7 +79,7 @@ describe("BaselineDriftService", () => {
     return s;
   };
 
-  it("GivenARepoWithNoBaseline_WhenRead_ThenEveryFileIsDriftAndWorkflowsAreForTheCli", async () => {
+  it("GivenARepoWithNoBaseline_WhenRead_ThenEveryFileIsDriftTheAppFixesWorkflowsIncluded", async () => {
     const s = await repoStatus();
     expect(s.upToDate).toBe(false);
     expect(s.record).toBeNull();
@@ -84,25 +89,26 @@ describe("BaselineDriftService", () => {
     expect(byPath.get(".gitignore")).toMatchObject({ kind: "lines", fixer: "app" });
     expect(byPath.get("AGENTS.md")).toMatchObject({ kind: "seed", fixer: "app" });
     expect(byPath.get(".andy/baseline.json")).toMatchObject({ kind: "record", fixer: "app" });
-    expect(byPath.get(".github/workflows/ci.yml")).toMatchObject({ kind: "missing", fixer: "cli" });
-    expect(byPath.get(".claude/settings.json")).toMatchObject({ fixer: "cli" });
-    expect(s.appFixable).toBe(s.drift.filter((d) => d.fixer === "app").length);
+    expect(byPath.get(".github/workflows/ci.yml")).toMatchObject({ kind: "missing", fixer: "app" });
+    expect(byPath.get(".claude/settings.json")).toMatchObject({ fixer: "app" });
+    expect(s.appFixable).toBe(s.drift.length);
   });
 
-  it("GivenAnUpdateMerged_WhenRead_ThenOnlyTheCliFilesDriftAndTheRecordIsCurrent", async () => {
+  it("GivenAnUpdateMerged_WhenRead_ThenNothingDriftsAndTheRecordIsCurrent", async () => {
     await service.openUpdate(project.id, TARGET, OWNER);
     merge();
     const s = await repoStatus({ refresh: true });
     expect(s.record).toMatchObject({ version: SOURCE_TIP, updated: "2026-12-03" });
     expect(s.behind).toBe(false);
-    expect(s.drift.every((d) => d.fixer === "cli")).toBe(true);
-    expect(s.appFixable).toBe(0);
+    expect(s.drift).toEqual([]);
+    expect(s.upToDate).toBe(true);
   });
 
   it("GivenAManagedFileEditedByHand_WhenUpdated_ThenThePrOverwritesItButNeverASeed", async () => {
     await service.openUpdate(project.id, TARGET, OWNER);
     merge();
     target.set("lefthook.yml", "# edited\n");
+    target.set(".github/workflows/ci.yml", "# edited\n");
     target.set("AGENTS.md", "# the project's own rules\n");
     now = new Date("2026-12-03T00:10:00Z");
     const s = await repoStatus();
@@ -119,10 +125,14 @@ describe("BaselineDriftService", () => {
     expect(pr.files).toContain("lefthook.yml");
     expect(pr.files).toContain(".andy/baseline.json");
     expect(pr.files).not.toContain("AGENTS.md");
-    expect(pr.files.some((p) => p.startsWith(".github/workflows/"))).toBe(false);
-    expect(pr.left).toContain(".github/workflows/ci.yml");
+    expect(pr.files).toContain(".github/workflows/ci.yml");
+    expect(pr.left).toEqual([]);
     expect(proposal.files.find((f) => f.path === "lefthook.yml")!.content).not.toBe("# edited\n");
-    expect(proposal.body).toContain(`files ${TARGET} --ref ${"f".repeat(40)}`);
+    expect(proposal.files.find((f) => f.path === ".github/workflows/ci.yml")!.content).not.toBe(
+      "# edited\n",
+    );
+    expect(proposal.body).toContain("from the project's settings");
+    expect(proposal.body).not.toContain("Left for you");
   });
 
   it("GivenOnlyTheRecordMissing_WhenUpdated_ThenThePrWritesTheRecordAlone", async () => {
@@ -159,11 +169,11 @@ describe("BaselineDriftService", () => {
     expect(host.reads).toBe(after);
   });
 
-  it("GivenNothingTheAppMayWrite_WhenUpdated_ThenRefused", async () => {
+  it("GivenARepoThatMatches_WhenUpdated_ThenRefused", async () => {
     await service.openUpdate(project.id, TARGET, OWNER);
     merge();
     await expect(service.openUpdate(project.id, TARGET, OWNER)).rejects.toThrow(
-      /nothing the App may write/,
+      /already matches the baseline/,
     );
   });
 
@@ -204,6 +214,128 @@ describe("BaselineDriftService", () => {
     });
     const s = await service.read(project.id);
     expect(s.repos[0]).toMatchObject({ state: "error" });
+  });
+});
+
+describe("BaselineDriftService.autoUpdate (ADR-0202)", () => {
+  let host: InMemoryCodeHost;
+  let tracker: InMemoryWorkTracker;
+  let service: BaselineDriftService;
+
+  const addRepo = (
+    fullName: string,
+    files: Record<string, string> = { "package.json": "{}\n" },
+  ) => {
+    host.install(repo(fullName));
+    host.repoFiles.set(fullName, new Map(Object.entries(files)));
+  };
+
+  beforeEach(() => {
+    host = new InMemoryCodeHost([repo(BASELINE_SOURCE), repo(TARGET)]);
+    host.branches.set(`${BASELINE_SOURCE.toLowerCase()}#main`, SOURCE_TIP);
+    host.repoFiles.set(BASELINE_SOURCE.toLowerCase(), sourceFiles());
+    host.repoFiles.set(TARGET, new Map([["package.json", "{}\n"]]));
+    tracker = new InMemoryWorkTracker();
+    service = new BaselineDriftService(tracker, host, () => new Date("2026-12-04T00:00:00Z"));
+  });
+
+  it("GivenARepoBehindTheBaseline_WhenTheSourceMoves_ThenOneUpdatePrOpensWithItsWorkflows", async () => {
+    await tracker.createProject({ name: "Web", key: "WEB", repos: [BASELINE_SOURCE, TARGET] });
+    const outcomes = await service.autoUpdate();
+    expect(outcomes).toEqual([
+      expect.objectContaining({ repo: TARGET, result: "opened", number: 3000 }),
+    ]);
+    const { proposal } = host.baselineProposals[0]!;
+    expect(proposal.branch).toBe("baseline/update-eeeeeee");
+    expect(proposal.files.map((f) => f.path)).toContain(".github/workflows/ci.yml");
+    expect(proposal.body).toContain("on its own after the baseline changed");
+  });
+
+  it("GivenAnUpdatePrStillOpen_WhenTheSourceMovesAgain_ThenNoSecondPrOpens", async () => {
+    await tracker.createProject({ name: "Web", key: "WEB", repos: [TARGET] });
+    await service.autoUpdate();
+    host.branches.set(`${BASELINE_SOURCE.toLowerCase()}#main`, "f".repeat(40));
+    expect(await service.autoUpdate()).toEqual([{ repo: TARGET, result: "waiting", number: 3000 }]);
+    expect(host.baselineProposals).toHaveLength(1);
+    // Merged or closed: the next move opens one at the new version.
+    host.closedProposals.add(3000);
+    expect(await service.autoUpdate()).toEqual([
+      expect.objectContaining({ repo: TARGET, result: "opened" }),
+    ]);
+    expect(host.baselineProposals.at(-1)!.proposal.branch).toBe("baseline/update-fffffff");
+  });
+
+  it("GivenARepoThatMatchesOrAClosedPrForThisVersion_WhenTheSourceMoves_ThenNothingOpens", async () => {
+    await tracker.createProject({ name: "Web", key: "WEB", repos: [TARGET] });
+    await service.autoUpdate();
+    host.closedProposals.add(3000);
+    expect(await service.autoUpdate()).toEqual([{ repo: TARGET, result: "current" }]);
+    expect(host.baselineProposals).toHaveLength(1);
+  });
+
+  it("GivenMoreReposThanTheCapAndADisabledProject_WhenTheSourceMoves_ThenOnlyTheCapIsTried", async () => {
+    const names = Array.from({ length: MAX_AUTO_UPDATE_REPOS + 2 }, (_, i) => `albernhagen/r${i}`);
+    for (const n of names) addRepo(n);
+    await tracker.createProject({ name: "Many", key: "MANY", repos: names });
+    addRepo("albernhagen/off");
+    const off = await tracker.createProject({
+      name: "Off",
+      key: "OFF",
+      repos: ["albernhagen/off"],
+    });
+    const all = await tracker.listProjects();
+    vi.spyOn(tracker, "listProjects").mockResolvedValue(
+      all.map((p) => (p.id === off.id ? { ...p, enabled: false } : p)),
+    );
+    const outcomes = await service.autoUpdate();
+    expect(outcomes.filter((o) => o.result === "opened")).toHaveLength(MAX_AUTO_UPDATE_REPOS);
+    expect(outcomes.filter((o) => o.result === "over_cap")).toHaveLength(2);
+    expect(outcomes.map((o) => o.repo)).not.toContain("albernhagen/off");
+  });
+
+  it("GivenTheFirstReposCurrent_WhenTheSourceMovesOnFreshInstances_ThenLaterReposStillGetTheirPr", async () => {
+    // Review finding: the cap must not starve repos past the fifth, with no state kept between
+    // runs (the service scales to zero): each run is a fresh service at a new source commit.
+    const names = Array.from({ length: MAX_AUTO_UPDATE_REPOS + 2 }, (_, i) => `albernhagen/r${i}`);
+    for (const n of names) addRepo(n);
+    await tracker.createProject({ name: "Many", key: "MANY", repos: names });
+    const reached = new Set<string>();
+    for (const tip of ["0", "1", "2", "3", "4", "5", "6"].map((c) => c.repeat(40))) {
+      host.branches.set(`${BASELINE_SOURCE.toLowerCase()}#main`, tip);
+      const fresh = new BaselineDriftService(tracker, host, () => new Date("2026-12-04T00:00:00Z"));
+      for (const o of await fresh.autoUpdate()) if (o.result !== "over_cap") reached.add(o.repo);
+      // Merge nothing: close every PR, so the repos stay behind and are read again.
+      for (const p of host.baselineProposals) host.closedProposals.add(p.opened.number);
+    }
+    expect([...reached].sort()).toEqual([...names].sort());
+  });
+
+  it("GivenACommitAndACount_WhenTheStartIsPicked_ThenItIsInRangeAndVariesByCommit", () => {
+    expect(autoUpdateStart("0".repeat(40), 7)).toBe(0);
+    expect(autoUpdateStart("0000000a" + "0".repeat(32), 7)).toBe(3);
+    expect(autoUpdateStart("zz", 7)).toBe(0);
+    expect(autoUpdateStart("a".repeat(40), 0)).toBe(0);
+  });
+
+  it("GivenAnOpenRegistrationPr_WhenTheSourceMoves_ThenNoUpdatePrOpens", async () => {
+    await tracker.createProject({ name: "Web", key: "WEB", repos: [TARGET] });
+    await host.proposeFiles(TARGET, {
+      branch: "baseline/abc1234",
+      files: [{ path: "lefthook.yml", content: "x" }],
+      message: "m",
+      title: "t",
+      body: "",
+    });
+    expect(await service.autoUpdate()).toEqual([{ repo: TARGET, result: "waiting", number: 3000 }]);
+    expect(host.baselineProposals).toHaveLength(1);
+  });
+
+  it("GivenAnUninstalledRepoOrNoCodeHost_WhenTheSourceMoves_ThenItFailsQuietly", async () => {
+    await tracker.createProject({ name: "Gone", key: "GONE", repos: ["albernhagen/gone"] });
+    expect(await service.autoUpdate()).toEqual([
+      { repo: "albernhagen/gone", result: "failed", error: "the App isn't installed" },
+    ]);
+    expect(await new BaselineDriftService(tracker, null).autoUpdate()).toEqual([]);
   });
 });
 
