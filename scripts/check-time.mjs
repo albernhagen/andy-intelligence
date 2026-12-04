@@ -2,7 +2,7 @@
 // Slow-check warning (AI-513). Every PR check should take a few minutes (Andy, Dec 3). When a
 // watched workflow's run finishes, this reads how long each of its jobs took and, when any ran past
 // the budget, adds a neutral `slow check: <workflow>` check run on the run's commit naming them.
-// It never fails anything: a slow job is a warning to fix, not a merge gate.
+// It never fails anything, an API error included: a slow job is a warning to fix, not a gate.
 //
 // Runs from `workflow_run` with the job's own token (`checks: write`, `actions: read`) and only
 // reads job names and times through the API: none of the PR's code runs here (.github/AGENTS.md).
@@ -109,14 +109,33 @@ function ghCli(args, input) {
   return out.trim() ? JSON.parse(out) : null;
 }
 
+/**
+ * Runs `check` and reports to `out` (a line writer). Never fails: an API error (e.g. a read-only
+ * token on a Dependabot PR's run, or a GitHub outage) becomes a warning naming it.
+ */
+export function run({ env, gh, out }) {
+  const workflow = plain(env.WORKFLOW_NAME);
+  let result;
+  try {
+    result = check({ env, gh });
+  } catch (err) {
+    const why = plain(String(err?.message ?? err).split("\n")[0]);
+    out(`::warning title=slow check::Couldn't check job times for ${workflow}: ${why}`);
+    return { error: why };
+  }
+  const { budget, slow, report } = result;
+  out(
+    report
+      ? `::warning title=slow check::${report.title} in ${workflow}: ${slow.map((j) => `${j.name} ${j.minutes} min`).join(", ")}`
+      : `Every job of ${workflow} finished within ${budget} min.`,
+  );
+  return result;
+}
+
 function main() {
-  const { budget, slow, report } = check({ env: process.env, gh: ghCli });
-  const line = report
-    ? `::warning title=slow check::${report.title} in ${plain(process.env.WORKFLOW_NAME)}: ${slow.map((j) => `${j.name} ${j.minutes} min`).join(", ")}`
-    : `Every job of ${plain(process.env.WORKFLOW_NAME)} finished within ${budget} min.`;
-  process.stdout.write(`${line}\n`);
-  if (process.env.GITHUB_STEP_SUMMARY) {
-    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${report ? report.summary : line}\n`);
+  const r = run({ env: process.env, gh: ghCli, out: (l) => process.stdout.write(`${l}\n`) });
+  if (process.env.GITHUB_STEP_SUMMARY && r.report) {
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${r.report.summary}\n`);
   }
 }
 

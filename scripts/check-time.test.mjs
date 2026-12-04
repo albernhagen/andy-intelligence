@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { budgetOf, check, jobsOf, plain, reportOf, slowJobs } from "./check-time.mjs";
+import { budgetOf, check, jobsOf, plain, reportOf, run, slowJobs } from "./check-time.mjs";
 
 const at = (min) => new Date(Date.UTC(2026, 11, 4, 12, 0) + min * 60_000).toISOString();
 const job = (name, minutes, extra = {}) => ({
@@ -127,5 +127,37 @@ describe("check", () => {
     expect(() => check({ env: { ...env, GH_REPO: "o/r/../x" }, gh })).toThrow(/GH_REPO/);
     expect(() => check({ env: { ...env, RUN_ID: "7;x" }, gh })).toThrow(/RUN_ID/);
     expect(() => check({ env: { ...env, HEAD_SHA: "main" }, gh })).toThrow(/HEAD_SHA/);
+  });
+});
+
+describe("run", () => {
+  const env = { GH_REPO: "o/r", RUN_ID: "7", HEAD_SHA: "b".repeat(40), WORKFLOW_NAME: "CI" };
+
+  it("turns an API error into a warning instead of failing", () => {
+    const lines = [];
+    const gh = (args) => {
+      if (args.includes("POST"))
+        throw new Error("gh: Resource not accessible by integration (HTTP 403)\nmore");
+      return { jobs: [job("check-test", 9)] };
+    };
+    const r = run({ env, gh, out: (l) => lines.push(l) });
+    expect(r.error).toContain("HTTP 403");
+    expect(lines).toEqual([
+      "::warning title=slow check::Couldn't check job times for CI: gh: Resource not accessible by integration (HTTP 403)",
+    ]);
+  });
+
+  it("warns naming the slow jobs, or says all were on time", () => {
+    const lines = [];
+    run({
+      env,
+      gh: (a) => (a.includes("POST") ? {} : { jobs: [job("lint", 8)] }),
+      out: (l) => lines.push(l),
+    });
+    run({ env, gh: () => ({ jobs: [job("lint", 1)] }), out: (l) => lines.push(l) });
+    expect(lines).toEqual([
+      "::warning title=slow check::1 job(s) took over 5 min in CI: lint 8 min",
+      "Every job of CI finished within 5 min.",
+    ]);
   });
 });
