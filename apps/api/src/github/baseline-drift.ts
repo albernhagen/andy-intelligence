@@ -12,7 +12,7 @@ import {
   type Project,
   type WorkTracker,
 } from "@andy/contracts";
-import { DomainError, requireCan } from "@andy/domain";
+import { DomainError, requireCan, type CatchUps } from "@andy/domain";
 import {
   BASELINE_CLI,
   baselineRecord,
@@ -193,16 +193,33 @@ export class BaselineDriftService {
     private readonly tracker: WorkTracker,
     private readonly codeHost: CodeHost | null,
     private readonly now: () => Date = () => new Date(),
+    /** AI-522: platform catch-ups, listed with the drift; null: none listed. */
+    private readonly catchUps: Pick<CatchUps, "read"> | null = null,
   ) {}
+
+  /** The project's catch-ups; a failure is a one-line note, never a failed page. */
+  private async catchUpsOf(
+    projectId: string,
+  ): Promise<Pick<ProjectBaselineStatus, "catchUps" | "catchUpError">> {
+    if (!this.catchUps) return { catchUps: [], catchUpError: null };
+    try {
+      return { catchUps: await this.catchUps.read(projectId), catchUpError: null };
+    } catch (err) {
+      const error = errorText(err);
+      log("WARNING", "catch-ups read failed", { projectId, error });
+      return { catchUps: [], catchUpError: error };
+    }
+  }
 
   async read(projectId: string, opts: { refresh?: boolean } = {}): Promise<ProjectBaselineStatus> {
     const project = await this.tracker.getProject(projectId);
     if (!project) throw notFound("project", projectId);
     const cli = `${BASELINE_CLI} files <repo> --ref <sha>${deployFlags(project)}`;
     if (!this.codeHost) {
-      return { connected: false, repos: [], cli };
+      return { connected: false, repos: [], cli, catchUps: [], catchUpError: null };
     }
     const sourceSha = await this.sourceSha();
+    const catchUps = this.catchUpsOf(projectId);
     const repos = await Promise.all(
       project.repos.map(async (repo, i): Promise<BaselineRepoStatus> => {
         if (repo.toLowerCase() === BASELINE_SOURCE.toLowerCase())
@@ -216,7 +233,7 @@ export class BaselineDriftService {
         return (await this.repoRead(project, repo, sourceSha, opts.refresh === true)).status;
       }),
     );
-    return { connected: true, repos, cli };
+    return { connected: true, repos, cli, ...(await catchUps) };
   }
 
   /**

@@ -3,7 +3,8 @@ description: >-
   Fails a pull request into the default branch whose description lacks the release-note block
   ("What changed:", "How it works:", optional "Needs you:") or breaks a word cap (AI-159,
   ADR-0121). It checks nothing else (AI-417: the before-and-after screenshot table belongs to
-  the screenshot report). Dependabot PRs are skipped. Reads the PR from the event file,
+  the screenshot report). In the baseline source repo only, a `Catch-up:` line may only name
+  platform/baseline/catch-up.json ids (missing reads as "none", AI-522). Dependabot PRs are skipped. Reads the PR from the event file,
   never from an expression. Needs no token and no checkout of the caller's code (the parser
   ships with this action's repo).
 

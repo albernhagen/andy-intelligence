@@ -37,6 +37,7 @@ import {
   WaitingMergesReader,
   DependencyAlertsReader,
   DependencyBumps,
+  CatchUps,
   WhatsNewReader,
   ReleaseReader,
   ReleaseService,
@@ -90,7 +91,8 @@ import type { AppDeps } from "./app";
 import type { AuthEnv } from "./auth";
 import { noReviewFindings } from "./config-proposals";
 import { ConnectedCodeHost, GitHubConnection, gitHubCodeHost } from "./github/connection";
-import { BaselineProposer } from "./github/registration";
+import { BASELINE_REF, BASELINE_SOURCE, BaselineProposer } from "./github/registration";
+import { CodeHostCatchUpSource } from "./catch-ups";
 import { ChatService } from "./chat-service";
 import { BriefChatService } from "./brief-chat-service";
 import { BriefQuestions } from "./brief-questions";
@@ -200,6 +202,7 @@ export const METERED_READS = {
   projectLogos: ["get"],
   spendNotices: ["get"],
   dependencyBumps: ["get"],
+  catchUps: ["get"],
   projectVersions: ["get"],
   mergeQueues: ["get"],
 } satisfies { [K in keyof AppDeps]?: readonly (keyof NonNullable<AppDeps[K]> & string)[] };
@@ -862,6 +865,23 @@ export function createServices(raw: AppDeps): Services {
   const dependencyBumps = deps.dependencyBumps
     ? new DependencyBumps(alertsReader, deps.tracker, service, deps.dependencyBumps, now)
     : null;
+  // AI-522: platform catch-up tickets per managed project, opened on their own (once, capped) or by hand.
+  const catchUps =
+    deps.catchUps && connection
+      ? new CatchUps(
+          new CodeHostCatchUpSource(
+            new ConnectedCodeHost(connection),
+            BASELINE_SOURCE,
+            BASELINE_REF,
+            now,
+          ),
+          deps.tracker,
+          service,
+          deps.catchUps,
+          BASELINE_SOURCE,
+          now,
+        )
+      : null;
   return {
     deps,
     now,
@@ -922,7 +942,9 @@ export function createServices(raw: AppDeps): Services {
       deps.tracker,
       connection ? new ConnectedCodeHost(connection) : null,
       now,
+      catchUps,
     ),
+    catchUps,
     // AI-445: the What's next card and MCP `next_actions` share this reader.
     nextActions: new NextActionsReader(
       deps.tracker,

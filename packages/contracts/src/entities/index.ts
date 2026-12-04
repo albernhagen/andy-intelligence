@@ -107,6 +107,11 @@ export const Project = z.object({
    */
   autoBump: z.boolean().default(true),
   /**
+   * A platform catch-up that applies to the project's repos opens its ticket in Up next on its own
+   * (AI-522), once per entry and capped per day; default on. Off: Start catch-up is the trigger.
+   */
+  autoCatchUp: z.boolean().default(true),
+  /**
    * The build dispatcher takes Ready tickets on its own, top of the order first (ADR-0063);
    * default off: Andy turns it on per project.
    */
