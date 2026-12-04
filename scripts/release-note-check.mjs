@@ -40,7 +40,10 @@ export function sourceContext() {
 /** Problems with the description's `Catch-up:` line (AI-522); empty when it is fine. */
 export function catchUpProblems(body, catchUpIds) {
   const line = /^\s*catch-up:[ \t]*(.*)$/im.exec(body ?? "");
-  const value = (line?.[1] ?? "").replace(/<!--.*?-->/g, "").trim();
+  // Everything from a template comment's opening on is ignored (no regex HTML filtering).
+  const raw = line?.[1] ?? "";
+  const cut = raw.indexOf("<!--");
+  const value = (cut >= 0 ? raw.slice(0, cut) : raw).trim();
   // Missing or empty reads as "none", so automated PRs never go red on boilerplate.
   if (!value || /^none\b/i.test(value)) return [];
   const ids = value.split(/[\s,]+/).filter(Boolean);

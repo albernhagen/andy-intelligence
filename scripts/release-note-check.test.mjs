@@ -65,6 +65,11 @@ describe("catch-up line (AI-522)", () => {
     expect(check(inSource(`${GOOD}\nCatch-up: <!-- an id or none -->`), ctx).ok).toBe(true);
   });
 
+  it("GivenAnIdBeforeATemplateComment_WhenChecked_ThenOnlyTheIdCounts", () => {
+    const body = `${GOOD}\nCatch-up: nope <!-- an id\nor none -->`;
+    expect(check(inSource(body), ctx).ok).toBe(false);
+  });
+
   it("GivenAManagedRepo_WhenChecked_ThenTheLineIsNotNeeded", () => {
     const managed = { ...event(GOOD), repository: { default_branch: "main", full_name: "a/b" } };
     expect(check(managed, ctx).ok).toBe(true);

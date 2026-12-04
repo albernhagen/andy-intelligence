@@ -51,6 +51,12 @@ export class CodeHostCatchUpSource implements CatchUpSource {
     return text !== null && (check.contains === undefined || text.includes(check.contains));
   }
 
+  forget(repo: string): void {
+    const key = repo.toLowerCase();
+    this.branches.delete(key);
+    for (const k of [...this.files.keys()]) if (k.startsWith(`${key}:`)) this.files.delete(k);
+  }
+
   private async file(repo: string, path: string): Promise<string | null> {
     const at = this.now().getTime();
     const key = `${repo.toLowerCase()}:${path}`;

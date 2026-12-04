@@ -53,6 +53,8 @@ export interface CatchUpSource {
   manifest(): Promise<CatchUpManifest | null>;
   /** Whether the check holds on the repo's default branch: the path exists (and contains the text). */
   holds(repo: string, check: CatchUpFileCheck): Promise<boolean>;
+  /** Drops what was read from the repo, so the next check reads it afresh (its main moved). */
+  forget?(repo: string): void;
 }
 
 /** The catch-up ticket for one project: a chore with the entry's own text. */
@@ -133,9 +135,15 @@ export class CatchUps {
       log("WARNING", "catch-up sweep couldn't list projects", { error: String(err) });
       return 0;
     }
-    const managed = projects
-      .filter((p) => p.enabled && this.targets(p).length > 0)
-      .slice(0, CATCH_UP_SWEEP_MAX);
+    const all = projects.filter((p) => p.enabled && this.targets(p).length > 0);
+    const managed = all.slice(0, CATCH_UP_SWEEP_MAX);
+    if (all.length > managed.length) {
+      // The rest catch up on their own main's next move or their next Baseline read.
+      log("WARNING", "catch-up sweep skipped projects past its cap", {
+        cap: CATCH_UP_SWEEP_MAX,
+        skipped: all.slice(CATCH_UP_SWEEP_MAX).map((p) => p.id),
+      });
+    }
     for (const p of managed) {
       try {
         await this.read(p.id);
@@ -161,7 +169,8 @@ export class CatchUps {
       const src = this.sourceRepo.toLowerCase();
       if (project.repos.some((r) => r.toLowerCase() === src)) await this.sweep();
       if (this.targets(project).length > 0) {
-        // Its own files may have changed: read afresh past the view cache.
+        // Its own files may have changed: read afresh past the view and file caches.
+        for (const repo of this.targets(project)) this.source.forget?.(repo);
         this.views.delete(projectId);
         await this.read(projectId);
       }

@@ -227,6 +227,16 @@ describe("CodeHostCatchUpSource", () => {
     expect(await source.holds(MEDI, { path: "a.ts" })).toBe(false);
   });
 
+  it("GivenTheRepoIsForgotten_WhenCheckedInsideTheCacheWindow_ThenReadAfresh", async () => {
+    const { host, source } = make();
+    host.repoFiles.set(MEDI, new Map());
+    expect(await source.holds(MEDI, { path: "vitest.config.ts" })).toBe(false);
+    host.repoFiles.set(MEDI, new Map([["vitest.config.ts", "x"]]));
+    expect(await source.holds(MEDI, { path: "vitest.config.ts" })).toBe(false);
+    source.forget(MEDI);
+    expect(await source.holds(MEDI, { path: "vitest.config.ts" })).toBe(true);
+  });
+
   it("GivenAnUninstalledRepo_WhenChecked_ThenThrows", async () => {
     const { source } = make();
     await expect(source.holds("someone/else", { path: "a.ts" })).rejects.toThrow(/isn't installed/);

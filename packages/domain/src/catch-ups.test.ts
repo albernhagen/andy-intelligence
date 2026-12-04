@@ -9,6 +9,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AUTO_CATCH_UP_DAILY_CAP,
+  CATCH_UP_SWEEP_MAX,
   CATCH_UP_VIEW_TTL_MS,
   CatchUps,
   catchUpTicket,
@@ -40,6 +41,7 @@ describe("catch-ups", () => {
   /** `repo:path` → content. */
   let files: Map<string, string>;
   let failReads: boolean;
+  let forgotten: string[];
 
   const later = (ms: number) => {
     clock += ms;
@@ -62,8 +64,9 @@ describe("catch-ups", () => {
     entries = [entry("vitest-isolate")];
     files = new Map();
     failReads = false;
+    forgotten = [];
     catchUps = new CatchUps(
-      { manifest: async () => ({ entries }), holds },
+      { manifest: async () => ({ entries }), holds, forget: (repo) => forgotten.push(repo) },
       tracker,
       tickets,
       ledger,
@@ -184,7 +187,16 @@ describe("catch-ups", () => {
     expect((await catchUps.read("medi"))[0]?.status).toBe("not_applicable");
     files.set(`${REPO}:vitest.config.ts`, "export default {}");
     await catchUps.moved("medi");
+    expect(forgotten).toEqual([REPO]);
     expect(await tracker.listTickets("medi")).toHaveLength(1);
+  });
+
+  it("GivenMoreManagedProjectsThanTheSweepCap_WhenSwept_ThenTheRestAreLoggedAsSkipped", async () => {
+    for (let i = 0; i < CATCH_UP_SWEEP_MAX; i++)
+      await tracker.createProject({ name: `P${i}`, key: `P${i}`, repos: [`albernhagen/p${i}`] });
+    expect(await catchUps.sweep()).toBe(CATCH_UP_SWEEP_MAX);
+    const logged = vi.mocked(console.log).mock.calls.map((c) => String(c[0]));
+    expect(logged.some((l) => l.includes("skipped projects past its cap"))).toBe(true);
   });
 
   it("GivenAnUnknownProject_WhenMoved_ThenNothingAndNoThrow", async () => {
