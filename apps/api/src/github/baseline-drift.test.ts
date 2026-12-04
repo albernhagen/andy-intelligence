@@ -288,6 +288,43 @@ describe("BaselineDriftService.autoUpdate (ADR-0202)", () => {
     expect(outcomes.map((o) => o.repo)).not.toContain("albernhagen/off");
   });
 
+  it("GivenTheFirstReposHeldOrCurrent_WhenTheSourceMoves_ThenLaterReposStillGetTheirPr", async () => {
+    // Review finding: the cap must not starve repos past the fifth.
+    const names = Array.from({ length: MAX_AUTO_UPDATE_REPOS + 2 }, (_, i) => `albernhagen/r${i}`);
+    for (const n of names) addRepo(n);
+    await tracker.createProject({ name: "Many", key: "MANY", repos: names });
+    // r0..r4 get their PRs in the first run; they stay open (held), so they cost no reads.
+    const first = await service.autoUpdate();
+    expect(first.filter((o) => o.result === "opened").map((o) => o.repo)).toEqual(
+      names.slice(0, MAX_AUTO_UPDATE_REPOS),
+    );
+    const second = await service.autoUpdate();
+    expect(second.filter((o) => o.result === "opened").map((o) => o.repo)).toEqual(
+      names.slice(MAX_AUTO_UPDATE_REPOS),
+    );
+    // Every repo now matches or waits: closed PRs for this version count as current, and the
+    // round robin still reaches each repo in turn.
+    for (const p of host.baselineProposals) host.closedProposals.add(p.opened.number);
+    const seen = new Set<string>();
+    for (let run = 0; run < 3; run++) {
+      for (const o of await service.autoUpdate()) if (o.result === "current") seen.add(o.repo);
+    }
+    expect([...seen].sort()).toEqual([...names].sort());
+  });
+
+  it("GivenAnOpenRegistrationPr_WhenTheSourceMoves_ThenNoUpdatePrOpens", async () => {
+    await tracker.createProject({ name: "Web", key: "WEB", repos: [TARGET] });
+    await host.proposeFiles(TARGET, {
+      branch: "baseline/abc1234",
+      files: [{ path: "lefthook.yml", content: "x" }],
+      message: "m",
+      title: "t",
+      body: "",
+    });
+    expect(await service.autoUpdate()).toEqual([{ repo: TARGET, result: "waiting", number: 3000 }]);
+    expect(host.baselineProposals).toHaveLength(1);
+  });
+
   it("GivenAnUninstalledRepoOrNoCodeHost_WhenTheSourceMoves_ThenItFailsQuietly", async () => {
     await tracker.createProject({ name: "Gone", key: "GONE", repos: ["albernhagen/gone"] });
     expect(await service.autoUpdate()).toEqual([

@@ -54,8 +54,16 @@ const REPO_CACHE_MAX = 200;
 const ERROR_MAX = 300;
 /** Update PR branches: `baseline/update-<sha7>`. One open per repo at a time (ADR-0202). */
 export const UPDATE_BRANCH_PREFIX = "baseline/update-";
-/** Repos checked per automatic run, across every project (ADR-0191); the rest wait for the next. */
+/** Any open `baseline/*` PR (an update, or the registration PR) holds a repo's automatic update. */
+export const BASELINE_BRANCH_PREFIX = "baseline/";
+/**
+ * Repos read and proposed per automatic run, across every project (ADR-0191). A repo held by an
+ * open baseline PR costs one list call and doesn't count. Each run starts where the last stopped,
+ * so no repo is starved by the ones before it.
+ */
 export const MAX_AUTO_UPDATE_REPOS = 5;
+/** Repos looked at (open-PR list calls) per automatic run, at most. */
+export const MAX_AUTO_UPDATE_CHECKS = 50;
 /** An automatic run stops starting repos after this long, inside the webhook's request (ADR-0028). */
 export const AUTO_UPDATE_DEADLINE_MS = 20_000;
 
@@ -179,6 +187,8 @@ interface RepoRead {
 /** The project's baseline drift, one way for the settings page and MCP `baseline_status`. */
 export class BaselineDriftService {
   private readonly rendered = new Map<string, Rendered>();
+  /** Where the next automatic run starts in the repo list (round robin, per instance). */
+  private autoCursor = 0;
   private readonly repos = new Map<string, RepoRead>();
 
   constructor(
@@ -234,8 +244,9 @@ export class BaselineDriftService {
 
   /**
    * ADR-0202: after the source's default branch moves, opens an update PR for each registered
-   * repo that differs from the baseline and has no update PR open. Capped (`MAX_AUTO_UPDATE_REPOS`
-   * repos a run, one at a time, `AUTO_UPDATE_DEADLINE_MS`); contents come only from the source's
+   * repo that differs from the baseline and has no `baseline/*` PR open (an update or its
+   * registration PR). Capped (`MAX_AUTO_UPDATE_REPOS` repos read a run, round robin, one at a
+   * time, `AUTO_UPDATE_DEADLINE_MS`); contents come only from the source's
    * default branch. Never throws: each repo's outcome is logged and returned.
    */
   async autoUpdate(): Promise<AutoUpdateOutcome[]> {
@@ -261,14 +272,44 @@ export class BaselineDriftService {
       return targets.map(({ repo }) => ({ repo, result: "failed", error }));
     }
     const outcomes: AutoUpdateOutcome[] = [];
-    for (const [i, { project, repo }] of targets.entries()) {
-      if (i >= MAX_AUTO_UPDATE_REPOS) outcomes.push({ repo, result: "over_cap" });
-      else if (this.now().getTime() - started >= AUTO_UPDATE_DEADLINE_MS)
+    const start = this.autoCursor % targets.length;
+    const order = [...targets.slice(start), ...targets.slice(0, start)];
+    let proposed = 0;
+    let visited = 0;
+    for (const [i, { project, repo }] of order.entries()) {
+      if (proposed >= MAX_AUTO_UPDATE_REPOS || i >= MAX_AUTO_UPDATE_CHECKS) {
+        outcomes.push({ repo, result: "over_cap" });
+        continue;
+      }
+      if (this.now().getTime() - started >= AUTO_UPDATE_DEADLINE_MS) {
         outcomes.push({ repo, result: "timed_out" });
-      else outcomes.push(await this.autoUpdateRepo(project, repo, sha));
+        continue;
+      }
+      visited++;
+      const held = await this.heldByOpenPr(repo);
+      if (held) {
+        outcomes.push(held);
+        continue;
+      }
+      proposed++;
+      outcomes.push(await this.autoUpdateRepo(project, repo, sha));
     }
+    // The next run starts after the last repo this one reached.
+    this.autoCursor = start + visited;
     log("INFO", "baseline auto update", { sha, outcomes });
     return outcomes;
+  }
+
+  /** An open `baseline/*` PR in `repo` (update or registration), or a failed list; null when free. */
+  private async heldByOpenPr(repo: string): Promise<AutoUpdateOutcome | null> {
+    try {
+      const open = await this.host().listOpenPullRequests(repo, BASELINE_BRANCH_PREFIX);
+      if (open === null) return { repo, result: "failed", error: "the App isn't installed" };
+      const waiting = open[0];
+      return waiting ? { repo, result: "waiting", number: waiting.number } : null;
+    } catch (err) {
+      return { repo, result: "failed", error: errorText(err) };
+    }
   }
 
   private async autoUpdateRepo(
@@ -277,10 +318,6 @@ export class BaselineDriftService {
     sha: string,
   ): Promise<AutoUpdateOutcome> {
     try {
-      const open = await this.host().listOpenPullRequests(repo, UPDATE_BRANCH_PREFIX);
-      if (open === null) return { repo, result: "failed", error: "the App isn't installed" };
-      const waiting = open[0];
-      if (waiting) return { repo, result: "waiting", number: waiting.number };
       const pr = await this.propose(project, repo, sha, "auto");
       return { repo, result: "opened", number: pr.number, files: pr.files.length };
     } catch (err) {
