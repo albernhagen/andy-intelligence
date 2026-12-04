@@ -108,12 +108,13 @@ const RoadmapMilestone = z.object({
         proposal: z.boolean(),
         accepting: z.boolean(),
       }),
+      z.object({ kind: z.literal("refine_interview") }),
       z.object({ kind: z.literal("interview_busy"), milestoneId: z.string(), name: z.string() }),
       z.object({ kind: z.literal("chat_off"), reason: z.string() }),
     ])
     .nullable()
     .describe(
-      "Derived (AI-453): the step that moves an approved milestone on through its interview with Claude. start_interview: no epics yet, chat on. continue_interview: its interview is under way (proposal: epics wait for the accept; accepting: an accept hasn't finished). interview_busy: another milestone's interview is under way. chat_off: why; add an epic and break it down instead. null: none",
+      "Derived (AI-453): the step that moves an approved milestone on through its interview with Claude. start_interview: no epics yet, chat on. continue_interview: its interview is under way (proposal: epics wait for the accept; accepting: an accept hasn't finished). refine_interview: it has epics, chat on, no interview under way; its interview can still ask questions and propose what's missing (AI-517). interview_busy: another milestone's interview is under way. chat_off: why; add an epic and break it down instead. null: none",
     ),
 });
 
