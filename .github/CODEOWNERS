@@ -18,6 +18,7 @@
 
 # What judges a PR.
 **/.github/** @albernhagen
+**/.claude/settings.json @albernhagen
 **/CODEOWNERS @albernhagen
 /platform/actions/** @albernhagen
 /platform/baseline/** @albernhagen

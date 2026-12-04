@@ -21,6 +21,8 @@ export const KEPT_PATHS: readonly string[] = [
   "packages/domain/src/merge-*",
   // What judges a PR.
   "**/.github/**",
+  // ADR-0202: the agent permission profile, which baseline update PRs write in managed repos.
+  "**/.claude/settings.json",
   "**/CODEOWNERS",
   "platform/actions/**",
   "platform/baseline/**",
