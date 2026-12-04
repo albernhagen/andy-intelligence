@@ -7,4 +7,12 @@ Project settings → **Baseline** shows, for each of the project's repos, the ba
 - Drift is computed from the source's manifest, so a file added to the baseline shows up with no code change. Pin SHAs are ignored; a record of an older commit shows as "newer" baseline, not drift.
 - Reads are cached 5 minutes per repo; **Check again** reads afresh (at most every 10 s). At most 5 repos per project are checked.
 
-**How to use:** Project settings → Baseline; MCP `baseline_status` (read) and `open_baseline_update` (Andy only).
+## Platform catch-ups (AI-522, ADR-0204)
+
+Changes the update PR can't copy (a config tweak, a code change, a convention) are entries in `platform/baseline/catch-up.json`. The Baseline page lists each with its status for the project: **Ticketed** (its ticket linked), **Pending** (auto catch-up off, or the daily cap), **Done** (a `doneIf` check holds), **Not needed** (no `appliesIf` match) or **Unknown** (repos unreadable).
+
+- With **Auto catch-up with the platform** on (Settings → Automation, default), each due entry opens one ticket in Up next, "Catch up: <title>", once per project, at most 3 a day. Checked after every merge to the source's main, after the project's own main moves, and on each page read.
+- **Start catch-up** opens one by hand while none is open.
+- Adding a catch-up: add an entry (permanent `id`, `title`, `source` ticket, `body`, `acceptanceCriteria`, `appliesIf`, `doneIf`), and name its id in the PR's `Catch-up:` line (`none` when there isn't one; CI checks it in this repo).
+
+**How to use:** Project settings → Baseline; MCP `baseline_status` (read; may open due catch-ups), `open_baseline_update` and `start_catch_up` (Andy only), `set_auto_catch_up`.

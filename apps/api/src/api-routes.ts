@@ -6,6 +6,7 @@
 export { apiRoutes as architecture } from "./architecture-seed";
 export { apiRoutes as board } from "./board";
 export { apiRoutes as brief } from "./brief";
+export { apiRoutes as catchUps } from "./catch-ups";
 export { apiRoutes as configChanges } from "./config-changes";
 export { apiRoutes as configProposals } from "./config-proposals";
 export { apiRoutes as dashboard } from "./dashboard";

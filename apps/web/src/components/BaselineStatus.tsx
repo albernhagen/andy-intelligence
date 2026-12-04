@@ -1,11 +1,17 @@
-import type { BaselineDrift, BaselineRepoStatus } from "@andy/contracts";
+import type { BaselineDrift, BaselineRepoStatus, CatchUpView } from "@andy/contracts";
+import { Link } from "@tanstack/react-router";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Loading, QueryError } from "@/components/Status";
 import { errorText } from "@/lib/api";
 import { dateOnly, dateTime } from "@/lib/format";
 import { showsError } from "@/lib/live";
-import { useBaselineRecheck, useBaselineStatus, useOpenBaselineUpdate } from "@/lib/queries";
+import {
+  useBaselineRecheck,
+  useBaselineStatus,
+  useOpenBaselineUpdate,
+  useStartCatchUp,
+} from "@/lib/queries";
 
 const short = (sha: string | null) => (sha ? sha.slice(0, 7) : "none");
 
@@ -30,7 +36,7 @@ export function BaselineStatus({ projectId }: { projectId: string }) {
     return (
       <QueryError error={status.error} what="the baseline" onRetry={() => void status.refetch()} />
     );
-  const { connected, repos, cli } = status.data;
+  const { connected, repos, cli, catchUps, catchUpError } = status.data;
   if (!connected)
     return <p className="text-sm text-muted-foreground">Connect GitHub to read the baseline.</p>;
   if (repos.length === 0)
@@ -53,6 +59,7 @@ export function BaselineStatus({ projectId }: { projectId: string }) {
       {repos.map((r) => (
         <RepoBaseline key={r.repo} projectId={projectId} status={r} cli={cli} />
       ))}
+      <CatchUps projectId={projectId} catchUps={catchUps} error={catchUpError} />
     </section>
   );
 }
@@ -150,5 +157,97 @@ function RepoBaseline({
         </p>
       )}
     </div>
+  );
+}
+
+const CATCH_UP_TEXT: Record<CatchUpView["status"], string> = {
+  ticketed: "Ticketed",
+  pending: "Pending",
+  done: "Done",
+  not_applicable: "Not needed",
+  unknown: "Unknown",
+};
+
+const CATCH_UP_BADGE: Record<CatchUpView["status"], "success" | "attention" | "default"> = {
+  ticketed: "default",
+  pending: "attention",
+  done: "success",
+  not_applicable: "default",
+  unknown: "attention",
+};
+
+/**
+ * Platform catch-ups (AI-522): changes the update PR can't copy, each with its ticket in this
+ * project (opened on its own when auto catch-up is on) or Start catch-up. MCP: `baseline_status`
+ * (`catchUps`), `start_catch_up`.
+ */
+function CatchUps({
+  projectId,
+  catchUps,
+  error,
+}: {
+  projectId: string;
+  catchUps: CatchUpView[];
+  error: string | null;
+}) {
+  if (catchUps.length === 0 && !error) return null;
+  return (
+    <div className="space-y-2 rounded-md border border-border px-3 py-2 text-sm">
+      <h4 className="font-medium">Platform catch-ups</h4>
+      <p className="text-xs text-muted-foreground">
+        Platform changes this project's repos adapt to by hand. Each gets one ticket in Up next.
+      </p>
+      {error && <p className="text-xs text-destructive">Couldn't read them: {error}</p>}
+      {catchUps.length > 0 && (
+        <ul aria-label="Platform catch-ups" className="divide-y divide-border">
+          {catchUps.map((c) => (
+            <CatchUpRow key={c.id} projectId={projectId} catchUp={c} />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function CatchUpRow({ projectId, catchUp: c }: { projectId: string; catchUp: CatchUpView }) {
+  const start = useStartCatchUp(projectId);
+  return (
+    <li className="space-y-1 py-1">
+      <div className="flex flex-wrap items-baseline gap-2">
+        <Badge variant={CATCH_UP_BADGE[c.status]}>{CATCH_UP_TEXT[c.status]}</Badge>
+        <span>{c.title}</span>
+        <span className="text-xs text-muted-foreground">from {c.source}</span>
+        {c.ticketKey && (
+          <Link
+            to="/p/$projectId/t/$ticketRef"
+            params={{ projectId, ticketRef: c.ticketKey }}
+            className="text-xs font-medium underline underline-offset-2"
+          >
+            {c.ticketKey}
+          </Link>
+        )}
+      </div>
+      {c.note && <p className="text-xs text-muted-foreground">{c.note}</p>}
+      {c.canStart && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={start.isPending || start.isSuccess}
+            onClick={() => start.mutate(c.id)}
+          >
+            {start.isPending ? "Opening…" : "Start catch-up"}
+          </Button>
+          {start.data?.ticketKey && (
+            <span role="status" className="text-xs text-muted-foreground">
+              Opened {start.data.ticketKey}
+            </span>
+          )}
+          {start.error && (
+            <span className="text-xs text-destructive">{errorText(start.error)}</span>
+          )}
+        </div>
+      )}
+    </li>
   );
 }

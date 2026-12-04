@@ -407,7 +407,12 @@ export const publicRoutes: RouteModule = (app, s) => {
       const synced = await s.syncer.defaultBranchMoved(projectId);
       // AI-518: main moved, so the project's alert groups get their automatic bumps checked even
       // when no one has the inbox open. After the sync, bounded, and never throws.
-      if (s.dependencyBumps) await bumpCheck(s.dependencyBumps, projectId);
+      // AI-522: and platform catch-ups: the source's main moving sweeps every managed project.
+      // Both run side by side, each waited on for at most 3 s.
+      await Promise.all([
+        s.dependencyBumps ? bumpCheck(s.dependencyBumps, projectId) : null,
+        s.catchUps ? bounded("catch-up check", s.catchUps.moved(projectId), projectId) : null,
+      ]);
       return synced;
     },
     onCheckCompleted: (project, check) => s.fixer.checkCompleted(project, check),
@@ -426,18 +431,23 @@ export const publicRoutes: RouteModule = (app, s) => {
 const BUMP_CHECK_WAIT_MS = 3_000;
 
 /** AI-518: the project's bump check, waited on for at most `BUMP_CHECK_WAIT_MS`; logs, never throws. */
-async function bumpCheck(
+function bumpCheck(
   bumps: Pick<NonNullable<Services["dependencyBumps"]>, "read">,
   projectId: string,
 ): Promise<void> {
+  return bounded("security bump check", bumps.read(projectId), projectId);
+}
+
+/** Waits on `work` for at most `BUMP_CHECK_WAIT_MS`; logs a failure or a late finish, never throws. */
+async function bounded(what: string, work: Promise<unknown>, projectId: string): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<"late">((resolve) => {
     timer = setTimeout(() => resolve("late"), BUMP_CHECK_WAIT_MS);
   });
-  const check = bumps.read(projectId).then(
+  const check = work.then(
     () => "done" as const,
     (err: unknown) => {
-      log("WARNING", "security bump check after a default-branch move failed", {
+      log("WARNING", `${what} after a default-branch move failed`, {
         projectId,
         error: String(err).slice(0, 300),
       });
@@ -445,7 +455,7 @@ async function bumpCheck(
     },
   );
   if ((await Promise.race([check, late])) === "late") {
-    log("INFO", "security bump check still running after the delivery", { projectId });
+    log("INFO", `${what} still running after the delivery`, { projectId });
   }
   clearTimeout(timer);
 }

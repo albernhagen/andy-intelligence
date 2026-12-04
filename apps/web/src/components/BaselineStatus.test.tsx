@@ -59,4 +59,32 @@ describe("baseline settings", () => {
     expect(proposal.files.map((f) => f.path)).toContain("lefthook.yml");
     expect(proposal.files.some((f) => f.path.startsWith(".github/workflows/"))).toBe(false);
   });
+
+  it("GivenAPlatformCatchUp_WhenOpened_ThenItsTicketIsLinkedAndStartOpensOneWhenOff", async () => {
+    const h = await open();
+    const files = sourceFiles();
+    files.set(
+      "platform/baseline/catch-up.json",
+      readFileSync(path.join(ROOT, "platform/baseline/catch-up.json"), "utf8"),
+    );
+    h.codeHost.repoFiles.set(SOURCE, files);
+    h.codeHost.repoFiles.set(
+      TARGET,
+      new Map([
+        ["package.json", "{}\n"],
+        ["vitest.config.ts", "export default {}"],
+      ]),
+    );
+    await h.tracker.updateProject("web", { autoCatchUp: false });
+    await h.queryClient.invalidateQueries();
+    const list = within(
+      await screen.findByRole("list", { name: "Platform catch-ups" }, { timeout: 5000 }),
+    );
+    expect(list.getByText("Share one module graph per vitest worker")).toBeTruthy();
+    expect(list.getByText(/Auto catch-up is off/)).toBeTruthy();
+    fireEvent.click(list.getByRole("button", { name: "Start catch-up" }));
+    await waitFor(() => expect(screen.getByRole("link", { name: "WEB-1" })).toBeTruthy());
+    const [t] = await h.tracker.listTickets("web");
+    expect(t?.title).toBe("Catch up: Share one module graph per vitest worker");
+  });
 });

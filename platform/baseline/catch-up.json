@@ -1,0 +1,28 @@
+{
+  "$comment": "Catch-ups (AI-522, ADR-0204): platform changes existing managed repos must adapt to by hand, which the baseline update PR can't copy (a config tweak, a code change, a new convention). After each merge to main the control plane opens one ticket, \"Catch up: <title>\", per entry in each managed project it applies to (appliesIf: any check holds in any repo; empty: all) and isn't done (doneIf: any check holds). id is permanent: never reuse or rename one. A check is { path, contains? } on the repo's default branch. Schema: CatchUpManifest in packages/contracts.",
+  "entries": [
+    {
+      "id": "vitest-isolate-false",
+      "title": "Share one module graph per vitest worker",
+      "source": "AI-513",
+      "body": "Fast unit tests (AI-511, AI-513): new projects' starter vitest.config.ts runs tests with `isolate: false`, so files share one module graph per worker instead of re-importing every module per file. Existing repos opt in by hand. Copy the recipe from the baseline's template/starter/vitest.config.ts in albernhagen/andy-intelligence: a `unit` project with `isolate: false` that excludes test files calling `vi.mock`, `vi.doMock`, `vi.unmock` or `vi.doUnmock`, and a `unit-isolated` project for those files (found by scanning test files, nothing listed by hand). Keep the repo's own coverage settings and floors. If a test then fails because it relies on a fresh module graph, give it its own isolated project rather than turning isolation back on everywhere.",
+      "acceptanceCriteria": [
+        "The repo's vitest config shall run test files that don't swap modules with isolate: false",
+        "Test files that call vi.mock, vi.doMock, vi.unmock or vi.doUnmock shall run in their own isolated project, found by a scan, not a hand list",
+        "The full test suite shall pass with coverage at or above the repo's existing floors"
+      ],
+      "appliesIf": [
+        { "path": "vitest.config.ts" },
+        { "path": "vitest.config.mts" },
+        { "path": "vitest.config.js" },
+        { "path": "vitest.config.mjs" }
+      ],
+      "doneIf": [
+        { "path": "vitest.config.ts", "contains": "isolate: false" },
+        { "path": "vitest.config.mts", "contains": "isolate: false" },
+        { "path": "vitest.config.js", "contains": "isolate: false" },
+        { "path": "vitest.config.mjs", "contains": "isolate: false" }
+      ]
+    }
+  ]
+}

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { check } from "./release-note-check.mjs";
+import { check, sourceContext } from "./release-note-check.mjs";
 
 const event = (body, extra = {}) => ({
   repository: { default_branch: "main" },
@@ -33,6 +33,50 @@ describe("check", () => {
 
   it("GivenAPrIntoAnotherBranch_WhenChecked_ThenSkipped", () => {
     expect(check(event("", { base: { ref: "epic/AI-84" } })).ok).toBe(true);
+  });
+});
+
+describe("catch-up line (AI-522)", () => {
+  const ctx = { source: "albernhagen/andy-intelligence", catchUpIds: ["vitest-isolate-false"] };
+  const inSource = (body) => ({
+    ...event(body),
+    repository: { default_branch: "main", full_name: "albernhagen/andy-intelligence" },
+  });
+
+  it("GivenTheSourceRepoAndNoLine_WhenChecked_ThenFails", () => {
+    const result = check(inSource(GOOD), ctx);
+    expect(result.ok).toBe(false);
+    expect(result.lines.join("\n")).toContain('"Catch-up:" is missing or empty');
+  });
+
+  it("GivenNone_WhenChecked_ThenOk", () => {
+    expect(check(inSource(`${GOOD}\nCatch-up: none`), ctx).ok).toBe(true);
+  });
+
+  it("GivenAKnownId_WhenChecked_ThenOk", () => {
+    expect(check(inSource(`${GOOD}\nCatch-up: \`vitest-isolate-false\``), ctx).ok).toBe(true);
+  });
+
+  it("GivenAnUnknownId_WhenChecked_ThenFailsNamingIt", () => {
+    const result = check(inSource(`${GOOD}\nCatch-up: nope`), ctx);
+    expect(result.ok).toBe(false);
+    expect(result.lines.join("\n")).toContain("names nope");
+  });
+
+  it("GivenOnlyTheTemplateComment_WhenChecked_ThenFails", () => {
+    expect(check(inSource(`${GOOD}\nCatch-up: <!-- an id or none -->`), ctx).ok).toBe(false);
+  });
+
+  it("GivenAManagedRepo_WhenChecked_ThenTheLineIsNotNeeded", () => {
+    const managed = { ...event(GOOD), repository: { default_branch: "main", full_name: "a/b" } };
+    expect(check(managed, ctx).ok).toBe(true);
+  });
+
+  it("GivenThisCheckout_WhenContextRead_ThenItHasTheSourceAndIds", () => {
+    expect(sourceContext()).toMatchObject({
+      source: "albernhagen/andy-intelligence",
+      catchUpIds: expect.arrayContaining(["vitest-isolate-false"]),
+    });
   });
 });
 

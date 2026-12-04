@@ -41,6 +41,11 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["start_bump"],
   },
   {
+    action: "Open a platform catch-up ticket by hand (AI-522)",
+    routes: [`POST ${P}/catch-ups`],
+    tools: ["start_catch_up"],
+  },
+  {
     action: "Merge a PR through the repo's merge queue (AI-220, AI-388)",
     routes: [`POST ${P}/merges`],
     tools: ["merge_pr"],
@@ -290,6 +295,7 @@ export const PARITY: readonly ParityEntry[] = [
       "get_project_settings",
       "set_auto_build",
       "set_auto_bump",
+      "set_auto_catch_up",
       "set_auto_refine",
       "set_daily_question_cap",
       "set_default_executor",

@@ -38,6 +38,7 @@ const FAKES: Record<keyof typeof METERED_READS, string> = {
   projectLogos: "InMemoryProjectLogoStore",
   spendNotices: "InMemorySpendNoticeLedger",
   dependencyBumps: "InMemoryDependencyBumpLedger",
+  catchUps: "InMemoryCatchUpLedger",
   projectVersions: "InMemoryProjectVersions",
   mergeQueues: "InMemoryMergeQueueStore",
 };

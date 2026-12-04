@@ -110,6 +110,7 @@ describe("get_project_settings", () => {
       buildEnabledAt: expect.any(String),
       autoBuild: true,
       autoBump: true,
+      autoCatchUp: true,
       planApproval: "m-and-l",
       autoRefine: false,
       dailyQuestionCap: 7,

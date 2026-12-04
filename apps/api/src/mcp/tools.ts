@@ -26,6 +26,7 @@ import {
   type WaitingMergesReader,
   type DependencyAlertsReader,
   type DependencyBumps,
+  type CatchUps,
   type WhatsNewReader,
   type DigestSummaryService,
   type ProjectTickets,
@@ -171,6 +172,8 @@ export interface ToolDeps {
    * reads through it, so each group carries its bump. Absent or null: no `start_bump`.
    */
   dependencyBumps?: DependencyBumps | null;
+  /** Platform catch-ups (AI-522): Start catch-up by hand (`start_catch_up`). Absent or null: none. */
+  catchUps?: CatchUps | null;
   /** AI-323: the digest's model-written summary; null where it isn't wired. */
   digestSummaries?: DigestSummaryService | null;
   /** The app's public URL for page links in tool text (the digest links What's new); null in dev. */
