@@ -214,15 +214,21 @@ const itemText = (i: MapItem) => {
 
 const usd = (n: number) => "$" + n.toFixed(2);
 
-/** " · cost $1.00 paid, ~$2.00 subscription (estimate)", or nothing with no finished agent task. */
+/**
+ * " · cost so far $1.00 paid, ~$2.00 subscription use at API prices" (spent, not an estimate to
+ * build: AI-516), or nothing with no finished agent task.
+ */
 function costText(c: MilestoneMapEpic["cost"]): string {
   if (c.completedRuns === 0) return "";
   const known = c.completedRuns > c.unknownRuns;
   const money = known
-    ? usd(c.paidCostUsd) + " paid, ~" + usd(c.subscriptionCostUsd) + " subscription (estimate)"
+    ? usd(c.paidCostUsd) +
+      " paid, ~" +
+      usd(c.subscriptionCostUsd) +
+      " subscription use at API prices"
     : "unknown";
   const unknown = known && c.unknownRuns > 0 ? ", " + c.unknownRuns + " unknown" : "";
-  return " · cost " + money + unknown + (c.partial ? " (partial)" : "");
+  return " · cost so far " + money + unknown + (c.partial ? " (partial)" : "");
 }
 
 /** One block per epic: a line per non-empty group, keys with PR, blockers and Needs-you. */

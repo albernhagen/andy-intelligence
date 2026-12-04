@@ -12,14 +12,14 @@ describe("cost roll-up lines (AI-456)", () => {
     const t = { ...totals, paidCostUsd: 0.42, subscriptionCostUsd: 1.5, unknownRuns: 1 };
 
     expect(formatCostTotals(t)).toBe(
-      "Cost $0.42 paid, ~$1.50 subscription (estimate) · 1.2M tokens in, 34K out · 1 agent task unknown",
+      "Cost so far: $0.42 paid, ~$1.50 subscription use at API prices · 1.2M tokens in, 34K out · 1 agent task unknown",
     );
-    expect(formatCostShort(t)).toBe("$0.42 paid, ~$1.50 est.");
+    expect(formatCostShort(t)).toBe("$0.42 paid + ~$1.50 so far");
   });
 
   it("GivenOnlySubscriptionOrOnlyPaidCost_WhenShort_ThenOnlyThatOneShows", () => {
-    expect(formatCostShort({ ...totals, subscriptionCostUsd: 2 })).toBe("~$2.00 est.");
-    expect(formatCostShort({ ...totals, paidCostUsd: 3 })).toBe("$3.00 paid");
+    expect(formatCostShort({ ...totals, subscriptionCostUsd: 2 })).toBe("~$2.00 so far");
+    expect(formatCostShort({ ...totals, paidCostUsd: 3 })).toBe("$3.00 paid so far");
   });
 
   it("GivenNoKnownCost_WhenFormatted_ThenUnknown_NeverZeroDollars", () => {
@@ -31,7 +31,7 @@ describe("cost roll-up lines (AI-456)", () => {
 
   it("GivenAPartialRollUp_WhenFormatted_ThenItSaysPartial", () => {
     expect(formatCostTotals({ ...NO_COST, subscriptionCostUsd: 12, completedRuns: 4 }, true)).toBe(
-      "Cost ~$12.00 subscription (estimate), partial",
+      "Cost so far: ~$12.00 subscription use at API prices ($0 paid), partial",
     );
   });
 });
@@ -72,9 +72,9 @@ describe("board card cost (AI-456)", () => {
     await screen.findByText("Costed", undefined, PAGE_LOAD);
 
     const card = (key: string) => document.querySelector(`[data-ticket="${key}"]`)!;
-    expect(card(costed.key).querySelector("[data-card-cost]")?.textContent).toBe("~$1.50 est.");
+    expect(card(costed.key).querySelector("[data-card-cost]")?.textContent).toBe("~$1.50 so far");
     expect(card(costed.key).querySelector("[data-card-cost]")?.getAttribute("title")).toBe(
-      "Cost ~$1.50 subscription (estimate) · 1K tokens in, 100 out",
+      "Cost so far: ~$1.50 subscription use at API prices ($0 paid) · 1K tokens in, 100 out",
     );
     expect(card(quiet.key).querySelector("[data-card-cost]")).toBeNull();
   });

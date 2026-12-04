@@ -151,6 +151,8 @@ describe("cost on the board, the roadmap and the milestone map (AI-456)", () => 
 
     expect(web.epics[0].cost).toEqual(EPIC_COST);
     expect(mcp.data.epics[0].cost).toEqual(EPIC_COST);
-    expect(mcp.text).toContain("cost $0.25 paid, ~$1.50 subscription (estimate), 1 unknown");
+    expect(mcp.text).toContain(
+      "cost so far $0.25 paid, ~$1.50 subscription use at API prices, 1 unknown",
+    );
   });
 });

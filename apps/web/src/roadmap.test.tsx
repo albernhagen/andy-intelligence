@@ -310,13 +310,14 @@ describe("roadmap cost (AI-456)", () => {
       },
     );
 
-    const full = "Cost $0.42 paid, ~$1.50 subscription (estimate) · 2.4M tokens in, 68K out";
+    const full =
+      "Cost so far: $0.42 paid, ~$1.50 subscription use at API prices · 2.4M tokens in, 68K out";
     const chip = await waitFor(() => {
       const el = row(/^M2: Self-hosting/).querySelector("[data-cost]");
       expect(el).not.toBeNull();
       return el!;
     });
-    expect(chip.textContent).toBe("$0.42 paid, ~$1.50 est.");
+    expect(chip.textContent).toBe("$0.42 paid + ~$1.50 so far");
     expect(chip.getAttribute("title")).toBe(full);
     // A milestone with no finished agent task shows no cost.
     expect(row(/^M3: Mobile/).querySelector("[data-cost]")).toBeNull();
@@ -325,6 +326,6 @@ describe("roadmap cost (AI-456)", () => {
     fireEvent.click(row(/^M2: Self-hosting/));
     expect((await screen.findByLabelText("Cost of M2: Self-hosting")).textContent).toBe(full);
     const epicRow = document.querySelector(`li[data-epic="${hosting.key}"]`)!;
-    expect(epicRow.querySelector("[data-cost]")?.textContent).toBe("$0.42 paid, ~$1.50 est.");
+    expect(epicRow.querySelector("[data-cost]")?.textContent).toBe("$0.42 paid + ~$1.50 so far");
   });
 });

@@ -10,6 +10,6 @@ What unfinished work is likely to cost (AI-457), from what finished tickets of t
 | Remaining     | An epic's or milestone's unfinished tickets: each one's range less what it has spent (never below zero), summed  |
 | Not estimated | Unfinished tickets with no size or no range: counted, never guessed                                              |
 
-A roadmap row shows `~$6.40 to $14.90 to go`; its tooltip and the milestone page add how many tickets it covers and how many aren't estimated. A ticket shows `Estimate $1.20 to $3.40, from 12 finished M tickets in this project`.
+Labels keep spent and to-come apart (AI-516): what has run is `Cost so far`; this estimate is `Est. to build`. A roadmap row shows `~$6.40 to $14.90 to build`; its tooltip, the milestone page and the epic panel show `Est. to build: $6.40 to $14.90 (4 tickets; 1 not estimated)`. With none, the epic panel says why: no tickets yet, or open tickets with no size or too few finished of that size. A ticket shows `Est. to build: $1.20 to $3.40, from 12 finished M tickets in this project`.
 
-**How to use:** Roadmap (milestone and epic rows); milestone page; ticket panel (under the cost line); MCP `roadmap` (`estimate` per milestone and epic, `estimates` per size) and `board` (`estimate` per card, `estimates`); `GET /api/projects/{id}/roadmap`, `GET /api/roadmap`
+**How to use:** Roadmap (milestone and epic rows); milestone page; epic panel (under its progress); ticket panel (under the cost line); MCP `roadmap` (`estimate` per milestone and epic, `estimates` per size) and `board` (`estimate` per card, `estimates`); `GET /api/projects/{id}/roadmap`, `GET /api/roadmap`
