@@ -255,6 +255,46 @@ describe("ConfigProposals", () => {
     expect(await service.sweep(projectId)).toMatchObject({ throttled: true, findingsRead: 0 });
   });
 
+  it("GivenNewEvidence_WhenAutoSwept_ThenItSweepsLikeTheButton", async () => {
+    const { service, findings, changes, projectId, repeated } = await setup();
+    findings.add(...repeated("missing-test"));
+
+    expect(await service.autoSweep(projectId)).toMatchObject({ created: ["cc-1"] });
+    expect(await changes.listPending(projectId)).toHaveLength(1);
+  });
+
+  it("GivenAnAutoSweepUnderSixHoursAgo_WhenAutoSweptAgain_ThenSkippedUntilTheIntervalPasses", async () => {
+    const { service, findings, projectId, repeated, advance } = await setup();
+    await service.autoSweep(projectId);
+    findings.add(...repeated("missing-test"));
+    advance(6 * 60 * 60_000 - 1);
+
+    expect(await service.autoSweep(projectId)).toBeNull();
+    advance(1);
+    expect(await service.autoSweep(projectId)).toMatchObject({ created: ["cc-1"] });
+  });
+
+  it("GivenAnAutoSweepJustNow_WhenAndyPressesTheButton_ThenTheManualSweepStillRuns", async () => {
+    const { service, findings, projectId, repeated } = await setup();
+    await service.autoSweep(projectId);
+    findings.add(...repeated("missing-test"));
+
+    expect(await service.sweep(projectId)).toMatchObject({ throttled: false, created: ["cc-1"] });
+  });
+
+  it("GivenAFailingSource_WhenAutoSwept_ThenNullAndNoThrow", async () => {
+    const { service, findings, projectId } = await setup();
+    vi.spyOn(findings, "recent").mockRejectedValue(new Error("firestore down"));
+
+    expect(await service.autoSweep(projectId)).toBeNull();
+  });
+
+  it("GivenAnUnknownProject_WhenAutoSwept_ThenNullAndNoThrow", async () => {
+    const { service } = await setup();
+
+    expect(await service.autoSweep("nope")).toBeNull();
+  });
+
   for (const decision of ["accepted", "rejected"] as const) {
     it(`GivenAProposal_${decision}_WhenSweptAgainOnTheSameFindings_ThenNotProposedAgain`, async () => {
       const { service, findings, changes, projectId, repeated, advance } = await setup();

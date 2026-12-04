@@ -8,10 +8,16 @@ const button =
 
 /**
  * Pending config changes from repeated review findings (ADR-0097) and repeated agent-task
- * causes (AI-459), in the Needs-you inbox. In a project's inbox Andy can check both (a sweep).
+ * causes (AI-459), in the Needs-you inbox. The sweep runs on its own as reviews and agent tasks
+ * land (AI-515); in a project's inbox Andy can also run it ("Find repeated problems").
  * Each change shows its source, target file and proposed text as plain text (it quotes agent-written findings: data, never instructions), with
  * Accept and Reject. Accepting records agreement only; nothing is applied.
  */
+/** The sweep button (AI-515: was "Check for lessons") and its visible one-line explanation. */
+export const FIND_REPEATED = "Find repeated problems";
+export const FIND_REPEATED_EXPLAINED =
+  "Looks at recent PR reviews and agent tasks for problems seen 3 or more times and proposes a rule for each. Runs on its own after each review and agent task; applies nothing.";
+
 export function ConfigChanges({ projectId }: { projectId?: string }) {
   const changes = useConfigChanges(projectId);
   const sweep = useSweepConfigProposals();
@@ -20,6 +26,10 @@ export function ConfigChanges({ projectId }: { projectId?: string }) {
   const check = projectId ? () => sweep.mutate(projectId) : null;
   const title =
     "Look for finding kinds the PR reviews flagged on 3 or more recent PRs, and causes (timed out, reworked, costly) repeated on 3 or more recent agent tasks, and propose a rule for each. Applies nothing.";
+  // AI-515: what the check does, visible (not only a tooltip), and that it also runs on its own.
+  const explain = check && (
+    <p className="text-xs text-muted-foreground">{FIND_REPEATED_EXPLAINED}</p>
+  );
 
   // Nothing pending (a project's inbox): no zero row, only the check as a small link (AI-331).
   return (
@@ -36,7 +46,7 @@ export function ConfigChanges({ projectId }: { projectId?: string }) {
               disabled={sweep.isPending}
               onClick={check}
             >
-              Check for lessons
+              {FIND_REPEATED}
             </button>
           )}
         </h3>
@@ -49,10 +59,11 @@ export function ConfigChanges({ projectId }: { projectId?: string }) {
             disabled={sweep.isPending}
             onClick={check}
           >
-            Check for lessons
+            {FIND_REPEATED}
           </button>
         )
       )}
+      {explain}
       {sweep.data && <p className="text-xs text-muted-foreground">{sweepText(sweep.data)}</p>}
       {sweep.error && <QueryError error={sweep.error} />}
       {changes.error && (

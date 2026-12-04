@@ -541,6 +541,8 @@ export function createServices(raw: AppDeps): Services {
   const runEnded = async (projectId: string) => {
     // AI-188: a freed slot may let a waiting verification start; it never throws.
     if (verification) await verification.retryWaiting();
+    // AI-515: an ended agent task is new evidence: sweep for repeated problems (capped; never throws).
+    await configProposals?.autoSweep(projectId);
     await wakeAfterRunEnd({
       freedBy: projectId,
       listProjects: () => deps.tracker.listProjects(),
