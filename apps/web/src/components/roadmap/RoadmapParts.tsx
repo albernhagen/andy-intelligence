@@ -40,7 +40,7 @@ export function MilestoneSummary({ milestone: m }: { milestone: Milestone }) {
 
 /**
  * What a milestone's or an epic's tickets have cost so far (AI-456), in short: paid dollars and
- * the subscription estimate; the full line with tokens is its tooltip. Nothing until an agent
+ * subscription use at API prices; the full line with tokens is its tooltip. Nothing until an agent
  * task has finished.
  */
 export function CostChip({ cost }: { cost: Milestone["cost"] }) {
@@ -68,7 +68,7 @@ export function RemainingChip({ estimate }: { estimate: Milestone["estimate"] })
     <span
       data-remaining
       className="text-xs whitespace-nowrap text-muted-foreground tabular-nums"
-      title={`${formatRemaining(estimate)}. An estimate at API prices, from finished tickets of the same size.`}
+      title={`${formatRemaining(estimate)}. At API prices, from finished tickets of the same size.`}
     >
       {short}
     </span>

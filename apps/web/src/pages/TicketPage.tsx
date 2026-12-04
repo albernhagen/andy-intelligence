@@ -347,7 +347,7 @@ function Story({ ticket: t }: { ticket: Ticket }) {
             </h2>
           )}
         />
-        <TicketCostLine {...pathOf(t)} />
+        <TicketCostLine {...pathOf(t)} epic={isEpic} />
         <TicketEstimateLine ticket={t} />
       </div>
       {isEpic && (
@@ -356,6 +356,7 @@ function Story({ ticket: t }: { ticket: Ticket }) {
           <EpicBreakdownPanel ticket={t} />
           <EpicChildren
             {...pathOf(t)}
+            epicKey={t.key}
             milestone={
               <div className="max-w-sm">
                 <TicketMilestone ticket={t} />
