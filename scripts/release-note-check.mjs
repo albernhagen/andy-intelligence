@@ -66,9 +66,17 @@ export function check(event, ctx = null) {
     return pass(`Skipped: this PR targets ${pr.base?.ref}, not ${defaultBranch}.`);
   }
   const { problems } = parseReleaseNote(pr.body ?? "");
-  const context = ctx ?? sourceContext();
-  const inSource =
-    (event.repository?.full_name ?? "").toLowerCase() === context.source.toLowerCase();
+  // A checkout without the baseline files can't be the source: the catch-up rule is skipped.
+  let context = ctx;
+  if (!context) {
+    try {
+      context = sourceContext();
+    } catch {
+      context = { source: "", catchUpIds: [] };
+    }
+  }
+  const repo = (event.repository?.full_name ?? "").toLowerCase();
+  const inSource = repo !== "" && repo === context.source.toLowerCase();
   const catchUp = inSource ? catchUpProblems(pr.body, context.catchUpIds) : [];
   if (problems.length === 0 && catchUp.length === 0) return pass("Release note: OK.");
   if (problems.length === 0) {
