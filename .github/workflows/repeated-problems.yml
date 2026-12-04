@@ -1,0 +1,37 @@
+name: Repeated problems
+
+# Informational PR check (AI-519): sweeps this project for repeated problems (AI-515) and lists
+# the proposed AGENTS.md rules waiting in the Inbox, flagging those this PR is evidence for.
+# Never fails, never required; 0 model calls, seconds of runner time. The OIDC credential never
+# shares a job with PR code: it checks out the base commit and runs only the base's script.
+# Project baseline caller (ADR-0038), carried to every managed repo.
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: repeated-problems-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  repeated-problems:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      id-token: write # Actions OIDC token for the control plane's POST /review/repeated-problems
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+
+      - name: Repeated problems
+        # Informational; also lets the PR that adds this action pass while its base lacks it.
+        continue-on-error: true
+        uses: ./platform/actions/repeated-problems
+        with:
+          control-plane-url: https://ai.andybernhagen.com
