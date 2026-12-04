@@ -33,7 +33,7 @@ import {
 } from "@andy/github";
 import type { AuthEnv } from "../auth";
 import { FixedWindowLimiter } from "../mcp/rate-limit";
-import type { RouteModule } from "../services";
+import type { RouteModule, Services } from "../services";
 import { ConnectedCodeHost } from "./connection";
 import { SettingsRollout } from "./settings-rollout";
 
@@ -404,19 +404,11 @@ export const publicRoutes: RouteModule = (app, s) => {
     codeHost: new ConnectedCodeHost(connection),
     runs: s.deps.runs,
     onDefaultBranchMoved: async (projectId) => {
+      const synced = await s.syncer.defaultBranchMoved(projectId);
       // AI-518: main moved, so the project's alert groups get their automatic bumps checked even
-      // when no one has the inbox open. Never throws: a failure logs and the sync still runs.
-      await s.dependencyBumps?.read(projectId).catch((err: unknown) =>
-        console.log(
-          JSON.stringify({
-            severity: "WARNING",
-            message: "security bump check after a default-branch move failed",
-            projectId,
-            error: String(err).slice(0, 300),
-          }),
-        ),
-      );
-      return s.syncer.defaultBranchMoved(projectId);
+      // when no one has the inbox open. After the sync, bounded, and never throws.
+      if (s.dependencyBumps) await bumpCheck(s.dependencyBumps, projectId);
+      return synced;
     },
     onCheckCompleted: (project, check) => s.fixer.checkCompleted(project, check),
     nightLaunches: s.deps.nightLaunches,
@@ -429,3 +421,31 @@ export const publicRoutes: RouteModule = (app, s) => {
     now: s.now,
   });
 };
+
+/** How long a delivery waits for the bump check after the sync (GitHub gives a delivery 10 s). */
+const BUMP_CHECK_WAIT_MS = 3_000;
+
+/** AI-518: the project's bump check, waited on for at most `BUMP_CHECK_WAIT_MS`; logs, never throws. */
+async function bumpCheck(
+  bumps: Pick<NonNullable<Services["dependencyBumps"]>, "read">,
+  projectId: string,
+): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<"late">((resolve) => {
+    timer = setTimeout(() => resolve("late"), BUMP_CHECK_WAIT_MS);
+  });
+  const check = bumps.read(projectId).then(
+    () => "done" as const,
+    (err: unknown) => {
+      log("WARNING", "security bump check after a default-branch move failed", {
+        projectId,
+        error: String(err).slice(0, 300),
+      });
+      return "failed" as const;
+    },
+  );
+  if ((await Promise.race([check, late])) === "late") {
+    log("INFO", "security bump check still running after the delivery", { projectId });
+  }
+  clearTimeout(timer);
+}

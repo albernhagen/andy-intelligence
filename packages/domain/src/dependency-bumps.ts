@@ -70,6 +70,24 @@ export function bumpTicket(
   };
 }
 
+/**
+ * Package names and versions come from the code host: untrusted text that reaches the build
+ * agent through the ticket. Only plain names and versions pass (R-AI-518).
+ */
+const SAFE_PACKAGE = /^[A-Za-z0-9@._/+:~-]{1,200}$/;
+const SAFE_VERSION = /^[A-Za-z0-9.+~-]{1,64}$/;
+const SAFE_REPO = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/;
+
+/** Why a group's names can't go in a ticket; null when they can. */
+export function unsafeField(g: DependencyAlertGroup, fixVersion: string): string | null {
+  if (!SAFE_PACKAGE.test(g.packageName) || !SAFE_PACKAGE.test(g.ecosystem)) {
+    return "The package name isn't a plain name";
+  }
+  if (!SAFE_VERSION.test(fixVersion)) return "The fixed version isn't a plain version";
+  if (!SAFE_REPO.test(g.repo)) return "The repo name isn't a plain owner/name";
+  return null;
+}
+
 const isOpen = (t: Pick<Ticket, "stage" | "archived">) =>
   !t.archived && t.stage !== "done" && t.stage !== "cancelled";
 
@@ -129,8 +147,14 @@ export class DependencyBumps {
         "replace the package, or dismiss the alerts on GitHub with a reason",
       ]);
     }
+    const unsafe = unsafeField(group, group.fixVersion);
+    if (unsafe) throw new DomainError("invalid_field", unsafe);
     const state = await this.ledger.get(projectId);
-    const latest = await this.viewOf(projectId, latestFor(state, groupId));
+    const record = latestFor(state, groupId);
+    if (record && !record.ticketId && this.reserved(record)) {
+      throw new DomainError("invalid_transition", `a bump of ${group.packageName} is starting`);
+    }
+    const latest = await this.viewOf(projectId, record);
     if (latest?.open) {
       throw new DomainError(
         "invalid_transition",
@@ -150,13 +174,14 @@ export class DependencyBumps {
     projectId: string,
     groups: DependencyAlertGroup[],
   ): Promise<Map<string, Annotation>> {
-    const key = groups.map((g) => `${g.id}@${g.fixVersion ?? ""}`).join("|");
-    const at = this.now().getTime();
-    const hit = this.views.get(projectId);
-    if (hit && hit.key === key && at - hit.at < BUMP_VIEW_TTL_MS) return hit.by;
     const project = await this.tracker.getProject(projectId);
     const by = new Map<string, Annotation>();
     if (!project) return by;
+    // The switch is in the key, so turning auto-bump on or off shows at once.
+    const key = `${project.autoBump}|${groups.map((g) => `${g.id}@${g.fixVersion ?? ""}`).join("|")}`;
+    const at = this.now().getTime();
+    const hit = this.views.get(projectId);
+    if (hit && hit.key === key && at - hit.at < BUMP_VIEW_TTL_MS) return hit.by;
     let state = await this.ledger.get(projectId);
     for (const g of groups) {
       const a = await this.annotate(project, g, state);
@@ -184,6 +209,8 @@ export class DependencyBumps {
     const fix = g.fixVersion;
     if (!fix)
       return done("No fixed version is published yet, so there is no bump to start.", false);
+    const unsafe = unsafeField(g, fix);
+    if (unsafe) return done(`${unsafe}, so no bump starts on its own or by hand.`, false);
     if (!project.autoBump) {
       return done("Auto-bump is off for this project: Start bump starts one by hand.", true);
     }
@@ -200,7 +227,17 @@ export class DependencyBumps {
     }
     const used = this.autoToday(state);
     if (used >= AUTO_BUMP_DAILY_CAP) return done(this.capNote(), true);
-    const view = await this.create(project, g, fix, "auto", "system", state);
+    let view: DependencyBumpView | null;
+    try {
+      view = await this.create(project, g, fix, "auto", "system", state);
+    } catch (err) {
+      // Cached with the rest, so a lasting failure is retried once a minute, not on every read.
+      log("WARNING", "security bump not started", {
+        group: g.id,
+        error: String(err).slice(0, 300),
+      });
+      return done("Starting its bump failed; it is tried again within a minute.", true);
+    }
     if (!view) return done(this.capNote(), true);
     return { annotation: { bump: view, bumpNote: null, canStartBump: false }, started: true };
   }

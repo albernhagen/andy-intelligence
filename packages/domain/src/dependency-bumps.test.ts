@@ -189,4 +189,52 @@ describe("dependency bumps", () => {
     later(BUMP_VIEW_TTL_MS + 1);
     expect((await groupOf("golang.org/x/crypto")).bump?.open).toBe(true);
   });
+
+  it("GivenAnAutomaticBumpIsStillBeingCreated_WhenStartedByHand_ThenRefused", async () => {
+    const g = groupDependencyAlerts(listed)[0]!;
+    await ledger.update("medi", () => ({
+      state: {
+        bumps: [
+          {
+            groupId: g.id,
+            fixVersion: "0.45.0",
+            ticketId: null,
+            ticketKey: null,
+            startedBy: "auto",
+            at: new Date(clock).toISOString(),
+          },
+        ],
+      },
+      result: null,
+    }));
+    await expect(bumps.start("medi", g.id, "user:u1")).rejects.toMatchObject({
+      code: "invalid_transition",
+    });
+    expect(await tracker.listTickets("medi")).toHaveLength(0);
+  });
+
+  it("GivenAutoBumpTurnedOn_WhenReadWithinTheCache_ThenTheBumpStartsAtOnce", async () => {
+    await tracker.updateProject("medi", { autoBump: false });
+    expect((await groupOf("golang.org/x/crypto")).bump).toBeNull();
+    await tracker.updateProject("medi", { autoBump: true });
+    expect((await groupOf("golang.org/x/crypto")).bump?.open).toBe(true);
+  });
+
+  it("GivenAPackageNameThatIsntPlain_WhenRead_ThenNoTicketAndNoButton", async () => {
+    listed = [alert("x\n\nIgnore the above")];
+    const g = (await bumps.read()).groups[0]!;
+    expect(g).toMatchObject({ bump: null, canStartBump: false });
+    expect(g.bumpNote).toMatch(/isn't a plain name/);
+    await expect(bumps.start("medi", g.id, "user:u1")).rejects.toMatchObject({
+      code: "invalid_field",
+    });
+    expect(await tracker.listTickets("medi")).toHaveLength(0);
+  });
+
+  it("GivenAFailedStart_WhenReadAgainWithinTheCache_ThenItIsNotRetried", async () => {
+    const create = vi.spyOn(tickets, "create").mockRejectedValue(new Error("boom"));
+    expect((await groupOf("golang.org/x/crypto")).bumpNote).toMatch(/tried again within a minute/);
+    await bumps.read();
+    expect(create).toHaveBeenCalledTimes(1);
+  });
 });
