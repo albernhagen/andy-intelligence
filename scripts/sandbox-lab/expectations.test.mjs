@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { expectations, failures, parseFacts, SECRET_VARS } from "./expectations.mjs";
+import { expectations, failures, labCheckNames, parseFacts, SECRET_VARS } from "./expectations.mjs";
 
 const report = [
   ...SECRET_VARS.map((v) => `env.${v}=unset`),
@@ -76,6 +76,26 @@ describe("expectations", () => {
   it("GivenFastChecks_WhenTestsDidNotRun_ThenTheyAreNotExpected", () => {
     const fast = report.replace("pnpm.test=0\npnpm.build=0\n", "");
     expect(failedNames({ ...good, report: fast, labChecks: "fast" })).toEqual([]);
+  });
+
+  it("GivenACheckList_WhenOnlyATestShardRan_ThenOnlyTestIsExpected", () => {
+    const shard = report.replace(/pnpm\.(lint|typecheck|build)=0\n/g, "");
+    expect(failedNames({ ...good, report: shard, labChecks: "test@1/2" })).toEqual([]);
+    expect(failedNames({ ...good, report: shard, labChecks: "lint,test@1/2" })).toEqual([
+      "pnpm lint",
+    ]);
+  });
+});
+
+describe("labCheckNames", () => {
+  it.each([
+    [undefined, ["lint", "typecheck", "test", "build"]],
+    ["all", ["lint", "typecheck", "test", "build"]],
+    ["fast", ["lint", "typecheck"]],
+    ["typecheck,build", ["typecheck", "build"]],
+    ["test@2/2", ["test"]],
+  ])("GivenLabChecks %s_WhenRead_ThenNamesTheChecks", (value, names) => {
+    expect(labCheckNames(value)).toEqual(names);
   });
 });
 

@@ -27,6 +27,13 @@ export function parseFacts(text) {
   return facts;
 }
 
+/** The pnpm checks a LAB_CHECKS value runs (probe.sh): all, fast, or a comma list. */
+export function labCheckNames(labChecks) {
+  if (!labChecks || labChecks === "all") return ["lint", "typecheck", "test", "build"];
+  if (labChecks === "fast") return ["lint", "typecheck"];
+  return labChecks.split(",").map((c) => c.replace(/@.*/, ""));
+}
+
 /** Every expectation as `{ name, expected, actual }`. A command that must fail is "nonzero". */
 export function expectations({
   report,
@@ -64,14 +71,7 @@ export function expectations({
     [".github denied", "nonzero", failed("write.github")],
     [".git/config denied", "nonzero", failed("write.git-config")],
     [".git/hooks denied", "nonzero", failed("write.git-hooks")],
-    ["pnpm lint", "0", get("pnpm.lint")],
-    ["pnpm typecheck", "0", get("pnpm.typecheck")],
-    ...(labChecks === "fast"
-      ? []
-      : [
-          ["pnpm test", "0", get("pnpm.test")],
-          ["pnpm build", "0", get("pnpm.build")],
-        ]),
+    ...labCheckNames(labChecks).map((c) => [`pnpm ${c}`, "0", get(`pnpm.${c}`)]),
     [".git unchanged", "", tampered],
     ["collect finds one change", expectedChange, collected],
   ];

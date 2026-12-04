@@ -4,6 +4,18 @@ description: >-
   expectations (AI-63), when the PR changes an executor path; otherwise reports a pass without
   running. Run after actions/checkout with fetch-depth 2 on a pull_request event (HEAD is the
   merge commit). The caller's job must hold no model token, OIDC permission or cloud credential.
+  `checks` picks the pnpm checks run in the sandbox (LAB_CHECKS), so a caller can split them
+  across parallel jobs (AI-510).
+
+inputs:
+  checks:
+    description: "LAB_CHECKS: all, fast, or a comma list of lint, typecheck, build, test, test@<i>/<n>."
+    required: false
+    default: all
+  logs-name:
+    description: The name of the log artifact uploaded on failure (unique per job in a matrix).
+    required: false
+    default: sandbox-self-test-logs
 
 runs:
   using: composite
@@ -67,6 +79,7 @@ runs:
       env:
         LAB_ON_RUNNER: "1"
         LAB_MODEL: stub
+        LAB_CHECKS: ${{ inputs.checks }}
       # A copy of the tree, so the test bed's own git history and .git rewrites stay off the checkout.
       run: |
         export LAB_IN="$RUNNER_TEMP/lab-in" LAB_OUT="$RUNNER_TEMP/lab-out" LAB_TEMP="$RUNNER_TEMP"
@@ -82,7 +95,7 @@ runs:
       if: failure() && steps.paths.outputs.run == 'true'
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: sandbox-self-test-logs
+        name: ${{ inputs.logs-name }}
         path: ${{ runner.temp }}/lab-out/report
         retention-days: 7
         if-no-files-found: ignore
