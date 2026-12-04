@@ -183,6 +183,11 @@ describe("GitHub webhook receiver", () => {
     expect(host.baselineProposals.map((p) => p.fullName)).toEqual([WEB]);
     const paths = host.baselineProposals[0]!.proposal.files.map((f) => f.path);
     expect(paths).toContain(".github/workflows/repeated-problems.yml");
+    // A redelivery of the same merge runs nothing: with the PR closed, a run would open another.
+    host.closedProposals.add(host.baselineProposals[0]!.opened.number);
+    host.branches.set(`${REPO.toLowerCase()}#main`, "f".repeat(40));
+    expect((await deliver({ payload: merged })).status).toBe(200);
+    expect(host.baselineProposals).toHaveLength(1);
     // A merge in a managed repo opens nothing.
     const other = prPayload(WEB);
     other.action = "closed";
@@ -191,7 +196,6 @@ describe("GitHub webhook receiver", () => {
       merged: true,
       merge_commit_sha: "e".repeat(40),
     });
-    host.closedProposals.add(host.baselineProposals[0]!.opened.number);
     await deliver({ payload: other, id: "72d3162e-cc78-11e3-81ab-4c9367dc0959" });
     expect(host.baselineProposals).toHaveLength(1);
   });
