@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useParams } from "@tanstack/react-router";
 import type {
   DependencyAlert,
+  DependencyAlertGroup,
   DependencyAlertProblem,
   Project,
   WaitingMerge,
@@ -11,9 +12,9 @@ import { ConfigChanges } from "@/components/ConfigChanges";
 import { EpicBreakdownsWaiting, useWaitingBreakdowns } from "@/components/EpicBreakdown";
 import {
   ALERT_GROUP,
-  AlertDetail,
+  AlertGroupDetail,
   AlertProblemDetail,
-  severityLabel,
+  groupLabel,
 } from "@/components/inbox/DependencyAlerts";
 import { InboxTicketCard } from "@/components/inbox/InboxTicketCard";
 import { MilestoneInterviewsWaiting } from "@/components/MilestoneInterviewQuestions";
@@ -32,12 +33,18 @@ import { useIsPhone } from "@/lib/use-phone";
 import { cn } from "@/lib/utils";
 
 /**
- * One row of the inbox list: a PR waiting for Andy's merge, a dependency alert or a repo whose
- * alerts couldn't be checked (AI-498), or a ticket waiting on him.
+ * One row of the inbox list: a PR waiting for Andy's merge, a repo's dependency alerts on one
+ * package (AI-498, AI-514) or a repo whose alerts couldn't be checked, or a ticket waiting on him.
  */
 type Entry =
   | { kind: "merge"; id: string; group: string; merge: WaitingMerge }
-  | { kind: "alert"; id: string; group: string; alert: DependencyAlert }
+  | {
+      kind: "alert";
+      id: string;
+      group: string;
+      alerts: DependencyAlertGroup;
+      list: DependencyAlert[];
+    }
   | { kind: "alert-problem"; id: string; group: string; problem: DependencyAlertProblem }
   | { kind: "ticket"; id: string; group: string | null; card: InboxCard; projectName: string };
 
@@ -80,10 +87,13 @@ export function InboxPage() {
   const merges = waitingMerges.merges.filter((m) => !projectId || m.projectId === projectId);
   const { dependencyAlerts } = needsYou.data;
   const alerts = dependencyAlerts.alerts.filter((a) => !projectId || a.projectId === projectId);
+  const alertGroups = dependencyAlerts.groups.filter(
+    (g) => !projectId || g.projectId === projectId,
+  );
   const problems = dependencyAlerts.problems.filter((p) => !projectId || p.projectId === projectId);
   const entries = inboxEntries(
     merges,
-    { alerts, problems },
+    { alerts, groups: alertGroups, problems },
     active,
     stale,
     projects.data ?? [],
@@ -100,7 +110,7 @@ export function InboxPage() {
       reviews.shown.length +
       toBreakDown.shown.length +
       merges.length +
-      alerts.length +
+      alertGroups.length +
       problems.length ===
     0;
   const found = entries.findIndex((e) => e.id === picked?.id);
@@ -116,7 +126,8 @@ export function InboxPage() {
           plans.shown.length +
           breakdowns.shown.length +
           interviews.shown.length +
-          reviews.shown.length}
+          reviews.shown.length +
+          alertGroups.length}
       </span>
     </h2>
   );
@@ -198,7 +209,11 @@ const MERGE_GROUP = "Waiting for your merge";
 /** The list's rows in order: merges, the active tickets (by project under All projects), Stale. */
 function inboxEntries(
   merges: WaitingMerge[],
-  security: { alerts: DependencyAlert[]; problems: DependencyAlertProblem[] },
+  security: {
+    alerts: DependencyAlert[];
+    groups: DependencyAlertGroup[];
+    problems: DependencyAlertProblem[];
+  },
   active: InboxCard[],
   stale: InboxCard[],
   projects: Project[],
@@ -224,11 +239,17 @@ function inboxEntries(
     : active.map((c) => ticket(c, null));
   return [
     ...merges.map((m): Entry => ({ kind: "merge", id: m.prUrl, group: MERGE_GROUP, merge: m })),
-    ...security.alerts.map((a): Entry => ({
+    ...security.groups.map((g): Entry => ({
       kind: "alert",
-      id: a.url,
+      id: `alerts:${g.id}`,
       group: ALERT_GROUP,
-      alert: a,
+      alerts: g,
+      list: g.numbers.flatMap(
+        (n) =>
+          security.alerts.find(
+            (a) => a.projectId === g.projectId && a.repo === g.repo && a.number === n,
+          ) ?? [],
+      ),
     })),
     ...security.problems.map((p): Entry => ({
       kind: "alert-problem",
@@ -255,7 +276,10 @@ function groupsOf(entries: Entry[]) {
 /** What a row says under its title: the one question, or how many and what kind. */
 function summary(entry: Entry): string {
   if (entry.kind === "merge") return `PR #${entry.merge.prNumber} · ${mergeWhy(entry.merge)}`;
-  if (entry.kind === "alert") return `${entry.alert.repo} · ${entry.alert.nextStep}`;
+  if (entry.kind === "alert") {
+    const g = entry.alerts;
+    return `${g.repo} · ${g.fixVersion ? `Bump to ${g.fixVersion}` : "No fix yet"}`;
+  }
   if (entry.kind === "alert-problem") return entry.problem.nextStep;
   const { questions } = entry.card;
   if (questions.length === 0) {
@@ -277,14 +301,17 @@ function summary(entry: Entry): string {
 
 function entryKey(entry: Entry): string {
   if (entry.kind === "merge") return entry.merge.ticketKey;
-  if (entry.kind === "alert") return severityLabel(entry.alert);
+  if (entry.kind === "alert") return groupLabel(entry.alerts);
   if (entry.kind === "alert-problem") return "Not checked";
   return entry.card.ticket?.key ?? "";
 }
 
 function entryTitle(entry: Entry): string {
   if (entry.kind === "merge") return entry.merge.ticketTitle;
-  if (entry.kind === "alert") return `${entry.alert.packageName}: ${entry.alert.summary}`;
+  if (entry.kind === "alert") {
+    const g = entry.alerts;
+    return g.count === 1 ? `${g.packageName}: ${entry.list[0]?.summary ?? ""}` : g.packageName;
+  }
   if (entry.kind === "alert-problem") return entry.problem.headline;
   return entry.card.ticket?.title ?? "Ticket";
 }
@@ -321,7 +348,7 @@ function Row({ entry, picked, onPick }: { entry: Entry; picked: boolean; onPick:
 
 function Detail({ entry, only }: { entry: Entry; only?: boolean }) {
   if (entry.kind === "merge") return <MergeDetail merge={entry.merge} />;
-  if (entry.kind === "alert") return <AlertDetail alert={entry.alert} />;
+  if (entry.kind === "alert") return <AlertGroupDetail group={entry.alerts} alerts={entry.list} />;
   if (entry.kind === "alert-problem") return <AlertProblemDetail problem={entry.problem} />;
   return <InboxTicketCard card={entry.card} projectName={entry.projectName} only={only} />;
 }
