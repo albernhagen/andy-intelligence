@@ -1,7 +1,4 @@
 /* global Response, console, URL */
-import { mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { cleanProblems, main, report } from "./repeated-problems.mjs";
 
@@ -24,8 +21,9 @@ describe("report", () => {
       },
       BASE,
     );
-    expect(r.notices).toHaveLength(1);
+    expect(r.notices).toHaveLength(2);
     expect(r.notices[0]).toContain("https://cp.example/p/ai/inbox");
+    expect(r.notices[1]).toContain("2 repeated problem(s) in this project: missing-test, x.");
     expect(r.summary).toContain("| `missing-test` | 3 PR reviews | yes |");
     expect(r.summary).toContain("| `x` | 3 agent tasks |  |");
     expect(r.summary).toContain("Swept just now.");
@@ -57,20 +55,21 @@ describe("main", () => {
     ACTIONS_ID_TOKEN_REQUEST_TOKEN: "request-token",
   };
 
-  it("GivenAnAnswer_WhenRun_ThenItPostsWithTheOidcTokenAndWritesTheSummary", async () => {
-    const summaryFile = join(mkdtempSync(join(tmpdir(), "rp-")), "summary.md");
+  it("GivenAnAnswer_WhenRun_ThenItPostsWithTheOidcTokenAndLogsTheSummary", async () => {
     const fetchImpl = vi.fn(async (url) =>
       new URL(String(url)).host === "oidc.example"
         ? new Response(JSON.stringify({ value: "jwt" }))
         : new Response(JSON.stringify({ projectId: "ai", swept: true, problems: [p()] })),
     );
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
-    await main({ ...env, GITHUB_STEP_SUMMARY: summaryFile }, fetchImpl);
+    await main(env, fetchImpl);
     const [url, init] = fetchImpl.mock.calls[1];
     expect(url).toBe("https://cp.example/review/repeated-problems");
     expect(init.headers.authorization).toBe("Bearer jwt");
-    expect(readFileSync(summaryFile, "utf8")).toContain("`missing-test`");
-    expect(log.mock.calls.flat().join(" ")).not.toContain("jwt");
+    const out = log.mock.calls.flat().join(" ");
+    expect(out).toContain("::notice title=Repeated problem::");
+    expect(out).toContain("`missing-test`");
+    expect(out).not.toContain("jwt");
     log.mockRestore();
   });
 

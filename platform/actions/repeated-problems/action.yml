@@ -2,7 +2,7 @@ name: Repeated problems
 description: >-
   The informational "Repeated problems" PR check (AI-519): sweeps the project for repeated
   problems on the control plane with the job's Actions OIDC token and lists its pending proposals
-  in the job summary (scripts/repeated-problems.mjs). Never fails. The caller's job needs
+  as check annotations (scripts/repeated-problems.mjs). Never fails. The caller's job needs
   `id-token: write` and must not run PR code (check out the base).
 
 inputs:

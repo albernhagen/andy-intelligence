@@ -2,12 +2,11 @@
 /* global fetch, AbortSignal, console */
 // The "Repeated problems" PR check (AI-519): asks the control plane to sweep this PR's project
 // for repeated problems (`POST /review/repeated-problems`, Actions OIDC token, ADR-0019 pattern)
-// and writes its pending proposals to the job summary, with a notice when this PR is one of the
-// evidence PRs. Informational: every outcome, an outage included, exits 0.
+// and shows its pending proposals as check annotations and in the log, with a notice when this PR
+// is one of the evidence PRs. Informational: every outcome, an outage included, exits 0.
 //
 // Env: CONTROL_PLANE_URL (empty: skip), ACTIONS_ID_TOKEN_REQUEST_URL and
-// ACTIONS_ID_TOKEN_REQUEST_TOKEN (from `id-token: write`), GITHUB_STEP_SUMMARY.
-import { appendFileSync } from "node:fs";
+// ACTIONS_ID_TOKEN_REQUEST_TOKEN (from `id-token: write`).
 import { fileURLToPath } from "node:url";
 
 const TIMEOUT_MS = 20_000;
@@ -41,6 +40,11 @@ export function report(answer, base) {
       (p) =>
         `::notice title=Repeated problem::This PR is one of ${p.count} with \`${p.kind}\` review findings; a rule for it waits in the Inbox: ${inbox}`,
     );
+  if (problems.length > 0) {
+    notices.push(
+      `::notice title=Repeated problems::${problems.length} repeated problem(s) in this project: ${problems.map((p) => p.kind).join(", ")}. Check this PR for them; proposed rules wait in the Inbox: ${inbox}`,
+    );
+  }
   const lines = ["## Repeated problems", ""];
   if (problems.length === 0) {
     lines.push("No repeated problems waiting for a decision in this project.");
@@ -89,9 +93,9 @@ async function main(env = process.env, fetchImpl = fetch) {
     });
     if (!res.ok) return warn(`control plane answered HTTP ${res.status}`);
     const { summary, notices } = report(await res.json(), base);
+    // Annotations and the log only: the answer is network data, so it never reaches a file.
     for (const n of notices) console.log(n);
     console.log(summary);
-    if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, summary);
   } catch (err) {
     warn(`could not reach the control plane: ${err instanceof Error ? err.name : "error"}`);
   }
