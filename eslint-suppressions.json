@@ -662,7 +662,7 @@
   },
   "apps/web/src/lib/brief-draft.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
+      "count": 1
     }
   },
   "apps/web/src/lib/idea-groups.ts": {
@@ -721,7 +721,7 @@
   },
   "apps/web/src/new-design-screens.test.tsx": {
     "@typescript-eslint/no-unnecessary-condition": {
-      "count": 3
+      "count": 2
     }
   },
   "apps/web/src/pages/BoardPage.tsx": {
@@ -924,9 +924,6 @@
     }
   },
   "apps/web/src/runners.test.tsx": {
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    },
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     }

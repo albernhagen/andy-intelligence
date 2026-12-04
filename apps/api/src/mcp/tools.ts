@@ -7,6 +7,7 @@ import {
   type EmailNotifications,
   type ProjectService,
   type QuotaClearer,
+  type ArchitectureSeedService,
   type BriefService,
   type IdeateService,
   type ProjectPlanService,
@@ -42,6 +43,7 @@ import type {
 import type { SetupChecklistReader } from "../setup";
 import type { BaselineDriftService } from "../github/baseline-drift";
 import type { BriefChatService } from "../brief-chat-service";
+import type { BriefQuestions } from "../brief-questions";
 import type { PlanChatService } from "../plan-chat-service";
 import type { PlanQuestions } from "../plan-questions";
 import type { IdeateChatService } from "../ideate-chat-service";
@@ -87,6 +89,10 @@ export interface ToolDeps {
   brief?: BriefService;
   /** The brief chat (AI-421); the app always passes it, unit tests may not. */
   briefChat?: BriefChatService;
+  /** The architecture foundation PR (AI-494); the app always passes it, unit tests may not. */
+  architecture?: ArchitectureSeedService;
+  /** A brief draft's questions and redraft (AI-502); the app always passes it, unit tests may not. */
+  briefQuestions?: BriefQuestions;
   /** Ideation (AI-114); the app always passes it, unit tests may not. */
   ideate?: IdeateService;
   /** Project plans (AI-108); the app always passes it, unit tests may not. */

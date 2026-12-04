@@ -1,5 +1,4 @@
 import {
-  DRAFT_QUESTION_LIMITS,
   DraftAnswerRequest,
   ProjectPlanDecision,
   ProjectPlanProposal,
@@ -15,6 +14,13 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { plainAnswer } from "./brief";
+import {
+  carryLateDraftAnswers,
+  draftPriorAnswers,
+  draftRedraftDue,
+  draftRedraftable,
+  type DraftPriorAnswers,
+} from "./draft-questions";
 import { DomainError } from "./errors";
 import type { MilestoneService } from "./milestone-service";
 import { requireCan, requireOwnAgentTask } from "./permissions";
@@ -64,6 +70,8 @@ export class ProjectPlanService {
       MilestoneService,
       "list" | "create" | "setEpicMilestone"
     > | null = null,
+    /** AI-494: told once a plan is approved (the architecture PR); must not throw or wait. */
+    private readonly onApproved: (projectId: string, actor: EventActor) => void = () => {},
   ) {}
 
   async get(projectId: string): Promise<ProjectPlan | null> {
@@ -385,6 +393,7 @@ export class ProjectPlanService {
     const done: ProjectPlan = { ...current, status: "approved" };
     await this.tracker.updateProject(projectId, { projectPlan: done });
     log("project plan approved", { projectId, epics: done.epicIds.length });
+    this.onApproved(projectId, actor);
     return { plan: done, epics };
   }
 
@@ -404,31 +413,6 @@ export class ProjectPlanService {
   }
 }
 
-/**
- * After Andy answers question `index` (AI-481's rule, ADR-0191): a redraft is due when no required
- * question is open and either this one was required or none is open at all. So optional answers
- * given first ride along with the last required one, and an all-optional draft waits for all.
- */
-export function draftRedraftDue(
-  questions: readonly { required: boolean }[],
-  answers: readonly Pick<DraftAnswer, "question">[],
-  index: number,
-): boolean {
-  const answered = new Set(answers.map((a) => a.question));
-  const open = questions.map((_, i) => i).filter((i) => !answered.has(i));
-  if (open.some((i) => questions[i]?.required)) return false;
-  return Boolean(questions[index]?.required) || open.length === 0;
-}
-
-/** A waiting draft may be redrafted once it has an answer and no required question is open. */
-export function draftRedraftable(
-  questions: readonly { required: boolean }[],
-  answers: readonly Pick<DraftAnswer, "question">[],
-): boolean {
-  const answered = new Set(answers.map((a) => a.question));
-  return answers.length > 0 && !questions.some((q, i) => q.required && !answered.has(i));
-}
-
 export const planRedraftable = (plan: ProjectPlan): boolean =>
   plan.status === "proposed" && draftRedraftable(plan.proposal.questions, plan.answers);
 
@@ -436,57 +420,25 @@ export const planRedraftable = (plan: ProjectPlan): boolean =>
  * For the next draft's prompt: the plan's answered questions (settled: fold them in) and the ones
  * Andy left (the recommendation stands: don't ask again). Null when it asked nothing.
  */
-export function planPriorAnswers(plan: ProjectPlan | null): {
-  answers: { question: string; answer: string }[];
-  unanswered: { question: string; used: string }[];
-} | null {
+export function planPriorAnswers(plan: ProjectPlan | null): DraftPriorAnswers | null {
   if (!plan || (plan.status !== "proposed" && plan.status !== "rejected")) return null;
-  const questions = plan.proposal.questions;
-  if (questions.length === 0) return null;
-  const byIndex = new Map(plan.answers.map((a) => [a.question, a.answer]));
-  return {
-    answers: questions.flatMap((q, i) => {
-      const answer = byIndex.get(i);
-      return answer !== undefined ? [{ question: q.question, answer }] : [];
-    }),
-    unanswered: questions.flatMap((q, i) =>
-      byIndex.has(i) ? [] : [{ question: q.question, used: q.recommendation.answer }],
-    ),
-  };
+  return draftPriorAnswers(plan.proposal.questions, plan.answers);
 }
 
-/**
- * A redraft replaces the waiting plan, and its answers with it: the redraft's prompt carried them.
- * Answers given after the redraft started (`since`) missed that prompt, so their questions move
- * into the new plan, answered, after its own (while there is room): they show, and the next
- * redraft uses them.
- */
+/** `carryLateDraftAnswers` for a plan: only a waiting plan's answers are carried. */
 function carryLateAnswers(
   proposal: ProjectPlanProposal,
   previous: ProjectPlan | null,
   since: string | undefined,
 ): { proposal: ProjectPlanProposal; answers: DraftAnswer[] } {
-  if (since === undefined || previous?.status !== "proposed") return { proposal, answers: [] };
-  const start = Date.parse(since);
-  const late = previous.answers.filter(
-    (a) => Date.parse(a.answeredAt) > start && previous.proposal.questions[a.question],
+  const carried = carryLateDraftAnswers(
+    proposal.questions,
+    previous?.status === "proposed"
+      ? { questions: previous.proposal.questions, answers: previous.answers }
+      : null,
+    since,
   );
-  const room = Math.max(0, DRAFT_QUESTION_LIMITS.questions - proposal.questions.length);
-  const carried = late.slice(0, room);
-  if (carried.length === 0) return { proposal, answers: [] };
-  return {
-    proposal: {
-      ...proposal,
-      questions: [
-        ...proposal.questions,
-        ...carried.flatMap((a) => {
-          const q = previous.proposal.questions[a.question];
-          return q ? [q] : [];
-        }),
-      ],
-    },
-    answers: carried.map((a, i) => ({ ...a, question: proposal.questions.length + i })),
-  };
+  return { proposal: { ...proposal, questions: carried.questions }, answers: carried.answers };
 }
 
 /** Why a chat turn can't change the plan now (it is being approved, or approved), or null. */

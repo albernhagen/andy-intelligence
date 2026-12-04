@@ -132,13 +132,73 @@
     "questions": {
       "type": "array",
       "maxItems": 10,
+      "description": "Open decisions for Andy (0-10): what only he can decide, where a wrong guess changes the goals, users, scope, stack, cloud, trust or spend. The draft already uses each recommendation. Empty when the notes settle everything. Format: draft-brief.md.",
       "items": {
-        "type": "string",
-        "minLength": 1,
-        "maxLength": 500,
-        "pattern": "^[^\\r\\n]*$"
-      },
-      "description": "What only Andy can decide; one sentence on one line each, ending in ?"
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "One plain sentence ending in a question mark."
+          },
+          "required": {
+            "type": "boolean",
+            "description": "true: the brief cannot be right without the answer from Andy, and the redraft waits for it. false: nice to know; the recommendation stands unless he answers."
+          },
+          "context": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 800,
+            "description": "Two to four sentences: what the decision is about, what the notes say today, which brief answers it changes."
+          },
+          "options": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 5,
+            "description": "Choices (2-5), each with what choosing it does or costs.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "description": "The option as Andy would answer it."
+                },
+                "consequence": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300,
+                  "description": "What choosing it does or costs."
+                }
+              },
+              "required": ["label", "consequence"]
+            }
+          },
+          "recommendation": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "The option the draft uses: exactly the label of one option, with a one-line reason.",
+            "properties": {
+              "answer": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              }
+            },
+            "required": ["answer", "reason"]
+          }
+        },
+        "required": ["question", "required", "context", "options", "recommendation"]
+      }
     }
   }
 }

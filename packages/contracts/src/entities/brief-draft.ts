@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Timestamp } from "./common";
+import { DRAFT_QUESTION_LIMITS, DraftAnswer, DraftQuestion } from "./question-format";
 
 /**
  * Brief drafting (AI-412, ADR-0167): Andy's raw notes (ideas, links, pasted docs) in; a
@@ -67,12 +68,11 @@ export const BriefDraftOutput = z.strictObject({
   /** Markdown: everything the notes and sources said that the brief's caps leave out. */
   research: text(L.research),
   sources: z.array(BriefDraftSource).max(L.sources),
-  /** What the agent needs Andy to decide; shown beside the draft. */
-  // One line each (AI-419): the redraft quotes each as one `Q:` line, which the control plane
-  // drops before reading hosts, so a question can't pose as one of Andy's answers.
-  questions: z
-    .array(text(L.question).regex(/^[^\r\n]*$/, "one line, no line breaks"))
-    .max(L.questions),
+  /**
+   * What the agent needs Andy to decide (AI-502, ADR-0198): open decisions in the draft question
+   * format, each required or optional; the draft already uses each recommendation.
+   */
+  questions: z.array(DraftQuestion).max(L.questions),
 });
 export type BriefDraftOutput = z.infer<typeof BriefDraftOutput>;
 
@@ -83,11 +83,29 @@ export const BriefDraftTaskRequest = z.strictObject({
 });
 export type BriefDraftTaskRequest = z.infer<typeof BriefDraftTaskRequest>;
 
+/**
+ * A stored draft's output. Drafts stored before AI-502 hold one-line string questions, which
+ * Andy can't answer as decisions: they read back as no questions (the draft's answers and
+ * research stand; a redraft asks again in the new format).
+ */
+const StoredBriefDraftOutput = BriefDraftOutput.extend({
+  questions: z.preprocess(
+    (v) => (Array.isArray(v) ? v.filter((q) => typeof q !== "string") : v),
+    BriefDraftOutput.shape.questions,
+  ),
+});
+
 /** The latest draft, stored on the project until a brief PR is opened with it. */
 export const BriefDraft = z.object({
-  output: BriefDraftOutput,
+  output: StoredBriefDraftOutput,
   runId: z.string().min(1),
+  /** Also the stamp an answer names (`DraftAnswerRequest.draftedAt`): a redraft changes it. */
   draftedAt: Timestamp,
+  /**
+   * AI-502: Andy's answers to `output.questions`, by index, one per question at most. Answering
+   * the last required one redrafts the brief with them. The default keeps older drafts.
+   */
+  answers: z.array(DraftAnswer).max(DRAFT_QUESTION_LIMITS.questions).default([]),
 });
 export type BriefDraft = z.infer<typeof BriefDraft>;
 

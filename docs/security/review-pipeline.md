@@ -23,9 +23,9 @@ The weekly review (`system-security-review.yml`) must prove what it read. `scrip
 - **No new credential or permission.** Same jobs and tokens; caps (ADR-0028): 400 turns, 60 minutes, on the subscription token.
 - **Residual.** A Read proves a file was opened, not understood; the floors stop a skim, not a careless reading.
 
-## UI screenshots check: base and PR renders (AI-464, ADR-0176)
+## UI screenshots check: main's cached renders and the PR (AI-464, ADR-0176, AI-509)
 
-- **What runs.** The `ui-screenshots` job (`contents: read`, no secret) renders the PR's base commit, then the PR, and uploads the screens that differ as the `screenshot-changes` artifact. The base is the PR's target commit: it gets the same read-only job as the PR's code.
+- **What runs.** Four shard jobs and a result job, all `contents: read`, no secret. A push to `main` renders every screen and its `save` job caches them as `ui-screens-<sha>` (main's own code, main's cache scope). A PR's shards restore that cache for the PR's base commit (read only: a PR's run can write only its own PR scope, which `main` never reads), run the PR, and upload the screens that differ; the result job merges them into the `screenshot-changes` artifact. The PR never checks out or builds its base. Residual: [R-AI-509](risks/R-AI-509.md).
 - **Not a gate on looks.** A visual diff never fails the check, so it can't be used to block a PR, and an unintended visual change can merge if the reviewer misses its row. Assertions about behaviour still fail it.
 - **Residual.** The check runs the PR's own copy of its scripts, so a PR could weaken it or upload any PNG as its own "screens"; `platform/actions/**` is kept for Andy (ADR-0120) and the review agents read such a change.
 

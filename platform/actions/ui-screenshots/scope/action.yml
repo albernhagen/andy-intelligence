@@ -1,0 +1,48 @@
+name: Baseline — UI screenshots scope
+description: >-
+  Whether a change can alter the web app, for the UI check's first job (AI-406, AI-509). Outputs
+  `run` (true or false). scripts/review-scope.mjs --gate reports false for a docs-only change or
+  one where no changed file can affect what the web app renders; if the change can't be read, a
+  path is unknown, or the gate itself changed, it is true. An empty `base-ref` (a push to main) is
+  always true. Run after actions/checkout (fetch-depth 2 on a PR) and actions/setup-node.
+
+inputs:
+  base-ref:
+    description: Ref to diff HEAD against (HEAD^1 on a PR merge commit). Empty runs always.
+    default: ""
+
+outputs:
+  run:
+    description: "true: run the suite; false: nothing the web app renders changed."
+    value: ${{ steps.scope.outputs.run }}
+
+runs:
+  using: composite
+  steps:
+    - name: Can this change alter the web app?
+      id: scope
+      shell: bash
+      env:
+        BASE_REF: ${{ inputs.base-ref }}
+      run: |
+        if [ -z "$BASE_REF" ]; then
+          echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
+        fi
+        # A PR that edits the gate, the image check, the shard split, this action or its workflow
+        # runs the suite without asking the gate, so a broken gate can't skip its own change.
+        # (An unreadable diff falls through to the gate, which runs on any failure.)
+        changed=$(git diff --name-only --no-renames "$BASE_REF" HEAD 2>/dev/null || true)
+        if grep -qE '^(scripts/review-scope\.mjs|scripts/playwright-image\.mjs|scripts/e2e-shard\.mjs|scripts/screenshot-(diff|table)\.mjs|\.github/workflows/ui-screenshots\.yml|platform/actions/ui-screenshots/)' <<< "$changed"; then
+          echo "The screenshot gate itself changed: running."
+          echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
+        fi
+        # git's own error, if any, is printed above this line; a fallback says so.
+        out=$(node "$GITHUB_ACTION_PATH/../../../../scripts/review-scope.mjs" --gate "$BASE_REF") || { echo "gate failed: running"; out=run=true; }
+        run=$(printf '%s\n' "$out" | sed -n 's/^run=//p')
+        reason=$(printf '%s\n' "$out" | sed -n 's/^reason=//p')
+        [ "$run" = false ] || run=true
+        echo "Screenshot gate against $BASE_REF: run=$run${reason:+ ($reason)}, $(grep -c . <<< "$changed" || true) files changed"
+        echo "run=$run" >> "$GITHUB_OUTPUT"
+        if [ "$run" = false ]; then
+          echo "UI screenshots: skipped, ${reason:-no reason given}." | tee -a "$GITHUB_STEP_SUMMARY"
+        fi

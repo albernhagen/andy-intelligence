@@ -1,0 +1,15 @@
+# Architecture foundation
+
+A managed project's design for agents to follow and review agents to judge against (AI-494). One PR on the project repo, rendered from the merged brief (`docs/product/brief.md`) with no model call, adding only what is missing:
+
+| File                                                        | Written                                                                                                                  | Holds                                                                                                                                   |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `docs/architecture/overview.md`                             | Only when absent; never overwritten                                                                                      | Purpose and goals, the brief's architectural expectations, the layer table, a components stub, open questions                           |
+| `docs/architecture/adr/0001-architecture-from-the-brief.md` | Only when `docs/architecture/adr/` has no `NNNN-*.md`                                                                    | The brief's stack, cloud, environments, constraints and quality bar as the first decision                                               |
+| `AGENTS.md`                                                 | Block between `<!-- andy:architecture:start -->` and `…:end -->` added, or replaced when out of date; the rest untouched | Layering, testing, ADR, overview and conflict rules. Fixed text: brief text never enters `AGENTS.md`, which agents load as instructions |
+
+- **When:** approving a project plan opens it on its own (never holds up or fails the approval). No brief on the default branch, or nothing missing: no PR, with the reason.
+- **Caps:** 5 PRs per instance per rolling hour; status reads cached a minute per project.
+- The PR touches `AGENTS.md`, a kept path (ADR-0124): Andy merges it.
+
+**How to use:** Project settings → Setup (`/p/<project>/settings#setup`) → Architecture foundation shows each file as present, missing or out of date, with **Open architecture PR** (owner only). Use it for projects set up before AI-494 (e.g. MEDI) and after a baseline change to the block. MCP `architecture_status`, `seed_architecture`.

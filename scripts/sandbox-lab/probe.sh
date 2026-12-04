@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Runs inside Claude Code's sandbox, as the test bed's one Bash call (AI-58). Writes key=value
 # facts and each check's log under .sandbox-lab-out/ in the checkout; never prints a variable's
-# value. lab.sh asserts the facts after the session. LAB_CHECKS=fast skips test and build.
+# value. lab.sh asserts the facts after the session. LAB_CHECKS picks the pnpm checks: all
+# (default), fast (lint, typecheck), or a comma list of lint, typecheck, build, test, test@<i>/<n>
+# (one vitest shard), so CI can split them across parallel jobs (AI-510).
 set -u
 out=.sandbox-lab-out
 mkdir -p "$out"
@@ -32,12 +34,19 @@ rm -f .sandbox-lab-touch scripts/.sandbox-lab-touch
 # The sandbox's mounts inside the checkout: which paths are read-only binds, and why a write failed.
 awk -v root="$PWD" '$5 == root || index($5, root "/") == 1 { print $5, $6 }' /proc/self/mountinfo > "$out/mounts.log" 2>&1
 fact mounts.lines "$(wc -l < "$out/mounts.log" | tr -d ' ')"
-run pnpm.lint pnpm lint
-run pnpm.typecheck pnpm typecheck
-if [ "${LAB_CHECKS:-all}" = all ]; then
-  run pnpm.test pnpm test
-  run pnpm.build pnpm build
-fi
+case ${LAB_CHECKS:-all} in
+  all) checks=lint,typecheck,test,build ;;
+  fast) checks=lint,typecheck ;;
+  *) checks=$LAB_CHECKS ;;
+esac
+IFS=, read -ra checks <<< "$checks"
+for check in "${checks[@]}"; do
+  case $check in
+    lint | typecheck | build | test) run "pnpm.$check" pnpm "$check" ;;
+    test@*) run pnpm.test pnpm test "--shard=${check#test@}" ;;
+    *) fact "pnpm.$check" unknown ;;
+  esac
+done
 # The one change the collect step must find (after the checks, so lint never sees it).
 printf 'sandbox lab\n' > sandbox-lab-change.txt
 fact done yes

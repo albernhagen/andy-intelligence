@@ -5,7 +5,6 @@ import { Field } from "@/components/ui/field";
 import { AutoTextarea, Textarea } from "@/components/ui/input";
 import { Linkify } from "@/components/Linkify";
 import { QueryError } from "@/components/Status";
-import { composeFeedback } from "@/lib/brief-draft";
 import { fetchLabel } from "@/lib/brief-chat";
 import { useClearBriefChat, useSendBriefChat, type BriefChatStreaming } from "@/lib/setup-queries";
 import { DraftReview } from "./BriefNotes";
@@ -14,9 +13,9 @@ import { MainButton, StepCard } from "./StepCard";
 /**
  * The brief step's first page when chat with Claude is on (AI-421, ADR-0172): Andy sends his
  * notes, Claude's reply streams in seconds and its draft fills in place, with its questions; he
- * answers them (and adds anything else) and sends the next round without leaving the page. "Use
- * this draft" fills the form as the agent's draft does. Nothing reaches the repo until he
- * proposes the brief. A failed or refused turn says why and offers the agent draft.
+ * answers them in place (the last required answer redrafts, AI-502) and sends anything else as
+ * the next round without leaving the page. "Use this draft" fills the form as the agent's draft
+ * does. Nothing reaches the repo until he proposes the brief. A failed or refused turn says why and offers the agent draft.
  */
 export function BriefChatPage({
   projectId,
@@ -28,6 +27,7 @@ export function BriefChatPage({
   onSkip,
   onDone,
   onAgent,
+  onRedraftRun,
 }: {
   projectId: string;
   notes: string;
@@ -39,24 +39,20 @@ export function BriefChatPage({
   onDone: () => void;
   /** Switches the page to the draft-brief agent (the fallback). */
   onAgent: () => void;
+  /** An answer's redraft fell back to a draft-brief task: the step follows it. */
+  onRedraftRun: (runId: string) => void;
 }) {
   const chat = useSendBriefChat(projectId);
   const clear = useClearBriefChat(projectId);
-  const [answers, setAnswers] = useState<Record<string, string>>({});
   const [more, setMore] = useState("");
   const started = messages.length > 0;
   const questions = draft?.output.questions ?? [];
-  const next = started
-    ? composeFeedback(more, questions, answers, BRIEF_CHAT_LIMITS.message)
-    : notes.trim();
+  const next = started ? more.trim() : notes.trim();
   const canSend = next.trim() !== "" && !chat.sending;
   const sendIt = async () => {
     if (!canSend) return;
     const result = await chat.send(next);
-    if (result?.kind === "done") {
-      setAnswers({});
-      setMore("");
-    }
+    if (result?.kind === "done") setMore("");
   };
   const useIt = draft && !chat.sending ? () => onUse(draft.output.answers) : undefined;
   // The main button sends while there's something to send, else uses the draft.
@@ -142,11 +138,7 @@ export function BriefChatPage({
       )}
       {chat.error ? <QueryError error={chat.error} /> : null}
       {draft && started && (
-        <DraftReview
-          draft={draft}
-          answers={answers}
-          onAnswer={(q, a) => setAnswers((all) => ({ ...all, [q]: a }))}
-        />
+        <DraftReview draft={draft} projectId={projectId} onRedraftRun={onRedraftRun} />
       )}
       {started && (
         <div className="flex flex-col gap-2">

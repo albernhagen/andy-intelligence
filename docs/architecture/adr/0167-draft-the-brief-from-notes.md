@@ -1,6 +1,6 @@
 ---
 title: Draft the brief from Andy's notes with a read-only agent that may fetch only the hosts his notes link
-status: accepted, amended by 0170
+status: accepted, amended by 0170, 0198
 date: 2026-11-30
 ---
 

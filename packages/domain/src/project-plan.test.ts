@@ -7,14 +7,8 @@ import {
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MilestoneService } from "./milestone-service";
-import {
-  ProjectPlanService,
-  draftRedraftDue,
-  draftRedraftable,
-  epicBody,
-  planChatRefusal,
-  planPriorAnswers,
-} from "./project-plan";
+import { draftRedraftDue, draftRedraftable } from "./draft-questions";
+import { ProjectPlanService, epicBody, planChatRefusal, planPriorAnswers } from "./project-plan";
 import { TicketService } from "./tickets";
 
 const OWNER = "user:uid-1" as const;
@@ -371,6 +365,20 @@ describe("ProjectPlanService", () => {
     expect(plan.epicIds).toEqual(epics.map((e) => e.id));
     expect(listed[1]!.body).toBe(epicBody(proposal.milestones[1]!));
     expect(await plans.waiting()).toEqual([]);
+  });
+
+  it("GivenAProposal_WhenApprovedOrRejected_ThenOnlyApprovalTellsTheArchitectureHook", async () => {
+    const tracker = new InMemoryWorkTracker();
+    const project = await tracker.createProject({ name: "Trail log", key: "TRL" });
+    const tickets = new TicketService(tracker, null, null, () => T0);
+    const onApproved = vi.fn();
+    const plans = new ProjectPlanService(tracker, tickets, () => T0, undefined, null, onApproved);
+    await plans.propose(project.id, proposal, OWNER);
+    await plans.decide(project.id, { decision: "rejected", reason: "No." }, OWNER);
+    expect(onApproved).not.toHaveBeenCalled();
+    await plans.propose(project.id, proposal, OWNER);
+    await plans.decide(project.id, { decision: "approved" }, OWNER);
+    expect(onApproved).toHaveBeenCalledExactlyOnceWith(project.id, OWNER);
   });
 
   it("GivenAProposal_WhenAndyRejectsWithAReason_ThenNoTicketsAndTheReasonIsKept", async () => {

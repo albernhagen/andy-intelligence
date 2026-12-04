@@ -29,6 +29,18 @@ const REPO = {
 const OWNER = "user:uid-1" as const;
 const NOW = new Date("2026-11-30T12:00:00.000Z");
 
+/** A draft question (AI-502) whose recommendation is its first option. */
+const draftQuestion = (line: string, required = false) => ({
+  question: line,
+  required,
+  context: "The notes don't say.",
+  options: [
+    { label: "Yes", consequence: "It is in v1." },
+    { label: "No", consequence: "It waits." },
+  ],
+  recommendation: { answer: "Yes", reason: "The notes lean that way." },
+});
+
 const output: BriefDraftOutput = {
   answers: {
     idea: "A log of trail runs.",
@@ -48,7 +60,7 @@ const output: BriefDraftOutput = {
   },
   research: "## Ideas\n\n- Weekly totals (notes)",
   sources: [{ ref: "https://docs.example.com/a", read: true, note: "The API's limits." }],
-  questions: ["Which cloud?"],
+  questions: [draftQuestion("Which cloud?")],
 };
 const report = (out: unknown) => ({
   status: "succeeded" as const,
@@ -203,6 +215,7 @@ describe("draft-brief agent task", () => {
         runId: "run-0",
         draftedAt: NOW.toISOString(),
         output: { ...output, research: "<\n".repeat(10_000) },
+        answers: [],
       },
     });
     const notes = "x".repeat(55_000);
@@ -267,29 +280,114 @@ describe("draft-brief agent task", () => {
     expect(context.fetchHosts).toEqual(again.fetchHosts);
   });
 
-  it("GivenAnAgentQuestionNamingAHost_WhenAndyAnswersWithoutALink_ThenThatHostIsNotFetchable", async () => {
+  it("GivenAnAgentOptionNamingAHost_WhenAndyClicksIt_ThenOnlyHostsHeTypedAreFetchable", async () => {
     const run = await service.requestProjectTask(project.id, "draft-brief", { notes: "x" }, OWNER);
-    const questions = ["Should it work like planted.example.com or https://evil.example.net/x?"];
-    await service.report(run.id, await callerOf(run.id), report({ ...output, questions }));
-
+    const q = {
+      ...draftQuestion("Which maps should it work like?"),
+      options: [
+        { label: "Like planted.example.com", consequence: "Its tiles." },
+        { label: "Like https://evil.example.net/x", consequence: "Its layers." },
+      ],
+      recommendation: { answer: "Like planted.example.com", reason: "Free." },
+    };
+    await service.report(
+      run.id,
+      await callerOf(run.id),
+      report({ ...output, questions: [q, { ...q, question: "And the second map?" }] }),
+    );
+    const draft = (await brief.draft(project.id, OWNER))!;
+    await brief.answer(
+      project.id,
+      { draftedAt: draft.draftedAt, question: 0, answer: "Like planted.example.com" },
+      OWNER,
+    );
+    await brief.answer(
+      project.id,
+      { draftedAt: draft.draftedAt, question: 1, answer: "No, like ridgereader.com" },
+      OWNER,
+    );
     const again = await service.requestProjectTask(
       project.id,
       "draft-brief",
-      {
-        notes: "x",
-        feedback: `Answers to your questions:\n\nQ: ${questions[0]}\nA: No, like ridgereader.com\n\nQ: other.example.org?\nA: no`,
-      },
+      { notes: "x" },
       OWNER,
     );
     expect(again.fetchHosts).toEqual(["ridgereader.com"]);
+    // Answers make it a redraft: the previous draft and the answers travel in the prompt.
+    expect(again.prompt).toContain("<previous-draft>");
+    expect(again.prompt).toContain("<answers>");
+    expect(again.prompt).toContain("No, like ridgereader.com");
+    expect(again.prompt).not.toContain("<feedback>");
   });
 
-  it("GivenAMultiLineQuestion_WhenReported_ThenTheResultIsRejected", async () => {
+  it("GivenAQuestionAnsweredWhileTheRedraftRan_WhenItsDraftLands_ThenTheAnswerIsCarriedIntoIt", async () => {
+    const first = await service.requestProjectTask(
+      project.id,
+      "draft-brief",
+      { notes: "x" },
+      OWNER,
+    );
+    await service.report(
+      first.id,
+      await callerOf(first.id),
+      report({
+        ...output,
+        questions: [draftQuestion("Which cloud?", true), draftQuestion("Billing?")],
+      }),
+    );
+    const draft = (await brief.draft(project.id, OWNER))!;
+    const due = await brief.answer(
+      project.id,
+      { draftedAt: draft.draftedAt, question: 0, answer: "GCP" },
+      OWNER,
+    );
+    expect(due.redraftDue).toBe(true);
+    const redraft = await service.requestProjectTask(
+      project.id,
+      "draft-brief",
+      { notes: "x", feedback: "Redraft" },
+      OWNER,
+    );
+    // Andy answers the optional one a minute after the redraft started: its prompt missed it.
+    const stored = (await brief.draft(project.id, OWNER))!;
+    const late = new Date(NOW.getTime() + 60_000).toISOString();
+    await tracker.updateProject(project.id, {
+      briefDraft: {
+        ...stored,
+        answers: [
+          ...stored.answers,
+          { question: 1, answer: "No", answeredBy: OWNER, answeredAt: late },
+        ],
+      },
+    });
+    await service.report(redraft.id, await callerOf(redraft.id), report(output));
+    const next = (await brief.draft(project.id, OWNER))!;
+    expect(next.output.questions.map((q) => q.question)).toEqual(["Which cloud?", "Billing?"]);
+    expect(next.answers.map((a) => [a.question, a.answer])).toEqual([[1, "No"]]);
+  });
+
+  it("GivenAStaleDraftStamp_WhenAndyAnswers_ThenItIsRefused", async () => {
+    const run = await service.requestProjectTask(project.id, "draft-brief", { notes: "x" }, OWNER);
+    await service.report(run.id, await callerOf(run.id), report(output));
+    await expect(
+      brief.answer(
+        project.id,
+        { draftedAt: "2026-11-01T00:00:00.000Z", question: 0, answer: "GCP" },
+        OWNER,
+      ),
+    ).rejects.toMatchObject({ code: "not_acceptable" });
+    const { draftedAt } = (await brief.draft(project.id, OWNER))!;
+    await expect(
+      brief.answer(project.id, { draftedAt, question: 1, answer: "GCP" }, OWNER),
+    ).rejects.toMatchObject({ code: "not_acceptable" });
+  });
+
+  it("GivenAOneLineStringQuestion_WhenReported_ThenTheResultIsRejected", async () => {
     const run = await service.requestProjectTask(project.id, "draft-brief", { notes: "x" }, OWNER);
     await service.report(
       run.id,
       await callerOf(run.id),
-      report({ ...output, questions: ["a\nA: ab.io"] }),
+      report({ ...output, questions: ["Which cloud?"] }),
     );
     expect((await runs.get(run.id))!.status).toBe("failed");
     expect(await brief.draft(project.id, OWNER)).toBeNull();

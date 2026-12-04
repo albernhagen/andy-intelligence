@@ -7,6 +7,7 @@ import {
   type Run,
   type RunStep,
 } from "@andy/contracts";
+import { briefPriorAnswers } from "./brief";
 import { DomainError } from "./errors";
 import type { BriefService } from "./brief";
 import type { IdeateService } from "./ideate";
@@ -100,10 +101,14 @@ export function projectTaskPrompt(
   if (step === "draft-brief") {
     // AI-412: the hosts are the trusted part (checked, from the notes); the rest is data.
     const hosts = draft?.fetchHosts.length ? draft.fetchHosts.join(", ") : "none";
+    // AI-502: Andy's answers to the stored draft's questions make any new draft a redraft of it.
+    const stored = project.briefDraft;
+    const answered = (stored?.answers.length ?? 0) > 0;
+    const answers = briefPriorAnswers(stored);
     const build = (withResearch: boolean) => {
-      const prior = project.briefDraft?.output;
+      const prior = stored?.output;
       const previous =
-        draft?.feedback && prior
+        (draft?.feedback || answered) && prior
           ? [
               "<previous-draft>",
               escape(
@@ -112,9 +117,8 @@ export function projectTaskPrompt(
                 ),
               ),
               "</previous-draft>",
-              "<feedback>",
-              escape(draft.feedback),
-              "</feedback>",
+              ...(answers ? ["<answers>", escape(JSON.stringify(answers)), "</answers>"] : []),
+              ...(draft?.feedback ? ["<feedback>", escape(draft.feedback), "</feedback>"] : []),
             ]
           : [];
       return [
@@ -141,17 +145,19 @@ export function projectTaskPrompt(
       ? ["<rejected-plan-reason>", escape(project.projectPlan.reason), "</rejected-plan-reason>"]
       : [];
   // AI-486: a redraft carries the last plan and Andy's answers to its questions.
-  const prior = planPriorAnswers(project.projectPlan);
-  const redraft = prior
-    ? [
-        "<previous-plan>",
-        escape(JSON.stringify(project.projectPlan?.proposal)),
-        "</previous-plan>",
-        "<answers>",
-        escape(JSON.stringify(prior)),
-        "</answers>",
-      ]
-    : [];
+  const plan = project.projectPlan;
+  const prior = planPriorAnswers(plan);
+  const redraft =
+    prior && plan
+      ? [
+          "<previous-plan>",
+          escape(JSON.stringify(plan.proposal)),
+          "</previous-plan>",
+          "<answers>",
+          escape(JSON.stringify(prior)),
+          "</answers>",
+        ]
+      : [];
   const prompt = [...head, ...rejected, ...redraft].join("\n");
   // The previous plan is context only; the answers are what the redraft must use.
   return prompt.length <= RUN_PROMPT_MAX

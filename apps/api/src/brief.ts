@@ -6,12 +6,14 @@ import {
   BriefChatView,
   BriefDraft,
   BriefDraftTaskRequest,
+  DraftAnswerRequest,
   ProposedPullRequest,
   Run,
 } from "@andy/contracts";
 import type { BriefService, RunService } from "@andy/domain";
 import { actorOf, type AuthEnv } from "./auth";
 import type { BriefChatService } from "./brief-chat-service";
+import { BriefAnswerResult, BriefRedraftOutcome, type BriefQuestions } from "./brief-questions";
 import { streamChatTurn } from "./chat-sse";
 import type { RouteModule } from "./services";
 
@@ -174,6 +176,62 @@ const draftTaskRoute = createRoute({
   },
 });
 
+const answerRoute = createRoute({
+  security: [{ bearer: [] }],
+  method: "post",
+  path: "/api/projects/{projectId}/brief/draft/answers",
+  request: {
+    params: ProjectParams,
+    body: { content: { "application/json": { schema: DraftAnswerRequest } }, required: true },
+  },
+  responses: {
+    200: json(
+      BriefAnswerResult,
+      "Answered; when it settled the last open decision, the redraft it started (AI-502)",
+    ),
+    400: json(ErrorBody, "Invalid answer"),
+    403: json(ErrorBody, "Only the owner"),
+    404: json(ErrorBody, "No such project"),
+    409: json(ErrorBody, "No draft, it changed since it was read, or it has no such question"),
+  },
+});
+
+const redraftRoute = createRoute({
+  security: [{ bearer: [] }],
+  method: "post",
+  path: "/api/projects/{projectId}/brief/draft/redraft",
+  request: { params: ProjectParams },
+  responses: {
+    200: json(BriefRedraftOutcome, "Redrafted in a chat turn, a task started, or why not"),
+    403: json(ErrorBody, "Only the owner"),
+    404: json(ErrorBody, "No such project"),
+    409: json(ErrorBody, "No answer yet, or a required question is still open"),
+  },
+});
+
+/** A draft's questions (AI-502, ADR-0198); MCP `answer_brief_question`, `redraft_brief`. */
+export function registerBriefQuestionRoutes(
+  app: OpenAPIHono<AuthEnv>,
+  questions: BriefQuestions,
+): void {
+  app.openapi(answerRoute, async (c) =>
+    c.json(
+      await questions.answer(
+        c.req.valid("param").projectId,
+        c.req.valid("json"),
+        actorOf(c.get("identity")),
+      ),
+      200,
+    ),
+  );
+  app.openapi(redraftRoute, async (c) =>
+    c.json(
+      await questions.redraft(c.req.valid("param").projectId, actorOf(c.get("identity"))),
+      200,
+    ),
+  );
+}
+
 const chatViewRoute = createRoute({
   security: [{ bearer: [] }],
   method: "get",
@@ -293,4 +351,5 @@ export function registerBriefRoutes(
 export const apiRoutes: RouteModule = (app, s) => {
   registerBriefRoutes(app, s.brief, s.runs);
   registerBriefChatRoutes(app, s.briefChat);
+  registerBriefQuestionRoutes(app, s.briefQuestions);
 };

@@ -26,6 +26,7 @@ import {
   CLAUDE_SUB_THRESHOLDS,
   QuotaClearer,
   lowestThresholds,
+  ArchitectureSeedService,
   BriefService,
   IdeateService,
   ProjectPlanService,
@@ -91,6 +92,7 @@ import { ConnectedCodeHost, GitHubConnection, gitHubCodeHost } from "./github/co
 import { BaselineProposer } from "./github/registration";
 import { ChatService } from "./chat-service";
 import { BriefChatService } from "./brief-chat-service";
+import { BriefQuestions } from "./brief-questions";
 import { PlanChatService } from "./plan-chat-service";
 import { PlanQuestions } from "./plan-questions";
 import { IdeateChatService } from "./ideate-chat-service";
@@ -710,18 +712,28 @@ export function createServices(raw: AppDeps): Services {
   const milestoneService = deps.milestones
     ? new MilestoneService(deps.tracker, deps.milestones, deps.configChanges ?? null, now)
     : null;
+  // AI-494: the architecture foundation PR, rendered from the merged brief.
+  const architecture = new ArchitectureSeedService(
+    deps.tracker,
+    connection ? new ConnectedCodeHost(connection) : null,
+    now,
+  );
   // ADR-0149: approving a plan also creates its milestones, approved, each with its case.
+  // AI-494: and opens the architecture PR, without waiting for it.
   const plans = new ProjectPlanService(
     deps.tracker,
     service,
     now,
     email ? (id, plan) => email.planNeedsYou(id, plan.proposal.milestones.length) : undefined,
     milestoneService,
+    (id, actor) => architecture.afterPlanApproved(id, actor),
   );
   // AI-432: the plan chat, through the chat gateway; off (it says why) without one.
   const planChat = new PlanChatService(deps.tracker, plans, brief, chat, now);
   // AI-486: the plan's questions; the last required answer redrafts (chat on, else a task).
   const planQuestions = new PlanQuestions(plans, planChat, runs);
+  // AI-502: the brief draft's questions, the same way (chat on, else a draft-brief task).
+  const briefQuestions = new BriefQuestions(brief, briefChat, runs);
   // AI-433: the ideate chat, the same way.
   const ideateChat = new IdeateChatService(deps.tracker, ideate, brief, chat, now);
   // AI-434: a milestone's interview, the same way; absent without a milestone store.
@@ -860,10 +872,12 @@ export function createServices(raw: AppDeps): Services {
     quota,
     brief,
     briefChat,
+    architecture,
     ideate,
     plans,
     planChat,
     planQuestions,
+    briefQuestions,
     ideateChat,
     milestoneInterview,
     refineChat,

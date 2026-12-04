@@ -47,6 +47,11 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["approve_plan", "reject_plan"],
   },
   {
+    action: "Architecture foundation: read what the repo has, open the PR (AI-494)",
+    routes: [`GET ${P}/architecture`, `POST ${P}/architecture`],
+    tools: ["architecture_status", "seed_architecture"],
+  },
+  {
     action: "Project plan: submit, read, decide",
     routes: [
       `POST ${P}/plan`,
@@ -102,6 +107,11 @@ export const PARITY: readonly ParityEntry[] = [
     routes: [`POST ${P}/brief/chat`, `GET ${P}/brief/chat`, `DELETE ${P}/brief/chat`],
     tools: ["brief_chat", "brief_chat_reset"],
     note: "The web streams the reply as it is written (server-sent events); brief_chat returns it whole.",
+  },
+  {
+    action: "Project brief: answer the draft's open questions, redraft with the answers (AI-502)",
+    routes: [`POST ${P}/brief/draft/answers`, `POST ${P}/brief/draft/redraft`],
+    tools: ["answer_brief_question", "redraft_brief"],
   },
   {
     action:
