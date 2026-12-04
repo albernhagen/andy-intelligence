@@ -13,6 +13,6 @@ Changes the update PR can't copy (a config tweak, a code change, a convention) a
 
 - With **Auto catch-up with the platform** on (Settings → Automation, default), each due entry opens one ticket in Up next, "Catch up: <title>", once per project, at most 3 a day. Checked after every merge to the source's main, after the project's own main moves, and on each page read.
 - **Start catch-up** opens one by hand while none is open.
-- Adding a catch-up: add an entry (permanent `id`, `title`, `source` ticket, `body`, `acceptanceCriteria`, `appliesIf`, `doneIf`), and name its id in the PR's `Catch-up:` line (`none` when there isn't one; CI checks it in this repo).
+- Adding a catch-up: add an entry (permanent `id`, `title`, `source` ticket, `body`, `acceptanceCriteria`, `appliesIf`, `doneIf`), and name its id in the PR's `Catch-up:` line (`none`, or no line, when there isn't one; CI fails only an unknown id).
 
 **How to use:** Project settings → Baseline; MCP `baseline_status` (read; may open due catch-ups), `open_baseline_update` and `start_catch_up` (Andy only), `set_auto_catch_up`.

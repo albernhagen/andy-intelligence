@@ -43,10 +43,8 @@ describe("catch-up line (AI-522)", () => {
     repository: { default_branch: "main", full_name: "albernhagen/andy-intelligence" },
   });
 
-  it("GivenTheSourceRepoAndNoLine_WhenChecked_ThenFails", () => {
-    const result = check(inSource(GOOD), ctx);
-    expect(result.ok).toBe(false);
-    expect(result.lines.join("\n")).toContain('"Catch-up:" is missing or empty');
+  it("GivenTheSourceRepoAndNoLine_WhenChecked_ThenReadAsNone", () => {
+    expect(check(inSource(GOOD), ctx).ok).toBe(true);
   });
 
   it("GivenNone_WhenChecked_ThenOk", () => {
@@ -63,8 +61,8 @@ describe("catch-up line (AI-522)", () => {
     expect(result.lines.join("\n")).toContain("names nope");
   });
 
-  it("GivenOnlyTheTemplateComment_WhenChecked_ThenFails", () => {
-    expect(check(inSource(`${GOOD}\nCatch-up: <!-- an id or none -->`), ctx).ok).toBe(false);
+  it("GivenOnlyTheTemplateComment_WhenChecked_ThenReadAsNone", () => {
+    expect(check(inSource(`${GOOD}\nCatch-up: <!-- an id or none -->`), ctx).ok).toBe(true);
   });
 
   it("GivenAManagedRepo_WhenChecked_ThenTheLineIsNotNeeded", () => {

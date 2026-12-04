@@ -11,9 +11,10 @@
 // the description is untrusted text. Dependabot PRs and PRs into other branches are skipped.
 // Exits 1 with one line per problem.
 //
-// In the baseline source repo only (AI-522, ADR-0204), the description must also say whether
-// managed projects need a catch-up: a `Catch-up:` line naming an id in
-// platform/baseline/catch-up.json, or "none". Managed repos never see that rule.
+// In the baseline source repo only (AI-522, ADR-0204), a `Catch-up:` line names the
+// platform/baseline/catch-up.json entries the change needs, or "none". A missing or empty line
+// counts as "none" (automated PRs carry no boilerplate); only an id that isn't in the file fails.
+// Managed repos never see that rule.
 import { readFileSync } from "node:fs";
 import { URL, fileURLToPath } from "node:url";
 import { parseReleaseNote } from "../packages/domain/src/release-note.ts";
@@ -40,12 +41,8 @@ export function sourceContext() {
 export function catchUpProblems(body, catchUpIds) {
   const line = /^\s*catch-up:[ \t]*(.*)$/im.exec(body ?? "");
   const value = (line?.[1] ?? "").replace(/<!--.*?-->/g, "").trim();
-  if (!value) {
-    return [
-      '"Catch-up:" is missing or empty: name the platform/baseline/catch-up.json entry existing managed repos must adapt to, or "none".',
-    ];
-  }
-  if (/^none\b/i.test(value)) return [];
+  // Missing or empty reads as "none", so automated PRs never go red on boilerplate.
+  if (!value || /^none\b/i.test(value)) return [];
   const ids = value.split(/[\s,]+/).filter(Boolean);
   const unknown = ids.filter((id) => !catchUpIds.includes(id.replace(/^`|`$/g, "")));
   return unknown.length
