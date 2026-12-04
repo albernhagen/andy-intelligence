@@ -216,7 +216,7 @@ describe("list_needs_me", () => {
   it("GivenNothingOpen_WhenListed_ThenTheInboxIsEmpty", async () => {
     const ctx = await withProject();
     expect((await ctx.call("list_needs_me")).data).toEqual({
-      counts: { total: 0, tickets: 0, stale: 0, decisions: 0, byProject: {} },
+      counts: { total: 0, tickets: 0, stale: 0, decisions: 0, alerts: 0, byProject: {} },
       cards: [],
       questions: [],
       tickets: [],
@@ -225,7 +225,7 @@ describe("list_needs_me", () => {
       milestoneInterviews: [],
       milestoneReviews: [],
       waitingMerges: { merges: [], truncated: false },
-      dependencyAlerts: { alerts: [], problems: [], truncated: false },
+      dependencyAlerts: { alerts: [], groups: [], problems: [], truncated: false },
     });
   });
 
@@ -270,7 +270,7 @@ describe("answer_question", () => {
     });
     expect(res.data.ticket).toMatchObject({ key: "AI-1", needsAttention: false, dorStatus: "met" });
     expect((await ctx.call("list_needs_me")).data).toEqual({
-      counts: { total: 0, tickets: 0, stale: 0, decisions: 0, byProject: {} },
+      counts: { total: 0, tickets: 0, stale: 0, decisions: 0, alerts: 0, byProject: {} },
       cards: [],
       questions: [],
       tickets: [],
@@ -279,7 +279,7 @@ describe("answer_question", () => {
       milestoneInterviews: [],
       milestoneReviews: [],
       waitingMerges: { merges: [], truncated: false },
-      dependencyAlerts: { alerts: [], problems: [], truncated: false },
+      dependencyAlerts: { alerts: [], groups: [], problems: [], truncated: false },
     });
   });
 

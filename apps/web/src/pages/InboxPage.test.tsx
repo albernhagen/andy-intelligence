@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { DependencyAlert, Question, Ticket, WaitingMerge } from "@andy/contracts";
-import { inboxCards } from "@andy/domain";
+import { groupDependencyAlerts, inboxCards } from "@andy/domain";
 import { InboxPage } from "./InboxPage";
 
 const base = {
@@ -68,9 +68,11 @@ const data = {
   questions,
   tickets,
   waitingMerges: { merges: [merge("ai", "AI-9"), merge("ops", "OPS-1")], truncated: false },
-  // AI-498: this project's alert and a repo it couldn't check; another project's is left out.
+  // AI-498: this project's alerts and a repo it couldn't check; another project's is left out.
+  // AI-514: this project's two alerts on one package are one row.
   dependencyAlerts: {
-    alerts: [alert("ai", 7), alert("ops", 2)],
+    alerts: [alert("ai", 7), alert("ai", 8), alert("ops", 2)],
+    groups: groupDependencyAlerts([alert("ai", 7), alert("ai", 8), alert("ops", 2)]),
     problems: [
       {
         projectId: "ai",
@@ -133,19 +135,31 @@ vi.mock("@/components/inbox/InboxTicketCard", () => ({
 }));
 
 describe("InboxPage", () => {
-  it("GivenAnOpenAlert_WhenPicked_ThenItSaysWhyWhatToDoAndLinksTheAlert", () => {
+  it("GivenTwoAlertsOnOnePackage_WhenPicked_ThenOneRowSaysTheBumpAndLinksThemAll", () => {
     render(<InboxPage />);
     const list = screen.getByRole("region", { name: "Security alerts" });
-    fireEvent.click(
-      within(list).getByRole("button", { name: "Critical: undici: Request smuggling" }),
-    );
+    const row = within(list).getByRole("button", { name: "Critical ×2: undici" });
+    expect(row.textContent).toContain("albernhagen/ai · Bump to 7.1.2");
+    fireEvent.click(row);
     const detail = screen.getByRole("article", {
-      name: "Critical security alert on undici: Request smuggling",
+      name: "2 security alerts on undici: 2 critical",
     });
-    expect(within(detail).getByText(/Merge Dependabot's security update PR/)).toBeTruthy();
     expect(
-      within(detail).getByRole("link", { name: "Alert #7 on GitHub" }).getAttribute("href"),
-    ).toBe("https://github.com/albernhagen/ai/security/dependabot/7");
+      within(detail).getByText(/Bump undici to 7\.1\.2 or later: that clears all 2/),
+    ).toBeTruthy();
+    expect(
+      within(detail)
+        .getByRole("link", { name: "Open these 2 alerts on GitHub" })
+        .getAttribute("href"),
+    ).toBe("https://github.com/albernhagen/ai/security/dependabot?q=is%3Aopen%20package%3Aundici");
+    expect(
+      within(detail)
+        .getAllByRole("link", { name: /^#\d+$/ })
+        .map((a) => a.getAttribute("href")),
+    ).toEqual([
+      "https://github.com/albernhagen/ai/security/dependabot/7",
+      "https://github.com/albernhagen/ai/security/dependabot/8",
+    ]);
     fireEvent.click(
       within(list).getByRole("button", {
         name: "Not checked: Can't read albernhagen/ai-two's security alerts",
@@ -169,7 +183,7 @@ describe("InboxPage", () => {
     // This project's merge first, then its security alerts (AI-498), then the tickets (AI-371).
     expect(rows).toEqual([
       "AI-9: AI-9 title",
-      "Critical: undici: Request smuggling",
+      "Critical ×2: undici",
       "Not checked: Can't read albernhagen/ai-two's security alerts",
       ...expected,
     ]);
@@ -189,8 +203,9 @@ describe("InboxPage", () => {
     expect(within(detail).getByRole("link", { name: "PR #9" }).getAttribute("href")).toBe(
       "https://github.com/albernhagen/andy-intelligence/pull/9",
     );
-    // Three tickets, as the header counts them; the merge has its own heading (AI-347).
-    expect(screen.getByRole("heading", { name: /Needs you/ }).textContent).toBe("Needs you 3");
+    // Three tickets and one security alert row, as the header counts them (AI-347, AI-514); the
+    // merge has its own heading.
+    expect(screen.getByRole("heading", { name: /Needs you/ }).textContent).toBe("Needs you 4");
   });
 
   it("GivenAPrWaitingForAndysMerge_WhenHeClicksMerge_ThenItAsksForThatRepoAndPr", () => {

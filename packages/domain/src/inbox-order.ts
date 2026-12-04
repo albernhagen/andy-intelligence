@@ -33,8 +33,13 @@ export function inboxItems(data: NeedsYou, projectId?: string) {
  * One inbox card = one ticket, however many questions it holds (AI-347); `stale` is the part of
  * `tickets` whose ticket is Done, listed last. `decisions` are the epic breakdowns and project
  * plans waiting for approval, one each (AI-478): counted, so a waiting draft never shows as 0.
+ * `alerts` are the security alert rows, one per repo and package (AI-514).
  */
-export function waitingCounts(data: NeedsYou, decisions: readonly { projectId: string }[] = []) {
+export function waitingCounts(
+  data: NeedsYou,
+  decisions: readonly { projectId: string }[] = [],
+  alertGroups: readonly { projectId: string }[] = [],
+) {
   const { questions, flagged } = inboxItems(data);
   const tickets = new Map(data.tickets.map((t) => [t.id, t]));
   // One entry per inbox card: the ticket a question is on, or the flagged ticket itself.
@@ -48,12 +53,13 @@ export function waitingCounts(data: NeedsYou, decisions: readonly { projectId: s
     add(projectId);
     if (isStale(tickets.get(ticketId))) stale++;
   }
-  for (const d of decisions) add(d.projectId);
+  for (const d of [...decisions, ...alertGroups]) add(d.projectId);
   return {
-    total: cards.size + decisions.length,
+    total: cards.size + decisions.length + alertGroups.length,
     tickets: cards.size,
     stale,
     decisions: decisions.length,
+    alerts: alertGroups.length,
     byProject,
   };
 }

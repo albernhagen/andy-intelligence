@@ -1,6 +1,7 @@
 import {
   type CodeHost,
   type DependencyAlert,
+  type DependencyAlertGroup,
   type DependencyAlertListing,
   type DependencyAlertProblem,
   type DependencyAlertProblemKind,
@@ -28,6 +29,7 @@ export const DEPENDENCY_ALERT_RETRY_MS = 60_000;
 /** Nothing listed: no code host, or where the reader isn't wired. */
 export const NO_DEPENDENCY_ALERTS: DependencyAlerts = {
   alerts: [],
+  groups: [],
   problems: [],
   truncated: false,
 };
@@ -48,6 +50,91 @@ export function dependencyAlertAdvice(a: HostDependencyAlert): {
     ? `Merge Dependabot's security update PR for ${a.packageName}, or bump it to ${a.patchedVersion} or later (a package-manager override if it is a transitive dependency).`
     : `No fixed version of ${a.packageName} is published yet: remove or replace it, or dismiss the alert on GitHub with a reason if it doesn't reach your code.`;
   return { headline, nextStep };
+}
+
+/**
+ * Compares two version strings by their numeric parts ("0.52.0" > "0.45.10"), ignoring a leading
+ * "v"; a pre-release suffix sorts below its release. Good enough to pick the bump that clears
+ * every alert on a package; not a full semver.
+ */
+export function compareVersions(a: string, b: string): number {
+  const parse = (v: string) => {
+    const [core = "", pre] = v.trim().replace(/^v/i, "").split(/[-+]/, 2);
+    return { parts: core.split(".").map((n) => Number.parseInt(n, 10) || 0), pre: pre ?? null };
+  };
+  const x = parse(a);
+  const y = parse(b);
+  for (let i = 0; i < Math.max(x.parts.length, y.parts.length); i++) {
+    const d = (x.parts[i] ?? 0) - (y.parts[i] ?? 0);
+    if (d !== 0) return Math.sign(d);
+  }
+  if (x.pre === y.pre) return 0;
+  if (x.pre === null) return 1;
+  if (y.pre === null) return -1;
+  return x.pre.localeCompare(y.pre);
+}
+
+/** The code host's open alerts for one package in a repo, where its security update PR shows. */
+export function packageAlertsUrl(repo: string, packageName: string): string {
+  const q = encodeURIComponent(`is:open package:${packageName}`);
+  return `https://github.com/${repo}/security/dependabot?q=${q}`;
+}
+
+/**
+ * One row per repo and package (AI-514): MEDI listed 9 rows for one golang.org/x/crypto bump.
+ * Groups keep the order of their first alert (critical first); each says the one version that
+ * clears them all, or what to do when some have no fix yet (AI-473).
+ */
+export function groupDependencyAlerts(alerts: readonly DependencyAlert[]): DependencyAlertGroup[] {
+  const groups = new Map<string, { first: DependencyAlert; list: DependencyAlert[] }>();
+  for (const a of alerts) {
+    const id = `${a.projectId}:${a.repo.toLowerCase()}:${a.ecosystem}:${a.packageName}`;
+    const group = groups.get(id);
+    if (group) group.list.push(a);
+    else groups.set(id, { first: a, list: [a] });
+  }
+  return [...groups].map(([id, { first, list }]) => {
+    const critical = list.filter((a) => a.severity === "critical").length;
+    const severity = critical > 0 ? "critical" : "high";
+    const fixes = list.flatMap((a) => (a.patchedVersion ? [a.patchedVersion] : []));
+    const fixVersion = fixes.reduce<string | null>(
+      (max, v) => (max === null || compareVersions(v, max) > 0 ? v : max),
+      null,
+    );
+    const fixesAll = fixes.length === list.length;
+    const { packageName: pkg, repo } = first;
+    const n = list.length;
+    const high = n - critical;
+    const parts = [critical > 0 && `${critical} critical`, high > 0 && `${high} high`];
+    const headline =
+      n === 1
+        ? first.headline
+        : `${n} security alerts on ${pkg}: ${parts.filter(Boolean).join(", ")}`;
+    const bump = fixVersion
+      ? `Bump ${pkg} to ${fixVersion} or later${n > 1 && fixesAll ? ": that clears all " + n : ""} (merge Dependabot's security update PR if one is open, or a package-manager override if it is a transitive dependency).`
+      : null;
+    const nextStep = !bump
+      ? first.nextStep
+      : fixesAll
+        ? bump
+        : `${bump} Some alerts have no fixed version yet: replace ${pkg}, or dismiss those on GitHub with a reason if they don't reach your code.`;
+    return {
+      id,
+      projectId: first.projectId,
+      repo,
+      packageName: pkg,
+      ecosystem: first.ecosystem,
+      severity,
+      count: n,
+      critical,
+      fixVersion,
+      fixesAll,
+      headline,
+      nextStep,
+      url: packageAlertsUrl(repo, pkg),
+      numbers: list.map((a) => a.number),
+    };
+  });
 }
 
 /** A repo that couldn't be checked: why, and what to do (AI-473). */
@@ -133,7 +220,7 @@ export class DependencyAlertsReader {
         a.repo.localeCompare(b.repo) ||
         a.number - b.number,
     );
-    return { alerts, problems, truncated };
+    return { alerts, groups: groupDependencyAlerts(alerts), problems, truncated };
   }
 
   /** The repo's listing: an answer reused for the TTL, a failure or no answer for a minute. */
