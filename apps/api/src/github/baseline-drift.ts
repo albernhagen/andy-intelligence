@@ -58,8 +58,8 @@ export const UPDATE_BRANCH_PREFIX = "baseline/update-";
 export const BASELINE_BRANCH_PREFIX = "baseline/";
 /**
  * Repos read and proposed per automatic run, across every project (ADR-0191). A repo held by an
- * open baseline PR costs one list call and doesn't count. Each run starts where the last stopped,
- * so no repo is starved by the ones before it.
+ * open baseline PR costs one list call and doesn't count. Each run starts at a position taken
+ * from the source commit, so with no stored state every repo is reached within a few merges.
  */
 export const MAX_AUTO_UPDATE_REPOS = 5;
 /** Repos looked at (open-PR list calls) per automatic run, at most. */
@@ -187,8 +187,6 @@ interface RepoRead {
 /** The project's baseline drift, one way for the settings page and MCP `baseline_status`. */
 export class BaselineDriftService {
   private readonly rendered = new Map<string, Rendered>();
-  /** Where the next automatic run starts in the repo list (round robin, per instance). */
-  private autoCursor = 0;
   private readonly repos = new Map<string, RepoRead>();
 
   constructor(
@@ -245,7 +243,7 @@ export class BaselineDriftService {
   /**
    * ADR-0202: after the source's default branch moves, opens an update PR for each registered
    * repo that differs from the baseline and has no `baseline/*` PR open (an update or its
-   * registration PR). Capped (`MAX_AUTO_UPDATE_REPOS` repos read a run, round robin, one at a
+   * registration PR). Capped (`MAX_AUTO_UPDATE_REPOS` repos read a run, starting at a position from the source commit, one at a
    * time, `AUTO_UPDATE_DEADLINE_MS`); contents come only from the source's
    * default branch. Never throws: each repo's outcome is logged and returned.
    */
@@ -272,10 +270,10 @@ export class BaselineDriftService {
       return targets.map(({ repo }) => ({ repo, result: "failed", error }));
     }
     const outcomes: AutoUpdateOutcome[] = [];
-    const start = this.autoCursor % targets.length;
+    // No stored cursor (instances scale to zero): each source commit picks its own start.
+    const start = autoUpdateStart(sha, targets.length);
     const order = [...targets.slice(start), ...targets.slice(0, start)];
     let proposed = 0;
-    let visited = 0;
     for (const [i, { project, repo }] of order.entries()) {
       if (proposed >= MAX_AUTO_UPDATE_REPOS || i >= MAX_AUTO_UPDATE_CHECKS) {
         outcomes.push({ repo, result: "over_cap" });
@@ -285,7 +283,6 @@ export class BaselineDriftService {
         outcomes.push({ repo, result: "timed_out" });
         continue;
       }
-      visited++;
       const held = await this.heldByOpenPr(repo);
       if (held) {
         outcomes.push(held);
@@ -294,8 +291,6 @@ export class BaselineDriftService {
       proposed++;
       outcomes.push(await this.autoUpdateRepo(project, repo, sha));
     }
-    // The next run starts after the last repo this one reached.
-    this.autoCursor = start + visited;
     log("INFO", "baseline auto update", { sha, outcomes });
     return outcomes;
   }
@@ -548,6 +543,12 @@ export class BaselineDriftService {
     }
     return rendered;
   }
+}
+
+/** Where an automatic run starts among `count` repos: from the source commit, so runs differ. */
+export function autoUpdateStart(sha: string, count: number): number {
+  const n = Number.parseInt(sha.slice(0, 8), 16);
+  return count > 0 && Number.isFinite(n) ? n % count : 0;
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();

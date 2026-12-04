@@ -3,7 +3,12 @@ import { InMemoryCodeHost, InMemoryWorkTracker, type Project } from "@andy/contr
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderFiles, type Manifest } from "../../../../platform/baseline/files.mjs";
 import { pathsToRead } from "../../../../platform/baseline/plan.mjs";
-import { BaselineDriftService, MAX_AUTO_UPDATE_REPOS, parseRecord } from "./baseline-drift";
+import {
+  autoUpdateStart,
+  BaselineDriftService,
+  MAX_AUTO_UPDATE_REPOS,
+  parseRecord,
+} from "./baseline-drift";
 import { BASELINE_SOURCE } from "./registration";
 
 const ROOT = new URL("../../../../", import.meta.url);
@@ -288,28 +293,28 @@ describe("BaselineDriftService.autoUpdate (ADR-0202)", () => {
     expect(outcomes.map((o) => o.repo)).not.toContain("albernhagen/off");
   });
 
-  it("GivenTheFirstReposHeldOrCurrent_WhenTheSourceMoves_ThenLaterReposStillGetTheirPr", async () => {
-    // Review finding: the cap must not starve repos past the fifth.
+  it("GivenTheFirstReposCurrent_WhenTheSourceMovesOnFreshInstances_ThenLaterReposStillGetTheirPr", async () => {
+    // Review finding: the cap must not starve repos past the fifth, with no state kept between
+    // runs (the service scales to zero): each run is a fresh service at a new source commit.
     const names = Array.from({ length: MAX_AUTO_UPDATE_REPOS + 2 }, (_, i) => `albernhagen/r${i}`);
     for (const n of names) addRepo(n);
     await tracker.createProject({ name: "Many", key: "MANY", repos: names });
-    // r0..r4 get their PRs in the first run; they stay open (held), so they cost no reads.
-    const first = await service.autoUpdate();
-    expect(first.filter((o) => o.result === "opened").map((o) => o.repo)).toEqual(
-      names.slice(0, MAX_AUTO_UPDATE_REPOS),
-    );
-    const second = await service.autoUpdate();
-    expect(second.filter((o) => o.result === "opened").map((o) => o.repo)).toEqual(
-      names.slice(MAX_AUTO_UPDATE_REPOS),
-    );
-    // Every repo now matches or waits: closed PRs for this version count as current, and the
-    // round robin still reaches each repo in turn.
-    for (const p of host.baselineProposals) host.closedProposals.add(p.opened.number);
-    const seen = new Set<string>();
-    for (let run = 0; run < 3; run++) {
-      for (const o of await service.autoUpdate()) if (o.result === "current") seen.add(o.repo);
+    const reached = new Set<string>();
+    for (const tip of ["0", "1", "2", "3", "4", "5", "6"].map((c) => c.repeat(40))) {
+      host.branches.set(`${BASELINE_SOURCE.toLowerCase()}#main`, tip);
+      const fresh = new BaselineDriftService(tracker, host, () => new Date("2026-12-04T00:00:00Z"));
+      for (const o of await fresh.autoUpdate()) if (o.result !== "over_cap") reached.add(o.repo);
+      // Merge nothing: close every PR, so the repos stay behind and are read again.
+      for (const p of host.baselineProposals) host.closedProposals.add(p.opened.number);
     }
-    expect([...seen].sort()).toEqual([...names].sort());
+    expect([...reached].sort()).toEqual([...names].sort());
+  });
+
+  it("GivenACommitAndACount_WhenTheStartIsPicked_ThenItIsInRangeAndVariesByCommit", () => {
+    expect(autoUpdateStart("0".repeat(40), 7)).toBe(0);
+    expect(autoUpdateStart("0000000a" + "0".repeat(32), 7)).toBe(3);
+    expect(autoUpdateStart("zz", 7)).toBe(0);
+    expect(autoUpdateStart("a".repeat(40), 0)).toBe(0);
   });
 
   it("GivenAnOpenRegistrationPr_WhenTheSourceMoves_ThenNoUpdatePrOpens", async () => {
