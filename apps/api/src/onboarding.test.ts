@@ -150,6 +150,42 @@ describe("onboarding API (AI-381)", () => {
     expect(t.status(body, "baseline_pr")).toBe("not_yet");
   });
 
+  it("GivenTheAppsBaselinePrIsOpen_WhenRead_ThenTheFinishCommandIsFilledIn", async () => {
+    const t = await setup();
+    const sha = "1234abc" + "e".repeat(33);
+    t.host.files.set(".andy/baseline.json", JSON.stringify({ version: sha, deployKind: "none" }));
+    await t.host.proposeFiles(REPO, {
+      branch: "baseline/1234abc",
+      files: [{ path: "README.md", content: "x" }],
+      message: "m",
+      title: "t",
+      body: "b",
+    });
+
+    const { body } = await t.read();
+
+    const step = body.steps.find((s) => s.key === "baseline_pr")!;
+    expect(step.commands[0]?.text).toContain(
+      `finish ${REPO} --ref ${sha} --branch baseline/1234abc`,
+    );
+    expect(step.link?.label).toMatch(/^Open baseline PR #\d+$/);
+  });
+
+  it("GivenEveryBaselineFileOnMain_WhenRead_ThenNoPullRequestIsListed", async () => {
+    const t = await setup();
+    t.fullyOnboard();
+    let listed = 0;
+    const list = t.host.listOpenPullRequests.bind(t.host);
+    t.host.listOpenPullRequests = (...a) => {
+      listed++;
+      return list(...a);
+    };
+
+    await t.read();
+
+    expect(listed).toBe(0);
+  });
+
   it("GivenARefusedSettingsRead_WhenRead_ThenTheStepIsUnknownNotDone", async () => {
     const t = await setup();
     t.fullyOnboard();

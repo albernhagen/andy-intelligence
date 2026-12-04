@@ -5,6 +5,7 @@ import { BASELINE_CLI as PINNED_CLI } from "../../../platform/baseline/files.mjs
 import { BASELINE_FILES } from "./setup-checklist";
 import {
   BASELINE_CLI,
+  baselinePrFact,
   missingBaselineFiles,
   onboarding,
   onboardingCommands,
@@ -39,6 +40,7 @@ const readRepo = (over: Partial<Extract<OnboardingRepoFacts, { kind: "read" }>> 
     environment: { kind: "read", value: { exists: true, mainOnly: true } },
     actions: { kind: "read", value: { allowed: true, readOnly: true } },
     reviewed: { kind: "read", value: true },
+    baselinePr: null,
     ...over,
   }) satisfies OnboardingRepoFacts;
 
@@ -253,6 +255,82 @@ describe("onboarding", () => {
     expect(step(o, "baseline_pr").checks[0]).toMatchObject({
       label: "agent-run.yml on main",
       status: "not_yet",
+    });
+  });
+
+  describe("the finish command (AI-524)", () => {
+    const SHA = "abc1234" + "d".repeat(33);
+    const PR = { number: 7, url: `https://github.com/${REPO}/pull/7`, branch: "baseline/abc1234" };
+    const missingWorkflow = () => {
+      const files = allFiles();
+      files[".github/workflows"] = files[".github/workflows"]!.filter((f) => f !== "agent-run.yml");
+      return files;
+    };
+
+    it("GivenTheAppsOpenBaselinePr_WhenDecided_ThenTheCommandHasItsShaAndBranchAndLinksThePr", () => {
+      const o = onboarding(
+        facts({
+          repo: readRepo({
+            files: missingWorkflow(),
+            baselinePr: {
+              kind: "read",
+              value: { ...PR, sha: SHA, deployKind: "cloud-run" },
+            },
+          }),
+        }),
+      );
+
+      const s = step(o, "baseline_pr");
+      expect(s.commands[0]?.text).toBe(
+        `${BASELINE_CLI} finish ${REPO} --ref ${SHA} --branch baseline/abc1234 --deploy-kind cloud-run`,
+      );
+      expect(s.link).toEqual({ label: "Open baseline PR #7", url: PR.url });
+      expect(s.instruction).toContain("#7");
+    });
+
+    it("GivenNoOpenBaselinePr_WhenDecided_ThenPlaceholdersStayAndTheStepSaysWhy", () => {
+      const o = onboarding(
+        facts({
+          repo: readRepo({ files: missingWorkflow(), baselinePr: { kind: "read", value: null } }),
+        }),
+      );
+
+      const s = step(o, "baseline_pr");
+      expect(s.commands[0]?.text).toContain("--ref <sha> --branch baseline/<sha7>");
+      expect(s.instruction).toContain("no open baseline PR from the App");
+    });
+
+    it("GivenTheBaselinePrReadFailed_WhenDecided_ThenTheStepNamesTheError", () => {
+      const o = onboarding(
+        facts({
+          repo: readRepo({
+            files: missingWorkflow(),
+            baselinePr: { kind: "unknown", error: "boom" },
+          }),
+        }),
+      );
+
+      expect(step(o, "baseline_pr").instruction).toContain(
+        "couldn't read the App's baseline PR (boom)",
+      );
+    });
+
+    it("GivenARecord_WhenChecked_ThenOnlyAMatchingFullShaAndKnownKindPass", () => {
+      const record = (o: object) => JSON.stringify(o);
+      expect(baselinePrFact(PR, record({ version: SHA }))).toEqual({
+        ...PR,
+        sha: SHA,
+        deployKind: "none",
+      });
+      expect(baselinePrFact(PR, record({ version: "f".repeat(40) }))).toBeNull();
+      expect(baselinePrFact(PR, record({ version: `${SHA}; rm -rf /` }))).toBeNull();
+      expect(baselinePrFact(PR, record({ version: SHA, deployKind: "x; y" }))).toBeNull();
+      expect(
+        baselinePrFact({ ...PR, branch: "baseline/update-abc1234" }, record({ version: SHA })),
+      ).toBeNull();
+      expect(baselinePrFact(PR, "not json")).toBeNull();
+      expect(baselinePrFact(PR, null)).toBeNull();
+      expect(baselinePrFact(PR, "null")).toBeNull();
     });
   });
 
