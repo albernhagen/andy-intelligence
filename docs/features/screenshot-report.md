@@ -1,6 +1,6 @@
 # Screenshot report
 
-Screenshots inform; they never fail a check (AI-464, ADR-0176). On every PR that can change the web app, `ui-screenshots` renders the base and the PR in CI's Playwright image and compares them. Each screen that looks different, or is new, appears in a "Before and after" table in the PR description, written by the Screenshot report workflow when the check finishes. The check itself fails only when a spec's assertion about behaviour fails. No images are stored in the repo's tree and nobody runs a command: no Mac, no Docker.
+Screenshots inform; they never fail a check (AI-464, ADR-0176). On every PR that can change the web app, `ui-screenshots` runs the PR in CI's Playwright image and compares each screen with main's render of the PR's base commit, which main's own run cached (AI-509); the PR never builds its base. If main's run for that commit hasn't finished, the newest older main render stands in and the run warns, so a row may show main's own later change. Each screen that looks different, or is new, appears in a "Before and after" table in the PR description, written by the Screenshot report workflow when the check finishes. The check itself fails only when a spec's assertion about behaviour fails. No images are stored in the repo's tree and nobody runs a command: no Mac, no Docker.
 
 - The table is rewritten on every push and removed when no screen differs. Rows are pinned to a commit on the `screenshots` branch.
 - Not shown: screens a PR removes; PRs from forks; private repos.

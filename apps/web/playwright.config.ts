@@ -16,6 +16,9 @@ export default defineConfig({
   // Two workers share the one dev server and its seeded fake API (AI-402), so a check must not
   // change that API's state: intercept writes with page.route (e2e/phone-quota.spec.ts).
   workers: 2,
+  // Tests of one file may run on different workers and CI shards (AI-509: scripts/e2e-shard.mjs
+  // deals them out in turn), so no test may rely on another having run first.
+  fullyParallel: true,
   retries: 0,
   forbidOnly: CI,
   ignoreSnapshots: process.env.SCREENSHOT_COMPARE !== "1",
