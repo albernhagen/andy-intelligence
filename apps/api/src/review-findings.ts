@@ -49,6 +49,8 @@ export interface ReviewFindingsDeps {
   tracker: Pick<WorkTracker, "listProjects">;
   verify: ActionsTokenVerifier;
   now?: () => Date;
+  /** AI-515: sweeps the project for repeated problems after a verdict lands; capped, never throws. */
+  afterVerdict?: (projectId: string) => Promise<unknown>;
 }
 
 function log(severity: "INFO" | "WARNING", message: string, fields: Record<string, unknown> = {}) {
@@ -58,11 +60,13 @@ function log(severity: "INFO" | "WARNING", message: string, fields: Record<strin
 /** Registered with the GitHub App and a findings log; listed in `public-routes.ts` (AI-145). */
 export const publicRoutes: RouteModule = (app, s) => {
   if (!s.verifyActionsToken || !s.deps.reviewFindings) return;
+  const proposals = s.configProposals;
   registerReviewFindings(app, {
     log: s.deps.reviewFindings,
     tracker: s.deps.tracker,
     verify: s.verifyActionsToken,
     now: s.now,
+    afterVerdict: proposals ? (projectId) => proposals.autoSweep(projectId) : undefined,
   });
 };
 
@@ -121,6 +125,7 @@ export function registerReviewFindings(app: Hono<AuthEnv>, deps: ReviewFindingsD
         ...identity,
         findings: body.data.findings.length,
       });
+      await deps.afterVerdict?.(project.id);
       return c.json({ recorded: body.data.findings.length }, 201);
     },
   );

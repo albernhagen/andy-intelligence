@@ -40,7 +40,7 @@ describe("config proposals in the inbox", () => {
   it("GivenRepeatedFindings_WhenAndyChecksAndAccepts_ThenTheProposalShowsAsPlainTextThenLeaves", async () => {
     const { h, section } = await open();
 
-    await h.user.click(within(section).getByRole("button", { name: "Check for lessons" }));
+    await h.user.click(within(section).getByRole("button", { name: "Find repeated problems" }));
     const card = await within(section).findByRole("article", {
       name: "Config change for AGENTS.md",
     });
@@ -57,12 +57,14 @@ describe("config proposals in the inbox", () => {
       timeout: 2000,
     });
     expect(within(section).queryByRole("heading")).toBeNull();
-    expect(within(section).getByRole("button", { name: "Check for lessons" })).toBeTruthy();
+    expect(within(section).getByRole("button", { name: "Find repeated problems" })).toBeTruthy();
+    // AI-515: what it does is a visible line, not only a tooltip.
+    expect(within(section).getByText(/problems seen 3 or more times/)).toBeTruthy();
   });
 
   it("GivenAPendingProposal_WhenAndyRejectsIt_ThenItLeavesTheInbox", async () => {
     const { h, section } = await open();
-    await h.user.click(within(section).getByRole("button", { name: "Check for lessons" }));
+    await h.user.click(within(section).getByRole("button", { name: "Find repeated problems" }));
     const card = await within(section).findByRole("article", {
       name: "Config change for AGENTS.md",
     });
@@ -81,7 +83,7 @@ describe("config proposals in the inbox", () => {
     const section = await screen.findByRole("region", { name: "Config proposals" }, PAGE_LOAD);
     expect(within(section).queryByRole("heading")).toBeNull();
     expect(within(section).queryByText(/Config proposals/)).toBeNull();
-    expect(within(section).getByRole("button", { name: "Check for lessons" })).toBeTruthy();
+    expect(within(section).getByRole("button", { name: "Find repeated problems" })).toBeTruthy();
   });
 
   it("GivenThreeAgentTasksWithCiRedOnTheFirstTry_WhenAndyChecks_ThenTheProposalIsMarkedFromAgentTasks", async () => {
@@ -116,7 +118,7 @@ describe("config proposals in the inbox", () => {
     await h.queryClient.invalidateQueries();
     const section = await screen.findByRole("region", { name: "Config proposals" });
 
-    await h.user.click(within(section).getByRole("button", { name: "Check for lessons" }));
+    await h.user.click(within(section).getByRole("button", { name: "Find repeated problems" }));
     const card = await within(section).findByRole("article", {
       name: "Config change for AGENTS.md",
     });

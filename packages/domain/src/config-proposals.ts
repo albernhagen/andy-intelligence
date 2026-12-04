@@ -62,6 +62,17 @@ export const CONFIG_PROPOSAL_LIMITS = {
    * ceil(kinds / this) sweeps; the rest wait, undecided (AI-137).
    */
   maxDecisionLookups: 20,
+  /**
+   * Automatic sweeps (AI-515), started when a review verdict is recorded or an agent task ends:
+   * at most one per project this far apart, per instance (max 2 instances; ADR-0191 cap). Short,
+   * so evidence landing just after a sweep is still swept by the next event; reads stay bounded
+   * by the per-sweep caps above.
+   */
+  autoSweepIntervalMs: 10 * 60_000,
+  /** An automatic sweep's caller waits this long at most; the sweep then counts as failed. */
+  autoSweepTimeoutMs: 5_000,
+  /** After a failed or timed-out automatic sweep, the next one waits this long at least. */
+  autoSweepRetryMs: 60_000,
 } as const;
 
 export type ConfigProposalLimits = { [K in keyof typeof CONFIG_PROPOSAL_LIMITS]: number };
@@ -199,6 +210,18 @@ function proposal(
   };
 }
 
+function emptySweep(projectId: string): ConfigProposalSweep {
+  return {
+    projectId,
+    throttled: false,
+    findingsRead: 0,
+    tasksRead: 0,
+    created: [],
+    alreadyPending: [],
+    heldByCap: 0,
+  };
+}
+
 /** `a[0], b[0], a[1], b[1], …`, then what is left of the longer one. */
 export function interleave<T>(a: readonly T[], b: readonly T[]): T[] {
   const out: T[] = [];
@@ -218,6 +241,9 @@ function log(message: string, fields: Record<string, unknown>) {
 /** Sweeps for proposals, lists pending ones, and records Andy's decision. Never applies one. */
 export class ConfigProposals {
   private readonly lastSweep = new Map<string, number>();
+  private readonly lastAutoSweep = new Map<string, number>();
+  /** Projects with an automatic sweep still running (a timed-out one included). */
+  private readonly autoSweeping = new Set<string>();
 
   constructor(
     private readonly tracker: Pick<WorkTracker, "getProject" | "getTicket">,
@@ -232,29 +258,61 @@ export class ConfigProposals {
   ) {}
 
   /**
+   * The automatic sweep (AI-515): new evidence landed for the project (a review verdict was
+   * recorded, an agent task ended), so sweep it, at most once per `autoSweepIntervalMs` and for
+   * `autoSweepTimeoutMs` at most. Never throws: the caller's own work (the review callback, the
+   * run's end) must not fail on it. Evidence landing inside the interval is swept by the next
+   * event's sweep (sweeps read stored records); a project that goes quiet has the button.
+   */
+  async autoSweep(projectId: string): Promise<ConfigProposalSweep | null> {
+    const nowMs = this.now().getTime();
+    const last = this.lastAutoSweep.get(projectId);
+    if (last !== undefined && nowMs - last < this.limits.autoSweepIntervalMs) return null;
+    // One at a time per project: a hung sweep (past its timeout) holds the next ones off.
+    if (this.autoSweeping.has(projectId)) return null;
+    this.lastAutoSweep.set(projectId, nowMs);
+    this.autoSweeping.add(projectId);
+    const sweeping = this.run(projectId).finally(() => this.autoSweeping.delete(projectId));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("timed out")), this.limits.autoSweepTimeoutMs);
+    });
+    try {
+      return await Promise.race([sweeping, timeout]);
+    } catch (err) {
+      // A failed sweep holds the project for `autoSweepRetryMs` only, not the whole interval.
+      this.lastAutoSweep.set(
+        projectId,
+        nowMs - this.limits.autoSweepIntervalMs + this.limits.autoSweepRetryMs,
+      );
+      log("automatic config proposal sweep failed", { projectId, error: String(err) });
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
    * Reads the project's recent findings and ended agent tasks, and writes a pending proposal
    * per repeated finding kind and per repeated task cause (at most `maxNewPerSweep` each). A
    * second sweep of the project within `minSweepIntervalMs` reads nothing (`throttled`).
    */
   async sweep(projectId: string): Promise<ConfigProposalSweep> {
-    if (!(await this.tracker.getProject(projectId))) {
-      throw new DomainError("invalid_reference", `project ${projectId} not found`);
-    }
-    const result: ConfigProposalSweep = {
-      projectId,
-      throttled: false,
-      findingsRead: 0,
-      tasksRead: 0,
-      created: [],
-      alreadyPending: [],
-      heldByCap: 0,
-    };
     const nowMs = this.now().getTime();
     const last = this.lastSweep.get(projectId);
     if (last !== undefined && nowMs - last < this.limits.minSweepIntervalMs) {
-      return { ...result, throttled: true };
+      return { ...emptySweep(projectId), throttled: true };
     }
     this.lastSweep.set(projectId, nowMs);
+    return this.run(projectId);
+  }
+
+  /** One sweep, unthrottled: the button's (above) and the automatic one share it. */
+  private async run(projectId: string): Promise<ConfigProposalSweep> {
+    if (!(await this.tracker.getProject(projectId))) {
+      throw new DomainError("invalid_reference", `project ${projectId} not found`);
+    }
+    const result = emptySweep(projectId);
 
     const findings = await this.findings.recent(projectId, {
       maxPulls: this.limits.recentPulls,
