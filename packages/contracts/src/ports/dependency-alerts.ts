@@ -76,9 +76,40 @@ export const DependencyAlertProblem = z.object({
 });
 export type DependencyAlertProblem = z.infer<typeof DependencyAlertProblem>;
 
+/**
+ * One repo's open alerts on one package (AI-514): one inbox row, since one bump usually clears
+ * them all. `fixVersion` is the highest first-fixed version among them; `fixesAll` is false when
+ * some alert has no fixed version yet. `url` opens the repo's open alerts for that package on
+ * the code host, where Dependabot's security update PR is linked.
+ */
+export const DependencyAlertGroup = z.object({
+  /** Stable row id: project, repo, ecosystem and package. */
+  id: z.string(),
+  projectId: z.string(),
+  repo: z.string(),
+  packageName: z.string(),
+  ecosystem: z.string(),
+  /** The highest severity among them. */
+  severity: DependencyAlertSeverity,
+  count: z.number().int().positive(),
+  critical: z.number().int().nonnegative(),
+  fixVersion: z.string().nullable(),
+  fixesAll: z.boolean(),
+  /** Why it needs Andy, one line. */
+  headline: z.string(),
+  /** What to do: one bump, or what to do when no fix exists. */
+  nextStep: z.string(),
+  url: z.url(),
+  /** Its alerts' numbers, in `alerts` order. */
+  numbers: z.array(z.number().int().positive()),
+});
+export type DependencyAlertGroup = z.infer<typeof DependencyAlertGroup>;
+
 export const DependencyAlerts = z.object({
   /** Critical first, then high; then by project, repo and alert number. */
   alerts: z.array(DependencyAlert),
+  /** The same alerts per repo and package (AI-514), in the order of each group's first alert. */
+  groups: z.array(DependencyAlertGroup).default([]),
   problems: z.array(DependencyAlertProblem),
   /** More repos than one read checks, or a repo past one page: some may be missing. */
   truncated: z.boolean(),

@@ -123,6 +123,7 @@ describe("work across projects (AI-198)", () => {
       tickets: 3,
       stale: 1,
       decisions: 0,
+      alerts: 0,
       byProject: { ai: 1, ops: 2 },
     });
     expect(status.data.needsYou).toMatchObject({ tickets: 3, stale: 1 });

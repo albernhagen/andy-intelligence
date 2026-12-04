@@ -79,7 +79,7 @@ export function MilestoneCaseView({
       )}
       {m.estimate && formatRemaining(m.estimate) && (
         <p aria-label={`Estimate for ${m.name}`}>
-          {formatRemaining(m.estimate)}, an estimate from finished tickets of the same size
+          {formatRemaining(m.estimate)}, from finished tickets of the same size at API prices
         </p>
       )}
       {!editing && (
