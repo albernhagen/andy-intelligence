@@ -487,6 +487,22 @@ function useWrite<V, R>(
 }
 
 /**
+ * Start bump (AI-518): starts an alert group's bump ticket by hand, in its project's Up next.
+ * The inbox refetches, so the row then links the ticket.
+ */
+export function useStartBump(projectId: string) {
+  const api = useApi();
+  return useWrite(async (groupId: string) =>
+    unwrap(
+      await api.POST("/api/projects/{projectId}/dependency-bumps", {
+        params: { path: { projectId } },
+        body: { groupId },
+      }),
+    ),
+  );
+}
+
+/**
  * Andy's Merge (AI-388, ADR-0157): puts the PR in its repo's merge queue with his click as the
  * owner's approval. Answers merged, queued with its place, or waiting with every reason.
  */
@@ -627,6 +643,7 @@ export function useUpdateProject(projectId: string) {
   return useWrite(
     async (body: {
       autoRefine?: boolean;
+      autoBump?: boolean;
       dailyQuestionCap?: number;
       autoBuild?: boolean;
       buildEnabled?: boolean;

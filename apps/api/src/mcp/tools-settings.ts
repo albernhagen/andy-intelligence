@@ -36,6 +36,7 @@ export const settingsOf = (p: Project) => ({
   autoBuild: p.autoBuild,
   planApproval: p.planApproval,
   autoRefine: p.autoRefine,
+  autoBump: p.autoBump,
   dailyQuestionCap: p.dailyQuestionCap,
   // ADR-0124, ADR-0134: the saved mode (null: none, so the gate merges nothing) and the one
   // ADR-0124's mapping suggests until one is saved.

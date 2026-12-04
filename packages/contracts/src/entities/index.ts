@@ -102,6 +102,11 @@ export const Project = z.object({
   /** Refine starts on its own for tickets entering Up next and answered ones (ADR-0075); default on. */
   autoRefine: z.boolean().default(true),
   /**
+   * A security alert group with a fix starts its bump ticket in Up next on its own (AI-518),
+   * deduped and capped per day; default on. Off: the inbox row's Start bump is the trigger.
+   */
+  autoBump: z.boolean().default(true),
+  /**
    * The build dispatcher takes Ready tickets on its own, top of the order first (ADR-0063);
    * default off: Andy turns it on per project.
    */

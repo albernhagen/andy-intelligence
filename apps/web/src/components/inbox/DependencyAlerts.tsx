@@ -3,7 +3,11 @@ import type {
   DependencyAlertGroup,
   DependencyAlertProblem,
 } from "@andy/contracts";
+import { Link } from "@tanstack/react-router";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { errorText } from "@/lib/api";
+import { useStartBump } from "@/lib/queries";
 
 /** The inbox's group for dependency alerts and repos that couldn't be checked (AI-498). */
 export const ALERT_GROUP = "Security alerts";
@@ -22,6 +26,73 @@ export function severityCounts(g: DependencyAlertGroup): string {
 /** A group row's key column: "Critical" or "Critical ×9". */
 export const groupLabel = (g: DependencyAlertGroup) =>
   `${g.severity === "critical" ? "Critical" : "High"}${g.count > 1 ? ` ×${g.count}` : ""}`;
+
+const STAGE_WORDS: Record<string, string> = {
+  backlog: "in Up next",
+  ready: "ready to build",
+  in_progress: "in progress",
+  ready_for_review: "in review",
+  verifying: "verifying",
+  done: "done",
+  cancelled: "cancelled",
+};
+
+/** A group's bump in a few words for its row: "MEDI-4 in progress"; null without one. */
+export function bumpLine(g: DependencyAlertGroup): string | null {
+  if (!g.bump) return null;
+  return `${g.bump.ticketKey} ${g.bump.stage ? STAGE_WORDS[g.bump.stage] : "can't be read"}`;
+}
+
+/**
+ * The group's bump (AI-518): a link to its ticket (where its PR shows), why none started on its
+ * own, and Start bump when one may start by hand.
+ */
+function BumpSection({ group: g }: { group: DependencyAlertGroup }) {
+  const start = useStartBump(g.projectId);
+  const line = bumpLine(g);
+  const status = start.isError
+    ? `Not started: ${errorText(start.error)}`
+    : start.data
+      ? `Started ${start.data.ticketKey}`
+      : null;
+  if (!line && !g.bumpNote && !g.canStartBump) return null;
+  return (
+    <section aria-label="Bump" className="max-w-2xl space-y-2">
+      {g.bump && line && (
+        <p>
+          {g.bump.startedBy === "auto" ? "Bump started on its own: " : "Bump started by hand: "}
+          <Link
+            to="/p/$projectId/t/$ticketRef"
+            params={{ projectId: g.projectId, ticketRef: g.bump.ticketKey }}
+            className="font-medium underline underline-offset-2 max-sm:min-h-11"
+          >
+            {g.bump.ticketKey}
+          </Link>
+          {` (${line.slice(g.bump.ticketKey.length + 1)}, to ${g.bump.fixVersion})`}
+        </p>
+      )}
+      {g.bumpNote && <p className="text-muted-foreground">{g.bumpNote}</p>}
+      {g.canStartBump && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Button
+            type="button"
+            size="sm"
+            disabled={start.isPending || start.isSuccess}
+            onClick={() => start.mutate(g.id)}
+            className="max-sm:min-h-11 max-sm:w-full"
+          >
+            {start.isPending ? "Starting…" : `Start bump to ${g.fixVersion}`}
+          </Button>
+          {status && (
+            <p role="status" className="text-sm text-muted-foreground">
+              {status}
+            </p>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
 
 /**
  * One repo's open high or critical alerts on one package (AI-498, AI-514), picked in the inbox:
@@ -58,6 +129,7 @@ export function AlertGroupDetail({
           {g.count === 1 ? "Open the alert" : `Open these ${g.count} alerts`} on GitHub
         </a>
       </section>
+      <BumpSection group={g} />
       <ul
         aria-label="Alerts"
         className="max-w-2xl divide-y divide-border rounded-md border border-border"

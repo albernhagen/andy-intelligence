@@ -25,6 +25,7 @@ import {
   type ModelCatalogService,
   type WaitingMergesReader,
   type DependencyAlertsReader,
+  type DependencyBumps,
   type WhatsNewReader,
   type DigestSummaryService,
   type ProjectTickets,
@@ -164,7 +165,12 @@ export interface ToolDeps {
   /** PRs waiting for Andy's merge (AI-218), in `list_needs_me`; absent or null: none listed. */
   waitingMerges?: WaitingMergesReader | null;
   /** Open high and critical dependency alerts (AI-498), in `list_needs_me`; absent or null: none. */
-  dependencyAlerts?: DependencyAlertsReader | null;
+  dependencyAlerts?: Pick<DependencyAlertsReader, "read"> | null;
+  /**
+   * Security bumps (AI-518): Start bump by hand (`start_bump`); with it, `dependencyAlerts`
+   * reads through it, so each group carries its bump. Absent or null: no `start_bump`.
+   */
+  dependencyBumps?: DependencyBumps | null;
   /** AI-323: the digest's model-written summary; null where it isn't wired. */
   digestSummaries?: DigestSummaryService | null;
   /** The app's public URL for page links in tool text (the digest links What's new); null in dev. */

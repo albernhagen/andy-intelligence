@@ -206,6 +206,7 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
           <MergeModePicker project={project} />
           <PlanApprovalPicker project={project} />
           <AutoRefineSwitch project={project} />
+          <AutoBumpSwitch project={project} />
           <BuildsSwitch project={project} />
           <AutoBuildSwitch project={project} />
           <MilestonesInOrderSwitch project={project} />
@@ -298,6 +299,24 @@ function AutoRefineSwitch({ project }: { project: Project }) {
       checked={project.autoRefine}
       disabled={update.isPending}
       onCheckedChange={(autoRefine) => update.mutate({ autoRefine })}
+      state={update}
+    />
+  );
+}
+
+/**
+ * On: each security alert group with a fix starts its bump ticket in Up next on its own (AI-518),
+ * one open per package, at most 3 a day. Off: the inbox row's Start bump is the trigger.
+ */
+function AutoBumpSwitch({ project }: { project: Project }) {
+  const update = useUpdateProject(project.id);
+  return (
+    <SwitchRow
+      label={SETTING_LABELS.autoBump}
+      description="A high or critical security alert with a fixed version starts its bump ticket in Up next on its own: one per package, at most 3 a day. Off: start each from Needs-you."
+      checked={project.autoBump}
+      disabled={update.isPending}
+      onCheckedChange={(autoBump) => update.mutate({ autoBump })}
       state={update}
     />
   );
