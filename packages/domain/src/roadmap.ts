@@ -144,8 +144,8 @@ export interface RoadmapMilestone {
 
 /**
  * A milestone's next step (AI-453), so the roadmap and its page lead into the interview
- * (ADR-0181, ADR-0182). Null when there is none: not approved, done, or it has epics and no
- * interview of its own.
+ * (ADR-0181, ADR-0182). Null when there is none: not approved, done, chat off or not known, or
+ * it has epics while another milestone's interview is under way.
  */
 export type MilestoneNextStep =
   /** Approved, no epics, chat on, no interview in the project: start its interview. */
@@ -155,6 +155,11 @@ export type MilestoneNextStep =
    * `accepting`: an accept started and hasn't finished.
    */
   | { kind: "continue_interview"; proposal: boolean; accepting: boolean }
+  /**
+   * Approved, has epics, chat on, no interview in the project (AI-517): its interview can still
+   * refine it, asking questions and proposing only the epics and stories it lacks.
+   */
+  | { kind: "refine_interview" }
   /** Approved, no epics, and another milestone's interview is under way (one per project). */
   | { kind: "interview_busy"; milestoneId: string; name: string }
   /** Approved, no epics, chat off: why; add an epic and break it down with the agent task instead. */
@@ -178,7 +183,7 @@ export function milestoneNextStep(
       accepting: interview.accept !== null,
     };
   }
-  if (m.epicKeys.length > 0) return null;
+  if (m.epicKeys.length > 0) return !interview && chat?.on ? { kind: "refine_interview" } : null;
   if (interview) {
     return {
       kind: "interview_busy",
@@ -475,7 +480,7 @@ export class RoadmapReader {
     const asks =
       this.chatStatus &&
       !project.milestoneInterview &&
-      roadmap.milestones.some((m) => m.status === "approved" && !m.done && m.epicKeys.length === 0);
+      roadmap.milestones.some((m) => m.status === "approved" && !m.done);
     if (!asks) return roadmap;
     // A failed status read costs the hint, never the roadmap.
     const chat = await this.chatStatus!(project.id).catch(() => null);

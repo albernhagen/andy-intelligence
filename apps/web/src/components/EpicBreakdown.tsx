@@ -183,15 +183,18 @@ function StartDraft({
   blocker,
   roadmap,
   again,
-  redraft = false,
+  redraft,
 }: {
   path: TicketPath;
   blocker: string | null;
   /** The epic's milestone isn't approved: link the roadmap, where Andy approves it. */
   roadmap: boolean;
   again: boolean;
-  /** A waiting draft with answers (AI-481): the new draft replaces it. */
-  redraft?: boolean;
+  /**
+   * A waiting draft the new one replaces: "answers" once it has answers (AI-481), "questions" when
+   * it asked nothing (AI-517).
+   */
+  redraft?: "answers" | "questions";
 }) {
   const api = useApi();
   const queryClient = useQueryClient();
@@ -210,7 +213,14 @@ function StartDraft({
       await queryClient.invalidateQueries();
     },
   });
-  const label = redraft ? "Redraft with answers" : again ? "Draft tickets again" : "Draft tickets";
+  const label =
+    redraft === "answers"
+      ? "Redraft with answers"
+      : redraft === "questions"
+        ? "Redraft with questions"
+        : again
+          ? "Draft tickets again"
+          : "Draft tickets";
   return (
     <div className="space-y-1">
       <Button
@@ -248,7 +258,9 @@ function StartDraft({
         </p>
       ) : (
         <p id="draft-tickets-note" className="text-xs text-muted-foreground">
-          {`An agent drafts this epic's tickets (up to ${BREAKDOWN_LIMITS.tickets}) for you to approve; uses Claude quota.`}
+          {redraft === "questions"
+            ? "An agent redrafts this epic's tickets and asks you its open decisions as questions; the new draft replaces this one. Uses Claude quota."
+            : `An agent drafts this epic's tickets (up to ${BREAKDOWN_LIMITS.tickets}) for you to approve; uses Claude quota.`}
         </p>
       )}
       {start.error && <QueryError error={start.error} />}
@@ -256,8 +268,12 @@ function StartDraft({
   );
 }
 
-/** Whether a waiting draft may be redrafted: an answer, and no required question open (AI-481). */
+/**
+ * Whether a waiting draft may be redrafted: an answer, and no required question open (AI-481); or
+ * it asked nothing (AI-517). The client's copy of `EpicBreakdownService.redraftable`.
+ */
 export function redraftReady(breakdown: EpicBreakdown, questions: Question[]): boolean {
+  if (breakdown.questionIds.length === 0) return true;
   const asked = breakdown.questionIds.map((id, i) => ({
     required: breakdown.proposal.questions[i]?.required ?? false,
     status: questions.find((q) => q.id === id)?.status,
@@ -271,7 +287,8 @@ export function redraftReady(breakdown: EpicBreakdown, questions: Question[]): b
 /**
  * A waiting draft's questions (AI-481): each with Required or Optional and its answer, or that it
  * waits (answer it in Open questions above, or in the inbox). While the redraft runs, its task's
- * link; when it could not start on its own (a cap), "Redraft with answers".
+ * link; when it could not start on its own (a cap), "Redraft with answers". A draft that asked
+ * nothing offers "Redraft with questions" (AI-517).
  */
 function BreakdownQuestions({
   path,
@@ -286,7 +303,8 @@ function BreakdownQuestions({
   drafting: Run | undefined;
   blocker: string | null;
 }) {
-  if (breakdown.questionIds.length === 0 && !drafting) return null;
+  const none = breakdown.questionIds.length === 0;
+  if (none && breakdown.status !== "proposed" && !drafting) return null;
   const rows = breakdown.questionIds.map((id, i) => ({
     id,
     drafted: breakdown.proposal.questions[i],
@@ -298,6 +316,12 @@ function BreakdownQuestions({
   const ready = breakdown.status === "proposed" && redraftReady(breakdown, questions);
   return (
     <div className="space-y-2 text-sm">
+      {none && !drafting && (
+        <p>
+          This draft asked you no questions, so any open decision in it was chosen for you. Redraft
+          it to have them asked.
+        </p>
+      )}
       {rows.length > 0 && (
         <>
           <p>
@@ -335,10 +359,19 @@ function BreakdownQuestions({
           >
             Agent task · plan-epic
           </Link>{" "}
-          is redrafting with your answers. The new draft replaces this one.
+          is redrafting {none ? "and asking its open decisions" : "with your answers"}. The new
+          draft replaces this one.
         </p>
       ) : (
-        ready && <StartDraft path={path} blocker={blocker} roadmap={false} again redraft />
+        ready && (
+          <StartDraft
+            path={path}
+            blocker={blocker}
+            roadmap={false}
+            again
+            redraft={none ? "questions" : "answers"}
+          />
+        )
       )}
     </div>
   );

@@ -196,8 +196,15 @@ describe("epic breakdowns (AI-383)", () => {
       );
     });
 
-    it("GivenABreakdownWaiting_WhenStarted_ThenRefused", async () => {
+    it("GivenABreakdownWaitingThatAskedNothing_WhenStarted_ThenItRedraftsAskingForQuestions", async () => {
+      // AI-517: a draft with no questions (e.g. from before AI-481) can be redrafted to ask them.
       await breakdowns.propose(project.id, epic.key, proposal, OWNER);
+      const run = await service.requestEpicTask(project.id, epic.key, OWNER);
+      expect(run.prompt).toContain("The last draft asked Andy no questions");
+    });
+
+    it("GivenABreakdownWaitingWithQuestionsOpen_WhenStarted_ThenRefused", async () => {
+      await breakdowns.propose(project.id, epic.key, asking, OWNER);
       await expect(service.requestEpicTask(project.id, epic.key, OWNER)).rejects.toThrow(
         /already has a breakdown waiting/,
       );

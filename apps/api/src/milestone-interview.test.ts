@@ -601,7 +601,10 @@ describe("milestone interview", () => {
     expect(done.isError).toBe(false);
     expect(done.data.epics[0].stories).toHaveLength(2);
     expect(await s.tracker.listTickets("web")).toHaveLength(3);
-    expect((await call("roadmap", { project: "WEB" })).data.milestones[0].nextStep).toBe(null);
+    // Accepted, with epics now: the step offers the interview again, to refine it (AI-517).
+    expect((await call("roadmap", { project: "WEB" })).data.milestones[0].nextStep).toEqual({
+      kind: "refine_interview",
+    });
     const again = await call("milestone_interview_accept", args);
     expect(again.isError).toBe(true);
     expect(await s.tracker.listTickets("web")).toHaveLength(3);

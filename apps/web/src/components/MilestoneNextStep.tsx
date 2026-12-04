@@ -8,7 +8,8 @@ export const INTERVIEW_ANCHOR = "milestone-interview";
 
 /**
  * A milestone's next step (AI-453), on its roadmap row and its own page: one line that leads
- * into its interview with Claude (ADR-0181, ADR-0182), reopens one under way, or, with chat off,
+ * into its interview with Claude (ADR-0181, ADR-0182), even once it has epics (AI-517), reopens
+ * one under way, or, with chat off,
  * says why and names the other way. Derived by the API (`nextStep`); nothing when there is none.
  */
 export function MilestoneNextStep({
@@ -36,6 +37,7 @@ export function MilestoneNextStep({
       {label}
     </Link>
   );
+  const refine = step.kind === "refine_interview";
   let line: ReactNode;
   if (step.kind === "start_interview") {
     line = <>No epics yet. {interview("Interview with Claude")} to draft its epics and stories.</>;
@@ -48,6 +50,13 @@ export function MilestoneNextStep({
             ? "A proposal from your interview waits for your accept."
             : "Your interview with Claude is under way."}{" "}
         {interview("Reopen the interview")}
+      </>
+    );
+  } else if (step.kind === "refine_interview") {
+    line = (
+      <>
+        {interview("Interview with Claude")} to refine it: Claude asks questions and proposes only
+        the epics and stories it still lacks.
       </>
     );
   } else if (step.kind === "interview_busy") {
@@ -77,8 +86,12 @@ export function MilestoneNextStep({
     );
   }
   return (
-    <p data-next-step={step.kind} className={cn("text-sm", className)}>
-      <span className="font-medium">Next step:</span> {line}
+    <p
+      data-next-step={step.kind}
+      className={cn("text-sm", refine && "text-muted-foreground", className)}
+    >
+      {/* Optional, not owed: its own quieter label beside a real next step (drafts waiting). */}
+      <span className="font-medium">{refine ? "Refine:" : "Next step:"}</span> {line}
     </p>
   );
 }
