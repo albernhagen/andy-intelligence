@@ -93,7 +93,14 @@ runs:
         INDEX: ${{ inputs.shard-index }}
         TOTAL: ${{ inputs.shard-total }}
       run: |
-        pnpm exec playwright test --list --reporter=json > "$RUNNER_TEMP/e2e-list.json"
+        # Listing loads the specs, which import the generated barrel files; the install skipped
+        # scripts, so make them first (the web server does the same for the test run).
+        node "$GITHUB_ACTION_PATH/../../../scripts/gen-exports.mjs"
+        pnpm exec playwright test --list --reporter=json > "$RUNNER_TEMP/e2e-list.json" || {
+          node -e 'for (const e of JSON.parse(require("fs").readFileSync(process.argv[1])).errors ?? []) console.error(e.message)' \
+            "$RUNNER_TEMP/e2e-list.json" || true
+          exit 1
+        }
         node "$GITHUB_ACTION_PATH/../../../scripts/e2e-shard.mjs" "$INDEX" "$TOTAL" \
           "$RUNNER_TEMP/e2e-list.json" "$RUNNER_TEMP/e2e-shard.txt"
     # The gate: only what a spec asserts about behaviour fails. On main every screen is written
