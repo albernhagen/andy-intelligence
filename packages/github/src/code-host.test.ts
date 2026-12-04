@@ -1061,12 +1061,13 @@ describe("GitHubCodeHost", () => {
       expect(del).toHaveBeenCalledOnce();
     });
 
-    it("GivenAWorkflowPath_WhenProposed_ThenItThrowsWithoutCallingGitHub", async () => {
+    it("GivenANestedWorkflowPath_WhenProposed_ThenItThrowsWithoutCallingGitHub", async () => {
+      // ADR-0202: only top-level workflow files and `.claude/settings.json` may be written.
       const fetch = fakeGitHub(routes());
       await expect(
         host(fetch).proposeFiles("albernhagen/andy-intelligence", {
           ...proposal,
-          files: [{ path: ".github/workflows/ci.yml", content: "x" }],
+          files: [{ path: ".github/workflows/sub/ci.yml", content: "x" }],
         }),
       ).rejects.toThrow();
       expect(fetch.mock.calls.some(([u]) => String(u).includes("/git/"))).toBe(false);

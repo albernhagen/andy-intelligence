@@ -1064,9 +1064,10 @@ export function codeHostContract(
       await expect(host.proposeFiles(knownRepo, baseline)).rejects.toThrow();
     });
 
-    it("GivenAWorkflowOrAgentSettingsPath_WhenABaselineIsProposed_ThenItThrows", async () => {
+    it("GivenANestedWorkflowOrOtherAgentPath_WhenABaselineIsProposed_ThenItThrows", async () => {
+      // ADR-0202: top-level workflow files and `.claude/settings.json` are allowed; nothing else there.
       const { host, knownRepo } = await make();
-      for (const path of [".github/workflows/ci.yml", ".claude/settings.json"]) {
+      for (const path of [".github/workflows/sub/ci.yml", ".claude/settings.local.json"]) {
         await expect(
           host.proposeFiles(knownRepo, { ...baseline, files: [{ path, content: "x" }] }),
         ).rejects.toThrow();

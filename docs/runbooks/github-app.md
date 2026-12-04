@@ -73,14 +73,14 @@ New versions take effect within 5 minutes (the API's cache); no redeploy.
 
 ## 7. Grant the `workflows` permission (ADR-0116)
 
-Andy, 2026-11-26. Lets GitHub accept the App's merges of PRs that edit `.github/workflows/**` (Dependabot Actions bumps). Code still keeps those PRs for you until AI-164: Dependency agent: verify GitHub Actions pin SHAs ships.
+Andy, 2026-11-26. Lets GitHub accept the App's merges of PRs that edit `.github/workflows/**` (Dependabot Actions bumps), and lets baseline update PRs write managed workflows (ADR-0202). Code still keeps those PRs for you until AI-164: Dependency agent: verify GitHub Actions pin SHAs ships.
 
 1. GitHub → your avatar → **Settings** → **Developer settings** → **GitHub Apps** → `andy-intelligence-control` → **Edit**.
 2. **Permissions & events** → **Repository permissions** → **Workflows** → **Access: Read and write** → **Save changes**.
 3. Accept it on each installation: GitHub → **Settings** → **Applications** → **Installed GitHub Apps** → `andy-intelligence-control` → **Configure** → the banner about updated permissions → **Review request** → **Accept new permissions**. Until accepted, that installation's tokens don't have it. One installation covers every repo it lists.
 4. Check: the same Configure page lists "Read and write access to … workflows".
 
-Reconnecting GitHub from the UI (§2) creates an App without `workflows` until AI-164 adds it to `APP_PERMISSIONS`: repeat this section after a reconnect. To revoke, set Workflows back to **No access**.
+Reconnecting GitHub from the UI (§2) asks for `workflows` too (`APP_PERMISSIONS`, AI-520). If an installation hasn't accepted it, its baseline update PRs fail with a 403 in the logs (`component="baseline-drift"`): accept the new permission on that installation. To revoke, set Workflows back to **No access**.
 
 ## 8. Grant the settings permissions (ADR-0173)
 

@@ -35,6 +35,7 @@ import type { AuthEnv } from "../auth";
 import { FixedWindowLimiter } from "../mcp/rate-limit";
 import type { RouteModule, Services } from "../services";
 import { ConnectedCodeHost } from "./connection";
+import { BASELINE_SOURCE } from "./registration";
 import { SettingsRollout } from "./settings-rollout";
 
 /**
@@ -89,6 +90,11 @@ export interface WebhookDeps {
    * repo. Called once the merge's release tag exists at that merge commit. Off when unset.
    */
   rollOutSettings?: (sha: string, tag: string) => Promise<unknown>;
+  /**
+   * ADR-0202: the baseline source's default branch moved, so managed repos that differ get an
+   * update PR. Capped and time-boxed by the callee; must not throw. Off when unset.
+   */
+  onBaselineSourceMoved?: () => Promise<unknown>;
   /**
    * Review findings per PR head (ADR-0097), for the merge verdict (AI-215). Unset: the verdict
    * can't see open should-fix findings, so nothing merges into the default branch.
@@ -239,6 +245,22 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
   }
 
   /**
+   * ADR-0202: a move of the baseline source's default branch opens update PRs in managed repos.
+   * Runs last (after the settings rollout), on redeliveries too: an open update PR or a matching
+   * repo is skipped, so a repeat opens nothing new. Logged, never thrown.
+   */
+  async function updateBaselines(record: CodeHostEvent) {
+    if (!deps.onBaselineSourceMoved || !movesDefaultBranch(record)) return;
+    if (record.repo.toLowerCase() !== BASELINE_SOURCE.toLowerCase()) return;
+    try {
+      await deps.onBaselineSourceMoved();
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      log("ERROR", "webhook baseline auto update failed", { deliveryId: record.deliveryId, error });
+    }
+  }
+
+  /**
    * AI-110: moves the merge queue on from this event (checks or a push on the head PR, main
    * moving, or a check finishing on main's red tip while the queue is held: AI-382). Logged, never retried: the next event in the repo advances it again.
    */
@@ -367,6 +389,7 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         const synced = await syncOnMove(record, project);
         if (result === "recorded") await advanceQueue(record);
         await rollOut(release, record.deliveryId);
+        await updateBaselines(record);
         if (!synced) {
           return c.json({ error: "sync queueing failed; redeliver to retry" }, 500);
         }
@@ -416,6 +439,7 @@ export const publicRoutes: RouteModule = (app, s) => {
     releaseNotes: s.deps.releaseNotes,
     rollOutSettings: (sha, tag) =>
       new SettingsRollout(new ConnectedCodeHost(connection), s.tracker).rollOut(sha, tag),
+    onBaselineSourceMoved: () => s.baselineDrift.autoUpdate(),
     reviewFindings: s.deps.reviewFindings,
     mergeQueue: s.mergeQueue,
     now: s.now,

@@ -25,6 +25,7 @@ describe("appManifest", () => {
       issues: "write",
       security_events: "write",
       vulnerability_alerts: "read",
+      workflows: "write",
     });
   });
 

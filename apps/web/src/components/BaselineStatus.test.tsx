@@ -51,12 +51,14 @@ describe("baseline settings", () => {
     expect(drift.getByText(".github/workflows/ci.yml")).toBeTruthy();
     expect(screen.getByText(/baseline's own repo/)).toBeTruthy();
     expect(screen.getByText(/no \.andy\/baseline\.json/)).toBeTruthy();
-    expect(screen.getByText(new RegExp(`files ${TARGET} --ref `))).toBeTruthy();
+    // ADR-0202: the App writes workflows too, so no CLI command is shown.
+    expect(screen.queryByText(new RegExp(`files ${TARGET} --ref `))).toBeNull();
+    expect(screen.getByText(/opens this PR on its own/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Open update PR" }));
     await waitFor(() => expect(screen.getByText(/PR #\d+ opened/)).toBeTruthy());
     const { proposal } = h.codeHost.baselineProposals[0]!;
     expect(proposal.files.map((f) => f.path)).toContain("lefthook.yml");
-    expect(proposal.files.some((f) => f.path.startsWith(".github/workflows/"))).toBe(false);
+    expect(proposal.files.map((f) => f.path)).toContain(".github/workflows/ci.yml");
   });
 });

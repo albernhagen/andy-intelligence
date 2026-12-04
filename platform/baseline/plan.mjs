@@ -1,7 +1,8 @@
 // Project baseline as one pull request from the App (AI-113, ADR-0031, ADR-0038). Pure: what to
 // write into a registered repo and the report of what was applied, what differs and what was
-// skipped. The App never overwrites a file, never writes workflows or agent settings, and never
-// changes GitHub settings; the report says what Andy runs for those.
+// skipped. The registration PR never overwrites a file, never writes workflows or agent settings,
+// and never changes GitHub settings; the report says what Andy runs for those. An update PR
+// (ADR-0202) passes `holdWorkflows: false` and writes managed workflows and agent settings too.
 import {
   BASELINE_CLI,
   baselineRecord,
@@ -12,8 +13,8 @@ import {
 } from "./files.mjs";
 
 /**
- * Paths the App never writes: workflows (it has no `workflows` permission, and Andy won't grant
- * it) and agent settings (the same rule as single-file proposals). `finish` adds them.
+ * Paths the registration PR leaves out: workflows and agent settings (ADR-0142); `finish` adds
+ * them. The update PR writes them (ADR-0202: the App holds `workflows`, ADR-0116).
  */
 export const HELD_BY_APP = /^\.(github\/workflows|claude)(\/|$)/i;
 
@@ -33,7 +34,7 @@ const sameManaged = (want, have, source) =>
 export function planBaselinePr(
   rendered,
   target,
-  { source, sha, ref, date, deployKind = "none", environments = "prod-only" },
+  { source, sha, ref, date, deployKind = "none", environments = "prod-only", holdWorkflows = true },
 ) {
   const read = (p) => target.get(p) ?? null;
   const files = [];
@@ -44,7 +45,7 @@ export function planBaselinePr(
 
   for (const f of rendered.managed) {
     const have = read(f.path);
-    if (HELD_BY_APP.test(f.path)) {
+    if (holdWorkflows && HELD_BY_APP.test(f.path)) {
       if (have === null) held.push({ path: f.path, note: "missing" });
       else if (!sameManaged(f.content, have, source))
         held.push({ path: f.path, note: "differs from the baseline; left unchanged" });

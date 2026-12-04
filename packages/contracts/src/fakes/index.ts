@@ -885,7 +885,8 @@ export class InMemoryCodeHost implements CodeHost {
   ): Promise<ProposedPullRequest[] | null> {
     const repo = await this.getRepo(fullName);
     if (!repo) return null;
-    return this.proposals
+    // Single-file and baseline proposals alike (ADR-0202: an open baseline update PR).
+    return [...this.proposals, ...this.baselineProposals]
       .filter(
         (p) =>
           p.fullName === repo.fullName &&

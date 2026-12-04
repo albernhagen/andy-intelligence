@@ -37,7 +37,8 @@ import { BASELINE_REF, BASELINE_SOURCE, MAX_SOURCE_READS, MAX_TARGET_READS } fro
  * plan the registration PR uses (`planBaselinePr`), so a new manifest entry is checked with no
  * code change here. "Open update PR" has the App commit what it may write: missing files, lines
  * and seeds, managed files that differ (overwritten: they are kept identical to the baseline), and
- * the record at the new version. Workflows and agent settings stay the CLI's (ADR-0142).
+ * the record at the new version, workflows and agent settings included (ADR-0202). The control
+ * plane also opens it on its own after the source's default branch moves (`autoUpdate`).
  */
 
 /** Repos read per project per view (ADR-0028); the rest are `skipped`. */
@@ -51,6 +52,19 @@ const RENDER_CACHE_MAX = 10;
 /** Repo drift entries kept per instance; the oldest goes first. */
 const REPO_CACHE_MAX = 200;
 const ERROR_MAX = 300;
+/** Update PR branches: `baseline/update-<sha7>`. One open per repo at a time (ADR-0202). */
+export const UPDATE_BRANCH_PREFIX = "baseline/update-";
+/** Repos checked per automatic run, across every project (ADR-0191); the rest wait for the next. */
+export const MAX_AUTO_UPDATE_REPOS = 5;
+/** An automatic run stops starting repos after this long, inside the webhook's request (ADR-0028). */
+export const AUTO_UPDATE_DEADLINE_MS = 20_000;
+
+/** What an automatic run did per repo (ADR-0202). */
+export type AutoUpdateOutcome =
+  | { repo: string; result: "opened"; number: number; files: number }
+  | { repo: string; result: "waiting"; number: number }
+  | { repo: string; result: "current" | "over_cap" | "timed_out" }
+  | { repo: string; result: "failed"; error: string };
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object) {
   console.log(JSON.stringify({ severity, message, component: "baseline-drift", ...fields }));
@@ -215,7 +229,77 @@ export class BaselineDriftService {
     if (repo.toLowerCase() === BASELINE_SOURCE.toLowerCase())
       throw new DomainError("invalid_repo", "the baseline source keeps its own files");
     if (!this.codeHost) throw new DomainError("code_host_unavailable", "GitHub isn't connected");
-    const sha = await this.sourceSha();
+    return this.propose(project, repo, await this.sourceSha(), "button");
+  }
+
+  /**
+   * ADR-0202: after the source's default branch moves, opens an update PR for each registered
+   * repo that differs from the baseline and has no update PR open. Capped (`MAX_AUTO_UPDATE_REPOS`
+   * repos a run, one at a time, `AUTO_UPDATE_DEADLINE_MS`); contents come only from the source's
+   * default branch. Never throws: each repo's outcome is logged and returned.
+   */
+  async autoUpdate(): Promise<AutoUpdateOutcome[]> {
+    if (!this.codeHost) return [];
+    const started = this.now().getTime();
+    const targets: { project: Project; repo: string }[] = [];
+    const seen = new Set<string>([BASELINE_SOURCE.toLowerCase()]);
+    for (const project of await this.tracker.listProjects()) {
+      if (!project.enabled) continue;
+      for (const repo of project.repos) {
+        if (seen.has(repo.toLowerCase())) continue;
+        seen.add(repo.toLowerCase());
+        targets.push({ project, repo });
+      }
+    }
+    if (targets.length === 0) return [];
+    let sha: string;
+    try {
+      sha = await this.sourceSha();
+    } catch (err) {
+      const error = errorText(err);
+      log("WARNING", "baseline auto update: source unreadable", { error });
+      return targets.map(({ repo }) => ({ repo, result: "failed", error }));
+    }
+    const outcomes: AutoUpdateOutcome[] = [];
+    for (const [i, { project, repo }] of targets.entries()) {
+      if (i >= MAX_AUTO_UPDATE_REPOS) outcomes.push({ repo, result: "over_cap" });
+      else if (this.now().getTime() - started >= AUTO_UPDATE_DEADLINE_MS)
+        outcomes.push({ repo, result: "timed_out" });
+      else outcomes.push(await this.autoUpdateRepo(project, repo, sha));
+    }
+    log("INFO", "baseline auto update", { sha, outcomes });
+    return outcomes;
+  }
+
+  private async autoUpdateRepo(
+    project: Project,
+    repo: string,
+    sha: string,
+  ): Promise<AutoUpdateOutcome> {
+    try {
+      const open = await this.host().listOpenPullRequests(repo, UPDATE_BRANCH_PREFIX);
+      if (open === null) return { repo, result: "failed", error: "the App isn't installed" };
+      const waiting = open[0];
+      if (waiting) return { repo, result: "waiting", number: waiting.number };
+      const pr = await this.propose(project, repo, sha, "auto");
+      return { repo, result: "opened", number: pr.number, files: pr.files.length };
+    } catch (err) {
+      // Nothing to write, or this version's branch is already there (its PR closed): no PR.
+      if (err instanceof DomainError && err.code === "not_acceptable")
+        return { repo, result: "current" };
+      const error = errorText(err);
+      log("WARNING", "baseline auto update failed", { projectId: project.id, repo, error });
+      return { repo, result: "failed", error };
+    }
+  }
+
+  /** Reads `repo` afresh and opens its update PR at `sha`. Refused when there is nothing to write. */
+  private async propose(
+    project: Project,
+    repo: string,
+    sha: string,
+    via: "button" | "auto",
+  ): Promise<BaselineUpdateResult> {
     const read = await this.repoRead(project, repo, sha, true, true);
     if (read.status.state !== "read" || !read.plan || !read.rendered) {
       const error = read.status.state === "read" ? null : read.status.error;
@@ -236,20 +320,20 @@ export class BaselineDriftService {
       throw new DomainError(
         "not_acceptable",
         left.length
-          ? `nothing the App may write in ${repo}: the rest is workflows or agent settings, for the CLI`
+          ? `nothing the App may write in ${repo}: the rest is for the CLI`
           : `${repo} already matches the baseline`,
       );
     }
-    const branch = `baseline/update-${sha.slice(0, 7)}`;
+    const branch = `${UPDATE_BRANCH_PREFIX}${sha.slice(0, 7)}`;
     const title = `Project baseline update ${BASELINE_REF} (${sha.slice(0, 7)})`;
     let pr;
     try {
-      pr = await this.codeHost.proposeFiles(repo, {
+      pr = await this.host().proposeFiles(repo, {
         branch,
         files,
         message: title,
         title,
-        body: updateBody(repo, sha, files, read.status.drift, project),
+        body: updateBody(repo, sha, files, read.status.drift, project, via),
       });
     } catch (err) {
       // Only the branch-exists answer ("Reference already exists", 422); any other error is
@@ -266,8 +350,9 @@ export class BaselineDriftService {
     if (!pr) throw new DomainError("code_host_unavailable", `the App isn't installed on ${repo}`);
     this.repos.delete(repo.toLowerCase());
     log("INFO", "baseline update pr opened", {
-      projectId,
+      projectId: project.id,
       repo,
+      via,
       pr: pr.number,
       files: files.length,
       left: left.length,
@@ -366,6 +451,8 @@ export class BaselineDriftService {
       date: iso(now).slice(0, 10),
       deployKind: project.deployKind,
       environments: project.environments,
+      // ADR-0202: the update PR writes workflows and agent settings too.
+      holdWorkflows: false,
     });
     const record = parseRecord(have.get(RECORD_PATH) ?? null);
     const drift = driftOf(plan, rendered);
@@ -435,12 +522,13 @@ export function updateBody(
   files: { path: string }[],
   drift: BaselineDrift[],
   project: Pick<Project, "deployKind" | "environments">,
+  via: "button" | "auto" = "button",
 ): string {
   const note = new Map(drift.map((d) => [d.path, d.note]));
   const left = drift.filter((d) => d.fixer === "cli");
   const parts = [
     "## Project baseline update",
-    `From \`${BASELINE_SOURCE}\` at \`${sha.slice(0, 7)}\` (\`${BASELINE_REF}\`), opened by the andy-intelligence App from the project's settings (AI-496, ADR-0192). Managed files are overwritten with the baseline's; seed files are only added, never changed.`,
+    `From \`${BASELINE_SOURCE}\` at \`${sha.slice(0, 7)}\` (\`${BASELINE_REF}\`), opened by the andy-intelligence App ${via === "auto" ? "on its own after the baseline changed (ADR-0202)" : "from the project's settings (AI-496)"}. Managed files, workflows included, are overwritten with the baseline's; seed files are only added, never changed. Workflow changes are a kept path: Andy merges.`,
     `### Written (${files.length})`,
     files
       .map(
@@ -452,7 +540,7 @@ export function updateBody(
   if (left.length > 0) {
     parts.push(
       `### Left for you (${left.length})`,
-      "The App can't write workflows or agent settings. With your `gh` login, this opens a PR with every baseline file at this version:",
+      "The App can't write these. With your `gh` login, this opens a PR with every baseline file at this version:",
       "```bash",
       `${BASELINE_CLI} files ${repo} --ref ${sha}${deployFlags(project)}`,
       "```",

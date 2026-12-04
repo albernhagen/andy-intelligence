@@ -22,6 +22,9 @@ export const APP_PERMISSIONS = {
   security_events: "write",
   // AI-498: open dependency alerts for Needs-you ("Dependabot alerts: read" in App settings).
   vulnerability_alerts: "read",
+  // ADR-0116 (Andy granted it by hand, runbook github-app.md §7); ADR-0202: baseline update PRs
+  // write managed workflow files. A reconnect now asks for it too.
+  workflows: "write",
 } as const;
 
 /**

@@ -41,7 +41,7 @@ export function registerBaselineTools(
     "open_baseline_update",
     {
       description:
-        "Has the App open one PR in a project's repo that brings it to the baseline at the source's main: adds missing files, lines and seeds, overwrites managed files that differ (never seeds), and records the new version. Never writes workflows or agent settings: `left` lists those, and the PR gives the CLI command. Refused when nothing is for the App to write or this version's update branch already exists. Only Andy.",
+        "Has the App open one PR in a project's repo that brings it to the baseline at the source's main: adds missing files, lines and seeds, overwrites managed files that differ, workflows and agent settings included (never seeds; ADR-0202), and records the new version. The control plane also opens one on its own after the baseline source's main moves, when no update PR is open. Refused when nothing is for the App to write or this version's update branch already exists. Only Andy.",
       inputSchema: {
         project,
         repo: OpenBaselineUpdate.shape.repo.describe('"owner/name", one of the project\'s repos.'),

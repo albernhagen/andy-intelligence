@@ -26,6 +26,8 @@ export function planBaselinePr(
     date: string;
     deployKind?: DeployKind;
     environments?: Environments;
+    /** false (update PRs, ADR-0202): managed workflows and agent settings are planned like any managed file. */
+    holdWorkflows?: boolean;
   },
 ): BaselinePlan;
 export function heldToAdd(rendered: Rendered, exists: (path: string) => boolean): RenderedFile[];
