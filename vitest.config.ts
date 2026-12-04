@@ -4,7 +4,7 @@ import web from "./apps/web/vitest.config.ts";
 import contracts from "./packages/contracts/vitest.config.ts";
 import domain from "./packages/domain/vitest.config.ts";
 import github from "./packages/github/vitest.config.ts";
-import { mockingTests, sharedProjects } from "./vitest.isolation.ts";
+import { everyPackage, mockingTests, sharedProjects } from "./vitest.isolation.ts";
 
 // Coverage floors (AI-407, AI-417): each package's measured coverage (2026-11-30) minus about 5
 // points, rounded down (first about 2, which failed PRs on noise). CI fails a PR that drops a
@@ -46,7 +46,7 @@ export default defineConfig({
     // AI-511: most projects share one module graph per worker; files that mock modules run in an
     // `-isolated` twin (vitest.isolation.ts). `store` (emulator, its own workflow) and
     // `local-runner` (one file at a time, real processes) keep vitest's per-file isolation.
-    projects: [
+    projects: everyPackage([
       ...sharedProjects("packages/contracts", contracts),
       ...sharedProjects("packages/domain", domain),
       ...sharedProjects("packages/github", github),
@@ -68,6 +68,6 @@ export default defineConfig({
       ...(SCRIPT_MOCKS.length
         ? [{ test: { name: "scripts-isolated", include: SCRIPT_MOCKS, testTimeout: 30_000 } }]
         : []),
-    ],
+    ]),
   },
 });

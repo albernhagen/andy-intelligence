@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -49,4 +49,25 @@ export function sharedProjects(
       ? [{ ...config, root, test: { ...test, name: `${test.name}-isolated`, include: isolated } }]
       : []),
   ];
+}
+
+const repoRoot = fileURLToPath(new URL("./", import.meta.url));
+
+/**
+ * The project list is explicit (each shared project needs its config imported), so a new package
+ * or app with a vitest config would silently go untested. This fails the run instead.
+ */
+export function everyPackage<T>(projects: T[]): T[] {
+  const listed = new Set(
+    projects.map((p) =>
+      typeof p === "string" ? p : ((p as { root?: string }).root ?? "").replace(repoRoot, ""),
+    ),
+  );
+  const missing = ["packages", "apps"]
+    .flatMap((parent) => readdirSync(join(repoRoot, parent)).map((d) => `${parent}/${d}`))
+    .filter((dir) => existsSync(join(repoRoot, dir, "vitest.config.ts")))
+    .filter((dir) => !listed.has(dir) && !listed.has(`${dir}/`));
+  if (missing.length)
+    throw new Error(`vitest.config.ts: add ${missing.join(", ")} to \`projects\` (AI-511)`);
+  return projects;
 }
