@@ -18,9 +18,9 @@ describe("cost estimate lines (AI-457)", () => {
 
   it("GivenARemainingRange_WhenFormatted_ThenTheRangeAndWhatItCoversShow", () => {
     expect(formatRemaining(remaining)).toBe(
-      "About $12.00 to $30.00 to go (4 tickets; 2 not estimated)",
+      "Est. to build: $12.00 to $30.00 (4 tickets; 2 not estimated)",
     );
-    expect(formatRemainingShort(remaining)).toBe("~$12.00 to $30.00 to go");
+    expect(formatRemainingShort(remaining)).toBe("~$12.00 to $30.00 to build");
     expect(
       formatRemaining({
         ...remaining,
@@ -28,7 +28,7 @@ describe("cost estimate lines (AI-457)", () => {
         estimatedTickets: 1,
         unestimatedTickets: 0,
       }),
-    ).toBe("About $30.00 to go (1 ticket)");
+    ).toBe("Est. to build: $30.00 (1 ticket)");
   });
 
   it("GivenNothingEstimated_WhenFormatted_ThenNoLine_NeverZeroDollars", () => {
@@ -42,10 +42,10 @@ describe("cost estimate lines (AI-457)", () => {
     const range = { lowUsd: 1.2, highUsd: 3.4, samples: 12 };
 
     expect(formatTicketEstimate({ ...range, from: "all" }, "M")).toBe(
-      "Estimate $1.20 to $3.40, from 12 finished M tickets in all projects",
+      "Est. to build: $1.20 to $3.40, from 12 finished M tickets in all projects",
     );
     expect(formatTicketEstimate({ ...range, from: "project" }, "S")).toBe(
-      "Estimate $1.20 to $3.40, from 12 finished S tickets in this project",
+      "Est. to build: $1.20 to $3.40, from 12 finished S tickets in this project",
     );
   });
 });
@@ -119,14 +119,14 @@ describe("cost estimates on the screens (AI-457)", () => {
 
     await waitFor(() =>
       expect(document.querySelector("li[data-milestone='m1'] [data-remaining]")?.textContent).toBe(
-        "~$1.50 to $2.50 to go",
+        "~$1.50 to $2.50 to build",
       ),
     );
     // One M ticket is estimated; the S one has no finished S tickets to go on.
     expect(
       document.querySelector("li[data-milestone='m1'] [data-remaining]")?.getAttribute("title"),
     ).toBe(
-      "About $1.50 to $2.50 to go (1 ticket; 2 not estimated). An estimate at API prices, from finished tickets of the same size.",
+      "Est. to build: $1.50 to $2.50 (1 ticket; 2 not estimated). At API prices, from finished tickets of the same size.",
     );
   });
 
@@ -138,7 +138,7 @@ describe("cost estimates on the screens (AI-457)", () => {
     expect(
       (await screen.findByLabelText("Estimate for M1", undefined, PAGE_LOAD)).textContent,
     ).toBe(
-      "About $1.50 to $2.50 to go (1 ticket; 2 not estimated), an estimate from finished tickets of the same size",
+      "Est. to build: $1.50 to $2.50 (1 ticket; 2 not estimated), from finished tickets of the same size at API prices",
     );
   });
 
@@ -148,7 +148,7 @@ describe("cost estimates on the screens (AI-457)", () => {
     await harness.router.navigate({ href: `/p/ai/t/${medium.key}` });
     expect(
       (await screen.findByLabelText("Ticket cost estimate", undefined, PAGE_LOAD)).textContent,
-    ).toBe("Estimate $1.50 to $2.50, from 3 finished M tickets in this project");
+    ).toBe("Est. to build: $1.50 to $2.50, from 3 finished M tickets in this project");
 
     await harness.router.navigate({ href: `/p/ai/t/${small.key}` });
     await screen.findByText("Next small", undefined, PAGE_LOAD);

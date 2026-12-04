@@ -242,7 +242,7 @@ describe("milestone map cost (AI-456)", () => {
       partial: false,
     });
     expect(map.text).toContain(
-      "1 of 2 done · cost $0.50 paid, ~$3.00 subscription (estimate), 1 unknown",
+      "1 of 2 done · cost so far $0.50 paid, ~$3.00 subscription use at API prices, 1 unknown",
     );
   });
 

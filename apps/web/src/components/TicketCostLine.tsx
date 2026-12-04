@@ -27,19 +27,20 @@ export function formatTokens(t: Pick<CostTotals, "tokensIn" | "tokensOut">): str
 }
 
 /**
- * "Cost $0.42 paid, ~$1.50 subscription (estimate)": paid is money spent, subscription is what
- * the usage would have cost at API prices (AI-455). "Cost unknown" when no finished task has a
- * cost; `partial` marks totals that may miss tickets or older tasks.
+ * "Cost so far: $0.42 paid, ~$1.50 subscription use at API prices" (AI-455, AI-516): what has
+ * been spent, never an estimate of what is left. Paid is money spent; subscription use is priced
+ * at API rates. "Cost unknown" when no finished task has a cost; `partial` marks totals that may
+ * miss tickets or older tasks. `label` names whose cost it is, e.g. an epic's own drafting tasks.
  */
-export function formatMoney(t: CostTotals, partial = false): string {
+export function formatMoney(t: CostTotals, partial = false, label = "Cost so far"): string {
   if (t.unknownRuns === t.completedRuns) return "Cost unknown";
   const paid = t.paidCostUsd > 0 ? `${usd(t.paidCostUsd)} paid` : null;
   const subscription =
     t.subscriptionCostUsd > 0 || !paid
-      ? `~${usd(t.subscriptionCostUsd)} subscription (estimate)`
+      ? `~${usd(t.subscriptionCostUsd)} subscription use at API prices${paid ? "" : " ($0 paid)"}`
       : null;
   const money = [paid, subscription].filter(Boolean).join(", ");
-  return `Cost ${money}${partial ? ", partial" : ""}`;
+  return `${label}: ${money}${partial ? ", partial" : ""}`;
 }
 
 /** "2 agent tasks unknown", or null: finished tasks whose cost isn't in the money shown. */
@@ -54,15 +55,15 @@ export function formatCostTotals(t: CostTotals, partial = false): string {
 }
 
 /**
- * The short form for a board card or a roadmap row (AI-456): "$0.42 paid, ~$1.50 est.", or
- * "Cost unknown". The "~" and "est." mark subscription use priced at API rates, not money spent.
+ * The short form for a board card or a roadmap row (AI-456, AI-516): "$0.42 paid + ~$1.50 so
+ * far", or "Cost unknown". "So far" marks money already spent; "~" marks subscription use priced
+ * at API rates.
  */
 export function formatCostShort(t: CostTotals): string {
   if (t.unknownRuns === t.completedRuns) return "Cost unknown";
   const paid = t.paidCostUsd > 0 ? usd(t.paidCostUsd) + " paid" : null;
-  const subscription =
-    t.subscriptionCostUsd > 0 || !paid ? "~" + usd(t.subscriptionCostUsd) + " est." : null;
-  return [paid, subscription].filter(Boolean).join(", ");
+  const subscription = t.subscriptionCostUsd > 0 || !paid ? "~" + usd(t.subscriptionCostUsd) : null;
+  return [paid, subscription].filter(Boolean).join(" + ") + " so far";
 }
 
 /** "$1.20 to $3.40", or one figure when both ends round the same. */
@@ -73,33 +74,52 @@ export function formatRange(lowUsd: number, highUsd: number): string {
 const tickets = (n: number) => n + (n === 1 ? " ticket" : " tickets");
 
 /**
- * "About $12.00 to $30.00 to go (4 tickets; 2 not estimated)" (AI-457): what an epic's or a
- * milestone's unfinished tickets are likely to cost still. Null when none could be estimated.
+ * "Est. to build: $12.00 to $30.00 (4 tickets; 2 not estimated)" (AI-457, AI-516): what an
+ * epic's or a milestone's unfinished tickets are likely to cost still. Null when none could be
+ * estimated (`noBuildEstimate` says why).
  */
 export function formatRemaining(e: RemainingEstimate): string | null {
   if (e.estimatedTickets === 0) return null;
   const missing = e.unestimatedTickets > 0 ? "; " + e.unestimatedTickets + " not estimated" : "";
   return (
-    "About " +
+    "Est. to build: " +
     formatRange(e.remainingLowUsd, e.remainingHighUsd) +
-    " to go (" +
+    " (" +
     tickets(e.estimatedTickets) +
     missing +
     ")"
   );
 }
 
-/** The short form for a roadmap row: "~$12.00 to $30.00 to go". */
+/** The short form for a roadmap row: "~$12.00 to $30.00 to build". */
 export function formatRemainingShort(e: RemainingEstimate): string | null {
   if (e.estimatedTickets === 0) return null;
-  return "~" + formatRange(e.remainingLowUsd, e.remainingHighUsd) + " to go";
+  return "~" + formatRange(e.remainingLowUsd, e.remainingHighUsd) + " to build";
 }
 
-/** "Estimate $1.20 to $3.40, from 12 finished M tickets in all projects" (AI-457). */
+/**
+ * Why an epic has no build estimate (AI-516), or null when it has one or nothing is left to
+ * build. Estimates come from finished tickets of the same size (at least 3).
+ */
+export function noBuildEstimate(e: RemainingEstimate, tickets: number): string | null {
+  if (e.estimatedTickets > 0) return null;
+  if (tickets === 0) {
+    return "No build estimate yet: this epic has no tickets. Once its tickets exist, each one's size gives the estimate.";
+  }
+  if (e.unestimatedTickets === 0) return null;
+  const open = e.unestimatedTickets === 1 ? "its open ticket has" : "its open tickets have";
+  return (
+    "No build estimate yet: " +
+    open +
+    " no size, or too few finished tickets of that size (3 needed) to go on."
+  );
+}
+
+/** "Est. to build: $1.20 to $3.40, from 12 finished M tickets in all projects" (AI-457, AI-516). */
 export function formatTicketEstimate(e: SizeEstimate, size: string): string {
   const where = e.from === "project" ? "in this project" : "in all projects";
   return (
-    "Estimate " +
+    "Est. to build: " +
     formatRange(e.lowUsd, e.highUsd) +
     ", from " +
     e.samples +
@@ -110,25 +130,38 @@ export function formatTicketEstimate(e: SizeEstimate, size: string): string {
   );
 }
 
-export function formatTicketCost(cost: TicketCost): string {
+export function formatTicketCost(cost: TicketCost, label?: string): string {
   const quota = formatQuotaDelta(cost.quotaDelta);
-  return [formatMoney(cost), formatTokens(cost), quota && `quota ${quota}`, formatUnknown(cost)]
+  return [
+    formatMoney(cost, false, label),
+    formatTokens(cost),
+    quota && `quota ${quota}`,
+    formatUnknown(cost),
+  ]
     .filter(Boolean)
     .join(" · ");
 }
 
 /**
  * The ticket's total from the runs the panel already polls, with the API's own function, so it
- * moves when a run ends. Nothing until a run has finished.
+ * moves when a run ends. Nothing until a run has finished. An epic's own tasks draft its plan and
+ * tickets, so its line says "Drafting cost so far" (AI-516): its build cost is its tickets'.
  */
-export function TicketCostLine(path: { projectId: string; ticketId: string }) {
+export function TicketCostLine({
+  epic = false,
+  ...path
+}: {
+  projectId: string;
+  ticketId: string;
+  epic?: boolean;
+}) {
   const runs = useRuns(path).data;
   if (!runs) return null;
   const cost = ticketCost(runs);
   if (cost.completedRuns === 0) return null;
   return (
     <p aria-label="Ticket cost" className="text-sm text-muted-foreground">
-      {formatTicketCost(cost)}
+      {formatTicketCost(cost, epic ? "Drafting cost so far" : undefined)}
     </p>
   );
 }

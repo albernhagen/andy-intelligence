@@ -4,6 +4,7 @@ import { NO_COST } from "@andy/contracts";
 import { TicketService, syncEpicStages } from "@andy/domain";
 import { renderApp } from "@/test/harness";
 import { formatEpicRollup } from "@/components/EpicChildren";
+import { noBuildEstimate } from "@/components/TicketCostLine";
 
 const route = { harness: "claude-code", provider: "claude-sub", model: "sonnet" } as const;
 
@@ -86,7 +87,61 @@ describe("epic panel", () => {
     await harness.router.navigate({ to: `/p/ai/t/${epic.key}` });
 
     const progress = await screen.findByLabelText("Epic progress");
-    expect(progress.textContent).toBe("1 of 2 done · Cost ~$2.50 subscription (estimate)");
+    expect(progress.textContent).toBe(
+      "1 of 2 done · Cost so far: ~$2.50 subscription use at API prices ($0 paid)",
+    );
+  });
+
+  it("GivenOpenTicketsWithNoEstimate_WhenItsPanelOpens_ThenItSaysWhyThereIsNoBuildEstimate", async () => {
+    const { harness, epic } = await withEpic();
+    await harness.router.navigate({ to: `/p/ai/t/${epic.key}` });
+
+    // The open S ticket has no finished S tickets to go on.
+    expect((await screen.findByLabelText("Epic build estimate")).textContent).toBe(
+      "No build estimate yet: its open ticket has no size, or too few finished tickets of that size (3 needed) to go on.",
+    );
+  });
+
+  it("GivenAnEpicWithOnlyItsOwnDraftingTask_WhenItsPanelOpens_ThenItSaysDraftingCostAndNoBuildEstimate", async () => {
+    const harness = renderApp();
+    const { tracker, runs } = harness;
+    await tracker.createProject({ name: "MEDI", key: "MEDI" });
+    const epic = await tracker.createTicket("medi", { title: "Docker", type: "epic" }, "andy");
+    const run = await runs.create({
+      projectId: "medi",
+      ticketId: epic.id,
+      step: "plan",
+      route,
+      tier: null,
+    });
+    await runs.update(
+      run.id,
+      { status: "succeeded", costUsd: 0.38, endedAt: "2026-12-04T10:00:00.000Z" },
+      ["queued"],
+    );
+    await harness.router.navigate({ to: `/p/medi/t/${epic.key}` });
+
+    expect((await screen.findByLabelText("Ticket cost")).textContent).toBe(
+      "Drafting cost so far: ~$0.38 subscription use at API prices ($0 paid)",
+    );
+    expect((await screen.findByLabelText("Epic build estimate")).textContent).toMatch(
+      /^No build estimate yet: this epic has no tickets\./,
+    );
+  });
+
+  it("GivenEstimates_WhenNoBuildEstimateIsAsked_ThenOnlyAMissingOneHasAReason", () => {
+    const none = {
+      remainingLowUsd: 0,
+      remainingHighUsd: 0,
+      estimatedTickets: 0,
+      unestimatedTickets: 0,
+    };
+    expect(noBuildEstimate({ ...none, estimatedTickets: 1, remainingHighUsd: 2 }, 3)).toBeNull();
+    // Every ticket done: nothing left to build, nothing to explain.
+    expect(noBuildEstimate(none, 3)).toBeNull();
+    expect(noBuildEstimate({ ...none, unestimatedTickets: 2 }, 2)).toBe(
+      "No build estimate yet: its open tickets have no size, or too few finished tickets of that size (3 needed) to go on.",
+    );
   });
 
   it("GivenAFeature_WhenItsPanelOpens_ThenNoTicketsSection", async () => {
@@ -110,7 +165,9 @@ describe("epic panel", () => {
       },
       partial: true,
     });
-    expect(line).toBe("3 of 60 done · Cost ~$12.00 subscription (estimate), partial");
+    expect(line).toBe(
+      "3 of 60 done · Cost so far: ~$12.00 subscription use at API prices ($0 paid), partial",
+    );
   });
 
   it("GivenPaidAndSubscriptionCostWithTokens_WhenFormatted_ThenEachShowsApartWithTokens", () => {
@@ -128,7 +185,7 @@ describe("epic panel", () => {
       partial: false,
     });
     expect(line).toBe(
-      "2 of 4 done · Cost $0.42 paid, ~$1.50 subscription (estimate) · 1.2M tokens in, 34K out · 1 agent task unknown",
+      "2 of 4 done · Cost so far: $0.42 paid, ~$1.50 subscription use at API prices · 1.2M tokens in, 34K out · 1 agent task unknown",
     );
   });
 
@@ -138,7 +195,7 @@ describe("epic panel", () => {
       cost: { ...NO_COST, paidCostUsd: 0.4, estimatedCostUsd: 0.4, completedRuns: 1 },
       partial: false,
     });
-    expect(line).toBe("1 of 1 done · Cost $0.40 paid");
+    expect(line).toBe("1 of 1 done · Cost so far: $0.40 paid");
   });
 
   it("GivenOnlyUnknownCosts_WhenFormatted_ThenCostUnknown", () => {
