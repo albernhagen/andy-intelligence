@@ -258,6 +258,7 @@ export type QuestionFilter = z.infer<typeof QuestionFilter>;
 export const ProjectPatch = z.strictObject({
   autoRefine: z.boolean().optional(),
   autoBump: z.boolean().optional(),
+  autoCatchUp: z.boolean().optional(),
   autoBuild: z.boolean().optional(),
   buildEnabled: z.boolean().optional(),
   buildEnabledBy: z.string().max(320).nullable().optional(),
@@ -291,6 +292,7 @@ export type ProjectPatch = z.infer<typeof ProjectPatch>;
 export const ProjectSettings = ProjectPatch.pick({
   autoRefine: true,
   autoBump: true,
+  autoCatchUp: true,
   autoBuild: true,
   buildEnabled: true,
   planApproval: true,

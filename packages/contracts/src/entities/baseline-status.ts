@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CatchUpView } from "./catch-ups";
 
 /**
  * A managed repo's project baseline: the version it records and how its files differ from the
@@ -63,6 +64,13 @@ export const ProjectBaselineStatus = z.object({
   repos: z.array(BaselineRepoStatus),
   /** The CLI command for what the App can't write: `<repo>` and `<sha>` (a repo's `latest`) to fill in. */
   cli: z.string(),
+  /**
+   * AI-522: each platform catch-up and where it stands for this project (ticketed, pending, done,
+   * not applicable); empty for the baseline's own project. Reading may open due ones on its own.
+   */
+  catchUps: z.array(CatchUpView).default([]),
+  /** Why the catch-ups couldn't be read, one line; null when they were. */
+  catchUpError: z.string().max(300).nullable().default(null),
 });
 export type ProjectBaselineStatus = z.infer<typeof ProjectBaselineStatus>;
 

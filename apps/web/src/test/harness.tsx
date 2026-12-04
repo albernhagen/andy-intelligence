@@ -18,6 +18,7 @@ import {
   InMemorySpendCapsStore,
   InMemoryModelCatalogStore,
   InMemoryProjectLogoStore,
+  InMemoryCatchUpLedger,
   InMemoryNightLaunchStore,
   InMemoryReleaseNoteStore,
   InMemoryDigestSummaryStore,
@@ -118,6 +119,7 @@ export function renderApp(
     spendCapsStore,
     modelCatalogStore,
     projectLogos,
+    catchUps: new InMemoryCatchUpLedger(),
     ...(opts.chatModel
       ? { chatModel: opts.chatModel, spendLedger: new InMemorySpendLedger() }
       : {}),

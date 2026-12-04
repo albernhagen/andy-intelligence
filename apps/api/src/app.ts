@@ -31,6 +31,7 @@ import {
   type TicketCostStore,
   type SpendNoticeLedger,
   type DependencyBumpLedger,
+  type CatchUpLedger,
 } from "@andy/contracts";
 import type { CreatedApp } from "@andy/github";
 import { DomainError, type EmailNotificationsDeps } from "@andy/domain";
@@ -167,6 +168,11 @@ export interface AppDeps {
    * starts, on its own or by hand, and alert groups carry none.
    */
   dependencyBumps?: DependencyBumpLedger;
+  /**
+   * Platform catch-up tickets opened per project (AI-522): their dedupe and daily cap. Absent: no
+   * catch-up opens, on its own or by hand, and the Baseline page lists none.
+   */
+  catchUps?: CatchUpLedger;
   /**
    * Per-project change counters (AI-222): with them, every tracker and run write bumps its
    * project, and the board and ticket list serve unchanged polls from a cache. Without, no cache.

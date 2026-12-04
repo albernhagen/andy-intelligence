@@ -644,6 +644,7 @@ export function useUpdateProject(projectId: string) {
     async (body: {
       autoRefine?: boolean;
       autoBump?: boolean;
+      autoCatchUp?: boolean;
       dailyQuestionCap?: number;
       autoBuild?: boolean;
       buildEnabled?: boolean;
@@ -1205,6 +1206,22 @@ export function useBaselineRecheck(projectId: string) {
       ),
     onSuccess: (data) => queryClient.setQueryData(["baseline", projectId], data),
   });
+}
+
+/**
+ * Start catch-up (AI-522): opens a platform catch-up's ticket by hand, in the project's Up next.
+ * The Baseline section refetches, so the row then links the ticket.
+ */
+export function useStartCatchUp(projectId: string) {
+  const api = useApi();
+  return useWrite(async (entryId: string) =>
+    unwrap(
+      await api.POST("/api/projects/{projectId}/catch-ups", {
+        params: { path: { projectId } },
+        body: { entryId },
+      }),
+    ),
+  );
 }
 
 /** "Open update PR" (AI-496): the App opens one PR bringing the repo to the baseline. */
