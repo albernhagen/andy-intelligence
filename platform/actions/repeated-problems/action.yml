@@ -1,0 +1,20 @@
+name: Repeated problems
+description: >-
+  The informational "Repeated problems" PR check (AI-519): sweeps the project for repeated
+  problems on the control plane with the job's Actions OIDC token and lists its pending proposals
+  in the job summary (scripts/repeated-problems.mjs). Never fails. The caller's job needs
+  `id-token: write` and must not run PR code (check out the base).
+
+inputs:
+  control-plane-url:
+    description: The control plane's public URL, also the OIDC audience. Empty skips.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Check for repeated problems
+      shell: bash
+      env:
+        CONTROL_PLANE_URL: ${{ inputs.control-plane-url }}
+      run: node "$GITHUB_ACTION_PATH/../../../scripts/repeated-problems.mjs"

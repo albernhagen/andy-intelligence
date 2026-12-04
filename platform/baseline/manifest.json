@@ -34,6 +34,11 @@
       "pin": true
     },
     {
+      "path": ".github/workflows/repeated-problems.yml",
+      "from": ".github/workflows/repeated-problems.yml",
+      "pin": true
+    },
+    {
       "path": ".github/workflows/e2e.yml",
       "from": "template/.github/workflows/e2e.yml",
       "pin": true

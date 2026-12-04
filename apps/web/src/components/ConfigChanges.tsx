@@ -16,7 +16,7 @@ const button =
 /** The sweep button (AI-515: was "Check for lessons") and its visible one-line explanation. */
 export const FIND_REPEATED = "Find repeated problems";
 export const FIND_REPEATED_EXPLAINED =
-  "Looks at recent PR reviews and agent tasks for problems seen 3 or more times and proposes a rule for each. Runs on its own after each review and agent task; applies nothing.";
+  "Looks at recent PR reviews and agent tasks for problems seen 3 or more times and proposes a rule for each. Runs on its own on every PR and after each review and agent task; applies nothing.";
 
 export function ConfigChanges({ projectId }: { projectId?: string }) {
   const changes = useConfigChanges(projectId);
