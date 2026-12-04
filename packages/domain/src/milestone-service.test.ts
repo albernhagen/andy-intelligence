@@ -18,6 +18,7 @@ describe("MilestoneService", () => {
   let service: MilestoneService;
   let store: InMemoryMilestoneStore;
   let ids: number;
+  let changeIds: number;
 
   beforeEach(async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
@@ -26,6 +27,7 @@ describe("MilestoneService", () => {
     tracker = new InMemoryWorkTracker(() => new Date(NOW.getTime() + 1000 * tick++));
     changes = new InMemoryConfigChangeStore();
     ids = 0;
+    changeIds = 0;
     store = new InMemoryMilestoneStore();
     service = new MilestoneService(
       tracker,
@@ -33,6 +35,9 @@ describe("MilestoneService", () => {
       changes,
       () => NOW,
       () => `id${++ids}`,
+      // Every change shares NOW, so the log's newest-first order falls back to the id: sequential
+      // ids keep it fixed (a time-based id from one millisecond broke the tie at random).
+      () => `change-${String(++changeIds).padStart(4, "0")}`,
     );
     await tracker.createProject({ name: "Andy Intelligence", key: "AI" });
     await tracker.createProject({ name: "Ops", key: "OPS" });

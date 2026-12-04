@@ -1,15 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { screen, within } from "@testing-library/react";
 import { renderApp } from "@/test/harness";
+import { stubResizeObserver } from "@/test/resize-observer";
 
 /** AI-79 (ADR-0089 part 3): Settings → Local runners. */
 
 // Radix Checkbox measures its hidden input; jsdom has no ResizeObserver.
-globalThis.ResizeObserver ??= class {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-};
+stubResizeObserver();
 
 describe("runners page", () => {
   it("GivenAProject_WhenAndyMintsARunner_ThenTheSecretShowsOnceAndOnlyItsHashIsStored", async () => {

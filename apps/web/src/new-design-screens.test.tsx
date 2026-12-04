@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import { PAGE_LOAD, renderApp } from "@/test/harness";
+import { stubResizeObserver } from "@/test/resize-observer";
 
 /**
  * AI-378: Roadmap, Work, What's new, Dashboards, GitHub and Local runners on direction A. Each
@@ -9,11 +10,7 @@ import { PAGE_LOAD, renderApp } from "@/test/harness";
  */
 
 // Radix Checkbox and Select call APIs jsdom lacks.
-globalThis.ResizeObserver ??= class {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-};
+stubResizeObserver();
 Element.prototype.hasPointerCapture ??= () => false;
 Element.prototype.scrollIntoView ??= () => {};
 

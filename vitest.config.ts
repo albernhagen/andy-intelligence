@@ -1,4 +1,10 @@
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
+import api from "./apps/api/vitest.config.ts";
+import web from "./apps/web/vitest.config.ts";
+import contracts from "./packages/contracts/vitest.config.ts";
+import domain from "./packages/domain/vitest.config.ts";
+import github from "./packages/github/vitest.config.ts";
+import { mockingTests, sharedProjects } from "./vitest.isolation.ts";
 
 // Coverage floors (AI-407, AI-417): each package's measured coverage (2026-11-30) minus about 5
 // points, rounded down (first about 2, which failed PRs on noise). CI fails a PR that drops a
@@ -17,6 +23,9 @@ const floors = {
   "scripts/**": { lines: 73, statements: 73, functions: 78, branches: 68 },
 };
 
+const SCRIPT_TESTS = ["scripts/**/*.test.mjs", "platform/**/*.test.mjs"];
+const SCRIPT_MOCKS = mockingTests(".", ["scripts", "platform"]);
+
 export default defineConfig({
   test: {
     globalSetup: ["./vitest.temp-dir.ts"],
@@ -34,20 +43,31 @@ export default defineConfig({
       reporter: ["text-summary", "json-summary", "json"],
       thresholds: floors,
     },
+    // AI-511: most projects share one module graph per worker; files that mock modules run in an
+    // `-isolated` twin (vitest.isolation.ts). `store` (emulator, its own workflow) and
+    // `local-runner` (one file at a time, real processes) keep vitest's per-file isolation.
     projects: [
-      "packages/*",
-      "apps/api",
-      "apps/web",
+      ...sharedProjects("packages/contracts", contracts),
+      ...sharedProjects("packages/domain", domain),
+      ...sharedProjects("packages/github", github),
+      "packages/store",
+      ...sharedProjects("apps/api", api),
+      ...sharedProjects("apps/web", web, ["src", "scripts"]),
       "apps/local-runner",
       {
         test: {
           name: "scripts",
-          include: ["scripts/**/*.test.mjs", "platform/**/*.test.mjs"],
+          include: SCRIPT_TESTS,
+          exclude: [...configDefaults.exclude, ...SCRIPT_MOCKS],
+          isolate: false,
           // AI-219: the executor tests build git repos and run git subprocesses per test, which
           // passed the 5 s default under load. Same as local-runner (AI-138).
           testTimeout: 30_000,
         },
       },
+      ...(SCRIPT_MOCKS.length
+        ? [{ test: { name: "scripts-isolated", include: SCRIPT_MOCKS, testTimeout: 30_000 } }]
+        : []),
     ],
   },
 });
