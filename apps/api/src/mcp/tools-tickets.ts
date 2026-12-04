@@ -249,12 +249,14 @@ export async function listNeedsMe(deps: ToolDeps) {
     ? await deps.milestoneInterview.waiting(deps.actor)
     : [];
   const milestoneReviews = await readableWaitingReviews(deps);
-  const counts = waitingCounts(inbox, [
-    ...projectPlans,
-    ...epicBreakdowns,
-    ...milestoneInterviews,
-    ...milestoneReviews,
-  ]);
+  const dependencyAlerts = deps.dependencyAlerts
+    ? await deps.dependencyAlerts.read()
+    : NO_DEPENDENCY_ALERTS;
+  const counts = waitingCounts(
+    inbox,
+    [...projectPlans, ...epicBreakdowns, ...milestoneInterviews, ...milestoneReviews],
+    dependencyAlerts.groups,
+  );
   return {
     // The same numbers as the header and picker (AI-347); `total` adds waiting drafts and plans
     // (AI-478), as the header's number does.
@@ -263,6 +265,7 @@ export async function listNeedsMe(deps: ToolDeps) {
       tickets: counts.tickets,
       stale: counts.stale,
       decisions: counts.decisions,
+      alerts: counts.alerts,
       byProject: Object.fromEntries(counts.byProject),
     },
     cards,
@@ -279,10 +282,8 @@ export async function listNeedsMe(deps: ToolDeps) {
     waitingMerges: deps.waitingMerges
       ? await deps.waitingMerges.read()
       : { merges: [], truncated: false },
-    // AI-498: the same list as the inbox's "Security alerts".
-    dependencyAlerts: deps.dependencyAlerts
-      ? await deps.dependencyAlerts.read()
-      : NO_DEPENDENCY_ALERTS,
+    // AI-498: the same list as the inbox's "Security alerts"; AI-514: `groups` are its rows.
+    dependencyAlerts,
   };
 }
 

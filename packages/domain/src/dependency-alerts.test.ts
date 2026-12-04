@@ -1,12 +1,20 @@
-import { InMemoryCodeHost, InMemoryWorkTracker, type HostDependencyAlert } from "@andy/contracts";
+import {
+  InMemoryCodeHost,
+  InMemoryWorkTracker,
+  type DependencyAlert,
+  type HostDependencyAlert,
+} from "@andy/contracts";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   DEPENDENCY_ALERT_REPOS_MAX,
   DEPENDENCY_ALERT_RETRY_MS,
   DEPENDENCY_ALERT_TTL_MS,
   DependencyAlertsReader,
+  compareVersions,
   dependencyAlertAdvice,
   dependencyAlertProblem,
+  groupDependencyAlerts,
+  packageAlertsUrl,
 } from "./dependency-alerts";
 
 /** AI-498: open high and critical dependency alerts in Needs-you, each with why and what to do. */
@@ -129,6 +137,7 @@ describe("dependency alerts", () => {
     const read = await mixed.read();
     expect(read.problems.map((p) => p.kind)).toEqual(["read_failed"]);
     expect(read.alerts).toHaveLength(1);
+    expect(read.groups.map((g) => g.numbers)).toEqual([[7]]);
   });
 
   it("GivenAFailedRead_WhenReadAfterAMinute_ThenItIsReadAgain", async () => {
@@ -165,6 +174,7 @@ describe("dependency alerts", () => {
   it("GivenNoCodeHost_WhenRead_ThenNothingIsListed", async () => {
     expect(await new DependencyAlertsReader(tracker, null).read()).toEqual({
       alerts: [],
+      groups: [],
       problems: [],
       truncated: false,
     });
@@ -182,5 +192,93 @@ describe("dependency alerts", () => {
       expect(p.headline.length).toBeGreaterThan(0);
       expect(p.nextStep.length).toBeGreaterThan(0);
     }
+  });
+});
+
+/** AI-514: one row per repo and package, with the one bump that clears them all. */
+describe("grouped dependency alerts", () => {
+  const listed = (over: Partial<HostDependencyAlert> & { repo?: string }): DependencyAlert => {
+    const { repo = "albernhagen/medi", ...rest } = over;
+    const a = alert({ packageName: "golang.org/x/crypto", ecosystem: "go", ...rest });
+    return { ...a, projectId: "medi", repo, ...dependencyAlertAdvice(a) };
+  };
+
+  it("GivenNineAlertsOnOnePackage_WhenGrouped_ThenOneRowNamesTheBumpThatClearsAll", () => {
+    const alerts = [
+      ...[1, 2, 3, 4, 5, 6, 7].map((n) =>
+        listed({ number: n, severity: "critical", patchedVersion: n === 3 ? "0.52.0" : "0.45.0" }),
+      ),
+      listed({ number: 8, patchedVersion: "0.31.0" }),
+      listed({ number: 9, patchedVersion: "0.43.0" }),
+    ];
+
+    const [group, ...rest] = groupDependencyAlerts(alerts);
+
+    expect(rest).toEqual([]);
+    expect(group).toMatchObject({
+      repo: "albernhagen/medi",
+      packageName: "golang.org/x/crypto",
+      severity: "critical",
+      count: 9,
+      critical: 7,
+      fixVersion: "0.52.0",
+      fixesAll: true,
+      headline: "9 security alerts on golang.org/x/crypto: 7 critical, 2 high",
+      numbers: [1, 2, 3, 4, 5, 6, 7, 8, 9],
+    });
+    expect(group!.nextStep).toContain(
+      "Bump golang.org/x/crypto to 0.52.0 or later: that clears all 9",
+    );
+    expect(group!.url).toBe(packageAlertsUrl("albernhagen/medi", "golang.org/x/crypto"));
+  });
+
+  it("GivenOneAlert_WhenGrouped_ThenItKeepsTheAlertsOwnHeadline", () => {
+    const one = listed({ number: 4 });
+
+    const [group] = groupDependencyAlerts([one]);
+
+    expect(group).toMatchObject({ count: 1, severity: "high", headline: one.headline });
+  });
+
+  it("GivenTwoPackagesAndTwoRepos_WhenGrouped_ThenEachPairIsItsOwnRowInFirstAlertOrder", () => {
+    const groups = groupDependencyAlerts([
+      listed({ number: 1, severity: "critical" }),
+      listed({ number: 2, packageName: "golang.org/x/net" }),
+      listed({ number: 3, repo: "albernhagen/other" }),
+      listed({ number: 4 }),
+    ]);
+
+    expect(groups.map((g) => [g.repo, g.packageName, g.numbers])).toEqual([
+      ["albernhagen/medi", "golang.org/x/crypto", [1, 4]],
+      ["albernhagen/medi", "golang.org/x/net", [2]],
+      ["albernhagen/other", "golang.org/x/crypto", [3]],
+    ]);
+  });
+
+  it("GivenSomeAlertsWithoutAFix_WhenGrouped_ThenItSaysToBumpAndToReplaceOrDismissTheRest", () => {
+    const [partial] = groupDependencyAlerts([
+      listed({ number: 1, patchedVersion: "0.52.0" }),
+      listed({ number: 2, patchedVersion: null }),
+    ]);
+    const [none] = groupDependencyAlerts([listed({ number: 3, patchedVersion: null })]);
+
+    expect(partial).toMatchObject({ fixVersion: "0.52.0", fixesAll: false });
+    expect(partial!.nextStep).toContain("Some alerts have no fixed version yet");
+    expect(none).toMatchObject({ fixVersion: null, fixesAll: false });
+    expect(none!.nextStep).toContain("No fixed version");
+  });
+
+  it("GivenVersions_WhenCompared_ThenNumericPartsAndPreReleasesOrderThem", () => {
+    expect(compareVersions("0.52.0", "0.45.10")).toBe(1);
+    expect(compareVersions("v1.2", "1.2.0")).toBe(0);
+    expect(compareVersions("1.2.0-rc.1", "1.2.0")).toBe(-1);
+    expect(compareVersions("1.2.0", "1.2.0-rc.1")).toBe(1);
+    expect(compareVersions("1.2.0-beta", "1.2.0-alpha")).toBe(1);
+  });
+
+  it("GivenAScopedPackage_WhenItsAlertsLinkIsBuilt_ThenTheQueryIsEncoded", () => {
+    expect(packageAlertsUrl("o/r", "@scope/pkg")).toBe(
+      "https://github.com/o/r/security/dependabot?q=is%3Aopen%20package%3A%40scope%2Fpkg",
+    );
   });
 });

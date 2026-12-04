@@ -63,6 +63,12 @@ describe("needs you", () => {
     const counts = waitingCounts({ questions: [], tickets: [] }, [{ projectId: "medi" }]);
     expect(counts).toMatchObject({ total: 1, tickets: 0, decisions: 1 });
   });
+
+  it("GivenSecurityAlertRows_WhenCounted_ThenEachRowCountsOnceInTheTotalAndItsProject", () => {
+    const counts = waitingCounts({ questions: [], tickets: [] }, [], [{ projectId: "medi" }]);
+    expect(counts).toMatchObject({ total: 1, tickets: 0, decisions: 0, alerts: 1 });
+    expect(Object.fromEntries(counts.byProject)).toEqual({ medi: 1 });
+  });
 });
 
 const full = (id: string, fields: Partial<Ticket>) =>

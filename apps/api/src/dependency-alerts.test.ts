@@ -114,9 +114,15 @@ describe("dependency alerts in Needs-you", () => {
           nextStep: expect.stringMatching(/security update PR.*7\.1\.2/),
         },
       ],
+      // AI-514: one row per repo and package, with the bump that clears it.
+      groups: [
+        { projectId: "medi", repo: MEDI, packageName: "undici", count: 1, fixVersion: "7.1.2" },
+      ],
       problems: [{ projectId: "ai", repo: AI, kind: "no_permission" }],
       truncated: false,
     });
+    // AI-514: the alert row counts in the header's number, on MCP as on the web.
+    expect((await call("list_needs_me")).data.counts).toMatchObject({ alerts: 1 });
     // One host read per repo, whichever surface asked first (ADR-0028: cached per TTL).
     expect(host.dependencyAlertReads.sort()).toEqual([AI, MEDI]);
   });
