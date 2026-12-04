@@ -17,6 +17,10 @@ import {
 import {
   AGENT_ENVIRONMENT,
   ONBOARDING_DIRS,
+  REGISTRATION_BRANCH,
+  baselinePrFact,
+  missingBaselineFiles,
+  type BaselinePrFact,
   PROTECT_MAIN_RULESET,
   onboarding,
   type OnboardingRepoFacts,
@@ -31,7 +35,7 @@ import type { RouteModule } from "./services";
  * A managed project's onboarding (AI-381): every step of runbook `managed-project.md` with its
  * status, for the setup path and MCP `project_setup`. The steps are decided by the domain from
  * facts read here: the repo, five folder listings and six settings through the `CodeHost` port
- * (at most 12 code-host calls, ADR-0028), cached per project, plus the project's refine tasks.
+ * (at most 14 code-host calls, ADR-0028: the baseline PR's two only while baseline files are missing), cached per project, plus the project's refine tasks.
  * Read-only toward the code host: no step is run, no secret or token is read. Actions settings
  * read only once the App has Administration, and the reviewer token is proven by a finished
  * review (AI-446); until then Andy marks those steps done, owner only.
@@ -138,6 +142,30 @@ const rulesetActive = (status: number, data: unknown) =>
       r.name === PROTECT_MAIN_RULESET && r.enforcement === "active",
   );
 
+/**
+ * The App's open registration baseline PR (branch `baseline/<sha7>`, not an update PR) and the
+ * sha its branch's `.andy/baseline.json` records, checked by the domain before any command shows
+ * it. Two reads: the open PR list and the record.
+ */
+async function readBaselinePr(
+  host: CodeHost,
+  repo: string,
+): Promise<SettingFact<BaselinePrFact | null>> {
+  try {
+    const open = await host.listOpenPullRequests(repo, "baseline/");
+    if (open === null) return { kind: "unknown", error: "the GitHub App can't see the repo" };
+    const pr = open.find((p) => REGISTRATION_BRANCH.test(p.branch));
+    if (!pr) return { kind: "read", value: null };
+    const record = await host.readFile(repo, ".andy/baseline.json", pr.branch);
+    const fact = baselinePrFact(pr, record);
+    return fact
+      ? { kind: "read", value: fact }
+      : { kind: "unknown", error: `PR #${pr.number}'s .andy/baseline.json has no matching sha` };
+  } catch (err) {
+    return { kind: "unknown", error: errorText(err) };
+  }
+}
+
 /** Reads what the steps need from the code host: the repo, its folders and three settings. */
 export async function readOnboardingRepo(
   host: CodeHost | null,
@@ -199,12 +227,16 @@ export async function readOnboardingRepo(
           ? policies
           : { kind: "read", value: { exists: true, mainOnly: policies.value } };
     }
+    const files = Object.fromEntries(ONBOARDING_DIRS.map((dir, i) => [dir, listings[i] ?? null]));
+    // The App's baseline PR, only while baseline files are missing (AI-524): two more reads.
+    const baselinePr =
+      missingBaselineFiles(files).length > 0 ? await readBaselinePr(host, name) : null;
     return {
       kind: "read",
       repo: name,
       private: found.private,
       defaultBranch: found.defaultBranch,
-      files: Object.fromEntries(ONBOARDING_DIRS.map((dir, i) => [dir, listings[i] ?? null])),
+      files,
       ruleset,
       environment: env2,
       actions:
@@ -217,6 +249,7 @@ export async function readOnboardingRepo(
                 value: { allowed: actionsAllowed.value, readOnly: actionsReadOnly.value },
               },
       reviewed,
+      baselinePr,
     };
   } catch (err) {
     const error = errorText(err);
