@@ -10,7 +10,7 @@ ARG NODE_SHA256_ARM64=eb187837a2230d4047161ac0be008584e16b46f726e9c9490ee35dc6b1
 ARG PNPM_VERSION=10.28.0
 # The version the pinned claude-code-action installs (its src/entrypoints/run.ts); the self-test
 # fails when they differ (AI-437).
-ARG CLAUDE_CODE_VERSION=2.1.329
+ARG CLAUDE_CODE_VERSION=2.1.332
 
 RUN apt-get update -qq \
   && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
