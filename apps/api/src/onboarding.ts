@@ -35,7 +35,7 @@ import type { RouteModule } from "./services";
  * A managed project's onboarding (AI-381): every step of runbook `managed-project.md` with its
  * status, for the setup path and MCP `project_setup`. The steps are decided by the domain from
  * facts read here: the repo, five folder listings and six settings through the `CodeHost` port
- * (at most 14 code-host calls, ADR-0028: the baseline PR's two only while baseline files are missing), cached per project, plus the project's refine tasks.
+ * (at most 18 code-host calls, ADR-0028: the baseline PR read, up to 5 PR-list pages and the record, only while baseline files are missing), cached per project, plus the project's refine tasks.
  * Read-only toward the code host: no step is run, no secret or token is read. Actions settings
  * read only once the App has Administration, and the reviewer token is proven by a finished
  * review (AI-446); until then Andy marks those steps done, owner only.
@@ -145,7 +145,7 @@ const rulesetActive = (status: number, data: unknown) =>
 /**
  * The App's open registration baseline PR (branch `baseline/<sha7>`, not an update PR) and the
  * sha its branch's `.andy/baseline.json` records, checked by the domain before any command shows
- * it. Two reads: the open PR list and the record.
+ * it. Up to six reads: the open PR list (at most `OPEN_PR_PAGES` pages) and the record.
  */
 async function readBaselinePr(
   host: CodeHost,
@@ -228,7 +228,7 @@ export async function readOnboardingRepo(
           : { kind: "read", value: { exists: true, mainOnly: policies.value } };
     }
     const files = Object.fromEntries(ONBOARDING_DIRS.map((dir, i) => [dir, listings[i] ?? null]));
-    // The App's baseline PR, only while baseline files are missing (AI-524): two more reads.
+    // The App's baseline PR, only while baseline files are missing (AI-524): up to six more reads.
     const baselinePr =
       missingBaselineFiles(files).length > 0 ? await readBaselinePr(host, name) : null;
     return {
