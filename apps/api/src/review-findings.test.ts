@@ -137,6 +137,28 @@ describe("POST /review/findings", () => {
     const pending = await (await s.t.call("/api/config-changes?projectId=ai")).json();
     expect(JSON.stringify(pending)).toContain("missing-test");
   });
+
+  it("GivenFindingsOnTwoEarlierPrs_WhenAThirdPrsVerdictLands_ThenAProposalIsWrittenWithoutAndy", async () => {
+    const s = await setup();
+    s.log.add(
+      ...[1, 2].map((pr) => ({
+        ...finding,
+        severity: "should-fix" as const,
+        projectId: "ai",
+        repo: REPO,
+        pullNumber: pr,
+        reviewer: "adversarial" as const,
+        headSha: HEAD,
+        recordedAt: "2026-11-03T00:00:00.000Z",
+      })),
+    );
+    s.as({ repository: REPO, workflow_ref: reviewRef("adversarial", 3) });
+
+    expect((await s.post({ headSha: HEAD, findings: [finding] })).status).toBe(201);
+
+    const pending = await (await s.t.call("/api/config-changes?projectId=ai")).json();
+    expect(JSON.stringify(pending)).toContain("missing-test");
+  });
 });
 
 describe("reviewCaller", () => {

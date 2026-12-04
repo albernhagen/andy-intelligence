@@ -45,7 +45,7 @@ export function registerConfigTools(
     "sweep_config_proposals",
     {
       description:
-        "Checks a project's review findings from its 20 latest reviewed PRs and writes one pending config change per finding kind seen on 3 or more of them. Also reads its agent tasks that ended in the last 30 days (at most 200; no model call) and writes one per cause repeated on 3 or more tasks of one step: timed out, result rejected, CI red on the first try, a review check failed, reworked, or cost 3 times its step and size's median. At most 5 new per source, 10 pending per project. Never applies a change. A second sweep within a minute does nothing (throttled).",
+        "Find repeated problems, now (the web Inbox's button). The same sweep also runs on its own after each recorded PR review and each ended agent task, at most once per project per 10 minutes. Checks a project's review findings from its 20 latest reviewed PRs and writes one pending config change per finding kind seen on 3 or more of them. Also reads its agent tasks that ended in the last 30 days (at most 200; no model call) and writes one per cause repeated on 3 or more tasks of one step: timed out, result rejected, CI red on the first try, a review check failed, reworked, or cost 3 times its step and size's median. At most 5 new per source, 10 pending per project. Never applies a change. A second sweep within a minute does nothing (throttled).",
       inputSchema: { project: ProjectKey },
       annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },

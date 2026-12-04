@@ -11,7 +11,7 @@ How PR review findings reach the control plane (ADR-0097: review findings become
 - **Identity only from the token.** The repo, PR number and reviewer (security or adversarial) come only from `repository` and `workflow_ref`. The body carries just the head SHA (40 hex) and the findings; a strict schema rejects any other field. A finding's severity must be one that reviewer uses.
 - **Replay and overwrite.** A verdict replaces the same reviewer's earlier verdict on the same PR, so a repeat post changes nothing new.
 - **The job.** It checks out the base SHA, so the poster script comes from the base branch, holds only `contents: read` and `id-token: write`, and is `continue-on-error`: a failed post never fails the review.
-- **Forged findings (R5).** A PR can edit its own review workflow and post made-up findings for itself. They are untrusted data: they only feed the config proposals sweep, whose titles are sanitized and shown as plain text ([`ui-and-mcp.md`](ui-and-mcp.md)), and nothing changes until Andy accepts a proposal.
+- **Forged findings (R5).** A PR can edit its own review workflow and post made-up findings for itself. They are untrusted data: they only feed the config proposals sweep, which also runs on its own after each recorded verdict and each ended agent task (AI-515: at most once per project per 10 minutes per instance; still at most 5 new per source and 10 pending per project), whose titles are sanitized and shown as plain text ([`ui-and-mcp.md`](ui-and-mcp.md)), and nothing changes until Andy accepts a proposal.
 - **No new credential.** It reuses the Actions OIDC verifier; no secret, IAM grant or GitHub permission is added.
 
 ## System security review coverage (AI-493)

@@ -455,7 +455,18 @@ describe("a milestone's next step (AI-453)", () => {
     ).milestones.map((m) => m.nextStep);
 
   it("GivenAnApprovedMilestoneWithNoEpics_ThenStartItsInterview_AndOthersHaveNoStep", () => {
-    expect(steps(PROJECT, ON)).toEqual([{ kind: "start_interview" }, null, null]);
+    expect(steps(PROJECT, ON)).toEqual([
+      { kind: "start_interview" },
+      null,
+      { kind: "refine_interview" },
+    ]);
+  });
+
+  it("GivenAMilestoneWithEpics_ThenItsInterviewCanRefineIt_OnlyWithChatOnAndNoInterview", () => {
+    expect(steps(PROJECT, ON)[2]).toEqual({ kind: "refine_interview" });
+    expect(steps(PROJECT, { on: false, reason: "off" })[2]).toBeNull();
+    expect(steps(PROJECT, null)[2]).toBeNull();
+    expect(steps({ ...PROJECT, milestoneInterview: interview("m1", 0) }, ON)[2]).toBeNull();
   });
 
   it("GivenChatOff_ThenTheStepSaysWhy_AndUnknownChatGivesNone", () => {
@@ -526,8 +537,11 @@ describe("a milestone's next step (AI-453)", () => {
         return ON;
       },
     );
-    expect((await reader.project("ai")).milestones[0]!.nextStep).toBeNull();
-    expect(asked).toEqual([]);
+    expect((await reader.project("ai")).milestones[0]!.nextStep).toEqual({
+      kind: "refine_interview",
+    });
+    expect(asked).toEqual(["ai"]);
+    asked.length = 0;
     tickets = [];
     expect((await reader.project("ai")).milestones[0]!.nextStep).toEqual({
       kind: "start_interview",

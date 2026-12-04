@@ -275,6 +275,21 @@ describe("epic breakdown on the epic panel (AI-383)", () => {
     ).toBeTruthy();
   });
 
+  it("GivenAWaitingDraftThatAskedNothing_WhenItsPanelOpens_ThenItOffersRedraftWithQuestions", async () => {
+    // AI-517: a draft from before AI-481 asked nothing; one click redrafts it to ask.
+    const { h, epic } = await withWaiting();
+    const section = await openPanel(h, epic.key);
+    expect(await within(section).findByText(/This draft asked you no questions/)).toBeTruthy();
+    const button = within(section).getByRole("button", { name: "Redraft with questions" });
+    expect(button.hasAttribute("disabled")).toBe(false);
+    expect(within(section).getByText(/asks you its open decisions as questions/)).toBeTruthy();
+
+    await h.user.click(button);
+
+    // The harness project has no repo, so the API refuses with its own message.
+    expect(await within(section).findByText("project AI has no repo")).toBeTruthy();
+  });
+
   it("GivenAWaitingDraft_WhenAndyApproves_ThenTheTicketsAreCreatedUnderTheEpic", async () => {
     const { h, epic } = await withWaiting();
     const section = await openPanel(h, epic.key);

@@ -295,4 +295,29 @@ describe("milestone interview", () => {
     );
     expect(row.textContent).toContain("use Breakdown to draft its tickets");
   });
+
+  it("GivenAMilestoneWithEpics_ThenTheRoadmapAndItsPageStillLinkItsInterview", async () => {
+    const model = new InMemoryChatModel({ chunks: ["Hi."], usage, toolInput: proposal("E", []) });
+    const harness = await page(model, "/p/ai/roadmap");
+    const epic = await harness.tracker.createTicket(
+      "ai",
+      { title: "Totals", type: "epic" },
+      "andy",
+    );
+    await harness.tracker.updateTicket("ai", epic.id, { fields: { milestoneId: "m1" } }, "andy");
+    await harness.queryClient.invalidateQueries();
+    const row = () => document.querySelector('[data-milestone="m1"]') as HTMLElement;
+    const lead = await within(row()).findByRole("link", { name: "Interview with Claude" });
+    expect(lead.getAttribute("href")).toBe("/p/ai/m/m1#milestone-interview");
+    expect(row().textContent).toContain("Refine: Interview with Claude to refine it");
+    expect(row().textContent).not.toContain("No epics yet");
+
+    await harness.router.navigate({ href: "/p/ai/m/m1" });
+    const summary = await screen.findByRole("region", { name: "Summary" }, PAGE_LOAD);
+    expect(
+      (await within(summary).findByRole("link", { name: "Interview with Claude" })).getAttribute(
+        "href",
+      ),
+    ).toBe("/p/ai/m/m1#milestone-interview");
+  });
 });
