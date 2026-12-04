@@ -1,5 +1,6 @@
 import { cleanup, configure } from "@testing-library/react";
 import { afterEach } from "vitest";
+import { resetToasts } from "@/components/ui/toast";
 import { PAGE_LOAD } from "./timeouts";
 
 // AI-219: every page test renders cold through the in-process API, and those renders are pure CPU
@@ -23,4 +24,8 @@ afterEach(() => {
   cleanup();
   // The remembered project scope (lib/scope.ts) must not leak between tests.
   if (typeof window !== "undefined") window.localStorage.clear();
+  // AI-511: files share one module graph and document per worker (`isolate: false`), so drop what
+  // a test leaves behind outside its render: queued toasts, and portals or focus guards on <body>.
+  resetToasts();
+  if (typeof document !== "undefined") document.body.replaceChildren();
 });
