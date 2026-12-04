@@ -2,11 +2,15 @@ name: UI screenshots
 
 # Playwright checks for the web app (ADR-0059: Visual checks): every screen against the real API
 # over seeded fakes. What a spec asserts about behaviour is the gate; how a screen looks never
-# fails (AI-464, ADR-0176). On a PR the job renders the base and the PR and uploads the screens
-# that differ; screenshot-report.yml shows them, before and after, in the PR description. No
-# images are read from the repo. Steps: platform/actions/ui-screenshots. A PR that is docs-only
-# (AI-358), or where no changed file can affect the web app (AI-406), reports a pass without
-# running, naming why; pushes to main always run.
+# fails (AI-464, ADR-0176). A few minutes, not ten (AI-509):
+# - the suite is dealt across 4 parallel shard jobs (scripts/e2e-shard.mjs);
+# - a push to main renders every screen and caches the renders by commit (`save` job);
+# - a PR runs once, against main's cached renders, and uploads the screens that differ;
+#   screenshot-report.yml shows them, before and after, in the PR description. A PR never
+#   checks out or builds its base, and no images are read from the repo.
+# `ui-screenshots`, the required check, is the last job: it passes only when every shard passed,
+# or when the scope job found a PR that is docs-only (AI-358) or can't affect the web app
+# (AI-406). Steps: platform/actions/ui-screenshots.
 
 on:
   pull_request:
@@ -20,21 +24,97 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  ui-screenshots:
+  scope:
     runs-on: ubuntu-latest
-    # Cap (ADR-0028); the Playwright config also caps each test run at 5 minutes. A PR run
-    # installs and renders twice: the base, then the PR (AI-464).
-    timeout-minutes: 20
+    timeout-minutes: 5 # cap (ADR-0028)
     permissions:
       contents: read
-    # One pinned image, so the base and the PR render with the same browser and fonts.
-    container:
-      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+      base-sha: ${{ steps.base.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
           persist-credentials: false
-      - uses: ./platform/actions/ui-screenshots
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      # The PR's base: the merge commit's first parent, whose main renders are the before.
+      - name: Base commit
+        id: base
+        if: github.event_name == 'pull_request'
+        run: echo "sha=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
+      - uses: ./platform/actions/ui-screenshots/scope
+        id: scope
         with:
           base-ref: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+
+  shard:
+    needs: scope
+    if: needs.scope.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    # Cap (ADR-0028); the Playwright config also caps each test run.
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        index: [1, 2, 3, 4]
+    # One pinned image, so main and the PR render with the same browser and fonts.
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./platform/actions/ui-screenshots
+        with:
+          mode: ${{ github.event_name == 'pull_request' && 'compare' || 'render' }}
+          base-sha: ${{ needs.scope.outputs.base-sha }}
+          shard-index: ${{ matrix.index }}
+          shard-total: 4
+
+  # main only: the shards' renders, cached by commit for PRs to compare against. Runs in the same
+  # image as the shards, so the cache's archive format matches the PRs' restore. Main's own code.
+  save:
+    needs: shard
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5 # cap (ADR-0028)
+    permissions:
+      contents: read
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: platform/actions/ui-screenshots
+      - uses: ./platform/actions/ui-screenshots/save
+        with:
+          sha: ${{ github.sha }}
+
+  # The required check. On a PR it also merges the shards' changed screens into the one
+  # `screenshot-changes` artifact the screenshot report reads (information, never a failure).
+  ui-screenshots:
+    needs: [scope, shard]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5 # cap (ADR-0028)
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            platform/actions/ui-screenshots
+      - uses: ./platform/actions/ui-screenshots/finish
+        with:
+          scope-result: ${{ needs.scope.result }}
+          run: ${{ needs.scope.outputs.run }}
+          shard-result: ${{ needs.shard.result }}
+          compare: ${{ github.event_name == 'pull_request' }}
