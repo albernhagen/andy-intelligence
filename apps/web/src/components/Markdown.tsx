@@ -20,7 +20,7 @@ export function Markdown({ children, className, breaks = false }: MarkdownProps)
   return (
     <div
       className={cn(
-        "space-y-2 break-words",
+        "space-y-2 wrap-anywhere",
         breaks && "[&_li]:whitespace-pre-line [&_p]:whitespace-pre-line",
         "[&_table]:block [&_table]:overflow-x-auto [&_table]:text-xs [&_th]:border [&_th]:border-border [&_th]:px-2 [&_th]:py-1 [&_th]:text-left [&_th]:font-medium [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1",
         "[&_del]:text-muted-foreground [&_li:has(>input)]:list-none [&_li>input]:mr-1",
@@ -72,7 +72,7 @@ export function InlineMarkdown({
   return (
     <span
       className={cn(
-        "break-words [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:text-[0.85em]",
+        "wrap-anywhere [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:text-[0.85em]",
         className,
       )}
     >

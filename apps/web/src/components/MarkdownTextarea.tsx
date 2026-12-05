@@ -49,7 +49,7 @@ export function MarkdownTextarea({
           type="button"
           aria-pressed={preview}
           onClick={() => setPreview(!preview)}
-          className="rounded px-1 underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+          className="inline-flex items-center rounded px-1 underline-offset-2 max-sm:min-h-11 max-sm:px-2 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
         >
           {preview ? "Edit markdown" : "Preview markdown"}
         </button>
