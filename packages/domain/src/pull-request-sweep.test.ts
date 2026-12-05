@@ -11,6 +11,7 @@ import {
   PR_SWEEP_INTERVAL_MS,
   PR_SWEEP_MAX_PR_READS,
   PullRequestSweep,
+  needsCheck,
   repoOfPullRequestUrl,
 } from "./pull-request-sweep";
 import { PullRequestTickets } from "./pull-requests";
@@ -46,6 +47,17 @@ describe("repoOfPullRequestUrl", () => {
     expect(repoOfPullRequestUrl(`https://github.com/${REPO}/pull/480`)).toBe(REPO);
     expect(repoOfPullRequestUrl("https://example.com/a/b/pull/1")).toBeNull();
     expect(repoOfPullRequestUrl(`https://github.com/${REPO}/issues/4`)).toBeNull();
+  });
+});
+
+describe("needsCheck", () => {
+  it("GivenLinkStatesAndStages_WhenChecked_ThenOnlyOpenLinksOrHalfAppliedMovesAreRead", () => {
+    expect(needsCheck("open", "in_progress")).toBe(true);
+    expect(needsCheck("merged", "ready_for_review")).toBe(true);
+    expect(needsCheck("merged", "ready")).toBe(true);
+    expect(needsCheck("merged", "in_progress")).toBe(false);
+    expect(needsCheck("closed", "ready_for_review")).toBe(true);
+    expect(needsCheck("closed", "in_progress")).toBe(false);
   });
 });
 
@@ -115,6 +127,46 @@ describe("PullRequestSweep", () => {
     expect((await reload(open)).stage).toBe("ready_for_review");
     expect((await reload(verified)).stage).toBe("in_progress");
     expect(getPullRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it("GivenApplyThrowsOnOneTicket_WhenSwept_ThenTheRestAreSweptAndTheNextRunRetries", async () => {
+    const first = await linked("ready_for_review", 490, "open", "merged");
+    const second = await linked("ready_for_review", 491, "open", "merged");
+    const prTickets = new PullRequestTickets(service, tracker, { verifying: false });
+    const real = prTickets.apply.bind(prTickets);
+    let calls = 0;
+    // The first apply writes the merged link, then its move fails (the half-applied case).
+    vi.spyOn(prTickets, "apply").mockImplementation(async (event, p) => {
+      if (calls++ === 0) {
+        await tracker.linkPullRequest(
+          project.id,
+          first.id,
+          { ...event.pullRequest, mergeSha: null },
+          "system",
+        );
+        throw new Error("firestore write failed");
+      }
+      return real(event, p);
+    });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const s = new PullRequestSweep(tracker, { getPullRequest }, prTickets, () => new Date(clock));
+    const result = await s.sweep(project);
+    expect(result.failed).toBe(1);
+    expect((await reload(first)).stage).toBe("ready_for_review");
+    expect((await reload(second)).stage).toBe("done");
+    await s.sweep(project);
+    expect((await reload(first)).stage).toBe("done");
+    log.mockRestore();
+  });
+
+  it("GivenAnEpicBranchMergeAlreadyLinked_WhenSwept_ThenNotReapplied", async () => {
+    const t = await linked("ready_for_review", 492, "merged", "merged");
+    github.set(492, { ...github.get(492)!, intoDefaultBranch: false });
+    const result = await sweep.sweep(project);
+    expect(result.applied).toEqual([]);
+    expect(
+      (await tracker.listEvents(project.id, t.id)).filter((e) => e.kind === "comment"),
+    ).toEqual([]);
   });
 
   it("GivenGitHubFails_WhenSwept_ThenNothingChangesAndTheFailureCounts", async () => {

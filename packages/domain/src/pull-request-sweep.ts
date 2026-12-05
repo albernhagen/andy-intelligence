@@ -3,6 +3,7 @@ import type {
   CodeHostEvent,
   Project,
   PullRequest,
+  PullRequestLink,
   Stage,
   Ticket,
   WorkTracker,
@@ -14,8 +15,9 @@ import { ticketKeyFor, type PullRequestTickets } from "./pull-requests";
  * left AI-407 in Ready for review for a week after PR #480 merged. The sweep reads each open
  * ticket's latest linked PR; when the link still says open but GitHub says merged or closed, it
  * applies the same handling as the webhook (`PullRequestTickets.apply` with a `closed` action)
- * and adds a timeline comment naming the sweep. A link already merged or closed is never re-read,
- * so a ticket that left Verifying on a failed verify task stays where it is.
+ * and adds a timeline comment naming the sweep. A settled link is re-read only when an earlier
+ * move failed half-way (`needsCheck`), so a ticket that left Verifying on a failed verify task
+ * stays where it is. One ticket's failure is logged and counted; the run goes on.
  *
  * Automatic: the webhook runs it for a project at most once an hour per instance, on any recorded
  * delivery from that project's repos (checks run on every push, so any active repo gets it).
@@ -53,6 +55,19 @@ function log(severity: "INFO" | "WARNING", message: string, fields: Record<strin
 export function repoOfPullRequestUrl(url: string): string | null {
   const m = /^https:\/\/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/pull\/\d+$/.exec(url);
   return m ? `${m[1]}/${m[2]}` : null;
+}
+
+/**
+ * Whether a ticket's latest link is worth a GitHub read: still open (the missed event), or
+ * settled while the ticket still sits where that event moves it from. `apply` writes the link
+ * before the move, so a move that failed leaves a merged link on a Ready or Ready for review
+ * ticket, or a closed link on a Ready for review one. A merged link on an In progress ticket is
+ * a settled state (a failed verify task moves it back), so it is left alone.
+ */
+export function needsCheck(link: PullRequestLink["state"], stage: Stage): boolean {
+  if (link === "open") return true;
+  if (link === "merged") return stage === "ready" || stage === "ready_for_review";
+  return stage === "ready_for_review";
 }
 
 export class PullRequestSweep {
@@ -112,7 +127,7 @@ export class PullRequestSweep {
       if (!ticket) break;
       result.linksRead++;
       const link = await this.tracker.getLatestPullRequest(project.id, ticket.id);
-      if (link?.state !== "open") continue;
+      if (!link || !needsCheck(link.state, ticket.stage)) continue;
       const repo = repoOfPullRequestUrl(link.url);
       if (!repo || !repos.has(repo.toLowerCase())) continue;
       result.prsRead++;
@@ -122,11 +137,24 @@ export class PullRequestSweep {
         continue;
       }
       if (pr.state === "open") continue;
+      // A link already settled is re-applied only for a merge or close into the default branch
+      // (an epic-branch merge only links, so it would repeat every run).
+      if (link.state !== "open" && !pr.intoDefaultBranch) continue;
       // The PR must still name this ticket, as the webhook would have read it.
       if (ticketKeyFor(project.key, pr) !== ticket.key) continue;
       const state = pr.state;
-      if (await this.apply(project, repo, pr, state, ticket)) {
-        result.applied.push({ ticket: ticket.key, pr: pr.number, outcome: state });
+      try {
+        if (await this.apply(project, repo, pr, state, ticket)) {
+          result.applied.push({ ticket: ticket.key, pr: pr.number, outcome: state });
+        }
+      } catch (err) {
+        // One ticket's failure never ends the run; the next run retries it (`needsCheck`).
+        result.failed++;
+        log("WARNING", "pull request sweep couldn't apply", {
+          ticket: ticket.key,
+          number: pr.number,
+          error: String(err).slice(0, 300),
+        });
       }
     }
     this.cursor.set(project.id, start + i);
