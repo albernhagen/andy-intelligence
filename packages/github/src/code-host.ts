@@ -68,6 +68,10 @@ const MAX_REPOS = 100;
 /** Caps on the gate's reads (ADR-0028); a longer listing comes back `complete: false`. */
 const PER_PAGE = 100;
 const MAX_FILE_PAGES = 3;
+/** Pages of check runs read per commit (AI-530): a busy main's head carries more than 100. */
+const MAX_CHECK_PAGES = 5;
+/** GitHub lists at most 250 commits on a PR: three pages cover them. */
+const MAX_COMMIT_PAGES = 3;
 
 type GitHubRepo = { full_name: string; default_branch: string; private: boolean; html_url: string };
 
@@ -376,24 +380,28 @@ export class GitHubCodeHost implements CodeHost {
   async listHeadChecks(fullName: string, sha: string): Promise<Listing<HeadCheck>> {
     const client = await this.repoClient(fullName);
     if (!client) return { items: [], complete: true };
-    const res = await client.octokit.request("GET /repos/{owner}/{repo}/commits/{ref}/check-runs", {
-      ...client.repo,
-      ref: sha,
-      filter: "latest",
-      per_page: PER_PAGE,
-    });
-    return {
-      complete: res.data.total_count <= res.data.check_runs.length,
-      items: res.data.check_runs.map((c) =>
-        HeadCheck.parse({
-          name: c.name.slice(0, 256),
-          status: c.status === "completed" || c.status === "in_progress" ? c.status : "queued",
-          conclusion: c.conclusion ? toConclusion(c.conclusion) : null,
-          sourceId: c.app ? String(c.app.id) : null,
-          id: c.id,
-        }),
-      ),
-    };
+    const items: HeadCheck[] = [];
+    for (let page = 1; page <= MAX_CHECK_PAGES; page++) {
+      const res = await client.octokit.request(
+        "GET /repos/{owner}/{repo}/commits/{ref}/check-runs",
+        { ...client.repo, ref: sha, filter: "latest", per_page: PER_PAGE, page },
+      );
+      items.push(
+        ...res.data.check_runs.map((c) =>
+          HeadCheck.parse({
+            name: c.name.slice(0, 256),
+            status: c.status === "completed" || c.status === "in_progress" ? c.status : "queued",
+            conclusion: c.conclusion ? toConclusion(c.conclusion) : null,
+            sourceId: c.app ? String(c.app.id) : null,
+            id: c.id,
+          }),
+        ),
+      );
+      if (items.length >= res.data.total_count) return { items, complete: true };
+      // A short page before the total is reached: runs moved between pages, so it can't be trusted.
+      if (res.data.check_runs.length < PER_PAGE) return { items, complete: false };
+    }
+    return { items, complete: false };
   }
 
   async checkLog(fullName: string, checkId: number, maxChars: number): Promise<string | null> {
@@ -457,20 +465,24 @@ export class GitHubCodeHost implements CodeHost {
   ): Promise<Listing<PullRequestCommit>> {
     const client = await this.repoClient(fullName);
     if (!client) return { items: [], complete: true };
-    const res = await client.octokit.request(
-      "GET /repos/{owner}/{repo}/pulls/{pull_number}/commits",
-      { ...client.repo, pull_number: number, per_page: PER_PAGE },
-    );
-    return {
-      complete: res.data.length < PER_PAGE,
-      items: res.data.map((c) =>
-        PullRequestCommit.parse({
-          sha: c.sha,
-          // Commits by the publish job's git identity have no linked account: the name says it.
-          author: c.author?.login ?? c.commit.author?.name ?? null,
-        }),
-      ),
-    };
+    const items: PullRequestCommit[] = [];
+    for (let page = 1; page <= MAX_COMMIT_PAGES; page++) {
+      const res = await client.octokit.request(
+        "GET /repos/{owner}/{repo}/pulls/{pull_number}/commits",
+        { ...client.repo, pull_number: number, per_page: PER_PAGE, page },
+      );
+      items.push(
+        ...res.data.map((c) =>
+          PullRequestCommit.parse({
+            sha: c.sha,
+            // Commits by the publish job's git identity have no linked account: the name says it.
+            author: c.author?.login ?? c.commit.author?.name ?? null,
+          }),
+        ),
+      );
+      if (res.data.length < PER_PAGE) return { items, complete: true };
+    }
+    return { items, complete: false };
   }
 
   async readFile(fullName: string, path: string, ref: string): Promise<string | null> {
