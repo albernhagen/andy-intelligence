@@ -610,8 +610,17 @@ describe("reads (ADR-0028)", () => {
     expect(ai.ticketsByStage).toMatchObject({ backlog: 1, ready: 1, done: 0 });
     expect(counted).toHaveBeenCalledWith("ai");
     expect(counted).toHaveBeenCalledWith("ops");
-    // Only the Needs-you inbox lists tickets: once per project (from its snapshot in the app, AI-319).
-    expect(listed.mock.calls.map(([projectId]) => projectId).sort()).toEqual(["ai", "ops"]);
+    // Once per project for each reader of the Needs-you count (AI-539): the inbox and the merges
+    // waiting (each from the ticket snapshot in the app, AI-319) and the board behind the epics
+    // to break down (the board's cache in the app). No other ticket reads.
+    expect(listed.mock.calls.map(([projectId]) => projectId).sort()).toEqual([
+      "ai",
+      "ai",
+      "ai",
+      "ops",
+      "ops",
+      "ops",
+    ]);
   });
 });
 

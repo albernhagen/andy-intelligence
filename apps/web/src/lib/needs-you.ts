@@ -2,6 +2,7 @@ import type { Stage, TicketType, Worker } from "@andy/contracts";
 
 /** The inbox's order and grouping live in `@andy/domain`, shared with the API and MCP (AI-40). */
 export {
+  countIn,
   inboxCards,
   inboxItems,
   isStale,

@@ -11,9 +11,7 @@ import {
 import {
   DomainError,
   NO_STORED_COSTS,
-  NO_DEPENDENCY_ALERTS,
   inboxCards,
-  waitingCounts,
   epicStateOf,
   readEpicRollup,
   statusLineTickets,
@@ -29,6 +27,7 @@ import {
 } from "@andy/domain";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { countsView, readWaiting } from "../waiting-counts";
 import { run, summary, type ToolDeps } from "./tools";
 
 /**
@@ -219,7 +218,10 @@ async function planWaiting(deps: ToolDeps, ticket: Ticket) {
 
 /** The inbox in the domain's order (`inboxCards`), one card per ticket. */
 export async function listNeedsMe(deps: ToolDeps) {
-  const inbox = await deps.service.needsYou();
+  const waiting = await readWaiting(deps, deps.actor, (id) =>
+    deps.projectAccess.canRead(deps.actor, id),
+  );
+  const { inbox, projectPlans, epicBreakdowns, milestoneInterviews, milestoneReviews } = waiting;
   const { active, stale } = inboxCards(inbox);
   const ordered = [...active, ...stale];
   const repos = reposReader(deps);
@@ -243,31 +245,10 @@ export async function listNeedsMe(deps: ToolDeps) {
       };
     }),
   );
-  const projectPlans = deps.plans ? await deps.plans.waiting() : [];
-  const epicBreakdowns = deps.breakdowns ? await deps.breakdowns.waiting() : [];
-  const milestoneInterviews = deps.milestoneInterview
-    ? await deps.milestoneInterview.waiting(deps.actor)
-    : [];
-  const milestoneReviews = await readableWaitingReviews(deps);
-  const dependencyAlerts = deps.dependencyAlerts
-    ? await deps.dependencyAlerts.read()
-    : NO_DEPENDENCY_ALERTS;
-  const counts = waitingCounts(
-    inbox,
-    [...projectPlans, ...epicBreakdowns, ...milestoneInterviews, ...milestoneReviews],
-    dependencyAlerts.groups,
-  );
   return {
-    // The same numbers as the header and picker (AI-347); `total` adds waiting drafts and plans
-    // (AI-478), as the header's number does.
-    counts: {
-      total: counts.total,
-      tickets: counts.tickets,
-      stale: counts.stale,
-      decisions: counts.decisions,
-      alerts: counts.alerts,
-      byProject: Object.fromEntries(counts.byProject),
-    },
+    // The same numbers as the header, side nav, inbox heading and What's next: one per inbox row
+    // with an action (AI-347, AI-478, AI-539).
+    counts: countsView(waiting.counts),
     cards,
     questions: cards.flatMap((c) => c.questions),
     tickets: await withWorkers(deps, inbox.tickets),
@@ -279,11 +260,13 @@ export async function listNeedsMe(deps: ToolDeps) {
     // AI-483: milestone reviews with findings to decide, or a failure; read with milestone_review.
     milestoneReviews,
     // AI-218: the same list as the inbox's "Waiting for your merge".
-    waitingMerges: deps.waitingMerges
-      ? await deps.waitingMerges.read()
-      : { merges: [], truncated: false },
+    waitingMerges: waiting.waitingMerges,
     // AI-498: the same list as the inbox's "Security alerts"; AI-514: `groups` are its rows.
-    dependencyAlerts,
+    dependencyAlerts: waiting.dependencyAlerts,
+    // AI-539: pending config proposals (accept_config_change / reject_config_change) and a new
+    // project's epics with no stories yet (start_epic_breakdown), as the inbox lists them.
+    configProposals: waiting.configProposals,
+    epicsToBreakDown: waiting.epicsToBreakDown,
   };
 }
 
@@ -433,13 +416,4 @@ export function registerTicketTools(server: McpServer, deps: ToolDeps): void {
 async function withWorkers(deps: ToolDeps, tickets: Ticket[]) {
   const workers = await deps.service.workersFor(tickets);
   return tickets.map((t) => ({ ...summary(t), worker: workers.get(t.id) }));
-}
-
-/** Reviews waiting for Andy, only on projects this caller may read (the REST route does too). */
-export async function readableWaitingReviews(deps: ToolDeps) {
-  const all = deps.milestoneReviews ? await deps.milestoneReviews.waiting() : [];
-  const readable = await Promise.all(
-    all.map((w) => deps.projectAccess.canRead(deps.actor, w.projectId)),
-  );
-  return all.filter((_, i) => readable[i]);
 }

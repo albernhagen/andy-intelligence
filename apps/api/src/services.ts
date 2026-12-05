@@ -882,6 +882,18 @@ export function createServices(raw: AppDeps): Services {
           now,
         )
       : null;
+  // AI-218: PRs the merge mode leaves for Andy; release notes read from the connected host.
+  const waitingMerges = new WaitingMergesReader(
+    deps.tracker,
+    deps.runs,
+    connection ? new ConnectedCodeHost(connection) : null,
+    tickets,
+    now,
+    // AI-388: each listed PR's place in its repo's merge queue.
+    mergeQueue,
+  );
+  // AI-518: read through the bumps, which start each group's bump ticket on its own.
+  const dependencyAlerts = dependencyBumps ?? alertsReader;
   return {
     deps,
     now,
@@ -954,6 +966,17 @@ export function createServices(raw: AppDeps): Services {
       onboarding,
       roadmap,
       mergeHolds,
+      // AI-539: the needs-you action counts what the inbox counts.
+      {
+        service,
+        plans,
+        breakdowns,
+        milestoneInterview,
+        milestoneReviews: reviews,
+        dependencyAlerts,
+        waitingMerges,
+        configProposals,
+      },
     ),
     spend: new SpendSettingsService(
       projects,
@@ -974,18 +997,8 @@ export function createServices(raw: AppDeps): Services {
     // AI-393: project logos; absent without a logo store (routes and tools both).
     logos: deps.projectLogos ? new ProjectLogoService(deps.tracker, deps.projectLogos, now) : null,
     releaseRequests,
-    // AI-218: PRs the merge mode leaves for Andy; release notes read from the connected host.
-    waitingMerges: new WaitingMergesReader(
-      deps.tracker,
-      deps.runs,
-      connection ? new ConnectedCodeHost(connection) : null,
-      tickets,
-      now,
-      // AI-388: each listed PR's place in its repo's merge queue.
-      mergeQueue,
-    ),
-    // AI-518: read through the bumps, which start each group's bump ticket on its own.
-    dependencyAlerts: dependencyBumps ?? alertsReader,
+    waitingMerges,
+    dependencyAlerts,
     dependencyBumps,
     digestSummaries,
     // AI-220: MCP `merge_pr`, through the connected host with the gate's findings source.
