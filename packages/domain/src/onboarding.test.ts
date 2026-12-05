@@ -274,7 +274,7 @@ describe("onboarding", () => {
             files: missingWorkflow(),
             baselinePr: {
               kind: "read",
-              value: { ...PR, sha: SHA, deployKind: "cloud-run" },
+              value: { kind: "registration", ...PR, sha: SHA, deployKind: "cloud-run" },
             },
           }),
         }),
@@ -286,6 +286,24 @@ describe("onboarding", () => {
       );
       expect(s.link).toEqual({ label: "Open baseline PR #7", url: PR.url });
       expect(s.instruction).toContain("#7");
+    });
+
+    it("GivenTheAppsOpenUpdatePr_WhenDecided_ThenNothingToRunAndThePrIsLinked", () => {
+      const url = `https://github.com/${REPO}/pull/10`;
+      const o = onboarding(
+        facts({
+          repo: readRepo({
+            files: missingWorkflow(),
+            baselinePr: { kind: "read", value: { kind: "update", number: 10, url } },
+          }),
+        }),
+      );
+
+      const s = step(o, "baseline_pr");
+      expect(s.commands).toEqual([]);
+      expect(s.link).toEqual({ label: "Open update PR #10", url });
+      expect(s.instruction).toContain("update PR #10");
+      expect(s.status).toBe("not_yet");
     });
 
     it("GivenNoOpenBaselinePr_WhenDecided_ThenPlaceholdersStayAndTheStepSaysWhy", () => {
@@ -318,6 +336,7 @@ describe("onboarding", () => {
     it("GivenARecord_WhenChecked_ThenOnlyAMatchingFullShaAndKnownKindPass", () => {
       const record = (o: object) => JSON.stringify(o);
       expect(baselinePrFact(PR, record({ version: SHA }))).toEqual({
+        kind: "registration",
         ...PR,
         sha: SHA,
         deployKind: "none",

@@ -171,6 +171,23 @@ describe("onboarding API (AI-381)", () => {
     expect(step.link?.label).toMatch(/^Open baseline PR #\d+$/);
   });
 
+  it("GivenTheAppsUpdatePrIsOpen_WhenRead_ThenTheStepLinksItWithNothingToRun", async () => {
+    const t = await setup();
+    await t.host.proposeFiles(REPO, {
+      branch: "baseline/update-1a42244",
+      files: [{ path: "README.md", content: "x" }],
+      message: "m",
+      title: "t",
+      body: "b",
+    });
+
+    const { body } = await t.read();
+
+    const step = body.steps.find((s) => s.key === "baseline_pr")!;
+    expect(step.commands).toEqual([]);
+    expect(step.link?.label).toMatch(/^Open update PR #\d+$/);
+  });
+
   it("GivenEveryBaselineFileOnMain_WhenRead_ThenNoPullRequestIsListed", async () => {
     const t = await setup();
     t.fullyOnboard();

@@ -63,8 +63,8 @@ export type OnboardingRepoFacts =
        */
       reviewed: SettingFact<boolean>;
       /**
-       * The App's open registration baseline PR (AI-524), read only while baseline files are
-       * missing (null: not read). Its sha fills in the finish command.
+       * The App's open baseline PR (AI-524), read only while baseline files are missing (null:
+       * not read): a registration PR's sha fills in the finish command; an update PR needs none.
        */
       baselinePr: SettingFact<BaselinePrFact | null> | null;
     };
@@ -74,7 +74,8 @@ export type OnboardingRepoFacts =
  * `.andy/baseline.json`. Every field is checked by `baselinePrFact` before it reaches a command
  * Andy copies into a terminal.
  */
-export interface BaselinePrFact {
+export interface RegistrationPrFact {
+  kind: "registration";
   number: number;
   url: string;
   branch: string;
@@ -82,8 +83,22 @@ export interface BaselinePrFact {
   deployKind: DeployKind;
 }
 
+/**
+ * The App's update PR (ADR-0202, branch `baseline/update-<sha7>`): it writes every missing file,
+ * workflows included, so there is nothing to run, only a PR to merge.
+ */
+export interface UpdatePrFact {
+  kind: "update";
+  number: number;
+  url: string;
+}
+
+export type BaselinePrFact = RegistrationPrFact | UpdatePrFact;
+
 /** The registration PR's branch: `baseline/` and the 7-hex sha (not `baseline/update-…`). */
 export const REGISTRATION_BRANCH = /^baseline\/([0-9a-f]{7})$/;
+/** The App's update PR's branch (ADR-0202). */
+export const UPDATE_BRANCH = /^baseline\/update-[0-9a-f]{7}$/;
 
 /**
  * Checks a registration PR and its `.andy/baseline.json` text: the branch is `baseline/<sha7>`,
@@ -93,7 +108,7 @@ export const REGISTRATION_BRANCH = /^baseline\/([0-9a-f]{7})$/;
 export function baselinePrFact(
   pr: { number: number; url: string; branch: string },
   record: string | null,
-): BaselinePrFact | null {
+): RegistrationPrFact | null {
   const short = REGISTRATION_BRANCH.exec(pr.branch)?.[1];
   if (!short || record === null) return null;
   let parsed: { version?: unknown; deployKind?: unknown } | null;
@@ -107,7 +122,7 @@ export function baselinePrFact(
   if (typeof sha !== "string" || !/^[0-9a-f]{40}$/.test(sha) || !sha.startsWith(short)) return null;
   const kind = DeployKind.safeParse(parsed.deployKind ?? "none");
   if (!kind.success) return null;
-  return { ...pr, sha, deployKind: kind.data };
+  return { kind: "registration", ...pr, sha, deployKind: kind.data };
 }
 
 export interface OnboardingFacts {
@@ -278,15 +293,17 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
   ];
 
   const missing = r ? missingBaselineFiles(r.files) : [];
-  const pr = r?.baselinePr?.kind === "read" ? r.baselinePr.value : null;
+  const found = r?.baselinePr?.kind === "read" ? r.baselinePr.value : null;
+  const pr = found?.kind === "registration" ? found : null;
+  const updatePr = found?.kind === "update" ? found : null;
   // Why the finish command keeps its placeholders, when baseline files are missing (AI-524).
   const prWhy = !r?.baselinePr
     ? null
     : r.baselinePr.kind === "unknown"
       ? `couldn't read the App's baseline PR (${r.baselinePr.error}): copy the line from its description`
-      : pr
+      : found
         ? null
-        : "no open baseline PR from the App: run onboard instead, or copy the line from the PR's description";
+        : "no open baseline PR from the App. Already onboarded? Open the App's update PR in project settings → Baseline (it adds workflows too). New repo? Run onboard";
   const baselineChecks: OnboardingCheck[] = r
     ? [
         check(
@@ -396,27 +413,36 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
       how: "live",
       checks: repoChecks,
     },
-    baseline_pr: {
-      key: "baseline_pr",
-      instruction: pr
-        ? `Run the finish command for baseline PR #${pr.number} (sha filled in), review, merge.`
-        : `Ran onboard? It opened and merged the baseline PR: nothing to do. Else, on the App's baseline PR: run its finish command (the description has the line with the sha), review, merge.${prWhy ? ` The command shows placeholders: ${prWhy}.` : ""}`,
-      commands: [
-        {
-          label: "Add what the App left out",
-          text: pr
-            ? baseline(
-                `finish ${repo} --ref ${pr.sha} --branch ${pr.branch}${pr.deployKind === "none" ? "" : ` --deploy-kind ${pr.deployKind}`}`,
-              )
-            : baseline(`finish ${repo} --ref <sha> --branch baseline/<sha7>`),
+    baseline_pr: updatePr
+      ? {
+          key: "baseline_pr",
+          instruction: `The baseline moved on since this repo was onboarded. The App's update PR #${updatePr.number} adds every missing file, workflows included: review and merge it. Nothing to run.`,
+          commands: [],
+          link: link(`Open update PR #${updatePr.number}`, updatePr.url),
+          how: "live",
+          checks: baselineChecks,
+        }
+      : {
+          key: "baseline_pr",
+          instruction: pr
+            ? `Run the finish command for baseline PR #${pr.number} (sha filled in), review, merge.`
+            : `Ran onboard? It opened and merged the baseline PR: nothing to do. Else, on the App's baseline PR: run its finish command (the description has the line with the sha), review, merge.${prWhy ? ` The command shows placeholders: ${prWhy}.` : ""}`,
+          commands: [
+            {
+              label: "Add what the App left out",
+              text: pr
+                ? baseline(
+                    `finish ${repo} --ref ${pr.sha} --branch ${pr.branch}${pr.deployKind === "none" ? "" : ` --deploy-kind ${pr.deployKind}`}`,
+                  )
+                : baseline(`finish ${repo} --ref <sha> --branch baseline/<sha7>`),
+            },
+          ],
+          link: pr
+            ? link(`Open baseline PR #${pr.number}`, pr.url)
+            : link("Open the repo's pull requests", gh("/pulls")),
+          how: "live",
+          checks: baselineChecks,
         },
-      ],
-      link: pr
-        ? link(`Open baseline PR #${pr.number}`, pr.url)
-        : link("Open the repo's pull requests", gh("/pulls")),
-      how: "live",
-      checks: baselineChecks,
-    },
     repo_settings: {
       key: "repo_settings",
       instruction:
