@@ -1,0 +1,288 @@
+import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
+import {
+  DigestSettings,
+  DigestSettingsPatch,
+  WorkTrackerError,
+  type DependencyAlerts,
+  type EventActor,
+  type WaitingEpicBreakdown,
+  type WaitingMerge,
+  type WaitingMilestoneInterview,
+  type WaitingMilestoneReview,
+} from "@andy/contracts";
+import {
+  inboxCards,
+  needsYouLine,
+  requireCan,
+  type DailyDigest,
+  type DigestItem,
+  type NeedsYou,
+  type WaitingPlan,
+} from "@andy/domain";
+import { actorOf, type AuthEnv } from "./auth";
+import type { RouteModule } from "./services";
+
+/**
+ * The daily Needs-you digest (AI-558, ADR-0211): what goes in it, read from the same sources as
+ * the inbox and MCP `list_needs_me`, and its settings routes. The rules (when, caps, wording) are
+ * `DailyDigest` in `@andy/domain`.
+ */
+
+/** Where each waiting thing comes from: the services the inbox reads. */
+export interface DigestSources {
+  tracker: {
+    listProjects(): Promise<
+      readonly {
+        id: string;
+        key: string;
+        archived?: boolean;
+        briefDraft?: {
+          output: { questions?: readonly { required: boolean }[] };
+          answers: readonly { question: number }[];
+        } | null;
+      }[]
+    >;
+  };
+  needsYou: () => Promise<NeedsYou>;
+  plans: () => Promise<readonly WaitingPlan[]>;
+  breakdowns: () => Promise<readonly WaitingEpicBreakdown[]>;
+  interviews: () => Promise<readonly WaitingMilestoneInterview[]>;
+  reviews: () => Promise<readonly WaitingMilestoneReview[]>;
+  merges: () => Promise<{ merges: readonly WaitingMerge[] }>;
+  /** Read only: never the bump-starting read (AI-518). */
+  alerts: () => Promise<Pick<DependencyAlerts, "groups">>;
+}
+
+const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+
+/**
+ * Everything waiting on Andy now, each linked to where he settles it. A source that fails is left
+ * out (logged), so one broken reader never stops the digest.
+ */
+export async function readDigestItems(s: DigestSources, appUrl: string): Promise<DigestItem[]> {
+  const projects = (await s.tracker.listProjects()).filter((p) => !p.archived);
+  const keyOf = new Map(projects.map((p) => [p.id, p.key]));
+  const key = (id: string) => keyOf.get(id) ?? id.toUpperCase();
+  const at = (projectId: string, path: string) =>
+    `${appUrl}/p/${encodeURIComponent(projectId)}${path}`;
+  const settle = async <T>(what: string, read: () => Promise<T>, fallback: T): Promise<T> => {
+    try {
+      return await read();
+    } catch (err) {
+      console.log(
+        JSON.stringify({
+          severity: "WARNING",
+          message: "daily digest: a source was left out",
+          component: "notify-digest",
+          source: what,
+          error: String(err),
+        }),
+      );
+      return fallback;
+    }
+  };
+
+  const [inbox, plans, breakdowns, interviews, reviews, merges, alerts] = await Promise.all([
+    settle("needs-you", s.needsYou, null),
+    settle("plans", s.plans, []),
+    settle("breakdowns", s.breakdowns, []),
+    settle("interviews", s.interviews, []),
+    settle("reviews", s.reviews, []),
+    settle("merges", s.merges, { merges: [] }),
+    settle("alerts", s.alerts, { groups: [] }),
+  ]);
+
+  const items: DigestItem[] = [];
+  // Brief drafts' open questions (AI-502): not in the inbox yet, read off each project.
+  for (const p of projects) {
+    const questions = p.briefDraft?.output.questions ?? [];
+    const answered = new Set((p.briefDraft?.answers ?? []).map((a) => a.question));
+    const open = questions.filter((_, i) => !answered.has(i));
+    if (open.length === 0) continue;
+    const required = open.filter((q) => q.required).length;
+    items.push({
+      kind: "brief",
+      project: p.key,
+      label: "Brief draft",
+      line: `${plural(open.length, "open question")}${required ? ` (${required} required)` : ""} to answer`,
+      link: at(p.id, "/brief"),
+    });
+  }
+  for (const plan of plans) {
+    items.push({
+      kind: "plan",
+      project: plan.key,
+      label: "Project plan",
+      line: "Plan waiting: approve it, answer its questions or send it back",
+      link: at(plan.projectId, "/settings"),
+    });
+  }
+  for (const w of interviews) {
+    items.push({
+      kind: "interview",
+      project: w.projectKey,
+      label: `Milestone ${w.milestoneName}`,
+      line: `${plural(w.open, "open question")}${w.requiredOpen ? ` (${w.requiredOpen} required)` : ""} in its interview`,
+      link: at(w.projectId, `/m/${encodeURIComponent(w.milestoneId)}`),
+    });
+  }
+  for (const w of breakdowns) {
+    const drafted = w.breakdown.proposal.tickets.length;
+    const asked = w.breakdown.proposal.questions.length;
+    items.push({
+      kind: "breakdown",
+      project: w.projectKey,
+      label: `${w.epicKey}: ${w.epicTitle}`,
+      line: `Breakdown waiting: ${plural(drafted, "drafted ticket")}${asked ? `, ${plural(asked, "question")}` : ""} to approve or send back`,
+      link: at(w.projectId, `/t/${encodeURIComponent(w.epicKey)}`),
+    });
+  }
+  if (inbox) {
+    for (const card of inboxCards(inbox).active) {
+      const t = card.ticket;
+      if (!t) continue;
+      items.push({
+        kind: "ticket",
+        project: key(card.projectId),
+        label: `${t.key}: ${t.title}`,
+        line: needsYouLine(card.questions, t),
+        link: at(card.projectId, `/t/${encodeURIComponent(t.key)}`),
+      });
+    }
+  }
+  for (const r of reviews) {
+    items.push({
+      kind: "review",
+      project: r.projectKey,
+      label: `Milestone ${r.milestoneName}`,
+      line: r.reason,
+      link: at(r.projectId, `/m/${encodeURIComponent(r.milestoneId)}`),
+    });
+  }
+  for (const m of merges.merges) {
+    items.push({
+      kind: "merge",
+      project: key(m.projectId),
+      label: `${m.ticketKey}: ${m.ticketTitle}`,
+      line: `PR #${m.prNumber} is clean and waits for your merge`,
+      link: at(m.projectId, `/t/${encodeURIComponent(m.ticketKey)}`),
+    });
+  }
+  for (const g of alerts.groups) {
+    items.push({
+      kind: "alert",
+      project: key(g.projectId),
+      label: `${g.repo}: ${g.packageName}`,
+      line: `${g.headline}. ${g.nextStep}`,
+      link: at(g.projectId, "/inbox"),
+    });
+  }
+  return items;
+}
+
+export const DigestStatusSchema = DigestSettings.extend({
+  timeZone: z.string(),
+  nextAt: z.string().nullable(),
+}).openapi("DigestStatus");
+
+const ErrorBody = z.object({ error: z.string() });
+const NOT_CONFIGURED =
+  "email is not configured, so there is no digest (runbook email-notifications.md)";
+
+const patchRoute = createRoute({
+  security: [{ bearer: [] }],
+  method: "patch",
+  path: "/api/notify/email/digest",
+  request: {
+    body: { content: { "application/json": { schema: DigestSettingsPatch } }, required: true },
+  },
+  responses: {
+    200: {
+      content: { "application/json": { schema: DigestStatusSchema } },
+      description: "The daily digest's settings and next send time",
+    },
+    409: {
+      content: { "application/json": { schema: ErrorBody } },
+      description: "Email is not configured",
+    },
+  },
+});
+
+const SendNowResult = z
+  .object({
+    sent: z.boolean(),
+    items: z.number().int().min(0),
+    /** Why nothing was sent: nothing is waiting. */
+    reason: z.string().nullable(),
+  })
+  .openapi("DigestSendResult");
+
+const sendRoute = createRoute({
+  security: [{ bearer: [] }],
+  method: "post",
+  path: "/api/notify/email/digest/send",
+  responses: {
+    200: {
+      content: { "application/json": { schema: SendNowResult } },
+      description: "The digest went out now, or nothing was waiting",
+    },
+    409: {
+      content: { "application/json": { schema: ErrorBody } },
+      description: "Email is not configured",
+    },
+    502: {
+      content: { "application/json": { schema: ErrorBody } },
+      description: "The email provider refused the send",
+    },
+  },
+});
+
+/** The one rule for PATCH …/digest and MCP `set_daily_digest`. */
+export async function updateDigest(
+  digest: DailyDigest | null,
+  patch: z.infer<typeof DigestSettingsPatch>,
+  by: EventActor,
+) {
+  requireCan(by, "change_email_settings", null);
+  if (!digest) throw new WorkTrackerError("conflict", NOT_CONFIGURED);
+  return digest.update(patch, by);
+}
+
+/** The one rule for POST …/digest/send and MCP `send_digest_now`. */
+export async function sendDigestNow(
+  digest: DailyDigest | null,
+  by: EventActor,
+): Promise<
+  | { ok: true; result: z.infer<typeof SendNowResult> }
+  | { ok: false; status: 409 | 502; error: string }
+> {
+  requireCan(by, "send_test_email", null);
+  if (!digest) return { ok: false, status: 409, error: NOT_CONFIGURED };
+  try {
+    const out = await digest.sendNow(by);
+    return out.sent
+      ? { ok: true, result: { sent: true, items: out.items, reason: null } }
+      : { ok: true, result: { sent: false, items: 0, reason: out.reason } };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { ok: false, status: 502, error: `digest not sent: ${message}` };
+  }
+}
+
+export function registerDigestRoutes(app: OpenAPIHono<AuthEnv>, digest: DailyDigest | null) {
+  app.openapi(patchRoute, async (c) => {
+    if (!digest) return c.json({ error: NOT_CONFIGURED }, 409);
+    const status = await updateDigest(digest, c.req.valid("json"), actorOf(c.get("identity")));
+    return c.json(status, 200);
+  });
+  app.openapi(sendRoute, async (c) => {
+    const out = await sendDigestNow(digest, actorOf(c.get("identity")));
+    if (out.ok) return c.json(out.result, 200);
+    return out.status === 409
+      ? c.json({ error: out.error }, 409)
+      : c.json({ error: out.error }, 502);
+  });
+}
+
+/** Listed in `api-routes.ts` (AI-145). */
+export const apiRoutes: RouteModule = (app, s) => registerDigestRoutes(app, s.dailyDigest ?? null);

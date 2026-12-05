@@ -359,6 +359,12 @@ export const PARITY: readonly ParityEntry[] = [
     note: "Today's count and the cap are web only; MCP reports whether email is configured and whether the key is invalid.",
   },
   {
+    action: "Daily Needs-you digest email: read and change on/off and hour, send now (AI-558)",
+    routes: ["PATCH /api/notify/email/digest", "POST /api/notify/email/digest/send"],
+    tools: ["set_daily_digest", "send_digest_now"],
+    note: "The web reads the settings from GET /api/notify/email (`digest`); set_daily_digest with no fields reads them.",
+  },
+  {
     action: "Quota: read, clear idle",
     routes: ["GET /api/quota", "POST /api/quota/clear"],
     tools: ["get_quota", "clear_quota_idle"],

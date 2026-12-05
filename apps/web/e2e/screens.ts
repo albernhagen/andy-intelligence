@@ -124,6 +124,8 @@ export const SCREENS: Screen[] = [
     ready: "Runs now",
     dark: true,
   },
+  // AI-558: the e2e API has no email configured, so the page says how to turn it on.
+  { route: "/settings/email", name: "email", url: "/settings/email", ready: "Daily digest" },
   // Opened without the state its "Connect GitHub" click stores, so it says to start again.
   {
     route: "/settings/github/callback",
