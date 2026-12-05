@@ -1,8 +1,11 @@
 import { DEFAULT_ROUTING, type RoutingConfig } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  AGENT_MODE_REASON,
   CHAT_MODEL_BY_TIER,
   chatRouteFor,
+  stepModeOf,
+  uiStepOf,
   CLAUDE_API_PRICES,
   withClaudeApiPrices,
 } from "./chat-route";
@@ -179,5 +182,46 @@ describe("CHAT_MODEL_BY_TIER (AI-508)", () => {
       cheap: "claude-haiku-5-5",
     });
     for (const id of Object.values(CHAT_MODEL_BY_TIER)) expect(CLAUDE_API_PRICES[id]).toBeDefined();
+  });
+});
+
+/** AI-531, ADR-0207: a UI step set to agent reads its chat as off, so its agent task runs. */
+describe("chatRouteFor with step modes (AI-531)", () => {
+  const agent = (step: "brief" | "plan" | "ideate" | "refine"): RoutingConfig => ({
+    ...withClaudeApi(true),
+    modes: { ...DEFAULT_ROUTING.modes, [step]: "agent" },
+  });
+
+  it("GivenNoModesStored_ThenEveryStepIsInline", () => {
+    expect(DEFAULT_ROUTING.modes).toEqual({
+      brief: "inline",
+      plan: "inline",
+      ideate: "inline",
+      refine: "inline",
+    });
+    expect(stepModeOf("brief", {})).toBe("inline");
+  });
+
+  it("GivenTheBriefSetToAgent_ThenBriefChatIsOffWithTheReasonAndOthersStayOn", () => {
+    const routing = effectiveRouting(DEFAULT_ROUTING, agent("brief"), "web");
+    expect(chatRouteFor("brief-chat", routing)).toEqual({ kind: "off", reason: AGENT_MODE_REASON });
+    expect(chatRouteFor("plan-chat", routing).kind).toBe("route");
+    expect(chatRouteFor("milestone-chat", routing).kind).toBe("route");
+  });
+
+  it("GivenEachUiStepSetToAgent_ThenItsOwnChatStepIsOff", () => {
+    for (const [step, chat] of [
+      ["plan", "plan-chat"],
+      ["ideate", "ideate-chat"],
+      ["refine", "refine-chat"],
+    ] as const) {
+      const routing = effectiveRouting(DEFAULT_ROUTING, agent(step), "web");
+      expect(chatRouteFor(chat, routing).kind).toBe("off");
+    }
+  });
+
+  it("GivenTheMilestoneInterview_ThenItHasNoUiStep", () => {
+    expect(uiStepOf("milestone-chat")).toBeNull();
+    expect(uiStepOf("refine-chat")).toBe("refine");
   });
 });
