@@ -159,6 +159,18 @@ describe("PullRequestSweep", () => {
     log.mockRestore();
   });
 
+  it("GivenAMergedLinkThenADeliberateMoveBack_WhenSwept_ThenTheMoveStands", async () => {
+    const t = await linked("ready_for_review", 493, "open", "merged");
+    await sweep.sweep(project);
+    expect((await reload(t)).stage).toBe("done");
+    // Andy reopens it for follow-up work before a new PR exists.
+    await service.move(project.id, t.id, "ready", "andy", { force: true, reason: "follow-up" });
+    clock += PR_SWEEP_INTERVAL_MS;
+    const result = await sweep.sweep(project);
+    expect(result.applied).toEqual([]);
+    expect((await reload(t)).stage).toBe("ready");
+  });
+
   it("GivenAnEpicBranchMergeAlreadyLinked_WhenSwept_ThenNotReapplied", async () => {
     const t = await linked("ready_for_review", 492, "merged", "merged");
     github.set(492, { ...github.get(492)!, intoDefaultBranch: false });

@@ -62,7 +62,8 @@ export function repoOfPullRequestUrl(url: string): string | null {
  * settled while the ticket still sits where that event moves it from. `apply` writes the link
  * before the move, so a move that failed leaves a merged link on a Ready or Ready for review
  * ticket, or a closed link on a Ready for review one. A merged link on an In progress ticket is
- * a settled state (a failed verify task moves it back), so it is left alone.
+ * a settled state (a failed verify task moves it back), so it is left alone. The sweep also
+ * skips a settled link when the ticket moved after it (`movedSinceLink`).
  */
 export function needsCheck(link: PullRequestLink["state"], stage: Stage): boolean {
   if (link === "open") return true;
@@ -77,7 +78,7 @@ export class PullRequestSweep {
   constructor(
     private readonly tracker: Pick<
       WorkTracker,
-      "listTickets" | "getLatestPullRequest" | "addComment"
+      "listTickets" | "getLatestPullRequest" | "listEvents" | "addComment"
     >,
     private readonly host: Pick<CodeHost, "getPullRequest">,
     private readonly prTickets: Pick<PullRequestTickets, "apply">,
@@ -128,6 +129,9 @@ export class PullRequestSweep {
       result.linksRead++;
       const link = await this.tracker.getLatestPullRequest(project.id, ticket.id);
       if (!link || !needsCheck(link.state, ticket.stage)) continue;
+      // A settled link is retried only when nothing moved the ticket after it was written: a
+      // later move (e.g. Andy's, back to Ready for follow-up work) is deliberate, never undone.
+      if (link.state !== "open" && (await this.movedSinceLink(project.id, ticket.id))) continue;
       const repo = repoOfPullRequestUrl(link.url);
       if (!repo || !repos.has(repo.toLowerCase())) continue;
       result.prsRead++;
@@ -159,6 +163,13 @@ export class PullRequestSweep {
     }
     this.cursor.set(project.id, start + i);
     return result;
+  }
+
+  /** Whether the ticket's stage changed after its latest `pr_linked` event. */
+  private async movedSinceLink(projectId: string, ticketId: string): Promise<boolean> {
+    const events = await this.tracker.listEvents(projectId, ticketId);
+    const linked = events.findLastIndex((e) => e.kind === "pr_linked");
+    return events.slice(linked + 1).some((e) => e.kind === "stage_changed");
   }
 
   /** The PR from GitHub, or null (logged) when it can't be read: nothing changes then. */
