@@ -218,8 +218,12 @@ async function planWaiting(deps: ToolDeps, ticket: Ticket) {
 
 /** The inbox in the domain's order (`inboxCards`), one card per ticket. */
 export async function listNeedsMe(deps: ToolDeps) {
-  const waiting = await readWaiting(deps, deps.actor, (id) =>
-    deps.projectAccess.canRead(deps.actor, id),
+  // As the inbox does: reading alerts may start due security bumps (AI-518).
+  const waiting = await readWaiting(
+    deps,
+    deps.actor,
+    (id) => deps.projectAccess.canRead(deps.actor, id),
+    { startBumps: true },
   );
   const { inbox, projectPlans, epicBreakdowns, milestoneInterviews, milestoneReviews } = waiting;
   const { active, stale } = inboxCards(inbox);

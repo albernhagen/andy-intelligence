@@ -121,7 +121,7 @@ export class NextActionsReader {
       this.waiting,
       actor,
       (id) => Promise.resolve(id === projectId),
-      roadmap ? [roadmap] : [],
+      { projectId, roadmaps: roadmap ? [roadmap] : [] },
     );
     return countIn(counts, projectId);
   }

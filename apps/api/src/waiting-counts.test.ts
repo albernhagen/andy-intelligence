@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Question, Ticket } from "@andy/contracts";
 import { NO_DEPENDENCY_ALERTS } from "@andy/domain";
 import { readWaiting, type WaitingSources } from "./waiting-counts";
@@ -23,7 +23,7 @@ const sources = (): WaitingSources =>
     milestoneReviews: {
       waiting: () => Promise.resolve([{ projectId: "ai" }, { projectId: "secret" }]),
     },
-    dependencyAlerts: {
+    alertCounts: {
       read: () =>
         Promise.resolve({
           ...NO_DEPENDENCY_ALERTS,
@@ -38,6 +38,7 @@ const sources = (): WaitingSources =>
       listPending: () =>
         Promise.resolve([
           ...Array.from({ length: 5 }, () => ({ projectId: "ai" })),
+          { projectId: "secret" },
           { projectId: null },
         ]),
     },
@@ -45,7 +46,7 @@ const sources = (): WaitingSources =>
   }) as unknown as WaitingSources;
 
 describe("readWaiting (AI-539)", () => {
-  it("GivenEveryKindOfInboxRow_WhenRead_ThenTheTotalCountsEachOnceAndUnreadableReviewsAreLeftOut", async () => {
+  it("GivenEveryKindOfInboxRow_WhenRead_ThenTheTotalCountsEachOnceAndUnreadableOnesAreLeftOut", async () => {
     const canRead = (id: string) => Promise.resolve(id !== "secret");
     const { counts, epicsToBreakDown } = await readWaiting(sources(), "user:u", canRead);
     // MEDI-2 has a drafted breakdown waiting: counted under decisions, not to break down.
@@ -63,8 +64,38 @@ describe("readWaiting (AI-539)", () => {
   });
 
   it("GivenRoadmapsPassedIn_WhenRead_ThenTheyReplaceTheEveryProjectRead", async () => {
-    const { counts } = await readWaiting(sources(), "user:u", () => Promise.resolve(true), []);
+    const { counts } = await readWaiting(sources(), "user:u", () => Promise.resolve(true), {
+      roadmaps: [],
+    });
     expect(counts.epicsToBreakDown).toBe(0);
+  });
+
+  // A count is read-only (MCP `status`, What's next): only `list_needs_me` reads through the
+  // bumps, which may start bump tickets.
+  it("GivenTheBumpsReader_WhenCountedWithoutStartBumps_ThenOnlyThePlainReaderIsRead", async () => {
+    const bumps = vi.fn(() => Promise.resolve(NO_DEPENDENCY_ALERTS));
+    const src = { ...sources(), dependencyAlerts: { read: bumps } } as WaitingSources;
+    const allowed = () => Promise.resolve(true);
+    expect((await readWaiting(src, "user:u", allowed)).counts.alerts).toBe(2);
+    expect(bumps).not.toHaveBeenCalled();
+    expect((await readWaiting(src, "user:u", allowed, { startBumps: true })).counts.alerts).toBe(0);
+    expect(bumps).toHaveBeenCalledOnce();
+  });
+
+  it("GivenAProject_WhenCounted_ThenItsHostReadsAreScopedToIt", async () => {
+    const merges = vi.fn(() => Promise.resolve({ merges: [], truncated: false }));
+    const alerts = vi.fn(() => Promise.resolve(NO_DEPENDENCY_ALERTS));
+    const proposals = vi.fn(() => Promise.resolve([]));
+    const src = {
+      ...sources(),
+      waitingMerges: { read: merges },
+      alertCounts: { read: alerts },
+      configProposals: { listPending: proposals },
+    } as unknown as WaitingSources;
+    await readWaiting(src, "user:u", () => Promise.resolve(true), { projectId: "ai" });
+    expect(merges).toHaveBeenCalledWith("ai");
+    expect(alerts).toHaveBeenCalledWith("ai");
+    expect(proposals).toHaveBeenCalledWith("ai");
   });
 
   it("GivenOnlyTheTicketService_WhenRead_ThenOnlyTicketsCount", async () => {

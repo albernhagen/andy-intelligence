@@ -21,21 +21,32 @@ export type WaitingSources = Pick<
   | "milestoneInterview"
   | "milestoneReviews"
   | "dependencyAlerts"
+  | "alertCounts"
   | "waitingMerges"
   | "configProposals"
 > & { roadmap?: Pick<NonNullable<ToolDeps["roadmap"]>, "all"> };
 
-/**
- * `canRead` leaves out milestone reviews and roadmaps of projects the viewer can't read.
- * `roadmaps`, when given, replaces the every-project roadmap read (a caller that already read
- * the one project it counts).
- */
+export interface WaitingOptions {
+  /**
+   * Read alerts through the security bumps, which may start due bump tickets (`list_needs_me`,
+   * as the inbox does). Off: the plain alerts reader (`alertCounts`), so a count never writes
+   * (MCP `status` and What's next are read-only).
+   */
+  startBumps?: boolean;
+  /** Only this project's alerts, merges and config proposals: no other project's host reads. */
+  projectId?: string;
+  /** Replaces the every-project roadmap read (a caller that already read the one it counts). */
+  roadmaps?: readonly RoadmapLike[];
+}
+
+/** `canRead` leaves out milestone reviews, config proposals and roadmaps the viewer can't read. */
 export async function readWaiting(
   src: WaitingSources,
   actor: EventActor,
   canRead: (projectId: string) => Promise<boolean>,
-  roadmaps?: readonly RoadmapLike[],
+  { startBumps = false, projectId, roadmaps }: WaitingOptions = {},
 ) {
+  const alerts = startBumps ? src.dependencyAlerts : src.alertCounts;
   // The inbox first: it fills each project's ticket snapshot, which the merges read reuses.
   const inbox = await src.service.needsYou();
   const [
@@ -45,21 +56,26 @@ export async function readWaiting(
     allReviews,
     dependencyAlerts,
     waitingMerges,
-    configProposals,
+    allProposals,
     readRoadmaps,
   ] = await Promise.all([
     src.plans ? src.plans.waiting() : [],
     src.breakdowns ? src.breakdowns.waiting() : [],
     src.milestoneInterview ? src.milestoneInterview.waiting(actor) : [],
     src.milestoneReviews ? src.milestoneReviews.waiting() : [],
-    src.dependencyAlerts ? src.dependencyAlerts.read() : NO_DEPENDENCY_ALERTS,
-    src.waitingMerges ? src.waitingMerges.read() : { merges: [], truncated: false },
-    src.configProposals ? src.configProposals.listPending() : [],
+    alerts ? alerts.read(projectId) : NO_DEPENDENCY_ALERTS,
+    src.waitingMerges ? src.waitingMerges.read(projectId) : { merges: [], truncated: false },
+    src.configProposals ? src.configProposals.listPending(projectId) : [],
     roadmaps ??
       (src.roadmap ? src.roadmap.all(canRead, { estimates: false }).then((r) => r.projects) : []),
   ]);
   const readable = await Promise.all(allReviews.map((w) => canRead(w.projectId)));
   const milestoneReviews = allReviews.filter((_, i) => readable[i]);
+  // A global proposal (no project) is the owner's, as `list_config_changes` lists it.
+  const proposalReadable = await Promise.all(
+    allProposals.map((c) => (c.projectId === null ? Promise.resolve(true) : canRead(c.projectId))),
+  );
+  const configProposals = allProposals.filter((_, i) => proposalReadable[i]);
   // An epic with a drafted breakdown waiting is counted there, not under "to break down".
   const epicsToBreakDown = waitingEpicsToBreakDown(
     readRoadmaps,

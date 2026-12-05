@@ -973,7 +973,7 @@ export function createServices(raw: AppDeps): Services {
         breakdowns,
         milestoneInterview,
         milestoneReviews: reviews,
-        dependencyAlerts,
+        alertCounts: alertsReader,
         waitingMerges,
         configProposals,
       },
@@ -999,6 +999,7 @@ export function createServices(raw: AppDeps): Services {
     releaseRequests,
     waitingMerges,
     dependencyAlerts,
+    alertCounts: alertsReader,
     dependencyBumps,
     digestSummaries,
     // AI-220: MCP `merge_pr`, through the connected host with the gate's findings source.
