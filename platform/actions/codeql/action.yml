@@ -1,12 +1,14 @@
 name: Baseline — CodeQL
 description: >-
-  CodeQL (security-extended queries, no build) for one language; results go to code scanning
-  (ADR-0025, ADR-0030, project baseline ADR-0031/ADR-0038). The job needs security-events: write.
-  Run after actions/checkout.
+  CodeQL (security-extended queries, no build) for one or more languages in one job; results go to
+  code scanning, one analysis per language under the category `/language:<language>` (ADR-0025,
+  ADR-0030, project baseline ADR-0031/ADR-0038). One job for every language (AI-555), not a matrix
+  job each, keeps the PR's checks few. The job needs security-events: write. Run after
+  actions/checkout.
 
 inputs:
-  language:
-    description: CodeQL language, e.g. javascript-typescript or actions.
+  languages:
+    description: CodeQL languages, comma-separated, e.g. javascript-typescript,actions.
     required: true
 
 runs:
@@ -14,9 +16,22 @@ runs:
   steps:
     - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
       with:
-        languages: ${{ inputs.language }}
+        languages: ${{ inputs.languages }}
         build-mode: none
         queries: security-extended
-    - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+    # Analyze writes one SARIF file per language (<language>.sarif) and uploads nothing: one
+    # analyze can give only one category to every language, and code scanning tracks alerts by
+    # category, so each file gets its own below (the category the old per-language jobs used).
+    - id: analyze
+      uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
       with:
-        category: /language:${{ inputs.language }}
+        upload: never
+        output: ${{ runner.temp }}/codeql-sarif
+    - name: One category per language
+      shell: bash
+      env:
+        SARIF_DIR: ${{ steps.analyze.outputs.sarif-output }}
+      run: node "$GITHUB_ACTION_PATH/categorize.mjs" "$SARIF_DIR"
+    - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      with:
+        sarif_file: ${{ steps.analyze.outputs.sarif-output }}

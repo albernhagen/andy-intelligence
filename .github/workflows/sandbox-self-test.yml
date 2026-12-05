@@ -6,7 +6,9 @@ name: Sandbox self-test
 # credential the test bed sets is a fake, and the token is read-only (threat model R5).
 # One job (AI-554): the action skips in seconds when no executor path changed, and otherwise runs
 # the pnpm checks inside the sandbox at once (scripts/sandbox-lab/probe.sh), not as matrix parts.
-# `sandbox-self-test` is the required check.
+# `sandbox-self-test` is the required check. It also runs the agent-evals plumbing (AI-555; was the
+# `agent-evals-plumbing` check): the PR's eval runner against a stub model, which also must never
+# hold a secret, so it shares this job and not agent-evals.yml's, which holds the model credential.
 
 on:
   pull_request:
@@ -29,3 +31,22 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       - uses: ./platform/actions/sandbox-self-test
+      # The PR's own eval runner against the stub model, when the runner or agent configuration
+      # changed (skips in seconds otherwise): the suite must pass, and the self-test cases must
+      # make the check go red. Runs after a failed sandbox step too, so one red check shows both.
+      - name: Agent evals plumbing, suite passes on the stub model
+        if: ${{ !cancelled() }}
+        uses: ./platform/actions/agent-evals
+        with:
+          source: stub
+          base-ref: HEAD^1
+          machinery: "true"
+      - name: Agent evals plumbing, self-test cases make the check go red
+        if: ${{ !cancelled() }}
+        uses: ./platform/actions/agent-evals
+        with:
+          source: stub
+          base-ref: HEAD^1
+          machinery: "true"
+          cases-dir: platform/evals/selftest
+          expect: fail
