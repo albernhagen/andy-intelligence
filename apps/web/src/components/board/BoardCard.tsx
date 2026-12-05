@@ -13,6 +13,7 @@ import type { BoardTicket, PrWait, Stage, Ticket, TicketType, Worker } from "@an
 import { scoreMarkers, startScore } from "@andy/domain";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { repoOfPullRequest } from "@/components/inbox/MergeButton";
 import { DRAG_PREVIEW_CLASS, MOVE_TRANSITION } from "@/components/DragPreview";
 import { QueryError } from "@/components/Status";
 import { formatCostShort, formatCostTotals } from "@/components/TicketCostLine";
@@ -131,6 +132,8 @@ type BodyProps = Pick<CardProps, "ticket" | "blockers" | "position" | "next" | "
  * itself for a session PR (no merge card). Outside the card, which is itself a link.
  */
 function MergeLink({ projectId, wait }: { projectId: string; wait: PrWait }) {
+  // Only a github.com pull request URL becomes a link (the stored link is data).
+  if (!wait.inInbox && !repoOfPullRequest(wait.prUrl)) return null;
   return (
     <Button asChild size="sm" className="w-full" data-merge-link>
       {wait.inInbox ? (

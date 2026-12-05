@@ -22,6 +22,8 @@ import { pullRequestRef, waitingRun } from "./waiting-merges";
 export const PR_WAITS_JUDGED_MAX = 10;
 /** How long a session PR's judgement is reused before the host is read again. */
 export const JUDGE_TTL_MS = 2 * 60_000;
+/** How long a failed judgement is reused, so a host outage isn't read on every poll. */
+export const FAILURE_TTL_MS = 30_000;
 /** Judgements kept per instance; the oldest go first. */
 const JUDGE_CACHE_MAX = 200;
 
@@ -138,14 +140,21 @@ export class PrWaitReader {
           error: err instanceof Error ? err.message : String(err),
         }),
       );
-      // Not cached: the next read tries again.
-      return this.wait(t, pr, { kind: "unknown", text: "couldn't be read" }, false, null);
+      // Cached briefly, so polls during a host outage don't each read again.
+      wait = this.wait(t, pr, { kind: "unknown", text: "couldn't be read" }, false, null);
+      this.remember(pr.url, at.getTime() - JUDGE_TTL_MS + FAILURE_TTL_MS, wait);
+      return wait;
     }
-    this.judged.delete(pr.url);
-    this.judged.set(pr.url, { at: at.getTime(), wait });
+    this.remember(pr.url, at.getTime(), wait);
+    return wait;
+  }
+
+  /** Keeps a judgement until `at + JUDGE_TTL_MS`; the oldest goes past `JUDGE_CACHE_MAX`. */
+  private remember(url: string, at: number, wait: PrWait) {
+    this.judged.delete(url);
+    this.judged.set(url, { at, wait });
     const oldest = this.judged.keys().next();
     if (this.judged.size > JUDGE_CACHE_MAX && !oldest.done) this.judged.delete(oldest.value);
-    return wait;
   }
 
   private wait(

@@ -1,7 +1,13 @@
 import { InMemoryRunStore, InMemoryWorkTracker, type RunPatch, type Ticket } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { agentPrWait, prWaitOf } from "./pr-wait";
-import { JUDGE_TTL_MS, PR_WAITS_JUDGED_MAX, PrWaitReader, type SessionJudge } from "./pr-waits";
+import {
+  FAILURE_TTL_MS,
+  JUDGE_TTL_MS,
+  PR_WAITS_JUDGED_MAX,
+  PrWaitReader,
+  type SessionJudge,
+} from "./pr-waits";
 
 /** AI-549: what an in-review PR waits on, on its board card, status line and MCP `status`. */
 
@@ -214,12 +220,15 @@ describe("PrWaitReader", () => {
     expect(waits.at(-1)?.kind).toBe("not_judged");
   });
 
-  it("GivenTheHostFails_WhenRead_ThenItIsUnknownAndTriedAgainNextRead", async () => {
+  it("GivenTheHostFails_WhenRead_ThenItIsUnknownAndTriedAgainAfterThirtySeconds", async () => {
     await inReview("Board");
     judgeSession.mockRejectedValueOnce(new Error("boom"));
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
 
     expect((await reader.read("ai")).waits[0]?.kind).toBe("unknown");
+    expect((await reader.read("ai")).waits[0]?.kind).toBe("unknown");
+    expect(judgeSession).toHaveBeenCalledOnce();
+    clock += FAILURE_TTL_MS;
     expect((await reader.read("ai")).waits[0]?.kind).toBe("checks_running");
     expect(err).toHaveBeenCalledOnce();
   });
