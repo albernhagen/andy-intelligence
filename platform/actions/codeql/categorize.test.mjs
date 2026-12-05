@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { categorize, categorizeDir } from "./categorize.mjs";
+import { categorize, categorizeDir, inputName } from "./categorize.mjs";
 
 describe("categorize", () => {
   it("GivenRuns_WhenCategorized_ThenEachRunGetsTheLanguageCategory", () => {
@@ -16,14 +16,25 @@ describe("categorize", () => {
     expect(out.version).toBe("2.1.0");
   });
 
-  it("GivenAFolder_WhenCategorized_ThenEachFileTakesItsNamesLanguage", () => {
+  it("GivenTheFilesAnalyzeWrites_WhenCategorized_ThenEachTakesTheInputLanguageName", () => {
+    // codeql-action writes javascript.sarif for the javascript-typescript input (seen on PR 598).
     const dir = mkdtempSync(join(tmpdir(), "codeql-"));
-    for (const lang of ["javascript-typescript", "actions"])
+    for (const lang of ["javascript", "actions"])
       writeFileSync(join(dir, `${lang}.sarif`), JSON.stringify({ runs: [{}] }));
     writeFileSync(join(dir, "notes.txt"), "ignored");
-    expect(categorizeDir(dir).sort()).toEqual(["actions.sarif", "javascript-typescript.sarif"]);
-    const js = JSON.parse(readFileSync(join(dir, "javascript-typescript.sarif"), "utf8"));
-    expect(js.runs[0].automationDetails.id).toBe("/language:javascript-typescript/");
+    const files = categorizeDir(dir, ["javascript-typescript", "actions"]);
+    expect(files.sort()).toEqual(["actions.sarif", "javascript.sarif"]);
+    const id = (f) => JSON.parse(readFileSync(join(dir, f), "utf8")).runs[0].automationDetails.id;
+    expect(id("javascript.sarif")).toBe("/language:javascript-typescript/");
+    expect(id("actions.sarif")).toBe("/language:actions/");
+  });
+
+  it("GivenAliasesOrNoMatch_WhenNamed_ThenMapsBackOrKeepsTheFileLanguage", () => {
+    expect(inputName("javascript", ["javascript-typescript"])).toBe("javascript-typescript");
+    expect(inputName("java", ["java-kotlin"])).toBe("java-kotlin");
+    expect(inputName("cpp", ["c-cpp"])).toBe("c-cpp");
+    expect(inputName("python", ["python"])).toBe("python");
+    expect(inputName("go", ["actions"])).toBe("go");
   });
 
   it("GivenNoSarif_WhenCategorized_ThenItThrows", () => {

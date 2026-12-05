@@ -21,7 +21,8 @@ runs:
         queries: security-extended
     # Analyze writes one SARIF file per language (<language>.sarif) and uploads nothing: one
     # analyze can give only one category to every language, and code scanning tracks alerts by
-    # category, so each file gets its own below (the category the old per-language jobs used).
+    # category, so each file gets its own below: the input language's name (javascript-typescript, not the
+    # file's javascript), the category the old per-language jobs used.
     - id: analyze
       uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
       with:
@@ -31,7 +32,8 @@ runs:
       shell: bash
       env:
         SARIF_DIR: ${{ steps.analyze.outputs.sarif-output }}
-      run: node "$GITHUB_ACTION_PATH/categorize.mjs" "$SARIF_DIR"
+        LANGUAGES: ${{ inputs.languages }}
+      run: node "$GITHUB_ACTION_PATH/categorize.mjs" "$SARIF_DIR" "$LANGUAGES"
     - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
       with:
         sarif_file: ${{ steps.analyze.outputs.sarif-output }}
