@@ -17,6 +17,7 @@ import {
   nextRunAt,
   DIGEST_CLAIM_STALE_MS,
   DIGEST_SEND_NOW_PER_MINUTE,
+  DIGEST_RETRY_MS,
   patchDigest,
   recordDigest,
   type DigestItem,
@@ -98,15 +99,29 @@ describe("claimDigest / recordDigest / patchDigest", () => {
   it("GivenFailedSends_WhenRecorded_ThenRetriedUntilTheCapThenDone", () => {
     let state: Parameters<typeof claimDigest>[0] = null;
     for (let n = 1; n <= DIGEST_MAX_FAILURES; n++) {
-      const { state: claimed, claim } = claimAt(state, morning);
-      const out = recordDigest(claimed, claim, "failed", morning);
+      const at = new Date(morning.getTime() + (n - 1) * DIGEST_RETRY_MS);
+      const { state: claimed, claim } = claimAt(state, at);
+      const out = recordDigest(claimed, claim, "failed", at);
       expect(out.result).toBe(n);
       state = out.state;
     }
     expect(state?.digest).toMatchObject({ lastDay: DAY, lastOutcome: "failed" });
-    expect(claimDigest(state, morning).result).toEqual({ kind: "done" });
+    const after = new Date(morning.getTime() + DIGEST_MAX_FAILURES * DIGEST_RETRY_MS);
+    expect(claimDigest(state, after).result).toEqual({ kind: "done" });
     // A new day starts the count again.
     expect(claimDigest(state, new Date("2026-12-06T15:00:00Z")).result.kind).toBe("claimed");
+  });
+
+  it("GivenAFailure_WhenCalledAgainWithinTheRetryWait_ThenRetryLaterAndStillOneFailure", () => {
+    const first = claimAt(null, morning);
+    const failed = recordDigest(first.state, first.claim, "failed", morning).state;
+    for (const s of [10, 20, 30]) {
+      const soon = new Date(morning.getTime() + s * 1000);
+      expect(claimDigest(failed, soon).result).toEqual({ kind: "retry_later" });
+    }
+    expect(failed.digest?.failures).toBe(1);
+    const due = new Date(morning.getTime() + DIGEST_RETRY_MS);
+    expect(claimDigest(failed, due).result.kind).toBe("claimed");
   });
 
   it("GivenAClaimWithNoOutcome_WhenClaimedSoonThenLate_ThenBusyThenClaimedAgain", () => {
@@ -230,8 +245,8 @@ describe("DailyDigest", () => {
     expect((await ledger.get())?.digest?.lastOutcome).toBe("nothing");
   });
 
-  it("GivenTheProviderRefuses_WhenRun_ThenFailedAndTheNextTriggerRetries", async () => {
-    const { digest, ledger } = setup([ticket(1)]);
+  it("GivenTheProviderRefuses_WhenRun_ThenFailedAndTheRetryAfterTheWaitSends", async () => {
+    const { digest, ledger, setNow } = setup([ticket(1)]);
     const failing = new DailyDigest({
       ledger,
       notifier: { notify: async () => Promise.reject(new Error("down")) },
@@ -241,6 +256,8 @@ describe("DailyDigest", () => {
       now: () => new Date("2026-12-05T15:00:00Z"),
     });
     expect(await failing.runIfDue()).toBe("failed");
+    expect(await digest.runIfDue()).toBe("retry_later");
+    setNow("2026-12-05T15:15:00Z");
     expect(await digest.runIfDue()).toBe("sent");
   });
 

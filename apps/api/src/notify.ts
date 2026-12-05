@@ -177,8 +177,9 @@ export function registerNotifyFlush(
     const outcome = await deps.email.flush();
     // The digest's outcome only when it ran (sent, nothing pending or failed), or is mid-send.
     const ran = digest !== null && ["sent", "nothing", "failed", "busy"].includes(digest);
-    // A failed or in-flight digest answers 503 too, so the queue retries it (AI-558).
-    const retry = outcome === "early" || digest === "failed" || digest === "busy";
+    // An in-flight digest answers 503 so the queue tries again once its claim is done or stale;
+    // a failed one queues its own retry 15 minutes later instead (AI-558).
+    const retry = outcome === "early" || digest === "busy";
     return c.json(ran ? { outcome, digest } : { outcome }, retry ? 503 : 200);
   });
 }

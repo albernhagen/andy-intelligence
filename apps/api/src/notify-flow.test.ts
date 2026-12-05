@@ -288,15 +288,19 @@ describe("daily digest (AI-558)", () => {
     expect(t.queue.scheduled).toContain("2026-11-11T14:00:00.000Z");
   });
 
-  it("GivenTheProviderFailsTheDigest_WhenTheQueueCalls_Then503SoItRetriesAndTheRetrySends", async () => {
+  it("GivenTheProviderFailsTheDigest_WhenTheQueueCalls_ThenARetryIsQueuedAndItSendsThen", async () => {
     const t = await setup(server);
     await t.flagged("Board", "Which board?");
     t.setNow(new Date("2026-11-10T14:00:00.000Z"));
     server.status = 500;
     const failed = await t.flush();
-    expect(failed.status).toBe(503);
+    expect(failed.status).toBe(200); // its own retry, not the queue's quick ones
     expect(await failed.json()).toMatchObject({ digest: "failed" });
+    expect(t.queue.scheduled).toContain("2026-11-10T14:15:00.000Z");
     server.status = 200;
+    // A quick repeat waits for the retry; the retry sends.
+    expect(await (await t.flush()).json()).not.toHaveProperty("digest");
+    t.setNow(new Date("2026-11-10T14:15:00.000Z"));
     expect(await (await t.flush()).json()).toMatchObject({ digest: "sent" });
   });
 

@@ -164,6 +164,8 @@ export type DigestClaim =
   | { kind: "done" }
   /** Today's is being sent by another call (claimed, no outcome yet, not stale). */
   | { kind: "busy" }
+  /** Today's failed; its own retry comes `DIGEST_RETRY_MS` after the failed run. */
+  | { kind: "retry_later" }
   /** Before today's hour. */
   | { kind: "early" }
   /** `runAt` is the claim's token: only the run holding it records the outcome. */
@@ -188,6 +190,10 @@ export function claimDigest(
     }
     const retry = digest.lastOutcome === "failed" && digest.failures < DIGEST_MAX_FAILURES;
     if (!inFlight && !retry) return { state: s, result: { kind: "done" } };
+    // One failure per retry cycle: a quick repeat call (the queue's own retries) waits.
+    if (retry && now.getTime() - claimedAt < DIGEST_RETRY_MS) {
+      return { state: s, result: { kind: "retry_later" } };
+    }
   }
   if (localParts(now, timeZone).hour < digest.hour) return { state: s, result: { kind: "early" } };
   const runAt = now.toISOString();
@@ -289,7 +295,8 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
-export type DigestRunOutcome = "off" | "done" | "busy" | "early" | "sent" | "nothing" | "failed";
+export type DigestRunOutcome =
+  "retry_later" | "off" | "done" | "busy" | "early" | "sent" | "nothing" | "failed";
 
 /** The digest settings and schedule, for the settings page and MCP. */
 export interface DigestStatus extends DigestSettings {
