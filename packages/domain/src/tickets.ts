@@ -960,7 +960,9 @@ export class TicketService {
       {
         fields: {
           needsAttention: true,
-          ...(why ? { needsYouReason: systemReasonOf(why.cause, why.note, this.now()) } : {}),
+          ...(why
+            ? { needsYouReason: systemReasonOf(why.cause, why.note, this.now(), why.run) }
+            : {}),
         },
       },
       actor,

@@ -137,6 +137,8 @@ describe("next actions over API and MCP (AI-445)", () => {
       { title: "B", parentId: epic.id, blockedBy: [a.key] },
       "andy",
     );
+    // AI-542: blocked outside any epic still counts, as on the board's Blocked chip.
+    await tracker.createTicket("web", { title: "C", blockedBy: [a.key] }, "andy");
     await tracker.createTicket("web", { title: "Ask", needsAttention: true }, "andy");
     const done = await tracker.createTicket("web", { title: "Old", needsAttention: true }, "andy");
     await tracker.updateTicket(
@@ -148,7 +150,10 @@ describe("next actions over API and MCP (AI-445)", () => {
     const { json } = await get("/api/projects/web/next-actions");
     expect(kinds(json)).toEqual(["needs_you", "blocked"]);
     expect(json.actions[0].title).toBe("Answer 1 ticket waiting on you");
-    expect(json.actions[1].title).toBe("1 ticket is blocked by another ticket");
+    expect(json.actions[1]).toMatchObject({
+      title: "2 tickets are blocked by another ticket",
+      href: "/p/web?view=blocked",
+    });
   });
 
   /** Onboarding with only its last step left. */
@@ -172,7 +177,13 @@ describe("next actions over API and MCP (AI-445)", () => {
     const calls = { brief: 0, onboarding: 0 };
     const reader = new NextActionsReader(
       tracker,
-      { tickets: async (id) => (await tracker.listTickets(id)) as never },
+      {
+        tickets: async (id) =>
+          (await tracker.listTickets(id)).map((t) => ({
+            ...t,
+            summary: { worker: "agent", openQuestions: 0 },
+          })) as never,
+      },
       // A plan, so the setup path is read even when the project has a story.
       { get: async () => ({ status: "approved" }) as never },
       {

@@ -14,6 +14,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { useSetMilestoneStatus } from "@/lib/queries";
 import type { ChildEpic, Counts, Epic, Milestone } from "@/lib/roadmap";
 import { cn } from "@/lib/utils";
+import { progressText } from "@/lib/format";
 
 /**
  * Pieces the roadmap (AI-202) and the milestone page (AI-405) share: a milestone's summary and
@@ -219,7 +220,10 @@ export function DraftsWaitingStep({
 
 /** "14 of 23 done", with a thin bar beside it (the number is what to read). */
 export function Progress({ done, total }: { done: number; total: number }) {
-  const pct = total === 0 ? 0 : Math.round((done / total) * 100);
+  if (total === 0) {
+    return <span className="text-xs text-muted-foreground">{progressText(0, 0)}</span>;
+  }
+  const pct = Math.round((done / total) * 100);
   return (
     <span className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
       <span
@@ -232,7 +236,7 @@ export function Progress({ done, total }: { done: number; total: number }) {
       >
         <span className="block h-full bg-success" style={{ width: `${pct}%` }} />
       </span>
-      {done} of {total} done
+      {progressText(done, total)}
     </span>
   );
 }

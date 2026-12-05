@@ -59,7 +59,7 @@ export function WhatsNext({ projectId }: { projectId: string }) {
                     {a.linkLabel}
                   </a>
                 ) : (
-                  <Link to={a.href as string}>{a.linkLabel}</Link>
+                  <InAppLink href={a.href}>{a.linkLabel}</InAppLink>
                 )}
               </Button>
               {i === 0 && more > 0 && (
@@ -79,5 +79,16 @@ export function WhatsNext({ projectId }: { projectId: string }) {
         ))}
       </ul>
     </section>
+  );
+}
+
+/** A link inside the app; a `?query` (the board's `?view=blocked`, AI-542) goes as its search. */
+function InAppLink({ href, children }: { href: string; children: string }) {
+  const [path, query] = href.split("?", 2);
+  const search = query ? Object.fromEntries(new URLSearchParams(query)) : undefined;
+  return (
+    <Link to={path} search={search as never}>
+      {children}
+    </Link>
   );
 }
