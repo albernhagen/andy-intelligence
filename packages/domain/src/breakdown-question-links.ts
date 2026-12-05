@@ -14,8 +14,12 @@ import type { EpicBreakdownProposal } from "@andy/contracts";
 
 type Proposal = Pick<EpicBreakdownProposal, "tickets" | "questions">;
 
-/** One number a question names, and the words that follow it (often the title's start). */
-type Mention = { n: number; after: string };
+/**
+ * One number a question names, and the words that follow it (often the title's start). `listed`:
+ * a later number in a "tickets" list, which counts only when its words start like a title or it
+ * has none ("tickets 3, 4 and 5"), so "(ticket 2 Alert, or 5 minutes)" names ticket 2 alone.
+ */
+type Mention = { n: number; after: string; listed: boolean };
 
 const words = (s: string) =>
   s
@@ -65,7 +69,11 @@ export function ticketMentions(text: string): Mention[] {
     numbers.forEach((m, i) => {
       const from = m.index + m[0].length;
       const to = numbers[i + 1]?.index ?? clause.length;
-      out.push({ n: Number(m[1]), after: clause.slice(from, to).replace(/^\s*\(/, "") });
+      out.push({
+        n: Number(m[1]),
+        after: clause.slice(from, to).replace(/^\s*\(/, ""),
+        listed: i > 0,
+      });
     });
   }
   return out;
@@ -100,6 +108,7 @@ export function breakdownQuestionTickets(proposal: Proposal): number[][] {
       const asOne = m.n >= 1 && m.n <= count ? overlap(m.after, titles[m.n - 1] ?? "") : -1;
       let index: number | null;
       if (asZero < 0 && asOne < 0) index = null;
+      else if (m.listed && asZero <= 0 && asOne <= 0 && words(m.after).length > 0) index = null;
       else if (asZero > asOne) index = m.n;
       else if (asOne > asZero) index = m.n - 1;
       else index = zeroBased ? m.n : m.n - 1;

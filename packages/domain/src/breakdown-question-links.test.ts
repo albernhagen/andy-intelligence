@@ -38,7 +38,7 @@ const links = (p: ReturnType<typeof proposal>) => breakdownQuestionTickets(p as 
 describe("ticketMentions", () => {
   it("reads one number and the title start after it", () => {
     expect(ticketMentions("For ticket 8 (Bring the code up), how far?")).toEqual([
-      { n: 8, after: "Bring the code up), how far" },
+      { n: 8, after: "Bring the code up), how far", listed: false },
     ]);
   });
 
@@ -52,8 +52,8 @@ describe("ticketMentions", () => {
     expect(
       ticketMentions("Where (tickets 3 (Scaffold the web app) and 4 (Show the page))?"),
     ).toEqual([
-      { n: 3, after: "Scaffold the web app) " },
-      { n: 4, after: "Show the page)" },
+      { n: 3, after: "Scaffold the web app) ", listed: false },
+      { n: 4, after: "Show the page)", listed: true },
     ]);
   });
 
@@ -88,6 +88,18 @@ describe("breakdownQuestionTickets", () => {
 
   it("reads 0 as 0-based and the last number as 1-based", () => {
     expect(links(proposal(["Ticket 0?", "Ticket 10?"]))).toEqual([[0], [9]]);
+  });
+
+  it("ignores a later number in prose that starts like no title", () => {
+    expect(
+      links(
+        proposal([
+          "Page on-call (ticket 2 Alert when a backup fails, or 5 minutes)?",
+          "Rate (ticket 2 Alert on failure, 100 requests)?",
+          "Order (tickets 3, 4 and 5)?",
+        ]),
+      ),
+    ).toEqual([[1], [1], [2, 3, 4]]);
   });
 
   it("drops numbers outside the draft and reads the context when the line names none", () => {
