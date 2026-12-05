@@ -4,7 +4,6 @@ import { Link } from "@tanstack/react-router";
 import { BRIEF_DRAFT_LIMITS, linkedHostsOf, type BriefDraft } from "@andy/contracts";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
-import { Textarea } from "@/components/ui/input";
 import { Linkify } from "@/components/Linkify";
 import { QueryError } from "@/components/Status";
 import { toast } from "@/components/ui/toast";
@@ -12,6 +11,8 @@ import { DraftQuestions, type RedraftOutcome } from "@/components/DraftQuestions
 import { isActiveRun, useRun } from "@/lib/queries";
 import { useAnswerBriefQuestion, useRedraftBrief, useStartBriefDraft } from "@/lib/setup-queries";
 import { MainButton, StepCard } from "./StepCard";
+import { InlineMarkdown, Markdown } from "@/components/Markdown";
+import { MarkdownTextarea } from "@/components/MarkdownTextarea";
 
 /**
  * The brief step's first page (AI-412, ADR-0167): Andy pastes his notes (ideas, links, docs);
@@ -155,7 +156,7 @@ export function NotesPage({
           )
         }
       >
-        <Textarea
+        <MarkdownTextarea
           value={notes}
           rows={12}
           maxLength={BRIEF_DRAFT_LIMITS.notes}
@@ -176,7 +177,7 @@ export function NotesPage({
             label="Anything else to change?"
             help="Optional. Redraft sends your current notes, your answers above and this."
           >
-            <Textarea
+            <MarkdownTextarea
               value={feedback}
               rows={3}
               maxLength={BRIEF_DRAFT_LIMITS.feedback}
@@ -267,7 +268,7 @@ export function DraftReview({
                 <span className={s.read ? "" : "text-muted-foreground"}>
                   {s.read ? "Read" : "Not read"}: <Linkify>{s.ref}</Linkify>
                 </span>{" "}
-                · <Linkify>{s.note}</Linkify>
+                · <InlineMarkdown>{s.note}</InlineMarkdown>
               </li>
             ))}
           </ul>
@@ -275,9 +276,7 @@ export function DraftReview({
       )}
       <details>
         <summary className="cursor-pointer">Research summary</summary>
-        <pre className="whitespace-pre-wrap break-words font-sans">
-          <Linkify>{research}</Linkify>
-        </pre>
+        <Markdown breaks>{research}</Markdown>
       </details>
     </div>
   );

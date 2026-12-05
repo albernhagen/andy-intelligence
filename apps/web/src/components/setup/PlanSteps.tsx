@@ -3,7 +3,6 @@ import { Link } from "@tanstack/react-router";
 import { PLAN_CHAT_LIMITS, type PlanChat, type ProjectPlan, type Run } from "@andy/contracts";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
-import { AutoTextarea, Textarea } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { PlanQuestions } from "@/components/ProjectPlan";
 import { Loading, QueryError } from "@/components/Status";
@@ -16,6 +15,8 @@ import {
   useStartPlanTask,
 } from "@/lib/setup-queries";
 import { MainButton, StepCard } from "./StepCard";
+import { Markdown, InlineMarkdown } from "@/components/Markdown";
+import { MarkdownTextarea } from "@/components/MarkdownTextarea";
 
 /**
  * Steps 3 and 4 (AI-373): plan the milestones, then approve them, each one approved or parked.
@@ -48,13 +49,9 @@ export function PlanStep(props: {
 /** A reply as it streams, or the wait before its first words. */
 function Streaming({ text, waiting }: { text: string; waiting: string }) {
   return (
-    <p
-      className="whitespace-pre-wrap break-words rounded-md bg-muted p-2 text-sm"
-      role="status"
-      aria-live="polite"
-    >
-      {text || waiting}
-    </p>
+    <div className="break-words rounded-md bg-muted p-2 text-sm" role="status" aria-live="polite">
+      {text ? <Markdown breaks>{text}</Markdown> : waiting}
+    </div>
   );
 }
 
@@ -109,9 +106,8 @@ function PlanChatStep({
     >
       {rejected ? (
         <p className="text-sm">
-          You sent the last plan back:{" "}
-          <span className="whitespace-pre-wrap">{rejected.reason}</span>. Claude plans again from
-          the brief; say below what should change.
+          You sent the last plan back: <InlineMarkdown>{rejected.reason ?? ""}</InlineMarkdown>.
+          Claude plans again from the brief; say below what should change.
         </p>
       ) : (
         <p className="text-sm">
@@ -120,7 +116,8 @@ function PlanChatStep({
         </p>
       )}
       <Field label="Anything Claude should know first?" help="Optional. Cmd+Enter sends.">
-        <AutoTextarea
+        <MarkdownTextarea
+          autoGrow
           value={note}
           rows={2}
           maxLength={PLAN_CHAT_LIMITS.message}
@@ -209,9 +206,8 @@ function PlanAgentStep({
     >
       {rejected ? (
         <p className="text-sm">
-          You sent the last plan back:{" "}
-          <span className="whitespace-pre-wrap">{rejected.reason}</span>. A new plan-project task
-          plans again from the brief.
+          You sent the last plan back: <InlineMarkdown>{rejected.reason ?? ""}</InlineMarkdown>. A
+          new plan-project task plans again from the brief.
         </p>
       ) : (
         <p className="text-sm">
@@ -322,9 +318,7 @@ export function ApproveStep({ projectId, plan }: { projectId: string; plan: Proj
         </>
       }
       hint={
-        plan.proposal.summary ? (
-          <span className="whitespace-pre-wrap">{plan.proposal.summary}</span>
-        ) : undefined
+        plan.proposal.summary ? <InlineMarkdown>{plan.proposal.summary}</InlineMarkdown> : undefined
       }
     >
       <ol
@@ -338,7 +332,7 @@ export function ApproveStep({ projectId, plan }: { projectId: string; plan: Proj
                 M{i + 1}: {m.title}
               </p>
               <p className="text-xs text-muted-foreground">
-                {m.goal} {m.slices.length} tickets.
+                <InlineMarkdown>{m.goal}</InlineMarkdown> {m.slices.length} tickets.
               </p>
               {m.case && (
                 // ADR-0149: approving the plan approves its milestones, so each case shows here.
@@ -387,7 +381,8 @@ export function ApproveStep({ projectId, plan }: { projectId: string; plan: Proj
             label="Ask Claude for changes"
             help="Optional. Claude updates the plan above in seconds. Cmd+Enter sends."
           >
-            <AutoTextarea
+            <MarkdownTextarea
+              autoGrow
               value={change}
               rows={2}
               maxLength={PLAN_CHAT_LIMITS.message}
@@ -412,7 +407,7 @@ export function ApproveStep({ projectId, plan }: { projectId: string; plan: Proj
       {noting && (
         <div className="space-y-2">
           <Field label="What should the next plan change?">
-            <Textarea
+            <MarkdownTextarea
               value={note}
               onChange={(e) => setNote(e.target.value)}
               className="text-base sm:text-sm"

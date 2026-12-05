@@ -10,6 +10,7 @@ import { unwrap, useApi } from "@/lib/api";
 import type { components } from "@/lib/api.gen";
 import { showsError, useLivePoll } from "@/lib/live";
 import { count, dateTime } from "@/lib/format";
+import { InlineMarkdown } from "@/components/Markdown";
 
 type NightStatus = components["schemas"]["NightStatus"];
 type Story = NightStatus["stories"][number];
@@ -111,7 +112,9 @@ function Checklist({ projectId, night }: { projectId: string; night: NightStatus
       {general.length > 0 && (
         <ul aria-label="Launch problems" className="list-disc pl-5 text-sm text-destructive">
           {general.map((p) => (
-            <li key={`${p.kind}-${p.ticketKey}`}>{p.message}</li>
+            <li key={`${p.kind}-${p.ticketKey}`}>
+              <InlineMarkdown>{p.message}</InlineMarkdown>
+            </li>
           ))}
         </ul>
       )}
@@ -146,7 +149,7 @@ function Checklist({ projectId, night }: { projectId: string; night: NightStatus
                     params={{ projectId, ticketRef: s.key }}
                     className="block pl-4 text-xs text-muted-foreground hover:underline"
                   >
-                    Question: {q.text}
+                    Question: <InlineMarkdown>{q.text}</InlineMarkdown>
                   </Link>
                 ))}
                 {s.plan.kind !== "approved" && (s.size !== "S" || s.plan.runId) && (
@@ -330,7 +333,8 @@ function NightReport({ night }: { night: NightStatus }) {
         <ul aria-label="Stopped for the night" className="list-disc pl-5">
           {stopped.map((s) => (
             <li key={s.key}>
-              <TicketKey ticketKey={s.key} className="font-medium" /> stopped: {s.reason}
+              <TicketKey ticketKey={s.key} className="font-medium" /> stopped:{" "}
+              <InlineMarkdown>{s.reason}</InlineMarkdown>
               {s.skipped.length > 0 && (
                 <span className="text-muted-foreground"> (skipped {s.skipped.join(", ")})</span>
               )}

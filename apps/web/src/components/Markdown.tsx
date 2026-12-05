@@ -1,4 +1,5 @@
 import ReactMarkdown, { type Components } from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { cn } from "@/lib/utils";
 import { splitTicketKeys, TicketKey, useProjectKeys } from "@/components/TicketKey";
 
@@ -11,13 +12,18 @@ import { splitTicketKeys, TicketKey, useProjectKeys } from "@/components/TicketK
  * - No image is ever loaded: an image becomes a link labelled with its alt text.
  * - Links open in a new tab, without an opener or referrer, and show their host.
  * - Ticket keys of known projects (`AI-423`) in plain text become in-app ticket links (AI-475).
+ * - GitHub-flavoured markdown (AI-543): tables, strikethrough, task lists and bare URLs as links.
+ * Use it for every piece of free text the UI shows; `InlineMarkdown` for one-line spots.
  */
-export function Markdown({ children, className }: { children: string; className?: string }) {
+export function Markdown({ children, className, breaks = false }: MarkdownProps) {
   const projectKeys = useProjectKeys();
   return (
     <div
       className={cn(
         "space-y-2 break-words",
+        breaks && "[&_li]:whitespace-pre-line [&_p]:whitespace-pre-line",
+        "[&_table]:block [&_table]:overflow-x-auto [&_table]:text-xs [&_th]:border [&_th]:border-border [&_th]:px-2 [&_th]:py-1 [&_th]:text-left [&_th]:font-medium [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1",
+        "[&_del]:text-muted-foreground [&_li:has(>input)]:list-none [&_li>input]:mr-1",
         "[&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5 [&_li]:my-0.5",
         "[&_h1]:font-medium [&_h2]:font-medium [&_h3]:font-medium [&_h4]:font-medium",
         "[&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:text-xs",
@@ -30,11 +36,56 @@ export function Markdown({ children, className }: { children: string; className?
       <ReactMarkdown
         urlTransform={markdownUrl}
         components={COMPONENTS}
-        remarkPlugins={[[remarkTicketKeys, projectKeys]]}
+        remarkPlugins={[remarkGfm, [remarkTicketKeys, projectKeys]]}
       >
         {children}
       </ReactMarkdown>
     </div>
+  );
+}
+
+interface MarkdownProps {
+  children: string;
+  className?: string;
+  /** Keep single line breaks, as chat and typed notes mean them (GitHub comments do too). */
+  breaks?: boolean;
+}
+
+/** Inline-only elements: anything else (headings, lists, code blocks…) unwraps to its text. */
+const INLINE_ELEMENTS = ["p", "a", "code", "em", "strong", "del", "br", "img"];
+const INLINE_TEXT_ELEMENTS = ["p", "code", "em", "strong", "del", "br"];
+
+/**
+ * One-line markdown for rows, headlines and reasons (AI-543): `code`, emphasis and links render;
+ * block structure flattens into the line, so it sits in a sentence or a flex row. Same safety as
+ * `Markdown`.
+ */
+export function InlineMarkdown({
+  children,
+  className,
+  noLinks = false,
+}: Omit<MarkdownProps, "breaks"> & {
+  /** Inside a link or button (titles on cards): links and ticket keys stay plain text. */
+  noLinks?: boolean;
+}) {
+  const projectKeys = useProjectKeys();
+  return (
+    <span
+      className={cn(
+        "break-words [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:text-[0.85em]",
+        className,
+      )}
+    >
+      <ReactMarkdown
+        urlTransform={markdownUrl}
+        components={INLINE_COMPONENTS}
+        allowedElements={noLinks ? INLINE_TEXT_ELEMENTS : INLINE_ELEMENTS}
+        unwrapDisallowed
+        remarkPlugins={noLinks ? [remarkGfm] : [remarkGfm, [remarkTicketKeys, projectKeys]]}
+      >
+        {children}
+      </ReactMarkdown>
+    </span>
   );
 }
 
@@ -124,4 +175,10 @@ const COMPONENTS: Components = {
   h4: heading("h4"),
   h5: heading("h5"),
   h6: heading("h6"),
+};
+
+/** Paragraphs become spaced spans, so inline text stays on its line. */
+const INLINE_COMPONENTS: Components = {
+  ...COMPONENTS,
+  p: ({ children }) => <span className="[&+span]:ml-1">{children}</span>,
 };

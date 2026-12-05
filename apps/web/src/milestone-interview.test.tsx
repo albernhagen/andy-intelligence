@@ -122,7 +122,11 @@ describe("milestone interview", () => {
         name: "Answer",
       }),
     );
-    expect(await screen.findByText("Answered: Only me")).toBeTruthy();
+    expect(
+      await screen.findByText(
+        (_, el) => el?.tagName === "P" && el.textContent === "Answered: Only me",
+      ),
+    ).toBeTruthy();
     expect(model.calls).toHaveLength(1);
 
     // The last required answer redrafts with every answer.

@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { errorText } from "@/lib/api";
 import { useStartBump } from "@/lib/queries";
+import { Markdown, InlineMarkdown } from "@/components/Markdown";
 
 /** The inbox's group for dependency alerts and repos that couldn't be checked (AI-498). */
 export const ALERT_GROUP = "Security alerts";
@@ -113,13 +114,15 @@ export function AlertGroupDetail({
         <span>{g.count === 1 ? "Security alert" : "Security alerts"}</span>
         <span className="font-mono text-xs text-foreground">{g.repo}</span>
       </header>
-      <h3 className="text-lg font-semibold">{g.headline}</h3>
+      <h3 className="text-lg font-semibold">
+        <InlineMarkdown noLinks>{g.headline}</InlineMarkdown>
+      </h3>
       <p className="flex flex-wrap items-center gap-2">
         <Badge variant="attention">{severityCounts(g)}</Badge>
         <span className="text-muted-foreground">{`${g.packageName} (${g.ecosystem})`}</span>
       </p>
       <section aria-label="What to do" className="max-w-2xl space-y-2">
-        <p>{g.nextStep}</p>
+        <Markdown breaks>{g.nextStep}</Markdown>
         <a
           href={g.url}
           target="_blank"
@@ -172,8 +175,12 @@ export function AlertProblemDetail({ problem: p }: { problem: DependencyAlertPro
         <span>Security alerts not checked</span>
         <span className="font-mono text-xs text-foreground">{p.repo}</span>
       </header>
-      <h3 className="text-lg font-semibold">{p.headline}</h3>
-      <p className="max-w-2xl">{p.nextStep}</p>
+      <h3 className="text-lg font-semibold">
+        <InlineMarkdown noLinks>{p.headline}</InlineMarkdown>
+      </h3>
+      <Markdown breaks className="max-w-2xl">
+        {p.nextStep}
+      </Markdown>
       {p.url && (
         <a
           href={p.url}

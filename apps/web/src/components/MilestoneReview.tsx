@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { unwrap, useApi } from "@/lib/api";
 import { useLivePoll } from "@/lib/live";
+import { Markdown, InlineMarkdown } from "@/components/Markdown";
 
 /**
  * A milestone's end review (AI-483, ADR-0200), on its page: one starts by itself when the
@@ -153,7 +154,9 @@ export function MilestoneReviewSection({
       </div>
       {output && (
         <div className="space-y-3">
-          <p className="max-w-2xl whitespace-pre-wrap text-sm">{output.summary}</p>
+          <Markdown breaks className="max-w-2xl text-sm">
+            {output.summary}
+          </Markdown>
           {MILESTONE_REVIEW_SECTIONS.map((section) => (
             <ReviewSection
               key={section}
@@ -248,9 +251,11 @@ function Finding({ path, finding: f }: { path: MilestonePath; finding: ReviewFin
     <li className="space-y-1 rounded-md bg-raised p-2 text-sm" data-finding={f.id}>
       <p className="flex flex-wrap items-center gap-2">
         <Badge variant={SEVERITY[f.severity]}>{f.severity}</Badge>
-        <span className="font-medium">{f.title}</span>
+        <InlineMarkdown className="font-medium">{f.title}</InlineMarkdown>
       </p>
-      <p className="whitespace-pre-wrap text-xs text-muted-foreground">{f.evidence}</p>
+      <Markdown breaks className="text-xs text-muted-foreground">
+        {f.evidence}
+      </Markdown>
       <p className="text-xs">Suggested ticket: {f.suggestedTicket.title}</p>
       {f.decision && !staleFindingClaim(f.decision, Date.now()) ? (
         <p className="text-xs">
@@ -262,7 +267,9 @@ function Finding({ path, finding: f }: { path: MilestonePath; finding: ReviewFin
           ) : f.decision.state === "ticketed" ? (
             <>Creating the ticket…</>
           ) : (
-            <>Dismissed: {f.decision.reason}</>
+            <>
+              Dismissed: <InlineMarkdown>{f.decision.reason ?? ""}</InlineMarkdown>
+            </>
           )}
         </p>
       ) : (
@@ -334,7 +341,7 @@ export function MilestoneReviewsWaiting({ projectId }: { projectId?: string }) {
                 {w.milestoneName} review
                 {w.status === "failed" ? " failed" : ""}
               </span>
-              <span className="text-xs text-muted-foreground">{w.reason}</span>
+              <InlineMarkdown className="text-xs text-muted-foreground">{w.reason}</InlineMarkdown>
             </Link>
           </li>
         ))}

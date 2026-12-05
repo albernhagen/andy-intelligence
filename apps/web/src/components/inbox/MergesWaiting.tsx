@@ -2,6 +2,7 @@ import { TicketKey } from "@/components/TicketKey";
 import type { MergeWaitReason, WaitingMerge } from "@andy/contracts";
 import { Badge } from "@/components/ui/badge";
 import { MergeButton, repoOfPullRequest } from "./MergeButton";
+import { InlineMarkdown } from "@/components/Markdown";
 
 /** Why a clean PR is Andy's to merge, in words (ADR-0124). */
 export const MERGE_REASON_TEXT: Partial<Record<MergeWaitReason, string>> = {
@@ -67,7 +68,9 @@ function Line({ label, children }: { label: string; children: string }) {
   return (
     <>
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd>{children}</dd>
+      <dd>
+        <InlineMarkdown>{children}</InlineMarkdown>
+      </dd>
     </>
   );
 }

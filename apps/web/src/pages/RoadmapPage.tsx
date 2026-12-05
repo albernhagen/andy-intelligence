@@ -31,6 +31,7 @@ import { useProjects, useReorderMilestones } from "@/lib/queries";
 import { useRoadmap, type Epic, type Milestone, type ProjectRoadmap } from "@/lib/roadmap";
 import { cn } from "@/lib/utils";
 import { showsError } from "@/lib/live";
+import { Markdown } from "@/components/Markdown";
 
 /**
  * Roadmap (AI-202: M4.26, ADR-0131): a project's milestones in order, each with its status and
@@ -316,7 +317,11 @@ function MilestoneRow({
       <DraftsWaitingStep projectId={projectId} epics={epics} className="px-3 pb-2 pl-10" />
       {open && (
         <div className="space-y-2 border-t border-border bg-background/40 px-3 pt-2 pb-3 pl-10">
-          {m.done && <p className="text-sm text-muted-foreground">{m.outcome}</p>}
+          {m.done && (
+            <Markdown breaks className="text-sm text-muted-foreground">
+              {m.outcome}
+            </Markdown>
+          )}
           {/* A done milestone keeps its status pick, out of the way in the open row. */}
           {m.done && <StatusPick projectId={projectId} milestone={m} />}
           {/* ADR-0149: the case where Andy decides; once reviewed, only one that was written. */}

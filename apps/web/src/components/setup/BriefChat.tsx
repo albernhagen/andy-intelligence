@@ -2,13 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { BRIEF_CHAT_LIMITS, type BriefChatMessage, type BriefDraft } from "@andy/contracts";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
-import { AutoTextarea, Textarea } from "@/components/ui/input";
-import { Linkify } from "@/components/Linkify";
 import { QueryError } from "@/components/Status";
 import { fetchLabel } from "@/lib/brief-chat";
 import { useClearBriefChat, useSendBriefChat, type BriefChatStreaming } from "@/lib/setup-queries";
 import { DraftReview } from "./BriefNotes";
 import { MainButton, StepCard } from "./StepCard";
+import { Markdown, InlineMarkdown } from "@/components/Markdown";
+import { MarkdownTextarea } from "@/components/MarkdownTextarea";
 
 /**
  * The brief step's first page when chat with Claude is on (AI-421, ADR-0172): Andy sends his
@@ -101,7 +101,7 @@ export function BriefChatPage({
           label="Your notes"
           help="Links you paste let Claude open pages on those sites only. Private pages (sign-in needed) can't be read: paste their text."
         >
-          <Textarea
+          <MarkdownTextarea
             value={notes}
             rows={12}
             maxLength={BRIEF_CHAT_LIMITS.message}
@@ -146,7 +146,8 @@ export function BriefChatPage({
             label={questions.length > 0 ? "Anything else?" : "Your reply"}
             help="Optional. Links you add here can be opened too. Cmd+Enter sends."
           >
-            <AutoTextarea
+            <MarkdownTextarea
+              autoGrow
               value={more}
               rows={2}
               maxLength={BRIEF_CHAT_LIMITS.message}
@@ -202,9 +203,13 @@ function Conversation({
                 {f.ok ? "Read" : "Couldn't read"} {fetchLabel(f.url)}
               </p>
             ))}
-            <p className="whitespace-pre-wrap break-words rounded-md bg-muted p-2">
-              {streaming.text ? <Linkify>{streaming.text}</Linkify> : "Claude is thinking…"}
-            </p>
+            <div className="break-words rounded-md bg-muted p-2">
+              {streaming.text ? (
+                <Markdown breaks>{streaming.text}</Markdown>
+              ) : (
+                "Claude is thinking…"
+              )}
+            </div>
           </div>
         </>
       )}
@@ -235,18 +240,16 @@ function Bubble({
           {fetched.map((f) => fetchLabel(f.url)).join(", ")}
         </p>
       )}
-      <div
-        className={`whitespace-pre-wrap break-words rounded-md p-2 ${mine ? "bg-accent" : "bg-muted"}`}
-      >
+      <div className={`break-words rounded-md p-2 ${mine ? "bg-accent" : "bg-muted"}`}>
         {long ? (
           <details>
             <summary className="cursor-pointer">
-              <Linkify>{`${text.slice(0, LONG)}…`}</Linkify>
+              <InlineMarkdown>{`${text.slice(0, LONG)}…`}</InlineMarkdown>
             </summary>
-            <Linkify>{text.slice(LONG)}</Linkify>
+            <Markdown breaks>{text}</Markdown>
           </details>
         ) : (
-          <Linkify>{text}</Linkify>
+          <Markdown breaks>{text}</Markdown>
         )}
       </div>
     </div>

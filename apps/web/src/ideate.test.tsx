@@ -69,7 +69,12 @@ describe("ideate from the board", () => {
     await harness.queryClient.invalidateQueries();
 
     const task = screen.getByRole("region", { name: "Ideate agent task" });
-    expect(await within(task).findByText(`Created epic ${epic.key} in Ideas.`)).toBeTruthy();
+    // The summary renders as markdown, so its ticket key is a link inside the paragraph (AI-543).
+    expect(
+      await within(task).findByText(
+        (_, el) => el?.textContent === `Created epic ${epic.key} in Ideas.` && el.tagName === "P",
+      ),
+    ).toBeTruthy();
     expect(within(task).getByText("succeeded")).toBeTruthy();
     // An epic gets no card (AI-403): with no tickets yet, the Epic filter and the roadmap list it.
     await harness.user.click(screen.getByRole("combobox", { name: "Epic" }));

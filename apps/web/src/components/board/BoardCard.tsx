@@ -19,6 +19,7 @@ import { WorkerBadges } from "@/components/WorkerControls";
 import { plural, runLabel } from "@/lib/board";
 import { workerStatus } from "@/lib/needs-you";
 import { typeLabel } from "@/lib/tickets";
+import { InlineMarkdown } from "@/components/Markdown";
 
 export const TYPE_ICONS: Record<TicketType, LucideIcon> = {
   feature: Lightbulb,
@@ -132,7 +133,9 @@ function CardBody({ ticket: t, blockers, position, next, now }: BodyProps) {
           )
         )}
       </span>{" "}
-      <span className="font-medium">{t.title}</span>
+      <InlineMarkdown noLinks className="font-medium">
+        {t.title}
+      </InlineMarkdown>
       <Markers
         ticket={t}
         openQuestions={openQuestions}

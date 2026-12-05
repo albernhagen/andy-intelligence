@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/select";
 import { useDigest, useWhatsNew } from "@/lib/queries";
 import { dateTime } from "@/lib/format";
+import { InlineMarkdown } from "@/components/Markdown";
 
 const WINDOWS = [
   { days: 1, label: "24 hours" },
@@ -275,7 +276,9 @@ function ChangeLine({ note: n, projectId }: { note: WhatsNewNote; projectId: str
             className={`size-1.5 shrink-0 rounded-full ${n.source === "no_note" ? "bg-border" : "bg-success"}`}
           />
           <span className="min-w-0 flex-1 basis-64">
-            <span className="block font-medium">{n.whatChanged ?? n.prTitle}</span>
+            <InlineMarkdown className="block font-medium">
+              {n.whatChanged ?? n.prTitle}
+            </InlineMarkdown>
             <span className="block text-xs text-muted-foreground">
               {n.ticketKey && (
                 <>
@@ -293,8 +296,16 @@ function ChangeLine({ note: n, projectId }: { note: WhatsNewNote; projectId: str
           {n.needsYou && <Badge variant="attention">Needs you</Badge>}
         </summary>
         <dl className="mx-3 mb-3 ml-6 grid max-w-2xl grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-l border-border pl-3 text-sm">
-          {n.howItWorks && <Field label="How it works">{n.howItWorks}</Field>}
-          {n.needsYou && <Field label="Needs you">{n.needsYou}</Field>}
+          {n.howItWorks && (
+            <Field label="How it works">
+              <InlineMarkdown>{n.howItWorks}</InlineMarkdown>
+            </Field>
+          )}
+          {n.needsYou && (
+            <Field label="Needs you">
+              <InlineMarkdown>{n.needsYou}</InlineMarkdown>
+            </Field>
+          )}
           {n.links.length > 0 && (
             <Field label="Docs">
               {n.links.map((l, i) => (
@@ -380,7 +391,7 @@ function Exceptions({ projectId }: { projectId: string }) {
             )}{" "}
             · {/* Waiting on Andy is attention, not an error (design.md colour roles). */}
             <span className={e.kind === "waiting_on_andy" ? "text-attention" : "text-destructive"}>
-              {e.reason}
+              <InlineMarkdown>{e.reason}</InlineMarkdown>
             </span>
           </li>
         ))}
