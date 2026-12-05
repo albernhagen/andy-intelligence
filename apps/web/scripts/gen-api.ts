@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   InMemoryCodeEventLog,
@@ -73,6 +73,19 @@ export async function generateApiTypes(): Promise<string> {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  writeFileSync(GENERATED_PATH, await generateApiTypes());
-  console.log(`wrote ${GENERATED_PATH}`);
+  // CI runs lint (which regenerates this) beside typecheck and tests in one job (AI-554): write only
+  // a changed file, and atomically, so a reader never sees it half written.
+  const text = await generateApiTypes();
+  let current = "";
+  try {
+    current = readFileSync(GENERATED_PATH, "utf8");
+  } catch {
+    // Not generated yet.
+  }
+  if (current !== text) {
+    const tmp = `${GENERATED_PATH}.${process.pid}.tmp`;
+    writeFileSync(tmp, text);
+    renameSync(tmp, GENERATED_PATH);
+    console.log(`wrote ${GENERATED_PATH}`);
+  }
 }

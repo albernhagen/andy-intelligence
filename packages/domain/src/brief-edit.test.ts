@@ -8,6 +8,7 @@ import {
   renderBrief,
 } from "./brief";
 import { parseBrief } from "./brief-parse";
+import { parseReleaseNote } from "./release-note";
 
 /** AI-484: the brief read back for the Brief page, and edits proposed from it. */
 
@@ -170,6 +171,7 @@ describe("BriefService current and edit", () => {
     expect(proposal.extraFiles).toBeUndefined();
     expect(proposal.branch.startsWith(briefBranchPrefix(project.id))).toBe(true);
     expect(proposal.body).toContain("Brief page");
+    expect(parseReleaseNote(proposal.body).problems).toEqual([]); // AI-529
     expect((await tracker.getProject(project.id))!.briefDraft).not.toBeNull();
   });
 
