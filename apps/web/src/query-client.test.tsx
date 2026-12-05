@@ -8,8 +8,16 @@ import { SHOWN_CHECK_MS, makeQueryClient } from "@/lib/query-client";
 
 /** AI-449: no silent buttons. A failed write is always seen; a write in flight shows a cue. */
 
-function Write({ fn, showsError }: { fn: () => Promise<unknown>; showsError?: boolean }) {
-  const write = useMutation({ mutationFn: fn });
+function Write({
+  fn,
+  showsError,
+  toastsOwnError,
+}: {
+  fn: () => Promise<unknown>;
+  showsError?: boolean;
+  toastsOwnError?: boolean;
+}) {
+  const write = useMutation({ mutationFn: fn, meta: toastsOwnError ? { toastsOwnError } : {} });
   return (
     <>
       <button onClick={() => write.mutate()}>Save</button>
@@ -42,6 +50,13 @@ describe("makeQueryClient", () => {
 
     expect(await screen.findByText("That didn't work")).toBeTruthy();
     expect(screen.getByText("Changed since you opened it: title")).toBeTruthy();
+  });
+
+  it("GivenAWriteThatToastsItsOwnError_WhenItFails_ThenTheNetAddsNoSecondToast", async () => {
+    renderWrite({ fn: () => Promise.reject(new Error("network down")), toastsOwnError: true });
+    screen.getByRole("button", { name: "Save" }).click();
+    await settle();
+    expect(screen.queryByText("That didn't work")).toBeNull();
   });
 
   it("GivenAScreenThatShowsTheFailure_WhenAWriteFails_ThenNoToastRepeatsIt", async () => {

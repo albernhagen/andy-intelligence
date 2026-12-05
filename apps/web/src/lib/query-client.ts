@@ -14,7 +14,13 @@ export const SHOWN_CHECK_MS = 100;
 export function makeQueryClient(config: QueryClientConfig = {}): QueryClient {
   return new QueryClient({
     ...config,
-    mutationCache: new MutationCache({ onError: (error) => void reportUnlessShown(error) }),
+    mutationCache: new MutationCache({
+      // A mutation that toasts its own failure (`meta.toastsOwnError`) needs no second toast.
+      onError: (error, _variables, _context, mutation) => {
+        if (mutation.meta?.toastsOwnError === true) return;
+        reportUnlessShown(error);
+      },
+    }),
   });
 }
 
