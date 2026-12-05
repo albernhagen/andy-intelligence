@@ -192,6 +192,10 @@ export const STEP_LABELS: Record<RunStep, RoutingLabel> = {
     name: "Refine chat",
     description: "One chat turn with Claude refining a ticket",
   },
+  "epic-chat": {
+    name: "Epic draft",
+    description: "One Claude turn drafting an epic's tickets",
+  },
   "milestone-review": {
     name: "Milestone review",
     description: "Reviews a finished milestone's architecture, security and product",

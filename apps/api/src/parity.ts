@@ -76,6 +76,7 @@ export const PARITY: readonly ParityEntry[] = [
     action: "Epic breakdown: start, submit, read, decide (AI-383)",
     routes: [
       `POST ${T}/breakdown/agent-task`,
+      `POST ${T}/breakdown/draft`,
       `POST ${T}/breakdown`,
       `GET ${T}/breakdown`,
       "GET /api/epic-breakdowns/waiting",
@@ -88,7 +89,7 @@ export const PARITY: readonly ParityEntry[] = [
       "approve_epic_breakdown",
       "reject_epic_breakdown",
     ],
-    note: "One service (`EpicBreakdownService`, `RunService.requestEpicTask`), same caps and refusals. The web panel and inbox section come in a follow-up PR; a Claude session can draft by hand (plan-epic.md).",
+    note: "One service (`EpicBreakdownService`; drafts through `EpicDraftService`, AI-527: direct on Claude when chat is on, else `RunService.requestEpicTask`), same caps and refusals. The web streams the draft (`/draft`); MCP `start_epic_breakdown` waits for it and `reject_epic_breakdown` redrafts. A Claude session can draft by hand (plan-epic.md).",
   },
   {
     action: "Project brief: submit",

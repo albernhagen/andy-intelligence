@@ -34,6 +34,7 @@ export const CHAT_STEPS = [
   "ideate-chat",
   "milestone-chat",
   "refine-chat",
+  "epic-chat",
 ] as const satisfies readonly RunStep[];
 export type ChatStep = (typeof CHAT_STEPS)[number];
 
