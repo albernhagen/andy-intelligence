@@ -264,7 +264,12 @@ describe("canAffectWebApp derivation", () => {
 
   it("GivenThePlaywrightWebServerCommand_WhenRead_ThenEveryScriptItRunsIsCovered", () => {
     const config = readFileSync(join(REPO, "apps/web/playwright.config.ts"), "utf8");
-    const command = /command:\s*`([^`]+)`/.exec(config)?.[1] ?? "";
+    // Every command the config can run (CI's prebuilt server and the local dev server, AI-554).
+    const block = config.slice(
+      config.indexOf("command:"),
+      config.indexOf("url:", config.indexOf("command:")),
+    );
+    const command = [...block.matchAll(/`([^`]+)`/g)].map((m) => m[1]).join(" ");
     const scripts = [...command.matchAll(/(?:^|\s)(\S+\.(?:mjs|js|ts))/g)].map((m) =>
       relative(REPO, normalize(join(REPO, "apps/web", m[1]))),
     );

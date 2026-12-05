@@ -12,7 +12,7 @@ import {
   type Project,
   type WorkTracker,
 } from "@andy/contracts";
-import { DomainError, requireCan, type CatchUps } from "@andy/domain";
+import { DomainError, requireCan, withReleaseNote, type CatchUps } from "@andy/domain";
 import {
   BASELINE_CLI,
   baselineRecord,
@@ -582,7 +582,14 @@ export function updateBody(
   const note = new Map(drift.map((d) => [d.path, d.note]));
   const left = drift.filter((d) => d.fixer === "cli");
   const parts = [
-    "## Project baseline update",
+    withReleaseNote(
+      {
+        whatChanged: `This repo moves to the andy-intelligence project baseline at ${sha.slice(0, 7)}: shared checks, workflows and agent settings.`,
+        howItWorks:
+          "The App overwrote managed files that differ from the baseline and added missing ones; seed files are only added, never changed.",
+      },
+      "## Project baseline update",
+    ),
     `From \`${BASELINE_SOURCE}\` at \`${sha.slice(0, 7)}\` (\`${BASELINE_REF}\`), opened by the andy-intelligence App ${via === "auto" ? "on its own after the baseline changed (ADR-0202)" : "from the project's settings (AI-496)"}. Managed files, workflows included, are overwritten with the baseline's; seed files are only added, never changed. Workflow changes are a kept path: Andy merges.`,
     `### Written (${files.length})`,
     files
