@@ -380,14 +380,17 @@ export class GitHubCodeHost implements CodeHost {
   async listHeadChecks(fullName: string, sha: string): Promise<Listing<HeadCheck>> {
     const client = await this.repoClient(fullName);
     if (!client) return { items: [], complete: true };
-    const items: HeadCheck[] = [];
+    // Keyed by run id: a run created or re-run mid-read shifts the pages, so one can repeat.
+    const byId = new Map<number | bigint, HeadCheck>();
+    const listing = (complete: boolean) => ({ items: [...byId.values()], complete });
     for (let page = 1; page <= MAX_CHECK_PAGES; page++) {
       const res = await client.octokit.request(
         "GET /repos/{owner}/{repo}/commits/{ref}/check-runs",
         { ...client.repo, ref: sha, filter: "latest", per_page: PER_PAGE, page },
       );
-      items.push(
-        ...res.data.check_runs.map((c) =>
+      for (const c of res.data.check_runs) {
+        byId.set(
+          c.id,
           HeadCheck.parse({
             name: c.name.slice(0, 256),
             status: c.status === "completed" || c.status === "in_progress" ? c.status : "queued",
@@ -395,13 +398,15 @@ export class GitHubCodeHost implements CodeHost {
             sourceId: c.app ? String(c.app.id) : null,
             id: c.id,
           }),
-        ),
-      );
-      if (items.length >= res.data.total_count) return { items, complete: true };
-      // A short page before the total is reached: runs moved between pages, so it can't be trusted.
-      if (res.data.check_runs.length < PER_PAGE) return { items, complete: false };
+        );
+      }
+      // Complete only when every page was full up to the total and no run repeated: a short page
+      // or a repeat means runs moved between pages, so one may be missing.
+      const read = (page - 1) * PER_PAGE + res.data.check_runs.length;
+      if (read >= res.data.total_count) return listing(byId.size === read);
+      if (res.data.check_runs.length < PER_PAGE) return listing(false);
     }
-    return { items, complete: false };
+    return listing(false);
   }
 
   async checkLog(fullName: string, checkId: number, maxChars: number): Promise<string | null> {

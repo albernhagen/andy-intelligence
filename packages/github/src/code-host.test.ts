@@ -290,18 +290,47 @@ describe("GitHubCodeHost", () => {
       expect(pages).toEqual([1, 2]);
     });
 
-    it("GivenMoreChecksThanThePageCap_WhenListed_ThenIncomplete", async () => {
-      const page = Array.from({ length: 100 }, (_, i) => ({
-        id: i + 1,
-        name: `c${i}`,
-        status: "queued",
-        conclusion: null,
-        app: null,
-      }));
+    it("GivenARunRepeatedAcrossPages_WhenListed_ThenIncomplete", async () => {
+      // A run created mid-read shifts page 2: id 100 shows twice and one run is never seen.
+      const run = (id: number) => ({
+        id,
+        name: `check-${id}`,
+        status: "completed",
+        conclusion: "success",
+        app: { id: 15368 },
+      });
       const fetch = fakeGitHub({
         ...installed,
-        [`GET ${R}/commits/abc/check-runs`]: () =>
-          json(200, { total_count: 10_000, check_runs: page }),
+        [`GET ${R}/commits/abc/check-runs`]: (_init, url) =>
+          json(200, {
+            total_count: 107,
+            check_runs:
+              url?.searchParams.get("page") === "1"
+                ? Array.from({ length: 100 }, (_, i) => run(i + 1))
+                : Array.from({ length: 7 }, (_, i) => run(i + 100)),
+          }),
+      });
+      const checks = await host(fetch).listHeadChecks("albernhagen/andy-intelligence", "abc");
+      expect(checks.complete).toBe(false);
+      expect(checks.items).toHaveLength(106);
+    });
+
+    it("GivenMoreChecksThanThePageCap_WhenListed_ThenIncomplete", async () => {
+      const page = (n: number) =>
+        Array.from({ length: 100 }, (_, i) => ({
+          id: n * 100 + i + 1,
+          name: `c${i}`,
+          status: "queued",
+          conclusion: null,
+          app: null,
+        }));
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/commits/abc/check-runs`]: (_init, url) =>
+          json(200, {
+            total_count: 10_000,
+            check_runs: page(Number(url?.searchParams.get("page"))),
+          }),
       });
       const checks = await host(fetch).listHeadChecks("albernhagen/andy-intelligence", "abc");
       expect(checks.complete).toBe(false);
