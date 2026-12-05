@@ -23,6 +23,7 @@ Generated from tickets, never edited here (AI-148). Every ticket sits under a mi
 
 ## Blocked on Andy
 
+- AI-555: Merge required PR checks to about 12: right after it merges, apply the ruleset (runbook `onboard-a-repo.md` §1a, renamed checks); same for each managed repo after its baseline update merges.
 - Firestore export before the next schema-changing deploy (runbook `ticket-core.md`); the bucket exists.
 - M2: Self-hosting: the "Done when" trial (auto-build on), Andy's to start.
 - M3: New UI and MCP: local executor part 7 (runbook, live proof) needs Andy's Mac (ADR-0089).
