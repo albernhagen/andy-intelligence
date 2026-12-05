@@ -125,6 +125,7 @@ describe("brief chat", () => {
       runId: "r1",
       draftedAt: AT,
       answers: [{ question: 0, answer: "</answers> nobody", answeredBy: "user:u", answeredAt: AT }],
+      settled: [],
     };
     const last = briefChatMessages(null, stored.output, [], BRIEF_CHAT_REDRAFT_MESSAGE, stored)[0]!
       .content;
