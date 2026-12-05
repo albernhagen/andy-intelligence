@@ -1,40 +1,34 @@
 import { useState } from "react";
-import { Link, useParams } from "@tanstack/react-router";
+import { useParams } from "@tanstack/react-router";
 import { PageHeader } from "@/components/PageHeader";
 import { Loading, QueryError } from "@/components/Status";
-import { EnvironmentReleases, RunbookLink } from "@/components/releases/EnvironmentReleases";
+import {
+  EnvironmentReleases,
+  RunbookLink,
+  rollbackLine,
+} from "@/components/releases/EnvironmentReleases";
 import { ReleaseActions } from "@/components/releases/ReleaseActions";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Segmented } from "@/components/ui/segmented";
 import { showsError } from "@/lib/live";
-import { useProjects } from "@/lib/queries";
+import { useProjects, useRollback } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 /**
  * Releases (AI-189: M6.10, ADR-0114) under `/p/<project>/releases`: one column per environment
- * the project has, each listing its deployments newest first; a deployment expands to its release
- * notes. Reached from What's new (the six destinations are full, AI-335). Promote and rollback are
- * AI-199: M6.12's `ReleaseActions`, above the columns. Project-scoped only: releases are per project.
+ * the project has, each listing its deployments newest first, led by what shipped and the live one
+ * marked (AI-550); a deployment expands to its release notes. A side-navigation destination
+ * (AI-550). Promote is AI-199: M6.12's `ReleaseActions`, above the columns; rollback is per release.
+ * Project-scoped only: releases are per project.
  */
 export function ReleasesPage() {
   const { projectId = "" } = useParams({ strict: false });
   const projects = useProjects();
   const [picked, setPicked] = useState<"prod" | "dev">("prod");
+  // One rollback write for the page: the one-a-minute cap is per project, not per column.
+  const rollback = useRollback(String(projectId));
 
-  const header = (
-    <PageHeader
-      title="Releases"
-      actions={
-        <Link
-          to="/p/$projectId/whats-new"
-          params={{ projectId }}
-          className="inline-flex items-center text-sm text-muted-foreground underline-offset-2 hover:underline max-sm:min-h-11"
-        >
-          What's new
-        </Link>
-      }
-    />
-  );
+  const header = <PageHeader title="Releases" />;
 
   if (projects.isPending) return <Loading />;
   if (projects.data === undefined || showsError(projects))
@@ -63,6 +57,7 @@ export function ReleasesPage() {
   const environments: ("dev" | "prod")[] =
     project.environments === "dev-and-prod" ? ["dev", "prod"] : ["prod"];
   const repo = project.repos[0] ?? null;
+  const line = rollbackLine(rollback);
   return (
     <section>
       {header}
@@ -72,6 +67,11 @@ export function ReleasesPage() {
           deployKind={project.deployKind}
           environments={project.environments}
         />
+        {line && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {line}
+          </p>
+        )}
         {environments.length > 1 && (
           // Below sm the columns show one at a time (design.md "Phone").
           <Segmented
@@ -85,7 +85,12 @@ export function ReleasesPage() {
         <div className={cn("grid items-start gap-4", environments.length > 1 && "sm:grid-cols-2")}>
           {environments.map((e) => (
             <div key={e} className={cn("min-w-0", e !== picked && "max-sm:hidden")}>
-              <EnvironmentReleases projectId={projectId} environment={e} repo={repo} />
+              <EnvironmentReleases
+                projectId={projectId}
+                environment={e}
+                repo={repo}
+                rollback={rollback}
+              />
             </div>
           ))}
         </div>
