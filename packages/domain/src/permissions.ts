@@ -29,6 +29,7 @@ export const OWNER_ACTIONS = {
   submit_brief: "submit a project brief",
   register_project: "create a project",
   send_test_email: "send a test email",
+  change_email_settings: "change the daily digest email",
   change_milestones: "create, edit or order milestones, or attach an epic to one",
   merge_pr: "merge a pull request through merge_pr",
   release: "promote or roll back a release",

@@ -125,7 +125,7 @@ describe("app shell", () => {
     const items = within(await screen.findByRole("menu"))
       .getAllByRole("menuitem")
       .map((i) => i.textContent);
-    expect(items).toEqual(["Project settings", "GitHub", "Local runners", "Models"]);
+    expect(items).toEqual(["Project settings", "GitHub", "Local runners", "Models", "Email"]);
     await harness.user.click(screen.getByRole("menuitem", { name: "Project settings" }));
     await waitFor(() => expect(pathname(harness)).toBe("/p/ops/settings"));
   });

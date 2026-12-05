@@ -209,7 +209,9 @@ export function useApprovePlan(projectId: string) {
       return { plan: decided.plan, parked: names };
     },
     // On the hook, not the caller: an approved plan moves the page to the next step, which
-    // unmounts the approve step and would drop its error, so a park that failed is said here.
+    // unmounts the approve step and would drop its error, so a park that failed is said here,
+    // and only here (the app's net toast would say it a second time).
+    meta: { toastsOwnError: true },
     onError: (err) =>
       toast({
         title: "A milestone wasn't parked",

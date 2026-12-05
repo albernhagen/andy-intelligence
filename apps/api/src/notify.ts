@@ -4,11 +4,13 @@ import {
   EMAIL_BATCH_WINDOW_MS,
   EMAIL_DAILY_CAP,
   requireCan,
+  type DailyDigest,
   type EmailNotifications,
 } from "@andy/domain";
 import type { Hono } from "hono";
 import { actorOf, type AuthEnv } from "./auth";
 import { FixedWindowLimiter } from "./mcp/rate-limit";
+import { DigestStatusSchema } from "./notify-digest";
 import { invokerTokenVerifier, type InvokerTokenVerifier } from "./watchdog";
 import type { RouteModule } from "./services";
 
@@ -30,6 +32,8 @@ export const EmailStatus = z
     sentToday: z.number().int().min(0),
     dailyCap: z.number().int(),
     windowMinutes: z.number().int(),
+    /** AI-558: the daily digest's settings and next send; null while email is not configured. */
+    digest: DigestStatusSchema.nullable(),
   })
   .openapi("EmailStatus");
 export type EmailStatus = z.infer<typeof EmailStatus>;
@@ -77,6 +81,7 @@ export const EMAIL_KEY_INVALID_ERROR =
 export async function emailStatus(
   email: EmailNotifications | null,
   keyInvalid = false,
+  digest: DailyDigest | null = null,
 ): Promise<EmailStatus> {
   return {
     configured: email !== null,
@@ -84,6 +89,7 @@ export async function emailStatus(
     sentToday: email ? await email.sentToday() : 0,
     dailyCap: EMAIL_DAILY_CAP,
     windowMinutes: EMAIL_BATCH_WINDOW_MS / 60_000,
+    digest: digest ? await digest.status() : null,
   };
 }
 
@@ -119,8 +125,9 @@ export function registerNotifyRoutes(
   app: OpenAPIHono<AuthEnv>,
   email: EmailNotifications | null,
   keyInvalid = false,
+  digest: DailyDigest | null = null,
 ): void {
-  app.openapi(statusRoute, async (c) => c.json(await emailStatus(email, keyInvalid), 200));
+  app.openapi(statusRoute, async (c) => c.json(await emailStatus(email, keyInvalid, digest), 200));
 
   app.openapi(testRoute, async (c) => {
     const outcome = await sendTestEmail(email, actorOf(c.get("identity")), keyInvalid);
@@ -135,10 +142,17 @@ export function registerNotifyRoutes(
  * Public, outside /api: the queue calls it when a batching window ends, with a Google OIDC
  * token for the invoker service account (as the run watchdog). Anything else is refused. A
  * repeat call finds the window empty; an early one answers 503 so the queue retries later.
+ * AI-558: each call also runs the daily digest if it is due (the digest's task is queued at its
+ * time on this path; once a local day, so a repeat or early call sends nothing).
  */
 export function registerNotifyFlush(
   app: Hono<AuthEnv>,
-  deps: { email: EmailNotifications; verify: InvokerTokenVerifier; now: () => Date },
+  deps: {
+    email: EmailNotifications;
+    verify: InvokerTokenVerifier;
+    now: () => Date;
+    digest?: DailyDigest | null;
+  },
 ): void {
   const limiter = new FixedWindowLimiter(NOTIFY_FLUSH_RATE_LIMIT, 60_000, () =>
     deps.now().getTime(),
@@ -159,14 +173,20 @@ export function registerNotifyFlush(
       return c.json({ error: "unauthenticated" }, 401);
     }
     if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
+    const digest = deps.digest ? await deps.digest.runIfDue() : null;
     const outcome = await deps.email.flush();
-    return c.json({ outcome }, outcome === "early" ? 503 : 200);
+    // The digest's outcome only when it ran (sent, nothing pending or failed), or is mid-send.
+    const ran = digest !== null && ["sent", "nothing", "failed", "busy"].includes(digest);
+    // A failed digest queues its own retry 15 minutes later, an in-flight one at its claim's
+    // stale time, so neither leans on the queue's few quick retries (AI-558).
+    const retry = outcome === "early";
+    return c.json(ran ? { outcome, digest } : { outcome }, retry ? 503 : 200);
   });
 }
 
 /** Listed in `api-routes.ts` (AI-145). */
 export const apiRoutes: RouteModule = (app, s) =>
-  registerNotifyRoutes(app, s.notifyEmail ?? null, s.emailKeyInvalid);
+  registerNotifyRoutes(app, s.notifyEmail ?? null, s.emailKeyInvalid, s.dailyDigest ?? null);
 
 /** Listed in `public-routes.ts` (AI-145); needs email and the watchdog queue's invoker. */
 export const publicRoutes: RouteModule = (app, s) => {
@@ -179,5 +199,6 @@ export const publicRoutes: RouteModule = (app, s) => {
       watchdog.verifyInvokerToken ??
       invokerTokenVerifier(watchdog.publicUrl, watchdog.invokerEmail),
     now: s.now,
+    digest: s.dailyDigest ?? null,
   });
 };
