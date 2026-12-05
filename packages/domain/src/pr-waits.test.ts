@@ -239,11 +239,25 @@ describe("PrWaitReader", () => {
     expect(await reader.forTicket(idea)).toBeNull();
   });
 
-  it("GivenTheSessionPrIsGone_WhenJudged_ThenItIsLeftOut", async () => {
+  it("GivenThePrIsNoSessionsOpenPr_WhenJudged_ThenItSaysNotJudgedAndCachesIt", async () => {
     await inReview("Board");
     judgeSession.mockResolvedValueOnce(null);
 
-    expect((await reader.read("ai")).waits).toEqual([]);
+    expect((await reader.read("ai")).waits[0]?.kind).toBe("not_judged");
+    expect((await reader.read("ai")).waits[0]?.kind).toBe("not_judged");
+    expect(judgeSession).toHaveBeenCalledOnce();
+  });
+
+  it("GivenCachedAnswersAmongMoreSessionPrsThanTheCap_WhenRead_ThenOnlyHostReadsSpendTheCap", async () => {
+    await inReview("Gone");
+    judgeSession.mockResolvedValueOnce(null);
+    await reader.read("ai");
+    for (let i = 0; i < PR_WAITS_JUDGED_MAX; i++) await inReview(`T${i}`);
+
+    const { waits, truncated } = await reader.read("ai");
+
+    expect(truncated).toBe(false);
+    expect(waits.filter((w) => w.kind === "checks_running")).toHaveLength(PR_WAITS_JUDGED_MAX);
   });
 });
 

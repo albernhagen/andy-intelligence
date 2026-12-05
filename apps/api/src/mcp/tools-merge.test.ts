@@ -412,7 +412,9 @@ describe("merge_pr (AI-220)", () => {
     expect(await merger.judge("ai", REPO, 7)).toBeNull();
     const t = await setup();
     t.pr.pullRequest.headRef = "agent/AI-1/run-1";
-    expect((await t.call("status", { ticket: t.ticket.key })).data.prWait).toBeNull();
+    expect((await t.call("status", { ticket: t.ticket.key })).data.prWait).toMatchObject({
+      kind: "not_judged",
+    });
   });
 
   it("GivenTheHourlyCapIsUsed_WhenMergePrIsCalledAgain_ThenItIsRefused", async () => {

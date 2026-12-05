@@ -33,9 +33,11 @@ export type SessionJudge = (
 ) => Promise<Omit<PrJudgement, "source"> | null>;
 
 const NOT_JUDGED = "not judged: more open PRs than one read judges";
+const NOT_SESSION =
+  "not judged: not a session's open PR, and no build task of this ticket opened it";
 
 export class PrWaitReader {
-  private readonly judged = new Map<string, { at: number; wait: PrWait | null }>();
+  private readonly judged = new Map<string, { at: number; wait: PrWait }>();
 
   constructor(
     private readonly tracker: Pick<WorkTracker, "listTickets" | "getLatestPullRequest">,
@@ -59,7 +61,8 @@ export class PrWaitReader {
       const found = await this.prOf(t);
       if (!found) continue;
       const { pr, run } = found;
-      if (!run && !this.cached(pr.url)) {
+      // Only a host read spends the budget; a cached answer (even a cached null) doesn't.
+      if (!run && this.cached(pr.url) === undefined) {
         if (budget === 0) {
           truncated = true;
           waits.push(this.wait(t, pr, { kind: "not_judged", text: NOT_JUDGED }, false, null));
@@ -100,12 +103,12 @@ export class PrWaitReader {
     return this.session(t, pr);
   }
 
-  private cached(url: string): PrWait | null | undefined {
+  private cached(url: string): PrWait | undefined {
     const hit = this.judged.get(url);
     return hit && this.now().getTime() - hit.at < JUDGE_TTL_MS ? hit.wait : undefined;
   }
 
-  private async session(t: Ticket, pr: PullRequestLink): Promise<PrWait | null> {
+  private async session(t: Ticket, pr: PullRequestLink): Promise<PrWait> {
     const hit = this.cached(pr.url);
     if (hit !== undefined) return hit;
     const ref = pullRequestRef(pr.url);
@@ -118,13 +121,14 @@ export class PrWaitReader {
         null,
       );
     }
-    let wait: PrWait | null;
+    let wait: PrWait;
     const at = this.now();
     try {
       const j = await this.judgeSession(t.projectId, ref.repo, ref.number);
+      // Null: closed since its link, or an agent branch with no build task of the ticket.
       wait = j
         ? this.wait(t, pr, prWaitOf({ ...j, source: "session" }), false, at.toISOString())
-        : null;
+        : this.wait(t, pr, { kind: "not_judged", text: NOT_SESSION }, false, null);
     } catch (err) {
       console.error(
         JSON.stringify({
