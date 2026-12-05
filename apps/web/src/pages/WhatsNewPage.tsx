@@ -21,7 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useDigest, useWhatsNew } from "@/lib/queries";
-import { dateTime } from "@/lib/format";
+import { dateTime, progressText } from "@/lib/format";
 
 const WINDOWS = [
   { days: 1, label: "24 hours" },
@@ -211,7 +211,9 @@ function MilestoneRow({
               style={{ width: `${total ? Math.round((m.done / total) * 100) : 0}%` }}
             />
           </span>
-          {m.done} of {total} done · {m.inReview} in review · {m.inProgress} in progress
+          {total === 0
+            ? progressText(0, 0)
+            : `${progressText(m.done, total)} · ${m.inReview} in review · ${m.inProgress} in progress`}
         </div>
       </td>
       <td className="py-1.5 text-right">

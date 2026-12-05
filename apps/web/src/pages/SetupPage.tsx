@@ -372,7 +372,7 @@ function RefineStep({
               <TicketKey ticketKey={candidate.key} title={candidate.title} keyClassName="" />.
             </>
           ) : (
-            "No ticket is in Up next yet. Stories come from epics: on the roadmap, open a milestone's epic and press Draft tickets, approve them, then move one to Up next on the board (auto-refine then starts it)."
+            "No ticket is in Up next yet. Tickets come from epics: on the roadmap, open a milestone's epic and press Draft tickets, approve them, then move one to Up next on the board (auto-refine then starts it)."
           )}
         </p>
       )}

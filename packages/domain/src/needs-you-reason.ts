@@ -197,8 +197,8 @@ function systemAdvice(r: Omit<SystemNeedsYouReason, "note"> & { note: string }):
     reason: r.note,
     nextStep: words.nextStep,
     move: MOVES_TO_DONE.has(r.cause) ? "done" : null,
-    step: null,
-    runId: null,
+    step: r.run?.step ?? null,
+    runId: r.run?.id ?? null,
     logUrl: null,
   };
 }
@@ -298,6 +298,8 @@ export function needsYouReasonOf(
 export interface FlagWhy {
   cause: NeedsYouCause;
   note: string;
+  /** The agent task it is about: the Needs-you box links it by its step (AI-542). */
+  run?: { id: string; step: RunStep };
 }
 
 /**
@@ -319,13 +321,19 @@ export function questionsReason(at: Date): SystemNeedsYouReason {
 }
 
 /** A system flag's stored reason (ADR-0189): the note without a leading "Needs you: ", cut. */
-export function systemReasonOf(cause: NeedsYouCause, note: string, at: Date): SystemNeedsYouReason {
+export function systemReasonOf(
+  cause: NeedsYouCause,
+  note: string,
+  at: Date,
+  run?: FlagWhy["run"],
+): SystemNeedsYouReason {
   const text = note.replace(/^Needs you:\s*/i, "").trim() || CAUSE_ADVICE[cause].headline;
   return {
     kind: "system",
     cause,
     note: text.length > NEEDS_YOU_NOTE_MAX ? `${text.slice(0, NEEDS_YOU_NOTE_MAX - 1)}…` : text,
     at: at.toISOString(),
+    ...(run ? { run: { id: run.id, step: run.step } } : {}),
   };
 }
 

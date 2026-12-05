@@ -102,7 +102,7 @@ describe("milestone interview", () => {
     await harness.user.click(within(form).getByRole("button", { name: "Start the interview" }));
 
     const proposed = await screen.findByRole("region", { name: "Proposal so far" });
-    expect(within(proposed).getByText(/1 epic, 1 story/)).toBeTruthy();
+    expect(within(proposed).getByText(/1 epic, 1 ticket/)).toBeTruthy();
     expect(within(proposed).getByRole("heading", { name: "1. Weekly email" })).toBeTruthy();
     expect(within(proposed).getByText("Totals query")).toBeTruthy();
     expect(screen.getByText("Two things to settle.")).toBeTruthy();
@@ -170,12 +170,12 @@ describe("milestone interview", () => {
     expect(within(form).queryByRole("button", { name: /^Accept/ })).toBeNull();
     await harness.user.click(within(form).getByRole("button", { name: "Start the interview" }));
     await screen.findByRole("region", { name: "Proposal so far" });
-    expect(screen.getByText(/Accept creates 1 epic on this milestone and 1 story/)).toBeTruthy();
+    expect(screen.getByText(/Accept creates 1 epic on this milestone and 1 ticket/)).toBeTruthy();
     await harness.user.click(
-      screen.getByRole("button", { name: "Accept: create 1 epic and 1 story" }),
+      screen.getByRole("button", { name: "Accept: create 1 epic and 1 ticket" }),
     );
 
-    expect(await screen.findByText(/Created 1 epic and 1 story: AI-1\./)).toBeTruthy();
+    expect(await screen.findByText(/Created 1 epic and 1 ticket: AI-1\./)).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Proposal so far" })).toBeNull();
     const tickets = await harness.tracker.listTickets("ai");
     expect(tickets.map((t) => t.title).sort()).toEqual(["Totals query", "Weekly email"]);

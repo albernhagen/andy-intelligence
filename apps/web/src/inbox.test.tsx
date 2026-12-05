@@ -317,9 +317,9 @@ describe("inbox v2", () => {
     expect(within(why).getByText("The build task failed")).toBeTruthy();
     expect(within(why).getByText("Agent stopped: error_max_turns")).toBeTruthy();
     expect(within(why).getByRole("button", { name: "Start build task again" })).toBeTruthy();
-    expect(within(why).getByRole("link", { name: "Open the task" }).getAttribute("href")).toBe(
-      "/p/ai/runs/run-1",
-    );
+    expect(
+      within(why).getByRole("link", { name: "Open the build task" }).getAttribute("href"),
+    ).toBe("/p/ai/runs/run-1");
     expect(within(why).getByRole("link", { name: "Task log" }).getAttribute("href")).toBe(
       reason.logUrl,
     );
@@ -375,7 +375,7 @@ describe("inbox v2", () => {
     const why = within(flagged).getByRole("region", { name: "Why it needs you" });
     expect(within(why).getByText(/after a hand move/)).toBeTruthy();
     expect(within(why).getByText(/If the change is live, move the ticket to Done/)).toBeTruthy();
-    expect(within(why).queryByRole("link", { name: "Open the task" })).toBeNull();
+    expect(within(why).queryByRole("link", { name: /^Open the .*task$/ })).toBeNull();
 
     await open(h, "/p/ai/t/AI-1");
     const onTicket = await screen.findByRole("region", { name: "Why it needs you" });

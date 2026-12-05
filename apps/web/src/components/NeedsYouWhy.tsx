@@ -84,7 +84,7 @@ export function NeedsYouWhy({ ticket }: { ticket: Ticket }) {
             params={{ projectId: ticket.projectId, runId: advice.runId }}
             className="underline underline-offset-2"
           >
-            Open the task
+            {advice.step ? `Open the ${advice.step} task` : "Open the task"}
           </Link>
         )}
         {links.map((l) => (

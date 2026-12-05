@@ -7,8 +7,18 @@ import { WhatsNext } from "./WhatsNext";
 const next = vi.hoisted(() => ({ data: undefined as unknown }));
 vi.mock("@/lib/next-actions", () => ({ useNextActions: () => ({ data: next.data }) }));
 vi.mock("@tanstack/react-router", () => ({
-  Link: ({ children, to }: { children: unknown; to: string }) => (
-    <a href={to}>{children as string}</a>
+  Link: ({
+    children,
+    to,
+    search,
+  }: {
+    children: unknown;
+    to: string;
+    search?: Record<string, string>;
+  }) => (
+    <a href={search ? `${to}?${new URLSearchParams(search).toString()}` : to}>
+      {children as string}
+    </a>
   ),
 }));
 
@@ -44,6 +54,24 @@ describe("WhatsNext", () => {
       ["Open setup", "/p/medi/setup"],
       ["Open MEDI-1", "/p/medi/t/MEDI-1"],
     ]);
+  });
+
+  it("GivenBlockedTickets_WhenRendered_ThenItsButtonOpensTheBoardsBlockedView", () => {
+    next.data = {
+      projectId: "ai",
+      actions: [
+        {
+          kind: "blocked",
+          title: "29 tickets are blocked by another ticket",
+          detail: null,
+          href: "/p/ai?view=blocked",
+          linkLabel: "Open Blocked",
+        },
+      ],
+    };
+    render(<WhatsNext projectId="ai" />);
+    const link = screen.getByRole("link", { name: "Open Blocked" });
+    expect(link.getAttribute("href")).toBe("/p/ai?view=blocked");
   });
 
   it("GivenMainIsRed_WhenRendered_ThenItsChecksOpenOnTheCodeHostInANewTab", () => {
