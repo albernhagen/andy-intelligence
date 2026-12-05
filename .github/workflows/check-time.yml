@@ -1,50 +1,35 @@
 name: Check time
 
-# Slow-check warning (AI-513). Every PR check should take a few minutes (Andy, Dec 3). When a
-# watched workflow finishes, a job that ran past the budget (repo variable
-# CHECK_TIME_BUDGET_MINUTES, default 5) gets named in a neutral `slow check: <workflow>` check run
-# on that commit, so the PR shows it. It never fails a PR. From the project baseline: managed repos
-# get this file too, so the list names both this repo's PR workflows and the baseline's (a name a
-# repo doesn't have is ignored). Steps: platform/actions/check-time.
+# Slow-check warning (AI-513). Every PR check should take a few minutes (Andy, Dec 3). Hourly
+# (AI-554), it reads the watched workflows' runs that finished in the last 75 minutes; a run whose
+# job went past the budget (repo variable CHECK_TIME_BUDGET_MINUTES, default 5) gets a neutral
+# `slow check: <workflow>` check run on its commit, once, so the PR shows it. It never fails a PR.
+# It used to run on `workflow_run`, which added one more check run to main's newest commit for every
+# finished PR workflow (75 on one commit). From the project baseline: managed repos get this file
+# too, so the list names both this repo's PR workflows and the baseline's (a name a repo doesn't
+# have is ignored). Steps: platform/actions/check-time.
 #
-# This workflow holds a write token, so it runs none of the PR's code (.github/AGENTS.md):
-# `workflow_run` runs the default branch's copy of this file, the job checks out the default branch,
-# and the script only reads the finished run's job names and times through the API, as data. Runs
-# from forks get no job. The token is the job's own, with `checks: write` and `actions: read` only.
+# This workflow holds a write token, so it runs none of a PR's code (.github/AGENTS.md): a schedule
+# runs the default branch's copy, the job checks out the default branch (a manual run too), and the script only reads
+# runs' job names and times through the API, as data. Runs from forks are skipped. The token is the
+# job's own, with `checks: write` and `actions: read` only.
 
 on:
-  workflow_run:
-    workflows:
-      - CI
-      - E2E
-      - Security scans
-      - Secret scan
-      - Security review
-      - Adversarial review
-      - Release note
-      - Repeated problems
-      - Preview
-      - UI screenshots
-      - Sandbox self-test
-      - Firestore suite
-      - Terraform plan
-      - Agent evals
-    types: [completed]
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
 
 permissions: {}
 
 jobs:
   check-time:
-    if: >-
-      github.event.workflow_run.head_repository.full_name == github.repository
-      && github.event.workflow_run.conclusion != 'cancelled'
-      && github.event.workflow_run.conclusion != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 5 # cap (ADR-0028)
     permissions:
-      checks: write # the neutral `slow check` check run on the run's commit
-      actions: read # the finished run's jobs and their times
+      checks: write # the neutral `slow check` check runs on the runs' commits
+      actions: read # the finished runs, their jobs and times
     steps:
+      # The default branch's code even on a manual run from another branch.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -54,8 +39,20 @@ jobs:
             platform/actions/check-time
       - uses: ./platform/actions/check-time
         with:
-          run-id: ${{ github.event.workflow_run.id }}
-          head-sha: ${{ github.event.workflow_run.head_sha }}
-          workflow-name: ${{ github.event.workflow_run.name }}
+          workflows: |
+            CI
+            E2E
+            Security scans
+            Secret scan
+            Security review
+            Adversarial review
+            Release note
+            Repeated problems
+            Preview
+            UI screenshots
+            Sandbox self-test
+            Firestore suite
+            Terraform plan
+            Agent evals
           budget-minutes: ${{ vars.CHECK_TIME_BUDGET_MINUTES }}
           github-token: ${{ github.token }}
