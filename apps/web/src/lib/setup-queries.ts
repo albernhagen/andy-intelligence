@@ -17,7 +17,7 @@ import { useLivePoll } from "@/lib/live";
 import { toast } from "@/components/ui/toast";
 import { errorText } from "@/lib/api";
 import { useProjects } from "@/lib/queries";
-import { SAYS_ITS_ERRORS } from "@/lib/query-client";
+import { SaidError } from "@/lib/query-client";
 import type { SetupFacts } from "@andy/domain";
 
 /** The setup path's reads and writes (AI-373), over routes the API already had plus GET brief. */
@@ -171,7 +171,7 @@ export function plannedMilestoneName(plan: ProjectPlan, i: number): string {
 }
 
 /** A park that failed after the plan was approved: the step moves on, so a toast says it (not inline). */
-export class PlanParkError extends Error {}
+export class PlanParkError extends SaidError {}
 
 /**
  * Approves the plan, then parks the milestones Andy chose to park. Approval creates every
@@ -190,9 +190,21 @@ export function useApprovePlan(projectId: string) {
         }),
       );
       if (parked.length === 0) return { plan: decided.plan, parked: [] as string[] };
-      const milestones = unwrap(
-        await api.GET("/api/projects/{projectId}/milestones", { params: { path: { projectId } } }),
-      );
+      let milestones;
+      try {
+        milestones = unwrap(
+          await api.GET("/api/projects/{projectId}/milestones", {
+            params: { path: { projectId } },
+          }),
+        );
+      } catch (err) {
+        throw new PlanParkError(
+          `Approved, but couldn't load milestones to park: ${errorText(err)}`,
+          {
+            cause: err,
+          },
+        );
+      }
       const names: string[] = [];
       for (const i of parked) {
         const name = plannedMilestoneName(plan, i);
@@ -214,8 +226,6 @@ export function useApprovePlan(projectId: string) {
       }
       return { plan: decided.plan, parked: names };
     },
-    // A park error is the toast below; any other is the approve step's inline line.
-    meta: { [SAYS_ITS_ERRORS]: true },
     // On the hook, not the caller: an approved plan moves the page to the next step, which
     // unmounts the approve step and would drop its error, so a park that failed is said here. A
     // failed approval keeps the step, which shows that error inline.

@@ -4,23 +4,12 @@ import { QueryClientProvider, useMutation } from "@tanstack/react-query";
 import { Toaster, resetToasts } from "@/components/ui/toast";
 import { WriteProgress } from "@/components/WriteProgress";
 import { ApiError } from "@/lib/api";
-import { SAYS_ITS_ERRORS, SHOWN_CHECK_MS, makeQueryClient } from "@/lib/query-client";
+import { SHOWN_CHECK_MS, SaidError, makeQueryClient } from "@/lib/query-client";
 
 /** AI-449: no silent buttons. A failed write is always seen; a write in flight shows a cue. */
 
-function Write({
-  fn,
-  showsError,
-  saysItsErrors,
-}: {
-  fn: () => Promise<unknown>;
-  showsError?: boolean;
-  saysItsErrors?: boolean;
-}) {
-  const write = useMutation({
-    mutationFn: fn,
-    ...(saysItsErrors && { meta: { [SAYS_ITS_ERRORS]: true } }),
-  });
+function Write({ fn, showsError }: { fn: () => Promise<unknown>; showsError?: boolean }) {
+  const write = useMutation({ mutationFn: fn });
   return (
     <>
       <button onClick={() => write.mutate()}>Save</button>
@@ -68,8 +57,8 @@ describe("makeQueryClient", () => {
     expect(screen.queryByText("That didn't work")).toBeNull();
   });
 
-  it("GivenAWriteThatSaysItsOwnErrors_WhenItFailsUnshown_ThenTheNetAddsNoToast", async () => {
-    renderWrite({ fn: () => Promise.reject(new Error("Already toasted")), saysItsErrors: true });
+  it("GivenAnErrorItsHookAlreadySaid_WhenTheWriteFailsUnshown_ThenTheNetAddsNoToast", async () => {
+    renderWrite({ fn: () => Promise.reject(new SaidError("Already toasted")) });
 
     screen.getByRole("button", { name: "Save" }).click();
     await settle();
