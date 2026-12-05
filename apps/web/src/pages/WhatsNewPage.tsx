@@ -276,7 +276,7 @@ function ChangeLine({ note: n, projectId }: { note: WhatsNewNote; projectId: str
             className={`size-1.5 shrink-0 rounded-full ${n.source === "no_note" ? "bg-border" : "bg-success"}`}
           />
           <span className="min-w-0 flex-1 basis-64">
-            <InlineMarkdown className="block font-medium">
+            <InlineMarkdown noLinks className="block font-medium">
               {n.whatChanged ?? n.prTitle}
             </InlineMarkdown>
             <span className="block text-xs text-muted-foreground">

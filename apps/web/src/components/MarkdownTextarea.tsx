@@ -12,14 +12,25 @@ import { cn } from "@/lib/utils";
 export function MarkdownTextarea({
   autoGrow = false,
   className,
+  onChange,
   ...props
 }: React.ComponentProps<"textarea"> & { autoGrow?: boolean }) {
   const [preview, setPreview] = useState(false);
+  // Uncontrolled use (defaultValue) previews what was typed, not an empty box.
+  const [typed, setTyped] = useState(String(props.defaultValue ?? ""));
   const Control = autoGrow ? AutoTextarea : Textarea;
-  const text = typeof props.value === "string" ? props.value : "";
+  const text = typeof props.value === "string" ? props.value : typed;
   return (
     <div className="space-y-1">
-      <Control {...props} hidden={preview} className={className} />
+      <Control
+        {...props}
+        hidden={preview}
+        className={className}
+        onChange={(e) => {
+          setTyped(e.target.value);
+          onChange?.(e);
+        }}
+      />
       {preview && (
         <div
           aria-label="Preview"

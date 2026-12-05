@@ -149,7 +149,7 @@ function Checklist({ projectId, night }: { projectId: string; night: NightStatus
                     params={{ projectId, ticketRef: s.key }}
                     className="block pl-4 text-xs text-muted-foreground hover:underline"
                   >
-                    Question: <InlineMarkdown>{q.text}</InlineMarkdown>
+                    Question: <InlineMarkdown noLinks>{q.text}</InlineMarkdown>
                   </Link>
                 ))}
                 {s.plan.kind !== "approved" && (s.size !== "S" || s.plan.runId) && (

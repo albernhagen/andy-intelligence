@@ -341,7 +341,9 @@ export function MilestoneReviewsWaiting({ projectId }: { projectId?: string }) {
                 {w.milestoneName} review
                 {w.status === "failed" ? " failed" : ""}
               </span>
-              <InlineMarkdown className="text-xs text-muted-foreground">{w.reason}</InlineMarkdown>
+              <InlineMarkdown noLinks className="text-xs text-muted-foreground">
+                {w.reason}
+              </InlineMarkdown>
             </Link>
           </li>
         ))}

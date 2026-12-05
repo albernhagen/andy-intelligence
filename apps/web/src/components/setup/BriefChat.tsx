@@ -7,7 +7,7 @@ import { fetchLabel } from "@/lib/brief-chat";
 import { useClearBriefChat, useSendBriefChat, type BriefChatStreaming } from "@/lib/setup-queries";
 import { DraftReview } from "./BriefNotes";
 import { MainButton, StepCard } from "./StepCard";
-import { Markdown, InlineMarkdown } from "@/components/Markdown";
+import { Markdown } from "@/components/Markdown";
 import { MarkdownTextarea } from "@/components/MarkdownTextarea";
 
 /**
@@ -218,9 +218,10 @@ function Conversation({
   );
 }
 
-const LONG = 400;
+/** Messages longer than this fold behind a plain excerpt (exported for tests). */
+export const LONG = 400;
 
-function Bubble({
+export function Bubble({
   role,
   text,
   fetched,
@@ -231,6 +232,7 @@ function Bubble({
 }) {
   const mine = role === "user";
   const long = text.length > LONG;
+  const [open, setOpen] = useState(false);
   return (
     <div className={mine ? "ml-6 self-end" : "mr-6"}>
       <p className="sr-only">{mine ? "You:" : "Claude:"}</p>
@@ -242,9 +244,10 @@ function Bubble({
       )}
       <div className={`break-words rounded-md p-2 ${mine ? "bg-accent" : "bg-muted"}`}>
         {long ? (
-          <details>
+          <details onToggle={(e) => setOpen(e.currentTarget.open)}>
+            {/* Closed: a plain excerpt (a cut can split markdown). Open: the whole text once. */}
             <summary className="cursor-pointer">
-              <InlineMarkdown>{`${text.slice(0, LONG)}…`}</InlineMarkdown>
+              {open ? "Show less" : `${text.slice(0, LONG)}…`}
             </summary>
             <Markdown breaks>{text}</Markdown>
           </details>

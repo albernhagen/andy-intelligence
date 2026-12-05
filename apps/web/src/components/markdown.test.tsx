@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { InlineMarkdown, Markdown, safeUrl } from "./Markdown";
 import { MarkdownTextarea } from "./MarkdownTextarea";
+import { Field } from "./ui/input";
+import { Bubble, LONG } from "./setup/BriefChat";
 
 /**
  * Untrusted markdown (ADR-0059: UX foundation, row "Markdown"): agent-written text must never
@@ -155,5 +157,56 @@ describe("MarkdownTextarea (AI-543)", () => {
     expect(screen.getByLabelText("Preview").querySelector("code")?.textContent).toBe("code");
     fireEvent.click(screen.getByRole("button", { name: "Edit markdown" }));
     expect(screen.getByLabelText<HTMLTextAreaElement>("Note").value).toBe("Some `code`");
+  });
+});
+
+describe("markdown call-site rules (AI-543 review)", () => {
+  it("GivenNoLinksInsideALink_WhenTheTextHasAUrlAndKey_ThenNoAnchorNests", () => {
+    const { container } = render(
+      <a href="https://app.example/x">
+        <InlineMarkdown noLinks>
+          {"AI-1 see https://example.com and [x](https://e.com)"}
+        </InlineMarkdown>
+      </a>,
+    );
+    expect(container.querySelectorAll("a")).toHaveLength(1);
+    expect(container.querySelector("a a, a button")).toBeNull();
+  });
+
+  it("GivenAnUncontrolledTextarea_WhenTypedAndPreviewed_ThenThePreviewShowsWhatWasTyped", () => {
+    render(<MarkdownTextarea aria-label="Note" defaultValue="**b**" />);
+    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "`typed`" } });
+    fireEvent.click(screen.getByRole("button", { name: "Preview markdown" }));
+    expect(screen.getByLabelText("Preview").querySelector("code")?.textContent).toBe("typed");
+  });
+
+  it("GivenAMarkdownTextareaInAField_WhenLabelled_ThenTheLabelIsItsWholeName", () => {
+    render(
+      <Field label="Idea">
+        <MarkdownTextarea value="" onChange={() => {}} />
+      </Field>,
+    );
+    expect(screen.getByRole("textbox", { name: "Idea" }).tagName).toBe("TEXTAREA");
+  });
+
+  it("GivenAFieldWithANonElementChild_WhenLabelled_ThenItStillWrapsTheControl", () => {
+    render(
+      <Field label="Name">
+        <>
+          <input />
+        </>
+      </Field>,
+    );
+    expect(screen.getByRole("textbox", { name: "Name" })).toBeTruthy();
+  });
+
+  it("GivenALongChatMessage_WhenExpanded_ThenItsTextShowsOnce", () => {
+    const text = `${"word ".repeat(LONG / 5)}TAIL`;
+    const { container } = render(<Bubble role="assistant" text={text} fetched={[]} />);
+    const details = container.querySelector("details")!;
+    details.open = true;
+    fireEvent(details, new Event("toggle"));
+    expect(container.textContent.split("TAIL")).toHaveLength(2);
+    expect(container.textContent).toContain("Show less");
   });
 });

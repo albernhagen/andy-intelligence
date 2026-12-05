@@ -126,7 +126,7 @@ function InterviewQuestion({
                   {o.label}
                   {recommended && " (Claude's pick)"}
                 </span>
-                <InlineMarkdown className="text-xs font-normal wrap-anywhere opacity-80">
+                <InlineMarkdown noLinks className="text-xs font-normal wrap-anywhere opacity-80">
                   {o.consequence}
                 </InlineMarkdown>
               </Button>
