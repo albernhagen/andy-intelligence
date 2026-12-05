@@ -70,9 +70,12 @@ const PER_PAGE = 100;
 const MAX_FILE_PAGES = 3;
 /** Pages of check runs read per commit (AI-530): a busy main's head carries more than 100. */
 const MAX_CHECK_PAGES = 5;
+/** Names read one by one per commit (AI-530); more comes back incomplete. */
+const MAX_NAMED_CHECKS = 30;
 /** GitHub lists at most 250 commits on a PR: three pages cover them. */
 const MAX_COMMIT_PAGES = 3;
 
+type RepoClient = { octokit: Octokit; repo: { owner: string; repo: string } };
 type GitHubRepo = { full_name: string; default_branch: string; private: boolean; html_url: string };
 
 /**
@@ -377,16 +380,43 @@ export class GitHubCodeHost implements CodeHost {
     return { items, complete: false };
   }
 
-  async listHeadChecks(fullName: string, sha: string): Promise<Listing<HeadCheck>> {
+  async listHeadChecks(
+    fullName: string,
+    sha: string,
+    names?: readonly string[],
+  ): Promise<Listing<HeadCheck>> {
     const client = await this.repoClient(fullName);
     if (!client) return { items: [], complete: true };
+    if (names === undefined) return this.readCheckRuns(client, sha, undefined);
+    // One small query per name (AI-530): a busy commit's full listing outgrows any page cap.
+    const wanted = [...new Set(names)];
+    if (wanted.length > MAX_NAMED_CHECKS) return { items: [], complete: false };
+    const listings = await Promise.all(wanted.map((name) => this.readCheckRuns(client, sha, name)));
+    return {
+      items: listings.flatMap((l) => l.items),
+      complete: listings.every((l) => l.complete),
+    };
+  }
+
+  private async readCheckRuns(
+    client: RepoClient,
+    sha: string,
+    checkName: string | undefined,
+  ): Promise<Listing<HeadCheck>> {
     // Keyed by run id: a run created or re-run mid-read shifts the pages, so one can repeat.
     const byId = new Map<number | bigint, HeadCheck>();
     const listing = (complete: boolean) => ({ items: [...byId.values()], complete });
     for (let page = 1; page <= MAX_CHECK_PAGES; page++) {
       const res = await client.octokit.request(
         "GET /repos/{owner}/{repo}/commits/{ref}/check-runs",
-        { ...client.repo, ref: sha, filter: "latest", per_page: PER_PAGE, page },
+        {
+          ...client.repo,
+          ref: sha,
+          filter: "latest",
+          per_page: PER_PAGE,
+          page,
+          ...(checkName === undefined ? {} : { check_name: checkName }),
+        },
       );
       for (const c of res.data.check_runs) {
         byId.set(
@@ -1046,7 +1076,7 @@ export class GitHubCodeHost implements CodeHost {
   }
 
   /** An installation client and owner/repo; null when the App isn't installed. */
-  private async repoClient(fullName: string) {
+  private async repoClient(fullName: string): Promise<RepoClient | null> {
     const installationId = await this.installationFor(fullName);
     if (installationId === null) return null;
     const [owner, repo] = fullName.split("/") as [string, string];

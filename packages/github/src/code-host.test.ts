@@ -315,6 +315,44 @@ describe("GitHubCodeHost", () => {
       expect(checks.items).toHaveLength(106);
     });
 
+    it("GivenNames_WhenListed_ThenEachNameIsQueriedAlone", async () => {
+      // main's tip carried 461 runs (AI-530): a verdict reads only the checks it needs.
+      const asked: (string | null)[] = [];
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/commits/abc/check-runs`]: (_init, url) => {
+          const name = url?.searchParams.get("check_name") ?? null;
+          asked.push(name);
+          return json(200, {
+            total_count: 1,
+            check_runs: [
+              { id: asked.length, name, status: "completed", conclusion: "success", app: null },
+            ],
+          });
+        },
+      });
+      const checks = await host(fetch).listHeadChecks("albernhagen/andy-intelligence", "abc", [
+        "ci",
+        "lint",
+        "ci",
+      ]);
+      expect(checks.complete).toBe(true);
+      expect(checks.items.map((c) => c.name).sort()).toEqual(["ci", "lint"]);
+      expect(asked.sort()).toEqual(["ci", "lint"]);
+      expect(await host(fetch).listHeadChecks("albernhagen/andy-intelligence", "abc", [])).toEqual({
+        items: [],
+        complete: true,
+      });
+    });
+
+    it("GivenMoreNamesThanTheCap_WhenListed_ThenIncompleteWithNoRead", async () => {
+      const fetch = fakeGitHub(installed);
+      const names = Array.from({ length: 31 }, (_, i) => `c${i}`);
+      expect(
+        await host(fetch).listHeadChecks("albernhagen/andy-intelligence", "abc", names),
+      ).toEqual({ items: [], complete: false });
+    });
+
     it("GivenMoreChecksThanThePageCap_WhenListed_ThenIncomplete", async () => {
       const page = (n: number) =>
         Array.from({ length: 100 }, (_, i) => ({
