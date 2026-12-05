@@ -12,12 +12,12 @@ const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 /** Routes GitHub API calls by method + path; anything else is a 500. */
-function fakeGitHub(routes: Record<string, (init?: RequestInit) => Response>) {
+function fakeGitHub(routes: Record<string, (init?: RequestInit, url?: URL) => Response>) {
   return vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(typeof input === "string" ? input : input.toString());
     // Octokit encodes `/` in a path parameter (as GitHub accepts it): match the decoded path.
     const route = routes[`${init?.method ?? "GET"} ${decodeURIComponent(url.pathname)}`];
-    return route ? route(init) : json(500, { message: `unexpected ${url.pathname}` });
+    return route ? route(init, url) : json(500, { message: `unexpected ${url.pathname}` });
   });
 }
 
@@ -321,6 +321,120 @@ describe("GitHubCodeHost", () => {
       });
     });
 
+    it("GivenChecksAcrossPages_WhenListed_ThenEveryPageIsReadAndComplete", async () => {
+      // main's head carried 107 check runs (AI-530): the second page was never read.
+      const run = (i: number) => ({
+        id: i + 1,
+        name: `check-${i}`,
+        status: "completed",
+        conclusion: "success",
+        app: { id: 15368 },
+      });
+      const pages: number[] = [];
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/commits/abc/check-runs`]: (_init, url) => {
+          const page = Number(url?.searchParams.get("page"));
+          pages.push(page);
+          const from = (page - 1) * 100;
+          const runs = Array.from({ length: Math.max(0, Math.min(100, 107 - from)) }, (_, i) =>
+            run(from + i),
+          );
+          return json(200, { total_count: 107, check_runs: runs });
+        },
+      });
+      const checks = await host(fetch).listHeadChecks("albernhagen/andy-intelligence", "abc");
+      expect(checks.complete).toBe(true);
+      expect(checks.items).toHaveLength(107);
+      expect(checks.items[106]).toMatchObject({ name: "check-106", conclusion: "success" });
+      expect(pages).toEqual([1, 2]);
+    });
+
+    it("GivenARunRepeatedAcrossPages_WhenListed_ThenIncomplete", async () => {
+      // A run created mid-read shifts page 2: id 100 shows twice and one run is never seen.
+      const run = (id: number) => ({
+        id,
+        name: `check-${id}`,
+        status: "completed",
+        conclusion: "success",
+        app: { id: 15368 },
+      });
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/commits/abc/check-runs`]: (_init, url) =>
+          json(200, {
+            total_count: 107,
+            check_runs:
+              url?.searchParams.get("page") === "1"
+                ? Array.from({ length: 100 }, (_, i) => run(i + 1))
+                : Array.from({ length: 7 }, (_, i) => run(i + 100)),
+          }),
+      });
+      const checks = await host(fetch).listHeadChecks("albernhagen/andy-intelligence", "abc");
+      expect(checks.complete).toBe(false);
+      expect(checks.items).toHaveLength(106);
+    });
+
+    it("GivenNames_WhenListed_ThenEachNameIsQueriedAlone", async () => {
+      // main's tip carried 461 runs (AI-530): a verdict reads only the checks it needs.
+      const asked: (string | null)[] = [];
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/commits/abc/check-runs`]: (_init, url) => {
+          const name = url?.searchParams.get("check_name") ?? null;
+          asked.push(name);
+          return json(200, {
+            total_count: 1,
+            check_runs: [
+              { id: asked.length, name, status: "completed", conclusion: "success", app: null },
+            ],
+          });
+        },
+      });
+      const checks = await host(fetch).listHeadChecks("albernhagen/andy-intelligence", "abc", [
+        "ci",
+        "lint",
+        "ci",
+      ]);
+      expect(checks.complete).toBe(true);
+      expect(checks.items.map((c) => c.name).sort()).toEqual(["ci", "lint"]);
+      expect(asked.sort()).toEqual(["ci", "lint"]);
+      expect(await host(fetch).listHeadChecks("albernhagen/andy-intelligence", "abc", [])).toEqual({
+        items: [],
+        complete: true,
+      });
+    });
+
+    it("GivenMoreNamesThanTheCap_WhenListed_ThenIncompleteWithNoRead", async () => {
+      const fetch = fakeGitHub(installed);
+      const names = Array.from({ length: 31 }, (_, i) => `c${i}`);
+      expect(
+        await host(fetch).listHeadChecks("albernhagen/andy-intelligence", "abc", names),
+      ).toEqual({ items: [], complete: false });
+    });
+
+    it("GivenMoreChecksThanThePageCap_WhenListed_ThenIncomplete", async () => {
+      const page = (n: number) =>
+        Array.from({ length: 100 }, (_, i) => ({
+          id: n * 100 + i + 1,
+          name: `c${i}`,
+          status: "queued",
+          conclusion: null,
+          app: null,
+        }));
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/commits/abc/check-runs`]: (_init, url) =>
+          json(200, {
+            total_count: 10_000,
+            check_runs: page(Number(url?.searchParams.get("page"))),
+          }),
+      });
+      const checks = await host(fetch).listHeadChecks("albernhagen/andy-intelligence", "abc");
+      expect(checks.complete).toBe(false);
+      expect(checks.items).toHaveLength(500);
+    });
+
     it("GivenAnActionsCheck_WhenItsLogIsRead_ThenTheEndOfTheJobLogReturns", async () => {
       const redirect = (to: string) => () =>
         new Response(null, { status: 302, headers: { location: `https://logs.example${to}` } });
@@ -400,6 +514,28 @@ describe("GitHubCodeHost", () => {
         5,
       );
       expect(items.map((c) => c.author)).toEqual(["x-control[bot]", "albernhagen"]);
+    });
+
+    it("GivenCommitsAcrossPages_WhenListed_ThenEveryPageIsReadAndComplete", async () => {
+      const commit = (i: number) => ({
+        sha: `s${i}`,
+        author: { login: "albernhagen" },
+        commit: { author: { name: "Andy" } },
+      });
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/pulls/5/commits`]: (_init, url) =>
+          json(
+            200,
+            url?.searchParams.get("page") === "1"
+              ? Array.from({ length: 100 }, (_, i) => commit(i))
+              : [commit(100)],
+          ),
+      });
+      const commits = await host(fetch).listPullRequestCommits("albernhagen/andy-intelligence", 5);
+      expect(commits.complete).toBe(true);
+      expect(commits.items.map((c) => c.sha).at(-1)).toBe("s100");
+      expect(commits.items).toHaveLength(101);
     });
 
     it("GivenAFile_WhenRead_ThenDecodedAndAnOversizedOneThrows", async () => {

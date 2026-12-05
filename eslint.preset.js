@@ -16,9 +16,13 @@ import importX from "eslint-plugin-import-x";
 import { minimatch } from "minimatch";
 import tseslint from "typescript-eslint";
 
-// import-x's TypeScript settings, with the resolver swapped for the flat-config one below.
-const { "import-x/resolver": _legacyResolver, ...importSettings } =
-  importX.flatConfigs.typescript.settings;
+// import-x's TypeScript settings, with the resolver swapped for the flat-config one below. No
+// unused binding: a managed repo's own ESLint config may lint this file with plain rules (AI-529).
+const importSettings = Object.fromEntries(
+  Object.entries(importX.flatConfigs.typescript.settings).filter(
+    ([key]) => key !== "import-x/resolver",
+  ),
+);
 
 const TEST_FILES = [
   "**/*.test.*",

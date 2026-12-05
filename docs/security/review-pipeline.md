@@ -26,7 +26,7 @@ The weekly review (`system-security-review.yml`) must prove what it read. `scrip
 
 ## UI screenshots check: main's cached renders and the PR (AI-464, ADR-0176, AI-509)
 
-- **What runs.** Four shard jobs and a result job, all `contents: read`, no secret. A push to `main` renders every screen and its `save` job caches them as `ui-screens-<sha>` (main's own code, main's cache scope). A PR's shards restore that cache for the PR's base commit (read only: a PR's run can write only its own PR scope, which `main` never reads), run the PR, and upload the screens that differ; the result job merges them into the `screenshot-changes` artifact. The PR never checks out or builds its base. Residual: [R-AI-509](risks/R-AI-509.md).
+- **What runs.** One job (AI-554), `contents: read`, no secret. A push to `main` renders every screen and caches them as `ui-screens-<sha>` (main's own code, main's cache scope). A PR's run restores that cache for the PR's base commit (read only: a PR's run can write only its own PR scope, which `main` never reads), runs the PR, and uploads the screens that differ as the `screenshot-changes` artifact. The PR never checks out or builds its base. Residual: [R-AI-509](risks/R-AI-509.md).
 - **Not a gate on looks.** A visual diff never fails the check, so it can't be used to block a PR, and an unintended visual change can merge if the reviewer misses its row. Assertions about behaviour still fail it.
 - **Residual.** The check runs the PR's own copy of its scripts, so a PR could weaken it or upload any PNG as its own "screens"; `platform/actions/**` is kept for Andy (ADR-0120) and the review agents read such a change.
 
@@ -55,12 +55,12 @@ The security and adversarial review agents skip, and their checks pass with the 
 - **Write token.** The job's own `GITHUB_TOKEN` (`contents: write`, `pull-requests: write`, `actions: read`), on the default branch's checkout and script only. Runs of forks get no job. The script finds the PR from the run's head commit and branch as GitHub reports them, takes only `before/` and `after/` folders of safely named regular PNG files within caps, writes them as blobs (nothing checked out, no hooks) under `pr-<n>/` on the `screenshots` branch with a plain push, refuses the default branch and protected branches, and replaces only the text between the table's markers in that PR's description, after reading the PR again.
 - **Residual.** A PR author chooses the PNGs stored for their PR and shown in its description; the `screenshots` branch grows until deleted. Anyone with write access can start it for any open same-repo PR.
 
-## Slow-check warning (AI-513, ADR-0203)
+## Slow-check warning (AI-513, ADR-0203, ADR-0210)
 
-`check-time.yml` (`workflow_run` of PR workflows, here and in every managed repo). Risk: [R-AI-513](risks/R-AI-513.md).
+`check-time.yml` (hourly schedule over the watched workflows' finished runs, here and in every managed repo; was `workflow_run` until AI-554). Risk: [R-AI-513](risks/R-AI-513.md).
 
 - **Untrusted input.** The finished run's job and workflow names (a PR can change its own workflows). Read through the API as data and made plain text.
-- **Write token.** The job's own `GITHUB_TOKEN` (`checks: write`, `actions: read`), on the default branch's checkout and script only; forks get no job. It writes only a `neutral` `slow check: <workflow>` check run on the run's commit, which can't block a merge.
+- **Write token.** The job's own `GITHUB_TOKEN` (`checks: write`, `actions: read`), on the default branch's checkout and script only; runs from forks are skipped. It writes only a `neutral` `slow check: <workflow>` check run on a run's commit, once per commit and workflow, which can't block a merge.
 - **Residual.** A same-repo PR author chooses the job names shown on their own PR's check.
 
 ## Which PRs skip the screenshot check (AI-406)

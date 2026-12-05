@@ -778,9 +778,16 @@ export class InMemoryCodeHost implements CodeHost {
     return structuredClone(this.pullRequests.get(number)?.files ?? { items: [], complete: true });
   }
 
-  async listHeadChecks(_fullName: string, sha: string): Promise<Listing<HeadCheck>> {
+  async listHeadChecks(
+    _fullName: string,
+    sha: string,
+    names?: readonly string[],
+  ): Promise<Listing<HeadCheck>> {
     const pr = [...this.pullRequests.values()].find((p) => p.pullRequest.headSha === sha);
-    return structuredClone(pr?.checks ?? { items: [], complete: true });
+    const checks = structuredClone(pr?.checks ?? { items: [], complete: true });
+    return names
+      ? { ...checks, items: checks.items.filter((c) => names.includes(c.name)) }
+      : checks;
   }
 
   /** Test seam: check annotations by check id. */

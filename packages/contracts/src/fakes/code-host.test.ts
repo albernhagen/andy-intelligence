@@ -87,6 +87,26 @@ describe("InMemoryCodeHost.writeRepoSetting", () => {
   });
 });
 
+describe("InMemoryCodeHost.listHeadChecks", () => {
+  it("GivenNames_WhenListed_ThenOnlyThoseChecksReturn", async () => {
+    const host = new InMemoryCodeHost([]);
+    const check = (name: string) => ({
+      name,
+      status: "completed" as const,
+      conclusion: "success" as const,
+      sourceId: null,
+    });
+    host.pullRequests.set(1, {
+      pullRequest: { headSha: A } as never,
+      files: { items: [], complete: true },
+      checks: { items: [check("ci"), check("slow-check")], complete: true },
+      commits: { items: [], complete: true },
+    });
+    expect((await host.listHeadChecks(REPO, A, ["ci"])).items.map((c) => c.name)).toEqual(["ci"]);
+    expect((await host.listHeadChecks(REPO, A)).items).toHaveLength(2);
+  });
+});
+
 describe("InMemoryCodeHost.checkAnnotations", () => {
   it("GivenNotesForACheck_WhenRead_ThenACopyReturnsElseNull", async () => {
     const h = new InMemoryCodeHost();

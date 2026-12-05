@@ -17,6 +17,7 @@ import {
   withArchitectureBlock,
 } from "./architecture-seed";
 import { BRIEF_PATH, renderBrief } from "./brief";
+import { parseReleaseNote } from "./release-note";
 
 const answers: BriefAnswers = {
   projectName: "Trail log",
@@ -164,6 +165,7 @@ describe("ArchitectureSeedService", () => {
     expect(proposal.extraFiles?.map((f) => f.path)).toEqual([FIRST_ADR_PATH, AGENTS_PATH]);
     expect(proposal.extraFiles?.[0]?.content).toContain("date: 2026-12-03");
     expect(() => FileProposal.parse(proposal)).not.toThrow();
+    expect(parseReleaseNote(proposal.body).problems).toEqual([]); // AI-529
   });
 
   it("GivenAnOverviewAndAnAdr_WhenProposed_ThenNeitherIsTouchedAndOnlyAgentsChanges", async () => {
