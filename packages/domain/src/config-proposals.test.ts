@@ -62,6 +62,12 @@ describe("proposeFromFindings", () => {
     expect(proposeFromFindings("ai", other)).toEqual([]);
   });
 
+  it("GivenTheCatchAllKindOnManyPulls_WhenGrouped_ThenNoProposal", () => {
+    // AI-561: `other` findings share no problem, so no rule can be written from them.
+    const catchAll = [1, 2, 3, 4, 5, 6].map((n) => finding(n, { kind: "other" }));
+    expect(proposeFromFindings("ai", catchAll)).toEqual([]);
+  });
+
   it("GivenTheSameNumberInTwoRepos_WhenGrouped_ThenThoseAreTwoPulls", () => {
     const findings = [
       finding(1),

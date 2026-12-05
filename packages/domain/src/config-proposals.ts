@@ -77,6 +77,12 @@ export const CONFIG_PROPOSAL_LIMITS = {
 
 export type ConfigProposalLimits = { [K in keyof typeof CONFIG_PROPOSAL_LIMITS]: number };
 
+/**
+ * Finding kinds never proposed as a rule (AI-561): `other` is the reviewers' catch-all, so its
+ * findings share no problem and a "review lesson" from them can't say what to check.
+ */
+export const UNPROPOSED_FINDING_KINDS: ReadonlySet<string> = new Set(["other"]);
+
 /** The file proposals target in the project's repo (v1: always the agent rules). */
 export const PROPOSAL_TARGET_FILE = "AGENTS.md";
 
@@ -164,7 +170,7 @@ function pullsByKind(
 ): Map<string, Map<string, ReviewFinding>> {
   const byKind = new Map<string, Map<string, ReviewFinding>>();
   for (const f of findings) {
-    if (f.projectId !== projectId) continue;
+    if (f.projectId !== projectId || UNPROPOSED_FINDING_KINDS.has(f.kind)) continue;
     const decided = decidedAt.get(f.kind);
     if (decided !== undefined && Date.parse(f.recordedAt) <= Date.parse(decided)) continue;
     const pulls = byKind.get(f.kind) ?? new Map<string, ReviewFinding>();

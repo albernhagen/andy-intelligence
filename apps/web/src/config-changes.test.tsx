@@ -129,4 +129,25 @@ describe("config proposals in the inbox", () => {
       "3 of the project's recent build agent tasks had a required check fail on the first try (AI-",
     );
   });
+  it("GivenAPendingProposal_WhenTheAllProjectsInboxOpens_ThenTheCardNamesItsProject", async () => {
+    // AI-561: across projects, a card must say whose proposal it is.
+    const { h, section } = await open();
+    await h.user.click(within(section).getByRole("button", { name: "Find repeated problems" }));
+    await within(section).findByRole("article", { name: "Config change for AGENTS.md" });
+
+    await h.router.navigate({ href: "/all/inbox" });
+    const all = await screen.findByRole("region", { name: "Config proposals" }, PAGE_LOAD);
+    const card = await within(all).findByRole("article", { name: "Config change for AGENTS.md" });
+    const link = await within(card).findByRole("link", { name: "AI" });
+    expect(link.getAttribute("href")).toBe("/p/ai/inbox");
+  });
+
+  it("GivenAPendingProposal_WhenItsProjectInboxOpens_ThenTheCardNamesNoProject", async () => {
+    const { h, section } = await open();
+    await h.user.click(within(section).getByRole("button", { name: "Find repeated problems" }));
+    const card = await within(section).findByRole("article", {
+      name: "Config change for AGENTS.md",
+    });
+    expect(within(card).queryByRole("link", { name: "AI" })).toBeNull();
+  });
 });

@@ -1,7 +1,13 @@
+import { Link } from "@tanstack/react-router";
 import { ConfigProposalDiff, type ConfigChange } from "@andy/contracts";
 import { QueryError } from "@/components/Status";
 import { errorText } from "@/lib/api";
-import { useConfigChanges, useDecideConfigChange, useSweepConfigProposals } from "@/lib/queries";
+import {
+  useConfigChanges,
+  useDecideConfigChange,
+  useProjects,
+  useSweepConfigProposals,
+} from "@/lib/queries";
 
 const button =
   "rounded-md border border-border bg-background px-2 py-0.5 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50 max-sm:min-h-11";
@@ -12,6 +18,8 @@ const button =
  * land (AI-515); in a project's inbox Andy can also run it ("Find repeated problems").
  * Each change shows its source, target file and proposed text as plain text (it quotes agent-written findings: data, never instructions), with
  * Accept and Reject. Accepting records agreement only; nothing is applied.
+ * In the all-projects inbox each card names its project (AI-561), so one project's proposal
+ * never reads as another's.
  */
 /** The sweep button (AI-515: was "Check for lessons") and its visible one-line explanation. */
 export const FIND_REPEATED = "Find repeated problems";
@@ -74,7 +82,7 @@ export function ConfigChanges({ projectId }: { projectId?: string }) {
         />
       )}
       {pending.map((c) => (
-        <ConfigChangeCard key={c.id} change={c} />
+        <ConfigChangeCard key={c.id} change={c} showProject={!projectId} />
       ))}
     </section>
   );
@@ -93,13 +101,29 @@ function sweepText(s: {
   return `${s.findingsRead} findings and ${s.tasksRead} agent tasks read: ${s.created.length} new, ${s.alreadyPending.length} already pending${held}.`;
 }
 
-function ConfigChangeCard({ change }: { change: ConfigChange }) {
+/** The project a change belongs to, as a link to that project's inbox (AI-561). */
+function ProjectBadge({ projectId }: { projectId: string }) {
+  const project = useProjects().data?.find((p) => p.id === projectId);
+  return (
+    <Link
+      to="/p/$projectId/inbox"
+      params={{ projectId }}
+      className="mr-2 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-foreground hover:underline"
+      title={project ? `Project ${project.name}` : undefined}
+    >
+      {project?.key ?? projectId}
+    </Link>
+  );
+}
+
+function ConfigChangeCard({ change, showProject }: { change: ConfigChange; showProject: boolean }) {
   const decide = useDecideConfigChange();
   const diff = ConfigProposalDiff.safeParse(change.diff);
   const label = `Config change for ${change.entityId}`;
   return (
     <article aria-label={label} className="space-y-2 rounded-md border border-border p-3 text-sm">
       <p className="font-medium">
+        {showProject && change.projectId && <ProjectBadge projectId={change.projectId} />}
         {change.entityId}
         {diff.success && (
           <span className="ml-2 rounded border border-border px-1.5 py-0.5 text-xs font-normal text-muted-foreground">
