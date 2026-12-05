@@ -168,8 +168,14 @@ describe("why a failed task needs you", () => {
     const advice = needsYouAdvice((await ctx.tracker.getTicket("ai", t.id))!);
     expect(advice).toMatchObject({ platform: true, runId: "run-1" });
     // AI-505: where it is settled rides along; no PR is linked, so only the task's log.
+    // AI-533: so does the web box's primary action: a platform failure opens the log.
     const withLinks = {
       ...advice,
+      action: {
+        kind: "link",
+        label: "Open the task log",
+        url: "https://github.com/o/r/actions/runs/1",
+      },
       links: [{ label: "Task log", url: "https://github.com/o/r/actions/runs/1" }],
     };
 

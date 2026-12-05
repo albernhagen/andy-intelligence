@@ -1,7 +1,16 @@
 import { Link } from "@tanstack/react-router";
 import { ExternalLink } from "lucide-react";
 import type { Ticket } from "@andy/contracts";
-import { linkedPullRequest, needsYouAdvice, needsYouLinks } from "@andy/domain";
+import {
+  linkedPullRequest,
+  needsYouAction,
+  needsYouAdvice,
+  needsYouLeads,
+  needsYouLinks,
+  taskLinkLabel,
+  type NeedsYouAction,
+} from "@andy/domain";
+import { nextMove } from "@/components/MoveControls";
 import { QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,17 +22,13 @@ import {
   useStartRun,
 } from "@/lib/queries";
 
-/** The steps the ticket's start route takes (`STARTABLE_STEPS`). */
-const startable = (step: string | null): step is "refine" | "plan" | "build" =>
-  step === "refine" || step === "plan" || step === "build";
-
 /**
  * Why the ticket needs Andy, and what to do: a failed agent task (AI-444, ADR-0177) or a system
- * flag (AI-473, ADR-0189). A failed task shows its own reason, links to the task and its log, and
- * a restart; a platform failure (the agent never ran) says so and offers no restart. A system flag
- * shows its note and, where one move settles it (out of Verifying), that move as a button. Each
- * links to where it is settled (AI-505): the PR for a cause on the PR, the task's log. Open
- * questions are their own ask, shown by the question cards. The text is plain text only.
+ * flag (AI-473, ADR-0189). One filled primary button performs or opens the recommended next step
+ * (`needsYouAction`, AI-533): start the task again, move to Done, open the PR, the task, its log
+ * or the settings section. Secondary links lead to where it is settled (AI-505): the PR, the
+ * task (for verify_failed, the verify report) and its log. A platform failure offers no restart.
+ * Open questions are their own ask, shown by the question cards. The text is plain text only.
  */
 export function NeedsYouWhy({ ticket }: { ticket: Ticket }) {
   const path = { projectId: ticket.projectId, ticketId: ticket.id };
@@ -31,13 +36,19 @@ export function NeedsYouWhy({ ticket }: { ticket: Ticket }) {
   const start = useStartRun(path);
   const move = useMoveTicket(path);
   const events = useEvents(path).data ?? [];
-  const repos = useProjects().data?.find((p) => p.id === ticket.projectId)?.repos ?? [];
+  const project = useProjects().data?.find((p) => p.id === ticket.projectId);
   const advice = needsYouAdvice(ticket);
   // Open questions and a waiting plan have their own cards on the ticket.
-  if (!advice || advice.cause === "questions" || advice.cause === "plan_review") return null;
-  const links = needsYouLinks(advice, linkedPullRequest(events, repos));
-  const step = advice.step;
+  if (!advice || !needsYouLeads(ticket)) return null;
+  const pr = linkedPullRequest(events, project?.repos ?? []);
+  const action = needsYouAction(advice, pr);
+  // The primary's own target isn't repeated as a secondary link.
+  const links = needsYouLinks(advice, pr).filter(
+    (l) => !(action?.kind === "link" && action.url === l.url),
+  );
+  const taskId = action?.kind === "task" && action.runId === advice.runId ? null : advice.runId;
   const inFlight = runs?.some(isActiveRun) ?? false;
+  const deploys = (project?.deployKind ?? "none") !== "none";
   return (
     <section
       aria-label="Why it needs you"
@@ -45,46 +56,37 @@ export function NeedsYouWhy({ ticket }: { ticket: Ticket }) {
     >
       <p className="font-medium">{advice.headline}</p>
       {advice.reason && <p className="wrap-anywhere">{advice.reason}</p>}
-      <p className="text-muted-foreground">
-        <span className="font-medium text-foreground">What to do: </span>
+      <p>
+        <span className="font-medium">What to do: </span>
         {advice.nextStep}
       </p>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        {!advice.platform && advice.kind === "task_failed" && startable(step) && (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={start.isPending || inFlight}
-            onClick={() => start.mutate({ step })}
-          >
-            Start {step} task again
-          </Button>
-        )}
-        {advice.move === "done" && ticket.stage === "verifying" && (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={move.isPending}
-            onClick={() =>
+        {action && (
+          <Primary
+            ticket={ticket}
+            action={action}
+            disabled={
+              (action.kind === "start" && (start.isPending || inFlight)) ||
+              (action.kind === "move" && move.isPending)
+            }
+            onStart={(step) => start.mutate({ step })}
+            onMove={() => {
+              const forward = nextMove(ticket.stage, deploys) === "done";
               move.mutate({
                 to: "done",
-                force: false,
+                force: !forward,
                 reason: "Moved to Done from the Needs-you box",
-              })
-            }
-          >
-            Move to Done
-          </Button>
+              });
+            }}
+          />
         )}
-        {advice.runId && (
+        {taskId && (
           <Link
             to="/p/$projectId/runs/$runId"
-            params={{ projectId: ticket.projectId, runId: advice.runId }}
+            params={{ projectId: ticket.projectId, runId: taskId }}
             className="underline underline-offset-2"
           >
-            Open the task
+            {taskLinkLabel(advice)}
           </Link>
         )}
         {links.map((l) => (
@@ -104,4 +106,75 @@ export function NeedsYouWhy({ ticket }: { ticket: Ticket }) {
       {move.error && <QueryError error={move.error} />}
     </section>
   );
+}
+
+/** The box's one filled primary button (AI-533). */
+function Primary({
+  ticket,
+  action,
+  disabled,
+  onStart,
+  onMove,
+}: {
+  ticket: Ticket;
+  action: NeedsYouAction;
+  disabled: boolean;
+  onStart: (step: "refine" | "plan" | "build") => void;
+  onMove: () => void;
+}) {
+  const cls = "max-sm:w-full";
+  switch (action.kind) {
+    case "start":
+      return (
+        <Button
+          type="button"
+          size="sm"
+          className={cls}
+          disabled={disabled}
+          onClick={() => onStart(action.step)}
+        >
+          {action.label}
+        </Button>
+      );
+    case "move":
+      // A Done or Cancelled ticket has nothing left to move.
+      if (ticket.stage === "done" || ticket.stage === "cancelled") return null;
+      return (
+        <Button type="button" size="sm" className={cls} disabled={disabled} onClick={onMove}>
+          {action.label}
+        </Button>
+      );
+    case "link":
+      return (
+        <Button asChild size="sm" className={cls}>
+          <a href={action.url} target="_blank" rel="noopener noreferrer">
+            {action.label}
+            <ExternalLink aria-hidden className="size-3.5" />
+          </a>
+        </Button>
+      );
+    case "task":
+      return (
+        <Button asChild size="sm" className={cls}>
+          <Link
+            to="/p/$projectId/runs/$runId"
+            params={{ projectId: ticket.projectId, runId: action.runId }}
+          >
+            {action.label}
+          </Link>
+        </Button>
+      );
+    case "settings":
+      return (
+        <Button asChild size="sm" className={cls}>
+          <Link
+            to="/p/$projectId/settings"
+            params={{ projectId: ticket.projectId }}
+            hash={action.section}
+          >
+            {action.label}
+          </Link>
+        </Button>
+      );
+  }
 }

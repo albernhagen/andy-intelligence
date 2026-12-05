@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import type { Stage, Ticket } from "@andy/contracts";
-import { isForwardMove } from "@andy/domain";
+import { isForwardMove, needsYouLeads } from "@andy/domain";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { PanelSelect } from "@/components/PanelSelect";
@@ -19,7 +19,7 @@ export function nextMove(stage: Stage, deploys = true): Stage | null {
 
 /**
  * Stage moves (ARCHITECTURE §4.1), led by the decision (AI-336): the next move is the panel's one
- * primary button; the other allowed moves, Up next and Andy's forced move to any other stage
+ * primary button (outline while the Needs-you box leads with its own, AI-533); the other allowed moves, Up next and Andy's forced move to any other stage
  * (ADR-0057, optional reason; history marks it forced) sit under "Move…". The API enforces the
  * rules (e.g. DoR for Backlog → Ready); its errors show here.
  */
@@ -71,6 +71,8 @@ function StageMoveControls({ ticket, aside }: { ticket: Ticket; aside?: ReactNod
   const deploys = (project?.deployKind ?? "none") !== "none";
   const { allowed, forced } = moveOptions(ticket.stage, deploys);
   const next = nextMove(ticket.stage, deploys);
+  // AI-533: while the Needs-you box leads with its own action, the next move steps back.
+  const boxLeads = needsYouLeads(ticket);
   const others = allowed.filter((s) => s !== next);
   const [more, setMore] = useState(false);
   const [forcing, setForcing] = useState(false);
@@ -84,6 +86,7 @@ function StageMoveControls({ ticket, aside }: { ticket: Ticket; aside?: ReactNod
         {next && (
           <Button
             size="sm"
+            variant={boxLeads ? "outline" : "default"}
             className="max-sm:w-full"
             disabled={move.isPending}
             onClick={() => move.mutate({ to: next, force: false, reason: null })}
