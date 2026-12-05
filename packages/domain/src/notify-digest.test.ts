@@ -127,7 +127,10 @@ describe("claimDigest / recordDigest / patchDigest", () => {
   it("GivenAClaimWithNoOutcome_WhenClaimedSoonThenLate_ThenBusyThenClaimedAgain", () => {
     const { state } = claimAt(null, morning);
     const soon = new Date(morning.getTime() + 30_000);
-    expect(claimDigest(state, soon).result).toEqual({ kind: "busy" });
+    expect(claimDigest(state, soon).result).toEqual({
+      kind: "busy",
+      staleAt: new Date(morning.getTime() + DIGEST_CLAIM_STALE_MS).toISOString(),
+    });
     const late = new Date(morning.getTime() + DIGEST_CLAIM_STALE_MS);
     expect(claimDigest(state, late).result.kind).toBe("claimed");
   });
@@ -316,6 +319,18 @@ describe("DailyDigest", () => {
     });
     expect(await failing.runIfDue()).toBe("failed");
     expect([...queue.scheduled]).toContain("2026-12-05T15:15:00.000Z");
+  });
+
+  it("GivenARunCutOffMidSend_WhenTheQueueCallsAgain_ThenATryIsQueuedForTheStaleTimeAndItSends", async () => {
+    const { digest, sent, queue, ledger, setNow } = setup([ticket(1)]);
+    // A run claimed the day at 15:00 and died before recording an outcome.
+    await ledger.update((s) => claimDigest(s, new Date("2026-12-05T15:00:00Z")));
+    setNow("2026-12-05T15:00:30Z");
+    expect(await digest.runIfDue()).toBe("busy");
+    expect([...queue.scheduled]).toContain("2026-12-05T15:02:00.000Z");
+    setNow("2026-12-05T15:02:00Z");
+    expect(await digest.runIfDue()).toBe("sent");
+    expect(sent).toHaveLength(1);
   });
 
   it("GivenManySendNowCallsInAMinute_WhenOverTheBound_ThenRefusedBeforeReading", async () => {

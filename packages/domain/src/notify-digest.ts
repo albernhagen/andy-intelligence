@@ -163,7 +163,7 @@ export type DigestClaim =
   /** Today's digest already ran. */
   | { kind: "done" }
   /** Today's is being sent by another call (claimed, no outcome yet, not stale). */
-  | { kind: "busy" }
+  | { kind: "busy"; staleAt: string }
   /** Today's failed; its own retry comes `DIGEST_RETRY_MS` after the failed run. */
   | { kind: "retry_later" }
   /** Before today's hour. */
@@ -186,7 +186,8 @@ export function claimDigest(
     const claimedAt = digest.lastRunAt ? Date.parse(digest.lastRunAt) : 0;
     const inFlight = digest.lastOutcome === null;
     if (inFlight && now.getTime() - claimedAt < DIGEST_CLAIM_STALE_MS) {
-      return { state: s, result: { kind: "busy" } };
+      const staleAt = new Date(claimedAt + DIGEST_CLAIM_STALE_MS).toISOString();
+      return { state: s, result: { kind: "busy", staleAt } };
     }
     const retry = digest.lastOutcome === "failed" && digest.failures < DIGEST_MAX_FAILURES;
     if (!inFlight && !retry) return { state: s, result: { kind: "done" } };
@@ -339,6 +340,11 @@ export class DailyDigest {
   async runIfDue(): Promise<DigestRunOutcome> {
     const now = this.now();
     const claim = await this.deps.ledger.update((s) => claimDigest(s, now, this.timeZone));
+    if (claim.kind === "busy") {
+      // If that run was cut off, its claim goes stale: try again then.
+      await this.queueAt(claim.staleAt);
+      return "busy";
+    }
     if (claim.kind !== "claimed") {
       if (claim.kind !== "off") await this.ensureScheduled();
       return claim.kind;
@@ -352,14 +358,22 @@ export class DailyDigest {
     }
     const failures = await this.deps.ledger.update((s) => recordDigest(s, claim, outcome, now));
     log("INFO", "daily digest ran", { day: claim.day, outcome, failures });
-    if (outcome === "failed" && failures < DIGEST_MAX_FAILURES && this.deps.queue) {
+    if (outcome === "failed" && failures < DIGEST_MAX_FAILURES) {
       // A later try the same day; the queue's own retries only cover a short outage.
-      await this.deps.queue
-        .schedule(new Date(now.getTime() + DIGEST_RETRY_MS).toISOString())
-        .catch((err: unknown) => log("ERROR", "digest retry not queued", { error: String(err) }));
+      await this.queueAt(new Date(now.getTime() + DIGEST_RETRY_MS).toISOString());
     }
     await this.ensureScheduled();
     return outcome;
+  }
+
+  /** Queues a run at `at` (deduped per time); never throws. */
+  private async queueAt(at: string): Promise<void> {
+    if (!this.deps.queue) return;
+    try {
+      await this.deps.queue.schedule(at);
+    } catch (err) {
+      log("ERROR", "digest retry not queued", { at, error: String(err) });
+    }
   }
 
   private async send(): Promise<"sent" | "nothing"> {
@@ -371,8 +385,8 @@ export class DailyDigest {
 
   /**
    * Sends the digest now, whatever the hour and whether today's ran (Andy's "Send digest now";
-   * MCP `send_digest_now`). Owner only. Counts toward the Needs-you email cap (20 a UTC day, as
-   * a test send), so a looping caller can't send without bound; a failed send gives it back.
+   * MCP `send_digest_now`). Owner only. Counts toward the Needs-you email cap (20 a UTC day),
+   * a failed try included, so a looping caller can't send or retry without bound.
    */
   async sendNow(
     by: EventActor,
@@ -401,16 +415,8 @@ export class DailyDigest {
       return { state: { ...rolled, sent: sent + 1 }, result: true };
     });
     if (!allowed) return { sent: false, reason: capReached };
-    try {
-      await this.deps.notifier.notify(notice);
-    } catch (err) {
-      await this.deps.ledger.update((state) => {
-        const s = base(state, now);
-        const back = s.day === day ? { ...s, sent: Math.max(0, s.sent - 1) } : s;
-        return { state: back, result: null };
-      });
-      throw err;
-    }
+    // A refused send keeps its slot, so repeated tries against a failing provider stay capped.
+    await this.deps.notifier.notify(notice);
     return { sent: true, items: items.length };
   }
 
