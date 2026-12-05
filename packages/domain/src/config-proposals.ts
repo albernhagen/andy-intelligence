@@ -482,8 +482,16 @@ export class ConfigProposals {
     decision: ConfigChangeDecision,
     actor: EventActor,
   ): Promise<ConfigChange> {
-    const [change] = (await this.decideMany([id], decision, actor)).changes;
-    if (!change) throw new DomainError("invalid_reference", `config change ${id} not found`);
+    const result = await this.decideMany([id], decision, actor);
+    const [change] = result.changes;
+    if (!change) {
+      // Only after a PR opened: the mark failed, so say so with the PR rather than "not found".
+      const pr = result.pullRequest;
+      throw new DomainError(
+        "not_acceptable",
+        `config change ${id} stays pending: PR #${pr?.number ?? "?"} (${pr?.url ?? "unknown"}) opened with its rule, but marking it accepted failed; reject it once that PR is merged or closed`,
+      );
+    }
     return change;
   }
 

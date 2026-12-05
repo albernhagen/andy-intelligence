@@ -690,6 +690,18 @@ describe("ConfigProposals", () => {
     );
   });
 
+  it("GivenTheOnlyMarkFailsAfterThePrOpens_WhenDecided_ThenNotAcceptableNamingThePr", async () => {
+    const { service, findings, host, changes, projectId, repeated } = await setup();
+    findings.add(...repeated("missing-test"));
+    await service.sweep(projectId);
+    vi.spyOn(changes, "decide").mockRejectedValue(new Error("store unavailable"));
+
+    const refused = service.decide("cc-1", "accepted", "user:uid-1");
+
+    await expect(refused).rejects.toMatchObject({ code: "not_acceptable" });
+    await expect(refused).rejects.toThrow(`PR #${host.proposals[0]?.opened.number ?? 0}`);
+  });
+
   it("GivenTheSecondMarkFails_WhenRejectedTogether_ThenTheCallFails", async () => {
     const { service, findings, changes, projectId, repeated } = await setup();
     findings.add(...repeated("a-kind"), ...repeated("b-kind"));
