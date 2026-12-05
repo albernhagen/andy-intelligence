@@ -258,6 +258,30 @@ describe("waiting merges", () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 
+  it("GivenTwoReadsAtOnce_WhenEvidenceIsRead_ThenTheyShareOneHostRead", async () => {
+    const read = vi.fn(async () => ({
+      headSha: "abc1234",
+      checks: [],
+      reviews: [],
+      diff: null,
+      risk: null,
+      coverage: null,
+      missing: [],
+    }));
+    const shared = new WaitingMergesReader(
+      tracker,
+      runs,
+      null,
+      undefined,
+      () => new Date(clock),
+      null,
+      { read },
+    );
+    await inReview("Lanes", ["kept_path"]);
+    await Promise.all([shared.read(), shared.read()]);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
   it("GivenNoEvidenceReader_WhenRead_ThenEvidenceIsNull", async () => {
     await inReview("Lanes", ["kept_path"]);
     expect((await reader.read()).merges[0]!.evidence).toBeNull();

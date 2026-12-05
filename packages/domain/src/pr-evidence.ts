@@ -137,16 +137,26 @@ export function parseCoverage(message: string): number | null {
   return n >= 0 && n <= 100 ? n : null;
 }
 
-/** CI's changed-line coverage note, from at most `COVERAGE_READS` finished test checks. */
+/**
+ * CI's changed-line coverage note, from at most `COVERAGE_READS` finished test checks reported
+ * by the reporter the branch rules trust (another app's check named like a test doesn't count).
+ * Still CI output the PR's own code runs in, so the card labels it CI-reported (display only).
+ */
 async function coverageOf(
   host: EvidenceHost,
   repo: string,
   head: Listing<HeadCheck>,
+  reporter: string | null,
   pr: string,
 ): Promise<EvidenceCoverage | null> {
+  if (reporter === null) return null;
   const candidates = head.items
     .flatMap((c) =>
-      c.status === "completed" && c.id && /test/i.test(c.name) && !REVIEW_CHECKS.includes(c.name)
+      c.status === "completed" &&
+      c.id &&
+      c.sourceId === reporter &&
+      /test/i.test(c.name) &&
+      !REVIEW_CHECKS.includes(c.name)
         ? [{ id: c.id, url: c.url }]
         : [],
     )
@@ -240,7 +250,16 @@ export class MergeEvidenceReader {
       reviews,
       diff,
       risk,
-      coverage: head ? await coverageOf(this.host, pr.repo, head, pr.url) : null,
+      coverage:
+        head && required
+          ? await coverageOf(
+              this.host,
+              pr.repo,
+              head,
+              required.find((r) => r.sourceId !== null)?.sourceId ?? null,
+              pr.url,
+            )
+          : null,
       missing,
     };
   }

@@ -1,6 +1,6 @@
 # Threat model: Review pipeline
 
-How PR review findings reach the control plane (ADR-0097: review findings become config proposals). Risks: [R5](risks/R5.md), [R-AI-394](risks/R-AI-394.md), [R-AI-406](risks/R-AI-406.md). PRs that change this area update this file.
+How PR review findings reach the control plane (ADR-0097: review findings become config proposals). Risks: [R5](risks/R5.md), [R-AI-394](risks/R-AI-394.md), [R-AI-406](risks/R-AI-406.md), [R-AI-548](risks/R-AI-548.md). PRs that change this area update this file.
 
 ## Trust boundaries and entry points
 
@@ -29,6 +29,13 @@ The weekly review (`system-security-review.yml`) must prove what it read. `scrip
 - **What runs.** Four shard jobs and a result job, all `contents: read`, no secret. A push to `main` renders every screen and its `save` job caches them as `ui-screens-<sha>` (main's own code, main's cache scope). A PR's shards restore that cache for the PR's base commit (read only: a PR's run can write only its own PR scope, which `main` never reads), run the PR, and upload the screens that differ; the result job merges them into the `screenshot-changes` artifact. The PR never checks out or builds its base. Residual: [R-AI-509](risks/R-AI-509.md).
 - **Not a gate on looks.** A visual diff never fails the check, so it can't be used to block a PR, and an unintended visual change can merge if the reviewer misses its row. Assertions about behaviour still fail it.
 - **Residual.** The check runs the PR's own copy of its scripts, so a PR could weaken it or upload any PNG as its own "screens"; `platform/actions/**` is kept for Andy (ADR-0120) and the review agents read such a change.
+
+## Merge card evidence (AI-548)
+
+- **What it reads.** For each PR waiting for Andy's merge, with the App's existing read access: the PR (size, head), the branch's required checks, the head's check runs, recorded review findings, and the notes (`check-runs/{id}/annotations`) of at most 2 finished test checks. No new permission or credential.
+- **Display only.** Shown on the inbox card and MCP `list_needs_me`; the merge verdict and the gate never read it. Annotation text is capped (300 chars shown) and rendered as text.
+- **Forged coverage.** Coverage comes only from a check whose reporter is the one the branch rules trust; a PR's code can still print the notice inside that job, so the card labels it CI-reported. Residual: [R-AI-548](risks/R-AI-548.md).
+- **Caps (ADR-0028).** At most 20 PRs per read; about 4 calls per PR plus 2 annotation reads, cached a minute per PR with concurrent reads sharing one fetch.
 
 ## Which PRs the review agents skip (AI-394)
 

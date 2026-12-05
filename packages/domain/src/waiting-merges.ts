@@ -54,7 +54,7 @@ export function pullRequestRef(url: string): { repo: string; number: number } | 
 
 export class WaitingMergesReader {
   private readonly notes = new Map<string, { at: number; note: WaitingMergeNote | null }>();
-  private readonly evidence = new Map<string, { at: number; evidence: MergeEvidence }>();
+  private readonly evidence = new Map<string, { at: number; evidence: Promise<MergeEvidence> }>();
 
   constructor(
     private readonly tracker: Pick<WorkTracker, "listProjects" | "listTickets">,
@@ -114,7 +114,10 @@ export class WaitingMergesReader {
     };
   }
 
-  /** The PR's evidence, read at most once per `EVIDENCE_TTL_MS` per PR. */
+  /**
+   * The PR's evidence, read at most once per `EVIDENCE_TTL_MS` per PR. The read in flight is
+   * cached too, so concurrent reads of the inbox share one set of code host calls.
+   */
   private async evidenceFor(
     ticket: Ticket,
     url: string,
@@ -122,16 +125,23 @@ export class WaitingMergesReader {
   ): Promise<MergeEvidence | null> {
     if (!this.evidenceReader) return null;
     const at = this.now().getTime();
-    const cached = this.evidence.get(url);
     // The ticket's risk is read fresh; only the code host's part is cached.
     const risk = ticket.risk ? { level: ticket.risk, reason: ticket.riskReason ?? null } : null;
-    if (cached && at - cached.at < EVIDENCE_TTL_MS) return { ...cached.evidence, risk };
-    const evidence = await this.evidenceReader.read(ticket, { ...ref, url });
-    this.evidence.delete(url);
-    this.evidence.set(url, { at, evidence });
-    const oldest = this.evidence.keys().next().value;
-    if (this.evidence.size > NOTE_CACHE_MAX && oldest !== undefined) this.evidence.delete(oldest);
-    return evidence;
+    let cached = this.evidence.get(url);
+    if (!cached || at - cached.at >= EVIDENCE_TTL_MS) {
+      const read = this.evidenceReader.read(ticket, { ...ref, url });
+      cached = { at, evidence: read };
+      this.evidence.delete(url);
+      this.evidence.set(url, cached);
+      const oldest = this.evidence.keys().next().value;
+      if (this.evidence.size > NOTE_CACHE_MAX && oldest !== undefined) this.evidence.delete(oldest);
+      // A failed read isn't kept: the next one tries again.
+      const entry = cached;
+      read.catch(() => {
+        if (this.evidence.get(url) === entry) this.evidence.delete(url);
+      });
+    }
+    return { ...(await cached.evidence), risk };
   }
 
   /** The PR's place in its repo's merge queue; null when not queued or the read failed. */

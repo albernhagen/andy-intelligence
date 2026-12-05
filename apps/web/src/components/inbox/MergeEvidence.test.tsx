@@ -34,7 +34,7 @@ describe("merge evidence", () => {
     expect(link(/Adversarial: passed · 0 open findings/)).toBe(run(3));
     expect(link(/Security: passed · 1 open finding$/)).toBe(run(4));
     expect(link(/12 files · \+1,340 −21/)).toBe(`${PR}/files`);
-    expect(link(/87\.5% of changed lines run in tests/)).toBe(run(5));
+    expect(link(/87\.5% of changed lines run in tests \(CI-reported\)/)).toBe(run(5));
     expect(screen.getByText("medium").className).toContain("capitalize");
     expect(screen.getByText(": Touches the inbox.")).toBeTruthy();
     expect(screen.queryByRole("note")).toBeNull();

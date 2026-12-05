@@ -168,6 +168,33 @@ describe("merge evidence", () => {
     expect(e.missing).toEqual(["checks"]);
   });
 
+  it("GivenACoverageNoteFromAnotherApp_WhenRead_ThenItIsIgnored", async () => {
+    const h = host({
+      listHeadChecks: vi.fn(async () => ({
+        complete: true,
+        items: [check("check"), check("x-test", { sourceId: "999" })],
+      })),
+    });
+    const e = await new MergeEvidenceReader(h, null).read(ticket, {
+      repo: REPO,
+      number: 9,
+      url: URL,
+    });
+    expect(e.coverage).toBeNull();
+    expect(h.checkAnnotations).not.toHaveBeenCalled();
+  });
+
+  it("GivenNoTrustedReporter_WhenRead_ThenNoCoverageIsRead", async () => {
+    const h = host({ listRequiredChecks: vi.fn(async () => [{ name: "check", sourceId: null }]) });
+    const e = await new MergeEvidenceReader(h, null).read(ticket, {
+      repo: REPO,
+      number: 9,
+      url: URL,
+    });
+    expect(e.coverage).toBeNull();
+    expect(h.checkAnnotations).not.toHaveBeenCalled();
+  });
+
   it("GivenCiReportedNoCoverage_WhenRead_ThenCoverageIsAbsentButNotMissing", async () => {
     const h = host({ checkAnnotations: vi.fn(async () => []) });
     const e = await new MergeEvidenceReader(h, null).read(ticket, {

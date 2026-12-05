@@ -173,7 +173,7 @@ export function MergeEvidence({ evidence: e, prUrl }: { evidence: Evidence; prUr
           <Row label="Coverage">
             <Source href={e.coverage.url}>
               <span className="tabular-nums">{e.coverage.percent.toFixed(1)}%</span> of changed
-              lines run in tests
+              lines run in tests (CI-reported)
             </Source>
           </Row>
         )}
