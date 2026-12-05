@@ -678,3 +678,27 @@ describe("milestone holds in status (AI-306)", () => {
     );
   });
 });
+
+describe("workflow in status (AI-536)", () => {
+  it("GivenAStory_WhenStatusIsRead_ThenItCarriesTheTicketPagesStrip", async () => {
+    const ctx = await setup();
+    const t = await ctx.service.create("ai", story("Idea"), "andy");
+    const status = await ctx.call("status", { ticket: t.key });
+    expect(status.data.workflow).toMatchObject({ current: "refine", actor: "andy" });
+    expect(status.data.workflow.action.label).toBe("Move it to Up next");
+  });
+
+  it("GivenAWorkflowReadFails_WhenStatusIsRead_ThenStatusStillAnswersWithoutTheStrip", async () => {
+    class Failing extends InMemoryMilestoneStore {
+      override list(): never {
+        throw new Error("milestones down");
+      }
+    }
+    const ctx = await setup(new Failing());
+    const epic = await ctx.service.create("ai", { title: "Epic", type: "epic" }, "andy");
+    const status = await ctx.call("status", { ticket: epic.key });
+    expect(status.isError).toBe(false);
+    expect(status.data.ticket.key).toBe(epic.key);
+    expect(status.data.workflow).toBeNull();
+  });
+});

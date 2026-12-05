@@ -1,0 +1,336 @@
+import type {
+  EpicBreakdown,
+  Milestone,
+  MilestoneStatus,
+  Project,
+  Question,
+  Run,
+  Stage,
+  Ticket,
+  TicketEvent,
+  Workflow,
+  WorkflowRunning,
+} from "@andy/contracts";
+import { isInFlight } from "./dispatch-caps";
+import { needsYouAdvice } from "./needs-you-reason";
+import { openBlockerKeys } from "./status-line";
+import {
+  EPIC_DRAFT_STEPS,
+  WORKFLOW_ANCHORS,
+  breakdownQuestionCounts,
+  buildNextLine,
+  workflowCount,
+  epicWorkflow,
+  openQuestionIds,
+  runHref,
+  runningOf,
+  ticketHref,
+  workflowFrom,
+  workflowSettings,
+  type RunningFact,
+  type WorkflowSettings,
+  type WorkflowShape,
+} from "./workflow";
+
+/** A ticket's workflow strip, and one ticket's or epic's from what its page reads (AI-536). */
+
+// ── Ticket ──────────────────────────────────────────────────────────────────
+
+export interface TicketWorkflowInput {
+  projectId: string;
+  key: string;
+  stage: Stage;
+  archived: boolean;
+  /** In Up next (a Backlog ticket with an Up next place). */
+  upNext: boolean;
+  needsAttention: boolean;
+  /** The Needs-you headline and next step, when flagged (`needsYouAdvice`). */
+  advice: { headline: string; nextStep: string } | null;
+  openQuestions: number;
+  /** The run in flight, if any. */
+  run: (RunningFact & { step: string }) | null;
+  /** The latest linked PR. */
+  pr: { number: number; url: string; state: string } | null;
+  /** Open blockers' keys. */
+  blockedBy: readonly string[];
+  /** The project deploys, so Verifying is a step. */
+  deploys: boolean;
+  settings: WorkflowSettings;
+}
+
+const TICKET_STEPS = [
+  ["refine", "Refine"],
+  ["ready", "Ready"],
+  ["build", "Build"],
+  ["review", "Review"],
+  ["verify", "Verify"],
+  ["done", "Done"],
+] as const;
+
+const STAGE_STEP: Record<Stage, string> = {
+  backlog: "refine",
+  ready: "ready",
+  in_progress: "build",
+  ready_for_review: "review",
+  verifying: "verify",
+  done: "done",
+  cancelled: "done",
+};
+
+const RUN_WORDS: Record<string, string> = {
+  refine: "Refining",
+  plan: "Planning",
+  build: "Building",
+  review: "Reviewing",
+  verify: "Verifying",
+  sync: "Syncing with main",
+  fix: "Fixing failed checks",
+};
+
+/** The workflow of one (non-epic) ticket. Pure. */
+export function ticketWorkflow(t: TicketWorkflowInput, _now: Date): Workflow {
+  const all = t.deploys ? TICKET_STEPS : TICKET_STEPS.filter(([k]) => k !== "verify");
+  const here = ticketHref(t.projectId, t.key);
+  const current = STAGE_STEP[t.stage];
+  const running: WorkflowRunning | null = t.run
+    ? {
+        label: `${RUN_WORDS[t.run.step] ?? "Running"} (agent task)`,
+        since: t.run.since,
+        href: runHref(t.projectId, t.run.runId),
+      }
+    : null;
+  const w = (s: Omit<WorkflowShape, "current">) => workflowFrom(all, { current, running, ...s });
+  if (t.stage === "done" || t.stage === "cancelled" || t.archived) {
+    return w({
+      actor: "nobody",
+      headline: t.archived ? "Archived." : t.stage === "done" ? "Done." : "Cancelled.",
+      done: t.stage === "done",
+    });
+  }
+  if (t.openQuestions > 0) {
+    return w({
+      actor: "andy",
+      headline: `Waits on ${workflowCount(t.openQuestions, "question")}.`,
+      action: {
+        label: `Answer ${workflowCount(t.openQuestions, "question")}`,
+        href: ticketHref(t.projectId, t.key, WORKFLOW_ANCHORS.questions),
+      },
+      questions: { required: t.openQuestions, optional: 0 },
+      next: "Answering lets the next step run on its own.",
+    });
+  }
+  if (t.needsAttention) {
+    return w({
+      actor: "andy",
+      headline: t.advice?.headline ?? "Flagged for you.",
+      action: { label: t.advice?.nextStep ?? "Open what it needs", href: here },
+    });
+  }
+  if (running) {
+    return w({
+      actor: "system",
+      headline: `${running.label.replace(" (agent task)", "")} now.`,
+      next: "Nothing for you now.",
+    });
+  }
+  const s = t.settings;
+  switch (t.stage) {
+    case "backlog":
+      if (!t.upNext) {
+        return w({
+          actor: "andy",
+          headline: "In Ideas: nothing runs until it moves to Up next.",
+          action: { label: "Move it to Up next", href: here },
+          next: s.autoRefine ? "Then auto-refine readies it." : "Then refine it to make it Ready.",
+        });
+      }
+      return s.autoRefine
+        ? w({
+            actor: "system",
+            headline: "In Up next: auto-refine picks it up.",
+            next: "Then it moves to Ready.",
+          })
+        : w({
+            actor: "andy",
+            headline: "In Up next; auto-refine is off.",
+            action: { label: "Refine it", href: here },
+          });
+    case "ready":
+      if (t.blockedBy.length > 0) {
+        return w({
+          actor: "system",
+          headline: `Ready, blocked by ${t.blockedBy.join(", ")}.`,
+          next: "It builds once they are Done.",
+        });
+      }
+      return s.autoBuild
+        ? w({
+            actor: "system",
+            headline: "Ready: auto-build starts it in queue order.",
+            next: buildNextLine(s),
+          })
+        : w({
+            actor: "andy",
+            headline: "Ready; auto-build is off.",
+            action: { label: "Start the build", href: here },
+          });
+    case "in_progress":
+      return w({
+        actor: "system",
+        headline: "In progress.",
+        next: "A PR opens when the build ends.",
+      });
+    case "ready_for_review":
+      if (t.pr && t.pr.state === "open") {
+        return s.mergeMode === "manual"
+          ? w({
+              actor: "andy",
+              headline: `PR #${t.pr.number} is open; merges are yours in this project.`,
+              action: { label: `Review PR #${t.pr.number}`, href: t.pr.url },
+            })
+          : w({
+              actor: "system",
+              headline: `PR #${t.pr.number}: checks and review agents run.`,
+              next: `It merges on its own when clean (${s.mergeMode}); a finding comes back to you.`,
+            });
+      }
+      return w({
+        actor: "system",
+        headline: "In review.",
+        next: "Moves to Done when its PR merges.",
+      });
+    case "verifying":
+      return w({
+        actor: "system",
+        headline: "Verifying the deployed change.",
+        next: "Moves to Done when it passes.",
+      });
+  }
+}
+
+// ── One ticket or epic, from what its page reads ─────────────────────────────
+
+export interface SubjectWorkflowInput {
+  ticket: Ticket;
+  project: Pick<Project, "id" | "autoRefine" | "autoBuild" | "mergeMode" | "deployKind">;
+  /** The project's tickets (an epic counts its own under it); a plain ticket needs only its blockers. */
+  tickets: readonly Ticket[];
+  /** The ticket's runs. */
+  runs: readonly Pick<Run, "id" | "step" | "status" | "deadline" | "startedAt" | "createdAt">[];
+  /** The ticket's questions. */
+  questions: readonly Pick<Question, "id" | "status">[];
+  /** An epic's breakdown; null: none or not an epic. */
+  breakdown: Pick<
+    EpicBreakdown,
+    "status" | "proposal" | "toUpNext" | "ticketIds" | "questionIds"
+  > | null;
+  /** The project's milestones, for why an epic can't draft yet. */
+  milestones: readonly Pick<Milestone, "id" | "name" | "status">[];
+  /** The latest linked PR; null: none. */
+  pr: { number: number; url: string; state: string } | null;
+}
+
+/** Every non-epic ticket under `epic`, child epics' included (a parent cycle is read once). */
+function under(epic: Ticket, tickets: readonly Ticket[]): Ticket[] {
+  const out: Ticket[] = [];
+  const seen = new Set([epic.id]);
+  const queue = [epic.id];
+  while (queue.length) {
+    const id = queue.shift();
+    if (id === undefined) break;
+    for (const t of tickets) {
+      if (t.parentId !== id || t.archived || seen.has(t.id)) continue;
+      seen.add(t.id);
+      if (t.type === "epic") queue.push(t.id);
+      else out.push(t);
+    }
+  }
+  return out;
+}
+
+const MILESTONE_WORDS: Record<MilestoneStatus, string> = {
+  not_reviewed: "not reviewed",
+  approved: "approved",
+  parked: "parked",
+};
+
+/** The workflow the ticket page and MCP `status` show for one ticket or epic. Pure. */
+export function subjectWorkflow(s: SubjectWorkflowInput, now: Date): Workflow {
+  const { ticket: t, project } = s;
+  const settings = workflowSettings(project);
+  const open = s.questions.filter((q) => q.status === "open");
+  if (t.type === "epic") {
+    const kids = under(t, s.tickets).filter((k) => k.stage !== "cancelled");
+    const milestone = s.milestones.find((m) => m.id === t.milestoneId);
+    const topLevel = t.parentId === null;
+    const blocker = !topLevel
+      ? null
+      : !milestone
+        ? "Pick a milestone for this epic first: drafting needs an approved one."
+        : milestone.status !== "approved"
+          ? `${milestone.name} is ${MILESTONE_WORDS[milestone.status]}: approve it on the roadmap first.`
+          : null;
+    const waiting = s.breakdown?.status === "proposed";
+    return epicWorkflow(
+      {
+        projectId: project.id,
+        key: t.key,
+        stage: t.stage,
+        topLevel,
+        blocker,
+        tickets: {
+          total: kids.length,
+          done: kids.filter((k) => k.stage === "done").length,
+          needsYou: kids.filter((k) => k.needsAttention && k.stage !== "done").length,
+          active: kids.filter((k) =>
+            ["in_progress", "ready_for_review", "verifying"].includes(k.stage),
+          ).length,
+        },
+        breakdown: s.breakdown,
+        questions:
+          waiting && s.breakdown
+            ? breakdownQuestionCounts(s.breakdown, openQuestionIds(open))
+            : null,
+        drafting: runningOf(s.runs, EPIC_DRAFT_STEPS, now),
+        settings,
+      },
+      now,
+    );
+  }
+  const live = s.runs.find((r) => isInFlight(r, now));
+  return ticketWorkflow(
+    {
+      projectId: project.id,
+      key: t.key,
+      stage: t.stage,
+      archived: t.archived,
+      upNext: t.upNextRank !== null,
+      needsAttention: t.needsAttention,
+      advice: needsYouAdvice(t),
+      openQuestions: open.length,
+      run: live
+        ? { runId: live.id, since: live.startedAt ?? live.createdAt ?? null, step: live.step }
+        : null,
+      pr: s.pr,
+      blockedBy: openBlockerKeys(t, s.tickets),
+      deploys: project.deployKind !== "none",
+      settings,
+    },
+    now,
+  );
+}
+
+/** The latest `pr_linked` event's PR with its URL (events oldest first); null: none. */
+const GITHUB_PR_URL = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/;
+
+export function latestPullRequestLink(
+  events: readonly Pick<TicketEvent, "kind" | "data">[],
+): { number: number; url: string; state: string } | null {
+  const e = events.findLast((ev) => ev.kind === "pr_linked");
+  const { number, url, state } = e?.data ?? {};
+  if (typeof number !== "number" || typeof url !== "string" || typeof state !== "string")
+    return null;
+  // Event data is written by agents: only a GitHub PR URL becomes a button.
+  if (!GITHUB_PR_URL.test(url)) return null;
+  return { number, url, state };
+}

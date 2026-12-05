@@ -193,6 +193,21 @@ export function needsYouLine(
   return `Question: ${plainLine(text)}${more}`;
 }
 
+/**
+ * The email line for a waiting breakdown (AI-536, AI-473: the reason and the action): "6 tickets
+ * drafted. Answer 2 required questions (1 optional); the last required answer redrafts it."
+ */
+export function breakdownLine(w: { tickets: number; required: number; optional: number }): string {
+  const drafted = `${w.tickets} ${w.tickets === 1 ? "ticket" : "tickets"} drafted.`;
+  const optional = w.optional
+    ? ` ${w.optional} optional ${w.optional === 1 ? "question keeps" : "questions keep"} Claude's recommendation unless you answer.`
+    : "";
+  if (w.required > 0) {
+    return `${drafted} Answer ${w.required} required ${w.required === 1 ? "question" : "questions"}; the last one redrafts it on its own.${optional}`;
+  }
+  return `${drafted} Approve it or send it back.${optional}`;
+}
+
 export type FlushOutcome = "none" | "early" | "sent" | "more_waiting" | "dropped" | "failed";
 
 export interface EmailNotificationsDeps {
@@ -265,6 +280,37 @@ export class EmailNotifications {
       if (outcome.kind === "overdue") await this.flush();
     } catch (err) {
       log("ERROR", "email notification failed", { projectId, error: String(err) });
+    }
+  }
+
+  /**
+   * An epic's drafted tickets wait for Andy (AI-536): its questions to answer, or the draft to
+   * approve. One item per epic, linked to the epic's Breakdown section. Never throws, like
+   * `ticketNeedsYou`. Andy may have started the draft and left while it ran, so his own drafts
+   * are emailed too; the batching window keeps it to one email.
+   */
+  async breakdownNeedsYou(
+    epic: Pick<Ticket, "projectId" | "id" | "key" | "title" | "archived">,
+    waiting: { tickets: number; required: number; optional: number },
+  ): Promise<void> {
+    try {
+      const project = await this.deps.tracker.getProject(epic.projectId);
+      if (!project?.emailNotifications || epic.archived) return;
+      const item: PendingNotice = {
+        projectId: epic.projectId,
+        ticketId: epic.id,
+        key: epic.key,
+        title: plainLine(epic.title, 300),
+        line: breakdownLine(waiting),
+        link: `${this.deps.appUrl}/p/${encodeURIComponent(epic.projectId)}/t/${epic.key}#breakdown`,
+      };
+      const now = this.now();
+      const outcome = await this.deps.ledger.update((s) => addPending(s, item, now));
+      log("INFO", "needs-you item queued for email", { key: epic.key, outcome: outcome.kind });
+      if (outcome.kind === "opened") await this.scheduleFlushOrTimer(outcome.flushAt);
+      if (outcome.kind === "overdue") await this.flush();
+    } catch (err) {
+      log("ERROR", "email notification failed", { key: epic.key, error: String(err) });
     }
   }
 

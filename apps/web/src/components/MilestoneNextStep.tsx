@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import type { Milestone } from "@/lib/roadmap";
 import { cn } from "@/lib/utils";
+import { WorkflowStrip } from "@/components/WorkflowStrip";
 
 /** The id of the milestone page's interview section, the target of every next-step link. */
 export const INTERVIEW_ANCHOR = "milestone-interview";
@@ -98,3 +99,46 @@ export function MilestoneNextStep({
 
 const LINK =
   "inline-flex min-h-11 items-center underline sm:min-h-0 focus-visible:outline-2 focus-visible:outline-ring";
+
+/**
+ * What leads a milestone (AI-536): its workflow strip, with the optional Refine line beside it
+ * when it already has epics; the AI-453 next-step line where the roadmap has no strip.
+ */
+export function MilestoneLead({
+  projectId,
+  milestone: m,
+  onPage = false,
+  className,
+}: {
+  projectId: string;
+  milestone: Milestone;
+  onPage?: boolean;
+  className?: string;
+}) {
+  if (!m.workflow) {
+    return (
+      <MilestoneNextStep
+        projectId={projectId}
+        milestone={m}
+        onPage={onPage}
+        className={className}
+      />
+    );
+  }
+  return (
+    <>
+      <div className={className}>
+        <WorkflowStrip workflow={m.workflow} compact={!onPage} />
+      </div>
+      {/* Optional, not the lead: refining a milestone that already has epics (AI-517). */}
+      {m.nextStep?.kind === "refine_interview" && (
+        <MilestoneNextStep
+          projectId={projectId}
+          milestone={m}
+          onPage={onPage}
+          className={className}
+        />
+      )}
+    </>
+  );
+}
