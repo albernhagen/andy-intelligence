@@ -6,6 +6,7 @@ import { BASELINE_FILES } from "./setup-checklist";
 import {
   BASELINE_CLI,
   baselinePrFact,
+  updatePrFact,
   missingBaselineFiles,
   onboarding,
   onboardingCommands,
@@ -331,6 +332,16 @@ describe("onboarding", () => {
       expect(step(o, "baseline_pr").instruction).toContain(
         "couldn't read the App's baseline PR (boom)",
       );
+    });
+
+    it("GivenABranch_WhenCheckedAsAnUpdatePr_ThenOnlyTheAppsUpdateBranchPasses", () => {
+      const pr = { number: 10, url: `https://github.com/${REPO}/pull/10` };
+      expect(updatePrFact({ ...pr, branch: "baseline/update-1a42244" })).toEqual({
+        kind: "update",
+        ...pr,
+      });
+      expect(updatePrFact({ ...pr, branch: "baseline/1a42244" })).toBeNull();
+      expect(updatePrFact({ ...pr, branch: "baseline/update-1a42244x" })).toBeNull();
     });
 
     it("GivenARecord_WhenChecked_ThenOnlyAMatchingFullShaAndKnownKindPass", () => {

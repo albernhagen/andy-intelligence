@@ -18,8 +18,8 @@ import {
   AGENT_ENVIRONMENT,
   ONBOARDING_DIRS,
   REGISTRATION_BRANCH,
-  UPDATE_BRANCH,
   baselinePrFact,
+  updatePrFact,
   missingBaselineFiles,
   type BaselinePrFact,
   PROTECT_MAIN_RULESET,
@@ -156,10 +156,10 @@ async function readBaselinePr(
   try {
     const open = await host.listOpenPullRequests(repo, "baseline/");
     if (open === null) return { kind: "unknown", error: "the GitHub App can't see the repo" };
-    const pr = open.find((p) => REGISTRATION_BRANCH.test(p.branch) || UPDATE_BRANCH.test(p.branch));
+    const pr = open.find((p) => REGISTRATION_BRANCH.test(p.branch) || updatePrFact(p));
     if (!pr) return { kind: "read", value: null };
-    if (UPDATE_BRANCH.test(pr.branch))
-      return { kind: "read", value: { kind: "update", number: pr.number, url: pr.url } };
+    const update = updatePrFact(pr);
+    if (update) return { kind: "read", value: update };
     const record = await host.readFile(repo, ".andy/baseline.json", pr.branch);
     const fact = baselinePrFact(pr, record);
     return fact

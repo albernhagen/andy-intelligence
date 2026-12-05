@@ -98,7 +98,16 @@ export type BaselinePrFact = RegistrationPrFact | UpdatePrFact;
 /** The registration PR's branch: `baseline/` and the 7-hex sha (not `baseline/update-…`). */
 export const REGISTRATION_BRANCH = /^baseline\/([0-9a-f]{7})$/;
 /** The App's update PR's branch (ADR-0202). */
-export const UPDATE_BRANCH = /^baseline\/update-[0-9a-f]{7}$/;
+const UPDATE_BRANCH = /^baseline\/update-[0-9a-f]{7}$/;
+
+/** An open PR on the App's update branch (ADR-0202), or null for any other branch. */
+export function updatePrFact(pr: {
+  number: number;
+  url: string;
+  branch: string;
+}): UpdatePrFact | null {
+  return UPDATE_BRANCH.test(pr.branch) ? { kind: "update", number: pr.number, url: pr.url } : null;
+}
 
 /**
  * Checks a registration PR and its `.andy/baseline.json` text: the branch is `baseline/<sha7>`,
