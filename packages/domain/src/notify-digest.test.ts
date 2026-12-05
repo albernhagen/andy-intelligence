@@ -227,6 +227,20 @@ describe("DailyDigest", () => {
     expect((await digest.status()).lastDay).toBeNull();
   });
 
+  it("GivenTodaysEmailCapIsUsed_WhenSentNow_ThenRefusedAndASentOneCounts", async () => {
+    const { digest, sent, ledger } = setup([ticket(1)], "2026-12-05T12:00:00Z");
+    expect(await digest.sendNow(ANDY)).toMatchObject({ sent: true });
+    expect((await ledger.get())?.sent).toBe(1);
+    const used = await ledger.get();
+    if (!used) throw new Error("no ledger state");
+    await ledger.update(() => ({ state: { ...used, sent: 20 }, result: null }));
+    expect(await digest.sendNow(ANDY)).toEqual({
+      sent: false,
+      reason: "today's 20 emails are used; try tomorrow",
+    });
+    expect(sent).toHaveLength(1);
+  });
+
   it("GivenSendNowWithNothing_WhenAsked_ThenNotSentWithAReason", async () => {
     const { digest } = setup([]);
     expect(await digest.sendNow(ANDY)).toMatchObject({ sent: false });

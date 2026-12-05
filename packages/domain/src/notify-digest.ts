@@ -9,7 +9,7 @@ import {
   type NotifyFlushQueue,
   type NotifyLedger,
 } from "@andy/contracts";
-import { plainLine } from "./notify-email";
+import { EMAIL_DAILY_CAP, plainLine } from "./notify-email";
 import { requireCan } from "./permissions";
 
 /**
@@ -288,7 +288,8 @@ export class DailyDigest {
 
   /**
    * Sends the digest now, whatever the hour and whether today's ran (Andy's "Send digest now";
-   * MCP `send_digest_now`). Owner only; no cap of its own (ADR-0191: Andy's action each time).
+   * MCP `send_digest_now`). Owner only. Counts toward the Needs-you email cap (20 a UTC day, as
+   * a test send), so a looping caller can't send without bound; a failed send gives it back.
    */
   async sendNow(
     by: EventActor,
@@ -297,7 +298,28 @@ export class DailyDigest {
     const items = await this.deps.read();
     const notice = composeDigest(items, this.deps.appUrl);
     if (!notice) return { sent: false, reason: "nothing is waiting on you, so no digest was sent" };
-    await this.deps.notifier.notify(notice);
+    const now = this.now();
+    const day = now.toISOString().slice(0, 10);
+    const allowed = await this.deps.ledger.update((state) => {
+      const s = base(state, now);
+      const sent = s.day === day ? s.sent : 0;
+      if (sent >= EMAIL_DAILY_CAP) return { state: s, result: false };
+      const rolled = s.day === day ? s : { ...s, day, sent: 0, overflowSent: false };
+      return { state: { ...rolled, sent: sent + 1 }, result: true };
+    });
+    if (!allowed) {
+      return { sent: false, reason: `today's ${EMAIL_DAILY_CAP} emails are used; try tomorrow` };
+    }
+    try {
+      await this.deps.notifier.notify(notice);
+    } catch (err) {
+      await this.deps.ledger.update((state) => {
+        const s = base(state, now);
+        const back = s.day === day ? { ...s, sent: Math.max(0, s.sent - 1) } : s;
+        return { state: back, result: null };
+      });
+      throw err;
+    }
     return { sent: true, items: items.length };
   }
 

@@ -388,10 +388,12 @@ describe("setup path", () => {
       }),
     );
     await h.user.click(screen.getByRole("button", { name: /^Approve 2, park 1/ }));
-    expect(await screen.findByText("A milestone wasn't parked")).toBeTruthy();
-    expect(screen.getByText(/couldn't park M3: Share/)).toBeTruthy();
+    // In the toast list: Radix also copies a new toast's text into a live announcer for a moment.
+    const toasts = within(screen.getByRole("region", { name: /^Notifications/ }));
+    expect(await toasts.findByText("A milestone wasn't parked")).toBeTruthy();
+    expect(toasts.getByText(/couldn't park M3: Share/)).toBeTruthy();
     expect(await screen.findByRole("heading", { name: "Prove one refine" })).toBeTruthy();
-    expect(screen.getByText("A milestone wasn't parked")).toBeTruthy();
+    expect(toasts.getByText("A milestone wasn't parked")).toBeTruthy();
   });
 
   it("GivenASubmittedBrief_WhenAndyReloadsAndEditsIt_ThenEveryAnswerIsStillThere", async () => {

@@ -105,7 +105,7 @@ export function registerNotifyTools(server: McpServer, deps: ToolDeps, run: Run)
     "send_digest_now",
     {
       description:
-        "Sends the daily Needs-you digest email now, as Settings → Email's Send digest now does (AI-558), whatever the hour and whether today's went out; today's scheduled one still goes. Nothing waiting: nothing is sent and `reason` says so. Refused when email is not configured or the email provider refuses the send.",
+        "Sends the daily Needs-you digest email now, as Settings → Email's Send digest now does (AI-558), whatever the hour and whether today's went out; today's scheduled one still goes. It counts toward the 20-a-day email cap. Nothing waiting: nothing is sent and `reason` says so. Refused when email is not configured or the email provider refuses the send.",
       inputSchema: {},
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
