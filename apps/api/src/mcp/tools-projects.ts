@@ -1,5 +1,5 @@
 import { MarkStepBody, NewProject, type Project } from "@andy/contracts";
-import { DomainError, suggestProject } from "@andy/domain";
+import { DomainError, requireCan, suggestProject } from "@andy/domain";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -111,6 +111,8 @@ export function registerProjectTools(server: McpServer, deps: ToolDeps, run: Run
         if (key !== undefined && name !== undefined) {
           return deps.projects.register({ key, name, repos: list }, deps.actor);
         }
+        // Owner only, checked before the project list is read for taken keys.
+        requireCan(deps.actor, "register_project", null);
         const first = list[0]?.trim();
         if (!first) {
           throw new DomainError("invalid_field", "key and name are required when no repo is given");

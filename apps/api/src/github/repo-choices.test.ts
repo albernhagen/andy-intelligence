@@ -1,7 +1,13 @@
-import { InMemoryOAuthGrantStore } from "@andy/contracts";
+import { InMemoryCodeHost, InMemoryOAuthGrantStore, InMemoryWorkTracker } from "@andy/contracts";
+import { ProjectService } from "@andy/domain";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { describe, expect, it } from "vitest";
 import { ClientMetadataResolver } from "../mcp/client-metadata";
 import { mcpCaller } from "../mcp/test-client";
+import { run, type ToolDeps } from "../mcp/tools";
+import { registerProjectTools } from "../mcp/tools-projects";
+import { RepoChoicesReader } from "./repo-choices";
+import { GitHubConnection } from "./connection";
 import { PUBLIC_URL, REPO, createdApp, githubApp, repo } from "./test-app";
 
 /** AI-562: the Add project picker over REST, and MCP list_installed_repos / create_project parity. */
@@ -91,5 +97,53 @@ describe("Add project repo picker (AI-562)", () => {
     const created = await mcp("create_project", { name: "Website" });
     expect(created.isError).toBe(true);
     expect(created.text).toBe("key and name are required when no repo is given");
+  });
+
+  it("GivenACallerWhoIsNotTheOwner_WhenTheMcpToolsAreCalled_ThenBothAreRefusedBeforeAnyRead", async () => {
+    const tracker = new InMemoryWorkTracker();
+    let reads = 0;
+    const counted = {
+      listProjects: async () => {
+        reads++;
+        return tracker.listProjects();
+      },
+    };
+    const host = new InMemoryCodeHost([repo("albernhagen/trail-log")]);
+    const connections = {
+      get: async () => ({ ...createdApp, connectedAt: "2026-12-05T00:00:00Z" }),
+    };
+    const connection = new GitHubConnection(connections as never, () => host);
+    const handlers = new Map<
+      string,
+      (args: object) => Promise<{ isError?: boolean; content: unknown }>
+    >();
+    const server = {
+      registerTool: (
+        name: string,
+        _config: unknown,
+        cb: (args: object) => Promise<{ isError?: boolean; content: unknown }>,
+      ) => {
+        handlers.set(name, cb);
+      },
+    } as unknown as McpServer;
+    for (const actor of ["system", "agent:run-1"] as const) {
+      handlers.clear();
+      registerProjectTools(
+        server,
+        {
+          tracker: { ...tracker, listProjects: counted.listProjects } as never,
+          projects: new ProjectService(tracker, null),
+          repoChoices: new RepoChoicesReader(counted, connection),
+          actor,
+        } as unknown as ToolDeps,
+        run,
+      );
+      const listed = await handlers.get("list_installed_repos")!({});
+      expect(listed.isError).toBe(true);
+      const created = await handlers.get("create_project")!({ repos: ["albernhagen/trail-log"] });
+      expect(created.isError).toBe(true);
+    }
+    expect(reads).toBe(0);
+    expect(await tracker.listProjects()).toEqual([]);
   });
 });

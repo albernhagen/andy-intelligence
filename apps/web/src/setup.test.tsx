@@ -10,7 +10,7 @@ import {
   type ProjectPlan,
 } from "@andy/contracts";
 import { readyStory, renderApp } from "@/test/harness";
-import { pick } from "@/test/pick";
+import { optionsOf, pick } from "@/test/pick";
 
 /** AI-373: a new project's setup path, against the in-process API with the GitHub fake. */
 
@@ -169,7 +169,10 @@ describe("setup path", () => {
       url: "https://github.com/albernhagen/trail-log",
     });
     await h.user.click(screen.getByRole("button", { name: "Refresh repos" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Refresh repos" })).toBeTruthy());
+    // The refetch finishes when the new repo is among the options.
+    await waitFor(async () =>
+      expect(await optionsOf(h.user, picker)).toContain("albernhagen/trail-log"),
+    );
     await pick(h.user, picker, /albernhagen\/trail-log/);
     expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("Trail Log");
     expect(screen.getByLabelText<HTMLInputElement>(/^Key/).value).toBe("TL");
@@ -189,6 +192,17 @@ describe("setup path", () => {
       "https://github.com/new?owner=albernhagen&name=new-thing&visibility=public",
     );
     expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("New Thing");
+  });
+
+  it("GivenTheRepoListFailsToLoad_WhenAddProjectOpens_ThenAndyCanStillTypeTheRepo", async () => {
+    renderApp("/projects/new", {
+      githubConnected: true,
+      beforeFetch: async (request) => {
+        if (new URL(request.url).pathname === "/api/github/repos")
+          throw new Error("GitHub is down");
+      },
+    });
+    expect(await screen.findByLabelText("Repo (owner/name)")).toBeTruthy();
   });
 
   it("GivenGitHubNotConnected_WhenAddProjectOpens_ThenItLinksToConnectAndAllowsNoRepo", async () => {

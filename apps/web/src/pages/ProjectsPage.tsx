@@ -103,7 +103,8 @@ function NewProjectForm() {
 
   const data = choices.data;
   const repos = data?.repos ?? [];
-  const other = picked === OTHER || (data !== undefined && repos.length === 0);
+  // A failed or empty read still lets Andy type the repo.
+  const other = picked === OTHER || choices.isError || (data !== undefined && repos.length === 0);
   const repo = (other ? typed : picked).trim();
   const choice = repos.find((r) => r.fullName.toLowerCase() === repo.toLowerCase());
   const typedValid = REPO_PATTERN.test(repo);
