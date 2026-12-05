@@ -22,10 +22,23 @@ import { milestoneDone, milestoneEpics } from "./milestones";
  * Each start is claimed on the project first (`autoPlanState`, a guarded write, so two sweeps
  * never start the same draft), at most once per draft per 24 hours, at most
  * `AUTO_PLAN_LIMITS.perDay` a project per rolling 24 hours and `perSweep` per sweep (ADR-0191:
- * automatic spend needs a cap). A start that's refused (a dial, chat off) gives its claim back.
+ * automatic spend needs a cap). A start refused before any model call (`AutoPlanRefused`: a dial,
+ * chat off) gives its claim back; any other failure keeps it.
  * When the cap holds drafts back, `held` says so and the inbox lists them as manual steps.
  * Drafts wait in Needs-you; nothing is created before Andy approves.
  */
+
+/**
+ * A start refused before any model call (a dial, chat off, paused, a rule): the sweep gives its
+ * claim back so a later sweep may try. Any other failure keeps the claim, so a draft that may
+ * have spent is tried at most once a day and still counts toward the cap.
+ */
+export class AutoPlanRefused extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AutoPlanRefused";
+  }
+}
 
 export interface AutoPlanCandidate {
   target: AutoPlanTarget;
@@ -76,9 +89,9 @@ export interface AutoPlanPorts {
   milestones: { list(projectId: string): Promise<Milestone[]> };
   /** Whether the epic has a breakdown record (waiting, approved or sent back). */
   hasBreakdown(projectId: string, epicId: string): Promise<boolean>;
-  /** Starts drafting the epic's tickets; throws with the reason when it can't. */
+  /** Starts drafting the epic's tickets; throws (`AutoPlanRefused` before any spend) when it can't. */
   startBreakdown(projectId: string, epicId: string): Promise<void>;
-  /** Starts drafting the milestone's epics; throws with the reason when it can't. */
+  /** Starts drafting the milestone's epics; throws (`AutoPlanRefused` before any spend) when it can't. */
   startInterview(projectId: string, milestoneId: string): Promise<void>;
   now(): Date;
 }
@@ -159,7 +172,7 @@ export class AutoPlan {
           result.started.push({ target: c.target, label: c.label });
         } catch (err) {
           result.failed.push({ target: c.target, label: c.label, reason: reasonOf(err) });
-          state = await this.release(projectId, c.target);
+          if (err instanceof AutoPlanRefused) state = await this.release(projectId, c.target);
         }
       }
       await this.recordHold(projectId, result.held);

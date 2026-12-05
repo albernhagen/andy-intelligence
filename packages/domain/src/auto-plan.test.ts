@@ -7,7 +7,13 @@ import {
   type Ticket,
 } from "@andy/contracts";
 import { describe, expect, it, vi } from "vitest";
-import { AutoPlan, autoPlanHold, currentMilestones, type AutoPlanPorts } from "./auto-plan";
+import {
+  AutoPlan,
+  AutoPlanRefused,
+  autoPlanHold,
+  currentMilestones,
+  type AutoPlanPorts,
+} from "./auto-plan";
 
 /** AI-546: approval chains planning: current milestones' epics and breakdowns draft themselves. */
 
@@ -47,7 +53,7 @@ function setup(opts: {
   tickets: Ticket[];
   project?: Partial<Project>;
   breakdowns?: string[];
-  refuse?: (id: string) => string | null;
+  refuse?: (id: string) => Error | null;
 }) {
   let project = {
     id: "ai",
@@ -76,7 +82,7 @@ function setup(opts: {
     hasBreakdown: vi.fn(async (_p: string, id: string) => (opts.breakdowns ?? []).includes(id)),
     startBreakdown: vi.fn(async (_p: string, id: string) => {
       const refused = opts.refuse?.(id);
-      if (refused) throw new Error(refused);
+      if (refused) throw refused;
       started.push(`breakdown:${id}`);
     }),
     startInterview: vi.fn(async (_p: string, id: string) => {
@@ -192,7 +198,9 @@ describe("auto-plan (AI-546)", () => {
       milestones: [milestone("1", 1)],
       tickets: [epic("10", "1"), epic("11", "1")],
       refuse: (id) =>
-        dial && id === "11" ? "project AI is at its agent-tasks-at-once dial" : null,
+        dial && id === "11"
+          ? new AutoPlanRefused("project AI is at its agent-tasks-at-once dial")
+          : null,
     });
     const first = await auto.sweep("ai");
     expect(first.failed).toEqual([
@@ -206,6 +214,19 @@ describe("auto-plan (AI-546)", () => {
     dial = false;
     await auto.sweep("ai");
     expect(started).toEqual(["breakdown:10", "breakdown:11"]);
+  });
+
+  it("GivenAFailureAfterTheStart_WhenSwept_ThenTheClaimStaysSoItIsNotRetriedToday", async () => {
+    // Security review: a draft that may have spent keeps its claim and counts toward the cap.
+    const { auto, ports, project } = setup({
+      milestones: [milestone("1", 1)],
+      tickets: [epic("10", "1")],
+      refuse: () => new Error("the provider failed mid-turn"),
+    });
+    expect((await auto.sweep("ai")).failed).toHaveLength(1);
+    expect(project().autoPlanState?.starts.map((s) => s.target)).toEqual(["breakdown:10"]);
+    expect((await auto.sweep("ai")).failed).toEqual([]);
+    expect(ports.startBreakdown).toHaveBeenCalledTimes(1);
   });
 
   it("GivenMoreThanOneSweepsWorth_WhenSwept_ThenAtMostPerSweepStart", async () => {

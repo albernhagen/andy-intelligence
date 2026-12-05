@@ -19,6 +19,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import {
+  AutoPlanRefused,
   DomainError,
   MILESTONE_INTERVIEW_SYSTEM,
   PROPOSE_BREAKDOWN_TOOL,
@@ -217,10 +218,19 @@ export class MilestoneInterviewService {
    * with the fixed auto-plan note; throws with the reason when it can't run (chat off, a cap).
    */
   async autoDraft(projectId: string, milestoneId: string): Promise<void> {
-    const result = await this.turn(projectId, milestoneId, "system", AUTO_PLAN_NOTE, () => {}, {
-      auto: true,
-    });
-    if (result.kind === "off" || result.kind === "failed") throw new Error(result.reason);
+    let result: MilestoneInterviewTurnResult;
+    try {
+      result = await this.turn(projectId, milestoneId, "system", AUTO_PLAN_NOTE, () => {}, {
+        auto: true,
+      });
+    } catch (err) {
+      // Refused before the call (another interview, a cap on the conversation): nothing spent.
+      if (err instanceof DomainError) throw new AutoPlanRefused(err.message);
+      throw err;
+    }
+    if (result.kind === "off") throw new AutoPlanRefused(result.reason);
+    // Failed after the gateway may have spent: the claim stays, so it's tried once a day at most.
+    if (result.kind === "failed") throw new Error(result.reason);
   }
 
   /**

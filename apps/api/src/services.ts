@@ -31,6 +31,8 @@ import {
   IdeateService,
   ProjectPlanService,
   AutoPlan,
+  AutoPlanRefused,
+  DomainError,
   EpicBreakdownService,
   MilestoneReviewService,
   ProjectTaskResults,
@@ -779,7 +781,13 @@ export function createServices(raw: AppDeps): Services {
           hasBreakdown: async (projectId, epicId) =>
             (await breakdowns.get(projectId, epicId)).breakdown !== null,
           startBreakdown: async (projectId, epicId) => {
-            await runs.requestEpicTask(projectId, epicId, "system", { auto: true });
+            try {
+              await runs.requestEpicTask(projectId, epicId, "system", { auto: true });
+            } catch (err) {
+              // Refused by a rule or dial before the task ran: no spend, so the claim goes back.
+              if (err instanceof DomainError) throw new AutoPlanRefused(err.message);
+              throw err;
+            }
           },
           startInterview: (projectId, milestoneId) =>
             milestoneInterview.autoDraft(projectId, milestoneId),
