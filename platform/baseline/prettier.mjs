@@ -1,5 +1,5 @@
 // Keeps the starter's `prettier --check .` off code the repo already had (AI-424). Onboarding a
-// repo with, say, a Go backend and golden JSON fixtures left `check-lint` red on main. After the
+// repo with, say, a Go backend and golden JSON fixtures left `check` red on main. After the
 // baseline files are written, `fitPrettier` runs Prettier in the clone and, for each failing file
 // that was tracked before the baseline:
 //   - under a subdirectory: ignores the top-level directory (`/backend`), or the exact path when
@@ -114,7 +114,7 @@ export function fitPrettier(dir, { preexisting, written, run }) {
   if (own.length) notes.push(`- Baseline files Prettier rejects (a baseline bug): ${list(own)}.`);
   const lint = run("pnpm", ["lint"], opts);
   if (lint.status !== 0)
-    notes.push("- `pnpm lint` still fails in this repo, so `check-lint` will be red: fix it here.");
+    notes.push("- `pnpm lint` still fails in this repo, so `check` will be red: fix it here.");
   return notes;
 }
 

@@ -8,6 +8,6 @@ Lint, typecheck, tests, build, secret/CodeQL/dependency/Terraform scans, securit
 
 Every PR check should take a few minutes, here and in every managed repo.
 
-- **Slow-check warning:** when a PR or main workflow finishes, any job that ran past 5 minutes is named, with its time, in a neutral `slow check: <workflow>` check on that commit. It never fails a PR. Change the budget with the repo variable `CHECK_TIME_BUDGET_MINUTES` (1 to 120). Workflow `check-time.yml` (baseline-managed).
-- **Managed e2e in 4 shards:** a managed repo's `e2e` runs its Playwright tests in 4 parallel jobs (Playwright `--shard`); the required `e2e` job passes when all do. Set `fullyParallel: true` in the Playwright config to split by test rather than by file.
+- **Slow-check warning:** an hourly sweep names any job of a PR or main workflow that ran past 5 minutes, with its time, in a neutral `slow check: <workflow>` check on that commit (once per commit). It never fails a PR. Change the budget with the repo variable `CHECK_TIME_BUDGET_MINUTES` (1 to 120). Workflow `check-time.yml` (baseline-managed).
+- **One job per check (AI-554):** `check` runs lint, typecheck, test and build side by side in one job; `ui-screenshots` runs the whole Playwright suite in one job (4 workers, against a prebuilt app: about 1.5 min of tests); a managed repo's `e2e` is one job too. Parallel inside the job, not shard jobs, so a PR lists about 20 checks, not 34. To speed up a managed `e2e`, set `workers: 4` and `fullyParallel: true` in its Playwright config.
 - **Unit tests:** new projects' `vitest.config.ts` shares one module graph per worker ([test-coverage.md](test-coverage.md#speed-ai-511)).

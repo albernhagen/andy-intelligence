@@ -782,8 +782,15 @@ export interface CodeHost {
   getPullRequestDetails(fullName: string, number: number): Promise<PullRequestDetails | null>;
   /** Empty and complete when the repo isn't known. */
   listChangedFiles(fullName: string, number: number): Promise<Listing<ChangedFile>>;
-  /** The latest result per check on a commit. */
-  listHeadChecks(fullName: string, sha: string): Promise<Listing<HeadCheck>>;
+  /**
+   * The latest result per check on a commit. With `names`, only checks of those names are read
+   * (AI-530): a busy commit carries hundreds of runs, but a verdict needs only its required ones.
+   */
+  listHeadChecks(
+    fullName: string,
+    sha: string,
+    names?: readonly string[],
+  ): Promise<Listing<HeadCheck>>;
   /**
    * The end of a completed check run's log, at most `maxChars` characters (AI-443): the job's log
    * when the host keeps one, else the check's own summary; null when there is neither. Untrusted

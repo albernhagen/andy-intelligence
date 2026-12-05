@@ -4,6 +4,11 @@
   "managed": [
     { "path": ".github/workflows/ci.yml", "from": ".github/workflows/ci.yml", "pin": true },
     {
+      "path": ".github/workflows/context-budget-trim.yml",
+      "from": ".github/workflows/context-budget-trim.yml",
+      "pin": true
+    },
+    {
       "path": ".github/workflows/secret-scan.yml",
       "from": ".github/workflows/secret-scan.yml",
       "pin": true

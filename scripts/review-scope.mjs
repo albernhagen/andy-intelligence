@@ -170,7 +170,6 @@ export const AFFECTS_WEB_FILES = new Set([
   "scripts/gen-exports.mjs",
   "scripts/review-scope.mjs",
   "scripts/playwright-image.mjs",
-  "scripts/e2e-shard.mjs",
   "scripts/screenshot-diff.mjs",
   "scripts/screenshot-table.mjs",
   ".github/workflows/ui-screenshots.yml",
