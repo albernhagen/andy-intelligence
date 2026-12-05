@@ -10,6 +10,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { ProjectMark } from "@/components/ProjectMark";
 import { ListSkeleton } from "@/components/PageSkeleton";
 import { MilestoneNextStep } from "@/components/MilestoneNextStep";
+import { WorkflowStrip } from "@/components/WorkflowStrip";
 import {
   DraftsWaitingStep,
   EpicList,
@@ -23,6 +24,7 @@ import {
   type RowReorder,
 } from "@/components/roadmap/SortableRows";
 import { QueryError } from "@/components/Status";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Segmented } from "@/components/ui/segmented";
@@ -226,6 +228,8 @@ function MilestoneList({
   projectId: string;
 }) {
   const reorder = useReorderMilestones(projectId);
+  // AI-536: the milestone being worked now: the first approved one that isn't done, in order.
+  const nowId = milestones.find((m) => m.status === "approved" && !m.done)?.id ?? null;
   return (
     <div className="space-y-2">
       <SortableRows
@@ -243,6 +247,7 @@ function MilestoneList({
             epics={m.epicKeys.flatMap((k) => byKey.get(k) ?? [])}
             projectId={projectId}
             reorder={rowReorder}
+            current={m.id === nowId}
           />
         )}
         preview={(m) => (
@@ -269,11 +274,14 @@ function MilestoneRow({
   epics,
   projectId,
   reorder,
+  current = false,
 }: {
   milestone: Milestone;
   epics: Epic[];
   projectId: string;
   reorder: RowReorder;
+  /** The milestone being worked now (AI-536): marked "Now". */
+  current?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const Chevron = open ? ChevronDown : ChevronRight;
@@ -285,6 +293,7 @@ function MilestoneRow({
       data-milestone={m.id}
       data-status={m.done ? "done" : m.status}
       data-dragging={sortable.isDragging || undefined}
+      data-current={current || undefined}
       // While dragged, the row stays as a sunken placeholder of its size, its content hidden but
       // still read out; the copy under the pointer is the list's DragPreview.
       className={cn(
@@ -302,6 +311,7 @@ function MilestoneRow({
         >
           <Chevron className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           <MilestoneSummary milestone={m} />
+          {current && <Badge variant="attention">Now</Badge>}
         </button>
         {/* AI-405: the milestone's own page, beside the row's expand toggle. */}
         <MilestonePageLink projectId={projectId} milestone={m} className="mt-0.5 sm:mt-2" />
@@ -311,9 +321,26 @@ function MilestoneRow({
           </div>
         )}
       </div>
-      {/* AI-453: the step that leads into the milestone's interview, seen without opening the row. */}
-      <MilestoneNextStep projectId={projectId} milestone={m} className="px-3 pb-2 pl-10" />
-      <DraftsWaitingStep projectId={projectId} epics={epics} className="px-3 pb-2 pl-10" />
+      {m.workflow ? (
+        <>
+          {/* AI-536: where it is, who acts next and what runs now, seen without opening the row. */}
+          {m.status !== "parked" && !m.done && (
+            <div className="px-3 pb-2 pl-10">
+              <WorkflowStrip workflow={m.workflow} compact />
+            </div>
+          )}
+          {/* Optional, not the lead: refining a milestone that already has epics (AI-517). */}
+          {m.nextStep?.kind === "refine_interview" && (
+            <MilestoneNextStep projectId={projectId} milestone={m} className="px-3 pb-2 pl-10" />
+          )}
+        </>
+      ) : (
+        <>
+          {/* AI-453: the step that leads into the milestone's interview, seen without opening the row. */}
+          <MilestoneNextStep projectId={projectId} milestone={m} className="px-3 pb-2 pl-10" />
+          <DraftsWaitingStep projectId={projectId} epics={epics} className="px-3 pb-2 pl-10" />
+        </>
+      )}
       {open && (
         <div className="space-y-2 border-t border-border bg-background/40 px-3 pt-2 pb-3 pl-10">
           {m.done && <p className="text-sm text-muted-foreground">{m.outcome}</p>}

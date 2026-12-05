@@ -97,6 +97,7 @@ const ROADMAP: ProjectRoadmap = {
       case: null,
       spec: null,
       nextStep: null,
+      workflow: null,
       cost: NO_ROADMAP_COST,
       estimate: NO_ESTIMATE,
       effort: effort(9, 3, 5, 1),
@@ -115,6 +116,30 @@ const ROADMAP: ProjectRoadmap = {
       spec: null,
       // AI-453: its interview has a proposal waiting, so the row leads back into it.
       nextStep: { kind: "continue_interview", proposal: true, accepting: false },
+      // AI-536: one epic drafts while another's draft waits on Andy's answers.
+      workflow: {
+        steps: [
+          { key: "approve", label: "Approve", state: "done" },
+          { key: "plan", label: "Plan epics", state: "done" },
+          { key: "breakdown", label: "Draft tickets", state: "current" },
+          { key: "build", label: "Build", state: "todo" },
+          { key: "done", label: "Done", state: "todo" },
+        ],
+        current: "breakdown",
+        actor: "andy",
+        headline: "AI-285's draft waits on 2 required and 1 optional questions.",
+        action: {
+          label: "Answer 2 required questions on AI-285",
+          href: "/p/ai/t/AI-285#breakdown",
+        },
+        next: "Claude is drafting tickets for AI-84. When it finishes, its questions and draft show on the epic.",
+        running: {
+          label: "Claude is drafting tickets for AI-84",
+          since: null,
+          href: "/p/ai/runs/run-draft-1",
+        },
+        questions: { required: 2, optional: 1 },
+      },
       cost: M4_COST,
       estimate: M4_ESTIMATE,
       effort: effort(32, 10, 18, 2, 2),
@@ -132,6 +157,7 @@ const ROADMAP: ProjectRoadmap = {
       case: null,
       spec: null,
       nextStep: null,
+      workflow: null,
       cost: NO_ROADMAP_COST,
       estimate: NO_ESTIMATE,
       effort: effort(20, 4, 12, 4),
@@ -148,6 +174,7 @@ const ROADMAP: ProjectRoadmap = {
       epicKeys: ["AI-290"],
       spec: null,
       nextStep: null,
+      workflow: null,
       case: {
         serves: "People Andy brings onto a project",
         expectedReturn: "A second person reviews PRs; Andy's review queue halves.",
@@ -205,6 +232,24 @@ test("roadmap: milestones with one expanded, parked dimmed, no milestone last", 
 }) => {
   await open(page);
   await expect(page).toHaveScreenshot("roadmap.png", { fullPage: true });
+});
+
+/** AI-536: the milestone being worked shows what runs, the open questions and Andy's one move. */
+test("roadmap: the current milestone's workflow strip", async ({ page }) => {
+  await open(page);
+  const row = page.locator('[data-milestone="m4"]');
+  await expect(row).toHaveAttribute("data-current", "true");
+  const strip = row.getByRole("region", { name: "Workflow" });
+  await expect(strip.getByRole("status")).toContainText("Claude is drafting tickets for AI-84");
+  await expect(strip.getByRole("link", { name: "Watch it" })).toHaveAttribute(
+    "href",
+    "/p/ai/runs/run-draft-1",
+  );
+  await expect(strip.getByText("2 required")).toBeVisible();
+  await expect(strip.getByText("1 optional")).toBeVisible();
+  await expect(
+    strip.getByRole("link", { name: "Answer 2 required questions on AI-285" }),
+  ).toHaveAttribute("href", "/p/ai/t/AI-285#breakdown");
 });
 
 test("roadmap: a not-reviewed milestone's case and effort beside its status", async ({ page }) => {

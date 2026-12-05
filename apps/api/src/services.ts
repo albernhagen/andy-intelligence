@@ -766,7 +766,15 @@ export function createServices(raw: AppDeps): Services {
   );
   const breakdowns: EpicBreakdownService | null =
     deps.epicBreakdowns && milestoneService
-      ? new EpicBreakdownService(deps.tracker, deps.epicBreakdowns, service, milestoneService, now)
+      ? new EpicBreakdownService(
+          deps.tracker,
+          deps.epicBreakdowns,
+          service,
+          milestoneService,
+          now,
+          // AI-536: a draft that waits for Andy is emailed (Needs-you), with its reason and action.
+          email ? (epic, waiting) => email.breakdownNeedsYou(epic, waiting) : undefined,
+        )
       : null;
   // AI-483: milestone-end reviews; their tasks start through `runs` (automatically, via the epic
   // stage hook above, or by Andy).
@@ -854,6 +862,8 @@ export function createServices(raw: AppDeps): Services {
     async (id) =>
       chat ? chat.status(id, "milestone-chat") : { on: false, reason: OFF_NO_GATEWAY },
     estimates,
+    // AI-536: runs in flight, waiting breakdowns and open questions for the workflow strips.
+    { runs: deps.runs, breakdowns: deps.epicBreakdowns ?? null, tracker: deps.tracker },
   );
   // AI-498: open high and critical dependency alerts, read from the connected host and cached.
   const alertsReader = new DependencyAlertsReader(

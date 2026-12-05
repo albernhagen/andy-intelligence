@@ -1,0 +1,487 @@
+import { describe, expect, it } from "vitest";
+import type { EpicBreakdown, Ticket } from "@andy/contracts";
+import {
+  breakdownQuestionCounts,
+  epicWorkflow,
+  questionWords,
+  runningOf,
+  type EpicWorkflowInput,
+} from "./workflow";
+import {
+  interviewDraftFact,
+  milestoneWorkflow,
+  type MilestoneEpicFact,
+  type MilestoneWorkflowInput,
+} from "./workflow-milestone";
+import {
+  latestPullRequestLink,
+  subjectWorkflow,
+  ticketWorkflow,
+  type TicketWorkflowInput,
+} from "./workflow-ticket";
+
+const NOW = new Date("2026-12-05T06:00:00.000Z");
+const SINCE = "2026-12-05T05:58:00.000Z";
+const SETTINGS = { autoRefine: true, autoBuild: true, mergeMode: "all-clean" as const };
+const COUNTS = { needsYou: 0, inReview: 0, inProgress: 0, notStarted: 0, blocked: 0 };
+
+const proposal = (tickets: number, questions: { required: boolean }[] = []) =>
+  ({
+    summary: "s",
+    tickets: Array.from({ length: tickets }, () => ({})),
+    questions,
+  }) as unknown as EpicBreakdown["proposal"];
+
+function milestone(over: Partial<MilestoneWorkflowInput> = {}): MilestoneWorkflowInput {
+  return {
+    projectId: "medi",
+    milestone: { id: "m1", name: "M1", status: "approved", done: false },
+    epics: [],
+    counts: COUNTS,
+    progress: { done: 0, total: 0 },
+    interview: null,
+    chat: { on: true },
+    settings: SETTINGS,
+    ...over,
+  };
+}
+
+const epicFact = (key: string, over: Partial<MilestoneEpicFact> = {}): MilestoneEpicFact => ({
+  key,
+  tickets: 0,
+  breakdown: null,
+  questions: null,
+  drafting: null,
+  ...over,
+});
+
+describe("milestoneWorkflow", () => {
+  it("GivenNotReviewed_WhenDerived_ThenAndyApprovesOnTheMilestonePage", () => {
+    const w = milestoneWorkflow(
+      milestone({ milestone: { id: "m1", name: "M1", status: "not_reviewed", done: false } }),
+      NOW,
+    );
+    expect(w).toMatchObject({ current: "approve", actor: "andy" });
+    expect(w.action?.href).toBe("/p/medi/m/m1");
+    expect(w.steps[0]).toMatchObject({ key: "approve", state: "current" });
+  });
+
+  it("GivenNoEpicsAndChatOn_WhenDerived_ThenTheInterviewIsTheMove", () => {
+    const w = milestoneWorkflow(milestone(), NOW);
+    expect(w).toMatchObject({ current: "plan", actor: "andy" });
+    expect(w.action).toEqual({
+      label: "Interview with Claude",
+      href: "/p/medi/m/m1#milestone-interview",
+    });
+    expect(w.steps.map((s) => s.state)).toEqual(["done", "current", "todo", "todo", "todo"]);
+  });
+
+  it("GivenAnInterviewTurnRunning_WhenDerived_ThenNothingForAndyAndItShowsSince", () => {
+    const w = milestoneWorkflow(
+      milestone({
+        interview: {
+          kind: "mine",
+          draft: null,
+          turn: { runId: "r1", since: SINCE },
+          accepting: false,
+        },
+      }),
+      NOW,
+    );
+    expect(w.actor).toBe("system");
+    expect(w.action).toBeNull();
+    expect(w.running).toMatchObject({
+      label: "Claude is drafting epics and stories",
+      since: SINCE,
+    });
+    expect(w.next).toMatch(/^Nothing for you yet/);
+  });
+
+  it("GivenADraftWithRequiredQuestions_WhenDerived_ThenAndyAnswersThemWithCounts", () => {
+    const w = milestoneWorkflow(
+      milestone({
+        interview: {
+          kind: "mine",
+          draft: { epics: 2, stories: 7, questions: { required: 2, optional: 1 } },
+          turn: null,
+          accepting: false,
+        },
+      }),
+      NOW,
+    );
+    expect(w).toMatchObject({ actor: "andy", questions: { required: 2, optional: 1 } });
+    expect(w.action?.label).toBe("Answer 2 required questions");
+    expect(w.headline).toContain("2 required and 1 optional questions");
+  });
+
+  it("GivenADraftWithOnlyOptionalQuestionsLeft_WhenDerived_ThenAndyAccepts", () => {
+    const w = milestoneWorkflow(
+      milestone({
+        interview: {
+          kind: "mine",
+          draft: { epics: 2, stories: 7, questions: { required: 0, optional: 1 } },
+          turn: null,
+          accepting: false,
+        },
+      }),
+      NOW,
+    );
+    expect(w.action?.label).toBe("Accept the proposal");
+    expect(w.headline).toContain("1 optional question left");
+  });
+
+  it("GivenEpicsAndOneDrafting_WhenAnotherWaitsOnAnswers_ThenAndyAnswersAndTheRunShows", () => {
+    const w = milestoneWorkflow(
+      milestone({
+        epics: [
+          epicFact("MEDI-3", { drafting: { runId: "r2", since: SINCE } }),
+          epicFact("MEDI-4", {
+            breakdown: { status: "proposed", proposal: proposal(5) },
+            questions: { required: 1, optional: 2 },
+          }),
+        ],
+      }),
+      NOW,
+    );
+    expect(w).toMatchObject({ current: "breakdown", actor: "andy" });
+    expect(w.action).toEqual({
+      label: "Answer 1 required question on MEDI-4",
+      href: "/p/medi/t/MEDI-4#breakdown",
+    });
+    expect(w.running).toMatchObject({
+      label: "Claude is drafting tickets for MEDI-3",
+      href: "/p/medi/runs/r2",
+    });
+    expect(w.questions).toEqual({ required: 1, optional: 2 });
+  });
+
+  it("GivenOnlyDraftsRunning_WhenDerived_ThenNothingForAndyUntilTheyFinish", () => {
+    const w = milestoneWorkflow(
+      milestone({
+        epics: [
+          epicFact("MEDI-3", { drafting: { runId: "r2", since: SINCE } }),
+          epicFact("MEDI-4", { drafting: { runId: "r3", since: "2026-12-05T05:59:00.000Z" } }),
+        ],
+      }),
+      NOW,
+    );
+    expect(w.actor).toBe("system");
+    expect(w.running).toMatchObject({
+      label: "Claude is drafting tickets for 2 epics",
+      since: SINCE,
+    });
+    expect(w.running?.href).toBeNull();
+  });
+
+  it("GivenADraftReady_WhenNoQuestionsAreRequired_ThenAndyApprovesIt", () => {
+    const w = milestoneWorkflow(
+      milestone({
+        epics: [
+          epicFact("MEDI-4", {
+            breakdown: { status: "proposed", proposal: proposal(5) },
+            questions: { required: 0, optional: 0 },
+          }),
+        ],
+      }),
+      NOW,
+    );
+    expect(w.action?.label).toBe("Approve MEDI-4's 5 tickets");
+    expect(w.questions).toBeNull();
+  });
+
+  it("GivenAnEpicWithNoTickets_WhenNothingDrafts_ThenAndyStartsTheDraft", () => {
+    const w = milestoneWorkflow(milestone({ epics: [epicFact("MEDI-5")] }), NOW);
+    expect(w.action?.label).toBe("Draft tickets for MEDI-5");
+  });
+
+  it("GivenEveryEpicHasTicketsAndAutoBuildOn_WhenSomeRun_ThenTheSystemBuilds", () => {
+    const w = milestoneWorkflow(
+      milestone({
+        epics: [epicFact("MEDI-5", { tickets: 4 })],
+        counts: { ...COUNTS, inProgress: 1, notStarted: 3 },
+        progress: { done: 0, total: 4 },
+      }),
+      NOW,
+    );
+    expect(w).toMatchObject({ current: "build", actor: "system" });
+    expect(w.next).toContain("auto-build");
+  });
+
+  it("GivenTicketsNeedAndy_WhenBuilding_ThenAndyLeads", () => {
+    const w = milestoneWorkflow(
+      milestone({
+        epics: [epicFact("MEDI-5", { tickets: 4 })],
+        counts: { ...COUNTS, needsYou: 2 },
+        progress: { done: 1, total: 4 },
+      }),
+      NOW,
+    );
+    expect(w).toMatchObject({ actor: "andy" });
+    expect(w.headline).toBe("2 tickets wait on you; 1 of 4 done.");
+  });
+
+  it("GivenDone_WhenDerived_ThenEveryStepIsDone", () => {
+    const w = milestoneWorkflow(
+      milestone({ milestone: { id: "m1", name: "M1", status: "approved", done: true } }),
+      NOW,
+    );
+    expect(w.actor).toBe("nobody");
+    expect(w.steps.every((s) => s.state === "done")).toBe(true);
+  });
+
+  it("GivenAnotherMilestonesInterview_WhenNoEpics_ThenItLinksThatInterview", () => {
+    const w = milestoneWorkflow(
+      milestone({ interview: { kind: "other", milestoneId: "m2", name: "M2" } }),
+      NOW,
+    );
+    expect(w.action?.href).toBe("/p/medi/m/m2#milestone-interview");
+  });
+});
+
+function epic(over: Partial<EpicWorkflowInput> = {}): EpicWorkflowInput {
+  return {
+    projectId: "medi",
+    key: "MEDI-4",
+    stage: "backlog",
+    topLevel: true,
+    blocker: null,
+    tickets: { total: 0, done: 0, needsYou: 0, active: 0 },
+    breakdown: null,
+    questions: null,
+    drafting: null,
+    settings: SETTINGS,
+    ...over,
+  };
+}
+
+describe("epicWorkflow", () => {
+  it("GivenDrafting_WhenNoDraftWaits_ThenNothingForAndyAndItSaysWhatComes", () => {
+    const w = epicWorkflow(epic({ drafting: { runId: "r1", since: SINCE } }), NOW);
+    expect(w).toMatchObject({ current: "draft", actor: "system" });
+    expect(w.running?.href).toBe("/p/medi/runs/r1");
+    expect(w.next).toContain("Needs-you");
+  });
+
+  it("GivenARedraftRunning_WhenADraftWaits_ThenItSaysRedraftingNotYourMove", () => {
+    const w = epicWorkflow(
+      epic({
+        drafting: { runId: "r1", since: SINCE },
+        breakdown: { status: "proposed", proposal: proposal(3), toUpNext: false, ticketIds: [] },
+        questions: { required: 0, optional: 1 },
+      }),
+      NOW,
+    );
+    expect(w.actor).toBe("system");
+    expect(w.headline).toContain("redrafting");
+  });
+
+  it("GivenRequiredQuestions_WhenDerived_ThenAndyAnswersOnTheBreakdown", () => {
+    const w = epicWorkflow(
+      epic({
+        breakdown: { status: "proposed", proposal: proposal(3), toUpNext: false, ticketIds: [] },
+        questions: { required: 2, optional: 0 },
+      }),
+      NOW,
+    );
+    expect(w).toMatchObject({ current: "answer", actor: "andy" });
+    expect(w.action?.href).toBe("/p/medi/t/MEDI-4#breakdown");
+  });
+
+  it("GivenNoRequiredQuestions_WhenDerived_ThenAndyApproves", () => {
+    const w = epicWorkflow(
+      epic({
+        breakdown: { status: "proposed", proposal: proposal(3), toUpNext: false, ticketIds: [] },
+        questions: { required: 0, optional: 0 },
+      }),
+      NOW,
+    );
+    expect(w).toMatchObject({ current: "approve", actor: "andy" });
+    expect(w.action?.label).toBe("Approve 3 drafted tickets");
+  });
+
+  it("GivenABlocker_WhenNoTickets_ThenItSaysWhyAndHasNoButton", () => {
+    const w = epicWorkflow(
+      epic({ blocker: "M1 is parked: approve it on the roadmap first." }),
+      NOW,
+    );
+    expect(w).toMatchObject({ actor: "andy", action: null });
+    expect(w.headline).toContain("parked");
+  });
+
+  it("GivenAllTicketsDoneAndWaitingForCheck_WhenDerived_ThenAndyChecksIt", () => {
+    const w = epicWorkflow(
+      epic({ stage: "ready_for_review", tickets: { total: 3, done: 3, needsYou: 0, active: 0 } }),
+      NOW,
+    );
+    expect(w.action?.label).toBe("Check it and move it to Done");
+  });
+});
+
+function ticket(over: Partial<TicketWorkflowInput> = {}): TicketWorkflowInput {
+  return {
+    projectId: "medi",
+    key: "MEDI-10",
+    stage: "backlog",
+    archived: false,
+    upNext: false,
+    needsAttention: false,
+    advice: null,
+    openQuestions: 0,
+    run: null,
+    pr: null,
+    blockedBy: [],
+    deploys: false,
+    settings: SETTINGS,
+    ...over,
+  };
+}
+
+describe("ticketWorkflow", () => {
+  it("GivenIdeas_WhenDerived_ThenAndyMovesItToUpNext", () => {
+    const w = ticketWorkflow(ticket(), NOW);
+    expect(w).toMatchObject({ current: "refine", actor: "andy" });
+    expect(w.steps.map((s) => s.key)).not.toContain("verify");
+  });
+
+  it("GivenOpenQuestions_WhenDerived_ThenAndyAnswersThem", () => {
+    const w = ticketWorkflow(ticket({ openQuestions: 2 }), NOW);
+    expect(w.action?.href).toBe("/p/medi/t/MEDI-10#questions");
+  });
+
+  it("GivenARunInFlight_WhenDerived_ThenTheSystemActs", () => {
+    const w = ticketWorkflow(
+      ticket({ stage: "in_progress", run: { runId: "r9", since: SINCE, step: "build" } }),
+      NOW,
+    );
+    expect(w).toMatchObject({ actor: "system", running: { href: "/p/medi/runs/r9" } });
+  });
+
+  it("GivenAnOpenPrAndManualMerge_WhenInReview_ThenAndyReviewsIt", () => {
+    const w = ticketWorkflow(
+      ticket({
+        stage: "ready_for_review",
+        pr: { number: 7, url: "https://github.com/a/b/pull/7", state: "open" },
+        settings: { ...SETTINGS, mergeMode: "manual" },
+      }),
+      NOW,
+    );
+    expect(w.action).toEqual({ label: "Review PR #7", href: "https://github.com/a/b/pull/7" });
+  });
+
+  it("GivenAProjectThatDeploys_WhenDerived_ThenVerifyIsAStep", () => {
+    const w = ticketWorkflow(ticket({ stage: "verifying", deploys: true }), NOW);
+    expect(w.current).toBe("verify");
+  });
+});
+
+describe("helpers", () => {
+  it("GivenMixedCounts_WhenWorded_ThenRequiredLeads", () => {
+    expect(questionWords({ required: 1, optional: 0 })).toBe("1 required question");
+    expect(questionWords({ required: 0, optional: 2 })).toBe("2 optional questions");
+    expect(questionWords({ required: 2, optional: 1 })).toBe("2 required and 1 optional questions");
+  });
+
+  it("GivenABreakdown_WhenCounted_ThenOnlyOpenQuestionsCountByTheirPlace", () => {
+    const b = {
+      questionIds: ["q1", "q2", "q3"],
+      proposal: proposal(1, [{ required: true }, { required: false }, { required: true }]),
+    };
+    expect(breakdownQuestionCounts(b, new Set(["q1", "q2"]))).toEqual({ required: 1, optional: 1 });
+  });
+
+  it("GivenRuns_WhenOneDraftsInFlight_ThenTheOldestInFlightIsReturned", () => {
+    const run = (id: string, step: string, status: "running" | "succeeded", startedAt: string) =>
+      ({ id, step, status, deadline: null, startedAt, createdAt: startedAt }) as const;
+    expect(
+      runningOf(
+        [
+          run("a", "plan-epic", "succeeded", "2026-12-05T05:00:00.000Z"),
+          run("b", "epic-chat", "running", SINCE),
+          run("c", "build", "running", "2026-12-05T05:50:00.000Z"),
+        ] as never,
+        ["plan-epic", "epic-chat"],
+        NOW,
+      ),
+    ).toEqual({ runId: "b", since: SINCE });
+  });
+
+  it("GivenAnInterviewDraft_WhenFactsRead_ThenAnsweredQuestionsDontCount", () => {
+    const fact = interviewDraftFact({
+      proposal: {
+        summary: "s",
+        spec: "s",
+        epics: [{ stories: [{}, {}] }] as never,
+        questions: [
+          { question: "A?", required: true } as never,
+          { question: "B?", required: false } as never,
+          "C?",
+        ],
+      },
+      answers: [{ question: "A?", answer: "x", answeredAt: SINCE, answeredVia: "ui" }],
+    });
+    expect(fact).toMatchObject({ epics: 1, stories: 2, questions: { required: 0 } });
+  });
+
+  it("GivenPrEvents_WhenRead_ThenTheLatestWithItsUrl", () => {
+    expect(
+      latestPullRequestLink([
+        { kind: "pr_linked", data: { number: 1, url: "https://x/1", state: "closed" } },
+        { kind: "comment", data: null },
+        { kind: "pr_linked", data: { number: 2, url: "https://x/2", state: "open" } },
+      ] as never),
+    ).toEqual({ number: 2, url: "https://x/2", state: "open" });
+    expect(latestPullRequestLink([])).toBeNull();
+  });
+
+  it("GivenAnEpicTicket_WhenSubjectWorkflowRuns_ThenItCountsOnlyTicketsUnderIt", () => {
+    const base = {
+      projectId: "medi",
+      archived: false,
+      needsAttention: false,
+      needsYouReason: null,
+      blockedBy: [],
+      upNextRank: null,
+    };
+    const e = {
+      ...base,
+      id: "e1",
+      key: "MEDI-4",
+      type: "epic",
+      parentId: null,
+      stage: "in_progress",
+      milestoneId: "m1",
+    } as unknown as Ticket;
+    const kids = [
+      { ...base, id: "t1", key: "MEDI-5", type: "feature", parentId: "e1", stage: "done" },
+      { ...base, id: "t2", key: "MEDI-6", type: "feature", parentId: "e1", stage: "in_progress" },
+      { ...base, id: "t3", key: "MEDI-7", type: "feature", parentId: "other", stage: "backlog" },
+    ] as unknown as Ticket[];
+    const w = subjectWorkflow(
+      {
+        ticket: e,
+        project: {
+          id: "medi",
+          autoRefine: true,
+          autoBuild: true,
+          mergeMode: null,
+          deployKind: "none",
+        },
+        tickets: [e, ...kids],
+        runs: [],
+        questions: [],
+        breakdown: {
+          status: "approved",
+          proposal: proposal(2),
+          toUpNext: true,
+          ticketIds: ["t1", "t2"],
+          questionIds: [],
+        },
+        milestones: [{ id: "m1", name: "M1", status: "approved" }],
+        pr: null,
+      },
+      NOW,
+    );
+    expect(w).toMatchObject({ current: "build", actor: "system" });
+    expect(w.headline).toBe("1 ticket in progress or review; 1 of 2 done.");
+  });
+});

@@ -3,6 +3,8 @@ import {
   MILESTONES_PER_PROJECT_MAX,
   InMemoryWorkTracker,
   type BoardTicket,
+  type EpicBreakdown,
+  type Run,
   type Milestone,
 } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
@@ -551,6 +553,98 @@ describe("a milestone's next step (AI-453)", () => {
     expect(asked).toEqual(["ai", "ai"]);
     fail = true;
     expect((await reader.project("ai")).milestones[0]!.nextStep).toBeNull();
+  });
+});
+
+describe("roadmap workflow strips (AI-536)", () => {
+  const ms = (id: string, status: Milestone["status"] = "approved"): Milestone => ({
+    id,
+    projectId: "ai",
+    name: id.toUpperCase(),
+    outcome: `${id} works`,
+    order: Number(id.slice(1)),
+    status,
+    createdAt: "2026-12-01T00:00:00.000Z",
+    updatedAt: "2026-12-01T00:00:00.000Z",
+  });
+  const NOW = new Date("2026-12-05T06:00:00.000Z");
+  const draftRun = {
+    id: "r1",
+    ticketId: "ai-t1",
+    step: "plan-epic",
+    status: "running",
+    deadline: null,
+    startedAt: "2026-12-05T05:58:00.000Z",
+    createdAt: "2026-12-05T05:58:00.000Z",
+  } as unknown as Run;
+  const waiting = {
+    epicId: "ai-t2",
+    status: "proposed",
+    proposal: {
+      summary: "s",
+      tickets: [{}, {}, {}],
+      questions: [{ required: true }, { required: false }],
+    },
+    questionIds: ["q1", "q2"],
+  } as unknown as EpicBreakdown;
+
+  it("GivenFacts_WhenBuilt_ThenEachMilestoneHasAStripWithRunsAndQuestions", () => {
+    const tickets = [epic(1, { milestoneId: "m1" }), epic(2, { milestoneId: "m1" })];
+    const roadmap = buildRoadmap(
+      PROJECT,
+      tickets,
+      [ms("m1"), ms("m2", "not_reviewed")],
+      { on: true },
+      undefined,
+      { active: [draftRun], breakdowns: [waiting], openQuestionIds: new Set(["q1", "q2"]) },
+      NOW,
+    );
+    const [m1, m2] = roadmap.milestones;
+    expect(m1!.workflow).toMatchObject({
+      current: "breakdown",
+      actor: "andy",
+      action: { label: "Answer 1 required question on AI-2", href: "/p/ai/t/AI-2#breakdown" },
+      running: { label: "Claude is drafting tickets for AI-1", href: "/p/ai/runs/r1" },
+      questions: { required: 1, optional: 1 },
+    });
+    expect(m2!.workflow).toMatchObject({ current: "approve", actor: "andy" });
+  });
+
+  it("GivenNoFacts_WhenBuilt_ThenNoStrip", () => {
+    expect(buildRoadmap(PROJECT, [], [ms("m1")]).milestones[0]!.workflow).toBeNull();
+  });
+
+  it("GivenTheReader_WhenOnlyUnapprovedMilestones_ThenFactsArentRead_AndAFailedReadCostsOnlyTheStrip", async () => {
+    const tracker = new InMemoryWorkTracker();
+    await tracker.createProject({ name: "AI", key: "AI" });
+    let list = [ms("m1", "not_reviewed")];
+    let reads = 0;
+    let fail = false;
+    const reader = new RoadmapReader(
+      tracker,
+      { tickets: async () => [] },
+      { list: async () => list },
+      null,
+      null,
+      {
+        runs: {
+          listActive: async () => {
+            reads += 1;
+            if (fail) throw new Error("down");
+            return [];
+          },
+        },
+        breakdowns: null,
+        tracker: { listQuestions: async () => [] },
+      },
+    );
+    expect((await reader.project("ai")).milestones[0]!.workflow?.current).toBe("approve");
+    expect(reads).toBe(0);
+    list = [ms("m1")];
+    expect((await reader.project("ai")).milestones[0]!.workflow?.current).toBe("plan");
+    expect(reads).toBe(1);
+    fail = true;
+    expect((await reader.project("ai")).milestones[0]!.workflow).toBeNull();
   });
 });
 

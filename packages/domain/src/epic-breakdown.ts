@@ -63,6 +63,14 @@ export class EpicBreakdownService {
     private readonly tickets: Pick<TicketService, "create" | "setUpNext">,
     private readonly milestones: Pick<MilestoneService, "list">,
     private readonly now: () => Date,
+    /**
+     * AI-536: a new draft waits for Andy (its questions or his approval); the app emails it.
+     * Never throws into the write: the hook catches its own failures.
+     */
+    private readonly onWaiting?: (
+      epic: Ticket,
+      waiting: { tickets: number; required: number; optional: number },
+    ) => Promise<void>,
   ) {}
 
   /** The epic and its breakdown (null when none was ever proposed). */
@@ -229,6 +237,15 @@ export class EpicBreakdownService {
       },
       current,
     );
+    if (this.onWaiting) {
+      // Before the flag, so the email names the draft and the approval, not only its first
+      // question (one item per epic). The new draft's own questions are the open ones.
+      await this.onWaiting(epic, {
+        tickets: proposal.tickets.length,
+        required: proposal.questions.filter((q) => q.required).length,
+        optional: proposal.questions.filter((q) => !q.required).length,
+      });
+    }
     await this.refreshFlag(epic);
     log("epic breakdown proposed", {
       projectId: epic.projectId,
