@@ -144,7 +144,7 @@ const rulesetActive = (status: number, data: unknown) =>
   );
 
 /**
- * The App's open baseline PR, newest first: an update PR (`baseline/update-<sha7>`, ADR-0202:
+ * The App's open baseline PR, a registration PR before an update PR: an update PR (`baseline/update-<sha7>`, ADR-0202:
  * nothing to run) or a registration PR (`baseline/<sha7>`) with the sha its branch's
  * `.andy/baseline.json` records, checked by the domain before any command shows it. Up to six
  * reads: the open PR list (at most `OPEN_PR_PAGES` pages) and, for a registration PR, the record.
@@ -156,7 +156,9 @@ async function readBaselinePr(
   try {
     const open = await host.listOpenPullRequests(repo, "baseline/");
     if (open === null) return { kind: "unknown", error: "the GitHub App can't see the repo" };
-    const pr = open.find((p) => REGISTRATION_BRANCH.test(p.branch) || updatePrFact(p));
+    // A registration PR wins: it needs the finish command, an update PR doesn't.
+    const pr =
+      open.find((p) => REGISTRATION_BRANCH.test(p.branch)) ?? open.find((p) => updatePrFact(p));
     if (!pr) return { kind: "read", value: null };
     const update = updatePrFact(pr);
     if (update) return { kind: "read", value: update };

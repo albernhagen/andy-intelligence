@@ -425,7 +425,7 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
     baseline_pr: updatePr
       ? {
           key: "baseline_pr",
-          instruction: `The baseline moved on since this repo was onboarded. The App's update PR #${updatePr.number} adds every missing file, workflows included: review and merge it. Nothing to run.`,
+          instruction: `The baseline moved on since this repo was onboarded. The App's update PR #${updatePr.number} adds the missing files, workflows included: review and merge it. Nothing to run; this step reads done once every file is on main.`,
           commands: [],
           link: link(`Open update PR #${updatePr.number}`, updatePr.url),
           how: "live",

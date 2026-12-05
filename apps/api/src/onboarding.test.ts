@@ -188,6 +188,26 @@ describe("onboarding API (AI-381)", () => {
     expect(step.link?.label).toMatch(/^Open update PR #\d+$/);
   });
 
+  it("GivenARegistrationAndAnUpdatePrOpen_WhenRead_ThenTheRegistrationPrsCommandWins", async () => {
+    const t = await setup();
+    const sha = "1234abc" + "e".repeat(33);
+    t.host.files.set(".andy/baseline.json", JSON.stringify({ version: sha, deployKind: "none" }));
+    for (const branch of ["baseline/1234abc", "baseline/update-5678def"]) {
+      await t.host.proposeFiles(REPO, {
+        branch,
+        files: [{ path: "README.md", content: "x" }],
+        message: "m",
+        title: "t",
+        body: "b",
+      });
+    }
+
+    const { body } = await t.read();
+
+    const step = body.steps.find((s) => s.key === "baseline_pr")!;
+    expect(step.commands[0]?.text).toContain(`--ref ${sha} --branch baseline/1234abc`);
+  });
+
   it("GivenEveryBaselineFileOnMain_WhenRead_ThenNoPullRequestIsListed", async () => {
     const t = await setup();
     t.fullyOnboard();
