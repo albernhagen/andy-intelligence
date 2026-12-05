@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Id, Size, Timestamp } from "./common";
+import { BriefChatStatus } from "./brief-chat";
 import { ProjectPlanStatus } from "./project-plan";
 import { DRAFT_QUESTION_LIMITS, DraftQuestion } from "./question-format";
 import { siblingDependencyIssues } from "./sibling-dependencies";
@@ -147,3 +148,60 @@ export const WaitingEpicBreakdown = z.object({
   breakdown: EpicBreakdown,
 });
 export type WaitingEpicBreakdown = z.infer<typeof WaitingEpicBreakdown>;
+
+/**
+ * Direct drafting (AI-527, ADR-0205): when chat is on, Draft, Redraft and Send back run one Claude
+ * turn through the chat gateway (`epic-chat`) instead of a plan-epic agent task, and the draft
+ * lands in place in seconds. Nothing is fetched and the repo isn't read: the control plane sends
+ * the epic, its milestone, its existing children, the merged brief and the last draft.
+ */
+export const EPIC_CHAT_LIMITS = {
+  /** One turn's output cap: a short reply and a whole draft (the gateway's most). */
+  maxOutputTokens: 16_000,
+  /** The brief's characters a turn sends; a longer brief is cut there and Claude is told. */
+  brief: 40_000,
+  /** One reply's characters kept in the result. */
+  reply: 4_000,
+} as const;
+
+/** Whether drafting runs directly now, or why not (the brief chat's status shape). */
+export const EpicDraftStatus = BriefChatStatus;
+export type EpicDraftStatus = z.infer<typeof EpicDraftStatus>;
+
+/** `GET …/breakdown`: the epic's breakdown and whether drafting runs directly. */
+export const EpicBreakdownView = z.object({
+  breakdown: EpicBreakdown.nullable(),
+  direct: EpicDraftStatus,
+});
+export type EpicBreakdownView = z.infer<typeof EpicBreakdownView>;
+
+/** What one draft request did. */
+export const EpicDraftResult = z.discriminatedUnion("kind", [
+  /** Drafted directly: the new waiting draft. */
+  z.object({
+    kind: z.literal("done"),
+    breakdown: EpicBreakdown,
+    reply: z.string().max(EPIC_CHAT_LIMITS.reply),
+  }),
+  /** Chat is off: a plan-epic agent task started instead (`reason`: why not direct). */
+  z.object({ kind: z.literal("task"), runId: Id, reason: z.string() }),
+  /** The turn failed or its draft failed the check; nothing was stored. */
+  z.object({ kind: z.literal("failed"), reason: z.string() }),
+]);
+export type EpicDraftResult = z.infer<typeof EpicDraftResult>;
+
+/** One server-sent event of a streamed draft: reply text as it comes, then the result. */
+export const EpicDraftStreamEvent = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("text"), text: z.string() }),
+  z.object({ type: z.literal("result"), result: EpicDraftResult }),
+  /** Refused after the stream opened (e.g. another chat turn is running). */
+  z.object({ type: z.literal("error"), error: z.string() }),
+]);
+export type EpicDraftStreamEvent = z.infer<typeof EpicDraftStreamEvent>;
+
+/** The JSON Schema of `propose_tickets`' input, for the model (checked again with the Zod schema). */
+export function epicBreakdownProposalJsonSchema(): Record<string, unknown> {
+  const schema: Record<string, unknown> = z.toJSONSchema(EpicBreakdownProposal, { io: "input" });
+  delete schema.$schema;
+  return schema;
+}

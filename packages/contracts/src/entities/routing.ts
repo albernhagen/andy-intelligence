@@ -83,6 +83,8 @@ export const LATER_STEP_TIERS = {
   "refine-chat": "strong",
   // AI-483: the milestone-end review weighs the whole milestone.
   "milestone-review": "strong",
+  // AI-527: an epic breakdown drafted directly, as plan-epic's tier.
+  "epic-chat": "strong",
 } as const;
 
 const StepTiers = z.preprocess(
