@@ -287,6 +287,18 @@ describe("daily digest (AI-558)", () => {
     expect(t.queue.scheduled).toContain("2026-11-11T14:00:00.000Z");
   });
 
+  it("GivenTheProviderFailsTheDigest_WhenTheQueueCalls_Then503SoItRetriesAndTheRetrySends", async () => {
+    const t = await setup(server);
+    await t.flagged("Board", "Which board?");
+    t.setNow(new Date("2026-11-10T14:00:00.000Z"));
+    server.status = 500;
+    const failed = await t.flush();
+    expect(failed.status).toBe(503);
+    expect(await failed.json()).toMatchObject({ digest: "failed" });
+    server.status = 200;
+    expect(await (await t.flush()).json()).toMatchObject({ digest: "sent" });
+  });
+
   it("GivenNothingWaits_WhenDue_ThenNoDigest", async () => {
     const t = await setup(server);
     t.setNow(new Date("2026-11-10T15:00:00.000Z"));

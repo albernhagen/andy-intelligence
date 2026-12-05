@@ -175,9 +175,11 @@ export function registerNotifyFlush(
     if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
     const digest = deps.digest ? await deps.digest.runIfDue() : null;
     const outcome = await deps.email.flush();
-    // The digest's outcome only when it ran (sent, nothing pending or failed).
-    const ran = digest === "sent" || digest === "nothing" || digest === "failed";
-    return c.json(ran ? { outcome, digest } : { outcome }, outcome === "early" ? 503 : 200);
+    // The digest's outcome only when it ran (sent, nothing pending or failed), or is mid-send.
+    const ran = digest !== null && ["sent", "nothing", "failed", "busy"].includes(digest);
+    // A failed or in-flight digest answers 503 too, so the queue retries it (AI-558).
+    const retry = outcome === "early" || digest === "failed" || digest === "busy";
+    return c.json(ran ? { outcome, digest } : { outcome }, retry ? 503 : 200);
   });
 }
 

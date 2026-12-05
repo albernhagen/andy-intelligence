@@ -13,6 +13,8 @@ import {
   digestOf,
   localDay,
   nextDigestAt,
+  nextRunAt,
+  DIGEST_CLAIM_STALE_MS,
   patchDigest,
   recordDigest,
   type DigestItem,
@@ -75,7 +77,8 @@ describe("claimDigest / recordDigest / patchDigest", () => {
   it("GivenPastTheHour_WhenClaimedTwice_ThenOnlyTheFirstClaims", () => {
     const first = claimDigest(null, morning);
     expect(first.result).toEqual({ kind: "claimed", day: "2026-12-05" });
-    expect(claimDigest(first.state, morning).result).toEqual({ kind: "done" });
+    const ran = recordDigest(first.state, "2026-12-05", "nothing", morning).state;
+    expect(claimDigest(ran, morning).result).toEqual({ kind: "done" });
   });
 
   it("GivenOff_WhenClaimed_ThenOff", () => {
@@ -88,6 +91,22 @@ describe("claimDigest / recordDigest / patchDigest", () => {
     const failed = recordDigest(claimed, "2026-12-05", "failed", morning).state;
     expect(failed.digest).toMatchObject({ lastDay: null, lastOutcome: "failed" });
     expect(claimDigest(failed, morning).result.kind).toBe("claimed");
+  });
+
+  it("GivenAClaimWithNoOutcome_WhenClaimedSoonThenLate_ThenBusyThenClaimedAgain", () => {
+    const claimed = claimDigest(null, morning).state;
+    const soon = new Date(morning.getTime() + 30_000);
+    expect(claimDigest(claimed, soon).result).toEqual({ kind: "busy" });
+    const late = new Date(morning.getTime() + DIGEST_CLAIM_STALE_MS);
+    expect(claimDigest(claimed, late).result).toEqual({ kind: "claimed", day: "2026-12-05" });
+  });
+
+  it("GivenTodaysRanAndTheHourMovesLater_WhenTheNextRunIsAsked_ThenTomorrow", () => {
+    const ran = recordDigest(claimDigest(null, morning).state, "2026-12-05", "sent", morning).state;
+    const later = patchDigest(ran, { hour: 9 }, morning).result;
+    expect(nextRunAt(later, morning).toISOString()).toBe("2026-12-06T16:00:00.000Z");
+    const notYet = patchDigest(null, { hour: 9 }, morning).result;
+    expect(nextRunAt(notYet, morning).toISOString()).toBe("2026-12-05T16:00:00.000Z");
   });
 
   it("GivenAPatchOfOnlyTheHour_WhenApplied_ThenEnabledIsKept", () => {

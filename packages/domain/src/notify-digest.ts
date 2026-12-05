@@ -21,7 +21,14 @@ import { requireCan } from "./permissions";
  * the next digest time, queued at start, after each run and after a settings change; the task
  * hits the email flush endpoint, which runs `runIfDue`. Each local day is claimed once in the
  * ledger (atomic), so repeat or early calls send nothing: the cap is one digest a day (ADR-0191).
+ * A failed or cut-off run answers non-2xx through the endpoint, so the queue retries it.
  */
+
+/**
+ * A claim with no outcome this old was cut off (instance stopped, request timed out): a later
+ * trigger may claim the day again. Longer than the flush call's 60 s deadline.
+ */
+export const DIGEST_CLAIM_STALE_MS = 2 * 60_000;
 
 /** Lines a section names; the rest are counted, with a link to the inbox. */
 export const DIGEST_SECTION_MAX = 25;
@@ -117,6 +124,17 @@ export function nextDigestAt(now: Date, hour: number, timeZone = DIGEST_TIME_ZON
   return zonedInstant(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate(), hour, timeZone);
 }
 
+/**
+ * The next time a run would send: `nextDigestAt`, or the day after when that day's digest
+ * already ran (an hour changed to later the same day doesn't send twice).
+ */
+export function nextRunAt(digest: DigestSettings, now: Date, timeZone = DIGEST_TIME_ZONE): Date {
+  const next = nextDigestAt(now, digest.hour, timeZone);
+  return digest.lastDay === localDay(next, timeZone)
+    ? nextDigestAt(next, digest.hour, timeZone)
+    : next;
+}
+
 /** A state to change, created with the batching window's empty defaults when none is stored. */
 function base(state: EmailNotifyState | null, now: Date): EmailNotifyState {
   return (
@@ -135,6 +153,8 @@ export type DigestClaim =
   | { kind: "off" }
   /** Today's digest already ran. */
   | { kind: "done" }
+  /** Today's is being sent by another call (claimed, no outcome yet, not stale). */
+  | { kind: "busy" }
   /** Before today's hour. */
   | { kind: "early" }
   | { kind: "claimed"; day: string };
@@ -149,7 +169,15 @@ export function claimDigest(
   const digest = digestOf(state);
   if (!digest.enabled) return { state: s, result: { kind: "off" } };
   const day = localDay(now, timeZone);
-  if (digest.lastDay === day) return { state: s, result: { kind: "done" } };
+  if (digest.lastDay === day) {
+    const claimedAt = digest.lastRunAt ? Date.parse(digest.lastRunAt) : 0;
+    const cutOff =
+      digest.lastOutcome === null && now.getTime() - claimedAt >= DIGEST_CLAIM_STALE_MS;
+    if (!cutOff) {
+      const busy = digest.lastOutcome === null;
+      return { state: s, result: { kind: busy ? "busy" : "done" } };
+    }
+  }
   if (localParts(now, timeZone).hour < digest.hour) return { state: s, result: { kind: "early" } };
   const claimed = { ...digest, lastDay: day, lastOutcome: null, lastRunAt: now.toISOString() };
   return { state: { ...s, digest: claimed }, result: { kind: "claimed", day } };
@@ -228,7 +256,7 @@ export function composeDigest(items: readonly DigestItem[], appUrl: string): Not
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
-export type DigestRunOutcome = "off" | "done" | "early" | "sent" | "nothing" | "failed";
+export type DigestRunOutcome = "off" | "done" | "busy" | "early" | "sent" | "nothing" | "failed";
 
 /** The digest settings and schedule, for the settings page and MCP. */
 export interface DigestStatus extends DigestSettings {
@@ -257,6 +285,8 @@ const log = (severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
 export class DailyDigest {
   private readonly now: () => Date;
   private readonly timeZone: string;
+  /** Local dev only (no queue): the one pending in-process run. */
+  private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly deps: DailyDigestDeps) {
     this.now = deps.now ?? (() => new Date());
@@ -345,10 +375,12 @@ export class DailyDigest {
     try {
       const digest = digestOf(await this.deps.ledger.get());
       if (!digest.enabled) return;
-      const at = nextDigestAt(this.now(), digest.hour, this.timeZone);
+      const at = nextRunAt(digest, this.now(), this.timeZone);
       if (this.deps.queue) return await this.deps.queue.schedule(at.toISOString());
       const ms = at.getTime() - this.now().getTime();
-      setTimeout(() => void this.runIfDue().catch(() => {}), ms).unref();
+      if (this.timer) clearTimeout(this.timer);
+      this.timer = setTimeout(() => void this.runIfDue().catch(() => {}), ms);
+      this.timer.unref();
     } catch (err) {
       log("ERROR", "daily digest not queued; the next start or settings change queues it", {
         error: String(err),
@@ -358,7 +390,7 @@ export class DailyDigest {
 
   private statusOf(digest: DigestSettings): DigestStatus {
     const nextAt = digest.enabled
-      ? nextDigestAt(this.now(), digest.hour, this.timeZone).toISOString()
+      ? nextRunAt(digest, this.now(), this.timeZone).toISOString()
       : null;
     return { ...digest, timeZone: this.timeZone, nextAt };
   }
