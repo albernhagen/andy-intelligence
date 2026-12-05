@@ -958,6 +958,19 @@ export function useGitHub() {
   });
 }
 
+/**
+ * Add project's repo picker (AI-562): repos the GitHub App can see, with their project and
+ * suggested name and key. Read when the form opens and on Refresh, never polled.
+ */
+export function useRepoChoices() {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["github", "repos"],
+    queryFn: async () => unwrap(await api.GET("/api/github/repos")),
+    retry: false,
+  });
+}
+
 export function useConnectGitHub() {
   const api = useApi();
   return useWrite(async (code: string) =>

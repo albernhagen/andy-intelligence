@@ -10,6 +10,7 @@ import {
   type ProjectPlan,
 } from "@andy/contracts";
 import { readyStory, renderApp } from "@/test/harness";
+import { pick } from "@/test/pick";
 
 /** AI-373: a new project's setup path, against the in-process API with the GitHub fake. */
 
@@ -129,23 +130,83 @@ const question = (line: string) => ({
 });
 
 describe("setup path", () => {
-  it("GivenAddProject_WhenAndyTypesAnInstalledRepo_ThenTheRepoAndAppStepsShowItsLimits", async () => {
-    const h = renderApp("/projects/new", { githubConnected: true });
+  it("GivenAddProject_WhenItOpens_ThenTheFormLeadsWithNoTerminalCommand", async () => {
+    renderApp("/projects/new", { githubConnected: true });
+    expect(await screen.findByRole("heading", { name: "New project" })).toBeTruthy();
+    expect(screen.queryByText(/gh repo create|onboard/)).toBeNull();
+    expect(screen.queryByText("<owner>/<name>", { exact: false })).toBeNull();
+    // A repo that doesn't exist yet: GitHub's new-repo page and the App's install page.
     expect(
-      await screen.findByText("Before you add a project: the repo and the GitHub App"),
-    ).toBeTruthy();
-    expect(screen.getByText("gh repo create <owner>/<name> --public")).toBeTruthy();
-    await h.user.type(screen.getByLabelText(/^GitHub repo/), REPO);
+      (await screen.findByRole("link", { name: "Create it on GitHub" })).getAttribute("href"),
+    ).toBe("https://github.com/new?owner=albernhagen&visibility=public");
+    expect(
+      screen.getByRole("link", { name: "install the GitHub App on it" }).getAttribute("href"),
+    ).toBe("https://github.com/apps/andy-intelligence/installations/new");
+  });
+
+  it("GivenAddProject_WhenAndyPicksARepo_ThenNameAndKeyFillAndStayEditable", async () => {
+    const h = renderApp("/projects/new", { githubConnected: true });
+    const picker = await screen.findByRole("combobox", { name: "GitHub repo" });
+    await waitFor(() => expect(picker.hasAttribute("disabled")).toBe(false));
+    await pick(h.user, picker, new RegExp(REPO));
+    expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("Andy Intelligence");
+    expect(screen.getByLabelText<HTMLInputElement>(/^Key/).value).toBe("AI");
     expect(await screen.findByText("App installed")).toBeTruthy();
     expect(screen.getByText("✓ Public")).toBeTruthy();
-    expect(screen.getByText(`gh repo create ${REPO} --public`)).toBeTruthy();
+    await h.user.clear(screen.getByLabelText(/^Key/));
+    await h.user.type(screen.getByLabelText(/^Key/), "trl");
+    expect(screen.getByLabelText<HTMLInputElement>(/^Key/).value).toBe("TRL");
+  });
+
+  it("GivenANewRepoOnGitHub_WhenAndyPressesRefresh_ThenThePickerListsIt", async () => {
+    const h = renderApp("/projects/new", { githubConnected: true });
+    const picker = await screen.findByRole("combobox", { name: "GitHub repo" });
+    await waitFor(() => expect(picker.hasAttribute("disabled")).toBe(false));
+    h.codeHost.install({
+      fullName: "albernhagen/trail-log",
+      defaultBranch: "main",
+      private: false,
+      url: "https://github.com/albernhagen/trail-log",
+    });
+    await h.user.click(screen.getByRole("button", { name: "Refresh repos" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Refresh repos" })).toBeTruthy());
+    await pick(h.user, picker, /albernhagen\/trail-log/);
+    expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("Trail Log");
+    expect(screen.getByLabelText<HTMLInputElement>(/^Key/).value).toBe("TL");
+  });
+
+  it("GivenARepoTheAppCantSee_WhenAndyTypesIt_ThenTheFormSaysSoWithTheInstallLink", async () => {
+    const h = renderApp("/projects/new", { githubConnected: true });
+    const picker = await screen.findByRole("combobox", { name: "GitHub repo" });
+    await waitFor(() => expect(picker.hasAttribute("disabled")).toBe(false));
+    await pick(h.user, picker, /A repo not listed/);
+    await h.user.type(screen.getByLabelText("Repo (owner/name)"), "albernhagen/new-thing");
+    expect(await screen.findByText("The GitHub App can't see albernhagen/new-thing")).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Install the GitHub App on it" }).getAttribute("href"),
+    ).toBe("https://github.com/apps/andy-intelligence/installations/new");
+    expect(screen.getByRole("link", { name: "Create it on GitHub" }).getAttribute("href")).toBe(
+      "https://github.com/new?owner=albernhagen&name=new-thing&visibility=public",
+    );
+    expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("New Thing");
+  });
+
+  it("GivenGitHubNotConnected_WhenAddProjectOpens_ThenItLinksToConnectAndAllowsNoRepo", async () => {
+    renderApp("/projects/new");
+    expect(await screen.findByRole("link", { name: "Connect GitHub" })).toBeTruthy();
+    expect(screen.queryByRole("combobox", { name: "GitHub repo" })).toBeNull();
+    expect(screen.getByLabelText("Repo (owner/name)")).toBeTruthy();
   });
 
   it("GivenAddProject_WhenAndyCreatesAProject_ThenTheBriefStepOpensNotAnEmptyBoard", async () => {
     const h = renderApp("/projects/new", { githubConnected: true });
-    await h.user.type(await screen.findByLabelText("Name"), "Trail log");
+    const picker = await screen.findByRole("combobox", { name: "GitHub repo" });
+    await waitFor(() => expect(picker.hasAttribute("disabled")).toBe(false));
+    await pick(h.user, picker, new RegExp(REPO));
+    await h.user.clear(screen.getByLabelText("Name"));
+    await h.user.type(screen.getByLabelText("Name"), "Trail log");
+    await h.user.clear(screen.getByLabelText(/^Key/));
     await h.user.type(screen.getByLabelText(/^Key/), "TRL");
-    await h.user.type(screen.getByLabelText(/^GitHub repo/), REPO);
     await h.user.click(screen.getByRole("button", { name: "Create project" }));
     // AI-381: the repo and App steps came before Add project; the baseline PR is next.
     expect(await screen.findByRole("heading", { name: "Finish the baseline PR" })).toBeTruthy();
