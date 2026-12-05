@@ -4,8 +4,7 @@ description: >-
   expectations (AI-63), when the PR changes an executor path; otherwise reports a pass without
   running. Run after actions/checkout with fetch-depth 2 on a pull_request event (HEAD is the
   merge commit). The caller's job must hold no model token, OIDC permission or cloud credential.
-  `checks` picks the pnpm checks run in the sandbox (LAB_CHECKS), so a caller can split them
-  across parallel jobs (AI-510).
+  `checks` picks the pnpm checks run in the sandbox (LAB_CHECKS); they run at once (AI-554).
 
 inputs:
   checks:
@@ -13,7 +12,7 @@ inputs:
     required: false
     default: all
   logs-name:
-    description: The name of the log artifact uploaded on failure (unique per job in a matrix).
+    description: The name of the log artifact uploaded on failure.
     required: false
     default: sandbox-self-test-logs
 

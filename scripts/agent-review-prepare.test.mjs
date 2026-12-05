@@ -7,11 +7,16 @@ import { ROOT, runScript } from "./agent-review-testlib.mjs";
 import { cleanGitEnv } from "./git-env.mjs";
 
 // Runs the "Decide mode" step of platform/actions/agent-review-prepare as written (ADR-0141): the
-// agent App may start a review only on its own agent PRs.
+// agent App may start a review only on the PRs it opens, on its own branch prefixes (ADR-0206).
 const ACTION_DIR = join(ROOT, "platform/actions/agent-review-prepare");
 const APP = "andy-intelligence-control[bot]";
 
-function decide({ actor, headRef, agentBot = APP, prefix = "agent/" }) {
+// The action's own default prefixes (ADR-0206), read from action.yml so the test follows it.
+const DEFAULT_PREFIXES = /agent-branch-prefix:[\s\S]*?default: (.+)/.exec(
+  readFileSync(join(ACTION_DIR, "action.yml"), "utf8"),
+)[1];
+
+function decide({ actor, headRef, agentBot = APP, prefix = DEFAULT_PREFIXES }) {
   const dir = mkdtempSync(join(tmpdir(), "review-prepare-"));
   const output = join(dir, "output");
   writeFileSync(output, "");
@@ -58,12 +63,57 @@ describe("agent-review-prepare: Decide mode, agent PRs", () => {
       "agentx/AI-1",
       "agent",
       "x/agent/AI-1",
+      "baselinex/1",
+      "feature/baseline/1",
+      "dependabot/npm/x",
     ]) {
       expect(decide({ actor: APP, headRef })).toMatchObject({
         "agent-pr": "false",
         "allowed-bots": "",
       });
     }
+  });
+
+  it("GivenTheAppPushingToItsOwnNonBuildBranches_WhenDecided_ThenTheAppIsAllowed", () => {
+    for (const headRef of [
+      "baseline/abc1234",
+      "baseline/update-abc1234",
+      "architecture/medi-20261204120000-ab12",
+      "brief/medi-20261204120000-ab12",
+      "ideate/search-20261204-ab12",
+    ]) {
+      expect(decide({ actor: APP, headRef })).toMatchObject({
+        mode: "review",
+        "agent-pr": "true",
+        "allowed-bots": APP,
+      });
+    }
+  });
+
+  it("GivenAnotherBotOnTheAppsBranches_WhenDecided_ThenNoBotIsAllowed", () => {
+    for (const headRef of ["baseline/abc1234", "brief/medi-1"]) {
+      const out = decide({ actor: "github-actions[bot]", headRef });
+      expect(out).toMatchObject({ "agent-pr": "false", "allowed-bots": "" });
+    }
+  });
+
+  it("GivenPrefixesWithoutATrailingSlashOrBare_WhenDecided_ThenTheyAreIgnored", () => {
+    for (const prefix of ["agent", "/", "* agent", "baseline"]) {
+      const out = decide({ actor: APP, headRef: "agentic/AI-1", prefix });
+      expect(out).toMatchObject({ "agent-pr": "false", "allowed-bots": "" });
+    }
+    expect(decide({ actor: APP, headRef: "baseline/x", prefix: "baseline" })).toMatchObject({
+      "allowed-bots": "",
+    });
+  });
+
+  it("GivenOnlyTheLegacyAgentPrefix_WhenDecided_ThenOnlyAgentBranchesAreAllowed", () => {
+    expect(decide({ actor: APP, headRef: "agent/AI-1/x", prefix: "agent/" })).toMatchObject({
+      "allowed-bots": APP,
+    });
+    expect(decide({ actor: APP, headRef: "baseline/abc1234", prefix: "agent/" })).toMatchObject({
+      "allowed-bots": "",
+    });
   });
 
   it("GivenAnotherBotOnAnAgentBranch_WhenDecided_ThenNoBotIsAllowed", () => {
@@ -90,7 +140,7 @@ describe("review workflows: agent PR wiring", () => {
       const workflow = readFileSync(join(ROOT, ".github/workflows", file), "utf8");
       expect(workflow).toContain(`agent-bot: ${APP}`);
       expect(workflow.match(/allowed_bots:.*$/gm)).toEqual([
-        "allowed_bots: ${{ steps.prep.outputs.allowed-bots }} # the agent App on agent/* only (ADR-0141)",
+        "allowed_bots: ${{ steps.prep.outputs.allowed-bots }} # the App on its own branch prefixes only (ADR-0206)",
       ]);
     });
   }

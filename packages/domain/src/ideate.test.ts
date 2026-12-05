@@ -2,6 +2,7 @@ import { InMemoryCodeHost, InMemoryWorkTracker } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { IDEATE_PRS_PER_HOUR, IdeateService, ideaEpicBody, ideaTitle } from "./ideate";
 import { TicketService } from "./tickets";
+import { parseReleaseNote } from "./release-note";
 
 const REPO = "albernhagen/trail-log";
 const OWNER = "user:uid-1" as const;
@@ -96,6 +97,7 @@ describe("IdeateService", () => {
         title: "TRL-1: Spec draft: Andy sees his week",
       },
     });
+    expect(parseReleaseNote(host.proposals[0]!.proposal.body).problems).toEqual([]); // AI-529
     expect(res.specPullRequest).toMatchObject({ number: 1000 });
     const events = await tracker.listEvents(project.id, res.epic.id);
     expect(events.map((e) => e.kind)).toContain("pr_linked");
