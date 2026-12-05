@@ -8,10 +8,14 @@ import { SETTLED_ANSWERS_MAX, type Question, type SettledAnswer } from "@andy/co
  */
 
 /**
- * At most this many characters of settled question and answer text in all, so a prompt stays
- * well under `RUN_PROMPT_MAX` (security review on PR 599).
+ * At most this many characters of settled answers in all, measured as the escaped JSON a prompt
+ * holds (`<` becomes `\u003c`), so a prompt stays well under `RUN_PROMPT_MAX` (reviews on PR 599).
  */
 export const SETTLED_ANSWERS_CHARS_MAX = 20_000;
+
+/** One entry's size as a prompt's escaped data block holds it. */
+export const settledSize = (entry: SettledAnswer): number =>
+  JSON.stringify(entry).replace(/</g, "\\u003c").length;
 
 /** The prompt line every drafting step carries with its settled answers. */
 export const SETTLED_ANSWERS_RULE =
@@ -39,7 +43,7 @@ export function mergeSettled(
   const kept: SettledAnswer[] = [];
   let chars = 0;
   for (const entry of newestFirst) {
-    chars += entry.question.length + entry.answer.length;
+    chars += settledSize(entry);
     if (chars > SETTLED_ANSWERS_CHARS_MAX) break;
     kept.push(entry);
   }
