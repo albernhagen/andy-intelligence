@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Toaster, resetToasts } from "@/components/ui/toast";
 import { BASELINE_FILES, BRIEF_PATH, DISCOVERY_PATH, renderBrief } from "@andy/domain";
@@ -69,7 +69,7 @@ async function onboard(h: ReturnType<typeof renderApp>, routingConfirmed = true)
   if (routingConfirmed) await projectRouting(h, false);
 }
 
-/** AI-439: the project's own routing, as Confirm model routing saves it; the Claude API on or off. */
+/** AI-439: the project's own routing, as the Model routing step saves it; the Claude API on or off. */
 async function projectRouting(h: ReturnType<typeof renderApp>, claudeApi: boolean) {
   const stored = await h.routing.getProject("trl");
   await h.routing.put(
@@ -309,10 +309,29 @@ describe("setup path", () => {
     expect(link.getAttribute("rel")).toBe("noopener noreferrer nofollow");
   });
 
-  it("GivenAProjectOnTheGlobalDefaults_WhenAndyConfirmsItsRouting_ThenItIsSavedAndTheBriefStepIsNext", async () => {
-    const h = await project("/p/trl/setup", { routingConfirmed: false });
+  it("GivenAProjectWithoutItsOwnRouting_WhenSetupOpens_ThenTheDefaultsAreSavedAndTheBriefStepIsNext", async () => {
+    // AI-541: the setup read saves the global defaults as the project's own; no click.
+    await project("/p/trl/setup", { routingConfirmed: false });
 
-    const card = within(await screen.findByRole("region", { name: "Confirm model routing" }));
+    expect(await screen.findByRole("button", { name: "Skip, fill in by hand" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Model routing" })).toBeNull();
+  });
+
+  it("GivenTheAutomaticSaveFailed_WhenAndySavesTheRouting_ThenItIsSavedAndTheBriefStepIsNext", async () => {
+    const h = renderApp("/p/trl/setup", { githubConnected: true });
+    const put = h.routing.put.bind(h.routing);
+    const failing = vi
+      .spyOn(h.routing, "put")
+      .mockImplementation(async (config, ifUpdatedAt) =>
+        config.scope === "project"
+          ? Promise.reject(new Error("deadline exceeded"))
+          : put(config, ifUpdatedAt),
+      );
+    await h.tracker.createProject({ name: "Trail log", key: "TRL", repos: [REPO] });
+    await onboard(h, false);
+    await h.queryClient.invalidateQueries();
+
+    const card = within(await screen.findByRole("region", { name: "Model routing" }));
     expect(card.getByText("Step 8 of 13", { exact: false })).toBeTruthy();
     // Both groups, each step with the tier and first route it runs on.
     const chat = within(await card.findByRole("group", { name: "Chat in the web app" }));
@@ -324,13 +343,14 @@ describe("setup path", () => {
       "/p/trl/settings#models",
     );
     expect(await h.routing.getProject("trl")).toBeNull();
+    failing.mockRestore();
 
-    await h.user.click(card.getByRole("button", { name: /Confirm this routing/ }));
+    await h.user.click(card.getByRole("button", { name: /Save this routing/ }));
 
     await waitFor(async () => expect(await h.routing.getProject("trl")).not.toBeNull());
     // The step ticks itself off and the brief step, the first to use the routing, opens.
     expect(await screen.findByRole("button", { name: "Skip, fill in by hand" })).toBeTruthy();
-    expect(screen.queryByRole("region", { name: "Confirm model routing" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Model routing" })).toBeNull();
   });
 
   it("GivenAPageWithAnUnansweredQuestion_WhenShown_ThenNextIsDisabled", async () => {
