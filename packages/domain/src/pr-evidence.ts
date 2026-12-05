@@ -138,6 +138,16 @@ export function parseCoverage(message: string): number | null {
 }
 
 /**
+ * The coverage line rebuilt from parsed numbers only, so no CI-written words reach the card or
+ * an agent reading MCP: "87.5% (7 of 8 changed code lines)".
+ */
+export function coverageText(percent: number, message: string): string {
+  const m = /\((\d{1,9}) of (\d{1,9}) /.exec(message);
+  const counts = m ? ` (${Number(m[1])} of ${Number(m[2])} changed code lines)` : "";
+  return `${percent.toFixed(1)}%${counts}`;
+}
+
+/**
  * CI's changed-line coverage note, from at most `COVERAGE_READS` finished test checks reported
  * by the reporter the branch rules trust (another app's check named like a test doesn't count).
  * Still CI output the PR's own code runs in, so the card labels it CI-reported (display only).
@@ -166,7 +176,7 @@ async function coverageOf(
     const note = notes?.find((a) => a.title === COVERAGE_ANNOTATION);
     const percent = note ? parseCoverage(note.message) : null;
     if (note && percent !== null) {
-      return { percent, text: note.message.slice(0, 300), url: c.url ?? `${pr}/checks` };
+      return { percent, text: coverageText(percent, note.message), url: c.url ?? `${pr}/checks` };
     }
   }
   return null;

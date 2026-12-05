@@ -57,7 +57,7 @@ export type EvidenceDiff = z.infer<typeof EvidenceDiff>;
 export const EvidenceCoverage = z.object({
   /** Share of the PR's changed code lines that tests run, 0 to 100. */
   percent: z.number().min(0).max(100),
-  /** The coverage line as CI wrote it (untrusted, capped). */
+  /** Rebuilt from the parsed numbers, never CI's own words: "87.5% (7 of 8 changed code lines)". */
   text: z.string().max(300),
   /** The check run that reported it. */
   url: z.url(),

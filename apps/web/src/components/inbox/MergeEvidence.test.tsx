@@ -69,6 +69,14 @@ describe("merge evidence", () => {
     expect(screen.getByRole("note").textContent).toContain("Couldn't read checks.");
   });
 
+  it("GivenNoReviewKnownFromACutShortListing_WhenRendered_ThenNoReviewsRow", () => {
+    render(
+      <MergeEvidence evidence={{ ...evidence, reviews: [], missing: ["reviews"] }} prUrl={PR} />,
+    );
+    expect(screen.queryByText("Reviews")).toBeNull();
+    expect(screen.getByRole("note").textContent).toContain("Couldn't read reviews.");
+  });
+
   it("GivenChecks_WhenSummarized_ThenProblemsLead", () => {
     expect(checksSummary([])).toBe("no required checks");
     expect(

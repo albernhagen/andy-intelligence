@@ -134,7 +134,7 @@ export function MergeEvidence({ evidence: e, prUrl }: { evidence: Evidence; prUr
             </details>
           </Row>
         )}
-        {e.reviews && (
+        {e.reviews && (e.reviews.length > 0 || !e.missing.includes("reviews")) && (
           <Row label="Reviews">
             <ul className="space-y-0.5">
               {e.reviews.map((r) => (
