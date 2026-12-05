@@ -14,7 +14,7 @@ afterEach(() => {
 
 async function openThemeMenu() {
   const harness = renderApp("/all/inbox");
-  await harness.user.click(await screen.findByRole("button", { name: "Settings" }));
+  await harness.user.click(await screen.findByRole("button", { name: "Theme and sign out" }));
   const group = within(await screen.findByRole("menu")).getByRole("group", { name: "Theme" });
   return { harness, group };
 }
