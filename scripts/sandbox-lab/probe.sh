@@ -3,7 +3,7 @@
 # facts and each check's log under .sandbox-lab-out/ in the checkout; never prints a variable's
 # value. lab.sh asserts the facts after the session. LAB_CHECKS picks the pnpm checks: all
 # (default), fast (lint, typecheck), or a comma list of lint, typecheck, build, test, test@<i>/<n>
-# (one vitest shard), so CI can split them across parallel jobs (AI-510).
+# (one vitest shard). The checks run at once, like CI's one `check` job (AI-554).
 set -u
 out=.sandbox-lab-out
 mkdir -p "$out"
@@ -42,11 +42,12 @@ esac
 IFS=, read -ra checks <<< "$checks"
 for check in "${checks[@]}"; do
   case $check in
-    lint | typecheck | build | test) run "pnpm.$check" pnpm "$check" ;;
-    test@*) run pnpm.test pnpm test "--shard=${check#test@}" ;;
+    lint | typecheck | build | test) run "pnpm.$check" pnpm "$check" & ;;
+    test@*) run pnpm.test pnpm test "--shard=${check#test@}" & ;;
     *) fact "pnpm.$check" unknown ;;
   esac
 done
+wait
 # The one change the collect step must find (after the checks, so lint never sees it).
 printf 'sandbox lab\n' > sandbox-lab-change.txt
 fact done yes

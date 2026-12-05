@@ -1,5 +1,6 @@
 // The managed e2e check's own shell (AI-513): the shard step of platform/actions/e2e and the
-// required `e2e` result job of template/.github/workflows/e2e.yml, run as written with a fake pnpm.
+// required `e2e` job of template/.github/workflows/e2e.yml (one job since AI-554), run as written
+// with a fake pnpm.
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -111,22 +112,12 @@ describe("e2e action: Checks step", () => {
   });
 });
 
-describe("e2e workflow template: required result job", () => {
-  const job = TEMPLATE.slice(TEMPLATE.indexOf("\n  e2e:\n"));
-
-  it("is named e2e, waits on every shard and runs even when one failed", () => {
-    expect(job).toMatch(/\n {4}needs: shard\n/);
-    expect(job).toContain("if: ${{ !cancelled() }}");
-    expect(job).toContain("RESULT: ${{ needs.shard.result }}");
-    expect(TEMPLATE).toMatch(/matrix:\n {8}index: \[1, 2, 3, 4\]/);
-    expect(TEMPLATE).toContain("shard-total: 4");
-  });
-
-  it("passes only when the shards succeeded", () => {
-    const script = runBlock(job, "- name: Every shard passed");
-    const result = (RESULT) =>
-      spawnSync("bash", ["-eo", "pipefail", "-c", script], { env: { RESULT } }).status;
-    expect(result("success")).toBe(0);
-    for (const bad of ["failure", "skipped", "cancelled", ""]) expect(result(bad)).not.toBe(0);
+describe("e2e workflow template: the one required job", () => {
+  it("is one job named e2e that runs the whole suite, unsharded (AI-554)", () => {
+    const jobs = TEMPLATE.slice(TEMPLATE.indexOf("\njobs:\n"));
+    expect(jobs.match(/^ {2}[\w-]+:$/gm)).toEqual(["  e2e:"]);
+    expect(TEMPLATE).not.toContain("matrix:");
+    expect(TEMPLATE).not.toContain("shard-total");
+    expect(jobs).toContain("uses: ./platform/actions/e2e");
   });
 });
