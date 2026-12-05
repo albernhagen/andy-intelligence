@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useParams } from "@tanstack/react-router";
+import { useParams } from "@tanstack/react-router";
 import { PageHeader } from "@/components/PageHeader";
 import { Loading, QueryError } from "@/components/Status";
 import { EnvironmentReleases, RunbookLink } from "@/components/releases/EnvironmentReleases";
@@ -12,29 +12,17 @@ import { cn } from "@/lib/utils";
 
 /**
  * Releases (AI-189: M6.10, ADR-0114) under `/p/<project>/releases`: one column per environment
- * the project has, each listing its deployments newest first; a deployment expands to its release
- * notes. Reached from What's new (the six destinations are full, AI-335). Promote and rollback are
- * AI-199: M6.12's `ReleaseActions`, above the columns. Project-scoped only: releases are per project.
+ * the project has, each listing its deployments newest first, led by what shipped and the live one
+ * marked (AI-550); a deployment expands to its release notes. A side-navigation destination
+ * (AI-550). Promote is AI-199: M6.12's `ReleaseActions`, above the columns; rollback is per release.
+ * Project-scoped only: releases are per project.
  */
 export function ReleasesPage() {
   const { projectId = "" } = useParams({ strict: false });
   const projects = useProjects();
   const [picked, setPicked] = useState<"prod" | "dev">("prod");
 
-  const header = (
-    <PageHeader
-      title="Releases"
-      actions={
-        <Link
-          to="/p/$projectId/whats-new"
-          params={{ projectId }}
-          className="inline-flex items-center text-sm text-muted-foreground underline-offset-2 hover:underline max-sm:min-h-11"
-        >
-          What's new
-        </Link>
-      }
-    />
-  );
+  const header = <PageHeader title="Releases" />;
 
   if (projects.isPending) return <Loading />;
   if (projects.data === undefined || showsError(projects))
