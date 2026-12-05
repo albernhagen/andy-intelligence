@@ -523,7 +523,7 @@ describe("epic breakdowns in the inbox (AI-383)", () => {
     );
     await s.h.queryClient.invalidateQueries();
     const about = await screen.findByText(
-      /Changes drafted ticket 2\. Alert on a failed backup\./,
+      /Its wording names drafted ticket 2\. Alert on a failed backup \(read from the text, so check it\)\./,
       {},
       PAGE_LOAD,
     );
