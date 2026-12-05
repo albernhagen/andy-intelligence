@@ -43,6 +43,7 @@ export interface SetupChecklist {
  */
 export const BASELINE_FILES = [
   ".github/workflows/ci.yml",
+  ".github/workflows/context-budget-trim.yml",
   ".github/workflows/secret-scan.yml",
   ".github/workflows/security-scans.yml",
   ".github/workflows/security-review.yml",

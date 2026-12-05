@@ -1,21 +1,15 @@
 name: Baseline — slow-check warning
 description: >-
-  Slow-check warning (AI-513, ADR-0031/ADR-0038). Every PR check should take a few minutes. Given a
-  finished workflow run, reads how long each of its jobs took (scripts/check-time.mjs) and, when
-  any ran past the budget (repo variable CHECK_TIME_BUDGET_MINUTES, default 5), adds a neutral
-  `slow check: <workflow>` check run on the run's commit naming them. Never fails a check. The job
-  holds a write token and runs none of the PR's code: call it from `workflow_run`, check out the
-  default branch (or nothing), and give the job `checks: write` and `actions: read` only.
+  Slow-check warning (AI-513, AI-554, ADR-0031/ADR-0038). Every PR check should take a few minutes.
+  Reads the named workflows' runs that finished in the last 75 minutes (scripts/check-time.mjs)
+  and, for each whose job ran past the budget (repo variable CHECK_TIME_BUDGET_MINUTES, default 5),
+  adds a neutral `slow check: <workflow>` check run on the run's commit, once per commit. Never
+  fails. The job holds a write token and runs none of a PR's code: call it from a schedule, check
+  out the default branch (or nothing), and give the job `checks: write` and `actions: read` only.
 
 inputs:
-  run-id:
-    description: The finished run (`github.event.workflow_run.id`).
-    required: true
-  head-sha:
-    description: The run's commit (`github.event.workflow_run.head_sha`).
-    required: true
-  workflow-name:
-    description: The run's workflow name, shown in the check run's name.
+  workflows:
+    description: The workflow names to watch, one per line.
     required: true
   budget-minutes:
     description: Minutes a job may take before it is named. Empty or invalid uses 5.
@@ -32,8 +26,6 @@ runs:
       env:
         GH_TOKEN: ${{ inputs.github-token }}
         GH_REPO: ${{ github.repository }}
-        RUN_ID: ${{ inputs.run-id }}
-        HEAD_SHA: ${{ inputs.head-sha }}
-        WORKFLOW_NAME: ${{ inputs.workflow-name }}
+        WORKFLOWS: ${{ inputs.workflows }}
         BUDGET_MINUTES: ${{ inputs.budget-minutes }}
       run: node "$GITHUB_ACTION_PATH/../../../scripts/check-time.mjs"
