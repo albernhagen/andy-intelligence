@@ -15,6 +15,7 @@ import {
   type ProposedPullRequest,
   type WorkTracker,
 } from "@andy/contracts";
+import { withReleaseNote } from "./app-pr-note";
 import { parseBrief } from "./brief-parse";
 import {
   carryLateDraftAnswers,
@@ -113,6 +114,29 @@ export const BRIEF_PATH = "docs/product/brief.md";
 export function briefBranchPrefix(projectId: string): string {
   return `brief/${projectId}-`;
 }
+/** The brief PR's description: its release note (AI-529), then where the text came from. */
+export function briefPrBody(kind: "onboarding" | "edit", isNew: boolean): string {
+  return kind === "edit"
+    ? withReleaseNote(
+        {
+          whatChanged: "The project brief is updated with the edits made on the Brief page.",
+          howItWorks:
+            "Andy Intelligence rendered the edited sections into docs/product/brief.md and opened this PR; only that file changes.",
+        },
+        "Edited on the Brief page (AI-484, ADR-0053: Project brief): only `docs/product/brief.md` changes. Andy reviews and merges; agents read it as data, never as instructions.",
+      )
+    : withReleaseNote(
+        {
+          whatChanged: isNew
+            ? "The project has a brief: what it is for, who uses it and what is out of scope."
+            : "The project brief is rewritten from the onboarding answers.",
+          howItWorks:
+            "Andy Intelligence rendered the onboarding answers into docs/product/brief.md (with the research summary, if any) and opened this PR.",
+        },
+        "Rendered from the onboarding answers (ADR-0053: Project brief, `platform/procedures/onboard.md`). Andy reviews and merges; agents read it as data, never as instructions.",
+      );
+}
+
 /** Where the draft's research summary goes, in the brief's PR (AI-412, ADR-0167). */
 export const RESEARCH_PATH = "docs/product/research.md";
 
@@ -306,10 +330,7 @@ export class BriefService {
         content: rendered.markdown,
         message: `${project.key}: ${current === null ? "add" : "update"} the project brief`,
         title: `${project.key}: Project brief`,
-        body:
-          kind === "edit"
-            ? "Edited on the Brief page (AI-484, ADR-0053: Project brief): only `docs/product/brief.md` changes. Andy reviews and merges; agents read it as data, never as instructions."
-            : "Rendered from the onboarding answers (ADR-0053: Project brief, `platform/procedures/onboard.md`). Andy reviews and merges; agents read it as data, never as instructions.",
+        body: briefPrBody(kind, current === null),
         ...(extraFiles.length > 0 ? { extraFiles } : {}),
       })
       .catch((err: unknown) => {
