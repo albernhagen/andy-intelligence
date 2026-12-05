@@ -684,9 +684,38 @@ describe("ConfigProposals", () => {
     expect(host.proposals).toHaveLength(1);
     expect(result.pullRequest?.number).toBe(host.proposals[0]?.opened.number);
     expect(result.changes).toHaveLength(2);
+    expect(result.failed).toEqual([created[1]]);
     expect(result.changes.every((c) => c.pullRequest?.number === result.pullRequest?.number)).toBe(
       true,
     );
+  });
+
+  it("GivenTheSecondMarkFails_WhenRejectedTogether_ThenTheCallFails", async () => {
+    const { service, findings, changes, projectId, repeated } = await setup();
+    findings.add(...repeated("a-kind"), ...repeated("b-kind"));
+    const { created } = await service.sweep(projectId);
+    const decide = changes.decide.bind(changes);
+    let calls = 0;
+    vi.spyOn(changes, "decide").mockImplementation(async (...args) => {
+      if (++calls === 2) throw new Error("store unavailable");
+      return decide(...args);
+    });
+
+    await expect(service.decideMany(created, "rejected", "user:uid-1")).rejects.toThrow(
+      "store unavailable",
+    );
+  });
+
+  it("GivenTheHostRefusesWithAnother422_WhenAccepted_ThenThatErrorComesBackNotBranchExists", async () => {
+    const { service, findings, host, changes, projectId, repeated } = await setup();
+    findings.add(...repeated("missing-test"));
+    await service.sweep(projectId);
+    host.failPropose = Object.assign(new Error("Validation Failed"), { status: 422 });
+
+    await expect(service.decide("cc-1", "accepted", "user:uid-1")).rejects.toThrow(
+      "Validation Failed",
+    );
+    expect((await changes.get("cc-1"))?.status).toBe("pending");
   });
 
   it("GivenAPendingOtherProposal_WhenAccepted_ThenRefusedWithNoPr", async () => {

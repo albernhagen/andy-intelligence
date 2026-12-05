@@ -531,7 +531,8 @@ export class ConfigProposals {
       try {
         decided.push(await this.changes.decide(change.id, decision, actor, at, pullRequest));
       } catch (err) {
-        if (pullRequest === null && decided.length === 0) throw err;
+        // Only once a PR is open: before that (a reject, or nothing new) a failure fails the call.
+        if (pullRequest === null) throw err;
         failed.push(change.id);
         log("config change not marked", { id: change.id, error: String(err) });
       }
@@ -544,7 +545,7 @@ export class ConfigProposals {
       failed,
       pullRequest: pullRequest?.number ?? null,
     });
-    return { changes: decided, pullRequest };
+    return { changes: decided, pullRequest, failed };
   }
 
   /** Opens the App's PR adding the changes' rules to their one file; null when none is new. */
@@ -594,9 +595,9 @@ export class ConfigProposals {
         ...rulesPullRequest(project.key, file, parsed),
       });
     } catch (err) {
-      // The host's branch-exists answer: 422 "Reference already exists" (as the baseline PR).
-      const e = err as { status?: number; message?: string };
-      if (e.status === 422 || /already exists/i.test(e.message ?? "")) {
+      // Only the host's branch-exists answer (422 "Reference already exists", as the baseline
+      // PR); any other refusal, a 422 included, is thrown as it is.
+      if (/already exists/i.test((err as { message?: string }).message ?? "")) {
         throw new DomainError(
           "not_acceptable",
           `branch ${branch} already exists in ${repo.fullName}: its PR is open, or was closed without deleting the branch`,

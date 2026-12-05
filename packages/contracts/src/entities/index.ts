@@ -1008,6 +1008,11 @@ export type ConfigChange = z.infer<typeof ConfigChange>;
 export const ConfigDecisionResult = z.object({
   changes: z.array(ConfigChange),
   pullRequest: ConfigChange.shape.pullRequest,
+  /**
+   * Ids that stayed pending because marking them failed after the PR opened (decided meanwhile,
+   * a store error); they are in the PR, so wait for it before accepting them again.
+   */
+  failed: z.array(z.string()).default([]),
 });
 export type ConfigDecisionResult = z.infer<typeof ConfigDecisionResult>;
 

@@ -143,8 +143,16 @@ function OpenedPullRequest({ result }: { result: ConfigDecisionResult }) {
       </a>{" "}
       adding {result.changes.length === 1 ? "the rule" : `${result.changes.length} rules`} to {file}
       . Review and merge it on GitHub: {file} is a kept path, so it never merges on its own.
+      {result.failed.length > 0 && ` ${failedText(result.failed.length)}`}
     </p>
   );
+}
+
+/** AI-540: proposals whose mark failed after the PR opened: their rules are already in it. */
+function failedText(n: number): string {
+  return n === 1
+    ? "1 proposal couldn't be marked accepted and stays pending; its rule is in this PR, so reject it rather than accept it again."
+    : `${n} proposals couldn't be marked accepted and stay pending; their rules are in this PR, so reject them rather than accept them again.`;
 }
 
 function DecideButtons({
