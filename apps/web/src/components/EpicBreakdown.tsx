@@ -61,6 +61,17 @@ export function useWaitingBreakdowns(projectId?: string) {
 }
 
 /**
+ * The epic's breakdown draft in flight, if any: the panel's "drafting" state and the milestone
+ * page's epic row (AI-538) read it the same way.
+ */
+export function draftingRun<R extends Pick<Run, "step" | "status" | "deadline">>(
+  runs: readonly R[],
+  now = new Date(),
+): R | undefined {
+  return runs.find((r) => r.step === "plan-epic" && isInFlight(r, now));
+}
+
+/**
  * Why "Draft tickets" can't start, or null when it can. The client's copy of the API's checks
  * (`EpicBreakdownService.checkStartable`, `RunService.requestEpicTask`); the dial and global caps
  * are only known to the API, so a click can still be refused with its message.
@@ -116,8 +127,7 @@ function TopLevelBreakdown({ ticket }: { ticket: Ticket }) {
     );
   } else {
     const current = breakdown.data.breakdown;
-    const drafts = runs.data.filter((r) => r.step === "plan-epic");
-    const drafting = drafts.find((r) => isInFlight(r, new Date()));
+    const drafting = draftingRun(runs.data);
     const milestone = milestones.data.find((m) => m.id === ticket.milestoneId);
     body =
       current && (current.status === "proposed" || current.status === "approving") ? (
