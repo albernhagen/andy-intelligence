@@ -1,0 +1,48 @@
+import { describe, expect, it } from "vitest";
+import { APP_TITLE, pageTitle, tabTitle, waitingInScope } from "./tab-title";
+
+describe("tab title (AI-553)", () => {
+  it.each([
+    ["/p/medi/inbox", "Inbox · medi"],
+    ["/all/inbox", "Inbox · all projects"],
+    ["/p/ai", "Board · ai"],
+    ["/all/board", "Board · all projects"],
+    ["/p/ai/work", "Work · ai"],
+    ["/all/roadmap", "Roadmap · all projects"],
+    ["/p/ai/m/9b238996", "Milestone · ai"],
+    ["/p/ai/ready", "Ready · ai"],
+    ["/p/ai/settings", "Settings · ai"],
+    ["/p/ai/whats-new", "What's new · ai"],
+    ["/p/ai/runs/r1", "Run · ai"],
+    ["/p/ai/t/AI-553", "AI-553 · ai"],
+    ["/p/ai/t/ai-7/", "AI-7 · ai"],
+    ["/p/ai/t/12", "AI-12 · ai"],
+    ["/settings/models", "Models"],
+    ["/settings/github/callback", "GitHub"],
+    ["/projects/new", "Add project"],
+  ])("GivenPath%s_WhenTitled_ThenTheTabReads%s", (path, title) => {
+    expect(pageTitle(path)).toBe(title);
+  });
+
+  it.each(["/nowhere", "/p/ai/unknown", "/allotment"])(
+    "GivenAnUnknownPath%s_WhenTitled_ThenTheTabKeepsTheAppName",
+    (path) => {
+      expect(pageTitle(path)).toBeNull();
+      expect(tabTitle(path, null)).toBe(APP_TITLE);
+    },
+  );
+
+  it("GivenItemsWaiting_WhenTitled_ThenTheCountLeadsInBrackets", () => {
+    expect(tabTitle("/p/medi/inbox", 3)).toBe("[3] Inbox · medi");
+    expect(tabTitle("/p/medi/inbox", 0)).toBe("Inbox · medi");
+    expect(tabTitle("/p/medi/inbox", null)).toBe("Inbox · medi");
+  });
+
+  it("GivenCounts_WhenScoped_ThenAProjectCountsItsOwnAndAllCountsTheTotal", () => {
+    const counts = { total: 5, byProject: new Map([["ai", 2]]) };
+    expect(waitingInScope(counts, { kind: "all" })).toBe(5);
+    expect(waitingInScope(counts, { kind: "project", projectId: "ai" })).toBe(2);
+    expect(waitingInScope(counts, { kind: "project", projectId: "medi" })).toBe(0);
+    expect(waitingInScope(null, { kind: "all" })).toBeNull();
+  });
+});
