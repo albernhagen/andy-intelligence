@@ -1,11 +1,11 @@
 import { useState, type ReactNode } from "react";
 import type { Stage, Ticket } from "@andy/contracts";
-import { isForwardMove, needsYouLeads } from "@andy/domain";
+import { isForwardMove, linkedPullRequest, needsYouLeads } from "@andy/domain";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { PanelSelect } from "@/components/PanelSelect";
 import { QueryError } from "@/components/Status";
-import { useMoveTicket, useProjects, useSetUpNext } from "@/lib/queries";
+import { useEvents, useMoveTicket, useProjects, useSetUpNext } from "@/lib/queries";
 import { STAGE_LABELS, moveOptions } from "@/lib/tickets";
 
 /**
@@ -72,7 +72,8 @@ function StageMoveControls({ ticket, aside }: { ticket: Ticket; aside?: ReactNod
   const { allowed, forced } = moveOptions(ticket.stage, deploys);
   const next = nextMove(ticket.stage, deploys);
   // AI-533: while the Needs-you box leads with its own action, the next move steps back.
-  const boxLeads = needsYouLeads(ticket);
+  const events = useEvents({ projectId: ticket.projectId, ticketId: ticket.id }).data ?? [];
+  const boxLeads = needsYouLeads(ticket, linkedPullRequest(events, project?.repos ?? []));
   const others = allowed.filter((s) => s !== next);
   const [more, setMore] = useState(false);
   const [forcing, setForcing] = useState(false);

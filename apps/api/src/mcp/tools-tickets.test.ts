@@ -197,6 +197,35 @@ describe("why a failed task needs you", () => {
   });
 });
 
+// AI-533: status returns the web box's primary action, reading the PR for a cause on the PR.
+describe("the Needs-you action over MCP", () => {
+  it("GivenAHeldMergeWithALinkedPr_WhenStatusIsRead_ThenTheActionOpensThePr", async () => {
+    const ctx = await setup();
+    await ctx.tracker.createProject({ name: "Merges", key: "MRG", repos: ["o/r"] });
+    const t = await ctx.service.create("mrg", story("Board"), "andy");
+    const url = "https://github.com/o/r/pull/7";
+    await ctx.tracker.linkPullRequest("mrg", t.id, { number: 7, url, state: "open" }, "agent");
+    await ctx.tracker.updateTicket(
+      "mrg",
+      t.id,
+      {
+        fields: {
+          needsAttention: true,
+          needsYouReason: {
+            kind: "system",
+            cause: "merge_hold",
+            note: "n",
+            at: "2026-12-05T00:00:00.000Z",
+          },
+        },
+      },
+      "system",
+    );
+    const status = await ctx.call("status", { ticket: "MRG-1" });
+    expect(status.data.needsYou.action).toEqual({ kind: "link", label: "Open PR #7", url });
+  });
+});
+
 // AI-291: parity with PATCH /api/projects/{id}/tickets/{id} for the flag and the scores.
 describe("edit_ticket: needs-attention, risk and confidence", () => {
   const scores = {

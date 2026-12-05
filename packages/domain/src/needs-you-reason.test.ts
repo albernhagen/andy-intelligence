@@ -285,11 +285,18 @@ describe("needsYouAction (AI-533)", () => {
     expect(needsYouAction(flagged("plan_rejected"), null)).toMatchObject({ step: "plan" });
   });
 
-  it("GivenQuestionsOrAFailedTask_WhenAskedWhetherTheBoxLeads_ThenOnlyTheFailedTask", () => {
+  it("GivenQuestionsAPrCauseOrAFailedTask_WhenAskedWhetherTheBoxLeads_ThenOnlyWithAnAction", () => {
     const q = { needsAttention: true, needsYouReason: questionsReason(new Date(AT)) };
-    expect(needsYouLeads(q)).toBe(false);
-    expect(needsYouLeads({ needsAttention: true, needsYouReason: reason() })).toBe(true);
-    expect(needsYouLeads({ needsAttention: false, needsYouReason: null })).toBe(false);
+    expect(needsYouLeads(q, PR)).toBe(false);
+    expect(needsYouLeads({ needsAttention: true, needsYouReason: reason() }, null)).toBe(true);
+    expect(needsYouLeads({ needsAttention: false, needsYouReason: null }, null)).toBe(false);
+    const held = {
+      needsAttention: true,
+      needsYouReason: { kind: "system", cause: "merge_hold", note: "n", at: AT } as const,
+    };
+    // A cause on the PR leads only once its PR is known: else the panel keeps its next move.
+    expect(needsYouLeads(held, null)).toBe(false);
+    expect(needsYouLeads(held, PR)).toBe(true);
   });
 });
 

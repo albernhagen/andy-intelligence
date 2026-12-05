@@ -5,7 +5,6 @@ import {
   linkedPullRequest,
   needsYouAction,
   needsYouAdvice,
-  needsYouLeads,
   needsYouLinks,
   taskLinkLabel,
   type NeedsYouAction,
@@ -39,7 +38,7 @@ export function NeedsYouWhy({ ticket }: { ticket: Ticket }) {
   const project = useProjects().data?.find((p) => p.id === ticket.projectId);
   const advice = needsYouAdvice(ticket);
   // Open questions and a waiting plan have their own cards on the ticket.
-  if (!advice || !needsYouLeads(ticket)) return null;
+  if (!advice || advice.cause === "questions" || advice.cause === "plan_review") return null;
   const pr = linkedPullRequest(events, project?.repos ?? []);
   const action = needsYouAction(advice, pr);
   // The primary's own target isn't repeated as a secondary link.
