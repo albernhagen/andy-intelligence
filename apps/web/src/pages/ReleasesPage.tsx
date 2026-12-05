@@ -2,12 +2,16 @@ import { useState } from "react";
 import { useParams } from "@tanstack/react-router";
 import { PageHeader } from "@/components/PageHeader";
 import { Loading, QueryError } from "@/components/Status";
-import { EnvironmentReleases, RunbookLink } from "@/components/releases/EnvironmentReleases";
+import {
+  EnvironmentReleases,
+  RunbookLink,
+  rollbackLine,
+} from "@/components/releases/EnvironmentReleases";
 import { ReleaseActions } from "@/components/releases/ReleaseActions";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Segmented } from "@/components/ui/segmented";
 import { showsError } from "@/lib/live";
-import { useProjects } from "@/lib/queries";
+import { useProjects, useRollback } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 /**
@@ -21,6 +25,8 @@ export function ReleasesPage() {
   const { projectId = "" } = useParams({ strict: false });
   const projects = useProjects();
   const [picked, setPicked] = useState<"prod" | "dev">("prod");
+  // One rollback write for the page: the one-a-minute cap is per project, not per column.
+  const rollback = useRollback(String(projectId));
 
   const header = <PageHeader title="Releases" />;
 
@@ -51,6 +57,7 @@ export function ReleasesPage() {
   const environments: ("dev" | "prod")[] =
     project.environments === "dev-and-prod" ? ["dev", "prod"] : ["prod"];
   const repo = project.repos[0] ?? null;
+  const line = rollbackLine(rollback);
   return (
     <section>
       {header}
@@ -60,6 +67,11 @@ export function ReleasesPage() {
           deployKind={project.deployKind}
           environments={project.environments}
         />
+        {line && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {line}
+          </p>
+        )}
         {environments.length > 1 && (
           // Below sm the columns show one at a time (design.md "Phone").
           <Segmented
@@ -73,7 +85,12 @@ export function ReleasesPage() {
         <div className={cn("grid items-start gap-4", environments.length > 1 && "sm:grid-cols-2")}>
           {environments.map((e) => (
             <div key={e} className={cn("min-w-0", e !== picked && "max-sm:hidden")}>
-              <EnvironmentReleases projectId={projectId} environment={e} repo={repo} />
+              <EnvironmentReleases
+                projectId={projectId}
+                environment={e}
+                repo={repo}
+                rollback={rollback}
+              />
             </div>
           ))}
         </div>

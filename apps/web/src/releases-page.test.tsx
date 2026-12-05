@@ -118,9 +118,36 @@ describe("Releases page", () => {
     ).toBeTruthy();
     expect(h.codeHost.workflowRuns.size).toBe(0);
     await h.user.click(within(dialog).getByRole("button", { name: "Roll back" }));
-    expect(await within(prod).findByText(/^Requested: prod will serve/)).toBeTruthy();
+    expect(await screen.findByText(/^Requested: prod will serve/)).toBeTruthy();
     const [run] = [...h.codeHost.workflowRuns.values()];
     expect(run?.inputs).toMatchObject({ action: "rollback", environment: "prod" });
+  });
+
+  it("GivenARollbackJustAsked_WhenAnotherIsConfirmedWithinAMinute_ThenItSaysWhyNotStarted", async () => {
+    const h = await open({ deployKind: "cloud-run", environments: "prod-only" });
+    const prod = await column("prod");
+    const rollBack = async () => {
+      const button = await within(prod).findByRole("button", { name: "Roll back to this" });
+      await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+      await h.user.click(button);
+      await h.user.click(await screen.findByRole("button", { name: "Roll back" }));
+    };
+    await rollBack();
+    await screen.findByText(/^Requested:/);
+    await rollBack();
+    expect(
+      await screen.findByText(/^Rollback not started: one release request per project/),
+    ).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(h.codeHost.workflowRuns.size).toBe(1);
+  });
+
+  it("GivenOnlyOneSucceededDevRelease_WhenThePageOpens_ThenDevOffersNoRollback", async () => {
+    await open({ deployKind: "cloud-run", environments: "dev-and-prod" });
+    const dev = await column("dev");
+    await within(dev).findByText("web-dev-00009");
+    expect(within(dev).getByText("Live")).toBeTruthy();
+    expect(within(dev).queryByRole("button", { name: "Roll back to this" })).toBeNull();
   });
 
   it("GivenTheRollbackDialog_WhenCancelled_ThenNothingStarts", async () => {

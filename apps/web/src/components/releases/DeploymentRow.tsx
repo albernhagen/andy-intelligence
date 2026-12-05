@@ -25,6 +25,7 @@ export function DeploymentRow({
   repo,
   live = false,
   onRollback,
+  rollbackPending = false,
 }: {
   item: ReleaseListItem;
   projectId: string;
@@ -34,6 +35,8 @@ export function DeploymentRow({
   live?: boolean;
   /** Offered when the environment can roll back to this deployment: opens the confirm step. */
   onRollback?: () => void;
+  /** A rollback is being asked: the button stays, disabled. */
+  rollbackPending?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const d = item.deployment;
@@ -75,6 +78,7 @@ export function DeploymentRow({
             type="button"
             size="sm"
             variant="ghost"
+            disabled={rollbackPending}
             onClick={onRollback}
             className="shrink-0 text-muted-foreground max-sm:min-h-11"
           >

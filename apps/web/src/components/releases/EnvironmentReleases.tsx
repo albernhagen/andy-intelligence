@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { errorText } from "@/lib/api";
-import { useReleases, useRollback } from "@/lib/queries";
+import { useReleases, type useRollback } from "@/lib/queries";
 import { DeploymentRow } from "./DeploymentRow";
 
 /** Set-up steps for a project's environments, linked when there is nothing to list. */
@@ -29,6 +29,17 @@ export const DEPLOY_RUNBOOK =
 export function liveDeploymentId(items: readonly ReleaseListItem[]): string | null {
   const live = items.find((i) => i.deployment.status === "succeeded" && i.deployment.revision);
   return live?.deployment.id ?? null;
+}
+
+/** The page's one rollback write: the cap is per project, so every column shares its state. */
+export type RollbackWrite = ReturnType<typeof useRollback>;
+
+/** The page's line for the last rollback asked from a column, or null. */
+export function rollbackLine(rollback: RollbackWrite): string | null {
+  if (rollback.error) return `Rollback not started: ${errorText(rollback.error)}`;
+  if (rollback.data)
+    return `Requested: ${rollback.data.summary.replace(/\.$/, "")}. release.yml is running.`;
+  return null;
 }
 
 interface RollbackAsk {
@@ -45,13 +56,14 @@ export function EnvironmentReleases({
   projectId,
   environment,
   repo,
+  rollback,
 }: {
   projectId: string;
   environment: "prod" | "dev";
   repo: string | null;
+  rollback: RollbackWrite;
 }) {
   const releases = useReleases(projectId, environment);
-  const rollback = useRollback(projectId);
   const [ask, setAsk] = useState<RollbackAsk | null>(null);
 
   const items = releases.data?.items ?? [];
@@ -60,7 +72,7 @@ export function EnvironmentReleases({
   /** The confirm step for rolling back to `item`, or undefined when it can't be the target. */
   const offer = (item: ReleaseListItem) => {
     const d = item.deployment;
-    if (d.id === live || d.status !== "succeeded" || !d.revision || rollback.isPending) return;
+    if (d.id === live || d.status !== "succeeded" || !d.revision) return;
     const target = rollbackTarget(deployments, environment, d.revision);
     if (typeof target === "string") return;
     const shipped = item.tickets.map((t) => t.key).join(", ");
@@ -77,20 +89,9 @@ export function EnvironmentReleases({
     rollback.mutate({ environment, revision: ask.revision });
     setAsk(null);
   };
-  const line = rollback.error
-    ? `Rollback not started: ${errorText(rollback.error)}`
-    : rollback.data
-      ? `Requested: ${rollback.data.summary.replace(/\.$/, "")}. release.yml is running.`
-      : null;
-
   return (
     <section aria-label={environment} className="min-w-0 space-y-2">
       <h3 className="text-sm font-semibold">{environment}</h3>
-      {line && (
-        <p role="status" className="text-sm text-muted-foreground">
-          {line}
-        </p>
-      )}
       {releases.isPending ? (
         <ListSkeleton />
       ) : releases.isError ? (
@@ -115,6 +116,7 @@ export function EnvironmentReleases({
               repo={repo}
               live={item.deployment.id === live}
               onRollback={offer(item)}
+              rollbackPending={rollback.isPending}
             />
           ))}
         </ul>
