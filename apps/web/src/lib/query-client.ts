@@ -7,6 +7,13 @@ import { TOAST_VIEWPORT_ATTR } from "@/lib/toast-viewport";
 export const SHOWN_CHECK_MS = 100;
 
 /**
+ * Mutation `meta` key: the hook says every failure itself (a toast of its own, or an inline line),
+ * so the net stays out. Without it a hook's own toast and the net's both fired, when the screen
+ * that showed the error unmounted within `SHOWN_CHECK_MS`.
+ */
+export const SAYS_ITS_ERRORS = "saysItsErrors";
+
+/**
  * The app's one query client (AI-449: no silent buttons). Every failed write is seen: when the
  * screen that made it doesn't show the failure's message, a toast does. Screens keep their own
  * error lines; the toast is the net under the ones that forgot.
@@ -14,7 +21,11 @@ export const SHOWN_CHECK_MS = 100;
 export function makeQueryClient(config: QueryClientConfig = {}): QueryClient {
   return new QueryClient({
     ...config,
-    mutationCache: new MutationCache({ onError: (error) => void reportUnlessShown(error) }),
+    mutationCache: new MutationCache({
+      onError: (error, _vars, _result, mutation) => {
+        if (mutation.meta?.[SAYS_ITS_ERRORS] !== true) reportUnlessShown(error);
+      },
+    }),
   });
 }
 

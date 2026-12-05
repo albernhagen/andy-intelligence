@@ -17,6 +17,7 @@ import { useLivePoll } from "@/lib/live";
 import { toast } from "@/components/ui/toast";
 import { errorText } from "@/lib/api";
 import { useProjects } from "@/lib/queries";
+import { SAYS_ITS_ERRORS } from "@/lib/query-client";
 import type { SetupFacts } from "@andy/domain";
 
 /** The setup path's reads and writes (AI-373), over routes the API already had plus GET brief. */
@@ -169,6 +170,9 @@ export function plannedMilestoneName(plan: ProjectPlan, i: number): string {
   return `M${i + 1}: ${plainAnswer(plan.proposal.milestones[i]!.title)}`;
 }
 
+/** A park that failed after the plan was approved: the step moves on, so a toast says it (not inline). */
+export class PlanParkError extends Error {}
+
 /**
  * Approves the plan, then parks the milestones Andy chose to park. Approval creates every
  * milestone approved with its case (ADR-0149); each park is the owner's logged status change, as
@@ -193,7 +197,7 @@ export function useApprovePlan(projectId: string) {
       for (const i of parked) {
         const name = plannedMilestoneName(plan, i);
         const found = milestones.find((m) => m.name === name);
-        if (!found) throw new Error(`Approved, but couldn't find ${name} to park it`);
+        if (!found) throw new PlanParkError(`Approved, but couldn't find ${name} to park it`);
         try {
           unwrap(
             await api.PATCH("/api/projects/{projectId}/milestones/{milestoneId}", {
@@ -202,20 +206,27 @@ export function useApprovePlan(projectId: string) {
             }),
           );
         } catch (err) {
-          throw new Error(`Approved, but couldn't park ${name}: ${errorText(err)}`, { cause: err });
+          throw new PlanParkError(`Approved, but couldn't park ${name}: ${errorText(err)}`, {
+            cause: err,
+          });
         }
         names.push(name);
       }
       return { plan: decided.plan, parked: names };
     },
+    // A park error is the toast below; any other is the approve step's inline line.
+    meta: { [SAYS_ITS_ERRORS]: true },
     // On the hook, not the caller: an approved plan moves the page to the next step, which
-    // unmounts the approve step and would drop its error, so a park that failed is said here.
-    onError: (err) =>
+    // unmounts the approve step and would drop its error, so a park that failed is said here. A
+    // failed approval keeps the step, which shows that error inline.
+    onError: (err) => {
+      if (!(err instanceof PlanParkError)) return;
       toast({
         title: "A milestone wasn't parked",
         description: `${errorText(err)}. It is approved; park it on the roadmap.`,
         tone: "destructive",
-      }),
+      });
+    },
     onSettled: () => queryClient.invalidateQueries(),
   });
 }
