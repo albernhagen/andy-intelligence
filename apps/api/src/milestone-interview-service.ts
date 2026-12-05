@@ -51,6 +51,10 @@ import { storedChatTurn } from "./stored-chat";
  * gateway's per turn, one turn in flight per project, one interview per project at a time.
  */
 
+/** The message auto-plan's milestone draft sends in place of Andy's (AI-546). */
+const AUTO_PLAN_NOTE =
+  "Auto-plan: draft this milestone's epics and each epic's stories from the brief and the milestone. Ask every open decision as a question rather than choosing silently.";
+
 export const OFF_NO_GATEWAY = "chat needs the spend ledger and the Claude API adapter";
 
 export class MilestoneInterviewService {
@@ -130,8 +134,10 @@ export class MilestoneInterviewService {
     actor: EventActor,
     note: string,
     onEvent: (event: ChatEvent) => void,
+    /** Auto-plan's first draft (AI-546): as `system`, with no owner check. */
+    { auto = false }: { auto?: boolean } = {},
   ): Promise<MilestoneInterviewTurnResult> {
-    const { project, milestone, all } = await this.own(projectId, milestoneId, actor);
+    const { project, milestone, all } = await this.own(projectId, milestoneId, actor, auto);
     if (!this.chat) return { kind: "off", reason: OFF_NO_GATEWAY };
     const message = this.compose(project, milestoneId, note);
     this.refuse(project, milestone, all, message);
@@ -207,6 +213,17 @@ export class MilestoneInterviewService {
   }
 
   /**
+   * Auto-plan's first draft of a milestone's epics (AI-546, ADR-0209): one turn as `system`
+   * with the fixed auto-plan note; throws with the reason when it can't run (chat off, a cap).
+   */
+  async autoDraft(projectId: string, milestoneId: string): Promise<void> {
+    const result = await this.turn(projectId, milestoneId, "system", AUTO_PLAN_NOTE, () => {}, {
+      auto: true,
+    });
+    if (result.kind === "off" || result.kind === "failed") throw new Error(result.reason);
+  }
+
+  /**
    * Andy answers one of the draft's questions (AI-485, ADR-0191). The answer is stored on the
    * draft; when it settles the last required one (or the last one, with none required), a redraft
    * turn runs now with every answer, as Andy, and its result comes back with the draft. A redraft
@@ -240,8 +257,8 @@ export class MilestoneInterviewService {
   }
 
   /**
-   * Every milestone interview whose draft has questions Andy hasn't answered (AI-485), across
-   * projects, for the Needs-you inbox. An accept under way leaves it out. The interview is the
+   * Every milestone interview with a draft (AI-485; AI-546: questions Andy hasn't answered, or
+   * none left and the draft ready to accept), across projects, for the Needs-you inbox. An accept under way leaves it out. The interview is the
    * owner's, so anyone else gets an empty list (not an error: every inbox and status read calls it).
    */
   async waiting(actor: EventActor): Promise<WaitingMilestoneInterview[]> {
@@ -250,8 +267,8 @@ export class MilestoneInterviewService {
     for (const project of await this.tracker.listProjects()) {
       const stored = project.milestoneInterview;
       if (!stored?.draft || stored.accept) continue;
+      // AI-546: a draft with nothing left to answer waits too, for Andy to accept it.
       const open = milestoneInterviewQuestions(stored.draft).filter((q) => !q.answer);
-      if (open.length === 0) continue;
       const milestone = (await this.milestones.list(project.id)).find(
         (m) => m.id === stored.milestoneId,
       );
@@ -309,8 +326,8 @@ export class MilestoneInterviewService {
     if (refused) throw new DomainError("not_acceptable", refused);
   }
 
-  private async own(projectId: string, milestoneId: string, actor: EventActor) {
-    requireCan(actor, "start_run", projectId);
+  private async own(projectId: string, milestoneId: string, actor: EventActor, auto = false) {
+    if (!auto) requireCan(actor, "start_run", projectId);
     const project = await this.tracker.getProject(projectId);
     if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
     const all = await this.milestones.list(projectId);

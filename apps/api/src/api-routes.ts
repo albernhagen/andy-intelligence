@@ -4,6 +4,7 @@
 // path (AI-145): a module exports `apiRoutes: RouteModule` and gets one line here. Order is not
 // significant: `routes.test.ts` proves no two routes can match the same request.
 export { apiRoutes as architecture } from "./architecture-seed";
+export { apiRoutes as autoPlan } from "./auto-plan";
 export { apiRoutes as board } from "./board";
 export { apiRoutes as brief } from "./brief";
 export { apiRoutes as catchUps } from "./catch-ups";

@@ -30,6 +30,7 @@ import {
   BriefService,
   IdeateService,
   ProjectPlanService,
+  AutoPlan,
   EpicBreakdownService,
   MilestoneReviewService,
   ProjectTaskResults,
@@ -768,6 +769,23 @@ export function createServices(raw: AppDeps): Services {
     deps.epicBreakdowns && milestoneService
       ? new EpicBreakdownService(deps.tracker, deps.epicBreakdowns, service, milestoneService, now)
       : null;
+  // AI-546: auto-plan drafts the current milestones' epics and breakdowns on its own, as
+  // `system`, capped per project per day; the web and MCP `run_auto_plan` start a sweep.
+  const autoPlan =
+    breakdowns && milestoneService && milestoneInterview
+      ? new AutoPlan({
+          tracker: deps.tracker,
+          milestones: milestoneService,
+          hasBreakdown: async (projectId, epicId) =>
+            (await breakdowns.get(projectId, epicId)).breakdown !== null,
+          startBreakdown: async (projectId, epicId) => {
+            await runs.requestEpicTask(projectId, epicId, "system", { auto: true });
+          },
+          startInterview: (projectId, milestoneId) =>
+            milestoneInterview.autoDraft(projectId, milestoneId),
+          now,
+        })
+      : null;
   // AI-483: milestone-end reviews; their tasks start through `runs` (automatically, via the epic
   // stage hook above, or by Andy).
   const reviews: MilestoneReviewService | null =
@@ -917,6 +935,7 @@ export function createServices(raw: AppDeps): Services {
     milestoneInterview,
     refineChat,
     breakdowns,
+    autoPlan,
     milestoneReviews: reviews,
     configProposals,
     configRevert,

@@ -72,6 +72,7 @@ import {
   projectRefineChatPatch,
   projectOnboardingPatch,
 } from "../entities";
+import { projectAutoPlanPatch } from "../entities/auto-plan";
 
 /**
  * Ports (ARCHITECTURE §6). Adapters implement these; the domain only sees these types.
@@ -259,6 +260,7 @@ export const ProjectPatch = z.strictObject({
   autoRefine: z.boolean().optional(),
   autoBump: z.boolean().optional(),
   autoCatchUp: z.boolean().optional(),
+  ...projectAutoPlanPatch,
   autoBuild: z.boolean().optional(),
   buildEnabled: z.boolean().optional(),
   buildEnabledBy: z.string().max(320).nullable().optional(),
@@ -293,6 +295,7 @@ export const ProjectSettings = ProjectPatch.pick({
   autoRefine: true,
   autoBump: true,
   autoCatchUp: true,
+  autoPlan: true,
   autoBuild: true,
   buildEnabled: true,
   planApproval: true,
