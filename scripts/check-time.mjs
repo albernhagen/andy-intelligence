@@ -1,18 +1,25 @@
 #!/usr/bin/env node
-// Slow-check warning (AI-513). Every PR check should take a few minutes (Andy, Dec 3). When a
-// watched workflow's run finishes, this reads how long each of its jobs took and, when any ran past
-// the budget, adds a neutral `slow check: <workflow>` check run on the run's commit naming them.
-// It never fails anything, an API error included: a slow job is a warning to fix, not a gate.
+// Slow-check warning (AI-513). Every PR check should take a few minutes (Andy, Dec 3). An hourly
+// sweep (AI-554) reads the watched workflows' runs that finished in the last WINDOW_MINUTES and,
+// for each whose jobs ran past the budget, adds a neutral `slow check: <workflow>` check run on the
+// run's commit naming them, once per commit. It never fails anything, an API error included: a slow
+// job is a warning to fix, not a gate. (It used to run from `workflow_run`, which put one more
+// check run on main's newest commit for every finished PR workflow.)
 //
-// Runs from `workflow_run` with the job's own token (`checks: write`, `actions: read`) and only
-// reads job names and times through the API: none of the PR's code runs here (.github/AGENTS.md).
+// Runs on a schedule with the job's own token (`checks: write`, `actions: read`) and only reads
+// run and job names and times through the API: none of a PR's code runs here (.github/AGENTS.md).
 //
-// Env: GH_TOKEN, GH_REPO (owner/repo), RUN_ID, HEAD_SHA, WORKFLOW_NAME, BUDGET_MINUTES (default 5).
+// Env: GH_TOKEN, GH_REPO (owner/repo), WORKFLOWS (one workflow name per line), BUDGET_MINUTES
+// (default 5), WINDOW_MINUTES (default 75: an hourly schedule's runs overlap, and a commit that
+// already has its `slow check` run is skipped).
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 export const DEFAULT_BUDGET_MINUTES = 5;
+export const DEFAULT_WINDOW_MINUTES = 75;
+const MAX_RUNS = 300; // per workflow and sweep (ADR-0028): far past an hour's runs of one workflow
+const CREATED_MARGIN_MINUTES = 60; // longer than any watched job's timeout
 const MAX_PAGES = 5; // 500 jobs: far past any workflow's matrix
 
 /** The budget in minutes from the repo variable's text: a whole number 1 to 120, else the default. */
@@ -76,17 +83,12 @@ export function jobsOf({ gh, repo, runId }) {
 }
 
 /** Checks one run; adds the check run when a job was slow. Returns what it found. */
-export function check({ env, gh }) {
-  const repo = env.GH_REPO;
-  const runId = env.RUN_ID;
-  const sha = env.HEAD_SHA;
-  if (!/^[\w.-]+\/[\w.-]+$/.test(repo ?? "")) throw new Error("GH_REPO is not owner/repo");
-  if (!/^\d+$/.test(runId ?? "")) throw new Error("RUN_ID is not a number");
-  if (!/^[0-9a-f]{40}$/.test(sha ?? "")) throw new Error("HEAD_SHA is not a commit");
-  const budget = budgetOf(env.BUDGET_MINUTES);
+export function check({ gh, repo, runId, sha, workflow, budget }) {
+  if (!/^\d+$/.test(String(runId ?? ""))) throw new Error("run id is not a number");
+  if (!/^[0-9a-f]{40}$/.test(sha ?? "")) throw new Error("head sha is not a commit");
   const slow = slowJobs(jobsOf({ gh, repo, runId }), budget);
   if (slow.length === 0) return { budget, slow };
-  const report = reportOf(env.WORKFLOW_NAME, slow, budget);
+  const report = reportOf(workflow, slow, budget);
   gh(
     ["api", "-X", "POST", `repos/${repo}/check-runs`, "--input", "-"],
     JSON.stringify({
@@ -100,6 +102,83 @@ export function check({ env, gh }) {
   return { budget, slow, report };
 }
 
+/**
+ * The watched workflows' runs from this repo that finished at or after `since`, listed per
+ * workflow so other workflows' runs never use up the cap. A run is listed by when it was created,
+ * so the listing reaches back CREATED_MARGIN_MINUTES further (no watched job runs longer); what
+ * counts is when it finished (`updated_at`). Returns the runs and the workflows that hit the cap.
+ */
+export function finishedRuns({ gh, repo, workflows, since }) {
+  const wanted = new Set(workflows);
+  const ids = [];
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const res = gh(["api", `repos/${repo}/actions/workflows?per_page=100&page=${page}`]);
+    const batch = res?.workflows ?? [];
+    for (const w of batch) if (wanted.has(w.name)) ids.push(w.id);
+    if (batch.length < 100) break;
+  }
+  const createdSince = isoMinute(Date.parse(since) - CREATED_MARGIN_MINUTES * 60_000);
+  const runs = [];
+  const capped = [];
+  for (const id of ids) {
+    let page = 1;
+    for (; page * 100 <= MAX_RUNS; page++) {
+      const res = gh([
+        "api",
+        `repos/${repo}/actions/workflows/${id}/runs?status=completed&created=%3E%3D${createdSince}&per_page=100&page=${page}`,
+      ]);
+      const batch = res?.workflow_runs ?? [];
+      for (const r of batch) {
+        if (r.head_repository?.full_name !== repo) continue; // forks: no write here
+        if (r.conclusion === "cancelled" || r.conclusion === "skipped") continue;
+        if (!(Date.parse(r.updated_at) >= Date.parse(since))) continue;
+        runs.push(r);
+      }
+      if (batch.length < 100) break;
+    }
+    if (page * 100 > MAX_RUNS) capped.push(id);
+  }
+  return { runs, capped };
+}
+
+/** Whether the whole run took longer than the budget (else none of its jobs can have). */
+export function couldBeSlow(r, budgetMinutes) {
+  const ms = Date.parse(r.updated_at) - Date.parse(r.run_started_at ?? r.created_at);
+  return !Number.isFinite(ms) || ms > budgetMinutes * 60_000;
+}
+
+const isoMinute = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
+
+/** Whether the commit already has this workflow's `slow check` run. */
+export function alreadyFlagged({ gh, repo, sha, workflow }) {
+  const name = encodeURIComponent(reportOf(workflow, [], 0).name);
+  const res = gh(["api", `repos/${repo}/commits/${sha}/check-runs?check_name=${name}&per_page=1`]);
+  return (res?.total_count ?? 0) > 0;
+}
+
+/** The sweep: every slow run in the window gets its check run. Returns what it found. */
+export function sweep({ env, gh, now = Date.now() }) {
+  const repo = env.GH_REPO;
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo ?? "")) throw new Error("GH_REPO is not owner/repo");
+  const workflows = String(env.WORKFLOWS ?? "")
+    .split("\n")
+    .map((w) => w.trim())
+    .filter(Boolean);
+  const budget = budgetOf(env.BUDGET_MINUTES);
+  const n = Number(env.WINDOW_MINUTES);
+  const window = Number.isInteger(n) && n >= 1 && n <= 1440 ? n : DEFAULT_WINDOW_MINUTES;
+  const since = isoMinute(now - window * 60_000);
+  const found = [];
+  const { runs, capped } = finishedRuns({ gh, repo, workflows, since });
+  for (const r of runs) {
+    if (!couldBeSlow(r, budget)) continue;
+    if (alreadyFlagged({ gh, repo, sha: r.head_sha, workflow: r.name })) continue;
+    const result = check({ gh, repo, runId: r.id, sha: r.head_sha, workflow: r.name, budget });
+    if (result.report) found.push({ workflow: plain(r.name), ...result });
+  }
+  return { budget, found, capped };
+}
+
 function ghCli(args, input) {
   const out = execFileSync("gh", args, {
     encoding: "utf8",
@@ -110,32 +189,39 @@ function ghCli(args, input) {
 }
 
 /**
- * Runs `check` and reports to `out` (a line writer). Never fails: an API error (e.g. a read-only
- * token on a Dependabot PR's run, or a GitHub outage) becomes a warning naming it.
+ * Runs the sweep and reports to `out` (a line writer). Never fails: an API error (e.g. a GitHub
+ * outage) becomes a warning naming it.
  */
-export function run({ env, gh, out }) {
-  const workflow = plain(env.WORKFLOW_NAME);
+export function run({ env, gh, out, now }) {
   let result;
   try {
-    result = check({ env, gh });
+    result = sweep({ env, gh, now });
   } catch (err) {
     const why = plain(String(err?.message ?? err).split("\n")[0]);
-    out(`::warning title=slow check::Couldn't check job times for ${workflow}: ${why}`);
+    out(`::warning title=slow check::Couldn't check job times: ${why}`);
     return { error: why };
   }
-  const { budget, slow, report } = result;
-  out(
-    report
-      ? `::warning title=slow check::${report.title} in ${workflow}: ${slow.map((j) => `${j.name} ${j.minutes} min`).join(", ")}`
-      : `Every job of ${workflow} finished within ${budget} min.`,
-  );
+  const { budget, found, capped = [] } = result;
+  if (capped.length)
+    out(
+      `::warning title=slow check::Read only the newest ${MAX_RUNS} runs of ${capped.length} workflow(s) (ids ${capped.join(", ")}); older slow runs in the window weren't checked.`,
+    );
+  if (found.length === 0) out(`Every finished run's jobs took at most ${budget} min.`);
+  for (const f of found) {
+    out(
+      `::warning title=slow check::${f.report.title} in ${f.workflow}: ${f.slow.map((j) => `${j.name} ${j.minutes} min`).join(", ")}`,
+    );
+  }
   return result;
 }
 
 function main() {
   const r = run({ env: process.env, gh: ghCli, out: (l) => process.stdout.write(`${l}\n`) });
-  if (process.env.GITHUB_STEP_SUMMARY && r.report) {
-    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${r.report.summary}\n`);
+  if (process.env.GITHUB_STEP_SUMMARY && r.found?.length) {
+    appendFileSync(
+      process.env.GITHUB_STEP_SUMMARY,
+      `${r.found.map((f) => f.report.summary).join("\n\n")}\n`,
+    );
   }
 }
 
