@@ -1064,6 +1064,15 @@ export const PullRequest = z.object({
     .optional(),
   /** Label names (AI-215, capped); absent when not read, which the merge verdict treats as unknown. */
   labels: z.array(z.string().max(100)).max(100).nullable().optional(),
+  /** Files and lines the PR changes (AI-548: the merge card); absent or null when not read. */
+  size: z
+    .object({
+      files: z.number().int().nonnegative(),
+      additions: z.number().int().nonnegative(),
+      deletions: z.number().int().nonnegative(),
+    })
+    .nullable()
+    .optional(),
 });
 export type PullRequest = z.infer<typeof PullRequest>;
 
@@ -1300,8 +1309,17 @@ export const HeadCheck = z.object({
   sourceId: z.string().nullable(),
   /** The host's id of this check run, for reading its log (AI-443); null or absent when unknown. */
   id: z.number().int().positive().nullable().optional(),
+  /** The check's page on the code host (AI-548); null or absent when unknown. */
+  url: z.url().nullable().optional(),
 });
 export type HeadCheck = z.infer<typeof HeadCheck>;
+
+/** One note a check left on its run (AI-548: CI's changed-line coverage). Untrusted, capped. */
+export const CheckAnnotation = z.object({
+  title: z.string().max(256),
+  message: z.string().max(1000),
+});
+export type CheckAnnotation = z.infer<typeof CheckAnnotation>;
 
 /** A check a branch requires; `sourceId` null means any reporter counts. */
 export const RequiredCheck = z.object({
