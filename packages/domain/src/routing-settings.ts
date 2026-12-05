@@ -12,7 +12,9 @@ import {
   type ProviderRouting,
   type Route,
   type RunStep,
+  type StepMode,
   type StepTier,
+  type UiStep,
   type RoutingConfig,
   type RoutingConfigStore,
   type TierKey,
@@ -42,7 +44,13 @@ function log(severity: "INFO" | "ERROR", message: string, fields: object = {}) {
 }
 
 /** The editable part of a config: what a save sends. */
-export type RoutingFields = Pick<RoutingConfig, "providers" | "tiers" | "steps">;
+export type RoutingFields = Pick<RoutingConfig, "providers" | "tiers" | "steps" | "modes">;
+
+/**
+ * What a REST save sends: `modes` may be left out (a client from before AI-531), and then the
+ * stored modes stay as they are rather than resetting to inline.
+ */
+export type RoutingSaveFields = Omit<RoutingFields, "modes"> & { modes?: RoutingFields["modes"] };
 
 /** A project's routing: its own config (null when it follows global) and what applies. */
 export interface ProjectRouting {
@@ -52,7 +60,7 @@ export interface ProjectRouting {
   effective: RoutingConfig;
 }
 
-const FIELDS = ["providers", "tiers", "steps"] as const;
+const FIELDS = ["providers", "tiers", "steps", "modes"] as const;
 
 /** The change log's reason for a confirm (AI-439). */
 export const CONFIRM_REASON = "Confirmed the routing at setup";
@@ -109,14 +117,14 @@ export class RoutingSettings {
 
   /** Saves the global config. `ifUpdatedAt` is the `updatedAt` read (null: never stored). */
   async putGlobal(
-    fields: RoutingFields,
+    fields: RoutingSaveFields,
     ifUpdatedAt: string | null,
     actor: EventActor,
     reason?: string,
   ): Promise<RoutingConfig> {
     requireCan(actor, "change_routing", null);
-    const input = this.input(null, fields);
     const before = await this.store.getGlobal();
+    const input = this.input(null, { ...fields, modes: fields.modes ?? before.modes });
     const saved = await this.store.put(input, ifUpdatedAt);
     await this.record(null, before, saved, actor, reason);
     return saved;
@@ -129,19 +137,20 @@ export class RoutingSettings {
    */
   async putProject(
     projectId: string,
-    fields: RoutingFields,
+    fields: RoutingSaveFields,
     ifUpdatedAt: string | null,
     actor: EventActor,
     reason?: string,
   ): Promise<RoutingConfig> {
     requireCan(actor, "change_routing", projectId);
     await this.requireProject(projectId);
-    const input = this.input(projectId, fields);
+    const before = await this.store.getProject(projectId);
+    const modes = fields.modes ?? (before ?? (await this.store.getGlobal())).modes;
+    const input = this.input(projectId, { ...fields, modes });
     const off = alwaysOnProblems(projectId, input);
     if (off.length > 0) {
       throw new DomainError("invalid_field", "this project must keep a provider on", off);
     }
-    const before = await this.store.getProject(projectId);
     const saved = await this.store.put(input, ifUpdatedAt);
     await this.record(projectId, before, saved, actor, reason);
     return saved;
@@ -198,6 +207,20 @@ export class RoutingSettings {
     return this.edit(projectId, actor, reason, (f) => ({
       ...f,
       steps: { ...f.steps, [step]: tier },
+    }));
+  }
+
+  /** Sets whether a UI step runs inline or as its agent task (AI-531, ADR-0207). */
+  async setStepMode(
+    projectId: string | null,
+    step: UiStep,
+    mode: StepMode,
+    actor: EventActor,
+    reason?: string,
+  ): Promise<RoutingConfig> {
+    return this.edit(projectId, actor, reason, (f) => ({
+      ...f,
+      modes: { ...f.modes, [step]: mode },
     }));
   }
 
@@ -405,9 +428,10 @@ const pick = (c: RoutingConfig): RoutingFields => ({
   providers: c.providers,
   tiers: c.tiers,
   steps: c.steps,
+  modes: c.modes,
 });
 
-/** Before and after of each changed part (providers, tiers, steps); `from` null on a first save. */
+/** Before and after of each changed part (providers, tiers, steps, modes); `from` null on a first save. */
 export function routingDiff(before: RoutingConfig | null, after: RoutingConfig): SettingsDiff {
   const diff: SettingsDiff = {};
   for (const field of FIELDS) {
