@@ -7,6 +7,12 @@ import { SETTLED_ANSWERS_MAX, type Question, type SettledAnswer } from "@andy/co
  * again two rounds after Andy answered them.
  */
 
+/**
+ * At most this many characters of settled question and answer text in all, so a prompt stays
+ * well under `RUN_PROMPT_MAX` (security review on PR 599).
+ */
+export const SETTLED_ANSWERS_CHARS_MAX = 20_000;
+
 /** The prompt line every drafting step carries with its settled answers. */
 export const SETTLED_ANSWERS_RULE =
   "Every entry under answers is a decision Andy already made, in this or an earlier draft: build it in, and never ask it again, reworded or narrowed. Ask only what no answer covers; if an answer conflicts with other text, follow the answer and say so in summary instead of asking.";
@@ -15,7 +21,8 @@ const key = (question: string) => question.trim().replace(/\s+/g, " ").toLowerCa
 
 /**
  * `older` then `newer`, one entry per question line (case and spacing ignored), the newer answer
- * winning and moving to the end; at most `SETTLED_ANSWERS_MAX`, dropping the oldest.
+ * winning and moving to the end; at most `SETTLED_ANSWERS_MAX` entries and
+ * `SETTLED_ANSWERS_CHARS_MAX` characters, dropping the oldest.
  */
 export function mergeSettled(
   ...lists: readonly (readonly SettledAnswer[] | null | undefined)[]
@@ -28,7 +35,15 @@ export function mergeSettled(
       byKey.set(k, { question: entry.question, answer: entry.answer });
     }
   }
-  return [...byKey.values()].slice(-SETTLED_ANSWERS_MAX);
+  const newestFirst = [...byKey.values()].slice(-SETTLED_ANSWERS_MAX).reverse();
+  const kept: SettledAnswer[] = [];
+  let chars = 0;
+  for (const entry of newestFirst) {
+    chars += entry.question.length + entry.answer.length;
+    if (chars > SETTLED_ANSWERS_CHARS_MAX) break;
+    kept.push(entry);
+  }
+  return kept.reverse();
 }
 
 /** A ticket's answered questions, oldest answer first, as settled answers (same rules as above). */

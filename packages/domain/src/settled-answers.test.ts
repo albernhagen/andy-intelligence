@@ -1,6 +1,6 @@
 import { SETTLED_ANSWERS_MAX, type Question } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
-import { mergeSettled, settledFromQuestions } from "./settled-answers";
+import { SETTLED_ANSWERS_CHARS_MAX, mergeSettled, settledFromQuestions } from "./settled-answers";
 import { draftPriorAnswers, nextSettled } from "./draft-questions";
 
 const q = (question: string, answer = "Yes") => ({
@@ -45,6 +45,17 @@ describe("settled answers (AI-559)", () => {
     const merged = mergeSettled(many);
     expect(merged).toHaveLength(SETTLED_ANSWERS_MAX);
     expect(merged[0]!.question).toBe("Q5?");
+  });
+
+  it("GivenLongAnswers_WhenMerged_ThenTheTotalStaysUnderTheCharacterCap", () => {
+    const long = Array.from({ length: 20 }, (_, i) => ({
+      question: `Q${i}?`,
+      answer: "x".repeat(2_000),
+    }));
+    const merged = mergeSettled(long);
+    const chars = merged.reduce((n, e) => n + e.question.length + e.answer.length, 0);
+    expect(chars).toBeLessThanOrEqual(SETTLED_ANSWERS_CHARS_MAX);
+    expect(merged.at(-1)!.question).toBe("Q19?");
   });
 
   it("GivenTicketQuestions_WhenSettled_ThenOnlyAnsweredOnesInAnswerOrder", () => {
