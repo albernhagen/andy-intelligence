@@ -313,6 +313,36 @@ describe("GitHub webhook receiver", () => {
       expect((await tracker.getTicket("ai", t.id))?.stage).toBe("done");
     });
 
+    it("GivenAMergeDeliveryWasMissed_WhenALaterDeliveryArrivesAfterAnHour_ThenTheSweepMovesTheTicket", async () => {
+      // AI-537: PR #31 merged on GitHub but its `closed` delivery never came.
+      const t = await inProgressTicket();
+      await deliver({ payload: keyed("opened"), id: "d-open" });
+      host.pullRequests.set(31, {
+        pullRequest: {
+          number: 31,
+          state: "merged",
+          draft: false,
+          title: "M1.5: GitHub App",
+          bodyFirstLine: "https://ai.andybernhagen.com/p/ai/t/AI-1",
+          fromFork: false,
+          intoDefaultBranch: true,
+          headRef: "m1.x/pr-ticket-moves",
+          headSha: "abc123",
+          baseRef: "main",
+          url: `https://github.com/${REPO}/pull/31`,
+        },
+        files: { items: [], complete: true },
+        checks: { items: [], complete: true },
+        commits: { items: [], complete: true },
+      });
+      clock = new Date(clock.getTime() + 61 * 60_000);
+      await deliver({ payload: { ...keyed("edited"), action: "edited" }, id: "d-later" });
+      expect((await tracker.getTicket("ai", t.id))?.stage).toBe("done");
+      const last = (await tracker.listEvents("ai", t.id)).at(-1);
+      expect(last).toMatchObject({ kind: "comment", actor: "system" });
+      expect(last?.body).toContain("PR sweep");
+    });
+
     it("GivenTheVerifyingSwitchOff_WhenADeployingProjectsPullRequestMerges_ThenDoneAsToday", async () => {
       await tracker.updateProject("ai", { deployKind: "cloud-run" });
       const t = await inProgressTicket();
