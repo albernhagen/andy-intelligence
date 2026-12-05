@@ -109,9 +109,15 @@ const waiting: WaitingEpicBreakdown[] = [
 /** OPS-5's milestone reads as approved, so the panel is the one a breakdown can run on. */
 async function approveMilestone(page: Page) {
   await page.route("**/api/projects/ops/milestones", async (route) => {
-    const response = await route.fetch();
-    const body = (await response.json()) as { status: string }[];
-    await route.fulfill({ response, json: body.map((m) => ({ ...m, status: "approved" })) });
+    // A draft refetches every query when it ends; a refetch still in flight when the test ends
+    // finds its response disposed, which is teardown, not a failure.
+    try {
+      const response = await route.fetch();
+      const body = (await response.json()) as { status: string }[];
+      await route.fulfill({ response, json: body.map((m) => ({ ...m, status: "approved" })) });
+    } catch (err) {
+      if (!page.isClosed() && !String(err).includes("disposed")) throw err;
+    }
   });
 }
 
