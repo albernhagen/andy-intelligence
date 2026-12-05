@@ -162,6 +162,19 @@ async function coverageOf(
   return null;
 }
 
+/** Drops checks absent from a cut-short listing and names their parts in `missing`. */
+export function withoutUnlisted<
+  C extends { state: EvidenceState },
+  R extends { state: EvidenceState },
+>(all: { checks: C[]; reviews: R[] }, missing: EvidencePart[]): { checks: C[]; reviews: R[] } {
+  const listed = <T extends { state: EvidenceState }>(xs: T[], part: EvidencePart) => {
+    const kept = xs.filter((x) => x.state !== "missing");
+    if (kept.length < xs.length) missing.push(part);
+    return kept;
+  };
+  return { checks: listed(all.checks, "checks"), reviews: listed(all.reviews, "reviews") };
+}
+
 export class MergeEvidenceReader {
   constructor(
     private readonly host: EvidenceHost,
@@ -207,8 +220,11 @@ export class MergeEvidenceReader {
     ]);
     const diff = found.size ? { ...found.size, url: `${pr.url}/files` } : null;
     if (!diff) missing.push("diff");
-    const states = required && head ? checkEvidence(required, head, checksUrl) : null;
-    if (!states) missing.push("checks", "reviews");
+    const all = required && head ? checkEvidence(required, head, checksUrl) : null;
+    if (!all) missing.push("checks", "reviews");
+    // A cut-short listing: a check absent from it may be on a later page, so it is unknown,
+    // not "not reported" (as the gate reads it). Left out, with its part named missing.
+    const states = all && head && !head.complete ? withoutUnlisted(all, missing) : all;
     const counts = recent
       ? openFindingsByReviewer(recent, { ...pr, headSha: found.headSha })
       : null;

@@ -150,6 +150,24 @@ describe("merge evidence", () => {
     });
   });
 
+  it("GivenACutShortCheckListing_WhenRead_ThenUnlistedChecksAreUnknownNotUnreported", async () => {
+    const h = host({
+      listHeadChecks: vi.fn(async () => ({
+        complete: false,
+        items: [check("adversarial-review"), check("security-review")],
+      })),
+    });
+    const e = await new MergeEvidenceReader(h, null).read(ticket, {
+      repo: REPO,
+      number: 9,
+      url: URL,
+    });
+    // "check" may be on a later page: left out and named missing, never "not reported".
+    expect(e.checks).toEqual([]);
+    expect(e.reviews?.map((r) => r.state)).toEqual(["passed", "passed"]);
+    expect(e.missing).toEqual(["checks"]);
+  });
+
   it("GivenCiReportedNoCoverage_WhenRead_ThenCoverageIsAbsentButNotMissing", async () => {
     const h = host({ checkAnnotations: vi.fn(async () => []) });
     const e = await new MergeEvidenceReader(h, null).read(ticket, {

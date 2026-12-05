@@ -98,9 +98,11 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
  * that couldn't be read says so, with the PR link to check it there.
  */
 export function MergeEvidence({ evidence: e, prUrl }: { evidence: Evidence; prUrl: string }) {
-  const failedFirst = e.checks
-    ? [...e.checks].sort((a, b) => Number(b.state !== "passed") - Number(a.state !== "passed"))
-    : null;
+  // A cut-short listing leaves none known: the "Couldn't read" note says so instead.
+  const failedFirst =
+    e.checks && (e.checks.length > 0 || !e.missing.includes("checks"))
+      ? [...e.checks].sort((a, b) => Number(b.state !== "passed") - Number(a.state !== "passed"))
+      : null;
   return (
     <section aria-label="Evidence" className="space-y-2">
       <dl className="grid max-w-2xl grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-1.5">

@@ -61,6 +61,14 @@ describe("merge evidence", () => {
     expect(screen.queryByText(/Coverage/)).toBeNull();
   });
 
+  it("GivenNoCheckKnownFromACutShortListing_WhenRendered_ThenNoChecksRowButTheNote", () => {
+    render(
+      <MergeEvidence evidence={{ ...evidence, checks: [], missing: ["checks"] }} prUrl={PR} />,
+    );
+    expect(screen.queryByText("no required checks")).toBeNull();
+    expect(screen.getByRole("note").textContent).toContain("Couldn't read checks.");
+  });
+
   it("GivenChecks_WhenSummarized_ThenProblemsLead", () => {
     expect(checksSummary([])).toBe("no required checks");
     expect(
