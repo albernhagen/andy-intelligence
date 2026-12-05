@@ -7,6 +7,7 @@ import type {
   RepoSettingMethod,
 } from "@andy/contracts";
 import { GitHubCodeHost } from "@andy/github";
+import { prepareBaselineProposal, proposeFileChecked } from "./pre-pr";
 
 /** How long a read connection is reused; Secret Manager is read at most this often. */
 export const CONNECTION_CACHE_MS = 5 * 60_000;
@@ -151,16 +152,20 @@ export class ConnectedCodeHost implements CodeHost {
     return (await this.connection.codeHost())?.listCommitsBetween(fullName, base, head) ?? null;
   }
 
+  /** Formats the proposal's Markdown and adds its release note first (AI-529, pre-pr.ts). */
   async proposeFile(fullName: string, proposal: FileProposal) {
-    return (await this.connection.codeHost())?.proposeFile(fullName, proposal) ?? null;
+    const host = await this.connection.codeHost();
+    return host ? proposeFileChecked(host, fullName, proposal) : null;
   }
 
   async listOpenPullRequests(fullName: string, headPrefix: string) {
     return (await this.connection.codeHost())?.listOpenPullRequests(fullName, headPrefix) ?? null;
   }
 
+  /** Adds a release note to the description when it has none (AI-529, pre-pr.ts). */
   async proposeFiles(fullName: string, proposal: BaselineProposal) {
-    return (await this.connection.codeHost())?.proposeFiles(fullName, proposal) ?? null;
+    const host = await this.connection.codeHost();
+    return host ? host.proposeFiles(fullName, prepareBaselineProposal(proposal)) : null;
   }
 
   async listDependencyAlerts(fullName: string) {
