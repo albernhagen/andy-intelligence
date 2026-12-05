@@ -129,6 +129,17 @@ describe("security bumps (AI-518)", () => {
     expect(await tracker.listTickets("medi")).toHaveLength(1);
   });
 
+  // AI-539: status and What's next count the alert rows but are read-only: they start no bump.
+  it("GivenAutoBumpOn_WhenStatusAndWhatsNextCount_ThenTheyCountTheRowAndStartNoBump", async () => {
+    const { app, grants, tracker } = await setup();
+    const call = await mcpCaller(app, grants, `${PUBLIC_URL}/mcp`);
+    expect((await call("status")).data.needsYou).toMatchObject({ alerts: 1, total: 1 });
+    const next = await app.request("/api/projects/medi/next-actions", { headers: auth });
+    const { actions } = (await next.json()) as { actions: { title: string }[] };
+    expect(actions[0]?.title).toBe("Act on 1 item waiting on you");
+    expect(await tracker.listTickets("medi")).toHaveLength(0);
+  });
+
   it("GivenAutoBumpTurnedOffOverMcp_WhenStartBumpIsClicked_ThenOneTicketStartsByHand", async () => {
     const { app, grants, tracker } = await setup();
     const call = await mcpCaller(app, grants, `${PUBLIC_URL}/mcp`);

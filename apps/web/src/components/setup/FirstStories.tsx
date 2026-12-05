@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { epicsToBreakDown, hasNoStories } from "@andy/domain";
+import { waitingEpicsToBreakDown } from "@andy/domain";
 import { useRoadmap } from "@/lib/roadmap";
 
 /**
@@ -14,12 +14,7 @@ import { useRoadmap } from "@/lib/roadmap";
  */
 export function useEpicsToBreakDown(projectId?: string, skipKeys: readonly string[] = []) {
   const roadmap = useRoadmap(projectId);
-  const skip = new Set(skipKeys);
-  const shown = (roadmap.data?.projects ?? [])
-    .filter(hasNoStories)
-    .flatMap((p) => epicsToBreakDown(p))
-    .filter((e) => !skip.has(e.key));
-  return { shown };
+  return { shown: waitingEpicsToBreakDown(roadmap.data?.projects ?? [], skipKeys) };
 }
 
 export function EpicsToBreakDown({

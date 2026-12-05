@@ -108,13 +108,13 @@ describe("nextActions (AI-445)", () => {
     const actions = nextActions({ ...quiet, setup, needsYou: 2, blocked: 1 });
     expect(actions.map((a) => a.kind)).toEqual(["needs_you", "setup", "blocked"]);
     expect(actions[0]).toMatchObject({
-      title: "Answer 2 tickets waiting on you",
+      title: "Act on 2 items waiting on you",
       href: "/p/web/inbox",
     });
     expect(actions[1]?.detail).toBe("1 step left");
     expect(actions[2]?.title).toBe("1 ticket is blocked by another ticket");
     expect(nextActions({ ...quiet, needsYou: 1, blocked: 3 }).map((a) => a.title)).toEqual([
-      "Answer 1 ticket waiting on you",
+      "Act on 1 item waiting on you",
       "3 tickets are blocked by another ticket",
     ]);
   });

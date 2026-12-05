@@ -121,8 +121,10 @@ describe("next actions over API and MCP (AI-445)", () => {
     const epic = await tracker.createTicket("web", { title: "Sign in", type: "epic" }, "andy");
     milestoneOfKey.set(epic.key, "m1");
     const { json } = await get("/api/projects/web/next-actions");
-    expect(kinds(json)).toEqual(["setup", "break_down"]);
-    expect(json.actions[1]).toMatchObject({
+    // AI-539: the epic to break down is an inbox row, so the needs-you count includes it.
+    expect(kinds(json)).toEqual(["needs_you", "setup", "break_down"]);
+    expect(json.actions[0].title).toBe("Act on 1 item waiting on you");
+    expect(json.actions[2]).toMatchObject({
       title: `Draft tickets for ${epic.key}: Sign in`,
       href: `/p/web/t/${epic.key}`,
     });
@@ -147,7 +149,7 @@ describe("next actions over API and MCP (AI-445)", () => {
     );
     const { json } = await get("/api/projects/web/next-actions");
     expect(kinds(json)).toEqual(["needs_you", "blocked"]);
-    expect(json.actions[0].title).toBe("Answer 1 ticket waiting on you");
+    expect(json.actions[0].title).toBe("Act on 1 item waiting on you");
     expect(json.actions[1].title).toBe("1 ticket is blocked by another ticket");
   });
 

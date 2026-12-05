@@ -168,6 +168,11 @@ export interface ToolDeps {
   /** Open high and critical dependency alerts (AI-498), in `list_needs_me`; absent or null: none. */
   dependencyAlerts?: Pick<DependencyAlertsReader, "read"> | null;
   /**
+   * The plain alerts reader, never through the bumps (AI-539): MCP `status` and What's next count
+   * alerts with it, so a read-only count starts no bump. Absent or null: those count no alerts.
+   */
+  alertCounts?: Pick<DependencyAlertsReader, "read"> | null;
+  /**
    * Security bumps (AI-518): Start bump by hand (`start_bump`); with it, `dependencyAlerts`
    * reads through it, so each group carries its bump. Absent or null: no `start_bump`.
    */

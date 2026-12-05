@@ -65,3 +65,19 @@ export function firstStoriesStep(r: RoadmapLike): FirstStoriesStep {
   const approved = r.milestones.some((m) => m.status === "approved");
   return !approved && waiting > 0 ? { kind: "approve", milestones: waiting } : null;
 }
+
+/**
+ * The inbox's "Epics to break down" rows (AI-430) across roadmaps: only projects with no stories
+ * yet, leaving out epics whose drafted breakdown already waits (listed there instead). The inbox
+ * and every Needs-you count read this one answer (AI-539).
+ */
+export function waitingEpicsToBreakDown(
+  roadmaps: readonly RoadmapLike[],
+  drafted: readonly string[] = [],
+): EpicToBreakDown[] {
+  const skip = new Set(drafted);
+  return roadmaps
+    .filter(hasNoStories)
+    .flatMap((r) => epicsToBreakDown(r))
+    .filter((e) => !skip.has(e.key));
+}
