@@ -1,6 +1,6 @@
 ---
 title: The review agents run on agent PRs the App pushes
-status: accepted (Andy, 2026-11-25)
+status: accepted (Andy, 2026-11-25); amended by 0206 (the App's own branch prefixes, not only agent/)
 date: 2026-11-21
 amends: 0140 (agent PRs failed closed)
 ---

@@ -5,6 +5,7 @@ import {
   type ProposedPullRequest,
   type WorkTracker,
 } from "@andy/contracts";
+import { withReleaseNote } from "./app-pr-note";
 import { ADR_DIR } from "./adr-numbers";
 import { BRIEF_PATH } from "./brief";
 import { DomainError } from "./errors";
@@ -329,7 +330,15 @@ export class ArchitectureSeedService {
         content: first.content,
         message: `${key}: architecture foundation from the brief`,
         title: `${key}: Architecture foundation`,
-        body: `Rendered from \`docs/product/brief.md\` by Andy Intelligence (AI-494), only what was missing: ${writes.map((w) => `\`${w.path}\``).join(", ")}. The overview and ADR-0001 are a starting point to edit; the \`AGENTS.md\` block holds the layering, testing and ADR rules review agents judge against. Andy reviews and merges.`,
+        body: withReleaseNote(
+          {
+            whatChanged:
+              "The project gets its starting architecture: an overview, a first ADR and the rules review agents judge against.",
+            howItWorks:
+              "Andy Intelligence rendered only the missing files from docs/product/brief.md and opened this PR; files already in the repo are left alone.",
+          },
+          `Rendered from \`docs/product/brief.md\` by Andy Intelligence (AI-494), only what was missing: ${writes.map((w) => `\`${w.path}\``).join(", ")}. The overview and ADR-0001 are a starting point to edit; the \`AGENTS.md\` block holds the layering, testing and ADR rules review agents judge against. Andy reviews and merges.`,
+        ),
         ...(extraFiles.length > 0 ? { extraFiles } : {}),
       })
       .catch((err: unknown) => {

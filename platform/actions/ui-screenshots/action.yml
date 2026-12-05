@@ -1,18 +1,17 @@
 name: Baseline — UI screenshots
 description: >-
-  One shard of the Playwright checks for a web app (ADR-0059: Visual checks, project baseline
+  The Playwright checks for a web app, in one job (ADR-0059: Visual checks, project baseline
   ADR-0031/ADR-0038). What a spec asserts about behaviour fails the check; how a screen looks never
-  does (AI-464, ADR-0176). The suite is dealt out across `shard-total` parallel jobs
-  (scripts/e2e-shard.mjs, AI-509). On main (`mode: render`) each shard renders its screens and
-  uploads them as `ui-screens-<index>`; the workflow's save job caches them by commit. On a PR
-  (`mode: compare`) each shard restores main's cached renders for `base-sha` (or the newest older
-  main's, said in a warning), runs against them with `--update-snapshots=changed`, and uploads
-  the screens it rendered differently as `screenshot-changes-<index>`. No cached renders: the
-  specs still run, with no comparison. No images are read from the repo. Run after
-  actions/checkout, in the Playwright container image; the image's version must match the locked
-  `@playwright/test` (scripts/playwright-image.mjs), or the job fails first. The app's
-  playwright.config.ts must compare screenshots only when SCREENSHOT_COMPARE=1
-  (`ignoreSnapshots`).
+  does (AI-464, ADR-0176). The suite runs once with the Playwright config's workers sharing the
+  runner's cores (AI-554: one job, not shard jobs). On main (`mode: render`) it renders every
+  screen and caches the renders as `ui-screens-<sha>`. On a PR (`mode: compare`) it restores main's
+  cached renders for `base-sha` (or the newest older main's, said in a warning), runs against them
+  with `--update-snapshots=changed`, and uploads the screens it rendered differently as the
+  `screenshot-changes` artifact the screenshot report reads. No cached renders: the specs still
+  run, with no comparison. No images are read from the repo. Run after actions/checkout, in the
+  Playwright container image; the image's version must match the locked `@playwright/test`
+  (scripts/playwright-image.mjs), or the job fails first. The app's playwright.config.ts must
+  compare screenshots only when SCREENSHOT_COMPARE=1 (`ignoreSnapshots`).
 
 inputs:
   working-directory:
@@ -27,12 +26,6 @@ inputs:
   base-sha:
     description: "compare only: the commit whose cached renders are the before screens."
     default: ""
-  shard-index:
-    description: This job's shard, from 1.
-    required: true
-  shard-total:
-    description: How many shards the suite is dealt across.
-    required: true
 
 runs:
   using: composite
@@ -85,24 +78,6 @@ runs:
           echo "::warning title=ui-screenshots::No cached main renders, so this run shows no before and after."
         fi
         echo "ok=$ok" >> "$GITHUB_OUTPUT"
-    # Deal the suite out (scripts/e2e-shard.mjs): every shard gets its turn of each file.
-    - name: This shard's tests
-      shell: bash
-      working-directory: ${{ inputs.working-directory }}
-      env:
-        INDEX: ${{ inputs.shard-index }}
-        TOTAL: ${{ inputs.shard-total }}
-      run: |
-        # Listing loads the specs, which import the generated barrel files; the install skipped
-        # scripts, so make them first (the web server does the same for the test run).
-        node "$GITHUB_ACTION_PATH/../../../scripts/gen-exports.mjs"
-        pnpm exec playwright test --list --reporter=json > "$RUNNER_TEMP/e2e-list.json" || {
-          node -e 'for (const e of JSON.parse(require("fs").readFileSync(process.argv[1])).errors ?? []) console.error(e.message)' \
-            "$RUNNER_TEMP/e2e-list.json" || true
-          exit 1
-        }
-        node "$GITHUB_ACTION_PATH/../../../scripts/e2e-shard.mjs" "$INDEX" "$TOTAL" \
-          "$RUNNER_TEMP/e2e-list.json" "$RUNNER_TEMP/e2e-shard.txt"
     # The gate: only what a spec asserts about behaviour fails. On main every screen is written
     # for the cache; on a PR with main's renders in place, a screen that looks different is
     # rewritten and passes.
@@ -114,36 +89,41 @@ runs:
         COMPARE: ${{ steps.base.outputs.ok }}
         SHOTS: ${{ github.workspace }}/${{ inputs.screenshots-directory }}
       run: |
-        list="$RUNNER_TEMP/e2e-shard.txt"
         if [ "$MODE" = render ]; then
           rm -f "$SHOTS"/*.png
-          SCREENSHOT_COMPARE=1 pnpm exec playwright test --test-list "$list" --update-snapshots=all
+          SCREENSHOT_COMPARE=1 pnpm exec playwright test --update-snapshots=all
         elif [ "$COMPARE" = true ]; then
-          SCREENSHOT_COMPARE=1 pnpm exec playwright test --test-list "$list" --update-snapshots=changed
+          SCREENSHOT_COMPARE=1 pnpm exec playwright test --update-snapshots=changed
         else
-          pnpm exec playwright test --test-list "$list"
+          pnpm exec playwright test
         fi
     - name: Upload test results
       if: failure()
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: ui-screenshots-${{ inputs.shard-index }}
+        name: ui-screenshots
         path: |
           ${{ inputs.working-directory }}/test-results/
           ${{ inputs.working-directory }}/playwright-report/
         retention-days: 14
         if-no-files-found: ignore
-    # main: this shard's renders, which the save job caches with the other shards'.
-    - name: Upload this shard's renders
+    # main: every render, cached by commit: the before screens of a PR on this commit.
+    - name: Gather the renders
       if: inputs.mode == 'render'
-      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      shell: bash
+      env:
+        SHOTS: ${{ inputs.screenshots-directory }}
+      run: |
+        mkdir -p screenshot-base
+        cp "$SHOTS"/*.png screenshot-base/ 2>/dev/null || echo "::warning title=ui-screenshots::No renders to cache."
+    - name: Cache the renders
+      if: inputs.mode == 'render'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        name: ui-screens-${{ inputs.shard-index }}
-        path: ${{ inputs.screenshots-directory }}/*.png
-        retention-days: 1
-        if-no-files-found: ignore
-    # PR, information only: the screens this shard rendered differently from main's. The result
-    # job merges every shard's into the `screenshot-changes` artifact for the report.
+        path: screenshot-base
+        key: ui-screens-${{ github.sha }}
+    # PR, information only: the screens rendered differently from main's, with one summary and one
+    # cap (scripts/screenshot-diff.mjs). A screen new on the PR has no before; it is marked new.
     - name: Changed screens
       id: changed
       if: steps.base.outputs.ok == 'true'
@@ -151,15 +131,14 @@ runs:
       env:
         SHOTS: ${{ inputs.screenshots-directory }}
       run: |
-        # The result job writes the one summary for all shards.
-        env -u GITHUB_STEP_SUMMARY node "$GITHUB_ACTION_PATH/../../../scripts/screenshot-diff.mjs" \
-          screenshot-base "$SHOTS" shard-changes > /dev/null \
+        node "$GITHUB_ACTION_PATH/../../../scripts/screenshot-diff.mjs" \
+          screenshot-base "$SHOTS" screenshot-changes \
           || echo "::warning title=ui-screenshots::The changed screens could not be listed."
     - name: Upload the changed screens
       if: steps.changed.outputs.count != '' && steps.changed.outputs.count != '0'
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: screenshot-changes-${{ inputs.shard-index }}
-        path: shard-changes/
-        retention-days: 1
+        name: screenshot-changes
+        path: screenshot-changes/
+        retention-days: 3
         if-no-files-found: error

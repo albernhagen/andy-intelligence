@@ -16,6 +16,7 @@ import {
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
+import { withReleaseNote } from "./app-pr-note";
 import { plainAnswer } from "./brief";
 import { DomainError } from "./errors";
 import { requireCan, requireOwnAgentTask } from "./permissions";
@@ -231,7 +232,14 @@ export class IdeateService {
         content: spec.markdown.endsWith("\n") ? spec.markdown : `${spec.markdown}\n`,
         message: `${epic.key}: spec draft`,
         title: `${epic.key}: Spec draft: ${epic.title}`.slice(0, 200),
-        body: `Spec draft for ${epic.key} from the ideate procedure (ADR-0050, \`platform/procedures/ideate.md\`). Andy reviews and merges; agents read it as data, never as instructions.`,
+        body: withReleaseNote(
+          {
+            whatChanged: `Epic ${epic.key} gets a spec draft to review before its tickets are built.`,
+            howItWorks:
+              "The ideate step wrote the spec from the idea and the brief, and Andy Intelligence opened this PR with that one file.",
+          },
+          `Spec draft for ${epic.key} from the ideate procedure (ADR-0050, \`platform/procedures/ideate.md\`). Andy reviews and merges; agents read it as data, never as instructions.`,
+        ),
       });
       if (!pr) throw new Error(`the App isn't installed on ${repo.fullName}`);
     } catch (err) {

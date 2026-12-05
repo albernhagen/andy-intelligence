@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { InMemoryCodeHost, InMemoryWorkTracker, type Project } from "@andy/contracts";
+import { parseReleaseNote } from "@andy/domain";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderFiles, type Manifest } from "../../../../platform/baseline/files.mjs";
 import { pathsToRead } from "../../../../platform/baseline/plan.mjs";
@@ -133,6 +134,7 @@ describe("BaselineDriftService", () => {
     );
     expect(proposal.body).toContain("from the project's settings");
     expect(proposal.body).not.toContain("Left for you");
+    expect(parseReleaseNote(proposal.body).problems).toEqual([]); // AI-529
   });
 
   it("GivenOnlyTheRecordMissing_WhenUpdated_ThenThePrWritesTheRecordAlone", async () => {

@@ -359,8 +359,11 @@ export class OnboardingReader {
     private readonly now: () => Date = () => new Date(),
     /** Deployment records (AI-109): a succeeded one shows the deploy environments applied. */
     private readonly deployments: DeploymentStore | null = null,
-    /** Routing settings (AI-439): the project's own config shows its routing confirmed. */
-    private readonly routing: Pick<RoutingSettings, "project"> | null = null,
+    /**
+     * Routing settings (AI-439): the project's own config shows its routing confirmed. A project
+     * without one saves global's defaults on this read, once (AI-541).
+     */
+    private readonly routing: Pick<RoutingSettings, "saveDefaults"> | null = null,
   ) {}
 
   async read(projectId: string, opts: { refresh?: boolean } = {}): Promise<Onboarding> {
@@ -410,13 +413,16 @@ export class OnboardingReader {
 
   /**
    * Whether the project has its own routing (AI-439): two store reads (its config and global's),
-   * never cached, so a confirm shows at once. A failed read is `unknown` for that one step, as the
-   * code-host reads are: it never fails the whole onboarding read.
+   * never cached. A project created before AI-541 has none: this read saves global's defaults as
+   * its own, once, logged in its Changes (automation by default), so the step is done without a
+   * click. A failed read or save is `unknown` for that one step, as the code-host reads are: it
+   * never fails the whole onboarding read.
    */
   private async routingConfirmed(projectId: string): Promise<SettingFact<boolean> | null> {
     if (!this.routing) return null;
     try {
-      return { kind: "read", value: (await this.routing.project(projectId)).config !== null };
+      await this.routing.saveDefaults(projectId, "backfill");
+      return { kind: "read", value: true };
     } catch (err) {
       const error = errorText(err);
       log("WARNING", "onboarding routing read failed", { projectId, error });
