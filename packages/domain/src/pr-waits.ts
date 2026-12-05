@@ -34,12 +34,18 @@ export type SessionJudge = (
   number: number,
 ) => Promise<Omit<PrJudgement, "source"> | null>;
 
+/** What a judgement keeps: rebuilt into a `PrWait` for the ticket that asks. */
+type Judged = Pick<PrWait, "kind" | "text" | "judgedAt">;
+
+const cacheKey = (t: Ticket, pr: PullRequestLink) => `${t.projectId}\n${t.id}\n${pr.url}`;
+
 const NOT_JUDGED = "not judged: more open PRs than one read judges";
 const NOT_SESSION =
   "not judged: not a session's open PR, and no build task of this ticket opened it";
 
 export class PrWaitReader {
-  private readonly judged = new Map<string, { at: number; wait: PrWait }>();
+  /** By project, ticket and PR (the verdict depends on the ticket's mode); words only. */
+  private readonly judged = new Map<string, { at: number; words: Judged }>();
 
   constructor(
     private readonly tracker: Pick<WorkTracker, "listTickets" | "getLatestPullRequest">,
@@ -64,7 +70,7 @@ export class PrWaitReader {
       if (!found) continue;
       const { pr, run } = found;
       // Only a host read spends the budget; a cached answer (even a cached null) doesn't.
-      if (!run && this.cached(pr.url) === undefined) {
+      if (!run && this.cached(cacheKey(t, pr)) === undefined) {
         if (budget === 0) {
           truncated = true;
           waits.push(this.wait(t, pr, { kind: "not_judged", text: NOT_JUDGED }, false, null));
@@ -105,14 +111,15 @@ export class PrWaitReader {
     return this.session(t, pr);
   }
 
-  private cached(url: string): PrWait | undefined {
-    const hit = this.judged.get(url);
-    return hit && this.now().getTime() - hit.at < JUDGE_TTL_MS ? hit.wait : undefined;
+  private cached(key: string): Judged | undefined {
+    const hit = this.judged.get(key);
+    return hit && this.now().getTime() - hit.at < JUDGE_TTL_MS ? hit.words : undefined;
   }
 
   private async session(t: Ticket, pr: PullRequestLink): Promise<PrWait> {
-    const hit = this.cached(pr.url);
-    if (hit !== undefined) return hit;
+    const key = cacheKey(t, pr);
+    const hit = this.cached(key);
+    if (hit !== undefined) return this.wait(t, pr, hit, false, hit.judgedAt);
     const ref = pullRequestRef(pr.url);
     if (!this.judgeSession || !ref) {
       return this.wait(
@@ -123,14 +130,14 @@ export class PrWaitReader {
         null,
       );
     }
-    let wait: PrWait;
+    let words: Judged;
     const at = this.now();
     try {
       const j = await this.judgeSession(t.projectId, ref.repo, ref.number);
       // Null: closed since its link, or an agent branch with no build task of the ticket.
-      wait = j
-        ? this.wait(t, pr, prWaitOf({ ...j, source: "session" }), false, at.toISOString())
-        : this.wait(t, pr, { kind: "not_judged", text: NOT_SESSION }, false, null);
+      words = j
+        ? { ...prWaitOf({ ...j, source: "session" }), judgedAt: at.toISOString() }
+        : { kind: "not_judged", text: NOT_SESSION, judgedAt: null };
     } catch (err) {
       console.error(
         JSON.stringify({
@@ -141,18 +148,18 @@ export class PrWaitReader {
         }),
       );
       // Cached briefly, so polls during a host outage don't each read again.
-      wait = this.wait(t, pr, { kind: "unknown", text: "couldn't be read" }, false, null);
-      this.remember(pr.url, at.getTime() - JUDGE_TTL_MS + FAILURE_TTL_MS, wait);
-      return wait;
+      words = { kind: "unknown", text: "couldn't be read", judgedAt: null };
+      this.remember(key, at.getTime() - JUDGE_TTL_MS + FAILURE_TTL_MS, words);
+      return this.wait(t, pr, words, false, null);
     }
-    this.remember(pr.url, at.getTime(), wait);
-    return wait;
+    this.remember(key, at.getTime(), words);
+    return this.wait(t, pr, words, false, words.judgedAt);
   }
 
   /** Keeps a judgement until `at + JUDGE_TTL_MS`; the oldest goes past `JUDGE_CACHE_MAX`. */
-  private remember(url: string, at: number, wait: PrWait) {
-    this.judged.delete(url);
-    this.judged.set(url, { at, wait });
+  private remember(key: string, at: number, words: Judged) {
+    this.judged.delete(key);
+    this.judged.set(key, { at, words });
     const oldest = this.judged.keys().next();
     if (this.judged.size > JUDGE_CACHE_MAX && !oldest.done) this.judged.delete(oldest.value);
   }

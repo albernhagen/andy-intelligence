@@ -162,6 +162,28 @@ describe("PrWaitReader", () => {
     expect(judgeSession).toHaveBeenCalledWith("ai", "albernhagen/andy-intelligence", 1);
   });
 
+  it("GivenOnePrLinkedFromTwoTickets_WhenRead_ThenEachGetsItsOwnKeyAndJudgement", async () => {
+    const first = await inReview("First");
+    const second = await tracker.createTicket("ai", { title: "Second", type: "chore" }, "andy");
+    await tracker.updateTicket(
+      "ai",
+      second.id,
+      { stage: { to: "ready_for_review", forced: true, reason: null } },
+      "andy",
+    );
+    await tracker.linkPullRequest(
+      "ai",
+      second.id,
+      { number: 1, url: `${REPO_URL}/pull/1`, state: "open" },
+      "system",
+    );
+
+    const { waits } = await reader.read("ai");
+
+    expect(waits.map((w) => w.ticketKey)).toEqual([first.key, second.key]);
+    expect(judgeSession).toHaveBeenCalledTimes(2);
+  });
+
   it("GivenTheCacheExpired_WhenRead_ThenTheHostIsReadAgain", async () => {
     await inReview("Board");
     await reader.read("ai");
