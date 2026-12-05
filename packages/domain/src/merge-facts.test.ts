@@ -1,5 +1,6 @@
 import type { HeadCheck, RequiredCheck } from "@andy/contracts";
 import { describe, expect, it, vi } from "vitest";
+import { REVIEW_CHECKS } from "./gate";
 import { mainChecksOf, readMainChecks } from "./merge-facts";
 
 const required: RequiredCheck[] = [
@@ -76,13 +77,16 @@ describe("readMainChecks", () => {
 
   it("GivenTheTip_WhenRead_ThenTheTipsChecksAreJudged", async () => {
     const host = {
-      listRequiredChecks: vi.fn().mockResolvedValue([{ name: "ci", sourceId: null }]),
+      listRequiredChecks: vi.fn().mockResolvedValue([
+        { name: "ci", sourceId: null },
+        { name: REVIEW_CHECKS[0], sourceId: null },
+      ]),
       listHeadChecks: vi.fn().mockResolvedValue(listing(check("ci", { conclusion: "timed_out" }))),
     };
     expect(await readMainChecks(host, "o/r", "main", "abc", "test")).toEqual({
       state: "failed",
       failing: ["ci"],
     });
-    expect(host.listHeadChecks).toHaveBeenCalledWith("o/r", "abc");
+    expect(host.listHeadChecks).toHaveBeenCalledWith("o/r", "abc", ["ci"]);
   });
 });

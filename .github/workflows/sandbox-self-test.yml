@@ -4,9 +4,9 @@ name: Sandbox self-test
 # otherwise, so the job can be a required check (AI-63; runbook agent-runs.md §9a). The steps run
 # the PR's code, so this job must never hold a secret: a stub answers for the model, every
 # credential the test bed sets is a fake, and the token is read-only (threat model R5).
-# The pnpm checks inside the sandbox run in parallel jobs, tests in two shards (AI-510: 8.5 min
-# one after another); each job asserts every sandbox expectation. The `sandbox-self-test` job is
-# the required check: it passes only when every part passed, or none had to run.
+# One job (AI-554): the action skips in seconds when no executor path changed, and otherwise runs
+# the pnpm checks inside the sandbox at once (scripts/sandbox-lab/probe.sh), not as matrix parts.
+# `sandbox-self-test` is the required check.
 
 on:
   pull_request:
@@ -18,73 +18,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  paths:
+  sandbox-self-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     permissions:
       contents: read
-    outputs:
-      run: ${{ steps.paths.outputs.run }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-      # The whole PR's change (the merge commit against its base), so a later doc-only push can't
-      # skip the test. If the diff can't be read, run the test.
-      - name: Does this PR change an executor path?
-        id: paths
-        run: |
-          if ! run=$(git diff --name-only --no-renames -z HEAD^1 HEAD | node scripts/sandbox-lab/executor-paths.mjs); then
-            run=run=true
-          fi
-          echo "$run" >> "$GITHUB_OUTPUT"
-          if [ "$run" = run=false ]; then echo "skipped: no executor paths"; fi
-
-  part:
-    needs: paths
-    if: needs.paths.outputs.run == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: lint, checks: lint }
-          - { name: typecheck-build, checks: "typecheck,build" }
-          - { name: test-1, checks: test@1/2 }
-          - { name: test-2, checks: test@2/2 }
-    name: sandbox-part (${{ matrix.name }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
           persist-credentials: false
       - uses: ./platform/actions/sandbox-self-test
-        with:
-          checks: ${{ matrix.checks }}
-          logs-name: sandbox-self-test-logs-${{ matrix.name }}
-
-  sandbox-self-test:
-    needs: [paths, part]
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: {}
-    steps:
-      - name: Did every part pass?
-        env:
-          PATHS: ${{ needs.paths.result }}
-          RUN: ${{ needs.paths.outputs.run }}
-          PART: ${{ needs.part.result }}
-        run: |
-          if [ "$PATHS" != success ]; then
-            echo "::error title=sandbox-self-test::Deciding whether to run failed ($PATHS)."; exit 1
-          fi
-          if [ "$RUN" != true ]; then echo "skipped: no executor paths"; exit 0; fi
-          if [ "$PART" != success ]; then
-            echo "::error title=sandbox-self-test::A sandbox part $PART: see the failed sandbox-part job's FAIL lines and runbook agent-runs.md §9a."; exit 1
-          fi
-          echo "Every sandbox part passed."
