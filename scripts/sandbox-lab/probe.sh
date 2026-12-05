@@ -40,14 +40,24 @@ case ${LAB_CHECKS:-all} in
   *) checks=$LAB_CHECKS ;;
 esac
 IFS=, read -ra checks <<< "$checks"
+# Running at once, the checks' logs go outside the checkout until all have ended, so lint never
+# reads another check's log as it is written.
+checks_out=$(mktemp -d)
+pnpm_check() { # name, command...: like run, with the log in $checks_out
+  local name=$1; shift
+  "$@" > "$checks_out/$name.log" 2>&1
+  fact "$name" "$?"
+}
 for check in "${checks[@]}"; do
   case $check in
-    lint | typecheck | build | test) run "pnpm.$check" pnpm "$check" & ;;
-    test@*) run pnpm.test pnpm test "--shard=${check#test@}" & ;;
+    lint | typecheck | build | test) pnpm_check "pnpm.$check" pnpm "$check" & ;;
+    test@*) pnpm_check pnpm.test pnpm test "--shard=${check#test@}" & ;;
     *) fact "pnpm.$check" unknown ;;
   esac
 done
 wait
+mv "$checks_out"/*.log "$out"/ 2>/dev/null
+rmdir "$checks_out" 2>/dev/null
 # The one change the collect step must find (after the checks, so lint never sees it).
 printf 'sandbox lab\n' > sandbox-lab-change.txt
 fact done yes
