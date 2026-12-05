@@ -27,7 +27,7 @@ import { OPEN_FINDING_SEVERITIES } from "./merge-verdict";
 /** Findings read per evidence (ADR-0028), as the merge verdict reads them (`merge-facts.ts`). */
 const FINDING_PULLS = 30;
 const FINDING_LIMIT = 300;
-/** Check runs whose notes are read for coverage, at most (ADR-0028). */
+/** Check runs whose notes are read for coverage, at most (ADR-0028): `*test*` jobs, then `check`. */
 const COVERAGE_READS = 2;
 /** The note CI's coverage report leaves (`scripts/coverage-report.mjs`). */
 export const COVERAGE_ANNOTATION = "Changed-line coverage";
@@ -160,16 +160,19 @@ async function coverageOf(
   pr: string,
 ): Promise<EvidenceCoverage | null> {
   if (reporter === null) return null;
+  // The coverage job: a test check (`check-test`), else `check` (one-job CI, AI-554).
+  const rank = (name: string) => (/test/i.test(name) ? 0 : name === "check" ? 1 : 2);
   const candidates = head.items
     .flatMap((c) =>
       c.status === "completed" &&
       c.id &&
       c.sourceId === reporter &&
-      /test/i.test(c.name) &&
+      rank(c.name) < 2 &&
       !REVIEW_CHECKS.includes(c.name)
-        ? [{ id: c.id, url: c.url }]
+        ? [{ id: c.id, url: c.url, rank: rank(c.name) }]
         : [],
     )
+    .sort((a, b) => a.rank - b.rank)
     .slice(0, COVERAGE_READS);
   for (const c of candidates) {
     const notes = await attempt("check annotations", pr, () => host.checkAnnotations(repo, c.id));

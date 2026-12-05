@@ -173,7 +173,7 @@ describe("merge evidence", () => {
     const h = host({
       listHeadChecks: vi.fn(async () => ({
         complete: true,
-        items: [check("check"), check("x-test", { sourceId: "999" })],
+        items: [check("lint"), check("x-test", { sourceId: "999" })],
       })),
     });
     const e = await new MergeEvidenceReader(h, null).read(ticket, {
@@ -183,6 +183,22 @@ describe("merge evidence", () => {
     });
     expect(e.coverage).toBeNull();
     expect(h.checkAnnotations).not.toHaveBeenCalled();
+  });
+
+  it("GivenOneJobCi_WhenRead_ThenCoverageComesFromCheck", async () => {
+    const h = host({
+      listHeadChecks: vi.fn(async () => ({
+        complete: true,
+        items: [check("actionlint"), check("check")],
+      })),
+    });
+    const e = await new MergeEvidenceReader(h, null).read(ticket, {
+      repo: REPO,
+      number: 9,
+      url: URL,
+    });
+    expect(e.coverage?.url).toBe(`https://github.com/${REPO}/runs/5`);
+    expect(h.checkAnnotations).toHaveBeenCalledTimes(1);
   });
 
   it("GivenNoTrustedReporter_WhenRead_ThenNoCoverageIsRead", async () => {
