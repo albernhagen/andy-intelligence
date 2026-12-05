@@ -13,6 +13,7 @@ import {
   RepoName,
   Stage,
   type ChangedFile,
+  type CheckAnnotation,
   type HeadCheck,
   type Listing,
   type PullRequest,
@@ -780,6 +781,14 @@ export class InMemoryCodeHost implements CodeHost {
   async listHeadChecks(_fullName: string, sha: string): Promise<Listing<HeadCheck>> {
     const pr = [...this.pullRequests.values()].find((p) => p.pullRequest.headSha === sha);
     return structuredClone(pr?.checks ?? { items: [], complete: true });
+  }
+
+  /** Test seam: check annotations by check id. */
+  readonly annotations = new Map<number, CheckAnnotation[]>();
+
+  async checkAnnotations(_fullName: string, checkId: number): Promise<CheckAnnotation[] | null> {
+    const found = this.annotations.get(checkId);
+    return found ? structuredClone(found) : null;
   }
 
   /** Test seam: check logs by check id. */

@@ -6,6 +6,7 @@ import {
   BaselineProposal,
   ChangedFile,
   FileProposal,
+  CheckAnnotation,
   HeadCheck,
   PullRequest,
   PullRequestDetails,
@@ -329,6 +330,13 @@ export class GitHubCodeHost implements CodeHost {
       url: pr.html_url,
       // AI-215: the merge verdict waits on `review-accepted` / `security-accepted`.
       labels: (pr.labels ?? []).slice(0, 100).map((l) => (l.name ?? "").slice(0, 100)),
+      // AI-548: the merge card's diff size.
+      size:
+        typeof pr.changed_files === "number" &&
+        typeof pr.additions === "number" &&
+        typeof pr.deletions === "number"
+          ? { files: pr.changed_files, additions: pr.additions, deletions: pr.deletions }
+          : null,
     });
   }
 
@@ -391,9 +399,30 @@ export class GitHubCodeHost implements CodeHost {
           conclusion: c.conclusion ? toConclusion(c.conclusion) : null,
           sourceId: c.app ? String(c.app.id) : null,
           id: c.id,
+          url: c.html_url?.startsWith("https://") ? c.html_url : undefined,
         }),
       ),
     };
+  }
+
+  /** One page of the check run's annotations (AI-548); a missing check answers null. */
+  async checkAnnotations(fullName: string, checkId: number): Promise<CheckAnnotation[] | null> {
+    const client = await this.repoClient(fullName);
+    if (!client) return null;
+    const res = await this.notFoundAsNull(() =>
+      client.octokit.request("GET /repos/{owner}/{repo}/check-runs/{check_run_id}/annotations", {
+        ...client.repo,
+        check_run_id: checkId,
+        per_page: 50,
+      }),
+    );
+    if (!res) return null;
+    return res.data.slice(0, 50).map((a) =>
+      CheckAnnotation.parse({
+        title: (a.title ?? "").slice(0, 256),
+        message: (a.message ?? "").slice(0, 1000),
+      }),
+    );
   }
 
   async checkLog(fullName: string, checkId: number, maxChars: number): Promise<string | null> {

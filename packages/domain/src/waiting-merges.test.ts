@@ -3,6 +3,7 @@ import {
   type CodeHost,
   InMemoryWorkTracker,
   WAITING_MERGES_MAX,
+  type MergeEvidence,
   type MergeWaitReason,
   type RunPatch,
   type Ticket,
@@ -110,6 +111,7 @@ describe("waiting merges", () => {
           needsYou: "Turn it on.",
         },
         queue: null,
+        evidence: null,
       },
     ]);
     expect(details).toHaveBeenCalledWith("albernhagen/andy-intelligence", 1);
@@ -211,6 +213,54 @@ describe("waiting merges", () => {
     clock += 5 * 60_000;
     await reader.read();
     expect(details).toHaveBeenCalledTimes(2);
+  });
+
+  it("GivenAnEvidenceReader_WhenReadTwiceWithinAMinute_ThenTheHostIsReadOnceAndRiskStaysFresh", async () => {
+    const evidence: MergeEvidence = {
+      headSha: "abc1234",
+      checks: [],
+      reviews: [],
+      diff: null,
+      risk: null,
+      coverage: null,
+      missing: ["diff"],
+    };
+    const read = vi.fn(async () => evidence);
+    const withEvidence = new WaitingMergesReader(
+      tracker,
+      runs,
+      null,
+      undefined,
+      () => new Date(clock),
+      null,
+      { read },
+    );
+    const t = await inReview("Lanes", ["kept_path"]);
+    expect((await withEvidence.read()).merges[0]!.evidence).toEqual(evidence);
+    expect(read).toHaveBeenCalledWith(expect.objectContaining({ key: t.key }), {
+      repo: "albernhagen/andy-intelligence",
+      number: Number(t.key.split("-")[1]),
+      url: `${REPO_URL}/pull/${t.key.split("-")[1]}`,
+    });
+
+    await tracker.updateTicket(
+      "ai",
+      t.id,
+      { fields: { risk: "high", riskReason: "Kept path." } },
+      "andy",
+    );
+    const again = (await withEvidence.read()).merges[0]!.evidence;
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(again?.risk).toEqual({ level: "high", reason: "Kept path." });
+
+    clock += 60_000;
+    await withEvidence.read();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("GivenNoEvidenceReader_WhenRead_ThenEvidenceIsNull", async () => {
+    await inReview("Lanes", ["kept_path"]);
+    expect((await reader.read()).merges[0]!.evidence).toBeNull();
   });
 
   it("GivenTheDescriptionReadFails_WhenRead_ThenThePrIsListedWithoutANote", async () => {

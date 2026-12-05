@@ -1,0 +1,231 @@
+import type {
+  CodeHost,
+  EvidenceCheck,
+  EvidenceCoverage,
+  EvidencePart,
+  EvidenceReview,
+  EvidenceState,
+  HeadCheck,
+  Listing,
+  MergeEvidence,
+  RequiredCheck,
+  ReviewFinding,
+  ReviewFindingSource,
+  ReviewerRole,
+  Ticket,
+} from "@andy/contracts";
+import { REVIEW_CHECKS } from "./gate";
+import { OPEN_FINDING_SEVERITIES } from "./merge-verdict";
+
+/**
+ * The merge card's evidence (AI-548): what a staff engineer checks before merging, read from the
+ * code host for the PR's head. Display only: the merge verdict never reads it (it judges from
+ * its own facts, `merge-facts.ts`). Each part that can't be read is null and named in `missing`,
+ * so the card says which; CI that reports no coverage is not a missing part.
+ */
+
+/** Findings read per evidence (ADR-0028), as the merge verdict reads them (`merge-facts.ts`). */
+const FINDING_PULLS = 30;
+const FINDING_LIMIT = 300;
+/** Check runs whose notes are read for coverage, at most (ADR-0028). */
+const COVERAGE_READS = 2;
+/** The note CI's coverage report leaves (`scripts/coverage-report.mjs`). */
+export const COVERAGE_ANNOTATION = "Changed-line coverage";
+
+/** Which reviewer reports each review check. */
+const REVIEWER: Partial<Record<string, ReviewerRole>> = {
+  "adversarial-review": "adversarial",
+  "security-review": "security",
+};
+
+type EvidenceHost = Pick<
+  CodeHost,
+  "getPullRequest" | "listRequiredChecks" | "listHeadChecks" | "checkAnnotations"
+>;
+
+const warn = (message: string, pr: string, err: unknown) =>
+  console.error(
+    JSON.stringify({
+      severity: "WARNING",
+      message,
+      pr,
+      error: (err instanceof Error ? err.message : String(err)).slice(0, 2000),
+    }),
+  );
+
+/** A read that logs and answers null on failure: one missing part never hides the others. */
+async function attempt<T>(what: string, pr: string, read: () => Promise<T>): Promise<T | null> {
+  try {
+    return await read();
+  } catch (err) {
+    warn(`merge evidence: ${what} read failed`, pr, err);
+    return null;
+  }
+}
+
+/** One check's state from every run of that name: any failure fails, any unfinished runs. */
+export function stateOf(found: readonly HeadCheck[], review: boolean): EvidenceState {
+  if (found.length === 0) return "missing";
+  if (found.some((c) => c.status !== "completed")) return "running";
+  // A review agent that errored reports `neutral` for Andy to decide (ADR-0025): not a pass.
+  const ok = review ? ["success"] : ["success", "neutral", "skipped"];
+  return found.every((c) => ok.includes(c.conclusion ?? "")) ? "passed" : "failed";
+}
+
+/**
+ * Required checks (reviews left out) and the two reviews, each with its state and link. A check
+ * from another reporter than the branch rules name doesn't count, as in the gate (`gate.ts`).
+ */
+export function checkEvidence(
+  required: readonly RequiredCheck[],
+  head: Listing<HeadCheck>,
+  checksUrl: string,
+): { checks: EvidenceCheck[]; reviews: Omit<EvidenceReview, "openFindings">[] } {
+  const reporter = required.find((r) => r.sourceId !== null)?.sourceId ?? null;
+  const pick = (name: string, sourceId: string | null, review: boolean) => {
+    const found = head.items.filter(
+      (c) =>
+        c.name === name &&
+        (review
+          ? c.sourceId !== null && c.sourceId === sourceId
+          : sourceId === null || c.sourceId === sourceId),
+    );
+    return {
+      name,
+      state: stateOf(found, review),
+      url: found.find((c) => c.url)?.url ?? checksUrl,
+    };
+  };
+  return {
+    checks: required
+      .filter((r) => !REVIEW_CHECKS.includes(r.name))
+      .slice(0, 100)
+      .map((r) => pick(r.name, r.sourceId, false)),
+    reviews: REVIEW_CHECKS.map((name) =>
+      pick(name, required.find((r) => r.name === name)?.sourceId ?? reporter, true),
+    ),
+  };
+}
+
+/**
+ * Open findings per reviewer on exactly this head; null when the read may have been cut short
+ * (the project's newest PRs only: a PR missing from a full page may have findings it left out).
+ */
+export function openFindingsByReviewer(
+  recent: readonly Pick<
+    ReviewFinding,
+    "repo" | "pullNumber" | "headSha" | "severity" | "reviewer"
+  >[],
+  pr: { repo: string; number: number; headSha: string },
+): Record<ReviewerRole, number> | null {
+  const pulls = new Set(recent.map((f) => `${f.repo}#${f.pullNumber}`));
+  const listed = pulls.has(`${pr.repo}#${pr.number}`);
+  if (recent.length >= FINDING_LIMIT || (!listed && pulls.size >= FINDING_PULLS)) return null;
+  const counts: Record<ReviewerRole, number> = { adversarial: 0, security: 0 };
+  for (const f of recent) {
+    if (f.repo !== pr.repo || f.pullNumber !== pr.number || f.headSha !== pr.headSha) continue;
+    if (OPEN_FINDING_SEVERITIES.includes(f.severity)) counts[f.reviewer]++;
+  }
+  return counts;
+}
+
+/** The coverage note's percent: "87.5% (35 of 40 changed code lines run in tests)". */
+export function parseCoverage(message: string): number | null {
+  const m = /^(\d{1,3}(?:\.\d+)?)%/.exec(message.trim());
+  if (!m) return null;
+  const n = Number(m[1]);
+  return n >= 0 && n <= 100 ? n : null;
+}
+
+/** CI's changed-line coverage note, from at most `COVERAGE_READS` finished test checks. */
+async function coverageOf(
+  host: EvidenceHost,
+  repo: string,
+  head: Listing<HeadCheck>,
+  pr: string,
+): Promise<EvidenceCoverage | null> {
+  const candidates = head.items
+    .flatMap((c) =>
+      c.status === "completed" && c.id && /test/i.test(c.name) && !REVIEW_CHECKS.includes(c.name)
+        ? [{ id: c.id, url: c.url }]
+        : [],
+    )
+    .slice(0, COVERAGE_READS);
+  for (const c of candidates) {
+    const notes = await attempt("check annotations", pr, () => host.checkAnnotations(repo, c.id));
+    const note = notes?.find((a) => a.title === COVERAGE_ANNOTATION);
+    const percent = note ? parseCoverage(note.message) : null;
+    if (note && percent !== null) {
+      return { percent, text: note.message.slice(0, 300), url: c.url ?? `${pr}/checks` };
+    }
+  }
+  return null;
+}
+
+export class MergeEvidenceReader {
+  constructor(
+    private readonly host: EvidenceHost,
+    /** Recorded review findings (ADR-0097); null: counts unknown. */
+    private readonly findings: ReviewFindingSource | null,
+  ) {}
+
+  async read(
+    ticket: Pick<Ticket, "projectId" | "risk" | "riskReason">,
+    pr: { repo: string; number: number; url: string },
+  ): Promise<MergeEvidence> {
+    const risk = ticket.risk ? { level: ticket.risk, reason: ticket.riskReason ?? null } : null;
+    const missing: EvidencePart[] = [];
+    const found = await attempt("pull request", pr.url, () =>
+      this.host.getPullRequest(pr.repo, pr.number),
+    );
+    if (!found) {
+      return {
+        headSha: null,
+        checks: null,
+        reviews: null,
+        diff: null,
+        risk,
+        coverage: null,
+        missing: ["pull_request"],
+      };
+    }
+    const checksUrl = `${pr.url}/checks`;
+    const source = this.findings;
+    const [required, head, recent] = await Promise.all([
+      attempt("required checks", pr.url, () =>
+        this.host.listRequiredChecks(pr.repo, found.baseRef),
+      ),
+      attempt("head checks", pr.url, () => this.host.listHeadChecks(pr.repo, found.headSha)),
+      source
+        ? attempt("review findings", pr.url, () =>
+            source.recent(ticket.projectId, {
+              maxPulls: FINDING_PULLS,
+              maxFindings: FINDING_LIMIT,
+            }),
+          )
+        : Promise.resolve(null),
+    ]);
+    const diff = found.size ? { ...found.size, url: `${pr.url}/files` } : null;
+    if (!diff) missing.push("diff");
+    const states = required && head ? checkEvidence(required, head, checksUrl) : null;
+    if (!states) missing.push("checks", "reviews");
+    const counts = recent
+      ? openFindingsByReviewer(recent, { ...pr, headSha: found.headSha })
+      : null;
+    if (source && !counts) missing.push("findings");
+    const reviews =
+      states?.reviews.map((r) => ({
+        ...r,
+        openFindings: counts ? counts[REVIEWER[r.name] ?? "adversarial"] : null,
+      })) ?? null;
+    return {
+      headSha: found.headSha.slice(0, 64),
+      checks: states?.checks ?? null,
+      reviews,
+      diff,
+      risk,
+      coverage: head ? await coverageOf(this.host, pr.repo, head, pr.url) : null,
+      missing,
+    };
+  }
+}

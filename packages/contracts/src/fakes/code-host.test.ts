@@ -86,3 +86,15 @@ describe("InMemoryCodeHost.writeRepoSetting", () => {
     expect(h.settingWrites).toEqual([]);
   });
 });
+
+describe("InMemoryCodeHost.checkAnnotations", () => {
+  it("GivenNotesForACheck_WhenRead_ThenACopyReturnsElseNull", async () => {
+    const h = new InMemoryCodeHost();
+    h.annotations.set(7, [{ title: "Changed-line coverage", message: "90.0% (9 of 10)" }]);
+    const notes = await h.checkAnnotations("a/b", 7);
+    expect(notes).toEqual([{ title: "Changed-line coverage", message: "90.0% (9 of 10)" }]);
+    notes![0]!.title = "changed";
+    expect((await h.checkAnnotations("a/b", 7))![0]!.title).toBe("Changed-line coverage");
+    expect(await h.checkAnnotations("a/b", 8)).toBeNull();
+  });
+});
