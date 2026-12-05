@@ -60,9 +60,15 @@ export function agentTokenDecision(
 }
 const skipWaiting: AgentTokenDecision = { action: "skip", reason: "waiting" };
 
-/** Repos to look at this run: never written first, then the longest-unwritten, at most the cap. */
+/**
+ * Repos to look at this run: never recorded first, then the least recently checked (in sync or
+ * not), at most the cap. Every run moves the ones it looks at to the back, so none starves.
+ */
 export function syncOrder(repos: readonly string[], state: AgentTokenSyncState | null): string[] {
-  const at = (repo: string) => recordFor(state, repo)?.at ?? "";
+  const at = (repo: string) => {
+    const r = recordFor(state, repo);
+    return r ? (r.checkedAt ?? r.at) : "";
+  };
   return [...repos].sort((a, b) => at(a).localeCompare(at(b))).slice(0, AGENT_TOKEN_SYNC_MAX_REPOS);
 }
 
@@ -76,15 +82,29 @@ export function syncRecord(
   outcomes: { repo: WriteOutcome; environment: WriteOutcome | null },
   now: Date,
 ): AgentTokenRepoSync {
+  // GitHub answers 403 for a missing grant; any other refusal (404: renamed, deleted or no
+  // longer installed) is an error with its status, never blamed on a permission.
   const problem = (o: WriteOutcome | null, refused: AgentTokenProblem): AgentTokenProblem | null =>
-    o?.result === "refused" ? refused : o?.result === "error" ? "error" : null;
+    o?.result === "refused"
+      ? o.status === 403
+        ? refused
+        : "error"
+      : o?.result === "error"
+        ? "error"
+        : null;
   const repoProblem = problem(outcomes.repo, "secrets_permission");
   const envProblem = problem(outcomes.environment, "environments_permission");
-  const errorOf = (o: WriteOutcome | null) => (o?.result === "error" ? o.message : null);
+  const errorOf = (o: WriteOutcome | null) =>
+    o?.result === "error"
+      ? o.message
+      : o?.result === "refused" && o.status !== 403
+        ? `GitHub answered ${o.status}: the repo may be renamed, deleted or not installed`
+        : null;
   return {
     repo: key(repo),
     version,
     at: now.toISOString(),
+    checkedAt: now.toISOString(),
     written: repoProblem === null && envProblem === null,
     problem: repoProblem ?? envProblem,
     detail: (errorOf(outcomes.repo) ?? errorOf(outcomes.environment))?.slice(0, 300) ?? null,
@@ -92,8 +112,9 @@ export function syncRecord(
 }
 
 /**
- * The ledger after a run: the token's state, the new records over the old ones, and only repos
- * that still belong to a project (most recently tried first, capped).
+ * The ledger after a run: the token's state, the new records over the old ones, `checked` repos'
+ * records marked as looked at now, and only repos that still belong to a project (most recently
+ * tried first, capped).
  */
 export function nextSyncState(
   previous: AgentTokenSyncState | null,
@@ -102,9 +123,14 @@ export function nextSyncState(
   written: readonly AgentTokenRepoSync[],
   projectRepos: readonly string[],
   now: Date,
+  checked: readonly string[] = [],
 ): AgentTokenSyncState {
   const keep = new Set(projectRepos.map(key));
   const byRepo = new Map((previous?.repos ?? []).map((r) => [r.repo, r]));
+  for (const repo of checked) {
+    const r = byRepo.get(key(repo));
+    if (r) byRepo.set(r.repo, { ...r, checkedAt: now.toISOString() });
+  }
   for (const r of written) byRepo.set(r.repo, r);
   const repos = [...byRepo.values()]
     .filter((r) => keep.has(r.repo))

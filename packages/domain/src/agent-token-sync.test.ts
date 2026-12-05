@@ -89,6 +89,17 @@ describe("syncOrder", () => {
   });
 });
 
+describe("syncOrder after checks", () => {
+  it("GivenInSyncReposCheckedThisRun_WhenOrderedNext_ThenTheUncheckedOnesComeFirst", () => {
+    const repos = Array.from({ length: AGENT_TOKEN_SYNC_MAX_REPOS + 1 }, (_, i) => `a/r${i}`);
+    const s = state(repos.map((repo, i) => rec({ repo, at: ago(100_000 - i) })));
+    const first = syncOrder(repos, s);
+    expect(first).not.toContain(repos.at(-1));
+    const next = nextSyncState(s, "stored", "2", [], repos, NOW, first);
+    expect(syncOrder(repos, next)[0]).toBe(repos.at(-1));
+  });
+});
+
 describe("syncRecord", () => {
   it("GivenBothWritten_WhenRecorded_ThenWrittenWithNoProblem", () => {
     expect(
@@ -98,7 +109,7 @@ describe("syncRecord", () => {
         { repo: { result: "written" }, environment: { result: "written" } },
         NOW,
       ),
-    ).toEqual(rec({ at: NOW.toISOString() }));
+    ).toEqual(rec({ at: NOW.toISOString(), checkedAt: NOW.toISOString() }));
   });
 
   it("GivenNoEnvironment_WhenRecorded_ThenStillWritten", () => {
@@ -115,6 +126,13 @@ describe("syncRecord", () => {
     [{ result: "refused", status: 403 }, { result: "written" }, "secrets_permission", null],
     [{ result: "written" }, { result: "refused", status: 403 }, "environments_permission", null],
     [{ result: "error", message: "boom" }, { result: "written" }, "error", "boom"],
+    // A 404 (renamed, deleted, uninstalled) is never blamed on a permission.
+    [
+      { result: "refused", status: 404 },
+      { result: "written" },
+      "error",
+      "GitHub answered 404: the repo may be renamed, deleted or not installed",
+    ],
   ] as const)(
     "GivenOutcomes_WhenRecorded_ThenTheProblemIsNamed",
     (repo, environment, problem, detail) => {

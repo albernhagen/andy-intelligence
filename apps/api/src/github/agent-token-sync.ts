@@ -153,7 +153,8 @@ export class AgentTokenSync {
     let stored: AgentTokenStored = "stored";
     if (read.token !== null && (await read.token.catch(() => null)) === null) stored = "unreadable";
     const records = results.flatMap((r) => (r.record ? [r.record] : []));
-    return this.finish(previous, stored, version, records, repos, results);
+    const checked = results.flatMap((r) => (r.decision.reason === "deadline" ? [] : [r.repo]));
+    return this.finish(previous, stored, version, records, repos, results, checked);
   }
 
   private async syncRepo(
@@ -201,8 +202,11 @@ export class AgentTokenSync {
     records: AgentTokenRepoSync[],
     repos: string[],
     results: RepoSyncResult[] = [],
+    checked: string[] = [],
   ): Promise<AgentTokenSyncReport> {
-    await this.deps.ledger.put(nextSyncState(previous, token, version, records, repos, this.now()));
+    await this.deps.ledger.put(
+      nextSyncState(previous, token, version, records, repos, this.now(), checked),
+    );
     log(token === "stored" ? "INFO" : "WARNING", "agent token sync done", {
       token,
       version,

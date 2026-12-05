@@ -4,7 +4,7 @@ import {
   InMemoryCodeHost,
   type Project,
 } from "@andy/contracts";
-import { AGENT_TOKEN_RETRY_MS } from "@andy/domain";
+import { AGENT_TOKEN_RETRY_MS, AGENT_TOKEN_SYNC_MAX_REPOS } from "@andy/domain";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import type { AuthEnv } from "../auth";
@@ -179,6 +179,37 @@ describe("AgentTokenSync", () => {
     expect((await job.run()).token).toBe("unreadable");
     expect(host.agentTokenWrites).toEqual([]);
     expect((await ledger.get())?.token).toBe("unreadable");
+  });
+
+  it("GivenMoreReposThanTheCapAllInSync_WhenALateOneLosesItsSecret_ThenALaterRunRestoresIt", async () => {
+    const many = Array.from(
+      { length: AGENT_TOKEN_SYNC_MAX_REPOS + 1 },
+      (_, i) => `albernhagen/r${i}`,
+    );
+    const host = new InMemoryCodeHost(many.map(repo));
+    const source = new InMemoryAgentTokenSource();
+    const ledger = new InMemoryAgentTokenSyncLedger();
+    let now = new Date("2026-12-05T12:00:00.000Z");
+    const job = new AgentTokenSync({
+      codeHost: host,
+      tracker: { listProjects: async () => many.map((r, i) => project(`p${i}`, [r])) },
+      source,
+      ledger,
+      now: () => now,
+    });
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    source.add(TOKEN);
+    await job.run();
+    now = new Date(now.getTime() + 60_000);
+    await job.run(); // the last repo, written now; everyone in sync
+    const last = many.at(-1)!;
+    host.settings.set(`${last}#${SECRET}`, { status: 404, data: null });
+    host.agentTokenWrites.length = 0;
+    for (let i = 0; i < 3; i++) {
+      now = new Date(now.getTime() + AGENT_TOKEN_RETRY_MS);
+      await job.run();
+    }
+    expect(host.agentTokenWrites.map((w) => w.key)).toContain(`${last}#repo`);
   });
 
   it("GivenTheDeadlinePassed_WhenRun_ThenRemainingReposWaitForTheNextRun", async () => {

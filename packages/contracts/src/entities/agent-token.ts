@@ -49,6 +49,8 @@ export const AgentTokenRepoSync = z.object({
   version: AgentTokenVersion,
   /** When it was last tried. */
   at: Timestamp,
+  /** When a run last looked at it, written or not; runs look at the least recently checked first. */
+  checkedAt: Timestamp.optional(),
   /** Both secrets written; else `problem` says why not. */
   written: z.boolean(),
   problem: AgentTokenProblem.nullable(),
