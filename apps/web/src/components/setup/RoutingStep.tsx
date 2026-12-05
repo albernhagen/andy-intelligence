@@ -8,9 +8,10 @@ import { MainButton, StepCard } from "@/components/setup/StepCard";
 import { useConfirmRouting, useRouting } from "@/lib/queries";
 
 /**
- * Setup's Confirm model routing step (AI-439): the routing the project runs on, in the two step
- * groups, with one button that saves it as the project's own. Changing it happens in project
- * settings → Models; a save there also completes the step.
+ * Setup's Model routing step (AI-439): the routing the project runs on, in the two step groups.
+ * Since AI-541 a project saves the global defaults as its own when created (an older one on its
+ * first setup read), so the step is done without a click; the save button stays only for when
+ * that save couldn't happen. Changing it happens in project settings → Models.
  */
 export function RoutingStep({
   projectId,
@@ -29,7 +30,7 @@ export function RoutingStep({
     confirm.mutate(undefined, {
       onSuccess: () =>
         toast({
-          title: "Routing confirmed",
+          title: "Routing saved",
           description: "Saved as this project's own routing.",
         }),
     });
@@ -52,7 +53,7 @@ export function RoutingStep({
             <MainButton onClick={onNext}>Go to the next step</MainButton>
           ) : (
             <MainButton onClick={save} disabled={!ready}>
-              Confirm this routing
+              Save this routing
             </MainButton>
           )}
         </>
@@ -60,8 +61,8 @@ export function RoutingStep({
     >
       <p className="text-sm">
         {done
-          ? "This project has its own routing. A change to the global defaults doesn't move it."
-          : "This is what each step runs on, from the global defaults. Confirm it to save it as this project's own routing, or change it first."}
+          ? "Saved as this project's own routing from the global defaults, so there's nothing to confirm. A later change to the global defaults doesn't move it."
+          : "This is what each step runs on, from the global defaults. It couldn't be saved as this project's own routing yet: save it, or change it first."}
       </p>
       {routing.isPending ? (
         <Loading />
