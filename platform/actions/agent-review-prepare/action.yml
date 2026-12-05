@@ -38,11 +38,14 @@ inputs:
   agent-bot:
     description: >-
       Login of the App that opens agent PRs, e.g. my-app[bot]. The review agents may run on a push
-      it makes, but only to a branch under agent-branch-prefix (ADR-0141); "" turns that off.
+      it makes, but only to a branch under one of agent-branch-prefix (ADR-0141, ADR-0206); "" turns
+      that off.
     default: ""
   agent-branch-prefix:
-    description: Branch prefix of agent PRs.
-    default: agent/
+    description: >-
+      Space-separated branch prefixes of the PRs that App opens (ADR-0206): builds (agent/), baseline
+      PRs (baseline/), architecture, brief and spec drafts. Each must end with "/"; others are ignored.
+    default: agent/ baseline/ architecture/ brief/ ideate/
   github-token:
     description: Token for reading comments and removing the label.
     required: true
@@ -58,7 +61,8 @@ outputs:
     value: ${{ steps.carry.outputs.reason || steps.scope.outputs.reason || steps.ctx.outputs.reason }}
   allowed-bots:
     description: >-
-      For the review action's allowed_bots: agent-bot on an agent PR it pushed to, else "" (ADR-0141).
+      For the review action's allowed_bots: agent-bot on a PR of its own prefixes it pushed to, else
+      "" (ADR-0141, ADR-0206).
     value: ${{ steps.ctx.outputs.allowed-bots }}
   carried-from:
     description: The reviewed commit whose verdict carries forward (carried mode).
@@ -109,14 +113,21 @@ runs:
         elif [ "$HAS_TOKEN" != true ]; then mode=unavailable; reason="repository secret CLAUDE_CODE_OAUTH_TOKEN is not set (docs/runbooks/security-review.md)"
         else mode=review
         fi
-        # The review action refuses bot-started runs; let the agent App through on its own agent
-        # PRs only (ADR-0141). Any other bot-started run stays refused and fails the check.
+        # The review action refuses bot-started runs; let the agent App through on the PRs it opens
+        # itself, on its own branch prefixes only (ADR-0141, ADR-0206). Any other bot-started run
+        # stays refused and fails the check. Prefixes match literally and must end with "/".
         agent_pr=false
         allowed_bots=""
-        if [ -n "$AGENT_BOT" ] && [ -n "$AGENT_PREFIX" ] && [ "$ACTOR" = "$AGENT_BOT" ] \
-          && [ "${HEAD_REF#"$AGENT_PREFIX"}" != "$HEAD_REF" ]; then
-          agent_pr=true
-          allowed_bots=$AGENT_BOT
+        if [ -n "$AGENT_BOT" ] && [ "$ACTOR" = "$AGENT_BOT" ]; then
+          read -r -a prefixes <<<"$AGENT_PREFIX" || true
+          for p in "${prefixes[@]}"; do
+            case "$p" in */) ;; *) continue ;; esac
+            if [ "${#p}" -gt 1 ] && [ "${HEAD_REF#"$p"}" != "$HEAD_REF" ]; then
+              agent_pr=true
+              allowed_bots=$AGENT_BOT
+              break
+            fi
+          done
         fi
         {
           echo "mode=$mode"

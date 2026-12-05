@@ -12,35 +12,10 @@ permissions:
   contents: read
 
 jobs:
-  # `check` runs as parallel parts (AI-402): lint, typecheck, test (with coverage) and build, each a
-  # `part` of platform/actions/ci-check. The final `check` job is the required check: it always
-  # runs and passes only when every part's result is `success`, so a failed, skipped or cancelled
-  # part fails it.
-  check-lint:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./platform/actions/ci-check
-        with:
-          part: lint
-
-  check-typecheck:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./platform/actions/ci-check
-        with:
-          part: typecheck
-
-  # The whole suite with coverage; fails when a package drops below its floor, and writes the
-  # coverage table and the PR's changed-line coverage to the job summary (AI-407).
-  check-test:
+  # One job (AI-554): lint, typecheck, test (with coverage) and build run side by side on the
+  # runner's cores, each logged in its own group, instead of a job per part. Writes the coverage
+  # table and the PR's changed-line coverage to the job summary (AI-407).
+  check:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -50,55 +25,6 @@ jobs:
           # The PR's merge commit and its base parent, for changed-line coverage.
           fetch-depth: 2
       - uses: ./platform/actions/ci-check
-        with:
-          part: test
-
-  check-build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./platform/actions/ci-check
-        with:
-          part: build
-
-  check:
-    needs: [check-lint, check-typecheck, check-test, check-build]
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./platform/actions/ci-check
-        with:
-          part: result
-          results: ${{ toJSON(needs) }}
-
-  # On main only: files over their context budget get one trim issue instead of a red check
-  # (AI-344, ADR-0138). It holds an issues-write token, so it runs only on pushes to main, whose
-  # checkout is main's own code: nothing from a PR runs here.
-  context-budget-trim:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    # One at a time, so two quick merges can't both find no issue and open two.
-    concurrency:
-      group: context-budget-trim
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      issues: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./platform/actions/context-budget-trim
-        with:
-          github-token: ${{ github.token }}
 
   actionlint:
     runs-on: ubuntu-latest
