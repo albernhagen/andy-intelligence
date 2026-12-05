@@ -147,7 +147,8 @@ export interface OnboardingFacts {
   deployed: boolean;
   marks: OnboardingMarks;
   /**
-   * The project has its own routing config (AI-439): Andy confirmed or saved it. Null when the
+   * The project has its own routing config (AI-439): saved at creation, or once on the setup read
+   * for an older project (AI-541), or by Andy in settings. Null when the
    * routing store isn't configured: every task then runs on the built-in routing. `unknown`: the
    * read failed, so the step can't tell (it never fails the whole onboarding read).
    */
@@ -163,7 +164,7 @@ export const ONBOARDING_LABELS: Record<OnboardingStepKey, string> = {
   reusable_workflows: "Allow reusable workflows",
   reviewer_token: "Reviewer token",
   agent_environment: "Agent environment",
-  model_routing: "Confirm model routing",
+  model_routing: "Model routing",
   proving_refine: "Prove one refine",
   builds_on: "Turn builds on",
 };
@@ -503,7 +504,7 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
     model_routing: {
       key: "model_routing",
       instruction:
-        "Check which model each step uses, in two groups: chat in the web app (Claude API, paid per use) and background agent tasks (Actions or the local runner, on your subscription). Confirm it as shown, or change it in project settings → Models. Either saves it as the project's own routing, so a later change to the global defaults doesn't move it.",
+        "The model each step uses, in two groups: chat in the web app (Claude API, paid per use) and background agent tasks (Actions or the local runner, on your subscription). A new project saves the global defaults as its own routing, so nothing needs confirming; change it in project settings → Models. A later change to the global defaults doesn't move it.",
       commands: [],
       link: null,
       how: "live",
@@ -515,7 +516,7 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
             : check(
                 "The project has its own routing",
                 f.routingConfirmed.value,
-                "confirm the routing shown, or save it in project settings → Models",
+                "save the routing shown, or change it in project settings → Models",
               ),
       ],
     },
