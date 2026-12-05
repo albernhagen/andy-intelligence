@@ -168,8 +168,14 @@ describe("why a failed task needs you", () => {
     const advice = needsYouAdvice((await ctx.tracker.getTicket("ai", t.id))!);
     expect(advice).toMatchObject({ platform: true, runId: "run-1" });
     // AI-505: where it is settled rides along; no PR is linked, so only the task's log.
+    // AI-533: so does the web box's primary action: a platform failure opens the log.
     const withLinks = {
       ...advice,
+      action: {
+        kind: "link",
+        label: "Open the task log",
+        url: "https://github.com/o/r/actions/runs/1",
+      },
       links: [{ label: "Task log", url: "https://github.com/o/r/actions/runs/1" }],
     };
 
@@ -188,6 +194,35 @@ describe("why a failed task needs you", () => {
     });
     expect(patched.status).toBe(200);
     expect((await ctx.call("status", { ticket: "AI-1" })).data.needsYou).toBeNull();
+  });
+});
+
+// AI-533: status returns the web box's primary action, reading the PR for a cause on the PR.
+describe("the Needs-you action over MCP", () => {
+  it("GivenAHeldMergeWithALinkedPr_WhenStatusIsRead_ThenTheActionOpensThePr", async () => {
+    const ctx = await setup();
+    await ctx.tracker.createProject({ name: "Merges", key: "MRG", repos: ["o/r"] });
+    const t = await ctx.service.create("mrg", story("Board"), "andy");
+    const url = "https://github.com/o/r/pull/7";
+    await ctx.tracker.linkPullRequest("mrg", t.id, { number: 7, url, state: "open" }, "agent");
+    await ctx.tracker.updateTicket(
+      "mrg",
+      t.id,
+      {
+        fields: {
+          needsAttention: true,
+          needsYouReason: {
+            kind: "system",
+            cause: "merge_hold",
+            note: "n",
+            at: "2026-12-05T00:00:00.000Z",
+          },
+        },
+      },
+      "system",
+    );
+    const status = await ctx.call("status", { ticket: "MRG-1" });
+    expect(status.data.needsYou.action).toEqual({ kind: "link", label: "Open PR #7", url });
   });
 });
 

@@ -414,6 +414,87 @@ describe("inbox v2", () => {
     );
   });
 
+  // AI-533: one filled primary per cause; a failed verify starts a fix build and links its
+  // report, and the panel's next move steps back to outline.
+  it("GivenAFailedVerify_WhenTheTicketOpens_ThenOneFilledFixBuildButtonAndTheReportLink", async () => {
+    const h = renderApp("/all/board");
+    await h.tracker.createProject({ name: "Andy Intelligence", key: "AI" });
+    const t = await h.service.create("ai", readyStory, "andy");
+    await h.service.move("ai", t.id, "ready", "andy");
+    await h.service.move("ai", t.id, "in_progress", "andy");
+    await h.tracker.updateTicket(
+      "ai",
+      t.id,
+      {
+        fields: {
+          needsAttention: true,
+          needsYouReason: {
+            kind: "system",
+            cause: "verify_failed",
+            note: "Verify task run-9 failed it: its report is on the timeline.",
+            at: "2026-12-05T00:00:00.000Z",
+          },
+        },
+      },
+      "system",
+    );
+    await open(h, "/p/ai/t/AI-1");
+    const why = await screen.findByRole("region", { name: "Why it needs you" });
+    const fix = within(why).getByRole("button", { name: "Start a fix build" });
+    expect(fix.className).toContain("bg-primary");
+    expect(
+      within(why).getByRole("link", { name: "Open the verify report" }).getAttribute("href"),
+    ).toBe("/p/ai/runs/run-9");
+    expect(
+      within(why)
+        .getByText(/^What to do:/)
+        .closest("p")?.className,
+    ).not.toContain("text-muted-foreground");
+    const next = screen.getByRole("button", { name: "Move to Ready for review" });
+    expect(next.className).not.toContain("bg-primary");
+  });
+
+  // AI-533: a step for Andy (todo) moves to Done from any stage: a forced move, with its reason.
+  it("GivenATodoStepInProgress_WhenMoveToDoneIsPressed_ThenAForcedMoveToDoneWithTheBoxReason", async () => {
+    const h = renderApp("/all/board");
+    await h.tracker.createProject({ name: "Andy Intelligence", key: "AI" });
+    const t = await h.service.create("ai", readyStory, "andy");
+    await h.service.move("ai", t.id, "ready", "andy");
+    await h.service.move("ai", t.id, "in_progress", "andy");
+    await h.tracker.updateTicket(
+      "ai",
+      t.id,
+      {
+        fields: {
+          needsAttention: true,
+          needsYouReason: {
+            kind: "system",
+            cause: "todo",
+            note: "Rotate the key.",
+            at: "2026-12-05T00:00:00.000Z",
+          },
+        },
+      },
+      "system",
+    );
+    await open(h, "/p/ai/t/AI-1");
+    const why = await screen.findByRole("region", { name: "Why it needs you" });
+    const done = within(why).getByRole("button", { name: "Move to Done" });
+    expect(done.className).toContain("bg-primary");
+    await h.user.click(done);
+    await waitFor(async () =>
+      expect(await h.tracker.getTicket("ai", t.id)).toMatchObject({
+        stage: "done",
+        needsAttention: false,
+      }),
+    );
+    const moved = (await h.tracker.listEvents("ai", t.id)).findLast(
+      (e) => e.kind === "stage_changed",
+    );
+    expect(moved?.data).toMatchObject({ to: "done", forced: true });
+    expect(JSON.stringify(moved)).toContain("Moved to Done from the Needs-you box");
+  });
+
   it("GivenAllProjects_WhenTheInboxOpens_ThenCardsSitUnderAHeadingPerProjectWithItsCount", async () => {
     const h = await twoTickets("/all/inbox", async (h) => {
       await h.tracker.createProject({ name: "Ops", key: "OPS" });

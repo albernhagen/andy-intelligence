@@ -33,9 +33,12 @@ export interface NeedsYouAdvice {
   reason: string;
   /** What Andy does next, one sentence. */
   nextStep: string;
-  /** The move that settles it, offered as a button: `done` (out of Verifying). */
+  /** The move that settles it, offered as a button: `done` (out of Verifying, or a step for you). */
   move: "done" | null;
-  /** The failed task's step and id; null for a system flag. */
+  /**
+   * The failed task's step and id; null for a system flag, except verify_failed, whose runId is
+   * the verify task that failed it (its report), when the note names it.
+   */
   step: RunStep | null;
   runId: string | null;
   logUrl: string | null;
@@ -68,7 +71,7 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
   not_ready: {
     headline: "The ticket isn't ready to build",
     nextStep:
-      "Fill what the Definition of Ready misses on the ticket, then move it to Ready or run refine again.",
+      "Fill what the Definition of Ready misses on the ticket, then move it to Ready, or run refine again.",
   },
   verifying_stuck: {
     headline: "Stuck in Verifying for over 2 hours",
@@ -83,7 +86,7 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
   verify_failed: {
     headline: "The verify task failed it",
     nextStep:
-      "Read the verify report on the timeline, then start a build to fix it, or move the ticket by hand.",
+      "Read the verify report, then start a fix build (it gets the failed criteria), or move the ticket by hand.",
   },
   verify_cap: {
     headline: "Verify tasks ended without a verdict",
@@ -92,11 +95,11 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
   deploy_failed: {
     headline: "The deploy of its change failed",
     nextStep:
-      "Check the deploy workflow's run, then fix and merge again, or move the ticket by hand.",
+      "Check the deploy workflow's run, then start a fix build and merge again, or move the ticket by hand.",
   },
   refine_cap: {
     headline: "Refine gave up on this ticket",
-    nextStep: "Finish the ticket's fields by hand, then clear Needs-you.",
+    nextStep: "Finish the ticket's fields by hand and move it to Ready, or run refine again.",
   },
   build_cap: {
     headline: "Building gave up on this ticket",
@@ -105,7 +108,7 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
   start_failed: {
     headline: "A task couldn't start",
     nextStep:
-      "Fix what the note names (often the routing in Settings or the ticket's model pin), then start the task again from the ticket.",
+      "Fix what the note names (often the project's model settings or the ticket's model pin), then start the task again from the ticket.",
   },
   fix_cap: {
     headline: "CI fix tasks are used up for this PR",
@@ -133,7 +136,7 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
   },
   epic_sync: {
     headline: "The epic's stage couldn't follow its tickets",
-    nextStep: "Its next ticket change retries; or run the fix-up (runbook epic-state-fixup.md).",
+    nextStep: "Its next ticket change retries; or run the fix-up in the runbook.",
   },
   night_skipped: {
     headline: "Left over from a night launch",
@@ -187,8 +190,13 @@ export function needsYouAdvice(
   };
 }
 
+/** "Verify task <id> failed it": the verify task's id in a verify_failed note (verify-dispatch). */
+const VERIFY_RUN = /\bVerify task ([A-Za-z0-9_-]{1,64}) failed it\b/;
+
 function systemAdvice(r: Omit<SystemNeedsYouReason, "note"> & { note: string }): NeedsYouAdvice {
   const words = CAUSE_ADVICE[r.cause];
+  // verify_failed: its report is the verify task's page (AI-533).
+  const verifyRun = r.cause === "verify_failed" ? (VERIFY_RUN.exec(r.note)?.[1] ?? null) : null;
   return {
     kind: "system",
     cause: r.cause,
@@ -196,11 +204,30 @@ function systemAdvice(r: Omit<SystemNeedsYouReason, "note"> & { note: string }):
     headline: words.headline,
     reason: r.note,
     nextStep: words.nextStep,
-    move: MOVES_TO_DONE.has(r.cause) ? "done" : null,
+    move: MOVES_TO_DONE.has(r.cause) || r.cause === "todo" ? "done" : null,
     step: null,
-    runId: null,
+    runId: verifyRun,
     logUrl: null,
   };
+}
+
+/**
+ * Whether the ticket's Needs-you box leads with its own filled primary action (AI-533): it is
+ * flagged and `needsYouAction` gives one (not for open questions or a waiting plan, whose cards
+ * are the ask, nor for a cause on the PR before its PR is known). The panel's next move then
+ * steps back to an outline button, so two filled buttons never disagree and one always shows.
+ */
+export function needsYouLeads(
+  ticket: Pick<Ticket, "needsAttention" | "needsYouReason"> & Partial<Pick<Ticket, "stage">>,
+  pr: { number: number; url: string } | null,
+): boolean {
+  const advice = needsYouAdvice(ticket);
+  return !!advice && needsYouAction(advice, pr) !== null;
+}
+
+/** The label of the link to the advice's task: the verify report, or the failed task. */
+export function taskLinkLabel(advice: NeedsYouAdvice): string {
+  return advice.cause === "verify_failed" ? "Open the verify report" : "Open the task";
 }
 
 /** A place Andy settles a Needs-you flag (AI-505): a label and an https URL. */
@@ -238,6 +265,76 @@ export function needsYouLinks(
   }
   if (advice.logUrl?.startsWith("https://")) links.push({ label: "Task log", url: advice.logUrl });
   return links;
+}
+
+/** The fix-up runbook for an epic whose stage didn't follow its tickets. */
+export const EPIC_FIXUP_RUNBOOK =
+  "https://github.com/albernhagen/andy-intelligence/blob/main/docs/runbooks/epic-state-fixup.md";
+
+/**
+ * The Needs-you box's one primary action (AI-533): it performs or opens the recommended next
+ * step. `start`: start that agent task on the ticket. `move`: move the ticket to Done. `link`: an
+ * https page (the PR, a task log, a runbook). `task`: the task's page in the app. `settings`: a
+ * section of the project's settings.
+ */
+export type NeedsYouAction =
+  | { kind: "start"; step: "refine" | "plan" | "build"; label: string }
+  | { kind: "move"; to: "done"; label: string }
+  | { kind: "link"; label: string; url: string }
+  | { kind: "task"; label: string; runId: string }
+  | { kind: "settings"; label: string; section: "models" };
+
+const START_BY_CAUSE: Partial<
+  Record<NeedsYouCause, { step: "refine" | "plan" | "build"; label: string }>
+> = {
+  not_ready: { step: "refine", label: "Run refine again" },
+  refine_cap: { step: "refine", label: "Run refine again" },
+  verify_failed: { step: "build", label: "Start a fix build" },
+  deploy_failed: { step: "build", label: "Start a fix build" },
+  build_cap: { step: "build", label: "Start build again" },
+  pr_closed: { step: "build", label: "Start a build again" },
+  night_skipped: { step: "build", label: "Start build" },
+  plan_rejected: { step: "plan", label: "Start plan task again" },
+};
+
+const isStartable = (step: RunStep | null): step is "refine" | "plan" | "build" =>
+  step === "refine" || step === "plan" || step === "build";
+
+/**
+ * The one primary action for the advice (AI-533), or null: open questions and a waiting plan are
+ * their own ask, and a cause on the PR has none until its PR is known. `pr`: the ticket's newest
+ * linked PR (`linkedPullRequest`). The web box, the inbox and MCP `status` read the same action.
+ */
+export function needsYouAction(
+  advice: NeedsYouAdvice,
+  pr: { number: number; url: string } | null,
+): NeedsYouAction | null {
+  const log = advice.logUrl?.startsWith("https://") ? advice.logUrl : null;
+  const task = advice.runId
+    ? ({ kind: "task", label: taskLinkLabel(advice), runId: advice.runId } as const)
+    : null;
+  if (advice.kind !== "system") {
+    if (advice.kind === "platform_failed") {
+      return log ? { kind: "link", label: "Open the task log", url: log } : task;
+    }
+    return isStartable(advice.step)
+      ? { kind: "start", step: advice.step, label: `Start ${advice.step} task again` }
+      : task;
+  }
+  const cause = advice.cause;
+  if (!cause || cause === "questions" || cause === "plan_review") return null;
+  if (advice.move === "done") return { kind: "move", to: "done", label: "Move to Done" };
+  const start = START_BY_CAUSE[cause];
+  if (start) return { kind: "start", ...start };
+  if (cause === "start_failed") {
+    return { kind: "settings", label: "Open model settings", section: "models" };
+  }
+  if (cause === "epic_sync") {
+    return { kind: "link", label: "Open the fix-up runbook", url: EPIC_FIXUP_RUNBOOK };
+  }
+  if (PR_CAUSES.has(cause) && pr)
+    return { kind: "link", label: `Open PR #${pr.number}`, url: pr.url };
+  return null;
 }
 
 /** A pull request page on github.com; group 1 is `owner/repo`. */

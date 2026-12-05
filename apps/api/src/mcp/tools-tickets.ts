@@ -21,6 +21,7 @@ import {
   linkedPullRequest,
   adviceNeedsPr,
   needsYouAdvice,
+  needsYouAction,
   needsYouLinks,
   type InboxCard,
   type TicketStatus,
@@ -165,18 +166,23 @@ function reposReader(deps: ToolDeps): ReposOf {
 
 /**
  * The Needs-you advice with where it is settled (AI-505): the PR for a cause on the PR, the task's
- * log, as the ticket page's box links them. Reads the history only for a cause on the PR, and
+ * log, as the ticket page's box links them, and the box's one primary action (AI-533). Reads the history only for a cause on the PR, and
  * only when `readPr` (the inbox: its detailed cards).
  */
 async function adviceWithLinks(deps: ToolDeps, ticket: Ticket, repos: ReposOf, readPr = true) {
   const advice = needsYouAdvice(ticket);
   if (!advice) return null;
-  if (!readPr || !adviceNeedsPr(advice)) return { ...advice, links: needsYouLinks(advice, null) };
+  const withPr = (pr: { number: number; url: string } | null) => ({
+    ...advice,
+    action: needsYouAction(advice, pr),
+    links: needsYouLinks(advice, pr),
+  });
+  if (!readPr || !adviceNeedsPr(advice)) return withPr(null);
   const [events, projectRepos] = await Promise.all([
     deps.tracker.listEvents(ticket.projectId, ticket.id),
     repos(ticket.projectId),
   ]);
-  return { ...advice, links: needsYouLinks(advice, linkedPullRequest(events, projectRepos)) };
+  return withPr(linkedPullRequest(events, projectRepos));
 }
 
 async function lineFor(
