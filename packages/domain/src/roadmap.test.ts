@@ -2,6 +2,7 @@ import {
   InMemoryMilestoneStore,
   MILESTONES_PER_PROJECT_MAX,
   InMemoryWorkTracker,
+  WAITING_BREAKDOWNS_MAX,
   type BoardTicket,
   type EpicBreakdown,
   type Run,
@@ -608,6 +609,23 @@ describe("roadmap workflow strips (AI-536)", () => {
       questions: { required: 1, optional: 1 },
     });
     expect(m2!.workflow).toMatchObject({ current: "approve", actor: "andy" });
+  });
+
+  it("GivenAWaitingBreakdownReadAtItsCap_WhenBuilt_ThenNoStripRatherThanAWrongMove", () => {
+    const many = Array.from({ length: WAITING_BREAKDOWNS_MAX }, (_, i) => ({
+      ...waiting,
+      epicId: `other-${i}`,
+    }));
+    const roadmap = buildRoadmap(
+      PROJECT,
+      [epic(1, { milestoneId: "m1" })],
+      [ms("m1")],
+      { on: true },
+      undefined,
+      { active: [], breakdowns: many, openQuestionIds: new Set() },
+      NOW,
+    );
+    expect(roadmap.milestones[0]!.workflow).toBeNull();
   });
 
   it("GivenNoFacts_WhenBuilt_ThenNoStrip", () => {

@@ -232,6 +232,22 @@ function milestoneBreakdownShape(m: MilestoneWorkflowInput, _now: Date): Workflo
   const first = drafting
     .flatMap((e) => (e.drafting ? [e.drafting] : []))
     .sort((a, b) => (a.since ?? "").localeCompare(b.since ?? ""))[0];
+  // An approval creating its tickets (`approving`) runs too: the epic has no tickets yet.
+  const approving = m.epics.filter((e) => e.breakdown?.status === "approving" && !e.drafting);
+  const creating: WorkflowRunning | null =
+    approving.length > 0
+      ? {
+          label:
+            approving.length === 1
+              ? `Creating tickets from ${approving[0]?.key ?? "an epic"}'s approved draft`
+              : `Creating tickets from ${approving.length} approved drafts`,
+          since: null,
+          href:
+            approving.length === 1 && approving[0]
+              ? ticketHref(projectId, approving[0].key, WORKFLOW_ANCHORS.breakdown)
+              : null,
+        }
+      : null;
   const running: WorkflowRunning | null = first
     ? {
         label:
@@ -241,7 +257,7 @@ function milestoneBreakdownShape(m: MilestoneWorkflowInput, _now: Date): Workflo
         since: first.since,
         href: drafting.length === 1 ? runHref(projectId, first.runId) : null,
       }
-    : null;
+    : creating;
   const idle = (e: MilestoneEpicFact) => !e.drafting;
   const waiting = m.epics.filter((e) => e.breakdown?.status === "proposed");
   const questions = waiting.reduce(
@@ -255,9 +271,10 @@ function milestoneBreakdownShape(m: MilestoneWorkflowInput, _now: Date): Workflo
   const toApprove = waiting.find((e) => idle(e) && (e.questions?.required ?? 0) === 0);
   const empty = m.epics.filter((e) => e.tickets === 0 && !e.breakdown && idle(e));
   const emptyAll = m.epics.filter((e) => e.tickets === 0);
-  const runningNote = running
-    ? `${running.label}. When it finishes, its questions and draft show on the epic.`
-    : null;
+  const afterRun = first
+    ? "When it finishes, its questions and draft show on the epic and in Needs-you."
+    : "Then its tickets show on the epic.";
+  const runningNote = running ? `${running.label}. ${afterRun}` : null;
   const breakdownHref = (key: string) => ticketHref(projectId, key, WORKFLOW_ANCHORS.breakdown);
   const more = (n: number, what: string) => (n > 1 ? ` (${n} ${what} in all)` : "");
   if (toAnswer?.questions) {
@@ -291,16 +308,6 @@ function milestoneBreakdownShape(m: MilestoneWorkflowInput, _now: Date): Workflo
       next: runningNote ?? approvalNext(m.settings, true),
     };
   }
-  if (running) {
-    return {
-      current: "breakdown",
-      actor: "system",
-      headline: `${running.label}.`,
-      questions,
-      running,
-      next: `Nothing for you yet. When it finishes, its questions or draft show on the epic and in Needs-you.${empty.length ? ` ${workflowCount(empty.length, "other epic")} still ${empty.length === 1 ? "needs" : "need"} drafting.` : ""}`,
-    };
-  }
   const e = empty[0];
   if (e) {
     return {
@@ -308,7 +315,20 @@ function milestoneBreakdownShape(m: MilestoneWorkflowInput, _now: Date): Workflo
       actor: "andy",
       headline: `${workflowCount(emptyAll.length, "epic")} ${emptyAll.length === 1 ? "has" : "have"} no tickets yet.`,
       action: { label: `Draft tickets for ${e.key}`, href: breakdownHref(e.key) },
-      next: "Claude drafts them in a few minutes, asks what it can't decide, and the draft waits for your approval.",
+      running,
+      next:
+        runningNote ??
+        "Claude drafts them in a few minutes, asks what it can't decide, and the draft waits for your approval.",
+    };
+  }
+  if (running) {
+    return {
+      current: "breakdown",
+      actor: "system",
+      headline: `${running.label}.`,
+      questions,
+      running,
+      next: `Nothing for you yet. ${afterRun}`,
     };
   }
   const c = m.counts;

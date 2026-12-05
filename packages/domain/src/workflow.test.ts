@@ -189,6 +189,39 @@ describe("milestoneWorkflow", () => {
     expect(w.questions).toBeNull();
   });
 
+  it("GivenAnApprovalCreatingTickets_WhenNothingElseWaits_ThenItRunsAndNothingForAndy", () => {
+    const w = milestoneWorkflow(
+      milestone({
+        epics: [
+          epicFact("MEDI-4", { breakdown: { status: "approving", proposal: proposal(5) } }),
+          epicFact("MEDI-5", { tickets: 3 }),
+        ],
+        progress: { done: 0, total: 3 },
+      }),
+      NOW,
+    );
+    expect(w).toMatchObject({ current: "breakdown", actor: "system" });
+    expect(w.running).toMatchObject({
+      label: "Creating tickets from MEDI-4's approved draft",
+      href: "/p/medi/t/MEDI-4#breakdown",
+    });
+    expect(w.next).toBe("Nothing for you yet. Then its tickets show on the epic.");
+  });
+
+  it("GivenAnEpicToDraftWhileAnotherDrafts_WhenDerived_ThenAndysMoveLeadsAndTheRunShows", () => {
+    const w = milestoneWorkflow(
+      milestone({
+        epics: [
+          epicFact("MEDI-3", { drafting: { runId: "r2", since: SINCE } }),
+          epicFact("MEDI-5"),
+        ],
+      }),
+      NOW,
+    );
+    expect(w).toMatchObject({ actor: "andy", action: { label: "Draft tickets for MEDI-5" } });
+    expect(w.running?.label).toBe("Claude is drafting tickets for MEDI-3");
+  });
+
   it("GivenAnEpicWithNoTickets_WhenNothingDrafts_ThenAndyStartsTheDraft", () => {
     const w = milestoneWorkflow(milestone({ epics: [epicFact("MEDI-5")] }), NOW);
     expect(w.action?.label).toBe("Draft tickets for MEDI-5");

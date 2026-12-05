@@ -1,5 +1,6 @@
 import {
   MILESTONES_PER_PROJECT_MAX,
+  WAITING_BREAKDOWNS_MAX,
   type EpicBreakdown,
   type Run,
   type Workflow,
@@ -465,7 +466,9 @@ export function buildRoadmap(
         ...row,
         nextStep: milestoneNextStep(row, project.milestoneInterview ?? null, names, chat),
       };
-      return facts
+      // A waiting-breakdown read at its cap may have left drafts out: an epic missing from it
+      // would read as "Draft tickets", so no strip rather than a wrong move.
+      return facts && facts.breakdowns.length < WAITING_BREAKDOWNS_MAX
         ? { ...withStep, workflow: workflowOf(project, withStep, own, facts, names, chat, now) }
         : withStep;
     }),

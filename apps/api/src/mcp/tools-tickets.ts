@@ -155,7 +155,8 @@ export async function statusLineOf<S extends TicketStatus>(
           (p) => listProjectTickets(deps, p).catch(() => []),
         )
       : Promise.resolve(undefined),
-    workflowOf(deps, ticket, project, tickets, runs, questions, events),
+    // AI-536: a failed workflow read costs the strip, never `status`.
+    workflowOf(deps, ticket, project, tickets, runs, questions, events).catch(() => null),
   ]);
   // ADR-0164: the epic's state, as the roadmap and milestone page name it.
   return {
