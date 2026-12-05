@@ -389,7 +389,9 @@ describe("setup path", () => {
     );
     await h.user.click(screen.getByRole("button", { name: /^Approve 2, park 1/ }));
     expect(await screen.findByText("A milestone wasn't parked")).toBeTruthy();
-    expect(screen.getByText(/couldn't park M3: Share/)).toBeTruthy();
+    // The toast's own wording: the approve step's inline error can still be on screen for a
+    // moment before the step moves on, and it shares the first half.
+    expect(screen.getByText(/couldn't park M3: Share: .*It is approved; park it/)).toBeTruthy();
     expect(await screen.findByRole("heading", { name: "Prove one refine" })).toBeTruthy();
     expect(screen.getByText("A milestone wasn't parked")).toBeTruthy();
   });

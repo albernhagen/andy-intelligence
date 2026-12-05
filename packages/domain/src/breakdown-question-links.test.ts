@@ -93,13 +93,29 @@ describe("breakdownQuestionTickets", () => {
   it("ignores a later number in prose that starts like no title", () => {
     expect(
       links(
-        proposal([
-          "Page on-call (ticket 2 Alert when a backup fails, or 5 minutes)?",
-          "Rate (ticket 2 Alert on failure, 100 requests)?",
-          "Order (tickets 3, 4 and 5)?",
-        ]),
+        proposal(
+          [
+            "Page on-call (ticket 2 Alert when a backup fails, or 5 minutes)?",
+            "Rate (ticket 2 Alert on failure, 100 requests)?",
+            "Order (tickets 3, 4 and 5)?",
+          ],
+          ["Restore a backup", "Alert on a failed backup", "Log it", "Graph it", "Page it"],
+        ),
       ),
     ).toEqual([[1], [1], [2, 3, 4]]);
+  });
+
+  it("links by title when the number is wrong, and to nothing when prose follows it (AI-568)", () => {
+    expect(
+      links(
+        proposal([
+          // 4 is "Show…" (0-based) or "Scaffold…" (1-based); the title names ticket 7, Mailpit.
+          "Which port (ticket 4 Add Mailpit to Docker Compose)?",
+          "Does ticket 5 minutes of downtime matter?",
+          "Should ticket 3 also cover it?",
+        ]),
+      ),
+    ).toEqual([[7], [], []]);
   });
 
   it("drops numbers outside the draft and reads the context when the line names none", () => {

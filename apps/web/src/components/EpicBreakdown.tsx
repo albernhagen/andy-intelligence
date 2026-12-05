@@ -45,18 +45,42 @@ export function useEpicBreakdown(path: TicketPath, enabled = true) {
   });
 }
 
+/** A waiting breakdown: drafted, not yet approved or sent back. */
+const isWaiting = (status: EpicBreakdown["status"] | undefined) =>
+  status === "proposed" || status === "approving";
+
+/**
+ * The reads the epic panel's breakdown needs. Shared by the panel and the ticket page's question
+ * lists (`useWaitingBreakdownQuestionIds`), so both agree on when the waiting draft shows.
+ */
+function useBreakdownPanelReads(ticket: Pick<Ticket, "projectId" | "id">, enabled = true) {
+  const path = { projectId: ticket.projectId, ticketId: ticket.id };
+  return {
+    path,
+    breakdown: useEpicBreakdown(path, enabled),
+    milestones: useMilestones(ticket.projectId),
+    runs: useRuns(path),
+  };
+}
+
+/** True once every read the panel needs has data: only then does it render the waiting draft. */
+const panelReady = (r: ReturnType<typeof useBreakdownPanelReads>) =>
+  r.breakdown.data !== undefined && r.milestones.data !== undefined && r.runs.data !== undefined;
+
 /**
  * AI-526: the ids of the questions a top-level epic's waiting breakdown asked. The ticket page
  * leaves them out of its own question lists, since the breakdown shows each on its drafted ticket.
+ * AI-568: only while the panel actually renders the waiting draft. If any of its reads failed or
+ * is still loading, the page keeps the questions in its own lists, so they stay answerable.
  */
 export function useWaitingBreakdownQuestionIds(
   ticket: Pick<Ticket, "projectId" | "id" | "type" | "parentId">,
 ): Set<string> {
   const topLevel = ticket.type === "epic" && ticket.parentId === null;
-  const breakdown = useEpicBreakdown({ projectId: ticket.projectId, ticketId: ticket.id }, topLevel)
-    .data?.breakdown;
-  const waiting = breakdown?.status === "proposed" || breakdown?.status === "approving";
-  return new Set(waiting ? breakdown.questionIds : []);
+  const reads = useBreakdownPanelReads(ticket, topLevel);
+  const breakdown = reads.breakdown.data?.breakdown;
+  const shown = topLevel && panelReady(reads) && isWaiting(breakdown?.status);
+  return new Set(shown ? breakdown.questionIds : []);
 }
 
 /** Breakdowns waiting for Andy (every project's, or one project's), for the inbox. */
@@ -98,10 +122,8 @@ export function EpicBreakdownPanel({ ticket }: { ticket: Ticket }) {
 }
 
 function TopLevelBreakdown({ ticket }: { ticket: Ticket }) {
-  const path = { projectId: ticket.projectId, ticketId: ticket.id };
-  const breakdown = useEpicBreakdown(path);
-  const milestones = useMilestones(ticket.projectId);
-  const runs = useRuns(path);
+  const reads = useBreakdownPanelReads(ticket);
+  const { path, breakdown, milestones, runs } = reads;
   const questions = useTicketQuestions(path);
   // AI-438: never render nothing. A missing read shows why, a slow one says it is loading. A
   // failed background poll keeps the last data on screen (a waiting draft keeps its controls).
@@ -119,7 +141,7 @@ function TopLevelBreakdown({ ticket }: { ticket: Ticket }) {
         onRetry={() => void failed.query.refetch()}
       />
     );
-  } else if (!breakdown.data || !milestones.data || !runs.data) {
+  } else if (!panelReady(reads) || !breakdown.data || !milestones.data || !runs.data) {
     body = (
       <p role="status" className="text-sm text-muted-foreground">
         Loading the breakdown…
@@ -131,7 +153,7 @@ function TopLevelBreakdown({ ticket }: { ticket: Ticket }) {
     const drafting = drafts.find((r) => isInFlight(r, new Date()));
     const milestone = milestones.data.find((m) => m.id === ticket.milestoneId);
     body =
-      current && (current.status === "proposed" || current.status === "approving") ? (
+      current && isWaiting(current.status) ? (
         <WaitingDraft
           path={path}
           breakdown={current}
