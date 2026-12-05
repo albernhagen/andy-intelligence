@@ -790,6 +790,9 @@ export function createServices(raw: AppDeps): Services {
         undefined,
         undefined,
         deps.runs,
+        undefined,
+        // AI-540: accepting opens the App's PR adding the rule to the file.
+        connection ? new ConnectedCodeHost(connection) : null,
       )
     : null;
   // AI-159: the What's new read; absent without a release-note store (route and tool both).

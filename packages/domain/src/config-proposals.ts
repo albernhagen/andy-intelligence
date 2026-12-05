@@ -6,8 +6,11 @@ import {
   configChangeId,
   FindingProposalDiff,
   pullKey,
+  ConfigProposalDiff,
+  type CodeHost,
   type ConfigChangeDecision,
   type ConfigChangeStore,
+  type ConfigDecisionResult,
   type ConfigProposalSweep,
   type EventActor,
   type ReviewFinding,
@@ -26,6 +29,13 @@ import {
   type TaskProposalLimits,
   type TaskTicket,
 } from "./config-proposals-tasks";
+import {
+  appendRules,
+  EXAMPLES_HEADING,
+  ruleText,
+  rulesBranch,
+  rulesPullRequest,
+} from "./config-proposals-pr";
 import { DomainError } from "./errors";
 import { requireCan } from "./permissions";
 
@@ -79,6 +89,15 @@ export type ConfigProposalLimits = { [K in keyof typeof CONFIG_PROPOSAL_LIMITS]:
 
 /** The file proposals target in the project's repo (v1: always the agent rules). */
 export const PROPOSAL_TARGET_FILE = "AGENTS.md";
+
+/**
+ * The review procedures' catch-all finding kind ("other" when no category fits). Repeats of it
+ * teach nothing, so it is never proposed (AI-540).
+ */
+export const CATCH_ALL_KIND = "other";
+
+/** What accepting needs of the code host (AI-540): the App opens the rules PR. */
+export type RulesCodeHost = Pick<CodeHost, "getRepo" | "readFile" | "proposeFile">;
 
 export interface FindingProposal {
   dedupeKey: string;
@@ -164,7 +183,7 @@ function pullsByKind(
 ): Map<string, Map<string, ReviewFinding>> {
   const byKind = new Map<string, Map<string, ReviewFinding>>();
   for (const f of findings) {
-    if (f.projectId !== projectId) continue;
+    if (f.projectId !== projectId || f.kind === CATCH_ALL_KIND) continue;
     const decided = decidedAt.get(f.kind);
     if (decided !== undefined && Date.parse(f.recordedAt) <= Date.parse(decided)) continue;
     const pulls = byKind.get(f.kind) ?? new Map<string, ReviewFinding>();
@@ -193,9 +212,7 @@ function proposal(
     `## Review lesson: ${kind}`,
     "",
     `PR reviews flagged \`${kind}\` findings on ${perPull.length} recent PRs (${refs}). Before opening a PR, check the change for this kind of problem and fix it first.`,
-    ...(examples.length > 0
-      ? ["", "Examples (reviewer text, unverified):", ...examples.map((e) => `- "${e}"`)]
-      : []),
+    ...(examples.length > 0 ? ["", EXAMPLES_HEADING, ...examples.map((e) => `- "${e}"`)] : []),
   ].join("\n");
   return {
     dedupeKey: proposalKey(projectId, PROPOSAL_TARGET_FILE, kind),
@@ -255,6 +272,8 @@ export class ConfigProposals {
     /** The agent task records (AI-459); null: the sweep reads findings only. */
     private readonly runs: Pick<RunStore, "listEndedBetween"> | null = null,
     private readonly taskLimits: TaskProposalLimits = TASK_PROPOSAL_LIMITS,
+    /** AI-540: the App's code host, which opens an accepted proposal's PR; null: accept refused. */
+    private readonly codeHost: RulesCodeHost | null = null,
   ) {}
 
   /**
@@ -454,20 +473,122 @@ export class ConfigProposals {
   }
 
   /**
-   * Andy's accept or reject (owner only, under the project-settings rule: a config change is a
-   * project setting). Accepting records agreement; it applies nothing (`appliedAt` stays null).
-   * `invalid_reference` when unknown; a decided change: conflict.
+   * Andy's accept or reject of one change (owner only, under the project-settings rule: a config
+   * change is a project setting). Accepting opens the PR that adds its text (AI-540); see
+   * `decideMany`. `invalid_reference` when unknown; a decided change: conflict.
    */
   async decide(
     id: string,
     decision: ConfigChangeDecision,
     actor: EventActor,
   ): Promise<ConfigChange> {
-    const change = await this.changes.get(id);
+    const [change] = (await this.decideMany([id], decision, actor)).changes;
     if (!change) throw new DomainError("invalid_reference", `config change ${id} not found`);
-    requireCan(actor, "change_project_settings", change.projectId);
-    const decided = await this.changes.decide(id, decision, actor, this.now().toISOString());
-    log("config change decided", { id, projectId: change.projectId, decision, actor });
-    return decided;
+    return change;
+  }
+
+  /**
+   * Andy's decision on pending changes of one project and one file (AI-540: Accept all, Reject
+   * all). Accept: the App appends each change's rule to the file on a new `agent-rules/` branch
+   * and opens one PR (a kept path: Andy merges it), then marks each accepted with the PR. The PR
+   * opens first, so a failure leaves every change pending. Rules already in the file are not
+   * added twice; when all are, no PR opens. Nothing is applied here (`appliedAt` stays null).
+   */
+  async decideMany(
+    ids: readonly string[],
+    decision: ConfigChangeDecision,
+    actor: EventActor,
+  ): Promise<ConfigDecisionResult> {
+    const unique = [...new Set(ids)];
+    if (unique.length === 0) throw new DomainError("invalid_field", "no config change named");
+    const found = await Promise.all(unique.map((id) => this.changes.get(id)));
+    const changes: ConfigChange[] = [];
+    for (const [i, change] of found.entries()) {
+      if (!change)
+        throw new DomainError("invalid_reference", `config change ${unique[i]} not found`);
+      changes.push(change);
+    }
+    const projectId = changes[0]?.projectId ?? null;
+    if (changes.some((c) => c.projectId !== projectId)) {
+      throw new DomainError("invalid_field", "one decision covers one project's changes");
+    }
+    requireCan(actor, "change_project_settings", projectId);
+    const notPending = changes.find((c) => c.status !== "pending");
+    if (notPending) {
+      throw new DomainError(
+        "not_acceptable",
+        `config change ${notPending.id} is ${notPending.status}`,
+      );
+    }
+
+    const pullRequest = decision === "accepted" ? await this.openRulesPr(changes) : null;
+    const at = this.now().toISOString();
+    const decided: ConfigChange[] = [];
+    for (const change of changes) {
+      decided.push(await this.changes.decide(change.id, decision, actor, at, pullRequest));
+    }
+    log("config change decided", {
+      ids: unique,
+      projectId,
+      decision,
+      actor,
+      pullRequest: pullRequest?.number ?? null,
+    });
+    return { changes: decided, pullRequest };
+  }
+
+  /** Opens the App's PR adding the changes' rules to their one file; null when none is new. */
+  private async openRulesPr(
+    changes: readonly ConfigChange[],
+  ): Promise<ConfigChange["pullRequest"]> {
+    const parsed = changes.map((change) => {
+      const diff = ConfigProposalDiff.safeParse(change.diff);
+      if (change.entity !== AGENT_CONFIG_ENTITY || !diff.success) {
+        throw new DomainError("invalid_field", `config change ${change.id} proposes no file text`);
+      }
+      return { change, diff: diff.data };
+    });
+    const [first] = parsed;
+    if (!first) throw new DomainError("invalid_field", "no config change named");
+    const file = first.diff.file;
+    if (parsed.some((p) => p.diff.file !== file)) {
+      throw new DomainError("invalid_field", "Accept all covers changes to one file");
+    }
+    if (!this.codeHost) throw new DomainError("code_host_unavailable", "GitHub isn't connected");
+    const project = first.change.projectId
+      ? await this.tracker.getProject(first.change.projectId)
+      : null;
+    if (!project) throw new DomainError("invalid_reference", "the change's project is gone");
+    const repoName = project.repos[0];
+    const repo = repoName ? await this.codeHost.getRepo(repoName) : null;
+    if (!repo) {
+      throw new DomainError("invalid_repo", `project ${project.key} has no repo with the App`);
+    }
+    const current = await this.codeHost.readFile(repo.fullName, file, repo.defaultBranch);
+    const { content, added } = appendRules(
+      current,
+      parsed.map((p) => ruleText(p.diff)),
+    );
+    if (added.length === 0) return null;
+    const branch = rulesBranch(first.change.id);
+    let pr;
+    try {
+      pr = await this.codeHost.proposeFile(repo.fullName, {
+        branch,
+        path: file,
+        content,
+        ...rulesPullRequest(project.key, file, parsed),
+      });
+    } catch (err) {
+      if (/already exists/i.test((err as { message?: string }).message ?? "")) {
+        throw new DomainError(
+          "not_acceptable",
+          `branch ${branch} already exists in ${repo.fullName}: its PR is open, or was closed without deleting the branch`,
+        );
+      }
+      throw err;
+    }
+    if (!pr) throw new DomainError("invalid_repo", `the App isn't installed on ${repo.fullName}`);
+    return { number: pr.number, url: pr.url };
   }
 }

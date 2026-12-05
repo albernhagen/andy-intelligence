@@ -1,0 +1,81 @@
+import type { ConfigChange, ConfigProposalDiff, FileProposal } from "@andy/contracts";
+
+/**
+ * The PR an accepted config proposal opens (AI-540): the App appends each accepted rule to its
+ * target file on a new branch and opens one PR. `AGENTS.md` is a kept path (ADR-0124), so the PR
+ * waits for Andy's merge in every merge mode. Only system-written text goes into the file: a
+ * review-findings proposal's examples (reviewer titles, untrusted) are left out of the file and
+ * the PR body; they stay on the inbox card.
+ */
+
+/** The heading that starts a findings proposal's examples block (`config-proposals.ts`). */
+export const EXAMPLES_HEADING = "Examples (reviewer text, unverified):";
+
+/** The branch prefix of these PRs; the rest is the first change's id, so a retry can't double. */
+export const RULES_BRANCH_PREFIX = "agent-rules/";
+
+/** The text an accepted change adds to its file: the proposal without its examples. */
+export function ruleText(diff: ConfigProposalDiff): string {
+  if (diff.source === "agent_tasks") return diff.proposedText.trim();
+  const at = diff.proposedText.indexOf(EXAMPLES_HEADING);
+  return (at === -1 ? diff.proposedText : diff.proposedText.slice(0, at)).trim();
+}
+
+/**
+ * The file with each rule appended after a blank line, skipping a rule whose text is already in
+ * it (a re-accept after a merged PR adds nothing twice). `added` lists the rules appended.
+ */
+export function appendRules(
+  current: string | null,
+  rules: readonly string[],
+): { content: string; added: string[] } {
+  let content = current ?? "";
+  const added: string[] = [];
+  for (const rule of rules) {
+    if (content.includes(rule)) continue;
+    content = content.trim().length === 0 ? `${rule}\n` : `${content.trimEnd()}\n\n${rule}\n`;
+    added.push(rule);
+  }
+  return { content, added };
+}
+
+/** A branch name from a change id, within `FileProposal.branch`'s pattern. */
+export function rulesBranch(changeId: string): string {
+  const tail = changeId
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, "-")
+    .replace(/^-+/, "")
+    .slice(0, 60);
+  return `${RULES_BRANCH_PREFIX}${tail || "change"}`;
+}
+
+/** The PR's title, commit message and body: kinds, reasons and evidence refs only. */
+export function rulesPullRequest(
+  projectKey: string,
+  file: string,
+  changes: readonly { change: ConfigChange; diff: ConfigProposalDiff }[],
+): Pick<FileProposal, "title" | "message" | "body"> {
+  const kinds = changes.map((c) => `\`${c.diff.kind}\``).join(", ");
+  const title =
+    changes.length === 1 && changes[0]
+      ? `${projectKey}: Add the ${changes[0].diff.kind} rule to ${file}`
+      : `${projectKey}: Add ${changes.length} rules to ${file}`;
+  const lines = changes.map(({ diff }) =>
+    diff.source === "agent_tasks"
+      ? `- \`${diff.kind}\`: repeated on ${diff.tasks.length} agent tasks.`
+      : `- \`${diff.kind}\`: flagged on ${diff.pulls.length} PRs (${diff.pulls
+          .slice(0, 5)
+          .map((p) => `${p.repo}#${p.number}`)
+          .join(", ")}).`,
+  );
+  const body = [
+    `Andy accepted ${changes.length === 1 ? "this config proposal" : "these config proposals"} in the inbox (AI-540, ADR-0097): the App adds ${kinds} to \`${file}\`.`,
+    "",
+    ...lines,
+    "",
+    `\`${file}\` is a kept path (ADR-0124): Andy merges this PR; nothing merges it on its own. Edit the wording here before merging if needed.`,
+  ]
+    .join("\n")
+    .slice(0, 2000);
+  return { title: title.slice(0, 200), message: title.slice(0, 200), body };
+}
