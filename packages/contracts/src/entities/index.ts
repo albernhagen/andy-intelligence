@@ -17,6 +17,7 @@ import {
   Urgency,
 } from "./common";
 import { projectDispatchFields } from "./dispatch-caps";
+import { projectAutoPlanFields } from "./auto-plan";
 import { projectNotifyFields } from "./notify-email";
 import { projectPlanFields } from "./project-plan";
 import { projectOnboardingFields } from "./onboarding";
@@ -111,6 +112,11 @@ export const Project = z.object({
    * (AI-522), once per entry and capped per day; default on. Off: Start catch-up is the trigger.
    */
   autoCatchUp: z.boolean().default(true),
+  /**
+   * Auto-plan (AI-546, ADR-0209): the current approved milestone's epics and their breakdowns
+   * are drafted on their own, capped per day; drafts wait for Andy. On for new projects.
+   */
+  ...projectAutoPlanFields,
   /**
    * The build dispatcher takes Ready tickets on its own, top of the order first (ADR-0063);
    * default off: Andy turns it on per project.

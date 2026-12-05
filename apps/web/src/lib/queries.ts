@@ -25,6 +25,7 @@ import type {
 } from "@andy/contracts";
 import { RoutingConfig } from "@andy/contracts";
 import { ApiError, unwrap, useApi } from "./api";
+import { kickAutoPlan } from "./auto-plan-kick";
 import { useLivePoll } from "./live";
 import { withoutQuestion, type NeedsYou } from "./needs-you";
 
@@ -193,6 +194,10 @@ export function useSetMilestoneStatus(projectId: string) {
           body: { status },
         }),
       ),
+    // AI-546: an approved milestone may now be current: auto-plan drafts what it lacks.
+    (queryClient, { status }) => {
+      if (status === "approved") kickAutoPlan(api, queryClient, projectId);
+    },
   );
 }
 
@@ -645,6 +650,7 @@ export function useUpdateProject(projectId: string) {
       autoRefine?: boolean;
       autoBump?: boolean;
       autoCatchUp?: boolean;
+      autoPlan?: boolean;
       dailyQuestionCap?: number;
       autoBuild?: boolean;
       buildEnabled?: boolean;

@@ -11,6 +11,7 @@ import {
   type BriefService,
   type IdeateService,
   type ProjectPlanService,
+  type AutoPlan,
   type EpicBreakdownService,
   type MilestoneReviewService,
   type ConfigProposals,
@@ -110,6 +111,8 @@ export interface ToolDeps {
   refineChat?: RefineChatService;
   /** Epic breakdowns (AI-383); absent or null: no breakdown tools, none in `list_needs_me`. */
   breakdowns?: EpicBreakdownService | null;
+  /** Auto-plan (AI-546): `run_auto_plan`; absent or null: no such tool. */
+  autoPlan?: AutoPlan | null;
   /** Milestone reviews (AI-483); absent or null: no review tools, none in `list_needs_me`. */
   milestoneReviews?: MilestoneReviewService | null;
   /** Config proposals from review findings (ADR-0097); absent or null: no config tools. */

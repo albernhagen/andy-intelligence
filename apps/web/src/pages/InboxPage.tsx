@@ -23,7 +23,13 @@ import { MilestoneReviewsWaiting, useWaitingReviews } from "@/components/Milesto
 import { MergeDetail, mergeWhy } from "@/components/inbox/MergesWaiting";
 import { ProjectPlansWaiting, useWaitingPlans } from "@/components/ProjectPlan";
 import { ModelPricesToConfirm } from "@/components/models/ModelCatalog";
-import { EpicsToBreakDown, useEpicsToBreakDown } from "@/components/setup/FirstStories";
+import {
+  AutoPlanHolds,
+  EpicsToBreakDown,
+  useAutoPlanHolds,
+  useEpicsToBreakDown,
+} from "@/components/setup/FirstStories";
+import { useAutoPlanOnMount } from "@/lib/auto-plan";
 import { Loading, QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
 import { useWaitingInterviews } from "@/lib/milestone-interview-queries";
@@ -70,6 +76,9 @@ export function InboxPage() {
   // An epic with a drafted breakdown waiting is listed there, not under "to break down".
   const draftedKeys = breakdowns.shown.map((w) => w.epicKey);
   const toBreakDown = useEpicsToBreakDown(projectId, draftedKeys);
+  const holds = useAutoPlanHolds(projectId);
+  // AI-546: opening the inbox runs auto-plan for its projects (drafts due since the last pass).
+  useAutoPlanOnMount(projectId);
   const phone = useIsPhone();
   // The picked row, and where it was: when it leaves (answered), the row now there is picked.
   const [picked, setPicked] = useState<{ id: string; index: number } | null>(null);
@@ -110,6 +119,7 @@ export function InboxPage() {
       interviews.shown.length +
       reviews.shown.length +
       toBreakDown.shown.length +
+      holds.shown.length +
       merges.length +
       alertGroups.length +
       problems.length ===
@@ -141,6 +151,7 @@ export function InboxPage() {
         <EpicBreakdownsWaiting projectId={projectId} />
         <MilestoneInterviewsWaiting projectId={projectId} />
         <MilestoneReviewsWaiting projectId={projectId} />
+        <AutoPlanHolds projectId={projectId} />
         <EpicsToBreakDown projectId={projectId} skipKeys={draftedKeys} />
         {nothing && <p className="text-muted-foreground">Nothing needs you.</p>}
         {current && (
@@ -164,6 +175,7 @@ export function InboxPage() {
         <EpicBreakdownsWaiting projectId={projectId} />
         <MilestoneInterviewsWaiting projectId={projectId} />
         <MilestoneReviewsWaiting projectId={projectId} />
+        <AutoPlanHolds projectId={projectId} />
         <EpicsToBreakDown projectId={projectId} skipKeys={draftedKeys} />
         {nothing && <p className="text-muted-foreground">Nothing needs you.</p>}
         {groupsOf(entries).map(({ title, rows }) => (

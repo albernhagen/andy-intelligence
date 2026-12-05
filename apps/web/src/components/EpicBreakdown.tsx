@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { unwrap, useApi } from "@/lib/api";
+import { kickAutoPlan } from "@/lib/auto-plan-kick";
 import { useLivePoll } from "@/lib/live";
 import { useMilestones, useRuns, useTicketQuestions } from "@/lib/queries";
 
@@ -395,7 +396,11 @@ function WaitingBreakdown({ path, breakdown }: { path: TicketPath; breakdown: Ep
           body,
         }),
       ),
-    onSuccess: () => queryClient.invalidateQueries(),
+    onSuccess: () => {
+      // AI-546: the next epic's draft may be due (auto-plan; the cap or a dial held it back).
+      kickAutoPlan(api, queryClient, path.projectId);
+      return queryClient.invalidateQueries();
+    },
   });
   return (
     <div className="space-y-3 text-sm">
