@@ -1,6 +1,6 @@
 # Milestone page
 
-Each milestone has its own page and URL, `/p/<project>/m/<milestone id>` (milestones have no readable key, so the id; AI-405). It shows the name, outcome, status pick (Not reviewed, Approved, Parked), progress and open-ticket counts, the case and effort, then every epic in the milestone: Done ones included, child epics nested, each with state, progress and a link to its panel. From the page Andy can:
+Each milestone has its own page and URL, `/p/<project>/m/<milestone id>` (milestones have no readable key, so the id; AI-405). It shows the name, outcome, status pick (Not reviewed, Approved, Parked), progress and open-ticket counts, the case and effort, then every epic in the milestone: Done ones included, child epics nested, each with state, progress and a link to its panel (the key and title), its outcome on its own line (at most two lines; hover for all of it). While an epic's breakdown is drafting or waits for approval, its state says **Drafting tickets** or **Breakdown waits for your approval** in place of its stage (AI-538; the roadmap shows the waiting one too). From the page Andy can:
 
 - reorder epics (drag, or Move up and Move down): the epic's place among this milestone's epics, the roadmap's order;
 - move an epic to another milestone, or to none;
@@ -8,7 +8,7 @@ Each milestone has its own page and URL, `/p/<project>/m/<milestone id>` (milest
 - add a **New epic**, created already in this milestone;
 - run its **Interview with Claude** while it is approved and not done (below);
 - once it is done, read and decide its **Milestone review** (AI-483, [milestone-review.md](milestone-review.md));
-- see what waits on him here: questions, flagged tickets, PRs waiting for his merge and drafted tickets, each linking to its ticket.
+- see what waits on him here: questions, flagged tickets, PRs waiting for his merge and drafted tickets, one row per ticket (an epic's drafted tickets and its questions together), each linking to its panel, where it is settled.
 
 An unknown id, or another project's, shows "Page not found."
 
