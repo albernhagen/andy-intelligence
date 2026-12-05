@@ -123,8 +123,10 @@ describe("check", () => {
   });
 });
 
-/** A fake API: runs in the window, check runs already on commits, and each run's jobs. */
-function fakeApi({ runs, flagged = [], jobsByRun = {}, posts = [] }) {
+const WORKFLOW_IDS = { CI: 11, "UI screenshots": 12, Deploy: 13 };
+
+/** A fake API: workflows, their runs, check runs already on commits, and each run's jobs. */
+function fakeApi({ runs, flagged = [], jobsByRun = {}, posts = [], pageOf }) {
   const calls = [];
   const gh = (a, input) => {
     const path = a.find((x) => x.startsWith("repos/"));
@@ -133,7 +135,14 @@ function fakeApi({ runs, flagged = [], jobsByRun = {}, posts = [] }) {
       posts.push(JSON.parse(input));
       return {};
     }
-    if (path.includes("/actions/runs?")) return { workflow_runs: runs };
+    if (path.includes("/actions/workflows?"))
+      return { workflows: Object.entries(WORKFLOW_IDS).map(([name, id]) => ({ name, id })) };
+    const listed = /\/workflows\/(\d+)\/runs\?/.exec(path);
+    if (listed) {
+      if (pageOf) return pageOf(path);
+      const name = Object.keys(WORKFLOW_IDS).find((n) => WORKFLOW_IDS[n] === Number(listed[1]));
+      return { workflow_runs: runs.filter((r) => r.name === name) };
+    }
     if (path.includes("/check-runs?")) {
       const sha = path.split("/commits/")[1].split("/")[0];
       return { total_count: flagged.includes(sha) ? 1 : 0 };
@@ -144,18 +153,22 @@ function fakeApi({ runs, flagged = [], jobsByRun = {}, posts = [] }) {
   return { gh, calls, posts };
 }
 
-const runOf = (id, name, sha, extra = {}) => ({
+const NOW = Date.parse("2026-12-05T07:00:00Z");
+const ago = (min) => new Date(NOW - min * 60_000).toISOString();
+/** A run that started `took` minutes before it finished, `endedAgo` minutes ago. */
+const runOf = (id, name, sha, { took = 10, endedAgo = 5, ...extra } = {}) => ({
   id,
   name,
   head_sha: sha.repeat(40),
   conclusion: "success",
   head_repository: { full_name: "o/r" },
+  run_started_at: ago(endedAgo + took),
+  updated_at: ago(endedAgo),
   ...extra,
 });
 
 describe("sweep", () => {
   const env = { GH_REPO: "o/r", WORKFLOWS: "CI\nUI screenshots\n", BUDGET_MINUTES: "" };
-  const now = Date.parse("2026-12-05T07:00:00Z");
 
   it("flags each slow run of a watched workflow once, in the window", () => {
     const api = fakeApi({
@@ -166,15 +179,34 @@ describe("sweep", () => {
         runOf(4, "CI", "d", { head_repository: { full_name: "fork/r" } }),
         runOf(5, "CI", "e", { conclusion: "cancelled" }),
         runOf(6, "CI", "f"), // already flagged
+        runOf(7, "CI", "g", { endedAgo: 90 }), // finished before the window
+        runOf(8, "CI", "h", { took: 3 }), // the whole run was within budget: no API call
       ],
       flagged: ["f".repeat(40)],
       jobsByRun: { 1: [job("check", 7)], 2: [job("ui-screenshots", 2)], 6: [job("check", 9)] },
     });
-    const r = sweep({ env, gh: api.gh, now });
+    const r = sweep({ env, gh: api.gh, now: NOW });
     expect(r.found.map((f) => f.workflow)).toEqual(["CI"]);
+    expect(r.capped).toEqual([]);
     expect(api.posts.map((p) => p.head_sha)).toEqual(["a".repeat(40)]);
-    expect(api.calls[0]).toContain("created=%3E%3D2026-12-05T05:45:00Z");
-    expect(api.calls.some((c) => c.includes("/runs/3/") || c.includes("/runs/4/"))).toBe(false);
+    // Listed per watched workflow, by creation time an hour before the 75-minute window.
+    const lists = api.calls.filter((c) => c.includes("/runs?"));
+    expect(lists).toHaveLength(2);
+    expect(lists[0]).toContain(
+      "workflows/11/runs?status=completed&created=%3E%3D2026-12-05T04:45:00Z",
+    );
+    for (const id of [3, 4, 5, 7, 8])
+      expect(api.calls.some((c) => c.includes(`/runs/${id}/`) || c.includes("h".repeat(40)))).toBe(
+        false,
+      );
+  });
+
+  it("names a workflow whose runs hit the cap", () => {
+    const full = Array.from({ length: 100 }, (_, i) => runOf(1000 + i, "CI", "a", { took: 1 }));
+    const api = fakeApi({ runs: [], pageOf: () => ({ workflow_runs: full }) });
+    const r = sweep({ env: { ...env, WORKFLOWS: "CI" }, gh: api.gh, now: NOW });
+    expect(r.capped).toEqual([11]);
+    expect(api.calls.filter((c) => c.includes("/runs?"))).toHaveLength(3);
   });
 
   it("refuses a repo that isn't owner/repo", () => {
@@ -202,11 +234,20 @@ describe("run", () => {
   it("warns naming the slow jobs, or says all were on time", () => {
     const lines = [];
     const slow = fakeApi({ runs: [runOf(1, "CI", "a")], jobsByRun: { 1: [job("check", 8)] } });
+    const capped = fakeApi({
+      runs: [],
+      pageOf: () => ({
+        workflow_runs: Array.from({ length: 100 }, () => runOf(9, "CI", "a", { took: 1 })),
+      }),
+    });
     const fast = fakeApi({ runs: [runOf(1, "CI", "a")], jobsByRun: { 1: [job("check", 1)] } });
-    run({ env, gh: slow.gh, out: (l) => lines.push(l) });
-    run({ env, gh: fast.gh, out: (l) => lines.push(l) });
+    run({ env, gh: slow.gh, out: (l) => lines.push(l), now: NOW });
+    run({ env, gh: fast.gh, out: (l) => lines.push(l), now: NOW });
+    run({ env, gh: capped.gh, out: (l) => lines.push(l), now: NOW });
     expect(lines).toEqual([
       "::warning title=slow check::1 job(s) took over 5 min in CI: check 8 min",
+      "Every finished run's jobs took at most 5 min.",
+      "::warning title=slow check::Read only the newest 300 runs of 1 workflow(s) (ids 11); older slow runs in the window weren't checked.",
       "Every finished run's jobs took at most 5 min.",
     ]);
   });

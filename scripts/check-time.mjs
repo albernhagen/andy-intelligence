@@ -18,7 +18,8 @@ import { fileURLToPath } from "node:url";
 
 export const DEFAULT_BUDGET_MINUTES = 5;
 export const DEFAULT_WINDOW_MINUTES = 75;
-const MAX_RUNS = 300; // a cap on one sweep (ADR-0028): far past an hour's PR runs
+const MAX_RUNS = 300; // per workflow and sweep (ADR-0028): far past an hour's runs of one workflow
+const CREATED_MARGIN_MINUTES = 60; // longer than any watched job's timeout
 const MAX_PAGES = 5; // 500 jobs: far past any workflow's matrix
 
 /** The budget in minutes from the repo variable's text: a whole number 1 to 120, else the default. */
@@ -101,26 +102,52 @@ export function check({ gh, repo, runId, sha, workflow, budget }) {
   return { budget, slow, report };
 }
 
-/** The watched workflows' runs from this repo that finished in the window, newest first. */
+/**
+ * The watched workflows' runs from this repo that finished at or after `since`, listed per
+ * workflow so other workflows' runs never use up the cap. A run is listed by when it was created,
+ * so the listing reaches back CREATED_MARGIN_MINUTES further (no watched job runs longer); what
+ * counts is when it finished (`updated_at`). Returns the runs and the workflows that hit the cap.
+ */
 export function finishedRuns({ gh, repo, workflows, since }) {
   const wanted = new Set(workflows);
-  const runs = [];
-  for (let page = 1; page * 100 <= MAX_RUNS; page++) {
-    const res = gh([
-      "api",
-      `repos/${repo}/actions/runs?status=completed&created=%3E%3D${since}&per_page=100&page=${page}`,
-    ]);
-    const batch = res?.workflow_runs ?? [];
-    for (const r of batch) {
-      if (!wanted.has(r.name)) continue;
-      if (r.head_repository?.full_name !== repo) continue; // forks: no write here
-      if (r.conclusion === "cancelled" || r.conclusion === "skipped") continue;
-      runs.push(r);
-    }
+  const ids = [];
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const res = gh(["api", `repos/${repo}/actions/workflows?per_page=100&page=${page}`]);
+    const batch = res?.workflows ?? [];
+    for (const w of batch) if (wanted.has(w.name)) ids.push(w.id);
     if (batch.length < 100) break;
   }
-  return runs;
+  const createdSince = isoMinute(Date.parse(since) - CREATED_MARGIN_MINUTES * 60_000);
+  const runs = [];
+  const capped = [];
+  for (const id of ids) {
+    let page = 1;
+    for (; page * 100 <= MAX_RUNS; page++) {
+      const res = gh([
+        "api",
+        `repos/${repo}/actions/workflows/${id}/runs?status=completed&created=%3E%3D${createdSince}&per_page=100&page=${page}`,
+      ]);
+      const batch = res?.workflow_runs ?? [];
+      for (const r of batch) {
+        if (r.head_repository?.full_name !== repo) continue; // forks: no write here
+        if (r.conclusion === "cancelled" || r.conclusion === "skipped") continue;
+        if (!(Date.parse(r.updated_at) >= Date.parse(since))) continue;
+        runs.push(r);
+      }
+      if (batch.length < 100) break;
+    }
+    if (page * 100 > MAX_RUNS) capped.push(id);
+  }
+  return { runs, capped };
 }
+
+/** Whether the whole run took longer than the budget (else none of its jobs can have). */
+export function couldBeSlow(r, budgetMinutes) {
+  const ms = Date.parse(r.updated_at) - Date.parse(r.run_started_at ?? r.created_at);
+  return !Number.isFinite(ms) || ms > budgetMinutes * 60_000;
+}
+
+const isoMinute = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
 
 /** Whether the commit already has this workflow's `slow check` run. */
 export function alreadyFlagged({ gh, repo, sha, workflow }) {
@@ -140,14 +167,16 @@ export function sweep({ env, gh, now = Date.now() }) {
   const budget = budgetOf(env.BUDGET_MINUTES);
   const n = Number(env.WINDOW_MINUTES);
   const window = Number.isInteger(n) && n >= 1 && n <= 1440 ? n : DEFAULT_WINDOW_MINUTES;
-  const since = new Date(now - window * 60_000).toISOString().replace(/\.\d+Z$/, "Z");
+  const since = isoMinute(now - window * 60_000);
   const found = [];
-  for (const r of finishedRuns({ gh, repo, workflows, since })) {
+  const { runs, capped } = finishedRuns({ gh, repo, workflows, since });
+  for (const r of runs) {
+    if (!couldBeSlow(r, budget)) continue;
     if (alreadyFlagged({ gh, repo, sha: r.head_sha, workflow: r.name })) continue;
     const result = check({ gh, repo, runId: r.id, sha: r.head_sha, workflow: r.name, budget });
     if (result.report) found.push({ workflow: plain(r.name), ...result });
   }
-  return { budget, found };
+  return { budget, found, capped };
 }
 
 function ghCli(args, input) {
@@ -172,7 +201,11 @@ export function run({ env, gh, out, now }) {
     out(`::warning title=slow check::Couldn't check job times: ${why}`);
     return { error: why };
   }
-  const { budget, found } = result;
+  const { budget, found, capped = [] } = result;
+  if (capped.length)
+    out(
+      `::warning title=slow check::Read only the newest ${MAX_RUNS} runs of ${capped.length} workflow(s) (ids ${capped.join(", ")}); older slow runs in the window weren't checked.`,
+    );
   if (found.length === 0) out(`Every finished run's jobs took at most ${budget} min.`);
   for (const f of found) {
     out(
