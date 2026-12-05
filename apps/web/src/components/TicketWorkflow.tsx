@@ -49,5 +49,5 @@ export function TicketWorkflow({ ticket }: { ticket: Ticket }) {
     },
     new Date(),
   );
-  return <WorkflowStrip workflow={workflow} />;
+  return <WorkflowStrip workflow={workflow} compact />;
 }

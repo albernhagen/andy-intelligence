@@ -224,7 +224,7 @@ async function open(page: Page) {
   await expect(page.getByRole("button", { name: /^M4: Epics \+ story board/ })).toBeVisible();
   await expectShellLoaded(page);
   await page.getByRole("button", { name: /^M4: Epics \+ story board/ }).click();
-  await expect(page.getByRole("link", { name: /AI-285/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^AI-285 / })).toBeVisible();
 }
 
 test("roadmap: milestones with one expanded, parked dimmed, no milestone last", async ({
@@ -245,8 +245,8 @@ test("roadmap: the current milestone's workflow strip", async ({ page }) => {
     "href",
     "/p/ai/runs/run-draft-1",
   );
-  await expect(strip.getByText("2 required")).toBeVisible();
-  await expect(strip.getByText("1 optional")).toBeVisible();
+  await expect(strip.getByText("2 required", { exact: true })).toBeVisible();
+  await expect(strip.getByText("1 optional", { exact: true })).toBeVisible();
   await expect(
     strip.getByRole("link", { name: "Answer 2 required questions on AI-285" }),
   ).toHaveAttribute("href", "/p/ai/t/AI-285#breakdown");
