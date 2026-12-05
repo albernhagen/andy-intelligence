@@ -126,11 +126,10 @@ export async function readMainChecks(
 ): Promise<MainChecks | null> {
   if (!tipSha) return null;
   try {
-    const [required, checks] = await Promise.all([
-      host.listRequiredChecks(repo, branch),
-      host.listHeadChecks(repo, tipSha),
-    ]);
-    return mainChecksOf(required, checks);
+    // Only the required checks are read (AI-530): main's tip gathers hundreds of other runs.
+    const required = await host.listRequiredChecks(repo, branch);
+    const names = required.map((r) => r.name).filter((n) => !REVIEW_CHECKS.includes(n));
+    return mainChecksOf(required, await host.listHeadChecks(repo, tipSha, names));
   } catch (err) {
     console.log(
       JSON.stringify({
