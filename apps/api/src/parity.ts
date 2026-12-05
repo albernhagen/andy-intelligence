@@ -519,6 +519,12 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["reserve_adr_number"],
     oneSide: "Only sessions write ADRs; the web has nothing to number.",
   },
+  {
+    action: "What each in-review PR waits on (AI-549)",
+    routes: [`GET ${P}/pr-waits`],
+    tools: ["status"],
+    note: "The board's cards read the project's list; MCP status returns one ticket's prWait.",
+  },
 
   // ── Open gaps, each with its ticket ─────────────────────────────────────────
   {

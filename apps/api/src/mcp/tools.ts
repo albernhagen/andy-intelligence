@@ -24,6 +24,7 @@ import {
   type GlobalSpendCaps,
   type ModelCatalogService,
   type WaitingMergesReader,
+  type PrWaitReader,
   type DependencyAlertsReader,
   type DependencyBumps,
   type CatchUps,
@@ -165,6 +166,8 @@ export interface ToolDeps {
   releaseRequests?: ReleaseService | null;
   /** PRs waiting for Andy's merge (AI-218), in `list_needs_me`; absent or null: none listed. */
   waitingMerges?: WaitingMergesReader | null;
+  /** What each in-review PR waits on (AI-549), in `status`; absent or null: not shown. */
+  prWaits?: PrWaitReader | null;
   /** Open high and critical dependency alerts (AI-498), in `list_needs_me`; absent or null: none. */
   dependencyAlerts?: Pick<DependencyAlertsReader, "read"> | null;
   /**

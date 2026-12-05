@@ -4,6 +4,7 @@ import {
   TicketKey,
   Timestamp,
   type ResolvedExecutor,
+  type PrWait,
   type Ticket,
   type Worker,
   type Run as AgentTask,
@@ -132,8 +133,10 @@ export async function statusLineOf<S extends TicketStatus>(
       ? await listProjectTickets(deps, ticket.projectId)
       : await statusLineTickets(deps.tracker, ticket);
   const open = questions.filter((q) => q.status === "open").length;
+  // AI-549: what its open PR waits on, the same words as its board card.
+  const prWait = await prWaitOf(deps, ticket);
   const [line, epic] = await Promise.all([
-    lineFor(deps, ticket, tickets, open, status.worker, status.executor.next, ticketRuns),
+    lineFor(deps, ticket, tickets, open, status.worker, status.executor.next, ticketRuns, prWait),
     ticket.type === "epic"
       ? readEpicRollup(
           ticket,
@@ -147,10 +150,29 @@ export async function statusLineOf<S extends TicketStatus>(
   return {
     ...status,
     statusLine: line,
+    prWait,
     // AI-444, AI-473: why it was flagged and what to do, in the ticket page's words.
     needsYou: await adviceWithLinks(deps, ticket, reposReader(deps)),
     ...(epic && { epic: { ...epic, state: epicStateOf(ticket.stage) } }),
   };
+}
+
+/** What the ticket's open PR waits on (AI-549); null without the reader or when a read fails. */
+async function prWaitOf(deps: ToolDeps, ticket: Ticket): Promise<PrWait | null> {
+  if (!deps.prWaits) return null;
+  try {
+    return await deps.prWaits.forTicket(ticket);
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        severity: "WARNING",
+        message: "status: pr wait read failed",
+        ticket: ticket.key,
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
+    return null;
+  }
 }
 
 /** A project's repos, read once per call (AI-505: one read for many inbox cards). */
@@ -188,6 +210,7 @@ async function lineFor(
   worker?: Worker,
   executor?: ResolvedExecutor,
   ticketRuns?: AgentTask[],
+  prWait: PrWait | null = null,
 ) {
   const [runs, events, inFlight, milestoneHold] = await Promise.all([
     ticketRuns ?? deps.runs.list(ticket.projectId, ticket.id),
@@ -205,7 +228,17 @@ async function lineFor(
         ),
       ),
   ]);
-  const facts = { tickets, runs, events, openQuestions, worker, inFlight, executor, milestoneHold };
+  const facts = {
+    tickets,
+    runs,
+    events,
+    openQuestions,
+    worker,
+    inFlight,
+    executor,
+    milestoneHold,
+    prWait,
+  };
   return ticketStatusLine(ticket, facts, new Date());
 }
 
