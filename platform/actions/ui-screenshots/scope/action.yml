@@ -1,6 +1,6 @@
 name: Baseline — UI screenshots scope
 description: >-
-  Whether a change can alter the web app, for the UI check's first job (AI-406, AI-509). Outputs
+  Whether a change can alter the web app, for the UI check (its first step) (AI-406, AI-509). Outputs
   `run` (true or false). scripts/review-scope.mjs --gate reports false for a docs-only change or
   one where no changed file can affect what the web app renders; if the change can't be read, a
   path is unknown, or the gate itself changed, it is true. An empty `base-ref` (a push to main) is
@@ -28,11 +28,11 @@ runs:
         if [ -z "$BASE_REF" ]; then
           echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
         fi
-        # A PR that edits the gate, the image check, the shard split, this action or its workflow
+        # A PR that edits the gate, the image check, this action or its workflow
         # runs the suite without asking the gate, so a broken gate can't skip its own change.
         # (An unreadable diff falls through to the gate, which runs on any failure.)
         changed=$(git diff --name-only --no-renames "$BASE_REF" HEAD 2>/dev/null || true)
-        if grep -qE '^(scripts/review-scope\.mjs|scripts/playwright-image\.mjs|scripts/e2e-shard\.mjs|scripts/screenshot-(diff|table)\.mjs|\.github/workflows/ui-screenshots\.yml|platform/actions/ui-screenshots/)' <<< "$changed"; then
+        if grep -qE '^(scripts/review-scope\.mjs|scripts/playwright-image\.mjs|scripts/screenshot-(diff|table)\.mjs|\.github/workflows/ui-screenshots\.yml|platform/actions/ui-screenshots/)' <<< "$changed"; then
           echo "The screenshot gate itself changed: running."
           echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
         fi

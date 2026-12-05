@@ -13,11 +13,12 @@ export default defineConfig({
   testDir: "e2e",
   snapshotPathTemplate: "{testDir}/__screenshots__/{arg}{ext}",
   outputDir: "test-results",
-  // Two workers share the one dev server and its seeded fake API (AI-402), so a check must not
-  // change that API's state: intercept writes with page.route (e2e/phone-quota.spec.ts).
-  workers: 2,
-  // Tests of one file may run on different workers and CI shards (AI-509: scripts/e2e-shard.mjs
-  // deals them out in turn), so no test may rely on another having run first.
+  // Workers share the one app server and its seeded fake API (AI-402), so a check must not change
+  // that API's state: intercept writes with page.route (e2e/phone-quota.spec.ts). CI runs the
+  // whole suite in one job, one worker per core of its 4-core runner (AI-554).
+  workers: CI ? 4 : 2,
+  // Tests of one file may run on different workers, so no test may rely on another having run
+  // first.
   fullyParallel: true,
   retries: 0,
   forbidOnly: CI,
@@ -42,8 +43,13 @@ export default defineConfig({
     // motion everywhere (index.css, useSlideIn, DragPreview), so nothing starts animating.
     reducedMotion: "reduce",
   },
+  // Locally the dev server, so specs see edits. CI serves a prebuilt copy of the app (vite build,
+  // then vite preview with the same fake API): the dev server transformed every module on each
+  // page load, and the suite took about 3 times as long (AI-554).
   webServer: {
-    command: `node ../../scripts/gen-exports.mjs && vite --config e2e/vite.config.ts --port ${PORT} --strictPort`,
+    command: CI
+      ? `node ../../scripts/gen-exports.mjs && vite build --config e2e/vite.config.ts && vite preview --config e2e/vite.config.ts --port ${PORT} --strictPort`
+      : `node ../../scripts/gen-exports.mjs && vite --config e2e/vite.config.ts --port ${PORT} --strictPort`,
     url: `http://127.0.0.1:${PORT}`,
     reuseExistingServer: !CI,
     timeout: 60_000,

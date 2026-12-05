@@ -1,6 +1,6 @@
 ---
 title: "Slow-check warning: a workflow_run job names PR jobs that ran past a time budget"
-status: proposed
+status: superseded by ADR-0210
 date: 2026-12-04
 ---
 
