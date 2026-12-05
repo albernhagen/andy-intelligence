@@ -7,11 +7,13 @@ import {
   type Ticket,
   type Worker,
   type Run as AgentTask,
+  type EpicBreakdown,
 } from "@andy/contracts";
 import {
   DomainError,
   NO_STORED_COSTS,
   inboxCards,
+  breakdownQuestionTickets,
   epicStateOf,
   readEpicRollup,
   statusLineTickets,
@@ -231,7 +233,7 @@ export async function listNeedsMe(deps: ToolDeps) {
     (id) => deps.projectAccess.canRead(deps.actor, id),
     { startBumps: true },
   );
-  const { inbox, projectPlans, epicBreakdowns, milestoneInterviews, milestoneReviews } = waiting;
+  const { inbox, projectPlans, milestoneInterviews, milestoneReviews } = waiting;
   const { active, stale } = inboxCards(inbox);
   const ordered = [...active, ...stale];
   const repos = reposReader(deps);
@@ -255,12 +257,28 @@ export async function listNeedsMe(deps: ToolDeps) {
       };
     }),
   );
+  // AI-526: each question a waiting breakdown asked names the drafted tickets it changes (1-based,
+  // as the epic page numbers them), on the breakdown and on the epic's card.
+  const epicBreakdowns = waiting.epicBreakdowns.map((w) => ({
+    ...w,
+    questionTickets: draftedTicketsByQuestion(w.breakdown),
+  }));
+  const changes = new Map(
+    epicBreakdowns.flatMap((w) => w.questionTickets.map((q) => [q.questionId, q.tickets] as const)),
+  );
+  const linkedCards = cards.map((card) => ({
+    ...card,
+    questions: card.questions.map((q) => {
+      const tickets = changes.get(q.id);
+      return tickets ? { ...q, changesDraftedTickets: tickets } : q;
+    }),
+  }));
   return {
     // The same numbers as the header, side nav, inbox heading and What's next: one per inbox row
     // with an action (AI-347, AI-478, AI-539).
     counts: countsView(waiting.counts),
-    cards,
-    questions: cards.flatMap((c) => c.questions),
+    cards: linkedCards,
+    questions: linkedCards.flatMap((c) => c.questions),
     tickets: await withWorkers(deps, inbox.tickets),
     projectPlans,
     // AI-383: epics' drafted tickets waiting for approve_epic_breakdown or reject_epic_breakdown.
@@ -426,4 +444,15 @@ export function registerTicketTools(server: McpServer, deps: ToolDeps): void {
 async function withWorkers(deps: ToolDeps, tickets: Ticket[]) {
   const workers = await deps.service.workersFor(tickets);
   return tickets.map((t) => ({ ...summary(t), worker: workers.get(t.id) }));
+}
+/** AI-526: for each question a breakdown asked, the drafted tickets it changes (1-based numbers). */
+function draftedTicketsByQuestion(breakdown: EpicBreakdown) {
+  const links = breakdownQuestionTickets(breakdown.proposal);
+  return breakdown.questionIds.map((questionId, i) => ({
+    questionId,
+    tickets: (links[i] ?? []).map((t) => ({
+      number: t + 1,
+      title: breakdown.proposal.tickets[t]?.title ?? "",
+    })),
+  }));
 }
