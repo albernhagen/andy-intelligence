@@ -458,12 +458,31 @@ describe("helpers", () => {
   it("GivenPrEvents_WhenRead_ThenTheLatestWithItsUrl", () => {
     expect(
       latestPullRequestLink([
-        { kind: "pr_linked", data: { number: 1, url: "https://x/1", state: "closed" } },
+        {
+          kind: "pr_linked",
+          data: { number: 1, url: "https://github.com/o/r/pull/1", state: "closed" },
+        },
         { kind: "comment", data: null },
-        { kind: "pr_linked", data: { number: 2, url: "https://x/2", state: "open" } },
+        {
+          kind: "pr_linked",
+          data: { number: 2, url: "https://github.com/o/r/pull/2", state: "open" },
+        },
       ] as never),
-    ).toEqual({ number: 2, url: "https://x/2", state: "open" });
+    ).toEqual({ number: 2, url: "https://github.com/o/r/pull/2", state: "open" });
     expect(latestPullRequestLink([])).toBeNull();
+  });
+
+  it("GivenANonGithubPrUrl_WhenRead_ThenNoLink", () => {
+    for (const url of [
+      "javascript:alert(1)",
+      "http://github.com/o/r/pull/1",
+      "https://evil.example/o/r/pull/1",
+    ])
+      expect(
+        latestPullRequestLink([
+          { kind: "pr_linked", data: { number: 1, url, state: "open" } },
+        ] as never),
+      ).toBeNull();
   });
 
   it("GivenAnEpicTicket_WhenSubjectWorkflowRuns_ThenItCountsOnlyTicketsUnderIt", () => {

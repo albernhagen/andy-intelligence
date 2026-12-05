@@ -321,6 +321,8 @@ export function subjectWorkflow(s: SubjectWorkflowInput, now: Date): Workflow {
 }
 
 /** The latest `pr_linked` event's PR with its URL (events oldest first); null: none. */
+const GITHUB_PR_URL = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/;
+
 export function latestPullRequestLink(
   events: readonly Pick<TicketEvent, "kind" | "data">[],
 ): { number: number; url: string; state: string } | null {
@@ -328,5 +330,7 @@ export function latestPullRequestLink(
   const { number, url, state } = e?.data ?? {};
   if (typeof number !== "number" || typeof url !== "string" || typeof state !== "string")
     return null;
+  // Event data is written by agents: only a GitHub PR URL becomes a button.
+  if (!GITHUB_PR_URL.test(url)) return null;
   return { number, url, state };
 }
