@@ -222,6 +222,28 @@ describe("direct epic drafts (AI-527)", () => {
     expect((await json(res)).error).toContain("already being drafted");
   });
 
+  it("GivenAnotherStepsChatTurnRunning_WhenDrafted_ThenTheStreamEndsInAnErrorAndNothingIsStored", async () => {
+    const s = await setup();
+    await s.runs.create({
+      projectId: s.project.id,
+      ticketId: null,
+      step: "refine-chat",
+      route: { harness: "direct", provider: "claude-api", model: "claude-opus-5-5" },
+      tier: "strong",
+      deadline: new Date(Date.now() + 600_000).toISOString(),
+      prompt: null,
+      maxTurns: 1,
+    });
+
+    const evs = await s.startDraft();
+
+    expect(evs.at(-1)).toEqual({
+      type: "error",
+      error: "a chat turn is already running for this project",
+    });
+    expect((await s.view()).breakdown).toBeNull();
+  });
+
   it("GivenChatOn_WhenMcpStartsAndRejects_ThenBothDraftDirectly", async () => {
     const s = await setup();
 

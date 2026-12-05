@@ -118,7 +118,7 @@ const routes = {
       ...errors,
       409: json(
         ErrorBody,
-        "The epic can't take a breakdown, it is already being drafted, or a chat turn runs in the project",
+        "The epic can't take a breakdown, or it is already being drafted (another step's chat turn in the project is refused inside the stream, as an `error` event)",
       ),
     },
   }),
