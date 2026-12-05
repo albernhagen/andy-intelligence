@@ -1,7 +1,12 @@
-import { InMemoryCodeHost, type FileProposal } from "@andy/contracts";
+import {
+  InMemoryCodeHost,
+  InMemoryCodeHostConnectionStore,
+  type FileProposal,
+} from "@andy/contracts";
 import { parseReleaseNote } from "@andy/domain";
 import { describe, expect, it } from "vitest";
 import {
+  MAX_FORMAT_CHARS,
   formatMarkdown,
   prepareBaselineProposal,
   prepareFileProposal,
@@ -9,6 +14,7 @@ import {
   proposeFileChecked,
   repoPrettierOptions,
 } from "./pre-pr";
+import { ConnectedCodeHost, GitHubConnection } from "./connection";
 
 // AI-529: the App's non-build PRs pass the managed repo's own Prettier and release-note checks.
 const UNFORMATTED = "# Title\n* one\n* two\n\n\n\nSome   text with a [link]( https://x.y )\n";
@@ -56,6 +62,30 @@ describe("prettierOptions", () => {
   it("GivenYamlOrBrokenText_WhenRead_ThenNull", () => {
     expect(prettierOptions(".prettierrc", "printWidth: 100\n")).toBeNull();
     expect(prettierOptions(".prettierrc", "[1]")).toBeNull();
+  });
+});
+
+describe("prettierOptions bounds (security review)", () => {
+  it("GivenOutOfRangeOrUnknownValues_WhenRead_ThenTheyAreDropped", () => {
+    const text = JSON.stringify({
+      printWidth: 1e9,
+      tabWidth: 0,
+      proseWrap: "sometimes",
+      endOfLine: "lf",
+      embeddedLanguageFormatting: "off",
+    });
+    expect(prettierOptions(".prettierrc", text)).toEqual({
+      endOfLine: "lf",
+      embeddedLanguageFormatting: "off",
+    });
+    expect(prettierOptions(".prettierrc", '{"printWidth":80.5,"tabWidth":4}')).toEqual({
+      tabWidth: 4,
+    });
+  });
+
+  it("GivenContentOverTheCap_WhenFormatted_ThenItIsLeftAsIs", async () => {
+    const big = `* a\n${"x".repeat(MAX_FORMAT_CHARS)}`;
+    expect(await formatMarkdown(big, {})).toBe(big);
   });
 });
 
@@ -134,6 +164,46 @@ describe("proposeFileChecked", () => {
     await proposeFileChecked(host, "o/medi", proposal());
     const sent = host.proposals[0]!.proposal;
     expect(sent.content).toBe("# Title\n\n- one\n- two\n\nSome text with a [link](https://x.y)\n");
+    expect(parseReleaseNote(sent.body).problems).toEqual([]);
+  });
+});
+
+// The pre-PR step reaches real PRs only through ConnectedCodeHost (adversarial review).
+describe("ConnectedCodeHost runs the pre-PR step", () => {
+  async function connected() {
+    const host = new InMemoryCodeHost([REPO]);
+    const store = new InMemoryCodeHostConnectionStore();
+    await store.save({
+      appId: "1",
+      slug: "andy-intelligence-control",
+      clientId: "c",
+      owner: "o",
+      privateKey: "k",
+      webhookSecret: "s",
+      connectedAt: "2026-12-05T00:00:00.000Z",
+    });
+    return { host, code: new ConnectedCodeHost(new GitHubConnection(store, () => host)) };
+  }
+
+  it("GivenUnformattedMarkdownAndNoNote_WhenProposeFile_ThenTheHostGetsItFormattedWithANote", async () => {
+    const { host, code } = await connected();
+    await code.proposeFile("o/medi", proposal());
+    const sent = host.proposals[0]!.proposal;
+    expect(sent.content).toBe("# Title\n\n- one\n- two\n\nSome text with a [link](https://x.y)\n");
+    expect(parseReleaseNote(sent.body).problems).toEqual([]);
+  });
+
+  it("GivenABodyWithNoNote_WhenProposeFiles_ThenTheHostGetsANote", async () => {
+    const { host, code } = await connected();
+    await code.proposeFiles("o/medi", {
+      branch: "baseline/update-abc1234",
+      files: [{ path: "docs/x.md", content: UNFORMATTED }],
+      message: "m",
+      title: "Project baseline update",
+      body: "## Project baseline update",
+    });
+    const sent = host.baselineProposals[0]!.proposal;
+    expect(sent.files[0]!.content).toBe(UNFORMATTED);
     expect(parseReleaseNote(sent.body).problems).toEqual([]);
   });
 });

@@ -18,16 +18,23 @@ import { format, type Options } from "prettier";
 /** Where a repo's Prettier options are read from, in Prettier's own lookup order. */
 export const PRETTIER_CONFIG_FILES = [".prettierrc", ".prettierrc.json", "package.json"] as const;
 
-/** The only options taken from the repo's config: plain layout settings that affect Markdown. */
-const ALLOWED: Record<string, "number" | "boolean" | "string"> = {
-  printWidth: "number",
-  tabWidth: "number",
-  useTabs: "boolean",
-  proseWrap: "string",
-  endOfLine: "string",
-  singleQuote: "boolean",
-  embeddedLanguageFormatting: "string",
+/**
+ * The only options taken from the repo's config: plain layout settings that affect Markdown, each
+ * checked against its allowed values or range (the config is the repo's text; an extreme width
+ * would make the formatter slow in the shared API).
+ */
+const ALLOWED: Record<string, (v: unknown) => boolean> = {
+  printWidth: (v) => Number.isInteger(v) && (v as number) >= 20 && (v as number) <= 400,
+  tabWidth: (v) => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 16,
+  useTabs: (v) => typeof v === "boolean",
+  proseWrap: (v) => v === "always" || v === "never" || v === "preserve",
+  endOfLine: (v) => v === "lf" || v === "crlf" || v === "cr" || v === "auto",
+  singleQuote: (v) => typeof v === "boolean",
+  embeddedLanguageFormatting: (v) => v === "auto" || v === "off",
 };
+
+/** Content larger than this is proposed as it is, unformatted (FileProposal caps it anyway). */
+export const MAX_FORMAT_CHARS = 100_000;
 
 /**
  * The Prettier options in one config file's text (JSON `.prettierrc`/`.prettierrc.json`, or
@@ -46,8 +53,8 @@ export function prettierOptions(file: string, text: string): Options | null {
   }
   if (!isObject(parsed)) return null;
   const options: Record<string, unknown> = {};
-  for (const [key, type] of Object.entries(ALLOWED)) {
-    if (typeof parsed[key] === type) options[key] = parsed[key];
+  for (const [key, ok] of Object.entries(ALLOWED)) {
+    if (ok(parsed[key])) options[key] = parsed[key];
   }
   return options;
 }
@@ -68,6 +75,7 @@ const isMarkdown = (path: string) => /\.(md|markdown)$/i.test(path);
 
 /** Markdown formatted with `options`; content Prettier can't parse is left as it is. */
 export async function formatMarkdown(content: string, options: Options): Promise<string> {
+  if (content.length > MAX_FORMAT_CHARS) return content;
   try {
     return await format(content, { ...options, parser: "markdown" });
   } catch {
