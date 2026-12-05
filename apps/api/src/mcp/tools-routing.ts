@@ -141,7 +141,7 @@ export function registerRoutingTools(
     "confirm_routing",
     {
       description:
-        "Confirms a project's model routing as Andy (owner only), as the setup path's Confirm model routing step does: saves what the project runs on now (global's defaults) as its own routing, so a later change to the global defaults doesn't move it, and the setup step reads done. A project that already has its own routing is confirmed: nothing is saved. Answers the config and `stepGroups` (chat and background steps with their tier). Read get_routing first and confirm only after Andy says the routing is right. The first save is logged as a settings change.",
+        "Confirms a project's model routing as Andy (owner only), as the setup path's Model routing step does (a project normally saves its routing itself at creation, AI-541): saves what the project runs on now (global's defaults) as its own routing, so a later change to the global defaults doesn't move it, and the setup step reads done. A project that already has its own routing is confirmed: nothing is saved. Answers the config and `stepGroups` (chat and background steps with their tier). Read get_routing first and confirm only after Andy says the routing is right. The first save is logged as a settings change.",
       inputSchema: {
         project: ProjectKey.describe('Project key, e.g. "AI".'),
       },
