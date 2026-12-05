@@ -11,7 +11,7 @@ import type { ConfigChange, ConfigProposalDiff, FileProposal } from "@andy/contr
 /** The heading that starts a findings proposal's examples block (`config-proposals.ts`). */
 export const EXAMPLES_HEADING = "Examples (reviewer text, unverified):";
 
-/** The branch prefix of these PRs; the rest is the first change's id, so a retry can't double. */
+/** The branch prefix of these PRs; the rest comes from the batch's ids (`rulesBranch`). */
 export const RULES_BRANCH_PREFIX = "agent-rules/";
 
 /** The text an accepted change adds to its file: the proposal without its examples. */
@@ -39,14 +39,29 @@ export function appendRules(
   return { content, added };
 }
 
-/** A branch name from a change id, within `FileProposal.branch`'s pattern. */
-export function rulesBranch(changeId: string): string {
-  const tail = changeId
+/**
+ * A branch name from the batch's change ids, within `FileProposal.branch`'s pattern: the first
+ * id (sorted) plus a hash of all, so the same batch retried is refused (branch exists) while a
+ * different batch sharing a first id still gets its own branch.
+ */
+export function rulesBranch(changeIds: readonly string[]): string {
+  const ids = [...changeIds].sort();
+  const head = (ids[0] ?? "change")
     .toLowerCase()
     .replace(/[^a-z0-9-]/g, "-")
     .replace(/^-+/, "")
-    .slice(0, 60);
-  return `${RULES_BRANCH_PREFIX}${tail || "change"}`;
+    .slice(0, 40);
+  return `${RULES_BRANCH_PREFIX}${head || "change"}-${fnv1a(ids.join(","))}`;
+}
+
+/** 32-bit FNV-1a as 8 hex digits: a short, stable name part (not a security check). */
+function fnv1a(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, "0");
 }
 
 /** The PR's title, commit message and body: kinds, reasons and evidence refs only. */

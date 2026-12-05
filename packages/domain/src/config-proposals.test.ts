@@ -562,7 +562,8 @@ describe("ConfigProposals", () => {
 
     expect(host.proposals).toHaveLength(1);
     const [{ proposal, opened }] = host.proposals as [(typeof host.proposals)[number]];
-    expect(proposal).toMatchObject({ branch: "agent-rules/cc-1", path: "AGENTS.md" });
+    expect(proposal.branch).toMatch(/^agent-rules\/cc-1-[0-9a-f]{8}$/);
+    expect(proposal.path).toBe("AGENTS.md");
     expect(proposal.content.startsWith("# Agent rules\n\n## Review lesson: missing-test")).toBe(
       true,
     );
@@ -665,5 +666,62 @@ describe("ConfigProposals", () => {
       code: "not_acceptable",
     });
     expect(host.proposals).toEqual([]);
+  });
+
+  it("GivenTheSecondMarkFailsAfterThePrOpens_WhenAcceptedTogether_ThenThePrAndTheOthersStillComeBack", async () => {
+    const { service, findings, host, changes, projectId, repeated } = await setup();
+    findings.add(...repeated("a-kind"), ...repeated("b-kind"), ...repeated("c-kind"));
+    const { created } = await service.sweep(projectId);
+    const decide = changes.decide.bind(changes);
+    let calls = 0;
+    vi.spyOn(changes, "decide").mockImplementation(async (...args) => {
+      if (++calls === 2) throw new Error("store unavailable");
+      return decide(...args);
+    });
+
+    const result = await service.decideMany(created, "accepted", "user:uid-1");
+
+    expect(host.proposals).toHaveLength(1);
+    expect(result.pullRequest?.number).toBe(host.proposals[0]?.opened.number);
+    expect(result.changes).toHaveLength(2);
+    expect(result.changes.every((c) => c.pullRequest?.number === result.pullRequest?.number)).toBe(
+      true,
+    );
+  });
+
+  it("GivenAPendingOtherProposal_WhenAccepted_ThenRefusedWithNoPr", async () => {
+    const { service, changes, host, projectId } = await setup();
+    await changes.createPending(
+      {
+        id: "cc-other",
+        entity: "agent_config",
+        entityId: "AGENTS.md",
+        diff: {
+          source: "review_findings",
+          file: "AGENTS.md",
+          kind: "other",
+          proposedText: "## Review lesson: other",
+          pulls: [{ repo: REPO, number: 1 }],
+          examples: [],
+        },
+        actor: "scout",
+        reason: "r",
+        status: "pending",
+        createdAt: NOW.toISOString(),
+        appliedAt: null,
+        projectId,
+        dedupeKey: "k",
+        decidedBy: null,
+        decidedAt: null,
+        pullRequest: null,
+      },
+      10,
+    );
+
+    await expect(service.decide("cc-other", "accepted", "user:uid-1")).rejects.toMatchObject({
+      code: "invalid_field",
+    });
+    expect(host.proposals).toEqual([]);
+    expect((await service.decide("cc-other", "rejected", "user:uid-1")).status).toBe("rejected");
   });
 });

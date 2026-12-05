@@ -25,11 +25,18 @@ describe("rulesBranch", () => {
   it.each(["001796450535620-000000-73f2197d", "CC_1", "-x", "a".repeat(80)])(
     "GivenTheId%s_WhenNamed_ThenAValidProposalBranch",
     (id) => {
-      const branch = rulesBranch(id);
+      const branch = rulesBranch([id]);
       expect(branch.startsWith("agent-rules/")).toBe(true);
       expect(FileProposal.shape.branch.safeParse(branch).success).toBe(true);
     },
   );
+});
+
+describe("rulesBranch batches", () => {
+  it("GivenTheSameIdsInAnyOrder_WhenNamed_ThenTheSameBranch_AndAnotherBatchDiffers", () => {
+    expect(rulesBranch(["b", "a"])).toBe(rulesBranch(["a", "b"]));
+    expect(rulesBranch(["a"])).not.toBe(rulesBranch(["a", "b"]));
+  });
 });
 
 describe("ruleText", () => {

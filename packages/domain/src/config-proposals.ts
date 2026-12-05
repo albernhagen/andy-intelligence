@@ -490,7 +490,7 @@ export class ConfigProposals {
   /**
    * Andy's decision on pending changes of one project and one file (AI-540: Accept all, Reject
    * all). Accept: the App appends each change's rule to the file on a new `agent-rules/` branch
-   * and opens one PR (a kept path: Andy merges it), then marks each accepted with the PR. The PR
+   * (named from the batch's ids) and opens one PR (a kept path: Andy merges it), then marks each accepted with the PR. The PR
    * opens first, so a failure leaves every change pending. Rules already in the file are not
    * added twice; when all are, no PR opens. Nothing is applied here (`appliedAt` stays null).
    */
@@ -523,15 +523,25 @@ export class ConfigProposals {
 
     const pullRequest = decision === "accepted" ? await this.openRulesPr(changes) : null;
     const at = this.now().toISOString();
+    // Each change on its own: once the PR is open, one failed mark (decided meanwhile, a store
+    // error) must not hide the PR or leave the rest unmarked. Failures are logged and left out.
     const decided: ConfigChange[] = [];
+    const failed: string[] = [];
     for (const change of changes) {
-      decided.push(await this.changes.decide(change.id, decision, actor, at, pullRequest));
+      try {
+        decided.push(await this.changes.decide(change.id, decision, actor, at, pullRequest));
+      } catch (err) {
+        if (pullRequest === null && decided.length === 0) throw err;
+        failed.push(change.id);
+        log("config change not marked", { id: change.id, error: String(err) });
+      }
     }
     log("config change decided", {
       ids: unique,
       projectId,
       decision,
       actor,
+      failed,
       pullRequest: pullRequest?.number ?? null,
     });
     return { changes: decided, pullRequest };
@@ -545,6 +555,10 @@ export class ConfigProposals {
       const diff = ConfigProposalDiff.safeParse(change.diff);
       if (change.entity !== AGENT_CONFIG_ENTITY || !diff.success) {
         throw new DomainError("invalid_field", `config change ${change.id} proposes no file text`);
+      }
+      // A pending catch-all proposal from before AI-540 teaches no rule: reject it instead.
+      if (diff.data.kind === CATCH_ALL_KIND) {
+        throw new DomainError("invalid_field", `kind ${CATCH_ALL_KIND} makes no rule: reject it`);
       }
       return { change, diff: diff.data };
     });
@@ -570,7 +584,7 @@ export class ConfigProposals {
       parsed.map((p) => ruleText(p.diff)),
     );
     if (added.length === 0) return null;
-    const branch = rulesBranch(first.change.id);
+    const branch = rulesBranch(parsed.map((p) => p.change.id));
     let pr;
     try {
       pr = await this.codeHost.proposeFile(repo.fullName, {
@@ -580,7 +594,9 @@ export class ConfigProposals {
         ...rulesPullRequest(project.key, file, parsed),
       });
     } catch (err) {
-      if (/already exists/i.test((err as { message?: string }).message ?? "")) {
+      // The host's branch-exists answer: 422 "Reference already exists" (as the baseline PR).
+      const e = err as { status?: number; message?: string };
+      if (e.status === 422 || /already exists/i.test(e.message ?? "")) {
         throw new DomainError(
           "not_acceptable",
           `branch ${branch} already exists in ${repo.fullName}: its PR is open, or was closed without deleting the branch`,
