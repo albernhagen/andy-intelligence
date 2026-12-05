@@ -12,7 +12,7 @@ import {
 import { shouldAsk } from "@andy/domain";
 import { QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
-import { Field, Textarea } from "@/components/ui/input";
+import { Field } from "@/components/ui/input";
 import { useStartRun } from "@/lib/queries";
 import {
   useApplyRefineChat,
@@ -20,6 +20,8 @@ import {
   useRefineChat,
   useSendRefineChat,
 } from "@/lib/refine-chat-queries";
+import { Markdown, InlineMarkdown } from "@/components/Markdown";
+import { MarkdownTextarea } from "@/components/MarkdownTextarea";
 
 /**
  * Refine a ticket in a chat with Claude (AI-436, ADR-0187), on the ticket's panel: Claude reads
@@ -231,7 +233,7 @@ function Chat({ ticket, view }: { ticket: Ticket; view: RefineChatView }) {
               : "Ask Claude for changes"
           }
         >
-          <Textarea
+          <MarkdownTextarea
             name="message"
             autoComplete="off"
             maxLength={REFINE_CHAT_LIMITS.message}
@@ -341,7 +343,7 @@ function Gap({
   return (
     <div className="space-y-1">
       <Field label={`${index + 1}. ${gap.question}`}>
-        <Textarea
+        <MarkdownTextarea
           name={`answer-${index}`}
           autoComplete="off"
           rows={2}
@@ -355,18 +357,21 @@ function Gap({
           Default: {gap.assumption}{" "}
           <span>({shouldAsk(gap) ? "asked on the ticket if left open" : "an assumption"})</span>
         </summary>
-        <p className="mt-1 break-words">{gap.context}</p>
+        <Markdown breaks className="mt-1">
+          {gap.context}
+        </Markdown>
         {gap.options.length > 0 && (
           <ul className="mt-1 list-disc break-words pl-5">
             {gap.options.map((o, i) => (
               <li key={i}>
-                {o.label}: {o.consequence}
+                {o.label}: <InlineMarkdown>{o.consequence}</InlineMarkdown>
               </li>
             ))}
           </ul>
         )}
         <p className="mt-1 break-words">
-          Claude recommends: {gap.recommendation.answer}. {gap.recommendation.reason}
+          Claude recommends: {gap.recommendation.answer}.{" "}
+          <InlineMarkdown>{gap.recommendation.reason}</InlineMarkdown>
         </p>
       </details>
     </div>
@@ -415,11 +420,9 @@ function Bubble({ mine, text }: { mine: boolean; text: string }) {
   return (
     <div className={mine ? "ml-6 self-end" : "mr-6"}>
       <p className="sr-only">{mine ? "You:" : "Claude:"}</p>
-      <p
-        className={`whitespace-pre-wrap break-words rounded-md p-2 ${mine ? "bg-accent" : "bg-muted"}`}
-      >
+      <Markdown breaks className={`break-words rounded-md p-2 ${mine ? "bg-accent" : "bg-muted"}`}>
         {text}
-      </p>
+      </Markdown>
     </div>
   );
 }
@@ -439,7 +442,7 @@ function Proposal({ draft, ticket }: { draft: RefineChatDraft; ticket: Ticket })
       className="space-y-2 rounded-md border border-border bg-background p-3"
     >
       <p className="text-xs text-muted-foreground">Proposal so far</p>
-      <p className="whitespace-pre-wrap break-words">{p.summary}</p>
+      <Markdown breaks>{p.summary}</Markdown>
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 break-words">
         <dt className="text-muted-foreground">Type</dt>
         <dd>
@@ -449,17 +452,20 @@ function Proposal({ draft, ticket }: { draft: RefineChatDraft; ticket: Ticket })
         <dt className="text-muted-foreground">Size</dt>
         <dd>
           {p.size}
-          <Now value={ticket.size} proposed={p.size} />: {p.sizeReason}
+          <Now value={ticket.size} proposed={p.size} />:{" "}
+          <InlineMarkdown>{p.sizeReason}</InlineMarkdown>
         </dd>
         <dt className="text-muted-foreground">Risk</dt>
         <dd>
           {p.risk}
-          <Now value={ticket.risk} proposed={p.risk} />: {p.riskReason}
+          <Now value={ticket.risk} proposed={p.risk} />:{" "}
+          <InlineMarkdown>{p.riskReason}</InlineMarkdown>
         </dd>
         <dt className="text-muted-foreground">Confidence</dt>
         <dd>
           {p.confidence}
-          <Now value={ticket.confidence} proposed={p.confidence} />: {p.confidenceReason}
+          <Now value={ticket.confidence} proposed={p.confidence} />:{" "}
+          <InlineMarkdown>{p.confidenceReason}</InlineMarkdown>
         </dd>
       </dl>
       <Items label="Acceptance criteria" items={p.acceptanceCriteria} open />
@@ -468,9 +474,7 @@ function Proposal({ draft, ticket }: { draft: RefineChatDraft; ticket: Ticket })
       {p.body && (
         <details>
           <summary className="cursor-pointer">New description</summary>
-          <pre className="mt-1 max-h-80 overflow-auto whitespace-pre-wrap break-words text-xs">
-            {p.body}
-          </pre>
+          <Markdown className="mt-1 max-h-80 overflow-auto">{p.body}</Markdown>
         </details>
       )}
     </section>
@@ -486,7 +490,9 @@ function Items({ label, items, open = false }: { label: string; items: string[];
       </summary>
       <ul className="mt-1 list-disc space-y-1 break-words pl-5">
         {items.map((item, i) => (
-          <li key={i}>{item}</li>
+          <li key={i}>
+            <InlineMarkdown>{item}</InlineMarkdown>
+          </li>
         ))}
       </ul>
     </details>

@@ -22,6 +22,7 @@ import { showsError } from "@/lib/live";
 import { count, dateTime, elapsed, timeOfDay } from "@/lib/format";
 import { isActiveRun, useEvents, useRun, useTicketByRef, useTicketQuestions } from "@/lib/queries";
 import { cn } from "@/lib/utils";
+import { Markdown, InlineMarkdown } from "@/components/Markdown";
 
 /**
  * The agent task detail screen (AI-101; AI-377: direction A) at `/p/<project>/runs/<runId>`: one
@@ -365,7 +366,11 @@ function Timeline({ entries, projectId }: { entries: TimelineEntry[]; projectId:
           <div className="space-y-2 pb-4">
             <div>
               <p className="font-medium">{e.title}</p>
-              {e.detail && <p className="text-sm text-muted-foreground">{e.detail}</p>}
+              {e.detail && (
+                <Markdown breaks className="text-sm text-muted-foreground">
+                  {e.detail}
+                </Markdown>
+              )}
             </div>
             {e.questions && e.questions.length > 0 && (
               <div className="space-y-2 rounded-lg border border-border bg-raised p-3">
@@ -373,7 +378,7 @@ function Timeline({ entries, projectId }: { entries: TimelineEntry[]; projectId:
                   <div key={q.id} className="flex flex-wrap items-center justify-between gap-2">
                     <p className="flex min-w-0 items-center gap-2 text-sm">
                       <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-attention" />
-                      {q.text}
+                      <InlineMarkdown>{q.text}</InlineMarkdown>
                     </p>
                   </div>
                 ))}

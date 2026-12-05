@@ -6,9 +6,11 @@ import { STATUS_VARIANT } from "@/components/Runs";
 import { Loading, QueryError } from "@/components/Status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Field, Textarea } from "@/components/ui/input";
+import { Field } from "@/components/ui/input";
 import { useIdeateChat } from "@/lib/ideate-queries";
 import { isActiveRun, useRun, useStartIdeate } from "@/lib/queries";
+import { Markdown } from "@/components/Markdown";
+import { MarkdownTextarea } from "@/components/MarkdownTextarea";
 
 /** IdeateTaskRequest's cap (IDEATE_LIMITS.idea). */
 const IDEA_MAX = 4000;
@@ -75,7 +77,7 @@ function IdeateAgentForm({
       }}
     >
       <Field label="Idea">
-        <Textarea
+        <MarkdownTextarea
           name="idea"
           autoComplete="off"
           maxLength={IDEA_MAX}
@@ -147,9 +149,7 @@ function IdeateProgress({ run: started, onClose }: { run: Run; onClose: () => vo
       {isActiveRun(run) && (
         <p className="text-muted-foreground">The epic lands in Ideas when it finishes.</p>
       )}
-      {run.status === "succeeded" && run.summary && (
-        <p className="whitespace-pre-line break-words">{run.summary}</p>
-      )}
+      {run.status === "succeeded" && run.summary && <Markdown breaks>{run.summary}</Markdown>}
       {run.status !== "succeeded" && run.error && (
         <p className="break-words text-destructive">{run.error}</p>
       )}

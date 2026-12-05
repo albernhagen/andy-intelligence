@@ -199,13 +199,13 @@ describe("epic breakdown on the epic panel (AI-383)", () => {
     expect(within(section).queryByRole("button", { name: "Draft tickets" })).toBeNull();
   });
 
-  it("GivenAWaitingDraft_WhenThePanelOpens_ThenEachTicketShowsItsFieldsAsPlainText", async () => {
+  it("GivenAWaitingDraft_WhenThePanelOpens_ThenEachTicketShowsItsFieldsAsSafeMarkdown", async () => {
     const { h, epic } = await withWaiting();
     const section = await openPanel(h, epic.key);
     expect(await within(section).findByText("Restore first, then alert.")).toBeTruthy();
     const first = within(section).getByRole("listitem", { name: "1. Restore drill **now**" });
-    // Agent text is never markdown: the asterisks stay.
-    expect(within(first).getByText("Restore drill **now**")).toBeTruthy();
+    // Agent text renders as safe markdown (AI-543): the asterisks become bold.
+    expect(within(first).getByText("now").tagName).toBe("STRONG");
     expect(within(first).getByText("Chore")).toBeTruthy();
     expect(within(first).getByText("S")).toBeTruthy();
     expect(within(first).getByText("A restore finishes")).toBeTruthy();

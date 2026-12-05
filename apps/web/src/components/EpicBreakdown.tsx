@@ -20,6 +20,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { unwrap, useApi } from "@/lib/api";
 import { useLivePoll } from "@/lib/live";
 import { useMilestones, useRuns, useTicketQuestions } from "@/lib/queries";
+import { Markdown, InlineMarkdown } from "@/components/Markdown";
 
 /**
  * Epic breakdowns (AI-383, ADR-0155): on a top-level epic's panel, "Draft tickets" starts a
@@ -152,7 +153,7 @@ function TopLevelBreakdown({ ticket }: { ticket: Ticket }) {
         <>
           {current?.status === "rejected" && (
             <p className="text-sm">
-              Sent back: <span className="whitespace-pre-wrap">{current.reason}</span>
+              Sent back: <InlineMarkdown>{current.reason ?? ""}</InlineMarkdown>
             </p>
           )}
           <StartDraft
@@ -399,7 +400,7 @@ function WaitingBreakdown({ path, breakdown }: { path: TicketPath; breakdown: Ep
   });
   return (
     <div className="space-y-3 text-sm">
-      <p className="whitespace-pre-wrap">{breakdown.proposal.summary}</p>
+      <Markdown breaks>{breakdown.proposal.summary}</Markdown>
       <ol aria-label="Drafted tickets" className="space-y-2">
         {tickets.map((t, i) => (
           <li
@@ -409,18 +410,22 @@ function WaitingBreakdown({ path, breakdown }: { path: TicketPath; breakdown: Ep
           >
             <p className="flex min-w-0 flex-wrap items-center gap-2">
               <span className="font-mono text-xs text-muted-foreground tabular-nums">{i + 1}.</span>
-              <span className="min-w-0 flex-1 font-medium wrap-anywhere">{t.title}</span>
+              <InlineMarkdown className="min-w-0 flex-1 font-medium wrap-anywhere">
+                {t.title}
+              </InlineMarkdown>
               <TypeMarker type={t.type} />
               <Badge>{t.size}</Badge>
             </p>
-            <p className="text-xs whitespace-pre-wrap text-muted-foreground">
-              Size: {t.sizeReason}
+            <p className="text-xs text-muted-foreground">
+              Size: <InlineMarkdown>{t.sizeReason}</InlineMarkdown>
             </p>
-            <p className="whitespace-pre-wrap wrap-anywhere">{t.body}</p>
+            <Markdown breaks className="wrap-anywhere">
+              {t.body}
+            </Markdown>
             <ul aria-label="Acceptance criteria" className="list-disc space-y-0.5 pl-5">
               {t.acceptanceCriteria.map((c, j) => (
-                <li key={j} className="whitespace-pre-wrap wrap-anywhere">
-                  {c}
+                <li key={j} className="wrap-anywhere">
+                  <InlineMarkdown>{c}</InlineMarkdown>
                 </li>
               ))}
             </ul>

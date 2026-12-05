@@ -9,7 +9,7 @@ import {
 } from "@andy/contracts";
 import { QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
-import { Field, Textarea } from "@/components/ui/input";
+import { Field } from "@/components/ui/input";
 import { InterviewQuestions } from "@/components/MilestoneInterviewQuestions";
 import {
   useAcceptMilestoneInterview,
@@ -18,6 +18,8 @@ import {
   useMilestoneInterview,
   useSendMilestoneInterview,
 } from "@/lib/milestone-interview-queries";
+import { Markdown, InlineMarkdown } from "@/components/Markdown";
+import { MarkdownTextarea } from "@/components/MarkdownTextarea";
 
 /**
  * A milestone's interview with Claude (AI-434, ADR-0181), on the milestone's page: Claude asks
@@ -190,7 +192,7 @@ function Interview({
               : "Ask Claude for changes"
         }
       >
-        <Textarea
+        <MarkdownTextarea
           name="message"
           autoComplete="off"
           maxLength={MILESTONE_INTERVIEW_LIMITS.message}
@@ -372,11 +374,9 @@ function Bubble({ mine, text }: { mine: boolean; text: string }) {
   return (
     <div className={mine ? "ml-6 self-end" : "mr-6"}>
       <p className="sr-only">{mine ? "You:" : "Claude:"}</p>
-      <p
-        className={`whitespace-pre-wrap break-words rounded-md p-2 ${mine ? "bg-accent" : "bg-muted"}`}
-      >
+      <Markdown breaks className={`break-words rounded-md p-2 ${mine ? "bg-accent" : "bg-muted"}`}>
         {text}
-      </p>
+      </Markdown>
     </div>
   );
 }
@@ -410,7 +410,9 @@ function Proposal({ draft }: { draft: MilestoneInterviewDraft }) {
               <h4 className="break-words font-medium">
                 {i + 1}. {epic.title}
               </h4>
-              <p className="break-words text-muted-foreground">{epic.outcome}</p>
+              <Markdown breaks className="text-muted-foreground">
+                {epic.outcome}
+              </Markdown>
               <details className="mt-1">
                 <summary className="cursor-pointer">
                   {epic.stories.length} {epic.stories.length === 1 ? "story" : "stories"},{" "}
@@ -418,7 +420,9 @@ function Proposal({ draft }: { draft: MilestoneInterviewDraft }) {
                 </summary>
                 <ul className="mt-1 list-disc space-y-1 break-words pl-5">
                   {epic.acceptanceCriteria.map((c, j) => (
-                    <li key={j}>{c}</li>
+                    <li key={j}>
+                      <InlineMarkdown>{c}</InlineMarkdown>
+                    </li>
                   ))}
                 </ul>
                 <ol className="mt-2 list-decimal space-y-2 break-words pl-5">
@@ -428,10 +432,12 @@ function Proposal({ draft }: { draft: MilestoneInterviewDraft }) {
                       <span className="text-xs text-muted-foreground">
                         {s.type} · {s.size}
                       </span>
-                      <p>{s.body}</p>
+                      <Markdown breaks>{s.body}</Markdown>
                       <ul className="list-disc pl-5 text-muted-foreground">
                         {s.acceptanceCriteria.map((c, k) => (
-                          <li key={k}>{c}</li>
+                          <li key={k}>
+                            <InlineMarkdown>{c}</InlineMarkdown>
+                          </li>
                         ))}
                       </ul>
                     </li>

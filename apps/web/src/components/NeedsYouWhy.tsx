@@ -12,6 +12,7 @@ import {
   useRuns,
   useStartRun,
 } from "@/lib/queries";
+import { InlineMarkdown, Markdown } from "@/components/Markdown";
 
 /** The steps the ticket's start route takes (`STARTABLE_STEPS`). */
 const startable = (step: string | null): step is "refine" | "plan" | "build" =>
@@ -43,11 +44,17 @@ export function NeedsYouWhy({ ticket }: { ticket: Ticket }) {
       aria-label="Why it needs you"
       className="space-y-2 rounded-md border border-attention/60 bg-attention/15 p-3 text-sm"
     >
-      <p className="font-medium">{advice.headline}</p>
-      {advice.reason && <p className="wrap-anywhere">{advice.reason}</p>}
+      <p className="font-medium">
+        <InlineMarkdown>{advice.headline}</InlineMarkdown>
+      </p>
+      {advice.reason && (
+        <Markdown breaks className="wrap-anywhere">
+          {advice.reason}
+        </Markdown>
+      )}
       <p className="text-muted-foreground">
         <span className="font-medium text-foreground">What to do: </span>
-        {advice.nextStep}
+        <InlineMarkdown>{advice.nextStep}</InlineMarkdown>
       </p>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         {!advice.platform && advice.kind === "task_failed" && startable(step) && (

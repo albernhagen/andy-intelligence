@@ -14,6 +14,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { useSetMilestoneStatus } from "@/lib/queries";
 import type { ChildEpic, Counts, Epic, Milestone } from "@/lib/roadmap";
 import { cn } from "@/lib/utils";
+import { InlineMarkdown } from "@/components/Markdown";
 
 /**
  * Pieces the roadmap (AI-202) and the milestone page (AI-405) share: a milestone's summary and
@@ -27,7 +28,9 @@ export function MilestoneSummary({ milestone: m }: { milestone: Milestone }) {
     <>
       <span className="min-w-0 flex-1 basis-48">
         <span className="block font-medium">{m.name}</span>
-        {!m.done && <span className="block text-muted-foreground">{m.outcome}</span>}
+        {!m.done && (
+          <InlineMarkdown className="block text-muted-foreground">{m.outcome}</InlineMarkdown>
+        )}
       </span>
       {m.done && <Badge variant={status.variant}>{status.label}</Badge>}
       <Progress done={m.progress.done} total={m.progress.total} />
@@ -148,9 +151,9 @@ export function EpicSummary({
       </Link>
       <span className="text-xs text-muted-foreground">{EPIC_STATE[e.state]}</span>
       {e.outcome && (
-        <span className="min-w-0 flex-1 text-xs text-muted-foreground max-sm:basis-full">
+        <InlineMarkdown className="min-w-0 flex-1 text-xs text-muted-foreground max-sm:basis-full">
           {e.outcome}
-        </span>
+        </InlineMarkdown>
       )}
       <Progress done={e.progress.done} total={e.progress.total} />
       <CostChip cost={e.cost} />
