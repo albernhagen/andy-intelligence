@@ -186,6 +186,38 @@ describe("statusLine", () => {
     );
   });
 
+  it("GivenAnOpenPrInReviewWithAWait_WhenComputed_ThenItSaysWhatThePrWaitsOn", () => {
+    const pr = { number: 12, state: "open" as const };
+    expect(
+      line({
+        stage: "ready_for_review",
+        pr,
+        prWait: { kind: "checks_running", text: "checks running" },
+      }),
+    ).toEqual({ text: "Ready for review · PR #12 · checks running", tone: "running" });
+    expect(
+      line({
+        stage: "ready_for_review",
+        pr,
+        prWait: { kind: "your_merge", text: "waits for your merge (kept path)" },
+      }),
+    ).toEqual({
+      text: "Ready for review · PR #12 · waits for your merge (kept path)",
+      tone: "attention",
+    });
+    expect(
+      line({ stage: "ready_for_review", pr, prWait: { kind: "draft", text: "draft" } }).tone,
+    ).toBe("default");
+    // A merged PR's state wins over a stale wait.
+    expect(
+      line({
+        stage: "ready_for_review",
+        pr: { number: 12, state: "merged" },
+        prWait: { kind: "checks_failed", text: "checks failed" },
+      }).text,
+    ).toBe("Ready for review · PR #12 merged");
+  });
+
   it("GivenLaterStages_WhenComputed_ThenThePrStateIsShown", () => {
     expect(line({ stage: "ready_for_review", pr: { number: 12, state: "open" } }).text).toBe(
       "Ready for review · PR #12 open",
