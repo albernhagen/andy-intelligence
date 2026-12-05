@@ -97,8 +97,10 @@ export class ConnectedCodeHost implements CodeHost {
     return (await this.connection.codeHost())?.listChangedFiles(fullName, number) ?? EMPTY_LISTING;
   }
 
-  async listHeadChecks(fullName: string, sha: string) {
-    return (await this.connection.codeHost())?.listHeadChecks(fullName, sha) ?? EMPTY_LISTING;
+  async listHeadChecks(fullName: string, sha: string, names?: readonly string[]) {
+    return (
+      (await this.connection.codeHost())?.listHeadChecks(fullName, sha, names) ?? EMPTY_LISTING
+    );
   }
 
   async checkLog(fullName: string, checkId: number, maxChars: number) {
