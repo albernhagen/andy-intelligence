@@ -134,6 +134,9 @@ test.describe("desktop", () => {
     );
     const section = await openPanel(page);
     await expect(section.getByRole("link", { name: "Agent task · plan-epic" })).toBeVisible();
+    // Nothing waits on Andy: the outcome reads first.
+    const outcome = await page.getByRole("region", { name: "Outcome" }).boundingBox();
+    expect((await section.boundingBox())!.y).toBeGreaterThan(outcome!.y);
     await expect(page).toHaveScreenshot("epic-breakdown-drafting.png");
   });
 
@@ -142,6 +145,9 @@ test.describe("desktop", () => {
     await withBreakdown(page, breakdown);
     const section = await openPanel(page);
     await expect(section.getByRole("button", { name: "Approve: create 3 tickets" })).toBeVisible();
+    // AI-534: a waiting breakdown leads the panel, above the outcome and description.
+    const outcome = await page.getByRole("region", { name: "Outcome" }).boundingBox();
+    expect((await section.boundingBox())!.y).toBeLessThan(outcome!.y);
     await expect(section).toHaveScreenshot("epic-breakdown-waiting.png");
   });
 

@@ -15,7 +15,7 @@ import {
 import { Activity } from "@/components/Activity";
 import { AskQuestionForm } from "@/components/AskQuestionForm";
 import { CancelArchiveControls } from "@/components/CancelArchiveControls";
-import { EpicBreakdownPanel } from "@/components/EpicBreakdown";
+import { EpicBreakdownPanel, useEpicBreakdown } from "@/components/EpicBreakdown";
 import { EpicChildren } from "@/components/EpicChildren";
 import { OverridesEditor } from "@/components/OverridesEditor";
 import { RouteLayers } from "@/components/RouteLayers";
@@ -318,12 +318,14 @@ function StatusLine({ ticket }: { ticket: Ticket }) {
 /**
  * Led by the decision (AI-336): the next move, open questions and the PR first; then the title.
  * An epic then shows its outcome, breakdown (AI-383), tickets, milestone and night plan before
- * its fields.
+ * its fields; a breakdown waiting for Andy goes above the outcome (AI-534).
  */
 function Story({ ticket: t }: { ticket: Ticket }) {
   const title = useTicketSave(t, "Title");
   const body = useTicketSave(t, "Description");
   const isEpic = t.type === "epic";
+  const breakdown = useEpicBreakdown(pathOf(t), isEpic && t.parentId === null).data?.breakdown;
+  const breakdownWaits = breakdown?.status === "proposed" || breakdown?.status === "approving";
   return (
     <article className="space-y-6">
       <Next ticket={t} />
@@ -352,8 +354,15 @@ function Story({ ticket: t }: { ticket: Ticket }) {
       </div>
       {isEpic && (
         <>
-          <Outcome ticket={t} />
-          <EpicBreakdownPanel ticket={t} />
+          {/* AI-534: a breakdown waiting for Andy leads; otherwise the outcome reads first.
+              Keyed, so a reorder moves them and the breakdown keeps its state (an open form). */}
+          {(breakdownWaits ? ["breakdown", "outcome"] : ["outcome", "breakdown"]).map((part) =>
+            part === "breakdown" ? (
+              <EpicBreakdownPanel key={part} ticket={t} />
+            ) : (
+              <Outcome key={part} ticket={t} />
+            ),
+          )}
           <EpicChildren
             {...pathOf(t)}
             epicKey={t.key}

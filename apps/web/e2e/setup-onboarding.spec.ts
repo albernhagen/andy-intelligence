@@ -91,6 +91,8 @@ test("setup: confirm model routing at desktop", async ({ page }) => {
   await expect(card.getByRole("group", { name: "Chat in the web app" })).toBeVisible();
   await expect(card.getByRole("group", { name: "Background steps" })).toBeVisible();
   await expect(card.getByRole("button", { name: /Save this routing/ })).toBeEnabled();
+  // AI-534: the step's primary button stays in view at 1280x800 without scrolling.
+  await expect(card.getByRole("button", { name: /Save this routing/ })).toBeInViewport();
   await expect(card.getByRole("link", { name: "Change the routing" })).toHaveAttribute(
     "href",
     "/p/ai/settings#models",
@@ -102,6 +104,12 @@ test("setup: confirm model routing on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openStep(page, AT_MODEL_ROUTING, "Model routing");
   await expect(page.getByRole("group", { name: "Background steps" })).toBeVisible();
+  // AI-534: above the bottom bar, not under it.
+  const save = page.getByRole("button", { name: /Save this routing/ });
+  await expect(save).toBeInViewport();
+  const nav = await page.getByRole("navigation", { name: "Main" }).boundingBox();
+  const button = await save.boundingBox();
+  expect(button!.y + button!.height).toBeLessThanOrEqual(nav!.y);
   await expectPageFits(page);
   await expectTouchTargets(page.locator('section[aria-labelledby^="step-"]'));
   await expect(page).toHaveScreenshot("phone-setup-model-routing.png", { fullPage: true });
