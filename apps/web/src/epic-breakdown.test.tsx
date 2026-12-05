@@ -302,6 +302,37 @@ describe("epic breakdown on the epic panel (AI-383)", () => {
     expect(within(overview).getByText("2 of 2 questions answered")).toBeTruthy();
   });
 
+  it("GivenWithdrawnQuestions_WhenTheEpicPanelOpens_ThenTheyAreHiddenUntilShown", async () => {
+    // Andy (Dec 5): an earlier draft's withdrawn questions are history, hidden by default.
+    const s = await seeded();
+    const [kept, dropped] = await s.h.tracker.askQuestions(
+      "ai",
+      s.epic.id,
+      [
+        { text: "Keep nightly backups?", suggestedAnswer: "Yes", options: ["Yes", "No"] },
+        { text: "Old draft's question?", suggestedAnswer: "No", options: ["Yes", "No"] },
+      ],
+      "system",
+    );
+    await s.h.tracker.answerQuestion(kept!.id, "Yes", "ui", "andy");
+    await s.h.tracker.withdrawQuestion(dropped!.id, "system");
+    await openPanel(s.h, s.epic.key);
+    const list = await screen.findByRole("region", { name: "Questions" }, PAGE_LOAD);
+    expect(
+      await within(list).findByRole("article", { name: "Question: Keep nightly backups?" }),
+    ).toBeTruthy();
+    expect(
+      within(list).queryByRole("article", { name: "Question: Old draft's question?" }),
+    ).toBeNull();
+
+    await s.h.user.click(within(list).getByRole("button", { name: "Show 1 withdrawn question" }));
+
+    expect(
+      within(list).getByRole("article", { name: "Question: Old draft's question?" }),
+    ).toBeTruthy();
+    expect(within(list).getByRole("button", { name: "Hide 1 withdrawn" })).toBeTruthy();
+  });
+
   it("GivenAWaitingDraftThatAskedNothing_WhenItsPanelOpens_ThenItOffersRedraftWithQuestions", async () => {
     // AI-517: a draft from before AI-481 asked nothing; one click redrafts it to ask.
     const { h, epic } = await withWaiting();

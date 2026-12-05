@@ -858,13 +858,31 @@ function Questions({ ticket }: { ticket: Ticket }) {
   const closed = (questions.data ?? []).filter(
     (q) => q.status !== "open" && !inBreakdown.has(q.id),
   );
+  // Withdrawn questions (an earlier draft's, a decided plan's) are history: hidden by default.
+  const [showWithdrawn, setShowWithdrawn] = useState(false);
+  const withdrawn = closed.filter((q) => q.status === "withdrawn").length;
+  const shown = showWithdrawn ? closed : closed.filter((q) => q.status !== "withdrawn");
   return (
     <section aria-label="Questions" className="space-y-2">
       <h3 className="text-sm font-medium">Questions</h3>
       {questions.isPending && <Loading />}
-      {closed.map((q) => (
+      {shown.map((q) => (
         <QuestionCard key={q.id} question={q} />
       ))}
+      {withdrawn > 0 && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-11 text-muted-foreground sm:h-8"
+          aria-expanded={showWithdrawn}
+          onClick={() => setShowWithdrawn((v) => !v)}
+        >
+          {showWithdrawn
+            ? `Hide ${withdrawn} withdrawn`
+            : `Show ${withdrawn} withdrawn ${withdrawn === 1 ? "question" : "questions"}`}
+        </Button>
+      )}
       <AskQuestionForm {...path} />
     </section>
   );
