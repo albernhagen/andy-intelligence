@@ -1,4 +1,5 @@
 import {
+  DIGEST_MAX_FAILURES,
   DIGEST_TIME_ZONE,
   DigestSettings,
   type DigestSettingsPatch,
@@ -29,6 +30,13 @@ import { requireCan } from "./permissions";
  * trigger may claim the day again. Longer than the flush call's 60 s deadline.
  */
 export const DIGEST_CLAIM_STALE_MS = 2 * 60_000;
+/** A run's reads and send must end within this, well before a claim goes stale. */
+export const DIGEST_RUN_TIMEOUT_MS = 45_000;
+/** After a failed send, the next try is queued this much later (up to `DIGEST_MAX_FAILURES`). */
+export const DIGEST_RETRY_MS = 15 * 60_000;
+
+/** Send digest now calls a minute per instance; checked before any read (security review). */
+export const DIGEST_SEND_NOW_PER_MINUTE = 5;
 
 /** Lines a section names; the rest are counted, with a link to the inbox. */
 export const DIGEST_SECTION_MAX = 25;
@@ -130,7 +138,8 @@ export function nextDigestAt(now: Date, hour: number, timeZone = DIGEST_TIME_ZON
  */
 export function nextRunAt(digest: DigestSettings, now: Date, timeZone = DIGEST_TIME_ZONE): Date {
   const next = nextDigestAt(now, digest.hour, timeZone);
-  return digest.lastDay === localDay(next, timeZone)
+  const retrying = digest.lastOutcome === "failed" && digest.failures < DIGEST_MAX_FAILURES;
+  return !retrying && digest.lastDay === localDay(next, timeZone)
     ? nextDigestAt(next, digest.hour, timeZone)
     : next;
 }
@@ -157,7 +166,8 @@ export type DigestClaim =
   | { kind: "busy" }
   /** Before today's hour. */
   | { kind: "early" }
-  | { kind: "claimed"; day: string };
+  /** `runAt` is the claim's token: only the run holding it records the outcome. */
+  | { kind: "claimed"; day: string; runAt: string };
 
 /** Claims today's digest if it is due and not yet run. Pure: runs inside a transaction. */
 export function claimDigest(
@@ -169,35 +179,49 @@ export function claimDigest(
   const digest = digestOf(state);
   if (!digest.enabled) return { state: s, result: { kind: "off" } };
   const day = localDay(now, timeZone);
-  if (digest.lastDay === day) {
+  const sameDay = digest.lastDay === day;
+  if (sameDay) {
     const claimedAt = digest.lastRunAt ? Date.parse(digest.lastRunAt) : 0;
-    const cutOff =
-      digest.lastOutcome === null && now.getTime() - claimedAt >= DIGEST_CLAIM_STALE_MS;
-    if (!cutOff) {
-      const busy = digest.lastOutcome === null;
-      return { state: s, result: { kind: busy ? "busy" : "done" } };
+    const inFlight = digest.lastOutcome === null;
+    if (inFlight && now.getTime() - claimedAt < DIGEST_CLAIM_STALE_MS) {
+      return { state: s, result: { kind: "busy" } };
     }
+    const retry = digest.lastOutcome === "failed" && digest.failures < DIGEST_MAX_FAILURES;
+    if (!inFlight && !retry) return { state: s, result: { kind: "done" } };
   }
   if (localParts(now, timeZone).hour < digest.hour) return { state: s, result: { kind: "early" } };
-  const claimed = { ...digest, lastDay: day, lastOutcome: null, lastRunAt: now.toISOString() };
-  return { state: { ...s, digest: claimed }, result: { kind: "claimed", day } };
+  const runAt = now.toISOString();
+  const claimed = {
+    ...digest,
+    lastDay: day,
+    lastOutcome: null,
+    lastRunAt: runAt,
+    failures: sameDay ? digest.failures : 0,
+  };
+  return { state: { ...s, digest: claimed }, result: { kind: "claimed", day, runAt } };
 }
 
 /**
- * Records how the claimed day's run ended. A failed send gives the day back, so the next trigger
- * that day (a queue retry, the next start) tries again.
+ * Records how the claimed run ended, if it still holds the claim (`runAt`): a cut-off run that
+ * finishes after another took over changes nothing. A failure is counted; until the cap, the day
+ * may be claimed again. Returns the day's failures.
  */
 export function recordDigest(
   state: EmailNotifyState | null,
-  day: string,
+  claim: { day: string; runAt: string },
   outcome: "sent" | "nothing" | "failed",
   now: Date,
-): { state: EmailNotifyState; result: null } {
+): { state: EmailNotifyState; result: number } {
   const s = base(state, now);
   const digest = digestOf(state);
-  if (digest.lastDay !== day) return { state: s, result: null };
-  const lastDay = outcome === "failed" ? null : day;
-  return { state: { ...s, digest: { ...digest, lastDay, lastOutcome: outcome } }, result: null };
+  if (digest.lastDay !== claim.day || digest.lastRunAt !== claim.runAt) {
+    return { state: s, result: digest.failures };
+  }
+  const failures = outcome === "failed" ? digest.failures + 1 : digest.failures;
+  return {
+    state: { ...s, digest: { ...digest, lastOutcome: outcome, failures } },
+    result: failures,
+  };
 }
 
 /** Applies a settings change. Pure. */
@@ -254,6 +278,15 @@ export function composeDigest(items: readonly DigestItem[], appUrl: string): Not
   };
 }
 
+/** `work`, or a rejection once `ms` pass (the work itself isn't stopped). */
+function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`timed out after ${ms} ms`)), ms);
+  });
+  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+}
+
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
 export type DigestRunOutcome = "off" | "done" | "busy" | "early" | "sent" | "nothing" | "failed";
@@ -285,6 +318,8 @@ const log = (severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
 export class DailyDigest {
   private readonly now: () => Date;
   private readonly timeZone: string;
+  /** This instance's recent Send digest now calls (ms), for the per-minute bound. */
+  private sendTimes: number[] = [];
   /** Local dev only (no queue): the one pending in-process run. */
   private timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -303,17 +338,28 @@ export class DailyDigest {
     }
     let outcome: "sent" | "nothing" | "failed";
     try {
-      const notice = composeDigest(await this.deps.read(), this.deps.appUrl);
-      if (notice) await this.deps.notifier.notify(notice);
-      outcome = notice ? "sent" : "nothing";
+      outcome = await withTimeout(this.send(), DIGEST_RUN_TIMEOUT_MS);
     } catch (err) {
       log("ERROR", "daily digest failed", { error: String(err) });
       outcome = "failed";
     }
-    await this.deps.ledger.update((s) => recordDigest(s, claim.day, outcome, now));
-    log("INFO", "daily digest ran", { day: claim.day, outcome });
+    const failures = await this.deps.ledger.update((s) => recordDigest(s, claim, outcome, now));
+    log("INFO", "daily digest ran", { day: claim.day, outcome, failures });
+    if (outcome === "failed" && failures < DIGEST_MAX_FAILURES && this.deps.queue) {
+      // A later try the same day; the queue's own retries only cover a short outage.
+      await this.deps.queue
+        .schedule(new Date(now.getTime() + DIGEST_RETRY_MS).toISOString())
+        .catch((err: unknown) => log("ERROR", "digest retry not queued", { error: String(err) }));
+    }
     await this.ensureScheduled();
     return outcome;
+  }
+
+  private async send(): Promise<"sent" | "nothing"> {
+    const notice = composeDigest(await this.deps.read(), this.deps.appUrl);
+    if (!notice) return "nothing";
+    await this.deps.notifier.notify(notice);
+    return "sent";
   }
 
   /**
@@ -325,11 +371,21 @@ export class DailyDigest {
     by: EventActor,
   ): Promise<{ sent: true; items: number } | { sent: false; reason: string }> {
     requireCan(by, "send_test_email", null);
+    const now = this.now();
+    const day = now.toISOString().slice(0, 10);
+    // Bounded before any read: a few a minute per instance, and today's email cap.
+    this.sendTimes = this.sendTimes.filter((t) => now.getTime() - t < 60_000);
+    if (this.sendTimes.length >= DIGEST_SEND_NOW_PER_MINUTE) {
+      return { sent: false, reason: "too many sends this minute; try again in a minute" };
+    }
+    this.sendTimes.push(now.getTime());
+    const capReached = `today's ${EMAIL_DAILY_CAP} emails are used; try tomorrow`;
+    const state = await this.deps.ledger.get();
+    if (state?.day === day && state.sent >= EMAIL_DAILY_CAP)
+      return { sent: false, reason: capReached };
     const items = await this.deps.read();
     const notice = composeDigest(items, this.deps.appUrl);
     if (!notice) return { sent: false, reason: "nothing is waiting on you, so no digest was sent" };
-    const now = this.now();
-    const day = now.toISOString().slice(0, 10);
     const allowed = await this.deps.ledger.update((state) => {
       const s = base(state, now);
       const sent = s.day === day ? s.sent : 0;
@@ -337,9 +393,7 @@ export class DailyDigest {
       const rolled = s.day === day ? s : { ...s, day, sent: 0, overflowSent: false };
       return { state: { ...rolled, sent: sent + 1 }, result: true };
     });
-    if (!allowed) {
-      return { sent: false, reason: `today's ${EMAIL_DAILY_CAP} emails are used; try tomorrow` };
-    }
+    if (!allowed) return { sent: false, reason: capReached };
     try {
       await this.deps.notifier.notify(notice);
     } catch (err) {

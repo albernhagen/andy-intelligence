@@ -229,6 +229,7 @@ describe("notify flow (AI-77)", () => {
         lastDay: null,
         lastOutcome: null,
         lastRunAt: null,
+        failures: 0,
         timeZone: "America/Denver",
         nextAt: "2026-11-10T14:00:00.000Z",
       },

@@ -2,6 +2,7 @@ import { Project, WorkTrackerError } from "@andy/contracts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { requireCan } from "@andy/domain";
 import { sendTestEmail } from "../notify";
 import { sendDigestNow, updateDigest } from "../notify-digest";
 import type { ToolDeps } from "./tools";
@@ -89,6 +90,7 @@ export function registerNotifyTools(server: McpServer, deps: ToolDeps, run: Run)
     ({ enabled, hour }) =>
       run(async () => {
         if (enabled === undefined && hour === undefined) {
+          requireCan(deps.actor, "change_email_settings", null);
           if (!deps.dailyDigest) {
             throw new WorkTrackerError(
               "conflict",

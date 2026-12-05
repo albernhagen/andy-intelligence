@@ -271,8 +271,10 @@ export async function sendDigestNow(
 
 export function registerDigestRoutes(app: OpenAPIHono<AuthEnv>, digest: DailyDigest | null) {
   app.openapi(patchRoute, async (c) => {
+    const by = actorOf(c.get("identity"));
+    requireCan(by, "change_email_settings", null);
     if (!digest) return c.json({ error: NOT_CONFIGURED }, 409);
-    const status = await updateDigest(digest, c.req.valid("json"), actorOf(c.get("identity")));
+    const status = await updateDigest(digest, c.req.valid("json"), by);
     return c.json(status, 200);
   });
   app.openapi(sendRoute, async (c) => {

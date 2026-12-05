@@ -24,7 +24,7 @@ const zoneLabel = (zone: string) => (zone === "America/Denver" ? "Mountain time"
 const LAST_OUTCOME = {
   sent: "sent",
   nothing: "nothing was waiting, so none was sent",
-  failed: "the send failed; it is retried shortly",
+  failed: "the send failed; it is retried every 15 minutes, up to 4 times today",
 } as const;
 
 /**

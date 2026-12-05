@@ -1,4 +1,5 @@
 import {
+  DIGEST_MAX_FAILURES,
   InMemoryNotifyFlushQueue,
   InMemoryNotifyLedger,
   type Notice,
@@ -15,6 +16,7 @@ import {
   nextDigestAt,
   nextRunAt,
   DIGEST_CLAIM_STALE_MS,
+  DIGEST_SEND_NOW_PER_MINUTE,
   patchDigest,
   recordDigest,
   type DigestItem,
@@ -74,10 +76,17 @@ describe("claimDigest / recordDigest / patchDigest", () => {
     expect(claimDigest(null, new Date("2026-12-05T13:00:00Z")).result).toEqual({ kind: "early" });
   });
 
+  const DAY = "2026-12-05";
+  const claimAt = (state: Parameters<typeof claimDigest>[0], at: Date) => {
+    const out = claimDigest(state, at);
+    if (out.result.kind !== "claimed") throw new Error(`not claimed: ${out.result.kind}`);
+    return { state: out.state, claim: out.result };
+  };
+
   it("GivenPastTheHour_WhenClaimedTwice_ThenOnlyTheFirstClaims", () => {
-    const first = claimDigest(null, morning);
-    expect(first.result).toEqual({ kind: "claimed", day: "2026-12-05" });
-    const ran = recordDigest(first.state, "2026-12-05", "nothing", morning).state;
+    const first = claimAt(null, morning);
+    expect(first.claim).toEqual({ kind: "claimed", day: DAY, runAt: morning.toISOString() });
+    const ran = recordDigest(first.state, first.claim, "nothing", morning).state;
     expect(claimDigest(ran, morning).result).toEqual({ kind: "done" });
   });
 
@@ -86,23 +95,41 @@ describe("claimDigest / recordDigest / patchDigest", () => {
     expect(claimDigest(off, morning).result).toEqual({ kind: "off" });
   });
 
-  it("GivenAFailedSend_WhenRecorded_ThenTheDayIsGivenBack", () => {
-    const claimed = claimDigest(null, morning).state;
-    const failed = recordDigest(claimed, "2026-12-05", "failed", morning).state;
-    expect(failed.digest).toMatchObject({ lastDay: null, lastOutcome: "failed" });
-    expect(claimDigest(failed, morning).result.kind).toBe("claimed");
+  it("GivenFailedSends_WhenRecorded_ThenRetriedUntilTheCapThenDone", () => {
+    let state: Parameters<typeof claimDigest>[0] = null;
+    for (let n = 1; n <= DIGEST_MAX_FAILURES; n++) {
+      const { state: claimed, claim } = claimAt(state, morning);
+      const out = recordDigest(claimed, claim, "failed", morning);
+      expect(out.result).toBe(n);
+      state = out.state;
+    }
+    expect(state?.digest).toMatchObject({ lastDay: DAY, lastOutcome: "failed" });
+    expect(claimDigest(state, morning).result).toEqual({ kind: "done" });
+    // A new day starts the count again.
+    expect(claimDigest(state, new Date("2026-12-06T15:00:00Z")).result.kind).toBe("claimed");
   });
 
   it("GivenAClaimWithNoOutcome_WhenClaimedSoonThenLate_ThenBusyThenClaimedAgain", () => {
-    const claimed = claimDigest(null, morning).state;
+    const { state } = claimAt(null, morning);
     const soon = new Date(morning.getTime() + 30_000);
-    expect(claimDigest(claimed, soon).result).toEqual({ kind: "busy" });
+    expect(claimDigest(state, soon).result).toEqual({ kind: "busy" });
     const late = new Date(morning.getTime() + DIGEST_CLAIM_STALE_MS);
-    expect(claimDigest(claimed, late).result).toEqual({ kind: "claimed", day: "2026-12-05" });
+    expect(claimDigest(state, late).result.kind).toBe("claimed");
+  });
+
+  it("GivenACutOffRunFinishesAfterAnotherTookOver_WhenRecorded_ThenItChangesNothing", () => {
+    const first = claimAt(null, morning);
+    const late = new Date(morning.getTime() + DIGEST_CLAIM_STALE_MS);
+    const second = claimAt(first.state, late);
+    const stale = recordDigest(second.state, first.claim, "failed", late).state;
+    expect(stale.digest).toMatchObject({ lastOutcome: null, failures: 0 });
+    const done = recordDigest(stale, second.claim, "sent", late).state;
+    expect(done.digest).toMatchObject({ lastOutcome: "sent" });
   });
 
   it("GivenTodaysRanAndTheHourMovesLater_WhenTheNextRunIsAsked_ThenTomorrow", () => {
-    const ran = recordDigest(claimDigest(null, morning).state, "2026-12-05", "sent", morning).state;
+    const first = claimAt(null, morning);
+    const ran = recordDigest(first.state, first.claim, "sent", morning).state;
     const later = patchDigest(ran, { hour: 9 }, morning).result;
     expect(nextRunAt(later, morning).toISOString()).toBe("2026-12-06T16:00:00.000Z");
     const notYet = patchDigest(null, { hour: 9 }, morning).result;
@@ -258,6 +285,35 @@ describe("DailyDigest", () => {
       reason: "today's 20 emails are used; try tomorrow",
     });
     expect(sent).toHaveLength(1);
+  });
+
+  it("GivenAFailedRun_WhenItEnds_ThenARetryIsQueuedFifteenMinutesLater", async () => {
+    const queue = new InMemoryNotifyFlushQueue();
+    const failing = new DailyDigest({
+      ledger: new InMemoryNotifyLedger(),
+      notifier: { notify: async () => Promise.reject(new Error("down")) },
+      queue,
+      read: async () => [ticket(1)],
+      appUrl: APP,
+      now: () => new Date("2026-12-05T15:00:00Z"),
+    });
+    expect(await failing.runIfDue()).toBe("failed");
+    expect([...queue.scheduled]).toContain("2026-12-05T15:15:00.000Z");
+  });
+
+  it("GivenManySendNowCallsInAMinute_WhenOverTheBound_ThenRefusedBeforeReading", async () => {
+    const read = vi.fn(async () => [] as DigestItem[]);
+    const digest = new DailyDigest({
+      ledger: new InMemoryNotifyLedger(),
+      notifier: { notify: async () => {} },
+      queue: null,
+      read,
+      appUrl: APP,
+      now: () => new Date("2026-12-05T15:00:00Z"),
+    });
+    for (let i = 0; i < DIGEST_SEND_NOW_PER_MINUTE; i++) await digest.sendNow(ANDY);
+    expect(await digest.sendNow(ANDY)).toMatchObject({ sent: false, reason: /too many/ });
+    expect(read).toHaveBeenCalledTimes(DIGEST_SEND_NOW_PER_MINUTE);
   });
 
   it("GivenSendNowWithNothing_WhenAsked_ThenNotSentWithAReason", async () => {

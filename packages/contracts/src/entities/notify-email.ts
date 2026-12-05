@@ -33,6 +33,8 @@ export type PendingNotice = z.infer<typeof PendingNotice>;
 export const DIGEST_DEFAULT_HOUR = 7;
 /** AI-558: the digest's clock: Andy's zone, as the daily summary's day (ADR-0137). */
 export const DIGEST_TIME_ZONE = "America/Denver";
+/** AI-558: failed sends a day before the digest gives up until tomorrow (ADR-0191 cap). */
+export const DIGEST_MAX_FAILURES = 4;
 
 /**
  * AI-558 (ADR-0211): the once-a-day Needs-you digest email. On by default; `lastDay` is the
@@ -50,7 +52,10 @@ export const DigestSettings = z.object({
     .default(null),
   /** What that run did: sent, or skipped because nothing was pending. */
   lastOutcome: z.enum(["sent", "nothing", "failed"]).nullable().default(null),
+  /** When the last run claimed the day; also its claim token (only it records the outcome). */
   lastRunAt: Timestamp.nullable().default(null),
+  /** Failed sends on `lastDay`; the queue retries until the cap (`DIGEST_MAX_FAILURES`). */
+  failures: z.number().int().min(0).default(0),
 });
 export type DigestSettings = z.infer<typeof DigestSettings>;
 
