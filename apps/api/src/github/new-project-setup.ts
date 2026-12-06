@@ -48,10 +48,7 @@ type Attempt =
   | { repo: string; result: "applied"; environment: EnvironmentResult }
   | { repo: string; result: "refused" | "failed"; error: string };
 
-type Host = Pick<
-  CodeHost,
-  "readFile" | "readRepoSetting" | "writeRepoSetting" | "appAccess" | "listCommitsBetween"
->;
+type Host = Pick<CodeHost, "readFile" | "readRepoSetting" | "writeRepoSetting" | "appAccess">;
 type Tracker = Pick<WorkTracker, "listTickets" | "createTicket" | "updateTicket">;
 
 const errorText = (err: unknown) =>
@@ -101,8 +98,10 @@ export class NewProjectSetup {
         return { repo, result: "skipped", reason: "the repo is set up already" };
       }
       // An update PR's settings are the update merge's own job (AI-577): here only the environment.
-      const sha7 = branch.kind === "registration" ? branch.sha7 : null;
-      const outcome = await this.withDeadline(repo, (stop) => this.setUp(repo, sha7, env, stop));
+      const settings = branch.kind === "registration";
+      const outcome = await this.withDeadline(repo, (stop) =>
+        this.setUp(repo, settings, env, stop),
+      );
       if (outcome.result === "applied") {
         if (open) await this.close(project, open.id);
         log("INFO", "new repo set up", { repo, environment: outcome.environment });
@@ -118,38 +117,20 @@ export class NewProjectSetup {
     }
   }
 
-  /**
-   * The settings at the commit the PR's files came from, only once that commit is proven to be on
-   * the source's main (a fork's commit is readable through the source too, and could carry weaker
-   * rules: R-AI-577); else, or if it can't be read, the source's main.
-   */
-  private async configFor(sha7: string) {
-    try {
-      const range = await this.codeHost.listCommitsBetween(BASELINE_SOURCE, sha7, BASELINE_REF);
-      if (range?.status === "ahead" || range?.status === "identical") {
-        return await this.rollout.configAt(sha7);
-      }
-    } catch (err) {
-      log("WARNING", "baseline commit unreadable: settings from main", {
-        sha7,
-        error: errorText(err),
-      });
-    }
-    return this.rollout.configAt(BASELINE_REF);
-  }
-
   private async setUp(
     repo: string,
-    sha7: string | null,
+    settings: boolean,
     env: RepoSettingRead,
     stop: { expired: boolean },
   ): Promise<Attempt> {
     // Each part is tried even if the other fails: the environment doesn't depend on the settings.
     const problems: string[] = [];
     let refused = false;
-    if (sha7 !== null) {
+    if (settings) {
       try {
-        const config = await this.configFor(sha7);
+        // Always the source's main (protected): a branch name could point at an older, weaker
+        // commit, even one on main (security review).
+        const config = await this.rollout.configAt(BASELINE_REF);
         const sections = await this.rollout.applyTo(repo, config, stop);
         for (const s of sections.filter((x) => x.status !== "ok")) {
           problems.push(`${s.section}: ${s.status}${s.error ? ` (${s.error})` : ""}`);
@@ -380,7 +361,9 @@ function keptProtections(env: EnvData): Record<string, unknown> {
       body.wait_timer = rule.wait_timer;
     }
     if (rule.type === "required_reviewers") {
-      body.reviewers = (rule.reviewers ?? []).map((r) => ({ type: r.type, id: r.reviewer?.id }));
+      body.reviewers = (rule.reviewers ?? [])
+        .filter((r) => (r.type === "User" || r.type === "Team") && Number.isInteger(r.reviewer?.id))
+        .map((r) => ({ type: r.type, id: r.reviewer?.id }));
       if (typeof rule.prevent_self_review === "boolean") {
         body.prevent_self_review = rule.prevent_self_review;
       }

@@ -192,6 +192,11 @@ describe("assertSettingWrite agent environment (AI-564)", () => {
     ["protected branches", { deployment_branch_policy: { ...custom, protected_branches: true } }],
     ["an extra policy field", { deployment_branch_policy: { ...custom, x: 1 } }],
     ["another field", { deployment_branch_policy: custom, name: "x" }],
+    ["a malformed wait timer", { deployment_branch_policy: custom, wait_timer: "5" }],
+    [
+      "a malformed reviewer",
+      { deployment_branch_policy: custom, reviewers: [{ type: "Bot", id: 1 }] },
+    ],
   ])("GivenAnEnvironmentPutWith%s_WhenChecked_ThenRefused", (_, body) => {
     expect(() => assertSettingWrite("PUT", "environments/agent", body)).toThrow();
   });

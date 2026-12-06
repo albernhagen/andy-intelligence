@@ -72,22 +72,10 @@ describe("NewProjectSetup (AI-564)", () => {
     expect(await flagged()).toEqual([]);
   });
 
-  it("GivenTheBaselineCommitIsOnTheSourcesMain_WhenSetUp_ThenItsSettingsAreUsed", async () => {
+  it("GivenABranchNamingAnOlderCommit_WhenSetUp_ThenTheSourcesMainSettingsAreUsed", async () => {
+    // A branch name could point at an older, weaker commit, even one on main: never trusted.
     host.commitRanges.set("abc1234...main", {
       status: "ahead",
-      commits: [],
-      complete: true,
-    } as never);
-
-    await setup().baselineMerged(project, WEB, "baseline/abc1234");
-
-    expect(configRefs).toEqual(["abc1234"]);
-  });
-
-  it("GivenTheBaselineCommitIsNotOnTheSourcesMain_WhenSetUp_ThenMainsSettingsAreUsed", async () => {
-    // A fork's commit is readable through the source too: never trusted (R-AI-577).
-    host.commitRanges.set("abc1234...main", {
-      status: "diverged",
       commits: [],
       complete: true,
     } as never);

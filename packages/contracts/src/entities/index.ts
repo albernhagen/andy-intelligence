@@ -1297,6 +1297,22 @@ function assertEnvironmentWrite(subpath: string, body: unknown): void {
   }
   const bad = Object.keys(b).filter((k) => !ENVIRONMENT_FIELDS.has(k));
   if (bad.length) throw new Error(`environment write may not set: ${bad.join(", ")}`);
+  const typesOk =
+    (b.wait_timer === undefined ||
+      (Number.isInteger(b.wait_timer) && (b.wait_timer as number) >= 0)) &&
+    (b.can_admins_bypass === undefined || typeof b.can_admins_bypass === "boolean") &&
+    (b.prevent_self_review === undefined || typeof b.prevent_self_review === "boolean") &&
+    (b.reviewers === undefined ||
+      (Array.isArray(b.reviewers) &&
+        b.reviewers.every(
+          (r: unknown) =>
+            typeof r === "object" &&
+            r !== null &&
+            Object.keys(r).sort().join(",") === "id,type" &&
+            ["User", "Team"].includes((r as { type?: unknown }).type as string) &&
+            Number.isInteger((r as { id?: unknown }).id),
+        )));
+  if (!typesOk) throw new Error("environment write carries a malformed protection");
   const policy = b.deployment_branch_policy as Record<string, unknown> | undefined;
   if (
     !policy ||
