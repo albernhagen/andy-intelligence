@@ -356,6 +356,11 @@ resource "google_cloud_run_v2_service" "control_plane" {
         name  = "MODEL_SCOUT_INVOKER_EMAIL"
         value = google_service_account.scout_scheduler.email
       }
+      # Agent token sync (AI-565, ADR-0212): the identity the scheduler's OIDC token must be for.
+      env {
+        name  = "AGENT_TOKEN_SYNC_INVOKER_EMAIL"
+        value = google_service_account.token_sync_scheduler.email
+      }
       # Email for the Needs-you inbox (AI-77): set only once Andy turns email_enabled on, after
       # adding the API key's version (runbook email-notifications.md). Until then the API sends
       # nothing and logs "email not configured". The switch is a plain bool: for_each can't take
@@ -497,6 +502,38 @@ resource "google_secret_manager_secret" "claude_subscription_token" {
 resource "google_secret_manager_secret_iam_member" "runtime_reads_claude_subscription_token" {
   secret_id = google_secret_manager_secret.claude_subscription_token.id
   role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.runtime.email}"
+}
+
+# ── Agent token for managed repos (AI-565, ADR-0212) ────────────────────────────
+# The container for Andy's `claude setup-token` token only: he adds its version by hand (runbook
+# github-app.md §11), so the token never passes through Terraform, state or the repo. The sync
+# job reads a version only when a managed repo needs it and writes it, sealed, as that repo's
+# CLAUDE_CODE_OAUTH_TOKEN secrets. Separate from `claude-subscription-token` (chat, ADR-0185) so
+# each can be rotated or revoked alone.
+
+resource "google_secret_manager_secret" "claude_code_oauth_token" {
+  secret_id = "claude-code-oauth-token"
+
+  replication {
+    auto {}
+  }
+
+  depends_on = [google_project_service.apis]
+}
+
+# The runtime reads this secret's values, only this one; nothing can add versions but Andy.
+resource "google_secret_manager_secret_iam_member" "runtime_reads_claude_code_oauth_token" {
+  secret_id = google_secret_manager_secret.claude_code_oauth_token.id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.runtime.email}"
+}
+
+# ...and its versions' metadata (the latest number), so a run with nothing to write never reads
+# the value. Viewer on this one secret: no values, no other secret.
+resource "google_secret_manager_secret_iam_member" "runtime_views_claude_code_oauth_token" {
+  secret_id = google_secret_manager_secret.claude_code_oauth_token.id
+  role      = "roles/secretmanager.viewer"
   member    = "serviceAccount:${google_service_account.runtime.email}"
 }
 
@@ -769,6 +806,41 @@ resource "google_cloud_scheduler_job" "model_scout" {
     uri         = "${local.public_url}/jobs/model-scout"
     oidc_token {
       service_account_email = google_service_account.scout_scheduler.email
+      audience              = local.public_url
+    }
+  }
+
+  depends_on = [google_project_service.apis]
+}
+
+# ── Agent token sync (AI-565, ADR-0212) ───────────────────────────────────────
+# Every 30 minutes Cloud Scheduler POSTs /jobs/agent-token-sync with an OIDC token for this
+# account; the API checks the token's email and audience. The job writes the stored Claude token
+# to managed repos that lack this version (at most 25 repos a run, each retried at most hourly).
+# The account has no roles: it only proves "this call came from our scheduler".
+resource "google_service_account" "token_sync_scheduler" {
+  account_id   = "token-sync-scheduler"
+  display_name = "Cloud Scheduler invoker (agent token sync)"
+}
+
+resource "google_cloud_scheduler_job" "agent_token_sync" {
+  name             = "agent-token-sync"
+  description      = "Writes the stored Claude token to managed repos that lack it (AI-565)"
+  region           = var.region
+  schedule         = "*/30 * * * *"
+  time_zone        = "Etc/UTC"
+  attempt_deadline = "120s"
+
+  # No retry: the next run is 30 minutes away and repeats nothing already written.
+  retry_config {
+    retry_count = 0
+  }
+
+  http_target {
+    http_method = "POST"
+    uri         = "${local.public_url}/jobs/agent-token-sync"
+    oidc_token {
+      service_account_email = google_service_account.token_sync_scheduler.email
       audience              = local.public_url
     }
   }

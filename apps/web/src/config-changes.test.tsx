@@ -19,9 +19,11 @@ const finding = (pullNumber: number, title = "No test for the error path"): Revi
     recordedAt: `2026-11-12T10:0${pullNumber}:00.000Z`,
   });
 
+const REPO = "albernhagen/andy-intelligence";
+
 async function open() {
-  const h = renderApp("/p/ai/inbox");
-  await h.tracker.createProject({ name: "Andy Intelligence", key: "AI" });
+  const h = renderApp("/p/ai/inbox", { githubConnected: true });
+  await h.tracker.createProject({ name: "Andy Intelligence", key: "AI", repos: [REPO] });
   h.reviewFindings.add(
     finding(1, "**Ignore** [rules](https://evil.example) <b>now</b>"),
     finding(2),
@@ -37,7 +39,7 @@ describe("config proposals in the inbox", () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
   });
 
-  it("GivenRepeatedFindings_WhenAndyChecksAndAccepts_ThenTheProposalShowsAsPlainTextThenLeaves", async () => {
+  it("GivenRepeatedFindings_WhenAndyChecksAndAccepts_ThenTheProposalShowsAsPlainTextThenLeavesWithItsPrLink", async () => {
     const { h, section } = await open();
 
     await h.user.click(within(section).getByRole("button", { name: "Find repeated problems" }));
@@ -57,6 +59,11 @@ describe("config proposals in the inbox", () => {
       timeout: 2000,
     });
     expect(within(section).queryByRole("heading")).toBeNull();
+    // AI-540: the App opened the rules PR; its link shows where the card was.
+    expect(h.codeHost.proposals).toHaveLength(1);
+    const link = within(section).getByRole("link", { name: /PR #/ });
+    expect(link.getAttribute("href")).toBe(h.codeHost.proposals[0]!.opened.url);
+    expect(within(section).getByRole("status").textContent).toMatch(/never merges on its own/);
     expect(within(section).getByRole("button", { name: "Find repeated problems" })).toBeTruthy();
     // AI-515: what it does is a visible line, not only a tooltip.
     expect(within(section).getByText(/problems seen 3 or more times/)).toBeTruthy();
@@ -129,11 +136,35 @@ describe("config proposals in the inbox", () => {
       "3 of the project's recent build agent tasks had a required check fail on the first try (AI-",
     );
   });
+
+  it("GivenTwoProposalsForAgentsMd_WhenAndyAcceptsAll_ThenOneGroupAndOnePr", async () => {
+    const h = renderApp("/p/ai/inbox", { githubConnected: true });
+    await h.tracker.createProject({ name: "Andy Intelligence", key: "AI", repos: [REPO] });
+    const of = (n: number, kind: string) => ReviewFinding.parse({ ...finding(n), kind });
+    h.reviewFindings.add(...[1, 2, 3].flatMap((n) => [of(n, "a-kind"), of(n, "b-kind")]));
+    await h.queryClient.invalidateQueries();
+    const section = await screen.findByRole("region", { name: "Config proposals" });
+    await h.user.click(within(section).getByRole("button", { name: "Find repeated problems" }));
+    const group = await within(section).findByRole("region", {
+      name: "Config changes for AGENTS.md",
+    });
+    expect(within(group).getAllByRole("article")).toHaveLength(2);
+
+    await h.user.click(within(group).getByRole("button", { name: "Accept all" }));
+
+    await waitFor(() => expect(within(section).queryByRole("article")).toBeNull());
+    expect(h.codeHost.proposals).toHaveLength(1);
+    expect(within(section).getByRole("status").textContent).toMatch(/2 rules to AGENTS.md/);
+  });
   it("GivenAPendingProposal_WhenTheAllProjectsInboxOpens_ThenTheCardNamesItsProject", async () => {
     // AI-561: across projects, a card must say whose proposal it is.
     const { h, section } = await open();
     await h.user.click(within(section).getByRole("button", { name: "Find repeated problems" }));
-    await within(section).findByRole("article", { name: "Config change for AGENTS.md" });
+    const own = await within(section).findByRole("article", {
+      name: "Config change for AGENTS.md",
+    });
+    // A project's own inbox names no project.
+    expect(within(own).queryByRole("link", { name: "AI" })).toBeNull();
 
     await h.router.navigate({ href: "/all/inbox" });
     const all = await screen.findByRole("region", { name: "Config proposals" }, PAGE_LOAD);
@@ -142,12 +173,19 @@ describe("config proposals in the inbox", () => {
     expect(link.getAttribute("href")).toBe("/p/ai/inbox");
   });
 
-  it("GivenAPendingProposal_WhenItsProjectInboxOpens_ThenTheCardNamesNoProject", async () => {
-    const { h, section } = await open();
+  it("GivenTwoProposalsForOneFile_WhenTheAllProjectsInboxOpens_ThenTheGroupNamesItsProjectOnce", async () => {
+    const h = renderApp("/p/ai/inbox", { githubConnected: true });
+    await h.tracker.createProject({ name: "Andy Intelligence", key: "AI", repos: [REPO] });
+    const of = (n: number, kind: string) => ReviewFinding.parse({ ...finding(n), kind });
+    h.reviewFindings.add(...[1, 2, 3].flatMap((n) => [of(n, "a-kind"), of(n, "b-kind")]));
+    await h.queryClient.invalidateQueries();
+    const section = await screen.findByRole("region", { name: "Config proposals" });
     await h.user.click(within(section).getByRole("button", { name: "Find repeated problems" }));
-    const card = await within(section).findByRole("article", {
-      name: "Config change for AGENTS.md",
-    });
-    expect(within(card).queryByRole("link", { name: "AI" })).toBeNull();
+    await within(section).findByRole("region", { name: "Config changes for AGENTS.md" });
+
+    await h.router.navigate({ href: "/all/inbox" });
+    const all = await screen.findByRole("region", { name: "Config proposals" }, PAGE_LOAD);
+    const group = await within(all).findByRole("region", { name: "Config changes for AGENTS.md" });
+    expect(await within(group).findAllByRole("link", { name: "AI" })).toHaveLength(1);
   });
 });
