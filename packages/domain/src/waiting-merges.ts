@@ -5,6 +5,7 @@ import {
   type RunStore,
   type Ticket,
   type WaitingMerge,
+  type MergeEvidence,
   type MergeQueueState,
   type WaitingMergeNote,
   type WaitingMergeQueue,
@@ -13,6 +14,7 @@ import {
 } from "@andy/contracts";
 import type { MergeQueue } from "./merge-queue";
 import { ANDYS_MERGE_REASONS } from "./merge-verdict";
+import type { MergeEvidenceReader } from "./pr-evidence";
 import { parseReleaseNote } from "./release-note";
 import { ProjectTickets } from "./ticket-snapshots";
 
@@ -28,6 +30,8 @@ import { ProjectTickets } from "./ticket-snapshots";
 const NOTE_TTL_MS = 5 * 60_000;
 /** Notes kept per instance; the oldest go first. */
 const NOTE_CACHE_MAX = 200;
+/** How long a PR's evidence (AI-548) is reused: short, so a check finishing shows soon. */
+const EVIDENCE_TTL_MS = 60_000;
 
 /** The ticket's latest PR from a build, when the gate left it for Andy alone; else null. */
 export function waitingRun(
@@ -50,6 +54,7 @@ export function pullRequestRef(url: string): { repo: string; number: number } | 
 
 export class WaitingMergesReader {
   private readonly notes = new Map<string, { at: number; note: WaitingMergeNote | null }>();
+  private readonly evidence = new Map<string, { at: number; evidence: Promise<MergeEvidence> }>();
 
   constructor(
     private readonly tracker: Pick<WorkTracker, "listProjects" | "listTickets">,
@@ -61,6 +66,8 @@ export class WaitingMergesReader {
     private readonly now: () => Date = () => new Date(),
     /** Each repo's merge queue (AI-388), to show a PR's place; null: not shown. */
     private readonly queues: Pick<MergeQueue, "state"> | null = null,
+    /** Reads each PR's checks, reviews, diff and coverage (AI-548); null: not shown. */
+    private readonly evidenceReader: Pick<MergeEvidenceReader, "read"> | null = null,
   ) {}
 
   /** Every project's PRs waiting for Andy's merge, or one project's. */
@@ -103,7 +110,38 @@ export class WaitingMergesReader {
       reasons: run.verdictReasons,
       note: await this.noteFor(url, ref),
       queue: await this.queuedAt(ref, queues),
+      evidence: await this.evidenceFor(ticket, url, ref),
     };
+  }
+
+  /**
+   * The PR's evidence, read at most once per `EVIDENCE_TTL_MS` per PR. The read in flight is
+   * cached too, so concurrent reads of the inbox share one set of code host calls.
+   */
+  private async evidenceFor(
+    ticket: Ticket,
+    url: string,
+    ref: { repo: string; number: number },
+  ): Promise<MergeEvidence | null> {
+    if (!this.evidenceReader) return null;
+    const at = this.now().getTime();
+    // The ticket's risk is read fresh; only the code host's part is cached.
+    const risk = ticket.risk ? { level: ticket.risk, reason: ticket.riskReason ?? null } : null;
+    let cached = this.evidence.get(url);
+    if (!cached || at - cached.at >= EVIDENCE_TTL_MS) {
+      const read = this.evidenceReader.read(ticket, { ...ref, url });
+      cached = { at, evidence: read };
+      this.evidence.delete(url);
+      this.evidence.set(url, cached);
+      const oldest = this.evidence.keys().next().value;
+      if (this.evidence.size > NOTE_CACHE_MAX && oldest !== undefined) this.evidence.delete(oldest);
+      // A failed read isn't kept: the next one tries again.
+      const entry = cached;
+      read.catch(() => {
+        if (this.evidence.get(url) === entry) this.evidence.delete(url);
+      });
+    }
+    return { ...(await cached.evidence), risk };
   }
 
   /** The PR's place in its repo's merge queue; null when not queued or the read failed. */
