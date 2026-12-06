@@ -20,6 +20,7 @@ const clean = (over: Partial<MergeFacts> = {}): MergeFacts => ({
   openFindings: 0,
   readyForReview: true,
   mainChecks: { state: "passed", failing: [] },
+  headPassesMainRed: false,
   ...over,
 });
 
@@ -93,6 +94,50 @@ describe("mergeVerdict", () => {
       "all-clean",
     );
     expect(v).toMatchObject({ verdict: "wait", reasons: ["main_red"], mainRedChecks: ["ci"] });
+  });
+
+  it("GivenMainRed_WhenAnUpToDatePrPassesEveryRedCheck_ThenItMergesAsAFix", () => {
+    const v = mergeVerdict(
+      clean({ mainChecks: { state: "failed", failing: ["ci"] }, headPassesMainRed: true }),
+      "all-clean",
+    );
+    expect(v).toMatchObject({
+      verdict: "merge",
+      reasons: [],
+      mainRedChecks: ["ci"],
+      fixesMainRed: true,
+    });
+  });
+
+  it.each<[string, Partial<MergeFacts>]>([
+    ["behind main", { upToDate: false }],
+    ["main's tip unknown", { upToDate: null }],
+    ["a red check not passed on its head", { headPassesMainRed: false }],
+    ["its head checks unknown", { headPassesMainRed: null }],
+  ])("GivenMainRed_WhenThePrIs%s_ThenItStaysHeld", (_, over) => {
+    const v = mergeVerdict(
+      clean({ mainChecks: { state: "failed", failing: ["ci"] }, headPassesMainRed: true, ...over }),
+      "all-clean",
+    );
+    expect(v.verdict).toBe("wait");
+    expect(v.reasons).toContain("main_red");
+    expect(v.fixesMainRed).toBe(false);
+  });
+
+  it("GivenMainRed_WhenAFixTouchesAKeptPath_ThenItStillWaitsForAndy", () => {
+    const v = mergeVerdict(
+      clean({
+        files: { items: [file("packages/domain/src/merge-queue.ts")], complete: true },
+        mainChecks: { state: "failed", failing: ["ci"] },
+        headPassesMainRed: true,
+      }),
+      "all-clean",
+    );
+    expect(v).toMatchObject({ verdict: "wait", reasons: ["kept_path"], fixesMainRed: true });
+  });
+
+  it("GivenMainGreen_WhenACleanPrIsJudged_ThenItIsNotCalledAFix", () => {
+    expect(mergeVerdict(clean({ headPassesMainRed: true }), "all-clean").fixesMainRed).toBe(false);
   });
 
   it("GivenMainsChecksStillRunning_WhenACleanPrIsJudged_ThenItMerges", () => {
