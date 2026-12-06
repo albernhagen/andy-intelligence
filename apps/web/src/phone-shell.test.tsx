@@ -48,6 +48,7 @@ describe("phone shell", () => {
       "Roadmap",
       "Work",
       "What's new",
+      "Releases",
       "Project settings",
       "GitHub",
       "Local runners",
