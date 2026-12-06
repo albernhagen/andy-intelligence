@@ -116,11 +116,24 @@ describe("onboarding API (AI-381)", () => {
     );
   });
 
+  it("GivenAProjectWithoutRouting_WhenRead_ThenTheGlobalDefaultsAreSavedOnceAndTheStepIsDone", async () => {
+    const routing = new InMemoryRoutingConfigStore();
+    const t = await setup({ routing });
+    expect(await routing.getProject("wid")).toBeNull();
+
+    expect(t.status((await t.read()).body, "model_routing")).toBe("done");
+
+    const saved = await routing.getProject("wid");
+    expect(saved).toMatchObject({ scope: "project", projectId: "wid" });
+    // A second read saves nothing new.
+    expect(t.status((await t.read()).body, "model_routing")).toBe("done");
+    expect(await routing.getProject("wid")).toEqual(saved);
+  });
+
   it("GivenARoutingStoreThatFails_WhenRead_ThenOnlyTheRoutingStepCantTell", async () => {
     const routing = new InMemoryRoutingConfigStore();
     const t = await setup({ routing });
     t.fullyOnboard();
-    expect(t.status((await t.read()).body, "model_routing")).toBe("not_yet");
     routing.getProject = () => Promise.reject(new Error("deadline exceeded"));
 
     const { status, body } = await t.read();
