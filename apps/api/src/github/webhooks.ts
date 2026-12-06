@@ -41,7 +41,11 @@ import type { RouteModule, Services } from "../services";
 import { ConnectedCodeHost } from "./connection";
 import { BASELINE_SOURCE } from "./registration";
 import { NewProjectSetup } from "./new-project-setup";
-import { MERGE_FOLLOW_UP_DEADLINE_MS, SettingsRollout } from "./settings-rollout";
+import {
+  MERGE_DELIVERY_BUDGET_MS,
+  MERGE_FOLLOW_UP_DEADLINE_MS,
+  SettingsRollout,
+} from "./settings-rollout";
 
 /**
  * GitHub App webhook receiver (ADR-0041, ADR-0043: secret read from the connection). Order of checks: body cap → HMAC → rate cap →
@@ -117,6 +121,8 @@ export interface WebhookDeps {
     number: number;
     headRef: string;
     mergeSha: string;
+    /** What is left of the delivery's time budget (`MERGE_DELIVERY_BUDGET_MS`), never below 0. */
+    budgetMs: number;
   }) => Promise<unknown>;
   /**
    * Review findings per PR head (ADR-0097), for the merge verdict (AI-215). Unset: the verdict
@@ -316,7 +322,7 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
    * AI-577: after a merge into a default branch, the settings follow-up (see the dep). First
    * delivery only, never from a fork, and only with the merge commit known. Logged, never thrown.
    */
-  async function afterMerge(record: CodeHostEvent) {
+  async function afterMerge(record: CodeHostEvent, receivedMs: number) {
     if (!deps.onDefaultBranchMerge || record.kind !== "pull_request") return;
     const pr = record.pullRequest;
     if (!movesDefaultBranch(record) || pr.fromFork || !pr.mergeSha) return;
@@ -326,6 +332,7 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         number: pr.number,
         headRef: pr.headRef,
         mergeSha: pr.mergeSha,
+        budgetMs: Math.max(0, MERGE_DELIVERY_BUDGET_MS - (Date.now() - receivedMs)),
       });
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);
@@ -396,6 +403,8 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
       },
     }),
     async (c) => {
+      // AI-577: the merge follow-up budgets against time spent since the delivery arrived.
+      const receivedMs = Date.now();
       const secret = await deps.secret();
       if (!secret) return c.json({ error: "GitHub is not connected" }, 503);
       const raw = await c.req.text();
@@ -486,11 +495,12 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         await setUpNewRepo(record, project);
         // First delivery only: a redelivery re-runs nothing here; the next merge catches up.
         if (result === "recorded") await updateBaselines(record);
-        if (result === "recorded") await afterMerge(record);
         // AI-537: any delivery from the project may start its hourly PR sweep, waited on ≤ 3 s.
         if (result === "recorded") {
           await bounded("pull request sweep", sweep.maybeSweep(project), project.id);
         }
+        // Last: its deadline is what's left of the delivery's budget (AI-577).
+        if (result === "recorded") await afterMerge(record, receivedMs);
         if (!synced) {
           return c.json({ error: "sync queueing failed; redeliver to retry" }, 500);
         }
@@ -570,7 +580,7 @@ export const publicRoutes: RouteModule = (app, s) => {
       const rollout = new SettingsRollout(
         new ConnectedCodeHost(connection),
         s.tracker,
-        MERGE_FOLLOW_UP_DEADLINE_MS,
+        Math.min(MERGE_FOLLOW_UP_DEADLINE_MS, pr.budgetMs),
       );
       return pr.repo.toLowerCase() === BASELINE_SOURCE.toLowerCase()
         ? rollout.afterSourceMerge(pr)

@@ -10,6 +10,7 @@ import {
   SettingsRollout,
   rolloutRepos,
   updateBranchSha,
+  withPinnedChecks,
 } from "./settings-rollout";
 
 const ROOT = new URL("../../../../", import.meta.url);
@@ -334,6 +335,16 @@ describe("SettingsRollout after a merge (AI-577)", () => {
     expect(tickets[0]!.body).toContain(`apply ${WEB}`);
   });
 
+  it("GivenNoDeliveryBudgetLeft_WhenAnUpdateMergeIsFollowedUp_ThenNothingIsWrittenAndNeedsYouSaysSo", async () => {
+    // Adversarial review: slow earlier webhook steps leave 0 ms; the repo goes on Needs-you.
+    const result = await new SettingsRollout(host, tracker, 0).afterUpdateMerge(
+      merged(`baseline/update-${SHA.slice(0, 7)}`),
+    );
+    expect(result).toMatchObject({ repo: WEB, result: "timed_out" });
+    expect(host.settingWrites).toEqual([]);
+    expect((await tracker.listTickets("web")).map((t) => t.title)).toEqual([NEEDS_YOU_TITLE]);
+  });
+
   const sourcePr = (paths: string[]) =>
     host.pullRequests.set(7, {
       files: { items: paths.map((path) => ({ path, previousPath: null })), complete: true },
@@ -365,5 +376,47 @@ describe("SettingsRollout after a merge (AI-577)", () => {
       await new SettingsRollout(host, tracker).afterSourceMerge({ number: 7, mergeSha: MERGE }),
     ).toBeNull();
     expect(await tracker.listTickets("ai")).toEqual([]);
+  });
+});
+
+describe("withPinnedChecks (AI-577)", () => {
+  const cfg = (checks: string[], extra: object = {}) =>
+    ({
+      ...extra,
+      ruleset: {
+        name: "protect-main",
+        rules: [
+          { type: "deletion" },
+          {
+            type: "required_status_checks",
+            parameters: {
+              strict_required_status_checks_policy: false,
+              required_status_checks: checks.map((context) => ({ context, integration_id: 1 })),
+            },
+          },
+        ],
+      },
+    }) as never;
+  const checksOf = (c: unknown) =>
+    (
+      c as {
+        ruleset: { rules: { parameters?: { required_status_checks?: { context: string }[] } }[] };
+      }
+    ).ruleset.rules
+      .flatMap((r) => r.parameters?.required_status_checks ?? [])
+      .map((x) => x.context);
+
+  it("GivenANewerMainWithChecksTheRepoLacks_WhenPinned_ThenOnlyChecksBothRequireAreKept", () => {
+    const tip = cfg(["check", "scans", "e2e"], { labels: ["tip"] });
+    const pinned = cfg(["check", "e2e", "old-check"], { labels: ["old"] });
+    const out = withPinnedChecks(tip, pinned) as unknown as { labels: string[] };
+    expect(checksOf(out)).toEqual(["check", "e2e"]);
+    // Everything else comes from main: an older baseline never brings back its own settings.
+    expect(out.labels).toEqual(["tip"]);
+  });
+
+  it("GivenTheSameChecks_WhenPinned_ThenMainsConfigUnchanged", () => {
+    const tip = cfg(["check"]);
+    expect(withPinnedChecks(tip, cfg(["check", "extra"]))).toBe(tip);
   });
 });

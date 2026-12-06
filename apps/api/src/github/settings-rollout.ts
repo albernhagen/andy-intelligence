@@ -40,6 +40,51 @@ export const ROLLOUT_DEADLINE_MS = 25_000;
  * its `apply` command (adversarial review).
  */
 export const MERGE_FOLLOW_UP_DEADLINE_MS = 8_000;
+/**
+ * The whole delivery's budget, from its arrival, for the steps before the apply plus the apply;
+ * the rest of GitHub's 10 s is left for the Needs-you ticket (Firestore) and the response. With
+ * nothing left the apply times out at once and the repo goes on Needs-you (adversarial review).
+ */
+export const MERGE_DELIVERY_BUDGET_MS = 8_500;
+
+type Config = ReturnType<typeof parseConfig>;
+type Rule = { type: string; parameters?: { required_status_checks?: { context: string }[] } };
+type Ruleset = { rules: Rule[] };
+
+const requiredChecks = (cfg: Config) =>
+  new Set(
+    (cfg.ruleset as Ruleset).rules.flatMap((r) =>
+      r.type === "required_status_checks"
+        ? (r.parameters?.required_status_checks ?? []).map((c) => c.context)
+        : [],
+    ),
+  );
+
+/**
+ * AI-577: the source main's settings, with required checks narrowed to those the repo's recorded
+ * baseline also requires. Nothing comes from an older baseline but that narrowing, so a late update
+ * PR can't bring back older rules (adversarial review), and checks for workflows the repo doesn't
+ * have yet aren't required.
+ */
+export function withPinnedChecks(tip: Config, pinned: Config): Config {
+  const keep = requiredChecks(pinned);
+  if ([...requiredChecks(tip)].every((c) => keep.has(c))) return tip;
+  const ruleset = tip.ruleset as Ruleset;
+  const rules = ruleset.rules.map((r) =>
+    r.type === "required_status_checks"
+      ? {
+          ...r,
+          parameters: {
+            ...r.parameters,
+            required_status_checks: (r.parameters?.required_status_checks ?? []).filter((c) =>
+              keep.has(c.context),
+            ),
+          },
+        }
+      : r,
+  );
+  return { ...tip, ruleset: { ...ruleset, rules } };
+}
 
 /** No tag in it: one open ticket per project, whatever the release (see `needsYou`). */
 export const NEEDS_YOU_TITLE = "Baseline GitHub settings not applied";
@@ -197,7 +242,11 @@ export class SettingsRollout {
           `baseline ${short} is not a commit on ${BASELINE_SOURCE}'s ${BASELINE_REF}`,
         );
       }
-      return this.applyTo(pr.repo, await this.configAt(version), stop);
+      const [tip, pinned] = await Promise.all([
+        this.configAt(BASELINE_REF),
+        this.configAt(version),
+      ]);
+      return this.applyTo(pr.repo, withPinnedChecks(tip, pinned), stop);
     });
     const result: RepoRollout =
       outcome.result === "applied"
@@ -321,6 +370,11 @@ export class SettingsRollout {
     tag: string,
     work: (stop: { expired: boolean }) => Promise<SectionResult[]>,
   ): Promise<Outcome> {
+    if (this.deadlineMs <= 0) {
+      // No time left in the delivery (AI-577): don't start, so nothing is cut off half-written.
+      log("WARNING", "settings apply skipped: no time left", { repo, tag });
+      return { repo, result: "timed_out", error: "no time left in the webhook delivery" };
+    }
     const stop = { expired: false };
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<"timeout">((resolve) => {
