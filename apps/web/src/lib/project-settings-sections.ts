@@ -1,0 +1,50 @@
+/**
+ * The project settings page's sections (AI-372), in the order the sidebar and the page list them
+ * (AI-528): the ones Andy changes most first, the reference ones last. Each opens by its hash
+ * (`/p/<id>/settings#limits`), so a section can be linked.
+ */
+export const PROJECT_SETTINGS_SECTIONS = [
+  { id: "setup", title: "Setup", what: "Where this project's plan and setup stand." },
+  { id: "automation", title: "Automation", what: "What runs on its own, and what waits for you." },
+  {
+    id: "models",
+    title: "Models",
+    what: "Which models this project's steps run on: tiers, step tiers and providers.",
+  },
+  { id: "limits", title: "Limits", what: "How much this project may do at once, ask and spend." },
+  { id: "defaults", title: "Defaults", what: "What a ticket gets when it has no pick of its own." },
+  { id: "notifications", title: "Notifications", what: "When this project emails you." },
+  {
+    id: "baseline",
+    title: "Baseline",
+    what: "Each repo's guardrail files: the baseline version it records and what differs.",
+  },
+  { id: "logo", title: "Logo", what: "The mark shown wherever this project is named." },
+  {
+    id: "changes",
+    title: "Changes",
+    what: "Every settings change, newest first; Revert writes the old value back.",
+  },
+] as const;
+
+export type ProjectSettingsSectionId = (typeof PROJECT_SETTINGS_SECTIONS)[number]["id"];
+
+/** Automation unless the hash names another section. */
+export const DEFAULT_PROJECT_SETTINGS_SECTION: ProjectSettingsSectionId = "automation";
+
+/** Old section hashes still linked from bookmarks and emails (AI-507: Routing became Models). */
+const RENAMED: Record<string, ProjectSettingsSectionId> = { routing: "models" };
+
+/** The section an old hash now names; own keys only, so `#constructor` isn't a section. */
+export function renamedSection(raw: string): ProjectSettingsSectionId | undefined {
+  return Object.hasOwn(RENAMED, raw) ? RENAMED[raw] : undefined;
+}
+
+/** The section a URL hash opens: a known id, a renamed one, else the default. */
+export function projectSettingsSection(hash: string): ProjectSettingsSectionId {
+  const raw = hash.replace(/^#/, "");
+  const id = renamedSection(raw) ?? raw;
+  return PROJECT_SETTINGS_SECTIONS.some((s) => s.id === id)
+    ? (id as ProjectSettingsSectionId)
+    : DEFAULT_PROJECT_SETTINGS_SECTION;
+}
