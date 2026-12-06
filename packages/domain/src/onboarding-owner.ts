@@ -12,7 +12,7 @@ import type {
  *
  * Always Andy's: merging the baseline PR (a kept kind: never merges on its own) and turning builds
  * on (ADR-0063). Any other step becomes Andy's only while it needs him: a command to run, a hand
- * step, a mark where the app can't tell, a routing save that failed, or a first refine to start
+ * step, a mark where the app can't tell, a repo to add or the App to install, a routing save that failed, or a first refine to start
  * when nothing started it.
  */
 
@@ -46,6 +46,8 @@ export function stepOwner(
   )
     return "andy";
   if (MARKABLE.has(step.key) && step.status === "unknown") return "andy";
+  // No repo, or the App can't see it: adding the repo or installing the App is Andy's.
+  if (step.key === "repo_app") return step.status === "done" ? "system" : "andy";
   // AI-541 saves the routing on its own; only a failed save leaves Andy a Save button.
   if (step.key === "model_routing") return step.status === "done" ? "system" : "andy";
   // Auto-refine starts the first refine on a ticket in Up next; one still waiting there means it

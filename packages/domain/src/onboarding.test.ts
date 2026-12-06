@@ -390,6 +390,9 @@ describe("onboarding", () => {
     const o = onboarding(facts({ repo: { kind: "not_installed", repo: REPO } }));
 
     expect(step(o, "repo_app").status).toBe("not_yet");
+    // AI-566: installing the App is Andy's card, with the install link.
+    expect(step(o, "repo_app")).toMatchObject({ owner: "andy", commands: [] });
+    expect(step(o, "repo_app").link?.url).toBe("https://github.com/apps/andy-ai/installations/new");
     expect(step(o, "baseline_pr").status).toBe("unknown");
     expect(step(o, "repo_settings").checks[0]?.detail).toMatch(/install it first/);
     expect(o.limits.filter((l) => l.key !== "one_repo").map((l) => l.status)).toEqual(

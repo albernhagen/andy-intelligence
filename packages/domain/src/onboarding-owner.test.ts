@@ -27,7 +27,7 @@ const step = (over: Partial<Step> & Pick<Step, "key">): Step => ({
 const MARK = { by: "andy@example.com", at: "2026-12-06T00:00:00.000Z" };
 
 describe("stepOwner", () => {
-  it.each(["repo_app", "repo_settings", "reusable_workflows", "agent_environment"] as const)(
+  it.each(["repo_settings", "reusable_workflows", "agent_environment"] as const)(
     "GivenTheAppDoes%s_WhenNotYetDone_ThenItIsTheSystems",
     (key) => {
       expect(stepOwner(step({ key }), refine)).toBe("system");
@@ -41,6 +41,11 @@ describe("stepOwner", () => {
       expect(stepOwner(step({ key, status: "done" }), refine)).toBe("andy");
     },
   );
+
+  it("GivenTheRepoAndApp_WhenTheAppCantSeeTheRepo_ThenInstallingItIsAndys", () => {
+    expect(stepOwner(step({ key: "repo_app" }), refine)).toBe("andy");
+    expect(stepOwner(step({ key: "repo_app", status: "done" }), refine)).toBe("system");
+  });
 
   it("GivenACommandToRun_WhenDecided_ThenItIsAndys", () => {
     const commands = [{ label: "Set the token secrets", text: "npx … token o/r" }];
