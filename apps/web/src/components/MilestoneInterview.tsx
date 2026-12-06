@@ -149,7 +149,7 @@ function Interview({
       {!started && accept.data && <Accepted result={accept.data} />}
       {!started && (
         <p>
-          Claude asks about this milestone a round at a time, then proposes its epics and stories.
+          Claude asks about this milestone a round at a time, then proposes its epics and tickets.
           It reads the brief, this milestone and the others&apos; names; it can&apos;t read the
           repo.
         </p>
@@ -217,7 +217,7 @@ function Interview({
       </p>
       {epics > 0 && (
         <p className="text-xs text-muted-foreground">
-          Accept creates {count(epics, "epic")} on this milestone and {count(stories, "story")}{" "}
+          Accept creates {count(epics, "epic")} on this milestone and {count(stories, "ticket")}{" "}
           under them, in Ideas. Nothing builds until you move a ticket on.
           {questions.length > 0 &&
             " Unanswered questions keep Claude's recommendation: accepting takes the proposal as it is."}
@@ -244,7 +244,7 @@ function Interview({
           >
             {accept.isPending
               ? "Creating tickets…"
-              : `Accept: create ${count(epics, "epic")} and ${count(stories, "story")}`}
+              : `Accept: create ${count(epics, "epic")} and ${count(stories, "ticket")}`}
           </Button>
         )}
         {view.chat && (
@@ -267,15 +267,15 @@ function Interview({
   );
 }
 
-const count = (n: number, one: "epic" | "story") =>
-  `${n} ${n === 1 ? one : one === "story" ? "stories" : "epics"}`;
+const count = (n: number, one: "epic" | "ticket") =>
+  `${n} ${n === 1 ? one : one === "ticket" ? "tickets" : "epics"}`;
 
 /** What an accept just created, shown where the interview was. */
 function Accepted({ result }: { result: MilestoneInterviewAcceptResult }) {
   const stories = result.epics.reduce((n, e) => n + e.stories.length, 0);
   return (
     <p role="status" className="rounded-md border border-border bg-background p-2">
-      Created {count(result.epics.length, "epic")} and {count(stories, "story")}:{" "}
+      Created {count(result.epics.length, "epic")} and {count(stories, "ticket")}:{" "}
       {result.epics.map((e) => e.key).join(", ")}. They are in this milestone&apos;s epics below.
     </p>
   );
@@ -394,7 +394,7 @@ function Proposal({ draft }: { draft: MilestoneInterviewDraft }) {
         Proposal so far:{" "}
         {epics.length === 0
           ? "no epics yet"
-          : `${epics.length} ${epics.length === 1 ? "epic" : "epics"}, ${stories} ${stories === 1 ? "story" : "stories"}`}
+          : `${epics.length} ${epics.length === 1 ? "epic" : "epics"}, ${stories} ${stories === 1 ? "ticket" : "tickets"}`}
       </p>
       <p className="whitespace-pre-wrap break-words">{summary}</p>
       <details>
@@ -415,7 +415,7 @@ function Proposal({ draft }: { draft: MilestoneInterviewDraft }) {
               </Markdown>
               <details className="mt-1">
                 <summary className="cursor-pointer">
-                  {epic.stories.length} {epic.stories.length === 1 ? "story" : "stories"},{" "}
+                  {epic.stories.length} {epic.stories.length === 1 ? "ticket" : "tickets"},{" "}
                   {epic.acceptanceCriteria.length} done-when
                 </summary>
                 <ul className="mt-1 list-disc space-y-1 break-words pl-5">
