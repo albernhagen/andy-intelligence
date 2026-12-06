@@ -1,4 +1,7 @@
 import {
+  InMemoryCodeEventLog,
+  InMemoryCodeHost,
+  InMemoryCodeHostConnectionStore,
   InMemoryConfigChangeStore,
   InMemoryOAuthGrantStore,
   InMemoryReviewFindingSource,
@@ -30,6 +33,21 @@ async function setup() {
   const findings = new InMemoryReviewFindingSource();
   const grants = new InMemoryOAuthGrantStore();
   const runs = new InMemoryRunStore();
+  const repo = "albernhagen/andy-intelligence";
+  const host = new InMemoryCodeHost([
+    { fullName: repo, defaultBranch: "main", private: false, url: `https://github.com/${repo}` },
+  ]);
+  host.files.set("AGENTS.md", "# Agent rules\n");
+  const connections = new InMemoryCodeHostConnectionStore();
+  await connections.save({
+    appId: "1",
+    slug: "andy-intelligence",
+    clientId: "Iv1",
+    owner: "albernhagen",
+    privateKey: "PEM",
+    webhookSecret: "whs",
+    connectedAt: "2026-11-03T00:00:00.000Z",
+  });
   const app = createApp({
     projectAccess: ownerOnlyAccess(),
     verifier,
@@ -41,6 +59,12 @@ async function setup() {
     mcp: { publicUrl: PUBLIC_URL, grants, clients: new ClientMetadataResolver() },
     configChanges: new InMemoryConfigChangeStore(),
     reviewFindings: findings,
+    github: {
+      publicUrl: PUBLIC_URL,
+      connections,
+      events: new InMemoryCodeEventLog(),
+      codeHostFor: () => host,
+    },
   });
   const token = newToken();
   await grants.put(hashToken(token), {
@@ -68,8 +92,8 @@ async function setup() {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- assertions read the JSON freely
     return { isError: result.isError === true, text, data: result.structuredContent as any };
   };
-  await tracker.createProject({ name: "Andy Intelligence", key: "AI" });
-  return { call, findings, tracker, runs };
+  await tracker.createProject({ name: "Andy Intelligence", key: "AI", repos: [repo] });
+  return { call, findings, tracker, runs, host };
 }
 
 const finding = (pullNumber: number): ReviewFinding =>
@@ -92,7 +116,7 @@ describe("config change tools", () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
   });
 
-  it("GivenRepeatedFindings_WhenSweptListedAndAccepted_ThenAcceptedAndNotApplied", async () => {
+  it("GivenRepeatedFindings_WhenSweptListedAndAccepted_ThenAcceptedWithTheAppsPrAndNotApplied", async () => {
     const ctx = await setup();
     ctx.findings.add(finding(1), finding(2), finding(3));
 
@@ -104,10 +128,11 @@ describe("config change tools", () => {
 
     expect(sweep.data.created).toHaveLength(1);
     expect(listed.data.changes).toMatchObject([{ status: "pending", entityId: "AGENTS.md" }]);
+    expect(ctx.host.proposals).toHaveLength(1);
+    const pr = ctx.host.proposals[0]!.opened;
     expect(accepted.data).toMatchObject({
-      status: "accepted",
-      appliedAt: null,
-      decidedBy: "user:andy",
+      pullRequest: { number: pr.number, url: pr.url },
+      changes: [{ status: "accepted", appliedAt: null, decidedBy: "user:andy" }],
     });
     expect(again.isError).toBe(true);
     expect((await ctx.call("list_config_changes")).data.changes).toEqual([]);
@@ -120,7 +145,10 @@ describe("config change tools", () => {
 
     const rejected = await ctx.call("reject_config_change", { id: data.created[0] });
 
-    expect(rejected.data).toMatchObject({ status: "rejected", decidedBy: "user:andy" });
+    expect(rejected.data).toMatchObject({
+      pullRequest: null,
+      changes: [{ status: "rejected", decidedBy: "user:andy" }],
+    });
   });
 
   it("GivenThreeFailedAgentTasks_WhenSweptAndListed_ThenTheProposalIsMarkedAsFromAgentTasks", async () => {

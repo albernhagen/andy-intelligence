@@ -101,6 +101,45 @@ describe("the header's PR line", () => {
     const why = within(panel).getByRole("region", { name: "Why it needs you" });
     const link = await within(why).findByRole("link", { name: "Open PR #88" });
     expect(link.getAttribute("href")).toBe(PR);
+    // AI-533: the PR is the box's one filled primary; the panel's next move steps back.
+    expect(link.className).toContain("bg-primary");
+    const next = within(panel).getByRole("button", { name: /^Move to / });
+    await waitFor(() => expect(next.className).not.toContain("bg-primary"));
+  });
+
+  // AI-533: a cause on the PR with no PR known yet has no box primary, so the next move stays filled.
+  it("GivenACauseOnThePrWithNoPrKnown_WhenThePanelOpens_ThenTheNextMoveStaysTheFilledPrimary", async () => {
+    const h = renderApp();
+    await h.tracker.createProject({
+      name: "AI",
+      key: "AI",
+      repos: ["albernhagen/andy-intelligence"],
+    });
+    const ticket = await h.service.create("ai", readyStory, "andy");
+    await h.tracker.updateTicket(
+      "ai",
+      ticket.id,
+      {
+        fields: {
+          needsAttention: true,
+          needsYouReason: {
+            kind: "system",
+            cause: "merge_hold",
+            note: "n",
+            at: "2026-12-05T00:00:00.000Z",
+          },
+        },
+      },
+      "system",
+    );
+    await h.router.navigate({ to: `/p/ai/t/${ticket.key}` });
+    const panel = await screen.findByRole("dialog", { name: /^AI-1: / });
+    const why = await within(panel).findByRole("region", { name: "Why it needs you" });
+    expect(within(why).queryByRole("button")).toBeNull();
+    expect(within(why).queryByRole("link")).toBeNull();
+    expect(within(panel).getByRole("button", { name: "Move to Ready" }).className).toContain(
+      "bg-primary",
+    );
   });
 
   it("GivenAnOpenPrOnATicketInReview_WhenThePanelOpens_ThenItOffersMergeThroughTheQueue", async () => {

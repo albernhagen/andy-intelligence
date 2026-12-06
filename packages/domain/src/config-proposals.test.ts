@@ -1,5 +1,6 @@
 import {
   FindingProposalDiff,
+  InMemoryCodeHost,
   InMemoryConfigChangeStore,
   InMemoryReviewFindingSource,
   InMemoryWorkTracker,
@@ -180,11 +181,17 @@ describe("flattenUntrusted", () => {
   });
 });
 
+const REPO = "albernhagen/andy-intelligence";
+
 async function setup() {
   const tracker = new InMemoryWorkTracker();
-  const project = await tracker.createProject({ name: "AI", key: "AI" });
+  const project = await tracker.createProject({ name: "AI", key: "AI", repos: [REPO] });
   const findings = new InMemoryReviewFindingSource();
   const changes = new InMemoryConfigChangeStore();
+  const host = new InMemoryCodeHost([
+    { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
+  ]);
+  host.files.set("AGENTS.md", "# Agent rules\n");
   let n = 0;
   let now = NOW;
   const service = new ConfigProposals(
@@ -193,11 +200,15 @@ async function setup() {
     changes,
     () => now,
     () => `cc-${++n}`,
+    undefined,
+    null,
+    undefined,
+    host,
   );
   const repeated = (kind: string, projectId = project.id) =>
     [1, 2, 3].map((p) => finding(p, { kind, projectId }));
   const advance = (ms: number) => (now = new Date(now.getTime() + ms));
-  return { service, tracker, findings, changes, projectId: project.id, repeated, advance };
+  return { service, tracker, findings, changes, host, projectId: project.id, repeated, advance };
 }
 
 describe("ConfigProposals", () => {
@@ -533,5 +544,225 @@ describe("ConfigProposals", () => {
     await expect(service.decide("missing", "rejected", "user:uid-1")).rejects.toMatchObject({
       code: "invalid_reference",
     });
+  });
+
+  it("GivenARepeatedOtherKind_WhenSwept_ThenNothingIsProposed", async () => {
+    const { service, findings, projectId, repeated } = await setup();
+    findings.add(...repeated("other"));
+
+    expect((await service.sweep(projectId)).created).toEqual([]);
+  });
+
+  it("GivenAPendingProposal_WhenAndyAccepts_ThenTheAppOpensOneRulesPrAndTheChangeRecordsIt", async () => {
+    const { service, findings, host, projectId, repeated } = await setup();
+    findings.add(...repeated("missing-test"));
+    await service.sweep(projectId);
+
+    const decided = await service.decide("cc-1", "accepted", "user:uid-1");
+
+    expect(host.proposals).toHaveLength(1);
+    const [{ proposal, opened }] = host.proposals as [(typeof host.proposals)[number]];
+    expect(proposal.branch).toMatch(/^agent-rules\/cc-1-[0-9a-f]{8}$/);
+    expect(proposal.path).toBe("AGENTS.md");
+    expect(proposal.content.startsWith("# Agent rules\n\n## Review lesson: missing-test")).toBe(
+      true,
+    );
+    // Reviewer titles (untrusted) stay on the card, out of the file and the PR body.
+    expect(proposal.content).not.toContain("Examples");
+    expect(proposal.content).not.toContain("No test for the error path");
+    expect(proposal.body).not.toContain("No test for the error path");
+    expect(proposal.body).toContain("kept path");
+    expect(decided).toMatchObject({
+      status: "accepted",
+      pullRequest: { number: opened.number, url: opened.url },
+    });
+  });
+
+  it("GivenTwoProposalsForOneFile_WhenAcceptedTogether_ThenOnePrCarriesBothRules", async () => {
+    const { service, findings, host, projectId, repeated } = await setup();
+    findings.add(...repeated("a-kind"), ...repeated("b-kind"));
+    const { created } = await service.sweep(projectId);
+
+    const result = await service.decideMany(created, "accepted", "user:uid-1");
+
+    expect(host.proposals).toHaveLength(1);
+    const content = host.proposals[0]!.proposal.content;
+    expect(content).toContain("## Review lesson: a-kind");
+    expect(content).toContain("## Review lesson: b-kind");
+    expect(result.changes.map((c) => c.status)).toEqual(["accepted", "accepted"]);
+    expect(result.changes.every((c) => c.pullRequest?.number === result.pullRequest?.number)).toBe(
+      true,
+    );
+  });
+
+  it("GivenProposalsRejectedTogether_WhenDecided_ThenNoPrOpens", async () => {
+    const { service, findings, host, projectId, repeated } = await setup();
+    findings.add(...repeated("a-kind"), ...repeated("b-kind"));
+    const { created } = await service.sweep(projectId);
+
+    const result = await service.decideMany(created, "rejected", "user:uid-1");
+
+    expect(host.proposals).toEqual([]);
+    expect(result.pullRequest).toBeNull();
+    expect(result.changes.every((c) => c.status === "rejected" && c.pullRequest === null)).toBe(
+      true,
+    );
+  });
+
+  it("GivenTheRuleIsAlreadyInTheFile_WhenAccepted_ThenNoPrAndTheChangeIsAccepted", async () => {
+    const { service, findings, host, changes, projectId, repeated } = await setup();
+    findings.add(...repeated("missing-test"));
+    await service.sweep(projectId);
+    const pending = await changes.get("cc-1");
+    const text = FindingProposalDiff.parse(pending?.diff).proposedText.split("\n\nExamples")[0]!;
+    host.files.set("AGENTS.md", `# Agent rules\n\n${text}\n`);
+
+    const decided = await service.decide("cc-1", "accepted", "user:uid-1");
+
+    expect(host.proposals).toEqual([]);
+    expect(decided).toMatchObject({ status: "accepted", pullRequest: null });
+  });
+
+  it("GivenThePrCannotOpen_WhenAccepted_ThenTheChangeStaysPending", async () => {
+    const { service, findings, host, changes, projectId, repeated } = await setup();
+    findings.add(...repeated("missing-test"));
+    await service.sweep(projectId);
+    host.failPropose = new Error("Reference already exists");
+
+    await expect(service.decide("cc-1", "accepted", "user:uid-1")).rejects.toMatchObject({
+      code: "not_acceptable",
+    });
+    expect((await changes.get("cc-1"))?.status).toBe("pending");
+  });
+
+  it("GivenNoCodeHost_WhenAccepted_ThenRefusedAndPending", async () => {
+    const tracker = new InMemoryWorkTracker();
+    const project = await tracker.createProject({ name: "AI", key: "AI", repos: [REPO] });
+    const findings = new InMemoryReviewFindingSource();
+    const changes = new InMemoryConfigChangeStore();
+    const service = new ConfigProposals(
+      tracker,
+      findings,
+      changes,
+      () => NOW,
+      () => "cc-1",
+    );
+    findings.add(...[1, 2, 3].map((p) => finding(p, { projectId: project.id })));
+    await service.sweep(project.id);
+
+    await expect(service.decide("cc-1", "accepted", "user:uid-1")).rejects.toMatchObject({
+      code: "code_host_unavailable",
+    });
+    expect((await changes.get("cc-1"))?.status).toBe("pending");
+  });
+
+  it("GivenADecidedChange_WhenDecidedAgain_ThenRefusedBeforeAnyPr", async () => {
+    const { service, findings, host, projectId, repeated } = await setup();
+    findings.add(...repeated("missing-test"));
+    await service.sweep(projectId);
+    await service.decide("cc-1", "rejected", "user:uid-1");
+
+    await expect(service.decide("cc-1", "accepted", "user:uid-1")).rejects.toMatchObject({
+      code: "not_acceptable",
+    });
+    expect(host.proposals).toEqual([]);
+  });
+
+  it("GivenTheSecondMarkFailsAfterThePrOpens_WhenAcceptedTogether_ThenThePrAndTheOthersStillComeBack", async () => {
+    const { service, findings, host, changes, projectId, repeated } = await setup();
+    findings.add(...repeated("a-kind"), ...repeated("b-kind"), ...repeated("c-kind"));
+    const { created } = await service.sweep(projectId);
+    const decide = changes.decide.bind(changes);
+    let calls = 0;
+    vi.spyOn(changes, "decide").mockImplementation(async (...args) => {
+      if (++calls === 2) throw new Error("store unavailable");
+      return decide(...args);
+    });
+
+    const result = await service.decideMany(created, "accepted", "user:uid-1");
+
+    expect(host.proposals).toHaveLength(1);
+    expect(result.pullRequest?.number).toBe(host.proposals[0]?.opened.number);
+    expect(result.changes).toHaveLength(2);
+    expect(result.failed).toEqual([created[1]]);
+    expect(result.changes.every((c) => c.pullRequest?.number === result.pullRequest?.number)).toBe(
+      true,
+    );
+  });
+
+  it("GivenTheOnlyMarkFailsAfterThePrOpens_WhenDecided_ThenNotAcceptableNamingThePr", async () => {
+    const { service, findings, host, changes, projectId, repeated } = await setup();
+    findings.add(...repeated("missing-test"));
+    await service.sweep(projectId);
+    vi.spyOn(changes, "decide").mockRejectedValue(new Error("store unavailable"));
+
+    const refused = service.decide("cc-1", "accepted", "user:uid-1");
+
+    await expect(refused).rejects.toMatchObject({ code: "not_acceptable" });
+    await expect(refused).rejects.toThrow(`PR #${host.proposals[0]?.opened.number ?? 0}`);
+  });
+
+  it("GivenTheSecondMarkFails_WhenRejectedTogether_ThenTheCallFails", async () => {
+    const { service, findings, changes, projectId, repeated } = await setup();
+    findings.add(...repeated("a-kind"), ...repeated("b-kind"));
+    const { created } = await service.sweep(projectId);
+    const decide = changes.decide.bind(changes);
+    let calls = 0;
+    vi.spyOn(changes, "decide").mockImplementation(async (...args) => {
+      if (++calls === 2) throw new Error("store unavailable");
+      return decide(...args);
+    });
+
+    await expect(service.decideMany(created, "rejected", "user:uid-1")).rejects.toThrow(
+      "store unavailable",
+    );
+  });
+
+  it("GivenTheHostRefusesWithAnother422_WhenAccepted_ThenThatErrorComesBackNotBranchExists", async () => {
+    const { service, findings, host, changes, projectId, repeated } = await setup();
+    findings.add(...repeated("missing-test"));
+    await service.sweep(projectId);
+    host.failPropose = Object.assign(new Error("Validation Failed"), { status: 422 });
+
+    await expect(service.decide("cc-1", "accepted", "user:uid-1")).rejects.toThrow(
+      "Validation Failed",
+    );
+    expect((await changes.get("cc-1"))?.status).toBe("pending");
+  });
+
+  it("GivenAPendingOtherProposal_WhenAccepted_ThenRefusedWithNoPr", async () => {
+    const { service, changes, host, projectId } = await setup();
+    await changes.createPending(
+      {
+        id: "cc-other",
+        entity: "agent_config",
+        entityId: "AGENTS.md",
+        diff: {
+          source: "review_findings",
+          file: "AGENTS.md",
+          kind: "other",
+          proposedText: "## Review lesson: other",
+          pulls: [{ repo: REPO, number: 1 }],
+          examples: [],
+        },
+        actor: "scout",
+        reason: "r",
+        status: "pending",
+        createdAt: NOW.toISOString(),
+        appliedAt: null,
+        projectId,
+        dedupeKey: "k",
+        decidedBy: null,
+        decidedAt: null,
+        pullRequest: null,
+      },
+      10,
+    );
+
+    await expect(service.decide("cc-other", "accepted", "user:uid-1")).rejects.toMatchObject({
+      code: "invalid_field",
+    });
+    expect(host.proposals).toEqual([]);
+    expect((await service.decide("cc-other", "rejected", "user:uid-1")).status).toBe("rejected");
   });
 });
