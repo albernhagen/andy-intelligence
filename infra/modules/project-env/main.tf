@@ -35,7 +35,8 @@ resource "google_project_service" "apis" {
     "logging.googleapis.com",
     "monitoring.googleapis.com", # usage alerts (ADR-0028)
     "run.googleapis.com",
-    "sts.googleapis.com", # Workload Identity Federation
+    "secretmanager.googleapis.com", # runtime settings deploys read (ADR-0215)
+    "sts.googleapis.com",           # Workload Identity Federation
   ])
   project            = var.project_id
   service            = each.value

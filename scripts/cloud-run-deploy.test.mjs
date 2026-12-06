@@ -15,6 +15,7 @@ import {
   renderSummary,
   rollbackCommand,
   runChecks,
+  runtimeSettings,
   servingRevisions,
   smokeChecks,
 } from "./cloud-run-deploy.mjs";
@@ -460,5 +461,65 @@ describe("cloud-run-safe-deploy action", () => {
     const step = action.slice(action.indexOf("id: keep-tag"), action.indexOf("Move traffic"));
     expect(step).toContain("if: inputs.keep-tag-prefix != ''");
     expect(action).toContain("OUTCOME_KEEP_TAG: ${{ steps.keep-tag.outcome }}");
+  });
+});
+
+describe("runtimeSettings (AI-575)", () => {
+  const base = {
+    version: 1,
+    env: { GCP_PROJECT_ID: "p-1", ALLOWED_EMAILS: "a@x.com,b@y.com" },
+    sensitiveEnv: ["ALLOWED_EMAILS"],
+    secrets: { RESEND_API_KEY: "resend-api-key:latest" },
+    cpu: "1",
+    memory: "1Gi",
+    cpuIdle: true,
+    timeout: "240s",
+    concurrency: 80,
+    minInstances: 0,
+    maxInstances: 2,
+    serviceAccount: "control-plane-runtime@p-1.iam.gserviceaccount.com",
+  };
+  const parse = (settings) => runtimeSettings(JSON.stringify(settings));
+
+  it("turns settings into deploy-cloudrun inputs, commas escaped", () => {
+    expect(parse(base)).toEqual({
+      envVars: "GCP_PROJECT_ID=p-1\nALLOWED_EMAILS=a@x.com\\,b@y.com",
+      secrets: "RESEND_API_KEY=resend-api-key:latest",
+      flags:
+        "--cpu=1 --memory=1Gi --timeout=240s --concurrency=80 --min-instances=0 --max-instances=2 " +
+        "--service-account=control-plane-runtime@p-1.iam.gserviceaccount.com --cpu-throttling",
+      masks: ["a@x.com,b@y.com", "a@x.com", "b@y.com"],
+    });
+  });
+
+  it("leaves env and secrets alone when absent, clears them when empty", () => {
+    expect(parse({ version: 1, memory: "512Mi" })).toMatchObject({
+      envVars: "",
+      secrets: "",
+      flags: "--memory=512Mi",
+    });
+    expect(parse({ version: 1, env: {}, secrets: {} })).toMatchObject({
+      envVars: "{}",
+      secrets: "{}",
+    });
+  });
+
+  it.each([
+    [{ ...base, version: 2 }, /version 1/],
+    [{ ...base, extra: 1 }, /unknown field "extra"/],
+    [{ ...base, env: { "BAD-NAME": "x" } }, /bad env name/],
+    [{ ...base, env: { A: "x\ny" } }, /one-line string/],
+    [{ ...base, secrets: { K: "a secret" } }, /secret K/],
+    [{ ...base, secrets: { GCP_PROJECT_ID: "s:latest" } }, /both an env value and a secret/],
+    [{ ...base, memory: "1Gi --allow-unauthenticated" }, /bad memory/],
+    [{ ...base, serviceAccount: "x@gmail.com" }, /bad serviceAccount/],
+    [{ ...base, cpuIdle: "yes" }, /cpuIdle/],
+  ])("refuses bad settings %#", (settings, error) => {
+    expect(() => parse(settings)).toThrow(error);
+  });
+
+  it("never echoes unparsable input", () => {
+    expect(() => runtimeSettings("secret-ish{")).toThrow(/11 unparsable characters/);
+    expect(() => runtimeSettings("secret-ish{")).not.toThrow(/secret-ish/);
   });
 });

@@ -160,6 +160,113 @@ export function keepTag({ image, prefix }) {
   return { source: image, target: `${name}:${prefix}${hex}` };
 }
 
+/**
+ * Runtime settings (AI-575, ADR-0215): Terraform writes the service's settings to one Secret
+ * Manager secret and ignores the template, so an apply never makes or routes a revision. Each
+ * deploy reads the secret and ships the settings with its image through the candidate's smoke
+ * test. Returns the deploy-cloudrun inputs (`env_vars`, `secrets`, overwrite strategy, `flags`)
+ * and the values to mask: job logs are public and the action prints the gcloud command.
+ */
+export const SETTINGS_VERSION = 1;
+const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const SECRET_REF = /^[a-zA-Z0-9_-]{1,255}:(latest|[0-9]+)$/;
+const SETTINGS_FIELDS = {
+  cpu: { flag: "--cpu", pattern: /^([0-9]+(\.[0-9]+)?|[0-9]+m)$/ },
+  memory: { flag: "--memory", pattern: /^[0-9]+(Mi|Gi)$/ },
+  timeout: { flag: "--timeout", pattern: /^[0-9]+s$/ },
+  concurrency: { flag: "--concurrency", pattern: /^[0-9]+$/ },
+  minInstances: { flag: "--min-instances", pattern: /^[0-9]+$/ },
+  maxInstances: { flag: "--max-instances", pattern: /^[0-9]+$/ },
+  serviceAccount: {
+    flag: "--service-account",
+    pattern: /^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z0-9-]+\.iam\.gserviceaccount\.com$/,
+  },
+};
+
+/** `KEY=VALUE` for deploy-cloudrun's list inputs, `\` and `,` escaped (newlines are refused). */
+function listEntry(key, value) {
+  return `${key}=${value.replace(/\\/g, "\\\\").replace(/,/g, "\\,")}`;
+}
+
+export function runtimeSettings(input) {
+  let settings;
+  try {
+    settings = JSON.parse(input);
+  } catch {
+    // The error omits the input: it holds values that must not reach public logs.
+    throw new Error(`runtime settings: expected JSON, got ${input.length} unparsable characters`);
+  }
+  if (settings?.version !== SETTINGS_VERSION)
+    throw new Error(
+      `runtime settings: expected version ${SETTINGS_VERSION}, got ${JSON.stringify(settings?.version)}`,
+    );
+  const known = new Set([
+    "version",
+    "env",
+    "sensitiveEnv",
+    "secrets",
+    "cpuIdle",
+    ...Object.keys(SETTINGS_FIELDS),
+  ]);
+  for (const key of Object.keys(settings))
+    if (!known.has(key)) throw new Error(`runtime settings: unknown field "${key}"`);
+
+  const env = settings.env ?? {};
+  const secrets = settings.secrets ?? {};
+  const sensitive = settings.sensitiveEnv ?? [];
+  for (const [key, value] of Object.entries(env)) {
+    if (!ENV_KEY.test(key)) throw new Error(`runtime settings: bad env name "${key}"`);
+    if (typeof value !== "string" || /[\r\n]/.test(value))
+      throw new Error(`runtime settings: env ${key} must be a one-line string`);
+  }
+  for (const [key, ref] of Object.entries(secrets)) {
+    if (!ENV_KEY.test(key)) throw new Error(`runtime settings: bad secret env name "${key}"`);
+    if (typeof ref !== "string" || !SECRET_REF.test(ref))
+      throw new Error(`runtime settings: secret ${key} must be "<secret id>:<version>"`);
+    if (key in env) throw new Error(`runtime settings: ${key} is both an env value and a secret`);
+  }
+  if (!Array.isArray(sensitive) || sensitive.some((key) => typeof key !== "string"))
+    throw new Error("runtime settings: sensitiveEnv must be a list of env names");
+
+  const flags = [];
+  for (const [field, { flag, pattern }] of Object.entries(SETTINGS_FIELDS)) {
+    if (settings[field] === undefined) continue;
+    const value = String(settings[field]);
+    if (!pattern.test(value)) throw new Error(`runtime settings: bad ${field} "${value}"`);
+    flags.push(`${flag}=${value}`);
+  }
+  if (settings.cpuIdle !== undefined) {
+    if (typeof settings.cpuIdle !== "boolean")
+      throw new Error("runtime settings: cpuIdle must be true or false");
+    flags.push(settings.cpuIdle ? "--cpu-throttling" : "--no-cpu-throttling");
+  }
+
+  // Each sensitive value, whole and per comma-separated part (gcloud prints commas escaped).
+  const masks = new Set();
+  for (const key of sensitive) {
+    const value = env[key];
+    if (value === undefined) continue;
+    for (const part of [value, ...value.split(",")])
+      if (part.trim().length >= 3) masks.add(part.trim());
+  }
+
+  // Absent: leave the service's own (""). Present: exactly these ("{}" clears all).
+  const list = (pairs) =>
+    pairs === undefined
+      ? ""
+      : Object.keys(pairs).length
+        ? Object.entries(pairs)
+            .map(([key, value]) => listEntry(key, value))
+            .join("\n")
+        : "{}";
+  return {
+    envVars: list(settings.env),
+    secrets: list(settings.secrets),
+    flags: flags.join(" "),
+    masks: [...masks],
+  };
+}
+
 export function rollbackCommand({ service, region, serving }) {
   return `gcloud run services update-traffic ${service} --region ${region} --to-revisions=${serving}`;
 }
@@ -227,6 +334,16 @@ function setOutputs(outputs) {
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, text);
 }
 
+/** Multi-line outputs, to GITHUB_OUTPUT only: they may hold values masked in logs. */
+function setPrivateOutputs(outputs) {
+  const delimiter = `EOF_${Math.random().toString(36).slice(2)}`;
+  const text = Object.entries(outputs)
+    .map(([key, value]) => `${key}<<${delimiter}\n${value}\n${delimiter}\n`)
+    .join("");
+  if (!process.env.GITHUB_OUTPUT) throw new Error("GITHUB_OUTPUT is not set");
+  appendFileSync(process.env.GITHUB_OUTPUT, text);
+}
+
 // Asynchronous on purpose: readFileSync(0) throws EAGAIN on a non-blocking pipe when gcloud's
 // output has not arrived yet (AI-64). The error omits the input: job logs are public.
 async function stdinService(command) {
@@ -271,6 +388,16 @@ async function main([command, argument]) {
           smokeChecks(declaredChecks(env)),
         ),
       );
+    case "settings": {
+      const settings = runtimeSettings(await text(process.stdin));
+      // Mask first, so no later line of this job prints them.
+      for (const value of settings.masks) process.stdout.write(`::add-mask::${value}\n`);
+      return setPrivateOutputs({
+        env_vars: settings.envVars,
+        secrets: settings.secrets,
+        flags: settings.flags,
+      });
+    }
     case "keep-tag":
       return setOutputs(keepTag({ image: env.IMAGE, prefix: env.KEEP_TAG_PREFIX }));
     case "smoke-public":
