@@ -90,7 +90,7 @@ Agent token sync (AI-565, ADR-0212) is on when `AGENT_TOKEN_SYNC_INVOKER_EMAIL` 
 
 ### Web UI (M1.3: UI: tickets + inbox; AI-26: Design source and app shell)
 
-Design rules: [`apps/web/design.md`](apps/web/design.md). One shell on every screen (AI-370): on desktop a left sidebar with the project picker (the scope, remembered), Inbox, Board, Roadmap, Work, Dashboards, What's new (in a project), the projects with their Needs-you counts, the quota, "Search and commands" (Cmd+K: tickets and commands) and a Settings menu (project settings, GitHub, Local runners, Models, theme, Sign out); on a phone a header and a bottom bar.
+Design rules: [`apps/web/design.md`](apps/web/design.md). One shell on every screen (AI-370): on desktop a left sidebar with the project picker (the scope, remembered), Inbox, Board, Roadmap, Work, Dashboards, What's new (in a project), the projects with their Needs-you counts, the quota, "Search and commands" (Cmd+K: tickets and commands) and a Settings menu (project settings, GitHub, Local runners, Models, theme, Sign out); on a phone a header and a bottom bar. The tab title names the page and scope, led by the Needs-you count ("[3] Inbox · medi", AI-553).
 
 | Route                                         | Screen                                                                                                                                                                       |
 | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -99,7 +99,7 @@ Design rules: [`apps/web/design.md`](apps/web/design.md). One shell on every scr
 | `/all/board`                                  | Asks for a project                                                                                                                                                           |
 | `/p/:projectId/dashboards`, `/all/dashboards` | Dashboards: weekly delivery and cost charts                                                                                                                                  |
 | `/p/:projectId/settings`                      | Project settings (Settings menu): section links, every option with what it does; MCP `get_project_settings` reads them                                                       |
-| `/projects`, `/projects/new`                  | Open the current project's settings; add a project (picker → Add project), which opens its setup path                                                                        |
+| `/projects`, `/projects/new`                  | Open the current project's settings; add a project (picker → Add project: pick a repo the App sees, name and key fill in), which opens its setup path                        |
 | `/p/:projectId/setup`                         | A new project's setup: every onboarding step (commands, live checks, Mark done), model routing (saves itself, AI-541), brief, plan, approve, proving refine, builds (AI-381) |
 | `/p/:projectId/brief`                         | The project brief from the default branch; edit it with the setup step's caps, saved as a PR on the project's repo (AI-484)                                                  |
 | `/settings/github`                            | Connect the GitHub App, install link, installed repos                                                                                                                        |
