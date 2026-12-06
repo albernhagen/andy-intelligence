@@ -1,6 +1,6 @@
+import { ChatOffNote } from "@/components/ChatOffNote";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { BRIEF_DRAFT_LIMITS, linkedHostsOf, type BriefDraft } from "@andy/contracts";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
@@ -105,18 +105,11 @@ export function NotesPage({
       }
     >
       {chatOff && (
-        <p className="text-sm text-muted-foreground" role="status">
-          Chat with Claude is off: {chatOff}. Turn it on in{" "}
-          <Link
-            to="/p/$projectId/settings"
-            params={{ projectId }}
-            hash="models"
-            className="underline"
-          >
-            this project&apos;s model settings
-          </Link>{" "}
-          to draft in seconds; the agent below takes 5 to 30 minutes.
-        </p>
+        <ChatOffNote
+          projectId={projectId}
+          reason={chatOff}
+          gain="to draft in seconds; the agent below takes 5 to 30 minutes"
+        />
       )}
       {onChat && (
         <div>

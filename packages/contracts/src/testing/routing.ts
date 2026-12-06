@@ -25,8 +25,8 @@ export function routingConfigStoreContract(
       clock = new Date("2026-11-21T10:00:00.000Z");
       return make(() => clock);
     };
-    const { scope, projectId, providers, tiers, steps } = DEFAULT_ROUTING;
-    const defaults: RoutingConfigInput = { scope, projectId, providers, tiers, steps };
+    const { scope, projectId, providers, tiers, steps, modes } = DEFAULT_ROUTING;
+    const defaults: RoutingConfigInput = { scope, projectId, providers, tiers, steps, modes };
     const global = (): RoutingConfigInput => structuredClone(defaults);
     const project = (projectId = "ai"): RoutingConfigInput => ({
       ...global(),
