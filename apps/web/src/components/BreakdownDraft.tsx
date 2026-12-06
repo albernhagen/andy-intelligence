@@ -163,7 +163,10 @@ function QuestionsOverview({ asked }: { asked: Asked[] }) {
 function jumpTo(questionId: string) {
   const el = document.getElementById(questionAnchor(questionId));
   if (!el) return;
-  el.scrollIntoView({ block: "start", behavior: "smooth" });
+  // Smooth only when motion is welcome (AI-594): the app honours reduced motion everywhere.
+  const still =
+    "matchMedia" in window && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  el.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
   el.focus({ preventScroll: true });
   history.replaceState(null, "", `#${questionAnchor(questionId)}`);
 }
