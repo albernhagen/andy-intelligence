@@ -179,6 +179,10 @@ export type ConfigProposalDiff = z.infer<typeof ConfigProposalDiff>;
 export const ConfigProposalSource = z.enum(["review_findings", "agent_tasks"]);
 export type ConfigProposalSource = z.infer<typeof ConfigProposalSource>;
 
+/** A proposal's scope (AI-567, ADR-0214): its own repo, or the platform. */
+export const ConfigChangeScope = z.enum(["project", "platform"]);
+export type ConfigChangeScope = z.infer<typeof ConfigChangeScope>;
+
 /**
  * Additive ConfigChange fields (ADR-0097); every one defaults, so stored documents without them
  * still read. `dedupeKey`: at most one pending change per key. `decidedBy`/`decidedAt`: who
@@ -197,7 +201,34 @@ export const configChangeProposalFields = {
     .object({ number: z.number().int().positive(), url: z.url() })
     .nullable()
     .default(null),
+  /**
+   * Where a proposal belongs (AI-567, ADR-0214): `project` changes its own repo's file;
+   * `platform` becomes a platform-feedback ticket in the platform project instead.
+   */
+  scope: ConfigChangeScope.default("project"),
+  /** Why the system chose `scope`, one plain line (system text); null when none was given. */
+  scopeReason: z.string().max(300).nullable().default(null),
+  /**
+   * The scope can't be switched: the change is the platform project's own (it is the platform)
+   * or targets a baseline-managed file (a project edit is overwritten by the next update).
+   */
+  scopeLocked: z.boolean().default(false),
+  /** The platform-feedback ticket a `routed` change was filed as (AI-567). */
+  platformTicket: z
+    .object({ id: Id, key: z.string().min(1).max(40) })
+    .nullable()
+    .default(null),
 };
+
+/** Andy's switch of a proposal's scope from its Inbox card (AI-567). */
+export const ConfigScopeRequest = z.strictObject({ scope: ConfigChangeScope });
+export type ConfigScopeRequest = z.infer<typeof ConfigScopeRequest>;
+
+/**
+ * Caps on platform feedback (AI-567, ADR-0191): automatic platform-feedback tickets per managed
+ * project per UTC day (Andy's own switch is not capped), and routed changes one read lists.
+ */
+export const PLATFORM_FEEDBACK_LIMITS = { dailyPerProject: 3, listRouted: 50 } as const;
 
 /** At most this many pending changes one decision (Accept all, Reject all) covers (AI-540). */
 export const CONFIG_DECISION_MAX_IDS = 10;
@@ -225,5 +256,7 @@ export const ConfigProposalSweep = z.object({
   created: z.array(z.string()),
   alreadyPending: z.array(z.string()),
   heldByCap: z.number().int().nonnegative(),
+  /** New proposals filed as platform-feedback tickets (AI-567); ids of the changes. */
+  routed: z.array(z.string()).default([]),
 });
 export type ConfigProposalSweep = z.infer<typeof ConfigProposalSweep>;

@@ -42,6 +42,21 @@ export default [
     ],
   }),
   {
+    // AI-594: screenshots never gate (AI-464, ADR-0176), so specs take them through
+    // e2e/screen-expect.ts, which lets a screen that won't hold still pass with a warning.
+    files: ["apps/web/e2e/**/*.ts"],
+    ignores: ["apps/web/e2e/screen-expect.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "MemberExpression[property.name='toHaveScreenshot']",
+          message: "Use toShowScreen from ./screen-expect: a screenshot must never fail a check.",
+        },
+      ],
+    },
+  },
+  {
     // Motion started from script ignores reduced motion; screens were captured mid-scroll
     // (AI-594). Go through apps/web/src/lib/motion.ts, which honours it (AI-598).
     files: ["apps/web/src/**/*.{ts,tsx}"],

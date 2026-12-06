@@ -37,6 +37,7 @@ export const OWNER_ACTIONS = {
   update_baseline: "open a baseline update PR",
   start_bump: "start a security bump ticket by hand",
   start_catch_up: "open a platform catch-up ticket by hand",
+  change_baseline_config: "turn a baseline item off, keep it local, or skip a catch-up",
 } as const;
 
 export type OwnerAction = keyof typeof OWNER_ACTIONS;

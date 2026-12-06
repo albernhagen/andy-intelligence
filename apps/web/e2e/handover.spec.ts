@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { test, type Page } from "@playwright/test";
+import { expect } from "./screen-expect";
 import { expectPageFits } from "./phone";
 import { expectShellLoaded } from "./shell";
 
@@ -20,7 +21,7 @@ async function handover(page: Page) {
 
 test("handover: open PRs and next up on What's new", async ({ page }) => {
   const aside = await handover(page);
-  await expect(aside).toHaveScreenshot("handover.png");
+  await expect(aside).toShowScreen("handover.png");
 });
 
 test.describe("phone", () => {
@@ -36,6 +37,6 @@ test.describe("phone", () => {
       .evaluate((el) => {
         (el as HTMLElement).style.display = "none";
       });
-    await expect(aside).toHaveScreenshot("phone-handover.png");
+    await expect(aside).toShowScreen("phone-handover.png");
   });
 });
