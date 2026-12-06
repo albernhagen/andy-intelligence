@@ -28,21 +28,15 @@
         "required_status_checks": [
           { "context": "check", "integration_id": 15368 },
           { "context": "firestore-suite", "integration_id": 15368 },
-          { "context": "actionlint", "integration_id": 15368 },
-          { "context": "terraform", "integration_id": 15368 },
-          { "context": "trufflehog", "integration_id": 15368 },
           { "context": "security-review", "integration_id": 15368 },
           { "context": "adversarial-review", "integration_id": 15368 },
-          { "context": "dependency-review", "integration_id": 15368 },
-          { "context": "terraform-misconfig", "integration_id": 15368 },
-          { "context": "codeql (javascript-typescript)", "integration_id": 15368 },
-          { "context": "codeql (actions)", "integration_id": 15368 },
+          { "context": "codeql", "integration_id": 15368 },
+          { "context": "scans", "integration_id": 15368 },
           { "context": "release-note", "integration_id": 15368 },
           { "context": "ui-screenshots", "integration_id": 15368 },
           { "context": "e2e", "integration_id": 15368 },
           { "context": "sandbox-self-test", "integration_id": 15368 },
-          { "context": "agent-evals", "integration_id": 15368 },
-          { "context": "agent-evals-plumbing", "integration_id": 15368 }
+          { "context": "agent-evals", "integration_id": 15368 }
         ]
       }
     },

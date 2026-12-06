@@ -1,7 +1,8 @@
 name: Security scans
 
-# Deterministic per-PR scans (ADR-0025, ADR-0030). TruffleHog lives in secret-scan.yml and
-# actionlint in ci.yml. Project baseline caller (ADR-0038): job names are required checks.
+# Deterministic per-PR scans (ADR-0025, ADR-0030). Two jobs, two required checks (AI-555): `codeql`
+# (every language in one job) and `scans` (secrets, dependencies, Terraform and the image). actionlint
+# runs in ci.yml's `check`. Project baseline caller (ADR-0038): job names are required checks.
 
 on:
   pull_request:
@@ -14,51 +15,26 @@ on:
 permissions: {}
 
 jobs:
+  # Both languages in one job; each still uploads as its own analysis, `/language:<language>`, the
+  # categories the per-language jobs used, so code scanning keeps tracking the same alerts.
   codeql:
-    name: codeql (${{ matrix.language }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
       security-events: write # upload results to code scanning
-    strategy:
-      fail-fast: false
-      matrix:
-        language: [javascript-typescript, actions]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./platform/actions/codeql
         with:
-          language: ${{ matrix.language }}
+          languages: javascript-typescript,actions
 
-  dependency-review:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./platform/actions/dependency-review
-
-  terraform-misconfig:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./platform/actions/terraform-misconfig
-
-  # Builds the root Dockerfile (never pushed) and fails on fixable high/critical findings (AI-495).
-  # The weekly schedule catches new advisories against main's image. No credentials in this job.
-  image-scan:
+  # One job for the deterministic scans (they were the trufflehog, dependency-review,
+  # terraform-misconfig and image-scan jobs). Every scan runs even after one fails, so one red
+  # check names every finding. No credentials in this job: the image build reads the PR's code.
+  scans:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -66,9 +42,26 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # TruffleHog scans the commits in the PR/push range.
+          fetch-depth: 0
           persist-credentials: false
-      # Enforced here; a managed repo turns it on with the IMAGE_SCAN_ENFORCE variable once its
-      # seeded Dockerfile passes (until then findings are warnings, so its merges aren't blocked).
-      - uses: ./platform/actions/image-scan
+      # Verified or unverifiable secrets (ADR-0015).
+      - name: Secrets (TruffleHog)
+        if: github.event_name != 'schedule'
+        uses: ./platform/actions/secret-scan
+      # A new dependency with a high/critical advisory; pull requests only.
+      - name: Dependency review
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        uses: ./platform/actions/dependency-review
+      - name: Terraform misconfig (Trivy)
+        if: ${{ !cancelled() }}
+        uses: ./platform/actions/terraform-misconfig
+      # Builds the root Dockerfile (never pushed) and fails on fixable high/critical findings
+      # (AI-495). The weekly schedule catches new advisories against main's image. Enforced here; a
+      # managed repo turns it on with the IMAGE_SCAN_ENFORCE variable once its seeded Dockerfile
+      # passes (until then findings are warnings, so its merges aren't blocked).
+      - name: Container image (Trivy)
+        if: ${{ !cancelled() }}
+        uses: ./platform/actions/image-scan
         with:
           enforce: ${{ github.repository == 'albernhagen/andy-intelligence' || vars.IMAGE_SCAN_ENFORCE == 'true' }}
