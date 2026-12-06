@@ -58,10 +58,10 @@ const optionNames = (group: HTMLElement) =>
 afterEach(() => window.localStorage.clear());
 
 describe("project settings page", () => {
-  it("GivenAProjectBoard_WhenAndyPicksProjectSettingsInTheSettingsMenu_ThenThatProjectsSettingsOpen", async () => {
+  it("GivenAProjectBoard_WhenAndyPicksAutomationInTheSidebarsSettings_ThenThatProjectsSettingsOpen", async () => {
     const h = await withProjects("/p/ops");
-    await h.user.click(await screen.findByRole("button", { name: "Settings" }));
-    await h.user.click(await screen.findByRole("menuitem", { name: "Project settings" }));
+    const sidebar = await screen.findByRole("navigation", { name: "Settings" });
+    await h.user.click(within(sidebar).getByRole("link", { name: "Automation" }));
 
     await waitFor(() => expect(pathname(h)).toBe("/p/ops/settings"));
     expect(await screen.findByText("OPS: Ops settings")).toBeTruthy();
@@ -70,12 +70,14 @@ describe("project settings page", () => {
     expect(current.getAttribute("aria-current")).toBe("page");
   });
 
-  it("GivenAllProjects_WhenTheSettingsMenuOpens_ThenThereIsNoProjectSettingsItem", async () => {
-    const h = await withProjects("/all/inbox");
-    await h.user.click(await screen.findByRole("button", { name: "Settings" }));
-    const menu = await screen.findByRole("menu");
-    expect(within(menu).queryByRole("menuitem", { name: "Project settings" })).toBeNull();
-    expect(within(menu).getByRole("menuitem", { name: "Models" })).toBeTruthy();
+  it("GivenAllProjects_WhenTheSidebarRenders_ThenSettingsHasOnlyTheGlobalPages", async () => {
+    await withProjects("/all/inbox");
+    const sidebar = await screen.findByRole("navigation", { name: "Settings" });
+    expect(
+      within(sidebar)
+        .getAllByRole("link")
+        .map((l) => l.textContent),
+    ).toEqual(["GitHub", "Local runners", "Models"]);
   });
 
   it("GivenAProject_WhenItsSettingsOpen_ThenNineSectionLinksInOrderAndOneSectionShows", async () => {
@@ -87,13 +89,13 @@ describe("project settings page", () => {
       .map((l) => l.textContent?.replace(/\d+ left$/, "").trim());
     expect(names).toEqual([
       "Setup",
-      "Baseline",
-      "Logo",
       "Automation",
+      "Models",
       "Limits",
       "Defaults",
-      "Models",
       "Notifications",
+      "Baseline",
+      "Logo",
       "Changes",
     ]);
     const body = await settings();
