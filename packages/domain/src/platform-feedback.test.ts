@@ -306,4 +306,26 @@ describe("ConfigProposals platform feedback", () => {
     expect(result.changes).toHaveLength(1);
     expect(result.failed).toEqual([ids[0]]);
   });
+
+  it("GivenAttachKeepsFailing_WhenSent_ThenOneTicketWithACommentAndTheChangeStaysRouted", async () => {
+    const { service, tracker, findings, changes, ai, medi, repeated, aiTickets } = await setup();
+    findings.add(...repeated(medi.id));
+    await service.sweep(medi.id);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(changes, "attachTicket").mockRejectedValue(new Error("store down"));
+
+    const sent = await service.setScope("cc-1", "platform", "user:uid-1");
+
+    const [ticket] = await aiTickets();
+    expect(sent.platformTicket?.key).toBe(ticket?.key);
+    expect(changes.attachTicket).toHaveBeenCalledTimes(3);
+    expect(await changes.get("cc-1")).toMatchObject({ status: "routed", platformTicket: null });
+    const events = await tracker.listEvents(ai.id, ticket!.id);
+    expect(events.some((e) => e.kind === "comment" && e.body?.includes("cc-1"))).toBe(true);
+    // Reopening it still works, and files nothing new.
+    expect(await service.setScope("cc-1", "project", "user:uid-1")).toMatchObject({
+      status: "pending",
+    });
+    expect(await aiTickets()).toHaveLength(1);
+  });
 });

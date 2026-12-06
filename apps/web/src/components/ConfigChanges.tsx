@@ -167,8 +167,10 @@ function SentRow({ change, showProject }: { change: ConfigChange; showProject: b
     <li className="flex flex-wrap items-center gap-2 text-sm">
       {showProject && <ProjectBadge projectId={change.projectId} />}
       <span>{lessonTitle(change)}</span>
-      {change.platformTicket && (
+      {change.platformTicket ? (
         <TicketKey ticketKey={change.platformTicket.key} projectId={PLATFORM_PROJECT_ID} />
+      ) : (
+        <span className="text-xs text-muted-foreground">ticket not linked</span>
       )}
       {!change.scopeLocked && (
         <button

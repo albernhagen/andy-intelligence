@@ -36,6 +36,9 @@ export interface PlatformFeedbackOptions {
   dailyCap?: number;
 }
 
+/** Tries to link a filed ticket to its change before giving up (AI-567). */
+export const ATTACH_TRIES = 3;
+
 function log(message: string, fields: Record<string, unknown>) {
   console.log(
     JSON.stringify({ severity: "INFO", message, component: "platform-feedback", ...fields }),
@@ -181,7 +184,7 @@ export class PlatformFeedback {
         );
       throw err;
     }
-    const routed = await this.changes.attachTicket(change.id, { id: ticket.id, key: ticket.key });
+    const routed = await this.attach(change, { id: ticket.id, key: ticket.key }, actor);
     log("platform feedback filed", {
       id: change.id,
       projectId: project.id,
@@ -189,6 +192,46 @@ export class PlatformFeedback {
       actor,
     });
     return routed;
+  }
+
+  /**
+   * Links the filed ticket to its claimed change, trying `ATTACH_TRIES` times. If every try fails
+   * the ticket exists and the change stays routed (so nothing files it twice): the ticket gets a
+   * comment naming the change, the error is logged, and the change comes back with the ticket set
+   * in memory only. Andy can reopen it from "Sent to the platform" (Keep in <KEY>).
+   */
+  private async attach(
+    change: ConfigChange,
+    ticket: NonNullable<ConfigChange["platformTicket"]>,
+    actor: EventActor,
+  ): Promise<ConfigChange> {
+    let last: unknown;
+    for (let i = 0; i < ATTACH_TRIES; i++) {
+      try {
+        return await this.changes.attachTicket(change.id, ticket);
+      } catch (err) {
+        last = err;
+      }
+    }
+    console.error(
+      JSON.stringify({
+        severity: "ERROR",
+        message: "platform feedback ticket filed but not linked to its change",
+        component: "platform-feedback",
+        id: change.id,
+        ticket: ticket.key,
+        error: String(last),
+      }),
+    );
+    await this.platform.comments
+      .addComment(
+        this.platform.projectId,
+        ticket.id,
+        `Filed for config change ${change.id}, but linking it back failed; the Inbox lists the change under Sent to the platform without this ticket.`,
+        actor,
+      )
+      .catch(() => undefined);
+    return { ...change, status: "routed", scope: "platform", platformTicket: ticket };
   }
 
   /** A comment on a reopened change's ticket that Andy kept it in its project. Never throws. */
