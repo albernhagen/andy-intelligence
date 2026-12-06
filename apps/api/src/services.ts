@@ -35,6 +35,7 @@ import {
   ProjectTaskResults,
   TicketService,
   WaitingMergesReader,
+  PrWaitReader,
   MergeEvidenceReader,
   DependencyAlertsReader,
   DependencyBumps,
@@ -115,6 +116,7 @@ import { SetupChecklistReader } from "./setup";
 import { BaselineDriftService } from "./github/baseline-drift";
 import { NextActionsReader } from "./next-actions";
 import { OnboardingReader } from "./onboarding";
+import { RepoChoicesReader } from "./github/repo-choices";
 import { SpendSettingsService } from "./spend";
 import { ProjectLogoService } from "./project-logos";
 import { readDigestItems, type DigestSources } from "./notify-digest";
@@ -523,6 +525,14 @@ export function createServices(raw: AppDeps): Services {
   const mergeQueue = connection
     ? new MergeQueue(mergeQueues, new ConnectedCodeHost(connection), now)
     : null;
+  // AI-220: MCP `merge_pr`, through the connected host with the gate's findings source.
+  const merges = new PullRequestMerger(
+    deps.tracker,
+    connection ? new ConnectedCodeHost(connection) : null,
+    deps.reviewFindings ?? null,
+    now,
+    mergeQueue,
+  );
   // AI-382: repos held while their default branch is red, for the digest and MCP `status`.
   const mergeHolds = new MergeHoldReader(mergeQueues);
   const dispatchOnce = async (projectId: string, wakeWaiters: boolean) => {
@@ -950,6 +960,8 @@ export function createServices(raw: AppDeps): Services {
       connection ? new ConnectedCodeHost(connection) : null,
     ),
     onboarding,
+    // AI-562: the Add project picker, shared by GET /api/github/repos and list_installed_repos.
+    repoChoices: new RepoChoicesReader(deps.tracker, connection),
     // AI-496: baseline version and drift per repo, and the App's update PR.
     baselineDrift: new BaselineDriftService(
       deps.tracker,
@@ -1007,13 +1019,14 @@ export function createServices(raw: AppDeps): Services {
     dependencyAlertsReadOnly: alertsReader,
     dependencyBumps,
     digestSummaries,
-    // AI-220: MCP `merge_pr`, through the connected host with the gate's findings source.
-    merges: new PullRequestMerger(
+    merges,
+    // AI-549: what each in-review PR waits on; session PRs judged by `merge_pr`'s verdict.
+    prWaits: new PrWaitReader(
       deps.tracker,
-      connection ? new ConnectedCodeHost(connection) : null,
-      deps.reviewFindings ?? null,
+      deps.runs,
+      connection ? (p, repo, n) => merges.judge(p, repo, n) : null,
+      tickets,
       now,
-      mergeQueue,
     ),
     milestones: deps.milestones ?? null,
     // AI-384: MCP `reserve_adr_number`, on the same counter and ADR-folder read as build runs.

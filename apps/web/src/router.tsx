@@ -62,6 +62,12 @@ function workSearch(search: Record<string, unknown>): { view?: WorkView } {
   return view ? { view } : {};
 }
 
+/** The inbox row to open (AI-549): a board card's link to its merge card names it. */
+function inboxSearch(search: Record<string, unknown>): { item?: string } {
+  const item = search.item;
+  return typeof item === "string" && item.length > 0 && item.length <= 500 ? { item } : {};
+}
+
 /** URLs carry the picker's scope (lib/scope.ts): `/p/<project>/…` or `/all/…`. */
 const routeTree = rootRoute.addChildren([
   createRoute({
@@ -79,7 +85,12 @@ const routeTree = rootRoute.addChildren([
       throw redirect({ to: "/all/inbox", replace: true });
     },
   }),
-  createRoute({ getParentRoute: () => rootRoute, path: "/all/inbox", component: InboxPage }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/all/inbox",
+    component: InboxPage,
+    validateSearch: inboxSearch,
+  }),
   createRoute({ getParentRoute: () => rootRoute, path: "/all/board", component: PickProjectPage }),
   // Work across projects (AI-198): both scopes; the view chip is in `?view=` (default Needs you).
   createRoute({
@@ -111,6 +122,7 @@ const routeTree = rootRoute.addChildren([
     getParentRoute: () => rootRoute,
     path: "/p/$projectId/inbox",
     component: InboxPage,
+    validateSearch: inboxSearch,
   }),
   createRoute({
     getParentRoute: () => rootRoute,

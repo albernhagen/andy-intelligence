@@ -202,6 +202,7 @@ describe("MCP OAuth flow (MCP SDK client)", () => {
       "ideate_chat_record",
       "ideate_chat_reset",
       "list_in_flight",
+      "list_installed_repos",
       "list_needs_me",
       "list_projects",
       "list_ready",

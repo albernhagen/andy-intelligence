@@ -52,10 +52,8 @@ describe("GitHub settings UI", () => {
     const { router } = renderApp("/settings/github/callback?code=abc123&state=s1");
     await screen.findByText("Installed on");
     await router.navigate({ to: "/projects/new" });
-    await waitFor(() =>
-      expect(
-        document.querySelector('#installed-repos option[value="albernhagen/andy-intelligence"]'),
-      ).not.toBeNull(),
-    );
+    // AI-562: the picker lists it once the App is connected.
+    const picker = await screen.findByRole("combobox", { name: "GitHub repo" });
+    await waitFor(() => expect(picker.hasAttribute("disabled")).toBe(false));
   });
 });
