@@ -608,7 +608,9 @@ describe("onboarding", () => {
 
     expect(o.repo).toBeNull();
     expect(step(o, "repo_app").commands).toEqual([]);
-    expect(step(o, "repo_app").link?.url).toBe("https://github.com/apps/andy-ai/installations/new");
+    // AI-566: the fix is adding a repo in project settings, not installing the App.
+    expect(step(o, "repo_app").link).toBeNull();
+    expect(step(o, "repo_app").instruction).toMatch(/^The project has no repo: add one/);
     expect(step(o, "reviewer_token").link).toBeNull();
   });
 

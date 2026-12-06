@@ -426,11 +426,17 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
       key: "repo_app",
       // AI-566: Add project picks a repo the App already sees; nothing to run.
       instruction:
-        f.repo.kind === "not_installed"
-          ? "The GitHub App can't see the project's repo: install it on the repo, then this step reads done."
-          : "The project's repo, with the GitHub App installed on it. Add project picks it; nothing to run.",
+        f.repo.kind === "no_repo"
+          ? "The project has no repo: add one in project settings, then install the GitHub App on it if Add project's picker didn't list it."
+          : f.repo.kind === "not_installed"
+            ? "The GitHub App can't see the project's repo: install it on the repo, then this step reads done."
+            : "The project's repo, with the GitHub App installed on it. Add project picks it; nothing to run.",
       commands: [],
-      link: f.repo.kind === "read" ? null : link("Install the GitHub App", f.appInstallUrl),
+      // No repo: the fix is in project settings (in the app), so no outside link.
+      link:
+        f.repo.kind === "read" || f.repo.kind === "no_repo"
+          ? null
+          : link("Install the GitHub App", f.appInstallUrl),
       how: "live",
       checks: repoChecks,
     },
