@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { test, type Page } from "@playwright/test";
+import { expect } from "./screen-expect";
 import { cancelDrag, holdMidDrag } from "./drag";
 import { expectPageFits, expectTouchTargets } from "./phone";
 
@@ -35,7 +36,7 @@ test("GivenAPhone_WhenTheBoardOpens_ThenTheFirstStageThatNeedsYouShowsFullWidth"
   await expectTouchTargets(stages(page));
   await expectTouchTargets(page.locator("main section > div").first());
   await expectPageFits(page);
-  await expect(page).toHaveScreenshot("phone-board.png");
+  await expect(page).toShowScreen("phone-board.png");
 });
 
 test("GivenThePhoneBoard_WhenAStageTabIsTapped_ThenThatStageShows", async ({ page }) => {
@@ -47,7 +48,7 @@ test("GivenThePhoneBoard_WhenAStageTabIsTapped_ThenThatStageShows", async ({ pag
   }
   await expect(page.locator("section[data-stage]")).toHaveAttribute("data-stage", "in_progress");
   await expect(page.getByText("Building · 12 min").first()).toBeVisible();
-  await expect(page).toHaveScreenshot("phone-board-in-progress.png");
+  await expect(page).toShowScreen("phone-board-in-progress.png");
 });
 
 test("GivenThePhoneBoard_WhenAViewIsPicked_ThenTheUrlKeepsItAndOptionsHoldTheRestWithACount", async ({
@@ -75,7 +76,7 @@ test("GivenThePhoneBoard_WhenACardIsDragged_ThenItsCopyShowsUnderThePointer", as
   await holdMidDrag(page, page.locator('[data-ticket="AI-3"]'), 20, 90);
   await expect(page.locator("[data-drag-overlay]")).toBeVisible();
   await expectPageFits(page);
-  await expect(page).toHaveScreenshot("phone-board-drag.png");
+  await expect(page).toShowScreen("phone-board-drag.png");
   await cancelDrag(page);
 });
 
@@ -91,7 +92,7 @@ test("GivenThePhoneBoard_WhenBacklogShowsIdeas_ThenTheyAreGroupedAndFit", async 
   );
   await expectTouchTargets(page.locator("section[data-stage]"));
   await expectPageFits(page);
-  await expect(page).toHaveScreenshot("phone-board-ideas.png");
+  await expect(page).toShowScreen("phone-board-ideas.png");
 });
 
 /** AI-400: on a phone the filter box sits under Options and narrows the lane as you type. */
@@ -106,5 +107,5 @@ test("GivenThePhoneBoard_WhenTheFilterBoxHasText_ThenOnlyMatchesShow", async ({ 
   await expect(page.getByText("Rotate backup keys")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Options, 1 on" })).toBeVisible();
   await expectPageFits(page);
-  await expect(page).toHaveScreenshot("phone-board-filter.png");
+  await expect(page).toShowScreen("phone-board-filter.png");
 });

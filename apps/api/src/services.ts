@@ -35,6 +35,7 @@ import {
   DomainError,
   EpicBreakdownService,
   MilestoneReviewService,
+  SystemReviewService,
   ProjectTaskResults,
   TicketService,
   WaitingMergesReader,
@@ -157,6 +158,8 @@ export interface Services extends Required<ToolServices> {
   verifying: VerifyingChecks;
   /** AI-188: starts verify tasks on deploys and retries waiting ones; null without deployments. */
   verification: VerificationService | null;
+  /** The system review record (AI-583, ADR-0218); null without its store or milestones. */
+  systemReviews: SystemReviewService | null;
 }
 
 /** A module's routes: registered from its own file and listed once in `public-routes.ts` or `api-routes.ts`. */
@@ -200,6 +203,7 @@ export const METERED_READS = {
   releaseNotes: ["get", "listForProject"],
   milestones: ["list", "get"],
   milestoneReviews: ["get", "listOpen"],
+  systemReviews: ["get", "list"],
   quota: ["latest", "clearsSince"],
   nightLaunches: ["get", "listForProject", "findActive"],
   deployments: ["get", "list", "latestGood"],
@@ -817,6 +821,11 @@ export function createServices(raw: AppDeps): Services {
       : null;
   // AI-483: milestone-end reviews; their tasks start through `runs` (automatically, via the epic
   // stage hook above, or by Andy).
+  // AI-583: the system review record, which mirrors milestone reviews and merged security reviews.
+  const systemReviews: SystemReviewService | null =
+    deps.systemReviews && deps.milestoneReviews && deps.milestones
+      ? new SystemReviewService(deps.systemReviews, deps.milestoneReviews, deps.milestones, now)
+      : null;
   const reviews: MilestoneReviewService | null =
     deps.milestoneReviews && deps.milestones
       ? new MilestoneReviewService(
@@ -826,6 +835,10 @@ export function createServices(raw: AppDeps): Services {
           service,
           deps.runs,
           now,
+          systemReviews
+            ? (projectId, milestoneId) =>
+                systemReviews.recordMilestoneReview(projectId, milestoneId)
+            : undefined,
         )
       : null;
   const configProposals = deps.configChanges
@@ -992,6 +1005,7 @@ export function createServices(raw: AppDeps): Services {
     breakdowns,
     autoPlan,
     milestoneReviews: reviews,
+    systemReviews,
     configProposals,
     configRevert,
     routing,

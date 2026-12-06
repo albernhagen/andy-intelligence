@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { test, type Page } from "@playwright/test";
+import { expect } from "./screen-expect";
 import { expectPageFits } from "./phone";
 
 /**
@@ -33,7 +34,7 @@ test("phone inbox: busy project", async ({ page }) => {
   // A capture taller than the screen is stitched, and the fixed bottom bar would land mid-page.
   await page.addStyleTag({ content: "nav[aria-label=Main] { display: none !important; }" });
   await expectPageFits(page);
-  await expect(page.locator("main section").first()).toHaveScreenshot("phone-inbox-busy.png");
+  await expect(page.locator("main section").first()).toShowScreen("phone-inbox-busy.png");
 });
 
 test("phone inbox: answer a question with one tap and with typed text", async ({ page }) => {
