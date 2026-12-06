@@ -121,6 +121,15 @@ export function ranges(lines) {
   return out.join(", ");
 }
 
+/**
+ * The changed-line coverage as a notice annotation (AI-548): the merge card reads it from the
+ * check run, so it starts with the percent. Null when no measured code lines changed.
+ */
+export function coverageNotice(changed) {
+  if (!changed || changed.percent === null) return null;
+  return `::notice title=Changed-line coverage::${fmt(changed.percent)} (${changed.covered} of ${changed.total} changed code lines run in tests)`;
+}
+
 /** The job-summary markdown, plus the warning annotation (or null). */
 export function render(rows, changed) {
   const out = ["## Test coverage", ""];
@@ -187,5 +196,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { markdown, warning } = render(rows, changed);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown);
   else process.stdout.write(markdown);
+  const notice = coverageNotice(changed);
+  if (notice) process.stdout.write(`${notice}\n`);
   if (warning) process.stdout.write(`::warning::${warning}\n`);
 }

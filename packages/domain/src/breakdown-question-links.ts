@@ -9,7 +9,14 @@ import type { EpicBreakdownProposal } from "@andy/contracts";
  * Drafts number tickets from 0 (as `blockedBy` does) or from 1 (as the page shows them), so each
  * number is checked against the titles: the text after it picks the ticket whose title it starts
  * like. A number with no title next to it follows the convention the rest of the draft showed,
- * else the page's (from 1). Pure: the web and the MCP read the same links.
+ * else the page's (from 1). Words after a number that start like neither of its titles (a wrong
+ * number, or prose: "ticket 5 minutes") pick the ticket whose title they do start like, else no
+ * ticket, so a doubtful link falls to "Whole epic" rather than the wrong ticket (AI-568).
+ * Pure: the web and the MCP read the same links.
+ *
+ * Interim by design: these links are inferred from wording, and both surfaces say so. A structured
+ * `tickets` field on the agent's question schema would replace this, but that schema and the
+ * procedure are kept paths (Andy merges), so it waits for its own ticket.
  */
 
 type Proposal = Pick<EpicBreakdownProposal, "tickets" | "questions">;
@@ -79,6 +86,24 @@ export function ticketMentions(text: string): Mention[] {
   return out;
 }
 
+/** The fewest leading title words a title-less match must share: two, or the whole short title. */
+const enough = (title: string) => Math.min(2, words(title).length);
+
+/** The one ticket whose title `after` starts like (enough words, best overlap, no tie), or null. */
+function byTitle(after: string, titles: string[]): number | null {
+  let best: number | null = null;
+  let bestOverlap = 0;
+  let tie = false;
+  for (const [i, title] of titles.entries()) {
+    const o = overlap(after, title);
+    if (o < enough(title) || o < bestOverlap) continue;
+    tie = o === bestOverlap;
+    best = i;
+    bestOverlap = o;
+  }
+  return tie ? null : best;
+}
+
 /** For each question, in order: the 0-based indexes of the drafted tickets it names, sorted. */
 export function breakdownQuestionTickets(proposal: Proposal): number[][] {
   const titles = proposal.tickets.map((t) => t.title);
@@ -107,8 +132,9 @@ export function breakdownQuestionTickets(proposal: Proposal): number[][] {
       const asZero = m.n < count ? overlap(m.after, titles[m.n] ?? "") : -1;
       const asOne = m.n >= 1 && m.n <= count ? overlap(m.after, titles[m.n - 1] ?? "") : -1;
       let index: number | null;
-      if (asZero < 0 && asOne < 0) index = null;
-      else if (m.listed && asZero <= 0 && asOne <= 0 && words(m.after).length > 0) index = null;
+      const hasWords = words(m.after).length > 0;
+      if (hasWords && asZero <= 0 && asOne <= 0) index = byTitle(m.after, titles);
+      else if (asZero < 0 && asOne < 0) index = null;
       else if (asZero > asOne) index = m.n;
       else if (asOne > asZero) index = m.n - 1;
       else index = zeroBased ? m.n : m.n - 1;

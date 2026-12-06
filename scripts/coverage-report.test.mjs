@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  coverageNotice,
   changedLineCoverage,
   changedLines,
   groupOf,
@@ -168,6 +169,17 @@ describe("CLI", () => {
     });
     expect(readFileSync(summary, "utf8")).toContain("| src | 50.0%");
     expect(out).toContain("::warning::Changed-line coverage is 0.0%");
+    expect(out).toContain(
+      "::notice title=Changed-line coverage::0.0% (0 of 2 changed code lines run in tests)",
+    );
+  });
+
+  it("GivenNoMeasuredChange_WhenNoticed_ThenNone", () => {
+    expect(coverageNotice(null)).toBeNull();
+    expect(coverageNotice({ percent: null, covered: 0, total: 0, files: [] })).toBeNull();
+    expect(coverageNotice({ percent: 87.5, covered: 7, total: 8, files: [] })).toBe(
+      "::notice title=Changed-line coverage::87.5% (7 of 8 changed code lines run in tests)",
+    );
   });
 
   it("GivenNoSummaryFile_WhenRun_ThenFails", () => {

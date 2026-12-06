@@ -105,6 +105,10 @@ export class ConnectedCodeHost implements CodeHost {
     );
   }
 
+  async checkAnnotations(fullName: string, checkId: number) {
+    return (await this.connection.codeHost())?.checkAnnotations(fullName, checkId) ?? null;
+  }
+
   async checkLog(fullName: string, checkId: number, maxChars: number) {
     return (await this.connection.codeHost())?.checkLog(fullName, checkId, maxChars) ?? null;
   }
