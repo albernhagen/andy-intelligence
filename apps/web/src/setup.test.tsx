@@ -607,11 +607,12 @@ describe("setup path", () => {
     await h.queryClient.invalidateQueries();
     const card = await screen.findByRole("region", { name: "Apply the repo settings" });
     expect(within(card).getAllByText("Can't tell").length).toBeGreaterThan(0);
+    // AI-564: no command; the step links where the App's Administration permission is granted.
     expect(
-      within(card).getByText(
-        `npx -y github:albernhagen/andy-intelligence#v1.3.0 apply ${REPO} --dry-run`,
-      ),
-    ).toBeTruthy();
+      within(card)
+        .getByRole("link", { name: /Grant the App Administration/ })
+        .getAttribute("href"),
+    ).toContain("github-app.md#8-");
 
     await h.user.click(within(card).getByRole("button", { name: /^Mark done/ }));
 

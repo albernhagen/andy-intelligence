@@ -938,6 +938,22 @@ export function createServices(raw: AppDeps): Services {
           now,
         )
       : null;
+  // AI-218: PRs the merge mode leaves for Andy; release notes read from the connected host.
+  const waitingMerges = new WaitingMergesReader(
+    deps.tracker,
+    deps.runs,
+    connection ? new ConnectedCodeHost(connection) : null,
+    tickets,
+    now,
+    // AI-388: each listed PR's place in its repo's merge queue.
+    mergeQueue,
+    // AI-548: the merge card's checks, reviews, diff size and coverage.
+    connection
+      ? new MergeEvidenceReader(new ConnectedCodeHost(connection), deps.reviewFindings ?? null)
+      : null,
+  );
+  // AI-518: read through the bumps, which start each group's bump ticket on its own.
+  const dependencyAlerts = dependencyBumps ?? alertsReader;
   return {
     deps,
     now,
@@ -1014,6 +1030,18 @@ export function createServices(raw: AppDeps): Services {
       onboarding,
       roadmap,
       mergeHolds,
+      // AI-539: the needs-you action counts what the inbox counts.
+      {
+        service,
+        plans,
+        breakdowns,
+        milestoneInterview,
+        milestoneReviews: reviews,
+        alertCounts: alertsReader,
+        waitingMerges,
+        configProposals,
+        tracker: deps.tracker,
+      },
     ),
     spend: new SpendSettingsService(
       projects,
@@ -1034,22 +1062,9 @@ export function createServices(raw: AppDeps): Services {
     // AI-393: project logos; absent without a logo store (routes and tools both).
     logos: deps.projectLogos ? new ProjectLogoService(deps.tracker, deps.projectLogos, now) : null,
     releaseRequests,
-    // AI-218: PRs the merge mode leaves for Andy; release notes read from the connected host.
-    waitingMerges: new WaitingMergesReader(
-      deps.tracker,
-      deps.runs,
-      connection ? new ConnectedCodeHost(connection) : null,
-      tickets,
-      now,
-      // AI-388: each listed PR's place in its repo's merge queue.
-      mergeQueue,
-      // AI-548: the merge card's checks, reviews, diff size and coverage.
-      connection
-        ? new MergeEvidenceReader(new ConnectedCodeHost(connection), deps.reviewFindings ?? null)
-        : null,
-    ),
-    // AI-518: read through the bumps, which start each group's bump ticket on its own.
-    dependencyAlerts: dependencyBumps ?? alertsReader,
+    waitingMerges,
+    dependencyAlerts,
+    alertCounts: alertsReader,
     dependencyBumps,
     digestSummaries,
     merges,

@@ -1,0 +1,116 @@
+import { describe, expect, it, vi } from "vitest";
+import type { Question, Ticket } from "@andy/contracts";
+import { NO_DEPENDENCY_ALERTS } from "@andy/domain";
+import { readWaiting, type WaitingSources } from "./waiting-counts";
+
+const ticket = { id: "t1", projectId: "ai", stage: "backlog", archived: false } as Ticket;
+const question = { id: "q1", ticketId: "t1", projectId: "ai" } as Question;
+const epic = (key: string) => ({ key, title: key, stage: "backlog", progress: { total: 0 } });
+const fresh = {
+  projectId: "medi",
+  milestones: [
+    { id: "m1", name: "M1", status: "approved", done: false, epicKeys: ["MEDI-1", "MEDI-2"] },
+  ],
+  epics: [epic("MEDI-1"), epic("MEDI-2")],
+};
+
+const sources = (): WaitingSources =>
+  ({
+    service: { needsYou: () => Promise.resolve({ questions: [question], tickets: [ticket] }) },
+    plans: { waiting: () => Promise.resolve([{ projectId: "ops" }]) },
+    breakdowns: { waiting: () => Promise.resolve([{ projectId: "medi", epicKey: "MEDI-2" }]) },
+    milestoneInterview: { waiting: () => Promise.resolve([]) },
+    milestoneReviews: {
+      waiting: () => Promise.resolve([{ projectId: "ai" }, { projectId: "secret" }]),
+    },
+    alertCounts: {
+      read: () =>
+        Promise.resolve({
+          ...NO_DEPENDENCY_ALERTS,
+          groups: [{ projectId: "ai" }],
+          problems: [{ projectId: "ops" }],
+        }),
+    },
+    waitingMerges: {
+      read: () => Promise.resolve({ merges: [{ projectId: "ai" }], truncated: false }),
+    },
+    configProposals: {
+      listPending: () =>
+        Promise.resolve([
+          ...Array.from({ length: 5 }, () => ({ projectId: "ai" })),
+          { projectId: "secret" },
+          { projectId: null },
+        ]),
+    },
+    roadmap: { all: () => Promise.resolve({ projects: [fresh], truncated: false }) },
+  }) as unknown as WaitingSources;
+
+describe("readWaiting (AI-539)", () => {
+  it("GivenEveryKindOfInboxRow_WhenRead_ThenTheTotalCountsEachOnceAndUnreadableOnesAreLeftOut", async () => {
+    const canRead = (id: string) => Promise.resolve(id !== "secret");
+    const { counts, epicsToBreakDown } = await readWaiting(sources(), "user:u", canRead);
+    // MEDI-2 has a drafted breakdown waiting: counted under decisions, not to break down.
+    expect(epicsToBreakDown.map((e) => e.key)).toEqual(["MEDI-1"]);
+    expect(counts).toMatchObject({
+      tickets: 1,
+      decisions: 3,
+      alerts: 2,
+      merges: 1,
+      configProposals: 6,
+      epicsToBreakDown: 1,
+      total: 14,
+    });
+    expect(Object.fromEntries(counts.byProject)).toEqual({ ai: 9, ops: 2, medi: 2 });
+  });
+
+  it("GivenRoadmapsPassedIn_WhenRead_ThenTheyReplaceTheEveryProjectRead", async () => {
+    const { counts } = await readWaiting(sources(), "user:u", () => Promise.resolve(true), {
+      roadmaps: [],
+    });
+    expect(counts.epicsToBreakDown).toBe(0);
+  });
+
+  it("GivenAutoPlanOnAndNotHeld_WhenRead_ThenItsEpicsToBreakDownAreNotCounted", async () => {
+    const tracker = {
+      listProjects: () => Promise.resolve([{ id: "medi", autoPlan: true }]),
+    } as unknown as WaitingSources["tracker"];
+    const { counts } = await readWaiting({ ...sources(), tracker }, "user:u", () =>
+      Promise.resolve(true),
+    );
+    expect(counts.epicsToBreakDown).toBe(0);
+  });
+
+  // A count is read-only (MCP `status`, What's next): only `list_needs_me` reads through the
+  // bumps, which may start bump tickets.
+  it("GivenTheBumpsReader_WhenCountedWithoutStartBumps_ThenOnlyThePlainReaderIsRead", async () => {
+    const bumps = vi.fn(() => Promise.resolve(NO_DEPENDENCY_ALERTS));
+    const src = { ...sources(), dependencyAlerts: { read: bumps } } as WaitingSources;
+    const allowed = () => Promise.resolve(true);
+    expect((await readWaiting(src, "user:u", allowed)).counts.alerts).toBe(2);
+    expect(bumps).not.toHaveBeenCalled();
+    expect((await readWaiting(src, "user:u", allowed, { startBumps: true })).counts.alerts).toBe(0);
+    expect(bumps).toHaveBeenCalledOnce();
+  });
+
+  it("GivenAProject_WhenCounted_ThenItsHostReadsAreScopedToIt", async () => {
+    const merges = vi.fn(() => Promise.resolve({ merges: [], truncated: false }));
+    const alerts = vi.fn(() => Promise.resolve(NO_DEPENDENCY_ALERTS));
+    const proposals = vi.fn(() => Promise.resolve([]));
+    const src = {
+      ...sources(),
+      waitingMerges: { read: merges },
+      alertCounts: { read: alerts },
+      configProposals: { listPending: proposals },
+    } as unknown as WaitingSources;
+    await readWaiting(src, "user:u", () => Promise.resolve(true), { projectId: "ai" });
+    expect(merges).toHaveBeenCalledWith("ai");
+    expect(alerts).toHaveBeenCalledWith("ai");
+    expect(proposals).toHaveBeenCalledWith("ai");
+  });
+
+  it("GivenOnlyTheTicketService_WhenRead_ThenOnlyTicketsCount", async () => {
+    const { service } = sources();
+    const { counts } = await readWaiting({ service }, "user:u", () => Promise.resolve(true));
+    expect(counts).toMatchObject({ total: 1, tickets: 1 });
+  });
+});

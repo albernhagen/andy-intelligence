@@ -40,6 +40,7 @@ import { FixedWindowLimiter } from "../mcp/rate-limit";
 import type { RouteModule, Services } from "../services";
 import { ConnectedCodeHost } from "./connection";
 import { BASELINE_SOURCE } from "./registration";
+import { NewProjectSetup } from "./new-project-setup";
 import { SettingsRollout } from "./settings-rollout";
 
 /**
@@ -95,6 +96,12 @@ export interface WebhookDeps {
    * repo. Called once the merge's release tag exists at that merge commit. Off when unset.
    */
   rollOutSettings?: (sha: string, tag: string) => Promise<unknown>;
+  /**
+   * AI-564 (ADR-0216): a PR merged into a managed repo's default branch; the callee acts only on
+   * the App's baseline PRs (sets a new repo's settings and `agent` environment). Time-boxed by
+   * the callee; must not throw. Off when unset.
+   */
+  onBaselinePrMerged?: (project: Project, repo: string, headRef: string) => Promise<unknown>;
   /**
    * ADR-0202: the baseline source's default branch moved, so managed repos that differ get an
    * update PR. Capped and time-boxed by the callee; must not throw. Off when unset.
@@ -259,6 +266,22 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);
       log("ERROR", "webhook settings rollout failed", { deliveryId, ...release, error });
+    }
+  }
+
+  /**
+   * AI-564: a baseline PR merged into a managed repo sets the new repo up. Runs on redeliveries
+   * too (idempotent: only missing settings are written). Logged, never thrown.
+   */
+  async function setUpNewRepo(record: CodeHostEvent, project: Project) {
+    if (!deps.onBaselinePrMerged || record.kind !== "pull_request") return;
+    const pr = record.pullRequest;
+    if (!movesDefaultBranch(record) || pr.fromFork || !pr.headRef.startsWith("baseline/")) return;
+    try {
+      await deps.onBaselinePrMerged(project, record.repo, pr.headRef);
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      log("ERROR", "webhook new repo setup failed", { deliveryId: record.deliveryId, error });
     }
   }
 
@@ -428,6 +451,7 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
           await advanceQueue(record, checksRunning);
         }
         await rollOut(release, record.deliveryId);
+        await setUpNewRepo(record, project);
         // First delivery only: a redelivery re-runs nothing here; the next merge catches up.
         if (result === "recorded") await updateBaselines(record);
         // AI-537: any delivery from the project may start its hourly PR sweep, waited on ≤ 3 s.
@@ -502,6 +526,12 @@ export const publicRoutes: RouteModule = (app, s) => {
     releaseNotes: s.deps.releaseNotes,
     rollOutSettings: (sha, tag) =>
       new SettingsRollout(new ConnectedCodeHost(connection), s.tracker).rollOut(sha, tag),
+    onBaselinePrMerged: (project, repo, headRef) =>
+      new NewProjectSetup(new ConnectedCodeHost(connection), s.tracker).baselineMerged(
+        project,
+        repo,
+        headRef,
+      ),
     onBaselineSourceMoved: () => s.baselineDrift.autoUpdate(),
     reviewFindings: s.deps.reviewFindings,
     mergeQueue: s.mergeQueue,

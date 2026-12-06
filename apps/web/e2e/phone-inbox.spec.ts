@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { test, type Page } from "@playwright/test";
+import { expect } from "./screen-expect";
 import { expectPageFits } from "./phone";
 
 /**
@@ -23,7 +24,7 @@ async function showQuestion(page: Page, text: string) {
 test("phone inbox: busy project", async ({ page }) => {
   await page.goto("/p/ops/inbox");
   await expect(page.getByText("Ticket 1 of 4")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Needs you 5" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Needs you 7" })).toBeVisible();
   const overflow = await page.evaluate(() => {
     const main = document.querySelector("main")!;
     return main.scrollWidth - main.clientWidth;
@@ -33,7 +34,7 @@ test("phone inbox: busy project", async ({ page }) => {
   // A capture taller than the screen is stitched, and the fixed bottom bar would land mid-page.
   await page.addStyleTag({ content: "nav[aria-label=Main] { display: none !important; }" });
   await expectPageFits(page);
-  await expect(page.locator("main section").first()).toHaveScreenshot("phone-inbox-busy.png");
+  await expect(page.locator("main section").first()).toShowScreen("phone-inbox-busy.png");
 });
 
 test("phone inbox: answer a question with one tap and with typed text", async ({ page }) => {
