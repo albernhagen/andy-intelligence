@@ -76,6 +76,8 @@ test("setup: unreadable live step and failing limits", async ({ page }) => {
   );
   await expect(page.getByText("The repo fails 2 limits")).toBeVisible();
   await expect(page.getByRole("button", { name: /^Mark done/ })).toBeVisible();
+  // AI-534: a second, longer step keeps its footer (and so its buttons) in view too.
+  await expect(page.getByTestId("step-actions")).toBeInViewport({ ratio: 1 });
   await expect(page).toHaveScreenshot("setup-unknown-step.png");
 });
 
