@@ -50,7 +50,15 @@ type Attempt =
   | { repo: string; result: "applied"; environment: EnvironmentResult }
   | { repo: string; result: "refused" | "failed"; error: string };
 
-type Host = Pick<CodeHost, "readFile" | "readRepoSetting" | "writeRepoSetting" | "appAccess">;
+type Host = Pick<
+  CodeHost,
+  | "readFile"
+  | "readRepoSetting"
+  | "writeRepoSetting"
+  | "appAccess"
+  | "listChangedFiles"
+  | "listCommitsBetween"
+>;
 type Tracker = Pick<WorkTracker, "listTickets" | "createTicket" | "updateTicket">;
 
 const errorText = (err: unknown) =>
@@ -95,6 +103,9 @@ export class NewProjectSetup {
     this.codeHost = {
       readFile: (...a) => host.readFile(...a),
       appAccess: (...a) => host.appAccess(...a),
+      // Not used here; SettingsRollout's merge follow-ups (AI-577) need them.
+      listChangedFiles: (...a) => host.listChangedFiles(...a),
+      listCommitsBetween: (...a) => host.listCommitsBetween(...a),
       readRepoSetting: async (...a) => watch(await host.readRepoSetting(...a)),
       writeRepoSetting: async (...a) => watch(await host.writeRepoSetting(...a)),
     };
