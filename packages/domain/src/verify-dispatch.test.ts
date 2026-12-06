@@ -425,6 +425,12 @@ describe("VerificationService and VerifyResults (AI-188)", () => {
       expect(await tracker.getTicket(project.id, paused.id)).toMatchObject({
         stage: "in_progress",
         needsAttention: true,
+        // AI-542: the task is linked by its step, its id never in the words.
+        needsYouReason: {
+          cause: "verify_failed",
+          note: "The verify task failed it: its report is on the timeline.",
+          run: { id: "r1", step: "verify" },
+        },
       });
 
       project = await tracker.updateProject(project.id, { paused: false });

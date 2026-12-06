@@ -17,6 +17,8 @@ import {
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
+import { AGENT_BRANCH, FAILING_CONCLUSIONS, mayBeAgentBranch } from "./check-delivery";
+import type { ChecksRunning } from "./check-delivery";
 import { CODEOWNERS_PATHS, codeownersGlobs, decideGate, type GateDecision } from "./gate";
 import { NOT_MAIN, openFindingsFor, readMainChecks, ticketMergeMode } from "./merge-facts";
 import {
@@ -46,7 +48,6 @@ import type { TicketService } from "./tickets";
  * a sync round when it was behind. The gate is the queue's judge for build agents' PRs.
  */
 
-const AGENT_BRANCH = /^agent\/([A-Z][A-Z0-9]{0,9}-\d+)\/([^/]+)$/;
 /** A check can name several PRs; each costs host reads (ADR-0028). */
 const MAX_PRS_PER_CHECK = 3;
 const MAX_LISTED_FILES = 20;
@@ -110,10 +111,21 @@ export class PullRequestGate {
     });
   }
 
-  /** One recorded delivery. Replays never get here; a second delivery of a close is a no-op. */
-  async apply(event: CodeHostEvent, project: Project): Promise<GateResult[]> {
+  /**
+   * One recorded delivery. Replays never get here; a second delivery of a close is a no-op.
+   * AI-574: a finished check on a non-agent branch reads nothing; a passing one waits while
+   * other required checks on the head run (`checksRunning`): only the last or a failing one counts.
+   */
+  async apply(
+    event: CodeHostEvent,
+    project: Project,
+    checksRunning: ChecksRunning | null = null,
+  ): Promise<GateResult[]> {
     if (event.kind === "check_run") {
       if (event.action !== "completed") return [];
+      if (!mayBeAgentBranch(event.checkRun.headBranch)) return [];
+      const failing = FAILING_CONCLUSIONS.has(event.checkRun.conclusion ?? "");
+      if (!failing && checksRunning && (await checksRunning())) return [];
       const results: GateResult[] = [];
       for (const n of event.checkRun.pullRequestNumbers.slice(0, MAX_PRS_PER_CHECK)) {
         results.push(await this.review(event.repo, n, project));

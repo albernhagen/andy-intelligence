@@ -121,6 +121,7 @@ export const CROSS_PROJECT_TOOLS: Readonly<Record<string, string>> = {
   roadmap:
     "Without `project`, every project's roadmap: readable projects only (canRead, enforced).",
   set_provider_routing: "Without `project`, the global routing: owner only.",
+  set_step_mode: "Without `project`, the global routing: owner only.",
   set_step_tier: "Without `project`, the global routing: owner only.",
   set_tier_routes: "Without `project`, the global routing: owner only.",
   status: "Without `ticket`, every project's counts: keep readable projects.",
