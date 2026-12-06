@@ -47,7 +47,10 @@ type Attempt =
   | { repo: string; result: "applied"; environment: EnvironmentResult }
   | { repo: string; result: "refused" | "failed"; error: string };
 
-type Host = Pick<CodeHost, "readFile" | "readRepoSetting" | "writeRepoSetting" | "appAccess">;
+type Host = Pick<
+  CodeHost,
+  "readFile" | "readRepoSetting" | "writeRepoSetting" | "appAccess" | "listCommitsBetween"
+>;
 type Tracker = Pick<WorkTracker, "listTickets" | "createTicket" | "updateTicket">;
 
 const errorText = (err: unknown) =>
@@ -96,9 +99,9 @@ export class NewProjectSetup {
       if (branch.kind === "update" && env.status === 200 && !open) {
         return { repo, result: "skipped", reason: "the repo is set up already" };
       }
-      const outcome = await this.withDeadline(repo, (stop) =>
-        this.setUp(repo, branch.sha7, env, stop),
-      );
+      // An update PR's settings are the update merge's own job (AI-577): here only the environment.
+      const sha7 = branch.kind === "registration" ? branch.sha7 : null;
+      const outcome = await this.withDeadline(repo, (stop) => this.setUp(repo, sha7, env, stop));
       if (outcome.result === "applied") {
         if (open) await this.close(project, open.id);
         log("INFO", "new repo set up", { repo, environment: outcome.environment });
@@ -114,29 +117,48 @@ export class NewProjectSetup {
     }
   }
 
+  /**
+   * The settings at the commit the PR's files came from, only once that commit is proven to be on
+   * the source's main (a fork's commit is readable through the source too, and could carry weaker
+   * rules: R-AI-577); else, or if it can't be read, the source's main.
+   */
+  private async configFor(sha7: string) {
+    try {
+      const range = await this.codeHost.listCommitsBetween(BASELINE_SOURCE, sha7, BASELINE_REF);
+      if (range?.status === "ahead" || range?.status === "identical") {
+        return await this.rollout.configAt(sha7);
+      }
+    } catch (err) {
+      log("WARNING", "baseline commit unreadable: settings from main", {
+        sha7,
+        error: errorText(err),
+      });
+    }
+    return this.rollout.configAt(BASELINE_REF);
+  }
+
   private async setUp(
     repo: string,
-    sha7: string,
+    sha7: string | null,
     env: RepoSettingRead,
     stop: { expired: boolean },
   ): Promise<Attempt> {
-    // The settings from the commit the PR's files came from; the source's main if it can't be read.
-    const config = await this.rollout
-      .configAt(sha7)
-      .catch(() => this.rollout.configAt(BASELINE_REF));
     // Each part is tried even if the other fails: the environment doesn't depend on the settings.
     const problems: string[] = [];
     let refused = false;
-    try {
-      const sections = await this.rollout.applyTo(repo, config, stop);
-      for (const s of sections.filter((x) => x.status !== "ok")) {
-        problems.push(`${s.section}: ${s.status}${s.error ? ` (${s.error})` : ""}`);
-        refused ||= s.status === "unreadable";
+    if (sha7 !== null) {
+      try {
+        const config = await this.configFor(sha7);
+        const sections = await this.rollout.applyTo(repo, config, stop);
+        for (const s of sections.filter((x) => x.status !== "ok")) {
+          problems.push(`${s.section}: ${s.status}${s.error ? ` (${s.error})` : ""}`);
+          refused ||= s.status === "unreadable";
+        }
+      } catch (err) {
+        const error = errorText(err);
+        problems.push(error);
+        refused ||= /HTTP 40[13]/.test(error);
       }
-    } catch (err) {
-      const error = errorText(err);
-      problems.push(error);
-      refused ||= /HTTP 40[13]/.test(error);
     }
     let environment: EnvironmentResult = "ok";
     try {

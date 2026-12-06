@@ -20,9 +20,17 @@ const repo = (fullName: string) => ({
 });
 
 /** Settings that apply cleanly: the rollout's own logic is tested in settings-rollout.test.ts. */
+let configRefs: string[] = [];
+let applied = 0;
 const settingsOk = {
-  configAt: async () => ({}) as never,
-  applyTo: async () => [{ section: "ruleset", status: "ok" as const, diffs: [] }],
+  configAt: async (ref: string) => {
+    configRefs.push(ref);
+    return {} as never;
+  },
+  applyTo: async () => {
+    applied += 1;
+    return [{ section: "ruleset", status: "ok" as const, diffs: [] }];
+  },
 };
 
 describe("NewProjectSetup (AI-564)", () => {
@@ -31,6 +39,8 @@ describe("NewProjectSetup (AI-564)", () => {
   let project: Project;
 
   beforeEach(async () => {
+    configRefs = [];
+    applied = 0;
     host = new InMemoryCodeHost([repo(BASELINE_SOURCE), repo(WEB)]);
     const own = new Map<string, string>();
     for (const f of CONFIG_FILES) {
@@ -60,6 +70,41 @@ describe("NewProjectSetup (AI-564)", () => {
       { key: `POST ${KEY}#${POLICIES}`, body: { name: "main", type: "branch" } },
     ]);
     expect(await flagged()).toEqual([]);
+  });
+
+  it("GivenTheBaselineCommitIsOnTheSourcesMain_WhenSetUp_ThenItsSettingsAreUsed", async () => {
+    host.commitRanges.set("abc1234...main", {
+      status: "ahead",
+      commits: [],
+      complete: true,
+    } as never);
+
+    await setup().baselineMerged(project, WEB, "baseline/abc1234");
+
+    expect(configRefs).toEqual(["abc1234"]);
+  });
+
+  it("GivenTheBaselineCommitIsNotOnTheSourcesMain_WhenSetUp_ThenMainsSettingsAreUsed", async () => {
+    // A fork's commit is readable through the source too: never trusted (R-AI-577).
+    host.commitRanges.set("abc1234...main", {
+      status: "diverged",
+      commits: [],
+      complete: true,
+    } as never);
+
+    await setup().baselineMerged(project, WEB, "baseline/abc1234");
+
+    expect(configRefs).toEqual(["main"]);
+  });
+
+  it("GivenAnUpdatePrOnARepoWithoutTheEnvironment_WhenSetUp_ThenOnlyTheEnvironmentIsWritten", async () => {
+    // The update merge applies its own settings (AI-577).
+    host.settings.set(`${KEY}#${POLICIES}`, { status: 200, data: { branch_policies: [] } });
+
+    const out = await setup().baselineMerged(project, WEB, "baseline/update-def5678");
+
+    expect(out).toMatchObject({ result: "applied", environment: "set" });
+    expect(applied).toBe(0);
   });
 
   it("GivenTheEnvironmentAlreadyMainOnly_WhenSetUp_ThenNothingIsWritten", async () => {
