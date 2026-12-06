@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { test, type Page } from "@playwright/test";
+import { expect } from "./screen-expect";
 import { onboardingFixture } from "../src/lib/onboarding-fixture";
 import { expectShellLoaded } from "./shell";
 import { expectPageFits, expectTouchTargets } from "./phone";
@@ -41,13 +42,13 @@ test("setup: hand step at desktop", async ({ page }) => {
     "href",
     "https://github.com/albernhagen/widgets/settings/secrets/actions",
   );
-  await expect(page).toHaveScreenshot("setup-hand-step.png");
+  await expect(page).toShowScreen("setup-hand-step.png");
 });
 
 test("setup: hand step dark", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await openStep(page);
-  await expect(page).toHaveScreenshot("setup-hand-step-dark.png");
+  await expect(page).toShowScreen("setup-hand-step-dark.png");
 });
 
 test("setup: hand step on a phone", async ({ page }) => {
@@ -55,7 +56,7 @@ test("setup: hand step on a phone", async ({ page }) => {
   await openStep(page);
   await expectPageFits(page);
   await expectTouchTargets(page.locator('section[aria-labelledby^="step-"]'));
-  await expect(page).toHaveScreenshot("phone-setup-hand-step.png", { fullPage: true });
+  await expect(page).toShowScreen("phone-setup-hand-step.png", { fullPage: true });
 });
 
 test("setup: unreadable live step and failing limits", async ({ page }) => {
@@ -78,7 +79,7 @@ test("setup: unreadable live step and failing limits", async ({ page }) => {
   await expect(page.getByRole("button", { name: /^Mark done/ })).toBeVisible();
   // AI-534: a second, longer step keeps its footer (and so its buttons) in view too.
   await expect(page.getByTestId("step-actions")).toBeInViewport({ ratio: 1 });
-  await expect(page).toHaveScreenshot("setup-unknown-step.png");
+  await expect(page).toShowScreen("setup-unknown-step.png");
 });
 
 /** AI-439: Model routing is current: its save hasn't happened yet (AI-541 normally saves it). */
@@ -99,7 +100,7 @@ test("setup: confirm model routing at desktop", async ({ page }) => {
     "href",
     "/p/ai/settings#models",
   );
-  await expect(page).toHaveScreenshot("setup-model-routing.png", { fullPage: true });
+  await expect(page).toShowScreen("setup-model-routing.png", { fullPage: true });
 });
 
 test("setup: confirm model routing on a phone", async ({ page }) => {
@@ -114,7 +115,7 @@ test("setup: confirm model routing on a phone", async ({ page }) => {
   expect(button!.y + button!.height).toBeLessThanOrEqual(nav!.y);
   await expectPageFits(page);
   await expectTouchTargets(page.locator('section[aria-labelledby^="step-"]'));
-  await expect(page).toHaveScreenshot("phone-setup-model-routing.png", { fullPage: true });
+  await expect(page).toShowScreen("phone-setup-model-routing.png", { fullPage: true });
 });
 
 /** AI-566: the App's steps run on their own; only the baseline PR is Andy's so far. */
