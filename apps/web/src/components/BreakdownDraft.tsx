@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { unwrap, useApi } from "@/lib/api";
+import { kickAutoPlan } from "@/lib/auto-plan-kick";
 
 /**
  * A waiting epic breakdown (AI-526): each question sits on the drafted ticket it changes, so Andy
@@ -339,6 +340,8 @@ function Decide({
     onSuccess: async (_, body) => {
       // The redraft starts first, so the panel goes straight from the draft to its progress.
       if (body.decision === "rejected") onSentBack?.();
+      // AI-546: the next epic's draft may be due (auto-plan; the cap or a dial held it back).
+      kickAutoPlan(api, queryClient, path.projectId);
       await queryClient.invalidateQueries();
     },
   });

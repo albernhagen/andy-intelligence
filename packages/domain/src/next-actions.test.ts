@@ -94,13 +94,13 @@ describe("nextActions (AI-445)", () => {
       {
         kind: "break_down",
         title: "Draft tickets for WEB-1: Epic WEB-1",
-        detail: "2 epics in M1 have no stories yet",
+        detail: "2 epics in M1 have no tickets yet",
         href: "/p/web/t/WEB-1",
         linkLabel: "Open WEB-1",
       },
     ]);
     roadmap.milestones[0]!.epicKeys = ["WEB-1"];
-    expect(nextActions({ ...fresh, roadmap })[0]?.detail).toBe("It has no stories yet (M1)");
+    expect(nextActions({ ...fresh, roadmap })[0]?.detail).toBe("It has no tickets yet (M1)");
   });
 
   it("GivenTicketsWaitingAndBlocked_WhenAsked_ThenNeedsYouFirstAndBlockedLast", () => {
@@ -108,13 +108,15 @@ describe("nextActions (AI-445)", () => {
     const actions = nextActions({ ...quiet, setup, needsYou: 2, blocked: 1 });
     expect(actions.map((a) => a.kind)).toEqual(["needs_you", "setup", "blocked"]);
     expect(actions[0]).toMatchObject({
-      title: "Answer 2 tickets waiting on you",
+      title: "Act on 2 items waiting on you",
       href: "/p/web/inbox",
     });
     expect(actions[1]?.detail).toBe("1 step left");
     expect(actions[2]?.title).toBe("1 ticket is blocked by another ticket");
+    // AI-542: it opens the board's Blocked view, whose chip shows the same number.
+    expect(actions[2]).toMatchObject({ href: "/p/web?view=blocked", linkLabel: "Open Blocked" });
     expect(nextActions({ ...quiet, needsYou: 1, blocked: 3 }).map((a) => a.title)).toEqual([
-      "Answer 1 ticket waiting on you",
+      "Act on 1 item waiting on you",
       "3 tickets are blocked by another ticket",
     ]);
   });

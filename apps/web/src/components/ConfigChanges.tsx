@@ -1,8 +1,14 @@
 import { useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { ConfigProposalDiff, type ConfigChange, type ConfigDecisionResult } from "@andy/contracts";
 import { QueryError } from "@/components/Status";
 import { errorText } from "@/lib/api";
-import { useConfigChanges, useDecideConfigChange, useSweepConfigProposals } from "@/lib/queries";
+import {
+  useConfigChanges,
+  useDecideConfigChange,
+  useProjects,
+  useSweepConfigProposals,
+} from "@/lib/queries";
 
 const button =
   "rounded-md border border-border bg-background px-2 py-0.5 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50 max-sm:min-h-11";
@@ -15,6 +21,8 @@ const button =
  * Accept and Reject. Accepting has the App open a PR adding the rule to the file (AI-540); the
  * PR's link shows here, and Andy merges it (a kept path). Changes to one file are one group with
  * Accept all (one PR) and Reject all.
+ * In the all-projects inbox each card or group names its project (AI-561), so one project's
+ * proposal never reads as another's.
  */
 /** The sweep button (AI-515: was "Check for lessons") and its visible one-line explanation. */
 export const FIND_REPEATED = "Find repeated problems";
@@ -80,9 +88,19 @@ export function ConfigChanges({ projectId }: { projectId?: string }) {
       {opened && <OpenedPullRequest result={opened} />}
       {groupByFile(pending).map((group) =>
         group.changes.length === 1 && group.changes[0] ? (
-          <ConfigChangeCard key={group.key} change={group.changes[0]} onDecided={setOpened} />
+          <ConfigChangeCard
+            key={group.key}
+            change={group.changes[0]}
+            onDecided={setOpened}
+            showProject={!projectId}
+          />
         ) : (
-          <ConfigChangeGroup key={group.key} group={group} onDecided={setOpened} />
+          <ConfigChangeGroup
+            key={group.key}
+            group={group}
+            onDecided={setOpened}
+            showProject={!projectId}
+          />
         ),
       )}
     </section>
@@ -190,13 +208,31 @@ function DecideButtons({
   );
 }
 
+/** The project a change belongs to, as a link to that project's inbox (AI-561). */
+function ProjectBadge({ projectId }: { projectId: string | null }) {
+  const project = useProjects().data?.find((p) => p.id === projectId);
+  if (!projectId) return null;
+  return (
+    <Link
+      to="/p/$projectId/inbox"
+      params={{ projectId }}
+      className="mr-2 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-foreground hover:underline"
+      title={project ? `Project ${project.name}` : undefined}
+    >
+      {project?.key ?? projectId}
+    </Link>
+  );
+}
+
 /** Several changes to one file (AI-540): one card, Accept all opens one PR. */
 function ConfigChangeGroup({
   group,
   onDecided,
+  showProject,
 }: {
   group: { file: string; changes: ConfigChange[] };
   onDecided: OnDecided;
+  showProject: boolean;
 }) {
   return (
     <section
@@ -204,6 +240,7 @@ function ConfigChangeGroup({
       className="space-y-2 rounded-md border border-border p-3 text-sm"
     >
       <p className="font-medium">
+        {showProject && <ProjectBadge projectId={group.changes[0]?.projectId ?? null} />}
         {group.file}{" "}
         <span className="font-normal text-muted-foreground">
           {group.changes.length} proposed rules. Accept all opens one PR adding every rule.
@@ -217,12 +254,21 @@ function ConfigChangeGroup({
   );
 }
 
-function ConfigChangeCard({ change, onDecided }: { change: ConfigChange; onDecided: OnDecided }) {
+function ConfigChangeCard({
+  change,
+  onDecided,
+  showProject = false,
+}: {
+  change: ConfigChange;
+  onDecided: OnDecided;
+  showProject?: boolean;
+}) {
   const diff = ConfigProposalDiff.safeParse(change.diff);
   const label = `Config change for ${change.entityId}`;
   return (
     <article aria-label={label} className="space-y-2 rounded-md border border-border p-3 text-sm">
       <p className="font-medium">
+        {showProject && <ProjectBadge projectId={change.projectId} />}
         {change.entityId}
         {diff.success && (
           <span className="ml-2 rounded border border-border px-1.5 py-0.5 text-xs font-normal text-muted-foreground">

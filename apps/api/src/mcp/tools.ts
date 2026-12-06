@@ -11,6 +11,7 @@ import {
   type BriefService,
   type IdeateService,
   type ProjectPlanService,
+  type AutoPlan,
   type EpicBreakdownService,
   type MilestoneReviewService,
   type ConfigProposals,
@@ -44,6 +45,7 @@ import type {
   TicketCosts,
 } from "@andy/domain";
 import type { SetupChecklistReader } from "../setup";
+import { gitHubRateLimit } from "../github/rate-limit";
 import type { BaselineDriftService } from "../github/baseline-drift";
 import type { BriefChatService } from "../brief-chat-service";
 import type { BriefQuestions } from "../brief-questions";
@@ -115,6 +117,8 @@ export interface ToolDeps {
   breakdowns?: EpicBreakdownService | null;
   /** Direct epic drafting (AI-527); absent or null: breakdown drafts start agent tasks. */
   epicDrafts?: EpicDraftService | null;
+  /** Auto-plan (AI-546): `run_auto_plan`; absent or null: no such tool. */
+  autoPlan?: AutoPlan | null;
   /** Milestone reviews (AI-483); absent or null: no review tools, none in `list_needs_me`. */
   milestoneReviews?: MilestoneReviewService | null;
   /** Config proposals from review findings (ADR-0097); absent or null: no config tools. */
@@ -176,6 +180,11 @@ export interface ToolDeps {
   prWaits?: PrWaitReader | null;
   /** Open high and critical dependency alerts (AI-498), in `list_needs_me`; absent or null: none. */
   dependencyAlerts?: Pick<DependencyAlertsReader, "read"> | null;
+  /**
+   * The plain alerts reader, never through the bumps (AI-539): MCP `status` and What's next count
+   * alerts with it, so a read-only count starts no bump. Absent or null: those count no alerts.
+   */
+  alertCounts?: Pick<DependencyAlertsReader, "read"> | null;
   /**
    * Security bumps (AI-518): Start bump by hand (`start_bump`); with it, `dependencyAlerts`
    * reads through it, so each group carries its bump. Absent or null: no `start_bump`.
@@ -284,7 +293,9 @@ export async function run<T extends object>(fn: () => Promise<T>): Promise<CallT
       content: [{ type: "text", text: JSON.stringify(value, null, 2) }],
       structuredContent: value as Record<string, unknown>,
     };
-  } catch (err) {
+  } catch (caught) {
+    // GitHub's API limit (AI-571) reads as what it is, with its reset time.
+    const err = gitHubRateLimit(caught) ?? caught;
     if (err instanceof DomainError || err instanceof WorkTrackerError) {
       const details = err instanceof DomainError && err.details.length > 0;
       const text = details ? `${err.message}: ${err.details.join(", ")}` : err.message;

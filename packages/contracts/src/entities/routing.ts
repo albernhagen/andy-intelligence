@@ -92,11 +92,42 @@ const StepTiers = z.preprocess(
   z.record(RunStep, StepTier),
 );
 
+/**
+ * Steps Andy drives from the web UI that can run either way (AI-531, ADR-0207): `inline` is one
+ * direct Claude call through the chat gateway, answered in seconds; `agent` is the step's agent
+ * task on Actions or the local runner. True async dev work (build, fix, review, verify, sync,
+ * auto-refine) has no choice: it is always an agent task. A milestone's interview has no agent
+ * form, so it isn't here.
+ */
+export const UiStep = z.enum(["brief", "plan", "ideate", "refine", "epic"]);
+export type UiStep = z.infer<typeof UiStep>;
+
+export const StepMode = z.enum(["inline", "agent"]);
+export type StepMode = z.infer<typeof StepMode>;
+
+/** Every UI step runs inline unless a config says otherwise (Andy, 2026-12-05). */
+export const DEFAULT_STEP_MODES: Readonly<Record<UiStep, StepMode>> = Object.fromEntries(
+  UiStep.options.map((s) => [s, "inline"]),
+) as Record<UiStep, StepMode>;
+
+/** Unset (configs stored before AI-531) or a missing step reads as its default: inline. */
+const StepModes = z.preprocess(
+  (v) =>
+    v === undefined
+      ? { ...DEFAULT_STEP_MODES }
+      : v && typeof v === "object" && !Array.isArray(v)
+        ? { ...DEFAULT_STEP_MODES, ...v }
+        : v,
+  z.record(UiStep, StepMode),
+);
+
 /** Every field but the scope and the store's stamp: what `put` takes. */
 const routingFields = {
   providers: Providers,
   tiers: z.record(TierKey, TierRoutes),
   steps: StepTiers,
+  /** Each UI step's mode (AI-531): inline or agent. */
+  modes: StepModes,
 };
 
 const scopeFields = {

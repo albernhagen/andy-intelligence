@@ -40,6 +40,8 @@ export function buildProject(input: NewProject): Project {
     autoRefine: true,
     autoBump: true,
     autoCatchUp: true,
+    autoPlan: true,
+    autoPlanState: null,
     autoBuild: false,
     buildEnabled: false,
     buildEnabledBy: null,

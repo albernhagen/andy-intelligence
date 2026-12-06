@@ -181,6 +181,25 @@ describe("Models settings page", () => {
     expect(within(form).getAllByRole("switch", { name: /interactive chat/ })).toHaveLength(1);
   });
 
+  it("GivenTheBriefSetToAgent_WhenSaved_ThenTheModeIsStoredAndTheRowSaysSaved", async () => {
+    const { h, form } = await modelsPage();
+    const modes = within(form).getByRole("region", { name: "Inline or agent" });
+    const row = within(modes).getByRole("listitem", { name: "Project brief: inline or agent" });
+    const toggle = within(row).getByRole("group", { name: "Project brief runs" });
+    expect(
+      within(toggle).getByRole("button", { name: "Inline" }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    await h.user.click(within(toggle).getByRole("button", { name: "Agent" }));
+    expect(within(bar()!).getByText("Project brief: Inline → Agent")).toBeTruthy();
+    await h.user.click(within(bar()!).getByRole("button", { name: /^Save/ }));
+
+    await waitFor(() => expect(bar()).toBeNull());
+    expect((await h.routing.getGlobal()).modes.brief).toBe("agent");
+    expect(within(row).getByText("Saved")).toBeTruthy();
+    // Build and the other async steps are never offered.
+    expect(within(modes).getAllByRole("listitem")).toHaveLength(5);
+  });
+
   it("GivenTheClaudeSubscriptionOff_WhenShown_ThenItsChatSwitchIsOffAndLocked", async () => {
     const { h, form } = await modelsPage();
     await h.user.click(within(form).getByRole("switch", { name: "Claude subscription on" }));

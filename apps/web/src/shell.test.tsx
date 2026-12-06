@@ -92,8 +92,8 @@ describe("app shell", () => {
 
   it("GivenAProjectScreen_WhenAndyOpensSettings_ThenThePickerStillShowsThatProject", async () => {
     const harness = await twoProjects("/p/ai");
-    await harness.user.click(await screen.findByRole("button", { name: "Settings" }));
-    await harness.user.click(await screen.findByRole("menuitem", { name: "GitHub" }));
+    const settings = await screen.findByRole("navigation", { name: "Settings" });
+    await harness.user.click(within(settings).getByRole("link", { name: "GitHub" }));
     await waitFor(() => expect(pathname(harness)).toBe("/settings/github"));
     expect(await screen.findByRole("button", { name: /AI Andy Intelligence/ })).toBeTruthy();
   });
@@ -131,15 +131,63 @@ describe("app shell", () => {
     expect(labels).toEqual(["Inbox", "Board", "Roadmap", "Work", "Dashboards"]);
   });
 
-  it("GivenAProject_WhenAndyOpensTheSettingsMenu_ThenItListsEverySettingsPage", async () => {
+  it("GivenAProjectBoard_WhenTheSidebarRenders_ThenSettingsListsTheProjectsSectionsThenTheGlobalPages", async () => {
+    await twoProjects("/p/ops");
+    const settings = await screen.findByRole("navigation", { name: "Settings" });
+    // AI-528: on every screen, not only settings ones; the projects stay too.
+    expect(await screen.findByRole("navigation", { name: "Projects" })).toBeTruthy();
+    expect(await within(settings).findByText("Ops project")).toBeTruthy();
+    const links = within(settings).getAllByRole("link");
+    expect(links.map((l) => l.textContent)).toEqual([
+      "Setup",
+      "Automation",
+      "Models",
+      "Limits",
+      "Defaults",
+      "Notifications",
+      "Baseline",
+      "Logo",
+      "Changes",
+      "GitHub",
+      "Local runners",
+      "Models",
+    ]);
+    expect(links[3]!.getAttribute("href")).toBe("/p/ops/settings#limits");
+    expect(links.some((l) => l.getAttribute("aria-current"))).toBe(false);
+  });
+
+  it("GivenAProjectSettingsSection_WhenItOpens_ThenOnlyThatSidebarLinkIsCurrent", async () => {
+    const harness = await twoProjects("/p/ops/settings#limits");
+    const settings = await screen.findByRole("navigation", { name: "Settings" });
+    const current = () =>
+      within(settings)
+        .getAllByRole("link")
+        .filter((l) => l.getAttribute("aria-current") === "page")
+        .map((l) => l.textContent);
+    await waitFor(() => expect(current()).toEqual(["Limits"]));
+    await harness.user.click(within(settings).getByRole("link", { name: "Defaults" }));
+    await waitFor(() => expect(current()).toEqual(["Defaults"]));
+    expect(await screen.findByRole("heading", { name: "Defaults" })).toBeTruthy();
+  });
+
+  it("GivenTheSettingsGroup_WhenAndyCollapsesIt_ThenItStaysCollapsedUntilASettingsScreenOpens", async () => {
     const harness = await twoProjects("/p/ops");
-    await harness.user.click(await screen.findByRole("button", { name: "Settings" }));
-    const items = within(await screen.findByRole("menu"))
-      .getAllByRole("menuitem")
-      .map((i) => i.textContent);
-    expect(items).toEqual(["Project settings", "GitHub", "Local runners", "Models"]);
-    await harness.user.click(screen.getByRole("menuitem", { name: "Project settings" }));
-    await waitFor(() => expect(pathname(harness)).toBe("/p/ops/settings"));
+    const toggle = await screen.findByRole("button", { name: "Settings" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    await harness.user.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    const settings = screen.getByRole("navigation", { name: "Settings" });
+    expect(within(settings).queryByRole("link")).toBeNull();
+    await harness.user.click(screen.getByRole("link", { name: /^Board/ }));
+    expect(screen.getByRole("button", { name: "Settings" }).getAttribute("aria-expanded")).toBe(
+      "false",
+    );
+    await harness.router.navigate({ to: "/settings/models" });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Settings" }).getAttribute("aria-expanded")).toBe(
+        "true",
+      ),
+    );
   });
 
   it("GivenASettingsPage_WhenItOpens_ThenTabsLeadToTheOtherSettingsPages", async () => {

@@ -47,11 +47,11 @@ Opacity and transform only. `prefers-reduced-motion` turns every animation and t
 
 ## Page templates
 
-| Template                  | Shape                                                   | Screens                           |
-| ------------------------- | ------------------------------------------------------- | --------------------------------- |
-| List with detail          | A list; the picked item's detail beside it (raised)     | Inbox, board and its ticket panel |
-| Settings with section nav | Section links on the left; one section's form beside it | Settings pages                    |
-| Reading page              | One column, `max-w-2xl`                                 | What's new, a brief, help         |
+| Template                  | Shape                                                                                     | Screens                           |
+| ------------------------- | ----------------------------------------------------------------------------------------- | --------------------------------- |
+| List with detail          | A list; the picked item's detail beside it (raised)                                       | Inbox, board and its ticket panel |
+| Settings with section nav | Sections in the sidebar's Settings group (a strip on a phone; AI-528); one section's form | Settings pages                    |
+| Reading page              | One column, `max-w-2xl`                                                                   | What's new, a brief, help         |
 
 ## Do and don't
 

@@ -64,7 +64,8 @@ describe("BaselineProposer", () => {
   const needsYou = async () =>
     (await tracker.listTickets(project.id)).filter((t) => t.needsAttention);
 
-  it("GivenANewlyRegisteredRepo_WhenProposed_ThenOnePrHasTheBaselineWithoutWorkflowsOrAgentSettings", async () => {
+  it("GivenANewlyRegisteredRepo_WhenProposed_ThenOnePrHasEveryBaselineFileWorkflowsAndAgentSettingsIncluded", async () => {
+    // AI-563: the App holds `workflows`, so the registration PR needs no `finish`.
     const outcome = await proposer.onRepoRegistered(project, TARGET);
     expect(outcome.kind).toBe("opened");
     expect(host.baselineProposals).toHaveLength(1);
@@ -73,37 +74,67 @@ describe("BaselineProposer", () => {
     expect(proposal.branch).toBe(`baseline/${SOURCE_TIP.slice(0, 7)}`);
     expect(paths).toContain("lefthook.yml");
     expect(paths).toContain(".andy/baseline.json");
-    expect(paths.some((p) => p.startsWith(".github/workflows/"))).toBe(false);
-    expect(paths.some((p) => p.startsWith(".claude/"))).toBe(false);
+    expect(paths).toContain(".github/workflows/agent-run.yml");
+    expect(paths).toContain(".claude/settings.json");
     expect(
       JSON.parse(proposal.files.find((f) => f.path === ".andy/baseline.json")!.content),
     ).toMatchObject({ source: BASELINE_SOURCE, version: SOURCE_TIP, updated: "2026-11-22" });
-    expect(proposal.body).toContain(
-      `npx -y github:albernhagen/andy-intelligence#v1.3.0 finish ${TARGET} --ref ${SOURCE_TIP} --branch baseline/eeeeeee`,
-    );
-    expect(proposal.body).toContain("`.github/workflows/agent-run.yml`: missing");
+    expect(proposal.body).not.toContain(" finish ");
+    expect(proposal.body).not.toContain("Left out");
+    expect(proposal.body).toContain("It never merges on its own");
     expect(await needsYou()).toEqual([]);
   });
 
-  it("GivenADeployKindNoneProject_WhenProposed_ThenNoDeployOrReleaseWorkflowIsListed", async () => {
+  it("GivenAWorkflowThatDiffers_WhenProposed_ThenItIsReportedAndNeverOverwritten", async () => {
+    target.set(".github/workflows/ci.yml", "name: mine\n");
+    await proposer.onRepoRegistered(project, TARGET);
+    const { proposal } = host.baselineProposals[0]!;
+    expect(proposal.files.map((f) => f.path)).not.toContain(".github/workflows/ci.yml");
+    expect(proposal.body).toContain(
+      "`.github/workflows/ci.yml`: differs from the baseline; left unchanged",
+    );
+  });
+
+  it("GivenWorkflowsNotAccepted_WhenProposed_ThenTheyAreHeldAndTheReportLinksWhereToAccept", async () => {
+    host.workflowsRefused.add(TARGET);
+    expect((await proposer.onRepoRegistered(project, TARGET)).kind).toBe("opened");
+    const { proposal } = host.baselineProposals[0]!;
+    const paths = proposal.files.map((f) => f.path);
+    expect(paths.some((p) => p.startsWith(".github/workflows/"))).toBe(false);
+    expect(paths).not.toContain(".claude/settings.json");
+    expect(proposal.body).toContain("hasn't accepted the `workflows` permission");
+    expect(proposal.body).toContain(
+      "[the App's installation page](https://github.com/settings/installations/1)",
+    );
+    expect(proposal.body).toContain("`.github/workflows/agent-run.yml`: missing");
+    expect(proposal.body).not.toContain(" finish ");
+  });
+
+  it("GivenTheAccessReadFails_WhenProposed_ThenWorkflowsAreHeldAndThePrStillOpens", async () => {
+    host.failAppAccess = new Error("boom");
+    expect((await proposer.onRepoRegistered(project, TARGET)).kind).toBe("opened");
+    const { proposal } = host.baselineProposals[0]!;
+    expect(proposal.files.some((f) => f.path.startsWith(".github/workflows/"))).toBe(false);
+    expect(proposal.body).toContain("on the App's installation page");
+  });
+
+  it("GivenADeployKindNoneProject_WhenProposed_ThenNoDeployOrReleaseWorkflowIsWritten", async () => {
     await proposer.onRepoRegistered(project, TARGET);
     const { proposal } = host.baselineProposals[0]!;
     expect(proposal.body).not.toContain("deploy.yml");
     expect(proposal.body).not.toContain("release.yml");
-    expect(proposal.body).not.toContain("--deploy-kind");
     expect(
       JSON.parse(proposal.files.find((f) => f.path === ".andy/baseline.json")!.content),
     ).toMatchObject({ deployKind: "none" });
   });
 
-  it("GivenACloudRunProject_WhenProposed_ThenDeployAndReleaseAreLeftForFinishWithTheKind", async () => {
+  it("GivenACloudRunProject_WhenProposed_ThenDeployAndReleaseWorkflowsAreInThePr", async () => {
     const cloudRun = { ...project, deployKind: "cloud-run" as const };
     await proposer.onRepoRegistered(cloudRun, TARGET);
     const { proposal } = host.baselineProposals[0]!;
-    expect(proposal.files.map((f) => f.path)).not.toContain(".github/workflows/deploy.yml");
-    expect(proposal.body).toContain("`.github/workflows/deploy.yml`: missing");
-    expect(proposal.body).toContain("`.github/workflows/release.yml`: missing");
-    expect(proposal.body).toContain("--branch baseline/eeeeeee --deploy-kind cloud-run");
+    const paths = proposal.files.map((f) => f.path);
+    expect(paths).toContain(".github/workflows/deploy.yml");
+    expect(paths).toContain(".github/workflows/release.yml");
     expect(
       JSON.parse(proposal.files.find((f) => f.path === ".andy/baseline.json")!.content),
     ).toMatchObject({ deployKind: "cloud-run" });

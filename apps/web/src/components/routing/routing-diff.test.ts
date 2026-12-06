@@ -9,11 +9,20 @@ const base = (): RoutingFields =>
     providers: DEFAULT_ROUTING.providers,
     tiers: DEFAULT_ROUTING.tiers,
     steps: DEFAULT_ROUTING.steps,
+    modes: DEFAULT_ROUTING.modes,
   });
 
 describe("routingChanges", () => {
   it("GivenNoEdit_WhenCompared_ThenNoChanges", () => {
     expect(routingChanges(base(), base())).toEqual([]);
+  });
+
+  it("GivenAStepSetToAgent_WhenCompared_ThenItNamesTheStepAndBothModes", () => {
+    const draft = base();
+    draft.modes.brief = "agent";
+    expect(routingChanges(base(), draft)).toEqual([
+      { part: "mode:brief", summary: "Project brief: Inline → Agent" },
+    ]);
   });
 
   it("GivenARouteAddedAtTheEnd_WhenCompared_ThenItNamesTheTierAndRoute", () => {

@@ -508,8 +508,14 @@ export class RoadmapReader {
     return this.build(project, tickets, milestones, this.poolFor(canRead));
   }
 
-  /** `canRead` leaves out projects the caller may not read, before the project cap. */
-  async all(canRead: (projectId: string) => Promise<boolean>): Promise<Roadmap> {
+  /**
+   * `canRead` leaves out projects the caller may not read, before the project cap. `estimates`
+   * false skips the cost ranges (a count needs none, AI-539), and the boards they read.
+   */
+  async all(
+    canRead: (projectId: string) => Promise<boolean>,
+    { estimates = true }: { estimates?: boolean } = {},
+  ): Promise<Roadmap> {
     const all = [...(await this.tracker.listProjects())].sort((a, b) => a.key.localeCompare(b.key));
     const allowed = await Promise.all(all.map((p) => canRead(p.id)));
     const readable = all.filter((_, i) => allowed[i]);
@@ -519,7 +525,7 @@ export class RoadmapReader {
       Promise.all(projects.map((p) => this.milestonesOf(p.id))),
     ]);
     // One pool for every project: the other projects' boards are read once, not once each.
-    const pool = this.poolFor(canRead);
+    const pool = estimates ? this.poolFor(canRead) : null;
     return {
       projects: await Promise.all(
         projects.map((p, i) => this.build(p, boards[i]!, milestones[i]!, pool)),

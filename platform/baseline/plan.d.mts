@@ -38,8 +38,8 @@ export function renderReport(r: {
   source: string;
   sha: string;
   ref: string;
-  branch: string;
   plan: BaselinePlan;
   settings: { results: SectionResult[] } | { error: string };
-  deployKind?: DeployKind;
+  /** The installation's accepted access (AI-563): links the page to accept `workflows` when held. */
+  appAccess?: { workflows: boolean; acceptUrl: string } | null;
 }): string;

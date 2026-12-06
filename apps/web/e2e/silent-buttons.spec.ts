@@ -65,8 +65,16 @@ async function markButtons(page: Page, shell: boolean): Promise<number> {
 /**
  * Waits until the page has stopped changing by itself (a read landing, a live update), so that
  * churn isn't taken for the next click's feedback. Gives up after a second.
+ *
+ * First waits for any write an earlier click started (the Saving bar, WriteProgress) to settle:
+ * a control ignores clicks while its write is pending, so pressing it then reads as silent
+ * (AI-579: the milestone page's "Approved" after "Not reviewed", on a loaded CI runner).
  */
 async function quiet(page: Page) {
+  await page
+    .locator('[role="progressbar"][aria-label="Saving"]')
+    .waitFor({ state: "detached", timeout: 5_000 })
+    .catch(() => {});
   await page.evaluate(
     () =>
       new Promise<void>((resolve) => {

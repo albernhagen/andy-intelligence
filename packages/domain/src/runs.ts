@@ -522,13 +522,22 @@ export class RunService {
    * `requestProjectTask`. No cap on drafts per epic (AI-481, Andy 2026-12-03): every draft is
    * started by Andy (a click, or answering its questions), so redrafting can't loop on its own.
    */
-  async requestEpicTask(projectId: string, epicRef: string, actor: EventActor): Promise<Run> {
-    requireCan(actor, "start_run", projectId);
+  async requestEpicTask(
+    projectId: string,
+    epicRef: string,
+    actor: EventActor,
+    /** Auto-plan's start (AI-546): as `system`, and refused while the project is paused. */
+    { auto = false }: { auto?: boolean } = {},
+  ): Promise<Run> {
+    if (!auto) requireCan(actor, "start_run", projectId);
     if (!this.executor || !this.epicTasks) {
       throw new DomainError("executor_unavailable", "no executor: connect GitHub first");
     }
     const project = await this.tracker.getProject(projectId);
     if (!project) throw notFound("project", projectId);
+    if (auto && project.paused) {
+      throw new DomainError("paused", `dispatch is paused for ${project.key}`);
+    }
     const repo = project.repos[0];
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
     const { epic, prompt } = await this.epicTasks.prepareTask(project, epicRef, repo);
