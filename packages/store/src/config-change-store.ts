@@ -216,6 +216,7 @@ export class FirestoreConfigChangeStore implements ConfigChangeStore {
     decision: ConfigChangeDecision,
     by: string,
     at: string,
+    pullRequest: ConfigChange["pullRequest"] = null,
   ): Promise<ConfigChange> {
     const ref = this.changes().doc(id);
     return this.db.runTransaction(async (tx) => {
@@ -230,6 +231,7 @@ export class FirestoreConfigChangeStore implements ConfigChangeStore {
         status: decision,
         decidedBy: by,
         decidedAt: at,
+        pullRequest,
       });
       tx.set(ref, decided);
       return decided;
