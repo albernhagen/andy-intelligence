@@ -213,7 +213,51 @@ describe("GitHubCodeHost", () => {
         fromFork: false,
         intoDefaultBranch: true,
         headSha: "abc",
+        size: null,
       });
+    });
+
+    it("GivenAPrWithItsDiffSize_WhenRead_ThenFilesAndLinesAreMapped", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/pulls/5`]: () =>
+          json(200, {
+            number: 5,
+            state: "open",
+            merged: false,
+            draft: false,
+            title: "AI-1: x",
+            body: null,
+            head: { ref: "b", sha: "abc", repo: { full_name: "a/b" } },
+            base: { ref: "main", repo: { full_name: "a/b", default_branch: "main" } },
+            html_url: "https://github.com/a/b/pull/5",
+            changed_files: 3,
+            additions: 120,
+            deletions: 4,
+          }),
+      });
+      expect((await host(fetch).getPullRequest("albernhagen/andy-intelligence", 5))?.size).toEqual({
+        files: 3,
+        additions: 120,
+        deletions: 4,
+      });
+    });
+
+    it("GivenACheckWithNotes_WhenAnnotationsRead_ThenTitlesAndMessagesReturnOrNull", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/check-runs/7/annotations`]: () =>
+          json(200, [
+            { title: "Changed-line coverage", message: "87.5% (7 of 8)" },
+            { title: null, message: "x".repeat(2000) },
+          ]),
+        [`GET ${R}/check-runs/8/annotations`]: () => json(404, { message: "Not Found" }),
+      });
+      const notes = await host(fetch).checkAnnotations("albernhagen/andy-intelligence", 7);
+      expect(notes?.[0]).toEqual({ title: "Changed-line coverage", message: "87.5% (7 of 8)" });
+      expect(notes?.[1]?.title).toBe("");
+      expect(notes?.[1]?.message).toHaveLength(1000);
+      expect(await host(fetch).checkAnnotations("albernhagen/andy-intelligence", 8)).toBeNull();
     });
 
     it("GivenAMergedPr_WhenDetailsRead_ThenBodyMergerAndTimeAreMapped", async () => {
@@ -251,13 +295,29 @@ describe("GitHubCodeHost", () => {
           json(200, {
             total_count: 101,
             check_runs: [
-              { name: "check", status: "completed", conclusion: "success", app: { id: 15368 } },
+              {
+                name: "check",
+                status: "completed",
+                conclusion: "success",
+                app: { id: 15368 },
+                id: 4,
+                html_url: "https://github.com/a/b/runs/4",
+              },
             ],
           }),
       });
       expect(await host(fetch).listHeadChecks("albernhagen/andy-intelligence", "abc")).toEqual({
         complete: false,
-        items: [{ name: "check", status: "completed", conclusion: "success", sourceId: "15368" }],
+        items: [
+          {
+            name: "check",
+            status: "completed",
+            conclusion: "success",
+            sourceId: "15368",
+            id: 4,
+            url: "https://github.com/a/b/runs/4",
+          },
+        ],
       });
     });
 
