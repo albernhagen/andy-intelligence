@@ -84,6 +84,15 @@ resource "google_cloud_run_v2_service_iam_member" "deployer_run" {
   member   = "serviceAccount:${google_service_account.deployer.email}"
 }
 
+# The deployer reads the runtime settings it ships (ADR-0215); it could already read them off the
+# service.
+resource "google_secret_manager_secret_iam_member" "deployer_reads_runtime_settings" {
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.runtime_settings.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.deployer.email}"
+}
+
 # Promote (dev-and-prod, on prod): release.yml, as this identity, checks the dev digest exists
 # before traffic moves (cloud-run-release-check, AI-390) and tags it release-<hex> so the dev
 # repo's cleanup keeps what prod runs (AI-389). No tag-only predefined role exists, so writer on

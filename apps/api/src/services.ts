@@ -168,6 +168,9 @@ export interface Services extends Required<ToolServices> {
 /** A module's routes: registered from its own file and listed once in `public-routes.ts` or `api-routes.ts`. */
 export type RouteModule = (app: OpenAPIHono<AuthEnv>, services: Services) => void;
 
+/** The platform's own project (andy-intelligence): platform feedback is filed here (AI-567). */
+export const PLATFORM_PROJECT_ID = "ai";
+
 /** The stores whose reads the read meter counts (AI-315). */
 /**
  * Each metered store's read methods (AI-315), listed so a write is never counted and a new read
@@ -197,6 +200,7 @@ export const METERED_READS = {
     "listPending",
     "latestDecision",
     "getLookupCursor",
+    "listRouted",
   ],
   reviewFindings: ["recent"],
   releaseNotes: ["get", "listForProject"],
@@ -864,6 +868,16 @@ export function createServices(raw: AppDeps): Services {
         undefined,
         // AI-540: accepting opens the App's PR adding the rule to the file.
         connection ? new ConnectedCodeHost(connection) : null,
+        // AI-567 (ADR-0214): managed projects' platform-wide lessons become tickets in project
+        // `ai`, the platform's own (its repo is the baseline source), capped per project per day.
+        {
+          projectId: PLATFORM_PROJECT_ID,
+          tickets: service,
+          comments: deps.tracker,
+          appUrl:
+            deps.email?.appUrl ??
+            (deps.publicHost ? `https://${deps.publicHost}` : "http://localhost"),
+        },
       )
     : null;
   // AI-159: the What's new read; absent without a release-note store (route and tool both).

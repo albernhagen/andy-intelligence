@@ -4,6 +4,7 @@ import {
   ConfigDecisionRequest,
   ConfigDecisionResult,
   ConfigProposalSweep,
+  ConfigScopeRequest,
   type ReviewFindingSource,
 } from "@andy/contracts";
 import type { ConfigProposals } from "@andy/domain";
@@ -36,6 +37,8 @@ const ListQuery = z.object({
     .string()
     .regex(/^[a-z][a-z0-9]{0,9}$/)
     .optional(),
+  /** AI-567: `routed` lists those filed as platform-feedback tickets instead of pending ones. */
+  status: z.enum(["pending", "routed"]).optional(),
 });
 
 const decideRoute = (decision: "accept" | "reject") =>
@@ -67,7 +70,7 @@ const routes = {
     responses: {
       200: json(
         z.array(ConfigChange),
-        "Every pending config change (of one project), newest first",
+        "Every pending config change (of one project), newest first; with status=routed, the latest 50 filed as platform feedback (AI-567)",
       ),
       422: json(ErrorBody, "Unknown project"),
     },
@@ -106,6 +109,24 @@ const routes = {
       503: json(ErrorBody, "GitHub isn't connected"),
     },
   }),
+  scope: createRoute({
+    ...secured,
+    method: "post",
+    path: "/api/config-changes/{changeId}/scope",
+    request: {
+      params: ChangeParams,
+      body: { content: { "application/json": { schema: ConfigScopeRequest } }, required: true },
+    },
+    responses: {
+      200: json(
+        ConfigChange,
+        "Rerouted (AI-567): platform files its platform-feedback ticket now; project keeps it pending for Accept, or reopens a routed one",
+      ),
+      403: json(ErrorBody, "Only the owner decides config changes"),
+      409: json(ErrorBody, "Locked scope, decided, or the platform project's own"),
+      422: json(ErrorBody, "Unknown config change"),
+    },
+  }),
   accept: decideRoute("accept"),
   reject: decideRoute("reject"),
 };
@@ -114,9 +135,21 @@ export function registerConfigProposalRoutes(
   app: OpenAPIHono<AuthEnv>,
   proposals: ConfigProposals,
 ): void {
-  app.openapi(routes.list, async (c) =>
-    c.json(await proposals.listPending(c.req.valid("query").projectId), 200),
-  );
+  app.openapi(routes.list, async (c) => {
+    const { projectId, status } = c.req.valid("query");
+    return c.json(
+      status === "routed"
+        ? await proposals.listRouted(projectId)
+        : await proposals.listPending(projectId),
+      200,
+    );
+  });
+
+  app.openapi(routes.scope, async (c) => {
+    const { changeId } = c.req.valid("param");
+    const { scope } = c.req.valid("json");
+    return c.json(await proposals.setScope(changeId, scope, actorOf(c.get("identity"))), 200);
+  });
 
   app.openapi(routes.sweep, async (c) =>
     c.json(await proposals.sweep(c.req.valid("param").projectId), 200),

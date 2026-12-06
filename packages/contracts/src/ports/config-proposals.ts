@@ -1,6 +1,7 @@
 import type { ConfigChange } from "../entities";
 import type { ConfigChangeLog } from "./config-changes";
 import type {
+  ConfigChangeScope,
   ProposalLookupCursor,
   ReviewFinding,
   ReviewVerdict,
@@ -88,6 +89,41 @@ export interface ConfigChangeStore extends ConfigChangeLog {
    * `conflict` when the change isn't pending (decided meanwhile), `not_found` when unknown.
    */
   appendReason(id: string, text: string): Promise<ConfigChange>;
+  /**
+   * A pending change's scope and its reason (AI-567); nothing else changes. Atomic. `conflict`
+   * when the change isn't pending, `not_found` when unknown.
+   */
+  setScope(id: string, scope: ConfigChangeScope, reason: string | null): Promise<ConfigChange>;
+  /**
+   * Pending → routed (AI-567), recording who and when, scope `platform`: the claim, taken before
+   * its ticket is filed so two callers can't both file one (`platformTicket` null until
+   * `attachTicket`). Atomic. `conflict` when the change isn't pending, `not_found` when unknown.
+   */
+  route(id: string, by: string, at: string): Promise<ConfigChange>;
+  /**
+   * Sets a routed change's platform-feedback `ticket`. Atomic. `conflict` unless routed with no
+   * ticket yet, `not_found` when unknown.
+   */
+  attachTicket(
+    id: string,
+    ticket: NonNullable<ConfigChange["platformTicket"]>,
+  ): Promise<ConfigChange>;
+  /**
+   * Routed → pending with `scope` and `reason` (default `project`: Andy kept it in its project;
+   * `platform`: its filing failed, AI-567). The decision is cleared, `platformTicket` kept for
+   * reference. Atomic. `conflict` unless routed.
+   */
+  unroute(id: string, reason: string, scope?: ConfigChangeScope): Promise<ConfigChange>;
+  /**
+   * Routed changes (of one project when given), newest decided first, at most `limit` (capped
+   * at PLATFORM_FEEDBACK_LIMITS.listRouted).
+   */
+  listRouted(projectId: string | undefined, limit: number): Promise<ConfigChange[]>;
+  /**
+   * Takes one of the project's automatic platform-feedback slots for `day` (`YYYY-MM-DD`, UTC),
+   * atomically: false, and nothing written, when `cap` are already taken that day (AI-567).
+   */
+  takeFeedbackSlot(projectId: string, day: string, cap: number): Promise<boolean>;
 }
 
 /** Longest reason `appendReason` leaves on a change. */

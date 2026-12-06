@@ -116,6 +116,8 @@ jobs:
         with:
           service: ${{ steps.config.outputs.service }}
           region: ${{ steps.config.outputs.region }}
+          # Terraform's runtime settings, shipped with the image (ADR-0215).
+          settings-secret: ${{ steps.config.outputs.service }}-runtime-settings
           image: ${{ steps.config.outputs.source-image }}@${{ steps.check.outputs.image-digest }}
           smoke-checks: ${{ vars.DEPLOY_SMOKE_CHECKS }}
           smoke-checks-other-hosts: ${{ vars.DEPLOY_SMOKE_CHECKS_OTHER_HOSTS }}

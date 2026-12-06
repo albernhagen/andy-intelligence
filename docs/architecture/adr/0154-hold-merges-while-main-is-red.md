@@ -1,6 +1,6 @@
 ---
 title: Hold control-plane merges while the default branch is red
-status: proposed
+status: proposed, amended by 0219 (a PR that fixes a red main merges through the hold)
 date: 2026-11-25
 amends: 0124 (one more wait reason in the merge verdict), 0150 (the queue holds instead of dropping)
 ---

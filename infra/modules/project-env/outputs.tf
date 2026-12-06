@@ -28,6 +28,11 @@ output "preview_service_name" {
   value       = var.preview_enabled ? google_cloud_run_v2_service.preview[0].name : null
 }
 
+output "runtime_settings_secret" {
+  description = "Secret the main service's deploys read their settings from (cloud-run-safe-deploy `settings-secret`, ADR-0215)."
+  value       = google_secret_manager_secret.runtime_settings.secret_id
+}
+
 output "runtime_email" {
   description = "Main service's runtime identity (project-budget's kill_switch_runtime_sa)."
   value       = google_service_account.runtime.email

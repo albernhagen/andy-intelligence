@@ -34,7 +34,7 @@ type Secrets =
   | { kind: "read"; value: { repo: boolean; environment: boolean } }
   | { kind: "unknown"; error: string };
 
-type StepSpec = Omit<OnboardingStep, "status" | "marked" | "label">;
+type StepSpec = Omit<OnboardingStep, "status" | "marked" | "label" | "owner">;
 
 function agentTokenParts(input: {
   /** Null: the sync isn't configured (or the repo is the baseline source). */
