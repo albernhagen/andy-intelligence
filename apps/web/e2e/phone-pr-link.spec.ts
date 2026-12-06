@@ -69,7 +69,11 @@ test("phone: an open PR shows Open PR, clear of the bars", async ({ page }) => {
 test("phone: a merged PR shows no link", async ({ page }) => {
   await page.clock.setFixedTime(SEED_NOW);
   await linkPr(page, "merged");
+  // Wait for the history with the merged PR: else "no link" passes before it arrives, and the
+  // test can end while the route handler still reads the response ("Response has been disposed").
+  const history = page.waitForResponse("**/api/projects/ai/tickets/*/events");
   await page.goto("/p/ai/t/AI-7");
+  await history;
   const panel = page.getByRole("dialog", { name: /^AI-7: / });
   await expect(panel.getByRole("status", { name: "Status" })).toBeVisible();
   await expect(panel.getByRole("link", { name: "Open PR #88" })).toHaveCount(0);

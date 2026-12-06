@@ -1,18 +1,21 @@
 name: Baseline — check
 description: >-
-  Lockfile sources, lint, context budget, typecheck, test with coverage and build a pnpm repo (ADR-0022, ADR-0046, project baseline ADR-0031/ADR-0038).
+  Lockfile sources, lint, context budget, typecheck, test with coverage and build a pnpm repo, plus
+  actionlint on its workflows and terraform fmt/validate/test on its infra/ (ADR-0022, ADR-0024,
+  ADR-0027, ADR-0046, project baseline ADR-0031/ADR-0038).
   Needs package.json (packageManager pinned), pnpm-lock.yaml, .nvmrc, the scripts
   lint, typecheck, test (vitest), build, and @vitest/coverage-v8 with coverage floors in the vitest
   config (AI-407). Run after actions/checkout (fetch-depth 2 on a PR, for changed-line coverage).
-  `part: all` (the default) installs once and runs the four side by side in this one job, so the
-  required `check` is one check that still takes a few minutes (AI-554: one job, not a job per
-  part). `part` can pick one piece instead.
+  `part: all` (the default) installs once and runs the six side by side in this one job, so the
+  required `check` is one check that still takes a few minutes (AI-554, AI-555: one job, not a job
+  per part). `part` can pick one piece instead.
 
 inputs:
   part:
     description: >-
-      all (lint, typecheck, test and build side by side), or one of lint (lockfile sources, lint,
-      context budget), typecheck, test (with coverage and its floors), build.
+      all (every piece side by side), or one of lint (lockfile sources, lint, context budget),
+      typecheck, test (with coverage and its floors), build, actionlint (workflows), terraform
+      (fmt -check, validate and test for each folder with .tf files under infra/ and template/infra/).
     default: all
 
 runs:
@@ -24,7 +27,34 @@ runs:
       env:
         PART: ${{ inputs.part }}
       run: |
-        case "$PART" in all|lint|typecheck|test|build) ;; *) echo "::error::Unknown part '$PART'"; exit 1 ;; esac
+        case "$PART" in all|lint|typecheck|test|build|actionlint|terraform) ;; *) echo "::error::Unknown part '$PART'"; exit 1 ;; esac
+    # actionlint (checksum-verified release binary) when the repo has workflows; terraform, at the
+    # repo's .terraform-version, when it has infra/. Each piece passes with a note when its folder
+    # is missing (AI-555: they were the `actionlint` and `terraform` jobs).
+    - name: Workflow and Terraform tools
+      id: tools
+      if: inputs.part == 'all' || inputs.part == 'actionlint' || inputs.part == 'terraform'
+      shell: bash
+      env:
+        PART: ${{ inputs.part }}
+      run: |
+        if [ "$PART" != terraform ] && [ -d .github/workflows ]; then
+          bash "$GITHUB_ACTION_PATH/../actionlint/install.sh"
+          echo "actionlint=$RUNNER_TEMP/actionlint" >> "$GITHUB_OUTPUT"
+        fi
+        if [ "$PART" != actionlint ] && [ -d infra ]; then
+          if [ ! -f .terraform-version ]; then
+            echo "::error title=terraform::infra/ exists but .terraform-version is missing (ADR-0024)"
+            exit 1
+          fi
+          echo "terraform-version=$(cat .terraform-version)" >> "$GITHUB_OUTPUT"
+        fi
+    - if: steps.tools.outputs.terraform-version != ''
+      uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+      with:
+        terraform_version: ${{ steps.tools.outputs.terraform-version }}
+        # The wrapper buffers output for step outputs, which nothing reads here.
+        terraform_wrapper: false
     - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
     - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
@@ -36,13 +66,15 @@ runs:
     # each log is printed, in a group, as its piece ends (so error annotations still show). The step
     # fails when any piece failed, naming which. On a push to the default branch the context budget
     # warns, never fails; the context-budget-trim workflow records the trim (AI-344, ADR-0138).
-    - name: ${{ inputs.part == 'all' && 'Lint, typecheck, test and build, side by side' || inputs.part }}
+    - name: ${{ inputs.part == 'all' && 'Lint, typecheck, test, build, actionlint and terraform, side by side' || inputs.part }}
       id: check
       shell: bash
       env:
         PART: ${{ inputs.part }}
         REPORT: ${{ github.event_name == 'push' && github.ref_name == github.event.repository.default_branch && '--report' || '' }}
         SCRIPTS: ${{ github.action_path }}/../../../scripts
+        ACTIONLINT: ${{ steps.tools.outputs.actionlint }}
+        TERRAFORM: ${{ steps.tools.outputs.terraform-version != '' && format('{0}/../terraform-check/terraform.sh', github.action_path) || '' }}
       run: bash "$GITHUB_ACTION_PATH/check.sh"
     # Per-package table and, on a PR, changed-line coverage (a warning, never a failure) in the job
     # summary. It runs when the floors fail too, so the table shows what dropped. The PR's change is

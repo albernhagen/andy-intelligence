@@ -137,12 +137,20 @@ describe("epic breakdowns over MCP and REST (AI-383)", () => {
     expect(overview.data.needsYou.epicBreakdowns).toBe(1);
     const waiting = await t.call("/api/epic-breakdowns/waiting");
     expect(waiting.status).toBe(200);
-    // The same list; MCP adds each question's drafted tickets (AI-526).
+    // The same list; MCP adds each question's drafted tickets (AI-526), marked inferred (AI-568).
     expect(await waiting.json()).toEqual(
       inbox.data.epicBreakdowns.map(
-        ({ questionTickets: _, ...w }: { questionTickets: unknown }) => w,
+        ({
+          questionTickets: _,
+          questionTicketsNote: __,
+          ...w
+        }: {
+          questionTickets: unknown;
+          questionTicketsNote: unknown;
+        }) => w,
       ),
     );
+    expect(inbox.data.epicBreakdowns[0].questionTicketsNote).toMatch(/question's wording/);
 
     const approved = await mcp("approve_epic_breakdown", { ticket: epic.key });
     expect(approved.isError).toBe(false);
@@ -221,7 +229,8 @@ describe("epic breakdown questions through the real services (AI-481)", () => {
     ).toBe(false);
     const [run] = await planEpicRuns(t, project.id);
     expect(run).toMatchObject({ ticketId: epic.id, status: "queued" });
-    expect(run!.prompt).toContain('"answers":[{"question":"Sync to Strava?","answer":"Yes"}');
+    // AI-559: every answer on the epic, oldest answer first.
+    expect(run!.prompt).toContain('{"question":"Sync to Strava?","answer":"Yes"}]');
   });
 
   it("GivenTheDialIsFull_WhenTheLastRequiredQuestionIsAnswered_ThenTheAnswerStandsAndTheRefusalIsLogged", async () => {

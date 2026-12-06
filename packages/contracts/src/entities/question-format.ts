@@ -103,6 +103,20 @@ export const DraftAnswer = z.object({
 });
 export type DraftAnswer = z.infer<typeof DraftAnswer>;
 
+/** The most settled decisions a draft keeps from earlier rounds (AI-559): the newest win. */
+export const SETTLED_ANSWERS_MAX = 50;
+
+/**
+ * A decision Andy settled in an earlier round of a draft (AI-559): the question line as asked and
+ * his answer. A redraft replaces the draft and its `answers`, so each draft keeps the earlier
+ * rounds' answers here and every redraft's prompt carries them, so none is asked again.
+ */
+export const SettledAnswer = z.object({
+  question: z.string().trim().min(1).max(DRAFT_QUESTION_LIMITS.question),
+  answer: z.string().trim().min(1).max(DRAFT_QUESTION_LIMITS.answer),
+});
+export type SettledAnswer = z.infer<typeof SettledAnswer>;
+
 /**
  * `POST …/answers`: answer one question of a waiting draft, by its 0-based index. `draftedAt` is
  * the draft's stamp as the client read it (a plan's `proposedAt`): a redraft changes it, so a

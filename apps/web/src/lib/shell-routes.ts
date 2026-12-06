@@ -15,7 +15,8 @@ export interface NavItem {
 }
 
 /**
- * The six destinations (AI-335). Inbox leads: it is where Andy decides. What's new is per project.
+ * The destinations (AI-335). Inbox leads: it is where Andy decides. What's new and Releases are per
+ * project; Releases has its own entry (AI-550), so what shipped is one click away.
  */
 export function destinations(scope: Scope, pathname: string, section: Section | null): NavItem[] {
   const items: NavItem[] = [
@@ -35,13 +36,13 @@ export function destinations(scope: Scope, pathname: string, section: Section | 
       icon: ChartColumn,
     },
   ];
-  if (scope.kind === "project")
-    items.push({
-      label: "What's new",
-      to: `/p/${encodeURIComponent(scope.projectId)}/whats-new`,
-      // Releases (AI-189: M6.10) sits under What's new.
-      current: /\/(whats-new|releases)\/?$/.test(pathname),
-    });
+  if (scope.kind === "project") {
+    const base = `/p/${encodeURIComponent(scope.projectId)}`;
+    items.push(
+      { label: "What's new", to: `${base}/whats-new`, current: /\/whats-new\/?$/.test(pathname) },
+      { label: "Releases", to: `${base}/releases`, current: /\/releases\/?$/.test(pathname) },
+    );
+  }
   return items;
 }
 
@@ -55,15 +56,12 @@ export const PROJECTS_LINKS: readonly { label: string; to: string }[] = [
   { label: "Add project", to: "/projects/new" },
 ];
 
-/** Screens under a destination, reached from its page and the palette (AI-189: M6.10). */
+/** Screens under a destination, reached from its page and the palette. */
 export function projectPageLinks(scope: Scope): { label: string; to: string }[] {
   if (scope.kind !== "project") return [];
   const base = `/p/${encodeURIComponent(scope.projectId)}`;
   // Setup (AI-430): always reachable from the palette, finished or not.
-  return [
-    { label: "Releases", to: `${base}/releases` },
-    { label: "Setup", to: `${base}/setup` },
-  ];
+  return [{ label: "Setup", to: `${base}/setup` }];
 }
 
 /** Every page the shell can open in this scope: what the palette's "Go to" lists. */
