@@ -18,7 +18,7 @@ describe("dispatch status at the warn cap", () => {
 
     expect(
       await within(list).findByText(
-        "Dispatch: subscription quota is at warn: one agent task at a time across all projects",
+        "Subscription quota is at warn: one agent task at a time across all projects.",
       ),
     ).toBeTruthy();
   });

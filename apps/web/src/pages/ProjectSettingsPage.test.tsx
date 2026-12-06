@@ -184,7 +184,7 @@ describe("project settings page", () => {
     expect((limits.getByLabelText("Agent tasks at once") as HTMLInputElement).value).toBe("3");
     expect((limits.getByLabelText("Questions per day") as HTMLInputElement).value).toBe("7");
     expect(isOn(limits.getByRole("switch", { name: "Paused" }))).toBe(true);
-    expect(limits.getByText("Dispatch: paused by you")).toBeTruthy();
+    expect(limits.getByText("Nothing starts: you paused this project.")).toBeTruthy();
 
     const defaults = await open(h, "Defaults");
     expect(picked(defaults.getByRole("radiogroup", { name: "Default worker" }))).toBe(
@@ -372,7 +372,7 @@ describe("project settings page", () => {
       lastDispatch: { decision: "prs_waiting_cap", at: "2026-11-09T12:00:00.000Z" },
     });
     await h.queryClient.invalidateQueries();
-    expect(await screen.findByText(/too many agent PRs are waiting/)).toBeTruthy();
+    expect(await screen.findByText(/too many agent PRs wait for you/)).toBeTruthy();
   });
 
   it("GivenAnUnknownProject_WhenItsSettingsOpen_ThenNotFound", async () => {
@@ -451,7 +451,7 @@ describe("/projects", () => {
       await h.quota.save([reading]);
       await h.queryClient.invalidateQueries();
       const list = await settings();
-      await within(list).findByText(/Dispatch: subscription quota is at its reserve/);
+      await within(list).findByText(/Nothing new starts: subscription quota is at its reserve/);
       return { h, list, reading };
     }
 
