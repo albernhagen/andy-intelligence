@@ -192,6 +192,10 @@ function ItemRow({
           <Button size="sm" variant="outline" type="button" onClick={() => setDraft(null)}>
             Cancel
           </Button>
+          <p className="w-full text-xs text-muted-foreground">
+            The reason is written to the repo's <code>.andy/baseline.json</code> and the update PR,
+            so a public repo shows it.
+          </p>
         </form>
       ) : (
         item.reason && (
