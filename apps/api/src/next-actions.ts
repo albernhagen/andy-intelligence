@@ -7,8 +7,10 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import {
+  boardCards,
   can,
   nextActions,
+  workViewCounts,
   type BoardReader,
   type BriefService,
   type MergeHoldReader,
@@ -84,7 +86,8 @@ export class NextActionsReader {
       setup: await this.setupFacts(projectId, storyCount, actor),
       roadmap,
       needsYou: open.filter((t) => t.needsAttention && !CLOSED.has(t.stage)).length,
-      blocked: roadmap ? roadmap.epics.reduce((n, e) => n + e.counts.blocked, 0) : 0,
+      // The board's Blocked chip, from the same tickets and rule, so the two numbers agree.
+      blocked: workViewCounts(boardCards(open), new Map(tickets.map((t) => [t.id, t]))).blocked,
       // Past the cap only: a flaky check re-running for a few minutes isn't worth a line.
       mainRed: holds
         .filter((h) => h.raised)

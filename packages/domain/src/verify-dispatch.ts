@@ -511,7 +511,7 @@ export class VerifyResults {
           ...v,
           status: "waiting",
           runId: null,
-          reason: `verify task ${run.id} ended without a verdict`,
+          reason: "The verify task ended without a verdict",
           updatedAt: this.now().toISOString(),
         }),
         ["started"],
@@ -557,20 +557,21 @@ export class VerifyResults {
       if (ticket.stage !== "verifying") continue;
       if (tv.verdict === "pass") {
         await this.tickets.move(run.projectId, ticket.id, "done", "system", {
-          reason: `Verify task ${run.id} passed it on ${url ?? "the deployment"}`,
+          reason: `The verify task passed it on ${url ?? "the deployment"}`,
         });
         await this.tracker.addComment(run.projectId, ticket.id, verdictComment(tv, url), "system");
       } else {
         // AI-458: decided before the move, so a ticket with a fix queued is never flagged.
         const fix = await this.fixPlan(run, ticket);
         await this.tickets.move(run.projectId, ticket.id, "in_progress", "system", {
-          reason: `Verify task ${run.id} failed it`,
+          reason: "The verify task failed it",
           fixQueued: fix.kind === "queue",
         });
         if (fix.kind !== "queue") {
           await this.tickets.flag(run.projectId, ticket.id, "system", {
             cause: "verify_failed",
-            note: `Verify task ${run.id} failed it: its report is on the timeline.`,
+            note: "The verify task failed it: its report is on the timeline.",
+            run: { id: run.id, step: "verify" },
           });
         }
         await this.tracker.addComment(run.projectId, ticket.id, verdictComment(tv, url), "system");
@@ -632,13 +633,14 @@ export class VerifyResults {
         "system",
       );
       await this.tickets.move(run.projectId, ticket.id, "ready", "system", {
-        reason: `Fix ${attempt} of ${MAX_FIX_TASKS_PER_TICKET} after verify task ${run.id} failed it`,
+        reason: `Fix ${attempt} of ${MAX_FIX_TASKS_PER_TICKET} after the verify task failed it`,
       });
     } catch (err) {
       log("ERROR", "fix task not queued", { ticket: ticket.key, error: String(err) });
       await this.tickets.flag(run.projectId, ticket.id, "system", {
         cause: "verify_failed",
-        note: `Verify task ${run.id} failed it and its fix build couldn't be queued: start a build by hand.`,
+        note: "The verify task failed it and its fix build couldn't be queued: start a build by hand.",
+        run: { id: run.id, step: "verify" },
       });
     }
   }
