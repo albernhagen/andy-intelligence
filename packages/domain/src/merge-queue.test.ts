@@ -23,6 +23,8 @@ interface FakePr {
   checks: "green" | "pending" | "failed";
   open: boolean;
   ineligible?: string;
+  /** AI-596: its head passes the checks red on main (it fixes main). */
+  fixes?: boolean;
 }
 
 /** A repo and its PRs as the judges see them; merging moves the default branch. */
@@ -59,7 +61,8 @@ class World implements QueueJudge {
     if (!pr?.open) return { state: "gone", detail: "closed" };
     if (pr.ineligible) return { state: "ineligible", headSha: pr.head, reasons: [pr.ineligible] };
     const red = this.red.get(repo);
-    if (red) return { state: "held", headSha: pr.head, checks: red, mainSha: MAIN_TIP };
+    const fix = red && pr.fixes && pr.checks === "green" && pr.contains === this.tip;
+    if (red && !fix) return { state: "held", headSha: pr.head, checks: red, mainSha: MAIN_TIP };
     if (pr.checks === "failed")
       return { state: "failed", headSha: pr.head, reasons: ["checks_failed"] };
     if (pr.checks === "pending")
@@ -70,6 +73,7 @@ class World implements QueueJudge {
       headSha: pr.head,
       baseRef: "main",
       baseSha: this.tip,
+      ...(fix ? { fixesMainRed: true } : {}),
     };
     const hook = this.beforeMerge;
     this.beforeMerge = null;
@@ -584,6 +588,34 @@ describe("MergeQueue while main is red (AI-382)", () => {
       raisedAt: null,
       sha: MAIN_TIP,
     });
+  });
+
+  it("GivenAHeldQueue_WhenAFixIsOfferedBehindAHeldPr_ThenTheFixMergesTheOtherStaysHeldAndTheHoldIsKept", async () => {
+    world.red.set(REPO, ["ci"]);
+    world.add(1);
+    world.add(2, { fixes: true });
+    const q = queue();
+    await offer(q, 1);
+    expect(await offer(q, 2)).toMatchObject({ result: "merged" });
+    expect(world.merges).toEqual([2]);
+    // Main's new tip hasn't reported yet: the other PR stays held and the hold isn't released.
+    expect((await store.get(REPO)).entries.map((e) => e.number)).toEqual([1]);
+    expect((await store.get(REPO)).mainRed).not.toBeNull();
+
+    // Main turns green: the held PR lacks the fix, so it is synced, as any PR behind main is.
+    world.red.delete(REPO);
+    await q.advanceFor(REPO, [], true);
+    expect(world.syncs.map((s) => s.number)).toEqual([1]);
+    expect((await store.get(REPO)).mainRed).toBeNull();
+  });
+
+  it("GivenAHeldQueue_WhenAFixIsBehindMain_ThenItIsHeldNotSynced", async () => {
+    world.red.set(REPO, ["ci"]);
+    world.add(1, { fixes: true, contains: sha(0) });
+    const q = queue();
+    expect(await offer(q, 1)).toMatchObject({ result: "queued", reason: "main_red: ci" });
+    expect(world.syncs).toEqual([]);
+    expect(world.merges).toEqual([]);
   });
 
   it("GivenAHeldQueue_WhenACheckCompletesOnAnotherCommit_ThenNothingIsJudgedUntilOneCompletesOnTheRedTip", async () => {

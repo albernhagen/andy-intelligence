@@ -24,8 +24,7 @@ import {
   requireCan,
   ticketKeyFor,
   ticketMergeMode,
-  NOT_MAIN,
-  readMainChecks,
+  mainFactsFor,
   type QueueJudgement,
   type QueueMergeResult,
   systemReasonOf,
@@ -326,9 +325,8 @@ export class PullRequestMerger {
         upToDate: baseSha ? await this.upToDate(repo, pr, baseSha) : null,
         openFindings: await openFindingsFor(this.findings, project.id, repo, pr, "merge-pr"),
         readyForReview: ticket?.stage === "ready_for_review",
-        mainChecks: pr.intoDefaultBranch
-          ? await readMainChecks(host, repo, pr.baseRef, baseSha, "merge-pr")
-          : NOT_MAIN,
+        // AI-596 (ADR-0219): main's checks, and whether this head fixes a red main.
+        ...(await mainFactsFor(host, repo, pr, baseSha, { required, checks }, "merge-pr")),
       },
       mode,
       { ownerApproval },
@@ -377,7 +375,13 @@ export class PullRequestMerger {
     const judged = await this.evaluate(project, repo, pr, ownerApproval);
     const reasons = [...judged.verdict.reasons, ...judged.result.gateReasons];
     if (judged.state === "merge") {
-      return { state: "merge", headSha: pr.headSha, baseRef: pr.baseRef, baseSha: judged.baseSha! };
+      return {
+        state: "merge",
+        headSha: pr.headSha,
+        baseRef: pr.baseRef,
+        baseSha: judged.baseSha!,
+        fixesMainRed: judged.verdict.fixesMainRed,
+      };
     }
     if (judged.state === "behind") return { state: "behind", headSha: pr.headSha };
     if (judged.state === "held") {
