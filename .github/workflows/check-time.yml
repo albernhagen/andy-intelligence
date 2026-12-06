@@ -43,7 +43,6 @@ jobs:
             CI
             E2E
             Security scans
-            Secret scan
             Security review
             Adversarial review
             Release note

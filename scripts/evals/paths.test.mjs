@@ -32,6 +32,7 @@ describe("needsEvals", () => {
     "scripts/evals/run.mjs",
     "platform/actions/agent-evals/action.yml",
     ".github/workflows/agent-evals.yml",
+    ".github/workflows/sandbox-self-test.yml",
     "scripts/executor-report.mjs",
   ])("GivenMachineryPath_WhenCheckedWithMachinery_ThenRuns: %s", (path) => {
     expect(needsEvals([path], { machinery: true })).toBe(true);

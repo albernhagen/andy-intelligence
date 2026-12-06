@@ -4,16 +4,18 @@ Moved unchanged from [README.md](../README.md) "Develop" (AI-221); one link path
 
 ### Security checks on PRs (ADR-0025, ADR-0030)
 
-| Check                                                | Workflow                 | Fails on                                                                                                           |
-| ---------------------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| `trufflehog`                                         | `secret-scan.yml`        | Verified or unverifiable secrets                                                                                   |
-| `codeql (javascript-typescript)`, `codeql (actions)` | `security-scans.yml`     | Code scanning alerts, high or higher (ruleset)                                                                     |
-| `dependency-review`                                  | `security-scans.yml`     | New dependency with a high/critical advisory                                                                       |
-| `terraform-misconfig`                                | `security-scans.yml`     | Trivy HIGH/CRITICAL in `infra/`                                                                                    |
-| `image-scan` (not required yet)                      | `security-scans.yml`     | Root `Dockerfile` image: Trivy HIGH/CRITICAL with a fix, minus `.github/trivyignore.yaml`; also gates `deploy.yml` |
-| `security-review`                                    | `security-review.yml`    | Agent finding high/critical, unless labelled `security-accepted` (docs-only PRs skip the agent)                    |
-| `adversarial-review`                                 | `adversarial-review.yml` | Agent `blocker` with a failing scenario, unless labelled `review-accepted` (docs-only PRs skip the agent)          |
-| `agent-evals` (not required yet)                     | `agent-evals.yml`        | Agent-config change: pass rate under 90%, or input tokens +20%                                                     |
+One check per job, each a few minutes; pieces run side by side or as steps inside it (AI-554, AI-555).
+
+| Check                | Workflow                 | Fails on                                                                                                                                                                                                                                                                     |
+| -------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `check`              | `ci.yml`                 | Lint, typecheck, tests and coverage floors, build, actionlint (workflows), Terraform fmt/validate/test                                                                                                                                                                       |
+| `codeql`             | `security-scans.yml`     | Code scanning alerts, high or higher (ruleset). Both languages in one job, each its own analysis (`/language:<language>`)                                                                                                                                                    |
+| `scans`              | `security-scans.yml`     | Steps: TruffleHog (verified or unverifiable secrets), dependency review (new dependency with a high/critical advisory), Trivy HIGH/CRITICAL in `infra/`, root `Dockerfile` image (Trivy HIGH/CRITICAL with a fix, minus `.github/trivyignore.yaml`; also gates `deploy.yml`) |
+| `security-review`    | `security-review.yml`    | Agent finding high/critical, unless labelled `security-accepted` (docs-only PRs skip the agent)                                                                                                                                                                              |
+| `adversarial-review` | `adversarial-review.yml` | Agent `blocker` with a failing scenario, unless labelled `review-accepted` (docs-only PRs skip the agent)                                                                                                                                                                    |
+| `agent-evals`        | `agent-evals.yml`        | Agent-config change: pass rate under 90%, or input tokens +20%                                                                                                                                                                                                               |
+
+`security-review-record` and `adversarial-review-record` stay jobs of their own: they hold an OIDC token for the control plane, which must never share a job with PR code. `secret-scan.yml` is now a manual full-history TruffleHog run.
 
 Weekly + manual: `system-security-review.yml` opens a PR updating the threat model. Action pins are commit SHAs, bumped by Dependabot.
 
