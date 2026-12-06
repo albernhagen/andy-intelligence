@@ -179,7 +179,7 @@ describe("needsYouLine", () => {
   });
 });
 
-async function setup() {
+async function setup(notify?: (n: Notice) => Promise<void>) {
   const tracker = new InMemoryWorkTracker();
   await tracker.createProject({ key: "AI", name: "AI", repos: ["o/r"], autonomy: "gated" });
   const ledger = new InMemoryNotifyLedger();
@@ -189,7 +189,7 @@ async function setup() {
   const notifications = new EmailNotifications({
     tracker,
     ledger,
-    notifier: { notify: async (n) => void sent.push(n) },
+    notifier: { notify: notify ?? (async (n) => void sent.push(n)) },
     flushQueue: queue,
     appUrl: APP,
     now: () => now,
@@ -231,6 +231,20 @@ describe("EmailNotifications", () => {
       "6 tickets drafted. Answer 2 required questions; the last one redrafts it on its own.",
     );
     expect(sent[0]!.body).toContain(`${APP}/p/ai/t/${ticket.key}#breakdown`);
+  });
+
+  it("GivenAnOverdueWindowAndAHungMailer_WhenABreakdownWaits_ThenTheCallerIsNotHeldUp", async () => {
+    const { notifications, tracker, setNow } = await setup(() => new Promise<void>(() => {}));
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const other = await tracker.createTicket("ai", { type: "epic", title: "Two" }, "andy");
+    await notifications.planNeedsYou("ai", 1);
+    setNow(at(EMAIL_BATCH_WINDOW_MS * 2));
+    const call = notifications.breakdownNeedsYou(other, { tickets: 2, required: 0, optional: 0 });
+    const done = await Promise.race([
+      call.then(() => "returned"),
+      new Promise((r) => setTimeout(() => r("held"), 200)),
+    ]);
+    expect(done).toBe("returned");
   });
 
   it("GivenBreakdownCounts_WhenWorded_ThenRequiredLeadsElseApprove", () => {

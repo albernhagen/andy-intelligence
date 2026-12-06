@@ -308,7 +308,12 @@ export class EmailNotifications {
       const outcome = await this.deps.ledger.update((s) => addPending(s, item, now));
       log("INFO", "needs-you item queued for email", { key: epic.key, outcome: outcome.kind });
       if (outcome.kind === "opened") await this.scheduleFlushOrTimer(outcome.flushAt);
-      if (outcome.kind === "overdue") await this.flush();
+      // The item is queued; the send must not hold up the breakdown write that called this.
+      if (outcome.kind === "overdue") {
+        void this.flush().catch((err: unknown) =>
+          log("ERROR", "email flush failed", { key: epic.key, error: String(err) }),
+        );
+      }
     } catch (err) {
       log("ERROR", "email notification failed", { key: epic.key, error: String(err) });
     }
