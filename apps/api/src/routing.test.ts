@@ -43,6 +43,7 @@ async function setup() {
   await tracker.createProject({ name: "Andy Intelligence", key: "AI" });
   const changes = new InMemoryConfigChangeStore();
   const grants = new InMemoryOAuthGrantStore();
+  const routing = new InMemoryRoutingConfigStore();
   const app = createApp({
     projectAccess: ownerOnlyAccess(),
     verifier,
@@ -52,7 +53,7 @@ async function setup() {
     tracker,
     runs: new InMemoryRunStore(),
     configChanges: changes,
-    routing: new InMemoryRoutingConfigStore(),
+    routing,
     mcp: { publicUrl: PUBLIC_URL, grants, clients: new ClientMetadataResolver() },
   });
   const request = (method: string, path: string, body?: unknown, token = "andy") =>
@@ -64,7 +65,7 @@ async function setup() {
       }),
     );
   const call = await mcpCaller(app, grants, `${PUBLIC_URL}/mcp`);
-  return { request, call, changes };
+  return { request, call, changes, routing };
 }
 
 describe("routing settings (AI-239)", () => {
@@ -82,6 +83,22 @@ describe("routing settings (AI-239)", () => {
     };
     expect(body.global.tiers).toEqual(DEFAULT_ROUTING.tiers);
     expect(body.projects).toMatchObject([{ projectId: "ai", config: null }]);
+  });
+
+  it("GivenANewProject_WhenCreated_ThenTheGlobalDefaultsAreSavedAsItsOwnRoutingAndLogged", async () => {
+    const { request, routing, changes } = await setup();
+
+    const res = await request("POST", "/api/projects", { name: "Website", key: "WEB" });
+
+    expect(res.status).toBe(201);
+    expect(await routing.getProject("web")).toMatchObject({
+      scope: "project",
+      projectId: "web",
+      steps: DEFAULT_ROUTING.steps,
+    });
+    expect(await changes.listForProject("web")).toMatchObject([
+      { entity: "routing", reason: "Saved the global defaults when the project was created" },
+    ]);
   });
 
   it("GivenJulesOnClaudeSub_WhenSavedOverRestAndMcp_ThenBothRefuseWithTheReason", async () => {
@@ -173,7 +190,6 @@ describe("routing settings (AI-239)", () => {
       const body = (await res.json()) as { steps: { key: string; status: string }[] };
       return body.steps.find((s) => s.key === "model_routing")?.status;
     };
-    expect(await routingStep()).toBe("not_yet");
 
     const res = await request("POST", "/api/projects/ai/routing/confirm");
 

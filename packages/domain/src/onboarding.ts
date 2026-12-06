@@ -1,4 +1,5 @@
 import {
+  AGENT_TOKEN_ENVIRONMENT,
   DeployKind,
   type MarkableStepKey,
   type Onboarding,
@@ -12,6 +13,8 @@ import {
   type ProvingRefine,
   type RepoLimit,
 } from "@andy/contracts";
+import type { AgentTokenFact } from "./agent-token-sync";
+import { agentTokenSteps } from "./onboarding-agent-token";
 import { BASELINE_FILES } from "./setup-checklist";
 
 /**
@@ -28,7 +31,7 @@ export const AGENT_RUN_WORKFLOW = ".github/workflows/agent-run.yml";
 /** The ruleset `apply` sets on `main`. */
 export const PROTECT_MAIN_RULESET = "protect-main";
 /** The environment agent tasks read their token from (runbook agent-environment.md). */
-export const AGENT_ENVIRONMENT = "agent";
+export const AGENT_ENVIRONMENT = AGENT_TOKEN_ENVIRONMENT;
 
 /** Folders the API lists (one read each, ADR-0028): the limits' files and the baseline's. */
 export const ONBOARDING_DIRS = ["", ".github", ".github/workflows", ".claude", "scripts"] as const;
@@ -62,6 +65,12 @@ export type OnboardingRepoFacts =
        * proof the reviewer token is set and works. False only means none was seen.
        */
       reviewed: SettingFact<boolean>;
+      /**
+       * The agent token's two secrets (AI-565): set on the repo, and on the `agent` environment
+       * (false when it has none). Names only: a secret's value can't be read. Unknown until the
+       * App holds Secrets and Environments (ADR-0212).
+       */
+      secrets: SettingFact<{ repo: boolean; environment: boolean }>;
       /**
        * The App's open baseline PR (AI-524), read only while baseline files are missing (null:
        * not read): a registration PR's sha fills in the finish command; an update PR needs none.
@@ -147,11 +156,17 @@ export interface OnboardingFacts {
   deployed: boolean;
   marks: OnboardingMarks;
   /**
-   * The project has its own routing config (AI-439): Andy confirmed or saved it. Null when the
+   * The project has its own routing config (AI-439): saved at creation, or once on the setup read
+   * for an older project (AI-541), or by Andy in settings. Null when the
    * routing store isn't configured: every task then runs on the built-in routing. `unknown`: the
    * read failed, so the step can't tell (it never fails the whole onboarding read).
    */
   routingConfirmed: SettingFact<boolean> | null;
+  /**
+   * The control plane's Claude token for this repo (AI-565, ADR-0212), from the sync's ledger.
+   * Null when the sync isn't configured: the token steps then show the `token` command.
+   */
+  agentToken: AgentTokenFact | null;
   readAt: string;
 }
 
@@ -163,7 +178,7 @@ export const ONBOARDING_LABELS: Record<OnboardingStepKey, string> = {
   reusable_workflows: "Allow reusable workflows",
   reviewer_token: "Reviewer token",
   agent_environment: "Agent environment",
-  model_routing: "Confirm model routing",
+  model_routing: "Model routing",
   proving_refine: "Prove one refine",
   builds_on: "Turn builds on",
 };
@@ -480,30 +495,20 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
       how: "live",
       checks: actionsChecks,
     },
-    reviewer_token: {
-      key: "reviewer_token",
-      instruction:
-        "Repo secret CLAUDE_CODE_OAUTH_TOKEN, which the review agents read. Onboard set it; to set it alone, run token: it reads $CLAUDE_CODE_OAUTH_TOKEN or your Keychain, else runs claude setup-token and asks for the token in a hidden prompt. Never paste it into chat. The app never reads the secret: it counts the step done once a review agent has run on a pull request, and until then you can mark it done.",
-      commands: [{ label: "Set the token secrets", text: baseline(`token ${repo}`) }],
-      link: link("Open Actions secrets", gh("/settings/secrets/actions")),
-      how: "live",
-      checks: [reviewCheck],
-    },
-    agent_environment: {
-      key: "agent_environment",
-      instruction:
-        "Environment agent, deployment branches main only, with its own CLAUDE_CODE_OAUTH_TOKEN: agent runs read it there, so a PR branch can't. Onboard set it up; alone, token creates the environment, allows main only and stores the token.",
-      commands: [
-        { label: "Set up the environment and its token", text: baseline(`token ${repo}`) },
-      ],
-      link: link("Open environments", gh("/settings/environments")),
-      how: "both",
-      checks: envChecks,
-    },
+    ...agentTokenSteps({
+      tok: f.agentToken,
+      secrets: r?.secrets,
+      envExists: r?.environment.kind === "read" && r.environment.value.exists,
+      reviewCheck,
+      envChecks,
+      tokenCommand: baseline(`token ${repo}`),
+      secretsLink: link("Open Actions secrets", gh("/settings/secrets/actions")),
+      envLink: link("Open environments", gh("/settings/environments")),
+    }),
     model_routing: {
       key: "model_routing",
       instruction:
-        "Check which model each step uses, in two groups: chat in the web app (Claude API, paid per use) and background agent tasks (Actions or the local runner, on your subscription). Confirm it as shown, or change it in project settings → Models. Either saves it as the project's own routing, so a later change to the global defaults doesn't move it.",
+        "The model each step uses, in two groups: chat in the web app (Claude API, paid per use) and background agent tasks (Actions or the local runner, on your subscription). A new project saves the global defaults as its own routing, so nothing needs confirming; change it in project settings → Models. A later change to the global defaults doesn't move it.",
       commands: [],
       link: null,
       how: "live",
@@ -515,7 +520,7 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
             : check(
                 "The project has its own routing",
                 f.routingConfirmed.value,
-                "confirm the routing shown, or save it in project settings → Models",
+                "save the routing shown, or change it in project settings → Models",
               ),
       ],
     },

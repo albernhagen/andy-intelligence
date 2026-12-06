@@ -178,7 +178,7 @@ export function registerRoutingRoutes(
     return c.json(await routing.putProject(projectId, fields, ifUpdatedAt, actor, reason), 200);
   });
 
-  // AI-439: the setup path's "Confirm model routing" and MCP `confirm_routing`.
+  // AI-439: the setup path's "Model routing" step's fallback save and MCP `confirm_routing`.
   app.openapi(routes.confirmProject, async (c) => {
     const { actor } = signedIn(c.get("identity"));
     return c.json(await routing.confirmProject(c.req.valid("param").projectId, actor), 200);

@@ -86,23 +86,25 @@ GitHub (ADR-0043: GitHub App setup from the UI) is on when `PUBLIC_URL` is set: 
 
 Chat on the Claude subscription (AI-461, ADR-0185) is on when `CLAUDE_BIN` names the Claude Code binary (the image sets `/opt/claude/claude`), the secret `claude-subscription-token` has a version and a project's routing sets the switch; locally it is off. Setup: [`docs/runbooks/claude-chat.md`](docs/runbooks/claude-chat.md).
 
+Agent token sync (AI-565, ADR-0212) is on when `AGENT_TOKEN_SYNC_INVOKER_EMAIL` is set (Terraform): every 30 minutes `POST /jobs/agent-token-sync` writes the Claude token in Secret Manager `claude-code-oauth-token` to each project repo's `CLAUDE_CODE_OAUTH_TOKEN` secrets. Setup: [`docs/runbooks/github-app.md`](docs/runbooks/github-app.md) §10, §11.
+
 ### Web UI (M1.3: UI: tickets + inbox; AI-26: Design source and app shell)
 
-Design rules: [`apps/web/design.md`](apps/web/design.md). One shell on every screen (AI-370): on desktop a left sidebar with the project picker (the scope, remembered), Inbox, Board, Roadmap, Work, Dashboards, What's new (in a project), the projects with their Needs-you counts, a collapsible Settings group (the project's settings sections, then GitHub, Local runners, Models; AI-528), the quota, "Search and commands" (Cmd+K: tickets and commands) and a gear menu (theme, Sign out); on a phone a header and a bottom bar.
+Design rules: [`apps/web/design.md`](apps/web/design.md). One shell on every screen (AI-370): on desktop a left sidebar with the project picker (the scope, remembered), Inbox, Board, Roadmap, Work, Dashboards, What's new (in a project), the projects with their Needs-you counts, the quota, "Search and commands" (Cmd+K: tickets and commands) and a Settings menu (project settings, GitHub, Local runners, Models, theme, Sign out); on a phone a header and a bottom bar.
 
-| Route                                         | Screen                                                                                                                                                        |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/`                                           | Opens the inbox in the last-picked scope                                                                                                                      |
-| `/p/:projectId/inbox`, `/all/inbox`           | Needs you: tickets listed beside the picked one's questions (one at a time on a phone); keyed, one-click answers; a toast confirms each                       |
-| `/all/board`                                  | Asks for a project                                                                                                                                            |
-| `/p/:projectId/dashboards`, `/all/dashboards` | Dashboards: weekly delivery and cost charts                                                                                                                   |
-| `/p/:projectId/settings`                      | Project settings (sidebar Settings group): sections by hash, every option with what it does; MCP `get_project_settings` reads them                            |
-| `/projects`, `/projects/new`                  | Open the current project's settings; add a project (picker → Add project), which opens its setup path                                                         |
-| `/p/:projectId/setup`                         | A new project's setup: every onboarding step (commands, live checks, Mark done), confirm model routing, brief, plan, approve, proving refine, builds (AI-381) |
-| `/p/:projectId/brief`                         | The project brief from the default branch; edit it with the setup step's caps, saved as a PR on the project's repo (AI-484)                                   |
-| `/settings/github`                            | Connect the GitHub App, install link, installed repos                                                                                                         |
-| `/p/:projectId`                               | Board: lanes with status on cards, quick add, drag to reorder or move                                                                                         |
-| `/p/:projectId/t/:ticketRef`                  | Ticket detail (ref = key, e.g. `AI-2`; every key the UI shows links here, AI-475): edit, Definition of Ready, moves, agent tasks, questions, history          |
+| Route                                         | Screen                                                                                                                                                                       |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/`                                           | Opens the inbox in the last-picked scope                                                                                                                                     |
+| `/p/:projectId/inbox`, `/all/inbox`           | Needs you: tickets listed beside the picked one's questions (one at a time on a phone); keyed, one-click answers; a toast confirms each                                      |
+| `/all/board`                                  | Asks for a project                                                                                                                                                           |
+| `/p/:projectId/dashboards`, `/all/dashboards` | Dashboards: weekly delivery and cost charts                                                                                                                                  |
+| `/p/:projectId/settings`                      | Project settings (sidebar Settings group): sections by hash, every option with what it does; MCP `get_project_settings` reads them                                           |
+| `/projects`, `/projects/new`                  | Open the current project's settings; add a project (picker → Add project), which opens its setup path                                                                        |
+| `/p/:projectId/setup`                         | A new project's setup: every onboarding step (commands, live checks, Mark done), model routing (saves itself, AI-541), brief, plan, approve, proving refine, builds (AI-381) |
+| `/p/:projectId/brief`                         | The project brief from the default branch; edit it with the setup step's caps, saved as a PR on the project's repo (AI-484)                                                  |
+| `/settings/github`                            | Connect the GitHub App, install link, installed repos                                                                                                                        |
+| `/p/:projectId`                               | Board: lanes with status on cards, quick add, drag to reorder or move                                                                                                        |
+| `/p/:projectId/t/:ticketRef`                  | Ticket detail (ref = key, e.g. `AI-2`; every key the UI shows links here, AI-475): edit, Definition of Ready, moves, agent tasks, questions, history                         |
 
 - API client: `openapi-fetch` typed by `apps/web/src/lib/api.gen.ts`, generated (not committed) by `pnpm typecheck` or `pnpm --filter @andy/web gen:api`.
 - Tests (`apps/web/src/**/*.test.tsx`, jsdom) render the UI against the real API in-process (`createApp` + fakes), so they also exercise auth and the ticket rules.
