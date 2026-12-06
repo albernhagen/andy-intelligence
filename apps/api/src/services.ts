@@ -114,6 +114,7 @@ import { SetupChecklistReader } from "./setup";
 import { BaselineDriftService } from "./github/baseline-drift";
 import { NextActionsReader } from "./next-actions";
 import { OnboardingReader } from "./onboarding";
+import { RepoChoicesReader } from "./github/repo-choices";
 import { SpendSettingsService } from "./spend";
 import { ProjectLogoService } from "./project-logos";
 
@@ -944,6 +945,8 @@ export function createServices(raw: AppDeps): Services {
       connection ? new ConnectedCodeHost(connection) : null,
     ),
     onboarding,
+    // AI-562: the Add project picker, shared by GET /api/github/repos and list_installed_repos.
+    repoChoices: new RepoChoicesReader(deps.tracker, connection),
     // AI-496: baseline version and drift per repo, and the App's update PR.
     baselineDrift: new BaselineDriftService(
       deps.tracker,

@@ -41,6 +41,7 @@ Step 1 of AI-285: Web UI and MCP parity: every action in both, enforced by a tes
 | Roadmap of milestones; milestone map | `GET /roadmap`, `…/roadmap` (AI-202 screen) | `roadmap`; `milestone_map` (MCP only) |
 | What's next: a project's next actions | `GET …/next-actions` (the board's card) | `next_actions` (AI-445) |
 | Create a project | `POST /projects` | `create_project` (AI-297) |
+| Add project's repo picker | `GET /github/repos` | `list_installed_repos` (AI-562) |
 | Milestones: list, create, edit, set status, attach an epic | `GET`/`POST …/milestones`, `PATCH …/milestones/:id`, `PUT …/tickets/:id/milestone` (AI-311: epic panel, roadmap, board) | `list_milestones`, `create_milestone`, `edit_milestone`, `set_milestone_status`, `set_epic_milestone` (AI-304) |
 | List local runners | `GET /runners` | `list_runners` (AI-294) |
 | Revoke a local runner | `POST /runners/:id/revoke` | `revoke_runner`, owner only (AI-351, ADR-0143) |
