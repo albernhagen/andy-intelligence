@@ -131,6 +131,7 @@ describe("readDigestItems", () => {
               reasons: [],
               note: null,
               queue: null,
+              evidence: null,
             },
           ],
         }),
