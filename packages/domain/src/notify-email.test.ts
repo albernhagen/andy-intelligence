@@ -234,7 +234,9 @@ describe("EmailNotifications", () => {
   });
 
   it("GivenAnOverdueWindowAndAHungMailer_WhenABreakdownWaits_ThenTheCallerIsNotHeldUp", async () => {
-    const { notifications, tracker, setNow } = await setup(() => new Promise<void>(() => {}));
+    const { notifications, tracker, queue, setNow } = await setup(
+      () => new Promise<void>(() => {}),
+    );
     vi.spyOn(console, "log").mockImplementation(() => {});
     const other = await tracker.createTicket("ai", { type: "epic", title: "Two" }, "andy");
     await notifications.planNeedsYou("ai", 1);
@@ -245,6 +247,8 @@ describe("EmailNotifications", () => {
       new Promise((r) => setTimeout(() => r("held"), 200)),
     ]);
     expect(done).toBe("returned");
+    // The batch is sent by a durable flush task, not by the request that queued the item.
+    expect(queue.scheduled.has(at(EMAIL_BATCH_WINDOW_MS * 2).toISOString())).toBe(true);
   });
 
   it("GivenBreakdownCounts_WhenWorded_ThenRequiredLeadsElseApprove", () => {
