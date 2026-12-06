@@ -18,6 +18,7 @@ import {
   Urgency,
 } from "./common";
 import { projectDispatchFields } from "./dispatch-caps";
+import { projectAutoPlanFields } from "./auto-plan";
 import { projectNotifyFields } from "./notify-email";
 import { projectPlanFields } from "./project-plan";
 import { projectOnboardingFields } from "./onboarding";
@@ -112,6 +113,11 @@ export const Project = z.object({
    * (AI-522), once per entry and capped per day; default on. Off: Start catch-up is the trigger.
    */
   autoCatchUp: z.boolean().default(true),
+  /**
+   * Auto-plan (AI-546, ADR-0209): the current approved milestone's epics and their breakdowns
+   * are drafted on their own, capped per day; drafts wait for Andy. On for new projects.
+   */
+  ...projectAutoPlanFields,
   /**
    * The build dispatcher takes Ready tickets on its own, top of the order first (ADR-0063);
    * default off: Andy turns it on per project.
@@ -285,6 +291,8 @@ export const SystemNeedsYouReason = z.object({
   cause: NeedsYouCause,
   note: z.string().min(1).max(NEEDS_YOU_NOTE_MAX),
   at: Timestamp,
+  /** The agent task the flag is about, when there is one (AI-542): linked by its step, never shown as an id. */
+  run: z.object({ id: Id, step: RunStep }).optional(),
 });
 export type SystemNeedsYouReason = z.infer<typeof SystemNeedsYouReason>;
 
@@ -1382,6 +1390,11 @@ export const CheckRun = z.object({
   headSha: z.string().min(1),
   url: z.url(),
   pullRequestNumbers: z.array(z.number().int().positive()),
+  /**
+   * The branch the checked commit was pushed to (AI-574), so handlers can skip PRs that aren't a
+   * build agent's without reading the code host. Null or absent when the host didn't say.
+   */
+  headBranch: z.string().max(256).nullable().optional(),
 });
 export type CheckRun = z.infer<typeof CheckRun>;
 

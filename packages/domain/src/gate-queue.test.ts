@@ -203,6 +203,29 @@ describe("PullRequestGate with the merge queue (AI-110)", () => {
     expect((await queue.state(REPO.fullName)).entries).toEqual([]);
   });
 
+  it("GivenACheckOnABranchThatIsNotABuildAgents_WhenItFinishes_ThenTheGateReadsNothing", async () => {
+    const read = vi.spyOn(host, "getPullRequest");
+    const event = checkDone(7, "thread-head");
+    if (event.kind === "check_run") event.checkRun.headBranch = "claude/project-thread-1";
+    expect(await gate().apply(event, await project())).toEqual([]);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("GivenOtherRequiredChecksStillRunning_WhenAPassingCheckFinishes_ThenTheGateWaitsForTheLastOne", async () => {
+    const a = await agentPr(await readyTicket("A"));
+    const read = vi.spyOn(host, "getPullRequest");
+    const running = vi.fn(async () => true);
+    expect(
+      await gate().apply(checkDone(a.pr.number, a.pr.headSha), await project(), running),
+    ).toEqual([]);
+    expect(read).not.toHaveBeenCalled();
+
+    const failed = checkDone(a.pr.number, a.pr.headSha);
+    if (failed.kind === "check_run") failed.checkRun.conclusion = "failure";
+    await gate().apply(failed, await project(), running);
+    expect(read).toHaveBeenCalled();
+  });
+
   it("GivenAQueuedAgentPrWhoseChecksFailAfterItsSync_WhenTheCheckArrives_ThenItIsDroppedAndItsTicketNeedsAndy", async () => {
     const ticket = await readyTicket("A");
     const { pr } = await agentPr(ticket);

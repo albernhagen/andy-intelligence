@@ -49,6 +49,9 @@ export async function createFakeApp() {
     repos: ["albernhagen/andy-intelligence"],
   });
   await tracker.createProject({ name: "Ops", key: "OPS" });
+  // Seeded like projects stored before auto-plan (AI-546): off, so opening the inbox or the
+  // roadmap starts no drafts and the screens stay as seeded.
+  for (const id of ["ai", "ops"]) await tracker.updateProject(id, { autoPlan: false });
   // AI-393: AI has its A-peak mark as an uploaded logo; OPS shows the default key tile.
   const projectLogos = new InMemoryProjectLogoStore();
   await projectLogos.put({

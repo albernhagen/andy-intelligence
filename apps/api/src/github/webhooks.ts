@@ -13,6 +13,7 @@ import {
   type ReviewFindingSource,
 } from "@andy/contracts";
 import {
+  type ChecksRunning,
   EpicMerges,
   type EpicMode,
   type MergeQueue,
@@ -21,6 +22,7 @@ import {
   PullRequestTickets,
   ReleaseNoteRecorder,
   projectForRepo,
+  requiredChecksRunning,
   tagReleaseOnMerge,
   type TicketService,
 } from "@andy/domain";
@@ -79,7 +81,8 @@ export interface WebhookDeps {
    */
   onCheckCompleted?: (
     project: Project,
-    check: { headSha: string; pullRequestNumbers: readonly number[] },
+    check: { headSha: string; pullRequestNumbers: readonly number[]; headBranch?: string | null },
+    checksRunning: ChecksRunning | null,
   ) => Promise<void>;
   /** Night launches: a story PR into its launch's epic branch merges there (AI-124). */
   nightLaunches?: NightLaunchStore;
@@ -186,14 +189,20 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
     }
   }
 
-  /** As above: logged, never retried. Any error leaves the PR unmerged, for Andy. */
-  async function applyGate(record: CodeHostEvent, project: Project) {
+  /** As above: logged, never retried. Any error leaves the PR unmerged, for Andy. True when the gate offered a PR to the merge queue (which advanced it). */
+  async function applyGate(
+    record: CodeHostEvent,
+    project: Project,
+    checksRunning: ChecksRunning | null,
+  ): Promise<boolean> {
     try {
-      const results = await gate.apply(record, project);
+      const results = await gate.apply(record, project, checksRunning);
       if (results.length) log("INFO", "webhook gate", { deliveryId: record.deliveryId, results });
+      return results.some((r) => r.result === "queued" || r.result === "merged");
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
       log("ERROR", "webhook gate failed", { deliveryId: record.deliveryId, error: error.message });
+      return false;
     }
   }
 
@@ -290,8 +299,12 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
    * AI-110: moves the merge queue on from this event (checks or a push on the head PR, main
    * moving, or a check finishing on main's red tip while the queue is held: AI-382). Logged, never retried: the next event in the repo advances it again.
    */
-  async function advanceQueue(record: CodeHostEvent) {
+  async function advanceQueue(record: CodeHostEvent, checksRunning: ChecksRunning | null) {
     if (!queue) return;
+    // AI-574: a check starting, or a workflow run's own event, changes no verdict: only a check's
+    // result, a PR event or main moving advance the queue.
+    if (record.kind === "workflow_run") return;
+    if (record.kind === "check_run" && record.action !== "completed") return;
     const numbers =
       record.kind === "check_run"
         ? record.checkRun.pullRequestNumbers
@@ -309,6 +322,7 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         numbers,
         movesDefaultBranch(record),
         completedCheckSha,
+        checksRunning,
       );
       if (outcomes.length) {
         log("INFO", "webhook merge queue", { deliveryId: record.deliveryId, outcomes });
@@ -402,18 +416,26 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
           projectId: project.id,
           result,
         });
+        // AI-574: one shared, lazy read of the head's other required checks per finished check.
+        const checksRunning =
+          record.kind === "check_run" && record.action === "completed"
+            ? requiredChecksRunning(deps.codeHost, record.repo, record.checkRun)
+            : null;
+        let queueAdvanced = false;
         if (result === "recorded") {
           await moveTicket(record, project);
-          await applyGate(record, project);
+          queueAdvanced = await applyGate(record, project, checksRunning);
           if (record.kind === "check_run" && record.action === "completed") {
-            await deps.onCheckCompleted?.(project, record.checkRun);
+            await deps.onCheckCompleted?.(project, record.checkRun, checksRunning);
           }
           await recordNote(record, project);
         }
         // Idempotent, so a redelivery retries a refused or failed tag (AI-416).
         const release = await tagRelease(record);
         const synced = await syncOnMove(record, project);
-        if (result === "recorded") await advanceQueue(record);
+        if (advancesQueueAgain(result, queueAdvanced, movesDefaultBranch(record))) {
+          await advanceQueue(record, checksRunning);
+        }
         await rollOut(release, record.deliveryId);
         await setUpNewRepo(record, project);
         // First delivery only: a redelivery re-runs nothing here; the next merge catches up.
@@ -433,6 +455,19 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
       }
     },
   );
+}
+
+/**
+ * AI-574: whether the webhook advances the merge queue after the gate ran. A first delivery only;
+ * not when the gate's own offer already advanced it for this event, unless main moved (that
+ * advance re-judges every entry against the new tip).
+ */
+export function advancesQueueAgain(
+  result: "recorded" | "duplicate",
+  gateOffered: boolean,
+  defaultBranchMoved: boolean,
+): boolean {
+  return result === "recorded" && (!gateOffered || defaultBranchMoved);
 }
 
 /** A push to the default branch, or a PR merged into it: the same move. */
@@ -470,7 +505,8 @@ export const publicRoutes: RouteModule = (app, s) => {
       ]);
       return synced;
     },
-    onCheckCompleted: (project, check) => s.fixer.checkCompleted(project, check),
+    onCheckCompleted: (project, check, checksRunning) =>
+      s.fixer.checkCompleted(project, check, checksRunning),
     nightLaunches: s.deps.nightLaunches,
     epicMode: s.epicMode,
     releaseNotes: s.deps.releaseNotes,

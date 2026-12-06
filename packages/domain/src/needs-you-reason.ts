@@ -190,7 +190,7 @@ export function needsYouAdvice(
   };
 }
 
-/** "Verify task <id> failed it": the verify task's id in a verify_failed note (verify-dispatch). */
+/** "Verify task <id> failed it": the id in a verify_failed note stored before AI-542 kept `run`. */
 const VERIFY_RUN = /\bVerify task ([A-Za-z0-9_-]{1,64}) failed it\b/;
 
 function systemAdvice(r: Omit<SystemNeedsYouReason, "note"> & { note: string }): NeedsYouAdvice {
@@ -205,8 +205,8 @@ function systemAdvice(r: Omit<SystemNeedsYouReason, "note"> & { note: string }):
     reason: r.note,
     nextStep: words.nextStep,
     move: MOVES_TO_DONE.has(r.cause) || r.cause === "todo" ? "done" : null,
-    step: null,
-    runId: verifyRun,
+    step: r.run?.step ?? null,
+    runId: r.run?.id ?? verifyRun,
     logUrl: null,
   };
 }
@@ -227,7 +227,8 @@ export function needsYouLeads(
 
 /** The label of the link to the advice's task: the verify report, or the failed task. */
 export function taskLinkLabel(advice: NeedsYouAdvice): string {
-  return advice.cause === "verify_failed" ? "Open the verify report" : "Open the task";
+  if (advice.cause === "verify_failed") return "Open the verify report";
+  return advice.step ? `Open the ${advice.step} task` : "Open the task";
 }
 
 /** A place Andy settles a Needs-you flag (AI-505): a label and an https URL. */
@@ -395,6 +396,8 @@ export function needsYouReasonOf(
 export interface FlagWhy {
   cause: NeedsYouCause;
   note: string;
+  /** The agent task it is about: the Needs-you box links it by its step (AI-542). */
+  run?: { id: string; step: RunStep };
 }
 
 /**
@@ -416,13 +419,19 @@ export function questionsReason(at: Date): SystemNeedsYouReason {
 }
 
 /** A system flag's stored reason (ADR-0189): the note without a leading "Needs you: ", cut. */
-export function systemReasonOf(cause: NeedsYouCause, note: string, at: Date): SystemNeedsYouReason {
+export function systemReasonOf(
+  cause: NeedsYouCause,
+  note: string,
+  at: Date,
+  run?: FlagWhy["run"],
+): SystemNeedsYouReason {
   const text = note.replace(/^Needs you:\s*/i, "").trim() || CAUSE_ADVICE[cause].headline;
   return {
     kind: "system",
     cause,
     note: text.length > NEEDS_YOU_NOTE_MAX ? `${text.slice(0, NEEDS_YOU_NOTE_MAX - 1)}…` : text,
     at: at.toISOString(),
+    ...(run ? { run: { id: run.id, step: run.step } } : {}),
   };
 }
 

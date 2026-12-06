@@ -165,10 +165,10 @@ describe("sidebar by keyboard", () => {
     await waitFor(() => expect(pathname(h)).toBe("/p/ai/roadmap"));
   });
 
-  it("GivenTheSidebar_WhenAndyTabsPastTheProjects_ThenTheSearchAndSettingsButtonsAreReached", async () => {
+  it("GivenTheSidebar_WhenAndyTabsPastTheProjects_ThenTheSearchAndThemeButtonsAreReached", async () => {
     const h = await project("/p/ai/inbox");
     const names: string[] = [];
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 40; i++) {
       await h.user.tab();
       names.push(
         document.activeElement?.getAttribute("aria-label") ??
@@ -177,6 +177,6 @@ describe("sidebar by keyboard", () => {
       );
     }
     expect(names.some((n) => n.includes("Search and commands"))).toBe(true);
-    expect(names).toContain("Settings");
+    expect(names).toContain("Theme and sign out");
   });
 });

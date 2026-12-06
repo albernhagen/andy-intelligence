@@ -11,7 +11,13 @@ import { sign } from "@octokit/webhooks-methods";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../app";
 import type { TokenVerifier } from "../auth";
-import { MAX_WEBHOOK_BYTES, REPO_INDEX_TTL_MS, WEBHOOK_PATH, WEBHOOK_RATE_LIMIT } from "./webhooks";
+import {
+  MAX_WEBHOOK_BYTES,
+  REPO_INDEX_TTL_MS,
+  WEBHOOK_PATH,
+  WEBHOOK_RATE_LIMIT,
+  advancesQueueAgain,
+} from "./webhooks";
 import { ownerOnlyAccess } from "../project-access";
 import { CONFIG_FILES } from "../../../../platform/baseline/github.mjs";
 
@@ -700,5 +706,23 @@ describe("GitHub webhook receiver", () => {
     it("GivenARepoOfAnotherProject_WhenAProjectIsCreated_Then409", async () => {
       expect((await create([REPO.toUpperCase()])).status).toBe(409);
     });
+  });
+});
+
+describe("advancesQueueAgain (AI-574)", () => {
+  it("GivenTheGateOfferedAndMainDidNotMove_ThenTheQueueIsNotAdvancedASecondTime", () => {
+    expect(advancesQueueAgain("recorded", true, false)).toBe(false);
+  });
+
+  it("GivenTheGateOfferedAndMainMoved_ThenTheQueueAdvancesAgainAgainstTheNewTip", () => {
+    expect(advancesQueueAgain("recorded", true, true)).toBe(true);
+  });
+
+  it("GivenTheGateDidNotOffer_ThenTheQueueAdvances", () => {
+    expect(advancesQueueAgain("recorded", false, false)).toBe(true);
+  });
+
+  it("GivenARedelivery_ThenTheQueueIsNotAdvanced", () => {
+    expect(advancesQueueAgain("duplicate", false, true)).toBe(false);
   });
 });

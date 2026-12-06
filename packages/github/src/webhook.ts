@@ -52,6 +52,8 @@ export function webhookRepo(payload: unknown): string | null {
 }
 
 const cap = (s: string, n = 256) => (s.length > n ? s.slice(0, n) : s);
+/** A branch name kept whole or not at all: a cut one could pass for another branch (AI-574). */
+const capBranch = (s: string | null | undefined) => (s && s.length <= 256 ? s : null);
 
 const status = (s: string): CheckStatus =>
   s === "completed" ? "completed" : s === "in_progress" ? "in_progress" : "queued";
@@ -92,6 +94,7 @@ const CheckRunPayload = z.object({
     head_sha: z.string(),
     html_url: z.string(),
     pull_requests: z.array(z.object({ number: z.number() })).default([]),
+    check_suite: z.object({ head_branch: z.string().nullish() }).nullish(),
   }),
 });
 
@@ -197,6 +200,7 @@ function build(event: RecordedEvent, base: { repo: string }, payload: unknown): 
           headSha: run.head_sha,
           url: run.html_url,
           pullRequestNumbers: run.pull_requests.map((p) => p.number),
+          headBranch: capBranch(run.check_suite?.head_branch),
         },
       };
     }

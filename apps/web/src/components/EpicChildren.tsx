@@ -16,6 +16,7 @@ import { unwrap, useApi } from "@/lib/api";
 import type { components } from "@/lib/api.gen";
 import { showsError, useLivePoll } from "@/lib/live";
 import { useRoadmap } from "@/lib/roadmap";
+import { progressText } from "@/lib/format";
 
 type EpicRollup = components["schemas"]["EpicRollup"];
 type TicketPath = { projectId: string; ticketId: string };
@@ -45,7 +46,7 @@ export function formatEpicRollup(r: Pick<EpicRollup, "progress" | "cost" | "part
   const { cost } = r;
   const allUnknown = cost.unknownRuns === cost.completedRuns;
   return [
-    `${r.progress.done} of ${r.progress.total} done`,
+    progressText(r.progress.done, r.progress.total),
     ...(cost.completedRuns === 0
       ? []
       : [formatMoney(cost, r.partial), formatTokens(cost), !allUnknown && formatUnknown(cost)]),
