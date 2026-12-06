@@ -110,6 +110,9 @@ importers:
       jose:
         specifier: ^6.2.18
         version: 6.2.18
+      libsodium-wrappers:
+        specifier: ^0.8.4
+        version: 0.8.4
       prettier:
         specifier: ^3.10.1
         version: 3.10.1
