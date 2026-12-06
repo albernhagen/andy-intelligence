@@ -1,4 +1,10 @@
-import { DRAFT_QUESTION_LIMITS, type DraftAnswer, type DraftQuestion } from "@andy/contracts";
+import {
+  DRAFT_QUESTION_LIMITS,
+  type DraftAnswer,
+  type DraftQuestion,
+  type SettledAnswer,
+} from "@andy/contracts";
+import { mergeSettled } from "./settled-answers";
 
 /**
  * The rules a project-level draft's questions share (ADR-0191; the plan: AI-486, ADR-0195; the
@@ -39,22 +45,51 @@ export interface DraftPriorAnswers {
   unanswered: { question: string; used: string }[];
 }
 
-/** The draft's answered and unanswered questions, for a redraft's prompt; null when none asked. */
+/**
+ * The draft's answered and unanswered questions, for a redraft's prompt; null when none asked and
+ * nothing is settled. `settled` (AI-559): earlier drafts' answers, listed first, so a redraft
+ * carries every round's decisions, not only the last draft's.
+ */
 export function draftPriorAnswers(
   questions: readonly DraftQuestion[],
   answers: readonly Pick<DraftAnswer, "question" | "answer">[],
+  settled: readonly SettledAnswer[] = [],
 ): DraftPriorAnswers | null {
-  if (questions.length === 0) return null;
-  const byIndex = new Map(answers.map((a) => [a.question, a.answer]));
+  if (questions.length === 0 && settled.length === 0) return null;
+  const answered = new Set(answers.map((a) => a.question));
   return {
-    answers: questions.flatMap((q, i) => {
-      const answer = byIndex.get(i);
-      return answer === undefined ? [] : [{ question: q.question, answer }];
-    }),
+    answers: mergeSettled(settled, draftAnswered(questions, answers)),
     unanswered: questions.flatMap((q, i) =>
-      byIndex.has(i) ? [] : [{ question: q.question, used: q.recommendation.answer }],
+      answered.has(i) ? [] : [{ question: q.question, used: q.recommendation.answer }],
     ),
   };
+}
+
+/** The draft's own answered questions, as settled answers. */
+function draftAnswered(
+  questions: readonly DraftQuestion[],
+  answers: readonly Pick<DraftAnswer, "question" | "answer">[],
+): SettledAnswer[] {
+  const byIndex = new Map(answers.map((a) => [a.question, a.answer]));
+  return questions.flatMap((q, i) => {
+    const answer = byIndex.get(i);
+    return answer === undefined ? [] : [{ question: q.question, answer }];
+  });
+}
+
+/**
+ * What a new draft keeps as settled (AI-559): the previous draft's settled answers and its own
+ * answers, so a redraft never loses a decision from two or more rounds back.
+ */
+export function nextSettled(
+  previous: {
+    questions: readonly DraftQuestion[];
+    answers: readonly Pick<DraftAnswer, "question" | "answer">[];
+    settled: readonly SettledAnswer[];
+  } | null,
+): SettledAnswer[] {
+  if (!previous) return [];
+  return mergeSettled(previous.settled, draftAnswered(previous.questions, previous.answers));
 }
 
 /**

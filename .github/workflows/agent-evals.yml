@@ -4,8 +4,9 @@ name: Agent evals
 # that changes agent configuration (procedures, AGENTS.md, .claude/, eval cases), `agent-evals`
 # runs every case once through Claude Code with live model calls and fails below a 90% pass rate
 # or on a +20% input-token jump; otherwise it passes without running, so it can be a required
-# check. `agent-evals-plumbing` runs the same runner against a stub model (no credential) when
-# the runner itself changes, and proves the check goes red on the self-test cases.
+# check. The plumbing run (the PR's own runner against a stub model, proving the check goes red on
+# the self-test cases) is a step of the `sandbox-self-test` check (AI-555): it runs the PR's code,
+# so it must never share this job, which holds the model credential.
 #
 # Model source: the subscription token by default; the repo variable AGENT_EVALS_SOURCE or the
 # dispatch input switches to `api-key` (secret AGENT_EVALS_ANTHROPIC_API_KEY, which Andy creates;
@@ -69,14 +70,14 @@ jobs:
           if [ -n "$INPUT" ] && [ "$INPUT" != default ]; then source=$INPUT
           elif [ -n "$VARIABLE" ]; then source=$VARIABLE; fi
           # Never the stub model here: its scripted answers pass every case, so a green check would
-          # mean nothing. The stub runs only in agent-evals-plumbing.
+          # mean nothing. The stub runs only in sandbox-self-test.yml's plumbing steps.
           case "$source" in subscription|api-key) ;; *)
             echo "::error title=agent-evals::the source must be subscription or api-key (AGENT_EVALS_SOURCE or the dispatch input)"; exit 1;;
           esac
           echo "source=$source" >> "$GITHUB_OUTPUT"
           if [ -f base/platform/actions/agent-evals/action.yml ]; then runner=true; else
             runner=false
-            echo "Agent evals: the runner isn't on the base commit yet (the PR that adds it); see agent-evals-plumbing." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "Agent evals: the runner isn't on the base commit yet (the PR that adds it); see the plumbing steps in sandbox-self-test." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
           echo "runner=$runner" >> "$GITHUB_OUTPUT"
 
@@ -94,32 +95,3 @@ jobs:
           # Only the selected source's credential reaches the runner.
           claude-code-oauth-token: ${{ steps.source.outputs.source == 'subscription' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
           anthropic-api-key: ${{ steps.source.outputs.source == 'api-key' && secrets.AGENT_EVALS_ANTHROPIC_API_KEY || '' }}
-
-  # The PR's own runner against the stub model: no secret, read-only token, deterministic.
-  agent-evals-plumbing:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-
-      - name: Suite passes on the stub model
-        uses: ./platform/actions/agent-evals
-        with:
-          source: stub
-          base-ref: HEAD^1
-          machinery: "true"
-
-      - name: Self-test cases make the check go red
-        uses: ./platform/actions/agent-evals
-        with:
-          source: stub
-          base-ref: HEAD^1
-          machinery: "true"
-          cases-dir: platform/evals/selftest
-          expect: fail

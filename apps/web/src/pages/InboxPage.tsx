@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useParams } from "@tanstack/react-router";
+import { useParams, useSearch } from "@tanstack/react-router";
 import type {
   DependencyAlert,
   DependencyAlertGroup,
@@ -81,7 +81,11 @@ export function InboxPage() {
   useAutoPlanOnMount(projectId);
   const phone = useIsPhone();
   // The picked row, and where it was: when it leaves (answered), the row now there is picked.
-  const [picked, setPicked] = useState<{ id: string; index: number } | null>(null);
+  // A link from a board card (AI-549) opens its row: `?item=<row id>`, e.g. a merge's PR URL.
+  const { item }: { item?: string } = useSearch({ strict: false });
+  const [picked, setPicked] = useState<{ id: string; index: number } | null>(
+    item ? { id: item, index: 0 } : null,
+  );
   if (needsYou.isPending) return <Loading />;
   if (needsYou.data === undefined || showsError(needsYou))
     return (

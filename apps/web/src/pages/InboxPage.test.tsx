@@ -47,6 +47,7 @@ const merge = (projectId: string, ticketKey: string): WaitingMerge => ({
   reasons: ["kept_path", "mode_manual"],
   note: { whatChanged: "Lanes show.", howItWorks: "One read.", needsYou: null },
   queue: null,
+  evidence: null,
 });
 const alert = (projectId: string, number: number): DependencyAlert => ({
   projectId,
@@ -87,8 +88,11 @@ const data = {
   },
 };
 
+/** AI-549: the `?item=` a board card's link sets; a test sets it. */
+const search = vi.hoisted(() => ({ item: undefined as string | undefined }));
 vi.mock("@tanstack/react-router", () => ({
   useParams: () => ({ projectId: "ai" }),
+  useSearch: () => (search.item ? { item: search.item } : {}),
   Link: ({ children }: { children: unknown }) => <a>{children as string}</a>,
 }));
 /** AI-388: the Merge button's mutation; a test sets what it answers. */
@@ -139,6 +143,13 @@ vi.mock("@/components/inbox/InboxTicketCard", () => ({
 }));
 
 describe("InboxPage", () => {
+  it("GivenAnItemInTheUrl_WhenRendered_ThenThatRowIsOpen", () => {
+    search.item = "a";
+    render(<InboxPage />);
+    search.item = undefined;
+    expect(screen.getByRole("article", { name: "AI-1" })).toBeTruthy();
+  });
+
   it("GivenTwoAlertsOnOnePackage_WhenPicked_ThenOneRowSaysTheBumpAndLinksThemAll", () => {
     render(<InboxPage />);
     const list = screen.getByRole("region", { name: "Security alerts" });

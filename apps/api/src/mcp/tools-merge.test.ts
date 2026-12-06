@@ -398,6 +398,25 @@ describe("merge_pr (AI-220)", () => {
     expect(t.host.merges).toEqual([]);
   });
 
+  it("GivenAPrJudgeCannotUse_WhenJudged_ThenItAnswersNull", async () => {
+    const tracker = new InMemoryWorkTracker();
+    await tracker.createProject({ name: "AI", key: "AI", repos: [REPO] });
+    const host = new InMemoryCodeHost([
+      { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
+    ]);
+    const merger = new PullRequestMerger(tracker, host, null);
+    expect(await new PullRequestMerger(tracker, null, null).judge("ai", REPO, 7)).toBeNull();
+    expect(await merger.judge("ai", "someone/else", 7)).toBeNull();
+    expect(await merger.judge("nope", REPO, 7)).toBeNull();
+    // Unknown PR.
+    expect(await merger.judge("ai", REPO, 7)).toBeNull();
+    const t = await setup();
+    t.pr.pullRequest.headRef = "agent/AI-1/run-1";
+    expect((await t.call("status", { ticket: t.ticket.key })).data.prWait).toMatchObject({
+      kind: "not_judged",
+    });
+  });
+
   it("GivenTheHourlyCapIsUsed_WhenMergePrIsCalledAgain_ThenItIsRefused", async () => {
     const t = await setup({ mode: "manual" });
     for (let i = 0; i < MERGE_PR_HOURLY_CAP; i++) {
@@ -507,6 +526,36 @@ describe("merge_pr while main is red (AI-382)", () => {
         reason: expect.stringContaining("failing: ci"),
       }),
     );
+  });
+
+  it("GivenASessionPrWithChecksRunning_WhenStatusAndTheBoardsWaitsAreRead_ThenBothSayChecksRunningWithoutMerging", async () => {
+    const t = await setup();
+    t.pr.checks = { items: passed.filter((c) => c.name !== "ci"), complete: true };
+
+    const status = await t.call("status", { ticket: t.ticket.key });
+    const res = await t.app.request("/api/projects/ai/pr-waits", {
+      headers: { authorization: "Bearer andy" },
+    });
+
+    expect(status.data.prWait).toMatchObject({ kind: "checks_running", prNumber: 7 });
+    expect(status.data.statusLine.text).toBe("Ready for review · PR #7 · checks running");
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { waits: unknown[] }).waits).toEqual([
+      expect.objectContaining({ ticketKey: t.ticket.key, kind: "checks_running", inInbox: false }),
+    ]);
+    expect(t.host.merges).toEqual([]);
+  });
+
+  it("GivenACleanSessionPr_WhenItsWaitIsRead_ThenItsSessionMergesItAndNothingIsQueued", async () => {
+    const t = await setup();
+    const status = await t.call("status", { ticket: t.ticket.key });
+    expect(status.data.prWait).toMatchObject({
+      kind: "session_merge",
+      text: "clean: its session merges it",
+    });
+    expect(t.host.merges).toEqual([]);
+    // Judging doesn't spend merge_pr's hourly cap.
+    expect((await t.mergePr()).data.merged).toBe(true);
   });
 
   it("GivenAPrIntoAnEpicBranchWhileMainIsRed_WhenMergePrIsCalled_ThenMainsChecksAreNotReadOrNamed", async () => {
