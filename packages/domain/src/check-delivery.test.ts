@@ -100,7 +100,8 @@ describe("requiredChecksRunning", () => {
     });
     const running = requiredChecksRunning(h, REPO, { id: "1", headSha: HEAD }, noSleep);
     await Promise.all([running(), running(), running()]);
-    expect(h.listHeadChecks).toHaveBeenCalledOnce();
+    // One look per delivery: the first read and its one re-read, however many handlers ask.
+    expect(h.listHeadChecks).toHaveBeenCalledTimes(2);
     expect(h.listHeadChecks).toHaveBeenCalledWith(REPO, HEAD);
   });
 
@@ -121,24 +122,40 @@ describe("requiredChecksRunning", () => {
     expect(h.listHeadChecks).toHaveBeenCalledTimes(2);
   });
 
-  it("GivenSeveralOtherChecksRunning_ThenItDoesNotLookAgain", async () => {
-    const h = host(
-      {
+  it("GivenThreeLastChecksFinishingTogether_WhenTheListingLags_ThenItLooksAgainAndSeesNoneRunning", async () => {
+    const required = [
+      { name: "test", sourceId: null },
+      { name: "lint", sourceId: null },
+      { name: "e2e", sourceId: null },
+    ];
+    const h = host({ items: [], complete: true }, required);
+    h.listHeadChecks
+      .mockResolvedValueOnce({
         items: [
-          check("test", "in_progress", 1),
-          check("lint", "queued", 2),
-          check("e2e", "queued", 3),
+          check("test", "completed", 1),
+          check("lint", "in_progress", 2),
+          check("e2e", "in_progress", 3),
         ],
         complete: true,
-      },
-      [
-        { name: "test", sourceId: null },
-        { name: "lint", sourceId: null },
-        { name: "e2e", sourceId: null },
-      ],
-    );
+      })
+      .mockResolvedValueOnce({
+        items: [
+          check("test", "completed", 1),
+          check("lint", "completed", 2),
+          check("e2e", "completed", 3),
+        ],
+        complete: true,
+      });
     const sleep = vi.fn(async () => {});
-    expect(await requiredChecksRunning(h, REPO, { id: "9", headSha: HEAD }, sleep)()).toBe(true);
+    expect(await requiredChecksRunning(h, REPO, { id: "1", headSha: HEAD }, sleep)()).toBe(false);
+    expect(sleep).toHaveBeenCalledOnce();
+    expect(h.listHeadChecks).toHaveBeenCalledTimes(2);
+  });
+
+  it("GivenNoOtherRequiredCheckRunning_ThenItDoesNotLookAgain", async () => {
+    const h = host({ items: [check("test", "completed", 1)], complete: true });
+    const sleep = vi.fn(async () => {});
+    expect(await requiredChecksRunning(h, REPO, { id: "1", headSha: HEAD }, sleep)()).toBe(false);
     expect(sleep).not.toHaveBeenCalled();
     expect(h.listHeadChecks).toHaveBeenCalledOnce();
   });
