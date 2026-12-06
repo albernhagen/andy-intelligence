@@ -32,6 +32,8 @@ const RUNBOOK =
 /** Where Andy grants Administration write (runbook github-app.md §8). */
 export const ADMIN_GRANT_URL = `${RUNBOOK}#8-grant-the-settings-permissions-adr-0173`;
 const ERROR_MAX = 300;
+/** GitHub's words for a secondary rate limit or abuse block in a 403/429 body. */
+const RATE_LIMIT = /rate limit|abuse/i;
 
 /** Thrown when the host refuses a write for lack of permission (401/403). */
 class Refused extends Error {}
@@ -65,18 +67,41 @@ export class NewProjectSetup {
   private readonly rollout: Pick<SettingsRollout, "configAt" | "applyTo">;
   private readonly deadlineMs: number;
   private readonly now: () => Date;
+  private readonly codeHost: Host;
+  /**
+   * GitHub answered a settings call with a rate limit or abuse block (403/429 naming it): a 403
+   * then isn't a missing permission. Reset per merge.
+   */
+  private rateLimited = false;
 
   constructor(
-    private readonly codeHost: Host,
+    host: Host,
     private readonly tracker: Tracker,
     opts: NewProjectSetupOptions = {},
   ) {
     this.deadlineMs = opts.deadlineMs ?? ROLLOUT_DEADLINE_MS;
     this.now = opts.now ?? (() => new Date());
+    // Every settings answer passes `watch`, the rollout's included.
+    const watch = (res: RepoSettingRead | null) => {
+      if (
+        res &&
+        (res.status === 403 || res.status === 429) &&
+        RATE_LIMIT.test(JSON.stringify(res.data ?? ""))
+      ) {
+        this.rateLimited = true;
+      }
+      return res;
+    };
+    this.codeHost = {
+      readFile: (...a) => host.readFile(...a),
+      appAccess: (...a) => host.appAccess(...a),
+      readRepoSetting: async (...a) => watch(await host.readRepoSetting(...a)),
+      writeRepoSetting: async (...a) => watch(await host.writeRepoSetting(...a)),
+    };
     // The release rollout's writer, for one repo; it never lists projects here.
     this.rollout =
       opts.settings ??
-      new SettingsRollout(codeHost, { ...tracker, listProjects: () => Promise.resolve([]) });
+      new SettingsRollout(this.codeHost, { ...tracker, listProjects: () => Promise.resolve([]) });
   }
 
   /**
@@ -86,6 +111,7 @@ export class NewProjectSetup {
    * Never throws.
    */
   async baselineMerged(project: Project, repo: string, headRef: string): Promise<SetupOutcome> {
+    this.rateLimited = false;
     const branch = baselineBranch(headRef);
     if (!branch) return { repo, result: "skipped", reason: "not a baseline PR" };
     if (repo.toLowerCase() === BASELINE_SOURCE.toLowerCase()) {
@@ -152,6 +178,10 @@ export class NewProjectSetup {
     }
     if (problems.length > 0) {
       const error = problems.join("; ").slice(0, ERROR_MAX);
+      // A rate limit's 403 is no missing permission: report it as a failure that says so.
+      if (this.rateLimited) {
+        return { repo, result: "failed", error: `GitHub rate limit: ${error}`.slice(0, ERROR_MAX) };
+      }
       return { repo, result: refused ? "refused" : "failed", error };
     }
     return { repo, result: "applied", environment };

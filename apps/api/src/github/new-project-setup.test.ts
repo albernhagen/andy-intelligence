@@ -202,6 +202,18 @@ describe("NewProjectSetup (AI-564)", () => {
     expect(all.find((t) => t.title === setupNeedsYouTitle(WEB))?.stage).toBe("done");
   });
 
+  it("GivenARateLimit403_WhenSetUp_ThenFailedNotAMissingPermission", async () => {
+    host.writeAnswers.set(`${KEY}#${ENV}`, {
+      status: 403,
+      data: { message: "You have exceeded a secondary rate limit." },
+    });
+
+    const out = await setup().baselineMerged(project, WEB, "baseline/abc1234");
+
+    expect(out).toMatchObject({ result: "failed", error: expect.stringContaining("rate limit") });
+    expect((await flagged())[0]?.body).not.toContain("Administration");
+  });
+
   it("GivenTwoReposOneRefused_WhenTheOtherIsSetUp_ThenTheRefusedOnesTicketStaysOpen", async () => {
     const API = "albernhagen/api";
     host = new InMemoryCodeHost([repo(BASELINE_SOURCE), repo(WEB), repo(API)]);
