@@ -98,6 +98,14 @@ describe("summarize", () => {
     expect(out).toContain("| t | `a.spec.ts:3` | 1 of 2 |");
   });
 
+  it("escapes backslashes before pipes in a table cell", () => {
+    const out = summarize(
+      report({ "a.spec.ts": [{ title: "a\\| b", line: 1, tests: [test("unexpected")] }] }),
+      ".",
+    );
+    expect(out).toContain("| a\\\\\\| b | `a.spec.ts:1` | 1 of 1 |");
+  });
+
   it("says so when there is no report", () => {
     expect(summarize(null, "apps/web")).toContain("No report");
   });

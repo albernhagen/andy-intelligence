@@ -92,7 +92,7 @@ export function summarize(report, dir) {
 
 /** Keeps a value inside one markdown table cell. */
 function cell(text) {
-  return String(text).replace(/\|/g, "\\|").replace(/\s+/g, " ").trim();
+  return String(text).replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\s+/g, " ").trim();
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
