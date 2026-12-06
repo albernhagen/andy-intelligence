@@ -1,7 +1,13 @@
-import type { ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import { Kbd } from "@/components/ui/kbd";
 import { Button } from "@/components/ui/button";
-import { STEP_COUNT, stepNumber, type SetupStepKey } from "@andy/domain";
+import type { SetupStepKey } from "@andy/domain";
+
+/**
+ * Where the shown card sits among Andy's steps (AI-566: the system's steps are progress lines,
+ * not numbered); null hides "Step N of M".
+ */
+export const StepPosition = createContext<{ n: number; of: number } | null>(null);
 
 /**
  * Direction B's one-step-at-a-time card (AI-373, design review 2026-11-23): where the step is, one
@@ -20,7 +26,7 @@ export function StepCard({
   onSubmit,
 }: {
   step: SetupStepKey;
-  /** After "Step N of 5": "about 3 minutes". */
+  /** After "Step N of M": "about 3 minutes". */
   meta?: string;
   title: string;
   children?: ReactNode;
@@ -29,6 +35,10 @@ export function StepCard({
   /** The main button's action, for Cmd+Enter; none when it is disabled. */
   onSubmit?: () => void;
 }) {
+  const at = useContext(StepPosition);
+  const where = [at && at.n > 0 ? `Step ${at.n} of ${at.of}` : null, meta ?? null]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <section
       aria-labelledby={`step-${step}-title`}
@@ -41,10 +51,7 @@ export function StepCard({
       }}
     >
       <div className="space-y-1">
-        <p className="text-xs text-muted-foreground">
-          Step {stepNumber(step)} of {STEP_COUNT}
-          {meta ? ` · ${meta}` : ""}
-        </p>
+        {where && <p className="text-xs text-muted-foreground">{where}</p>}
         <h2 id={`step-${step}-title`} className="text-lg font-semibold">
           {title}
         </h2>
