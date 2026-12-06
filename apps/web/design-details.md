@@ -43,7 +43,7 @@ Radii: `rounded-sm` 4 px (keys), `rounded-md` 7 px (controls), `rounded-lg` 9 px
 | `ease-standard`                                   | `cubic-bezier(0.2, 0, 0, 1)` | Every transition and animation       |
 | `animate-enter`                                   | 150 ms fade and 2 px rise    | A menu, dialog or panel appearing    |
 
-Opacity and transform only. `prefers-reduced-motion` turns every animation and transition off (index.css).
+Opacity and transform only. `prefers-reduced-motion` turns every animation and transition off (index.css); motion started from script (a scroll, a Web Animation) goes through `src/lib/motion.ts`, which honours it too, and lint refuses it elsewhere (AI-598).
 
 ## Page templates
 
