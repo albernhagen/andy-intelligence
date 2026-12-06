@@ -767,17 +767,21 @@ describe("MergeQueue re-runs a red main once (AI-595)", () => {
   class FakeReruns implements MainRerunner {
     readonly started: { sha: string; checks: readonly string[] }[] = [];
     readonly flakies: { projectId: string; sha: string; checks: readonly string[] }[] = [];
+    readonly replaced: (readonly number[])[] = [];
     refuse = false;
+    failFiling = false;
     state: MainChecks | null = { state: "running", failing: [] };
     async rerunFailed(_repo: string, sha: string, checks: readonly string[]) {
-      if (this.refuse) return [];
+      if (this.refuse) return { checks: [], ids: [] };
       this.started.push({ sha, checks });
-      return [...checks];
+      return { checks: [...checks], ids: checks.map((_, i) => i + 1) };
     }
-    async mainState() {
+    async mainState(_repo: string, _sha: string, replaced: readonly number[]) {
+      this.replaced.push(replaced);
       return this.state;
     }
     async flaky(_repo: string, projectId: string, sha: string, checks: readonly string[]) {
+      if (this.failFiling) throw new Error("tracker down");
       this.flakies.push({ projectId, sha, checks });
     }
   }
@@ -797,7 +801,12 @@ describe("MergeQueue re-runs a red main once (AI-595)", () => {
     expect(reruns.started).toEqual([{ sha: MAIN_TIP, checks: ["ci"] }]);
     const q = await store.get(REPO);
     expect(q.mainRed).toBeNull();
-    expect(q.mainRerun).toMatchObject({ sha: MAIN_TIP, checks: ["ci"], outcome: "running" });
+    expect(q.mainRerun).toMatchObject({
+      sha: MAIN_TIP,
+      checks: ["ci"],
+      ids: [1],
+      outcome: "running",
+    });
     expect(world.merges).toEqual([]);
   });
 
@@ -832,11 +841,25 @@ describe("MergeQueue re-runs a red main once (AI-595)", () => {
     expect(reruns.flakies).toHaveLength(1);
   });
 
+  it("GivenTheJudgeStillSeesTheReplacedRun_WhenTheRerunIsListedAsRunning_ThenItWaitsNotHolds", async () => {
+    world.red.set(REPO, ["ci"]);
+    world.add(1);
+    const q = queue();
+    await offer(q, 1);
+    // The judge's read still shows the failed run the re-run replaces; the fresh read doesn't.
+    expect(await q.advanceFor(REPO, [], false, MAIN_TIP)).toEqual([
+      { number: 1, outcome: "waiting", reason: "main_rerun: ci" },
+    ]);
+    expect(reruns.replaced).toEqual([[1]]);
+    expect((await store.get(REPO)).mainRed).toBeNull();
+  });
+
   it("GivenARerunThatFailsAgain_WhenTheQueueMoves_ThenItHoldsAndNeverRerunsThatTipAgain", async () => {
     world.red.set(REPO, ["ci"]);
     world.add(1);
     const q = queue();
     await offer(q, 1);
+    reruns.state = { state: "failed", failing: ["ci"] };
     expect(await q.advanceFor(REPO, [], false, MAIN_TIP)).toEqual([
       { number: 1, outcome: "waiting", reason: "main_red: ci" },
     ]);
@@ -860,6 +883,24 @@ describe("MergeQueue re-runs a red main once (AI-595)", () => {
     ]);
     expect((await store.get(REPO)).mainRerun?.outcome).toBe("failed");
     expect(world.merges).toEqual([]);
+  });
+
+  it("GivenTheFlakyTicketCannotBeFiled_WhenTheRerunPassed_ThenItWaitsAndFilesOnTheNextEvent", async () => {
+    world.red.set(REPO, ["ci"]);
+    world.add(1);
+    const q = queue();
+    await offer(q, 1);
+    world.red.delete(REPO);
+    reruns.state = { state: "passed", failing: [] };
+    reruns.failFiling = true;
+    expect(await q.advanceFor(REPO, [], false, MAIN_TIP)).toEqual([
+      { number: 1, outcome: "waiting", reason: "main_rerun: filing the flaky-check ticket" },
+    ]);
+    expect((await store.get(REPO)).mainRerun?.outcome).toBe("running");
+    reruns.failFiling = false;
+    await q.advanceFor(REPO, [], false, MAIN_TIP);
+    expect(reruns.flakies).toHaveLength(1);
+    expect(world.merges).toEqual([1]);
   });
 
   it("GivenUnreadableMainChecksDuringARerun_WhenTheQueueMoves_ThenItWaits", async () => {
@@ -897,6 +938,7 @@ describe("MergeQueue re-runs a red main once (AI-595)", () => {
         mainRerun: {
           sha: sha(9),
           checks: ["ci"],
+          ids: [],
           at: "2026-12-06T09:00:00.000Z",
           outcome: "failed",
         },

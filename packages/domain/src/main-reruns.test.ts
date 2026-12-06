@@ -34,7 +34,10 @@ describe("MainCheckReruns", () => {
       items: [check("ci", "failure", 1), check("e2e", "timed_out", 2), check("lint", "success", 3)],
       complete: true,
     });
-    expect(await reruns.rerunFailed(REPO, TIP, ["ci", "e2e", "lint"])).toEqual(["ci", "e2e"]);
+    expect(await reruns.rerunFailed(REPO, TIP, ["ci", "e2e", "lint"])).toEqual({
+      checks: ["ci", "e2e"],
+      ids: [1, 2],
+    });
     expect(host.reruns).toEqual([1, 2]);
   });
 
@@ -44,16 +47,16 @@ describe("MainCheckReruns", () => {
       complete: true,
     });
     host.refuseRerun.add(1);
-    expect(await reruns.rerunFailed(REPO, TIP, ["ci", "e2e"])).toEqual([]);
+    expect(await reruns.rerunFailed(REPO, TIP, ["ci", "e2e"])).toEqual({ checks: [], ids: [] });
     expect(host.reruns).toEqual([]);
   });
 
   it("GivenAHostThatThrows_WhenRerun_ThenNothingReturnsAndNothingThrows", async () => {
     vi.spyOn(host, "listHeadChecks").mockRejectedValueOnce(new Error("quota"));
-    expect(await reruns.rerunFailed(REPO, TIP, ["ci"])).toEqual([]);
+    expect(await reruns.rerunFailed(REPO, TIP, ["ci"])).toEqual({ checks: [], ids: [] });
     host.commitChecks.set(TIP, { items: [check("ci", "failure", 1)], complete: true });
     vi.spyOn(host, "rerunCheck").mockRejectedValueOnce(new Error("boom"));
-    expect(await reruns.rerunFailed(REPO, TIP, ["ci"])).toEqual([]);
+    expect(await reruns.rerunFailed(REPO, TIP, ["ci"])).toEqual({ checks: [], ids: [] });
   });
 
   it("GivenRequiredChecksOnTheTip_WhenMainStateRead_ThenItReflectsThem", async () => {
@@ -62,9 +65,32 @@ describe("MainCheckReruns", () => {
       items: [{ ...check("ci", null, 1), status: "in_progress" }],
       complete: true,
     });
-    expect(await reruns.mainState(REPO, "main", TIP)).toEqual({ state: "running", failing: [] });
-    host.commitChecks.set(TIP, { items: [check("ci", "success", 1)], complete: true });
-    expect(await reruns.mainState(REPO, "main", TIP)).toEqual({ state: "passed", failing: [] });
+    expect(await reruns.mainState(REPO, TIP, [])).toEqual({
+      state: "running",
+      failing: [],
+    });
+    host.commitChecks.set(TIP, { items: [check("ci", "success", 2)], complete: true });
+    expect(await reruns.mainState(REPO, TIP, [1])).toEqual({
+      state: "passed",
+      failing: [],
+    });
+  });
+
+  it("GivenAnUnknownRepo_WhenMainStateRead_ThenNull", async () => {
+    expect(await reruns.mainState("someone/else", TIP, [])).toBeNull();
+  });
+
+  it("GivenAListingStillShowingTheReplacedRun_WhenMainStateRead_ThenItIsRunningNotFailed", async () => {
+    host.requiredChecks = [{ name: "ci", sourceId: null }];
+    host.commitChecks.set(TIP, { items: [check("ci", "failure", 1)], complete: true });
+    expect(await reruns.mainState(REPO, TIP, [1])).toEqual({
+      state: "running",
+      failing: [],
+    });
+    expect(await reruns.mainState(REPO, TIP, [])).toEqual({
+      state: "failed",
+      failing: ["ci"],
+    });
   });
 
   it("GivenACheckThatPassedOnlyOnItsRerun_WhenFlaky_ThenOneBugTicketPerCheckAndARepeatComments", async () => {

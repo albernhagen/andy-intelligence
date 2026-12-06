@@ -90,6 +90,11 @@ export const MainRerun = z.object({
   sha: z.string().min(1).max(64),
   /** The failed required checks a re-run was started for. */
   checks: z.array(z.string().min(1).max(256)).max(20),
+  /**
+   * The failed check runs the re-runs replace: a listing that still shows them hasn't caught up
+   * with the re-run, so they never count as its result.
+   */
+  ids: z.array(z.number().int().positive()).max(100).default([]),
   /** When the re-runs were started. */
   at: Timestamp,
   /**

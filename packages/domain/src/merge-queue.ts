@@ -233,20 +233,7 @@ export class MergeQueue {
     /** AI-595: re-runs a red main's failed checks once; null: holds at once, as before. */
     reruns: MainRerunner | null = null,
   ) {
-    this.rounds = reruns
-      ? new RerunRounds(
-          reruns,
-          {
-            get: (repo) => this.store.get(repo),
-            update: (repo, change) =>
-              this.write(repo, (q) => {
-                const next = change(q);
-                return { next, result: next !== null };
-              }),
-          },
-          this.now,
-        )
-      : null;
+    this.rounds = reruns ? new RerunRounds(reruns, store, now) : null;
   }
 
   /** Each entry point registers its judge once, at startup. */
@@ -663,8 +650,7 @@ export class MergeQueue {
           log("INFO", "merge queue base moved", { ...fields, judged: j.baseSha, tip });
           return wait("base moved", { headSha: j.headSha }, "rescan");
         }
-        const settled =
-          (await this.rounds?.settled(repo, head.projectId, j.baseRef, j.baseSha)) ?? "go";
+        const settled = (await this.rounds?.settled(repo, head.projectId, j.baseSha)) ?? "go";
         if (settled !== "go") return wait(settled, { headSha: j.headSha });
         if (!(await this.renewLease(repo, holder))) {
           log("WARNING", "merge queue lease lost before merging", fields);

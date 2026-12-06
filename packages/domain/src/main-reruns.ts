@@ -1,4 +1,10 @@
-import type { CodeHost, MergeQueueState, WorkTracker } from "@andy/contracts";
+import {
+  WorkTrackerError,
+  type CodeHost,
+  type MergeQueueState,
+  type MergeQueueStore,
+  type WorkTracker,
+} from "@andy/contracts";
 import { readMainChecks } from "./merge-facts";
 import type { MainChecks } from "./merge-verdict";
 
@@ -11,13 +17,23 @@ import type { MainChecks } from "./merge-verdict";
 export interface MainRerunner {
   /**
    * Starts a re-run of each failed run of `checks` on the default branch's tip `sha`; returns the
-   * names a re-run started for (empty: the host refused them all, or a read failed).
+   * names a re-run started for and the ids of the failed runs it replaces (empty: the host refused
+   * them all, or a read failed).
    */
-  rerunFailed(repo: string, sha: string, checks: readonly string[]): Promise<string[]>;
-  /** The default branch's required checks on `sha` now; null when they couldn't be read. */
-  mainState(repo: string, branch: string, sha: string): Promise<MainChecks | null>;
+  rerunFailed(repo: string, sha: string, checks: readonly string[]): Promise<RerunStarted>;
+  /**
+   * The default branch's required checks on `sha` now; null when they couldn't be read. Runs in
+   * `replaced` are left out: until the host lists a re-run's new run, its check reads as running.
+   */
+  mainState(repo: string, sha: string, replaced: readonly number[]): Promise<MainChecks | null>;
   /** `checks` failed on `sha` and passed only on their re-run: one ticket per check, deduped. */
   flaky(repo: string, projectId: string, sha: string, checks: readonly string[]): Promise<void>;
+}
+
+export interface RerunStarted {
+  checks: string[];
+  /** The failed check runs a re-run replaces. */
+  ids: number[];
 }
 
 /** Checks one round re-runs at most (ADR-0028: each is an Actions job's minutes). */
@@ -37,36 +53,58 @@ export const flakyTitle = (check: string) => `Make the ${check} check determinis
 
 export class MainCheckReruns implements MainRerunner {
   constructor(
-    private readonly host: Pick<CodeHost, "listHeadChecks" | "listRequiredChecks" | "rerunCheck">,
+    private readonly host: Pick<
+      CodeHost,
+      "getRepo" | "listHeadChecks" | "listRequiredChecks" | "rerunCheck"
+    >,
     private readonly tracker: Pick<WorkTracker, "listTickets" | "createTicket" | "addComment">,
   ) {}
 
-  async rerunFailed(repo: string, sha: string, checks: readonly string[]): Promise<string[]> {
+  async rerunFailed(repo: string, sha: string, checks: readonly string[]): Promise<RerunStarted> {
     const names = [...new Set(checks)].slice(0, MAX_RERUNS_PER_ROUND);
-    if (names.length === 0) return [];
+    const none = { checks: [], ids: [] };
+    if (names.length === 0) return none;
     let runs;
     try {
       runs = await this.host.listHeadChecks(repo, sha, names);
     } catch (err) {
       log("WARNING", "main re-run: checks read failed", { repo, sha, error: errorText(err) });
-      return [];
+      return none;
     }
     const started = new Set<string>();
+    const ids: number[] = [];
     for (const run of runs.items) {
       if (!names.includes(run.name) || run.status !== "completed") continue;
       if (PASSED.has(run.conclusion ?? "") || !run.id) continue;
       try {
-        if (await this.host.rerunCheck(repo, run.id)) started.add(run.name);
-        else log("INFO", "main re-run refused", { repo, sha, check: run.name, id: run.id });
+        if (await this.host.rerunCheck(repo, run.id)) {
+          started.add(run.name);
+          ids.push(run.id);
+        } else log("INFO", "main re-run refused", { repo, sha, check: run.name, id: run.id });
       } catch (err) {
         log("WARNING", "main re-run failed", { repo, sha, check: run.name, error: errorText(err) });
       }
     }
-    return names.filter((n) => started.has(n));
+    return { checks: names.filter((n) => started.has(n)), ids };
   }
 
-  mainState(repo: string, branch: string, sha: string): Promise<MainChecks | null> {
-    return readMainChecks(this.host, repo, branch, sha, "main-reruns");
+  async mainState(
+    repo: string,
+    sha: string,
+    replaced: readonly number[],
+  ): Promise<MainChecks | null> {
+    const host = this.host;
+    const branch = (await host.getRepo(repo).catch(() => null))?.defaultBranch;
+    if (!branch) return null;
+    const fresh = {
+      listRequiredChecks: (r: string, b: string) => host.listRequiredChecks(r, b),
+      listHeadChecks: async (r: string, at: string, names?: readonly string[]) => {
+        const listing = await host.listHeadChecks(r, at, names);
+        const items = listing.items.filter((c) => !c.id || !replaced.includes(c.id));
+        return { ...listing, items };
+      },
+    };
+    return readMainChecks(fresh, repo, branch, sha, "main-reruns");
   }
 
   async flaky(
@@ -106,12 +144,8 @@ export class MainCheckReruns implements MainRerunner {
   }
 }
 
-/** The queue's record as the rounds see it: a read, and a compare-and-set change (null: none). */
-export interface RoundRecord {
-  get(repo: string): Promise<MergeQueueState>;
-  /** True when `change` returned a next state and it was stored. */
-  update(repo: string, change: (q: MergeQueueState) => MergeQueueState | null): Promise<boolean>;
-}
+/** Compare-and-set retries per round write; a conflict past them throws (the next event retries). */
+const MAX_WRITE_RETRIES = 5;
 
 /**
  * The merge queue's re-run rounds (AI-595, ADR-0220), kept on its record as `mainRerun`: one
@@ -120,43 +154,48 @@ export interface RoundRecord {
 export class RerunRounds {
   constructor(
     private readonly reruns: MainRerunner,
-    private readonly record: RoundRecord,
+    private readonly store: MergeQueueStore,
     private readonly now: () => Date,
   ) {}
 
   /**
-   * The one round on main's red tip `sha`. Returns the checks re-run when a round started now
-   * (the head waits, no hold yet); null when this tip already had its round (marked red again if
-   * it was running), the tip isn't known, or the host refused every re-run (not recorded: the
-   * next event on the tip tries again, e.g. once its run ends).
+   * The one round on main's red tip `sha`. Returns the checks the head waits on when a round
+   * started now or still runs (no hold yet); null when this tip's round settled red (now or
+   * before), the tip isn't known, or the host refused every re-run (not recorded: the next event
+   * on the tip tries again, e.g. once its run ends).
    */
   async start(repo: string, checks: string[], sha: string | null): Promise<string[] | null> {
     if (sha === null) return null;
-    const round = (await this.record.get(repo)).mainRerun;
+    const round = (await this.store.get(repo)).mainRerun;
     if (round?.sha === sha) {
-      if (round.outcome === "running") await this.settle(repo, sha, "failed");
+      if (round.outcome !== "running") return null;
+      // The judge may have read the replaced runs: only a fresh read settles the round.
+      const state = await this.reruns.mainState(repo, sha, round.ids);
+      if (state?.state !== "failed") return round.checks;
+      await this.settle(repo, sha, "failed");
       return null;
     }
     const started = await this.reruns.rerunFailed(repo, sha, checks);
-    if (started.length === 0) return null;
+    if (started.checks.length === 0) return null;
     const at = this.now().toISOString();
-    const stored = started.map((c) => c.slice(0, 256));
-    await this.record.update(repo, (q) => ({
+    const stored = started.checks.map((c) => c.slice(0, 256));
+    const ids = started.ids.slice(0, 100);
+    await this.update(repo, (q) => ({
       ...q,
-      mainRerun: { sha, checks: stored, at, outcome: "running" },
+      mainRerun: { sha, checks: stored, ids, at, outcome: "running" },
     }));
-    log("WARNING", "merge queue main re-run", { repo, sha, checks: started });
-    return started;
+    log("WARNING", "merge queue main re-run", { repo, sha, checks: started.checks });
+    return started.checks;
   }
 
   /**
    * Before merging onto main's tip `sha`, its round (if any) must have settled: `go`, else what
    * the head waits for. A round that passed files the flaky-check tickets once.
    */
-  async settled(repo: string, projectId: string, branch: string, sha: string): Promise<string> {
-    const round = (await this.record.get(repo)).mainRerun;
+  async settled(repo: string, projectId: string, sha: string): Promise<string> {
+    const round = (await this.store.get(repo)).mainRerun;
     if (round?.sha !== sha || round.outcome !== "running") return "go";
-    const state = await this.reruns.mainState(repo, branch, sha);
+    const state = await this.reruns.mainState(repo, sha, round.ids);
     if (state === null) return "main_rerun: checks unknown";
     if (state.state === "running") return `main_rerun: ${round.checks.join(", ")}`;
     if (state.state === "failed") {
@@ -164,19 +203,21 @@ export class RerunRounds {
       await this.settle(repo, sha, "failed");
       return `main_red: ${state.failing.join(", ")}`;
     }
-    if (await this.settle(repo, sha, "passed")) {
-      try {
-        await this.reruns.flaky(repo, projectId, sha, round.checks);
-      } catch (err) {
-        log("ERROR", "merge queue flaky ticket failed", { repo, sha, error: errorText(err) });
-      }
+    // The ticket first: a round marked passed is never looked at again, so filing must not fail
+    // after it. A failed filing waits, and the next event on the tip files it.
+    try {
+      await this.reruns.flaky(repo, projectId, sha, round.checks);
+    } catch (err) {
+      log("ERROR", "merge queue flaky ticket failed", { repo, sha, error: errorText(err) });
+      return "main_rerun: filing the flaky-check ticket";
     }
+    await this.settle(repo, sha, "passed");
     return "go";
   }
 
   /** Records a running round's outcome; true when this call changed it (so it acts once). */
   private async settle(repo: string, sha: string, outcome: "passed" | "failed") {
-    const changed = await this.record.update(repo, (q) =>
+    const changed = await this.update(repo, (q) =>
       q.mainRerun?.sha === sha && q.mainRerun.outcome === "running"
         ? { ...q, mainRerun: { ...q.mainRerun, outcome } }
         : null,
@@ -186,5 +227,26 @@ export class RerunRounds {
       log(severity, `merge queue main re-run ${outcome}`, { repo, sha });
     }
     return changed;
+  }
+
+  /** Stores `change(q)` by compare-and-set, retried on a conflict; false when it returned null. */
+  private async update(
+    repo: string,
+    change: (q: MergeQueueState) => MergeQueueState | null,
+  ): Promise<boolean> {
+    for (let i = 0; i < MAX_WRITE_RETRIES; i++) {
+      const q = await this.store.get(repo);
+      const next = change(q);
+      if (!next) return false;
+      try {
+        await this.store.put(next, q.version);
+        return true;
+      } catch (err) {
+        if (!(err instanceof WorkTrackerError && err.code === "conflict")) throw err;
+      }
+    }
+    throw new Error(
+      `the merge queue of ${repo} kept changing: gave up after ${MAX_WRITE_RETRIES} tries`,
+    );
   }
 }
