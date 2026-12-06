@@ -1,4 +1,5 @@
-import { test, type Page, type Route } from "@playwright/test";
+import { type Page, type Route } from "@playwright/test";
+import { test } from "./test";
 import { expect } from "./screen-expect";
 import type { Run } from "@andy/contracts";
 import { expectPageFits } from "./phone";
@@ -10,8 +11,6 @@ import { expectPageFits } from "./phone";
  * images hold the ticket panel and the task page only, not the shell header (AI-173: M7.3: Phone
  * shell owns that).
  */
-
-const SEED_NOW = new Date("2026-11-04T15:00:00.000Z");
 
 test.use({ viewport: { width: 390, height: 844 } });
 
@@ -64,7 +63,6 @@ async function expectNoSidewaysScroll(page: Page, selector: string) {
 }
 
 test("phone: a ticket with a finished agent task", async ({ page }) => {
-  await page.clock.setFixedTime(SEED_NOW);
   await finishRuns(page);
   await page.goto("/p/ai/t/AI-7");
   const panel = page.getByRole("dialog", { name: /^AI-7: / });
@@ -82,7 +80,6 @@ test("phone: a ticket with a finished agent task", async ({ page }) => {
 });
 
 test("phone: the finished agent task's page", async ({ page }) => {
-  await page.clock.setFixedTime(SEED_NOW);
   await finishRuns(page);
   await page.goto("/p/ai/t/AI-7");
   await page.getByRole("link", { name: "Agent task · build" }).click();

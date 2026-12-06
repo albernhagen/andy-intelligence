@@ -1,4 +1,5 @@
-import { expect as base, test } from "@playwright/test";
+import { expect as base } from "@playwright/test";
+import { test } from "./test";
 import { expect } from "./screen-expect";
 
 /**

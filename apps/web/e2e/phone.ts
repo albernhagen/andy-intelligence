@@ -26,7 +26,8 @@ export async function expectPageFits(page: Page) {
 export async function expectTouchTargets(scope: Locator) {
   const small = await scope.evaluate((root) =>
     [...root.querySelectorAll("input, select, button, textarea")]
-      .filter((el) => el.getClientRects().length > 0)
+      // A control hidden from people (Radix Select's native <select>) is no one's target.
+      .filter((el) => el.getClientRects().length > 0 && !el.closest('[aria-hidden="true"]'))
       .map((el) => {
         const target = el.closest("label") ?? el;
         const name = el.getAttribute("aria-label") ?? target.textContent?.trim().slice(0, 30);
