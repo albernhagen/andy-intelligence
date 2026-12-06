@@ -76,7 +76,8 @@ const NOTE: Record<SystemReviewType, string> = {
   security:
     "Weekly on Mondays: the system security review opens a PR, recorded here when it merges.",
   design: "A weekly design review isn't built yet.",
-  product: "Recorded from milestone-end reviews. No weekly product review yet.",
+  product:
+    "Weekly, every project with a brief and the switch on (Settings → Automation), plus milestone-end reviews.",
 };
 
 /** How a review of `type` starts for `project` today; null when nothing can start one. */

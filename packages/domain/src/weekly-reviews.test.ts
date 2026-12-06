@@ -1,4 +1,5 @@
 import {
+  LIVE_WEEKLY_REVIEW_TYPES,
   InMemoryCodeHost,
   InMemoryRunStore,
   InMemorySystemReviewStore,
@@ -68,6 +69,8 @@ describe("weekly system reviews (AI-588)", () => {
       start: (p, t, prompt) => service.requestWeeklyReview(p, t, prompt),
       queue,
       now: () => now,
+      // These cases pin one live type; the live list itself is checked below.
+      live: ["architecture"],
       ...over,
     });
   const callerOf = async (runId: string): Promise<RunExecutor> =>
@@ -202,10 +205,18 @@ describe("weekly system reviews (AI-588)", () => {
       expect(await runs.listActive(project.id)).toEqual([]);
     });
 
-    it("GivenTypesWhoseProceduresHaveNotShipped_WhenThePassRuns_ThenOnlyArchitectureRuns", async () => {
+    it("GivenTypesWhoseProceduresHaveNotShipped_WhenThePassRuns_ThenOnlyLiveTypesRun", async () => {
+      const always: WeeklyReviewKind = {
+        prepare: async () => ({ applicable: true, context: {} }),
+      };
+      weekly = make({
+        live: undefined,
+        kinds: { architecture: always, design: always, product: always },
+      });
       const results = await weekly.pass();
 
-      expect(results.map((r) => r.type)).toEqual(["architecture"]);
+      expect(results.map((r) => r.type)).toEqual([...LIVE_WEEKLY_REVIEW_TYPES]);
+      expect(results.map((r) => r.type)).not.toContain("design");
     });
 
     it("GivenAKindThatDoesNotApply_WhenThePassRuns_ThenANotApplicableRunIsStoredAndNoTaskStarts", async () => {

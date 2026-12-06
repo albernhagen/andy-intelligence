@@ -39,6 +39,8 @@ import {
   SystemReviewService,
   WeeklyReviewService,
   SystemReviewsPage,
+  WEEKLY_REVIEW_KINDS,
+  productReviewKind,
   ProjectTaskResults,
   TicketService,
   WaitingMergesReader,
@@ -470,6 +472,17 @@ export function createServices(raw: AppDeps): Services {
         start: (projectId, type, prompt) => runs.requestWeeklyReview(projectId, type, prompt),
         queue: deps.watchdog?.queue ?? null,
         now,
+        // AI-590: product reads the merged brief (the brief service is built below), the
+        // milestones and the week's release notes.
+        kinds: {
+          ...WEEKLY_REVIEW_KINDS,
+          product: productReviewKind({
+            brief: { merged: (projectId) => brief.merged(projectId) },
+            milestones: deps.milestones ?? null,
+            notes: deps.releaseNotes ?? null,
+            now,
+          }),
+        },
       })
     : null;
   const runs: RunService = new RunService(

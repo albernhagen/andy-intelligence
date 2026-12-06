@@ -1,5 +1,13 @@
-import type { Milestone, ReleaseNote, Ticket } from "@andy/contracts";
+import {
+  RELEASE_NOTE_LIST_MAX,
+  type Milestone,
+  type MilestoneStore,
+  type ReleaseNote,
+  type ReleaseNoteStore,
+  type Ticket,
+} from "@andy/contracts";
 import { topEpic } from "./release-notes";
+import type { WeeklyReviewKind } from "./weekly-reviews";
 
 /**
  * Weekly product review (AI-590, epic AI-580): the control-plane data its agent reviews, and
@@ -79,12 +87,11 @@ export interface ProductReviewData {
 }
 
 export type ProductReviewPreparation =
-  | { applicable: false; reason: string; step: string }
-  | { applicable: true; data: ProductReviewData };
+  { applicable: false; reason: string } | { applicable: true; data: ProductReviewData };
 
-/** The step a project without a brief gets, shown on its not-applicable run. */
-export const ADD_BRIEF_STEP =
-  "Add a brief: open the project's Brief page, draft it and merge its PR; the next weekly run reviews against it.";
+/** A project without a brief gets this as its not-applicable run's summary: the reason and the step. */
+export const NO_BRIEF_REASON =
+  "no brief to review against: add one on the project's Brief page (draft it, merge its PR); next week's run reviews against it.";
 
 const OPEN_STAGES = new Set<Ticket["stage"]>([
   "backlog",
@@ -103,7 +110,7 @@ const MOVING_STAGES = new Set<Ticket["stage"]>(["in_progress", "ready_for_review
 export function prepareProductReview(input: ProductReviewInputs): ProductReviewPreparation {
   if ("problem" in input.brief) {
     if (/isn't on the default branch/.test(input.brief.problem)) {
-      return { applicable: false, reason: "The project has no brief yet.", step: ADD_BRIEF_STEP };
+      return { applicable: false, reason: NO_BRIEF_REASON };
     }
     throw new Error(`couldn't read the brief: ${input.brief.problem}`);
   }
@@ -212,9 +219,37 @@ function productReviewData(input: ProductReviewInputs & { brief: { text: string 
   return data;
 }
 
-/** The data as the prompt carries it: JSON with `<` escaped so it can't close its block. */
-export function productDataBlock(data: ProductReviewData): string {
-  return ["<product-data>", JSON.stringify(data).replace(/</g, "\\u003c"), "</product-data>"].join(
-    "\n",
-  );
+/**
+ * The product type's part of the weekly reviews (AI-588's `WeeklyReviewKind`): reads the brief
+ * on the default branch (two code-host reads), the milestones, the project's tickets and the
+ * window's release notes (one capped query), then `prepareProductReview`.
+ */
+export function productReviewKind(deps: {
+  brief: { merged(projectId: string): Promise<{ text: string } | { problem: string }> };
+  milestones: Pick<MilestoneStore, "list"> | null;
+  notes: Pick<ReleaseNoteStore, "listForProject"> | null;
+  now: () => Date;
+}): WeeklyReviewKind {
+  return {
+    async prepare({ project, tracker }) {
+      const now = deps.now();
+      const since = new Date(now.getTime() - PRODUCT_REVIEW_WINDOW_DAYS * DAY_MS).toISOString();
+      const [brief, milestones, tickets, notes] = await Promise.all([
+        deps.brief.merged(project.id),
+        deps.milestones ? deps.milestones.list(project.id) : Promise.resolve([]),
+        tracker.listTickets(project.id),
+        deps.notes
+          ? deps.notes.listForProject(project.id, {
+              since,
+              until: now.toISOString(),
+              limit: RELEASE_NOTE_LIST_MAX,
+            })
+          : Promise.resolve([]),
+      ]);
+      const prep = prepareProductReview({ brief, milestones, tickets, notes, now });
+      return prep.applicable
+        ? { applicable: true, context: { ...prep.data } }
+        : { applicable: false, reason: prep.reason };
+    },
+  };
 }
