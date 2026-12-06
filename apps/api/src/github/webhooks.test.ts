@@ -11,7 +11,13 @@ import { sign } from "@octokit/webhooks-methods";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../app";
 import type { TokenVerifier } from "../auth";
-import { MAX_WEBHOOK_BYTES, REPO_INDEX_TTL_MS, WEBHOOK_PATH, WEBHOOK_RATE_LIMIT } from "./webhooks";
+import {
+  MAX_WEBHOOK_BYTES,
+  REPO_INDEX_TTL_MS,
+  WEBHOOK_PATH,
+  WEBHOOK_RATE_LIMIT,
+  advancesQueueAgain,
+} from "./webhooks";
 import { ownerOnlyAccess } from "../project-access";
 import { CONFIG_FILES } from "../../../../platform/baseline/github.mjs";
 
@@ -311,6 +317,36 @@ describe("GitHub webhook receiver", () => {
       await deliver({ payload: keyed("opened"), id: "d-open" });
       await deliver({ payload: keyed("closed", { state: "closed", merged: true }), id: "d-merge" });
       expect((await tracker.getTicket("ai", t.id))?.stage).toBe("done");
+    });
+
+    it("GivenAMergeDeliveryWasMissed_WhenALaterDeliveryArrivesAfterAnHour_ThenTheSweepMovesTheTicket", async () => {
+      // AI-537: PR #31 merged on GitHub but its `closed` delivery never came.
+      const t = await inProgressTicket();
+      await deliver({ payload: keyed("opened"), id: "d-open" });
+      host.pullRequests.set(31, {
+        pullRequest: {
+          number: 31,
+          state: "merged",
+          draft: false,
+          title: "M1.5: GitHub App",
+          bodyFirstLine: "https://ai.andybernhagen.com/p/ai/t/AI-1",
+          fromFork: false,
+          intoDefaultBranch: true,
+          headRef: "m1.x/pr-ticket-moves",
+          headSha: "abc123",
+          baseRef: "main",
+          url: `https://github.com/${REPO}/pull/31`,
+        },
+        files: { items: [], complete: true },
+        checks: { items: [], complete: true },
+        commits: { items: [], complete: true },
+      });
+      clock = new Date(clock.getTime() + 61 * 60_000);
+      await deliver({ payload: { ...keyed("edited"), action: "edited" }, id: "d-later" });
+      expect((await tracker.getTicket("ai", t.id))?.stage).toBe("done");
+      const last = (await tracker.listEvents("ai", t.id)).at(-1);
+      expect(last).toMatchObject({ kind: "comment", actor: "system" });
+      expect(last?.body).toContain("PR sweep");
     });
 
     it("GivenTheVerifyingSwitchOff_WhenADeployingProjectsPullRequestMerges_ThenDoneAsToday", async () => {
@@ -639,5 +675,23 @@ describe("GitHub webhook receiver", () => {
     it("GivenARepoOfAnotherProject_WhenAProjectIsCreated_Then409", async () => {
       expect((await create([REPO.toUpperCase()])).status).toBe(409);
     });
+  });
+});
+
+describe("advancesQueueAgain (AI-574)", () => {
+  it("GivenTheGateOfferedAndMainDidNotMove_ThenTheQueueIsNotAdvancedASecondTime", () => {
+    expect(advancesQueueAgain("recorded", true, false)).toBe(false);
+  });
+
+  it("GivenTheGateOfferedAndMainMoved_ThenTheQueueAdvancesAgainAgainstTheNewTip", () => {
+    expect(advancesQueueAgain("recorded", true, true)).toBe(true);
+  });
+
+  it("GivenTheGateDidNotOffer_ThenTheQueueAdvances", () => {
+    expect(advancesQueueAgain("recorded", false, false)).toBe(true);
+  });
+
+  it("GivenARedelivery_ThenTheQueueIsNotAdvanced", () => {
+    expect(advancesQueueAgain("duplicate", false, true)).toBe(false);
   });
 });

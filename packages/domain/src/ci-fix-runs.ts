@@ -19,6 +19,7 @@ import {
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
+import { AGENT_BRANCH, mayBeAgentBranch, type ChecksRunning } from "./check-delivery";
 import { MAX_ACTIVE_RUNS_GLOBAL, atWarnCap, isInFlight, wasDispatched } from "./dispatch-caps";
 import { REVIEW_CHECKS } from "./gate";
 import { quotaStatus, readingsForDispatch } from "./quota";
@@ -46,7 +47,6 @@ export const MAX_PRS_PER_CHECK_EVENT = 3;
 /** Waiting PRs one tick tries again (three host reads each, ADR-0028). */
 export const MAX_FIX_PRS_PER_TICK = 10;
 
-const AGENT_BRANCH = /^agent\/([A-Z][A-Z0-9]{0,9}-\d+)\/([^/]+)$/;
 /** Stages with an open agent PR: in review, or back in progress for rework. */
 const PR_STAGES = new Set<Stage>(["ready_for_review", "in_progress"]);
 /** Conclusions a fix can do something about; a cancelled or stale check is rerun, not fixed. */
@@ -191,16 +191,25 @@ export class CiFixRuns {
   /**
    * A check finished on these PRs' head (the webhook, first delivery). Looks at each PR that is
    * an agent PR still at that head; the caller's copy of the project is used, so a check that
-   * names no agent PR reads nothing from the stores (AI-315). Never throws: a failed look is logged, and the next check
-   * result or dispatch tick looks again.
+   * names no agent PR reads nothing from the stores (AI-315). AI-574: nor from the host when the
+   * check's branch isn't a build agent's, or while other required checks on the head still run
+   * (`checksRunning`): a fix needs every required check settled. Never throws: a failed look is
+   * logged, and the next check result or dispatch tick looks again.
    */
   async checkCompleted(
     project: Project,
-    check: { headSha: string; pullRequestNumbers: readonly number[] },
+    check: {
+      headSha: string;
+      pullRequestNumbers: readonly number[];
+      headBranch?: string | null;
+    },
+    checksRunning: ChecksRunning | null = null,
   ): Promise<void> {
     try {
       const repo = project.repos[0];
       if (!this.host || !repo) return;
+      if (check.pullRequestNumbers.length === 0 || !mayBeAgentBranch(check.headBranch)) return;
+      if (checksRunning && (await checksRunning())) return;
       for (const number of check.pullRequestNumbers.slice(0, MAX_PRS_PER_CHECK_EVENT)) {
         const pr = await this.host.getPullRequest(repo, number);
         if (!pr || pr.headSha !== check.headSha) continue;

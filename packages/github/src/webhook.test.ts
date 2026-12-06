@@ -181,6 +181,26 @@ describe("toCodeHostEvent", () => {
     });
   });
 
+  it("GivenACheckRunWithItsSuitesBranch_WhenMapped_ThenTheBranchIsKeptWholeOrNotAtAll", () => {
+    const run = (head_branch: string | null) =>
+      toCodeHostEvent(meta("check_run"), {
+        action: "completed",
+        repository,
+        check_run: {
+          id: 1,
+          name: "c",
+          status: "completed",
+          conclusion: "success",
+          head_sha: "a",
+          html_url: "https://github.com/x/y/runs/1",
+          check_suite: { head_branch },
+        },
+      });
+    expect(run("agent/AI-1/r1")).toMatchObject({ checkRun: { headBranch: "agent/AI-1/r1" } });
+    expect(run(null)).toMatchObject({ checkRun: { headBranch: null } });
+    expect(run(`agent/AI-1/${"x".repeat(300)}`)).toMatchObject({ checkRun: { headBranch: null } });
+  });
+
   it("GivenAWaitingCheckRun_WhenMapped_ThenStatusIsQueued", () => {
     const event = toCodeHostEvent(meta("check_run"), {
       action: "created",
