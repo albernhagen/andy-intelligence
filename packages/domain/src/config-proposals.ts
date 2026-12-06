@@ -7,7 +7,9 @@ import {
   FindingProposalDiff,
   pullKey,
   ConfigProposalDiff,
+  PLATFORM_FEEDBACK_LIMITS,
   type CodeHost,
+  type ConfigChangeScope,
   type ConfigChangeDecision,
   type ConfigChangeStore,
   type ConfigDecisionResult,
@@ -38,6 +40,7 @@ import {
 } from "./config-proposals-pr";
 import { DomainError } from "./errors";
 import { requireCan } from "./permissions";
+import { PlatformFeedback, type PlatformFeedbackOptions } from "./platform-feedback-router";
 
 /**
  * Repeated review findings become a pending ConfigChange (ADR-0040 row 5, ADR-0097): a finding
@@ -236,6 +239,7 @@ function emptySweep(projectId: string): ConfigProposalSweep {
     created: [],
     alreadyPending: [],
     heldByCap: 0,
+    routed: [],
   };
 }
 
@@ -263,7 +267,7 @@ export class ConfigProposals {
   private readonly autoSweeping = new Set<string>();
 
   constructor(
-    private readonly tracker: Pick<WorkTracker, "getProject" | "getTicket">,
+    private readonly tracker: Pick<WorkTracker, "getProject" | "getTicket" | "listProjects">,
     private readonly findings: ReviewFindingSource,
     private readonly changes: ConfigChangeStore,
     private readonly now: () => Date = () => new Date(),
@@ -274,7 +278,13 @@ export class ConfigProposals {
     private readonly taskLimits: TaskProposalLimits = TASK_PROPOSAL_LIMITS,
     /** AI-540: the App's code host, which opens an accepted proposal's PR; null: accept refused. */
     private readonly codeHost: RulesCodeHost | null = null,
-  ) {}
+    /** AI-567: platform feedback; null: no scopes, no routing. */
+    platform: PlatformFeedbackOptions | null = null,
+  ) {
+    this.feedback = platform ? new PlatformFeedback(tracker, changes, platform, now) : null;
+  }
+
+  private readonly feedback: PlatformFeedback | null;
 
   /**
    * The automatic sweep (AI-515): new evidence landed for the project (a review verdict was
@@ -349,7 +359,12 @@ export class ConfigProposals {
       proposeFromFindings(projectId, lookedUp, this.limits, decidedAt),
       fromTasks.proposals,
     );
+    const elsewhere =
+      this.feedback && proposals.length > 0
+        ? await this.feedback.lessonsElsewhere(projectId)
+        : null;
     for (const p of proposals) {
+      const verdict = elsewhere ? this.feedback?.classify(projectId, p.diff, elsewhere) : null;
       // The store checks duplicates and the pending cap in one transaction.
       const written = await this.changes.createPending(
         ConfigChange.parse({
@@ -364,11 +379,21 @@ export class ConfigProposals {
           appliedAt: null,
           projectId,
           dedupeKey: p.dedupeKey,
+          scope: verdict?.scope ?? "project",
+          scopeReason: verdict?.reason ?? null,
+          scopeLocked: verdict?.locked ?? false,
         }),
         this.limits.maxPendingPerProject,
       );
-      if (written.outcome === "created") result.created.push(written.change.id);
-      else if (written.outcome === "duplicate") result.alreadyPending.push(written.change.id);
+      if (written.outcome === "created") {
+        result.created.push(written.change.id);
+        if (
+          written.change.scope === "platform" &&
+          (await this.feedback?.autoRoute(written.change))
+        ) {
+          result.routed.push(written.change.id);
+        }
+      } else if (written.outcome === "duplicate") result.alreadyPending.push(written.change.id);
       else result.heldByCap += 1;
     }
     log("config proposal sweep", { ...result });
@@ -529,6 +554,16 @@ export class ConfigProposals {
       );
     }
 
+    if (decision === "accepted" && changes.some((c) => c.scope === "platform")) {
+      if (changes.some((c) => c.scope !== "platform")) {
+        throw new DomainError(
+          "invalid_field",
+          "one accept covers project rules or platform feedback, not both",
+        );
+      }
+      if (!this.feedback) throw new DomainError("not_acceptable", "platform feedback isn't set up");
+      return this.feedback.routeMany(changes, actor);
+    }
     const pullRequest = decision === "accepted" ? await this.openRulesPr(changes) : null;
     const at = this.now().toISOString();
     // Each change on its own: once the PR is open, one failed mark (decided meanwhile, a store
@@ -554,6 +589,20 @@ export class ConfigProposals {
       pullRequest: pullRequest?.number ?? null,
     });
     return { changes: decided, pullRequest, failed };
+  }
+
+  /** Recently routed changes (of one project when given), newest first (AI-567). */
+  async listRouted(projectId?: string): Promise<ConfigChange[]> {
+    if (projectId !== undefined && !(await this.tracker.getProject(projectId))) {
+      throw new DomainError("invalid_reference", `project ${projectId} not found`);
+    }
+    return this.changes.listRouted(projectId, PLATFORM_FEEDBACK_LIMITS.listRouted);
+  }
+
+  /** Andy's switch of a change's scope from its Inbox card (AI-567): `PlatformFeedback`. */
+  async setScope(id: string, scope: ConfigChangeScope, actor: EventActor): Promise<ConfigChange> {
+    if (!this.feedback) throw new DomainError("not_acceptable", "platform feedback isn't set up");
+    return this.feedback.setScope(id, scope, actor);
   }
 
   /** Opens the App's PR adding the changes' rules to their one file; null when none is new. */

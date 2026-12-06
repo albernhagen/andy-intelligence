@@ -69,6 +69,14 @@ export type OnboardingStatus = z.infer<typeof OnboardingStatus>;
 export const OnboardingHow = z.enum(["live", "hand", "both"]);
 export type OnboardingHow = z.infer<typeof OnboardingHow>;
 
+/**
+ * Who does a step (AI-566): `system` steps the App, the control plane or an agent task do on their
+ * own, shown as progress lines; `andy` steps need Andy (a merge, a press, a command, or a mark
+ * where the app can't tell), shown as cards with one primary button.
+ */
+export const OnboardingOwner = z.enum(["system", "andy"]);
+export type OnboardingOwner = z.infer<typeof OnboardingOwner>;
+
 export const OnboardingCheck = z.object({
   label: z.string(),
   status: OnboardingStatus,
@@ -97,6 +105,7 @@ export const OnboardingStep = z.object({
   /** Set when Andy marked the step done by hand. */
   marked: OnboardingMark.nullable(),
   status: OnboardingStatus,
+  owner: OnboardingOwner,
 });
 export type OnboardingStep = z.infer<typeof OnboardingStep>;
 

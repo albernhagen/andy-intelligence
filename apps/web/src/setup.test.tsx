@@ -232,7 +232,11 @@ describe("setup path", () => {
     // AI-381: the repo and App steps came before Add project; the baseline PR is next.
     expect(await screen.findByRole("heading", { name: "Merge the baseline PR" })).toBeTruthy();
     expect(h.router.state.location.pathname).toBe("/p/trl/setup");
-    expect(screen.getAllByText("Step 2 of 13", { exact: false }).length).toBeGreaterThan(0);
+    // AI-566: numbered among Andy's steps; the App's are progress lines below the card.
+    expect(screen.getAllByText(/Step 1 of \d+/).length).toBeGreaterThan(0);
+    const progress = within(screen.getByRole("region", { name: "What the system does" }));
+    expect(progress.getByRole("listitem", { name: /^Repo and GitHub App: Done/ })).toBeTruthy();
+    expect(progress.queryByRole("button")).toBeNull();
   });
 
   it("GivenTheBriefForm_WhenAndySubmitsIt_ThenTheProposedBriefIsWhatSubmitBriefStores", async () => {
@@ -354,7 +358,7 @@ describe("setup path", () => {
     await h.queryClient.invalidateQueries();
 
     const card = within(await screen.findByRole("region", { name: "Model routing" }));
-    expect(card.getByText("Step 8 of 13", { exact: false })).toBeTruthy();
+    expect(card.getByText("Step 5 of 9", { exact: false })).toBeTruthy();
     // Both groups, each step with the tier and first route it runs on.
     const chat = within(await card.findByRole("group", { name: "Chat in the web app" }));
     expect(chat.getByText("Brief chat")).toBeTruthy();
@@ -397,7 +401,7 @@ describe("setup path", () => {
   it("GivenANewProjectWithNoTickets_WhenItsBoardOpens_ThenTheNextStepShowsWithOneButtonThatOpensIt", async () => {
     const h = await project("/p/trl");
     const bar = await screen.findByRole("region", { name: "What's next" });
-    expect(within(bar).getByText(/Setup step 9 of 13: Write the brief/)).toBeTruthy();
+    expect(within(bar).getByText(/Setup step 5 of 8: Write the brief/)).toBeTruthy();
     expect(within(bar).getByText(/5 steps left/)).toBeTruthy();
     const buttons = within(bar).getAllByRole("link");
     expect(buttons.map((b) => b.textContent)).toEqual(["Open setup"]);
@@ -475,7 +479,10 @@ describe("setup path", () => {
     // about a second, for screen readers, so a page-wide query found two once it rendered.
     const toasts = within(screen.getByRole("region", { name: /Notifications/ }));
     expect(await toasts.findByText("A milestone wasn't parked")).toBeTruthy();
-    expect(await screen.findByRole("heading", { name: "Prove one refine" })).toBeTruthy();
+    // AI-566: auto-refine starts the first refine; Turn builds on waits for it.
+    expect(
+      await screen.findByRole("heading", { name: "Waiting on: Prove one refine" }),
+    ).toBeTruthy();
     // Past the net's check (query-client.ts): the hook's toast is the only one that says it.
     await new Promise((r) => setTimeout(r, SHOWN_CHECK_MS + 50));
     expect(toasts.getAllByText(/couldn't park M3: Share/)).toHaveLength(1);
