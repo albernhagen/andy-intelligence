@@ -84,6 +84,17 @@ export function autoPlanHold(
   return { waiting: held.waiting, resumesAt };
 }
 
+/**
+ * Projects whose epics auto-plan drafts on its own (on, its daily cap not holding drafts back):
+ * their epics to break down are no manual task, so the inbox neither lists nor counts them.
+ */
+export function autoPlannedProjectIds(
+  projects: readonly Pick<Project, "id" | "autoPlan" | "autoPlanState">[],
+  now: Date,
+): Set<string> {
+  return new Set(projects.filter((p) => p.autoPlan && !autoPlanHold(p, now)).map((p) => p.id));
+}
+
 export interface AutoPlanPorts {
   tracker: Pick<WorkTracker, "getProject" | "listTickets" | "updateProject">;
   milestones: { list(projectId: string): Promise<Milestone[]> };

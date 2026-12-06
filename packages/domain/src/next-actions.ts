@@ -23,7 +23,7 @@ export interface NextActionFacts {
   setup: SetupFacts | null;
   /** Null when the roadmap couldn't be read. */
   roadmap: RoadmapLike | null;
-  /** Tickets flagged Needs-you. */
+  /** The project's Needs-you count: every inbox row with an action, as the inbox counts it (AI-539). */
   needsYou: number;
   /** Open tickets the board's Blocked chip counts (AI-542): waiting on a ticket not Done. */
   blocked: number;
@@ -52,7 +52,7 @@ export function nextActions(f: NextActionFacts): NextAction[] {
   if (f.needsYou > 0) {
     actions.push({
       kind: "needs_you",
-      title: `Answer ${plural(f.needsYou, "ticket")} waiting on you`,
+      title: `Act on ${plural(f.needsYou, "item")} waiting on you`,
       detail: null,
       href: `${p}/inbox`,
       linkLabel: "Open the inbox",
