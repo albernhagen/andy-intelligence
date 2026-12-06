@@ -177,4 +177,20 @@ describe("BaselineConfigService (AI-586)", () => {
       code: "not_revertible",
     });
   });
+
+  it("GivenARevertWhoseMarkFailed_WhenRevertedAgain_ThenItIsJustMarked", async () => {
+    await s.service.setItem(
+      "medi",
+      { kind: "path", id: "eslint.preset.js", state: "off", reason: "a" },
+      OWNER,
+    );
+    const [change] = await s.changes.listForProject("medi");
+    const mark = vi.spyOn(s.changes, "markReverted").mockRejectedValueOnce(new Error("store down"));
+    await expect(s.revert.revert("medi", change!.id, BY, "app")).rejects.toThrow("store down");
+    expect((await s.service.read("medi")).deviations).toBe(0);
+    await s.revert.revert("medi", change!.id, BY, "app");
+    expect(mark).toHaveBeenCalledTimes(2);
+    expect((await s.changes.get(change!.id))?.status).toBe("reverted");
+    expect(await s.changes.listForProject("medi")).toHaveLength(2);
+  });
 });

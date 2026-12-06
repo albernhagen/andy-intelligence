@@ -157,7 +157,11 @@ export class BaselineConfigService {
     }
     const diff = change.diff as Diff;
     const current = await this.store.get(projectId);
-    for (const [key, value] of Object.entries(diff)) {
+    // A key already back at `from` was reverted by an earlier try whose mark failed: just mark.
+    const pending = Object.entries(diff).filter(
+      ([key, value]) => !same(itemValue(current, key), value.from),
+    );
+    for (const [key, value] of pending) {
       if (!same(itemValue(current, key), value.to)) {
         throw new DomainError("not_revertible", `${splitKey(key)[1]} changed since`, [
           "change the item directly",
@@ -165,7 +169,7 @@ export class BaselineConfigService {
       }
     }
     let view: BaselineConfigView | null = null;
-    for (const [key, value] of Object.entries(diff)) {
+    for (const [key, value] of pending) {
       const [kind, id] = splitKey(key);
       if (kind === "catchUp") {
         view = await this.setCatchUpSkip(
