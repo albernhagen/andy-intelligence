@@ -119,6 +119,27 @@ describe("GitHub webhook receiver", () => {
     expect(host.tags.get(`${REPO}#v9.9.9`)).toBe(sha);
   });
 
+  it("GivenASourceMergeThatChangesTheRuleset_WhenDelivered_ThenAndyIsAskedToApplyItOnce", async () => {
+    // AI-577: the App never writes the source's rules (ADR-0173); Andy gets one Needs-you ticket.
+    const sha = "d".repeat(40);
+    host.pullRequests.set(31, {
+      files: {
+        items: [{ path: "platform/baseline/github/ruleset-main.json", previousPath: null }],
+        complete: true,
+      },
+    } as never);
+    const merged = prPayload();
+    merged.action = "closed";
+    Object.assign(merged.pull_request, { state: "closed", merged: true, merge_commit_sha: sha });
+    expect((await deliver({ payload: merged })).status).toBe(200);
+    // A redelivery doesn't ask again.
+    expect((await deliver({ payload: merged })).status).toBe(200);
+    const asks = (await tracker.listTickets("ai")).filter((t) => t.needsAttention);
+    expect(asks.map((t) => t.title)).toEqual(["Apply andy-intelligence's changed ruleset"]);
+    expect(asks[0]!.body).toContain(`#${sha} apply ${REPO}`);
+    expect(host.settingWrites).toEqual([]);
+  });
+
   it("GivenTheMergesOwnTag_WhenDeliveredAgain_ThenSettingsRollOutToManagedRepos", async () => {
     // AI-429 (ADR-0173): the tag this merge made triggers the rollout, on a redelivery too.
     const sha = "d".repeat(40);

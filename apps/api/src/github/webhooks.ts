@@ -96,6 +96,17 @@ export interface WebhookDeps {
    */
   onBaselineSourceMoved?: () => Promise<unknown>;
   /**
+   * AI-577: a PR merged into a registered repo's default branch: a managed repo's baseline update
+   * PR gets its settings applied; a source PR that changed a ruleset file asks Andy to apply it.
+   * The callee decides which, is bounded and must not throw. Off when unset.
+   */
+  onDefaultBranchMerge?: (pr: {
+    repo: string;
+    number: number;
+    headRef: string;
+    mergeSha: string;
+  }) => Promise<unknown>;
+  /**
    * Review findings per PR head (ADR-0097), for the merge verdict (AI-215). Unset: the verdict
    * can't see open should-fix findings, so nothing merges into the default branch.
    */
@@ -261,6 +272,27 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
   }
 
   /**
+   * AI-577: after a merge into a default branch, the settings follow-up (see the dep). First
+   * delivery only, never from a fork, and only with the merge commit known. Logged, never thrown.
+   */
+  async function afterMerge(record: CodeHostEvent) {
+    if (!deps.onDefaultBranchMerge || record.kind !== "pull_request") return;
+    const pr = record.pullRequest;
+    if (!movesDefaultBranch(record) || pr.fromFork || !pr.mergeSha) return;
+    try {
+      await deps.onDefaultBranchMerge({
+        repo: record.repo,
+        number: pr.number,
+        headRef: pr.headRef,
+        mergeSha: pr.mergeSha,
+      });
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      log("ERROR", "webhook settings follow-up failed", { deliveryId: record.deliveryId, error });
+    }
+  }
+
+  /**
    * AI-110: moves the merge queue on from this event (checks or a push on the head PR, main
    * moving, or a check finishing on main's red tip while the queue is held: AI-382). Logged, never retried: the next event in the repo advances it again.
    */
@@ -391,6 +423,7 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         await rollOut(release, record.deliveryId);
         // First delivery only: a redelivery re-runs nothing here; the next merge catches up.
         if (result === "recorded") await updateBaselines(record);
+        if (result === "recorded") await afterMerge(record);
         if (!synced) {
           return c.json({ error: "sync queueing failed; redeliver to retry" }, 500);
         }
@@ -446,6 +479,12 @@ export const publicRoutes: RouteModule = (app, s) => {
     rollOutSettings: (sha, tag) =>
       new SettingsRollout(new ConnectedCodeHost(connection), s.tracker).rollOut(sha, tag),
     onBaselineSourceMoved: () => s.baselineDrift.autoUpdate(),
+    onDefaultBranchMerge: (pr) => {
+      const rollout = new SettingsRollout(new ConnectedCodeHost(connection), s.tracker);
+      return pr.repo.toLowerCase() === BASELINE_SOURCE.toLowerCase()
+        ? rollout.afterSourceMerge(pr)
+        : rollout.afterUpdateMerge(pr);
+    },
     reviewFindings: s.deps.reviewFindings,
     mergeQueue: s.mergeQueue,
     now: s.now,

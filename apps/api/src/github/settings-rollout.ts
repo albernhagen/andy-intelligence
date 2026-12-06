@@ -10,7 +10,9 @@ import {
   type Gh,
   type SectionResult,
 } from "../../../../platform/baseline/github.mjs";
-import { BASELINE_SOURCE, DATA_NOTE } from "./registration";
+import { RECORD_PATH } from "../../../../platform/baseline/plan.mjs";
+import { parseRecord, UPDATE_BRANCH_PREFIX } from "./baseline-drift";
+import { BASELINE_REF, BASELINE_SOURCE, DATA_NOTE } from "./registration";
 
 /**
  * Baseline settings rollout (AI-429, ADR-0173). When the App creates a baseline CLI release tag
@@ -86,9 +88,29 @@ export function rolloutRepos(projects: Project[], source = BASELINE_SOURCE): str
   return [...seen.values()].sort((a, b) => a.localeCompare(b));
 }
 
+/** AI-577: the source's own ruleset files; a merged change to one asks Andy to apply it. */
+const SOURCE_RULESET_FILE = /^platform\/baseline\/github\/ruleset-[a-z-]+\.json$/;
+/** No sha in it: one open ticket however many ruleset changes merge before Andy applies them. */
+export const SOURCE_NEEDS_YOU_TITLE = "Apply andy-intelligence's changed ruleset";
+const SOURCE_RULES_URL = `https://github.com/${BASELINE_SOURCE}/settings/rules`;
+
+/** A merged `baseline/update-<sha7>` PR's source commit prefix, or null for any other branch. */
+export function updateBranchSha(headRef: string): string | null {
+  if (!headRef.startsWith(UPDATE_BRANCH_PREFIX)) return null;
+  const short = headRef.slice(UPDATE_BRANCH_PREFIX.length);
+  return /^[0-9a-f]{7}$/.test(short) ? short : null;
+}
+
 export class SettingsRollout {
   constructor(
-    private readonly codeHost: Pick<CodeHost, "readFile" | "readRepoSetting" | "writeRepoSetting">,
+    private readonly codeHost: Pick<
+      CodeHost,
+      | "readFile"
+      | "readRepoSetting"
+      | "writeRepoSetting"
+      | "listChangedFiles"
+      | "listCommitsBetween"
+    >,
     private readonly tracker: Pick<
       WorkTracker,
       "listProjects" | "listTickets" | "createTicket" | "updateTicket"
@@ -128,6 +150,118 @@ export class SettingsRollout {
       results: results.map((r) => ({ repo: r.repo, result: r.result })),
     });
     return results;
+  }
+
+  /**
+   * AI-577: a managed repo merged its baseline update PR (`baseline/update-<sha7>`), so its
+   * workflows now match that baseline: apply the settings (ruleset required checks included)
+   * from the source commit its merged `.andy/baseline.json` records, which must start with the
+   * branch's sha7 and be on the source's main. One repo, deadline-bounded; failures go on the project's Needs-you ticket.
+   * Returns null when it isn't such a merge. Never throws.
+   */
+  async afterUpdateMerge(pr: {
+    repo: string;
+    headRef: string;
+    mergeSha: string;
+  }): Promise<RepoRollout | null> {
+    const short = updateBranchSha(pr.headRef);
+    if (!short || pr.repo.toLowerCase() === BASELINE_SOURCE.toLowerCase()) return null;
+    let projects: Project[];
+    try {
+      projects = await this.tracker.listProjects();
+    } catch (err) {
+      log("ERROR", "update-merge settings apply failed to start", { ...pr, error: String(err) });
+      return null;
+    }
+    if (!projectForRepo(projects, pr.repo)) return null;
+    const label = `baseline ${short}`;
+    const outcome = await this.withDeadline(pr.repo, label, async (stop) => {
+      const record = parseRecord(await this.codeHost.readFile(pr.repo, RECORD_PATH, pr.mergeSha));
+      const version = record?.version ?? "";
+      if (!/^[0-9a-f]{40}$/.test(version) || !version.startsWith(short)) {
+        throw new Error(
+          `${RECORD_PATH} at ${pr.mergeSha.slice(0, 7)} doesn't name baseline ${short}`,
+        );
+      }
+      // The record is the managed repo's text: only a commit on the source's main counts (a fork
+      // PR's commit is readable through the source too, and could carry weaker rules).
+      const range = await this.codeHost.listCommitsBetween(BASELINE_SOURCE, version, BASELINE_REF);
+      if (range?.status !== "ahead" && range?.status !== "identical") {
+        throw new Error(
+          `baseline ${short} is not a commit on ${BASELINE_SOURCE}'s ${BASELINE_REF}`,
+        );
+      }
+      return this.applyTo(pr.repo, await this.configAt(version), stop);
+    });
+    const result: RepoRollout =
+      outcome.result === "applied"
+        ? outcome
+        : {
+            ...outcome,
+            ticket: (await this.needsYou(projects, label, [outcome])).get(outcome.repo) ?? null,
+          };
+    log("INFO", "update-merge settings apply done", { ...pr, result: result.result });
+    return result;
+  }
+
+  /**
+   * AI-577: the App never writes the source's settings (ADR-0173; Andy kept that, Dec 6). When a
+   * merged source PR changes a ruleset file, Andy gets one Needs-you ticket with the commands at
+   * that merge and a link to the rulesets page. One changed-files read per merge. Never throws.
+   */
+  async afterSourceMerge(pr: { number: number; mergeSha: string }): Promise<string | null> {
+    try {
+      const files = await this.codeHost.listChangedFiles(BASELINE_SOURCE, pr.number);
+      const changed = files.items.some(
+        (f) => SOURCE_RULESET_FILE.test(f.path) || SOURCE_RULESET_FILE.test(f.previousPath ?? ""),
+      );
+      if (!changed) return null;
+      const project = projectForRepo(await this.tracker.listProjects(), BASELINE_SOURCE);
+      if (!project) return null;
+      const cli = `npx -y github:${BASELINE_SOURCE}#${pr.mergeSha}`;
+      const steps = [
+        `PR #${pr.number} changed the baseline ruleset (merge \`${pr.mergeSha.slice(0, 7)}\`). Managed repos get it automatically when their baseline update PR merges; ${BASELINE_SOURCE}'s own rules stay yours to apply (ADR-0173). Runbook: \`docs/runbooks/onboard-a-repo.md\` §1a.`,
+        "",
+        "```bash",
+        `${cli} apply ${BASELINE_SOURCE} --dry-run   # drift only in the ruleset; anything else: stop`,
+        `${cli} apply ${BASELINE_SOURCE}`,
+        `${cli} check ${BASELINE_SOURCE} --only ruleset   # exit 0`,
+        "```",
+        "",
+        `Check it on [the rulesets page](${SOURCE_RULES_URL}), then move this ticket to Done.`,
+      ].join("\n");
+      const open = (await this.tracker.listTickets(project.id, { needsAttention: true })).find(
+        (t) => t.title === SOURCE_NEEDS_YOU_TITLE && !t.archived && !CLOSED.has(t.stage),
+      );
+      // The newest merge's commands replace the old ones: applying it applies every earlier change.
+      const ticket = open
+        ? await this.tracker.updateTicket(
+            project.id,
+            open.id,
+            { fields: { body: steps } },
+            "system",
+          )
+        : await this.tracker.createTicket(
+            project.id,
+            {
+              title: SOURCE_NEEDS_YOU_TITLE,
+              type: "chore",
+              body: steps,
+              needsAttention: true,
+              needsYouReason: systemReasonOf(
+                "todo",
+                `A merged PR changed the baseline ruleset: apply it to ${BASELINE_SOURCE} with the commands in the description.`,
+                new Date(),
+              ),
+            },
+            "system",
+          );
+      log("INFO", "source ruleset changed: needs-you ticket", { ...pr, ticket: ticket.key });
+      return ticket.key;
+    } catch (err) {
+      log("ERROR", "source ruleset needs-you failed", { ...pr, error: String(err) });
+      return null;
+    }
   }
 
   private async configAt(sha: string) {
@@ -242,7 +376,7 @@ export class SettingsRollout {
               body: [
                 ...repoLines(tag, rows),
                 "",
-                "A 403 means the App has no Administration permission yet (runbook `docs/runbooks/github-app.md`). Or apply them with your `gh` login, as below.",
+                "A 403 means the App has no Administration permission yet: grant it (runbook `docs/runbooks/github-app.md` §8), then accept it on [your installed GitHub Apps](https://github.com/settings/installations). Or apply them with your `gh` login, as below.",
                 "",
                 DATA_NOTE,
               ].join("\n"),
