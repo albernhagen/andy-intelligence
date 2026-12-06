@@ -3,6 +3,7 @@ import {
   AGENT_TOKEN_ENVIRONMENT,
   AGENT_TOKEN_SECRET,
   AgentTokenTarget,
+  AppAccess,
   type AgentTokenWrite,
   assertSettingSubpath,
   assertSettingWrite,
@@ -1028,6 +1029,28 @@ export class GitHubCodeHost implements CodeHost {
         .catch(() => undefined);
       throw err;
     }
+  }
+
+  async appAccess(fullName: string): Promise<AppAccess | null> {
+    if (!RepoName.safeParse(fullName).success) return null;
+    const [owner, repo] = fullName.split("/") as [string, string];
+    // With the App's own identity: the installation's accepted permissions and its settings page
+    // (a permission asked for but not yet accepted is absent here).
+    const res = await this.notFoundAsNull(() =>
+      this.octokit.request("GET /repos/{owner}/{repo}/installation", { owner, repo }),
+    );
+    if (!res) return null;
+    const { permissions, html_url: url } = res.data as {
+      permissions?: Record<string, string | undefined>;
+      html_url?: string;
+    };
+    return AppAccess.parse({
+      workflows: permissions?.workflows === "write",
+      acceptUrl:
+        typeof url === "string" && url.startsWith("https://github.com/")
+          ? url
+          : `https://github.com/settings/installations/${res.data.id}`,
+    });
   }
 
   async readRepoSetting(fullName: string, subpath: string): Promise<RepoSettingRead | null> {
