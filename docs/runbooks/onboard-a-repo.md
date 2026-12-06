@@ -52,7 +52,7 @@ npx -y github:albernhagen/andy-intelligence#v1.3.0 check albernhagen/andy-intell
 
 ### 1a. After a PR changes `github/ruleset-main.json` merges
 
-Apply only the ruleset to andy-intelligence, then check it took effect (e.g. AI-352 adds `sandbox-self-test`, `agent-evals`, `agent-evals-plumbing`):
+Apply only the ruleset to andy-intelligence, then check it took effect (e.g. AI-352 adds `sandbox-self-test`, `agent-evals`):
 
 ```sh
 npx -y github:albernhagen/andy-intelligence#$SHA apply albernhagen/andy-intelligence --dry-run   # drift only in ruleset required checks; anything else: stop, ask
@@ -61,6 +61,10 @@ npx -y github:albernhagen/andy-intelligence#$SHA check albernhagen/andy-intellig
 ```
 
 Then open any PR: the new checks show as **Required** in its checks list.
+
+**When a PR renames required checks** (e.g. AI-555: `actionlint` and `terraform` into `check`; `codeql (…)` into `codeql`; `trufflehog`, `dependency-review`, `terraform-misconfig` and the image scan into `scans`; `agent-evals-plumbing` into `sandbox-self-test`): that PR itself never reports the old names, so merge it with your admin bypass, then apply the ruleset above right away. Until you apply it, every other PR waits on old names that no longer report. The `$SHA` is the merge commit.
+
+A managed repo gets the new jobs with its next baseline update PR, which has the same problem: merge it with your bypass, then run the same `apply` and `check --only ruleset` for that repo.
 
 ### 1b. Code-owner review on kept paths (AI-217, once per repo; not enforced: AI-380)
 
@@ -172,7 +176,7 @@ git commit -am "test: demo change" && git push -u origin HEAD
 gh pr create --fill && gh pr checks --watch
 ```
 
-1. **Same checks as andy-intelligence:** `check`, `actionlint`, `terraform`, `trufflehog`, `codeql (javascript-typescript)`, `codeql (actions)`, `dependency-review`, `terraform-misconfig`, `security-review`, `adversarial-review` all pass (`terraform` ones with a "no infra/" notice; reviews "not reviewed", passing on the two labels).
+1. **Same checks as andy-intelligence:** `check`, `codeql`, `scans`, `security-review`, `adversarial-review`, `release-note`, `e2e` all pass (the Terraform pieces with a "no infra/" note; reviews "not reviewed", passing on the two labels).
 2. **No drift:** `npx -y github:albernhagen/andy-intelligence#v1.3.0 check albernhagen/baseline-scratch` → every line `ok`, exit 0.
 3. **Hand change shows as drift:** Settings → Actions → General → Workflow permissions → **Read and write** → Save. `check` again → `actions: drift`, `workflow.default_workflow_permissions: want "read", have "write"`, exit 1. `apply` puts it back.
 4. Clean up: `gh auth refresh -s delete_repo` (once), then `gh repo delete albernhagen/baseline-scratch --yes`.

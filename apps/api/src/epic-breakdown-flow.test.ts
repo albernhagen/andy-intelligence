@@ -229,7 +229,8 @@ describe("epic breakdown questions through the real services (AI-481)", () => {
     ).toBe(false);
     const [run] = await planEpicRuns(t, project.id);
     expect(run).toMatchObject({ ticketId: epic.id, status: "queued" });
-    expect(run!.prompt).toContain('"answers":[{"question":"Sync to Strava?","answer":"Yes"}');
+    // AI-559: every answer on the epic, oldest answer first.
+    expect(run!.prompt).toContain('{"question":"Sync to Strava?","answer":"Yes"}]');
   });
 
   it("GivenTheDialIsFull_WhenTheLastRequiredQuestionIsAnswered_ThenTheAnswerStandsAndTheRefusalIsLogged", async () => {

@@ -27,6 +27,7 @@ const plan = {
   reason: null,
   epicIds: [],
   answers: [],
+  settled: [],
 };
 
 async function open(path: string) {
