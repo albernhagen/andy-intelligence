@@ -60,15 +60,42 @@ describe("summarize", () => {
     expect(out).toContain("1 of 1 test runs passed");
   });
 
-  it("names run errors such as the time cap", () => {
+  it("gives no verdict when the time cap stopped the run", () => {
     const out = summarize(
       report(
-        {},
+        {
+          "a.spec.ts": [
+            { title: "a", line: 1, tests: [test("expected"), { status: "skipped", results: [] }] },
+          ],
+        },
         { errors: [{ message: "Timed out waiting 1800s for the entire test run\nmore" }] },
       ),
       ".",
     );
+    expect(out).toContain("**Incomplete:** 1 test runs passed, 1 never ran, with run errors");
+    expect(out).not.toContain("Deterministic");
     expect(out).toContain("- Timed out waiting 1800s for the entire test run");
+  });
+
+  it("gives no verdict for an interrupted test or an empty run", () => {
+    const interrupted = { status: "skipped", results: [{ status: "interrupted" }] };
+    expect(
+      summarize(report({ "a.spec.ts": [{ title: "a", line: 1, tests: [interrupted] }] }), "."),
+    ).toContain("**Incomplete:** 0 test runs passed, 1 never ran; no verdict");
+    expect(summarize(report({}), ".")).toContain("**Incomplete:**");
+  });
+
+  it("counts repeats of one test together when listed as separate specs", () => {
+    const out = summarize(
+      report({
+        "a.spec.ts": [
+          { title: "t", line: 3, tests: [test("expected")] },
+          { title: "t", line: 3, tests: [test("unexpected")] },
+        ],
+      }),
+      ".",
+    );
+    expect(out).toContain("| t | `a.spec.ts:3` | 1 of 2 |");
   });
 
   it("says so when there is no report", () => {

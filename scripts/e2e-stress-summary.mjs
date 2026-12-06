@@ -25,27 +25,51 @@ export function summarize(report, dir) {
   if (!report) {
     return `### e2e stress in \`${dir}\`\n\nNo report: the run stopped before Playwright wrote one (see the job log).\n`;
   }
-  const rows = [];
+  // Keyed by place and title, so the count holds whether the report lists each repeat under one
+  // spec (Playwright today) or as its own spec.
+  const byTest = new Map();
   let runs = 0;
   let failedRuns = 0;
+  let unrun = 0;
   for (const spec of specs(report.suites)) {
-    const tests = (spec.tests ?? []).filter((t) => t.status !== "skipped");
-    const failed = tests.filter((t) => FAILED.has(t.status)).length;
-    runs += tests.length;
-    failedRuns += failed;
-    if (failed) {
-      const where = `${spec.file ?? "?"}:${spec.line ?? "?"}`;
-      rows.push({ title: spec.title, where, failed, of: tests.length });
+    const where = `${spec.file ?? "?"}:${spec.line ?? "?"}`;
+    const key = `${where} ${spec.title}`;
+    const row = byTest.get(key) ?? { title: spec.title, where, failed: 0, of: 0 };
+    for (const t of spec.tests ?? []) {
+      const results = t.results ?? [];
+      // A test the run never reached (the time cap, an interrupt) has no result or an
+      // interrupted one; a test.skip has a skipped result and is left out.
+      if (results.length === 0 || results.some((r) => r.status === "interrupted")) {
+        unrun += 1;
+        continue;
+      }
+      if (t.status === "skipped") continue;
+      row.of += 1;
+      runs += 1;
+      if (FAILED.has(t.status)) {
+        row.failed += 1;
+        failedRuns += 1;
+      }
     }
+    byTest.set(key, row);
   }
+  const rows = [...byTest.values()].filter((r) => r.failed);
+  const errors = report.errors ?? [];
   const ms = report.stats?.duration ?? 0;
   const took = `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`;
   const lines = [`### e2e stress in \`${dir}\``, ""];
-  lines.push(
-    failedRuns === 0 && rows.length === 0
-      ? `**Deterministic:** ${runs} of ${runs} test runs passed, retries 0 (${took}).`
-      : `**Not deterministic:** ${failedRuns} of ${runs} test runs failed, retries 0 (${took}).`,
-  );
+  if (failedRuns > 0) {
+    lines.push(
+      `**Not deterministic:** ${failedRuns} of ${runs} test runs failed, retries 0 (${took}).`,
+    );
+  } else if (runs === 0 || unrun > 0 || errors.length > 0) {
+    // No verdict from a run that ran nothing or stopped early: it proves nothing either way.
+    lines.push(
+      `**Incomplete:** ${runs} test runs passed, ${unrun} never ran${errors.length ? ", with run errors" : ""}; no verdict (${took}).`,
+    );
+  } else {
+    lines.push(`**Deterministic:** ${runs} of ${runs} test runs passed, retries 0 (${took}).`);
+  }
   if (rows.length) {
     rows.sort((a, b) => b.failed - a.failed || a.where.localeCompare(b.where));
     lines.push("", "| Test | Where | Failed repeats |", "| --- | --- | --- |");
@@ -57,7 +81,6 @@ export function summarize(report, dir) {
       "A test that fails in only some repeats depends on timing or order: make it wait on app state (apps/web/e2e/settle.ts), never retry it.",
     );
   }
-  const errors = report.errors ?? [];
   if (errors.length) {
     lines.push("", "Run errors (e.g. the time cap):");
     for (const e of errors.slice(0, 5)) {

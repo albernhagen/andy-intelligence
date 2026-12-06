@@ -142,7 +142,8 @@ describe("e2e action: stress mode (AI-600)", () => {
       "exec playwright test --ignore-snapshots --repeat-each=5 --retries=0 --reporter=list,json,html --workers=6 --global-timeout=1800000",
     ]);
     expect(r.summary).toContain("### e2e stress in `web`");
-    expect(r.summary).toContain("**Deterministic:** 0 of 0 test runs passed");
+    // The fake report runs no tests: an empty run gives no verdict.
+    expect(r.summary).toContain("**Incomplete:** 0 test runs passed");
   });
 
   it("fails when a repeat fails, still writing the summary", () => {
