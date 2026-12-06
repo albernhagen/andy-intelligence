@@ -1,4 +1,5 @@
 import {
+  AGENT_TOKEN_ENVIRONMENT,
   DeployKind,
   type MarkableStepKey,
   type Onboarding,
@@ -12,6 +13,8 @@ import {
   type ProvingRefine,
   type RepoLimit,
 } from "@andy/contracts";
+import type { AgentTokenFact } from "./agent-token-sync";
+import { agentTokenSteps } from "./onboarding-agent-token";
 import { BASELINE_FILES } from "./setup-checklist";
 
 /**
@@ -28,7 +31,7 @@ export const AGENT_RUN_WORKFLOW = ".github/workflows/agent-run.yml";
 /** The ruleset `apply` sets on `main`. */
 export const PROTECT_MAIN_RULESET = "protect-main";
 /** The environment agent tasks read their token from (runbook agent-environment.md). */
-export const AGENT_ENVIRONMENT = "agent";
+export const AGENT_ENVIRONMENT = AGENT_TOKEN_ENVIRONMENT;
 
 /** Folders the API lists (one read each, ADR-0028): the limits' files and the baseline's. */
 export const ONBOARDING_DIRS = ["", ".github", ".github/workflows", ".claude", "scripts"] as const;
@@ -62,6 +65,12 @@ export type OnboardingRepoFacts =
        * proof the reviewer token is set and works. False only means none was seen.
        */
       reviewed: SettingFact<boolean>;
+      /**
+       * The agent token's two secrets (AI-565): set on the repo, and on the `agent` environment
+       * (false when it has none). Names only: a secret's value can't be read. Unknown until the
+       * App holds Secrets and Environments (ADR-0212).
+       */
+      secrets: SettingFact<{ repo: boolean; environment: boolean }>;
       /**
        * The App's open baseline PR (AI-524), read only while baseline files are missing (null:
        * not read): a registration PR's sha fills in the finish command; an update PR needs none.
@@ -153,6 +162,11 @@ export interface OnboardingFacts {
    * read failed, so the step can't tell (it never fails the whole onboarding read).
    */
   routingConfirmed: SettingFact<boolean> | null;
+  /**
+   * The control plane's Claude token for this repo (AI-565, ADR-0212), from the sync's ledger.
+   * Null when the sync isn't configured: the token steps then show the `token` command.
+   */
+  agentToken: AgentTokenFact | null;
   readAt: string;
 }
 
@@ -481,26 +495,16 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
       how: "live",
       checks: actionsChecks,
     },
-    reviewer_token: {
-      key: "reviewer_token",
-      instruction:
-        "Repo secret CLAUDE_CODE_OAUTH_TOKEN, which the review agents read. Onboard set it; to set it alone, run token: it reads $CLAUDE_CODE_OAUTH_TOKEN or your Keychain, else runs claude setup-token and asks for the token in a hidden prompt. Never paste it into chat. The app never reads the secret: it counts the step done once a review agent has run on a pull request, and until then you can mark it done.",
-      commands: [{ label: "Set the token secrets", text: baseline(`token ${repo}`) }],
-      link: link("Open Actions secrets", gh("/settings/secrets/actions")),
-      how: "live",
-      checks: [reviewCheck],
-    },
-    agent_environment: {
-      key: "agent_environment",
-      instruction:
-        "Environment agent, deployment branches main only, with its own CLAUDE_CODE_OAUTH_TOKEN: agent runs read it there, so a PR branch can't. Onboard set it up; alone, token creates the environment, allows main only and stores the token.",
-      commands: [
-        { label: "Set up the environment and its token", text: baseline(`token ${repo}`) },
-      ],
-      link: link("Open environments", gh("/settings/environments")),
-      how: "both",
-      checks: envChecks,
-    },
+    ...agentTokenSteps({
+      tok: f.agentToken,
+      secrets: r?.secrets,
+      envExists: r?.environment.kind === "read" && r.environment.value.exists,
+      reviewCheck,
+      envChecks,
+      tokenCommand: baseline(`token ${repo}`),
+      secretsLink: link("Open Actions secrets", gh("/settings/secrets/actions")),
+      envLink: link("Open environments", gh("/settings/environments")),
+    }),
     model_routing: {
       key: "model_routing",
       instruction:
