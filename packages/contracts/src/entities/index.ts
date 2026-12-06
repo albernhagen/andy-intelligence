@@ -284,6 +284,8 @@ export const SystemNeedsYouReason = z.object({
   cause: NeedsYouCause,
   note: z.string().min(1).max(NEEDS_YOU_NOTE_MAX),
   at: Timestamp,
+  /** The agent task the flag is about, when there is one (AI-542): linked by its step, never shown as an id. */
+  run: z.object({ id: Id, step: RunStep }).optional(),
 });
 export type SystemNeedsYouReason = z.infer<typeof SystemNeedsYouReason>;
 
