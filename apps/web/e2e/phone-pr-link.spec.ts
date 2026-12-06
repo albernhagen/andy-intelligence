@@ -14,6 +14,12 @@ const PR_URL = "https://github.com/albernhagen/andy-intelligence/pull/88";
 
 test.use({ viewport: { width: 390, height: 844 } });
 
+// A refetch of the events can still be inside the route handler when the test's checks pass; the
+// page then closes and disposes its response ("Response has been disposed"). Let it go quietly.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 async function linkPr(page: Page, state: "open" | "merged") {
   await page.route("**/api/projects/ai/tickets/*/events", async (route) => {
     const response = await route.fetch();

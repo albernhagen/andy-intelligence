@@ -1,3 +1,4 @@
+import { ChatOffNote } from "@/components/ChatOffNote";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import type { Run } from "@andy/contracts";
@@ -89,18 +90,12 @@ function IdeateAgentForm({
         or asks you one question. It uses Claude quota.
       </p>
       {chatOff && (
-        <p className="text-xs text-muted-foreground">
-          Chat with Claude is off: {chatOff}. Turn the Claude API on in{" "}
-          <Link
-            to="/p/$projectId/settings"
-            params={{ projectId }}
-            hash="models"
-            className="underline"
-          >
-            this project&apos;s model settings
-          </Link>{" "}
-          to shape ideas in seconds.
-        </p>
+        <ChatOffNote
+          projectId={projectId}
+          reason={chatOff}
+          gain="to shape ideas in seconds"
+          className="text-xs text-muted-foreground"
+        />
       )}
       <div className="flex gap-2">
         <Button
