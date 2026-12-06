@@ -7,11 +7,15 @@ import {
   failureReason,
   flagForAndy,
   linkedPullRequest,
+  needsYouAction,
   needsYouAdvice,
+  needsYouLeads,
   needsYouLinks,
   needsYouReasonOf,
   questionsFlag,
+  questionsReason,
   systemReasonOf,
+  taskLinkLabel,
 } from "./needs-you-reason";
 
 const AT = "2026-12-01T05:00:00.000Z";
@@ -201,6 +205,98 @@ describe("needsYouLinks (AI-505)", () => {
     expect(needsYouLinks(advice, PR)).toEqual([
       { label: "Task log", url: "https://github.com/o/r/actions/runs/1" },
     ]);
+  });
+});
+
+describe("needsYouAction (AI-533)", () => {
+  const PR = { number: 551, url: "https://github.com/o/r/pull/551" };
+  const flagged = (cause: NeedsYouCause, note = "n") =>
+    needsYouAdvice({
+      needsAttention: true,
+      needsYouReason: { kind: "system", cause, note, at: AT },
+    })!;
+
+  it("GivenEveryCauseButQuestionsAndPlans_WhenAPrIsKnown_ThenEachHasOnePrimaryAction", () => {
+    for (const cause of NeedsYouCause.options) {
+      const action = needsYouAction(flagged(cause), PR);
+      if (cause === "questions" || cause === "plan_review") expect(action).toBeNull();
+      else expect(action?.label.length, cause).toBeGreaterThan(0);
+    }
+  });
+
+  it("GivenVerifyFailed_WhenAdvised_ThenAFixBuildAndALinkToTheVerifyReport", () => {
+    const advice = flagged(
+      "verify_failed",
+      "Verify task run-77 failed it: its report is on the timeline.",
+    );
+    expect(needsYouAction(advice, null)).toEqual({
+      kind: "start",
+      step: "build",
+      label: "Start a fix build",
+    });
+    expect(advice.runId).toBe("run-77");
+    expect(taskLinkLabel(advice)).toBe("Open the verify report");
+  });
+
+  it("GivenVerifyFailedByAHandMove_WhenAdvised_ThenNoReportLink", () => {
+    expect(flagged("verify_failed", "Sent back from Verifying.").runId).toBeNull();
+  });
+
+  it("GivenAFailedTask_WhenActed_ThenARestartAndAPlatformFailureOpensTheLog", () => {
+    const failed = needsYouAdvice({ needsAttention: true, needsYouReason: reason() })!;
+    expect(needsYouAction(failed, null)).toEqual({
+      kind: "start",
+      step: "build",
+      label: "Start build task again",
+    });
+    const platform = needsYouAdvice({
+      needsAttention: true,
+      needsYouReason: reason({ kind: "platform_failed" }),
+    })!;
+    expect(needsYouAction(platform, null)).toEqual({
+      kind: "link",
+      label: "Open the task log",
+      url: "https://github.com/o/r/actions/runs/1",
+    });
+    const noLog = needsYouAdvice({
+      needsAttention: true,
+      needsYouReason: reason({ kind: "platform_failed", logUrl: null }),
+    })!;
+    expect(needsYouAction(noLog, null)).toMatchObject({ kind: "task", runId: "run-1" });
+  });
+
+  it("GivenACauseOnThePr_WhenActed_ThenItOpensThePrOrNothingWithoutOne", () => {
+    expect(needsYouAction(flagged("merge_hold"), PR)).toEqual({
+      kind: "link",
+      label: "Open PR #551",
+      url: PR.url,
+    });
+    expect(needsYouAction(flagged("merge_hold"), null)).toBeNull();
+  });
+
+  it("GivenOtherCauses_WhenActed_ThenMoveSettingsOrRunbook", () => {
+    expect(needsYouAction(flagged("verify_cap"), null)).toMatchObject({ kind: "move", to: "done" });
+    expect(needsYouAction(flagged("todo"), null)).toMatchObject({ kind: "move", to: "done" });
+    expect(needsYouAction(flagged("start_failed"), null)).toMatchObject({
+      kind: "settings",
+      section: "models",
+    });
+    expect(needsYouAction(flagged("epic_sync"), null)).toMatchObject({ kind: "link" });
+    expect(needsYouAction(flagged("plan_rejected"), null)).toMatchObject({ step: "plan" });
+  });
+
+  it("GivenQuestionsAPrCauseOrAFailedTask_WhenAskedWhetherTheBoxLeads_ThenOnlyWithAnAction", () => {
+    const q = { needsAttention: true, needsYouReason: questionsReason(new Date(AT)) };
+    expect(needsYouLeads(q, PR)).toBe(false);
+    expect(needsYouLeads({ needsAttention: true, needsYouReason: reason() }, null)).toBe(true);
+    expect(needsYouLeads({ needsAttention: false, needsYouReason: null }, null)).toBe(false);
+    const held = {
+      needsAttention: true,
+      needsYouReason: { kind: "system", cause: "merge_hold", note: "n", at: AT } as const,
+    };
+    // A cause on the PR leads only once its PR is known: else the panel keeps its next move.
+    expect(needsYouLeads(held, null)).toBe(false);
+    expect(needsYouLeads(held, PR)).toBe(true);
   });
 });
 
