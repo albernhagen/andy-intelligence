@@ -61,8 +61,11 @@ class World implements QueueJudge {
     if (!pr?.open) return { state: "gone", detail: "closed" };
     if (pr.ineligible) return { state: "ineligible", headSha: pr.head, reasons: [pr.ineligible] };
     const red = this.red.get(repo);
-    const fix = red && pr.fixes && pr.checks === "green" && pr.contains === this.tip;
+    const fix = !!red && !!pr.fixes && pr.contains === this.tip;
     if (red && !fix) return { state: "held", headSha: pr.head, checks: red, mainSha: MAIN_TIP };
+    const fixing = fix ? { fixesMainRed: true } : {};
+    if (fix && pr.checks === "pending")
+      return { state: "pending", headSha: pr.head, reasons: ["checks_pending"], ...fixing };
     if (pr.checks === "failed")
       return { state: "failed", headSha: pr.head, reasons: ["checks_failed"] };
     if (pr.checks === "pending")
@@ -607,6 +610,17 @@ describe("MergeQueue while main is red (AI-382)", () => {
     await q.advanceFor(REPO, [], true);
     expect(world.syncs.map((s) => s.number)).toEqual([1]);
     expect((await store.get(REPO)).mainRed).toBeNull();
+  });
+
+  it("GivenAHeldQueue_WhenAFixBehindAHeldPrStillWaitsOnItsChecks_ThenTheHoldIsNotReleased", async () => {
+    world.red.set(REPO, ["ci"]);
+    world.add(1);
+    world.add(2, { fixes: true, checks: "pending" });
+    const q = queue();
+    await offer(q, 1);
+    expect(await offer(q, 2)).toMatchObject({ result: "queued" });
+    expect(world.merges).toEqual([]);
+    expect((await store.get(REPO)).mainRed).not.toBeNull();
   });
 
   it("GivenAHeldQueue_WhenAFixIsBehindMain_ThenItIsHeldNotSynced", async () => {

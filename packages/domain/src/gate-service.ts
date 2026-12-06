@@ -266,7 +266,7 @@ export class PullRequestGate {
     if (state === "behind") return { state, headSha: pr.headSha };
     if (state === "held")
       return { state, headSha: pr.headSha, checks: judged.verdict.mainRedChecks, mainSha: baseSha };
-    return { state, headSha: pr.headSha, reasons };
+    return { state, headSha: pr.headSha, reasons, fixesMainRed: judged.verdict.fixesMainRed };
   }
 
   /** The queue's merge of its head: the gate's one attempt per head, pinned to `headSha`. */

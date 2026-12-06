@@ -71,21 +71,26 @@ const errorText = (err: unknown) =>
 export type QueueJudgement =
   /** Closed, merged, or no longer one of ours. */
   | { state: "gone"; detail: string }
-  /**
-   * Clean and contains `baseSha`, the default branch's tip it was judged on. `fixesMainRed`
-   * (AI-596, ADR-0219): main is red and this head fixes it, so it merges through the hold.
-   */
-  | { state: "merge"; headSha: string; baseRef: string; baseSha: string; fixesMainRed?: boolean }
+  /** Clean and contains `baseSha`, the default branch's tip it was judged on. */
+  | ({ state: "merge"; headSha: string; baseRef: string; baseSha: string } & MainRedFix)
   /** Clean except that it lacks the default branch's tip. */
   | { state: "behind"; headSha: string }
   /** Clean or not, it can't merge: a required check failed on the default branch's head. */
   | { state: "held"; headSha: string; checks: string[]; mainSha: string | null }
   /** Checks, reviews or a sync still running, or a fact not readable yet. */
-  | { state: "pending"; headSha: string; reasons: string[] }
+  | ({ state: "pending"; headSha: string; reasons: string[] } & MainRedFix)
   /** A check failed. */
-  | { state: "failed"; headSha: string; reasons: string[] }
+  | ({ state: "failed"; headSha: string; reasons: string[] } & MainRedFix)
   /** Not clean for another reason (mode, label, kept path, ticket stage, a veto). */
-  | { state: "ineligible"; headSha: string; reasons: string[] };
+  | ({ state: "ineligible"; headSha: string; reasons: string[] } & MainRedFix);
+
+/**
+ * AI-596 (ADR-0219): main is red but this head fixes it, so its verdict has no `main_red`. Such a
+ * judgement never releases the hold, whatever else it waits on: main is still red.
+ */
+interface MainRedFix {
+  fixesMainRed?: boolean;
+}
 
 export type QueueMergeResult =
   { merged: true; sha: string | null } | { merged: false; error: string };
@@ -202,7 +207,7 @@ type Step =
 const mainNotRed = (j: QueueJudgement) =>
   j.state !== "gone" &&
   j.state !== "held" &&
-  !(j.state === "merge" && j.fixesMainRed) &&
+  !("fixesMainRed" in j && j.fixesMainRed) &&
   !("reasons" in j && j.reasons.some((r) => r === "main_red" || r === "main_checks_unknown"));
 
 /** Log fields of a hold: since when and on which checks. */

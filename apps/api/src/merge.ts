@@ -392,7 +392,12 @@ export class PullRequestMerger {
         mainSha: judged.baseSha,
       };
     }
-    return { state: judged.state, headSha: pr.headSha, reasons };
+    return {
+      state: judged.state,
+      headSha: pr.headSha,
+      reasons,
+      fixesMainRed: judged.verdict.fixesMainRed,
+    };
   }
 
   /**
