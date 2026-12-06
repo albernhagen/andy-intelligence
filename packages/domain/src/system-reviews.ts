@@ -48,8 +48,10 @@ const cap = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)
 export interface SecurityReport {
   /** Front matter `result`: `pass` or `shallow`; null when missing. */
   result: string | null;
-  /** The block, or null in a report written before AI-583 (or a malformed one). */
+  /** The block, or null: none (a report written before AI-583) or a malformed one. */
   record: SecurityReviewRecord | null;
+  /** The report has a block that doesn't parse: nothing is recorded, so a redelivery retries. */
+  malformed: boolean;
 }
 
 /** Reads `review-coverage.md`: its front matter result and the record block. Pure. */
@@ -58,10 +60,11 @@ export function parseSecurityReport(text: string): SecurityReport {
   const front = /^---\n([\s\S]*?)\n---\n/.exec(t)?.[1] ?? "";
   const result = /^result:\s*(\S+)\s*$/m.exec(front)?.[1] ?? null;
   const at = t.lastIndexOf(RECORD_START);
+  if (at === -1) return { result, record: null, malformed: false };
+  const body = t.slice(at + RECORD_START.length);
+  const end = body.indexOf("-->");
   let record: SecurityReport["record"] = null;
-  if (at !== -1) {
-    const body = t.slice(at + RECORD_START.length);
-    const end = body.indexOf("-->");
+  if (end !== -1) {
     try {
       const parsed = SecurityReviewRecord.safeParse(JSON.parse(body.slice(0, end).trim()));
       record = parsed.success ? parsed.data : null;
@@ -69,7 +72,7 @@ export function parseSecurityReport(text: string): SecurityReport {
       record = null;
     }
   }
-  return { result, record };
+  return { result, record, malformed: record === null };
 }
 
 /** A security run from a merged review's report: open risks are its findings. Pure. */
@@ -93,7 +96,8 @@ export function securityRun(input: {
   const counts = report.record?.openRisksBySeverity ?? severityCounts(risks);
   const total = report.record?.openRisksTotal ?? 0;
   const shallow = report.result !== null && report.result !== "pass";
-  const verdict = shallow ? "fail" : verdictFor(counts);
+  // No list (a report written before AI-583): risks weren't counted, so never a clean pass.
+  const verdict = shallow ? "fail" : report.record ? verdictFor(counts) : "concerns";
   const listed = `${counts.critical} critical, ${counts.high} high, ${counts.medium} medium, ${counts.low} low`;
   const summary = !report.record
     ? `System security review merged (result: ${report.result ?? "unknown"}). Its report has no risk list (written before AI-583), so open risks aren't counted.`
@@ -215,7 +219,18 @@ export class SystemReviewService {
         firstRecorded: (id) => stored.get(id) ?? null,
         at,
       });
-      for (const run of runs) await this.store.put(run);
+      // Each section on its own: one failed write never drops the others.
+      const results = await Promise.allSettled(runs.map((run) => this.store.put(run)));
+      results.forEach((r, i) => {
+        if (r.status === "rejected") {
+          log("ERROR", "milestone review section not recorded", {
+            projectId,
+            milestoneId,
+            type: runs[i]?.type,
+            error: errorText(r.reason),
+          });
+        }
+      });
     } catch (err) {
       log("ERROR", "milestone review not recorded", {
         projectId,
@@ -264,12 +279,13 @@ export class SystemReviewService {
         log("WARNING", "security review merged without its report", fields);
         return "skipped";
       }
-      const run = securityRun({
-        projectId: event.projectId,
-        source,
-        report: parseSecurityReport(text),
-        at: event.receivedAt,
-      });
+      const report = parseSecurityReport(text);
+      if (report.malformed) {
+        // Not stored, so a redelivery (or a fixed parser) reads it again; never a false "pass".
+        log("WARNING", "security review report has a malformed record block", fields);
+        return "skipped";
+      }
+      const run = securityRun({ projectId: event.projectId, source, report, at: event.receivedAt });
       await this.store.put({ ...run, recordedAt: this.now().toISOString() });
       log("INFO", "security review recorded", { ...fields, verdict: run.verdict });
       return "recorded";

@@ -74,12 +74,21 @@ describe("parseSecurityReport", () => {
     expect(parsed.record?.openRisks).toHaveLength(2);
   });
 
-  it("GivenAReportBeforeAI583OrAMalformedBlock_WhenParsed_ThenNoRecord", () => {
-    expect(parseSecurityReport(report(null)).record).toBeNull();
-    expect(parseSecurityReport(report({ version: 2 })).record).toBeNull();
-    expect(parseSecurityReport(report("x")).record).toBeNull();
+  it("GivenAReportBeforeAI583_WhenParsed_ThenNoRecordAndNotMalformed", () => {
+    expect(parseSecurityReport(report(null))).toMatchObject({ record: null, malformed: false });
+  });
+
+  it("GivenAMalformedOrCutOffBlock_WhenParsed_ThenMalformed", () => {
+    expect(parseSecurityReport(report({ version: 2 })).malformed).toBe(true);
+    expect(parseSecurityReport(report("x")).malformed).toBe(true);
     const broken = report().replace('"version":1', '"version":1,,');
-    expect(parseSecurityReport(broken)).toMatchObject({ result: "pass", record: null });
+    expect(parseSecurityReport(broken)).toMatchObject({
+      result: "pass",
+      record: null,
+      malformed: true,
+    });
+    const cut = report().split("-->")[0]!;
+    expect(parseSecurityReport(cut).malformed).toBe(true);
   });
 });
 
@@ -142,7 +151,8 @@ describe("securityRun", () => {
       report: parseSecurityReport(report(null)),
       at: NOW.toISOString(),
     });
-    expect(old).toMatchObject({ verdict: "pass", findings: [], findingsTotal: 0 });
+    // Risks weren't counted, so never a clean pass.
+    expect(old).toMatchObject({ verdict: "concerns", findings: [], findingsTotal: 0 });
     expect(old.summary).toMatch(/no risk list/);
   });
 });
@@ -202,6 +212,14 @@ describe("SystemReviewService.recordSecurityReviewMerge", () => {
     },
   );
 
+  it("GivenAMalformedBlock_WhenRecorded_ThenNothingStoredSoARedeliveryReadsAgain", async () => {
+    readFile.mockResolvedValueOnce(report({ version: 2 }));
+    expect(await service.recordSecurityReviewMerge(merged(), { readFile })).toBe("skipped");
+    expect(await store.list("p1", 10)).toEqual([]);
+    expect(await service.recordSecurityReviewMerge(merged(), { readFile })).toBe("recorded");
+    expect(readFile).toHaveBeenCalledTimes(2);
+  });
+
   it("GivenTheReadFailsOrTheReportIsMissing_WhenRecorded_ThenSkippedAndNeverThrows", async () => {
     readFile.mockRejectedValueOnce(new Error("quota"));
     expect(await service.recordSecurityReviewMerge(merged(), { readFile })).toBe("skipped");
@@ -228,5 +246,47 @@ describe("SystemReviewService.recordMilestoneReview", () => {
     expect(await store.list("p1", 10)).toEqual([]);
     vi.spyOn(reviews, "get").mockRejectedValueOnce(new Error("down"));
     await expect(service.recordMilestoneReview("p1", "m1")).resolves.toBeUndefined();
+  });
+
+  it("GivenOneSectionWriteFails_WhenRecorded_ThenTheOtherSectionsAreStillRecorded", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const store = new InMemorySystemReviewStore();
+    const reviews = new InMemoryMilestoneReviewStore();
+    const section = { summary: "Fine.", findings: [] };
+    await reviews.put(
+      {
+        projectId: "p1",
+        milestoneId: "m1",
+        status: "waiting",
+        starts: 1,
+        runId: "r1",
+        auto: true,
+        startedBy: "system",
+        startedAt: NOW.toISOString(),
+        error: null,
+        output: { summary: "S", architecture: section, security: section, product: section },
+        outputRunId: "r1",
+        decisions: {},
+        doneBy: null,
+        doneAt: null,
+        updatedAt: NOW.toISOString(),
+      },
+      null,
+    );
+    const put = store.put.bind(store);
+    vi.spyOn(store, "put").mockImplementation((run) =>
+      run.type === "security" ? Promise.reject(new Error("write failed")) : put(run),
+    );
+    const service = new SystemReviewService(
+      store,
+      reviews,
+      new InMemoryMilestoneStore(),
+      () => NOW,
+    );
+    await service.recordMilestoneReview("p1", "m1");
+    expect((await store.list("p1", 10)).map((r) => r.type).sort()).toEqual([
+      "architecture",
+      "product",
+    ]);
   });
 });
