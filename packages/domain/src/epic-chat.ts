@@ -7,6 +7,7 @@ import {
   type ChatOutputTool,
 } from "@andy/contracts";
 import { TICKET_REFERENCES } from "./epic-breakdown";
+import { SETTLED_ANSWERS_RULE } from "./settled-answers";
 
 /**
  * Direct epic drafting (AI-527, ADR-0205): the fixed prompt, the output tool and the one message a
@@ -44,6 +45,7 @@ export const EPIC_CHAT_SYSTEM = [
   "- blockedBy: 0-based indexes of earlier tickets it can't start before, only where the dependency is real. No self, no loop.",
   `- questions: never decide silently. Each open decision (a wrong guess changes direction, scope, a trust boundary or spend, and the data doesn't answer it) is a question, at most ${BREAKDOWN_LIMITS.questions}, zero for a clear epic. required: the tickets can't be right without his answer; optional: you're fairly sure. Each: one plain sentence ending in ?, two to four sentences of context naming the tickets it changes, 2-5 options each with its consequence, and the recommendation (exactly one option's label). The draft uses every recommendation. Never bury a default in summary.`,
   `- ${TICKET_REFERENCES}`,
+  `- ${SETTLED_ANSWERS_RULE}`,
   "- summary: markdown, at most 200 words: how the tickets cover the doneWhen lines, the build order, what you left out and why, how you answered any note or answers, and Split when it applies.",
   "- Every line is plain text. The repo may be public: no secrets, tokens or personal data anywhere.",
 ].join("\n");

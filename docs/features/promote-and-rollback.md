@@ -10,4 +10,4 @@ Andy promotes a dev-verified image to prod, or rolls prod (or dev) back to an ea
 | Refused  | `deployKind` `none`; promote on `prod-only`; an unknown digest or revision; what already serves |
 | Cap      | One release request per project per minute (`429`)                                              |
 
-**How to use:** the Releases page's **Promote to prod**, **Roll back prod** or **Roll back dev** (a confirm names what will serve); MCP `promote`, `rollback`, `list_release_requests`; `POST /api/projects/{id}/releases/promote|rollback`. Runbook: [`deploy-and-rollback.md`](../runbooks/deploy-and-rollback.md) §3a.
+**How to use:** the Releases page's **Promote to prod** above the columns, or **Roll back to this** on any succeeded release that isn't live (AI-550; a confirm names what will serve); MCP `promote`, `rollback`, `list_release_requests`; `POST /api/projects/{id}/releases/promote|rollback`. Runbook: [`deploy-and-rollback.md`](../runbooks/deploy-and-rollback.md) §3a.

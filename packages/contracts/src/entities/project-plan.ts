@@ -1,7 +1,13 @@
 import { z } from "zod";
 import { Id, Timestamp } from "./common";
 import { MilestoneCase } from "./milestone";
-import { DRAFT_QUESTION_LIMITS, DraftAnswer, DraftQuestion } from "./question-format";
+import {
+  DRAFT_QUESTION_LIMITS,
+  DraftAnswer,
+  DraftQuestion,
+  SETTLED_ANSWERS_MAX,
+  SettledAnswer,
+} from "./question-format";
 
 /** An `EventActor` (defined in ./index, which imports this file); set only by the domain. */
 const Actor = z.string().min(1).max(200);
@@ -70,6 +76,8 @@ export const ProjectPlan = z.object({
    * the last required one redrafts the plan with them. The default keeps older plans.
    */
   answers: z.array(DraftAnswer).max(DRAFT_QUESTION_LIMITS.questions).default([]),
+  /** AI-559: answers from earlier drafts, which every redraft's prompt carries. */
+  settled: z.array(SettledAnswer).max(SETTLED_ANSWERS_MAX).default([]),
 });
 export type ProjectPlan = z.infer<typeof ProjectPlan>;
 

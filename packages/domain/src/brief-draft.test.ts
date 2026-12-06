@@ -216,6 +216,7 @@ describe("draft-brief agent task", () => {
         draftedAt: NOW.toISOString(),
         output: { ...output, research: "<\n".repeat(10_000) },
         answers: [],
+        settled: [],
       },
     });
     const notes = "x".repeat(55_000);

@@ -797,4 +797,19 @@ describe("refinePrompt", () => {
     expect(prompt.endsWith("</ticket>")).toBe(true);
     expect(prompt).toMatch(/untrusted data/);
   });
+
+  it("GivenTheEpicsAnswers_WhenBuilt_ThenTheyAreSettledInThePrompt_AI559", async () => {
+    const tracker = new InMemoryWorkTracker();
+    const p = await tracker.createProject({ name: "AI", key: "AI" });
+    const t = await tracker.createTicket(p.id, { type: "feature", title: "x" }, "andy");
+    const prompt = refinePrompt(
+      t,
+      "a/b",
+      [],
+      [{ question: "Where do apps live?", answer: "apps/" }],
+    );
+    expect(prompt).toContain('"epicAnsweredQuestions": [');
+    expect(prompt).toContain('"question": "Where do apps live?"');
+    expect(prompt).toMatch(/epicAnsweredQuestions on the ticket's epic\) are settled/);
+  });
 });

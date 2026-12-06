@@ -1,11 +1,10 @@
 {
-  "$comment": "Required checks only the baseline source repo (manifest.json `source`) gets; baseline.mjs drops them from ruleset-main.json for every other repo, whose baseline carries no such job. firestore-suite: the control plane's Firestore adapter suites (ADR-0048). ui-screenshots: the control plane's Playwright screenshots (ADR-0059). sandbox-self-test, agent-evals, agent-evals-plumbing: this repo's executor and eval checks (ADR-0071, ADR-0040), not carried. release_tag_app, release_tag_app_id: the control plane App's slug (for people) and numeric id (used); on the source repo only it may create v* tags (create-release-tags bypass, ADR-0168), never move or delete them. The id is kept here because the App is private and a gh login can't read a private App by slug (AI-463); find it beside App ID on the App's settings page. managed_only_checks: required on every other repo, dropped here: e2e is the managed repos' browser check (platform/actions/e2e, AI-490); this repo's own is ui-screenshots.",
+  "$comment": "Required checks only the baseline source repo (manifest.json `source`) gets; baseline.mjs drops them from ruleset-main.json for every other repo, whose baseline carries no such job. firestore-suite: the control plane's Firestore adapter suites (ADR-0048). ui-screenshots: the control plane's Playwright screenshots (ADR-0059). sandbox-self-test (with the agent-evals plumbing steps, AI-555), agent-evals: this repo's executor and eval checks (ADR-0071, ADR-0040), not carried. release_tag_app, release_tag_app_id: the control plane App's slug (for people) and numeric id (used); on the source repo only it may create v* tags (create-release-tags bypass, ADR-0168), never move or delete them. The id is kept here because the App is private and a gh login can't read a private App by slug (AI-463); find it beside App ID on the App's settings page. managed_only_checks: required on every other repo, dropped here: e2e is the managed repos' browser check (platform/actions/e2e, AI-490); this repo's own is ui-screenshots.",
   "required_status_checks": [
     "firestore-suite",
     "ui-screenshots",
     "sandbox-self-test",
-    "agent-evals",
-    "agent-evals-plumbing"
+    "agent-evals"
   ],
   "managed_only_checks": ["e2e"],
   "release_tag_app": "andy-intelligence-control",
