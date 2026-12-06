@@ -27,6 +27,7 @@ export const SETTING_LABELS: Record<keyof ProjectSettings, string> = {
   autoRefine: "Auto-refine",
   autoBump: "Auto-bump security fixes",
   autoCatchUp: "Auto catch-up with the platform",
+  autoPlan: "Auto-plan",
   dailyQuestionCap: "Questions per day",
   autoMerge: "Auto-merge",
   mergeMode: "Merge mode",

@@ -36,6 +36,11 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["list_needs_me", "answer_question"],
   },
   {
+    action: "Run an auto-plan pass: start the current milestones' due drafts (AI-546)",
+    routes: [`POST ${P}/auto-plan`],
+    tools: ["run_auto_plan"],
+  },
+  {
     action: "Start a security bump for an alert group by hand (AI-518)",
     routes: [`POST ${P}/dependency-bumps`],
     tools: ["start_bump"],
@@ -296,6 +301,7 @@ export const PARITY: readonly ParityEntry[] = [
       "set_auto_build",
       "set_auto_bump",
       "set_auto_catch_up",
+      "set_auto_plan",
       "set_auto_refine",
       "set_daily_question_cap",
       "set_default_executor",
