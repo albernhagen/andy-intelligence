@@ -23,7 +23,7 @@ const newestFirst = (a: ConfigChange, b: ConfigChange) =>
  * `entityId`, and its milestone changes (AI-304), keyed by `projectId` (their `entityId` is the
  * milestone or the epic).
  */
-const LOGGED_ENTITIES = ["project", "routing"];
+const LOGGED_ENTITIES = ["project", "routing", "baseline"];
 const inProjectLog = (c: ConfigChange, projectId: string) =>
   (LOGGED_ENTITIES.includes(c.entity) && c.entityId === projectId) ||
   (c.entity === "milestone" && c.projectId === projectId);
