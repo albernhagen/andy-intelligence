@@ -5,7 +5,7 @@ import { ChevronRight, GripVertical } from "lucide-react";
 import type { Ticket } from "@andy/contracts";
 import { inboxCards, milestoneOf, reorderRank } from "@andy/domain";
 import { DRAG_PREVIEW_CLASS } from "@/components/DragPreview";
-import { EpicBreakdownPanel, useWaitingBreakdowns } from "@/components/EpicBreakdown";
+import { draftingRun, EpicBreakdownPanel, useWaitingBreakdowns } from "@/components/EpicBreakdown";
 import { MilestoneCaseView } from "@/components/MilestoneCase";
 import { MILESTONE_STATUS } from "@/components/MilestoneControls";
 import { MilestoneInterview } from "@/components/MilestoneInterview";
@@ -39,6 +39,7 @@ import {
   useCreateEpicInMilestone,
   useNeedsYou,
   useRankTicket,
+  useRuns,
   useSetEpicMilestone,
   useTickets,
 } from "@/lib/queries";
@@ -150,7 +151,7 @@ export function MilestonePage() {
 /**
  * What waits on Andy inside this milestone, from the inbox's own reads: tickets with open
  * questions or flagged (a plan waiting for his decision is one), PRs waiting for his merge, and
- * epics' drafted tickets. Each links to its ticket's panel.
+ * epics' drafted tickets; one row per ticket (AI-538). Each links to its ticket's panel.
  */
 function NeedsYouHere({ projectId, milestone: m }: { projectId: string; milestone: Milestone }) {
   const needsYou = useNeedsYou();
@@ -164,7 +165,7 @@ function NeedsYouHere({ projectId, milestone: m }: { projectId: string; mileston
   const byKey = new Map(all.map((t) => [t.key, t]));
   const byId = new Map(all.map((t) => [t.id, t]));
   const here = (t: Ticket | undefined) => !!t && milestoneOf(t, all) === m.id;
-  const items: { key: string; title: string; what: string }[] = [
+  const listed: { key: string; title: string; what: string }[] = [
     ...inboxCards(needsYou.data, projectId)
       .active.filter((c) => here(byId.get(c.ticketId)))
       .map((c) => {
@@ -185,8 +186,23 @@ function NeedsYouHere({ projectId, milestone: m }: { projectId: string; mileston
       })),
     ...breakdowns.shown
       .filter((w) => here(byId.get(w.epicId)))
-      .map((w) => ({ key: w.epicKey, title: w.epicTitle, what: "Drafted tickets to approve" })),
+      .map((w) => {
+        const n = w.breakdown.proposal.tickets.length;
+        return {
+          key: w.epicKey,
+          title: w.epicTitle,
+          what: `${n} drafted ${n === 1 ? "ticket" : "tickets"} to approve`,
+        };
+      }),
   ];
+  // One row per ticket (AI-538): an epic's draft and its questions are settled in one place.
+  const byTicket = new Map<string, { key: string; title: string; whats: string[] }>();
+  for (const i of listed) {
+    const row = byTicket.get(i.key) ?? { key: i.key, title: i.title, whats: [] };
+    if (!row.whats.includes(i.what)) row.whats.push(i.what);
+    byTicket.set(i.key, row);
+  }
+  const items = [...byTicket.values()];
   return (
     <section aria-labelledby="milestone-needs-you" className="space-y-2">
       <h3 id="milestone-needs-you" className="text-sm font-medium">
@@ -198,7 +214,7 @@ function NeedsYouHere({ projectId, milestone: m }: { projectId: string; mileston
         <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-raised">
           {items.map((i) => (
             <li
-              key={`${i.key}:${i.what}`}
+              key={i.key}
               className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm"
             >
               <TicketKey
@@ -208,7 +224,11 @@ function NeedsYouHere({ projectId, milestone: m }: { projectId: string; mileston
                 keyClassName="font-mono text-xs text-muted-foreground tabular-nums"
                 className="min-w-0 focus-visible:outline-2 focus-visible:outline-ring"
               />
-              <Badge variant="attention">{i.what}</Badge>
+              {i.whats.map((what) => (
+                <Badge key={what} variant="attention">
+                  {what}
+                </Badge>
+              ))}
             </li>
           ))}
         </ul>
@@ -340,7 +360,11 @@ function EpicPageRow({
           />
         )}
         <div className="flex min-h-11 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
-          <EpicSummary epic={e} projectId={projectId} />
+          {ticket ? (
+            <EpicSummaryWithDraft epic={e} ticket={ticket} />
+          ) : (
+            <EpicSummary epic={e} projectId={projectId} />
+          )}
         </div>
         {ticket && (
           <div className="flex shrink-0 flex-wrap items-end gap-2 px-3 py-1.5 max-sm:basis-full max-sm:pl-3">
@@ -376,6 +400,18 @@ function EpicPageRow({
         </ul>
       )}
     </li>
+  );
+}
+
+/** The row's summary, saying "Drafting tickets" while its breakdown draft runs (AI-538). */
+function EpicSummaryWithDraft({ epic, ticket }: { epic: Epic; ticket: Ticket }) {
+  const runs = useRuns({ projectId: ticket.projectId, ticketId: ticket.id });
+  return (
+    <EpicSummary
+      epic={epic}
+      projectId={ticket.projectId}
+      drafting={!!draftingRun(runs.data ?? [])}
+    />
   );
 }
 

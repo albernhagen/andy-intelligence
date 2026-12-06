@@ -5,6 +5,7 @@ import {
   Timestamp,
   type Project,
   type ResolvedExecutor,
+  type PrWait,
   type Ticket,
   type TicketEvent,
   type Worker,
@@ -139,14 +140,16 @@ export async function statusLineOf<S extends TicketStatus>(
       ? await listProjectTickets(deps, ticket.projectId)
       : await statusLineTickets(deps.tracker, ticket);
   const open = questions.filter((q) => q.status === "open").length;
+  // AI-549: what its open PR waits on, the same words as its board card.
   // Read once for the status line and the workflow strip (AI-222: reads stay flat).
-  const [runs, events, project] = await Promise.all([
+  const [runs, events, project, prWait] = await Promise.all([
     ticketRuns ?? deps.runs.list(ticket.projectId, ticket.id),
     deps.tracker.listEvents(ticket.projectId, ticket.id),
     deps.tracker.getProject(ticket.projectId),
+    prWaitOf(deps, ticket),
   ]);
   const [line, epic, workflow] = await Promise.all([
-    lineFor(deps, ticket, tickets, open, status.worker, status.executor.next, runs, {
+    lineFor(deps, ticket, tickets, open, status.worker, status.executor.next, runs, prWait, {
       events,
       project,
     }),
@@ -167,6 +170,7 @@ export async function statusLineOf<S extends TicketStatus>(
     statusLine: line,
     // AI-536: the workflow strip the ticket page shows: steps, who acts next, what runs now.
     workflow,
+    prWait,
     // AI-444, AI-473: why it was flagged and what to do, in the ticket page's words.
     needsYou: await adviceWithLinks(deps, ticket, reposReader(deps)),
     ...(epic && { epic: { ...epic, state: epicStateOf(ticket.stage) } }),
@@ -204,6 +208,24 @@ async function workflowOf(
     },
     new Date(),
   );
+}
+
+/** What the ticket's open PR waits on (AI-549); null without the reader or when a read fails. */
+async function prWaitOf(deps: ToolDeps, ticket: Ticket): Promise<PrWait | null> {
+  if (!deps.prWaits) return null;
+  try {
+    return await deps.prWaits.forTicket(ticket);
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        severity: "WARNING",
+        message: "status: pr wait read failed",
+        ticket: ticket.key,
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
+    return null;
+  }
 }
 
 /** A project's repos, read once per call (AI-505: one read for many inbox cards). */
@@ -246,6 +268,7 @@ async function lineFor(
   worker?: Worker,
   executor?: ResolvedExecutor,
   ticketRuns?: AgentTask[],
+  prWait: PrWait | null = null,
   /** The ticket's history and project, when the caller already read them (AI-536). */
   read?: { events: TicketEvent[]; project: Project | null },
 ) {
@@ -264,7 +287,17 @@ async function lineFor(
         ),
     ),
   ]);
-  const facts = { tickets, runs, events, openQuestions, worker, inFlight, executor, milestoneHold };
+  const facts = {
+    tickets,
+    runs,
+    events,
+    openQuestions,
+    worker,
+    inFlight,
+    executor,
+    milestoneHold,
+    prWait,
+  };
   return ticketStatusLine(ticket, facts, new Date());
 }
 
@@ -304,10 +337,12 @@ export async function listNeedsMe(deps: ToolDeps) {
   );
   const projectPlans = deps.plans ? await deps.plans.waiting() : [];
   // AI-526: each question a waiting breakdown asked names the drafted tickets it changes (1-based,
-  // as the epic page numbers them), on the breakdown and on the epic's card.
+  // as the epic page numbers them), on the breakdown and on the epic's card. AI-568: the links are
+  // read from the question's wording, and the output says so.
   const epicBreakdowns = (deps.breakdowns ? await deps.breakdowns.waiting() : []).map((w) => ({
     ...w,
     questionTickets: draftedTicketsByQuestion(w.breakdown),
+    questionTicketsNote: INFERRED_LINKS,
   }));
   const changes = new Map(
     epicBreakdowns.flatMap((w) => w.questionTickets.map((q) => [q.questionId, q.tickets] as const)),
@@ -316,7 +351,9 @@ export async function listNeedsMe(deps: ToolDeps) {
     ...card,
     questions: card.questions.map((q) => {
       const tickets = changes.get(q.id);
-      return tickets ? { ...q, changesDraftedTickets: tickets } : q;
+      return tickets
+        ? { ...q, changesDraftedTickets: tickets, changesDraftedTicketsNote: INFERRED_LINKS }
+        : q;
     }),
   }));
   const milestoneInterviews = deps.milestoneInterview
@@ -517,6 +554,10 @@ export async function readableWaitingReviews(deps: ToolDeps) {
   );
   return all.filter((_, i) => readable[i]);
 }
+
+/** AI-568: what the MCP says beside question-to-ticket links, which the web marks the same way. */
+const INFERRED_LINKS =
+  "Read from each question's wording (the draft has no field for it), so a link can be missing or wrong.";
 
 /** AI-526: for each question a breakdown asked, the drafted tickets it changes (1-based numbers). */
 function draftedTicketsByQuestion(breakdown: EpicBreakdown) {

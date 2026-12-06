@@ -579,6 +579,29 @@ describe("epic breakdowns (AI-383)", () => {
       expect(next.prompt).toContain("`ticket N (start of its title)`");
     });
 
+    it("GivenAnswersFromTwoDraftsBack_WhenRedraftedAgain_ThenThePromptStillCarriesThem_AI559", async () => {
+      await runToReport(asking);
+      const [required, optional] = await asked();
+      await answer(required!.id, "Yes");
+      await answer(optional!.id, "No");
+      // Second draft asks something new; Andy answers it.
+      const second = await service.requestEpicTask(project.id, epic.key, OWNER);
+      await service.context(second.id, await callerOf(second.id));
+      await service.report(
+        second.id,
+        await callerOf(second.id),
+        report({ ...proposal, questions: [decision("Units?", true)] }),
+      );
+      const units = (await asked()).find((q) => q.text === "Units?")!;
+      await answer(units.id, "km");
+
+      const third = await service.requestEpicTask(project.id, epic.key, OWNER);
+      expect(third.prompt).toContain('{"question":"Sync to Strava?","answer":"Yes"}');
+      expect(third.prompt).toContain('{"question":"Show pace?","answer":"No"}');
+      expect(third.prompt).toContain('{"question":"Units?","answer":"km"}');
+      expect(third.prompt).toMatch(/never ask it again/);
+    });
+
     it("GivenOnlyOptionalQuestions_WhenAnswered_ThenARedraftIsDueOnlyAfterTheLast", async () => {
       await runToReport({ ...proposal, questions: [decision("A?", false), decision("B?", false)] });
       const [a, b] = await asked();

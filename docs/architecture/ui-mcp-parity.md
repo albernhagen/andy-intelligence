@@ -22,7 +22,7 @@ Step 1 of AI-285: Web UI and MCP parity: every action in both, enforced by a tes
 | Retry the digest summary (AI-323)                        | `POST …/digest/summary/retry`                                                   | `retry_digest_summary`                                                                                                     |
 | Dashboards; DORA metrics                                 | `GET /dashboard`, `…/dashboard`, `…/dora`                                       | `dashboard` (AI-295)                                                                                                       |
 | Releases: deployments, tickets, release notes | `GET …/releases` (Releases page, AI-189: M6.10) | `list_releases` (AI-183: M6.9) |
-| Promote and rollback, and their requests | `ReleaseActions` on the Releases page (AI-199: M6.12) | `promote`, `rollback`, `list_release_requests` |
+| Promote and rollback, and their requests | `ReleaseActions` (promote) and each release's Roll back to this on the Releases page (AI-199: M6.12, AI-550) | `promote`, `rollback`, `list_release_requests` |
 | Project list; settings (except below)                    | `GET /projects`, `GET`/`PATCH /projects/:id`                                    | `list_projects`, `get_project_settings`, the `set_*` tools, `set_spend_caps`                                               |
 | Project setup checklist | `GET …/setup` | `project_setup` (AI-287) |
 | Architecture foundation: read, open the PR | `GET`/`POST …/architecture` (Project settings → Setup) | `architecture_status`, `seed_architecture` (AI-494) |
@@ -41,6 +41,7 @@ Step 1 of AI-285: Web UI and MCP parity: every action in both, enforced by a tes
 | Roadmap of milestones; milestone map | `GET /roadmap`, `…/roadmap` (AI-202 screen) | `roadmap`; `milestone_map` (MCP only) |
 | What's next: a project's next actions | `GET …/next-actions` (the board's card) | `next_actions` (AI-445) |
 | Create a project | `POST /projects` | `create_project` (AI-297) |
+| Add project's repo picker | `GET /github/repos` | `list_installed_repos` (AI-562) |
 | Milestones: list, create, edit, set status, attach an epic | `GET`/`POST …/milestones`, `PATCH …/milestones/:id`, `PUT …/tickets/:id/milestone` (AI-311: epic panel, roadmap, board) | `list_milestones`, `create_milestone`, `edit_milestone`, `set_milestone_status`, `set_epic_milestone` (AI-304) |
 | List local runners | `GET /runners` | `list_runners` (AI-294) |
 | Revoke a local runner | `POST /runners/:id/revoke` | `revoke_runner`, owner only (AI-351, ADR-0143) |

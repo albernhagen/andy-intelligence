@@ -16,7 +16,11 @@ import {
 import { Activity } from "@/components/Activity";
 import { AskQuestionForm } from "@/components/AskQuestionForm";
 import { CancelArchiveControls } from "@/components/CancelArchiveControls";
-import { EpicBreakdownPanel, useWaitingBreakdownQuestionIds } from "@/components/EpicBreakdown";
+import {
+  EpicBreakdownPanel,
+  useEpicBreakdown,
+  useWaitingBreakdownQuestionIds,
+} from "@/components/EpicBreakdown";
 import { EpicChildren } from "@/components/EpicChildren";
 import { OverridesEditor } from "@/components/OverridesEditor";
 import { RouteLayers } from "@/components/RouteLayers";
@@ -62,6 +66,7 @@ import {
   useProjects,
   useMilestones,
   useTicketRouting,
+  usePrWaits,
 } from "@/lib/queries";
 import { TYPE_LABELS } from "@/lib/tickets";
 import { showsError } from "@/lib/live";
@@ -267,6 +272,11 @@ function StatusLine({ ticket }: { ticket: Ticket }) {
   const project = useProjects().data?.find((p) => p.id === ticket.projectId);
   // AI-483: a finished milestone's review not marked done holds later ones too.
   const openReviews = useOpenReviews(ticket.projectId, project?.milestonesInOrder ?? false).data;
+  // AI-549: what its open PR waits on, the board card's words.
+  const inReview = ticket.stage === "ready_for_review";
+  const prWait = usePrWaits(ticket.projectId, inReview).data?.waits.find(
+    (w) => w.ticketKey === ticket.key,
+  );
   const { text, tone } = ticketStatusLine(
     ticket,
     {
@@ -289,6 +299,7 @@ function StatusLine({ ticket }: { ticket: Ticket }) {
               openReviews ?? [],
             )
           : null,
+      prWait: inReview ? (prWait ?? null) : null,
     },
     new Date(),
   );
@@ -319,12 +330,14 @@ function StatusLine({ ticket }: { ticket: Ticket }) {
 /**
  * Led by the decision (AI-336): the next move, open questions and the PR first; then the title.
  * An epic then shows its outcome, breakdown (AI-383), tickets, milestone and night plan before
- * its fields.
+ * its fields; a breakdown waiting for Andy goes above the outcome (AI-534).
  */
 function Story({ ticket: t }: { ticket: Ticket }) {
   const title = useTicketSave(t, "Title");
   const body = useTicketSave(t, "Description");
   const isEpic = t.type === "epic";
+  const breakdown = useEpicBreakdown(pathOf(t), isEpic && t.parentId === null).data?.breakdown;
+  const breakdownWaits = breakdown?.status === "proposed" || breakdown?.status === "approving";
   return (
     <article className="space-y-6">
       {/* AI-536: the steps, who acts next, what runs now and the one next move. */}
@@ -355,8 +368,15 @@ function Story({ ticket: t }: { ticket: Ticket }) {
       </div>
       {isEpic && (
         <>
-          <Outcome ticket={t} />
-          <EpicBreakdownPanel ticket={t} />
+          {/* AI-534: a breakdown waiting for Andy leads; otherwise the outcome reads first.
+              Keyed, so a reorder moves them and the breakdown keeps its state (an open form). */}
+          {(breakdownWaits ? ["breakdown", "outcome"] : ["outcome", "breakdown"]).map((part) =>
+            part === "breakdown" ? (
+              <EpicBreakdownPanel key={part} ticket={t} />
+            ) : (
+              <Outcome key={part} ticket={t} />
+            ),
+          )}
           <EpicChildren
             {...pathOf(t)}
             epicKey={t.key}

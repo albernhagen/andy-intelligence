@@ -54,6 +54,7 @@ const plan = (status: ProjectPlan["status"]): ProjectPlan => ({
   reason: null,
   epicIds: [],
   answers: [],
+  settled: [],
 });
 
 describe("plan chat", () => {

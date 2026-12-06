@@ -138,7 +138,7 @@ function useBreakdownAbout(card: InboxCard): (q: Question) => React.ReactNode {
       <p className="text-sm text-muted-foreground wrap-anywhere">
         {on.length === 0
           ? "About the whole drafted epic. "
-          : `Changes drafted ${on.length === 1 ? "ticket" : "tickets"} ${on.map((i) => `${i + 1}. ${titles[i] ?? "?"}`).join("; ")}. `}
+          : `Its wording names drafted ${on.length === 1 ? "ticket" : "tickets"} ${on.map((i) => `${i + 1}. ${titles[i] ?? "?"}`).join("; ")} (read from the text, so check it). `}
         <Link
           to="/p/$projectId/t/$ticketRef"
           params={{ projectId: card.projectId, ticketRef: waiting.epicKey }}
