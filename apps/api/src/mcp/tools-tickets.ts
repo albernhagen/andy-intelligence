@@ -9,12 +9,14 @@ import {
   type TicketEvent,
   type Worker,
   type Run as AgentTask,
+  type EpicBreakdown,
 } from "@andy/contracts";
 import {
   DomainError,
   NO_STORED_COSTS,
   NO_DEPENDENCY_ALERTS,
   inboxCards,
+  breakdownQuestionTickets,
   waitingCounts,
   epicStateOf,
   readEpicRollup,
@@ -25,6 +27,7 @@ import {
   linkedPullRequest,
   adviceNeedsPr,
   needsYouAdvice,
+  needsYouAction,
   needsYouLinks,
   subjectWorkflow,
   latestPullRequestLink,
@@ -216,18 +219,23 @@ function reposReader(deps: ToolDeps): ReposOf {
 
 /**
  * The Needs-you advice with where it is settled (AI-505): the PR for a cause on the PR, the task's
- * log, as the ticket page's box links them. Reads the history only for a cause on the PR, and
+ * log, as the ticket page's box links them, and the box's one primary action (AI-533). Reads the history only for a cause on the PR, and
  * only when `readPr` (the inbox: its detailed cards).
  */
 async function adviceWithLinks(deps: ToolDeps, ticket: Ticket, repos: ReposOf, readPr = true) {
   const advice = needsYouAdvice(ticket);
   if (!advice) return null;
-  if (!readPr || !adviceNeedsPr(advice)) return { ...advice, links: needsYouLinks(advice, null) };
+  const withPr = (pr: { number: number; url: string } | null) => ({
+    ...advice,
+    action: needsYouAction(advice, pr),
+    links: needsYouLinks(advice, pr),
+  });
+  if (!readPr || !adviceNeedsPr(advice)) return withPr(null);
   const [events, projectRepos] = await Promise.all([
     deps.tracker.listEvents(ticket.projectId, ticket.id),
     repos(ticket.projectId),
   ]);
-  return { ...advice, links: needsYouLinks(advice, linkedPullRequest(events, projectRepos)) };
+  return withPr(linkedPullRequest(events, projectRepos));
 }
 
 async function lineFor(
@@ -295,7 +303,22 @@ export async function listNeedsMe(deps: ToolDeps) {
     }),
   );
   const projectPlans = deps.plans ? await deps.plans.waiting() : [];
-  const epicBreakdowns = deps.breakdowns ? await deps.breakdowns.waiting() : [];
+  // AI-526: each question a waiting breakdown asked names the drafted tickets it changes (1-based,
+  // as the epic page numbers them), on the breakdown and on the epic's card.
+  const epicBreakdowns = (deps.breakdowns ? await deps.breakdowns.waiting() : []).map((w) => ({
+    ...w,
+    questionTickets: draftedTicketsByQuestion(w.breakdown),
+  }));
+  const changes = new Map(
+    epicBreakdowns.flatMap((w) => w.questionTickets.map((q) => [q.questionId, q.tickets] as const)),
+  );
+  const linkedCards = cards.map((card) => ({
+    ...card,
+    questions: card.questions.map((q) => {
+      const tickets = changes.get(q.id);
+      return tickets ? { ...q, changesDraftedTickets: tickets } : q;
+    }),
+  }));
   const milestoneInterviews = deps.milestoneInterview
     ? await deps.milestoneInterview.waiting(deps.actor)
     : [];
@@ -319,8 +342,8 @@ export async function listNeedsMe(deps: ToolDeps) {
       alerts: counts.alerts,
       byProject: Object.fromEntries(counts.byProject),
     },
-    cards,
-    questions: cards.flatMap((c) => c.questions),
+    cards: linkedCards,
+    questions: linkedCards.flatMap((c) => c.questions),
     tickets: await withWorkers(deps, inbox.tickets),
     projectPlans,
     // AI-383: epics' drafted tickets waiting for approve_epic_breakdown or reject_epic_breakdown.
@@ -493,4 +516,16 @@ export async function readableWaitingReviews(deps: ToolDeps) {
     all.map((w) => deps.projectAccess.canRead(deps.actor, w.projectId)),
   );
   return all.filter((_, i) => readable[i]);
+}
+
+/** AI-526: for each question a breakdown asked, the drafted tickets it changes (1-based numbers). */
+function draftedTicketsByQuestion(breakdown: EpicBreakdown) {
+  const links = breakdownQuestionTickets(breakdown.proposal);
+  return breakdown.questionIds.map((questionId, i) => ({
+    questionId,
+    tickets: (links[i] ?? []).map((t) => ({
+      number: t + 1,
+      title: breakdown.proposal.tickets[t]?.title ?? "",
+    })),
+  }));
 }

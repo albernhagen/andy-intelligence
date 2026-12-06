@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -11,12 +11,9 @@ import {
 } from "@andy/contracts";
 import { isInFlight } from "@andy/domain";
 import { MILESTONE_STATUS } from "@/components/MilestoneControls";
-import { RejectControls } from "@/components/ProjectPlan";
+import { WaitingDraft } from "@/components/BreakdownDraft";
 import { QueryError } from "@/components/Status";
-import { TypeMarker } from "@/components/TicketMarkers";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { unwrap, useApi } from "@/lib/api";
 import { useLivePoll } from "@/lib/live";
 import { useMilestones, useRuns, useTicketQuestions } from "@/lib/queries";
@@ -25,8 +22,8 @@ import { useMilestones, useRuns, useTicketQuestions } from "@/lib/queries";
  * Epic breakdowns (AI-383, ADR-0155): on a top-level epic's panel, "Draft tickets" starts a
  * plan-epic agent task; its drafted tickets wait here (and in the inbox) until Andy approves them
  * (they land under the epic in Ideas) or sends them back with a note. A draft's open decisions
- * (AI-481) are questions on the epic, answered on its panel or in the inbox; the last required
- * answer redrafts with the answers. Every drafted field is untrusted agent output: shown as plain
+ * (AI-481) are questions on the epic, answered on its panel (each on the drafted tickets it
+ * changes, AI-526) or in the inbox; the last required answer redrafts with the answers. Every drafted field is untrusted agent output: shown as plain
  * text, never markdown.
  */
 
@@ -46,6 +43,20 @@ export function useEpicBreakdown(path: TicketPath, enabled = true) {
         }),
       ),
   });
+}
+
+/**
+ * AI-526: the ids of the questions a top-level epic's waiting breakdown asked. The ticket page
+ * leaves them out of its own question lists, since the breakdown shows each on its drafted ticket.
+ */
+export function useWaitingBreakdownQuestionIds(
+  ticket: Pick<Ticket, "projectId" | "id" | "type" | "parentId">,
+): Set<string> {
+  const topLevel = ticket.type === "epic" && ticket.parentId === null;
+  const breakdown = useEpicBreakdown({ projectId: ticket.projectId, ticketId: ticket.id }, topLevel)
+    .data?.breakdown;
+  const waiting = breakdown?.status === "proposed" || breakdown?.status === "approving";
+  return new Set(waiting ? breakdown.questionIds : []);
 }
 
 /** Breakdowns waiting for Andy (every project's, or one project's), for the inbox. */
@@ -121,16 +132,20 @@ function TopLevelBreakdown({ ticket }: { ticket: Ticket }) {
     const milestone = milestones.data.find((m) => m.id === ticket.milestoneId);
     body =
       current && (current.status === "proposed" || current.status === "approving") ? (
-        <>
-          <BreakdownQuestions
-            path={path}
-            breakdown={current}
-            questions={questions.data ?? []}
-            drafting={drafting}
-            blocker={draftBlocker(ticket, milestones.data)}
-          />
-          <WaitingBreakdown path={path} breakdown={current} />
-        </>
+        <WaitingDraft
+          path={path}
+          breakdown={current}
+          questions={questions.data ?? []}
+          redraft={
+            <Redraft
+              path={path}
+              breakdown={current}
+              questions={questions.data ?? []}
+              drafting={drafting}
+              blocker={draftBlocker(ticket, milestones.data)}
+            />
+          }
+        />
       ) : current?.status === "approved" ? (
         <p className="text-sm">
           Approved: {current.ticketIds.length}{" "}
@@ -289,12 +304,12 @@ export function redraftReady(breakdown: EpicBreakdown, questions: Question[]): b
 }
 
 /**
- * A waiting draft's questions (AI-481): each with Required or Optional and its answer, or that it
- * waits (answer it in Open questions above, or in the inbox). While the redraft runs, its task's
- * link; when it could not start on its own (a cap), "Redraft with answers". A draft that asked
- * nothing offers "Redraft with questions" (AI-517).
+ * A waiting draft's redraft line (AI-481): while the redraft runs, its task's link; once it may
+ * redraft but could not start on its own (a cap), "Redraft with answers". A draft that asked
+ * nothing offers "Redraft with questions" (AI-517). The questions themselves sit on the drafted
+ * tickets they change (AI-526, `WaitingDraft`).
  */
-function BreakdownQuestions({
+function Redraft({
   path,
   breakdown,
   questions,
@@ -308,169 +323,36 @@ function BreakdownQuestions({
   blocker: string | null;
 }) {
   const none = breakdown.questionIds.length === 0;
-  if (none && breakdown.status !== "proposed" && !drafting) return null;
-  const rows = breakdown.questionIds.map((id, i) => ({
-    id,
-    drafted: breakdown.proposal.questions[i],
-    stored: questions.find((q) => q.id === id),
-  }));
-  const requiredOpen = rows.filter(
-    (r) => r.drafted?.required && r.stored?.status === "open",
-  ).length;
-  const ready = breakdown.status === "proposed" && redraftReady(breakdown, questions);
+  if (drafting)
+    return (
+      <p role="status" className="text-sm">
+        <Link
+          to="/p/$projectId/runs/$runId"
+          params={{ projectId: path.projectId, runId: drafting.id }}
+          className="underline underline-offset-2"
+        >
+          Agent task · plan-epic
+        </Link>{" "}
+        is redrafting {none ? "and asking its open decisions" : "with your answers"}. The new draft
+        replaces this one.
+      </p>
+    );
+  if (breakdown.status !== "proposed" || !redraftReady(breakdown, questions)) return null;
   return (
     <div className="space-y-2 text-sm">
-      {none && !drafting && (
+      {none && (
         <p>
           This draft asked you no questions, so any open decision in it was chosen for you. Redraft
           it to have them asked.
         </p>
       )}
-      {rows.length > 0 && (
-        <>
-          <p>
-            {requiredOpen > 0
-              ? `${requiredOpen} required ${requiredOpen === 1 ? "question waits" : "questions wait"} for you. The draft below uses the recommendations; answering the last required one redrafts it with your answers.`
-              : "The draft below uses the recommendations where a question is unanswered."}
-          </p>
-          <ul aria-label="Breakdown questions" className="space-y-1">
-            {rows.map((r) => (
-              <li key={r.id} className="rounded-md border border-border p-2">
-                <p className="flex flex-wrap items-center gap-2">
-                  <span className="min-w-0 flex-1 wrap-anywhere">
-                    {r.drafted?.question ?? r.stored?.text}
-                  </span>
-                  <Badge>{r.drafted?.required ? "Required" : "Optional"}</Badge>
-                </p>
-                <p className="text-xs text-muted-foreground wrap-anywhere">
-                  {r.stored?.status === "answered"
-                    ? `Answered: ${r.stored.answer ?? ""}`
-                    : r.stored?.status === "withdrawn"
-                      ? `Withdrawn; the draft uses: ${r.drafted?.recommendation.answer ?? ""}`
-                      : `Waiting for you; the draft uses: ${r.drafted?.recommendation.answer ?? ""}`}
-                </p>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-      {drafting ? (
-        <p role="status">
-          <Link
-            to="/p/$projectId/runs/$runId"
-            params={{ projectId: path.projectId, runId: drafting.id }}
-            className="underline underline-offset-2"
-          >
-            Agent task · plan-epic
-          </Link>{" "}
-          is redrafting {none ? "and asking its open decisions" : "with your answers"}. The new
-          draft replaces this one.
-        </p>
-      ) : (
-        ready && (
-          <StartDraft
-            path={path}
-            blocker={blocker}
-            roadmap={false}
-            again
-            redraft={none ? "questions" : "answers"}
-          />
-        )
-      )}
-    </div>
-  );
-}
-
-/** A waiting draft: the summary, each drafted ticket, then Approve and Send back. */
-function WaitingBreakdown({ path, breakdown }: { path: TicketPath; breakdown: EpicBreakdown }) {
-  const api = useApi();
-  const queryClient = useQueryClient();
-  const { tickets } = breakdown.proposal;
-  const approving = breakdown.status === "approving";
-  // AI-482: approve into Up next, so auto-refine starts on the tickets in draft order.
-  const [upNext, setUpNext] = useState(breakdown.toUpNext);
-  const decide = useMutation({
-    mutationFn: async (
-      body: { decision: "approved"; upNext: boolean } | { decision: "rejected"; reason: string },
-    ) =>
-      unwrap(
-        await api.POST("/api/projects/{projectId}/tickets/{ticketId}/breakdown/decision", {
-          params: { path },
-          body,
-        }),
-      ),
-    onSuccess: () => queryClient.invalidateQueries(),
-  });
-  return (
-    <div className="space-y-3 text-sm">
-      <p className="whitespace-pre-wrap">{breakdown.proposal.summary}</p>
-      <ol aria-label="Drafted tickets" className="space-y-2">
-        {tickets.map((t, i) => (
-          <li
-            key={i}
-            aria-label={`${i + 1}. ${t.title}`}
-            className="space-y-1 rounded-md border border-border bg-raised p-2"
-          >
-            <p className="flex min-w-0 flex-wrap items-center gap-2">
-              <span className="font-mono text-xs text-muted-foreground tabular-nums">{i + 1}.</span>
-              <span className="min-w-0 flex-1 font-medium wrap-anywhere">{t.title}</span>
-              <TypeMarker type={t.type} />
-              <Badge>{t.size}</Badge>
-            </p>
-            <p className="text-xs whitespace-pre-wrap text-muted-foreground">
-              Size: {t.sizeReason}
-            </p>
-            <p className="whitespace-pre-wrap wrap-anywhere">{t.body}</p>
-            <ul aria-label="Acceptance criteria" className="list-disc space-y-0.5 pl-5">
-              {t.acceptanceCriteria.map((c, j) => (
-                <li key={j} className="whitespace-pre-wrap wrap-anywhere">
-                  {c}
-                </li>
-              ))}
-            </ul>
-            {t.touches.length > 0 && (
-              <p className="text-xs text-muted-foreground wrap-anywhere">
-                Touches: {t.touches.join(", ")}
-              </p>
-            )}
-            {t.blockedBy.length > 0 && (
-              <p className="text-xs text-muted-foreground">
-                Blocked by:{" "}
-                {t.blockedBy.map((b) => `${b + 1}. ${tickets[b]?.title ?? "?"}`).join("; ")}
-              </p>
-            )}
-          </li>
-        ))}
-      </ol>
-      <Checkbox
-        label="Send to Up next"
-        description="Auto-refine starts on them in this order. Off: they land in Ideas."
-        checked={upNext}
-        disabled={decide.isPending || approving}
-        onCheckedChange={(on) => setUpNext(on === true)}
+      <StartDraft
+        path={path}
+        blocker={blocker}
+        roadmap={false}
+        again
+        redraft={none ? "questions" : "answers"}
       />
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          size="sm"
-          className="h-11 sm:h-8"
-          disabled={decide.isPending}
-          onClick={() => decide.mutate({ decision: "approved", upNext })}
-        >
-          {approving
-            ? `Finish approval: ${breakdown.ticketIds.length} of ${tickets.length} tickets created`
-            : `Approve: create ${tickets.length} ${tickets.length === 1 ? "ticket" : "tickets"}`}
-        </Button>
-        {!approving && (
-          <RejectControls
-            decide={(reason) => decide.mutate({ decision: "rejected", reason })}
-            pending={decide.isPending}
-            action="Send back"
-            inputLabel="Note for the next draft"
-            placeholder="What to change? (required)"
-          />
-        )}
-      </div>
-      {decide.error && <QueryError error={decide.error} />}
     </div>
   );
 }

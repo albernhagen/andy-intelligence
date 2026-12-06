@@ -52,6 +52,12 @@ export class ProjectService {
      * logged, never fails the registration.
      */
     private readonly onReposRegistered: ((project: Project) => Promise<unknown>) | null = null,
+    /**
+     * Runs once after any project is stored, before the repos hook (AI-541: it saves global's
+     * routing defaults as the project's own). Anything it throws is logged, never fails the
+     * registration: setup's routing step then saves them on its next read.
+     */
+    private readonly onCreated: ((project: Project) => Promise<unknown>) | null = null,
   ) {}
 
   /**
@@ -200,7 +206,8 @@ export class ProjectService {
   /**
    * Creates a project: owner only (`register_project`), the same rule for `POST /api/projects`
    * and MCP `create_project` (AI-297). It validates repos and stores the project; then its repos
-   * get their baseline PRs (AI-113), bounded by the hook. No brief or agent task starts here.
+   * get their baseline PRs (AI-113), bounded by the hook, after the created hook (AI-541: its
+   * routing). No brief or agent task starts here.
    */
   async register(input: NewProject, by: EventActor): Promise<Project> {
     requireCan(by, "register_project", null);
@@ -221,6 +228,13 @@ export class ProjectService {
       repos.push(await this.canonical(name));
     }
     const project = await this.tracker.createProject({ ...parsed, repos });
+    if (this.onCreated) {
+      try {
+        await this.onCreated(project);
+      } catch (err) {
+        log("ERROR", "project created hook failed", { projectId: project.id, error: String(err) });
+      }
+    }
     if (project.repos.length > 0 && this.onReposRegistered) {
       try {
         await this.onReposRegistered(project);

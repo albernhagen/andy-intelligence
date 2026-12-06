@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { Question } from "@andy/contracts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,6 +34,7 @@ export function InboxQuestion({
   locked,
   firstKey = 1,
   ticketLabel,
+  about,
 }: {
   question: Question;
   locked: boolean;
@@ -41,6 +42,8 @@ export function InboxQuestion({
   firstKey?: number;
   /** "OPS-2: Rotate the deploy key", for the toast. */
   ticketLabel: string;
+  /** AI-526: which drafted tickets it changes, with a link to it on the breakdown. */
+  about?: ReactNode;
 }) {
   const [text, setText] = useState("");
   const submit = useAnswerQuestion(question.ticketId);
@@ -95,6 +98,7 @@ export function InboxQuestion({
         {question.urgency === "high" && <Badge variant="attention">Urgent</Badge>}
         <p className="text-md font-medium whitespace-pre-wrap">{question.text}</p>
       </div>
+      {about}
       {!formatted && assumptions}
       <QuestionContext question={question} />
       {question.choices.length > 0 ? (

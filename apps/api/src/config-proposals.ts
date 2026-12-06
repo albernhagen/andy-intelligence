@@ -1,5 +1,11 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
-import { ConfigChange, ConfigProposalSweep, type ReviewFindingSource } from "@andy/contracts";
+import {
+  ConfigChange,
+  ConfigDecisionRequest,
+  ConfigDecisionResult,
+  ConfigProposalSweep,
+  type ReviewFindingSource,
+} from "@andy/contracts";
 import type { ConfigProposals } from "@andy/domain";
 import { actorOf, type AuthEnv } from "./auth";
 import type { RouteModule } from "./services";
@@ -7,8 +13,8 @@ import type { RouteModule } from "./services";
 /**
  * Pending config changes from repeated review findings (ADR-0097), under /api (Firebase sign-in
  * + allow-list), the same rules as the MCP tools and the UI. Andy sweeps a project on demand,
- * lists what is pending, and accepts or rejects. Accepting records agreement only: applying the
- * text is M4 config editing. Nothing here applies a change.
+ * lists what is pending, and accepts or rejects, one change or a file's group at once (AI-540).
+ * Accepting has the App open a PR adding the text to the file (a kept path: Andy merges it).
  */
 
 /**
@@ -39,10 +45,16 @@ const decideRoute = (decision: "accept" | "reject") =>
     path: `/api/config-changes/{changeId}/${decision}`,
     request: { params: ChangeParams },
     responses: {
-      200: json(ConfigChange, decision === "accept" ? "Accepted; nothing is applied" : "Rejected"),
+      200: json(
+        ConfigChange,
+        decision === "accept"
+          ? "Accepted; the App opened a PR adding the text (`pullRequest`), Andy merges it"
+          : "Rejected",
+      ),
       403: json(ErrorBody, "Only the owner decides config changes"),
-      409: json(ErrorBody, "Not pending"),
-      422: json(ErrorBody, "Unknown config change"),
+      409: json(ErrorBody, "Not pending, or the PR's branch already exists"),
+      422: json(ErrorBody, "Unknown config change, or the project has no repo with the App"),
+      503: json(ErrorBody, "GitHub isn't connected"),
     },
   });
 
@@ -73,6 +85,27 @@ const routes = {
       422: json(ErrorBody, "Unknown project"),
     },
   }),
+  decide: createRoute({
+    ...secured,
+    method: "post",
+    path: "/api/config-changes/decide",
+    request: {
+      body: { content: { "application/json": { schema: ConfigDecisionRequest } }, required: true },
+    },
+    responses: {
+      200: json(
+        ConfigDecisionResult,
+        "Decided; an accept opened one App PR adding every rule (`pullRequest`), Andy merges it",
+      ),
+      403: json(ErrorBody, "Only the owner decides config changes"),
+      409: json(ErrorBody, "One isn't pending, or the PR's branch already exists"),
+      422: json(
+        ErrorBody,
+        "Unknown change, more than one project or file, or no repo with the App",
+      ),
+      503: json(ErrorBody, "GitHub isn't connected"),
+    },
+  }),
   accept: decideRoute("accept"),
   reject: decideRoute("reject"),
 };
@@ -88,6 +121,16 @@ export function registerConfigProposalRoutes(
   app.openapi(routes.sweep, async (c) =>
     c.json(await proposals.sweep(c.req.valid("param").projectId), 200),
   );
+
+  app.openapi(routes.decide, async (c) => {
+    const { ids, decision } = c.req.valid("json");
+    const result = await proposals.decideMany(
+      ids,
+      decision === "accept" ? "accepted" : "rejected",
+      actorOf(c.get("identity")),
+    );
+    return c.json(result, 200);
+  });
 
   app.openapi(routes.accept, async (c) => {
     const { changeId } = c.req.valid("param");
