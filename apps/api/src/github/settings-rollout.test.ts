@@ -370,6 +370,31 @@ describe("SettingsRollout after a merge (AI-577)", () => {
     expect(again[0]!.body).toContain(`#${next} apply`);
   });
 
+  it("GivenNoDeliveryBudgetLeft_WhenASourceRulesetMergeIsFollowedUp_ThenNothingReadAndARedeliveryAsks", async () => {
+    sourcePr(["platform/baseline/github/ruleset-main.json"]);
+    const rollout = new SettingsRollout(host, tracker);
+    expect(await rollout.afterSourceMerge({ number: 7, mergeSha: MERGE, budgetMs: 0 })).toBeNull();
+    expect(await tracker.listTickets("ai")).toEqual([]);
+    // The redelivery, with time left, asks Andy.
+    expect(
+      await rollout.afterSourceMerge({ number: 7, mergeSha: MERGE, budgetMs: 5_000 }),
+    ).not.toBeNull();
+  });
+
+  it("GivenAHangingChangedFilesRead_WhenASourceMergeIsFollowedUp_ThenItStopsAtTheBudget", async () => {
+    const slow = Object.assign(Object.create(host) as InMemoryCodeHost, {
+      listChangedFiles: () => new Promise<never>(() => {}),
+    });
+    expect(
+      await new SettingsRollout(slow, tracker).afterSourceMerge({
+        number: 7,
+        mergeSha: MERGE,
+        budgetMs: 5,
+      }),
+    ).toBeNull();
+    expect(await tracker.listTickets("ai")).toEqual([]);
+  });
+
   it("GivenASourcePrWithoutRulesetChanges_WhenMerged_ThenNoTicket", async () => {
     sourcePr(["platform/baseline/github/labels.json", "README.md"]);
     expect(

@@ -264,9 +264,30 @@ export class SettingsRollout {
    * merged source PR changes a ruleset file, Andy gets one Needs-you ticket with the commands at
    * that merge and a link to the rulesets page. One changed-files read per merge. Never throws.
    */
-  async afterSourceMerge(pr: { number: number; mergeSha: string }): Promise<string | null> {
+  async afterSourceMerge(pr: {
+    number: number;
+    mergeSha: string;
+    budgetMs?: number;
+  }): Promise<string | null> {
+    // Bounded by what's left of the delivery; a redelivery runs this again (it is idempotent: one
+    // open ticket, refreshed), so a skipped or cut-off run is retried from GitHub (adversarial review).
+    const budgetMs = pr.budgetMs ?? MERGE_FOLLOW_UP_DEADLINE_MS;
+    if (budgetMs <= 0) {
+      log("WARNING", "source ruleset check skipped: no time left; redeliver to retry", pr);
+      return null;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const files = await this.codeHost.listChangedFiles(BASELINE_SOURCE, pr.number);
+      const files = await Promise.race([
+        this.codeHost.listChangedFiles(BASELINE_SOURCE, pr.number),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error("changed files not read in time; redeliver to retry")),
+            budgetMs,
+          );
+        }),
+      ]);
+      clearTimeout(timer);
       const changed = files.items.some(
         (f) => SOURCE_RULESET_FILE.test(f.path) || SOURCE_RULESET_FILE.test(f.previousPath ?? ""),
       );
@@ -314,6 +335,7 @@ export class SettingsRollout {
       log("INFO", "source ruleset changed: needs-you ticket", { ...pr, ticket: ticket.key });
       return ticket.key;
     } catch (err) {
+      clearTimeout(timer);
       log("ERROR", "source ruleset needs-you failed", { ...pr, error: String(err) });
       return null;
     }

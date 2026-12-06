@@ -319,8 +319,9 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
   }
 
   /**
-   * AI-577: after a merge into a default branch, the settings follow-up (see the dep). First
-   * delivery only, never from a fork, and only with the merge commit known. Logged, never thrown.
+   * AI-577: after a merge into a default branch, the settings follow-up (see the dep). Never from a
+   * fork, and only with the merge commit known; the caller runs a managed repo's on the first
+   * delivery only and the source's on redeliveries too (idempotent). Logged, never thrown.
    */
   async function afterMerge(record: CodeHostEvent, receivedMs: number) {
     if (!deps.onDefaultBranchMerge || record.kind !== "pull_request") return;
@@ -500,7 +501,10 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
           await bounded("pull request sweep", sweep.maybeSweep(project), project.id);
         }
         // Last: its deadline is what's left of the delivery's budget (AI-577).
-        if (result === "recorded") await afterMerge(record, receivedMs);
+        // The source's follow-up is idempotent, so a redelivery retries it; a managed repo's apply
+        // runs on the first delivery only.
+        const isSource = record.repo.toLowerCase() === BASELINE_SOURCE.toLowerCase();
+        if (result === "recorded" || isSource) await afterMerge(record, receivedMs);
         if (!synced) {
           return c.json({ error: "sync queueing failed; redeliver to retry" }, 500);
         }
