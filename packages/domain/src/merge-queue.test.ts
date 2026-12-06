@@ -487,6 +487,40 @@ describe("MergeQueue", () => {
     expect(judge).not.toHaveBeenCalled();
   });
 
+  it("GivenAQueuedPrWithRequiredChecksStillRunning_WhenOneOfItsChecksFinishes_ThenItIsNotJudgedAgain", async () => {
+    const q = queue();
+    world.add(1, { checks: "pending" });
+    await offer(q, 1);
+    const head = world.prs.get(1)!.head;
+    const judge = vi.spyOn(world, "judge");
+    const running = vi.fn(async () => true);
+    expect(await q.advanceFor(REPO, [1], false, head, running)).toEqual([]);
+    expect(judge).not.toHaveBeenCalled();
+    expect(running).toHaveBeenCalledOnce();
+  });
+
+  it("GivenTheLastRequiredCheckFinished_WhenAdvancedFor_ThenTheQueuedPrIsJudgedAndMerges", async () => {
+    const q = queue();
+    world.add(1, { checks: "pending" });
+    await offer(q, 1);
+    const head = world.prs.get(1)!.head;
+    world.prs.get(1)!.checks = "green";
+    const [outcome] = await q.advanceFor(REPO, [1], false, head, async () => false);
+    expect(outcome).toMatchObject({ number: 1, outcome: "merged" });
+  });
+
+  it("GivenACheckOnANewerHeadThanTheQueueSaw_WhenAdvancedFor_ThenItIsJudgedWithoutAskingAboutRunningChecks", async () => {
+    const q = queue();
+    world.add(1, { checks: "pending" });
+    await offer(q, 1);
+    world.synced(1, "pending");
+    const running = vi.fn(async () => true);
+    const judge = vi.spyOn(world, "judge");
+    await q.advanceFor(REPO, [1], false, world.prs.get(1)!.head, running);
+    expect(running).not.toHaveBeenCalled();
+    expect(judge).toHaveBeenCalled();
+  });
+
   it("GivenTheLeaseTakenOverWhileJudging_WhenAboutToMerge_ThenItDoesNotMerge", async () => {
     world.add(1);
     world.beforeMerge = async () => {
