@@ -1239,7 +1239,7 @@
   },
   "packages/domain/src/next-actions.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/domain/src/night-branch.ts": {

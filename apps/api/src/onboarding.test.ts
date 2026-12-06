@@ -131,9 +131,8 @@ describe("onboarding API (AI-381)", () => {
     expect(t.status(body, "reusable_workflows")).toBe("unknown");
     expect(t.status(body, "reviewer_token")).toBe("unknown");
     expect(t.status(body, "agent_environment")).toBe("not_yet");
-    expect(body.steps.find((s) => s.key === "repo_app")?.link?.url).toBe(
-      "https://github.com/apps/andy-intelligence/installations/new",
-    );
+    // AI-566: the App sees the repo, so the step links nothing to install.
+    expect(body.steps.find((s) => s.key === "repo_app")?.link).toBeNull();
   });
 
   it("GivenAProjectWithoutRouting_WhenRead_ThenTheGlobalDefaultsAreSavedOnceAndTheStepIsDone", async () => {
