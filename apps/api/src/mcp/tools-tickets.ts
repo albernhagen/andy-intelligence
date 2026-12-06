@@ -253,10 +253,12 @@ export async function listNeedsMe(deps: ToolDeps) {
   );
   const projectPlans = deps.plans ? await deps.plans.waiting() : [];
   // AI-526: each question a waiting breakdown asked names the drafted tickets it changes (1-based,
-  // as the epic page numbers them), on the breakdown and on the epic's card.
+  // as the epic page numbers them), on the breakdown and on the epic's card. AI-568: the links are
+  // read from the question's wording, and the output says so.
   const epicBreakdowns = (deps.breakdowns ? await deps.breakdowns.waiting() : []).map((w) => ({
     ...w,
     questionTickets: draftedTicketsByQuestion(w.breakdown),
+    questionTicketsNote: INFERRED_LINKS,
   }));
   const changes = new Map(
     epicBreakdowns.flatMap((w) => w.questionTickets.map((q) => [q.questionId, q.tickets] as const)),
@@ -265,7 +267,9 @@ export async function listNeedsMe(deps: ToolDeps) {
     ...card,
     questions: card.questions.map((q) => {
       const tickets = changes.get(q.id);
-      return tickets ? { ...q, changesDraftedTickets: tickets } : q;
+      return tickets
+        ? { ...q, changesDraftedTickets: tickets, changesDraftedTicketsNote: INFERRED_LINKS }
+        : q;
     }),
   }));
   const milestoneInterviews = deps.milestoneInterview
@@ -466,6 +470,10 @@ export async function readableWaitingReviews(deps: ToolDeps) {
   );
   return all.filter((_, i) => readable[i]);
 }
+
+/** AI-568: what the MCP says beside question-to-ticket links, which the web marks the same way. */
+const INFERRED_LINKS =
+  "Read from each question's wording (the draft has no field for it), so a link can be missing or wrong.";
 
 /** AI-526: for each question a breakdown asked, the drafted tickets it changes (1-based numbers). */
 function draftedTicketsByQuestion(breakdown: EpicBreakdown) {
