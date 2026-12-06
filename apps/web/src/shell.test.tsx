@@ -98,13 +98,25 @@ describe("app shell", () => {
     expect(await screen.findByRole("button", { name: /AI Andy Intelligence/ })).toBeTruthy();
   });
 
-  it("GivenAProject_WhenTheHeaderRenders_ThenItShowsSixDestinationsInboxFirst", async () => {
+  it("GivenAProject_WhenTheHeaderRenders_ThenItShowsSevenDestinationsInboxFirst", async () => {
     await twoProjects("/p/ai/inbox");
     const nav = await screen.findByRole("navigation", { name: "Main" });
     const labels = within(nav)
       .getAllByRole("link")
       .map((l) => l.textContent);
-    expect(labels).toEqual(["Inbox", "Board", "Roadmap", "Work", "Dashboards", "What's new"]);
+    expect(labels).toEqual([
+      "Inbox",
+      "Board",
+      "Roadmap",
+      "Work",
+      "Dashboards",
+      "What's new",
+      "Releases",
+    ]);
+    // AI-550: Releases has its own entry.
+    expect(within(nav).getByRole("link", { name: "Releases" }).getAttribute("href")).toBe(
+      "/p/ai/releases",
+    );
     expect(within(nav).getByRole("link", { name: "What's new" }).getAttribute("href")).toBe(
       "/p/ai/whats-new",
     );

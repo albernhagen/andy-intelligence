@@ -44,7 +44,7 @@ Takes under 5 minutes, usually under one. Two ways: the release workflow (record
 
 ### 3a. With the release workflow (AI-190: M6.11)
 
-**From the UI or MCP (AI-199: M6.12):** the Releases page's **Roll back prod** (a confirm names the revision that will serve), or MCP `rollback` with project `AI` (no revision: the one before what serves now). It records a release request and starts this workflow; its status shows under the buttons and in `list_release_requests`:
+**From the UI or MCP (AI-199: M6.12):** the Releases page's **Roll back to this** on the prod release to return to (AI-550; a confirm names the revision that will serve), or MCP `rollback` with project `AI` (no revision: the one before what serves now). It records a release request and starts this workflow; its status shows at the top of the page and in `list_release_requests`:
 
 | Request status         | Meaning                                                                                                  | Do                                                           |
 | ---------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
