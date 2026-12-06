@@ -464,9 +464,24 @@ describe("BaselineDriftService with a baseline config (AI-585)", () => {
         note: "records other baseline overrides",
       }),
     ]);
-    host.branches.set(`${BASELINE_SOURCE.toLowerCase()}#main`, "f".repeat(40));
+    // Same baseline commit: the config-only update gets its own branch, merges, and clears.
     const pr = await service.openUpdate(project.id, TARGET, OWNER);
     expect(pr.files).toEqual([".andy/baseline.json"]);
+    expect(host.baselineProposals.at(-1)!.proposal.branch).toMatch(
+      /^baseline\/update-eeeeeee-[0-9a-f]{8}$/,
+    );
+    merge();
+    now = new Date(now.getTime() + 60_000);
+    expect((await service.read(project.id, { refresh: true })).repos[0]).toMatchObject({
+      state: "read",
+      upToDate: true,
+    });
+    // Back to following everything: the record's overrides go, on yet another branch.
+    await configure({});
+    const back = await service.openUpdate(project.id, TARGET, OWNER);
+    expect(back.files).toEqual([".andy/baseline.json"]);
+    const branches = host.baselineProposals.map((p) => p.proposal.branch);
+    expect(new Set(branches).size).toBe(branches.length);
   });
 
   it("GivenAKeptFileWhoseBaselineChangedSince_WhenRead_ThenItIsFlaggedWithADiffLink", async () => {

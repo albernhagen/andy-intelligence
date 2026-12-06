@@ -16,6 +16,7 @@ import {
   DomainError,
   autoUpdatePaused,
   baselineOverrides,
+  updateBranchName,
   requireCan,
   resolveBaseline,
   type BaselineOverrides,
@@ -37,6 +38,7 @@ import {
 import { actorOf, type AuthEnv } from "../auth";
 import type { RouteModule } from "../services";
 import {
+  configTag,
   driftOf,
   listDeviations,
   parseRecord,
@@ -73,8 +75,6 @@ const RENDER_CACHE_MAX = 10;
 /** Repo drift entries kept per instance; the oldest goes first. */
 const REPO_CACHE_MAX = 200;
 const ERROR_MAX = 300;
-/** Update PR branches: `baseline/update-<sha7>`. One open per repo at a time (ADR-0202). */
-export const UPDATE_BRANCH_PREFIX = "baseline/update-";
 /** Any open `baseline/*` PR (an update, or the registration PR) holds a repo's automatic update. */
 export const BASELINE_BRANCH_PREFIX = "baseline/";
 /**
@@ -336,7 +336,9 @@ export class BaselineDriftService {
           : `${repo} already matches the baseline`,
       );
     }
-    const branch = `${UPDATE_BRANCH_PREFIX}${sha.slice(0, 7)}`;
+    // AI-585: an update that writes overrides gets a branch per config, so a config change at
+    // the same baseline commit isn't refused as "branch exists".
+    const branch = updateBranchName(sha, configTag(read.plan, read.overrides));
     const title = `Project baseline update ${BASELINE_REF} (${sha.slice(0, 7)})`;
     let pr;
     try {

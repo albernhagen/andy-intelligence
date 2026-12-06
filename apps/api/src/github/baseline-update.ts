@@ -23,6 +23,18 @@ import { BASELINE_REF, BASELINE_SOURCE } from "./registration";
  * baseline config (ADR-0217). `baseline-drift.ts` reads GitHub and calls these.
  */
 
+/**
+ * The 8-hex tag an update PR's branch carries (AI-585): a hash of the overrides it writes, when
+ * it writes any or the record's differ; null otherwise (the plain `baseline/update-<sha7>`).
+ */
+export function configTag(plan: BaselinePlan, overrides: BaselineOverrides | null): string | null {
+  const recordDiffers = plan.differs.some(
+    (e) => e.path === RECORD_PATH && /overrides/.test(e.note),
+  );
+  if (!overrides && !recordDiffers) return null;
+  return createHash("sha256").update(JSON.stringify(overrides)).digest("hex").slice(0, 8);
+}
+
 /** Kept-local paths compared with the baseline's version per repo read (one source read each). */
 const MAX_KEPT_COMPARES = 10;
 
