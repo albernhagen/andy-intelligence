@@ -1,4 +1,7 @@
 import {
+  InMemoryCodeEventLog,
+  InMemoryCodeHost,
+  InMemoryCodeHostConnectionStore,
   InMemoryConfigChangeStore,
   InMemoryReviewFindingSource,
   InMemoryRunStore,
@@ -37,9 +40,23 @@ const finding = (pullNumber: number): ReviewFinding =>
 
 async function setup(options: { store?: boolean; findings?: boolean } = {}) {
   const tracker = new InMemoryWorkTracker();
-  await tracker.createProject({ name: "AI", key: "AI" });
+  const repo = "albernhagen/andy-intelligence";
+  await tracker.createProject({ name: "AI", key: "AI", repos: [repo] });
   const changes = new InMemoryConfigChangeStore();
   const findings = new InMemoryReviewFindingSource();
+  const host = new InMemoryCodeHost([
+    { fullName: repo, defaultBranch: "main", private: false, url: `https://github.com/${repo}` },
+  ]);
+  const connections = new InMemoryCodeHostConnectionStore();
+  await connections.save({
+    appId: "1",
+    slug: "andy-intelligence",
+    clientId: "Iv1",
+    owner: "albernhagen",
+    privateKey: "PEM",
+    webhookSecret: "whs",
+    connectedAt: "2026-11-03T00:00:00.000Z",
+  });
   const app = createApp({
     projectAccess: ownerOnlyAccess(),
     verifier,
@@ -50,11 +67,18 @@ async function setup(options: { store?: boolean; findings?: boolean } = {}) {
     runs: new InMemoryRunStore(),
     ...(options.store === false ? {} : { configChanges: changes }),
     ...(options.findings === false ? {} : { reviewFindings: findings }),
+    github: {
+      publicUrl: "https://control-plane.example.run.app",
+      connections,
+      events: new InMemoryCodeEventLog(),
+      codeHostFor: () => host,
+    },
   });
-  const call = async (method: string, path: string) => {
+  const call = async (method: string, path: string, body?: unknown) => {
     const res = await app.request(path, {
       method,
       headers: { authorization: "Bearer andy", "content-type": "application/json" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     const text = await res.text();
     return {
@@ -62,7 +86,7 @@ async function setup(options: { store?: boolean; findings?: boolean } = {}) {
       json: (text.startsWith("{") || text.startsWith("[") ? JSON.parse(text) : text) as unknown,
     };
   };
-  return { call, changes, findings };
+  return { call, changes, findings, host };
 }
 
 describe("config proposals API", () => {
@@ -105,6 +129,33 @@ describe("config proposals API", () => {
       expect((await call("GET", "/api/config-changes")).json).toEqual([]);
     });
   }
+
+  it("GivenTwoPendingChanges_WhenAndyAcceptsAll_ThenOneAppPrAndBothAcceptedWithIt", async () => {
+    const { call, findings, host } = await setup();
+    const of = (n: number, kind: string) => ({ ...finding(n), kind });
+    findings.add(...[1, 2, 3].flatMap((n) => [of(n, "a-kind"), of(n, "b-kind")]));
+    const sweep = (await call("POST", "/api/projects/ai/config-proposals/sweep"))
+      .json as ConfigProposalSweep;
+
+    const decided = await call("POST", "/api/config-changes/decide", {
+      ids: sweep.created,
+      decision: "accept",
+    });
+
+    expect(decided.status).toBe(200);
+    expect(host.proposals).toHaveLength(1);
+    expect(decided.json).toMatchObject({
+      pullRequest: { number: host.proposals[0]!.opened.number },
+      changes: [{ status: "accepted" }, { status: "accepted" }],
+    });
+  });
+
+  it("GivenABadDecisionBody_WhenPosted_Then400", async () => {
+    const { call } = await setup();
+    expect(
+      (await call("POST", "/api/config-changes/decide", { ids: [], decision: "accept" })).status,
+    ).toBe(400);
+  });
 
   it("GivenASweepJustRan_WhenSweptAgain_ThenThrottled", async () => {
     const { call } = await setup();

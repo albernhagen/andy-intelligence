@@ -87,6 +87,32 @@ describe("InMemoryCodeHost.writeRepoSetting", () => {
   });
 });
 
+describe("InMemoryCodeHost.writeAgentToken", () => {
+  const host = () =>
+    new InMemoryCodeHost([
+      { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
+    ]);
+
+  it("GivenAWriteAndASeededRefusal_WhenWritten_ThenOnlyTheWrittenOneIsRecorded", async () => {
+    const h = host();
+    h.agentTokenAnswers.set(`${REPO}#environment`, { result: "refused", status: 403 });
+    expect(await h.writeAgentToken(REPO, "repo", "tok")).toEqual({ result: "written" });
+    expect(await h.writeAgentToken(REPO, "environment", "tok")).toEqual({
+      result: "refused",
+      status: 403,
+    });
+    expect(h.agentTokenWrites).toEqual([{ key: `${REPO}#repo`, value: "tok" }]);
+  });
+
+  it("GivenAnUnknownRepoOrBadTarget_WhenWritten_ThenNullOrThrows", async () => {
+    const h = host();
+    expect(await h.writeAgentToken("someone/else", "repo", "tok")).toBeNull();
+    await expect(h.writeAgentToken(REPO, "org" as never, "tok")).rejects.toThrow();
+    await expect(h.writeAgentToken(REPO, "repo", "")).rejects.toThrow(/empty/);
+    expect(h.agentTokenWrites).toEqual([]);
+  });
+});
+
 describe("InMemoryCodeHost.listHeadChecks", () => {
   it("GivenNames_WhenListed_ThenOnlyThoseChecksReturn", async () => {
     const host = new InMemoryCodeHost([]);

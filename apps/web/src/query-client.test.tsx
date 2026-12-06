@@ -4,7 +4,7 @@ import { QueryClientProvider, useMutation } from "@tanstack/react-query";
 import { Toaster, resetToasts } from "@/components/ui/toast";
 import { WriteProgress } from "@/components/WriteProgress";
 import { ApiError } from "@/lib/api";
-import { SHOWN_CHECK_MS, makeQueryClient } from "@/lib/query-client";
+import { SHOWN_CHECK_MS, SaidError, makeQueryClient } from "@/lib/query-client";
 
 /** AI-449: no silent buttons. A failed write is always seen; a write in flight shows a cue. */
 
@@ -52,6 +52,15 @@ describe("makeQueryClient", () => {
 
     screen.getByRole("button", { name: "Save" }).click();
     expect((await screen.findByRole("alert")).textContent).toBe("Paused by the spend cap");
+    await settle();
+
+    expect(screen.queryByText("That didn't work")).toBeNull();
+  });
+
+  it("GivenAnErrorItsHookAlreadySaid_WhenTheWriteFailsUnshown_ThenTheNetAddsNoToast", async () => {
+    renderWrite({ fn: () => Promise.reject(new SaidError("Already toasted")) });
+
+    screen.getByRole("button", { name: "Save" }).click();
     await settle();
 
     expect(screen.queryByText("That didn't work")).toBeNull();
