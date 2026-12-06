@@ -190,6 +190,31 @@ describe("SystemReviewService.recordSecurityReviewMerge", () => {
     });
   });
 
+  it("GivenTheRepoPreviousReviewDecidedARisk_WhenTheNextMerges_ThenTheSameRiskKeepsTheDecision", async () => {
+    await service.recordSecurityReviewMerge(merged(), { readFile });
+    const [first] = await store.list("p1", 10);
+    await store.update("p1", first!.id, (r) =>
+      r
+        ? {
+            ...r,
+            findings: r.findings.map((f) =>
+              f.id === "R28" ? { ...f, status: "dismissed" as const, reason: "Accepted." } : f,
+            ),
+          }
+        : null,
+    );
+    await service.recordSecurityReviewMerge(
+      merged({ number: 600, url: "https://github.com/o/r/pull/600" }),
+      { readFile },
+    );
+    const next = (await store.list("p1", 10)).find((r) => r.id !== first!.id);
+    expect(next?.findings.find((f) => f.id === "R28")).toMatchObject({
+      status: "dismissed",
+      reason: "Accepted.",
+    });
+    expect(next?.findings.find((f) => f.id === "R-AI-9")?.status).toBe("open");
+  });
+
   it("GivenARecordedMerge_WhenRedelivered_ThenNothingIsRead", async () => {
     await service.recordSecurityReviewMerge(merged(), { readFile });
     expect(await service.recordSecurityReviewMerge(merged(), { readFile })).toBe("skipped");

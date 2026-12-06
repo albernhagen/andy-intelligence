@@ -98,7 +98,7 @@ describe("app shell", () => {
     expect(await screen.findByRole("button", { name: /AI Andy Intelligence/ })).toBeTruthy();
   });
 
-  it("GivenAProject_WhenTheHeaderRenders_ThenItShowsSevenDestinationsInboxFirst", async () => {
+  it("GivenAProject_WhenTheHeaderRenders_ThenItShowsEightDestinationsInboxFirst", async () => {
     await twoProjects("/p/ai/inbox");
     const nav = await screen.findByRole("navigation", { name: "Main" });
     const labels = within(nav)
@@ -110,6 +110,7 @@ describe("app shell", () => {
       "Roadmap",
       "Work",
       "Dashboards",
+      "Reviews",
       "What's new",
       "Releases",
     ]);
@@ -128,7 +129,7 @@ describe("app shell", () => {
     const labels = within(nav)
       .getAllByRole("link")
       .map((l) => l.textContent);
-    expect(labels).toEqual(["Inbox", "Board", "Roadmap", "Work", "Dashboards"]);
+    expect(labels).toEqual(["Inbox", "Board", "Roadmap", "Work", "Dashboards", "Reviews"]);
   });
 
   it("GivenAProjectBoard_WhenTheSidebarRenders_ThenSettingsListsTheProjectsSectionsThenTheGlobalPages", async () => {

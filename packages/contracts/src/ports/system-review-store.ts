@@ -13,6 +13,16 @@ export interface SystemReviewStore {
    * never undoes a decision). Atomic.
    */
   put(run: SystemReviewRun): Promise<SystemReviewRun>;
+  /**
+   * Reads the run and writes what `apply` returns, atomically (AI-584: Andy's finding decisions).
+   * `apply` returning null writes nothing. Returns what is stored after. `apply` may run more than
+   * once (a retried transaction), so it must not have side effects.
+   */
+  update(
+    projectId: string,
+    id: string,
+    apply: (run: SystemReviewRun | null) => SystemReviewRun | null,
+  ): Promise<SystemReviewRun | null>;
   /** The project's runs, newest `ranAt` first, at most `limit` (capped at SYSTEM_REVIEW_LIST_MAX). */
   list(projectId: string, limit: number): Promise<SystemReviewRun[]>;
 }

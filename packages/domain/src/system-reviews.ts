@@ -18,6 +18,7 @@ import {
   type SystemReviewSource,
   type SystemReviewStore,
 } from "@andy/contracts";
+import { carryDecisions } from "./system-reviews-page";
 
 /**
  * System review record (AI-583, ADR-0218): fills the one store every review type writes to.
@@ -285,7 +286,18 @@ export class SystemReviewService {
         log("WARNING", "security review report has a malformed record block", fields);
         return "skipped";
       }
-      const run = securityRun({ projectId: event.projectId, source, report, at: event.receivedAt });
+      // AI-584: the same risk keeps Andy's decision from the repo's previous review.
+      const previous =
+        (await this.store.list(event.projectId, SYSTEM_REVIEW_LIMITS.findings)).find(
+          (r) =>
+            r.type === "security" &&
+            r.source.kind === "security_review_pr" &&
+            r.source.repo === event.repo,
+        ) ?? null;
+      const run = carryDecisions(
+        securityRun({ projectId: event.projectId, source, report, at: event.receivedAt }),
+        previous,
+      );
       await this.store.put({ ...run, recordedAt: this.now().toISOString() });
       log("INFO", "security review recorded", { ...fields, verdict: run.verdict });
       return "recorded";

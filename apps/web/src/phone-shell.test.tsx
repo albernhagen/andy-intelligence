@@ -47,6 +47,7 @@ describe("phone shell", () => {
     expect(items).toEqual([
       "Roadmap",
       "Work",
+      "Reviews",
       "What's new",
       "Releases",
       "Project settings",

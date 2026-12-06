@@ -13,6 +13,7 @@ const SCOPED_PAGES: readonly [RegExp, string][] = [
   [/^\/inbox\/?$/, "Inbox"],
   [/^\/work\/?$/, "Work"],
   [/^\/roadmap\/?$/, "Roadmap"],
+  [/^\/reviews\/?$/, "Reviews"],
   [/^\/m\/[^/]+\/?$/, "Milestone"],
   [/^\/ready\/?$/, "Ready"],
   [/^\/dashboards\/?$/, "Dashboards"],

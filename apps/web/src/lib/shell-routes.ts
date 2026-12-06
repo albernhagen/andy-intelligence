@@ -35,6 +35,8 @@ export function destinations(scope: Scope, pathname: string, section: Section | 
       current: section === "dashboards",
       icon: ChartColumn,
     },
+    // AI-584: every review type's latest run, per project or as a grid across projects.
+    { label: "Reviews", to: scopePath(scope, "reviews"), current: section === "reviews" },
   ];
   if (scope.kind === "project") {
     const base = `/p/${encodeURIComponent(scope.projectId)}`;

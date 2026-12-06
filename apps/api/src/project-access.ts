@@ -53,6 +53,8 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
     "Every project's open tickets (a `project` query is checked): keep readable projects.",
   "GET /api/quota": "Subscription quota: owner only.",
   "GET /api/runners": "Local runners: owner only.",
+  "GET /api/system-reviews":
+    "Every project's review state (AI-584): readable projects only (canRead, enforced).",
   "POST /api/config-changes/decide":
     "Check the named changes' one project (AI-540: Accept all; refused across projects).",
   "POST /api/config-changes/:changeId/accept": "Check the change's project.",
@@ -121,6 +123,8 @@ export const CROSS_PROJECT_TOOLS: Readonly<Record<string, string>> = {
   set_step_tier: "Without `project`, the global routing: owner only.",
   set_tier_routes: "Without `project`, the global routing: owner only.",
   status: "Without `ticket`, every project's counts: keep readable projects.",
+  system_reviews:
+    "Without `project`, every project's review state (AI-584): readable projects only (canRead, enforced).",
   test_email: "Needs-you email test send: owner only (`send_test_email`, enforced).",
 };
 
