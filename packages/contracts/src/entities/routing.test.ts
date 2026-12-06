@@ -9,13 +9,28 @@ import {
 
 /** AI-230: M9.3: the routing config schema and today's default. */
 describe("routing config", () => {
-  const { scope, projectId, providers, tiers, steps } = DEFAULT_ROUTING;
-  const input: RoutingConfigInput = { scope, projectId, providers, tiers, steps };
+  const { scope, projectId, providers, tiers, steps, modes } = DEFAULT_ROUTING;
+  const input: RoutingConfigInput = { scope, projectId, providers, tiers, steps, modes };
   const edit = (change: (c: RoutingConfigInput) => void) => {
     const copy = structuredClone(input);
     change(copy);
     return RoutingConfigInput.safeParse(copy).success;
   };
+
+  it("GivenAConfigStoredBeforeStepModes_WhenRead_ThenEveryStepIsInline", () => {
+    const old = structuredClone(DEFAULT_ROUTING) as Record<string, unknown>;
+    delete old.modes;
+    expect(RoutingConfig.parse(old).modes).toEqual({
+      brief: "inline",
+      plan: "inline",
+      ideate: "inline",
+      refine: "inline",
+    });
+    const partial = { ...old, modes: { plan: "agent" } };
+    expect(RoutingConfig.parse(partial).modes.plan).toBe("agent");
+    expect(RoutingConfig.parse(partial).modes.brief).toBe("inline");
+    expect(RoutingConfig.safeParse({ ...old, modes: { brief: "maybe" } }).success).toBe(false);
+  });
 
   it("GivenAConfigStoredBeforeTheProjectTaskSteps_WhenRead_ThenTheyReadAsStrong", () => {
     const old = structuredClone(DEFAULT_ROUTING) as Record<string, unknown> & {
