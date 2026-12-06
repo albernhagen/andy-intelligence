@@ -139,7 +139,7 @@ test("setup: the system's steps are progress lines, Andy's the cards", async ({ 
     "https://github.com/albernhagen/widgets/settings/rules",
   );
   await expect(progress.getByRole("listitem", { name: "Repo and GitHub App: Done" })).toBeVisible();
-  await expect(page).toHaveScreenshot("setup-system-progress.png", { fullPage: true });
+  await expect(page).toShowScreen("setup-system-progress.png", { fullPage: true });
 });
 
 test("setup: every step done links to the roadmap", async ({ page }) => {
