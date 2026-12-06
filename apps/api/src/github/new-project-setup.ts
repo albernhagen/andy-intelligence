@@ -1,0 +1,364 @@
+import {
+  AGENT_TOKEN_ENVIRONMENT,
+  type CodeHost,
+  type Project,
+  type RepoSettingRead,
+  type WorkTracker,
+} from "@andy/contracts";
+import { baselineBranch, systemReasonOf } from "@andy/domain";
+import { BASELINE_REF, BASELINE_SOURCE, DATA_NOTE } from "./registration";
+import { ROLLOUT_DEADLINE_MS, SettingsRollout } from "./settings-rollout";
+
+/**
+ * A new project's repo setup when its baseline PR merges (AI-564, ADR-0216): the App applies the
+ * baseline GitHub settings (rulesets, Actions permissions with reusable workflows, labels,
+ * security) and creates the `agent` environment, deployment branches `main` only, so Andy runs
+ * neither `apply` nor `token`. The agent token sync (AI-565) then writes the environment's secret.
+ * A refusal flags one Needs-you ticket per project naming the missing permission and where it is
+ * granted; the next baseline PR merge retries while it is open, and closes it once all is set.
+ */
+
+function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
+  console.log(JSON.stringify({ severity, message, component: "new-project-setup", ...fields }));
+}
+
+export const SETUP_NEEDS_YOU_TITLE = "New repo setup not finished";
+const CLOSED = new Set(["done", "cancelled"]);
+const ENV = `environments/${AGENT_TOKEN_ENVIRONMENT}`;
+const POLICIES = `${ENV}/deployment-branch-policies`;
+const RUNBOOK =
+  "https://github.com/albernhagen/andy-intelligence/blob/main/docs/runbooks/github-app.md";
+/** Where Andy grants Administration write (runbook github-app.md §8). */
+export const ADMIN_GRANT_URL = `${RUNBOOK}#8-grant-the-settings-permissions-adr-0173`;
+const ERROR_MAX = 300;
+
+/** Thrown when the host refuses a write for lack of permission (401/403). */
+class Refused extends Error {}
+
+export type EnvironmentResult = "ok" | "set" | "unsupported";
+
+export type SetupOutcome =
+  | { repo: string; result: "skipped"; reason: string }
+  | { repo: string; result: "applied"; environment: EnvironmentResult }
+  | { repo: string; result: "refused" | "failed"; error: string; ticket: string | null };
+
+/** One setup attempt, before any Needs-you ticket. */
+type Attempt =
+  | { repo: string; result: "applied"; environment: EnvironmentResult }
+  | { repo: string; result: "refused" | "failed"; error: string };
+
+type Host = Pick<CodeHost, "readFile" | "readRepoSetting" | "writeRepoSetting" | "appAccess">;
+type Tracker = Pick<WorkTracker, "listTickets" | "createTicket" | "updateTicket">;
+
+const errorText = (err: unknown) =>
+  (err instanceof Error ? err.message : String(err)).slice(0, ERROR_MAX);
+
+/** Optional seams: the time box, the clock, and the settings writer (tests). */
+export interface NewProjectSetupOptions {
+  deadlineMs?: number;
+  now?: () => Date;
+  settings?: Pick<SettingsRollout, "configAt" | "applyTo">;
+}
+
+export class NewProjectSetup {
+  private readonly rollout: Pick<SettingsRollout, "configAt" | "applyTo">;
+  private readonly deadlineMs: number;
+  private readonly now: () => Date;
+
+  constructor(
+    private readonly codeHost: Host,
+    private readonly tracker: Tracker,
+    opts: NewProjectSetupOptions = {},
+  ) {
+    this.deadlineMs = opts.deadlineMs ?? ROLLOUT_DEADLINE_MS;
+    this.now = opts.now ?? (() => new Date());
+    // The release rollout's writer, for one repo; it never lists projects here.
+    this.rollout =
+      opts.settings ??
+      new SettingsRollout(codeHost, { ...tracker, listProjects: () => Promise.resolve([]) });
+  }
+
+  /**
+   * A PR from `headRef` merged into `repo`'s default branch. Acts only on the App's baseline PRs:
+   * the registration PR always; an update PR only while the repo has no `agent` environment or
+   * the project's setup ticket is open (an older registration PR left workflows out, or a retry).
+   * Never throws.
+   */
+  async baselineMerged(project: Project, repo: string, headRef: string): Promise<SetupOutcome> {
+    const branch = baselineBranch(headRef);
+    if (!branch) return { repo, result: "skipped", reason: "not a baseline PR" };
+    if (repo.toLowerCase() === BASELINE_SOURCE.toLowerCase()) {
+      return { repo, result: "skipped", reason: "the baseline source keeps its own settings" };
+    }
+    try {
+      const open = await this.openTicket(project);
+      const env = await this.read(repo, ENV);
+      if (branch.kind === "update" && env.status === 200 && !open) {
+        return { repo, result: "skipped", reason: "the repo is set up already" };
+      }
+      const outcome = await this.withDeadline(repo, (stop) =>
+        this.setUp(repo, branch.sha7, env, stop),
+      );
+      if (outcome.result === "applied") {
+        if (open) await this.close(project, open.id);
+        log("INFO", "new repo set up", { repo, environment: outcome.environment });
+        return outcome;
+      }
+      const ticket = await this.needsYou(project, repo, outcome, open);
+      log("WARNING", "new repo setup not finished", { repo, result: outcome.result });
+      return { ...outcome, ticket };
+    } catch (err) {
+      const error = errorText(err);
+      log("ERROR", "new repo setup failed", { repo, error });
+      return { repo, result: "failed", error, ticket: null };
+    }
+  }
+
+  private async setUp(
+    repo: string,
+    sha7: string,
+    env: RepoSettingRead,
+    stop: { expired: boolean },
+  ): Promise<Attempt> {
+    // The settings from the commit the PR's files came from; the source's main if it can't be read.
+    const config = await this.rollout
+      .configAt(sha7)
+      .catch(() => this.rollout.configAt(BASELINE_REF));
+    // Each part is tried even if the other fails: the environment doesn't depend on the settings.
+    const problems: string[] = [];
+    let refused = false;
+    try {
+      const sections = await this.rollout.applyTo(repo, config, stop);
+      for (const s of sections.filter((x) => x.status !== "ok")) {
+        problems.push(`${s.section}: ${s.status}${s.error ? ` (${s.error})` : ""}`);
+        refused ||= s.status === "unreadable";
+      }
+    } catch (err) {
+      const error = errorText(err);
+      problems.push(error);
+      refused ||= /HTTP 40[13]/.test(error);
+    }
+    let environment: EnvironmentResult = "ok";
+    try {
+      environment = await this.ensureEnvironment(repo, env, stop);
+    } catch (err) {
+      refused ||= err instanceof Refused;
+      problems.push(errorText(err));
+    }
+    if (problems.length > 0) {
+      const error = problems.join("; ").slice(0, ERROR_MAX);
+      return { repo, result: refused ? "refused" : "failed", error };
+    }
+    return { repo, result: "applied", environment };
+  }
+
+  /**
+   * The `agent` environment, deployment branches by custom rule, with exactly the rule `main`
+   * (as the CLI's `ensureAgentEnvironment`). Keeps protections Andy added; leaves other rules in
+   * place (the setup check then reads "not main only"). 404/422 on create: GitHub has no
+   * environments for the repo (private on Free), so agent runs read the repo secret.
+   */
+  private async ensureEnvironment(
+    repo: string,
+    env: RepoSettingRead,
+    stop: { expired: boolean },
+  ): Promise<EnvironmentResult> {
+    let changed = false;
+    if (env.status !== 200 && env.status !== 404) {
+      throw this.failure(env, `read environment ${AGENT_TOKEN_ENVIRONMENT}`);
+    }
+    const data = env.data as EnvData;
+    if (env.status === 404 || data?.deployment_branch_policy?.custom_branch_policies !== true) {
+      const put = await this.write(
+        repo,
+        "PUT",
+        ENV,
+        {
+          ...(env.status === 200 ? keptProtections(data) : {}),
+          deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
+        },
+        stop,
+      );
+      if (put.status === 404 || put.status === 422) return "unsupported";
+      if (put.status !== 200)
+        throw this.failure(put, `create environment ${AGENT_TOKEN_ENVIRONMENT}`);
+      changed = true;
+    }
+    const policies = await this.read(repo, POLICIES);
+    if (policies.status !== 200) throw this.failure(policies, "read its branch rules");
+    const rules =
+      (policies.data as { branch_policies?: { name?: string; type?: string }[] } | null)
+        ?.branch_policies ?? [];
+    if (!rules.some((p) => p.name === "main" && (p.type ?? "branch") === "branch")) {
+      const add = await this.write(repo, "POST", POLICIES, { name: "main", type: "branch" }, stop);
+      if (add.status !== 200) throw this.failure(add, "add branch rule main");
+      changed = true;
+    }
+    return changed ? "set" : "ok";
+  }
+
+  private failure(res: RepoSettingRead, what: string): Error {
+    const text = `${what}: HTTP ${res.status}`;
+    return res.status === 401 || res.status === 403 ? new Refused(text) : new Error(text);
+  }
+
+  private async read(repo: string, subpath: string): Promise<RepoSettingRead> {
+    const res = await this.codeHost.readRepoSetting(repo, subpath);
+    if (!res) throw new Error(`the App isn't installed on ${repo}`);
+    return res;
+  }
+
+  private async write(
+    repo: string,
+    method: "PUT" | "POST",
+    subpath: string,
+    body: object,
+    stop: { expired: boolean },
+  ): Promise<RepoSettingRead> {
+    if (stop.expired) throw new Error("deadline passed: write skipped");
+    const res = await this.codeHost.writeRepoSetting(repo, method, subpath, body);
+    if (!res) throw new Error(`the App isn't installed on ${repo}`);
+    return res;
+  }
+
+  private async withDeadline(
+    repo: string,
+    work: (stop: { expired: boolean }) => Promise<Attempt>,
+  ): Promise<Attempt> {
+    const stop = { expired: false };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<"timeout">((resolve) => {
+      timer = setTimeout(() => {
+        stop.expired = true;
+        resolve("timeout");
+      }, this.deadlineMs);
+    });
+    try {
+      const out = await Promise.race([work(stop), timeout]);
+      if (out === "timeout") {
+        return { repo, result: "failed", error: `not done within ${this.deadlineMs / 1000} s` };
+      }
+      return out;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async openTicket(project: Project) {
+    const flagged = await this.tracker.listTickets(project.id, { needsAttention: true });
+    return (
+      flagged.find(
+        (t) => t.title === SETUP_NEEDS_YOU_TITLE && !t.archived && !CLOSED.has(t.stage),
+      ) ?? null
+    );
+  }
+
+  /** All set: the open ticket leaves Needs-you and is done. Logged, never thrown. */
+  private async close(project: Project, ticketId: string) {
+    try {
+      await this.tracker.updateTicket(
+        project.id,
+        ticketId,
+        {
+          fields: { needsAttention: false, needsYouReason: null },
+          stage: { to: "done", forced: true, reason: "The App finished the repo's setup." },
+        },
+        "system",
+      );
+    } catch (err) {
+      log("ERROR", "new repo setup ticket not closed", {
+        projectId: project.id,
+        error: errorText(err),
+      });
+    }
+  }
+
+  /**
+   * One Needs-you ticket per project: what wasn't set and why, and for a refusal the permission
+   * and where it is granted. An open one is rewritten, never a second added.
+   */
+  private async needsYou(
+    project: Project,
+    repo: string,
+    outcome: { result: "refused" | "failed"; error: string },
+    open: { id: string; key: string } | null,
+  ): Promise<string | null> {
+    try {
+      const access = await this.codeHost.appAccess(repo).catch(() => null);
+      const refused = outcome.result === "refused";
+      const body = [
+        `The App couldn't finish setting up ${repo} after its baseline PR merged: the baseline GitHub settings (rulesets, Actions permissions, labels) and the \`${AGENT_TOKEN_ENVIRONMENT}\` environment (main only).`,
+        "",
+        `- ${repo}: ${outcome.error}`,
+        "",
+        refused
+          ? `The GitHub App lacks **Administration: Read and write** on the repo. Grant it in the App's settings ([runbook github-app.md §8](${ADMIN_GRANT_URL}))${access ? `, then accept it on [the installation page](${access.acceptUrl})` : ""}.`
+          : "Fix the cause above.",
+        "",
+        "Then retry: open the App's update PR in project settings → Baseline and merge it. The App sets the repo up again and closes this ticket once everything is set.",
+        "",
+        DATA_NOTE,
+      ].join("\n");
+      const note = refused
+        ? "The GitHub App lacks Administration write: grant it (runbook github-app.md §8), then merge the next baseline PR."
+        : "The App couldn't set up the new repo: the description says what failed.";
+      const reason = systemReasonOf("todo", note, this.now());
+      if (open) {
+        await this.tracker.updateTicket(
+          project.id,
+          open.id,
+          { fields: { body, needsYouReason: reason } },
+          "system",
+        );
+        return open.key;
+      }
+      const created = await this.tracker.createTicket(
+        project.id,
+        {
+          title: SETUP_NEEDS_YOU_TITLE,
+          type: "chore",
+          body,
+          needsAttention: true,
+          needsYouReason: reason,
+        },
+        "system",
+      );
+      return created.key;
+    } catch (err) {
+      log("ERROR", "new repo setup needs-you ticket not written", {
+        projectId: project.id,
+        error: errorText(err),
+      });
+      return null;
+    }
+  }
+}
+
+type EnvData = {
+  deployment_branch_policy?: { custom_branch_policies?: unknown } | null;
+  protection_rules?: {
+    type?: string;
+    wait_timer?: number;
+    prevent_self_review?: boolean;
+    reviewers?: { type?: string; reviewer?: { id?: number } }[];
+  }[];
+  can_admins_bypass?: boolean;
+} | null;
+
+/** Protections an existing environment keeps when its branch rule is replaced (as the CLI). */
+function keptProtections(env: EnvData): Record<string, unknown> {
+  const body: Record<string, unknown> = {};
+  for (const rule of env?.protection_rules ?? []) {
+    if (rule.type === "wait_timer" && typeof rule.wait_timer === "number") {
+      body.wait_timer = rule.wait_timer;
+    }
+    if (rule.type === "required_reviewers") {
+      body.reviewers = (rule.reviewers ?? []).map((r) => ({ type: r.type, id: r.reviewer?.id }));
+      if (typeof rule.prevent_self_review === "boolean") {
+        body.prevent_self_review = rule.prevent_self_review;
+      }
+    }
+  }
+  if (typeof env?.can_admins_bypass === "boolean") body.can_admins_bypass = env.can_admins_bypass;
+  return body;
+}

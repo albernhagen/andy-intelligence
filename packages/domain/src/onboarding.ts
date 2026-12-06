@@ -14,6 +14,7 @@ import {
   type RepoLimit,
 } from "@andy/contracts";
 import type { AgentTokenFact } from "./agent-token-sync";
+import { baselineBranch } from "./baseline-branch";
 import { agentTokenSteps } from "./onboarding-agent-token";
 import { BASELINE_FILES } from "./setup-checklist";
 
@@ -101,19 +102,14 @@ export interface BaselinePrFact {
   lacksWorkflows?: boolean;
 }
 
-/** The registration PR's branch: `baseline/` and the 7-hex sha (not `baseline/update-…`). */
-const REGISTRATION_BRANCH = /^baseline\/[0-9a-f]{7}$/;
-/** The App's update PR's branch (ADR-0202). */
-const UPDATE_BRANCH = /^baseline\/update-[0-9a-f]{7}$/;
-
 /** The App's open baseline PR among open `baseline/` PRs, a registration PR first; null if none. */
 export function baselinePrFact(
   open: readonly { number: number; url: string; branch: string }[],
 ): BaselinePrFact | null {
-  const registration = open.find((p) => REGISTRATION_BRANCH.test(p.branch));
+  const registration = open.find((p) => baselineBranch(p.branch)?.kind === "registration");
   if (registration)
     return { kind: "registration", number: registration.number, url: registration.url };
-  const update = open.find((p) => UPDATE_BRANCH.test(p.branch));
+  const update = open.find((p) => baselineBranch(p.branch)?.kind === "update");
   return update ? { kind: "update", number: update.number, url: update.url } : null;
 }
 
@@ -183,6 +179,21 @@ const unknown = (label: string, detail: string): OnboardingCheck => ({
   status: "unknown",
   detail,
 });
+
+/** AI-564 (ADR-0216): the App sets these up on the baseline PR's merge; nothing to run. */
+const APP_APPLIES = "The App applies these when the baseline PR merges:";
+const SETTINGS_RETRY =
+  "Nothing to run; this step reads done from the repo. If the App can't, Needs-you says why, and merging the next baseline PR retries.";
+/** Where Andy grants the App Administration write (runbook github-app.md §8). */
+export const ADMIN_GRANT_RUNBOOK =
+  "https://github.com/albernhagen/andy-intelligence/blob/main/docs/runbooks/github-app.md#8-grant-the-settings-permissions-adr-0173";
+
+/** The grant runbook's link while a setting can't be read for lack of the App's permission. */
+function adminLink(fact: SettingFact<unknown> | undefined): OnboardingStep["link"] | null {
+  return fact?.kind === "unknown" && fact.error.includes("may not read")
+    ? { label: "Grant the App Administration (runbook)", url: ADMIN_GRANT_RUNBOOK }
+    : null;
+}
 
 /** The repo in commands: the project's, or a placeholder before it has one. */
 function repoName(facts: OnboardingRepoFacts): string {
@@ -335,7 +346,7 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
       : check(
           `Ruleset ${PROTECT_MAIN_RULESET} active`,
           r.ruleset.value,
-          "run apply after the baseline PR merges",
+          "the App applies it when the baseline PR merges",
         );
 
   const envChecks: OnboardingCheck[] = !r
@@ -346,12 +357,12 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
           check(
             `Environment ${AGENT_ENVIRONMENT} exists`,
             r.environment.value.exists,
-            "New environment → agent",
+            "the App creates it when the baseline PR merges",
           ),
           check(
             "Deployment branches: main only",
             r.environment.value.exists && r.environment.value.mainOnly,
-            "Selected branches and tags → add rule main",
+            "the App adds rule main when the baseline PR merges",
           ),
         ];
 
@@ -364,12 +375,12 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
           check(
             ACTIONS_LABEL,
             r.actions.value.allowed,
-            "run apply, or set it in Actions → General",
+            "the App sets it when the baseline PR merges",
           ),
           check(
             "Workflow permissions: read repository contents",
             r.actions.value.readOnly,
-            "run apply, or set it in Actions → General",
+            "the App sets it when the baseline PR merges",
           ),
         ];
 
@@ -448,14 +459,9 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
         },
     repo_settings: {
       key: "repo_settings",
-      instruction:
-        "Ran onboard? It applied and checked these after the merge. Else, after the baseline PR merges: preview, apply, then check.",
-      commands: [
-        { label: "Preview", text: baseline(`apply ${repo} --dry-run`) },
-        { label: "Apply", text: baseline(`apply ${repo}`) },
-        { label: "Check (exit 0)", text: baseline(`check ${repo}`) },
-      ],
-      link: link("Open the repo's rulesets", gh("/settings/rules")),
+      instruction: `${APP_APPLIES} the baseline rulesets, labels and security settings. ${SETTINGS_RETRY}`,
+      commands: [],
+      link: adminLink(r?.ruleset) ?? link("Open the repo's rulesets", gh("/settings/rules")),
       how: "live",
       checks: [rulesetCheck],
     },
@@ -467,10 +473,9 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
     ),
     reusable_workflows: {
       key: "reusable_workflows",
-      instruction:
-        "Apply sets this (Actions → General: all actions and reusable workflows allowed, workflows read-only). The app reads it once the GitHub App has Administration; until then, mark it done after onboard or apply has run.",
-      commands: [{ label: "Apply (if it hasn't run)", text: baseline(`apply ${repo}`) }],
-      link: link("Open Actions settings", gh("/settings/actions")),
+      instruction: `${APP_APPLIES} the Actions settings: all actions and reusable workflows allowed, workflows read-only. ${SETTINGS_RETRY}`,
+      commands: [],
+      link: adminLink(r?.actions) ?? link("Open Actions settings", gh("/settings/actions")),
       how: "live",
       checks: actionsChecks,
     },

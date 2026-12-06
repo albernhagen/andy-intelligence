@@ -100,6 +100,20 @@ describe("assertSettingWrite (AI-429)", () => {
     ["PATCH", "labels/security-accepted", { name: "security-accepted" }],
     ["POST", "rulesets", { name: "protect-main" }],
     ["PUT", "rulesets/123", { name: "protect-main" }],
+    [
+      "PUT",
+      "environments/agent",
+      { deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } },
+    ],
+    [
+      "PUT",
+      "environments/agent",
+      {
+        wait_timer: 5,
+        deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
+      },
+    ],
+    ["POST", "environments/agent/deployment-branch-policies", { name: "main", type: "branch" }],
   ])("GivenTheBaselineWrite%s %s_WhenChecked_ThenAccepted", (method, subpath, body) => {
     expect(() => assertSettingWrite(method, subpath, body)).not.toThrow();
   });
@@ -113,6 +127,9 @@ describe("assertSettingWrite (AI-429)", () => {
     ["POST", "hooks"],
     ["PUT", "rulesets/123?x=1"],
     ["PATCH", "contents/README.md"],
+    ["PUT", "environments/production"],
+    ["DELETE", "environments/agent"],
+    ["PUT", "environments/agent/secrets/X"],
   ])("GivenTheWrite%s %s_WhenChecked_ThenRefused", (method, subpath) => {
     expect(() => assertSettingWrite(method, subpath, {})).toThrow(/not allowed|unsafe/);
   });
@@ -164,5 +181,29 @@ describe("FileProposal extra files (AI-412, AI-494)", () => {
     "lefthook.yml",
   ])("GivenTheExtraPath%s_WhenParsed_ThenRefused", (path) => {
     expect(FileProposal.safeParse(withExtra(path)).success).toBe(false);
+  });
+});
+
+describe("assertSettingWrite agent environment (AI-564)", () => {
+  const custom = { protected_branches: false, custom_branch_policies: true };
+  it.each([
+    ["no body", undefined],
+    ["every branch", { deployment_branch_policy: null }],
+    ["protected branches", { deployment_branch_policy: { ...custom, protected_branches: true } }],
+    ["an extra policy field", { deployment_branch_policy: { ...custom, x: 1 } }],
+    ["another field", { deployment_branch_policy: custom, name: "x" }],
+  ])("GivenAnEnvironmentPutWith%s_WhenChecked_ThenRefused", (_, body) => {
+    expect(() => assertSettingWrite("PUT", "environments/agent", body)).toThrow();
+  });
+
+  it.each([
+    { name: "*", type: "branch" },
+    { name: "main", type: "tag" },
+    { name: "main", type: "branch", extra: 1 },
+    { name: "feat/*", type: "branch" },
+  ])("GivenTheBranchRule%o_WhenChecked_ThenRefused", (body) => {
+    expect(() =>
+      assertSettingWrite("POST", "environments/agent/deployment-branch-policies", body),
+    ).toThrow(/plain branch name/);
   });
 });

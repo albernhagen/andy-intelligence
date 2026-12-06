@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Worker } from "./worker";
+import { AGENT_TOKEN_ENVIRONMENT } from "./agent-token";
 import { ExecutorKind } from "./executor";
 import {
   Actor,
@@ -1248,7 +1249,8 @@ export type RepoSettingMethod = "PUT" | "PATCH" | "POST" | "DELETE";
 /**
  * The settings writes the baseline sections make (AI-429, ADR-0173), and nothing else: the repo
  * itself (PATCH), the security toggles (PUT/DELETE), code scanning default setup (PATCH), Actions
- * permissions (PUT), labels (POST, PATCH one), rulesets (POST, PUT one by id).
+ * permissions (PUT), labels (POST, PATCH one), rulesets (POST, PUT one by id), and the `agent`
+ * environment with its branch rule (AI-564).
  */
 const SETTING_WRITES: [RegExp, RepoSettingMethod[]][] = [
   [/^$/, ["PATCH"]],
@@ -1262,7 +1264,54 @@ const SETTING_WRITES: [RegExp, RepoSettingMethod[]][] = [
   [/^labels\/[A-Za-z0-9._%-]+$/, ["PATCH"]],
   [/^rulesets$/, ["POST"]],
   [/^rulesets\/[0-9]{1,12}$/, ["PUT"]],
+  // AI-564 (ADR-0216): the `agent` environment, deployment branches by rule only, and its rule.
+  [new RegExp(`^environments/${AGENT_TOKEN_ENVIRONMENT}$`), ["PUT"]],
+  [new RegExp(`^environments/${AGENT_TOKEN_ENVIRONMENT}/deployment-branch-policies$`), ["POST"]],
 ];
+
+/** Fields an environment PUT may carry: the branch rule, and protections kept as they were. */
+const ENVIRONMENT_FIELDS = new Set([
+  "deployment_branch_policy",
+  "wait_timer",
+  "reviewers",
+  "prevent_self_review",
+  "can_admins_bypass",
+]);
+
+/**
+ * The `agent` environment's writes (AI-564): the PUT must restrict deployment branches to custom
+ * rules (never every branch, never no rule); a branch rule is one plain branch name, no pattern.
+ */
+function assertEnvironmentWrite(subpath: string, body: unknown): void {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    throw new Error(`settings write needs a body: ${JSON.stringify(subpath)}`);
+  }
+  const b = body as Record<string, unknown>;
+  if (subpath.endsWith("/deployment-branch-policies")) {
+    const keys = Object.keys(b).sort().join(",");
+    const name = b.name;
+    if (
+      keys !== "name,type" ||
+      b.type !== "branch" ||
+      typeof name !== "string" ||
+      !/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/.test(name)
+    ) {
+      throw new Error("an environment branch rule is one plain branch name");
+    }
+    return;
+  }
+  const bad = Object.keys(b).filter((k) => !ENVIRONMENT_FIELDS.has(k));
+  if (bad.length) throw new Error(`environment write may not set: ${bad.join(", ")}`);
+  const policy = b.deployment_branch_policy as Record<string, unknown> | undefined;
+  if (
+    !policy ||
+    Object.keys(policy).length !== 2 ||
+    policy.protected_branches !== false ||
+    policy.custom_branch_policies !== true
+  ) {
+    throw new Error("the agent environment must allow custom branch rules only");
+  }
+}
 
 /** Repo fields a settings PATCH may never carry: renaming, moving, archiving or exposing it. */
 const FORBIDDEN_REPO_FIELDS = [
@@ -1284,6 +1333,7 @@ export function assertSettingWrite(method: string, subpath: string, body: unknow
     ([path, methods]) => path.test(subpath) && methods.includes(method as RepoSettingMethod),
   );
   if (!allowed) throw new Error(`settings write not allowed: ${method} ${JSON.stringify(subpath)}`);
+  if (subpath.startsWith("environments/")) assertEnvironmentWrite(subpath, body);
   if (subpath === "" && body !== null && typeof body === "object") {
     const bad = FORBIDDEN_REPO_FIELDS.filter((f) => f in body);
     if (bad.length) throw new Error(`settings write may not change: ${bad.join(", ")}`);

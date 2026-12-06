@@ -156,6 +156,37 @@ describe("GitHub webhook receiver", () => {
     expect(host.settingWrites.every((w) => !w.key.includes(REPO))).toBe(true);
   });
 
+  it("GivenANewRepositorysBaselinePrMerged_WhenDelivered_ThenTheAppCreatesItsAgentEnvironment", async () => {
+    // AI-564 (ADR-0216): the registration PR's merge sets the new repo up; the settings part is
+    // tested in new-project-setup.test.ts, so here the environment writes are what shows.
+    await tracker.createProject({ name: "Web", key: "WEB", repos: [WEB] });
+    for (const f of CONFIG_FILES) {
+      const p = `platform/baseline/github/${f}`;
+      host.files.set(p, readFileSync(new URL(`../../../../${p}`, import.meta.url), "utf8"));
+    }
+    host.settings.set(`${WEB}#environments/agent/deployment-branch-policies`, {
+      status: 200,
+      data: { branch_policies: [] },
+    });
+    const merged = prPayload(WEB);
+    merged.action = "closed";
+    Object.assign(merged.pull_request, {
+      state: "closed",
+      merged: true,
+      merge_commit_sha: "e".repeat(40),
+      head: { ref: "baseline/abc1234", sha: "abc123", repo: { full_name: WEB } },
+    });
+
+    expect((await deliver({ payload: merged })).status).toBe(200);
+
+    expect(host.settingWrites.map((w) => w.key)).toEqual(
+      expect.arrayContaining([
+        `PUT ${WEB}#environments/agent`,
+        `POST ${WEB}#environments/agent/deployment-branch-policies`,
+      ]),
+    );
+  });
+
   it("GivenAMergeIntoTheBaselineSource_WhenDelivered_ThenABehindManagedRepoGetsAnUpdatePr", async () => {
     // ADR-0202: the source's main moved, so a managed repo that differs gets one update PR.
     await tracker.createProject({ name: "Web", key: "WEB", repos: [WEB] });

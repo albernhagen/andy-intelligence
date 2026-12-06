@@ -1,0 +1,191 @@
+import { readFileSync } from "node:fs";
+import { InMemoryCodeHost, InMemoryWorkTracker, type Project } from "@andy/contracts";
+import { beforeEach, describe, expect, it } from "vitest";
+import { CONFIG_FILES } from "../../../../platform/baseline/github.mjs";
+import { ADMIN_GRANT_URL, NewProjectSetup, SETUP_NEEDS_YOU_TITLE } from "./new-project-setup";
+import { BASELINE_SOURCE } from "./registration";
+
+const ROOT = new URL("../../../../", import.meta.url);
+const WEB = "albernhagen/web";
+const KEY = WEB.toLowerCase();
+const ENV = "environments/agent";
+const POLICIES = `${ENV}/deployment-branch-policies`;
+const CUSTOM = { protected_branches: false, custom_branch_policies: true };
+
+const repo = (fullName: string) => ({
+  fullName,
+  defaultBranch: "main",
+  private: false,
+  url: `https://github.com/${fullName}`,
+});
+
+/** Settings that apply cleanly: the rollout's own logic is tested in settings-rollout.test.ts. */
+const settingsOk = {
+  configAt: async () => ({}) as never,
+  applyTo: async () => [{ section: "ruleset", status: "ok" as const, diffs: [] }],
+};
+
+describe("NewProjectSetup (AI-564)", () => {
+  let host: InMemoryCodeHost;
+  let tracker: InMemoryWorkTracker;
+  let project: Project;
+
+  beforeEach(async () => {
+    host = new InMemoryCodeHost([repo(BASELINE_SOURCE), repo(WEB)]);
+    const own = new Map<string, string>();
+    for (const f of CONFIG_FILES) {
+      const p = `platform/baseline/github/${f}`;
+      own.set(p, readFileSync(new URL(p, ROOT), "utf8"));
+    }
+    host.repoFiles.set(BASELINE_SOURCE.toLowerCase(), own);
+    host.repoFiles.set(KEY, new Map());
+    tracker = new InMemoryWorkTracker();
+    project = await tracker.createProject({ name: "Web", key: "WEB", repos: [WEB] });
+  });
+
+  const setup = () => new NewProjectSetup(host, tracker, { settings: settingsOk });
+  const flagged = async () =>
+    (await tracker.listTickets(project.id, { needsAttention: true })).filter(
+      (t) => t.title === SETUP_NEEDS_YOU_TITLE,
+    );
+
+  it("GivenTheRegistrationPrMerged_WhenSetUp_ThenTheAgentEnvironmentIsCreatedMainOnly", async () => {
+    host.settings.set(`${KEY}#${POLICIES}`, { status: 200, data: { branch_policies: [] } });
+
+    const out = await setup().baselineMerged(project, WEB, "baseline/abc1234");
+
+    expect(out).toEqual({ repo: WEB, result: "applied", environment: "set" });
+    expect(host.settingWrites).toEqual([
+      { key: `PUT ${KEY}#${ENV}`, body: { deployment_branch_policy: CUSTOM } },
+      { key: `POST ${KEY}#${POLICIES}`, body: { name: "main", type: "branch" } },
+    ]);
+    expect(await flagged()).toEqual([]);
+  });
+
+  it("GivenTheEnvironmentAlreadyMainOnly_WhenSetUp_ThenNothingIsWritten", async () => {
+    host.settings.set(`${KEY}#${ENV}`, {
+      status: 200,
+      data: { deployment_branch_policy: { custom_branch_policies: true } },
+    });
+    host.settings.set(`${KEY}#${POLICIES}`, {
+      status: 200,
+      data: { branch_policies: [{ name: "main", type: "branch" }] },
+    });
+
+    const out = await setup().baselineMerged(project, WEB, "baseline/abc1234");
+
+    expect(out).toMatchObject({ result: "applied", environment: "ok" });
+    expect(host.settingWrites).toEqual([]);
+  });
+
+  it("GivenAnEnvironmentWithReviewers_WhenItsBranchRuleIsSet_ThenTheReviewersAreKept", async () => {
+    host.settings.set(`${KEY}#${ENV}`, {
+      status: 200,
+      data: {
+        deployment_branch_policy: null,
+        protection_rules: [
+          {
+            type: "required_reviewers",
+            prevent_self_review: true,
+            reviewers: [{ type: "User", reviewer: { id: 7 } }],
+          },
+        ],
+      },
+    });
+    host.settings.set(`${KEY}#${POLICIES}`, { status: 200, data: { branch_policies: [] } });
+
+    await setup().baselineMerged(project, WEB, "baseline/abc1234");
+
+    expect(host.settingWrites[0]?.body).toEqual({
+      reviewers: [{ type: "User", id: 7 }],
+      prevent_self_review: true,
+      deployment_branch_policy: CUSTOM,
+    });
+  });
+
+  it("GivenGitHubHasNoEnvironmentsForTheRepo_WhenSetUp_ThenUnsupportedAndNoNeedsYou", async () => {
+    host.writeAnswers.set(`${KEY}#${ENV}`, { status: 422, data: null });
+
+    const out = await setup().baselineMerged(project, WEB, "baseline/abc1234");
+
+    expect(out).toMatchObject({ result: "applied", environment: "unsupported" });
+    expect(await flagged()).toEqual([]);
+  });
+
+  it("GivenTheEnvironmentWriteRefused_WhenSetUp_ThenOneNeedsYouNamesTheAdministrationGrant", async () => {
+    host.writeAnswers.set(`${KEY}#${ENV}`, { status: 403, data: null });
+
+    const first = await setup().baselineMerged(project, WEB, "baseline/abc1234");
+    const again = await setup().baselineMerged(project, WEB, "baseline/abc1234");
+
+    expect(first).toMatchObject({ result: "refused" });
+    expect(again).toMatchObject({
+      result: "refused",
+      ticket: (first as { ticket: string }).ticket,
+    });
+    const [ticket, ...rest] = await flagged();
+    expect(rest).toEqual([]);
+    expect(ticket?.body).toContain("Administration: Read and write");
+    expect(ticket?.body).toContain(ADMIN_GRANT_URL);
+    expect(ticket?.body).toContain("https://github.com/settings/installations/1");
+    expect(ticket?.needsYouReason).toMatchObject({ kind: "system", cause: "todo" });
+  });
+
+  it("GivenNoAdminGrantForTheSettings_WhenSetUp_ThenRefusedWithTheRealRollout", async () => {
+    // The real settings writer: every read refused (no Administration), as before the grant.
+    for (const sub of ["", "actions/permissions", "rulesets?includes_parents=false"]) {
+      host.settings.set(`${KEY}#${sub}`, { status: 403, data: null });
+    }
+    host.settings.set(`${KEY}#${POLICIES}`, { status: 200, data: { branch_policies: [] } });
+
+    const out = await new NewProjectSetup(host, tracker).baselineMerged(
+      project,
+      WEB,
+      "baseline/abc1234",
+    );
+
+    expect(out).toMatchObject({ result: "refused" });
+    expect((await flagged()).length).toBe(1);
+  });
+
+  it("GivenAnOpenSetupTicket_WhenAnUpdatePrMergesAndAllIsSet_ThenTheTicketIsClosed", async () => {
+    host.writeAnswers.set(`${KEY}#${ENV}`, { status: 403, data: null });
+    await setup().baselineMerged(project, WEB, "baseline/abc1234");
+    host.writeAnswers.delete(`${KEY}#${ENV}`);
+    host.settings.set(`${KEY}#${ENV}`, {
+      status: 200,
+      data: { deployment_branch_policy: { custom_branch_policies: true } },
+    });
+    host.settings.set(`${KEY}#${POLICIES}`, {
+      status: 200,
+      data: { branch_policies: [{ name: "main", type: "branch" }] },
+    });
+
+    const out = await setup().baselineMerged(project, WEB, "baseline/update-def5678");
+
+    expect(out).toMatchObject({ result: "applied" });
+    expect(await flagged()).toEqual([]);
+    const all = await tracker.listTickets(project.id);
+    expect(all.find((t) => t.title === SETUP_NEEDS_YOU_TITLE)?.stage).toBe("done");
+  });
+
+  it("GivenASetUpRepo_WhenAnUpdatePrMerges_ThenSkipped", async () => {
+    host.settings.set(`${KEY}#${ENV}`, { status: 200, data: {} });
+
+    const out = await setup().baselineMerged(project, WEB, "baseline/update-def5678");
+
+    expect(out).toMatchObject({ result: "skipped" });
+    expect(host.settingWrites).toEqual([]);
+  });
+
+  it.each([
+    [WEB, "feature/x"],
+    [BASELINE_SOURCE, "baseline/abc1234"],
+  ])("GivenTheMerge%s %s_WhenSeen_ThenSkippedWithNoReadOrWrite", async (name, ref) => {
+    const out = await setup().baselineMerged(project, name, ref);
+
+    expect(out).toMatchObject({ result: "skipped" });
+    expect(host.settingReads).toEqual([]);
+    expect(host.settingWrites).toEqual([]);
+  });
+});
