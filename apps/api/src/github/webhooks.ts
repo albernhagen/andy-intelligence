@@ -40,7 +40,7 @@ import type { RouteModule, Services } from "../services";
 import { ConnectedCodeHost } from "./connection";
 import { BASELINE_SOURCE } from "./registration";
 import { NewProjectSetup } from "./new-project-setup";
-import { SettingsRollout } from "./settings-rollout";
+import { MERGE_FOLLOW_UP_DEADLINE_MS, SettingsRollout } from "./settings-rollout";
 
 /**
  * GitHub App webhook receiver (ADR-0041, ADR-0043: secret read from the connection). Order of checks: body cap → HMAC → rate cap →
@@ -553,7 +553,11 @@ export const publicRoutes: RouteModule = (app, s) => {
       ),
     onBaselineSourceMoved: () => s.baselineDrift.autoUpdate(),
     onDefaultBranchMerge: (pr) => {
-      const rollout = new SettingsRollout(new ConnectedCodeHost(connection), s.tracker);
+      const rollout = new SettingsRollout(
+        new ConnectedCodeHost(connection),
+        s.tracker,
+        MERGE_FOLLOW_UP_DEADLINE_MS,
+      );
       return pr.repo.toLowerCase() === BASELINE_SOURCE.toLowerCase()
         ? rollout.afterSourceMerge(pr)
         : rollout.afterUpdateMerge(pr);

@@ -34,6 +34,12 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
  */
 export const MAX_ROLLOUT_REPOS = 10;
 export const ROLLOUT_DEADLINE_MS = 25_000;
+/**
+ * AI-577: one repo's apply after a merge runs inside the webhook delivery, which GitHub times out
+ * at 10 s and the first delivery is the only attempt; past this the repo goes on Needs-you with
+ * its `apply` command (adversarial review).
+ */
+export const MERGE_FOLLOW_UP_DEADLINE_MS = 8_000;
 
 /** No tag in it: one open ticket per project, whatever the release (see `needsYou`). */
 export const NEEDS_YOU_TITLE = "Baseline GitHub settings not applied";

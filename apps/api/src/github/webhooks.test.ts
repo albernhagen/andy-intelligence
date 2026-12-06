@@ -183,6 +183,87 @@ describe("GitHub webhook receiver", () => {
     expect(host.settingWrites.every((w) => !w.key.includes(REPO))).toBe(true);
   });
 
+  describe("a managed repo's baseline update merge (AI-577)", () => {
+    const base = "d".repeat(40);
+    const mergeSha = "e".repeat(40);
+
+    beforeEach(async () => {
+      await tracker.createProject({ name: "Web", key: "WEB", repos: [WEB] });
+      for (const f of CONFIG_FILES) {
+        const p = `platform/baseline/github/${f}`;
+        host.files.set(p, readFileSync(new URL(`../../../../${p}`, import.meta.url), "utf8"));
+      }
+      host.repoFiles.set(
+        WEB.toLowerCase(),
+        new Map([[".andy/baseline.json", JSON.stringify({ version: base })]]),
+      );
+      host.commitRanges.set(`${base}...main`, {
+        status: "ahead",
+        commits: { items: [], complete: true },
+      });
+      // No administration grant: every read refused but the (empty) rulesets list.
+      for (const sub of [
+        "",
+        "vulnerability-alerts",
+        "automated-security-fixes",
+        "private-vulnerability-reporting",
+        "code-scanning/default-setup",
+        "actions/permissions",
+        "actions/permissions/workflow",
+        "labels/security-accepted",
+        "labels/review-accepted",
+        "labels/no-auto-sync",
+      ]) {
+        host.settings.set(`${WEB}#${sub}`, { status: 403, data: null });
+      }
+      host.settings.set(`${WEB}#rulesets?includes_parents=false`, { status: 200, data: [] });
+      // The agent environment exists, so AI-564's setup leaves the update merge to AI-577.
+      host.settings.set(`${WEB}#environments/agent`, { status: 200, data: { name: "agent" } });
+    });
+
+    const updateMerged = (pr: Record<string, unknown> = {}) => {
+      const merged = prPayload(WEB);
+      merged.action = "closed";
+      Object.assign(merged.pull_request, {
+        state: "closed",
+        merged: true,
+        merge_commit_sha: mergeSha,
+        head: {
+          ref: `baseline/update-${base.slice(0, 7)}`,
+          sha: "abc123",
+          repo: { full_name: WEB },
+        },
+        ...pr,
+      });
+      return merged;
+    };
+    const rulesetWrites = () =>
+      host.settingWrites.filter((w) => w.key === `POST ${WEB}#rulesets`).length;
+
+    it("GivenTheUpdatePrMerged_WhenDelivered_ThenTheRulesetsAreAppliedOnce", async () => {
+      expect((await deliver({ payload: updateMerged() })).status).toBe(200);
+      expect(rulesetWrites()).toBe(3);
+      // A redelivery re-runs nothing.
+      expect((await deliver({ payload: updateMerged() })).status).toBe(200);
+      expect(rulesetWrites()).toBe(3);
+      expect(host.settingWrites.every((w) => !w.key.includes(REPO))).toBe(true);
+    });
+
+    it("GivenAForkOrNoMergeCommit_WhenDelivered_ThenNothingIsApplied", async () => {
+      const fork = updateMerged({
+        head: {
+          ref: `baseline/update-${base.slice(0, 7)}`,
+          sha: "abc123",
+          repo: { full_name: "someone/web" },
+        },
+      });
+      expect((await deliver({ payload: fork, id: "d-fork" })).status).toBe(200);
+      const noSha = updateMerged({ merge_commit_sha: null });
+      expect((await deliver({ payload: noSha, id: "d-nosha" })).status).toBe(200);
+      expect(rulesetWrites()).toBe(0);
+    });
+  });
+
   it("GivenANewRepositorysBaselinePrMerged_WhenDelivered_ThenTheAppCreatesItsAgentEnvironment", async () => {
     // AI-564 (ADR-0216): the registration PR's merge sets the new repo up; the settings part is
     // tested in new-project-setup.test.ts, so here the environment writes are what shows.
