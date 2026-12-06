@@ -18,6 +18,7 @@ import {
 } from "@andy/contracts";
 import {
   AGENT_ENVIRONMENT,
+  AGENT_RUN_WORKFLOW,
   ONBOARDING_DIRS,
   agentTokenFact,
   type AgentTokenFact,
@@ -180,7 +181,8 @@ const rulesetActive = (status: number, data: unknown) =>
 
 /**
  * The App's open baseline PR, a registration PR before an update PR (AI-563: either is only
- * merged). One read: the open PR list (at most `OPEN_PR_PAGES` pages).
+ * merged). The open PR list (at most `OPEN_PR_PAGES` pages) and, for a registration PR, whether
+ * its branch has `agent-run.yml` (one file read; only its presence is kept).
  */
 async function readBaselinePr(
   host: CodeHost,
@@ -189,7 +191,13 @@ async function readBaselinePr(
   try {
     const open = await host.listOpenPullRequests(repo, "baseline/");
     if (open === null) return { kind: "unknown", error: "the GitHub App can't see the repo" };
-    return { kind: "read", value: baselinePrFact(open) };
+    const fact = baselinePrFact(open);
+    if (fact?.kind !== "registration") return { kind: "read", value: fact };
+    // A registration PR from before AI-563 has no workflows on its branch: one more read.
+    const branch = open.find((p) => p.number === fact.number)?.branch;
+    if (!branch) return { kind: "read", value: fact };
+    const workflow = await host.readFile(repo, AGENT_RUN_WORKFLOW, branch);
+    return { kind: "read", value: { ...fact, lacksWorkflows: workflow === null } };
   } catch (err) {
     return { kind: "unknown", error: errorText(err) };
   }

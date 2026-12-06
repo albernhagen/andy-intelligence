@@ -93,6 +93,12 @@ export interface BaselinePrFact {
   kind: "registration" | "update";
   number: number;
   url: string;
+  /**
+   * A registration PR opened before AI-563 has no workflows on its branch (`agent-run.yml`
+   * missing): merging it leaves them out, so the step adds the update PR after it. Unset: unknown
+   * or not a registration PR.
+   */
+  lacksWorkflows?: boolean;
 }
 
 /** The registration PR's branch: `baseline/` and the 7-hex sha (not `baseline/update-…`). */
@@ -295,6 +301,13 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
     r?.baselinePr?.kind === "unknown"
       ? `Couldn't read the App's baseline PR (${r.baselinePr.error}).`
       : "No open baseline PR from the App: open its update PR in project settings → Baseline.";
+  const updateNext =
+    "then open the App's update PR in project settings → Baseline: it adds the workflows";
+  const mergeDetail = pr
+    ? pr.lacksWorkflows
+      ? `merge the App's ${prName(pr)}, ${updateNext}`
+      : `merge the App's ${prName(pr)}`
+    : "open the App's update PR in project settings → Baseline, then merge it";
   const baselineChecks: OnboardingCheck[] = r
     ? [
         ...(refused
@@ -306,11 +319,7 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
               ),
             ]
           : []),
-        check(
-          "agent-run.yml on main",
-          !missing.includes(AGENT_RUN_WORKFLOW),
-          "merge the App's baseline PR",
-        ),
+        check("agent-run.yml on main", !missing.includes(AGENT_RUN_WORKFLOW), mergeDetail),
         check(
           "Every baseline file on main",
           missing.length === 0,
@@ -426,7 +435,9 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
       : {
           key: "baseline_pr",
           instruction: pr
-            ? `Review and merge the App's ${prName(pr)} #${pr.number}: it holds every missing baseline file, workflows and agent settings included, and never merges on its own. Nothing to run; this step reads done once every file is on main.`
+            ? pr.lacksWorkflows
+              ? `Review and merge the App's ${prName(pr)} #${pr.number}, ${updateNext}. This PR was opened before the App's first PR held workflows, so it leaves them out. Nothing to run; this step reads done once every file is on main.`
+              : `Review and merge the App's ${prName(pr)} #${pr.number}: it holds every missing baseline file, workflows and agent settings included, and never merges on its own. Nothing to run; this step reads done once every file is on main.`
             : `Review and merge the App's baseline PR: it opens when the repo is added and holds every missing baseline file, workflows included. Nothing to run.${missing.length > 0 && r?.baselinePr ? ` ${prWhy}` : ""}`,
           commands: [],
           link: pr

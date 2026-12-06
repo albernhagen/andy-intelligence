@@ -202,6 +202,31 @@ describe("onboarding API (AI-381)", () => {
     expect(step.link?.label).toMatch(/^Open baseline PR #\d+$/);
   });
 
+  it("GivenARegistrationPrWithoutWorkflowsOnItsBranch_WhenRead_ThenTheStepAddsTheUpdatePr", async () => {
+    // A registration PR opened before AI-563: its branch has no agent-run.yml.
+    const t = await setup();
+    await t.host.proposeFiles(REPO, {
+      branch: "baseline/1234abc",
+      files: [{ path: "README.md", content: "x" }],
+      message: "m",
+      title: "t",
+      body: "b",
+    });
+    const reads: string[] = [];
+    const read = t.host.readFile.bind(t.host);
+    t.host.readFile = async (repo: string, path: string, ref?: string) => {
+      reads.push(`${path}@${ref}`);
+      return read(repo, path);
+    };
+
+    const { body } = await t.read();
+
+    const step = body.steps.find((s) => s.key === "baseline_pr")!;
+    expect(reads).toContain(".github/workflows/agent-run.yml@baseline/1234abc");
+    expect(step.instruction).toContain("then open the App's update PR");
+    expect(step.commands).toEqual([]);
+  });
+
   it("GivenTheInstallationHasNotAcceptedWorkflows_WhenRead_ThenTheStepLinksWhereToAcceptIt", async () => {
     const t = await setup();
     t.host.workflowsRefused.add(KEY);

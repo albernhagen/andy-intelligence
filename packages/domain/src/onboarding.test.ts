@@ -394,6 +394,41 @@ describe("onboarding", () => {
       expect(s.checks.map((c) => c.label)).not.toContain("The App may write workflows");
     });
 
+    it("GivenARegistrationPrFromBeforeAI563_WhenDecided_ThenTheStepAddsTheUpdatePrAfterTheMerge", () => {
+      const o = onboarding(
+        facts({
+          repo: readRepo({
+            files: missingWorkflow(),
+            baselinePr: {
+              kind: "read",
+              value: { kind: "registration", ...PR, lacksWorkflows: true },
+            },
+          }),
+        }),
+      );
+
+      const s = step(o, "baseline_pr");
+      expect(s.commands).toEqual([]);
+      expect(s.link).toEqual({ label: "Open baseline PR #7", url: PR.url });
+      expect(s.instruction).toContain(
+        "then open the App's update PR in project settings → Baseline",
+      );
+      expect(s.instruction).toContain("leaves them out");
+      expect(s.checks[0]?.detail).toContain("update PR");
+    });
+
+    it("GivenNoOpenPrAndFilesStillMissing_WhenDecided_ThenTheCheckPointsToTheUpdatePr", () => {
+      const o = onboarding(
+        facts({
+          repo: readRepo({ files: missingWorkflow(), baselinePr: { kind: "read", value: null } }),
+        }),
+      );
+
+      expect(step(o, "baseline_pr").checks[0]?.detail).toContain(
+        "open the App's update PR in project settings → Baseline",
+      );
+    });
+
     it("GivenTheAppsOpenUpdatePr_WhenDecided_ThenNothingToRunAndThePrIsLinked", () => {
       const url = `https://github.com/${REPO}/pull/10`;
       const o = onboarding(
