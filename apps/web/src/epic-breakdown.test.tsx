@@ -172,6 +172,66 @@ describe("epic breakdown on the epic panel (AI-383)", () => {
     runsRead.fail = false;
   });
 
+  it("GivenADraftWithAQuestion_WhenTheAgentTasksReadFails_ThenTheQuestionStaysAnswerableOnThePage", async () => {
+    // AI-568: the page hides a breakdown's questions from its own lists only while the panel
+    // shows the waiting draft; a failed read there keeps them on the page.
+    const { h, epic } = await seeded();
+    const text = "Copy to a second region?";
+    const qs = await h.tracker.askQuestions(
+      "ai",
+      epic.id,
+      [{ text, suggestedAnswer: "No", options: ["Yes", "No"] }],
+      "system",
+    );
+    await h.epicBreakdowns.put(
+      {
+        projectId: "ai",
+        epicId: epic.id,
+        status: "proposed",
+        proposal: {
+          ...proposal,
+          questions: [
+            {
+              question: text,
+              required: true,
+              context: "Changes the plan.",
+              options: [
+                { label: "Yes", consequence: "Adds a ticket." },
+                { label: "No", consequence: "Keeps it small." },
+              ],
+              recommendation: { answer: "No", reason: "Smaller." },
+            },
+          ],
+        },
+        proposedBy: "agent",
+        proposedAt: AT,
+        decidedBy: null,
+        decidedAt: null,
+        reason: null,
+        ticketIds: [],
+        questionIds: qs.map((q) => q.id),
+        approvalLeaseUntil: null,
+        toUpNext: false,
+        updatedAt: AT,
+      },
+      null,
+    );
+    runsRead.fail = true;
+    const section = await openPanel(h, epic.key);
+    expect(await within(section).findByRole("alert")).toBeTruthy();
+    const open = await screen.findByRole("region", { name: "Open questions" });
+    expect(await within(open).findByRole("article", { name: `Question: ${text}` })).toBeTruthy();
+    expect(screen.queryByText("Answer them on the breakdown")).toBeNull();
+
+    runsRead.fail = false;
+    await h.user.click(within(section).getByRole("button", { name: "Retry" }));
+    await within(section).findByRole("button", { name: "Approve: create 2 tickets" });
+    await waitFor(() =>
+      expect(screen.getAllByRole("article", { name: `Question: ${text}` })).toHaveLength(1),
+    );
+    expect(within(section).getByRole("article", { name: `Question: ${text}` })).toBeTruthy();
+  });
+
   it("GivenAChildEpic_WhenItsPanelOpens_ThenThereIsNoBreakdown", async () => {
     const { h, epic } = await seeded();
     const child = await h.service.create(
@@ -463,7 +523,7 @@ describe("epic breakdowns in the inbox (AI-383)", () => {
     );
     await s.h.queryClient.invalidateQueries();
     const about = await screen.findByText(
-      /Changes drafted ticket 2\. Alert on a failed backup\./,
+      /Its wording names drafted ticket 2\. Alert on a failed backup \(read from the text, so check it\)\./,
       {},
       PAGE_LOAD,
     );

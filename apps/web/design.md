@@ -54,6 +54,10 @@ Cool neutrals tinted toward indigo; three surface levels (sunken `muted`, base `
 
 - A role colour is text or a 15% tint behind text (`bg-attention/15 text-attention`), never a solid block. Colour never carries meaning alone: a marker always has a word or icon too.
 
+## Calls to action
+
+One filled primary per screen, setup step or panel, kept in view (a `StepCard` footer sticks above the fold and the phone bar, AI-534); secondary actions `outline`, a picked option the selected state. What waits on the viewer (open questions, a waiting plan or breakdown) leads a panel, above description, scope and done-when.
+
 ## Theme
 
 System, light or dark from the Settings menu (More on a phone), remembered in this browser (`lib/theme.ts`). Tokens switch; no `dark:` classes. Check both.

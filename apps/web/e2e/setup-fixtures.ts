@@ -107,6 +107,7 @@ export const CHAT_ROUND: { chat: BriefChat; draft: BriefDraft } = {
       ],
     },
     answers: [],
+    settled: [],
   },
 };
 
@@ -175,6 +176,7 @@ export const PROPOSED_PLAN: ProjectPlan = {
   reason: null,
   epicIds: [],
   answers: [],
+  settled: [],
 };
 
 /** The approve step: the brief merged and a plan waiting. */

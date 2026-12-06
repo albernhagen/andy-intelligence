@@ -2,6 +2,7 @@ import {
   ACTIVE_RUN_STATUSES,
   compareRanks,
   type InFlightRun,
+  type PrWait,
   type PullRequestLink,
   type ResolvedExecutor,
   type Run,
@@ -59,6 +60,8 @@ export interface StatusInput {
   failedTask?: string | null;
   /** An epic: its stage follows its tickets (ADR-0164), so the line says so, not a next move. */
   epic?: boolean;
+  /** What its open PR waits on in Ready for review (AI-549, `PrWaitReader`); null or absent: unknown. */
+  prWait?: Pick<PrWait, "kind" | "text"> | null;
 }
 
 const QUESTION_LINE_MAX = 200;
@@ -156,11 +159,27 @@ function mainStatus(s: StatusInput, now: Date): { text: string; tone: StatusTone
         tone: "default",
       };
     case "ready_for_review":
+      if (s.prWait && s.prWait.kind !== "not_judged" && s.pr?.state === "open") {
+        return {
+          text: join("Ready for review", `PR #${s.pr.number}`, s.prWait.text, waits(s.syncWaiting)),
+          tone: PR_WAIT_TONE[s.prWait.kind] ?? "default",
+        };
+      }
       return { text: join("Ready for review", pr, waits(s.syncWaiting)), tone: "default" };
     case "verifying":
       return { text: join("Verifying", pr), tone: "default" };
   }
 }
+
+/** The status line's tone per wait (AI-549): Andy's merge and a finding ask for him. */
+const PR_WAIT_TONE: Partial<Record<PrWait["kind"], StatusTone>> = {
+  checks_failed: "danger",
+  review_finding: "attention",
+  checks_running: "running",
+  your_merge: "attention",
+  merging: "success",
+  session_merge: "success",
+};
 
 /** A ticket overriding to `local` while no runner is present (ADR-0089 open question 3). */
 export const LOCAL_RUNNER_AWAY = "Waiting: local runner away";
@@ -299,6 +318,8 @@ export interface TicketFacts {
   executor?: ResolvedExecutor;
   /** Why its milestone holds it (`ticketMilestoneHold`, AI-306); only MCP `status` passes it. */
   milestoneHold?: string | null;
+  /** What its open PR waits on (AI-549); the ticket page and MCP `status` pass it. */
+  prWait?: Pick<PrWait, "kind" | "text"> | null;
 }
 
 const SYNC_STOP_FILES = 3;
@@ -366,6 +387,7 @@ export function ticketStatusLine(ticket: Ticket, facts: TicketFacts, now: Date) 
       executor: facts.executor,
       milestoneHold: facts.milestoneHold ?? null,
       epic: ticket.type === "epic",
+      prWait: facts.prWait ?? null,
     },
     now,
   );

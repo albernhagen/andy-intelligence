@@ -2,11 +2,11 @@
 
 Every hand step to give a repo its own project in the control plane, so agent tasks (refine, plan, build) run there. A **managed repo** is a repo registered on a project other than `AI`; its `agent-run.yml` calls this repo's executor (ADR-0096: Managed repos call one executor). This page orders the steps and links the runbooks that hold the detail. About 30 minutes.
 
-**Follow it in the app:** the project's setup path, `/p/<project>/setup`, shows every step below in this order as a card, with its command (repo filled in, a copy button), the GitHub page where it is done, and a status: read live by the App where it can, else **Mark done** by you (shown as marked by hand). Steps 1 and 2 also show on Add project, because the project needs the repo and the App first. This page stays the source the app matches: a domain test (`onboarding.test.ts`) fails if a command there isn't written here.
+**Follow it in the app:** the project's setup path, `/p/<project>/setup`, shows every step below in this order as a card, with its command (repo filled in, a copy button), the GitHub page where it is done, and a status: read live by the App where it can, else **Mark done** by you (shown as marked by hand). Add project covers steps 1 and 2 without commands: its picker lists the repos the App can see, with links to GitHub's new-repo page and the App's install page (AI-562). This page stays the source the app matches: a domain test (`onboarding.test.ts`) fails if a command there isn't written here.
 
 ## Limits: check these first
 
-The setup path checks each one before the first step (Add project checks the first two) and names any that fails.
+The setup path checks each one before the first step (Add project shows public and default branch for the picked repo) and names any that fails.
 
 | The repo must…                               | Why                                                                                                                                                                   |
 | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

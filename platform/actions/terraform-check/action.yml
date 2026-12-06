@@ -4,7 +4,8 @@ description: >-
   modules in infra/modules/ and their examples/ roots, and template/infra/ when present: the
   baseline's seed Terraform roots, AI-109), then terraform test in each one with a
   tests/ folder (plan-only tests with mocked providers: no credentials), using the version in
-  .terraform-version (ADR-0024, project baseline ADR-0031/ADR-0038). Passes with a notice when the repo has no infra/. Run after actions/checkout.
+  .terraform-version (ADR-0024, project baseline ADR-0031/ADR-0038). Passes with a notice when the repo has no infra/. Run after actions/checkout. The baseline's
+  `check` runs the same script side by side with lint (ci-check, AI-555); this action is for a job of its own.
 
 runs:
   using: composite
@@ -26,22 +27,7 @@ runs:
       uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
       with:
         terraform_version: ${{ steps.tf.outputs.version }}
-    - if: steps.tf.outputs.skip != 'true'
-      shell: bash
-      run: |
-        roots=infra
-        [ -d template/infra ] && roots="$roots template/infra"
-        for root in $roots; do terraform fmt -check -recursive "$root"; done
-    - name: validate
+    - name: fmt, validate and test
       if: steps.tf.outputs.skip != 'true'
       shell: bash
-      run: |
-        roots=infra
-        [ -d template/infra ] && roots="$roots template/infra"
-        for dir in $(find $roots -name '*.tf' -not -path '*/.terraform/*' -exec dirname {} \; | sort -u); do
-          terraform -chdir="$dir" init -backend=false -input=false
-          terraform -chdir="$dir" validate
-          if compgen -G "$dir/tests/*.tftest.hcl" > /dev/null; then
-            terraform -chdir="$dir" test
-          fi
-        done
+      run: bash "$GITHUB_ACTION_PATH/terraform.sh"

@@ -47,6 +47,7 @@ import {
   type RepoSettingRead,
   type RepoSettingMethod,
   type CodeHostEvent,
+  type CheckAnnotation,
   type HeadCheck,
   type Listing,
   type PullRequest,
@@ -795,6 +796,11 @@ export interface CodeHost {
    * text: a PR's code wrote it.
    */
   checkLog(fullName: string, checkId: number, maxChars: number): Promise<string | null>;
+  /**
+   * The first notes (at most 50) a check left on its run (AI-548: the merge card reads CI's
+   * changed-line coverage from one); null when the repo or check isn't known.
+   */
+  checkAnnotations(fullName: string, checkId: number): Promise<CheckAnnotation[] | null>;
   /** The checks `branch` requires before a merge; empty when none are configured. */
   listRequiredChecks(fullName: string, branch: string): Promise<RequiredCheck[]>;
   listPullRequestCommits(fullName: string, number: number): Promise<Listing<PullRequestCommit>>;
