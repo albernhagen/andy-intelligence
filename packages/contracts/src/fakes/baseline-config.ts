@@ -1,5 +1,6 @@
 import { BaselineConfig } from "../entities/baseline-config";
 import type { BaselineConfigStore } from "../ports/baseline-config";
+import { WorkTrackerError } from "../ports";
 
 /** In-memory BaselineConfigStore (AI-582): one config per project id. */
 export class InMemoryBaselineConfigStore implements BaselineConfigStore {
@@ -10,8 +11,12 @@ export class InMemoryBaselineConfigStore implements BaselineConfigStore {
     return config ? structuredClone(config) : null;
   }
 
-  async put(config: BaselineConfig): Promise<BaselineConfig> {
+  async put(config: BaselineConfig, expectedUpdatedAt: string | null): Promise<BaselineConfig> {
     const parsed = BaselineConfig.parse(config);
+    const stored = this.configs.get(parsed.projectId)?.updatedAt ?? null;
+    if (stored !== expectedUpdatedAt) {
+      throw new WorkTrackerError("conflict", "the baseline config changed since it was read");
+    }
     this.configs.set(parsed.projectId, parsed);
     return structuredClone(parsed);
   }

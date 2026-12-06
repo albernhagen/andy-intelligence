@@ -31,7 +31,7 @@ const manifest: BaselineManifestView = {
   ],
   lines: [{ path: ".gitignore" }],
 };
-const rules = ["protect-main/pull_request", "protect-main/deletion"];
+const rules = ["protect-tags/update", "protect-main/deletion"];
 
 const refused = (fn: () => unknown, code: DomainError["code"]) => {
   try {
@@ -156,8 +156,8 @@ describe("resolveBaseline", () => {
     let config = setBaselineRule(
       "medi",
       null,
-      [...rules, "protect-main/pull_request_2"],
-      "protect-main/pull_request",
+      rules,
+      "protect-tags/update",
       {
         state: "off",
         reason: "Solo repo",
@@ -176,7 +176,7 @@ describe("resolveBaseline", () => {
       change,
     );
     const r = resolveBaseline(manifest, config);
-    expect(r.rulesOff).toEqual(["protect-main/pull_request"]);
+    expect(r.rulesOff).toEqual(["protect-tags/update"]);
     expect(r.rulesKeptLocal).toEqual(["x/required_status_checks"]);
   });
 });
@@ -284,6 +284,42 @@ describe("setBaselineItem", () => {
   });
 });
 
+describe("setter limits", () => {
+  it("Given a keptAtVersion that isn't a SHA_When kept local_Then it is refused, not a schema error", () => {
+    refused(
+      () =>
+        setBaselineItem(
+          "medi",
+          null,
+          manifest,
+          "eslint.preset.js",
+          {
+            state: "keep-local",
+            reason: "x",
+            keptAtVersion: "zzz",
+          },
+          change,
+        ),
+      "invalid_field",
+    );
+  });
+
+  it("Given 50 rule deviations_When a 51st is set_Then it is refused", () => {
+    const known = Array.from({ length: 51 }, (_, i) => `r${i}/pull_request`);
+    let config = null as BaselineConfig | null;
+    for (const rule of known.slice(0, 50)) {
+      config = setBaselineRule("medi", config, known, rule, { state: "off", reason: "x" }, change);
+    }
+    expect(
+      refused(
+        () =>
+          setBaselineRule("medi", config, known, known[50]!, { state: "off", reason: "x" }, change),
+        "invalid_field",
+      ),
+    ).toMatch(/at most 50/);
+  });
+});
+
 describe("setBaselineRule", () => {
   it.each(BASELINE_SECURITY_FLOOR.rules)(
     "Given floor rule %s_When set off_Then it is refused",
@@ -313,10 +349,19 @@ describe("setBaselineRule", () => {
 
 describe("setCatchUpSkip and setAutoUpdatePause", () => {
   it("Given a reason_When a catch-up is skipped and then cleared_Then it is stored and removed", () => {
-    const skipped = setCatchUpSkip("medi", null, "ai-520", "Not ours", change);
+    const skipped = setCatchUpSkip("medi", null, ["ai-520"], "ai-520", "Not ours", change);
     expect(skipped.catchUpSkips["ai-520"]).toMatchObject({ reason: "Not ours" });
-    expect(setCatchUpSkip("medi", skipped, "ai-520", null, change).catchUpSkips).toEqual({});
-    refused(() => setCatchUpSkip("medi", null, "ai-520", " ", change), "invalid_field");
+    expect(
+      setCatchUpSkip("medi", skipped, ["ai-520"], "ai-520", null, change).catchUpSkips,
+    ).toEqual({});
+    refused(() => setCatchUpSkip("medi", null, ["ai-520"], "ai-520", " ", change), "invalid_field");
+  });
+
+  it("Given an unknown catch-up id_When skipped_Then it is refused", () => {
+    refused(
+      () => setCatchUpSkip("medi", null, ["ai-520"], "x".repeat(101), "r", change),
+      "invalid_field",
+    );
   });
 
   it("Given a pause_When set within 90 days_Then updates wait until it passes", () => {

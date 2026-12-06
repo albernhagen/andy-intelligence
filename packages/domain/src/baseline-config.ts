@@ -1,4 +1,5 @@
 import {
+  BASELINE_CONFIG_LIMITS,
   BaselineConfig,
   BaselineReason,
   type BaselineItemSetting,
@@ -27,7 +28,15 @@ export const BASELINE_SECURITY_FLOOR = {
     ".github/workflows/security-scans.yml",
     ".github/workflows/security-review.yml",
   ],
-  rules: ["protect-main/deletion", "protect-main/non_fast_forward", "protect-main/code_scanning"],
+  // required_status_checks and pull_request too: without them the floor workflows still run but
+  // no longer gate a merge. Single checks drop only through an off (non-floor) workflow.
+  rules: [
+    "protect-main/deletion",
+    "protect-main/non_fast_forward",
+    "protect-main/code_scanning",
+    "protect-main/required_status_checks",
+    "protect-main/pull_request",
+  ],
 } as const satisfies { paths: readonly string[]; rules: readonly string[] };
 
 /**
@@ -176,13 +185,26 @@ function setting(
       `${input.state} needs a reason (at most 500 characters)`,
     );
   }
+  const keptAtVersion = input.state === "keep-local" ? (input.keptAtVersion ?? null) : null;
+  if (keptAtVersion !== null && !/^[0-9a-f]{7,40}$/.test(keptAtVersion)) {
+    throw new DomainError(
+      "invalid_field",
+      "keptAtVersion is a commit SHA (7 to 40 hex characters)",
+    );
+  }
   return {
     state: input.state,
     reason: reason.data,
-    keptAtVersion: input.state === "keep-local" ? (input.keptAtVersion ?? null) : null,
+    keptAtVersion,
     updatedAt: now.toISOString(),
     updatedBy: actor,
   };
+}
+
+function capped(count: number, max: number, what: string): void {
+  if (count > max) {
+    throw new DomainError("invalid_field", `at most ${max} ${what} deviations per project`);
+  }
 }
 
 function save(
@@ -195,6 +217,7 @@ function save(
   const map = { ...config[key] };
   if (next) map[id] = next;
   else delete map[id];
+  capped(Object.keys(map).length, BASELINE_CONFIG_LIMITS[key], key);
   return BaselineConfig.parse({ ...config, [key]: map, updatedAt: now.toISOString() });
 }
 
@@ -239,10 +262,14 @@ export function setBaselineRule(
   return save(current, "rules", rule, next, change.now);
 }
 
-/** Marks a catch-up "not for this project" with a reason, or (reason null) clears that. */
+/**
+ * Marks a catch-up (an id from `knownCatchUps`, `platform/baseline/catch-up.json`) "not for this
+ * project" with a reason, or (reason null) clears that.
+ */
 export function setCatchUpSkip(
   projectId: string,
   config: BaselineConfig | null,
+  knownCatchUps: readonly string[],
   catchUpId: string,
   reason: string | null,
   { actor, now }: BaselineChange,
@@ -252,11 +279,15 @@ export function setCatchUpSkip(
   const skips = { ...current.catchUpSkips };
   if (reason === null) delete skips[catchUpId];
   else {
+    if (!knownCatchUps.includes(catchUpId)) {
+      throw new DomainError("invalid_field", `${catchUpId} isn't a platform catch-up`);
+    }
     const parsed = BaselineReason.safeParse(reason);
     if (!parsed.success) {
       throw new DomainError("invalid_field", "a skipped catch-up needs a reason");
     }
     skips[catchUpId] = { reason: parsed.data, updatedAt: now.toISOString(), updatedBy: actor };
+    capped(Object.keys(skips).length, BASELINE_CONFIG_LIMITS.catchUpSkips, "catch-up skip");
   }
   return BaselineConfig.parse({ ...current, catchUpSkips: skips, updatedAt: now.toISOString() });
 }

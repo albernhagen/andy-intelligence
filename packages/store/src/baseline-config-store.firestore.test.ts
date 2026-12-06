@@ -45,19 +45,29 @@ if (process.env.FIRESTORE_EMULATOR_HOST) {
 
     it("Given paths with dots and slashes as keys_When stored_Then they read back as written", async () => {
       const store = await fresh();
-      await store.put(config);
+      await store.put(config, null);
       expect(await store.get("medi")).toEqual(config);
     });
 
     it("Given a stored config_When put again_Then the new one replaces it", async () => {
       const store = await fresh();
-      await store.put(config);
-      await store.put({ ...config, items: {}, autoUpdatePausedUntil: null });
-      expect(await store.get("medi")).toEqual({
-        ...config,
-        items: {},
-        autoUpdatePausedUntil: null,
-      });
+      await store.put(config, null);
+      const later = { ...config, items: {}, updatedAt: "2026-12-06T06:00:00.000Z" };
+      await store.put(later, config.updatedAt);
+      expect(await store.get("medi")).toEqual(later);
+    });
+
+    it("Given an edit from a stale read_When put_Then it is a conflict and the stored one stays", async () => {
+      const store = await fresh();
+      await store.put(config, null);
+      await store.put({ ...config, updatedAt: "2026-12-06T06:00:00.000Z" }, config.updatedAt);
+      await expect(
+        store.put(
+          { ...config, items: {}, updatedAt: "2026-12-06T06:01:00.000Z" },
+          config.updatedAt,
+        ),
+      ).rejects.toThrow(/changed/);
+      expect((await store.get("medi"))?.items).toEqual(config.items);
     });
   });
 } else {
