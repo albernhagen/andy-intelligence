@@ -105,6 +105,36 @@ Lets Needs-you list open high and critical Dependabot alerts on every project re
 
 Also needs Dependabot alerts on in each repo (Settings → Code security; runbook `security-review.md`). To revoke, set it back to **No access**.
 
+## 10. Grant Secrets and Environments write (ADR-0212)
+
+Lets the control plane write the Claude token (`CLAUDE_CODE_OAUTH_TOKEN`) to each managed repo and its `agent` environment, so Add project has no `token` step (AI-565). Code writes only that one secret name, and only to repos that belong to a project (not andy-intelligence itself). It can't read a secret's value back; GitHub never returns one.
+
+1. GitHub → your avatar → **Settings** → **Developer settings** → **GitHub Apps** → `andy-intelligence-control` → **Edit** → **Permissions & events** → **Repository permissions**:
+   - **Secrets** → **Read and write**
+   - **Environments** → **Read and write**
+2. **Save changes**, then accept on the installation as in §7 step 3.
+3. Check: a project's Setup page shows "Repo secret CLAUDE_CODE_OAUTH_TOKEN set" as read, not "can't read".
+
+To revoke, set both back to **No access**; repos then need `token` with your login again.
+
+## 11. Store the Claude token (ADR-0212)
+
+Once, then on every token rotation. The control plane writes it to every project repo within 30 minutes (job `agent-token-sync`), and rewrites them all when you add a new version. Never paste the token into chat or the web app.
+
+1. Apply `infra/control-plane` if this PR's resources aren't there yet (§1; expected counts in the PR).
+2. On your Mac, from the Keychain item `onboard` keeps (no token on screen):
+
+   ```bash
+   security find-generic-password -s andy-baseline -a CLAUDE_CODE_OAUTH_TOKEN -w | tr -d '\n' | gcloud secrets versions add claude-code-oauth-token --data-file=- --project andy-intelligence-512400
+   ```
+
+   No Keychain item: run `claude setup-token`, copy the token, then `pbpaste | tr -d '\n' | gcloud secrets versions add claude-code-oauth-token --data-file=- --project andy-intelligence-512400` and clear the clipboard (`pbcopy < /dev/null`).
+
+3. Check after 30 minutes: Cloud Logging `jsonPayload.component="agent-token-sync"` shows `agent token sync done` with each repo `written`; a project's Setup page shows both token steps done.
+4. Rotating: add a new version the same way, wait for the next sync, then disable the old one (`gcloud secrets versions disable <old> --secret claude-code-oauth-token --project andy-intelligence-512400`).
+
+A refusal (403) shows on the project's Setup page with a link to §10.
+
 ## Troubleshooting
 
 | Symptom                                                               | Fix                                                                                                                                                   |

@@ -1,8 +1,10 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import {
+  AGENT_TOKEN_SECRET_PATHS,
   MarkStepBody,
   Onboarding,
   notFound,
+  type AgentTokenSyncLedger,
   type CodeHost,
   type DeploymentStore,
   type EventActor,
@@ -17,6 +19,8 @@ import {
 import {
   AGENT_ENVIRONMENT,
   ONBOARDING_DIRS,
+  agentTokenFact,
+  type AgentTokenFact,
   REGISTRATION_BRANCH,
   baselinePrFact,
   updatePrFact,
@@ -30,6 +34,7 @@ import {
   type SettingFact,
 } from "@andy/domain";
 import { signedIn, type AuthEnv } from "./auth";
+import { BASELINE_SOURCE } from "./github/registration";
 import type { RouteModule } from "./services";
 
 /**
@@ -95,6 +100,38 @@ async function setting<T>(
   } catch (err) {
     return { kind: "unknown", error: errorText(err) };
   }
+}
+
+/**
+ * Whether the repo and its `agent` environment hold the agent token's secret (AI-565): names
+ * only, never a value. A refused read names the grant and its runbook step (ADR-0212).
+ */
+async function secretFacts(
+  host: CodeHost,
+  repo: string,
+): Promise<SettingFact<{ repo: boolean; environment: boolean }>> {
+  const grant = (what: string) =>
+    `the GitHub App may not read ${what} secrets: grant it ${what === "repo" ? "Secrets" : "Environments"} (runbook github-app.md §10)`;
+  const repoSecret = await setting(host, repo, AGENT_TOKEN_SECRET_PATHS.repo, (s) => s === 200);
+  if (repoSecret.kind === "unknown") {
+    return {
+      kind: "unknown",
+      error: repoSecret.error.includes("may not read") ? grant("repo") : repoSecret.error,
+    };
+  }
+  const envSecret = await setting(
+    host,
+    repo,
+    AGENT_TOKEN_SECRET_PATHS.environment,
+    (s) => s === 200,
+  );
+  if (envSecret.kind === "unknown") {
+    return {
+      kind: "unknown",
+      error: envSecret.error.includes("may not read") ? grant("environment") : envSecret.error,
+    };
+  }
+  return { kind: "read", value: { repo: repoSecret.value, environment: envSecret.value } };
 }
 
 /** The repo's newest pull-request comments, one page (ADR-0028). */
@@ -187,30 +224,33 @@ export async function readOnboardingRepo(
       ONBOARDING_DIRS.map((dir) => host.listFiles(name, dir, found.defaultBranch)),
     );
     const env = `environments/${AGENT_ENVIRONMENT}`;
-    const [ruleset, actionsAllowed, actionsReadOnly, reviewed, environment] = await Promise.all([
-      setting(host, name, "rulesets", rulesetActive),
-      // AI-446: the hand steps the App can now read (three more reads, cached with the rest).
-      found200(host, name, "actions/permissions", (data) => {
-        const d = data as { enabled?: unknown; allowed_actions?: unknown } | null;
-        return d?.enabled === true && d.allowed_actions === "all";
-      }),
-      found200(
-        host,
-        name,
-        "actions/permissions/workflow",
-        (data) =>
-          (data as { default_workflow_permissions?: unknown } | null)
-            ?.default_workflow_permissions === "read",
-      ),
-      found200(host, name, REVIEW_COMMENTS, reviewSeen),
-      setting(host, name, env, (status, data) => ({
-        exists: status === 200,
-        custom:
-          status === 200 &&
-          (data as { deployment_branch_policy?: { custom_branch_policies?: unknown } } | null)
-            ?.deployment_branch_policy?.custom_branch_policies === true,
-      })),
-    ]);
+    const [ruleset, actionsAllowed, actionsReadOnly, reviewed, environment, secrets] =
+      await Promise.all([
+        setting(host, name, "rulesets", rulesetActive),
+        // AI-446: the hand steps the App can now read (three more reads, cached with the rest).
+        found200(host, name, "actions/permissions", (data) => {
+          const d = data as { enabled?: unknown; allowed_actions?: unknown } | null;
+          return d?.enabled === true && d.allowed_actions === "all";
+        }),
+        found200(
+          host,
+          name,
+          "actions/permissions/workflow",
+          (data) =>
+            (data as { default_workflow_permissions?: unknown } | null)
+              ?.default_workflow_permissions === "read",
+        ),
+        found200(host, name, REVIEW_COMMENTS, reviewSeen),
+        setting(host, name, env, (status, data) => ({
+          exists: status === 200,
+          custom:
+            status === 200 &&
+            (data as { deployment_branch_policy?: { custom_branch_policies?: unknown } } | null)
+              ?.deployment_branch_policy?.custom_branch_policies === true,
+        })),
+        // AI-565: the agent token's two secrets, by name (up to two reads).
+        secretFacts(host, name),
+      ]);
     // Main only: custom branch rules that are exactly `main`. One more read, only when needed.
     let env2: SettingFact<{ exists: boolean; mainOnly: boolean }> =
       environment.kind === "unknown"
@@ -255,6 +295,7 @@ export async function readOnboardingRepo(
                 value: { allowed: actionsAllowed.value, readOnly: actionsReadOnly.value },
               },
       reviewed,
+      secrets,
       baselinePr,
     };
   } catch (err) {
@@ -364,18 +405,21 @@ export class OnboardingReader {
      * without one saves global's defaults on this read, once (AI-541).
      */
     private readonly routing: Pick<RoutingSettings, "saveDefaults"> | null = null,
+    /** The agent token sync's ledger (AI-565); null when the sync isn't configured. */
+    private readonly agentTokens: AgentTokenSyncLedger | null = null,
   ) {}
 
   async read(projectId: string, opts: { refresh?: boolean } = {}): Promise<Onboarding> {
     const project = await this.tracker.getProject(projectId);
     if (!project) throw notFound("project", projectId);
     const now = this.now();
-    const [repo, appInstallUrl, refine, deployed, routing] = await Promise.all([
+    const [repo, appInstallUrl, refine, deployed, routing, agentToken] = await Promise.all([
       this.repoFacts(project, now.getTime(), opts.refresh === true),
       this.appInstallUrl(),
       provingRefine(this.tracker, this.runs, projectId, now),
       this.hasDeployed(project),
       this.routingConfirmed(projectId),
+      this.agentToken(project),
     ]);
     return onboarding({
       repoCount: project.repos.length,
@@ -387,6 +431,7 @@ export class OnboardingReader {
       deployed,
       marks: project.setupMarks,
       routingConfirmed: routing,
+      agentToken,
       readAt: new Date(repo.at).toISOString(),
     });
   }
@@ -427,6 +472,25 @@ export class OnboardingReader {
       const error = errorText(err);
       log("WARNING", "onboarding routing read failed", { projectId, error });
       return { kind: "unknown", error: `couldn't read the routing settings: ${error}` };
+    }
+  }
+
+  /**
+   * The control plane's token for the project's repo (AI-565): one ledger read, never the token.
+   * A failed read shows as "not checked" for the two token steps only.
+   */
+  private async agentToken(project: Project): Promise<AgentTokenFact | null> {
+    // The baseline source keeps its own secrets (Andy's `token`): the sync never writes there.
+    const repo = project.repos[0];
+    if (!this.agentTokens || repo?.toLowerCase() === BASELINE_SOURCE.toLowerCase()) return null;
+    try {
+      return agentTokenFact(await this.agentTokens.get(), repo ?? "");
+    } catch (err) {
+      log("WARNING", "onboarding agent token read failed", {
+        projectId: project.id,
+        error: errorText(err),
+      });
+      return { token: "not_checked", problem: null };
     }
   }
 

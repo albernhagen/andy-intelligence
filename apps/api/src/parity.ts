@@ -347,6 +347,7 @@ export const PARITY: readonly ParityEntry[] = [
     action: "Config proposals: list, accept, reject, sweep",
     routes: [
       "GET /api/config-changes",
+      "POST /api/config-changes/decide",
       "POST /api/config-changes/:changeId/accept",
       "POST /api/config-changes/:changeId/reject",
       `POST ${P}/config-proposals/sweep`,
