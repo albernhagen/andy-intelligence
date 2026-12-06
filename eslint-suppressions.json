@@ -845,7 +845,7 @@
   },
   "apps/web/src/pages/TicketPage.tsx": {
     "@typescript-eslint/no-unnecessary-condition": {
-      "count": 3
+      "count": 2
     },
     "@typescript-eslint/no-unsafe-argument": {
       "count": 2
@@ -1239,7 +1239,7 @@
   },
   "packages/domain/src/next-actions.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/domain/src/night-branch.ts": {
@@ -1670,6 +1670,11 @@
     }
   },
   "packages/store/src/spend-notice-ledger.ts": {
+    "import-x/no-cycle": {
+      "count": 1
+    }
+  },
+  "packages/store/src/system-review-store.ts": {
     "import-x/no-cycle": {
       "count": 1
     }

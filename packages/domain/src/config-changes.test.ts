@@ -106,6 +106,10 @@ describe("projectSettingsChange", () => {
       decidedBy: null,
       decidedAt: null,
       pullRequest: null,
+      scope: "project",
+      scopeReason: null,
+      scopeLocked: false,
+      platformTicket: null,
     });
   });
 

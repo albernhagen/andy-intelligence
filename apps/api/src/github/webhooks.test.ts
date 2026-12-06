@@ -2,6 +2,9 @@ import {
   InMemoryCodeEventLog,
   InMemoryCodeHost,
   InMemoryCodeHostConnectionStore,
+  InMemoryMilestoneReviewStore,
+  InMemoryMilestoneStore,
+  InMemorySystemReviewStore,
   InMemoryWorkTracker,
   InMemoryRunStore,
   type Stage,
@@ -110,6 +113,73 @@ describe("GitHub webhook receiver", () => {
     if (id !== null) headers["x-github-delivery"] = id;
     return app.request(WEBHOOK_PATH, { method: "POST", headers, body });
   }
+
+  it("GivenAMergedSystemSecurityReviewPR_WhenDelivered_ThenItIsRecordedAsASecurityRun", async () => {
+    // AI-583 (ADR-0218): one read of the merged coverage report; a redelivery reads nothing.
+    const systemReviews = new InMemorySystemReviewStore();
+    const connections = new InMemoryCodeHostConnectionStore();
+    await connections.save({
+      appId: "1",
+      slug: "andy-intelligence",
+      clientId: "Iv1",
+      owner: "albernhagen",
+      privateKey: "PEM",
+      webhookSecret: SECRET,
+      connectedAt: "2026-11-03T00:00:00.000Z",
+    });
+    app = createApp({
+      projectAccess: ownerOnlyAccess(),
+      verifier,
+      allowedEmails: new Set(["andy@example.com"]),
+      version: "test",
+      webConfig: { firebaseApiKey: "k", firebaseAuthDomain: "d", projectId: "p" },
+      tracker,
+      runs: new InMemoryRunStore(),
+      milestones: new InMemoryMilestoneStore(),
+      milestoneReviews: new InMemoryMilestoneReviewStore(),
+      systemReviews,
+      github: {
+        publicUrl: "https://cp.example",
+        connections,
+        codeHostFor: () => host,
+        events,
+        now: () => clock,
+      },
+    });
+    const block = {
+      version: 1,
+      coverage: [],
+      openRisks: [{ id: "R28", severity: "low", title: "Deployer federates by branch" }],
+      openRisksTotal: 1,
+      openRisksBySeverity: { critical: 0, high: 0, medium: 0, low: 1 },
+    };
+    host.files.set(
+      "docs/security/review-coverage.md",
+      `---\nresult: pass\n---\n\n<!-- system-review-record\n${JSON.stringify(block)}\n-->\n`,
+    );
+    const merged = prPayload();
+    merged.action = "closed";
+    Object.assign(merged.pull_request, {
+      state: "closed",
+      merged: true,
+      merge_commit_sha: "e".repeat(40),
+      title: "Security: system review 2026-12-06",
+      head: {
+        ref: "security/system-review-2026-12-06-1",
+        sha: "abc123",
+        repo: { full_name: REPO },
+      },
+    });
+    expect((await deliver({ payload: merged })).status).toBe(200);
+    const project = (await tracker.listProjects())[0]!;
+    const [run] = await systemReviews.list(project.id, 10);
+    expect(run).toMatchObject({
+      type: "security",
+      verdict: "pass",
+      findings: [{ id: "R28", status: "open" }],
+      source: { kind: "security_review_pr", repo: REPO, number: 31 },
+    });
+  });
 
   it("GivenAMergeThatPinsANewCliTag_WhenDelivered_ThenTheAppTagsTheMergeCommit", async () => {
     // AI-416 (ADR-0168): the baseline source's merge gets the tag its CLI pin names.

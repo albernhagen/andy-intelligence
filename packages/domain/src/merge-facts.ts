@@ -1,4 +1,5 @@
 import type {
+  ChangedFile,
   CodeHost,
   HeadCheck,
   Listing,
@@ -111,6 +112,70 @@ export function mainChecksOf(
   if (failing.length > 0) return { state: "failed", failing: [...new Set(failing)] };
   if (!checks.complete) return null;
   return { state: running ? "running" : "passed", failing: [] };
+}
+
+/**
+ * AI-596 (ADR-0219): whether every check in `failing` (main's red checks) passed on a PR's head:
+ * each has at least one run there from the reporter its branch rule names, and every such run
+ * completed and passed. A check with no run on a listing cut short is unknown (null); with no
+ * run on a full listing, or a run still going, it hasn't passed (false). Nothing failing: true.
+ */
+export function headPassesChecks(
+  failing: readonly string[],
+  required: readonly RequiredCheck[],
+  checks: Listing<HeadCheck>,
+): boolean | null {
+  let unknown = false;
+  for (const name of failing) {
+    const wants = required.filter((r) => r.name === name);
+    const found = checks.items.filter(
+      (c) => c.name === name && wants.some((w) => w.sourceId === null || c.sourceId === w.sourceId),
+    );
+    if (found.length === 0) {
+      if (checks.complete) return false;
+      unknown = true;
+    } else if (!found.every((c) => c.status === "completed" && passes(c))) return false;
+  }
+  return unknown ? null : true;
+}
+
+/** `headPassesChecks` for main's red checks; true when main isn't red (nothing to pass). */
+export const headPassesMainRed = (
+  main: MainChecks | null,
+  required: readonly RequiredCheck[],
+  checks: Listing<HeadCheck>,
+): boolean | null =>
+  main === null
+    ? null
+    : headPassesChecks(main.state === "failed" ? main.failing : [], required, checks);
+
+/** What a judge read about a PR's head that the merge verdict also uses. */
+export interface HeadFacts {
+  files: Listing<ChangedFile>;
+  required: RequiredCheck[];
+  checks: Listing<HeadCheck>;
+}
+
+/**
+ * The verdict's main facts for a PR (AI-382, AI-596): main's checks on `tipSha` (only into the
+ * default branch: epic and night merges aren't judged on them) and whether the head passes the
+ * ones that are red.
+ */
+export async function mainFactsFor(
+  host: Pick<CodeHost, "listRequiredChecks" | "listHeadChecks">,
+  repo: string,
+  pr: Pick<PullRequest, "intoDefaultBranch" | "baseRef">,
+  tipSha: string | null,
+  head: Pick<HeadFacts, "required" | "checks">,
+  component: string,
+): Promise<{ mainChecks: MainChecks | null; headPassesMainRed: boolean | null }> {
+  const mainChecks = pr.intoDefaultBranch
+    ? await readMainChecks(host, repo, pr.baseRef, tipSha, component)
+    : NOT_MAIN;
+  return {
+    mainChecks,
+    headPassesMainRed: headPassesMainRed(mainChecks, head.required, head.checks),
+  };
 }
 
 /**

@@ -1,7 +1,7 @@
 import type { HeadCheck, RequiredCheck } from "@andy/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { REVIEW_CHECKS } from "./gate";
-import { mainChecksOf, readMainChecks } from "./merge-facts";
+import { headPassesChecks, headPassesMainRed, mainChecksOf, readMainChecks } from "./merge-facts";
 
 const required: RequiredCheck[] = [
   { name: "ci", sourceId: "15368" },
@@ -88,5 +88,46 @@ describe("readMainChecks", () => {
       failing: ["ci"],
     });
     expect(host.listHeadChecks).toHaveBeenCalledWith("o/r", "abc", ["ci"]);
+  });
+});
+
+describe("headPassesChecks (AI-596)", () => {
+  it("GivenEveryRedCheckPassedOnTheHead_WhenAsked_ThenTrue", () => {
+    expect(headPassesChecks(["ci", "lint"], required, listing(check("ci"), check("lint")))).toBe(
+      true,
+    );
+  });
+
+  it.each<[string, HeadCheck[]]>([
+    ["failed", [check("ci", { conclusion: "failure" })]],
+    ["still running", [check("ci", { status: "in_progress", conclusion: null })]],
+    ["passed once, failed once", [check("ci"), check("ci", { conclusion: "failure" })]],
+    ["from another reporter", [check("ci", { sourceId: "999" })]],
+    ["missing", []],
+  ])("GivenTheRedCheck%sOnTheHead_WhenAsked_ThenFalse", (_, items) => {
+    expect(headPassesChecks(["ci"], required, listing(...items))).toBe(false);
+  });
+
+  it("GivenARedCheckNotRequiredOnThePrsBranch_WhenAsked_ThenFalse", () => {
+    expect(headPassesChecks(["e2e"], required, listing(check("e2e")))).toBe(false);
+  });
+
+  it("GivenACutShortListingWithoutTheCheck_WhenAsked_ThenUnknown", () => {
+    expect(
+      headPassesChecks(["ci"], required, { items: [check("lint")], complete: false }),
+    ).toBeNull();
+  });
+
+  it("GivenACutShortListingWithAFailure_WhenAsked_ThenFalse", () => {
+    const items = [check("lint", { conclusion: "failure" })];
+    expect(headPassesChecks(["ci", "lint"], required, { items, complete: false })).toBe(false);
+  });
+
+  it("GivenMainNotRedOrUnread_WhenAsked_ThenTrueOrUnknown", () => {
+    expect(headPassesMainRed({ state: "passed", failing: [] }, required, listing())).toBe(true);
+    expect(headPassesMainRed(null, required, listing(check("ci")))).toBeNull();
+    expect(
+      headPassesMainRed({ state: "failed", failing: ["ci"] }, required, listing(check("ci"))),
+    ).toBe(true);
   });
 });

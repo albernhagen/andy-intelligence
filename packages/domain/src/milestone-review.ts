@@ -89,6 +89,12 @@ export class MilestoneReviewService {
     private readonly tickets: Pick<TicketService, "create" | "cancel">,
     private readonly runs: Pick<RunStore, "get">,
     private readonly now: () => Date,
+    /**
+     * AI-583 (ADR-0218): the system review record mirrors each landed result and each decision.
+     * Must not throw (`SystemReviewService.recordMilestoneReview` doesn't).
+     */
+    private readonly onRecorded: (projectId: string, milestoneId: string) => Promise<void> = () =>
+      Promise.resolve(),
   ) {}
 
   /** The milestone's review (null: none yet), starts left, and why a start is refused now. */
@@ -267,6 +273,7 @@ export class MilestoneReviewService {
         milestoneId: run.milestoneId,
         findings: count(checked.data),
       });
+      await this.onRecorded(run.projectId, current.milestoneId);
     }
     return {
       summary: `Reviewed the milestone: ${count(checked.data)} finding(s) for Andy to turn into tickets or dismiss (Needs you).\n\n${checked.data.summary}`,
@@ -346,7 +353,10 @@ export class MilestoneReviewService {
         retried: found.decision !== null,
       };
     });
-    if (decision.decision === "dismiss") return { review: claimed, ticket: null };
+    if (decision.decision === "dismiss") {
+      await this.onRecorded(projectId, milestoneId);
+      return { review: claimed, ticket: null };
+    }
     let ticket: Ticket;
     try {
       const epics = milestoneEpics(
@@ -433,6 +443,7 @@ export class MilestoneReviewService {
       );
       for (const other of others) await this.cancelDuplicate(projectId, other, actor, finding);
     }
+    await this.onRecorded(projectId, milestoneId);
     return { review: stored, ticket };
   }
 

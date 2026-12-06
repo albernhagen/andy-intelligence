@@ -120,6 +120,8 @@ jobs:
         with:
           service: ${{ env.SERVICE }}
           region: ${{ env.REGION }}
+          # Terraform's runtime settings, shipped with the image (ADR-0215).
+          settings-secret: ${{ env.SERVICE }}-runtime-settings
           image: ${{ inputs.environment == 'prod' && vars.GCP_IMAGE_REPO || vars.GCP_DEV_IMAGE_REPO }}/${{ env.IMAGE_NAME }}@${{ steps.check.outputs.image-digest }}
           # The API refuses every host but PUBLIC_URL's, except /health (ADR-0044); the same as deploy.yml: elsewhere
           # /api/me is 404; on the public host it reaches real auth, 401.

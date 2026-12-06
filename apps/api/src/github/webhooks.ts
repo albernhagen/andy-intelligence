@@ -23,6 +23,7 @@ import {
   ReleaseNoteRecorder,
   projectForRepo,
   requiredChecksRunning,
+  type SystemReviewService,
   tagReleaseOnMerge,
   type TicketService,
 } from "@andy/domain";
@@ -127,6 +128,11 @@ export interface WebhookDeps {
    * in-memory queue.
    */
   mergeQueue?: MergeQueue | null;
+  /**
+   * The system review record (AI-583, ADR-0218): a merged weekly security review PR is recorded
+   * as a security run (one file read). Idempotent; never throws. Off when unset.
+   */
+  systemReviews?: Pick<SystemReviewService, "recordSecurityReviewMerge"> | null;
   now?: () => Date;
 }
 
@@ -462,6 +468,14 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
           }
           await recordNote(record, project);
         }
+        // AI-583: on a redelivery too, so a failed read is retried (a recorded merge reads nothing).
+        if (deps.systemReviews && movesDefaultBranch(record)) {
+          await bounded(
+            "system review record",
+            deps.systemReviews.recordSecurityReviewMerge(record, deps.codeHost),
+            project.id,
+          );
+        }
         // Idempotent, so a redelivery retries a refused or failed tag (AI-416).
         const release = await tagRelease(record);
         const synced = await syncOnMove(record, project);
@@ -564,6 +578,7 @@ export const publicRoutes: RouteModule = (app, s) => {
     },
     reviewFindings: s.deps.reviewFindings,
     mergeQueue: s.mergeQueue,
+    systemReviews: s.systemReviews,
     now: s.now,
   });
 };
