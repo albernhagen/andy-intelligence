@@ -127,11 +127,15 @@ export function EpicSummary({
   epic: e,
   parentKey,
   projectId,
+  drafting = false,
 }: {
   epic: Epic | ChildEpic;
   parentKey?: string;
   projectId: string;
+  /** Its breakdown is being drafted now (AI-538): only callers that read the epic's runs know. */
+  drafting?: boolean;
 }) {
+  const waiting = useWaitingBreakdowns(projectId).shown.some((w) => w.epicKey === e.key);
   return (
     <>
       <Link
@@ -147,19 +151,39 @@ export function EpicSummary({
         <span className="font-mono text-xs text-muted-foreground tabular-nums">{e.key}</span>{" "}
         {e.title}
       </Link>
-      <span className="text-xs text-muted-foreground">{EPIC_STATE[e.state]}</span>
-      {e.outcome && (
-        <span className="min-w-0 flex-1 text-xs text-muted-foreground max-sm:basis-full">
-          {e.outcome}
-        </span>
-      )}
+      <span className="text-xs text-muted-foreground" data-epic-state>
+        {epicStateLabel(e.state, { drafting, waiting })}
+      </span>
       <Progress done={e.progress.done} total={e.progress.total} />
       <CostChip cost={e.cost} />
       <RemainingChip estimate={e.estimate} />
       {e.state !== "done" && <CountChips counts={e.counts} />}
       <DraftWaitingLink projectId={projectId} epicKey={e.key} />
+      {/* AI-538: its own line, at most two, so a narrow row never squeezes it to a word a line. */}
+      {e.outcome && (
+        <span
+          title={e.outcome}
+          className="line-clamp-2 min-w-0 basis-full text-xs text-muted-foreground"
+        >
+          {e.outcome}
+        </span>
+      )}
     </>
   );
+}
+
+/**
+ * The epic row's state (AI-538): while its breakdown is drafting or waits for approval, that is
+ * what is happening, so it says so in place of the stage the epic's tickets give it.
+ */
+export function epicStateLabel(
+  state: Epic["state"],
+  breakdown: { drafting: boolean; waiting: boolean },
+): string {
+  if (state === "done") return EPIC_STATE.done;
+  if (breakdown.drafting) return "Drafting tickets";
+  if (breakdown.waiting) return "Breakdown waits for your approval";
+  return EPIC_STATE[state];
 }
 
 /**

@@ -4,7 +4,7 @@ import type { NewDeployment } from "@andy/contracts";
 import { renderApp } from "@/test/harness";
 import { ReleaseActions } from "./ReleaseActions";
 
-/** AI-199: M6.12: promote and rollback buttons with a confirm step, against the real API. */
+/** AI-199: M6.12: the promote button with a confirm step, against the real API (AI-550: rollback is per release). */
 
 const REPO = "albernhagen/andy-intelligence";
 const digest = (c: string) => `sha256:${c.repeat(64)}`;
@@ -70,45 +70,10 @@ describe("ReleaseActions", () => {
     expect(within(list).getByText(/Promote prod → sha256:bbbbbbbbbbbb: waiting/)).toBeTruthy();
   });
 
-  it("GivenTheRollbackDialog_WhenCancelled_ThenNothingStarts", async () => {
-    const h = await open();
-    await h.user.click(await enabled("Roll back prod"));
-    const dialog = await screen.findByRole("dialog", { name: "Roll back prod?" });
-    expect(
-      within(dialog).getByText(
-        /prod will serve revision control-plane-00001 \(commit aaaaaaa\) again/,
-      ),
-    ).toBeTruthy();
-    await h.user.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(h.codeHost.workflowRuns.size).toBe(0);
-  });
-
-  it("GivenARollbackJustAsked_WhenAnotherIsConfirmedWithinAMinute_ThenItSaysWhyNotStarted", async () => {
-    const h = await open();
-    await h.user.click(await enabled("Roll back prod"));
-    await h.user.click(await screen.findByRole("button", { name: "Roll back" }));
-    await screen.findByText(/^Requested:/);
-    await h.user.click(await enabled("Roll back prod"));
-    await h.user.click(await screen.findByRole("button", { name: "Roll back" }));
-    expect(await screen.findByText(/^Not started: one release request per project/)).toBeTruthy();
-    expect(h.codeHost.workflowRuns.size).toBe(1);
-  });
-
-  it("GivenAProdOnlyProject_WhenRendered_ThenOnlyRollbackIsOffered", async () => {
+  it("GivenAProdOnlyProject_WhenRendered_ThenNoButtonIsShown", async () => {
     await open("prod-only");
-    await enabled("Roll back prod");
-    expect(screen.queryByRole("button", { name: "Promote to prod" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Roll back dev" })).toBeNull();
-  });
-
-  it("GivenNoEarlierDevRevision_WhenRendered_ThenRollBackDevIsDisabledWithTheReason", async () => {
-    await open();
-    const dev = await button("Roll back dev");
-    await waitFor(() =>
-      expect(dev.getAttribute("title")).toBe("nothing has succeeded in dev with a known revision"),
-    );
-    expect((dev as HTMLButtonElement).disabled).toBe(true);
+    await screen.findByRole("region", { name: "Release actions" });
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("GivenDeployKindNone_WhenRendered_ThenNoButtonsAndItSaysWhy", async () => {

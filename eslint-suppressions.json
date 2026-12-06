@@ -812,7 +812,7 @@
   },
   "apps/web/src/pages/ReleasesPage.tsx": {
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 4
+      "count": 3
     }
   },
   "apps/web/src/pages/RoadmapPage.tsx": {
@@ -875,7 +875,7 @@
       "count": 2
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 11
+      "count": 10
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 2
