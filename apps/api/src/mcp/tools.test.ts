@@ -421,6 +421,23 @@ describe("status", () => {
     expect(await ctx.call("status")).toMatchObject({ isError: true, text: "internal error" });
     expect(log).toHaveBeenCalledWith(expect.stringContaining('"component":"mcp-tools"'));
   });
+
+  it("GivenGitHubsApiLimitIsUsedUp_WhenCalled_ThenTheCallerSeesRateLimitedNotInternalError", async () => {
+    const tracker = new InMemoryWorkTracker();
+    const refusal = Object.assign(new Error("API rate limit exceeded for installation ID 1"), {
+      status: 403,
+      response: { headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1796525400" } },
+    });
+    vi.spyOn(tracker, "listProjects").mockRejectedValue(refusal);
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const ctx = await setup(tracker);
+
+    const result = await ctx.call("status");
+    expect(result.isError).toBe(true);
+    expect(result.text).toMatch(
+      /GitHub's API limit for the App is used up.*resets at \d\d:\d\d UTC/,
+    );
+  });
 });
 
 describe("refine tool", () => {

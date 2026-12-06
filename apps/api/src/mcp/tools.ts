@@ -44,6 +44,7 @@ import type {
   TicketCosts,
 } from "@andy/domain";
 import type { SetupChecklistReader } from "../setup";
+import { gitHubRateLimit } from "../github/rate-limit";
 import type { BaselineDriftService } from "../github/baseline-drift";
 import type { BriefChatService } from "../brief-chat-service";
 import type { BriefQuestions } from "../brief-questions";
@@ -286,7 +287,9 @@ export async function run<T extends object>(fn: () => Promise<T>): Promise<CallT
       content: [{ type: "text", text: JSON.stringify(value, null, 2) }],
       structuredContent: value as Record<string, unknown>,
     };
-  } catch (err) {
+  } catch (caught) {
+    // GitHub's API limit (AI-571) reads as what it is, with its reset time.
+    const err = gitHubRateLimit(caught) ?? caught;
     if (err instanceof DomainError || err instanceof WorkTrackerError) {
       const details = err instanceof DomainError && err.details.length > 0;
       const text = details ? `${err.message}: ${err.details.join(", ")}` : err.message;

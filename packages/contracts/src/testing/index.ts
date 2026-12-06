@@ -1079,6 +1079,15 @@ export function codeHostContract(
       expect(await host.proposeFiles(unknownRepo, baseline)).toBeNull();
     });
 
+    it("GivenARepo_WhenItsAppAccessIsRead_ThenAccessOrNullComesBack", async () => {
+      // AI-563: whether the installation accepted workflows, and where to accept it.
+      const { host, knownRepo, unknownRepo } = await make();
+      const access = await host.appAccess(knownRepo);
+      expect(typeof access?.workflows).toBe("boolean");
+      expect(access?.acceptUrl).toMatch(/^https:\/\//);
+      expect(await host.appAccess(unknownRepo)).toBeNull();
+    });
+
     it("GivenAnInstalledRepo_WhenASettingIsRead_ThenAStatusComesBack", async () => {
       const { host, knownRepo } = await make();
       const read = await host.readRepoSetting(knownRepo, "labels/no-such-label-contract-test");

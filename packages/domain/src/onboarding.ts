@@ -1,6 +1,6 @@
 import {
   AGENT_TOKEN_ENVIRONMENT,
-  DeployKind,
+  type DeployKind,
   type MarkableStepKey,
   type Onboarding,
   type OnboardingCheck,
@@ -73,74 +73,48 @@ export type OnboardingRepoFacts =
       secrets: SettingFact<{ repo: boolean; environment: boolean }>;
       /**
        * The App's open baseline PR (AI-524), read only while baseline files are missing (null:
-       * not read): a registration PR's sha fills in the finish command; an update PR needs none.
+       * not read): the step links it, so there is nothing to run, only a PR to merge (AI-563).
        */
       baselinePr: SettingFact<BaselinePrFact | null> | null;
+      /**
+       * What the App's installation accepted (AI-563), read with `baselinePr`: without
+       * `workflows` its PRs leave workflows and agent settings out, and the step links where
+       * the permission is accepted.
+       */
+      appAccess: SettingFact<{ workflows: boolean; acceptUrl: string }> | null;
     };
 
 /**
- * The App's registration baseline PR (branch `baseline/<sha7>`), from its branch's
- * `.andy/baseline.json`. Every field is checked by `baselinePrFact` before it reaches a command
- * Andy copies into a terminal.
+ * The App's open baseline PR: the registration PR (branch `baseline/<sha7>`, AI-113) or an update
+ * PR (branch `baseline/update-<sha7>`, ADR-0202). Both hold every missing baseline file, workflows
+ * included (AI-563), so either is reviewed and merged with nothing to run.
  */
-export interface RegistrationPrFact {
-  kind: "registration";
+export interface BaselinePrFact {
+  kind: "registration" | "update";
   number: number;
   url: string;
-  branch: string;
-  sha: string;
-  deployKind: DeployKind;
+  /**
+   * A registration PR opened before AI-563 has no workflows on its branch (`agent-run.yml`
+   * missing): merging it leaves them out, so the step adds the update PR after it. Unset: unknown
+   * or not a registration PR.
+   */
+  lacksWorkflows?: boolean;
 }
-
-/**
- * The App's update PR (ADR-0202, branch `baseline/update-<sha7>`): it writes every missing file,
- * workflows included, so there is nothing to run, only a PR to merge.
- */
-export interface UpdatePrFact {
-  kind: "update";
-  number: number;
-  url: string;
-}
-
-export type BaselinePrFact = RegistrationPrFact | UpdatePrFact;
 
 /** The registration PR's branch: `baseline/` and the 7-hex sha (not `baseline/update-…`). */
-export const REGISTRATION_BRANCH = /^baseline\/([0-9a-f]{7})$/;
+const REGISTRATION_BRANCH = /^baseline\/[0-9a-f]{7}$/;
 /** The App's update PR's branch (ADR-0202). */
 const UPDATE_BRANCH = /^baseline\/update-[0-9a-f]{7}$/;
 
-/** An open PR on the App's update branch (ADR-0202), or null for any other branch. */
-export function updatePrFact(pr: {
-  number: number;
-  url: string;
-  branch: string;
-}): UpdatePrFact | null {
-  return UPDATE_BRANCH.test(pr.branch) ? { kind: "update", number: pr.number, url: pr.url } : null;
-}
-
-/**
- * Checks a registration PR and its `.andy/baseline.json` text: the branch is `baseline/<sha7>`,
- * the record's version a full sha starting with it, and its deploy kind known. Null otherwise,
- * so nothing unchecked from the repo is ever put into a command.
- */
+/** The App's open baseline PR among open `baseline/` PRs, a registration PR first; null if none. */
 export function baselinePrFact(
-  pr: { number: number; url: string; branch: string },
-  record: string | null,
-): RegistrationPrFact | null {
-  const short = REGISTRATION_BRANCH.exec(pr.branch)?.[1];
-  if (!short || record === null) return null;
-  let parsed: { version?: unknown; deployKind?: unknown } | null;
-  try {
-    parsed = JSON.parse(record) as typeof parsed;
-  } catch {
-    return null;
-  }
-  if (typeof parsed !== "object" || parsed === null) return null;
-  const sha = parsed.version;
-  if (typeof sha !== "string" || !/^[0-9a-f]{40}$/.test(sha) || !sha.startsWith(short)) return null;
-  const kind = DeployKind.safeParse(parsed.deployKind ?? "none");
-  if (!kind.success) return null;
-  return { kind: "registration", ...pr, sha, deployKind: kind.data };
+  open: readonly { number: number; url: string; branch: string }[],
+): BaselinePrFact | null {
+  const registration = open.find((p) => REGISTRATION_BRANCH.test(p.branch));
+  if (registration)
+    return { kind: "registration", number: registration.number, url: registration.url };
+  const update = open.find((p) => UPDATE_BRANCH.test(p.branch));
+  return update ? { kind: "update", number: update.number, url: update.url } : null;
 }
 
 export interface OnboardingFacts {
@@ -172,7 +146,7 @@ export interface OnboardingFacts {
 
 export const ONBOARDING_LABELS: Record<OnboardingStepKey, string> = {
   repo_app: "Repo and GitHub App",
-  baseline_pr: "Finish the baseline PR",
+  baseline_pr: "Merge the baseline PR",
   repo_settings: "Apply the repo settings",
   deploy_env: "Deploy environments",
   reusable_workflows: "Allow reusable workflows",
@@ -291,6 +265,8 @@ export function missingBaselineFiles(
   });
 }
 
+const prName = (pr: BaselinePrFact) => (pr.kind === "update" ? "update PR" : "baseline PR");
+
 type StepSpec = Omit<OnboardingStep, "status" | "marked" | "label">;
 
 function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
@@ -317,24 +293,33 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
   ];
 
   const missing = r ? missingBaselineFiles(r.files) : [];
-  const found = r?.baselinePr?.kind === "read" ? r.baselinePr.value : null;
-  const pr = found?.kind === "registration" ? found : null;
-  const updatePr = found?.kind === "update" ? found : null;
-  // Why the finish command keeps its placeholders, when baseline files are missing (AI-524).
-  const prWhy = !r?.baselinePr
-    ? null
-    : r.baselinePr.kind === "unknown"
-      ? `couldn't read the App's baseline PR (${r.baselinePr.error}): copy the line from its description`
-      : found
-        ? null
-        : "no open baseline PR from the App. Already onboarded? Open the App's update PR in project settings → Baseline (it adds workflows too). New repo? Run onboard";
+  const pr = r?.baselinePr?.kind === "read" ? r.baselinePr.value : null;
+  // AI-563: without `workflows` the App's PRs leave workflows out; the step says where to accept it.
+  const access = r?.appAccess?.kind === "read" ? r.appAccess.value : null;
+  const refused = missing.length > 0 && access !== null && !access.workflows;
+  const prWhy =
+    r?.baselinePr?.kind === "unknown"
+      ? `Couldn't read the App's baseline PR (${r.baselinePr.error}).`
+      : "No open baseline PR from the App: open its update PR in project settings → Baseline.";
+  const updateNext =
+    "then open the App's update PR in project settings → Baseline: it adds the workflows";
+  const mergeDetail = pr
+    ? pr.lacksWorkflows
+      ? `merge the App's ${prName(pr)}, ${updateNext}`
+      : `merge the App's ${prName(pr)}`
+    : "open the App's update PR in project settings → Baseline, then merge it";
   const baselineChecks: OnboardingCheck[] = r
     ? [
-        check(
-          "agent-run.yml on main",
-          !missing.includes(AGENT_RUN_WORKFLOW),
-          "run the PR's finish command, then merge",
-        ),
+        ...(refused
+          ? [
+              check(
+                "The App may write workflows",
+                false,
+                "accept the App's workflows permission on its installation page",
+              ),
+            ]
+          : []),
+        check("agent-run.yml on main", !missing.includes(AGENT_RUN_WORKFLOW), mergeDetail),
         check(
           "Every baseline file on main",
           missing.length === 0,
@@ -437,32 +422,26 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
       how: "live",
       checks: repoChecks,
     },
-    baseline_pr: updatePr
+    baseline_pr: refused
       ? {
           key: "baseline_pr",
-          instruction: `The baseline moved on since this repo was onboarded. The App's update PR #${updatePr.number} adds the missing files, workflows included: review and merge it. Nothing to run; this step reads done once every file is on main.`,
+          instruction:
+            "The App's installation hasn't accepted the workflows permission, so its baseline PRs leave workflows and agent settings out. Accept it on the installation page, then open the App's update PR in project settings → Baseline, review and merge it.",
           commands: [],
-          link: link(`Open update PR #${updatePr.number}`, updatePr.url),
+          link: link("Accept the App's permissions", access.acceptUrl),
           how: "live",
           checks: baselineChecks,
         }
       : {
           key: "baseline_pr",
           instruction: pr
-            ? `Run the finish command for baseline PR #${pr.number} (sha filled in), review, merge.`
-            : `Ran onboard? It opened and merged the baseline PR: nothing to do. Else, on the App's baseline PR: run its finish command (the description has the line with the sha), review, merge.${prWhy ? ` The command shows placeholders: ${prWhy}.` : ""}`,
-          commands: [
-            {
-              label: "Add what the App left out",
-              text: pr
-                ? baseline(
-                    `finish ${repo} --ref ${pr.sha} --branch ${pr.branch}${pr.deployKind === "none" ? "" : ` --deploy-kind ${pr.deployKind}`}`,
-                  )
-                : baseline(`finish ${repo} --ref <sha> --branch baseline/<sha7>`),
-            },
-          ],
+            ? pr.lacksWorkflows
+              ? `Review and merge the App's ${prName(pr)} #${pr.number}, ${updateNext}. This PR was opened before the App's first PR held workflows, so it leaves them out. Nothing to run; this step reads done once every file is on main.`
+              : `Review and merge the App's ${prName(pr)} #${pr.number}: it holds every missing baseline file, workflows and agent settings included, and never merges on its own. Nothing to run; this step reads done once every file is on main.`
+            : `Review and merge the App's baseline PR: it opens when the repo is added and holds every missing baseline file, workflows included. Nothing to run.${missing.length > 0 && r?.baselinePr ? ` ${prWhy}` : ""}`,
+          commands: [],
           link: pr
-            ? link(`Open baseline PR #${pr.number}`, pr.url)
+            ? link(`Open ${prName(pr)} #${pr.number}`, pr.url)
             : link("Open the repo's pull requests", gh("/pulls")),
           how: "live",
           checks: baselineChecks,

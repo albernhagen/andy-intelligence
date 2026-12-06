@@ -17,6 +17,7 @@ import {
   type EpicMode,
   type MergeQueue,
   PullRequestGate,
+  PullRequestSweep,
   PullRequestTickets,
   ReleaseNoteRecorder,
   projectForRepo,
@@ -141,6 +142,8 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
   const repos = new RepoIndex(deps.tracker, () => now().getTime());
   // AI-181: the Verifying switch is `VERIFYING_SWITCH` (off); files only read once it's on.
   const prTickets = new PullRequestTickets(deps.tickets, deps.tracker, { files: deps.codeHost });
+  // AI-537: tickets whose merge or close delivery was missed catch up, hourly per project.
+  const sweep = new PullRequestSweep(deps.tracker, deps.codeHost, prTickets, now);
   const epicMerges = new EpicMerges(deps.nightLaunches ?? null, deps.runs, deps.epicMode ?? null);
   const gate = new PullRequestGate(
     deps.codeHost,
@@ -391,6 +394,10 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         await rollOut(release, record.deliveryId);
         // First delivery only: a redelivery re-runs nothing here; the next merge catches up.
         if (result === "recorded") await updateBaselines(record);
+        // AI-537: any delivery from the project may start its hourly PR sweep, waited on ≤ 3 s.
+        if (result === "recorded") {
+          await bounded("pull request sweep", sweep.maybeSweep(project), project.id);
+        }
         if (!synced) {
           return c.json({ error: "sync queueing failed; redeliver to retry" }, 500);
         }
@@ -472,7 +479,7 @@ async function bounded(what: string, work: Promise<unknown>, projectId: string):
   const check = work.then(
     () => "done" as const,
     (err: unknown) => {
-      log("WARNING", `${what} after a default-branch move failed`, {
+      log("WARNING", `${what} failed`, {
         projectId,
         error: String(err).slice(0, 300),
       });
