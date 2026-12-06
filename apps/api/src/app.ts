@@ -21,6 +21,7 @@ import {
   type MilestoneStore,
   type EpicBreakdownStore,
   type MilestoneReviewStore,
+  type SystemReviewStore,
   type DigestSummaryStore,
   type RoutingConfigStore,
   type NightLaunchStore,
@@ -115,6 +116,11 @@ export interface AppDeps {
    * tools, and a finished milestone starts none.
    */
   milestoneReviews?: MilestoneReviewStore;
+  /**
+   * System review record (AI-583, ADR-0218): every review run per project. Absent: merged
+   * security reviews and milestone reviews aren't recorded there.
+   */
+  systemReviews?: SystemReviewStore;
   /**
    * Digest summaries (AI-323, ADR-0137): one per project per day. Needs `releaseNotes` too;
    * absent, the digest has no summary and the retry route answers 503.
