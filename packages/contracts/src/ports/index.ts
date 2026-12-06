@@ -43,6 +43,7 @@ import {
   type CodeHostConnection,
   type ChangedFile,
   type FileProposal,
+  type AppAccess,
   type BaselineProposal,
   type RepoSettingRead,
   type RepoSettingMethod,
@@ -74,6 +75,7 @@ import {
   projectRefineChatPatch,
   projectOnboardingPatch,
 } from "../entities";
+import { projectAutoPlanPatch } from "../entities/auto-plan";
 
 /**
  * Ports (ARCHITECTURE §6). Adapters implement these; the domain only sees these types.
@@ -261,6 +263,7 @@ export const ProjectPatch = z.strictObject({
   autoRefine: z.boolean().optional(),
   autoBump: z.boolean().optional(),
   autoCatchUp: z.boolean().optional(),
+  ...projectAutoPlanPatch,
   autoBuild: z.boolean().optional(),
   buildEnabled: z.boolean().optional(),
   buildEnabledBy: z.string().max(320).nullable().optional(),
@@ -295,6 +298,7 @@ export const ProjectSettings = ProjectPatch.pick({
   autoRefine: true,
   autoBump: true,
   autoCatchUp: true,
+  autoPlan: true,
   autoBuild: true,
   buildEnabled: true,
   planApproval: true,
@@ -874,6 +878,11 @@ export interface CodeHost {
    * already exists or the host refuses; a branch this call created is deleted again.
    */
   proposeFiles(fullName: string, proposal: BaselineProposal): Promise<ProposedPullRequest | null>;
+  /**
+   * What the App's installation on the repo has accepted (AI-563): whether it may write workflow
+   * files, and where the owner accepts new permissions. Null when the App isn't installed.
+   */
+  appAccess(fullName: string): Promise<AppAccess | null>;
   /**
    * One read of a repo setting for the baseline report (AI-113): `subpath` is the code host's API
    * path under the repo (e.g. `rulesets`, `labels/x`; "" is the repo itself), read with the

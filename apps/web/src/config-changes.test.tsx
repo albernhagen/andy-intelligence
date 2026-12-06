@@ -156,4 +156,36 @@ describe("config proposals in the inbox", () => {
     expect(h.codeHost.proposals).toHaveLength(1);
     expect(within(section).getByRole("status").textContent).toMatch(/2 rules to AGENTS.md/);
   });
+  it("GivenAPendingProposal_WhenTheAllProjectsInboxOpens_ThenTheCardNamesItsProject", async () => {
+    // AI-561: across projects, a card must say whose proposal it is.
+    const { h, section } = await open();
+    await h.user.click(within(section).getByRole("button", { name: "Find repeated problems" }));
+    const own = await within(section).findByRole("article", {
+      name: "Config change for AGENTS.md",
+    });
+    // A project's own inbox names no project.
+    expect(within(own).queryByRole("link", { name: "AI" })).toBeNull();
+
+    await h.router.navigate({ href: "/all/inbox" });
+    const all = await screen.findByRole("region", { name: "Config proposals" }, PAGE_LOAD);
+    const card = await within(all).findByRole("article", { name: "Config change for AGENTS.md" });
+    const link = await within(card).findByRole("link", { name: "AI" });
+    expect(link.getAttribute("href")).toBe("/p/ai/inbox");
+  });
+
+  it("GivenTwoProposalsForOneFile_WhenTheAllProjectsInboxOpens_ThenTheGroupNamesItsProjectOnce", async () => {
+    const h = renderApp("/p/ai/inbox", { githubConnected: true });
+    await h.tracker.createProject({ name: "Andy Intelligence", key: "AI", repos: [REPO] });
+    const of = (n: number, kind: string) => ReviewFinding.parse({ ...finding(n), kind });
+    h.reviewFindings.add(...[1, 2, 3].flatMap((n) => [of(n, "a-kind"), of(n, "b-kind")]));
+    await h.queryClient.invalidateQueries();
+    const section = await screen.findByRole("region", { name: "Config proposals" });
+    await h.user.click(within(section).getByRole("button", { name: "Find repeated problems" }));
+    await within(section).findByRole("region", { name: "Config changes for AGENTS.md" });
+
+    await h.router.navigate({ href: "/all/inbox" });
+    const all = await screen.findByRole("region", { name: "Config proposals" }, PAGE_LOAD);
+    const group = await within(all).findByRole("region", { name: "Config changes for AGENTS.md" });
+    expect(await within(group).findAllByRole("link", { name: "AI" })).toHaveLength(1);
+  });
 });

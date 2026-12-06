@@ -3,6 +3,7 @@ import {
   epicsToBreakDown,
   firstStoriesStep,
   hasNoStories,
+  waitingEpicsToBreakDown,
   type RoadmapLike,
 } from "./first-stories";
 
@@ -78,5 +79,28 @@ describe("hasNoStories", () => {
     expect(hasNoStories(r([0, 0]))).toBe(true);
     expect(hasNoStories(r([]))).toBe(true);
     expect(hasNoStories(r([0, 2]))).toBe(false);
+  });
+});
+
+describe("waitingEpicsToBreakDown (AI-539)", () => {
+  it("GivenANewAndAnEstablishedProject_WhenRead_ThenOnlyTheNewOnesEpicsLessDraftedOnes", () => {
+    const fresh = roadmap(
+      [milestone("m1", "approved", ["MEDI-1", "MEDI-2"])],
+      [epic("MEDI-1"), epic("MEDI-2")],
+    );
+    const established: RoadmapLike = {
+      projectId: "ai",
+      milestones: [milestone("m2", "approved", ["AI-1", "AI-2"])],
+      epics: [epic("AI-1", 3), epic("AI-2")],
+    };
+    const keys = (drafted?: string[]) =>
+      waitingEpicsToBreakDown([fresh, established], drafted).map((e) => e.key);
+    expect(keys()).toEqual(["MEDI-1", "MEDI-2"]);
+    expect(keys(["MEDI-2"])).toEqual(["MEDI-1"]);
+  });
+
+  it("GivenAnAutoPlannedProject_WhenRead_ThenItsEpicsAreNoManualTask", () => {
+    const fresh = roadmap([milestone("m1", "approved", ["MEDI-1"])], [epic("MEDI-1")]);
+    expect(waitingEpicsToBreakDown([fresh], [], new Set(["medi"]))).toEqual([]);
   });
 });

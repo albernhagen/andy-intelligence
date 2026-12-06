@@ -156,7 +156,7 @@ describe("routing settings (AI-239)", () => {
       actor: "andy",
       reason: "cheaper",
     });
-    expect(Object.keys(log[0]!.diff)).toEqual(["providers", "tiers", "steps"]);
+    expect(Object.keys(log[0]!.diff)).toEqual(["providers", "tiers", "steps", "modes"]);
   });
 
   it("GivenAStaleRead_WhenSaved_ThenConflict", async () => {
@@ -263,6 +263,26 @@ describe("routing settings (AI-239)", () => {
     const step = await call("set_step_tier", { step: "review", tier: "cheap" });
     expect(step.isError).toBe(false);
     expect(step.data.steps.review).toBe("cheap");
+  });
+
+  it("GivenAStepSetToAgentOverMcp_WhenTheWebSavesWithoutModes_ThenTheModeStays", async () => {
+    const { call, request } = await setup();
+    const set = await call("set_step_mode", { project: "ai", step: "brief", mode: "agent" });
+    expect(set.isError).toBe(false);
+    expect(set.data.modes).toEqual({
+      brief: "agent",
+      plan: "inline",
+      ideate: "inline",
+      refine: "inline",
+    });
+    const read = await call("get_routing", { project: "AI" });
+    expect(read.data.project.effective.modes.brief).toBe("agent");
+    const { updatedAt } = set.data as { updatedAt: string };
+    const res = await request("PUT", "/api/projects/ai/routing", save({ ifUpdatedAt: updatedAt }));
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { modes: Record<string, string> }).modes.brief).toBe("agent");
+    const bad = await call("set_step_mode", { project: "ai", step: "build", mode: "inline" });
+    expect(bad.isError).toBe(true);
   });
 
   it("GivenAProjectsFirstRoutingSave_WhenRevertedFromItsSettingsLog_ThenA409SayingWhy", async () => {

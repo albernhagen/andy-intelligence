@@ -30,6 +30,9 @@ import {
   BriefService,
   IdeateService,
   ProjectPlanService,
+  AutoPlan,
+  AutoPlanRefused,
+  DomainError,
   EpicBreakdownService,
   MilestoneReviewService,
   ProjectTaskResults,
@@ -785,6 +788,29 @@ export function createServices(raw: AppDeps): Services {
     deps.epicBreakdowns && milestoneService
       ? new EpicBreakdownService(deps.tracker, deps.epicBreakdowns, service, milestoneService, now)
       : null;
+  // AI-546: auto-plan drafts the current milestones' epics and breakdowns on its own, as
+  // `system`, capped per project per day; the web and MCP `run_auto_plan` start a sweep.
+  const autoPlan =
+    breakdowns && milestoneService && milestoneInterview
+      ? new AutoPlan({
+          tracker: deps.tracker,
+          milestones: milestoneService,
+          hasBreakdown: async (projectId, epicId) =>
+            (await breakdowns.get(projectId, epicId)).breakdown !== null,
+          startBreakdown: async (projectId, epicId) => {
+            try {
+              await runs.requestEpicTask(projectId, epicId, "system", { auto: true });
+            } catch (err) {
+              // Refused by a rule or dial before the task ran: no spend, so the claim goes back.
+              if (err instanceof DomainError) throw new AutoPlanRefused(err.message);
+              throw err;
+            }
+          },
+          startInterview: (projectId, milestoneId) =>
+            milestoneInterview.autoDraft(projectId, milestoneId),
+          now,
+        })
+      : null;
   // AI-483: milestone-end reviews; their tasks start through `runs` (automatically, via the epic
   // stage hook above, or by Andy).
   const reviews: MilestoneReviewService | null =
@@ -899,6 +925,22 @@ export function createServices(raw: AppDeps): Services {
           now,
         )
       : null;
+  // AI-218: PRs the merge mode leaves for Andy; release notes read from the connected host.
+  const waitingMerges = new WaitingMergesReader(
+    deps.tracker,
+    deps.runs,
+    connection ? new ConnectedCodeHost(connection) : null,
+    tickets,
+    now,
+    // AI-388: each listed PR's place in its repo's merge queue.
+    mergeQueue,
+    // AI-548: the merge card's checks, reviews, diff size and coverage.
+    connection
+      ? new MergeEvidenceReader(new ConnectedCodeHost(connection), deps.reviewFindings ?? null)
+      : null,
+  );
+  // AI-518: read through the bumps, which start each group's bump ticket on its own.
+  const dependencyAlerts = dependencyBumps ?? alertsReader;
   return {
     deps,
     now,
@@ -934,6 +976,7 @@ export function createServices(raw: AppDeps): Services {
     milestoneInterview,
     refineChat,
     breakdowns,
+    autoPlan,
     milestoneReviews: reviews,
     configProposals,
     configRevert,
@@ -973,6 +1016,18 @@ export function createServices(raw: AppDeps): Services {
       onboarding,
       roadmap,
       mergeHolds,
+      // AI-539: the needs-you action counts what the inbox counts.
+      {
+        service,
+        plans,
+        breakdowns,
+        milestoneInterview,
+        milestoneReviews: reviews,
+        alertCounts: alertsReader,
+        waitingMerges,
+        configProposals,
+        tracker: deps.tracker,
+      },
     ),
     spend: new SpendSettingsService(
       projects,
@@ -993,22 +1048,9 @@ export function createServices(raw: AppDeps): Services {
     // AI-393: project logos; absent without a logo store (routes and tools both).
     logos: deps.projectLogos ? new ProjectLogoService(deps.tracker, deps.projectLogos, now) : null,
     releaseRequests,
-    // AI-218: PRs the merge mode leaves for Andy; release notes read from the connected host.
-    waitingMerges: new WaitingMergesReader(
-      deps.tracker,
-      deps.runs,
-      connection ? new ConnectedCodeHost(connection) : null,
-      tickets,
-      now,
-      // AI-388: each listed PR's place in its repo's merge queue.
-      mergeQueue,
-      // AI-548: the merge card's checks, reviews, diff size and coverage.
-      connection
-        ? new MergeEvidenceReader(new ConnectedCodeHost(connection), deps.reviewFindings ?? null)
-        : null,
-    ),
-    // AI-518: read through the bumps, which start each group's bump ticket on its own.
-    dependencyAlerts: dependencyBumps ?? alertsReader,
+    waitingMerges,
+    dependencyAlerts,
+    alertCounts: alertsReader,
     dependencyBumps,
     digestSummaries,
     merges,

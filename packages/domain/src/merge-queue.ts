@@ -292,18 +292,37 @@ export class MergeQueue {
    * check run completed on the red tip (`completedCheckSha`; main's own checks name no PR), or
    * once the hold is past its cap. A check run on any other commit doesn't wake it, so pushing
    * branches can't buy judgements. Other events cost one store read and no host reads.
+   * AI-574: a check finishing on a queued PR's last-seen head while other required checks there
+   * still run (`checksRunning`, one shared read per delivery) re-judges nothing: only the last
+   * check can change the verdict, and a judgement costs a dozen host reads.
    */
   async advanceFor(
     repo: string,
     prNumbers: readonly number[],
     defaultBranchMoved: boolean,
     completedCheckSha: string | null = null,
+    checksRunning: (() => Promise<boolean>) | null = null,
   ) {
     const q = await this.store.get(repo);
     if (q.entries.length === 0) return [];
-    const named = q.entries.some((e) => prNumbers.includes(e.number));
+    const named = q.entries.filter((e) => prNumbers.includes(e.number));
     const held = q.mainRed !== null && (this.onRedTip(q, completedCheckSha) || this.redPastCap(q));
-    if (!defaultBranchMoved && !named && !held && !q.entries.some((e) => this.stale(e))) return [];
+    const stale = q.entries.some((e) => this.stale(e));
+    if (!defaultBranchMoved && named.length === 0 && !held && !stale) return [];
+    const onlyNamedChecks =
+      !defaultBranchMoved &&
+      !held &&
+      !stale &&
+      completedCheckSha !== null &&
+      checksRunning !== null &&
+      named.every((e) => e.headSha === completedCheckSha);
+    if (onlyNamedChecks && (await checksRunning())) {
+      log("INFO", "merge queue skip: required checks still running", {
+        repo: repo.toLowerCase(),
+        prs: named.map((e) => e.number),
+      });
+      return [];
+    }
     return this.advance(repo, prNumbers);
   }
 

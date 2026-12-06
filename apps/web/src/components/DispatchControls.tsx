@@ -8,26 +8,28 @@ import { cn } from "@/lib/utils";
 import { dateTime } from "@/lib/format";
 
 const DECISION_TEXT: Record<DispatchDecision, string> = {
-  paused: "paused by you",
-  project_cap: "at this project's agent-tasks-at-once dial",
-  global_cap: "at the cap on agent tasks across all projects",
-  prs_waiting_cap: "too many agent PRs are waiting for you",
-  quota_reserve: "subscription quota is at its reserve",
-  quota_warn: "subscription quota is at warn: one agent task at a time across all projects",
-  spend_cap: "a paid agent task would pass a spend cap, or its cost is unknown",
-  started: "started an agent task",
-  nothing_ready: "no Ready ticket can start",
-  touches_overlap: "Ready tickets overlap agent tasks in flight",
-  milestone_held: "Ready tickets wait: their milestone isn't approved",
+  paused: "Nothing starts: you paused this project.",
+  project_cap: "Nothing new starts: this project is at its agent-tasks-at-once dial.",
+  global_cap: "Nothing new starts: agent tasks across all projects are at their cap.",
+  prs_waiting_cap: "Nothing new starts: too many agent PRs wait for you.",
+  quota_reserve: "Nothing new starts: subscription quota is at its reserve.",
+  quota_warn: "Subscription quota is at warn: one agent task at a time across all projects.",
+  spend_cap:
+    "Nothing new starts: a paid agent task would pass a spend cap, or its cost is unknown.",
+  started: "Last check started an agent task.",
+  nothing_ready: "Nothing starts: no Ready ticket can start.",
+  touches_overlap:
+    "Nothing new starts: Ready tickets touch the same files as agent tasks in flight.",
+  milestone_held: "Nothing starts: Ready tickets wait for their milestone's approval.",
 };
 
-/** Why dispatch last did what it did (ADR-0079); nothing while auto-build is off. */
+/** Why nothing is starting, or that a task started, in plain words (ADR-0079); nothing while auto-build is off. */
 export function DispatchStatus({ project }: { project: Project }) {
   if (!project.autoBuild || !project.lastDispatch) return null;
   const { decision, at } = project.lastDispatch;
   return (
     <span className="ml-3 text-sm text-muted-foreground" title={dateTime(at)}>
-      Dispatch: {DECISION_TEXT[decision]}
+      {DECISION_TEXT[decision]}
     </span>
   );
 }

@@ -259,8 +259,8 @@ export const WaitingMilestoneInterview = z.object({
   projectKey: z.string(),
   milestoneId: MilestoneId,
   milestoneName: z.string(),
-  /** Questions unanswered, and how many of them are required. */
-  open: z.number().int().min(1),
+  /** Questions unanswered, and how many of them are required; 0: the draft is ready to accept (AI-546). */
+  open: z.number().int().min(0),
   requiredOpen: z.number().int().min(0),
 });
 export type WaitingMilestoneInterview = z.infer<typeof WaitingMilestoneInterview>;

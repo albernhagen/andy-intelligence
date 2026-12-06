@@ -23,9 +23,9 @@ export interface NextActionFacts {
   setup: SetupFacts | null;
   /** Null when the roadmap couldn't be read. */
   roadmap: RoadmapLike | null;
-  /** Tickets flagged Needs-you. */
+  /** The project's Needs-you count: every inbox row with an action, as the inbox counts it (AI-539). */
   needsYou: number;
-  /** Open tickets under the roadmap's epics that wait on another ticket. */
+  /** Open tickets the board's Blocked chip counts (AI-542): waiting on a ticket not Done. */
   blocked: number;
   /**
    * Repos whose merges have been held past the cap for a red default branch (AI-505), each with
@@ -52,7 +52,7 @@ export function nextActions(f: NextActionFacts): NextAction[] {
   if (f.needsYou > 0) {
     actions.push({
       kind: "needs_you",
-      title: `Answer ${plural(f.needsYou, "ticket")} waiting on you`,
+      title: `Act on ${plural(f.needsYou, "item")} waiting on you`,
       detail: null,
       href: `${p}/inbox`,
       linkLabel: "Open the inbox",
@@ -101,8 +101,8 @@ export function nextActions(f: NextActionFacts): NextAction[] {
       title: `Draft tickets for ${first.key}: ${first.title}`,
       detail:
         stories.epics.length > 1
-          ? `${stories.epics.length} epics in ${first.milestoneName} have no stories yet`
-          : `It has no stories yet (${first.milestoneName})`,
+          ? `${stories.epics.length} epics in ${first.milestoneName} have no tickets yet`
+          : `It has no tickets yet (${first.milestoneName})`,
       href: `${p}/t/${first.key}`,
       linkLabel: `Open ${first.key}`,
     });
@@ -113,8 +113,8 @@ export function nextActions(f: NextActionFacts): NextAction[] {
       kind: "blocked",
       title: `${plural(f.blocked, "ticket is", "tickets are")} blocked by another ticket`,
       detail: "They start once their blockers are Done; check none is stuck",
-      href: `${p}/roadmap`,
-      linkLabel: "Open the roadmap",
+      href: `${p}?view=blocked`,
+      linkLabel: "Open Blocked",
     });
   }
   return actions;

@@ -19,6 +19,8 @@ export interface EffectiveRouting {
   providers: Record<ProviderKey, ProviderRouting>;
   tiers: Record<TierKey, Route[]>;
   steps: RoutingConfig["steps"];
+  /** Each UI step's mode (AI-531); unset reads as inline. */
+  modes?: RoutingConfig["modes"];
 }
 
 const sameRoute = (a: Route, b: Route) =>
@@ -66,6 +68,7 @@ export function effectiveRouting(
     providers: withAlwaysOn(projectId, base.providers),
     tiers: base.tiers,
     steps: base.steps,
+    modes: base.modes,
   };
 }
 

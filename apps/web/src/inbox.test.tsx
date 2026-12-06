@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { NewQuestion } from "@andy/contracts";
+import { ConfigChange, type NewQuestion } from "@andy/contracts";
 import { resetToasts, Toaster } from "@/components/ui/toast";
 import { PAGE_LOAD, readyStory, renderApp } from "@/test/harness";
 import { emulateWidth } from "@/test/phone";
@@ -181,6 +181,32 @@ describe("inbox v2", () => {
     expect(answered).toMatchObject({ id: "run1-q1", answer: "Columns", answeredVia: "ui" });
   });
 
+  // AI-539: the inbox said "Needs you 1" beside five config proposals, each with its own action.
+  it("GivenPendingConfigProposals_WhenTheInboxOpens_ThenTheHeadingAndSideNavCountEachOne", async () => {
+    await twoTickets("/p/ai/inbox", async (h) => {
+      for (const n of [1, 2, 3])
+        await h.configChanges.createPending(
+          ConfigChange.parse({
+            id: crypto.randomUUID(),
+            entity: "agents-md",
+            entityId: "AGENTS.md",
+            diff: { file: "AGENTS.md", text: `Rule ${n}` },
+            actor: "agent",
+            reason: "Seen on 3 PRs",
+            status: "pending",
+            createdAt: "2026-12-05T00:00:00.000Z",
+            appliedAt: null,
+            projectId: "ai",
+            dedupeKey: `finding:${n}`,
+          }),
+          10,
+        );
+    });
+    // Two tickets and three proposals.
+    expect(await screen.findByRole("link", { name: "Inbox 5 waiting on you" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Needs you 5");
+  });
+
   it("GivenFreeText_WhenAndySubmitsIt_ThenItIsTheAnswer", async () => {
     const h = await twoTickets();
     const item = within(await card("AI-2: Panel")).getByRole("listitem");
@@ -317,9 +343,9 @@ describe("inbox v2", () => {
     expect(within(why).getByText("The build task failed")).toBeTruthy();
     expect(within(why).getByText("Agent stopped: error_max_turns")).toBeTruthy();
     expect(within(why).getByRole("button", { name: "Start build task again" })).toBeTruthy();
-    expect(within(why).getByRole("link", { name: "Open the task" }).getAttribute("href")).toBe(
-      "/p/ai/runs/run-1",
-    );
+    expect(
+      within(why).getByRole("link", { name: "Open the build task" }).getAttribute("href"),
+    ).toBe("/p/ai/runs/run-1");
     expect(within(why).getByRole("link", { name: "Task log" }).getAttribute("href")).toBe(
       reason.logUrl,
     );
@@ -375,7 +401,7 @@ describe("inbox v2", () => {
     const why = within(flagged).getByRole("region", { name: "Why it needs you" });
     expect(within(why).getByText(/after a hand move/)).toBeTruthy();
     expect(within(why).getByText(/If the change is live, move the ticket to Done/)).toBeTruthy();
-    expect(within(why).queryByRole("link", { name: "Open the task" })).toBeNull();
+    expect(within(why).queryByRole("link", { name: /^Open the .*task$/ })).toBeNull();
 
     await open(h, "/p/ai/t/AI-1");
     const onTicket = await screen.findByRole("region", { name: "Why it needs you" });
