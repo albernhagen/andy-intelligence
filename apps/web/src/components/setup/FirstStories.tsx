@@ -48,7 +48,7 @@ export function EpicsToBreakDown({
                 <span className="font-mono text-xs text-muted-foreground">{e.key}:</span> {e.title}
               </span>
               <span className="text-xs text-muted-foreground">
-                No stories yet in {e.milestoneName}: open it and press Draft tickets
+                No tickets yet in {e.milestoneName}: open it and press Draft tickets
               </span>
             </Link>
           </li>

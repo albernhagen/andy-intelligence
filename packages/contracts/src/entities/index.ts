@@ -284,6 +284,8 @@ export const SystemNeedsYouReason = z.object({
   cause: NeedsYouCause,
   note: z.string().min(1).max(NEEDS_YOU_NOTE_MAX),
   at: Timestamp,
+  /** The agent task the flag is about, when there is one (AI-542): linked by its step, never shown as an id. */
+  run: z.object({ id: Id, step: RunStep }).optional(),
 });
 export type SystemNeedsYouReason = z.infer<typeof SystemNeedsYouReason>;
 
@@ -1321,6 +1323,11 @@ export const CheckRun = z.object({
   headSha: z.string().min(1),
   url: z.url(),
   pullRequestNumbers: z.array(z.number().int().positive()),
+  /**
+   * The branch the checked commit was pushed to (AI-574), so handlers can skip PRs that aren't a
+   * build agent's without reading the code host. Null or absent when the host didn't say.
+   */
+  headBranch: z.string().max(256).nullable().optional(),
 });
 export type CheckRun = z.infer<typeof CheckRun>;
 

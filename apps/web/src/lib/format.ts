@@ -32,3 +32,7 @@ export function elapsed(ms: number): string {
   if (m >= 90) return durationText(m);
   return s % 60 === 0 ? `${m} min` : `${m} min ${s % 60} s`;
 }
+
+/** "3 of 5 done"; "No tickets yet" for a milestone or epic with none (AI-542). */
+export const progressText = (done: number, total: number) =>
+  total === 0 ? "No tickets yet" : `${count(done)} of ${count(total)} done`;

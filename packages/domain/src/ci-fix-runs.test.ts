@@ -297,6 +297,29 @@ describe("CiFixRuns", () => {
     expect((await comments(pr.ticket.id)).at(-1)).toContain("Started a fix task: ci failed");
   });
 
+  it("GivenACheckOnABranchThatIsNotABuildAgents_WhenItFinishes_ThenNothingIsReadFromTheHost", async () => {
+    const read = vi.spyOn(host, "getPullRequest");
+    await fixer.checkCompleted((await tracker.getProject(projectId))!, {
+      headSha: sha("a"),
+      pullRequestNumbers: [40],
+      headBranch: "claude/project-thread-1",
+    });
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("GivenOtherRequiredChecksStillRunning_WhenOneFinishes_ThenNothingIsReadFromTheHost", async () => {
+    await agentPr(40, sha("a"));
+    const read = vi.spyOn(host, "getPullRequest");
+    const running = vi.fn(async () => true);
+    await fixer.checkCompleted(
+      (await tracker.getProject(projectId))!,
+      { headSha: sha("a"), pullRequestNumbers: [40], headBranch: null },
+      running,
+    );
+    expect(running).toHaveBeenCalledOnce();
+    expect(read).not.toHaveBeenCalled();
+  });
+
   it("GivenOnlyAReviewCheckFailed_WhenChecksFinish_ThenNoFixRunStarts", async () => {
     const pr = await agentPr(40, sha("a"));
     head(40, sha("a"), [
