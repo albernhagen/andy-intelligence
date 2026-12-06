@@ -17,6 +17,7 @@ import {
   RepoName,
   Stage,
   type ChangedFile,
+  type CheckAnnotation,
   type HeadCheck,
   type Listing,
   type PullRequest,
@@ -791,6 +792,14 @@ export class InMemoryCodeHost implements CodeHost {
     return names
       ? { ...checks, items: checks.items.filter((c) => names.includes(c.name)) }
       : checks;
+  }
+
+  /** Test seam: check annotations by check id. */
+  readonly annotations = new Map<number, CheckAnnotation[]>();
+
+  async checkAnnotations(_fullName: string, checkId: number): Promise<CheckAnnotation[] | null> {
+    const found = this.annotations.get(checkId);
+    return found ? structuredClone(found) : null;
   }
 
   /** Test seam: check logs by check id. */
