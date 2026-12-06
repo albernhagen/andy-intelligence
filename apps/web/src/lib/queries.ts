@@ -1292,3 +1292,55 @@ export function useOpenBaselineUpdate(projectId: string) {
     ),
   );
 }
+
+/**
+ * The project's baseline configuration (AI-586, ADR-0217): every item's state, the deviation
+ * count (Baseline's header and the settings nav) and catch-up skips. No GitHub reads.
+ */
+export function useBaselineConfig(projectId: string, enabled = true) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["baseline-config", projectId],
+    enabled,
+    staleTime: 60_000,
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/projects/{projectId}/baseline-config", {
+          params: { path: { projectId } },
+        }),
+      ),
+  });
+}
+
+export type SetBaselineItem = {
+  kind: "path" | "rule";
+  id: string;
+  state: "follow" | "off" | "keep-local";
+  reason?: string | null;
+};
+
+/** One item's Follow / Off / Keep local (AI-586): off and keep-local carry a reason. */
+export function useSetBaselineItem(projectId: string) {
+  const api = useApi();
+  return useWrite(async (body: SetBaselineItem) =>
+    unwrap(
+      await api.PUT("/api/projects/{projectId}/baseline-config/items", {
+        params: { path: { projectId } },
+        body,
+      }),
+    ),
+  );
+}
+
+/** Skip a platform catch-up here with a reason, or (null) stop skipping it (AI-586). */
+export function useSetCatchUpSkip(projectId: string) {
+  const api = useApi();
+  return useWrite(async (body: { catchUpId: string; reason: string | null }) =>
+    unwrap(
+      await api.PUT("/api/projects/{projectId}/baseline-config/catch-up-skips", {
+        params: { path: { projectId } },
+        body,
+      }),
+    ),
+  );
+}

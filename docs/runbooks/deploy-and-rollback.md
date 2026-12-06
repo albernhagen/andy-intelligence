@@ -107,10 +107,11 @@ Expect 100 percent on the revision you chose, then `200`, then `401`. Open the b
 
 ## 5. Things to know
 
-- **After a rollback or a failed deploy, traffic is pinned to one revision.** A Terraform apply that changes the service makes a new revision that gets no traffic. The next successful deploy returns traffic to latest. To go live sooner: `gcloud run services update-traffic control-plane --region us-central1 --to-latest`, only if the latest revision is good.
-- **Don't apply `infra/control-plane` while a failed candidate is the newest revision** if the service template changes: the new revision would copy the candidate's image. Merge the fix first.
-- **Normally (traffic on latest) a Terraform apply that changes the service goes live at once**, without a smoke test, as it always has.
-- **After every deploy, a plan of `infra/control-plane` shows `template.revision = "<that deploy's revision>" -> null`** (1 to change). This is expected: applying it makes a new revision with the same image and settings. Terraform must not ignore the name: Cloud Run refuses a known name with a changed template (409, AI-314).
+- **Terraform never changes what serves** (AI-575, ADR-0215). `infra/control-plane` ignores the service's template and traffic and writes its settings (env, CPU, memory, scaling, timeout, service account) to secret `control-plane-runtime-settings`. Each deploy ships them with its image, through the smoke test.
+- **A settings change goes live on the next deploy**, not at apply. To ship it now: [Run Deploy control plane](https://github.com/albernhagen/andy-intelligence/actions/workflows/deploy.yml) (Run workflow, `main`).
+- **If a deploy warns "Could not read runtime settings secret"**, `infra/control-plane` hasn't been applied since AI-575: the candidate kept the service's current settings. Apply, then re-run the deploy.
+- **Service-level fields (ingress, Cloud Run IAM) are still Terraform's.** Apply a change to them with a fresh `terraform apply`, never a plan saved before a deploy: the update carries the stored template.
+- **After a rollback or a failed deploy, traffic is pinned to one revision.** The next successful deploy returns traffic to latest.
 - **Widened values:** a revision older than a new stored value can't read records holding it (reads are validated). Since AI-19, history stores `user:<uid>` actors: roll back only to a revision that has AI-19, or fix forward.
 - **Registry cleanup keeps only `release-*` images past the newest 10 and 30 days** (AI-389: M6.23). Deploys and promotes since then tag what prod runs; a revision deployed before is kept only by that window, so roll back to it soon or not at all.
 - **Schema changes:** a rollback doesn't undo data. Before deploying one, take the export in [`ticket-core.md`, "Before a risky deploy: manual export"](ticket-core.md#before-a-risky-deploy-manual-export).

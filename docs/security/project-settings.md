@@ -27,7 +27,7 @@ Per-project settings Andy changes. Environments (AI-160), deploy kind (AI-387), 
 
 Per project: each baseline path or ruleset rule `follow` (default), `off` or `keep-local` with a reason; catch-up skips; an auto-update pause (at most 90 days). Stored in `baselineConfigs/{projectId}` (server-only).
 
-- **Who:** owner only (`change_baseline_config` in `permissions.ts`); agents and the system get `forbidden`. No entry point yet: the web screen and MCP tools come with AI-586, each logged in Settings changes.
+- **Who:** owner only (`change_baseline_config` in `permissions.ts`); agents and the system get `forbidden`. Entry points (AI-586): `GET`/`PUT /api/projects/{id}/baseline-config[/items|/catch-up-skips]` behind the allow-listed sign-in (the only way to a `user:` actor), and MCP `get_baseline_config`, `set_baseline_item`, `set_catch_up_skip` (same service). Each write is a ConfigChange (entity `baseline`) in Settings changes, revertable there. Tested: a signed-in non-allow-listed user gets 403 and an agent actor `forbidden` (`baseline-config.test.ts`, `baseline-config-service.test.ts`).
 - **Locked:** the security floor (`BASELINE_SECURITY_FLOOR`, `packages/domain/src/baseline-config.ts`) is refused by the setters and ignored by the resolver if stored.
 - Risk: [R-AI-582](risks/R-AI-582.md).
 

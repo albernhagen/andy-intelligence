@@ -113,6 +113,33 @@ run "given_defaults_when_planned_then_services_are_capped_and_scale_to_zero" {
   }
 }
 
+run "given_defaults_when_planned_then_deploys_get_the_settings_and_only_the_deployer_reads_them" {
+  command = plan
+
+  assert {
+    condition = jsondecode(nonsensitive(google_secret_manager_secret_version.runtime_settings.secret_data)) == {
+      version        = 1
+      serviceAccount = "sa@example-prod-000000.iam.gserviceaccount.com"
+      timeout        = "60s"
+      concurrency    = 80
+      minInstances   = 0
+      maxInstances   = 2
+      cpu            = "1"
+      memory         = "512Mi"
+      cpuIdle        = true
+    }
+    error_message = "The runtime settings secret must carry the capped settings deploys ship (ADR-0215)."
+  }
+  assert {
+    condition     = google_secret_manager_secret.runtime_settings.secret_id == "example-runtime-settings" && output.runtime_settings_secret == "example-runtime-settings"
+    error_message = "The settings secret must be <service>-runtime-settings."
+  }
+  assert {
+    condition     = google_secret_manager_secret_iam_member.deployer_reads_runtime_settings.member == "serviceAccount:example-deploy@example-prod-000000.iam.gserviceaccount.com" && google_secret_manager_secret_iam_member.deployer_reads_runtime_settings.role == "roles/secretmanager.secretAccessor"
+    error_message = "Only the main deployer reads the settings secret."
+  }
+}
+
 run "given_defaults_when_planned_then_main_is_public_preview_is_private_and_releases_are_kept" {
   command = plan
 
