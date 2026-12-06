@@ -53,6 +53,7 @@ import { securityHeaders } from "./security-headers";
 import { createServices, type RouteModule } from "./services";
 import type { ProviderModelLister } from "./model-refresh";
 import type { InvokerTokenVerifier } from "./watchdog";
+import { gitHubRateLimit } from "./github/rate-limit";
 
 /** Request body cap for /api/* (ADR-0028: everything that can grow gets a cap). */
 export const MAX_BODY_BYTES = 256 * 1024;
@@ -335,7 +336,9 @@ export function createApp(input: AppDeps) {
     },
   });
 
-  app.onError((err, c) => {
+  app.onError((caught, c) => {
+    // GitHub's API limit (AI-571) reads as what it is, with its reset time.
+    const err = gitHubRateLimit(caught) ?? caught;
     if (err instanceof WorkTrackerError) {
       return c.json({ error: err.message }, err.code === "not_found" ? 404 : 409);
     }

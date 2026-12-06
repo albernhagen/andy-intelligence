@@ -29,7 +29,8 @@ const rendered = {
   starter: [{ path: "src/index.ts", content: "export {};\n" }],
 };
 
-const plan = (files) => planBaselinePr(rendered, new Map(Object.entries(files)), opts);
+const plan = (files, extra = {}) =>
+  planBaselinePr(rendered, new Map(Object.entries(files)), { ...opts, ...extra });
 
 describe("planBaselinePr", () => {
   it("GivenARepoWithNoBaselineFiles_WhenPlanned_ThenItWritesAllButHeldFilesAndRecordsTheVersion", () => {
@@ -168,18 +169,28 @@ describe("renderReport", () => {
     plan: p,
   };
 
-  it("GivenHeldFiles_WhenRendered_ThenItGivesTheOneFinishCommand", () => {
-    const md = renderReport({ ...base, settings: { results: [] } });
-    expect(md).toContain(
-      `npx -y github:albernhagen/andy-intelligence#v1.3.0 finish albernhagen/web --ref ${SHA} --branch baseline/aaaaaaa`,
-    );
+  it("GivenHeldFiles_WhenRendered_ThenItLinksWhereWorkflowsAreAcceptedAndHasNoFinishCommand", () => {
+    // AI-563: held only when the installation hasn't accepted `workflows`; no CLI step.
+    const url = "https://github.com/settings/installations/7";
+    const md = renderReport({
+      ...base,
+      settings: { results: [] },
+      appAccess: { workflows: false, acceptUrl: url },
+    });
+    expect(md).toContain("### Left out: the App may not write workflows yet (");
+    expect(md).toContain(`[the App's installation page](${url})`);
+    expect(md).toContain("- `.github/workflows/ci.yml`: missing");
+    expect(md).not.toContain(" finish ");
     expect(md).toContain("- `lefthook.yml`: differs from the baseline; left unchanged");
     expect(md).toContain("### Applied (");
   });
 
-  it("GivenACloudRunProject_WhenRendered_ThenTheFinishCommandCarriesTheKind", () => {
-    const md = renderReport({ ...base, settings: { results: [] }, deployKind: "cloud-run" });
-    expect(md).toContain("--branch baseline/aaaaaaa --deploy-kind cloud-run\n");
+  it("GivenNothingHeld_WhenRendered_ThenThereIsNoLeftOutSectionAndItSaysItNeverMergesItself", () => {
+    const all = plan({ "package.json": "{}" }, { holdWorkflows: false });
+    const md = renderReport({ ...base, plan: all, settings: { results: [] } });
+    expect(md).not.toContain("Left out");
+    expect(md).toContain("It never merges on its own");
+    expect(md).toContain("- `.github/workflows/ci.yml`: added");
   });
 
   it("GivenAReport_WhenParsed_ThenItsReleaseNoteBlockPassesTheCheck", () => {
@@ -188,11 +199,6 @@ describe("renderReport", () => {
       const md = renderReport({ ...base, ref, settings: { results: [] } });
       expect(parseReleaseNote(md).problems).toEqual([]);
     }
-  });
-
-  it("GivenANoneProject_WhenRendered_ThenTheFinishCommandHasNoKind", () => {
-    const md = renderReport({ ...base, settings: { results: [] }, deployKind: "none" });
-    expect(md).not.toContain("--deploy-kind");
   });
 
   it("GivenSettingsResults_WhenRendered_ThenEachSectionAndItsDifferencesAreListedWithApply", () => {
