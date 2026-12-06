@@ -7,7 +7,13 @@ import {
   Stage,
   TicketKey,
 } from "@andy/contracts";
-import { DomainError, ticketCost, type RunService, type TicketService } from "@andy/domain";
+import {
+  DomainError,
+  requireCan,
+  ticketCost,
+  type RunService,
+  type TicketService,
+} from "@andy/domain";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { summary, type Run, type ToolDeps } from "./tools";
@@ -108,6 +114,17 @@ const AutoBumpInput = {
     .boolean()
     .describe("true: alert groups with a fix start their bump ticket on its own, capped per day."),
 };
+
+const AutoPlanInput = {
+  project: ProjectKey,
+  enabled: z
+    .boolean()
+    .describe(
+      "true: the current milestones' epics and breakdowns are drafted on their own, capped per day.",
+    ),
+};
+
+const RunAutoPlanInput = { project: ProjectKey };
 
 const StartBumpInput = {
   project: ProjectKey,
@@ -409,6 +426,43 @@ export function registerCoreTools(server: McpServer, deps: ToolDeps, run: Run): 
         return { project: updated.key, autoBump: updated.autoBump };
       }),
   );
+
+  server.registerTool(
+    "set_auto_plan",
+    {
+      description:
+        "Turns a project's auto-plan on or off (AI-546; on for new projects, off for projects stored before it). On: each current approved milestone (the first one not done with milestones in order, else every one not done) with no epics gets its epics drafted, and each of its epics with no tickets and no breakdown gets its tickets drafted, at most 8 drafts a project per 24 hours. Drafts wait in Needs-you for answers and approval; nothing is created before approval. Recorded in the settings changes.",
+      inputSchema: AutoPlanInput,
+      annotations: { destructiveHint: false, idempotentHint: true },
+    },
+    ({ project, enabled }) =>
+      run(async () => {
+        const updated = await deps.projects.update(
+          project.toLowerCase(),
+          { autoPlan: enabled },
+          { actor: deps.actor, email: deps.email },
+        );
+        return { project: updated.key, autoPlan: updated.autoPlan };
+      }),
+  );
+
+  const autoPlan = deps.autoPlan;
+  if (autoPlan) {
+    server.registerTool(
+      "run_auto_plan",
+      {
+        description:
+          "Runs one auto-plan pass for a project now (AI-546), as the web does after each approval and when the inbox opens: starts the drafts that are due (a current milestone's epics, an epic's tickets), within the cap of 8 a project per 24 hours and 3 per pass, each draft at most once a day. Returns `started`, `failed` (each with its reason, e.g. the agent-tasks dial), `held` (drafts the daily cap held back) and `skipped` (off, paused, or a pass already running). A milestone's epics draft can take a minute.",
+        inputSchema: RunAutoPlanInput,
+        annotations: { destructiveHint: false, idempotentHint: false },
+      },
+      ({ project }) =>
+        run(async () => {
+          requireCan(deps.actor, "start_run", project.toLowerCase());
+          return { project, ...(await autoPlan.sweep(project.toLowerCase())) };
+        }),
+    );
+  }
 
   const bumps = deps.dependencyBumps;
   if (bumps) {

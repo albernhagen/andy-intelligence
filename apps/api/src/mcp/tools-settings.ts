@@ -5,7 +5,12 @@ import {
   Project,
   WorkTrackerError,
 } from "@andy/contracts";
-import { MERGE_MODE_TEXT, effectiveMergeMode, suggestedMergeMode } from "@andy/domain";
+import {
+  MERGE_MODE_TEXT,
+  autoPlanHold,
+  effectiveMergeMode,
+  suggestedMergeMode,
+} from "@andy/domain";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
@@ -38,6 +43,9 @@ export const settingsOf = (p: Project) => ({
   autoRefine: p.autoRefine,
   autoBump: p.autoBump,
   autoCatchUp: p.autoCatchUp,
+  // AI-546: the switch, and the inbox's notice when the daily cap held drafts back.
+  autoPlan: p.autoPlan,
+  autoPlanHold: autoPlanHold(p, new Date()),
   dailyQuestionCap: p.dailyQuestionCap,
   // ADR-0124, ADR-0134: the saved mode (null: none, so the gate merges nothing) and the one
   // ADR-0124's mapping suggests until one is saved.

@@ -30,6 +30,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Segmented } from "@/components/ui/segmented";
 import { unwrap, useApi } from "@/lib/api";
 import { useProjects, useReorderMilestones } from "@/lib/queries";
+import { useAutoPlanOnMount } from "@/lib/auto-plan";
 import { useRoadmap, type Epic, type Milestone, type ProjectRoadmap } from "@/lib/roadmap";
 import { cn } from "@/lib/utils";
 import { showsError } from "@/lib/live";
@@ -46,9 +47,11 @@ import { showsError } from "@/lib/live";
  * own group; each links to its panel. Each milestone row links to its own page (AI-405).
  */
 export function RoadmapPage() {
-  const { projectId } = useParams({ strict: false });
+  const { projectId }: { projectId?: string } = useParams({ strict: false });
   const roadmap = useRoadmap(projectId);
   const [show, setShow] = useState<Show>("all");
+  // AI-546: opening the roadmap runs auto-plan for its project(s).
+  useAutoPlanOnMount(projectId);
 
   return (
     <section>
