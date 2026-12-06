@@ -250,15 +250,12 @@ export function runtimeSettings(input) {
       if (part.trim().length >= 3) masks.add(part.trim());
   }
 
-  // Absent: leave the service's own (""). Present: exactly these ("{}" clears all).
-  const list = (pairs) =>
-    pairs === undefined
-      ? ""
-      : Object.keys(pairs).length
-        ? Object.entries(pairs)
-            .map(([key, value]) => listEntry(key, value))
-            .join("\n")
-        : "{}";
+  // Absent or empty: leave the service's own (deploy-cloudrun ignores an empty list, even with
+  // overwrite). Present: exactly these, `\,` for a literal comma (its parseKVString unescapes it).
+  const list = (pairs = {}) =>
+    Object.entries(pairs)
+      .map(([key, value]) => listEntry(key, value))
+      .join("\n");
   return {
     envVars: list(settings.env),
     secrets: list(settings.secrets),

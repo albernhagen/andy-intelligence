@@ -92,18 +92,30 @@ runs:
 
     # Terraform's settings for the candidate (ADR-0215). The secret's value never reaches the log:
     # it is piped to the script, which masks the sensitive values before anything prints them.
+    # Falls back to the service's current settings only before Terraform's first apply: the secret
+    # is missing (or unreadable "or it may not exist") and no revision has shipped settings yet
+    # (label runtime-settings). Any other failure, or one after settings shipped, fails the deploy.
     - name: Read the runtime settings
       id: settings
       if: inputs.settings-secret != ''
       shell: bash
       env:
+        SERVICE: ${{ inputs.service }}
+        REGION: ${{ inputs.region }}
         SETTINGS_SECRET: ${{ inputs.settings-secret }}
       run: |
         set -o pipefail
-        if ! value=$(gcloud secrets versions access latest --secret="$SETTINGS_SECRET" 2>/dev/null); then
-          echo "::warning::Could not read runtime settings secret $SETTINGS_SECRET (Terraform not applied yet?). The candidate keeps the service's current settings."
-          echo "applied=false" >> "$GITHUB_OUTPUT"
-          exit 0
+        errors="$RUNNER_TEMP/runtime-settings-error"
+        if ! value=$(gcloud secrets versions access latest --secret="$SETTINGS_SECRET" 2>"$errors"); then
+          shipped=$(gcloud run services describe "$SERVICE" --region "$REGION" \
+            --format='value(spec.template.metadata.labels.runtime-settings)')
+          if [ -z "$shipped" ] && grep -qE 'NOT_FOUND|may not exist' "$errors"; then
+            echo "::warning::Runtime settings secret $SETTINGS_SECRET not found: Terraform not applied yet? The candidate keeps the service's current settings."
+            echo "applied=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "::error::Could not read runtime settings secret $SETTINGS_SECRET: $(tr '\n' ' ' < "$errors")"
+          exit 1
         fi
         printf '%s' "$value" | node "$GITHUB_ACTION_PATH/../../../scripts/cloud-run-deploy.mjs" settings
         echo "applied=true" >> "$GITHUB_OUTPUT"
@@ -122,6 +134,8 @@ runs:
         secrets: ${{ steps.settings.outputs.secrets }}
         secrets_update_strategy: ${{ steps.settings.outputs.applied == 'true' && 'overwrite' || 'merge' }}
         flags: ${{ steps.settings.outputs.flags }}
+        # Marks that settings shipped: from then on an unreadable secret fails the deploy.
+        labels: ${{ steps.settings.outputs.applied == 'true' && 'runtime-settings=v1' || '' }}
 
     - name: Identify the candidate
       id: candidate
