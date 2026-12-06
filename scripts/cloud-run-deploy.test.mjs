@@ -1,5 +1,7 @@
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, URL } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -15,6 +17,7 @@ import {
   renderSummary,
   rollbackCommand,
   runChecks,
+  runtimeSettings,
   servingRevisions,
   smokeChecks,
 } from "./cloud-run-deploy.mjs";
@@ -421,6 +424,33 @@ describe("the script reading gcloud's output from stdin", () => {
     expect(stderr).toContain("serving old=100");
   });
 
+  it("GivenSettings_WhenSettings_ThenMasksFirstAndWritesMultiLineOutputsOnlyToGithubOutput", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "settings-"));
+    const output = join(dir, "output");
+    writeFileSync(output, "");
+    const input = JSON.stringify({
+      version: 1,
+      env: { ALLOWED_EMAILS: "a@x.com,b@y.com", PUBLIC_URL: "https://p" },
+      publicEnv: ["PUBLIC_URL"],
+      memory: "1Gi",
+    });
+    const child = spawn(process.execPath, [script, "settings"], {
+      env: { ...process.env, GITHUB_OUTPUT: output },
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let stdout = "";
+    child.stdout.on("data", (chunk) => (stdout += chunk));
+    child.stdin.end(input);
+    const code = await new Promise((resolve) => child.on("close", resolve));
+    expect(code).toBe(0);
+    expect(stdout).toBe("::add-mask::a@x.com,b@y.com\n::add-mask::a@x.com\n::add-mask::b@y.com\n");
+    const written = readFileSync(output, "utf8");
+    const match = /^env_vars<<(EOF_\w+)\n([\s\S]*?)\n\1\n/.exec(written);
+    expect(match?.[2]).toBe("ALLOWED_EMAILS=a@x.com\\,b@y.com\nPUBLIC_URL=https://p");
+    expect(written).toContain("\nflags<<");
+    expect(written).toContain("\n--memory=1Gi\n");
+  });
+
   it.each([
     ["", "::error::serving: expected the service JSON on stdin, got nothing"],
     ['{"private-value', "::error::serving: expected the service JSON on stdin, got 15 unparsable"],
@@ -460,5 +490,83 @@ describe("cloud-run-safe-deploy action", () => {
     const step = action.slice(action.indexOf("id: keep-tag"), action.indexOf("Move traffic"));
     expect(step).toContain("if: inputs.keep-tag-prefix != ''");
     expect(action).toContain("OUTCOME_KEEP_TAG: ${{ steps.keep-tag.outcome }}");
+  });
+
+  it("ships the runtime settings with the candidate, overwriting only when they were read (ADR-0215)", () => {
+    expect(action).toContain("env_vars: ${{ steps.settings.outputs.env_vars }}");
+    expect(action).toContain("secrets: ${{ steps.settings.outputs.secrets }}");
+    expect(action).toContain("flags: ${{ steps.settings.outputs.flags }}");
+    expect(action).toContain(
+      "env_vars_update_strategy: ${{ steps.settings.outputs.applied == 'true' && 'overwrite' || 'merge' }}",
+    );
+    expect(action).toContain(
+      "secrets_update_strategy: ${{ steps.settings.outputs.applied == 'true' && 'overwrite' || 'merge' }}",
+    );
+    expect(action).toContain(
+      "labels: ${{ steps.settings.outputs.applied == 'true' && 'runtime-settings=v1' || '' }}",
+    );
+    // Falls back only before the first apply; otherwise an unreadable secret fails the deploy.
+    expect(action).toMatch(/if \[ -z "\$shipped" \] && grep -qE 'NOT_FOUND\|may not exist'/);
+    expect(action).toContain('echo "::error::Could not read runtime settings secret');
+  });
+});
+
+describe("runtimeSettings (AI-575)", () => {
+  const base = {
+    version: 1,
+    env: { GCP_PROJECT_ID: "p-1", ALLOWED_EMAILS: "a@x.com,b@y.com" },
+    publicEnv: ["GCP_PROJECT_ID"],
+    secrets: { RESEND_API_KEY: "resend-api-key:latest" },
+    cpu: "1",
+    memory: "1Gi",
+    cpuIdle: true,
+    timeout: "240s",
+    concurrency: 80,
+    minInstances: 0,
+    maxInstances: 2,
+    serviceAccount: "control-plane-runtime@p-1.iam.gserviceaccount.com",
+  };
+  const parse = (settings) => runtimeSettings(JSON.stringify(settings));
+
+  it("turns settings into deploy-cloudrun inputs, commas escaped", () => {
+    expect(parse(base)).toEqual({
+      envVars: "GCP_PROJECT_ID=p-1\nALLOWED_EMAILS=a@x.com\\,b@y.com",
+      secrets: "RESEND_API_KEY=resend-api-key:latest",
+      flags:
+        "--cpu=1 --memory=1Gi --timeout=240s --concurrency=80 --min-instances=0 --max-instances=2 " +
+        "--service-account=control-plane-runtime@p-1.iam.gserviceaccount.com --cpu-throttling",
+      masks: ["a@x.com,b@y.com", "a@x.com", "b@y.com"],
+    });
+  });
+
+  it("leaves env and secrets alone when absent or empty", () => {
+    expect(parse({ version: 1, memory: "512Mi" })).toMatchObject({
+      envVars: "",
+      secrets: "",
+      flags: "--memory=512Mi",
+    });
+    expect(parse({ version: 1, env: {}, secrets: {} })).toMatchObject({
+      envVars: "",
+      secrets: "",
+    });
+  });
+
+  it.each([
+    [{ ...base, version: 2 }, /version 1/],
+    [{ ...base, extra: 1 }, /unknown field "extra"/],
+    [{ ...base, env: { "BAD-NAME": "x" } }, /bad env name/],
+    [{ ...base, env: { A: "x\ny" } }, /one-line string/],
+    [{ ...base, secrets: { K: "a secret" } }, /secret K/],
+    [{ ...base, secrets: { GCP_PROJECT_ID: "s:latest" } }, /both an env value and a secret/],
+    [{ ...base, memory: "1Gi --allow-unauthenticated" }, /bad memory/],
+    [{ ...base, serviceAccount: "x@gmail.com" }, /bad serviceAccount/],
+    [{ ...base, cpuIdle: "yes" }, /cpuIdle/],
+  ])("refuses bad settings %#", (settings, error) => {
+    expect(() => parse(settings)).toThrow(error);
+  });
+
+  it("never echoes unparsable input", () => {
+    expect(() => runtimeSettings("secret-ish{")).toThrow(/11 unparsable characters/);
+    expect(() => runtimeSettings("secret-ish{")).not.toThrow(/secret-ish/);
   });
 });

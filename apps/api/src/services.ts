@@ -81,11 +81,12 @@ import {
   TicketCosts,
   type EpicBranchOpener,
   AdrNumbers,
+  BaselineConfigService,
   type FlagWhy,
 } from "@andy/domain";
 import {
-  InMemoryMergeQueueStore,
   InMemoryBaselineConfigStore,
+  InMemoryMergeQueueStore,
   type BaselineConfigStore,
   InMemoryTicketCostStore,
   type EventActor,
@@ -119,6 +120,7 @@ import { OpenRouterGateway } from "./openrouter";
 import { PullRequestMerger } from "./merge";
 import { SetupChecklistReader } from "./setup";
 import { BaselineDriftService } from "./github/baseline-drift";
+import { BUNDLED_BASELINE_CATALOG } from "./baseline-config";
 import { NextActionsReader } from "./next-actions";
 import { OnboardingReader } from "./onboarding";
 import { RepoChoicesReader } from "./github/repo-choices";
@@ -533,8 +535,6 @@ export function createServices(raw: AppDeps): Services {
   // AI-110 (ADR-0150): one queue per process over the shared store, so every merge into a
   // default branch (the gate's and merge_pr's) is serialised per repo across instances.
   const mergeQueues = deps.mergeQueues ?? new InMemoryMergeQueueStore();
-  // AI-582/585 (ADR-0217): what each managed project turns off or keeps its own version of.
-  const baselineConfigs = deps.baselineConfigs ?? new InMemoryBaselineConfigStore();
   const mergeQueue = connection
     ? new MergeQueue(mergeQueues, new ConnectedCodeHost(connection), now)
     : null;
@@ -903,8 +903,25 @@ export function createServices(raw: AppDeps): Services {
       : null;
   // AI-275: a routing change in a project's log reverts through routing settings; AI-304: a
   // milestone change through the milestone service.
+  // AI-586: the baseline settings screen and MCP; its changes revert from Settings changes.
+  const baselineConfigs = deps.baselineConfigs ?? new InMemoryBaselineConfigStore();
+  const baselineConfig = new BaselineConfigService(
+    deps.tracker,
+    baselineConfigs,
+    BUNDLED_BASELINE_CATALOG,
+    deps.configChanges ?? null,
+    now,
+  );
   const configRevert = deps.configChanges
-    ? new ConfigRevert(deps.tracker, projects, deps.configChanges, now, routing, milestoneService)
+    ? new ConfigRevert(
+        deps.tracker,
+        projects,
+        deps.configChanges,
+        now,
+        routing,
+        milestoneService,
+        baselineConfig,
+      )
     : null;
 
   const onboarding = new OnboardingReader(
@@ -1043,6 +1060,7 @@ export function createServices(raw: AppDeps): Services {
     ),
     baselineConfigs,
     catchUps,
+    baselineConfig,
     // AI-445: the What's next card and MCP `next_actions` share this reader.
     nextActions: new NextActionsReader(
       deps.tracker,

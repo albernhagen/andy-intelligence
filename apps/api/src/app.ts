@@ -1,6 +1,7 @@
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import {
   CHAT_LIMITS,
+  type BaselineConfigStore,
   type AgentTokenSource,
   type AgentTokenSyncLedger,
   WorkTrackerError,
@@ -9,7 +10,6 @@ import {
   type ConfigChangeStore,
   type ReviewFindingLog,
   type MergeQueueStore,
-  type BaselineConfigStore,
   type CodeHostConnectionStore,
   type OAuthGrantStore,
   type RunStore,
@@ -94,11 +94,6 @@ export interface AppDeps {
    * which serialises merges within one process only.
    */
   mergeQueues?: MergeQueueStore;
-  /**
-   * Per-project baseline configuration (AI-582, ADR-0217). Unset (local dev, tests): in memory,
-   * so every project follows the baseline in full.
-   */
-  baselineConfigs?: BaselineConfigStore;
   /** Stored review findings (ADR-0097 PR B); until then none, so sweeps propose nothing. */
   reviewFindings?: ReviewFindingLog;
   /**
@@ -188,6 +183,8 @@ export interface AppDeps {
    * catch-up opens, on its own or by hand, and the Baseline page lists none.
    */
   catchUps?: CatchUpLedger;
+  /** Per-project baseline config (AI-582, ADR-0217). Unset (tests, local dev): in memory. */
+  baselineConfigs?: BaselineConfigStore;
   /**
    * Per-project change counters (AI-222): with them, every tracker and run write bumps its
    * project, and the board and ticket list serve unchanged polls from a cache. Without, no cache.
