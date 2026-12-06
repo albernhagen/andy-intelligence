@@ -15,7 +15,8 @@ if (process.env.FIRESTORE_EMULATOR_HOST) {
         const existing = await db.collection(name).get();
         await Promise.all(existing.docs.map((d) => d.ref.delete()));
       }
-      return new FirestoreConfigChangeStore(db);
+      // AI-567: a fresh slot prefix per test, so no test sees another's platform-feedback slots.
+      return new FirestoreConfigChangeStore(db, `platformFeedback-${crypto.randomUUID()}`);
     },
     // Three transactions on one query: the emulator's lock wait plus client backoff (AI-71).
     { raceTimeoutMs: 30_000 },

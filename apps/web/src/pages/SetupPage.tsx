@@ -11,15 +11,17 @@ import { ApproveStep, PlanStep } from "@/components/setup/PlanSteps";
 import { ExternalButton, HandStep, MarkedLine, canMark } from "@/components/setup/HandStep";
 import { RepoLimits } from "@/components/setup/RepoLimits";
 import { RoutingStep } from "@/components/setup/RoutingStep";
-import { MainButton, StepCard } from "@/components/setup/StepCard";
+import { MainButton, StepCard, StepPosition } from "@/components/setup/StepCard";
+import { SystemProgress } from "@/components/setup/SystemProgress";
 import { clearDraft } from "@/lib/brief-draft";
 import { useMarkStep, useSetupFacts, useStartRefine } from "@/lib/setup-queries";
 import {
-  STEP_COUNT,
+  andyStepPosition,
   canOpen,
   onboardingStep,
+  setupComplete,
   setupSteps,
-  stepNumber,
+  waitingOn,
   type SetupStep,
   type SetupStepKey,
 } from "@andy/domain";
@@ -27,11 +29,12 @@ import type { ProvingRefine } from "@andy/contracts";
 import { cn } from "@/lib/utils";
 
 /**
- * `/p/<project>/setup` (AI-373, AI-381): a new project's path from its repo to the first agent
- * task as one visible sequence: every step of runbook managed-project.md (the GitHub and terminal
- * ones with their commands) plus Brief, Plan and Approve, using direction B's one-step card. The
- * repo's limits sit above the card. Each step ticks itself off from the API's facts, or from a
- * mark Andy stored, never from this browser.
+ * `/p/<project>/setup` (AI-373, AI-381, AI-566): a new project's path from its repo to the first
+ * agent task. Andy's steps (merge the baseline PR, brief, plan, approve, builds on, and any step
+ * that needs his command or mark) are direction B's one-step cards, in order, the next one open;
+ * the system's steps (the App, the token sync, agent tasks) are progress lines below it, each with
+ * its live status and, while not done, why and where it is fixed. The repo's limits sit above the
+ * card. Each step ticks itself off from the API's facts, or from a mark Andy stored.
  */
 export function SetupPage() {
   const { projectId } = useParams({ from: "/p/$projectId/setup" });
@@ -53,29 +56,43 @@ export function SetupPage() {
       </div>
     );
 
-  const steps = setupSteps(s.facts);
+  const all = setupSteps(s.facts);
+  const steps = all.filter((x) => x.owner === "andy");
+  const system = s.facts.onboarding.steps.filter((x) => x.owner === "system");
   const current = steps.find((x) => x.state === "current")?.key ?? null;
   // A done step can be opened to see it; a later one can't be done before its turn.
   const pickedStep = picked ? steps.find((x) => x.key === picked) : undefined;
   const shown = pickedStep && canOpen(pickedStep) ? pickedStep.key : current;
   const toBoard = () => void navigate({ to: "/p/$projectId", params: { projectId } });
   const repo = s.facts.onboarding.repo;
+  const at = shown ? andyStepPosition(s.facts, shown) : null;
+  const held = waitingOn(s.facts);
 
   return (
     <div className="mx-auto grid max-w-5xl gap-6 sm:grid-cols-[14rem_1fr]">
       <nav aria-label={`Set up ${s.project.name}`} className="space-y-3">
         <p className="text-xs font-medium text-muted-foreground">Set up {s.project.name}</p>
+        <p className="text-xs text-muted-foreground max-sm:hidden">Your steps</p>
         <ol className="space-y-1 max-sm:hidden">
-          {steps.map((step) => (
+          {steps.map((step, i) => (
             <li key={step.key}>
-              <StepRow step={step} active={step.key === shown} onPick={() => setPicked(step.key)} />
+              <StepRow
+                step={step}
+                n={i + 1}
+                active={step.key === shown}
+                onPick={() => setPicked(step.key)}
+              />
             </li>
           ))}
         </ol>
         <p className="sm:hidden text-sm font-medium">
           {current
-            ? `Step ${stepNumber(current)} of ${STEP_COUNT}: ${steps.find((x) => x.key === current)!.label}`
-            : "Setup is done"}
+            ? `Step ${andyStepPosition(s.facts, current).n} of ${steps.length}: ${steps.find((x) => x.key === current)!.label}`
+            : held
+              ? `Waiting on: ${held.blocker.label}`
+              : setupComplete(s.facts)
+                ? "Setup is done"
+                : "Your steps are done"}
         </p>
         {repo && (
           <p className="text-xs text-muted-foreground max-sm:hidden">Created with repo {repo}.</p>
@@ -83,14 +100,17 @@ export function SetupPage() {
       </nav>
       <div className="min-w-0 space-y-3">
         <RepoLimits limits={s.facts.onboarding.limits} />
-        <StepBody
-          shown={shown}
-          projectId={projectId}
-          name={s.project.name}
-          s={s}
-          onBoard={toBoard}
-          onNext={() => setPicked(null)}
-        />
+        <StepPosition.Provider value={at}>
+          <StepBody
+            shown={shown}
+            projectId={projectId}
+            name={s.project.name}
+            s={s}
+            onBoard={toBoard}
+            onNext={() => setPicked(null)}
+          />
+        </StepPosition.Provider>
+        <SystemProgress steps={system} />
       </div>
     </div>
   );
@@ -98,14 +118,16 @@ export function SetupPage() {
 
 function StepRow({
   step,
+  n,
   active,
   onPick,
 }: {
   step: SetupStep;
+  /** Its place among Andy's steps. */
+  n: number;
   active: boolean;
   onPick: () => void;
 }) {
-  const n = stepNumber(step.key);
   return (
     <button
       type="button"
@@ -159,20 +181,7 @@ function StepBody({
   const next = <MainButton onClick={onNext}>Go to the next step</MainButton>;
   switch (shown) {
     case null:
-      return (
-        <StepCard
-          step="builds_on"
-          title={`${name} is set up`}
-          onSubmit={onBoard}
-          actions={<MainButton onClick={onBoard}>Open the board</MainButton>}
-        >
-          <p className="text-sm">
-            Every onboarding step is done, the plan approved and builds on. Ready tickets in
-            approved milestones are built from here.
-          </p>
-          <RefineResult refine={facts.onboarding.refine} />
-        </StepCard>
-      );
+      return <DoneCard projectId={projectId} name={name} facts={facts} onBoard={onBoard} />;
     case "repo_app":
     case "baseline_pr":
     case "repo_settings":
@@ -258,6 +267,68 @@ function StepBody({
         />
       );
   }
+}
+
+/**
+ * No card of Andy's is left (AI-566): setup is done, with the roadmap next; or the system's steps
+ * are still going, listed below the card.
+ */
+function DoneCard({
+  projectId,
+  name,
+  facts,
+  onBoard,
+}: {
+  projectId: string;
+  name: string;
+  facts: NonNullable<ReturnType<typeof useSetupFacts>["facts"]>;
+  onBoard: () => void;
+}) {
+  const navigate = useNavigate();
+  const toRoadmap = () => void navigate({ to: "/p/$projectId/roadmap", params: { projectId } });
+  const held = waitingOn(facts);
+  if (held)
+    return (
+      <StepCard
+        step={held.next.key}
+        title={`Waiting on: ${held.blocker.label}`}
+        onSubmit={onBoard}
+        actions={<MainButton onClick={onBoard}>Open the board</MainButton>}
+      >
+        <p className="text-sm">
+          Your next step, {held.next.label}, opens once the system finishes {held.blocker.label}.
+          Its line below says what is left, or why it stopped and where to fix it.
+        </p>
+      </StepCard>
+    );
+  if (!setupComplete(facts))
+    return (
+      <StepCard
+        step="builds_on"
+        title="Your steps are done"
+        onSubmit={onBoard}
+        actions={<MainButton onClick={onBoard}>Open the board</MainButton>}
+      >
+        <p className="text-sm">
+          The system is still finishing the steps below. Each line turns green on its own; one that
+          stops says why and links to where it is fixed.
+        </p>
+      </StepCard>
+    );
+  return (
+    <StepCard
+      step="builds_on"
+      title={`${name} is set up`}
+      onSubmit={toRoadmap}
+      actions={<MainButton onClick={toRoadmap}>Open the roadmap</MainButton>}
+    >
+      <p className="text-sm">
+        Every setup step is done, the plan approved and builds on. Ready tickets in approved
+        milestones are built from here; the roadmap shows what comes next.
+      </p>
+      <RefineResult refine={facts.onboarding.refine} />
+    </StepCard>
+  );
 }
 
 /** The proving refine's result (runbook step 8): what the newest refine task did. */

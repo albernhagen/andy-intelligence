@@ -54,9 +54,17 @@ describe("project_setup (AI-287 parity with GET /api/projects/{id}/setup)", () =
       const viaRest = await rest(id);
       expect(viaMcp.isError).toBe(false);
       expect(viaRest.status).toBe(200);
-      const { onboarding, ...checklist } = viaMcp.data as { onboarding: unknown };
+      const { onboarding, owners, ...checklist } = viaMcp.data as {
+        onboarding: { steps: { key: string; owner: string }[] };
+        owners: { step: string; owner: string }[];
+      };
       expect(checklist).toEqual(viaRest.body);
       expect(onboarding).toEqual((await rest(id, "onboarding")).body);
+      // AI-566: each step's owner, the product steps Andy's, the onboarding ones as the web shows.
+      expect(owners.find((o) => o.step === "brief")?.owner).toBe("andy");
+      expect(owners.find((o) => o.step === "baseline_pr")?.owner).toBe("andy");
+      for (const s of onboarding.steps)
+        expect(owners.find((o) => o.step === s.key)?.owner).toBe(s.owner);
     }
   });
 
