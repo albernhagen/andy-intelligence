@@ -251,6 +251,7 @@ describe("MCP OAuth flow (MCP SDK client)", () => {
       "set_plan_approval",
       "set_runs_at_once",
       "set_spend_caps",
+      "set_system_review",
       "set_ticket_parent",
       "set_worker",
       "start_draft_brief",

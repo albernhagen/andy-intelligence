@@ -1,5 +1,10 @@
 import type { Hono } from "hono";
-import type { ReleaseService, RunService, VerifyingChecks } from "@andy/domain";
+import type {
+  ReleaseService,
+  RunService,
+  VerifyingChecks,
+  WeeklyReviewService,
+} from "@andy/domain";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { z } from "@hono/zod-openapi";
 import type { AuthEnv } from "./auth";
@@ -22,6 +27,8 @@ export const RUNNER_AWAY_PATH = "/runners/:runnerId/away";
 export const VERIFYING_CHECK_PATH = "/projects/:projectId/tickets/:ticketId/verifying-check";
 /** A release request's run check, queued after its dispatch (AI-199, ADR-0160). */
 export const RELEASE_CHECK_PATH = "/projects/:projectId/release-requests/:requestId/check";
+/** The weekly system reviews' pass, which queues the next one (AI-588, ADR-0221). */
+export const WEEKLY_REVIEWS_PASS_PATH = "/system-reviews/weekly-pass";
 /** Verified watchdog calls per instance per minute (max 2 instances; ADR-0028). */
 export const RUN_WATCHDOG_RATE_LIMIT = 30;
 
@@ -61,6 +68,8 @@ export interface RunWatchdogDeps {
   verifying?: Pick<VerifyingChecks, "check">;
   /** The release run check (AI-199); its route is absent when unset. */
   release?: Pick<ReleaseService, "check">;
+  /** The weekly system reviews' pass (AI-588); its route is absent when unset. */
+  weeklyReviews?: Pick<WeeklyReviewService, "pass" | "scheduleNext">;
   now?: () => Date;
 }
 
@@ -148,6 +157,24 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
     });
   }
 
+  const weekly = deps.weeklyReviews;
+  if (weekly) {
+    app.post(WEEKLY_REVIEWS_PASS_PATH, async (c) => {
+      if (!(await verified(c.req.header("authorization"), "weekly-reviews"))) {
+        return c.json({ error: "unauthenticated" }, 401);
+      }
+      if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
+      // Queued first, so a pass that dies midway still has a next one.
+      const next = await weekly.scheduleNext();
+      const results = await weekly.pass();
+      log("INFO", "weekly review pass delivered", {
+        next,
+        started: results.filter((r) => r.outcome === "started").length,
+      });
+      return c.json({ next, results }, 200);
+    });
+  }
+
   const runnerAway = deps.runnerAway;
   if (runnerAway) {
     app.post(RUNNER_AWAY_PATH, async (c) => {
@@ -176,10 +203,13 @@ export const publicRoutes: RouteModule = (app, s) => {
     runs: s.runs,
     verifying: s.verifying,
     ...(s.releaseRequests ? { release: s.releaseRequests } : {}),
+    ...(s.weeklyReviews ? { weeklyReviews: s.weeklyReviews } : {}),
     ...(runners ? { runnerAway: (id: string) => runners.checkAway(id, s.dispatchNext) } : {}),
     verify:
       watchdog.verifyInvokerToken ??
       invokerTokenVerifier(watchdog.publicUrl, watchdog.invokerEmail),
     now: s.now,
   });
+  // AI-588: each boot makes sure the next weekly review pass is queued (idempotent per pass time).
+  void s.weeklyReviews?.scheduleNext();
 };

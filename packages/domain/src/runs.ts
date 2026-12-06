@@ -1,5 +1,8 @@
 import {
   ACTIVE_RUN_STATUSES,
+  WEEKLY_REVIEW_STEPS,
+  weeklyReviewTypeOf,
+  type WeeklyReviewType,
   ADR_NUMBER_MAX,
   DEFAULT_ROUTING,
   BuildOutput,
@@ -105,6 +108,7 @@ import { RefineGate } from "./refine-gate";
 import { DomainError } from "./errors";
 import type { EpicBreakdownService } from "./epic-breakdown";
 import { MILESTONE_REVIEW_RUN, type MilestoneReviewService } from "./milestone-review";
+import { WEEKLY_REVIEW_RUN, type WeeklyReviewService } from "./weekly-reviews";
 import { ticketByRef } from "./ticket-reads";
 import { requireCan } from "./permissions";
 import { TIER_ROUTES } from "./tiers";
@@ -330,6 +334,8 @@ export class RunService {
       MilestoneReviewService,
       "prepareTask" | "started" | "startFailed" | "applyRun" | "ended"
     > | null = null,
+    /** Weekly system reviews (AI-588): stores their results; null: they can't start. */
+    private readonly weeklyReviews: Pick<WeeklyReviewService, "applyRun"> | null = null,
   ) {}
 
   /** The refine gate with this service's tracker, clock and night launches. */
@@ -701,6 +707,87 @@ export class RunService {
         err instanceof Error ? err.message : String(err),
         null, // a dispatch failure may follow a launched job: the start stays counted
       );
+      throw err;
+    }
+  }
+
+  /**
+   * A weekly system review's agent task (AI-588, ADR-0221), started only by the control plane's
+   * weekly pass (`WeeklyReviewService`), which checks the week's caps first: read-only on the
+   * project's first repo, strong tier, WEEKLY_REVIEW_RUN's turns and deadline, never retried.
+   * Refused while paused, with one of its type in flight, at the project's dial or the global cap;
+   * the spend caps apply.
+   */
+  async requestWeeklyReview(
+    projectId: string,
+    type: WeeklyReviewType,
+    prompt: string,
+  ): Promise<Run> {
+    if (!this.executor || !this.weeklyReviews) {
+      throw new DomainError("executor_unavailable", "no executor: connect GitHub first");
+    }
+    const project = await this.tracker.getProject(projectId);
+    if (!project) throw notFound("project", projectId);
+    if (project.paused) throw new DomainError("paused", `dispatch is paused for ${project.key}`);
+    const repo = project.repos[0];
+    if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
+    const step = WEEKLY_REVIEW_STEPS[type];
+    const everywhere = await this.inFlightEverywhere();
+    const active = everywhere.filter((r) => r.projectId === projectId);
+    if (active.some((r) => r.step === step)) {
+      throw new DomainError("run_limit", `a ${step} task for ${project.key} is in flight`);
+    }
+    if (active.filter(countsForDial).length >= project.runsAtOnce) {
+      throw new DomainError(
+        "run_limit",
+        `project ${project.key} is at its agent-tasks-at-once dial`,
+        [`limit: ${project.runsAtOnce}`],
+      );
+    }
+    if (everywhere.length >= MAX_ACTIVE_RUNS_GLOBAL) {
+      throw new DomainError("run_limit", "the cap on agent tasks across all projects is reached", [
+        `limit: ${MAX_ACTIVE_RUNS_GLOBAL}`,
+      ]);
+    }
+    const run = await this.runs.create({
+      projectId,
+      ticketId: null,
+      step,
+      route: TIER_ROUTES.strong,
+      tier: "strong",
+      deadline: new Date(
+        this.now().getTime() + WEEKLY_REVIEW_RUN.timeoutMinutes * 60_000,
+      ).toISOString(),
+      prompt,
+      maxTurns: WEEKLY_REVIEW_RUN.maxTurns,
+    });
+    const after = await this.inFlightEverywhere();
+    const inProject = after.filter((r) => r.projectId === projectId);
+    const won =
+      after.slice(0, MAX_ACTIVE_RUNS_GLOBAL).some((r) => r.id === run.id) &&
+      inProject
+        .filter(countsForDial)
+        .slice(0, project.runsAtOnce)
+        .some((r) => r.id === run.id) &&
+      inProject.find((r) => r.step === step)?.id === run.id;
+    if (!won) {
+      await this.fail(run.id, "another agent task started at the same time");
+      throw new DomainError("run_limit", `project ${project.key} has no free agent task slot`);
+    }
+    const budget = await this.reserveSpend(run).catch(async (err: unknown) => {
+      await this.fail(run.id, err instanceof Error ? err.message : String(err));
+      throw err;
+    });
+    try {
+      return await this.dispatchRun(
+        run,
+        null,
+        repo,
+        `Started a ${step} task (${run.route.model})`,
+        budget,
+      );
+    } catch (err) {
+      await this.closeSpend(run);
       throw err;
     }
   }
@@ -1679,6 +1766,19 @@ export class RunService {
         status = "failed";
         error = applied.error;
         log("WARNING", "milestone-review result rejected", { runId: run.id, error });
+      } else {
+        summary = applied.summary.slice(0, RUN_SUMMARY_MAX);
+      }
+    }
+    // AI-588: stored as the week's system review run, or the rejected result fails the run.
+    if (weeklyReviewTypeOf(run.step) && status === "succeeded") {
+      const applied = this.weeklyReviews
+        ? await this.weeklyReviews.applyRun(run, result.output)
+        : { error: "weekly reviews aren't wired on this instance" };
+      if ("error" in applied) {
+        status = "failed";
+        error = applied.error;
+        log("WARNING", "weekly review result rejected", { runId: run.id, error });
       } else {
         summary = applied.summary.slice(0, RUN_SUMMARY_MAX);
       }

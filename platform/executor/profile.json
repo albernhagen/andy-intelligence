@@ -88,6 +88,21 @@
       "allow": ["Read", "Glob", "Grep"],
       "deny": ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch"]
     },
+    "architecture-review": {
+      "$comment": "AI-588, ADR-0221: the weekly architecture review, read-only; findings go back as its result.",
+      "allow": ["Read", "Glob", "Grep"],
+      "deny": ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch"]
+    },
+    "design-review": {
+      "$comment": "AI-588, ADR-0221: the weekly design review, read-only; findings go back as its result.",
+      "allow": ["Read", "Glob", "Grep"],
+      "deny": ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch"]
+    },
+    "product-review": {
+      "$comment": "AI-588, ADR-0221: the weekly product review, read-only; findings go back as its result.",
+      "allow": ["Read", "Glob", "Grep"],
+      "deny": ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch"]
+    },
     "verify": {
       "$comment": "AI-188, ADR-0159: the verify task reads the repo at the deployed commit and fetches pages of the deployed app, nothing else. ${VERIFY_HOST} is the deployment URL's host, checked by the workflow's context job; scripts/executor-profile.mjs refuses this step without one. No Bash: no writes, no other network, and no request but WebFetch's GET, so prod stays read-only.",
       "allow": ["Read", "Glob", "Grep", "WebFetch(domain:${VERIFY_HOST})"],

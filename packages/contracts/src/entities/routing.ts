@@ -83,6 +83,10 @@ export const LATER_STEP_TIERS = {
   "refine-chat": "strong",
   // AI-483: the milestone-end review weighs the whole milestone.
   "milestone-review": "strong",
+  // AI-588: the weekly system reviews read the whole repo against its docs.
+  "architecture-review": "strong",
+  "design-review": "strong",
+  "product-review": "strong",
 } as const;
 
 const StepTiers = z.preprocess(

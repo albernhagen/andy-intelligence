@@ -22,6 +22,7 @@ import type {
   TicketType,
   Worker,
   WorkerChoice,
+  ProjectSystemReviews,
 } from "@andy/contracts";
 import { RoutingConfig } from "@andy/contracts";
 import { ApiError, unwrap, useApi } from "./api";
@@ -668,6 +669,7 @@ export function useUpdateProject(projectId: string) {
       autoBump?: boolean;
       autoCatchUp?: boolean;
       autoPlan?: boolean;
+      systemReviews?: ProjectSystemReviews;
       dailyQuestionCap?: number;
       autoBuild?: boolean;
       buildEnabled?: boolean;

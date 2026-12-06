@@ -28,6 +28,7 @@ export const SETTING_LABELS: Record<keyof ProjectSettings, string> = {
   autoBump: "Auto-bump security fixes",
   autoCatchUp: "Auto catch-up with the platform",
   autoPlan: "Auto-plan",
+  systemReviews: "Weekly reviews",
   dailyQuestionCap: "Questions per day",
   autoMerge: "Auto-merge",
   mergeMode: "Merge mode",
@@ -137,6 +138,16 @@ export function settingValue(v: unknown, field?: string): string {
       : undefined;
     return options?.[v]?.label ?? v;
   }
+  // Switches by name (AI-588: weekly reviews): "architecture on, design off".
+  if (
+    typeof v === "object" &&
+    !Array.isArray(v) &&
+    Object.values(v).every((x) => typeof x === "boolean")
+  ) {
+    return Object.entries(v as Record<string, boolean>)
+      .map(([k, on]) => `${k} ${on ? "on" : "off"}`)
+      .join(", ");
+  }
   return JSON.stringify(v);
 }
 
@@ -198,6 +209,18 @@ export const STEP_LABELS: Record<RunStep, RoutingLabel> = {
   "milestone-review": {
     name: "Milestone review",
     description: "Reviews a finished milestone's architecture, security and product",
+  },
+  "architecture-review": {
+    name: "Weekly architecture review",
+    description: "Checks the code against its architecture docs, ADRs and agent rules, once a week",
+  },
+  "design-review": {
+    name: "Weekly design review",
+    description: "Reviews the web UI's design once a week",
+  },
+  "product-review": {
+    name: "Weekly product review",
+    description: "Reviews what shipped against the brief once a week",
   },
 };
 

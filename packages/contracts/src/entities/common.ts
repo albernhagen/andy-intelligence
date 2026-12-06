@@ -64,6 +64,9 @@ export type HarnessKey = z.infer<typeof HarnessKey>;
  * `milestone-review` (AI-483, ADR-0200) reviews a finished milestone read-only; its runs carry the
  * milestone, not a ticket.
  * `fix` (AI-443, ADR-0178) fixes failed required checks on an open agent PR; an editing step like sync.
+ * `architecture-review`, `design-review` and `product-review` (AI-588, ADR-0221) are the weekly
+ * system reviews: read-only, project-level (no ticket); one step per review type, so each loads its
+ * own procedure and has its own tier.
  */
 export const RunStep = z.enum([
   "refine",
@@ -85,6 +88,9 @@ export const RunStep = z.enum([
   "fix",
   "refine-chat",
   "milestone-review",
+  "architecture-review",
+  "design-review",
+  "product-review",
 ]);
 export type RunStep = z.infer<typeof RunStep>;
 

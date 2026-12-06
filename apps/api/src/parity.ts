@@ -304,6 +304,7 @@ export const PARITY: readonly ParityEntry[] = [
       "set_auto_plan",
       "set_auto_refine",
       "set_daily_question_cap",
+      "set_system_review",
       "set_default_executor",
       "set_default_worker",
       "set_deploy_kind",

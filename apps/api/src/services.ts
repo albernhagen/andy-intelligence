@@ -36,6 +36,7 @@ import {
   EpicBreakdownService,
   MilestoneReviewService,
   SystemReviewService,
+  WeeklyReviewService,
   ProjectTaskResults,
   TicketService,
   WaitingMergesReader,
@@ -160,6 +161,8 @@ export interface Services extends Required<ToolServices> {
   verification: VerificationService | null;
   /** The system review record (AI-583, ADR-0218); null without its store or milestones. */
   systemReviews: SystemReviewService | null;
+  /** Weekly system reviews (AI-588, ADR-0221); null without the record's store. */
+  weeklyReviews: WeeklyReviewService | null;
 }
 
 /** A module's routes: registered from its own file and listed once in `public-routes.ts` or `api-routes.ts`. */
@@ -438,7 +441,19 @@ export function createServices(raw: AppDeps): Services {
     github?.publicUrl ?? "",
     deps.nightLaunches ?? null,
   );
-  const runs = new RunService(
+  // AI-588: weekly system reviews; their tasks start through `runs`, their results land in the
+  // system review record. Null without the record's store.
+  const weeklyReviews: WeeklyReviewService | null = deps.systemReviews
+    ? new WeeklyReviewService({
+        tracker: deps.tracker,
+        store: deps.systemReviews,
+        runs: deps.runs,
+        start: (projectId, type, prompt) => runs.requestWeeklyReview(projectId, type, prompt),
+        queue: deps.watchdog?.queue ?? null,
+        now,
+      })
+    : null;
+  const runs: RunService = new RunService(
     deps.tracker,
     deps.runs,
     connection ? new ClaudeCodeActionsExecutor(new ConnectedCodeHost(connection)) : null,
@@ -458,6 +473,7 @@ export function createServices(raw: AppDeps): Services {
     verifyResults,
     catalogNow,
     milestoneTasks,
+    weeklyReviews,
   );
   const refiner = new RefineDispatcher(deps.tracker, deps.runs, runs, now, deps.milestones ?? null);
   // AI-124/AI-125: when a launch ends, its morning PR opens (or an empty epic branch goes),
@@ -992,6 +1008,7 @@ export function createServices(raw: AppDeps): Services {
     autoPlan,
     milestoneReviews: reviews,
     systemReviews,
+    weeklyReviews,
     configProposals,
     configRevert,
     routing,

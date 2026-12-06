@@ -1,6 +1,12 @@
 import { useEffect, useId, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
-import { AUTO_PLAN_LIMITS, MergeMode, type Project } from "@andy/contracts";
+import {
+  AUTO_PLAN_LIMITS,
+  LIVE_WEEKLY_REVIEW_TYPES,
+  MergeMode,
+  type Project,
+  type WeeklyReviewType,
+} from "@andy/contracts";
 import { suggestedMergeMode } from "@andy/domain";
 import { LayerOrderHint } from "@/components/RouteLayers";
 import { BaselineStatus } from "@/components/BaselineStatus";
@@ -179,6 +185,9 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
           <AutoPlanSwitch project={project} />
           <AutoBumpSwitch project={project} />
           <AutoCatchUpSwitch project={project} />
+          {LIVE_WEEKLY_REVIEW_TYPES.map((type) => (
+            <WeeklyReviewSwitch key={type} project={project} type={type} />
+          ))}
           <BuildsSwitch project={project} />
           <AutoBuildSwitch project={project} />
           <MilestonesInOrderSwitch project={project} />
@@ -289,6 +298,38 @@ function AutoPlanSwitch({ project }: { project: Project }) {
       checked={project.autoPlan}
       disabled={update.isPending}
       onCheckedChange={(autoPlan) => update.mutate({ autoPlan })}
+      state={update}
+    />
+  );
+}
+
+/** What each weekly review checks, as its switch says (AI-588). */
+const WEEKLY_REVIEW_TEXT: Record<WeeklyReviewType, { label: string; checks: string }> = {
+  architecture: {
+    label: "Weekly architecture review",
+    checks:
+      "checks the code against its architecture docs, ADRs and agent rules (drift, missing ADRs, vendor details leaking past ports)",
+  },
+  design: { label: "Weekly design review", checks: "reviews the web UI's design" },
+  product: { label: "Weekly product review", checks: "reviews what shipped against the brief" },
+};
+
+/**
+ * On (the default): a read-only agent task reviews the repo once a week and its findings land in
+ * the system review record (AI-588, ADR-0221). Off: no weekly review of this type.
+ */
+function WeeklyReviewSwitch({ project, type }: { project: Project; type: WeeklyReviewType }) {
+  const update = useUpdateProject(project.id);
+  const text = WEEKLY_REVIEW_TEXT[type];
+  return (
+    <SwitchRow
+      label={text.label}
+      description={`Once a week a read-only agent task ${text.checks}; its findings are stored as that week's review. At most 2 tries a week. Off: no weekly ${type} review on this project.`}
+      checked={project.systemReviews[type]}
+      disabled={update.isPending}
+      onCheckedChange={(on) =>
+        update.mutate({ systemReviews: { ...project.systemReviews, [type]: on } })
+      }
       state={update}
     />
   );
