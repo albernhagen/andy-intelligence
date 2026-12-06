@@ -23,6 +23,14 @@ Per-project settings Andy changes. Environments (AI-160), deploy kind (AI-387), 
 
 - Owner only. A wrong value does nothing until an M6 ticket reads it; the change log shows who set it and reverts it.
 
+## Baseline config (AI-582, ADR-0217)
+
+Per project: each baseline path or ruleset rule `follow` (default), `off` or `keep-local` with a reason; catch-up skips; an auto-update pause (at most 90 days). Stored in `baselineConfigs/{projectId}` (server-only).
+
+- **Who:** owner only (`change_baseline_config` in `permissions.ts`); agents and the system get `forbidden`. No entry point yet: the web screen and MCP tools come with AI-586, each logged in Settings changes.
+- **Locked:** the security floor (`BASELINE_SECURITY_FLOOR`, `packages/domain/src/baseline-config.ts`) is refused by the setters and ignored by the resolver if stored.
+- Risk: [R-AI-582](risks/R-AI-582.md).
+
 ## Settings change log and revert (AI-119: M4.12)
 
 Every settings write (this file's and those in `ui-and-mcp.md`) is logged; the log can be read and a change reverted.
