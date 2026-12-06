@@ -130,7 +130,8 @@ export class SettingsRollout {
     return results;
   }
 
-  private async configAt(sha: string) {
+  /** The settings config at source commit `sha` (a full or abbreviated sha, or a branch). */
+  async configAt(sha: string) {
     const texts = new Map<string, string>();
     for (const f of CONFIG_FILES) {
       const text = await this.codeHost.readFile(
