@@ -1,6 +1,6 @@
 import { useEffect, useId, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
-import { MergeMode, type Project } from "@andy/contracts";
+import { AUTO_PLAN_LIMITS, MergeMode, type Project } from "@andy/contracts";
 import { suggestedMergeMode } from "@andy/domain";
 import { LayerOrderHint } from "@/components/RouteLayers";
 import { BaselineStatus } from "@/components/BaselineStatus";
@@ -176,6 +176,7 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
           <MergeModePicker project={project} />
           <PlanApprovalPicker project={project} />
           <AutoRefineSwitch project={project} />
+          <AutoPlanSwitch project={project} />
           <AutoBumpSwitch project={project} />
           <AutoCatchUpSwitch project={project} />
           <BuildsSwitch project={project} />
@@ -270,6 +271,24 @@ function AutoRefineSwitch({ project }: { project: Project }) {
       checked={project.autoRefine}
       disabled={update.isPending}
       onCheckedChange={(autoRefine) => update.mutate({ autoRefine })}
+      state={update}
+    />
+  );
+}
+
+/**
+ * On: planning chains itself (AI-546): the current milestones' epics and each epic's tickets are
+ * drafted on their own, at most 8 a day; drafts wait in Needs-you. Off: draft each by hand.
+ */
+function AutoPlanSwitch({ project }: { project: Project }) {
+  const update = useUpdateProject(project.id);
+  return (
+    <SwitchRow
+      label={SETTING_LABELS.autoPlan}
+      description={`Once a milestone is approved and current${project.milestonesInOrder ? " (the first one not done)" : ""}, its epics are drafted if it has none, and each epic with no tickets gets its tickets drafted: at most ${AUTO_PLAN_LIMITS.perDay} drafts a day. Drafts wait in Needs-you for your answers and approval. Off: press Draft tickets on each epic.`}
+      checked={project.autoPlan}
+      disabled={update.isPending}
+      onCheckedChange={(autoPlan) => update.mutate({ autoPlan })}
       state={update}
     />
   );
