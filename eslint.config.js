@@ -57,6 +57,26 @@ export default [
     },
   },
   {
+    // Motion started from script ignores reduced motion; screens were captured mid-scroll
+    // (AI-594). Go through apps/web/src/lib/motion.ts, which honours it (AI-598).
+    files: ["apps/web/src/**/*.{ts,tsx}"],
+    ignores: ["apps/web/src/**/*.test.{ts,tsx}"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "Property[key.name='behavior'][value.value='smooth']",
+          message:
+            "Use scrollIntoViewGently from @/lib/motion: it honours reduced motion (AI-598).",
+        },
+        {
+          selector: "CallExpression[callee.property.name='animate'][arguments.length>=2]",
+          message: "Use animateGently from @/lib/motion: it honours reduced motion (AI-598).",
+        },
+      ],
+    },
+  },
+  {
     files: ["scripts/**/*.mjs"],
     languageOptions: { globals: { process: "readonly" } },
   },

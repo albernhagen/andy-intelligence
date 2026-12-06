@@ -70,6 +70,7 @@ function facts(over: Partial<OnboardingFacts> = {}): OnboardingFacts {
       url: "https://github.com/albernhagen/widgets/actions/runs/1",
     },
     buildEnabled: true,
+    autoRefine: true,
     deployKind: "none",
     deployed: false,
     marks: {
@@ -142,10 +143,27 @@ describe("onboarding", () => {
     expect(o.complete).toBe(false);
   });
 
+  it("GivenEveryFactAndMark_WhenDecided_ThenEachStepCarriesItsOwner", () => {
+    // AI-566: the App's steps are the system's; marks and the always-Andy steps are his.
+    const owners = Object.fromEntries(onboarding(facts()).steps.map((s) => [s.key, s.owner]));
+    expect(owners).toMatchObject({
+      repo_app: "system",
+      baseline_pr: "andy",
+      repo_settings: "system",
+      reusable_workflows: "andy",
+      model_routing: "system",
+      proving_refine: "system",
+      builds_on: "andy",
+    });
+  });
+
   it("GivenARepo_WhenDecided_ThenEveryCommandHasTheRepoFilledIn", () => {
     const commands = onboardingCommands(facts()).map((c) => c.text);
 
-    expect(commands).toContain(`gh repo create ${REPO} --public`);
+    // AI-566: Add project picks the repo; no create or onboard command is left.
+    expect(commands.some((c) => c.includes("gh repo create") || c.includes(" onboard "))).toBe(
+      false,
+    );
     expect(commands).toContain(`npx -y github:albernhagen/andy-intelligence#v1.3.0 token ${REPO}`);
     expect(commands.filter((c) => c.includes("<owner>"))).toEqual([]);
   });
@@ -190,7 +208,8 @@ describe("onboarding", () => {
     expect(step(o, "agent_environment").link?.url).toBe(
       `https://github.com/${REPO}/settings/environments`,
     );
-    expect(step(o, "repo_app").link?.url).toBe("https://github.com/apps/andy-ai/installations/new");
+    // The App sees the repo: nothing to install.
+    expect(step(o, "repo_app").link).toBeNull();
   });
 
   it("GivenNoMarks_WhenDecided_ThenTheEnvironmentStepIsNotYetAndShowsNoMark", () => {
@@ -372,6 +391,9 @@ describe("onboarding", () => {
     const o = onboarding(facts({ repo: { kind: "not_installed", repo: REPO } }));
 
     expect(step(o, "repo_app").status).toBe("not_yet");
+    // AI-566: installing the App is Andy's card, with the install link.
+    expect(step(o, "repo_app")).toMatchObject({ owner: "andy", commands: [] });
+    expect(step(o, "repo_app").link?.url).toBe("https://github.com/apps/andy-ai/installations/new");
     expect(step(o, "baseline_pr").status).toBe("unknown");
     expect(step(o, "repo_settings").checks[0]?.detail).toMatch(/install it first/);
     expect(o.limits.filter((l) => l.key !== "one_repo").map((l) => l.status)).toEqual(
@@ -586,8 +608,20 @@ describe("onboarding", () => {
     const o = onboarding(facts({ repo: { kind: "no_repo" } }));
 
     expect(o.repo).toBeNull();
-    expect(step(o, "repo_app").commands[0]?.text).toBe("gh repo create <owner>/<name> --public");
+    expect(step(o, "repo_app").commands).toEqual([]);
+    // AI-566: the fix is adding a repo in project settings, not installing the App.
+    expect(step(o, "repo_app").link).toBeNull();
+    expect(step(o, "repo_app").instruction).toMatch(/^The project has no repo: add one/);
     expect(step(o, "reviewer_token").link).toBeNull();
+  });
+
+  it("GivenARepoReadThatFailed_WhenDecided_ThenTheRepoStepNamesTheErrorWithNoInstallLink", () => {
+    const o = onboarding(facts({ repo: { kind: "error", repo: REPO, error: "GitHub 502" } }));
+
+    expect(step(o, "repo_app").instruction).toMatch(
+      /^Couldn't read the project's repo \(GitHub 502\)/,
+    );
+    expect(step(o, "repo_app").link).toBeNull();
   });
 
   it("GivenAFailedRefine_WhenDecided_ThenTheRefineStepSaysWhy", () => {

@@ -16,6 +16,7 @@ import {
 import type { AgentTokenFact } from "./agent-token-sync";
 import { baselineBranch } from "./baseline-branch";
 import { agentTokenSteps } from "./onboarding-agent-token";
+import { stepOwner } from "./onboarding-owner";
 import { BASELINE_FILES } from "./setup-checklist";
 
 /**
@@ -120,6 +121,8 @@ export interface OnboardingFacts {
   appInstallUrl: string | null;
   refine: ProvingRefine;
   buildEnabled: boolean;
+  /** Auto-refine (ADR-0054) starts the first refine on an Up-next ticket on its own (AI-566). */
+  autoRefine: boolean;
   /** The project's deploy kind (ADR-0114): `none` has no deploy environments to apply. */
   deployKind: DeployKind;
   /** The project has a succeeded deployment: its environments are applied already. */
@@ -278,7 +281,7 @@ export function missingBaselineFiles(
 
 const prName = (pr: BaselinePrFact) => (pr.kind === "update" ? "update PR" : "baseline PR");
 
-type StepSpec = Omit<OnboardingStep, "status" | "marked" | "label">;
+type StepSpec = Omit<OnboardingStep, "status" | "marked" | "label" | "owner">;
 
 function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
   const repo = repoName(f.repo);
@@ -423,13 +426,20 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
   return {
     repo_app: {
       key: "repo_app",
+      // AI-566: Add project picks a repo the App already sees; nothing to run.
       instruction:
-        "Create the repo if it's new, then run onboard: it sets both Claude tokens, writes the baseline (an existing repo gets a PR it waits on and asks to merge), applies the settings and checks them, so the baseline PR, repo settings, reusable workflows and both token steps are done (mark the ones the app can't read). Then install the GitHub App on the repo.",
-      commands: [
-        { label: "Create the repo (a new one only)", text: `gh repo create ${repo} --public` },
-        { label: "Onboard (new or existing repo)", text: baseline(`onboard ${repo}`) },
-      ],
-      link: link("Install the GitHub App", f.appInstallUrl),
+        f.repo.kind === "no_repo"
+          ? "The project has no repo: add one in project settings, then install the GitHub App on it if Add project's picker didn't list it."
+          : f.repo.kind === "error"
+            ? `Couldn't read the project's repo (${f.repo.error}). Press Check again; if it keeps failing, the error says what to fix.`
+            : f.repo.kind === "not_installed"
+              ? "The GitHub App can't see the project's repo: install it on the repo, then this step reads done."
+              : "The project's repo, with the GitHub App installed on it. Add project picks it; nothing to run.",
+      commands: [],
+      // No repo: the fix is in project settings (in the app), so no outside link.
+      link:
+        // A failed read: the App may well be installed, so no install link.
+        f.repo.kind !== "not_installed" ? null : link("Install the GitHub App", f.appInstallUrl),
       how: "live",
       checks: repoChecks,
     },
@@ -629,11 +639,13 @@ export function onboarding(f: OnboardingFacts): Onboarding {
   const steps: OnboardingStep[] = ORDER.map((key) => {
     const spec = all[key];
     const marked = isMarkable(key) ? (f.marks[key] ?? null) : null;
+    const status = stepStatus(spec.how, spec.checks, marked !== null);
     return {
       ...spec,
       label: ONBOARDING_LABELS[key],
       marked,
-      status: stepStatus(spec.how, spec.checks, marked !== null),
+      status,
+      owner: stepOwner({ ...spec, marked, status }, f.refine, f.autoRefine),
     };
   });
   return {
