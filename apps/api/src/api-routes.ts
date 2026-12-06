@@ -16,6 +16,7 @@ export { apiRoutes as dora } from "./dora";
 export { apiRoutes as epicBreakdown } from "./epic-breakdown";
 export { apiRoutes as epics } from "./epics";
 export { apiRoutes as baselineDrift } from "./github/baseline-drift";
+export { apiRoutes as repoChoices } from "./github/repo-choices";
 export { apiRoutes as githubSetup } from "./github/setup";
 export { apiRoutes as ideate } from "./ideate";
 export { apiRoutes as inFlight } from "./in-flight";

@@ -203,9 +203,10 @@ describe("list_needs_me", () => {
           prUrl: "https://github.com/albernhagen/andy-intelligence/pull/9",
           mergeMode: "all-clean",
           reasons: ["kept_path"],
-          // No code host connected here: listed without its release note or a queue.
+          // No code host connected here: listed without its release note, a queue or evidence.
           note: null,
           queue: null,
+          evidence: null,
         },
       ],
       truncated: false,

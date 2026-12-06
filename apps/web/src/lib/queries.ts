@@ -958,6 +958,19 @@ export function useGitHub() {
   });
 }
 
+/**
+ * Add project's repo picker (AI-562): repos the GitHub App can see, with their project and
+ * suggested name and key. Read when the form opens and on Refresh, never polled.
+ */
+export function useRepoChoices() {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["github", "repos"],
+    queryFn: async () => unwrap(await api.GET("/api/github/repos")),
+    retry: false,
+  });
+}
+
 export function useConnectGitHub() {
   const api = useApi();
   return useWrite(async (code: string) =>
@@ -1043,23 +1056,23 @@ export function useReleases(projectId: string, env: "prod" | "dev") {
 }
 
 /**
- * What promote and rollback would ship by default (AI-199: M6.12): the newest prod and dev
- * deployments from the releases listing, which the component reads with the domain's rules.
+ * What promote would ship by default (AI-199: M6.12): the newest dev deployments from the
+ * releases listing, which the component reads with the domain's rules. Only read when the project
+ * has dev; rollback reads each environment's own listing (AI-550).
  */
 export function useReleaseTargets(projectId: string, withDev: boolean) {
   const api = useApi();
   return useQuery({
     ...useLivePoll("slow"),
-    queryKey: ["release-targets", projectId, withDev],
-    queryFn: async () => {
-      const read = async (env: "prod" | "dev") =>
-        unwrap(
-          await api.GET("/api/projects/{projectId}/releases", {
-            params: { path: { projectId }, query: { env, limit: 20 } },
-          }),
-        ).items.map((i) => i.deployment);
-      return { prod: await read("prod"), dev: withDev ? await read("dev") : [] };
-    },
+    queryKey: ["release-targets", projectId],
+    enabled: withDev,
+    queryFn: async () => ({
+      dev: unwrap(
+        await api.GET("/api/projects/{projectId}/releases", {
+          params: { path: { projectId }, query: { env: "dev", limit: 20 } },
+        }),
+      ).items.map((i) => i.deployment),
+    }),
   });
 }
 
