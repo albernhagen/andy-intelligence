@@ -1,0 +1,181 @@
+import { z } from "zod";
+import { Id, Timestamp } from "./common";
+import { MilestoneId } from "./milestone";
+import { ReviewFindingSeverity } from "./milestone-review";
+
+/**
+ * System review record (AI-583, ADR-0218): every review of a project's state (architecture,
+ * security, design, product) is stored as one dated run with a verdict and findings, so the
+ * Reviews page, MCP, alerts and trends read one place. Filled today from the weekly system
+ * security review (when its PR merges) and from milestone-end reviews (AI-483, one run per
+ * section). All text comes from agents or repo files: untrusted, so every field is capped
+ * (ADR-0028).
+ */
+
+export const SYSTEM_REVIEW_LIMITS = {
+  id: 200,
+  summary: 4000,
+  title: 300,
+  evidence: 2000,
+  reason: 500,
+  /** Findings one run stores; the rest are only counted (`severityCounts`, `findingsTotal`). */
+  findings: 100,
+  coverage: 10,
+  label: 200,
+} as const;
+
+/** Runs `SystemReviewStore.list` returns at most per project, newest first. */
+export const SYSTEM_REVIEW_LIST_MAX = 100;
+
+const L = SYSTEM_REVIEW_LIMITS;
+const capped = (max: number) => z.string().trim().min(1).max(max);
+
+export const SystemReviewType = z.enum(["architecture", "security", "design", "product"]);
+export type SystemReviewType = z.infer<typeof SystemReviewType>;
+
+/** `fail`: an open critical finding (or the review itself failed); `concerns`: high or medium. */
+export const SystemReviewVerdict = z.enum(["pass", "concerns", "fail"]);
+export type SystemReviewVerdict = z.infer<typeof SystemReviewVerdict>;
+
+/** `open` until Andy decides: turned into a ticket, or dismissed with a reason. */
+export const SystemReviewFindingStatus = z.enum(["open", "ticketed", "dismissed"]);
+export type SystemReviewFindingStatus = z.infer<typeof SystemReviewFindingStatus>;
+
+export const SystemReviewFinding = z.strictObject({
+  /** Stable within its run: a milestone finding's id (`security-2`) or a risk id (`R-AI-109`). */
+  id: z.string().regex(/^[A-Za-z0-9._-]{1,60}$/),
+  severity: ReviewFindingSeverity,
+  title: capped(L.title),
+  /** What the reviewer saw; empty when the source has none beyond the title. */
+  evidence: z.string().max(L.evidence),
+  status: SystemReviewFindingStatus,
+  /** The ticket it became (`ticketed`); null otherwise or while it is being made. */
+  ticketKey: z.string().max(20).nullable(),
+  /** Why Andy dismissed it; null otherwise. */
+  reason: z.string().max(L.reason).nullable(),
+});
+export type SystemReviewFinding = z.infer<typeof SystemReviewFinding>;
+
+/** Where a run came from, so a reader can open it and the record stays idempotent. */
+export const SystemReviewSource = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("milestone_review"),
+    milestoneId: MilestoneId,
+    milestoneName: z.string().max(200),
+    /** The agent task whose result this is; decisions belong to it. */
+    reviewRunId: Id,
+  }),
+  z.strictObject({
+    kind: z.literal("security_review_pr"),
+    /** "owner/name". */
+    repo: z.string().min(3).max(200),
+    number: z.number().int().positive(),
+    url: z.url().max(500),
+    mergeSha: z.string().regex(/^[0-9a-f]{40}$/),
+  }),
+]);
+export type SystemReviewSource = z.infer<typeof SystemReviewSource>;
+
+/** One scope the reviewer had to cover (security today), as its CI proved it. */
+export const SystemReviewCoverage = z.strictObject({
+  scope: z.string().min(1).max(60),
+  label: z.string().max(L.label),
+  required: z.number().int().min(0),
+  read: z.number().int().min(0),
+  /** Share of `required` the run had to read, 0 to 1. */
+  floor: z.number().min(0).max(1),
+});
+export type SystemReviewCoverage = z.infer<typeof SystemReviewCoverage>;
+
+export const SeverityCounts = z.strictObject({
+  critical: z.number().int().min(0),
+  high: z.number().int().min(0),
+  medium: z.number().int().min(0),
+  low: z.number().int().min(0),
+});
+export type SeverityCounts = z.infer<typeof SeverityCounts>;
+
+export const SystemReviewRun = z.object({
+  /** Also its document id: from its source (`systemReviewRunId`), so a replay rewrites it. */
+  id: z.string().regex(/^[A-Za-z0-9._-]{1,200}$/),
+  projectId: Id,
+  type: SystemReviewType,
+  /** When the review's result landed (milestone) or its PR merged (security). */
+  ranAt: Timestamp,
+  verdict: SystemReviewVerdict,
+  summary: capped(L.summary),
+  source: SystemReviewSource,
+  /** Coverage per scope; empty when the source proves none. */
+  coverage: z.array(SystemReviewCoverage).max(L.coverage),
+  /** Every finding the review reported by severity, those past the findings cap included. */
+  severityCounts: SeverityCounts,
+  /** The findings, worst first, at most SYSTEM_REVIEW_LIMITS.findings. */
+  findings: z.array(SystemReviewFinding).max(L.findings),
+  findingsTotal: z.number().int().min(0),
+  /**
+   * The source's own version (a milestone review's `updatedAt`, a merge's time): the store never
+   * replaces a run with one from an older version, so racing re-records can't undo a decision.
+   */
+  sourceVersion: Timestamp,
+  recordedAt: Timestamp,
+});
+export type SystemReviewRun = z.infer<typeof SystemReviewRun>;
+
+/**
+ * The block CI writes at the end of a weekly system security review's coverage report
+ * (`scripts/security-review-coverage.mjs`, version 1), read when its PR merges. Repo text, so
+ * untrusted: capped.
+ */
+export const SecurityReviewRecord = z.object({
+  version: z.literal(1),
+  coverage: z.array(SystemReviewCoverage).max(L.coverage),
+  openRisks: z
+    .array(
+      z.object({
+        id: z.string().regex(/^[A-Za-z0-9._-]{1,60}$/),
+        severity: ReviewFindingSeverity,
+        title: z.string().trim().min(1).max(1000),
+      }),
+    )
+    .max(L.findings),
+  openRisksTotal: z.number().int().min(0),
+  /** Every open risk by severity, those past the list's cap included. */
+  openRisksBySeverity: SeverityCounts,
+});
+export type SecurityReviewRecord = z.infer<typeof SecurityReviewRecord>;
+
+const SEVERITY_ORDER = ReviewFindingSeverity.options.slice().reverse();
+
+/** Worst first: critical, high, medium, low; stable within a severity. */
+export function worstFirst<T extends { severity: ReviewFindingSeverity }>(xs: readonly T[]): T[] {
+  return xs
+    .map((x, i) => ({ x, i }))
+    .sort(
+      (a, b) =>
+        SEVERITY_ORDER.indexOf(a.x.severity) - SEVERITY_ORDER.indexOf(b.x.severity) || a.i - b.i,
+    )
+    .map(({ x }) => x);
+}
+
+export function severityCounts(xs: readonly { severity: ReviewFindingSeverity }[]): SeverityCounts {
+  const out: SeverityCounts = { critical: 0, high: 0, medium: 0, low: 0 };
+  for (const x of xs) out[x.severity] += 1;
+  return out;
+}
+
+/** The verdict from what a review found: any critical fails; any high or medium is a concern. */
+export function verdictFor(counts: SeverityCounts): SystemReviewVerdict {
+  if (counts.critical > 0) return "fail";
+  return counts.high > 0 || counts.medium > 0 ? "concerns" : "pass";
+}
+
+const safe = (s: string) => s.replace(/[^A-Za-z0-9._-]+/g, "-");
+
+/** A run's id from its source: the same source and type always give the same id. */
+export function systemReviewRunId(source: SystemReviewSource, type: SystemReviewType): string {
+  const id =
+    source.kind === "milestone_review"
+      ? `milestone-${safe(source.milestoneId)}-${safe(source.reviewRunId)}-${type}`
+      : `security-${safe(source.repo)}-${source.number}`;
+  return id.slice(0, L.id);
+}

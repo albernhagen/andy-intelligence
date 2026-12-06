@@ -1,0 +1,39 @@
+import type { Firestore } from "@google-cloud/firestore";
+import { SYSTEM_REVIEW_LIST_MAX, SystemReviewRun, type SystemReviewStore } from "@andy/contracts";
+import { collections, typedCollection } from "./index";
+
+/**
+ * SystemReviewStore on Firestore (AI-583, ADR-0218), server-only (no client reads or writes):
+ * `projects/{projectId}/systemReviews/{runId}`. `put` compares `sourceVersion` inside a
+ * transaction. `list` orders by `ranAt` (a single-field index Firestore keeps by default).
+ * Nothing here logs.
+ */
+export class FirestoreSystemReviewStore implements SystemReviewStore {
+  constructor(private readonly db: Firestore) {}
+
+  private coll(projectId: string) {
+    return typedCollection(this.db, collections.systemReviews.path(projectId), SystemReviewRun);
+  }
+
+  async get(projectId: string, id: string): Promise<SystemReviewRun | null> {
+    return (await this.coll(projectId).doc(id).get()).data() ?? null;
+  }
+
+  async put(run: SystemReviewRun): Promise<SystemReviewRun> {
+    const r = SystemReviewRun.parse(run);
+    const ref = this.coll(r.projectId).doc(r.id);
+    return this.db.runTransaction(async (tx) => {
+      const stored = (await tx.get(ref)).data();
+      if (stored && stored.sourceVersion > r.sourceVersion) return stored;
+      tx.set(ref, r);
+      return r;
+    });
+  }
+
+  async list(projectId: string, limit: number): Promise<SystemReviewRun[]> {
+    const n = Math.max(0, Math.min(limit, SYSTEM_REVIEW_LIST_MAX));
+    if (n === 0) return [];
+    const snap = await this.coll(projectId).orderBy("ranAt", "desc").limit(n).get();
+    return snap.docs.map((d) => d.data());
+  }
+}
