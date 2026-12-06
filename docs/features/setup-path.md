@@ -1,6 +1,6 @@
 # New project setup path
 
-A new project opens on its setup path, `/p/<project>/setup` (AI-373, AI-381): one card at a time, from a new repo to the first agent task. It shows every step of runbook [`managed-project.md`](../runbooks/managed-project.md) in its order (the step table there says how each is checked), with Write the brief, Plan milestones and Approve the plan before the proving refine.
+A new project opens on its setup path, `/p/<project>/setup` (AI-373, AI-381): one card at a time, from a new repo to the first agent task. Each card's buttons stick to the bottom of the screen, so its one main button is always in view (AI-534). It shows every step of runbook [`managed-project.md`](../runbooks/managed-project.md) in its order (the step table there says how each is checked), with Write the brief, Plan milestones and Approve the plan before the proving refine.
 
 - **Repo limits** sit above every step (public, default branch `main`, `pnpm-lock.yaml`, `.nvmrc`, one repo); each failure is named.
 - **Hand steps** show a one-line instruction, each command with the repo filled in and Copy, and the GitHub page. They open in any order.
