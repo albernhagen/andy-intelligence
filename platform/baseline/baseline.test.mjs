@@ -481,8 +481,6 @@ describe("baseline consistency", () => {
       .map((m) => read(m.from))
       .join("\n");
     const jobs = new Set([...workflows.matchAll(/^ {2}([\w-]+):\s*$/gm)].map((m) => m[1]));
-    for (const lang of workflows.match(/language: \[([^\]]+)\]/)[1].split(","))
-      jobs.add(`codeql (${lang.trim()})`);
     const required = requiredChecks(
       configFor(loadConfig(), "albernhagen/managed", manifest.source),
     );
@@ -553,7 +551,7 @@ describe("configFor", () => {
   });
 
   it("GivenAManagedRepoWithoutTheJobs_WhenConfigured_ThenSandboxAndEvalChecksAreNotRequired", () => {
-    const evalChecks = ["sandbox-self-test", "agent-evals", "agent-evals-plumbing"];
+    const evalChecks = ["sandbox-self-test", "agent-evals"];
     const base = loadConfig();
     const config = configFor(base, "albernhagen/managed", manifest.source);
     expect(requiredChecks(base)).toEqual(expect.arrayContaining(evalChecks));

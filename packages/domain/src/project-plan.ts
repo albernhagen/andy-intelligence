@@ -10,6 +10,7 @@ import {
   type Project,
   type ProjectPlan,
   type Run,
+  type SettledAnswer,
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
@@ -17,6 +18,7 @@ import { plainAnswer } from "./brief";
 import {
   carryLateDraftAnswers,
   draftPriorAnswers,
+  nextSettled,
   draftRedraftDue,
   draftRedraftable,
   type DraftPriorAnswers,
@@ -133,6 +135,7 @@ export class ProjectPlanService {
       reason: null,
       epicIds: [],
       answers,
+      settled: planSettled(project.projectPlan),
     };
     await this.tracker.updateProject(projectId, { projectPlan: plan });
     log("project plan proposed", { projectId, milestones: proposal.milestones.length });
@@ -177,6 +180,7 @@ export class ProjectPlanService {
           reason: null,
           epicIds: [],
           answers: carried.answers,
+          settled: planSettled(project.projectPlan),
         }
       : null;
     await this.tracker.updateProject(projectId, {
@@ -422,7 +426,20 @@ export const planRedraftable = (plan: ProjectPlan): boolean =>
  */
 export function planPriorAnswers(plan: ProjectPlan | null): DraftPriorAnswers | null {
   if (!plan || (plan.status !== "proposed" && plan.status !== "rejected")) return null;
-  return draftPriorAnswers(plan.proposal.questions, plan.answers);
+  return draftPriorAnswers(plan.proposal.questions, plan.answers, plan.settled);
+}
+
+/**
+ * AI-559: what a new plan keeps as settled: the previous plan's settled answers and its own, from
+ * a waiting or sent-back plan (an approved one is not redrafted).
+ */
+function planSettled(previous: ProjectPlan | null): SettledAnswer[] {
+  if (!previous || (previous.status !== "proposed" && previous.status !== "rejected")) return [];
+  return nextSettled({
+    questions: previous.proposal.questions,
+    answers: previous.answers,
+    settled: previous.settled,
+  });
 }
 
 /** `carryLateDraftAnswers` for a plan: only a waiting plan's answers are carried. */

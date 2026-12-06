@@ -132,6 +132,23 @@ export function useBoard(projectId: string) {
   });
 }
 
+/**
+ * What each in-review PR waits on (AI-549), apart from the board's own read: session PRs are
+ * judged on the code host, cached two minutes on the server.
+ */
+export function usePrWaits(projectId: string, enabled = true) {
+  const api = useApi();
+  return useQuery({
+    ...useLivePoll("slow"),
+    enabled,
+    queryKey: ["pr-waits", projectId],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/projects/{projectId}/pr-waits", { params: { path: { projectId } } }),
+      ),
+  });
+}
+
 export function useTickets(projectId: string) {
   const api = useApi();
   return useQuery({
@@ -954,6 +971,19 @@ export function useGitHub() {
   return useQuery({
     queryKey: ["github"],
     queryFn: async () => unwrap(await api.GET("/api/github")),
+    retry: false,
+  });
+}
+
+/**
+ * Add project's repo picker (AI-562): repos the GitHub App can see, with their project and
+ * suggested name and key. Read when the form opens and on Refresh, never polled.
+ */
+export function useRepoChoices() {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["github", "repos"],
+    queryFn: async () => unwrap(await api.GET("/api/github/repos")),
     retry: false,
   });
 }
