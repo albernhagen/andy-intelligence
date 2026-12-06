@@ -12,9 +12,10 @@ permissions:
   contents: read
 
 jobs:
-  # One job (AI-554): lint, typecheck, test (with coverage) and build run side by side on the
-  # runner's cores, each logged in its own group, instead of a job per part. Writes the coverage
-  # table and the PR's changed-line coverage to the job summary (AI-407).
+  # One job (AI-554, AI-555): lint, typecheck, test (with coverage), build, actionlint and terraform
+  # (fmt, validate, plan-only tests) run side by side on the runner's cores, each logged in its own
+  # group, instead of a job per part. Writes the coverage table and the PR's changed-line coverage
+  # to the job summary (AI-407).
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -25,21 +26,3 @@ jobs:
           # The PR's merge commit and its base parent, for changed-line coverage.
           fetch-depth: 2
       - uses: ./platform/actions/ci-check
-
-  actionlint:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./platform/actions/actionlint
-
-  terraform:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./platform/actions/terraform-check

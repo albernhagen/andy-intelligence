@@ -1,6 +1,12 @@
 import { z } from "zod";
 import { Timestamp } from "./common";
-import { DRAFT_QUESTION_LIMITS, DraftAnswer, DraftQuestion } from "./question-format";
+import {
+  DRAFT_QUESTION_LIMITS,
+  DraftAnswer,
+  DraftQuestion,
+  SETTLED_ANSWERS_MAX,
+  SettledAnswer,
+} from "./question-format";
 
 /**
  * Brief drafting (AI-412, ADR-0167): Andy's raw notes (ideas, links, pasted docs) in; a
@@ -106,6 +112,8 @@ export const BriefDraft = z.object({
    * the last required one redrafts the brief with them. The default keeps older drafts.
    */
   answers: z.array(DraftAnswer).max(DRAFT_QUESTION_LIMITS.questions).default([]),
+  /** AI-559: answers from earlier drafts, which every redraft's prompt carries. */
+  settled: z.array(SettledAnswer).max(SETTLED_ANSWERS_MAX).default([]),
 });
 export type BriefDraft = z.infer<typeof BriefDraft>;
 

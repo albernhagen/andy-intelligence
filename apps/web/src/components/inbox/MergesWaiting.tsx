@@ -3,6 +3,7 @@ import type { MergeWaitReason, WaitingMerge } from "@andy/contracts";
 import { Badge } from "@/components/ui/badge";
 import { MergeButton, repoOfPullRequest } from "./MergeButton";
 import { InlineMarkdown } from "@/components/Markdown";
+import { MergeEvidence } from "./MergeEvidence";
 
 /** Why a clean PR is Andy's to merge, in words (ADR-0124). */
 export const MERGE_REASON_TEXT: Partial<Record<MergeWaitReason, string>> = {
@@ -20,9 +21,10 @@ export const mergeWhy = (m: WaitingMerge) =>
 
 /**
  * A clean PR the merge mode leaves for Andy (AI-218), picked in the inbox (AI-371): its ticket,
- * the PR, why it is his and its release note (the PR author's text, shown as text). Merging or
- * closing the PR drops it from the inbox. Merge puts it in the merge queue with Andy's click as
- * his approval (AI-388).
+ * the PR, why it is his, the evidence (AI-548: checks, reviews, diff, risk, coverage) and its
+ * release note (the PR author's text, shown as text). Merging or closing the PR drops it from the
+ * inbox. Merge puts it in the merge queue with Andy's click as his approval (AI-388); it sticks to
+ * the bottom of the view, so it stays in reach however long the card is.
  */
 export function MergeDetail({ merge: m }: { merge: WaitingMerge }) {
   const repo = repoOfPullRequest(m.prUrl);
@@ -48,6 +50,7 @@ export function MergeDetail({ merge: m }: { merge: WaitingMerge }) {
         </a>
         <Badge variant="attention">Yours: {mergeWhy(m)}</Badge>
       </p>
+      {m.evidence && <MergeEvidence evidence={m.evidence} prUrl={m.prUrl} />}
       {m.note ? (
         <dl className="grid max-w-2xl grid-cols-[auto_1fr] gap-x-3 gap-y-1">
           {m.note.whatChanged && <Line label="What changed">{m.note.whatChanged}</Line>}
@@ -58,7 +61,9 @@ export function MergeDetail({ merge: m }: { merge: WaitingMerge }) {
         <p className="text-xs text-muted-foreground">No release note read.</p>
       )}
       {repo && (
-        <MergeButton projectId={m.projectId} repo={repo} number={m.prNumber} queue={m.queue} />
+        <div className="sticky bottom-0 z-10 -mx-1 border-t border-border bg-background px-1 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+          <MergeButton projectId={m.projectId} repo={repo} number={m.prNumber} queue={m.queue} />
+        </div>
       )}
     </article>
   );

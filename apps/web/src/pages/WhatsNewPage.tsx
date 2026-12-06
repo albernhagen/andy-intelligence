@@ -61,13 +61,6 @@ export function WhatsNewPage() {
         title="What's new"
         actions={
           <>
-            <Link
-              to="/p/$projectId/releases"
-              params={{ projectId }}
-              className="inline-flex items-center text-sm text-muted-foreground underline-offset-2 hover:underline max-sm:min-h-11"
-            >
-              Releases
-            </Link>
             {whatsNew.data && whatsNew.data.milestones.length > 0 && (
               <Select value={epic ?? ALL} onValueChange={(v) => setEpic(v === ALL ? null : v)}>
                 <SelectTrigger aria-label="Epic" className="w-56">

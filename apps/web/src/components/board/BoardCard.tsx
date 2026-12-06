@@ -9,9 +9,11 @@ import {
   Wrench,
   type LucideIcon,
 } from "lucide-react";
-import type { BoardTicket, Stage, Ticket, TicketType, Worker } from "@andy/contracts";
+import type { BoardTicket, PrWait, Stage, Ticket, TicketType, Worker } from "@andy/contracts";
 import { scoreMarkers, startScore } from "@andy/domain";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { repoOfPullRequest } from "@/components/inbox/MergeButton";
 import { DRAG_PREVIEW_CLASS, MOVE_TRANSITION } from "@/components/DragPreview";
 import { QueryError } from "@/components/Status";
 import { formatCostShort, formatCostTotals } from "@/components/TicketCostLine";
@@ -31,6 +33,19 @@ export const TYPE_ICONS: Record<TicketType, LucideIcon> = {
 
 export { MOVE_TRANSITION };
 
+/** The PR marker's colour per wait (AI-549): red failed, amber for Andy, blue running. */
+const PR_WAIT_VARIANT: Partial<
+  Record<PrWait["kind"], "default" | "success" | "danger" | "attention" | "running">
+> = {
+  checks_failed: "danger",
+  review_finding: "attention",
+  checks_running: "running",
+  main_red: "danger",
+  your_merge: "attention",
+  merging: "success",
+  session_merge: "success",
+};
+
 const CARD_CLASS = "flex flex-col gap-1 rounded-lg border p-2 text-sm";
 
 export interface CardProps {
@@ -43,6 +58,8 @@ export interface CardProps {
   next: boolean;
   now: number;
   error: Error | null;
+  /** What its open PR waits on in Ready for review (AI-549); null: unknown or none. */
+  prWait?: PrWait | null;
 }
 
 /**
@@ -58,6 +75,7 @@ export function BoardCard({
   next,
   now,
   error,
+  prWait = null,
 }: CardProps) {
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({
     id: t.id,
@@ -92,18 +110,48 @@ export function BoardCard({
             : "border-border bg-raised hover:border-foreground/30"
         }`}
       >
-        <CardBody ticket={t} blockers={blockers} position={position} next={next} now={now} />
+        <CardBody
+          ticket={t}
+          blockers={blockers}
+          position={position}
+          next={next}
+          now={now}
+          prWait={prWait}
+        />
         <span className="sr-only">{typeLabel(t.type)}</span>
       </Link>
+      {prWait?.kind === "your_merge" && <MergeLink projectId={projectId} wait={prWait} />}
       {error && <QueryError error={error} />}
     </li>
   );
 }
 
-type BodyProps = Pick<CardProps, "ticket" | "blockers" | "position" | "next" | "now">;
+type BodyProps = Pick<CardProps, "ticket" | "blockers" | "position" | "next" | "now" | "prWait">;
+
+/**
+ * Under a card whose PR waits for Andy's merge (AI-549): its merge card in the inbox, or the PR
+ * itself for a session PR (no merge card). Outside the card, which is itself a link.
+ */
+function MergeLink({ projectId, wait }: { projectId: string; wait: PrWait }) {
+  // Only a github.com pull request URL becomes a link (the stored link is data).
+  if (!wait.inInbox && !repoOfPullRequest(wait.prUrl)) return null;
+  return (
+    <Button asChild size="sm" className="w-full" data-merge-link>
+      {wait.inInbox ? (
+        <Link to="/p/$projectId/inbox" params={{ projectId }} search={{ item: wait.prUrl }}>
+          Merge PR #{wait.prNumber} in the inbox
+        </Link>
+      ) : (
+        <a href={wait.prUrl} rel="noreferrer">
+          Merge PR #{wait.prNumber} on GitHub
+        </a>
+      )}
+    </Button>
+  );
+}
 
 /** What a card shows, on the board and in its dragged copy. */
-function CardBody({ ticket: t, blockers, position, next, now }: BodyProps) {
+function CardBody({ ticket: t, blockers, position, next, now, prWait = null }: BodyProps) {
   const Icon = t.type ? TYPE_ICONS[t.type] : CircleDashed;
   const { openQuestions, run, pullRequest, cost } = t.summary;
   return (
@@ -142,6 +190,7 @@ function CardBody({ ticket: t, blockers, position, next, now }: BodyProps) {
         needsAttention={t.needsAttention}
         run={run ? runLabel(run, now) : null}
         pullRequest={pullRequest}
+        prWait={prWait}
         blockers={blockers}
         archived={t.archived}
         worker={t.summary.worker}
@@ -181,6 +230,7 @@ export function Markers({
   needsAttention,
   run,
   pullRequest,
+  prWait = null,
   blockers,
   archived,
   sentBack,
@@ -193,6 +243,8 @@ export function Markers({
   needsAttention: boolean;
   run: string | null;
   pullRequest: BoardTicket["summary"]["pullRequest"];
+  /** What the open PR waits on (AI-549): its words replace "open" on the PR marker. */
+  prWait?: PrWait | null;
   blockers: Pick<Ticket, "key">[];
   archived: boolean;
   sentBack: string | null;
@@ -201,6 +253,13 @@ export function Markers({
   type: TicketType | null;
 }) {
   const { mine, needsWorker } = workerStatus(worker, stage, type);
+  // The wait is the open PR's; a newer link (closed, merged) says its own state.
+  // Not judged (no host, past the read cap) adds nothing to "open".
+  const waitShown =
+    prWait !== null &&
+    prWait.kind !== "not_judged" &&
+    pullRequest?.state === "open" &&
+    pullRequest.number === prWait.prNumber;
   const score = scoreMarkers(ticket);
   const label = startScore(ticket);
   const markers = [
@@ -231,7 +290,7 @@ export function Markers({
         {plural(openQuestions, "question")}
       </Badge>
     ) : (
-      needsAttention && (
+      (needsAttention || prWait?.kind === "your_merge") && (
         <Badge key="q" variant="attention">
           Needs you
         </Badge>
@@ -250,10 +309,14 @@ export function Markers({
             ? "success"
             : pullRequest.state === "closed"
               ? "danger"
-              : "default"
+              : waitShown
+                ? (PR_WAIT_VARIANT[prWait.kind] ?? "default")
+                : "default"
         }
+        title={waitShown ? `PR #${pullRequest.number}: ${prWait.text}` : undefined}
+        data-pr-wait={waitShown ? prWait.kind : undefined}
       >
-        PR #{pullRequest.number} · {pullRequest.state}
+        PR #{pullRequest.number} · {waitShown ? prWait.text : pullRequest.state}
       </Badge>
     ),
     blockers.length > 0 && (

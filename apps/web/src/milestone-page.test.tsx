@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
-import { syncEpicStages } from "@andy/domain";
+import type { EpicBreakdownProposal } from "@andy/contracts";
+import { DEFAULT_ROUTE, syncEpicStages } from "@andy/domain";
+import { epicStateLabel } from "@/components/roadmap/RoadmapParts";
 import { PAGE_LOAD, renderApp } from "@/test/harness";
 import { pick } from "@/test/pick";
 
@@ -10,6 +12,33 @@ import { pick } from "@/test/pick";
  */
 
 const AT = "2026-11-27T00:00:00.000Z";
+
+const proposal: EpicBreakdownProposal = {
+  summary: "Restore first, then alert.",
+  tickets: [
+    {
+      title: "Restore drill",
+      type: "chore",
+      size: "S",
+      sizeReason: "One script.",
+      body: "Restore last night's backup.",
+      acceptanceCriteria: ["A restore finishes"],
+      touches: [],
+      blockedBy: [],
+    },
+    {
+      title: "Alert on a failed backup",
+      type: "feature",
+      size: "M",
+      sizeReason: "New alert rule.",
+      body: "Page when a backup fails.",
+      acceptanceCriteria: ["A failed backup alerts"],
+      touches: [],
+      blockedBy: [0],
+    },
+  ],
+  questions: [],
+};
 
 async function seeded(path: string, opts: Parameters<typeof renderApp>[1] = {}) {
   const harness = renderApp("/", opts);
@@ -61,6 +90,13 @@ async function seeded(path: string, opts: Parameters<typeof renderApp>[1] = {}) 
   await synced.createTicket("ai", { title: "Merges a PR", parentId: child.id }, "andy");
   await harness.router.navigate({ href: path });
   return { harness, flow, child, shipped };
+}
+
+/** The epic's row, read afresh each call: a refetch replaces the row's elements. */
+async function epicRow(key: string) {
+  const find = () => document.querySelector<HTMLElement>(`li[data-epic="${key}"]`);
+  await waitFor(() => expect(find()).toBeTruthy(), PAGE_LOAD);
+  return () => find()!;
 }
 
 const order = () =>
@@ -230,6 +266,110 @@ describe("milestone page (AI-405)", () => {
     const link = await within(needs).findByRole("link", { name: new RegExp(`^${merges.key}: `) });
     expect(within(link.closest("li")!).getByText("1 question")).toBeTruthy();
     expect(child.key).toBeTruthy();
+  });
+
+  it("GivenANotStartedEpicWhoseBreakdownWaits_WhenThePageShows_ThenItsRowSaysSoAndNeedsYouListsItOnce", async () => {
+    const { harness } = await seeded("/p/ai/m/m1");
+    const { tracker, epicBreakdowns } = harness;
+    const epic = await tracker.createTicket("ai", { title: "Backups", type: "epic" }, "andy");
+    await tracker.updateTicket("ai", epic.id, { fields: { milestoneId: "m1" } }, "andy");
+    const question = await tracker.askQuestion("ai", epic.id, { text: "Daily or hourly?" }, "andy");
+    await epicBreakdowns.put(
+      {
+        projectId: "ai",
+        epicId: epic.id,
+        status: "proposed",
+        proposal: { ...proposal, questions: [] },
+        proposedBy: "agent",
+        proposedAt: AT,
+        decidedBy: null,
+        decidedAt: null,
+        reason: null,
+        ticketIds: [],
+        questionIds: [question.id],
+        approvalLeaseUntil: null,
+        toUpNext: false,
+        updatedAt: AT,
+      },
+      null,
+    );
+    await harness.queryClient.invalidateQueries();
+
+    const row = await epicRow(epic.key);
+    await waitFor(() =>
+      expect(within(row()).getByText("Breakdown waits for your approval")).toBeTruthy(),
+    );
+    expect(within(row()).queryByText("Not started")).toBeNull();
+    expect(
+      within(row())
+        .getByRole("link", { name: new RegExp(`^${epic.key} `) })
+        .getAttribute("href"),
+    ).toBe(`/p/ai/t/${epic.key}`);
+
+    const needs = screen.getByRole("region", { name: "Needs you" });
+    const item = await within(needs).findByRole("link", { name: new RegExp(`^${epic.key}: `) });
+    expect(item.getAttribute("href")).toBe(`/p/ai/t/${epic.key}`);
+    const entry = item.closest("li")!;
+    expect(within(entry).getByText("1 question")).toBeTruthy();
+    expect(within(entry).getByText("2 drafted tickets to approve")).toBeTruthy();
+    expect(within(needs).getAllByRole("link", { name: new RegExp(`^${epic.key}: `) })).toHaveLength(
+      1,
+    );
+  });
+
+  it("GivenAnEpicWhoseBreakdownIsDrafting_WhenThePageShows_ThenItsRowSaysDraftingTickets", async () => {
+    const { harness } = await seeded("/p/ai/m/m1");
+    const epic = await harness.tracker.createTicket(
+      "ai",
+      { title: "Backups", type: "epic" },
+      "andy",
+    );
+    await harness.tracker.updateTicket("ai", epic.id, { fields: { milestoneId: "m1" } }, "andy");
+    await harness.runs.create({
+      projectId: "ai",
+      ticketId: epic.id,
+      step: "plan-epic",
+      route: DEFAULT_ROUTE,
+      tier: null,
+    });
+    await harness.queryClient.invalidateQueries();
+
+    const row = await epicRow(epic.key);
+    await waitFor(() => expect(within(row()).getByText("Drafting tickets")).toBeTruthy());
+    expect(within(row()).queryByText("Not started")).toBeNull();
+  });
+
+  it("GivenAnEpicsOutcome_WhenItsRowShows_ThenTheOutcomeHasItsOwnLineClampedToTwo", async () => {
+    const { harness, flow } = await seeded("/p/ai/m/m1");
+    await harness.tracker.updateTicket(
+      "ai",
+      flow.id,
+      { fields: { outcome: "A ticket becomes a merged PR without Andy touching it" } },
+      "andy",
+    );
+    await harness.queryClient.invalidateQueries();
+
+    // The outcome renders as inline markdown (AI-543); the clamped line is its titled wrapper.
+    const outcome = (
+      await screen.findByText(
+        "A ticket becomes a merged PR without Andy touching it",
+        {},
+        PAGE_LOAD,
+      )
+    ).closest("[title]")!;
+    expect(outcome.className).toContain("basis-full");
+    expect(outcome.className).toContain("line-clamp-2");
+    expect(outcome.className).not.toContain("flex-1");
+  });
+
+  it("GivenABreakdownState_WhenTheLabelIsRead_ThenDraftingAndWaitingReplaceTheStageButNotDone", () => {
+    const none = { drafting: false, waiting: false };
+    expect(epicStateLabel("not_started", none)).toBe("Not started");
+    expect(epicStateLabel("not_started", { ...none, drafting: true })).toBe("Drafting tickets");
+    expect(epicStateLabel("in_progress", { ...none, waiting: true })).toBe(
+      "Breakdown waits for your approval",
+    );
+    expect(epicStateLabel("done", { drafting: true, waiting: true })).toBe("Done");
   });
 
   it("GivenTheRoadmap_WhenShown_ThenEachMilestoneRowLinksToItsPage", async () => {

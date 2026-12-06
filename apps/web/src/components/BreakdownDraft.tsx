@@ -18,7 +18,8 @@ import { Markdown, InlineMarkdown } from "@/components/Markdown";
  * answers it beside what it decides. On top, how many are answered and a jump list of the open
  * ones; then the questions about the whole epic; then each drafted ticket with its own questions
  * (answerable in place) and an open count; then Approve and Send back. A question that changes
- * several tickets sits on the first and is linked from the others. Every drafted field is
+ * several tickets sits on the first and is linked from the others. Which tickets a question changes
+ * is read from its wording (`breakdownQuestionTickets`), and the page says so. Every drafted field is
  * untrusted agent output: plain text, never markdown (QuestionCard renders safe markdown only).
  */
 
@@ -128,7 +129,7 @@ function QuestionsOverview({ asked }: { asked: Asked[] }) {
           : open.length > 0
             ? "The draft uses the recommendations where a question is unanswered. You can approve it now."
             : "Every question is answered or withdrawn."}{" "}
-        Each question sits on the ticket it changes.
+        Each question sits on the ticket its wording names (read from the text, so check it).
       </p>
       {open.length > 0 && (
         <ul aria-label="Open questions" className="space-y-0.5">
@@ -194,7 +195,7 @@ function AskedQuestion({ asked: a, breakdown }: { asked: Asked; breakdown: EpicB
                 {required ? "Required" : "Optional"}
               </Badge>
               {a.others.length > 0 && (
-                <span>Also changes {a.others.map((i) => ticketName(breakdown, i)).join("; ")}</span>
+                <span>Also names {a.others.map((i) => ticketName(breakdown, i)).join("; ")}</span>
               )}
             </p>
           }
@@ -273,7 +274,7 @@ function DraftedTickets({ breakdown, asked }: { breakdown: EpicBreakdown; asked:
                 ))}
                 {elsewhere.map((a) => (
                   <p key={a.id} className="text-xs text-muted-foreground wrap-anywhere">
-                    Also changed by a question on {a.home === null ? "?" : `${a.home + 1}.`}:{" "}
+                    Also named by a question on {a.home === null ? "?" : `${a.home + 1}.`}:{" "}
                     <a
                       href={`#${questionAnchor(a.id)}`}
                       onClick={(e) => {
