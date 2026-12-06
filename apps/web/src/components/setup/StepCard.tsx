@@ -6,7 +6,9 @@ import { STEP_COUNT, stepNumber, type SetupStepKey } from "@andy/domain";
 /**
  * Direction B's one-step-at-a-time card (AI-373, design review 2026-11-23): where the step is, one
  * question as the heading, its controls, then a footer with a hint and the step's buttons.
- * Cmd+Enter (Ctrl+Enter) presses the card's main button, as its key hint says.
+ * Cmd+Enter (Ctrl+Enter) presses the card's main button, as its key hint says. The footer sticks to
+ * the bottom of the viewport (above the phone's bottom bar), so the step's one primary button stays
+ * in view however long the step's content is (AI-534).
  */
 export function StepCard({
   step,
@@ -49,7 +51,10 @@ export function StepCard({
       </div>
       <div className="flex-1 space-y-3">{children}</div>
       {(hint || actions) && (
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          data-testid="step-actions"
+          className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 -mx-4 -mb-4 flex flex-wrap items-center justify-between gap-3 rounded-b-lg border-t border-border bg-raised px-4 py-3 sm:bottom-0 sm:-mx-6 sm:-mb-6 sm:px-6"
+        >
           <div className="max-w-64 text-xs text-muted-foreground">{hint}</div>
           <div className="flex flex-wrap items-center gap-2">{actions}</div>
         </div>
