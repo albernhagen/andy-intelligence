@@ -407,9 +407,7 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         // Idempotent, so a redelivery retries a refused or failed tag (AI-416).
         const release = await tagRelease(record);
         const synced = await syncOnMove(record, project);
-        // The gate's offer already advanced the queue for this event (AI-574): once is enough.
-        const moved = movesDefaultBranch(record);
-        if (result === "recorded" && (!queueAdvanced || moved)) {
+        if (advancesQueueAgain(result, queueAdvanced, movesDefaultBranch(record))) {
           await advanceQueue(record, checksRunning);
         }
         await rollOut(release, record.deliveryId);
@@ -426,6 +424,19 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
       }
     },
   );
+}
+
+/**
+ * AI-574: whether the webhook advances the merge queue after the gate ran. A first delivery only;
+ * not when the gate's own offer already advanced it for this event, unless main moved (that
+ * advance re-judges every entry against the new tip).
+ */
+export function advancesQueueAgain(
+  result: "recorded" | "duplicate",
+  gateOffered: boolean,
+  defaultBranchMoved: boolean,
+): boolean {
+  return result === "recorded" && (!gateOffered || defaultBranchMoved);
 }
 
 /** A push to the default branch, or a PR merged into it: the same move. */
