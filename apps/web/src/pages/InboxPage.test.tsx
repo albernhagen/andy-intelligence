@@ -47,6 +47,7 @@ const merge = (projectId: string, ticketKey: string): WaitingMerge => ({
   reasons: ["kept_path", "mode_manual"],
   note: { whatChanged: "Lanes show.", howItWorks: "One read.", needsYou: null },
   queue: null,
+  evidence: null,
 });
 const alert = (projectId: string, number: number): DependencyAlert => ({
   projectId,

@@ -35,6 +35,7 @@ import {
   ProjectTaskResults,
   TicketService,
   WaitingMergesReader,
+  MergeEvidenceReader,
   DependencyAlertsReader,
   DependencyBumps,
   CatchUps,
@@ -995,6 +996,10 @@ export function createServices(raw: AppDeps): Services {
       now,
       // AI-388: each listed PR's place in its repo's merge queue.
       mergeQueue,
+      // AI-548: the merge card's checks, reviews, diff size and coverage.
+      connection
+        ? new MergeEvidenceReader(new ConnectedCodeHost(connection), deps.reviewFindings ?? null)
+        : null,
     ),
     // AI-518: read through the bumps, which start each group's bump ticket on its own.
     dependencyAlerts: dependencyBumps ?? alertsReader,
