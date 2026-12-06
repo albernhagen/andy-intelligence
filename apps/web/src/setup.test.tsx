@@ -4,6 +4,7 @@ import { Toaster, resetToasts } from "@/components/ui/toast";
 import { SHOWN_CHECK_MS } from "@/lib/query-client";
 import { BASELINE_FILES, BRIEF_PATH, DISCOVERY_PATH, renderBrief } from "@andy/domain";
 import {
+  AGENT_TOKEN_SECRET_PATHS,
   DEFAULT_ROUTING,
   InMemoryChatModel,
   type BriefAnswers,
@@ -62,6 +63,10 @@ async function onboard(h: ReturnType<typeof renderApp>, routingConfirmed = true)
     status: 200,
     data: { branch_policies: [{ name: "main", type: "branch" }] },
   });
+  // AI-565: both token secrets set (their names read back; never a value).
+  for (const path of Object.values(AGENT_TOKEN_SECRET_PATHS)) {
+    h.codeHost.settings.set(`${key}#${path}`, { status: 200, data: {} });
+  }
   const mark = { by: "andy@example.com", at: "2026-11-25T12:00:00.000Z" };
   await h.tracker.updateProject("trl", {
     setupMarks: { reusable_workflows: mark, reviewer_token: mark, agent_environment: mark },
@@ -496,6 +501,10 @@ describe("setup path", () => {
   it("GivenAHandStepTheAppCantRead_WhenAndyMarksItDone_ThenItShowsMarkedByHandAndTheNextStepOpens", async () => {
     const h = await project("/p/trl/setup");
     await h.tracker.updateProject("trl", { setupMarks: {} });
+    // The App may not read secrets yet (AI-565): the token step waits for a mark too.
+    for (const path of Object.values(AGENT_TOKEN_SECRET_PATHS)) {
+      h.codeHost.settings.set(`${REPO.toLowerCase()}#${path}`, { status: 403, data: null });
+    }
     await h.queryClient.invalidateQueries();
     expect(await screen.findByRole("heading", { name: "Allow reusable workflows" })).toBeTruthy();
     const link = screen.getByRole("link", { name: /Open Actions settings/ });
