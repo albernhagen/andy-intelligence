@@ -31,6 +31,7 @@ export { apiRoutes as nextActions } from "./next-actions";
 export { apiRoutes as night } from "./night";
 export { apiRoutes as notify } from "./notify";
 export { apiRoutes as onboarding } from "./onboarding";
+export { apiRoutes as prWaits } from "./pr-waits";
 export { apiRoutes as projectLogos } from "./project-logos";
 export { apiRoutes as projectPlan } from "./project-plan";
 export { apiRoutes as quota } from "./quota";

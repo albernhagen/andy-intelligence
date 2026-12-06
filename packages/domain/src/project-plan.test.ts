@@ -271,6 +271,12 @@ describe("ProjectPlanService", () => {
       );
       const redrafted = await plans.propose(project.id, proposal, OWNER);
       expect(redrafted).toMatchObject({ status: "proposed", answers: [] });
+      // AI-559: the replaced plan's answers stay settled, so the next redraft's prompt has them.
+      expect(redrafted.settled).toEqual([
+        { question: "Is billing in v1?", answer: "Now" },
+        { question: "Sharing in v1?", answer: "Now" },
+      ]);
+      expect(planPriorAnswers(redrafted)?.answers).toEqual(redrafted.settled);
     });
 
     it("GivenAnAnswerGivenWhileARedraftRan_WhenTheRedraftIsStored_ThenItsQuestionIsCarriedAnswered", async () => {

@@ -65,6 +65,7 @@ import {
   useProjects,
   useMilestones,
   useTicketRouting,
+  usePrWaits,
 } from "@/lib/queries";
 import { TYPE_LABELS } from "@/lib/tickets";
 import { showsError } from "@/lib/live";
@@ -270,6 +271,11 @@ function StatusLine({ ticket }: { ticket: Ticket }) {
   const project = useProjects().data?.find((p) => p.id === ticket.projectId);
   // AI-483: a finished milestone's review not marked done holds later ones too.
   const openReviews = useOpenReviews(ticket.projectId, project?.milestonesInOrder ?? false).data;
+  // AI-549: what its open PR waits on, the board card's words.
+  const inReview = ticket.stage === "ready_for_review";
+  const prWait = usePrWaits(ticket.projectId, inReview).data?.waits.find(
+    (w) => w.ticketKey === ticket.key,
+  );
   const { text, tone } = ticketStatusLine(
     ticket,
     {
@@ -292,6 +298,7 @@ function StatusLine({ ticket }: { ticket: Ticket }) {
               openReviews ?? [],
             )
           : null,
+      prWait: inReview ? (prWait ?? null) : null,
     },
     new Date(),
   );

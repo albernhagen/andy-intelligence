@@ -75,11 +75,12 @@ export const AGENT_CONFIG_PATHS = [
   /^platform\/evals\//,
 ];
 
-/** The eval machinery itself: a change here runs the stub plumbing job. */
+/** The eval machinery itself: a change here runs the stub plumbing steps (sandbox-self-test.yml, AI-555). */
 export const EVAL_MACHINERY_PATHS = [
   /^scripts\/evals\//,
   /^platform\/actions\/agent-evals\//,
   /^\.github\/workflows\/agent-evals\.yml$/,
+  /^\.github\/workflows\/sandbox-self-test\.yml$/,
   /^scripts\/executor-report\.mjs$/,
   /^scripts\/sandbox-lab\/(Dockerfile|stub-model\.mjs)$/,
 ];
