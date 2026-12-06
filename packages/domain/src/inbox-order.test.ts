@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Question, Ticket } from "@andy/contracts";
-import { inboxCards, inboxItems, waitingCounts, withoutQuestion } from "./inbox-order";
+import { countIn, inboxCards, inboxItems, waitingCounts, withoutQuestion } from "./inbox-order";
 
 const ticket = (id: string, projectId: string) => ({ id, projectId }) as Ticket;
 const question = (id: string, ticketId: string, projectId: string) =>
@@ -48,11 +48,9 @@ describe("needs you", () => {
   });
 
   it("GivenWaitingDraftsAndPlans_WhenCounted_ThenEachCountsOnceInTheTotalAndItsProject", () => {
-    const counts = waitingCounts(data, [
-      { projectId: "medi" },
-      { projectId: "medi" },
-      { projectId: "ai" },
-    ]);
+    const counts = waitingCounts(data, {
+      decisions: [{ projectId: "medi" }, { projectId: "medi" }, { projectId: "ai" }],
+    });
     expect(counts.total).toBe(6);
     expect(counts.tickets).toBe(3);
     expect(counts.decisions).toBe(3);
@@ -60,14 +58,51 @@ describe("needs you", () => {
   });
 
   it("GivenOnlyAWaitingDraft_WhenCounted_ThenTheTotalIsNotZero", () => {
-    const counts = waitingCounts({ questions: [], tickets: [] }, [{ projectId: "medi" }]);
+    const counts = waitingCounts(
+      { questions: [], tickets: [] },
+      { decisions: [{ projectId: "medi" }] },
+    );
     expect(counts).toMatchObject({ total: 1, tickets: 0, decisions: 1 });
   });
 
   it("GivenSecurityAlertRows_WhenCounted_ThenEachRowCountsOnceInTheTotalAndItsProject", () => {
-    const counts = waitingCounts({ questions: [], tickets: [] }, [], [{ projectId: "medi" }]);
+    const counts = waitingCounts(
+      { questions: [], tickets: [] },
+      { alerts: [{ projectId: "medi" }] },
+    );
     expect(counts).toMatchObject({ total: 1, tickets: 0, decisions: 0, alerts: 1 });
     expect(Object.fromEntries(counts.byProject)).toEqual({ medi: 1 });
+  });
+
+  // AI-539: the inbox showed "Needs you 1" beside an epic to break down and five config proposals.
+  it("GivenEveryKindOfInboxRow_WhenCounted_ThenEachRowWithAnActionCountsOnce", () => {
+    const counts = waitingCounts(
+      { questions: [question("q1", "ai1", "ai")], tickets: [ticket("ai1", "ai")] },
+      {
+        decisions: [{ projectId: "ai" }],
+        alerts: [{ projectId: "ops" }],
+        merges: [{ projectId: "ai" }, { projectId: "ops" }],
+        configProposals: [
+          ...Array.from({ length: 4 }, () => ({ projectId: "ai" })),
+          { projectId: null },
+        ],
+        epicsToBreakDown: [{ projectId: "medi" }],
+      },
+    );
+    expect(counts).toMatchObject({
+      total: 11,
+      tickets: 1,
+      decisions: 1,
+      alerts: 1,
+      merges: 2,
+      configProposals: 5,
+      epicsToBreakDown: 1,
+    });
+    // The global config change is in the total, in no project.
+    expect(Object.fromEntries(counts.byProject)).toEqual({ ai: 7, ops: 2, medi: 1 });
+    expect(countIn(counts)).toBe(11);
+    expect(countIn(counts, "ops")).toBe(2);
+    expect(countIn(counts, "none")).toBe(0);
   });
 });
 

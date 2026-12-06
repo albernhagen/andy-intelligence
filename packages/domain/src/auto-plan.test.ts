@@ -11,6 +11,7 @@ import {
   AutoPlan,
   AutoPlanRefused,
   autoPlanHold,
+  autoPlannedProjectIds,
   currentMilestones,
   type AutoPlanPorts,
 } from "./auto-plan";
@@ -276,5 +277,21 @@ describe("auto-plan (AI-546)", () => {
         NOW,
       ),
     ).toBeNull();
+  });
+
+  it("GivenOnOffAndHeldProjects_WhenAutoPlannedIsAsked_ThenOnlyTheOnNotHeldOne", () => {
+    const ids = autoPlannedProjectIds(
+      [
+        { id: "on", autoPlan: true, autoPlanState: null },
+        { id: "off", autoPlan: false, autoPlanState: null },
+        {
+          id: "held",
+          autoPlan: true,
+          autoPlanState: { starts: [], held: { at: NOW.toISOString(), waiting: 1 } },
+        },
+      ],
+      NOW,
+    );
+    expect([...ids]).toEqual(["on"]);
   });
 });

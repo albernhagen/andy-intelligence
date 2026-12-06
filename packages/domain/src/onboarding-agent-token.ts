@@ -141,9 +141,12 @@ export function agentTokenSteps(input: {
     agent_environment: {
       key: "agent_environment",
       instruction: stored
-        ? `Environment agent, deployment branches main only, with its own ${S}: agent runs read it there, so a PR branch can't. The control plane writes the token into it within 30 minutes once the environment exists. If it's missing, create it in the repo's settings: New environment → agent, then Selected branches and tags → add rule main.`
-        : `Environment agent, deployment branches main only, with its own ${S}: agent runs read it there, so a PR branch can't. Onboard set it up; alone, token creates the environment, allows main only and stores the token.`,
-      commands: stored
+        ? `Environment agent, deployment branches main only, with its own ${S}: agent runs read it there, so a PR branch can't. The App creates it when the baseline PR merges, and the control plane writes the token into it within 30 minutes. Nothing to run.`
+        : tok
+          ? `Environment agent, deployment branches main only, with its own ${S}: agent runs read it there, so a PR branch can't. The App creates it when the baseline PR merges; store the Claude token once in the control plane (runbook github-app.md §11) and it is written into it within 30 minutes. Nothing to run.`
+          : `Environment agent, deployment branches main only, with its own ${S}: agent runs read it there, so a PR branch can't. Onboard set it up; alone, token creates the environment, allows main only and stores the token.`,
+      // AI-564: with the control plane's token sync, the App and the sync do it all: no command.
+      commands: tok
         ? []
         : [{ label: "Set up the environment and its token", text: input.tokenCommand }],
       link: tokenLink(input.envLink, "environments"),

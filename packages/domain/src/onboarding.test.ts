@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { BASELINE_CLI as PINNED_CLI } from "../../../platform/baseline/files.mjs";
 import { BASELINE_FILES } from "./setup-checklist";
 import {
+  ADMIN_GRANT_RUNBOOK,
   BASELINE_CLI,
   baselinePrFact,
   missingBaselineFiles,
@@ -145,11 +146,36 @@ describe("onboarding", () => {
     const commands = onboardingCommands(facts()).map((c) => c.text);
 
     expect(commands).toContain(`gh repo create ${REPO} --public`);
-    expect(commands).toContain(
-      `npx -y github:albernhagen/andy-intelligence#v1.3.0 apply ${REPO} --dry-run`,
-    );
     expect(commands).toContain(`npx -y github:albernhagen/andy-intelligence#v1.3.0 token ${REPO}`);
     expect(commands.filter((c) => c.includes("<owner>"))).toEqual([]);
+  });
+
+  it.each(["repo_settings", "reusable_workflows"] as const)(
+    "GivenARepo_WhenDecided_ThenStep%sShowsNoCommandAndSaysTheAppAppliesIt",
+    (key) => {
+      // AI-564: the App applies the settings when the baseline PR merges.
+      const s = step(onboarding(facts()), key);
+      expect(s.commands).toEqual([]);
+      expect(s.instruction).toContain("The App applies these when the baseline PR merges");
+    },
+  );
+
+  it("GivenTheTokenSyncConfigured_WhenDecided_ThenTheAgentEnvironmentShowsNoCommand", () => {
+    for (const agentToken of [
+      { token: "stored", problem: null },
+      { token: "not_stored", problem: null },
+    ] as const) {
+      const s = step(onboarding(facts({ agentToken })), "agent_environment");
+      expect(s.commands).toEqual([]);
+      expect(s.instruction).toContain("The App creates it when the baseline PR merges");
+    }
+  });
+
+  it("GivenTheAppMayNotReadTheRulesets_WhenDecided_ThenTheStepLinksTheAdministrationGrant", () => {
+    const repo = readRepo({
+      ruleset: { kind: "unknown", error: "the GitHub App may not read rulesets" },
+    });
+    expect(step(onboarding(facts({ repo })), "repo_settings").link?.url).toBe(ADMIN_GRANT_RUNBOOK);
   });
 
   it("GivenARepo_WhenDecided_ThenEachHandStepLinksToItsGitHubPage", () => {

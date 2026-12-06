@@ -29,7 +29,7 @@ import { checkDor, heldGaps, isHeld, type DorResult } from "./dor";
 import { DomainError } from "./errors";
 import { questionsFlag, questionsReason, systemReasonOf, type FlagWhy } from "./needs-you-reason";
 import { requireCan } from "./permissions";
-import { inboxCards, waitingCounts } from "./inbox-order";
+import { inboxCards, waitingCounts, type NeedsYou } from "./inbox-order";
 import {
   blockerKeys,
   blockerProblem,
@@ -1148,8 +1148,12 @@ export class TicketService {
     };
   }
 
-  async overview(): Promise<Overview> {
-    const [projects, inbox] = await Promise.all([this.tracker.listProjects(), this.needsYou()]);
+  /** `inbox`: the Needs-you inbox when the caller already read it (MCP `status`, AI-539). */
+  async overview(read?: NeedsYou): Promise<Overview> {
+    const [projects, inbox] = await Promise.all([
+      this.tracker.listProjects(),
+      read ?? this.needsYou(),
+    ]);
     const counted = await Promise.all(
       projects.map(async (p) => {
         const ticketsByStage = await this.tracker.countByStage(p.id);

@@ -108,6 +108,10 @@ vi.mock("@/lib/queries", () => ({
   useProjects: () => ({ data: [] }),
   useMergePr: () => mergeMutation,
   useStartBump: () => ({ mutate: vi.fn(), isPending: false, isError: false, isSuccess: false }),
+  // AI-539: two of this project's config proposals, another project's and a global one.
+  useConfigChanges: () => ({
+    data: [{ projectId: "ai" }, { projectId: "ai" }, { projectId: "ops" }, { projectId: null }],
+  }),
 }));
 vi.mock("@/components/ProjectPlan", () => ({
   ProjectPlansWaiting: () => null,
@@ -129,7 +133,7 @@ vi.mock("@/components/MilestoneInterviewQuestions", () => ({
 }));
 vi.mock("@/components/setup/FirstStories", () => ({
   EpicsToBreakDown: () => null,
-  useEpicsToBreakDown: () => ({ shown: [] }),
+  useEpicsToBreakDown: () => ({ shown: [{ projectId: "ai", key: "AI-50" }] }),
   AutoPlanHolds: () => null,
   useAutoPlanHolds: () => ({ shown: [] }),
 }));
@@ -218,9 +222,10 @@ describe("InboxPage", () => {
     expect(within(detail).getByRole("link", { name: "PR #9" }).getAttribute("href")).toBe(
       "https://github.com/albernhagen/andy-intelligence/pull/9",
     );
-    // Three tickets and one security alert row, as the header counts them (AI-347, AI-514); the
-    // merge has its own heading.
-    expect(screen.getByRole("heading", { name: /Needs you/ }).textContent).toBe("Needs you 4");
+    // Every row of this project with an action, as the side nav counts them (AI-539): three
+    // tickets, the alert row and the repo not checked, the merge, two config proposals and the
+    // epic to break down.
+    expect(screen.getByRole("heading", { name: /Needs you/ }).textContent).toBe("Needs you 9");
   });
 
   it("GivenAPrWaitingForAndysMerge_WhenHeClicksMerge_ThenItAsksForThatRepoAndPr", () => {
