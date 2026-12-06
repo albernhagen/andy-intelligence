@@ -1,6 +1,6 @@
 import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import { GitHubCodeHost } from "./code-host";
+import { GitHubCodeHost, INSTALLATION_CACHE_MS, REQUIRED_CHECKS_CACHE_MS } from "./code-host";
 
 const { privateKey } = generateKeyPairSync("rsa", {
   modulusLength: 2048,
@@ -1350,6 +1350,114 @@ describe("GitHubCodeHost", () => {
         "GET /repos/albernhagen/other/installation": () => json(404, { message: "Not Found" }),
       });
       expect(await host(fetch).readRepoSetting("albernhagen/other", "")).toBeNull();
+    });
+  });
+
+  describe("read caches and quota (AI-574)", () => {
+    const R = "/repos/albernhagen/andy-intelligence";
+    const NAME = "albernhagen/andy-intelligence";
+    const calls = (fetch: ReturnType<typeof fakeGitHub>, suffix: string) =>
+      fetch.mock.calls.filter(([u]) =>
+        decodeURIComponent(new URL(u instanceof Request ? u.url : u).pathname).endsWith(suffix),
+      ).length;
+
+    it("GivenTwoReads_WhenWithinTheCacheWindow_ThenTheInstallationAndRepoAreLookedUpOnce", async () => {
+      const fetch = fakeGitHub(installed);
+      let now = 0;
+      const h = new GitHubCodeHost({ appId: "1", slug: "s", privateKey }, fetch, () => now);
+      await h.getRepo(NAME);
+      await h.getRepo(NAME);
+      expect(calls(fetch, "/installation")).toBe(1);
+      expect(calls(fetch, R)).toBe(1);
+      now += INSTALLATION_CACHE_MS + 1;
+      await h.getRepo(NAME);
+      expect(calls(fetch, "/installation")).toBe(2);
+    });
+
+    it("GivenTheAppIsNotInstalled_WhenAskedAgain_ThenItIsLookedUpAgain", async () => {
+      let installedNow = false;
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/installation`]: () =>
+          installedNow ? json(200, { id: 42 }) : json(404, { message: "Not Found" }),
+      });
+      const h = host(fetch);
+      expect(await h.getRepo(NAME)).toBeNull();
+      installedNow = true;
+      expect(await h.getRepo(NAME)).not.toBeNull();
+    });
+
+    it("GivenTwoCommits_WhenComparedTwice_ThenGitHubIsAskedOnceButABranchIsAskedEachTime", async () => {
+      const head = "a".repeat(40);
+      const base = "b".repeat(40);
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/compare/${base}...${head}`]: () => json(200, { status: "ahead" }),
+        [`GET ${R}/compare/main...${head}`]: () => json(200, { status: "behind" }),
+      });
+      const h = host(fetch);
+      expect(await h.headContains(NAME, head, base)).toBe(true);
+      expect(await h.headContains(NAME, head, base)).toBe(true);
+      expect(calls(fetch, `/compare/${base}...${head}`)).toBe(1);
+      await h.headContains(NAME, head, "main");
+      await h.headContains(NAME, head, "main");
+      expect(calls(fetch, `/compare/main...${head}`)).toBe(2);
+    });
+
+    it("GivenRequiredChecks_WhenReadTwiceWithinAMinute_ThenTheRulesAreReadOnce", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/rules/branches/main`]: () => json(200, []),
+      });
+      let now = 0;
+      const h = new GitHubCodeHost({ appId: "1", slug: "s", privateKey }, fetch, () => now);
+      await h.listRequiredChecks(NAME, "main");
+      await h.listRequiredChecks(NAME, "main");
+      expect(calls(fetch, "/rules/branches/main")).toBe(1);
+      now += REQUIRED_CHECKS_CACHE_MS + 1;
+      await h.listRequiredChecks(NAME, "main");
+      expect(calls(fetch, "/rules/branches/main")).toBe(2);
+    });
+
+    it("GivenGitHubsQuotaBelowAFifth_WhenReadsComeBack_ThenOneWarningIsLoggedPerMinute", async () => {
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      let remaining = 2000;
+      const compare = () =>
+        new Response(JSON.stringify({ status: "ahead" }), {
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            "x-ratelimit-limit": "5000",
+            "x-ratelimit-remaining": String(remaining),
+            "x-ratelimit-reset": "1700000000",
+            "x-ratelimit-resource": "core",
+          },
+        });
+      const fetch = fakeGitHub({ ...installed, [`GET ${R}/compare/main...dev`]: compare });
+      let now = 0;
+      const h = new GitHubCodeHost({ appId: "1", slug: "s", privateKey }, fetch, () => now);
+      const warnings = () =>
+        log.mock.calls.filter(
+          ([line]) => typeof line === "string" && line.includes("GitHub API quota low"),
+        );
+
+      await h.headContains(NAME, "dev", "main");
+      expect(warnings()).toHaveLength(0);
+      remaining = 900;
+      await h.headContains(NAME, "dev", "main");
+      await h.headContains(NAME, "dev", "main");
+      expect(warnings()).toHaveLength(1);
+      expect(JSON.parse(warnings()[0]![0] as string)).toMatchObject({
+        severity: "WARNING",
+        remaining: 900,
+        limit: 5000,
+        resource: "core",
+        resetsAt: "2023-11-14T22:13:20.000Z",
+      });
+      now += 60_001;
+      await h.headContains(NAME, "dev", "main");
+      expect(warnings()).toHaveLength(2);
+      log.mockRestore();
     });
   });
 });
