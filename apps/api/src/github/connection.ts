@@ -1,4 +1,5 @@
 import type {
+  AgentTokenTarget,
   CodeHost,
   CodeHostConnection,
   CodeHostConnectionStore,
@@ -190,6 +191,11 @@ export class ConnectedCodeHost implements CodeHost {
   ) {
     const host = await this.connection.codeHost();
     return host ? host.writeRepoSetting(fullName, method, subpath, body) : null;
+  }
+
+  async writeAgentToken(fullName: string, target: AgentTokenTarget, value: string) {
+    const host = await this.connection.codeHost();
+    return host ? host.writeAgentToken(fullName, target, value) : null;
   }
 
   async branchSha(fullName: string, branch: string) {

@@ -797,6 +797,9 @@ export function createServices(raw: AppDeps): Services {
         undefined,
         undefined,
         deps.runs,
+        undefined,
+        // AI-540: accepting opens the App's PR adding the rule to the file.
+        connection ? new ConnectedCodeHost(connection) : null,
       )
     : null;
   // AI-159: the What's new read; absent without a release-note store (route and tool both).
@@ -846,6 +849,7 @@ export function createServices(raw: AppDeps): Services {
     now,
     deps.deployments ?? null,
     routing,
+    deps.agentTokenSync?.ledger ?? null,
   );
   // AI-453: the roadmap says whether a milestone's interview can start, as the interview itself would.
   // AI-457: what unfinished tickets are likely to cost, from each project's cached board.
