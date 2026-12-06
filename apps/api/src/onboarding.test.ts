@@ -1,4 +1,6 @@
 import {
+  InMemoryAgentTokenSource,
+  InMemoryAgentTokenSyncLedger,
   InMemoryDeploymentStore,
   InMemoryRoutingConfigStore,
   InMemoryRunStore,
@@ -18,12 +20,15 @@ import {
 /** AI-381: GET /api/projects/{p}/onboarding and POST …/onboarding/marks over the CodeHost fake. */
 
 const KEY = REPO.toLowerCase();
+const SECRET_PATH = "actions/secrets/CLAUDE_CODE_OAUTH_TOKEN";
+const ENV_SECRET_PATH = "environments/agent/secrets/CLAUDE_CODE_OAUTH_TOKEN";
 
 async function setup(
   opts: {
     connected?: boolean;
     deployments?: InMemoryDeploymentStore;
     routing?: InMemoryRoutingConfigStore;
+    agentTokens?: InMemoryAgentTokenSyncLedger;
   } = {},
 ) {
   const t = githubApp(
@@ -31,6 +36,17 @@ async function setup(
     {
       ...(opts.deployments ? { deployments: opts.deployments } : {}),
       ...(opts.routing ? { routing: opts.routing } : {}),
+      ...(opts.agentTokens
+        ? {
+            agentTokenSync: {
+              source: new InMemoryAgentTokenSource(),
+              ledger: opts.agentTokens,
+              publicUrl: "https://ai.example.com",
+              invokerEmail: "sync@example.com",
+              verifyInvokerToken: async () => {},
+            },
+          }
+        : {}),
     },
   );
   if (opts.connected !== false) {
@@ -66,6 +82,10 @@ async function setup(
       status: 200,
       data: { branch_policies: [{ name: "main", type: "branch" }] },
     });
+    // AI-565: the App lacks Secrets and Environments until Andy grants them (github-app.md §10).
+    for (const path of [SECRET_PATH, ENV_SECRET_PATH]) {
+      t.host.settings.set(`${KEY}#${path}`, { status: 403, data: null });
+    }
   };
   return { ...t, read, mark, status, fullyOnboard };
 }
@@ -116,11 +136,24 @@ describe("onboarding API (AI-381)", () => {
     );
   });
 
+  it("GivenAProjectWithoutRouting_WhenRead_ThenTheGlobalDefaultsAreSavedOnceAndTheStepIsDone", async () => {
+    const routing = new InMemoryRoutingConfigStore();
+    const t = await setup({ routing });
+    expect(await routing.getProject("wid")).toBeNull();
+
+    expect(t.status((await t.read()).body, "model_routing")).toBe("done");
+
+    const saved = await routing.getProject("wid");
+    expect(saved).toMatchObject({ scope: "project", projectId: "wid" });
+    // A second read saves nothing new.
+    expect(t.status((await t.read()).body, "model_routing")).toBe("done");
+    expect(await routing.getProject("wid")).toEqual(saved);
+  });
+
   it("GivenARoutingStoreThatFails_WhenRead_ThenOnlyTheRoutingStepCantTell", async () => {
     const routing = new InMemoryRoutingConfigStore();
     const t = await setup({ routing });
     t.fullyOnboard();
-    expect(t.status((await t.read()).body, "model_routing")).toBe("not_yet");
     routing.getProject = () => Promise.reject(new Error("deadline exceeded"));
 
     const { status, body } = await t.read();
@@ -352,7 +385,53 @@ describe("onboarding API (AI-381)", () => {
 
     await t.read();
 
-    expect(t.host.settingReads.filter((r) => /secret/i.test(r))).toEqual([]);
+    // AI-565: only the two secrets' metadata (names), whose answers never carry a value.
+    expect(t.host.settingReads.filter((r) => /secret/i.test(r))).toEqual([`${KEY}#${SECRET_PATH}`]);
+  });
+
+  it("GivenTheAppMayReadSecretsAndBothAreSet_WhenRead_ThenBothTokenStepsAreDoneWithoutAMark", async () => {
+    const t = await setup();
+    t.fullyOnboard();
+    for (const path of [SECRET_PATH, ENV_SECRET_PATH]) {
+      t.host.settings.set(`${KEY}#${path}`, {
+        status: 200,
+        data: { name: "CLAUDE_CODE_OAUTH_TOKEN" },
+      });
+    }
+    const { body } = await t.read();
+    expect(t.status(body, "reviewer_token")).toBe("done");
+    expect(t.status(body, "agent_environment")).toBe("done");
+  });
+
+  it("GivenTheControlPlaneHoldsTheToken_WhenRead_ThenAManagedRepoShowsNoTokenCommandButTheSourceDoes", async () => {
+    const agentTokens = new InMemoryAgentTokenSyncLedger();
+    await agentTokens.put({
+      token: "stored",
+      version: "1",
+      checkedAt: "2026-12-05T12:00:00.000Z",
+      repos: [],
+    });
+    const t = await setup({ agentTokens });
+    await t.tracker.createProject({ name: "Gadgets", key: "GAD", repos: ["albernhagen/gadgets"] });
+    const commands = async (project: string) => {
+      const body = (await (
+        await t.call(`/api/projects/${project}/onboarding`)
+      ).json()) as Onboarding;
+      return ["reviewer_token", "agent_environment"].map(
+        (key) => body.steps.find((s) => s.key === key)?.commands.length,
+      );
+    };
+    expect(await commands("gad")).toEqual([0, 0]);
+    // The baseline source keeps its own secrets: the sync never writes there.
+    expect(await commands("wid")).toEqual([1, 1]);
+  });
+
+  it("GivenTheRefusedSecretsRead_WhenRead_ThenTheCheckNamesTheGrantAndItsRunbookStep", async () => {
+    const t = await setup();
+    t.fullyOnboard();
+    const { body } = await t.read();
+    const step = body.steps.find((s) => s.key === "reviewer_token");
+    expect(step?.checks[0]?.detail).toMatch(/Secrets \(runbook github-app.md §10\)/);
   });
 
   it("GivenAnUnknownProject_WhenRead_ThenNotFound", async () => {

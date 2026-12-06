@@ -63,6 +63,7 @@ export function githubApp(
     | "spendLedger"
     | "chatModel"
     | "routing"
+    | "agentTokenSync"
   > &
     Partial<Pick<AppDeps, "projectAccess">> = {},
 ) {

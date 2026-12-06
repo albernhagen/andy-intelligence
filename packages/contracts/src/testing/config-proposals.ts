@@ -177,6 +177,18 @@ export function configChangeStoreContract(
       });
     }
 
+    it("GivenAPendingChange_WhenAcceptedWithItsPr_ThenThePrIsRecorded", async () => {
+      const store = await make();
+      const change = pendingConfigChange();
+      await store.createPending(change, 10);
+      const pullRequest = { number: 7, url: "https://github.com/o/r/pull/7" };
+
+      const decided = await store.decide(change.id, "accepted", "andy", at, pullRequest);
+
+      expect(decided.pullRequest).toEqual(pullRequest);
+      expect((await store.get(change.id))?.pullRequest).toEqual(pullRequest);
+    });
+
     it("GivenAKeyDecidedTwice_WhenTheLatestDecisionIsRead_ThenTheNewestDecisionComesBack", async () => {
       const store = await make();
       const first = pendingConfigChange({ dedupeKey: "k" });
