@@ -1012,6 +1012,34 @@ export function useConfigChanges(projectId?: string) {
   });
 }
 
+/** Proposals filed as platform-feedback tickets (AI-567), latest 50, of one project when given. */
+export function useRoutedConfigChanges(projectId?: string) {
+  const api = useApi();
+  return useQuery({
+    ...useLivePoll("slow"),
+    queryKey: ["config-changes", "routed", projectId ?? null],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/config-changes", {
+          params: { query: { projectId, status: "routed" } },
+        }),
+      ),
+  });
+}
+
+/** Andy's switch of a proposal's scope (AI-567): platform files its ticket now. */
+export function useSetConfigChangeScope() {
+  const api = useApi();
+  return useWrite(async ({ id, scope }: { id: string; scope: "project" | "platform" }) =>
+    unwrap(
+      await api.POST("/api/config-changes/{changeId}/scope", {
+        params: { path: { changeId: id } },
+        body: { scope },
+      }),
+    ),
+  );
+}
+
 /** Checks a project's review findings and agent tasks for repeats; writes pending proposals only. */
 export function useSweepConfigProposals() {
   const api = useApi();

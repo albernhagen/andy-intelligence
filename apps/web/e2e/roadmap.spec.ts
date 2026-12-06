@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { test, type Page } from "@playwright/test";
+import { expect } from "./screen-expect";
 import { expectShellLoaded } from "./shell";
 import type { ProjectRoadmap, RoadmapCounts, RoadmapEpic } from "@andy/domain";
 import { expectPageFits } from "./phone";
@@ -231,7 +232,7 @@ test("roadmap: milestones with one expanded, parked dimmed, no milestone last", 
   page,
 }) => {
   await open(page);
-  await expect(page).toHaveScreenshot("roadmap.png", { fullPage: true });
+  await expect(page).toShowScreen("roadmap.png", { fullPage: true });
 });
 
 /** AI-536: the milestone being worked shows what runs, the open questions and Andy's one move. */
@@ -256,7 +257,7 @@ test("roadmap: a not-reviewed milestone's case and effort beside its status", as
   await open(page);
   await page.getByRole("button", { name: /^M11: Members/ }).click();
   await expect(page.getByRole("region", { name: "Case for M11: Members" })).toBeVisible();
-  await expect(page).toHaveScreenshot("roadmap-case.png", { fullPage: true });
+  await expect(page).toShowScreen("roadmap-case.png", { fullPage: true });
 });
 
 /** AI-396: the dragged row is drawn under the pointer, its slot a placeholder, the list lit. */
@@ -269,7 +270,7 @@ test("roadmap: a milestone mid-drag", async ({ page }) => {
     -60,
   );
   await expect(page.locator("[data-drag-overlay]")).toBeVisible();
-  await expect(page).toHaveScreenshot("roadmap-drag.png");
+  await expect(page).toShowScreen("roadmap-drag.png");
   await cancelDrag(page);
 });
 
@@ -279,6 +280,6 @@ test.describe("phone", () => {
   test("phone roadmap: rows stack", async ({ page }) => {
     await open(page);
     await expectPageFits(page);
-    await expect(page).toHaveScreenshot("phone-roadmap.png", { fullPage: true });
+    await expect(page).toShowScreen("phone-roadmap.png", { fullPage: true });
   });
 });

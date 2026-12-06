@@ -235,6 +235,72 @@ export function configChangeStoreContract(
         { code: "not_found" },
       );
     });
+
+    it("GivenAPendingChange_WhenItsScopeIsSet_ThenOnlyScopeAndReasonChange", async () => {
+      const store = await make();
+      const change = pendingConfigChange();
+      await store.createPending(change, 10);
+
+      const set = await store.setScope(change.id, "platform", "why");
+
+      expect(set).toEqual({ ...change, scope: "platform", scopeReason: "why" });
+      expect(await store.get(change.id)).toEqual(set);
+    });
+
+    it("GivenAPendingChange_WhenRoutedThenUnrouted_ThenItIsListedOnlyWhileRouted", async () => {
+      const store = await make();
+      const change = pendingConfigChange({ projectId: "medi" });
+      await store.createPending(change, 10);
+      const ticket = { id: "t-1", key: "AI-9" };
+
+      const claimed = await store.route(change.id, "system", at);
+
+      expect(claimed).toMatchObject({
+        status: "routed",
+        scope: "platform",
+        decidedBy: "system",
+        decidedAt: at,
+        platformTicket: null,
+      });
+      const routed = await store.attachTicket(change.id, ticket);
+      expect(routed.platformTicket).toEqual(ticket);
+      await expect(store.attachTicket(change.id, ticket)).rejects.toMatchObject({
+        code: "conflict",
+      });
+      expect((await store.listRouted("medi", 10)).map((c) => c.id)).toEqual([change.id]);
+      expect(await store.listRouted("ai", 10)).toEqual([]);
+      expect(await store.listPending("medi")).toEqual([]);
+      await expect(store.route(change.id, "system", at)).rejects.toMatchObject({
+        code: "conflict",
+      });
+
+      const back = await store.unroute(change.id, "kept");
+
+      expect(back).toMatchObject({
+        status: "pending",
+        scope: "project",
+        scopeReason: "kept",
+        decidedAt: null,
+        platformTicket: ticket,
+      });
+      expect(await store.listRouted(undefined, 10)).toEqual([]);
+      await expect(store.unroute(change.id, "kept")).rejects.toMatchObject({ code: "conflict" });
+      await store.route(change.id, "system", at);
+      expect(await store.unroute(change.id, "failed", "platform")).toMatchObject({
+        status: "pending",
+        scope: "platform",
+      });
+    });
+
+    it("GivenADailyCap_WhenSlotsAreTaken_ThenRefusedAtTheCapAndResetNextDay", async () => {
+      const store = await make();
+
+      expect(await store.takeFeedbackSlot("medi", "2026-12-06", 2)).toBe(true);
+      expect(await store.takeFeedbackSlot("medi", "2026-12-06", 2)).toBe(true);
+      expect(await store.takeFeedbackSlot("medi", "2026-12-06", 2)).toBe(false);
+      expect(await store.takeFeedbackSlot("other", "2026-12-06", 2)).toBe(true);
+      expect(await store.takeFeedbackSlot("medi", "2026-12-07", 2)).toBe(true);
+    });
   });
 }
 

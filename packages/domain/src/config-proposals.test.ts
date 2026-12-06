@@ -236,6 +236,7 @@ describe("ConfigProposals", () => {
       created: ["cc-1"],
       alreadyPending: [],
       heldByCap: 0,
+      routed: [],
     });
     const change = await changes.get("cc-1");
     expect(change).toMatchObject({
@@ -761,6 +762,10 @@ describe("ConfigProposals", () => {
         decidedBy: null,
         decidedAt: null,
         pullRequest: null,
+        scope: "project",
+        scopeReason: null,
+        scopeLocked: false,
+        platformTicket: null,
       },
       10,
     );
