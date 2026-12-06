@@ -119,13 +119,17 @@ export class NewProjectSetup {
       return { repo, result: "skipped", reason: "the baseline source keeps its own settings" };
     }
     try {
-      const open = await this.openTicket(project, repo);
-      const env = await this.read(repo, ENV);
+      // The two reads that decide whether to act share the time box too.
+      const [open, env] = await this.bounded(
+        Promise.all([this.openTicket(project, repo), this.read(repo, ENV)]),
+      );
       if (branch.kind === "update" && env.status === 200 && !open) {
         return { repo, result: "skipped", reason: "the repo is set up already" };
       }
-      // An update PR's settings are the update merge's own job (AI-577): here only the environment.
-      const settings = branch.kind === "registration";
+      // An update PR's settings are the update merge's own job (AI-577): here only the
+      // environment, unless this is a retry (a setup ticket is open), which redoes everything so
+      // the ticket closes only once the settings are applied too.
+      const settings = branch.kind === "registration" || open !== null;
       const outcome = await this.withDeadline(repo, (stop) =>
         this.setUp(repo, settings, env, stop),
       );
@@ -254,6 +258,22 @@ export class NewProjectSetup {
     const res = await this.codeHost.writeRepoSetting(repo, method, subpath, body);
     if (!res) throw new Error(`the App isn't installed on ${repo}`);
     return res;
+  }
+
+  /** `work` within the time box, else throws (the caller logs and reports `failed`). */
+  private async bounded<T>(work: Promise<T>): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`not read within ${this.deadlineMs / 1000} s`)),
+        this.deadlineMs,
+      );
+    });
+    try {
+      return await Promise.race([work, timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private async withDeadline(

@@ -276,6 +276,46 @@ describe("NewProjectSetup (AI-564)", () => {
     expect((await flagged())[0]?.body).not.toContain("Administration");
   });
 
+  it("GivenSettingsRefusedAtRegistration_WhenAnUpdatePrRetries_ThenSettingsRunAgainBeforeTheTicketCloses", async () => {
+    host.settings.set(`${KEY}#${POLICIES}`, { status: 200, data: { branch_policies: [] } });
+    let refuse = true;
+    const settings = {
+      configAt: async () => ({}) as never,
+      applyTo: async () => {
+        applied += 1;
+        return [
+          refuse
+            ? {
+                section: "ruleset",
+                status: "unreadable" as const,
+                diffs: [],
+                error: "rulesets: HTTP 403",
+              }
+            : { section: "ruleset", status: "ok" as const, diffs: [] },
+        ];
+      },
+    };
+    const run = (ref: string) =>
+      new NewProjectSetup(host, tracker, { settings }).baselineMerged(project, WEB, ref);
+
+    expect(await run("baseline/abc1234")).toMatchObject({ result: "refused" });
+    // Still refused on the retry: the ticket stays open although the environment exists now.
+    host.settings.set(`${KEY}#${ENV}`, {
+      status: 200,
+      data: { deployment_branch_policy: { custom_branch_policies: true } },
+    });
+    host.settings.set(`${KEY}#${POLICIES}`, {
+      status: 200,
+      data: { branch_policies: [{ name: "main", type: "branch" }] },
+    });
+    expect(await run("baseline/update-def5678")).toMatchObject({ result: "refused" });
+    expect((await flagged()).length).toBe(1);
+    refuse = false;
+    expect(await run("baseline/update-0a1b2c3")).toMatchObject({ result: "applied" });
+    expect(applied).toBe(3);
+    expect(await flagged()).toEqual([]);
+  });
+
   it("GivenASetUpRepo_WhenAnUpdatePrMerges_ThenSkipped", async () => {
     host.settings.set(`${KEY}#${ENV}`, { status: 200, data: {} });
 
