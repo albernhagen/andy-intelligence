@@ -11,6 +11,8 @@ When a milestone's last epic reaches Done, an agent reviews what the milestone s
 | Milestones in order | On: the next milestone's tickets wait until the review is marked done ("The review of milestone M1: Setup isn't marked done"). Off: the review never holds anything. |
 | A start that failed | Stored as failed with the reason (e.g. the dial was full), so it shows in Needs-you: start it again, or mark it done                                                 |
 
+Each landed result and each decision is also stored in the [system review record](system-review-record.md) as one run per section (AI-583).
+
 Terms: a **finding** is one problem with evidence; its id is its section and number, e.g. `security-2`. **Starts** count every task started for the milestone.
 
 **How to use:** open the milestone from Needs-you or the roadmap; decide each finding, then **Mark review done**. Over MCP: `milestone_review` (read), `start_milestone_review`, `decide_milestone_review_finding` (`ticket`, or `dismiss` with `reason`), `mark_milestone_review_done`; `list_needs_me` lists waiting ones as `milestoneReviews`. By hand: follow `platform/procedures/milestone-review.md`.
