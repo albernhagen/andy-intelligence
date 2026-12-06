@@ -16,6 +16,7 @@ import {
   nextDigestAt,
   nextRunAt,
   DIGEST_CLAIM_STALE_MS,
+  DIGEST_RUN_TIMEOUT_MS,
   DIGEST_SEND_NOW_PER_MINUTE,
   DIGEST_RETRY_MS,
   patchDigest,
@@ -319,6 +320,28 @@ describe("DailyDigest", () => {
     });
     expect(await failing.runIfDue()).toBe("failed");
     expect([...queue.scheduled]).toContain("2026-12-05T15:15:00.000Z");
+  });
+
+  it("GivenASendStillPendingAtTheTimeBox_WhenTheRunEnds_ThenFailedButNoRetryQueued", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-05T15:00:00Z") });
+    try {
+      const queue = new InMemoryNotifyFlushQueue();
+      const slow = new DailyDigest({
+        ledger: new InMemoryNotifyLedger(),
+        notifier: { notify: () => new Promise<void>(() => undefined) },
+        queue,
+        read: async () => [ticket(1)],
+        appUrl: APP,
+        now: () => new Date("2026-12-05T15:00:00Z"),
+      });
+      const run = slow.runIfDue();
+      await vi.advanceTimersByTimeAsync(DIGEST_RUN_TIMEOUT_MS + 1);
+      expect(await run).toBe("failed");
+      // It may still land, so a retry could send it twice.
+      expect([...queue.scheduled]).not.toContain("2026-12-05T15:15:00.000Z");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("GivenARunCutOffMidSend_WhenTheQueueCallsAgain_ThenATryIsQueuedForTheStaleTimeAndItSends", async () => {

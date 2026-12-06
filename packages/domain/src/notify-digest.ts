@@ -350,15 +350,17 @@ export class DailyDigest {
       return claim.kind;
     }
     let outcome: "sent" | "nothing" | "failed";
+    // A send cut off by the time box may still land: no retry then, so no duplicate email.
+    const cut = { mayHaveSent: false };
     try {
-      outcome = await withTimeout(this.send(), DIGEST_RUN_TIMEOUT_MS);
+      outcome = await this.send(() => (cut.mayHaveSent = true));
     } catch (err) {
-      log("ERROR", "daily digest failed", { error: String(err) });
+      log("ERROR", "daily digest failed", { error: String(err), mayHaveSent: cut.mayHaveSent });
       outcome = "failed";
     }
     const failures = await this.deps.ledger.update((s) => recordDigest(s, claim, outcome, now));
     log("INFO", "daily digest ran", { day: claim.day, outcome, failures });
-    if (outcome === "failed" && failures < DIGEST_MAX_FAILURES) {
+    if (outcome === "failed" && !cut.mayHaveSent && failures < DIGEST_MAX_FAILURES) {
       // A later try the same day; the queue's own retries only cover a short outage.
       await this.queueAt(new Date(now.getTime() + DIGEST_RETRY_MS).toISOString());
     }
@@ -376,10 +378,26 @@ export class DailyDigest {
     }
   }
 
-  private async send(): Promise<"sent" | "nothing"> {
-    const notice = composeDigest(await this.deps.read(), this.deps.appUrl);
+  /** Read and send inside one time box; `onTimedOutSend` marks a send cut off mid-flight. */
+  private async send(onTimedOutSend: () => void): Promise<"sent" | "nothing"> {
+    const deadline = Date.now() + DIGEST_RUN_TIMEOUT_MS;
+    const notice = composeDigest(
+      await withTimeout(this.deps.read(), DIGEST_RUN_TIMEOUT_MS),
+      this.deps.appUrl,
+    );
     if (!notice) return "nothing";
-    await this.deps.notifier.notify(notice);
+    const sending = this.deps.notifier.notify(notice);
+    const state = { settled: false };
+    void sending.then(
+      () => (state.settled = true),
+      () => (state.settled = true),
+    );
+    try {
+      await withTimeout(sending, Math.max(0, deadline - Date.now()));
+    } catch (err) {
+      if (!state.settled) onTimedOutSend();
+      throw err;
+    }
     return "sent";
   }
 

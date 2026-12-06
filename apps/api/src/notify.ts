@@ -5,6 +5,7 @@ import {
   EMAIL_DAILY_CAP,
   requireCan,
   type DailyDigest,
+  type DigestRunOutcome,
   type EmailNotifications,
 } from "@andy/domain";
 import type { Hono } from "hono";
@@ -173,7 +174,8 @@ export function registerNotifyFlush(
       return c.json({ error: "unauthenticated" }, 401);
     }
     if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
-    const digest = deps.digest ? await deps.digest.runIfDue() : null;
+    // A digest fault never holds up the Needs-you batch below.
+    const digest = deps.digest ? await runDigest(deps.digest) : null;
     const outcome = await deps.email.flush();
     // The digest's outcome only when it ran (sent, nothing pending or failed), or is mid-send.
     const ran = digest !== null && ["sent", "nothing", "failed", "busy"].includes(digest);
@@ -182,6 +184,23 @@ export function registerNotifyFlush(
     const retry = outcome === "early";
     return c.json(ran ? { outcome, digest } : { outcome }, retry ? 503 : 200);
   });
+}
+
+/** The digest's run; a throw (e.g. the ledger down) is logged and counts as failed. */
+async function runDigest(digest: DailyDigest): Promise<DigestRunOutcome> {
+  try {
+    return await digest.runIfDue();
+  } catch (err) {
+    console.log(
+      JSON.stringify({
+        severity: "ERROR",
+        message: "daily digest run broke",
+        component: "notify-digest",
+        error: String(err),
+      }),
+    );
+    return "failed";
+  }
 }
 
 /** Listed in `api-routes.ts` (AI-145). */

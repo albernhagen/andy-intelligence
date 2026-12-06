@@ -52,7 +52,7 @@ const output = (question: string) => ({
   ],
 });
 
-async function setup(server: FakeEmailServer | null) {
+async function setup(server: FakeEmailServer | null, ledger = new InMemoryNotifyLedger()) {
   let now = T0;
   const queue = new InMemoryNotifyFlushQueue();
   const t = githubApp(
@@ -74,7 +74,7 @@ async function setup(server: FakeEmailServer | null) {
               to: "to@x.test",
               baseUrl: server.baseUrl,
             }),
-            ledger: new InMemoryNotifyLedger(),
+            ledger,
             flushQueue: queue,
             appUrl: PUBLIC_URL,
             now: () => now,
@@ -302,6 +302,25 @@ describe("daily digest (AI-558)", () => {
     expect(await (await t.flush()).json()).not.toHaveProperty("digest");
     t.setNow(new Date("2026-11-10T14:15:00.000Z"));
     expect(await (await t.flush()).json()).toMatchObject({ digest: "sent" });
+  });
+
+  it("GivenTheLedgerFailsTheDigestClaim_WhenTheQueueCalls_ThenTheBatchFlushStillRuns", async () => {
+    let breakNext = false;
+    class FlakyLedger extends InMemoryNotifyLedger {
+      override update: InMemoryNotifyLedger["update"] = (fn) => {
+        if (breakNext) {
+          breakNext = false;
+          return Promise.reject(new Error("ledger down"));
+        }
+        return super.update(fn);
+      };
+    }
+    const t = await setup(server, new FlakyLedger());
+    t.setNow(new Date("2026-11-10T14:00:00.000Z"));
+    breakNext = true;
+    const res = await t.flush();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ digest: "failed" });
   });
 
   it("GivenNothingWaits_WhenDue_ThenNoDigest", async () => {
