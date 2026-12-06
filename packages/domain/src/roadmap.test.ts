@@ -628,6 +628,23 @@ describe("roadmap workflow strips (AI-536)", () => {
     expect(roadmap.milestones[0]!.workflow).toBeNull();
   });
 
+  it("GivenAutoPlanOn_WhenBuilt_ThenOnlyItsCurrentMilestonesSayAutoPlanDrafts", () => {
+    const facts = { active: [], breakdowns: [], openQuestionIds: new Set<string>() };
+    const build = (milestonesInOrder: boolean) =>
+      buildRoadmap(
+        { ...PROJECT, autoPlan: true, autoPlanState: null, milestonesInOrder },
+        [],
+        [ms("m1"), ms("m2")],
+        { on: true },
+        undefined,
+        facts,
+        NOW,
+      ).milestones.map((m) => m.workflow?.actor);
+    // Without order every open milestone is current; in order, only the first.
+    expect(build(false)).toEqual(["system", "system"]);
+    expect(build(true)).toEqual(["system", "andy"]);
+  });
+
   it("GivenNoFacts_WhenBuilt_ThenNoStrip", () => {
     expect(buildRoadmap(PROJECT, [], [ms("m1")]).milestones[0]!.workflow).toBeNull();
   });
