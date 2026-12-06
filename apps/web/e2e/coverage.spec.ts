@@ -1,4 +1,4 @@
-import { test } from "@playwright/test";
+import { test } from "./test";
 import { expect } from "./screen-expect";
 import { openScreen } from "./open-screen";
 import { SCREENS } from "./screens";

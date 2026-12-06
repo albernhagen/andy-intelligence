@@ -1,4 +1,5 @@
-import { test, type Page } from "@playwright/test";
+import { type Page } from "@playwright/test";
+import { test } from "./test";
 import { expect } from "./screen-expect";
 import type { MilestoneReview, MilestoneReviewView, WaitingMilestoneReview } from "@andy/contracts";
 import { expectPageFits, expectTouchTargets } from "./phone";

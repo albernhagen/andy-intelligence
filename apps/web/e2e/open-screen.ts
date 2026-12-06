@@ -5,9 +5,7 @@ import { mockBriefStep } from "./setup-fixtures";
 import { mockReleases } from "./release-fixtures";
 import { mockBrief } from "./brief-fixtures";
 import type { Screen } from "./screens";
-
-/** The seed's clock (e2e/fake-api.ts), so relative times never change. */
-const SEED_NOW = new Date("2026-11-04T15:00:00.000Z");
+import { settle } from "./settle";
 
 /** Screens that need more than a URL to open. */
 const MOCKS: Record<string, (page: Page) => Promise<void>> = {
@@ -22,13 +20,12 @@ const MOCKS: Record<string, (page: Page) => Promise<void>> = {
   brief: mockBrief,
 };
 
-/** Once per page, before `loadScreen`: the fixed clock and the reads the fake API can't serve. */
+/** Once per page, before `loadScreen`: the reads the fake API can't serve. */
 export async function prepareScreen(page: Page, screen: Screen) {
-  await page.clock.setFixedTime(SEED_NOW);
   await MOCKS[screen.name]?.(page);
 }
 
-/** Opens the screen and waits until it and the shell have loaded; safe to call again to reset. */
+/** Opens the screen and waits until it, the shell and its reads have settled; safe to call again to reset. */
 export async function loadScreen(page: Page, screen: Screen) {
   await page.goto(screen.url);
   if (screen.name === "agent-task") {
@@ -41,6 +38,9 @@ export async function loadScreen(page: Page, screen: Screen) {
   await expect(page.getByText(screen.ready).first()).toBeVisible();
   await expectShellLoaded(page);
   if (screen.name.endsWith("dashboards")) await waitForStableCharts(page);
+  // Every read the screen started has landed (AI-599): a check never sees it half loaded, as the
+  // phone check once caught Add project's repo picker while its repos were still loading.
+  await settle(page);
 }
 
 export async function openScreen(page: Page, screen: Screen) {

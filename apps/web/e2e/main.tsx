@@ -9,14 +9,17 @@ import { makeQueryClient } from "@/lib/query-client";
 import { makeRouter } from "@/router";
 import { Toaster } from "@/components/ui/toast";
 import { E2E_TOKEN } from "./token";
+import { exposeAppIdle } from "./app-idle";
 import "./e2e.css";
 
 /**
  * The signed-in app without Firebase: the same router, shell and pages as App.tsx, talking to
  * the fake API that e2e/vite.config.ts serves. Only the screenshot checks load this page.
  */
-const api = createApi({ baseUrl: window.location.origin, getToken: async () => E2E_TOKEN });
+// Before createApi: openapi-fetch keeps the fetch it finds when the client is made.
 const queryClient = makeQueryClient({ defaultOptions: { queries: { retry: false } } });
+exposeAppIdle(queryClient);
+const api = createApi({ baseUrl: window.location.origin, getToken: async () => E2E_TOKEN });
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

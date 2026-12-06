@@ -1,4 +1,5 @@
-import { test, type Page } from "@playwright/test";
+import { type Page } from "@playwright/test";
+import { test } from "./test";
 import { expect } from "./screen-expect";
 import { cancelDrag, holdMidDrag } from "./drag";
 import { expectPageFits, expectTouchTargets } from "./phone";
@@ -11,7 +12,6 @@ import { expectPageFits, expectTouchTargets } from "./phone";
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
 async function openBoard(page: Page) {
-  await page.clock.setFixedTime(new Date("2026-11-04T15:00:00.000Z"));
   await page.goto("/p/ai");
   await expect(page.getByText("Story side panel").first()).toBeVisible();
 }
