@@ -76,21 +76,25 @@ test("setup: unreadable live step and failing limits", async ({ page }) => {
   );
   await expect(page.getByText("The repo fails 2 limits")).toBeVisible();
   await expect(page.getByRole("button", { name: /^Mark done/ })).toBeVisible();
+  // AI-534: a second, longer step keeps its footer (and so its buttons) in view too.
+  await expect(page.getByTestId("step-actions")).toBeInViewport({ ratio: 1 });
   await expect(page).toHaveScreenshot("setup-unknown-step.png");
 });
 
-/** AI-439: Confirm model routing is current: the project still runs on the global defaults. */
+/** AI-439: Model routing is current: its save hasn't happened yet (AI-541 normally saves it). */
 const AT_MODEL_ROUTING = onboardingFixture(
   { model_routing: "not_yet", proving_refine: "not_yet", builds_on: "not_yet" },
   { marked: ["reusable_workflows", "reviewer_token", "agent_environment"] },
 );
 
 test("setup: confirm model routing at desktop", async ({ page }) => {
-  await openStep(page, AT_MODEL_ROUTING, "Confirm model routing");
+  await openStep(page, AT_MODEL_ROUTING, "Model routing");
   const card = page.locator('section[aria-labelledby="step-model_routing-title"]');
   await expect(card.getByRole("group", { name: "Chat in the web app" })).toBeVisible();
   await expect(card.getByRole("group", { name: "Background steps" })).toBeVisible();
-  await expect(card.getByRole("button", { name: /Confirm this routing/ })).toBeEnabled();
+  await expect(card.getByRole("button", { name: /Save this routing/ })).toBeEnabled();
+  // AI-534: the step's primary button stays in view at 1280x800 without scrolling.
+  await expect(card.getByRole("button", { name: /Save this routing/ })).toBeInViewport();
   await expect(card.getByRole("link", { name: "Change the routing" })).toHaveAttribute(
     "href",
     "/p/ai/settings#models",
@@ -100,8 +104,14 @@ test("setup: confirm model routing at desktop", async ({ page }) => {
 
 test("setup: confirm model routing on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await openStep(page, AT_MODEL_ROUTING, "Confirm model routing");
+  await openStep(page, AT_MODEL_ROUTING, "Model routing");
   await expect(page.getByRole("group", { name: "Background steps" })).toBeVisible();
+  // AI-534: above the bottom bar, not under it.
+  const save = page.getByRole("button", { name: /Save this routing/ });
+  await expect(save).toBeInViewport();
+  const nav = await page.getByRole("navigation", { name: "Main" }).boundingBox();
+  const button = await save.boundingBox();
+  expect(button!.y + button!.height).toBeLessThanOrEqual(nav!.y);
   await expectPageFits(page);
   await expectTouchTargets(page.locator('section[aria-labelledby^="step-"]'));
   await expect(page).toHaveScreenshot("phone-setup-model-routing.png", { fullPage: true });

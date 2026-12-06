@@ -1,4 +1,7 @@
+import { AGENT_TOKEN_SECRET_PATHS } from "../entities/agent-token";
 import {
+  AgentTokenTarget,
+  type AgentTokenWrite,
   CodeHostConnection,
   CodeHostEvent,
   EPIC_BRANCH_PATTERN,
@@ -13,6 +16,7 @@ import {
   RepoName,
   Stage,
   type ChangedFile,
+  type CheckAnnotation,
   type HeadCheck,
   type Listing,
   type PullRequest,
@@ -789,6 +793,14 @@ export class InMemoryCodeHost implements CodeHost {
       : checks;
   }
 
+  /** Test seam: check annotations by check id. */
+  readonly annotations = new Map<number, CheckAnnotation[]>();
+
+  async checkAnnotations(_fullName: string, checkId: number): Promise<CheckAnnotation[] | null> {
+    const found = this.annotations.get(checkId);
+    return found ? structuredClone(found) : null;
+  }
+
   /** Test seam: check logs by check id. */
   readonly checkLogs = new Map<number, string>();
 
@@ -984,6 +996,31 @@ export class InMemoryCodeHost implements CodeHost {
     const key = `${repo.fullName.toLowerCase()}#${subpath}`;
     this.settingWrites.push({ key: `${method} ${key}`, body: structuredClone(body ?? null) });
     return structuredClone(this.writeAnswers.get(key) ?? { status: 200, data: {} });
+  }
+
+  /** Agent token writes that went through, in order (`<repo, lower-cased>#<target>`, value). */
+  readonly agentTokenWrites: { key: string; value: string }[] = [];
+  /** Test seam: answers to `writeAgentToken` by `<repo, lower-cased>#<target>`; others write. */
+  readonly agentTokenAnswers = new Map<string, AgentTokenWrite>();
+
+  async writeAgentToken(
+    fullName: string,
+    target: AgentTokenTarget,
+    value: string,
+  ): Promise<AgentTokenWrite | null> {
+    AgentTokenTarget.parse(target);
+    if (!value) throw new Error("empty token");
+    const repo = await this.getRepo(fullName);
+    if (!repo) return null;
+    const key = `${repo.fullName.toLowerCase()}#${target}`;
+    const answer = this.agentTokenAnswers.get(key) ?? { result: "written" as const };
+    if (answer.result === "written") {
+      this.agentTokenWrites.push({ key, value });
+      // Like the host: a written secret's name now reads back (never its value).
+      const path = AGENT_TOKEN_SECRET_PATHS[target];
+      this.settings.set(`${repo.fullName.toLowerCase()}#${path}`, { status: 200, data: {} });
+    }
+    return structuredClone(answer);
   }
 
   async branchSha(fullName: string, branch: string): Promise<string | null> {

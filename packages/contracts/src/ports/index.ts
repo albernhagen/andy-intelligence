@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { AgentTokenTarget, AgentTokenWrite } from "../entities/agent-token";
 import { CostTotals } from "../entities/cost";
 import type { DependencyAlertListing } from "./dependency-alerts";
 import {
@@ -46,6 +47,7 @@ import {
   type RepoSettingRead,
   type RepoSettingMethod,
   type CodeHostEvent,
+  type CheckAnnotation,
   type HeadCheck,
   type Listing,
   type PullRequest,
@@ -794,6 +796,11 @@ export interface CodeHost {
    * text: a PR's code wrote it.
    */
   checkLog(fullName: string, checkId: number, maxChars: number): Promise<string | null>;
+  /**
+   * The first notes (at most 50) a check left on its run (AI-548: the merge card reads CI's
+   * changed-line coverage from one); null when the repo or check isn't known.
+   */
+  checkAnnotations(fullName: string, checkId: number): Promise<CheckAnnotation[] | null>;
   /** The checks `branch` requires before a merge; empty when none are configured. */
   listRequiredChecks(fullName: string, branch: string): Promise<RequiredCheck[]>;
   listPullRequestCommits(fullName: string, number: number): Promise<Listing<PullRequestCommit>>;
@@ -887,6 +894,19 @@ export interface CodeHost {
     subpath: string,
     body?: unknown,
   ): Promise<RepoSettingRead | null>;
+  /**
+   * Writes the agent token (AI-565, ADR-0212) as secret `CLAUDE_CODE_OAUTH_TOKEN` on the repo
+   * (`repo`) or on its `agent` environment (`environment`), sealed with the host's public key
+   * for that target, with the App's identity. The secret name and environment are fixed: no
+   * other secret can be written. The value is never logged or returned. Answers `refused` with
+   * the host's status (403: the App lacks Secrets or Environments write), `no_environment` when
+   * the repo has no `agent` environment. Null when the App isn't installed.
+   */
+  writeAgentToken(
+    fullName: string,
+    target: AgentTokenTarget,
+    value: string,
+  ): Promise<AgentTokenWrite | null>;
   /**
    * The repo's open high and critical dependency security alerts (AI-498): one page of at most
    * 100, read with the App's identity. `no_permission` when the App

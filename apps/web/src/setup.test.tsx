@@ -1,8 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Toaster, resetToasts } from "@/components/ui/toast";
+import { SHOWN_CHECK_MS } from "@/lib/query-client";
 import { BASELINE_FILES, BRIEF_PATH, DISCOVERY_PATH, renderBrief } from "@andy/domain";
 import {
+  AGENT_TOKEN_SECRET_PATHS,
   DEFAULT_ROUTING,
   InMemoryChatModel,
   type BriefAnswers,
@@ -10,6 +12,7 @@ import {
   type ProjectPlan,
 } from "@andy/contracts";
 import { readyStory, renderApp } from "@/test/harness";
+import { optionsOf, pick } from "@/test/pick";
 
 /** AI-373: a new project's setup path, against the in-process API with the GitHub fake. */
 
@@ -61,6 +64,10 @@ async function onboard(h: ReturnType<typeof renderApp>, routingConfirmed = true)
     status: 200,
     data: { branch_policies: [{ name: "main", type: "branch" }] },
   });
+  // AI-565: both token secrets set (their names read back; never a value).
+  for (const path of Object.values(AGENT_TOKEN_SECRET_PATHS)) {
+    h.codeHost.settings.set(`${key}#${path}`, { status: 200, data: {} });
+  }
   const mark = { by: "andy@example.com", at: "2026-11-25T12:00:00.000Z" };
   await h.tracker.updateProject("trl", {
     setupMarks: { reusable_workflows: mark, reviewer_token: mark, agent_environment: mark },
@@ -68,7 +75,7 @@ async function onboard(h: ReturnType<typeof renderApp>, routingConfirmed = true)
   if (routingConfirmed) await projectRouting(h, false);
 }
 
-/** AI-439: the project's own routing, as Confirm model routing saves it; the Claude API on or off. */
+/** AI-439: the project's own routing, as the Model routing step saves it; the Claude API on or off. */
 async function projectRouting(h: ReturnType<typeof renderApp>, claudeApi: boolean) {
   const stored = await h.routing.getProject("trl");
   await h.routing.put(
@@ -129,23 +136,97 @@ const question = (line: string) => ({
 });
 
 describe("setup path", () => {
-  it("GivenAddProject_WhenAndyTypesAnInstalledRepo_ThenTheRepoAndAppStepsShowItsLimits", async () => {
-    const h = renderApp("/projects/new", { githubConnected: true });
+  it("GivenAddProject_WhenItOpens_ThenTheFormLeadsWithNoTerminalCommand", async () => {
+    renderApp("/projects/new", { githubConnected: true });
+    expect(await screen.findByRole("heading", { name: "New project" })).toBeTruthy();
+    expect(screen.queryByText(/gh repo create|onboard/)).toBeNull();
+    expect(screen.queryByText("<owner>/<name>", { exact: false })).toBeNull();
+    // A repo that doesn't exist yet: GitHub's new-repo page and the App's install page.
     expect(
-      await screen.findByText("Before you add a project: the repo and the GitHub App"),
-    ).toBeTruthy();
-    expect(screen.getByText("gh repo create <owner>/<name> --public")).toBeTruthy();
-    await h.user.type(screen.getByLabelText(/^GitHub repo/), REPO);
+      (await screen.findByRole("link", { name: "Create it on GitHub" })).getAttribute("href"),
+    ).toBe("https://github.com/new?owner=albernhagen&visibility=public");
+    expect(
+      screen.getByRole("link", { name: "install the GitHub App on it" }).getAttribute("href"),
+    ).toBe("https://github.com/apps/andy-intelligence/installations/new");
+  });
+
+  it("GivenAddProject_WhenAndyPicksARepo_ThenNameAndKeyFillAndStayEditable", async () => {
+    const h = renderApp("/projects/new", { githubConnected: true });
+    const picker = await screen.findByRole("combobox", { name: "GitHub repo" });
+    await waitFor(() => expect(picker.hasAttribute("disabled")).toBe(false));
+    await pick(h.user, picker, new RegExp(REPO));
+    expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("Andy Intelligence");
+    expect(screen.getByLabelText<HTMLInputElement>(/^Key/).value).toBe("AI");
     expect(await screen.findByText("App installed")).toBeTruthy();
     expect(screen.getByText("✓ Public")).toBeTruthy();
-    expect(screen.getByText(`gh repo create ${REPO} --public`)).toBeTruthy();
+    await h.user.clear(screen.getByLabelText(/^Key/));
+    await h.user.type(screen.getByLabelText(/^Key/), "trl");
+    expect(screen.getByLabelText<HTMLInputElement>(/^Key/).value).toBe("TRL");
+  });
+
+  it("GivenANewRepoOnGitHub_WhenAndyPressesRefresh_ThenThePickerListsIt", async () => {
+    const h = renderApp("/projects/new", { githubConnected: true });
+    const picker = await screen.findByRole("combobox", { name: "GitHub repo" });
+    await waitFor(() => expect(picker.hasAttribute("disabled")).toBe(false));
+    h.codeHost.install({
+      fullName: "albernhagen/trail-log",
+      defaultBranch: "main",
+      private: false,
+      url: "https://github.com/albernhagen/trail-log",
+    });
+    await h.user.click(screen.getByRole("button", { name: "Refresh repos" }));
+    // The refetch finishes when the new repo is among the options.
+    await waitFor(async () =>
+      expect(await optionsOf(h.user, picker)).toContain("albernhagen/trail-log"),
+    );
+    await pick(h.user, picker, /albernhagen\/trail-log/);
+    expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("Trail Log");
+    expect(screen.getByLabelText<HTMLInputElement>(/^Key/).value).toBe("TL");
+  });
+
+  it("GivenARepoTheAppCantSee_WhenAndyTypesIt_ThenTheFormSaysSoWithTheInstallLink", async () => {
+    const h = renderApp("/projects/new", { githubConnected: true });
+    const picker = await screen.findByRole("combobox", { name: "GitHub repo" });
+    await waitFor(() => expect(picker.hasAttribute("disabled")).toBe(false));
+    await pick(h.user, picker, /A repo not listed/);
+    await h.user.type(screen.getByLabelText("Repo (owner/name)"), "albernhagen/new-thing");
+    expect(await screen.findByText("The GitHub App can't see albernhagen/new-thing")).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Install the GitHub App on it" }).getAttribute("href"),
+    ).toBe("https://github.com/apps/andy-intelligence/installations/new");
+    expect(screen.getByRole("link", { name: "Create it on GitHub" }).getAttribute("href")).toBe(
+      "https://github.com/new?owner=albernhagen&name=new-thing&visibility=public",
+    );
+    expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("New Thing");
+  });
+
+  it("GivenTheRepoListFailsToLoad_WhenAddProjectOpens_ThenAndyCanStillTypeTheRepo", async () => {
+    renderApp("/projects/new", {
+      githubConnected: true,
+      beforeFetch: async (request) => {
+        if (new URL(request.url).pathname === "/api/github/repos")
+          throw new Error("GitHub is down");
+      },
+    });
+    expect(await screen.findByLabelText("Repo (owner/name)")).toBeTruthy();
+  });
+
+  it("GivenGitHubNotConnected_WhenAddProjectOpens_ThenItLinksToConnectAndAllowsNoRepo", async () => {
+    renderApp("/projects/new");
+    expect(await screen.findByRole("link", { name: "Connect GitHub" })).toBeTruthy();
+    expect(screen.queryByRole("combobox", { name: "GitHub repo" })).toBeNull();
+    expect(screen.getByLabelText("Repo (owner/name)")).toBeTruthy();
   });
 
   it("GivenAddProject_WhenAndyCreatesAProject_ThenTheBriefStepOpensNotAnEmptyBoard", async () => {
     const h = renderApp("/projects/new", { githubConnected: true });
-    await h.user.type(await screen.findByLabelText("Name"), "Trail log");
+    const picker = await screen.findByRole("combobox", { name: "GitHub repo" });
+    await waitFor(() => expect(picker.hasAttribute("disabled")).toBe(false));
+    await pick(h.user, picker, new RegExp(REPO));
+    await h.user.clear(screen.getByLabelText("Name"));
+    await h.user.type(screen.getByLabelText("Name"), "Trail log");
+    await h.user.clear(screen.getByLabelText(/^Key/));
     await h.user.type(screen.getByLabelText(/^Key/), "TRL");
-    await h.user.type(screen.getByLabelText(/^GitHub repo/), REPO);
     await h.user.click(screen.getByRole("button", { name: "Create project" }));
     // AI-381: the repo and App steps came before Add project; the baseline PR is next.
     expect(await screen.findByRole("heading", { name: "Finish the baseline PR" })).toBeTruthy();
@@ -248,10 +329,29 @@ describe("setup path", () => {
     expect(link.getAttribute("rel")).toBe("noopener noreferrer nofollow");
   });
 
-  it("GivenAProjectOnTheGlobalDefaults_WhenAndyConfirmsItsRouting_ThenItIsSavedAndTheBriefStepIsNext", async () => {
-    const h = await project("/p/trl/setup", { routingConfirmed: false });
+  it("GivenAProjectWithoutItsOwnRouting_WhenSetupOpens_ThenTheDefaultsAreSavedAndTheBriefStepIsNext", async () => {
+    // AI-541: the setup read saves the global defaults as the project's own; no click.
+    await project("/p/trl/setup", { routingConfirmed: false });
 
-    const card = within(await screen.findByRole("region", { name: "Confirm model routing" }));
+    expect(await screen.findByRole("button", { name: "Skip, fill in by hand" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Model routing" })).toBeNull();
+  });
+
+  it("GivenTheAutomaticSaveFailed_WhenAndySavesTheRouting_ThenItIsSavedAndTheBriefStepIsNext", async () => {
+    const h = renderApp("/p/trl/setup", { githubConnected: true });
+    const put = h.routing.put.bind(h.routing);
+    const failing = vi
+      .spyOn(h.routing, "put")
+      .mockImplementation(async (config, ifUpdatedAt) =>
+        config.scope === "project"
+          ? Promise.reject(new Error("deadline exceeded"))
+          : put(config, ifUpdatedAt),
+      );
+    await h.tracker.createProject({ name: "Trail log", key: "TRL", repos: [REPO] });
+    await onboard(h, false);
+    await h.queryClient.invalidateQueries();
+
+    const card = within(await screen.findByRole("region", { name: "Model routing" }));
     expect(card.getByText("Step 8 of 13", { exact: false })).toBeTruthy();
     // Both groups, each step with the tier and first route it runs on.
     const chat = within(await card.findByRole("group", { name: "Chat in the web app" }));
@@ -263,13 +363,14 @@ describe("setup path", () => {
       "/p/trl/settings#models",
     );
     expect(await h.routing.getProject("trl")).toBeNull();
+    failing.mockRestore();
 
-    await h.user.click(card.getByRole("button", { name: /Confirm this routing/ }));
+    await h.user.click(card.getByRole("button", { name: /Save this routing/ }));
 
     await waitFor(async () => expect(await h.routing.getProject("trl")).not.toBeNull());
     // The step ticks itself off and the brief step, the first to use the routing, opens.
     expect(await screen.findByRole("button", { name: "Skip, fill in by hand" })).toBeTruthy();
-    expect(screen.queryByRole("region", { name: "Confirm model routing" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Model routing" })).toBeNull();
   });
 
   it("GivenAPageWithAnUnansweredQuestion_WhenShown_ThenNextIsDisabled", async () => {
@@ -368,10 +469,68 @@ describe("setup path", () => {
       }),
     );
     await h.user.click(screen.getByRole("button", { name: /^Approve 2, park 1/ }));
-    expect(await screen.findByText("A milestone wasn't parked")).toBeTruthy();
-    expect(screen.getByText(/couldn't park M3: Share/)).toBeTruthy();
+    // Within the toast list: Radix also puts a hidden copy of a new toast at the body's end for
+    // about a second, for screen readers, so a page-wide query found two once it rendered.
+    const toasts = within(screen.getByRole("region", { name: /Notifications/ }));
+    expect(await toasts.findByText("A milestone wasn't parked")).toBeTruthy();
     expect(await screen.findByRole("heading", { name: "Prove one refine" })).toBeTruthy();
-    expect(screen.getByText("A milestone wasn't parked")).toBeTruthy();
+    // Past the net's check (query-client.ts): the hook's toast is the only one that says it.
+    await new Promise((r) => setTimeout(r, SHOWN_CHECK_MS + 50));
+    expect(toasts.getAllByText(/couldn't park M3: Share/)).toHaveLength(1);
+  });
+
+  it("GivenMilestonesThatFailToLoadAfterApproval_WhenAndyParksOne_ThenOneToastSaysIt", async () => {
+    resetToasts();
+    render(<Toaster />);
+    let decided = false;
+    const h = renderApp("/p/trl/setup", {
+      githubConnected: true,
+      beforeFetch: async (request) => {
+        if (request.method === "POST" && request.url.includes("/plan/decision")) decided = true;
+        else if (decided && request.method === "GET" && request.url.endsWith("/milestones"))
+          throw new Error("network down");
+      },
+    });
+    await h.tracker.createProject({ name: "Trail log", key: "TRL", repos: [REPO] });
+    await onboard(h);
+    h.codeHost.files.set(BRIEF_PATH, "# Project brief");
+    await h.tracker.updateProject("trl", { projectPlan: plan });
+    await h.queryClient.invalidateQueries();
+    await screen.findByRole("heading", { name: "Approve the plan" });
+    await h.user.click(
+      within(screen.getByRole("group", { name: "M3: Share" })).getByRole("button", {
+        name: "Park",
+      }),
+    );
+    await h.user.click(screen.getByRole("button", { name: /^Approve 2, park 1/ }));
+    const toasts = within(screen.getByRole("region", { name: /Notifications/ }));
+    expect(await toasts.findByText("A milestone wasn't parked")).toBeTruthy();
+    await new Promise((r) => setTimeout(r, SHOWN_CHECK_MS + 50));
+    expect(toasts.getAllByText(/couldn't load milestones to park/)).toHaveLength(1);
+  });
+
+  it("GivenAnApprovalThatFails_WhenAndyApproves_ThenTheStepSaysItOnceAndNoParkToast", async () => {
+    resetToasts();
+    render(<Toaster />);
+    const h = renderApp("/p/trl/setup", {
+      githubConnected: true,
+      beforeFetch: async (request) => {
+        if (request.method === "POST" && request.url.includes("/plan/decision"))
+          throw new Error("network down");
+      },
+    });
+    await h.tracker.createProject({ name: "Trail log", key: "TRL", repos: [REPO] });
+    await onboard(h);
+    h.codeHost.files.set(BRIEF_PATH, "# Project brief");
+    await h.tracker.updateProject("trl", { projectPlan: plan });
+    await h.queryClient.invalidateQueries();
+    await screen.findByRole("heading", { name: "Approve the plan" });
+    await h.user.click(screen.getByRole("button", { name: /^Approve 3/ }));
+    expect(await screen.findByRole("alert")).toHaveProperty("textContent", "network down");
+    await new Promise((r) => setTimeout(r, SHOWN_CHECK_MS + 50));
+    expect(screen.getByRole("heading", { name: "Approve the plan" })).toBeTruthy();
+    const toasts = within(screen.getByRole("region", { name: /Notifications/ }));
+    expect(toasts.queryByText(/network down/)).toBeNull();
   });
 
   it("GivenASubmittedBrief_WhenAndyReloadsAndEditsIt_ThenEveryAnswerIsStillThere", async () => {
@@ -417,6 +576,10 @@ describe("setup path", () => {
   it("GivenAHandStepTheAppCantRead_WhenAndyMarksItDone_ThenItShowsMarkedByHandAndTheNextStepOpens", async () => {
     const h = await project("/p/trl/setup");
     await h.tracker.updateProject("trl", { setupMarks: {} });
+    // The App may not read secrets yet (AI-565): the token step waits for a mark too.
+    for (const path of Object.values(AGENT_TOKEN_SECRET_PATHS)) {
+      h.codeHost.settings.set(`${REPO.toLowerCase()}#${path}`, { status: 403, data: null });
+    }
     await h.queryClient.invalidateQueries();
     expect(await screen.findByRole("heading", { name: "Allow reusable workflows" })).toBeTruthy();
     const link = screen.getByRole("link", { name: /Open Actions settings/ });

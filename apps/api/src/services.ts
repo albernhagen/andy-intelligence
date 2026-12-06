@@ -35,6 +35,7 @@ import {
   ProjectTaskResults,
   TicketService,
   WaitingMergesReader,
+  MergeEvidenceReader,
   DependencyAlertsReader,
   DependencyBumps,
   CatchUps,
@@ -113,6 +114,7 @@ import { SetupChecklistReader } from "./setup";
 import { BaselineDriftService } from "./github/baseline-drift";
 import { NextActionsReader } from "./next-actions";
 import { OnboardingReader } from "./onboarding";
+import { RepoChoicesReader } from "./github/repo-choices";
 import { SpendSettingsService } from "./spend";
 import { ProjectLogoService } from "./project-logos";
 
@@ -652,6 +654,10 @@ export function createServices(raw: AppDeps): Services {
   const projectHost = connection ? new ConnectedCodeHost(connection) : null;
   // AI-113: a registered repo gets its baseline PR through the App (none without a code host).
   const baseline = projectHost ? new BaselineProposer(projectHost, deps.tracker, now) : null;
+  // AI-239: routing settings; each save is logged when the change log is configured.
+  const routing = deps.routing
+    ? new RoutingSettings(deps.routing, deps.tracker, deps.configChanges ?? null, now)
+    : null;
   const projects = new ProjectService(
     deps.tracker,
     projectHost,
@@ -661,6 +667,8 @@ export function createServices(raw: AppDeps): Services {
     undefined,
     () => globalSpendCaps.caps(),
     baseline ? (project) => baseline.onProjectRegistered(project) : null,
+    // AI-541: a new project saves global's routing defaults as its own, so setup needs no confirm.
+    routing ? (project) => routing.saveDefaults(project.id, "created") : null,
   );
   // AI-74: a clear wakes every project, as a settings change wakes one. AI-261: it clears at
   // the lowest claude-sub pause level any project's routing dispatches under.
@@ -790,6 +798,9 @@ export function createServices(raw: AppDeps): Services {
         undefined,
         undefined,
         deps.runs,
+        undefined,
+        // AI-540: accepting opens the App's PR adding the rule to the file.
+        connection ? new ConnectedCodeHost(connection) : null,
       )
     : null;
   // AI-159: the What's new read; absent without a release-note store (route and tool both).
@@ -822,10 +833,6 @@ export function createServices(raw: AppDeps): Services {
           now,
         })
       : null;
-  // AI-239: routing settings; each save is logged when the change log is configured.
-  const routing = deps.routing
-    ? new RoutingSettings(deps.routing, deps.tracker, deps.configChanges ?? null, now)
-    : null;
   // AI-275: a routing change in a project's log reverts through routing settings; AI-304: a
   // milestone change through the milestone service.
   const configRevert = deps.configChanges
@@ -843,6 +850,7 @@ export function createServices(raw: AppDeps): Services {
     now,
     deps.deployments ?? null,
     routing,
+    deps.agentTokenSync?.ledger ?? null,
   );
   // AI-453: the roadmap says whether a milestone's interview can start, as the interview itself would.
   // AI-457: what unfinished tickets are likely to cost, from each project's cached board.
@@ -937,6 +945,8 @@ export function createServices(raw: AppDeps): Services {
       connection ? new ConnectedCodeHost(connection) : null,
     ),
     onboarding,
+    // AI-562: the Add project picker, shared by GET /api/github/repos and list_installed_repos.
+    repoChoices: new RepoChoicesReader(deps.tracker, connection),
     // AI-496: baseline version and drift per repo, and the App's update PR.
     baselineDrift: new BaselineDriftService(
       deps.tracker,
@@ -983,6 +993,10 @@ export function createServices(raw: AppDeps): Services {
       now,
       // AI-388: each listed PR's place in its repo's merge queue.
       mergeQueue,
+      // AI-548: the merge card's checks, reviews, diff size and coverage.
+      connection
+        ? new MergeEvidenceReader(new ConnectedCodeHost(connection), deps.reviewFindings ?? null)
+        : null,
     ),
     // AI-518: read through the bumps, which start each group's bump ticket on its own.
     dependencyAlerts: dependencyBumps ?? alertsReader,

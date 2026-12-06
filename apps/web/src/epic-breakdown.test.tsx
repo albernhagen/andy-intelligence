@@ -172,6 +172,66 @@ describe("epic breakdown on the epic panel (AI-383)", () => {
     runsRead.fail = false;
   });
 
+  it("GivenADraftWithAQuestion_WhenTheAgentTasksReadFails_ThenTheQuestionStaysAnswerableOnThePage", async () => {
+    // AI-568: the page hides a breakdown's questions from its own lists only while the panel
+    // shows the waiting draft; a failed read there keeps them on the page.
+    const { h, epic } = await seeded();
+    const text = "Copy to a second region?";
+    const qs = await h.tracker.askQuestions(
+      "ai",
+      epic.id,
+      [{ text, suggestedAnswer: "No", options: ["Yes", "No"] }],
+      "system",
+    );
+    await h.epicBreakdowns.put(
+      {
+        projectId: "ai",
+        epicId: epic.id,
+        status: "proposed",
+        proposal: {
+          ...proposal,
+          questions: [
+            {
+              question: text,
+              required: true,
+              context: "Changes the plan.",
+              options: [
+                { label: "Yes", consequence: "Adds a ticket." },
+                { label: "No", consequence: "Keeps it small." },
+              ],
+              recommendation: { answer: "No", reason: "Smaller." },
+            },
+          ],
+        },
+        proposedBy: "agent",
+        proposedAt: AT,
+        decidedBy: null,
+        decidedAt: null,
+        reason: null,
+        ticketIds: [],
+        questionIds: qs.map((q) => q.id),
+        approvalLeaseUntil: null,
+        toUpNext: false,
+        updatedAt: AT,
+      },
+      null,
+    );
+    runsRead.fail = true;
+    const section = await openPanel(h, epic.key);
+    expect(await within(section).findByRole("alert")).toBeTruthy();
+    const open = await screen.findByRole("region", { name: "Open questions" });
+    expect(await within(open).findByRole("article", { name: `Question: ${text}` })).toBeTruthy();
+    expect(screen.queryByText("Answer them on the breakdown")).toBeNull();
+
+    runsRead.fail = false;
+    await h.user.click(within(section).getByRole("button", { name: "Retry" }));
+    await within(section).findByRole("button", { name: "Approve: create 2 tickets" });
+    await waitFor(() =>
+      expect(screen.getAllByRole("article", { name: `Question: ${text}` })).toHaveLength(1),
+    );
+    expect(within(section).getByRole("article", { name: `Question: ${text}` })).toBeTruthy();
+  });
+
   it("GivenAChildEpic_WhenItsPanelOpens_ThenThereIsNoBreakdown", async () => {
     const { h, epic } = await seeded();
     const child = await h.service.create(
@@ -214,25 +274,28 @@ describe("epic breakdown on the epic panel (AI-383)", () => {
     expect(within(second).getByText("Blocked by: 1. Restore drill **now**")).toBeTruthy();
   });
 
-  it("GivenADraftWithQuestions_WhenTheRequiredOneIsAnswered_ThenTheBoxShowsAnswersAndRedraftWithAnswers", async () => {
-    // AI-481: the draft's open decisions, each Required or Optional, with its answer or default.
+  it("GivenADraftWithQuestions_WhenItsPanelOpens_ThenEachQuestionSitsOnItsTicketAndAnswersInPlace", async () => {
+    // AI-526: each question sits once, on the drafted ticket it names (or the whole epic), with
+    // counts on top and on the ticket; answering in place updates them and offers the redraft.
     const s = await seeded();
     const decision = (question: string, required: boolean) => ({
       question,
       required,
-      context: "Changes two tickets.",
+      context: "Changes the plan.",
       options: [
         { label: "Yes", consequence: "Adds a ticket." },
         { label: "No", consequence: "Keeps it small." },
       ],
       recommendation: { answer: "No", reason: "Smaller." },
     });
+    const region = "Copy to a second region?";
+    const page = "Page on-call (ticket 2 Alert on a failed backup)?";
     const qs = await s.h.tracker.askQuestions(
       "ai",
       s.epic.id,
       [
-        { text: "Copy to a second region?", suggestedAnswer: "No", options: ["Yes", "No"] },
-        { text: "Page on-call?", suggestedAnswer: "No", options: ["Yes", "No"] },
+        { text: region, suggestedAnswer: "No", options: ["Yes", "No"] },
+        { text: page, suggestedAnswer: "No", options: ["Yes", "No"] },
       ],
       "system",
     );
@@ -241,10 +304,7 @@ describe("epic breakdown on the epic panel (AI-383)", () => {
         projectId: "ai",
         epicId: s.epic.id,
         status: "proposed",
-        proposal: {
-          ...proposal,
-          questions: [decision("Copy to a second region?", true), decision("Page on-call?", false)],
-        },
+        proposal: { ...proposal, questions: [decision(region, true), decision(page, false)] },
         proposedBy: "agent",
         proposedAt: AT,
         decidedBy: null,
@@ -259,20 +319,78 @@ describe("epic breakdown on the epic panel (AI-383)", () => {
       null,
     );
     const section = await openPanel(s.h, s.epic.key);
-    const list = await within(section).findByRole("list", { name: "Breakdown questions" });
-    expect(within(list).getByText("Required")).toBeTruthy();
-    expect(within(list).getByText("Optional")).toBeTruthy();
-    expect(within(list).getAllByText("Waiting for you; the draft uses: No")).toHaveLength(2);
-    expect(within(section).getByText(/1 required question waits for you/)).toBeTruthy();
+    const overview = await within(section).findByRole("region", { name: "Question progress" });
+    expect(within(overview).getByText("0 of 2 questions answered")).toBeTruthy();
+    expect(within(overview).getByText("1 required waits")).toBeTruthy();
+    const jumps = within(overview).getByRole("list", { name: "Open questions" });
+    expect(within(jumps).getAllByRole("link")).toHaveLength(2);
+    expect(within(jumps).getByText("Whole epic · Required")).toBeTruthy();
+    expect(within(jumps).getByText("On 2.")).toBeTruthy();
+
+    // Each question shows once on the page: not again in the panel's own open questions.
+    await within(section).findByRole("article", { name: `Question: ${page}` });
+    expect(screen.getAllByRole("article", { name: `Question: ${region}` })).toHaveLength(1);
+    expect(screen.getAllByRole("article", { name: `Question: ${page}` })).toHaveLength(1);
+    expect(screen.getByText("on the drafted tickets wait for you.")).toBeTruthy();
+
+    const epicWide = within(section).getByRole("region", {
+      name: "Questions about the whole epic",
+    });
+    expect(within(epicWide).getByRole("article", { name: `Question: ${region}` })).toBeTruthy();
+    expect(within(epicWide).getByText("Required")).toBeTruthy();
+    const second = within(section).getByRole("listitem", { name: "2. Alert on a failed backup" });
+    const onSecond = within(second).getByRole("group", {
+      name: "Questions on 2. Alert on a failed backup",
+    });
+    expect(within(onSecond).getByRole("article", { name: `Question: ${page}` })).toBeTruthy();
+    expect(within(second).getByText("1 question open")).toBeTruthy();
     expect(within(section).queryByRole("button", { name: "Redraft with answers" })).toBeNull();
 
     await s.h.tracker.answerQuestion(qs[0]!.id, "Yes", "ui", "andy");
     await s.h.queryClient.invalidateQueries();
 
-    expect(await within(section).findByText("Answered: Yes")).toBeTruthy();
+    expect(await within(overview).findByText("1 of 2 questions answered")).toBeTruthy();
+    expect(within(epicWide).getByText("Yes")).toBeTruthy();
     expect(
       await within(section).findByRole("button", { name: "Redraft with answers" }),
     ).toBeTruthy();
+
+    const card = within(onSecond).getByRole("article", { name: `Question: ${page}` });
+    await s.h.user.click(within(card).getByRole("button", { name: "Yes" }));
+    await s.h.user.click(within(card).getByRole("button", { name: "Answer" }));
+    expect(await within(second).findByText("Questions answered")).toBeTruthy();
+    expect(within(overview).getByText("2 of 2 questions answered")).toBeTruthy();
+  });
+
+  it("GivenWithdrawnQuestions_WhenTheEpicPanelOpens_ThenTheyAreHiddenUntilShown", async () => {
+    // Andy (Dec 5): an earlier draft's withdrawn questions are history, hidden by default.
+    const s = await seeded();
+    const [kept, dropped] = await s.h.tracker.askQuestions(
+      "ai",
+      s.epic.id,
+      [
+        { text: "Keep nightly backups?", suggestedAnswer: "Yes", options: ["Yes", "No"] },
+        { text: "Old draft's question?", suggestedAnswer: "No", options: ["Yes", "No"] },
+      ],
+      "system",
+    );
+    await s.h.tracker.answerQuestion(kept!.id, "Yes", "ui", "andy");
+    await s.h.tracker.withdrawQuestion(dropped!.id, "system");
+    await openPanel(s.h, s.epic.key);
+    const list = await screen.findByRole("region", { name: "Questions" }, PAGE_LOAD);
+    expect(
+      await within(list).findByRole("article", { name: "Question: Keep nightly backups?" }),
+    ).toBeTruthy();
+    expect(
+      within(list).queryByRole("article", { name: "Question: Old draft's question?" }),
+    ).toBeNull();
+
+    await s.h.user.click(within(list).getByRole("button", { name: "Show 1 withdrawn question" }));
+
+    expect(
+      within(list).getByRole("article", { name: "Question: Old draft's question?" }),
+    ).toBeTruthy();
+    expect(within(list).getByRole("button", { name: "Hide 1 withdrawn" })).toBeTruthy();
   });
 
   it("GivenAWaitingDraftThatAskedNothing_WhenItsPanelOpens_ThenItOffersRedraftWithQuestions", async () => {
@@ -358,6 +476,59 @@ describe("epic breakdowns in the inbox (AI-383)", () => {
     expect(link.getAttribute("href")).toBe(`/p/ai/t/${epic.key}`);
     expect(within(section).getByText("2 tickets drafted, waiting for you")).toBeTruthy();
     expect(screen.queryByText("Nothing needs you.")).toBeNull();
+  });
+
+  it("GivenABreakdownQuestion_WhenTheInboxShowsIt_ThenItNamesTheDraftedTicketAndLinksToItOnTheDraft", async () => {
+    // AI-526: the inbox keeps a quick list of every open question; each says what it changes.
+    const s = await seeded("approved", "/p/ai/inbox");
+    const text = "Page on-call (ticket 2 Alert on a failed backup)?";
+    const [q] = await s.h.tracker.askQuestions(
+      "ai",
+      s.epic.id,
+      [{ text, suggestedAnswer: "No", options: ["Yes", "No"] }],
+      "system",
+    );
+    await s.h.epicBreakdowns.put(
+      {
+        projectId: "ai",
+        epicId: s.epic.id,
+        status: "proposed",
+        proposal: {
+          ...proposal,
+          questions: [
+            {
+              question: text,
+              required: true,
+              context: "Changes the alert.",
+              options: [
+                { label: "Yes", consequence: "Pages." },
+                { label: "No", consequence: "Emails." },
+              ],
+              recommendation: { answer: "No", reason: "Quieter." },
+            },
+          ],
+        },
+        proposedBy: "agent",
+        proposedAt: AT,
+        decidedBy: null,
+        decidedAt: null,
+        reason: null,
+        ticketIds: [],
+        questionIds: [q!.id],
+        approvalLeaseUntil: null,
+        toUpNext: false,
+        updatedAt: AT,
+      },
+      null,
+    );
+    await s.h.queryClient.invalidateQueries();
+    const about = await screen.findByText(
+      /Its wording names drafted ticket 2\. Alert on a failed backup \(read from the text, so check it\)\./,
+      {},
+      PAGE_LOAD,
+    );
+    const link = within(about).getByRole("link", { name: "See it on the draft" });
+    expect(link.getAttribute("href")).toBe(`/p/ai/t/${s.epic.key}#bq-${q!.id}`);
   });
 
   it("GivenOnlyAWaitingDraft_WhenAnyScreenShows_ThenTheHeaderAndInboxCountIt", async () => {

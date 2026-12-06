@@ -1,11 +1,16 @@
 import { createHash } from "node:crypto";
 import {
+  AGENT_TOKEN_ENVIRONMENT,
+  AGENT_TOKEN_SECRET,
+  AgentTokenTarget,
+  type AgentTokenWrite,
   assertSettingSubpath,
   assertSettingWrite,
   type RepoSettingMethod,
   BaselineProposal,
   ChangedFile,
   FileProposal,
+  CheckAnnotation,
   HeadCheck,
   PullRequest,
   PullRequestDetails,
@@ -33,6 +38,7 @@ import {
   HostDependencyAlert,
   type DependencyAlertListing,
 } from "@andy/contracts";
+import { sealSecret } from "./seal";
 import { createAppAuth } from "@octokit/auth-app";
 import { Octokit } from "@octokit/core";
 
@@ -336,6 +342,13 @@ export class GitHubCodeHost implements CodeHost {
       url: pr.html_url,
       // AI-215: the merge verdict waits on `review-accepted` / `security-accepted`.
       labels: (pr.labels ?? []).slice(0, 100).map((l) => (l.name ?? "").slice(0, 100)),
+      // AI-548: the merge card's diff size.
+      size:
+        typeof pr.changed_files === "number" &&
+        typeof pr.additions === "number" &&
+        typeof pr.deletions === "number"
+          ? { files: pr.changed_files, additions: pr.additions, deletions: pr.deletions }
+          : null,
     });
   }
 
@@ -427,6 +440,7 @@ export class GitHubCodeHost implements CodeHost {
             conclusion: c.conclusion ? toConclusion(c.conclusion) : null,
             sourceId: c.app ? String(c.app.id) : null,
             id: c.id,
+            url: c.html_url?.startsWith("https://") ? c.html_url : undefined,
           }),
         );
       }
@@ -437,6 +451,26 @@ export class GitHubCodeHost implements CodeHost {
       if (res.data.check_runs.length < PER_PAGE) return listing(false);
     }
     return listing(false);
+  }
+
+  /** One page of the check run's annotations (AI-548); a missing check answers null. */
+  async checkAnnotations(fullName: string, checkId: number): Promise<CheckAnnotation[] | null> {
+    const client = await this.repoClient(fullName);
+    if (!client) return null;
+    const res = await this.notFoundAsNull(() =>
+      client.octokit.request("GET /repos/{owner}/{repo}/check-runs/{check_run_id}/annotations", {
+        ...client.repo,
+        check_run_id: checkId,
+        per_page: 50,
+      }),
+    );
+    if (!res) return null;
+    return res.data.slice(0, 50).map((a) =>
+      CheckAnnotation.parse({
+        title: (a.title ?? "").slice(0, 256),
+        message: (a.message ?? "").slice(0, 1000),
+      }),
+    );
   }
 
   async checkLog(fullName: string, checkId: number, maxChars: number): Promise<string | null> {
@@ -1036,6 +1070,60 @@ export class GitHubCodeHost implements CodeHost {
       const e = err as { status?: number; response?: { data?: unknown } };
       if (typeof e.status !== "number" || e.status < 400) throw err;
       return { status: e.status, data: e.response?.data ?? null };
+    }
+  }
+
+  /**
+   * The agent token as one fixed secret (AI-565, ADR-0212): read the target's public key, seal
+   * the value to it, PUT it. A 4xx comes back as `refused` (403: Secrets or Environments write
+   * missing), a 404 on the environment as `no_environment`. Errors are rethrown with the status
+   * and message only, never the request (which carries the sealed value).
+   */
+  async writeAgentToken(
+    fullName: string,
+    target: AgentTokenTarget,
+    value: string,
+  ): Promise<AgentTokenWrite | null> {
+    AgentTokenTarget.parse(target);
+    if (!value) throw new Error("empty token");
+    const client = await this.repoClient(fullName);
+    if (!client) return null;
+    const base =
+      target === "repo"
+        ? "/repos/{owner}/{repo}/actions/secrets"
+        : "/repos/{owner}/{repo}/environments/{environment_name}/secrets";
+    const params =
+      target === "repo"
+        ? client.repo
+        : { ...client.repo, environment_name: AGENT_TOKEN_ENVIRONMENT };
+    let step = "public key";
+    try {
+      const res = await client.octokit.request(`GET ${base}/public-key`, params);
+      const { key, key_id } = res.data as { key?: unknown; key_id?: unknown };
+      if (typeof key !== "string" || typeof key_id !== "string" || !key_id) {
+        throw new Error("the public key answer has no key");
+      }
+      const encrypted_value = await sealSecret(key, value);
+      step = "write";
+      await client.octokit.request(`PUT ${base}/{secret_name}`, {
+        ...params,
+        secret_name: AGENT_TOKEN_SECRET,
+        encrypted_value,
+        key_id,
+      });
+      return { result: "written" };
+    } catch (err) {
+      const status = (err as { status?: unknown }).status;
+      if (typeof status === "number" && status >= 400 && status < 500) {
+        if (status === 404 && target === "environment") return { result: "no_environment" };
+        return { result: "refused", status };
+      }
+      const message = err instanceof Error ? err.message.slice(0, 200) : "unknown error";
+      // No `cause`: the caught error holds the request, sealed value included.
+      // eslint-disable-next-line preserve-caught-error
+      throw new Error(
+        `agent token ${target} ${step} failed${typeof status === "number" ? ` (${status})` : ""}: ${message}`,
+      );
     }
   }
 

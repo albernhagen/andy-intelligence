@@ -333,6 +333,12 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["create_project"],
   },
   {
+    action:
+      "Add project's repo picker: repos the GitHub App can see, with suggested name and key (AI-562)",
+    routes: ["GET /api/github/repos"],
+    tools: ["list_installed_repos"],
+  },
+  {
     action: "Settings changes: list, revert",
     routes: [`GET ${P}/config-changes`, `POST ${P}/config-changes/:changeId/revert`],
     tools: ["list_settings_changes", "revert_settings_change"],
@@ -341,6 +347,7 @@ export const PARITY: readonly ParityEntry[] = [
     action: "Config proposals: list, accept, reject, sweep",
     routes: [
       "GET /api/config-changes",
+      "POST /api/config-changes/decide",
       "POST /api/config-changes/:changeId/accept",
       "POST /api/config-changes/:changeId/reject",
       `POST ${P}/config-proposals/sweep`,

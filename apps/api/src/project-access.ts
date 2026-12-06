@@ -31,6 +31,8 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
   "GET /api/dashboard": "Every project's counts: readable projects only (canRead, enforced).",
   "GET /api/github": "GitHub App connection: owner only.",
   "GET /api/github/manifest": "GitHub App setup: owner only.",
+  "GET /api/github/repos":
+    "Add project's repo picker (AI-562): owner only (`register_project`, enforced); lists every project's repos.",
   "GET /api/me": "The caller's own identity: nothing to filter.",
   "GET /api/needs-you": "Every project's inbox: keep readable projects.",
   "GET /api/notify/email": "Needs-you email setting: owner only.",
@@ -51,6 +53,8 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
     "Every project's open tickets (a `project` query is checked): keep readable projects.",
   "GET /api/quota": "Subscription quota: owner only.",
   "GET /api/runners": "Local runners: owner only.",
+  "POST /api/config-changes/decide":
+    "Check the named changes' one project (AI-540: Accept all; refused across projects).",
   "POST /api/config-changes/:changeId/accept": "Check the change's project.",
   "POST /api/config-changes/:changeId/reject": "Check the change's project.",
   "POST /api/github/connect": "GitHub App setup: owner only.",
@@ -90,6 +94,8 @@ export const CROSS_PROJECT_TOOLS: Readonly<Record<string, string>> = {
   get_quota: "Subscription quota: owner only.",
   get_routing: "Without `project`, the global routing: nothing to filter.",
   list_config_changes: "Without `project`, every project's changes: keep readable projects.",
+  list_installed_repos:
+    "Add project's repo picker (AI-562): owner only (`register_project`, enforced); no project yet.",
   list_needs_me: "Every project's inbox: keep readable projects.",
   list_projects: "Every project: keep readable projects.",
   list_routing_changes:

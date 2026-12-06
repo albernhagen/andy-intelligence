@@ -15,6 +15,7 @@ import {
   type OnboardingFacts,
   type OnboardingRepoFacts,
 } from "./onboarding";
+import { AGENT_TOKEN_RUNBOOK } from "./onboarding-agent-token";
 
 const REPO = "albernhagen/widgets";
 const AT = "2026-11-25T12:00:00.000Z";
@@ -41,6 +42,7 @@ const readRepo = (over: Partial<Extract<OnboardingRepoFacts, { kind: "read" }>> 
     environment: { kind: "read", value: { exists: true, mainOnly: true } },
     actions: { kind: "read", value: { allowed: true, readOnly: true } },
     reviewed: { kind: "read", value: true },
+    secrets: { kind: "unknown", error: "the GitHub App may not read actions/secrets" },
     baselinePr: null,
     ...over,
   }) satisfies OnboardingRepoFacts;
@@ -75,6 +77,7 @@ function facts(over: Partial<OnboardingFacts> = {}): OnboardingFacts {
       agent_environment: { by: "andy@example.com", at: AT },
     },
     routingConfirmed: { kind: "read", value: true },
+    agentToken: null,
     readAt: AT,
     ...over,
   };
@@ -108,7 +111,7 @@ describe("onboarding", () => {
     [
       { kind: "read", value: false },
       "not_yet",
-      "confirm the routing shown, or save it in project settings → Models",
+      "save the routing shown, or change it in project settings → Models",
     ],
     [{ kind: "read", value: true }, "done", null],
     // The read failed: the step can't tell, and no mark stands in for it.
@@ -214,6 +217,109 @@ describe("onboarding", () => {
       );
       expect(step(o, "reusable_workflows").status).toBe("unknown");
       expect(step(o, "reviewer_token").status).toBe("unknown");
+    });
+  });
+
+  describe("agent token held by the control plane (AI-565)", () => {
+    const secrets = (repo: boolean, environment: boolean) =>
+      ({ kind: "read", value: { repo, environment } }) as const;
+    const stored = { token: "stored", problem: null } as const;
+
+    it("GivenTheTokenStoredAndBothSecretsSet_WhenDecided_ThenBothStepsDoneWithNoCommandOrMark", () => {
+      const o = onboarding(
+        facts({ repo: readRepo({ secrets: secrets(true, true) }), agentToken: stored, marks: {} }),
+      );
+      for (const key of ["reviewer_token", "agent_environment"] as const) {
+        const s = step(o, key);
+        expect(s.status).toBe("done");
+        expect(s.commands).toEqual([]);
+        expect(s.how).toBe("live");
+      }
+      expect(onboardingCommands(facts({ agentToken: stored })).map((c) => c.text)).not.toContain(
+        `${BASELINE_CLI} token ${REPO}`,
+      );
+    });
+
+    it("GivenTheTokenStoredAndASecretMissing_WhenDecided_ThenNotYetAndTheControlPlaneWritesIt", () => {
+      const o = onboarding(
+        facts({ repo: readRepo({ secrets: secrets(false, false) }), agentToken: stored }),
+      );
+      for (const key of ["reviewer_token", "agent_environment"] as const) {
+        const s = step(o, key);
+        expect(s.status).toBe("not_yet");
+        expect(s.commands).toEqual([]);
+        expect(s.checks.at(-1)?.detail).toMatch(/within 30 minutes/);
+      }
+    });
+
+    it.each([
+      ["secrets_permission", "reviewer_token", "Secrets"],
+      ["environments_permission", "agent_environment", "Environments"],
+    ] as const)(
+      "GivenTheAppLacks%s_WhenDecided_ThenTheStepNamesItAndLinksTheGrantStep",
+      (problem, key, grant) => {
+        const s = step(
+          onboarding(
+            facts({
+              repo: readRepo({ secrets: secrets(false, false) }),
+              agentToken: { token: "stored", problem },
+            }),
+          ),
+          key,
+        );
+        expect(s.checks.at(-1)?.detail).toContain(`lacks ${grant}: write`);
+        expect(s.link?.url).toBe(AGENT_TOKEN_RUNBOOK.grant);
+      },
+    );
+
+    it("GivenNoTokenStored_WhenDecided_ThenTheStepSaysSoLinksTheStoreStepAndKeepsTheCommand", () => {
+      const s = step(
+        onboarding(
+          facts({
+            repo: readRepo({ secrets: secrets(false, false) }),
+            agentToken: { token: "not_stored", problem: null },
+          }),
+        ),
+        "reviewer_token",
+      );
+      expect(s.status).toBe("not_yet");
+      expect(s.checks[0]).toMatchObject({ label: expect.stringMatching(/holds the Claude token/) });
+      expect(s.link?.url).toBe(AGENT_TOKEN_RUNBOOK.store);
+      expect(s.commands.map((c) => c.text)).toEqual([`${BASELINE_CLI} token ${REPO}`]);
+    });
+
+    it("GivenTheSecretSetByHandBeforeTheTokenWasStored_WhenDecided_ThenDone", () => {
+      const s = step(
+        onboarding(
+          facts({
+            repo: readRepo({ secrets: secrets(true, true) }),
+            agentToken: { token: "not_stored", problem: null },
+            marks: {},
+          }),
+        ),
+        "reviewer_token",
+      );
+      expect(s.status).toBe("done");
+    });
+
+    it("GivenTheRunbookAnchors_WhenRead_ThenEachHeadingExists", () => {
+      const runbook = readFileSync(
+        new URL("../../../docs/runbooks/github-app.md", import.meta.url),
+        "utf8",
+      );
+      const anchors = runbook
+        .split("\n")
+        .filter((l) => l.startsWith("## "))
+        .map((l) =>
+          l
+            .slice(3)
+            .toLowerCase()
+            .replace(/[^a-z0-9 -]/g, "")
+            .replace(/ /g, "-"),
+        );
+      for (const url of Object.values(AGENT_TOKEN_RUNBOOK)) {
+        expect(anchors).toContain(url.split("#")[1]);
+      }
     });
   });
 
