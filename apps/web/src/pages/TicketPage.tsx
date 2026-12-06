@@ -15,7 +15,11 @@ import {
 import { Activity } from "@/components/Activity";
 import { AskQuestionForm } from "@/components/AskQuestionForm";
 import { CancelArchiveControls } from "@/components/CancelArchiveControls";
-import { EpicBreakdownPanel, useEpicBreakdown } from "@/components/EpicBreakdown";
+import {
+  EpicBreakdownPanel,
+  useEpicBreakdown,
+  useWaitingBreakdownQuestionIds,
+} from "@/components/EpicBreakdown";
 import { EpicChildren } from "@/components/EpicChildren";
 import { OverridesEditor } from "@/components/OverridesEditor";
 import { RouteLayers } from "@/components/RouteLayers";
@@ -390,7 +394,7 @@ function Story({ ticket: t }: { ticket: Ticket }) {
       </div>
       <ScoreReasons ticket={t} />
       {refineChatApplies(t) && <RefineChat ticket={t} />}
-      <Questions {...pathOf(t)} />
+      <Questions ticket={t} />
       <Assumptions ticket={t} />
       <Timeline path={pathOf(t)} ticket={t} />
     </article>
@@ -426,7 +430,7 @@ function Next({ ticket: t }: { ticket: Ticket }) {
       />
       <NeedsYouWhy ticket={t} />
       {t.type !== "epic" && <ReadinessMissing {...pathOf(t)} />}
-      <OpenQuestions {...pathOf(t)} />
+      <OpenQuestions ticket={t} />
     </section>
   );
 }
@@ -809,9 +813,14 @@ function ReadinessMissing(path: TicketPath) {
   );
 }
 
-/** Open questions lead the panel: they are what the ticket waits for. */
-function OpenQuestions(path: TicketPath) {
+/**
+ * Open questions lead the panel: they are what the ticket waits for. A waiting breakdown's
+ * questions sit on its drafted tickets instead (AI-526): here, one line that jumps there.
+ */
+function OpenQuestions({ ticket }: { ticket: Ticket }) {
+  const path = pathOf(ticket);
   const questions = useTicketQuestions(path);
+  const inBreakdown = useWaitingBreakdownQuestionIds(ticket);
   const open = (questions.data ?? []).filter((q) => q.status === "open");
   if (showsError(questions))
     return (
@@ -821,10 +830,32 @@ function OpenQuestions(path: TicketPath) {
         onRetry={() => void questions.refetch()}
       />
     );
+  const own = open.filter((q) => !inBreakdown.has(q.id));
+  const drafted = open.length - own.length;
   if (open.length === 0) return null;
   return (
     <section aria-label="Open questions" className="space-y-2">
-      {open.map((q) => (
+      {drafted > 0 && (
+        <p className="flex flex-wrap items-center gap-2 text-sm">
+          <Badge variant="attention">
+            {drafted} {drafted === 1 ? "question" : "questions"}
+          </Badge>
+          <span>on the drafted tickets wait for you.</span>
+          <a
+            href="#breakdown"
+            onClick={(e) => {
+              e.preventDefault();
+              document
+                .getElementById("breakdown")
+                ?.scrollIntoView({ block: "start", behavior: "smooth" });
+            }}
+            className="underline underline-offset-2"
+          >
+            Answer them on the breakdown
+          </a>
+        </p>
+      )}
+      {own.map((q) => (
         <QuestionCard key={q.id} question={q} />
       ))}
     </section>
@@ -832,16 +863,39 @@ function OpenQuestions(path: TicketPath) {
 }
 
 /** Answered and dropped questions, and asking a new one; open ones lead the panel. */
-function Questions(path: TicketPath) {
+function Questions({ ticket }: { ticket: Ticket }) {
+  const path = pathOf(ticket);
   const questions = useTicketQuestions(path);
-  const closed = (questions.data ?? []).filter((q) => q.status !== "open");
+  // AI-526: a waiting breakdown shows its answered questions on its drafted tickets.
+  const inBreakdown = useWaitingBreakdownQuestionIds(ticket);
+  const closed = (questions.data ?? []).filter(
+    (q) => q.status !== "open" && !inBreakdown.has(q.id),
+  );
+  // Withdrawn questions (an earlier draft's, a decided plan's) are history: hidden by default.
+  const [showWithdrawn, setShowWithdrawn] = useState(false);
+  const withdrawn = closed.filter((q) => q.status === "withdrawn").length;
+  const shown = showWithdrawn ? closed : closed.filter((q) => q.status !== "withdrawn");
   return (
     <section aria-label="Questions" className="space-y-2">
       <h3 className="text-sm font-medium">Questions</h3>
       {questions.isPending && <Loading />}
-      {closed.map((q) => (
+      {shown.map((q) => (
         <QuestionCard key={q.id} question={q} />
       ))}
+      {withdrawn > 0 && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-11 text-muted-foreground sm:h-8"
+          aria-expanded={showWithdrawn}
+          onClick={() => setShowWithdrawn((v) => !v)}
+        >
+          {showWithdrawn
+            ? `Hide ${withdrawn} withdrawn`
+            : `Show ${withdrawn} withdrawn ${withdrawn === 1 ? "question" : "questions"}`}
+        </Button>
+      )}
       <AskQuestionForm {...path} />
     </section>
   );

@@ -128,6 +128,7 @@ export class InMemoryConfigChangeStore implements ConfigChangeStore {
     decision: ConfigChangeDecision,
     by: string,
     at: string,
+    pullRequest: ConfigChange["pullRequest"] = null,
   ): Promise<ConfigChange> {
     const found = this.changes.get(id);
     if (!found) throw new WorkTrackerError("not_found", `config change ${id} not found`);
@@ -139,6 +140,7 @@ export class InMemoryConfigChangeStore implements ConfigChangeStore {
       status: decision,
       decidedBy: by,
       decidedAt: at,
+      pullRequest,
     });
     this.changes.set(id, decided);
     return structuredClone(decided);

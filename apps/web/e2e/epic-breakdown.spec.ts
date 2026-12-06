@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { Run, type EpicBreakdown, type WaitingEpicBreakdown } from "@andy/contracts";
+import { Question, Run, type EpicBreakdown, type WaitingEpicBreakdown } from "@andy/contracts";
 import { DEFAULT_ROUTE } from "@andy/domain";
 import { expectPageFits, expectTouchTargets } from "./phone";
 import { expectShellLoaded } from "./shell";
@@ -100,6 +100,60 @@ const waiting: WaitingEpicBreakdown[] = [
   },
 ];
 
+/**
+ * AI-526: the same draft asking two questions, one on the whole epic (required) and one naming
+ * ticket 2, as the drafter writes them; the epic's questions read returns both, open.
+ */
+const askedLines = [
+  "Copy to a second region now?",
+  "Page on-call or email (ticket 2 Alert when a backup fails)?",
+];
+const asking: EpicBreakdown = {
+  ...breakdown,
+  proposal: {
+    ...breakdown.proposal,
+    questions: askedLines.map((question, i) => ({
+      question,
+      required: i === 0,
+      context: "Changes the alert and the cost.",
+      options: [
+        { label: "Yes", consequence: "More cover." },
+        { label: "No", consequence: "Smaller." },
+      ],
+      recommendation: { answer: "No", reason: "Smaller first." },
+    })),
+  },
+  questionIds: ["00000000-0000-4000-8000-0000000000q1", "00000000-0000-4000-8000-0000000000q2"],
+};
+const askedQuestions = askedLines.map((text, i) =>
+  Question.parse({
+    id: asking.questionIds[i],
+    projectId: "ops",
+    ticketId: EPIC_ID,
+    text,
+    options: ["Yes", "No"],
+    suggestedAnswer: "No",
+    assumptions: [],
+    urgency: "low",
+    status: "open",
+    answer: null,
+    answeredVia: null,
+    createdAt: AT,
+    answeredAt: null,
+    choices: [
+      { label: "Yes", consequence: "More cover." },
+      { label: "No", consequence: "Smaller." },
+    ],
+    recommendation: { answer: "No", reason: "Smaller first." },
+  }),
+);
+
+async function withQuestions(page: Page) {
+  await page.route("**/api/projects/ops/tickets/*/questions", (route) =>
+    route.request().method() === "GET" ? route.fulfill({ json: askedQuestions }) : route.fallback(),
+  );
+}
+
 /** OPS-5's milestone reads as approved, so the panel is the one a breakdown can run on. */
 async function approveMilestone(page: Page) {
   await page.route("**/api/projects/ops/milestones", async (route) => {
@@ -151,6 +205,35 @@ test.describe("desktop", () => {
     await expect(section).toHaveScreenshot("epic-breakdown-waiting.png");
   });
 
+  test("epic panel: each question sits on the drafted ticket it changes", async ({ page }) => {
+    await approveMilestone(page);
+    await withBreakdown(page, asking);
+    await withQuestions(page);
+    const section = await openPanel(page);
+    const overview = section.getByRole("region", { name: "Question progress" });
+    await expect(overview.getByText("0 of 2 questions answered")).toBeVisible();
+    await expect(overview.getByText("1 required waits")).toBeVisible();
+    // Shown once each: on its ticket or the whole epic, not again in the panel's open questions.
+    const onTicket = section
+      .getByRole("listitem", { name: "2. Alert when a backup fails" })
+      .getByRole("group", { name: "Questions on 2. Alert when a backup fails" });
+    await expect(
+      onTicket.getByRole("article", { name: `Question: ${askedLines[1]}` }),
+    ).toBeVisible();
+    await expect(
+      section
+        .getByRole("region", { name: "Questions about the whole epic" })
+        .getByRole("article", { name: `Question: ${askedLines[0]}` }),
+    ).toBeVisible();
+    for (const line of askedLines)
+      await expect(page.getByRole("article", { name: `Question: ${line}` })).toHaveCount(1);
+    await expect(page.getByText("on the drafted tickets wait for you.")).toBeVisible();
+    // The jump list lands on the question.
+    await overview.getByRole("link", { name: new RegExp("Page on-call") }).click();
+    await expect(page.locator(`#bq-${asking.questionIds[1]}`)).toBeFocused();
+    await expect(section).toHaveScreenshot("epic-breakdown-questions.png");
+  });
+
   test("inbox: an epic breakdown waiting", async ({ page }) => {
     await page.route("**/api/epic-breakdowns/waiting", (route) => route.fulfill({ json: waiting }));
     await page.goto("/p/ops/inbox");
@@ -173,6 +256,18 @@ test.describe("phone", () => {
     await expectPageFits(page);
     await expectTouchTargets(section);
     await expect(section).toHaveScreenshot("phone-epic-breakdown-waiting.png");
+  });
+
+  test("phone epic panel: questions on their drafted tickets", async ({ page }) => {
+    await approveMilestone(page);
+    await withBreakdown(page, asking);
+    await withQuestions(page);
+    const section = await openPanel(page);
+    await expect(
+      section.getByRole("group", { name: "Questions on 2. Alert when a backup fails" }),
+    ).toBeVisible();
+    await expectPageFits(page);
+    await expectTouchTargets(section);
   });
 
   test("phone inbox: an epic breakdown waiting", async ({ page }) => {
