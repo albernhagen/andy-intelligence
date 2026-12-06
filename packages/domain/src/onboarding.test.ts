@@ -6,7 +6,6 @@ import { BASELINE_FILES } from "./setup-checklist";
 import {
   BASELINE_CLI,
   baselinePrFact,
-  updatePrFact,
   missingBaselineFiles,
   onboarding,
   onboardingCommands,
@@ -44,6 +43,7 @@ const readRepo = (over: Partial<Extract<OnboardingRepoFacts, { kind: "read" }>> 
     reviewed: { kind: "read", value: true },
     secrets: { kind: "unknown", error: "the GitHub App may not read actions/secrets" },
     baselinePr: null,
+    appAccess: null,
     ...over,
   }) satisfies OnboardingRepoFacts;
 
@@ -365,34 +365,68 @@ describe("onboarding", () => {
     });
   });
 
-  describe("the finish command (AI-524)", () => {
-    const SHA = "abc1234" + "d".repeat(33);
+  describe("the baseline PR step: merge only (AI-563)", () => {
     const PR = { number: 7, url: `https://github.com/${REPO}/pull/7`, branch: "baseline/abc1234" };
+    const ACCEPT = "https://github.com/settings/installations/9";
     const missingWorkflow = () => {
       const files = allFiles();
       files[".github/workflows"] = files[".github/workflows"]!.filter((f) => f !== "agent-run.yml");
       return files;
     };
 
-    it("GivenTheAppsOpenBaselinePr_WhenDecided_ThenTheCommandHasItsShaAndBranchAndLinksThePr", () => {
+    it("GivenTheAppsOpenBaselinePr_WhenDecided_ThenOneActionReviewAndMergeAndNoCommand", () => {
+      const o = onboarding(
+        facts({
+          repo: readRepo({
+            files: missingWorkflow(),
+            baselinePr: { kind: "read", value: { kind: "registration", ...PR } },
+            appAccess: { kind: "read", value: { workflows: true, acceptUrl: ACCEPT } },
+          }),
+        }),
+      );
+
+      const s = step(o, "baseline_pr");
+      expect(s.label).toBe("Merge the baseline PR");
+      expect(s.commands).toEqual([]);
+      expect(s.link).toEqual({ label: "Open baseline PR #7", url: PR.url });
+      expect(s.instruction).toContain("Review and merge the App's baseline PR #7");
+      expect(s.instruction).not.toContain("finish");
+      expect(s.checks.map((c) => c.label)).not.toContain("The App may write workflows");
+    });
+
+    it("GivenARegistrationPrFromBeforeAI563_WhenDecided_ThenTheStepAddsTheUpdatePrAfterTheMerge", () => {
       const o = onboarding(
         facts({
           repo: readRepo({
             files: missingWorkflow(),
             baselinePr: {
               kind: "read",
-              value: { kind: "registration", ...PR, sha: SHA, deployKind: "cloud-run" },
+              value: { kind: "registration", ...PR, lacksWorkflows: true },
             },
           }),
         }),
       );
 
       const s = step(o, "baseline_pr");
-      expect(s.commands[0]?.text).toBe(
-        `${BASELINE_CLI} finish ${REPO} --ref ${SHA} --branch baseline/abc1234 --deploy-kind cloud-run`,
-      );
+      expect(s.commands).toEqual([]);
       expect(s.link).toEqual({ label: "Open baseline PR #7", url: PR.url });
-      expect(s.instruction).toContain("#7");
+      expect(s.instruction).toContain(
+        "then open the App's update PR in project settings → Baseline",
+      );
+      expect(s.instruction).toContain("leaves them out");
+      expect(s.checks[0]?.detail).toContain("update PR");
+    });
+
+    it("GivenNoOpenPrAndFilesStillMissing_WhenDecided_ThenTheCheckPointsToTheUpdatePr", () => {
+      const o = onboarding(
+        facts({
+          repo: readRepo({ files: missingWorkflow(), baselinePr: { kind: "read", value: null } }),
+        }),
+      );
+
+      expect(step(o, "baseline_pr").checks[0]?.detail).toContain(
+        "open the App's update PR in project settings → Baseline",
+      );
     });
 
     it("GivenTheAppsOpenUpdatePr_WhenDecided_ThenNothingToRunAndThePrIsLinked", () => {
@@ -413,7 +447,40 @@ describe("onboarding", () => {
       expect(s.status).toBe("not_yet");
     });
 
-    it("GivenNoOpenBaselinePr_WhenDecided_ThenPlaceholdersStayAndTheStepSaysWhy", () => {
+    it("GivenWorkflowsNotAccepted_WhenDecided_ThenTheStepSaysSoAndLinksWhereItIsAccepted", () => {
+      const o = onboarding(
+        facts({
+          repo: readRepo({
+            files: missingWorkflow(),
+            baselinePr: { kind: "read", value: { kind: "registration", ...PR } },
+            appAccess: { kind: "read", value: { workflows: false, acceptUrl: ACCEPT } },
+          }),
+        }),
+      );
+
+      const s = step(o, "baseline_pr");
+      expect(s.instruction).toContain("hasn't accepted the workflows permission");
+      expect(s.link).toEqual({ label: "Accept the App's permissions", url: ACCEPT });
+      expect(s.commands).toEqual([]);
+      expect(s.checks[0]).toMatchObject({
+        label: "The App may write workflows",
+        status: "not_yet",
+      });
+    });
+
+    it("GivenWorkflowsNotAcceptedButEveryFileOnMain_WhenDecided_ThenTheStepIsDone", () => {
+      const o = onboarding(
+        facts({
+          repo: readRepo({
+            appAccess: { kind: "read", value: { workflows: false, acceptUrl: ACCEPT } },
+          }),
+        }),
+      );
+
+      expect(step(o, "baseline_pr").status).toBe("done");
+    });
+
+    it("GivenNoOpenBaselinePr_WhenDecided_ThenNoCommandAndTheStepPointsToTheUpdatePr", () => {
       const o = onboarding(
         facts({
           repo: readRepo({ files: missingWorkflow(), baselinePr: { kind: "read", value: null } }),
@@ -421,8 +488,9 @@ describe("onboarding", () => {
       );
 
       const s = step(o, "baseline_pr");
-      expect(s.commands[0]?.text).toContain("--ref <sha> --branch baseline/<sha7>");
-      expect(s.instruction).toContain("no open baseline PR from the App");
+      expect(s.commands).toEqual([]);
+      expect(s.instruction).toContain("No open baseline PR from the App");
+      expect(s.link?.url).toBe(`https://github.com/${REPO}/pulls`);
     });
 
     it("GivenTheBaselinePrReadFailed_WhenDecided_ThenTheStepNamesTheError", () => {
@@ -436,37 +504,24 @@ describe("onboarding", () => {
       );
 
       expect(step(o, "baseline_pr").instruction).toContain(
-        "couldn't read the App's baseline PR (boom)",
+        "Couldn't read the App's baseline PR (boom)",
       );
     });
 
-    it("GivenABranch_WhenCheckedAsAnUpdatePr_ThenOnlyTheAppsUpdateBranchPasses", () => {
-      const pr = { number: 10, url: `https://github.com/${REPO}/pull/10` };
-      expect(updatePrFact({ ...pr, branch: "baseline/update-1a42244" })).toEqual({
-        kind: "update",
-        ...pr,
-      });
-      expect(updatePrFact({ ...pr, branch: "baseline/1a42244" })).toBeNull();
-      expect(updatePrFact({ ...pr, branch: "baseline/update-1a42244x" })).toBeNull();
-    });
-
-    it("GivenARecord_WhenChecked_ThenOnlyAMatchingFullShaAndKnownKindPass", () => {
-      const record = (o: object) => JSON.stringify(o);
-      expect(baselinePrFact(PR, record({ version: SHA }))).toEqual({
+    it("GivenOpenBaselineBranches_WhenPicked_ThenTheRegistrationPrWinsAndOtherBranchesAreIgnored", () => {
+      const update = { number: 10, url: `https://github.com/${REPO}/pull/10` };
+      expect(baselinePrFact([{ ...update, branch: "baseline/update-1a42244" }, PR])).toEqual({
         kind: "registration",
-        ...PR,
-        sha: SHA,
-        deployKind: "none",
+        number: 7,
+        url: PR.url,
       });
-      expect(baselinePrFact(PR, record({ version: "f".repeat(40) }))).toBeNull();
-      expect(baselinePrFact(PR, record({ version: `${SHA}; rm -rf /` }))).toBeNull();
-      expect(baselinePrFact(PR, record({ version: SHA, deployKind: "x; y" }))).toBeNull();
-      expect(
-        baselinePrFact({ ...PR, branch: "baseline/update-abc1234" }, record({ version: SHA })),
-      ).toBeNull();
-      expect(baselinePrFact(PR, "not json")).toBeNull();
-      expect(baselinePrFact(PR, null)).toBeNull();
-      expect(baselinePrFact(PR, "null")).toBeNull();
+      expect(baselinePrFact([{ ...update, branch: "baseline/update-1a42244" }])).toEqual({
+        kind: "update",
+        ...update,
+      });
+      expect(baselinePrFact([{ ...update, branch: "baseline/update-1a42244x" }])).toBeNull();
+      expect(baselinePrFact([{ ...update, branch: "baseline/1a42244x" }])).toBeNull();
+      expect(baselinePrFact([])).toBeNull();
     });
   });
 

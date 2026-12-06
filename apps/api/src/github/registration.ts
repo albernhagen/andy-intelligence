@@ -1,4 +1,4 @@
-import type { CodeHost, Project, WorkTracker } from "@andy/contracts";
+import type { AppAccess, CodeHost, Project, WorkTracker } from "@andy/contracts";
 import manifestFile from "../../../../platform/baseline/manifest.json";
 import {
   BASELINE_CLI,
@@ -61,8 +61,9 @@ class EmptyRepo extends Error {}
 
 /**
  * Opens a registered repo's first PR with the project baseline and its report (AI-113): the App
- * writes only files that are missing (never workflows or agent settings), reports what differs,
- * and reports GitHub settings for Andy to apply. Never throws: whatever stops the PR becomes a
+ * writes only files that are missing, workflows and agent settings included once its installation
+ * accepted `workflows` (AI-563), reports what differs, and reports GitHub settings for Andy to
+ * apply. The PR never merges on its own: workflows and agent settings are kept paths (ADR-0124). Never throws: whatever stops the PR becomes a
  * Needs-you ticket in the project, with the error and the command that does it by hand.
  */
 export class BaselineProposer {
@@ -207,7 +208,10 @@ export class BaselineProposer {
       throw new Error(`the baseline reads more than ${MAX_TARGET_READS} files in the repo`);
     }
     const have = new Map<string, string | null>();
-    const got = await Promise.all(paths.map((p) => this.codeHost.readFile(repo, p, tip)));
+    const [got, access] = await Promise.all([
+      Promise.all(paths.map((p) => this.codeHost.readFile(repo, p, tip))),
+      this.appAccess(target.fullName),
+    ]);
     paths.forEach((p, i) => have.set(p, got[i] ?? null));
 
     const plan = planBaselinePr(rendered, have, {
@@ -217,6 +221,9 @@ export class BaselineProposer {
       date: this.now().toISOString().slice(0, 10),
       deployKind,
       environments,
+      // AI-563: workflows and agent settings too, unless the installation hasn't accepted
+      // `workflows` (GitHub would refuse the commit): then they're held and the report says why.
+      holdWorkflows: !access?.workflows,
     });
     const config = configFor(
       parseConfig((name) => texts.get(`platform/baseline/github/${name}`)!),
@@ -230,10 +237,9 @@ export class BaselineProposer {
       source: manifest.source,
       sha,
       ref: BASELINE_REF,
-      branch,
       plan,
       settings,
-      deployKind,
+      appAccess: access,
     });
     const title = `Project baseline ${BASELINE_REF} (${sha.slice(0, 7)})`;
 
@@ -263,6 +269,16 @@ export class BaselineProposer {
       held: plan.held.length,
     });
     return { kind: "opened", url: pr.url, plan };
+  }
+
+  /** The installation's accepted access, or null when it can't be read (workflows then held). */
+  private async appAccess(repo: string): Promise<AppAccess | null> {
+    try {
+      return await this.codeHost.appAccess(repo);
+    } catch (err) {
+      log("WARNING", "baseline app access unread", { repo, error: String(err) });
+      return null;
+    }
   }
 
   /** Reads one source file at `sha`; a missing file throws (the manifest names it). */
