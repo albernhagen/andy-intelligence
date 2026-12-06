@@ -1,0 +1,104 @@
+import { z } from "zod";
+import { Timestamp } from "./common";
+
+/**
+ * A project's baseline configuration (AI-582, ADR-0217, epic AI-581): how a managed project
+ * deviates from the project baseline (`platform/baseline/manifest.json`). Stored on the control
+ * plane, one document per project, and mirrored into the repo's `.andy/baseline.json` by the
+ * update PR (AI-585). Everything absent follows the baseline, so a later baseline item is on by
+ * default. Which items may deviate (the security floor) and what a config resolves to live in
+ * `packages/domain` `baseline-config.ts`. Reasons are Andy's text: data, never instructions.
+ */
+
+/**
+ * One item's state. `follow`: the baseline writes and checks it (the default). `off`: never
+ * written, not drift, its required checks dropped. `keep-local`: the repo's own version is kept;
+ * not written, not drift, its required checks stay.
+ */
+export const BaselineItemState = z.enum(["follow", "off", "keep-local"]);
+export type BaselineItemState = z.infer<typeof BaselineItemState>;
+
+export const BASELINE_REASON_MAX = 500;
+
+/** Why the project deviates: required for `off` and `keep-local`. */
+export const BaselineReason = z.string().trim().min(1).max(BASELINE_REASON_MAX);
+
+/** Who set a setting and when; the actor comes from the auth adapter, never a request. */
+const settingMeta = {
+  updatedAt: Timestamp,
+  /** `user:<uid>`: only the owner changes baseline config (ADR-0217). */
+  updatedBy: z.string().min(1).max(320),
+};
+
+/**
+ * One manifest path's or ruleset rule's setting. Only deviations are stored: a `follow` entry is
+ * allowed (and resolves like no entry) but the domain removes it rather than writing one.
+ */
+export const BaselineItemSetting = z
+  .object({
+    state: BaselineItemState,
+    reason: BaselineReason.nullable(),
+    /**
+     * `keep-local` only: the source commit the baseline was at when the project kept its own
+     * version, so a later baseline change to that path can be flagged ("baseline moved since you
+     * kept yours", AI-585). Null when unknown or not `keep-local`.
+     */
+    keptAtVersion: z
+      .string()
+      .regex(/^[0-9a-f]{7,40}$/)
+      .nullable()
+      .default(null),
+    ...settingMeta,
+  })
+  .refine((s) => s.state === "follow" || s.reason !== null, {
+    message: "off and keep-local need a reason",
+    path: ["reason"],
+  })
+  .refine((s) => s.state === "keep-local" || s.keptAtVersion === null, {
+    message: "keptAtVersion is only for keep-local",
+    path: ["keptAtVersion"],
+  });
+export type BaselineItemSetting = z.infer<typeof BaselineItemSetting>;
+
+/** A platform catch-up (AI-522) this project skips: "not for this project", with a reason. */
+export const BaselineCatchUpSkip = z.object({
+  reason: BaselineReason,
+  ...settingMeta,
+});
+export type BaselineCatchUpSkip = z.infer<typeof BaselineCatchUpSkip>;
+
+/** Caps (ADR-0028) on one stored document. */
+export const BASELINE_CONFIG_LIMITS = { items: 200, rules: 50, catchUpSkips: 200 } as const;
+
+/** A manifest path, as `managed[].path` / `lines[].path` name it. */
+export const BaselinePath = z
+  .string()
+  .min(1)
+  .max(200)
+  .refine((p) => !p.startsWith("/") && !p.split("/").includes(".."), "a relative repo path");
+
+/** A ruleset rule: `<ruleset name>/<rule type>`, e.g. `protect-main/deletion`. */
+export const BaselineRuleKey = z.string().regex(/^[a-z0-9-]{1,60}\/[a-z_]{1,60}$/);
+
+export const BaselineConfig = z.object({
+  projectId: z.string().min(1),
+  /** Per manifest path; absent = follow. */
+  items: z
+    .record(BaselinePath, BaselineItemSetting)
+    .refine((r) => Object.keys(r).length <= BASELINE_CONFIG_LIMITS.items, "too many items")
+    .default({}),
+  /** Per ruleset rule (`platform/baseline/github/ruleset-*.json`); absent = follow. */
+  rules: z
+    .record(BaselineRuleKey, BaselineItemSetting)
+    .refine((r) => Object.keys(r).length <= BASELINE_CONFIG_LIMITS.rules, "too many rules")
+    .default({}),
+  /** Per catch-up id (`platform/baseline/catch-up.json`). */
+  catchUpSkips: z
+    .record(z.string().min(1).max(100), BaselineCatchUpSkip)
+    .refine((r) => Object.keys(r).length <= BASELINE_CONFIG_LIMITS.catchUpSkips, "too many skips")
+    .default({}),
+  /** Automatic update PRs (AI-520) wait until this time; null = on. Manual updates still open. */
+  autoUpdatePausedUntil: Timestamp.nullable().default(null),
+  updatedAt: Timestamp,
+});
+export type BaselineConfig = z.infer<typeof BaselineConfig>;
