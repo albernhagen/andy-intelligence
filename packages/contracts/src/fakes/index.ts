@@ -8,6 +8,7 @@ import {
   RELEASE_TAG_PATTERN,
   FileProposal,
   BaselineProposal,
+  type AppAccess,
   assertSettingSubpath,
   assertSettingWrite,
   type RepoSettingMethod,
@@ -930,6 +931,11 @@ export class InMemoryCodeHost implements CodeHost {
     if (this.failPropose) throw this.failPropose;
     const parsed = BaselineProposal.parse(proposal);
     if (this.emptyRepos.has(repo.fullName.toLowerCase())) throw new Error("the repo is empty");
+    // Like the real host: a commit touching workflows needs the accepted permission.
+    const workflow = parsed.files.find((f) => f.path.startsWith(".github/workflows/"));
+    if (workflow && this.workflowsRefused.has(repo.fullName.toLowerCase())) {
+      throw new Error(`refusing to allow an App to create ${workflow.path} without workflows`);
+    }
     const taken = this.baselineProposals.some(
       (p) => p.fullName === repo.fullName && p.proposal.branch === parsed.branch,
     );
@@ -938,6 +944,21 @@ export class InMemoryCodeHost implements CodeHost {
     const opened = { number, url: `${repo.url}/pull/${number}`, branch: parsed.branch };
     this.baselineProposals.push({ fullName: repo.fullName, proposal: parsed, opened });
     return structuredClone(opened);
+  }
+
+  /** Test seam: repos (lower-cased) whose installation hasn't accepted the workflows permission. */
+  readonly workflowsRefused = new Set<string>();
+  /** Test seam: make `appAccess` throw. */
+  failAppAccess: Error | null = null;
+
+  async appAccess(fullName: string): Promise<AppAccess | null> {
+    const repo = await this.getRepo(fullName);
+    if (!repo) return null;
+    if (this.failAppAccess) throw this.failAppAccess;
+    return {
+      workflows: !this.workflowsRefused.has(repo.fullName.toLowerCase()),
+      acceptUrl: `https://github.com/settings/installations/1`,
+    };
   }
 
   /** Test seam: answers to `listDependencyAlerts` by `<repo, lower-cased>`; others have none. */

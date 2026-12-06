@@ -175,6 +175,10 @@ export class ConnectedCodeHost implements CodeHost {
     return (await this.connection.codeHost())?.listDependencyAlerts(fullName) ?? null;
   }
 
+  async appAccess(fullName: string) {
+    return (await this.connection.codeHost())?.appAccess(fullName) ?? null;
+  }
+
   async readRepoSetting(fullName: string, subpath: string) {
     return (await this.connection.codeHost())?.readRepoSetting(fullName, subpath) ?? null;
   }

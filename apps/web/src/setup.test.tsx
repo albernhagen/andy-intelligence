@@ -154,7 +154,7 @@ describe("setup path", () => {
     await h.user.type(screen.getByLabelText(/^GitHub repo/), REPO);
     await h.user.click(screen.getByRole("button", { name: "Create project" }));
     // AI-381: the repo and App steps came before Add project; the baseline PR is next.
-    expect(await screen.findByRole("heading", { name: "Finish the baseline PR" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Merge the baseline PR" })).toBeTruthy();
     expect(h.router.state.location.pathname).toBe("/p/trl/setup");
     expect(screen.getAllByText("Step 2 of 13", { exact: false }).length).toBeGreaterThan(0);
   });

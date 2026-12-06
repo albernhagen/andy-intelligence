@@ -21,9 +21,7 @@ import {
   ONBOARDING_DIRS,
   agentTokenFact,
   type AgentTokenFact,
-  REGISTRATION_BRANCH,
   baselinePrFact,
-  updatePrFact,
   missingBaselineFiles,
   type BaselinePrFact,
   PROTECT_MAIN_RULESET,
@@ -181,10 +179,8 @@ const rulesetActive = (status: number, data: unknown) =>
   );
 
 /**
- * The App's open baseline PR, a registration PR before an update PR: an update PR (`baseline/update-<sha7>`, ADR-0202:
- * nothing to run) or a registration PR (`baseline/<sha7>`) with the sha its branch's
- * `.andy/baseline.json` records, checked by the domain before any command shows it. Up to six
- * reads: the open PR list (at most `OPEN_PR_PAGES` pages) and, for a registration PR, the record.
+ * The App's open baseline PR, a registration PR before an update PR (AI-563: either is only
+ * merged). One read: the open PR list (at most `OPEN_PR_PAGES` pages).
  */
 async function readBaselinePr(
   host: CodeHost,
@@ -193,17 +189,22 @@ async function readBaselinePr(
   try {
     const open = await host.listOpenPullRequests(repo, "baseline/");
     if (open === null) return { kind: "unknown", error: "the GitHub App can't see the repo" };
-    // A registration PR wins: it needs the finish command, an update PR doesn't.
-    const pr =
-      open.find((p) => REGISTRATION_BRANCH.test(p.branch)) ?? open.find((p) => updatePrFact(p));
-    if (!pr) return { kind: "read", value: null };
-    const update = updatePrFact(pr);
-    if (update) return { kind: "read", value: update };
-    const record = await host.readFile(repo, ".andy/baseline.json", pr.branch);
-    const fact = baselinePrFact(pr, record);
-    return fact
-      ? { kind: "read", value: fact }
-      : { kind: "unknown", error: `PR #${pr.number}'s .andy/baseline.json has no matching sha` };
+    return { kind: "read", value: baselinePrFact(open) };
+  } catch (err) {
+    return { kind: "unknown", error: errorText(err) };
+  }
+}
+
+/** Whether the App's installation accepted `workflows`, and where to accept it (AI-563). */
+async function readAppAccess(
+  host: CodeHost,
+  repo: string,
+): Promise<SettingFact<{ workflows: boolean; acceptUrl: string }>> {
+  try {
+    const access = await host.appAccess(repo);
+    return access
+      ? { kind: "read", value: access }
+      : { kind: "unknown", error: "the GitHub App can't see the repo" };
   } catch (err) {
     return { kind: "unknown", error: errorText(err) };
   }
@@ -274,9 +275,12 @@ export async function readOnboardingRepo(
           : { kind: "read", value: { exists: true, mainOnly: policies.value } };
     }
     const files = Object.fromEntries(ONBOARDING_DIRS.map((dir, i) => [dir, listings[i] ?? null]));
-    // The App's baseline PR, only while baseline files are missing (AI-524): up to six more reads.
-    const baselinePr =
-      missingBaselineFiles(files).length > 0 ? await readBaselinePr(host, name) : null;
+    // The App's baseline PR and its installation's access, only while baseline files are missing
+    // (AI-524, AI-563): up to six more reads.
+    const [baselinePr, appAccess] =
+      missingBaselineFiles(files).length > 0
+        ? await Promise.all([readBaselinePr(host, name), readAppAccess(host, name)])
+        : [null, null];
     return {
       kind: "read",
       repo: name,
@@ -297,6 +301,7 @@ export async function readOnboardingRepo(
       reviewed,
       secrets,
       baselinePr,
+      appAccess,
     };
   } catch (err) {
     const error = errorText(err);

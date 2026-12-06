@@ -1136,8 +1136,8 @@ const PlainRepoPath = z
     message: "a path can't have . or .. segments",
   });
 
-/** At most this many files in one baseline pull request (ADR-0028). */
-export const MAX_BASELINE_FILES = 40;
+/** At most this many files in one baseline pull request (ADR-0028); 60 since AI-563 put workflows in the registration PR (38 at most then). */
+export const MAX_BASELINE_FILES = 60;
 
 /**
  * The only workflow and agent-settings paths a baseline proposal may write (ADR-0202): a workflow
@@ -1157,9 +1157,9 @@ export function baselineHeldPathAllowed(p: string): boolean {
 /**
  * The project baseline as one pull request from the App (AI-113): its files committed on a new
  * branch cut from the default branch, opened into it, with the report as the description. The
- * files come from the platform's source at its default branch, never from agent text. A
- * registration PR leaves workflows and agent settings out (ADR-0142); an update PR may write
- * top-level workflow files and `.claude/settings.json` only (ADR-0202).
+ * files come from the platform's source at its default branch, never from agent text. Both the
+ * registration PR (AI-563) and the update PR (ADR-0202) may write top-level workflow files and
+ * `.claude/settings.json`, nothing else under those folders.
  */
 export const BaselineProposal = z.object({
   branch: z.string().regex(/^baseline\/[a-z0-9-]{1,60}$/),
@@ -1181,6 +1181,20 @@ export const BaselineProposal = z.object({
   body: z.string().max(60_000),
 });
 export type BaselineProposal = z.infer<typeof BaselineProposal>;
+
+/**
+ * What the App's installation on a repo has accepted (AI-563): whether it may write workflow
+ * files, and the page where the installation's owner reviews and accepts the App's permissions.
+ * A permission the App asks for but the owner hasn't accepted yet reads as not granted.
+ */
+export const AppAccess = z.object({
+  workflows: z.boolean(),
+  acceptUrl: z
+    .string()
+    .url()
+    .refine((u) => u.startsWith("https://"), { message: "an https URL" }),
+});
+export type AppAccess = z.infer<typeof AppAccess>;
 
 /** What a settings read returned: the host's status and its parsed body (AI-113). */
 export const RepoSettingRead = z.object({

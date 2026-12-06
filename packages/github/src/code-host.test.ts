@@ -1210,6 +1210,38 @@ describe("GitHubCodeHost", () => {
     });
   });
 
+  describe("appAccess", () => {
+    const INSTALL = "GET /repos/albernhagen/andy-intelligence/installation";
+
+    it("GivenAnAcceptedWorkflowsPermission_WhenRead_ThenWorkflowsAndTheSettingsPageComeBack", async () => {
+      const url = "https://github.com/settings/installations/42";
+      const fetch = fakeGitHub({
+        [INSTALL]: () => json(200, { id: 42, html_url: url, permissions: { workflows: "write" } }),
+      });
+      expect(await host(fetch).appAccess("albernhagen/andy-intelligence")).toEqual({
+        workflows: true,
+        acceptUrl: url,
+      });
+    });
+
+    it("GivenWorkflowsNotAccepted_WhenRead_ThenFalseWithAFallbackPage", async () => {
+      const fetch = fakeGitHub({
+        [INSTALL]: () =>
+          json(200, { id: 42, html_url: "javascript:x", permissions: { contents: "write" } }),
+      });
+      expect(await host(fetch).appAccess("albernhagen/andy-intelligence")).toEqual({
+        workflows: false,
+        acceptUrl: "https://github.com/settings/installations/42",
+      });
+    });
+
+    it("GivenNoInstallationOrABadName_WhenRead_ThenNull", async () => {
+      const fetch = fakeGitHub({ [INSTALL]: () => json(404, { message: "Not Found" }) });
+      expect(await host(fetch).appAccess("albernhagen/andy-intelligence")).toBeNull();
+      expect(await host(fetch).appAccess("not a repo")).toBeNull();
+    });
+  });
+
   describe("readRepoSetting", () => {
     const R = "/repos/albernhagen/andy-intelligence";
 

@@ -183,10 +183,9 @@ describe("onboarding API (AI-381)", () => {
     expect(t.status(body, "baseline_pr")).toBe("not_yet");
   });
 
-  it("GivenTheAppsBaselinePrIsOpen_WhenRead_ThenTheFinishCommandIsFilledIn", async () => {
+  it("GivenTheAppsBaselinePrIsOpen_WhenRead_ThenTheStepLinksItWithNothingToRun", async () => {
+    // AI-563: the registration PR holds workflows too, so there is no finish command.
     const t = await setup();
-    const sha = "1234abc" + "e".repeat(33);
-    t.host.files.set(".andy/baseline.json", JSON.stringify({ version: sha, deployKind: "none" }));
     await t.host.proposeFiles(REPO, {
       branch: "baseline/1234abc",
       files: [{ path: "README.md", content: "x" }],
@@ -198,10 +197,24 @@ describe("onboarding API (AI-381)", () => {
     const { body } = await t.read();
 
     const step = body.steps.find((s) => s.key === "baseline_pr")!;
-    expect(step.commands[0]?.text).toContain(
-      `finish ${REPO} --ref ${sha} --branch baseline/1234abc`,
-    );
+    expect(step.label).toBe("Merge the baseline PR");
+    expect(step.commands).toEqual([]);
     expect(step.link?.label).toMatch(/^Open baseline PR #\d+$/);
+  });
+
+  it("GivenTheInstallationHasNotAcceptedWorkflows_WhenRead_ThenTheStepLinksWhereToAcceptIt", async () => {
+    const t = await setup();
+    t.host.workflowsRefused.add(KEY);
+
+    const { body } = await t.read();
+
+    const step = body.steps.find((s) => s.key === "baseline_pr")!;
+    expect(step.instruction).toContain("hasn't accepted the workflows permission");
+    expect(step.link).toEqual({
+      label: "Accept the App's permissions",
+      url: "https://github.com/settings/installations/1",
+    });
+    expect(step.commands).toEqual([]);
   });
 
   it("GivenTheAppsUpdatePrIsOpen_WhenRead_ThenTheStepLinksItWithNothingToRun", async () => {
@@ -221,10 +234,8 @@ describe("onboarding API (AI-381)", () => {
     expect(step.link?.label).toMatch(/^Open update PR #\d+$/);
   });
 
-  it("GivenARegistrationAndAnUpdatePrOpen_WhenRead_ThenTheRegistrationPrsCommandWins", async () => {
+  it("GivenARegistrationAndAnUpdatePrOpen_WhenRead_ThenTheRegistrationPrIsLinked", async () => {
     const t = await setup();
-    const sha = "1234abc" + "e".repeat(33);
-    t.host.files.set(".andy/baseline.json", JSON.stringify({ version: sha, deployKind: "none" }));
     for (const branch of ["baseline/1234abc", "baseline/update-5678def"]) {
       await t.host.proposeFiles(REPO, {
         branch,
@@ -238,7 +249,7 @@ describe("onboarding API (AI-381)", () => {
     const { body } = await t.read();
 
     const step = body.steps.find((s) => s.key === "baseline_pr")!;
-    expect(step.commands[0]?.text).toContain(`--ref ${sha} --branch baseline/1234abc`);
+    expect(step.link?.label).toMatch(/^Open baseline PR #\d+$/);
   });
 
   it("GivenEveryBaselineFileOnMain_WhenRead_ThenNoPullRequestIsListed", async () => {
