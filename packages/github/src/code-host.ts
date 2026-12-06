@@ -81,6 +81,48 @@ const MAX_CHECK_PAGES = 5;
 const MAX_NAMED_CHECKS = 30;
 /** GitHub lists at most 250 commits on a PR: three pages cover them. */
 const MAX_COMMIT_PAGES = 3;
+/** AI-574: how long a repo's installation ID is reused before it is looked up again. */
+export const INSTALLATION_CACHE_MS = 5 * 60_000;
+/** AI-574: how long a found repo (its default branch, visibility) is reused; "not found" never is. */
+export const REPO_CACHE_MS = 60_000;
+/** AI-574: how long a branch's required checks are reused (rules change rarely; a merge re-judges). */
+export const REQUIRED_CHECKS_CACHE_MS = 60_000;
+/** AI-574: how long a compare of two commits is kept (commits never change). */
+const COMPARE_CACHE_MS = 10 * 60_000;
+/** AI-574: at most this many entries per read cache; the oldest goes first. */
+const MAX_CACHE_ENTRIES = 500;
+/** AI-574: GitHub's remaining quota is logged once it drops below this share of the limit. */
+export const LOW_QUOTA_SHARE = 0.2;
+/** AI-574: at most one low-quota log line per resource per this long. */
+const QUOTA_LOG_EVERY_MS = 60_000;
+const FULL_SHA = /^[0-9a-f]{40}$/;
+
+function hostLog(severity: "INFO" | "WARNING", message: string, fields: Record<string, unknown>) {
+  console.log(JSON.stringify({ severity, message, component: "github-code-host", ...fields }));
+}
+
+/** A small map with an expiry per entry and a size cap (oldest out first). */
+class TtlCache<V> {
+  private readonly entries = new Map<string, { value: V; until: number }>();
+  constructor(private readonly now: () => number) {}
+
+  get(key: string): V | undefined {
+    const hit = this.entries.get(key);
+    if (!hit) return undefined;
+    if (hit.until <= this.now()) {
+      this.entries.delete(key);
+      return undefined;
+    }
+    return hit.value;
+  }
+
+  set(key: string, value: V, ttlMs: number): void {
+    this.entries.delete(key);
+    const oldest = this.entries.keys().next();
+    if (this.entries.size >= MAX_CACHE_ENTRIES && !oldest.done) this.entries.delete(oldest.value);
+    this.entries.set(key, { value, until: this.now() + ttlMs });
+  }
+}
 
 type RepoClient = { octokit: Octokit; repo: { owner: string; repo: string } };
 type GitHubRepo = { full_name: string; default_branch: string; private: boolean; html_url: string };
@@ -185,12 +227,24 @@ const ALERTS_PER_PAGE = 100;
 export class GitHubCodeHost implements CodeHost {
   private readonly octokit: Octokit;
   private readonly request: { fetch?: typeof fetch; timeout: number };
+  // AI-574: reads that are safe to reuse, so a burst of CI webhooks spends less of the quota.
+  private readonly installations: TtlCache<number>;
+  private readonly repos: TtlCache<Repo>;
+  private readonly requiredChecks: TtlCache<RequiredCheck[]>;
+  private readonly compares: TtlCache<boolean>;
+  private readonly quotaLoggedAt = new Map<string, number>();
 
   constructor(
     private readonly credentials: GitHubAppCredentials,
     /** Test seam: a fetch stand-in. */
     fetchImpl?: typeof fetch,
+    /** Test seam: the clock the read caches use. */
+    private readonly now: () => number = Date.now,
   ) {
+    this.installations = new TtlCache(now);
+    this.repos = new TtlCache(now);
+    this.requiredChecks = new TtlCache(now);
+    this.compares = new TtlCache(now);
     this.request = { ...(fetchImpl ? { fetch: fetchImpl } : {}), timeout: 10_000 };
     this.octokit = new Octokit({
       authStrategy: createAppAuth,
@@ -200,6 +254,9 @@ export class GitHubCodeHost implements CodeHost {
   }
 
   async getRepo(fullName: string): Promise<Repo | null> {
+    const key = fullName.toLowerCase();
+    const cached = this.repos.get(key);
+    if (cached) return { ...cached };
     const installationId = await this.installationFor(fullName);
     if (installationId === null) return null;
     const [owner, repo] = fullName.split("/") as [string, string];
@@ -209,7 +266,10 @@ export class GitHubCodeHost implements CodeHost {
         repo,
       }),
     );
-    return res ? toRepo(res.data) : null;
+    if (!res) return null;
+    const found = toRepo(res.data);
+    this.repos.set(key, found, REPO_CACHE_MS);
+    return { ...found };
   }
 
   async listInstalledRepos(): Promise<Repo[]> {
@@ -510,6 +570,9 @@ export class GitHubCodeHost implements CodeHost {
   }
 
   async listRequiredChecks(fullName: string, branch: string): Promise<RequiredCheck[]> {
+    const key = `${fullName.toLowerCase()}#${branch}`;
+    const cached = this.requiredChecks.get(key);
+    if (cached) return [...cached];
     const client = await this.repoClient(fullName);
     if (!client) return [];
     const res = await client.octokit.request("GET /repos/{owner}/{repo}/rules/branches/{branch}", {
@@ -517,7 +580,7 @@ export class GitHubCodeHost implements CodeHost {
       branch,
       per_page: PER_PAGE,
     });
-    return res.data.flatMap((rule) =>
+    const required = res.data.flatMap((rule) =>
       rule.type === "required_status_checks"
         ? rule.parameters!.required_status_checks.map((c) =>
             RequiredCheck.parse({
@@ -527,6 +590,8 @@ export class GitHubCodeHost implements CodeHost {
           )
         : [],
     );
+    this.requiredChecks.set(key, required, REQUIRED_CHECKS_CACHE_MS);
+    return required;
   }
 
   async listPullRequestCommits(
@@ -627,6 +692,11 @@ export class GitHubCodeHost implements CodeHost {
   }
 
   async headContains(fullName: string, head: string, base: string): Promise<boolean | null> {
+    // Two commits never change, so their answer is kept (AI-574); a branch name is read each time.
+    const immutable = FULL_SHA.test(head) && FULL_SHA.test(base);
+    const key = `${fullName.toLowerCase()}#${base}...${head}`;
+    const cached = immutable ? this.compares.get(key) : undefined;
+    if (cached !== undefined) return cached;
     const client = await this.repoClient(fullName);
     if (!client) return null;
     // Compare base...head: "ahead" or "identical" means head already has every commit of base.
@@ -639,7 +709,9 @@ export class GitHubCodeHost implements CodeHost {
       }),
     );
     if (!res) return null;
-    return res.data.status === "ahead" || res.data.status === "identical";
+    const contains = res.data.status === "ahead" || res.data.status === "identical";
+    if (immutable) this.compares.set(key, contains, COMPARE_CACHE_MS);
+    return contains;
   }
 
   async updateBranch(
@@ -1194,20 +1266,59 @@ export class GitHubCodeHost implements CodeHost {
     return { octokit: await this.asInstallation(installationId), repo: { owner, repo } };
   }
 
+  /**
+   * The repo's installation ID. AI-574: reused for `INSTALLATION_CACHE_MS` (it was read before
+   * every call); "not installed" is never kept, so a new install works at once.
+   */
   private async installationFor(fullName: string): Promise<number | null> {
     if (!RepoName.safeParse(fullName).success) return null;
+    const key = fullName.toLowerCase();
+    const cached = this.installations.get(key);
+    if (cached !== undefined) return cached;
     const [owner, repo] = fullName.split("/") as [string, string];
     const res = await this.notFoundAsNull(() =>
       this.octokit.request("GET /repos/{owner}/{repo}/installation", { owner, repo }),
     );
-    return res ? res.data.id : null;
+    if (!res) return null;
+    this.installations.set(key, res.data.id, INSTALLATION_CACHE_MS);
+    return res.data.id;
   }
 
   private async asInstallation(installationId: number): Promise<Octokit> {
     const { token } = (await this.octokit.auth({ type: "installation", installationId })) as {
       token: string;
     };
-    return new Octokit({ auth: token, request: this.request });
+    const client = new Octokit({ auth: token, request: this.request });
+    client.hook.after("request", (res) => this.watchQuota(installationId, res.headers));
+    return client;
+  }
+
+  /**
+   * AI-574: logs GitHub's remaining quota once it drops below `LOW_QUOTA_SHARE` of the limit, at
+   * most once a minute per installation and resource, so a busy hour shows before reads fail.
+   */
+  private watchQuota(installationId: number, headers: Record<string, unknown>): void {
+    const remaining = Number(headers["x-ratelimit-remaining"]);
+    const limit = Number(headers["x-ratelimit-limit"]);
+    if (!Number.isFinite(remaining) || !Number.isFinite(limit) || limit <= 0) return;
+    if (remaining >= limit * LOW_QUOTA_SHARE) return;
+    const resource =
+      typeof headers["x-ratelimit-resource"] === "string"
+        ? headers["x-ratelimit-resource"]
+        : "core";
+    const key = `${installationId}:${resource}`;
+    const at = this.now();
+    const last = this.quotaLoggedAt.get(key);
+    if (last !== undefined && at - last < QUOTA_LOG_EVERY_MS) return;
+    this.quotaLoggedAt.set(key, at);
+    const reset = Number(headers["x-ratelimit-reset"]);
+    hostLog("WARNING", "GitHub API quota low", {
+      installationId,
+      resource,
+      remaining,
+      limit,
+      resetsAt: Number.isFinite(reset) ? new Date(reset * 1000).toISOString() : null,
+    });
   }
 
   private async notFoundAsNull<T>(call: () => Promise<T>): Promise<T | null> {

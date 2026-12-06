@@ -1323,6 +1323,11 @@ export const CheckRun = z.object({
   headSha: z.string().min(1),
   url: z.url(),
   pullRequestNumbers: z.array(z.number().int().positive()),
+  /**
+   * The branch the checked commit was pushed to (AI-574), so handlers can skip PRs that aren't a
+   * build agent's without reading the code host. Null or absent when the host didn't say.
+   */
+  headBranch: z.string().max(256).nullable().optional(),
 });
 export type CheckRun = z.infer<typeof CheckRun>;
 
