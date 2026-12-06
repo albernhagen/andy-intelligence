@@ -13,6 +13,7 @@ import {
   setupComplete,
   setupOwners,
   systemSteps,
+  waitingOn,
   nextStep,
   setupSteps,
   showsSetupBar,
@@ -120,8 +121,34 @@ describe("setup steps", () => {
     );
   });
 
-  it("GivenAnApprovedPlan_WhenTheRefineRunsOnItsOwn_ThenBuildsOnIsNext", () => {
-    expect(nextStep({ ...fresh, plan: plan("approved") })?.key).toBe("builds_on");
+  it("GivenAnApprovedPlan_WhenTheRefineRunsOnItsOwn_ThenBuildsOnWaitsForIt", () => {
+    const f = { ...fresh, plan: plan("approved") };
+    expect(nextStep(f)).toBeNull();
+    expect(waitingOn(f)).toMatchObject({
+      next: { key: "builds_on" },
+      blocker: { key: "proving_refine" },
+    });
+    const refined = { ...f, onboarding: onboardingFixture({ builds_on: "not_yet" }) };
+    expect(nextStep(refined)?.key).toBe("builds_on");
+    expect(waitingOn(refined)).toBeNull();
+  });
+
+  it("GivenTheBaselineMerged_WhenTheReviewerTokenIsNotWrittenYet_ThenTheBriefWaitsForIt", () => {
+    // The brief's PR checks need the reviewer token (AI-566 keeps the old order's gate).
+    const f = {
+      ...fresh,
+      onboarding: onboardingFixture({
+        reviewer_token: "not_yet",
+        proving_refine: "not_yet",
+        builds_on: "not_yet",
+      }),
+    };
+    expect(nextStep(f)).toBeNull();
+    expect(waitingOn(f)).toMatchObject({
+      next: { key: "brief" },
+      blocker: { key: "reviewer_token" },
+    });
+    expect(canOpen(setupSteps(f).find((s) => s.key === "brief")!)).toBe(false);
   });
 
   it("GivenAnApprovedPlan_WhenTheFirstRefineWaitsForAndy_ThenItIsNext", () => {

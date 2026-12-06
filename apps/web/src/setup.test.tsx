@@ -479,8 +479,10 @@ describe("setup path", () => {
     // about a second, for screen readers, so a page-wide query found two once it rendered.
     const toasts = within(screen.getByRole("region", { name: /Notifications/ }));
     expect(await toasts.findByText("A milestone wasn't parked")).toBeTruthy();
-    // AI-566: auto-refine starts the first refine, so Turn builds on is Andy's next card.
-    expect(await screen.findByRole("heading", { name: "Turn builds on" })).toBeTruthy();
+    // AI-566: auto-refine starts the first refine; Turn builds on waits for it.
+    expect(
+      await screen.findByRole("heading", { name: "Waiting on: Prove one refine" }),
+    ).toBeTruthy();
     // Past the net's check (query-client.ts): the hook's toast is the only one that says it.
     await new Promise((r) => setTimeout(r, SHOWN_CHECK_MS + 50));
     expect(toasts.getAllByText(/couldn't park M3: Share/)).toHaveLength(1);

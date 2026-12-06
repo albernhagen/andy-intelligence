@@ -21,6 +21,7 @@ import {
   onboardingStep,
   setupComplete,
   setupSteps,
+  waitingOn,
   type SetupStep,
   type SetupStepKey,
 } from "@andy/domain";
@@ -65,6 +66,7 @@ export function SetupPage() {
   const toBoard = () => void navigate({ to: "/p/$projectId", params: { projectId } });
   const repo = s.facts.onboarding.repo;
   const at = shown ? andyStepPosition(s.facts, shown) : null;
+  const held = waitingOn(s.facts);
 
   return (
     <div className="mx-auto grid max-w-5xl gap-6 sm:grid-cols-[14rem_1fr]">
@@ -86,9 +88,11 @@ export function SetupPage() {
         <p className="sm:hidden text-sm font-medium">
           {current
             ? `Step ${andyStepPosition(s.facts, current).n} of ${steps.length}: ${steps.find((x) => x.key === current)!.label}`
-            : setupComplete(s.facts)
-              ? "Setup is done"
-              : "Your steps are done"}
+            : held
+              ? `Waiting on: ${held.blocker.label}`
+              : setupComplete(s.facts)
+                ? "Setup is done"
+                : "Your steps are done"}
         </p>
         {repo && (
           <p className="text-xs text-muted-foreground max-sm:hidden">Created with repo {repo}.</p>
@@ -282,6 +286,21 @@ function DoneCard({
 }) {
   const navigate = useNavigate();
   const toRoadmap = () => void navigate({ to: "/p/$projectId/roadmap", params: { projectId } });
+  const held = waitingOn(facts);
+  if (held)
+    return (
+      <StepCard
+        step={held.next.key}
+        title={`Waiting on: ${held.blocker.label}`}
+        onSubmit={onBoard}
+        actions={<MainButton onClick={onBoard}>Open the board</MainButton>}
+      >
+        <p className="text-sm">
+          Your next step, {held.next.label}, opens once the system finishes {held.blocker.label}.
+          Its line below says what is left, or why it stopped and where to fix it.
+        </p>
+      </StepCard>
+    );
   if (!setupComplete(facts))
     return (
       <StepCard

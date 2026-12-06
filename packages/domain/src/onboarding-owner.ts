@@ -33,6 +33,8 @@ const MARKABLE: ReadonlySet<OnboardingStepKey> = new Set([
 export function stepOwner(
   step: Omit<OnboardingStep, "owner" | "label">,
   refine: ProvingRefine,
+  /** The project's auto-refine switch: on, the first refine starts by itself. */
+  autoRefine: boolean,
 ): OnboardingOwner {
   if (ALWAYS_ANDY.has(step.key)) return "andy";
   if (step.how === "hand" || step.commands.length > 0) return "andy";
@@ -50,13 +52,12 @@ export function stepOwner(
   if (step.key === "repo_app") return step.status === "done" ? "system" : "andy";
   // AI-541 saves the routing on its own; only a failed save leaves Andy a Save button.
   if (step.key === "model_routing") return step.status === "done" ? "system" : "andy";
-  // Auto-refine starts the first refine on a ticket in Up next; one still waiting there means it
-  // is off or failed, so the press is Andy's.
-  if (step.key === "proving_refine")
-    return step.status !== "done" &&
-      refine.candidate !== null &&
-      (refine.status === "none" || refine.status === "failed")
-      ? "andy"
-      : "system";
+  // Auto-refine starts the first refine on a ticket in Up next. The press is Andy's only when it
+  // can't: auto-refine is off, or the last refine failed and a ticket waits for another try.
+  if (step.key === "proving_refine") {
+    if (step.status === "done" || refine.candidate === null) return "system";
+    if (refine.status === "failed") return "andy";
+    return refine.status === "none" && !autoRefine ? "andy" : "system";
+  }
   return "system";
 }

@@ -41,12 +41,12 @@ describe("nextActions (AI-445)", () => {
   });
 
   it("GivenSetupUnfinished_WhenAsked_ThenTheNextStepWithHowManyAreLeft", () => {
-    const setup = { ...quiet.setup!, onboarding: onboarding(["proving_refine", "builds_on"]) };
+    const setup = { ...quiet.setup!, onboarding: onboarding(["builds_on"]) };
     expect(nextActions({ ...quiet, setup })).toEqual([
       {
         kind: "setup",
         title: "Setup step 5 of 5: Label builds_on",
-        detail: "2 steps left",
+        detail: "1 step left",
         href: "/p/web/setup",
         linkLabel: "Open setup",
       },

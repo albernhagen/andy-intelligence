@@ -440,6 +440,7 @@ export class OnboardingReader {
       appInstallUrl,
       refine,
       buildEnabled: project.buildEnabled,
+      autoRefine: project.autoRefine,
       deployKind: project.deployKind,
       deployed,
       marks: project.setupMarks,

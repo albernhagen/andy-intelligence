@@ -153,7 +153,7 @@ export function onboardingFixture(
               : "not done yet",
       })),
     };
-    return { ...step, owner: stepOwner(step, refine) };
+    return { ...step, owner: stepOwner(step, refine, true) };
   });
   const fails = opts.failingLimits === true;
   return {

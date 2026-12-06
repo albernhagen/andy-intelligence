@@ -95,16 +95,52 @@ function ownerOf(key: SetupStepKey, f: SetupFacts): OnboardingOwner {
   return isProduct(key) ? "andy" : onboardingStep(f, key).owner;
 }
 
-/** Every step, with Andy's first not done as current; none is current once his are all done. */
+/**
+ * Andy's cards that wait for every system step before them (the order's reasons, above): the
+ * brief's PR needs the baseline workflows and the reviewer token; Builds on comes after the
+ * proving refine. His GitHub cards open in any order, so they never wait.
+ */
+const GATED: ReadonlySet<SetupStepKey> = new Set<SetupStepKey>([
+  "brief",
+  "plan",
+  "approve",
+  "builds_on",
+]);
+
+/** Andy's first step not done, and the earlier system step it waits on (null: none). */
+function andyNext(f: SetupFacts, done: Record<SetupStepKey, boolean>) {
+  const next = ORDER.find((k) => !done[k] && ownerOf(k, f) === "andy") ?? null;
+  if (!next || !GATED.has(next)) return { next, blocker: null };
+  const before = ORDER.slice(0, ORDER.indexOf(next));
+  const blocker = before.find((k) => !done[k] && ownerOf(k, f) === "system") ?? null;
+  return { next, blocker };
+}
+
+/**
+ * Every step, with Andy's first not done as current, unless it waits on an earlier system step
+ * (then none is current: `waitingOn` names it); none once his are all done.
+ */
 export function setupSteps(f: SetupFacts): SetupStep[] {
   const done = doneSteps(f);
-  const current = ORDER.find((k) => !done[k] && ownerOf(k, f) === "andy") ?? null;
+  const { next, blocker } = andyNext(f, done);
+  const current = blocker ? null : next;
   return ORDER.map((key) => ({
     key,
     label: stepLabel(key, f),
     state: done[key] ? "done" : key === current ? "current" : "todo",
     owner: ownerOf(key, f),
   }));
+}
+
+/** Andy's next card and the system step it waits on, or null when nothing holds it. */
+export function waitingOn(f: SetupFacts): { next: SetupStep; blocker: SetupStep } | null {
+  const { next, blocker } = andyNext(f, doneSteps(f));
+  if (!next || !blocker) return null;
+  const steps = setupSteps(f);
+  const find = (k: SetupStepKey) => steps.find((s) => s.key === k);
+  const n = find(next);
+  const b = find(blocker);
+  return n && b ? { next: n, blocker: b } : null;
 }
 
 /** Andy's steps, in order: the cards. */

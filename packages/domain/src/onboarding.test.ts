@@ -70,6 +70,7 @@ function facts(over: Partial<OnboardingFacts> = {}): OnboardingFacts {
       url: "https://github.com/albernhagen/widgets/actions/runs/1",
     },
     buildEnabled: true,
+    autoRefine: true,
     deployKind: "none",
     deployed: false,
     marks: {
@@ -612,6 +613,15 @@ describe("onboarding", () => {
     expect(step(o, "repo_app").link).toBeNull();
     expect(step(o, "repo_app").instruction).toMatch(/^The project has no repo: add one/);
     expect(step(o, "reviewer_token").link).toBeNull();
+  });
+
+  it("GivenARepoReadThatFailed_WhenDecided_ThenTheRepoStepNamesTheErrorWithNoInstallLink", () => {
+    const o = onboarding(facts({ repo: { kind: "error", repo: REPO, error: "GitHub 502" } }));
+
+    expect(step(o, "repo_app").instruction).toMatch(
+      /^Couldn't read the project's repo \(GitHub 502\)/,
+    );
+    expect(step(o, "repo_app").link).toBeNull();
   });
 
   it("GivenAFailedRefine_WhenDecided_ThenTheRefineStepSaysWhy", () => {
