@@ -11,6 +11,7 @@ import type {
   Workflow,
   WorkflowRunning,
 } from "@andy/contracts";
+import { currentMilestones } from "./auto-plan";
 import { isInFlight } from "./dispatch-caps";
 import { needsYouAdvice } from "./needs-you-reason";
 import { openBlockerKeys } from "./status-line";
@@ -27,6 +28,7 @@ import {
   ticketHref,
   workflowFrom,
   workflowSettings,
+  autoPlanWillDraft,
   type RunningFact,
   type WorkflowSettings,
   type WorkflowShape,
@@ -212,7 +214,8 @@ export function ticketWorkflow(t: TicketWorkflowInput, _now: Date): Workflow {
 
 export interface SubjectWorkflowInput {
   ticket: Ticket;
-  project: Pick<Project, "id" | "autoRefine" | "autoBuild" | "mergeMode" | "deployKind">;
+  project: Pick<Project, "id" | "autoRefine" | "autoBuild" | "mergeMode" | "deployKind"> &
+    Partial<Pick<Project, "milestonesInOrder" | "autoPlan" | "autoPlanState">>;
   /** The project's tickets (an epic counts its own under it); a plain ticket needs only its blockers. */
   tickets: readonly Ticket[];
   /** The ticket's runs. */
@@ -225,7 +228,7 @@ export interface SubjectWorkflowInput {
     "status" | "proposal" | "toUpNext" | "ticketIds" | "questionIds"
   > | null;
   /** The project's milestones, for why an epic can't draft yet. */
-  milestones: readonly Pick<Milestone, "id" | "name" | "status">[];
+  milestones: readonly Pick<Milestone, "id" | "name" | "status" | "order">[];
   /** The latest linked PR; null: none. */
   pr: { number: number; url: string; state: string } | null;
 }
@@ -257,7 +260,7 @@ const MILESTONE_WORDS: Record<MilestoneStatus, string> = {
 /** The workflow the ticket page and MCP `status` show for one ticket or epic. Pure. */
 export function subjectWorkflow(s: SubjectWorkflowInput, now: Date): Workflow {
   const { ticket: t, project } = s;
-  const settings = workflowSettings(project);
+  const settings = workflowSettings(project, now);
   const open = s.questions.filter((q) => q.status === "open");
   if (t.type === "epic") {
     const kids = under(t, s.tickets).filter((k) => k.stage !== "cancelled");
@@ -293,6 +296,13 @@ export function subjectWorkflow(s: SubjectWorkflowInput, now: Date): Workflow {
             : null,
         drafting: runningOf(s.runs, EPIC_DRAFT_STEPS, now),
         settings,
+        autoPlan:
+          topLevel &&
+          kids.length === 0 &&
+          autoPlanWillDraft(settings, `breakdown:${t.id}`) &&
+          currentMilestones(s.milestones, s.tickets, project.milestonesInOrder ?? false).some(
+            (m) => m.id === t.milestoneId,
+          ),
       },
       now,
     );

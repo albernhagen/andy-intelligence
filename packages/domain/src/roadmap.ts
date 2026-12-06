@@ -422,8 +422,7 @@ function milestoneEntry(
  * its `milestoneId` names (only top-level epics hold one, ADR-0131).
  */
 export function buildRoadmap(
-  project: Pick<Project, "id" | "key" | "name"> &
-    Partial<Pick<Project, "milestoneInterview" | "autoRefine" | "autoBuild" | "mergeMode">>,
+  project: Pick<Project, "id" | "key" | "name"> & Partial<Pick<Project, RoadmapProjectField>>,
   tickets: readonly BoardTicket[],
   milestones: readonly Milestone[] = [],
   /** Whether the project's chat is on (AI-453); null: not known, so no step depends on it. */
@@ -451,17 +450,25 @@ export function buildRoadmap(
     fields: fields(e, tickets, byId, model),
     under: ticketsUnder(e, tickets),
   }));
+  const rows = ordered.map((m) => {
+    const own = rolled.filter((r) => r.epic.milestoneId === m.id);
+    const row = milestoneEntry(
+      m,
+      own.map((r) => r.fields),
+      own.flatMap((r) => r.under),
+    );
+    return { own, row };
+  });
+  // Auto-plan's current milestones (AI-546, `currentMilestones`): the first open one in order.
+  const open = rows.filter(({ row }) => row.status === "approved" && !row.done);
+  const firstOpen = open[0]?.row.id;
+  const isCurrent = (id: string) =>
+    project.milestonesInOrder ? id === firstOpen : open.some(({ row }) => row.id === id);
   return {
     projectId: project.id,
     projectKey: project.key,
     projectName: project.name,
-    milestones: ordered.map((m) => {
-      const own = rolled.filter((r) => r.epic.milestoneId === m.id);
-      const row = milestoneEntry(
-        m,
-        own.map((r) => r.fields),
-        own.flatMap((r) => r.under),
-      );
+    milestones: rows.map(({ own, row }) => {
       const withStep = {
         ...row,
         nextStep: milestoneNextStep(row, project.milestoneInterview ?? null, names, chat),
@@ -469,7 +476,15 @@ export function buildRoadmap(
       // A waiting-breakdown read at its cap may have left drafts out: an epic missing from it
       // would read as "Draft tickets", so no strip rather than a wrong move.
       return facts && facts.breakdowns.length < WAITING_BREAKDOWNS_MAX
-        ? { ...withStep, workflow: workflowOf(project, withStep, own, facts, names, chat, now) }
+        ? {
+            ...withStep,
+            workflow: workflowOf(project, withStep, own, facts, {
+              names,
+              chat,
+              now,
+              current: isCurrent(row.id),
+            }),
+          }
         : withStep;
     }),
     noMilestone: top
@@ -481,22 +496,35 @@ export function buildRoadmap(
   };
 }
 
+/** The project settings a roadmap's workflow strips read. */
+type RoadmapProjectField =
+  | "milestoneInterview"
+  | "autoRefine"
+  | "autoBuild"
+  | "mergeMode"
+  | "milestonesInOrder"
+  | "autoPlan"
+  | "autoPlanState";
+
 const NO_FACTS: RoadmapWorkflowFacts = { active: [], breakdowns: [], openQuestionIds: new Set() };
 
 /** A milestone's workflow strip from the roadmap's own roll-ups and the project's facts. */
 function workflowOf(
-  project: Pick<Project, "id"> &
-    Partial<Pick<Project, "milestoneInterview" | "autoRefine" | "autoBuild" | "mergeMode">>,
+  project: Pick<Project, "id"> & Partial<Pick<Project, RoadmapProjectField>>,
   row: RoadmapMilestone,
   own: readonly { epic: Ticket; fields: RoadmapEpicFields }[],
   facts: RoadmapWorkflowFacts,
-  names: ReadonlyMap<string, string>,
-  chat: RoadmapChat,
-  now: Date,
+  {
+    names,
+    chat,
+    now,
+    current,
+  }: { names: ReadonlyMap<string, string>; chat: RoadmapChat; now: Date; current: boolean },
 ): Workflow {
   const epics: MilestoneEpicFact[] = own.map(({ epic, fields }) => {
     const breakdown = facts.breakdowns.find((b) => b.epicId === epic.id) ?? null;
     return {
+      id: epic.id,
       key: epic.key,
       tickets: fields.progress.total,
       breakdown,
@@ -532,11 +560,17 @@ function workflowOf(
               name: names.get(iv.milestoneId) ?? "another milestone",
             },
       chat,
-      settings: workflowSettings({
-        autoRefine: project.autoRefine ?? true,
-        autoBuild: project.autoBuild ?? false,
-        mergeMode: project.mergeMode ?? null,
-      }),
+      settings: workflowSettings(
+        {
+          autoRefine: project.autoRefine ?? true,
+          autoBuild: project.autoBuild ?? false,
+          mergeMode: project.mergeMode ?? null,
+          autoPlan: project.autoPlan,
+          autoPlanState: project.autoPlanState,
+        },
+        now,
+      ),
+      current,
     },
     now,
   );

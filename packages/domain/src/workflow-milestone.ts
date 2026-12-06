@@ -7,8 +7,10 @@ import {
   type WorkflowRunning,
 } from "@andy/contracts";
 import {
+  AUTO_PLAN_NEXT,
   WORKFLOW_ANCHORS,
   approvalNext,
+  autoPlanWillDraft,
   buildingShape,
   workflowCount,
   milestoneHref,
@@ -37,6 +39,7 @@ export const MILESTONE_STEPS = [
 
 /** One epic of a milestone, as its strip needs it. */
 export interface MilestoneEpicFact {
+  id: string;
   key: string;
   /** Non-epic tickets under it, not Cancelled. */
   tickets: number;
@@ -72,6 +75,8 @@ export interface MilestoneWorkflowInput {
   /** Whether chat is on; null: not known. */
   chat: { on: true } | { on: false; reason: string } | null;
   settings: WorkflowSettings;
+  /** One of auto-plan's current milestones (AI-546): the first open one with milestones in order. */
+  current?: boolean;
 }
 
 export interface InterviewDraftFact {
@@ -215,6 +220,14 @@ export function milestoneWorkflow(m: MilestoneWorkflowInput, now: Date): Workflo
         next: "Then interview with Claude. Or add an epic on the milestone page and use Draft tickets on it.",
       });
     }
+    if (m.current && autoPlanWillDraft(m.settings, `interview:${m.milestone.id}`)) {
+      return w({
+        current: "plan",
+        actor: "system",
+        headline: "No epics yet: auto-plan drafts them with a milestone interview.",
+        next: AUTO_PLAN_NEXT,
+      });
+    }
     return w({
       current: "plan",
       actor: "andy",
@@ -259,6 +272,8 @@ function milestoneBreakdownShape(m: MilestoneWorkflowInput, _now: Date): Workflo
       }
     : creating;
   const idle = (e: MilestoneEpicFact) => !e.drafting;
+  const autoPlans = (e: MilestoneEpicFact) =>
+    !!m.current && autoPlanWillDraft(m.settings, `breakdown:${e.id}`);
   const waiting = m.epics.filter((e) => e.breakdown?.status === "proposed");
   const questions = waiting.reduce(
     (q, e) => ({
@@ -308,7 +323,16 @@ function milestoneBreakdownShape(m: MilestoneWorkflowInput, _now: Date): Workflo
       next: runningNote ?? approvalNext(m.settings, true),
     };
   }
-  const e = empty[0];
+  const e = empty.find((x) => !autoPlans(x));
+  if (!e && empty.length > 0) {
+    return {
+      current: "breakdown",
+      actor: "system",
+      headline: `${workflowCount(emptyAll.length, "epic")} ${emptyAll.length === 1 ? "has" : "have"} no tickets yet: auto-plan drafts them.`,
+      running,
+      next: runningNote ?? AUTO_PLAN_NEXT,
+    };
+  }
   if (e) {
     return {
       current: "breakdown",

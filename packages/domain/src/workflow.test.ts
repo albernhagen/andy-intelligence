@@ -5,7 +5,9 @@ import {
   epicWorkflow,
   questionWords,
   runningOf,
+  workflowSettings,
   type EpicWorkflowInput,
+  type WorkflowSettings,
 } from "./workflow";
 import {
   interviewDraftFact,
@@ -22,7 +24,12 @@ import {
 
 const NOW = new Date("2026-12-05T06:00:00.000Z");
 const SINCE = "2026-12-05T05:58:00.000Z";
-const SETTINGS = { autoRefine: true, autoBuild: true, mergeMode: "all-clean" as const };
+const SETTINGS: WorkflowSettings = {
+  autoRefine: true,
+  autoBuild: true,
+  mergeMode: "all-clean",
+  autoPlan: null,
+};
 const COUNTS = { needsYou: 0, inReview: 0, inProgress: 0, notStarted: 0, blocked: 0 };
 
 const proposal = (tickets: number, questions: { required: boolean }[] = []) =>
@@ -47,6 +54,7 @@ function milestone(over: Partial<MilestoneWorkflowInput> = {}): MilestoneWorkflo
 }
 
 const epicFact = (key: string, over: Partial<MilestoneEpicFact> = {}): MilestoneEpicFact => ({
+  id: `id-${key}`,
   key,
   tickets: 0,
   breakdown: null,
@@ -528,12 +536,99 @@ describe("helpers", () => {
           ticketIds: ["t1", "t2"],
           questionIds: [],
         },
-        milestones: [{ id: "m1", name: "M1", status: "approved" }],
+        milestones: [{ id: "m1", name: "M1", status: "approved", order: 1 }],
         pr: null,
       },
       NOW,
     );
     expect(w).toMatchObject({ current: "build", actor: "system" });
     expect(w.headline).toBe("1 ticket in progress or review; 1 of 2 done.");
+  });
+
+  it("GivenAutoPlanOnAndAnEmptyEpicInTheCurrentMilestone_WhenDerived_ThenAutoPlanDraftsIt", () => {
+    const e = {
+      id: "e1",
+      key: "MEDI-4",
+      type: "epic",
+      parentId: null,
+      stage: "backlog",
+      milestoneId: "m2",
+      archived: false,
+    } as unknown as Ticket;
+    const input = (inOrder: boolean) => ({
+      ticket: e,
+      project: {
+        id: "medi",
+        autoRefine: true,
+        autoBuild: true,
+        mergeMode: null,
+        deployKind: "none" as const,
+        autoPlan: true,
+        autoPlanState: null,
+        milestonesInOrder: inOrder,
+      },
+      tickets: [e],
+      runs: [],
+      questions: [],
+      breakdown: null,
+      milestones: [
+        { id: "m1", name: "M1", status: "approved" as const, order: 1 },
+        { id: "m2", name: "M2", status: "approved" as const, order: 2 },
+      ],
+      pr: null,
+    });
+    expect(subjectWorkflow(input(false), NOW).actor).toBe("system");
+    // In order, M1 (no epics, not done) is the current one: Andy drafts M2's epic himself.
+    expect(subjectWorkflow(input(true), NOW).action?.label).toBe("Draft tickets");
+  });
+});
+
+describe("auto-plan in the strips (AI-546)", () => {
+  const plan = (starts: { target: string; at: string }[] = [], held = false) =>
+    workflowSettings(
+      {
+        autoRefine: true,
+        autoBuild: true,
+        mergeMode: "all-clean",
+        autoPlan: true,
+        autoPlanState: { starts, held: held ? { at: SINCE, waiting: 2 } : null },
+      },
+      NOW,
+    );
+
+  it("GivenAutoPlanOn_WhenACurrentMilestoneHasNoEpics_ThenAutoPlanDraftsThem", () => {
+    const w = milestoneWorkflow(milestone({ settings: plan(), current: true }), NOW);
+    expect(w).toMatchObject({ current: "plan", actor: "system", action: null });
+    expect(w.next).toMatch(/Auto-plan starts it/);
+  });
+
+  it("GivenAutoPlanOn_WhenTheMilestoneIsNotCurrent_ThenTheInterviewStaysAndysMove", () => {
+    const w = milestoneWorkflow(milestone({ settings: plan(), current: false }), NOW);
+    expect(w).toMatchObject({ actor: "andy", action: { label: "Interview with Claude" } });
+  });
+
+  it("GivenAutoPlanAlreadyStartedIt_WhenNothingWaits_ThenAndyStartsIt", () => {
+    const started = plan([{ target: "interview:m1", at: SINCE }]);
+    const w = milestoneWorkflow(milestone({ settings: started, current: true }), NOW);
+    expect(w.actor).toBe("andy");
+  });
+
+  it("GivenTheCapHeldDrafts_WhenDerived_ThenAndyStartsThem", () => {
+    const w = milestoneWorkflow(milestone({ settings: plan([], true), current: true }), NOW);
+    expect(w.actor).toBe("andy");
+  });
+
+  it("GivenAutoPlanOn_WhenEpicsHaveNoTickets_ThenAutoPlanDraftsThemUnlessStarted", () => {
+    const epics = [epicFact("MEDI-3"), epicFact("MEDI-5")];
+    const w = milestoneWorkflow(milestone({ epics, settings: plan(), current: true }), NOW);
+    expect(w).toMatchObject({ current: "breakdown", actor: "system", action: null });
+    const one = plan([{ target: "breakdown:id-MEDI-3", at: SINCE }]);
+    const w2 = milestoneWorkflow(milestone({ epics, settings: one, current: true }), NOW);
+    expect(w2).toMatchObject({ actor: "andy", action: { label: "Draft tickets for MEDI-3" } });
+  });
+
+  it("GivenAutoPlanOn_WhenTheEpicPageHasNoTickets_ThenAutoPlanDraftsThem", () => {
+    const w = epicWorkflow(epic({ settings: plan(), autoPlan: true }), NOW);
+    expect(w).toMatchObject({ current: "draft", actor: "system", action: null });
   });
 });

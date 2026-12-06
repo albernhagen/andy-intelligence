@@ -14,6 +14,7 @@ import {
   type WorkflowStep,
   type WorkTracker,
 } from "@andy/contracts";
+import { autoPlanHold, autoPlanStarts } from "./auto-plan";
 import { isInFlight } from "./dispatch-caps";
 
 /**
@@ -34,15 +35,37 @@ export interface WorkflowSettings {
   autoBuild: boolean;
   /** As `effectiveMergeMode` reads it. */
   mergeMode: MergeMode;
+  /**
+   * Auto-plan (AI-546): the drafts it already started in its window (`interview:<milestoneId>`,
+   * `breakdown:<epicId>`), so it won't start them again; null when off or held by its daily cap.
+   */
+  autoPlan: ReadonlySet<string> | null;
 }
 
 export const workflowSettings = (
-  p: Pick<Project, "autoRefine" | "autoBuild" | "mergeMode">,
-): WorkflowSettings => ({
-  autoRefine: p.autoRefine,
-  autoBuild: p.autoBuild,
-  mergeMode: p.mergeMode ?? "manual",
-});
+  p: Pick<Project, "autoRefine" | "autoBuild" | "mergeMode"> &
+    Partial<Pick<Project, "autoPlan" | "autoPlanState">>,
+  now: Date = new Date(),
+): WorkflowSettings => {
+  const plan = { autoPlan: p.autoPlan ?? false, autoPlanState: p.autoPlanState ?? null };
+  return {
+    autoRefine: p.autoRefine,
+    autoBuild: p.autoBuild,
+    mergeMode: p.mergeMode ?? "manual",
+    autoPlan:
+      plan.autoPlan && !autoPlanHold(plan, now)
+        ? new Set(autoPlanStarts(plan.autoPlanState, now).map((x) => x.target))
+        : null,
+  };
+};
+
+/** Whether auto-plan will start this draft on its own (on, not held, not started today). */
+export const autoPlanWillDraft = (s: WorkflowSettings, target: string): boolean =>
+  s.autoPlan !== null && !s.autoPlan.has(target);
+
+/** What a strip says while auto-plan, not Andy, starts the next draft. */
+export const AUTO_PLAN_NEXT =
+  "Auto-plan starts it on its next sweep (opening the roadmap or inbox runs one); the draft waits for you in Needs-you.";
 
 /** A run in flight, as a strip shows it. */
 export interface RunningFact {
@@ -184,6 +207,8 @@ export interface EpicWorkflowInput {
   /** A drafting turn or task in flight. */
   drafting: RunningFact | null;
   settings: WorkflowSettings;
+  /** Auto-plan (AI-546) drafts it on its own: its milestone is current and it hasn't started. */
+  autoPlan?: boolean;
 }
 
 export function approvalNext(s: WorkflowSettings, toUpNext: boolean): string {
@@ -296,6 +321,14 @@ export function epicWorkflow(e: EpicWorkflowInput, _now: Date): Workflow {
     }
     if (e.blocker) {
       return w({ current: "draft", actor: "andy", headline: e.blocker, action: null });
+    }
+    if (e.autoPlan && !b) {
+      return w({
+        current: "draft",
+        actor: "system",
+        headline: "No tickets yet: auto-plan drafts them.",
+        next: AUTO_PLAN_NEXT,
+      });
     }
     return w({
       current: "draft",
