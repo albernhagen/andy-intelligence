@@ -9,6 +9,8 @@ overrides:
   glob@>=9.0.0 <14.0.2: 14.0.3
   minimatch@>=7.0.0 <11.0.1: 11.0.9
   glob>minimatch: 11.0.9
+  cross-spawn@>=7.0.0 <7.1.1: 7.1.2
+  websocket-driver@<0.8.3: 0.8.3
 
 importers:
 
@@ -110,6 +112,9 @@ importers:
       jose:
         specifier: ^6.2.18
         version: 6.2.18
+      libsodium-wrappers:
+        specifier: ^0.8.4
+        version: 0.8.4
       prettier:
         specifier: ^3.10.1
         version: 3.10.1

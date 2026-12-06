@@ -20,6 +20,7 @@ import { parseBrief } from "./brief-parse";
 import {
   carryLateDraftAnswers,
   draftPriorAnswers,
+  nextSettled,
   draftRedraftDue,
   type DraftPriorAnswers,
 } from "./draft-questions";
@@ -106,7 +107,7 @@ export function renderBrief(answers: BriefAnswers): BriefRender {
 
 /** For a redraft's prompt: the draft's answered and unanswered questions; null when it asked none. */
 export const briefPriorAnswers = (draft: BriefDraft | null): DraftPriorAnswers | null =>
-  draft ? draftPriorAnswers(draft.output.questions, draft.answers) : null;
+  draft ? draftPriorAnswers(draft.output.questions, draft.answers, draft.settled) : null;
 
 /** Where the brief lives in a project repo (ADR-0053). */
 export const BRIEF_PATH = "docs/product/brief.md";
@@ -398,6 +399,16 @@ export class BriefService {
       runId,
       draftedAt: this.now().toISOString(),
       answers: carried.answers,
+      // AI-559: every earlier round's answers stay settled for the next redraft's prompt.
+      settled: nextSettled(
+        previous
+          ? {
+              questions: previous.output.questions,
+              answers: previous.answers,
+              settled: previous.settled,
+            }
+          : null,
+      ),
     };
   }
 

@@ -89,6 +89,7 @@ import {
   useQuickAdd,
   useRankTicket,
   useSetUpNext,
+  usePrWaits,
 } from "@/lib/queries";
 import { STAGE_LABELS, dropMove, groupByStage, visibleTickets } from "@/lib/tickets";
 import { showsError } from "@/lib/live";
@@ -339,6 +340,8 @@ function Lanes({
   const move = useBoardMove(projectId);
   const rank = useRankTicket(projectId);
   const setUpNext = useSetUpNext(projectId);
+  // AI-549: what each in-review card's PR waits on, read apart from the board's own read.
+  const prWaits = usePrWaits(projectId);
   // Group headers show each epic's milestone (AI-311); Ideas group by it (AI-400).
   const milestones = useMilestones(projectId).data;
   const milestoneList = useMemo(() => milestones ?? [], [milestones]);
@@ -488,6 +491,7 @@ function Lanes({
     }
   }
 
+  const waitByKey = new Map((prWaits.data?.waits ?? []).map((w) => [w.ticketKey, w]));
   /** What a card shows, the same on the board and in its dragged copy. */
   const cardFacts = (t: BoardTicket) => ({
     ticket: t,
@@ -495,6 +499,7 @@ function Lanes({
     position: t.stage === "ready" ? lanes.ready.indexOf(t) + 1 : null,
     next: t.id === next?.id,
     now,
+    prWait: t.stage === "ready_for_review" ? (waitByKey.get(t.key) ?? null) : null,
   });
   const dragged = activeId ? byId.get(activeId) : undefined;
 

@@ -24,6 +24,7 @@ import {
   type GlobalSpendCaps,
   type ModelCatalogService,
   type WaitingMergesReader,
+  type PrWaitReader,
   type DependencyAlertsReader,
   type DependencyBumps,
   type CatchUps,
@@ -66,6 +67,7 @@ import * as toolGroups from "./tool-groups";
 import type { NextActionsReader } from "../next-actions";
 import type { OnboardingReader } from "../onboarding";
 import type { ProjectLogoService } from "../project-logos";
+import type { RepoChoicesReader } from "../github/repo-choices";
 
 /**
  * MCP tools: thin adapters over TicketService, RunService and the other domain services, the
@@ -132,6 +134,8 @@ export interface ToolDeps {
   board?: BoardReader;
   /** A project's setup checklist (AI-287); the app always passes it, unit tests may not. */
   setup?: SetupChecklistReader;
+  /** The Add project picker's repos (AI-562), for `list_installed_repos`; unit tests may not pass it. */
+  repoChoices?: RepoChoicesReader;
   /** A project's onboarding steps (AI-381), in `project_setup`; unit tests may not pass it. */
   onboarding?: OnboardingReader;
   /** Baseline version and drift per repo, and the update PR (AI-496); unit tests may not pass it. */
@@ -165,6 +169,8 @@ export interface ToolDeps {
   releaseRequests?: ReleaseService | null;
   /** PRs waiting for Andy's merge (AI-218), in `list_needs_me`; absent or null: none listed. */
   waitingMerges?: WaitingMergesReader | null;
+  /** What each in-review PR waits on (AI-549), in `status`; absent or null: not shown. */
+  prWaits?: PrWaitReader | null;
   /** Open high and critical dependency alerts (AI-498), in `list_needs_me`; absent or null: none. */
   dependencyAlerts?: Pick<DependencyAlertsReader, "read"> | null;
   /**
