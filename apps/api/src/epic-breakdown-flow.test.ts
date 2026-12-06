@@ -137,7 +137,12 @@ describe("epic breakdowns over MCP and REST (AI-383)", () => {
     expect(overview.data.needsYou.epicBreakdowns).toBe(1);
     const waiting = await t.call("/api/epic-breakdowns/waiting");
     expect(waiting.status).toBe(200);
-    expect(await waiting.json()).toEqual(inbox.data.epicBreakdowns);
+    // The same list; MCP adds each question's drafted tickets (AI-526).
+    expect(await waiting.json()).toEqual(
+      inbox.data.epicBreakdowns.map(
+        ({ questionTickets: _, ...w }: { questionTickets: unknown }) => w,
+      ),
+    );
 
     const approved = await mcp("approve_epic_breakdown", { ticket: epic.key });
     expect(approved.isError).toBe(false);
@@ -250,6 +255,35 @@ describe("epic breakdown questions through the real services (AI-481)", () => {
     await t.tracker.updateProject(project.id, { runsAtOnce: 4 });
     expect((await mcp("start_epic_breakdown", { ticket: epic.key })).isError).toBe(false);
     expect(await planEpicRuns(t, project.id)).toHaveLength(1);
+  });
+
+  it("GivenQuestionsNamingTickets_WhenListNeedsMeIsRead_ThenEachCarriesTheDraftedTicketsItChanges", async () => {
+    // AI-526: the web shows each question on its drafted tickets; MCP returns the same links.
+    const { mcp, rest } = await setup();
+    const naming = {
+      ...proposal,
+      questions: [
+        decision("Sync to Strava (ticket 1 Log a run)?", true),
+        decision("Show pace (tickets 1 Log a run and 2 List runs)?", false),
+        decision("Which units?", false),
+      ],
+    };
+    expect((await rest("", naming)).status).toBe(201);
+
+    const inbox = await mcp("list_needs_me");
+
+    const [waiting] = inbox.data.epicBreakdowns;
+    const log = { number: 1, title: "Log a run" };
+    const list = { number: 2, title: "List runs" };
+    expect(waiting.questionTickets.map((q: { tickets: unknown }) => q.tickets)).toEqual([
+      [log],
+      [log, list],
+      [],
+    ]);
+    const card = inbox.data.cards.find((c: { questions: unknown[] }) => c.questions.length === 3);
+    expect(
+      card.questions.map((q: { changesDraftedTickets?: unknown }) => q.changesDraftedTickets),
+    ).toEqual([[log], [log, list], []]);
   });
 
   it("GivenARequiredQuestionOpen_WhenStartEpicBreakdownIsCalled_ThenRefusedWithTheReason", async () => {
