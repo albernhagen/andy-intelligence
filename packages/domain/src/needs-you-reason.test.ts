@@ -84,6 +84,18 @@ describe("needsYouAdvice", () => {
     expect(adviceLine(advice)).toBe("CI fix tasks are used up for this PR");
   });
 
+  it("GivenASystemFlagAboutATask_WhenAdvised_ThenTheTaskByItsStepNotItsId", () => {
+    const stored = systemReasonOf(
+      "verify_failed",
+      "The verify task failed it: its report is on the timeline.",
+      new Date(AT),
+      { id: "SyfEtQsyrFRlqWEk1NZ8", step: "verify" },
+    );
+    const advice = needsYouAdvice({ needsAttention: true, needsYouReason: stored })!;
+    expect(advice).toMatchObject({ step: "verify", runId: "SyfEtQsyrFRlqWEk1NZ8" });
+    expect(`${advice.headline} ${advice.reason}`).not.toContain("SyfEtQsyrFRlqWEk1NZ8");
+  });
+
   it("GivenAStuckVerifyingTicketWithNoStoredReason_WhenAdvised_ThenItSaysWhyAndOffersDone", () => {
     const advice = needsYouAdvice({
       needsAttention: true,

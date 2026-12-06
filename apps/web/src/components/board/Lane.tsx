@@ -25,6 +25,7 @@ import {
   MilestonePageLink,
 } from "@/components/MilestoneControls";
 import { STAGE_LABELS } from "@/lib/tickets";
+import { progressText } from "@/lib/format";
 
 /**
  * A labelled part of a lane (Backlog's Up next and Ideas); a drop on it lands in that part. `hint`
@@ -95,9 +96,7 @@ function EpicLink({
 /** "2 of 5 done": an epic's Done tickets of those not Cancelled. */
 function EpicDone({ progress }: { progress: Done }) {
   return (
-    <span className="shrink-0 tabular-nums">
-      {progress.done} of {progress.total} done
-    </span>
+    <span className="shrink-0 tabular-nums">{progressText(progress.done, progress.total)}</span>
   );
 }
 
