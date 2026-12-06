@@ -299,6 +299,18 @@ describe("weekly system reviews (AI-588)", () => {
       ]);
     });
 
+    it("GivenATaskThatCrossesMondayMidnight_WhenItLands_ThenItCountsForTheNewWeekAndNoSecondStarts", async () => {
+      now = new Date("2026-12-13T23:55:00.000Z");
+      await weekly.pass();
+      const id = (await activeRun()).id;
+      now = new Date("2026-12-14T00:10:00.000Z");
+      await land(id, output);
+
+      expect(await store.get(project.id, "weekly-architecture-2026-12-14")).not.toBeNull();
+      now = new Date("2026-12-14T06:00:00.000Z");
+      expect((await weekly.pass())[0]?.outcome).toBe("recorded");
+    });
+
     it("GivenTheAgentSaysItDoesNotApply_WhenItLands_ThenTheRunIsNotApplicableWithNoFindings", async () => {
       await weekly.pass();
       await land((await activeRun()).id, {

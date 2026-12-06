@@ -349,8 +349,9 @@ export class WeeklyReviewService {
   }
 
   /**
-   * A weekly review task's result: checked against the contract and stored as its week's run
-   * (the week the task started in). A rejected result fails the run; nothing is recorded.
+   * A weekly review task's result: checked against the contract and stored as the run of the week
+   * it lands in, so a task that crosses Monday 00:00 UTC counts for the new week and the pass
+   * doesn't start a second one hours later. A rejected result fails the run; nothing is recorded.
    */
   async applyRun(run: Run, output: unknown): Promise<{ summary: string } | { error: string }> {
     const type = weeklyReviewTypeOf(run.step);
@@ -368,7 +369,7 @@ export class WeeklyReviewService {
       weeklyReviewRun({
         projectId: run.projectId,
         type,
-        week: weekOf(run.createdAt ?? at),
+        week: weekOf(at),
         runId: run.id,
         output: checked.data,
         at,
