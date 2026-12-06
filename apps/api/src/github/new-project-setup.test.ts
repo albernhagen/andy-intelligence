@@ -214,6 +214,28 @@ describe("NewProjectSetup (AI-564)", () => {
     expect((await flagged())[0]?.body).not.toContain("Administration");
   });
 
+  it("GivenARateLimitAndARealRefusal_WhenSetUp_ThenTheMissingPermissionIsStillNamed", async () => {
+    host.writeAnswers.set(`${KEY}#${ENV}`, {
+      status: 403,
+      data: { message: "Resource not accessible by integration" },
+    });
+    // The real settings writer: its first read is rate-limited.
+    host.settings.set(`${KEY}#`, {
+      status: 403,
+      data: { message: "You have exceeded a secondary rate limit." },
+    });
+
+    const out = await new NewProjectSetup(host, tracker).baselineMerged(
+      project,
+      WEB,
+      "baseline/abc1234",
+    );
+
+    expect(out).toMatchObject({ error: expect.stringContaining("rate limit") });
+    expect(out).toMatchObject({ result: "refused" });
+    expect((await flagged())[0]?.body).toContain("Administration: Read and write");
+  });
+
   it("GivenTwoReposOneRefused_WhenTheOtherIsSetUp_ThenTheRefusedOnesTicketStaysOpen", async () => {
     const API = "albernhagen/api";
     host = new InMemoryCodeHost([repo(BASELINE_SOURCE), repo(WEB), repo(API)]);

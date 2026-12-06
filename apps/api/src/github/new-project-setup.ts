@@ -73,6 +73,8 @@ export class NewProjectSetup {
    * then isn't a missing permission. Reset per merge.
    */
   private rateLimited = false;
+  /** GitHub refused a settings call for lack of permission (401, or a 403 not naming a limit). */
+  private denied = false;
 
   constructor(
     host: Host,
@@ -83,12 +85,10 @@ export class NewProjectSetup {
     this.now = opts.now ?? (() => new Date());
     // Every settings answer passes `watch`, the rollout's included.
     const watch = (res: RepoSettingRead | null) => {
-      if (
-        res &&
-        (res.status === 403 || res.status === 429) &&
-        RATE_LIMIT.test(JSON.stringify(res.data ?? ""))
-      ) {
-        this.rateLimited = true;
+      if (res && (res.status === 401 || res.status === 403 || res.status === 429)) {
+        const limited = RATE_LIMIT.test(JSON.stringify(res.data ?? ""));
+        if (limited || res.status === 429) this.rateLimited = true;
+        else this.denied = true;
       }
       return res;
     };
@@ -112,6 +112,7 @@ export class NewProjectSetup {
    */
   async baselineMerged(project: Project, repo: string, headRef: string): Promise<SetupOutcome> {
     this.rateLimited = false;
+    this.denied = false;
     const branch = baselineBranch(headRef);
     if (!branch) return { repo, result: "skipped", reason: "not a baseline PR" };
     if (repo.toLowerCase() === BASELINE_SOURCE.toLowerCase()) {
@@ -178,11 +179,10 @@ export class NewProjectSetup {
     }
     if (problems.length > 0) {
       const error = problems.join("; ").slice(0, ERROR_MAX);
-      // A rate limit's 403 is no missing permission: report it as a failure that says so.
-      if (this.rateLimited) {
-        return { repo, result: "failed", error: `GitHub rate limit: ${error}`.slice(0, ERROR_MAX) };
-      }
-      return { repo, result: refused ? "refused" : "failed", error };
+      // Only a refusal that names no rate limit is a missing permission; a rate limit is noted.
+      const missing = refused && (this.denied || !this.rateLimited);
+      const text = this.rateLimited ? `GitHub rate limit seen; ${error}` : error;
+      return { repo, result: missing ? "refused" : "failed", error: text.slice(0, ERROR_MAX) };
     }
     return { repo, result: "applied", environment };
   }
