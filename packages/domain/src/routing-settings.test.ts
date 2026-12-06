@@ -8,6 +8,7 @@ import {
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  BACKFILL_REASON,
   CONFIRM_REASON,
   ROUTING_VIEW_MAX_PROJECTS,
   RoutingSettings,
@@ -70,6 +71,49 @@ describe("RoutingSettings", () => {
     const logged = await changes.listForProject("web");
     expect(logged).toHaveLength(1);
     expect(logged[0]).toMatchObject({ entity: "routing", reason: CONFIRM_REASON });
+  });
+
+  it("GivenAProjectWithoutRouting_WhenDefaultsSaved_ThenTheSystemSavesThemOnceAndLogsIt", async () => {
+    const { settings, store, changes } = await setup();
+
+    const saved = await settings.saveDefaults("web", "backfill");
+
+    expect(saved).toMatchObject({ scope: "project", projectId: "web", ...fields() });
+    expect(await store.getProject("web")).toEqual(saved);
+    // Saving again (or a confirm) changes and logs nothing.
+    expect(await settings.saveDefaults("web", "backfill")).toEqual(saved);
+    expect(await settings.confirmProject("web", OWNER)).toEqual(saved);
+    const logged = await changes.listForProject("web");
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toMatchObject({ entity: "routing", reason: BACKFILL_REASON });
+  });
+
+  it("GivenAConcurrentSaveGotThereFirst_WhenDefaultsSaved_ThenThatSaveIsReturned", async () => {
+    const { settings, store } = await setup();
+    const own = fields();
+    own.steps.build = "cheap";
+    // Another instance's save lands between this read and this write.
+    const get = store.getProject.bind(store);
+    let first = true;
+    vi.spyOn(store, "getProject").mockImplementation(async (id) => {
+      const read = await get(id);
+      if (first) {
+        first = false;
+        await settings.putProject("web", own, null, OWNER);
+      }
+      return read;
+    });
+
+    const saved = await settings.saveDefaults("web", "backfill");
+
+    expect(saved.steps.build).toBe("cheap");
+  });
+
+  it("GivenAnUnknownProject_WhenDefaultsSaved_ThenNotFound", async () => {
+    const { settings } = await setup();
+    await expect(settings.saveDefaults("nope", "backfill")).rejects.toMatchObject({
+      code: "not_found",
+    });
   });
 
   it("GivenProjectAI_WhenConfirmed_ThenItsOwnRoutingKeepsTheClaudeApiOn", async () => {

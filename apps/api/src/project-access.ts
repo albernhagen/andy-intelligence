@@ -51,6 +51,8 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
     "Every project's open tickets (a `project` query is checked): keep readable projects.",
   "GET /api/quota": "Subscription quota: owner only.",
   "GET /api/runners": "Local runners: owner only.",
+  "POST /api/config-changes/decide":
+    "Check the named changes' one project (AI-540: Accept all; refused across projects).",
   "POST /api/config-changes/:changeId/accept": "Check the change's project.",
   "POST /api/config-changes/:changeId/reject": "Check the change's project.",
   "POST /api/github/connect": "GitHub App setup: owner only.",

@@ -65,6 +65,12 @@ const FIELDS = ["providers", "tiers", "steps", "modes"] as const;
 /** The change log's reason for a confirm (AI-439). */
 export const CONFIRM_REASON = "Confirmed the routing at setup";
 
+/** The change log's reason when a new project saves the global defaults as its own (AI-541). */
+const CREATED_REASON = "Saved the global defaults when the project was created";
+
+/** The change log's reason when an existing project without routing saves them once (AI-541). */
+export const BACKFILL_REASON = "Saved the global defaults as this project's routing";
+
 /** The ConfigChange entity of a routing save (AI-239). */
 export const ROUTING_ENTITY = "routing";
 
@@ -144,6 +150,20 @@ export class RoutingSettings {
   ): Promise<RoutingConfig> {
     requireCan(actor, "change_routing", projectId);
     await this.requireProject(projectId);
+    return this.saveProject(projectId, fields, ifUpdatedAt, actor, reason);
+  }
+
+  /**
+   * A project save after the caller's permission check: validated, stored, logged. Left-out
+   * `modes` (AI-531) keep the stored ones, or global's when the project has none.
+   */
+  private async saveProject(
+    projectId: string,
+    fields: RoutingSaveFields,
+    ifUpdatedAt: string | null,
+    actor: EventActor,
+    reason: string | undefined,
+  ): Promise<RoutingConfig> {
     const before = await this.store.getProject(projectId);
     const modes = fields.modes ?? (before ?? (await this.store.getGlobal())).modes;
     const input = this.input(projectId, { ...fields, modes });
@@ -166,6 +186,26 @@ export class RoutingSettings {
     const { config, effective } = await this.project(projectId);
     if (config) return config;
     return this.putProject(projectId, pick(effective), null, actor, CONFIRM_REASON);
+  }
+
+  /**
+   * Saves global's defaults as a project's own routing when it has none (AI-541), so setup's
+   * routing step needs no click (automation by default). The system's rule, not a person's
+   * action: no permission check. Idempotent: a project with its own config is returned unchanged,
+   * and a concurrent save that got there first (create-if-absent conflict) is read back.
+   */
+  async saveDefaults(projectId: string, why: "created" | "backfill"): Promise<RoutingConfig> {
+    const reason = why === "created" ? CREATED_REASON : BACKFILL_REASON;
+    const { config, effective } = await this.project(projectId);
+    if (config) return config;
+    try {
+      return await this.saveProject(projectId, pick(effective), null, "system", reason);
+    } catch (err) {
+      if (!(err instanceof WorkTrackerError && err.code === "conflict")) throw err;
+      const saved = await this.store.getProject(projectId);
+      if (saved) return saved;
+      throw err;
+    }
   }
 
   /** Replaces one tier's routes, global (`projectId` null) or a project's. */

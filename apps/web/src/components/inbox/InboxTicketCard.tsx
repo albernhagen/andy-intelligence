@@ -14,6 +14,8 @@ import { errorText } from "@/lib/api";
 import type { InboxCard } from "@/lib/needs-you";
 import { answerKey, useAnswerQuestion } from "@/lib/queries";
 import { answerChoices, InboxQuestion } from "./InboxQuestion";
+import { askedQuestions, questionAnchor } from "@/components/BreakdownDraft";
+import { useWaitingBreakdowns } from "@/components/EpicBreakdown";
 
 /** Each question's first key: choices are numbered on from the question before. */
 function firstKeys(questions: Question[]): number[] {
@@ -50,6 +52,7 @@ export function InboxTicketCard({
   const label = ticket ? `${ticket.key}: ${ticket.title}` : "Ticket";
   const questions = only ? card.questions.slice(0, 1) : card.questions;
   const keys = firstKeys(questions);
+  const about = useBreakdownAbout(card);
   return (
     <article aria-label={label} className="flex min-h-full flex-col">
       <header className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
@@ -85,6 +88,7 @@ export function InboxTicketCard({
               locked={locked}
               firstKey={keys[i]}
               ticketLabel={label}
+              about={about(q)}
             />
           ))}
         </ul>
@@ -114,6 +118,38 @@ export function InboxTicketCard({
       </footer>
     </article>
   );
+}
+
+/**
+ * AI-526: for a question a waiting epic breakdown asked, which drafted tickets it changes and a
+ * link to it on the epic's breakdown, where it sits beside them. Null for any other question.
+ */
+function useBreakdownAbout(card: InboxCard): (q: Question) => React.ReactNode {
+  const { shown } = useWaitingBreakdowns(card.projectId);
+  const waiting = shown.find((w) => w.epicId === card.ticketId);
+  if (!waiting) return () => null;
+  const asked = askedQuestions(waiting.breakdown, []);
+  const titles = waiting.breakdown.proposal.tickets.map((t) => t.title);
+  return (q) => {
+    const a = asked.find((x) => x.id === q.id);
+    if (!a) return null;
+    const on = [a.home, ...a.others].filter((i): i is number => i !== null);
+    return (
+      <p className="text-sm text-muted-foreground wrap-anywhere">
+        {on.length === 0
+          ? "About the whole drafted epic. "
+          : `Changes drafted ${on.length === 1 ? "ticket" : "tickets"} ${on.map((i) => `${i + 1}. ${titles[i] ?? "?"}`).join("; ")}. `}
+        <Link
+          to="/p/$projectId/t/$ticketRef"
+          params={{ projectId: card.projectId, ticketRef: waiting.epicKey }}
+          hash={questionAnchor(q.id)}
+          className="text-foreground underline underline-offset-2"
+        >
+          See it on the draft
+        </Link>
+      </p>
+    );
+  };
 }
 
 /** Answers every shown question that has a suggestion, in order; stops at the first error. */
