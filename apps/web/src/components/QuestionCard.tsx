@@ -40,8 +40,9 @@ export function QuestionCard({
       key={o}
       type="button"
       size="sm"
-      className="h-11 sm:h-8"
-      variant={o === answer ? "default" : "outline"}
+      // A picked option is the selected state, never a second primary fill (design.md, AI-534).
+      variant="outline"
+      className={o === answer ? "h-11 border-selected-edge bg-selected sm:h-8" : "h-11 sm:h-8"}
       aria-pressed={o === answer}
       onClick={() => setAnswer(o)}
     >

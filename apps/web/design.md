@@ -17,7 +17,7 @@ Stack: React, Tailwind v4, shadcn/ui components in `src/components/ui/`, icons f
 ## Layout
 
 - One shell on every screen (`src/components/AppShell.tsx`, AI-370). Desktop: a sunken left sidebar (brand row, picker, destinations, projects, quota, palette, Settings menu); phone: header (mark, picker) and bottom bar. Pages never draw their own navigation.
-- At most six destinations (Inbox, Board, Roadmap, Work, Dashboards, What's new); settings, theme and Sign out sit in the Settings menu. A new screen goes under a destination or replaces one (AI-335); `lib/shell-routes.ts` lists it (a test checks every route).
+- At most seven destinations (Inbox, Board, Roadmap, Work, Dashboards, What's new, Releases; Releases added by AI-550); settings, theme and Sign out sit in the Settings menu. A new screen goes under a destination or replaces one (AI-335); `lib/shell-routes.ts` lists it (a test checks every route).
 - The picker is the global scope: project screens under `/p/<project>/…`, cross-project under `/all/…`. A new screen gets both, or says why not (the board needs one project).
 - Every page uses one of three [page templates](design-details.md#page-templates) beside the sidebar: list with detail, settings with section nav, reading page (AI-371 to AI-378). Padding `px-4 sm:px-6 py-4`.
 - A page opens with `PageHeader` (`src/components/PageHeader.tsx`): title, view controls beside it, actions at the end, a border below.
@@ -53,6 +53,10 @@ The mark (AI-392): an "A" drawn as a summit whose crossbar is a wave. `LogoMark`
 Cool neutrals tinted toward indigo; three surface levels (sunken `muted`, base `background`, raised `raised`), a selected state (`bg-selected`, never the `primary` fill) and role colours: [table](design-details.md#surfaces-and-colour-roles). `primary` (indigo) is the one main button on a screen.
 
 - A role colour is text or a 15% tint behind text (`bg-attention/15 text-attention`), never a solid block. Colour never carries meaning alone: a marker always has a word or icon too.
+
+## Calls to action
+
+One filled primary per screen, setup step or panel, kept in view (a `StepCard` footer sticks above the fold and the phone bar, AI-534); secondary actions `outline`, a picked option the selected state. What waits on the viewer (open questions, a waiting plan or breakdown) leads a panel, above description, scope and done-when.
 
 ## Theme
 
