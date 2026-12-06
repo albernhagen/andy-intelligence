@@ -320,6 +320,20 @@ describe("SettingsRollout after a merge (AI-577)", () => {
     expect(host.settingWrites).toEqual([]);
   });
 
+  it("GivenAHangingRepo_WhenAnUpdateMergeIsFollowedUp_ThenTimedOutWithOneNeedsYouTicket", async () => {
+    // Adversarial review: the webhook's merge follow-up must end at its deadline, not GitHub's.
+    const slow = Object.assign(Object.create(host) as InMemoryCodeHost, {
+      readRepoSetting: () => new Promise<never>(() => {}),
+    });
+    const result = await new SettingsRollout(slow, tracker, 5).afterUpdateMerge(
+      merged(`baseline/update-${SHA.slice(0, 7)}`),
+    );
+    expect(result).toMatchObject({ repo: WEB, result: "timed_out" });
+    const tickets = await tracker.listTickets("web");
+    expect(tickets.map((t) => t.title)).toEqual([NEEDS_YOU_TITLE]);
+    expect(tickets[0]!.body).toContain(`apply ${WEB}`);
+  });
+
   const sourcePr = (paths: string[]) =>
     host.pullRequests.set(7, {
       files: { items: paths.map((path) => ({ path, previousPath: null })), complete: true },
