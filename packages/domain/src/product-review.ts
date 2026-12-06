@@ -1,0 +1,220 @@
+import type { Milestone, ReleaseNote, Ticket } from "@andy/contracts";
+import { topEpic } from "./release-notes";
+
+/**
+ * Weekly product review (AI-590, epic AI-580): the control-plane data its agent reviews, and
+ * whether a project can have one. A project with no brief on its default branch gets a
+ * not-applicable run with the step to add one; no agent starts. Everything here is read from
+ * stores and repo text: untrusted, so every list and string is capped before it reaches a prompt.
+ */
+
+/** A ticket with no move in this many days reads as stuck; a milestone with nothing shipped, stale. */
+export const PRODUCT_REVIEW_STALE_DAYS = 14;
+/** The window the review judges: the last week. */
+export const PRODUCT_REVIEW_WINDOW_DAYS = 7;
+
+export const PRODUCT_REVIEW_LIMITS = {
+  brief: 16_000,
+  milestones: 20,
+  epicsPerMilestone: 15,
+  notes: 60,
+  noteText: 300,
+  stuck: 30,
+  title: 200,
+} as const;
+
+const DAY_MS = 86_400_000;
+const L = PRODUCT_REVIEW_LIMITS;
+const cut = (s: string | null | undefined, max: number) => (s ?? "").slice(0, max);
+
+export interface ProductReviewInputs {
+  /** The brief on the default branch, or why there is none (`BriefService.merged`). */
+  brief: { text: string } | { problem: string };
+  milestones: readonly Milestone[];
+  tickets: readonly Ticket[];
+  /** Release notes merged in the window, newest first. */
+  notes: readonly ReleaseNote[];
+  now: Date;
+}
+
+export interface ProductReviewData {
+  window: { from: string; to: string };
+  staleDays: number;
+  brief: string;
+  milestones: {
+    name: string;
+    status: Milestone["status"];
+    outcome: string;
+    case: Milestone["case"] | null;
+    lastShippedAt: string | null;
+    epics: {
+      key: string;
+      title: string;
+      outcome: string | null;
+      stage: Ticket["stage"];
+      done: number;
+      open: number;
+    }[];
+  }[];
+  /** Epics under no milestone that still have open work. */
+  unplannedEpics: { key: string; title: string; open: number }[];
+  shipped: {
+    pr: number;
+    ticketKey: string | null;
+    epicKey: string | null;
+    title: string;
+    whatChanged: string;
+    mergedAt: string;
+  }[];
+  shippedTotal: number;
+  stuck: {
+    key: string;
+    title: string;
+    stage: Ticket["stage"];
+    epicKey: string | null;
+    daysIdle: number;
+    waitingOnAndy: boolean;
+  }[];
+  stuckTotal: number;
+}
+
+export type ProductReviewPreparation =
+  | { applicable: false; reason: string; step: string }
+  | { applicable: true; data: ProductReviewData };
+
+/** The step a project without a brief gets, shown on its not-applicable run. */
+export const ADD_BRIEF_STEP =
+  "Add a brief: open the project's Brief page, draft it and merge its PR; the next weekly run reviews against it.";
+
+const OPEN_STAGES = new Set<Ticket["stage"]>([
+  "backlog",
+  "ready",
+  "in_progress",
+  "ready_for_review",
+  "verifying",
+]);
+const MOVING_STAGES = new Set<Ticket["stage"]>(["in_progress", "ready_for_review", "verifying"]);
+
+/**
+ * What the weekly product review reads, or why the project can't have one. A brief that
+ * couldn't be read for another reason (GitHub down, no repo) is not "not applicable": it throws,
+ * so the run fails with the reason and the next week tries again.
+ */
+export function prepareProductReview(input: ProductReviewInputs): ProductReviewPreparation {
+  if ("problem" in input.brief) {
+    if (/isn't on the default branch/.test(input.brief.problem)) {
+      return { applicable: false, reason: "The project has no brief yet.", step: ADD_BRIEF_STEP };
+    }
+    throw new Error(`couldn't read the brief: ${input.brief.problem}`);
+  }
+  return { applicable: true, data: productReviewData({ ...input, brief: input.brief }) };
+}
+
+function productReviewData(input: ProductReviewInputs & { brief: { text: string } }) {
+  const { tickets, now } = input;
+  const live = tickets.filter((t) => !t.archived || t.stage === "done");
+  const byId = new Map(live.map((t) => [t.id, t]));
+  const epicOf = (t: Ticket) => topEpic(t, byId);
+  const epics = live.filter((t) => t.type === "epic" && t.parentId === null);
+  const work = live.filter((t) => t.type !== "epic" && t.stage !== "cancelled");
+  const workUnder = (epic: Ticket) => work.filter((t) => epicOf(t)?.id === epic.id);
+
+  const lastShipped = new Map<string, string>();
+  for (const t of work) {
+    if (t.stage !== "done") continue;
+    const epic = epicOf(t);
+    if (!epic?.milestoneId) continue;
+    const prev = lastShipped.get(epic.milestoneId);
+    if (!prev || t.updatedAt > prev) lastShipped.set(epic.milestoneId, t.updatedAt);
+  }
+
+  const epicRow = (e: Ticket) => {
+    const under = workUnder(e);
+    return {
+      key: e.key,
+      title: cut(e.title, L.title),
+      outcome: e.outcome ? cut(e.outcome, L.noteText) : null,
+      stage: e.stage,
+      done: under.filter((t) => t.stage === "done").length,
+      open: under.filter((t) => OPEN_STAGES.has(t.stage)).length,
+    };
+  };
+
+  const milestones = [...input.milestones]
+    .sort((a, b) => a.order - b.order)
+    .slice(0, L.milestones)
+    .map((m) => ({
+      name: m.name,
+      status: m.status,
+      outcome: m.outcome,
+      case: m.case ?? null,
+      lastShippedAt: lastShipped.get(m.id) ?? null,
+      epics: epics
+        .filter((e) => e.milestoneId === m.id && e.stage !== "cancelled")
+        .sort((a, b) => a.rank.localeCompare(b.rank))
+        .slice(0, L.epicsPerMilestone)
+        .map(epicRow),
+    }));
+
+  const unplannedEpics = epics
+    .filter((e) => !e.milestoneId && OPEN_STAGES.has(e.stage))
+    .map(epicRow)
+    .filter((e) => e.open > 0)
+    .slice(0, L.epicsPerMilestone)
+    .map(({ key, title, open }) => ({ key, title, open }));
+
+  const byKey = new Map(live.map((t) => [t.key, t]));
+  const shipped = input.notes.slice(0, L.notes).map((n) => {
+    const ticket = n.ticketKey ? byKey.get(n.ticketKey) : undefined;
+    return {
+      pr: n.prNumber,
+      ticketKey: n.ticketKey,
+      epicKey: ticket ? (epicOf(ticket)?.key ?? null) : null,
+      title: cut(n.ticketTitle ?? n.prTitle, L.title),
+      whatChanged: cut(n.whatChanged, L.noteText),
+      mergedAt: n.mergedAt,
+    };
+  });
+
+  const staleMs = PRODUCT_REVIEW_STALE_DAYS * DAY_MS;
+  const idleDays = (t: Ticket) => Math.floor((now.getTime() - Date.parse(t.updatedAt)) / DAY_MS);
+  const stuckAll = work
+    .filter((t) => !t.archived && OPEN_STAGES.has(t.stage))
+    .filter(
+      (t) =>
+        t.needsAttention ||
+        (MOVING_STAGES.has(t.stage) && now.getTime() - Date.parse(t.updatedAt) >= staleMs),
+    )
+    .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+  const stuck = stuckAll.slice(0, L.stuck).map((t) => ({
+    key: t.key,
+    title: cut(t.title, L.title),
+    stage: t.stage,
+    epicKey: epicOf(t)?.key ?? null,
+    daysIdle: Math.max(0, idleDays(t)),
+    waitingOnAndy: t.needsAttention,
+  }));
+
+  const data: ProductReviewData = {
+    window: {
+      from: new Date(now.getTime() - PRODUCT_REVIEW_WINDOW_DAYS * DAY_MS).toISOString(),
+      to: now.toISOString(),
+    },
+    staleDays: PRODUCT_REVIEW_STALE_DAYS,
+    brief: cut(input.brief.text, L.brief),
+    milestones,
+    unplannedEpics,
+    shipped,
+    shippedTotal: input.notes.length,
+    stuck,
+    stuckTotal: stuckAll.length,
+  };
+  return data;
+}
+
+/** The data as the prompt carries it: JSON with `<` escaped so it can't close its block. */
+export function productDataBlock(data: ProductReviewData): string {
+  return ["<product-data>", JSON.stringify(data).replace(/</g, "\\u003c"), "</product-data>"].join(
+    "\n",
+  );
+}
