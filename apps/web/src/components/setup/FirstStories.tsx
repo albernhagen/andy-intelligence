@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { autoPlanHold, epicsToBreakDown, hasNoStories } from "@andy/domain";
+import { autoPlanHold, autoPlannedProjectIds, waitingEpicsToBreakDown } from "@andy/domain";
 import { AUTO_PLAN_LIMITS } from "@andy/contracts";
 import { useProjects } from "@/lib/queries";
 import { useRoadmap } from "@/lib/roadmap";
@@ -17,19 +17,10 @@ import { useRoadmap } from "@/lib/roadmap";
 export function useEpicsToBreakDown(projectId?: string, skipKeys: readonly string[] = []) {
   const roadmap = useRoadmap(projectId);
   const projects = useProjects();
-  const skip = new Set(skipKeys);
-  const now = new Date();
   // AI-546: auto-plan drafts these on its own, so they're no manual task, unless its daily cap
   // held drafts back (then they're listed under its notice).
-  const auto = new Set(
-    (projects.data ?? []).filter((p) => p.autoPlan && !autoPlanHold(p, now)).map((p) => p.id),
-  );
-  const shown = (roadmap.data?.projects ?? [])
-    .filter((p) => !auto.has(p.projectId))
-    .filter(hasNoStories)
-    .flatMap((p) => epicsToBreakDown(p))
-    .filter((e) => !skip.has(e.key));
-  return { shown };
+  const auto = autoPlannedProjectIds(projects.data ?? [], new Date());
+  return { shown: waitingEpicsToBreakDown(roadmap.data?.projects ?? [], skipKeys, auto) };
 }
 
 /** Auto-plan projects whose daily cap held drafts back (AI-546), for the inbox's notice. */
