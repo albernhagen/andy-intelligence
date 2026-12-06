@@ -84,6 +84,8 @@ import {
 } from "@andy/domain";
 import {
   InMemoryMergeQueueStore,
+  InMemoryBaselineConfigStore,
+  type BaselineConfigStore,
   InMemoryTicketCostStore,
   type EventActor,
   type MilestoneReviewStore,
@@ -141,6 +143,8 @@ export interface Services extends Required<ToolServices> {
   fixer: CiFixRuns;
   /** The merge queue per repo (AI-110), shared by the gate and `merge_pr`; null without GitHub. */
   mergeQueue: MergeQueue | null;
+  /** Per-project baseline configs (AI-582, ADR-0217): read by drift, update PRs and rollout. */
+  baselineConfigs: BaselineConfigStore;
   /** The `epic` merge mode (AI-216): epic branches for builds and the epic PR. */
   epicMode: EpicMode;
   dispatchNext: (projectId: string, wakeWaiters?: boolean) => Promise<unknown>;
@@ -521,6 +525,8 @@ export function createServices(raw: AppDeps): Services {
   // AI-110 (ADR-0150): one queue per process over the shared store, so every merge into a
   // default branch (the gate's and merge_pr's) is serialised per repo across instances.
   const mergeQueues = deps.mergeQueues ?? new InMemoryMergeQueueStore();
+  // AI-582/585 (ADR-0217): what each managed project turns off or keeps its own version of.
+  const baselineConfigs = deps.baselineConfigs ?? new InMemoryBaselineConfigStore();
   const mergeQueue = connection
     ? new MergeQueue(mergeQueues, new ConnectedCodeHost(connection), now)
     : null;
@@ -1005,7 +1011,9 @@ export function createServices(raw: AppDeps): Services {
       connection ? new ConnectedCodeHost(connection) : null,
       now,
       catchUps,
+      baselineConfigs,
     ),
+    baselineConfigs,
     catchUps,
     // AI-445: the What's next card and MCP `next_actions` share this reader.
     nextActions: new NextActionsReader(

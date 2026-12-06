@@ -28,6 +28,7 @@ Per-project settings Andy changes. Environments (AI-160), deploy kind (AI-387), 
 Per project: each baseline path or ruleset rule `follow` (default), `off` or `keep-local` with a reason; catch-up skips; an auto-update pause (at most 90 days). Stored in `baselineConfigs/{projectId}` (server-only).
 
 - **Who:** owner only (`change_baseline_config` in `permissions.ts`); agents and the system get `forbidden`. No entry point yet: the web screen and MCP tools come with AI-586, each logged in Settings changes.
+- **Read by (AI-585):** drift and update PRs (`baseline-drift.ts`), the App's settings rollout (`settings-rollout.ts`). A config that can't be read fails the read, the update PR and that repo's rollout; nothing is written without it.
 - **Locked:** the security floor (`BASELINE_SECURITY_FLOOR`, `packages/domain/src/baseline-config.ts`) is refused by the setters and ignored by the resolver if stored.
 - Risk: [R-AI-582](risks/R-AI-582.md).
 

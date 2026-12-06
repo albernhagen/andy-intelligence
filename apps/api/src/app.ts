@@ -9,6 +9,7 @@ import {
   type ConfigChangeStore,
   type ReviewFindingLog,
   type MergeQueueStore,
+  type BaselineConfigStore,
   type CodeHostConnectionStore,
   type OAuthGrantStore,
   type RunStore,
@@ -92,6 +93,11 @@ export interface AppDeps {
    * which serialises merges within one process only.
    */
   mergeQueues?: MergeQueueStore;
+  /**
+   * Per-project baseline configuration (AI-582, ADR-0217). Unset (local dev, tests): in memory,
+   * so every project follows the baseline in full.
+   */
+  baselineConfigs?: BaselineConfigStore;
   /** Stored review findings (ADR-0097 PR B); until then none, so sweeps propose nothing. */
   reviewFindings?: ReviewFindingLog;
   /**

@@ -5,6 +5,7 @@ import {
   FirestoreConfigChangeStore,
   FirestoreReviewFindingLog,
   FirestoreMergeQueueStore,
+  FirestoreBaselineConfigStore,
   FirestoreReleaseNoteStore,
   FirestoreDigestSummaryStore,
   GcpCodeHostConnectionStore,
@@ -147,6 +148,7 @@ async function main() {
     configChanges: new FirestoreConfigChangeStore(db),
     reviewFindings: new FirestoreReviewFindingLog(db),
     mergeQueues: new FirestoreMergeQueueStore(db),
+    baselineConfigs: new FirestoreBaselineConfigStore(db),
     releaseNotes: new FirestoreReleaseNoteStore(db),
     digestSummaries: new FirestoreDigestSummaryStore(db),
     // Serve only the public URL's host; the run.app URLs answer /health alone (ADR-0044).

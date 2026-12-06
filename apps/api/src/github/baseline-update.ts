@@ -1,0 +1,292 @@
+import { createHash } from "node:crypto";
+import type {
+  BaselineConfig,
+  BaselineDeviation,
+  BaselineDrift,
+  BaselineRecord,
+  Project,
+} from "@andy/contracts";
+import { withReleaseNote, type BaselineOverrides, type ResolvedBaseline } from "@andy/domain";
+import {
+  BASELINE_CLI,
+  baselineRecord,
+  deployFlags,
+  type Manifest,
+  type Rendered,
+} from "../../../../platform/baseline/files.mjs";
+import { RECORD_PATH, type BaselinePlan } from "../../../../platform/baseline/plan.mjs";
+import { BASELINE_REF, BASELINE_SOURCE } from "./registration";
+
+/**
+ * The pure half of the baseline drift and update PR (AI-496, ADR-0202; AI-585): what a plan
+ * shows as drift, what an update PR writes and says, and the project's deviations from its
+ * baseline config (ADR-0217). `baseline-drift.ts` reads GitHub and calls these.
+ */
+
+/** Kept-local paths compared with the baseline's version per repo read (one source read each). */
+const MAX_KEPT_COMPARES = 10;
+
+/** What `.andy/baseline.json` says, or null when it is missing; unreadable JSON reads as nulls. */
+export function parseRecord(text: string | null): BaselineRecord | null {
+  if (text === null) return null;
+  let parsed: Record<string, unknown> | null = null;
+  try {
+    const value: unknown = JSON.parse(text);
+    if (value && typeof value === "object") parsed = value as Record<string, unknown>;
+  } catch {
+    // Reported as nulls: the plan lists the record as differing.
+  }
+  const str = (v: unknown) => (typeof v === "string" ? v.slice(0, 100) : null);
+  return {
+    version: str(parsed?.version),
+    updated: str(parsed?.updated),
+    deployKind: str(parsed?.deployKind),
+  };
+}
+
+/**
+ * The drift a baseline plan shows. Applied entries are missing paths (the App adds them),
+ * differing managed files are `differs` (the App overwrites them in an update PR), held ones are
+ * the CLI's. A record that only names an older commit is not drift (`behind` says so); a missing
+ * record or one with another deploy kind is.
+ */
+export function driftOf(plan: BaselinePlan, rendered: Rendered): BaselineDrift[] {
+  const lines = new Set(rendered.lines.map((f) => f.path));
+  const seeds = new Set(rendered.seed.map((f) => f.path));
+  const drift: BaselineDrift[] = [];
+  for (const e of plan.held) {
+    drift.push({
+      path: e.path,
+      kind: e.note === "missing" ? "missing" : "differs",
+      note: e.note === "missing" ? "missing" : "differs from the baseline",
+      fixer: "cli",
+    });
+  }
+  for (const e of plan.applied) {
+    if (e.path === RECORD_PATH) {
+      drift.push({ path: e.path, kind: "record", note: "no baseline record", fixer: "app" });
+    } else if (lines.has(e.path)) {
+      drift.push({ path: e.path, kind: "lines", note: "missing baseline lines", fixer: "app" });
+    } else if (seeds.has(e.path)) {
+      drift.push({ path: e.path, kind: "seed", note: "seed file not added", fixer: "app" });
+    } else {
+      drift.push({ path: e.path, kind: "missing", note: "missing", fixer: "app" });
+    }
+  }
+  for (const e of plan.differs) {
+    if (e.path === RECORD_PATH) {
+      // "records another baseline" is `behind`, not drift; another deploy kind is, and so are
+      // overrides that no longer match the project's baseline config (AI-585).
+      if (/deploy kind/.test(e.note)) {
+        drift.push({
+          path: e.path,
+          kind: "record",
+          note: "records another deploy kind",
+          fixer: "app",
+        });
+      } else if (/overrides/.test(e.note)) {
+        drift.push({
+          path: e.path,
+          kind: "record",
+          note: "records other baseline overrides",
+          fixer: "app",
+        });
+      }
+      continue;
+    }
+    drift.push({ path: e.path, kind: "differs", note: "differs from the baseline", fixer: "app" });
+  }
+  return drift.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+/**
+ * The files an update PR commits: what the plan adds (missing files, lines, seeds), the managed
+ * files that differ at the baseline's content, and the record at the new version. Never a held
+ * path: the plan keeps those out, and `BaselineProposal` refuses them again.
+ */
+export function updateFiles(
+  plan: BaselinePlan,
+  rendered: Rendered,
+  record: {
+    source: string;
+    sha: string;
+    ref: string;
+    date: string;
+    deployKind: string;
+    overrides?: BaselineOverrides | null;
+  },
+): { path: string; content: string }[] {
+  const files = new Map<string, string>();
+  for (const f of plan.files) if (f.path !== RECORD_PATH) files.set(f.path, f.content);
+  const managed = new Map(rendered.managed.map((f) => [f.path, f.content]));
+  for (const e of plan.differs) {
+    const content = managed.get(e.path);
+    if (e.path !== RECORD_PATH && content !== undefined) files.set(e.path, content);
+  }
+  // A missing record, or one naming another deploy kind or other overrides, is drift the App
+  // fixes on its own.
+  const recordDrift =
+    plan.applied.some((e) => e.path === RECORD_PATH) ||
+    plan.differs.some((e) => e.path === RECORD_PATH && /deploy kind|overrides/.test(e.note));
+  if (files.size === 0 && !recordDrift) return [];
+  files.set(
+    RECORD_PATH,
+    baselineRecord({ ...record, deployKind: record.deployKind as Project["deployKind"] }),
+  );
+  return [...files].map(([path, content]) => ({ path, content }));
+}
+
+/** A rendered baseline with what it came from: the manifest and each source file's text. */
+export interface RenderedAt {
+  rendered: Rendered;
+  manifest: Manifest;
+  texts: Map<string, string>;
+}
+
+/** The manifest entry's source file for `path` in this project's render, if any. */
+export function fromFor(
+  manifest: Manifest,
+  path: string,
+  project: Pick<Project, "deployKind" | "environments">,
+): string | null {
+  const entry = [...manifest.managed, ...manifest.lines].find(
+    (f) =>
+      f.path === path &&
+      (!f.deployKind || f.deployKind === project.deployKind) &&
+      (!f.environments || f.environments === project.environments),
+  );
+  return entry?.from ?? null;
+}
+
+/**
+ * The source compare view at one file: GitHub anchors each file of a compare by the SHA-256 of
+ * its path.
+ */
+export function diffUrl(from: string, kept: string, latest: string): string {
+  const anchor = createHash("sha256").update(from).digest("hex");
+  return `https://github.com/${BASELINE_SOURCE}/compare/${kept}...${latest}#diff-${anchor}`;
+}
+
+/**
+ * The project's off and kept-local paths, with reasons. A kept path whose baseline source file
+ * changed since `keptAtVersion` is flagged with a diff link (one source read each, at most
+ * `MAX_KEPT_COMPARES`; past it, or when that version can't be read, not checked).
+ */
+export async function listDeviations(
+  read: (from: string, ref: string) => Promise<string | null>,
+  project: Pick<Project, "deployKind" | "environments">,
+  at: RenderedAt,
+  resolved: ResolvedBaseline,
+  config: BaselineConfig | null,
+  sourceSha: string,
+): Promise<BaselineDeviation[]> {
+  const items = config?.items ?? {};
+  const kept = new Map(resolved.keptLocal.map((k) => [k.path, k.keptAtVersion]));
+  let compares = 0;
+  const out: BaselineDeviation[] = [];
+  for (const path of resolved.notDrift) {
+    const reason = items[path]?.reason ?? null;
+    if (!kept.has(path)) {
+      out.push({
+        path,
+        state: "off",
+        reason,
+        keptAtVersion: null,
+        baselineMoved: null,
+        diffUrl: null,
+      });
+      continue;
+    }
+    const keptAt = kept.get(path) ?? null;
+    const from = fromFor(at.manifest, path, project);
+    let moved: boolean | null = null;
+    if (keptAt !== null && from !== null) {
+      if (sourceSha.startsWith(keptAt)) moved = false;
+      else if (compares < MAX_KEPT_COMPARES) {
+        compares++;
+        try {
+          const then = await read(from, keptAt);
+          moved = then !== at.texts.get(from);
+        } catch (err) {
+          console.log(
+            JSON.stringify({
+              severity: "WARNING",
+              message: "kept version unreadable",
+              component: "baseline-drift",
+              path,
+              keptAt,
+              error: err instanceof Error ? err.message : String(err),
+            }),
+          );
+        }
+      }
+    }
+    out.push({
+      path,
+      state: "keep-local",
+      reason,
+      keptAtVersion: keptAt,
+      baselineMoved: moved,
+      diffUrl: moved && keptAt && from ? diffUrl(from, keptAt, sourceSha) : null,
+    });
+  }
+  return out;
+}
+
+/** The update PR's description: what it writes, and the one command for what it can't. */
+export function updateBody(
+  repo: string,
+  sha: string,
+  files: { path: string }[],
+  drift: BaselineDrift[],
+  project: Pick<Project, "deployKind" | "environments">,
+  via: "button" | "auto" = "button",
+  deviations: BaselineDeviation[] = [],
+): string {
+  const note = new Map(drift.map((d) => [d.path, d.note]));
+  const left = drift.filter((d) => d.fixer === "cli");
+  const parts = [
+    withReleaseNote(
+      {
+        whatChanged: `This repo moves to the andy-intelligence project baseline at ${sha.slice(0, 7)}: shared checks, workflows and agent settings.`,
+        howItWorks:
+          "The App overwrote managed files that differ from the baseline and added missing ones; seed files are only added, never changed.",
+      },
+      "## Project baseline update",
+    ),
+    `From \`${BASELINE_SOURCE}\` at \`${sha.slice(0, 7)}\` (\`${BASELINE_REF}\`), opened by the andy-intelligence App ${via === "auto" ? "on its own after the baseline changed (ADR-0202)" : "from the project's settings (AI-496)"}. Managed files, workflows included, are overwritten with the baseline's; seed files are only added, never changed. Workflow changes are a kept path: Andy merges.`,
+    `### Written (${files.length})`,
+    files
+      .map(
+        (f) =>
+          `- \`${f.path}\`: ${f.path === RECORD_PATH ? "records this version" : (note.get(f.path) ?? "updated")}`,
+      )
+      .join("\n"),
+  ];
+  if (deviations.length > 0) {
+    // Reasons are Andy's text: shown as inline code so markdown and mentions never render.
+    const reason = (r: string | null) =>
+      r ? ` (\`${r.replace(/[`\r\n]/g, "'").slice(0, 200)}\`)` : "";
+    parts.push(
+      `### Left as this project keeps them (${deviations.length})`,
+      "The project's baseline configuration turns these off or keeps its own version (ADR-0217): not written, not drift.",
+      deviations
+        .map(
+          (d) =>
+            `- \`${d.path}\`: ${d.state === "off" ? "off" : "kept local"}${reason(d.reason)}${d.baselineMoved ? `; the baseline changed since it was kept ([diff](${d.diffUrl}))` : ""}`,
+        )
+        .join("\n"),
+    );
+  }
+  if (left.length > 0) {
+    parts.push(
+      `### Left for you (${left.length})`,
+      "The App can't write these. With your `gh` login, this opens a PR with every baseline file at this version:",
+      "```bash",
+      `${BASELINE_CLI} files ${repo} --ref ${sha}${deployFlags(project)}`,
+      "```",
+      left.map((d) => `- \`${d.path}\`: ${d.note}`).join("\n"),
+    );
+  }
+  return `${parts.join("\n\n")}\n`;
+}

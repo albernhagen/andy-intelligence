@@ -1,5 +1,10 @@
 import { readFileSync } from "node:fs";
-import { InMemoryCodeHost, InMemoryWorkTracker } from "@andy/contracts";
+import {
+  BaselineConfig,
+  InMemoryBaselineConfigStore,
+  InMemoryCodeHost,
+  InMemoryWorkTracker,
+} from "@andy/contracts";
 import { beforeEach, describe, expect, it } from "vitest";
 import { CONFIG_FILES } from "../../../../platform/baseline/github.mjs";
 import { BASELINE_SOURCE } from "./registration";
@@ -90,6 +95,62 @@ describe("SettingsRollout", () => {
     expect(tickets[0]?.body).toContain("v1.4.0");
     expect(tickets[0]?.needsAttention).toBe(true);
     expect(tickets[0]?.body).toContain(`apply ${WEB}`);
+  });
+
+  it("GivenAProjectWithAnOffWorkflowAndAnOffRule_WhenRolledOut_ThenItsCheckAndRuleAreLeftOut", async () => {
+    // AI-585: the project's baseline config shapes its rulesets.
+    host.repoFiles
+      .get(BASELINE_SOURCE.toLowerCase())!
+      .set(
+        "platform/baseline/manifest.json",
+        readFileSync(new URL("platform/baseline/manifest.json", ROOT), "utf8"),
+      );
+    const configs = new InMemoryBaselineConfigStore();
+    const meta = { updatedAt: "2026-12-06T00:00:00.000Z", updatedBy: "user:andy" };
+    await configs.put(
+      BaselineConfig.parse({
+        projectId: "web",
+        items: {
+          ".github/workflows/e2e.yml": {
+            state: "off",
+            reason: "No UI",
+            keptAtVersion: null,
+            ...meta,
+          },
+        },
+        rules: {
+          "protect-release-tags/update": {
+            state: "off",
+            reason: "Tags move",
+            keptAtVersion: null,
+            ...meta,
+          },
+        },
+        updatedAt: meta.updatedAt,
+      }),
+      null,
+    );
+    await new SettingsRollout(host, tracker, undefined, configs).rollOut(SHA, "v1.4.0");
+    const [main, tags] = host.settingWrites.map(
+      (w) => w.body as { rules: { type: string; parameters?: Record<string, unknown> }[] },
+    );
+    const checks = (
+      main!.rules.find((r) => r.type === "required_status_checks")!.parameters!
+        .required_status_checks as { context: string }[]
+    ).map((c) => c.context);
+    expect(checks).not.toContain("e2e");
+    expect(checks).toContain("check");
+    expect(tags!.rules.map((r) => r.type)).not.toContain("update");
+  });
+
+  it("GivenTheConfigUnreadable_WhenRolledOut_ThenTheRepoFailsAndNothingIsWritten", async () => {
+    const configs = { get: () => Promise.reject(new Error("firestore down")) };
+    const [result] = await new SettingsRollout(host, tracker, undefined, configs).rollOut(
+      SHA,
+      "v1.4.0",
+    );
+    expect(result).toMatchObject({ repo: WEB, result: "failed" });
+    expect(host.settingWrites).toEqual([]);
   });
 
   it("GivenAnOpenNeedsYouTicket_WhenRedeliveredOrReleasedAgain_ThenNoSecondTicket", async () => {

@@ -511,7 +511,12 @@ export const publicRoutes: RouteModule = (app, s) => {
     epicMode: s.epicMode,
     releaseNotes: s.deps.releaseNotes,
     rollOutSettings: (sha, tag) =>
-      new SettingsRollout(new ConnectedCodeHost(connection), s.tracker).rollOut(sha, tag),
+      new SettingsRollout(
+        new ConnectedCodeHost(connection),
+        s.tracker,
+        undefined,
+        s.baselineConfigs,
+      ).rollOut(sha, tag),
     onBaselinePrMerged: (project, repo, headRef) =>
       new NewProjectSetup(new ConnectedCodeHost(connection), s.tracker).baselineMerged(
         project,
