@@ -22,7 +22,7 @@ Step 1 of AI-285: Web UI and MCP parity: every action in both, enforced by a tes
 | Retry the digest summary (AI-323)                        | `POST …/digest/summary/retry`                                                   | `retry_digest_summary`                                                                                                     |
 | Dashboards; DORA metrics                                 | `GET /dashboard`, `…/dashboard`, `…/dora`                                       | `dashboard` (AI-295)                                                                                                       |
 | Releases: deployments, tickets, release notes | `GET …/releases` (Releases page, AI-189: M6.10) | `list_releases` (AI-183: M6.9) |
-| Promote and rollback, and their requests | `ReleaseActions` on the Releases page (AI-199: M6.12) | `promote`, `rollback`, `list_release_requests` |
+| Promote and rollback, and their requests | `ReleaseActions` (promote) and each release's Roll back to this on the Releases page (AI-199: M6.12, AI-550) | `promote`, `rollback`, `list_release_requests` |
 | Project list; settings (except below)                    | `GET /projects`, `GET`/`PATCH /projects/:id`                                    | `list_projects`, `get_project_settings`, the `set_*` tools, `set_spend_caps`                                               |
 | Project setup checklist | `GET …/setup` | `project_setup` (AI-287) |
 | Architecture foundation: read, open the PR | `GET`/`POST …/architecture` (Project settings → Setup) | `architecture_status`, `seed_architecture` (AI-494) |
@@ -45,7 +45,7 @@ Step 1 of AI-285: Web UI and MCP parity: every action in both, enforced by a tes
 | List local runners | `GET /runners` | `list_runners` (AI-294) |
 | Revoke a local runner | `POST /runners/:id/revoke` | `revoke_runner`, owner only (AI-351, ADR-0143) |
 | Settings changes: list, revert                           | `GET …/config-changes`, `POST …/config-changes/:id/revert`                      | `list_settings_changes`, `revert_settings_change`                                                                          |
-| Config proposals: list, accept, reject, sweep            | `GET /config-changes`, `POST …/accept`, `…/reject`, `…/config-proposals/sweep`  | `list_config_changes`, `accept_config_change`, `reject_config_change`, `sweep_config_proposals`                            |
+| Config proposals: list, accept, reject, sweep            | `GET /config-changes`, `POST …/accept`, `…/reject`, `…/decide`, `…/config-proposals/sweep` | `list_config_changes`, `accept_config_change`, `reject_config_change`, `sweep_config_proposals`                            |
 | Pause, runs at once                                      | `PATCH /projects/:id`                                                           | `set_paused`, `set_runs_at_once`                                                                                           |
 | Needs-you email: configured?, test send | `GET /notify/email`, `POST /notify/email/test` | `set_email_notifications` and `test_email` (AI-289) report `emailConfigured`; today's count and cap are web-only |
 | Quota: read, clear idle | `GET /quota`, `POST /quota/clear` | `get_quota` (AI-286), `clear_quota_idle` |

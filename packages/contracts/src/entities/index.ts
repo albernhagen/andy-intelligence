@@ -1000,6 +1000,22 @@ export const ConfigChange = z.object({
 });
 export type ConfigChange = z.infer<typeof ConfigChange>;
 
+/**
+ * What Andy's decision on pending config changes did (AI-540): the decided changes and, for an
+ * accept, the one PR the App opened adding their text to the file (null when every rule was
+ * already there, and for a reject).
+ */
+export const ConfigDecisionResult = z.object({
+  changes: z.array(ConfigChange),
+  pullRequest: ConfigChange.shape.pullRequest,
+  /**
+   * Ids that stayed pending because marking them failed after the PR opened (decided meanwhile,
+   * a store error); they are in the PR, so wait for it before accepting them again.
+   */
+  failed: z.array(z.string()).default([]),
+});
+export type ConfigDecisionResult = z.infer<typeof ConfigDecisionResult>;
+
 export const Release = z.object({
   id: Id,
   projectId: Id,

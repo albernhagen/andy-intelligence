@@ -1,4 +1,5 @@
-import { Project } from "@andy/contracts";
+import { CONFIG_DECISION_MAX_IDS, Project } from "@andy/contracts";
+import { DomainError } from "@andy/domain";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
@@ -20,7 +21,7 @@ const UNTRUSTED =
 
 /**
  * Config proposals from repeated review findings (ADR-0097) and agent tasks (AI-459) over MCP: the same ConfigProposals
- * rules as the REST routes and the UI. Accepting records Andy's agreement; nothing applies a change.
+ * rules as the REST routes and the UI. Accepting opens the App's rules PR (AI-540); Andy merges it.
  */
 export function registerConfigTools(
   server: McpServer,
@@ -59,11 +60,24 @@ export function registerConfigTools(
     server.registerTool(
       tool,
       {
-        description: `${what} a pending config change as Andy (owner only). ${decision === "accepted" ? "Records agreement only: nothing is applied; the text goes into the file by a PR. The kind is proposed again only if it recurs on 3 PRs or agent tasks after this." : "The kind is proposed again only if it recurs on 3 PRs or agent tasks after this."} Refused when the change isn't pending.`,
-        inputSchema: { id: ChangeId },
-        annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: false },
+        description: `${what} pending config changes as Andy (owner only): one \`id\`, or \`ids\` (up to ${CONFIG_DECISION_MAX_IDS}, one project and file: the inbox's ${decision === "accepted" ? "Accept all" : "Reject all"}). ${decision === "accepted" ? "The App opens one PR adding each change's rule to its file (AGENTS.md; reviewer examples are left out) and returns its link as `pullRequest`; AGENTS.md is a kept path, so Andy merges it and nothing merges it on its own. No PR when every rule is already in the file. Refused (all stay pending) when the PR can't open." : "Opens no PR."} The kind is proposed again only if it recurs on 3 PRs or agent tasks after this. Refused when one isn't pending.`,
+        inputSchema: {
+          id: ChangeId.optional(),
+          ids: z
+            .array(ChangeId)
+            .min(1)
+            .max(CONFIG_DECISION_MAX_IDS)
+            .optional()
+            .describe("Several changes of one project and file, decided together."),
+        },
+        annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: true },
       },
-      ({ id }) => run(() => proposals.decide(id, decision, deps.actor)),
+      ({ id, ids }) =>
+        run(async () => {
+          const all = [...(id ? [id] : []), ...(ids ?? [])];
+          if (all.length === 0) throw new DomainError("invalid_field", "give id or ids");
+          return proposals.decideMany(all, decision, deps.actor);
+        }),
     );
   }
 }
