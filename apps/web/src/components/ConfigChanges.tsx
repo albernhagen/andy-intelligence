@@ -245,6 +245,8 @@ function OpenedPullRequest({ result }: { result: ConfigDecisionResult }) {
           </span>
         ))}
         . Nothing changed in the project.
+        {result.failed.length > 0 &&
+          ` ${result.failed.length} couldn't be filed and stay${result.failed.length === 1 ? "s" : ""} pending; accept again to retry.`}
       </p>
     );
   }

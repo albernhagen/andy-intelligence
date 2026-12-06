@@ -269,27 +269,38 @@ export class FirestoreConfigChangeStore implements ConfigChangeStore {
     return this.transition(id, "pending", (c) => ({ ...c, scope, scopeReason: reason }));
   }
 
-  async route(
-    id: string,
-    by: string,
-    at: string,
-    ticket: NonNullable<ConfigChange["platformTicket"]>,
-  ): Promise<ConfigChange> {
+  async route(id: string, by: string, at: string): Promise<ConfigChange> {
     return this.transition(id, "pending", (c) => ({
       ...c,
       status: "routed",
       scope: "platform",
       decidedBy: by,
       decidedAt: at,
-      platformTicket: ticket,
+      platformTicket: null,
     }));
   }
 
-  async unroute(id: string, reason: string): Promise<ConfigChange> {
+  async attachTicket(
+    id: string,
+    ticket: NonNullable<ConfigChange["platformTicket"]>,
+  ): Promise<ConfigChange> {
+    return this.transition(
+      id,
+      "routed",
+      (c) => ({ ...c, platformTicket: ticket }),
+      (c) => c.platformTicket === null,
+    );
+  }
+
+  async unroute(
+    id: string,
+    reason: string,
+    scope: ConfigChangeScope = "project",
+  ): Promise<ConfigChange> {
     return this.transition(id, "routed", (c) => ({
       ...c,
       status: "pending",
-      scope: "project",
+      scope,
       scopeReason: reason,
       decidedBy: null,
       decidedAt: null,
@@ -339,13 +350,14 @@ export class FirestoreConfigChangeStore implements ConfigChangeStore {
     id: string,
     from: ConfigChange["status"],
     next: (c: ConfigChange) => ConfigChange,
+    allowed: (c: ConfigChange) => boolean = () => true,
   ): Promise<ConfigChange> {
     const ref = this.changes().doc(id);
     return this.db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
       const current = snap.exists ? snap.data() : undefined;
       if (!current) throw new WorkTrackerError("not_found", `config change ${id} not found`);
-      if (current.status !== from) {
+      if (current.status !== from || !allowed(current)) {
         throw new WorkTrackerError("conflict", `config change ${id} is ${current.status}`);
       }
       const changed = ConfigChange.parse(next(current));

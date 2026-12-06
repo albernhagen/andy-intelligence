@@ -253,19 +253,24 @@ export function configChangeStoreContract(
       await store.createPending(change, 10);
       const ticket = { id: "t-1", key: "AI-9" };
 
-      const routed = await store.route(change.id, "system", at, ticket);
+      const claimed = await store.route(change.id, "system", at);
 
-      expect(routed).toMatchObject({
+      expect(claimed).toMatchObject({
         status: "routed",
         scope: "platform",
         decidedBy: "system",
         decidedAt: at,
-        platformTicket: ticket,
+        platformTicket: null,
+      });
+      const routed = await store.attachTicket(change.id, ticket);
+      expect(routed.platformTicket).toEqual(ticket);
+      await expect(store.attachTicket(change.id, ticket)).rejects.toMatchObject({
+        code: "conflict",
       });
       expect((await store.listRouted("medi", 10)).map((c) => c.id)).toEqual([change.id]);
       expect(await store.listRouted("ai", 10)).toEqual([]);
       expect(await store.listPending("medi")).toEqual([]);
-      await expect(store.route(change.id, "system", at, ticket)).rejects.toMatchObject({
+      await expect(store.route(change.id, "system", at)).rejects.toMatchObject({
         code: "conflict",
       });
 
@@ -280,6 +285,11 @@ export function configChangeStoreContract(
       });
       expect(await store.listRouted(undefined, 10)).toEqual([]);
       await expect(store.unroute(change.id, "kept")).rejects.toMatchObject({ code: "conflict" });
+      await store.route(change.id, "system", at);
+      expect(await store.unroute(change.id, "failed", "platform")).toMatchObject({
+        status: "pending",
+        scope: "platform",
+      });
     });
 
     it("GivenADailyCap_WhenSlotsAreTaken_ThenRefusedAtTheCapAndResetNextDay", async () => {

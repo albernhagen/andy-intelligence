@@ -28,6 +28,7 @@ export interface PlatformFeedbackOptions {
   /** The platform project (andy-intelligence's own, `ai`): its proposals are never rerouted. */
   projectId: string;
   tickets: Pick<TicketService, "create">;
+  /** Comments on a reopened change's ticket. */
   comments: Pick<WorkTracker, "addComment">;
   /** The web UI's origin, for links in the ticket. */
   appUrl: string;
@@ -112,8 +113,22 @@ export class PlatformFeedback {
     actor: EventActor,
   ): Promise<ConfigDecisionResult> {
     const routed: ConfigChange[] = [];
-    for (const change of changes) routed.push(await this.fileAndRoute(change, actor));
-    return { changes: routed, pullRequest: null, failed: [] };
+    const failed: string[] = [];
+    // Each on its own, as the PR path does: a failure stays pending and is reported in `failed`,
+    // so a retry covers only those. All failing is an error.
+    for (const change of changes) {
+      try {
+        routed.push(await this.fileAndRoute(change, actor));
+      } catch (err) {
+        if (changes.length === 1) throw err;
+        failed.push(change.id);
+        log("platform feedback not filed", { id: change.id, error: String(err) });
+      }
+    }
+    if (routed.length === 0) {
+      throw new DomainError("not_acceptable", `no platform feedback filed: ${failed.join(", ")}`);
+    }
+    return { changes: routed, pullRequest: null, failed };
   }
 
   /**
@@ -148,15 +163,25 @@ export class PlatformFeedback {
     }
     const project = change.projectId ? await this.tracker.getProject(change.projectId) : null;
     if (!project) throw new DomainError("invalid_reference", "the change's project is gone");
-    const ticket = await platform.tickets.create(
-      platform.projectId,
-      platformFeedbackTicket(project, change, diff.data, platform.appUrl),
-      actor,
-    );
-    const routed = await this.changes.route(change.id, actor, this.now().toISOString(), {
-      id: ticket.id,
-      key: ticket.key,
-    });
+    // Claim first (pending → routed, atomic): a second caller gets `conflict` and files nothing.
+    await this.changes.route(change.id, actor, this.now().toISOString());
+    let ticket;
+    try {
+      ticket = await platform.tickets.create(
+        platform.projectId,
+        platformFeedbackTicket(project, change, diff.data, platform.appUrl),
+        actor,
+      );
+    } catch (err) {
+      // No ticket: back to pending as platform, so Accept can retry.
+      await this.changes
+        .unroute(change.id, change.scopeReason ?? "Filing failed; accept to retry.", "platform")
+        .catch((e: unknown) =>
+          log("platform feedback claim not released", { id: change.id, error: String(e) }),
+        );
+      throw err;
+    }
+    const routed = await this.changes.attachTicket(change.id, { id: ticket.id, key: ticket.key });
     log("platform feedback filed", {
       id: change.id,
       projectId: project.id,

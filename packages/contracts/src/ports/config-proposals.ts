@@ -95,20 +95,25 @@ export interface ConfigChangeStore extends ConfigChangeLog {
    */
   setScope(id: string, scope: ConfigChangeScope, reason: string | null): Promise<ConfigChange>;
   /**
-   * Pending → routed (AI-567): filed as the platform-feedback `ticket`, recording who and when,
-   * scope `platform`. Atomic. `conflict` when the change isn't pending, `not_found` when unknown.
+   * Pending → routed (AI-567), recording who and when, scope `platform`: the claim, taken before
+   * its ticket is filed so two callers can't both file one (`platformTicket` null until
+   * `attachTicket`). Atomic. `conflict` when the change isn't pending, `not_found` when unknown.
    */
-  route(
+  route(id: string, by: string, at: string): Promise<ConfigChange>;
+  /**
+   * Sets a routed change's platform-feedback `ticket`. Atomic. `conflict` unless routed with no
+   * ticket yet, `not_found` when unknown.
+   */
+  attachTicket(
     id: string,
-    by: string,
-    at: string,
     ticket: NonNullable<ConfigChange["platformTicket"]>,
   ): Promise<ConfigChange>;
   /**
-   * Routed → pending, scope `project` with `reason` (Andy kept it in its project, AI-567): the
-   * decision is cleared, `platformTicket` kept for reference. Atomic. `conflict` unless routed.
+   * Routed → pending with `scope` and `reason` (default `project`: Andy kept it in its project;
+   * `platform`: its filing failed, AI-567). The decision is cleared, `platformTicket` kept for
+   * reference. Atomic. `conflict` unless routed.
    */
-  unroute(id: string, reason: string): Promise<ConfigChange>;
+  unroute(id: string, reason: string, scope?: ConfigChangeScope): Promise<ConfigChange>;
   /**
    * Routed changes (of one project when given), newest decided first, at most `limit` (capped
    * at PLATFORM_FEEDBACK_LIMITS.listRouted).

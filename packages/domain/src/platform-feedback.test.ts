@@ -126,7 +126,7 @@ async function setup(dailyCap = 3) {
   const aiTickets = async () =>
     (await tracker.listTickets(ai.id)).filter((t) => t.title.startsWith("Platform feedback"));
   const advance = (ms: number) => (now = new Date(now.getTime() + ms));
-  return { service, tracker, findings, changes, ai, medi, repeated, aiTickets, advance };
+  return { service, tracker, findings, changes, tickets, ai, medi, repeated, aiTickets, advance };
 }
 
 describe("ConfigProposals platform feedback", () => {
@@ -260,5 +260,50 @@ describe("ConfigProposals platform feedback", () => {
     await expect(service.decideMany(ids, "accepted", "user:uid-1")).rejects.toMatchObject({
       code: "invalid_field",
     });
+  });
+
+  it("GivenTicketFilingFails_WhenSent_ThenTheChangeIsPendingAsPlatformAndNoTicketExists", async () => {
+    const { service, findings, changes, medi, repeated, aiTickets, tickets } = await setup();
+    findings.add(...repeated(medi.id));
+    await service.sweep(medi.id);
+    vi.spyOn(tickets, "create").mockRejectedValueOnce(new Error("store down"));
+
+    await expect(service.setScope("cc-1", "platform", "user:uid-1")).rejects.toThrow("store down");
+
+    expect(await aiTickets()).toEqual([]);
+    expect(await changes.get("cc-1")).toMatchObject({ status: "pending", scope: "platform" });
+  });
+
+  it("GivenTwoConcurrentSends_WhenBothRun_ThenOneTicketAndTheOtherConflicts", async () => {
+    const { service, findings, medi, repeated, aiTickets } = await setup();
+    findings.add(...repeated(medi.id));
+    await service.sweep(medi.id);
+
+    const results = await Promise.allSettled([
+      service.decide("cc-1", "accepted", "user:uid-1"),
+      service.setScope("cc-1", "platform", "user:uid-1"),
+    ]);
+
+    expect(results.filter((r) => r.status === "fulfilled").length).toBeGreaterThanOrEqual(1);
+    expect(await aiTickets()).toHaveLength(1);
+  });
+
+  it("GivenOneOfTwoFails_WhenAcceptedTogether_ThenTheOtherIsFiledAndTheFailureReported", async () => {
+    const { service, findings, changes, ai, medi, repeated, tickets } = await setup(0);
+    findings.add(
+      ...repeated(ai.id, "missing-test"),
+      ...repeated(ai.id, "unbounded-query"),
+      ...repeated(medi.id, "missing-test"),
+      ...repeated(medi.id, "unbounded-query"),
+    );
+    await service.sweep(ai.id);
+    await service.sweep(medi.id);
+    const ids = (await changes.listPending(medi.id)).map((c) => c.id);
+    vi.spyOn(tickets, "create").mockRejectedValueOnce(new Error("store down"));
+
+    const result = await service.decideMany(ids, "accepted", "user:uid-1");
+
+    expect(result.changes).toHaveLength(1);
+    expect(result.failed).toEqual([ids[0]]);
   });
 });
