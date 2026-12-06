@@ -201,9 +201,10 @@ describe("assertSettingWrite agent environment (AI-564)", () => {
     { name: "main", type: "tag" },
     { name: "main", type: "branch", extra: 1 },
     { name: "feat/*", type: "branch" },
+    { name: "dev", type: "branch" },
   ])("GivenTheBranchRule%o_WhenChecked_ThenRefused", (body) => {
     expect(() =>
       assertSettingWrite("POST", "environments/agent/deployment-branch-policies", body),
-    ).toThrow(/plain branch name/);
+    ).toThrow(/branch rule is main/);
   });
 });

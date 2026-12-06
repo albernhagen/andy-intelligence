@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { InMemoryCodeHost, InMemoryWorkTracker, type Project } from "@andy/contracts";
 import { beforeEach, describe, expect, it } from "vitest";
 import { CONFIG_FILES } from "../../../../platform/baseline/github.mjs";
-import { ADMIN_GRANT_URL, NewProjectSetup, SETUP_NEEDS_YOU_TITLE } from "./new-project-setup";
+import { ADMIN_GRANT_URL, NewProjectSetup, setupNeedsYouTitle } from "./new-project-setup";
 import { BASELINE_SOURCE } from "./registration";
 
 const ROOT = new URL("../../../../", import.meta.url);
@@ -55,8 +55,8 @@ describe("NewProjectSetup (AI-564)", () => {
 
   const setup = () => new NewProjectSetup(host, tracker, { settings: settingsOk });
   const flagged = async () =>
-    (await tracker.listTickets(project.id, { needsAttention: true })).filter(
-      (t) => t.title === SETUP_NEEDS_YOU_TITLE,
+    (await tracker.listTickets(project.id, { needsAttention: true })).filter((t) =>
+      t.title.startsWith("New repo setup not finished"),
     );
 
   it("GivenTheRegistrationPrMerged_WhenSetUp_ThenTheAgentEnvironmentIsCreatedMainOnly", async () => {
@@ -211,7 +211,47 @@ describe("NewProjectSetup (AI-564)", () => {
     expect(out).toMatchObject({ result: "applied" });
     expect(await flagged()).toEqual([]);
     const all = await tracker.listTickets(project.id);
-    expect(all.find((t) => t.title === SETUP_NEEDS_YOU_TITLE)?.stage).toBe("done");
+    expect(all.find((t) => t.title === setupNeedsYouTitle(WEB))?.stage).toBe("done");
+  });
+
+  it("GivenTwoReposOneRefused_WhenTheOtherIsSetUp_ThenTheRefusedOnesTicketStaysOpen", async () => {
+    const API = "albernhagen/api";
+    host = new InMemoryCodeHost([repo(BASELINE_SOURCE), repo(WEB), repo(API)]);
+    host.settings.set(`${API.toLowerCase()}#${POLICIES}`, {
+      status: 200,
+      data: { branch_policies: [] },
+    });
+    host.writeAnswers.set(`${KEY}#${ENV}`, { status: 403, data: null });
+
+    await setup().baselineMerged(project, WEB, "baseline/abc1234");
+    const other = await setup().baselineMerged(project, API, "baseline/abc1234");
+
+    expect(other).toMatchObject({ result: "applied" });
+    expect((await flagged()).map((t) => t.title)).toEqual([setupNeedsYouTitle(WEB)]);
+  });
+
+  it("GivenASectionUnreadableForAnotherReason_WhenSetUp_ThenFailedNotAPermission", async () => {
+    host.settings.set(`${KEY}#${POLICIES}`, { status: 200, data: { branch_policies: [] } });
+    const settings = {
+      configAt: async () => ({}) as never,
+      applyTo: async () => [
+        {
+          section: "actions",
+          status: "unreadable" as const,
+          diffs: [],
+          error: "actions: HTTP 502",
+        },
+      ],
+    };
+
+    const out = await new NewProjectSetup(host, tracker, { settings }).baselineMerged(
+      project,
+      WEB,
+      "baseline/abc1234",
+    );
+
+    expect(out).toMatchObject({ result: "failed" });
+    expect((await flagged())[0]?.body).not.toContain("Administration");
   });
 
   it("GivenASetUpRepo_WhenAnUpdatePrMerges_ThenSkipped", async () => {

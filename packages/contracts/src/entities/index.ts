@@ -1280,7 +1280,7 @@ const ENVIRONMENT_FIELDS = new Set([
 
 /**
  * The `agent` environment's writes (AI-564): the PUT must restrict deployment branches to custom
- * rules (never every branch, never no rule); a branch rule is one plain branch name, no pattern.
+ * rules (never every branch, never no rule); its one branch rule is `main`, no pattern.
  */
 function assertEnvironmentWrite(subpath: string, body: unknown): void {
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
@@ -1290,13 +1290,8 @@ function assertEnvironmentWrite(subpath: string, body: unknown): void {
   if (subpath.endsWith("/deployment-branch-policies")) {
     const keys = Object.keys(b).sort().join(",");
     const name = b.name;
-    if (
-      keys !== "name,type" ||
-      b.type !== "branch" ||
-      typeof name !== "string" ||
-      !/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/.test(name)
-    ) {
-      throw new Error("an environment branch rule is one plain branch name");
+    if (keys !== "name,type" || b.type !== "branch" || name !== "main") {
+      throw new Error("the agent environment's branch rule is main, a plain branch");
     }
     return;
   }

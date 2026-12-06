@@ -22,7 +22,8 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
   console.log(JSON.stringify({ severity, message, component: "new-project-setup", ...fields }));
 }
 
-export const SETUP_NEEDS_YOU_TITLE = "New repo setup not finished";
+/** One open ticket per repo (a project can hold several), so one repo's result never settles another's. */
+export const setupNeedsYouTitle = (repo: string) => `New repo setup not finished: ${repo}`;
 const CLOSED = new Set(["done", "cancelled"]);
 const ENV = `environments/${AGENT_TOKEN_ENVIRONMENT}`;
 const POLICIES = `${ENV}/deployment-branch-policies`;
@@ -94,7 +95,7 @@ export class NewProjectSetup {
       return { repo, result: "skipped", reason: "the baseline source keeps its own settings" };
     }
     try {
-      const open = await this.openTicket(project);
+      const open = await this.openTicket(project, repo);
       const env = await this.read(repo, ENV);
       if (branch.kind === "update" && env.status === 200 && !open) {
         return { repo, result: "skipped", reason: "the repo is set up already" };
@@ -152,7 +153,8 @@ export class NewProjectSetup {
         const sections = await this.rollout.applyTo(repo, config, stop);
         for (const s of sections.filter((x) => x.status !== "ok")) {
           problems.push(`${s.section}: ${s.status}${s.error ? ` (${s.error})` : ""}`);
-          refused ||= s.status === "unreadable";
+          // Only a 401/403 is a missing permission; another unreadable answer is a plain failure.
+          refused ||= /HTTP 40[13]/.test(s.error ?? "");
         }
       } catch (err) {
         const error = errorText(err);
@@ -266,11 +268,14 @@ export class NewProjectSetup {
     }
   }
 
-  private async openTicket(project: Project) {
+  private async openTicket(project: Project, repo: string) {
     const flagged = await this.tracker.listTickets(project.id, { needsAttention: true });
     return (
       flagged.find(
-        (t) => t.title === SETUP_NEEDS_YOU_TITLE && !t.archived && !CLOSED.has(t.stage),
+        (t) =>
+          t.title.toLowerCase() === setupNeedsYouTitle(repo).toLowerCase() &&
+          !t.archived &&
+          !CLOSED.has(t.stage),
       ) ?? null
     );
   }
@@ -337,7 +342,7 @@ export class NewProjectSetup {
       const created = await this.tracker.createTicket(
         project.id,
         {
-          title: SETUP_NEEDS_YOU_TITLE,
+          title: setupNeedsYouTitle(repo),
           type: "chore",
           body,
           needsAttention: true,
