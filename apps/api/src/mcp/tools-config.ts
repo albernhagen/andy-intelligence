@@ -1,4 +1,4 @@
-import { CONFIG_DECISION_MAX_IDS, Project } from "@andy/contracts";
+import { CONFIG_DECISION_MAX_IDS, ConfigChangeScope, Project } from "@andy/contracts";
 import { DomainError } from "@andy/domain";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -34,12 +34,34 @@ export function registerConfigTools(
   server.registerTool(
     "list_config_changes",
     {
-      description: `Every pending config change (of one project when given), newest first: each proposes text for a file such as AGENTS.md, with the reason and the PRs or agent tasks behind it. ${UNTRUSTED}`,
-      inputSchema: { project: ProjectKey.optional() },
+      description: `Every pending config change (of one project when given), newest first: each proposes text for a file such as AGENTS.md, with the reason and the PRs or agent tasks behind it, and its \`scope\` (AI-567): \`project\` (Accept opens a PR in its repo) or \`platform\` (Accept files a "Platform feedback from <KEY>" ticket in project AI), with \`scopeReason\`. \`status: "routed"\` lists the latest 50 already filed as platform feedback instead (\`platformTicket\`). ${UNTRUSTED}`,
+      inputSchema: {
+        project: ProjectKey.optional(),
+        status: z
+          .enum(["pending", "routed"])
+          .optional()
+          .describe("pending (default) or routed: those filed as platform-feedback tickets."),
+      },
       annotations: { readOnlyHint: true },
     },
-    ({ project }) =>
-      run(async () => ({ changes: await proposals.listPending(project?.toLowerCase()) })),
+    ({ project, status }) =>
+      run(async () => ({
+        changes:
+          status === "routed"
+            ? await proposals.listRouted(project?.toLowerCase())
+            : await proposals.listPending(project?.toLowerCase()),
+      })),
+  );
+
+  server.registerTool(
+    "set_config_change_scope",
+    {
+      description:
+        "Switches a config change's scope as Andy (owner only), as its Inbox card does (AI-567, ADR-0214). `platform` on a pending change files its \"Platform feedback from <KEY>\" ticket in project AI now (not capped) and changes nothing in the managed repo; `project` keeps a pending one for Accept (an AGENTS.md PR in its repo), or reopens a routed one as pending and comments on its ticket. Refused when `scopeLocked` (the platform project's own rules; baseline-managed files) or the change is decided.",
+      inputSchema: { id: ChangeId, scope: ConfigChangeScope },
+      annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    ({ id, scope }) => run(() => proposals.setScope(id, scope, deps.actor)),
   );
 
   server.registerTool(
@@ -60,7 +82,7 @@ export function registerConfigTools(
     server.registerTool(
       tool,
       {
-        description: `${what} pending config changes as Andy (owner only): one \`id\`, or \`ids\` (up to ${CONFIG_DECISION_MAX_IDS}, one project and file: the inbox's ${decision === "accepted" ? "Accept all" : "Reject all"}). ${decision === "accepted" ? "The App opens one PR adding each change's rule to its file (AGENTS.md; reviewer examples are left out) and returns its link as `pullRequest`; AGENTS.md is a kept path, so Andy merges it and nothing merges it on its own. No PR when every rule is already in the file. Refused (all stay pending) when the PR can't open." : "Opens no PR."} The kind is proposed again only if it recurs on 3 PRs or agent tasks after this. Refused when one isn't pending.`,
+        description: `${what} pending config changes as Andy (owner only): one \`id\`, or \`ids\` (up to ${CONFIG_DECISION_MAX_IDS}, one project and file: the inbox's ${decision === "accepted" ? "Accept all" : "Reject all"}). ${decision === "accepted" ? "Platform-scoped changes (`scope: platform`, AI-567) are each filed as a platform-feedback ticket in project AI instead, with no PR; one accept covers one scope. Otherwise the App opens one PR adding each change's rule to its file (AGENTS.md; reviewer examples are left out) and returns its link as `pullRequest`; AGENTS.md is a kept path, so Andy merges it and nothing merges it on its own. No PR when every rule is already in the file. Refused (all stay pending) when the PR can't open." : "Opens no PR."} The kind is proposed again only if it recurs on 3 PRs or agent tasks after this. Refused when one isn't pending.`,
         inputSchema: {
           id: ChangeId.optional(),
           ids: z

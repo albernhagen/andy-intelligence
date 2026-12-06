@@ -2,11 +2,14 @@ import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ConfigProposalDiff, type ConfigChange, type ConfigDecisionResult } from "@andy/contracts";
 import { QueryError } from "@/components/Status";
+import { TicketKey } from "@/components/TicketKey";
 import { errorText } from "@/lib/api";
 import {
   useConfigChanges,
   useDecideConfigChange,
   useProjects,
+  useRoutedConfigChanges,
+  useSetConfigChangeScope,
   useSweepConfigProposals,
 } from "@/lib/queries";
 
@@ -23,6 +26,10 @@ const button =
  * Accept all (one PR) and Reject all.
  * In the all-projects inbox each card or group names its project (AI-561), so one project's
  * proposal never reads as another's.
+ * Each card shows its scope (AI-567, ADR-0214): a project rule (Accept opens a PR in its repo)
+ * or platform feedback (Accept files a ticket in project AI), why, and a switch unless locked.
+ * Proposals already filed as platform feedback list under "Sent to the platform" for 7 days,
+ * with their ticket and "Keep in <KEY>"; they are not counted in Needs-you.
  */
 /** The sweep button (AI-515: was "Check for lessons") and its visible one-line explanation. */
 export const FIND_REPEATED = "Find repeated problems";
@@ -31,10 +38,12 @@ export const FIND_REPEATED_EXPLAINED =
 
 export function ConfigChanges({ projectId }: { projectId?: string }) {
   const changes = useConfigChanges(projectId);
+  const routed = useRoutedConfigChanges(projectId);
   const sweep = useSweepConfigProposals();
   const [opened, setOpened] = useState<ConfigDecisionResult | null>(null);
   const pending = changes.data ?? [];
-  if (!projectId && pending.length === 0 && !opened) return null;
+  const sent = recentlyRouted(routed.data ?? []);
+  if (!projectId && pending.length === 0 && sent.length === 0 && !opened) return null;
   const check = projectId ? () => sweep.mutate(projectId) : null;
   const title =
     "Look for finding kinds the PR reviews flagged on 3 or more recent PRs, and causes (timed out, reworked, costly) repeated on 3 or more recent agent tasks, and propose a rule for each. Applies nothing.";
@@ -103,7 +112,79 @@ export function ConfigChanges({ projectId }: { projectId?: string }) {
           />
         ),
       )}
+      {sent.length > 0 && <SentToPlatform changes={sent} showProject={!projectId} />}
     </section>
+  );
+}
+
+/** The platform's own project, where platform feedback is filed (AI-567). */
+const PLATFORM_PROJECT_ID = "ai";
+
+/** Routed changes decided in the last 7 days (AI-567). */
+export const SENT_DAYS = 7;
+function recentlyRouted(changes: readonly ConfigChange[]): ConfigChange[] {
+  const since = Date.now() - SENT_DAYS * 86_400_000;
+  return changes.filter((c) => c.decidedAt !== null && Date.parse(c.decidedAt) >= since);
+}
+
+/** The proposal's heading without `## `: "Review lesson: missing-test". */
+function lessonTitle(change: ConfigChange): string {
+  const diff = ConfigProposalDiff.safeParse(change.diff);
+  if (!diff.success) return change.entityId;
+  const first = diff.data.proposedText.split("\n", 1)[0] ?? "";
+  return first.replace(/^#+\s*/, "").trim() || diff.data.kind;
+}
+
+/** AI-567: proposals filed as platform-feedback tickets, each with Keep in its project. */
+function SentToPlatform({
+  changes,
+  showProject,
+}: {
+  changes: ConfigChange[];
+  showProject: boolean;
+}) {
+  return (
+    <section aria-label="Sent to the platform" className="space-y-1 pt-2">
+      <h4 className="text-xs font-medium text-muted-foreground">
+        Sent to the platform{" "}
+        <span className="font-normal">
+          (last {SENT_DAYS} days; filed as tickets in project AI, nothing changed in the project)
+        </span>
+      </h4>
+      <ul className="space-y-1">
+        {changes.map((c) => (
+          <SentRow key={c.id} change={c} showProject={showProject} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function SentRow({ change, showProject }: { change: ConfigChange; showProject: boolean }) {
+  const setScope = useSetConfigChangeScope();
+  const key = useProjects().data?.find((p) => p.id === change.projectId)?.key;
+  return (
+    <li className="flex flex-wrap items-center gap-2 text-sm">
+      {showProject && <ProjectBadge projectId={change.projectId} />}
+      <span>{lessonTitle(change)}</span>
+      {change.platformTicket ? (
+        <TicketKey ticketKey={change.platformTicket.key} projectId={PLATFORM_PROJECT_ID} />
+      ) : (
+        <span className="text-xs text-muted-foreground">ticket not linked</span>
+      )}
+      {!change.scopeLocked && (
+        <button
+          type="button"
+          className={button}
+          disabled={setScope.isPending}
+          title="Reopen it as this project's own rule; the platform ticket gets a comment"
+          onClick={() => setScope.mutate({ id: change.id, scope: "project" })}
+        >
+          Keep in {key ?? "project"}
+        </button>
+      )}
+      {setScope.error && <span className="text-destructive">{errorText(setScope.error)}</span>}
+    </li>
   );
 }
 
@@ -114,20 +195,33 @@ function sweepText(s: {
   created: string[];
   alreadyPending: string[];
   heldByCap: number;
+  routed: string[];
 }): string {
   if (s.throttled) return "Checked under a minute ago; try again shortly.";
   const held = s.heldByCap > 0 ? `, ${s.heldByCap} held (10 pending at most)` : "";
-  return `${s.findingsRead} findings and ${s.tasksRead} agent tasks read: ${s.created.length} new, ${s.alreadyPending.length} already pending${held}.`;
+  const sent = s.routed.length > 0 ? `, ${s.routed.length} sent to the platform` : "";
+  return `${s.findingsRead} findings and ${s.tasksRead} agent tasks read: ${s.created.length} new${sent}, ${s.alreadyPending.length} already pending${held}.`;
 }
 
-/** Pending changes by project and target file, in first-seen (newest) order (AI-540). */
+/**
+ * Pending changes by project, target file and scope (AI-567: one accept covers one scope), in
+ * first-seen (newest) order (AI-540).
+ */
 export function groupByFile(
   changes: readonly ConfigChange[],
-): { key: string; file: string; changes: ConfigChange[] }[] {
-  const groups = new Map<string, { key: string; file: string; changes: ConfigChange[] }>();
+): { key: string; file: string; scope: ConfigChange["scope"]; changes: ConfigChange[] }[] {
+  const groups = new Map<
+    string,
+    { key: string; file: string; scope: ConfigChange["scope"]; changes: ConfigChange[] }
+  >();
   for (const change of changes) {
-    const key = `${change.projectId ?? ""}:${change.entityId}`;
-    const group = groups.get(key) ?? { key, file: change.entityId, changes: [] };
+    const key = `${change.projectId ?? ""}:${change.entityId}:${change.scope}`;
+    const group = groups.get(key) ?? {
+      key,
+      file: change.entityId,
+      scope: change.scope,
+      changes: [],
+    };
     group.changes.push(change);
     groups.set(key, group);
   }
@@ -140,6 +234,24 @@ type OnDecided = (result: ConfigDecisionResult | null) => void;
 function OpenedPullRequest({ result }: { result: ConfigDecisionResult }) {
   const pr = result.pullRequest;
   const file = result.changes[0]?.entityId ?? "the file";
+  const filed = result.changes.flatMap((c) => (c.platformTicket ? [c.platformTicket.key] : []));
+  if (!pr && filed.length > 0) {
+    // AI-567: platform feedback is filed as tickets in project AI, not a PR.
+    return (
+      <p role="status" className="rounded-md border border-border bg-muted p-2 text-sm">
+        Filed as platform feedback:{" "}
+        {filed.map((k, i) => (
+          <span key={k}>
+            {i > 0 && ", "}
+            <TicketKey ticketKey={k} projectId={PLATFORM_PROJECT_ID} />
+          </span>
+        ))}
+        . Nothing changed in the project.
+        {result.failed.length > 0 &&
+          ` ${result.failed.length} couldn't be filed and stay${result.failed.length === 1 ? "s" : ""} pending; accept again to retry.`}
+      </p>
+    );
+  }
   if (!pr) {
     return (
       <p role="status" className="text-xs text-muted-foreground">
@@ -230,20 +342,23 @@ function ConfigChangeGroup({
   onDecided,
   showProject,
 }: {
-  group: { file: string; changes: ConfigChange[] };
+  group: { file: string; scope: ConfigChange["scope"]; changes: ConfigChange[] };
   onDecided: OnDecided;
   showProject: boolean;
 }) {
+  const platform = group.scope === "platform";
   return (
     <section
-      aria-label={`Config changes for ${group.file}`}
+      aria-label={`Config changes for ${group.file}${platform ? " (platform feedback)" : ""}`}
       className="space-y-2 rounded-md border border-border p-3 text-sm"
     >
       <p className="font-medium">
         {showProject && <ProjectBadge projectId={group.changes[0]?.projectId ?? null} />}
         {group.file}{" "}
         <span className="font-normal text-muted-foreground">
-          {group.changes.length} proposed rules. Accept all opens one PR adding every rule.
+          {platform
+            ? `${group.changes.length} platform feedback proposals. Accept all files a ticket in project AI for each.`
+            : `${group.changes.length} proposed rules. Accept all opens one PR adding every rule.`}
         </span>
       </p>
       <DecideButtons ids={group.changes.map((c) => c.id)} all onDecided={onDecided} />
@@ -277,6 +392,7 @@ function ConfigChangeCard({
         )}
         <span className="ml-2 font-normal text-muted-foreground">{change.reason}</span>
       </p>
+      <ScopeLine change={change} />
       {diff.success && (
         <>
           {/* Plain text, never Markdown: finding examples quote agent-written text. */}
@@ -284,12 +400,53 @@ function ConfigChangeCard({
             {diff.data.proposedText}
           </pre>
           <p className="text-xs text-muted-foreground">
-            Accept opens a PR adding this rule to {diff.data.file} (reviewer examples stay out); you
-            merge it.
+            {change.scope === "platform"
+              ? `Accept files a "Platform feedback" ticket in project AI with this rule and its evidence; nothing changes in the project.`
+              : `Accept opens a PR adding this rule to ${diff.data.file} (reviewer examples stay out); you merge it.`}
           </p>
         </>
       )}
       <DecideButtons ids={[change.id]} all={false} onDecided={onDecided} />
     </article>
+  );
+}
+
+/**
+ * AI-567: the card's scope, why, and the switch. "Send to platform" files the ticket now;
+ * "Keep in <KEY>" makes it a project rule again. Locked scopes show no switch.
+ */
+function ScopeLine({ change }: { change: ConfigChange }) {
+  const setScope = useSetConfigChangeScope();
+  const key = useProjects().data?.find((p) => p.id === change.projectId)?.key ?? "project";
+  const platform = change.scope === "platform";
+  // The platform project's own rules have no other scope: no line.
+  if (change.projectId === PLATFORM_PROJECT_ID || (change.scopeLocked && !platform)) return null;
+  return (
+    <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+      <span
+        className={`rounded px-1.5 py-0.5 font-medium ${platform ? "bg-primary/10 text-foreground" : "bg-muted text-foreground"}`}
+      >
+        {platform ? "Platform feedback" : "Project rule"}
+      </span>
+      {change.scopeReason && <span>{change.scopeReason}</span>}
+      {!change.scopeLocked && (
+        <button
+          type="button"
+          className={button}
+          disabled={setScope.isPending}
+          title={
+            platform
+              ? `Make it ${key}'s own rule: Accept then opens a PR in its repo`
+              : "File it now as a ticket in project AI instead; nothing changes in the project"
+          }
+          onClick={() =>
+            setScope.mutate({ id: change.id, scope: platform ? "project" : "platform" })
+          }
+        >
+          {platform ? `Keep in ${key}` : "Send to platform"}
+        </button>
+      )}
+      {setScope.error && <span className="text-destructive">{errorText(setScope.error)}</span>}
+    </p>
   );
 }
