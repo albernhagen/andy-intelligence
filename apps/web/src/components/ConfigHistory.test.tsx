@@ -84,6 +84,7 @@ describe("settings Changes list", () => {
       dedupeKey: null,
       decidedBy: null,
       decidedAt: null,
+      pullRequest: null,
     });
     await h.queryClient.invalidateQueries();
     const row = (await within(await changes()).findByText("Routing: tiers changed")).closest("li")!;

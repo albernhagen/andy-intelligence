@@ -6,4 +6,6 @@ Claude drafts one top-level epic's child tickets in an approved milestone: title
 
 **Questions (AI-481, ADR-0191):** up to 10 open decisions, each **Required** or **Optional**, asked on the epic (Needs-you). The draft uses each recommendation. Answering the last required one redrafts with every answer. A draft that asked nothing offers **Redraft with questions** (AI-517).
 
+**Questions on their tickets (AI-526):** each shows once, answerable in place, on the drafted ticket it names, or under **Whole epic**; the top shows answered of total and a jump list. The inbox and MCP `list_needs_me` (`questionTickets`) say which drafted ticket each changes.
+
 **How to use:** a top-level epic's panel, **Breakdown** box: **Draft tickets** (or a **Can't draft yet** reason), then the questions, the draft, **Send to Up next**, **Approve: create N tickets** and **Send back** (note required). The inbox lists waiting drafts under **Epic breakdowns**. MCP: `start_epic_breakdown` (direct: returns the new draft), `reject_epic_breakdown` (sends back and redrafts), `approve_epic_breakdown`, `submit_epic_breakdown` (a hand draft, `plan-epic.md`); `list_needs_me` lists `epicBreakdowns`. REST: `POST /api/projects/<id>/tickets/<ticketId>/breakdown/draft` (server-sent events), `…/breakdown/decision`, `GET /api/epic-breakdowns/waiting`.
