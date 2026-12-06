@@ -23,7 +23,8 @@ import { MilestoneReviewsWaiting } from "@/components/MilestoneReview";
 import { MergeDetail, mergeWhy } from "@/components/inbox/MergesWaiting";
 import { ProjectPlansWaiting } from "@/components/ProjectPlan";
 import { ModelPricesToConfirm } from "@/components/models/ModelCatalog";
-import { EpicsToBreakDown } from "@/components/setup/FirstStories";
+import { AutoPlanHolds, EpicsToBreakDown, useAutoPlanHolds } from "@/components/setup/FirstStories";
+import { useAutoPlanOnMount } from "@/lib/auto-plan";
 import { Loading, QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
 import { useWaitingCounts } from "@/components/useWaitingCounts";
@@ -67,6 +68,9 @@ export function InboxPage() {
   const counts = useWaitingCounts();
   // An epic with a drafted breakdown waiting is listed there, not under "to break down".
   const draftedKeys = breakdowns.shown.map((w) => w.epicKey);
+  const holds = useAutoPlanHolds(projectId);
+  // AI-546: opening the inbox runs auto-plan for its projects (drafts due since the last pass).
+  useAutoPlanOnMount(projectId);
   const phone = useIsPhone();
   // The picked row, and where it was: when it leaves (answered), the row now there is picked.
   // A link from a board card (AI-549) opens its row: `?item=<row id>`, e.g. a merge's PR URL.
@@ -101,9 +105,10 @@ export function InboxPage() {
     projects.data ?? [],
     !projectId,
   );
-  // Every row with an action, as the header, side nav and What's next count them (AI-539).
+  // Every row with an action, as the header, side nav and What's next count them (AI-539); the
+  // auto-plan cap notice is no row of its own (its epics are listed under "to break down").
   const count = counts ? countIn(counts, projectId) : 0;
-  const nothing = count === 0;
+  const nothing = count === 0 && holds.shown.length === 0;
   const found = entries.findIndex((e) => e.id === picked?.id);
   const index = found !== -1 ? found : Math.min(picked?.index ?? 0, entries.length - 1);
   const current = entries[index];
@@ -123,6 +128,7 @@ export function InboxPage() {
         <EpicBreakdownsWaiting projectId={projectId} />
         <MilestoneInterviewsWaiting projectId={projectId} />
         <MilestoneReviewsWaiting projectId={projectId} />
+        <AutoPlanHolds projectId={projectId} />
         <EpicsToBreakDown projectId={projectId} skipKeys={draftedKeys} />
         {nothing && <p className="text-muted-foreground">Nothing needs you.</p>}
         {current && (
@@ -146,6 +152,7 @@ export function InboxPage() {
         <EpicBreakdownsWaiting projectId={projectId} />
         <MilestoneInterviewsWaiting projectId={projectId} />
         <MilestoneReviewsWaiting projectId={projectId} />
+        <AutoPlanHolds projectId={projectId} />
         <EpicsToBreakDown projectId={projectId} skipKeys={draftedKeys} />
         {nothing && <p className="text-muted-foreground">Nothing needs you.</p>}
         {groupsOf(entries).map(({ title, rows }) => (

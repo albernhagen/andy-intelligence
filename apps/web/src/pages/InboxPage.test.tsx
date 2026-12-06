@@ -134,7 +134,10 @@ vi.mock("@/components/MilestoneInterviewQuestions", () => ({
 vi.mock("@/components/setup/FirstStories", () => ({
   EpicsToBreakDown: () => null,
   useEpicsToBreakDown: () => ({ shown: [{ projectId: "ai", key: "AI-50" }] }),
+  AutoPlanHolds: () => null,
+  useAutoPlanHolds: () => ({ shown: [] }),
 }));
+vi.mock("@/lib/auto-plan", () => ({ useAutoPlanOnMount: () => {} }));
 vi.mock("@/components/ConfigChanges", () => ({ ConfigChanges: () => null }));
 vi.mock("@/components/models/ModelCatalog", () => ({ ModelPricesToConfirm: () => null }));
 vi.mock("@/components/inbox/InboxTicketCard", () => ({

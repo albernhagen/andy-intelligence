@@ -30,6 +30,9 @@ import {
   BriefService,
   IdeateService,
   ProjectPlanService,
+  AutoPlan,
+  AutoPlanRefused,
+  DomainError,
   EpicBreakdownService,
   MilestoneReviewService,
   ProjectTaskResults,
@@ -785,6 +788,29 @@ export function createServices(raw: AppDeps): Services {
     deps.epicBreakdowns && milestoneService
       ? new EpicBreakdownService(deps.tracker, deps.epicBreakdowns, service, milestoneService, now)
       : null;
+  // AI-546: auto-plan drafts the current milestones' epics and breakdowns on its own, as
+  // `system`, capped per project per day; the web and MCP `run_auto_plan` start a sweep.
+  const autoPlan =
+    breakdowns && milestoneService && milestoneInterview
+      ? new AutoPlan({
+          tracker: deps.tracker,
+          milestones: milestoneService,
+          hasBreakdown: async (projectId, epicId) =>
+            (await breakdowns.get(projectId, epicId)).breakdown !== null,
+          startBreakdown: async (projectId, epicId) => {
+            try {
+              await runs.requestEpicTask(projectId, epicId, "system", { auto: true });
+            } catch (err) {
+              // Refused by a rule or dial before the task ran: no spend, so the claim goes back.
+              if (err instanceof DomainError) throw new AutoPlanRefused(err.message);
+              throw err;
+            }
+          },
+          startInterview: (projectId, milestoneId) =>
+            milestoneInterview.autoDraft(projectId, milestoneId),
+          now,
+        })
+      : null;
   // AI-483: milestone-end reviews; their tasks start through `runs` (automatically, via the epic
   // stage hook above, or by Andy).
   const reviews: MilestoneReviewService | null =
@@ -950,6 +976,7 @@ export function createServices(raw: AppDeps): Services {
     milestoneInterview,
     refineChat,
     breakdowns,
+    autoPlan,
     milestoneReviews: reviews,
     configProposals,
     configRevert,
@@ -999,6 +1026,7 @@ export function createServices(raw: AppDeps): Services {
         alertCounts: alertsReader,
         waitingMerges,
         configProposals,
+        tracker: deps.tracker,
       },
     ),
     spend: new SpendSettingsService(

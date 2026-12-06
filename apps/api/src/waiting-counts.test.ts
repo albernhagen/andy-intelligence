@@ -70,6 +70,16 @@ describe("readWaiting (AI-539)", () => {
     expect(counts.epicsToBreakDown).toBe(0);
   });
 
+  it("GivenAutoPlanOnAndNotHeld_WhenRead_ThenItsEpicsToBreakDownAreNotCounted", async () => {
+    const tracker = {
+      listProjects: () => Promise.resolve([{ id: "medi", autoPlan: true }]),
+    } as unknown as WaitingSources["tracker"];
+    const { counts } = await readWaiting({ ...sources(), tracker }, "user:u", () =>
+      Promise.resolve(true),
+    );
+    expect(counts.epicsToBreakDown).toBe(0);
+  });
+
   // A count is read-only (MCP `status`, What's next): only `list_needs_me` reads through the
   // bumps, which may start bump tickets.
   it("GivenTheBumpsReader_WhenCountedWithoutStartBumps_ThenOnlyThePlainReaderIsRead", async () => {

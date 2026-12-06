@@ -98,4 +98,9 @@ describe("waitingEpicsToBreakDown (AI-539)", () => {
     expect(keys()).toEqual(["MEDI-1", "MEDI-2"]);
     expect(keys(["MEDI-2"])).toEqual(["MEDI-1"]);
   });
+
+  it("GivenAnAutoPlannedProject_WhenRead_ThenItsEpicsAreNoManualTask", () => {
+    const fresh = roadmap([milestone("m1", "approved", ["MEDI-1"])], [epic("MEDI-1")]);
+    expect(waitingEpicsToBreakDown([fresh], [], new Set(["medi"]))).toEqual([]);
+  });
 });

@@ -1,5 +1,6 @@
-import type { EventActor } from "@andy/contracts";
+import type { EventActor, WorkTracker } from "@andy/contracts";
 import {
+  autoPlannedProjectIds,
   NO_DEPENDENCY_ALERTS,
   waitingCounts,
   waitingEpicsToBreakDown,
@@ -24,7 +25,11 @@ export type WaitingSources = Pick<
   | "alertCounts"
   | "waitingMerges"
   | "configProposals"
-> & { roadmap?: Pick<NonNullable<ToolDeps["roadmap"]>, "all"> };
+> & {
+  roadmap?: Pick<NonNullable<ToolDeps["roadmap"]>, "all">;
+  /** Projects' auto-plan state (AI-546): epics it drafts on its own aren't counted. */
+  tracker?: Pick<WorkTracker, "listProjects">;
+};
 
 export interface WaitingOptions {
   /**
@@ -58,6 +63,7 @@ export async function readWaiting(
     waitingMerges,
     allProposals,
     readRoadmaps,
+    projects,
   ] = await Promise.all([
     src.plans ? src.plans.waiting() : [],
     src.breakdowns ? src.breakdowns.waiting() : [],
@@ -68,6 +74,7 @@ export async function readWaiting(
     src.configProposals ? src.configProposals.listPending(projectId) : [],
     roadmaps ??
       (src.roadmap ? src.roadmap.all(canRead, { estimates: false }).then((r) => r.projects) : []),
+    src.tracker ? src.tracker.listProjects() : [],
   ]);
   const readable = await Promise.all(allReviews.map((w) => canRead(w.projectId)));
   const milestoneReviews = allReviews.filter((_, i) => readable[i]);
@@ -76,10 +83,12 @@ export async function readWaiting(
     allProposals.map((c) => (c.projectId === null ? Promise.resolve(true) : canRead(c.projectId))),
   );
   const configProposals = allProposals.filter((_, i) => proposalReadable[i]);
-  // An epic with a drafted breakdown waiting is counted there, not under "to break down".
+  // An epic with a drafted breakdown waiting is counted there, not under "to break down"; one
+  // auto-plan drafts on its own (AI-546) is no task at all.
   const epicsToBreakDown = waitingEpicsToBreakDown(
     readRoadmaps,
     epicBreakdowns.map((b) => b.epicKey),
+    autoPlannedProjectIds(projects, new Date()),
   );
   const counts = waitingCounts(inbox, {
     decisions: [...projectPlans, ...epicBreakdowns, ...milestoneInterviews, ...milestoneReviews],
