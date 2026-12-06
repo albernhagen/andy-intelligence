@@ -368,6 +368,69 @@ describe("board v2", () => {
     expect(within(card("AI-2")).getByText("Blocked by AI-1")).toBeTruthy();
   });
 
+  /** A ticket in review with build PR #70, and what the gate recorded on its agent task. */
+  async function inReviewWithAgentPr(
+    harness: ReturnType<typeof renderApp>,
+    patch: Parameters<typeof harness.runs.update>[1],
+  ) {
+    const t = await harness.service.create("ai", { title: "Lanes" }, "andy");
+    await harness.tracker.updateTicket(
+      "ai",
+      t.id,
+      { stage: { to: "ready_for_review", forced: true, reason: null } },
+      "andy",
+    );
+    const url = "https://github.com/a/b/pull/70";
+    await harness.tracker.linkPullRequest("ai", t.id, { number: 70, url, state: "open" }, "system");
+    const run = await harness.runs.create({
+      projectId: "ai",
+      ticketId: t.id,
+      step: "build",
+      route: { harness: "claude-code", provider: "claude-sub", model: "opus" },
+      tier: null,
+      deadline: null,
+      prompt: null,
+      maxTurns: null,
+    });
+    await harness.runs.update(
+      run.id,
+      { status: "succeeded", links: { pullRequest: url }, ...patch },
+      ["queued"],
+    );
+    return t;
+  }
+
+  it("GivenAnInReviewPrWithRunningChecks_WhenTheBoardLoads_ThenTheCardSaysSo", async () => {
+    const harness = await project();
+    await inReviewWithAgentPr(harness, {
+      mergeVerdict: "wait",
+      verdictReasons: ["gate_not_clean"],
+      gateReasons: ["checks_pending"],
+    });
+
+    await openBoard(harness);
+
+    expect(await within(card("AI-1")).findByText("PR #70 · checks running")).toBeTruthy();
+    expect(within(card("AI-1")).queryByText("Needs you")).toBeNull();
+    expect(document.querySelector("[data-merge-link]")).toBeNull();
+  });
+
+  it("GivenAnInReviewPrLeftForAndysMerge_WhenTheBoardLoads_ThenNeedsYouLinksItsMergeCard", async () => {
+    const harness = await project();
+    await inReviewWithAgentPr(harness, { mergeVerdict: "wait", verdictReasons: ["kept_path"] });
+
+    await openBoard(harness);
+
+    expect(
+      await within(card("AI-1")).findByText("PR #70 · waits for your merge (kept path)"),
+    ).toBeTruthy();
+    expect(within(card("AI-1")).getByText("Needs you")).toBeTruthy();
+    const link = screen.getByRole("link", { name: "Merge PR #70 in the inbox" });
+    expect(link.getAttribute("href")).toBe(
+      `/p/ai/inbox?item=${encodeURIComponent("https://github.com/a/b/pull/70")}`,
+    );
+  });
+
   it("GivenThreeCardsInALane_WhenTheLastIsDraggedToTheTop_ThenTheOrderIsStoredAndShown", async () => {
     const harness = await project();
     for (const title of ["A", "B", "C"]) {

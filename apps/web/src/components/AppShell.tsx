@@ -29,6 +29,7 @@ import { QuotaGauge, QuotaMeters } from "@/components/QuotaGauge";
 import { Kbd } from "@/components/ui/kbd";
 import { useWaitingCounts, waitingLabel } from "@/components/useWaitingCounts";
 import { useProjects } from "@/lib/queries";
+import { tabTitle, waitingInScope } from "@/lib/tab-title";
 import {
   ALL,
   loadScope,
@@ -86,12 +87,15 @@ function ShellLayout() {
   const links = destinations(scope, pathname, section);
   const settings = settingsLinks(scope, pathname);
   const shortcuts = (
-    <KeyboardShortcuts
-      scope={scope}
-      section={section}
-      paletteOpen={paletteOpen}
-      setPaletteOpen={setPaletteOpen}
-    />
+    <>
+      <TabTitle scope={scope} pathname={pathname} />
+      <KeyboardShortcuts
+        scope={scope}
+        section={section}
+        paletteOpen={paletteOpen}
+        setPaletteOpen={setPaletteOpen}
+      />
+    </>
   );
 
   if (phone)
@@ -142,6 +146,20 @@ function ShellLayout() {
   );
 }
 
+/**
+ * The browser tab names the page and scope, led by the Needs-you count in that scope (AI-553), so
+ * open tabs tell apart and a waiting item shows without opening one. The same count as the inbox
+ * badge, so it moves with live updates.
+ */
+function TabTitle(props: { scope: Scope; pathname: string }) {
+  const waiting = waitingInScope(useWaitingCounts(), props.scope);
+  const title = tabTitle(props.pathname, waiting);
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
+  return null;
+}
+
 /** A settings screen: the sidebar's Settings group opens on one (AI-528). */
 const isSettingsPath = (pathname: string) =>
   /^\/settings\//.test(pathname) || /^\/p\/[^/]+\/settings\/?$/.test(pathname);
@@ -161,8 +179,7 @@ function Sidebar(props: {
 }) {
   const { scope, section, pathname, links, settings, headerEnd, openPalette } = props;
   const counts = useWaitingCounts();
-  const inboxCount =
-    counts && (scope.kind === "all" ? counts.total : (counts.byProject.get(scope.projectId) ?? 0));
+  const inboxCount = waitingInScope(counts, scope);
   return (
     <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col overflow-y-auto border-r border-border bg-muted px-2 py-3">
       <Brand className="mb-2 h-8 px-2" />

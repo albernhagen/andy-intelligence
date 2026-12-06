@@ -143,6 +143,22 @@ export class PullRequestMerger {
     });
   }
 
+  /**
+   * The verdict `merge` would reach for a session PR, without merging, queueing or counting
+   * against the hourly cap (AI-549: what an in-review card waits on). Null when the PR isn't open,
+   * isn't a session's, or the project or host is missing. The caller caps and caches the reads.
+   */
+  async judge(projectId: string, repo: string, number: number) {
+    if (!this.host) return null;
+    const project = await this.tracker.getProject(projectId);
+    const own = project?.repos.find((r) => r.toLowerCase() === repo.toLowerCase());
+    if (!project || !own) return null;
+    const pr = await this.host.getPullRequest(own, number);
+    if (!pr || pr.state !== "open" || AGENT_BRANCH.test(pr.headRef)) return null;
+    const { result } = await this.evaluate(project, own, pr);
+    return { verdict: result.verdict, reasons: result.reasons, gateReasons: result.gateReasons };
+  }
+
   async merge(
     input: MergePrInput,
     actor: EventActor,

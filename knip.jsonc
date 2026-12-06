@@ -17,12 +17,15 @@
       "ignoreDependencies": ["lefthook"],
     },
     "apps/api": {
+      // Imported only by bundled @andy/* packages; declared here so the image's `pnpm deploy`
+      // installs them (build.mjs refuses an undeclared one, AI-571).
       "ignoreDependencies": [
         "@google-cloud/firestore",
         "@google-cloud/secret-manager",
         "@google-cloud/tasks",
         "@octokit/auth-app",
         "@octokit/core",
+        "libsodium-wrappers",
       ],
     },
     "apps/web": {
