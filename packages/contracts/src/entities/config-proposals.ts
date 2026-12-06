@@ -189,7 +189,28 @@ export const configChangeProposalFields = {
   dedupeKey: z.string().min(1).max(300).nullable().default(null),
   decidedBy: z.string().min(1).max(200).nullable().default(null),
   decidedAt: Timestamp.nullable().default(null),
+  /**
+   * The PR that adds an accepted proposal's text to its file (AI-540), opened by the App when
+   * Andy accepts; null before then, for a rejected change and for other config changes.
+   */
+  pullRequest: z
+    .object({ number: z.number().int().positive(), url: z.url() })
+    .nullable()
+    .default(null),
 };
+
+/** At most this many pending changes one decision (Accept all, Reject all) covers (AI-540). */
+export const CONFIG_DECISION_MAX_IDS = 10;
+
+/** Andy's decision on one or more pending changes of one project (AI-540: Accept all). */
+export const ConfigDecisionRequest = z.strictObject({
+  ids: z
+    .array(z.string().regex(/^[A-Za-z0-9-]{1,64}$/))
+    .min(1)
+    .max(CONFIG_DECISION_MAX_IDS),
+  decision: z.enum(["accept", "reject"]),
+});
+export type ConfigDecisionRequest = z.infer<typeof ConfigDecisionRequest>;
 
 /**
  * What one sweep for proposals did (ADR-0097). `throttled`: the project was swept under a

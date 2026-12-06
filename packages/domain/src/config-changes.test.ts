@@ -105,6 +105,7 @@ describe("projectSettingsChange", () => {
       dedupeKey: null,
       decidedBy: null,
       decidedAt: null,
+      pullRequest: null,
     });
   });
 

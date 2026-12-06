@@ -994,20 +994,12 @@ export function useSweepConfigProposals() {
   );
 }
 
-/** Andy's accept or reject of a pending config change; neither applies it. */
+/** Andy's accept or reject of pending config changes (AI-540: an accept opens the App's PR). */
 export function useDecideConfigChange() {
   const api = useApi();
-  return useWrite(
-    async ({ changeId, decision }: { changeId: string; decision: "accept" | "reject" }) =>
-      unwrap(
-        decision === "accept"
-          ? await api.POST("/api/config-changes/{changeId}/accept", {
-              params: { path: { changeId } },
-            })
-          : await api.POST("/api/config-changes/{changeId}/reject", {
-              params: { path: { changeId } },
-            }),
-      ),
+  // AI-540: one change or a file's group; an accept answers the App's PR (`pullRequest`).
+  return useWrite(async ({ ids, decision }: { ids: string[]; decision: "accept" | "reject" }) =>
+    unwrap(await api.POST("/api/config-changes/decide", { body: { ids, decision } })),
   );
 }
 
