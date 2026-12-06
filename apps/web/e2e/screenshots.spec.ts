@@ -178,7 +178,7 @@ for (const phone of [false, true]) {
       .getByLabel("Your own answer to question 1")
       .fill("The API, its database and the file store");
     await expect(asked.getByRole("button", { name: "Answer" }).first()).toBeEnabled();
-    await form.getByText("2 stories, 2 done-when").first().click();
+    await form.getByText("2 tickets, 2 done-when").first().click();
     if (phone) {
       await expectPageFits(page);
       await expectTouchTargets(form);

@@ -29,15 +29,10 @@ const BASE: Record<OnboardingStepKey, Base> = {
   },
   baseline_pr: {
     key: "baseline_pr",
-    label: "Finish the baseline PR",
+    label: "Merge the baseline PR",
     instruction:
-      "Ran onboard? It opened and merged the baseline PR: nothing to do. Else, on the App's baseline PR: run its finish command (the description has the line with the sha), review, merge.",
-    commands: [
-      {
-        label: "Add what the App left out",
-        text: cmd(`finish ${REPO} --ref <sha> --branch baseline/<sha7>`),
-      },
-    ],
+      "Review and merge the App's baseline PR: it opens when the repo is added and holds every missing baseline file, workflows included. Nothing to run.",
+    commands: [],
     link: { label: "Open the repo's pull requests", url: gh("/pulls") },
     how: "live",
   },
@@ -45,12 +40,8 @@ const BASE: Record<OnboardingStepKey, Base> = {
     key: "repo_settings",
     label: "Apply the repo settings",
     instruction:
-      "Ran onboard? It applied and checked these after the merge. Else, after the baseline PR merges: preview, apply, then check.",
-    commands: [
-      { label: "Preview", text: cmd(`apply ${REPO} --dry-run`) },
-      { label: "Apply", text: cmd(`apply ${REPO}`) },
-      { label: "Check (exit 0)", text: cmd(`check ${REPO}`) },
-    ],
+      "The App applies these when the baseline PR merges: the baseline rulesets, labels and security settings. Nothing to run; this step reads done from the repo. If the App can't, Needs-you says why, and merging the next baseline PR retries.",
+    commands: [],
     link: { label: "Open the repo's rulesets", url: gh("/settings/rules") },
     how: "live",
   },
@@ -66,8 +57,8 @@ const BASE: Record<OnboardingStepKey, Base> = {
     key: "reusable_workflows",
     label: "Allow reusable workflows",
     instruction:
-      "Apply sets this (Actions → General: all actions and reusable workflows allowed, workflows read-only). The app reads it once the GitHub App has Administration; until then, mark it done after onboard or apply has run.",
-    commands: [{ label: "Apply (if it hasn't run)", text: cmd(`apply ${REPO}`) }],
+      "The App applies these when the baseline PR merges: the Actions settings: all actions and reusable workflows allowed, workflows read-only. Nothing to run; this step reads done from the repo. If the App can't, Needs-you says why, and merging the next baseline PR retries.",
+    commands: [],
     link: { label: "Open Actions settings", url: gh("/settings/actions") },
     how: "live",
   },

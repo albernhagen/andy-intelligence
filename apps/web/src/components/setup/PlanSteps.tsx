@@ -1,3 +1,4 @@
+import { ChatOffNote } from "@/components/ChatOffNote";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { PLAN_CHAT_LIMITS, type PlanChat, type ProjectPlan, type Run } from "@andy/contracts";
@@ -222,18 +223,11 @@ function PlanAgentStep({
         </p>
       )}
       {chatOff && (
-        <p className="text-sm text-muted-foreground" role="status">
-          Chat with Claude is off: {chatOff}. Turn it on in{" "}
-          <Link
-            to="/p/$projectId/settings"
-            params={{ projectId }}
-            hash="models"
-            className="underline"
-          >
-            this project&apos;s model settings
-          </Link>{" "}
-          to plan in seconds; the agent takes a few minutes.
-        </p>
+        <ChatOffNote
+          projectId={projectId}
+          reason={chatOff}
+          gain="to plan in seconds; the agent takes a few minutes"
+        />
       )}
       {onChat && (
         <div>

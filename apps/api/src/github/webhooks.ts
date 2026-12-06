@@ -13,13 +13,16 @@ import {
   type ReviewFindingSource,
 } from "@andy/contracts";
 import {
+  type ChecksRunning,
   EpicMerges,
   type EpicMode,
   type MergeQueue,
   PullRequestGate,
+  PullRequestSweep,
   PullRequestTickets,
   ReleaseNoteRecorder,
   projectForRepo,
+  requiredChecksRunning,
   tagReleaseOnMerge,
   type TicketService,
 } from "@andy/domain";
@@ -36,6 +39,7 @@ import { FixedWindowLimiter } from "../mcp/rate-limit";
 import type { RouteModule, Services } from "../services";
 import { ConnectedCodeHost } from "./connection";
 import { BASELINE_SOURCE } from "./registration";
+import { NewProjectSetup } from "./new-project-setup";
 import { SettingsRollout } from "./settings-rollout";
 
 /**
@@ -77,7 +81,8 @@ export interface WebhookDeps {
    */
   onCheckCompleted?: (
     project: Project,
-    check: { headSha: string; pullRequestNumbers: readonly number[] },
+    check: { headSha: string; pullRequestNumbers: readonly number[]; headBranch?: string | null },
+    checksRunning: ChecksRunning | null,
   ) => Promise<void>;
   /** Night launches: a story PR into its launch's epic branch merges there (AI-124). */
   nightLaunches?: NightLaunchStore;
@@ -90,6 +95,12 @@ export interface WebhookDeps {
    * repo. Called once the merge's release tag exists at that merge commit. Off when unset.
    */
   rollOutSettings?: (sha: string, tag: string) => Promise<unknown>;
+  /**
+   * AI-564 (ADR-0216): a PR merged into a managed repo's default branch; the callee acts only on
+   * the App's baseline PRs (sets a new repo's settings and `agent` environment). Time-boxed by
+   * the callee; must not throw. Off when unset.
+   */
+  onBaselinePrMerged?: (project: Project, repo: string, headRef: string) => Promise<unknown>;
   /**
    * ADR-0202: the baseline source's default branch moved, so managed repos that differ get an
    * update PR. Capped and time-boxed by the callee; must not throw. Off when unset.
@@ -152,6 +163,8 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
   const repos = new RepoIndex(deps.tracker, () => now().getTime());
   // AI-181: the Verifying switch is `VERIFYING_SWITCH` (off); files only read once it's on.
   const prTickets = new PullRequestTickets(deps.tickets, deps.tracker, { files: deps.codeHost });
+  // AI-537: tickets whose merge or close delivery was missed catch up, hourly per project.
+  const sweep = new PullRequestSweep(deps.tracker, deps.codeHost, prTickets, now);
   const epicMerges = new EpicMerges(deps.nightLaunches ?? null, deps.runs, deps.epicMode ?? null);
   const gate = new PullRequestGate(
     deps.codeHost,
@@ -187,14 +200,20 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
     }
   }
 
-  /** As above: logged, never retried. Any error leaves the PR unmerged, for Andy. */
-  async function applyGate(record: CodeHostEvent, project: Project) {
+  /** As above: logged, never retried. Any error leaves the PR unmerged, for Andy. True when the gate offered a PR to the merge queue (which advanced it). */
+  async function applyGate(
+    record: CodeHostEvent,
+    project: Project,
+    checksRunning: ChecksRunning | null,
+  ): Promise<boolean> {
     try {
-      const results = await gate.apply(record, project);
+      const results = await gate.apply(record, project, checksRunning);
       if (results.length) log("INFO", "webhook gate", { deliveryId: record.deliveryId, results });
+      return results.some((r) => r.result === "queued" || r.result === "merged");
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
       log("ERROR", "webhook gate failed", { deliveryId: record.deliveryId, error: error.message });
+      return false;
     }
   }
 
@@ -256,6 +275,22 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
   }
 
   /**
+   * AI-564: a baseline PR merged into a managed repo sets the new repo up. Runs on redeliveries
+   * too (idempotent: only missing settings are written). Logged, never thrown.
+   */
+  async function setUpNewRepo(record: CodeHostEvent, project: Project) {
+    if (!deps.onBaselinePrMerged || record.kind !== "pull_request") return;
+    const pr = record.pullRequest;
+    if (!movesDefaultBranch(record) || pr.fromFork || !pr.headRef.startsWith("baseline/")) return;
+    try {
+      await deps.onBaselinePrMerged(project, record.repo, pr.headRef);
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      log("ERROR", "webhook new repo setup failed", { deliveryId: record.deliveryId, error });
+    }
+  }
+
+  /**
    * ADR-0202: a move of the baseline source's default branch opens update PRs in managed repos.
    * Runs last (after the settings rollout), on a first delivery only (a redelivery is not
    * re-run; the next merge catches up). Logged, never thrown.
@@ -296,8 +331,12 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
    * AI-110: moves the merge queue on from this event (checks or a push on the head PR, main
    * moving, or a check finishing on main's red tip while the queue is held: AI-382). Logged, never retried: the next event in the repo advances it again.
    */
-  async function advanceQueue(record: CodeHostEvent) {
+  async function advanceQueue(record: CodeHostEvent, checksRunning: ChecksRunning | null) {
     if (!queue) return;
+    // AI-574: a check starting, or a workflow run's own event, changes no verdict: only a check's
+    // result, a PR event or main moving advance the queue.
+    if (record.kind === "workflow_run") return;
+    if (record.kind === "check_run" && record.action !== "completed") return;
     const numbers =
       record.kind === "check_run"
         ? record.checkRun.pullRequestNumbers
@@ -315,6 +354,7 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         numbers,
         movesDefaultBranch(record),
         completedCheckSha,
+        checksRunning,
       );
       if (outcomes.length) {
         log("INFO", "webhook merge queue", { deliveryId: record.deliveryId, outcomes });
@@ -408,22 +448,35 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
           projectId: project.id,
           result,
         });
+        // AI-574: one shared, lazy read of the head's other required checks per finished check.
+        const checksRunning =
+          record.kind === "check_run" && record.action === "completed"
+            ? requiredChecksRunning(deps.codeHost, record.repo, record.checkRun)
+            : null;
+        let queueAdvanced = false;
         if (result === "recorded") {
           await moveTicket(record, project);
-          await applyGate(record, project);
+          queueAdvanced = await applyGate(record, project, checksRunning);
           if (record.kind === "check_run" && record.action === "completed") {
-            await deps.onCheckCompleted?.(project, record.checkRun);
+            await deps.onCheckCompleted?.(project, record.checkRun, checksRunning);
           }
           await recordNote(record, project);
         }
         // Idempotent, so a redelivery retries a refused or failed tag (AI-416).
         const release = await tagRelease(record);
         const synced = await syncOnMove(record, project);
-        if (result === "recorded") await advanceQueue(record);
+        if (advancesQueueAgain(result, queueAdvanced, movesDefaultBranch(record))) {
+          await advanceQueue(record, checksRunning);
+        }
         await rollOut(release, record.deliveryId);
+        await setUpNewRepo(record, project);
         // First delivery only: a redelivery re-runs nothing here; the next merge catches up.
         if (result === "recorded") await updateBaselines(record);
         if (result === "recorded") await afterMerge(record);
+        // AI-537: any delivery from the project may start its hourly PR sweep, waited on ≤ 3 s.
+        if (result === "recorded") {
+          await bounded("pull request sweep", sweep.maybeSweep(project), project.id);
+        }
         if (!synced) {
           return c.json({ error: "sync queueing failed; redeliver to retry" }, 500);
         }
@@ -435,6 +488,19 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
       }
     },
   );
+}
+
+/**
+ * AI-574: whether the webhook advances the merge queue after the gate ran. A first delivery only;
+ * not when the gate's own offer already advanced it for this event, unless main moved (that
+ * advance re-judges every entry against the new tip).
+ */
+export function advancesQueueAgain(
+  result: "recorded" | "duplicate",
+  gateOffered: boolean,
+  defaultBranchMoved: boolean,
+): boolean {
+  return result === "recorded" && (!gateOffered || defaultBranchMoved);
 }
 
 /** A push to the default branch, or a PR merged into it: the same move. */
@@ -472,12 +538,19 @@ export const publicRoutes: RouteModule = (app, s) => {
       ]);
       return synced;
     },
-    onCheckCompleted: (project, check) => s.fixer.checkCompleted(project, check),
+    onCheckCompleted: (project, check, checksRunning) =>
+      s.fixer.checkCompleted(project, check, checksRunning),
     nightLaunches: s.deps.nightLaunches,
     epicMode: s.epicMode,
     releaseNotes: s.deps.releaseNotes,
     rollOutSettings: (sha, tag) =>
       new SettingsRollout(new ConnectedCodeHost(connection), s.tracker).rollOut(sha, tag),
+    onBaselinePrMerged: (project, repo, headRef) =>
+      new NewProjectSetup(new ConnectedCodeHost(connection), s.tracker).baselineMerged(
+        project,
+        repo,
+        headRef,
+      ),
     onBaselineSourceMoved: () => s.baselineDrift.autoUpdate(),
     onDefaultBranchMerge: (pr) => {
       const rollout = new SettingsRollout(new ConnectedCodeHost(connection), s.tracker);
@@ -511,7 +584,7 @@ async function bounded(what: string, work: Promise<unknown>, projectId: string):
   const check = work.then(
     () => "done" as const,
     (err: unknown) => {
-      log("WARNING", `${what} after a default-branch move failed`, {
+      log("WARNING", `${what} failed`, {
         projectId,
         error: String(err).slice(0, 300),
       });

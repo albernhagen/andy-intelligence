@@ -40,7 +40,7 @@ export function MilestoneNextStep({
   const refine = step.kind === "refine_interview";
   let line: ReactNode;
   if (step.kind === "start_interview") {
-    line = <>No epics yet. {interview("Interview with Claude")} to draft its epics and stories.</>;
+    line = <>No epics yet. {interview("Interview with Claude")} to draft its epics and tickets.</>;
   } else if (step.kind === "continue_interview") {
     line = (
       <>
@@ -56,7 +56,7 @@ export function MilestoneNextStep({
     line = (
       <>
         {interview("Interview with Claude")} to refine it: Claude asks questions and proposes only
-        the epics and stories it still lacks.
+        the epics and tickets it still lacks.
       </>
     );
   } else if (step.kind === "interview_busy") {

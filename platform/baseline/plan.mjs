@@ -1,8 +1,9 @@
 // Project baseline as one pull request from the App (AI-113, ADR-0031, ADR-0038). Pure: what to
 // write into a registered repo and the report of what was applied, what differs and what was
-// skipped. The registration PR never overwrites a file, never writes workflows or agent settings,
-// and never changes GitHub settings; the report says what Andy runs for those. An update PR
-// (ADR-0202) passes `holdWorkflows: false` and writes managed workflows and agent settings too.
+// skipped. The registration PR never overwrites a file and never changes GitHub settings; it
+// writes missing workflows and agent settings when the App's installation accepted `workflows`
+// (AI-563, `holdWorkflows: false`), and holds them otherwise. An update PR (ADR-0202) also passes
+// `holdWorkflows: false` and overwrites differing managed files.
 import {
   BASELINE_CLI,
   baselineRecord,
@@ -13,8 +14,9 @@ import {
 } from "./files.mjs";
 
 /**
- * Paths the registration PR leaves out: workflows and agent settings (ADR-0142); `finish` adds
- * them. The update PR writes them (ADR-0202: the App holds `workflows`, ADR-0116).
+ * Workflows and agent settings: planned like any managed file with `holdWorkflows: false` (every
+ * App PR whose installation accepted `workflows`: AI-563, ADR-0202), held otherwise (ADR-0142).
+ * The CLI's `finish` still adds held ones to an older registration PR's branch.
  */
 export const HELD_BY_APP = /^\.(github\/workflows|claude)(\/|$)/i;
 
@@ -210,39 +212,30 @@ export function baselineReleaseNote(ref) {
 }
 
 /** Markdown for the PR description: what was applied, differs, was skipped or left out. */
-export function renderReport({
-  repo,
-  source,
-  sha,
-  ref,
-  branch,
-  plan,
-  settings,
-  deployKind = "none",
-}) {
-  const kind = deployKind === "none" ? "" : ` --deploy-kind ${deployKind}`;
+export function renderReport({ repo, source, sha, ref, plan, settings, appAccess = null }) {
   const section = (title, entries, empty) =>
     `### ${title} (${entries.length})\n\n${entries.length ? list(entries) : empty}`;
+  const page = appAccess
+    ? `[the App's installation page](${appAccess.acceptUrl})`
+    : "the App's installation page";
   const parts = [
     baselineReleaseNote(ref),
     "## Project baseline",
-    `From \`${source}\` at \`${sha.slice(0, 7)}\` (\`${ref}\`), opened by the andy-intelligence App when this repo was registered (AI-113). Nothing that was already here is overwritten.`,
+    `From \`${source}\` at \`${sha.slice(0, 7)}\` (\`${ref}\`), opened by the andy-intelligence App when this repo was registered (AI-113). It holds every missing baseline file, workflows and agent settings included (AI-563); nothing already here is overwritten. It never merges on its own: workflows and agent settings are kept paths, so Andy reviews and merges it.`,
     section("Applied", plan.applied, "Nothing: every file the App may write is already here."),
     section("Differs: left unchanged", plan.differs, "Nothing."),
     section("Skipped", plan.skipped, "Nothing."),
-    `### Left out for you to add (${plan.held.length})\n\n${
-      plan.held.length === 0
-        ? "Nothing."
-        : [
-            "The App can't write workflows or agent settings. With your `gh` login, this commits the missing ones to this PR's branch:",
+    ...(plan.held.length === 0
+      ? []
+      : [
+          [
+            `### Left out: the App may not write workflows yet (${plan.held.length})`,
             "",
-            "```bash",
-            `${BASELINE_CLI} finish ${repo} --ref ${sha} --branch ${branch}${kind}`,
-            "```",
+            `The App's installation on this repo hasn't accepted the \`workflows\` permission, so these are left out. Accept it on ${page}, then open the App's update PR in the project's settings → Baseline: it adds them.`,
             "",
             list(plan.held),
-          ].join("\n")
-    }`,
+          ].join("\n"),
+        ]),
     `### GitHub settings: report only\n\n${settingsReport(settings, repo)}`,
   ];
   return `${parts.join("\n\n")}\n`;

@@ -22,6 +22,7 @@ const fields = (): RoutingFields =>
     providers: DEFAULT_ROUTING.providers,
     tiers: DEFAULT_ROUTING.tiers,
     steps: DEFAULT_ROUTING.steps,
+    modes: DEFAULT_ROUTING.modes,
   });
 const jules: Route = { harness: "jules", provider: "google-sub", model: "jules" };
 
@@ -320,6 +321,21 @@ describe("RoutingSettings edits and overview", () => {
       entityId: "global",
       diff: { steps: expect.anything() },
     });
+  });
+
+  it("GivenAStepSetToAgent_WhenSavedAgainWithoutModes_ThenTheModeStaysAndBothAreLogged", async () => {
+    const { settings, changes } = await setup();
+    const set = await settings.setStepMode("web", "ideate", "agent", OWNER, "slow is fine");
+    expect(set.modes.ideate).toBe("agent");
+    expect(set.modes.brief).toBe("inline");
+    const { modes: _dropped, ...withoutModes } = fields();
+    const next = await settings.putProject("web", withoutModes, set.updatedAt, OWNER);
+    expect(next.modes.ideate).toBe("agent");
+    const logged = await changes.listForProject("web");
+    expect(logged.some((c) => "modes" in c.diff && c.reason === "slow is fine")).toBe(true);
+    const global = await settings.setStepMode(null, "refine", "agent", OWNER);
+    expect(global.modes.refine).toBe("agent");
+    expect((await settings.project("ai")).effective.modes.refine).toBe("agent");
   });
 
   it("GivenProjectAITurningClaudeApiOffOverMcp_WhenSet_ThenRefused", async () => {

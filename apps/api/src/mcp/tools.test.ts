@@ -217,7 +217,17 @@ describe("list_needs_me", () => {
   it("GivenNothingOpen_WhenListed_ThenTheInboxIsEmpty", async () => {
     const ctx = await withProject();
     expect((await ctx.call("list_needs_me")).data).toEqual({
-      counts: { total: 0, tickets: 0, stale: 0, decisions: 0, alerts: 0, byProject: {} },
+      counts: {
+        total: 0,
+        tickets: 0,
+        stale: 0,
+        decisions: 0,
+        alerts: 0,
+        merges: 0,
+        configProposals: 0,
+        epicsToBreakDown: 0,
+        byProject: {},
+      },
       cards: [],
       questions: [],
       tickets: [],
@@ -227,6 +237,8 @@ describe("list_needs_me", () => {
       milestoneReviews: [],
       waitingMerges: { merges: [], truncated: false },
       dependencyAlerts: { alerts: [], groups: [], problems: [], truncated: false },
+      configProposals: [],
+      epicsToBreakDown: [],
     });
   });
 
@@ -271,7 +283,17 @@ describe("answer_question", () => {
     });
     expect(res.data.ticket).toMatchObject({ key: "AI-1", needsAttention: false, dorStatus: "met" });
     expect((await ctx.call("list_needs_me")).data).toEqual({
-      counts: { total: 0, tickets: 0, stale: 0, decisions: 0, alerts: 0, byProject: {} },
+      counts: {
+        total: 0,
+        tickets: 0,
+        stale: 0,
+        decisions: 0,
+        alerts: 0,
+        merges: 0,
+        configProposals: 0,
+        epicsToBreakDown: 0,
+        byProject: {},
+      },
       cards: [],
       questions: [],
       tickets: [],
@@ -281,6 +303,8 @@ describe("answer_question", () => {
       milestoneReviews: [],
       waitingMerges: { merges: [], truncated: false },
       dependencyAlerts: { alerts: [], groups: [], problems: [], truncated: false },
+      configProposals: [],
+      epicsToBreakDown: [],
     });
   });
 
@@ -347,8 +371,14 @@ describe("status", () => {
         },
       ],
       needsYou: {
+        total: 0,
         tickets: 0,
         stale: 0,
+        decisions: 0,
+        alerts: 0,
+        merges: 0,
+        configProposals: 0,
+        epicsToBreakDown: 0,
         projectPlans: 0,
         epicBreakdowns: 0,
         milestoneInterviews: 0,
@@ -390,6 +420,23 @@ describe("status", () => {
 
     expect(await ctx.call("status")).toMatchObject({ isError: true, text: "internal error" });
     expect(log).toHaveBeenCalledWith(expect.stringContaining('"component":"mcp-tools"'));
+  });
+
+  it("GivenGitHubsApiLimitIsUsedUp_WhenCalled_ThenTheCallerSeesRateLimitedNotInternalError", async () => {
+    const tracker = new InMemoryWorkTracker();
+    const refusal = Object.assign(new Error("API rate limit exceeded for installation ID 1"), {
+      status: 403,
+      response: { headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1796525400" } },
+    });
+    vi.spyOn(tracker, "listProjects").mockRejectedValue(refusal);
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const ctx = await setup(tracker);
+
+    const result = await ctx.call("status");
+    expect(result.isError).toBe(true);
+    expect(result.text).toMatch(
+      /GitHub's API limit for the App is used up.*resets at \d\d:\d\d UTC/,
+    );
   });
 });
 

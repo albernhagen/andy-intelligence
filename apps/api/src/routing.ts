@@ -4,6 +4,8 @@ import {
   ConfigChange,
   RoutingConfig,
   RoutingProjectId,
+  StepMode,
+  UiStep,
   Timestamp,
 } from "@andy/contracts";
 import type { RoutingSettings } from "@andy/domain";
@@ -43,6 +45,8 @@ const RoutingSave = z.object({
   providers: RoutingConfig.shape.providers,
   tiers: RoutingConfig.shape.tiers,
   steps: RoutingConfig.shape.steps,
+  /** Each UI step's mode (AI-531); left out, the stored modes stay. */
+  modes: z.record(UiStep, StepMode).optional(),
   /** The `updatedAt` read; null when none was stored. Anything else stale is a 409. */
   ifUpdatedAt: Timestamp.nullable(),
   reason: z.string().max(500).optional(),

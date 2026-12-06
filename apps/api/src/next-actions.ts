@@ -7,18 +7,23 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import {
+  boardCards,
   can,
+  countIn,
   nextActions,
+  workViewCounts,
   type BoardReader,
   type BriefService,
   type MergeHoldReader,
   type ProjectPlanService,
+  type RoadmapLike,
   type RoadmapReader,
   type SetupFacts,
 } from "@andy/domain";
 import { signedIn, type AuthEnv } from "./auth";
 import type { OnboardingReader } from "./onboarding";
 import type { RouteModule } from "./services";
+import { readWaiting, type WaitingSources } from "./waiting-counts";
 
 /**
  * A project's next actions (AI-445): what the web's "What's next" card and MCP `next_actions`
@@ -58,6 +63,11 @@ export class NextActionsReader {
     private readonly roadmap: Pick<RoadmapReader, "project">,
     /** AI-505: repos whose merges are held for a red default branch; null: not read. */
     private readonly holds: Pick<MergeHoldReader, "forRepos"> | null = null,
+    /**
+     * AI-539: what the inbox counts, so the needs-you action's number is the inbox's; null: only
+     * the project's flagged tickets (tests).
+     */
+    private readonly waiting: WaitingSources | null = null,
   ) {}
 
   async read(projectId: string, actor: EventActor): Promise<NextActions> {
@@ -83,8 +93,9 @@ export class NextActionsReader {
       storyCount,
       setup: await this.setupFacts(projectId, storyCount, actor),
       roadmap,
-      needsYou: open.filter((t) => t.needsAttention && !CLOSED.has(t.stage)).length,
-      blocked: roadmap ? roadmap.epics.reduce((n, e) => n + e.counts.blocked, 0) : 0,
+      needsYou: await this.needsYou(projectId, actor, roadmap, open),
+      // The board's Blocked chip, from the same tickets and rule, so the two numbers agree.
+      blocked: workViewCounts(boardCards(open), new Map(tickets.map((t) => [t.id, t]))).blocked,
       // Past the cap only: a flaky check re-running for a few minutes isn't worth a line.
       mainRed: holds
         .filter((h) => h.raised)
@@ -96,6 +107,26 @@ export class NextActionsReader {
         })),
     });
     return { projectId, actions: actions.slice(0, NEXT_ACTIONS_MAX) };
+  }
+
+  /**
+   * The project's Needs-you count, as its inbox heading and side nav show it (AI-539): every row
+   * with an action. Its own roadmap stands in for every project's (only this project is counted).
+   */
+  private async needsYou(
+    projectId: string,
+    actor: EventActor,
+    roadmap: RoadmapLike | null,
+    open: readonly { needsAttention: boolean; stage: string }[],
+  ): Promise<number> {
+    if (!this.waiting) return open.filter((t) => t.needsAttention && !CLOSED.has(t.stage)).length;
+    const { counts } = await readWaiting(
+      this.waiting,
+      actor,
+      (id) => Promise.resolve(id === projectId),
+      { projectId, roadmaps: roadmap ? [roadmap] : [] },
+    );
+    return countIn(counts, projectId);
   }
 
   /**

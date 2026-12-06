@@ -57,6 +57,18 @@ async function setup(tickets: number) {
   const host = new InMemoryCodeHost([
     { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
   ]);
+  // AI-574: every code host call the webhook makes (GitHub API quota), by method name.
+  const hostCalls: string[] = [];
+  const countedHost = new Proxy(host, {
+    get(t, prop, receiver) {
+      const value: unknown = Reflect.get(t, prop, receiver);
+      if (typeof value !== "function" || typeof prop !== "string") return value;
+      return (...args: unknown[]) => {
+        hostCalls.push(prop);
+        return (value as (...a: unknown[]) => unknown).apply(t, args);
+      };
+    },
+  });
   const app = createApp({
     projectAccess: ownerOnlyAccess(),
     verifier: { verify: () => Promise.reject(new Error("unused")) },
@@ -68,7 +80,7 @@ async function setup(tickets: number) {
     github: {
       publicUrl: "https://cp.example",
       connections,
-      codeHostFor: () => host,
+      codeHostFor: () => countedHost,
       events: events.store,
     },
   });
@@ -87,11 +99,19 @@ async function setup(tickets: number) {
     });
   };
   const reads = () => tracker.reads() + runs.reads() + events.reads();
-  const reset = () => [tracker, runs, events].forEach((s) => s.reset());
-  return { deliver, reads, reset, story };
+  const reset = () => {
+    [tracker, runs, events].forEach((s) => s.reset());
+    hostCalls.length = 0;
+  };
+  return { deliver, reads, reset, story, hostCalls };
 }
 
-const checkRun = (action: string, status: string, conclusion: string | null) => ({
+const checkRun = (
+  action: string,
+  status: string,
+  conclusion: string | null,
+  headBranch: string | null = null,
+) => ({
   action,
   repository,
   check_run: {
@@ -102,6 +122,7 @@ const checkRun = (action: string, status: string, conclusion: string | null) => 
     conclusion,
     head_sha: "abc123",
     pull_requests: [{ number: 31 }],
+    ...(headBranch ? { check_suite: { head_branch: headBranch } } : {}),
   },
 });
 const workflowRun = (action: string, status: string, conclusion: string | null) => ({
@@ -192,5 +213,32 @@ describe("webhook reads per delivery (AI-315)", () => {
       await s.deliver(event, payload(s.story.key));
       expect(s.reads(), name).toBe(0);
     }
+  });
+
+  it("GivenCheckStartsAndWorkflowEvents_WhenDelivered_ThenTheyMakeNoGitHubCalls", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const s = await setup(5);
+    await s.deliver("check_run", checkRun("created", "queued", null));
+    for (const [name, event, payload] of CASES.slice(0, 5)) {
+      if (name === "check_run completed") continue;
+      s.reset();
+      await s.deliver(event, payload(s.story.key));
+      expect(s.hostCalls, name).toEqual([]);
+    }
+  });
+
+  it("GivenAFinishedCheckOnABranchThatIsNotABuildAgents_WhenDelivered_ThenItMakesNoGitHubCalls", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const s = await setup(5);
+    await s.deliver("check_run", checkRun("created", "queued", null));
+    s.reset();
+    const thread = checkRun("completed", "completed", "success", "claude/project-thread-1");
+    expect((await s.deliver("check_run", thread)).status).toBe(200);
+    expect(s.hostCalls).toEqual([]);
+
+    // Without a branch from GitHub the PR is still looked at, as before.
+    s.reset();
+    await s.deliver("check_run", checkRun("completed", "completed", "success"));
+    expect(s.hostCalls).toContain("getPullRequest");
   });
 });

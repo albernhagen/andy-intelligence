@@ -530,11 +530,6 @@
       "count": 1
     }
   },
-  "apps/web/src/components/WhatsNext.tsx": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "apps/web/src/components/board/BoardCard.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
@@ -818,14 +813,6 @@
   "apps/web/src/pages/ReleasesPage.tsx": {
     "@typescript-eslint/no-unsafe-assignment": {
       "count": 3
-    }
-  },
-  "apps/web/src/pages/RoadmapPage.tsx": {
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 2
     }
   },
   "apps/web/src/pages/RunPage.tsx": {

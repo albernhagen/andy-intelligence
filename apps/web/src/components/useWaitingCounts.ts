@@ -1,15 +1,17 @@
 import { useWaitingBreakdowns } from "@/components/EpicBreakdown";
 import { useWaitingReviews } from "@/components/MilestoneReview";
 import { useWaitingPlans } from "@/components/ProjectPlan";
+import { useEpicsToBreakDown } from "@/components/setup/FirstStories";
 import { useWaitingInterviews } from "@/lib/milestone-interview-queries";
 import { waitingCounts } from "@/lib/needs-you";
-import { useNeedsYou } from "@/lib/queries";
+import { useConfigChanges, useNeedsYou } from "@/lib/queries";
 
 /**
- * The Needs-you numbers the header, sidebar and picker show: tickets (one per inbox card, AI-347)
- * plus each epic breakdown and project plan waiting for approval (AI-478) and each milestone
- * interview whose draft asks questions (AI-485) and each milestone review waiting (AI-483), so a waiting draft never reads as 0,
- * and each security alert row, one per repo and package (AI-514). Null until the inbox has loaded.
+ * The Needs-you numbers the header, sidebar, picker and inbox heading show: one per inbox row with
+ * an action (AI-539): tickets (one per inbox card, AI-347), waiting epic breakdowns, project plans,
+ * milestone interviews and reviews (AI-478, AI-485, AI-483), security alert rows (AI-514), PRs
+ * waiting for Andy's merge, pending config proposals and epics to break down. MCP `status`,
+ * `list_needs_me` and the board's What's next count the same rows. Null until the inbox has loaded.
  */
 export function useWaitingCounts() {
   const needsYou = useNeedsYou();
@@ -17,13 +19,21 @@ export function useWaitingCounts() {
   const breakdowns = useWaitingBreakdowns();
   const interviews = useWaitingInterviews();
   const reviews = useWaitingReviews();
-  return needsYou.data
-    ? waitingCounts(
-        needsYou.data,
-        [...plans.shown, ...breakdowns.shown, ...interviews.shown, ...reviews.shown],
-        needsYou.data.dependencyAlerts.groups,
-      )
-    : null;
+  const config = useConfigChanges();
+  // An epic with a drafted breakdown waiting is counted there, not under "to break down".
+  const toBreakDown = useEpicsToBreakDown(
+    undefined,
+    breakdowns.shown.map((w) => w.epicKey),
+  );
+  if (!needsYou.data) return null;
+  const { dependencyAlerts, waitingMerges } = needsYou.data;
+  return waitingCounts(needsYou.data, {
+    decisions: [...plans.shown, ...breakdowns.shown, ...interviews.shown, ...reviews.shown],
+    alerts: [...dependencyAlerts.groups, ...dependencyAlerts.problems],
+    merges: waitingMerges.merges,
+    configProposals: config.data ?? [],
+    epicsToBreakDown: toBreakDown.shown,
+  });
 }
 
 /** "1 waiting on you", "3 waiting on you": tickets, drafts and plans alike. */
