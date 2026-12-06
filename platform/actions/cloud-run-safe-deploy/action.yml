@@ -44,7 +44,7 @@ inputs:
       settings as JSON (AI-575, ADR-0215): env, secret env refs, CPU, memory, scaling, timeout,
       concurrency, service account. Terraform writes it and ignores the service's template, so an
       apply never makes or routes a revision; the candidate gets exactly these settings (env and
-      secrets overwrite) and must pass its smoke test. Values listed in `sensitiveEnv` are masked.
+      secrets overwrite) and must pass its smoke test. Every env value not listed in `publicEnv` is masked.
       Unreadable (Terraform not applied yet): a warning, and the candidate keeps the service's
       current settings. Empty: the same, with no warning. Needs `secretAccessor` on the secret.
     required: false

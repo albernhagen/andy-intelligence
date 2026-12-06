@@ -431,7 +431,7 @@ describe("the script reading gcloud's output from stdin", () => {
     const input = JSON.stringify({
       version: 1,
       env: { ALLOWED_EMAILS: "a@x.com,b@y.com", PUBLIC_URL: "https://p" },
-      sensitiveEnv: ["ALLOWED_EMAILS"],
+      publicEnv: ["PUBLIC_URL"],
       memory: "1Gi",
     });
     const child = spawn(process.execPath, [script, "settings"], {
@@ -515,7 +515,7 @@ describe("runtimeSettings (AI-575)", () => {
   const base = {
     version: 1,
     env: { GCP_PROJECT_ID: "p-1", ALLOWED_EMAILS: "a@x.com,b@y.com" },
-    sensitiveEnv: ["ALLOWED_EMAILS"],
+    publicEnv: ["GCP_PROJECT_ID"],
     secrets: { RESEND_API_KEY: "resend-api-key:latest" },
     cpu: "1",
     memory: "1Gi",

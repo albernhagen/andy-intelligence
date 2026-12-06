@@ -203,7 +203,7 @@ export function runtimeSettings(input) {
   const known = new Set([
     "version",
     "env",
-    "sensitiveEnv",
+    "publicEnv",
     "secrets",
     "cpuIdle",
     ...Object.keys(SETTINGS_FIELDS),
@@ -213,7 +213,7 @@ export function runtimeSettings(input) {
 
   const env = settings.env ?? {};
   const secrets = settings.secrets ?? {};
-  const sensitive = settings.sensitiveEnv ?? [];
+  const publicEnv = settings.publicEnv ?? [];
   for (const [key, value] of Object.entries(env)) {
     if (!ENV_KEY.test(key)) throw new Error(`runtime settings: bad env name "${key}"`);
     if (typeof value !== "string" || /[\r\n]/.test(value))
@@ -225,8 +225,8 @@ export function runtimeSettings(input) {
       throw new Error(`runtime settings: secret ${key} must be "<secret id>:<version>"`);
     if (key in env) throw new Error(`runtime settings: ${key} is both an env value and a secret`);
   }
-  if (!Array.isArray(sensitive) || sensitive.some((key) => typeof key !== "string"))
-    throw new Error("runtime settings: sensitiveEnv must be a list of env names");
+  if (!Array.isArray(publicEnv) || publicEnv.some((key) => typeof key !== "string"))
+    throw new Error("runtime settings: publicEnv must be a list of env names");
 
   const flags = [];
   for (const [field, { flag, pattern }] of Object.entries(SETTINGS_FIELDS)) {
@@ -241,11 +241,11 @@ export function runtimeSettings(input) {
     flags.push(settings.cpuIdle ? "--cpu-throttling" : "--no-cpu-throttling");
   }
 
-  // Each sensitive value, whole and per comma-separated part (gcloud prints commas escaped).
+  // Every env value not listed in publicEnv, whole and per comma-separated part: a new env value
+  // is masked unless someone declares it public.
   const masks = new Set();
-  for (const key of sensitive) {
-    const value = env[key];
-    if (value === undefined) continue;
+  for (const [key, value] of Object.entries(env)) {
+    if (publicEnv.includes(key)) continue;
     for (const part of [value, ...value.split(",")])
       if (part.trim().length >= 3) masks.add(part.trim());
   }

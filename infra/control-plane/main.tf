@@ -309,8 +309,12 @@ locals {
   runtime_settings = {
     version = 1
     env     = local.runtime_env
-    # Masked in deploy logs: job logs are public (ADR-0015).
-    sensitiveEnv = ["ALLOWED_EMAILS", "EMAIL_FROM", "EMAIL_TO"]
+    # Every other env value is masked in deploy logs, which are public (ADR-0015): list a key here
+    # only if its value is safe to publish.
+    publicEnv = [
+      "GCP_PROJECT_ID", "FIREBASE_AUTH_DOMAIN", "PUBLIC_URL", "WATCHDOG_QUEUE",
+      "WATCHDOG_INVOKER_EMAIL", "MODEL_SCOUT_INVOKER_EMAIL", "AGENT_TOKEN_SYNC_INVOKER_EMAIL",
+    ]
     secrets = var.email_enabled ? {
       RESEND_API_KEY = "${google_secret_manager_secret.resend_api_key.secret_id}:latest"
     } : {}
