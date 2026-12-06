@@ -1,0 +1,190 @@
+import type { CodeHost, MergeQueueState, WorkTracker } from "@andy/contracts";
+import { readMainChecks } from "./merge-facts";
+import type { MainChecks } from "./merge-verdict";
+
+/**
+ * Re-runs a red default branch's failed required checks once (AI-595, ADR-0220) for the merge
+ * queue, reads whether the re-run settled, and files a ticket when a check passed only on its
+ * re-run. The re-run never counts as a fix: a check that needs one is nondeterministic, and the
+ * ticket asks for the cause to be fixed, never for retries.
+ */
+export interface MainRerunner {
+  /**
+   * Starts a re-run of each failed run of `checks` on the default branch's tip `sha`; returns the
+   * names a re-run started for (empty: the host refused them all, or a read failed).
+   */
+  rerunFailed(repo: string, sha: string, checks: readonly string[]): Promise<string[]>;
+  /** The default branch's required checks on `sha` now; null when they couldn't be read. */
+  mainState(repo: string, branch: string, sha: string): Promise<MainChecks | null>;
+  /** `checks` failed on `sha` and passed only on their re-run: one ticket per check, deduped. */
+  flaky(repo: string, projectId: string, sha: string, checks: readonly string[]): Promise<void>;
+}
+
+/** Checks one round re-runs at most (ADR-0028: each is an Actions job's minutes). */
+export const MAX_RERUNS_PER_ROUND = 20;
+const CLOSED = new Set(["done", "cancelled"]);
+const PASSED = new Set(["success", "neutral", "skipped"]);
+
+function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
+  console.log(JSON.stringify({ severity, message, component: "main-reruns", ...fields }));
+}
+
+const errorText = (err: unknown) =>
+  (err instanceof Error ? err.message : String(err)).slice(0, 2000);
+
+/** The ticket title for a check that passed only on its re-run: one open ticket per check. */
+export const flakyTitle = (check: string) => `Make the ${check} check deterministic`;
+
+export class MainCheckReruns implements MainRerunner {
+  constructor(
+    private readonly host: Pick<CodeHost, "listHeadChecks" | "listRequiredChecks" | "rerunCheck">,
+    private readonly tracker: Pick<WorkTracker, "listTickets" | "createTicket" | "addComment">,
+  ) {}
+
+  async rerunFailed(repo: string, sha: string, checks: readonly string[]): Promise<string[]> {
+    const names = [...new Set(checks)].slice(0, MAX_RERUNS_PER_ROUND);
+    if (names.length === 0) return [];
+    let runs;
+    try {
+      runs = await this.host.listHeadChecks(repo, sha, names);
+    } catch (err) {
+      log("WARNING", "main re-run: checks read failed", { repo, sha, error: errorText(err) });
+      return [];
+    }
+    const started = new Set<string>();
+    for (const run of runs.items) {
+      if (!names.includes(run.name) || run.status !== "completed") continue;
+      if (PASSED.has(run.conclusion ?? "") || !run.id) continue;
+      try {
+        if (await this.host.rerunCheck(repo, run.id)) started.add(run.name);
+        else log("INFO", "main re-run refused", { repo, sha, check: run.name, id: run.id });
+      } catch (err) {
+        log("WARNING", "main re-run failed", { repo, sha, check: run.name, error: errorText(err) });
+      }
+    }
+    return names.filter((n) => started.has(n));
+  }
+
+  mainState(repo: string, branch: string, sha: string): Promise<MainChecks | null> {
+    return readMainChecks(this.host, repo, branch, sha, "main-reruns");
+  }
+
+  async flaky(
+    repo: string,
+    projectId: string,
+    sha: string,
+    checks: readonly string[],
+  ): Promise<void> {
+    const open = (await this.tracker.listTickets(projectId, { archived: false })).filter(
+      (t) => !t.archived && !CLOSED.has(t.stage),
+    );
+    const commit = `https://github.com/${repo}/commit/${sha}`;
+    const seen = `\`${checks.join("`, `")}\` failed on the default branch at [${sha.slice(0, 12)}](${commit}) and passed when the merge queue re-ran it once.`;
+    for (const check of checks.slice(0, MAX_RERUNS_PER_ROUND)) {
+      const title = flakyTitle(check);
+      const found = open.find((t) => t.title === title);
+      if (found) {
+        await this.tracker.addComment(projectId, found.id, `Seen again: ${seen}`, "system");
+        log("INFO", "flaky check seen again", { repo, check, ticket: found.key });
+        continue;
+      }
+      const ticket = await this.tracker.createTicket(
+        projectId,
+        {
+          title,
+          type: "bug",
+          body: [
+            `The required check \`${check}\` on ${repo} is nondeterministic: ${seen}`,
+            "",
+            "The re-run kept the merge queue moving; it is not a fix. Find what makes the check depend on timing, order, shared state or the runner's load, and make it deterministic. Don't add retries, longer timeouts alone, or skips.",
+          ].join("\n"),
+        },
+        "system",
+      );
+      log("WARNING", "flaky check ticket filed", { repo, check, ticket: ticket.key });
+    }
+  }
+}
+
+/** The queue's record as the rounds see it: a read, and a compare-and-set change (null: none). */
+export interface RoundRecord {
+  get(repo: string): Promise<MergeQueueState>;
+  /** True when `change` returned a next state and it was stored. */
+  update(repo: string, change: (q: MergeQueueState) => MergeQueueState | null): Promise<boolean>;
+}
+
+/**
+ * The merge queue's re-run rounds (AI-595, ADR-0220), kept on its record as `mainRerun`: one
+ * round per red tip commit, and nothing merges onto that tip until the round settles.
+ */
+export class RerunRounds {
+  constructor(
+    private readonly reruns: MainRerunner,
+    private readonly record: RoundRecord,
+    private readonly now: () => Date,
+  ) {}
+
+  /**
+   * The one round on main's red tip `sha`. Returns the checks re-run when a round started now
+   * (the head waits, no hold yet); null when this tip already had its round (marked red again if
+   * it was running), the tip isn't known, or the host refused every re-run (not recorded: the
+   * next event on the tip tries again, e.g. once its run ends).
+   */
+  async start(repo: string, checks: string[], sha: string | null): Promise<string[] | null> {
+    if (sha === null) return null;
+    const round = (await this.record.get(repo)).mainRerun;
+    if (round?.sha === sha) {
+      if (round.outcome === "running") await this.settle(repo, sha, "failed");
+      return null;
+    }
+    const started = await this.reruns.rerunFailed(repo, sha, checks);
+    if (started.length === 0) return null;
+    const at = this.now().toISOString();
+    const stored = started.map((c) => c.slice(0, 256));
+    await this.record.update(repo, (q) => ({
+      ...q,
+      mainRerun: { sha, checks: stored, at, outcome: "running" },
+    }));
+    log("WARNING", "merge queue main re-run", { repo, sha, checks: started });
+    return started;
+  }
+
+  /**
+   * Before merging onto main's tip `sha`, its round (if any) must have settled: `go`, else what
+   * the head waits for. A round that passed files the flaky-check tickets once.
+   */
+  async settled(repo: string, projectId: string, branch: string, sha: string): Promise<string> {
+    const round = (await this.record.get(repo)).mainRerun;
+    if (round?.sha !== sha || round.outcome !== "running") return "go";
+    const state = await this.reruns.mainState(repo, branch, sha);
+    if (state === null) return "main_rerun: checks unknown";
+    if (state.state === "running") return `main_rerun: ${round.checks.join(", ")}`;
+    if (state.state === "failed") {
+      // Red again between the judgement and now: the next judgement holds.
+      await this.settle(repo, sha, "failed");
+      return `main_red: ${state.failing.join(", ")}`;
+    }
+    if (await this.settle(repo, sha, "passed")) {
+      try {
+        await this.reruns.flaky(repo, projectId, sha, round.checks);
+      } catch (err) {
+        log("ERROR", "merge queue flaky ticket failed", { repo, sha, error: errorText(err) });
+      }
+    }
+    return "go";
+  }
+
+  /** Records a running round's outcome; true when this call changed it (so it acts once). */
+  private async settle(repo: string, sha: string, outcome: "passed" | "failed") {
+    const changed = await this.record.update(repo, (q) =>
+      q.mainRerun?.sha === sha && q.mainRerun.outcome === "running"
+        ? { ...q, mainRerun: { ...q.mainRerun, outcome } }
+        : null,
+    );
+    if (changed) {
+      const severity = outcome === "passed" ? "WARNING" : "INFO";
+      log(severity, `merge queue main re-run ${outcome}`, { repo, sha });
+    }
+    return changed;
+  }
+}

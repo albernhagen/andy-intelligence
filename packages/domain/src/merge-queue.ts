@@ -9,6 +9,7 @@ import {
   type MergeQueueStore,
   type MergeWaitReason,
 } from "@andy/contracts";
+import { RerunRounds, type MainRerunner } from "./main-reruns";
 import type { MergeVerdict } from "./merge-verdict";
 
 /**
@@ -35,6 +36,10 @@ import type { MergeVerdict } from "./merge-verdict";
  *   cap is paused. The repo's record keeps when the hold began; past `MAX_MAIN_RED_HOLD_MS` one
  *   Needs-you note names the failing checks. The first judgement with main not red releases it,
  *   from a check-run event (main's checks finishing) or a push: no polling.
+ * - **Re-run once** (AI-595, ADR-0220): before holding, the queue re-runs main's failed required
+ *   checks once per tip commit (`mainRerun`). While the re-run has no verdict nothing merges onto
+ *   that tip. Red again: the hold above. Green: the queue moves on and a ticket asks for the
+ *   check to be made deterministic; the re-run never counts as a fix.
  *
  * The queue moves on events (webhooks, `merge_pr` calls): no polling job. The hold cap is checked
  * on the next event in its repo.
@@ -216,6 +221,7 @@ const parked = (e: MergeQueueEntry) =>
 
 export class MergeQueue {
   private readonly judges = new Map<MergeQueueKind, QueueJudge>();
+  private readonly rounds: RerunRounds | null;
 
   constructor(
     private readonly store: MergeQueueStore,
@@ -224,7 +230,24 @@ export class MergeQueue {
     /** Test seam: a new lease holder ID per advance. */
     // Web Crypto, not node:crypto: @andy/domain is also bundled for the browser (UI e2e).
     private readonly newHolder: () => string = () => globalThis.crypto.randomUUID(),
-  ) {}
+    /** AI-595: re-runs a red main's failed checks once; null: holds at once, as before. */
+    reruns: MainRerunner | null = null,
+  ) {
+    this.rounds = reruns
+      ? new RerunRounds(
+          reruns,
+          {
+            get: (repo) => this.store.get(repo),
+            update: (repo, change) =>
+              this.write(repo, (q) => {
+                const next = change(q);
+                return { next, result: next !== null };
+              }),
+          },
+          this.now,
+        )
+      : null;
+  }
 
   /** Each entry point registers its judge once, at startup. */
   register(kind: MergeQueueKind, judge: QueueJudge): void {
@@ -306,7 +329,9 @@ export class MergeQueue {
     const q = await this.store.get(repo);
     if (q.entries.length === 0) return [];
     const named = q.entries.filter((e) => prNumbers.includes(e.number));
-    const held = q.mainRed !== null && (this.onRedTip(q, completedCheckSha) || this.redPastCap(q));
+    const held =
+      (q.mainRed !== null && (this.onRedTip(q, completedCheckSha) || this.redPastCap(q))) ||
+      (q.mainRerun?.outcome === "running" && q.mainRerun.sha === completedCheckSha);
     const stale = q.entries.some((e) => this.stale(e));
     if (!defaultBranchMoved && named.length === 0 && !held && !stale) return [];
     const onlyNamedChecks =
@@ -586,13 +611,16 @@ export class MergeQueue {
     const j = await judge.judge(repo, head);
     if (mainNotRed(j)) await this.release(repo);
     switch (j.state) {
-      case "held":
+      case "held": {
+        const rerun = await this.rounds?.start(repo, j.checks, j.mainSha);
+        if (rerun) return wait(`main_rerun: ${rerun.join(", ")}`, { headSha: j.headSha });
         await this.hold(repo, head, j.checks, j.mainSha);
         // Paused while held: the head's own hold cap starts again once main is green.
         return wait(`main_red: ${j.checks.join(", ") || "a required check failed"}`, {
           headSha: j.headSha,
           judgedSince: null,
         });
+      }
       case "gone":
         return drop(j.detail, "none");
       case "failed":
@@ -635,6 +663,9 @@ export class MergeQueue {
           log("INFO", "merge queue base moved", { ...fields, judged: j.baseSha, tip });
           return wait("base moved", { headSha: j.headSha }, "rescan");
         }
+        const settled =
+          (await this.rounds?.settled(repo, head.projectId, j.baseRef, j.baseSha)) ?? "go";
+        if (settled !== "go") return wait(settled, { headSha: j.headSha });
         if (!(await this.renewLease(repo, holder))) {
           log("WARNING", "merge queue lease lost before merging", fields);
           return wait("lease lost", { headSha: j.headSha });

@@ -9,6 +9,7 @@ import {
   SyncRuns,
   CiFixRuns,
   MergeHoldReader,
+  MainCheckReruns,
   MergeQueue,
   ProjectService,
   RefineDispatcher,
@@ -522,7 +523,14 @@ export function createServices(raw: AppDeps): Services {
   // default branch (the gate's and merge_pr's) is serialised per repo across instances.
   const mergeQueues = deps.mergeQueues ?? new InMemoryMergeQueueStore();
   const mergeQueue = connection
-    ? new MergeQueue(mergeQueues, new ConnectedCodeHost(connection), now)
+    ? new MergeQueue(
+        mergeQueues,
+        new ConnectedCodeHost(connection),
+        now,
+        undefined,
+        // AI-595: a red main's failed checks are re-run once before the queue holds.
+        new MainCheckReruns(new ConnectedCodeHost(connection), deps.tracker),
+      )
     : null;
   // AI-220: MCP `merge_pr`, through the connected host with the gate's findings source.
   const merges = new PullRequestMerger(

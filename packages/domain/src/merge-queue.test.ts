@@ -1,6 +1,8 @@
 import { InMemoryMergeQueueStore, MERGE_QUEUE_MAX_ENTRIES } from "@andy/contracts";
 import type { MergeQueueEntry } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { MainRerunner } from "./main-reruns";
+import type { MainChecks } from "./merge-verdict";
 import {
   MAX_HEAD_HOLD_MS,
   MAX_MAIN_RED_HOLD_MS,
@@ -421,6 +423,7 @@ describe("MergeQueue", () => {
         ],
         lease: { holder: "crashed", until },
         mainRed: null,
+        mainRerun: null,
         version: 0,
       },
       0,
@@ -734,5 +737,173 @@ describe("MergeQueue while main is red (AI-382)", () => {
     world.prs.get(1)!.open = false;
     await q.advanceFor(REPO, [1], false);
     expect(await store.get(REPO)).toMatchObject({ entries: [], mainRed: null });
+  });
+});
+
+describe("MergeQueue re-runs a red main once (AI-595)", () => {
+  let store: InMemoryMergeQueueStore;
+  let world: World;
+  let reruns: FakeReruns;
+  const queue = () => {
+    const q = new MergeQueue(
+      store,
+      world,
+      () => new Date("2026-12-06T10:00:00.000Z"),
+      undefined,
+      reruns,
+    );
+    q.register("merge_pr", world);
+    return q;
+  };
+  const offer = (q: MergeQueue, number: number) =>
+    q.offer(REPO, {
+      projectId: "ai",
+      number,
+      kind: "merge_pr",
+      actor: "andy",
+      headSha: world.prs.get(number)!.head,
+    });
+
+  class FakeReruns implements MainRerunner {
+    readonly started: { sha: string; checks: readonly string[] }[] = [];
+    readonly flakies: { projectId: string; sha: string; checks: readonly string[] }[] = [];
+    refuse = false;
+    state: MainChecks | null = { state: "running", failing: [] };
+    async rerunFailed(_repo: string, sha: string, checks: readonly string[]) {
+      if (this.refuse) return [];
+      this.started.push({ sha, checks });
+      return [...checks];
+    }
+    async mainState() {
+      return this.state;
+    }
+    async flaky(_repo: string, projectId: string, sha: string, checks: readonly string[]) {
+      this.flakies.push({ projectId, sha, checks });
+    }
+  }
+
+  beforeEach(() => {
+    store = new InMemoryMergeQueueStore();
+    world = new World();
+    world.tip = MAIN_TIP;
+    reruns = new FakeReruns();
+    vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+
+  it("GivenARedMain_WhenAPrIsOffered_ThenItsFailedChecksAreRerunOnceAndNothingIsHeldYet", async () => {
+    world.red.set(REPO, ["ci"]);
+    world.add(1);
+    expect(await offer(queue(), 1)).toMatchObject({ result: "queued", reason: "main_rerun: ci" });
+    expect(reruns.started).toEqual([{ sha: MAIN_TIP, checks: ["ci"] }]);
+    const q = await store.get(REPO);
+    expect(q.mainRed).toBeNull();
+    expect(q.mainRerun).toMatchObject({ sha: MAIN_TIP, checks: ["ci"], outcome: "running" });
+    expect(world.merges).toEqual([]);
+  });
+
+  it("GivenARerunStillRunning_WhenACheckCompletesOnTheTip_ThenNothingMergesOntoIt", async () => {
+    world.red.set(REPO, ["ci"]);
+    world.add(1);
+    const q = queue();
+    await offer(q, 1);
+    // The re-run is in flight: main's checks read as running, so the judge sees no red.
+    world.red.delete(REPO);
+    expect(await q.advanceFor(REPO, [], false, MAIN_TIP)).toEqual([
+      { number: 1, outcome: "waiting", reason: "main_rerun: ci" },
+    ]);
+    expect(world.merges).toEqual([]);
+  });
+
+  it("GivenARerunThatPasses_WhenTheQueueMoves_ThenItMergesAndFilesOneFlakyTicket", async () => {
+    world.red.set(REPO, ["ci"]);
+    world.add(1);
+    const q = queue();
+    await offer(q, 1);
+    world.red.delete(REPO);
+    reruns.state = { state: "passed", failing: [] };
+    await q.advanceFor(REPO, [], false, MAIN_TIP);
+    expect(world.merges).toEqual([1]);
+    expect(reruns.flakies).toEqual([{ projectId: "ai", sha: MAIN_TIP, checks: ["ci"] }]);
+    expect((await store.get(REPO)).mainRerun?.outcome).toBe("passed");
+    // The next merge is onto a new tip: no second ticket.
+    world.add(2);
+    await offer(q, 2);
+    expect(world.merges).toEqual([1, 2]);
+    expect(reruns.flakies).toHaveLength(1);
+  });
+
+  it("GivenARerunThatFailsAgain_WhenTheQueueMoves_ThenItHoldsAndNeverRerunsThatTipAgain", async () => {
+    world.red.set(REPO, ["ci"]);
+    world.add(1);
+    const q = queue();
+    await offer(q, 1);
+    expect(await q.advanceFor(REPO, [], false, MAIN_TIP)).toEqual([
+      { number: 1, outcome: "waiting", reason: "main_red: ci" },
+    ]);
+    await q.advanceFor(REPO, [], false, MAIN_TIP);
+    expect(reruns.started).toHaveLength(1);
+    const state = await store.get(REPO);
+    expect(state.mainRerun?.outcome).toBe("failed");
+    expect(state.mainRed).toMatchObject({ checks: ["ci"], sha: MAIN_TIP });
+    expect(reruns.flakies).toEqual([]);
+  });
+
+  it("GivenAFailedRerunOfTheSameTipAtMergeTime_WhenRead_ThenItWaitsAndMarksItFailed", async () => {
+    world.red.set(REPO, ["ci"]);
+    world.add(1);
+    const q = queue();
+    await offer(q, 1);
+    world.red.delete(REPO);
+    reruns.state = { state: "failed", failing: ["ci"] };
+    expect(await q.advanceFor(REPO, [], false, MAIN_TIP)).toEqual([
+      { number: 1, outcome: "waiting", reason: "main_red: ci" },
+    ]);
+    expect((await store.get(REPO)).mainRerun?.outcome).toBe("failed");
+    expect(world.merges).toEqual([]);
+  });
+
+  it("GivenUnreadableMainChecksDuringARerun_WhenTheQueueMoves_ThenItWaits", async () => {
+    world.red.set(REPO, ["ci"]);
+    world.add(1);
+    const q = queue();
+    await offer(q, 1);
+    world.red.delete(REPO);
+    reruns.state = null;
+    expect(await q.advanceFor(REPO, [], false, MAIN_TIP)).toEqual([
+      { number: 1, outcome: "waiting", reason: "main_rerun: checks unknown" },
+    ]);
+  });
+
+  it("GivenEveryRerunRefused_WhenHeld_ThenItHoldsAtOnceAndTheNextEventTriesAgain", async () => {
+    world.red.set(REPO, ["ci"]);
+    world.add(1);
+    reruns.refuse = true;
+    const q = queue();
+    expect(await offer(q, 1)).toMatchObject({ reason: "main_red: ci" });
+    expect((await store.get(REPO)).mainRerun).toBeNull();
+    reruns.refuse = false;
+    expect(await q.advanceFor(REPO, [], false, MAIN_TIP)).toEqual([
+      { number: 1, outcome: "waiting", reason: "main_rerun: ci" },
+    ]);
+  });
+
+  it("GivenARerunOnAnOlderTip_WhenANewTipIsRed_ThenItGetsItsOwnRound", async () => {
+    world.red.set(REPO, ["ci"]);
+    world.add(1);
+    const q = queue();
+    await store.put(
+      {
+        ...(await store.get(REPO)),
+        mainRerun: {
+          sha: sha(9),
+          checks: ["ci"],
+          at: "2026-12-06T09:00:00.000Z",
+          outcome: "failed",
+        },
+      },
+      0,
+    );
+    await offer(q, 1);
+    expect(reruns.started).toEqual([{ sha: MAIN_TIP, checks: ["ci"] }]);
   });
 });
