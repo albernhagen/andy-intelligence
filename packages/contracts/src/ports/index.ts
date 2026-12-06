@@ -43,6 +43,7 @@ import {
   type CodeHostConnection,
   type ChangedFile,
   type FileProposal,
+  type AppAccess,
   type BaselineProposal,
   type RepoSettingRead,
   type RepoSettingMethod,
@@ -874,6 +875,11 @@ export interface CodeHost {
    * already exists or the host refuses; a branch this call created is deleted again.
    */
   proposeFiles(fullName: string, proposal: BaselineProposal): Promise<ProposedPullRequest | null>;
+  /**
+   * What the App's installation on the repo has accepted (AI-563): whether it may write workflow
+   * files, and where the owner accepts new permissions. Null when the App isn't installed.
+   */
+  appAccess(fullName: string): Promise<AppAccess | null>;
   /**
    * One read of a repo setting for the baseline report (AI-113): `subpath` is the code host's API
    * path under the repo (e.g. `rulesets`, `labels/x`; "" is the repo itself), read with the

@@ -29,15 +29,10 @@ const BASE: Record<OnboardingStepKey, Base> = {
   },
   baseline_pr: {
     key: "baseline_pr",
-    label: "Finish the baseline PR",
+    label: "Merge the baseline PR",
     instruction:
-      "Ran onboard? It opened and merged the baseline PR: nothing to do. Else, on the App's baseline PR: run its finish command (the description has the line with the sha), review, merge.",
-    commands: [
-      {
-        label: "Add what the App left out",
-        text: cmd(`finish ${REPO} --ref <sha> --branch baseline/<sha7>`),
-      },
-    ],
+      "Review and merge the App's baseline PR: it opens when the repo is added and holds every missing baseline file, workflows included. Nothing to run.",
+    commands: [],
     link: { label: "Open the repo's pull requests", url: gh("/pulls") },
     how: "live",
   },
