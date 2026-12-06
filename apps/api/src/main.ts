@@ -9,6 +9,8 @@ import {
   FirestoreDigestSummaryStore,
   GcpCodeHostConnectionStore,
   SecretManagerVersions,
+  SecretManagerAgentTokenSource,
+  FirestoreAgentTokenSyncLedger,
   FirestoreOAuthGrantStore,
   FirestoreQuotaStore,
   FirestoreDeploymentStore,
@@ -154,6 +156,16 @@ async function main() {
     modelScout:
       publicUrl && process.env.MODEL_SCOUT_INVOKER_EMAIL
         ? { publicUrl, invokerEmail: process.env.MODEL_SCOUT_INVOKER_EMAIL }
+        : undefined,
+    // Agent token sync (AI-565, ADR-0212): on when its scheduler's service account is set.
+    agentTokenSync:
+      publicUrl && process.env.AGENT_TOKEN_SYNC_INVOKER_EMAIL
+        ? {
+            source: new SecretManagerAgentTokenSource(projectId),
+            ledger: new FirestoreAgentTokenSyncLedger(db),
+            publicUrl,
+            invokerEmail: process.env.AGENT_TOKEN_SYNC_INVOKER_EMAIL,
+          }
         : undefined,
     mcp: publicUrl
       ? {
