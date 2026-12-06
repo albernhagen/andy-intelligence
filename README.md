@@ -86,6 +86,8 @@ GitHub (ADR-0043: GitHub App setup from the UI) is on when `PUBLIC_URL` is set: 
 
 Chat on the Claude subscription (AI-461, ADR-0185) is on when `CLAUDE_BIN` names the Claude Code binary (the image sets `/opt/claude/claude`), the secret `claude-subscription-token` has a version and a project's routing sets the switch; locally it is off. Setup: [`docs/runbooks/claude-chat.md`](docs/runbooks/claude-chat.md).
 
+Agent token sync (AI-565, ADR-0212) is on when `AGENT_TOKEN_SYNC_INVOKER_EMAIL` is set (Terraform): every 30 minutes `POST /jobs/agent-token-sync` writes the Claude token in Secret Manager `claude-code-oauth-token` to each project repo's `CLAUDE_CODE_OAUTH_TOKEN` secrets. Setup: [`docs/runbooks/github-app.md`](docs/runbooks/github-app.md) §10, §11.
+
 ### Web UI (M1.3: UI: tickets + inbox; AI-26: Design source and app shell)
 
 Design rules: [`apps/web/design.md`](apps/web/design.md). One shell on every screen (AI-370): on desktop a left sidebar with the project picker (the scope, remembered), Inbox, Board, Roadmap, Work, Dashboards, What's new (in a project), the projects with their Needs-you counts, the quota, "Search and commands" (Cmd+K: tickets and commands) and a Settings menu (project settings, GitHub, Local runners, Models, Email, theme, Sign out); on a phone a header and a bottom bar.

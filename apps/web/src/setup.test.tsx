@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Toaster, resetToasts } from "@/components/ui/toast";
+import { SHOWN_CHECK_MS } from "@/lib/query-client";
 import { BASELINE_FILES, BRIEF_PATH, DISCOVERY_PATH, renderBrief } from "@andy/domain";
 import {
+  AGENT_TOKEN_SECRET_PATHS,
   DEFAULT_ROUTING,
   InMemoryChatModel,
   type BriefAnswers,
@@ -61,6 +63,10 @@ async function onboard(h: ReturnType<typeof renderApp>, routingConfirmed = true)
     status: 200,
     data: { branch_policies: [{ name: "main", type: "branch" }] },
   });
+  // AI-565: both token secrets set (their names read back; never a value).
+  for (const path of Object.values(AGENT_TOKEN_SECRET_PATHS)) {
+    h.codeHost.settings.set(`${key}#${path}`, { status: 200, data: {} });
+  }
   const mark = { by: "andy@example.com", at: "2026-11-25T12:00:00.000Z" };
   await h.tracker.updateProject("trl", {
     setupMarks: { reusable_workflows: mark, reviewer_token: mark, agent_environment: mark },
@@ -388,12 +394,68 @@ describe("setup path", () => {
       }),
     );
     await h.user.click(screen.getByRole("button", { name: /^Approve 2, park 1/ }));
-    // In the toast list: Radix also copies a new toast's text into a live announcer for a moment.
-    const toasts = within(screen.getByRole("region", { name: /^Notifications/ }));
+    // Within the toast list: Radix also puts a hidden copy of a new toast at the body's end for
+    // about a second, for screen readers, so a page-wide query found two once it rendered.
+    const toasts = within(screen.getByRole("region", { name: /Notifications/ }));
     expect(await toasts.findByText("A milestone wasn't parked")).toBeTruthy();
-    expect(toasts.getByText(/couldn't park M3: Share/)).toBeTruthy();
     expect(await screen.findByRole("heading", { name: "Prove one refine" })).toBeTruthy();
-    expect(toasts.getByText("A milestone wasn't parked")).toBeTruthy();
+    // Past the net's check (query-client.ts): the hook's toast is the only one that says it.
+    await new Promise((r) => setTimeout(r, SHOWN_CHECK_MS + 50));
+    expect(toasts.getAllByText(/couldn't park M3: Share/)).toHaveLength(1);
+  });
+
+  it("GivenMilestonesThatFailToLoadAfterApproval_WhenAndyParksOne_ThenOneToastSaysIt", async () => {
+    resetToasts();
+    render(<Toaster />);
+    let decided = false;
+    const h = renderApp("/p/trl/setup", {
+      githubConnected: true,
+      beforeFetch: async (request) => {
+        if (request.method === "POST" && request.url.includes("/plan/decision")) decided = true;
+        else if (decided && request.method === "GET" && request.url.endsWith("/milestones"))
+          throw new Error("network down");
+      },
+    });
+    await h.tracker.createProject({ name: "Trail log", key: "TRL", repos: [REPO] });
+    await onboard(h);
+    h.codeHost.files.set(BRIEF_PATH, "# Project brief");
+    await h.tracker.updateProject("trl", { projectPlan: plan });
+    await h.queryClient.invalidateQueries();
+    await screen.findByRole("heading", { name: "Approve the plan" });
+    await h.user.click(
+      within(screen.getByRole("group", { name: "M3: Share" })).getByRole("button", {
+        name: "Park",
+      }),
+    );
+    await h.user.click(screen.getByRole("button", { name: /^Approve 2, park 1/ }));
+    const toasts = within(screen.getByRole("region", { name: /Notifications/ }));
+    expect(await toasts.findByText("A milestone wasn't parked")).toBeTruthy();
+    await new Promise((r) => setTimeout(r, SHOWN_CHECK_MS + 50));
+    expect(toasts.getAllByText(/couldn't load milestones to park/)).toHaveLength(1);
+  });
+
+  it("GivenAnApprovalThatFails_WhenAndyApproves_ThenTheStepSaysItOnceAndNoParkToast", async () => {
+    resetToasts();
+    render(<Toaster />);
+    const h = renderApp("/p/trl/setup", {
+      githubConnected: true,
+      beforeFetch: async (request) => {
+        if (request.method === "POST" && request.url.includes("/plan/decision"))
+          throw new Error("network down");
+      },
+    });
+    await h.tracker.createProject({ name: "Trail log", key: "TRL", repos: [REPO] });
+    await onboard(h);
+    h.codeHost.files.set(BRIEF_PATH, "# Project brief");
+    await h.tracker.updateProject("trl", { projectPlan: plan });
+    await h.queryClient.invalidateQueries();
+    await screen.findByRole("heading", { name: "Approve the plan" });
+    await h.user.click(screen.getByRole("button", { name: /^Approve 3/ }));
+    expect(await screen.findByRole("alert")).toHaveProperty("textContent", "network down");
+    await new Promise((r) => setTimeout(r, SHOWN_CHECK_MS + 50));
+    expect(screen.getByRole("heading", { name: "Approve the plan" })).toBeTruthy();
+    const toasts = within(screen.getByRole("region", { name: /Notifications/ }));
+    expect(toasts.queryByText(/network down/)).toBeNull();
   });
 
   it("GivenASubmittedBrief_WhenAndyReloadsAndEditsIt_ThenEveryAnswerIsStillThere", async () => {
@@ -439,6 +501,10 @@ describe("setup path", () => {
   it("GivenAHandStepTheAppCantRead_WhenAndyMarksItDone_ThenItShowsMarkedByHandAndTheNextStepOpens", async () => {
     const h = await project("/p/trl/setup");
     await h.tracker.updateProject("trl", { setupMarks: {} });
+    // The App may not read secrets yet (AI-565): the token step waits for a mark too.
+    for (const path of Object.values(AGENT_TOKEN_SECRET_PATHS)) {
+      h.codeHost.settings.set(`${REPO.toLowerCase()}#${path}`, { status: 403, data: null });
+    }
     await h.queryClient.invalidateQueries();
     expect(await screen.findByRole("heading", { name: "Allow reusable workflows" })).toBeTruthy();
     const link = screen.getByRole("link", { name: /Open Actions settings/ });

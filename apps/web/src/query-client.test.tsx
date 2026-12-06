@@ -4,20 +4,12 @@ import { QueryClientProvider, useMutation } from "@tanstack/react-query";
 import { Toaster, resetToasts } from "@/components/ui/toast";
 import { WriteProgress } from "@/components/WriteProgress";
 import { ApiError } from "@/lib/api";
-import { SHOWN_CHECK_MS, makeQueryClient } from "@/lib/query-client";
+import { SHOWN_CHECK_MS, SaidError, makeQueryClient } from "@/lib/query-client";
 
 /** AI-449: no silent buttons. A failed write is always seen; a write in flight shows a cue. */
 
-function Write({
-  fn,
-  showsError,
-  toastsOwnError,
-}: {
-  fn: () => Promise<unknown>;
-  showsError?: boolean;
-  toastsOwnError?: boolean;
-}) {
-  const write = useMutation({ mutationFn: fn, meta: toastsOwnError ? { toastsOwnError } : {} });
+function Write({ fn, showsError }: { fn: () => Promise<unknown>; showsError?: boolean }) {
+  const write = useMutation({ mutationFn: fn });
   return (
     <>
       <button onClick={() => write.mutate()}>Save</button>
@@ -52,13 +44,6 @@ describe("makeQueryClient", () => {
     expect(screen.getByText("Changed since you opened it: title")).toBeTruthy();
   });
 
-  it("GivenAWriteThatToastsItsOwnError_WhenItFails_ThenTheNetAddsNoSecondToast", async () => {
-    renderWrite({ fn: () => Promise.reject(new Error("network down")), toastsOwnError: true });
-    screen.getByRole("button", { name: "Save" }).click();
-    await settle();
-    expect(screen.queryByText("That didn't work")).toBeNull();
-  });
-
   it("GivenAScreenThatShowsTheFailure_WhenAWriteFails_ThenNoToastRepeatsIt", async () => {
     renderWrite({
       fn: () => Promise.reject(new Error("Paused by the spend cap")),
@@ -67,6 +52,15 @@ describe("makeQueryClient", () => {
 
     screen.getByRole("button", { name: "Save" }).click();
     expect((await screen.findByRole("alert")).textContent).toBe("Paused by the spend cap");
+    await settle();
+
+    expect(screen.queryByText("That didn't work")).toBeNull();
+  });
+
+  it("GivenAnErrorItsHookAlreadySaid_WhenTheWriteFailsUnshown_ThenTheNetAddsNoToast", async () => {
+    renderWrite({ fn: () => Promise.reject(new SaidError("Already toasted")) });
+
+    screen.getByRole("button", { name: "Save" }).click();
     await settle();
 
     expect(screen.queryByText("That didn't work")).toBeNull();

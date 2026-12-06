@@ -45,7 +45,7 @@ Step 1 of AI-285: Web UI and MCP parity: every action in both, enforced by a tes
 | List local runners | `GET /runners` | `list_runners` (AI-294) |
 | Revoke a local runner | `POST /runners/:id/revoke` | `revoke_runner`, owner only (AI-351, ADR-0143) |
 | Settings changes: list, revert                           | `GET …/config-changes`, `POST …/config-changes/:id/revert`                      | `list_settings_changes`, `revert_settings_change`                                                                          |
-| Config proposals: list, accept, reject, sweep            | `GET /config-changes`, `POST …/accept`, `…/reject`, `…/config-proposals/sweep`  | `list_config_changes`, `accept_config_change`, `reject_config_change`, `sweep_config_proposals`                            |
+| Config proposals: list, accept, reject, sweep            | `GET /config-changes`, `POST …/accept`, `…/reject`, `…/decide`, `…/config-proposals/sweep` | `list_config_changes`, `accept_config_change`, `reject_config_change`, `sweep_config_proposals`                            |
 | Pause, runs at once                                      | `PATCH /projects/:id`                                                           | `set_paused`, `set_runs_at_once`                                                                                           |
 | Needs-you email: configured?, test send | `GET /notify/email`, `POST /notify/email/test` | `set_email_notifications` and `test_email` (AI-289) report `emailConfigured`; today's count and cap are web-only |
 | Daily digest email: on/off, hour, send now (AI-558) | `GET /notify/email` (`digest`), `PATCH /notify/email/digest`, `POST /notify/email/digest/send` | `set_daily_digest` (no fields: read), `send_digest_now` |
