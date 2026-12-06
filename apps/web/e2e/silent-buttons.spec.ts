@@ -73,8 +73,8 @@ type Press = { state: "gone" } | { state: "changed" | "silent" | "disabled"; nam
  */
 async function press(page: Page, index: number): Promise<Press> {
   return page.evaluate(
-    ({ mark, index, quietFrames, maxFrames, neverSettled }) =>
-      new Promise<Press>((resolve, reject) => {
+    ({ mark, index, quietFrames }) =>
+      new Promise<Press>((resolve) => {
         const el = document.querySelector<HTMLElement>(`[${mark}="${index}"]`);
         if (!el || !el.checkVisibility()) return resolve({ state: "gone" });
         const name = (el.getAttribute("aria-label") ?? el.textContent ?? "").trim() || "(no name)";
@@ -107,19 +107,13 @@ async function press(page: Page, index: number): Promise<Press> {
         el.dispatchEvent(new PointerEvent("pointerup", { ...init, pointerType: "mouse" }));
         el.dispatchEvent(new MouseEvent("mouseup", init));
         el.dispatchEvent(new MouseEvent("click", init));
+        // No cap: any change ends the wait, and a request that never ends is the test's timeout.
         let quiet = 0;
-        let frames = 0;
         const frame = () => {
           const done = changed || location.href !== url;
           const idle = window.__appIdle?.() ?? true;
           quiet = idle ? quiet + 1 : 0;
-          if (!done && quiet < quietFrames) {
-            if (++frames >= maxFrames) {
-              observer.disconnect();
-              return reject(new Error(`${neverSettled}: ${name}, after ${maxFrames} frames`));
-            }
-            return requestAnimationFrame(frame);
-          }
+          if (!done && quiet < quietFrames) return requestAnimationFrame(frame);
           observer.disconnect();
           // The picked option of a toggle, or the picked row of a list, is right to do nothing
           // when picked again.
@@ -130,7 +124,7 @@ async function press(page: Page, index: number): Promise<Press> {
         };
         requestAnimationFrame(frame);
       }),
-    { mark: MARK, index, ...SETTLE },
+    { mark: MARK, index, quietFrames: SETTLE.quietFrames },
   );
 }
 

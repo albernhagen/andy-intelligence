@@ -6,8 +6,9 @@ import type { Page } from "@playwright/test";
  * no write, no failed write still deciding on its toast) and two rendered frames in a row
  * changed nothing in the DOM: whatever the last response set off has been committed.
  *
- * A page that never settles (a poll that keeps changing it) fails with a message after
- * `MAX_FRAMES`; that cap only stops a hang, it never decides a result.
+ * A page whose DOM keeps changing while the app is idle (an animation, a timer) never settles:
+ * it fails after `MAX_FRAMES` such frames. Frames with a request in flight don't count, so a slow
+ * response is waited for (the test's own timeout stops a hung one); the cap never decides a result.
  */
 export const MAX_FRAMES = 600;
 
@@ -44,12 +45,13 @@ export function settleInPage(args: {
     const frame = () => {
       const idle = window.__appIdle?.() ?? true;
       quiet = idle && !changed ? quiet + 1 : 0;
-      changed = false;
       if (quiet >= args.quietFrames) {
         observer.disconnect();
         return resolve();
       }
-      if (++frames >= args.maxFrames) {
+      if (idle && changed) frames++;
+      changed = false;
+      if (frames >= args.maxFrames) {
         observer.disconnect();
         return reject(
           new Error(`${args.neverSettled}: still changing after ${args.maxFrames} frames`),
