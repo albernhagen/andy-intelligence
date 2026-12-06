@@ -62,10 +62,12 @@ function ChangeRow({
   const routing = change.entity === "routing";
   const fields = routing
     ? [`Routing: ${Object.keys(change.diff).join(", ")} changed`]
-    : Object.entries(change.diff).map(
-        ([field, value]) =>
-          `${settingLabel(field)}: ${show(field, value, "from")} → ${show(field, value, "to")}`,
-      );
+    : change.entity === "baseline"
+      ? Object.entries(change.diff).map(([key, value]) => baselineText(key, value))
+      : Object.entries(change.diff).map(
+          ([field, value]) =>
+            `${settingLabel(field)}: ${show(field, value, "from")} → ${show(field, value, "to")}`,
+        );
   return (
     <li aria-label={`Change ${change.id}`} className="flex items-start gap-2 px-3 py-2">
       <div className="min-w-0 flex-1 space-y-0.5">
@@ -91,4 +93,31 @@ function ChangeRow({
 /** One side of a field's before and after, in words (`settingValue`). */
 function show(field: string, value: unknown, side: "from" | "to"): string {
   return settingValue((value as Record<string, unknown> | null)?.[side], field);
+}
+
+const BASELINE_STATE: Record<string, string> = {
+  follow: "Follow",
+  off: "Off",
+  "keep-local": "Keep local",
+};
+
+/**
+ * A baseline config change (AI-586) in words: `item:<path>` and `rule:<rule>` sides are a state
+ * with its reason; `catchUp:<id>` sides are the skip reason or null.
+ */
+function baselineText(key: string, value: unknown): string {
+  const at = key.indexOf(":");
+  const kind = key.slice(0, at);
+  const id = key.slice(at + 1);
+  const sides = (value ?? {}) as { from?: unknown; to?: unknown };
+  if (kind === "catchUp") {
+    const to = typeof sides.to === "string" ? sides.to : null;
+    return to ? `Baseline catch-up ${id}: skipped (${to})` : `Baseline catch-up ${id}: not skipped`;
+  }
+  const side = (v: unknown) => {
+    const s = (v ?? {}) as { state?: string; reason?: string | null };
+    const state = BASELINE_STATE[s.state ?? "follow"] ?? String(s.state);
+    return s.reason ? `${state} (${s.reason})` : state;
+  };
+  return `Baseline ${id}: ${side(sides.from)} → ${side(sides.to)}`;
 }
