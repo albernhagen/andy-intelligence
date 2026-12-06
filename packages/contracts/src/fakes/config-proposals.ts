@@ -1,5 +1,11 @@
 import { ConfigChange } from "../entities";
-import { ProposalLookupCursor, ReviewFinding, ReviewVerdict } from "../entities/config-proposals";
+import {
+  PLATFORM_FEEDBACK_LIMITS,
+  ProposalLookupCursor,
+  ReviewFinding,
+  ReviewVerdict,
+  type ConfigChangeScope,
+} from "../entities/config-proposals";
 import { WorkTrackerError } from "../ports";
 import { CONFIG_CHANGE_LIST_MAX, GLOBAL_ENTITY_ID } from "../ports/config-changes";
 import { appendedReason } from "../ports/config-proposals";
@@ -31,6 +37,8 @@ const inProjectLog = (c: ConfigChange, projectId: string) =>
 export class InMemoryConfigChangeStore implements ConfigChangeStore {
   private readonly changes = new Map<string, ConfigChange>();
   private readonly cursors = new Map<string, ProposalLookupCursor>();
+  /** Platform-feedback slots taken, by `projectId:day` (AI-567). */
+  private readonly slots = new Map<string, number>();
 
   async createPending(change: ConfigChange, maxPending: number): Promise<CreatePendingOutcome> {
     const parsed = ConfigChange.parse(change);
@@ -155,6 +163,73 @@ export class InMemoryConfigChangeStore implements ConfigChangeStore {
     const next = ConfigChange.parse({ ...found, reason: appendedReason(found.reason, text) });
     this.changes.set(id, next);
     return structuredClone(next);
+  }
+
+  async setScope(
+    id: string,
+    scope: ConfigChangeScope,
+    reason: string | null,
+  ): Promise<ConfigChange> {
+    return this.transition(id, "pending", (c) => ({ ...c, scope, scopeReason: reason }));
+  }
+
+  async route(
+    id: string,
+    by: string,
+    at: string,
+    ticket: NonNullable<ConfigChange["platformTicket"]>,
+  ): Promise<ConfigChange> {
+    return this.transition(id, "pending", (c) => ({
+      ...c,
+      status: "routed",
+      scope: "platform",
+      decidedBy: by,
+      decidedAt: at,
+      platformTicket: ticket,
+    }));
+  }
+
+  async unroute(id: string, reason: string): Promise<ConfigChange> {
+    return this.transition(id, "routed", (c) => ({
+      ...c,
+      status: "pending",
+      scope: "project",
+      scopeReason: reason,
+      decidedBy: null,
+      decidedAt: null,
+    }));
+  }
+
+  async listRouted(projectId: string | undefined, limit: number): Promise<ConfigChange[]> {
+    return [...this.changes.values()]
+      .filter((c) => c.status === "routed")
+      .filter((c) => projectId === undefined || c.projectId === projectId)
+      .sort((a, b) => (b.decidedAt ?? "").localeCompare(a.decidedAt ?? ""))
+      .slice(0, Math.min(limit, PLATFORM_FEEDBACK_LIMITS.listRouted))
+      .map((c) => structuredClone(c));
+  }
+
+  async takeFeedbackSlot(projectId: string, day: string, cap: number): Promise<boolean> {
+    const key = `${projectId}:${day}`;
+    const taken = this.slots.get(key) ?? 0;
+    if (taken >= cap) return false;
+    this.slots.set(key, taken + 1);
+    return true;
+  }
+
+  private transition(
+    id: string,
+    from: ConfigChange["status"],
+    next: (c: ConfigChange) => ConfigChange,
+  ): ConfigChange {
+    const found = this.changes.get(id);
+    if (!found) throw new WorkTrackerError("not_found", `config change ${id} not found`);
+    if (found.status !== from) {
+      throw new WorkTrackerError("conflict", `config change ${id} is ${found.status}`);
+    }
+    const changed = ConfigChange.parse(next(found));
+    this.changes.set(id, changed);
+    return structuredClone(changed);
   }
 }
 

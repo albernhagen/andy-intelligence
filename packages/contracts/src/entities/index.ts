@@ -976,13 +976,17 @@ export const QuotaStatus = z.object({
 });
 export type QuotaStatus = z.infer<typeof QuotaStatus>;
 
-/** `accepted` (ADR-0097): Andy agreed to a proposal; applying it is separate (`applied`). */
+/**
+ * `accepted` (ADR-0097): Andy agreed to a proposal; applying it is separate (`applied`).
+ * `routed` (AI-567, ADR-0214): filed as a platform-feedback ticket instead (`platformTicket`).
+ */
 export const ConfigChangeStatus = z.enum([
   "pending",
   "accepted",
   "applied",
   "reverted",
   "rejected",
+  "routed",
 ]);
 export type ConfigChangeStatus = z.infer<typeof ConfigChangeStatus>;
 

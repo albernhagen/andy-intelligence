@@ -1,6 +1,7 @@
 import type { ConfigChange } from "../entities";
 import type { ConfigChangeLog } from "./config-changes";
 import type {
+  ConfigChangeScope,
   ProposalLookupCursor,
   ReviewFinding,
   ReviewVerdict,
@@ -88,6 +89,36 @@ export interface ConfigChangeStore extends ConfigChangeLog {
    * `conflict` when the change isn't pending (decided meanwhile), `not_found` when unknown.
    */
   appendReason(id: string, text: string): Promise<ConfigChange>;
+  /**
+   * A pending change's scope and its reason (AI-567); nothing else changes. Atomic. `conflict`
+   * when the change isn't pending, `not_found` when unknown.
+   */
+  setScope(id: string, scope: ConfigChangeScope, reason: string | null): Promise<ConfigChange>;
+  /**
+   * Pending → routed (AI-567): filed as the platform-feedback `ticket`, recording who and when,
+   * scope `platform`. Atomic. `conflict` when the change isn't pending, `not_found` when unknown.
+   */
+  route(
+    id: string,
+    by: string,
+    at: string,
+    ticket: NonNullable<ConfigChange["platformTicket"]>,
+  ): Promise<ConfigChange>;
+  /**
+   * Routed → pending, scope `project` with `reason` (Andy kept it in its project, AI-567): the
+   * decision is cleared, `platformTicket` kept for reference. Atomic. `conflict` unless routed.
+   */
+  unroute(id: string, reason: string): Promise<ConfigChange>;
+  /**
+   * Routed changes (of one project when given), newest decided first, at most `limit` (capped
+   * at PLATFORM_FEEDBACK_LIMITS.listRouted).
+   */
+  listRouted(projectId: string | undefined, limit: number): Promise<ConfigChange[]>;
+  /**
+   * Takes one of the project's automatic platform-feedback slots for `day` (`YYYY-MM-DD`, UTC),
+   * atomically: false, and nothing written, when `cap` are already taken that day (AI-567).
+   */
+  takeFeedbackSlot(projectId: string, day: string, cap: number): Promise<boolean>;
 }
 
 /** Longest reason `appendReason` leaves on a change. */
