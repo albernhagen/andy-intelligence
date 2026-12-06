@@ -964,10 +964,8 @@ export class InMemoryCodeHost implements CodeHost {
     const repo = await this.getRepo(fullName);
     if (!repo) return null;
     if (this.failAppAccess) throw this.failAppAccess;
-    return {
-      workflows: !this.workflowsRefused.has(repo.fullName.toLowerCase()),
-      acceptUrl: `https://github.com/settings/installations/1`,
-    };
+    const workflows = !this.workflowsRefused.has(repo.fullName.toLowerCase());
+    return { workflows, acceptUrl: "https://github.com/settings/installations/1" };
   }
 
   /** Test seam: answers to `listDependencyAlerts` by `<repo, lower-cased>`; others have none. */
