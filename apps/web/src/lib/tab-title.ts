@@ -20,6 +20,7 @@ const SCOPED_PAGES: readonly [RegExp, string][] = [
   [/^\/brief\/?$/, "Brief"],
   [/^\/setup\/?$/, "Setup"],
   [/^\/whats-new\/?$/, "What's new"],
+  [/^\/digest\/?$/, "What's new"], // Redirects to What's new (AI-341).
   [/^\/releases\/?$/, "Releases"],
   [/^\/runs\/[^/]+\/?$/, "Run"],
 ];
