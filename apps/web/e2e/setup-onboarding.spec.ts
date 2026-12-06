@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { onboardingFixture } from "../src/lib/onboarding-fixture";
 import { expectShellLoaded } from "./shell";
 import { expectPageFits, expectTouchTargets } from "./phone";
-import { mockBriefStep, mockOnboarding } from "./setup-fixtures";
+import { PROPOSED_PLAN, mockApproveStep, mockBriefStep, mockOnboarding } from "./setup-fixtures";
 
 /**
  * AI-381: the setup path's GitHub and terminal steps at 1280 px (light and dark) and 390 px: a
@@ -115,4 +115,39 @@ test("setup: confirm model routing on a phone", async ({ page }) => {
   await expectPageFits(page);
   await expectTouchTargets(page.locator('section[aria-labelledby^="step-"]'));
   await expect(page).toHaveScreenshot("phone-setup-model-routing.png", { fullPage: true });
+});
+
+/** AI-566: the App's steps run on their own; only the baseline PR is Andy's so far. */
+const APP_AT_WORK = onboardingFixture({
+  baseline_pr: "not_yet",
+  repo_settings: "not_yet",
+  proving_refine: "not_yet",
+  builds_on: "not_yet",
+});
+
+test("setup: the system's steps are progress lines, Andy's the cards", async ({ page }) => {
+  await openStep(page, APP_AT_WORK, "Merge the baseline PR");
+  const card = page.locator('section[aria-labelledby="step-baseline_pr-title"]');
+  await expect(card.getByText(/^Step 1 of \d+/)).toBeVisible();
+  const progress = page.getByRole("region", { name: "What the system does" });
+  await expect(progress.getByRole("button")).toHaveCount(0);
+  const settings = progress.getByRole("listitem", { name: "Apply the repo settings: In progress" });
+  await expect(settings.getByText("not done yet")).toBeVisible();
+  await expect(settings.getByRole("link", { name: /Open the repo's rulesets/ })).toHaveAttribute(
+    "href",
+    "https://github.com/albernhagen/widgets/settings/rules",
+  );
+  await expect(progress.getByRole("listitem", { name: "Repo and GitHub App: Done" })).toBeVisible();
+  await expect(page).toHaveScreenshot("setup-system-progress.png", { fullPage: true });
+});
+
+test("setup: every step done links to the roadmap", async ({ page }) => {
+  await page.clock.setFixedTime(SEED_NOW);
+  await mockApproveStep(page, { ...PROPOSED_PLAN, status: "approved" });
+  await mockOnboarding(page, onboardingFixture());
+  await page.goto("/p/ai/setup");
+  await expect(page.getByRole("heading", { name: /is set up$/ })).toBeVisible();
+  await expectShellLoaded(page);
+  await page.getByRole("button", { name: /Open the roadmap/ }).click();
+  await expect(page).toHaveURL(/\/p\/ai\/roadmap$/);
 });

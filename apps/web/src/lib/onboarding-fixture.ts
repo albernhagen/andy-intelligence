@@ -1,4 +1,10 @@
-import type { Onboarding, OnboardingStatus, OnboardingStepKey } from "@andy/contracts";
+import type {
+  Onboarding,
+  OnboardingStatus,
+  OnboardingStepKey,
+  ProvingRefine,
+} from "@andy/contracts";
+import { stepOwner } from "@andy/domain";
 
 /**
  * Test data (unit tests and the e2e fake API): an onboarding answer as `GET …/onboarding` gives
@@ -9,22 +15,16 @@ const REPO = "albernhagen/widgets";
 const gh = (path: string) => `https://github.com/${REPO}${path}`;
 const cmd = (c: string) => `npx -y github:albernhagen/andy-intelligence#v1.3.0 ${c}`;
 
-type Base = Omit<Onboarding["steps"][number], "status" | "marked" | "checks">;
+type Base = Omit<Onboarding["steps"][number], "status" | "marked" | "checks" | "owner">;
 
 const BASE: Record<OnboardingStepKey, Base> = {
   repo_app: {
     key: "repo_app",
     label: "Repo and GitHub App",
     instruction:
-      "Create the repo if it's new, then run onboard: it sets both Claude tokens, writes the baseline (an existing repo gets a PR it waits on and asks to merge), applies the settings and checks them, so the baseline PR, repo settings, reusable workflows and both token steps are done (mark the ones the app can't read). Then install the GitHub App on the repo.",
-    commands: [
-      { label: "Create the repo (a new one only)", text: `gh repo create ${REPO} --public` },
-      { label: "Onboard (new or existing repo)", text: cmd(`onboard ${REPO}`) },
-    ],
-    link: {
-      label: "Install the GitHub App",
-      url: "https://github.com/apps/andy-ai/installations/new",
-    },
+      "The project's repo, with the GitHub App installed on it. Add project picks it; nothing to run.",
+    commands: [],
+    link: null,
     how: "live",
   },
   baseline_pr: {
@@ -123,6 +123,14 @@ export function onboardingFixture(
   statuses: Partial<Record<OnboardingStepKey, OnboardingStatus>> = {},
   opts: { marked?: OnboardingStepKey[]; failingLimits?: boolean } = {},
 ): Onboarding {
+  const refine: ProvingRefine = {
+    runId: null,
+    ticketKey: null,
+    status: statuses.proving_refine === "done" || !statuses.proving_refine ? "succeeded" : "none",
+    url: null,
+    error: null,
+    candidate: null,
+  };
   const steps = (Object.keys(BASE) as OnboardingStepKey[]).map((key) => {
     const status = statuses[key] ?? "done";
     const marked = opts.marked?.includes(key)
@@ -130,7 +138,7 @@ export function onboardingFixture(
       : null;
     const checkStatus: OnboardingStatus =
       status === "done" || BASE[key].how === "hand" ? "done" : status;
-    return {
+    const step = {
       ...BASE[key],
       status,
       marked,
@@ -145,6 +153,7 @@ export function onboardingFixture(
               : "not done yet",
       })),
     };
+    return { ...step, owner: stepOwner(step, refine) };
   });
   const fails = opts.failingLimits === true;
   return {
@@ -171,14 +180,7 @@ export function onboardingFixture(
       { key: "one_repo", label: "The project's only repo", status: "ok", detail: null },
     ],
     steps,
-    refine: {
-      runId: null,
-      ticketKey: null,
-      status: statuses.proving_refine === "done" || !statuses.proving_refine ? "succeeded" : "none",
-      url: null,
-      error: null,
-      candidate: null,
-    },
+    refine,
     complete: steps.every((s) => s.status === "done"),
     readAt: "2026-11-25T12:00:00.000Z",
   };

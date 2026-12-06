@@ -1,8 +1,18 @@
 import { describe, expect, it } from "vitest";
-import type { Onboarding, OnboardingStatus, OnboardingStepKey, ProjectPlan } from "@andy/contracts";
+import type {
+  Onboarding,
+  OnboardingOwner,
+  OnboardingStatus,
+  OnboardingStepKey,
+  ProjectPlan,
+} from "@andy/contracts";
 import {
-  STEP_COUNT,
+  andyStepPosition,
+  andySteps,
   canOpen,
+  setupComplete,
+  setupOwners,
+  systemSteps,
   nextStep,
   setupSteps,
   showsSetupBar,
@@ -24,14 +34,16 @@ const ONBOARDING_KEYS: OnboardingStepKey[] = [
   "builds_on",
 ];
 
-/** An onboarding answer with every step done but the named ones. */
+/** An onboarding answer with every step done but the named ones; Andy's as `stepOwner` would say. */
 function onboardingFixture(
   statuses: Partial<Record<OnboardingStepKey, OnboardingStatus>> = {},
+  owners: Partial<Record<OnboardingStepKey, OnboardingOwner>> = {},
 ): Onboarding {
   const steps = ONBOARDING_KEYS.map((key) => ({
     key,
     label: key,
     status: statuses[key] ?? "done",
+    owner: owners[key] ?? (key === "baseline_pr" || key === "builds_on" ? "andy" : "system"),
   }));
   return { steps, complete: steps.every((s) => s.status === "done") } as unknown as Onboarding;
 }
@@ -56,7 +68,31 @@ describe("setup steps", () => {
       "proving_refine",
       "builds_on",
     ]);
-    expect(STEP_COUNT).toBe(13);
+  });
+
+  it("GivenANewProject_WhenRead_ThenAndyHasFiveCardsAndTheRestAreProgressLines", () => {
+    // AI-566: merge the baseline PR, brief, plan, approve, turn builds on.
+    expect(andySteps(fresh).map((s) => s.key)).toEqual([
+      "baseline_pr",
+      "brief",
+      "plan",
+      "approve",
+      "builds_on",
+    ]);
+    expect(systemSteps(fresh).every((s) => s.state !== "current")).toBe(true);
+    expect(andyStepPosition(fresh, "brief")).toEqual({ n: 2, of: 5 });
+  });
+
+  it("GivenASystemStepStillRunning_WhenAndysAreDone_ThenNoCardIsCurrentButSetupIsNotComplete", () => {
+    const f = {
+      ...fresh,
+      briefOnDefaultBranch: true,
+      plan: plan("approved"),
+      onboarding: onboardingFixture({ repo_settings: "not_yet" }),
+    };
+    expect(nextStep(f)).toBeNull();
+    expect(setupComplete(f)).toBe(false);
+    expect(showsSetupBar(0, f)).toBe(true);
   });
 
   it("GivenANewProjectWithoutTheBaseline_WhenRead_ThenTheBaselineStepIsNext", () => {
@@ -84,8 +120,16 @@ describe("setup steps", () => {
     );
   });
 
-  it("GivenAnApprovedPlan_WhenRead_ThenTheProvingRefineIsNext", () => {
-    expect(nextStep({ ...fresh, plan: plan("approved") })?.key).toBe("proving_refine");
+  it("GivenAnApprovedPlan_WhenTheRefineRunsOnItsOwn_ThenBuildsOnIsNext", () => {
+    expect(nextStep({ ...fresh, plan: plan("approved") })?.key).toBe("builds_on");
+  });
+
+  it("GivenAnApprovedPlan_WhenTheFirstRefineWaitsForAndy_ThenItIsNext", () => {
+    const onboarding = onboardingFixture(
+      { proving_refine: "not_yet", builds_on: "not_yet" },
+      { proving_refine: "andy" },
+    );
+    expect(nextStep({ ...fresh, plan: plan("approved"), onboarding })?.key).toBe("proving_refine");
   });
 
   it("GivenEveryStepDone_WhenRead_ThenNoNextStepAndNoBar", () => {
@@ -97,12 +141,17 @@ describe("setup steps", () => {
   it("GivenAnUnreadableHandStep_WhenRead_ThenLaterHandStepsCanStillBeOpened", () => {
     const f = {
       ...fresh,
-      onboarding: onboardingFixture({ repo_settings: "unknown", reviewer_token: "not_yet" }),
+      onboarding: onboardingFixture(
+        { repo_settings: "unknown", reviewer_token: "not_yet", agent_environment: "not_yet" },
+        { repo_settings: "andy", reviewer_token: "andy" },
+      ),
     };
     const steps = setupSteps(f);
     expect(steps.find((s) => s.key === "repo_settings")?.state).toBe("current");
     expect(canOpen(steps.find((s) => s.key === "reviewer_token")!)).toBe(true);
     expect(canOpen(steps.find((s) => s.key === "plan")!)).toBe(false);
+    // A system step is a progress line: never opened as a card.
+    expect(canOpen(steps.find((s) => s.key === "agent_environment")!)).toBe(false);
   });
 
   it("GivenStoryTicketsAndNoPlan_WhenSetupIsUnfinished_ThenTheBoardShowsNoBar", () => {
@@ -119,5 +168,19 @@ describe("setup steps", () => {
     const done = { ...planned, onboarding: onboardingFixture() };
     expect(showsSetupBar(3, done)).toBe(false);
     expect(stepsLeft(done)).toBe(0);
+  });
+});
+
+describe("setupOwners (AI-566)", () => {
+  it("GivenAnOnboardingRead_WhenAsked_ThenEveryStepInOrderWithTheProductStepsAndys", () => {
+    const owners = setupOwners(handDone);
+    expect(owners.map((o) => o.step)).toEqual(setupSteps(fresh).map((s) => s.key));
+    expect(owners.filter((o) => o.owner === "andy").map((o) => o.step)).toEqual([
+      "baseline_pr",
+      "brief",
+      "plan",
+      "approve",
+      "builds_on",
+    ]);
   });
 });

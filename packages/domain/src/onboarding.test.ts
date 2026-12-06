@@ -142,10 +142,27 @@ describe("onboarding", () => {
     expect(o.complete).toBe(false);
   });
 
+  it("GivenEveryFactAndMark_WhenDecided_ThenEachStepCarriesItsOwner", () => {
+    // AI-566: the App's steps are the system's; marks and the always-Andy steps are his.
+    const owners = Object.fromEntries(onboarding(facts()).steps.map((s) => [s.key, s.owner]));
+    expect(owners).toMatchObject({
+      repo_app: "system",
+      baseline_pr: "andy",
+      repo_settings: "system",
+      reusable_workflows: "andy",
+      model_routing: "system",
+      proving_refine: "system",
+      builds_on: "andy",
+    });
+  });
+
   it("GivenARepo_WhenDecided_ThenEveryCommandHasTheRepoFilledIn", () => {
     const commands = onboardingCommands(facts()).map((c) => c.text);
 
-    expect(commands).toContain(`gh repo create ${REPO} --public`);
+    // AI-566: Add project picks the repo; no create or onboard command is left.
+    expect(commands.some((c) => c.includes("gh repo create") || c.includes(" onboard "))).toBe(
+      false,
+    );
     expect(commands).toContain(`npx -y github:albernhagen/andy-intelligence#v1.3.0 token ${REPO}`);
     expect(commands.filter((c) => c.includes("<owner>"))).toEqual([]);
   });
@@ -190,7 +207,8 @@ describe("onboarding", () => {
     expect(step(o, "agent_environment").link?.url).toBe(
       `https://github.com/${REPO}/settings/environments`,
     );
-    expect(step(o, "repo_app").link?.url).toBe("https://github.com/apps/andy-ai/installations/new");
+    // The App sees the repo: nothing to install.
+    expect(step(o, "repo_app").link).toBeNull();
   });
 
   it("GivenNoMarks_WhenDecided_ThenTheEnvironmentStepIsNotYetAndShowsNoMark", () => {
@@ -586,7 +604,8 @@ describe("onboarding", () => {
     const o = onboarding(facts({ repo: { kind: "no_repo" } }));
 
     expect(o.repo).toBeNull();
-    expect(step(o, "repo_app").commands[0]?.text).toBe("gh repo create <owner>/<name> --public");
+    expect(step(o, "repo_app").commands).toEqual([]);
+    expect(step(o, "repo_app").link?.url).toBe("https://github.com/apps/andy-ai/installations/new");
     expect(step(o, "reviewer_token").link).toBeNull();
   });
 

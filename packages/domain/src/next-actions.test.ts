@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Onboarding, ProjectPlan } from "@andy/contracts";
 import { nextActions, type NextActionFacts } from "./next-actions";
 
+const ANDY = new Set(["baseline_pr", "builds_on"]);
 const onboarding = (left: string[] = []) =>
   ({
     steps: [
@@ -19,6 +20,7 @@ const onboarding = (left: string[] = []) =>
       key,
       label: `Label ${key}`,
       status: left.includes(key) ? "not_yet" : "done",
+      owner: ANDY.has(key) ? "andy" : "system",
     })),
   }) as unknown as Onboarding;
 const plan = (status: string) => ({ status }) as unknown as ProjectPlan;
@@ -43,12 +45,22 @@ describe("nextActions (AI-445)", () => {
     expect(nextActions({ ...quiet, setup })).toEqual([
       {
         kind: "setup",
-        title: "Setup step 12 of 13: Label proving_refine",
+        title: "Setup step 5 of 5: Label builds_on",
         detail: "2 steps left",
         href: "/p/web/setup",
         linkLabel: "Open setup",
       },
     ]);
+  });
+
+  it("GivenOnlySystemStepsLeft_WhenAsked_ThenSetupSaysWhatItWaitsOn", () => {
+    // AI-566: Andy's steps are done; the system's still running keep the bar, unnumbered.
+    const setup = { ...quiet.setup!, onboarding: onboarding(["repo_settings", "proving_refine"]) };
+    expect(nextActions({ ...quiet, setup })[0]).toMatchObject({
+      kind: "setup",
+      title: "Setup: waiting on 2 system steps",
+      detail: "2 steps left",
+    });
   });
 
   it("GivenStoriesAndNoPlan_WhenAsked_ThenNoSetupAction", () => {
