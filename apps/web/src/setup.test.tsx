@@ -42,6 +42,7 @@ const plan: ProjectPlan = {
   reason: null,
   epicIds: [],
   answers: [],
+  settled: [],
 };
 
 /**
@@ -303,6 +304,7 @@ describe("setup path", () => {
           questions: [question("Which cloud?"), question("Which quality bar?")],
         },
         answers: [],
+        settled: [],
       },
     });
     await h.queryClient.invalidateQueries();
