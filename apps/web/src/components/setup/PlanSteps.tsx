@@ -9,6 +9,7 @@ import { PlanQuestions } from "@/components/ProjectPlan";
 import { Loading, QueryError } from "@/components/Status";
 import { toast } from "@/components/ui/toast";
 import {
+  PlanParkError,
   useApprovePlan,
   usePlanChat,
   useSendBackPlan,
@@ -438,7 +439,10 @@ export function ApproveStep({ projectId, plan }: { projectId: string; plan: Proj
           </div>
         </div>
       )}
-      {approve.error && <QueryError error={approve.error} />}
+      {/* A park error is the toast's (useApprovePlan); shown here too, it was said twice. */}
+      {approve.error && !(approve.error instanceof PlanParkError) && (
+        <QueryError error={approve.error} />
+      )}
       {sendBack.error && <QueryError error={sendBack.error} />}
     </StepCard>
   );

@@ -172,6 +172,48 @@ describe("ProjectService", () => {
     expect(await tracker.getProject(project.id)).toEqual(project);
   });
 
+  it("GivenACreatedHook_WhenAnyProjectIsStored_ThenItRunsOnceWithTheStoredProject", async () => {
+    const created: string[] = [];
+    const hooked = new ProjectService(
+      tracker,
+      host,
+      null,
+      undefined,
+      null,
+      undefined,
+      undefined,
+      null,
+      async (project) => {
+        expect(await tracker.getProject(project.id)).not.toBeNull();
+        created.push(project.key);
+      },
+    );
+    await hooked.register({ name: "a", key: "A" }, "andy");
+    await hooked.register(
+      { name: "b", key: "B", repos: ["albernhagen/andy-intelligence"] },
+      "andy",
+    );
+    expect(created).toEqual(["A", "B"]);
+  });
+
+  it("GivenACreatedHookThatThrows_WhenRegistered_ThenTheProjectIsStillCreated", async () => {
+    const hooked = new ProjectService(
+      tracker,
+      host,
+      null,
+      undefined,
+      null,
+      undefined,
+      undefined,
+      null,
+      async () => {
+        throw new Error("boom");
+      },
+    );
+    const project = await hooked.register({ name: "a", key: "A" }, "andy");
+    expect(await tracker.getProject(project.id)).toEqual(project);
+  });
+
   it("GivenNoRepos_WhenRegistered_ThenTheProjectIsCreated", async () => {
     expect((await service.register({ name: "a", key: "A" }, "andy")).repos).toEqual([]);
   });

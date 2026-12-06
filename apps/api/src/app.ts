@@ -1,6 +1,8 @@
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import {
   CHAT_LIMITS,
+  type AgentTokenSource,
+  type AgentTokenSyncLedger,
   WorkTrackerError,
   type ChatModel,
   type CodeEventLog,
@@ -207,6 +209,21 @@ export interface AppDeps {
    * service account's OIDC token. Off (route absent) when not configured, e.g. local dev.
    */
   modelScout?: {
+    /** The OIDC audience: `PUBLIC_URL`. */
+    publicUrl: string;
+    /** The scheduler's service account the tokens must be for. */
+    invokerEmail: string;
+    /** Test seam; defaults to Google's ID token verification. */
+    verifyInvokerToken?: InvokerTokenVerifier;
+  };
+  /**
+   * Agent token sync (AI-565, ADR-0212): Cloud Scheduler calls `/jobs/agent-token-sync` with its
+   * service account's OIDC token; the job writes the stored Claude token to managed repos. Off
+   * (route absent, setup steps show the `token` command) when not configured, e.g. local dev.
+   */
+  agentTokenSync?: {
+    source: AgentTokenSource;
+    ledger: AgentTokenSyncLedger;
     /** The OIDC audience: `PUBLIC_URL`. */
     publicUrl: string;
     /** The scheduler's service account the tokens must be for. */

@@ -71,10 +71,17 @@ export interface ConfigChangeStore extends ConfigChangeLog {
   /** Replaces the project's lookup cursor; last write wins (a lost race repeats one page). */
   setLookupCursor(cursor: ProposalLookupCursor): Promise<void>;
   /**
-   * Pending → accepted or rejected, recording who and when; `appliedAt` stays null.
-   * `conflict` when the change isn't pending, `not_found` when unknown.
+   * Pending → accepted or rejected, recording who and when, and for an accept the PR that adds
+   * its text (AI-540); `appliedAt` stays null. `conflict` when the change isn't pending,
+   * `not_found` when unknown.
    */
-  decide(id: string, decision: ConfigChangeDecision, by: string, at: string): Promise<ConfigChange>;
+  decide(
+    id: string,
+    decision: ConfigChangeDecision,
+    by: string,
+    at: string,
+    pullRequest?: ConfigChange["pullRequest"],
+  ): Promise<ConfigChange>;
   /**
    * Appends `text` to a pending change's reason, after a blank line, keeping at most
    * `CONFIG_CHANGE_REASON_APPEND_MAX` characters of reason; nothing else changes. Atomic.

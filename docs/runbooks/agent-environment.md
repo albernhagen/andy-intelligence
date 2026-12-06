@@ -12,7 +12,7 @@ So agent tasks never go without a token. If neither the environment nor the repo
 
 ## Steps (per repo, about 5 minutes)
 
-A managed repo: `npx -y github:albernhagen/andy-intelligence#<tag> token <owner/repo>` does steps 1 to 3 (and `onboard` runs it; `onboard-a-repo.md` §3). By hand:
+Once the control plane holds the token (`github-app.md` §10, §11; ADR-0212), it writes step 3 and step 5's secrets to every managed repo with an `agent` environment within 30 minutes. Otherwise, a managed repo: `npx -y github:albernhagen/andy-intelligence#<tag> token <owner/repo>` does steps 1 to 3 (and `onboard` runs it; `onboard-a-repo.md` §3). By hand:
 
 | #   | Where                                        | Do                                                                                                                                                                                                                                                                                                              |
 | --- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
