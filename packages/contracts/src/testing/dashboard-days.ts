@@ -23,6 +23,7 @@ const runDay = (projectId: string, day: string, runs: number, readAt = 0): Store
   projectId,
   day,
   readAt: new Date(Date.parse(D2) + readAt * 60_000).toISOString(),
+  dirtyAt: null,
   complete: true,
   ciGreenFirstTry: { green: 0, known: 0 },
   reviewBlockers: 0,
@@ -90,6 +91,31 @@ export function dashboardDayStoreContract(
       const store = await make();
       await Promise.all([3, 1, 5, 2, 4].map((n) => store.put(runDay("ai", D1, n, n))));
       expect((await store.list("ai", [D1]))[0]?.cost.runs).toBe(5);
+    });
+
+    it("GivenAStoredDay_WhenMarkedDirty_ThenItsDirtyAtIsSet", async () => {
+      const store = await make();
+      await store.put(runDay("ai", D1, 2, 5));
+      await store.markDirty("ai", D1, "2026-12-02T00:07:00.000Z");
+      expect((await store.list("ai", [D1]))[0]?.dirtyAt).toBe("2026-12-02T00:07:00.000Z");
+    });
+
+    it("GivenNoStoredDay_WhenMarkedDirty_ThenNothingIsStored", async () => {
+      const store = await make();
+      await store.markDirty("ai", D1, "2026-12-02T00:07:00.000Z");
+      expect(await store.list("ai", [D1])).toEqual([]);
+    });
+
+    it("GivenADayMarkedDirtyAfterARebuildsRead_WhenTheRebuildIsPut_ThenTheMarkIsKept", async () => {
+      const store = await make();
+      await store.put(runDay("ai", D1, 1, 0));
+      await store.markDirty("ai", D1, "2026-12-02T00:06:00.000Z");
+      expect(await store.put(runDay("ai", D1, 2, 5))).toBe(true);
+      const [kept] = await store.list("ai", [D1]);
+      expect(kept).toMatchObject({ cost: { runs: 2 }, dirtyAt: "2026-12-02T00:06:00.000Z" });
+
+      expect(await store.put(runDay("ai", D1, 3, 7))).toBe(true);
+      expect((await store.list("ai", [D1]))[0]?.dirtyAt).toBeNull();
     });
 
     it("GivenAnInvalidRecord_WhenPut_ThenRejectedAndNothingStored", async () => {

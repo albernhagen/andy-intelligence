@@ -17,7 +17,13 @@ export class InMemoryDashboardDayStore implements DashboardDayStore {
     const key = `${next.projectId}/${next.day}`;
     const stored = this.days.get(key);
     if (stored && isStaleRunDay(stored, next)) return false;
-    this.days.set(key, next);
+    const keep = stored?.dirtyAt && Date.parse(stored.dirtyAt) >= Date.parse(next.readAt);
+    this.days.set(key, keep ? { ...next, dirtyAt: stored.dirtyAt } : next);
     return true;
+  }
+
+  async markDirty(projectId: string, day: string, at: string): Promise<void> {
+    const stored = this.days.get(`${projectId}/${day}`);
+    if (stored) stored.dirtyAt = at;
   }
 }

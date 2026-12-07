@@ -11,24 +11,31 @@ import {
   type StoredDashboardRun,
   type StoredRunDay,
   type Ticket,
+  isDirtyRunDay,
 } from "@andy/contracts";
 
 /**
  * Stored agent-task figures per project and UTC day (AI-624, ADR-0227). The agent tasks stay
- * the source: a day's record is rewritten from that day's ended tasks whenever one of them ends
- * or changes, and a day with no record is built from its tasks the first time a dashboard asks
- * for it. The dashboards then sum one small record per day into weeks, however many tasks ran.
+ * the source: a task that ends or changes marks its day's record dirty (one small write), and a
+ * dashboard read rebuilds each dirty or missing day of its window from that day's ended tasks.
+ * The dashboards then sum one small record per day into weeks, however many tasks ran.
  */
 
 /**
- * Ended agent tasks one day's rewrite reads (ADR-0028). The run store counts other projects'
+ * Ended agent tasks one day's rebuild reads (ADR-0028). The run store counts other projects'
  * tasks toward it; past it the day's record says incomplete and its figures partial.
  */
 export const MAX_DAY_RUNS = 2_000;
-/** Days with no record one dashboard read builds: a whole 26-week window. */
-export const MAX_DAY_FILLS = 26 * 7;
-/** Days built at once on a dashboard read. */
+/**
+ * Days one dashboard read rebuilds (ADR-0028): the default 8-week window and a few dirty days.
+ * Past it the rest keep their stale record or none, and the figures say partial until a later
+ * read rebuilds them.
+ */
+export const MAX_DAY_FILLS = 60;
+/** Days rebuilt at once on a dashboard read. */
 const FILLS_AT_ONCE = 10;
+/** How long an instance waits after a failed rebuild before it rebuilds that project again. */
+export const FILL_RETRY_MS = 60_000;
 
 export const DAY_MS = 24 * 3_600_000;
 
@@ -82,6 +89,7 @@ export function runDayTotals(input: {
     projectId: input.projectId,
     day: input.day,
     readAt: input.readAt,
+    dirtyAt: null,
     complete: input.complete,
     ciGreenFirstTry: {
       green: known.filter((m) => m.ciGreenFirstTry === true).length,
@@ -224,6 +232,11 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
 export type TicketsOf = (projectId: string) => Promise<readonly Ticket[]>;
 
 export class DashboardRunDays {
+  /** Rebuilds under way on this instance, by project and day: readers that arrive share one. */
+  private readonly building = new Map<string, Promise<StoredRunDay>>();
+  /** When this instance's last rebuild of a project failed. */
+  private readonly failedAt = new Map<string, number>();
+
   constructor(
     private readonly store: DashboardDayStore,
     private readonly runs: Pick<RunStore, "listEndedBetween">,
@@ -232,15 +245,16 @@ export class DashboardRunDays {
   ) {}
 
   /**
-   * Rewrites the record of the day the task ended in. Never throws: the task has already
-   * changed, and the next task to end that day, or a dashboard read, rewrites it again.
+   * Marks the day the task ended in dirty: one small write, no read. Never throws: the task has
+   * already changed; a missed mark leaves that day's record stale until another task of the day
+   * ends.
    */
   async record(run: Pick<Run, "id" | "projectId" | "endedAt">): Promise<void> {
     if (!run.endedAt) return;
     try {
-      await this.rewrite(run.projectId, dayStartOf(run.endedAt));
+      await this.store.markDirty(run.projectId, dayStartOf(run.endedAt), this.now().toISOString());
     } catch (err) {
-      log("ERROR", "dashboard day not stored; the day's next ended task stores it", {
+      log("ERROR", "dashboard day not marked dirty; the day's next ended task marks it", {
         runId: run.id,
         projectId: run.projectId,
         error: String(err),
@@ -249,9 +263,9 @@ export class DashboardRunDays {
   }
 
   /**
-   * The project's records from `from` (00:00 UTC) to `to`, building each missing one (at most
-   * `MAX_DAY_FILLS`) from its tasks. A day that couldn't be built is left out, and `complete` is
-   * then false, as it is when a stored day says it is incomplete.
+   * The project's records from `from` (00:00 UTC) to `to`, rebuilding each missing or dirty one
+   * from its tasks, at most `MAX_DAY_FILLS`, the newest first. `complete` is false when a day
+   * is still missing, dirty or over the task cap.
    */
   async forDays(
     projectId: string,
@@ -262,30 +276,53 @@ export class DashboardRunDays {
     for (let t = from.getTime(); t <= to.getTime(); t += DAY_MS) {
       asked.push(new Date(t).toISOString());
     }
-    const stored = await this.store.list(projectId, asked);
-    const have = new Set(stored.map((d) => d.day));
-    const missing = asked.filter((d) => !have.has(d)).slice(0, MAX_DAY_FILLS);
-    const built: StoredRunDay[] = [];
+    const byDay = new Map(
+      (await this.store.list(projectId, asked)).map((d) => [d.day, d] as const),
+    );
+    const stale = asked
+      .filter((d) => {
+        const record = byDay.get(d);
+        return !record || isDirtyRunDay(record);
+      })
+      .reverse();
+    const failed = this.failedAt.get(projectId);
+    const waiting = failed !== undefined && this.now().getTime() - failed < FILL_RETRY_MS;
+    const rebuild = waiting ? [] : stale.slice(0, MAX_DAY_FILLS);
     try {
-      for (let i = 0; i < missing.length; i += FILLS_AT_ONCE) {
-        const batch = missing.slice(i, i + FILLS_AT_ONCE);
-        built.push(...(await Promise.all(batch.map((d) => this.rewrite(projectId, d)))));
+      for (let i = 0; i < rebuild.length; i += FILLS_AT_ONCE) {
+        const batch = rebuild.slice(i, i + FILLS_AT_ONCE);
+        for (const record of await Promise.all(batch.map((d) => this.rebuildOnce(projectId, d)))) {
+          byDay.set(record.day, record);
+        }
       }
+      this.failedAt.delete(projectId);
     } catch (err) {
-      log("ERROR", "dashboard days not built; the next read tries again", {
+      this.failedAt.set(projectId, this.now().getTime());
+      log("ERROR", "dashboard days not rebuilt; a read in a minute tries again", {
         projectId,
         error: String(err),
       });
     }
-    const days = [...stored, ...built];
+    const days = [...byDay.values()];
     return {
       days,
-      complete: days.length === asked.length && days.every((d) => d.complete),
+      complete: days.length === asked.length && days.every((d) => d.complete && !isDirtyRunDay(d)),
     };
   }
 
+  /** Shares a rebuild of the same project and day already under way on this instance. */
+  private rebuildOnce(projectId: string, day: string): Promise<StoredRunDay> {
+    const key = `${projectId}|${day}`;
+    let running = this.building.get(key);
+    if (!running) {
+      running = this.rebuild(projectId, day).finally(() => this.building.delete(key));
+      this.building.set(key, running);
+    }
+    return running;
+  }
+
   /** Reads the day's ended tasks, stores their record and returns it (stored or not). */
-  private async rewrite(projectId: string, day: string): Promise<StoredRunDay> {
+  private async rebuild(projectId: string, day: string): Promise<StoredRunDay> {
     const readAt = this.now().toISOString();
     const to = new Date(Date.parse(day) + DAY_MS - 1).toISOString();
     const [ended, tickets] = await Promise.all([
@@ -316,7 +353,7 @@ const WEEK_FIELDS = [
 
 /**
  * The run store with each write that ends a task, or changes an ended task's figures, followed
- * by `record`. Wrapping the store covers every way a task ends (report, watchdog, cancel, failed
+ * by `record` (marks the day dirty). Wrapping the store covers every way a task ends (report, watchdog, cancel, failed
  * start) and the gate's later metrics, without each caller remembering to.
  */
 export function recordDaysOnRunEnd(

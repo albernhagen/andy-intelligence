@@ -7,7 +7,10 @@ import {
 } from "@andy/contracts";
 import { describe, expect, it, vi } from "vitest";
 import {
+  DAY_MS,
   DashboardRunDays,
+  FILL_RETRY_MS,
+  MAX_DAY_FILLS,
   MAX_DAY_RUNS,
   recordDaysOnRunEnd,
   sumRunDays,
@@ -56,25 +59,31 @@ describe("dayStartOf", () => {
 });
 
 describe("DashboardRunDays (AI-624)", () => {
-  it("GivenATaskEnds_WhenTheRunStoreIsWrapped_ThenItsDayIsRewrittenFromTheDaysTasks", async () => {
-    const { store, wrapped } = await setup();
+  it("GivenADayRead_WhenAnotherTaskEndsThatDay_ThenTheDayIsMarkedDirtyAndTheNextReadRebuildsIt", async () => {
+    const { store, wrapped, days } = await setup();
     await endRun(wrapped, "2026-12-01T10:00:00.000Z", 2);
-    await endRun(wrapped, "2026-12-01T11:00:00.000Z", null);
+    const first = await days.forDays("ai", new Date(D1), new Date(D1));
+    expect(first.days[0]).toMatchObject({ cost: { runs: 1, estimatedCostUsd: 2 }, dirtyAt: null });
 
-    const [record] = await store.list("ai", [D1]);
+    await endRun(wrapped, "2026-12-01T11:00:00.000Z", null);
+    expect((await store.list("ai", [D1]))[0]!.dirtyAt).not.toBeNull();
+
+    const [record] = (await days.forDays("ai", new Date(D1), new Date(D1))).days;
     expect(record).toMatchObject({
       projectId: "ai",
       day: D1,
       complete: true,
+      dirtyAt: null,
       cost: { runs: 2, unknownCostRuns: 1, priceUnknownRuns: 1, estimatedCostUsd: 2 },
     });
     expect(record!.bySize.find((s) => s.size === "M")!.runs).toBe(2);
     expect(record!.expensiveRuns.map((r) => r.costUsd)).toEqual([2]);
   });
 
-  it("GivenAnEndedTaskGetsItsMetricsLater_WhenTheGateWritesThem_ThenTheWeekCountsThem", async () => {
-    const { store, wrapped } = await setup();
+  it("GivenAnEndedTaskGetsItsMetricsLater_WhenTheGateWritesThem_ThenTheDayCountsThem", async () => {
+    const { wrapped, days } = await setup();
     const run = await endRun(wrapped, "2026-12-01T10:00:00.000Z");
+    await days.forDays("ai", new Date(D1), new Date(D1));
     await wrapped.update(
       run.id,
       {
@@ -90,11 +99,50 @@ describe("DashboardRunDays (AI-624)", () => {
       ["succeeded"],
     );
 
-    const [record] = await store.list("ai", [D1]);
+    const [record] = (await days.forDays("ai", new Date(D1), new Date(D1))).days;
     expect(record).toMatchObject({ ciGreenFirstTry: { green: 0, known: 1 }, reviewBlockers: 2 });
   });
 
-  it("GivenATaskStillRunning_WhenItIsUpdated_ThenNoWeekIsWritten", async () => {
+  it("GivenMoreStaleDaysThanOneReadRebuilds_WhenRead_ThenTheNewestAreRebuiltAndItSaysIncomplete", async () => {
+    const { runs, days } = await setup();
+    const listed = vi.spyOn(runs, "listEndedBetween");
+    const to = new Date(Date.parse(D1) + (MAX_DAY_FILLS + 4) * DAY_MS);
+
+    const first = await days.forDays("ai", new Date(D1), to);
+    expect(first.complete).toBe(false);
+    expect(listed).toHaveBeenCalledTimes(MAX_DAY_FILLS);
+    expect(first.days.map((d) => d.day)).toContain(to.toISOString());
+    expect(first.days.map((d) => d.day)).not.toContain(D1);
+
+    const second = await days.forDays("ai", new Date(D1), to);
+    expect(second.complete).toBe(true);
+  });
+
+  it("GivenTwoReadersAtOnce_WhenADayIsMissing_ThenItIsRebuiltOnce", async () => {
+    const { runs, days } = await setup();
+    const listed = vi.spyOn(runs, "listEndedBetween");
+    await Promise.all([
+      days.forDays("ai", new Date(D1), new Date(D1)),
+      days.forDays("ai", new Date(D1), new Date(D1)),
+    ]);
+    expect(listed).toHaveBeenCalledTimes(1);
+  });
+
+  it("GivenARebuildFailed_WhenReadWithinAMinute_ThenNothingIsRebuiltUntilTheMinuteIsUp", async () => {
+    let now = Date.parse("2026-12-08T12:00:00.000Z");
+    const { runs, days } = await setup(() => new Date(now));
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const listed = vi.spyOn(runs, "listEndedBetween").mockRejectedValueOnce(new Error("down"));
+
+    expect((await days.forDays("ai", new Date(D1), new Date(D1))).complete).toBe(false);
+    now += FILL_RETRY_MS - 1;
+    await days.forDays("ai", new Date(D1), new Date(D1));
+    expect(listed).toHaveBeenCalledTimes(1);
+    now += 1;
+    expect((await days.forDays("ai", new Date(D1), new Date(D1))).complete).toBe(true);
+  });
+
+  it("GivenATaskStillRunning_WhenItIsUpdated_ThenNoDayIsMarked", async () => {
     const { store, wrapped } = await setup();
     const r = await wrapped.create({
       projectId: "ai",
@@ -103,9 +151,9 @@ describe("DashboardRunDays (AI-624)", () => {
       route: { harness: "claude-code", provider: "claude-sub", model: "opus" },
       tier: null,
     });
-    const put = vi.spyOn(store, "put");
+    const mark = vi.spyOn(store, "markDirty");
     await wrapped.update(r.id, { status: "running" }, ["queued"]);
-    expect(put).not.toHaveBeenCalled();
+    expect(mark).not.toHaveBeenCalled();
   });
 
   it("GivenDaysWithNoRecord_WhenReadForADashboard_ThenEachIsBuiltOnceAndStored", async () => {
@@ -160,9 +208,10 @@ describe("DashboardRunDays (AI-624)", () => {
     expect(MAX_DAY_RUNS).toBeGreaterThan(500);
   });
 
-  it("GivenTheRunStoreFails_WhenAWeekIsRecordedOrBuilt_ThenNothingThrowsAndTheReadSaysIncomplete", async () => {
-    const { runs, days } = await setup();
+  it("GivenTheStoresFail_WhenADayIsMarkedOrRebuilt_ThenNothingThrowsAndTheReadSaysIncomplete", async () => {
+    const { store, runs, days } = await setup();
     vi.spyOn(runs, "listEndedBetween").mockRejectedValue(new Error("down"));
+    vi.spyOn(store, "markDirty").mockRejectedValue(new Error("down"));
     vi.spyOn(console, "log").mockImplementation(() => {});
 
     await expect(days.record({ id: "r1", projectId: "ai", endedAt: D1 })).resolves.toBe(undefined);

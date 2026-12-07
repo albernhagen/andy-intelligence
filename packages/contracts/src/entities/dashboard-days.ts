@@ -4,8 +4,9 @@ import { DashboardCost, DashboardRun, DashboardSize, DASHBOARD_EXPENSIVE_RUNS } 
 
 /**
  * One project's agent-task figures for one UTC day (AI-624, ADR-0227): what the dashboards sum
- * into weeks instead of reading every ended task. Derived data: rewritten from the day's ended
- * tasks, never added to, so it can be deleted and rebuilt.
+ * into weeks instead of reading every ended task. Derived data: rebuilt from the day's ended
+ * tasks, never added to, so it can be deleted and rebuilt. A task ending marks its day dirty;
+ * the next dashboard read rebuilds it.
  */
 
 /** A costliest task as stored: ticket ids, not keys; keys are looked up when read. */
@@ -24,6 +25,11 @@ export const StoredRunDay = z.object({
    * one is dropped: it may miss a task that ended, or a metric that changed, since.
    */
   readAt: Timestamp,
+  /**
+   * When a task of this day last ended or changed after `readAt`, or null: the record is stale
+   * until rebuilt.
+   */
+  dirtyAt: Timestamp.nullable().default(null),
   /** False when the day had more ended tasks than one read takes (`MAX_DAY_RUNS`). */
   complete: z.boolean(),
   /** Tasks ended this day whose PR has a first-try verdict. */
@@ -41,6 +47,10 @@ export const StoredRunDay = z.object({
   expensiveRuns: z.array(StoredDashboardRun).max(DASHBOARD_EXPENSIVE_RUNS),
 });
 export type StoredRunDay = z.infer<typeof StoredRunDay>;
+
+/** True when a task changed after the record's tasks were read: it must be rebuilt. */
+export const isDirtyRunDay = (r: Pick<StoredRunDay, "readAt" | "dirtyAt">) =>
+  r.dirtyAt !== null && Date.parse(r.dirtyAt) >= Date.parse(r.readAt);
 
 /** True when `next` was read before `stored`, so it may be missing what `stored` saw. */
 export const isStaleRunDay = (
