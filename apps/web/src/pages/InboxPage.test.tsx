@@ -118,7 +118,6 @@ vi.mock("@/components/ProjectPlan", () => ({
   useWaitingPlans: () => ({ shown: [], error: null }),
 }));
 vi.mock("@/components/EpicBreakdown", () => ({
-  EpicBreakdownsWaiting: () => null,
   useWaitingBreakdowns: () => ({ shown: [], error: null }),
 }));
 vi.mock("@/lib/milestone-interview-queries", () => ({

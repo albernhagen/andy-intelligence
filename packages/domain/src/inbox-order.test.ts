@@ -57,6 +57,13 @@ describe("needs you", () => {
     expect(Object.fromEntries(counts.byProject)).toEqual({ ai: 3, ops: 1, medi: 2 });
   });
 
+  it("GivenAnEpicWithQuestionsAndAWaitingBreakdown_WhenCounted_ThenTheEpicCountsOnceAsTheBreakdown", () => {
+    // AI-535: the epic's own card (here ai1, two questions) folds into its breakdown's row.
+    const counts = waitingCounts(data, { decisions: [{ projectId: "ai", epicId: "ai1" }] });
+    expect(counts).toMatchObject({ total: 3, tickets: 2, decisions: 1 });
+    expect(Object.fromEntries(counts.byProject)).toEqual({ ai: 2, ops: 1 });
+  });
+
   it("GivenOnlyAWaitingDraft_WhenCounted_ThenTheTotalIsNotZero", () => {
     const counts = waitingCounts(
       { questions: [], tickets: [] },
