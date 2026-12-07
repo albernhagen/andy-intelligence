@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   BREAKDOWN_LIMITS,
   type EpicBreakdown,
+  type EpicDraftStatus,
   type Milestone,
   type Question,
   type Run,
@@ -15,6 +16,8 @@ import { WaitingDraft } from "@/components/BreakdownDraft";
 import { QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
 import { unwrap, useApi } from "@/lib/api";
+import { useElapsedMs, useEpicDraft, type EpicDraft } from "@/lib/epic-draft";
+import { elapsed } from "@/lib/format";
 import { useLivePoll } from "@/lib/live";
 import { useMilestones, useRuns, useTicketQuestions } from "@/lib/queries";
 import { InlineMarkdown } from "@/components/Markdown";
@@ -26,6 +29,10 @@ import { InlineMarkdown } from "@/components/Markdown";
  * (AI-481) are questions on the epic, answered on its panel (each on the drafted tickets it
  * changes, AI-526) or in the inbox; the last required answer redrafts with the answers. Every drafted field is untrusted agent output: shown as plain
  * text, never markdown.
+ *
+ * AI-527 (ADR-0205): with chat on, Draft, Redraft and Send back draft directly on Claude: the panel
+ * shows the reply streaming and the time so far, and the new draft lands in place in about a
+ * minute. With chat off they start the plan-epic agent task, as before, and say why.
  */
 
 type TicketPath = { projectId: string; ticketId: string };
@@ -97,14 +104,15 @@ export function useWaitingBreakdowns(projectId?: string) {
 }
 
 /**
- * The epic's breakdown draft in flight, if any: the panel's "drafting" state and the milestone
- * page's epic row (AI-538) read it the same way.
+ * The epic's breakdown draft in flight, if any: a plan-epic agent task or a direct epic-chat turn
+ * (AI-527). The panel's "drafting" state and the milestone page's epic row (AI-538) read it the
+ * same way.
  */
 export function draftingRun<R extends Pick<Run, "step" | "status" | "deadline">>(
   runs: readonly R[],
   now = new Date(),
 ): R | undefined {
-  return runs.find((r) => r.step === "plan-epic" && isInFlight(r, now));
+  return runs.find((r) => (r.step === "plan-epic" || r.step === "epic-chat") && isInFlight(r, now));
 }
 
 /**
@@ -137,6 +145,7 @@ function TopLevelBreakdown({ ticket }: { ticket: Ticket }) {
   const reads = useBreakdownPanelReads(ticket);
   const { path, breakdown, milestones, runs } = reads;
   const questions = useTicketQuestions(path);
+  const draft = useEpicDraft(path);
   // AI-438: never render nothing. A missing read shows why, a slow one says it is loading. A
   // failed background poll keeps the last data on screen (a waiting draft keeps its controls).
   const failed = [
@@ -161,56 +170,86 @@ function TopLevelBreakdown({ ticket }: { ticket: Ticket }) {
     );
   } else {
     const current = breakdown.data.breakdown;
-    const drafting = draftingRun(runs.data);
+    const direct = breakdown.data.direct;
+    // AI-527: a draft in flight is an agent task (plan-epic) or a direct Claude turn (epic-chat),
+    // started here, by an answer, or over MCP.
+    const inFlight = draftingRun(runs.data);
+    const drafting = inFlight?.step === "plan-epic" ? inFlight : undefined;
+    const chatRun = inFlight?.step === "epic-chat" ? inFlight : undefined;
+    const live = draft.streaming !== null || chatRun !== undefined;
     const milestone = milestones.data.find((m) => m.id === ticket.milestoneId);
-    body =
-      current && isWaiting(current.status) ? (
-        <WaitingDraft
-          path={path}
-          breakdown={current}
-          questions={questions.data ?? []}
-          redraft={
-            <Redraft
-              path={path}
-              breakdown={current}
-              questions={questions.data ?? []}
-              drafting={drafting}
-              blocker={draftBlocker(ticket, milestones.data)}
-            />
-          }
-        />
-      ) : current?.status === "approved" ? (
-        <p className="text-sm">
-          Approved: {current.ticketIds.length}{" "}
-          {current.ticketIds.length === 1 ? "ticket" : "tickets"} created in{" "}
-          {current.toUpNext ? "Up next" : "Ideas"}.
-        </p>
-      ) : drafting ? (
-        <p role="status" className="text-sm">
-          <Link
-            to="/p/$projectId/runs/$runId"
-            params={{ projectId: ticket.projectId, runId: drafting.id }}
-            className="underline underline-offset-2"
-          >
-            Agent task · plan-epic
-          </Link>{" "}
-          is drafting tickets. They show here for you to approve.
-        </p>
-      ) : (
-        <>
-          {current?.status === "rejected" && (
-            <p className="text-sm">
-              Sent back: <InlineMarkdown>{current.reason ?? ""}</InlineMarkdown>
-            </p>
-          )}
-          <StartDraft
+    const blocker = draftBlocker(ticket, milestones.data);
+    const waiting = current && isWaiting(current.status);
+    const progress = live && (
+      <DraftProgress
+        projectId={ticket.projectId}
+        streaming={draft.streaming}
+        run={chatRun}
+        replacing={!!waiting}
+      />
+    );
+    body = (
+      <>
+        <DraftOutcome draft={draft} />
+        {waiting ? (
+          <WaitingDraft
             path={path}
-            blocker={draftBlocker(ticket, milestones.data)}
-            roadmap={milestone !== undefined && milestone.status !== "approved"}
-            again={current?.status === "rejected"}
+            breakdown={current}
+            questions={questions.data ?? []}
+            busy={live}
+            onSentBack={() => void draft.start()}
+            redraft={
+              progress || (
+                <Redraft
+                  path={path}
+                  breakdown={current}
+                  questions={questions.data ?? []}
+                  drafting={drafting}
+                  blocker={blocker}
+                  draft={draft}
+                  direct={direct}
+                />
+              )
+            }
           />
-        </>
-      );
+        ) : current?.status === "approved" ? (
+          <p className="text-sm">
+            Approved: {current.ticketIds.length}{" "}
+            {current.ticketIds.length === 1 ? "ticket" : "tickets"} created in{" "}
+            {current.toUpNext ? "Up next" : "Ideas"}.
+          </p>
+        ) : drafting ? (
+          <p role="status" className="text-sm">
+            <Link
+              to="/p/$projectId/runs/$runId"
+              params={{ projectId: ticket.projectId, runId: drafting.id }}
+              className="underline underline-offset-2"
+            >
+              Agent task · plan-epic
+            </Link>{" "}
+            is drafting tickets. They show here for you to approve.
+          </p>
+        ) : (
+          <>
+            {current?.status === "rejected" && (
+              <p className="text-sm">
+                Sent back: <InlineMarkdown>{current.reason ?? ""}</InlineMarkdown>
+              </p>
+            )}
+            {progress || (
+              <StartDraft
+                path={path}
+                blocker={blocker}
+                roadmap={milestone !== undefined && milestone.status !== "approved"}
+                again={current?.status === "rejected"}
+                draft={draft}
+                direct={direct}
+              />
+            )}
+          </>
+        )}
+      </>
+    );
   }
   return (
     <section
@@ -225,17 +264,18 @@ function TopLevelBreakdown({ ticket }: { ticket: Ticket }) {
 }
 
 /**
- * "Draft tickets": starts a plan-epic agent task, or says why it can't (AI-438: the reason is a
- * visible notice, not small print). While starting it reads "Starting…" and stays disabled; the
- * started task goes straight into the runs cache, so the panel swaps the button for its link and a
- * repeat click can't send a second request. An API refusal shows under the button.
+ * "Draft tickets": drafts directly on Claude when chat is on (AI-527), else starts a plan-epic
+ * agent task, or says why it can't (AI-438: the reason is a visible notice, not small print).
+ * While a draft runs the panel shows its progress instead of this button.
  */
 function StartDraft({
-  path,
   blocker,
   roadmap,
   again,
   redraft,
+  draft,
+  direct,
+  path,
 }: {
   path: TicketPath;
   blocker: string | null;
@@ -247,24 +287,10 @@ function StartDraft({
    * it asked nothing (AI-517).
    */
   redraft?: "answers" | "questions";
+  draft: EpicDraft;
+  direct: EpicDraftStatus;
 }) {
-  const api = useApi();
-  const queryClient = useQueryClient();
-  const start = useMutation({
-    mutationFn: async () =>
-      unwrap(
-        await api.POST("/api/projects/{projectId}/tickets/{ticketId}/breakdown/agent-task", {
-          params: { path },
-        }),
-      ),
-    onSuccess: async (run) => {
-      queryClient.setQueryData<Run[]>(["runs", path], (old) => [
-        run,
-        ...(old ?? []).filter((r) => r.id !== run.id),
-      ]);
-      await queryClient.invalidateQueries();
-    },
-  });
+  const running = draft.streaming !== null;
   const label =
     redraft === "answers"
       ? "Redraft with answers"
@@ -273,6 +299,9 @@ function StartDraft({
         : again
           ? "Draft tickets again"
           : "Draft tickets";
+  const who = direct.on
+    ? "Claude drafts directly, in about a minute"
+    : `An agent task drafts (10 to 40 minutes): direct drafting is off, ${direct.reason}`;
   return (
     <div className="space-y-1">
       <Button
@@ -280,17 +309,17 @@ function StartDraft({
         variant="outline"
         size="sm"
         className="h-11 sm:h-8"
-        disabled={blocker !== null || start.isPending || start.isSuccess}
-        aria-describedby="draft-tickets-note"
+        disabled={blocker !== null || running}
+        aria-describedby={`draft-tickets-note-${path.ticketId}`}
         onClick={() => {
-          if (!start.isPending) start.mutate();
+          if (!running) void draft.start();
         }}
       >
-        {start.isPending ? "Starting…" : label}
+        {running ? "Starting…" : label}
       </Button>
       {blocker ? (
         <p
-          id="draft-tickets-note"
+          id={`draft-tickets-note-${path.ticketId}`}
           role="status"
           className="rounded-md border border-border bg-muted px-2 py-1 text-sm"
         >
@@ -309,13 +338,99 @@ function StartDraft({
           )}
         </p>
       ) : (
-        <p id="draft-tickets-note" className="text-xs text-muted-foreground">
+        <p id={`draft-tickets-note-${path.ticketId}`} className="text-xs text-muted-foreground">
           {redraft === "questions"
-            ? "An agent redrafts this epic's tickets and asks you its open decisions as questions; the new draft replaces this one. Uses Claude quota."
-            : `An agent drafts this epic's tickets (up to ${BREAKDOWN_LIMITS.tickets}) for you to approve; uses Claude quota.`}
+            ? `${who}: it redrafts this epic's tickets and asks you its open decisions as questions; the new draft replaces this one.`
+            : `${who}: up to ${BREAKDOWN_LIMITS.tickets} tickets for you to approve.`}
         </p>
       )}
-      {start.error && <QueryError error={start.error} />}
+    </div>
+  );
+}
+
+/**
+ * A draft running directly (AI-527): what Claude has said so far and the time since it started,
+ * so the panel never sits silent. A turn started elsewhere (an answer, MCP) shows its run's time.
+ */
+function DraftProgress({
+  projectId,
+  streaming,
+  run,
+  replacing,
+}: {
+  projectId: string;
+  streaming: EpicDraft["streaming"];
+  run: Run | undefined;
+  replacing: boolean;
+}) {
+  const since =
+    streaming?.startedAt ?? (run ? Date.parse(run.startedAt ?? run.createdAt ?? "") : NaN);
+  const ms = useElapsedMs(Number.isNaN(since) ? null : since);
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="space-y-1 rounded-md border border-border bg-muted px-2 py-2 text-sm"
+    >
+      <p className="flex flex-wrap items-center gap-2">
+        <span
+          aria-hidden
+          className="inline-block size-2 animate-pulse rounded-full bg-foreground/60"
+        />
+        <span className="font-medium">Claude is drafting this epic's tickets</span>
+        {!Number.isNaN(since) && (
+          <span className="text-xs text-muted-foreground tabular-nums">{elapsed(ms)}</span>
+        )}
+        {run && (
+          <Link
+            to="/p/$projectId/runs/$runId"
+            params={{ projectId, runId: run.id }}
+            className="text-xs underline underline-offset-2"
+          >
+            Run
+          </Link>
+        )}
+      </p>
+      {streaming?.text ? (
+        <p className="whitespace-pre-wrap wrap-anywhere">{streaming.text}</p>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          Usually about a minute.{" "}
+          {replacing ? "The new draft replaces the one below." : "It shows here when done."}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The last direct draft's outcome when it needs saying: why it failed, or that a task took it. */
+function DraftOutcome({ draft }: { draft: EpicDraft }) {
+  if (draft.streaming) return null;
+  if (draft.error) return <QueryError error={draft.error} what="the draft" />;
+  const r = draft.result;
+  if (!r || r.kind === "done") return null;
+  if (r.kind === "task") {
+    return (
+      <p role="status" className="text-sm text-muted-foreground">
+        Direct drafting is off ({r.reason}), so an agent task drafts instead.
+      </p>
+    );
+  }
+  return (
+    <div
+      role="alert"
+      className="flex flex-wrap items-center gap-2 rounded-md border border-border px-2 py-1 text-sm"
+    >
+      <span className="min-w-0 flex-1 wrap-anywhere">Couldn't draft: {r.reason}</span>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="h-11 sm:h-8"
+        onClick={() => void draft.start()}
+      >
+        Try again
+      </Button>
     </div>
   );
 }
@@ -348,12 +463,16 @@ function Redraft({
   questions,
   drafting,
   blocker,
+  draft,
+  direct,
 }: {
   path: TicketPath;
   breakdown: EpicBreakdown;
   questions: Question[];
   drafting: Run | undefined;
   blocker: string | null;
+  draft: EpicDraft;
+  direct: EpicDraftStatus;
 }) {
   const none = breakdown.questionIds.length === 0;
   if (drafting)
@@ -385,6 +504,8 @@ function Redraft({
         roadmap={false}
         again
         redraft={none ? "questions" : "answers"}
+        draft={draft}
+        direct={direct}
       />
     </div>
   );

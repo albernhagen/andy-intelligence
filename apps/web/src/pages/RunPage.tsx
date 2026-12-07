@@ -553,6 +553,7 @@ const STEP_VERBS: Record<RunStep, [going: string, done: string]> = {
   "ideate-chat": ["Chatting about an idea", "Chatted about an idea"],
   "milestone-chat": ["Interviewing about a milestone", "Interviewed about a milestone"],
   "refine-chat": ["Chatting about a ticket", "Chatted about a ticket"],
+  "epic-chat": ["Drafting an epic's tickets", "Drafted an epic's tickets"],
   "milestone-review": ["Reviewing a milestone", "Reviewed a milestone"],
 };
 
@@ -576,6 +577,7 @@ const STEP_TITLE: Record<RunStep, string> = {
   "ideate-chat": "Ideate chat turn",
   "milestone-chat": "Milestone interview turn",
   "refine-chat": "Refine chat turn",
+  "epic-chat": "Epic draft turn",
   "milestone-review": "Review a milestone",
 };
 

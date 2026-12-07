@@ -53,6 +53,7 @@ describe("phone shell", () => {
       "GitHub",
       "Local runners",
       "Models",
+      "Email",
     ]);
     await harness.user.click(within(menu).getByRole("menuitem", { name: "GitHub" }));
     await waitFor(() => expect(harness.router.state.location.pathname).toBe("/settings/github"));

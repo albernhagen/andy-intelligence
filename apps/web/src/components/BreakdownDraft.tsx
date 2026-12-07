@@ -63,12 +63,18 @@ export function WaitingDraft({
   breakdown,
   questions,
   redraft,
+  busy = false,
+  onSentBack,
 }: {
   path: TicketPath;
   breakdown: EpicBreakdown;
   questions: Question[];
-  /** The redraft line: the running task's link, "Redraft with answers", or nothing. */
+  /** The redraft line: a direct draft's progress, the running task's link, "Redraft with answers", or nothing. */
   redraft: ReactNode;
+  /** A direct redraft is running (AI-527): Approve and Send back wait. */
+  busy?: boolean;
+  /** After Send back: the redraft starts at once (AI-527). */
+  onSentBack?: () => void;
 }) {
   const asked = askedQuestions(breakdown, questions);
   useScrollToQuestion(asked.length > 0 && questions.length > 0);
@@ -90,7 +96,7 @@ export function WaitingDraft({
         </section>
       )}
       <DraftedTickets breakdown={breakdown} asked={asked} />
-      <Decide path={path} breakdown={breakdown} />
+      <Decide path={path} breakdown={breakdown} busy={busy} onSentBack={onSentBack} />
     </div>
   );
 }
@@ -312,8 +318,18 @@ function QuestionCount({ open, required }: { open: number; required: number }) {
   );
 }
 
-/** Approve (into Ideas or Up next) or Send back with a note. */
-function Decide({ path, breakdown }: { path: TicketPath; breakdown: EpicBreakdown }) {
+/** Approve (into Ideas or Up next) or Send back with a note, which redrafts at once (AI-527). */
+function Decide({
+  path,
+  breakdown,
+  busy,
+  onSentBack,
+}: {
+  path: TicketPath;
+  breakdown: EpicBreakdown;
+  busy: boolean;
+  onSentBack?: () => void;
+}) {
   const api = useApi();
   const queryClient = useQueryClient();
   const { tickets } = breakdown.proposal;
@@ -330,10 +346,12 @@ function Decide({ path, breakdown }: { path: TicketPath; breakdown: EpicBreakdow
           body,
         }),
       ),
-    onSuccess: () => {
+    onSuccess: async (_, body) => {
+      // The redraft starts first, so the panel goes straight from the draft to its progress.
+      if (body.decision === "rejected") onSentBack?.();
       // AI-546: the next epic's draft may be due (auto-plan; the cap or a dial held it back).
       kickAutoPlan(api, queryClient, path.projectId);
-      return queryClient.invalidateQueries();
+      await queryClient.invalidateQueries();
     },
   });
   return (
@@ -342,14 +360,14 @@ function Decide({ path, breakdown }: { path: TicketPath; breakdown: EpicBreakdow
         label="Send to Up next"
         description="Auto-refine starts on them in this order. Off: they land in Ideas."
         checked={upNext}
-        disabled={decide.isPending || approving}
+        disabled={decide.isPending || approving || busy}
         onCheckedChange={(on) => setUpNext(on === true)}
       />
       <div className="flex flex-wrap items-center gap-2">
         <Button
           size="sm"
           className="h-11 sm:h-8"
-          disabled={decide.isPending}
+          disabled={decide.isPending || busy}
           onClick={() => decide.mutate({ decision: "approved", upNext })}
         >
           {approving
@@ -359,7 +377,7 @@ function Decide({ path, breakdown }: { path: TicketPath; breakdown: EpicBreakdow
         {!approving && (
           <RejectControls
             decide={(reason) => decide.mutate({ decision: "rejected", reason })}
-            pending={decide.isPending}
+            pending={decide.isPending || busy}
             action="Send back"
             inputLabel="Note for the next draft"
             placeholder="What to change? (required)"

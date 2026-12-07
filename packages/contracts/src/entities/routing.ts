@@ -83,6 +83,8 @@ export const LATER_STEP_TIERS = {
   "refine-chat": "strong",
   // AI-483: the milestone-end review weighs the whole milestone.
   "milestone-review": "strong",
+  // AI-527: an epic breakdown drafted directly, as plan-epic's tier.
+  "epic-chat": "strong",
 } as const;
 
 const StepTiers = z.preprocess(
@@ -97,7 +99,7 @@ const StepTiers = z.preprocess(
  * auto-refine) has no choice: it is always an agent task. A milestone's interview has no agent
  * form, so it isn't here.
  */
-export const UiStep = z.enum(["brief", "plan", "ideate", "refine"]);
+export const UiStep = z.enum(["brief", "plan", "ideate", "refine", "epic"]);
 export type UiStep = z.infer<typeof UiStep>;
 
 export const StepMode = z.enum(["inline", "agent"]);

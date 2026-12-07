@@ -274,6 +274,7 @@ describe("routing settings (AI-239)", () => {
       plan: "inline",
       ideate: "inline",
       refine: "inline",
+      epic: "inline",
     });
     const read = await call("get_routing", { project: "AI" });
     expect(read.data.project.effective.modes.brief).toBe("agent");

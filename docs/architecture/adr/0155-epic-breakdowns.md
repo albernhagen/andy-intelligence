@@ -1,6 +1,6 @@
 ---
 title: "Epic breakdowns: an agent drafts a top-level epic's tickets as a proposal Andy approves"
-status: proposed, amended by AI-472 (cap 30 tickets per proposal, was 12) , 0191 (questions; no drafts-per-epic cap) and 0194 (approve into Up next)
+status: proposed, amended by AI-472 (cap 30 tickets per proposal, was 12) , 0191 (questions; no drafts-per-epic cap), 0194 (approve into Up next) and 0205 (drafts run directly on Claude when chat is on)
 date: 2026-11-25
 amends: 0149 (the plan's epics get their tickets the same way the plan got its milestones)
 ---

@@ -4,6 +4,8 @@ import {
   BREAKDOWN_LIMITS,
   EpicBreakdownDecision,
   EpicBreakdownProposal,
+  EpicDraftResult,
+  epicBreakdownProposalJsonSchema,
   type DraftedTicket,
 } from "./epic-breakdown";
 
@@ -135,5 +137,31 @@ describe("EpicBreakdownDecision", () => {
       false,
     );
     expect(EpicBreakdownDecision.safeParse({ decision: "approved" }).success).toBe(true);
+  });
+});
+
+describe("direct drafts (AI-527)", () => {
+  it("GivenTheModelsSchema_ThenItMatchesTheAgentsTicketFieldsAndQuestionsAreOptional", () => {
+    const direct = epicBreakdownProposalJsonSchema() as {
+      required: string[];
+      additionalProperties: boolean;
+      properties: { tickets: { items: { required: string[] } } };
+    };
+    expect(direct.required).toEqual(["summary", "tickets"]);
+    expect(direct.additionalProperties).toBe(false);
+    expect([...direct.properties.tickets.items.required].sort()).toEqual(
+      [...(item.required as string[])].sort(),
+    );
+    expect(direct).not.toHaveProperty("$schema");
+  });
+
+  it("GivenATaskResult_ThenItCarriesTheRunIdAndWhy", () => {
+    const parsed = EpicDraftResult.parse({
+      kind: "task",
+      runId: "run-1",
+      reason: "the Claude API key is not set",
+    });
+    expect(parsed.kind).toBe("task");
+    expect(EpicDraftResult.safeParse({ kind: "done", reply: "x" }).success).toBe(false);
   });
 });

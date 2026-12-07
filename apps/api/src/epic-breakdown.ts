@@ -3,12 +3,15 @@ import {
   EpicBreakdown,
   EpicBreakdownDecision,
   EpicBreakdownProposal,
+  EpicBreakdownView,
   Run,
   Ticket,
   WaitingEpicBreakdown,
 } from "@andy/contracts";
 import type { EpicBreakdownService, RunService } from "@andy/domain";
 import { actorOf, type AuthEnv } from "./auth";
+import { streamChatTurn } from "./chat-sse";
+import type { EpicDraftService } from "./epic-draft-service";
 import type { RouteModule } from "./services";
 
 /**
@@ -16,6 +19,9 @@ import type { RouteModule } from "./services";
  * drafts a top-level epic's child tickets, or the owner submits them here or with MCP
  * `submit_epic_breakdown`; Andy approves (the tickets, in Ideas) or sends them back with a note.
  * Owner-only writes (`can`). MCP has the same controls (`tools-epic-breakdown.ts`).
+ *
+ * AI-527 (ADR-0205): `POST .../breakdown/draft` drafts directly on Claude when chat is on (the reply
+ * streams as server-sent events and the draft is stored at once), else starts the agent task.
  */
 
 const ErrorBody = z.object({ error: z.string(), details: z.array(z.string()).optional() });
@@ -52,8 +58,8 @@ const routes = {
     request: { params: TicketParams },
     responses: {
       200: json(
-        z.object({ breakdown: EpicBreakdown.nullable() }),
-        "The epic's breakdown; null: none yet",
+        EpicBreakdownView,
+        "The epic's breakdown (null: none yet) and whether drafting runs directly",
       ),
       404: errors[404],
     },
@@ -98,6 +104,24 @@ const routes = {
       503: json(ErrorBody, "No executor"),
     },
   }),
+  draft: createRoute({
+    ...secured,
+    method: "post",
+    path: `${path}/draft`,
+    request: { params: TicketParams },
+    responses: {
+      200: {
+        content: { "text/event-stream": { schema: z.string() } },
+        description:
+          "Server-sent events, each `data` an EpicDraftStreamEvent: `text` as the reply streams, then one `result` (done: the new waiting draft; task: chat is off, an agent task started; failed), or one `error`",
+      },
+      ...errors,
+      409: json(
+        ErrorBody,
+        "The epic can't take a breakdown, or it is already being drafted (another step's chat turn in the project is refused inside the stream, as an `error` event)",
+      ),
+    },
+  }),
   waiting: createRoute({
     ...secured,
     method: "get",
@@ -112,6 +136,7 @@ export function registerEpicBreakdownRoutes(
   app: OpenAPIHono<AuthEnv>,
   breakdowns: EpicBreakdownService,
   runs: Pick<RunService, "requestEpicTask">,
+  drafts: EpicDraftService | null,
 ): void {
   app.openapi(routes.startTask, async (c) => {
     const { projectId, ticketId } = c.req.valid("param");
@@ -119,7 +144,27 @@ export function registerEpicBreakdownRoutes(
   });
   app.openapi(routes.get, async (c) => {
     const { projectId, ticketId } = c.req.valid("param");
-    return c.json({ breakdown: (await breakdowns.get(projectId, ticketId)).breakdown }, 200);
+    const { breakdown } = await breakdowns.get(projectId, ticketId);
+    const direct = drafts
+      ? await drafts.status(projectId)
+      : { on: false as const, reason: "direct drafting isn't set up in this deployment" };
+    return c.json({ breakdown, direct }, 200);
+  });
+  app.openapi(routes.draft, async (c) => {
+    const { projectId, ticketId } = c.req.valid("param");
+    const actor = actorOf(c.get("identity"));
+    if (!drafts) {
+      // No direct path in this deployment: the agent task, answered as one result event.
+      return streamChatTurn(c, "epic-chat", async () => {
+        const run = await runs.requestEpicTask(projectId, ticketId, actor);
+        return { kind: "task", runId: run.id, reason: "direct drafting isn't set up" };
+      });
+    }
+    // Refusals known before any call answer as plain HTTP; the stream carries the rest.
+    await drafts.check(projectId, ticketId, actor);
+    return streamChatTurn(c, "epic-chat", (onEvent) =>
+      drafts.draft(projectId, ticketId, actor, onEvent),
+    );
   });
   app.openapi(routes.propose, async (c) => {
     const { projectId, ticketId } = c.req.valid("param");
@@ -145,5 +190,5 @@ export function registerEpicBreakdownRoutes(
 
 /** Listed in `api-routes.ts` (AI-145); absent without a breakdown store. */
 export const apiRoutes: RouteModule = (app, s) => {
-  if (s.breakdowns) registerEpicBreakdownRoutes(app, s.breakdowns, s.runs);
+  if (s.breakdowns) registerEpicBreakdownRoutes(app, s.breakdowns, s.runs, s.epicDrafts ?? null);
 };

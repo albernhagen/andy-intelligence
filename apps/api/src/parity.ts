@@ -81,6 +81,7 @@ export const PARITY: readonly ParityEntry[] = [
     action: "Epic breakdown: start, submit, read, decide (AI-383)",
     routes: [
       `POST ${T}/breakdown/agent-task`,
+      `POST ${T}/breakdown/draft`,
       `POST ${T}/breakdown`,
       `GET ${T}/breakdown`,
       "GET /api/epic-breakdowns/waiting",
@@ -93,7 +94,7 @@ export const PARITY: readonly ParityEntry[] = [
       "approve_epic_breakdown",
       "reject_epic_breakdown",
     ],
-    note: "One service (`EpicBreakdownService`, `RunService.requestEpicTask`), same caps and refusals. The web panel and inbox section come in a follow-up PR; a Claude session can draft by hand (plan-epic.md).",
+    note: "One service (`EpicBreakdownService`; drafts through `EpicDraftService`, AI-527: direct on Claude when chat is on, else `RunService.requestEpicTask`), same caps and refusals. The web streams the draft (`/draft`); MCP `start_epic_breakdown` waits for it and `reject_epic_breakdown` redrafts. A Claude session can draft by hand (plan-epic.md).",
   },
   {
     action: "Project brief: submit",
@@ -382,6 +383,12 @@ export const PARITY: readonly ParityEntry[] = [
     routes: ["GET /api/notify/email", "POST /api/notify/email/test"],
     tools: ["set_email_notifications", "test_email"],
     note: "Today's count and the cap are web only; MCP reports whether email is configured and whether the key is invalid.",
+  },
+  {
+    action: "Daily Needs-you digest email: read and change on/off and hour, send now (AI-558)",
+    routes: ["PATCH /api/notify/email/digest", "POST /api/notify/email/digest/send"],
+    tools: ["set_daily_digest", "send_digest_now"],
+    note: "The web reads the settings from GET /api/notify/email (`digest`); set_daily_digest with no fields reads them.",
   },
   {
     action: "Quota: read, clear idle",
