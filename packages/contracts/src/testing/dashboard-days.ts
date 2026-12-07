@@ -45,7 +45,11 @@ const runDay = (projectId: string, day: string, runs: number, readAt = 0): Store
     : [],
 });
 
-/** `make` must return an empty store. */
+/**
+ * `make` must return an empty store. Run by the fake's test and the Firestore emulator suite,
+ * which import it through `exports.gen.ts`; knip doesn't follow that git-ignored file.
+ * @public
+ */
 export function dashboardDayStoreContract(
   name: string,
   make: () => Promise<DashboardDayStore>,
