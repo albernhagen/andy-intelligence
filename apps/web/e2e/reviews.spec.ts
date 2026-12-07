@@ -35,6 +35,16 @@ test.describe("desktop", () => {
       architecture.getByRole("link", { name: "Start a milestone review" }),
     ).toBeVisible();
 
+    // AI-592: two security runs chart a trend; one architecture run doesn't yet.
+    const trends = security.getByRole("group", { name: "Security trends, last 12 weeks" });
+    await expect(trends.getByText("Open findings by severity")).toBeVisible();
+    await expect(trends.getByText("New vs closed per week")).toBeVisible();
+    await expect(trends.getByRole("list", { name: "Verdict per week" }).locator("li")).toHaveCount(
+      12,
+    );
+    await expect(trends).toContainText("days old on average");
+    await expect(architecture).toContainText("Trends start after the second run.");
+
     const design = page.getByRole("region", { name: "Design" });
     await expect(design).toContainText("No recurring review yet");
     await expectShellLoaded(page);
@@ -91,6 +101,14 @@ test.describe("desktop", () => {
     ]);
     const cell = grid.getByRole("link", { name: /^OPS Security: Concerns, 3 days ago, 1 open$/ });
     await expect(cell).toHaveAttribute("href", "/p/ops/reviews#review-security");
+    // AI-592: a sparkline of open findings where the type has two runs.
+    await expect(cell.locator("[data-sparkline]")).toHaveAttribute(
+      "aria-label",
+      /^Open findings, last 12 weeks: (\d+, )*2(, 1)+$/,
+    );
+    await expect(
+      grid.getByRole("link", { name: /^OPS Architecture/ }).locator("[data-sparkline]"),
+    ).toHaveCount(0);
     await expect(
       grid.getByRole("link", { name: /^AI Design: no recurring review yet$/ }),
     ).toBeVisible();
