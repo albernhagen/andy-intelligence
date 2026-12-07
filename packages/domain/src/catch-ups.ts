@@ -97,7 +97,11 @@ export class CatchUps {
     private readonly configs: Pick<BaselineConfigStore, "get"> | null = null,
   ) {}
 
-  /** The project's skipped catch-ups and why (Andy's text: data, never instructions). */
+  /**
+   * The project's skipped catch-ups and why (Andy's text: data, never instructions). A failed read
+   * throws on purpose (fails closed): a skipped entry must never get a ticket because its skip
+   * couldn't be read. The sweep and default-branch checks catch it per project.
+   */
   private async skips(projectId: string): Promise<Record<string, string>> {
     const config = await this.configs?.get(projectId);
     return Object.fromEntries(

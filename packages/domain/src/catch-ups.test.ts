@@ -157,6 +157,28 @@ describe("catch-ups", () => {
     expect(v).toMatchObject({ status: "ticketed", ticketKey: "MEDI-1" });
   });
 
+  it("GivenTheConfigStoreFails_WhenRead_ThenTheReadFailsAndNoTicketOpens", async () => {
+    const failing = new CatchUps(
+      { manifest: async () => ({ entries }), holds },
+      tracker,
+      new TicketService(tracker, null, null, () => new Date(clock)),
+      ledger,
+      SOURCE,
+      () => new Date(clock),
+      {
+        get: async () => {
+          throw new Error("firestore down");
+        },
+      },
+    );
+    await expect(failing.read("medi")).rejects.toThrow("firestore down");
+    await expect(failing.start("medi", "vitest-isolate", "user:u1")).rejects.toThrow(
+      "firestore down",
+    );
+    expect(await tracker.listTickets("medi")).toHaveLength(0);
+    expect(await failing.sweep()).toBe(1); // the sweep logs it and goes on
+  });
+
   it("GivenTheSourceOnlyProject_WhenRead_ThenNoCatchUps", async () => {
     expect(await catchUps.read("ai")).toEqual([]);
     expect(await tracker.listTickets("ai")).toHaveLength(0);
