@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   SECURITY_REVIEW_REPORT,
   SystemReviewService,
+  milestoneReviewRuns,
   parseSecurityReport,
   securityRun,
 } from "./system-reviews";
@@ -313,5 +314,59 @@ describe("SystemReviewService.recordMilestoneReview", () => {
       "architecture",
       "product",
     ]);
+  });
+});
+
+describe("milestoneReviewRuns", () => {
+  it("GivenAClaimWithNoTicketYet_WhenMirrored_ThenItCarriesTheClaimTimeSoItCanGoStale", () => {
+    const finding = {
+      title: "Two schedulers",
+      severity: "medium" as const,
+      evidence: "x",
+      suggestedTicket: { title: "One", body: "b" },
+      epicKey: null,
+    };
+    const section = { summary: "Fine.", findings: [] };
+    const [arch] = milestoneReviewRuns({
+      review: {
+        projectId: "p1",
+        milestoneId: "m1",
+        status: "waiting",
+        starts: 1,
+        runId: "r1",
+        auto: true,
+        startedBy: "system",
+        startedAt: NOW.toISOString(),
+        error: null,
+        output: {
+          summary: "S",
+          architecture: { summary: "A", findings: [finding] },
+          security: section,
+          product: section,
+        },
+        outputRunId: "r1",
+        decisions: {
+          "architecture-1": {
+            state: "ticketed",
+            ticketId: null,
+            ticketKey: null,
+            reason: null,
+            decidedBy: "user:andy",
+            decidedAt: "2026-12-06T11:00:00.000Z",
+          },
+        },
+        doneBy: null,
+        doneAt: null,
+        updatedAt: NOW.toISOString(),
+      },
+      milestoneName: "M1",
+      firstRecorded: () => null,
+      at: NOW.toISOString(),
+    });
+    expect(arch?.findings[0]).toMatchObject({
+      status: "ticketed",
+      ticketKey: null,
+      decidedAt: "2026-12-06T11:00:00.000Z",
+    });
   });
 });

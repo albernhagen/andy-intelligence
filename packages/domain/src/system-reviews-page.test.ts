@@ -111,6 +111,29 @@ describe("projectSystemReviews", () => {
   });
 });
 
+describe("projectSystemReviews re-carries decisions", () => {
+  it("GivenARiskDecidedOnThePreviousRunAfterTheNewOneWasRecorded_WhenRead_ThenTheLatestShowsIt", () => {
+    const previous = security({ id: "old", ranAt: daysAgo(10) });
+    previous.findings[0] = { ...previous.findings[0]!, status: "dismissed", reason: "Fine." };
+    const page = projectSystemReviews(project(), [security(), previous], NOW.getTime());
+    const sec = page.types[1];
+    expect(sec?.latest?.id).toBe("security-o-r-7");
+    expect(sec?.latest?.findings[0]).toMatchObject({ status: "dismissed", reason: "Fine." });
+    expect(sec?.openCounts.high).toBe(0);
+  });
+
+  it("GivenAPreviousRunOfAnotherRepo_WhenRead_ThenNothingCarries", () => {
+    const other = security({
+      id: "other",
+      ranAt: daysAgo(10),
+      source: { ...security().source, repo: "o/other" } as SystemReviewRun["source"],
+    });
+    other.findings[0] = { ...other.findings[0]!, status: "dismissed", reason: "Fine." };
+    const page = projectSystemReviews(project(), [security(), other], NOW.getTime());
+    expect(page.types[1]?.latest?.findings[0]?.status).toBe("open");
+  });
+});
+
 describe("reviewStart", () => {
   it("GivenARepo_WhenSecurity_ThenTheWorkflowRunPage", () => {
     expect(reviewStart(project(), "security")).toEqual({

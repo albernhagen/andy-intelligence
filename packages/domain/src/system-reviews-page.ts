@@ -1,7 +1,7 @@
 import {
   FINDING_CLAIM_STALE_MS,
   FindingDecisionInput,
-  SYSTEM_REVIEW_LIMITS,
+  SYSTEM_REVIEW_LIST_MAX,
   SystemReviewType,
   WorkTrackerError,
   type EventActor,
@@ -108,10 +108,13 @@ export function projectSystemReviews(
   nowMs: number,
 ): ProjectSystemReviews {
   const types: SystemReviewTypeState[] = SystemReviewType.options.map((type) => {
-    const latest =
-      runs
-        .filter((r) => r.type === type)
-        .reduce<SystemReviewRun | null>((a, r) => (!a || r.ranAt > a.ranAt ? r : a), null) ?? null;
+    const ofType = runs
+      .filter((r) => r.type === type)
+      .sort((a, b) => b.ranAt.localeCompare(a.ranAt));
+    const newest = ofType[0] ?? null;
+    // A decision made on the previous run of the same repo while this one was being recorded
+    // (outside its write) still shows: re-carried on every read, not only at record time.
+    const latest = newest ? carryDecisions(newest, previousOfSource(newest, ofType)) : null;
     const ageDays = latest
       ? Math.max(0, Math.floor((nowMs - Date.parse(latest.ranAt)) / DAY_MS))
       : null;
@@ -126,6 +129,21 @@ export function projectSystemReviews(
     };
   });
   return { projectId: project.id, projectKey: project.key, projectName: project.name, types };
+}
+
+/** The next older run from the same repo's security review; null for other sources. */
+function previousOfSource(
+  run: SystemReviewRun,
+  newestFirst: readonly SystemReviewRun[],
+): SystemReviewRun | null {
+  const { source } = run;
+  if (source.kind !== "security_review_pr") return null;
+  return (
+    newestFirst.find(
+      (r) =>
+        r.id !== run.id && r.source.kind === "security_review_pr" && r.source.repo === source.repo,
+    ) ?? null
+  );
 }
 
 /**
@@ -187,7 +205,7 @@ export class SystemReviewsPage {
   }
 
   private async forProject(project: Project): Promise<ProjectSystemReviews> {
-    const runs = await this.store.list(project.id, SYSTEM_REVIEW_LIMITS.findings);
+    const runs = await this.store.list(project.id, SYSTEM_REVIEW_LIST_MAX);
     return projectSystemReviews(project, runs, this.now().getTime());
   }
 

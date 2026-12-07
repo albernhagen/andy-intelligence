@@ -1,6 +1,7 @@
 import {
   MILESTONE_REVIEW_SECTIONS,
   SYSTEM_REVIEW_LIMITS,
+  SYSTEM_REVIEW_LIST_MAX,
   SecurityReviewRecord,
   reviewFindings,
   severityCounts,
@@ -125,12 +126,23 @@ export function securityRun(input: {
 
 const findingStatus = (
   f: ReviewFindingView,
-): Pick<SystemReviewFinding, "status" | "ticketKey" | "reason"> =>
+): Pick<SystemReviewFinding, "status" | "ticketKey" | "reason" | "decidedAt"> =>
   !f.decision
     ? { status: "open", ticketKey: null, reason: null }
     : f.decision.state === "dismissed"
-      ? { status: "dismissed", ticketKey: null, reason: f.decision.reason }
-      : { status: "ticketed", ticketKey: f.decision.ticketKey, reason: null };
+      ? {
+          status: "dismissed",
+          ticketKey: null,
+          reason: f.decision.reason,
+          decidedAt: f.decision.decidedAt,
+        }
+      : // AI-584: the claim time, so a dead claim (no key yet) reads as stale on the Reviews page.
+        {
+          status: "ticketed",
+          ticketKey: f.decision.ticketKey,
+          reason: null,
+          decidedAt: f.decision.decidedAt,
+        };
 
 /**
  * One run per section of a milestone review's landed result, with Andy's decisions on the
@@ -288,7 +300,7 @@ export class SystemReviewService {
       }
       // AI-584: the same risk keeps Andy's decision from the repo's previous review.
       const previous =
-        (await this.store.list(event.projectId, SYSTEM_REVIEW_LIMITS.findings)).find(
+        (await this.store.list(event.projectId, SYSTEM_REVIEW_LIST_MAX)).find(
           (r) =>
             r.type === "security" &&
             r.source.kind === "security_review_pr" &&
