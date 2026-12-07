@@ -48,7 +48,11 @@ export const StoredRunDay = z.object({
 });
 export type StoredRunDay = z.infer<typeof StoredRunDay>;
 
-/** True when a task changed after the record's tasks were read: it must be rebuilt. */
+/**
+ * True when a task changed after the record's tasks were read: it must be rebuilt. Used by
+ * @andy/domain through `exports.gen.ts`, which knip doesn't follow.
+ * @public
+ */
 export const isDirtyRunDay = (r: Pick<StoredRunDay, "readAt" | "dirtyAt">) =>
   r.dirtyAt !== null && Date.parse(r.dirtyAt) >= Date.parse(r.readAt);
 
