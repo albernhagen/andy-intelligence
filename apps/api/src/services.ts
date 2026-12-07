@@ -47,6 +47,7 @@ import {
   WhatsNewReader,
   ReleaseReader,
   ReleaseService,
+  DailyDigest,
   EmailNotifications,
   wakeAfterRunEnd,
   notifyOnNeedsYou,
@@ -126,6 +127,7 @@ import { OnboardingReader } from "./onboarding";
 import { RepoChoicesReader } from "./github/repo-choices";
 import { SpendSettingsService } from "./spend";
 import { ProjectLogoService } from "./project-logos";
+import { readDigestItems, type DigestSources } from "./notify-digest";
 
 /**
  * The domain services every route module and MCP tool share, built once per app (one
@@ -164,6 +166,8 @@ export interface Services extends Required<ToolServices> {
   verifying: VerifyingChecks;
   /** AI-188: starts verify tasks on deploys and retries waiting ones; null without deployments. */
   verification: VerificationService | null;
+  /** AI-558: dependency alerts without the bump-starting read (AI-518), for the daily digest. */
+  dependencyAlertsReadOnly: DependencyAlertsReader;
   /** The system review record (AI-583, ADR-0218); null without its store or milestones. */
   systemReviews: SystemReviewService | null;
 }
@@ -991,7 +995,7 @@ export function createServices(raw: AppDeps): Services {
   );
   // AI-518: read through the bumps, which start each group's bump ticket on its own.
   const dependencyAlerts = dependencyBumps ?? alertsReader;
-  return {
+  const services: Services = {
     deps,
     now,
     connection,
@@ -1013,6 +1017,8 @@ export function createServices(raw: AppDeps): Services {
     digest,
     notifyEmail: email,
     emailKeyInvalid: deps.emailKeyInvalid ?? false,
+    // AI-558: the daily digest reads the inbox's sources through `services`, set below.
+    dailyDigest: digestEmail(input.email, now, () => services),
     quota,
     brief,
     briefChat,
@@ -1105,6 +1111,8 @@ export function createServices(raw: AppDeps): Services {
     waitingMerges,
     dependencyAlerts,
     alertCounts: alertsReader,
+    // AI-558: the plain read, for the daily digest (a digest never starts bumps).
+    dependencyAlertsReadOnly: alertsReader,
     dependencyBumps,
     digestSummaries,
     merges,
@@ -1128,6 +1136,40 @@ export function createServices(raw: AppDeps): Services {
     dashboard: new DashboardReader(deps.tracker, deps.runs, tickets),
     dora: new DoraReader(deps.tracker, deps.deployments ?? null, now),
     publicUrl: deps.mcp?.publicUrl ?? null,
+  };
+  // AI-558: queue the next digest at start (deduped per time; never throws).
+  void services.dailyDigest?.ensureScheduled();
+  return services;
+}
+
+/** The daily digest on the email adapter; null while email is not configured (AI-558). */
+function digestEmail(
+  email: AppDeps["email"],
+  now: () => Date,
+  services: () => Services,
+): DailyDigest | null {
+  if (!email) return null;
+  return new DailyDigest({
+    ledger: email.ledger,
+    notifier: email.notifier,
+    queue: email.flushQueue,
+    appUrl: email.appUrl,
+    now: email.now ?? now,
+    read: () => readDigestItems(digestSources(services()), email.appUrl),
+  });
+}
+
+/** The digest's sources: the inbox's readers, alerts read only (no bump starts; AI-518). */
+function digestSources(s: Services): DigestSources {
+  return {
+    tracker: s.tracker,
+    needsYou: () => s.service.needsYou(),
+    plans: () => s.plans.waiting(),
+    breakdowns: async () => (s.breakdowns ? s.breakdowns.waiting() : []),
+    interviews: async () => (s.milestoneInterview ? s.milestoneInterview.waiting("andy") : []),
+    reviews: async () => (s.milestoneReviews ? s.milestoneReviews.waiting() : []),
+    merges: async () => (s.waitingMerges ? s.waitingMerges.read() : { merges: [] }),
+    alerts: () => s.dependencyAlertsReadOnly.read(),
   };
 }
 

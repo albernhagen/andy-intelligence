@@ -29,6 +29,47 @@ export const PendingNotice = z.object({
 });
 export type PendingNotice = z.infer<typeof PendingNotice>;
 
+/** AI-558: the daily digest's hour of day, local to `DIGEST_TIME_ZONE`, when unset. */
+export const DIGEST_DEFAULT_HOUR = 7;
+/** AI-558: the digest's clock: Andy's zone, as the daily summary's day (ADR-0137). */
+export const DIGEST_TIME_ZONE = "America/Denver";
+/** AI-558: failed sends a day before the digest gives up until tomorrow (ADR-0191 cap). */
+export const DIGEST_MAX_FAILURES = 4;
+
+/**
+ * AI-558 (ADR-0211): the once-a-day Needs-you digest email. On by default; `lastDay` is the
+ * local date (`DIGEST_TIME_ZONE`) whose digest ran, so a second trigger that day sends nothing.
+ */
+export const DigestSettings = z.object({
+  enabled: z.boolean().default(true),
+  /** Hour of day, 0–23, in `DIGEST_TIME_ZONE`. */
+  hour: z.number().int().min(0).max(23).default(DIGEST_DEFAULT_HOUR),
+  /** The local day whose digest ran (sent, or nothing pending); null before the first. */
+  lastDay: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .default(null),
+  /** What that run did: sent, or skipped because nothing was pending. */
+  lastOutcome: z.enum(["sent", "nothing", "failed"]).nullable().default(null),
+  /** When the last run claimed the day; also its claim token (only it records the outcome). */
+  lastRunAt: Timestamp.nullable().default(null),
+  /** Failed sends on `lastDay`; the queue retries until the cap (`DIGEST_MAX_FAILURES`). */
+  failures: z.number().int().min(0).default(0),
+});
+export type DigestSettings = z.infer<typeof DigestSettings>;
+
+/** The digest settings a request may change; at least one field. */
+export const DigestSettingsPatch = z
+  .object({
+    enabled: z.boolean().optional(),
+    hour: z.number().int().min(0).max(23).optional(),
+  })
+  .refine((p) => p.enabled !== undefined || p.hour !== undefined, {
+    message: "give enabled or hour",
+  });
+export type DigestSettingsPatch = z.infer<typeof DigestSettingsPatch>;
+
 /**
  * The email ledger: the day's count and the open batching window. Stored, so the cap survives
  * restarts and scale-to-zero. `day` is the UTC date the count belongs to.
@@ -44,5 +85,7 @@ export const EmailNotifyState = z.object({
   pendingExtra: z.number().int().min(0),
   /** When the open window's batch is due; null: no window open. */
   windowEndsAt: Timestamp.nullable(),
+  /** AI-558: the daily digest; absent (older records): the defaults, on at 7 AM. */
+  digest: DigestSettings.optional(),
 });
 export type EmailNotifyState = z.infer<typeof EmailNotifyState>;
