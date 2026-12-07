@@ -1,4 +1,4 @@
-# Threat model: Claude chat steps (plan, ideate, milestone interview, refine)
+# Threat model: Claude chat steps (plan, ideate, milestone interview, refine, epic draft)
 
 The chat steps after the brief chat. The gateway, the key, outbound requests, spend, request time and late writes (`rev`): [`chat.md`](chat.md). PRs that change one of these steps update this file.
 
@@ -37,3 +37,12 @@ As the plan chat, except:
 - **Sent:** the ticket (fields, its epic, answered questions, assumptions), the brief and the architecture overview (each cut at 30,000 characters) and the repo's file paths (≤ 1,500), read with the App's installation token: escaped, untrusted. No file contents beyond those two.
 - **Output tool:** `propose_refinement` (fields and gaps in a refine result's shape): checked and stored as a draft. A turn changes nothing on the ticket.
 - **Apply:** `POST …/refine-chat/apply`; MCP `refine_chat_apply`. Owner only. Through the refine gate (`RefineGate.applyChat`): the proposed fields over the ticket's own, open gaps asked or assumed under ADR-0075's caps, Ready when nothing is open; then the chat is deleted. Ids derive from the chat run, so a repeat writes nothing new. No model call.
+
+## Epic draft (AI-527, ADR-0205, R-AI-527)
+
+As the plan chat, except:
+
+- **Entry points:** `POST /api/projects/:id/tickets/:ticketId/breakdown/draft` (server-sent events); MCP `start_epic_breakdown`, `reject_epic_breakdown`; the redraft after an epic's last required answer (`POST /api/questions/:id/answer`, MCP `answer_question`). Owner only (`start_run`); top-level epics in approved milestones, under ADR-0155's checks. Chat off: the plan-epic agent task instead.
+- **Sent:** the epic data a plan-epic task gets (epic, milestone and case, children's titles, send-back note, answers), the draft under review and the brief (cut at 40,000 characters): escaped, untrusted. No repo access, no fetch.
+- **Output tool:** `propose_tickets`: checked with `EpicBreakdownProposal` and stored as the waiting draft as Andy; question ids from the chat run. A failing or cut-off draft stores nothing.
+- **Not a conversation:** nothing is stored but the draft. The run carries the epic; one draft per epic in flight.

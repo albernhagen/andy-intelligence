@@ -465,6 +465,8 @@ export function registerTicketRoutes(
     // The channel is set by the route, not the caller, so history can't claim a channel the
     // request didn't use. MCP tools (M1.4) answer with "mcp".
     const { answer } = c.req.valid("json");
+    // AI-527: the last required answer on an epic breakdown redrafts it directly before answering.
+    c.get("extendDeadline")?.();
     return c.json(
       await service.answer(
         c.req.valid("param").questionId,

@@ -3,7 +3,6 @@ import {
   AgentTokenTarget,
   type AgentTokenWrite,
   CodeHostConnection,
-  CodeHostEvent,
   EPIC_BRANCH_PATTERN,
   RELEASE_TAG_PATTERN,
   FileProposal,
@@ -51,15 +50,9 @@ import {
   PullRequestLink,
   RunRequest,
   WorkTrackerError,
-  type CodeEventLog,
   type CodeHost,
   type ReleaseTagResult,
   type CodeHostConnectionStore,
-  EvalCapError,
-  type EvalCaseResult,
-  type EvalRunOptions,
-  type EvalSuiteRun,
-  type Evaluator,
   type Executor,
   type NewProject,
   type NewQuestion,
@@ -69,7 +62,6 @@ import {
   type QuestionFilter,
   type QuotaStore,
   quotaClearId,
-  type RecordResult,
   type RunHandle,
   type RunPatch,
   type RunReport,
@@ -788,11 +780,16 @@ export class InMemoryCodeHost implements CodeHost {
     names?: readonly string[],
   ): Promise<Listing<HeadCheck>> {
     const pr = [...this.pullRequests.values()].find((p) => p.pullRequest.headSha === sha);
-    const checks = structuredClone(pr?.checks ?? { items: [], complete: true });
+    const checks = structuredClone(
+      this.commitChecks.get(sha) ?? pr?.checks ?? { items: [], complete: true },
+    );
     return names
       ? { ...checks, items: checks.items.filter((c) => names.includes(c.name)) }
       : checks;
   }
+
+  /** Test seam: checks on a commit that is no PR's head (the default branch's tip), by sha. */
+  readonly commitChecks = new Map<string, Listing<HeadCheck>>();
 
   /** Test seam: check annotations by check id. */
   readonly annotations = new Map<number, CheckAnnotation[]>();
@@ -800,6 +797,16 @@ export class InMemoryCodeHost implements CodeHost {
   async checkAnnotations(_fullName: string, checkId: number): Promise<CheckAnnotation[] | null> {
     const found = this.annotations.get(checkId);
     return found ? structuredClone(found) : null;
+  }
+
+  /** Test seam: check ids `rerunCheck` started, in order; ids in `refuseRerun` are refused. */
+  readonly reruns: number[] = [];
+  readonly refuseRerun = new Set<number>();
+
+  async rerunCheck(fullName: string, checkId: number): Promise<boolean> {
+    if (!(await this.getRepo(fullName)) || this.refuseRerun.has(checkId)) return false;
+    this.reruns.push(checkId);
+    return true;
   }
 
   /** Test seam: check logs by check id. */
@@ -1128,53 +1135,4 @@ export class InMemoryCodeHostConnectionStore implements CodeHostConnectionStore 
   }
 }
 
-/** In-memory CodeEventLog. The check and the write have no await between them: atomic. */
-export class InMemoryCodeEventLog implements CodeEventLog {
-  private readonly events = new Map<string, CodeHostEvent>();
-
-  async record(event: CodeHostEvent): Promise<RecordResult> {
-    const parsed = CodeHostEvent.parse(event);
-    if (this.events.has(parsed.deliveryId)) return "duplicate";
-    this.events.set(parsed.deliveryId, parsed);
-    return "recorded";
-  }
-
-  async get(deliveryId: string): Promise<CodeHostEvent | null> {
-    const event = this.events.get(deliveryId);
-    return event ? structuredClone(event) : null;
-  }
-}
-
-/** Fake evaluator: each case returns its scripted outcome; an unscripted case is an error. */
-export class InMemoryEvaluator implements Evaluator {
-  readonly runs: { suite: string; caseIds: string[] }[] = [];
-
-  constructor(private readonly scripted: Record<string, Omit<EvalCaseResult, "caseId">> = {}) {}
-
-  async score(): Promise<{ score: number }> {
-    return { score: 0 };
-  }
-
-  async runSuite(suite: string, options: EvalRunOptions): Promise<EvalSuiteRun> {
-    if (options.caseIds.length > options.maxCases) {
-      throw new EvalCapError(`${options.caseIds.length} cases over the cap of ${options.maxCases}`);
-    }
-    this.runs.push({ suite, caseIds: [...options.caseIds] });
-    return {
-      suite,
-      cases: options.caseIds.map((caseId) => {
-        const s = this.scripted[caseId];
-        return s
-          ? { caseId, ...structuredClone(s) }
-          : {
-              caseId,
-              status: "error",
-              passed: false,
-              inputTokens: null,
-              failures: ["unknown case"],
-            };
-      }),
-    };
-  }
-}
 export * from "./exports.gen";

@@ -285,6 +285,7 @@ const RUN_VERBS: Record<RunStep, string> = {
   "ideate-chat": "Chatting about an idea",
   "milestone-chat": "Interviewing about a milestone",
   "refine-chat": "Chatting about a ticket",
+  "epic-chat": "Drafting an epic's tickets",
   "milestone-review": "Reviewing a milestone",
 };
 

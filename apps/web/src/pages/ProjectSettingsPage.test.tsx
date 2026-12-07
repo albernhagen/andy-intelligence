@@ -77,7 +77,7 @@ describe("project settings page", () => {
       within(sidebar)
         .getAllByRole("link")
         .map((l) => l.textContent),
-    ).toEqual(["GitHub", "Local runners", "Models"]);
+    ).toEqual(["GitHub", "Local runners", "Models", "Email"]);
   });
 
   it("GivenAProject_WhenItsSettingsOpen_ThenNineSectionLinksInOrderAndOneSectionShows", async () => {

@@ -32,6 +32,7 @@ export { apiRoutes as modelCatalog } from "./model-catalog";
 export { apiRoutes as nextActions } from "./next-actions";
 export { apiRoutes as night } from "./night";
 export { apiRoutes as notify } from "./notify";
+export { apiRoutes as notifyDigest } from "./notify-digest";
 export { apiRoutes as onboarding } from "./onboarding";
 export { apiRoutes as prWaits } from "./pr-waits";
 export { apiRoutes as projectLogos } from "./project-logos";

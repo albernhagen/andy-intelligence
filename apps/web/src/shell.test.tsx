@@ -152,6 +152,7 @@ describe("app shell", () => {
       "GitHub",
       "Local runners",
       "Models",
+      "Email",
     ]);
     expect(links[3]!.getAttribute("href")).toBe("/p/ops/settings#limits");
     expect(links.some((l) => l.getAttribute("aria-current"))).toBe(false);

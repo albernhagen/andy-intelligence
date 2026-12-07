@@ -1,0 +1,189 @@
+import type { Question, Ticket } from "@andy/contracts";
+import { describe, expect, it, vi } from "vitest";
+import { readDigestItems, type DigestSources } from "./notify-digest";
+
+/** AI-558: what the daily digest lists, and where each line links. */
+
+const APP = "https://ai.example.test";
+
+const ticket = (over: Partial<Ticket> = {}) =>
+  ({
+    id: "t1",
+    projectId: "ai",
+    key: "AI-1",
+    title: "Board",
+    stage: "backlog",
+    archived: false,
+    needsAttention: true,
+    needsYouReason: null,
+    ...over,
+  }) as unknown as Ticket;
+
+const question = {
+  id: "q1",
+  projectId: "ai",
+  ticketId: "t1",
+  text: "Which board?",
+  status: "open",
+  urgency: "normal",
+  createdAt: "2026-12-05T00:00:00Z",
+} as unknown as Question;
+
+function sources(over: Partial<DigestSources> = {}): DigestSources {
+  return {
+    tracker: {
+      listProjects: async () => [
+        {
+          id: "ai",
+          key: "AI",
+          briefDraft: null,
+        },
+        {
+          id: "medi",
+          key: "MEDI",
+          briefDraft: {
+            output: { questions: [{ required: true }, { required: false }, { required: true }] },
+            answers: [{ question: 0 }],
+          },
+        },
+        { id: "old", key: "OLD", archived: true, briefDraft: null },
+      ],
+    },
+    needsYou: async () => ({ questions: [question], tickets: [ticket()] }),
+    plans: async () => [],
+    breakdowns: async () => [],
+    interviews: async () => [],
+    reviews: async () => [],
+    merges: async () => ({ merges: [] }),
+    alerts: async () => ({ groups: [] }),
+    ...over,
+  };
+}
+
+describe("readDigestItems", () => {
+  it("GivenABriefDraftWithOpenQuestionsAndATicketQuestion_WhenRead_ThenBothLinkedToWhereTheyAreAnswered", async () => {
+    const items = await readDigestItems(sources(), APP);
+    expect(items).toEqual([
+      {
+        kind: "brief",
+        project: "MEDI",
+        label: "Brief draft",
+        line: "2 open questions (1 required) to answer",
+        link: `${APP}/p/medi/brief`,
+      },
+      {
+        kind: "ticket",
+        project: "AI",
+        label: "AI-1: Board",
+        line: "Question: Which board?",
+        link: `${APP}/p/ai/t/AI-1`,
+      },
+    ]);
+  });
+
+  it("GivenEveryOtherKind_WhenRead_ThenEachLinksToItsPage", async () => {
+    const items = await readDigestItems(
+      sources({
+        needsYou: async () => ({ questions: [], tickets: [] }),
+        plans: async () => [{ projectId: "ai", key: "AI", name: "AI", plan: {} as never }],
+        interviews: async () => [
+          {
+            projectId: "ai",
+            projectKey: "AI",
+            milestoneId: "m1",
+            milestoneName: "M1",
+            open: 3,
+            requiredOpen: 0,
+          },
+        ],
+        breakdowns: async () => [
+          {
+            projectId: "ai",
+            projectKey: "AI",
+            epicId: "e1",
+            epicKey: "AI-9",
+            epicTitle: "Epic",
+            breakdown: { proposal: { tickets: [{}, {}], questions: [{}] } } as never,
+          },
+        ],
+        reviews: async () => [
+          {
+            projectId: "ai",
+            projectKey: "AI",
+            milestoneId: "m2",
+            milestoneName: "M2",
+            status: "waiting",
+            open: 1,
+            severe: 0,
+            reason: "Decide 1 finding",
+            startsLeft: 1,
+          },
+        ],
+        merges: async () => ({
+          merges: [
+            {
+              projectId: "ai",
+              ticketKey: "AI-5",
+              ticketTitle: "Merge me",
+              prNumber: 12,
+              prUrl: "https://github.com/o/r/pull/12",
+              mergeMode: null,
+              reasons: [],
+              note: null,
+              queue: null,
+              evidence: null,
+            },
+          ],
+        }),
+        alerts: async () => ({
+          groups: [
+            {
+              projectId: "ai",
+              repo: "o/r",
+              packageName: "left-pad",
+              headline: "1 high alert",
+              nextStep: "Bump to 2.0.0",
+            } as never,
+          ],
+        }),
+      }),
+      APP,
+    );
+    expect(items.map((i) => [i.kind, i.link])).toEqual([
+      ["brief", `${APP}/p/medi/brief`],
+      ["plan", `${APP}/p/ai/settings`],
+      ["interview", `${APP}/p/ai/m/m1`],
+      ["breakdown", `${APP}/p/ai/t/AI-9`],
+      ["review", `${APP}/p/ai/m/m2`],
+      ["merge", `${APP}/p/ai/t/AI-5`],
+      ["alert", `${APP}/p/ai/inbox`],
+    ]);
+    expect(items.find((i) => i.kind === "breakdown")?.line).toBe(
+      "Breakdown waiting: 2 drafted tickets, 1 question to approve or send back",
+    );
+  });
+
+  it("GivenOneSourceFails_WhenRead_ThenTheRestStillList", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const items = await readDigestItems(
+      sources({
+        merges: async () => {
+          throw new Error("github down");
+        },
+      }),
+      APP,
+    );
+    expect(items.map((i) => i.kind)).toEqual(["brief", "ticket"]);
+    vi.restoreAllMocks();
+  });
+
+  it("GivenAStaleTicket_WhenRead_ThenLeftOut", async () => {
+    const items = await readDigestItems(
+      sources({
+        needsYou: async () => ({ questions: [question], tickets: [ticket({ stage: "done" })] }),
+      }),
+      APP,
+    );
+    expect(items.map((i) => i.kind)).toEqual(["brief"]);
+  });
+});
