@@ -43,7 +43,7 @@ Every other `.md` file in this folder, except `review-coverage.md` (the weekly r
 - Terraform applies only from Andy's machine (ADR-0011).
 - GitHub App setup from the UI (ADR-0043): App credentials go from GitHub straight to Secret Manager; CI gets repo tokens only through the OIDC-checked endpoint.
 - GitHub webhooks (ADR-0041): HMAC before any parse or store; normalized, capped records only.
-- SPA: ticket text is untrusted (partly agent-written). Descriptions, comments, questions: pinned `react-markdown`, no `rehype-raw` (HTML shows as text), no image loads, only http(s)/mailto links (new tab, `noreferrer`, host shown; AI-29). ID token only to same-origin `/api/*`.
+- SPA: ticket text is untrusted (partly agent-written). All free text (AI-543): pinned `react-markdown` + `remark-gfm`, no `rehype-raw` (HTML shows as text), no image loads, only http(s)/mailto links (new tab, `noreferrer`, host shown; AI-29). ID token only to same-origin `/api/*`.
 
 ## Risks
 

@@ -64,6 +64,7 @@ export const BASELINE_FILES = [
   "lefthook.yml",
   ".claude/settings.json",
   "scripts/format-edited-file.mjs",
+  "scripts/eslint-split.mjs",
 ] as const;
 
 /** The seed file every managed repo starts its threat model in (ADR-0025). */

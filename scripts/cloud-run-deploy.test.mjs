@@ -539,15 +539,32 @@ describe("runtimeSettings (AI-575)", () => {
     });
   });
 
-  it("leaves env and secrets alone when absent or empty", () => {
-    expect(parse({ version: 1, memory: "512Mi" })).toMatchObject({
+  it("leaves env and secrets alone when absent", () => {
+    expect(parse({ version: 1, memory: "512Mi" })).toEqual({
       envVars: "",
       secrets: "",
       flags: "--memory=512Mi",
+      masks: [],
     });
-    expect(parse({ version: 1, env: {}, secrets: {} })).toMatchObject({
+  });
+
+  it("removes every env value and secret when the list is empty (AI-606)", () => {
+    expect(parse({ version: 1, env: {}, secrets: {}, memory: "512Mi" })).toEqual({
       envVars: "",
       secrets: "",
+      flags: "--memory=512Mi --clear-env-vars --clear-secrets",
+      masks: [],
+    });
+    // Email turned off: the secrets map empties while env stays.
+    expect(parse({ version: 1, env: { A: "x" }, publicEnv: ["A"], secrets: {} })).toEqual({
+      envVars: "A=x",
+      secrets: "",
+      flags: "--clear-secrets",
+      masks: [],
+    });
+    expect(parse({ version: 1, env: {}, secrets: { K: "s:latest" } })).toMatchObject({
+      secrets: "K=s:latest",
+      flags: "--clear-env-vars",
     });
   });
 

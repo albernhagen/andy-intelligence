@@ -30,9 +30,9 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
 /** The repo the baseline is rendered from, and the branch its files are read at. */
 export const BASELINE_SOURCE = manifestFile.source;
 export const BASELINE_REF = "main";
-/** Caps on one baseline PR's reads (ADR-0028): source files (100 since AI-497's starter grew the manifest past 60), target files. */
+/** Caps on one baseline PR's reads (ADR-0028): source files (100 since AI-497's starter grew the manifest past 60), target files (50 since AI-610 passed 40). */
 export const MAX_SOURCE_READS = 100;
-export const MAX_TARGET_READS = 40;
+export const MAX_TARGET_READS = 50;
 /** A Needs-you ticket's body stays under this; the PR holds the full report. */
 const MAX_TICKET_BODY = 4000;
 /** Ends every Needs-you ticket: values quoted from the repo or GitHub are data. */

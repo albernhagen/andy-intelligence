@@ -41,6 +41,19 @@
           "contains": "No shared lists"
         }
       ]
+    },
+    {
+      "id": "eslint-per-package",
+      "title": "Lint each workspace package in its own ESLint process",
+      "source": "AI-609",
+      "body": "Lint ran out of memory (AI-609): the shared type-aware preset (eslint.preset.js) keeps a TypeScript program per tsconfig alive for the whole run, so one `eslint .` over a pnpm workspace can pass Node's 4 GB heap on the CI runner. The baseline now carries `scripts/eslint-split.mjs` (a managed file: it arrives with the baseline update PR), which runs ESLint once per package named in pnpm-workspace.yaml, then once for the rest of the repo, passing extra arguments (`--fix`, `--prune-suppressions`) to every run. In this repo's root package.json, replace `eslint .` in the `lint` script with `node scripts/eslint-split.mjs`, keeping everything else the script does. If the update PR hasn't merged yet, merge it first (or copy the file from albernhagen/andy-intelligence unchanged: it is compared byte for byte). Don't raise the heap instead.",
+      "acceptanceCriteria": [
+        "The root lint script shall run ESLint through node scripts/eslint-split.mjs instead of a single eslint . run",
+        "scripts/eslint-split.mjs shall match the baseline's copy byte for byte",
+        "pnpm lint shall pass with the same files linted as before"
+      ],
+      "appliesIf": [{ "path": "pnpm-workspace.yaml" }],
+      "doneIf": [{ "path": "package.json", "contains": "eslint-split" }]
     }
   ]
 }

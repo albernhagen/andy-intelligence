@@ -9,4 +9,4 @@ Files a managed repo gets at onboarding (ADR-0031: Project baseline, ADR-0038: B
 | `AGENTS.md`, `docs/` | Seed: written once if missing, then the project owns them             |
 | `starter/`           | Starter: written only into a repo without `package.json`              |
 
-Workflows, `lefthook.yml`, `.claude/settings.json` and `scripts/format-edited-file.mjs` aren't copied here: the baseline takes them from this repo's own files, so this repo and every managed repo run the same thing.
+Workflows, `lefthook.yml`, `.claude/settings.json`, `scripts/format-edited-file.mjs` and `scripts/eslint-split.mjs` aren't copied here: the baseline takes them from this repo's own files, so this repo and every managed repo run the same thing.
