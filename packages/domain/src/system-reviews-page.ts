@@ -71,7 +71,8 @@ const TYPE_LABEL: Record<SystemReviewType, string> = {
 };
 
 const NOTE: Record<SystemReviewType, string> = {
-  architecture: "Recorded from milestone-end reviews. No weekly architecture review yet.",
+  architecture:
+    "Weekly, every project with the switch on (Settings → Automation), plus milestone-end reviews.",
   security:
     "Weekly on Mondays: the system security review opens a PR, recorded here when it merges.",
   design: "A weekly design review isn't built yet.",

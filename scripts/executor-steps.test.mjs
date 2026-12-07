@@ -31,6 +31,9 @@ describe("executor context step: step list (AI-134)", () => {
       "ideate",
       "plan-epic",
       "milestone-review",
+      "architecture-review",
+      "design-review",
+      "product-review",
     ]) {
       const r = runContext(context(step));
 
