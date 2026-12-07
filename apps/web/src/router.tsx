@@ -69,6 +69,11 @@ function inboxSearch(search: Record<string, unknown>): { item?: string } {
   return typeof item === "string" && item.length > 0 && item.length <= 500 ? { item } : {};
 }
 
+function roadmapSearch(search: Record<string, unknown>): { sel?: string } {
+  const sel = search.sel;
+  return typeof sel === "string" && sel.length > 0 && sel.length <= 200 ? { sel } : {};
+}
+
 /** URLs carry the picker's scope (lib/scope.ts): `/p/<project>/…` or `/all/…`. */
 const routeTree = rootRoute.addChildren([
   createRoute({
@@ -137,6 +142,8 @@ const routeTree = rootRoute.addChildren([
     getParentRoute: () => rootRoute,
     path: "/p/$projectId/roadmap",
     component: RoadmapPage,
+    // AI-622: the decision pane's selection: `m:<milestone id>` or an epic's key.
+    validateSearch: roadmapSearch,
   }),
   createRoute({
     getParentRoute: () => rootRoute,

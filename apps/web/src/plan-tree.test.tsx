@@ -49,4 +49,69 @@ describe("Plan tree (AI-621)", () => {
     );
     expect(screen.getByRole("button", { name: "Status of M1: Approved" })).toBeTruthy();
   });
+
+  it("GivenALinkToAnEpic_WhenTheRoadmapOpens_ThenThePaneShowsItsBreakdown_AndClosingClearsTheLink", async () => {
+    const { harness, empty } = await seeded();
+
+    await harness.router.navigate({ href: `/p/ai/roadmap?sel=${empty.key}` });
+    const pane = await screen.findByRole(
+      "complementary",
+      { name: `Next decision: ${empty.key}: Empty epic` },
+      PAGE_LOAD,
+    );
+    expect(
+      await within(pane).findByRole("button", { name: "Draft tickets" }, PAGE_LOAD),
+    ).toBeTruthy();
+
+    await harness.user.click(within(pane).getByRole("button", { name: "Close the decision pane" }));
+    await waitFor(() => expect(harness.router.state.location.search).toEqual({}));
+    expect(screen.queryByRole("complementary", { name: /^Next decision/ })).toBeNull();
+  });
+
+  it("GivenTheTree_WhenAndyPicksAnEpicOrAMilestone_ThenThePaneFollowsAndTheUrlSaysWhich", async () => {
+    const { harness, epic } = await seeded();
+
+    await harness.router.navigate({ href: "/p/ai/roadmap" });
+    const tree = await screen.findByRole("tree", { name: "Epics" }, PAGE_LOAD);
+    await harness.user.click(
+      within(tree).getByRole("button", { name: new RegExp(`^(Decide|Details) for ${epic.key}$`) }),
+    );
+    await waitFor(() => expect(harness.router.state.location.search).toEqual({ sel: epic.key }));
+    expect(
+      await screen.findByRole("complementary", { name: `Next decision: ${epic.key}: Tree epic` }),
+    ).toBeTruthy();
+
+    await harness.user.click(screen.getByRole("button", { name: /^M1/ }));
+    await waitFor(() => expect(harness.router.state.location.search).toEqual({ sel: "m:m1" }));
+    expect(await screen.findByRole("complementary", { name: "Next decision: M1" })).toBeTruthy();
+  });
+
+  it("GivenAnUnknownSelection_WhenTheRoadmapOpens_ThenThePaneSaysNothingMatches", async () => {
+    const { harness } = await seeded();
+
+    await harness.router.navigate({ href: "/p/ai/roadmap?sel=m:nope" });
+    const pane = await screen.findByRole(
+      "complementary",
+      { name: "Next decision: Not found" },
+      PAGE_LOAD,
+    );
+    expect(within(pane).getByText(/Nothing on this roadmap matches the link/)).toBeTruthy();
+  });
+
+  it("GivenAnEpicAtTheTicketCap_WhenExpanded_ThenTheTreeSaysTheListIsCut", async () => {
+    const { harness, empty } = await seeded();
+    for (let i = 0; i < 50; i++) {
+      await harness.tracker.createTicket("ai", { title: `Cap ${i}`, parentId: empty.id }, "andy");
+    }
+
+    await harness.router.navigate({ href: "/p/ai/roadmap" });
+    const tree = await screen.findByRole("tree", { name: "Epics" }, PAGE_LOAD);
+    await harness.user.click(
+      await within(tree).findByRole("button", { name: `Expand ${empty.key}` }, PAGE_LOAD),
+    );
+
+    const cut = await waitFor(() => document.querySelector<HTMLElement>("[data-tree-truncated]")!);
+    expect(cut.textContent).toContain("The roadmap lists at most 50; there may be more");
+    expect(within(cut).getByRole("link").getAttribute("href")).toBe(`/p/ai/t/${empty.key}`);
+  });
 });
