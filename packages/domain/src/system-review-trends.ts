@@ -47,32 +47,53 @@ function newFindings(run: SystemReviewRun, previous: SystemReviewRun | null): nu
   return Math.max(0, run.findingsTotal - repeated);
 }
 
-/** Mean days since each open listed finding of the newest run was first reported; null: none. */
-function meanOpenAge(newestFirst: readonly SystemReviewRun[], nowMs: number): number | null {
-  const [latest, ...older] = newestFirst;
-  if (!latest) return null;
-  const open = latest.findings.filter((f) => f.status === "open");
-  if (open.length === 0) return null;
+/**
+ * A run's chain: each repo's security review is its own (risk ids are per repo); every other
+ * source of a type is one chain, since each run reviews the whole project.
+ */
+const chainOf = (run: SystemReviewRun) =>
+  run.source.kind === "security_review_pr" ? `security:${run.source.repo}` : "project";
+
+/** Runs grouped by chain, each newest first. */
+function chains(newestFirst: readonly SystemReviewRun[]): SystemReviewRun[][] {
+  const by = new Map<string, SystemReviewRun[]>();
+  for (const r of newestFirst) by.set(chainOf(r), [...(by.get(chainOf(r)) ?? []), r]);
+  return [...by.values()];
+}
+
+/** Days since each open listed finding of a chain's newest run was first reported in that chain. */
+function openAges(chain: readonly SystemReviewRun[], nowMs: number): number[] {
+  const [latest, ...older] = chain;
+  if (!latest) return [];
   const olderKeys = older.map((r) => ({
     ranAt: r.ranAt,
     keys: new Set(r.findings.map((f) => findingKey(r, f))),
   }));
-  const ages = open.map((f) => {
-    const key = findingKey(latest, f);
-    let first = latest.ranAt;
-    for (const run of olderKeys) {
-      if (!run.keys.has(key)) break;
-      first = run.ranAt;
-    }
-    return Math.max(0, nowMs - Date.parse(first)) / DAY_MS;
-  });
-  return Math.round((ages.reduce((a, b) => a + b, 0) / ages.length) * 10) / 10;
+  return latest.findings
+    .filter((f) => f.status === "open")
+    .map((f) => {
+      const key = findingKey(latest, f);
+      let first = latest.ranAt;
+      for (const run of olderKeys) {
+        if (!run.keys.has(key)) break;
+        first = run.ranAt;
+      }
+      return Math.max(0, nowMs - Date.parse(first)) / DAY_MS;
+    });
 }
+
+const sum = (a: SeverityCounts, b: SeverityCounts): SeverityCounts => ({
+  critical: a.critical + b.critical,
+  high: a.high + b.high,
+  medium: a.medium + b.medium,
+  low: a.low + b.low,
+});
 
 /**
  * One review type's trend from its runs, newest first (security runs already carrying decisions
  * from the same repo's previous run, as the page shows them): null with fewer than two runs, since
- * a trend starts after the second.
+ * a trend starts after the second. Open findings add up each chain's newest run (one per security
+ * repo); new findings and ages compare a run only with the run before it in its own chain.
  */
 export function reviewTrend(
   newestFirst: readonly SystemReviewRun[],
@@ -80,23 +101,31 @@ export function reviewTrend(
   weeks = SYSTEM_REVIEW_TREND_WEEKS,
 ): SystemReviewTrend | null {
   if (newestFirst.length < 2) return null;
-  const timed = newestFirst.map((r, i) => ({
-    r,
-    ms: Date.parse(r.ranAt),
-    previous: newestFirst[i + 1] ?? null,
-  }));
+  const grouped = chains(newestFirst);
+  const timed = grouped.map((chain) =>
+    chain.map((r, i) => ({ r, ms: Date.parse(r.ranAt), previous: chain[i + 1] ?? null })),
+  );
+  const all = timed.flat().sort((a, b) => b.ms - a.ms);
 
   const thisWeek = Date.parse(`${weekOf(new Date(nowMs))}T00:00:00.000Z`);
   const openTotalBy = (endMs: number): SeverityCounts | null => {
-    const run = timed.find((t) => t.ms < endMs)?.r;
-    return run ? openAt(run, Math.min(endMs, nowMs)) : null;
+    let out: SeverityCounts | null = null;
+    for (const chain of timed) {
+      const run = chain.find((t) => t.ms < endMs)?.r;
+      if (run)
+        out = sum(
+          out ?? { critical: 0, high: 0, medium: 0, low: 0 },
+          openAt(run, Math.min(endMs, nowMs)),
+        );
+    }
+    return out;
   };
 
   const out: SystemReviewTrendWeek[] = [];
   for (let k = weeks - 1; k >= 0; k--) {
     const start = thisWeek - k * WEEK_MS;
     const end = start + WEEK_MS;
-    const inWeek = timed.filter((t) => t.ms >= start && t.ms < end);
+    const inWeek = all.filter((t) => t.ms >= start && t.ms < end);
     const opened = inWeek.reduce((n, t) => n + newFindings(t.r, t.previous), 0);
     const open = openTotalBy(end);
     const before = openTotalBy(start);
@@ -110,5 +139,10 @@ export function reviewTrend(
       verdict: inWeek[0]?.r.verdict ?? null,
     });
   }
-  return { weeks: out, meanOpenAgeDays: meanOpenAge(newestFirst, nowMs) };
+  const ages = grouped.flatMap((chain) => openAges(chain, nowMs));
+  const meanOpenAgeDays =
+    ages.length === 0
+      ? null
+      : Math.round((ages.reduce((a, b) => a + b, 0) / ages.length) * 10) / 10;
+  return { weeks: out, meanOpenAgeDays };
 }

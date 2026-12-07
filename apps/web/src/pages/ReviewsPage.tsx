@@ -419,7 +419,15 @@ function cellText(t: SystemReviewTypeState): string {
     ageText(t.ageDays),
     t.stale ? "stale" : null,
     open > 0 ? `${open} open` : null,
+    trendText(t),
   ]
     .filter(Boolean)
     .join(", ");
+}
+
+/** The sparkline in words, for the cell's label (AI-592): first and last week with a run. */
+function trendText(t: SystemReviewTypeState): string | null {
+  const open = t.trend?.weeks.flatMap((w) => (w.open ? [openTotal(w.open)] : [])) ?? [];
+  if (open.length === 0) return null;
+  return `open findings ${open[0]} to ${open[open.length - 1]} over 12 weeks`;
 }

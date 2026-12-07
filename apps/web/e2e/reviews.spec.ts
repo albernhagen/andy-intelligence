@@ -99,7 +99,9 @@ test.describe("desktop", () => {
       "Design",
       "Product",
     ]);
-    const cell = grid.getByRole("link", { name: /^OPS Security: Concerns, 3 days ago, 1 open$/ });
+    const cell = grid.getByRole("link", {
+      name: /^OPS Security: Concerns, 3 days ago, 1 open, open findings 2 to 1 over 12 weeks$/,
+    });
     await expect(cell).toHaveAttribute("href", "/p/ops/reviews#review-security");
     // AI-592: a sparkline of open findings where the type has two runs.
     await expect(cell.locator("[data-sparkline]")).toHaveAttribute(

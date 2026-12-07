@@ -107,6 +107,37 @@ describe("reviewTrend", () => {
     expect(trend.weeks.at(-3)).toMatchObject({ opened: 1 });
     expect(trend.meanOpenAgeDays).toBe(15);
   });
+  it("GivenSecurityRunsOfTwoRepos_WhenTrended_ThenEachRepoIsItsOwnChainAndOpenAddsUp", () => {
+    const sec = (repo: string, n: number, ranAt: string, ids: string[]) =>
+      systemReviewRun({
+        id: `security-${repo}-${n}`,
+        ranAt,
+        source: {
+          kind: "security_review_pr",
+          repo: `o/${repo}`,
+          number: n,
+          url: `https://github.com/o/${repo}/pull/${n}`,
+          mergeSha: "a".repeat(40),
+        },
+        findings: ids.map((id) => finding({ id, title: id })),
+        severityCounts: { critical: 0, high: ids.length, medium: 0, low: 0 },
+        findingsTotal: ids.length,
+      });
+    const trend = reviewTrend(
+      [
+        sec("b", 2, daysAgo(1), ["RB1"]),
+        sec("a", 2, daysAgo(2), ["RA1"]),
+        sec("b", 1, daysAgo(8), ["RB1"]),
+        sec("a", 1, daysAgo(9), ["RA1", "RA2"]),
+      ],
+      NOW,
+    )!;
+    expect(trend.weeks.at(-2)).toMatchObject({ open: { high: 3 }, opened: 3, closed: 0 });
+    // Same risks again in each repo, RA2 gone: nothing new, one closed.
+    expect(trend.weeks.at(-1)).toMatchObject({ open: { high: 2 }, opened: 0, closed: 1, runs: 2 });
+    // RB1 first seen 8 days ago, RA1 9 days ago.
+    expect(trend.meanOpenAgeDays).toBe(8.5);
+  });
 });
 
 describe("openAt", () => {
