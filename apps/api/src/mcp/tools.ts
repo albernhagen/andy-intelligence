@@ -4,6 +4,7 @@ import {
   type MilestoneService,
   DomainError,
   type DigestReader,
+  type DailyDigest,
   type EmailNotifications,
   type ProjectService,
   type QuotaClearer,
@@ -91,6 +92,8 @@ export interface ToolDeps {
   notifyEmail?: EmailNotifications | null;
   /** AI-479: email is off because the Resend key is malformed. */
   emailKeyInvalid?: boolean;
+  /** The daily Needs-you digest email (AI-558); null or absent: email not configured. */
+  dailyDigest?: DailyDigest | null;
   /** Clears a quota idle (AI-74); the app always passes it, unit tests may not. */
   quota?: QuotaClearer;
   /** The project brief's write (AI-107); the app always passes it, unit tests may not. */

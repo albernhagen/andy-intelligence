@@ -32,6 +32,7 @@ const GLOBAL_PAGES: readonly [RegExp, string][] = [
   [/^\/settings\/github(\/callback)?\/?$/, "GitHub"],
   [/^\/settings\/runners\/?$/, "Runners"],
   [/^\/settings\/models\/?$/, "Models"],
+  [/^\/settings\/email\/?$/, "Email"],
 ];
 
 /**
