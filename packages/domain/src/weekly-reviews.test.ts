@@ -68,6 +68,8 @@ describe("weekly system reviews (AI-588)", () => {
       start: (p, t, prompt) => service.requestWeeklyReview(p, t, prompt),
       queue,
       now: () => now,
+      // One type keeps these tests about the pass itself; the live list has its own test.
+      live: ["architecture"],
       ...over,
     });
   const callerOf = async (runId: string): Promise<RunExecutor> =>
@@ -202,10 +204,11 @@ describe("weekly system reviews (AI-588)", () => {
       expect(await runs.listActive(project.id)).toEqual([]);
     });
 
-    it("GivenTypesWhoseProceduresHaveNotShipped_WhenThePassRuns_ThenOnlyArchitectureRuns", async () => {
+    it("GivenTypesWhoseProceduresHaveNotShipped_WhenThePassRuns_ThenOnlyTheLiveTypesRun", async () => {
+      weekly = make({ live: undefined });
       const results = await weekly.pass();
 
-      expect(results.map((r) => r.type)).toEqual(["architecture"]);
+      expect(results.map((r) => r.type)).toEqual(["architecture", "design"]);
     });
 
     it("GivenAKindThatDoesNotApply_WhenThePassRuns_ThenANotApplicableRunIsStoredAndNoTaskStarts", async () => {

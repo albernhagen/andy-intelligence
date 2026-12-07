@@ -74,7 +74,7 @@ describe("weekly reviews (AI-588)", () => {
       expect(weeklyReviewTypeOf(step)).toBe(type);
     }
     expect(weeklyReviewTypeOf("milestone-review")).toBeNull();
-    expect(LIVE_WEEKLY_REVIEW_TYPES).toEqual(["architecture"]);
+    expect(LIVE_WEEKLY_REVIEW_TYPES).toEqual(["architecture", "design"]);
   });
 
   it("GivenAWeeklySource_WhenItsIdIsTaken_ThenItIsOnePerTypeAndWeek", () => {
