@@ -6,6 +6,8 @@ Every control-plane merge into a default branch (the gate, MCP `merge_pr`, Andy'
 
 **Re-run once first** (AI-595, ADR-0220): before holding, the queue re-runs main's failed required checks once per commit, and nothing merges onto that commit until the re-run finishes (`main_rerun`). Red again: held as above. Green: it moves on and files a `bug` ticket, "Make the `<check>` check deterministic" (a repeat comments on the open one). A pass on re-run is never a fix.
 
+**Red again starts its fix** (AI-615, ADR-0225): the control plane files one `bug` ticket, "Fix main: `<check>` is red", in the repo's project (links to the failing checks, no log text), moves it to Ready and starts its build task. Its PR is cut from `main`, so it merges by the fix rule above. One per red commit; while one is open, a new red commit only comments on it; at most 3 per repo per 24 hours. Cap reached or the task can't start (builds off, routing): the ticket goes to Needs-you with the check link and a **Start fix build** button. No free slot: it waits in Ready for the next one. A failed fix task flags like any build. Main green again before the fix merged: one "Main recovered" comment on the ticket. Only while a PR is queued, like the re-run.
+
 **Merge button** (AI-388, ADR-0157): in Needs-you and the ticket panel (Ready for review). Andy's click waives only what the mode keeps for him (kept and high-risk paths, the mode, his accepted label), pinned to the PR's diff: a new change drops it ("click Merge again"). `merge_pr` follows the mode.
 
 **How to use:** the Merge button; it and `merge_pr` answer `merged`, queued with its place and note, or what holds it. Logs: `merge queue …` (component `merge-queue`).
