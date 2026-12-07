@@ -314,7 +314,9 @@ export function StatusPick({
           if (status !== m.status && !set.isPending) set.mutate({ milestoneId: m.id, status });
         }}
       />
-      {set.error && <QueryError error={set.error} />}
+      {/* Keyed by the click: a second refusal with the same words is a new alert, so it shows
+          and is announced again rather than looking like nothing happened. */}
+      {set.error && <QueryError key={set.submittedAt} error={set.error} />}
     </div>
   );
 }
