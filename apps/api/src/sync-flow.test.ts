@@ -203,7 +203,7 @@ describe("sync run flow", () => {
     const current = await w.agentPr(41, sha("b"));
     await stale.prHook("opened");
     await current.prHook("opened");
-    w.t.host.behindDefault.add(sha("a"));
+    w.t.host.conflictsWithDefault.add(sha("a"));
 
     expect((await w.pushMain(sha("1"))).status).toBe(200);
     const [run, ...more] = await stale.syncs();
@@ -248,7 +248,7 @@ describe("sync run flow", () => {
   it("GivenAnUnresolvableConflict_WhenReported_ThenNeedsYouAndNoSyncUntilTheHeadChanges", async () => {
     const w = await world();
     const pr = await w.agentPr(40, sha("a"));
-    w.t.host.behindDefault.add(sha("a"));
+    w.t.host.conflictsWithDefault.add(sha("a"));
     await w.pushMain(sha("1"));
     const [run] = await pr.syncs();
     await w.reportSync(run!.id, { output: syncOutput("conflict_unresolved") });
@@ -261,7 +261,7 @@ describe("sync run flow", () => {
 
     // Andy merges main by hand into a head that is still behind a newer main: syncing resumes.
     w.t.host.pullRequests.get(40)!.pullRequest.headSha = sha("d");
-    w.t.host.behindDefault.add(sha("d"));
+    w.t.host.conflictsWithDefault.add(sha("d"));
     await w.pushMain(sha("3"));
     expect(await pr.syncs()).toHaveLength(2);
   });
@@ -269,7 +269,7 @@ describe("sync run flow", () => {
   it("GivenAutoMergeAllAndGreenChecks_WhenASyncIsQueuedForThePr_ThenTheGateRefusesToMerge", async () => {
     const w = await world("all");
     const pr = await w.agentPr(50, sha("a"));
-    w.t.host.behindDefault.add(sha("a"));
+    w.t.host.conflictsWithDefault.add(sha("a"));
     // Builds are busy elsewhere: the sync is queued (global cap), not running.
     await w.send(w.projectPath, "PATCH", { paused: true });
     await w.pushMain(sha("1"));
@@ -294,7 +294,7 @@ describe("sync run flow", () => {
   it("GivenASyncQueued_WhenAndyTurnsBuildsOff_ThenTheVetoDropsAndTheReasonIsRecorded", async () => {
     const w = await world("all");
     const pr = await w.agentPr(50, sha("a"));
-    w.t.host.behindDefault.add(sha("a"));
+    w.t.host.conflictsWithDefault.add(sha("a"));
     await w.send(w.projectPath, "PATCH", { paused: true });
     await w.pushMain(sha("1"));
     expect((await pr.build()).prSync).toMatchObject({ waiting: "paused" });
@@ -310,13 +310,13 @@ describe("sync run flow", () => {
     const pr = await w.agentPr(40, sha("a"));
     for (const head of ["a", "b", "c"]) {
       w.t.host.pullRequests.get(40)!.pullRequest.headSha = sha(head);
-      w.t.host.behindDefault.add(sha(head));
+      w.t.host.conflictsWithDefault.add(sha(head));
       await w.pushMain(sha(head === "a" ? "1" : head === "b" ? "2" : "3"));
       const queued = (await pr.syncs()).find((r) => r.status === "queued")!;
       await w.reportSync(queued.id, { alreadyCurrent: true });
     }
     w.t.host.pullRequests.get(40)!.pullRequest.headSha = sha("e");
-    w.t.host.behindDefault.add(sha("e"));
+    w.t.host.conflictsWithDefault.add(sha("e"));
     await w.pushMain(sha("4"));
     expect(await pr.syncs()).toHaveLength(3);
     expect((await pr.build()).prSync).toMatchObject({ waiting: "daily_cap" });
@@ -326,9 +326,9 @@ describe("sync run flow", () => {
   it("GivenTheHostFailsWhileQueueing_WhenMainMoves_ThenTheWebhookFailsAndARedeliveryQueuesTheSync", async () => {
     const w = await world();
     const pr = await w.agentPr(40, sha("a"));
-    w.t.host.behindDefault.add(sha("a"));
-    const real = w.t.host.headContains.bind(w.t.host);
-    w.t.host.headContains = async () => {
+    w.t.host.conflictsWithDefault.add(sha("a"));
+    const real = w.t.host.getPullRequest.bind(w.t.host);
+    w.t.host.getPullRequest = async () => {
       throw new Error("GitHub 502");
     };
     const body = {
@@ -352,7 +352,7 @@ describe("sync run flow", () => {
     expect(await pr.syncs()).toEqual([]);
 
     // GitHub's redelivery (same delivery ID) is a duplicate record, but the tick runs again.
-    w.t.host.headContains = real;
+    w.t.host.getPullRequest = real;
     const again = await deliver();
     expect(again.status).toBe(200);
     expect(await again.json()).toEqual({ result: "duplicate" });
@@ -362,7 +362,7 @@ describe("sync run flow", () => {
   it("GivenAPushToAnotherBranchOrATag_WhenDelivered_ThenNothingIsRecordedOrSynced", async () => {
     const w = await world();
     const pr = await w.agentPr(40, sha("a"));
-    w.t.host.behindDefault.add(sha("a"));
+    w.t.host.conflictsWithDefault.add(sha("a"));
     const other = await w.t.app.request(WEBHOOK_PATH, {
       method: "POST",
       headers: {

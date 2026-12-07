@@ -25,6 +25,8 @@ import {
   ticketKeyFor,
   ticketMergeMode,
   mainFactsFor,
+  prFacts,
+  upToDateFor,
   type QueueJudgement,
   type QueueMergeResult,
   systemReasonOf,
@@ -321,8 +323,8 @@ export class PullRequestMerger {
       {
         gateClean: gateReasons.length === 0 && fork.length === 0,
         files,
-        labels: pr.labels ?? null,
-        upToDate: baseSha ? await this.upToDate(repo, pr, baseSha) : null,
+        ...prFacts(pr), // labels and conflicts (AI-607: only a conflict waits, not being behind)
+        upToDate: await upToDateFor(host, repo, pr, baseSha, "merge-pr"),
         openFindings: await openFindingsFor(this.findings, project.id, repo, pr, "merge-pr"),
         readyForReview: ticket?.stage === "ready_for_review",
         // AI-596 (ADR-0219): main's checks, and whether this head fixes a red main.
@@ -514,16 +516,6 @@ export class PullRequestMerger {
     if (!ticket) return null;
     const linked = await this.tracker.getLatestPullRequest(project.id, ticket.id);
     return linked?.number === pr.number && linked.url === pr.url ? ticket : null;
-  }
-
-  /** Whether the head contains the base tip that was read; null (wait) when the host can't say. */
-  private async upToDate(repo: string, pr: PullRequest, baseSha: string): Promise<boolean | null> {
-    try {
-      return await this.host!.headContains(repo, pr.headSha, baseSha);
-    } catch (err) {
-      log("WARNING", "up-to-date check failed", { pr: pr.number, error: errorText(err) });
-      return null;
-    }
   }
 
   /**

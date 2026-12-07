@@ -66,6 +66,15 @@ const CONCLUSIONS: readonly string[] = [
   "action_required",
   "stale",
 ];
+/**
+ * AI-607 (ADR-0222): GitHub's `mergeable_state` as a conflict fact. `dirty` is a merge conflict;
+ * `unknown` (or absent) means GitHub hasn't computed it yet; anything else has no conflict.
+ */
+export function conflictsOf(state: string | null | undefined): boolean | null {
+  if (!state || state === "unknown") return null;
+  return state === "dirty";
+}
+
 const toConclusion = (c: string): CheckConclusion =>
   (CONCLUSIONS.includes(c) ? c : "other") as CheckConclusion;
 
@@ -410,6 +419,8 @@ export class GitHubCodeHost implements CodeHost {
         typeof pr.deletions === "number"
           ? { files: pr.changed_files, additions: pr.additions, deletions: pr.deletions }
           : null,
+      // AI-607 (ADR-0222): only a reported conflict syncs a PR; `unknown` (not computed yet) is null.
+      conflicts: conflictsOf(pr.mergeable_state),
     });
   }
 

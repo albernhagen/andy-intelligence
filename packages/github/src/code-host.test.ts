@@ -1,6 +1,11 @@
 import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import { GitHubCodeHost, INSTALLATION_CACHE_MS, REQUIRED_CHECKS_CACHE_MS } from "./code-host";
+import {
+  GitHubCodeHost,
+  INSTALLATION_CACHE_MS,
+  REQUIRED_CHECKS_CACHE_MS,
+  conflictsOf,
+} from "./code-host";
 
 const { privateKey } = generateKeyPairSync("rsa", {
   modulusLength: 2048,
@@ -1503,5 +1508,17 @@ describe("GitHubCodeHost", () => {
       expect(warnings()).toHaveLength(2);
       log.mockRestore();
     });
+  });
+});
+
+describe("conflictsOf (AI-607)", () => {
+  it("GivenMergeableStates_WhenRead_ThenOnlyDirtyIsAConflictAndUnknownIsNull", () => {
+    expect(conflictsOf("dirty")).toBe(true);
+    expect(conflictsOf("behind")).toBe(false);
+    expect(conflictsOf("clean")).toBe(false);
+    expect(conflictsOf("blocked")).toBe(false);
+    expect(conflictsOf("unknown")).toBeNull();
+    expect(conflictsOf(null)).toBeNull();
+    expect(conflictsOf(undefined)).toBeNull();
   });
 });

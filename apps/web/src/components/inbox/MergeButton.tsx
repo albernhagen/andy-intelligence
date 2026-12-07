@@ -17,6 +17,7 @@ const WAIT_TEXT: Record<MergeWaitReason, string> = {
   labels_unknown: "its labels couldn't be read",
   behind_default_branch: "it lacks the latest main",
   up_to_date_unknown: "whether it has the latest main couldn't be read",
+  conflicts_with_default_branch: "it conflicts with main",
   review_findings_unknown: "its review findings couldn't be read",
   open_review_findings: "a review finding is open",
   main_red: "main is red",

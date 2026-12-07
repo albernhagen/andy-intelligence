@@ -21,7 +21,8 @@ import { flagForAndy } from "./needs-you-reason";
 
 /**
  * Sync runs (AI-72, ADR-0083, ADR-0047 "Open PRs fall behind main"). When a project's default
- * branch moves, each open agent PR whose head lacks it gets one short run: merge the default
+ * branch moves, each open agent PR that GitHub reports as conflicting with it (AI-607, ADR-0222;
+ * a PR merely behind is left alone) gets one short run: merge the default
  * branch (never rebase or force-push), resolve conflicts keeping both sides' intent, run the
  * project's checks, push. The gate then decides on the new head as usual.
  *
@@ -32,7 +33,7 @@ import { flagForAndy } from "./needs-you-reason";
 
 /** Sync runs per PR in any 24 hours, counting runs that reached the executor (ADR-0028). */
 export const MAX_SYNC_RUNS_PER_PR_PER_DAY = 3;
-/** Open agent PRs one tick checks on the host (two reads each, ADR-0028); the rest wait a tick. */
+/** Open agent PRs one tick checks on the host (one read each, ADR-0028); the rest wait a tick. */
 export const MAX_SYNC_PRS_PER_TICK = 20;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -143,7 +144,7 @@ export class SyncRuns {
     private readonly runStore: RunStore,
     private readonly runs: RunService,
     /** Null when GitHub isn't connected: nothing syncs. */
-    private readonly host: Pick<CodeHost, "getPullRequest" | "headContains"> | null,
+    private readonly host: Pick<CodeHost, "getPullRequest"> | null,
     private readonly now: () => Date = () => new Date(),
     private readonly quota: QuotaStore | null = null,
   ) {}
@@ -197,8 +198,8 @@ export class SyncRuns {
           (a.run.prSync?.checkedAt ?? "").localeCompare(b.run.prSync?.checkedAt ?? ""),
         )
       : all;
-    // Past the cap: not checked this tick, so not known to lack main. Recorded as unchecked
-    // (visible), with no new veto: only a veto from an earlier check that found it behind stays.
+    // Past the cap: not checked this tick, so not known to conflict. Recorded as unchecked
+    // (visible), with no new veto: only a veto from an earlier check that found a conflict stays.
     for (const { run, ticket } of ordered.slice(MAX_SYNC_PRS_PER_TICK)) {
       const state = run.prSync ?? PR_SYNC_EMPTY;
       if (state.waiting !== "pr_cap") {
@@ -212,9 +213,10 @@ export class SyncRuns {
       const state = run.prSync ?? PR_SYNC_EMPTY;
       const checked = rotate ? { checkedAt: this.now().toISOString() } : {};
       const pr = await this.openPr(repo, run);
-      const contains = pr ? await this.host.headContains(repo, pr.headSha, pr.baseRef) : true;
-      if (!pr || contains !== false || state.stoppedHeadSha === pr.headSha) {
-        // Closed, caught up, unknown to the host, or stopped on this head: nothing wanted.
+      // AI-607 (ADR-0222): only a conflict GitHub reports wants a sync; a PR behind main merges
+      // as is. Not computed yet (null) waits for the next tick, which reads it again.
+      if (!pr || pr.conflicts !== true || state.stoppedHeadSha === pr.headSha) {
+        // Closed, no conflict (or not known yet), or stopped on this head: nothing wanted.
         if (state.pendingSince || state.waiting || rotate) {
           await this.setState(run, { pendingSince: null, waiting: null, ...checked });
         }

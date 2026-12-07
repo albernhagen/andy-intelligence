@@ -1,7 +1,14 @@
 import type { HeadCheck, RequiredCheck } from "@andy/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { REVIEW_CHECKS } from "./gate";
-import { headPassesChecks, headPassesMainRed, mainChecksOf, readMainChecks } from "./merge-facts";
+import {
+  headPassesChecks,
+  headPassesMainRed,
+  mainChecksOf,
+  prFacts,
+  readMainChecks,
+  upToDateFor,
+} from "./merge-facts";
 
 const required: RequiredCheck[] = [
   { name: "ci", sourceId: "15368" },
@@ -129,5 +136,22 @@ describe("headPassesChecks (AI-596)", () => {
     expect(
       headPassesMainRed({ state: "failed", failing: ["ci"] }, required, listing(check("ci"))),
     ).toBe(true);
+  });
+});
+
+describe("upToDateFor and prFacts (AI-607)", () => {
+  const pr = { number: 7, headSha: "h" };
+  it("GivenATip_WhenTheHostAnswersOrFails_ThenItsAnswerOrNull", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const host = { headContains: vi.fn(async () => false) };
+    expect(await upToDateFor(host, "o/r", pr, "t", "test")).toBe(false);
+    expect(await upToDateFor(host, "o/r", pr, null, "test")).toBeNull();
+    host.headContains.mockRejectedValueOnce(new Error("502"));
+    expect(await upToDateFor(host, "o/r", pr, "t", "test")).toBeNull();
+  });
+
+  it("GivenAPrWithOrWithoutTheFacts_WhenRead_ThenLabelsAndConflictsOrNull", () => {
+    expect(prFacts({ labels: ["x"], conflicts: true })).toEqual({ labels: ["x"], conflicts: true });
+    expect(prFacts({})).toEqual({ labels: null, conflicts: null });
   });
 });

@@ -364,6 +364,7 @@ describe("epic merge mode (AI-216)", () => {
           files: { items: [], complete: true },
           labels: [],
           upToDate: true,
+          conflicts: false,
           openFindings: 0,
           readyForReview: true,
           mainChecks: { state: "passed", failing: [] },

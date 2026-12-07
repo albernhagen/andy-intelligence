@@ -17,7 +17,7 @@ import type { MergeVerdict } from "./merge-verdict";
  * (the gate's and MCP `merge_pr`'s) goes through it, so two merges can't be judged on the same
  * default branch:
  *
- * - **Order**: oldest clean first. A PR joins when it is clean or clean but behind, and keeps its
+ * - **Order**: oldest clean first. A PR joins when it is clean or clean but conflicting, and keeps its
  *   place. The queue judges entries in order and stops at the first one that is in flight (clean,
  *   or waiting on its checks); an entry parked on a sync it asked for is passed over until an
  *   event about it arrives, so a sync that never comes can't block the repo.
@@ -25,10 +25,12 @@ import type { MergeVerdict } from "./merge-verdict";
  *   compare-and-set, so it holds across API instances, and renewed just before each merge call
  *   (a lost lease aborts the merge). A lease expires (`MERGE_QUEUE_LEASE_MS`), so a crashed
  *   holder can't block the repo; the next one takes it over.
- * - **Sync, wait, merge**: a head behind the default branch gets one sync round per head (sync tasks
- *   for agent PRs, GitHub's update-branch with the App's identity for the rest); the queue waits
- *   for the new head's checks and reviews, re-judges it, re-reads the base tip and merges pinned
- *   to the judged head. A head already up to date and clean merges with no extra round.
+ * - **Merge as is, sync only a conflict** (AI-607, ADR-0222): a clean head merges pinned to the
+ *   judged head, whether or not it contains the latest default branch, so a merge never makes the
+ *   other PRs re-sync. A head GitHub reports as conflicting gets one sync round per head (sync
+ *   tasks for agent PRs, GitHub's update-branch with the App's identity for the rest); the queue
+ *   waits for the new head's checks and reviews, re-judges it and merges. A combination of two PRs
+ *   that breaks main is caught by main's own checks: the hold and re-run below.
  * - **Drop**: failed checks, a cap, or a PR that stops being clean leaves the queue; failed checks
  *   and caps flag its ticket (Andy's Needs-you inbox), a PR no longer clean gets a ticket comment.
  * - **Hold** (AI-382, ADR-0154): while a required check has failed on the default branch's head
@@ -160,7 +162,7 @@ const PENDING_GATE: readonly GateReason[] = ["checks_pending", "checks_incomplet
 
 /**
  * The queue's reading of a merge verdict and the gate's reasons: `merge`, `behind` (clean but
- * lacks the default branch), `held` (main is red: it waits in the queue, never dropped, synced or
+ * conflicts with the default branch, AI-607: it needs a sync), `held` (main is red: it waits in the queue, never dropped, synced or
  * merged), `pending`, `failed` (a check failed) or `ineligible`. A reason it doesn't know is
  * `ineligible`: the queue never merges past it. `held` comes before `failed`: a PR's checks may
  * fail only because the red main was synced into it.
@@ -179,7 +181,8 @@ export function queueStateOf(
       held = true;
       continue;
     }
-    if (reason === "behind_default_branch") {
+    // AI-607 (ADR-0222): only a conflict asks for a sync; being behind main is not a reason.
+    if (reason === "conflicts_with_default_branch") {
       behind = true;
       continue;
     }
@@ -257,7 +260,7 @@ export class MergeQueue {
   }
 
   /**
-   * Queues a clean (or clean but behind) PR, or keeps its place, then advances the repo's queue.
+   * Queues a clean (or clean but conflicting) PR, or keeps its place, then advances the repo's queue.
    * Resolves with what happened to this PR.
    */
   async offer(repo: string, offer: QueueOffer): Promise<OfferResult> {
@@ -600,7 +603,7 @@ export class MergeQueue {
     }
     if (this.stale(head)) {
       return drop(
-        `it was in the merge queue for over ${MAX_HEAD_HOLD_MS / 60_000} minutes without becoming clean on the latest default branch (a sync that never came, or checks that never finished)`,
+        `it was in the merge queue for over ${MAX_HEAD_HOLD_MS / 60_000} minutes without becoming clean (a sync that never came, or checks that never finished)`,
         "flag",
       );
     }
@@ -638,7 +641,7 @@ export class MergeQueue {
         }
         if (head.syncs >= MAX_SYNCS_PER_PR) {
           return drop(
-            `it still lacks the default branch after ${MAX_SYNCS_PER_PR} syncs in the merge queue`,
+            `it still conflicts with the default branch after ${MAX_SYNCS_PER_PR} syncs in the merge queue`,
             "flag",
           );
         }

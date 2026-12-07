@@ -158,10 +158,20 @@ describe("SyncRuns", () => {
     await tracker.updateProject(projectId, { buildEnabled: true, runsAtOnce: 4 });
   });
 
-  it("GivenOneStaleAndOneCurrentPr_WhenMainMoves_ThenOneSyncRunStartsForTheStaleOneOnly", async () => {
+  it("GivenAPrBehindMainWithoutAConflict_WhenMainMoves_ThenNoSyncRunStarts", async () => {
+    // AI-607 (ADR-0222): behind is fine; only a conflict GitHub reports wants a sync.
+    const behind = await agentPr(40, sha("a"));
+    host.behindDefault.add(sha("a"));
+
+    await sync.defaultBranchMoved(projectId);
+
+    expect(await syncRunsOf(behind.ticket.id)).toEqual([]);
+  });
+
+  it("GivenOneConflictingAndOneCleanPr_WhenMainMoves_ThenOneSyncRunStartsForTheConflictingOneOnly", async () => {
     const stale = await agentPr(40, sha("a"));
     const current = await agentPr(41, sha("b"));
-    host.behindDefault.add(sha("a"));
+    host.conflictsWithDefault.add(sha("a"));
 
     await sync.defaultBranchMoved(projectId);
 
@@ -196,7 +206,7 @@ describe("SyncRuns", () => {
 
   it("GivenASyncInFlight_WhenMainMovesAgain_ThenTheNewerPushCoalescesAndRunsOnceItEnds", async () => {
     const pr = await agentPr(40, sha("a"));
-    host.behindDefault.add(sha("a"));
+    host.conflictsWithDefault.add(sha("a"));
     await sync.defaultBranchMoved(projectId);
     await sync.defaultBranchMoved(projectId);
     const [first, ...more] = await syncRunsOf(pr.ticket.id);
@@ -206,7 +216,7 @@ describe("SyncRuns", () => {
 
     // The sync pushes a merge that still lacks the newest main: the queued sync starts.
     host.pullRequests.get(40)!.pullRequest.headSha = sha("c");
-    host.behindDefault.add(sha("c"));
+    host.conflictsWithDefault.add(sha("c"));
     await reportSync(first!, {
       output: syncOutput("synced"),
       branch: pr.build.branch,
@@ -227,12 +237,12 @@ describe("SyncRuns", () => {
 
   it("GivenAPendingSyncWhoseHeadCaughtUp_WhenNext_ThenItIsDroppedWithoutARun", async () => {
     const pr = await agentPr(40, sha("a"));
-    host.behindDefault.add(sha("a"));
+    host.conflictsWithDefault.add(sha("a"));
     await tracker.updateProject(projectId, { paused: true });
     await sync.defaultBranchMoved(projectId);
     expect((await store.get(pr.build.id))!.prSync).toMatchObject({ waiting: "paused" });
 
-    host.behindDefault.delete(sha("a"));
+    host.conflictsWithDefault.delete(sha("a"));
     await tracker.updateProject(projectId, { paused: false });
     await sync.next(projectId);
     expect(await syncRunsOf(pr.ticket.id)).toEqual([]);
@@ -244,7 +254,7 @@ describe("SyncRuns", () => {
 
   it("GivenAConflictTheAgentCouldntResolve_WhenReported_ThenNeedsYouAndNoSyncUntilTheHeadChanges", async () => {
     const pr = await agentPr(40, sha("a"));
-    host.behindDefault.add(sha("a"));
+    host.conflictsWithDefault.add(sha("a"));
     await sync.defaultBranchMoved(projectId);
     const [run] = await syncRunsOf(pr.ticket.id);
     await reportSync(run!, { output: syncOutput("conflict_unresolved") });
@@ -266,14 +276,14 @@ describe("SyncRuns", () => {
 
     // Andy pushes to the branch: a new head, still behind main, syncs again.
     host.pullRequests.get(40)!.pullRequest.headSha = sha("d");
-    host.behindDefault.add(sha("d"));
+    host.conflictsWithDefault.add(sha("d"));
     await sync.defaultBranchMoved(projectId);
     expect(await syncRunsOf(pr.ticket.id)).toHaveLength(2);
   });
 
   it("GivenChecksFailedAfterTheMerge_WhenReported_ThenItStopsLikeAConflict", async () => {
     const pr = await agentPr(40, sha("a"));
-    host.behindDefault.add(sha("a"));
+    host.conflictsWithDefault.add(sha("a"));
     await sync.defaultBranchMoved(projectId);
     const [run] = await syncRunsOf(pr.ticket.id);
     await reportSync(run!, { output: syncOutput("checks_failed") });
@@ -285,14 +295,14 @@ describe("SyncRuns", () => {
     const pr = await agentPr(40, sha("a"));
     for (const [i, head] of ["a", "b", "c"].entries()) {
       host.pullRequests.get(40)!.pullRequest.headSha = sha(head);
-      host.behindDefault.add(sha(head));
+      host.conflictsWithDefault.add(sha(head));
       await sync.defaultBranchMoved(projectId);
       const run = (await syncRunsOf(pr.ticket.id)).find((r) => r.status === "queued")!;
       expect(await syncRunsOf(pr.ticket.id)).toHaveLength(i + 1);
       await reportSync(run, { alreadyCurrent: true });
     }
     host.pullRequests.get(40)!.pullRequest.headSha = sha("e");
-    host.behindDefault.add(sha("e"));
+    host.conflictsWithDefault.add(sha("e"));
     await sync.defaultBranchMoved(projectId);
     await sync.defaultBranchMoved(projectId);
     expect(await syncRunsOf(pr.ticket.id)).toHaveLength(3);
@@ -325,7 +335,7 @@ describe("SyncRuns", () => {
       },
     ]);
     const pr = await agentPr(40, sha("a"));
-    host.behindDefault.add(sha("a"));
+    host.conflictsWithDefault.add(sha("a"));
     await sync.defaultBranchMoved(projectId);
     expect(await syncRunsOf(pr.ticket.id)).toEqual([]);
     expect((await store.get(pr.build.id))!.prSync).toMatchObject({ waiting: "quota_reserve" });
@@ -333,7 +343,7 @@ describe("SyncRuns", () => {
 
   it("GivenTheGlobalCapReached_WhenMainMoves_ThenNoSyncStartsAndTheReasonIsRecorded", async () => {
     const pr = await agentPr(40, sha("a"));
-    host.behindDefault.add(sha("a"));
+    host.conflictsWithDefault.add(sha("a"));
     const other = (await tracker.createProject({ name: "B", key: "B", repos: [REPO.fullName] })).id;
     for (let i = 0; i < MAX_ACTIVE_RUNS_GLOBAL; i++) {
       await store.create({
@@ -352,7 +362,7 @@ describe("SyncRuns", () => {
 
   it("GivenASyncInFlight_WhenTheProjectDialIsOne_ThenABuildStillStarts", async () => {
     const pr = await agentPr(40, sha("a"));
-    host.behindDefault.add(sha("a"));
+    host.conflictsWithDefault.add(sha("a"));
     await tracker.updateProject(projectId, { runsAtOnce: 1 });
     await sync.defaultBranchMoved(projectId);
     expect(await syncRunsOf(pr.ticket.id)).toHaveLength(1);
@@ -382,7 +392,7 @@ describe("SyncRuns", () => {
     await tracker.updateProject(projectId, { paused: true });
     const prs: Awaited<ReturnType<typeof agentPr>>[] = [];
     for (let i = 0; i < 25; i++) prs.push(await agentPr(100 + i, sha(i === 20 ? "b" : "a")));
-    host.behindDefault.add(sha("a"));
+    host.conflictsWithDefault.add(sha("a"));
     const state = async (i: number) => (await store.get(prs[i]!.build.id))!;
 
     expect(await sync.defaultBranchMoved(projectId)).toBe(true);
@@ -408,7 +418,7 @@ describe("SyncRuns", () => {
 
   it("GivenBuildsTurnedOffWithASyncQueued_WhenATickRuns_ThenTheReasonIsRecordedShownAndTheVetoDropped", async () => {
     const pr = await agentPr(40, sha("a"));
-    host.behindDefault.add(sha("a"));
+    host.conflictsWithDefault.add(sha("a"));
     await tracker.updateProject(projectId, { paused: true });
     await sync.defaultBranchMoved(projectId);
     expect(syncPendingFor((await store.get(pr.build.id))!, [], now)).toBe(true);
@@ -429,14 +439,14 @@ describe("SyncRuns", () => {
 
   it("GivenTheHostFailsDuringATick_WhenMainMoves_ThenItReportsFailureAndTheNextTickStartsTheSync", async () => {
     const pr = await agentPr(40, sha("a"));
-    host.behindDefault.add(sha("a"));
-    const real = host.headContains.bind(host);
-    host.headContains = async () => {
+    host.conflictsWithDefault.add(sha("a"));
+    const real = host.getPullRequest.bind(host);
+    host.getPullRequest = async () => {
       throw new Error("GitHub 502");
     };
     expect(await sync.defaultBranchMoved(projectId)).toBe(false);
     expect(await syncRunsOf(pr.ticket.id)).toEqual([]);
-    host.headContains = real;
+    host.getPullRequest = real;
     await sync.next(projectId);
     expect(await syncRunsOf(pr.ticket.id)).toHaveLength(1);
   });

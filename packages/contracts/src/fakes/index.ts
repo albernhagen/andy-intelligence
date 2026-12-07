@@ -649,6 +649,11 @@ export class InMemoryCodeHost implements CodeHost {
   failMerge: Error | null = null;
   /** Test seam: head commits that don't contain the default branch yet (others do). */
   readonly behindDefault = new Set<string>();
+  /**
+   * Test seam (AI-607): head commits GitHub reports as conflicting with the default branch;
+   * `getPullRequest` answers `conflicts: true` for them, false for the rest.
+   */
+  readonly conflictsWithDefault = new Set<string>();
   /** Branch updates that went through (`updateBranch`), in order. */
   readonly branchUpdates: { fullName: string; number: number; sha: string }[] = [];
   /** Test seam: PRs whose branch update conflicts with the default branch. */
@@ -767,7 +772,9 @@ export class InMemoryCodeHost implements CodeHost {
   async getPullRequest(fullName: string, number: number): Promise<PullRequest | null> {
     if (!(await this.getRepo(fullName))) return null;
     const pr = this.pullRequests.get(number);
-    return pr ? structuredClone(pr.pullRequest) : null;
+    if (!pr) return null;
+    const out = structuredClone(pr.pullRequest);
+    return { ...out, conflicts: this.conflictsWithDefault.has(out.headSha) };
   }
 
   async listChangedFiles(_fullName: string, number: number): Promise<Listing<ChangedFile>> {

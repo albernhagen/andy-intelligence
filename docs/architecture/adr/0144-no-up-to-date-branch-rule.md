@@ -1,6 +1,6 @@
 ---
 title: protect-main does not require up-to-date branches; the merge queue syncs before each merge
-status: accepted (Andy, 2026-11-23)
+status: accepted (Andy, 2026-11-23); amended by 0222 (the queue no longer syncs before each merge either)
 date: 2026-11-23
 amends: 0124 ("GitHub enforces" row)
 ---

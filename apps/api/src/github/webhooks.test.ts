@@ -443,7 +443,7 @@ describe("GitHub webhook receiver", () => {
       await mergeWith(() => {
         host.files.set("platform/baseline/files.mjs", pin("v9.9.9"));
         host.tags.set(`${REPO}#v9.9.9`, sha);
-        host.behindDefault.add(sha);
+        host.conflictsWithDefault.add(sha);
       });
     });
   });
