@@ -161,11 +161,28 @@ describe("refine chat", () => {
     expect((await harness.tracker.getProject("ai"))!.refineChat).toBeNull();
   });
 
+  it("GivenRefineSetToAgent_ThenThePanelSaysSoLinksTheSettingAndOffersTheTask", async () => {
+    const model = new InMemoryChatModel({ chunks: ["x"], usage, toolInput: proposal([]) });
+    const h = await page(model);
+    const { scope, projectId, updatedAt, ...fields } = await h.routing.getGlobal();
+    await h.routing.put(
+      { scope, projectId, ...fields, modes: { ...fields.modes, refine: "agent" } },
+      updatedAt,
+    );
+    await h.queryClient.invalidateQueries();
+    const section = await screen.findByRole("region", { name: "Refine with Claude" });
+    expect(await within(section).findByText(/runs this step as an agent task/)).toBeTruthy();
+    expect(within(section).getByRole("link", { name: "Models → Inline or agent" })).toBeTruthy();
+    expect(within(section).getByRole("button", { name: "Start refine task instead" })).toBeTruthy();
+  });
+
   it("GivenChatOff_ThenThePanelSaysWhyAndOffersTheRefineTask", async () => {
     const off = await page();
     const section = await screen.findByRole("region", { name: "Refine with Claude" });
-    expect(within(section).getByText(/Chat with Claude is off for this project/)).toBeTruthy();
-    expect(within(section).getByRole("link", { name: "Model routing" })).toBeTruthy();
+    expect(within(section).getByText(/Chat with Claude is off:/)).toBeTruthy();
+    expect(
+      within(section).getByRole("link", { name: "this project's model settings" }),
+    ).toBeTruthy();
     expect(within(section).getByRole("button", { name: "Start refine task instead" })).toBeTruthy();
     expect(off.runs).toBeTruthy();
   });

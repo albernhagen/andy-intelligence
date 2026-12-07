@@ -29,17 +29,33 @@ export function inboxItems(data: NeedsYou, projectId?: string) {
 }
 
 /**
- * What waits on the viewer: in total (header, sidebar, inbox heading) and per project (picker).
- * One inbox card = one ticket, however many questions it holds (AI-347); `stale` is the part of
- * `tickets` whose ticket is Done, listed last. `decisions` are the epic breakdowns and project
- * plans waiting for approval, one each (AI-478): counted, so a waiting draft never shows as 0.
- * `alerts` are the security alert rows, one per repo and package (AI-514).
+ * Anything else in the inbox with an action of its own: one row each, in its project. A row of no
+ * project (a global config change) counts only in the all-projects total.
  */
-export function waitingCounts(
-  data: NeedsYou,
-  decisions: readonly { projectId: string }[] = [],
-  alertGroups: readonly { projectId: string }[] = [],
-) {
+type Waiting = readonly { projectId: string | null }[];
+
+/**
+ * The inbox's rows that aren't tickets (AI-539: each has its own action, so each counts).
+ * `decisions`: epic breakdowns, project plans, milestone interviews and reviews waiting (AI-478);
+ * `alerts`: security alert rows, one per repo and package, and repos that couldn't be checked
+ * (AI-514); `merges`: PRs waiting for Andy's merge; `configProposals`: pending config changes;
+ * `epicsToBreakDown`: a new project's epics with no stories yet (AI-430).
+ */
+export interface WaitingParts {
+  decisions?: Waiting;
+  alerts?: Waiting;
+  merges?: Waiting;
+  configProposals?: Waiting;
+  epicsToBreakDown?: Waiting;
+}
+
+/**
+ * What waits on the viewer: in total (header, sidebar, inbox heading, What's next) and per project
+ * (picker). One inbox card = one ticket, however many questions it holds (AI-347); `stale` is the
+ * part of `tickets` whose ticket is Done, listed last. Every other inbox row with an action counts
+ * once (`WaitingParts`, AI-539), so the number never reads lower than the rows Andy sees.
+ */
+export function waitingCounts(data: NeedsYou, parts: WaitingParts = {}) {
   const { questions, flagged } = inboxItems(data);
   const tickets = new Map(data.tickets.map((t) => [t.id, t]));
   // One entry per inbox card: the ticket a question is on, or the flagged ticket itself.
@@ -53,16 +69,29 @@ export function waitingCounts(
     add(projectId);
     if (isStale(tickets.get(ticketId))) stale++;
   }
-  for (const d of [...decisions, ...alertGroups]) add(d.projectId);
+  const decisions = parts.decisions ?? [];
+  const alerts = parts.alerts ?? [];
+  const merges = parts.merges ?? [];
+  const configProposals = parts.configProposals ?? [];
+  const epicsToBreakDown = parts.epicsToBreakDown ?? [];
+  const rest = [...decisions, ...alerts, ...merges, ...configProposals, ...epicsToBreakDown];
+  for (const r of rest) if (r.projectId !== null) add(r.projectId);
   return {
-    total: cards.size + decisions.length + alertGroups.length,
+    total: cards.size + rest.length,
     tickets: cards.size,
     stale,
     decisions: decisions.length,
-    alerts: alertGroups.length,
+    alerts: alerts.length,
+    merges: merges.length,
+    configProposals: configProposals.length,
+    epicsToBreakDown: epicsToBreakDown.length,
     byProject,
   };
 }
+
+/** The viewer's count in one scope: every project's total, or one project's. */
+export const countIn = (counts: ReturnType<typeof waitingCounts>, projectId?: string) =>
+  projectId ? (counts.byProject.get(projectId) ?? 0) : counts.total;
 
 /**
  * One inbox card: a ticket with its open questions (most urgent first), or a flagged ticket with

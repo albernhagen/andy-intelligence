@@ -1,4 +1,6 @@
-import { expect, test, type Page, type Route } from "@playwright/test";
+import { type Page, type Route } from "@playwright/test";
+import { test } from "./test";
+import { expect } from "./screen-expect";
 import type { Run } from "@andy/contracts";
 import { expectPageFits } from "./phone";
 
@@ -9,8 +11,6 @@ import { expectPageFits } from "./phone";
  * images hold the ticket panel and the task page only, not the shell header (AI-173: M7.3: Phone
  * shell owns that).
  */
-
-const SEED_NOW = new Date("2026-11-04T15:00:00.000Z");
 
 test.use({ viewport: { width: 390, height: 844 } });
 
@@ -63,12 +63,11 @@ async function expectNoSidewaysScroll(page: Page, selector: string) {
 }
 
 test("phone: a ticket with a finished agent task", async ({ page }) => {
-  await page.clock.setFixedTime(SEED_NOW);
   await finishRuns(page);
   await page.goto("/p/ai/t/AI-7");
   const panel = page.getByRole("dialog", { name: /^AI-7: / });
   await expect(panel.getByText("Agent task · build")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Needs you 5" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Needs you 7" })).toBeVisible();
   // Full width, status line first.
   const box = (await panel.boundingBox())!;
   expect(box.x).toBe(0);
@@ -77,11 +76,10 @@ test("phone: a ticket with a finished agent task", async ({ page }) => {
   await panel.getByRole("region", { name: "Activity" }).scrollIntoViewIfNeeded();
   await expectNoSidewaysScroll(page, "[role=dialog]");
   await expectPageFits(page);
-  await expect(panel).toHaveScreenshot("phone-ticket.png");
+  await expect(panel).toShowScreen("phone-ticket.png");
 });
 
 test("phone: the finished agent task's page", async ({ page }) => {
-  await page.clock.setFixedTime(SEED_NOW);
   await finishRuns(page);
   await page.goto("/p/ai/t/AI-7");
   await page.getByRole("link", { name: "Agent task · build" }).click();
@@ -89,7 +87,7 @@ test("phone: the finished agent task's page", async ({ page }) => {
   await expect(page.getByRole("link", { name: /^AI-7: / }).first()).toBeVisible();
   await expectNoSidewaysScroll(page, "main");
   await expectPageFits(page);
-  await expect(page.getByRole("article", { name: "Agent task" })).toHaveScreenshot(
+  await expect(page.getByRole("article", { name: "Agent task" })).toShowScreen(
     "phone-agent-task.png",
   );
 });

@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./test";
 
 /**
  * AI-176: M7.6: Phone quota banner and pause. At 390 px the quota banner fits without sideways

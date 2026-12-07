@@ -25,6 +25,7 @@ import type {
 } from "@andy/contracts";
 import { RoutingConfig } from "@andy/contracts";
 import { ApiError, unwrap, useApi } from "./api";
+import { kickAutoPlan } from "./auto-plan-kick";
 import { useLivePoll } from "./live";
 import { withoutQuestion, type NeedsYou } from "./needs-you";
 
@@ -210,6 +211,10 @@ export function useSetMilestoneStatus(projectId: string) {
           body: { status },
         }),
       ),
+    // AI-546: an approved milestone may now be current: auto-plan drafts what it lacks.
+    (queryClient, { status }) => {
+      if (status === "approved") kickAutoPlan(api, queryClient, projectId);
+    },
   );
 }
 
@@ -662,6 +667,7 @@ export function useUpdateProject(projectId: string) {
       autoRefine?: boolean;
       autoBump?: boolean;
       autoCatchUp?: boolean;
+      autoPlan?: boolean;
       dailyQuestionCap?: number;
       autoBuild?: boolean;
       buildEnabled?: boolean;
@@ -1006,6 +1012,34 @@ export function useConfigChanges(projectId?: string) {
   });
 }
 
+/** Proposals filed as platform-feedback tickets (AI-567), latest 50, of one project when given. */
+export function useRoutedConfigChanges(projectId?: string) {
+  const api = useApi();
+  return useQuery({
+    ...useLivePoll("slow"),
+    queryKey: ["config-changes", "routed", projectId ?? null],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/config-changes", {
+          params: { query: { projectId, status: "routed" } },
+        }),
+      ),
+  });
+}
+
+/** Andy's switch of a proposal's scope (AI-567): platform files its ticket now. */
+export function useSetConfigChangeScope() {
+  const api = useApi();
+  return useWrite(async ({ id, scope }: { id: string; scope: "project" | "platform" }) =>
+    unwrap(
+      await api.POST("/api/config-changes/{changeId}/scope", {
+        params: { path: { changeId: id } },
+        body: { scope },
+      }),
+    ),
+  );
+}
+
 /** Checks a project's review findings and agent tasks for repeats; writes pending proposals only. */
 export function useSweepConfigProposals() {
   const api = useApi();
@@ -1254,6 +1288,58 @@ export function useOpenBaselineUpdate(projectId: string) {
       await api.POST("/api/projects/{projectId}/baseline/update", {
         params: { path: { projectId } },
         body: { repo },
+      }),
+    ),
+  );
+}
+
+/**
+ * The project's baseline configuration (AI-586, ADR-0217): every item's state, the deviation
+ * count (Baseline's header and the settings nav) and catch-up skips. No GitHub reads.
+ */
+export function useBaselineConfig(projectId: string, enabled = true) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["baseline-config", projectId],
+    enabled,
+    staleTime: 60_000,
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/projects/{projectId}/baseline-config", {
+          params: { path: { projectId } },
+        }),
+      ),
+  });
+}
+
+export type SetBaselineItem = {
+  kind: "path" | "rule";
+  id: string;
+  state: "follow" | "off" | "keep-local";
+  reason?: string | null;
+};
+
+/** One item's Follow / Off / Keep local (AI-586): off and keep-local carry a reason. */
+export function useSetBaselineItem(projectId: string) {
+  const api = useApi();
+  return useWrite(async (body: SetBaselineItem) =>
+    unwrap(
+      await api.PUT("/api/projects/{projectId}/baseline-config/items", {
+        params: { path: { projectId } },
+        body,
+      }),
+    ),
+  );
+}
+
+/** Skip a platform catch-up here with a reason, or (null) stop skipping it (AI-586). */
+export function useSetCatchUpSkip(projectId: string) {
+  const api = useApi();
+  return useWrite(async (body: { catchUpId: string; reason: string | null }) =>
+    unwrap(
+      await api.PUT("/api/projects/{projectId}/baseline-config/catch-up-skips", {
+        params: { path: { projectId } },
+        body,
       }),
     ),
   );

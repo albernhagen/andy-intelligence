@@ -3,12 +3,13 @@ import {
   isValidElement,
   useContext,
   useEffect,
+  useId,
   useState,
   type ReactNode,
 } from "react";
 import { ProjectKeysProvider } from "@/components/TicketKey";
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { Check, ChevronsUpDown, Ellipsis, Layers, Plus, Settings } from "lucide-react";
+import { Check, ChevronDown, ChevronsUpDown, Ellipsis, Layers, Plus, Settings } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -27,7 +28,7 @@ import { QuotaBanner } from "@/components/QuotaBanner";
 import { QuotaGauge, QuotaMeters } from "@/components/QuotaGauge";
 import { Kbd } from "@/components/ui/kbd";
 import { useWaitingCounts, waitingLabel } from "@/components/useWaitingCounts";
-import { useProjects } from "@/lib/queries";
+import { useBaselineConfig, useProjects } from "@/lib/queries";
 import { tabTitle, waitingInScope } from "@/lib/tab-title";
 import {
   ALL,
@@ -36,11 +37,17 @@ import {
   scopeFromPath,
   scopeKey,
   scopePath,
+  projectSettingsPath,
   sectionFromPath,
   type Scope,
   type Section,
 } from "@/lib/scope";
 import { destinations, settingsLinks, type NavItem } from "@/lib/shell-routes";
+import {
+  PROJECT_SETTINGS_SECTIONS,
+  deviationLabel,
+  projectSettingsSection,
+} from "@/lib/project-settings-sections";
 import { THEMES, useTheme, type Theme } from "@/lib/theme";
 import { useIsPhone } from "@/lib/use-phone";
 import { KeyboardShortcuts } from "@/components/KeyboardShortcuts";
@@ -54,8 +61,8 @@ export const HeaderEndContext = createContext<ReactNode>(null);
 
 /**
  * The one layout for every screen (design.md). Desktop: a left sidebar with the project picker,
- * the six destinations, the projects (or the settings pages), the quota and the command palette
- * (AI-370). Phone: a header and a bottom bar (AI-173). The scope comes from the URL; screens
+ * the six destinations, the projects, the settings pages (AI-528), the quota and the command
+ * palette (AI-370). Phone: a header and a bottom bar (AI-173). The scope comes from the URL; screens
  * outside a scope (settings) show the remembered one.
  */
 /** The shell, with the project keys free text may link as tickets (AI-475). */
@@ -157,7 +164,7 @@ function TabTitle(props: { scope: Scope; pathname: string }) {
   return null;
 }
 
-/** Settings screens swap the sidebar's Projects group for the settings pages (mockup). */
+/** A settings screen: the sidebar's Settings group opens on one (AI-528). */
 const isSettingsPath = (pathname: string) =>
   /^\/settings\//.test(pathname) || /^\/p\/[^/]+\/settings\/?$/.test(pathname);
 
@@ -186,16 +193,8 @@ function Sidebar(props: {
           <SideLink key={l.label} item={l} count={l.label === "Inbox" ? inboxCount : null} />
         ))}
       </nav>
-      {isSettingsPath(pathname) ? (
-        <nav aria-label="Settings" className="flex flex-col gap-0.5">
-          <SideGroupLabel>Settings</SideGroupLabel>
-          {settings.map((l) => (
-            <SideLink key={l.label} item={l} />
-          ))}
-        </nav>
-      ) : (
-        <ProjectsGroup scope={scope} section={section} counts={counts} />
-      )}
+      <ProjectsGroup scope={scope} section={section} counts={counts} />
+      <SettingsGroup scope={scope} pathname={pathname} settings={settings} />
       <div className="mt-auto space-y-3 px-2 pt-6">
         <QuotaMeters />
         <div className="flex items-center gap-1">
@@ -208,7 +207,7 @@ function Sidebar(props: {
             <span className="whitespace-nowrap">Search and commands</span>
             <Kbd>⌘K</Kbd>
           </button>
-          <SettingsMenu links={settings} headerEnd={headerEnd} />
+          <PreferencesMenu headerEnd={headerEnd} />
         </div>
       </div>
     </aside>
@@ -246,6 +245,108 @@ function ProjectsGroup(props: {
   );
 }
 
+const SETTINGS_OPEN_KEY = "andy.sidebar.settingsOpen";
+
+/** Whether the Settings group was left open; open when nothing (or blocked storage) says. */
+function loadSettingsOpen(): boolean {
+  try {
+    return window.localStorage.getItem(SETTINGS_OPEN_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+function saveSettingsOpen(open: boolean): void {
+  try {
+    window.localStorage.setItem(SETTINGS_OPEN_KEY, open ? "1" : "0");
+  } catch {
+    // Not remembering is fine; the group just opens next time.
+  }
+}
+
+/**
+ * The settings pages, on every screen (AI-528): this project's settings sections, each a deep
+ * link by hash, then the pages for all projects. Collapsible; it opens on a settings screen and
+ * otherwise stays as Andy left it.
+ */
+function SettingsGroup(props: { scope: Scope; pathname: string; settings: NavItem[] }) {
+  const { scope, pathname, settings } = props;
+  const hash = useRouterState({ select: (s) => s.location.hash });
+  const projects = useProjects();
+  const onSettings = isSettingsPath(pathname);
+  const [open, setOpen] = useState(loadSettingsOpen);
+  const listId = useId();
+  useEffect(() => {
+    if (onSettings) setOpen(true);
+  }, [onSettings, pathname]);
+  const toggle = () => {
+    setOpen(!open);
+    saveSettingsOpen(!open);
+  };
+  const projectId = scope.kind === "project" ? scope.projectId : null;
+  const project = projectId ? projects.data?.find((p) => p.id === projectId) : undefined;
+  const onProjectSettings =
+    projectId !== null && pathname.replace(/\/$/, "") === projectSettingsPath(projectId);
+  const currentSection = onProjectSettings ? projectSettingsSection(hash) : null;
+  // AI-586: Baseline shows how many items deviate from the baseline.
+  const deviations = useBaselineConfig(projectId ?? "", projectId !== null && open).data
+    ?.deviations;
+  const global = settings.filter((l) => l.to.startsWith("/settings/"));
+  return (
+    <nav aria-label="Settings" className="flex flex-col gap-0.5">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={toggle}
+        className="flex items-center justify-between rounded-md px-2 pt-4 pb-1 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+      >
+        Settings
+        <ChevronDown
+          aria-hidden
+          className={cn("size-3.5 transition-transform", !open && "-rotate-90")}
+        />
+      </button>
+      {open && (
+        <div id={listId} className="flex flex-col gap-0.5">
+          {projectId && (
+            <>
+              <SubGroupLabel>{project ? `${project.name} project` : "This project"}</SubGroupLabel>
+              {PROJECT_SETTINGS_SECTIONS.map((s) => (
+                <SideLink
+                  key={s.id}
+                  item={{
+                    label: s.title,
+                    to: projectSettingsPath(projectId),
+                    current: s.id === currentSection,
+                  }}
+                  hash={s.id}
+                  {...(s.id === "baseline" && deviations
+                    ? { count: deviations, countLabel: deviationLabel(deviations) }
+                    : {})}
+                />
+              ))}
+              <SubGroupLabel>All projects</SubGroupLabel>
+            </>
+          )}
+          {global.map((l) => (
+            <SideLink key={l.to} item={l} />
+          ))}
+        </div>
+      )}
+    </nav>
+  );
+}
+
+/** A small heading inside a sidebar group: whose settings the links below are. */
+function SubGroupLabel({ children }: { children: ReactNode }) {
+  return (
+    <p className="truncate px-2 pt-2 pb-0.5 text-2xs font-medium uppercase tracking-wide text-muted-foreground">
+      {children}
+    </p>
+  );
+}
+
 function SideGroupLabel({ children }: { children: ReactNode }) {
   return (
     <h2 aria-hidden className="px-2 pt-4 pb-1 text-xs font-medium text-muted-foreground">
@@ -258,18 +359,28 @@ function SideGroupLabel({ children }: { children: ReactNode }) {
 function SideLink({
   item,
   count,
+  countLabel,
   mark,
+  hash,
 }: {
   item: NavItem;
+  /** A section on the page (AI-528: project settings), so the link opens it. */
+  hash?: string;
   count?: number | null;
+  /** What `count` counts, for screen readers; default: waiting. */
+  countLabel?: string;
   /** A project's mark before its name (AI-393). */
   mark?: ReactNode;
 }) {
   return (
     <Link
       to={item.to}
+      hash={hash}
+      // The router marks a link current on its path alone; a section link is current only on its
+      // own hash, so every section isn't marked at once (AI-528).
+      activeOptions={hash ? { includeHash: true } : undefined}
       aria-current={item.current ? "page" : undefined}
-      aria-label={count ? `${item.label} ${waitingLabel(count)}` : undefined}
+      aria-label={count ? `${item.label} ${countLabel ?? waitingLabel(count)}` : undefined}
       className={cn(
         "flex h-8 items-center justify-between gap-2 rounded-md px-2 text-sm font-medium text-muted-foreground hover:bg-raised hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
         item.current && "bg-raised text-foreground ring-1 ring-border",
@@ -349,33 +460,25 @@ function PhoneNav(props: { links: NavItem[]; settings: NavItem[]; headerEnd: Rea
   );
 }
 
-/** Desktop: one menu for every settings page, the theme and Sign out, at the sidebar's foot (AI-370). */
-function SettingsMenu({ links, headerEnd }: { links: NavItem[]; headerEnd: ReactNode }) {
-  const navigate = useNavigate();
-  const current = links.some((l) => l.current);
+/**
+ * Desktop: the theme and Sign out, at the sidebar's foot (AI-370). The settings pages are in the
+ * sidebar's Settings group (AI-528), so this menu doesn't list them again.
+ */
+function PreferencesMenu({ headerEnd }: { headerEnd: ReactNode }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
           size="sm"
-          aria-label="Settings"
-          className={cn("text-muted-foreground", current && "bg-muted text-foreground")}
+          aria-label="Theme and sign out"
+          className="text-muted-foreground"
         >
           <Settings aria-hidden className="size-4" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start">
-        {links.map((l) => (
-          <DropdownMenuItem
-            key={l.label}
-            aria-current={l.current ? "page" : undefined}
-            onSelect={() => void navigate({ to: l.to })}
-          >
-            {l.label}
-          </DropdownMenuItem>
-        ))}
-        <ThemeItems />
+        <ThemeItems first />
         <SignOutItem headerEnd={headerEnd} />
       </DropdownMenuContent>
     </DropdownMenu>
@@ -383,11 +486,11 @@ function SettingsMenu({ links, headerEnd }: { links: NavItem[]; headerEnd: React
 }
 
 /** The theme switch (ADR-0151): system, light or dark; applied at once and remembered here. */
-function ThemeItems({ className }: { className?: string }) {
+function ThemeItems({ className, first }: { className?: string; first?: boolean }) {
   const [theme, setTheme] = useTheme();
   return (
     <>
-      <DropdownMenuSeparator />
+      {!first && <DropdownMenuSeparator />}
       <DropdownMenuLabel>Theme</DropdownMenuLabel>
       <DropdownMenuRadioGroup
         aria-label="Theme"

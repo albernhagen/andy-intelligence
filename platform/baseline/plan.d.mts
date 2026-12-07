@@ -1,5 +1,11 @@
 // Types for plan.mjs, so the API's TypeScript can import it (AI-113).
-import type { DeployKind, Environments, Rendered, RenderedFile } from "./files.mjs";
+import type {
+  DeployKind,
+  Environments,
+  RecordOverrides,
+  Rendered,
+  RenderedFile,
+} from "./files.mjs";
 import type { SectionResult } from "./github.mjs";
 
 export const HELD_BY_APP: RegExp;
@@ -28,6 +34,10 @@ export function planBaselinePr(
     environments?: Environments;
     /** false (update PRs, ADR-0202): managed workflows and agent settings are planned like any managed file. */
     holdWorkflows?: boolean;
+    /** AI-585: paths off or kept local in the project's baseline config: never written or reported. */
+    skip?: string[];
+    /** AI-585: what `.andy/baseline.json` should mirror; a record that differs is reported. */
+    overrides?: RecordOverrides | null;
   },
 ): BaselinePlan;
 export function heldToAdd(rendered: Rendered, exists: (path: string) => boolean): RenderedFile[];

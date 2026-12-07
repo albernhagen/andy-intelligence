@@ -1,6 +1,7 @@
 import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import {
   CHAT_LIMITS,
+  type BaselineConfigStore,
   type AgentTokenSource,
   type AgentTokenSyncLedger,
   WorkTrackerError,
@@ -21,6 +22,7 @@ import {
   type MilestoneStore,
   type EpicBreakdownStore,
   type MilestoneReviewStore,
+  type SystemReviewStore,
   type DigestSummaryStore,
   type RoutingConfigStore,
   type NightLaunchStore,
@@ -116,6 +118,11 @@ export interface AppDeps {
    */
   milestoneReviews?: MilestoneReviewStore;
   /**
+   * System review record (AI-583, ADR-0218): every review run per project. Absent: merged
+   * security reviews and milestone reviews aren't recorded there.
+   */
+  systemReviews?: SystemReviewStore;
+  /**
    * Digest summaries (AI-323, ADR-0137): one per project per day. Needs `releaseNotes` too;
    * absent, the digest has no summary and the retry route answers 503.
    */
@@ -176,6 +183,8 @@ export interface AppDeps {
    * catch-up opens, on its own or by hand, and the Baseline page lists none.
    */
   catchUps?: CatchUpLedger;
+  /** Per-project baseline config (AI-582, ADR-0217). Unset (tests, local dev): in memory. */
+  baselineConfigs?: BaselineConfigStore;
   /**
    * Per-project change counters (AI-222): with them, every tracker and run write bumps its
    * project, and the board and ticket list serve unchanged polls from a cache. Without, no cache.

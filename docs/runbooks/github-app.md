@@ -84,14 +84,14 @@ Reconnecting GitHub from the UI (§2) asks for `workflows` too (`APP_PERMISSIONS
 
 ## 8. Grant the settings permissions (ADR-0173)
 
-Andy, 2026-12-01. Lets the App apply the baseline GitHub settings to every managed repo when a CLI release is tagged (AI-429), so you never run `apply` per repo. Code writes only the baseline's settings paths (`assertSettingWrite`) and never touches andy-intelligence's own settings.
+Andy, 2026-12-01. Lets the App apply the baseline GitHub settings to every managed repo when a CLI release is tagged (AI-429), set up a new repo when its baseline PR merges: settings plus the `agent` environment, main only (AI-564, ADR-0216), and re-apply a managed repo's settings when its baseline update PR merges (AI-577). You never run `apply` or `token` per repo. Code writes only the baseline's settings paths (`assertSettingWrite`) and never touches andy-intelligence's own settings.
 
 1. GitHub → your avatar → **Settings** → **Developer settings** → **GitHub Apps** → `andy-intelligence-control` → **Edit** → **Permissions & events** → **Repository permissions**:
    - **Administration** → **Read and write**
    - **Issues** → **Read and write** (labels)
    - **Code scanning alerts** → **Read and write** (default setup)
 2. **Save changes**, then accept on the installation as in §7 step 3.
-3. Check: the next release's Cloud Logging line `jsonPayload.message="settings rollout done"` lists each repo as `applied`. Until accepted, each project gets one Needs-you ticket "Baseline GitHub settings not applied" (403).
+3. Check: after a new repo's baseline PR merges, its setup steps read done (or Needs-you shows "New repo setup not finished" with the reason). The next release's Cloud Logging line `jsonPayload.message="settings rollout done"` lists each repo as `applied`. Until accepted, each project gets one Needs-you ticket "Baseline GitHub settings not applied" (403).
 
 To revoke, set the three back to **No access**; repos then need `apply` with your login again.
 

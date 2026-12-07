@@ -11,6 +11,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { unwrap, useApi } from "@/lib/api";
+import { kickAutoPlan } from "@/lib/auto-plan-kick";
+import { scrollIntoViewGently } from "@/lib/motion";
 
 /**
  * A waiting epic breakdown (AI-526): each question sits on the drafted ticket it changes, so Andy
@@ -162,7 +164,7 @@ function QuestionsOverview({ asked }: { asked: Asked[] }) {
 function jumpTo(questionId: string) {
   const el = document.getElementById(questionAnchor(questionId));
   if (!el) return;
-  el.scrollIntoView({ block: "start", behavior: "smooth" });
+  scrollIntoViewGently(el, { block: "start" });
   el.focus({ preventScroll: true });
   history.replaceState(null, "", `#${questionAnchor(questionId)}`);
 }
@@ -320,7 +322,11 @@ function Decide({ path, breakdown }: { path: TicketPath; breakdown: EpicBreakdow
           body,
         }),
       ),
-    onSuccess: () => queryClient.invalidateQueries(),
+    onSuccess: () => {
+      // AI-546: the next epic's draft may be due (auto-plan; the cap or a dial held it back).
+      kickAutoPlan(api, queryClient, path.projectId);
+      return queryClient.invalidateQueries();
+    },
   });
   return (
     <div className="space-y-3">

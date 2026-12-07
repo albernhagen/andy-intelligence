@@ -43,15 +43,15 @@ Radii: `rounded-sm` 4 px (keys), `rounded-md` 7 px (controls), `rounded-lg` 9 px
 | `ease-standard`                                   | `cubic-bezier(0.2, 0, 0, 1)` | Every transition and animation       |
 | `animate-enter`                                   | 150 ms fade and 2 px rise    | A menu, dialog or panel appearing    |
 
-Opacity and transform only. `prefers-reduced-motion` turns every animation and transition off (index.css).
+Opacity and transform only. `prefers-reduced-motion` turns every animation and transition off (index.css); motion started from script (a scroll, a Web Animation) goes through `src/lib/motion.ts`, which honours it too, and lint refuses it elsewhere (AI-598).
 
 ## Page templates
 
-| Template                  | Shape                                                   | Screens                           |
-| ------------------------- | ------------------------------------------------------- | --------------------------------- |
-| List with detail          | A list; the picked item's detail beside it (raised)     | Inbox, board and its ticket panel |
-| Settings with section nav | Section links on the left; one section's form beside it | Settings pages                    |
-| Reading page              | One column, `max-w-2xl`                                 | What's new, a brief, help         |
+| Template                  | Shape                                                                                     | Screens                           |
+| ------------------------- | ----------------------------------------------------------------------------------------- | --------------------------------- |
+| List with detail          | A list; the picked item's detail beside it (raised)                                       | Inbox, board and its ticket panel |
+| Settings with section nav | Sections in the sidebar's Settings group (a strip on a phone; AI-528); one section's form | Settings pages                    |
+| Reading page              | One column, `max-w-2xl`                                                                   | What's new, a brief, help         |
 
 ## Do and don't
 

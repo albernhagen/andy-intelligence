@@ -238,7 +238,7 @@ describe("every epic on the roadmap", () => {
     const item = await waitFor(() => epicRow(mobile.key)!);
     expect(within(item).getByText("Phone app")).toBeTruthy();
     expect(within(item).getByText("Not started")).toBeTruthy();
-    expect(within(item).getByText("0 of 0 done")).toBeTruthy();
+    expect(within(item).getByText("No tickets yet")).toBeTruthy();
   });
 
   it("GivenAnEpicWithNoMilestoneAndNoTickets_WhenTheRoadmapShows_ThenItIsInTheNoMilestoneGroup", async () => {

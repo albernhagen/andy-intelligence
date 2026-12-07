@@ -5,6 +5,8 @@ import {
   type ModelPrice,
   type Route,
   type RunStep,
+  type StepMode,
+  type UiStep,
 } from "@andy/contracts";
 import { aliasModel, catalogPrice, DEFAULT_MODEL_CATALOG } from "./model-catalog";
 import type { EffectiveRouting } from "./route-resolver";
@@ -36,6 +38,33 @@ export const CHAT_STEPS = [
   "refine-chat",
 ] as const satisfies readonly RunStep[];
 export type ChatStep = (typeof CHAT_STEPS)[number];
+
+/**
+ * The chat step that runs each UI step inline (AI-531, ADR-0207). Set to `agent`, the step's chat
+ * reads as off with AGENT_MODE_REASON, so every caller's existing fallback (the step's agent task)
+ * runs instead. A chat step not named here (the milestone interview) has no agent form.
+ */
+export const UI_STEP_CHAT: Readonly<Record<UiStep, ChatStep>> = {
+  brief: "brief-chat",
+  plan: "plan-chat",
+  ideate: "ideate-chat",
+  refine: "refine-chat",
+};
+
+/** The UI step a chat step runs inline, or null when it has no agent form. */
+export function uiStepOf(step: ChatStep): UiStep | null {
+  const hit = Object.entries(UI_STEP_CHAT).find(([, chat]) => chat === step);
+  return hit ? (hit[0] as UiStep) : null;
+}
+
+/** The step's mode under `routing`; inline when unset. */
+export function stepModeOf(step: UiStep, routing: Pick<EffectiveRouting, "modes">): StepMode {
+  return routing.modes?.[step] ?? "inline";
+}
+
+/** Why chat is off for a UI step set to agent: shown where the chat would be. */
+export const AGENT_MODE_REASON =
+  "this project runs this step as an agent task (Project settings → Models → Inline or agent)";
 
 /**
  * Claude API model ids per tier, when the tier's routes name no priced Claude model: each tier's
@@ -140,6 +169,8 @@ export function chatRouteFor(
   routing: EffectiveRouting,
   catalog: ModelCatalog = DEFAULT_MODEL_CATALOG,
 ): ChatRouteResult {
+  const ui = uiStepOf(step);
+  if (ui && stepModeOf(ui, routing) === "agent") return { kind: "off", reason: AGENT_MODE_REASON };
   const sub = routing.providers["claude-sub"];
   const providers: Route["provider"][] = [];
   if (sub?.enabled && sub.chat) providers.push("claude-sub");

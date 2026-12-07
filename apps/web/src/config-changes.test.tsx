@@ -188,4 +188,43 @@ describe("config proposals in the inbox", () => {
     const group = await within(all).findByRole("region", { name: "Config changes for AGENTS.md" });
     expect(await within(group).findAllByRole("link", { name: "AI" })).toHaveLength(1);
   });
+
+  it("GivenAManagedProjectsRule_WhenAndySendsItToThePlatformThenKeepsIt_ThenItMovesBetweenTheListAndTheCard", async () => {
+    // AI-567: a managed project's suggestion can be routed to the platform and back.
+    const h = renderApp("/p/medi/inbox", { githubConnected: true });
+    await h.tracker.createProject({ name: "Andy Intelligence", key: "AI", repos: [REPO] });
+    await h.tracker.createProject({ name: "Medi", key: "MEDI", repos: ["albernhagen/medi"] });
+    h.reviewFindings.add(
+      ...[1, 2, 3].map((n) =>
+        ReviewFinding.parse({ ...finding(n), projectId: "medi", repo: "albernhagen/medi" }),
+      ),
+    );
+    await h.queryClient.invalidateQueries();
+    const section = await screen.findByRole("region", { name: "Config proposals" }, PAGE_LOAD);
+    await h.user.click(within(section).getByRole("button", { name: "Find repeated problems" }));
+    const card = await within(section).findByRole("article", {
+      name: "Config change for AGENTS.md",
+    });
+    expect(within(card).getByText("Project rule")).toBeTruthy();
+
+    await h.user.click(within(card).getByRole("button", { name: "Send to platform" }));
+
+    const sent = await within(section).findByRole("region", { name: "Sent to the platform" });
+    expect(within(section).queryByRole("article")).toBeNull();
+    const [ticket] = (await h.tracker.listTickets("ai")).filter((t) =>
+      t.title.startsWith("Platform feedback from MEDI"),
+    );
+    expect(ticket).toBeDefined();
+    expect(within(sent).getByRole("link", { name: ticket!.key })).toBeTruthy();
+
+    await h.user.click(within(sent).getByRole("button", { name: "Keep in MEDI" }));
+
+    const back = await within(section).findByRole("article", {
+      name: "Config change for AGENTS.md",
+    });
+    expect(within(back).getByText("Andy kept it in this project.")).toBeTruthy();
+    await waitFor(() =>
+      expect(within(section).queryByRole("region", { name: "Sent to the platform" })).toBeNull(),
+    );
+  });
 });

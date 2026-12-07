@@ -1,6 +1,5 @@
 import {
   WorkTrackerError,
-  type ChangedFile,
   type CodeHost,
   type CodeHostEvent,
   type Project,
@@ -8,7 +7,6 @@ import {
   type Run,
   type RunMetrics,
   type RunOutcome,
-  type Listing,
   InMemoryMergeQueueStore,
   type MergeMode,
   type MergeQueueEntry,
@@ -17,8 +15,10 @@ import {
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
+import { AGENT_BRANCH, FAILING_CONCLUSIONS, mayBeAgentBranch } from "./check-delivery";
+import type { ChecksRunning } from "./check-delivery";
 import { CODEOWNERS_PATHS, codeownersGlobs, decideGate, type GateDecision } from "./gate";
-import { NOT_MAIN, openFindingsFor, readMainChecks, ticketMergeMode } from "./merge-facts";
+import { mainFactsFor, openFindingsFor, ticketMergeMode, type HeadFacts } from "./merge-facts";
 import {
   MergeQueue,
   queueStateOf,
@@ -46,7 +46,6 @@ import type { TicketService } from "./tickets";
  * a sync round when it was behind. The gate is the queue's judge for build agents' PRs.
  */
 
-const AGENT_BRANCH = /^agent\/([A-Z][A-Z0-9]{0,9}-\d+)\/([^/]+)$/;
 /** A check can name several PRs; each costs host reads (ADR-0028). */
 const MAX_PRS_PER_CHECK = 3;
 const MAX_LISTED_FILES = 20;
@@ -110,10 +109,21 @@ export class PullRequestGate {
     });
   }
 
-  /** One recorded delivery. Replays never get here; a second delivery of a close is a no-op. */
-  async apply(event: CodeHostEvent, project: Project): Promise<GateResult[]> {
+  /**
+   * One recorded delivery. Replays never get here; a second delivery of a close is a no-op.
+   * AI-574: a finished check on a non-agent branch reads nothing; a passing one waits while
+   * other required checks on the head run (`checksRunning`): only the last or a failing one counts.
+   */
+  async apply(
+    event: CodeHostEvent,
+    project: Project,
+    checksRunning: ChecksRunning | null = null,
+  ): Promise<GateResult[]> {
     if (event.kind === "check_run") {
       if (event.action !== "completed") return [];
+      if (!mayBeAgentBranch(event.checkRun.headBranch)) return [];
+      const failing = FAILING_CONCLUSIONS.has(event.checkRun.conclusion ?? "");
+      if (!failing && checksRunning && (await checksRunning())) return [];
       const results: GateResult[] = [];
       for (const n of event.checkRun.pullRequestNumbers.slice(0, MAX_PRS_PER_CHECK)) {
         results.push(await this.review(event.repo, n, project));
@@ -136,7 +146,7 @@ export class PullRequestGate {
     const agent = await this.agentPr(pr, project);
     if (!agent || agent.run.outcome) return { result: "ignored", pr: number };
 
-    const { decision, files } = await this.assess(repo, pr, agent.run, agent.ticket);
+    const { decision, ...assessed } = await this.assess(repo, pr, agent.run, agent.ticket);
     // Into the default branch: the merge verdict for this head (vetoed heads too, as
     // gate_not_clean), recorded in the same write as the gate's facts so the Run never shows an
     // older head's verdict.
@@ -147,7 +157,7 @@ export class PullRequestGate {
           agent.ticket,
           project,
           decision.wouldAutoMerge,
-          files,
+          assessed,
           await this.baseTip(repo, pr),
         )
       : null;
@@ -232,25 +242,31 @@ export class PullRequestGate {
       return { state: "ineligible", headSha: pr.headSha, reasons: ["not_default_branch"] };
     }
     const baseSha = await this.baseTip(repo, pr);
-    const { decision, files } = await this.assess(repo, pr, agent.run, agent.ticket);
+    const { decision, ...assessed } = await this.assess(repo, pr, agent.run, agent.ticket);
     const judged = await this.verdictFor(
       repo,
       pr,
       agent.ticket,
       project,
       decision.wouldAutoMerge,
-      files,
+      assessed,
       baseSha,
     );
     const state = queueStateOf(judged.verdict, decision.reasons);
     const reasons = [...judged.verdict.reasons, ...decision.reasons];
     if (state === "merge") {
-      return { state, headSha: pr.headSha, baseRef: pr.baseRef, baseSha: baseSha! };
+      return {
+        state,
+        headSha: pr.headSha,
+        baseRef: pr.baseRef,
+        baseSha: baseSha!,
+        fixesMainRed: judged.verdict.fixesMainRed,
+      };
     }
     if (state === "behind") return { state, headSha: pr.headSha };
     if (state === "held")
       return { state, headSha: pr.headSha, checks: judged.verdict.mainRedChecks, mainSha: baseSha };
-    return { state, headSha: pr.headSha, reasons };
+    return { state, headSha: pr.headSha, reasons, fixesMainRed: judged.verdict.fixesMainRed };
   }
 
   /** The queue's merge of its head: the gate's one attempt per head, pinned to `headSha`. */
@@ -330,7 +346,7 @@ export class PullRequestGate {
     ticket: Ticket,
     project: Project,
     gateClean: boolean,
-    files: Listing<ChangedFile>,
+    head: HeadFacts,
     /** The default branch's tip the head must contain; null: unknown (wait). */
     baseSha: string | null,
   ): Promise<{ mode: MergeMode | null; verdict: MergeVerdict }> {
@@ -340,15 +356,13 @@ export class PullRequestGate {
     const verdict = mergeVerdict(
       {
         gateClean,
-        files,
+        files: head.files,
         labels: pr.labels ?? null,
         upToDate: baseSha ? await this.upToDate(repo, pr, baseSha) : null,
         openFindings: await this.openFindings(project.id, repo, pr),
         readyForReview: ticket.stage === "ready_for_review",
-        // Only a PR into the default branch is judged on main's checks: epic and night merges aren't.
-        mainChecks: pr.intoDefaultBranch
-          ? await readMainChecks(this.host, repo, pr.baseRef, baseSha, "gate")
-          : NOT_MAIN,
+        // AI-596 (ADR-0219): main's checks, and whether this head fixes a red main.
+        ...(await mainFactsFor(this.host, repo, pr, baseSha, head, "gate")),
       },
       mode,
     );
@@ -595,7 +609,7 @@ export class PullRequestGate {
     pr: PullRequest,
     run: Run,
     ticket: Ticket,
-  ): Promise<{ decision: GateDecision; files: Listing<ChangedFile> }> {
+  ): Promise<HeadFacts & { decision: GateDecision }> {
     const rules = await this.rulesBranch(repo, pr);
     const [files, codeowners, required, checks, active] = await Promise.all([
       this.host.listChangedFiles(repo, pr.number),
@@ -617,7 +631,7 @@ export class PullRequestGate {
       syncPending: syncPendingFor(run, active, this.now()),
       ticketType: ticket.type,
     });
-    return { decision, files };
+    return { decision, files, required, checks };
   }
 
   /**

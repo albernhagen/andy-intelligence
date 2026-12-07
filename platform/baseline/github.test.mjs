@@ -323,3 +323,56 @@ describe("protect-main kept kinds (ADR-0124, AI-217)", () => {
     expect(rule("required_status_checks").strict_required_status_checks_policy).toBe(false);
   });
 });
+
+describe("project baseline config (AI-585)", () => {
+  const SOURCE = "albernhagen/andy-intelligence";
+  const checksOf = (ruleset) =>
+    ruleset.rules
+      .find((r) => r.type === "required_status_checks")
+      .parameters.required_status_checks.map((c) => c.context);
+  const project = {
+    droppedChecks: ["e2e"],
+    rulesOff: ["protect-release-tags/update"],
+    rulesKeptLocal: ["protect-main/pull_request"],
+  };
+
+  it("GivenAnOffWorkflowAndAnOffRule_WhenConfigured_ThenItsCheckAndTheRuleAreLeftOut", () => {
+    const managed = configFor(config, REPO, SOURCE, { project });
+    expect(checksOf(managed.ruleset)).not.toContain("e2e");
+    expect(checksOf(managed.ruleset)).toContain("check");
+    expect(managed.tags.rules.map((r) => r.type)).not.toContain("update");
+    expect(managed.tags.rules.map((r) => r.type)).toContain("deletion");
+    expect(checksOf(configFor(config, REPO, SOURCE).ruleset)).toContain("e2e");
+  });
+
+  it("GivenAKeptLocalRule_WhenApplied_ThenTheRepoKeepsItsOwnVersionAndTheRestIsWritten", async () => {
+    const managed = configFor(config, REPO, SOURCE, { project });
+    const state = compliant();
+    const base = configFor(config, REPO, SOURCE).ruleset;
+    const own = { type: "pull_request", parameters: { required_approving_review_count: 2 } };
+    const live = {
+      id: 7,
+      ...base,
+      rules: [...base.rules.filter((r) => r.type !== "pull_request"), own],
+    };
+    state.routes[`repos/${REPO}/rulesets/7`] = { status: 200, data: live };
+    const { gh, writes } = fakeGitHub(state);
+    const [result] = await checkSections(gh, REPO, managed, ["ruleset"]);
+    // Only the dropped e2e check differs; the repo's own pull_request rule is not drift.
+    expect(result.diffs.map((d) => d.setting).join(" ")).not.toMatch(/required_approving/);
+    await applySections(gh, REPO, managed, ["ruleset"]);
+    expect(writes).toHaveLength(1);
+    const written = writes[0].body;
+    expect(written.rules.find((r) => r.type === "pull_request")).toEqual(own);
+    expect(checksOf(written)).not.toContain("e2e");
+  });
+
+  it("GivenAKeptLocalRuleTheRepoLacks_WhenApplied_ThenItIsNotAdded", async () => {
+    const managed = configFor(config, REPO, SOURCE, { project });
+    const state = compliant();
+    state.routes[`repos/${REPO}/rulesets?includes_parents=false`] = { status: 200, data: [] };
+    const { gh, writes } = fakeGitHub(state);
+    await applySections(gh, REPO, managed, ["ruleset"]);
+    expect(writes[0].body.rules.map((r) => r.type)).not.toContain("pull_request");
+  });
+});

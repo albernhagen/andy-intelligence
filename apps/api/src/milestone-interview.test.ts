@@ -389,9 +389,9 @@ describe("milestone interview", () => {
       expect(sent).toContain("1. Which day?\nAnswer: Friday");
       expect(sent).toContain("2. Which time?\nAnswer: Noon");
       expect(sent.endsWith("Redraft with these answers.")).toBe(true);
-      // The conversation shows what was sent; nothing waits on Andy now.
+      // The conversation shows what was sent; only the accept waits on Andy now (AI-546).
       expect((await s.view()).chat.messages[2].text).toContain("Answer: Friday");
-      expect(await s.waiting()).toEqual([]);
+      expect(await s.waiting()).toMatchObject([{ open: 0, requiredOpen: 0 }]);
     });
 
     it("GivenAnswersStored_WhenAndySendsANote_ThenTheAnswersGoWithIt", async () => {

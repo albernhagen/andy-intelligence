@@ -1,5 +1,17 @@
-import type { CodeHost, Project, RepoSettingMethod, WorkTracker } from "@andy/contracts";
-import { projectForRepo, systemReasonOf } from "@andy/domain";
+import type {
+  BaselineConfigStore,
+  CodeHost,
+  Project,
+  RepoSettingMethod,
+  WorkTracker,
+} from "@andy/contracts";
+import {
+  baselineBranch,
+  projectForRepo,
+  resolveBaseline,
+  systemReasonOf,
+  type BaselineManifestView,
+} from "@andy/domain";
 import { BASELINE_CLI } from "../../../../platform/baseline/files.mjs";
 import {
   applySections,
@@ -10,7 +22,9 @@ import {
   type Gh,
   type SectionResult,
 } from "../../../../platform/baseline/github.mjs";
-import { BASELINE_SOURCE, DATA_NOTE } from "./registration";
+import { RECORD_PATH } from "../../../../platform/baseline/plan.mjs";
+import { parseRecord } from "./baseline-drift";
+import { BASELINE_REF, BASELINE_SOURCE, DATA_NOTE } from "./registration";
 
 /**
  * Baseline settings rollout (AI-429, ADR-0173). When the App creates a baseline CLI release tag
@@ -18,6 +32,10 @@ import { BASELINE_SOURCE, DATA_NOTE } from "./registration";
  * (`platform/baseline/github/*.json`) to every registered project repo with the App's identity,
  * the same sections `apply` writes with Andy's login. The source repo keeps its own settings
  * (Andy's `apply`): the App never edits the rules that guard its own merges and tags.
+ *
+ * AI-585: each repo gets its project's baseline config (ADR-0217) through `resolveBaseline`:
+ * required checks of off workflows dropped, off rules left out, kept-local rules left as the repo
+ * has them. A config that can't be read fails that repo (Needs-you), never applies without it.
  */
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
@@ -32,6 +50,57 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
  */
 export const MAX_ROLLOUT_REPOS = 10;
 export const ROLLOUT_DEADLINE_MS = 25_000;
+/**
+ * AI-577: one repo's apply after a merge runs inside the webhook delivery, which GitHub times out
+ * at 10 s and the first delivery is the only attempt; past this the repo goes on Needs-you with
+ * its `apply` command (adversarial review).
+ */
+export const MERGE_FOLLOW_UP_DEADLINE_MS = 8_000;
+/**
+ * The whole delivery's budget, from its arrival, for the steps before the apply plus the apply;
+ * the rest of GitHub's 10 s is left for the Needs-you ticket (Firestore) and the response. With
+ * nothing left the apply times out at once and the repo goes on Needs-you (adversarial review).
+ */
+export const MERGE_DELIVERY_BUDGET_MS = 8_500;
+
+type Config = ReturnType<typeof parseConfig>;
+type Rule = { type: string; parameters?: { required_status_checks?: { context: string }[] } };
+type Ruleset = { rules: Rule[] };
+
+const requiredChecks = (cfg: Config) =>
+  new Set(
+    (cfg.ruleset as Ruleset).rules.flatMap((r) =>
+      r.type === "required_status_checks"
+        ? (r.parameters?.required_status_checks ?? []).map((c) => c.context)
+        : [],
+    ),
+  );
+
+/**
+ * AI-577: the source main's settings, with required checks narrowed to those the repo's recorded
+ * baseline also requires. Nothing comes from an older baseline but that narrowing, so a late update
+ * PR can't bring back older rules (adversarial review), and checks for workflows the repo doesn't
+ * have yet aren't required.
+ */
+export function withPinnedChecks(tip: Config, pinned: Config): Config {
+  const keep = requiredChecks(pinned);
+  if ([...requiredChecks(tip)].every((c) => keep.has(c))) return tip;
+  const ruleset = tip.ruleset as Ruleset;
+  const rules = ruleset.rules.map((r) =>
+    r.type === "required_status_checks"
+      ? {
+          ...r,
+          parameters: {
+            ...r.parameters,
+            required_status_checks: (r.parameters?.required_status_checks ?? []).filter((c) =>
+              keep.has(c.context),
+            ),
+          },
+        }
+      : r,
+  );
+  return { ...tip, ruleset: { ...ruleset, rules } };
+}
 
 /** No tag in it: one open ticket per project, whatever the release (see `needsYou`). */
 export const NEEDS_YOU_TITLE = "Baseline GitHub settings not applied";
@@ -86,14 +155,38 @@ export function rolloutRepos(projects: Project[], source = BASELINE_SOURCE): str
   return [...seen.values()].sort((a, b) => a.localeCompare(b));
 }
 
+/** AI-577: the source's own ruleset files; a merged change to one asks Andy to apply it. */
+const SOURCE_RULESET_FILE = /^platform\/baseline\/github\/ruleset-[a-z-]+\.json$/;
+/** No sha in it: one open ticket however many ruleset changes merge before Andy applies them. */
+export const SOURCE_NEEDS_YOU_TITLE = "Apply andy-intelligence's changed ruleset";
+const SOURCE_RULES_URL = `https://github.com/${BASELINE_SOURCE}/settings/rules`;
+
+/**
+ * A merged update PR's source commit prefix (`baseline/update-<sha7>`, or `-<config8>` after it
+ * when it wrote overrides: AI-585), or null for any other branch.
+ */
+export function updateBranchSha(headRef: string): string | null {
+  const branch = baselineBranch(headRef);
+  return branch?.kind === "update" ? branch.sha7 : null;
+}
+
 export class SettingsRollout {
   constructor(
-    private readonly codeHost: Pick<CodeHost, "readFile" | "readRepoSetting" | "writeRepoSetting">,
+    private readonly codeHost: Pick<
+      CodeHost,
+      | "readFile"
+      | "readRepoSetting"
+      | "writeRepoSetting"
+      | "listChangedFiles"
+      | "listCommitsBetween"
+    >,
     private readonly tracker: Pick<
       WorkTracker,
       "listProjects" | "listTickets" | "createTicket" | "updateTicket"
     >,
     private readonly deadlineMs = ROLLOUT_DEADLINE_MS,
+    /** AI-585: the projects' baseline configs; null: every repo gets the full baseline. */
+    private readonly configs: Pick<BaselineConfigStore, "get"> | null = null,
   ) {}
 
   /** Applies the settings at source commit `sha` to every registered repo. Never throws. */
@@ -130,7 +223,146 @@ export class SettingsRollout {
     return results;
   }
 
-  private async configAt(sha: string) {
+  /**
+   * AI-577: a managed repo merged its baseline update PR (`baseline/update-<sha7>`), so its
+   * workflows now match that baseline: apply the settings (ruleset required checks included)
+   * from the source commit its merged `.andy/baseline.json` records, which must start with the
+   * branch's sha7 and be on the source's main. One repo, deadline-bounded; failures go on the project's Needs-you ticket.
+   * Returns null when it isn't such a merge. Never throws.
+   */
+  async afterUpdateMerge(pr: {
+    repo: string;
+    headRef: string;
+    mergeSha: string;
+  }): Promise<RepoRollout | null> {
+    const short = updateBranchSha(pr.headRef);
+    if (!short || pr.repo.toLowerCase() === BASELINE_SOURCE.toLowerCase()) return null;
+    let projects: Project[];
+    try {
+      projects = await this.tracker.listProjects();
+    } catch (err) {
+      log("ERROR", "update-merge settings apply failed to start", { ...pr, error: String(err) });
+      return null;
+    }
+    if (!projectForRepo(projects, pr.repo)) return null;
+    const label = `baseline ${short}`;
+    const outcome = await this.withDeadline(pr.repo, label, async (stop) => {
+      const record = parseRecord(await this.codeHost.readFile(pr.repo, RECORD_PATH, pr.mergeSha));
+      const version = record?.version ?? "";
+      if (!/^[0-9a-f]{40}$/.test(version) || !version.startsWith(short)) {
+        throw new Error(
+          `${RECORD_PATH} at ${pr.mergeSha.slice(0, 7)} doesn't name baseline ${short}`,
+        );
+      }
+      // The record is the managed repo's text: only a commit on the source's main counts (a fork
+      // PR's commit is readable through the source too, and could carry weaker rules).
+      const range = await this.codeHost.listCommitsBetween(BASELINE_SOURCE, version, BASELINE_REF);
+      if (range?.status !== "ahead" && range?.status !== "identical") {
+        throw new Error(
+          `baseline ${short} is not a commit on ${BASELINE_SOURCE}'s ${BASELINE_REF}`,
+        );
+      }
+      const [tip, pinned] = await Promise.all([
+        this.configAt(BASELINE_REF),
+        this.configAt(version),
+      ]);
+      return this.applyTo(pr.repo, withPinnedChecks(tip, pinned), stop);
+    });
+    const result: RepoRollout =
+      outcome.result === "applied"
+        ? outcome
+        : {
+            ...outcome,
+            ticket: (await this.needsYou(projects, label, [outcome])).get(outcome.repo) ?? null,
+          };
+    log("INFO", "update-merge settings apply done", { ...pr, result: result.result });
+    return result;
+  }
+
+  /**
+   * AI-577: the App never writes the source's settings (ADR-0173; Andy kept that, Dec 6). When a
+   * merged source PR changes a ruleset file, Andy gets one Needs-you ticket with the commands at
+   * that merge and a link to the rulesets page. One changed-files read per merge. Never throws.
+   */
+  async afterSourceMerge(pr: {
+    number: number;
+    mergeSha: string;
+    budgetMs?: number;
+  }): Promise<string | null> {
+    // Bounded by what's left of the delivery; a redelivery runs this again (it is idempotent: one
+    // open ticket, refreshed), so a skipped or cut-off run is retried from GitHub (adversarial review).
+    const budgetMs = pr.budgetMs ?? MERGE_FOLLOW_UP_DEADLINE_MS;
+    if (budgetMs <= 0) {
+      log("WARNING", "source ruleset check skipped: no time left; redeliver to retry", pr);
+      return null;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const files = await Promise.race([
+        this.codeHost.listChangedFiles(BASELINE_SOURCE, pr.number),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error("changed files not read in time; redeliver to retry")),
+            budgetMs,
+          );
+        }),
+      ]);
+      clearTimeout(timer);
+      const changed = files.items.some(
+        (f) => SOURCE_RULESET_FILE.test(f.path) || SOURCE_RULESET_FILE.test(f.previousPath ?? ""),
+      );
+      if (!changed) return null;
+      const project = projectForRepo(await this.tracker.listProjects(), BASELINE_SOURCE);
+      if (!project) return null;
+      const cli = `npx -y github:${BASELINE_SOURCE}#${pr.mergeSha}`;
+      const steps = [
+        `PR #${pr.number} changed the baseline ruleset (merge \`${pr.mergeSha.slice(0, 7)}\`). Managed repos get it automatically when their baseline update PR merges; ${BASELINE_SOURCE}'s own rules stay yours to apply (ADR-0173). Runbook: \`docs/runbooks/onboard-a-repo.md\` §1a.`,
+        "",
+        "```bash",
+        `${cli} apply ${BASELINE_SOURCE} --dry-run   # drift only in the ruleset; anything else: stop`,
+        `${cli} apply ${BASELINE_SOURCE}`,
+        `${cli} check ${BASELINE_SOURCE} --only ruleset   # exit 0`,
+        "```",
+        "",
+        `Check it on [the rulesets page](${SOURCE_RULES_URL}), then move this ticket to Done.`,
+      ].join("\n");
+      const open = (await this.tracker.listTickets(project.id, { needsAttention: true })).find(
+        (t) => t.title === SOURCE_NEEDS_YOU_TITLE && !t.archived && !CLOSED.has(t.stage),
+      );
+      // The newest merge's commands replace the old ones: applying it applies every earlier change.
+      const ticket = open
+        ? await this.tracker.updateTicket(
+            project.id,
+            open.id,
+            { fields: { body: steps } },
+            "system",
+          )
+        : await this.tracker.createTicket(
+            project.id,
+            {
+              title: SOURCE_NEEDS_YOU_TITLE,
+              type: "chore",
+              body: steps,
+              needsAttention: true,
+              needsYouReason: systemReasonOf(
+                "todo",
+                `A merged PR changed the baseline ruleset: apply it to ${BASELINE_SOURCE} with the commands in the description.`,
+                new Date(),
+              ),
+            },
+            "system",
+          );
+      log("INFO", "source ruleset changed: needs-you ticket", { ...pr, ticket: ticket.key });
+      return ticket.key;
+    } catch (err) {
+      clearTimeout(timer);
+      log("ERROR", "source ruleset needs-you failed", { ...pr, error: String(err) });
+      return null;
+    }
+  }
+
+  /** The settings config at source commit `sha` (a full or abbreviated sha, or a branch). */
+  async configAt(sha: string) {
     const texts = new Map<string, string>();
     for (const f of CONFIG_FILES) {
       const text = await this.codeHost.readFile(
@@ -141,7 +373,28 @@ export class SettingsRollout {
       if (text === null) throw new Error(`${BASELINE_SOURCE}@${sha.slice(0, 7)} has no ${f}`);
       texts.set(f, text);
     }
-    return parseConfig((f) => texts.get(f)!);
+    // AI-585: the commit, so a project's config resolves against the manifest at it.
+    return { ...parseConfig((f) => texts.get(f)!), sourceSha: sha };
+  }
+
+  /**
+   * The repo's project's resolved baseline config, or null when it has none (or no project).
+   * Reads the manifest at the config's source commit only for a project with a config.
+   */
+  private async projectBaseline(repo: string, base: ReturnType<typeof parseConfig>) {
+    if (!this.configs) return null;
+    const project = projectForRepo(await this.tracker.listProjects(), repo);
+    const config = project ? await this.configs.get(project.id) : null;
+    if (!config) return null;
+    const sha = typeof base.sourceSha === "string" ? base.sourceSha : null;
+    if (!sha) throw new Error("no source commit to resolve the baseline config against");
+    const text = await this.codeHost.readFile(
+      BASELINE_SOURCE,
+      "platform/baseline/manifest.json",
+      sha,
+    );
+    if (text === null) throw new Error(`${BASELINE_SOURCE}@${sha.slice(0, 7)} has no manifest`);
+    return resolveBaseline(JSON.parse(text) as BaselineManifestView, config);
   }
 
   /**
@@ -152,7 +405,9 @@ export class SettingsRollout {
     if (repo.toLowerCase() === BASELINE_SOURCE.toLowerCase()) {
       throw new Error("the App never writes the baseline source's settings");
     }
-    const config = configFor(base, repo, BASELINE_SOURCE);
+    const config = configFor(base, repo, BASELINE_SOURCE, {
+      project: await this.projectBaseline(repo, base),
+    });
     const prefix = `repos/${repo}`;
     const gh: Gh = async (method, path, body) => {
       if (method !== "GET" && stop.expired) throw new Error("deadline passed: write skipped");
@@ -180,6 +435,11 @@ export class SettingsRollout {
     tag: string,
     work: (stop: { expired: boolean }) => Promise<SectionResult[]>,
   ): Promise<Outcome> {
+    if (this.deadlineMs <= 0) {
+      // No time left in the delivery (AI-577): don't start, so nothing is cut off half-written.
+      log("WARNING", "settings apply skipped: no time left", { repo, tag });
+      return { repo, result: "timed_out", error: "no time left in the webhook delivery" };
+    }
     const stop = { expired: false };
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<"timeout">((resolve) => {
@@ -242,7 +502,7 @@ export class SettingsRollout {
               body: [
                 ...repoLines(tag, rows),
                 "",
-                "A 403 means the App has no Administration permission yet (runbook `docs/runbooks/github-app.md`). Or apply them with your `gh` login, as below.",
+                "A 403 means the App has no Administration permission yet: grant it (runbook `docs/runbooks/github-app.md` §8), then accept it on [your installed GitHub Apps](https://github.com/settings/installations). Or apply them with your `gh` login, as below.",
                 "",
                 DATA_NOTE,
               ].join("\n"),

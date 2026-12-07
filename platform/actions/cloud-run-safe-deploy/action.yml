@@ -38,6 +38,18 @@ inputs:
     required: false
     default: ""
 
+  settings-secret:
+    description: >-
+      Secret Manager secret (ID or `projects/<p>/secrets/<id>`) holding the service's runtime
+      settings as JSON (AI-575, ADR-0215): env, secret env refs, CPU, memory, scaling, timeout,
+      concurrency, service account. Terraform writes it and ignores the service's template, so an
+      apply never makes or routes a revision; the candidate gets exactly these settings (env and
+      secrets overwrite) and must pass its smoke test. Every env value not listed in `publicEnv` is masked.
+      Unreadable (Terraform not applied yet): a warning, and the candidate keeps the service's
+      current settings. Empty: the same, with no warning. Needs `secretAccessor` on the secret.
+    required: false
+    default: ""
+
 outputs:
   candidate:
     description: The candidate revision this deploy made; empty if none was made.
@@ -78,6 +90,36 @@ runs:
         gcloud run services describe "$SERVICE" --region "$REGION" --format=json |
           node "$GITHUB_ACTION_PATH/../../../scripts/cloud-run-deploy.mjs" serving
 
+    # Terraform's settings for the candidate (ADR-0215). The secret's value never reaches the log:
+    # it is piped to the script, which masks the sensitive values before anything prints them.
+    # Falls back to the service's current settings only before Terraform's first apply: the secret
+    # is missing (or unreadable "or it may not exist") and no revision has shipped settings yet
+    # (label runtime-settings). Any other failure, or one after settings shipped, fails the deploy.
+    - name: Read the runtime settings
+      id: settings
+      if: inputs.settings-secret != ''
+      shell: bash
+      env:
+        SERVICE: ${{ inputs.service }}
+        REGION: ${{ inputs.region }}
+        SETTINGS_SECRET: ${{ inputs.settings-secret }}
+      run: |
+        set -o pipefail
+        errors="$RUNNER_TEMP/runtime-settings-error"
+        if ! value=$(gcloud secrets versions access latest --secret="$SETTINGS_SECRET" 2>"$errors"); then
+          shipped=$(gcloud run services describe "$SERVICE" --region "$REGION" \
+            --format='value(spec.template.metadata.labels.runtime-settings)')
+          if [ -z "$shipped" ] && grep -qE 'NOT_FOUND|may not exist' "$errors"; then
+            echo "::warning::Runtime settings secret $SETTINGS_SECRET not found: Terraform not applied yet? The candidate keeps the service's current settings."
+            echo "applied=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "::error::Could not read runtime settings secret $SETTINGS_SECRET: $(tr '\n' ' ' < "$errors")"
+          exit 1
+        fi
+        printf '%s' "$value" | node "$GITHUB_ACTION_PATH/../../../scripts/cloud-run-deploy.mjs" settings
+        echo "applied=true" >> "$GITHUB_OUTPUT"
+
     - name: Deploy the candidate with no traffic
       id: deploy
       uses: google-github-actions/deploy-cloudrun@2028e2d7d30a78c6910e0632e48dd561b064884d # v3.0.1
@@ -87,6 +129,13 @@ runs:
         image: ${{ inputs.image }}
         no_traffic: "true"
         tag: candidate
+        env_vars: ${{ steps.settings.outputs.env_vars }}
+        env_vars_update_strategy: ${{ steps.settings.outputs.applied == 'true' && 'overwrite' || 'merge' }}
+        secrets: ${{ steps.settings.outputs.secrets }}
+        secrets_update_strategy: ${{ steps.settings.outputs.applied == 'true' && 'overwrite' || 'merge' }}
+        flags: ${{ steps.settings.outputs.flags }}
+        # Marks that settings shipped: from then on an unreadable secret fails the deploy.
+        labels: ${{ steps.settings.outputs.applied == 'true' && 'runtime-settings=v1' || '' }}
 
     - name: Identify the candidate
       id: candidate
@@ -119,8 +168,8 @@ runs:
         TARGET: ${{ steps.inputs.outputs.target }}
       run: gcloud artifacts docker tags add "$SOURCE" "$TARGET" --quiet
 
-    # --to-latest, not --to-revisions: traffic stays on LATEST, so a later Terraform apply that
-    # changes the template still goes live, as it always has (ADR-0076).
+    # --to-latest: traffic follows the latest revision, and only deploys make revisions: Terraform
+    # ignores the template and traffic and writes settings to `settings-secret` (ADR-0215).
     - name: Move traffic to the candidate
       id: promote
       shell: bash

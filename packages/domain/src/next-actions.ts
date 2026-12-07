@@ -1,11 +1,11 @@
 import type { NextAction } from "@andy/contracts";
 import { firstStoriesStep, type RoadmapLike } from "./first-stories";
 import {
-  STEP_COUNT,
+  andyStepPosition,
   nextStep,
   showsSetupBar,
-  stepNumber,
   stepsLeft,
+  systemSteps,
   type SetupFacts,
 } from "./setup-steps";
 
@@ -23,9 +23,9 @@ export interface NextActionFacts {
   setup: SetupFacts | null;
   /** Null when the roadmap couldn't be read. */
   roadmap: RoadmapLike | null;
-  /** Tickets flagged Needs-you. */
+  /** The project's Needs-you count: every inbox row with an action, as the inbox counts it (AI-539). */
   needsYou: number;
-  /** Open tickets under the roadmap's epics that wait on another ticket. */
+  /** Open tickets the board's Blocked chip counts (AI-542): waiting on a ticket not Done. */
   blocked: number;
   /**
    * Repos whose merges have been held past the cap for a red default branch (AI-505), each with
@@ -52,7 +52,7 @@ export function nextActions(f: NextActionFacts): NextAction[] {
   if (f.needsYou > 0) {
     actions.push({
       kind: "needs_you",
-      title: `Answer ${plural(f.needsYou, "ticket")} waiting on you`,
+      title: `Act on ${plural(f.needsYou, "item")} waiting on you`,
       detail: null,
       href: `${p}/inbox`,
       linkLabel: "Open the inbox",
@@ -72,11 +72,17 @@ export function nextActions(f: NextActionFacts): NextAction[] {
   }
 
   if (f.setup && showsSetupBar(f.storyCount, f.setup)) {
-    const step = nextStep(f.setup)!;
+    const step = nextStep(f.setup);
     const left = stepsLeft(f.setup);
+    // AI-566: numbered among Andy's steps; once his are done, the system's still running.
+    const running = systemSteps(f.setup).filter((s) => s.state !== "done").length;
+    const at = step ? andyStepPosition(f.setup, step.key) : null;
     actions.push({
       kind: "setup",
-      title: `Setup step ${stepNumber(step.key)} of ${STEP_COUNT}: ${step.label}`,
+      title:
+        step && at
+          ? `Setup step ${at.n} of ${at.of}: ${step.label}`
+          : `Setup: waiting on ${plural(running, "system step")}`,
       detail: `${plural(left, "step")} left`,
       href: `${p}/setup`,
       linkLabel: "Open setup",
@@ -101,8 +107,8 @@ export function nextActions(f: NextActionFacts): NextAction[] {
       title: `Draft tickets for ${first.key}: ${first.title}`,
       detail:
         stories.epics.length > 1
-          ? `${stories.epics.length} epics in ${first.milestoneName} have no stories yet`
-          : `It has no stories yet (${first.milestoneName})`,
+          ? `${stories.epics.length} epics in ${first.milestoneName} have no tickets yet`
+          : `It has no tickets yet (${first.milestoneName})`,
       href: `${p}/t/${first.key}`,
       linkLabel: `Open ${first.key}`,
     });
@@ -113,8 +119,8 @@ export function nextActions(f: NextActionFacts): NextAction[] {
       kind: "blocked",
       title: `${plural(f.blocked, "ticket is", "tickets are")} blocked by another ticket`,
       detail: "They start once their blockers are Done; check none is stuck",
-      href: `${p}/roadmap`,
-      linkLabel: "Open the roadmap",
+      href: `${p}?view=blocked`,
+      linkLabel: "Open Blocked",
     });
   }
   return actions;

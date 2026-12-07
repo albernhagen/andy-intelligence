@@ -111,6 +111,8 @@ describe("get_project_settings", () => {
       autoBuild: true,
       autoBump: true,
       autoCatchUp: true,
+      autoPlan: true,
+      autoPlanHold: null,
       planApproval: "m-and-l",
       autoRefine: false,
       dailyQuestionCap: 7,

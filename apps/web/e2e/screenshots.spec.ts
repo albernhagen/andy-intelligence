@@ -1,4 +1,6 @@
-import { expect, test, type Page, type Route } from "@playwright/test";
+import { type Page, type Route } from "@playwright/test";
+import { SEED_NOW, test } from "./test";
+import { expect } from "./screen-expect";
 import type {
   IdeateChatView,
   MilestoneInterviewView,
@@ -14,9 +16,6 @@ import { expectPageFits, expectTouchTargets } from "./phone";
  * visual diff never fails CI, which shows it in the PR instead (ADR-0176, README: "Browser checks").
  */
 
-/** The seed's clock (e2e/fake-api.ts), so "Building · 12 min" on a card or the panel never changes. */
-const SEED_NOW = new Date("2026-11-04T15:00:00.000Z");
-
 async function open(page: Page, path: string, ready: string) {
   await page.goto(path);
   await expect(page.getByText(ready).first()).toBeVisible();
@@ -25,40 +24,37 @@ async function open(page: Page, path: string, ready: string) {
 
 test("shell: inbox under All projects", async ({ page }) => {
   await open(page, "/all/inbox", "Keep backups for 7 or 30 days?");
-  await expect(page).toHaveScreenshot("shell-all-projects-inbox.png");
+  await expect(page).toShowScreen("shell-all-projects-inbox.png");
 });
 
 test("shell: command palette finds a ticket", async ({ page }) => {
   // The board behind the palette shows "Refining · N days": pin the clock or the image ages daily.
-  await page.clock.setFixedTime(SEED_NOW);
   await open(page, "/p/ai", "Story side panel");
   await page.keyboard.press("ControlOrMeta+k");
   await page.getByRole("combobox", { name: "Search tickets and commands" }).fill("story");
   await expect(page.getByRole("group", { name: "Tickets" })).toBeVisible();
-  await expect(page).toHaveScreenshot("shell-command-palette.png");
+  await expect(page).toShowScreen("shell-command-palette.png");
 });
 
 test("inbox: busy project with a stale ticket", async ({ page }) => {
   await open(page, "/p/ops/inbox", "Delete the old bucket too?");
-  await expect(page).toHaveScreenshot("inbox-busy.png", { fullPage: true });
+  await expect(page).toShowScreen("inbox-busy.png", { fullPage: true });
 });
 
 test("shell: project picker open", async ({ page }) => {
   await open(page, "/p/ai/inbox", "Should Esc close the panel?");
   await page.getByRole("button", { name: /Andy Intelligence/ }).click();
   await expect(page.getByRole("menuitem", { name: /Add project/ })).toBeVisible();
-  await expect(page).toHaveScreenshot("shell-picker-open.png");
+  await expect(page).toShowScreen("shell-picker-open.png");
 });
 
 test("board: every card marker, Done as a strip", async ({ page }) => {
-  await page.clock.setFixedTime(SEED_NOW);
   await open(page, "/p/ai", "Building · 12 min");
-  await expect(page).toHaveScreenshot("board.png", { fullPage: true });
+  await expect(page).toShowScreen("board.png", { fullPage: true });
 });
 
 /** AI-396: the dragged card is drawn under the pointer, its slot a placeholder, Ready lit. */
 test("board: a card mid-drag over Ready", async ({ page }) => {
-  await page.clock.setFixedTime(SEED_NOW);
   await open(page, "/p/ai", "Building · 12 min");
   const card = page.locator('[data-ticket="AI-3"]');
   const ready = (await page.locator("section[data-stage=ready]").boundingBox())!;
@@ -66,7 +62,7 @@ test("board: a card mid-drag over Ready", async ({ page }) => {
   await holdMidDrag(page, card, ready.x + ready.width / 2 - (from.x + from.width / 2), 40);
   await expect(page.locator("[data-drag-overlay]")).toBeVisible();
   await expect(page.locator("section[data-stage=ready][data-drop-over]")).toBeVisible();
-  await expect(page).toHaveScreenshot("board-drag.png");
+  await expect(page).toShowScreen("board-drag.png");
   await cancelDrag(page);
 });
 
@@ -76,7 +72,6 @@ test("board: a card mid-drag over Ready", async ({ page }) => {
  * fake server is left as it is).
  */
 test("board: Verifying lane for a project that deploys", async ({ page }) => {
-  await page.clock.setFixedTime(SEED_NOW);
   await page.route("**/api/projects", async (route) => {
     const projects = (await (await route.fetch()).json()) as { id: string }[];
     await route.fulfill({
@@ -91,41 +86,37 @@ test("board: Verifying lane for a project that deploys", async ({ page }) => {
   });
   await open(page, "/p/ai", "Building · 12 min");
   await expect(page.getByRole("region", { name: "Verifying" })).toBeVisible();
-  await expect(page).toHaveScreenshot("board-verifying.png", { fullPage: true });
+  await expect(page).toShowScreen("board-verifying.png", { fullPage: true });
 });
 
 test("board: Done expanded", async ({ page }) => {
-  await page.clock.setFixedTime(SEED_NOW);
   await open(page, "/p/ai", "Building · 12 min");
   await page.getByRole("button", { name: /^Show Done/ }).click();
   await expect(page.getByText("Ticket core")).toBeVisible();
-  await expect(page).toHaveScreenshot("board-expanded.png", { fullPage: true });
+  await expect(page).toShowScreen("board-expanded.png", { fullPage: true });
 });
 
 test("board: work view chips, Needs you picked", async ({ page }) => {
-  await page.clock.setFixedTime(SEED_NOW);
   await open(page, "/p/ai?view=needs-me", "Sort by score");
   await expect(page.getByRole("button", { name: /^Needs you ·/ })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
-  await expect(page).toHaveScreenshot("board-work-view.png", { fullPage: true });
+  await expect(page).toShowScreen("board-work-view.png", { fullPage: true });
 });
 
 test("work under All projects, Needs you", async ({ page }) => {
-  await page.clock.setFixedTime(SEED_NOW);
   await open(page, "/all/work", "Story side panel");
-  await expect(page).toHaveScreenshot("work-all-projects.png", { fullPage: true });
+  await expect(page).toShowScreen("work-all-projects.png", { fullPage: true });
 });
 
 /** AI-299: the board's Ideate form, open with an idea typed. */
 test("board: Ideate form open", async ({ page }) => {
-  await page.clock.setFixedTime(SEED_NOW);
   await open(page, "/p/ai", "Building · 12 min");
   await page.getByRole("button", { name: "Ideate" }).click();
   await page.getByRole("textbox", { name: "Idea" }).fill("A weekly summary email of what shipped");
   await expect(page.getByRole("button", { name: "Start ideate" })).toBeEnabled();
-  await expect(page).toHaveScreenshot("board-ideate.png");
+  await expect(page).toShowScreen("board-ideate.png");
 });
 
 /** AI-433: the same form with chat on, one round done: the conversation and the proposal to record. */
@@ -134,7 +125,6 @@ for (const phone of [false, true]) {
     page,
   }) => {
     if (phone) await page.setViewportSize({ width: 390, height: 844 });
-    await page.clock.setFixedTime(SEED_NOW);
     await page.route("**/api/projects/ai/ideate/chat", (route) =>
       route.request().method() === "GET" ? route.fulfill({ json: IDEATE_ROUND }) : route.fallback(),
     );
@@ -147,7 +137,7 @@ for (const phone of [false, true]) {
       await expectPageFits(page);
       await expectTouchTargets(page.getByRole("form", { name: "Ideate with Claude" }));
     }
-    await expect(page).toHaveScreenshot(`${phone ? "phone-" : ""}board-ideate-chat.png`, {
+    await expect(page).toShowScreen(`${phone ? "phone-" : ""}board-ideate-chat.png`, {
       fullPage: phone,
     });
   });
@@ -160,7 +150,6 @@ for (const phone of [false, true]) {
   }) => {
     // A tall desktop window, not a full-page capture: that remounts the page and empties the form.
     await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1280, height: 1700 });
-    await page.clock.setFixedTime(SEED_NOW);
     await page.route("**/api/projects/ops/milestones/m1/interview", (route) =>
       route.request().method() === "GET"
         ? route.fulfill({ json: INTERVIEW_ROUND })
@@ -178,12 +167,12 @@ for (const phone of [false, true]) {
       .getByLabel("Your own answer to question 1")
       .fill("The API, its database and the file store");
     await expect(asked.getByRole("button", { name: "Answer" }).first()).toBeEnabled();
-    await form.getByText("2 stories, 2 done-when").first().click();
+    await form.getByText("2 tickets, 2 done-when").first().click();
     if (phone) {
       await expectPageFits(page);
       await expectTouchTargets(form);
     }
-    await expect(page).toHaveScreenshot(`${phone ? "phone-" : ""}milestone-interview.png`, {
+    await expect(page).toShowScreen(`${phone ? "phone-" : ""}milestone-interview.png`, {
       fullPage: phone,
     });
   });
@@ -196,7 +185,6 @@ for (const phone of [false, true]) {
   }) => {
     // A tall desktop window, so the whole section is in the panel without scrolling.
     await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1280, height: 1700 });
-    await page.clock.setFixedTime(SEED_NOW);
     await page.route("**/api/projects/ai/tickets/*/refine-chat", (route) =>
       route.request().method() === "GET" ? route.fulfill({ json: REFINE_ROUND }) : route.fallback(),
     );
@@ -211,7 +199,7 @@ for (const phone of [false, true]) {
       await expectPageFits(page);
       await expectTouchTargets(form);
     }
-    await expect(page).toHaveScreenshot(`${phone ? "phone-" : ""}ticket-refine-chat.png`, {
+    await expect(page).toShowScreen(`${phone ? "phone-" : ""}ticket-refine-chat.png`, {
       fullPage: phone,
     });
   });
@@ -449,14 +437,13 @@ const IDEATE_ROUND: IdeateChatView = {
 
 test("board under All projects asks for a project", async ({ page }) => {
   await open(page, "/all/board", "A board shows one project");
-  await expect(page).toHaveScreenshot("board-pick-project.png");
+  await expect(page).toShowScreen("board-pick-project.png");
 });
 
 test("story panel over the board", async ({ page }) => {
-  await page.clock.setFixedTime(SEED_NOW);
   await open(page, "/p/ai/t/AI-1", "Picking a project should feel like picking a tenant.");
   await expect(page.getByText("Ship it")).toBeVisible();
-  await expect(page).toHaveScreenshot("story-panel.png");
+  await expect(page).toShowScreen("story-panel.png");
 });
 
 /**
@@ -508,48 +495,43 @@ async function flagFailedTask(page: Page, kind: "task_failed" | "platform_failed
 }
 
 test("ticket panel: a failed task says why it needs you (AI-444)", async ({ page }) => {
-  await page.clock.setFixedTime(SEED_NOW);
   await flagFailedTask(page, "task_failed");
   await open(page, "/p/ai/t/AI-1", "Picking a project should feel like picking a tenant.");
   await expect(page.getByRole("region", { name: "Why it needs you" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Start build task again" })).toBeVisible();
-  await expect(page).toHaveScreenshot("ticket-failed-task.png");
+  await expect(page).toShowScreen("ticket-failed-task.png");
 });
 
 test("ticket panel: the platform failed before the agent ran (AI-444)", async ({ page }) => {
-  await page.clock.setFixedTime(SEED_NOW);
   await flagFailedTask(page, "platform_failed");
   await open(page, "/p/ai/t/AI-1", "Picking a project should feel like picking a tenant.");
   const why = page.getByRole("region", { name: "Why it needs you" });
   await expect(why.getByText("Not your ticket's fault: the platform needs a fix.")).toBeVisible();
   await expect(why.getByRole("button", { name: /Start build task/ })).toHaveCount(0);
-  await expect(page).toHaveScreenshot("ticket-platform-failed.png");
+  await expect(page).toShowScreen("ticket-platform-failed.png");
 });
 
 test("inbox: a failed task's row says why (AI-444)", async ({ page }) => {
-  await page.clock.setFixedTime(SEED_NOW);
   await flagFailedTask(page, "task_failed");
   await page.goto("/p/ai/inbox");
   await page.getByRole("button", { name: /^AI-1: / }).click();
   await expect(page.getByRole("region", { name: "Why it needs you" })).toBeVisible();
-  await expect(page).toHaveScreenshot("inbox-failed-task.png");
+  await expect(page).toShowScreen("inbox-failed-task.png");
 });
 
 test("story panel editing the description", async ({ page }) => {
-  await page.clock.setFixedTime(SEED_NOW);
   await open(page, "/p/ai/t/AI-1", "Picking a project should feel like picking a tenant.");
   await page.getByRole("button", { name: "Edit description" }).click();
   await expect(page.getByLabel("Description")).toBeVisible();
-  await expect(page).toHaveScreenshot("story-panel-editing.png");
+  await expect(page).toShowScreen("story-panel-editing.png");
 });
 
 test("story panel with a question", async ({ page }) => {
-  await page.clock.setFixedTime(SEED_NOW);
   await open(page, "/p/ai/t/AI-3", "Waiting for you: 1 question");
   await expect(page.getByRole("region", { name: "Activity" })).toBeVisible();
   // AI-336: the open question leads the panel, in Next, above the title.
   await expect(page.getByRole("region", { name: "Open questions" })).toBeInViewport();
-  await expect(page).toHaveScreenshot("story-panel-question.png");
+  await expect(page).toShowScreen("story-panel-question.png");
 });
 
 test("board grouped by epic", async ({ page }) => {
@@ -557,7 +539,7 @@ test("board grouped by epic", async ({ page }) => {
   await page.getByRole("switch", { name: "Group by epic" }).click();
   await expect(page.getByText("1 of 3 done").first()).toBeVisible();
   await expect(page.getByText("M2: Backups · Parked").first()).toBeVisible();
-  await expect(page).toHaveScreenshot("board-grouped.png", { fullPage: true });
+  await expect(page).toShowScreen("board-grouped.png", { fullPage: true });
 });
 
 /** AI-400: Ideas grouped by milestone, then epic; the parked milestone's group collapsed. */
@@ -567,7 +549,7 @@ test("board: Ideas grouped, a parked group collapsed", async ({ page }) => {
     "aria-expanded",
     "false",
   );
-  await expect(page).toHaveScreenshot("board-ideas.png", { fullPage: true });
+  await expect(page).toShowScreen("board-ideas.png", { fullPage: true });
 });
 
 /** AI-400: the filter box narrows every lane by key, title or epic title. */
@@ -575,16 +557,15 @@ test("board: filter box in use", async ({ page }) => {
   await open(page, "/p/ops", "Monthly restore drill");
   await page.getByRole("searchbox", { name: "Filter tickets" }).fill("restore");
   await expect(page.getByText("Rotate backup keys")).toHaveCount(0);
-  await expect(page).toHaveScreenshot("board-filter.png", { fullPage: true });
+  await expect(page).toShowScreen("board-filter.png", { fullPage: true });
 });
 
 test("agent task page from the story panel", async ({ page }) => {
-  await page.clock.setFixedTime(SEED_NOW);
   await open(page, "/p/ai/t/AI-3", "Waiting for you: 1 question");
   await page.getByRole("link", { name: "Agent task · refine" }).click();
   await expect(page.getByRole("heading", { name: "Agent task · Refine" })).toBeVisible();
   await expect(page.getByRole("link", { name: /^AI-3: / }).first()).toBeVisible();
-  await expect(page).toHaveScreenshot("agent-task-page.png");
+  await expect(page).toShowScreen("agent-task-page.png");
 });
 
 /** AI-85: the epic's stories in the panel, on the OPS epic AI-86 seeds (OPS-5). */
@@ -592,65 +573,58 @@ test("what's new: status, then changes by day, one opened", async ({ page }) => 
   // AI-385: with the handover the page is taller than 800 px; a full-page capture past the
   // viewport closed the opened row in CI, so the viewport holds the whole page.
   await page.setViewportSize({ width: 1280, height: 960 });
-  await page.clock.setFixedTime(SEED_NOW);
   await open(page, "/p/ops/whats-new", "Backups now land in a second region");
   await expect(page.getByRole("region", { name: "Next up" })).toBeVisible();
   // The row's start: its centre can be the PR link, which leaves the page.
   await page.getByText("Backups now land in a second region").click({ position: { x: 8, y: 8 } });
   await expect(page.getByText("A nightly job copies each snapshot")).toBeVisible();
-  await expect(page).toHaveScreenshot("whats-new.png", { fullPage: true });
+  await expect(page).toShowScreen("whats-new.png", { fullPage: true });
 });
 
 test("epic panel: its milestone and status (AI-311)", async ({ page }) => {
-  await page.clock.setFixedTime(SEED_NOW);
   await open(page, "/p/ops/t/OPS-5", "M2: Backups · Parked");
   await page.getByRole("region", { name: "Milestone" }).scrollIntoViewIfNeeded();
-  await expect(page).toHaveScreenshot("epic-milestone.png");
+  await expect(page).toShowScreen("epic-milestone.png");
 });
 
 test("story panel for an epic", async ({ page }) => {
-  await page.clock.setFixedTime(SEED_NOW);
   await open(page, "/p/ops/t/OPS-5", "1 of 3 done");
   // AI-336: on a 1280×800 screen the epic's tickets, progress and milestone show unscrolled.
   const panel = page.getByRole("dialog", { name: /^OPS-5: / });
   await expect(panel.getByRole("region", { name: "Tickets" })).toBeInViewport();
   await expect(panel.getByLabel("Epic progress")).toBeInViewport();
   await expect(panel.getByRole("region", { name: "Milestone" })).toBeInViewport();
-  await expect(page).toHaveScreenshot("story-panel-epic.png");
+  await expect(page).toShowScreen("story-panel-epic.png");
 });
 
 /** AI-282: M9: the rail's Routing section: worker, tier and route with the layer that set each. */
 test("ticket panel routing layers", async ({ page }) => {
-  await page.clock.setFixedTime(SEED_NOW);
   await open(page, "/p/ai/t/AI-1", "Picking a project should feel like picking a tenant.");
   // AI-336: routing sits in the collapsed How it runs group.
   await page.getByText("How it runs").click();
   const routing = page.getByRole("region", { name: "Routing" });
   await expect(routing.getByText("Route", { exact: true })).toBeVisible();
   await routing.scrollIntoViewIfNeeded();
-  await expect(routing).toHaveScreenshot("ticket-routing.png");
+  await expect(routing).toShowScreen("ticket-routing.png");
 });
 
 /** M4.12: AI's settings with the Changes list (its own section since AI-372): a reverted flip and the revert, logged too. */
 test("project settings with changes", async ({ page }) => {
-  await page.clock.setFixedTime(SEED_NOW);
   await open(page, "/p/ai/settings#changes", "AI: Andy Intelligence settings");
   await expect(page.getByText("Revert of change-flip", { exact: false })).toBeVisible();
-  await expect(page).toHaveScreenshot("project-settings-changes.png", { fullPage: true });
+  await expect(page).toShowScreen("project-settings-changes.png", { fullPage: true });
 });
 
 /** AI-387: the Defaults section: worker, executor, deploy kind and environments, each option described. */
 test("project settings defaults", async ({ page }) => {
-  await page.clock.setFixedTime(SEED_NOW);
   await open(page, "/p/ai/settings#defaults", "AI: Andy Intelligence settings");
   await expect(page.getByRole("radiogroup", { name: "Environments" })).toBeVisible();
-  await expect(page).toHaveScreenshot("project-settings-defaults.png", { fullPage: true });
+  await expect(page).toShowScreen("project-settings-defaults.png", { fullPage: true });
 });
 
 /** AI-393: Settings → Logo with AI's uploaded mark, Replace and Remove. */
 test("project settings logo", async ({ page }) => {
-  await page.clock.setFixedTime(SEED_NOW);
   await open(page, "/p/ai/settings#logo", "AI: Andy Intelligence settings");
   await expect(page.getByRole("img", { name: "Andy Intelligence logo" })).toBeVisible();
-  await expect(page).toHaveScreenshot("project-settings-logo.png", { fullPage: true });
+  await expect(page).toShowScreen("project-settings-logo.png", { fullPage: true });
 });
