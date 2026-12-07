@@ -1,5 +1,6 @@
 import { RefineChat, refineChatApplies } from "@/components/RefineChat";
 import { TicketKey } from "@/components/TicketKey";
+import { TicketWorkflow } from "@/components/TicketWorkflow";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useBlocker, useNavigate, useParams } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -341,6 +342,8 @@ function Story({ ticket: t }: { ticket: Ticket }) {
   const breakdownWaits = breakdown?.status === "proposed" || breakdown?.status === "approving";
   return (
     <article className="space-y-6">
+      {/* AI-536: the steps, who acts next, what runs now and the one next move. */}
+      <TicketWorkflow ticket={t} />
       <Next ticket={t} />
       <div className="space-y-1">
         <InlineText
@@ -843,7 +846,7 @@ function OpenQuestions({ ticket }: { ticket: Ticket }) {
   const drafted = open.length - own.length;
   if (open.length === 0) return null;
   return (
-    <section aria-label="Open questions" className="space-y-2">
+    <section id="questions" aria-label="Open questions" className="scroll-mt-16 space-y-2">
       {drafted > 0 && (
         <p className="flex flex-wrap items-center gap-2 text-sm">
           <Badge variant="attention">

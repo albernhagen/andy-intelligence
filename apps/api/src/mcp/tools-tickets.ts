@@ -3,9 +3,11 @@ import {
   TicketFields,
   TicketKey,
   Timestamp,
+  type Project,
   type ResolvedExecutor,
   type PrWait,
   type Ticket,
+  type TicketEvent,
   type Worker,
   type Run as AgentTask,
   type EpicBreakdown,
@@ -26,6 +28,8 @@ import {
   needsYouAdvice,
   needsYouAction,
   needsYouLinks,
+  subjectWorkflow,
+  latestPullRequestLink,
   type InboxCard,
   type TicketStatus,
 } from "@andy/domain";
@@ -136,9 +140,18 @@ export async function statusLineOf<S extends TicketStatus>(
       : await statusLineTickets(deps.tracker, ticket);
   const open = questions.filter((q) => q.status === "open").length;
   // AI-549: what its open PR waits on, the same words as its board card.
-  const prWait = await prWaitOf(deps, ticket);
-  const [line, epic] = await Promise.all([
-    lineFor(deps, ticket, tickets, open, status.worker, status.executor.next, ticketRuns, prWait),
+  // Read once for the status line and the workflow strip (AI-222: reads stay flat).
+  const [runs, events, project, prWait] = await Promise.all([
+    ticketRuns ?? deps.runs.list(ticket.projectId, ticket.id),
+    deps.tracker.listEvents(ticket.projectId, ticket.id),
+    deps.tracker.getProject(ticket.projectId),
+    prWaitOf(deps, ticket),
+  ]);
+  const [line, epic, workflow] = await Promise.all([
+    lineFor(deps, ticket, tickets, open, status.worker, status.executor.next, runs, prWait, {
+      events,
+      project,
+    }),
     ticket.type === "epic"
       ? readEpicRollup(
           ticket,
@@ -147,16 +160,53 @@ export async function statusLineOf<S extends TicketStatus>(
           (p) => listProjectTickets(deps, p).catch(() => []),
         )
       : Promise.resolve(undefined),
+    // AI-536: a failed workflow read costs the strip, never `status`.
+    workflowOf(deps, ticket, project, tickets, runs, questions, events).catch(() => null),
   ]);
   // ADR-0164: the epic's state, as the roadmap and milestone page name it.
   return {
     ...status,
     statusLine: line,
+    // AI-536: the workflow strip the ticket page shows: steps, who acts next, what runs now.
+    workflow,
     prWait,
     // AI-444, AI-473: why it was flagged and what to do, in the ticket page's words.
     needsYou: await adviceWithLinks(deps, ticket, reposReader(deps)),
     ...(epic && { epic: { ...epic, state: epicStateOf(ticket.stage) } }),
   };
+}
+
+/** The ticket page's workflow strip (AI-536), from the same facts it reads. Null: no project. */
+async function workflowOf(
+  deps: ToolDeps,
+  ticket: Ticket,
+  project: Project | null,
+  tickets: readonly Ticket[],
+  runs: readonly AgentTask[],
+  questions: TicketStatus["questions"],
+  events: readonly TicketEvent[],
+) {
+  const epic = ticket.type === "epic";
+  const [breakdown, milestones] = await Promise.all([
+    epic && ticket.parentId === null && deps.breakdowns
+      ? deps.breakdowns.get(ticket.projectId, ticket.id).then((b) => b.breakdown)
+      : Promise.resolve(null),
+    epic && deps.milestones?.list ? deps.milestones.list(ticket.projectId) : Promise.resolve([]),
+  ]);
+  if (!project) return null;
+  return subjectWorkflow(
+    {
+      ticket,
+      project,
+      tickets,
+      runs,
+      questions,
+      breakdown,
+      milestones,
+      pr: latestPullRequestLink(events),
+    },
+    new Date(),
+  );
 }
 
 /** What the ticket's open PR waits on (AI-549); null without the reader or when a read fails. */
@@ -218,14 +268,15 @@ async function lineFor(
   executor?: ResolvedExecutor,
   ticketRuns?: AgentTask[],
   prWait: PrWait | null = null,
+  /** The ticket's history and project, when the caller already read them (AI-536). */
+  read?: { events: TicketEvent[]; project: Project | null },
 ) {
   const [runs, events, inFlight, milestoneHold] = await Promise.all([
     ticketRuns ?? deps.runs.list(ticket.projectId, ticket.id),
-    deps.tracker.listEvents(ticket.projectId, ticket.id),
+    read?.events ?? deps.tracker.listEvents(ticket.projectId, ticket.id),
     deps.runs.inFlight(ticket.projectId),
-    deps.tracker
-      .getProject(ticket.projectId)
-      .then((project) =>
+    (read ? Promise.resolve(read.project) : deps.tracker.getProject(ticket.projectId)).then(
+      (project) =>
         ticketMilestoneHold(
           deps.tracker,
           deps.milestones ?? null,
@@ -233,7 +284,7 @@ async function lineFor(
           tickets,
           project ? milestoneOrderOf(project, deps.tracker) : null,
         ),
-      ),
+    ),
   ]);
   const facts = {
     tickets,
