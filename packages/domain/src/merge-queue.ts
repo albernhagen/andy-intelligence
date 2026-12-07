@@ -689,6 +689,8 @@ export class MergeQueue {
         const again = await judge.judge(repo, head);
         if (again.state === "gone") return drop(again.detail, "none");
         if (again.headSha !== j.headSha) return wait("head moved", { headSha: again.headSha });
+        // AI-607: GitHub found a conflict it hadn't computed when judged: sync it, don't drop it.
+        if (again.state === "behind") return wait("conflict found on merge", {}, "rescan");
         // The entry point already recorded the refusal on the ticket.
         return drop(`the merge was refused: ${merged.error}`, "none");
       }

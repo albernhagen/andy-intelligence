@@ -31,9 +31,10 @@ Not GitHub: `protect-main` has never required up-to-date branches (ADR-0144). It
 ## Decision
 
 - **The verdict no longer asks for the latest `main`.** `behind_default_branch` and `up_to_date_unknown` are no longer given (kept in the schema so stored verdicts parse). `upToDate` is still read, only to let a fix through a red main (ADR-0219).
-- **A conflict is the only reason to sync.** New fact `PullRequest.conflicts`, from GitHub's `mergeable_state` (`dirty` → true; `unknown` → null, not computed yet). New reason `conflicts_with_default_branch`; the queue syncs it exactly as it synced a behind head (one round per head, 3 per PR). Null never holds: a merge GitHub refuses is handled as a refused merge.
-- **Sync runs start only for an agent PR GitHub reports as conflicting.** One host read per PR per tick instead of two. A PR whose conflict isn't computed yet is read again on the next tick.
+- **A conflict is the only reason to sync.** New fact `PullRequest.conflicts`, from GitHub's `mergeable_state` (`dirty` → true; `unknown` → null, not computed yet). New reason `conflicts_with_default_branch`; the queue syncs it exactly as it synced a behind head (one round per head, 3 per PR). GitHub computes it lazily, so a PR still `unknown` is re-read up to 3 times, 1 s apart. Still null: the verdict doesn't wait, and a merge GitHub then refuses is re-judged; a conflict found then goes to the sync, not a drop.
+- **Sync runs start only for an agent PR GitHub reports as conflicting.** Still unknown after the re-reads: the old behind check decides, so no conflict is missed.
 - **Combined breaks are caught by `main`'s own checks**: the red-main re-run (ADR-0220) and hold (ADR-0154), and a fix merges through it (ADR-0219). Unchanged.
+- **Scope:** merges into a default branch only. Epic and night merges into an epic branch never used the up-to-date rule and are unchanged. Risk: [R-AI-607](../../security/risks/R-AI-607.md).
 - **Managed projects get it as is**: the queue, the gate and sync runs are the control plane's, and the baseline ruleset already has `strict_required_status_checks_policy: false`.
 
 ## Consequences

@@ -654,6 +654,8 @@ export class InMemoryCodeHost implements CodeHost {
    * `getPullRequest` answers `conflicts: true` for them, false for the rest.
    */
   readonly conflictsWithDefault = new Set<string>();
+  /** Test seam (AI-607): head commits whose conflict GitHub hasn't computed (`conflicts: null`). */
+  readonly conflictsUnknown = new Set<string>();
   /** Branch updates that went through (`updateBranch`), in order. */
   readonly branchUpdates: { fullName: string; number: number; sha: string }[] = [];
   /** Test seam: PRs whose branch update conflicts with the default branch. */
@@ -774,6 +776,7 @@ export class InMemoryCodeHost implements CodeHost {
     const pr = this.pullRequests.get(number);
     if (!pr) return null;
     const out = structuredClone(pr.pullRequest);
+    if (this.conflictsUnknown.has(out.headSha)) return { ...out, conflicts: null };
     return { ...out, conflicts: this.conflictsWithDefault.has(out.headSha) };
   }
 

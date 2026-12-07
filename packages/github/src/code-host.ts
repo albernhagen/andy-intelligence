@@ -75,6 +75,12 @@ export function conflictsOf(state: string | null | undefined): boolean | null {
   return state === "dirty";
 }
 
+/**
+ * AI-607: reads of one PR while GitHub still computes `mergeable_state` (`unknown`), so a conflict
+ * right after main moves isn't missed; each re-read waits `mergeableRetryMs` (ADR-0028, ADR-0191).
+ */
+export const MAX_MERGEABLE_READS = 3;
+
 const toConclusion = (c: string): CheckConclusion =>
   (CONCLUSIONS.includes(c) ? c : "other") as CheckConclusion;
 
@@ -387,15 +393,26 @@ export class GitHubCodeHost implements CodeHost {
     }
   }
 
+  /** Test seam: the wait before re-reading a PR whose `mergeable_state` is `unknown` (AI-607). */
+  mergeableRetryMs = 1_000;
+
   async getPullRequest(fullName: string, number: number): Promise<PullRequest | null> {
     const client = await this.repoClient(fullName);
     if (!client) return null;
-    const res = await this.notFoundAsNull(() =>
-      client.octokit.request("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
-        ...client.repo,
-        pull_number: number,
-      }),
-    );
+    const read = () =>
+      this.notFoundAsNull(() =>
+        client.octokit.request("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
+          ...client.repo,
+          pull_number: number,
+        }),
+      );
+    let res = await read();
+    // AI-607: GitHub computes the conflict lazily; an open PR still `unknown` is read again.
+    for (let i = 1; i < MAX_MERGEABLE_READS && res?.data.state === "open"; i++) {
+      if (res.data.mergeable_state !== "unknown") break;
+      await new Promise((r) => setTimeout(r, this.mergeableRetryMs));
+      res = await read();
+    }
     if (!res) return null;
     const pr = res.data;
     return PullRequest.parse({

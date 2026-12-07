@@ -168,6 +168,20 @@ describe("SyncRuns", () => {
     expect(await syncRunsOf(behind.ticket.id)).toEqual([]);
   });
 
+  it("GivenAConflictGitHubHasNotComputed_WhenMainMoves_ThenBehindMainStartsASyncAndCurrentDoesNot", async () => {
+    // AI-607: unknown after the host's re-reads falls back to the compare, so none is missed.
+    const behind = await agentPr(40, sha("a"));
+    const current = await agentPr(41, sha("b"));
+    host.conflictsUnknown.add(sha("a"));
+    host.conflictsUnknown.add(sha("b"));
+    host.behindDefault.add(sha("a"));
+
+    await sync.defaultBranchMoved(projectId);
+
+    expect(await syncRunsOf(behind.ticket.id)).toHaveLength(1);
+    expect(await syncRunsOf(current.ticket.id)).toEqual([]);
+  });
+
   it("GivenOneConflictingAndOneCleanPr_WhenMainMoves_ThenOneSyncRunStartsForTheConflictingOneOnly", async () => {
     const stale = await agentPr(40, sha("a"));
     const current = await agentPr(41, sha("b"));

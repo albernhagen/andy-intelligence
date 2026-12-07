@@ -33,7 +33,7 @@ import { flagForAndy } from "./needs-you-reason";
 
 /** Sync runs per PR in any 24 hours, counting runs that reached the executor (ADR-0028). */
 export const MAX_SYNC_RUNS_PER_PR_PER_DAY = 3;
-/** Open agent PRs one tick checks on the host (one read each, ADR-0028); the rest wait a tick. */
+/** Open agent PRs one tick checks on the host (one PR read each, a compare if unknown, ADR-0028); the rest wait a tick. */
 export const MAX_SYNC_PRS_PER_TICK = 20;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -144,7 +144,7 @@ export class SyncRuns {
     private readonly runStore: RunStore,
     private readonly runs: RunService,
     /** Null when GitHub isn't connected: nothing syncs. */
-    private readonly host: Pick<CodeHost, "getPullRequest"> | null,
+    private readonly host: Pick<CodeHost, "getPullRequest" | "headContains"> | null,
     private readonly now: () => Date = () => new Date(),
     private readonly quota: QuotaStore | null = null,
   ) {}
@@ -214,9 +214,13 @@ export class SyncRuns {
       const checked = rotate ? { checkedAt: this.now().toISOString() } : {};
       const pr = await this.openPr(repo, run);
       // AI-607 (ADR-0222): only a conflict GitHub reports wants a sync; a PR behind main merges
-      // as is. Not computed yet (null) waits for the next tick, which reads it again.
-      if (!pr || pr.conflicts !== true || state.stoppedHeadSha === pr.headSha) {
-        // Closed, no conflict (or not known yet), or stopped on this head: nothing wanted.
+      // as is. Still unknown after the host's re-reads: behind main counts, so none is missed.
+      const conflicts =
+        pr && pr.conflicts == null
+          ? (await this.host.headContains(repo, pr.headSha, pr.baseRef)) === false
+          : pr?.conflicts === true;
+      if (!pr || !conflicts || state.stoppedHeadSha === pr.headSha) {
+        // Closed, no conflict, or stopped on this head: nothing wanted.
         if (state.pendingSince || state.waiting || rotate) {
           await this.setState(run, { pendingSince: null, waiting: null, ...checked });
         }

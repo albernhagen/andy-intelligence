@@ -194,6 +194,23 @@ describe("PullRequestGate with the merge queue (AI-110)", () => {
     expect((await queue.state(REPO.fullName)).entries).toEqual([]);
   });
 
+  it("GivenAConflictGitHubComputesOnlyAtMerge_WhenTheMergeIsRefused_ThenItIsSyncedNotDropped", async () => {
+    const b = await agentPr(await readyTicket("B"));
+    const merge = host.mergePullRequest.bind(host);
+    host.mergePullRequest = async () => {
+      // GitHub refuses, and now reports the conflict it hadn't computed when judged.
+      host.conflictsWithDefault.add(b.pr.headSha);
+      host.mergePullRequest = merge;
+      throw new Error("Pull Request is not mergeable");
+    };
+
+    await gate().apply(opened(b.pr), await project());
+
+    expect(host.merges).toEqual([]);
+    expect(syncTick).toHaveBeenCalledWith(projectId);
+    expect((await queue.state(REPO.fullName)).entries.map((e) => e.number)).toEqual([b.pr.number]);
+  });
+
   it("GivenACleanAgentPrThatConflictsWithMain_WhenAssessed_ThenItGetsASyncTickThenMergesPinnedToItsSyncedHead", async () => {
     const b = await agentPr(await readyTicket("B"));
     host.conflictsWithDefault.add(b.pr.headSha);
