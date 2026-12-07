@@ -7,7 +7,8 @@ import { ApiError } from "./api";
  * refetches; a push transport would replace this module, not the views.
  *
  * - Hidden tab: no polling (TanStack pauses intervals while `document.hidden`); focus refetches.
- * - Visible, Andy active or a run in flight: every 5 s, the floor.
+ * - Visible, Andy active or a run in flight: every 5 s, the floor (a slow view too while its data
+ *   shows a run in flight, AI-536).
  * - Visible, no input for 5 min and nothing in flight: every 60 s; his next input refetches.
  * - API unreachable: doubles per failed poll round up to 60 s, and the shell shows "Updates delayed".
  */
@@ -33,7 +34,8 @@ export interface PollInput {
 
 /** Milliseconds to the next poll, always between the floor and the backoff cap. */
 export function pollInterval({ pace, inFlight, idle, failures }: PollInput): number {
-  const base = pace === "slow" || (idle && !inFlight) ? IDLE_POLL_MS : LIVE_POLL_MS;
+  // AI-536: a run in flight makes even a slow view live, so a drafting strip updates as it ends.
+  const base = !inFlight && (pace === "slow" || idle) ? IDLE_POLL_MS : LIVE_POLL_MS;
   const backoff = LIVE_POLL_MS * 2 ** Math.max(0, failures);
   return Math.min(IDLE_POLL_MS, Math.max(LIVE_POLL_MS, base, backoff));
 }

@@ -545,9 +545,13 @@ describe("epic breakdowns in the inbox (AI-383)", () => {
 describe("waiting drafts on the roadmap (AI-478)", () => {
   it("GivenAWaitingDraft_WhenTheRoadmapOpens_ThenItsMilestoneAndEpicRowsLinkToTheEpicToApprove", async () => {
     const { h, epic } = await withWaiting("/p/ai/roadmap");
-    const step = await screen.findByText(/drafted tickets wait for your approval/, {}, PAGE_LOAD);
-    const link = within(step.closest("p")!).getByRole("link", { name: `${epic.key}: Backups` });
-    expect(link.getAttribute("href")).toBe(`/p/ai/t/${epic.key}`);
+    // AI-536: the milestone's workflow strip leads to the epic's draft to approve.
+    const link = await screen.findByRole(
+      "link",
+      { name: `Approve ${epic.key}'s 2 tickets` },
+      PAGE_LOAD,
+    );
+    expect(link.getAttribute("href")).toBe(`/p/ai/t/${epic.key}#breakdown`);
 
     await h.user.click(screen.getByRole("button", { name: /M4: Epics/ }));
     const chip = await screen.findByRole("link", { name: "2 tickets drafted: review and approve" });
