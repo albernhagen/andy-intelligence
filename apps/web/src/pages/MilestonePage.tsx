@@ -10,7 +10,7 @@ import { MilestoneCaseView } from "@/components/MilestoneCase";
 import { MILESTONE_STATUS } from "@/components/MilestoneControls";
 import { MilestoneInterview } from "@/components/MilestoneInterview";
 import { MilestoneReviewSection } from "@/components/MilestoneReview";
-import { INTERVIEW_ANCHOR, MilestoneNextStep } from "@/components/MilestoneNextStep";
+import { INTERVIEW_ANCHOR, MilestoneLead } from "@/components/MilestoneNextStep";
 import { NotFound } from "@/components/NotFound";
 import { PageHeader } from "@/components/PageHeader";
 import { ListSkeleton } from "@/components/PageSkeleton";
@@ -103,7 +103,8 @@ export function MilestonePage() {
           <Progress done={m.progress.done} total={m.progress.total} />
           <CountChips counts={m.counts} />
         </div>
-        <MilestoneNextStep projectId={projectId} milestone={m} onPage />
+        {/* AI-536: steps, who acts next, what runs now and the one next move. */}
+        <MilestoneLead projectId={projectId} milestone={m} onPage />
       </section>
       <section aria-labelledby="milestone-case" className="space-y-2">
         <h3 id="milestone-case" className="text-sm font-medium">
@@ -257,7 +258,7 @@ function MilestoneEpics({
   const [problem, setProblem] = useState<string | null>(null);
   const byKey = new Map((tickets.data ?? []).map((t) => [t.key, t]));
   return (
-    <section aria-labelledby="milestone-epics" className="space-y-2">
+    <section aria-labelledby="milestone-epics" className="scroll-mt-16 space-y-2">
       <h3 id="milestone-epics" className="text-sm font-medium">
         Epics
       </h3>

@@ -474,6 +474,29 @@ describe("epic breakdowns (AI-383)", () => {
     });
   });
 
+  describe("a waiting draft is announced (AI-536)", () => {
+    it("GivenAHook_WhenADraftIsStored_ThenItGetsTheTicketAndOpenQuestionCountsBeforeTheFlag", async () => {
+      const calls: { key: string; flagged: boolean; waiting: unknown }[] = [];
+      const announced = new EpicBreakdownService(
+        tracker,
+        store,
+        tickets,
+        milestones,
+        () => NOW,
+        async (e, waiting) => {
+          const now = await tracker.getTicket(project.id, e.id);
+          calls.push({ key: e.key, flagged: now!.needsAttention, waiting });
+        },
+      );
+
+      await announced.propose(project.id, epic.key, asking, OWNER);
+
+      expect(calls).toEqual([
+        { key: epic.key, flagged: false, waiting: { tickets: 2, required: 1, optional: 1 } },
+      ]);
+    });
+  });
+
   describe("questions (AI-481)", () => {
     const asked = async () => tracker.listQuestions({ ticketId: epic.id });
     const answer = (id: string, text: string) => tickets.answer(id, text, "ui", OWNER);

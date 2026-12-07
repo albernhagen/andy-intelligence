@@ -1,6 +1,5 @@
 import {
   AUTO_PLAN_LIMITS,
-  byMilestoneOrder,
   WorkTrackerError,
   type AutoPlanState,
   type AutoPlanSweepResult,
@@ -49,13 +48,13 @@ export interface AutoPlanCandidate {
 }
 
 /** The milestones auto-plan drafts for now, in roadmap order. */
-export function currentMilestones(
-  milestones: readonly Milestone[],
+export function currentMilestones<M extends Pick<Milestone, "id" | "name" | "status" | "order">>(
+  milestones: readonly M[],
   tickets: readonly Ticket[],
   inOrder: boolean,
-): Milestone[] {
+): M[] {
   const open = [...milestones]
-    .sort(byMilestoneOrder)
+    .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
     .filter((m) => m.status === "approved" && !milestoneDone(m, milestoneEpics(tickets, m.id)));
   return inOrder ? open.slice(0, 1) : open;
 }

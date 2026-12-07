@@ -12,6 +12,7 @@ import {
   EMAIL_DAILY_CAP,
   EmailNotifications,
   addPending,
+  breakdownLine,
   composeEmail,
   needsYouLine,
   notifyOnNeedsYou,
@@ -178,7 +179,7 @@ describe("needsYouLine", () => {
   });
 });
 
-async function setup() {
+async function setup(notify?: (n: Notice) => Promise<void>) {
   const tracker = new InMemoryWorkTracker();
   await tracker.createProject({ key: "AI", name: "AI", repos: ["o/r"], autonomy: "gated" });
   const ledger = new InMemoryNotifyLedger();
@@ -188,7 +189,7 @@ async function setup() {
   const notifications = new EmailNotifications({
     tracker,
     ledger,
-    notifier: { notify: async (n) => void sent.push(n) },
+    notifier: { notify: notify ?? (async (n) => void sent.push(n)) },
     flushQueue: queue,
     appUrl: APP,
     now: () => now,
@@ -218,6 +219,45 @@ describe("EmailNotifications", () => {
     expect(sent[0]!.body).toContain("AI-plan: Project plan");
     expect(sent[0]!.body).toContain("Plan waiting: 3 milestones to approve or reject.");
     expect(sent[0]!.body).toContain(`${APP}/p/ai/settings`);
+  });
+
+  it("GivenADraftedBreakdownWaits_WhenTheWindowFlushes_ThenTheEmailSaysWhyAndWhatToDo", async () => {
+    const { notifications, sent, ticket, setNow } = await setup();
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    await notifications.breakdownNeedsYou(ticket, { tickets: 6, required: 2, optional: 1 });
+    setNow(at(EMAIL_BATCH_WINDOW_MS));
+    expect(await notifications.flush()).toBe("sent");
+    expect(sent[0]!.body).toContain(
+      "6 tickets drafted. Answer 2 required questions; the last one redrafts it on its own.",
+    );
+    expect(sent[0]!.body).toContain(`${APP}/p/ai/t/${ticket.key}#breakdown`);
+  });
+
+  it("GivenAnOverdueWindowAndAHungMailer_WhenABreakdownWaits_ThenTheCallerIsNotHeldUp", async () => {
+    const { notifications, tracker, queue, setNow } = await setup(
+      () => new Promise<void>(() => {}),
+    );
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const other = await tracker.createTicket("ai", { type: "epic", title: "Two" }, "andy");
+    await notifications.planNeedsYou("ai", 1);
+    setNow(at(EMAIL_BATCH_WINDOW_MS * 2));
+    const call = notifications.breakdownNeedsYou(other, { tickets: 2, required: 0, optional: 0 });
+    const done = await Promise.race([
+      call.then(() => "returned"),
+      new Promise((r) => setTimeout(() => r("held"), 200)),
+    ]);
+    expect(done).toBe("returned");
+    // The batch is sent by a durable flush task, not by the request that queued the item.
+    expect(queue.scheduled.has(at(EMAIL_BATCH_WINDOW_MS * 2).toISOString())).toBe(true);
+  });
+
+  it("GivenBreakdownCounts_WhenWorded_ThenRequiredLeadsElseApprove", () => {
+    expect(breakdownLine({ tickets: 1, required: 0, optional: 0 })).toBe(
+      "1 ticket drafted. Approve it or send it back.",
+    );
+    expect(breakdownLine({ tickets: 3, required: 0, optional: 2 })).toBe(
+      "3 tickets drafted. Approve it or send it back. 2 optional questions keep Claude's recommendation unless you answer.",
+    );
   });
 
   it("GivenAnAgentFlagsATicket_WhenTheWindowFlushes_ThenOneEmailWithItsQuestion", async () => {
