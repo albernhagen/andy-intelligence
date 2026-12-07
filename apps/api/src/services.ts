@@ -1080,6 +1080,7 @@ export function createServices(raw: AppDeps): Services {
           deps.catchUps,
           BASELINE_SOURCE,
           now,
+          baselineConfigs, // AI-587: skipped catch-ups never open a ticket
         )
       : null;
   // AI-218: PRs the merge mode leaves for Andy; release notes read from the connected host.
