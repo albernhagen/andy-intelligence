@@ -1,4 +1,5 @@
 import {
+  InMemoryCodeHost,
   InMemoryMilestoneStore,
   InMemoryReleaseNoteStore,
   InMemoryRunStore,
@@ -10,6 +11,7 @@ import {
   type Ticket,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { BriefService, type MergedBrief } from "./brief";
 import { WEEKLY_REVIEW_KINDS, WeeklyReviewService } from "./weekly-reviews";
 import {
   NO_BRIEF_REASON,
@@ -92,17 +94,32 @@ describe("prepareProductReview (AI-590)", () => {
   it("GivenNoBriefOnTheDefaultBranch_WhenPrepared_ThenNotApplicableWithTheStep", () => {
     const out = prepareProductReview(
       inputs({
-        brief: { problem: "the brief isn't on the default branch yet: merge its PR first" },
+        brief: { problem: "anything", noBrief: true },
       }),
     );
     expect(out).toEqual({ applicable: false, reason: NO_BRIEF_REASON });
     expect(NO_BRIEF_REASON).toMatch(/Brief page/);
   });
 
-  it("GivenTheBriefCouldNotBeRead_WhenPrepared_ThenItThrowsSoTheRunFails", () => {
-    expect(() =>
-      prepareProductReview(inputs({ brief: { problem: "GitHub is not connected" } })),
-    ).toThrow(/GitHub is not connected/);
+  it("GivenTheBriefCouldNotBeRead_WhenPrepared_ThenNotApplicableWithTheReason", () => {
+    const out = prepareProductReview(inputs({ brief: { problem: "GitHub is not connected" } }));
+    expect(out).toMatchObject({ applicable: false });
+    expect(!out.applicable && out.reason).toMatch(
+      /couldn't read the brief \(GitHub is not connected\)/,
+    );
+  });
+
+  it("GivenTheRealBriefServiceAndARepoWithNoBrief_WhenPrepared_ThenNoBriefReason", async () => {
+    const host = new InMemoryCodeHost([
+      { fullName: "o/r", defaultBranch: "main", private: false, url: "https://github.com/o/r" },
+    ]);
+    const tracker = new InMemoryWorkTracker();
+    const project = await tracker.createProject({ name: "P", key: "P", repos: ["o/r"] });
+    const brief = await new BriefService(tracker, host, () => NOW).merged(project.id);
+    expect(prepareProductReview(inputs({ brief }))).toEqual({
+      applicable: false,
+      reason: NO_BRIEF_REASON,
+    });
   });
 
   it("GivenABrief_WhenPrepared_ThenMilestonesInOrderWithEpicsAndLastShipped", () => {
@@ -142,11 +159,29 @@ describe("prepareProductReview (AI-590)", () => {
 
   it("GivenOversizedInputs_WhenPrepared_ThenListsAndTextAreCapped", () => {
     const many = Array.from({ length: 100 }, (_, i) => note(100 + i, null));
-    const out = prepareProductReview(inputs({ brief: { text: "x".repeat(50_000) }, notes: many }));
+    // Stored milestones are schema-capped; a hand-written document isn't, so the prompt cuts again.
+    const huge = "y".repeat(5_000);
+    const out = prepareProductReview(
+      inputs({
+        brief: { text: "x".repeat(50_000) },
+        notes: many,
+        milestones: [
+          milestone("m1", 1, {
+            outcome: huge,
+            case: { serves: huge, expectedReturn: huge, cheapestTest: huge },
+          }),
+        ],
+      }),
+    );
     if (!out.applicable) throw new Error("expected applicable");
     expect(out.data.brief).toHaveLength(PRODUCT_REVIEW_LIMITS.brief);
     expect(out.data.shipped).toHaveLength(PRODUCT_REVIEW_LIMITS.notes);
     expect(out.data.shippedTotal).toBe(100);
+    const [m] = out.data.milestones;
+    expect(m?.outcome).toHaveLength(PRODUCT_REVIEW_LIMITS.milestoneText);
+    expect(Object.values(m?.case ?? {}).map((v) => v.length)).toEqual(
+      Array(3).fill(PRODUCT_REVIEW_LIMITS.milestoneText),
+    );
   });
 });
 
@@ -164,7 +199,7 @@ describe("productReviewKind (AI-590)", () => {
     notes = new InMemoryReleaseNoteStore();
   });
 
-  const kind = (brief: { text: string } | { problem: string }) =>
+  const kind = (brief: MergedBrief) =>
     productReviewKind({
       brief: { merged: vi.fn().mockResolvedValue(brief) },
       milestones,
@@ -197,7 +232,7 @@ describe("productReviewKind (AI-590)", () => {
       now: () => NOW,
       kinds: {
         ...WEEKLY_REVIEW_KINDS,
-        product: kind({ problem: "the brief isn't on the default branch yet: merge its PR first" }),
+        product: kind({ problem: "anything", noBrief: true }),
       },
       live: ["product"],
     });

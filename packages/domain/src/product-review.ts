@@ -7,6 +7,7 @@ import {
   type Ticket,
 } from "@andy/contracts";
 import { topEpic } from "./release-notes";
+import type { MergedBrief } from "./brief";
 import type { WeeklyReviewKind } from "./weekly-reviews";
 
 /**
@@ -29,6 +30,8 @@ export const PRODUCT_REVIEW_LIMITS = {
   noteText: 300,
   stuck: 30,
   title: 200,
+  /** A milestone's outcome and each case line: the stored caps, cut again in case a doc skips them. */
+  milestoneText: 300,
 } as const;
 
 const DAY_MS = 86_400_000;
@@ -37,7 +40,7 @@ const cut = (s: string | null | undefined, max: number) => (s ?? "").slice(0, ma
 
 export interface ProductReviewInputs {
   /** The brief on the default branch, or why there is none (`BriefService.merged`). */
-  brief: { text: string } | { problem: string };
+  brief: MergedBrief;
   milestones: readonly Milestone[];
   tickets: readonly Ticket[];
   /** Release notes merged in the window, newest first. */
@@ -53,7 +56,7 @@ export interface ProductReviewData {
     name: string;
     status: Milestone["status"];
     outcome: string;
-    case: Milestone["case"] | null;
+    case: { serves: string; expectedReturn: string; cheapestTest: string } | null;
     lastShippedAt: string | null;
     epics: {
       key: string;
@@ -102,17 +105,22 @@ const OPEN_STAGES = new Set<Ticket["stage"]>([
 ]);
 const MOVING_STAGES = new Set<Ticket["stage"]>(["in_progress", "ready_for_review", "verifying"]);
 
+/** Most of a read failure's text the not-applicable reason carries. */
+const READ_PROBLEM_MAX = 200;
+
 /**
- * What the weekly product review reads, or why the project can't have one. A brief that
- * couldn't be read for another reason (GitHub down, no repo) is not "not applicable": it throws,
- * so the run fails with the reason and the next week tries again.
+ * What the weekly product review reads, or why the project can't have one this week. No brief:
+ * the step to add one. A brief that couldn't be read (App not installed, GitHub down) is stored
+ * the same way with the reason, so the Reviews page says why and the pass stops re-reading it
+ * every 6 hours; next week's run tries again.
  */
 export function prepareProductReview(input: ProductReviewInputs): ProductReviewPreparation {
   if ("problem" in input.brief) {
-    if (/isn't on the default branch/.test(input.brief.problem)) {
-      return { applicable: false, reason: NO_BRIEF_REASON };
-    }
-    throw new Error(`couldn't read the brief: ${input.brief.problem}`);
+    if (input.brief.noBrief) return { applicable: false, reason: NO_BRIEF_REASON };
+    return {
+      applicable: false,
+      reason: `couldn't read the brief (${cut(input.brief.problem, READ_PROBLEM_MAX)}): check the App can read the repo (project Settings → Setup); next week's run tries again.`,
+    };
   }
   return { applicable: true, data: productReviewData({ ...input, brief: input.brief }) };
 }
@@ -151,10 +159,16 @@ function productReviewData(input: ProductReviewInputs & { brief: { text: string 
     .sort((a, b) => a.order - b.order)
     .slice(0, L.milestones)
     .map((m) => ({
-      name: m.name,
+      name: cut(m.name, L.title),
       status: m.status,
-      outcome: m.outcome,
-      case: m.case ?? null,
+      outcome: cut(m.outcome, L.milestoneText),
+      case: m.case
+        ? {
+            serves: cut(m.case.serves, L.milestoneText),
+            expectedReturn: cut(m.case.expectedReturn, L.milestoneText),
+            cheapestTest: cut(m.case.cheapestTest, L.milestoneText),
+          }
+        : null,
       lastShippedAt: lastShipped.get(m.id) ?? null,
       epics: epics
         .filter((e) => e.milestoneId === m.id && e.stage !== "cancelled")
@@ -225,7 +239,7 @@ function productReviewData(input: ProductReviewInputs & { brief: { text: string 
  * window's release notes (one capped query), then `prepareProductReview`.
  */
 export function productReviewKind(deps: {
-  brief: { merged(projectId: string): Promise<{ text: string } | { problem: string }> };
+  brief: { merged(projectId: string): Promise<MergedBrief> };
   milestones: Pick<MilestoneStore, "list"> | null;
   notes: Pick<ReleaseNoteStore, "listForProject"> | null;
   now: () => Date;

@@ -17,4 +17,4 @@ Once a week every project with the switch on gets a read-only review of its repo
 
 **How to use:** nothing to do. To turn one off: project Settings → Automation → **Weekly architecture review** or **Weekly product review**; MCP `set_system_review` (`project`, `type`, `enabled`). Runs are read on the Reviews page (AI-584). By hand: follow `platform/procedures/architecture-review.md` or `product-review.md`.
 
-**Product (AI-590):** the control plane hands the agent the brief on the default branch, the milestones (outcome, case, epics, when each last shipped), the last 7 days' release notes, and tickets idle 14 days or waiting on Andy. Reading them costs two GitHub reads and one capped query per project a week.
+**Product (AI-590):** the control plane hands the agent the brief on the default branch, the milestones (outcome, case, epics, when each last shipped), the last 7 days' release notes, and tickets idle 14 days or waiting on Andy. Reading them costs two GitHub reads and one capped query per project a week. A brief that can't be read (App not installed, GitHub down) also stores `not_applicable` with the reason; next week tries again.
