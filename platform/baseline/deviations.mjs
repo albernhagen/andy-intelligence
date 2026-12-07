@@ -8,7 +8,7 @@
 // Usage: node deviations.mjs [repo root, default .] [platform|managed, default managed]   Never fails: a missing or unreadable record
 // prints why, so the review still runs.
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const RECORD_PATH = ".andy/baseline.json";
@@ -38,14 +38,32 @@ export function plain(text, max = REASON_MAX) {
   return t.length > max ? `${t.slice(0, max - 1)}…` : t || "(no reason given)";
 }
 
-/** Ids that look like a repo path or a ruleset rule; anything else is replaced (untrusted text). */
-const SAFE_ID = /^[\w./@-]{1,200}$/;
-export const MALFORMED_ID = "(malformed id, not shown: name it as a finding)";
+/** Shown instead of an id the platform's baseline doesn't have (untrusted text, never printed). */
+export const MALFORMED_ID = "(unknown id, not shown: name it as a finding)";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+/**
+ * Every id a deviation may name, from the platform's own baseline at the commit the review runs:
+ * manifest paths and `<ruleset>/<rule type>` rules (as `packages/domain` `baseline-config.ts`).
+ */
+export function knownIds(dir = HERE) {
+  const read = (f) => JSON.parse(readFileSync(join(dir, f), "utf8"));
+  const manifest = read("manifest.json");
+  const paths = [...(manifest.managed ?? []), ...(manifest.lines ?? [])].map((e) => e.path);
+  const rules = ["ruleset-main.json", "ruleset-tags.json", "ruleset-tag-create.json"].flatMap(
+    (f) => {
+      const r = read(join("github", f));
+      return (r.rules ?? []).map((rule) => `${r.name}/${rule.type}`);
+    },
+  );
+  return { path: new Set(paths), rule: new Set(rules) };
+}
 
 const isState = (s) => s === "off" || s === "keep-local";
 
 /** The deviations from a parsed record: `{ kind, id, state, reason, security }`, rules last. */
-export function deviationsOf(record) {
+export function deviationsOf(record, known = knownIds()) {
   const o = record && typeof record === "object" ? record.overrides : null;
   if (!o || typeof o !== "object") return [];
   const out = [];
@@ -56,7 +74,7 @@ export function deviationsOf(record) {
     if (!map || typeof map !== "object") continue;
     for (const [id, s] of Object.entries(map).slice(0, MAX_ENTRIES)) {
       if (!s || !isState(s.state)) continue;
-      const safeId = SAFE_ID.test(id) ? id : MALFORMED_ID;
+      const safeId = known[kind].has(id) ? id : MALFORMED_ID;
       out.push({
         kind,
         id: safeId,
