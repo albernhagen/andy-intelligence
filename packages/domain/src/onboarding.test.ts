@@ -676,7 +676,10 @@ describe("missingBaselineFiles", () => {
     const files = allFiles();
     delete files["scripts"];
 
-    expect(missingBaselineFiles(files)).toEqual(["scripts/format-edited-file.mjs"]);
+    expect(missingBaselineFiles(files)).toEqual([
+      "scripts/format-edited-file.mjs",
+      "scripts/eslint-split.mjs",
+    ]);
   });
 });
 
