@@ -52,7 +52,7 @@ const output = (question: string) => ({
   ],
 });
 
-async function setup(server: FakeEmailServer | null) {
+async function setup(server: FakeEmailServer | null, ledger = new InMemoryNotifyLedger()) {
   let now = T0;
   const queue = new InMemoryNotifyFlushQueue();
   const t = githubApp(
@@ -74,7 +74,7 @@ async function setup(server: FakeEmailServer | null) {
               to: "to@x.test",
               baseUrl: server.baseUrl,
             }),
-            ledger: new InMemoryNotifyLedger(),
+            ledger,
             flushQueue: queue,
             appUrl: PUBLIC_URL,
             now: () => now,
@@ -129,7 +129,8 @@ async function setup(server: FakeEmailServer | null) {
   const flush = () => t.call("/notify/email/flush", { method: "POST" }, "invoker");
   const endWindow = () => (now = new Date(now.getTime() + EMAIL_BATCH_WINDOW_MS));
 
-  return { ...t, base, json, post, flagged, flush, endWindow, queue };
+  const setNow = (d: Date) => (now = d);
+  return { ...t, base, json, post, flagged, flush, endWindow, setNow, queue };
 }
 
 describe("notify flow (AI-77)", () => {
@@ -146,7 +147,10 @@ describe("notify flow (AI-77)", () => {
   it("GivenARefineQuestion_WhenTheWindowEnds_ThenExactlyOneEmailWithTheQuestionKeyTitleAndLink", async () => {
     const t = await setup(server);
     const ticket = await t.flagged("Board", "Which board?");
-    expect(t.queue.scheduled.size).toBe(1);
+    // The window's flush; the daily digest's next run (AI-558) shares the queue.
+    expect(t.queue.scheduled).toContain(
+      new Date(T0.getTime() + EMAIL_BATCH_WINDOW_MS).toISOString(),
+    );
     expect((await t.flush()).status).toBe(503); // early: the queue retries
     expect(server.requests).toHaveLength(0);
 
@@ -185,8 +189,10 @@ describe("notify flow (AI-77)", () => {
       t.endWindow();
       await t.flush();
     }
-    expect(server.requests).toHaveLength(EMAIL_DAILY_CAP + 1);
-    const last = server.requests.at(-1)!.body;
+    // The daily digest (AI-558) goes out once past 7 AM Denver and isn't counted against the cap.
+    const batches = server.requests.filter((r) => !String(r.body.subject).endsWith("today"));
+    expect(batches).toHaveLength(EMAIL_DAILY_CAP + 1);
+    const last = batches.at(-1)!.body;
     expect(last.subject).toBe("andy-intelligence: more items need you");
     expect(last.text).toContain("no more email until tomorrow");
   });
@@ -216,6 +222,17 @@ describe("notify flow (AI-77)", () => {
       sentToday: 1,
       dailyCap: 20,
       windowMinutes: 10,
+      // AI-558: on at 7 AM Denver by default; T0 is 5 AM there, so today's is next.
+      digest: {
+        enabled: true,
+        hour: 7,
+        lastDay: null,
+        lastOutcome: null,
+        lastRunAt: null,
+        failures: 0,
+        timeZone: "America/Denver",
+        nextAt: "2026-11-10T14:00:00.000Z",
+      },
     });
   });
 
@@ -236,5 +253,131 @@ describe("notify flow (AI-77)", () => {
     const status = await t.json<EmailStatus>(t.call("/api/notify/email"));
     expect(status.configured).toBe(false);
     expect((await t.post("/api/notify/email/test")).status).toBe(409);
+  });
+});
+
+describe("daily digest (AI-558)", () => {
+  let server: FakeEmailServer;
+  beforeEach(async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    server = await startFakeEmailServer();
+  });
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await server.close();
+  });
+
+  const digests = (s: FakeEmailServer) =>
+    s.requests.filter((r) => String(r.body.subject).endsWith("today"));
+
+  it("GivenAQuestionWaits_WhenTheQueueCallsPastSevenDenver_ThenOneDigestLinkingTheTicket", async () => {
+    const t = await setup(server);
+    // The digest's next run is queued at start: 7 AM Denver on T0's day.
+    expect(t.queue.scheduled).toContain("2026-11-10T14:00:00.000Z");
+    const ticket = await t.flagged("Board", "Which board?");
+    t.setNow(new Date("2026-11-10T14:00:00.000Z"));
+    expect(await (await t.flush()).json()).toMatchObject({ digest: "sent" });
+    expect(await (await t.flush()).json()).not.toHaveProperty("digest");
+    const sent = digests(server);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.body.subject).toBe("andy-intelligence: 1 thing needs you today");
+    expect(sent[0]!.body.text).toContain(`AI · ${ticket.key}: Board`);
+    expect(sent[0]!.body.text).toContain("Question: Which board?");
+    expect(sent[0]!.body.text).toContain(`${PUBLIC_URL}/p/ai/t/${ticket.key}`);
+    // Tomorrow's is queued.
+    expect(t.queue.scheduled).toContain("2026-11-11T14:00:00.000Z");
+  });
+
+  it("GivenTheProviderFailsTheDigest_WhenTheQueueCalls_ThenARetryIsQueuedAndItSendsThen", async () => {
+    const t = await setup(server);
+    await t.flagged("Board", "Which board?");
+    t.setNow(new Date("2026-11-10T14:00:00.000Z"));
+    server.status = 500;
+    const failed = await t.flush();
+    expect(failed.status).toBe(200); // its own retry, not the queue's quick ones
+    expect(await failed.json()).toMatchObject({ digest: "failed" });
+    expect(t.queue.scheduled).toContain("2026-11-10T14:15:00.000Z");
+    server.status = 200;
+    // A quick repeat waits for the retry; the retry sends.
+    expect(await (await t.flush()).json()).not.toHaveProperty("digest");
+    t.setNow(new Date("2026-11-10T14:15:00.000Z"));
+    expect(await (await t.flush()).json()).toMatchObject({ digest: "sent" });
+  });
+
+  it("GivenTheLedgerFailsTheDigestClaim_WhenTheQueueCalls_ThenTheBatchFlushStillRuns", async () => {
+    let breakNext = false;
+    class FlakyLedger extends InMemoryNotifyLedger {
+      override update: InMemoryNotifyLedger["update"] = (fn) => {
+        if (breakNext) {
+          breakNext = false;
+          return Promise.reject(new Error("ledger down"));
+        }
+        return super.update(fn);
+      };
+    }
+    const t = await setup(server, new FlakyLedger());
+    t.setNow(new Date("2026-11-10T14:00:00.000Z"));
+    breakNext = true;
+    const res = await t.flush();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ digest: "failed" });
+  });
+
+  it("GivenNothingWaits_WhenDue_ThenNoDigest", async () => {
+    const t = await setup(server);
+    t.setNow(new Date("2026-11-10T15:00:00.000Z"));
+    expect(await (await t.flush()).json()).toMatchObject({ digest: "nothing" });
+    expect(server.requests).toHaveLength(0);
+  });
+
+  it("GivenTheOwnerChangesTheHour_WhenPatched_ThenStatusShowsTheNextSendAndItIsQueued", async () => {
+    const t = await setup(server);
+    const res = await t.call("/api/notify/email/digest", {
+      method: "PATCH",
+      body: JSON.stringify({ hour: 6 }),
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ hour: 6, nextAt: "2026-11-10T13:00:00.000Z" });
+    expect(t.queue.scheduled).toContain("2026-11-10T13:00:00.000Z");
+    const bad = await t.call("/api/notify/email/digest", { method: "PATCH", body: "{}" });
+    expect(bad.status).toBe(400);
+  });
+
+  it("GivenOff_WhenDue_ThenNothingSent", async () => {
+    const t = await setup(server);
+    await t.flagged("Board", "Which board?");
+    await t.call("/api/notify/email/digest", {
+      method: "PATCH",
+      body: JSON.stringify({ enabled: false }),
+    });
+    t.setNow(new Date("2026-11-10T15:00:00.000Z"));
+    await t.flush();
+    expect(digests(server)).toHaveLength(0);
+  });
+
+  it("GivenSendNow_WhenAQuestionWaits_ThenSentAtOnceWhateverTheHour", async () => {
+    const t = await setup(server);
+    expect(await t.json(t.post("/api/notify/email/digest/send"))).toEqual({
+      sent: false,
+      items: 0,
+      reason: "nothing is waiting on you, so no digest was sent",
+    });
+    await t.flagged("Board", "Which board?");
+    expect(await t.json(t.post("/api/notify/email/digest/send"))).toEqual({
+      sent: true,
+      items: 1,
+      reason: null,
+    });
+    expect(digests(server)).toHaveLength(1);
+  });
+
+  it("GivenEmailNotConfigured_WhenTheDigestIsChanged_Then409", async () => {
+    const t = await setup(null);
+    const res = await t.call("/api/notify/email/digest", {
+      method: "PATCH",
+      body: JSON.stringify({ hour: 6 }),
+    });
+    expect(res.status).toBe(409);
+    expect((await t.post("/api/notify/email/digest/send")).status).toBe(409);
   });
 });

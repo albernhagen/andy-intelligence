@@ -16,6 +16,7 @@ import { PickProjectPage } from "@/pages/PickProjectPage";
 import { GitHubCallbackPage, GitHubPage } from "@/pages/GitHubPage";
 import { InboxPage } from "@/pages/InboxPage";
 import { NewProjectPage, ProjectsPage } from "@/pages/ProjectsPage";
+import { EmailSettingsPage } from "@/pages/EmailSettingsPage";
 import { ModelsPage } from "@/pages/ModelsPage";
 import { ProjectSettingsPage } from "@/pages/ProjectSettingsPage";
 import { SetupPage } from "@/pages/SetupPage";
@@ -210,6 +211,11 @@ const routeTree = rootRoute.addChildren([
     component: RunnersPage,
   }),
   createRoute({ getParentRoute: () => rootRoute, path: "/settings/models", component: ModelsPage }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/settings/email",
+    component: EmailSettingsPage,
+  }),
   createRoute({
     getParentRoute: () => rootRoute,
     path: "/settings/github/callback",

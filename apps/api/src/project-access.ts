@@ -62,6 +62,10 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
   "POST /api/github/connect": "GitHub App setup: owner only.",
   "POST /api/notify/email/test":
     "Needs-you email test send: owner only (`send_test_email`, enforced).",
+  "PATCH /api/notify/email/digest":
+    "Daily digest settings (AI-558): owner only (`change_email_settings`, enforced).",
+  "POST /api/notify/email/digest/send":
+    "Daily digest send now, every project's waiting items to the owner (AI-558): owner only (`send_test_email`, enforced).",
   "POST /api/oauth/approve": "The caller's own MCP grant: nothing to filter.",
   "POST /api/projects": "Creates a project: owner only.",
   "POST /api/questions/:questionId/answer": "Check the question's ticket's project.",
@@ -126,6 +130,10 @@ export const CROSS_PROJECT_TOOLS: Readonly<Record<string, string>> = {
   set_tier_routes: "Without `project`, the global routing: owner only.",
   status: "Without `ticket`, every project's counts: keep readable projects.",
   test_email: "Needs-you email test send: owner only (`send_test_email`, enforced).",
+  set_daily_digest:
+    "Daily digest settings (AI-558): owner only (`change_email_settings`, enforced); no project.",
+  send_digest_now:
+    "Daily digest send now, every project's waiting items to the owner (AI-558): owner only (`send_test_email`, enforced).",
 };
 
 /** What a refused lookup names, and the body an unknown one gets. */
