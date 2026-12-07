@@ -5,7 +5,7 @@ import { collections, typedCollection } from "./index";
 /**
  * SystemReviewStore on Firestore (AI-583, ADR-0218), server-only (no client reads or writes):
  * `projects/{projectId}/systemReviews/{runId}`. `put` compares `sourceVersion` inside a
- * transaction. `list` orders by `ranAt` (a single-field index Firestore keeps by default).
+ * transaction; `update` (AI-584) reads and writes in one. `list` orders by `ranAt` (a single-field index Firestore keeps by default).
  * Nothing here logs.
  */
 export class FirestoreSystemReviewStore implements SystemReviewStore {
@@ -25,6 +25,24 @@ export class FirestoreSystemReviewStore implements SystemReviewStore {
     return this.db.runTransaction(async (tx) => {
       const stored = (await tx.get(ref)).data();
       if (stored && stored.sourceVersion > r.sourceVersion) return stored;
+      tx.set(ref, r);
+      return r;
+    });
+  }
+
+  async update(
+    projectId: string,
+    id: string,
+    apply: (run: SystemReviewRun | null) => SystemReviewRun | null,
+  ): Promise<SystemReviewRun | null> {
+    const ref = this.coll(projectId).doc(id);
+    return this.db.runTransaction(async (tx) => {
+      const stored = (await tx.get(ref)).data() ?? null;
+      const next = apply(stored);
+      if (!next) return stored;
+      const r = SystemReviewRun.parse(next);
+      if (r.projectId !== projectId || r.id !== id)
+        throw new Error("update must keep the run's id");
       tx.set(ref, r);
       return r;
     });

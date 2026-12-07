@@ -2,6 +2,7 @@ import { TicketKey } from "@/components/TicketKey";
 import { QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
 import { useDigest, useRetryDigestSummary } from "@/lib/queries";
+import { InlineMarkdown } from "@/components/Markdown";
 
 type Refs = { tickets: string[]; prs: number[] };
 
@@ -35,13 +36,15 @@ export function DailySummary({ projectId }: { projectId: string }) {
       {summary.state === "ready" && summary.output ? (
         <>
           <p className="text-sm">
-            {summary.output.summary} {refs(summary.output.summaryRefs)}
+            <InlineMarkdown>{summary.output.summary}</InlineMarkdown>{" "}
+            {refs(summary.output.summaryRefs)}
           </p>
           {summary.output.lines.length > 0 && (
             <ul className="space-y-1 text-sm">
               {summary.output.lines.map((l, i) => (
                 <li key={i}>
-                  <span className="font-medium">{l.heading}:</span> {l.text} {refs(l.refs)}
+                  <span className="font-medium">{l.heading}:</span>{" "}
+                  <InlineMarkdown>{l.text}</InlineMarkdown> {refs(l.refs)}
                 </li>
               ))}
             </ul>

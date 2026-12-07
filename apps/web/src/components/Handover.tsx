@@ -1,6 +1,7 @@
 import { TicketKey } from "@/components/TicketKey";
 import type { DigestHandover, DigestNextUpItem, DigestOpenPr } from "@andy/contracts";
 import { Badge } from "@/components/ui/badge";
+import { Markdown } from "@/components/Markdown";
 
 /**
  * The digest's handover (AI-385): each open PR with why it waits, from the merge gate's recorded
@@ -111,7 +112,11 @@ function NextUpRow({ item, projectId }: { item: DigestNextUpItem; projectId: str
           keyClassName="text-xs text-muted-foreground tabular-nums"
         />
       </div>
-      {item.reason && <p className="text-muted-foreground">{item.reason}</p>}
+      {item.reason && (
+        <Markdown breaks className="text-muted-foreground">
+          {item.reason}
+        </Markdown>
+      )}
     </li>
   );
 }

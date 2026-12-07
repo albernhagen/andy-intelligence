@@ -5,11 +5,11 @@ import { Markdown } from "@/components/Markdown";
 import { RunItem, StartRuns, latestPlanId } from "@/components/Runs";
 import { useUnsavedDraft } from "@/components/InlineEdit";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/input";
 import { QueryError } from "@/components/Status";
 import { useAddComment } from "@/lib/queries";
 import { describeEvent, timeline } from "@/lib/tickets";
 import { dateTime } from "@/lib/format";
+import { MarkdownTextarea } from "@/components/MarkdownTextarea";
 
 /** Events whose body is untrusted prose (comments, question text): rendered as markdown. */
 const MARKDOWN_BODIES = new Set<TicketEvent["kind"]>(["comment", "question_asked"]);
@@ -60,7 +60,7 @@ export function Activity(props: {
           comment.mutate({ body: body.trim() }, { onSuccess: () => setBody("") });
         }}
       >
-        <Textarea
+        <MarkdownTextarea
           aria-label="Comment"
           placeholder="Comment (markdown)"
           value={body}
@@ -105,7 +105,9 @@ function EventItem({ event: e }: { event: TicketEvent }) {
         (MARKDOWN_BODIES.has(e.kind) ? (
           <Markdown>{e.body}</Markdown>
         ) : (
-          <p className="whitespace-pre-wrap text-muted-foreground">{e.body}</p>
+          <Markdown breaks className="text-muted-foreground">
+            {e.body}
+          </Markdown>
         ))}
     </li>
   );

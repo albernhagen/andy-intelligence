@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Question } from "@andy/contracts";
-import { Markdown } from "@/components/Markdown";
+import { Markdown, InlineMarkdown } from "@/components/Markdown";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,7 +31,9 @@ export function QuestionCard({
   const assumptions = question.assumptions.length > 0 && (
     <ul className="list-disc pl-5 text-sm text-muted-foreground">
       {question.assumptions.map((a) => (
-        <li key={a}>{a}</li>
+        <li key={a}>
+          <InlineMarkdown>{a}</InlineMarkdown>
+        </li>
       ))}
     </ul>
   );
@@ -119,12 +121,12 @@ export function QuestionCard({
           )}
         </form>
       ) : (
-        <p className="text-sm">
-          <span className="text-muted-foreground">
+        <div className="space-y-1 text-sm">
+          <p className="text-muted-foreground">
             {question.status === "answered" ? `Answered via ${question.answeredVia}:` : "Withdrawn"}
-          </span>{" "}
-          {question.answer}
-        </p>
+          </p>
+          {question.answer && <Markdown breaks>{question.answer}</Markdown>}
+        </div>
       )}
     </article>
   );

@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   SECURITY_REVIEW_REPORT,
   SystemReviewService,
+  milestoneReviewRuns,
   parseSecurityReport,
   securityRun,
 } from "./system-reviews";
@@ -190,6 +191,31 @@ describe("SystemReviewService.recordSecurityReviewMerge", () => {
     });
   });
 
+  it("GivenTheRepoPreviousReviewDecidedARisk_WhenTheNextMerges_ThenTheSameRiskKeepsTheDecision", async () => {
+    await service.recordSecurityReviewMerge(merged(), { readFile });
+    const [first] = await store.list("p1", 10);
+    await store.update("p1", first!.id, (r) =>
+      r
+        ? {
+            ...r,
+            findings: r.findings.map((f) =>
+              f.id === "R28" ? { ...f, status: "dismissed" as const, reason: "Accepted." } : f,
+            ),
+          }
+        : null,
+    );
+    await service.recordSecurityReviewMerge(
+      merged({ number: 600, url: "https://github.com/o/r/pull/600" }),
+      { readFile },
+    );
+    const next = (await store.list("p1", 10)).find((r) => r.id !== first!.id);
+    expect(next?.findings.find((f) => f.id === "R28")).toMatchObject({
+      status: "dismissed",
+      reason: "Accepted.",
+    });
+    expect(next?.findings.find((f) => f.id === "R-AI-9")?.status).toBe("open");
+  });
+
   it("GivenARecordedMerge_WhenRedelivered_ThenNothingIsRead", async () => {
     await service.recordSecurityReviewMerge(merged(), { readFile });
     expect(await service.recordSecurityReviewMerge(merged(), { readFile })).toBe("skipped");
@@ -288,5 +314,59 @@ describe("SystemReviewService.recordMilestoneReview", () => {
       "architecture",
       "product",
     ]);
+  });
+});
+
+describe("milestoneReviewRuns", () => {
+  it("GivenAClaimWithNoTicketYet_WhenMirrored_ThenItCarriesTheClaimTimeSoItCanGoStale", () => {
+    const finding = {
+      title: "Two schedulers",
+      severity: "medium" as const,
+      evidence: "x",
+      suggestedTicket: { title: "One", body: "b" },
+      epicKey: null,
+    };
+    const section = { summary: "Fine.", findings: [] };
+    const [arch] = milestoneReviewRuns({
+      review: {
+        projectId: "p1",
+        milestoneId: "m1",
+        status: "waiting",
+        starts: 1,
+        runId: "r1",
+        auto: true,
+        startedBy: "system",
+        startedAt: NOW.toISOString(),
+        error: null,
+        output: {
+          summary: "S",
+          architecture: { summary: "A", findings: [finding] },
+          security: section,
+          product: section,
+        },
+        outputRunId: "r1",
+        decisions: {
+          "architecture-1": {
+            state: "ticketed",
+            ticketId: null,
+            ticketKey: null,
+            reason: null,
+            decidedBy: "user:andy",
+            decidedAt: "2026-12-06T11:00:00.000Z",
+          },
+        },
+        doneBy: null,
+        doneAt: null,
+        updatedAt: NOW.toISOString(),
+      },
+      milestoneName: "M1",
+      firstRecorded: () => null,
+      at: NOW.toISOString(),
+    });
+    expect(arch?.findings[0]).toMatchObject({
+      status: "ticketed",
+      ticketKey: null,
+      decidedAt: "2026-12-06T11:00:00.000Z",
+    });
   });
 });

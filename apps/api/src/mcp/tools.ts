@@ -15,6 +15,7 @@ import {
   type AutoPlan,
   type EpicBreakdownService,
   type MilestoneReviewService,
+  type SystemReviewsPage,
   type ConfigProposals,
   type ConfigRevert,
   type RoutingSettings,
@@ -125,6 +126,8 @@ export interface ToolDeps {
   autoPlan?: AutoPlan | null;
   /** Milestone reviews (AI-483); absent or null: no review tools, none in `list_needs_me`. */
   milestoneReviews?: MilestoneReviewService | null;
+  /** The Reviews page (AI-584): `system_reviews` and its decision; absent or null: no such tools. */
+  systemReviewsPage?: SystemReviewsPage | null;
   /** Config proposals from review findings (ADR-0097); absent or null: no config tools. */
   configProposals?: ConfigProposals | null;
   /** The settings change log and revert (M4.12); absent or null: no change-log tools. */

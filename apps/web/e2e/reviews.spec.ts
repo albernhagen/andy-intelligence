@@ -1,0 +1,110 @@
+import { test } from "./test";
+import { expect } from "./screen-expect";
+import { expectPageFits, expectTouchTargets } from "./phone";
+import { expectShellLoaded } from "./shell";
+
+/**
+ * AI-584: the Reviews page over the seeded fake API (e2e/fake-api.ts): OPS has a security run 3
+ * days old (one open high risk, one dismissed) and a 20-day-old architecture run from M2's review;
+ * design and product never ran. AI has none. Decisions are intercepted so the seed never changes.
+ */
+
+test.describe("desktop", () => {
+  test("project reviews: each type's state, findings and a never-run type", async ({ page }) => {
+    await page.goto("/p/ops/reviews");
+    const security = page.getByRole("region", { name: "Security" });
+    await expect(security).toContainText("Concerns");
+    await expect(security).toContainText("3 days ago");
+    await expect(security.getByLabel("Open findings by severity")).toContainText("1 high");
+    await expect(security.getByRole("link", { name: "PR #12" })).toHaveAttribute(
+      "href",
+      "https://github.com/albernhagen/ops-infra/pull/12",
+    );
+    await expect(security.getByText("Restore job can read every bucket")).toBeVisible();
+    await expect(security.getByRole("button", { name: "Create ticket" })).toHaveCount(1);
+    await security.getByText("Decided (1)").click();
+    await expect(security.getByText("Dismissed: Names hold no secrets.")).toBeVisible();
+
+    const architecture = page.getByRole("region", { name: "Architecture" });
+    await expect(architecture).toContainText("Stale");
+    await expect(architecture.getByRole("link", { name: "M2: Backups review" })).toHaveAttribute(
+      "href",
+      "/p/ops/m/m2#milestone-review",
+    );
+    await expect(
+      architecture.getByRole("link", { name: "Start a milestone review" }),
+    ).toBeVisible();
+
+    const design = page.getByRole("region", { name: "Design" });
+    await expect(design).toContainText("No recurring review yet");
+    await expectShellLoaded(page);
+    // The sidebar links the page.
+    await expect(
+      page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Reviews" }),
+    ).toHaveAttribute("aria-current", "page");
+  });
+
+  test("project reviews: Create ticket sends the decision", async ({ page }) => {
+    let sent: unknown = null;
+    await page.route(
+      "**/api/projects/ops/system-reviews/security-ops-infra-12/findings/R-OPS-1/decision",
+      (route) => {
+        sent = route.request().postDataJSON();
+        return route.fulfill({ json: { run: {}, ticket: null } });
+      },
+    );
+    await page.goto("/p/ops/reviews");
+    const security = page.getByRole("region", { name: "Security" });
+    await security.getByRole("button", { name: "Create ticket" }).click();
+    await expect.poll(() => sent).toEqual({ decision: "ticket" });
+  });
+
+  test("project reviews: Dismiss asks for a reason", async ({ page }) => {
+    let sent: unknown = null;
+    await page.route("**/api/projects/ops/system-reviews/*/findings/*/decision", (route) => {
+      sent = route.request().postDataJSON();
+      return route.fulfill({ json: { run: {}, ticket: null } });
+    });
+    await page.goto("/p/ops/reviews");
+    const security = page.getByRole("region", { name: "Security" });
+    await security.getByRole("button", { name: "Dismiss…" }).click();
+    const dismiss = security.getByRole("button", { name: "Dismiss", exact: true });
+    await expect(dismiss).toBeDisabled();
+    await security.getByLabel("Reason to dismiss").fill("Scoped to the backup role.");
+    await dismiss.click();
+    await expect
+      .poll(() => sent)
+      .toEqual({ decision: "dismiss", reason: "Scoped to the backup role." });
+  });
+
+  test("all reviews: a grid of projects by type, each cell linking to its card", async ({
+    page,
+  }) => {
+    await page.goto("/all/reviews");
+    const grid = page.getByRole("table", { name: "Reviews by project" });
+    await expect(grid.getByRole("columnheader")).toHaveText([
+      "Project",
+      "Architecture",
+      "Security",
+      "Design",
+      "Product",
+    ]);
+    const cell = grid.getByRole("link", { name: /^OPS Security: Concerns, 3 days ago, 1 open$/ });
+    await expect(cell).toHaveAttribute("href", "/p/ops/reviews#review-security");
+    await expect(
+      grid.getByRole("link", { name: /^AI Design: no recurring review yet$/ }),
+    ).toBeVisible();
+    await expectShellLoaded(page);
+  });
+});
+
+test.describe("phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("phone project reviews fit and keep touch targets", async ({ page }) => {
+    await page.goto("/p/ops/reviews");
+    await expect(page.getByText("Restore job can read every bucket")).toBeVisible();
+    await expectPageFits(page);
+    await expectTouchTargets(page.getByRole("region", { name: "Security" }));
+  });
+});

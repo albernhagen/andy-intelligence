@@ -88,6 +88,31 @@ export function systemReviewStoreContract(
       expect((await store.list("p1", 2)).map((r) => r.id)).toEqual(["b", "c"]);
     });
 
+    it("GivenAStoredRun_WhenUpdated_ThenTheChangeIsStoredAndReturned", async () => {
+      const store = await make();
+      await store.put(systemReviewRun());
+      const out = await store.update("p1", "security-o-r-7", (r) =>
+        r ? { ...r, verdict: "pass" } : null,
+      );
+      expect(out?.verdict).toBe("pass");
+      expect((await store.get("p1", "security-o-r-7"))?.verdict).toBe("pass");
+    });
+
+    it("GivenAnUpdateReturningNull_WhenApplied_ThenNothingWritten", async () => {
+      const store = await make();
+      expect(await store.update("p1", "none", () => null)).toBeNull();
+      await store.put(systemReviewRun());
+      expect(await store.update("p1", "security-o-r-7", () => null)).toEqual(systemReviewRun());
+    });
+
+    it("GivenAnUpdateChangingTheId_WhenApplied_ThenRejected", async () => {
+      const store = await make();
+      await store.put(systemReviewRun());
+      await expect(
+        store.update("p1", "security-o-r-7", (r) => (r ? { ...r, id: "other" } : null)),
+      ).rejects.toThrow();
+    });
+
     it("GivenAnInvalidRun_WhenPut_ThenRejected", async () => {
       const store = await make();
       await expect(store.put(systemReviewRun({ id: "has/slash" }))).rejects.toThrow();

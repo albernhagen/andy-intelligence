@@ -159,7 +159,7 @@ describe("inbox v2", () => {
       if (!q) throw new Error("not shown yet");
       return q;
     });
-    const line = within(item).getByText("Rotate now?").parentElement!;
+    const line = within(item).getByText("Rotate now?").parentElement!.parentElement!;
     expect(line.textContent).toBe("UrgentRotate now?");
   });
 
