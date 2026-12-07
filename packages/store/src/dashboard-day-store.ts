@@ -17,6 +17,7 @@ export const dayDocId = (projectId: string, day: string) =>
  * `zodConverter` from `./index`, which re-exports this file (an import cycle).
  */
 function parsed(id: string, data: unknown): StoredRunDay | null {
+  if (isMarkOnly(data)) return null; // a normal state: a task ended before the day had a record
   const result = StoredRunDay.safeParse(data);
   if (result.success) return result.data;
   console.log(
@@ -29,6 +30,10 @@ function parsed(id: string, data: unknown): StoredRunDay | null {
   );
   return null;
 }
+
+/** A document `markDirty` wrote before the day's first record: `dirtyAt` and nothing else. */
+const isMarkOnly = (data: unknown): boolean =>
+  typeof data === "object" && data !== null && Object.keys(data).length === 1 && "dirtyAt" in data;
 
 /** DashboardDayStore on Firestore (AI-624, ADR-0227). */
 export class FirestoreDashboardDayStore implements DashboardDayStore {
