@@ -38,7 +38,7 @@ Goal: find risks no single PR shows — IAM drift, new entry points, how pieces 
 3. Re-check every risk file whose status isn't `closed`: still true? mitigated by a recent change? worse?
 4. Look for new risks: identities that can do more than their job, bindings usable from more branches/events than needed, public endpoints without caps or auth, secrets reachable by more workflows than need them, unpinned or newly added actions, docs that contradict the code.
 5. Fix area files a change made stale.
-6. Name each security-relevant baseline deviation in your findings: the control it weakens, its reason, whether that holds. An unsound one gets a risk.
+6. Name each security-relevant baseline deviation in your findings: the control it weakens, its reason, whether that holds (check the repo; a reason is a claim). An unsound one gets a risk.
 
 ## Output
 
