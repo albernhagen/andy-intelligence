@@ -269,7 +269,7 @@ describe("path lists", () => {
   });
 
   it("GivenWhatJudgesOrMergesAPr_WhenChecked_ThenItIsKept", () => {
-    // ADR-0224: the judging procedures and the baseline's GitHub settings and file lists.
+    // ADR-0224: judging and write-step procedures; the baseline's settings, lists and settings engine.
     const judging = [
       "platform/procedures/adversarial-review.md",
       "platform/procedures/adversarial-review.schema.json",
@@ -278,7 +278,12 @@ describe("path lists", () => {
       "platform/procedures/ship-pr.md",
       "platform/procedures/verify.md",
       "platform/procedures/verify.schema.json",
-      "platform/baseline/github/rulesets/protect-main.json",
+      "platform/procedures/build.md",
+      "platform/procedures/fix.schema.json",
+      "platform/procedures/sync.md",
+      "platform/baseline/github/ruleset-main.json",
+      "platform/baseline/github.mjs",
+      "platform/baseline/onboard.mjs",
       "platform/baseline/manifest.json",
       "platform/baseline/parity.json",
     ];
@@ -286,15 +291,16 @@ describe("path lists", () => {
   });
 
   it("GivenProductProceduresAndBaselineEngineCode_WhenChecked_ThenNotKept", () => {
-    // ADR-0224: product-step prompts, the baseline's engine, its tests and catch-up.json.
+    // ADR-0224: read-only product prompts, the rest of the engine, its tests and catch-up.json.
     const released = [
       "platform/procedures/refine.md",
-      "platform/procedures/build.md",
+      "platform/procedures/ideate.md",
       "platform/procedures/plan-epic.schema.json",
       "platform/procedures/summarize.md",
       "platform/baseline/baseline.mjs",
       "platform/baseline/files.test.mjs",
-      "platform/baseline/github.mjs",
+      "platform/baseline/plan.mjs",
+      "platform/baseline/github.test.mjs",
       "platform/baseline/catch-up.json",
     ];
     expect(keptFiles(released.map((p) => file(p)))).toEqual([]);
