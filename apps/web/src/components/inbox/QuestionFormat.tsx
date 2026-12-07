@@ -1,18 +1,19 @@
 import type { Question } from "@andy/contracts";
+import { Markdown, InlineMarkdown } from "@/components/Markdown";
 
 type Formatted = Pick<Question, "context" | "choices" | "recommendation">;
 
 /**
  * The question format (AI-73) after the question line: context, then each option with what it
  * does or costs. Questions stored before it have none of these and render nothing here. All of
- * it is agent-written data shown as plain text.
+ * it is agent-written data, rendered as safe markdown (AI-543).
  */
 export function QuestionContext({ question }: { question: Formatted }) {
   if (!question.context) return null;
   return (
-    <p aria-label="Context" className="text-sm whitespace-pre-wrap text-muted-foreground">
-      {question.context}
-    </p>
+    <div aria-label="Context" className="text-sm text-muted-foreground">
+      <Markdown breaks>{question.context}</Markdown>
+    </div>
   );
 }
 
@@ -28,7 +29,7 @@ export function QuestionRecommendationLine({ question }: { question: Formatted }
   return (
     <p aria-label="Recommendation" className="text-sm">
       <span className="font-medium">Recommended: {recommendation.answer}.</span>{" "}
-      <span className="text-muted-foreground">{recommendation.reason}</span>
+      <InlineMarkdown className="text-muted-foreground">{recommendation.reason}</InlineMarkdown>
     </p>
   );
 }

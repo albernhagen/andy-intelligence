@@ -20,6 +20,7 @@ import {
   useRuns,
   useStartRun,
 } from "@/lib/queries";
+import { InlineMarkdown, Markdown } from "@/components/Markdown";
 
 /**
  * Why the ticket needs Andy, and what to do: a failed agent task (AI-444, ADR-0177) or a system
@@ -27,7 +28,7 @@ import {
  * (`needsYouAction`, AI-533): start the task again, move to Done, open the PR, the task, its log
  * or the settings section. Secondary links lead to where it is settled (AI-505): the PR, the
  * task (for verify_failed, the verify report) and its log. A platform failure offers no restart.
- * Open questions are their own ask, shown by the question cards. The text is plain text only.
+ * Open questions are their own ask, shown by the question cards. The text renders as safe markdown (AI-543).
  */
 export function NeedsYouWhy({ ticket }: { ticket: Ticket }) {
   const path = { projectId: ticket.projectId, ticketId: ticket.id };
@@ -53,11 +54,17 @@ export function NeedsYouWhy({ ticket }: { ticket: Ticket }) {
       aria-label="Why it needs you"
       className="space-y-2 rounded-md border border-attention/60 bg-attention/15 p-3 text-sm"
     >
-      <p className="font-medium">{advice.headline}</p>
-      {advice.reason && <p className="wrap-anywhere">{advice.reason}</p>}
+      <p className="font-medium">
+        <InlineMarkdown>{advice.headline}</InlineMarkdown>
+      </p>
+      {advice.reason && (
+        <Markdown breaks className="wrap-anywhere">
+          {advice.reason}
+        </Markdown>
+      )}
       <p>
         <span className="font-medium">What to do: </span>
-        {advice.nextStep}
+        <InlineMarkdown>{advice.nextStep}</InlineMarkdown>
       </p>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         {action && (

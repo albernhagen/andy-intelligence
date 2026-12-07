@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { useNextActions } from "@/lib/next-actions";
+import { InlineMarkdown } from "@/components/Markdown";
 
 /**
  * The board's "What's next" card (AI-445): what Andy does next in this project, in order, each
@@ -44,7 +45,12 @@ export function WhatsNext({ projectId }: { projectId: string }) {
           >
             <p className={`min-w-0 text-sm ${open ? "" : "max-sm:truncate"}`}>
               <span className="font-medium">{a.title}</span>
-              {a.detail && <span className="text-muted-foreground"> · {a.detail}</span>}
+              {a.detail && (
+                <span className="text-muted-foreground">
+                  {" "}
+                  · <InlineMarkdown>{a.detail}</InlineMarkdown>
+                </span>
+              )}
             </p>
             <span className="flex shrink-0 items-center gap-2">
               <Button

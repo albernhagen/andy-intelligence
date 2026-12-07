@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { TYPE_LABELS, linesToList } from "@/lib/tickets";
 import type { TicketInput } from "@/lib/queries";
+import { MarkdownTextarea } from "@/components/MarkdownTextarea";
 
 export type TicketFormValues = TicketInput;
 
@@ -73,7 +74,7 @@ export function TicketForm({ ticket, submitLabel, pending, error, onSubmit, onCa
         </Field>
       </div>
       <Field label="Problem / intent">
-        <Textarea value={body} onChange={(e) => setBody(e.target.value)} />
+        <MarkdownTextarea value={body} onChange={(e) => setBody(e.target.value)} />
       </Field>
       <Field label="Acceptance criteria (one per line; features: “… shall …”)">
         <Textarea
