@@ -61,6 +61,11 @@ const DEADLINE_MARGIN_MS = 60_000;
 export interface ChatTurnCall {
   projectId: string;
   step: ChatStep;
+  /**
+   * The ticket the turn works on (AI-527: an epic draft), so its panel sees the run in flight and
+   * its cost; absent: no ticket, as for every conversation.
+   */
+  ticketId?: string;
   /** Fixed operator text from our code. */
   system: string;
   messages: ChatMessage[];
@@ -332,7 +337,7 @@ export class ChatService {
   ): Promise<Run> {
     const run = await this.runs.create({
       projectId: call.projectId,
-      ticketId: null,
+      ticketId: call.ticketId ?? null,
       step: call.step,
       route,
       tier,

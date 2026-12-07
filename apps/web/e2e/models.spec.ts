@@ -40,6 +40,6 @@ test("project routing: AI's routing section with the Claude API locked on", asyn
     "aria-pressed",
     "true",
   );
-  await expect(modes.getByRole("listitem")).toHaveCount(4);
+  await expect(modes.getByRole("listitem")).toHaveCount(5);
   await expect(section).toShowScreen("project-routing.png");
 });

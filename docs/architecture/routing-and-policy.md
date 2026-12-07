@@ -12,7 +12,7 @@ Moved unchanged from [domain-and-ports.md](domain-and-ports.md) (AI-221): the ro
 
 ### Configuration rules
 - **A project's own routing replaces global for it; global only supplies the defaults** for projects without their own (ADR-0175: Model routing is set per project, AI-435). Edited in project settings → Models; Settings → Models edits the defaults. Spend caps stay global ceilings ([`spend-and-caps.md`](spend-and-caps.md)).
-- **Inline or agent per step** (ADR-0207, AI-531): routing's `modes` sets each step Andy starts in the web app (brief, plan, ideate, refine) to `inline` (one chat turn) or `agent` (its agent task); inline by default. `chatRouteFor` reads `agent` as chat off, so the step's task fallback runs. Build, fix, review, verify, sync and auto-refine are always agents.
+- **Inline or agent per step** (ADR-0207, AI-531): routing's `modes` sets each step Andy starts in the web app (brief, plan, ideate, refine, epic breakdown: AI-527) to `inline` (one chat turn) or `agent` (its agent task); inline by default. `chatRouteFor` reads `agent` as chat off, so the step's task fallback runs. Build, fix, review, verify, sync and auto-refine are always agents.
 - **Always-on providers:** project AI keeps `claude-api` on (`ALWAYS_ON_PROVIDERS`, `packages/domain/src/route-resolver.ts`); a save turning it off is refused.
 - **Compatibility enforced on save:** `claude-code` ↔ `claude-sub` or `claude-api` (AI-260) + Claude models; `jules` ↔ `google-sub`; `opencode` / `direct` ↔ `openrouter` + any model. Rule: `routeProblem` in `packages/domain/src/routing-rules.ts` (AI-231).
 - **Override precedence:** ticket → epic (not `executor`) → project → global; the names are under Layers below.

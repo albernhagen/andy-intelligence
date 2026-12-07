@@ -110,6 +110,7 @@ import { PlanChatService } from "./plan-chat-service";
 import { PlanQuestions } from "./plan-questions";
 import { IdeateChatService } from "./ideate-chat-service";
 import { MilestoneInterviewService, OFF_NO_GATEWAY } from "./milestone-interview-service";
+import { EpicDraftService } from "./epic-draft-service";
 import { RefineChatService } from "./refine-chat-service";
 import { DirectExecutor } from "./direct-executor";
 import { actionsTokenVerifier, type ActionsTokenVerifier } from "./github/token";
@@ -613,11 +614,15 @@ export function createServices(raw: AppDeps): Services {
     tickets,
     (ticket) => verifying.entered(ticket),
     // AI-481: answering an epic breakdown's last open decision redrafts it with the answers, as
-    // the one who answered; a refusal (drafts used, a cap) leaves the Redraft button.
+    // the one who answered; a refusal (drafts used, a cap) leaves the Redraft button. AI-527:
+    // directly on Claude when chat is on (the answer waits for it), else an agent task.
     async (question, actor) => {
       try {
         if (breakdowns && (await breakdowns.redraftDue(question))) {
-          await runs.requestEpicTask(question.projectId, question.ticketId, actor);
+          const result = epicDrafts
+            ? await epicDrafts.draft(question.projectId, question.ticketId, actor)
+            : await runs.requestEpicTask(question.projectId, question.ticketId, actor);
+          if ("kind" in result && result.kind === "failed") throw new Error(result.reason);
         }
       } catch (err) {
         console.log(
@@ -806,6 +811,10 @@ export function createServices(raw: AppDeps): Services {
     deps.epicBreakdowns && milestoneService
       ? new EpicBreakdownService(deps.tracker, deps.epicBreakdowns, service, milestoneService, now)
       : null;
+  // AI-527: drafting an epic's tickets directly on Claude when chat is on, else an agent task.
+  const epicDrafts = breakdowns
+    ? new EpicDraftService(deps.tracker, breakdowns, brief, chat, runs, deps.runs, now)
+    : null;
   // AI-546: auto-plan drafts the current milestones' epics and breakdowns on its own, as
   // `system`, capped per project per day; the web and MCP `run_auto_plan` start a sweep.
   const autoPlan =
@@ -1032,6 +1041,7 @@ export function createServices(raw: AppDeps): Services {
     milestoneInterview,
     refineChat,
     breakdowns,
+    epicDrafts,
     autoPlan,
     milestoneReviews: reviews,
     systemReviews,

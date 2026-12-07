@@ -5,6 +5,7 @@ import {
   type EventActor,
 } from "@andy/contracts";
 import type { EpicBreakdownService, RunService } from "@andy/domain";
+import type { EpicDraftService } from "../epic-draft-service";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
@@ -12,11 +13,14 @@ import { z } from "zod";
 /**
  * MCP tools for epic breakdowns (AI-383, ADR-0155); the UI and REST API have the same controls
  * (`epic-breakdown.ts`). `list_needs_me` lists waiting ones as `epicBreakdowns`.
+ * AI-527 (ADR-0205): drafts run directly on Claude when chat is on, as the web panel's do.
  */
 
 interface EpicBreakdownToolDeps {
   breakdowns?: EpicBreakdownService | null;
   runs: Pick<RunService, "requestEpicTask">;
+  /** AI-527: direct drafting; absent or null: drafts start agent tasks, as before. */
+  epicDrafts?: Pick<EpicDraftService, "draft"> | null;
   actor: EventActor;
 }
 
@@ -40,11 +44,16 @@ export function registerEpicBreakdownTools(
   server.registerTool(
     "start_epic_breakdown",
     {
-      description: `Owner only. Starts a plan-epic agent task on a top-level epic in an approved milestone: an agent reads the repo read-only, follows platform/procedures/plan-epic.md and stores up to ${BREAKDOWN_LIMITS.tickets} drafted child tickets as a proposal for Andy (Needs-you), plus up to ${BREAKDOWN_LIMITS.questions} open decisions asked as questions on the epic (each required or optional; answer with answer_question). No ticket is created yet (about 10-40 minutes). Answering the last required question starts the redraft with the answers by itself; this tool also redrafts a waiting breakdown once it has an answer and no required question is open, or one that asked no questions (the redraft is told to ask its open decisions). Spends Claude quota. Refused, with the reason, when the milestone isn't approved, a breakdown waits (with a required question open, or questions asked and none answered) or was approved, a task for the epic is in flight, at the agent-tasks-at-once dial or the cap across projects, or without a repo or GitHub connection.`,
+      description: `Owner only. Drafts a top-level epic's child tickets (epic in an approved milestone): when chat is on, one direct Claude turn (about a minute; returns kind "done" with the new waiting breakdown), else a plan-epic agent task that reads the repo read-only (kind "task" with its runId, about 10-40 minutes; "reason" says why not direct). Either way up to ${BREAKDOWN_LIMITS.tickets} drafted child tickets are stored as a proposal for Andy (Needs-you), plus up to ${BREAKDOWN_LIMITS.questions} open decisions asked as questions on the epic (each required or optional; answer with answer_question). No ticket is created yet. kind "failed" says why nothing was stored. Answering the last required question starts the redraft with the answers by itself; this tool also redrafts a waiting breakdown once it has an answer and no required question is open, or one that asked no questions (the redraft is told to ask its open decisions). Spends Claude quota. Refused, with the reason, when the milestone isn't approved, a breakdown waits (with a required question open, or questions asked and none answered) or was approved, a task for the epic is in flight, at the agent-tasks-at-once dial or the cap across projects, or without a repo or GitHub connection.`,
       inputSchema: { ticket: EpicKey },
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
-    ({ ticket }) => run(() => deps.runs.requestEpicTask(projectOf(ticket), ticket, deps.actor)),
+    ({ ticket }) =>
+      run<object>(() =>
+        deps.epicDrafts
+          ? deps.epicDrafts.draft(projectOf(ticket), ticket, deps.actor)
+          : deps.runs.requestEpicTask(projectOf(ticket), ticket, deps.actor),
+      ),
   );
 
   server.registerTool(
@@ -90,7 +99,7 @@ export function registerEpicBreakdownTools(
     "reject_epic_breakdown",
     {
       description:
-        "Owner only. Sends the epic's waiting breakdown back with a note; no tickets are created and its open questions are withdrawn. The next drafting task reads the note and any answers.",
+        "Owner only. Sends the epic's waiting breakdown back with a note; no tickets are created and its open questions are withdrawn. Then redrafts at once from the note and any answers, as start_epic_breakdown does (direct when chat is on); `redraft` holds that result, or why it didn't start (the send-back stands: call start_epic_breakdown to try again).",
       inputSchema: {
         ticket: EpicKey,
         reason: z
@@ -103,8 +112,21 @@ export function registerEpicBreakdownTools(
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     ({ ticket, reason }) =>
-      run(() =>
-        breakdowns.decide(projectOf(ticket), ticket, { decision: "rejected", reason }, deps.actor),
-      ),
+      run(async () => {
+        const project = projectOf(ticket);
+        const decided = await breakdowns.decide(
+          project,
+          ticket,
+          { decision: "rejected", reason },
+          deps.actor,
+        );
+        if (!deps.epicDrafts) return decided;
+        try {
+          return { ...decided, redraft: await deps.epicDrafts.draft(project, ticket, deps.actor) };
+        } catch (err) {
+          const why = err instanceof Error ? err.message : String(err);
+          return { ...decided, redraft: { kind: "failed" as const, reason: why } };
+        }
+      }),
   );
 }

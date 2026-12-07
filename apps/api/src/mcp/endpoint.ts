@@ -89,9 +89,17 @@ const CHAT_TURN_TOOLS: readonly unknown[] = [
   "refine_chat",
 ];
 
+/** Tools that may run a direct epic draft turn whatever their arguments (AI-527). */
+const EPIC_DRAFT_TOOLS: readonly unknown[] = [
+  "start_epic_breakdown",
+  "reject_epic_breakdown",
+  "answer_question",
+];
+
 /**
  * Whether a JSON-RPC body (one message or a batch) calls a chat tool with a message, or answers a
- * milestone interview's question (which may redraft).
+ * milestone interview's question (which may redraft), or drafts an epic's tickets (AI-527: a direct
+ * turn when chat is on; an answer may redraft one too).
  */
 export function runsChatTurn(body: unknown): boolean {
   return (Array.isArray(body) ? body : [body]).some((m) => {
@@ -100,6 +108,7 @@ export function runsChatTurn(body: unknown): boolean {
     if (call?.method !== "tools/call") return false;
     // AI-485: an answer may start the interview's redraft turn, so it gets the deadline too.
     if (call.params?.name === "milestone_interview_answer") return true;
+    if (EPIC_DRAFT_TOOLS.includes(call.params?.name)) return true;
     return CHAT_TURN_TOOLS.includes(call.params?.name) && typeof args?.message === "string";
   });
 }
