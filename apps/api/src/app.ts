@@ -34,6 +34,7 @@ import {
   type ModelCatalogStore,
   type TicketCostStore,
   type DashboardDayStore,
+  type StageMoveStore,
   type SpendNoticeLedger,
   type DependencyBumpLedger,
   type CatchUpLedger,
@@ -172,6 +173,11 @@ export interface AppDeps {
    * Absent: kept in memory, rebuilt from the agent tasks on each instance's first read.
    */
   dashboardDays?: DashboardDayStore;
+  /**
+   * Each changed ticket's stage moves (AI-625, ADR-0228), read by the dashboards. Absent: kept
+   * in memory per instance.
+   */
+  stageMoves?: StageMoveStore;
   /** Project logos (AI-393); absent: no logo routes or tools, every project shows its default mark. */
   projectLogos?: ProjectLogoStore;
   /**

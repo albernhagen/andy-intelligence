@@ -1,6 +1,6 @@
 ---
 title: Rollups computed with Firestore aggregation queries
-status: accepted, amended by 0183 (cost roll-ups over tickets read stored totals) and 0227 (dashboard agent-task figures read stored daily records)
+status: accepted, amended by 0183 (cost roll-ups over tickets read stored totals) 0227 (dashboard agent-task figures read stored daily records) and 0228 (dashboard ticket figures read stored stage moves)
 date: 2026-10-22
 amends: 0017
 ---
