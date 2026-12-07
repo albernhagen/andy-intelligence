@@ -6,11 +6,12 @@ import type {
   DependencyAlertProblem,
   Project,
   SystemReviewAlert,
+  WaitingEpicBreakdown,
   WaitingMerge,
 } from "@andy/contracts";
 import { adviceLine, needsYouAdvice } from "@andy/domain";
 import { ConfigChanges } from "@/components/ConfigChanges";
-import { EpicBreakdownsWaiting, useWaitingBreakdowns } from "@/components/EpicBreakdown";
+import { useWaitingBreakdowns } from "@/components/EpicBreakdown";
 import {
   ALERT_GROUP,
   AlertGroupDetail,
@@ -18,6 +19,7 @@ import {
   AlertProblemDetail,
   groupLabel,
 } from "@/components/inbox/DependencyAlerts";
+import { InboxBreakdown } from "@/components/inbox/InboxBreakdown";
 import { InboxTicketCard } from "@/components/inbox/InboxTicketCard";
 import { REVIEW_GROUP, ReviewAlertDetail, reviewAlertLabel } from "@/components/inbox/ReviewAlerts";
 import { MilestoneInterviewsWaiting } from "@/components/MilestoneInterviewQuestions";
@@ -37,12 +39,21 @@ import { useIsPhone } from "@/lib/use-phone";
 import { cn } from "@/lib/utils";
 
 /**
- * One row of the inbox list: a PR waiting for Andy's merge, a repo's dependency alerts on one
- * package (AI-498, AI-514) or a repo whose alerts couldn't be checked, a review type gone stale,
- * failed or with long-open findings (AI-591), or a ticket waiting on him.
+ * One row of the inbox list: a PR waiting for Andy's merge, an epic's breakdown waiting with the
+ * epic's own questions (AI-535: one row per epic), a repo's dependency alerts on one package
+ * (AI-498, AI-514) or a repo whose alerts couldn't be checked, a review type gone stale, failed
+ * or with long-open findings (AI-591), or a ticket waiting on him.
  */
 type Entry =
   | { kind: "merge"; id: string; group: string; merge: WaitingMerge }
+  | {
+      kind: "breakdown";
+      id: string;
+      group: string;
+      waiting: WaitingEpicBreakdown;
+      card: InboxCard | undefined;
+      projectName: string;
+    }
   | {
       kind: "alert";
       id: string;
@@ -92,7 +103,7 @@ export function InboxPage() {
       />
     );
 
-  const { active, stale } = inboxCards(needsYou.data, projectId);
+  const cards = inboxCards(needsYou.data, projectId);
   const { waitingMerges } = needsYou.data;
   const merges = waitingMerges.merges.filter((m) => !projectId || m.projectId === projectId);
   const { dependencyAlerts } = needsYou.data;
@@ -106,17 +117,25 @@ export function InboxPage() {
   );
   const entries = inboxEntries(
     merges,
+    breakdowns.shown,
     { alerts, groups: alertGroups, problems },
     reviews,
-    active,
-    stale,
+    cards,
     projects.data ?? [],
     !projectId,
   );
   // Every row with an action, as the header, side nav and What's next count them (AI-539); the
   // auto-plan cap notice is no row of its own (its epics are listed under "to break down").
   const count = counts ? countIn(counts, projectId) : 0;
-  const nothing = count === 0 && holds.shown.length === 0;
+  // AI-535: waiting breakdowns are list rows, so a failed read says so instead of hiding them.
+  const breakdownsFailed = breakdowns.error ? (
+    <QueryError
+      error={breakdowns.error}
+      what="the waiting epic breakdowns"
+      onRetry={() => void breakdowns.refetch()}
+    />
+  ) : null;
+  const nothing = count === 0 && holds.shown.length === 0 && !breakdownsFailed;
   const found = entries.findIndex((e) => e.id === picked?.id);
   const index = found !== -1 ? found : Math.min(picked?.index ?? 0, entries.length - 1);
   const current = entries[index];
@@ -133,7 +152,7 @@ export function InboxPage() {
       <section className="space-y-4">
         {heading}
         <ProjectPlansWaiting projectId={projectId} />
-        <EpicBreakdownsWaiting projectId={projectId} />
+        {breakdownsFailed}
         <MilestoneInterviewsWaiting projectId={projectId} />
         <MilestoneReviewsWaiting projectId={projectId} />
         <AutoPlanHolds projectId={projectId} />
@@ -157,7 +176,7 @@ export function InboxPage() {
       <div className="space-y-4 border-r border-border p-3">
         {heading}
         <ProjectPlansWaiting projectId={projectId} />
-        <EpicBreakdownsWaiting projectId={projectId} />
+        {breakdownsFailed}
         <MilestoneInterviewsWaiting projectId={projectId} />
         <MilestoneReviewsWaiting projectId={projectId} />
         <AutoPlanHolds projectId={projectId} />
@@ -203,31 +222,42 @@ export function InboxPage() {
 }
 
 const MERGE_GROUP = "Waiting for your merge";
+const BREAKDOWN_GROUP = "Epic breakdowns";
 
-/** The list's rows in order: merges, the active tickets (by project under All projects), Stale. */
+/**
+ * The list's rows in order: merges, epic breakdowns, security alerts, reviews, the active tickets (by
+ * project under All projects), Stale. An epic whose breakdown waits is its breakdown's row only,
+ * with its own card folded in (AI-535).
+ */
 function inboxEntries(
   merges: WaitingMerge[],
+  breakdowns: WaitingEpicBreakdown[],
   security: {
     alerts: DependencyAlert[];
     groups: DependencyAlertGroup[];
     problems: DependencyAlertProblem[];
   },
   reviews: SystemReviewAlert[],
-  active: InboxCard[],
-  stale: InboxCard[],
+  cards: { active: InboxCard[]; stale: InboxCard[] },
   projects: Project[],
   byProject: boolean,
 ): Entry[] {
+  const epics = new Set(breakdowns.map((w) => w.epicId));
+  const active = cards.active.filter((c) => !epics.has(c.ticketId));
+  const stale = cards.stale.filter((c) => !epics.has(c.ticketId));
+  const cardOf = (epicId: string) =>
+    [...cards.active, ...cards.stale].find((c) => c.ticketId === epicId);
   const name = (id: string) => {
     const p = projects.find((x) => x.id === id);
     return p ? `${p.key}: ${p.name}` : id.toUpperCase();
   };
+  const projectName = (id: string) => projects.find((p) => p.id === id)?.name ?? id;
   const ticket = (card: InboxCard, group: string | null): Entry => ({
     kind: "ticket",
     id: card.ticketId,
     group,
     card,
-    projectName: projects.find((p) => p.id === card.projectId)?.name ?? card.projectId,
+    projectName: projectName(card.projectId),
   });
   // Projects in the picker's order (cards keep theirs).
   const order = [...new Set([...projects.map((p) => p.id), ...active.map((c) => c.projectId)])];
@@ -238,6 +268,15 @@ function inboxEntries(
     : active.map((c) => ticket(c, null));
   return [
     ...merges.map((m): Entry => ({ kind: "merge", id: m.prUrl, group: MERGE_GROUP, merge: m })),
+    ...breakdowns.map((w): Entry => ({
+      kind: "breakdown",
+      // The epic's id, as its ticket row had: a link or selection to the epic lands here.
+      id: w.epicId,
+      group: BREAKDOWN_GROUP,
+      waiting: w,
+      card: cardOf(w.epicId),
+      projectName: projectName(w.projectId),
+    })),
     ...security.groups.map((g): Entry => ({
       kind: "alert",
       id: `alerts:${g.id}`,
@@ -285,6 +324,16 @@ function summary(entry: Entry): string {
   }
   if (entry.kind === "alert-problem") return entry.problem.nextStep;
   if (entry.kind === "review") return `${entry.review.projectKey} · ${entry.review.nextStep}`;
+  if (entry.kind === "breakdown") {
+    const n = entry.waiting.breakdown.proposal.tickets.length;
+    const open = entry.card?.questions.length ?? 0;
+    return [
+      `${n} ${n === 1 ? "ticket" : "tickets"} drafted`,
+      open > 0 && `${open} ${open === 1 ? "question" : "questions"}`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
   const { questions } = entry.card;
   if (questions.length === 0) {
     // AI-444: a failed task's own reason, the same line the ticket page leads with.
@@ -308,6 +357,7 @@ function entryKey(entry: Entry): string {
   if (entry.kind === "alert") return groupLabel(entry.alerts);
   if (entry.kind === "alert-problem") return "Not checked";
   if (entry.kind === "review") return reviewAlertLabel(entry.review);
+  if (entry.kind === "breakdown") return entry.waiting.epicKey;
   return entry.card.ticket?.key ?? "";
 }
 
@@ -319,6 +369,7 @@ function entryTitle(entry: Entry): string {
   }
   if (entry.kind === "alert-problem") return entry.problem.headline;
   if (entry.kind === "review") return entry.review.headline;
+  if (entry.kind === "breakdown") return entry.waiting.epicTitle;
   return entry.card.ticket?.title ?? "Ticket";
 }
 
@@ -357,6 +408,10 @@ function Detail({ entry, only }: { entry: Entry; only?: boolean }) {
   if (entry.kind === "alert") return <AlertGroupDetail group={entry.alerts} alerts={entry.list} />;
   if (entry.kind === "alert-problem") return <AlertProblemDetail problem={entry.problem} />;
   if (entry.kind === "review") return <ReviewAlertDetail alert={entry.review} />;
+  if (entry.kind === "breakdown")
+    return (
+      <InboxBreakdown waiting={entry.waiting} card={entry.card} projectName={entry.projectName} />
+    );
   return <InboxTicketCard card={entry.card} projectName={entry.projectName} only={only} />;
 }
 

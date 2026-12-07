@@ -344,15 +344,15 @@ export async function listNeedsMe(deps: ToolDeps) {
   // AI-526: each question a waiting breakdown asked names the drafted tickets it changes (1-based,
   // as the epic page numbers them), on the breakdown and on the epic's card. AI-568: the links are
   // read from the question's wording, and the output says so.
-  const epicBreakdowns = waiting.epicBreakdowns.map((w) => ({
+  const withLinks = waiting.epicBreakdowns.map((w) => ({
     ...w,
     questionTickets: draftedTicketsByQuestion(w.breakdown),
     questionTicketsNote: INFERRED_LINKS,
   }));
   const changes = new Map(
-    epicBreakdowns.flatMap((w) => w.questionTickets.map((q) => [q.questionId, q.tickets] as const)),
+    withLinks.flatMap((w) => w.questionTickets.map((q) => [q.questionId, q.tickets] as const)),
   );
-  const linkedCards = cards.map((card) => ({
+  const allCards = cards.map((card) => ({
     ...card,
     questions: card.questions.map((q) => {
       const tickets = changes.get(q.id);
@@ -361,12 +361,21 @@ export async function listNeedsMe(deps: ToolDeps) {
         : q;
     }),
   }));
+  // AI-535: an epic whose breakdown waits is one row, as in the inbox: its open questions ride on
+  // the breakdown (`questions`), and it has no card of its own.
+  const breakdownEpics = new Set(withLinks.map((w) => w.epicId));
+  const linkedCards = allCards.filter((_, i) => !breakdownEpics.has(ordered[i]?.ticketId ?? ""));
+  const epicBreakdowns = withLinks.map((w) => ({
+    ...w,
+    questions: allCards[ordered.findIndex((c) => c.ticketId === w.epicId)]?.questions ?? [],
+  }));
   return {
     // The same numbers as the header, side nav, inbox heading and What's next: one per inbox row
     // with an action (AI-347, AI-478, AI-539).
     counts: countsView(waiting.counts),
     cards: linkedCards,
-    questions: linkedCards.flatMap((c) => c.questions),
+    // Every open question, a waiting breakdown's included.
+    questions: allCards.flatMap((c) => c.questions),
     tickets: await withWorkers(deps, inbox.tickets),
     projectPlans,
     // AI-383: epics' drafted tickets waiting for approve_epic_breakdown or reject_epic_breakdown.

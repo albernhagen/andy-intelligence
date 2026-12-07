@@ -32,11 +32,12 @@ export function inboxItems(data: NeedsYou, projectId?: string) {
  * Anything else in the inbox with an action of its own: one row each, in its project. A row of no
  * project (a global config change) counts only in the all-projects total.
  */
-type Waiting = readonly { projectId: string | null }[];
+type Waiting = readonly { projectId: string | null; epicId?: string }[];
 
 /**
  * The inbox's rows that aren't tickets (AI-539: each has its own action, so each counts).
  * `decisions`: epic breakdowns, project plans, milestone interviews and reviews waiting (AI-478);
+ * a waiting breakdown names its `epicId`, and that epic's own card is folded into it (AI-535);
  * `alerts`: security alert rows, one per repo and package, and repos that couldn't be checked
  * (AI-514); `merges`: PRs waiting for Andy's merge; `configProposals`: pending config changes;
  * `epicsToBreakDown`: a new project's epics with no stories yet (AI-430); `reviews`: review types
@@ -64,6 +65,8 @@ export function waitingCounts(data: NeedsYou, parts: WaitingParts = {}) {
   const cards = new Map<string, string>();
   for (const q of questions) cards.set(q.ticketId, q.projectId);
   for (const t of flagged) cards.set(t.id, t.projectId);
+  // AI-535: an epic whose breakdown waits is one row, the breakdown's, questions and all.
+  for (const d of parts.decisions ?? []) if (d.epicId) cards.delete(d.epicId);
   const byProject = new Map<string, number>();
   const add = (projectId: string) => byProject.set(projectId, (byProject.get(projectId) ?? 0) + 1);
   let stale = 0;

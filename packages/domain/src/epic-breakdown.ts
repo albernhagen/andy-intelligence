@@ -19,7 +19,7 @@ import { DomainError } from "./errors";
 import type { MilestoneService } from "./milestone-service";
 import { questionsFlag } from "./needs-you-reason";
 import { requireCan, requireOwnEpicTask } from "./permissions";
-import { SETTLED_ANSWERS_RULE, settledFromQuestions } from "./settled-answers";
+import { SETTLED_ANSWERS_RULE, mergeSettled, settledFromQuestions } from "./settled-answers";
 import { linkSiblingBlockers } from "./sibling-links";
 import type { TicketService } from "./tickets";
 
@@ -177,7 +177,7 @@ export class EpicBreakdownService {
       milestone: { name: milestone.name, outcome: milestone.outcome, case: milestone.case ?? null },
       existingChildren: children,
       sentBackNote: breakdown?.status === "rejected" ? breakdown.reason : null,
-      ...(await this.priorAnswers(epic, breakdown)),
+      ...(await this.priorAnswers(epic, breakdown, milestone)),
     };
     const askQuestions = breakdown?.status === "proposed" && breakdown.questionIds.length === 0;
     return { epic, breakdown, data, askQuestions };
@@ -620,20 +620,27 @@ export class EpicBreakdownService {
   }
 
   /**
-   * For the next draft's prompt (AI-559): every question Andy answered on the epic, from every
-   * earlier draft and refine, not only the last draft's (settled: fold them in, never ask again),
+   * For the next draft's prompt (AI-559): the milestone interview's answers (AI-576) and every
+   * question Andy answered on the epic, from every earlier draft and refine, not only the last
+   * draft's (settled: fold them in, never ask again),
    * and the ones the last waiting or sent-back draft asked that he left (the recommendation stands).
    * Empty when there is none.
    */
   private async priorAnswers(
     epic: Ticket,
     breakdown: EpicBreakdown | null,
+    milestone: Pick<Milestone, "settled">,
   ): Promise<{
     answers?: { question: string; answer: string }[];
     unanswered?: { question: string; used: string }[];
   }> {
-    const answered = settledFromQuestions(
-      await this.tracker.listQuestions({ ticketId: epic.id, status: "answered" }),
+    // AI-576: the milestone interview's answers first, so the epic's own answer to the same
+    // question wins.
+    const answered = mergeSettled(
+      milestone.settled,
+      settledFromQuestions(
+        await this.tracker.listQuestions({ ticketId: epic.id, status: "answered" }),
+      ),
     ).map((a) => answerEntry(a.question, a.answer));
     const waiting =
       breakdown && (breakdown.status === "proposed" || breakdown.status === "rejected");

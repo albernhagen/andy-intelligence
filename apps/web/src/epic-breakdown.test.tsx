@@ -468,19 +468,10 @@ describe("epic breakdown on the epic panel (AI-383)", () => {
   });
 });
 
-describe("epic breakdowns in the inbox (AI-383)", () => {
-  it("GivenOnlyAWaitingDraft_WhenTheInboxOpens_ThenItLinksToTheEpicAndDoesNotSayNothingNeedsYou", async () => {
-    const { epic } = await withWaiting("/all/inbox");
-    const section = await screen.findByRole("region", { name: "Epic breakdowns" }, PAGE_LOAD);
-    const link = within(section).getByRole("link", { name: /Backups/ });
-    expect(link.getAttribute("href")).toBe(`/p/ai/t/${epic.key}`);
-    expect(within(section).getByText("2 tickets drafted, waiting for you")).toBeTruthy();
-    expect(screen.queryByText("Nothing needs you.")).toBeNull();
-  });
-
-  it("GivenABreakdownQuestion_WhenTheInboxShowsIt_ThenItNamesTheDraftedTicketAndLinksToItOnTheDraft", async () => {
-    // AI-526: the inbox keeps a quick list of every open question; each says what it changes.
-    const s = await seeded("approved", "/p/ai/inbox");
+describe("epic breakdowns in the inbox (AI-383, AI-535)", () => {
+  /** The breakdown with one question naming drafted ticket 2, asked on the epic. */
+  async function withAsking(path: string) {
+    const s = await seeded("approved", path);
     const text = "Page on-call (ticket 2 Alert on a failed backup)?";
     const [q] = await s.h.tracker.askQuestions(
       "ai",
@@ -498,7 +489,7 @@ describe("epic breakdowns in the inbox (AI-383)", () => {
           questions: [
             {
               question: text,
-              required: true,
+              required: false,
               context: "Changes the alert.",
               options: [
                 { label: "Yes", consequence: "Pages." },
@@ -522,13 +513,55 @@ describe("epic breakdowns in the inbox (AI-383)", () => {
       null,
     );
     await s.h.queryClient.invalidateQueries();
-    const about = await screen.findByText(
-      /Its wording names drafted ticket 2\. Alert on a failed backup \(read from the text, so check it\)\./,
-      {},
+    return { ...s, q: q!, text };
+  }
+
+  it("GivenOnlyAWaitingDraft_WhenTheInboxOpens_ThenItIsARowAndDoesNotSayNothingNeedsYou", async () => {
+    const { epic } = await withWaiting("/all/inbox");
+    const section = await screen.findByRole("region", { name: "Epic breakdowns" }, PAGE_LOAD);
+    const row = within(section).getByRole("button", { name: `${epic.key}: Backups` });
+    expect(within(row).getByText("2 tickets drafted")).toBeTruthy();
+    expect(screen.queryByText("Nothing needs you.")).toBeNull();
+  });
+
+  it("GivenAnEpicWithQuestionsAndAWaitingDraft_WhenTheInboxOpens_ThenItIsListedOnceWithItsQuestions", async () => {
+    const { epic } = await withAsking("/p/ai/inbox");
+    const section = await screen.findByRole("region", { name: "Epic breakdowns" }, PAGE_LOAD);
+    const row = within(section).getByRole("button", { name: `${epic.key}: Backups` });
+    expect(within(row).getByText("2 tickets drafted · 1 question")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: `${epic.key}: Backups` })).toHaveLength(1);
+    expect(screen.getByRole("heading", { name: /Needs you/ }).textContent).toBe("Needs you 1");
+  });
+
+  it("GivenAWaitingDraftWithAQuestion_WhenPickedInTheInbox_ThenTheQuestionAnswersOnItsDraftedTicketInPlace", async () => {
+    const { h, epic, q } = await withAsking("/p/ai/inbox");
+    const detail = await screen.findByRole("article", { name: `${epic.key}: Backups` }, PAGE_LOAD);
+    const breakdown = await within(detail).findByRole("region", { name: "Breakdown" }, PAGE_LOAD);
+    const onTicket = await within(breakdown).findByRole(
+      "group",
+      { name: "Questions on 2. Alert on a failed backup" },
       PAGE_LOAD,
     );
-    const link = within(about).getByRole("link", { name: "See it on the draft" });
-    expect(link.getAttribute("href")).toBe(`/p/ai/t/${s.epic.key}#bq-${q!.id}`);
+    await h.user.click(within(onTicket).getByRole("button", { name: /^No/ }));
+    await h.user.click(within(onTicket).getByRole("button", { name: "Answer" }));
+    await waitFor(async () => expect((await h.tracker.getQuestion(q.id))?.status).toBe("answered"));
+    expect(h.router.state.location.pathname).toBe("/p/ai/inbox");
+  });
+
+  it("GivenAWaitingDraft_WhenAndyApprovesItInTheInbox_ThenTicketsAreCreatedAndTheRowLeaves", async () => {
+    const { h, epic } = await withWaiting("/p/ai/inbox");
+    const detail = await screen.findByRole("article", { name: `${epic.key}: Backups` }, PAGE_LOAD);
+    const approve = await within(detail).findByRole("button", { name: /^Approve/ }, PAGE_LOAD);
+
+    await h.user.click(approve);
+
+    await waitFor(async () =>
+      expect((await h.epicBreakdowns.get("ai", epic.id))?.status).toBe("approved"),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: `${epic.key}: Backups` })).toBeNull(),
+    );
+    expect(h.router.state.location.pathname).toBe("/p/ai/inbox");
   });
 
   it("GivenOnlyAWaitingDraft_WhenAnyScreenShows_ThenTheHeaderAndInboxCountIt", async () => {

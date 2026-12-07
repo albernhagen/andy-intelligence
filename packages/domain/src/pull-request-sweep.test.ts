@@ -110,6 +110,19 @@ describe("PullRequestSweep", () => {
     expect(events.at(-1)?.body).toContain("PR sweep");
   });
 
+  it("GivenAMissedMergeOfAPrThatCouldntMerge_WhenSwept_ThenTheFlagIsClearedLikeTheWebhook", async () => {
+    project = await tracker.updateProject(project.id, { deployKind: "cloud-run" });
+    const prTickets = new PullRequestTickets(service, tracker, { verifying: true });
+    sweep = new PullRequestSweep(tracker, { getPullRequest }, prTickets, () => new Date(clock));
+    const t = await linked("ready_for_review", 482, "open", "merged");
+    await service.flag(project.id, t.id, "system", {
+      cause: "merge_failed",
+      note: "The merge queue dropped PR #482: checks failed.",
+    });
+    await sweep.sweep(project);
+    expect(await reload(t)).toMatchObject({ stage: "verifying", needsAttention: false });
+  });
+
   it("GivenAMissedClose_WhenSwept_ThenReworkAndNeedsYouLikeTheWebhook", async () => {
     const t = await linked("ready_for_review", 481, "open", "closed");
     await sweep.sweep(project);

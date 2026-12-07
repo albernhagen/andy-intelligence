@@ -4,6 +4,7 @@ import { Id, Timestamp } from "./common";
 import { BreakdownQuestion, DraftedTicket } from "./epic-breakdown";
 import { IDEATE_LIMITS } from "./ideate";
 import { MilestoneId } from "./milestone";
+import { SETTLED_ANSWERS_MAX, SettledAnswer } from "./question-format";
 import { siblingDependencyIssues } from "./sibling-dependencies";
 
 /**
@@ -151,6 +152,11 @@ export const MilestoneInterviewDraft = z.object({
    * to Claude; answering the last required one starts that turn. Older drafts: none.
    */
   answers: z.array(MilestoneInterviewAnswer).max(L.questions).default([]),
+  /**
+   * AI-576: answers earlier drafts' questions got, which the turns since sent to Claude. Accepting
+   * stores them, with this draft's own answers, on the milestone for its epic breakdowns.
+   */
+  settled: z.array(SettledAnswer).max(SETTLED_ANSWERS_MAX).default([]),
 });
 export type MilestoneInterviewDraft = z.infer<typeof MilestoneInterviewDraft>;
 

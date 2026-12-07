@@ -64,6 +64,7 @@ export type DashboardRunInput = Pick<
   | "usage"
   | "quotaDelta"
   | "metrics"
+  | "verifyTicketIds"
 >;
 
 const slim = (r: Run): DashboardRunInput => ({
@@ -78,6 +79,7 @@ const slim = (r: Run): DashboardRunInput => ({
   usage: r.usage,
   quotaDelta: r.quotaDelta,
   metrics: r.metrics,
+  verifyTicketIds: r.verifyTicketIds,
 });
 
 /** What the figures are computed from; for several projects, their data concatenated. */
@@ -243,6 +245,8 @@ function costOf(runs: readonly DashboardRunInput[]): DashboardCost {
   const total: DashboardCost = {
     runs: runs.length,
     unknownCostRuns: 0,
+    noUsageRuns: 0,
+    priceUnknownRuns: 0,
     estimatedCostUsd: 0,
     tokensIn: 0,
     tokensOut: 0,
@@ -251,7 +255,11 @@ function costOf(runs: readonly DashboardRunInput[]): DashboardCost {
   };
   for (const r of runs) {
     if (knownCost(r)) total.estimatedCostUsd += r.costUsd;
-    else total.unknownCostRuns++;
+    else {
+      total.unknownCostRuns++;
+      if (r.usage === null) total.noUsageRuns++;
+      else total.priceUnknownRuns++;
+    }
     if (r.usage) {
       total.tokensIn += r.usage.inputTokens + r.usage.cacheReadTokens + r.usage.cacheWriteTokens;
       total.tokensOut += r.usage.outputTokens;
@@ -279,6 +287,10 @@ function expensiveRuns(
       projectId: r.projectId,
       ticketId: r.ticketId,
       ticketKey: (r.ticketId && ticketsById.get(r.ticketId)?.key) || null,
+      verifyTicketKeys: r.verifyTicketIds.flatMap((id) => {
+        const key = ticketsById.get(id)?.key;
+        return key ? [key] : [];
+      }),
       step: r.step,
       costUsd: r.costUsd,
       costIsEstimate: r.costIsEstimate,

@@ -12,6 +12,8 @@ const STEPS: RunStep[] = ["refine", "plan", "build", "review", "verify", "scout"
 const cost = (runs: number, usd: number, quota: number | null): DashboardCost => ({
   runs,
   unknownCostRuns: runs > 3 ? 1 : 0,
+  noUsageRuns: runs > 3 ? 1 : 0,
+  priceUnknownRuns: 0,
   estimatedCostUsd: usd,
   tokensIn: Math.round(usd * 90_000),
   tokensOut: Math.round(usd * 9_000),
@@ -69,19 +71,34 @@ export const DASHBOARD: ProjectDashboard = {
   to: weeks.at(-1)!.end,
   weeks,
   expensiveRuns: [
-    ["AI-7", "build", 4.12],
-    ["AI-3", "build", 3.4],
-    ["AI-1", "refine", 0.92],
-  ].map(([ticketKey, step, costUsd], i) => ({
-    id: `run-${i + 1}`,
-    projectId: "ai",
-    ticketId: `ticket-${i + 1}`,
-    ticketKey: ticketKey as string,
-    step: step as RunStep,
-    costUsd: costUsd as number,
-    costIsEstimate: true,
-    endedAt: new Date(Date.UTC(2026, 10, 3 - i)).toISOString(),
-  })),
+    ...[
+      ["AI-7", "build", 4.12],
+      ["AI-3", "build", 3.4],
+      ["AI-1", "refine", 0.92],
+    ].map(([ticketKey, step, costUsd], i) => ({
+      id: `run-${i + 1}`,
+      projectId: "ai",
+      ticketId: `ticket-${i + 1}`,
+      ticketKey: ticketKey as string,
+      verifyTicketKeys: [],
+      step: step as RunStep,
+      costUsd: costUsd as number,
+      costIsEstimate: true,
+      endedAt: new Date(Date.UTC(2026, 10, 3 - i)).toISOString(),
+    })),
+    // AI-623: a verify task names the tickets it verified.
+    {
+      id: "run-4",
+      projectId: "ai",
+      ticketId: null,
+      ticketKey: null,
+      verifyTicketKeys: ["AI-3", "AI-1"],
+      step: "verify",
+      costUsd: 0.41,
+      costIsEstimate: true,
+      endedAt: new Date(Date.UTC(2026, 10, 1)).toISOString(),
+    },
+  ],
   partial: ["reworks"],
 };
 

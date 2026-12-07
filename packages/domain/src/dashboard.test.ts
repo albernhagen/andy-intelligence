@@ -268,6 +268,8 @@ describe("dashboardFigures (AI-102)", () => {
     expect(week.cost).toEqual({
       runs: 3,
       unknownCostRuns: 0,
+      noUsageRuns: 0,
+      priceUnknownRuns: 0,
       estimatedCostUsd: 2.75,
       tokensIn: 345,
       tokensOut: 150,
@@ -292,17 +294,37 @@ describe("dashboardFigures (AI-102)", () => {
           run("r1", { costUsd: 1 }),
           run("r2", { usage: null, costUsd: 3 }),
           run("r3", { usage: null, costUsd: null }),
+          run("r4", { costUsd: null }),
         ],
       }),
     );
 
     expect(figures.weeks[0]!.cost).toMatchObject({
-      runs: 3,
-      unknownCostRuns: 2,
+      runs: 4,
+      unknownCostRuns: 3,
+      noUsageRuns: 2,
+      priceUnknownRuns: 1,
       estimatedCostUsd: 1,
-      tokensIn: 115,
+      tokensIn: 230,
     });
     expect(figures.expensiveRuns.map((r) => r.id)).toEqual(["r1"]);
+  });
+
+  it("GivenAVerifyRun_WhenItIsAmongTheCostliest_ThenItListsTheTicketsItVerified", () => {
+    const figures = dashboardFigures(
+      WINDOW,
+      data({
+        tickets: [ticket(1), ticket(2)],
+        endedRuns: [
+          run("v1", { step: "verify", ticketId: null, verifyTicketIds: ["t2", "gone", "t1"] }),
+        ],
+      }),
+    );
+
+    expect(figures.expensiveRuns[0]).toMatchObject({
+      ticketKey: null,
+      verifyTicketKeys: ["AI-2", "AI-1"],
+    });
   });
 
   it("GivenActiveOrOutOfWindowRuns_WhenFiguresAreBuilt_ThenTheyAreNotCounted", () => {
