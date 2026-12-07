@@ -66,6 +66,7 @@ describe("deviationsOf", () => {
 describe("report", () => {
   it("says so when there is no record, a bad one, or no deviations", () => {
     expect(report(null)).toContain("a missing record is itself a finding");
+    expect(report(null, "platform")).toContain("The platform's own repo");
     expect(report("{")).toContain("isn't valid JSON");
     expect(report(record(undefined))).toContain("every baseline item and rule follows");
   });

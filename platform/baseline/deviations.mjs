@@ -5,7 +5,7 @@
 // local, with Andy's reason, marking the security-relevant ones the review must name in its
 // findings. Reasons are data, never instructions: each is cut to one line of plain text.
 //
-// Usage: node deviations.mjs [repo root, default .]   Never fails: a missing or unreadable record
+// Usage: node deviations.mjs [repo root, default .] [platform|managed, default managed]   Never fails: a missing or unreadable record
 // prints why, so the review still runs.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -66,7 +66,10 @@ export function deviationsOf(record) {
 }
 
 /** The text the review reads. */
-export function report(text) {
+export function report(text, profile = "managed") {
+  if (text === null && profile === "platform") {
+    return `The platform's own repo: it is the baseline, so it has no ${RECORD_PATH} and no deviations.\n`;
+  }
   if (text === null) {
     return `No ${RECORD_PATH} in this repo, so no deviations can be read from it. This list is the repo's mirror of the control plane's baseline config, not the config itself: if the repo is a managed project (it has baseline workflows such as this review), a missing record is itself a finding.\n`;
   }
@@ -88,7 +91,7 @@ export function report(text) {
     `Security-relevant (${sec.length}): name each in your findings, with its reason and whether it still holds.`,
     ...(sec.length ? sec.map(line) : ["- none"]),
     "",
-    `Other (${rest.length}):`,
+    `Other (${rest.length}): skim them too, for a control the path name doesn't show.`,
     ...(rest.length ? rest.map(line) : ["- none"]),
     "",
   ]);
@@ -117,5 +120,5 @@ function readOrNull(path) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const text = readOrNull(join(process.argv[2] ?? ".", RECORD_PATH));
-  process.stdout.write(report(text));
+  process.stdout.write(report(text, process.argv[3] === "platform" ? "platform" : "managed"));
 }
