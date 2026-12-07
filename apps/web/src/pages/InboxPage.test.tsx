@@ -117,8 +117,13 @@ vi.mock("@/components/ProjectPlan", () => ({
   ProjectPlansWaiting: () => null,
   useWaitingPlans: () => ({ shown: [], error: null }),
 }));
+/** The waiting epic breakdowns read: a test makes it fail. */
+const breakdownsRead = vi.hoisted((): { error: unknown; refetch: () => void } => ({
+  error: null,
+  refetch: () => {},
+}));
 vi.mock("@/components/EpicBreakdown", () => ({
-  useWaitingBreakdowns: () => ({ shown: [], error: null }),
+  useWaitingBreakdowns: () => ({ shown: [], ...breakdownsRead }),
 }));
 vi.mock("@/lib/milestone-interview-queries", () => ({
   useWaitingInterviews: () => ({ shown: [], error: null }),
@@ -151,6 +156,17 @@ describe("InboxPage", () => {
     render(<InboxPage />);
     search.item = undefined;
     expect(screen.getByRole("article", { name: "AI-1" })).toBeTruthy();
+  });
+
+  it("GivenTheWaitingBreakdownsReadFails_WhenRendered_ThenTheInboxSaysSoWithRetry", () => {
+    // AI-535 review: a failed read must not hide a waiting draft behind "Nothing needs you".
+    breakdownsRead.error = new Error("network down");
+    breakdownsRead.refetch = vi.fn();
+    render(<InboxPage />);
+    breakdownsRead.error = null;
+    const alert = screen.getByRole("alert");
+    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    expect(breakdownsRead.refetch).toHaveBeenCalled();
   });
 
   it("GivenTwoAlertsOnOnePackage_WhenPicked_ThenOneRowSaysTheBumpAndLinksThemAll", () => {

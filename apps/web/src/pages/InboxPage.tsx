@@ -119,7 +119,15 @@ export function InboxPage() {
   // Every row with an action, as the header, side nav and What's next count them (AI-539); the
   // auto-plan cap notice is no row of its own (its epics are listed under "to break down").
   const count = counts ? countIn(counts, projectId) : 0;
-  const nothing = count === 0 && holds.shown.length === 0;
+  // AI-535: waiting breakdowns are list rows, so a failed read says so instead of hiding them.
+  const breakdownsFailed = breakdowns.error ? (
+    <QueryError
+      error={breakdowns.error}
+      what="the waiting epic breakdowns"
+      onRetry={() => void breakdowns.refetch()}
+    />
+  ) : null;
+  const nothing = count === 0 && holds.shown.length === 0 && !breakdownsFailed;
   const found = entries.findIndex((e) => e.id === picked?.id);
   const index = found !== -1 ? found : Math.min(picked?.index ?? 0, entries.length - 1);
   const current = entries[index];
@@ -136,6 +144,7 @@ export function InboxPage() {
       <section className="space-y-4">
         {heading}
         <ProjectPlansWaiting projectId={projectId} />
+        {breakdownsFailed}
         <MilestoneInterviewsWaiting projectId={projectId} />
         <MilestoneReviewsWaiting projectId={projectId} />
         <AutoPlanHolds projectId={projectId} />
@@ -159,6 +168,7 @@ export function InboxPage() {
       <div className="space-y-4 border-r border-border p-3">
         {heading}
         <ProjectPlansWaiting projectId={projectId} />
+        {breakdownsFailed}
         <MilestoneInterviewsWaiting projectId={projectId} />
         <MilestoneReviewsWaiting projectId={projectId} />
         <AutoPlanHolds projectId={projectId} />
