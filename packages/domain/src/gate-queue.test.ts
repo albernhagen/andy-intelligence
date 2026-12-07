@@ -249,7 +249,7 @@ describe("PullRequestGate with the merge queue (AI-110)", () => {
     expect(comments.some((c) => c.body?.includes("merge queue dropped PR"))).toBe(true);
   });
 
-  it("GivenACleanAgentPrWhileMainsRequiredCheckFailed_WhenAssessed_ThenQueuedWithMainRedAndMergedOnceMainIsGreen", async () => {
+  it("GivenACleanAgentPrBehindMainWhileMainsRequiredCheckFailed_WhenAssessed_ThenQueuedWithMainRedNotSyncedAndSyncedOnceMainIsGreen", async () => {
     const mainChecks = { conclusion: "failure" as "success" | "failure" };
     const listHeadChecks = host.listHeadChecks.bind(host);
     host.listHeadChecks = async (repo, sha) =>
@@ -257,20 +257,37 @@ describe("PullRequestGate with the merge queue (AI-110)", () => {
         ? { items: [check("check", mainChecks.conclusion)], complete: true }
         : listHeadChecks(repo, sha);
     const { run, pr } = await agentPr(await readyTicket("A"));
+    host.behindDefault.add(pr.headSha);
 
     expect(await gate().apply(opened(pr), await project())).toEqual([
       expect.objectContaining({ result: "queued", pr: pr.number }),
     ]);
     expect(host.merges).toEqual([]);
-    expect((await runs.get(run.id))?.verdictReasons).toEqual(["main_red"]);
+    expect(syncTick).not.toHaveBeenCalled();
+    expect((await runs.get(run.id))?.verdictReasons).toEqual(["behind_default_branch", "main_red"]);
     expect((await queue.state(REPO.fullName)).mainRed?.checks).toEqual(["check"]);
 
     mainChecks.conclusion = "success";
     expect((await queue.state(REPO.fullName)).mainRed?.sha).toBe(tip(mainTip));
     // Main's own check finishing on its red tip: a completed check naming no PR.
     await queue.advanceFor(REPO.fullName, [], false, tip(mainTip));
-    expect(host.merges.map((m) => m.number)).toEqual([pr.number]);
+    expect(syncTick).toHaveBeenCalledWith(projectId);
     expect((await queue.state(REPO.fullName)).mainRed).toBeNull();
+  });
+
+  it("GivenAnUpToDateAgentPrPassingTheCheckRedOnMain_WhenAssessed_ThenItMergesAsAFix", async () => {
+    const listHeadChecks = host.listHeadChecks.bind(host);
+    host.listHeadChecks = async (repo, sha) =>
+      sha === tip(mainTip)
+        ? { items: [check("check", "failure")], complete: true }
+        : listHeadChecks(repo, sha);
+    const { run, pr } = await agentPr(await readyTicket("A"));
+
+    expect(await gate().apply(opened(pr), await project())).toEqual([
+      expect.objectContaining({ result: "merged", pr: pr.number }),
+    ]);
+    expect(host.merges.map((m) => m.number)).toEqual([pr.number]);
+    expect((await runs.get(run.id))?.verdictReasons).toEqual([]);
   });
 
   it("GivenAnAgentPrHeldWhileMainIsRedPastTheCap_WhenAnEventArrives_ThenItsTicketGetsOneCommentNoFlagAndThePrStaysQueued", async () => {
@@ -283,6 +300,7 @@ describe("PullRequestGate with the merge queue (AI-110)", () => {
         : listHeadChecks(repo, sha);
     const ticket = await readyTicket("A");
     const { pr } = await agentPr(ticket);
+    host.behindDefault.add(pr.headSha);
     await gate().apply(opened(pr), await project());
 
     clock = new Date(clock.getTime() + MAX_MAIN_RED_HOLD_MS + 1);

@@ -36,6 +36,7 @@ import {
   DomainError,
   EpicBreakdownService,
   MilestoneReviewService,
+  SystemReviewService,
   ProjectTaskResults,
   TicketService,
   WaitingMergesReader,
@@ -158,10 +159,15 @@ export interface Services extends Required<ToolServices> {
   verifying: VerifyingChecks;
   /** AI-188: starts verify tasks on deploys and retries waiting ones; null without deployments. */
   verification: VerificationService | null;
+  /** The system review record (AI-583, ADR-0218); null without its store or milestones. */
+  systemReviews: SystemReviewService | null;
 }
 
 /** A module's routes: registered from its own file and listed once in `public-routes.ts` or `api-routes.ts`. */
 export type RouteModule = (app: OpenAPIHono<AuthEnv>, services: Services) => void;
+
+/** The platform's own project (andy-intelligence): platform feedback is filed here (AI-567). */
+export const PLATFORM_PROJECT_ID = "ai";
 
 /** The stores whose reads the read meter counts (AI-315). */
 /**
@@ -192,11 +198,13 @@ export const METERED_READS = {
     "listPending",
     "latestDecision",
     "getLookupCursor",
+    "listRouted",
   ],
   reviewFindings: ["recent"],
   releaseNotes: ["get", "listForProject"],
   milestones: ["list", "get"],
   milestoneReviews: ["get", "listOpen"],
+  systemReviews: ["get", "list"],
   quota: ["latest", "clearsSince"],
   nightLaunches: ["get", "listForProject", "findActive"],
   deployments: ["get", "list", "latestGood"],
@@ -821,6 +829,11 @@ export function createServices(raw: AppDeps): Services {
       : null;
   // AI-483: milestone-end reviews; their tasks start through `runs` (automatically, via the epic
   // stage hook above, or by Andy).
+  // AI-583: the system review record, which mirrors milestone reviews and merged security reviews.
+  const systemReviews: SystemReviewService | null =
+    deps.systemReviews && deps.milestoneReviews && deps.milestones
+      ? new SystemReviewService(deps.systemReviews, deps.milestoneReviews, deps.milestones, now)
+      : null;
   const reviews: MilestoneReviewService | null =
     deps.milestoneReviews && deps.milestones
       ? new MilestoneReviewService(
@@ -830,6 +843,10 @@ export function createServices(raw: AppDeps): Services {
           service,
           deps.runs,
           now,
+          systemReviews
+            ? (projectId, milestoneId) =>
+                systemReviews.recordMilestoneReview(projectId, milestoneId)
+            : undefined,
         )
       : null;
   const configProposals = deps.configChanges
@@ -844,6 +861,16 @@ export function createServices(raw: AppDeps): Services {
         undefined,
         // AI-540: accepting opens the App's PR adding the rule to the file.
         connection ? new ConnectedCodeHost(connection) : null,
+        // AI-567 (ADR-0214): managed projects' platform-wide lessons become tickets in project
+        // `ai`, the platform's own (its repo is the baseline source), capped per project per day.
+        {
+          projectId: PLATFORM_PROJECT_ID,
+          tickets: service,
+          comments: deps.tracker,
+          appUrl:
+            deps.email?.appUrl ??
+            (deps.publicHost ? `https://${deps.publicHost}` : "http://localhost"),
+        },
       )
     : null;
   // AI-159: the What's new read; absent without a release-note store (route and tool both).
@@ -986,6 +1013,7 @@ export function createServices(raw: AppDeps): Services {
     breakdowns,
     autoPlan,
     milestoneReviews: reviews,
+    systemReviews,
     configProposals,
     configRevert,
     routing,

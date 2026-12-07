@@ -1,0 +1,16 @@
+# System review record
+
+One place every review of a project's state lands (AI-583, ADR-0218): architecture, security, design and product. The Reviews page (AI-584), alerts (AI-591), trends (AI-592) and the weekly summary (AI-593) read it.
+
+| Term    | Meaning                                                                                                      |
+| ------- | ------------------------------------------------------------------------------------------------------------ |
+| Run     | One review of one type: when it ran, verdict, summary, source link, coverage (security), findings            |
+| Verdict | `fail`: an open critical finding (or a shallow security review); `concerns`: any high or medium; else `pass` |
+| Finding | Severity, title, evidence, status `open`, `ticketed` (with its ticket key) or `dismissed` (with the reason)  |
+
+| Source                                 | When it records                                                                                                 | What                                                                                                                                                                        |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Milestone review (ADR-0200)            | When its result lands, and again after each decision                                                            | One run per section (architecture, security, product); findings mirror the milestone page's decisions                                                                       |
+| Weekly system security review (AI-491) | When its PR (`Security: system review <date>`) merges into the default branch, in this repo or any managed repo | One security run: coverage per scope and the open risks (status `open`), from the block CI writes at the end of `docs/security/review-coverage.md`; one file read per merge |
+
+**How to use:** nothing to do; decide milestone findings on the milestone page or MCP `decide_milestone_review_finding` as before. Reading runs, and deciding security findings, arrive with the Reviews page and MCP tool (AI-584). Managed projects get it with no step: the review workflow runs the platform's script from `main`.

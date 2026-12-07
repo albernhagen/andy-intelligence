@@ -367,6 +367,7 @@ describe("epic merge mode (AI-216)", () => {
           openFindings: 0,
           readyForReview: true,
           mainChecks: { state: "passed", failing: [] },
+          headPassesMainRed: true,
         },
         "epic",
       );
