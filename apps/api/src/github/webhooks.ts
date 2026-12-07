@@ -590,6 +590,7 @@ export const publicRoutes: RouteModule = (app, s) => {
         new ConnectedCodeHost(connection),
         s.tracker,
         Math.min(MERGE_FOLLOW_UP_DEADLINE_MS, pr.budgetMs),
+        s.baselineConfigs,
       );
       return pr.repo.toLowerCase() === BASELINE_SOURCE.toLowerCase()
         ? rollout.afterSourceMerge(pr)

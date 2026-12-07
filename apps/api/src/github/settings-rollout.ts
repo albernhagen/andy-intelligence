@@ -161,11 +161,13 @@ const SOURCE_RULESET_FILE = /^platform\/baseline\/github\/ruleset-[a-z-]+\.json$
 export const SOURCE_NEEDS_YOU_TITLE = "Apply andy-intelligence's changed ruleset";
 const SOURCE_RULES_URL = `https://github.com/${BASELINE_SOURCE}/settings/rules`;
 
-/** A merged `baseline/update-<sha7>` PR's source commit prefix, or null for any other branch. */
+/**
+ * A merged update PR's source commit prefix (`baseline/update-<sha7>`, or `-<config8>` after it
+ * when it wrote overrides: AI-585), or null for any other branch.
+ */
 export function updateBranchSha(headRef: string): string | null {
-  // AI-585 renamed the prefix and added a `-<config8>` suffix: parse with the shared reader.
-  const b = baselineBranch(headRef);
-  return b?.kind === "update" ? b.sha7 : null;
+  const branch = baselineBranch(headRef);
+  return branch?.kind === "update" ? branch.sha7 : null;
 }
 
 export class SettingsRollout {
