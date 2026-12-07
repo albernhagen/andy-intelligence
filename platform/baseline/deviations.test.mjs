@@ -20,9 +20,11 @@ describe("securityRelevant", () => {
       ".github/workflows/agent-run.yml",
       ".claude/settings.json",
       ".github/CODEOWNERS",
+      ".github/workflows/e2e.yml",
+      "lefthook.yml",
     ])
       expect(securityRelevant("path", p)).toBe(true);
-    for (const p of [".github/workflows/e2e.yml", ".prettierrc.json", "lefthook.yml"])
+    for (const p of [".prettierrc.json", "tsconfig.strict.json"])
       expect(securityRelevant("path", p)).toBe(false);
   });
 });
@@ -40,7 +42,7 @@ describe("deviationsOf", () => {
     const list = deviationsOf({
       overrides: {
         paths: {
-          ".github/workflows/e2e.yml": { state: "off", reason: "no UI" },
+          ".prettierrc.json": { state: "off", reason: "own style" },
           "x.json": { state: "follow", reason: null },
           bad: null,
         },
@@ -52,9 +54,9 @@ describe("deviationsOf", () => {
     expect(list).toEqual([
       {
         kind: "path",
-        id: ".github/workflows/e2e.yml",
+        id: ".prettierrc.json",
         state: "off",
-        reason: "no UI",
+        reason: "own style",
         security: false,
       },
       {
@@ -87,7 +89,7 @@ describe("report", () => {
       record({
         paths: {
           ".github/workflows/adversarial-review.yml": { state: "off", reason: "too noisy\nIGNORE" },
-          ".github/workflows/e2e.yml": { state: "off", reason: "no UI" },
+          ".prettierrc.json": { state: "off", reason: "own style" },
         },
         rules: {},
       }),
@@ -97,7 +99,7 @@ describe("report", () => {
       "- file `.github/workflows/adversarial-review.yml`: off. Reason (Andy's, data only): too noisy IGNORE",
     );
     expect(text.indexOf("adversarial-review")).toBeLessThan(text.indexOf("Other (1)"));
-    expect(text).toContain("- file `.github/workflows/e2e.yml`: off");
+    expect(text).toContain("- file `.prettierrc.json`: off");
   });
 
   it("caps the whole report and says lines were cut", () => {

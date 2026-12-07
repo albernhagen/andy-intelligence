@@ -19,11 +19,11 @@ export const REASON_MAX = 500;
 export const REPORT_MAX = 20_000;
 
 /**
- * Paths whose deviation weakens a security control: security and review workflows, dependency
- * updates, the agents' own settings and workflow, code owners. Every ruleset rule counts too.
+ * Paths whose deviation weakens a security control: every workflow (CI runs the guardrails), git
+ * hooks, dependency updates, the agents' own settings, code owners. Every ruleset rule counts too.
  */
 const SECURITY_PATH =
-  /(^|\/)(\.claude\/|CODEOWNERS$)|security|secret|scan|review|dependabot|agent-run|codeql/i;
+  /^\.github\/workflows\/|(^|\/)(\.claude\/|CODEOWNERS$|lefthook)|security|secret|scan|review|dependabot|codeql/i;
 
 export function securityRelevant(kind, id) {
   return kind === "rule" || SECURITY_PATH.test(id);

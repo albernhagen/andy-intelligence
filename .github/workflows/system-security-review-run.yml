@@ -160,7 +160,8 @@ jobs:
             > .security-review/baseline-drift.txt 2>&1 || true
           # Baseline deviations with Andy's reasons (AI-587): the repo's record of its control-plane
           # baseline configuration, read by the platform's script (never fails the run).
-          node "$PLATFORM/platform/baseline/deviations.mjs" . "$PROFILE" > .security-review/baseline-deviations.txt
+          node "$PLATFORM/platform/baseline/deviations.mjs" . "$PROFILE" > .security-review/baseline-deviations.txt \
+            || echo "The baseline deviations couldn't be read (deviations.mjs failed): name that as a finding." > .security-review/baseline-deviations.txt
 
       # The repo's own Claude Code config (`.claude/`: settings, `apiKeyHelper`, `env`; project
       # `.mcp.json`) could run code in the job that holds the Claude token. Out of the way for the
