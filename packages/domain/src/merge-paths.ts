@@ -28,9 +28,12 @@ export const KEPT_PATHS: readonly string[] = [
   "**/.claude/settings.json",
   "**/CODEOWNERS",
   "platform/actions/**",
-  // ADR-0224: the baseline's GitHub settings, the lists of what it carries, and the engine that
-  // writes settings and secrets; its other engine code, tests and catch-up.json are not kept.
+  // ADR-0224: the baseline's GitHub settings, the lists of what it carries, and the CLI and engine
+  // that write settings and secrets; its pure plan and format modules, tests and catch-up.json
+  // are not kept.
   "platform/baseline/github/**",
+  "platform/baseline/baseline.mjs",
+  "platform/baseline/files.mjs",
   "platform/baseline/github.mjs",
   "platform/baseline/onboard.mjs",
   "platform/baseline/manifest.json",

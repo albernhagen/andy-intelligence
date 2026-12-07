@@ -23,6 +23,8 @@
 **/CODEOWNERS @albernhagen
 /platform/actions/** @albernhagen
 /platform/baseline/github/** @albernhagen
+/platform/baseline/baseline.mjs @albernhagen
+/platform/baseline/files.mjs @albernhagen
 /platform/baseline/github.mjs @albernhagen
 /platform/baseline/onboard.mjs @albernhagen
 /platform/baseline/manifest.json @albernhagen
