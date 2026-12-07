@@ -40,6 +40,9 @@ export function prWaitOf(j: PrJudgement): PrWaitWords {
   }
   if (has(g, "draft")) return { kind: "draft", text: "draft" };
   if (has(r, "behind_default_branch")) return { kind: "sync", text: "needs a sync with main" };
+  if (has(r, "conflicts_with_default_branch")) {
+    return { kind: "sync", text: "conflicts with main: needs a sync" };
+  }
   if (has(r, "main_red")) return { kind: "main_red", text: "main is red: it merges once green" };
   const unknown = UNKNOWN_TEXT.find(([reason]) => has(g, reason) || has(r, reason));
   if (unknown) return { kind: "unknown", text: unknown[1] };

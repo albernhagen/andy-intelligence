@@ -32,6 +32,8 @@ export const MERGE_WAIT_TEXT: Record<Exclude<MergeWaitReason, "main_red">, strin
     "Waits for Andy: it carries review-accepted or security-accepted, which only he merges",
   behind_default_branch: "It is behind main: it needs a sync with main before it can merge",
   up_to_date_unknown: "Whether it contains the latest main couldn't be checked, so it waits",
+  conflicts_with_default_branch:
+    "It conflicts with main: it needs a sync with main before it can merge",
   review_findings_unknown: "Its review findings couldn't be read, so it waits",
   open_review_findings: "A review agent left open findings on this head: a fix, or Andy's label",
   not_ready_for_review: "Its ticket isn't in Ready for review",
