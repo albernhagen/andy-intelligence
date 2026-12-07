@@ -315,6 +315,7 @@ const INTERVIEW_ROUND: MilestoneInterviewView = {
   draft: {
     runId: "run-milestone-chat-1",
     draftedAt: "2026-11-04T14:55:30.000Z",
+    settled: [],
     answers: [
       {
         question: "How often should a drill repeat?",

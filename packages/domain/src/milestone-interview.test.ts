@@ -228,11 +228,14 @@ describe("MilestoneInterviews", () => {
     const first = await s.interviews.recordTurn("web", "m1", null, chat([], 0, "a"), null);
     expect(first).toEqual({ stored: true, draft: null });
     const next = await s.interviews.recordTurn("web", "m1", "a", chat([], 5, "b"), draft);
-    expect(next).toEqual({ stored: true, draft: { ...draft, draftedAt: AT, answers: [] } });
+    expect(next).toEqual({
+      stored: true,
+      draft: { ...draft, draftedAt: AT, answers: [], settled: [] },
+    });
     expect(await s.stored()).toMatchObject({ milestoneId: "m1", chat: { rev: "b" } });
     // A turn with no new proposal keeps the last one.
     const kept = await s.interviews.recordTurn("web", "m1", "b", chat([], 6, "c"), null);
-    expect(kept.draft).toEqual({ ...draft, draftedAt: AT, answers: [] });
+    expect(kept.draft).toEqual({ ...draft, draftedAt: AT, answers: [], settled: [] });
   });
 
   it("GivenAStaleRevOrAnotherMilestonesInterview_WhenATurnIsRecorded_ThenNothingIsWritten", async () => {

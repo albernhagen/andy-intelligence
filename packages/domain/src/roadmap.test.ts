@@ -429,6 +429,7 @@ describe("a milestone's next step (AI-453)", () => {
       runId: "run-1",
       draftedAt: AT,
       answers: [],
+      settled: [],
       proposal: {
         summary: "s",
         spec: "## Goal",
