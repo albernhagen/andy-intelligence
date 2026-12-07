@@ -6,12 +6,12 @@ Overview and reading map: [ARCHITECTURE.md](ARCHITECTURE.md). Section numbers ma
 
 ### 7.5 UI (React + Vite + shadcn/ui + Tailwind, TanStack Router/Query/Table, dnd-kit, shadcn charts)
 v1.x screens:
-- **Needs-you inbox** (questions, gate reviews, pending config changes, quota warnings) — home screen.
+- **Needs-you inbox** (questions, gate reviews, pending config changes, quota warnings) — home screen. Above it the **Now strip** (AI-545): agent tasks running, tickets stuck, shipped today. It is the one place for Needs-you items: Work has no Needs-you tab and the board's What's next leaves inbox items out.
 - **Phone** (M7: Mobile, ADR-0052): the SPA installed from Safari, phone layout for the inbox, ticket detail, releases and quota banner; push deep-links to the item; answer, approve, promote, pause from the phone.
 - **Quota & spend** (per provider gauges with reset times; paid spend vs caps; built: header gauge, banner on warn/pause/unknown).
 - **Project settings** (AI-46, built): `/p/:projectId/settings`, header link; switches explained, saved by PATCH; setup checklist first (AI-95). `/projects` opens the current project's; `/projects/new` adds one.
 - **What's new** (ADR-0121, AI-341): `…/whats-new`, digest exceptions first.
-- **Tickets** — M1: board, ticket detail with history, runs, PRs, cost. M3 (ADR-0059): status on cards, ticket panel, command palette. M5: filter and group by project. M4: overrides editing; Roadmap (AI-202) and a page per milestone (`/p/:id/m/:milestoneId`, AI-405); work views (ADR-0108): board chips; Work (`/all/work`, `/p/:id/work`, MCP `list_work`, AI-198).
+- **Tickets** — M1: board, ticket detail with history, runs, PRs, cost. M3 (ADR-0059): status on cards, ticket panel, command palette. M5: filter and group by project. M4: overrides editing; Roadmap (AI-202) and a page per milestone (`/p/:id/m/:milestoneId`, AI-405); work views (ADR-0108): board chips; Work (`/all/work`, `/p/:id/work`, MCP `list_work`, AI-198; no Needs-you chip since AI-545).
 - **Run detail** — built (AI-101): `/p/:projectId/runs/:runId`, opened from Activity; another project's task: not found. Jules links M9.
 - **Config** (providers, harnesses, models, tiers, policies; audit log with revert (M4.12); pending approvals).
 - **Releases** (dev status, promote to prod, rollback).

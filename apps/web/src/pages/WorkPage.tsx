@@ -3,7 +3,7 @@ import { TicketKey } from "@/components/TicketKey";
 import { useQuery } from "@tanstack/react-query";
 import { CircleDashed } from "lucide-react";
 import type { Run } from "@andy/contracts";
-import { parseWorkView, WORK_VIEW_LABELS, type WorkView } from "@andy/domain";
+import { parseWorkView, WORK_VIEWS, WORK_VIEW_LABELS, type WorkView } from "@andy/domain";
 import { Markers, TYPE_ICONS } from "@/components/board/BoardCard";
 import { WorkViewChips } from "@/components/board/WorkViewChips";
 import { PageHeader } from "@/components/PageHeader";
@@ -15,10 +15,15 @@ import { unwrap, useApi } from "@/lib/api";
 import { runLabel } from "@/lib/board";
 import { showsError, useLivePoll } from "@/lib/live";
 import { isActiveRun } from "@/lib/queries";
+import { ALL, scopePath } from "@/lib/scope";
 import { STAGE_LABELS, typeLabel } from "@/lib/tickets";
 import { InlineMarkdown } from "@/components/Markdown";
 
-const DEFAULT_VIEW: WorkView = "needs-me";
+const DEFAULT_VIEW: WorkView = "agents";
+/** AI-545: Needs you lives in the inbox only; Work links there instead of repeating it. */
+const VIEWS = WORK_VIEWS.filter((v) => v !== "needs-me");
+/** AI-545: the count is tickets assigned to agents, not tasks running (shown beside it). */
+const LABELS: Partial<Record<WorkView, string>> = { agents: "Assigned to agents" };
 
 /** `GET /api/work`, polled like the board: 5 s while a listed ticket has a run, else idle pace. */
 function useWork(view: WorkView, projectId: string | undefined) {
@@ -46,13 +51,18 @@ type WorkRow = WorkData["projects"][number]["tickets"][number];
 
 /**
  * Work (AI-198, ADR-0108): one fixed view's open tickets, under All projects grouped by project
- * (a heading with its count, as the inbox does). The chip is in the URL (`?view=`), Needs you by
- * default. Rows open the ticket in its project. Read-only: moves happen on the board.
+ * (a heading with its count, as the inbox does). The chip is in the URL (`?view=`), Assigned to
+ * agents by default. Needs you is not a chip here (AI-545): a link opens the inbox, and an old
+ * `?view=needs-me` link shows the default view. Beside the chips, the agent tasks running now.
+ * Rows open the ticket in its project. Read-only: moves happen on the board.
  */
 export function WorkPage() {
-  const { projectId } = useParams({ strict: false });
-  const search = useSearch({ strict: false });
-  const view = parseWorkView(search.view) ?? DEFAULT_VIEW;
+  // Typed here, as InboxPage does: a route component's own params would otherwise be inferred
+  // through the router, which names this component.
+  const { projectId }: { projectId?: string } = useParams({ strict: false });
+  const search: { view?: unknown } = useSearch({ strict: false });
+  const parsed = parseWorkView(search.view);
+  const view = parsed && parsed !== "needs-me" ? parsed : DEFAULT_VIEW;
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const work = useWork(view, projectId);
@@ -61,16 +71,29 @@ export function WorkPage() {
     <section>
       <PageHeader title="Work">
         {work.data && (
-          <WorkViewChips
-            view={view}
-            counts={work.data.counts}
-            needsYou={work.data.needsYou}
-            total={null}
-            onChange={(next) =>
-              void navigate({ to: pathname, search: { view: next ?? undefined } })
-            }
-          />
+          <>
+            <WorkViewChips
+              view={view}
+              counts={work.data.counts}
+              needsYou={work.data.needsYou}
+              total={null}
+              views={VIEWS}
+              labels={LABELS}
+              onChange={(next) =>
+                void navigate({ to: pathname, search: { view: next ?? undefined } })
+              }
+            />
+            <span className="text-sm text-muted-foreground">
+              Tasks running now{" "}
+              <span className="tabular-nums text-foreground">{work.data.running}</span>
+            </span>
+          </>
         )}
+        <Button asChild variant="outline" size="sm" className="h-11 sm:h-8">
+          <Link to={scopePath(projectId ? { kind: "project", projectId } : ALL, "inbox")}>
+            Needs you: open the inbox
+          </Link>
+        </Button>
       </PageHeader>
       <div className="space-y-4">
         {work.isPending && <ListSkeleton />}
@@ -79,7 +102,7 @@ export function WorkPage() {
         )}
         {work.data && work.data.projects.length === 0 && (
           <EmptyState
-            title={`Nothing in ${WORK_VIEW_LABELS[view]}.`}
+            title={`Nothing in ${LABELS[view] ?? WORK_VIEW_LABELS[view]}.`}
             description="Tickets show here as they reach this view."
             action={
               <Button asChild variant="outline" className="h-11 sm:h-9">

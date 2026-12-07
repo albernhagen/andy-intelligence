@@ -105,7 +105,7 @@ test("board: work view chips, Needs you picked", async ({ page }) => {
   await expect(page).toShowScreen("board-work-view.png", { fullPage: true });
 });
 
-test("work under All projects, Needs you", async ({ page }) => {
+test("work under All projects, Assigned to agents", async ({ page }) => {
   await open(page, "/all/work", "Story side panel");
   await expect(page).toShowScreen("work-all-projects.png", { fullPage: true });
 });

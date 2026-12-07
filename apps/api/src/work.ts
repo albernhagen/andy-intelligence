@@ -1,5 +1,5 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
-import { BoardTicket } from "@andy/contracts";
+import { RunStatus, RunStep, BoardTicket } from "@andy/contracts";
 import { WORK_VIEWS, type WorkReader } from "@andy/domain";
 import type { AuthEnv } from "./auth";
 import type { RouteModule } from "./services";
@@ -36,6 +36,8 @@ export const WorkListBody = z.object({
   }),
   /** The Needs-you chip: the header's tickets for the same projects, and its named parts (AI-347). */
   needsYou: z.object({ tickets: Count, stale: Count, toPickWorker: Count }),
+  /** Tickets with an agent task queued or running now (AI-545). */
+  running: Count,
   projects: z.array(
     z.object({
       id: z.string(),
@@ -60,10 +62,57 @@ const workRoute = createRoute({
   },
 });
 
+const NowQuery = z.object({
+  project: WorkQuery.shape.project,
+  /** The start of Andy's day, from the browser; absent: 24 hours ago. */
+  since: z.iso.datetime({ offset: true }).optional(),
+});
+const NowRef = {
+  projectId: z.string(),
+  projectKey: z.string(),
+  ticketKey: z.string(),
+  title: z.string(),
+};
+export const NowBody = z.object({
+  since: z.string(),
+  counts: z.object({ running: Count, stuck: Count, shipped: Count }),
+  running: z.array(
+    z.object({ ...NowRef, runId: z.string(), step: RunStep, status: RunStatus, since: z.string() }),
+  ),
+  stuck: z.array(
+    z.object({
+      ...NowRef,
+      stage: z.enum(["in_progress", "ready_for_review"]),
+      quietSince: z.string(),
+    }),
+  ),
+  shipped: z.array(z.object({ ...NowRef, stage: z.enum(["verifying", "done"]), at: z.string() })),
+  truncated: z.boolean(),
+});
+
+const nowRoute = createRoute({
+  security: [{ bearer: [] }],
+  method: "get",
+  path: "/api/now",
+  request: { query: NowQuery },
+  responses: {
+    200: json(
+      NowBody,
+      "The inbox's Now strip: tasks running, tickets stuck, shipped since `since`",
+    ),
+    400: json(ErrorBody, "Invalid request"),
+    404: json(ErrorBody, "Not found"),
+  },
+});
+
 export function registerWorkRoutes(app: OpenAPIHono<AuthEnv>, work: WorkReader): void {
   app.openapi(workRoute, async (c) => {
     const { view, project } = c.req.valid("query");
     return c.json(await work.list(view, project), 200);
+  });
+  app.openapi(nowRoute, async (c) => {
+    const { project, since } = c.req.valid("query");
+    return c.json(await work.now(project, since), 200);
   });
 }
 
