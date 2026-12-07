@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -47,8 +48,8 @@ describe("plan", () => {
 
   it("GivenPackages_WhenPlanned_ThenOneRunEachThenTheRestWithThemIgnored", () => {
     expect(plan(["apps/web", "packages/domain"], ["--fix"])).toEqual([
-      ["apps/web", "--fix"],
-      ["packages/domain", "--fix"],
+      ["apps/web", "--no-error-on-unmatched-pattern", "--fix"],
+      ["packages/domain", "--no-error-on-unmatched-pattern", "--fix"],
       [
         ".",
         "--ignore-pattern",
@@ -59,6 +60,22 @@ describe("plan", () => {
         "--fix",
       ],
     ]);
+  });
+});
+
+describe("plan with real ESLint", () => {
+  it("GivenAPackageWithNothingToLint_WhenItsRunGoes_ThenItPasses", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "eslint-split-empty-"));
+    try {
+      mkdirSync(path.join(root, "packages", "docs"), { recursive: true });
+      writeFileSync(path.join(root, "packages", "docs", "README.md"), "# docs");
+      writeFileSync(path.join(root, "eslint.config.js"), "export default [{}];");
+      const eslint = path.resolve("node_modules/.bin/eslint");
+      const [args] = plan(["packages/docs"]);
+      expect(spawnSync(eslint, args, { cwd: root }).status).toBe(0);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

@@ -45,13 +45,12 @@ export function packageDirs(globs, listDirs) {
 }
 
 /** The ESLint argument lists to run, in order: one per package, then the rest of the repo. */
+// A package with nothing to lint (docs only, every file ignored) passes, as under `eslint .`.
 export function plan(dirs, extra = []) {
   if (dirs.length === 0) return [[".", ...extra]];
+  const quiet = ["--no-error-on-unmatched-pattern", ...extra];
   const rest = [".", ...dirs.flatMap((d) => ["--ignore-pattern", `${d}/**`])];
-  return [
-    ...dirs.map((d) => [d, ...extra]),
-    [...rest, "--no-error-on-unmatched-pattern", ...extra],
-  ];
+  return [...dirs.map((d) => [d, ...quiet]), [...rest, ...quiet]];
 }
 
 function listDirs(root, dir) {
