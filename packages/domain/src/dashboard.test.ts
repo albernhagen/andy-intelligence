@@ -1,5 +1,7 @@
 import {
   InMemoryDashboardDayStore,
+  InMemoryStageMoveStore,
+  type StageMoveStore,
   InMemoryRunStore,
   InMemoryWorkTracker,
   buildRun,
@@ -12,13 +14,13 @@ import { describe, expect, it, vi } from "vitest";
 import {
   DashboardReader,
   MAX_DASHBOARD_PROJECTS,
-  MAX_DASHBOARD_TICKET_READS,
   dashboardFigures,
   dashboardWindow,
   type DashboardData,
 } from "./dashboard";
 import { DashboardRunDays, runDayTotals } from "./dashboard-days";
-import { SNAPSHOT_FULL_READ_MS, type ProjectTickets } from "./ticket-snapshots";
+import { DashboardStageMoves } from "./dashboard-stage-moves";
+import { SNAPSHOT_FULL_READ_MS } from "./ticket-snapshots";
 
 // A Thursday; with two weeks the window is Mon 2 Nov to now, split at Mon 9 Nov.
 const NOW = new Date("2026-11-12T12:00:00.000Z");
@@ -109,16 +111,17 @@ const data = ({
   return { tickets: [], ticketEvents: new Map(), runDays, partial: [], ...over };
 };
 
-/** A reader over the tracker and runs, its daily records in memory (AI-624). */
+/** A reader over the tracker and runs, its stored records in memory (AI-624, AI-625). */
 const newReader = (
   tracker: InMemoryWorkTracker,
   runs: InMemoryRunStore,
-  ...rest: [ProjectTickets?, (() => number)?]
+  now: () => number = Date.now,
+  moves: StageMoveStore = new InMemoryStageMoveStore(),
 ) =>
   new DashboardReader(
     tracker,
     new DashboardRunDays(new InMemoryDashboardDayStore(), runs, (p) => tracker.listTickets(p)),
-    ...rest,
+    new DashboardStageMoves(tracker, moves, now),
   );
 
 describe("dashboardWindow (AI-102)", () => {
@@ -465,7 +468,7 @@ describe("DashboardReader (AI-102)", () => {
     const runs = new InMemoryRunStore();
     await seed(tracker, runs, "AI");
     let now = 0;
-    const reader = newReader(tracker, runs, undefined, () => now);
+    const reader = newReader(tracker, runs, () => now);
     const w = window();
     await reader.project("ai", w);
     const histories = vi.spyOn(tracker, "listEvents");
@@ -495,16 +498,32 @@ describe("DashboardReader (AI-102)", () => {
     expect(dash.partial).toEqual(["ciGreenFirstTry", "reviewBlockers", "cost", "expensiveRuns"]);
   });
 
-  it("GivenMoreChangedTicketsThanTheCap_WhenTheDashboardIsRead_ThenTicketFiguresAreMarkedPartial", async () => {
+  it("GivenAThousandChangedTickets_WhenTheDashboardIsRead_ThenNoTicketFigureIsPartial", async () => {
     const tracker = new InMemoryWorkTracker();
     const project = await tracker.createProject({ name: "AI", key: "AI" });
-    for (let i = 0; i <= MAX_DASHBOARD_TICKET_READS; i++) {
+    for (let i = 0; i < 1_000; i++) {
       await tracker.createTicket(project.id, { title: `t${i}` }, "andy");
     }
 
     const dash = await newReader(tracker, new InMemoryRunStore()).project("ai", window());
 
-    expect(dash.partial).toEqual(["ticketsByStage", "leadTime", "reworks"]);
+    expect(dash.partial).toEqual([]);
+    expect(dash.weeks.at(-1)!.ticketsByStage.backlog).toBe(1_000);
+  });
+
+  it("GivenTicketMovesStoredByAnotherInstance_WhenTheDashboardIsRead_ThenNoHistoryIsRead", async () => {
+    const tracker = new InMemoryWorkTracker(() => new Date(Date.now() - 60_000));
+    const runs = new InMemoryRunStore();
+    await seed(tracker, runs, "AI");
+    const store = new InMemoryStageMoveStore();
+    const w = window();
+    const first = await newReader(tracker, runs, Date.now, store).project("ai", w);
+    const histories = vi.spyOn(tracker, "listEvents");
+
+    const second = await newReader(tracker, runs, Date.now, store).project("ai", w);
+
+    expect(histories).not.toHaveBeenCalled();
+    expect(second).toEqual(first);
   });
 
   it("GivenTwoProjects_WhenAllIsRead_ThenFiguresAreSummedAndListedPerProject", async () => {

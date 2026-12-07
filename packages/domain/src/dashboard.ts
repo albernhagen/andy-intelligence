@@ -15,21 +15,19 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { round, sumRunDays, type DashboardRunDays } from "./dashboard-days";
-import { ProjectTickets, SNAPSHOT_FULL_READ_MS } from "./ticket-snapshots";
+import type { DashboardStageMoves } from "./dashboard-stage-moves";
+import { ProjectTickets } from "./ticket-snapshots";
 
 /**
  * Dashboards data (AI-102, ADR-0045, ADR-0020): delivery and cost per week. Ticket figures are
- * computed on read from stored tickets and ticket events; agent-task figures come from stored
- * weekly records (AI-624, ADR-0227: `dashboard-days.ts`). `dashboardFigures` is pure;
- * `DashboardReader` gathers its data under the caps below and says which figures they truncated.
+ * computed on read from the tickets and their stored stage moves (AI-625, ADR-0228:
+ * `dashboard-stage-moves.ts`); agent-task figures from stored daily records (AI-624, ADR-0227:
+ * `dashboard-days.ts`). `dashboardFigures` is pure; `DashboardReader` gathers its data under the
+ * caps and says which figures they truncated.
  */
 
-/** Ticket histories one project's dashboard reads (ADR-0028); the most recently changed first. */
-export const MAX_DASHBOARD_TICKET_READS = 200;
 /** Projects the all-projects dashboard covers (ADR-0028), by key. */
 export const MAX_DASHBOARD_PROJECTS = 20;
-/** Ticket histories kept per instance (ADR-0028); the least recently used goes first past it. */
-export const MAX_CACHED_HISTORIES = 5_000;
 
 const WEEK_MS = 7 * 24 * 3_600_000;
 const HOUR_MS = 3_600_000;
@@ -205,24 +203,14 @@ function percentile(samples: readonly number[], p: number): number | null {
 
 /** Gathers one project's dashboard data, or every project's, under the read caps. */
 export class DashboardReader {
-  /**
-   * Each ticket's stage moves, kept for its `updatedAt` (AI-318): a stage move always changes the
-   * ticket, so an unchanged ticket's moves are still current and its history isn't read again.
-   * Two writes in one millisecond share an `updatedAt`, so an entry is also read again once it is
-   * `SNAPSHOT_FULL_READ_MS` old, as the snapshot itself is.
-   */
-  private readonly histories = new Map<
-    string,
-    { updatedAt: string; at: number; moves: TicketEvent[] }
-  >();
-
   constructor(
     private readonly tracker: WorkTracker,
     /** AI-624: the stored weekly agent-task figures. */
     private readonly runDays: Pick<DashboardRunDays, "forDays">,
+    /** AI-625: changed tickets' stage moves, cached and stored. */
+    private readonly stageMoves: Pick<DashboardStageMoves, "forTickets">,
     /** AI-318: the project's tickets through the snapshot, so a call reads only what changed. */
     private readonly tickets: ProjectTickets = new ProjectTickets(tracker),
-    private readonly now: () => number = Date.now,
   ) {}
 
   async project(projectId: string, window: DashboardWindow): Promise<ProjectDashboard> {
@@ -273,36 +261,15 @@ export class DashboardReader {
     const changed = tickets
       .filter((t) => t.updatedAt >= from)
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-    const read = changed.slice(0, MAX_DASHBOARD_TICKET_READS);
-    const histories = await Promise.all(
-      read.map(async (t) => [t.id, await this.stageMoves(project.id, t)] as const),
-    );
+    const moves = await this.stageMoves.forTickets(project.id, changed);
     return {
       tickets,
-      ticketEvents: new Map(histories),
+      ticketEvents: moves.moves,
       runDays: runDays.days,
       partial: partialFigures({
-        ticketsCapped: changed.length > read.length,
+        ticketsCapped: !moves.complete,
         runsCapped: !runDays.complete,
       }),
     };
-  }
-
-  /** The ticket's stage moves, oldest first: from the cache while its `updatedAt` is unchanged. */
-  private async stageMoves(projectId: string, ticket: Ticket): Promise<TicketEvent[]> {
-    const hit = this.histories.get(ticket.id);
-    this.histories.delete(ticket.id);
-    if (hit && hit.updatedAt === ticket.updatedAt && this.now() - hit.at < SNAPSHOT_FULL_READ_MS) {
-      this.histories.set(ticket.id, hit);
-      return hit.moves;
-    }
-    const moves = (await this.tracker.listEvents(projectId, ticket.id)).filter(
-      (e) => e.kind === "stage_changed",
-    );
-    this.histories.set(ticket.id, { updatedAt: ticket.updatedAt, at: this.now(), moves });
-    if (this.histories.size > MAX_CACHED_HISTORIES) {
-      this.histories.delete(this.histories.keys().next().value!);
-    }
-    return moves;
   }
 }

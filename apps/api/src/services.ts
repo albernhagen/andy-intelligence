@@ -86,6 +86,7 @@ import {
   recordCostsOnRunEnd,
   recordDaysOnRunEnd,
   DashboardRunDays,
+  DashboardStageMoves,
   TicketCosts,
   type EpicBranchOpener,
   AdrNumbers,
@@ -98,6 +99,7 @@ import {
   type BaselineConfigStore,
   InMemoryTicketCostStore,
   InMemoryDashboardDayStore,
+  InMemoryStageMoveStore,
   type EventActor,
   type MilestoneReviewStore,
   type MilestoneStore,
@@ -237,6 +239,7 @@ export const METERED_READS = {
   modelCatalogStore: ["get"],
   ticketCosts: ["list", "getBuild"],
   dashboardDays: ["list"],
+  stageMoves: ["get"],
   projectLogos: ["get"],
   spendNotices: ["get"],
   dependencyBumps: ["get"],
@@ -1225,7 +1228,12 @@ export function createServices(raw: AppDeps): Services {
     ),
     mergeHolds,
     // AI-295: one reader each for the Dashboards routes and MCP `dashboard`.
-    dashboard: new DashboardReader(deps.tracker, dashboardDays, tickets),
+    dashboard: new DashboardReader(
+      deps.tracker,
+      dashboardDays,
+      new DashboardStageMoves(deps.tracker, deps.stageMoves ?? new InMemoryStageMoveStore()),
+      tickets,
+    ),
     dora: new DoraReader(deps.tracker, deps.deployments ?? null, now),
     publicUrl: deps.mcp?.publicUrl ?? null,
   };
