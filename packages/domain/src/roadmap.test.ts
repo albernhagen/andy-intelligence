@@ -11,6 +11,7 @@ import {
 import { describe, expect, it } from "vitest";
 import {
   MAX_ROADMAP_CHILD_EPICS,
+  MAX_ROADMAP_EPIC_TICKETS,
   MAX_ROADMAP_EPICS,
   MAX_ROADMAP_PROJECTS,
   RoadmapReader,
@@ -18,7 +19,9 @@ import {
   milestoneNextStep,
   roadmapState,
   type RoadmapChat,
+  type RoadmapWorkflowFacts,
 } from "./roadmap";
+import { subjectWorkflow } from "./workflow-ticket";
 
 type Over = Partial<Omit<BoardTicket, "summary">> & { summary?: Partial<BoardTicket["summary"]> };
 
@@ -807,5 +810,117 @@ describe("roadmap estimates (AI-457)", () => {
     const roadmap = buildRoadmap(PROJECT, tickets, [ms]);
 
     expect(roadmap.epics[0]!.estimate).toMatchObject({ estimatedTickets: 0, remainingHighUsd: 0 });
+  });
+});
+
+describe("roadmap Plan tree: epic tickets and strips (AI-620)", () => {
+  const NOW = new Date("2026-12-07T18:00:00.000Z");
+  const m1: Milestone = {
+    id: "m1",
+    projectId: "ai",
+    name: "M1",
+    outcome: "m1 works",
+    order: 1,
+    status: "approved",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    updatedAt: "2026-12-01T00:00:00.000Z",
+  };
+  const facts = (over: Partial<RoadmapWorkflowFacts> = {}): RoadmapWorkflowFacts => ({
+    active: [],
+    breakdowns: [],
+    openQuestionIds: new Set(),
+    ...over,
+  });
+
+  it("GivenAnEpicWithTickets_WhenBuilt_ThenItsOwnTicketsInRankOrderWithTheirCurrentStep", () => {
+    const tickets = [
+      epic(1, { milestoneId: "m1", stage: "in_progress" }),
+      under(1, 12, { stage: "ready_for_review" }),
+      under(1, 11, { stage: "in_progress", summary: { openQuestions: 2 } }),
+      under(1, 13, { stage: "cancelled" }),
+      under(1, 14, { archived: true }),
+      epic(5, { parentId: "ai-t1" }),
+      under(5, 50, { stage: "done" }),
+    ];
+    const roadmap = buildRoadmap(PROJECT, tickets, [m1], null, undefined, facts(), NOW);
+    const e = roadmap.epics[0]!;
+    expect(e.tickets).toEqual([
+      {
+        key: "AI-11",
+        title: "Ticket 11",
+        stage: "in_progress",
+        size: null,
+        step: { key: "build", label: "Build" },
+        actor: "andy",
+        headline: "Waits on 2 questions.",
+        needsYou: true,
+      },
+      expect.objectContaining({ key: "AI-12", step: { key: "review", label: "Review" } }),
+    ]);
+    // The child epic lists its own; the parent doesn't repeat them.
+    expect(e.children[0]!.tickets.map((t) => [t.key, t.step.key, t.actor])).toEqual([
+      ["AI-50", "done", "nobody"],
+    ]);
+  });
+
+  it("GivenFacts_WhenBuilt_ThenEachEpicHasTheStripStatusGivesIt", () => {
+    const tickets = [epic(1, { milestoneId: "m1" }), epic(2, { milestoneId: "m1" })];
+    const breakdown = {
+      epicId: "ai-t2",
+      status: "proposed",
+      proposal: { summary: "s", tickets: [{}, {}], questions: [{ required: true }] },
+      questionIds: ["q1"],
+    } as unknown as EpicBreakdown;
+    const roadmap = buildRoadmap(
+      PROJECT,
+      tickets,
+      [m1],
+      null,
+      undefined,
+      facts({ breakdowns: [breakdown], openQuestionIds: new Set(["q1"]) }),
+      NOW,
+    );
+    const [one, two] = roadmap.epics;
+    expect(one!.workflow).toMatchObject({ current: "draft", actor: "andy" });
+    expect(two!.workflow).toMatchObject({
+      current: "answer",
+      actor: "andy",
+      action: { href: "/p/ai/t/AI-2#breakdown" },
+      questions: { required: 1, optional: 0 },
+    });
+    const status = subjectWorkflow(
+      {
+        ticket: tickets[1]!,
+        project: {
+          ...PROJECT,
+          autoRefine: true,
+          autoBuild: false,
+          mergeMode: null,
+          deployKind: "none",
+        },
+        tickets,
+        runs: [],
+        questions: [{ id: "q1", status: "open" }],
+        breakdown,
+        milestones: [m1],
+        pr: null,
+      },
+      NOW,
+    );
+    expect(two!.workflow).toEqual(status);
+  });
+
+  it("GivenNoFacts_WhenBuilt_ThenEpicStripsAreNull_ButTicketStepsStillShow", () => {
+    const roadmap = buildRoadmap(PROJECT, [epic(1), under(1, 2)], [], null, undefined, null, NOW);
+    expect(roadmap.epics[0]!.workflow).toBeNull();
+    expect(roadmap.epics[0]!.tickets.map((t) => t.step.key)).toEqual(["refine"]);
+  });
+
+  it("GivenMoreTicketsThanTheCap_WhenBuilt_ThenCappedAndTruncated", () => {
+    const kids = Array.from({ length: MAX_ROADMAP_EPIC_TICKETS + 1 }, (_, i) => under(1, i + 2));
+    const roadmap = buildRoadmap(PROJECT, [epic(1), ...kids]);
+    expect(roadmap.epics[0]!.tickets).toHaveLength(MAX_ROADMAP_EPIC_TICKETS);
+    expect(roadmap.epics[0]!.progress.total).toBe(MAX_ROADMAP_EPIC_TICKETS + 1);
+    expect(roadmap.truncated).toBe(true);
   });
 });

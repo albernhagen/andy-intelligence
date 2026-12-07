@@ -73,6 +73,8 @@ const epic = (
   counts: counts(over),
   cost: NO_ROADMAP_COST,
   estimate: NO_ESTIMATE,
+  tickets: [],
+  workflow: null,
   children: [],
 });
 
