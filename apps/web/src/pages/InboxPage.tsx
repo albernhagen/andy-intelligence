@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, useSearch } from "@tanstack/react-router";
 import type {
   DependencyAlert,
@@ -18,6 +18,7 @@ import {
   AlertProblemDetail,
   groupLabel,
 } from "@/components/inbox/DependencyAlerts";
+import { InboxAllClear } from "@/components/inbox/AllClear";
 import { InboxBreakdown } from "@/components/inbox/InboxBreakdown";
 import { InboxTicketCard } from "@/components/inbox/InboxTicketCard";
 import { MilestoneInterviewsWaiting } from "@/components/MilestoneInterviewQuestions";
@@ -70,6 +71,10 @@ const DETAIL_ID = "inbox-detail";
  * first (order and counts from `lib/needs-you.ts`), Done, Cancelled and archived tickets last
  * under "Stale"; under `/all/inbox` grouped by project. The picked row's decisions show beside
  * it. On a phone, one decision at a time with its place in the queue.
+ *
+ * A queue (AI-544): the first row is picked on open, the detail says its place ("2 of 7"), and
+ * settling it picks (and focuses) the row now in its place, so j / k / Enter carry on. The last
+ * one settled leaves an all-clear that lists what runs on its own.
  */
 export function InboxPage() {
   const { projectId }: { projectId?: string } = useParams({ strict: false });
@@ -150,6 +155,7 @@ export function InboxPage() {
         <AutoPlanHolds projectId={projectId} />
         <EpicsToBreakDown projectId={projectId} skipKeys={draftedKeys} />
         {nothing && <p className="text-muted-foreground">Nothing needs you.</p>}
+        {nothing && <InboxAllClear projectId={projectId} />}
         {current && (
           <PhoneDecision
             entry={current}
@@ -206,8 +212,20 @@ export function InboxPage() {
         <ConfigChanges projectId={projectId} />
         <ModelPricesToConfirm />
       </div>
-      <div id={DETAIL_ID} data-nav-detail-root className="bg-raised px-6 py-4">
-        {current && <Detail entry={current} />}
+      <div id={DETAIL_ID} data-nav-detail-root className="space-y-3 bg-raised px-6 py-4">
+        {current ? (
+          <>
+            <QueuePlace index={index} count={entries.length} />
+            {/* Keyed: the next item never inherits the settled one's typed answer. */}
+            <Detail key={current.id} entry={current} />
+          </>
+        ) : nothing ? (
+          <InboxAllClear projectId={projectId} />
+        ) : (
+          <p className="text-muted-foreground">
+            The items on the left open their own page: j / k to move, Enter to open.
+          </p>
+        )}
       </div>
     </section>
   );
@@ -360,14 +378,52 @@ function entryTitle(entry: Entry): string {
   return entry.card.ticket?.title ?? "Ticket";
 }
 
+/** Where the picked item sits in the queue, with a bar: "2 of 7" (AI-544). */
+function QueuePlace({ index, count }: { index: number; count: number }) {
+  return (
+    <div className="flex items-center gap-3">
+      <p className="shrink-0 text-xs text-muted-foreground tabular-nums">
+        {index + 1} of {count}
+      </p>
+      <div
+        role="progressbar"
+        aria-label="Place in the inbox"
+        aria-valuemin={1}
+        aria-valuemax={count}
+        aria-valuenow={index + 1}
+        className="h-1 max-w-48 flex-1 overflow-hidden rounded-full bg-muted"
+      >
+        <div
+          className="h-full rounded-full bg-primary"
+          style={{ width: `${((index + 1) / count) * 100}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
 /**
  * A list row: a stop for `j` / `k` (AI-338), picked when it takes focus, so the keys walk the
- * list and its decisions show beside it. Its `1`–`9`, `a` and Enter act on the detail.
+ * list and its decisions show beside it. Its `1`–`9`, `a` and Enter act on the detail. When it
+ * becomes the pick because the row before it was settled (focus fell to the page), it takes
+ * focus, so the keys go on from here (AI-544); never on first render, so opening steals nothing.
  */
 function Row({ entry, picked, onPick }: { entry: Entry; picked: boolean; onPick: () => void }) {
   const key = entryKey(entry);
+  const ref = useRef<HTMLButtonElement>(null);
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    const active = document.activeElement;
+    if (picked && (active === null || active === document.body))
+      ref.current?.focus({ preventScroll: true });
+  }, [picked]);
   return (
     <button
+      ref={ref}
       type="button"
       aria-label={`${key}: ${entryTitle(entry)}`}
       aria-current={picked ? "true" : undefined}
@@ -422,11 +478,11 @@ function PhoneDecision(props: {
           ))}
         </div>
         <p className="text-xs text-muted-foreground tabular-nums">
-          Ticket {index + 1} of {count}
+          {index + 1} of {count}
           {questions > 1 && ` · question 1 of ${questions}`}
         </p>
       </div>
-      <Detail entry={entry} only />
+      <Detail key={entry.id} entry={entry} only />
       <div className="flex gap-2">
         <Button
           type="button"
