@@ -35,6 +35,7 @@ import {
   type TicketCostStore,
   type DashboardDayStore,
   type StageMoveStore,
+  type PrOutcomeStore,
   type SpendNoticeLedger,
   type DependencyBumpLedger,
   type CatchUpLedger,
@@ -178,6 +179,8 @@ export interface AppDeps {
    * in memory per instance.
    */
   stageMoves?: StageMoveStore;
+  /** Each PR's failed checks and merge (AI-626, ADR-0229). Absent: not recorded. */
+  prOutcomes?: PrOutcomeStore;
   /** Project logos (AI-393); absent: no logo routes or tools, every project shows its default mark. */
   projectLogos?: ProjectLogoStore;
   /**

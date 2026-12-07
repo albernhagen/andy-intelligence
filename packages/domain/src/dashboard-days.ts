@@ -7,8 +7,10 @@ import {
   type DashboardDayStore,
   type Run,
   type RunPatch,
+  type PrOutcomeStore,
   type RunStore,
   type StoredDashboardRun,
+  type StoredPrOutcome,
   type StoredRunDay,
   type Ticket,
   isDirtyRunDay,
@@ -74,6 +76,12 @@ export function runDayTotals(input: {
   ticketsById: ReadonlyMap<string, Pick<Ticket, "size">>;
   readAt: string;
   complete: boolean;
+  /**
+   * AI-626: PRs linked to a ticket that merged this day. When any, CI green on the first try and
+   * review blockers count them, whoever opened them; otherwise (days before AI-626) the agent
+   * tasks' own metrics.
+   */
+  mergedPrs?: readonly Pick<StoredPrOutcome, "ciFailed" | "reviewFailures">[];
 }): StoredRunDay {
   const from = Date.parse(input.day);
   const runs = input.runs.filter((r) => {
@@ -81,8 +89,10 @@ export function runDayTotals(input: {
     const t = Date.parse(r.endedAt);
     return t >= from && t < from + DAY_MS;
   });
+  const prs = input.mergedPrs ?? [];
   const metrics = runs.flatMap((r) => (r.metrics ? [r.metrics] : []));
   const known = metrics.filter((m) => m.ciGreenFirstTry !== null);
+  const fromPrs = prs.length > 0;
   const sizeOf = (r: DashboardRunInput): DashboardSize =>
     (r.ticketId ? input.ticketsById.get(r.ticketId)?.size : null) ?? "unsized";
   return {
@@ -91,11 +101,15 @@ export function runDayTotals(input: {
     readAt: input.readAt,
     dirtyAt: null,
     complete: input.complete,
-    ciGreenFirstTry: {
-      green: known.filter((m) => m.ciGreenFirstTry === true).length,
-      known: known.length,
-    },
-    reviewBlockers: metrics.reduce((n, m) => n + (m.reviewBlockers ?? 0), 0),
+    ciGreenFirstTry: fromPrs
+      ? { green: prs.filter((p) => !p.ciFailed).length, known: prs.length }
+      : {
+          green: known.filter((m) => m.ciGreenFirstTry === true).length,
+          known: known.length,
+        },
+    reviewBlockers: fromPrs
+      ? prs.reduce((n, p) => n + p.reviewFailures.length, 0)
+      : metrics.reduce((n, m) => n + (m.reviewBlockers ?? 0), 0),
     cost: costOf(runs),
     byStep: RunStep.options.map((step) => ({
       step,
@@ -242,7 +256,14 @@ export class DashboardRunDays {
     private readonly runs: Pick<RunStore, "listEndedBetween">,
     private readonly tickets: TicketsOf,
     private readonly now: () => Date = () => new Date(),
+    /** AI-626: merged PRs' check outcomes; absent, the agent tasks' own metrics. */
+    private readonly prs: Pick<PrOutcomeStore, "listMergedBetween"> | null = null,
   ) {}
+
+  /** Marks the day holding `at` dirty (AI-626: a PR merged then). Throws on a store failure. */
+  async markDay(projectId: string, at: string): Promise<void> {
+    await this.store.markDirty(projectId, dayStartOf(at), this.now().toISOString());
+  }
 
   /**
    * Marks the day the task ended in dirty: one small write, no read. Never throws: the task has
@@ -325,9 +346,10 @@ export class DashboardRunDays {
   private async rebuild(projectId: string, day: string): Promise<StoredRunDay> {
     const readAt = this.now().toISOString();
     const to = new Date(Date.parse(day) + DAY_MS - 1).toISOString();
-    const [ended, tickets] = await Promise.all([
+    const [ended, tickets, merged] = await Promise.all([
       this.runs.listEndedBetween(projectId, day, to, MAX_DAY_RUNS),
       this.tickets(projectId),
+      this.prs?.listMergedBetween(projectId, day, to, MAX_DAY_RUNS) ?? null,
     ]);
     const record = runDayTotals({
       projectId,
@@ -335,7 +357,8 @@ export class DashboardRunDays {
       runs: ended.runs,
       ticketsById: new Map(tickets.map((t) => [t.id, t])),
       readAt,
-      complete: ended.complete,
+      complete: ended.complete && (merged?.complete ?? true),
+      mergedPrs: merged?.outcomes.filter((o) => o.ticketKey !== null) ?? [],
     });
     await this.store.put(record);
     return record;
