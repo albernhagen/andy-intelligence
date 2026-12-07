@@ -111,7 +111,7 @@ describe("Plan tree (AI-621)", () => {
     );
 
     const cut = await waitFor(() => document.querySelector<HTMLElement>("[data-tree-truncated]")!);
-    expect(cut.textContent).toContain("Showing the first 50");
+    expect(cut.textContent).toContain("The roadmap lists at most 50; there may be more");
     expect(within(cut).getByRole("link").getAttribute("href")).toBe(`/p/ai/t/${empty.key}`);
   });
 });

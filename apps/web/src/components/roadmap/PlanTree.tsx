@@ -149,7 +149,8 @@ function EpicNode({
           {e.tickets.map((t) => (
             <TicketNode key={t.key} ticket={t} projectId={projectId} nested={!!parentKey} />
           ))}
-          {/* The roadmap lists at most 50 of an epic's own tickets (AI-620): say so at the cap. */}
+          {/* The roadmap lists at most 50 of an epic's own tickets (AI-620) and carries no total, so at
+              the cap the list may be cut: say so. */}
           {e.tickets.length >= MAX_TREE_TICKETS && (
             <li
               data-tree-truncated
@@ -158,7 +159,7 @@ function EpicNode({
                 parentKey ? "pl-24" : "pl-16",
               )}
             >
-              Showing the first {MAX_TREE_TICKETS}:{" "}
+              The roadmap lists at most {MAX_TREE_TICKETS}; there may be more:{" "}
               <TicketKey ticketKey={e.key} projectId={projectId} title="open the epic for all" />
             </li>
           )}
