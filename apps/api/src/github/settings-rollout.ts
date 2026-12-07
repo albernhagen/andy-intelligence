@@ -6,6 +6,7 @@ import type {
   WorkTracker,
 } from "@andy/contracts";
 import {
+  baselineBranch,
   projectForRepo,
   resolveBaseline,
   systemReasonOf,
@@ -22,7 +23,7 @@ import {
   type SectionResult,
 } from "../../../../platform/baseline/github.mjs";
 import { RECORD_PATH } from "../../../../platform/baseline/plan.mjs";
-import { parseRecord, UPDATE_BRANCH_PREFIX } from "./baseline-drift";
+import { parseRecord } from "./baseline-drift";
 import { BASELINE_REF, BASELINE_SOURCE, DATA_NOTE } from "./registration";
 
 /**
@@ -160,11 +161,13 @@ const SOURCE_RULESET_FILE = /^platform\/baseline\/github\/ruleset-[a-z-]+\.json$
 export const SOURCE_NEEDS_YOU_TITLE = "Apply andy-intelligence's changed ruleset";
 const SOURCE_RULES_URL = `https://github.com/${BASELINE_SOURCE}/settings/rules`;
 
-/** A merged `baseline/update-<sha7>` PR's source commit prefix, or null for any other branch. */
+/**
+ * A merged update PR's source commit prefix (`baseline/update-<sha7>`, or `-<config8>` after it
+ * when it wrote overrides: AI-585), or null for any other branch.
+ */
 export function updateBranchSha(headRef: string): string | null {
-  if (!headRef.startsWith(UPDATE_BRANCH_PREFIX)) return null;
-  const short = headRef.slice(UPDATE_BRANCH_PREFIX.length);
-  return /^[0-9a-f]{7}$/.test(short) ? short : null;
+  const branch = baselineBranch(headRef);
+  return branch?.kind === "update" ? branch.sha7 : null;
 }
 
 export class SettingsRollout {
