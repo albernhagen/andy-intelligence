@@ -300,13 +300,17 @@ function inboxEntries(
       list: g.numbers.flatMap(
         (n) =>
           security.alerts.find(
-            (a) => a.projectId === g.projectId && a.repo === g.repo && a.number === n,
+            (a) =>
+              a.projectId === g.projectId &&
+              a.repo === g.repo &&
+              (a.source ?? "dependabot") === g.source &&
+              a.number === n,
           ) ?? [],
       ),
     })),
     ...security.problems.map((p): Entry => ({
       kind: "alert-problem",
-      id: `alert-problem:${p.projectId}:${p.repo}`,
+      id: `alert-problem:${p.source === "image-scan" ? "image:" : ""}${p.projectId}:${p.repo}`,
       group: ALERT_GROUP,
       problem: p,
     })),
@@ -332,7 +336,8 @@ function summary(entry: Entry): string {
   if (entry.kind === "alert") {
     const g = entry.alerts;
     const bump = bumpLine(g);
-    return [g.repo, g.fixVersion ? `Bump to ${g.fixVersion}` : "No fix yet", bump]
+    const image = g.source === "image-scan" ? "main's image scan" : null;
+    return [g.repo, image, g.fixVersion ? `Bump to ${g.fixVersion}` : "No fix yet", bump]
       .filter(Boolean)
       .join(" · ");
   }

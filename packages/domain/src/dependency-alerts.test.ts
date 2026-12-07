@@ -193,6 +193,107 @@ describe("dependency alerts", () => {
       expect(p.nextStep.length).toBeGreaterThan(0);
     }
   });
+
+  describe("main's image scan findings (AI-618)", () => {
+    const RUN = `https://github.com/${AI}/actions/runs/9`;
+    const finding = (over: Partial<HostDependencyAlert> = {}) =>
+      alert({
+        number: 1,
+        url: RUN,
+        packageName: "openssl",
+        ecosystem: "debian",
+        manifestPath: "installed 3.0.11-1~deb12u2",
+        advisoryId: "CVE-2026-1",
+        cveId: "CVE-2026-1",
+        summary: "openssl flaw",
+        patchedVersion: "3.0.15-1~deb12u1",
+        source: "image-scan",
+        ...over,
+      });
+
+    it("GivenFindingsOnMain_WhenRead_ThenTheyShowAsTheirOwnGroupWithFixAndRunLink", async () => {
+      host.dependencyAlerts.set(AI, {
+        status: "ok",
+        alerts: [alert({ number: 1 })],
+        complete: true,
+      });
+      host.imageScans.set(AI, {
+        status: "ok",
+        alerts: [finding(), finding({ number: 2, advisoryId: "CVE-2026-2", severity: "critical" })],
+        runUrl: RUN,
+        scannedAt: "2026-12-03T09:00:00.000Z",
+      });
+      const read = await reader.read();
+      const image = read.groups.find((g) => g.source === "image-scan")!;
+      expect(image).toMatchObject({
+        id: `ai:${AI}:image:debian:openssl`,
+        count: 2,
+        severity: "critical",
+        fixVersion: "3.0.15-1~deb12u1",
+        url: RUN,
+        headline: "2 image scan findings on openssl: 1 critical, 1 high",
+      });
+      expect(image.nextStep).toMatch(/patched base image.*Main's next image scan clears it/);
+      // Dependabot's alert #1 and the image's finding 1 stay apart.
+      expect(read.groups.find((g) => g.source === "dependabot")!.numbers).toEqual([1]);
+      expect(read.alerts.filter((a) => a.number === 1)).toHaveLength(2);
+    });
+
+    it("GivenAnAppDependencyInTheImage_WhenGrouped_ThenItSaysToBumpTheDependency", () => {
+      const [g] = groupDependencyAlerts([
+        {
+          ...finding({ ecosystem: "node-pkg", packageName: "undici" }),
+          projectId: "ai",
+          repo: AI,
+          headline: "h",
+          nextStep: "n",
+        },
+      ]);
+      expect(g!.nextStep).toMatch(
+        /^Bump undici to 3\.0\.15-1~deb12u1 or later where the image gets it/,
+      );
+    });
+
+    it("GivenTheAppCantReadArtifacts_WhenRead_ThenAnImageScanProblemSaysWhatToGrant", async () => {
+      host.imageScans.set(AI, { status: "no_permission" });
+      const read = await reader.read("ai");
+      expect(read.problems).toEqual([
+        expect.objectContaining({
+          source: "image-scan",
+          kind: "no_permission",
+          headline: expect.stringContaining('"Actions: read"'),
+          nextStep: expect.stringContaining("github-app.md §12"),
+        }),
+      ]);
+    });
+
+    it("GivenNoScanOnMain_WhenRead_ThenNothingShows", async () => {
+      const read = await reader.read("ai");
+      expect(read.groups).toEqual([]);
+      expect(read.problems).toEqual([]);
+    });
+
+    it("GivenTheImageReadFails_WhenReadAgain_ThenAProblemShowsAndItRetriesAfterAMinute", async () => {
+      host.failImageScans = new Error("boom");
+      const vi_ = await import("vitest");
+      const log = vi_.vi.spyOn(console, "log").mockImplementation(() => {});
+      expect((await reader.read("ai")).problems).toEqual([
+        expect.objectContaining({ source: "image-scan", kind: "read_failed" }),
+      ]);
+      host.failImageScans = null;
+      clock += DEPENDENCY_ALERT_RETRY_MS;
+      expect((await reader.read("ai")).problems).toEqual([]);
+      expect(host.imageScanReads).toEqual([AI, AI]);
+      log.mockRestore();
+    });
+
+    it("GivenAProblemOfEachSource_WhenBuilt_ThenTheyCarryTheirSource", () => {
+      expect(dependencyAlertProblem("ai", AI, "read_failed").source).toBe("dependabot");
+      expect(dependencyAlertProblem("ai", AI, "read_failed", "image-scan").source).toBe(
+        "image-scan",
+      );
+    });
+  });
 });
 
 /** AI-514: one row per repo and package, with the one bump that clears them all. */

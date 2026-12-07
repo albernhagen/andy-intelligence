@@ -9,7 +9,8 @@ description: >-
   it in a job without id-token or secrets, after actions/checkout. With compare (AI-617), a PR
   fails only for findings in packages the default branch's image doesn't have; the default
   branch's own scan reports its findings and passes, and uploads its package list for PRs to
-  compare with (the job needs actions: read).
+  compare with, with its findings for the control plane's Needs-you (AI-618; the job needs
+  actions: read).
 
 inputs:
   enforce:

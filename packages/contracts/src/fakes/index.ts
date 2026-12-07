@@ -46,6 +46,7 @@ import {
 } from "../entities";
 import {
   type DependencyAlertListing,
+  type ImageScanListing,
   ProjectPatch,
   PullRequestLink,
   RunRequest,
@@ -1004,6 +1005,21 @@ export class InMemoryCodeHost implements CodeHost {
         complete: true,
       },
     );
+  }
+
+  /** Test seam: answers to `listImageScanFindings` by `<repo, lower-cased>`; others have none. */
+  readonly imageScans = new Map<string, ImageScanListing>();
+  /** Test seam: make `listImageScanFindings` throw. */
+  failImageScans: Error | null = null;
+  /** Image scan reads, in order (repo names). */
+  readonly imageScanReads: string[] = [];
+
+  async listImageScanFindings(fullName: string): Promise<ImageScanListing | null> {
+    const repo = await this.getRepo(fullName);
+    if (!repo) return null;
+    this.imageScanReads.push(repo.fullName);
+    if (this.failImageScans) throw this.failImageScans;
+    return structuredClone(this.imageScans.get(repo.fullName.toLowerCase()) ?? { status: "none" });
   }
 
   async readRepoSetting(fullName: string, subpath: string): Promise<RepoSettingRead | null> {

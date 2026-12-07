@@ -24,6 +24,13 @@ export function severityCounts(g: DependencyAlertGroup): string {
     .join(", ");
 }
 
+/** What a group is (AI-618): Dependabot's alerts or main's image scan findings. */
+export function groupKind(g: DependencyAlertGroup): string {
+  if (g.source === "image-scan")
+    return g.count === 1 ? "Image scan finding on main" : "Image scan findings on main";
+  return g.count === 1 ? "Security alert" : "Security alerts";
+}
+
 /** A group row's key column: "Critical" or "Critical ×9". */
 export const groupLabel = (g: DependencyAlertGroup) =>
   `${g.severity === "critical" ? "Critical" : "High"}${g.count > 1 ? ` ×${g.count}` : ""}`;
@@ -108,10 +115,11 @@ export function AlertGroupDetail({
   group: DependencyAlertGroup;
   alerts: DependencyAlert[];
 }) {
+  const image = g.source === "image-scan";
   return (
     <article aria-label={g.headline} className="space-y-3 text-sm">
       <header className="flex flex-wrap items-center gap-2 text-muted-foreground">
-        <span>{g.count === 1 ? "Security alert" : "Security alerts"}</span>
+        <span>{groupKind(g)}</span>
         <span className="font-mono text-xs text-foreground">{g.repo}</span>
       </header>
       <h3 className="text-lg font-semibold">
@@ -129,7 +137,9 @@ export function AlertGroupDetail({
           rel="noreferrer"
           className="inline-flex items-center rounded-md border border-border bg-background px-3 py-1.5 font-medium hover:bg-muted max-sm:min-h-11"
         >
-          {g.count === 1 ? "Open the alert" : `Open these ${g.count} alerts`} on GitHub
+          {image
+            ? "Open main's image scan run on GitHub"
+            : `${g.count === 1 ? "Open the alert" : `Open these ${g.count} alerts`} on GitHub`}
         </a>
       </section>
       <BumpSection group={g} />
@@ -138,21 +148,24 @@ export function AlertGroupDetail({
         className="max-w-2xl divide-y divide-border rounded-md border border-border"
       >
         {alerts.map((a) => (
-          <li key={a.url} className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-3 py-2">
+          <li
+            key={`${a.source ?? "dependabot"}:${a.number}`}
+            className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-3 py-2"
+          >
             <a
               href={a.url}
               target="_blank"
               rel="noreferrer"
               className="font-mono text-xs underline underline-offset-2 max-sm:min-h-11"
             >
-              #{a.number}
+              {image ? a.advisoryId : `#${a.number}`}
             </a>
             <span>
               <span className="block">{a.summary || a.advisoryId}</span>
               <span className="block text-xs text-muted-foreground">
                 {[
                   severityLabel(a),
-                  [a.advisoryId, a.cveId].filter(Boolean).join(" · "),
+                  image ? null : [a.advisoryId, a.cveId].filter(Boolean).join(" · "),
                   `fixed in ${a.patchedVersion ?? "no version yet"}`,
                   a.manifestPath,
                 ]
@@ -172,7 +185,9 @@ export function AlertProblemDetail({ problem: p }: { problem: DependencyAlertPro
   return (
     <article aria-label={p.headline} className="space-y-3 text-sm">
       <header className="flex flex-wrap items-center gap-2 text-muted-foreground">
-        <span>Security alerts not checked</span>
+        <span>
+          {p.source === "image-scan" ? "Image scan not checked" : "Security alerts not checked"}
+        </span>
         <span className="font-mono text-xs text-foreground">{p.repo}</span>
       </header>
       <h3 className="text-lg font-semibold">
