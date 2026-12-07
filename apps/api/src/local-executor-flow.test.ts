@@ -87,7 +87,9 @@ async function setup() {
             ? `/runners/${check.runnerId}/away`
             : check.kind === "verifying"
               ? `/projects/${check.projectId}/tickets/${check.ticketId}/verifying-check`
-              : `/projects/${check.projectId}/release-requests/${check.requestId}/check`;
+              : check.kind === "release"
+                ? `/projects/${check.projectId}/release-requests/${check.requestId}/check`
+                : "/system-reviews/weekly-pass";
       outcomes.push(
         `${check.kind}:${(await json<{ outcome: string }>(send(path, "POST", undefined, INVOKER))).outcome}`,
       );

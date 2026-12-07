@@ -1,0 +1,47 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000,
+      "description": "Markdown, at most 150 words: how the code holds up against its design, the findings that matter most, findings from last week still open, and what you read and skipped (procedure architecture-review.md)."
+    },
+    "notApplicable": {
+      "type": ["string", "null"],
+      "maxLength": 500,
+      "description": "Null, or what is missing for the review to apply (e.g. no architecture docs); findings then empty."
+    },
+    "findings": {
+      "type": "array",
+      "maxItems": 20,
+      "description": "At most 20; empty when the code holds up.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "The problem, in plain words."
+          },
+          "severity": {
+            "type": "string",
+            "enum": ["low", "medium", "high", "critical"],
+            "description": "critical: safety or data guarantees of the design are false now; high: drift that will trip a change soon; medium: a ticket soon; low: worth knowing."
+          },
+          "evidence": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "description": "The doc or ADR that states the rule, and the file that breaks it."
+          }
+        },
+        "required": ["title", "severity", "evidence"]
+      }
+    }
+  },
+  "required": ["summary", "notApplicable", "findings"]
+}

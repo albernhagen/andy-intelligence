@@ -44,11 +44,12 @@ const TYPE_TITLE: Record<SystemReviewType, string> = {
 
 const VERDICT: Record<
   SystemReviewVerdict,
-  { label: string; variant: "success" | "attention" | "danger" }
+  { label: string; variant: "default" | "success" | "attention" | "danger" }
 > = {
   pass: { label: "Pass", variant: "success" },
   concerns: { label: "Concerns", variant: "attention" },
   fail: { label: "Fail", variant: "danger" },
+  not_applicable: { label: "Not applicable", variant: "default" },
 };
 
 const SEVERITY: Record<ReviewFindingSeverity, "default" | "attention" | "danger"> = {
@@ -213,6 +214,9 @@ function SourceLink({ projectId, run }: { projectId: string; run: SystemReviewRu
         PR #{source.number}
       </a>
     );
+  }
+  if (source.kind === "weekly_review") {
+    return <span className="text-xs">Weekly review, {source.week}</span>;
   }
   return (
     <Link

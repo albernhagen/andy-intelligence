@@ -43,6 +43,7 @@ import { runRouteFields } from "./routing";
 import { ProjectSpendCaps } from "./spend-caps";
 import { MilestoneId } from "./milestone";
 import { runMilestoneFields } from "./milestone-review";
+import { projectSystemReviewFields } from "./system-review";
 import { MergeMode } from "./merge-mode";
 import { siblingDependencyIssues } from "./sibling-dependencies";
 import { RefineScores, TicketScores } from "./scores";
@@ -118,6 +119,11 @@ export const Project = z.object({
    * are drafted on their own, capped per day; drafts wait for Andy. On for new projects.
    */
   ...projectAutoPlanFields,
+  /**
+   * Weekly system reviews (AI-588, ADR-0221): architecture, design and product, each on by default
+   * and switched off per project. Stored before AI-588: every type on.
+   */
+  ...projectSystemReviewFields,
   /**
    * The build dispatcher takes Ready tickets on its own, top of the order first (ADR-0063);
    * default off: Andy turns it on per project.
