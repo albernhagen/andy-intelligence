@@ -1,6 +1,6 @@
 # Features
 
-Shipped on `main`, one file per feature, added or changed in its PR (ADR-0022). One file each so parallel PRs never edit the same lines (AI-141). Summary: `README.md` "How it works today"; design: [ARCHITECTURE.md](../architecture/ARCHITECTURE.md).
+Shipped on `main`, one file per feature, added or changed in its PR (ADR-0022). One file each so parallel PRs never edit the same lines (AI-141). A new feature edits no shared file: not `README.md`, not a list elsewhere (AI-608). Summary by area: `README.md` "How it works today"; design: [ARCHITECTURE.md](../architecture/ARCHITECTURE.md).
 
 - **All features as one table:** `pnpm features` (generated on demand, not committed).
 - **A new feature:** add `docs/features/<name>.md` in this shape (`pnpm test` checks it):

@@ -25,12 +25,12 @@ Update these in the **same PR** as the code:
 | If you changed…                                | Update                                                                                                                                       |
 | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | Commands, env vars, packages/apps, layout      | `README.md`                                                                                                                                  |
-| A feature, component, or how to use the system | `README.md` "How it works today" (one screen); its file in `docs/features/`                                                                  |
+| A feature, component, or how to use the system | Its own file in `docs/features/`; `README.md` only for a component                                                                           |
 | Design, components, data model, scope, plan    | The topic file in `docs/architecture/`; `ARCHITECTURE.md` only if design intent, components or milestones change (ADR-0061)                  |
 | A trust boundary, the data model, who merges   | New ADR (frontmatter `title`, `status`), old ADR's status; other build choices: PR description (ADR-0148)                                    |
 | Any step Andy runs by hand                     | `docs/runbooks/*.md`                                                                                                                         |
 | Ticket status, pending decisions, blockers     | Ticket in project `AI` (MCP `milestone_map`); `docs/build-log.md` (decisions, blockers); history → new `docs/build-log/YYYY-MM-DD-<slug>.md` |
-| Trust boundary, entry point, credential, IAM   | Its area file in `docs/security/`; a risk: its own file in `docs/security/risks/`                                                            |
+| Trust boundary, entry point, credential, IAM   | Its feature's area file in `docs/security/`; a risk: its own file in `docs/security/risks/`                                                  |
 | Agent rules or this table                      | `AGENTS.md` (root or nested), `docs/BUILD-PROMPT.md`                                                                                         |
 | A quality, security, cost or scaling guardrail | ARCHITECTURE §8.1 project baseline inventory (ADR-0031)                                                                                      |
 
