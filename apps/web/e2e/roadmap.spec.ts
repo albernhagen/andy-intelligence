@@ -374,3 +374,23 @@ test.describe("phone", () => {
     await expect(page).toShowScreen("phone-roadmap.png", { fullPage: true });
   });
 });
+
+/** AI-622: a milestone's next decision in a pane beside the tree, opened by link or by a pick. */
+test("roadmap: decision pane beside the tree", async ({ page }) => {
+  await page.route("**/api/projects/ai/roadmap", (route) => route.fulfill({ json: ROADMAP }));
+  await page.goto("/p/ai/roadmap?sel=m:m4");
+  await expectShellLoaded(page);
+  const pane = page.getByRole("complementary", { name: "Next decision: M4: Epics + story board" });
+  await expect(
+    pane.getByRole("link", { name: "Answer 2 required questions on AI-285" }),
+  ).toHaveAttribute("href", "/p/ai/t/AI-285#breakdown");
+  await expect(page).toShowScreen("roadmap-pane.png", { fullPage: true });
+
+  await page.getByRole("button", { name: "Details for AI-84" }).click();
+  await expect(page).toHaveURL(/sel=AI-84/);
+  await expect(
+    page.getByRole("complementary", { name: "Next decision: AI-84: M4: Epics + story board" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Close the decision pane" }).click();
+  await expect(page.getByRole("complementary", { name: /^Next decision/ })).toHaveCount(0);
+});

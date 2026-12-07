@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 import { MilestoneStatus } from "@andy/contracts";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { MILESTONE_STATUS } from "@/components/MilestoneControls";
@@ -24,6 +24,20 @@ import { cn } from "@/lib/utils";
  */
 
 type TreeEpic = Epic | ChildEpic;
+
+/** The roadmap read's cap on an epic's own tickets (`MAX_ROADMAP_EPIC_TICKETS`, AI-620). */
+const MAX_TREE_TICKETS = 50;
+
+/**
+ * The decision pane's selection (AI-622): the selected epic's key and how to select one. Absent
+ * (All projects), epic steps are plain chips.
+ */
+export const TreeSelection = createContext<{
+  selected: string | null;
+  selectedMilestone: string | null;
+  selectEpic: (key: string) => void;
+  selectMilestone: (id: string) => void;
+} | null>(null);
 type Step = { label: string; actor: "andy" | "system" | "nobody" };
 
 /** An epic's current step from its strip; null when the strip wasn't read. */
@@ -80,12 +94,16 @@ function EpicNode({
   const canOpen = e.tickets.length > 0 || children.length > 0;
   const step = epicStep(e);
   const Chevron = open ? ChevronDown : ChevronRight;
+  const selection = useContext(TreeSelection);
+  const selected = selection?.selected === e.key;
   return (
     <li
       role="treeitem"
       aria-expanded={canOpen ? open : undefined}
+      aria-selected={selection ? selected : undefined}
       data-epic={e.key}
       data-parent-epic={parentKey}
+      className={cn(selected && "bg-primary/5")}
     >
       <div
         className={cn(
@@ -109,6 +127,19 @@ function EpicNode({
         )}
         <EpicSummary epic={e} parentKey={parentKey} projectId={projectId} />
         {step && <StepChip step={step} headline={e.workflow?.headline} />}
+        {selection && (
+          <Button
+            type="button"
+            variant={step?.actor === "andy" ? "default" : "outline"}
+            size="sm"
+            aria-pressed={selected}
+            aria-label={`${step?.actor === "andy" ? "Decide" : "Details"} for ${e.key}`}
+            onClick={() => selection.selectEpic(e.key)}
+            className="ml-auto h-11 sm:h-7"
+          >
+            {step?.actor === "andy" ? "Decide" : "Details"}
+          </Button>
+        )}
       </div>
       {open && (
         <ul role="group" className="divide-y divide-border border-t border-border bg-background/40">
@@ -118,6 +149,19 @@ function EpicNode({
           {e.tickets.map((t) => (
             <TicketNode key={t.key} ticket={t} projectId={projectId} nested={!!parentKey} />
           ))}
+          {/* The roadmap lists at most 50 of an epic's own tickets (AI-620): say so at the cap. */}
+          {e.tickets.length >= MAX_TREE_TICKETS && (
+            <li
+              data-tree-truncated
+              className={cn(
+                "py-2 pr-3 text-xs text-muted-foreground",
+                parentKey ? "pl-24" : "pl-16",
+              )}
+            >
+              Showing the first {MAX_TREE_TICKETS}:{" "}
+              <TicketKey ticketKey={e.key} projectId={projectId} title="open the epic for all" />
+            </li>
+          )}
         </ul>
       )}
     </li>
