@@ -2,6 +2,7 @@ import {
   InMemoryCodeEventLog,
   InMemoryCodeHost,
   InMemoryCodeHostConnectionStore,
+  InMemoryPrOutcomeStore,
   InMemoryMilestoneReviewStore,
   InMemoryMilestoneStore,
   InMemorySystemReviewStore,
@@ -584,6 +585,65 @@ describe("GitHub webhook receiver", () => {
         result: "recorded",
       });
       expect(await systemKinds(t.id)).toEqual([]);
+    });
+
+    it("GivenAFailedRequiredCheckThenALinkedMerge_WhenDelivered_ThenThePrCountsAsNotGreenFirstTry", async () => {
+      // AI-626 (ADR-0229): every ticket-linked PR counts, whoever opened it.
+      const prOutcomes = new InMemoryPrOutcomeStore(() => clock);
+      const connections = new InMemoryCodeHostConnectionStore();
+      await connections.save({
+        appId: "1",
+        slug: "andy-intelligence",
+        clientId: "Iv1",
+        owner: "albernhagen",
+        privateKey: "PEM",
+        webhookSecret: SECRET,
+        connectedAt: "2026-11-03T00:00:00.000Z",
+      });
+      app = createApp({
+        projectAccess: ownerOnlyAccess(),
+        verifier,
+        allowedEmails: new Set(["andy@example.com"]),
+        version: "test",
+        webConfig: { firebaseApiKey: "k", firebaseAuthDomain: "d", projectId: "p" },
+        tracker,
+        runs: new InMemoryRunStore(),
+        prOutcomes,
+        github: {
+          publicUrl: "https://cp.example",
+          connections,
+          codeHostFor: () => host,
+          events,
+          now: () => clock,
+        },
+      });
+      host.requiredChecks = [{ name: "check", sourceId: null }];
+      await inProgressTicket();
+      await deliver({ payload: keyed("opened"), id: "d-open" });
+      const failed = {
+        action: "completed",
+        repository: { full_name: REPO, default_branch: "main" },
+        check_run: {
+          id: 7,
+          html_url: `https://github.com/${REPO}/runs/7`,
+          name: "check",
+          status: "completed",
+          conclusion: "failure",
+          head_sha: "abc123",
+          pull_requests: [{ number: 31 }],
+        },
+      };
+      await deliver({ event: "check_run", payload: failed, id: "d-check" });
+      await deliver({ payload: keyed("closed", { state: "closed", merged: true }), id: "d-merge" });
+      const { outcomes } = await prOutcomes.listMergedBetween(
+        "ai",
+        "2026-11-01T00:00:00.000Z",
+        "2026-11-03T00:00:00.000Z",
+        10,
+      );
+      expect(outcomes).toEqual([
+        expect.objectContaining({ number: 31, ciFailed: true, ticketKey: "AI-1" }),
+      ]);
     });
 
     describe("from any open stage, whoever wrote the PR (AI-31, ADR-0067)", () => {

@@ -26,6 +26,7 @@ import {
   requiredChecksRunning,
   sessionPrsToOffer,
   type SystemReviewService,
+  type PrOutcomes,
   tagReleaseOnMerge,
   type TicketService,
 } from "@andy/domain";
@@ -147,6 +148,8 @@ export interface WebhookDeps {
    * as a security run (one file read). Idempotent; never throws. Off when unset.
    */
   systemReviews?: Pick<SystemReviewService, "recordSecurityReviewMerge"> | null;
+  /** AI-626: each PR's failed checks and its merge, for the dashboards; absent: not recorded. */
+  prOutcomes?: Pick<PrOutcomes, "checkCompleted" | "merged"> | null;
   now?: () => Date;
 }
 
@@ -214,6 +217,20 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
     try {
       const outcome = await prTickets.apply(record, project);
       log("INFO", "webhook ticket update", { ...fields, ...outcome });
+      // AI-626: a PR linked to a ticket merged into the default branch counts on the dashboards.
+      if (
+        outcome.result === "linked" &&
+        outcome.outcome === "merged" &&
+        record.pullRequest.intoDefaultBranch
+      ) {
+        await deps.prOutcomes?.merged(
+          project,
+          record.repo,
+          record.pullRequest.number,
+          record.receivedAt,
+          outcome.ticket ?? null,
+        );
+      }
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
       log("ERROR", "webhook ticket update failed", { ...fields, error: error.message });
@@ -512,6 +529,7 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
           if (await offerSessionPrs(record, project, checksRunning)) queueAdvanced = true;
           if (record.kind === "check_run" && record.action === "completed") {
             await deps.onCheckCompleted?.(project, record.checkRun, checksRunning);
+            await deps.prOutcomes?.checkCompleted(project, record.repo, record.checkRun);
           }
           await recordNote(record, project);
         }
@@ -637,6 +655,7 @@ export const publicRoutes: RouteModule = (app, s) => {
     ...autoOffer(s.merges),
     mergeQueue: s.mergeQueue,
     systemReviews: s.systemReviews,
+    prOutcomes: s.prOutcomes,
     now: s.now,
   });
 };

@@ -1,6 +1,6 @@
 ---
 title: Dashboards read stored agent-task figures per project and day instead of every ended task
-status: proposed (Andy picked AI-551 on 2026-12-05; accepted when its PR merges)
+status: proposed (Andy picked AI-551 on 2026-12-05; accepted when its PR merges); amended by 0229 (CI green and review blockers from merged PRs)
 date: 2026-12-07
 amends: 0020 (dashboard agent-task figures read stored daily records, not the agent tasks), 0045 (dashboards are no longer only computed on read)
 ---

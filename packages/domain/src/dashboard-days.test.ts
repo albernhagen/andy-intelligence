@@ -1,5 +1,6 @@
 import {
   InMemoryDashboardDayStore,
+  InMemoryPrOutcomeStore,
   InMemoryRunStore,
   type Run,
   type RunStore,
@@ -116,6 +117,21 @@ describe("DashboardRunDays (AI-624)", () => {
 
     const second = await days.forDays("ai", new Date(D1), to);
     expect(second.complete).toBe(true);
+  });
+
+  it("GivenLinkedPrsMergedThatDay_WhenRebuilt_ThenCiGreenAndReviewBlockersCountThePrs", async () => {
+    const store = new InMemoryDashboardDayStore();
+    const runs = new InMemoryRunStore();
+    const prs = new InMemoryPrOutcomeStore();
+    const days = new DashboardRunDays(store, runs, () => Promise.resolve(tickets), undefined, prs);
+    await prs.noteFailure("ai", "o/r", 1, { ci: true, review: "security-review@a" });
+    await prs.markMerged("ai", "o/r", 1, "2026-12-01T09:00:00.000Z", "AI-1");
+    await prs.markMerged("ai", "o/r", 2, "2026-12-01T10:00:00.000Z", "AI-2");
+    await prs.markMerged("ai", "o/r", 3, "2026-12-01T11:00:00.000Z", null);
+    await endRun(runs, "2026-12-01T10:00:00.000Z");
+
+    const [record] = (await days.forDays("ai", new Date(D1), new Date(D1))).days;
+    expect(record).toMatchObject({ ciGreenFirstTry: { green: 1, known: 2 }, reviewBlockers: 1 });
   });
 
   it("GivenTwoReadersAtOnce_WhenADayIsMissing_ThenItIsRebuiltOnce", async () => {
