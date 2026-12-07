@@ -79,9 +79,17 @@ export type CatchUpState = z.infer<typeof CatchUpState>;
 /**
  * Where one entry stands for a project: `ticketed` (a ticket was opened), `pending` (due, not
  * opened yet: auto off, the daily cap, or a failed start), `done` (a `doneIf` check holds),
- * `not_applicable` (no `appliesIf` match), `unknown` (the repos couldn't be read).
+ * `not_applicable` (no `appliesIf` match), `unknown` (the repos couldn't be read), `skipped`
+ * (the project's baseline configuration skips it, AI-587: no ticket opens; the note has the reason).
  */
-export const CatchUpStatus = z.enum(["ticketed", "pending", "done", "not_applicable", "unknown"]);
+export const CatchUpStatus = z.enum([
+  "ticketed",
+  "pending",
+  "done",
+  "not_applicable",
+  "unknown",
+  "skipped",
+]);
 export type CatchUpStatus = z.infer<typeof CatchUpStatus>;
 
 export const CatchUpView = z.object({

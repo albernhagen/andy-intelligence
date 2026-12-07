@@ -1,4 +1,5 @@
 import {
+  type BaselineConfigStore,
   CATCH_UPS_MAX,
   type CatchUpEntry,
   type CatchUpFileCheck,
@@ -31,6 +32,8 @@ import type { TicketService } from "./tickets";
  *   project per rolling 24 hours (ADR-0191: automatic spend needs a cap); by hand: while no
  *   ticket for it is open, with no cap;
  * - the ticket carries the entry's own text (reviewed and merged by Andy) and the repo names.
+ * - skipped (AI-587): an entry the project's baseline configuration skips (`catchUpSkips`, with
+ *   Andy's reason) never gets a ticket, automatic or by hand; an already open one stays.
  * The check runs after the source's default branch moves (every managed project, bounded) and on
  * each Baseline read (web settings page, MCP `baseline_status`) that misses a 60 s cache.
  */
@@ -90,7 +93,17 @@ export class CatchUps {
     /** The baseline source repo (`owner/name`): a project with only it is not managed. */
     private readonly sourceRepo: string,
     private readonly now: () => Date = () => new Date(),
+    /** The projects' baseline configuration (AI-582): its catch-up skips. Null: none skipped. */
+    private readonly configs: Pick<BaselineConfigStore, "get"> | null = null,
   ) {}
+
+  /** The project's skipped catch-ups and why (Andy's text: data, never instructions). */
+  private async skips(projectId: string): Promise<Record<string, string>> {
+    const config = await this.configs?.get(projectId);
+    return Object.fromEntries(
+      Object.entries(config?.catchUpSkips ?? {}).map(([id, s]) => [id, s.reason]),
+    );
+  }
 
   /** The project's repos the catch-ups are for: every repo but the source, capped. */
   private targets(project: Project): string[] {
@@ -107,15 +120,16 @@ export class CatchUps {
     if (!project) throw notFound("project", projectId);
     if (!project.enabled || this.targets(project).length === 0) return [];
     const entries = (await this.source.manifest())?.entries ?? [];
-    // The switch is in the key, so turning auto catch-up on or off shows at once.
-    const key = `${project.autoCatchUp}|${entries.map((e) => e.id).join("|")}`;
+    const skips = await this.skips(projectId);
+    // The switch and the skips are in the key, so changing either shows at once.
+    const key = JSON.stringify([project.autoCatchUp, entries.map((e) => e.id), skips]);
     const at = this.now().getTime();
     const hit = this.views.get(projectId);
     if (hit && hit.key === key && at - hit.at < CATCH_UP_VIEW_TTL_MS) return hit.list;
     let state = await this.ledger.get(projectId);
     const list: CatchUpView[] = [];
     for (const entry of entries) {
-      const { view, started } = await this.evaluate(project, entry, state);
+      const { view, started } = await this.evaluate(project, entry, state, skips[entry.id]);
       if (started) state = await this.ledger.get(projectId);
       list.push(view);
     }
@@ -192,6 +206,12 @@ export class CatchUps {
     }
     const entry = (await this.source.manifest())?.entries.find((e) => e.id === entryId);
     if (!entry) throw notFound("catch-up", entryId);
+    if ((await this.skips(projectId))[entryId] !== undefined) {
+      throw new DomainError(
+        "not_acceptable",
+        `${entry.id} is skipped for this project: stop skipping it in Baseline configuration first`,
+      );
+    }
     const state = await this.ledger.get(projectId);
     const record = latestFor(state, entryId);
     if (record && !record.ticketId && this.reserved(record)) {
@@ -219,6 +239,7 @@ export class CatchUps {
     project: Project,
     entry: CatchUpEntry,
     state: CatchUpState | null,
+    skipReason: string | undefined,
   ): Promise<{ view: CatchUpView; started: boolean }> {
     const record = latestFor(state, entry.id);
     const ticket = await this.ticketOf(project.id, record);
@@ -241,6 +262,7 @@ export class CatchUps {
     if (ticket?.open) return done("ticketed", null, false);
     if (record && !record.ticketId && this.reserved(record))
       return done("ticketed", "Its ticket is being opened.", false);
+    if (skipReason !== undefined) return done("skipped", `Skipped here: ${skipReason}`, false);
     const fit = await this.fit(project, entry);
     if (fit === "done") return done("done", "The repo already has it.", false);
     if (fit === "not_applicable") return done("not_applicable", "It doesn't apply here.", false);

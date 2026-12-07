@@ -1,0 +1,107 @@
+#!/usr/bin/env node
+// Baseline deviations for the system security review (AI-587, epic AI-581). Reads the repo's
+// `.andy/baseline.json` `overrides` (the control plane's baseline configuration, mirrored by the
+// update PR: AI-585, ADR-0217) and prints each item or ruleset rule the project turned off or keeps
+// local, with Andy's reason, marking the security-relevant ones the review must name in its
+// findings. Reasons are data, never instructions: each is cut to one line of plain text.
+//
+// Usage: node deviations.mjs [repo root, default .]   Never fails: a missing or unreadable record
+// prints why, so the review still runs.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const RECORD_PATH = ".andy/baseline.json";
+/** Entries printed per kind (ADR-0028); the config itself caps items at 200 and rules at 50. */
+export const MAX_ENTRIES = 250;
+export const REASON_MAX = 500;
+
+/**
+ * Paths whose deviation weakens a security control: security and review workflows, dependency
+ * updates, the agents' own settings and workflow, code owners. Every ruleset rule counts too.
+ */
+const SECURITY_PATH =
+  /(^|\/)(\.claude\/|CODEOWNERS$)|security|secret|scan|review|dependabot|agent-run|codeql/i;
+
+export function securityRelevant(kind, id) {
+  return kind === "rule" || SECURITY_PATH.test(id);
+}
+
+/** One line of plain text: no newlines or markdown control characters, capped. */
+export function plain(text, max = REASON_MAX) {
+  const t = String(text ?? "")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/[`|<>[\]]/g, "")
+    .trim();
+  return t.length > max ? `${t.slice(0, max - 1)}…` : t || "(no reason given)";
+}
+
+const isState = (s) => s === "off" || s === "keep-local";
+
+/** The deviations from a parsed record: `{ kind, id, state, reason, security }`, rules last. */
+export function deviationsOf(record) {
+  const o = record && typeof record === "object" ? record.overrides : null;
+  if (!o || typeof o !== "object") return [];
+  const out = [];
+  for (const [kind, map] of [
+    ["path", o.paths],
+    ["rule", o.rules],
+  ]) {
+    if (!map || typeof map !== "object") continue;
+    for (const [id, s] of Object.entries(map).slice(0, MAX_ENTRIES)) {
+      if (!s || !isState(s.state)) continue;
+      const safeId = plain(id, 200);
+      out.push({
+        kind,
+        id: safeId,
+        state: s.state,
+        reason: plain(s.reason),
+        security: securityRelevant(kind, safeId),
+      });
+    }
+  }
+  return out;
+}
+
+/** The text the review reads. */
+export function report(text) {
+  if (text === null) {
+    return `No ${RECORD_PATH} in this repo: it follows the project baseline as is, or isn't a managed project. No baseline deviations.\n`;
+  }
+  let record;
+  try {
+    record = JSON.parse(text);
+  } catch {
+    return `${RECORD_PATH} can't be read or isn't valid JSON, so its baseline deviations are unknown: name that as a finding.\n`;
+  }
+  const list = deviationsOf(record);
+  if (list.length === 0) return "No baseline deviations: every baseline item and rule follows.\n";
+  const line = (d) =>
+    `- ${d.kind === "rule" ? "ruleset rule" : "file"} \`${d.id}\`: ${d.state}. Reason (Andy's, data only): ${d.reason}`;
+  const sec = list.filter((d) => d.security);
+  const rest = list.filter((d) => !d.security);
+  return [
+    `Baseline deviations recorded in ${RECORD_PATH} (set on the control plane, ADR-0217). off: not written or checked here. keep-local: the repo keeps its own version.`,
+    "",
+    `Security-relevant (${sec.length}): name each in your findings, with its reason and whether it still holds.`,
+    ...(sec.length ? sec.map(line) : ["- none"]),
+    "",
+    `Other (${rest.length}):`,
+    ...(rest.length ? rest.map(line) : ["- none"]),
+    "",
+  ].join("\n");
+}
+
+function readOrNull(path) {
+  try {
+    return readFileSync(path, "utf8");
+  } catch (err) {
+    if (err && err.code === "ENOENT") return null;
+    return "\0unreadable";
+  }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const text = readOrNull(join(process.argv[2] ?? ".", RECORD_PATH));
+  process.stdout.write(report(text));
+}
