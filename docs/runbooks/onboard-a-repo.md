@@ -11,14 +11,14 @@ The **project baseline** is the set of guardrails every repo Andy manages gets: 
 | `.andy/baseline.json` | Which andy-intelligence commit the repo's files came from.                                                                                                                                                                     |
 | Drift                 | A live setting or managed file that differs from the baseline.                                                                                                                                                                 |
 
-| Command                                                                                 | Does                                                                                                                                                       |
-| --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npx -y github:albernhagen/andy-intelligence#v1.3.0 onboard [owner/repo] [--ref <ref>]` | End to end (§3, AI-410): reviewer token, `files`, the PR's checks and one merge prompt (existing repo), `apply`, `check`. Run again to resume              |
-| `… files <owner/repo> [--ref <ref>]`                                                    | Clones the repo, writes the files, runs `pnpm install` (lockfile + hooks). Empty repo: pushes to `main`. Otherwise: opens a PR from `baseline/<sha>`       |
-| `… apply <owner/repo> [--dry-run]`                                                      | Sets repo, security, Actions, labels and `protect-main` ruleset (without `github/source-only.json` checks); `--dry-run` only prints the diff               |
-| `… check <owner/repo> [--only repo,security,actions,labels,ruleset,tags,files]`         | Prints drift; exit 1 on drift, 2 on error                                                                                                                  |
-| `… token <owner/repo>`                                                                  | Sets what's missing of the `CLAUDE_CODE_OAUTH_TOKEN` repo secret and the `agent` environment (main only, own secret); §3 step 1                            |
-| `… finish <owner/repo> --ref <sha> --branch baseline/<sha7>`                            | Adds the workflows and agent settings a registration PR opened before AI-563 left out to that PR's branch; missing ones only (AI-113). Newer PRs hold them |
+| Command                                                                                 | Does                                                                                                                                                                                                                                                                                     |
+| --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npx -y github:albernhagen/andy-intelligence#v1.3.0 onboard [owner/repo] [--ref <ref>]` | End to end (§3, AI-410): reviewer token, `files`, the PR's checks and one merge prompt (existing repo), `apply`, `check`. Run again to resume                                                                                                                                            |
+| `… files <owner/repo> [--ref <ref>]`                                                    | Clones the repo, writes the files, runs `pnpm install` (lockfile + hooks). Empty repo: pushes to `main`. Otherwise: opens a PR from `baseline/<sha>`                                                                                                                                     |
+| `… apply <owner/repo> [--dry-run]`                                                      | Sets repo, security, Actions, labels and `protect-main` ruleset (without `github/source-only.json` checks); `--dry-run` only prints the diff. Doesn't read the project's baseline config: on a project with off or kept-local rules it undoes them until the App's next rollout (AI-603) |
+| `… check <owner/repo> [--only repo,security,actions,labels,ruleset,tags,files]`         | Prints drift; exit 1 on drift, 2 on error                                                                                                                                                                                                                                                |
+| `… token <owner/repo>`                                                                  | Sets what's missing of the `CLAUDE_CODE_OAUTH_TOKEN` repo secret and the `agent` environment (main only, own secret); §3 step 1                                                                                                                                                          |
+| `… finish <owner/repo> --ref <sha> --branch baseline/<sha7>`                            | Adds the workflows and agent settings a registration PR opened before AI-563 left out to that PR's branch; missing ones only (AI-113). Newer PRs hold them                                                                                                                               |
 
 Before you start: `gh auth status` shows you logged in; Node 22+; `pnpm` (or `npx` falls back to pnpm 10.28.0). The baseline commit uses your git identity where you run it: if your global `user.email` is private, run from a folder whose git config sets your noreply address (GitHub rejects the push otherwise).
 
@@ -52,6 +52,8 @@ npx -y github:albernhagen/andy-intelligence#v1.3.0 check albernhagen/andy-intell
 
 ### 1a. After a PR changes `github/ruleset-main.json` merges
 
+Since AI-577 you don't have to remember this: the merge puts a Needs-you ticket "Apply andy-intelligence's changed ruleset" on project AI with these commands at the merge commit and a link to the rulesets page; move it to Done once applied. The App never applies the source's own rules (ADR-0173; Andy kept that, 2026-12-06). Managed repos need nothing: see below.
+
 Apply only the ruleset to andy-intelligence, then check it took effect (e.g. AI-352 adds `sandbox-self-test`, `agent-evals`):
 
 ```sh
@@ -64,7 +66,7 @@ Then open any PR: the new checks show as **Required** in its checks list.
 
 **When a PR renames required checks** (e.g. AI-555: `actionlint` and `terraform` into `check`; `codeql (…)` into `codeql`; `trufflehog`, `dependency-review`, `terraform-misconfig` and the image scan into `scans`; `agent-evals-plumbing` into `sandbox-self-test`): that PR itself never reports the old names, so merge it with your admin bypass, then apply the ruleset above right away. Until you apply it, every other PR waits on old names that no longer report. The `$SHA` is the merge commit.
 
-A managed repo gets the new jobs with its next baseline update PR, which has the same problem: merge it with your bypass, then run the same `apply` and `check --only ruleset` for that repo.
+A managed repo gets the new jobs with its next baseline update PR (`baseline/update-<sha7>`), which has the same problem: merge it with your bypass. Since AI-577 the control plane then applies the baseline GitHub settings from `main`, ruleset included, to that repo on its own, requiring only the checks the merged `.andy/baseline.json` version (on `main`) also requires. If it can't (e.g. a 403 before the Administration grant, runbook `github-app.md` §8), the project's Needs-you ticket "Baseline GitHub settings not applied" names the repo, the reason and the `apply` command.
 
 ### 1b. Code-owner review on kept paths (AI-217, once per repo; not enforced: AI-380)
 

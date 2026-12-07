@@ -1,4 +1,5 @@
-import { test, type Page } from "@playwright/test";
+import { type Page } from "@playwright/test";
+import { test } from "./test";
 import { expect } from "./screen-expect";
 import { onboardingFixture } from "../src/lib/onboarding-fixture";
 import { expectShellLoaded } from "./shell";
@@ -10,8 +11,6 @@ import { PROPOSED_PLAN, mockApproveStep, mockBriefStep, mockOnboarding } from ".
  * hand step with its commands, link and Mark done, a live step the App couldn't read, and the
  * repo limits naming what fails. Beside setup.spec.ts (AI-373's approve step).
  */
-
-const SEED_NOW = new Date("2026-11-04T15:00:00.000Z");
 
 /** The reviewer token step is current: everything before it done, it waits for a mark. */
 const AT_REVIEWER_TOKEN = onboardingFixture(
@@ -25,7 +24,6 @@ const AT_REVIEWER_TOKEN = onboardingFixture(
 );
 
 async function openStep(page: Page, onboarding = AT_REVIEWER_TOKEN, heading = "Reviewer token") {
-  await page.clock.setFixedTime(SEED_NOW);
   await mockBriefStep(page);
   await mockOnboarding(page, onboarding);
   await page.goto("/p/ai/setup");
@@ -143,7 +141,6 @@ test("setup: the system's steps are progress lines, Andy's the cards", async ({ 
 });
 
 test("setup: every step done links to the roadmap", async ({ page }) => {
-  await page.clock.setFixedTime(SEED_NOW);
   await mockApproveStep(page, { ...PROPOSED_PLAN, status: "approved" });
   await mockOnboarding(page, onboardingFixture());
   await page.goto("/p/ai/setup");

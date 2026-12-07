@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CatchUpId } from "./catch-ups";
 import { Timestamp } from "./common";
 
 /**
@@ -102,3 +103,78 @@ export const BaselineConfig = z.object({
   updatedAt: Timestamp,
 });
 export type BaselineConfig = z.infer<typeof BaselineConfig>;
+
+// ── The settings screen and MCP (AI-586) ──────────────────────────────────────
+
+/** What a configurable baseline item is: a manifest path or a ruleset rule. */
+export const BaselineItemKind = z.enum(["path", "rule"]);
+export type BaselineItemKind = z.infer<typeof BaselineItemKind>;
+
+/** How the screen groups an item: workflows, agent settings, other files, lines files, rules. */
+export const BaselineItemGroup = z.enum(["workflow", "agent", "file", "lines", "rule"]);
+export type BaselineItemGroup = z.infer<typeof BaselineItemGroup>;
+
+/** One configurable item with its state; everything not stored follows. */
+export const BaselineConfigItem = z.object({
+  kind: BaselineItemKind,
+  /** The manifest path, or the rule as `<ruleset>/<type>`. */
+  id: z.string(),
+  group: BaselineItemGroup,
+  state: BaselineItemState,
+  reason: z.string().nullable(),
+  /** On the security floor: always follows; the setters refuse it. */
+  floor: z.boolean(),
+  keptAtVersion: z.string().nullable(),
+  /** The required checks turning this workflow off drops from the ruleset. */
+  checks: z.array(z.string()),
+  updatedAt: Timestamp.nullable(),
+});
+export type BaselineConfigItem = z.infer<typeof BaselineConfigItem>;
+
+/** A platform catch-up and whether this project skips it. */
+export const BaselineCatchUpItem = z.object({
+  id: z.string(),
+  title: z.string(),
+  /** Why it is skipped here; null: not skipped. */
+  skipReason: z.string().nullable(),
+  updatedAt: Timestamp.nullable(),
+});
+export type BaselineCatchUpItem = z.infer<typeof BaselineCatchUpItem>;
+
+/** A project's baseline configuration as the settings screen and MCP `get_baseline_config` show it. */
+export const BaselineConfigView = z.object({
+  projectId: z.string(),
+  /** The stored config's version (pass back to detect a concurrent edit); null: none stored. */
+  updatedAt: Timestamp.nullable(),
+  autoUpdatePausedUntil: Timestamp.nullable(),
+  items: z.array(BaselineConfigItem),
+  catchUps: z.array(BaselineCatchUpItem),
+  /** Items off or kept local (floor entries excluded): the section header's count. */
+  deviations: z.number().int().nonnegative(),
+  /** Stored deviations on the security floor, ignored (followed). */
+  floorIgnored: z.array(z.string()),
+  /** Stored paths the manifest no longer has, ignored. */
+  stale: z.array(z.string()),
+});
+export type BaselineConfigView = z.infer<typeof BaselineConfigView>;
+
+/** Set one item's state. `follow` clears it; `off` and `keep-local` need a reason. */
+export const SetBaselineItemRequest = z.strictObject({
+  kind: BaselineItemKind,
+  id: z.string().min(1).max(200),
+  state: BaselineItemState,
+  reason: z.string().max(BASELINE_REASON_MAX).nullable().optional(),
+  keptAtVersion: z
+    .string()
+    .regex(/^[0-9a-f]{7,40}$/)
+    .nullable()
+    .optional(),
+});
+export type SetBaselineItemRequest = z.infer<typeof SetBaselineItemRequest>;
+
+/** Skip a catch-up here with a reason, or (reason null) stop skipping it. */
+export const SetCatchUpSkipRequest = z.strictObject({
+  catchUpId: CatchUpId,
+  reason: z.string().max(BASELINE_REASON_MAX).nullable(),
+});
+export type SetCatchUpSkipRequest = z.infer<typeof SetCatchUpSkipRequest>;

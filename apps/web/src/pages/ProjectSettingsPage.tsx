@@ -9,6 +9,7 @@ import {
 } from "@andy/contracts";
 import { suggestedMergeMode } from "@andy/domain";
 import { LayerOrderHint } from "@/components/RouteLayers";
+import { BaselineConfigTable } from "@/components/BaselineConfigTable";
 import { BaselineStatus } from "@/components/BaselineStatus";
 import { LogoSettings } from "@/components/LogoSettings";
 import { ProjectMark } from "@/components/ProjectMark";
@@ -34,7 +35,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { OptionCards } from "@/components/ui/option-cards";
-import { useProjects, useSetupChecklist, useUpdateProject } from "@/lib/queries";
+import { useBaselineConfig, useProjects, useSetupChecklist, useUpdateProject } from "@/lib/queries";
 import { showsError } from "@/lib/live";
 import { dateOnly } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -47,6 +48,7 @@ import {
 } from "@/lib/settings-labels";
 import {
   PROJECT_SETTINGS_SECTIONS,
+  deviationLabel,
   projectSettingsSection,
   renamedSection,
   type ProjectSettingsSectionId,
@@ -94,7 +96,10 @@ export function ProjectSettingsPage() {
       <SectionNav project={project} current={current.id} />
       <div role="region" aria-label="Settings" className="min-w-0 space-y-3">
         <header className="space-y-0.5">
-          <h3 className="text-lg font-semibold">{current.title}</h3>
+          <h3 className="flex items-baseline gap-2 text-lg font-semibold">
+            {current.title}
+            {current.id === "baseline" && <DeviationCount projectId={project.id} />}
+          </h3>
           <p className="text-sm text-muted-foreground">{current.what}</p>
         </header>
         <Section id={current.id} project={project} />
@@ -111,6 +116,7 @@ export function ProjectSettingsPage() {
 function SectionNav({ project, current }: { project: Project; current: SectionId }) {
   const setup = useSetupChecklist(project.id).data;
   const left = setup && !setup.complete ? setup.items.filter((i) => i.status !== "done").length : 0;
+  const deviations = useBaselineConfig(project.id).data?.deviations ?? 0;
   return (
     <div className="min-w-0 space-y-2">
       <h2 className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -139,6 +145,11 @@ function SectionNav({ project, current }: { project: Project; current: SectionId
                 {s.id === "setup" && left > 0 && (
                   <span className="text-2xs font-medium text-attention tabular-nums">
                     {left} left
+                  </span>
+                )}
+                {s.id === "baseline" && deviations > 0 && (
+                  <span className="text-2xs font-medium text-attention tabular-nums">
+                    {deviationLabel(deviations)}
                   </span>
                 )}
               </Link>
@@ -173,7 +184,12 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
         </section>
       );
     case "baseline":
-      return <BaselineStatus projectId={project.id} />;
+      return (
+        <div className="space-y-4">
+          <BaselineConfigTable projectId={project.id} />
+          <BaselineStatus projectId={project.id} />
+        </div>
+      );
     case "logo":
       return <LogoSettings project={project} />;
     case "automation":
@@ -542,4 +558,11 @@ function MergeModePicker({ project }: { project: Project }) {
       <SaveError state={update} />
     </div>
   );
+}
+
+/** Baseline's header count (AI-586): items off or kept local; nothing while it follows. */
+function DeviationCount({ projectId }: { projectId: string }) {
+  const n = useBaselineConfig(projectId).data?.deviations ?? 0;
+  if (n === 0) return null;
+  return <span className="text-sm font-medium text-attention">{deviationLabel(n)}</span>;
 }

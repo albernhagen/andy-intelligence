@@ -25,7 +25,17 @@ export function configFor(
   config: BaselineConfig,
   repo: string,
   source: string,
-  opts?: { tagAppId?: number | null },
+  opts?: { tagAppId?: number | null; project?: ProjectBaseline | null },
+): BaselineConfig;
+/** A project's resolved baseline config, as the rollout applies it (AI-585). */
+export interface ProjectBaseline {
+  droppedChecks?: string[];
+  rulesOff?: string[];
+  rulesKeptLocal?: string[];
+}
+export function withProjectBaseline(
+  config: BaselineConfig,
+  project: ProjectBaseline,
 ): BaselineConfig;
 export function applySections(
   gh: Gh,

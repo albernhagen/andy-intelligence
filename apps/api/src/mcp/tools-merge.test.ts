@@ -480,40 +480,65 @@ describe("merge_pr while main is red (AI-382)", () => {
     return { ...t, main, mainCheckHook };
   }
 
-  it("GivenARequiredCheckFailedOnMain_WhenMergePrIsCalled_ThenItWaitsWithMainRedAndIsQueuedNotMerged", async () => {
+  it("GivenARequiredCheckFailedOnMain_WhenMergePrIsCalledForAPrBehindMain_ThenItWaitsWithMainRedAndIsQueuedNotMergedOrSynced", async () => {
     const t = await redMain("failure");
+    t.host.behindDefault.add(HEAD);
     const res = await t.mergePr();
     expect(res.isError).toBe(false);
     expect(res.data).toMatchObject({
       merged: false,
       verdict: "wait",
-      reasons: ["main_red"],
+      reasons: ["behind_default_branch", "main_red"],
       queued: true,
       queuePosition: 1,
       queueNote: "main_red: ci",
     });
     expect(t.host.merges).toEqual([]);
+    expect(t.host.branchUpdates).toEqual([]);
   });
 
-  it("GivenAPrHeldForMainRed_WhenMainsCheckPassesAndItsWebhookArrives_ThenThePrMergesWithNoOneCallingAgain", async () => {
+  it("GivenMainRed_WhenMergePrIsCalledForAnUpToDatePrWhoseHeadPassesTheRedCheck_ThenItMergesAsAFix", async () => {
     const t = await redMain("failure");
-    await t.mergePr();
-    // Still red: a check finishing on main doesn't merge anything.
-    expect((await t.mainCheckHook("m-1")).status).toBe(200);
+    const res = await t.mergePr();
+    expect(res.data).toMatchObject({ merged: true, verdict: "merge", reasons: [] });
+    expect(t.host.merges).toEqual([{ fullName: REPO, number: 7, sha: HEAD }]);
+  });
+
+  it("GivenMainRed_WhenTheUpToDatePrsOwnRedCheckFailed_ThenItIsHeldNotMerged", async () => {
+    const t = await redMain("failure");
+    const pr = t.host.pullRequests.get(7)!;
+    pr.checks = {
+      items: pr.checks.items.map((c) => (c.name === "ci" ? { ...c, conclusion: "failure" } : c)),
+      complete: true,
+    };
+    const res = await t.mergePr();
+    expect(res.data).toMatchObject({ merged: false, verdict: "wait" });
+    expect(res.data.reasons).toContain("main_red");
     expect(t.host.merges).toEqual([]);
+  });
+
+  it("GivenAPrHeldForMainRed_WhenMainsCheckPassesAndItsWebhookArrives_ThenTheQueueResumesWithNoOneCallingAgain", async () => {
+    const t = await redMain("failure");
+    // Behind main: held, never synced into the red tip (AI-596: up to date, it would be a fix).
+    t.host.behindDefault.add(HEAD);
+    await t.mergePr();
+    // Still red: a check finishing on main doesn't sync or merge anything.
+    expect((await t.mainCheckHook("m-1")).status).toBe(200);
+    expect(t.host.branchUpdates).toEqual([]);
 
     t.main.ci = "success";
     // A check finishing on another commit doesn't wake the held queue.
     expect((await t.mainCheckHook("m-2", "e".repeat(40))).status).toBe(200);
-    expect(t.host.merges).toEqual([]);
+    expect(t.host.branchUpdates).toEqual([]);
     expect((await t.mainCheckHook("m-3")).status).toBe(200);
-    expect(t.host.merges).toEqual([{ fullName: REPO, number: 7, sha: HEAD }]);
-    const events = await t.tracker.listEvents("ai", t.ticket.id);
-    expect(events.some((e) => e.body?.includes("merge_pr merged PR #7"))).toBe(true);
+    // Green: the queue goes on unasked, syncing the PR onto main.
+    expect(t.host.branchUpdates).toEqual([{ fullName: REPO, number: 7, sha: HEAD }]);
+    expect(t.host.merges).toEqual([]);
   });
 
   it("GivenAPrHeldForMainRed_WhenStatusAndTheDigestAreRead_ThenBothShowTheHoldWithTheFailingCheck", async () => {
     const t = await redMain("failure");
+    t.host.behindDefault.add(HEAD);
     await t.mergePr();
     const status = await t.call("status");
     expect(status.data.mergeHolds).toEqual([
