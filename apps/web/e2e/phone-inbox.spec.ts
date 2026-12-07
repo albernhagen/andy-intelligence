@@ -54,7 +54,7 @@ test("phone inbox: answer a question with one tap and with typed text", async ({
 
   // Another ticket: an answered question leaves until the refetch brings it back (the answer was
   // intercepted), so the queue settles before stepping to the next one.
-  await expect(page.getByText(/^Ticket \d of 4/)).toBeVisible();
+  await expect(page.getByText(/^\d of 4/)).toBeVisible();
   const other = await showQuestion(page, "Keep backups for 7 or 30 days?");
   const field = other.getByRole("textbox", { name: "Your answer" });
   expect(await field.evaluate((el) => getComputedStyle(el).fontSize)).toBe("16px");
