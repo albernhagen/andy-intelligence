@@ -181,9 +181,28 @@ describe("buildProfile", () => {
       expect(deny).toContain(rule);
   });
 
-  it("GivenUnknownStep_WhenBuilt_ThenThrows", () => {
-    expect(() => build("deploy")).toThrow(/unknown step/);
+  it("GivenAStepWithNoEntry_WhenBuilt_ThenItGetsReadOnlyToolsOnly", () => {
+    // ADR-0224: a new read-only procedure needs no profile entry.
+    const { allow, deny } = build("new-review").permissions;
+    expect(allow).toEqual(expect.arrayContaining(["Read", "Glob", "Grep"]));
+    for (const tool of ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch"]) {
+      expect(allow).not.toContain(tool);
+      expect(deny).toContain(tool);
+    }
+    expect(build("new-review").sandbox).toBeUndefined();
+  });
+
+  it("GivenAWriteStepWithNoRulesOrABadName_WhenBuilt_ThenThrows", () => {
+    const steps = Object.fromEntries(
+      Object.entries(profile.steps).filter(([name]) => name !== "build"),
+    );
+    for (const step of ["build", "sync", "fix"])
+      expect(() => buildProfile({ profile: { ...profile, steps }, step, root: "/r" })).toThrow(
+        /unknown step/,
+      );
     expect(() => build("toString")).toThrow(/unknown step/);
+    expect(() => build("__proto__")).toThrow(/unknown step/);
+    expect(() => build("../build")).toThrow(/unknown step/);
   });
 
   it("GivenTwoBuilds_WhenBuilt_ThenBaseProfileIsNotMutated", () => {
@@ -272,10 +291,10 @@ describe("CLI", () => {
     expect(deny.some((rule) => rule.includes("//work/proj"))).toBe(false);
   });
 
-  it("GivenUnknownStep_WhenRun_ThenExitsNonZero", () => {
+  it("GivenABadStepName_WhenRun_ThenExitsNonZero", () => {
     const result = spawnSync(
       process.execPath,
-      [script, "--step", "deploy", "--out", join(dir, "x.json")],
+      [script, "--step", "Deploy", "--out", join(dir, "x.json")],
       {
         encoding: "utf8",
       },

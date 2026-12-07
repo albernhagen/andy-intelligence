@@ -1,4 +1,4 @@
-# Kept kinds (ADR-0124 in andy-intelligence): the paths only Andy merges, in every merge mode.
+# Kept kinds (ADR-0124, narrowed by ADR-0224, in andy-intelligence): the paths only Andy merges, in every merge mode.
 # The control plane's gate and MCP merge_pr refuse them in code. The baseline's `protect-main`
 # ruleset asks for a code owner's review on them; GitHub does not enforce that when the only
 # code owner authors the PR (AI-380, onboard-a-repo.md §1b in andy-intelligence). Every other
@@ -22,8 +22,14 @@
 **/.claude/settings.json @albernhagen
 **/CODEOWNERS @albernhagen
 /platform/actions/** @albernhagen
-/platform/baseline/** @albernhagen
-/platform/procedures/** @albernhagen
+/platform/baseline/github/** @albernhagen
+/platform/baseline/manifest.json @albernhagen
+/platform/baseline/parity.json @albernhagen
+/platform/procedures/adversarial-review* @albernhagen
+/platform/procedures/security-review* @albernhagen
+/platform/procedures/threat-model.md @albernhagen
+/platform/procedures/ship-pr.md @albernhagen
+/platform/procedures/verify* @albernhagen
 /platform/evals/** @albernhagen
 /scripts/review-* @albernhagen
 /packages/domain/src/gate* @albernhagen

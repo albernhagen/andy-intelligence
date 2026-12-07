@@ -267,6 +267,38 @@ describe("path lists", () => {
       ]),
     ).toHaveLength(2);
   });
+
+  it("GivenWhatJudgesOrMergesAPr_WhenChecked_ThenItIsKept", () => {
+    // ADR-0224: the judging procedures and the baseline's GitHub settings and file lists.
+    const judging = [
+      "platform/procedures/adversarial-review.md",
+      "platform/procedures/adversarial-review.schema.json",
+      "platform/procedures/security-review.md",
+      "platform/procedures/threat-model.md",
+      "platform/procedures/ship-pr.md",
+      "platform/procedures/verify.md",
+      "platform/procedures/verify.schema.json",
+      "platform/baseline/github/rulesets/protect-main.json",
+      "platform/baseline/manifest.json",
+      "platform/baseline/parity.json",
+    ];
+    expect(keptFiles(judging.map((p) => file(p)))).toEqual(judging);
+  });
+
+  it("GivenProductProceduresAndBaselineEngineCode_WhenChecked_ThenNotKept", () => {
+    // ADR-0224: product-step prompts, the baseline's engine, its tests and catch-up.json.
+    const released = [
+      "platform/procedures/refine.md",
+      "platform/procedures/build.md",
+      "platform/procedures/plan-epic.schema.json",
+      "platform/procedures/summarize.md",
+      "platform/baseline/baseline.mjs",
+      "platform/baseline/files.test.mjs",
+      "platform/baseline/github.mjs",
+      "platform/baseline/catch-up.json",
+    ];
+    expect(keptFiles(released.map((p) => file(p)))).toEqual([]);
+  });
 });
 
 describe("openFindingsOn", () => {

@@ -5,10 +5,12 @@
  */
 
 /**
- * Kept kinds (ADR-0124): Andy merges these in every mode. "Who merges": the rule, its code and
- * the documents that state it. "What judges a PR": CI, the baseline, CODEOWNERS, the review
- * scripts, procedures and evals, and the gate. PRs that need Andy's hands (Terraform apply, a
- * secret, an external account) and doubt stay procedural; `infra/**` here covers the first.
+ * Kept kinds (ADR-0124, narrowed by ADR-0224): Andy merges these in every mode. "Who merges": the
+ * rule, its code and the documents that state it. "What judges a PR": CI, the baseline's GitHub
+ * settings and file lists, CODEOWNERS, the review scripts, the procedures that judge or merge a
+ * PR, evals, and the gate. Product-step procedures and the baseline's engine code are not kept.
+ * PRs that need Andy's hands (Terraform apply, a secret, an external account) and doubt stay
+ * procedural; `infra/**` here covers the first.
  */
 export const KEPT_PATHS: readonly string[] = [
   // Who merges.
@@ -25,8 +27,17 @@ export const KEPT_PATHS: readonly string[] = [
   "**/.claude/settings.json",
   "**/CODEOWNERS",
   "platform/actions/**",
-  "platform/baseline/**",
-  "platform/procedures/**",
+  // ADR-0224: the baseline's GitHub settings and the lists of what it carries; its engine code and
+  // catch-up.json are not kept.
+  "platform/baseline/github/**",
+  "platform/baseline/manifest.json",
+  "platform/baseline/parity.json",
+  // ADR-0224: the procedures that judge or merge a PR; product-step prompts are not kept.
+  "platform/procedures/adversarial-review*",
+  "platform/procedures/security-review*",
+  "platform/procedures/threat-model.md",
+  "platform/procedures/ship-pr.md",
+  "platform/procedures/verify*",
   "platform/evals/**",
   "scripts/review-*",
   "packages/domain/src/gate*",
