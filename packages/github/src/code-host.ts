@@ -44,6 +44,7 @@ import {
   IMAGE_SCAN_ARTIFACT,
   IMAGE_SCAN_FILE,
   IMAGE_SCAN_FILE_MAX,
+  IMAGE_SCAN_PAGES,
   IMAGE_SCAN_ZIP_MAX,
   pickImageScanArtifact,
   readZipEntry,
@@ -1328,14 +1329,21 @@ export class GitHubCodeHost implements CodeHost {
     const repo = client && (await this.getRepo(fullName));
     if (!client || !repo) return null;
     try {
-      const res = await client.octokit.request("GET /repos/{owner}/{repo}/actions/artifacts", {
-        ...client.repo,
-        name: IMAGE_SCAN_ARTIFACT,
-        per_page: 50,
-      });
-      const data = res.data as { artifacts?: unknown };
-      const artifacts = Array.isArray(data.artifacts) ? (data.artifacts as unknown[]) : [];
-      const picked = pickImageScanArtifact(artifacts, repo.defaultBranch);
+      // Other runs' artifacts of the same name (a fork PR's) could push main's off one page:
+      // read on until a default-branch one shows, at most IMAGE_SCAN_PAGES pages.
+      let picked: ReturnType<typeof pickImageScanArtifact> = null;
+      for (let page = 1; page <= IMAGE_SCAN_PAGES && !picked; page++) {
+        const res = await client.octokit.request("GET /repos/{owner}/{repo}/actions/artifacts", {
+          ...client.repo,
+          name: IMAGE_SCAN_ARTIFACT,
+          per_page: 100,
+          page,
+        });
+        const data = res.data as { artifacts?: unknown };
+        const artifacts = Array.isArray(data.artifacts) ? (data.artifacts as unknown[]) : [];
+        picked = pickImageScanArtifact(artifacts, repo.defaultBranch);
+        if (artifacts.length < 100) break;
+      }
       if (!picked || picked.size > IMAGE_SCAN_ZIP_MAX) return { status: "none" };
       const key = fullName.toLowerCase();
       const hit = this.imageScans.get(key);

@@ -207,6 +207,33 @@ describe("listImageScanFindings", () => {
     expect(zips).toHaveLength(1);
   });
 
+  it("GivenAFullPageOfOtherRunsArtifacts_WhenRead_ThenTheNextPageFindsMains", async () => {
+    const other = Array.from({ length: 100 }, (_, i) =>
+      artifact({ id: 1000 + i, created_at: "2026-12-08T00:00:00Z" }, { head_repository_id: 2 }),
+    );
+    const fetch = fake(routes());
+    const pages = fake(
+      routes({
+        [`GET ${R}/actions/artifacts`]: () => json(200, { artifacts: other }),
+      }),
+    );
+    // Page 1: 100 fork artifacts; page 2: main's.
+    let call = 0;
+    const paged = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+      );
+      if (url.pathname.endsWith("/actions/artifacts")) {
+        call++;
+        return url.searchParams.get("page") === "2" ? fetch(input, init) : pages(input, init);
+      }
+      return fetch(input, init);
+    });
+    const listing = await host(paged).listImageScanFindings("albernhagen/andy-intelligence");
+    expect(listing).toMatchObject({ status: "ok" });
+    expect(call).toBe(2);
+  });
+
   it("GivenAForbiddenRead_WhenRead_ThenNoPermission", async () => {
     const fetch = fake(
       routes({

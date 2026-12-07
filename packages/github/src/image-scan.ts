@@ -21,6 +21,8 @@ export const IMAGE_SCAN_FILE = "image-packages.json";
 export const IMAGE_SCAN_ZIP_MAX = 5 * 1024 * 1024;
 export const IMAGE_SCAN_FILE_MAX = 10 * 1024 * 1024;
 export const IMAGE_SCAN_FINDINGS_MAX = 200;
+/** Artifact list pages (100 each) read to find the default branch's newest list. */
+export const IMAGE_SCAN_PAGES = 3;
 
 type Artifact = {
   id?: unknown;
