@@ -26,3 +26,22 @@ test("a missing element still fails", async ({ page }) => {
     .catch(() => true);
   base(failed, "toShowScreen must not swallow a missing element").toBe(true);
 });
+
+// AI-612: a capture taller than the viewport is taken at a viewport grown to fit it, never by
+// Chromium resizing the window mid-capture (seen by the page as 1 px wide), and the size comes back.
+test("a capture taller than the viewport grows it first and restores it", async ({ page }) => {
+  const before = page.viewportSize()!;
+  const tall = before.height * 2;
+  await page.setContent(`<div id="tall" style="height:${tall}px;background:#888"></div>`);
+  const sizes: { width: number; height: number }[] = [];
+  const setViewportSize = page.setViewportSize.bind(page);
+  page.setViewportSize = (size) => {
+    sizes.push(size);
+    return setViewportSize(size);
+  };
+
+  await expect(page.locator("#tall")).toShowScreen("screen-expect-tall.png");
+
+  base(sizes[0], "grown to fit before the capture").toEqual({ width: before.width, height: tall });
+  base(page.viewportSize(), "restored after").toEqual(before);
+});

@@ -39,23 +39,34 @@ describe("QueryError", () => {
   it("GivenASecondFailureWithTheSameWords_WhenShown_ThenTheLineIsNew", () => {
     const refused = () => new ApiError(500, "Refused", []);
     const { rerender } = render(<QueryError error={refused()} />);
-    const first = screen.getByRole("alert");
+    const first = screen.getByText("Refused");
 
     rerender(<QueryError error={refused()} />);
 
-    const second = screen.getByRole("alert");
-    expect(second.textContent).toBe(first.textContent);
+    const second = screen.getByText("Refused");
     expect(second).not.toBe(first);
     expect(second.className).toContain("animate-enter");
+  });
+
+  it("GivenARetriedReadFailsAgain_WhenShown_ThenRetryKeepsFocus", () => {
+    const failed = () => new ApiError(502, "request failed (502)", [], false);
+    const { rerender } = render(<QueryError error={failed()} onRetry={() => {}} />);
+    const retry = screen.getByRole("button", { name: "Retry" });
+    retry.focus();
+
+    rerender(<QueryError error={failed()} onRetry={() => {}} />);
+
+    expect(screen.getByRole("button", { name: "Retry" })).toBe(retry);
+    expect(document.activeElement).toBe(retry);
   });
 
   it("GivenTheSameFailure_WhenShownAgain_ThenTheLineStays", () => {
     const error = new ApiError(500, "Refused", []);
     const { rerender } = render(<QueryError error={error} />);
-    const first = screen.getByRole("alert");
+    const first = screen.getByText("Refused");
 
     rerender(<QueryError error={error} />);
 
-    expect(screen.getByRole("alert")).toBe(first);
+    expect(screen.getByText("Refused")).toBe(first);
   });
 });
