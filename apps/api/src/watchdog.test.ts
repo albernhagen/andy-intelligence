@@ -255,7 +255,7 @@ describe("weekly system reviews pass (AI-588)", () => {
     expect(await runs.listActive(project.id)).toEqual([]);
   });
 
-  it("GivenAProjectWithTheReviewOn_WhenThePassArrives_ThenItsArchitectureReviewStartsOnce", async () => {
+  it("GivenAProjectWithTheReviewOn_WhenThePassArrives_ThenEachLiveReviewStartsOnce", async () => {
     const { pass, runs, project } = await setup();
 
     const res = await pass();
@@ -263,13 +263,18 @@ describe("weekly system reviews pass (AI-588)", () => {
     const body = (await res.json()) as { results: unknown[]; next: string };
     expect(body.results).toEqual([
       { projectId: project.id, type: "architecture", outcome: "started" },
+      { projectId: project.id, type: "design", outcome: "started" },
     ]);
-    expect(await runs.listActive(project.id)).toEqual([
-      expect.objectContaining({ step: "architecture-review", ticketId: null }),
-    ]);
+    expect(await runs.listActive(project.id)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ step: "architecture-review", ticketId: null }),
+        expect.objectContaining({ step: "design-review", ticketId: null }),
+      ]),
+    );
     const again = (await (await pass()).json()) as { results: unknown[] };
     expect(again.results).toEqual([
       { projectId: project.id, type: "architecture", outcome: "in_flight" },
+      { projectId: project.id, type: "design", outcome: "in_flight" },
     ]);
   });
 
@@ -278,7 +283,7 @@ describe("weekly system reviews pass (AI-588)", () => {
     const patched = await call(`/api/projects/${project.id}`, {
       method: "PATCH",
       body: JSON.stringify({
-        systemReviews: { architecture: false, design: true, product: true },
+        systemReviews: { architecture: false, design: false, product: true },
       }),
     });
     expect(patched.status).toBe(200);

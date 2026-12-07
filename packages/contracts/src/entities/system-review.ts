@@ -216,9 +216,9 @@ export const WEEKLY_REVIEW_STEPS = {
 
 /**
  * The weekly types that run: each ships with its procedure and schema in `platform/procedures/`
- * (`<step>.md`, `<step>.schema.json`). Design (AI-589) and product (AI-590) join with theirs.
+ * (`<step>.md`, `<step>.schema.json`). Design joined with AI-589; product (AI-590) joins with its own.
  */
-export const LIVE_WEEKLY_REVIEW_TYPES: readonly WeeklyReviewType[] = ["architecture"];
+export const LIVE_WEEKLY_REVIEW_TYPES: readonly WeeklyReviewType[] = ["architecture", "design"];
 
 /** The weekly type a run step reviews, or null for any other step. */
 export function weeklyReviewTypeOf(step: RunStep): WeeklyReviewType | null {

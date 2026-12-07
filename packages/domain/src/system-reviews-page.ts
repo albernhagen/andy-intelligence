@@ -75,11 +75,12 @@ const NOTE: Record<SystemReviewType, string> = {
     "Weekly, every project with the switch on (Settings → Automation), plus milestone-end reviews.",
   security:
     "Weekly on Mondays: the system security review opens a PR, recorded here when it merges.",
-  design: "A weekly design review isn't built yet.",
+  design:
+    "Weekly, every project with the switch on (Settings → Automation): screens against the repo's UX rules. Not applicable without a web UI.",
   product: "Recorded from milestone-end reviews. No weekly product review yet.",
 };
 
-/** How a review of `type` starts for `project` today; null when nothing can start one. */
+/** How a review of `type` starts for `project` today (or where it is set); null when nothing can. */
 export function reviewStart(project: Project, type: SystemReviewType): SystemReviewStart | null {
   const repo = project.repos.find((r) => REPO.test(r));
   if (type === "security") {
@@ -99,7 +100,12 @@ export function reviewStart(project: Project, type: SystemReviewType): SystemRev
       external: false,
     };
   }
-  return null;
+  // Design is weekly only (AI-589): it starts by itself; the switch is where Andy changes it.
+  return {
+    label: "Weekly review settings",
+    href: `/p/${encodeURIComponent(project.id)}/settings#automation`,
+    external: false,
+  };
 }
 
 /** A project's page from its stored runs (newest first). Pure. */
