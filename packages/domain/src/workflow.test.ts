@@ -230,6 +230,19 @@ describe("milestoneWorkflow", () => {
     expect(w.running?.label).toBe("Claude is drafting tickets for MEDI-3");
   });
 
+  it("GivenADoneEpicWithNoTicketsBesideAnOpenOne_WhenDerived_ThenNoDraftMoveForIt", () => {
+    const w = milestoneWorkflow(
+      milestone({
+        epics: [epicFact("MEDI-3", { closed: true }), epicFact("MEDI-5", { tickets: 2 })],
+        counts: { ...COUNTS, inProgress: 2 },
+        progress: { done: 0, total: 2 },
+      }),
+      NOW,
+    );
+    expect(w.current).toBe("build");
+    expect(w.action?.label ?? "").not.toMatch(/Draft tickets/);
+  });
+
   it("GivenAnEpicWithNoTickets_WhenNothingDrafts_ThenAndyStartsTheDraft", () => {
     const w = milestoneWorkflow(milestone({ epics: [epicFact("MEDI-5")] }), NOW);
     expect(w.action?.label).toBe("Draft tickets for MEDI-5");

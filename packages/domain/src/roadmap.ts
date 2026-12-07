@@ -526,6 +526,7 @@ function workflowOf(
     return {
       id: epic.id,
       key: epic.key,
+      closed: epic.stage === "done" || epic.stage === "cancelled",
       tickets: fields.progress.total,
       breakdown,
       questions: breakdown ? breakdownQuestionCounts(breakdown, facts.openQuestionIds) : null,

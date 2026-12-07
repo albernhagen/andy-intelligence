@@ -41,6 +41,8 @@ export const MILESTONE_STEPS = [
 export interface MilestoneEpicFact {
   id: string;
   key: string;
+  /** Done or Cancelled: it needs no tickets drafted. */
+  closed?: boolean;
   /** Non-epic tickets under it, not Cancelled. */
   tickets: number;
   breakdown: Pick<EpicBreakdown, "status" | "proposal"> | null;
@@ -284,8 +286,8 @@ function milestoneBreakdownShape(m: MilestoneWorkflowInput, _now: Date): Workflo
   );
   const toAnswer = waiting.find((e) => idle(e) && (e.questions?.required ?? 0) > 0);
   const toApprove = waiting.find((e) => idle(e) && (e.questions?.required ?? 0) === 0);
-  const empty = m.epics.filter((e) => e.tickets === 0 && !e.breakdown && idle(e));
-  const emptyAll = m.epics.filter((e) => e.tickets === 0);
+  const empty = m.epics.filter((e) => !e.closed && e.tickets === 0 && !e.breakdown && idle(e));
+  const emptyAll = m.epics.filter((e) => !e.closed && e.tickets === 0);
   const afterRun = first
     ? "When it finishes, its questions and draft show on the epic and in Needs-you."
     : "Then its tickets show on the epic.";
