@@ -27,9 +27,9 @@ describe("pollInterval (AI-9)", () => {
     expect(at({ idle: true, inFlight: true })).toBe(5_000);
   });
 
-  it("GivenASlowView_WhenComputed_ThenPollsEverySixtySecondsEvenWithARunInFlight", () => {
+  it("GivenASlowView_WhenComputed_ThenPollsEverySixtySecondsUnlessARunIsInFlight", () => {
     expect(at({ pace: "slow" })).toBe(60_000);
-    expect(at({ pace: "slow", inFlight: true })).toBe(60_000);
+    expect(at({ pace: "slow", inFlight: true })).toBe(5_000);
   });
 
   it("GivenConsecutiveFailures_WhenComputed_ThenBacksOffByDoublingUpToSixtySeconds", () => {

@@ -19,7 +19,10 @@ export type Counts = Milestone["counts"];
 export function useRoadmap(projectId: string | undefined) {
   const api = useApi();
   return useQuery({
-    ...useLivePoll("slow"),
+    // AI-536: live while any milestone's strip shows something running (a drafting turn or task).
+    ...useLivePoll("slow", (data: { projects: ProjectRoadmap[] }) =>
+      data.projects.some((p) => p.milestones.some((m) => m.workflow?.running)),
+    ),
     queryKey: ["roadmap", projectId ?? null],
     queryFn: async () =>
       projectId

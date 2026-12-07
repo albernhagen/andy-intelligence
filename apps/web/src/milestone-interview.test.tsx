@@ -268,38 +268,35 @@ describe("milestone interview", () => {
     const row = () => document.querySelector('[data-milestone="m1"]') as HTMLElement;
     const lead = await within(row()).findByRole("link", { name: "Interview with Claude" });
     expect(lead.getAttribute("href")).toBe("/p/ai/m/m1#milestone-interview");
-    expect(row().textContent).toContain("Next step: No epics yet.");
-    // Not reviewed: no step.
+    // AI-536: the workflow strip leads; Andy's move is the interview.
+    expect(row().textContent).toContain("Your move: No epics yet.");
+    // Not reviewed: its strip asks for the approval, not the interview.
     const later = document.querySelector('[data-milestone="m3"]') as HTMLElement;
-    expect(within(later).queryByText(/Next step/)).toBeNull();
+    expect(within(later).getByRole("region", { name: "Workflow" }).dataset.workflowStep).toBe(
+      "approve",
+    );
 
     await harness.user.click(lead);
     const form = await screen.findByRole("form", { name: "Interview with Claude" }, PAGE_LOAD);
-    expect(screen.getAllByText(/Next step:/)).toHaveLength(1);
+    expect(screen.getAllByRole("region", { name: "Workflow" })).toHaveLength(1);
     await harness.user.click(within(form).getByRole("button", { name: "Start the interview" }));
     await screen.findByRole("region", { name: "Proposal so far" });
     // Under way with a proposal: the step reopens it; the other milestone waits for this one.
-    expect(
-      await screen.findByText(/A proposal from your interview waits for your accept\./),
-    ).toBeTruthy();
+    expect(await screen.findByText(/Proposal ready: 1 epic/)).toBeTruthy();
     await harness.router.navigate({ href: "/p/ai/roadmap" });
-    const reopen = await within(row()).findByRole("link", { name: "Reopen the interview" });
-    expect(reopen.getAttribute("href")).toBe("/p/ai/m/m1#milestone-interview");
+    const accept = await within(row()).findByRole("link", { name: "Accept the proposal" });
+    expect(accept.getAttribute("href")).toBe("/p/ai/m/m1#milestone-interview");
     const other = document.querySelector('[data-milestone="m2"]') as HTMLElement;
-    expect(other.textContent).toContain("can start once the one for M1: Summaries");
+    expect(other.textContent).toContain("the one for M1: Summaries is under way");
   });
 
   it("GivenChatOff_ThenTheNextStepSaysWhy_LinksToRouting_AndOffersBreakdown", async () => {
     await page(undefined, "/p/ai/roadmap");
     const row = document.querySelector('[data-milestone="m1"]') as HTMLElement;
     expect(await within(row).findByText(/Chat with Claude is off:/)).toBeTruthy();
-    expect(within(row).getByRole("link", { name: "Model routing" }).getAttribute("href")).toBe(
-      "/p/ai/settings#models",
-    );
-    expect(within(row).getByRole("link", { name: "add an epic" }).getAttribute("href")).toBe(
-      "/p/ai/m/m1",
-    );
-    expect(row.textContent).toContain("use Breakdown to draft its tickets");
+    expect(
+      within(row).getByRole("link", { name: "Turn chat on in Model routing" }).getAttribute("href"),
+    ).toBe("/p/ai/settings#models");
   });
 
   it("GivenAMilestoneWithEpics_ThenTheRoadmapAndItsPageStillLinkItsInterview", async () => {
@@ -313,8 +310,11 @@ describe("milestone interview", () => {
     await harness.tracker.updateTicket("ai", epic.id, { fields: { milestoneId: "m1" } }, "andy");
     await harness.queryClient.invalidateQueries();
     const row = () => document.querySelector('[data-milestone="m1"]') as HTMLElement;
-    const lead = await within(row()).findByRole("link", { name: "Interview with Claude" });
-    expect(lead.getAttribute("href")).toBe("/p/ai/m/m1#milestone-interview");
+    // AI-536: its epic has no tickets, so drafting them leads; the interview stays as Refine.
+    const lead = await within(row()).findByRole("link", { name: `Draft tickets for ${epic.key}` });
+    expect(lead.getAttribute("href")).toBe(`/p/ai/t/${epic.key}#breakdown`);
+    const refine = within(row()).getByRole("link", { name: "Interview with Claude" });
+    expect(refine.getAttribute("href")).toBe("/p/ai/m/m1#milestone-interview");
     expect(row().textContent).toContain("Refine: Interview with Claude to refine it");
     expect(row().textContent).not.toContain("No epics yet");
 
