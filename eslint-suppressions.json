@@ -1101,7 +1101,7 @@
   },
   "packages/domain/src/dashboard.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 11
+      "count": 4
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 1

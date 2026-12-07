@@ -36,6 +36,7 @@ const FAKES: Record<keyof typeof METERED_READS, string> = {
   spendCapsStore: "InMemorySpendCapsStore",
   modelCatalogStore: "InMemoryModelCatalogStore",
   ticketCosts: "InMemoryTicketCostStore",
+  dashboardDays: "InMemoryDashboardDayStore",
   projectLogos: "InMemoryProjectLogoStore",
   spendNotices: "InMemorySpendNoticeLedger",
   dependencyBumps: "InMemoryDependencyBumpLedger",

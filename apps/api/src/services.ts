@@ -84,6 +84,8 @@ import {
   CostEstimates,
   bumpOnWrite,
   recordCostsOnRunEnd,
+  recordDaysOnRunEnd,
+  DashboardRunDays,
   TicketCosts,
   type EpicBranchOpener,
   AdrNumbers,
@@ -95,6 +97,7 @@ import {
   InMemoryMergeQueueStore,
   type BaselineConfigStore,
   InMemoryTicketCostStore,
+  InMemoryDashboardDayStore,
   type EventActor,
   type MilestoneReviewStore,
   type MilestoneStore,
@@ -233,6 +236,7 @@ export const METERED_READS = {
   spendCapsStore: ["getGlobal"],
   modelCatalogStore: ["get"],
   ticketCosts: ["list", "getBuild"],
+  dashboardDays: ["list"],
   projectLogos: ["get"],
   spendNotices: ["get"],
   dependencyBumps: ["get"],
@@ -267,7 +271,20 @@ export function createServices(raw: AppDeps): Services {
     notified.ticketCosts ?? new InMemoryTicketCostStore(),
     notified.runs,
   );
-  const costed = { ...notified, runs: recordCostsOnRunEnd(notified.runs, ticketCosts) };
+  // AI-624: each write that ends a task, or changes an ended task's figures, rewrites its day's
+  // stored dashboard figures. Sizes come through the ticket snapshots, set up further down.
+  const ticketsFor: { list: (projectId: string) => Promise<readonly Ticket[]> } = {
+    list: (projectId) => notified.tracker.listTickets(projectId),
+  };
+  const dashboardDays = new DashboardRunDays(
+    notified.dashboardDays ?? new InMemoryDashboardDayStore(),
+    notified.runs,
+    (projectId) => ticketsFor.list(projectId),
+  );
+  const costed = {
+    ...notified,
+    runs: recordDaysOnRunEnd(recordCostsOnRunEnd(notified.runs, ticketCosts), dashboardDays),
+  };
   const versions = costed.projectVersions;
   const bumped = versions
     ? { ...costed, ...bumpOnWrite(costed.tracker, costed.runs, versions) }
@@ -298,6 +315,7 @@ export function createServices(raw: AppDeps): Services {
   const snapshots = readCache ? new TicketSnapshots(deps.tracker) : null;
   // AI-318: the readers that need every ticket read them through the same snapshots.
   const tickets = new ProjectTickets(deps.tracker, versions ?? null, snapshots);
+  ticketsFor.list = (projectId) => tickets.list(projectId);
   // Board reads served through the read cache: board polls, work lists and roadmaps (ADR-0126).
   const board = new BoardReader(deps.tracker, deps.runs, readCache, snapshots, ticketCosts);
 
@@ -1207,7 +1225,7 @@ export function createServices(raw: AppDeps): Services {
     ),
     mergeHolds,
     // AI-295: one reader each for the Dashboards routes and MCP `dashboard`.
-    dashboard: new DashboardReader(deps.tracker, deps.runs, tickets),
+    dashboard: new DashboardReader(deps.tracker, dashboardDays, tickets),
     dora: new DoraReader(deps.tracker, deps.deployments ?? null, now),
     publicUrl: deps.mcp?.publicUrl ?? null,
   };
