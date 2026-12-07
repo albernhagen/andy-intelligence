@@ -87,6 +87,7 @@ import {
 import {
   InMemoryBaselineConfigStore,
   InMemoryMergeQueueStore,
+  type BaselineConfigStore,
   InMemoryTicketCostStore,
   type EventActor,
   type MilestoneReviewStore,
@@ -145,6 +146,8 @@ export interface Services extends Required<ToolServices> {
   fixer: CiFixRuns;
   /** The merge queue per repo (AI-110), shared by the gate and `merge_pr`; null without GitHub. */
   mergeQueue: MergeQueue | null;
+  /** Per-project baseline configs (AI-582, ADR-0217): read by drift, update PRs and rollout. */
+  baselineConfigs: BaselineConfigStore;
   /** The `epic` merge mode (AI-216): epic branches for builds and the epic PR. */
   epicMode: EpicMode;
   dispatchNext: (projectId: string, wakeWaiters?: boolean) => Promise<unknown>;
@@ -1053,7 +1056,9 @@ export function createServices(raw: AppDeps): Services {
       connection ? new ConnectedCodeHost(connection) : null,
       now,
       catchUps,
+      baselineConfigs,
     ),
+    baselineConfigs,
     catchUps,
     baselineConfig,
     // AI-445: the What's next card and MCP `next_actions` share this reader.

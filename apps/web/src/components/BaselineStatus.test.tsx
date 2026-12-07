@@ -89,4 +89,44 @@ describe("baseline settings", () => {
     const [t] = await h.tracker.listTickets("web");
     expect(t?.title).toBe("Catch up: Share one module graph per vitest worker");
   });
+
+  it("GivenAKeptFileAndAnOffWorkflow_WhenOpened_ThenTheyShowAsDeviationsWithReasonsNotDrift", async () => {
+    const h = await open();
+    const at = "2026-12-06T00:00:00.000Z";
+    const meta = { updatedAt: at, updatedBy: "user:andy" };
+    await h.baselineConfigs.put(
+      {
+        projectId: "web",
+        items: {
+          "lefthook.yml": {
+            state: "keep-local",
+            reason: "Own **hooks**",
+            keptAtVersion: null,
+            ...meta,
+          },
+          ".github/workflows/e2e.yml": {
+            state: "off",
+            reason: "No UI yet",
+            keptAtVersion: null,
+            ...meta,
+          },
+        },
+        rules: {},
+        catchUpSkips: {},
+        autoUpdatePausedUntil: null,
+        updatedAt: at,
+      },
+      null,
+    );
+    await h.queryClient.invalidateQueries();
+    const kept = within(
+      await screen.findByRole("list", { name: `${TARGET} deviations` }, { timeout: 5000 }),
+    );
+    expect(kept.getByText("lefthook.yml")).toBeTruthy();
+    expect(kept.getByText("Kept local")).toBeTruthy();
+    expect(kept.getByText("hooks").tagName).toBe("STRONG");
+    expect(kept.getByText("No UI yet")).toBeTruthy();
+    const drift = within(screen.getByRole("list", { name: `${TARGET} drift` }));
+    expect(drift.queryByText("lefthook.yml")).toBeNull();
+  });
 });

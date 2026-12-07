@@ -4,18 +4,26 @@ import {
   OpenBaselineUpdate,
   ProjectBaselineStatus,
   notFound,
-  type BaselineDrift,
-  type BaselineRecord,
+  type BaselineConfig,
+  type BaselineConfigStore,
   type BaselineRepoStatus,
   type CodeHost,
   type EventActor,
   type Project,
   type WorkTracker,
 } from "@andy/contracts";
-import { DomainError, requireCan, withReleaseNote, type CatchUps } from "@andy/domain";
+import {
+  DomainError,
+  autoUpdatePaused,
+  baselineOverrides,
+  updateBranchName,
+  requireCan,
+  resolveBaseline,
+  type BaselineOverrides,
+  type CatchUps,
+} from "@andy/domain";
 import {
   BASELINE_CLI,
-  baselineRecord,
   deployFlags,
   renderFiles,
   type Manifest,
@@ -29,7 +37,18 @@ import {
 } from "../../../../platform/baseline/plan.mjs";
 import { actorOf, type AuthEnv } from "../auth";
 import type { RouteModule } from "../services";
+import {
+  configTag,
+  driftOf,
+  listDeviations,
+  parseRecord,
+  updateBody,
+  updateFiles,
+  type RenderedAt,
+} from "./baseline-update";
 import { BASELINE_REF, BASELINE_SOURCE, MAX_SOURCE_READS, MAX_TARGET_READS } from "./registration";
+
+export { diffUrl, parseRecord } from "./baseline-update";
 
 /**
  * Baseline version and drift per managed repo (AI-496, ADR-0192). Each repo's files are compared
@@ -39,6 +58,10 @@ import { BASELINE_REF, BASELINE_SOURCE, MAX_SOURCE_READS, MAX_TARGET_READS } fro
  * and seeds, managed files that differ (overwritten: they are kept identical to the baseline), and
  * the record at the new version, workflows and agent settings included (ADR-0202). The control
  * plane also opens it on its own after the source's default branch moves (`autoUpdate`).
+ *
+ * AI-585: every read honors the project's baseline config (ADR-0217) through `resolveBaseline`:
+ * off and keep-local paths are never written or counted as drift (listed as `deviations`), the
+ * record mirrors the overrides, and a paused project gets no automatic update PR.
  */
 
 /** Repos read per project per view (ADR-0028); the rest are `skipped`. */
@@ -52,8 +75,6 @@ const RENDER_CACHE_MAX = 10;
 /** Repo drift entries kept per instance; the oldest goes first. */
 const REPO_CACHE_MAX = 200;
 const ERROR_MAX = 300;
-/** Update PR branches: `baseline/update-<sha7>`. One open per repo at a time (ADR-0202). */
-export const UPDATE_BRANCH_PREFIX = "baseline/update-";
 /** Any open `baseline/*` PR (an update, or the registration PR) holds a repo's automatic update. */
 export const BASELINE_BRANCH_PREFIX = "baseline/";
 /**
@@ -71,7 +92,7 @@ export const AUTO_UPDATE_DEADLINE_MS = 20_000;
 export type AutoUpdateOutcome =
   | { repo: string; result: "opened"; number: number; files: number }
   | { repo: string; result: "waiting"; number: number }
-  | { repo: string; result: "current" | "over_cap" | "timed_out" }
+  | { repo: string; result: "current" | "over_cap" | "timed_out" | "paused" }
   | { repo: string; result: "failed"; error: string };
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object) {
@@ -81,100 +102,6 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
 const errorText = (err: unknown) =>
   (err instanceof Error ? err.message : String(err)).slice(0, ERROR_MAX);
 
-/** What `.andy/baseline.json` says, or null when it is missing; unreadable JSON reads as nulls. */
-export function parseRecord(text: string | null): BaselineRecord | null {
-  if (text === null) return null;
-  let parsed: Record<string, unknown> | null = null;
-  try {
-    const value: unknown = JSON.parse(text);
-    if (value && typeof value === "object") parsed = value as Record<string, unknown>;
-  } catch {
-    // Reported as nulls: the plan lists the record as differing.
-  }
-  const str = (v: unknown) => (typeof v === "string" ? v.slice(0, 100) : null);
-  return {
-    version: str(parsed?.version),
-    updated: str(parsed?.updated),
-    deployKind: str(parsed?.deployKind),
-  };
-}
-
-/**
- * The drift a baseline plan shows. Applied entries are missing paths (the App adds them),
- * differing managed files are `differs` (the App overwrites them in an update PR), held ones are
- * the CLI's. A record that only names an older commit is not drift (`behind` says so); a missing
- * record or one with another deploy kind is.
- */
-export function driftOf(plan: BaselinePlan, rendered: Rendered): BaselineDrift[] {
-  const lines = new Set(rendered.lines.map((f) => f.path));
-  const seeds = new Set(rendered.seed.map((f) => f.path));
-  const drift: BaselineDrift[] = [];
-  for (const e of plan.held) {
-    drift.push({
-      path: e.path,
-      kind: e.note === "missing" ? "missing" : "differs",
-      note: e.note === "missing" ? "missing" : "differs from the baseline",
-      fixer: "cli",
-    });
-  }
-  for (const e of plan.applied) {
-    if (e.path === RECORD_PATH) {
-      drift.push({ path: e.path, kind: "record", note: "no baseline record", fixer: "app" });
-    } else if (lines.has(e.path)) {
-      drift.push({ path: e.path, kind: "lines", note: "missing baseline lines", fixer: "app" });
-    } else if (seeds.has(e.path)) {
-      drift.push({ path: e.path, kind: "seed", note: "seed file not added", fixer: "app" });
-    } else {
-      drift.push({ path: e.path, kind: "missing", note: "missing", fixer: "app" });
-    }
-  }
-  for (const e of plan.differs) {
-    if (e.path === RECORD_PATH) {
-      // "records another baseline" is `behind`, not drift; another deploy kind is.
-      if (/deploy kind/.test(e.note)) {
-        drift.push({
-          path: e.path,
-          kind: "record",
-          note: "records another deploy kind",
-          fixer: "app",
-        });
-      }
-      continue;
-    }
-    drift.push({ path: e.path, kind: "differs", note: "differs from the baseline", fixer: "app" });
-  }
-  return drift.sort((a, b) => a.path.localeCompare(b.path));
-}
-
-/**
- * The files an update PR commits: what the plan adds (missing files, lines, seeds), the managed
- * files that differ at the baseline's content, and the record at the new version. Never a held
- * path: the plan keeps those out, and `BaselineProposal` refuses them again.
- */
-export function updateFiles(
-  plan: BaselinePlan,
-  rendered: Rendered,
-  record: { source: string; sha: string; ref: string; date: string; deployKind: string },
-): { path: string; content: string }[] {
-  const files = new Map<string, string>();
-  for (const f of plan.files) if (f.path !== RECORD_PATH) files.set(f.path, f.content);
-  const managed = new Map(rendered.managed.map((f) => [f.path, f.content]));
-  for (const e of plan.differs) {
-    const content = managed.get(e.path);
-    if (e.path !== RECORD_PATH && content !== undefined) files.set(e.path, content);
-  }
-  // A missing record, or one naming another deploy kind, is drift the App fixes on its own.
-  const recordDrift =
-    plan.applied.some((e) => e.path === RECORD_PATH) ||
-    plan.differs.some((e) => e.path === RECORD_PATH && /deploy kind/.test(e.note));
-  if (files.size === 0 && !recordDrift) return [];
-  files.set(
-    RECORD_PATH,
-    baselineRecord({ ...record, deployKind: record.deployKind as Project["deployKind"] }),
-  );
-  return [...files].map(([path, content]) => ({ path, content }));
-}
-
 interface RepoRead {
   at: number;
   /** Source tip, repo tip and deploy settings: an unchanged key reuses the plan. */
@@ -182,11 +109,13 @@ interface RepoRead {
   status: BaselineRepoStatus;
   plan: BaselinePlan | null;
   rendered: Rendered | null;
+  /** The project's baseline config this read honored (AI-585). */
+  overrides: BaselineOverrides | null;
 }
 
 /** The project's baseline drift, one way for the settings page and MCP `baseline_status`. */
 export class BaselineDriftService {
-  private readonly rendered = new Map<string, Rendered>();
+  private readonly rendered = new Map<string, RenderedAt>();
   private readonly repos = new Map<string, RepoRead>();
 
   constructor(
@@ -195,7 +124,14 @@ export class BaselineDriftService {
     private readonly now: () => Date = () => new Date(),
     /** AI-522: platform catch-ups, listed with the drift; null: none listed. */
     private readonly catchUps: Pick<CatchUps, "read"> | null = null,
+    /** AI-585: the projects' baseline configs (ADR-0217); null: every project follows in full. */
+    private readonly configs: Pick<BaselineConfigStore, "get"> | null = null,
   ) {}
+
+  /** The project's baseline config; null when it has none. A failed read throws. */
+  private async configOf(projectId: string): Promise<BaselineConfig | null> {
+    return this.configs ? this.configs.get(projectId) : null;
+  }
 
   /** The project's catch-ups; a failure is a one-line note, never a failed page. */
   private async catchUpsOf(
@@ -220,6 +156,15 @@ export class BaselineDriftService {
     }
     const sourceSha = await this.sourceSha();
     const catchUps = this.catchUpsOf(projectId);
+    // Without the config the drift would count kept files: each repo shows the error instead.
+    let config: BaselineConfig | null = null;
+    let configError: string | null = null;
+    try {
+      config = await this.configOf(projectId);
+    } catch (err) {
+      configError = `couldn't read the project's baseline config: ${errorText(err)}`;
+      log("WARNING", "baseline config read failed", { projectId, error: configError });
+    }
     const repos = await Promise.all(
       project.repos.map(async (repo, i): Promise<BaselineRepoStatus> => {
         if (repo.toLowerCase() === BASELINE_SOURCE.toLowerCase())
@@ -230,7 +175,9 @@ export class BaselineDriftService {
             state: "skipped",
             error: `only the first ${MAX_DRIFT_REPOS} repos are checked`,
           };
-        return (await this.repoRead(project, repo, sourceSha, opts.refresh === true)).status;
+        if (configError) return { repo, state: "error", error: configError.slice(0, ERROR_MAX) };
+        return (await this.repoRead(project, repo, sourceSha, config, opts.refresh === true))
+          .status;
       }),
     );
     return { connected: true, repos, cli, ...(await catchUps) };
@@ -254,7 +201,8 @@ export class BaselineDriftService {
     if (repo.toLowerCase() === BASELINE_SOURCE.toLowerCase())
       throw new DomainError("invalid_repo", "the baseline source keeps its own files");
     if (!this.codeHost) throw new DomainError("code_host_unavailable", "GitHub isn't connected");
-    return this.propose(project, repo, await this.sourceSha(), "button");
+    const sha = await this.sourceSha();
+    return this.propose(project, repo, sha, "button", await this.configOf(project.id));
   }
 
   /**
@@ -300,13 +248,25 @@ export class BaselineDriftService {
         outcomes.push({ repo, result: "timed_out" });
         continue;
       }
+      // AI-585: a paused project waits until its pause date (manual updates still open).
+      let config: BaselineConfig | null;
+      try {
+        config = await this.configOf(project.id);
+      } catch (err) {
+        outcomes.push({ repo, result: "failed", error: errorText(err) });
+        continue;
+      }
+      if (autoUpdatePaused(config, this.now())) {
+        outcomes.push({ repo, result: "paused" });
+        continue;
+      }
       const held = await this.heldByOpenPr(repo);
       if (held) {
         outcomes.push(held);
         continue;
       }
       proposed++;
-      outcomes.push(await this.autoUpdateRepo(project, repo, sha));
+      outcomes.push(await this.autoUpdateRepo(project, repo, sha, config));
     }
     log("INFO", "baseline auto update", { sha, outcomes });
     return outcomes;
@@ -328,9 +288,10 @@ export class BaselineDriftService {
     project: Project,
     repo: string,
     sha: string,
+    config: BaselineConfig | null,
   ): Promise<AutoUpdateOutcome> {
     try {
-      const pr = await this.propose(project, repo, sha, "auto");
+      const pr = await this.propose(project, repo, sha, "auto", config);
       return { repo, result: "opened", number: pr.number, files: pr.files.length };
     } catch (err) {
       // Nothing to write, or this version's branch is already there (its PR closed): no PR.
@@ -348,8 +309,9 @@ export class BaselineDriftService {
     repo: string,
     sha: string,
     via: "button" | "auto",
+    config: BaselineConfig | null,
   ): Promise<BaselineUpdateResult> {
-    const read = await this.repoRead(project, repo, sha, true, true);
+    const read = await this.repoRead(project, repo, sha, config, true, true);
     if (read.status.state !== "read" || !read.plan || !read.rendered) {
       const error = read.status.state === "read" ? null : read.status.error;
       throw new DomainError(
@@ -363,6 +325,7 @@ export class BaselineDriftService {
       ref: BASELINE_REF,
       date: this.now().toISOString().slice(0, 10),
       deployKind: project.deployKind,
+      overrides: read.overrides,
     });
     const left = read.status.drift.filter((d) => d.fixer === "cli").map((d) => d.path);
     if (files.length === 0) {
@@ -373,7 +336,9 @@ export class BaselineDriftService {
           : `${repo} already matches the baseline`,
       );
     }
-    const branch = `${UPDATE_BRANCH_PREFIX}${sha.slice(0, 7)}`;
+    // AI-585: an update that writes overrides gets a branch per config, so a config change at
+    // the same baseline commit isn't refused as "branch exists".
+    const branch = updateBranchName(sha, configTag(read.plan, read.overrides));
     const title = `Project baseline update ${BASELINE_REF} (${sha.slice(0, 7)})`;
     let pr;
     try {
@@ -382,7 +347,7 @@ export class BaselineDriftService {
         files,
         message: title,
         title,
-        body: updateBody(repo, sha, files, read.status.drift, project, via),
+        body: updateBody(repo, sha, files, read.status.drift, project, via, read.status.deviations),
       });
     } catch (err) {
       // Only the branch-exists answer ("Reference already exists", 422); any other error is
@@ -429,6 +394,7 @@ export class BaselineDriftService {
     project: Project,
     repo: string,
     sourceSha: string,
+    config: BaselineConfig | null,
     refresh: boolean,
     force = false,
   ): Promise<RepoRead> {
@@ -436,7 +402,8 @@ export class BaselineDriftService {
     const cacheKey = repo.toLowerCase();
     const hit = this.repos.get(cacheKey);
     const age = hit ? now - hit.at : Infinity;
-    const settings = `${project.deployKind}:${project.environments}`;
+    // A config change (its updatedAt) reads afresh, like a deploy setting change.
+    const settings = `${project.deployKind}:${project.environments}:${config?.updatedAt ?? "-"}`;
     if (
       hit &&
       !force &&
@@ -447,7 +414,7 @@ export class BaselineDriftService {
       return hit;
     let entry: RepoRead;
     try {
-      entry = await this.readRepo(project, repo, sourceSha, settings, now, hit);
+      entry = await this.readRepo(project, repo, sourceSha, config, settings, now, hit);
     } catch (err) {
       const error = errorText(err);
       log("WARNING", "baseline drift read failed", { projectId: project.id, repo, error });
@@ -457,6 +424,7 @@ export class BaselineDriftService {
         status: { repo, state: "error", error },
         plan: null,
         rendered: null,
+        overrides: null,
       };
     }
     this.repos.delete(cacheKey);
@@ -472,6 +440,7 @@ export class BaselineDriftService {
     project: Project,
     repo: string,
     sourceSha: string,
+    config: BaselineConfig | null,
     settings: string,
     now: number,
     hit: RepoRead | undefined,
@@ -487,7 +456,10 @@ export class BaselineDriftService {
       const status = hit.status.state === "read" ? { ...hit.status, readAt: iso(now) } : hit.status;
       return { ...hit, at: now, status };
     }
-    const rendered = await this.render(project, sourceSha);
+    const at = await this.render(project, sourceSha);
+    const { rendered } = at;
+    const resolved = resolveBaseline(at.manifest, config);
+    const overrides = baselineOverrides(resolved, config);
     const paths = [...new Set(pathsToRead(rendered))];
     if (paths.length > MAX_TARGET_READS)
       throw new Error(`the baseline reads more than ${MAX_TARGET_READS} files in the repo`);
@@ -502,6 +474,9 @@ export class BaselineDriftService {
       environments: project.environments,
       // ADR-0202: the update PR writes workflows and agent settings too.
       holdWorkflows: false,
+      // AI-585: off and keep-local paths are the project's: never written, never drift.
+      skip: resolved.notDrift,
+      overrides,
     });
     const record = parseRecord(have.get(RECORD_PATH) ?? null);
     const drift = driftOf(plan, rendered);
@@ -513,14 +488,22 @@ export class BaselineDriftService {
       upToDate: drift.length === 0,
       behind: record !== null && record.version !== sourceSha,
       drift,
+      deviations: await listDeviations(
+        (from, ref) => host.readFile(BASELINE_SOURCE, from, ref),
+        project,
+        at,
+        resolved,
+        config,
+        sourceSha,
+      ),
       appFixable: drift.filter((d) => d.fixer === "app").length,
       readAt: iso(now),
     };
-    return { at: now, key, status, plan, rendered };
+    return { at: now, key, status, plan, rendered, overrides };
   }
 
   /** The baseline at `sha` for the project's deploy settings; source files are read once per commit. */
-  private async render(project: Project, sha: string): Promise<Rendered> {
+  private async render(project: Project, sha: string): Promise<RenderedAt> {
     const key = `${sha}:${project.deployKind}:${project.environments}`;
     const hit = this.rendered.get(key);
     if (hit) return hit;
@@ -553,12 +536,13 @@ export class BaselineDriftService {
       deployKind: project.deployKind,
       environments: project.environments,
     });
-    this.rendered.set(key, rendered);
+    const at: RenderedAt = { rendered, manifest, texts: byFrom as Map<string, string> };
+    this.rendered.set(key, at);
     if (this.rendered.size > RENDER_CACHE_MAX) {
       const oldest = this.rendered.keys().next().value;
       if (oldest !== undefined) this.rendered.delete(oldest);
     }
-    return rendered;
+    return at;
   }
 }
 
@@ -569,48 +553,6 @@ export function autoUpdateStart(sha: string, count: number): number {
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
-
-/** The update PR's description: what it writes, and the one command for what it can't. */
-export function updateBody(
-  repo: string,
-  sha: string,
-  files: { path: string }[],
-  drift: BaselineDrift[],
-  project: Pick<Project, "deployKind" | "environments">,
-  via: "button" | "auto" = "button",
-): string {
-  const note = new Map(drift.map((d) => [d.path, d.note]));
-  const left = drift.filter((d) => d.fixer === "cli");
-  const parts = [
-    withReleaseNote(
-      {
-        whatChanged: `This repo moves to the andy-intelligence project baseline at ${sha.slice(0, 7)}: shared checks, workflows and agent settings.`,
-        howItWorks:
-          "The App overwrote managed files that differ from the baseline and added missing ones; seed files are only added, never changed.",
-      },
-      "## Project baseline update",
-    ),
-    `From \`${BASELINE_SOURCE}\` at \`${sha.slice(0, 7)}\` (\`${BASELINE_REF}\`), opened by the andy-intelligence App ${via === "auto" ? "on its own after the baseline changed (ADR-0202)" : "from the project's settings (AI-496)"}. Managed files, workflows included, are overwritten with the baseline's; seed files are only added, never changed. Workflow changes are a kept path: Andy merges.`,
-    `### Written (${files.length})`,
-    files
-      .map(
-        (f) =>
-          `- \`${f.path}\`: ${f.path === RECORD_PATH ? "records this version" : (note.get(f.path) ?? "updated")}`,
-      )
-      .join("\n"),
-  ];
-  if (left.length > 0) {
-    parts.push(
-      `### Left for you (${left.length})`,
-      "The App can't write these. With your `gh` login, this opens a PR with every baseline file at this version:",
-      "```bash",
-      `${BASELINE_CLI} files ${repo} --ref ${sha}${deployFlags(project)}`,
-      "```",
-      left.map((d) => `- \`${d.path}\`: ${d.note}`).join("\n"),
-    );
-  }
-  return `${parts.join("\n\n")}\n`;
-}
 
 const ErrorBody = z.object({ error: z.string(), details: z.array(z.string()).optional() });
 const json = <S extends z.ZodType>(schema: S, description: string) => ({

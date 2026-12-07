@@ -113,6 +113,43 @@ describe("planBaselinePr", () => {
     });
   });
 
+  it("GivenSkippedPaths_WhenPlanned_ThenTheyAreNeitherWrittenNorReported", () => {
+    const p = plan(
+      { "package.json": "{}", "lefthook.yml": "mine: true\n" },
+      { holdWorkflows: false, skip: ["lefthook.yml", ".prettierrc.json", ".gitignore"] },
+    );
+    const touched = [...p.files, ...p.applied, ...p.differs, ...p.held].map((e) => e.path);
+    for (const path of ["lefthook.yml", ".prettierrc.json", ".gitignore"])
+      expect(touched).not.toContain(path);
+    expect(p.files.map((f) => f.path)).toContain(".github/workflows/ci.yml");
+  });
+
+  it("GivenOverrides_WhenTheRecordIsWrittenOrDiffers_ThenItMirrorsThemOrIsReported", () => {
+    const overrides = {
+      paths: { "lefthook.yml": { state: "keep-local", reason: "Own hooks" } },
+      rules: {},
+    };
+    const fresh = plan({ "package.json": "{}" }, { overrides });
+    const written = JSON.parse(fresh.files.find((f) => f.path === RECORD_PATH).content);
+    expect(written.overrides).toEqual(overrides);
+
+    const same = JSON.stringify({ version: SHA, overrides });
+    expect(plan({ [RECORD_PATH]: same }, { overrides }).differs).toEqual(
+      expect.not.arrayContaining([expect.objectContaining({ path: RECORD_PATH })]),
+    );
+    expect(plan({ [RECORD_PATH]: same }).differs).toContainEqual({
+      path: RECORD_PATH,
+      note: "records other baseline overrides",
+    });
+    const none = JSON.stringify({ version: SHA });
+    expect(plan({ [RECORD_PATH]: none }).differs).toEqual(
+      expect.not.arrayContaining([expect.objectContaining({ path: RECORD_PATH })]),
+    );
+    expect(
+      JSON.parse(plan({}).files.find((f) => f.path === RECORD_PATH).content),
+    ).not.toHaveProperty("overrides");
+  });
+
   it("GivenEveryPlannedPath_WhenListed_ThenPathsToReadCoversThem", () => {
     const paths = pathsToRead(rendered);
     for (const f of plan({}).files) expect(paths).toContain(f.path);

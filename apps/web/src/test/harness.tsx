@@ -19,6 +19,7 @@ import {
   InMemoryModelCatalogStore,
   InMemoryProjectLogoStore,
   InMemoryCatchUpLedger,
+  InMemoryBaselineConfigStore,
   InMemoryNightLaunchStore,
   InMemoryReleaseNoteStore,
   InMemoryDigestSummaryStore,
@@ -69,6 +70,7 @@ export function renderApp(
   const quota = new InMemoryQuotaStore();
   const runners = new InMemoryRunnerStore();
   const configChanges = new InMemoryConfigChangeStore();
+  const baselineConfigs = new InMemoryBaselineConfigStore();
   const nightLaunches = new InMemoryNightLaunchStore();
   const deployments = new InMemoryDeploymentStore();
   const releaseRequests = new InMemoryReleaseRequestStore();
@@ -120,6 +122,7 @@ export function renderApp(
     modelCatalogStore,
     projectLogos,
     catchUps: new InMemoryCatchUpLedger(),
+    baselineConfigs,
     ...(opts.chatModel
       ? { chatModel: opts.chatModel, spendLedger: new InMemorySpendLedger() }
       : {}),
@@ -185,6 +188,7 @@ export function renderApp(
     digestSummaries,
     reviewFindings,
     configChanges,
+    baselineConfigs,
     user,
     router,
     queryClient,

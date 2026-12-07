@@ -5,6 +5,7 @@ import {
   BASELINE_SECURITY_FLOOR,
   BASELINE_WORKFLOW_CHECKS,
   autoUpdatePaused,
+  baselineOverrides,
   projectRequiredChecks,
   resolveBaseline,
   setAutoUpdatePause,
@@ -414,5 +415,54 @@ describe("the floor and check map agree with the baseline files", () => {
       .filter((c) => !sourceOnly.required_status_checks.includes(c));
     const mapped = Object.values(BASELINE_WORKFLOW_CHECKS).flat();
     expect([...required].sort()).toEqual([...mapped].sort());
+  });
+});
+
+describe("baselineOverrides", () => {
+  it("Given no deviations_When mirrored_Then there is nothing to record", () => {
+    expect(baselineOverrides(resolveBaseline(manifest, null), null)).toBeNull();
+  });
+
+  it("Given off, kept and stale settings_When mirrored_Then only the ones that apply are recorded, sorted, with their reasons", () => {
+    let config = setBaselineItem(
+      "medi",
+      null,
+      manifest,
+      "eslint.preset.js",
+      { state: "keep-local", reason: "Own lint rules", keptAtVersion: "abc1234" },
+      change,
+    );
+    config = setBaselineItem(
+      "medi",
+      config,
+      manifest,
+      ".github/workflows/e2e.yml",
+      { state: "off", reason: "No UI yet" },
+      change,
+    );
+    config = setBaselineRule(
+      "medi",
+      config,
+      rules,
+      "protect-tags/update",
+      {
+        state: "off",
+        reason: "Tags move by hand",
+      },
+      change,
+    );
+    const stale = {
+      ...config,
+      items: { ...config.items, "gone.txt": { ...config.items["eslint.preset.js"]! } },
+    } as BaselineConfig;
+    const out = baselineOverrides(resolveBaseline(manifest, stale), stale);
+    expect(out).toEqual({
+      paths: {
+        ".github/workflows/e2e.yml": { state: "off", reason: "No UI yet" },
+        "eslint.preset.js": { state: "keep-local", reason: "Own lint rules" },
+      },
+      rules: { "protect-tags/update": { state: "off", reason: "Tags move by hand" } },
+    });
+    expect(Object.keys(out!.paths)).toEqual([".github/workflows/e2e.yml", "eslint.preset.js"]);
   });
 });

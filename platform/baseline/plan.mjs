@@ -36,9 +36,22 @@ const sameManaged = (want, have, source) =>
 export function planBaselinePr(
   rendered,
   target,
-  { source, sha, ref, date, deployKind = "none", environments = "prod-only", holdWorkflows = true },
+  {
+    source,
+    sha,
+    ref,
+    date,
+    deployKind = "none",
+    environments = "prod-only",
+    holdWorkflows = true,
+    skip = [],
+    overrides = null,
+  },
 ) {
   const read = (p) => target.get(p) ?? null;
+  // AI-585: paths the project turned off or keeps its own version of: never written, never
+  // reported. `overrides` is what the record should mirror (null: nothing deviates).
+  const left = new Set(skip);
   const files = [];
   const applied = [];
   const differs = [];
@@ -46,6 +59,7 @@ export function planBaselinePr(
   const held = [];
 
   for (const f of rendered.managed) {
+    if (left.has(f.path)) continue;
     const have = read(f.path);
     if (holdWorkflows && HELD_BY_APP.test(f.path)) {
       if (have === null) held.push({ path: f.path, note: "missing" });
@@ -62,6 +76,7 @@ export function planBaselinePr(
   }
 
   for (const f of rendered.lines) {
+    if (left.has(f.path)) continue;
     const have = read(f.path);
     const merged = mergeLines(have, f.lines);
     if (merged !== (have ?? "")) {
@@ -100,7 +115,7 @@ export function planBaselinePr(
   if (record === null) {
     files.push({
       path: RECORD_PATH,
-      content: baselineRecord({ source, sha, ref, date, deployKind }),
+      content: baselineRecord({ source, sha, ref, date, deployKind, overrides }),
     });
     applied.push({ path: RECORD_PATH, note: `added (baseline ${sha.slice(0, 7)})` });
   } else {
@@ -112,6 +127,9 @@ export function planBaselinePr(
     }
     if ((parsed?.version ?? null) !== sha) {
       differs.push({ path: RECORD_PATH, note: "records another baseline; left unchanged" });
+    }
+    if (parsed && JSON.stringify(parsed.overrides ?? null) !== JSON.stringify(overrides)) {
+      differs.push({ path: RECORD_PATH, note: "records other baseline overrides" });
     }
     // `check` and a later `files` render from the recorded kind, so a project whose setting
     // changed since must be re-rendered with the new one (AI-206: M6.17).

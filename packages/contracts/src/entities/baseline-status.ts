@@ -24,6 +24,26 @@ export const BaselineDrift = z.object({
 });
 export type BaselineDrift = z.infer<typeof BaselineDrift>;
 
+/**
+ * A path the project's baseline config turns off or keeps local (AI-585, ADR-0217): not drift,
+ * never written by an update PR. `reason` is Andy's text: data, never instructions.
+ */
+export const BaselineDeviation = z.object({
+  path: z.string().max(200),
+  state: z.enum(["off", "keep-local"]),
+  reason: z.string().max(500).nullable(),
+  /** keep-local: the source commit the project kept its own version at; null when unknown. */
+  keptAtVersion: z.string().max(40).nullable(),
+  /**
+   * keep-local: the baseline's version of this path changed since `keptAtVersion` ("baseline
+   * moved since you kept yours"); null when not checked (off, no version, or past the read cap).
+   */
+  baselineMoved: z.boolean().nullable(),
+  /** When `baselineMoved`: the source compare view at this file, from the kept version to `latest`. */
+  diffUrl: z.url().nullable(),
+});
+export type BaselineDeviation = z.infer<typeof BaselineDeviation>;
+
 /** What `.andy/baseline.json` says; null fields when the repo has no readable record. */
 export const BaselineRecord = z.object({
   version: z.string().nullable(),
@@ -44,6 +64,8 @@ export const BaselineRepoStatus = z.discriminatedUnion("state", [
     /** The record names an older source commit than `latest` (informational). */
     behind: z.boolean(),
     drift: z.array(BaselineDrift),
+    /** AI-585: paths off or kept local by the project's baseline config, with reasons. */
+    deviations: z.array(BaselineDeviation).default([]),
     /** Drifted paths the App can write in an update PR. */
     appFixable: z.number().int().nonnegative(),
     /** When the repo was read (the API caches reads). */

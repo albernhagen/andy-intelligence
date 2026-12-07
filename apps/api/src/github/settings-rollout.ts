@@ -1,5 +1,16 @@
-import type { CodeHost, Project, RepoSettingMethod, WorkTracker } from "@andy/contracts";
-import { projectForRepo, systemReasonOf } from "@andy/domain";
+import type {
+  BaselineConfigStore,
+  CodeHost,
+  Project,
+  RepoSettingMethod,
+  WorkTracker,
+} from "@andy/contracts";
+import {
+  projectForRepo,
+  resolveBaseline,
+  systemReasonOf,
+  type BaselineManifestView,
+} from "@andy/domain";
 import { BASELINE_CLI } from "../../../../platform/baseline/files.mjs";
 import {
   applySections,
@@ -20,6 +31,10 @@ import { BASELINE_REF, BASELINE_SOURCE, DATA_NOTE } from "./registration";
  * (`platform/baseline/github/*.json`) to every registered project repo with the App's identity,
  * the same sections `apply` writes with Andy's login. The source repo keeps its own settings
  * (Andy's `apply`): the App never edits the rules that guard its own merges and tags.
+ *
+ * AI-585: each repo gets its project's baseline config (ADR-0217) through `resolveBaseline`:
+ * required checks of off workflows dropped, off rules left out, kept-local rules left as the repo
+ * has them. A config that can't be read fails that repo (Needs-you), never applies without it.
  */
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
@@ -167,6 +182,8 @@ export class SettingsRollout {
       "listProjects" | "listTickets" | "createTicket" | "updateTicket"
     >,
     private readonly deadlineMs = ROLLOUT_DEADLINE_MS,
+    /** AI-585: the projects' baseline configs; null: every repo gets the full baseline. */
+    private readonly configs: Pick<BaselineConfigStore, "get"> | null = null,
   ) {}
 
   /** Applies the settings at source commit `sha` to every registered repo. Never throws. */
@@ -353,7 +370,28 @@ export class SettingsRollout {
       if (text === null) throw new Error(`${BASELINE_SOURCE}@${sha.slice(0, 7)} has no ${f}`);
       texts.set(f, text);
     }
-    return parseConfig((f) => texts.get(f)!);
+    // AI-585: the commit, so a project's config resolves against the manifest at it.
+    return { ...parseConfig((f) => texts.get(f)!), sourceSha: sha };
+  }
+
+  /**
+   * The repo's project's resolved baseline config, or null when it has none (or no project).
+   * Reads the manifest at the config's source commit only for a project with a config.
+   */
+  private async projectBaseline(repo: string, base: ReturnType<typeof parseConfig>) {
+    if (!this.configs) return null;
+    const project = projectForRepo(await this.tracker.listProjects(), repo);
+    const config = project ? await this.configs.get(project.id) : null;
+    if (!config) return null;
+    const sha = typeof base.sourceSha === "string" ? base.sourceSha : null;
+    if (!sha) throw new Error("no source commit to resolve the baseline config against");
+    const text = await this.codeHost.readFile(
+      BASELINE_SOURCE,
+      "platform/baseline/manifest.json",
+      sha,
+    );
+    if (text === null) throw new Error(`${BASELINE_SOURCE}@${sha.slice(0, 7)} has no manifest`);
+    return resolveBaseline(JSON.parse(text) as BaselineManifestView, config);
   }
 
   /**
@@ -364,7 +402,9 @@ export class SettingsRollout {
     if (repo.toLowerCase() === BASELINE_SOURCE.toLowerCase()) {
       throw new Error("the App never writes the baseline source's settings");
     }
-    const config = configFor(base, repo, BASELINE_SOURCE);
+    const config = configFor(base, repo, BASELINE_SOURCE, {
+      project: await this.projectBaseline(repo, base),
+    });
     const prefix = `repos/${repo}`;
     const gh: Gh = async (method, path, body) => {
       if (method !== "GET" && stop.expired) throw new Error("deadline passed: write skipped");
