@@ -322,12 +322,13 @@ describe("DailyDigest", () => {
     expect([...queue.scheduled]).toContain("2026-12-05T15:15:00.000Z");
   });
 
-  it("GivenASendStillPendingAtTheTimeBox_WhenTheRunEnds_ThenFailedButNoRetryQueued", async () => {
+  it("GivenASendStillPendingAtTheTimeBox_WhenTheRunEnds_ThenFailedAndNoMoreTriesToday", async () => {
     vi.useFakeTimers({ now: new Date("2026-12-05T15:00:00Z") });
     try {
       const queue = new InMemoryNotifyFlushQueue();
+      const ledger = new InMemoryNotifyLedger();
       const slow = new DailyDigest({
-        ledger: new InMemoryNotifyLedger(),
+        ledger,
         notifier: { notify: () => new Promise<void>(() => undefined) },
         queue,
         read: async () => [ticket(1)],
@@ -339,6 +340,10 @@ describe("DailyDigest", () => {
       expect(await run).toBe("failed");
       // It may still land, so a retry could send it twice.
       expect([...queue.scheduled]).not.toContain("2026-12-05T15:15:00.000Z");
+      // Nor can a later flush call re-claim the day.
+      expect(claimDigest(await ledger.get(), new Date("2026-12-05T15:30:00Z")).result.kind).toBe(
+        "done",
+      );
     } finally {
       vi.useRealTimers();
     }

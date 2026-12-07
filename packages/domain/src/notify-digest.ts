@@ -218,13 +218,20 @@ export function recordDigest(
   claim: { day: string; runAt: string },
   outcome: "sent" | "nothing" | "failed",
   now: Date,
+  /** A send that may have landed: no more tries today (no duplicate email). */
+  final = false,
 ): { state: EmailNotifyState; result: number } {
   const s = base(state, now);
   const digest = digestOf(state);
   if (digest.lastDay !== claim.day || digest.lastRunAt !== claim.runAt) {
     return { state: s, result: digest.failures };
   }
-  const failures = outcome === "failed" ? digest.failures + 1 : digest.failures;
+  const failures =
+    outcome !== "failed"
+      ? digest.failures
+      : final
+        ? Math.max(digest.failures + 1, DIGEST_MAX_FAILURES)
+        : digest.failures + 1;
   return {
     state: { ...s, digest: { ...digest, lastOutcome: outcome, failures } },
     result: failures,
@@ -350,7 +357,7 @@ export class DailyDigest {
       return claim.kind;
     }
     let outcome: "sent" | "nothing" | "failed";
-    // A send cut off by the time box may still land: no retry then, so no duplicate email.
+    // A send cut off by the time box may still land: it ends the day's tries (no duplicate email).
     const cut = { mayHaveSent: false };
     try {
       outcome = await this.send(() => (cut.mayHaveSent = true));
@@ -358,9 +365,11 @@ export class DailyDigest {
       log("ERROR", "daily digest failed", { error: String(err), mayHaveSent: cut.mayHaveSent });
       outcome = "failed";
     }
-    const failures = await this.deps.ledger.update((s) => recordDigest(s, claim, outcome, now));
+    const failures = await this.deps.ledger.update((s) =>
+      recordDigest(s, claim, outcome, now, cut.mayHaveSent),
+    );
     log("INFO", "daily digest ran", { day: claim.day, outcome, failures });
-    if (outcome === "failed" && !cut.mayHaveSent && failures < DIGEST_MAX_FAILURES) {
+    if (outcome === "failed" && failures < DIGEST_MAX_FAILURES) {
       // A later try the same day; the queue's own retries only cover a short outage.
       await this.queueAt(new Date(now.getTime() + DIGEST_RETRY_MS).toISOString());
     }
