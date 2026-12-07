@@ -86,20 +86,6 @@ const EPIC_STATE: Record<Epic["state"], string> = {
   done: "Done",
 };
 
-/** A milestone's (or No milestone's) epics, each followed by its child epics, indented. */
-export function EpicList({ epics, projectId }: { epics: Epic[]; projectId: string }) {
-  return (
-    <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-raised">
-      {epics.flatMap((e) => [
-        <EpicRow key={e.key} epic={e} projectId={projectId} />,
-        ...e.children.map((c) => (
-          <EpicRow key={c.key} epic={c} parentKey={e.key} projectId={projectId} />
-        )),
-      ])}
-    </ul>
-  );
-}
-
 /** One epic as a list row: see `EpicSummary`. */
 export function EpicRow({
   epic: e,
