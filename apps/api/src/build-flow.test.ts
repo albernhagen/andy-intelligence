@@ -640,18 +640,18 @@ describe("build run flow", () => {
       expect(await f.latestRun()).toMatchObject({ verdictReasons: ["high_risk_path"] });
     });
 
-    it("GivenAnAcceptedLabelOrABehindHead_WhenChecksPass_ThenItWaits", async () => {
+    it("GivenAnAcceptedLabelOrAConflictingHead_WhenChecksPass_ThenItWaits", async () => {
       const f = await builtPr("manual");
       await f.t.call(f.ticketPath.split("/tickets")[0]!, {
         method: "PATCH",
         body: JSON.stringify({ mergeMode: "all-clean" }),
       });
       f.t.host.pullRequests.get(50)!.pullRequest.labels = ["review-accepted"];
-      f.t.host.behindDefault.add("head1");
+      f.t.host.conflictsWithDefault.add("head1");
       await f.checkHook();
       expect(f.t.host.merges).toEqual([]);
       expect(await f.latestRun()).toMatchObject({
-        verdictReasons: ["accepted_label", "behind_default_branch"],
+        verdictReasons: ["accepted_label", "conflicts_with_default_branch"],
       });
     });
 

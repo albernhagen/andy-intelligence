@@ -128,14 +128,19 @@ describe("queueStateOf", () => {
     expect(queueStateOf({ verdict: "merge", reasons: [] }, [])).toBe("merge");
   });
 
-  it("GivenOnlyBehind_WhenRead_ThenBehind", () => {
-    expect(queueStateOf(wait("behind_default_branch"), [])).toBe("behind");
+  it("GivenOnlyAConflict_WhenRead_ThenBehind", () => {
+    expect(queueStateOf(wait("conflicts_with_default_branch"), [])).toBe("behind");
+  });
+
+  it("GivenAStoredBehindReason_WhenRead_ThenIneligibleNeverASync", () => {
+    // AI-607 (ADR-0222): the verdict no longer gives it; an old one never asks for a sync.
+    expect(queueStateOf(wait("behind_default_branch"), [])).toBe("ineligible");
   });
 
   it("GivenPendingChecksOrUnknownFacts_WhenRead_ThenPending", () => {
-    expect(queueStateOf(wait("gate_not_clean", "behind_default_branch"), ["checks_pending"])).toBe(
-      "pending",
-    );
+    expect(
+      queueStateOf(wait("gate_not_clean", "conflicts_with_default_branch"), ["checks_pending"]),
+    ).toBe("pending");
     expect(queueStateOf(wait("gate_not_clean"), ["sync_pending"])).toBe("pending");
     expect(queueStateOf(wait("review_findings_unknown"), [])).toBe("pending");
   });
@@ -148,13 +153,15 @@ describe("queueStateOf", () => {
 
   it("GivenNotCleanWithNoGateReasonOrNoKnownReason_WhenRead_ThenIneligibleNeverBehind", () => {
     expect(queueStateOf(wait("gate_not_clean"), [])).toBe("ineligible");
-    expect(queueStateOf(wait("gate_not_clean", "behind_default_branch"), [])).toBe("ineligible");
+    expect(queueStateOf(wait("gate_not_clean", "conflicts_with_default_branch"), [])).toBe(
+      "ineligible",
+    );
     expect(queueStateOf(wait(), [])).toBe("ineligible");
   });
 
   it("GivenMainRed_WhenRead_ThenHeldEvenWhenBehindPendingOrFailed", () => {
     expect(queueStateOf(wait("main_red"), [])).toBe("held");
-    expect(queueStateOf(wait("main_red", "behind_default_branch"), [])).toBe("held");
+    expect(queueStateOf(wait("main_red", "conflicts_with_default_branch"), [])).toBe("held");
     expect(queueStateOf(wait("main_red", "gate_not_clean"), ["checks_failed"])).toBe("held");
   });
 

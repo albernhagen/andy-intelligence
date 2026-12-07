@@ -100,7 +100,7 @@ describe("projectSystemReviews", () => {
     // The unlisted third finding still counts as open.
     expect(sec?.openCounts).toEqual({ critical: 0, high: 1, medium: 0, low: 2 });
     expect(arch).toMatchObject({ ageDays: 20, stale: true });
-    expect(design).toMatchObject({ latest: null, ageDays: null, stale: true, start: null });
+    expect(design).toMatchObject({ latest: null, ageDays: null, stale: true });
   });
 
   it("GivenDecidedFindings_WhenCounted_ThenOnlyOpenOnesCount", () => {
@@ -146,7 +146,7 @@ describe("reviewStart", () => {
   it("GivenNoRepo_WhenSecurity_ThenNone_AndArchitectureOpensTheRoadmap", () => {
     expect(reviewStart(project({ repos: [] }), "security")).toBeNull();
     expect(reviewStart(project(), "architecture")?.href).toBe("/p/p1/roadmap");
-    expect(reviewStart(project(), "design")).toBeNull();
+    expect(reviewStart(project(), "design")?.href).toBe("/p/p1/settings#automation");
   });
 });
 

@@ -709,8 +709,12 @@ export const MergeWaitReason = z.enum([
   "files_incomplete",
   "labels_unknown",
   "accepted_label",
+  // No longer given (AI-607, ADR-0222: a PR need not contain the latest main); kept so stored
+  // verdicts still parse.
   "behind_default_branch",
   "up_to_date_unknown",
+  // AI-607 (ADR-0222): GitHub reports a conflict with the default branch; the queue syncs it.
+  "conflicts_with_default_branch",
   "review_findings_unknown",
   "open_review_findings",
   "not_ready_for_review",
@@ -1108,6 +1112,11 @@ export const PullRequest = z.object({
     })
     .nullable()
     .optional(),
+  /**
+   * AI-607 (ADR-0222): GitHub reports a merge conflict with the base branch (`mergeable_state`
+   * `dirty`). False: no conflict; absent or null: not read, or GitHub hasn't computed it yet.
+   */
+  conflicts: z.boolean().nullable().optional(),
 });
 export type PullRequest = z.infer<typeof PullRequest>;
 

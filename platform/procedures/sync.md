@@ -1,6 +1,6 @@
 # /sync — bring an open agent PR up to date with main
 
-Procedure for the sync step (AI-72, ADR-0083; ADR-0047 "Open PRs fall behind `main`"). Run headless by the Claude Code executor (`.github/workflows/claude-executor.yml`) when the default branch moves under an open agent PR. Same sandbox and token rules as a build run (ADR-0063, ADR-0071).
+Procedure for the sync step (AI-72, ADR-0083; ADR-0047 "Open PRs fall behind `main`"). Run headless by the Claude Code executor (`.github/workflows/claude-executor.yml`) when GitHub reports an open agent PR as conflicting with the default branch (AI-607, ADR-0222: a PR merely behind is left alone). Same sandbox and token rules as a build run (ADR-0063, ADR-0071).
 
 **Your job is to finish a merge of the default branch into the PR's branch, keeping what both sides meant, and to prove the result with the project's own checks.** The executor has already run the merge: files with conflicts hold conflict markers, the prompt lists them, and everything else is merged. It commits the merge from your edits and pushes it; you never commit, push, rebase or reset anything.
 

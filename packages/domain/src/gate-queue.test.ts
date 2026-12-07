@@ -56,7 +56,7 @@ describe("PullRequestGate with the merge queue (AI-110)", () => {
     host.requiredChecks = REQUIRED.map((name) => ({ name, sourceId: "15368" }));
     mainTip = 1;
     host.branches.set(MAIN_KEY, tip(mainTip));
-    // A merge moves main: every other open head now lacks it.
+    // A merge moves main: every other open head now lacks it (behind, not conflicting).
     const merge = host.mergePullRequest.bind(host);
     host.mergePullRequest = async (repo, number, sha) => {
       const squash = await merge(repo, number, sha);
@@ -175,7 +175,8 @@ describe("PullRequestGate with the merge queue (AI-110)", () => {
 
   const project = async () => (await tracker.getProject(projectId))!;
 
-  it("GivenTwoCleanAgentPrsOnOneMain_WhenBothAssessed_ThenOneMergesAndTheOtherGetsASyncTickThenMergesPinnedToItsSyncedHead", async () => {
+  it("GivenTwoCleanAgentPrsOnOneMain_WhenBothAssessed_ThenBothMergeAndTheSecondIsNeverSynced", async () => {
+    // AI-607 (ADR-0222): the first merge leaves the second behind main; it merges as is.
     const a = await agentPr(await readyTicket("A"));
     const b = await agentPr(await readyTicket("B"));
 
@@ -183,10 +184,42 @@ describe("PullRequestGate with the merge queue (AI-110)", () => {
       expect.objectContaining({ result: "merged", pr: a.pr.number }),
     ]);
     expect(await gate().apply(opened(b.pr), await project())).toEqual([
+      expect.objectContaining({ result: "merged", pr: b.pr.number }),
+    ]);
+    expect(syncTick).not.toHaveBeenCalled();
+    expect(host.merges).toEqual([
+      { fullName: REPO.fullName, number: a.pr.number, sha: a.pr.headSha },
+      { fullName: REPO.fullName, number: b.pr.number, sha: b.pr.headSha },
+    ]);
+    expect((await queue.state(REPO.fullName)).entries).toEqual([]);
+  });
+
+  it("GivenAConflictGitHubComputesOnlyAtMerge_WhenTheMergeIsRefused_ThenItIsSyncedNotDropped", async () => {
+    const b = await agentPr(await readyTicket("B"));
+    const merge = host.mergePullRequest.bind(host);
+    host.mergePullRequest = async () => {
+      // GitHub refuses, and now reports the conflict it hadn't computed when judged.
+      host.conflictsWithDefault.add(b.pr.headSha);
+      host.mergePullRequest = merge;
+      throw new Error("Pull Request is not mergeable");
+    };
+
+    await gate().apply(opened(b.pr), await project());
+
+    expect(host.merges).toEqual([]);
+    expect(syncTick).toHaveBeenCalledWith(projectId);
+    expect((await queue.state(REPO.fullName)).entries.map((e) => e.number)).toEqual([b.pr.number]);
+  });
+
+  it("GivenACleanAgentPrThatConflictsWithMain_WhenAssessed_ThenItGetsASyncTickThenMergesPinnedToItsSyncedHead", async () => {
+    const b = await agentPr(await readyTicket("B"));
+    host.conflictsWithDefault.add(b.pr.headSha);
+
+    expect(await gate().apply(opened(b.pr), await project())).toEqual([
       expect.objectContaining({ result: "queued", pr: b.pr.number }),
     ]);
     expect(syncTick).toHaveBeenCalledWith(projectId);
-    expect(host.merges.map((m) => m.number)).toEqual([a.pr.number]);
+    expect(host.merges).toEqual([]);
 
     synced(
       b.pr.number,
@@ -197,7 +230,6 @@ describe("PullRequestGate with the merge queue (AI-110)", () => {
 
     expect(result).toMatchObject({ result: "merged", pr: b.pr.number });
     expect(host.merges).toEqual([
-      { fullName: REPO.fullName, number: a.pr.number, sha: a.pr.headSha },
       { fullName: REPO.fullName, number: b.pr.number, sha: "synced-b" },
     ]);
     expect((await queue.state(REPO.fullName)).entries).toEqual([]);
@@ -229,7 +261,7 @@ describe("PullRequestGate with the merge queue (AI-110)", () => {
   it("GivenAQueuedAgentPrWhoseChecksFailAfterItsSync_WhenTheCheckArrives_ThenItIsDroppedAndItsTicketNeedsAndy", async () => {
     const ticket = await readyTicket("A");
     const { pr } = await agentPr(ticket);
-    host.behindDefault.add(pr.headSha);
+    host.conflictsWithDefault.add(pr.headSha);
     await gate().apply(opened(pr), await project());
     expect((await queue.state(REPO.fullName)).entries.map((e) => e.number)).toEqual([pr.number]);
 
@@ -257,14 +289,19 @@ describe("PullRequestGate with the merge queue (AI-110)", () => {
         ? { items: [check("check", mainChecks.conclusion)], complete: true }
         : listHeadChecks(repo, sha);
     const { run, pr } = await agentPr(await readyTicket("A"));
+    // Behind main (so it can't fix the red tip) and conflicting (so it needs a sync).
     host.behindDefault.add(pr.headSha);
+    host.conflictsWithDefault.add(pr.headSha);
 
     expect(await gate().apply(opened(pr), await project())).toEqual([
       expect.objectContaining({ result: "queued", pr: pr.number }),
     ]);
     expect(host.merges).toEqual([]);
+    expect((await runs.get(run.id))?.verdictReasons).toEqual([
+      "conflicts_with_default_branch",
+      "main_red",
+    ]);
     expect(syncTick).not.toHaveBeenCalled();
-    expect((await runs.get(run.id))?.verdictReasons).toEqual(["behind_default_branch", "main_red"]);
     expect((await queue.state(REPO.fullName)).mainRed?.checks).toEqual(["check"]);
 
     mainChecks.conclusion = "success";

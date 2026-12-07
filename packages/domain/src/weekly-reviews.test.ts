@@ -69,7 +69,7 @@ describe("weekly system reviews (AI-588)", () => {
       start: (p, t, prompt) => service.requestWeeklyReview(p, t, prompt),
       queue,
       now: () => now,
-      // These cases pin one live type; the live list itself is checked below.
+      // One type keeps these tests about the pass itself; the live list has its own test.
       live: ["architecture"],
       ...over,
     });
@@ -216,7 +216,6 @@ describe("weekly system reviews (AI-588)", () => {
       const results = await weekly.pass();
 
       expect(results.map((r) => r.type)).toEqual([...LIVE_WEEKLY_REVIEW_TYPES]);
-      expect(results.map((r) => r.type)).not.toContain("design");
     });
 
     it("GivenAKindThatDoesNotApply_WhenThePassRuns_ThenANotApplicableRunIsStoredAndNoTaskStarts", async () => {

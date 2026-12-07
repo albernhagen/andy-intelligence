@@ -24,8 +24,8 @@ import {
 
 /**
  * Weekly system reviews (AI-588, ADR-0221): every enabled project gets one read-only review agent
- * task per review type per week (architecture today; design and product once their procedures
- * ship: AI-589, AI-590), started by the control plane, so managed projects need no file of their
+ * task per review type per week (architecture and design today; product once its procedure
+ * ships: AI-590), started by the control plane, so managed projects need no file of their
  * own. A result lands in the system review record (ADR-0218) as that week's run of its type.
  *
  * - **When:** a pass every `WEEKLY_REVIEW_PASS_HOURS` (a queued check on the watchdog queue,
@@ -83,6 +83,10 @@ export interface WeeklyReviewPrepareInput {
   repo: string;
   /** When the last weekly run of this type ran, or null. */
   lastRanAt: string | null;
+  /** This type's stored weekly runs, newest first (at most the store's last 100 of any type). */
+  history: readonly SystemReviewRun[];
+  /** Now, for rules that look at the age of a run in `history`. */
+  now: Date;
   tracker: Pick<WorkTracker, "listTickets">;
 }
 
@@ -99,12 +103,51 @@ const always = (): Promise<WeeklyReviewPreparation> =>
   Promise.resolve({ applicable: true, context: {} });
 
 /**
- * Each type's part. Architecture needs nothing beyond the repo; design (AI-589) and product
- * (AI-590) fill in theirs (screens for design; brief and roadmap for product).
+ * Where the design review finds the screens: the executor restores the default branch's latest
+ * UI check renders (cache `ui-screens-<sha>`, AI-509) into this folder of the checkout for a
+ * design-review run (claude-executor.yml). Absent when the project's UI check never cached any.
+ */
+export const DESIGN_REVIEW_SCREENS_DIR = "screenshot-base";
+
+/** Days a "no web UI" design week is carried forward before an agent looks again. */
+export const DESIGN_REVIEW_NO_UI_RECHECK_DAYS = 28;
+
+/**
+ * Design (AI-589). Whether the repo has a web UI is the agent's first check (the control plane
+ * reads no repo files); a project it found without one is carried forward as not applicable,
+ * spending nothing, and looked at again every `DESIGN_REVIEW_NO_UI_RECHECK_DAYS` days.
+ */
+export const designReviewKind: WeeklyReviewKind = {
+  prepare({ history, now }) {
+    // The newest week an agent actually looked (a carried-forward week has no run id).
+    const looked = history.find((r) => r.source.kind === "weekly_review" && r.source.runId);
+    if (history[0]?.verdict === "not_applicable" && looked?.verdict === "not_applicable") {
+      const ageDays = (now.getTime() - Date.parse(looked.ranAt)) / 86_400_000;
+      if (ageDays < DESIGN_REVIEW_NO_UI_RECHECK_DAYS) {
+        const reason = looked.summary.replace(/^Not applicable: /, "");
+        return Promise.resolve({ applicable: false, reason });
+      }
+    }
+    return Promise.resolve({
+      applicable: true,
+      context: {
+        screens: {
+          dir: DESIGN_REVIEW_SCREENS_DIR,
+          about:
+            "PNG renders of every screen from the default branch's latest UI check; missing when the project has none cached.",
+        },
+      },
+    });
+  },
+};
+
+/**
+ * Each type's part. Architecture needs nothing beyond the repo; design (AI-589) passes where the
+ * screens are; product (AI-590) fills in its own (brief and roadmap).
  */
 export const WEEKLY_REVIEW_KINDS: Readonly<Record<WeeklyReviewType, WeeklyReviewKind>> = {
   architecture: { prepare: always },
-  design: { prepare: always },
+  design: designReviewKind,
   product: { prepare: always },
 };
 
@@ -302,15 +345,18 @@ export class WeeklyReviewService {
         reason: `${starts} start(s) this week, the cap is ${WEEKLY_REVIEW_STARTS_PER_WEEK}`,
       };
     }
-    const previous = (await this.deps.store.list(project.id, 100)).find(
+    const history = (await this.deps.store.list(project.id, 100)).filter(
       (r) => r.type === type && r.source.kind === "weekly_review",
     );
+    const previous = history[0];
     const repo = project.repos[0];
     if (!repo) return { ...base, outcome: "refused", reason: "the project has no repo" };
     const prep = await this.kinds[type].prepare({
       project,
       repo,
       lastRanAt: previous?.ranAt ?? null,
+      history,
+      now,
       tracker: this.deps.tracker,
     });
     if (!prep.applicable) {
