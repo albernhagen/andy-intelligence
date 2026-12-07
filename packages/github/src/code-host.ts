@@ -569,6 +569,24 @@ export class GitHubCodeHost implements CodeHost {
     return text.trim() === "" ? null : text.slice(-maxChars);
   }
 
+  async rerunCheck(fullName: string, checkId: number): Promise<boolean> {
+    const client = await this.repoClient(fullName);
+    if (!client) return false;
+    // An Actions check run's id is its job's id: re-running the job re-runs the check (and the
+    // jobs that need it). GitHub refuses another app's check, or a job whose run is still busy.
+    try {
+      await client.octokit.request("POST /repos/{owner}/{repo}/actions/jobs/{job_id}/rerun", {
+        ...client.repo,
+        job_id: checkId,
+      });
+      return true;
+    } catch (err) {
+      const status = (err as { status?: number }).status;
+      if (status === 403 || status === 404 || status === 409 || status === 422) return false;
+      throw err;
+    }
+  }
+
   async listRequiredChecks(fullName: string, branch: string): Promise<RequiredCheck[]> {
     const key = `${fullName.toLowerCase()}#${branch}`;
     const cached = this.requiredChecks.get(key);

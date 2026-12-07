@@ -1,7 +1,14 @@
 import { type Page } from "@playwright/test";
 import { test } from "./test";
 import { expect } from "./screen-expect";
-import { Question, Run, type EpicBreakdown, type WaitingEpicBreakdown } from "@andy/contracts";
+import {
+  Question,
+  Run,
+  type EpicBreakdown,
+  type EpicDraftStatus,
+  type EpicDraftStreamEvent,
+  type WaitingEpicBreakdown,
+} from "@andy/contracts";
 import { DEFAULT_ROUTE } from "@andy/domain";
 import { expectPageFits, expectTouchTargets } from "./phone";
 import { expectShellLoaded } from "./shell";
@@ -158,17 +165,33 @@ async function withQuestions(page: Page) {
 /** OPS-5's milestone reads as approved, so the panel is the one a breakdown can run on. */
 async function approveMilestone(page: Page) {
   await page.route("**/api/projects/ops/milestones", async (route) => {
-    const response = await route.fetch();
-    const body = (await response.json()) as { status: string }[];
-    await route.fulfill({ response, json: body.map((m) => ({ ...m, status: "approved" })) });
+    // A draft refetches every query when it ends; a refetch still in flight when the test ends
+    // finds its response disposed, which is teardown, not a failure.
+    try {
+      const response = await route.fetch();
+      const body = (await response.json()) as { status: string }[];
+      await route.fulfill({ response, json: body.map((m) => ({ ...m, status: "approved" })) });
+    } catch (err) {
+      if (!page.isClosed() && !String(err).includes("disposed")) throw err;
+    }
   });
 }
 
-async function withBreakdown(page: Page, value: EpicBreakdown | null) {
+async function withBreakdown(
+  page: Page,
+  value: EpicBreakdown | null | (() => EpicBreakdown | null),
+  direct: EpicDraftStatus = { on: true },
+) {
   await page.route("**/api/projects/ops/tickets/*/breakdown", (route) =>
-    route.fulfill({ json: { breakdown: value } }),
+    route.fulfill({
+      json: { breakdown: typeof value === "function" ? value() : value, direct },
+    }),
   );
 }
+
+/** A streamed draft's body: the reply in two pieces, then the result. */
+const sse = (events: EpicDraftStreamEvent[]) =>
+  events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join("");
 
 async function openPanel(page: Page) {
   await page.goto("/p/ops/t/OPS-5");
@@ -203,6 +226,84 @@ test.describe("desktop", () => {
     const outcome = await page.getByRole("region", { name: "Outcome" }).boundingBox();
     expect((await section.boundingBox())!.y).toBeLessThan(outcome!.y);
     await expect(section).toShowScreen("epic-breakdown-waiting.png");
+  });
+
+  test("epic panel: Send back redrafts at once, with progress, and the new draft lands in place", async ({
+    page,
+  }) => {
+    await approveMilestone(page);
+    let current: EpicBreakdown = breakdown;
+    await withBreakdown(page, () => current);
+    await page.route("**/api/projects/ops/tickets/*/breakdown/decision", async (route) => {
+      current = { ...breakdown, status: "rejected", reason: "Drop the second region" };
+      await route.fulfill({ json: { breakdown: current, tickets: [] } });
+    });
+    // AI-546: a decision kicks an auto-plan pass; nothing is due here.
+    await page.route("**/api/projects/ops/auto-plan", (route) =>
+      route.fulfill({ json: { started: [], failed: [], held: 0 } }),
+    );
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    const redrafted: EpicBreakdown = {
+      ...breakdown,
+      proposedBy: "user:andy",
+      proposal: { ...breakdown.proposal, tickets: breakdown.proposal.tickets.slice(0, 2) },
+    };
+    await page.route("**/api/projects/ops/tickets/*/breakdown/draft", async (route) => {
+      await held;
+      current = redrafted;
+      await route.fulfill({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: sse([
+          { type: "text", text: "Dropped the second region." },
+          { type: "result", result: { kind: "done", breakdown: redrafted, reply: "Dropped." } },
+        ]),
+      });
+    });
+    const section = await openPanel(page);
+
+    await section.getByLabel("Note for the next draft").fill("Drop the second region");
+    await section.getByRole("button", { name: "Send back" }).click();
+
+    // No dead end: the panel says Claude is drafting while the turn runs.
+    await expect(section.getByText("Claude is drafting this epic's tickets")).toBeVisible();
+    release();
+    await expect(section.getByRole("button", { name: "Approve: create 2 tickets" })).toBeVisible();
+    await expect(section.getByText("Claude is drafting this epic's tickets")).toBeHidden();
+  });
+
+  test("epic panel: a failed direct draft says why and offers Try again", async ({ page }) => {
+    await approveMilestone(page);
+    await withBreakdown(page, null);
+    await page.route("**/api/projects/ops/tickets/*/breakdown/draft", (route) =>
+      route.fulfill({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: sse([
+          { type: "result", result: { kind: "failed", reason: "the spend cap is reached" } },
+        ]),
+      }),
+    );
+    const section = await openPanel(page);
+
+    await section.getByRole("button", { name: "Draft tickets" }).click();
+
+    await expect(section.getByRole("alert")).toContainText(
+      "Couldn't draft: the spend cap is reached",
+    );
+    await expect(section.getByRole("button", { name: "Try again" })).toBeVisible();
+  });
+
+  test("epic panel: with chat off, Draft tickets says an agent task drafts and why", async ({
+    page,
+  }) => {
+    await approveMilestone(page);
+    await withBreakdown(page, null, { on: false, reason: "the Claude API key is not set" });
+    const section = await openPanel(page);
+    await expect(
+      section.getByText(/An agent task drafts .*the Claude API key is not set/),
+    ).toBeVisible();
   });
 
   test("epic panel: each question sits on the drafted ticket it changes", async ({ page }) => {

@@ -113,6 +113,10 @@ export class ConnectedCodeHost implements CodeHost {
     return (await this.connection.codeHost())?.checkLog(fullName, checkId, maxChars) ?? null;
   }
 
+  async rerunCheck(fullName: string, checkId: number) {
+    return (await this.connection.codeHost())?.rerunCheck(fullName, checkId) ?? false;
+  }
+
   async listRequiredChecks(fullName: string, branch: string) {
     return (await this.connection.codeHost())?.listRequiredChecks(fullName, branch) ?? [];
   }

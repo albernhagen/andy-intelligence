@@ -205,3 +205,41 @@ describe("test_email (AI-289 parity with POST /api/notify/email/test)", () => {
     expect(viaMcp.text).toBe("test email not sent: domain not verified");
   });
 });
+
+describe("set_daily_digest and send_digest_now (AI-558 parity with Settings → Email)", () => {
+  const configured = (notify: () => Promise<void> = async () => {}) => ({
+    notifier: { notify },
+    ledger: new InMemoryNotifyLedger(),
+    flushQueue: null,
+    appUrl: PUBLIC_URL,
+  });
+
+  it("GivenNoFields_WhenCalled_ThenTheDefaultsAreRead", async () => {
+    const ctx = await setup(configured());
+    const res = await ctx.call("set_daily_digest");
+    expect(res.data).toMatchObject({ enabled: true, hour: 7, timeZone: "America/Denver" });
+  });
+
+  it("GivenAnHour_WhenSetOverMcp_ThenTheRestPatchSeesIt", async () => {
+    const ctx = await setup(configured());
+    expect((await ctx.call("set_daily_digest", { hour: 9 })).data).toMatchObject({ hour: 9 });
+    const viaRest = await ctx.rest("/api/notify/email/digest", { enabled: false });
+    expect(await viaRest.json()).toMatchObject({ enabled: false, hour: 9, nextAt: null });
+  });
+
+  it("GivenEmailIsNotConfigured_WhenSetOrSent_ThenRefusedWithTheRunbook", async () => {
+    const ctx = await setup();
+    const set = await ctx.call("set_daily_digest", { hour: 9 });
+    expect(set.isError).toBe(true);
+    expect(set.text).toMatch(/email-notifications\.md/);
+    expect((await ctx.call("send_digest_now")).isError).toBe(true);
+  });
+
+  it("GivenNothingWaits_WhenSentNow_ThenNotSentWithTheReason", async () => {
+    let sent = 0;
+    const ctx = await setup(configured(async () => void sent++));
+    const res = await ctx.call("send_digest_now");
+    expect(res.data).toMatchObject({ sent: false, items: 0 });
+    expect(sent).toBe(0);
+  });
+});

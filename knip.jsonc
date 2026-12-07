@@ -83,6 +83,7 @@
     "packages/contracts/src/entities/spend.ts": ["exports"],
     "packages/contracts/src/entities/sync.ts": ["exports"],
     "packages/contracts/src/fakes/config-proposals.ts": ["exports"],
+    "packages/contracts/src/fakes/events-and-evals.ts": ["exports"],
     "packages/contracts/src/fakes/project-versions.ts": ["exports"],
     "packages/contracts/src/fakes/release-notes.ts": ["exports"],
     "packages/contracts/src/fakes/runner.ts": ["exports"],

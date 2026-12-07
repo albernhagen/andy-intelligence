@@ -4,6 +4,7 @@ import {
   type MilestoneService,
   DomainError,
   type DigestReader,
+  type DailyDigest,
   type EmailNotifications,
   type ProjectService,
   type QuotaClearer,
@@ -54,6 +55,7 @@ import type { PlanChatService } from "../plan-chat-service";
 import type { PlanQuestions } from "../plan-questions";
 import type { IdeateChatService } from "../ideate-chat-service";
 import type { MilestoneInterviewService } from "../milestone-interview-service";
+import type { EpicDraftService } from "../epic-draft-service";
 import type { RefineChatService } from "../refine-chat-service";
 import type { SpendSettingsService } from "../spend";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -90,6 +92,8 @@ export interface ToolDeps {
   notifyEmail?: EmailNotifications | null;
   /** AI-479: email is off because the Resend key is malformed. */
   emailKeyInvalid?: boolean;
+  /** The daily Needs-you digest email (AI-558); null or absent: email not configured. */
+  dailyDigest?: DailyDigest | null;
   /** Clears a quota idle (AI-74); the app always passes it, unit tests may not. */
   quota?: QuotaClearer;
   /** The project brief's write (AI-107); the app always passes it, unit tests may not. */
@@ -115,6 +119,8 @@ export interface ToolDeps {
   refineChat?: RefineChatService;
   /** Epic breakdowns (AI-383); absent or null: no breakdown tools, none in `list_needs_me`. */
   breakdowns?: EpicBreakdownService | null;
+  /** Direct epic drafting (AI-527); absent or null: breakdown drafts start agent tasks. */
+  epicDrafts?: EpicDraftService | null;
   /** Auto-plan (AI-546): `run_auto_plan`; absent or null: no such tool. */
   autoPlan?: AutoPlan | null;
   /** Milestone reviews (AI-483); absent or null: no review tools, none in `list_needs_me`. */

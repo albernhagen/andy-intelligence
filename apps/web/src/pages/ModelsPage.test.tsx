@@ -197,7 +197,7 @@ describe("Models settings page", () => {
     expect((await h.routing.getGlobal()).modes.brief).toBe("agent");
     expect(within(row).getByText("Saved")).toBeTruthy();
     // Build and the other async steps are never offered.
-    expect(within(modes).getAllByRole("listitem")).toHaveLength(4);
+    expect(within(modes).getAllByRole("listitem")).toHaveLength(5);
   });
 
   it("GivenTheClaudeSubscriptionOff_WhenShown_ThenItsChatSwitchIsOffAndLocked", async () => {

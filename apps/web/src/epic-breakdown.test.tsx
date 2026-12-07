@@ -111,7 +111,7 @@ describe("epic breakdown on the epic panel (AI-383)", () => {
     const section = await openPanel(h, epic.key);
     const button = await within(section).findByRole("button", { name: "Draft tickets" });
     expect(button.hasAttribute("disabled")).toBe(false);
-    expect(within(section).getByText(/An agent drafts this epic's tickets/)).toBeTruthy();
+    expect(within(section).getByText(/An agent task drafts/)).toBeTruthy();
 
     await h.user.click(button);
 

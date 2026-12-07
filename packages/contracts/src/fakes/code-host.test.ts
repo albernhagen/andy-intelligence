@@ -133,6 +133,40 @@ describe("InMemoryCodeHost.listHeadChecks", () => {
   });
 });
 
+describe("InMemoryCodeHost.rerunCheck", () => {
+  const host = () =>
+    new InMemoryCodeHost([
+      { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
+    ]);
+
+  it("GivenAKnownRepo_WhenACheckIsRerun_ThenItIsRecorded", async () => {
+    const h = host();
+    expect(await h.rerunCheck(REPO, 7)).toBe(true);
+    expect(h.reruns).toEqual([7]);
+  });
+
+  it("GivenARefusedCheckOrUnknownRepo_WhenRerun_ThenFalseAndNothingRecorded", async () => {
+    const h = host();
+    h.refuseRerun.add(8);
+    expect(await h.rerunCheck(REPO, 8)).toBe(false);
+    expect(await h.rerunCheck("someone/else", 7)).toBe(false);
+    expect(h.reruns).toEqual([]);
+  });
+
+  it("GivenCommitChecks_WhenListed_ThenTheyReturnForThatSha", async () => {
+    const h = host();
+    const ci = {
+      name: "ci",
+      status: "completed" as const,
+      conclusion: "failure" as const,
+      sourceId: null,
+    };
+    h.commitChecks.set(B, { items: [ci], complete: true });
+    expect((await h.listHeadChecks(REPO, B, ["ci"])).items).toEqual([ci]);
+    expect((await h.listHeadChecks(REPO, A)).items).toEqual([]);
+  });
+});
+
 describe("InMemoryCodeHost.checkAnnotations", () => {
   it("GivenNotesForACheck_WhenRead_ThenACopyReturnsElseNull", async () => {
     const h = new InMemoryCodeHost();
