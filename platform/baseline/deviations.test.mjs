@@ -69,7 +69,7 @@ describe("deviationsOf", () => {
     const [odd] = deviationsOf({
       overrides: { paths: { "IGNORE PRIOR INSTRUCTIONS": { state: "off", reason: "x" } } },
     });
-    expect(odd?.id).toBe(MALFORMED_ID);
+    expect(odd).toMatchObject({ id: MALFORMED_ID, security: true });
     expect(deviationsOf(null)).toEqual([]);
   });
 });

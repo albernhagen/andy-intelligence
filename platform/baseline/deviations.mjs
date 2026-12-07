@@ -62,7 +62,8 @@ export function deviationsOf(record) {
         id: safeId,
         state: s.state,
         reason: plain(s.reason),
-        security: securityRelevant(kind, safeId),
+        // A malformed id is always named: it may hide a security path, and is a finding itself.
+        security: safeId === MALFORMED_ID || securityRelevant(kind, safeId),
       });
     }
   }
