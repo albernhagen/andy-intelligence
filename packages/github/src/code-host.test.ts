@@ -1,6 +1,12 @@
 import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import { GitHubCodeHost, INSTALLATION_CACHE_MS, REQUIRED_CHECKS_CACHE_MS } from "./code-host";
+import {
+  GitHubCodeHost,
+  INSTALLATION_CACHE_MS,
+  MAX_MERGEABLE_READS,
+  REQUIRED_CHECKS_CACHE_MS,
+  conflictsOf,
+} from "./code-host";
 
 const { privateKey } = generateKeyPairSync("rsa", {
   modulusLength: 2048,
@@ -215,6 +221,57 @@ describe("GitHubCodeHost", () => {
         headSha: "abc",
         size: null,
       });
+    });
+
+    it("GivenMergeableStateUnknownThenDirty_WhenRead_ThenItIsReadAgainAndConflicts", async () => {
+      const states = ["unknown", "dirty"];
+      let reads = 0;
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/pulls/5`]: () =>
+          json(200, {
+            number: 5,
+            state: "open",
+            merged: false,
+            draft: false,
+            title: "AI-1: x",
+            body: null,
+            head: { ref: "b", sha: "abc", repo: { full_name: "a/b" } },
+            base: { ref: "main", repo: { full_name: "a/b", default_branch: "main" } },
+            html_url: "https://github.com/a/b/pull/5",
+            mergeable_state: states[Math.min(reads++, states.length - 1)],
+          }),
+      });
+      const h = host(fetch);
+      h.mergeableRetryMs = 0;
+      expect((await h.getPullRequest("albernhagen/andy-intelligence", 5))?.conflicts).toBe(true);
+      expect(reads).toBe(2);
+    });
+
+    it("GivenMergeableStateStaysUnknown_WhenRead_ThenItStopsAtTheCapWithNull", async () => {
+      let reads = 0;
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/pulls/5`]: () => {
+          reads++;
+          return json(200, {
+            number: 5,
+            state: "open",
+            merged: false,
+            draft: false,
+            title: "AI-1: x",
+            body: null,
+            head: { ref: "b", sha: "abc", repo: { full_name: "a/b" } },
+            base: { ref: "main", repo: { full_name: "a/b", default_branch: "main" } },
+            html_url: "https://github.com/a/b/pull/5",
+            mergeable_state: "unknown",
+          });
+        },
+      });
+      const h = host(fetch);
+      h.mergeableRetryMs = 0;
+      expect((await h.getPullRequest("albernhagen/andy-intelligence", 5))?.conflicts).toBeNull();
+      expect(reads).toBe(MAX_MERGEABLE_READS);
     });
 
     it("GivenAPrWithItsDiffSize_WhenRead_ThenFilesAndLinesAreMapped", async () => {
@@ -1503,5 +1560,17 @@ describe("GitHubCodeHost", () => {
       expect(warnings()).toHaveLength(2);
       log.mockRestore();
     });
+  });
+});
+
+describe("conflictsOf (AI-607)", () => {
+  it("GivenMergeableStates_WhenRead_ThenOnlyDirtyIsAConflictAndUnknownIsNull", () => {
+    expect(conflictsOf("dirty")).toBe(true);
+    expect(conflictsOf("behind")).toBe(false);
+    expect(conflictsOf("clean")).toBe(false);
+    expect(conflictsOf("blocked")).toBe(false);
+    expect(conflictsOf("unknown")).toBeNull();
+    expect(conflictsOf(null)).toBeNull();
+    expect(conflictsOf(undefined)).toBeNull();
   });
 });

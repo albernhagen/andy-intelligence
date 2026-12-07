@@ -18,7 +18,14 @@ import {
 import { AGENT_BRANCH, FAILING_CONCLUSIONS, mayBeAgentBranch } from "./check-delivery";
 import type { ChecksRunning } from "./check-delivery";
 import { CODEOWNERS_PATHS, codeownersGlobs, decideGate, type GateDecision } from "./gate";
-import { mainFactsFor, openFindingsFor, ticketMergeMode, type HeadFacts } from "./merge-facts";
+import {
+  mainFactsFor,
+  openFindingsFor,
+  prFacts,
+  ticketMergeMode,
+  upToDateFor,
+  type HeadFacts,
+} from "./merge-facts";
 import {
   MergeQueue,
   queueStateOf,
@@ -41,9 +48,8 @@ import type { TicketService } from "./tickets";
  * reason is `not_default_branch`, whatever the policy, and the story moves to Done (AI-124,
  * ADR-0107); its required checks and CODEOWNERS are read from the default branch.
  *
- * Merges into the default branch go through the repo's merge queue (AI-110, ADR-0150): a clean
- * PR, or one clean but behind, is offered; only the queue's head merges, under its lease, after
- * a sync round when it was behind. The gate is the queue's judge for build agents' PRs.
+ * Merges into the default branch go through the repo's merge queue (AI-110, ADR-0150), judged by
+ * the gate: a clean PR merges under its lease, behind main or not; a conflict is synced first.
  */
 
 /** A check can name several PRs; each costs host reads (ADR-0028). */
@@ -94,7 +100,7 @@ export class PullRequestGate {
      * memory, which serialises one process only (tests, local dev); the API passes the shared one.
      */
     queue: MergeQueue | null = null,
-    /** Asks for a sync tick (sync tasks, ADR-0083) when a queued agent PR is behind; null: none. */
+    /** Asks for a sync tick (sync tasks, ADR-0083) for a queued agent PR's conflict; null: none. */
     private readonly syncTick: ((projectId: string) => Promise<unknown>) | null = null,
   ) {
     this.queue = queue ?? new MergeQueue(new InMemoryMergeQueueStore(), host, now);
@@ -357,8 +363,8 @@ export class PullRequestGate {
       {
         gateClean,
         files: head.files,
-        labels: pr.labels ?? null,
-        upToDate: baseSha ? await this.upToDate(repo, pr, baseSha) : null,
+        ...prFacts(pr),
+        upToDate: await upToDateFor(this.host, repo, pr, baseSha, "gate"),
         openFindings: await this.openFindings(project.id, repo, pr),
         readyForReview: ticket.stage === "ready_for_review",
         // AI-596 (ADR-0219): main's checks, and whether this head fixes a red main.
@@ -372,16 +378,6 @@ export class PullRequestGate {
   /** The ticket's mode: the stricter of the project's, its own override and its epic's. */
   private ticketMode(project: Project, ticket: Ticket): Promise<MergeMode | null> {
     return ticketMergeMode(this.tracker, project, ticket);
-  }
-
-  /** Whether the head contains the tip that was read; null (wait) when the host can't say. */
-  private async upToDate(repo: string, pr: PullRequest, baseSha: string): Promise<boolean | null> {
-    try {
-      return await this.host.headContains(repo, pr.headSha, baseSha);
-    } catch (err) {
-      log("WARNING", "up-to-date check failed", { pr: pr.number, error: errorText(err) });
-      return null;
-    }
   }
 
   /** Open findings recorded for this head (`openFindingsFor`); null: wait. */

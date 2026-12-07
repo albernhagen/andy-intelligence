@@ -17,6 +17,7 @@ const clean = (over: Partial<MergeFacts> = {}): MergeFacts => ({
   files: { items: [file("apps/web/src/pages/BoardPage.tsx")], complete: true },
   labels: [],
   upToDate: true,
+  conflicts: false,
   openFindings: 0,
   readyForReview: true,
   mainChecks: { state: "passed", failing: [] },
@@ -58,6 +59,7 @@ describe("mergeVerdict", () => {
       clean({
         gateClean: false,
         upToDate: false,
+        conflicts: true,
         openFindings: 1,
         readyForReview: false,
         files: { items: [file(".github/CODEOWNERS")], complete: false },
@@ -73,7 +75,7 @@ describe("mergeVerdict", () => {
       "not_ready_for_review",
       "files_incomplete",
       "labels_unknown",
-      "behind_default_branch",
+      "conflicts_with_default_branch",
       "open_review_findings",
       "main_red",
     ]);
@@ -214,17 +216,30 @@ describe("mergeVerdict", () => {
       "not_ready_for_review",
       "files_incomplete",
       "labels_unknown",
-      "up_to_date_unknown",
       "review_findings_unknown",
     ]);
   });
 
-  it("GivenAnAcceptedLabelBehindMainAndAnOpenFinding_WhenJudged_ThenEachIsAReason", () => {
+  it("GivenAnAcceptedLabelAConflictAndAnOpenFinding_WhenJudged_ThenEachIsAReason", () => {
     const v = mergeVerdict(
-      clean({ labels: ["review-accepted"], upToDate: false, openFindings: 2 }),
+      clean({ labels: ["review-accepted"], conflicts: true, openFindings: 2 }),
       "all-clean",
     );
-    expect(v.reasons).toEqual(["accepted_label", "behind_default_branch", "open_review_findings"]);
+    expect(v.reasons).toEqual([
+      "accepted_label",
+      "conflicts_with_default_branch",
+      "open_review_findings",
+    ]);
+  });
+
+  it("GivenACleanPrBehindMain_WhenJudged_ThenItMergesWithoutASync", () => {
+    // AI-607 (ADR-0222): being behind main is not a reason; neither is an unknown up-to-date read.
+    expect(mergeVerdict(clean({ upToDate: false }), "all-clean").verdict).toBe("merge");
+    expect(mergeVerdict(clean({ upToDate: null }), "all-clean").verdict).toBe("merge");
+  });
+
+  it("GivenConflictsNotYetComputed_WhenJudged_ThenItDoesNotWait", () => {
+    expect(mergeVerdict(clean({ conflicts: null }), "all-clean").verdict).toBe("merge");
   });
 });
 

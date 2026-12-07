@@ -113,6 +113,7 @@ describe("get_project_settings", () => {
       autoCatchUp: true,
       autoPlan: true,
       autoPlanHold: null,
+      systemReviews: { architecture: true, design: true, product: true },
       planApproval: "m-and-l",
       autoRefine: false,
       dailyQuestionCap: 7,
@@ -361,5 +362,46 @@ describe("set_merge_mode and the settings route", () => {
 
     expect(res.isError).toBe(true);
     expect((await ctx.tracker.getProject("ai"))?.mergeMode).toBe("manual");
+  });
+});
+
+describe("set_system_review (AI-588)", () => {
+  it("GivenEveryTypeOn_WhenOneIsTurnedOff_ThenOnlyItChangesAndTheOtherProjectKeepsIts", async () => {
+    const ctx = await setup();
+
+    const res = await ctx.call("set_system_review", {
+      project: "ai",
+      type: "architecture",
+      enabled: false,
+    });
+
+    expect(res.data).toEqual({
+      project: "AI",
+      systemReviews: { architecture: false, design: true, product: true },
+    });
+    expect((await ctx.tracker.getProject("ops"))?.systemReviews.architecture).toBe(true);
+  });
+
+  it("GivenAnUnknownTypeOrProject_WhenSet_ThenRefusedAndNothingChanges", async () => {
+    const ctx = await setup();
+    expect(
+      (await ctx.call("set_system_review", { project: "AI", type: "security", enabled: false }))
+        .isError,
+    ).toBe(true);
+    expect(
+      (await ctx.call("set_system_review", { project: "NOPE", type: "design", enabled: false }))
+        .isError,
+    ).toBe(true);
+    expect((await ctx.tracker.getProject("ai"))?.systemReviews.architecture).toBe(true);
+  });
+
+  it("GivenTheSettingsPageRoute_WhenPatched_ThenTheSameFieldIsSavedWhole", async () => {
+    const ctx = await setup();
+    const on = { architecture: true, design: false, product: true };
+    expect((await ctx.rest("/api/projects/ai", { systemReviews: on })).status).toBe(200);
+    expect((await ctx.tracker.getProject("ai"))?.systemReviews).toEqual(on);
+    expect(
+      (await ctx.rest("/api/projects/ai", { systemReviews: { architecture: false } })).status,
+    ).toBe(400);
   });
 });

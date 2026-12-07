@@ -1,4 +1,4 @@
-import { InMemoryWatchdogQueue } from "@andy/contracts";
+import { InMemorySystemReviewStore, InMemoryWatchdogQueue } from "@andy/contracts";
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair, type JWTPayload } from "jose";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PUBLIC_URL, REPO, createdApp, githubApp } from "./github/test-app";
@@ -210,5 +210,85 @@ describe("Verifying check endpoint (AI-181)", () => {
   it("GivenAMalformedTicketId_WhenCalled_Then404", async () => {
     const { check } = await setup();
     expect((await check("invoker", "a.b")).status).toBe(404);
+  });
+});
+
+describe("weekly system reviews pass (AI-588)", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+
+  async function setup() {
+    const queue = new InMemoryWatchdogQueue();
+    const t = githubApp(
+      {},
+      {
+        systemReviews: new InMemorySystemReviewStore(),
+        watchdog: {
+          queue,
+          publicUrl: PUBLIC_URL,
+          invokerEmail: INVOKER,
+          verifyInvokerToken: async (jwt) => {
+            if (jwt !== "invoker") throw new Error("bad token");
+          },
+        },
+      },
+    );
+    await t.connections.save({ ...createdApp, connectedAt: "2026-11-03T00:00:00Z" });
+    const project = await t.tracker.createProject({ name: "Trail", key: "TRL", repos: [REPO] });
+    const pass = (token: string | null = "invoker") =>
+      t.call("/system-reviews/weekly-pass", { method: "POST" }, token);
+    return { ...t, queue, project, pass };
+  }
+
+  it("GivenTheAppBoots_WhenRoutesRegister_ThenTheNextPassIsQueued", async () => {
+    const { queue } = await setup();
+    await vi.waitFor(() =>
+      expect([...queue.queued.values()].map((c) => c.kind)).toEqual(["weekly_reviews"]),
+    );
+  });
+
+  it("GivenNoOrAWrongToken_WhenCalled_Then401AndNothingStarts", async () => {
+    const { pass, runs, project } = await setup();
+    expect((await pass(null)).status).toBe(401);
+    expect((await pass("andy")).status).toBe(401);
+    expect(await runs.listActive(project.id)).toEqual([]);
+  });
+
+  it("GivenAProjectWithTheReviewOn_WhenThePassArrives_ThenEachLiveReviewStartsOnce", async () => {
+    const { pass, runs, project } = await setup();
+
+    const res = await pass();
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { results: unknown[]; next: string };
+    expect(body.results).toEqual([
+      { projectId: project.id, type: "architecture", outcome: "started" },
+      { projectId: project.id, type: "design", outcome: "started" },
+    ]);
+    expect(await runs.listActive(project.id)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ step: "architecture-review", ticketId: null }),
+        expect.objectContaining({ step: "design-review", ticketId: null }),
+      ]),
+    );
+    const again = (await (await pass()).json()) as { results: unknown[] };
+    expect(again.results).toEqual([
+      { projectId: project.id, type: "architecture", outcome: "in_flight" },
+      { projectId: project.id, type: "design", outcome: "in_flight" },
+    ]);
+  });
+
+  it("GivenTheSwitchTurnedOffInTheApp_WhenThePassArrives_ThenNothingStarts", async () => {
+    const { pass, call, runs, project } = await setup();
+    const patched = await call(`/api/projects/${project.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        systemReviews: { architecture: false, design: false, product: true },
+      }),
+    });
+    expect(patched.status).toBe(200);
+
+    expect(((await (await pass()).json()) as { results: unknown[] }).results).toEqual([]);
+    expect(await runs.listActive(project.id)).toEqual([]);
   });
 });

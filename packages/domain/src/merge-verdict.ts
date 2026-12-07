@@ -55,8 +55,16 @@ export interface MergeFacts {
   files: Listing<ChangedFile>;
   /** The PR's labels; null when they couldn't be read. */
   labels: string[] | null;
-  /** The head contains the default branch's latest commit; null when it couldn't be checked. */
+  /**
+   * The head contains the default branch's latest commit; null when it couldn't be checked. Not a
+   * merge rule (AI-607, ADR-0222): it only lets a PR that fixes a red main through the hold.
+   */
   upToDate: boolean | null;
+  /**
+   * AI-607 (ADR-0222): GitHub reports a conflict with the default branch. Only `true` waits (the
+   * queue syncs it); null (not computed yet) doesn't: a merge GitHub refuses is handled as one.
+   */
+  conflicts: boolean | null;
   /**
    * Open findings on this head: from a findings source (`openFindingsOn`), else 0, since the
    * review checks in `gateClean` fail on every open finding (ADR-0134). Null: a source's read
@@ -166,8 +174,8 @@ export function mergeVerdict(
 
   if (facts.labels === null) reasons.push("labels_unknown");
   else if (facts.labels.some((l) => ACCEPTED_LABELS.includes(l))) reasons.push("accepted_label");
-  if (facts.upToDate === null) reasons.push("up_to_date_unknown");
-  else if (!facts.upToDate) reasons.push("behind_default_branch");
+  // AI-607 (ADR-0222): a PR behind main merges as is; only a conflict needs a sync.
+  if (facts.conflicts === true) reasons.push("conflicts_with_default_branch");
   if (facts.openFindings === null) reasons.push("review_findings_unknown");
   else if (facts.openFindings > 0) reasons.push("open_review_findings");
   const mainRed = facts.mainChecks?.state === "failed";

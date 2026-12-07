@@ -85,6 +85,10 @@ export const LATER_STEP_TIERS = {
   "milestone-review": "strong",
   // AI-527: an epic breakdown drafted directly, as plan-epic's tier.
   "epic-chat": "strong",
+  // AI-588: the weekly system reviews read the whole repo against its docs.
+  "architecture-review": "strong",
+  "design-review": "strong",
+  "product-review": "strong",
 } as const;
 
 const StepTiers = z.preprocess(

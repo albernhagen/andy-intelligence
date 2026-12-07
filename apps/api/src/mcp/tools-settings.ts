@@ -3,6 +3,7 @@ import {
   EnvironmentPolicy,
   MergeMode,
   Project,
+  WeeklyReviewType,
   WorkTrackerError,
 } from "@andy/contracts";
 import {
@@ -46,6 +47,8 @@ export const settingsOf = (p: Project) => ({
   // AI-546: the switch, and the inbox's notice when the daily cap held drafts back.
   autoPlan: p.autoPlan,
   autoPlanHold: autoPlanHold(p, new Date()),
+  // AI-588: the weekly system review switches per type.
+  systemReviews: p.systemReviews,
   dailyQuestionCap: p.dailyQuestionCap,
   // ADR-0124, ADR-0134: the saved mode (null: none, so the gate merges nothing) and the one
   // ADR-0124's mapping suggests until one is saved.
@@ -99,6 +102,14 @@ const MilestonesInOrderInput = {
     ),
 };
 
+const SystemReviewInput = {
+  project: SettingsInput.project,
+  type: WeeklyReviewType.describe(
+    "The review type: architecture (runs today), design or product (run once their procedures ship).",
+  ),
+  enabled: z.boolean().describe("true: the weekly review of this type runs on this project."),
+};
+
 const MergeModeInput = {
   project: SettingsInput.project,
   mode: MergeMode.describe(
@@ -115,7 +126,7 @@ export function registerSettingsTools(
     "get_project_settings",
     {
       description:
-        "Reads every setting of one project: Builds (buildEnabled, with who turned it on or off and when; set only in the app), auto-build, plan approval, auto-refine, questions per day, merge mode (mergeMode: who merges PRs; null until one is saved, and then nothing merges without Andy; suggestedMergeMode while unset), agent tasks at once (runsAtOnce), paused, milestones in order (milestonesInOrder), default worker, default executor (actions or local), email notifications (sent only once email is configured: set_email_notifications says), release environments (prod-only or dev-and-prod; read only when deployKind is cloud-run), deploy kind (deployKind: none or cloud-run), when the logo last changed (logoUpdatedAt, null for the default mark; get_project_logo reads it), and the dispatcher's last decision (lastDispatch: why it is idle, or what it did). Each setting has its own set_* tool except Builds.",
+        "Reads every setting of one project: Builds (buildEnabled, with who turned it on or off and when; set only in the app), auto-build, plan approval, auto-refine, questions per day, merge mode (mergeMode: who merges PRs; null until one is saved, and then nothing merges without Andy; suggestedMergeMode while unset), agent tasks at once (runsAtOnce), paused, milestones in order (milestonesInOrder), default worker, default executor (actions or local), email notifications (sent only once email is configured: set_email_notifications says), release environments (prod-only or dev-and-prod; read only when deployKind is cloud-run), deploy kind (deployKind: none or cloud-run), when the logo last changed (logoUpdatedAt, null for the default mark; get_project_logo reads it), the weekly system review switches (systemReviews: architecture, design, product), and the dispatcher's last decision (lastDispatch: why it is idle, or what it did). Each setting has its own set_* tool except Builds.",
       inputSchema: SettingsInput,
       annotations: { readOnlyHint: true },
     },
@@ -124,6 +135,29 @@ export function registerSettingsTools(
         const found = await deps.tracker.getProject(project.toLowerCase());
         if (!found) throw new WorkTrackerError("not_found", `project ${project} not found`);
         return settingsOf(found);
+      }),
+  );
+
+  // AI-588: a weekly system review switch; same rule as PATCH /api/projects/{id} (AI-40 parity).
+  server.registerTool(
+    "set_system_review",
+    {
+      description:
+        "Turns one weekly system review type on or off for a project (AI-588; every type on by default, for this project and every managed one). On: a read-only agent task reviews the repo once a week (architecture: code against its architecture docs, ADRs and agent rules) and its findings land in the system review record; at most 2 starts per type per week. Only Andy. Logged in the config change log.",
+      inputSchema: SystemReviewInput,
+      annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    ({ project, type, enabled }) =>
+      run(async () => {
+        const id = project.toLowerCase();
+        const found = await deps.tracker.getProject(id);
+        if (!found) throw new WorkTrackerError("not_found", `project ${project} not found`);
+        const updated = await deps.projects.update(
+          id,
+          { systemReviews: { ...found.systemReviews, [type]: enabled } },
+          { actor: deps.actor, email: deps.email },
+        );
+        return { project: updated.key, systemReviews: updated.systemReviews };
       }),
   );
 

@@ -158,7 +158,7 @@ async function setup(opts: { mode?: MergeMode; headRef?: string } = {}) {
   };
   /** GitHub merged main into the PR: a new head that contains main, its checks as given. */
   const synced = (headChecks: HeadCheck[] = passed) => {
-    host.behindDefault.delete(HEAD);
+    host.conflictsWithDefault.delete(HEAD);
     pr.pullRequest.headSha = SYNCED;
     checks.set(SYNCED, headChecks);
   };
@@ -235,7 +235,7 @@ describe("POST /api/projects/{projectId}/merges (AI-388)", () => {
 
   it("GivenABehindPr_WhenAndyClicksMerge_ThenTheQueueSyncsItAndMergesTheSyncedHeadAfterGreenChecks", async () => {
     const t = await setup();
-    t.host.behindDefault.add(HEAD);
+    t.host.conflictsWithDefault.add(HEAD);
     const res = await body(await t.click());
     expect(res).toMatchObject({ merged: false, queued: true, queuePosition: 1 });
     expect(res.queueNote).toBe("sync requested");
@@ -252,7 +252,7 @@ describe("POST /api/projects/{projectId}/merges (AI-388)", () => {
 
   it("GivenAQueuedApprovedPr_WhenANewChangeIsPushedAndItsChecksPass_ThenItIsNotMergedAndTheTicketSaysClickAgain", async () => {
     const t = await setup();
-    t.host.behindDefault.add(HEAD);
+    t.host.conflictsWithDefault.add(HEAD);
     await t.click();
     // A push after Andy's click: same checks, but the PR's own diff changed.
     t.pr.files = {
@@ -267,7 +267,7 @@ describe("POST /api/projects/{projectId}/merges (AI-388)", () => {
 
   it("GivenABehindPrThatConflictsWithMain_WhenAndyClicksMerge_ThenDroppedAndItsTicketNeedsAndy", async () => {
     const t = await setup();
-    t.host.behindDefault.add(HEAD);
+    t.host.conflictsWithDefault.add(HEAD);
     t.host.conflicting.add(7);
     const res = await body(await t.click());
     expect(res.queueNote).toContain("conflicts with the default branch");
@@ -298,7 +298,7 @@ describe("POST /api/projects/{projectId}/merges (AI-388)", () => {
 
   it("GivenAQueuedApprovedPrWhoseDiffCanNoLongerBeRead_WhenItsChecksPass_ThenItIsNotMergedAsStale", async () => {
     const t = await setup();
-    t.host.behindDefault.add(HEAD);
+    t.host.conflictsWithDefault.add(HEAD);
     await t.click();
     t.pr.diffDigest = null;
     t.synced();

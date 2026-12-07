@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Id, Timestamp } from "./common";
+import { Id, Timestamp, type RunStep } from "./common";
 import { MilestoneId } from "./milestone";
 import { ReviewFindingSeverity } from "./milestone-review";
 
@@ -33,8 +33,12 @@ const capped = (max: number) => z.string().trim().min(1).max(max);
 export const SystemReviewType = z.enum(["architecture", "security", "design", "product"]);
 export type SystemReviewType = z.infer<typeof SystemReviewType>;
 
-/** `fail`: an open critical finding (or the review itself failed); `concerns`: high or medium. */
-export const SystemReviewVerdict = z.enum(["pass", "concerns", "fail"]);
+/**
+ * `fail`: an open critical finding (or the review itself failed); `concerns`: high or medium.
+ * `not_applicable` (AI-588): the review doesn't apply to the project yet (e.g. no web UI for a
+ * design review); its summary says what would make it apply. Never counted as a pass.
+ */
+export const SystemReviewVerdict = z.enum(["pass", "concerns", "fail", "not_applicable"]);
 export type SystemReviewVerdict = z.infer<typeof SystemReviewVerdict>;
 
 /** `open` until Andy decides: turned into a ticket, or dismissed with a reason. */
@@ -78,6 +82,14 @@ export const SystemReviewSource = z.discriminatedUnion("kind", [
     number: z.number().int().positive(),
     url: z.url().max(500),
     mergeSha: z.string().regex(/^[0-9a-f]{40}$/),
+  }),
+  z.strictObject({
+    /** A weekly system review (AI-588, ADR-0221): one per project, type and week. */
+    kind: z.literal("weekly_review"),
+    /** The week's Monday (UTC), `YYYY-MM-DD`: one run per type per week. */
+    week: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    /** The agent task whose result this is; null when it didn't apply and no task started. */
+    runId: Id.nullable(),
   }),
 ]);
 export type SystemReviewSource = z.infer<typeof SystemReviewSource>;
@@ -182,9 +194,94 @@ export function systemReviewRunId(source: SystemReviewSource, type: SystemReview
   const id =
     source.kind === "milestone_review"
       ? `milestone-${safe(source.milestoneId)}-${safe(source.reviewRunId)}-${type}`
-      : `security-${safe(source.repo)}-${source.number}`;
+      : source.kind === "security_review_pr"
+        ? `security-${safe(source.repo)}-${source.number}`
+        : `weekly-${type}-${source.week}`;
   return id.slice(0, L.id);
 }
+
+// ── Weekly system reviews (AI-588, ADR-0221) ────────────────────────────────────────────────
+
+/** The review types that run weekly, each as its own read-only agent step. */
+export const WEEKLY_REVIEW_TYPES = ["architecture", "design", "product"] as const;
+export const WeeklyReviewType = z.enum(WEEKLY_REVIEW_TYPES);
+export type WeeklyReviewType = z.infer<typeof WeeklyReviewType>;
+
+/** Each weekly type's run step: its procedure is `platform/procedures/<step>.md`. */
+export const WEEKLY_REVIEW_STEPS = {
+  architecture: "architecture-review",
+  design: "design-review",
+  product: "product-review",
+} as const satisfies Record<WeeklyReviewType, RunStep>;
+
+/**
+ * The weekly types that run: each ships with its procedure and schema in `platform/procedures/`
+ * (`<step>.md`, `<step>.schema.json`). Design joined with AI-589; product (AI-590) joins with its own.
+ */
+export const LIVE_WEEKLY_REVIEW_TYPES: readonly WeeklyReviewType[] = ["architecture", "design"];
+
+/** The weekly type a run step reviews, or null for any other step. */
+export function weeklyReviewTypeOf(step: RunStep): WeeklyReviewType | null {
+  return WEEKLY_REVIEW_TYPES.find((t) => WEEKLY_REVIEW_STEPS[t] === step) ?? null;
+}
+
+/**
+ * The project's weekly review switches (AI-588): each type on by default, for this project and
+ * every managed one; Andy turns one off per project. A type only runs once its procedure ships.
+ */
+export const WeeklyReviewSwitches = z.strictObject({
+  architecture: z.boolean(),
+  design: z.boolean(),
+  product: z.boolean(),
+});
+export type WeeklyReviewSwitches = z.infer<typeof WeeklyReviewSwitches>;
+
+export const DEFAULT_PROJECT_SYSTEM_REVIEWS: WeeklyReviewSwitches = {
+  architecture: true,
+  design: true,
+  product: true,
+};
+
+/** Spread into `Project`: stored before AI-588 reads as every type on. */
+export const projectSystemReviewFields = {
+  systemReviews: z
+    .preprocess(
+      (v) =>
+        v && typeof v === "object" && !Array.isArray(v)
+          ? { ...DEFAULT_PROJECT_SYSTEM_REVIEWS, ...v }
+          : v,
+      WeeklyReviewSwitches,
+    )
+    .default({ ...DEFAULT_PROJECT_SYSTEM_REVIEWS }),
+};
+
+/** Spread into `ProjectPatch`: the whole object, so a write never resets the other types. */
+export const projectSystemReviewPatch = {
+  systemReviews: WeeklyReviewSwitches.optional(),
+};
+
+/** Findings one weekly result may carry (each schema file says the same). */
+export const WEEKLY_REVIEW_FINDINGS_MAX = 20;
+
+/**
+ * A weekly review task's structured output (`platform/procedures/<type>-review.schema.json`),
+ * the same shape for every type. Agent text: untrusted, capped. `notApplicable` set means the
+ * review doesn't apply (findings then empty): it is stored as a `not_applicable` run.
+ */
+export const WeeklyReviewOutput = z.object({
+  summary: capped(L.summary),
+  notApplicable: z.string().trim().min(1).max(L.reason).nullable().optional(),
+  findings: z
+    .array(
+      z.object({
+        title: capped(L.title),
+        severity: ReviewFindingSeverity,
+        evidence: z.string().max(L.evidence),
+      }),
+    )
+    .max(WEEKLY_REVIEW_FINDINGS_MAX),
+});
+export type WeeklyReviewOutput = z.infer<typeof WeeklyReviewOutput>;
 
 // ── Reviews page (AI-584) ────────────────────────────────────────────────────
 

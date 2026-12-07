@@ -1,6 +1,6 @@
 ---
 title: "Sync runs: open agent PRs merge main"
-status: accepted, amended by 0100, 0111, 0178 (the report gets a sync run's branch)
+status: accepted, amended by 0100, 0111, 0178 (the report gets a sync run's branch); amended by 0222 (only a PR GitHub reports as conflicting)
 date: 2026-11-10
 amends: 0047 (sync runs), 0079 (what counts against the dial), 0063 (a second step pushes)
 ---

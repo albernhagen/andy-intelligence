@@ -188,6 +188,8 @@ jobs:
           # summarize (AI-323) is read-only with no tools at all: its input is in the prompt.
           # plan-epic (AI-383) is read-only: it drafts an epic's tickets as a proposal.
           # milestone-review (AI-483) is read-only: it returns a finished milestone's findings.
+          # architecture-review, design-review, product-review (AI-588) are the weekly system
+          # reviews: read-only, they return a project's findings.
           # verify (AI-188, ADR-0159) is read-only too, plus WebFetch of the deployed host alone:
           # the host and commit were checked above; no Bash, so it can't write or reach elsewhere.
           no_tools=false
@@ -197,7 +199,7 @@ jobs:
           fetch_allow=""
           fetch_deny=""
           case "$step" in
-            refine | plan | review | plan-project | ideate | plan-epic | milestone-review) read_only=true ;;
+            refine | plan | review | plan-project | ideate | plan-epic | milestone-review | architecture-review | design-review | product-review) read_only=true ;;
             draft-brief)
               # AI-412, ADR-0167: read-only, plus WebFetch of the hosts Andy's notes link (checked
               # above, at most 20); none: no WebFetch at all. No Bash or WebSearch.
@@ -734,6 +736,21 @@ jobs:
       - name: Install dependencies (build)
         if: steps.mode.outputs.edits == 'true' && hashFiles('pnpm-lock.yaml') != ''
         run: pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --store-dir "$RUNNER_TEMP/pnpm-store"
+
+      # Design review (AI-589): the default branch's latest screen renders, which the UI check
+      # caches on each push to it (`ui-screens-<sha>`, AI-509), into `screenshot-base/` for the
+      # agent to Read. The control plane dispatches agent-run.yml on the default branch, so
+      # `github.sha` is its head (the exact key when that push's UI check finished) and only
+      # default-branch caches are in scope; the `if` refuses any other ref. The prefix fallback can
+      # also match a red run's `ui-screens-incomplete-<sha>`: that cache holds an INCOMPLETE marker,
+      # which the procedure reports. A miss is fine: it falls back to committed snapshots or code.
+      - name: Restore the latest screen renders (design-review)
+        if: needs.context.outputs.step == 'design-review' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: screenshot-base
+          key: ui-screens-${{ github.sha }}
+          restore-keys: ui-screens-
 
       - name: Load the step's procedure and result schema
         id: procedure

@@ -24,6 +24,9 @@ export const verifyingUrl = (publicUrl: string, projectId: string, ticketId: str
 export const releaseCheckUrl = (publicUrl: string, projectId: string, requestId: string) =>
   `${publicUrl}/projects/${encodeURIComponent(projectId)}/release-requests/${encodeURIComponent(requestId)}/check`;
 
+/** The weekly system reviews' pass (apps/api `WEEKLY_REVIEWS_PASS_PATH`, AI-588). */
+export const weeklyReviewsUrl = (publicUrl: string) => `${publicUrl}/system-reviews/weekly-pass`;
+
 /** The one Cloud Tasks call this adapter makes; a test seam. */
 export interface TaskCreator {
   createTask(request: {
@@ -89,6 +92,8 @@ export class CloudTasksWatchdogQueue implements WatchdogQueue {
         return verifyingUrl(base, check.projectId, check.ticketId);
       case "release":
         return releaseCheckUrl(base, check.projectId, check.requestId);
+      case "weekly_reviews":
+        return weeklyReviewsUrl(base);
     }
   }
 

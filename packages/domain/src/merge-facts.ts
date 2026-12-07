@@ -157,6 +157,45 @@ export interface HeadFacts {
 }
 
 /**
+ * Whether the head contains the base tip that was read (only a red-main fix needs it, ADR-0219);
+ * null with no tip or when the host can't say. A failure is logged with `component`.
+ */
+export async function upToDateFor(
+  host: Pick<CodeHost, "headContains">,
+  repo: string,
+  pr: Pick<PullRequest, "number" | "headSha">,
+  baseSha: string | null,
+  component: string,
+): Promise<boolean | null> {
+  if (!baseSha) return null;
+  try {
+    return await host.headContains(repo, pr.headSha, baseSha);
+  } catch (err) {
+    console.log(
+      JSON.stringify({
+        severity: "WARNING",
+        message: "up-to-date check failed",
+        component,
+        pr: pr.number,
+        error: errorText(err),
+      }),
+    );
+    return null;
+  }
+}
+
+/**
+ * The verdict's facts read off the PR itself: its labels (AI-215) and whether GitHub reports a
+ * conflict with the base (AI-607, ADR-0222); each null when not read.
+ */
+export function prFacts(pr: Pick<PullRequest, "labels" | "conflicts">): {
+  labels: string[] | null;
+  conflicts: boolean | null;
+} {
+  return { labels: pr.labels ?? null, conflicts: pr.conflicts ?? null };
+}
+
+/**
  * The verdict's main facts for a PR (AI-382, AI-596): main's checks on `tipSha` (only into the
  * default branch: epic and night merges aren't judged on them) and whether the head passes the
  * ones that are red.

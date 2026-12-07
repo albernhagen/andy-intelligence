@@ -1,0 +1,47 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000,
+      "description": "Markdown, at most 150 words: how the screens hold up against the UX rules, the findings that matter most, findings from last week still open, and which screens you saw and skipped (procedure design-review.md)."
+    },
+    "notApplicable": {
+      "type": ["string", "null"],
+      "maxLength": 500,
+      "description": "Null, or what is missing for the review to apply (e.g. no web UI); findings then empty."
+    },
+    "findings": {
+      "type": "array",
+      "maxItems": 20,
+      "description": "At most 20; empty when the screens hold up.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "The problem on the screen, in plain words."
+          },
+          "severity": {
+            "type": "string",
+            "enum": ["low", "medium", "high", "critical"],
+            "description": "critical: a screen loses or misleads about data, or blocks its main task; high: a core flow is hard or broken (no clear action, broken on a phone, inaccessible); medium: a ticket soon; low: polish."
+          },
+          "evidence": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "description": "The screen (render file or route), the UX rule it breaks (and where that rule is written), and the component file."
+          }
+        },
+        "required": ["title", "severity", "evidence"]
+      }
+    }
+  },
+  "required": ["summary", "notApplicable", "findings"]
+}
