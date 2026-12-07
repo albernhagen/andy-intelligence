@@ -68,7 +68,7 @@ export function deviationsOf(record) {
 /** The text the review reads. */
 export function report(text) {
   if (text === null) {
-    return `No ${RECORD_PATH} in this repo: it follows the project baseline as is, or isn't a managed project. No baseline deviations.\n`;
+    return `No ${RECORD_PATH} in this repo, so no deviations can be read from it. This list is the repo's mirror of the control plane's baseline config, not the config itself: if the repo is a managed project (it has baseline workflows such as this review), a missing record is itself a finding.\n`;
   }
   let record;
   try {
