@@ -5,6 +5,7 @@ import type {
   DependencyAlertGroup,
   DependencyAlertProblem,
   Project,
+  SystemReviewAlert,
   WaitingMerge,
 } from "@andy/contracts";
 import { adviceLine, needsYouAdvice } from "@andy/domain";
@@ -18,6 +19,7 @@ import {
   groupLabel,
 } from "@/components/inbox/DependencyAlerts";
 import { InboxTicketCard } from "@/components/inbox/InboxTicketCard";
+import { REVIEW_GROUP, ReviewAlertDetail, reviewAlertLabel } from "@/components/inbox/ReviewAlerts";
 import { MilestoneInterviewsWaiting } from "@/components/MilestoneInterviewQuestions";
 import { MilestoneReviewsWaiting } from "@/components/MilestoneReview";
 import { MergeDetail, mergeWhy } from "@/components/inbox/MergesWaiting";
@@ -36,7 +38,8 @@ import { cn } from "@/lib/utils";
 
 /**
  * One row of the inbox list: a PR waiting for Andy's merge, a repo's dependency alerts on one
- * package (AI-498, AI-514) or a repo whose alerts couldn't be checked, or a ticket waiting on him.
+ * package (AI-498, AI-514) or a repo whose alerts couldn't be checked, a review type gone stale,
+ * failed or with long-open findings (AI-591), or a ticket waiting on him.
  */
 type Entry =
   | { kind: "merge"; id: string; group: string; merge: WaitingMerge }
@@ -48,6 +51,7 @@ type Entry =
       list: DependencyAlert[];
     }
   | { kind: "alert-problem"; id: string; group: string; problem: DependencyAlertProblem }
+  | { kind: "review"; id: string; group: string; review: SystemReviewAlert }
   | { kind: "ticket"; id: string; group: string | null; card: InboxCard; projectName: string };
 
 /** The detail pane's id: list rows point `1`–`9`, `a` and Enter at it (shortcuts.ts). */
@@ -97,9 +101,13 @@ export function InboxPage() {
     (g) => !projectId || g.projectId === projectId,
   );
   const problems = dependencyAlerts.problems.filter((p) => !projectId || p.projectId === projectId);
+  const reviews = needsYou.data.systemReviewAlerts.filter(
+    (r) => !projectId || r.projectId === projectId,
+  );
   const entries = inboxEntries(
     merges,
     { alerts, groups: alertGroups, problems },
+    reviews,
     active,
     stale,
     projects.data ?? [],
@@ -204,6 +212,7 @@ function inboxEntries(
     groups: DependencyAlertGroup[];
     problems: DependencyAlertProblem[];
   },
+  reviews: SystemReviewAlert[],
   active: InboxCard[],
   stale: InboxCard[],
   projects: Project[],
@@ -247,6 +256,7 @@ function inboxEntries(
       group: ALERT_GROUP,
       problem: p,
     })),
+    ...reviews.map((r): Entry => ({ kind: "review", id: r.id, group: REVIEW_GROUP, review: r })),
     ...activeRows,
     ...stale.map((c) => ticket(c, "Stale")),
   ];
@@ -274,6 +284,7 @@ function summary(entry: Entry): string {
       .join(" · ");
   }
   if (entry.kind === "alert-problem") return entry.problem.nextStep;
+  if (entry.kind === "review") return `${entry.review.projectKey} · ${entry.review.nextStep}`;
   const { questions } = entry.card;
   if (questions.length === 0) {
     // AI-444: a failed task's own reason, the same line the ticket page leads with.
@@ -296,6 +307,7 @@ function entryKey(entry: Entry): string {
   if (entry.kind === "merge") return entry.merge.ticketKey;
   if (entry.kind === "alert") return groupLabel(entry.alerts);
   if (entry.kind === "alert-problem") return "Not checked";
+  if (entry.kind === "review") return reviewAlertLabel(entry.review);
   return entry.card.ticket?.key ?? "";
 }
 
@@ -306,6 +318,7 @@ function entryTitle(entry: Entry): string {
     return g.count === 1 ? `${g.packageName}: ${entry.list[0]?.summary ?? ""}` : g.packageName;
   }
   if (entry.kind === "alert-problem") return entry.problem.headline;
+  if (entry.kind === "review") return entry.review.headline;
   return entry.card.ticket?.title ?? "Ticket";
 }
 
@@ -343,6 +356,7 @@ function Detail({ entry, only }: { entry: Entry; only?: boolean }) {
   if (entry.kind === "merge") return <MergeDetail merge={entry.merge} />;
   if (entry.kind === "alert") return <AlertGroupDetail group={entry.alerts} alerts={entry.list} />;
   if (entry.kind === "alert-problem") return <AlertProblemDetail problem={entry.problem} />;
+  if (entry.kind === "review") return <ReviewAlertDetail alert={entry.review} />;
   return <InboxTicketCard card={entry.card} projectName={entry.projectName} only={only} />;
 }
 

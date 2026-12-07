@@ -25,6 +25,7 @@ export type WaitingSources = Pick<
   | "alertCounts"
   | "waitingMerges"
   | "configProposals"
+  | "systemReviewAlerts"
 > & {
   roadmap?: Pick<NonNullable<ToolDeps["roadmap"]>, "all">;
   /** Projects' auto-plan state (AI-546): epics it drafts on its own aren't counted. */
@@ -64,6 +65,7 @@ export async function readWaiting(
     allProposals,
     readRoadmaps,
     projects,
+    allReviewAlerts,
   ] = await Promise.all([
     src.plans ? src.plans.waiting() : [],
     src.breakdowns ? src.breakdowns.waiting() : [],
@@ -75,7 +77,10 @@ export async function readWaiting(
     roadmaps ??
       (src.roadmap ? src.roadmap.all(canRead, { estimates: false }).then((r) => r.projects) : []),
     src.tracker ? src.tracker.listProjects() : [],
+    src.systemReviewAlerts ? src.systemReviewAlerts.read(canRead) : [],
   ]);
+  // AI-591: review rows, kept to the one project when the count is scoped.
+  const systemReviewAlerts = allReviewAlerts.filter((a) => !projectId || a.projectId === projectId);
   const readable = await Promise.all(allReviews.map((w) => canRead(w.projectId)));
   const milestoneReviews = allReviews.filter((_, i) => readable[i]);
   // A global proposal (no project) is the owner's, as `list_config_changes` lists it.
@@ -93,6 +98,7 @@ export async function readWaiting(
   const counts = waitingCounts(inbox, {
     decisions: [...projectPlans, ...epicBreakdowns, ...milestoneInterviews, ...milestoneReviews],
     alerts: [...dependencyAlerts.groups, ...dependencyAlerts.problems],
+    reviews: systemReviewAlerts,
     merges: waitingMerges.merges,
     configProposals,
     epicsToBreakDown,
@@ -104,6 +110,7 @@ export async function readWaiting(
     milestoneInterviews,
     milestoneReviews,
     dependencyAlerts,
+    systemReviewAlerts,
     waitingMerges,
     configProposals,
     epicsToBreakDown,

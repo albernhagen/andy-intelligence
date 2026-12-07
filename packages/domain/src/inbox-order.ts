@@ -39,11 +39,13 @@ type Waiting = readonly { projectId: string | null }[];
  * `decisions`: epic breakdowns, project plans, milestone interviews and reviews waiting (AI-478);
  * `alerts`: security alert rows, one per repo and package, and repos that couldn't be checked
  * (AI-514); `merges`: PRs waiting for Andy's merge; `configProposals`: pending config changes;
- * `epicsToBreakDown`: a new project's epics with no stories yet (AI-430).
+ * `epicsToBreakDown`: a new project's epics with no stories yet (AI-430); `reviews`: review types
+ * gone stale, failed or with high/critical findings open over 7 days (AI-591).
  */
 export interface WaitingParts {
   decisions?: Waiting;
   alerts?: Waiting;
+  reviews?: Waiting;
   merges?: Waiting;
   configProposals?: Waiting;
   epicsToBreakDown?: Waiting;
@@ -74,7 +76,15 @@ export function waitingCounts(data: NeedsYou, parts: WaitingParts = {}) {
   const merges = parts.merges ?? [];
   const configProposals = parts.configProposals ?? [];
   const epicsToBreakDown = parts.epicsToBreakDown ?? [];
-  const rest = [...decisions, ...alerts, ...merges, ...configProposals, ...epicsToBreakDown];
+  const reviews = parts.reviews ?? [];
+  const rest = [
+    ...decisions,
+    ...alerts,
+    ...reviews,
+    ...merges,
+    ...configProposals,
+    ...epicsToBreakDown,
+  ];
   for (const r of rest) if (r.projectId !== null) add(r.projectId);
   return {
     total: cards.size + rest.length,
@@ -82,6 +92,7 @@ export function waitingCounts(data: NeedsYou, parts: WaitingParts = {}) {
     stale,
     decisions: decisions.length,
     alerts: alerts.length,
+    reviews: reviews.length,
     merges: merges.length,
     configProposals: configProposals.length,
     epicsToBreakDown: epicsToBreakDown.length,

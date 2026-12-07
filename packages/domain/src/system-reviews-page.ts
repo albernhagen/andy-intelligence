@@ -1,5 +1,6 @@
 import {
   FINDING_CLAIM_STALE_MS,
+  LIVE_WEEKLY_REVIEW_TYPES,
   FindingDecisionInput,
   SYSTEM_REVIEW_LIST_MAX,
   SystemReviewType,
@@ -21,6 +22,7 @@ import { DomainError } from "./errors";
 import type { MilestoneReviewService } from "./milestone-review";
 import { requireCan } from "./permissions";
 import type { TicketService } from "./tickets";
+import { projectSkipReason } from "./weekly-reviews";
 
 /**
  * The Reviews page (AI-584, epic AI-580): each project's latest review of every type
@@ -109,6 +111,12 @@ export function reviewStart(project: Project, type: SystemReviewType): SystemRev
   };
 }
 
+/** A live weekly type with its switch on, on a project that can start tasks (AI-591). */
+export function canRunNow(project: Project, type: SystemReviewType): boolean {
+  if (type === "security" || !LIVE_WEEKLY_REVIEW_TYPES.includes(type)) return false;
+  return !projectSkipReason(project) && project.systemReviews[type];
+}
+
 /** A project's page from its stored runs (newest first). Pure. */
 export function projectSystemReviews(
   project: Project,
@@ -133,6 +141,7 @@ export function projectSystemReviews(
       ageDays,
       stale: ageDays === null || ageDays > SYSTEM_REVIEW_STALE_DAYS,
       start: reviewStart(project, type),
+      runNow: canRunNow(project, type),
       note: NOTE[type],
     };
   });

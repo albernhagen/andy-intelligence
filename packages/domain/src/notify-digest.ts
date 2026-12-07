@@ -42,7 +42,15 @@ export const DIGEST_SEND_NOW_PER_MINUTE = 5;
 export const DIGEST_SECTION_MAX = 25;
 
 export type DigestItemKind =
-  "ticket" | "brief" | "plan" | "interview" | "breakdown" | "review" | "merge" | "alert";
+  | "ticket"
+  | "brief"
+  | "plan"
+  | "interview"
+  | "breakdown"
+  | "review"
+  | "system-review"
+  | "merge"
+  | "alert";
 
 /** One thing waiting on Andy. `label` and `line` may hold agent text: made plain when sent. */
 export interface DigestItem {
@@ -62,6 +70,7 @@ const SECTIONS: readonly { title: string; kinds: readonly DigestItemKind[] }[] =
   { title: "Planning questions and drafts", kinds: ["brief", "plan", "interview", "breakdown"] },
   { title: "Tickets waiting on you", kinds: ["ticket"] },
   { title: "Milestone reviews", kinds: ["review"] },
+  { title: "System reviews", kinds: ["system-review"] },
   { title: "PRs waiting for your merge", kinds: ["merge"] },
   { title: "Security alerts", kinds: ["alert"] },
 ];

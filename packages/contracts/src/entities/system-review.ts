@@ -310,6 +310,8 @@ export const SystemReviewTypeState = z.object({
   stale: z.boolean(),
   /** How a review of this type starts; null when nothing can start one yet (`note` says why). */
   start: SystemReviewStart.nullable(),
+  /** A weekly type with its switch on: Run now starts one (AI-591). */
+  runNow: z.boolean().default(false),
   /** How this type recurs today, in one line. */
   note: z.string().max(300),
 });
@@ -323,3 +325,47 @@ export const ProjectSystemReviews = z.object({
   types: z.array(SystemReviewTypeState),
 });
 export type ProjectSystemReviews = z.infer<typeof ProjectSystemReviews>;
+
+// ── Review alerts in Needs-you (AI-591) ─────────────────────────────────────────────────────
+
+/**
+ * Why a review type needs Andy (AI-591): `stale` its last good run is older than twice its weekly
+ * interval; `failed` its last weekly task failed after the last stored run, or a security run fell
+ * below a coverage floor; `findings` high or critical findings open over 7 days.
+ */
+export const SystemReviewAlertKind = z.enum(["stale", "failed", "findings"]);
+export type SystemReviewAlertKind = z.infer<typeof SystemReviewAlertKind>;
+
+/** One Needs-you row for a project's review type (AI-591). Text is built by the system. */
+export const SystemReviewAlert = z.object({
+  /** `review:<projectId>:<type>:<kind>`: stable while the cause lasts. */
+  id: z.string().min(1).max(300),
+  projectId: Id,
+  projectKey: z.string(),
+  type: SystemReviewType,
+  kind: SystemReviewAlertKind,
+  headline: z.string().max(300),
+  /** Why, in one or two sentences: the failure's own words are quoted, capped. */
+  reason: z.string().max(1000),
+  nextStep: z.string().max(300),
+  /** The matching row on the project's Reviews page: `/p/<project>/reviews#review-<type>`. */
+  href: z.string().max(300),
+  /** A weekly type the control plane can start now (POST …/system-reviews/<type>/run). */
+  runNow: z.boolean(),
+  /** How else a review of this type starts (security: the repo's workflow page); null: none. */
+  start: SystemReviewStart.nullable(),
+  /** The failed task, for its log; null for other kinds. */
+  failedRunId: Id.nullable(),
+  /** When the cause began: the last good run, the failure, or the oldest open finding's run. */
+  since: Timestamp.nullable(),
+});
+export type SystemReviewAlert = z.infer<typeof SystemReviewAlert>;
+
+/** What a Run now press did (AI-591): started a task, or recorded a not-applicable week. */
+export const SystemReviewRunNowResult = z.object({
+  outcome: z.enum(["started", "not_applicable"]),
+  /** The started task; null when nothing started. */
+  runId: Id.nullable(),
+  message: z.string().max(1000),
+});
+export type SystemReviewRunNowResult = z.infer<typeof SystemReviewRunNowResult>;

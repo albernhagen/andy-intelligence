@@ -16,6 +16,7 @@ import {
   Timestamp,
   WaitingMerges,
   DependencyAlerts,
+  SystemReviewAlert,
 } from "@andy/contracts";
 import {
   matchesTicketFilter,
@@ -26,6 +27,7 @@ import {
   type TicketSnapshots,
   type WaitingMergesReader,
   type DependencyAlertsReader,
+  type SystemReviewAlertsReader,
   NO_DEPENDENCY_ALERTS,
 } from "@andy/domain";
 import type { WorkTracker } from "@andy/contracts";
@@ -110,6 +112,8 @@ const NeedsYou = z.object({
   waitingMerges: WaitingMerges,
   /** AI-498: open high and critical dependency alerts on project repos, with what to do. */
   dependencyAlerts: DependencyAlerts.default(NO_DEPENDENCY_ALERTS),
+  /** AI-591: review types that went stale, failed, or left high/critical findings open 7+ days. */
+  systemReviewAlerts: z.array(SystemReviewAlert).default([]),
 });
 const BoolQuery = z
   .enum(["true", "false"])
@@ -295,6 +299,10 @@ export function registerTicketRoutes(
   snapshots: TicketSnapshots | null = null,
   waiting: Pick<WaitingMergesReader, "read"> | null = null,
   alerts: Pick<DependencyAlertsReader, "read"> | null = null,
+  reviewAlerts: {
+    reader: Pick<SystemReviewAlertsReader, "read">;
+    canRead: (actor: ReturnType<typeof actorOf>, projectId: string) => Promise<boolean>;
+  } | null = null,
 ): void {
   const withCost = async (t: Ticket) => ({ ...t, cost: await costOfTicket(runs, t) });
 
@@ -479,12 +487,14 @@ export function registerTicketRoutes(
   });
 
   app.openapi(routes.needsYou, async (c) => {
-    const [inbox, waitingMerges, dependencyAlerts] = await Promise.all([
+    const actor = actorOf(c.get("identity"));
+    const [inbox, waitingMerges, dependencyAlerts, systemReviewAlerts] = await Promise.all([
       service.needsYou(),
       waiting ? waiting.read() : { merges: [], truncated: false },
       alerts ? alerts.read() : NO_DEPENDENCY_ALERTS,
+      reviewAlerts ? reviewAlerts.reader.read((p) => reviewAlerts.canRead(actor, p)) : [],
     ]);
-    return c.json({ ...inbox, waitingMerges, dependencyAlerts }, 200);
+    return c.json({ ...inbox, waitingMerges, dependencyAlerts, systemReviewAlerts }, 200);
   });
   registerWorkerRoutes(app, service);
   registerExecutorRoutes(app, service);
@@ -502,4 +512,10 @@ export const apiRoutes: RouteModule = (app, s) =>
     s.snapshots,
     s.waitingMerges,
     s.dependencyAlerts,
+    s.systemReviewAlerts
+      ? {
+          reader: s.systemReviewAlerts,
+          canRead: (actor, projectId) => s.deps.projectAccess.canRead(actor, projectId),
+        }
+      : null,
   );

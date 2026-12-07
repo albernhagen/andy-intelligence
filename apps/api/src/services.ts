@@ -38,6 +38,7 @@ import {
   MilestoneReviewService,
   SystemReviewService,
   WeeklyReviewService,
+  SystemReviewAlertsReader,
   SystemReviewsPage,
   WEEKLY_REVIEW_KINDS,
   productReviewKind,
@@ -180,6 +181,8 @@ export interface Services extends Required<ToolServices> {
   weeklyReviews: WeeklyReviewService | null;
   /** The Reviews page and its finding decisions (AI-584); null without the record's store. */
   systemReviewsPage: SystemReviewsPage | null;
+  /** Stale, failed and long-open review rows in Needs-you (AI-591); null without the record. */
+  systemReviewAlerts: SystemReviewAlertsReader | null;
 }
 
 /** A module's routes: registered from its own file and listed once in `public-routes.ts` or `api-routes.ts`. */
@@ -920,6 +923,15 @@ export function createServices(raw: AppDeps): Services {
           now,
         )
       : null;
+  // AI-591: review rows in Needs-you, read from the record and the weekly tasks (cached a minute).
+  const systemReviewAlerts: SystemReviewAlertsReader | null = deps.systemReviews
+    ? new SystemReviewAlertsReader({
+        tracker: deps.tracker,
+        store: deps.systemReviews,
+        runs: deps.runs,
+        now,
+      })
+    : null;
   const configProposals = deps.configChanges
     ? new ConfigProposals(
         deps.tracker,
@@ -1109,6 +1121,7 @@ export function createServices(raw: AppDeps): Services {
     systemReviews,
     weeklyReviews,
     systemReviewsPage,
+    systemReviewAlerts,
     configProposals,
     configRevert,
     routing,
@@ -1160,6 +1173,7 @@ export function createServices(raw: AppDeps): Services {
         alertCounts: alertsReader,
         waitingMerges,
         configProposals,
+        systemReviewAlerts,
         tracker: deps.tracker,
       },
     ),
@@ -1244,6 +1258,8 @@ function digestSources(s: Services): DigestSources {
     reviews: async () => (s.milestoneReviews ? s.milestoneReviews.waiting() : []),
     merges: async () => (s.waitingMerges ? s.waitingMerges.read() : { merges: [] }),
     alerts: () => s.dependencyAlertsReadOnly.read(),
+    // AI-591: every project's review rows (the digest goes to the owner).
+    systemReviews: async () => (s.systemReviewAlerts ? s.systemReviewAlerts.read() : []),
   };
 }
 

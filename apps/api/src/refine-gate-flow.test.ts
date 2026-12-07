@@ -188,6 +188,7 @@ describe("refine gate flow", () => {
       tickets: [],
       waitingMerges: { merges: [], truncated: false },
       dependencyAlerts: { alerts: [], groups: [], problems: [], truncated: false },
+      systemReviewAlerts: [],
     });
   });
 

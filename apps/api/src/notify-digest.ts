@@ -5,6 +5,7 @@ import {
   WorkTrackerError,
   type DependencyAlerts,
   type EventActor,
+  type SystemReviewAlert,
   type WaitingEpicBreakdown,
   type WaitingMerge,
   type WaitingMilestoneInterview,
@@ -51,6 +52,8 @@ export interface DigestSources {
   merges: () => Promise<{ merges: readonly WaitingMerge[] }>;
   /** Read only: never the bump-starting read (AI-518). */
   alerts: () => Promise<Pick<DependencyAlerts, "groups">>;
+  /** Stale, failed or long-open review rows (AI-591); absent: none. */
+  systemReviews?: () => Promise<readonly SystemReviewAlert[]>;
 }
 
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
@@ -82,15 +85,21 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
     }
   };
 
-  const [inbox, plans, breakdowns, interviews, reviews, merges, alerts] = await Promise.all([
-    settle("needs-you", s.needsYou, null),
-    settle("plans", s.plans, []),
-    settle("breakdowns", s.breakdowns, []),
-    settle("interviews", s.interviews, []),
-    settle("reviews", s.reviews, []),
-    settle("merges", s.merges, { merges: [] }),
-    settle("alerts", s.alerts, { groups: [] }),
-  ]);
+  const [inbox, plans, breakdowns, interviews, reviews, merges, alerts, systemReviews] =
+    await Promise.all([
+      settle("needs-you", s.needsYou, null),
+      settle("plans", s.plans, []),
+      settle("breakdowns", s.breakdowns, []),
+      settle("interviews", s.interviews, []),
+      settle("reviews", s.reviews, []),
+      settle("merges", s.merges, { merges: [] }),
+      settle("alerts", s.alerts, { groups: [] }),
+      settle(
+        "system-reviews",
+        s.systemReviews ?? (() => Promise.resolve([])),
+        [] as readonly SystemReviewAlert[],
+      ),
+    ]);
 
   const items: DigestItem[] = [];
   // Brief drafts' open questions (AI-502): not in the inbox yet, read off each project.
@@ -157,6 +166,16 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
       label: `Milestone ${r.milestoneName}`,
       line: r.reason,
       link: at(r.projectId, `/m/${encodeURIComponent(r.milestoneId)}`),
+    });
+  }
+  for (const a of systemReviews) {
+    items.push({
+      kind: "system-review",
+      project: a.projectKey,
+      label: a.headline,
+      line: a.nextStep,
+      // `href` is `/p/<project>/reviews#review-<type>`: its row on the Reviews page.
+      link: `${appUrl}${a.href}`,
     });
   }
   for (const m of merges.merges) {

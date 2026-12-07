@@ -12,6 +12,7 @@ import {
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RunService } from "./runs";
+import { SystemReviewAlertsReader } from "./system-review-alerts";
 import { WorkflowExecutor } from "./test-executor";
 import {
   WEEKLY_REVIEW_STARTS_PER_PASS,
@@ -28,6 +29,7 @@ const REPO = {
   private: false,
   url: "https://github.com/albernhagen/trail-log",
 };
+const OWNER = "user:uid-1" as const;
 // A Wednesday; its week starts Monday 2026-12-07.
 let now = new Date("2026-12-09T12:00:00.000Z");
 
@@ -149,7 +151,12 @@ describe("weekly system reviews (AI-588)", () => {
       const results = await weekly.pass();
 
       expect(results).toEqual([
-        { projectId: project.id, type: "architecture", outcome: "started" },
+        {
+          projectId: project.id,
+          type: "architecture",
+          outcome: "started",
+          runId: expect.any(String),
+        },
       ]);
       const run = await activeRun();
       expect(run).toMatchObject({
@@ -343,6 +350,68 @@ describe("weekly system reviews (AI-588)", () => {
       expect(run.status).toBe("failed");
       expect(run.error).toContain("Its result was rejected");
       expect(await store.list(project.id, 10)).toEqual([]);
+    });
+  });
+
+  describe("Run now and the failed row (AI-591)", () => {
+    const alertsReader = () =>
+      new SystemReviewAlertsReader({ tracker, store, runs, now: () => now });
+    const fresh = async () => (await tracker.getProject(project.id))!;
+
+    it("GivenTwoFailedTasksThisWeek_WhenAndyPressesRunNow_ThenItStartsPastTheWeeklyCap", async () => {
+      for (let i = 0; i < 2; i += 1) {
+        await weekly.pass();
+        await land((await activeRun()).id, { summary: "no findings key" });
+      }
+
+      const result = await weekly.runNow(await fresh(), "architecture", OWNER);
+
+      expect(result).toMatchObject({ outcome: "started" });
+      expect((await activeRun()).id).toBe(result.runId);
+    });
+
+    it("GivenAFailedTask_WhenNeedsYouIsRead_ThenAFailedRowQuotesItAndClearsOnceARunLands", async () => {
+      await weekly.pass();
+      const failed = await land((await activeRun()).id, { summary: "no findings key" });
+
+      const [row] = await alertsReader().read();
+      expect(row).toMatchObject({
+        id: `review:${project.id}:architecture:failed`,
+        kind: "failed",
+        headline: "Architecture review failed",
+        failedRunId: failed.id,
+        runNow: true,
+        href: `/p/${project.id}/reviews#review-architecture`,
+      });
+      expect(row!.reason).toContain("Its result was rejected");
+
+      now = new Date(now.getTime() + 60_000);
+      const { runId } = await weekly.runNow(await fresh(), "architecture", OWNER);
+      now = new Date(now.getTime() + 60_000);
+      await land(runId!, output);
+      expect(await alertsReader().read()).toEqual([]);
+    });
+
+    it("GivenThisWeeksRunOrOneInFlightOrTheSwitchOff_WhenRunNow_ThenItIsRefusedWithWhy", async () => {
+      await weekly.pass();
+      await expect(weekly.runNow(await fresh(), "architecture", OWNER)).rejects.toThrow(
+        "already running",
+      );
+      await land((await activeRun()).id, output);
+      await expect(weekly.runNow(await fresh(), "architecture", OWNER)).rejects.toThrow(
+        "already ran",
+      );
+      await tracker.updateProject(project.id, {
+        systemReviews: { architecture: false, design: true, product: true },
+      });
+      await expect(weekly.runNow(await fresh(), "architecture", OWNER)).rejects.toThrow(
+        "Settings → Automation",
+      );
+    });
+
+    it("GivenAnAgentActor_WhenRunNow_ThenItIsRefused", async () => {
+      await expect(weekly.runNow(await fresh(), "architecture", "agent:run-1")).rejects.toThrow();
+      expect(await runs.listActive(project.id)).toEqual([]);
     });
   });
 

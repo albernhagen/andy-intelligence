@@ -1,0 +1,115 @@
+import type { SystemReviewAlert, SystemReviewType, WeeklyReviewType } from "@andy/contracts";
+import { Link } from "@tanstack/react-router";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { errorText } from "@/lib/api";
+import { useRunSystemReview } from "@/lib/queries";
+
+/** The inbox's group for review rows (AI-591). */
+export const REVIEW_GROUP = "Reviews";
+
+const TYPE_TITLE: Record<SystemReviewType, string> = {
+  architecture: "Architecture",
+  security: "Security",
+  design: "Design",
+  product: "Product",
+};
+
+const KIND: Record<SystemReviewAlert["kind"], { label: string; variant: "attention" | "danger" }> =
+  {
+    stale: { label: "Stale", variant: "attention" },
+    failed: { label: "Failed", variant: "danger" },
+    findings: { label: "Open findings", variant: "danger" },
+  };
+
+/** A row's key column: "Stale", "Failed", "Open findings". */
+export const reviewAlertLabel = (a: SystemReviewAlert) => KIND[a.kind].label;
+
+/** The Run now button with what it did, for a weekly type (not security). */
+export function RunReviewNow({
+  projectId,
+  type,
+  size = "sm",
+}: {
+  projectId: string;
+  type: WeeklyReviewType;
+  size?: "sm" | "default";
+}) {
+  const run = useRunSystemReview(projectId, type);
+  const status = run.isError ? `Not started: ${errorText(run.error)}` : (run.data?.message ?? null);
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+      <Button
+        type="button"
+        size={size}
+        disabled={run.isPending || run.isSuccess}
+        onClick={() => run.mutate(undefined)}
+        className="max-sm:min-h-11"
+      >
+        {run.isPending ? "Starting…" : "Run now"}
+      </Button>
+      {status && (
+        <span role="status" className="text-sm text-muted-foreground">
+          {status}
+        </span>
+      )}
+    </span>
+  );
+}
+
+const linkCls =
+  "inline-flex items-center rounded-md border border-border bg-background px-3 py-1.5 font-medium hover:bg-muted max-sm:min-h-11";
+
+/**
+ * One review row picked in the inbox (AI-591): why it needs Andy, what to do, Run now for a
+ * weekly type (security: its workflow page), the failed task's log, and a link to the type's
+ * card on the project's Reviews page. A failure's reason quotes the task: shown as text.
+ */
+export function ReviewAlertDetail({ alert: a }: { alert: SystemReviewAlert }) {
+  const weekly = a.type !== "security" ? a.type : null;
+  return (
+    <article aria-label={a.headline} className="space-y-3 text-sm">
+      <header className="flex flex-wrap items-center gap-2 text-muted-foreground">
+        <span>{TYPE_TITLE[a.type]} review</span>
+        <span className="font-mono text-xs text-foreground">{a.projectKey}</span>
+        <Badge variant={KIND[a.kind].variant}>{KIND[a.kind].label}</Badge>
+      </header>
+      <h3 className="text-lg font-semibold">{a.headline}</h3>
+      <p className="max-w-2xl whitespace-pre-line">{a.reason}</p>
+      <section aria-label="What to do" className="max-w-2xl space-y-2">
+        <p className="font-medium">{a.nextStep}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          {a.runNow && weekly && a.kind !== "findings" && (
+            <RunReviewNow projectId={a.projectId} type={weekly} />
+          )}
+          {!a.runNow && a.start && a.kind !== "findings" && (
+            <a
+              href={a.start.href}
+              {...(a.start.external ? { target: "_blank", rel: "noreferrer" } : {})}
+              className={linkCls}
+            >
+              {a.start.label}
+            </a>
+          )}
+          <Link
+            to="/p/$projectId/reviews"
+            params={{ projectId: a.projectId }}
+            hash={`review-${a.type}`}
+            className={linkCls}
+          >
+            {a.kind === "findings" ? "Decide them on the Reviews page" : "Open its Reviews row"}
+          </Link>
+          {a.failedRunId && (
+            <Link
+              to="/p/$projectId/runs/$runId"
+              params={{ projectId: a.projectId, runId: a.failedRunId }}
+              className="inline-flex items-center underline underline-offset-2 max-sm:min-h-11"
+            >
+              Read the task's log
+            </Link>
+          )}
+        </div>
+      </section>
+    </article>
+  );
+}

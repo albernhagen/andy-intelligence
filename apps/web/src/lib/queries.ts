@@ -23,6 +23,7 @@ import type {
   Worker,
   WorkerChoice,
   WeeklyReviewSwitches,
+  WeeklyReviewType,
 } from "@andy/contracts";
 import { RoutingConfig } from "@andy/contracts";
 import { ApiError, unwrap, useApi } from "./api";
@@ -520,6 +521,21 @@ export function useStartBump(projectId: string) {
       await api.POST("/api/projects/{projectId}/dependency-bumps", {
         params: { path: { projectId } },
         body: { groupId },
+      }),
+    ),
+  );
+}
+
+/**
+ * Run now (AI-591): starts this week's weekly review of `type` (not security); a refusal says
+ * why (already ran this week, running, switch off).
+ */
+export function useRunSystemReview(projectId: string, type: WeeklyReviewType) {
+  const api = useApi();
+  return useWrite(async () =>
+    unwrap(
+      await api.POST("/api/projects/{projectId}/system-reviews/{type}/run", {
+        params: { path: { projectId, type } },
       }),
     ),
   );

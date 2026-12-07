@@ -124,6 +124,7 @@ describe("work across projects (AI-198)", () => {
       stale: 1,
       decisions: 0,
       alerts: 0,
+      reviews: 0,
       merges: 0,
       configProposals: 0,
       epicsToBreakDown: 0,

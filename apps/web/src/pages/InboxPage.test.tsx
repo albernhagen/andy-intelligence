@@ -1,6 +1,12 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { DependencyAlert, Question, Ticket, WaitingMerge } from "@andy/contracts";
+import type {
+  DependencyAlert,
+  Question,
+  SystemReviewAlert,
+  Ticket,
+  WaitingMerge,
+} from "@andy/contracts";
 import { groupDependencyAlerts, inboxCards } from "@andy/domain";
 import { InboxPage } from "./InboxPage";
 
@@ -65,6 +71,21 @@ const alert = (projectId: string, number: number): DependencyAlert => ({
   headline: "Critical security alert on undici: Request smuggling",
   nextStep: "Merge Dependabot's security update PR for undici, or bump it to 7.1.2 or later.",
 });
+const reviewAlert = (projectId: string): SystemReviewAlert => ({
+  id: `review:${projectId}:architecture:failed`,
+  projectId,
+  projectKey: projectId.toUpperCase(),
+  type: "architecture",
+  kind: "failed",
+  headline: "Architecture review failed",
+  reason: "Its weekly task failed on 2026-12-08: turn cap reached",
+  nextStep: "Read the task's log, fix what it names, then press Run now.",
+  href: `/p/${projectId}/reviews#review-architecture`,
+  runNow: true,
+  start: null,
+  failedRunId: "run-9",
+  since: "2026-12-08T10:00:00.000Z",
+});
 const data = {
   questions,
   tickets,
@@ -86,6 +107,8 @@ const data = {
     ],
     truncated: false,
   },
+  // AI-591: this project's failed review; another project's is left out.
+  systemReviewAlerts: [reviewAlert("ai"), reviewAlert("ops")],
 };
 
 /** AI-549: the `?item=` a board card's link sets; a test sets it. */
@@ -94,6 +117,14 @@ vi.mock("@tanstack/react-router", () => ({
   useParams: () => ({ projectId: "ai" }),
   useSearch: () => (search.item ? { item: search.item } : {}),
   Link: ({ children }: { children: unknown }) => <a>{children as string}</a>,
+}));
+/** AI-591: the Run now button's mutation. */
+const runReview = vi.hoisted(() => ({
+  mutate: vi.fn(),
+  isPending: false,
+  isError: false,
+  isSuccess: false,
+  data: undefined,
 }));
 /** AI-388: the Merge button's mutation; a test sets what it answers. */
 const mergeMutation = vi.hoisted(() => ({
@@ -108,6 +139,7 @@ vi.mock("@/lib/queries", () => ({
   useProjects: () => ({ data: [] }),
   useMergePr: () => mergeMutation,
   useStartBump: () => ({ mutate: vi.fn(), isPending: false, isError: false, isSuccess: false }),
+  useRunSystemReview: () => runReview,
   // AI-539: two of this project's config proposals, another project's and a global one.
   useConfigChanges: () => ({
     data: [{ projectId: "ai" }, { projectId: "ai" }, { projectId: "ops" }, { projectId: null }],
@@ -190,6 +222,21 @@ describe("InboxPage", () => {
     expect(within(problem).getByText(/github-app\.md §9/)).toBeTruthy();
   });
 
+  it("GivenAFailedReview_WhenPicked_ThenItSaysWhyWithRunNowItsLogAndItsReviewsRow", () => {
+    render(<InboxPage />);
+    const list = screen.getByRole("region", { name: "Reviews" });
+    const row = within(list).getByRole("button", { name: "Failed: Architecture review failed" });
+    expect(row.textContent).toContain("AI · Read the task's log");
+    fireEvent.click(row);
+    const detail = screen.getByRole("article", { name: "Architecture review failed" });
+    expect(within(detail).getByText(/turn cap reached/)).toBeTruthy();
+    expect(within(detail).getByText("Open its Reviews row")).toBeTruthy();
+    expect(within(detail).getByText("Read the task's log")).toBeTruthy();
+    runReview.mutate.mockClear();
+    fireEvent.click(within(detail).getByRole("button", { name: "Run now" }));
+    expect(runReview.mutate).toHaveBeenCalledTimes(1);
+  });
+
   it("GivenAnInbox_WhenRendered_ThenRowsFollowTheSharedDomainOrder", () => {
     render(<InboxPage />);
     const { active, stale } = inboxCards(data, "ai");
@@ -204,6 +251,7 @@ describe("InboxPage", () => {
       "AI-9: AI-9 title",
       "Critical ×2: undici",
       "Not checked: Can't read albernhagen/ai-two's security alerts",
+      "Failed: Architecture review failed",
       ...expected,
     ]);
   });
@@ -223,9 +271,9 @@ describe("InboxPage", () => {
       "https://github.com/albernhagen/andy-intelligence/pull/9",
     );
     // Every row of this project with an action, as the side nav counts them (AI-539): three
-    // tickets, the alert row and the repo not checked, the merge, two config proposals and the
-    // epic to break down.
-    expect(screen.getByRole("heading", { name: /Needs you/ }).textContent).toBe("Needs you 9");
+    // tickets, the alert row and the repo not checked, the review row (AI-591), the merge, two
+    // config proposals and the epic to break down.
+    expect(screen.getByRole("heading", { name: /Needs you/ }).textContent).toBe("Needs you 10");
   });
 
   it("GivenAPrWaitingForAndysMerge_WhenHeClicksMerge_ThenItAsksForThatRepoAndPr", () => {

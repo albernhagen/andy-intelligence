@@ -1,5 +1,7 @@
 import {
   ACTIVE_RUN_STATUSES,
+  type EventActor,
+  type SystemReviewRunNowResult,
   LIVE_WEEKLY_REVIEW_TYPES,
   RUN_PROMPT_MAX,
   SYSTEM_REVIEW_LIMITS,
@@ -21,6 +23,8 @@ import {
   type WeeklyReviewType,
   type WorkTracker,
 } from "@andy/contracts";
+import { DomainError } from "./errors";
+import { requireCan } from "./permissions";
 
 /**
  * Weekly system reviews (AI-588, ADR-0221): every enabled project gets one read-only review agent
@@ -173,6 +177,8 @@ export interface PassResult {
   type: WeeklyReviewType;
   outcome: PassOutcome;
   reason?: string;
+  /** The task a `started` outcome started. */
+  runId?: string;
 }
 
 /** Why a project starts no weekly review at all, or null. Pure. */
@@ -309,10 +315,60 @@ export class WeeklyReviewService {
     return out;
   }
 
+  /**
+   * Run now (AI-591): Andy starts this week's review of `type` on `project` himself, from its
+   * Needs-you row or Reviews page card. The same checks as a pass (switch, project state, in
+   * flight, this week already recorded, applicability) except the weekly start cap: a press is
+   * Andy's own spend (ADR-0191 caps only automatic starts). The dial and spend caps still apply.
+   */
+  async runNow(
+    project: Project,
+    type: WeeklyReviewType,
+    actor: EventActor,
+  ): Promise<SystemReviewRunNowResult> {
+    requireCan(actor, "start_run", project.id);
+    const skip = projectSkipReason(project);
+    if (skip) throw new DomainError("not_acceptable", `can't start a review: ${skip}`);
+    if (!(this.deps.live ?? LIVE_WEEKLY_REVIEW_TYPES).includes(type)) {
+      throw new DomainError("not_acceptable", `the weekly ${type} review isn't live yet`);
+    }
+    if (!project.systemReviews[type]) {
+      throw new DomainError(
+        "not_acceptable",
+        `the weekly ${type} review is off for this project: turn it on in Settings → Automation`,
+      );
+    }
+    const result = await this.passOne(project, type, false, true);
+    switch (result.outcome) {
+      case "started":
+        return {
+          outcome: "started",
+          runId: result.runId ?? null,
+          message: `Started the ${type} review; its result lands on the Reviews page.`,
+        };
+      case "not_applicable":
+        return {
+          outcome: "not_applicable",
+          runId: null,
+          message: `Not applicable: ${result.reason ?? ""}`.slice(0, 1000),
+        };
+      case "recorded":
+        throw new DomainError("not_acceptable", `this week's ${type} review already ran`);
+      case "in_flight":
+        throw new DomainError("not_acceptable", `a ${type} review is already running`);
+      default:
+        throw new DomainError(
+          "not_acceptable",
+          `couldn't start the ${type} review: ${result.reason ?? result.outcome}`,
+        );
+    }
+  }
+
   private async passOne(
     project: Project,
     type: WeeklyReviewType,
     passFull: boolean,
+    manual = false,
   ): Promise<PassResult> {
     const now = this.deps.now();
     const week = weekOf(now);
@@ -338,7 +394,7 @@ export class WeeklyReviewService {
     const starts = ended.runs.filter(
       (r) => r.step === step && (r.createdAt ?? monday) >= monday,
     ).length;
-    if (starts >= WEEKLY_REVIEW_STARTS_PER_WEEK) {
+    if (!manual && starts >= WEEKLY_REVIEW_STARTS_PER_WEEK) {
       return {
         ...base,
         outcome: "cap_reached",
@@ -385,8 +441,8 @@ export class WeeklyReviewService {
     });
     try {
       const run = await this.deps.start(project.id, type, prompt);
-      log("INFO", "weekly review started", { ...base, runId: run.id });
-      return { ...base, outcome: "started" };
+      log("INFO", "weekly review started", { ...base, runId: run.id, manual });
+      return { ...base, outcome: "started", runId: run.id };
     } catch (err) {
       // The dial, a cap or the spend gate: tried again on the next pass.
       log("WARNING", "weekly review not started", { ...base, error: errorText(err) });
