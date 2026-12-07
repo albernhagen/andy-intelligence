@@ -739,10 +739,13 @@ jobs:
 
       # Design review (AI-589): the default branch's latest screen renders, which the UI check
       # caches on each push to it (`ui-screens-<sha>`, AI-509), into `screenshot-base/` for the
-      # agent to Read. Caches from PR branches can't be restored here (GitHub scopes them to their
-      # ref). A miss is fine: the procedure falls back to committed snapshots or the code.
+      # agent to Read. The control plane dispatches agent-run.yml on the default branch, so
+      # `github.sha` is its head (the exact key when that push's UI check finished) and only
+      # default-branch caches are in scope; the `if` refuses any other ref. The prefix fallback can
+      # also match a red run's `ui-screens-incomplete-<sha>`: that cache holds an INCOMPLETE marker,
+      # which the procedure reports. A miss is fine: it falls back to committed snapshots or code.
       - name: Restore the latest screen renders (design-review)
-        if: needs.context.outputs.step == 'design-review'
+        if: needs.context.outputs.step == 'design-review' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: screenshot-base

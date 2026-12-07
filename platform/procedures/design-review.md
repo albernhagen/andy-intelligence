@@ -21,7 +21,7 @@ Look for one: a web app folder (`apps/web`, `web/`, `frontend/`, `src/pages`, `a
 
 1. **The UX rules.** `AGENTS.md` (or `CLAUDE.md`) and the nested ones under the web app; the app's design file (`design.md`, `design-details.md`, `DESIGN.md`, a `docs/design/` folder) and any `docs/features/*` file about a screen. Those are the rules: judge against what the repo writes down, not your taste. No written rules: judge against the common baseline below and say in `summary` that the repo has none.
 2. **The screens.** In order, use the first that exists:
-   - `screens.dir` from `context` in the block (the latest renders from the default branch's UI check, PNG, one per screen and theme or viewport): open them with Read.
+   - `screens.dir` from `context` in the block (the latest renders from the default branch's UI check, PNG, one per screen and theme or viewport): open them with Read. If that folder holds a file named `INCOMPLETE`, the UI check that saved them failed and some screens may be missing or mid-load: say so in `summary`, and don't report a screen as missing or broken on those renders alone (check its code).
    - Committed snapshots (`**/__screenshots__/**/*.png`, `**/*-snapshots/*.png`): they may be older than the code; say so.
    - None: judge the components and pages in code, and the browser specs' assertions, and say in `summary` that no renders were available.
 3. **The code behind a screen** only to confirm a finding (the component, its route, its spec).
