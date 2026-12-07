@@ -111,6 +111,12 @@ export const briefPriorAnswers = (draft: BriefDraft | null): DraftPriorAnswers |
 
 /** Where the brief lives in a project repo (ADR-0053). */
 export const BRIEF_PATH = "docs/product/brief.md";
+
+/**
+ * The brief on the default branch, or why there is none to read. `noBrief` (AI-590): the repo was
+ * read and has no brief, as opposed to a read that failed.
+ */
+export type MergedBrief = { text: string } | { problem: string; noBrief?: true };
 /** Every brief PR's branch starts with this (AI-484: an open one holds further edits). */
 export function briefBranchPrefix(projectId: string): string {
   return `brief/${projectId}-`;
@@ -512,7 +518,7 @@ export class BriefService {
    * read. Two code-host reads, uncached: callers are capped (one chat turn each). No actor check:
    * the caller's own rule applies.
    */
-  async merged(projectId: string): Promise<{ text: string } | { problem: string }> {
+  async merged(projectId: string): Promise<MergedBrief> {
     const project = await this.tracker.getProject(projectId);
     if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
     if (!this.codeHost) return { problem: "GitHub is not connected" };
@@ -523,7 +529,10 @@ export class BriefService {
       if (!repo) return { problem: `the App isn't installed on ${repoName}` };
       const text = await this.codeHost.readFile(repo.fullName, BRIEF_PATH, repo.defaultBranch);
       if (text === null || text.trim() === "") {
-        return { problem: "the brief isn't on the default branch yet: merge its PR first" };
+        return {
+          problem: "the brief isn't on the default branch yet: merge its PR first",
+          noBrief: true,
+        };
       }
       return { text };
     } catch (err) {

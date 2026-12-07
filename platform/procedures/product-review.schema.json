@@ -1,0 +1,47 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000,
+      "description": "Markdown, at most 150 words: whether the project is on track to its brief, the findings that matter most, findings from last week still open, and what you could not check (procedure product-review.md)."
+    },
+    "notApplicable": {
+      "type": ["string", "null"],
+      "maxLength": 500,
+      "description": "Null, or what is missing for the review to apply (e.g. no brief); findings then empty."
+    },
+    "findings": {
+      "type": "array",
+      "maxItems": 20,
+      "description": "At most 20; empty when the project is on track.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "The problem, in plain words."
+          },
+          "severity": {
+            "type": "string",
+            "enum": ["low", "medium", "high", "critical"],
+            "description": "critical: the work goes against the brief or the current milestone outcome can no longer be true; high: a goal with no work and no plan, or a milestone stalled two weeks running; medium: a ticket soon; low: worth knowing."
+          },
+          "evidence": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "description": "What shows it: brief goal lines, milestones, ticket keys, PR numbers from the data block, or files you read."
+          }
+        },
+        "required": ["title", "severity", "evidence"]
+      }
+    }
+  },
+  "required": ["summary", "notApplicable", "findings"]
+}
