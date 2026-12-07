@@ -58,6 +58,7 @@ export function githubApp(
     | "milestones"
     | "epicBreakdowns"
     | "milestoneReviews"
+    | "systemReviews"
     | "deployments"
     | "releaseRequests"
     | "spendLedger"

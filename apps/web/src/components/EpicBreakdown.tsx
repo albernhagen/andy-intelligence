@@ -20,6 +20,7 @@ import { useElapsedMs, useEpicDraft, type EpicDraft } from "@/lib/epic-draft";
 import { elapsed } from "@/lib/format";
 import { useLivePoll } from "@/lib/live";
 import { useMilestones, useRuns, useTicketQuestions } from "@/lib/queries";
+import { InlineMarkdown } from "@/components/Markdown";
 
 /**
  * Epic breakdowns (AI-383, ADR-0155): on a top-level epic's panel, "Draft tickets" starts a
@@ -232,7 +233,7 @@ function TopLevelBreakdown({ ticket }: { ticket: Ticket }) {
           <>
             {current?.status === "rejected" && (
               <p className="text-sm">
-                Sent back: <span className="whitespace-pre-wrap">{current.reason}</span>
+                Sent back: <InlineMarkdown>{current.reason ?? ""}</InlineMarkdown>
               </p>
             )}
             {progress || (

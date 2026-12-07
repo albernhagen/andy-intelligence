@@ -16,6 +16,7 @@ import { answerKey, useAnswerQuestion } from "@/lib/queries";
 import { answerChoices, InboxQuestion } from "./InboxQuestion";
 import { askedQuestions, questionAnchor } from "@/components/BreakdownDraft";
 import { useWaitingBreakdowns } from "@/components/EpicBreakdown";
+import { InlineMarkdown } from "@/components/Markdown";
 
 /** Each question's first key: choices are numbered on from the question before. */
 function firstKeys(questions: Question[]): number[] {
@@ -78,7 +79,11 @@ export function InboxTicketCard({
           </Link>
         )}
       </header>
-      {ticket && <h3 className="mt-3 text-lg font-semibold">{ticket.title}</h3>}
+      {ticket && (
+        <h3 className="mt-3 text-lg font-semibold">
+          <InlineMarkdown noLinks>{ticket.title}</InlineMarkdown>
+        </h3>
+      )}
       {questions.length > 0 ? (
         <ul className="mt-1 flex-1 divide-y divide-border">
           {questions.map((q, i) => (

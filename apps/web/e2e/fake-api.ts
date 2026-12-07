@@ -14,9 +14,10 @@ import {
   InMemorySpendLedger,
   InMemoryRunStore,
   InMemoryRunnerStore,
+  InMemorySystemReviewStore,
   InMemoryWorkTracker,
 } from "@andy/contracts";
-import type { NewTicket, Stage } from "@andy/contracts";
+import type { NewTicket, Stage, SystemReviewRun } from "@andy/contracts";
 import { TicketService, buildReleaseNote, rankBetween, syncEpicStages } from "@andy/domain";
 import { createApp, ownerOnlyAccess } from "@andy/api/app";
 import { E2E_TOKEN } from "./token";
@@ -262,6 +263,8 @@ export async function createFakeApp() {
     epicBreakdowns: new InMemoryEpicBreakdownStore(),
     // AI-483: none stored, so no milestone shows a review; milestone-review.spec.ts rewrites reads.
     milestoneReviews: new InMemoryMilestoneReviewStore(),
+    // AI-584: OPS has a security run (open and dismissed risks) and a stale architecture run.
+    systemReviews: await seedSystemReviews(),
     // AI-366: Settings → Local runners lists one runner away and one revoked.
     runners: await seedRunners(),
     // AI-366: Settings → GitHub, not connected yet, so it offers "Connect GitHub".
@@ -273,6 +276,78 @@ export async function createFakeApp() {
       now: () => NOW,
     },
   });
+}
+
+/**
+ * AI-584: the Reviews page. OPS: a security run 3 days old (one open high risk, one dismissed
+ * low) and an architecture run from M2's review 20 days old (stale, no findings); design and
+ * product never ran. AI: none, so the grid says "No recurring review yet".
+ */
+async function seedSystemReviews() {
+  const store = new InMemorySystemReviewStore();
+  const security: SystemReviewRun = {
+    id: "security-ops-infra-12",
+    projectId: "ops",
+    type: "security",
+    ranAt: minutesAgo(60 * 24 * 3),
+    verdict: "concerns",
+    summary: "System security review merged: 2 open risk(s) (0 critical, 1 high, 0 medium, 1 low).",
+    source: {
+      kind: "security_review_pr",
+      repo: "albernhagen/ops-infra",
+      number: 12,
+      url: "https://github.com/albernhagen/ops-infra/pull/12",
+      mergeSha: "b".repeat(40),
+    },
+    coverage: [],
+    severityCounts: { critical: 0, high: 1, medium: 0, low: 1 },
+    findings: [
+      {
+        id: "R-OPS-1",
+        severity: "high",
+        title: "Restore job can read every bucket",
+        evidence: "",
+        status: "open",
+        ticketKey: null,
+        reason: null,
+      },
+      {
+        id: "R-OPS-2",
+        severity: "low",
+        title: "Backup logs keep object names",
+        evidence: "",
+        status: "dismissed",
+        ticketKey: null,
+        reason: "Names hold no secrets.",
+      },
+    ],
+    findingsTotal: 2,
+    sourceVersion: minutesAgo(60 * 24 * 3),
+    recordedAt: minutesAgo(60 * 24 * 3),
+  };
+  const architecture: SystemReviewRun = {
+    id: "milestone-m2-run1-architecture",
+    projectId: "ops",
+    type: "architecture",
+    ranAt: minutesAgo(60 * 24 * 20),
+    verdict: "pass",
+    summary: "Fits the brief: backups run from **one** scheduler.",
+    source: {
+      kind: "milestone_review",
+      milestoneId: "m2",
+      milestoneName: "M2: Backups",
+      reviewRunId: "run1",
+    },
+    coverage: [],
+    severityCounts: { critical: 0, high: 0, medium: 0, low: 0 },
+    findings: [],
+    findingsTotal: 0,
+    sourceVersion: minutesAgo(60 * 24 * 20),
+    recordedAt: minutesAgo(60 * 24 * 20),
+  };
+  await store.put(security);
+  await store.put(architecture);
+  return store;
 }
 
 /**

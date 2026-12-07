@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { QueryError } from "@/components/Status";
+import { Markdown, InlineMarkdown } from "@/components/Markdown";
 
 /**
  * A draft's open decisions (AI-486, ADR-0191): each question in the question format (line,
@@ -108,9 +109,13 @@ function DraftQuestionItem({
         <Badge variant={question.required ? "attention" : "default"}>
           {question.required ? "Required" : "Optional"}
         </Badge>
-        <p className="font-medium whitespace-pre-wrap">{question.question}</p>
+        <Markdown breaks className="font-medium">
+          {question.question}
+        </Markdown>
       </div>
-      <p className="whitespace-pre-wrap text-muted-foreground">{question.context}</p>
+      <Markdown breaks className="text-muted-foreground">
+        {question.context}
+      </Markdown>
       <ul aria-label="Answers" className="space-y-1">
         {question.options.map((o) => {
           const chosen = answer === o.label;
@@ -129,14 +134,16 @@ function DraftQuestionItem({
                 {o.label}
                 {recommended && <Badge variant="success">Recommended</Badge>}
               </Button>
-              <span className="text-muted-foreground">{o.consequence}</span>
+              <InlineMarkdown className="text-muted-foreground">{o.consequence}</InlineMarkdown>
             </li>
           );
         })}
       </ul>
       <p aria-label="Recommendation">
         <span className="font-medium">Recommended: {question.recommendation.answer}.</span>{" "}
-        <span className="text-muted-foreground">{question.recommendation.reason}</span>
+        <InlineMarkdown className="text-muted-foreground">
+          {question.recommendation.reason}
+        </InlineMarkdown>
       </p>
       {answer !== null && (
         <p aria-label="Your answer">
@@ -200,7 +207,7 @@ function RedraftLine({ outcome, what }: { outcome: RedraftOutcome; what: string 
     );
   return (
     <p role="alert" className="text-sm text-destructive">
-      Not redrafted: {outcome.reason}. Your answers are kept.
+      Not redrafted: <InlineMarkdown>{outcome.reason}</InlineMarkdown>. Your answers are kept.
     </p>
   );
 }

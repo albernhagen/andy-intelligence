@@ -1,5 +1,6 @@
 import type { DeploymentRelease } from "@andy/contracts";
 import { Badge } from "@/components/ui/badge";
+import { InlineMarkdown } from "@/components/Markdown";
 
 /**
  * A deployment's release notes (AI-189: M6.10, ADR-0114 "Release notes"): one "What changed" line
@@ -35,7 +36,7 @@ export function ReleaseNotes({ release }: { release: DeploymentRelease }) {
                     {l.sha.slice(0, 7)}
                   </span>
                 )}
-                <span className="min-w-0 break-words">{l.text}</span>
+                <InlineMarkdown className="min-w-0">{l.text}</InlineMarkdown>
                 {l.noNote && <Badge>{l.prNumber ? "no note" : "no PR"}</Badge>}
               </li>
             ))}

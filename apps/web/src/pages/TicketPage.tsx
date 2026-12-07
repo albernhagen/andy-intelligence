@@ -43,7 +43,7 @@ import { MoveControls } from "@/components/MoveControls";
 import { QuestionCard } from "@/components/QuestionCard";
 import { ScoreReasons } from "@/components/ScoreReasons";
 import { TicketCostLine, TicketEstimateLine } from "@/components/TicketCostLine";
-import { Markdown } from "@/components/Markdown";
+import { Markdown, InlineMarkdown } from "@/components/Markdown";
 import { Loading, QueryError } from "@/components/Status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -931,7 +931,7 @@ function Assumptions({ ticket }: { ticket: Ticket }) {
           <li key={a.id} className="space-y-1 rounded-md border border-border p-3 text-sm">
             <Markdown>{a.text}</Markdown>
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              <span>{a.question}</span>
+              <InlineMarkdown>{a.question}</InlineMarkdown>
               {a.demotedBy && <Badge variant="attention">Over the question cap</Badge>}
               {isHeld(a) && <Badge variant="attention">Holds the ticket</Badge>}
               {a.status !== "assumed" && <Badge>{a.status}</Badge>}
