@@ -121,8 +121,9 @@ describe("dependency alerts in Needs-you", () => {
       problems: [{ projectId: "ai", repo: AI, kind: "no_permission" }],
       truncated: false,
     });
-    // AI-514: the alert row counts in the header's number, on MCP as on the web.
-    expect((await call("list_needs_me")).data.counts).toMatchObject({ alerts: 1 });
+    // AI-514: the alert row counts in the header's number, on MCP as on the web; AI-539: so does
+    // the repo that couldn't be checked (its row has a next step too).
+    expect((await call("list_needs_me")).data.counts).toMatchObject({ alerts: 2 });
     // One host read per repo, whichever surface asked first (ADR-0028: cached per TTL).
     expect(host.dependencyAlertReads.sort()).toEqual([AI, MEDI]);
   });

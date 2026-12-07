@@ -16,6 +16,10 @@ import {
   parseLog,
   readPaths,
   renderReport,
+  openRiskList,
+  recordBlock,
+  RECORD_START,
+  RECORD_RISKS_MAX,
   renderScope,
   sessionEnd,
   stampFrontMatter,
@@ -427,5 +431,58 @@ describe("lastReviewCommit", () => {
     ].join("\n");
     expect(lastReviewCommit(log)).toBe("ccc");
     expect(lastReviewCommit("eee\tAI-2: x\n")).toBe(null);
+  });
+});
+
+describe("record block (AI-583)", () => {
+  const risk = (id, severity, status, text = "Something <b> --> bad.\n\nMore.") =>
+    `---\nid: ${id}\nseverity: ${severity}\nstatus: ${status}\nowner: Andy\n---\n\n# ${id}\n\n**Risk:** ${text}\n\n**Mitigation / next step:** Fix.\n`;
+
+  it("GivenRiskFiles_WhenListed_ThenOnlyOpenOnesWorstFirst", () => {
+    const list = openRiskList([
+      { name: "R2.md", text: risk("R2", "low", "open") },
+      { name: "R10.md", text: risk("R10", "high", "open") },
+      { name: "R3.md", text: risk("R3", "critical", "mitigated") },
+      { name: "R4.md", text: "no frontmatter" },
+      { name: "README.md", text: "# risks" },
+    ]);
+    expect(list.map((r) => r.id)).toEqual(["R10", "R2"]);
+    expect(list[0].title).toBe("Something <b> --> bad. More.");
+  });
+
+  it("GivenALongRisk_WhenListed_ThenTitleCapped", () => {
+    const [r] = openRiskList([{ name: "R1.md", text: risk("R1", "low", "open", "x".repeat(500)) }]);
+    expect(r.title).toHaveLength(200);
+  });
+
+  it("GivenRisksWithMarkup_WhenBlockRendered_ThenTheCommentCannotBeClosedEarly", () => {
+    const cov = coverage(
+      { base: null, areas: ["a.md"], openRisks: [], entryPoints: [], changed: [] },
+      new Set(["a.md"]),
+    );
+    const risks = Array.from({ length: 105 }, (_, i) => ({
+      id: `R${i + 1}`,
+      severity: "low",
+      title: "a --> <x>",
+    }));
+    const block = recordBlock(cov, risks);
+    expect(block.startsWith(`${RECORD_START}\n`)).toBe(true);
+    expect(block.indexOf("-->")).toBe(block.length - 3);
+    const record = JSON.parse(block.split("\n")[1]);
+    expect(record.openRisks).toHaveLength(RECORD_RISKS_MAX);
+    expect(record.openRisksTotal).toBe(105);
+    expect(record.openRisksBySeverity).toEqual({ critical: 0, high: 0, medium: 0, low: 105 });
+    expect(record.openRisks[0].title).toBe("a --> <x>");
+    expect(record.coverage[0]).toMatchObject({ scope: "areas", required: 1, read: 1, floor: 1 });
+  });
+
+  it("GivenAReport_WhenRendered_ThenItEndsWithTheBlock", () => {
+    const cov = coverage(
+      { base: null, areas: [], openRisks: [], entryPoints: [], changed: [] },
+      new Set(),
+    );
+    const text = renderReport({ cov, scope: { base: null }, date: "d", totalReads: 0 });
+    expect(text.trimEnd().endsWith("-->")).toBe(true);
+    expect(text).toContain(RECORD_START);
   });
 });

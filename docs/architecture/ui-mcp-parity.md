@@ -37,6 +37,7 @@ Step 1 of AI-285: Web UI and MCP parity: every action in both, enforced by a tes
 | Milestone interview: answer a question (the last required one redrafts); list drafts with open questions | `POST …/milestones/:milestoneId/interview/answers`, `GET /api/milestone-interviews/waiting` | `milestone_interview_answer`, `list_needs_me` (AI-485) |
 | Onboarding steps: read, mark a hand step done | `GET …/onboarding`, `POST …/onboarding/marks` | `project_setup` (`onboarding`, `mark`; AI-381) |
 | Baseline version and drift; open the App's update PR | `GET …/baseline`, `POST …/baseline/update` | `baseline_status`, `open_baseline_update` (AI-496) |
+| Baseline config: each item follow, off or keep local (reason); skip a catch-up | `GET …/baseline-config`, `PUT …/baseline-config/items`, `PUT …/baseline-config/catch-up-skips` | `get_baseline_config`, `set_baseline_item`, `set_catch_up_skip` (AI-586) |
 | The board, every stage | `GET …/board` | `board` (AI-296) |
 | Roadmap of milestones; milestone map | `GET /roadmap`, `…/roadmap` (AI-202 screen) | `roadmap`; `milestone_map` (MCP only) |
 | What's next: a project's next actions | `GET …/next-actions` (the board's card) | `next_actions` (AI-445) |
@@ -46,14 +47,14 @@ Step 1 of AI-285: Web UI and MCP parity: every action in both, enforced by a tes
 | List local runners | `GET /runners` | `list_runners` (AI-294) |
 | Revoke a local runner | `POST /runners/:id/revoke` | `revoke_runner`, owner only (AI-351, ADR-0143) |
 | Settings changes: list, revert                           | `GET …/config-changes`, `POST …/config-changes/:id/revert`                      | `list_settings_changes`, `revert_settings_change`                                                                          |
-| Config proposals: list, accept, reject, sweep            | `GET /config-changes`, `POST …/accept`, `…/reject`, `…/decide`, `…/config-proposals/sweep` | `list_config_changes`, `accept_config_change`, `reject_config_change`, `sweep_config_proposals`                            |
+| Config proposals: list, accept, reject, sweep, scope     | `GET /config-changes`, `POST …/accept`, `…/reject`, `…/decide`, `…/scope`, `…/config-proposals/sweep` | `list_config_changes`, `accept_config_change`, `reject_config_change`, `set_config_change_scope`, `sweep_config_proposals` |
 | Pause, runs at once                                      | `PATCH /projects/:id`                                                           | `set_paused`, `set_runs_at_once`                                                                                           |
 | Needs-you email: configured?, test send | `GET /notify/email`, `POST /notify/email/test` | `set_email_notifications` and `test_email` (AI-289) report `emailConfigured`; today's count and cap are web-only |
 | Quota: read, clear idle | `GET /quota`, `POST /quota/clear` | `get_quota` (AI-286), `clear_quota_idle` |
 | Model catalog: read, confirm a price (history web only) | `GET /models/catalog`, `PUT …/{modelId}/price`, `…/changes` | `get_model_catalog`, `confirm_model_price` |
 | Spend caps: read, set, history, revert (project, global) | `GET …/spend`, `PUT …/spend-caps`, `GET`/`PUT /spend-caps`, `…/changes`, revert | `get_spend`, `set_spend_caps`, `set_global_spend_caps`, `list_spend_cap_changes`, `revert_spend_cap_change`                |
 | Spend per provider | `GET …/spend/providers` | `get_spend` (`byProvider`, AI-288) |
-| Routing: read, edit (global, project), confirm a project's, history, revert | `GET`/`PUT /routing`, `PUT …/routing`, `POST …/routing/confirm`, `GET /routing/changes`, revert | `get_routing`, `set_tier_routes`, `set_provider_routing`, `set_step_tier`, `confirm_routing`, `list_routing_changes`, `revert_routing_change` |
+| Routing: read, edit (global, project), confirm a project's, history, revert | `GET`/`PUT /routing`, `PUT …/routing`, `POST …/routing/confirm`, `GET /routing/changes`, revert | `get_routing`, `set_tier_routes`, `set_provider_routing`, `set_step_tier`, `set_step_mode`, `confirm_routing`, `list_routing_changes`, `revert_routing_change` |
 | Who am I                                                 | `GET /me`                                                                       | `status` (`signedInAs`)                                                                                                    |
 | Ranked Ready list with scores and filters | The board's Ready lane filters (AI-343); `GET …/ready` | `list_ready` |
 

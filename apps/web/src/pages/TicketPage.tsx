@@ -70,6 +70,7 @@ import {
 import { TYPE_LABELS } from "@/lib/tickets";
 import { showsError } from "@/lib/live";
 import { TOAST_VIEWPORT_ATTR } from "@/lib/toast-viewport";
+import { animateGently, scrollIntoViewGently } from "@/lib/motion";
 
 /**
  * The ticket panel (ADR-0059: UX foundation, row "Story panel"): the ticket over the board,
@@ -186,8 +187,9 @@ function useConfirmLeavingDrafts(): Set<string> {
 function useSlideIn(panel: React.RefObject<HTMLElement | null>) {
   useEffect(() => {
     const el = panel.current;
-    if (!el?.animate || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-    el.animate(
+    if (!el) return;
+    animateGently(
+      el,
       [
         { transform: "translateX(24px)", opacity: 0 },
         { transform: "none", opacity: 1 },
@@ -852,9 +854,8 @@ function OpenQuestions({ ticket }: { ticket: Ticket }) {
             href="#breakdown"
             onClick={(e) => {
               e.preventDefault();
-              document
-                .getElementById("breakdown")
-                ?.scrollIntoView({ block: "start", behavior: "smooth" });
+              const el = document.getElementById("breakdown");
+              if (el) scrollIntoViewGently(el, { block: "start" });
             }}
             className="underline underline-offset-2"
           >

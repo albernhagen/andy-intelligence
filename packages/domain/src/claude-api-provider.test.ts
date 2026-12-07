@@ -119,7 +119,7 @@ describe("a claude-api agent task", () => {
     ledger = new InMemorySpendLedger();
     projectId = (await tracker.createProject({ name: "AI", key: "AI", repos: [REPO.fullName] })).id;
     await tracker.updateProject(projectId, { buildEnabled: true, planApproval: "all" });
-    const { providers, tiers, steps } = structuredClone(DEFAULT_ROUTING);
+    const { providers, tiers, steps, modes } = structuredClone(DEFAULT_ROUTING);
     providers["claude-api"].enabled = true;
     const onApi = Object.fromEntries(Object.keys(tiers).map((k) => [k, [API]])) as typeof tiers;
     for (const scope of ["global", "project"] as const) {
@@ -129,6 +129,7 @@ describe("a claude-api agent task", () => {
         providers,
         tiers: onApi,
         steps,
+        modes,
       };
       await routing.put(config, null);
     }

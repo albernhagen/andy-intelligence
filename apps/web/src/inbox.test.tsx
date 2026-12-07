@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { NewQuestion } from "@andy/contracts";
+import { ConfigChange, type NewQuestion } from "@andy/contracts";
 import { resetToasts, Toaster } from "@/components/ui/toast";
 import { PAGE_LOAD, readyStory, renderApp } from "@/test/harness";
 import { emulateWidth } from "@/test/phone";
@@ -179,6 +179,32 @@ describe("inbox v2", () => {
     expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Needs you 2");
     const [answered] = await h.tracker.listQuestions({ ticketId: h.board.id, status: "answered" });
     expect(answered).toMatchObject({ id: "run1-q1", answer: "Columns", answeredVia: "ui" });
+  });
+
+  // AI-539: the inbox said "Needs you 1" beside five config proposals, each with its own action.
+  it("GivenPendingConfigProposals_WhenTheInboxOpens_ThenTheHeadingAndSideNavCountEachOne", async () => {
+    await twoTickets("/p/ai/inbox", async (h) => {
+      for (const n of [1, 2, 3])
+        await h.configChanges.createPending(
+          ConfigChange.parse({
+            id: crypto.randomUUID(),
+            entity: "agents-md",
+            entityId: "AGENTS.md",
+            diff: { file: "AGENTS.md", text: `Rule ${n}` },
+            actor: "agent",
+            reason: "Seen on 3 PRs",
+            status: "pending",
+            createdAt: "2026-12-05T00:00:00.000Z",
+            appliedAt: null,
+            projectId: "ai",
+            dedupeKey: `finding:${n}`,
+          }),
+          10,
+        );
+    });
+    // Two tickets and three proposals.
+    expect(await screen.findByRole("link", { name: "Inbox 5 waiting on you" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Needs you 5");
   });
 
   it("GivenFreeText_WhenAndySubmitsIt_ThenItIsTheAnswer", async () => {

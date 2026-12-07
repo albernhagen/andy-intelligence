@@ -8,7 +8,9 @@ import type {
   ProjectSettings,
   ProviderKey,
   RunStep,
+  StepMode,
   TierKey,
+  UiStep,
   Worker,
 } from "@andy/contracts";
 import { MERGE_MODE_TEXT, type StepGroup } from "@andy/domain";
@@ -25,6 +27,7 @@ export const SETTING_LABELS: Record<keyof ProjectSettings, string> = {
   autoRefine: "Auto-refine",
   autoBump: "Auto-bump security fixes",
   autoCatchUp: "Auto catch-up with the platform",
+  autoPlan: "Auto-plan",
   dailyQuestionCap: "Questions per day",
   autoMerge: "Auto-merge",
   mergeMode: "Merge mode",
@@ -209,6 +212,40 @@ export const STEP_GROUP_LABELS: Record<StepGroup, RoutingLabel> = {
     name: "Background steps",
     description:
       "Agent tasks on GitHub Actions or the local runner, and jobs nobody waits on. On your subscription by default, held by quota.",
+  },
+};
+
+/**
+ * The UI steps that run inline or as an agent task (AI-531): what each is, and what its agent
+ * task does instead of the inline chat.
+ */
+export const UI_STEP_LABELS: Record<UiStep, RoutingLabel> = {
+  brief: {
+    name: "Project brief",
+    description:
+      "Inline: chat drafts the brief. Agent: a draft-brief task researches and drafts it.",
+  },
+  plan: {
+    name: "Project plan",
+    description: "Inline: chat plans the milestones. Agent: a plan-project task drafts them.",
+  },
+  ideate: {
+    name: "Ideate",
+    description: "Inline: chat shapes an idea into an epic. Agent: an ideate task drafts it.",
+  },
+  refine: {
+    name: "Refine (by hand)",
+    description:
+      "A ticket's Refine. Inline: chat proposes the changes. Agent: a refine task edits it. Auto-refine always runs as an agent.",
+  },
+};
+
+/** Inline or agent, as the Models page's toggle shows them. */
+export const STEP_MODE_LABELS: Record<StepMode, RoutingLabel> = {
+  inline: { name: "Inline", description: "A single Claude call; answers in seconds." },
+  agent: {
+    name: "Agent",
+    description: "An agent task on Actions or the local runner; can read the repo, takes minutes.",
   },
 };
 

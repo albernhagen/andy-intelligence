@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { test } from "./test";
 import type { TicketEvent } from "@andy/contracts";
 
 /**
@@ -9,10 +10,15 @@ import type { TicketEvent } from "@andy/contracts";
  * history response gets one added; no screenshot, so the shared images don't change.
  */
 
-const SEED_NOW = new Date("2026-11-04T15:00:00.000Z");
 const PR_URL = "https://github.com/albernhagen/andy-intelligence/pull/88";
 
 test.use({ viewport: { width: 390, height: 844 } });
+
+// A refetch of the events can still be inside the route handler when the test's checks pass; the
+// page then closes and disposes its response ("Response has been disposed"). Let it go quietly.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
 
 async function linkPr(page: Page, state: "open" | "merged") {
   await page.route("**/api/projects/ai/tickets/*/events", async (route) => {
@@ -34,7 +40,6 @@ async function linkPr(page: Page, state: "open" | "merged") {
 }
 
 test("phone: an open PR shows Open PR, clear of the bars", async ({ page }) => {
-  await page.clock.setFixedTime(SEED_NOW);
   await linkPr(page, "open");
   await page.goto("/p/ai/t/AI-7");
   const panel = page.getByRole("dialog", { name: /^AI-7: / });
@@ -61,7 +66,6 @@ test("phone: an open PR shows Open PR, clear of the bars", async ({ page }) => {
 });
 
 test("phone: a merged PR shows no link", async ({ page }) => {
-  await page.clock.setFixedTime(SEED_NOW);
   await linkPr(page, "merged");
   // Wait for the history with the merged PR: else "no link" passes before it arrives, and the
   // test can end while the route handler still reads the response ("Response has been disposed").

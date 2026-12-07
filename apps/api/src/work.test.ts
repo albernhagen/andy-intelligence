@@ -124,6 +124,9 @@ describe("work across projects (AI-198)", () => {
       stale: 1,
       decisions: 0,
       alerts: 0,
+      merges: 0,
+      configProposals: 0,
+      epicsToBreakDown: 0,
       byProject: { ai: 1, ops: 2 },
     });
     expect(status.data.needsYou).toMatchObject({ tickets: 3, stale: 1 });

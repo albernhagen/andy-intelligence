@@ -1,8 +1,9 @@
 import { useEffect, useId, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
-import { MergeMode, type Project } from "@andy/contracts";
+import { AUTO_PLAN_LIMITS, MergeMode, type Project } from "@andy/contracts";
 import { suggestedMergeMode } from "@andy/domain";
 import { LayerOrderHint } from "@/components/RouteLayers";
+import { BaselineConfigTable } from "@/components/BaselineConfigTable";
 import { BaselineStatus } from "@/components/BaselineStatus";
 import { LogoSettings } from "@/components/LogoSettings";
 import { ProjectMark } from "@/components/ProjectMark";
@@ -28,7 +29,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { OptionCards } from "@/components/ui/option-cards";
-import { useProjects, useSetupChecklist, useUpdateProject } from "@/lib/queries";
+import { useBaselineConfig, useProjects, useSetupChecklist, useUpdateProject } from "@/lib/queries";
 import { showsError } from "@/lib/live";
 import { dateOnly } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -39,10 +40,17 @@ import {
   PLAN_APPROVAL_OPTIONS,
   SETTING_LABELS,
 } from "@/lib/settings-labels";
+import {
+  PROJECT_SETTINGS_SECTIONS,
+  deviationLabel,
+  projectSettingsSection,
+  renamedSection,
+  type ProjectSettingsSectionId,
+} from "@/lib/project-settings-sections";
 
 /**
  * One project's settings (AI-46), rebuilt on the "settings with section nav" template (AI-372):
- * section links on the left, one section beside them, picked by the URL's hash (`#limits`) so a
+ * its sections in the sidebar's Settings group (AI-528; a strip on a phone), one section shown, picked by the URL's hash (`#limits`) so a
  * section can be linked. Every control saves on change through PATCH /api/projects/{id}, the
  * same rules MCP's set_* tools use, and confirms at the control. Builds has no MCP setter
  * (ADR-0063); `get_project_settings` reads all of them. Models (AI-435; named Routing until
@@ -51,55 +59,15 @@ import {
  * change with Revert (M4.12).
  */
 
-const SECTIONS = [
-  { id: "setup", title: "Setup", what: "Where this project's plan and setup stand." },
-  {
-    id: "baseline",
-    title: "Baseline",
-    what: "Each repo's guardrail files: the baseline version it records and what differs.",
-  },
-  { id: "logo", title: "Logo", what: "The mark shown wherever this project is named." },
-  { id: "automation", title: "Automation", what: "What runs on its own, and what waits for you." },
-  { id: "limits", title: "Limits", what: "How much this project may do at once, ask and spend." },
-  { id: "defaults", title: "Defaults", what: "What a ticket gets when it has no pick of its own." },
-  {
-    id: "models",
-    title: "Models",
-    what: "Which models this project's steps run on: tiers, step tiers and providers.",
-  },
-  { id: "notifications", title: "Notifications", what: "When this project emails you." },
-  {
-    id: "changes",
-    title: "Changes",
-    what: "Every settings change, newest first; Revert writes the old value back.",
-  },
-] as const;
-
-type SectionId = (typeof SECTIONS)[number]["id"];
-
-/** Automation unless the hash names another section. */
-const DEFAULT_SECTION: SectionId = "automation";
-
-/** Old section hashes still linked from bookmarks and emails (AI-507: Routing became Models). */
-const RENAMED: Record<string, SectionId> = { routing: "models" };
-
-/** The section an old hash now names; own keys only, so `#constructor` isn't a section. */
-function renamedFrom(raw: string): SectionId | undefined {
-  return Object.hasOwn(RENAMED, raw) ? RENAMED[raw] : undefined;
-}
-
-function sectionFrom(hash: string): SectionId {
-  const raw = hash.replace(/^#/, "");
-  const id = renamedFrom(raw) ?? raw;
-  return SECTIONS.some((s) => s.id === id) ? (id as SectionId) : DEFAULT_SECTION;
-}
+const SECTIONS = PROJECT_SETTINGS_SECTIONS;
+type SectionId = ProjectSettingsSectionId;
 
 export function ProjectSettingsPage() {
   const { projectId } = useParams({ strict: false });
   const projects = useProjects();
   const hash = useRouterState({ select: (s) => s.location.hash });
   const navigate = useNavigate();
-  const renamed = renamedFrom(hash.replace(/^#/, ""));
+  const renamed = renamedSection(hash.replace(/^#/, ""));
   // An old hash redirects in place, so the address bar and any copied link name the section now.
   useEffect(() => {
     if (renamed) void navigate({ to: ".", hash: renamed, replace: true });
@@ -116,13 +84,16 @@ export function ProjectSettingsPage() {
   const project = projects.data.find((p) => p.id === projectId);
   if (!project) return <p className="text-muted-foreground">Project not found.</p>;
 
-  const current = SECTIONS.find((s) => s.id === sectionFrom(hash))!;
+  const current = SECTIONS.find((s) => s.id === projectSettingsSection(hash))!;
   return (
-    <div className="grid gap-4 md:-my-4 md:min-h-dvh md:grid-cols-[10.5rem_minmax(0,1fr)] md:gap-0">
+    <div className="space-y-4">
       <SectionNav project={project} current={current.id} />
-      <div role="region" aria-label="Settings" className="min-w-0 space-y-3 md:py-4 md:pl-7">
+      <div role="region" aria-label="Settings" className="min-w-0 space-y-3">
         <header className="space-y-0.5">
-          <h3 className="text-lg font-semibold">{current.title}</h3>
+          <h3 className="flex items-baseline gap-2 text-lg font-semibold">
+            {current.title}
+            {current.id === "baseline" && <DeviationCount projectId={project.id} />}
+          </h3>
           <p className="text-sm text-muted-foreground">{current.what}</p>
         </header>
         <Section id={current.id} project={project} />
@@ -131,20 +102,25 @@ export function ProjectSettingsPage() {
   );
 }
 
-/** The section links: one per section, the current one selected; a strip that scrolls on a phone. */
+/**
+ * The page's heading and, on a phone only, its section links as a strip that scrolls. Wider
+ * screens list the sections in the sidebar's Settings group instead (AI-528), so they aren't shown
+ * twice.
+ */
 function SectionNav({ project, current }: { project: Project; current: SectionId }) {
   const setup = useSetupChecklist(project.id).data;
   const left = setup && !setup.complete ? setup.items.filter((i) => i.status !== "done").length : 0;
+  const deviations = useBaselineConfig(project.id).data?.deviations ?? 0;
   return (
-    <div className="min-w-0 space-y-2 md:border-r md:border-border md:py-4 md:pr-2">
-      <h2 className="flex items-center gap-2 px-2 text-xs text-muted-foreground">
+    <div className="min-w-0 space-y-2">
+      <h2 className="flex items-center gap-2 text-xs text-muted-foreground">
         <ProjectMark project={project} />
         <span>
           {project.key}: {project.name} settings
         </span>
       </h2>
-      <nav aria-label="Settings sections" className="relative overflow-x-auto">
-        <ul className="flex gap-0.5 md:flex-col">
+      <nav aria-label="Settings sections" className="relative overflow-x-auto sm:hidden">
+        <ul className="flex gap-0.5">
           {SECTIONS.map((s) => (
             <li key={s.id}>
               <Link
@@ -154,7 +130,7 @@ function SectionNav({ project, current }: { project: Project; current: SectionId
                 resetScroll={false}
                 aria-current={s.id === current ? "page" : undefined}
                 className={cn(
-                  "flex h-11 items-center justify-between gap-2 whitespace-nowrap rounded-md border border-transparent px-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground md:h-8",
+                  "flex h-11 items-center justify-between gap-2 whitespace-nowrap rounded-md border border-transparent px-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground",
                   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                   s.id === current && "border-selected-edge bg-selected text-foreground",
                 )}
@@ -163,6 +139,11 @@ function SectionNav({ project, current }: { project: Project; current: SectionId
                 {s.id === "setup" && left > 0 && (
                   <span className="text-2xs font-medium text-attention tabular-nums">
                     {left} left
+                  </span>
+                )}
+                {s.id === "baseline" && deviations > 0 && (
+                  <span className="text-2xs font-medium text-attention tabular-nums">
+                    {deviationLabel(deviations)}
                   </span>
                 )}
               </Link>
@@ -197,7 +178,12 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
         </section>
       );
     case "baseline":
-      return <BaselineStatus projectId={project.id} />;
+      return (
+        <div className="space-y-4">
+          <BaselineConfigTable projectId={project.id} />
+          <BaselineStatus projectId={project.id} />
+        </div>
+      );
     case "logo":
       return <LogoSettings project={project} />;
     case "automation":
@@ -206,6 +192,7 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
           <MergeModePicker project={project} />
           <PlanApprovalPicker project={project} />
           <AutoRefineSwitch project={project} />
+          <AutoPlanSwitch project={project} />
           <AutoBumpSwitch project={project} />
           <AutoCatchUpSwitch project={project} />
           <BuildsSwitch project={project} />
@@ -300,6 +287,24 @@ function AutoRefineSwitch({ project }: { project: Project }) {
       checked={project.autoRefine}
       disabled={update.isPending}
       onCheckedChange={(autoRefine) => update.mutate({ autoRefine })}
+      state={update}
+    />
+  );
+}
+
+/**
+ * On: planning chains itself (AI-546): the current milestones' epics and each epic's tickets are
+ * drafted on their own, at most 8 a day; drafts wait in Needs-you. Off: draft each by hand.
+ */
+function AutoPlanSwitch({ project }: { project: Project }) {
+  const update = useUpdateProject(project.id);
+  return (
+    <SwitchRow
+      label={SETTING_LABELS.autoPlan}
+      description={`Once a milestone is approved and current${project.milestonesInOrder ? " (the first one not done)" : ""}, its epics are drafted if it has none, and each epic with no tickets gets its tickets drafted: at most ${AUTO_PLAN_LIMITS.perDay} drafts a day. Drafts wait in Needs-you for your answers and approval. Off: press Draft tickets on each epic.`}
+      checked={project.autoPlan}
+      disabled={update.isPending}
+      onCheckedChange={(autoPlan) => update.mutate({ autoPlan })}
       state={update}
     />
   );
@@ -512,4 +517,11 @@ function MergeModePicker({ project }: { project: Project }) {
       <SaveError state={update} />
     </div>
   );
+}
+
+/** Baseline's header count (AI-586): items off or kept local; nothing while it follows. */
+function DeviationCount({ projectId }: { projectId: string }) {
+  const n = useBaselineConfig(projectId).data?.deviations ?? 0;
+  if (n === 0) return null;
+  return <span className="text-sm font-medium text-attention">{deviationLabel(n)}</span>;
 }

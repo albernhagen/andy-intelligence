@@ -57,6 +57,8 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
     "Check the named changes' one project (AI-540: Accept all; refused across projects).",
   "POST /api/config-changes/:changeId/accept": "Check the change's project.",
   "POST /api/config-changes/:changeId/reject": "Check the change's project.",
+  "POST /api/config-changes/:changeId/scope":
+    "Check the change's project (AI-567); a platform route files into project AI as the owner.",
   "POST /api/github/connect": "GitHub App setup: owner only.",
   "POST /api/notify/email/test":
     "Needs-you email test send: owner only (`send_test_email`, enforced).",
@@ -104,6 +106,8 @@ export const CROSS_PROJECT_TOOLS: Readonly<Record<string, string>> = {
     "Local runners, read-only: allow-listed callers, like GET /api/runners; no owner check until members (AI-18).",
   list_work: "Without `project`, every project's open tickets: keep readable projects.",
   reject_config_change: "Check the change's project.",
+  set_config_change_scope:
+    "Check the change's project (AI-567); a platform route files into project AI as the owner.",
   revoke_runner:
     "Local runners, like POST /api/runners/:runnerId/revoke: owner only (`revoke_runner`, enforced).",
   revert_routing_change:
@@ -117,6 +121,7 @@ export const CROSS_PROJECT_TOOLS: Readonly<Record<string, string>> = {
   roadmap:
     "Without `project`, every project's roadmap: readable projects only (canRead, enforced).",
   set_provider_routing: "Without `project`, the global routing: owner only.",
+  set_step_mode: "Without `project`, the global routing: owner only.",
   set_step_tier: "Without `project`, the global routing: owner only.",
   set_tier_routes: "Without `project`, the global routing: owner only.",
   status: "Without `ticket`, every project's counts: keep readable projects.",

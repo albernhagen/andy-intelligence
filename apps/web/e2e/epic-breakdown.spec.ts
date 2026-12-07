@@ -1,4 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { type Page } from "@playwright/test";
+import { test } from "./test";
+import { expect } from "./screen-expect";
 import { Question, Run, type EpicBreakdown, type WaitingEpicBreakdown } from "@andy/contracts";
 import { DEFAULT_ROUTE } from "@andy/domain";
 import { expectPageFits, expectTouchTargets } from "./phone";
@@ -11,7 +13,6 @@ import { expectShellLoaded } from "./shell";
  * draft on the panel, and the inbox's "Epic breakdowns" section, at 1280 and 390 px.
  */
 
-const SEED_NOW = new Date("2026-11-04T15:00:00.000Z");
 const AT = "2026-11-04T14:50:00.000Z";
 const EPIC_ID = "00000000-0000-4000-8000-000000000005";
 
@@ -170,7 +171,6 @@ async function withBreakdown(page: Page, value: EpicBreakdown | null) {
 }
 
 async function openPanel(page: Page) {
-  await page.clock.setFixedTime(SEED_NOW);
   await page.goto("/p/ops/t/OPS-5");
   const panel = page.getByRole("dialog", { name: /^OPS-5: / });
   const section = panel.getByRole("region", { name: "Breakdown" });
@@ -191,7 +191,7 @@ test.describe("desktop", () => {
     // Nothing waits on Andy: the outcome reads first.
     const outcome = await page.getByRole("region", { name: "Outcome" }).boundingBox();
     expect((await section.boundingBox())!.y).toBeGreaterThan(outcome!.y);
-    await expect(page).toHaveScreenshot("epic-breakdown-drafting.png");
+    await expect(page).toShowScreen("epic-breakdown-drafting.png");
   });
 
   test("epic panel: a draft waiting for Andy", async ({ page }) => {
@@ -202,7 +202,7 @@ test.describe("desktop", () => {
     // AI-534: a waiting breakdown leads the panel, above the outcome and description.
     const outcome = await page.getByRole("region", { name: "Outcome" }).boundingBox();
     expect((await section.boundingBox())!.y).toBeLessThan(outcome!.y);
-    await expect(section).toHaveScreenshot("epic-breakdown-waiting.png");
+    await expect(section).toShowScreen("epic-breakdown-waiting.png");
   });
 
   test("epic panel: each question sits on the drafted ticket it changes", async ({ page }) => {
@@ -231,7 +231,7 @@ test.describe("desktop", () => {
     // The jump list lands on the question.
     await overview.getByRole("link", { name: new RegExp("Page on-call") }).click();
     await expect(page.locator(`#bq-${asking.questionIds[1]}`)).toBeFocused();
-    await expect(section).toHaveScreenshot("epic-breakdown-questions.png");
+    await expect(section).toShowScreen("epic-breakdown-questions.png");
   });
 
   test("inbox: an epic breakdown waiting", async ({ page }) => {
@@ -241,7 +241,7 @@ test.describe("desktop", () => {
     await expect(section.getByText("3 tickets drafted, waiting for you")).toBeVisible();
     await expect(page.getByText("Delete the old bucket too?").first()).toBeVisible();
     await expectShellLoaded(page);
-    await expect(page).toHaveScreenshot("inbox-epic-breakdowns.png");
+    await expect(page).toShowScreen("inbox-epic-breakdowns.png");
   });
 });
 
@@ -255,7 +255,7 @@ test.describe("phone", () => {
     await expect(section.getByRole("button", { name: "Send back" })).toBeVisible();
     await expectPageFits(page);
     await expectTouchTargets(section);
-    await expect(section).toHaveScreenshot("phone-epic-breakdown-waiting.png");
+    await expect(section).toShowScreen("phone-epic-breakdown-waiting.png");
   });
 
   test("phone epic panel: questions on their drafted tickets", async ({ page }) => {
@@ -278,7 +278,7 @@ test.describe("phone", () => {
     await expectPageFits(page);
     await expectTouchTargets(section);
     await page.addStyleTag({ content: "nav[aria-label=Main] { display: none !important; }" });
-    await expect(page.locator("main section").first()).toHaveScreenshot(
+    await expect(page.locator("main section").first()).toShowScreen(
       "phone-inbox-epic-breakdowns.png",
     );
   });

@@ -36,6 +36,11 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["list_needs_me", "answer_question"],
   },
   {
+    action: "Run an auto-plan pass: start the current milestones' due drafts (AI-546)",
+    routes: [`POST ${P}/auto-plan`],
+    tools: ["run_auto_plan"],
+  },
+  {
     action: "Start a security bump for an alert group by hand (AI-518)",
     routes: [`POST ${P}/dependency-bumps`],
     tools: ["start_bump"],
@@ -296,6 +301,7 @@ export const PARITY: readonly ParityEntry[] = [
       "set_auto_build",
       "set_auto_bump",
       "set_auto_catch_up",
+      "set_auto_plan",
       "set_auto_refine",
       "set_daily_question_cap",
       "set_default_executor",
@@ -328,6 +334,16 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["baseline_status", "open_baseline_update"],
   },
   {
+    action:
+      "Configure a project's baseline: each item follow, off or keep local with a reason; skip a catch-up (AI-586)",
+    routes: [
+      `GET ${P}/baseline-config`,
+      `PUT ${P}/baseline-config/items`,
+      `PUT ${P}/baseline-config/catch-up-skips`,
+    ],
+    tools: ["get_baseline_config", "set_baseline_item", "set_catch_up_skip"],
+  },
+  {
     action: "Create a project",
     routes: ["POST /api/projects"],
     tools: ["create_project"],
@@ -344,18 +360,20 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["list_settings_changes", "revert_settings_change"],
   },
   {
-    action: "Config proposals: list, accept, reject, sweep",
+    action: "Config proposals: list, accept, reject, sweep, switch scope (AI-567)",
     routes: [
       "GET /api/config-changes",
       "POST /api/config-changes/decide",
       "POST /api/config-changes/:changeId/accept",
       "POST /api/config-changes/:changeId/reject",
+      "POST /api/config-changes/:changeId/scope",
       `POST ${P}/config-proposals/sweep`,
     ],
     tools: [
       "list_config_changes",
       "accept_config_change",
       "reject_config_change",
+      "set_config_change_scope",
       "sweep_config_proposals",
     ],
   },
@@ -414,6 +432,7 @@ export const PARITY: readonly ParityEntry[] = [
       "set_tier_routes",
       "set_provider_routing",
       "set_step_tier",
+      "set_step_mode",
       "confirm_routing",
       "list_routing_changes",
       "revert_routing_change",

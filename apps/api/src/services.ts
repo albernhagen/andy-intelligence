@@ -30,8 +30,12 @@ import {
   BriefService,
   IdeateService,
   ProjectPlanService,
+  AutoPlan,
+  AutoPlanRefused,
+  DomainError,
   EpicBreakdownService,
   MilestoneReviewService,
+  SystemReviewService,
   ProjectTaskResults,
   TicketService,
   WaitingMergesReader,
@@ -77,10 +81,13 @@ import {
   TicketCosts,
   type EpicBranchOpener,
   AdrNumbers,
+  BaselineConfigService,
   type FlagWhy,
 } from "@andy/domain";
 import {
+  InMemoryBaselineConfigStore,
   InMemoryMergeQueueStore,
+  type BaselineConfigStore,
   InMemoryTicketCostStore,
   type EventActor,
   type MilestoneReviewStore,
@@ -113,6 +120,7 @@ import { OpenRouterGateway } from "./openrouter";
 import { PullRequestMerger } from "./merge";
 import { SetupChecklistReader } from "./setup";
 import { BaselineDriftService } from "./github/baseline-drift";
+import { BUNDLED_BASELINE_CATALOG } from "./baseline-config";
 import { NextActionsReader } from "./next-actions";
 import { OnboardingReader } from "./onboarding";
 import { RepoChoicesReader } from "./github/repo-choices";
@@ -138,6 +146,8 @@ export interface Services extends Required<ToolServices> {
   fixer: CiFixRuns;
   /** The merge queue per repo (AI-110), shared by the gate and `merge_pr`; null without GitHub. */
   mergeQueue: MergeQueue | null;
+  /** Per-project baseline configs (AI-582, ADR-0217): read by drift, update PRs and rollout. */
+  baselineConfigs: BaselineConfigStore;
   /** The `epic` merge mode (AI-216): epic branches for builds and the epic PR. */
   epicMode: EpicMode;
   dispatchNext: (projectId: string, wakeWaiters?: boolean) => Promise<unknown>;
@@ -154,10 +164,15 @@ export interface Services extends Required<ToolServices> {
   verifying: VerifyingChecks;
   /** AI-188: starts verify tasks on deploys and retries waiting ones; null without deployments. */
   verification: VerificationService | null;
+  /** The system review record (AI-583, ADR-0218); null without its store or milestones. */
+  systemReviews: SystemReviewService | null;
 }
 
 /** A module's routes: registered from its own file and listed once in `public-routes.ts` or `api-routes.ts`. */
 export type RouteModule = (app: OpenAPIHono<AuthEnv>, services: Services) => void;
+
+/** The platform's own project (andy-intelligence): platform feedback is filed here (AI-567). */
+export const PLATFORM_PROJECT_ID = "ai";
 
 /** The stores whose reads the read meter counts (AI-315). */
 /**
@@ -188,11 +203,13 @@ export const METERED_READS = {
     "listPending",
     "latestDecision",
     "getLookupCursor",
+    "listRouted",
   ],
   reviewFindings: ["recent"],
   releaseNotes: ["get", "listForProject"],
   milestones: ["list", "get"],
   milestoneReviews: ["get", "listOpen"],
+  systemReviews: ["get", "list"],
   quota: ["latest", "clearsSince"],
   nightLaunches: ["get", "listForProject", "findActive"],
   deployments: ["get", "list", "latestGood"],
@@ -785,8 +802,36 @@ export function createServices(raw: AppDeps): Services {
     deps.epicBreakdowns && milestoneService
       ? new EpicBreakdownService(deps.tracker, deps.epicBreakdowns, service, milestoneService, now)
       : null;
+  // AI-546: auto-plan drafts the current milestones' epics and breakdowns on its own, as
+  // `system`, capped per project per day; the web and MCP `run_auto_plan` start a sweep.
+  const autoPlan =
+    breakdowns && milestoneService && milestoneInterview
+      ? new AutoPlan({
+          tracker: deps.tracker,
+          milestones: milestoneService,
+          hasBreakdown: async (projectId, epicId) =>
+            (await breakdowns.get(projectId, epicId)).breakdown !== null,
+          startBreakdown: async (projectId, epicId) => {
+            try {
+              await runs.requestEpicTask(projectId, epicId, "system", { auto: true });
+            } catch (err) {
+              // Refused by a rule or dial before the task ran: no spend, so the claim goes back.
+              if (err instanceof DomainError) throw new AutoPlanRefused(err.message);
+              throw err;
+            }
+          },
+          startInterview: (projectId, milestoneId) =>
+            milestoneInterview.autoDraft(projectId, milestoneId),
+          now,
+        })
+      : null;
   // AI-483: milestone-end reviews; their tasks start through `runs` (automatically, via the epic
   // stage hook above, or by Andy).
+  // AI-583: the system review record, which mirrors milestone reviews and merged security reviews.
+  const systemReviews: SystemReviewService | null =
+    deps.systemReviews && deps.milestoneReviews && deps.milestones
+      ? new SystemReviewService(deps.systemReviews, deps.milestoneReviews, deps.milestones, now)
+      : null;
   const reviews: MilestoneReviewService | null =
     deps.milestoneReviews && deps.milestones
       ? new MilestoneReviewService(
@@ -796,6 +841,10 @@ export function createServices(raw: AppDeps): Services {
           service,
           deps.runs,
           now,
+          systemReviews
+            ? (projectId, milestoneId) =>
+                systemReviews.recordMilestoneReview(projectId, milestoneId)
+            : undefined,
         )
       : null;
   const configProposals = deps.configChanges
@@ -810,6 +859,16 @@ export function createServices(raw: AppDeps): Services {
         undefined,
         // AI-540: accepting opens the App's PR adding the rule to the file.
         connection ? new ConnectedCodeHost(connection) : null,
+        // AI-567 (ADR-0214): managed projects' platform-wide lessons become tickets in project
+        // `ai`, the platform's own (its repo is the baseline source), capped per project per day.
+        {
+          projectId: PLATFORM_PROJECT_ID,
+          tickets: service,
+          comments: deps.tracker,
+          appUrl:
+            deps.email?.appUrl ??
+            (deps.publicHost ? `https://${deps.publicHost}` : "http://localhost"),
+        },
       )
     : null;
   // AI-159: the What's new read; absent without a release-note store (route and tool both).
@@ -844,8 +903,25 @@ export function createServices(raw: AppDeps): Services {
       : null;
   // AI-275: a routing change in a project's log reverts through routing settings; AI-304: a
   // milestone change through the milestone service.
+  // AI-586: the baseline settings screen and MCP; its changes revert from Settings changes.
+  const baselineConfigs = deps.baselineConfigs ?? new InMemoryBaselineConfigStore();
+  const baselineConfig = new BaselineConfigService(
+    deps.tracker,
+    baselineConfigs,
+    BUNDLED_BASELINE_CATALOG,
+    deps.configChanges ?? null,
+    now,
+  );
   const configRevert = deps.configChanges
-    ? new ConfigRevert(deps.tracker, projects, deps.configChanges, now, routing, milestoneService)
+    ? new ConfigRevert(
+        deps.tracker,
+        projects,
+        deps.configChanges,
+        now,
+        routing,
+        milestoneService,
+        baselineConfig,
+      )
     : null;
 
   const onboarding = new OnboardingReader(
@@ -899,6 +975,22 @@ export function createServices(raw: AppDeps): Services {
           now,
         )
       : null;
+  // AI-218: PRs the merge mode leaves for Andy; release notes read from the connected host.
+  const waitingMerges = new WaitingMergesReader(
+    deps.tracker,
+    deps.runs,
+    connection ? new ConnectedCodeHost(connection) : null,
+    tickets,
+    now,
+    // AI-388: each listed PR's place in its repo's merge queue.
+    mergeQueue,
+    // AI-548: the merge card's checks, reviews, diff size and coverage.
+    connection
+      ? new MergeEvidenceReader(new ConnectedCodeHost(connection), deps.reviewFindings ?? null)
+      : null,
+  );
+  // AI-518: read through the bumps, which start each group's bump ticket on its own.
+  const dependencyAlerts = dependencyBumps ?? alertsReader;
   return {
     deps,
     now,
@@ -934,7 +1026,9 @@ export function createServices(raw: AppDeps): Services {
     milestoneInterview,
     refineChat,
     breakdowns,
+    autoPlan,
     milestoneReviews: reviews,
+    systemReviews,
     configProposals,
     configRevert,
     routing,
@@ -962,8 +1056,11 @@ export function createServices(raw: AppDeps): Services {
       connection ? new ConnectedCodeHost(connection) : null,
       now,
       catchUps,
+      baselineConfigs,
     ),
+    baselineConfigs,
     catchUps,
+    baselineConfig,
     // AI-445: the What's next card and MCP `next_actions` share this reader.
     nextActions: new NextActionsReader(
       deps.tracker,
@@ -973,6 +1070,18 @@ export function createServices(raw: AppDeps): Services {
       onboarding,
       roadmap,
       mergeHolds,
+      // AI-539: the needs-you action counts what the inbox counts.
+      {
+        service,
+        plans,
+        breakdowns,
+        milestoneInterview,
+        milestoneReviews: reviews,
+        alertCounts: alertsReader,
+        waitingMerges,
+        configProposals,
+        tracker: deps.tracker,
+      },
     ),
     spend: new SpendSettingsService(
       projects,
@@ -993,22 +1102,9 @@ export function createServices(raw: AppDeps): Services {
     // AI-393: project logos; absent without a logo store (routes and tools both).
     logos: deps.projectLogos ? new ProjectLogoService(deps.tracker, deps.projectLogos, now) : null,
     releaseRequests,
-    // AI-218: PRs the merge mode leaves for Andy; release notes read from the connected host.
-    waitingMerges: new WaitingMergesReader(
-      deps.tracker,
-      deps.runs,
-      connection ? new ConnectedCodeHost(connection) : null,
-      tickets,
-      now,
-      // AI-388: each listed PR's place in its repo's merge queue.
-      mergeQueue,
-      // AI-548: the merge card's checks, reviews, diff size and coverage.
-      connection
-        ? new MergeEvidenceReader(new ConnectedCodeHost(connection), deps.reviewFindings ?? null)
-        : null,
-    ),
-    // AI-518: read through the bumps, which start each group's bump ticket on its own.
-    dependencyAlerts: dependencyBumps ?? alertsReader,
+    waitingMerges,
+    dependencyAlerts,
+    alertCounts: alertsReader,
     dependencyBumps,
     digestSummaries,
     merges,

@@ -53,7 +53,13 @@ const proposal = (title: string, questions: unknown[]) => ({
 
 async function page(chatModel?: InMemoryChatModel, path = "/p/ai/m/m1") {
   const harness = renderApp("/", { githubConnected: true, chatModel });
-  await harness.tracker.createProject({ name: "Andy Intelligence", key: "AI", repos: [REPO] });
+  const created = await harness.tracker.createProject({
+    name: "Andy Intelligence",
+    key: "AI",
+    repos: [REPO],
+  });
+  // Off: these tests drive the interview by hand; auto-plan would draft other milestones (AI-546).
+  await harness.tracker.updateProject(created.id, { autoPlan: false });
   const milestone = (id: string, name: string, status: "approved" | "not_reviewed") =>
     harness.milestones.create({
       id,
@@ -157,7 +163,7 @@ describe("milestone interview", () => {
     await harness.user.click(within(form).getByRole("button", { name: "Start the interview" }));
     await screen.findByRole("region", { name: "Claude's questions" });
     await harness.router.navigate({ href: "/all/inbox" });
-    const waiting = await screen.findByRole("region", { name: "Milestone questions" }, PAGE_LOAD);
+    const waiting = await screen.findByRole("region", { name: "Milestone drafts" }, PAGE_LOAD);
     const link = within(waiting).getByRole("link", { name: /M1: Summaries/ });
     expect(link.textContent).toContain("1 question from Claude, 1 required");
     expect(link.getAttribute("href")).toBe("/p/ai/m/m1");

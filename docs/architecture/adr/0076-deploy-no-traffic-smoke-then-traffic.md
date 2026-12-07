@@ -1,6 +1,6 @@
 ---
 title: "Control-plane deploy: no-traffic revision, smoke test, then traffic"
-status: accepted
+status: accepted; amended by 0215 (deploys own the whole template; Terraform writes runtime settings to a secret)
 date: 2026-11-08
 ---
 

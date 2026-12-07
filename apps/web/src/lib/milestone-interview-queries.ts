@@ -6,6 +6,7 @@ import {
   type MilestoneInterviewView,
 } from "@andy/contracts";
 import { unwrap, useApi } from "@/lib/api";
+import { kickAutoPlan } from "@/lib/auto-plan-kick";
 import { readSse } from "@/lib/brief-chat";
 import { useLivePoll } from "@/lib/live";
 
@@ -117,6 +118,8 @@ export function useAcceptMilestoneInterview(projectId: string, milestoneId: stri
       unwrap(await api.POST(`${PATH}/accept`, { params: { path: { projectId, milestoneId } } })),
     // Also after a failure: an accept that stopped part way created some tickets.
     onSettled: () => queryClient.invalidateQueries(),
+    // AI-546: the interview's gone, so another milestone's epics may now be drafted.
+    onSuccess: () => kickAutoPlan(api, queryClient, projectId),
   });
 }
 

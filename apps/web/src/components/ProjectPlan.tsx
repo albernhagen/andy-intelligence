@@ -7,6 +7,7 @@ import { DraftQuestions, type RedraftOutcome } from "@/components/DraftQuestions
 import { QueryError } from "@/components/Status";
 import { useAnswerPlanQuestion, useRedraftPlan } from "@/lib/setup-queries";
 import { unwrap, useApi } from "@/lib/api";
+import { kickAutoPlan } from "@/lib/auto-plan-kick";
 import { useLivePoll } from "@/lib/live";
 import { Markdown, InlineMarkdown } from "@/components/Markdown";
 
@@ -159,7 +160,11 @@ function WaitingPlan({ projectId, plan }: { projectId: string; plan: Plan }) {
           body,
         }),
       ),
-    onSuccess: () => queryClient.invalidateQueries(),
+    onSuccess: (_data, body) => {
+      // AI-546: the plan's approved milestones get their epics' tickets drafted (auto-plan).
+      if (body.decision === "approved") kickAutoPlan(api, queryClient, projectId);
+      return queryClient.invalidateQueries();
+    },
   });
   return (
     <div className="space-y-2 text-sm">

@@ -217,7 +217,17 @@ describe("list_needs_me", () => {
   it("GivenNothingOpen_WhenListed_ThenTheInboxIsEmpty", async () => {
     const ctx = await withProject();
     expect((await ctx.call("list_needs_me")).data).toEqual({
-      counts: { total: 0, tickets: 0, stale: 0, decisions: 0, alerts: 0, byProject: {} },
+      counts: {
+        total: 0,
+        tickets: 0,
+        stale: 0,
+        decisions: 0,
+        alerts: 0,
+        merges: 0,
+        configProposals: 0,
+        epicsToBreakDown: 0,
+        byProject: {},
+      },
       cards: [],
       questions: [],
       tickets: [],
@@ -227,6 +237,8 @@ describe("list_needs_me", () => {
       milestoneReviews: [],
       waitingMerges: { merges: [], truncated: false },
       dependencyAlerts: { alerts: [], groups: [], problems: [], truncated: false },
+      configProposals: [],
+      epicsToBreakDown: [],
     });
   });
 
@@ -271,7 +283,17 @@ describe("answer_question", () => {
     });
     expect(res.data.ticket).toMatchObject({ key: "AI-1", needsAttention: false, dorStatus: "met" });
     expect((await ctx.call("list_needs_me")).data).toEqual({
-      counts: { total: 0, tickets: 0, stale: 0, decisions: 0, alerts: 0, byProject: {} },
+      counts: {
+        total: 0,
+        tickets: 0,
+        stale: 0,
+        decisions: 0,
+        alerts: 0,
+        merges: 0,
+        configProposals: 0,
+        epicsToBreakDown: 0,
+        byProject: {},
+      },
       cards: [],
       questions: [],
       tickets: [],
@@ -281,6 +303,8 @@ describe("answer_question", () => {
       milestoneReviews: [],
       waitingMerges: { merges: [], truncated: false },
       dependencyAlerts: { alerts: [], groups: [], problems: [], truncated: false },
+      configProposals: [],
+      epicsToBreakDown: [],
     });
   });
 
@@ -347,8 +371,14 @@ describe("status", () => {
         },
       ],
       needsYou: {
+        total: 0,
         tickets: 0,
         stale: 0,
+        decisions: 0,
+        alerts: 0,
+        merges: 0,
+        configProposals: 0,
+        epicsToBreakDown: 0,
         projectPlans: 0,
         epicBreakdowns: 0,
         milestoneInterviews: 0,

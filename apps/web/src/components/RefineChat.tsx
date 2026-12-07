@@ -1,6 +1,6 @@
+import { ChatOffNote } from "@/components/ChatOffNote";
 import { useEffect, useRef, useState } from "react";
 import { TicketKey } from "@/components/TicketKey";
-import { Link } from "@tanstack/react-router";
 import {
   REFINE_CHAT_LIMITS,
   type RefineChatApplyResult,
@@ -114,18 +114,12 @@ function RefineTask({ ticket }: { ticket: Ticket }) {
 function ChatOff({ ticket, reason }: { ticket: Ticket; reason: string }) {
   return (
     <div className={`${NOTE} space-y-2`}>
-      <p>
-        Chat with Claude is off for this project: {reason}.{" "}
-        <Link
-          to="/p/$projectId/settings"
-          params={{ projectId: ticket.projectId }}
-          hash="models"
-          className="underline"
-        >
-          Model routing
-        </Link>{" "}
-        turns it on. The refine agent task still works; it takes a few minutes.
-      </p>
+      <ChatOffNote
+        projectId={ticket.projectId}
+        reason={reason}
+        gain="to refine in seconds; the refine agent task below takes a few minutes"
+        className=""
+      />
       <RefineTask ticket={ticket} />
     </div>
   );

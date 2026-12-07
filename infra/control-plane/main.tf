@@ -278,6 +278,88 @@ resource "google_cloud_run_domain_mapping" "public" {
   }
 }
 
+# Runtime settings (AI-575, ADR-0215): Terraform owns them but never writes them to the service.
+# They go to one secret; each deploy (platform/actions/cloud-run-safe-deploy) reads it and ships
+# them with its image through the candidate's smoke test. An apply, even of a plan saved before
+# a deploy, then never makes or routes a revision: on Dec 6 one did and rolled prod back.
+locals {
+  runtime_env = merge(
+    {
+      GCP_PROJECT_ID       = var.project_id
+      ALLOWED_EMAILS       = join(",", var.allowed_emails)
+      FIREBASE_API_KEY     = data.google_firebase_web_app_config.ui.api_key
+      FIREBASE_AUTH_DOMAIN = data.google_firebase_web_app_config.ui.auth_domain
+      # OAuth issuer and MCP resource URL (ADR-0039); MCP is off without it.
+      PUBLIC_URL = local.public_url
+      # Run watchdog (M1.6b): the queue each run's deadline check goes to, and the identity its
+      # OIDC token must be for (§9).
+      WATCHDOG_QUEUE         = google_cloud_tasks_queue.run_watchdog.id
+      WATCHDOG_INVOKER_EMAIL = google_service_account.tasks_invoker.email
+      # Weekly model scout (AI-268: M10.17) and agent token sync (AI-565, ADR-0212): the identity
+      # each scheduler's OIDC token must be for.
+      MODEL_SCOUT_INVOKER_EMAIL      = google_service_account.scout_scheduler.email
+      AGENT_TOKEN_SYNC_INVOKER_EMAIL = google_service_account.token_sync_scheduler.email
+    },
+    # Email for the Needs-you inbox (AI-77): set only once Andy turns email_enabled on, after
+    # adding the API key's version (runbook email-notifications.md). Until then the API sends
+    # nothing and logs "email not configured".
+    var.email_enabled ? { EMAIL_FROM = var.email_from, EMAIL_TO = var.email_to } : {},
+  )
+
+  runtime_settings = {
+    version = 1
+    env     = local.runtime_env
+    # Every other env value is masked in deploy logs, which are public (ADR-0015): list a key here
+    # only if its value is safe to publish.
+    publicEnv = [
+      "GCP_PROJECT_ID", "FIREBASE_AUTH_DOMAIN", "PUBLIC_URL", "WATCHDOG_QUEUE",
+      "WATCHDOG_INVOKER_EMAIL", "MODEL_SCOUT_INVOKER_EMAIL", "AGENT_TOKEN_SYNC_INVOKER_EMAIL",
+    ]
+    secrets = var.email_enabled ? {
+      RESEND_API_KEY = "${google_secret_manager_secret.resend_api_key.secret_id}:latest"
+    } : {}
+    serviceAccount = google_service_account.runtime.email
+    # Cost caps (ADR-0028): bound billed time per request and requests per instance.
+    # 240s (AI-421, ADR-0174): a streamed brief chat turn runs up to 180s (CHAT_LIMITS.timeoutMs),
+    # one per project at a time; the app ends every request but an MCP brief_chat turn at 60s.
+    timeout      = "240s"
+    concurrency  = 80
+    minInstances = 0
+    maxInstances = 2
+    # 1Gi (AI-461, ADR-0185): the API plus at most two Claude Code CLI processes for chat.
+    cpu     = "1"
+    memory  = "1Gi"
+    cpuIdle = true
+  }
+}
+
+resource "google_secret_manager_secret" "runtime_settings" {
+  secret_id = "${local.service_name}-runtime-settings"
+
+  replication {
+    auto {}
+  }
+
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_secret_manager_secret_version" "runtime_settings" {
+  secret      = google_secret_manager_secret.runtime_settings.id
+  secret_data = jsonencode(local.runtime_settings)
+
+  # A deploy between destroy and create would find no version and keep the old settings.
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+# The deployer reads the settings it ships; it could already read them off the service.
+resource "google_secret_manager_secret_iam_member" "deployer_reads_runtime_settings" {
+  secret_id = google_secret_manager_secret.runtime_settings.id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.deployer.email}"
+}
+
 resource "google_cloud_run_v2_service" "control_plane" {
   name     = local.service_name
   location = var.region
@@ -287,113 +369,41 @@ resource "google_cloud_run_v2_service" "control_plane" {
   # Cloud Run IAM can't be used: browsers and Claude's MCP connector call it directly (ADR-0010).
   invoker_iam_disabled = true
 
+  # Creation only: the template below makes the first (placeholder) revision. After that deploys
+  # own the template and traffic (ADR-0215); change settings in local.runtime_settings.
   template {
-    # Always unset, never ignored (AI-314): CI deploys name each revision, and Cloud Run refuses
-    # to reuse a name for a different template (409). Unset, it generates a new name, so after a
-    # deploy every plan shows `revision = "<last deploy's name>" -> null`. That line is expected.
-    revision        = null
-    service_account = google_service_account.runtime.email
-
-    # Cost caps (ADR-0028): bound billed time per request and requests per instance.
-    # API, webhook and Cloud Tasks handlers should answer fast; MCP streams reconnect.
-    # 240s (AI-421, ADR-0174): a streamed brief chat turn runs up to 180s (CHAT_LIMITS.timeoutMs),
-    # one per project at a time; the app ends every request but an MCP brief_chat turn at 60s (REQUEST_TIMEOUT_MS).
-    timeout                          = "240s"
-    max_instance_request_concurrency = 80
+    revision                         = null
+    service_account                  = local.runtime_settings.serviceAccount
+    timeout                          = local.runtime_settings.timeout
+    max_instance_request_concurrency = local.runtime_settings.concurrency
 
     scaling {
-      min_instance_count = 0
-      max_instance_count = 2
+      min_instance_count = local.runtime_settings.minInstances
+      max_instance_count = local.runtime_settings.maxInstances
     }
 
     containers {
-      # Placeholder until CI pushes the first real image; CI owns the image from then on.
+      # Placeholder until CI pushes the first real image.
       image = "us-docker.pkg.dev/cloudrun/container/hello"
 
       resources {
-        # 1Gi (AI-461, ADR-0185): the API plus at most two Claude Code CLI processes for chat
-        # (about 230 MB each at peak, CHAT_CLI_PROCESSES). Was 512Mi.
         limits = {
-          cpu    = "1"
-          memory = "1Gi"
+          cpu    = local.runtime_settings.cpu
+          memory = local.runtime_settings.memory
         }
-        cpu_idle = true
-      }
-
-      env {
-        name  = "GCP_PROJECT_ID"
-        value = var.project_id
-      }
-      env {
-        name  = "ALLOWED_EMAILS"
-        value = join(",", var.allowed_emails)
-      }
-      env {
-        name  = "FIREBASE_API_KEY"
-        value = data.google_firebase_web_app_config.ui.api_key
-      }
-      env {
-        name  = "FIREBASE_AUTH_DOMAIN"
-        value = data.google_firebase_web_app_config.ui.auth_domain
-      }
-      # OAuth issuer and MCP resource URL (ADR-0039); MCP is off without it.
-      env {
-        name  = "PUBLIC_URL"
-        value = local.public_url
-      }
-      # Run watchdog (M1.6b: Claude Code executor: watchdog + retry): the queue each run's
-      # deadline check goes to, and the identity its OIDC token must be for (§9).
-      env {
-        name  = "WATCHDOG_QUEUE"
-        value = google_cloud_tasks_queue.run_watchdog.id
-      }
-      env {
-        name  = "WATCHDOG_INVOKER_EMAIL"
-        value = google_service_account.tasks_invoker.email
-      }
-      # Weekly model scout (AI-268: M10.17): the identity the scheduler's OIDC token must be for.
-      env {
-        name  = "MODEL_SCOUT_INVOKER_EMAIL"
-        value = google_service_account.scout_scheduler.email
-      }
-      # Agent token sync (AI-565, ADR-0212): the identity the scheduler's OIDC token must be for.
-      env {
-        name  = "AGENT_TOKEN_SYNC_INVOKER_EMAIL"
-        value = google_service_account.token_sync_scheduler.email
-      }
-      # Email for the Needs-you inbox (AI-77): set only once Andy turns email_enabled on, after
-      # adding the API key's version (runbook email-notifications.md). Until then the API sends
-      # nothing and logs "email not configured". The switch is a plain bool: for_each can't take
-      # values derived from the sensitive addresses.
-      dynamic "env" {
-        for_each = var.email_enabled ? toset(["EMAIL_FROM", "EMAIL_TO"]) : toset([])
-        content {
-          name  = env.key
-          value = env.key == "EMAIL_FROM" ? var.email_from : var.email_to
-        }
-      }
-      dynamic "env" {
-        for_each = var.email_enabled ? [google_secret_manager_secret.resend_api_key.secret_id] : []
-        content {
-          name = "RESEND_API_KEY"
-          value_source {
-            secret_key_ref {
-              secret  = env.value
-              version = "latest"
-            }
-          }
-        }
+        cpu_idle = local.runtime_settings.cpuIdle
       }
     }
   }
 
   lifecycle {
-    # CI deploys own the image, the revision labels deploy-cloudrun adds (commit-sha, managed-by)
-    # and traffic (no-traffic revision, smoke test, then traffic: ADR-0076). Not the revision
-    # name: ignoring it makes every template change fail with a 409 (AI-314; see `revision`).
+    # Deploys own the whole template (image, settings, revision names, labels) and traffic
+    # (ADR-0215, which replaces ADR-0076's split). Terraform sends its state's template and traffic
+    # with any update, so owning any part of the template let an apply make and route a revision.
+    # Service-level fields (ingress, invoker_iam_disabled) stay Terraform's: apply a change to them
+    # with `terraform apply` (fresh refresh), never a plan saved before a deploy.
     ignore_changes = [
-      template[0].containers[0].image,
-      template[0].labels,
+      template,
       traffic,
       client,
       client_version,

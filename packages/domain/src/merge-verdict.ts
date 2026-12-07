@@ -13,7 +13,7 @@ import { DOCS_ONLY_HIGH_RISK_PATHS, HIGH_RISK_PATHS, KEPT_PATHS } from "./merge-
  * mode. One pure function over facts the code host reports: the gate's decision on the head,
  * changed paths, labels, whether the head contains the latest default branch, the review
  * findings recorded for the head, and the default branch's own required checks (AI-382: a red
- * main holds every merge into it). Never PR text: titles, descriptions and comments aren't inputs,
+ * main holds every merge into it, except a PR that fixes it, AI-596). Never PR text: titles, descriptions and comments aren't inputs,
  * and changed paths are only matched against `merge-paths.ts`. A fact that couldn't be read is a
  * reason to wait (fail closed).
  */
@@ -70,6 +70,12 @@ export interface MergeFacts {
    * into it; running counts as not red. Null: couldn't be read (wait).
    */
   mainChecks: MainChecks | null;
+  /**
+   * AI-596 (ADR-0219): every check failing on main (`mainChecks.failing`) has passed on this
+   * head (`headPassesChecks`). With `upToDate`, it waives `main_red`: the head contains main's red
+   * tip and the tree that would land passes what is red. Null: couldn't be told (no waiver).
+   */
+  headPassesMainRed: boolean | null;
 }
 
 export interface MergeVerdict {
@@ -80,8 +86,13 @@ export interface MergeVerdict {
   keptFiles: string[];
   /** Changed paths on the high-risk list, capped; checked in `low-risk` mode only. */
   highRiskFiles: string[];
-  /** The default branch's failing required checks when `main_red`, capped; else empty. */
+  /** The default branch's failing required checks when main is red, capped; else empty. */
   mainRedChecks: string[];
+  /**
+   * AI-596 (ADR-0219): main is red but this PR fixes it (contains main's tip, passes every red
+   * check), so `main_red` was waived. Other PRs stay held.
+   */
+  fixesMainRed: boolean;
 }
 
 const toRegExps = (globs: readonly string[]) => globs.map(globToRegExp);
@@ -159,8 +170,11 @@ export function mergeVerdict(
   else if (!facts.upToDate) reasons.push("behind_default_branch");
   if (facts.openFindings === null) reasons.push("review_findings_unknown");
   else if (facts.openFindings > 0) reasons.push("open_review_findings");
+  const mainRed = facts.mainChecks?.state === "failed";
+  // AI-596 (ADR-0219): a head that contains main's red tip and passes every red check fixes main.
+  const fixesMainRed = mainRed && facts.upToDate === true && facts.headPassesMainRed === true;
   if (facts.mainChecks === null) reasons.push("main_checks_unknown");
-  else if (facts.mainChecks.state === "failed") reasons.push("main_red");
+  else if (mainRed && !fixesMainRed) reasons.push("main_red");
 
   const left = options.ownerApproval
     ? reasons.filter((r) => !ANDYS_MERGE_REASONS.includes(r))
@@ -174,5 +188,6 @@ export function mergeVerdict(
       facts.mainChecks?.state === "failed"
         ? facts.mainChecks.failing.slice(0, 20).map((c) => c.slice(0, 256))
         : [],
+    fixesMainRed,
   };
 }

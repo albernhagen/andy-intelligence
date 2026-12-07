@@ -42,6 +42,59 @@ export default [
     ],
   }),
   {
+    // AI-594: screenshots never gate (AI-464, ADR-0176), so specs take them through
+    // e2e/screen-expect.ts, which lets a screen that won't hold still pass with a warning.
+    files: ["apps/web/e2e/**/*.ts"],
+    ignores: ["apps/web/e2e/screen-expect.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "MemberExpression[property.name='toHaveScreenshot']",
+          message: "Use toShowScreen from ./screen-expect: a screenshot must never fail a check.",
+        },
+      ],
+    },
+  },
+  {
+    // AI-599: every page a spec opens gets the seed's clock and refuses writes no route serves.
+    files: ["apps/web/e2e/**/*.spec.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@playwright/test",
+              importNames: ["test"],
+              message: "Import test from ./test: fixed clock, no writes to the shared fake API.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // Motion started from script ignores reduced motion; screens were captured mid-scroll
+    // (AI-594). Go through apps/web/src/lib/motion.ts, which honours it (AI-598).
+    files: ["apps/web/src/**/*.{ts,tsx}"],
+    ignores: ["apps/web/src/**/*.test.{ts,tsx}"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "Property[key.name='behavior'][value.value='smooth']",
+          message:
+            "Use scrollIntoViewGently from @/lib/motion: it honours reduced motion (AI-598).",
+        },
+        {
+          selector: "CallExpression[callee.property.name='animate'][arguments.length>=2]",
+          message: "Use animateGently from @/lib/motion: it honours reduced motion (AI-598).",
+        },
+      ],
+    },
+  },
+  {
     files: ["scripts/**/*.mjs"],
     languageOptions: { globals: { process: "readonly" } },
   },

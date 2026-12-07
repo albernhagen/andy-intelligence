@@ -54,6 +54,11 @@
       "pin": true
     },
     {
+      "path": ".github/workflows/e2e-stress.yml",
+      "from": ".github/workflows/e2e-stress.yml",
+      "pin": true
+    },
+    {
       "path": ".github/workflows/agent-run.yml",
       "from": "template/.github/workflows/agent-run.yml"
     },

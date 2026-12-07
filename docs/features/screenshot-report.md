@@ -5,5 +5,6 @@ Screenshots inform; they never fail a check (AI-464, ADR-0176). On every PR that
 - The table is rewritten on every push and removed when no screen differs. Rows are pinned to a commit on the `screenshots` branch.
 - Not shown: screens a PR removes; PRs from forks; private repos.
 - At most 60 screens per PR.
+- A screen that won't hold still for two identical captures (an animation, a scroll still running) passes with a warning and has no row (AI-594). Specs take screenshots with `toShowScreen` from `apps/web/e2e/screen-expect.ts`; lint refuses `toHaveScreenshot` there.
 
 **How to use:** open the PR and read the table; an unexpected row is a visual change to fix or accept. To write the table again (say, after the description was overwritten): GitHub → Actions → Screenshot report → Run workflow on `main` with the PR number.

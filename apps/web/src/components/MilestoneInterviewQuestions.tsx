@@ -189,9 +189,9 @@ export function MilestoneInterviewsWaiting({ projectId }: { projectId?: string }
     );
   if (shown.length === 0) return null;
   return (
-    <section aria-label="Milestone questions" className="space-y-1">
+    <section aria-label="Milestone drafts" className="space-y-1">
       <h3 className="px-2 text-xs font-medium text-muted-foreground">
-        Milestone questions <span className="tabular-nums">{shown.length}</span>
+        Milestone drafts <span className="tabular-nums">{shown.length}</span>
       </h3>
       <ul className="space-y-0.5">
         {shown.map((w) => (
@@ -206,8 +206,9 @@ export function MilestoneInterviewsWaiting({ projectId }: { projectId?: string }
                 {w.milestoneName}
               </span>
               <span className="text-xs text-muted-foreground">
-                {w.open} {w.open === 1 ? "question" : "questions"} from Claude
-                {w.requiredOpen > 0 ? `, ${w.requiredOpen} required` : ""}; the draft waits
+                {w.open === 0
+                  ? "Draft ready: open it and accept the epics, or reply to change them"
+                  : `${w.open} ${w.open === 1 ? "question" : "questions"} from Claude${w.requiredOpen > 0 ? `, ${w.requiredOpen} required` : ""}; the draft waits`}
               </span>
             </Link>
           </li>

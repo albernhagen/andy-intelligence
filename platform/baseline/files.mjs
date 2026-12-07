@@ -163,8 +163,11 @@ export function seedsToWrite(seed, exists) {
  * The `.andy/baseline.json` record written into a managed repo. `deployKind` records which kind's
  * files were rendered, so `check` and a later `files` render the same set.
  */
-export function baselineRecord({ source, sha, ref, date, deployKind = "none" }) {
+export function baselineRecord({ source, sha, ref, date, deployKind = "none", overrides = null }) {
   const record = { source, version: sha, ref, updated: date, deployKind };
+  // AI-585: the project's deviations (off, keep-local) with Andy's reasons, mirrored so they
+  // are visible in git. Left out when nothing deviates, so older records stay the same text.
+  if (overrides) record.overrides = overrides;
   return `${JSON.stringify(record, null, 2)}\n`;
 }
 

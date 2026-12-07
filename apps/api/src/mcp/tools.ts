@@ -11,6 +11,7 @@ import {
   type BriefService,
   type IdeateService,
   type ProjectPlanService,
+  type AutoPlan,
   type EpicBreakdownService,
   type MilestoneReviewService,
   type ConfigProposals,
@@ -46,6 +47,7 @@ import type {
 import type { SetupChecklistReader } from "../setup";
 import { gitHubRateLimit } from "../github/rate-limit";
 import type { BaselineDriftService } from "../github/baseline-drift";
+import type { BaselineConfigService } from "@andy/domain";
 import type { BriefChatService } from "../brief-chat-service";
 import type { BriefQuestions } from "../brief-questions";
 import type { PlanChatService } from "../plan-chat-service";
@@ -113,6 +115,8 @@ export interface ToolDeps {
   refineChat?: RefineChatService;
   /** Epic breakdowns (AI-383); absent or null: no breakdown tools, none in `list_needs_me`. */
   breakdowns?: EpicBreakdownService | null;
+  /** Auto-plan (AI-546): `run_auto_plan`; absent or null: no such tool. */
+  autoPlan?: AutoPlan | null;
   /** Milestone reviews (AI-483); absent or null: no review tools, none in `list_needs_me`. */
   milestoneReviews?: MilestoneReviewService | null;
   /** Config proposals from review findings (ADR-0097); absent or null: no config tools. */
@@ -141,6 +145,8 @@ export interface ToolDeps {
   onboarding?: OnboardingReader;
   /** Baseline version and drift per repo, and the update PR (AI-496); unit tests may not pass it. */
   baselineDrift?: BaselineDriftService;
+  /** Per-project baseline config (AI-586); the app always passes it, unit tests may not. */
+  baselineConfig?: BaselineConfigService;
   /** Spend caps settings (AI-249); the app always passes it, unit tests may not. */
   spend?: SpendSettingsService;
   /** The global spend caps (AI-276); the app always passes it, unit tests may not. */
@@ -174,6 +180,11 @@ export interface ToolDeps {
   prWaits?: PrWaitReader | null;
   /** Open high and critical dependency alerts (AI-498), in `list_needs_me`; absent or null: none. */
   dependencyAlerts?: Pick<DependencyAlertsReader, "read"> | null;
+  /**
+   * The plain alerts reader, never through the bumps (AI-539): MCP `status` and What's next count
+   * alerts with it, so a read-only count starts no bump. Absent or null: those count no alerts.
+   */
+  alertCounts?: Pick<DependencyAlertsReader, "read"> | null;
   /**
    * Security bumps (AI-518): Start bump by hand (`start_bump`); with it, `dependencyAlerts`
    * reads through it, so each group carries its bump. Absent or null: no `start_bump`.
