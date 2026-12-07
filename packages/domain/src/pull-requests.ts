@@ -58,6 +58,22 @@ export function outcomeOf(
   return null;
 }
 
+/**
+ * Whether the ticket's Needs-you flag is a `merge_failed` about PR `number` (AI-578). Every
+ * merge_failed note names its PR as "PR #<n>" first; a flag about another PR, or with another
+ * cause, is not ours to clear.
+ */
+export function mergeFailedFor(
+  ticket: Pick<Ticket, "needsAttention" | "needsYouReason">,
+  number: number,
+): boolean {
+  const reason = ticket.needsYouReason;
+  if (!ticket.needsAttention || reason?.kind !== "system" || reason.cause !== "merge_failed") {
+    return false;
+  }
+  return /\bPR #(\d+)\b/.exec(reason.note)?.[1] === String(number);
+}
+
 export interface PullRequestTicketResult {
   /** "ignored" when the action changes nothing or no ticket matches. */
   result: "ignored" | "linked";
@@ -67,7 +83,10 @@ export interface PullRequestTicketResult {
   /** Stages the ticket moved through, in order. */
   moves?: Stage[];
   flagged?: boolean;
-  /** Needs-you cleared because this PR, whose close had set it, is open again. */
+  /**
+   * Needs-you cleared: this PR, whose close had set it, is open again, or it merged and the flag
+   * said it couldn't (AI-578).
+   */
   unflagged?: boolean;
   /** ADR numbers the ticket held that this merge or close released (AI-384). */
   releasedAdrs?: number[];
@@ -137,12 +156,16 @@ export class PullRequestTickets {
         const after = await this.tickets.unflag(ticket.projectId, ticket.id, "system");
         return { ...base, moves, unflagged: !after.needsAttention };
       }
-      case "merged":
+      case "merged": {
         // Done, or Verifying for a deploying project once the switch is on (ADR-0114).
-        return {
-          ...base,
-          moves: await follow(await this.mergeTarget(event.repo, pr.number, project)),
-        };
+        const moves = await follow(await this.mergeTarget(event.repo, pr.number, project));
+        if (!pr.intoDefaultBranch) return { ...base, moves };
+        // AI-578: a "couldn't merge" flag about this PR is stale once it merged.
+        const now = await this.tracker.getTicket(ticket.projectId, ticket.id);
+        if (!now || !mergeFailedFor(now, pr.number)) return { ...base, moves };
+        const after = await this.tickets.unflag(ticket.projectId, ticket.id, "system");
+        return { ...base, moves, unflagged: !after.needsAttention };
+      }
       case "closed":
         return this.rework(ticket, reason, base);
     }
