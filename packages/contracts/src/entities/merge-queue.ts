@@ -80,6 +80,31 @@ export const MainRedHold = z.object({
 });
 export type MainRedHold = z.infer<typeof MainRedHold>;
 
+/**
+ * The one re-run round of a red default branch's failed required checks (AI-595): one round per
+ * tip commit, so one re-run per check per commit. Kept apart from `mainRed` (a running re-run
+ * releases the hold), and replaced only by a round on a newer tip.
+ */
+export const MainRerun = z.object({
+  /** The default branch's tip the checks were re-run on. */
+  sha: z.string().min(1).max(64),
+  /** The failed required checks a re-run was started for. */
+  checks: z.array(z.string().min(1).max(256)).max(20),
+  /**
+   * The failed check runs the re-runs replace: a listing that still shows them hasn't caught up
+   * with the re-run, so they never count as its result.
+   */
+  ids: z.array(z.number().int().positive()).max(100).default([]),
+  /** When the re-runs were started. */
+  at: Timestamp,
+  /**
+   * `running`: no verdict yet, so nothing merges onto that tip; `passed`: green only on the
+   * re-run (a flaky check, a ticket filed); `failed`: red again, the queue holds as before.
+   */
+  outcome: z.enum(["running", "passed", "failed"]),
+});
+export type MainRerun = z.infer<typeof MainRerun>;
+
 export const MergeQueueState = z.object({
   /** `owner/name`, lower-cased. */
   repo: z.string().min(3).max(200),
@@ -88,6 +113,8 @@ export const MergeQueueState = z.object({
   lease: MergeQueueLease.nullable(),
   /** Held for a red default branch (AI-382); null: not held. Absent in records stored before. */
   mainRed: MainRedHold.nullable().default(null),
+  /** The latest re-run round on the default branch (AI-595); null: none. Absent before. */
+  mainRerun: MainRerun.nullable().default(null),
   /** Bumped by every write; 0 for a repo with no stored queue. */
   version: z.number().int().nonnegative(),
 });
@@ -99,5 +126,6 @@ export const emptyMergeQueue = (repo: string): MergeQueueState => ({
   entries: [],
   lease: null,
   mainRed: null,
+  mainRerun: null,
   version: 0,
 });
