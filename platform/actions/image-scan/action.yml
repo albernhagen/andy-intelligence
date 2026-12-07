@@ -115,10 +115,8 @@ runs:
         if [ -f "$IGNORE_FILE" ]; then cp "$IGNORE_FILE" "$ignore"; else : > "$ignore"; fi
         mkdir -p "$RUNNER_TEMP/image-scan" && cd "$RUNNER_TEMP/image-scan"
         report="$RUNNER_TEMP/image-scan-report.json"
-        mode=all
-        if [ "$COMPARE" = "true" ] && [ "$EVENT" = "pull_request" ]; then mode=pr
-        elif [ "$COMPARE" = "true" ] && [ "$IS_DEFAULT" = "true" ]; then mode=report
-        fi
+        mode=$(node "$COMPARE_JS" mode)
+        echo "image-scan mode: $mode"
         status=0
         "$RUNNER_TEMP/trivy" image --severity HIGH,CRITICAL --ignore-unfixed --list-all-pkgs \
           --format json --output "$report" --no-progress --ignorefile "$ignore" image-scan:local || status=$?

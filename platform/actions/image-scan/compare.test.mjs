@@ -5,6 +5,8 @@ import {
   findings,
   packageKeys,
   parseMainList,
+  pickMode,
+  secrets,
   summary,
   verdict,
 } from "./compare.mjs";
@@ -121,5 +123,45 @@ describe("image scan compare", () => {
 
   it("GivenAListWithNonStringEntries_WhenParsed_ThenItIsRejected", () => {
     expect(parseMainList(JSON.stringify({ version: LIST_VERSION, packages: [1] }))).toBeNull();
+  });
+
+  it("GivenASevereSecretInTheImage_WhenCheckedInAnyMode_ThenItFails", () => {
+    const r = {
+      Results: [
+        {
+          Target: "/app/.env",
+          Class: "secret",
+          Secrets: [
+            {
+              RuleID: "aws-access-key-id",
+              Severity: "CRITICAL",
+              Title: "AWS Access Key ID",
+              StartLine: 3,
+            },
+            { RuleID: "low-thing", Severity: "LOW", Title: "low" },
+          ],
+        },
+      ],
+    };
+    const leaked = secrets(r);
+    expect(leaked.map((x) => x.id)).toEqual(["aws-access-key-id"]);
+    for (const mode of ["pr", "report", "all"]) {
+      const v = verdict(findings(r), mainList(main), mode, leaked);
+      expect(v.fail).toBe(true);
+      expect(summary(v, mode)).toContain("aws-access-key-id (CRITICAL) secret in /app/.env:3");
+    }
+  });
+
+  it.each([
+    [{ compare: "true", event: "pull_request", isDefault: "false" }, "pr"],
+    [{ compare: "true", event: "push", isDefault: "true" }, "report"],
+    [{ compare: "true", event: "schedule", isDefault: "false" }, "report"],
+    [{ compare: "true", event: "workflow_dispatch", isDefault: "true" }, "report"],
+    [{ compare: "true", event: "workflow_dispatch", isDefault: "false" }, "all"],
+    [{ compare: "true", event: "merge_group", isDefault: "false" }, "all"],
+    [{ compare: "false", event: "pull_request", isDefault: "false" }, "all"],
+    [{ compare: undefined, event: "push", isDefault: "true" }, "all"],
+  ])("GivenRun %o_WhenModePicked_ThenItIs %s", (run, mode) => {
+    expect(pickMode(run)).toBe(mode);
   });
 });

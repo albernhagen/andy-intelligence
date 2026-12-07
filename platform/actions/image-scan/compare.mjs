@@ -5,8 +5,10 @@
 // image also has is main's, reported as a notice; anything else fails the check.
 //
 //   node compare.mjs packages <report.json> <out.json>   write the image's package list
+//   node compare.mjs mode                                print the mode for this run (env below)
 //   node compare.mjs check <report.json> <main.json|-> <mode>
 //     mode: pr (fail only on new; no main list → fail on all), report (never fail), all (fail on all)
+//   A high/critical secret Trivy finds in the image fails in every mode, never compared with main.
 //   Writes GitHub annotations and a step summary; exit 1 when the check fails.
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -62,6 +64,34 @@ export function findings(report) {
   return out;
 }
 
+/** High and critical secrets Trivy found in the image (its default image scanners: vuln, secret). */
+export function secrets(report) {
+  const out = [];
+  for (const result of report?.Results ?? []) {
+    for (const x of result.Secrets ?? []) {
+      if (!SEVERE.has(x.Severity)) continue;
+      out.push({
+        id: x.RuleID ?? "secret",
+        severity: x.Severity,
+        where: `${result.Target ?? ""}${x.StartLine ? `:${x.StartLine}` : ""}`,
+        title: x.Title ?? x.Category ?? "",
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * The run's mode (AI-617): compare on → a pull_request compares with main (`pr`), the default
+ * branch reports and passes (`report`); anything else, and compare off, fails on every finding.
+ */
+export function pickMode({ compare, event, isDefault }) {
+  if (compare !== "true") return "all";
+  if (event === "pull_request") return "pr";
+  if (event === "schedule" || isDefault === "true") return "report";
+  return "all";
+}
+
 /** Main's package list, or null when it is missing or not one this script wrote. */
 export function parseMainList(text) {
   try {
@@ -87,14 +117,17 @@ export function split(found, mainKeys) {
 }
 
 /** The check's verdict and what it prints, for a mode. */
-export function verdict(found, mainKeys, mode) {
-  if (mode === "report") return { fail: false, added: [], inherited: found, compared: false };
+export function verdict(found, mainKeys, mode, leaked = []) {
+  const fail = (failing) => failing.length + leaked.length > 0;
+  if (mode === "report")
+    return { fail: fail([]), leaked, added: [], inherited: found, compared: false };
   if (mode === "all")
-    return { fail: found.length > 0, added: found, inherited: [], compared: false };
+    return { fail: fail(found), leaked, added: found, inherited: [], compared: false };
   const { added, inherited } = split(found, mainKeys);
-  return { fail: added.length > 0, added, inherited, compared: mainKeys !== null };
+  return { fail: fail(added), leaked, added, inherited, compared: mainKeys !== null };
 }
 
+const secretLine = (x) => `${x.id} (${x.severity}) secret in ${x.where}: ${x.title}`;
 const line = (f) => `${f.id} (${f.severity}) in ${f.pkg}, fixed in ${f.fixed}: ${f.title}`;
 // Workflow commands end at a newline; keep a title from a report on one line.
 const clean = (s) =>
@@ -117,6 +150,10 @@ export function summary(v, mode) {
       "The default branch's package list couldn't be read, so every finding fails, as before AI-617.",
     );
   }
+  if (v.leaked?.length) {
+    rows.push("", `**Secrets in the image, always fail (${v.leaked.length}):**`);
+    for (const x of v.leaked) rows.push(`- ${secretLine(x)}`);
+  }
   if (v.added.length) {
     rows.push("", `**Fails the check (${v.added.length}):**`);
     for (const f of v.added) rows.push(`- ${line(f)}`);
@@ -132,6 +169,11 @@ export function summary(v, mode) {
 
 function main(argv) {
   const [cmd, reportPath, arg2, mode] = argv;
+  if (cmd === "mode") {
+    const env = process.env;
+    console.log(pickMode({ compare: env.COMPARE, event: env.EVENT, isDefault: env.IS_DEFAULT }));
+    return 0;
+  }
   const report = JSON.parse(readFileSync(reportPath, "utf8"));
   if (cmd === "packages") {
     writeFileSync(arg2, JSON.stringify({ version: LIST_VERSION, packages: packageKeys(report) }));
@@ -151,7 +193,8 @@ function main(argv) {
       mainKeys = null;
     }
   }
-  const v = verdict(findings(report), mainKeys, mode);
+  const v = verdict(findings(report), mainKeys, mode, secrets(report));
+  for (const x of v.leaked) console.log(`::error title=image-scan secret::${clean(secretLine(x))}`);
   for (const f of v.added)
     console.log(`::error title=image-scan ${clean(f.id)}::${clean(line(f))}`);
   const level = mode === "report" ? "warning" : "notice";
