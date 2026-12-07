@@ -1,6 +1,6 @@
 # Threat model: Entry points and credentials
 
-Detail on the control plane's public HTTP endpoints and the credentials behind them. Risks: [risks/](risks/), one per id; assets, mitigations: [threat-model.md](threat-model.md). PRs that change this area update this file; the weekly system review edits only the main file and risks.
+Detail on the control plane's public HTTP endpoints and the credentials behind them. Risks: [risks/](risks/), one per id; assets, mitigations: [threat-model.md](threat-model.md). PRs that change this area update this file; the weekly system review edits only the main file and risks. Add no new rows here: a new entry point or credential gets its feature's own area file (AI-608).
 
 ## Trust boundaries and entry points
 
