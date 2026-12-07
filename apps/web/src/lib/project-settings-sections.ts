@@ -17,7 +17,7 @@ export const PROJECT_SETTINGS_SECTIONS = [
   {
     id: "baseline",
     title: "Baseline",
-    what: "Each repo's guardrail files: the baseline version it records and what differs.",
+    what: "Each baseline item followed, off or kept local (with why), and each repo's version and drift.",
   },
   { id: "logo", title: "Logo", what: "The mark shown wherever this project is named." },
   {
@@ -48,3 +48,6 @@ export function projectSettingsSection(hash: string): ProjectSettingsSectionId {
     ? (id as ProjectSettingsSectionId)
     : DEFAULT_PROJECT_SETTINGS_SECTION;
 }
+
+/** Baseline's count in the settings nav and section header (AI-586): items off or kept local. */
+export const deviationLabel = (n: number) => `${n} ${n === 1 ? "deviation" : "deviations"}`;

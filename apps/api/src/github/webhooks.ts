@@ -41,7 +41,11 @@ import type { RouteModule, Services } from "../services";
 import { ConnectedCodeHost } from "./connection";
 import { BASELINE_SOURCE } from "./registration";
 import { NewProjectSetup } from "./new-project-setup";
-import { SettingsRollout } from "./settings-rollout";
+import {
+  MERGE_DELIVERY_BUDGET_MS,
+  MERGE_FOLLOW_UP_DEADLINE_MS,
+  SettingsRollout,
+} from "./settings-rollout";
 
 /**
  * GitHub App webhook receiver (ADR-0041, ADR-0043: secret read from the connection). Order of checks: body cap → HMAC → rate cap →
@@ -107,6 +111,19 @@ export interface WebhookDeps {
    * update PR. Capped and time-boxed by the callee; must not throw. Off when unset.
    */
   onBaselineSourceMoved?: () => Promise<unknown>;
+  /**
+   * AI-577: a PR merged into a registered repo's default branch: a managed repo's baseline update
+   * PR gets its settings applied; a source PR that changed a ruleset file asks Andy to apply it.
+   * The callee decides which, is bounded and must not throw. Off when unset.
+   */
+  onDefaultBranchMerge?: (pr: {
+    repo: string;
+    number: number;
+    headRef: string;
+    mergeSha: string;
+    /** What is left of the delivery's time budget (`MERGE_DELIVERY_BUDGET_MS`), never below 0. */
+    budgetMs: number;
+  }) => Promise<unknown>;
   /**
    * Review findings per PR head (ADR-0097), for the merge verdict (AI-215). Unset: the verdict
    * can't see open should-fix findings, so nothing merges into the default branch.
@@ -302,6 +319,29 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
   }
 
   /**
+   * AI-577: after a merge into a default branch, the settings follow-up (see the dep). Never from a
+   * fork, and only with the merge commit known; the caller runs a managed repo's on the first
+   * delivery only and the source's on redeliveries too (idempotent). Logged, never thrown.
+   */
+  async function afterMerge(record: CodeHostEvent, receivedMs: number) {
+    if (!deps.onDefaultBranchMerge || record.kind !== "pull_request") return;
+    const pr = record.pullRequest;
+    if (!movesDefaultBranch(record) || pr.fromFork || !pr.mergeSha) return;
+    try {
+      await deps.onDefaultBranchMerge({
+        repo: record.repo,
+        number: pr.number,
+        headRef: pr.headRef,
+        mergeSha: pr.mergeSha,
+        budgetMs: Math.max(0, MERGE_DELIVERY_BUDGET_MS - (Date.now() - receivedMs)),
+      });
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      log("ERROR", "webhook settings follow-up failed", { deliveryId: record.deliveryId, error });
+    }
+  }
+
+  /**
    * AI-110: moves the merge queue on from this event (checks or a push on the head PR, main
    * moving, or a check finishing on main's red tip while the queue is held: AI-382). Logged, never retried: the next event in the repo advances it again.
    */
@@ -364,6 +404,8 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
       },
     }),
     async (c) => {
+      // AI-577: the merge follow-up budgets against time spent since the delivery arrived.
+      const receivedMs = Date.now();
       const secret = await deps.secret();
       if (!secret) return c.json({ error: "GitHub is not connected" }, 503);
       const raw = await c.req.text();
@@ -458,6 +500,11 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         if (result === "recorded") {
           await bounded("pull request sweep", sweep.maybeSweep(project), project.id);
         }
+        // Last: its deadline is what's left of the delivery's budget (AI-577).
+        // The source's follow-up is idempotent, so a redelivery retries it; a managed repo's apply
+        // runs on the first delivery only.
+        const isSource = record.repo.toLowerCase() === BASELINE_SOURCE.toLowerCase();
+        if (result === "recorded" || isSource) await afterMerge(record, receivedMs);
         if (!synced) {
           return c.json({ error: "sync queueing failed; redeliver to retry" }, 500);
         }
@@ -525,7 +572,12 @@ export const publicRoutes: RouteModule = (app, s) => {
     epicMode: s.epicMode,
     releaseNotes: s.deps.releaseNotes,
     rollOutSettings: (sha, tag) =>
-      new SettingsRollout(new ConnectedCodeHost(connection), s.tracker).rollOut(sha, tag),
+      new SettingsRollout(
+        new ConnectedCodeHost(connection),
+        s.tracker,
+        undefined,
+        s.baselineConfigs,
+      ).rollOut(sha, tag),
     onBaselinePrMerged: (project, repo, headRef) =>
       new NewProjectSetup(new ConnectedCodeHost(connection), s.tracker).baselineMerged(
         project,
@@ -533,6 +585,16 @@ export const publicRoutes: RouteModule = (app, s) => {
         headRef,
       ),
     onBaselineSourceMoved: () => s.baselineDrift.autoUpdate(),
+    onDefaultBranchMerge: (pr) => {
+      const rollout = new SettingsRollout(
+        new ConnectedCodeHost(connection),
+        s.tracker,
+        Math.min(MERGE_FOLLOW_UP_DEADLINE_MS, pr.budgetMs),
+      );
+      return pr.repo.toLowerCase() === BASELINE_SOURCE.toLowerCase()
+        ? rollout.afterSourceMerge(pr)
+        : rollout.afterUpdateMerge(pr);
+    },
     reviewFindings: s.deps.reviewFindings,
     mergeQueue: s.mergeQueue,
     systemReviews: s.systemReviews,

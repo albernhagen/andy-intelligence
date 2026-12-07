@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./test";
 
 /**
  * AI-528: Settings stays in the desktop sidebar on every screen: the project's sections (each a

@@ -144,6 +144,40 @@ export function projectRequiredChecks(checks: readonly string[], resolved: Resol
   return checks.filter((c) => !dropped.has(c));
 }
 
+/** One mirrored override in `.andy/baseline.json` (AI-585): Andy's state and reason, as data. */
+export interface BaselineOverride {
+  state: "off" | "keep-local";
+  reason: string | null;
+}
+
+/** What the update PR writes into `.andy/baseline.json` `overrides`: null when nothing deviates. */
+export interface BaselineOverrides {
+  paths: Record<string, BaselineOverride>;
+  rules: Record<string, BaselineOverride>;
+}
+
+/**
+ * The resolved deviations to mirror into the repo's record (AI-585, ADR-0217 "Recording"), keys
+ * sorted so equal configs give equal text. Only what applies: floor and stale entries are left
+ * out. Visible in git; nothing reads it back (the control plane's config is the only source).
+ */
+export function baselineOverrides(
+  resolved: ResolvedBaseline,
+  config: BaselineConfig | null,
+): BaselineOverrides | null {
+  const pick = (ids: string[], from: Record<string, BaselineItemSetting>) =>
+    Object.fromEntries(
+      [...ids].sort().flatMap((id) => {
+        const s = from[id];
+        return s && s.state !== "follow" ? [[id, { state: s.state, reason: s.reason }]] : [];
+      }),
+    ) as Record<string, BaselineOverride>;
+  const paths = pick([...resolved.notDrift], config?.items ?? {});
+  const rules = pick([...resolved.rulesOff, ...resolved.rulesKeptLocal], config?.rules ?? {});
+  if (Object.keys(paths).length === 0 && Object.keys(rules).length === 0) return null;
+  return { paths, rules };
+}
+
 /** Whether automatic update PRs wait at `now`. */
 export function autoUpdatePaused(config: BaselineConfig | null, now: Date): boolean {
   const until = config?.autoUpdatePausedUntil;

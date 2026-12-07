@@ -5,6 +5,7 @@
 // significant: `routes.test.ts` proves no two routes can match the same request.
 export { apiRoutes as architecture } from "./architecture-seed";
 export { apiRoutes as autoPlan } from "./auto-plan";
+export { apiRoutes as baselineConfig } from "./baseline-config";
 export { apiRoutes as board } from "./board";
 export { apiRoutes as brief } from "./brief";
 export { apiRoutes as catchUps } from "./catch-ups";

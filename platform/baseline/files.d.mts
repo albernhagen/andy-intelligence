@@ -47,7 +47,13 @@ export function baselineRecord(r: {
   ref: string;
   date: string;
   deployKind?: DeployKind;
+  overrides?: RecordOverrides | null;
 }): string;
+/** `.andy/baseline.json` `overrides` (AI-585): the project's deviations, as data. */
+export interface RecordOverrides {
+  paths: Record<string, { state: "off" | "keep-local"; reason: string | null }>;
+  rules: Record<string, { state: "off" | "keep-local"; reason: string | null }>;
+}
 export function deployFlags(p: { deployKind?: DeployKind; environments?: Environments }): string;
 
 export const BASELINE_CLI: string;

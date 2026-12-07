@@ -1,6 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { test } from "./test";
 import { loadScreen, prepareScreen } from "./open-screen";
 import { SCREENS, type Screen } from "./screens";
+import { NEVER_SETTLED, SETTLE, settle } from "./settle";
 
 /**
  * AI-449: no silent buttons. On every screen (e2e/screens.ts, desktop) this clicks each enabled
@@ -12,8 +14,6 @@ import { SCREENS, type Screen } from "./screens";
  * A button that is right to change nothing goes in ALLOWED with the reason.
  */
 
-/** How long a click gets to change the page. A failed write's toast takes about 0.1 s. */
-const WAIT_MS = 500;
 /** Cap on buttons clicked per screen (ADR-0028); a screen with more fails, to be split or capped. */
 const MAX_BUTTONS = 150;
 
@@ -62,51 +62,18 @@ async function markButtons(page: Page, shell: boolean): Promise<number> {
   );
 }
 
-/**
- * Waits until the page has stopped changing by itself (a read landing, a live update), so that
- * churn isn't taken for the next click's feedback. Gives up after a second.
- *
- * First waits for any write an earlier click started (the Saving bar, WriteProgress) to settle:
- * a control ignores clicks while its write is pending, so pressing it then reads as silent
- * (AI-579: the milestone page's "Approved" after "Not reviewed", on a loaded CI runner).
- */
-async function quiet(page: Page) {
-  await page
-    .locator('[role="progressbar"][aria-label="Saving"]')
-    .waitFor({ state: "detached", timeout: 5_000 })
-    .catch(() => {});
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        const started = performance.now();
-        let last = started;
-        const observer = new MutationObserver(() => (last = performance.now()));
-        observer.observe(document.documentElement, {
-          subtree: true,
-          childList: true,
-          attributes: true,
-          characterData: true,
-        });
-        const check = () => {
-          const now = performance.now();
-          if (now - last < 100 && now - started < 1000) return setTimeout(check, 20);
-          observer.disconnect();
-          resolve();
-        };
-        check();
-      }),
-  );
-}
-
 type Press = { state: "gone" } | { state: "changed" | "silent" | "disabled"; name: string };
 
 /**
  * Presses button `index` with the events a mouse sends, but no pointer move and no focus, so a
- * tooltip can't pass for feedback. Resolves once the page changes or WAIT_MS passes.
+ * tooltip can't pass for feedback. Resolves "changed" once the page changes, and "silent" once the
+ * app has settled without a change: nothing in flight (e2e/app-idle.ts), its failed-write toast
+ * decided, and `quietFrames` rendered frames in a row with no change (AI-599: never a time
+ * window, which a loaded CI runner can outlast).
  */
 async function press(page: Page, index: number): Promise<Press> {
   return page.evaluate(
-    ({ mark, index, waitMs }) =>
+    ({ mark, index, quietFrames }) =>
       new Promise<Press>((resolve) => {
         const el = document.querySelector<HTMLElement>(`[${mark}="${index}"]`);
         if (!el || !el.checkVisibility()) return resolve({ state: "gone" });
@@ -140,10 +107,13 @@ async function press(page: Page, index: number): Promise<Press> {
         el.dispatchEvent(new PointerEvent("pointerup", { ...init, pointerType: "mouse" }));
         el.dispatchEvent(new MouseEvent("mouseup", init));
         el.dispatchEvent(new MouseEvent("click", init));
-        const started = performance.now();
-        const check = () => {
+        // No cap: any change ends the wait, and a request that never ends is the test's timeout.
+        let quiet = 0;
+        const frame = () => {
           const done = changed || location.href !== url;
-          if (!done && performance.now() - started < waitMs) return setTimeout(check, 20);
+          const idle = window.__appIdle?.() ?? true;
+          quiet = idle ? quiet + 1 : 0;
+          if (!done && quiet < quietFrames) return requestAnimationFrame(frame);
           observer.disconnect();
           // The picked option of a toggle, or the picked row of a list, is right to do nothing
           // when picked again.
@@ -152,9 +122,9 @@ async function press(page: Page, index: number): Promise<Press> {
           );
           resolve({ state: done ? "changed" : picked ? "disabled" : "silent", name });
         };
-        check();
+        requestAnimationFrame(frame);
       }),
-    { mark: MARK, index, waitMs: WAIT_MS },
+    { mark: MARK, index, quietFrames: SETTLE.quietFrames },
   );
 }
 
@@ -180,14 +150,17 @@ async function silentButtons(page: Page, screen: Screen): Promise<string[]> {
   for (let index = 0; index < total; index++) {
     let result: Press;
     try {
-      await quiet(page);
+      // Whatever the last click or a read set off has landed, so it isn't taken for this
+      // click's feedback.
+      await settle(page);
       result = await press(page, index);
       if (result.state === "gone") {
         // An earlier click changed the screen under it: start clean and try once more.
         await reset(page, screen);
         result = await press(page, index);
       }
-    } catch {
+    } catch (error) {
+      if (String(error).includes(NEVER_SETTLED)) throw error;
       // The click left the page (a form post, a full navigation): that is a visible change.
       await reset(page, screen);
       continue;
@@ -245,10 +218,24 @@ test("the silent-button check goes red on a button that does nothing", async ({ 
       document.querySelector("main")!.before(bar);
       setTimeout(() => bar.remove(), 50);
     });
-    document.querySelector("main")!.append(silent, loud, barOnly);
+    // AI-599: feedback that lands after a slow write, later than any fixed window would wait.
+    let busy = false;
+    window.__appIdle = () => !busy;
+    const slow = document.createElement("button");
+    slow.textContent = "Slow write";
+    slow.setAttribute(mark, "9004");
+    slow.addEventListener("click", () => {
+      busy = true;
+      setTimeout(() => {
+        slow.textContent = "Written";
+        busy = false;
+      }, 1_000);
+    });
+    document.querySelector("main")!.append(silent, loud, barOnly, slow);
   }, MARK);
 
   expect(await press(page, 9001)).toEqual({ state: "silent", name: "Does nothing" });
   expect(await press(page, 9003)).toEqual({ state: "silent", name: "Only the bar" });
   expect(await press(page, 9002)).toEqual({ state: "changed", name: "Says so" });
+  expect(await press(page, 9004)).toEqual({ state: "changed", name: "Slow write" });
 });

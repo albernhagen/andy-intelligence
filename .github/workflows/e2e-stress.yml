@@ -1,0 +1,45 @@
+name: E2E stress
+
+# From the andy-intelligence project baseline (AI-600). Managed: the baseline rewrites this file,
+# so change it there. Proves the browser e2e suite deterministic: every folder with a Playwright
+# config runs every test 5 times over, with retries 0 and more workers than the runner's 4 cores,
+# and must pass. A test that fails in only some repeats depends on timing or order; the job summary
+# names each one with how many repeats failed. Screenshots never gate (AI-464). Weekly and on
+# demand, never on a PR, so PR checks stay a few minutes; not a required check. A repo with no
+# Playwright config passes, naming why. Steps: platform/actions/e2e (stress mode).
+
+on:
+  schedule:
+    # Sundays 10:00 UTC (early morning in the US), when nothing else is running.
+    - cron: "0 10 * * 0"
+  workflow_dispatch:
+    inputs:
+      repeat-each:
+        description: Runs of each test (at most 20).
+        default: "5"
+      workers:
+        description: Playwright workers; more than the runner's 4 cores stresses timing (at most 32).
+        default: "6"
+
+permissions: {}
+
+concurrency:
+  group: e2e-stress
+  cancel-in-progress: false
+
+jobs:
+  e2e-stress:
+    runs-on: ubuntu-latest
+    # Caps (ADR-0191): one run a week; Playwright stops the suite at 35 minutes, the job at 45.
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./platform/actions/e2e
+        with:
+          repeat-each: ${{ inputs.repeat-each || '5' }}
+          workers: ${{ inputs.workers || '6' }}
+          global-timeout-minutes: "35"

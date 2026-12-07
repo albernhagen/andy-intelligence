@@ -29,8 +29,17 @@ export function makeQueryClient(config: QueryClientConfig = {}): QueryClient {
   });
 }
 
+let deciding = 0;
+
+/** Failed writes whose net is still waiting `SHOWN_CHECK_MS`; e2e waits for none (AI-599). */
+export function errorReportsPending(): number {
+  return deciding;
+}
+
 function reportUnlessShown(error: unknown) {
+  deciding++;
   setTimeout(() => {
+    deciding--;
     if (typeof document === "undefined") return;
     const message = error instanceof Error ? error.message : String(error);
     if (shownOnScreen([message, errorText(error)])) return;
