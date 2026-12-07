@@ -95,10 +95,10 @@ describe("roadmap", () => {
       ]),
     );
     const hosting = row(/^M2: Self-hosting/);
-    const status = screen.getByRole("group", { name: "Status of M2: Self-hosting" });
+    // AI-621: one compact menu, its trigger naming the status.
     expect(
-      within(status).getByRole("button", { name: "Not reviewed" }).getAttribute("aria-pressed"),
-    ).toBe("true");
+      screen.getByRole("button", { name: "Status of M2: Self-hosting: Not reviewed" }),
+    ).toBeTruthy();
     expect(within(hosting).getByText("0 of 2 done")).toBeTruthy();
     expect(within(hosting).getByText("1 in review")).toBeTruthy();
     expect(within(row(/^M1: First flow/)).getByText("Done")).toBeTruthy();
@@ -167,11 +167,9 @@ describe("roadmap milestone case (ADR-0149, AI-365)", () => {
     expect(within(kase).getByText("No case written yet. You can still approve it.")).toBeTruthy();
     expect(within(kase).getByText("2 tickets: 2 unsized")).toBeTruthy();
     await harness.user.click(
-      within(screen.getByRole("group", { name: "Status of M2: Self-hosting" })).getByRole(
-        "button",
-        { name: "Approved" },
-      ),
+      screen.getByRole("button", { name: "Status of M2: Self-hosting: Not reviewed" }),
     );
+    await harness.user.click(await screen.findByRole("menuitemradio", { name: "Approved" }));
     await waitFor(async () =>
       expect((await harness.milestones.get("ai", "m2"))?.status).toBe("approved"),
     );
@@ -209,7 +207,7 @@ describe("roadmap milestone case (ADR-0149, AI-365)", () => {
 
     await harness.user.click(await screen.findByRole("button", { name: /^M1: First flow/ }));
 
-    await screen.findByRole("group", { name: "Status of M1: First flow" });
+    await screen.findByRole("button", { name: "Status of M1: First flow: Approved" });
     expect(screen.queryByRole("region", { name: "Case for M1: First flow" })).toBeNull();
   });
 });
@@ -224,7 +222,7 @@ describe("every epic on the roadmap", () => {
     await harness.user.click(await screen.findByRole("button", { name: /^M1: First flow/ }));
 
     const item = await waitFor(() => epicRow(done.key)!);
-    expect(within(item).getByText("Done")).toBeTruthy();
+    expect(item.querySelector("[data-epic-state]")?.textContent).toBe("Done");
     expect(within(item).getByText("1 of 1 done")).toBeTruthy();
     await harness.user.click(within(item).getByRole("link", { name: new RegExp(done.key) }));
     await waitFor(() => expect(harness.router.state.location.pathname).toBe(`/p/ai/t/${done.key}`));
@@ -263,10 +261,12 @@ describe("every epic on the roadmap", () => {
     });
 
     await harness.user.click(await screen.findByRole("button", { name: /^M2: Self-hosting/ }));
+    // AI-621: a child epic sits in its parent's branch of the Plan tree.
+    await harness.user.click(await screen.findByRole("button", { name: `Expand ${hosting.key}` }));
 
     const item = await waitFor(() => epicRow(childKey)!);
     expect(item.getAttribute("data-parent-epic")).toBe(hosting.key);
-    expect(epicRow(hosting.key)!.nextElementSibling).toBe(item);
+    expect(item.parentElement!.closest("li[data-epic]")).toBe(epicRow(hosting.key));
     expect(within(item).getByText("Not started")).toBeTruthy();
     await harness.user.click(within(item).getByRole("link", { name: new RegExp(childKey) }));
     await waitFor(() => expect(harness.router.state.location.pathname).toBe(`/p/ai/t/${childKey}`));

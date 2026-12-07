@@ -49,6 +49,8 @@ export function AutoPlanHolds({ projectId }: { projectId?: string }) {
             <Link
               to="/p/$projectId/roadmap"
               params={{ projectId: h.projectId }}
+              data-nav-item
+              data-nav-open
               className="flex min-h-11 flex-col justify-center rounded-md px-2 py-1 hover:bg-muted sm:min-h-8"
             >
               <span className="min-w-0 truncate text-sm">
@@ -92,6 +94,8 @@ export function EpicsToBreakDown({
             <Link
               to="/p/$projectId/t/$ticketRef"
               params={{ projectId: e.projectId, ticketRef: e.key }}
+              data-nav-item
+              data-nav-open
               className="flex min-h-11 flex-col justify-center rounded-md px-2 py-1 hover:bg-muted sm:min-h-8"
             >
               <span className="min-w-0 truncate text-sm">

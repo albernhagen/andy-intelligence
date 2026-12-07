@@ -1,4 +1,5 @@
 import type {
+  BoardTicket,
   EpicBreakdown,
   Milestone,
   MilestoneStatus,
@@ -263,46 +264,16 @@ export function subjectWorkflow(s: SubjectWorkflowInput, now: Date): Workflow {
   const settings = workflowSettings(project, now);
   const open = s.questions.filter((q) => q.status === "open");
   if (t.type === "epic") {
-    const kids = under(t, s.tickets).filter((k) => k.stage !== "cancelled");
-    const milestone = s.milestones.find((m) => m.id === t.milestoneId);
-    const topLevel = t.parentId === null;
-    const blocker = !topLevel
-      ? null
-      : !milestone
-        ? "Pick a milestone for this epic first: drafting needs an approved one."
-        : milestone.status !== "approved"
-          ? `${milestone.name} is ${MILESTONE_WORDS[milestone.status]}: approve it on the roadmap first.`
-          : null;
-    const waiting = s.breakdown?.status === "proposed";
-    return epicWorkflow(
+    return epicSubjectWorkflow(
+      t,
       {
-        projectId: project.id,
-        key: t.key,
-        stage: t.stage,
-        topLevel,
-        blocker,
-        tickets: {
-          total: kids.length,
-          done: kids.filter((k) => k.stage === "done").length,
-          needsYou: kids.filter((k) => k.needsAttention && k.stage !== "done").length,
-          active: kids.filter((k) =>
-            ["in_progress", "ready_for_review", "verifying"].includes(k.stage),
-          ).length,
-        },
+        project,
+        tickets: s.tickets,
+        milestones: s.milestones,
+        runs: s.runs,
         breakdown: s.breakdown,
-        questions:
-          waiting && s.breakdown
-            ? breakdownQuestionCounts(s.breakdown, openQuestionIds(open))
-            : null,
-        drafting: runningOf(s.runs, EPIC_DRAFT_STEPS, now),
+        openIds: openQuestionIds(open),
         settings,
-        autoPlan:
-          topLevel &&
-          kids.length === 0 &&
-          autoPlanWillDraft(settings, `breakdown:${t.id}`) &&
-          currentMilestones(s.milestones, s.tickets, project.milestonesInOrder ?? false).some(
-            (m) => m.id === t.milestoneId,
-          ),
       },
       now,
     );
@@ -325,6 +296,104 @@ export function subjectWorkflow(s: SubjectWorkflowInput, now: Date): Workflow {
       blockedBy: openBlockerKeys(t, s.tickets),
       deploys: project.deployKind !== "none",
       settings,
+    },
+    now,
+  );
+}
+
+/** What one epic's strip reads, besides the epic: the ticket page's reads, or the roadmap's. */
+export interface EpicSubjectContext {
+  project: Pick<Project, "id"> & Partial<Pick<Project, "milestonesInOrder">>;
+  tickets: readonly Ticket[];
+  milestones: readonly Pick<Milestone, "id" | "name" | "status" | "order">[];
+  /** The epic's runs (the roadmap passes the project's runs in flight on this epic). */
+  runs: readonly Pick<Run, "id" | "step" | "status" | "deadline" | "startedAt" | "createdAt">[];
+  breakdown: SubjectWorkflowInput["breakdown"];
+  /** Ids of the project's (or the epic's) open questions. */
+  openIds: ReadonlySet<string>;
+  settings: WorkflowSettings;
+}
+
+/**
+ * One epic's strip (AI-536), shared by the ticket page, MCP `status` and the roadmap's epics
+ * (AI-620), so they all say the same. Pure.
+ */
+export function epicSubjectWorkflow(t: Ticket, c: EpicSubjectContext, now: Date): Workflow {
+  const kids = under(t, c.tickets).filter((k) => k.stage !== "cancelled");
+  const milestone = c.milestones.find((m) => m.id === t.milestoneId);
+  const topLevel = t.parentId === null;
+  const blocker = !topLevel
+    ? null
+    : !milestone
+      ? "Pick a milestone for this epic first: drafting needs an approved one."
+      : milestone.status !== "approved"
+        ? `${milestone.name} is ${MILESTONE_WORDS[milestone.status]}: approve it on the roadmap first.`
+        : null;
+  const waiting = c.breakdown?.status === "proposed";
+  return epicWorkflow(
+    {
+      projectId: c.project.id,
+      key: t.key,
+      stage: t.stage,
+      topLevel,
+      blocker,
+      tickets: {
+        total: kids.length,
+        done: kids.filter((k) => k.stage === "done").length,
+        needsYou: kids.filter((k) => k.needsAttention && k.stage !== "done").length,
+        active: kids.filter((k) =>
+          ["in_progress", "ready_for_review", "verifying"].includes(k.stage),
+        ).length,
+      },
+      breakdown: c.breakdown,
+      questions: waiting && c.breakdown ? breakdownQuestionCounts(c.breakdown, c.openIds) : null,
+      drafting: runningOf(c.runs, EPIC_DRAFT_STEPS, now),
+      settings: c.settings,
+      autoPlan:
+        topLevel &&
+        kids.length === 0 &&
+        autoPlanWillDraft(c.settings, `breakdown:${t.id}`) &&
+        currentMilestones(c.milestones, c.tickets, c.project.milestonesInOrder ?? false).some(
+          (m) => m.id === t.milestoneId,
+        ),
+    },
+    now,
+  );
+}
+
+/**
+ * A board ticket's strip (AI-620), from what the board read already carries: its open-question
+ * count, its run in flight and its latest PR. The roadmap lists these under each epic. Pure.
+ */
+export function boardTicketWorkflow(
+  t: BoardTicket,
+  c: {
+    projectId: string;
+    tickets: readonly Ticket[];
+    deploys: boolean;
+    settings: WorkflowSettings;
+  },
+  now: Date,
+): Workflow {
+  const run = t.summary.run;
+  const pr = t.summary.pullRequest;
+  return ticketWorkflow(
+    {
+      projectId: c.projectId,
+      key: t.key,
+      stage: t.stage,
+      archived: t.archived,
+      upNext: t.upNextRank !== null,
+      needsAttention: t.needsAttention,
+      advice: needsYouAdvice(t),
+      openQuestions: t.summary.openQuestions,
+      run: run
+        ? { runId: run.id, since: run.startedAt ?? run.createdAt ?? null, step: run.step }
+        : null,
+      pr: pr ? { number: pr.number, url: pr.url, state: pr.state } : null,
+      blockedBy: openBlockerKeys(t, c.tickets),
+      deploys: c.deploys,
+      settings: c.settings,
     },
     now,
   );

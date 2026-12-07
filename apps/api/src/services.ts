@@ -10,6 +10,7 @@ import {
   CiFixRuns,
   MergeHoldReader,
   MainCheckReruns,
+  MainFixes,
   MergeQueue,
   ProjectService,
   RefineDispatcher,
@@ -85,6 +86,9 @@ import {
   CostEstimates,
   bumpOnWrite,
   recordCostsOnRunEnd,
+  recordDaysOnRunEnd,
+  DashboardRunDays,
+  DashboardStageMoves,
   TicketCosts,
   type EpicBranchOpener,
   AdrNumbers,
@@ -96,6 +100,8 @@ import {
   InMemoryMergeQueueStore,
   type BaselineConfigStore,
   InMemoryTicketCostStore,
+  InMemoryDashboardDayStore,
+  InMemoryStageMoveStore,
   type EventActor,
   type MilestoneReviewStore,
   type MilestoneStore,
@@ -236,6 +242,8 @@ export const METERED_READS = {
   spendCapsStore: ["getGlobal"],
   modelCatalogStore: ["get"],
   ticketCosts: ["list", "getBuild"],
+  dashboardDays: ["list"],
+  stageMoves: ["get"],
   projectLogos: ["get"],
   spendNotices: ["get"],
   dependencyBumps: ["get"],
@@ -270,7 +278,20 @@ export function createServices(raw: AppDeps): Services {
     notified.ticketCosts ?? new InMemoryTicketCostStore(),
     notified.runs,
   );
-  const costed = { ...notified, runs: recordCostsOnRunEnd(notified.runs, ticketCosts) };
+  // AI-624: each write that ends a task, or changes an ended task's figures, rewrites its day's
+  // stored dashboard figures. Sizes come through the ticket snapshots, set up further down.
+  const ticketsFor: { list: (projectId: string) => Promise<readonly Ticket[]> } = {
+    list: (projectId) => notified.tracker.listTickets(projectId),
+  };
+  const dashboardDays = new DashboardRunDays(
+    notified.dashboardDays ?? new InMemoryDashboardDayStore(),
+    notified.runs,
+    (projectId) => ticketsFor.list(projectId),
+  );
+  const costed = {
+    ...notified,
+    runs: recordDaysOnRunEnd(recordCostsOnRunEnd(notified.runs, ticketCosts), dashboardDays),
+  };
   const versions = costed.projectVersions;
   const bumped = versions
     ? { ...costed, ...bumpOnWrite(costed.tracker, costed.runs, versions) }
@@ -301,6 +322,7 @@ export function createServices(raw: AppDeps): Services {
   const snapshots = readCache ? new TicketSnapshots(deps.tracker) : null;
   // AI-318: the readers that need every ticket read them through the same snapshots.
   const tickets = new ProjectTickets(deps.tracker, versions ?? null, snapshots);
+  ticketsFor.list = (projectId) => tickets.list(projectId);
   // Board reads served through the read cache: board polls, work lists and roadmaps (ADR-0126).
   const board = new BoardReader(deps.tracker, deps.runs, readCache, snapshots, ticketCosts);
 
@@ -576,6 +598,8 @@ export function createServices(raw: AppDeps): Services {
   // AI-110 (ADR-0150): one queue per process over the shared store, so every merge into a
   // default branch (the gate's and merge_pr's) is serialised per repo across instances.
   const mergeQueues = deps.mergeQueues ?? new InMemoryMergeQueueStore();
+  // AI-615: the ticket service is built below; the fixer reads it when a fix is due.
+  let ticketService: TicketService | null = null;
   const mergeQueue = connection
     ? new MergeQueue(
         mergeQueues,
@@ -584,6 +608,14 @@ export function createServices(raw: AppDeps): Services {
         undefined,
         // AI-595: a red main's failed checks are re-run once before the queue holds.
         new MainCheckReruns(new ConnectedCodeHost(connection), deps.tracker),
+        // AI-615 (ADR-0225): a re-run that fails again files main's fix ticket and starts it.
+        new MainFixes(
+          new ConnectedCodeHost(connection),
+          deps.tracker,
+          () => ticketService,
+          runs,
+          now,
+        ),
       )
     : null;
   // AI-220: MCP `merge_pr`, through the connected host with the gate's findings source.
@@ -647,7 +679,7 @@ export function createServices(raw: AppDeps): Services {
   };
   // AI-181: a ticket entering Verifying queues its 2-hour Needs-you check on the watchdog queue.
   const verifying = new VerifyingChecks(deps.tracker, deps.watchdog?.queue ?? null, now);
-  const service = new TicketService(
+  const service = (ticketService = new TicketService(
     deps.tracker,
     runs,
     dispatchNext,
@@ -679,7 +711,7 @@ export function createServices(raw: AppDeps): Services {
         );
       }
     },
-  );
+  ));
   // AI-188: a deploy to a project's first environment starts its verify task (ADR-0159).
   const verification =
     deps.deployments && connection
@@ -1060,6 +1092,7 @@ export function createServices(raw: AppDeps): Services {
           deps.catchUps,
           BASELINE_SOURCE,
           now,
+          baselineConfigs, // AI-587: skipped catch-ups never open a ticket
         )
       : null;
   // AI-218: PRs the merge mode leaves for Andy; release notes read from the connected host.
@@ -1221,7 +1254,12 @@ export function createServices(raw: AppDeps): Services {
     ),
     mergeHolds,
     // AI-295: one reader each for the Dashboards routes and MCP `dashboard`.
-    dashboard: new DashboardReader(deps.tracker, deps.runs, tickets),
+    dashboard: new DashboardReader(
+      deps.tracker,
+      dashboardDays,
+      new DashboardStageMoves(deps.tracker, deps.stageMoves ?? new InMemoryStageMoveStore()),
+      tickets,
+    ),
     dora: new DoraReader(deps.tracker, deps.deployments ?? null, now),
     publicUrl: deps.mcp?.publicUrl ?? null,
   };

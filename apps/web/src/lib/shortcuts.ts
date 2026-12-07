@@ -3,7 +3,8 @@
  * elements, so the layer knows nothing about tickets:
  * - `data-nav-item`: a stop for `j` / `k` (an inbox row, a board card); focusable.
  * - `data-nav-group`: holds items that share one ticket (an inbox card).
- * - `data-nav-open`: the link `Enter` follows from a focused item (or from its group).
+ * - `data-nav-open`: the link `Enter` follows from a focused item (or from its group); an item
+ *   that is itself a link carries both (an inbox row that opens its own page, AI-544).
  * - `data-nav-answer`: the field `a` focuses; `data-nav-choice`: the buttons `1`–`9` focus.
  * - `data-nav-detail="<id>"` on an item: its open link, answer field and choices live in that
  *   element instead of inside the item (a list row whose detail sits beside it, AI-371); that
@@ -108,6 +109,7 @@ function openItem(): boolean {
   const item = currentItem();
   if (!item || document.activeElement !== item) return false;
   const link =
+    (item.matches("[data-nav-open]") ? item : null) ??
     scopeOf(item).querySelector<HTMLElement>("[data-nav-open]") ??
     item.closest("[data-nav-group]")?.querySelector<HTMLElement>("[data-nav-open]");
   if (!link) return false;

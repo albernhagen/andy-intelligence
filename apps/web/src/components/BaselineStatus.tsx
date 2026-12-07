@@ -193,6 +193,7 @@ const CATCH_UP_TEXT: Record<CatchUpView["status"], string> = {
   done: "Done",
   not_applicable: "Not needed",
   unknown: "Unknown",
+  skipped: "Skipped",
 };
 
 const CATCH_UP_BADGE: Record<CatchUpView["status"], "success" | "attention" | "default"> = {
@@ -201,6 +202,7 @@ const CATCH_UP_BADGE: Record<CatchUpView["status"], "success" | "attention" | "d
   done: "success",
   not_applicable: "default",
   unknown: "attention",
+  skipped: "default",
 };
 
 /**

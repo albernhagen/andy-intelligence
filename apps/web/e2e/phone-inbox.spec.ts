@@ -24,7 +24,7 @@ async function showQuestion(page: Page, text: string) {
 
 test("phone inbox: busy project", async ({ page }) => {
   await page.goto("/p/ops/inbox");
-  await expect(page.getByText("Ticket 1 of 4")).toBeVisible();
+  await expect(page.getByText("1 of 4")).toBeVisible();
   await expect(page.getByRole("link", { name: "Needs you 7" })).toBeVisible();
   const overflow = await page.evaluate(() => {
     const main = document.querySelector("main")!;
@@ -45,7 +45,7 @@ test("phone inbox: answer a question with one tap and with typed text", async ({
     await route.fulfill({ json: {} });
   });
   await page.goto("/p/ops/inbox");
-  await expect(page.getByText("Ticket 1 of 4")).toBeVisible();
+  await expect(page.getByText("1 of 4")).toBeVisible();
   const question = await showQuestion(page, "Can the old alert rule be deleted?");
   const yes = question.getByRole("button", { name: "Yes" });
   expect((await yes.boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -54,7 +54,7 @@ test("phone inbox: answer a question with one tap and with typed text", async ({
 
   // Another ticket: an answered question leaves until the refetch brings it back (the answer was
   // intercepted), so the queue settles before stepping to the next one.
-  await expect(page.getByText(/^Ticket \d of 4/)).toBeVisible();
+  await expect(page.getByText(/^\d of 4/)).toBeVisible();
   const other = await showQuestion(page, "Keep backups for 7 or 30 days?");
   const field = other.getByRole("textbox", { name: "Your answer" });
   expect(await field.evaluate((el) => getComputedStyle(el).fontSize)).toBe("16px");

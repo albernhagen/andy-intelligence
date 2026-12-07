@@ -135,7 +135,14 @@ export function ProjectPlansWaiting({ projectId }: { projectId?: string }) {
   return (
     <section aria-label="Project plans" className="space-y-2">
       {shown.map((w) => (
-        <article key={w.projectId} className="space-y-2 rounded-md border border-border p-3">
+        <article
+          key={w.projectId}
+          aria-label={`${w.key}: ${w.name}: plan`}
+          // AI-544: a stop for j / k; 1 focuses Approve.
+          tabIndex={0}
+          data-nav-item
+          className="space-y-2 rounded-md border border-border p-3 focus-visible:outline-2 focus-visible:outline-ring"
+        >
           <h3 className="text-sm font-medium">
             {w.key}: {w.name}: plan waiting for you
           </h3>
@@ -192,6 +199,7 @@ function WaitingPlan({ projectId, plan }: { projectId: string; plan: Plan }) {
         <Button
           size="sm"
           className="h-11 sm:h-8"
+          data-nav-choice
           disabled={decide.isPending}
           onClick={() => decide.mutate({ decision: "approved" })}
         >

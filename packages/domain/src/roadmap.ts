@@ -43,7 +43,9 @@ import {
   runningOf,
   workflowSettings,
   type WorkflowFactSources,
+  type WorkflowSettings,
 } from "./workflow";
+import { treeOf, type RoadmapEpicTree, type TreeContext } from "./roadmap-tree";
 import {
   interviewDraftFact,
   milestoneWorkflow,
@@ -122,11 +124,11 @@ interface RoadmapEpicFields {
 }
 
 /** A child epic: nested one level only, so it never has children of its own. */
-export interface RoadmapChildEpic extends RoadmapEpicFields {
+export interface RoadmapChildEpic extends RoadmapEpicFields, RoadmapEpicTree {
   children: [];
 }
 
-export interface RoadmapEpic extends RoadmapEpicFields {
+export interface RoadmapEpic extends RoadmapEpicFields, RoadmapEpicTree {
   /** Child epics, not archived or Cancelled, in rank order; their tickets count here too. */
   children: RoadmapChildEpic[];
 }
@@ -233,6 +235,8 @@ export interface RoadmapEffort {
   tickets: number;
   sizes: Record<Size, number> & { unsized: number };
 }
+
+export { MAX_ROADMAP_EPIC_TICKETS } from "./roadmap-tree";
 
 export interface ProjectRoadmap {
   projectId: string;
@@ -346,14 +350,18 @@ function entry(
   byId: ReadonlyMap<string, BoardTicket>,
   cut: { truncated: boolean },
   model: EstimateModel,
+  tree: TreeContext,
 ): RoadmapEpic {
   const subs = tickets.filter((t) => t.parentId === epic.id && listed(t)).sort(byRank);
   if (subs.length > MAX_ROADMAP_CHILD_EPICS) cut.truncated = true;
   return {
     ...fields(epic, tickets, byId, model),
-    children: subs
-      .slice(0, MAX_ROADMAP_CHILD_EPICS)
-      .map((sub) => ({ ...fields(sub, tickets, byId, model), children: [] })),
+    ...treeOf(epic, tickets, byId, cut, tree),
+    children: subs.slice(0, MAX_ROADMAP_CHILD_EPICS).map((sub) => ({
+      ...fields(sub, tickets, byId, model),
+      ...treeOf(sub, tickets, byId, cut, tree),
+      children: [],
+    })),
   };
 }
 
@@ -436,7 +444,19 @@ export function buildRoadmap(
   const byId = new Map(tickets.map((t) => [t.id, t]));
   const top = tickets.filter((t) => listed(t) && t.parentId === null).sort(byRank);
   const cut = { truncated: top.length > MAX_ROADMAP_EPICS };
-  const epics = top.slice(0, MAX_ROADMAP_EPICS).map((e) => entry(e, tickets, byId, cut, model));
+  // AI-620: a waiting-breakdown read at its cap may have left drafts out, so no epic strips then.
+  const tree: TreeContext = {
+    projectId: project.id,
+    milestones,
+    project,
+    deploys: (project.deployKind ?? "none") !== "none",
+    settings: settingsOf(project, now),
+    facts: facts && facts.breakdowns.length < WAITING_BREAKDOWNS_MAX ? facts : null,
+    now,
+  };
+  const epics = top
+    .slice(0, MAX_ROADMAP_EPICS)
+    .map((e) => entry(e, tickets, byId, cut, model, tree));
   const ordered = [...milestones].sort(byMilestoneOrder);
   const known = new Set(ordered.map((m) => m.id));
   const names = new Map(ordered.map((m) => [m.id, m.name]));
@@ -498,6 +518,7 @@ export function buildRoadmap(
 
 /** The project settings a roadmap's workflow strips read. */
 type RoadmapProjectField =
+  | "deployKind"
   | "milestoneInterview"
   | "autoRefine"
   | "autoBuild"
@@ -505,6 +526,22 @@ type RoadmapProjectField =
   | "milestonesInOrder"
   | "autoPlan"
   | "autoPlanState";
+
+/** The project's automation settings, as every strip on the roadmap reads them. */
+const settingsOf = (
+  project: Partial<Pick<Project, RoadmapProjectField>>,
+  now: Date,
+): WorkflowSettings =>
+  workflowSettings(
+    {
+      autoRefine: project.autoRefine ?? true,
+      autoBuild: project.autoBuild ?? false,
+      mergeMode: project.mergeMode ?? null,
+      autoPlan: project.autoPlan,
+      autoPlanState: project.autoPlanState,
+    },
+    now,
+  );
 
 const NO_FACTS: RoadmapWorkflowFacts = { active: [], breakdowns: [], openQuestionIds: new Set() };
 
@@ -561,16 +598,7 @@ function workflowOf(
               name: names.get(iv.milestoneId) ?? "another milestone",
             },
       chat,
-      settings: workflowSettings(
-        {
-          autoRefine: project.autoRefine ?? true,
-          autoBuild: project.autoBuild ?? false,
-          mergeMode: project.mergeMode ?? null,
-          autoPlan: project.autoPlan,
-          autoPlanState: project.autoPlanState,
-        },
-        now,
-      ),
+      settings: settingsOf(project, now),
       current,
     },
     now,
