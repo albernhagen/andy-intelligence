@@ -4,7 +4,7 @@
 // packages in the default branch's image: a finding in a package (same name and version) main's
 // image also has is main's, reported as a notice; anything else fails the check.
 //
-//   node compare.mjs packages <report.json> <out.json>   write the image's package list
+//   node compare.mjs packages <report.json> <out.json>   write the image's package list and findings
 //   node compare.mjs mode                                print the mode for this run (env below)
 //   node compare.mjs check <report.json> <main.json|-> <mode>
 //     mode: pr (fail only on new; no main list → fail on all), report (never fail), all (fail on all)
@@ -54,6 +54,9 @@ export function findings(report) {
         id: v.VulnerabilityID,
         severity: v.Severity,
         pkg,
+        name: v.PkgName ?? "",
+        installed: v.InstalledVersion ?? "",
+        type: result.Type ?? "",
         fixed: v.FixedVersion,
         title: v.Title ?? "",
         target: result.Target ?? "",
@@ -62,6 +65,28 @@ export function findings(report) {
     }
   }
   return out;
+}
+
+/** Most findings main's list carries for Needs-you (AI-618); the control plane caps it too. */
+export const LIST_FINDINGS_MAX = 200;
+
+/**
+ * The list main's run uploads (artifact `image-scan-packages`): its package keys, for PRs to
+ * compare with (AI-617), and its fixable high/critical findings, for Needs-you (AI-618).
+ */
+export function packageList(report) {
+  const found = findings(report)
+    .slice(0, LIST_FINDINGS_MAX)
+    .map((f) => ({
+      id: f.id,
+      severity: f.severity,
+      name: f.name,
+      installed: f.installed,
+      fixed: f.fixed,
+      type: f.type,
+      title: String(f.title).slice(0, 300),
+    }));
+  return { version: LIST_VERSION, packages: packageKeys(report), findings: found };
 }
 
 /** High and critical secrets Trivy found in the image (its default image scanners: vuln, secret). */
@@ -176,7 +201,7 @@ function main(argv) {
   }
   const report = JSON.parse(readFileSync(reportPath, "utf8"));
   if (cmd === "packages") {
-    writeFileSync(arg2, JSON.stringify({ version: LIST_VERSION, packages: packageKeys(report) }));
+    writeFileSync(arg2, JSON.stringify(packageList(report)));
     return 0;
   }
   if (cmd !== "check" || !["pr", "report", "all"].includes(mode)) {

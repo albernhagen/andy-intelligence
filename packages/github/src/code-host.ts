@@ -38,7 +38,17 @@ import {
   DependencyAlertSeverity,
   HostDependencyAlert,
   type DependencyAlertListing,
+  type ImageScanListing,
 } from "@andy/contracts";
+import {
+  IMAGE_SCAN_ARTIFACT,
+  IMAGE_SCAN_FILE,
+  IMAGE_SCAN_FILE_MAX,
+  IMAGE_SCAN_ZIP_MAX,
+  pickImageScanArtifact,
+  readZipEntry,
+  toImageScanListing,
+} from "./image-scan";
 import { sealSecret } from "./seal";
 import { createAppAuth } from "@octokit/auth-app";
 import { Octokit } from "@octokit/core";
@@ -248,6 +258,11 @@ export class GitHubCodeHost implements CodeHost {
   private readonly requiredChecks: TtlCache<RequiredCheck[]>;
   private readonly compares: TtlCache<boolean>;
   private readonly quotaLoggedAt = new Map<string, number>();
+  /** AI-618: each repo's last read image scan list by artifact id, so an unchanged one isn't downloaded again. */
+  private readonly imageScans = new Map<
+    string,
+    { artifactId: number; listing: ImageScanListing }
+  >();
 
   constructor(
     private readonly credentials: GitHubAppCredentials,
@@ -1300,6 +1315,50 @@ export class GitHubCodeHost implements CodeHost {
         if (e.status === 403) return { status: "no_permission" };
         return null;
       }
+      throw err;
+    }
+  }
+
+  /**
+   * Main's last image scan findings (AI-618): one artifacts page, then the newest default-branch
+   * list's zip, downloaded only when its artifact changed (caps: ADR-0028, `IMAGE_SCAN_*`).
+   */
+  async listImageScanFindings(fullName: string): Promise<ImageScanListing | null> {
+    const client = await this.repoClient(fullName);
+    const repo = client && (await this.getRepo(fullName));
+    if (!client || !repo) return null;
+    try {
+      const res = await client.octokit.request("GET /repos/{owner}/{repo}/actions/artifacts", {
+        ...client.repo,
+        name: IMAGE_SCAN_ARTIFACT,
+        per_page: 50,
+      });
+      const data = res.data as { artifacts?: unknown };
+      const artifacts = Array.isArray(data.artifacts) ? (data.artifacts as unknown[]) : [];
+      const picked = pickImageScanArtifact(artifacts, repo.defaultBranch);
+      if (!picked || picked.size > IMAGE_SCAN_ZIP_MAX) return { status: "none" };
+      const key = fullName.toLowerCase();
+      const hit = this.imageScans.get(key);
+      if (hit?.artifactId === picked.id) return structuredClone(hit.listing);
+      const zip = await client.octokit.request(
+        "GET /repos/{owner}/{repo}/actions/artifacts/{artifact_id}/{archive_format}",
+        { ...client.repo, artifact_id: picked.id, archive_format: "zip" },
+      );
+      const bytes = new Uint8Array(zip.data as ArrayBuffer);
+      const text =
+        bytes.byteLength <= IMAGE_SCAN_ZIP_MAX
+          ? readZipEntry(bytes, IMAGE_SCAN_FILE, IMAGE_SCAN_FILE_MAX)
+          : null;
+      const runUrl = `https://github.com/${repo.fullName}/actions/runs/${picked.runId}`;
+      const listing: ImageScanListing =
+        text === null ? { status: "none" } : toImageScanListing(text, runUrl, picked.createdAt);
+      if (this.imageScans.size >= MAX_CACHE_ENTRIES) this.imageScans.clear();
+      this.imageScans.set(key, { artifactId: picked.id, listing });
+      return structuredClone(listing);
+    } catch (err) {
+      const status = (err as { status?: number }).status;
+      if (status === 403) return { status: "no_permission" };
+      if (status === 404 || status === 410) return { status: "none" };
       throw err;
     }
   }

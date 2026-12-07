@@ -90,6 +90,24 @@ describe("dependency bumps", () => {
     expect(JSON.stringify(t)).not.toContain("IGNORE PREVIOUS");
   });
 
+  it("GivenAnImageScanGroup_WhenItsBumpIsWritten_ThenItNamesTheScanRunAndTheImage", async () => {
+    const run = `https://github.com/${REPO}/actions/runs/9`;
+    listed = [
+      alert("openssl", {
+        source: "image-scan",
+        url: run,
+        ecosystem: "debian",
+        patchedVersion: "3.0.15",
+      }),
+    ];
+    const g = await groupOf("openssl");
+    expect(g.bump).toMatchObject({ startedBy: "auto" });
+    const [t] = await tracker.listTickets("medi");
+    expect(t!.title).toBe("Bump openssl to 3.0.15 (image security)");
+    expect(t!.body).toContain(`Scan run: ${run}`);
+    expect(t!.body).not.toContain("IGNORE PREVIOUS");
+  });
+
   it("GivenAnOpenBump_WhenReadAgainPastTheCache_ThenNoSecondTicket", async () => {
     await bumps.read();
     later(BUMP_VIEW_TTL_MS + 1);

@@ -6,7 +6,9 @@ import {
   type DependencyAlertProblem,
   type DependencyAlertProblemKind,
   type DependencyAlerts,
+  type DependencyAlertSource,
   type HostDependencyAlert,
+  type ImageScanListing,
   type WorkTracker,
 } from "@andy/contracts";
 
@@ -17,6 +19,8 @@ import {
  * (`DEPENDENCY_ALERT_TTL_MS`); nothing is stored. Caps (ADR-0028): `DEPENDENCY_ALERT_REPOS_MAX`
  * repos per read, one page per repo, one host read per repo per TTL per instance (a failure
  * or no answer: per `DEPENDENCY_ALERT_RETRY_MS`, so a blip or a new grant clears in a minute).
+ * AI-618: the default branch's container image scan findings join them (`source: "image-scan"`),
+ * read from main's `image-scan-packages` artifact with the same caps, as their own rows.
  */
 
 /** At most this many repos are checked per read (ADR-0028); `truncated` says so. */
@@ -36,8 +40,36 @@ export const NO_DEPENDENCY_ALERTS: DependencyAlerts = {
 
 /** Where the App's alerts grant is given (runbook `github-app.md` §9). */
 export const ALERTS_GRANT_RUNBOOK = "docs/runbooks/github-app.md §9";
+/** Where the App's Actions grant is given, which reads image scan findings (AI-618). */
+export const IMAGE_SCAN_GRANT_RUNBOOK = "docs/runbooks/github-app.md §12";
 
 const SEVERITY_ORDER = { critical: 0, high: 1, medium: 2, low: 3 } as const;
+
+/** Trivy's package types for the image's OS packages, fixed by a base image or OS upgrade. */
+const OS_PACKAGES = new Set([
+  "alpine",
+  "amazon",
+  "azurelinux",
+  "cbl-mariner",
+  "centos",
+  "chainguard",
+  "debian",
+  "photon",
+  "redhat",
+  "rocky",
+  "alma",
+  "suse",
+  "ubuntu",
+  "wolfi",
+]);
+
+/** How to fix an image finding on a package: the base image or OS upgrade, or the dependency. */
+function imageFix(pkg: string, ecosystem: string, version: string | null): string {
+  const to = version ? ` to ${version} or later` : "";
+  return OS_PACKAGES.has(ecosystem)
+    ? `Upgrade ${pkg}${to} in the image: a patched base image tag or digest, or the OS package upgrade in the Dockerfile. Main's next image scan clears it.`
+    : `Bump ${pkg}${to} where the image gets it (the app's dependencies or a tool the Dockerfile installs). Main's next image scan clears it.`;
+}
 
 /** One alert's reason and action (AI-473): merge the security update PR, or bump or override. */
 export function dependencyAlertAdvice(a: HostDependencyAlert): {
@@ -45,6 +77,14 @@ export function dependencyAlertAdvice(a: HostDependencyAlert): {
   nextStep: string;
 } {
   const severity = a.severity === "critical" ? "Critical" : "High";
+  if (a.source === "image-scan") {
+    return {
+      headline: `${severity} image scan finding on ${a.packageName}: ${a.summary || a.advisoryId}`,
+      nextStep: a.patchedVersion
+        ? imageFix(a.packageName, a.ecosystem, a.patchedVersion)
+        : `No fixed version of ${a.packageName} is published yet: replace it, or accept it in .github/trivyignore.yaml with a statement and an expiry.`,
+    };
+  }
   const headline = `${severity} security alert on ${a.packageName}: ${a.summary || a.advisoryId}`;
   const nextStep = a.patchedVersion
     ? `Merge Dependabot's security update PR for ${a.packageName}, or bump it to ${a.patchedVersion} or later (a package-manager override if it is a transitive dependency).`
@@ -88,7 +128,8 @@ export function packageAlertsUrl(repo: string, packageName: string): string {
 export function groupDependencyAlerts(alerts: readonly DependencyAlert[]): DependencyAlertGroup[] {
   const groups = new Map<string, { first: DependencyAlert; list: DependencyAlert[] }>();
   for (const a of alerts) {
-    const id = `${a.projectId}:${a.repo.toLowerCase()}:${a.ecosystem}:${a.packageName}`;
+    const image = a.source === "image-scan" ? "image:" : "";
+    const id = `${a.projectId}:${a.repo.toLowerCase()}:${image}${a.ecosystem}:${a.packageName}`;
     const group = groups.get(id);
     if (group) group.list.push(a);
     else groups.set(id, { first: a, list: [a] });
@@ -103,25 +144,30 @@ export function groupDependencyAlerts(alerts: readonly DependencyAlert[]): Depen
     );
     const fixesAll = fixes.length === list.length;
     const { packageName: pkg, repo } = first;
+    const source: DependencyAlertSource = first.source ?? "dependabot";
     const n = list.length;
     const high = n - critical;
     const parts = [critical > 0 && `${critical} critical`, high > 0 && `${high} high`];
+    const what = source === "image-scan" ? "image scan findings" : "security alerts";
     const headline =
-      n === 1
-        ? first.headline
-        : `${n} security alerts on ${pkg}: ${parts.filter(Boolean).join(", ")}`;
-    const bump = fixVersion
-      ? `Bump ${pkg} to ${fixVersion} or later${n > 1 && fixesAll ? ": that clears all " + n : ""} (merge Dependabot's security update PR if one is open, or a package-manager override if it is a transitive dependency).`
-      : null;
+      n === 1 ? first.headline : `${n} ${what} on ${pkg}: ${parts.filter(Boolean).join(", ")}`;
+    const bump = !fixVersion
+      ? null
+      : source === "image-scan"
+        ? imageFix(pkg, first.ecosystem, fixVersion)
+        : `Bump ${pkg} to ${fixVersion} or later${n > 1 && fixesAll ? ": that clears all " + n : ""} (merge Dependabot's security update PR if one is open, or a package-manager override if it is a transitive dependency).`;
     const nextStep = !bump
       ? first.nextStep
       : fixesAll
         ? bump
-        : `${bump} Some alerts have no fixed version yet: replace ${pkg}, or dismiss those on GitHub with a reason if they don't reach your code.`;
+        : source === "image-scan"
+          ? `${bump} Some findings have no fixed version yet: replace ${pkg}, or accept those in .github/trivyignore.yaml with a statement and an expiry.`
+          : `${bump} Some alerts have no fixed version yet: replace ${pkg}, or dismiss those on GitHub with a reason if they don't reach your code.`;
     return {
       id,
       projectId: first.projectId,
       repo,
+      source,
       packageName: pkg,
       ecosystem: first.ecosystem,
       severity,
@@ -131,7 +177,7 @@ export function groupDependencyAlerts(alerts: readonly DependencyAlert[]): Depen
       fixesAll,
       headline,
       nextStep,
-      url: packageAlertsUrl(repo, pkg),
+      url: source === "image-scan" ? first.url : packageAlertsUrl(repo, pkg),
       numbers: list.map((a) => a.number),
       bump: null,
       bumpNote: null,
@@ -145,7 +191,27 @@ export function dependencyAlertProblem(
   projectId: string,
   repo: string,
   kind: DependencyAlertProblemKind,
+  source: DependencyAlertSource = "dependabot",
 ): DependencyAlertProblem {
+  if (source === "image-scan") {
+    const image: Record<DependencyAlertProblemKind, { headline: string; nextStep: string }> = {
+      no_permission: {
+        headline: `Can't read ${repo}'s image scan findings: the GitHub App lacks "Actions: read"`,
+        nextStep: `Give the App Actions read and write and accept it on the installation (${IMAGE_SCAN_GRANT_RUNBOOK}).`,
+      },
+      alerts_off: { headline: `Image scan findings are off for ${repo}`, nextStep: "" },
+      not_installed: {
+        headline: `The GitHub App isn't installed on ${repo}`,
+        nextStep: "Install the App on the repo (runbook github-app.md §3).",
+      },
+      read_failed: {
+        headline: `Reading ${repo}'s image scan findings failed`,
+        nextStep:
+          "Nothing to do now: it's read again within a minute. If it keeps failing, check the API logs.",
+      },
+    };
+    return { projectId, repo, source, kind, ...image[kind], url: null };
+  }
   const words: Record<DependencyAlertProblemKind, { headline: string; nextStep: string }> = {
     no_permission: {
       headline: `Can't read ${repo}'s security alerts: the GitHub App lacks "Dependabot alerts: read"`,
@@ -169,10 +235,16 @@ export function dependencyAlertProblem(
     kind === "alerts_off" || kind === "not_installed"
       ? `https://github.com/${repo}/settings/security_analysis`
       : null;
-  return { projectId, repo, kind, ...words[kind], url };
+  return { projectId, repo, source, kind, ...words[kind], url };
 }
 
-type Read = { at: number; listing: DependencyAlertListing | null | "failed" };
+type Read = {
+  at: number;
+  listing: DependencyAlertListing | ImageScanListing | null | "failed";
+};
+
+type Host = Pick<CodeHost, "listDependencyAlerts"> &
+  Partial<Pick<CodeHost, "listImageScanFindings">>;
 
 /** A read listing is reused for the TTL; a failure or no answer is retried sooner. */
 const ttlOf = (listing: Read["listing"]) =>
@@ -184,7 +256,7 @@ export class DependencyAlertsReader {
   constructor(
     private readonly tracker: Pick<WorkTracker, "listProjects">,
     /** Null: no code host connected, nothing is listed. */
-    private readonly host: Pick<CodeHost, "listDependencyAlerts"> | null,
+    private readonly host: Host | null,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -200,10 +272,31 @@ export class DependencyAlertsReader {
     let truncated = pairs.length > checked.length;
     const alerts: DependencyAlert[] = [];
     const problems: DependencyAlertProblem[] = [];
+    const readImage = host.listImageScanFindings?.bind(host);
     const listings = await Promise.all(
-      checked.map(async (p) => ({ ...p, listing: await this.listing(host, p.repo) })),
+      checked.map(async (p) => ({
+        ...p,
+        listing: (await this.listing(p.repo, "dependabot", () =>
+          host.listDependencyAlerts(p.repo),
+        )) as DependencyAlertListing | null | "failed",
+        image: readImage
+          ? ((await this.listing(p.repo, "image-scan", () => readImage(p.repo))) as
+              ImageScanListing | null | "failed")
+          : null,
+      })),
     );
-    for (const { projectId: id, repo, listing } of listings) {
+    for (const { projectId: id, repo, listing, image } of listings) {
+      // AI-618: main's image findings; an unknown repo already shows Dependabot's problem.
+      if (image === "failed")
+        problems.push(dependencyAlertProblem(id, repo, "read_failed", "image-scan"));
+      else if (image?.status === "no_permission")
+        problems.push(dependencyAlertProblem(id, repo, "no_permission", "image-scan"));
+      else if (image?.status === "ok")
+        for (const a of image.alerts) {
+          if (a.severity !== "high" && a.severity !== "critical") continue;
+          const b = { ...a, source: "image-scan" as const };
+          alerts.push({ ...b, projectId: id, repo, ...dependencyAlertAdvice(b) });
+        }
       if (listing === "failed") problems.push(dependencyAlertProblem(id, repo, "read_failed"));
       else if (listing === null) problems.push(dependencyAlertProblem(id, repo, "not_installed"));
       else if (listing.status !== "ok")
@@ -221,6 +314,7 @@ export class DependencyAlertsReader {
         SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] ||
         a.projectId.localeCompare(b.projectId) ||
         a.repo.localeCompare(b.repo) ||
+        (a.source ?? "dependabot").localeCompare(b.source ?? "dependabot") ||
         a.number - b.number,
     );
     return { alerts, groups: groupDependencyAlerts(alerts), problems, truncated };
@@ -228,22 +322,24 @@ export class DependencyAlertsReader {
 
   /** The repo's listing: an answer reused for the TTL, a failure or no answer for a minute. */
   private async listing(
-    host: Pick<CodeHost, "listDependencyAlerts">,
     repo: string,
+    source: DependencyAlertSource,
+    read: () => Promise<DependencyAlertListing | ImageScanListing | null>,
   ): Promise<Read["listing"]> {
-    const key = repo.toLowerCase();
+    const key = `${source}:${repo.toLowerCase()}`;
     const at = this.now().getTime();
     const hit = this.cache.get(key);
     if (hit && at - hit.at < ttlOf(hit.listing)) return hit.listing;
     let listing: Read["listing"];
     try {
-      listing = await host.listDependencyAlerts(repo);
+      listing = await read();
     } catch (err) {
       console.log(
         JSON.stringify({
           severity: "WARNING",
           message: "dependency alerts read failed",
           repo,
+          source,
           error: String(err).slice(0, 300),
         }),
       );

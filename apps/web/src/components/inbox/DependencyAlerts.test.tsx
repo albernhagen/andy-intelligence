@@ -82,4 +82,27 @@ describe("AlertGroupDetail bump (AI-518)", () => {
     render(<AlertGroupDetail group={{ ...base, canStartBump: true }} alerts={[alert]} />);
     expect(screen.getByRole("status").textContent).toMatch(/^Not started: /);
   });
+
+  it("GivenMainsImageScanFindings_WhenShown_ThenTheyNameTheScanAndLinkItsRun", () => {
+    const run = "https://github.com/albernhagen/medi/actions/runs/9";
+    const finding: DependencyAlert = {
+      ...alert,
+      number: 1,
+      url: run,
+      packageName: "openssl",
+      ecosystem: "debian",
+      advisoryId: "CVE-2026-1",
+      cveId: "CVE-2026-1",
+      source: "image-scan",
+    };
+    const [g] = groupDependencyAlerts([finding]) as [DependencyAlertGroup];
+    render(<AlertGroupDetail group={g} alerts={[finding]} />);
+    expect(screen.getByText("Image scan finding on main")).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "Open main's image scan run on GitHub" })
+        .getAttribute("href"),
+    ).toBe(run);
+    expect(screen.getByRole("link", { name: "CVE-2026-1" })).toBeTruthy();
+  });
 });
