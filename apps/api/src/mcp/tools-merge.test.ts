@@ -697,6 +697,24 @@ describe("automatic merge queue offer (AI-614, ADR-0223)", () => {
     expect(note).toContain(NOT_ALL_CLEAN.split(":")[0]);
   });
 
+  it("GivenAnAutomaticEntry_WhenAndyClicksMerge_ThenHisApprovalTakesItOverAndItMergesAsHis", async () => {
+    const t = await setup();
+    const merger = new PullRequestMerger(t.tracker, t.host, null);
+    const project = (await t.tracker.getProject("ai"))!;
+    t.host.conflictsWithDefault.add(HEAD);
+    expect(await merger.autoOffer(project, REPO, 7)).toBe("queued");
+    // The queue's sync lands: a new head, its checks green.
+    const synced = "6".repeat(40);
+    t.pr.pullRequest.headSha = synced;
+    const res = await merger.merge({ projectId: "ai", repo: REPO, number: 7 }, "user:andy", {
+      ownerApproval: true,
+    });
+    expect(res).toMatchObject({ merged: true });
+    expect(t.host.merges).toEqual([{ fullName: REPO, number: 7, sha: synced }]);
+    const record = (await comments(t)).find((b) => b.includes("Merged PR #7"));
+    expect(record).toContain("Andy's Merge in the web app");
+  });
+
   it("GivenMoreOffersThanTheHourlyCap_WhenOffered_ThenTheRestAreCappedBeforeAnyRead", async () => {
     const t = await setup();
     t.pr.pullRequest.draft = true;

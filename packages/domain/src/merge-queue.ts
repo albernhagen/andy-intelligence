@@ -274,12 +274,19 @@ export class MergeQueue {
         const approval = offer.approval
           ? { approval: offer.approval.by, approvedDiff: offer.approval.diff }
           : {};
+        // ADR-0223: a caller's ask (merge_pr, Andy's Merge) takes over an entry the control plane
+        // queued on its own, so the merge is checked and recorded as theirs.
+        const takeOver =
+          was.kind === "merge_pr" && was.enqueuedBy === "system" && offer.actor !== "system"
+            ? { enqueuedBy: offer.actor }
+            : {};
         const same =
           was.headSha === offer.headSha &&
+          !("enqueuedBy" in takeOver) &&
           (!offer.approval ||
             (was.approval === offer.approval.by && was.approvedDiff === offer.approval.diff));
         if (same) return { next: null, result: "kept" as const };
-        entries[at] = { ...was, headSha: offer.headSha, ...approval };
+        entries[at] = { ...was, headSha: offer.headSha, ...approval, ...takeOver };
         return { next: { ...q, entries }, result: "kept" as const };
       }
       if (q.entries.length >= MERGE_QUEUE_MAX_ENTRIES)

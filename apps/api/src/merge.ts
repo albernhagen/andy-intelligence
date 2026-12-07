@@ -641,7 +641,7 @@ function mergeRecord(
 ): string {
   const checked =
     "verdict merge (every check and both reviews passed on that head, and it contains the latest default branch).";
-  if (actor === AUTO_ACTOR) {
+  if (actor === AUTO_ACTOR && !ownerApproval) {
     return `The merge queue merged PR #${pr.number} at ${pr.headSha.slice(0, 12)} on its own under merge mode ${mode} (ADR-0223), with no merge_pr call: ${checked}`;
   }
   if (ownerApproval) {
