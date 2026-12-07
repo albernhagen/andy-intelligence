@@ -5,8 +5,8 @@ import { ROOT, runContext, stepScript } from "./executor-workflow-testlib.mjs";
 
 /**
  * AI-134: the executor's step list. The context step of `.github/workflows/claude-executor.yml`
- * is run as written: the read-only steps (plan-project and ideate among them) get read-only
- * tools, build and sync don't, and any other step is refused before the agent job.
+ * is run as written: build, sync and fix edit; every other step (plan-project, ideate and any new
+ * one) runs read-only by default (ADR-0224). A name that fails the shape check is refused.
  */
 
 const context = (step, over = {}) => ({
@@ -55,35 +55,59 @@ describe("executor context step: step list (AI-134)", () => {
     expect(r.value("read_only")).toBe("false");
   });
 
-  it("GivenAStepNotOnTheList_WhenTheContextIsRead_ThenTheRunIsRefusedWithNoOutputs", () => {
-    for (const step of ["scout", "deploy", "plan-projects", "ideate-x", "verify-x"]) {
+  it("GivenAStepNotListedAnywhere_WhenTheContextIsRead_ThenItRunsReadOnly", () => {
+    // ADR-0224: a new read-only procedure needs no workflow edit.
+    for (const step of ["scout", "deploy", "plan-projects", "ideate-x", "new-review"]) {
+      const r = runContext(context(step));
+
+      expect(r.status, `${step}: ${r.log}`).toBe(0);
+      expect(r.value("step"), step).toBe(step);
+      expect(r.value("read_only"), step).toBe("true");
+      expect(r.value("no_tools"), step).toBe("false");
+    }
+  });
+
+  it("GivenABadStepName_WhenTheContextIsRead_ThenTheRunIsRefusedWithNoOutputs", () => {
+    for (const step of ["Build", "../build", "build;x", "", "a".repeat(40)]) {
       const r = runContext(context(step));
 
       expect(r.status, step).not.toBe(0);
-      expect(r.value("error"), step).toBe(
-        `step ${step} is not one this executor runs: refusing it`,
-      );
       expect(r.value("read_only"), step).toBeUndefined();
       expect(r.value("step"), step).toBeUndefined();
     }
   });
 
-  it("GivenTheWorkflowAndTheProfile_WhenRead_ThenEveryReadOnlyStepHasReadOnlyRules", () => {
+  it("GivenTheWorkflow_WhenRead_ThenOnlyBuildSyncAndFixEdit", () => {
     const script = stepScript("Validate inputs and fetch the run context");
-    const listed = script
-      .match(/^\s*([a-z| -]+)\) read_only=true ;;$/m)[1]
-      .split("|")
-      .map((s) => s.trim());
+    expect(script).toMatch(/^\s*build \| sync \| fix\) read_only=false ;;$/m);
+    expect(script).toMatch(/^\s*\*\) read_only=true ;;$/m);
+    expect(script.match(/read_only=false/g)).toHaveLength(1);
+  });
+
+  it("GivenTheProfile_WhenRead_ThenEveryReadOnlyEntryAndTheDefaultHaveReadOnlyRules", () => {
     const profile = JSON.parse(readFileSync(join(ROOT, "platform/executor/profile.json"), "utf8"));
-    for (const step of listed) {
-      expect(profile.steps[step]?.allow, step).toEqual(["Read", "Glob", "Grep"]);
-      expect(profile.steps[step]?.deny, step).toEqual(
+    const readOnly = [
+      ["unlistedStep", profile.unlistedStep],
+      ...[
+        "refine",
+        "plan",
+        "review",
+        "plan-project",
+        "ideate",
+        "plan-epic",
+        "milestone-review",
+        "architecture-review",
+        "design-review",
+        "product-review",
+      ].map((step) => [step, profile.steps[step]]),
+    ];
+    for (const [step, rules] of readOnly) {
+      expect(rules?.allow, step).toEqual(["Read", "Glob", "Grep"]);
+      expect(rules?.deny, step).toEqual(
         expect.arrayContaining(["Bash", "Edit", "Write", "WebFetch"]),
       );
+      expect(rules?.sandbox, step).toBeUndefined();
     }
-    expect(listed).toEqual(
-      expect.arrayContaining(["plan-project", "ideate", "plan-epic", "milestone-review"]),
-    );
   });
 });
 

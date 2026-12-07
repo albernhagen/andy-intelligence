@@ -183,8 +183,9 @@ jobs:
           [[ -z "$max_budget_usd" || "$max_budget_usd" =~ ^[0-9]{1,2}(\.[0-9]{1,6})?$ ]] || fail "unexpected budget"
 
           step=$(jq -r .step "$body")
-          # The only steps this executor runs (AI-134): the read-only ones get read-only tools;
-          # build, sync and fix are the editing ones. Any other step is refused before the agent job.
+          # Steps (AI-134, ADR-0224): build, sync and fix are the only editing ones, listed by name.
+          # Every other step is read-only by default (Read, Glob, Grep; profile.json `unlisted`),
+          # so a new read-only procedure needs no edit here. The name was checked above.
           # summarize (AI-323) is read-only with no tools at all: its input is in the prompt.
           # plan-epic (AI-383) is read-only: it drafts an epic's tickets as a proposal.
           # milestone-review (AI-483) is read-only: it returns a finished milestone's findings.
@@ -199,7 +200,6 @@ jobs:
           fetch_allow=""
           fetch_deny=""
           case "$step" in
-            refine | plan | review | plan-project | ideate | plan-epic | milestone-review | architecture-review | design-review | product-review) read_only=true ;;
             draft-brief)
               # AI-412, ADR-0167: read-only, plus WebFetch of the hosts Andy's notes link (checked
               # above, at most 20); none: no WebFetch at all. No Bash or WebSearch.
@@ -221,7 +221,7 @@ jobs:
               [[ "$verify_host" =~ ^[a-z0-9.-]{1,253}$ && "$verify_sha" =~ ^[0-9a-f]{40}$ ]] || fail "unexpected verify target"
               ;;
             build | sync | fix) read_only=false ;;
-            *) fail "step $step is not one this executor runs: refusing it" ;;
+            *) read_only=true ;;
           esac
           {
             echo "step=$step"

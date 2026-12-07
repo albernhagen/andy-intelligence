@@ -53,6 +53,11 @@
       ]
     }
   },
+  "unlistedStep": {
+    "$comment": "ADR-0224: the rules for a step with no entry in `steps` (claude-executor.yml runs every step but build, sync and fix read-only). Read, Glob and Grep only, as refine. scripts/executor-profile.mjs never gives these to build, sync or fix.",
+    "allow": ["Read", "Glob", "Grep"],
+    "deny": ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch"]
+  },
   "steps": {
     "refine": {
       "allow": ["Read", "Glob", "Grep"],
