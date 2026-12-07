@@ -30,6 +30,13 @@ export const SCREENS: Screen[] = [
   { route: "/all/board", name: "all-board", url: "/all/board", ready: "A board shows one project" },
   { route: "/all/work", name: "all-work", url: "/all/work", ready: "Story side panel" },
   { route: "/all/roadmap", name: "all-roadmap", url: "/all/roadmap", ready: "M2: Backups" },
+  // AI-584: projects × review types; OPS has two runs, AI none.
+  {
+    route: "/all/reviews",
+    name: "all-reviews",
+    url: "/all/reviews",
+    ready: "No recurring review yet",
+  },
   { route: "/all/dashboards", name: "all-dashboards", url: "/all/dashboards", ready: "Dashboards" },
   // Opens the current project's settings (the first project in a fresh browser).
   {
@@ -57,6 +64,14 @@ export const SCREENS: Screen[] = [
   },
   { route: "/p/$projectId/work", name: "work", url: "/p/ai/work", ready: "Story side panel" },
   { route: "/p/$projectId/roadmap", name: "roadmap", url: "/p/ops/roadmap", ready: "M2: Backups" },
+  // AI-584: OPS's reviews: security with an open risk, a stale architecture run, two never run.
+  {
+    route: "/p/$projectId/reviews",
+    name: "reviews",
+    url: "/p/ops/reviews",
+    ready: "Restore job can read every bucket",
+    dark: true,
+  },
   // AI-405: a milestone's own page: OPS's parked M2, with two epics, one with tickets in three lanes.
   {
     route: "/p/$projectId/m/$milestoneId",
