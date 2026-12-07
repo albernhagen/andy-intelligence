@@ -34,8 +34,12 @@ export interface MainFixer {
 export const MAIN_FIX_DAILY_CAP = 3;
 const DAY_MS = 24 * 60 * 60_000;
 export const MAIN_FIX_PREFIX = "Fix main: ";
-/** Required check names come from the repo's branch rules; only plain names reach the ticket. */
-const SAFE_CHECK = /^[A-Za-z0-9 ._:/()[\]#@+,-]{1,120}$/;
+/**
+ * Required check names come from the repo's branch rules; only short plain names reach the
+ * ticket: no brackets or commas (no markdown links), at most 6 words and 80 characters.
+ */
+const SAFE_CHECK = /^[A-Za-z0-9._:/()#@+-]+(?: [A-Za-z0-9._:/()#@+-]+){0,5}$/;
+const MAX_CHECK_CHARS = 80;
 const SAFE_REPO = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/;
 const SAFE_SHA = /^[0-9a-f]{7,64}$/i;
 const CLOSED = new Set(["done", "cancelled"]);
@@ -46,7 +50,9 @@ const repoLine = (repo: string) => `Repo: ${repo.toLowerCase()}`;
 
 /** The checks a ticket may name: plain names only, at most 5. */
 export function safeChecks(checks: readonly string[]): string[] {
-  const safe = [...new Set(checks)].filter((c) => SAFE_CHECK.test(c)).slice(0, 5);
+  const safe = [...new Set(checks)]
+    .filter((c) => c.length <= MAX_CHECK_CHARS && SAFE_CHECK.test(c))
+    .slice(0, 5);
   return safe.length > 0 ? safe : ["a required check"];
 }
 
@@ -124,7 +130,11 @@ export class MainFixes implements MainFixer {
     checks: readonly string[],
   ): Promise<MainFixTicket | null> {
     const tickets = this.tickets();
-    if (!tickets || !SAFE_REPO.test(repo) || !SAFE_SHA.test(sha)) return null;
+    if (!tickets) {
+      log("WARNING", "main fix: no ticket service", { repo, sha });
+      return null;
+    }
+    if (!SAFE_REPO.test(repo) || !SAFE_SHA.test(sha)) return null;
     const mine = (await this.tracker.listTickets(projectId)).filter((t) => isFixTicketFor(t, repo));
     const open = mine.find((t) => !t.archived && !CLOSED.has(t.stage));
     const failing = await this.failing(repo, sha, checks);

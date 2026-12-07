@@ -2,7 +2,7 @@ import { InMemoryMergeQueueStore, MERGE_QUEUE_MAX_ENTRIES } from "@andy/contract
 import type { MergeQueueEntry } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MainFixer } from "./main-fixes";
-import type { MainRerunner } from "./main-reruns";
+import { FIX_RETRY_MS, MAX_FIX_TRIES, type MainRerunner } from "./main-reruns";
 import type { MainChecks } from "./merge-verdict";
 import {
   MAX_HEAD_HOLD_MS,
@@ -799,15 +799,9 @@ describe("MergeQueue re-runs a red main once (AI-595)", () => {
   let world: World;
   let reruns: FakeReruns;
   let fixer: FakeFixer | null;
+  let clock: Date;
   const queue = () => {
-    const q = new MergeQueue(
-      store,
-      world,
-      () => new Date("2026-12-06T10:00:00.000Z"),
-      undefined,
-      reruns,
-      fixer,
-    );
+    const q = new MergeQueue(store, world, () => clock, undefined, reruns, fixer);
     q.register("merge_pr", world);
     return q;
   };
@@ -862,6 +856,7 @@ describe("MergeQueue re-runs a red main once (AI-595)", () => {
     world.tip = MAIN_TIP;
     reruns = new FakeReruns();
     fixer = null;
+    clock = new Date("2026-12-06T10:00:00.000Z");
     vi.spyOn(console, "log").mockImplementation(() => {});
   });
 
@@ -1013,6 +1008,8 @@ describe("MergeQueue re-runs a red main once (AI-595)", () => {
           at: "2026-12-06T09:00:00.000Z",
           outcome: "failed",
           fix: null,
+          fixTries: 0,
+          fixTriedAt: null,
         },
       },
       0,
@@ -1046,15 +1043,32 @@ describe("MergeQueue re-runs a red main once (AI-595)", () => {
       });
     });
 
-    it("GivenTheFixCannotStart_WhenTheRerunFailsAgain_ThenItStillHoldsAndNeverRetriesThatCommit", async () => {
+    it("GivenTheFixCannotBeFiled_WhenTheRerunFailsAgain_ThenItHoldsAndALaterJudgementFilesIt", async () => {
       fixer!.fail = true;
       const q = await failAgain();
       fixer!.fail = false;
+      // Too soon: the claimed try waits FIX_RETRY_MS.
       await q.advanceFor(REPO, [], false, MAIN_TIP);
-      const state = await store.get(REPO);
-      expect(state.mainRerun).toMatchObject({ outcome: "failed", fix: null });
+      let state = await store.get(REPO);
+      expect(state.mainRerun).toMatchObject({ outcome: "failed", fix: null, fixTries: 1 });
       expect(state.mainRed).toMatchObject({ checks: ["ci"] });
       expect(fixer!.confirmed).toEqual([]);
+      clock = new Date(clock.getTime() + FIX_RETRY_MS);
+      await q.advanceFor(REPO, [], false, MAIN_TIP);
+      await q.advanceFor(REPO, [], false, MAIN_TIP);
+      state = await store.get(REPO);
+      expect(fixer!.confirmed).toHaveLength(1);
+      expect(state.mainRerun).toMatchObject({ fixTries: 2, fix: { key: "AI-900" } });
+    });
+
+    it("GivenEveryTryFails_WhenJudgedAgain_ThenItStopsAfterMaxTries", async () => {
+      fixer!.fail = true;
+      const q = await failAgain();
+      for (let i = 0; i < MAX_FIX_TRIES + 2; i++) {
+        clock = new Date(clock.getTime() + FIX_RETRY_MS);
+        await q.advanceFor(REPO, [], false, MAIN_TIP);
+      }
+      expect((await store.get(REPO)).mainRerun?.fixTries).toBe(MAX_FIX_TRIES);
     });
 
     it("GivenAnOpenFix_WhenMainIsGreenAgainAndAPrMerges_ThenTheFixTicketIsToldOnce", async () => {

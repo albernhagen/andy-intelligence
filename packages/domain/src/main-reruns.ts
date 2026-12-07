@@ -145,6 +145,10 @@ export class MainCheckReruns implements MainRerunner {
   }
 }
 
+/** Tries at filing a red commit's fix (AI-615), and the wait before trying again. */
+export const MAX_FIX_TRIES = 3;
+export const FIX_RETRY_MS = 2 * 60_000;
+
 /** Compare-and-set retries per round write; a conflict past them throws (the next event retries). */
 const MAX_WRITE_RETRIES = 5;
 
@@ -177,6 +181,8 @@ export class RerunRounds {
     if (sha === null) return null;
     const round = (await this.store.get(repo)).mainRerun;
     if (round?.sha === sha) {
+      // A failed filing of its fix is tried again on a later judgement (bounded, claimed).
+      if (round.outcome === "failed") await this.fileFix(repo, sha, projectId, round.checks);
       if (round.outcome !== "running") return null;
       // The judge may have read the replaced runs: only a fresh read settles the round.
       const state = await this.reruns.mainState(repo, sha, round.ids);
@@ -191,7 +197,16 @@ export class RerunRounds {
     const ids = started.ids.slice(0, 100);
     await this.update(repo, (q) => ({
       ...q,
-      mainRerun: { sha, checks: stored, ids, at, outcome: "running", fix: null },
+      mainRerun: {
+        sha,
+        checks: stored,
+        ids,
+        at,
+        outcome: "running",
+        fix: null,
+        fixTries: 0,
+        fixTriedAt: null,
+      },
     }));
     log("WARNING", "merge queue main re-run", { repo, sha, checks: started.checks });
     return started.checks;
@@ -225,9 +240,7 @@ export class RerunRounds {
   }
 
   /**
-   * AI-615 (ADR-0225): the round on `sha` failed again. Settles it, and only the call that
-   * settled it starts the fix, so one fix per red commit. A failed fix start is logged: the
-   * round stays `failed` without a fix (never a second task for that commit).
+   * AI-615 (ADR-0225): the round on `sha` failed again. Settles it, then files its fix.
    */
   private async redAgain(
     repo: string,
@@ -235,15 +248,46 @@ export class RerunRounds {
     projectId: string | null,
     failing: readonly string[],
   ): Promise<void> {
-    if (!(await this.settle(repo, sha, "failed")) || !this.fixer || !projectId) return;
+    await this.settle(repo, sha, "failed");
+    await this.fileFix(repo, sha, projectId, failing);
+  }
+
+  /**
+   * Files the fix of the `failed` round on `sha` when it has none yet. Each try is claimed on the
+   * record first (compare-and-set), so concurrent judgements file once; a failed try is retried
+   * by a later judgement after `FIX_RETRY_MS`, at most `MAX_FIX_TRIES` times. A retry can't file
+   * twice: the fixer reuses the repo's open fix ticket. Never throws.
+   */
+  private async fileFix(
+    repo: string,
+    sha: string,
+    projectId: string | null,
+    failing: readonly string[],
+  ): Promise<void> {
+    if (!this.fixer || !projectId) return;
     try {
+      const now = this.now();
+      const due = (r: MergeQueueState["mainRerun"]) =>
+        r?.sha === sha &&
+        r.outcome === "failed" &&
+        r.fix === null &&
+        r.fixTries < MAX_FIX_TRIES &&
+        (r.fixTriedAt === null || now.getTime() - Date.parse(r.fixTriedAt) >= FIX_RETRY_MS);
+      if (!due((await this.store.get(repo)).mainRerun)) return;
+      const claimed = await this.update(repo, (q) => {
+        const r = q.mainRerun;
+        if (!r || !due(r)) return null;
+        const tried = { ...r, fixTries: r.fixTries + 1, fixTriedAt: now.toISOString() };
+        return { ...q, mainRerun: tried };
+      });
+      if (!claimed) return;
       const fix = await this.fixer.redConfirmed(repo, projectId, sha, failing);
       if (!fix) return;
       await this.update(repo, (q) =>
         q.mainRerun?.sha === sha ? { ...q, mainRerun: { ...q.mainRerun, fix } } : null,
       );
     } catch (err) {
-      log("ERROR", "main fix not started", { repo, sha, error: errorText(err) });
+      log("ERROR", "main fix not filed", { repo, sha, error: errorText(err) });
     }
   }
 

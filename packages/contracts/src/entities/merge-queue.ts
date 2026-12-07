@@ -117,6 +117,10 @@ export const MainRerun = z.object({
   outcome: z.enum(["running", "passed", "failed"]),
   /** AI-615: the fix ticket a `failed` round filed; null: none (yet, capped, or none due). */
   fix: MainFixTicket.nullable().default(null),
+  /** AI-615: tries at filing the fix (a failed filing is retried, at most 3 times). */
+  fixTries: z.number().int().nonnegative().max(100).default(0),
+  /** When the last try at filing the fix was claimed; null: never. */
+  fixTriedAt: Timestamp.nullable().default(null),
 });
 export type MainRerun = z.infer<typeof MainRerun>;
 
