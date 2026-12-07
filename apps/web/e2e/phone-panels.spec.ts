@@ -1,4 +1,5 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
+import { test } from "./test";
 
 /**
  * AI-379: on a phone, panels and dialogs take the whole screen and close with one tap. The ticket
@@ -6,8 +7,6 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
  */
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
-
-const SEED_NOW = new Date("2026-11-04T15:00:00.000Z");
 
 async function expectFullScreen(page: Page, el: Locator) {
   const { width, height } = page.viewportSize()!;
@@ -23,7 +22,6 @@ async function expectFullScreen(page: Page, el: Locator) {
 }
 
 test("phone: the ticket panel is full-screen and one tap closes it", async ({ page }) => {
-  await page.clock.setFixedTime(SEED_NOW);
   await page.goto("/p/ai/t/AI-1");
   const panel = page.getByRole("dialog", { name: /^AI-1: / });
   await expect(panel).toBeVisible();

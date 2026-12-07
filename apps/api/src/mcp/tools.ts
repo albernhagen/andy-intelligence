@@ -48,6 +48,7 @@ import type {
 import type { SetupChecklistReader } from "../setup";
 import { gitHubRateLimit } from "../github/rate-limit";
 import type { BaselineDriftService } from "../github/baseline-drift";
+import type { BaselineConfigService } from "@andy/domain";
 import type { BriefChatService } from "../brief-chat-service";
 import type { BriefQuestions } from "../brief-questions";
 import type { PlanChatService } from "../plan-chat-service";
@@ -147,6 +148,8 @@ export interface ToolDeps {
   onboarding?: OnboardingReader;
   /** Baseline version and drift per repo, and the update PR (AI-496); unit tests may not pass it. */
   baselineDrift?: BaselineDriftService;
+  /** Per-project baseline config (AI-586); the app always passes it, unit tests may not. */
+  baselineConfig?: BaselineConfigService;
   /** Spend caps settings (AI-249); the app always passes it, unit tests may not. */
   spend?: SpendSettingsService;
   /** The global spend caps (AI-276); the app always passes it, unit tests may not. */

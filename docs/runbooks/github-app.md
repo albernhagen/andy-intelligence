@@ -84,7 +84,7 @@ Reconnecting GitHub from the UI (§2) asks for `workflows` too (`APP_PERMISSIONS
 
 ## 8. Grant the settings permissions (ADR-0173)
 
-Andy, 2026-12-01. Lets the App apply the baseline GitHub settings to every managed repo when a CLI release is tagged (AI-429), and set up a new repo when its baseline PR merges: settings plus the `agent` environment, main only (AI-564, ADR-0216). You never run `apply` or `token` per repo. Code writes only the baseline's settings paths (`assertSettingWrite`) and never touches andy-intelligence's own settings.
+Andy, 2026-12-01. Lets the App apply the baseline GitHub settings to every managed repo when a CLI release is tagged (AI-429), set up a new repo when its baseline PR merges: settings plus the `agent` environment, main only (AI-564, ADR-0216), and re-apply a managed repo's settings when its baseline update PR merges (AI-577). You never run `apply` or `token` per repo. Code writes only the baseline's settings paths (`assertSettingWrite`) and never touches andy-intelligence's own settings.
 
 1. GitHub → your avatar → **Settings** → **Developer settings** → **GitHub Apps** → `andy-intelligence-control` → **Edit** → **Permissions & events** → **Repository permissions**:
    - **Administration** → **Read and write**

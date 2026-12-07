@@ -1,4 +1,5 @@
-import { test, type Page } from "@playwright/test";
+import { type Page } from "@playwright/test";
+import { test } from "./test";
 import { expect } from "./screen-expect";
 import type { ProjectPlan } from "@andy/contracts";
 import { expectShellLoaded } from "./shell";
@@ -20,10 +21,7 @@ import {
  * The brief step's images come from coverage.spec.ts (`screen-setup*.png`).
  */
 
-const SEED_NOW = new Date("2026-11-04T15:00:00.000Z");
-
 async function openApprove(page: Page, plan?: ProjectPlan) {
-  await page.clock.setFixedTime(SEED_NOW);
   await mockApproveStep(page, plan);
   await page.goto("/p/ai/setup");
   await expect(page.getByRole("heading", { name: "Approve the plan" })).toBeVisible();
@@ -58,7 +56,6 @@ test("setup: approve step on a phone", async ({ page }) => {
 for (const phone of [false, true]) {
   test(`setup: brief chat round${phone ? " on a phone" : ""}`, async ({ page }) => {
     if (phone) await page.setViewportSize({ width: 390, height: 844 });
-    await page.clock.setFixedTime(SEED_NOW);
     await mockBriefStep(page);
     await mockBriefChat(page, CHAT_ROUND.chat, CHAT_ROUND.draft);
     await page.goto("/p/ai/setup");
@@ -79,7 +76,6 @@ for (const phone of [false, true]) {
 
 // AI-432: the plan chat: the plan step's one button, then changes asked for on the approve step.
 test("setup: plan step with Claude", async ({ page }) => {
-  await page.clock.setFixedTime(SEED_NOW);
   await mockPlanStep(page);
   await page.goto("/p/ai/setup");
   await expect(page.getByRole("heading", { name: "Plan milestones with Claude" })).toBeVisible();
@@ -109,7 +105,6 @@ for (const phone of [false, true]) {
 
 test("setup: brief step on a phone fits", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.clock.setFixedTime(SEED_NOW);
   await mockBriefStep(page);
   await page.goto("/p/ai/setup");
   // AI-412: the notes page first, then the form.

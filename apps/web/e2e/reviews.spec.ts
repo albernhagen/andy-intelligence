@@ -1,4 +1,4 @@
-import { test } from "@playwright/test";
+import { test } from "./test";
 import { expect } from "./screen-expect";
 import { expectPageFits, expectTouchTargets } from "./phone";
 import { expectShellLoaded } from "./shell";

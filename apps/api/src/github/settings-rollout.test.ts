@@ -1,13 +1,21 @@
 import { readFileSync } from "node:fs";
-import { InMemoryCodeHost, InMemoryWorkTracker } from "@andy/contracts";
+import {
+  BaselineConfig,
+  InMemoryBaselineConfigStore,
+  InMemoryCodeHost,
+  InMemoryWorkTracker,
+} from "@andy/contracts";
 import { beforeEach, describe, expect, it } from "vitest";
 import { CONFIG_FILES } from "../../../../platform/baseline/github.mjs";
 import { BASELINE_SOURCE } from "./registration";
 import {
   MAX_ROLLOUT_REPOS,
   NEEDS_YOU_TITLE,
+  SOURCE_NEEDS_YOU_TITLE,
   SettingsRollout,
   rolloutRepos,
+  updateBranchSha,
+  withPinnedChecks,
 } from "./settings-rollout";
 
 const ROOT = new URL("../../../../", import.meta.url);
@@ -90,6 +98,62 @@ describe("SettingsRollout", () => {
     expect(tickets[0]?.body).toContain("v1.4.0");
     expect(tickets[0]?.needsAttention).toBe(true);
     expect(tickets[0]?.body).toContain(`apply ${WEB}`);
+  });
+
+  it("GivenAProjectWithAnOffWorkflowAndAnOffRule_WhenRolledOut_ThenItsCheckAndRuleAreLeftOut", async () => {
+    // AI-585: the project's baseline config shapes its rulesets.
+    host.repoFiles
+      .get(BASELINE_SOURCE.toLowerCase())!
+      .set(
+        "platform/baseline/manifest.json",
+        readFileSync(new URL("platform/baseline/manifest.json", ROOT), "utf8"),
+      );
+    const configs = new InMemoryBaselineConfigStore();
+    const meta = { updatedAt: "2026-12-06T00:00:00.000Z", updatedBy: "user:andy" };
+    await configs.put(
+      BaselineConfig.parse({
+        projectId: "web",
+        items: {
+          ".github/workflows/e2e.yml": {
+            state: "off",
+            reason: "No UI",
+            keptAtVersion: null,
+            ...meta,
+          },
+        },
+        rules: {
+          "protect-release-tags/update": {
+            state: "off",
+            reason: "Tags move",
+            keptAtVersion: null,
+            ...meta,
+          },
+        },
+        updatedAt: meta.updatedAt,
+      }),
+      null,
+    );
+    await new SettingsRollout(host, tracker, undefined, configs).rollOut(SHA, "v1.4.0");
+    const [main, tags] = host.settingWrites.map(
+      (w) => w.body as { rules: { type: string; parameters?: Record<string, unknown> }[] },
+    );
+    const checks = (
+      main!.rules.find((r) => r.type === "required_status_checks")!.parameters!
+        .required_status_checks as { context: string }[]
+    ).map((c) => c.context);
+    expect(checks).not.toContain("e2e");
+    expect(checks).toContain("check");
+    expect(tags!.rules.map((r) => r.type)).not.toContain("update");
+  });
+
+  it("GivenTheConfigUnreadable_WhenRolledOut_ThenTheRepoFailsAndNothingIsWritten", async () => {
+    const configs = { get: () => Promise.reject(new Error("firestore down")) };
+    const [result] = await new SettingsRollout(host, tracker, undefined, configs).rollOut(
+      SHA,
+      "v1.4.0",
+    );
+    expect(result).toMatchObject({ repo: WEB, result: "failed" });
+    expect(host.settingWrites).toEqual([]);
   });
 
   it("GivenAnOpenNeedsYouTicket_WhenRedeliveredOrReleasedAgain_ThenNoSecondTicket", async () => {
@@ -217,5 +281,228 @@ describe("SettingsRollout", () => {
     host.repoFiles.set(BASELINE_SOURCE.toLowerCase(), new Map());
     expect(await new SettingsRollout(host, tracker).rollOut(SHA, "v1.4.0")).toEqual([]);
     expect(host.settingWrites).toEqual([]);
+  });
+});
+
+describe("updateBranchSha", () => {
+  it("GivenBranches_WhenRead_ThenOnlyAnUpdateBranchNamesASha", () => {
+    expect(updateBranchSha("baseline/update-abc1234")).toBe("abc1234");
+    expect(updateBranchSha("baseline/update-ABC1234")).toBeNull();
+    expect(updateBranchSha("baseline/update-abc1234x")).toBeNull();
+    expect(updateBranchSha("m1.2/feature")).toBeNull();
+  });
+});
+
+describe("SettingsRollout after a merge (AI-577)", () => {
+  let host: InMemoryCodeHost;
+  let tracker: InMemoryWorkTracker;
+  const MERGE = "e".repeat(40);
+  const record = (version: string) => JSON.stringify({ version, updated: "2026-12-06" });
+
+  beforeEach(async () => {
+    host = new InMemoryCodeHost([repo(BASELINE_SOURCE), repo(WEB)]);
+    const own = new Map<string, string>();
+    for (const f of CONFIG_FILES) {
+      const p = `platform/baseline/github/${f}`;
+      own.set(p, readFileSync(new URL(p, ROOT), "utf8"));
+    }
+    host.repoFiles.set(BASELINE_SOURCE.toLowerCase(), own);
+    host.repoFiles.set(WEB.toLowerCase(), new Map([[".andy/baseline.json", record(SHA)]]));
+    seedReads(host, WEB);
+    host.commitRanges.set(`${SHA}...main`, {
+      status: "ahead",
+      commits: { items: [], complete: true },
+    });
+    tracker = new InMemoryWorkTracker();
+    await tracker.createProject({ name: "AI", key: "AI", repos: [BASELINE_SOURCE] });
+    await tracker.createProject({ name: "Web", key: "WEB", repos: [WEB] });
+  });
+
+  const merged = (headRef: string, repoName = WEB) => ({
+    repo: repoName,
+    number: 7,
+    headRef,
+    mergeSha: MERGE,
+  });
+
+  it("GivenABaselineUpdatePrMerged_WhenFollowedUp_ThenThatRepoGetsTheRulesets", async () => {
+    const result = await new SettingsRollout(host, tracker).afterUpdateMerge(
+      merged(`baseline/update-${SHA.slice(0, 7)}`),
+    );
+    expect(result).toMatchObject({ repo: WEB, result: "incomplete" });
+    const names = host.settingWrites.map((w) => (w.body as { name: string }).name);
+    expect(names).toEqual(["protect-main", "protect-release-tags", "create-release-tags"]);
+    // Only managed checks: the source-only ones (e.g. sandbox-self-test) never reach a managed repo.
+    const main = host.settingWrites[0]!.body as { rules: { type: string; parameters?: never }[] };
+    const checks = JSON.stringify(main.rules);
+    expect(checks).toContain('"check"');
+    expect(checks).not.toContain("sandbox-self-test");
+    // The 403s land on the project's one Needs-you ticket, with the fix linked.
+    const [ticket] = await tracker.listTickets("web");
+    expect(ticket?.title).toBe(NEEDS_YOU_TITLE);
+    expect(ticket?.body).toContain("https://github.com/settings/installations");
+  });
+
+  it("GivenAnyOtherBranchMerged_WhenFollowedUp_ThenNothingIsReadOrWritten", async () => {
+    const rollout = new SettingsRollout(host, tracker);
+    expect(await rollout.afterUpdateMerge(merged("m1.2/feature"))).toBeNull();
+    expect(host.settingWrites).toEqual([]);
+    expect(await tracker.listTickets("web")).toEqual([]);
+  });
+
+  it("GivenTheSourceRepo_WhenAnUpdateBranchMerges_ThenTheAppNeverWritesIt", async () => {
+    const rollout = new SettingsRollout(host, tracker);
+    const pr = merged(`baseline/update-${SHA.slice(0, 7)}`, BASELINE_SOURCE);
+    expect(await rollout.afterUpdateMerge(pr)).toBeNull();
+    expect(host.settingWrites).toEqual([]);
+  });
+
+  it("GivenARecordNamingAnotherBaseline_WhenFollowedUp_ThenNothingIsWrittenAndNeedsYouSaysWhy", async () => {
+    host.repoFiles.get(WEB.toLowerCase())!.set(".andy/baseline.json", record("f".repeat(40)));
+    const result = await new SettingsRollout(host, tracker).afterUpdateMerge(
+      merged(`baseline/update-${SHA.slice(0, 7)}`),
+    );
+    expect(result).toMatchObject({ repo: WEB, result: "failed" });
+    expect(result && "error" in result ? result.error : "").toMatch(/doesn't name baseline/);
+    expect(host.settingWrites).toEqual([]);
+    expect((await tracker.listTickets("web")).map((t) => t.title)).toEqual([NEEDS_YOU_TITLE]);
+  });
+
+  it("GivenARecordNamingACommitOffTheSourcesMain_WhenFollowedUp_ThenNothingIsWritten", async () => {
+    // A fork PR's commit is readable through the source repo: it must not choose the rules.
+    host.commitRanges.set(`${SHA}...main`, {
+      status: "diverged",
+      commits: { items: [], complete: true },
+    });
+    const result = await new SettingsRollout(host, tracker).afterUpdateMerge(
+      merged(`baseline/update-${SHA.slice(0, 7)}`),
+    );
+    expect(result).toMatchObject({ repo: WEB, result: "failed" });
+    expect(result && "error" in result ? result.error : "").toMatch(/not a commit on/);
+    expect(host.settingWrites).toEqual([]);
+  });
+
+  it("GivenAHangingRepo_WhenAnUpdateMergeIsFollowedUp_ThenTimedOutWithOneNeedsYouTicket", async () => {
+    // Adversarial review: the webhook's merge follow-up must end at its deadline, not GitHub's.
+    const slow = Object.assign(Object.create(host) as InMemoryCodeHost, {
+      readRepoSetting: () => new Promise<never>(() => {}),
+    });
+    const result = await new SettingsRollout(slow, tracker, 5).afterUpdateMerge(
+      merged(`baseline/update-${SHA.slice(0, 7)}`),
+    );
+    expect(result).toMatchObject({ repo: WEB, result: "timed_out" });
+    const tickets = await tracker.listTickets("web");
+    expect(tickets.map((t) => t.title)).toEqual([NEEDS_YOU_TITLE]);
+    expect(tickets[0]!.body).toContain(`apply ${WEB}`);
+  });
+
+  it("GivenNoDeliveryBudgetLeft_WhenAnUpdateMergeIsFollowedUp_ThenNothingIsWrittenAndNeedsYouSaysSo", async () => {
+    // Adversarial review: slow earlier webhook steps leave 0 ms; the repo goes on Needs-you.
+    const result = await new SettingsRollout(host, tracker, 0).afterUpdateMerge(
+      merged(`baseline/update-${SHA.slice(0, 7)}`),
+    );
+    expect(result).toMatchObject({ repo: WEB, result: "timed_out" });
+    expect(host.settingWrites).toEqual([]);
+    expect((await tracker.listTickets("web")).map((t) => t.title)).toEqual([NEEDS_YOU_TITLE]);
+  });
+
+  const sourcePr = (paths: string[]) =>
+    host.pullRequests.set(7, {
+      files: { items: paths.map((path) => ({ path, previousPath: null })), complete: true },
+    } as never);
+
+  it("GivenASourcePrChangedTheRuleset_WhenMerged_ThenAndyGetsOneNeedsYouTicketWithCommands", async () => {
+    sourcePr(["platform/baseline/github/ruleset-main.json", "README.md"]);
+    const rollout = new SettingsRollout(host, tracker);
+    const key = await rollout.afterSourceMerge({ number: 7, mergeSha: MERGE });
+    const tickets = await tracker.listTickets("ai");
+    expect(tickets.map((t) => t.title)).toEqual([SOURCE_NEEDS_YOU_TITLE]);
+    expect(key).toBe(tickets[0]!.key);
+    expect(tickets[0]!.needsAttention).toBe(true);
+    expect(tickets[0]!.body).toContain(`#${MERGE} apply ${BASELINE_SOURCE}`);
+    expect(tickets[0]!.body).toContain(`https://github.com/${BASELINE_SOURCE}/settings/rules`);
+    // The App still writes nothing on the source.
+    expect(host.settingWrites).toEqual([]);
+    // A second ruleset merge updates the same ticket with the newer commit.
+    const next = "a".repeat(40);
+    await rollout.afterSourceMerge({ number: 7, mergeSha: next });
+    const again = await tracker.listTickets("ai");
+    expect(again).toHaveLength(1);
+    expect(again[0]!.body).toContain(`#${next} apply`);
+  });
+
+  it("GivenNoDeliveryBudgetLeft_WhenASourceRulesetMergeIsFollowedUp_ThenNothingReadAndARedeliveryAsks", async () => {
+    sourcePr(["platform/baseline/github/ruleset-main.json"]);
+    const rollout = new SettingsRollout(host, tracker);
+    expect(await rollout.afterSourceMerge({ number: 7, mergeSha: MERGE, budgetMs: 0 })).toBeNull();
+    expect(await tracker.listTickets("ai")).toEqual([]);
+    // The redelivery, with time left, asks Andy.
+    expect(
+      await rollout.afterSourceMerge({ number: 7, mergeSha: MERGE, budgetMs: 5_000 }),
+    ).not.toBeNull();
+  });
+
+  it("GivenAHangingChangedFilesRead_WhenASourceMergeIsFollowedUp_ThenItStopsAtTheBudget", async () => {
+    const slow = Object.assign(Object.create(host) as InMemoryCodeHost, {
+      listChangedFiles: () => new Promise<never>(() => {}),
+    });
+    expect(
+      await new SettingsRollout(slow, tracker).afterSourceMerge({
+        number: 7,
+        mergeSha: MERGE,
+        budgetMs: 5,
+      }),
+    ).toBeNull();
+    expect(await tracker.listTickets("ai")).toEqual([]);
+  });
+
+  it("GivenASourcePrWithoutRulesetChanges_WhenMerged_ThenNoTicket", async () => {
+    sourcePr(["platform/baseline/github/labels.json", "README.md"]);
+    expect(
+      await new SettingsRollout(host, tracker).afterSourceMerge({ number: 7, mergeSha: MERGE }),
+    ).toBeNull();
+    expect(await tracker.listTickets("ai")).toEqual([]);
+  });
+});
+
+describe("withPinnedChecks (AI-577)", () => {
+  const cfg = (checks: string[], extra: object = {}) =>
+    ({
+      ...extra,
+      ruleset: {
+        name: "protect-main",
+        rules: [
+          { type: "deletion" },
+          {
+            type: "required_status_checks",
+            parameters: {
+              strict_required_status_checks_policy: false,
+              required_status_checks: checks.map((context) => ({ context, integration_id: 1 })),
+            },
+          },
+        ],
+      },
+    }) as never;
+  const checksOf = (c: unknown) =>
+    (
+      c as {
+        ruleset: { rules: { parameters?: { required_status_checks?: { context: string }[] } }[] };
+      }
+    ).ruleset.rules
+      .flatMap((r) => r.parameters?.required_status_checks ?? [])
+      .map((x) => x.context);
+
+  it("GivenANewerMainWithChecksTheRepoLacks_WhenPinned_ThenOnlyChecksBothRequireAreKept", () => {
+    const tip = cfg(["check", "scans", "e2e"], { labels: ["tip"] });
+    const pinned = cfg(["check", "e2e", "old-check"], { labels: ["old"] });
+    const out = withPinnedChecks(tip, pinned) as unknown as { labels: string[] };
+    expect(checksOf(out)).toEqual(["check", "e2e"]);
+    // Everything else comes from main: an older baseline never brings back its own settings.
+    expect(out.labels).toEqual(["tip"]);
+  });
+
+  it("GivenTheSameChecks_WhenPinned_ThenMainsConfigUnchanged", () => {
+    const tip = cfg(["check"]);
+    expect(withPinnedChecks(tip, cfg(["check", "extra"]))).toBe(tip);
   });
 });
