@@ -1,4 +1,5 @@
 import {
+  ACTIVE_RUN_STATUSES,
   LIVE_WEEKLY_REVIEW_TYPES,
   SYSTEM_REVIEW_LIST_MAX,
   WEEKLY_REVIEW_STEPS,
@@ -32,7 +33,10 @@ import { projectSkipReason } from "./weekly-reviews";
  * - **Findings:** high or critical findings open over 7 days, counted from the first of the
  *   consecutive runs that reported them (the same risk id, or the same title for other sources).
  *
- * Off types (the project's weekly switch) and disabled, paused or repo-less projects get none.
+ * Off types (the project's weekly switch) and disabled, paused or repo-less projects get none; a
+ * type with a task in flight gets no stale or failed row. A not-applicable run counts as a good
+ * run for staleness (its week was looked at; it says what would make it apply) but never as the
+ * run whose findings show.
  */
 
 const DAY_MS = 86_400_000;
@@ -92,7 +96,11 @@ function firstSeen(
 ) {
   let since = latest.ranAt;
   const chain = newestFirst.filter(
-    (r) => r.source.kind === latest.source.kind && r.ranAt <= latest.ranAt && r.id !== latest.id,
+    (r) =>
+      r.source.kind === latest.source.kind &&
+      r.verdict !== "not_applicable" &&
+      r.ranAt <= latest.ranAt &&
+      r.id !== latest.id,
   );
   for (const r of chain) {
     const g = sameFinding(r, f);
@@ -112,6 +120,7 @@ export function systemReviewAlerts(
   runs: readonly SystemReviewRun[],
   endedTasks: readonly Pick<Run, "id" | "step" | "status" | "endedAt" | "error">[],
   nowMs: number,
+  activeSteps: ReadonlySet<string> = new Set(),
 ): SystemReviewAlert[] {
   const out: SystemReviewAlert[] = [];
   for (const state of page.types) {
@@ -128,7 +137,9 @@ export function systemReviewAlerts(
       runNow: state.runNow,
       start: state.start,
     };
-    const health = healthAlert(project.id, state, ofType, endedTasks, nowMs);
+    // A task of the type already in flight (a retry, a Run now) settles stale and failed alike.
+    const running = isWeekly(type) && activeSteps.has(WEEKLY_REVIEW_STEPS[type]);
+    const health = running ? null : healthAlert(project.id, state, ofType, endedTasks, nowMs);
     if (health) out.push({ ...base, ...health });
     const findings = findingsAlert(project.id, state, ofType, nowMs);
     if (findings) out.push({ ...base, ...findings });
@@ -212,7 +223,12 @@ function findingsAlert(
   ofType: SystemReviewRun[],
   nowMs: number,
 ): AlertBody | null {
-  const latest = state.latest;
+  // A not-applicable week reviews nothing, so it neither shows nor settles findings: the last run
+  // that did review carries them (the Reviews page card shows the newest run either way).
+  const latest =
+    state.latest && state.latest.verdict !== "not_applicable"
+      ? state.latest
+      : (ofType.find((r) => r.verdict !== "not_applicable") ?? null);
   if (!latest) return null;
   const cutoff = nowMs - REVIEW_FINDING_ALERT_DAYS * DAY_MS;
   const old = latest.findings
@@ -249,19 +265,23 @@ type Clock = () => Date;
 export class SystemReviewAlertsReader {
   private cache: { at: number; alerts: SystemReviewAlert[] } | null = null;
   private inflight: Promise<SystemReviewAlert[]> | null = null;
+  /** Bumped by `invalidate`: a load begun before it neither fills the cache nor serves later reads. */
+  private generation = 0;
 
   constructor(
     private readonly deps: {
       tracker: Pick<WorkTracker, "listProjects">;
       store: Pick<SystemReviewStore, "list">;
-      runs: Pick<RunStore, "listEndedBetween">;
+      runs: Pick<RunStore, "listEndedBetween" | "listActive">;
       now: Clock;
     },
   ) {}
 
   /** Drops the cached read: after Run now or a finding's decision. */
   invalidate(): void {
+    this.generation += 1;
     this.cache = null;
+    this.inflight = null;
   }
 
   async read(canRead?: (projectId: string) => Promise<boolean>): Promise<SystemReviewAlert[]> {
@@ -276,13 +296,16 @@ export class SystemReviewAlertsReader {
   private async readAll(): Promise<SystemReviewAlert[]> {
     const nowMs = this.deps.now().getTime();
     if (this.cache && nowMs - this.cache.at < REVIEW_ALERTS_CACHE_MS) return this.cache.alerts;
-    this.inflight ??= this.load(nowMs).finally(() => {
-      this.inflight = null;
+    if (this.inflight) return this.inflight;
+    const generation = this.generation;
+    const loading = this.load(nowMs, generation).finally(() => {
+      if (this.inflight === loading) this.inflight = null;
     });
-    return this.inflight;
+    this.inflight = loading;
+    return loading;
   }
 
-  private async load(nowMs: number): Promise<SystemReviewAlert[]> {
+  private async load(nowMs: number, generation: number): Promise<SystemReviewAlert[]> {
     let projects: Project[];
     try {
       projects = await this.deps.tracker.listProjects();
@@ -303,13 +326,13 @@ export class SystemReviewAlertsReader {
         }),
     );
     const alerts = per.flat();
-    this.cache = { at: nowMs, alerts };
+    if (generation === this.generation) this.cache = { at: nowMs, alerts };
     return alerts;
   }
 
   private async forProject(project: Project, nowMs: number): Promise<SystemReviewAlert[]> {
     const weeklyOn = LIVE_WEEKLY_REVIEW_TYPES.some((t) => project.systemReviews[t]);
-    const [runs, ended] = await Promise.all([
+    const [runs, ended, active] = await Promise.all([
       this.deps.store.list(project.id, SYSTEM_REVIEW_LIST_MAX),
       weeklyOn
         ? this.deps.runs.listEndedBetween(
@@ -319,9 +342,13 @@ export class SystemReviewAlertsReader {
             TASK_READ_MAX,
           )
         : { runs: [], complete: true },
+      weeklyOn ? this.deps.runs.listActive(project.id) : [],
     ]);
     const page = projectSystemReviews(project, runs, nowMs);
-    return systemReviewAlerts(project, page, runs, ended.runs, nowMs);
+    const activeSteps = new Set(
+      active.filter((r) => ACTIVE_RUN_STATUSES.includes(r.status)).map((r) => r.step),
+    );
+    return systemReviewAlerts(project, page, runs, ended.runs, nowMs, activeSteps);
   }
 }
 

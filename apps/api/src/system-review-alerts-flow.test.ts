@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { REPO, createdApp, githubApp } from "./github/test-app";
 import { ClientMetadataResolver } from "./mcp/client-metadata";
 import { mcpCaller } from "./mcp/test-client";
+import type { ProjectAccess } from "./project-access";
 
 /**
  * AI-591: review rows in Needs-you over REST and MCP (ADR-0148 parity): the inbox, the counts and
@@ -19,7 +20,7 @@ const PUBLIC_URL = "http://localhost";
 const DAY = 86_400_000;
 const daysAgo = (n: number) => new Date(Date.now() - n * DAY).toISOString();
 
-async function setup() {
+async function setup(projectAccess?: ProjectAccess) {
   const grants = new InMemoryOAuthGrantStore();
   const systemReviews = new InMemorySystemReviewStore();
   const t = githubApp(
@@ -29,6 +30,7 @@ async function setup() {
       milestones: new InMemoryMilestoneStore(),
       milestoneReviews: new InMemoryMilestoneReviewStore(),
       systemReviews,
+      ...(projectAccess ? { projectAccess } : {}),
     },
   );
   await t.connections.save({ ...createdApp, connectedAt: "2026-11-03T00:00:00Z" });
@@ -89,6 +91,26 @@ describe("review rows in Needs-you over REST and MCP (AI-591)", () => {
     const arch = page.json.types.find((x: { type: string }) => x.type === "architecture");
     expect(arch.runNow).toBe(true);
     expect(page.json.types.find((x: { type: string }) => x.type === "security").runNow).toBe(false);
+  });
+
+  it("GivenACallerWhoCantReadTheProject_WhenTheInboxIsRead_ThenItsRowsAndRunNowAreHidden", async () => {
+    const access: ProjectAccess = { canRead: () => Promise.resolve(false) };
+    const { mcp, rest, project, systemReviews } = await setup(access);
+    await systemReviews.put(
+      systemReviewRun({ projectId: project.id, ranAt: daysAgo(20), findings: [] }),
+    );
+
+    expect((await rest("/api/needs-you")).json.systemReviewAlerts).toEqual([]);
+    const listed = await mcp("list_needs_me");
+    expect(listed.data.systemReviewAlerts).toEqual([]);
+    expect(listed.data.counts.reviews).toBe(0);
+    const runNow = await mcp("run_system_review", { project: "TRL", type: "architecture" });
+    expect(runNow).toMatchObject({ isError: true, text: expect.stringMatching(/not found/) });
+    const viaRest = await rest(
+      `/api/projects/${project.id}/system-reviews/architecture/run`,
+      "POST",
+    );
+    expect(viaRest.status).toBe(404);
   });
 
   it("GivenSecurity_WhenRunNowIsAsked_ThenTheRouteRejectsTheType", async () => {

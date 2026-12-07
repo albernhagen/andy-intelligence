@@ -14,7 +14,7 @@ Where Andy sees the state of each project's architecture, security, design and p
 
 **Terms:** a _run_ is one stored review; _stale_ means never run or older than 14 days (`SYSTEM_REVIEW_STALE_DAYS`); _open_ means not yet ticketed or dismissed.
 
-**Start actions today:** security opens the repo's `system-security-review.yml` workflow page (Run workflow) when it is stale or never ran. Architecture, design and product show **Run now** (AI-591) while their weekly switch is on: it starts this week's review at once, past the weekly cap of 2 (Andy's press, not an automatic start); it is refused when the week's run already landed, one is running, or the project is paused. MCP `run_system_review` (`project`, `type`) does the same.
+**Start actions today:** security opens the repo's `system-security-review.yml` workflow page (Run workflow) when it is stale or never ran. Architecture, design and product show **Run now** (AI-591) while their weekly switch is on and this week's run hasn't landed: it starts this week's review at once, past the weekly cap of 2 (Andy's press, not an automatic start); it is refused when the week's run already landed, one is running, or the project is paused. MCP `run_system_review` (`project`, `type`) does the same.
 
 **How to use:** open a finding, press **Create ticket** (a ticket in Ideas with the finding in its body; its key links from the finding) or **Dismiss…** with a reason. A milestone review's finding is decided through that milestone review (the same as its page). A security finding is decided on its run, and the decision carries to the same risk id in the repo's next merged review. Managed projects get the page with no step.
 
@@ -37,4 +37,4 @@ A review type that needs Andy becomes one inbox row (AI-591), counted in the Nee
 | Failed        | The newest weekly task of the type failed after the last stored run (its error quoted), or the newest security run read less than a coverage floor. |
 | Open findings | High or critical findings open over 7 days, counted from the first of the consecutive runs that reported them (same risk id, or same title).        |
 
-Not flagged: a type whose weekly switch is off, and disabled, paused or repo-less projects. The rows are computed on read (no stored state), at most once a minute per instance; Run now and a finding's decision refresh them.
+Not flagged: a type whose weekly switch is off, disabled, paused or repo-less projects, and stale or failed while a task of the type is running. A not-applicable week counts as a run for staleness, but findings come from the last run that did review. The rows are computed on read (no stored state), at most once a minute per instance; Run now and a finding's decision refresh them.

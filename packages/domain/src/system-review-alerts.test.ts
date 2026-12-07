@@ -65,7 +65,12 @@ const task = (over: Partial<Run>) =>
     ...over,
   }) as Run;
 
-function alertsOf(p: Project, runs: SystemReviewRun[], tasks: Run[] = []) {
+function alertsOf(
+  p: Project,
+  runs: SystemReviewRun[],
+  tasks: Run[] = [],
+  active: ReadonlySet<string> = new Set(),
+) {
   const sorted = [...runs].sort((a, b) => b.ranAt.localeCompare(a.ranAt));
   return systemReviewAlerts(
     p,
@@ -73,6 +78,7 @@ function alertsOf(p: Project, runs: SystemReviewRun[], tasks: Run[] = []) {
     sorted,
     tasks,
     NOW.getTime(),
+    active,
   );
 }
 
@@ -130,6 +136,32 @@ describe("review alerts in Needs-you (AI-591)", () => {
     });
     expect(rows[0]!.reason).toContain("turn cap reached");
     expect(rows[0]!.reason).toContain(day(daysAgo(22)));
+  });
+
+  it("GivenARetryInFlight_WhenRead_ThenNoFailedOrStaleRowForThatType", () => {
+    const runs = [weekly("2026-11-16", daysAgo(22))];
+    const rows = alertsOf(project(), runs, [task({})], new Set(["architecture-review"]));
+
+    expect(rows).toEqual([]);
+  });
+
+  it("GivenANotApplicableWeekAfterAnOpenHighFinding_WhenRead_ThenTheFindingStillShows", () => {
+    const na = systemReviewRun({
+      ...weekly("2026-12-07", daysAgo(1)),
+      verdict: "not_applicable",
+      summary: "Not applicable: no brief",
+    });
+    const rows = alertsOf(project(), [weekly("2026-11-30", daysAgo(9), [finding()]), na]);
+
+    expect(rows.map((r) => r.kind)).toEqual(["findings"]);
+    expect(rows[0]!.since).toBe(daysAgo(9));
+  });
+
+  it("GivenThisWeeksWeeklyRunLanded_WhenRead_ThenItsCardOffersNoRunNow", () => {
+    const page = projectSystemReviews(project(), [weekly("2026-12-07", daysAgo(1))], NOW.getTime());
+    const byType = Object.fromEntries(page.types.map((t) => [t.type, t.runNow]));
+
+    expect(byType).toEqual({ architecture: false, security: false, design: true, product: true });
   });
 
   it("GivenAFailureOlderThanTheLastRunOrFollowedByASuccess_WhenRead_ThenNoFailedRow", () => {
@@ -233,6 +265,37 @@ describe("SystemReviewAlertsReader", () => {
     await reader.read();
     expect(list).toHaveBeenCalledTimes(2);
     expect(await reader.read(async () => false)).toEqual([]);
+  });
+
+  it("GivenALoadInFlight_WhenInvalidatedMidway_ThenItsOldResultIsNeitherCachedNorServedAfter", async () => {
+    const p = await tracker.createProject({ name: "Trail", key: "TRL", repos: ["o/r"] });
+    await store.put(security(daysAgo(20), { projectId: p.id }));
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const realList = store.list.bind(store);
+    // The first read takes its snapshot, then waits: the change lands while it is in flight.
+    const list = vi.spyOn(store, "list").mockImplementationOnce(async (...args) => {
+      const snapshot = await realList(...args);
+      await gate;
+      return snapshot;
+    });
+    const reader = new SystemReviewAlertsReader({
+      tracker,
+      store,
+      runs: new InMemoryRunStore(() => now),
+      now: () => now,
+    });
+
+    const before = reader.read();
+    await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(1));
+    await store.put(security(daysAgo(1), { projectId: p.id }));
+    reader.invalidate();
+    const after = reader.read();
+    release();
+
+    expect((await before).map((a) => a.kind)).toEqual(["stale"]);
+    expect(await after).toEqual([]);
+    expect(await reader.read()).toEqual([]);
   });
 
   it("GivenAStoreThatFails_WhenRead_ThenThatProjectIsLeftOutAndNothingThrows", async () => {
