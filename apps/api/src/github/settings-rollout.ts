@@ -162,8 +162,8 @@ export const SOURCE_NEEDS_YOU_TITLE = "Apply andy-intelligence's changed ruleset
 const SOURCE_RULES_URL = `https://github.com/${BASELINE_SOURCE}/settings/rules`;
 
 /**
- * A merged update PR's source commit prefix (`baseline/update-<sha7>`, or with AI-585's
- * `-<config8>`), or null for any other branch.
+ * A merged update PR's source commit prefix (`baseline/update-<sha7>`, or `-<config8>` after it
+ * when it wrote overrides: AI-585), or null for any other branch.
  */
 export function updateBranchSha(headRef: string): string | null {
   const branch = baselineBranch(headRef);
