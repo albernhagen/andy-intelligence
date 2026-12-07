@@ -3,6 +3,7 @@ import {
   InMemoryMilestoneReviewStore,
   InMemoryMilestoneStore,
   InMemoryRunStore,
+  InMemorySystemReviewStore,
   InMemoryWorkTracker,
   type MilestoneReviewOutput,
   type Project,
@@ -16,6 +17,7 @@ import { MilestoneReviewService } from "./milestone-review";
 import { waitingReason } from "./milestone-review-text";
 import { MilestoneService } from "./milestone-service";
 import { RunService } from "./runs";
+import { SystemReviewService } from "./system-reviews";
 import { WorkflowExecutor } from "./test-executor";
 import { TicketService } from "./tickets";
 
@@ -66,6 +68,7 @@ describe("milestone reviews (AI-483)", () => {
   let epic: Ticket;
   let story: Ticket;
   let milestoneId: string;
+  let systemStore: InMemorySystemReviewStore;
 
   const callerOf = async (runId: string): Promise<RunExecutor> =>
     (await runs.get(runId))!.executor!;
@@ -110,7 +113,18 @@ describe("milestone reviews (AI-483)", () => {
     await milestones.setEpicMilestone(project.id, epic.id, m.id, OWNER);
     story = await tickets.create(project.id, { title: "Log form", parentId: epic.id }, OWNER);
     epic = (await tracker.getTicket(project.id, epic.id))!;
-    reviews = new MilestoneReviewService(synced, store, milestoneStore, tickets, runs, () => NOW);
+    // AI-583: as services.ts wires it, the system review record mirrors each result and decision.
+    systemStore = new InMemorySystemReviewStore();
+    const systemReviews = new SystemReviewService(systemStore, store, milestoneStore, () => NOW);
+    reviews = new MilestoneReviewService(
+      synced,
+      store,
+      milestoneStore,
+      tickets,
+      runs,
+      () => NOW,
+      (p, m) => systemReviews.recordMilestoneReview(p, m),
+    );
     service = new RunService(
       synced,
       runs,
@@ -661,5 +675,70 @@ describe("milestone reviews (AI-483)", () => {
     expect(
       waitingReason({ status: "failed", error: "The review failed.", starts: 3 }, 0, 0, true),
     ).toBe("The review failed. Mark it done. The next milestone waits until then.");
+  });
+
+  describe("system review record (AI-583)", () => {
+    it("GivenNoResultYet_WhenTheReviewRuns_ThenNothingIsRecorded", async () => {
+      await finish();
+      expect(await systemStore.list(project.id, 10)).toEqual([]);
+    });
+
+    it("GivenAResultLands_WhenRecorded_ThenOneRunPerSectionWithItsFindingsAndVerdict", async () => {
+      await finish();
+      const runId = (await review())!.runId!;
+      await land(runId, output());
+
+      const recorded = await systemStore.list(project.id, 10);
+      expect(recorded.map((r) => r.type).sort()).toEqual(["architecture", "product", "security"]);
+      const byType = Object.fromEntries(recorded.map((r) => [r.type, r]));
+      expect(byType.architecture).toMatchObject({
+        verdict: "pass",
+        findings: [],
+        findingsTotal: 0,
+      });
+      expect(byType.security).toMatchObject({
+        verdict: "concerns",
+        summary: "One unchecked input.",
+        ranAt: NOW.toISOString(),
+        severityCounts: { critical: 0, high: 1, medium: 0, low: 0 },
+        source: {
+          kind: "milestone_review",
+          milestoneId,
+          milestoneName: "M1: Log runs",
+          reviewRunId: runId,
+        },
+        findings: [{ id: "security-1", title: "Unchecked input", status: "open", ticketKey: null }],
+      });
+      expect(byType.product!.verdict).toBe("pass");
+    });
+
+    it("GivenFindings_WhenAndyTicketsOrDismissesThem_ThenEachDecisionIsStoredOnItsFinding", async () => {
+      await finish();
+      await land((await review())!.runId!, output(epic.key));
+
+      const { ticket } = await reviews.decide(
+        project.id,
+        milestoneId,
+        "product-1",
+        { decision: "ticket" },
+        OWNER,
+      );
+      await reviews.decide(
+        project.id,
+        milestoneId,
+        "security-1",
+        { decision: "dismiss", reason: "Input is checked server-side." },
+        OWNER,
+      );
+
+      const recorded = await systemStore.list(project.id, 10);
+      const find = (type: string) => recorded.find((r) => r.type === type)!.findings[0];
+      expect(find("product")).toMatchObject({ status: "ticketed", ticketKey: ticket!.key });
+      expect(find("security")).toMatchObject({
+        status: "dismissed",
+        reason: "Input is checked server-side.",
+        ticketKey: null,
+      });
+    });
   });
 });

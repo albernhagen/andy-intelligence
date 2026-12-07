@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { test } from "./test";
+import { expect } from "./screen-expect";
 
 /**
  * AI-243: M9.8, rebuilt by AI-376: Models. The default routing (only the Claude subscription on)
@@ -20,7 +21,7 @@ test("models: global routing with a skipped fallback and the save bar", async ({
   await expect(sheet).toBeHidden();
   await expect(fast.getByText("Skipped: provider off")).toBeVisible();
   await expect(form.getByText("1 unsaved change")).toBeVisible();
-  await expect(form).toHaveScreenshot("models.png");
+  await expect(form).toShowScreen("models.png");
 });
 
 /**
@@ -40,5 +41,5 @@ test("project routing: AI's routing section with the Claude API locked on", asyn
     "true",
   );
   await expect(modes.getByRole("listitem")).toHaveCount(5);
-  await expect(section).toHaveScreenshot("project-routing.png");
+  await expect(section).toShowScreen("project-routing.png");
 });

@@ -12,7 +12,10 @@ description: >-
   action. Run after actions/checkout (fetch-depth 2 on a PR). Sharding (AI-513): with
   `shard-total` above 1, this job runs only its part of each config's tests (Playwright's own
   `--shard`, split by test when the config sets `fullyParallel: true`, else by file); a shard left
-  with no tests passes, but a config with no tests at all fails.
+  with no tests passes, but a config with no tests at all fails. Stress mode (AI-600): with
+  `repeat-each` above 1 it runs every test that many times with retries 0 (and `workers`,
+  `global-timeout-minutes` when set), and writes a summary naming each test that failed in any
+  repeat (scripts/e2e-stress-summary.mjs); e2e-stress.yml runs it weekly, off the PR path.
 
 inputs:
   base-ref:
@@ -24,6 +27,17 @@ inputs:
   shard-total:
     description: How many shard jobs split the tests. 1 runs them all here.
     default: "1"
+  repeat-each:
+    description: >-
+      Stress mode above 1 (AI-600): run every test this many times, retries 0, and summarize which
+      tests failed in which repeats. At most 20.
+    default: "1"
+  workers:
+    description: Playwright workers (more than the runner's cores stresses timing). Empty keeps the config's.
+    default: ""
+  global-timeout-minutes:
+    description: Cap on each config's whole run, overriding the config's globalTimeout. Empty keeps the config's.
+    default: ""
 
 runs:
   using: composite
@@ -68,26 +82,51 @@ runs:
       env:
         SHARD_INDEX: ${{ inputs.shard-index }}
         SHARD_TOTAL: ${{ inputs.shard-total }}
+        REPEAT_EACH: ${{ inputs.repeat-each }}
+        WORKERS: ${{ inputs.workers }}
+        GLOBAL_TIMEOUT_MINUTES: ${{ inputs.global-timeout-minutes }}
       run: |
         shard=()
+        extra=()
         if ! [[ "$SHARD_INDEX" =~ ^[1-9][0-9]*$ && "$SHARD_TOTAL" =~ ^[1-9][0-9]*$ ]] || [ "$SHARD_INDEX" -gt "$SHARD_TOTAL" ]; then
           echo "::error title=e2e::bad shard $SHARD_INDEX/$SHARD_TOTAL"; exit 1
         fi
+        # Stress mode (AI-600): every test REPEAT_EACH times, never retried, so a test that passes
+        # only sometimes fails the run. Capped (ADR-0191): at most 20 repeats and 32 workers.
+        if ! [[ "$REPEAT_EACH" =~ ^[1-9][0-9]*$ ]] || [ "$REPEAT_EACH" -gt 20 ] \
+          || ! [[ -z "$WORKERS" || ( "$WORKERS" =~ ^[1-9][0-9]*$ && "$WORKERS" -le 32 ) ]] \
+          || ! [[ -z "$GLOBAL_TIMEOUT_MINUTES" || "$GLOBAL_TIMEOUT_MINUTES" =~ ^[1-9][0-9]*$ ]]; then
+          echo "::error title=e2e::bad stress input: repeat-each '$REPEAT_EACH', workers '$WORKERS', global-timeout-minutes '$GLOBAL_TIMEOUT_MINUTES'"; exit 1
+        fi
+        stress=false
+        [ "$REPEAT_EACH" -eq 1 ] || { stress=true; extra+=(--repeat-each="$REPEAT_EACH" --retries=0 --reporter=list,json,html); }
+        [ -z "$WORKERS" ] || extra+=(--workers="$WORKERS")
+        [ -z "$GLOBAL_TIMEOUT_MINUTES" ] || extra+=(--global-timeout="$((GLOBAL_TIMEOUT_MINUTES * 60000))")
         # A shard can get no tests of a small suite: that passes. The whole suite still runs, since
         # the shards together cover every test. An empty suite still fails: when sharding, each
         # config is first listed whole, and `--list` fails with "No tests found".
         [ "$SHARD_TOTAL" -eq 1 ] || shard=(--shard="$SHARD_INDEX/$SHARD_TOTAL" --pass-with-no-tests)
         status=0
+        n=0
         while IFS= read -r dir; do
           [ -n "$dir" ] || continue
+          n=$((n + 1))
+          report="$RUNNER_TEMP/e2e-stress-$n.json"
+          # Only a stress run writes the JSON report its summary reads.
+          json=()
+          [ "$stress" = false ] || json=(env PLAYWRIGHT_JSON_OUTPUT_FILE="$report")
           echo "::group::playwright in $dir"
           if ! (cd "$dir" && pnpm exec playwright install --with-deps \
             && { [ "$SHARD_TOTAL" -eq 1 ] || pnpm exec playwright test --list > /dev/null; } \
-            && pnpm exec playwright test --ignore-snapshots "${shard[@]}"); then
+            && "${json[@]}" pnpm exec playwright test --ignore-snapshots "${shard[@]}" "${extra[@]}"); then
             echo "::error title=e2e::Playwright checks failed in $dir"
             status=1
           fi
           echo "::endgroup::"
+          if [ "$stress" = true ]; then
+            node "$GITHUB_ACTION_PATH/../../../scripts/e2e-stress-summary.mjs" "$report" "$dir" \
+              | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}" || true
+          fi
         done < "$RUNNER_TEMP/e2e-dirs"
         exit "$status"
     - name: Upload test results

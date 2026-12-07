@@ -32,7 +32,8 @@ import type { MergeVerdict } from "./merge-verdict";
  *   and caps flag its ticket (Andy's Needs-you inbox), a PR no longer clean gets a ticket comment.
  * - **Hold** (AI-382, ADR-0154): while a required check has failed on the default branch's head
  *   (`main_red` in the verdict), the head entry waits and nothing merges or syncs; its own hold
- *   cap is paused. The repo's record keeps when the hold began; past `MAX_MAIN_RED_HOLD_MS` one
+ *   cap is paused, and the next entry is judged (AI-596, ADR-0219: a PR that contains the red tip
+ *   and passes every red check fixes main and merges through the hold). The repo's record keeps when the hold began; past `MAX_MAIN_RED_HOLD_MS` one
  *   Needs-you note names the failing checks. The first judgement with main not red releases it,
  *   from a check-run event (main's checks finishing) or a push: no polling.
  *
@@ -71,17 +72,25 @@ export type QueueJudgement =
   /** Closed, merged, or no longer one of ours. */
   | { state: "gone"; detail: string }
   /** Clean and contains `baseSha`, the default branch's tip it was judged on. */
-  | { state: "merge"; headSha: string; baseRef: string; baseSha: string }
+  | ({ state: "merge"; headSha: string; baseRef: string; baseSha: string } & MainRedFix)
   /** Clean except that it lacks the default branch's tip. */
   | { state: "behind"; headSha: string }
   /** Clean or not, it can't merge: a required check failed on the default branch's head. */
   | { state: "held"; headSha: string; checks: string[]; mainSha: string | null }
   /** Checks, reviews or a sync still running, or a fact not readable yet. */
-  | { state: "pending"; headSha: string; reasons: string[] }
+  | ({ state: "pending"; headSha: string; reasons: string[] } & MainRedFix)
   /** A check failed. */
-  | { state: "failed"; headSha: string; reasons: string[] }
+  | ({ state: "failed"; headSha: string; reasons: string[] } & MainRedFix)
   /** Not clean for another reason (mode, label, kept path, ticket stage, a veto). */
-  | { state: "ineligible"; headSha: string; reasons: string[] };
+  | ({ state: "ineligible"; headSha: string; reasons: string[] } & MainRedFix);
+
+/**
+ * AI-596 (ADR-0219): main is red but this head fixes it, so its verdict has no `main_red`. Such a
+ * judgement never releases the hold, whatever else it waits on: main is still red.
+ */
+interface MainRedFix {
+  fixesMainRed?: boolean;
+}
 
 export type QueueMergeResult =
   { merged: true; sha: string | null } | { merged: false; error: string };
@@ -198,6 +207,7 @@ type Step =
 const mainNotRed = (j: QueueJudgement) =>
   j.state !== "gone" &&
   j.state !== "held" &&
+  !("fixesMainRed" in j && j.fixesMainRed) &&
   !("reasons" in j && j.reasons.some((r) => r === "main_red" || r === "main_checks_unknown"));
 
 /** Log fields of a hold: since when and on which checks. */
@@ -588,11 +598,13 @@ export class MergeQueue {
     switch (j.state) {
       case "held":
         await this.hold(repo, head, j.checks, j.mainSha);
-        // Paused while held: the head's own hold cap starts again once main is green.
-        return wait(`main_red: ${j.checks.join(", ") || "a required check failed"}`, {
-          headSha: j.headSha,
-          judgedSince: null,
-        });
+        // Paused while held: the head's own hold cap starts again once main is green. AI-596
+        // (ADR-0219): the next entry is judged too, so a fix queued behind it can merge.
+        return wait(
+          `main_red: ${j.checks.join(", ") || "a required check failed"}`,
+          { headSha: j.headSha, judgedSince: null },
+          "skip",
+        );
       case "gone":
         return drop(j.detail, "none");
       case "failed":

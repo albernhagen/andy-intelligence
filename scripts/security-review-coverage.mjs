@@ -11,12 +11,16 @@
 //   check  --scope <scope.json> --log <execution.json> --root <workspace> [--report <file>]
 //          [--run-url <url>]              Coverage from the agent's Read calls; writes the report
 //                                         (docs/security/review-coverage.md); exit 1 below a floor.
+//                                         The report ends with a machine-readable block (AI-583):
+//                                         coverage and the open risks, for the control plane's
+//                                         system review record, read once when the PR merges.
 //   stamp  [--date YYYY-MM-DD]            threat-model.md front matter: version = main's + 1,
 //                                         last_reviewed, reviewed_by (deterministic, not the agent).
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { RISK_ID, statusOf } from "./risks.mjs";
+import { RISK_ID, RISKS_DIR, SEVERITIES, compareIds, parseRisk, statusOf } from "./risks.mjs";
 
 /** A merged review's subject exactly (squash adds " (#n)"); never a line in a commit body. */
 export const REVIEW_SUBJECT = /^Security: system review \d{4}-\d{2}-\d{2}( \(#\d+\))?$/;
@@ -244,7 +248,7 @@ export function coverage(scope, read) {
 const pct = (r) => `${Math.floor(r * 100)}%`;
 
 /** docs/security/review-coverage.md: written by CI after each review, never by the agent. */
-export function renderReport({ cov, scope, date, runUrl, totalReads, end }) {
+export function renderReport({ cov, scope, date, runUrl, totalReads, end, openRisks = [] }) {
   const ok = Object.values(cov).every((c) => c.ok);
   const out = [
     "---",
@@ -288,7 +292,75 @@ export function renderReport({ cov, scope, date, runUrl, totalReads, end }) {
     out.push("", `Not read (${missed.length}${missed.length > 25 ? ", first 25" : ""}):`, "");
     for (const m of missed.slice(0, 25)) out.push(`- ${m}`);
   }
+  out.push("", recordBlock(cov, openRisks));
   return out.join("\n") + "\n";
+}
+
+/** Open risks the record block lists at most (worst first); the rest are only counted. */
+export const RECORD_RISKS_MAX = 100;
+/** A risk's title in the block: the start of its **Risk:** paragraph, at most this long. */
+const RECORD_TITLE_MAX = 200;
+export const RECORD_START = "<!-- system-review-record";
+
+/**
+ * Risk files with status `open` (mitigated, accepted and closed ones are not findings), worst
+ * first, as `{ id, severity, title }`. A malformed file is skipped: `risks.mjs` fails CI on it.
+ * @param {{ name: string, text: string }[]} files
+ */
+export function openRiskList(files) {
+  const out = [];
+  for (const { name, text } of files) {
+    if (!RISK_ID.test(name.replace(/\.md$/, ""))) continue;
+    let r;
+    try {
+      r = parseRisk(name, text);
+    } catch {
+      continue;
+    }
+    if (r.status !== "open") continue;
+    const flat = r.risk.replace(/\s+/g, " ").trim();
+    const title = flat.length > RECORD_TITLE_MAX ? `${flat.slice(0, RECORD_TITLE_MAX - 1)}…` : flat;
+    out.push({ id: r.id, severity: r.severity, title });
+  }
+  const rank = (s) => SEVERITIES.indexOf(s);
+  return out.sort((a, b) => rank(a.severity) - rank(b.severity) || compareIds(a.id, b.id));
+}
+
+/**
+ * AI-583 (ADR-0218): the block the control plane reads when the review PR merges: coverage per
+ * scope and the open risks (capped). JSON inside an HTML comment, with `<` and `>` escaped so
+ * risk text can never close the comment; Markdown renderers hide it.
+ */
+export function recordBlock(cov, openRisks) {
+  const record = {
+    version: 1,
+    coverage: Object.entries(cov).map(([scope, c]) => ({
+      scope,
+      label: LABELS[scope],
+      required: c.required,
+      read: c.read,
+      floor: c.floor,
+    })),
+    openRisks: openRisks.slice(0, RECORD_RISKS_MAX),
+    openRisksTotal: openRisks.length,
+    openRisksBySeverity: Object.fromEntries(
+      SEVERITIES.map((sev) => [sev, openRisks.filter((r) => r.severity === sev).length]),
+    ),
+  };
+  const json = JSON.stringify(record).replace(/</g, "\\u003c").replace(/>/g, "\\u003e");
+  return `${RECORD_START}\n${json}\n-->`;
+}
+
+/** The repo's risk files under `root`, for `openRiskList`; none when the folder is missing. */
+function riskFiles(root) {
+  const dir = join(root, RISKS_DIR);
+  let names;
+  try {
+    names = readdirSync(dir).filter((n) => n.endsWith(".md"));
+  } catch {
+    return [];
+  }
+  return names.map((name) => ({ name, text: readFileSync(join(dir, name), "utf8") }));
 }
 
 /** threat-model.md front matter: version = base's + 1, last_reviewed, reviewed_by. */
@@ -357,7 +429,8 @@ function main(argv) {
   if (cmd === "check") {
     const scope = JSON.parse(readFileSync(arg(argv, "--scope"), "utf8"));
     const messages = parseLog(readFileSync(arg(argv, "--log"), "utf8"));
-    const read = readPaths(messages, arg(argv, "--root") ?? cwd);
+    const root = arg(argv, "--root") ?? cwd;
+    const read = readPaths(messages, root);
     const end = sessionEnd(messages);
     const cov = coverage(scope, read);
     const report = renderReport({
@@ -367,6 +440,7 @@ function main(argv) {
       runUrl: arg(argv, "--run-url"),
       totalReads: read.size,
       end,
+      openRisks: openRiskList(riskFiles(root)),
     });
     const out = arg(argv, "--report");
     if (out) writeFileSync(out, report);

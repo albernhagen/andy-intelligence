@@ -2,11 +2,13 @@ import type { Firestore } from "@google-cloud/firestore";
 import {
   CONFIG_CHANGE_LIST_MAX,
   GLOBAL_ENTITY_ID,
+  PLATFORM_FEEDBACK_LIMITS,
   appendedReason,
   ConfigChange,
   ProposalLookupCursor,
   WorkTrackerError,
   type ConfigChangeDecision,
+  type ConfigChangeScope,
   type ConfigChangeStore,
   type CreatePendingOutcome,
 } from "@andy/contracts";
@@ -29,9 +31,15 @@ const newestFirst = (a: ConfigChange, b: ConfigChange) =>
  * pending cap and decisions run inside transactions (serializable, queries included), so
  * concurrent proposals can't both pass. Queries use equality filters only: no composite index.
  * Each project's lookup cursor (AI-137) is one document in `proposalLookupCursors/{projectId}`.
+ * Each project's platform-feedback slots (AI-567) are one document,
+ * `config/platformFeedback-{projectId}`: `{ day, taken }`, reset when the day changes.
  */
 export class FirestoreConfigChangeStore implements ConfigChangeStore {
-  constructor(private readonly db: Firestore) {}
+  constructor(
+    private readonly db: Firestore,
+    /** Test seam: the emulator suite gives each test its own slot prefix. */
+    private readonly slotPrefix = "platformFeedback",
+  ) {}
 
   private changes() {
     return typedCollection(this.db, collections.configChanges.path(), ConfigChange);
@@ -83,10 +91,10 @@ export class FirestoreConfigChangeStore implements ConfigChangeStore {
    * the read guard is far off; reaching it logs an error, as the newest may be missed.
    */
   async listForProject(projectId: string, limit = CONFIG_CHANGE_LIST_MAX): Promise<ConfigChange[]> {
-    // Settings and routing changes (AI-239) by `entityId`, milestone changes (AI-304) by
+    // Settings, routing (AI-239) and baseline config (AI-586) changes by `entityId`, milestone changes (AI-304) by
     // `projectId` (their `entityId` is the milestone or epic): one equality query each, merged.
     const snaps = await Promise.all([
-      ...["project", "routing"].map((entity) =>
+      ...["project", "routing", "baseline"].map((entity) =>
         this.changes()
           .where("entity", "==", entity)
           .where("entityId", "==", projectId)
@@ -250,6 +258,111 @@ export class FirestoreConfigChangeStore implements ConfigChangeStore {
       const next = ConfigChange.parse({ ...current, reason: appendedReason(current.reason, text) });
       tx.set(ref, next);
       return next;
+    });
+  }
+
+  async setScope(
+    id: string,
+    scope: ConfigChangeScope,
+    reason: string | null,
+  ): Promise<ConfigChange> {
+    return this.transition(id, "pending", (c) => ({ ...c, scope, scopeReason: reason }));
+  }
+
+  async route(id: string, by: string, at: string): Promise<ConfigChange> {
+    return this.transition(id, "pending", (c) => ({
+      ...c,
+      status: "routed",
+      scope: "platform",
+      decidedBy: by,
+      decidedAt: at,
+      platformTicket: null,
+    }));
+  }
+
+  async attachTicket(
+    id: string,
+    ticket: NonNullable<ConfigChange["platformTicket"]>,
+  ): Promise<ConfigChange> {
+    return this.transition(
+      id,
+      "routed",
+      (c) => ({ ...c, platformTicket: ticket }),
+      (c) => c.platformTicket === null,
+    );
+  }
+
+  async unroute(
+    id: string,
+    reason: string,
+    scope: ConfigChangeScope = "project",
+  ): Promise<ConfigChange> {
+    return this.transition(id, "routed", (c) => ({
+      ...c,
+      status: "pending",
+      scope,
+      scopeReason: reason,
+      decidedBy: null,
+      decidedAt: null,
+    }));
+  }
+
+  /**
+   * Equality filters only, sorted in memory (no composite index). Routed changes grow by at most
+   * the daily cap per project (plus Andy's own switches); the read guard logs when reached.
+   */
+  async listRouted(projectId: string | undefined, limit: number): Promise<ConfigChange[]> {
+    let query = this.changes().where("status", "==", "routed");
+    if (projectId !== undefined) query = query.where("projectId", "==", projectId);
+    const snap = await query.limit(CONFIG_CHANGE_PENDING_READ_MAX).get();
+    if (snap.size >= CONFIG_CHANGE_PENDING_READ_MAX) {
+      console.error(
+        JSON.stringify({
+          severity: "ERROR",
+          message: "routed config changes reached the read guard; the newest may be missing",
+          component: "config-change-store",
+          projectId: projectId ?? null,
+          read: snap.size,
+        }),
+      );
+    }
+    return snap.docs
+      .map((d) => d.data())
+      .sort((a, b) => (b.decidedAt ?? "").localeCompare(a.decidedAt ?? ""))
+      .slice(0, Math.min(limit, PLATFORM_FEEDBACK_LIMITS.listRouted));
+  }
+
+  async takeFeedbackSlot(projectId: string, day: string, cap: number): Promise<boolean> {
+    const ref = this.db
+      .collection(collections.config.path())
+      .doc(`${this.slotPrefix}-${projectId}`);
+    return this.db.runTransaction(async (tx) => {
+      const data = (await tx.get(ref)).data() as { day?: unknown; taken?: unknown } | undefined;
+      const taken = data?.day === day && typeof data.taken === "number" ? data.taken : 0;
+      if (taken >= cap) return false;
+      tx.set(ref, { day, taken: taken + 1 });
+      return true;
+    });
+  }
+
+  /** One status move in a transaction: `conflict` unless the change is in `from`. */
+  private async transition(
+    id: string,
+    from: ConfigChange["status"],
+    next: (c: ConfigChange) => ConfigChange,
+    allowed: (c: ConfigChange) => boolean = () => true,
+  ): Promise<ConfigChange> {
+    const ref = this.changes().doc(id);
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const current = snap.exists ? snap.data() : undefined;
+      if (!current) throw new WorkTrackerError("not_found", `config change ${id} not found`);
+      if (current.status !== from || !allowed(current)) {
+        throw new WorkTrackerError("conflict", `config change ${id} is ${current.status}`);
+      }
+      const changed = ConfigChange.parse(next(current));
+      tx.set(ref, changed);
+      return changed;
     });
   }
 }

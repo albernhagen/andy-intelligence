@@ -104,6 +104,8 @@ jobs:
         with:
           service: ${{ env.SERVICE }}
           region: ${{ env.REGION }}
+          # Terraform's runtime settings, shipped with the image (ADR-0215).
+          settings-secret: ${{ env.SERVICE }}-runtime-settings
           # By digest: exactly the image just built, and what the keep tag names.
           image: ${{ vars.GCP_IMAGE_REPO }}/control-plane@${{ steps.build.outputs.digest }}
           # The API refuses every host but PUBLIC_URL's, except /health (ADR-0044): elsewhere

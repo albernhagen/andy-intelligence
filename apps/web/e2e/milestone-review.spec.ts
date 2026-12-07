@@ -1,4 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { type Page } from "@playwright/test";
+import { test } from "./test";
+import { expect } from "./screen-expect";
 import type { MilestoneReview, MilestoneReviewView, WaitingMilestoneReview } from "@andy/contracts";
 import { expectPageFits, expectTouchTargets } from "./phone";
 import { expectShellLoaded } from "./shell";
@@ -90,7 +92,7 @@ test.describe("desktop", () => {
     await expect(section.getByRole("button", { name: "Mark review done (2 open)" })).toBeVisible();
     await expect(section.getByText("The next milestone waits")).toBeVisible();
     await expectShellLoaded(page);
-    await expect(section).toHaveScreenshot("milestone-review-waiting.png");
+    await expect(section).toShowScreen("milestone-review-waiting.png");
   });
 
   test("milestone page: dismiss asks for a reason", async ({ page }) => {
@@ -138,6 +140,6 @@ test.describe("phone", () => {
     await expect(section.getByRole("button", { name: "Mark review done (2 open)" })).toBeVisible();
     await expectPageFits(page);
     await expectTouchTargets(section);
-    await expect(section).toHaveScreenshot("phone-milestone-review-waiting.png");
+    await expect(section).toShowScreen("phone-milestone-review-waiting.png");
   });
 });

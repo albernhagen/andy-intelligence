@@ -2,6 +2,9 @@ import {
   InMemoryCodeEventLog,
   InMemoryCodeHost,
   InMemoryCodeHostConnectionStore,
+  InMemoryMilestoneReviewStore,
+  InMemoryMilestoneStore,
+  InMemorySystemReviewStore,
   InMemoryWorkTracker,
   InMemoryRunStore,
   type Stage,
@@ -111,6 +114,73 @@ describe("GitHub webhook receiver", () => {
     return app.request(WEBHOOK_PATH, { method: "POST", headers, body });
   }
 
+  it("GivenAMergedSystemSecurityReviewPR_WhenDelivered_ThenItIsRecordedAsASecurityRun", async () => {
+    // AI-583 (ADR-0218): one read of the merged coverage report; a redelivery reads nothing.
+    const systemReviews = new InMemorySystemReviewStore();
+    const connections = new InMemoryCodeHostConnectionStore();
+    await connections.save({
+      appId: "1",
+      slug: "andy-intelligence",
+      clientId: "Iv1",
+      owner: "albernhagen",
+      privateKey: "PEM",
+      webhookSecret: SECRET,
+      connectedAt: "2026-11-03T00:00:00.000Z",
+    });
+    app = createApp({
+      projectAccess: ownerOnlyAccess(),
+      verifier,
+      allowedEmails: new Set(["andy@example.com"]),
+      version: "test",
+      webConfig: { firebaseApiKey: "k", firebaseAuthDomain: "d", projectId: "p" },
+      tracker,
+      runs: new InMemoryRunStore(),
+      milestones: new InMemoryMilestoneStore(),
+      milestoneReviews: new InMemoryMilestoneReviewStore(),
+      systemReviews,
+      github: {
+        publicUrl: "https://cp.example",
+        connections,
+        codeHostFor: () => host,
+        events,
+        now: () => clock,
+      },
+    });
+    const block = {
+      version: 1,
+      coverage: [],
+      openRisks: [{ id: "R28", severity: "low", title: "Deployer federates by branch" }],
+      openRisksTotal: 1,
+      openRisksBySeverity: { critical: 0, high: 0, medium: 0, low: 1 },
+    };
+    host.files.set(
+      "docs/security/review-coverage.md",
+      `---\nresult: pass\n---\n\n<!-- system-review-record\n${JSON.stringify(block)}\n-->\n`,
+    );
+    const merged = prPayload();
+    merged.action = "closed";
+    Object.assign(merged.pull_request, {
+      state: "closed",
+      merged: true,
+      merge_commit_sha: "e".repeat(40),
+      title: "Security: system review 2026-12-06",
+      head: {
+        ref: "security/system-review-2026-12-06-1",
+        sha: "abc123",
+        repo: { full_name: REPO },
+      },
+    });
+    expect((await deliver({ payload: merged })).status).toBe(200);
+    const project = (await tracker.listProjects())[0]!;
+    const [run] = await systemReviews.list(project.id, 10);
+    expect(run).toMatchObject({
+      type: "security",
+      verdict: "pass",
+      findings: [{ id: "R28", status: "open" }],
+      source: { kind: "security_review_pr", repo: REPO, number: 31 },
+    });
+  });
+
   it("GivenAMergeThatPinsANewCliTag_WhenDelivered_ThenTheAppTagsTheMergeCommit", async () => {
     // AI-416 (ADR-0168): the baseline source's merge gets the tag its CLI pin names.
     const sha = "d".repeat(40);
@@ -123,6 +193,27 @@ describe("GitHub webhook receiver", () => {
     Object.assign(merged.pull_request, { state: "closed", merged: true, merge_commit_sha: sha });
     expect((await deliver({ payload: merged })).status).toBe(200);
     expect(host.tags.get(`${REPO}#v9.9.9`)).toBe(sha);
+  });
+
+  it("GivenASourceMergeThatChangesTheRuleset_WhenDelivered_ThenAndyIsAskedToApplyItOnce", async () => {
+    // AI-577: the App never writes the source's rules (ADR-0173); Andy gets one Needs-you ticket.
+    const sha = "d".repeat(40);
+    host.pullRequests.set(31, {
+      files: {
+        items: [{ path: "platform/baseline/github/ruleset-main.json", previousPath: null }],
+        complete: true,
+      },
+    } as never);
+    const merged = prPayload();
+    merged.action = "closed";
+    Object.assign(merged.pull_request, { state: "closed", merged: true, merge_commit_sha: sha });
+    expect((await deliver({ payload: merged })).status).toBe(200);
+    // A redelivery doesn't ask again.
+    expect((await deliver({ payload: merged })).status).toBe(200);
+    const asks = (await tracker.listTickets("ai")).filter((t) => t.needsAttention);
+    expect(asks.map((t) => t.title)).toEqual(["Apply andy-intelligence's changed ruleset"]);
+    expect(asks[0]!.body).toContain(`#${sha} apply ${REPO}`);
+    expect(host.settingWrites).toEqual([]);
   });
 
   it("GivenTheMergesOwnTag_WhenDeliveredAgain_ThenSettingsRollOutToManagedRepos", async () => {
@@ -160,6 +251,87 @@ describe("GitHub webhook receiver", () => {
     expect((await deliver({ payload: merged })).status).toBe(200);
     expect(host.settingWrites.map((w) => w.key)).toContain(`POST ${web}#rulesets`);
     expect(host.settingWrites.every((w) => !w.key.includes(REPO))).toBe(true);
+  });
+
+  describe("a managed repo's baseline update merge (AI-577)", () => {
+    const base = "d".repeat(40);
+    const mergeSha = "e".repeat(40);
+
+    beforeEach(async () => {
+      await tracker.createProject({ name: "Web", key: "WEB", repos: [WEB] });
+      for (const f of CONFIG_FILES) {
+        const p = `platform/baseline/github/${f}`;
+        host.files.set(p, readFileSync(new URL(`../../../../${p}`, import.meta.url), "utf8"));
+      }
+      host.repoFiles.set(
+        WEB.toLowerCase(),
+        new Map([[".andy/baseline.json", JSON.stringify({ version: base })]]),
+      );
+      host.commitRanges.set(`${base}...main`, {
+        status: "ahead",
+        commits: { items: [], complete: true },
+      });
+      // No administration grant: every read refused but the (empty) rulesets list.
+      for (const sub of [
+        "",
+        "vulnerability-alerts",
+        "automated-security-fixes",
+        "private-vulnerability-reporting",
+        "code-scanning/default-setup",
+        "actions/permissions",
+        "actions/permissions/workflow",
+        "labels/security-accepted",
+        "labels/review-accepted",
+        "labels/no-auto-sync",
+      ]) {
+        host.settings.set(`${WEB}#${sub}`, { status: 403, data: null });
+      }
+      host.settings.set(`${WEB}#rulesets?includes_parents=false`, { status: 200, data: [] });
+      // The agent environment exists, so AI-564's setup leaves the update merge to AI-577.
+      host.settings.set(`${WEB}#environments/agent`, { status: 200, data: { name: "agent" } });
+    });
+
+    const updateMerged = (pr: Record<string, unknown> = {}) => {
+      const merged = prPayload(WEB);
+      merged.action = "closed";
+      Object.assign(merged.pull_request, {
+        state: "closed",
+        merged: true,
+        merge_commit_sha: mergeSha,
+        head: {
+          ref: `baseline/update-${base.slice(0, 7)}`,
+          sha: "abc123",
+          repo: { full_name: WEB },
+        },
+        ...pr,
+      });
+      return merged;
+    };
+    const rulesetWrites = () =>
+      host.settingWrites.filter((w) => w.key === `POST ${WEB}#rulesets`).length;
+
+    it("GivenTheUpdatePrMerged_WhenDelivered_ThenTheRulesetsAreAppliedOnce", async () => {
+      expect((await deliver({ payload: updateMerged() })).status).toBe(200);
+      expect(rulesetWrites()).toBe(3);
+      // A redelivery re-runs nothing.
+      expect((await deliver({ payload: updateMerged() })).status).toBe(200);
+      expect(rulesetWrites()).toBe(3);
+      expect(host.settingWrites.every((w) => !w.key.includes(REPO))).toBe(true);
+    });
+
+    it("GivenAForkOrNoMergeCommit_WhenDelivered_ThenNothingIsApplied", async () => {
+      const fork = updateMerged({
+        head: {
+          ref: `baseline/update-${base.slice(0, 7)}`,
+          sha: "abc123",
+          repo: { full_name: "someone/web" },
+        },
+      });
+      expect((await deliver({ payload: fork, id: "d-fork" })).status).toBe(200);
+      const noSha = updateMerged({ merge_commit_sha: null });
+      expect((await deliver({ payload: noSha, id: "d-nosha" })).status).toBe(200);
+      expect(rulesetWrites()).toBe(0);
+    });
   });
 
   it("GivenANewRepositorysBaselinePrMerged_WhenDelivered_ThenTheAppCreatesItsAgentEnvironment", async () => {

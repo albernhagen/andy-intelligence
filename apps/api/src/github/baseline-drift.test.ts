@@ -1,5 +1,11 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { InMemoryCodeHost, InMemoryWorkTracker, type Project } from "@andy/contracts";
+import {
+  BaselineConfig,
+  InMemoryBaselineConfigStore,
+  InMemoryCodeHost,
+  InMemoryWorkTracker,
+  type Project,
+} from "@andy/contracts";
 import { parseReleaseNote } from "@andy/domain";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderFiles, type Manifest } from "../../../../platform/baseline/files.mjs";
@@ -7,6 +13,7 @@ import { pathsToRead } from "../../../../platform/baseline/plan.mjs";
 import {
   autoUpdateStart,
   BaselineDriftService,
+  diffUrl,
   MAX_AUTO_UPDATE_REPOS,
   parseRecord,
 } from "./baseline-drift";
@@ -338,6 +345,195 @@ describe("BaselineDriftService.autoUpdate (ADR-0202)", () => {
       { repo: "albernhagen/gone", result: "failed", error: "the App isn't installed" },
     ]);
     expect(await new BaselineDriftService(tracker, null).autoUpdate()).toEqual([]);
+  });
+});
+
+describe("BaselineDriftService with a baseline config (AI-585)", () => {
+  const KEPT_AT = "c".repeat(40);
+  /** A host whose source files read differently at `KEPT_AT`, as an older baseline would. */
+  class VersionedHost extends InMemoryCodeHost {
+    override async readFile(fullName: string, path: string, ref?: string) {
+      const text = await super.readFile(fullName, path);
+      return ref === KEPT_AT && text !== null && path === "lefthook.yml" ? `${text}# old\n` : text;
+    }
+  }
+  let host: VersionedHost;
+  let tracker: InMemoryWorkTracker;
+  let configs: InMemoryBaselineConfigStore;
+  let service: BaselineDriftService;
+  let project: Project;
+  let target: Map<string, string>;
+  let now: Date;
+  const setting = (state: "off" | "keep-local", reason: string, keptAtVersion: string | null) => ({
+    state,
+    reason,
+    keptAtVersion,
+    updatedAt: "2026-12-06T00:00:00.000Z",
+    updatedBy: OWNER,
+  });
+  const configure = async (extra: Partial<BaselineConfig>) => {
+    const prior = await configs.get(project.id);
+    now = new Date(now.getTime() + 60_000);
+    await configs.put(
+      BaselineConfig.parse({ projectId: project.id, updatedAt: now.toISOString(), ...extra }),
+      prior?.updatedAt ?? null,
+    );
+  };
+  const repoStatus = async () => {
+    const s = (await service.read(project.id)).repos[0]!;
+    if (s.state !== "read") throw new Error(`not read: ${s.state} ${JSON.stringify(s)}`);
+    return s;
+  };
+  const merge = () => {
+    for (const f of host.baselineProposals.at(-1)!.proposal.files) target.set(f.path, f.content);
+  };
+
+  beforeEach(async () => {
+    host = new VersionedHost([repo(BASELINE_SOURCE), repo(TARGET)]);
+    host.branches.set(`${BASELINE_SOURCE.toLowerCase()}#main`, SOURCE_TIP);
+    host.repoFiles.set(BASELINE_SOURCE.toLowerCase(), sourceFiles());
+    target = new Map([["package.json", "{}\n"]]);
+    host.repoFiles.set(TARGET, target);
+    tracker = new InMemoryWorkTracker();
+    configs = new InMemoryBaselineConfigStore();
+    project = await tracker.createProject({ name: "Web", key: "WEB", repos: [TARGET] });
+    now = new Date("2026-12-06T00:00:00Z");
+    service = new BaselineDriftService(tracker, host, () => now, null, configs);
+  });
+
+  it("GivenAnOffWorkflowAndAKeptFile_WhenUpdated_ThenNeitherIsWrittenOrDriftAndTheRecordMirrorsThem", async () => {
+    await configure({
+      items: {
+        ".github/workflows/e2e.yml": setting("off", "No UI yet", null),
+        "lefthook.yml": setting("keep-local", "Own hooks", SOURCE_TIP),
+      },
+    });
+    target.set("lefthook.yml", "# ours\n");
+    const s = await repoStatus();
+    const drifted = s.drift.map((d) => d.path);
+    expect(drifted).not.toContain(".github/workflows/e2e.yml");
+    expect(drifted).not.toContain("lefthook.yml");
+    expect(s.deviations).toEqual([
+      expect.objectContaining({
+        path: ".github/workflows/e2e.yml",
+        state: "off",
+        reason: "No UI yet",
+      }),
+      expect.objectContaining({
+        path: "lefthook.yml",
+        state: "keep-local",
+        reason: "Own hooks",
+        baselineMoved: false,
+        diffUrl: null,
+      }),
+    ]);
+
+    const pr = await service.openUpdate(project.id, TARGET, OWNER);
+    expect(pr.files).not.toContain("lefthook.yml");
+    expect(pr.files).not.toContain(".github/workflows/e2e.yml");
+    const { proposal } = host.baselineProposals.at(-1)!;
+    const record = JSON.parse(
+      proposal.files.find((f) => f.path === ".andy/baseline.json")!.content,
+    );
+    expect(record.overrides).toEqual({
+      paths: {
+        ".github/workflows/e2e.yml": { state: "off", reason: "No UI yet" },
+        "lefthook.yml": { state: "keep-local", reason: "Own hooks" },
+      },
+      rules: {},
+    });
+    expect(proposal.body).toContain("Left as this project keeps them (2)");
+    expect(proposal.body).toContain("`No UI yet`");
+    expect(parseReleaseNote(proposal.body).problems).toEqual([]);
+
+    merge();
+    now = new Date(now.getTime() + 60_000);
+    const after = (await service.read(project.id, { refresh: true })).repos[0]!;
+    expect(after).toMatchObject({ state: "read", upToDate: true });
+    expect(target.get("lefthook.yml")).toBe("# ours\n");
+  });
+
+  it("GivenTheConfigChangesAfterAnUpdate_WhenRead_ThenTheRecordIsDriftTheAppRewrites", async () => {
+    await service.openUpdate(project.id, TARGET, OWNER);
+    merge();
+    await configure({ items: { "lefthook.yml": setting("off", "Not used", null) } });
+    const s = await repoStatus();
+    expect(s.drift).toEqual([
+      expect.objectContaining({
+        path: ".andy/baseline.json",
+        note: "records other baseline overrides",
+      }),
+    ]);
+    // Same baseline commit: the config-only update gets its own branch, merges, and clears.
+    const pr = await service.openUpdate(project.id, TARGET, OWNER);
+    expect(pr.files).toEqual([".andy/baseline.json"]);
+    expect(host.baselineProposals.at(-1)!.proposal.branch).toMatch(
+      /^baseline\/update-eeeeeee-[0-9a-f]{8}$/,
+    );
+    merge();
+    now = new Date(now.getTime() + 60_000);
+    expect((await service.read(project.id, { refresh: true })).repos[0]).toMatchObject({
+      state: "read",
+      upToDate: true,
+    });
+    // Back to following everything: the record's overrides go, on yet another branch.
+    await configure({});
+    const back = await service.openUpdate(project.id, TARGET, OWNER);
+    expect(back.files).toEqual([".andy/baseline.json"]);
+    const branches = host.baselineProposals.map((p) => p.proposal.branch);
+    expect(new Set(branches).size).toBe(branches.length);
+  });
+
+  it("GivenAKeptFileWhoseBaselineChangedSince_WhenRead_ThenItIsFlaggedWithADiffLink", async () => {
+    await configure({ items: { "lefthook.yml": setting("keep-local", "Own hooks", KEPT_AT) } });
+    const kept = (await repoStatus()).deviations[0]!;
+    expect(kept).toMatchObject({ path: "lefthook.yml", baselineMoved: true });
+    expect(kept.diffUrl).toBe(diffUrl("lefthook.yml", KEPT_AT, SOURCE_TIP));
+    expect(kept.diffUrl).toMatch(
+      new RegExp(
+        `^https://github.com/${BASELINE_SOURCE}/compare/c{40}\\.\\.\\.e{40}#diff-[0-9a-f]{64}$`,
+      ),
+    );
+  });
+
+  it("GivenAFloorPathStoredOff_WhenUpdated_ThenItIsStillWritten", async () => {
+    await configure({
+      items: {
+        ".github/workflows/secret-scan.yml": setting("off", "Stored before the floor", null),
+      },
+    });
+    expect((await repoStatus()).deviations).toEqual([]);
+    const pr = await service.openUpdate(project.id, TARGET, OWNER);
+    expect(pr.files).toContain(".github/workflows/secret-scan.yml");
+  });
+
+  it("GivenAPausedProject_WhenTheSourceMoves_ThenNoAutomaticPrOpensUntilThePauseEnds", async () => {
+    await configure({ autoUpdatePausedUntil: "2026-12-10T00:00:00.000Z" });
+    expect(await service.autoUpdate()).toEqual([{ repo: TARGET, result: "paused" }]);
+    expect(host.baselineProposals).toEqual([]);
+    // The button still opens one.
+    await service.openUpdate(project.id, TARGET, OWNER);
+    expect(host.baselineProposals).toHaveLength(1);
+    host.baselineProposals.length = 0;
+    target.clear();
+    now = new Date("2026-12-11T00:00:00Z");
+    host.branches.set(`${BASELINE_SOURCE.toLowerCase()}#main`, "f".repeat(40));
+    expect(await service.autoUpdate()).toEqual([
+      expect.objectContaining({ repo: TARGET, result: "opened" }),
+    ]);
+  });
+
+  it("GivenTheConfigUnreadable_WhenReadOrUpdated_ThenNothingIsWritten", async () => {
+    vi.spyOn(configs, "get").mockRejectedValue(new Error("firestore down"));
+    expect((await service.read(project.id)).repos[0]).toMatchObject({
+      state: "error",
+      error: expect.stringContaining("baseline config"),
+    });
+    await expect(service.openUpdate(project.id, TARGET, OWNER)).rejects.toThrow("firestore down");
+    expect(await service.autoUpdate()).toEqual([
+      { repo: TARGET, result: "failed", error: "firestore down" },
+    ]);
+    expect(host.baselineProposals).toEqual([]);
   });
 });
 

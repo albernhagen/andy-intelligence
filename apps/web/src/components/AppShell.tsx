@@ -28,7 +28,7 @@ import { QuotaBanner } from "@/components/QuotaBanner";
 import { QuotaGauge, QuotaMeters } from "@/components/QuotaGauge";
 import { Kbd } from "@/components/ui/kbd";
 import { useWaitingCounts, waitingLabel } from "@/components/useWaitingCounts";
-import { useProjects } from "@/lib/queries";
+import { useBaselineConfig, useProjects } from "@/lib/queries";
 import { tabTitle, waitingInScope } from "@/lib/tab-title";
 import {
   ALL,
@@ -43,7 +43,11 @@ import {
   type Section,
 } from "@/lib/scope";
 import { destinations, settingsLinks, type NavItem } from "@/lib/shell-routes";
-import { PROJECT_SETTINGS_SECTIONS, projectSettingsSection } from "@/lib/project-settings-sections";
+import {
+  PROJECT_SETTINGS_SECTIONS,
+  deviationLabel,
+  projectSettingsSection,
+} from "@/lib/project-settings-sections";
 import { THEMES, useTheme, type Theme } from "@/lib/theme";
 import { useIsPhone } from "@/lib/use-phone";
 import { KeyboardShortcuts } from "@/components/KeyboardShortcuts";
@@ -284,6 +288,9 @@ function SettingsGroup(props: { scope: Scope; pathname: string; settings: NavIte
   const onProjectSettings =
     projectId !== null && pathname.replace(/\/$/, "") === projectSettingsPath(projectId);
   const currentSection = onProjectSettings ? projectSettingsSection(hash) : null;
+  // AI-586: Baseline shows how many items deviate from the baseline.
+  const deviations = useBaselineConfig(projectId ?? "", projectId !== null && open).data
+    ?.deviations;
   const global = settings.filter((l) => l.to.startsWith("/settings/"));
   return (
     <nav aria-label="Settings" className="flex flex-col gap-0.5">
@@ -314,6 +321,9 @@ function SettingsGroup(props: { scope: Scope; pathname: string; settings: NavIte
                     current: s.id === currentSection,
                   }}
                   hash={s.id}
+                  {...(s.id === "baseline" && deviations
+                    ? { count: deviations, countLabel: deviationLabel(deviations) }
+                    : {})}
                 />
               ))}
               <SubGroupLabel>All projects</SubGroupLabel>
@@ -349,6 +359,7 @@ function SideGroupLabel({ children }: { children: ReactNode }) {
 function SideLink({
   item,
   count,
+  countLabel,
   mark,
   hash,
 }: {
@@ -356,6 +367,8 @@ function SideLink({
   /** A section on the page (AI-528: project settings), so the link opens it. */
   hash?: string;
   count?: number | null;
+  /** What `count` counts, for screen readers; default: waiting. */
+  countLabel?: string;
   /** A project's mark before its name (AI-393). */
   mark?: ReactNode;
 }) {
@@ -367,7 +380,7 @@ function SideLink({
       // own hash, so every section isn't marked at once (AI-528).
       activeOptions={hash ? { includeHash: true } : undefined}
       aria-current={item.current ? "page" : undefined}
-      aria-label={count ? `${item.label} ${waitingLabel(count)}` : undefined}
+      aria-label={count ? `${item.label} ${countLabel ?? waitingLabel(count)}` : undefined}
       className={cn(
         "flex h-8 items-center justify-between gap-2 rounded-md px-2 text-sm font-medium text-muted-foreground hover:bg-raised hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
         item.current && "bg-raised text-foreground ring-1 ring-border",

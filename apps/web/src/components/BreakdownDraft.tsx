@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { unwrap, useApi } from "@/lib/api";
 import { kickAutoPlan } from "@/lib/auto-plan-kick";
+import { scrollIntoViewGently } from "@/lib/motion";
 
 /**
  * A waiting epic breakdown (AI-526): each question sits on the drafted ticket it changes, so Andy
@@ -169,7 +170,7 @@ function QuestionsOverview({ asked }: { asked: Asked[] }) {
 function jumpTo(questionId: string) {
   const el = document.getElementById(questionAnchor(questionId));
   if (!el) return;
-  el.scrollIntoView({ block: "start", behavior: "smooth" });
+  scrollIntoViewGently(el, { block: "start" });
   el.focus({ preventScroll: true });
   history.replaceState(null, "", `#${questionAnchor(questionId)}`);
 }

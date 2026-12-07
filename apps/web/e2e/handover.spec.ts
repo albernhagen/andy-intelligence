@@ -1,4 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { type Page } from "@playwright/test";
+import { test } from "./test";
+import { expect } from "./screen-expect";
 import { expectPageFits } from "./phone";
 import { expectShellLoaded } from "./shell";
 
@@ -7,10 +9,7 @@ import { expectShellLoaded } from "./shell";
  * waits on a kept path) and next up with why nothing starts, at 1280 and 390 px.
  */
 
-const SEED_NOW = new Date("2026-11-04T15:00:00.000Z");
-
 async function handover(page: Page) {
-  await page.clock.setFixedTime(SEED_NOW);
   await page.goto("/p/ai/whats-new");
   await expectShellLoaded(page);
   await expect(page.getByRole("region", { name: "Open PRs" })).toBeVisible();
@@ -20,7 +19,7 @@ async function handover(page: Page) {
 
 test("handover: open PRs and next up on What's new", async ({ page }) => {
   const aside = await handover(page);
-  await expect(aside).toHaveScreenshot("handover.png");
+  await expect(aside).toShowScreen("handover.png");
 });
 
 test.describe("phone", () => {
@@ -36,6 +35,6 @@ test.describe("phone", () => {
       .evaluate((el) => {
         (el as HTMLElement).style.display = "none";
       });
-    await expect(aside).toHaveScreenshot("phone-handover.png");
+    await expect(aside).toShowScreen("phone-handover.png");
   });
 });

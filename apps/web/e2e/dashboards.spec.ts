@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { test } from "./test";
+import { expect } from "./screen-expect";
 import { expectShellLoaded } from "./shell";
 import { mockDashboards, settleCharts } from "./dashboard-fixtures";
 
@@ -15,5 +16,5 @@ test("dashboards: a project's eight weeks", async ({ page }) => {
   await expect(spend.getByRole("row", { name: /^All projects/ })).toBeVisible();
   await expect(spend.getByText("No paid spend this month.")).toBeVisible();
   await settleCharts(page);
-  await expect(page).toHaveScreenshot("dashboards.png");
+  await expect(page).toShowScreen("dashboards.png");
 });

@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { test } from "./test";
+import { expect } from "./screen-expect";
 import { expectPageFits } from "./phone";
 
 /**
@@ -15,7 +16,7 @@ test("phone shell: inbox", async ({ page }) => {
   const width = await page.evaluate(() => document.querySelector("header")!.scrollWidth);
   expect(width).toBeLessThanOrEqual(390);
   await expectPageFits(page);
-  await expect(page).toHaveScreenshot("phone-shell-inbox.png");
+  await expect(page).toShowScreen("phone-shell-inbox.png");
 });
 
 test("phone shell: inbox, dark", async ({ page }) => {
@@ -23,11 +24,10 @@ test("phone shell: inbox, dark", async ({ page }) => {
   await page.goto("/p/ai/inbox");
   await expect(page.getByText("Dropping a card opens the ticket").first()).toBeVisible();
   await expect(page.getByRole("link", { name: "Needs you 7" })).toBeVisible();
-  await expect(page).toHaveScreenshot("phone-shell-inbox-dark.png");
+  await expect(page).toShowScreen("phone-shell-inbox-dark.png");
 });
 
 test("phone shell: More menu open on the board", async ({ page }) => {
-  await page.clock.setFixedTime(new Date("2026-11-04T15:00:00.000Z"));
   await page.goto("/p/ai");
   await expect(page.getByText("Story side panel").first()).toBeVisible();
   await expect(page.getByRole("link", { name: "Needs you 7" })).toBeVisible();
@@ -35,5 +35,5 @@ test("phone shell: More menu open on the board", async ({ page }) => {
   await expect(page.getByRole("menuitem", { name: "Project settings" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Sign out" })).toBeVisible();
   await expectPageFits(page);
-  await expect(page).toHaveScreenshot("phone-shell-board-more.png");
+  await expect(page).toShowScreen("phone-shell-board-more.png");
 });
