@@ -287,7 +287,7 @@ describe("SettingsRollout", () => {
 describe("updateBranchSha", () => {
   it("GivenBranches_WhenRead_ThenOnlyAnUpdateBranchNamesASha", () => {
     expect(updateBranchSha("baseline/update-abc1234")).toBe("abc1234");
-    expect(updateBranchSha("baseline/update-abc1234-0123abcd")).toBe("abc1234");
+    expect(updateBranchSha("baseline/update-abc1234-0f1e2d3c")).toBe("abc1234"); // AI-585
     expect(updateBranchSha("baseline/update-ABC1234")).toBeNull();
     expect(updateBranchSha("baseline/update-abc1234x")).toBeNull();
     expect(updateBranchSha("m1.2/feature")).toBeNull();
