@@ -21,6 +21,7 @@ import {
 import { InboxAllClear } from "@/components/inbox/AllClear";
 import { InboxBreakdown } from "@/components/inbox/InboxBreakdown";
 import { InboxTicketCard } from "@/components/inbox/InboxTicketCard";
+import { NowStrip } from "@/components/inbox/NowStrip";
 import { MilestoneInterviewsWaiting } from "@/components/MilestoneInterviewQuestions";
 import { MilestoneReviewsWaiting } from "@/components/MilestoneReview";
 import { MergeDetail, mergeWhy } from "@/components/inbox/MergesWaiting";
@@ -147,6 +148,7 @@ export function InboxPage() {
   if (phone)
     return (
       <section className="space-y-4">
+        <NowStrip projectId={projectId} />
         {heading}
         <ProjectPlansWaiting projectId={projectId} />
         {breakdownsFailed}
@@ -169,65 +171,69 @@ export function InboxPage() {
       </section>
     );
 
+  // AI-545: the Now strip sits above the list and detail: what runs, what's stuck, what shipped.
   return (
-    <section className="grid min-h-[calc(100dvh-2rem)] grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)] overflow-hidden rounded-lg border border-border">
-      <div className="space-y-4 border-r border-border p-3">
-        {heading}
-        <ProjectPlansWaiting projectId={projectId} />
-        {breakdownsFailed}
-        <MilestoneInterviewsWaiting projectId={projectId} />
-        <MilestoneReviewsWaiting projectId={projectId} />
-        <AutoPlanHolds projectId={projectId} />
-        <EpicsToBreakDown projectId={projectId} skipKeys={draftedKeys} />
-        {nothing && <p className="text-muted-foreground">Nothing needs you.</p>}
-        {groupsOf(entries).map(({ title, rows }) => (
-          <section key={title ?? "tickets"} aria-label={title ?? "Tickets"} className="space-y-1">
-            {title && (
-              <h3 className="px-2 text-xs font-medium text-muted-foreground">
-                {title} <span className="tabular-nums">{rows.length}</span>
-              </h3>
-            )}
-            <ul className="space-y-0.5">
-              {rows.map((e) => {
-                const i = entries.indexOf(e);
-                return (
-                  <li key={e.id}>
-                    <Row entry={e} picked={i === index} onPick={() => pick(i)} />
-                  </li>
-                );
-              })}
-            </ul>
-            {title === MERGE_GROUP && waitingMerges.truncated && (
-              <p className="px-2 text-xs text-muted-foreground">
-                More tickets are in review than one read checks: some PRs may be missing.
-              </p>
-            )}
-            {title === ALERT_GROUP && dependencyAlerts.truncated && (
-              <p className="px-2 text-xs text-muted-foreground">
-                More repos or alerts than one read checks: some alerts may be missing.
-              </p>
-            )}
-          </section>
-        ))}
-        <ConfigChanges projectId={projectId} />
-        <ModelPricesToConfirm />
-      </div>
-      <div id={DETAIL_ID} data-nav-detail-root className="space-y-3 bg-raised px-6 py-4">
-        {current ? (
-          <>
-            <QueuePlace index={index} count={entries.length} />
-            {/* Keyed: the next item never inherits the settled one's typed answer. */}
-            <Detail key={current.id} entry={current} />
-          </>
-        ) : nothing ? (
-          <InboxAllClear projectId={projectId} />
-        ) : (
-          <p className="text-muted-foreground">
-            The items on the left open their own page: j / k to move, Enter to open.
-          </p>
-        )}
-      </div>
-    </section>
+    <div className="space-y-3">
+      <NowStrip projectId={projectId} />
+      <section className="grid min-h-[calc(100dvh-2rem)] grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)] overflow-hidden rounded-lg border border-border">
+        <div className="space-y-4 border-r border-border p-3">
+          {heading}
+          <ProjectPlansWaiting projectId={projectId} />
+          {breakdownsFailed}
+          <MilestoneInterviewsWaiting projectId={projectId} />
+          <MilestoneReviewsWaiting projectId={projectId} />
+          <AutoPlanHolds projectId={projectId} />
+          <EpicsToBreakDown projectId={projectId} skipKeys={draftedKeys} />
+          {nothing && <p className="text-muted-foreground">Nothing needs you.</p>}
+          {groupsOf(entries).map(({ title, rows }) => (
+            <section key={title ?? "tickets"} aria-label={title ?? "Tickets"} className="space-y-1">
+              {title && (
+                <h3 className="px-2 text-xs font-medium text-muted-foreground">
+                  {title} <span className="tabular-nums">{rows.length}</span>
+                </h3>
+              )}
+              <ul className="space-y-0.5">
+                {rows.map((e) => {
+                  const i = entries.indexOf(e);
+                  return (
+                    <li key={e.id}>
+                      <Row entry={e} picked={i === index} onPick={() => pick(i)} />
+                    </li>
+                  );
+                })}
+              </ul>
+              {title === MERGE_GROUP && waitingMerges.truncated && (
+                <p className="px-2 text-xs text-muted-foreground">
+                  More tickets are in review than one read checks: some PRs may be missing.
+                </p>
+              )}
+              {title === ALERT_GROUP && dependencyAlerts.truncated && (
+                <p className="px-2 text-xs text-muted-foreground">
+                  More repos or alerts than one read checks: some alerts may be missing.
+                </p>
+              )}
+            </section>
+          ))}
+          <ConfigChanges projectId={projectId} />
+          <ModelPricesToConfirm />
+        </div>
+        <div id={DETAIL_ID} data-nav-detail-root className="space-y-3 bg-raised px-6 py-4">
+          {current ? (
+            <>
+              <QueuePlace index={index} count={entries.length} />
+              {/* Keyed: the next item never inherits the settled one's typed answer. */}
+              <Detail key={current.id} entry={current} />
+            </>
+          ) : nothing ? (
+            <InboxAllClear projectId={projectId} />
+          ) : (
+            <p className="text-muted-foreground">
+              The items on the left open their own page: j / k to move, Enter to open.
+            </p>
+          )}
+        </div>
+      </section>
+    </div>
   );
 }
 

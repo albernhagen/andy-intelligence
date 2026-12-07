@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Onboarding, ProjectPlan } from "@andy/contracts";
-import { nextActions, type NextActionFacts } from "./next-actions";
+import { nextActions, outsideInbox, type NextActionFacts } from "./next-actions";
 
 const ANDY = new Set(["baseline_pr", "builds_on"]);
 const onboarding = (left: string[] = []) =>
@@ -154,5 +154,14 @@ describe("nextActions (AI-445)", () => {
       href: "https://github.com/o/r/commit/abc1234",
       linkLabel: "Open its checks",
     });
+  });
+
+  it("GivenInboxItemsAmongTheActions_WhenFilteredForTheBoard_ThenOnlyStepsOutsideTheInboxStay", () => {
+    const setup = { ...quiet.setup!, onboarding: onboarding(["builds_on"]) };
+    const actions = nextActions({ ...quiet, setup, needsYou: 2, blocked: 1 });
+    const kinds = (list: { kind: string }[]) => list.map((a) => a.kind);
+    expect(kinds(outsideInbox(actions))).toEqual(["setup", "blocked"]);
+    const breakDown = [{ ...actions[0]!, kind: "break_down" as const }];
+    expect(outsideInbox(breakDown)).toEqual([]);
   });
 });

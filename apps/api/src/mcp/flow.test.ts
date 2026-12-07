@@ -214,6 +214,7 @@ describe("MCP OAuth flow (MCP SDK client)", () => {
       "milestone_map",
       "move_ticket",
       "next_actions",
+      "now",
       "open_baseline_update",
       "plan_chat",
       "plan_chat_reset",

@@ -1,0 +1,142 @@
+import type { ReactNode } from "react";
+import { Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { durationText, runLabel } from "@andy/domain";
+import { TicketKey } from "@/components/TicketKey";
+import { unwrap, useApi } from "@/lib/api";
+import { useLivePoll } from "@/lib/live";
+
+/** Entries shown per group before "+N more"; the API sends at most 20. */
+const SHOWN = 5;
+
+/** The start of Andy's local day: "shipped today" counts from here. */
+function startOfToday(now = new Date()): string {
+  const d = new Date(now);
+  d.setHours(0, 0, 0, 0);
+  return d.toISOString();
+}
+
+/** `GET /api/now` (AI-545), polled fast while a task runs, else at the idle pace. */
+function useNow(projectId: string | undefined) {
+  const api = useApi();
+  const since = startOfToday();
+  return useQuery({
+    ...useLivePoll<{ counts: { running: number } }>("live", (d) => d.counts.running > 0),
+    queryKey: ["now", projectId ?? null, since],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/now", {
+          params: { query: { since, ...(projectId ? { project: projectId } : {}) } },
+        }),
+      ),
+  });
+}
+
+const minutesSince = (iso: string, now: number) => Math.floor((now - Date.parse(iso)) / 60_000);
+
+/**
+ * The inbox's Now strip (AI-545): what the system is doing while Andy looks at what waits on him.
+ * Running agent tasks (step and elapsed time, linking to the task), tickets stuck with no task
+ * and no flag (linking to the ticket), and tickets merged or done today. Nothing at all: one
+ * line. Shows nothing while loading or when the read fails; the inbox below has its own error.
+ */
+export function NowStrip({ projectId }: { projectId?: string }) {
+  const now = useNow(projectId);
+  if (!now.data) return null;
+  const { counts, running, stuck, shipped } = now.data;
+  const at = Date.now();
+  if (counts.running + counts.stuck + counts.shipped === 0)
+    return (
+      <section aria-label="Now" className="px-1 text-sm text-muted-foreground">
+        Now: nothing running, nothing stuck, nothing shipped yet today.
+      </section>
+    );
+  return (
+    <section
+      aria-label="Now"
+      className="grid gap-x-6 gap-y-2 rounded-lg border border-border bg-raised px-3 py-2 sm:grid-cols-3"
+    >
+      <Group title="Running" count={counts.running}>
+        {running.slice(0, SHOWN).map((r) => (
+          <Entry key={r.runId} projectId={r.projectId} ticketKey={r.ticketKey} title={r.title}>
+            <Link
+              to="/p/$projectId/runs/$runId"
+              params={{ projectId: r.projectId, runId: r.runId }}
+              className="underline-offset-2 hover:underline"
+            >
+              {runLabel(
+                {
+                  id: r.runId,
+                  step: r.step,
+                  status: r.status,
+                  startedAt: r.since,
+                  createdAt: r.since,
+                },
+                at,
+              )}
+            </Link>
+          </Entry>
+        ))}
+      </Group>
+      <Group title="Stuck" count={counts.stuck}>
+        {stuck.slice(0, SHOWN).map((s) => (
+          <Entry key={s.ticketKey} projectId={s.projectId} ticketKey={s.ticketKey} title={s.title}>
+            {s.stage === "in_progress" ? "no task" : "no open PR"} ·{" "}
+            {durationText(minutesSince(s.quietSince, at))}
+          </Entry>
+        ))}
+      </Group>
+      <Group title="Shipped today" count={counts.shipped}>
+        {shipped.slice(0, SHOWN).map((s) => (
+          <Entry key={s.ticketKey} projectId={s.projectId} ticketKey={s.ticketKey} title={s.title}>
+            {s.stage === "verifying" ? "merged" : "done"}
+          </Entry>
+        ))}
+      </Group>
+    </section>
+  );
+}
+
+function Group({ title, count, children }: { title: string; count: number; children: ReactNode }) {
+  return (
+    <section aria-label={title} className="min-w-0">
+      <h3 className="text-xs font-medium text-muted-foreground">
+        {title} <span className="tabular-nums">{count}</span>
+      </h3>
+      {count === 0 ? (
+        <p className="text-sm text-muted-foreground">None</p>
+      ) : (
+        <ul className="text-sm">
+          {children}
+          {count > SHOWN && (
+            <li className="text-xs text-muted-foreground">+{count - SHOWN} more</li>
+          )}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function Entry({
+  projectId,
+  ticketKey,
+  title,
+  children,
+}: {
+  projectId: string;
+  ticketKey: string;
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <li className="flex min-w-0 items-baseline gap-1.5 py-0.5">
+      <TicketKey
+        projectId={projectId}
+        ticketKey={ticketKey}
+        title={title}
+        className="min-w-0 truncate"
+      />
+      <span className="shrink-0 text-xs text-muted-foreground">{children}</span>
+    </li>
+  );
+}

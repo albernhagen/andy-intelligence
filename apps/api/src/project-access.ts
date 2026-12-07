@@ -43,6 +43,8 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
     "Every project's milestone interview with open questions (AI-485): the owner's only; anyone else gets an empty list.",
   "GET /api/milestone-reviews/waiting":
     "Every project's milestone review waiting for Andy (AI-483): keep readable projects.",
+  "GET /api/now":
+    "The inbox's Now strip over every project's board (AI-545; a `project` query is checked), as GET /api/work: keep readable projects.",
   "GET /api/projects": "Every project: keep readable projects.",
   "GET /api/roadmap": "Every project's roadmap: readable projects only (canRead, enforced).",
   "GET /api/routing":
@@ -111,6 +113,7 @@ export const CROSS_PROJECT_TOOLS: Readonly<Record<string, string>> = {
   list_runners:
     "Local runners, read-only: allow-listed callers, like GET /api/runners; no owner check until members (AI-18).",
   list_work: "Without `project`, every project's open tickets: keep readable projects.",
+  now: "Without `project`, the Now strip over every project's board (AI-545): keep readable projects.",
   reject_config_change: "Check the change's project.",
   set_config_change_scope:
     "Check the change's project (AI-567); a platform route files into project AI as the owner.",

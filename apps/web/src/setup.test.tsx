@@ -409,14 +409,14 @@ describe("setup path", () => {
     expect(await screen.findByText("Start from your notes")).toBeTruthy();
   });
 
-  it("GivenAProjectWithStoryTickets_WhenItsBoardOpens_ThenWhatsNextSaysNothingNeedsYou", async () => {
+  it("GivenAProjectWithStoryTickets_WhenItsBoardOpens_ThenWhatsNextSaysNothingOutsideTheInbox", async () => {
     const h = await project("/p/trl");
     await h.service.create("trl", readyStory, "user:andy");
     await h.queryClient.invalidateQueries();
     expect(await screen.findByText("Board", { selector: "h2", exact: false })).toBeTruthy();
     await screen.findAllByText("Board");
     const card = await screen.findByRole("region", { name: "What's next" });
-    await within(card).findByText(/nothing needs you/);
+    await within(card).findByText(/nothing outside the inbox/);
     expect(within(card).queryByRole("link")).toBeNull();
   });
 

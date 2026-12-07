@@ -30,27 +30,30 @@ const rows = () =>
 const chip = (name: RegExp) => screen.getByRole("button", { name });
 
 describe("work across projects", () => {
-  it("GivenTwoProjects_WhenWorkOpensUnderAllProjects_ThenNeedsMeIsListedByProject", async () => {
+  it("GivenTwoProjects_WhenWorkOpensUnderAllProjects_ThenAgentTicketsAreListedByProject", async () => {
     await seeded("/all/work");
 
-    expect(chip(/^Needs you · 2 tickets$/).getAttribute("aria-pressed")).toBe("true");
+    expect(chip(/^Assigned to agents 3$/).getAttribute("aria-pressed")).toBe("true");
+    const group = screen.getByRole("group", { name: "Work view" });
+    expect(within(group).queryByRole("button", { name: /^All/ })).toBeNull();
+    // AI-545: Needs you is the inbox's; Work links there and counts tasks running apart.
+    expect(within(group).queryByRole("button", { name: /^Needs you/ })).toBeNull();
     expect(
-      within(screen.getByRole("group", { name: "Work view" })).queryByRole("button", {
-        name: /^All/,
-      }),
-    ).toBeNull();
+      screen.getByRole("link", { name: "Needs you: open the inbox" }).getAttribute("href"),
+    ).toBe("/all/inbox");
+    expect(screen.getByText("Tasks running now").textContent).toBe("Tasks running now 0");
     const ai = await screen.findByRole("region", { name: "Andy Intelligence" });
-    expect(within(ai).getByRole("heading").textContent).toBe("Andy Intelligence · 1");
+    expect(within(ai).getByRole("heading").textContent).toBe("Andy Intelligence · 2");
     expect(within(ai).getByRole("link", { name: "Pick a lane" })).toBeTruthy();
     expect(
       within(screen.getByRole("region", { name: "Ops" })).getByText("1 question"),
     ).toBeTruthy();
-    expect(rows()).toEqual(["AI-1", "OPS-1"]);
+    expect(rows()).toEqual(["AI-1", "AI-2", "OPS-1"]);
   });
 
   it("GivenTheList_WhenAnotherChipIsPicked_ThenTheListAndTheUrlChange", async () => {
     const harness = await seeded("/all/work");
-    await waitFor(() => expect(rows()).toHaveLength(2));
+    await waitFor(() => expect(rows()).toHaveLength(3));
 
     await harness.user.click(chip(/^Blocked/));
 
@@ -59,11 +62,15 @@ describe("work across projects", () => {
     expect(screen.getByText("Blocked by AI-1")).toBeTruthy();
   });
 
-  it("GivenOneProject_WhenItsWorkOpens_ThenOnlyItsTicketsShowWithoutAHeading", async () => {
+  it("GivenOneProjectAndAnOldNeedsMeLink_WhenItsWorkOpens_ThenItsAgentTicketsShowAndTheInboxIsLinked", async () => {
     await seeded("/p/ops/work?view=needs-me");
 
     await waitFor(() => expect(rows()).toEqual(["OPS-1"]));
     expect(screen.queryByRole("heading", { name: /^Ops/ })).toBeNull();
+    expect(chip(/^Assigned to agents/).getAttribute("aria-pressed")).toBe("true");
+    expect(
+      screen.getByRole("link", { name: "Needs you: open the inbox" }).getAttribute("href"),
+    ).toBe("/p/ops/inbox");
   });
 
   it("GivenARow_WhenItsTitleIsClicked_ThenTheTicketOpensInItsProject", async () => {

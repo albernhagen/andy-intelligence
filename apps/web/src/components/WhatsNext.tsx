@@ -1,14 +1,16 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
+import { outsideInbox } from "@andy/domain";
 import { Button } from "@/components/ui/button";
 import { useNextActions } from "@/lib/next-actions";
 import { InlineMarkdown } from "@/components/Markdown";
 
 /**
  * The board's "What's next" card (AI-445): what Andy does next in this project, in order, each
- * with one button that opens where it is done: tickets waiting on him, the next setup step
- * (AI-373), the milestone to approve or the epic to draft tickets for (AI-430), and blocked
- * tickets. The first action's button is the primary one. Nothing to do: it says so in one line.
+ * with one button that opens where it is done: a red default branch, the next setup step
+ * (AI-373), the milestone to approve (AI-430), and blocked tickets. Steps the inbox lists (its
+ * items, epics to break down) are left out (AI-545): the inbox is where those are done. The
+ * first action's button is the primary one. Nothing else to do: it says so in one line.
  * Shows nothing while loading or when the read fails (the board below has its own error).
  *
  * On a phone it sits below the board's stage, so the first ticket stays near the top (AI-337),
@@ -18,14 +20,14 @@ export function WhatsNext({ projectId }: { projectId: string }) {
   const next = useNextActions(projectId);
   const [open, setOpen] = useState(false);
   if (!next.data) return null;
-  const { actions } = next.data;
+  const actions = outsideInbox(next.data.actions);
   if (actions.length === 0)
     return (
       <section
         aria-label="What's next"
         className="px-1 text-sm text-muted-foreground max-sm:order-last"
       >
-        What's next: nothing needs you.
+        What's next: nothing outside the inbox.
       </section>
     );
   const more = actions.length - 1;

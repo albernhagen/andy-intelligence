@@ -125,3 +125,13 @@ export function nextActions(f: NextActionFacts): NextAction[] {
   }
   return actions;
 }
+
+/**
+ * Actions the inbox already lists (AI-545): the Needs-you items themselves and the epics to break
+ * down. The board's What's next box leaves them out, so it shows only steps found nowhere else;
+ * MCP `next_actions` keeps the whole list.
+ */
+export const INBOX_ACTION_KINDS: readonly NextAction["kind"][] = ["needs_you", "break_down"];
+
+export const outsideInbox = (actions: readonly NextAction[]): NextAction[] =>
+  actions.filter((a) => !INBOX_ACTION_KINDS.includes(a.kind));

@@ -37,11 +37,11 @@ describe("WhatsNext", () => {
           linkLabel: "Open setup",
         },
         {
-          kind: "break_down",
-          title: "Draft tickets for MEDI-1: Sign in",
+          kind: "approve_milestones",
+          title: "Approve a milestone on the roadmap",
           detail: null,
-          href: "/p/medi/t/MEDI-1",
-          linkLabel: "Open MEDI-1",
+          href: "/p/medi/roadmap",
+          linkLabel: "Open the roadmap",
         },
       ],
     };
@@ -52,8 +52,25 @@ describe("WhatsNext", () => {
     const links = within(card).getAllByRole("link");
     expect(links.map((l) => [l.textContent, l.getAttribute("href")])).toEqual([
       ["Open setup", "/p/medi/setup"],
-      ["Open MEDI-1", "/p/medi/t/MEDI-1"],
+      ["Open the roadmap", "/p/medi/roadmap"],
     ]);
+  });
+
+  it("GivenInboxItemsAmongTheActions_WhenRendered_ThenOnlyStepsOutsideTheInboxShow", () => {
+    const action = (kind: string) => ({
+      kind,
+      title: kind,
+      detail: null,
+      href: "/p/medi",
+      linkLabel: `Open ${kind}`,
+    });
+    next.data = {
+      projectId: "medi",
+      actions: [action("needs_you"), action("break_down"), action("blocked")],
+    };
+    render(<WhatsNext projectId="medi" />);
+    const links = within(screen.getByRole("region", { name: "What's next" })).getAllByRole("link");
+    expect(links.map((l) => l.textContent)).toEqual(["Open blocked"]);
   });
 
   it("GivenBlockedTickets_WhenRendered_ThenItsButtonOpensTheBoardsBlockedView", () => {
@@ -101,7 +118,7 @@ describe("WhatsNext", () => {
       href: "/p/medi",
       linkLabel: "Open",
     });
-    next.data = { projectId: "medi", actions: [action("needs_you"), action("blocked")] };
+    next.data = { projectId: "medi", actions: [action("setup"), action("blocked")] };
     render(<WhatsNext projectId="medi" />);
     const second = () => screen.getByText("blocked").closest("li")!;
     expect(second().className).toContain("max-sm:hidden");
@@ -110,11 +127,16 @@ describe("WhatsNext", () => {
     expect(screen.getByRole("button", { name: "Show fewer next actions" })).toBeTruthy();
   });
 
-  it("GivenNoActions_WhenRendered_ThenItSaysNothingNeedsYou", () => {
-    next.data = { projectId: "medi", actions: [] };
+  it("GivenOnlyInboxItems_WhenRendered_ThenItSaysNothingIsOutsideTheInbox", () => {
+    next.data = {
+      projectId: "medi",
+      actions: [
+        { kind: "needs_you", title: "x", detail: null, href: "/p/medi/inbox", linkLabel: "Open" },
+      ],
+    };
     render(<WhatsNext projectId="medi" />);
     expect(screen.getByRole("region", { name: "What's next" }).textContent).toBe(
-      "What's next: nothing needs you.",
+      "What's next: nothing outside the inbox.",
     );
   });
 
