@@ -910,6 +910,36 @@ describe("roadmap Plan tree: epic tickets and strips (AI-620)", () => {
     expect(two!.workflow).toEqual(status);
   });
 
+  it("GivenASentBackBreakdown_WhenBuilt_ThenTheRoadmapReadsNoDraft_WhereStatusSaysSentBack", () => {
+    // The roadmap reads only waiting breakdowns (`listWaiting`), so a rejected one is unknown to it.
+    const tickets = [epic(1, { milestoneId: "m1" })];
+    const roadmap = buildRoadmap(PROJECT, tickets, [m1], null, undefined, facts(), NOW);
+    expect(roadmap.epics[0]!.workflow).toMatchObject({
+      current: "draft",
+      headline: "No tickets yet: nothing drafts.",
+    });
+    const status = subjectWorkflow(
+      {
+        ticket: tickets[0]!,
+        project: {
+          ...PROJECT,
+          autoRefine: true,
+          autoBuild: false,
+          mergeMode: null,
+          deployKind: "none",
+        },
+        tickets,
+        runs: [],
+        questions: [],
+        breakdown: { status: "rejected" } as unknown as EpicBreakdown,
+        milestones: [m1],
+        pr: null,
+      },
+      NOW,
+    );
+    expect(status.headline).toBe("Sent back: no draft waits.");
+  });
+
   it("GivenNoFacts_WhenBuilt_ThenEpicStripsAreNull_ButTicketStepsStillShow", () => {
     const roadmap = buildRoadmap(PROJECT, [epic(1), under(1, 2)], [], null, undefined, null, NOW);
     expect(roadmap.epics[0]!.workflow).toBeNull();
