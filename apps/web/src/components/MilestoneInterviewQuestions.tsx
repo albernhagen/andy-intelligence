@@ -199,6 +199,8 @@ export function MilestoneInterviewsWaiting({ projectId }: { projectId?: string }
             <Link
               to="/p/$projectId/m/$milestoneId"
               params={{ projectId: w.projectId, milestoneId: w.milestoneId }}
+              data-nav-item
+              data-nav-open
               className="flex min-h-11 flex-col justify-center rounded-md px-2 py-1 hover:bg-muted sm:min-h-8"
             >
               <span className="min-w-0 truncate text-sm">

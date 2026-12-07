@@ -329,3 +329,19 @@ describe("SystemReviewsPage", () => {
     expect(milestoneDecide.decide).not.toHaveBeenCalled();
   });
 });
+
+describe("projectSystemReviews trends (AI-592)", () => {
+  it("GivenTwoSecurityRunsAndOneArchitectureRun_WhenRead_ThenOnlySecurityHasATrend", () => {
+    const page = projectSystemReviews(
+      project(),
+      [security(), security({ id: "security-o-r-6", ranAt: daysAgo(10) }), milestoneRun()],
+      NOW.getTime(),
+    );
+    const byType = Object.fromEntries(page.types.map((t) => [t.type, t]));
+    expect(byType.security?.runCount).toBe(2);
+    expect(byType.security?.trend?.weeks).toHaveLength(12);
+    expect(byType.architecture?.runCount).toBe(1);
+    expect(byType.architecture?.trend).toBeNull();
+    expect(byType.design?.trend).toBeNull();
+  });
+});

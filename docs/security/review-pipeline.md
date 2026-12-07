@@ -23,6 +23,7 @@ The weekly review (`system-security-review.yml`) must prove what it read. `scrip
 - **Record.** After the agent's edits pass the path checks, CI writes [`review-coverage.md`](review-coverage.md) and the threat model's `version` and `last_reviewed`; the agent can't author either. Every passing run opens a PR.
 - **No new credential or permission.** Same jobs and tokens; caps (ADR-0028): 400 turns, 60 minutes, on the subscription token.
 - **Residual.** A Read proves a file was opened, not understood; the floors stop a skim, not a careless reading.
+- **Baseline deviations (AI-587).** `.andy/baseline.json` `overrides` reasons are free text anyone who can commit can write, fed to the agent as `.security-review/baseline-deviations.txt`. Mitigations: the platform's `platform/baseline/deviations.mjs` builds it (one line per reason, 500 characters, 20 KB in all, labelled data), the agent's edit allow-list, and Andy merging the review PR. The control plane's config, not the mirror, is the source of truth.
 
 ## UI screenshots check: main's cached renders and the PR (AI-464, ADR-0176, AI-509)
 

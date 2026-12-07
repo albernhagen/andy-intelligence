@@ -150,6 +150,11 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
     headline: "A step for you",
     nextStep: "Follow the steps in the ticket's description, then move it to Done.",
   },
+  main_red_fix: {
+    headline: "Main is red and its fix task didn't start",
+    nextStep:
+      "Open main's failing check from the note, then start the fix build here, or fix main by hand.",
+  },
 };
 
 const MOVES_TO_DONE: ReadonlySet<NeedsYouCause> = new Set([
@@ -296,6 +301,7 @@ const START_BY_CAUSE: Partial<
   pr_closed: { step: "build", label: "Start a build again" },
   night_skipped: { step: "build", label: "Start build" },
   plan_rejected: { step: "plan", label: "Start plan task again" },
+  main_red_fix: { step: "build", label: "Start fix build" },
 };
 
 const isStartable = (step: RunStep | null): step is "refine" | "plan" | "build" =>

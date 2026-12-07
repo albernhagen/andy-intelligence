@@ -9,6 +9,7 @@ import {
   type MergeQueueStore,
   type MergeWaitReason,
 } from "@andy/contracts";
+import type { MainFixer } from "./main-fixes";
 import { RerunRounds, type MainRerunner } from "./main-reruns";
 import type { MergeVerdict } from "./merge-verdict";
 
@@ -245,8 +246,10 @@ export class MergeQueue {
     private readonly newHolder: () => string = () => globalThis.crypto.randomUUID(),
     /** AI-595: re-runs a red main's failed checks once; null: holds at once, as before. */
     reruns: MainRerunner | null = null,
+    /** AI-615: a re-run that fails again starts main's fix task; null: holds only. */
+    fixer: MainFixer | null = null,
   ) {
-    this.rounds = reruns ? new RerunRounds(reruns, store, now) : null;
+    this.rounds = reruns ? new RerunRounds(reruns, store, now, fixer) : null;
   }
 
   /** Each entry point registers its judge once, at startup. */
@@ -619,7 +622,7 @@ export class MergeQueue {
     if (mainNotRed(j)) await this.release(repo);
     switch (j.state) {
       case "held": {
-        const rerun = await this.rounds?.start(repo, j.checks, j.mainSha);
+        const rerun = await this.rounds?.start(repo, j.checks, j.mainSha, head.projectId);
         if (rerun) return wait(`main_rerun: ${rerun.join(", ")}`, { headSha: j.headSha });
         await this.hold(repo, head, j.checks, j.mainSha);
         // Paused while held: the head's own hold cap starts again once main is green. AI-596
@@ -674,6 +677,7 @@ export class MergeQueue {
         }
         const settled = (await this.rounds?.settled(repo, head.projectId, j.baseSha)) ?? "go";
         if (settled !== "go") return wait(settled, { headSha: j.headSha });
+        if (!j.fixesMainRed) await this.rounds?.recovered(repo, j.baseSha);
         if (!(await this.renewLease(repo, holder))) {
           log("WARNING", "merge queue lease lost before merging", fields);
           return wait("lease lost", { headSha: j.headSha });

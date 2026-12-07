@@ -302,6 +302,7 @@ function DecideButtons({
           key={decision}
           type="button"
           className={button}
+          data-nav-choice
           disabled={decide.isPending}
           onClick={() =>
             decide.mutate(
@@ -381,7 +382,13 @@ function ConfigChangeCard({
   const diff = ConfigProposalDiff.safeParse(change.diff);
   const label = `Config change for ${change.entityId}`;
   return (
-    <article aria-label={label} className="space-y-2 rounded-md border border-border p-3 text-sm">
+    <article
+      aria-label={label}
+      // AI-544: an inbox stop for j / k; 1 focuses Accept, 2 Reject.
+      tabIndex={0}
+      data-nav-item
+      className="space-y-2 rounded-md border border-border p-3 text-sm focus-visible:outline-2 focus-visible:outline-ring"
+    >
       <p className="font-medium">
         {showProject && <ProjectBadge projectId={change.projectId} />}
         {change.entityId}

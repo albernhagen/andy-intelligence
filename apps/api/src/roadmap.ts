@@ -1,5 +1,13 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
-import { CostTotals, MilestoneCase, MilestoneStatus, Stage, Workflow } from "@andy/contracts";
+import {
+  CostTotals,
+  MilestoneCase,
+  MilestoneStatus,
+  Size,
+  Stage,
+  Workflow,
+  WorkflowActor,
+} from "@andy/contracts";
 import type {
   ProjectRoadmap as ProjectRoadmapValue,
   RoadmapEpic as RoadmapEpicValue,
@@ -67,6 +75,25 @@ const epicFields = {
   }),
   cost: Cost,
   estimate: Estimate,
+  tickets: z
+    .array(
+      z.object({
+        key: z.string(),
+        title: z.string(),
+        stage: Stage,
+        size: Size.nullable(),
+        step: z.object({ key: z.string(), label: z.string() }),
+        actor: WorkflowActor,
+        headline: z.string(),
+        needsYou: z.boolean(),
+      }),
+    )
+    .describe(
+      "Derived (AI-620): its own non-epic tickets in rank order, not archived or Cancelled, at most 50 (truncated past it): key, title, stage, size, its workflow's current step, who moves it next (andy, system, nobody), the strip's headline and whether it waits on Andy",
+    ),
+  workflow: Workflow.nullable().describe(
+    "Derived (AI-620): its workflow strip, as the ticket page and status show it (draft, answer, approve, build, done), except that a sent-back breakdown is not read: an epic with no tickets then reads 'No tickets yet', not 'Sent back'. null: not read",
+  ),
 };
 const ChildEpic = z.object({
   ...epicFields,
