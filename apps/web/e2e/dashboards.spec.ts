@@ -10,6 +10,12 @@ test("dashboards: a project's eight weeks", async ({ page }) => {
   await page.goto("/p/ai/dashboards");
   await expect(page.getByRole("region", { name: "Most expensive agent tasks" })).toBeVisible();
   await expectShellLoaded(page);
+  // AI-623: unknown cost says why; a verify task links the tickets it verified.
+  await expect(page.getByText("with unknown cost (", { exact: false }).first()).toBeVisible();
+  const costliest = page.getByRole("region", { name: "Most expensive agent tasks" });
+  const verify = costliest.getByRole("row", { name: /Agent task · verify/ });
+  await expect(verify.getByRole("link", { name: /^AI-3/ })).toBeVisible();
+  await expect(verify.getByRole("link", { name: /^AI-1/ })).toBeVisible();
   await expect(page.getByText("18 deployments")).toBeVisible();
   // AI-257: the Paid spend panel has loaded (the fake ledger is empty, so $0.00).
   const spend = page.getByRole("region", { name: "Paid spend" });

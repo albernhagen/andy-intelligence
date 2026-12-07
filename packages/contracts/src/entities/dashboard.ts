@@ -29,6 +29,10 @@ export const DashboardCost = z.object({
   runs: z.number().int().nonnegative(),
   /** Tasks counted in `runs` whose cost is unknown; they add nothing to the sums below. */
   unknownCostRuns: z.number().int().nonnegative(),
+  /** AI-623: the unknown tasks that reported no token usage (they failed or stopped first). */
+  noUsageRuns: z.number().int().nonnegative().default(0),
+  /** AI-623: the unknown tasks that reported usage on a model with no known price. */
+  priceUnknownRuns: z.number().int().nonnegative().default(0),
   estimatedCostUsd: z.number().nonnegative(),
   /** Prompt tokens: input plus cache read and cache write. */
   tokensIn: z.number().int().nonnegative(),
@@ -84,6 +88,8 @@ export const DashboardRun = z.object({
   projectId: Id,
   ticketId: Id.nullable(),
   ticketKey: z.string().nullable(),
+  /** AI-623: a verify task's tickets (it has no `ticketKey`), in the order it verified them. */
+  verifyTicketKeys: z.array(z.string()).default([]),
   step: RunStep,
   costUsd: z.number().nonnegative(),
   costIsEstimate: z.boolean(),
