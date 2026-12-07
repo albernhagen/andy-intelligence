@@ -25,6 +25,7 @@ import {
   FirestoreSpendCapsStore,
   FirestoreModelCatalogStore,
   FirestoreTicketCostStore,
+  FirestoreDashboardDayStore,
   FirestoreNightLaunchStore,
   FirestoreProjectVersions,
   FirestoreRunStore,
@@ -129,6 +130,7 @@ async function main() {
     spendCapsStore: new FirestoreSpendCapsStore(db),
     modelCatalogStore: new FirestoreModelCatalogStore(db),
     ticketCosts: new FirestoreTicketCostStore(db),
+    dashboardDays: new FirestoreDashboardDayStore(db),
     projectLogos: new FirestoreProjectLogoStore(db),
     spendLedger: new FirestoreSpendLedger(db),
     // AI-423: the key is read on each turn, so adding it turns chat on without a deploy.

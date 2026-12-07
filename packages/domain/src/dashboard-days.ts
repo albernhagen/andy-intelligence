@@ -1,0 +1,339 @@
+import {
+  ACTIVE_RUN_STATUSES,
+  DASHBOARD_EXPENSIVE_RUNS,
+  DashboardSize,
+  RunStep,
+  type DashboardCost,
+  type DashboardDayStore,
+  type Run,
+  type RunPatch,
+  type RunStore,
+  type StoredDashboardRun,
+  type StoredRunDay,
+  type Ticket,
+} from "@andy/contracts";
+
+/**
+ * Stored agent-task figures per project and UTC day (AI-624, ADR-0227). The agent tasks stay
+ * the source: a day's record is rewritten from that day's ended tasks whenever one of them ends
+ * or changes, and a day with no record is built from its tasks the first time a dashboard asks
+ * for it. The dashboards then sum one small record per day into weeks, however many tasks ran.
+ */
+
+/**
+ * Ended agent tasks one day's rewrite reads (ADR-0028). The run store counts other projects'
+ * tasks toward it; past it the day's record says incomplete and its figures partial.
+ */
+export const MAX_DAY_RUNS = 2_000;
+/** Days with no record one dashboard read builds: a whole 26-week window. */
+export const MAX_DAY_FILLS = 26 * 7;
+/** Days built at once on a dashboard read. */
+const FILLS_AT_ONCE = 10;
+
+export const DAY_MS = 24 * 3_600_000;
+
+/** The run fields the figures use; the rest (prompt, summary, plan) is dropped after the read. */
+export type DashboardRunInput = Pick<
+  Run,
+  | "id"
+  | "projectId"
+  | "ticketId"
+  | "step"
+  | "status"
+  | "endedAt"
+  | "costUsd"
+  | "costIsEstimate"
+  | "usage"
+  | "quotaDelta"
+  | "metrics"
+  | "verifyTicketIds"
+>;
+
+/** 00:00 UTC of the day holding `iso`. */
+export function dayStartOf(iso: string): string {
+  const t = new Date(iso);
+  return new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate())).toISOString();
+}
+
+/**
+ * One project's record for one day from that day's ended tasks. Pure. Sizes come from
+ * `ticketsById` as they are now; a task's ticket that later changes size keeps the old one until
+ * the day is rewritten.
+ */
+export function runDayTotals(input: {
+  projectId: string;
+  day: string;
+  runs: readonly DashboardRunInput[];
+  ticketsById: ReadonlyMap<string, Pick<Ticket, "size">>;
+  readAt: string;
+  complete: boolean;
+}): StoredRunDay {
+  const from = Date.parse(input.day);
+  const runs = input.runs.filter((r) => {
+    if (ACTIVE_RUN_STATUSES.includes(r.status) || !r.endedAt) return false;
+    const t = Date.parse(r.endedAt);
+    return t >= from && t < from + DAY_MS;
+  });
+  const metrics = runs.flatMap((r) => (r.metrics ? [r.metrics] : []));
+  const known = metrics.filter((m) => m.ciGreenFirstTry !== null);
+  const sizeOf = (r: DashboardRunInput): DashboardSize =>
+    (r.ticketId ? input.ticketsById.get(r.ticketId)?.size : null) ?? "unsized";
+  return {
+    projectId: input.projectId,
+    day: input.day,
+    readAt: input.readAt,
+    complete: input.complete,
+    ciGreenFirstTry: {
+      green: known.filter((m) => m.ciGreenFirstTry === true).length,
+      known: known.length,
+    },
+    reviewBlockers: metrics.reduce((n, m) => n + (m.reviewBlockers ?? 0), 0),
+    cost: costOf(runs),
+    byStep: RunStep.options.map((step) => ({
+      step,
+      ...costOf(runs.filter((r) => r.step === step)),
+    })),
+    bySize: DashboardSize.options.map((size) => ({
+      size,
+      ...costOf(runs.filter((r) => sizeOf(r) === size)),
+    })),
+    expensiveRuns: costliest(runs.flatMap(storedRun)),
+  };
+}
+
+/** Several records summed: a week, across projects, or a window. Pure. */
+export function sumRunDays(days: readonly StoredRunDay[]): {
+  ciGreenFirstTry: { green: number; known: number };
+  reviewBlockers: number;
+  cost: DashboardCost;
+  byStep: StoredRunDay["byStep"];
+  bySize: StoredRunDay["bySize"];
+  expensiveRuns: StoredDashboardRun[];
+} {
+  return {
+    ciGreenFirstTry: {
+      green: days.reduce((n, w) => n + w.ciGreenFirstTry.green, 0),
+      known: days.reduce((n, w) => n + w.ciGreenFirstTry.known, 0),
+    },
+    reviewBlockers: days.reduce((n, w) => n + w.reviewBlockers, 0),
+    cost: addCosts(days.map((w) => w.cost)),
+    byStep: RunStep.options.map((step) => ({
+      step,
+      ...addCosts(days.flatMap((w) => w.byStep.filter((b) => b.step === step))),
+    })),
+    bySize: DashboardSize.options.map((size) => ({
+      size,
+      ...addCosts(days.flatMap((w) => w.bySize.filter((b) => b.size === size))),
+    })),
+    expensiveRuns: costliest(days.flatMap((w) => w.expensiveRuns)),
+  };
+}
+
+const knownCost = (r: DashboardRunInput): r is DashboardRunInput & { costUsd: number } =>
+  r.usage !== null && r.costUsd !== null;
+
+/** The task as a costliest-list entry; none when its cost is unknown or it hasn't ended. */
+const storedRun = (r: DashboardRunInput): StoredDashboardRun[] =>
+  knownCost(r) && r.endedAt
+    ? [
+        {
+          id: r.id,
+          projectId: r.projectId,
+          ticketId: r.ticketId,
+          verifyTicketIds: r.verifyTicketIds,
+          step: r.step,
+          costUsd: r.costUsd,
+          costIsEstimate: r.costIsEstimate,
+          endedAt: r.endedAt,
+        },
+      ]
+    : [];
+
+function costliest(runs: readonly StoredDashboardRun[]): StoredDashboardRun[] {
+  return [...runs]
+    .sort((a, b) => b.costUsd - a.costUsd || b.endedAt.localeCompare(a.endedAt))
+    .slice(0, DASHBOARD_EXPENSIVE_RUNS);
+}
+
+const NO_COST: DashboardCost = {
+  runs: 0,
+  unknownCostRuns: 0,
+  noUsageRuns: 0,
+  priceUnknownRuns: 0,
+  estimatedCostUsd: 0,
+  tokensIn: 0,
+  tokensOut: 0,
+  turns: 0,
+  quotaDelta: { "5h": null, weekly: null },
+};
+
+function costOf(runs: readonly DashboardRunInput[]): DashboardCost {
+  return addCosts(
+    runs.map((r) => {
+      const known = knownCost(r);
+      return {
+        runs: 1,
+        unknownCostRuns: known ? 0 : 1,
+        noUsageRuns: !known && r.usage === null ? 1 : 0,
+        priceUnknownRuns: !known && r.usage !== null ? 1 : 0,
+        estimatedCostUsd: known ? r.costUsd : 0,
+        tokensIn: r.usage
+          ? r.usage.inputTokens + r.usage.cacheReadTokens + r.usage.cacheWriteTokens
+          : 0,
+        tokensOut: r.usage?.outputTokens ?? 0,
+        turns: r.usage?.turns ?? 0,
+        quotaDelta: { "5h": r.quotaDelta?.["5h"] ?? null, weekly: r.quotaDelta?.weekly ?? null },
+      };
+    }),
+  );
+}
+
+function addCosts(costs: readonly DashboardCost[]): DashboardCost {
+  const total = structuredClone(NO_COST);
+  for (const c of costs) {
+    total.runs += c.runs;
+    total.unknownCostRuns += c.unknownCostRuns;
+    total.noUsageRuns += c.noUsageRuns;
+    total.priceUnknownRuns += c.priceUnknownRuns;
+    total.estimatedCostUsd += c.estimatedCostUsd;
+    total.tokensIn += c.tokensIn;
+    total.tokensOut += c.tokensOut;
+    total.turns += c.turns;
+    total.quotaDelta = {
+      "5h": addPct(total.quotaDelta["5h"], c.quotaDelta["5h"]),
+      weekly: addPct(total.quotaDelta.weekly, c.quotaDelta.weekly),
+    };
+  }
+  total.estimatedCostUsd = round(total.estimatedCostUsd, 6);
+  return total;
+}
+
+const addPct = (total: number | null, delta: number | null) =>
+  delta === null ? total : round((total ?? 0) + delta, 1);
+
+export const round = (n: number, decimals: number) => {
+  const f = 10 ** decimals;
+  return Math.round(n * f) / f;
+};
+
+function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
+  console.log(JSON.stringify({ severity, message, component: "dashboard-days", ...fields }));
+}
+
+/** A project's tickets by id, for sizes; the dashboards' and the recorder's source of tickets. */
+export type TicketsOf = (projectId: string) => Promise<readonly Ticket[]>;
+
+export class DashboardRunDays {
+  constructor(
+    private readonly store: DashboardDayStore,
+    private readonly runs: Pick<RunStore, "listEndedBetween">,
+    private readonly tickets: TicketsOf,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
+
+  /**
+   * Rewrites the record of the day the task ended in. Never throws: the task has already
+   * changed, and the next task to end that day, or a dashboard read, rewrites it again.
+   */
+  async record(run: Pick<Run, "id" | "projectId" | "endedAt">): Promise<void> {
+    if (!run.endedAt) return;
+    try {
+      await this.rewrite(run.projectId, dayStartOf(run.endedAt));
+    } catch (err) {
+      log("ERROR", "dashboard day not stored; the day's next ended task stores it", {
+        runId: run.id,
+        projectId: run.projectId,
+        error: String(err),
+      });
+    }
+  }
+
+  /**
+   * The project's records from `from` (00:00 UTC) to `to`, building each missing one (at most
+   * `MAX_DAY_FILLS`) from its tasks. A day that couldn't be built is left out, and `complete` is
+   * then false, as it is when a stored day says it is incomplete.
+   */
+  async forDays(
+    projectId: string,
+    from: Date,
+    to: Date,
+  ): Promise<{ days: StoredRunDay[]; complete: boolean }> {
+    const asked: string[] = [];
+    for (let t = from.getTime(); t <= to.getTime(); t += DAY_MS) {
+      asked.push(new Date(t).toISOString());
+    }
+    const stored = await this.store.list(projectId, asked);
+    const have = new Set(stored.map((d) => d.day));
+    const missing = asked.filter((d) => !have.has(d)).slice(0, MAX_DAY_FILLS);
+    const built: StoredRunDay[] = [];
+    try {
+      for (let i = 0; i < missing.length; i += FILLS_AT_ONCE) {
+        const batch = missing.slice(i, i + FILLS_AT_ONCE);
+        built.push(...(await Promise.all(batch.map((d) => this.rewrite(projectId, d)))));
+      }
+    } catch (err) {
+      log("ERROR", "dashboard days not built; the next read tries again", {
+        projectId,
+        error: String(err),
+      });
+    }
+    const days = [...stored, ...built];
+    return {
+      days,
+      complete: days.length === asked.length && days.every((d) => d.complete),
+    };
+  }
+
+  /** Reads the day's ended tasks, stores their record and returns it (stored or not). */
+  private async rewrite(projectId: string, day: string): Promise<StoredRunDay> {
+    const readAt = this.now().toISOString();
+    const to = new Date(Date.parse(day) + DAY_MS - 1).toISOString();
+    const [ended, tickets] = await Promise.all([
+      this.runs.listEndedBetween(projectId, day, to, MAX_DAY_RUNS),
+      this.tickets(projectId),
+    ]);
+    const record = runDayTotals({
+      projectId,
+      day,
+      runs: ended.runs,
+      ticketsById: new Map(tickets.map((t) => [t.id, t])),
+      readAt,
+      complete: ended.complete,
+    });
+    await this.store.put(record);
+    return record;
+  }
+}
+
+/** Run fields whose change can move a day's figures. */
+const WEEK_FIELDS = [
+  "status",
+  "costUsd",
+  "usage",
+  "metrics",
+  "quotaDelta",
+] as const satisfies readonly (keyof RunPatch)[];
+
+/**
+ * The run store with each write that ends a task, or changes an ended task's figures, followed
+ * by `record`. Wrapping the store covers every way a task ends (report, watchdog, cancel, failed
+ * start) and the gate's later metrics, without each caller remembering to.
+ */
+export function recordDaysOnRunEnd(
+  runs: RunStore,
+  days: Pick<DashboardRunDays, "record">,
+): RunStore {
+  return new Proxy(runs, {
+    get(target, prop, receiver) {
+      const value: unknown = Reflect.get(target, prop, receiver);
+      if (typeof value !== "function") return value;
+      if (prop !== "update") return (value as (...args: unknown[]) => unknown).bind(target);
+      return async (...args: Parameters<RunStore["update"]>) => {
+        const run = await target.update(...args);
+        const touched = WEEK_FIELDS.some((f) => args[1][f] !== undefined);
+        if (touched && !ACTIVE_RUN_STATUSES.includes(run.status)) await days.record(run);
+        return run;
+      };
+    },
+  });
+}

@@ -1,4 +1,5 @@
 import {
+  InMemoryDashboardDayStore,
   InMemoryRunStore,
   InMemoryWorkTracker,
   buildRun,
@@ -16,7 +17,8 @@ import {
   dashboardWindow,
   type DashboardData,
 } from "./dashboard";
-import { SNAPSHOT_FULL_READ_MS } from "./ticket-snapshots";
+import { DashboardRunDays, runDayTotals } from "./dashboard-days";
+import { SNAPSHOT_FULL_READ_MS, type ProjectTickets } from "./ticket-snapshots";
 
 // A Thursday; with two weeks the window is Mon 2 Nov to now, split at Mon 9 Nov.
 const NOW = new Date("2026-11-12T12:00:00.000Z");
@@ -88,13 +90,36 @@ const run = (id: string, over: Partial<Run> = {}): Run => ({
   ...over,
 });
 
-const data = (over: Partial<DashboardData> = {}): DashboardData => ({
-  tickets: [],
-  ticketEvents: new Map(),
-  endedRuns: [],
-  partial: [],
-  ...over,
-});
+/** The window's daily records built from `endedRuns`, as the stored ones are (AI-624). */
+const data = ({
+  endedRuns = [],
+  ...over
+}: Partial<DashboardData> & { endedRuns?: Run[] } = {}): DashboardData => {
+  const ticketsById = new Map((over.tickets ?? []).map((t) => [t.id, t]));
+  const runDays = Array.from({ length: WINDOW.weeks * 7 }, (_, i) =>
+    runDayTotals({
+      projectId: "ai",
+      day: new Date(WINDOW.from.getTime() + i * 24 * 3_600_000).toISOString(),
+      runs: endedRuns,
+      ticketsById,
+      readAt: NOW.toISOString(),
+      complete: true,
+    }),
+  );
+  return { tickets: [], ticketEvents: new Map(), runDays, partial: [], ...over };
+};
+
+/** A reader over the tracker and runs, its daily records in memory (AI-624). */
+const newReader = (
+  tracker: InMemoryWorkTracker,
+  runs: InMemoryRunStore,
+  ...rest: [ProjectTickets?, (() => number)?]
+) =>
+  new DashboardReader(
+    tracker,
+    new DashboardRunDays(new InMemoryDashboardDayStore(), runs, (p) => tracker.listTickets(p)),
+    ...rest,
+  );
 
 describe("dashboardWindow (AI-102)", () => {
   it("GivenAThursday_WhenTwoWeeksAreAsked_ThenTheWindowStartsOnTheEarlierMondayAndEndsNow", () => {
@@ -402,7 +427,7 @@ describe("DashboardReader (AI-102)", () => {
     const runs = new InMemoryRunStore();
     await seed(tracker, runs, "AI");
 
-    const dash = await new DashboardReader(tracker, runs).project("ai", window());
+    const dash = await newReader(tracker, runs).project("ai", window());
 
     expect(dash).toMatchObject({ projectId: "ai", key: "AI", partial: [] });
     const now = dash.weeks.at(-1)!;
@@ -416,7 +441,7 @@ describe("DashboardReader (AI-102)", () => {
     const runs = new InMemoryRunStore();
     await seed(tracker, runs, "AI");
     const [ticket] = await tracker.listTickets("ai");
-    const reader = new DashboardReader(tracker, runs);
+    const reader = newReader(tracker, runs);
     await reader.project("ai", window());
     const histories = vi.spyOn(tracker, "listEvents");
 
@@ -432,7 +457,7 @@ describe("DashboardReader (AI-102)", () => {
     const w = window();
     const dash = await reader.project("ai", w);
     expect(histories).toHaveBeenCalledTimes(1);
-    expect(dash).toEqual(await new DashboardReader(tracker, runs).project("ai", w));
+    expect(dash).toEqual(await newReader(tracker, runs).project("ai", w));
   });
 
   it("GivenACachedHistoryAnHourOld_WhenTheDashboardIsRead_ThenItIsReadAgainThoughTheTicketIsUnchanged", async () => {
@@ -440,7 +465,7 @@ describe("DashboardReader (AI-102)", () => {
     const runs = new InMemoryRunStore();
     await seed(tracker, runs, "AI");
     let now = 0;
-    const reader = new DashboardReader(tracker, runs, undefined, () => now);
+    const reader = newReader(tracker, runs, undefined, () => now);
     const w = window();
     await reader.project("ai", w);
     const histories = vi.spyOn(tracker, "listEvents");
@@ -455,7 +480,7 @@ describe("DashboardReader (AI-102)", () => {
   });
 
   it("GivenAnUnknownProject_WhenItsDashboardIsRead_ThenNotFound", async () => {
-    const reader = new DashboardReader(new InMemoryWorkTracker(), new InMemoryRunStore());
+    const reader = newReader(new InMemoryWorkTracker(), new InMemoryRunStore());
 
     await expect(reader.project("nope", window())).rejects.toMatchObject({ code: "not_found" });
   });
@@ -465,7 +490,7 @@ describe("DashboardReader (AI-102)", () => {
     const runs = new CappedRunStore();
     await seed(tracker, runs, "AI");
 
-    const dash = await new DashboardReader(tracker, runs).project("ai", window());
+    const dash = await newReader(tracker, runs).project("ai", window());
 
     expect(dash.partial).toEqual(["ciGreenFirstTry", "reviewBlockers", "cost", "expensiveRuns"]);
   });
@@ -477,7 +502,7 @@ describe("DashboardReader (AI-102)", () => {
       await tracker.createTicket(project.id, { title: `t${i}` }, "andy");
     }
 
-    const dash = await new DashboardReader(tracker, new InMemoryRunStore()).project("ai", window());
+    const dash = await newReader(tracker, new InMemoryRunStore()).project("ai", window());
 
     expect(dash.partial).toEqual(["ticketsByStage", "leadTime", "reworks"]);
   });
@@ -488,7 +513,7 @@ describe("DashboardReader (AI-102)", () => {
     await seed(tracker, runs, "BB");
     await seed(tracker, runs, "AI");
 
-    const dash = await new DashboardReader(tracker, runs).all(window(), readAll);
+    const dash = await newReader(tracker, runs).all(window(), readAll);
 
     expect(dash.projects.map((p) => p.key)).toEqual(["AI", "BB"]);
     expect(dash.projects[0]!.weeks.at(-1)!.cost.estimatedCostUsd).toBe(2);
@@ -505,9 +530,7 @@ describe("DashboardReader (AI-102)", () => {
     await seed(tracker, runs, "BB");
     await seed(tracker, runs, "AI");
 
-    const dash = await new DashboardReader(tracker, runs).all(window(), (id) =>
-      Promise.resolve(id !== "bb"),
-    );
+    const dash = await newReader(tracker, runs).all(window(), (id) => Promise.resolve(id !== "bb"));
 
     expect(dash.projects.map((p) => p.key)).toEqual(["AI"]);
     expect(dash.weeks.at(-1)!.cost).toMatchObject({ runs: 1, estimatedCostUsd: 2 });
@@ -519,7 +542,7 @@ describe("DashboardReader (AI-102)", () => {
       await tracker.createProject({ name: `P${i}`, key: `P${String(i).padStart(2, "0")}` });
     }
 
-    const dash = await new DashboardReader(tracker, new InMemoryRunStore()).all(window(), readAll);
+    const dash = await newReader(tracker, new InMemoryRunStore()).all(window(), readAll);
 
     expect(dash.projects).toHaveLength(MAX_DASHBOARD_PROJECTS);
     expect(dash.partial).toEqual(["projects"]);
@@ -530,7 +553,7 @@ describe("DashboardReader (AI-102)", () => {
     const runs = new CappedRunStore();
     await seed(tracker, runs, "AI");
 
-    const dash = await new DashboardReader(tracker, runs).all(window(), readAll);
+    const dash = await newReader(tracker, runs).all(window(), readAll);
 
     expect(dash.partial).toContain("cost");
     expect(dash.projects[0]!.partial).toContain("cost");

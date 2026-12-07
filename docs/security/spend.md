@@ -24,3 +24,5 @@ Never in the repo, a log, a prompt or the UI. Each provider limit is at or below
 ## Stored cost totals (AI-455, ADR-0183: Stored ticket cost totals)
 
 Firestore `ticketCosts` and `ticketCostBuilds` hold derived cost figures only (no secret, no prompt); server-only like every collection, read through the signed-in, project-scoped epic route and MCP `status`. No new trust boundary. Caps (ADR-0028): 2,000 records a read (`MAX_COSTED_TICKETS`), one build of at most 5,000 ended tasks per project per instance (`MAX_COST_BUILD_RUNS`), 50 fills a read (`MAX_COST_FILLS`), a filled total reused for 5 minutes per instance (`FILL_REUSE_MS`).
+
+Firestore `dashboardDays` (AI-624, ADR-0227) holds derived dashboard figures per project and day (no secret, no prompt); server-only, read through the signed-in dashboard routes and MCP `dashboard`, scoped to readable projects. No new trust boundary. Caps (ADR-0028): 2,000 ended tasks per day's rewrite (`MAX_DAY_RUNS`), 182 days built per dashboard read (`MAX_DAY_FILLS`).
