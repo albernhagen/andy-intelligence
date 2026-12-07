@@ -5,8 +5,11 @@ description: >-
   Trivy release binary, checksum-verified, as in terraform-misconfig (not aquasecurity/trivy-action:
   its tags were hijacked in March 2026). Accepted findings: .github/trivyignore.yaml (a kept path,
   so only Andy merges an ignore; each entry gives a statement and an expired_at date). Passes with a
-  notice when the repo has no root Dockerfile. Holds no credentials: run it in a job without
-  id-token or secrets, after actions/checkout.
+  notice when the repo has no root Dockerfile. Holds no credentials beyond a read-only token: run
+  it in a job without id-token or secrets, after actions/checkout. With compare (AI-617), a PR
+  fails only for findings in packages the default branch's image doesn't have; the default
+  branch's own scan reports its findings and passes, and uploads its package list for PRs to
+  compare with (the job needs actions: read).
 
 inputs:
   enforce:
@@ -19,6 +22,18 @@ inputs:
     description: Trivy YAML ignore file (vulnerability ids with statement and expired_at).
     required: false
     default: .github/trivyignore.yaml
+  compare:
+    description: >-
+      "true" (AI-617): on a pull_request, fail only for findings whose package and version the
+      default branch's last uploaded package list lacks (every finding when it can't be read); on
+      the default branch, report findings and pass, and upload the package list (artifact
+      image-scan-packages, 30 days). Anything else fails on every finding (deploy's gate).
+    required: false
+    default: "false"
+  github-token:
+    description: Reads the default branch's package list (needs actions read). Only used with compare.
+    required: false
+    default: ${{ github.token }}
 
 runs:
   using: composite
@@ -41,6 +56,30 @@ runs:
         echo "${SHA256}  $RUNNER_TEMP/trivy.tar.gz" | sha256sum -c -
         tar -xzf "$RUNNER_TEMP/trivy.tar.gz" -C "$RUNNER_TEMP" trivy
 
+    # The default branch's package list, for a PR to compare with (AI-617): the newest unexpired
+    # image-scan-packages artifact from a run on the default branch. Read before the build; the
+    # token is only in this step's environment, never the build's.
+    - name: default branch's package list
+      id: main
+      if: steps.trivy.outputs.skip != 'true' && inputs.compare == 'true' && github.event_name == 'pull_request'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPO: ${{ github.repository }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      run: |
+        list="$RUNNER_TEMP/image-scan-main.json"
+        id=$(gh api "repos/$REPO/actions/artifacts?name=image-scan-packages&per_page=50" \
+          --jq "[.artifacts[] | select(.expired == false and .workflow_run.head_branch == \"$DEFAULT_BRANCH\" and .workflow_run.head_repository_id == .workflow_run.repository_id)][0].id // empty" \
+          2>/dev/null) || id=""
+        if [ -n "$id" ] && gh api "repos/$REPO/actions/artifacts/$id/zip" > "$RUNNER_TEMP/image-scan-main.zip" 2>/dev/null \
+          && unzip -p "$RUNNER_TEMP/image-scan-main.zip" image-packages.json > "$list" 2>/dev/null; then
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+        else
+          echo "::notice title=image-scan::no package list from $DEFAULT_BRANCH; every finding fails, as before AI-617"
+          echo "list=-" >> "$GITHUB_OUTPUT"
+        fi
+
     - if: steps.trivy.outputs.skip != 'true'
       uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
@@ -61,18 +100,48 @@ runs:
       env:
         IGNORE_FILE: ${{ inputs.ignore-file }}
         ENFORCE: ${{ inputs.enforce }}
+        COMPARE: ${{ inputs.compare }}
+        EVENT: ${{ github.event_name }}
+        # A scheduled run is always on the default branch (its payload has no repository).
+        IS_DEFAULT: ${{ github.event_name == 'schedule' || github.ref_name == github.event.repository.default_branch }}
+        MAIN_LIST: ${{ steps.main.outputs.list || '-' }}
+        COMPARE_JS: ${{ github.action_path }}/compare.mjs
       # Trivy reads trivy.yaml and .trivyignore from its working directory, so a PR could add
       # either at the root to loosen the scan. Run it from an empty folder with only the ignore
-      # file named here (or an empty one).
+      # file named here (or an empty one). compare.mjs judges the JSON report; Trivy's own exit
+      # code only says whether the scan ran.
       run: |
         ignore="$RUNNER_TEMP/image-scan-ignore.yaml"
         if [ -f "$IGNORE_FILE" ]; then cp "$IGNORE_FILE" "$ignore"; else : > "$ignore"; fi
         mkdir -p "$RUNNER_TEMP/image-scan" && cd "$RUNNER_TEMP/image-scan"
+        report="$RUNNER_TEMP/image-scan-report.json"
+        mode=all
+        if [ "$COMPARE" = "true" ] && [ "$EVENT" = "pull_request" ]; then mode=pr
+        elif [ "$COMPARE" = "true" ] && [ "$IS_DEFAULT" = "true" ]; then mode=report
+        fi
         status=0
-        "$RUNNER_TEMP/trivy" image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
-          --no-progress --ignorefile "$ignore" image-scan:local || status=$?
+        "$RUNNER_TEMP/trivy" image --severity HIGH,CRITICAL --ignore-unfixed --list-all-pkgs \
+          --format json --output "$report" --no-progress --ignorefile "$ignore" image-scan:local || status=$?
+        if [ "$status" -eq 0 ]; then
+          if [ "$mode" = "report" ]; then
+            node "$COMPARE_JS" packages "$report" "$RUNNER_TEMP/image-packages.json" || status=$?
+          fi
+          node "$COMPARE_JS" check "$report" "$MAIN_LIST" "$mode" || status=$?
+        else
+          echo "::error title=image-scan::trivy failed to scan the image (exit $status); see the log"
+        fi
         if [ "$status" -ne 0 ] && [ "$ENFORCE" != "true" ]; then
           echo "::warning title=image-scan::fixable high/critical findings (or a scan error); warn-only here, see the log"
           exit 0
         fi
         exit "$status"
+
+    # The default branch's package list for PRs to compare with (AI-617).
+    - if: steps.trivy.outputs.skip != 'true' && inputs.compare == 'true' && github.event_name != 'pull_request' && (github.event_name == 'schedule' || github.ref_name == github.event.repository.default_branch)
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: image-scan-packages
+        path: ${{ runner.temp }}/image-packages.json
+        retention-days: 30
+        if-no-files-found: ignore
+        overwrite: true
