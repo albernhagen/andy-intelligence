@@ -70,7 +70,7 @@ node scripts/coordinator/<tool>.mjs --help  # coordinator tools (runbook coordin
 
 Claude Code runs `scripts/format-edited-file.mjs` after each Edit/Write (`.claude/settings.json`): Prettier + ESLint `--fix` on that file; unfixable lint errors go to the agent. CI runs these plus build and actionlint; job `check` waits on parallel parts (lint, typecheck, test with coverage, build) and passes only when all succeed (AI-402). Format failure on commit: `pnpm format`, re-stage. `--no-verify` is for emergencies only.
 
-Strict lint (AI-497): `eslint.preset.js` (type-aware rules, layer boundaries, import cycles, max-lines) and `tsconfig.strict.json` are shared with managed projects; this repo's layers are in `eslint.config.js`. Findings older than the preset live in `eslint-suppressions.json`; a new one fails. Fixed one? `pnpm exec eslint <file> --prune-suppressions`. Dead code: `knip` (`knip.jsonc`, whose `ignoreIssues` is its baseline).
+Strict lint (AI-497): `eslint.preset.js` (type-aware rules, layer boundaries, import cycles, max-lines) and `tsconfig.strict.json` are shared with managed projects; this repo's layers are in `eslint.config.js`. Findings older than the preset live in `eslint-suppressions.json`; a new one fails. Fixed one? `pnpm exec eslint <file> --prune-suppressions`. `pnpm lint` runs ESLint once per workspace package, then once for the rest (`scripts/eslint-split.mjs`, AI-609): one process over the whole repo held every package's type program and ran out of heap; extra arguments such as `--fix` go to every run. Dead code: `knip` (`knip.jsonc`, whose `ignoreIssues` is its baseline).
 
 Security checks on PRs, the project baseline and running locally: [`docs/develop-checks.md`](docs/develop-checks.md).
 
