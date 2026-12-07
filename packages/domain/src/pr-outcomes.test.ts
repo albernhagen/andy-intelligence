@@ -58,6 +58,15 @@ describe("PrOutcomes (AI-626)", () => {
     expect(marked).toEqual([["ai", "2026-12-01T12:00:00.000Z"]]);
   });
 
+  it("GivenARequiredCheckCancelledByANewerPush_WhenThePrMerges_ThenItIsStillGreen", async () => {
+    const { store, outcomes } = setup();
+    await outcomes.checkCompleted(project, "o/r", check({ conclusion: "cancelled" }));
+    await outcomes.checkCompleted(project, "o/r", check({ conclusion: "success" }));
+    await outcomes.merged(project, "o/r", 7, "2026-12-01T12:00:00.000Z", "AI-7");
+
+    expect(await merged(store)).toMatchObject([{ number: 7, ciFailed: false }]);
+  });
+
   it("GivenAReviewCheckFailsOnTwoCommits_WhenRecorded_ThenEachCountsOnceAndCiStaysGreen", async () => {
     const { store, outcomes } = setup();
     const review = check({ name: "adversarial-review" });

@@ -51,7 +51,11 @@ export class InMemoryPrOutcomeStore implements PrOutcomeStore {
     mergedAt: string,
     ticketKey: string | null,
   ): Promise<void> {
-    this.upsert(projectId, repo, number, (r) => ({ ...r, mergedAt, ticketKey }));
+    this.upsert(projectId, repo, number, (r) => ({
+      ...r,
+      mergedAt: r.mergedAt ?? mergedAt,
+      ticketKey,
+    }));
   }
 
   async listMergedBetween(projectId: string, from: string, to: string, limit: number) {

@@ -75,7 +75,11 @@ export class FirestorePrOutcomeStore implements PrOutcomeStore {
     mergedAt: string,
     ticketKey: string | null,
   ): Promise<void> {
-    await this.upsert(projectId, repo, number, (r) => ({ ...r, mergedAt, ticketKey }));
+    await this.upsert(projectId, repo, number, (r) => ({
+      ...r,
+      mergedAt: r.mergedAt ?? mergedAt,
+      ticketKey,
+    }));
   }
 
   async listMergedBetween(projectId: string, from: string, to: string, limit: number) {

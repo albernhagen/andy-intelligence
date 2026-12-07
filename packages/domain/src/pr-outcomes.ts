@@ -1,5 +1,4 @@
 import type { CheckRun, CodeHost, PrOutcomeStore, Project } from "@andy/contracts";
-import { FAILING_CONCLUSIONS } from "./check-delivery";
 import { REVIEW_CHECKS } from "./gate";
 
 /**
@@ -11,6 +10,12 @@ import { REVIEW_CHECKS } from "./gate";
 
 /** PRs one failed check marks (ADR-0028): a check names its PRs, nearly always one. */
 export const MAX_PRS_PER_CHECK = 3;
+
+/**
+ * Conclusions that count as a real failure. `cancelled` doesn't: a newer push cancels the
+ * older run (concurrency `cancel-in-progress`), and nothing failed.
+ */
+const COUNTED_FAILURES = new Set(["failure", "timed_out"]);
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
   console.log(JSON.stringify({ severity, message, component: "pr-outcomes", ...fields }));
@@ -30,7 +35,7 @@ export class PrOutcomes {
    * review failures. Anything else, or a check on no PR, changes nothing. Never throws.
    */
   async checkCompleted(project: Project, repo: string, check: CheckRun): Promise<void> {
-    if (check.status !== "completed" || !FAILING_CONCLUSIONS.has(check.conclusion ?? "")) return;
+    if (check.status !== "completed" || !COUNTED_FAILURES.has(check.conclusion ?? "")) return;
     const numbers = check.pullRequestNumbers.slice(0, MAX_PRS_PER_CHECK);
     if (numbers.length === 0) return;
     try {

@@ -80,5 +80,26 @@ export function prOutcomeStoreContract(
       const [o] = (await store.listMergedBetween("ai", D1, END, 10)).outcomes;
       expect(o?.reviewFailures).toHaveLength(MAX_PR_REVIEW_FAILURES);
     });
+
+    it("GivenAFullReviewList_WhenACiFailureIsNoted_ThenItStillCounts", async () => {
+      const store = await fresh();
+      for (let i = 0; i < MAX_PR_REVIEW_FAILURES; i++) {
+        await store.noteFailure("ai", "o/r", 9, { ci: false, review: `security-review@${i}` });
+      }
+      await store.noteFailure("ai", "o/r", 9, { ci: true, review: "security-review@late" });
+      await store.markMerged("ai", "o/r", 9, "2026-12-01T12:00:00.000Z", "AI-9");
+      const [o] = (await store.listMergedBetween("ai", D1, END, 10)).outcomes;
+      expect(o).toMatchObject({ ciFailed: true });
+      expect(o?.reviewFailures).toHaveLength(MAX_PR_REVIEW_FAILURES);
+    });
+
+    it("GivenAMergedPr_WhenMarkedMergedAgainLater_ThenItKeepsTheFirstMergeTime", async () => {
+      // A redelivery after midnight must not move the PR to another day (ADR-0229).
+      const store = await fresh();
+      await store.markMerged("ai", "o/r", 9, "2026-12-01T23:59:00.000Z", "AI-9");
+      await store.markMerged("ai", "o/r", 9, "2026-12-02T00:01:00.000Z", "AI-9");
+      const [o] = (await store.listMergedBetween("ai", D1, END, 10)).outcomes;
+      expect(o?.mergedAt).toBe("2026-12-01T23:59:00.000Z");
+    });
   });
 }
