@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { MAX_SCREENS, diffScreens, summaryOf } from "./screenshot-diff.mjs";
+import { INCOMPLETE, MAX_SCREENS, diffScreens, summaryOf } from "./screenshot-diff.mjs";
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "screenshot-diff.mjs");
 
@@ -57,6 +57,15 @@ describe("diffScreens", () => {
   it("GivenFilesThatAreNotSafelyNamedPngs_ThenTheyAreIgnored", () => {
     const dirs = folders({}, { "notes.txt": "x", "a b.png": "x", ".hidden.png": "x" });
     expect(diffScreens(dirs).screens).toEqual([]);
+  });
+
+  it("GivenIncompleteMainRenders_ThenAScreenMissingFromThemIsNotShownAsNew", () => {
+    const dirs = folders(
+      { "board.png": "old", [INCOMPLETE]: "" },
+      { "board.png": "new", "inbox.png": "n" },
+    );
+    expect(diffScreens(dirs).screens).toEqual([{ name: "board.png", isNew: false }]);
+    expect(list(join(dirs.outDir, "after"))).toEqual(["board.png"]);
   });
 
   it("GivenMoreChangesThanTheCap_ThenTheRestAreCounted", () => {

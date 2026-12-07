@@ -9,6 +9,9 @@
 //
 // Usage: node scripts/screenshot-diff.mjs <base-dir> <head-dir> <out-dir>
 // A screen the PR removes is not listed: its base render is still in the head folder.
+// Main caches its renders even when its own check fails (AI-611) and then leaves the marker file
+// `INCOMPLETE` in them: a screen missing there may be one a failed spec never reached, not a new
+// one, so it is left out instead of shown as new.
 import { appendFileSync, copyFileSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,6 +19,8 @@ import { SAFE_NAME } from "./screenshot-table.mjs";
 
 /** At most this many screens are copied (ADR-0028); the rest are counted. */
 export const MAX_SCREENS = 60;
+/** Main's renders hold this file when main's own check failed (AI-611). */
+export const INCOMPLETE = "INCOMPLETE";
 
 const read = (path) => {
   try {
@@ -30,6 +35,7 @@ const read = (path) => {
  * @returns {{ screens: { name: string, isNew: boolean }[], more: number }} `more`: past the cap
  */
 export function diffScreens({ baseDir, headDir, outDir }) {
+  const complete = read(join(baseDir, INCOMPLETE)) === null;
   const names = readdirSync(headDir)
     .filter((n) => SAFE_NAME.test(n))
     .sort();
@@ -40,6 +46,7 @@ export function diffScreens({ baseDir, headDir, outDir }) {
     if (head === null) continue;
     const base = read(join(baseDir, name));
     if (base !== null && base.equals(head)) continue;
+    if (base === null && !complete) continue;
     if (screens.length >= MAX_SCREENS) {
       more++;
       continue;
