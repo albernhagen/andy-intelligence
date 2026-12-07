@@ -241,6 +241,12 @@ export function runtimeSettings(input) {
     flags.push(settings.cpuIdle ? "--cpu-throttling" : "--no-cpu-throttling");
   }
 
+  // An empty list removes them all (AI-606): deploy-cloudrun ignores an empty list, so the clear
+  // flag does it. Absent leaves the service's own (project-env's settings omit env on purpose).
+  if (settings.env !== undefined && Object.keys(env).length === 0) flags.push("--clear-env-vars");
+  if (settings.secrets !== undefined && Object.keys(secrets).length === 0)
+    flags.push("--clear-secrets");
+
   // Every env value not listed in publicEnv, whole and per comma-separated part: a new env value
   // is masked unless someone declares it public.
   const masks = new Set();
@@ -250,8 +256,8 @@ export function runtimeSettings(input) {
       if (part.trim().length >= 3) masks.add(part.trim());
   }
 
-  // Absent or empty: leave the service's own (deploy-cloudrun ignores an empty list, even with
-  // overwrite). Present: exactly these, `\,` for a literal comma (its parseKVString unescapes it).
+  // Absent: leave the service's own. Empty: cleared by the flags above. Present: exactly these
+  // (overwrite), `\,` for a literal comma (deploy-cloudrun's parseKVString unescapes it).
   const list = (pairs = {}) =>
     Object.entries(pairs)
       .map(([key, value]) => listEntry(key, value))

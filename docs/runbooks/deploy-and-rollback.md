@@ -108,6 +108,7 @@ Expect 100 percent on the revision you chose, then `200`, then `401`. Open the b
 ## 5. Things to know
 
 - **Terraform never changes what serves** (AI-575, ADR-0215). `infra/control-plane` ignores the service's template and traffic and writes its settings (env, CPU, memory, scaling, timeout, service account) to secret `control-plane-runtime-settings`. Each deploy ships them with its image, through the smoke test.
+- **Removing env or secrets works** (AI-606): the deploy ships exactly the listed env values and secrets, and an empty list (e.g. `email_enabled = false` empties `secrets`) removes them all. A list left out of the settings (managed projects' `env`) leaves the service's own.
 - **A settings change goes live on the next deploy**, not at apply. To ship it now: [Run Deploy control plane](https://github.com/albernhagen/andy-intelligence/actions/workflows/deploy.yml) (Run workflow, `main`).
 - **If a deploy warns "Could not read runtime settings secret"**, `infra/control-plane` hasn't been applied since AI-575: the candidate kept the service's current settings. Apply, then re-run the deploy.
 - **Service-level fields (ingress, Cloud Run IAM) are still Terraform's.** Apply a change to them with a fresh `terraform apply`, never a plan saved before a deploy: the update carries the stored template.
