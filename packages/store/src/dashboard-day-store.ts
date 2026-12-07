@@ -55,19 +55,19 @@ export class FirestoreDashboardDayStore implements DashboardDayStore {
       const snap = await tx.get(ref);
       const stored = snap.exists ? parsed(snap.id, snap.data()) : null;
       if (stored && isStaleRunDay(stored, next)) return false;
-      const keep = stored?.dirtyAt && Date.parse(stored.dirtyAt) >= Date.parse(next.readAt);
-      tx.set(ref, keep ? { ...next, dirtyAt: stored.dirtyAt } : next);
+      // A mark-only document (a task ended before the day had a record) doesn't parse, but its
+      // mark still counts.
+      const raw: unknown = snap.exists ? snap.get("dirtyAt") : null;
+      const mark = typeof raw === "string" && !Number.isNaN(Date.parse(raw)) ? raw : null;
+      const keep = mark !== null && Date.parse(mark) >= Date.parse(next.readAt);
+      tx.set(ref, keep ? { ...next, dirtyAt: mark } : next);
       return true;
     });
   }
 
   async markDirty(projectId: string, day: string, at: string): Promise<void> {
-    try {
-      await this.ref(projectId, day).update({ dirtyAt: at });
-    } catch (err) {
-      // No record yet: the first dashboard read builds it from the day's tasks.
-      if ((err as { code?: number }).code === 5) return;
-      throw err;
-    }
+    // Merged in, so a day with no record yet gets a mark-only document: it reads as missing
+    // (it doesn't parse) and a rebuild that read the day earlier keeps the mark.
+    await this.ref(projectId, day).set({ dirtyAt: at }, { merge: true });
   }
 }

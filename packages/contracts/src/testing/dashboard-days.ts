@@ -100,10 +100,24 @@ export function dashboardDayStoreContract(
       expect((await store.list("ai", [D1]))[0]?.dirtyAt).toBe("2026-12-02T00:07:00.000Z");
     });
 
-    it("GivenNoStoredDay_WhenMarkedDirty_ThenNothingIsStored", async () => {
+    it("GivenNoStoredDay_WhenMarkedDirty_ThenItStillReadsAsMissing", async () => {
       const store = await make();
       await store.markDirty("ai", D1, "2026-12-02T00:07:00.000Z");
       expect(await store.list("ai", [D1])).toEqual([]);
+    });
+
+    it("GivenAMarkBeforeTheFirstRecord_WhenARebuildReadEarlierIsPut_ThenTheDayIsDirty", async () => {
+      const store = await make();
+      await store.markDirty("ai", D1, "2026-12-02T00:07:00.000Z");
+      expect(await store.put(runDay("ai", D1, 1, 5))).toBe(true);
+      expect((await store.list("ai", [D1]))[0]?.dirtyAt).toBe("2026-12-02T00:07:00.000Z");
+    });
+
+    it("GivenAMarkBeforeTheFirstRecord_WhenARebuildReadLaterIsPut_ThenTheDayIsClean", async () => {
+      const store = await make();
+      await store.markDirty("ai", D1, "2026-12-02T00:07:00.000Z");
+      expect(await store.put(runDay("ai", D1, 1, 8))).toBe(true);
+      expect((await store.list("ai", [D1]))[0]?.dirtyAt).toBeNull();
     });
 
     it("GivenADayMarkedDirtyAfterARebuildsRead_WhenTheRebuildIsPut_ThenTheMarkIsKept", async () => {

@@ -17,6 +17,9 @@ export interface DashboardDayStore {
    * it marks may not be in the record. Returns whether it was written.
    */
   put(record: StoredRunDay): Promise<boolean>;
-  /** Sets the day's `dirtyAt` to `at` when it has a record (one small write); else nothing. */
+  /**
+   * Sets the day's `dirtyAt` to `at` (one small write), also when it has no record yet: a
+   * rebuild that read the day before `at` then keeps the mark when it stores its record.
+   */
   markDirty(projectId: string, day: string, at: string): Promise<void>;
 }
