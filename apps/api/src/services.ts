@@ -89,6 +89,7 @@ import {
   recordDaysOnRunEnd,
   DashboardRunDays,
   DashboardStageMoves,
+  PrOutcomes,
   TicketCosts,
   type EpicBranchOpener,
   AdrNumbers,
@@ -189,6 +190,8 @@ export interface Services extends Required<ToolServices> {
   systemReviewsPage: SystemReviewsPage | null;
   /** Stale, failed and long-open review rows in Needs-you (AI-591); null without the record. */
   systemReviewAlerts: SystemReviewAlertsReader | null;
+  /** AI-626: each PR's failed checks and merge, for the dashboards; null without GitHub. */
+  prOutcomes: PrOutcomes | null;
 }
 
 /** A module's routes: registered from its own file and listed once in `public-routes.ts` or `api-routes.ts`. */
@@ -244,6 +247,7 @@ export const METERED_READS = {
   ticketCosts: ["list", "getBuild"],
   dashboardDays: ["list"],
   stageMoves: ["get"],
+  prOutcomes: ["listMergedBetween"],
   projectLogos: ["get"],
   spendNotices: ["get"],
   dependencyBumps: ["get"],
@@ -287,6 +291,8 @@ export function createServices(raw: AppDeps): Services {
     notified.dashboardDays ?? new InMemoryDashboardDayStore(),
     notified.runs,
     (projectId) => ticketsFor.list(projectId),
+    undefined,
+    notified.prOutcomes ?? null,
   );
   const costed = {
     ...notified,
@@ -1152,6 +1158,12 @@ export function createServices(raw: AppDeps): Services {
     autoPlan,
     milestoneReviews: reviews,
     systemReviews,
+    prOutcomes:
+      connection && deps.prOutcomes
+        ? new PrOutcomes(deps.prOutcomes, new ConnectedCodeHost(connection), (projectId, at) =>
+            dashboardDays.markDay(projectId, at),
+          )
+        : null,
     weeklyReviews,
     systemReviewsPage,
     systemReviewAlerts,

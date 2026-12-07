@@ -15,6 +15,7 @@ import {
 } from "../entities";
 import {
   DependencyAlertListing,
+  ImageScanListing,
   RunHandle,
   RunReport,
   WorkTrackerError,
@@ -1106,6 +1107,14 @@ export function codeHostContract(
       const listing = await host.listDependencyAlerts(knownRepo);
       expect(DependencyAlertListing.safeParse(listing).success).toBe(true);
       expect(await host.listDependencyAlerts(unknownRepo)).toBeNull();
+    });
+
+    it("GivenARepo_WhenItsImageScanFindingsAreListed_ThenAListingOrNullComesBack", async () => {
+      // AI-618: a listing (or a reason it couldn't be read) for a known repo; null for unknown.
+      const { host, knownRepo, unknownRepo } = await make();
+      const listing = await host.listImageScanFindings(knownRepo);
+      expect(ImageScanListing.safeParse(listing).success).toBe(true);
+      expect(await host.listImageScanFindings(unknownRepo)).toBeNull();
     });
 
     it("GivenAnInstalledRepo_WhenItsDefaultBranchIsRead_ThenItsTipShaComesBack", async () => {

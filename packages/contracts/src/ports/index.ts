@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { AgentTokenTarget, AgentTokenWrite } from "../entities/agent-token";
 import { CostTotals } from "../entities/cost";
-import type { DependencyAlertListing } from "./dependency-alerts";
+import type { DependencyAlertListing, ImageScanListing } from "./dependency-alerts";
 import {
   Assumption,
   EpicOutcome,
@@ -935,6 +935,12 @@ export interface CodeHost {
    * repo or the App's install isn't known.
    */
   listDependencyAlerts(fullName: string): Promise<DependencyAlertListing | null>;
+  /**
+   * The default branch's last container image scan findings (AI-618): the newest unexpired
+   * `image-scan-packages` artifact from a default-branch run, read with the App's identity
+   * (Actions read). Null when the repo or the App's install isn't known.
+   */
+  listImageScanFindings(fullName: string): Promise<ImageScanListing | null>;
   /** The branch's tip commit; null when the branch, the repo or the App's install is missing. */
   branchSha(fullName: string, branch: string): Promise<string | null>;
   /**

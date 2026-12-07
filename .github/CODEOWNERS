@@ -1,4 +1,4 @@
-# Kept kinds (ADR-0124): the paths only Andy merges, in every merge mode. The gate and MCP
+# Kept kinds (ADR-0124, narrowed by ADR-0224): the paths only Andy merges, in every merge mode. The gate and MCP
 # merge_pr refuse them in code (KEPT_PATHS). The `protect-main` ruleset asks for a code owner's
 # review on them, but GitHub does not enforce it here: every PR is authored by the only code
 # owner (AI-380, runbook onboard-a-repo.md §1b). Every other PR needs no approval.
@@ -21,8 +21,21 @@
 **/.claude/settings.json @albernhagen
 **/CODEOWNERS @albernhagen
 /platform/actions/** @albernhagen
-/platform/baseline/** @albernhagen
-/platform/procedures/** @albernhagen
+/platform/baseline/github/** @albernhagen
+/platform/baseline/baseline.mjs @albernhagen
+/platform/baseline/files.mjs @albernhagen
+/platform/baseline/github.mjs @albernhagen
+/platform/baseline/onboard.mjs @albernhagen
+/platform/baseline/manifest.json @albernhagen
+/platform/baseline/parity.json @albernhagen
+/platform/procedures/adversarial-review* @albernhagen
+/platform/procedures/security-review* @albernhagen
+/platform/procedures/threat-model.md @albernhagen
+/platform/procedures/ship-pr.md @albernhagen
+/platform/procedures/verify* @albernhagen
+/platform/procedures/build* @albernhagen
+/platform/procedures/fix* @albernhagen
+/platform/procedures/sync* @albernhagen
 /platform/evals/** @albernhagen
 /scripts/review-* @albernhagen
 /packages/domain/src/gate* @albernhagen

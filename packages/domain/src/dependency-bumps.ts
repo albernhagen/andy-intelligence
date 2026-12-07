@@ -51,6 +51,7 @@ export function bumpTicket(
   multiRepo: boolean,
 ): NewTicket {
   const where = multiRepo ? ` in ${g.repo}` : "";
+  if (g.source === "image-scan") return imageBumpTicket(g, fixVersion, where);
   const alerts = g.numbers.map((n) => `#${n}`).join(", ");
   return {
     type: "chore",
@@ -67,6 +68,29 @@ export function bumpTicket(
     ],
     size: "S",
     sizeReason: "One dependency bump and its lockfile; the alerts name the fixed version.",
+  };
+}
+
+/**
+ * AI-618: a bump for main's image scan findings. The ticket names the package, versions, repo,
+ * package type and the scan run, nothing from the advisory (R-AI-518).
+ */
+function imageBumpTicket(g: DependencyAlertGroup, fixVersion: string, where: string): NewTicket {
+  return {
+    type: "chore",
+    title: `Bump ${g.packageName} to ${fixVersion}${where} (image security)`,
+    body: [
+      `Security bump started from Needs-you (AI-518, AI-618). The default branch's container image scan in ${g.repo} reports ${g.count} fixable high or critical finding(s) on ${g.packageName} (${g.ecosystem}). Version ${fixVersion} or later fixes ${g.fixesAll ? "all of them" : "the ones with a fix"}.`,
+      `Scan run: ${g.url}`,
+      "Fix it in the image with the least change: a patched base image tag or digest, or the OS package upgrade in the Dockerfile for an OS package; the dependency or the tool the Dockerfile installs for anything else. Run the image scan on the PR (the `scans` check) to confirm it's gone.",
+    ].join("\n\n"),
+    acceptanceCriteria: [
+      `The image built from ${g.repo}'s Dockerfile has ${g.packageName} at ${fixVersion} or later`,
+      "The project's checks pass with the bump",
+      "No other change beyond what the bump needs",
+    ],
+    size: "S",
+    sizeReason: "One package in the image; the scan names the fixed version.",
   };
 }
 

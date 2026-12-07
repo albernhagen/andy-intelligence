@@ -2,8 +2,10 @@
 import { describe, expect, it } from "vitest";
 import {
   LIST_VERSION,
+  LIST_FINDINGS_MAX,
   findings,
   packageKeys,
+  packageList,
   parseMainList,
   pickMode,
   secrets,
@@ -119,6 +121,33 @@ describe("image scan compare", () => {
       ],
     );
     expect(findings(r).map((f) => f.id)).toEqual(["CVE-1"]);
+  });
+
+  it("GivenMainsReport_WhenListWritten_ThenItCarriesFindingsForNeedsYouAndStillParses", () => {
+    const r = report([deb("openssl", "3.0.1")], [vuln("CVE-1", "openssl", "3.0.1")]);
+    const list = packageList(r);
+    expect(list.findings).toEqual([
+      {
+        id: "CVE-1",
+        severity: "HIGH",
+        name: "openssl",
+        installed: "3.0.1",
+        fixed: "9.9",
+        type: "debian",
+        title: "CVE-1 title",
+      },
+    ]);
+    expect(parseMainList(JSON.stringify(list))).toEqual(new Set(packageKeys(r)));
+  });
+
+  it("GivenManyFindings_WhenListWritten_ThenItKeepsAtMostTheCap", () => {
+    const many = Array.from({ length: LIST_FINDINGS_MAX + 5 }, (_, i) =>
+      vuln(`CVE-${i}`, "a", "1"),
+    );
+    many.push(vuln("CVE-late", "b", "1", { severity: "CRITICAL" }));
+    const kept = packageList(report([], many)).findings;
+    expect(kept).toHaveLength(LIST_FINDINGS_MAX);
+    expect(kept[0].id).toBe("CVE-late");
   });
 
   it("GivenAListWithNonStringEntries_WhenParsed_ThenItIsRejected", () => {

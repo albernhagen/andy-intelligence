@@ -135,6 +135,14 @@ Once, then on every token rotation. The control plane writes it to every project
 
 A refusal (403) shows on the project's Setup page with a link to §10.
 
+## 12. Image scan findings need Actions read (AI-618)
+
+Needs-you reads main's container image scan findings from its `image-scan-packages` artifact (ADR-0226). The App's Actions **read and write** grant (agent runs, [`agent-runs.md`](agent-runs.md) §1) covers it: nothing to do on an App that runs agent tasks. Only if Needs-you shows "Can't read … image scan findings: the GitHub App lacks \"Actions: read\"":
+
+1. GitHub → your avatar → **Settings** → **Developer settings** → **GitHub Apps** → `andy-intelligence-control` → **Edit** → **Permissions & events** → **Repository permissions** → **Actions** → **Read and write** → **Save changes**.
+2. Accept it on the installation (as §7 step 3).
+3. Check: the row goes within a minute.
+
 ## Troubleshooting
 
 | Symptom                                                               | Fix                                                                                                                                                   |

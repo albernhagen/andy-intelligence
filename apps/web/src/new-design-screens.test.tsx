@@ -64,11 +64,13 @@ describe("AI-378 screens", () => {
     },
   );
 
-  it("GivenNothingInNeedsYou_WhenWorkOpens_ThenItSaysSoAndOffersTheBoard", async () => {
+  it("GivenNothingAssignedToAgents_WhenWorkOpens_ThenItSaysSoAndOffersTheBoard", async () => {
     const h = await withProject();
     await h.router.navigate({ href: "/p/ai/work" });
 
-    expect(await screen.findByText("Nothing in Needs you.", undefined, PAGE_LOAD)).toBeTruthy();
+    expect(
+      await screen.findByText("Nothing in Assigned to agents.", undefined, PAGE_LOAD),
+    ).toBeTruthy();
     const open = screen.getByRole("link", { name: "Open the board" });
     expect(open.getAttribute("href")).toBe("/p/ai");
   });

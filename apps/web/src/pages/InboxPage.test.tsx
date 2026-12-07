@@ -175,6 +175,7 @@ vi.mock("@/components/setup/FirstStories", () => ({
 }));
 vi.mock("@/lib/auto-plan", () => ({ useAutoPlanOnMount: () => {} }));
 vi.mock("@/components/ConfigChanges", () => ({ ConfigChanges: () => null }));
+vi.mock("@/components/inbox/NowStrip", () => ({ NowStrip: () => null }));
 vi.mock("@/components/models/ModelCatalog", () => ({ ModelPricesToConfirm: () => null }));
 vi.mock("@/components/inbox/InboxTicketCard", () => ({
   InboxTicketCard: ({ card }: { card: { ticket: Ticket } }) => (

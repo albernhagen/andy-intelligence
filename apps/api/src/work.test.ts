@@ -181,4 +181,30 @@ describe("work across projects (AI-198)", () => {
       }),
     ]);
   });
+
+  it("GivenADoneTicketToday_WhenNowIsRead_ThenTheRouteAndMcpListItAsShipped", async () => {
+    const since = new Date(Date.now() - 60 * 60_000).toISOString();
+    const res = await app.request(`/api/now?since=${encodeURIComponent(since)}`, {
+      headers: { authorization: "Bearer andy" },
+    });
+    const body = (await res.json()) as {
+      counts: Record<string, number>;
+      shipped: { ticketKey: string; stage: string }[];
+    };
+
+    expect(res.status).toBe(200);
+    expect(body.shipped.map((t) => [t.ticketKey, t.stage])).toEqual([["OPS-2", "done"]]);
+    expect(body.counts).toEqual({ running: 0, stuck: 0, shipped: 1 });
+    const now = await call("now", { since });
+    expect(now.isError, JSON.stringify(now)).toBe(false);
+    expect(now.data.shipped).toEqual(body.shipped);
+    expect((await get("/api/work?view=mine")).body).toMatchObject({ running: 0 });
+  });
+
+  it.each(["/api/now?since=yesterday", "/api/now?project=AI!"])(
+    "GivenTheBadNowQuery %s_WhenRead_Then400",
+    async (path) => {
+      expect((await get(path)).status).toBe(400);
+    },
+  );
 });

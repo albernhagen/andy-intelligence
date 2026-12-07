@@ -8,6 +8,13 @@ import { DependencyBumpView } from "../entities/dependency-bumps";
 export const DependencyAlertSeverity = z.enum(["low", "medium", "high", "critical"]);
 export type DependencyAlertSeverity = z.infer<typeof DependencyAlertSeverity>;
 
+/**
+ * Where an alert comes from (AI-618): a Dependabot alert, or a fixable high/critical finding of
+ * the default branch's container image scan (Trivy, `platform/actions/image-scan`).
+ */
+export const DependencyAlertSource = z.enum(["dependabot", "image-scan"]);
+export type DependencyAlertSource = z.infer<typeof DependencyAlertSource>;
+
 /** One open alert as the code host reports it. Advisory text is untrusted: shown, never obeyed. */
 export const HostDependencyAlert = z.object({
   /** The alert's number in its repo. */
@@ -27,6 +34,11 @@ export const HostDependencyAlert = z.object({
   summary: z.string().max(500),
   /** The first version that fixes it; null when none is published yet. */
   patchedVersion: z.string().max(100).nullable(),
+  /**
+   * AI-618: absent for a Dependabot alert. An image scan finding's `number` is its place in the
+   * scan's list (not a host id) and its `url` the scan's workflow run.
+   */
+  source: DependencyAlertSource.optional(),
 });
 export type HostDependencyAlert = z.infer<typeof HostDependencyAlert>;
 
@@ -45,6 +57,26 @@ export const DependencyAlertListing = z.discriminatedUnion("status", [
   z.object({ status: z.literal("alerts_off") }),
 ]);
 export type DependencyAlertListing = z.infer<typeof DependencyAlertListing>;
+
+/**
+ * The default branch's last image scan findings (AI-618), read from its `image-scan-packages`
+ * artifact: `ok` with the findings (each `source: "image-scan"`), `none` when there is no list
+ * with findings (no root Dockerfile, no scan on the default branch in 30 days, or a list from
+ * before AI-618), `no_permission` when the App can't read the repo's Actions artifacts.
+ */
+export const ImageScanListing = z.discriminatedUnion("status", [
+  z.object({
+    status: z.literal("ok"),
+    alerts: z.array(HostDependencyAlert),
+    /** The scan's workflow run on the code host. */
+    runUrl: z.url(),
+    /** When the scan's list was uploaded. */
+    scannedAt: z.iso.datetime({ offset: true }).nullable(),
+  }),
+  z.object({ status: z.literal("none") }),
+  z.object({ status: z.literal("no_permission") }),
+]);
+export type ImageScanListing = z.infer<typeof ImageScanListing>;
 
 /** A listed alert with its project and repo, the reason and the action (AI-473). */
 export const DependencyAlert = HostDependencyAlert.extend({
@@ -69,6 +101,8 @@ export type DependencyAlertProblemKind = z.infer<typeof DependencyAlertProblemKi
 export const DependencyAlertProblem = z.object({
   projectId: z.string(),
   repo: z.string(),
+  /** AI-618: which read failed, Dependabot's alerts or the image scan's findings. */
+  source: DependencyAlertSource.default("dependabot"),
   kind: DependencyAlertProblemKind,
   headline: z.string(),
   nextStep: z.string(),
@@ -84,10 +118,12 @@ export type DependencyAlertProblem = z.infer<typeof DependencyAlertProblem>;
  * the code host, where Dependabot's security update PR is linked.
  */
 export const DependencyAlertGroup = z.object({
-  /** Stable row id: project, repo, ecosystem and package. */
+  /** Stable row id: project, repo, ecosystem and package (and `image` for image findings). */
   id: z.string(),
   projectId: z.string(),
   repo: z.string(),
+  /** AI-618: Dependabot's alerts, or main's image scan findings (`url` opens the scan run). */
+  source: DependencyAlertSource.default("dependabot"),
   packageName: z.string(),
   ecosystem: z.string(),
   /** The highest severity among them. */

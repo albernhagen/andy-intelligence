@@ -183,6 +183,10 @@ export class ConnectedCodeHost implements CodeHost {
     return (await this.connection.codeHost())?.listDependencyAlerts(fullName) ?? null;
   }
 
+  async listImageScanFindings(fullName: string) {
+    return (await this.connection.codeHost())?.listImageScanFindings(fullName) ?? null;
+  }
+
   async appAccess(fullName: string) {
     return (await this.connection.codeHost())?.appAccess(fullName) ?? null;
   }

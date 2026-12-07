@@ -131,6 +131,23 @@ function withFetchHosts(stepRules, fetchHosts) {
   };
 }
 
+/** The steps that edit the checkout: never read-only by default, and refused without their rules. */
+export const WRITE_STEPS = new Set(["build", "sync", "fix"]);
+
+/** A step's name, as the workflow's context job checks it. */
+export const STEP_NAME = /^[a-z][a-z-]{0,31}$/;
+
+/**
+ * ADR-0224: a step with no entry of its own runs under `unlistedStep` (read-only tools), so a new
+ * read-only procedure needs no profile or workflow edit. A write step or a bad name is refused.
+ */
+function unlistedRules(profile, step) {
+  if (WRITE_STEPS.has(step) || !STEP_NAME.test(step) || !profile.unlistedStep) {
+    throw new Error(`unknown step "${step}"`);
+  }
+  return profile.unlistedStep;
+}
+
 export function buildProfile({
   profile,
   step,
@@ -140,8 +157,9 @@ export function buildProfile({
   fetchHosts = "",
 }) {
   const rulesFor = Object.hasOwn(STEP_ALIASES, step) ? STEP_ALIASES[step] : step;
-  const found = Object.hasOwn(profile.steps, rulesFor) ? profile.steps[rulesFor] : null;
-  if (!found) throw new Error(`unknown step "${step}"`);
+  const found = Object.hasOwn(profile.steps, rulesFor)
+    ? profile.steps[rulesFor]
+    : unlistedRules(profile, step);
   const stepRules = withFetchHosts(withVerifyHost(found, verifyHost), fetchHosts);
   const settings = JSON.parse(JSON.stringify(profile.settings));
   if (stepRules.sandbox) settings.sandbox = withRoot(stepRules.sandbox, root ?? process.cwd());

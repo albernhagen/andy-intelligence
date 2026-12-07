@@ -15,12 +15,14 @@ function chipList(
   counts: Record<WorkView, number>,
   needsYou: NeedsYouParts,
   total: number | null,
+  views: readonly WorkView[] = WORK_VIEWS,
+  labels: Partial<Record<WorkView, string>> = {},
 ): Chip[] {
   return [
     ...(total === null ? [] : [{ id: null, label: "All", count: total }]),
-    ...WORK_VIEWS.map((id) => ({
+    ...views.map((id) => ({
       id,
-      label: WORK_VIEW_LABELS[id],
+      label: labels[id] ?? WORK_VIEW_LABELS[id],
       count: id === "needs-me" ? needsYou.tickets : counts[id],
     })),
   ];
@@ -51,6 +53,8 @@ export function WorkViewChips({
   counts,
   needsYou,
   total,
+  views,
+  labels,
   onChange,
 }: {
   view: WorkView | null;
@@ -58,13 +62,17 @@ export function WorkViewChips({
   needsYou: NeedsYouParts;
   /** Tickets "All" shows; null leaves the All chip out. */
   total: number | null;
+  /** The chips to show, in order; default every view. */
+  views?: readonly WorkView[];
+  /** Chip labels that differ from `WORK_VIEW_LABELS`. */
+  labels?: Partial<Record<WorkView, string>>;
   onChange: (view: WorkView | null) => void;
 }) {
   return (
     <Segmented
       label="Work view"
       value={view}
-      options={chipList(counts, needsYou, total).map((chip) => ({
+      options={chipList(counts, needsYou, total, views, labels).map((chip) => ({
         value: chip.id,
         label: (
           <>

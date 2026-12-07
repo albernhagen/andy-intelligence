@@ -267,6 +267,46 @@ describe("path lists", () => {
       ]),
     ).toHaveLength(2);
   });
+
+  it("GivenWhatJudgesOrMergesAPr_WhenChecked_ThenItIsKept", () => {
+    // ADR-0224: judging and write-step procedures; the baseline's settings, lists and settings engine.
+    const judging = [
+      "platform/procedures/adversarial-review.md",
+      "platform/procedures/adversarial-review.schema.json",
+      "platform/procedures/security-review.md",
+      "platform/procedures/threat-model.md",
+      "platform/procedures/ship-pr.md",
+      "platform/procedures/verify.md",
+      "platform/procedures/verify.schema.json",
+      "platform/procedures/build.md",
+      "platform/procedures/fix.schema.json",
+      "platform/procedures/sync.md",
+      "platform/baseline/github/ruleset-main.json",
+      "platform/baseline/baseline.mjs",
+      "platform/baseline/files.mjs",
+      "platform/baseline/github.mjs",
+      "platform/baseline/onboard.mjs",
+      "platform/baseline/manifest.json",
+      "platform/baseline/parity.json",
+    ];
+    expect(keptFiles(judging.map((p) => file(p)))).toEqual(judging);
+  });
+
+  it("GivenProductProceduresAndBaselineEngineCode_WhenChecked_ThenNotKept", () => {
+    // ADR-0224: read-only product prompts, the rest of the engine, its tests and catch-up.json.
+    const released = [
+      "platform/procedures/refine.md",
+      "platform/procedures/ideate.md",
+      "platform/procedures/plan-epic.schema.json",
+      "platform/procedures/summarize.md",
+      "platform/baseline/prettier.mjs",
+      "platform/baseline/files.test.mjs",
+      "platform/baseline/plan.mjs",
+      "platform/baseline/github.test.mjs",
+      "platform/baseline/catch-up.json",
+    ];
+    expect(keptFiles(released.map((p) => file(p)))).toEqual([]);
+  });
 });
 
 describe("openFindingsOn", () => {
