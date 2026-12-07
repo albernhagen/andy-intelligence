@@ -213,6 +213,79 @@ describe("PullRequestTickets", () => {
     expect(await reload(t)).toMatchObject({ stage: "done", needsAttention: false });
   });
 
+  describe("couldn't-merge flag (AI-578)", () => {
+    let verifying: PullRequestTickets;
+
+    beforeEach(async () => {
+      verifying = new PullRequestTickets(service, tracker, { verifying: true });
+      project = await tracker.updateProject(project.id, { deployKind: "cloud-run" });
+    });
+
+    /** AI-1 in review, flagged `cause` with `note`. */
+    async function flaggedInReview(cause: "merge_failed" | "todo", note: string) {
+      const t = await ticketAt("ready_for_review");
+      await service.flag(project.id, t.id, "system", { cause, note });
+      return t;
+    }
+
+    it("GivenAQueueDropOfThisPr_WhenItMergesIntoVerifying_ThenTheFlagIsCleared", async () => {
+      const t = await flaggedInReview(
+        "merge_failed",
+        "Needs you: the merge queue dropped PR #70 (asked by andy): checks failed.",
+      );
+      const result = await verifying.apply(prEvent("closed", { state: "merged" }), project);
+      expect(result).toMatchObject({ moves: ["verifying"], unflagged: true });
+      expect(await reload(t)).toMatchObject({ stage: "verifying", needsAttention: false });
+    });
+
+    it("GivenAMergeFailedFlagAndAnOpenQuestion_WhenThePrMerges_ThenTheQuestionsStayTheAsk", async () => {
+      const t = await flaggedInReview("merge_failed", "Auto-merge of PR #70 failed; it waits.");
+      await service.ask(project.id, t.id, { text: "Which?" }, "agent:r1");
+      await service.flag(project.id, t.id, "system", {
+        cause: "merge_failed",
+        note: "Auto-merge of PR #70 failed; it waits.",
+      });
+      const result = await verifying.apply(prEvent("closed", { state: "merged" }), project);
+      expect(result.unflagged).toBe(false);
+      expect((await reload(t)).needsYouReason).toMatchObject({ cause: "questions" });
+    });
+
+    it("GivenAMergeFailedFlagForAnotherPr_WhenThisPrMerges_ThenTheFlagStays", async () => {
+      const t = await flaggedInReview("merge_failed", "Auto-merge of PR #700 failed; it waits.");
+      const result = await verifying.apply(prEvent("closed", { state: "merged" }), project);
+      expect(result.unflagged).toBeUndefined();
+      expect(await reload(t)).toMatchObject({ stage: "verifying", needsAttention: true });
+    });
+
+    it("GivenAnotherCause_WhenThePrMerges_ThenTheFlagStays", async () => {
+      const t = await flaggedInReview("todo", "Look at PR #70 again.");
+      await verifying.apply(prEvent("closed", { state: "merged" }), project);
+      expect((await reload(t)).needsYouReason).toMatchObject({ cause: "todo" });
+    });
+
+    it("GivenAPrClosedFlagFromAnotherPr_WhenThisPrMerges_ThenTheFlagStays", async () => {
+      const t = await ticketAt("ready_for_review");
+      await verifying.apply(prEvent("closed", { number: 69, state: "closed" }), project);
+      await verifying.apply(prEvent("opened"), project);
+      await verifying.apply(prEvent("closed", { state: "merged" }), project);
+      expect((await reload(t)).needsYouReason).toMatchObject({ cause: "pr_closed" });
+    });
+
+    it("GivenAMergeFailedFlag_WhenThePrMergesIntoANonDefaultBranch_ThenTheFlagStays", async () => {
+      const t = await flaggedInReview(
+        "merge_failed",
+        "PR #70 merged into feature, but recording it failed.",
+      );
+      const merged = prEvent("closed", {
+        state: "merged",
+        baseRef: "feature",
+        intoDefaultBranch: false,
+      });
+      await verifying.apply(merged, project);
+      expect((await reload(t)).needsAttention).toBe(true);
+    });
+  });
+
   it("GivenARunInFlight_WhenItsPullRequestMerges_ThenTheRunIsCancelledAndCommented", async () => {
     const run = { id: "r1", step: "refine", links: {} } as Run;
     const cancelForTicket = vi.fn(async () => [run]);

@@ -15,6 +15,7 @@ import { staleSystemFindingClaim } from "@andy/domain";
 import { Markdown, safeUrl } from "@/components/Markdown";
 import { REVIEW_ANCHOR } from "@/components/MilestoneReview";
 import { PageHeader } from "@/components/PageHeader";
+import { OpenSparkline, ReviewTrendPanel, openTotal } from "@/components/ReviewTrends";
 import { ListSkeleton } from "@/components/PageSkeleton";
 import { RejectControls } from "@/components/ProjectPlan";
 import { QueryError } from "@/components/Status";
@@ -31,7 +32,8 @@ import { showsError, useLivePoll } from "@/lib/live";
  * type's latest run from the system review record (ADR-0218). Per project, one card per type
  * (verdict, age with a stale badge, open findings by severity, its source, how a review starts)
  * with its findings, each turned into a ticket or dismissed with a reason. Across projects, a grid
- * of projects × types linking to each card. Review text is agent or repo output: rendered through
+ * of projects × types linking to each card. Trends (AI-592, `ReviewTrends.tsx`): charts per type on
+ * the card, a sparkline per grid cell. Review text is agent or repo output: rendered through
  * the shared safe markdown renderer.
  */
 
@@ -140,12 +142,14 @@ function TypeCard({ projectId, state }: { projectId: string; state: SystemReview
       </div>
       {!latest ? (
         <p className="text-sm">
-          No recurring review yet. <span className="text-muted-foreground">{state.note}</span>
+          No recurring review yet. <span className="text-muted-foreground">{state.note}</span>{" "}
+          <span className="text-xs text-muted-foreground">Trends start after the second run.</span>
         </p>
       ) : (
         <>
           <Markdown className="text-sm text-muted-foreground">{latest.summary}</Markdown>
           <p className="text-xs text-muted-foreground">{state.note}</p>
+          <ReviewTrendPanel title={TYPE_TITLE[state.type]} trend={state.trend} />
           {latest.findings.length === 0 ? (
             <p className="text-sm">No findings.</p>
           ) : (
@@ -395,6 +399,7 @@ function GridRow({ project }: { project: ProjectSystemReviews }) {
                 {openTotal(t.openCounts) > 0 && (
                   <span className="text-xs tabular-nums">{openTotal(t.openCounts)} open</span>
                 )}
+                {t.trend && <OpenSparkline trend={t.trend} />}
               </>
             ) : (
               <span className="text-xs text-muted-foreground">No recurring review yet</span>
@@ -406,8 +411,6 @@ function GridRow({ project }: { project: ProjectSystemReviews }) {
   );
 }
 
-const openTotal = (c: SeverityCounts) => c.critical + c.high + c.medium + c.low;
-
 function cellText(t: SystemReviewTypeState): string {
   if (!t.latest) return "no recurring review yet";
   const open = openTotal(t.openCounts);
@@ -416,7 +419,15 @@ function cellText(t: SystemReviewTypeState): string {
     ageText(t.ageDays),
     t.stale ? "stale" : null,
     open > 0 ? `${open} open` : null,
+    trendText(t),
   ]
     .filter(Boolean)
     .join(", ");
+}
+
+/** The sparkline in words, for the cell's label (AI-592): first and last week with a run. */
+function trendText(t: SystemReviewTypeState): string | null {
+  const open = t.trend?.weeks.flatMap((w) => (w.open ? [openTotal(w.open)] : [])) ?? [];
+  if (open.length === 0) return null;
+  return `open findings ${open[0]} to ${open[open.length - 1]} over 12 weeks`;
 }

@@ -20,6 +20,7 @@ import {
 import { DomainError } from "./errors";
 import type { MilestoneReviewService } from "./milestone-review";
 import { requireCan } from "./permissions";
+import { reviewTrend } from "./system-review-trends";
 import type { TicketService } from "./tickets";
 
 /**
@@ -77,7 +78,8 @@ const NOTE: Record<SystemReviewType, string> = {
     "Weekly on Mondays: the system security review opens a PR, recorded here when it merges.",
   design:
     "Weekly, every project with the switch on (Settings → Automation): screens against the repo's UX rules. Not applicable without a web UI.",
-  product: "Recorded from milestone-end reviews. No weekly product review yet.",
+  product:
+    "Weekly, every project with a brief and the switch on (Settings → Automation), plus milestone-end reviews.",
 };
 
 /** How a review of `type` starts for `project` today (or where it is set); null when nothing can. */
@@ -118,10 +120,10 @@ export function projectSystemReviews(
     const ofType = runs
       .filter((r) => r.type === type)
       .sort((a, b) => b.ranAt.localeCompare(a.ranAt));
-    const newest = ofType[0] ?? null;
     // A decision made on the previous run of the same repo while this one was being recorded
     // (outside its write) still shows: re-carried on every read, not only at record time.
-    const latest = newest ? carryDecisions(newest, previousOfSource(newest, ofType)) : null;
+    const carried = ofType.map((r) => carryDecisions(r, previousOfSource(r, ofType)));
+    const latest = carried[0] ?? null;
     const ageDays = latest
       ? Math.max(0, Math.floor((nowMs - Date.parse(latest.ranAt)) / DAY_MS))
       : null;
@@ -133,6 +135,8 @@ export function projectSystemReviews(
       stale: ageDays === null || ageDays > SYSTEM_REVIEW_STALE_DAYS,
       start: reviewStart(project, type),
       note: NOTE[type],
+      runCount: ofType.length,
+      trend: reviewTrend(carried, nowMs),
     };
   });
   return { projectId: project.id, projectKey: project.key, projectName: project.name, types };

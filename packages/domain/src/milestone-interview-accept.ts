@@ -12,17 +12,18 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { DomainError } from "./errors";
-import { milestoneInterviewProblem } from "./milestone-interview";
+import { interviewSettled, milestoneInterviewProblem } from "./milestone-interview";
 import type { MilestoneService } from "./milestone-service";
 import { requireCan } from "./permissions";
+import { mergeSettled } from "./settled-answers";
 import { linkSiblingBlockers } from "./sibling-links";
 import type { TicketService } from "./tickets";
 
 /**
  * Accepting a milestone interview (AI-452, ADR-0182): Andy's one step that turns the stored
  * proposal into tickets. Each epic is created and attached to the milestone, each story under
- * its epic in Ideas, sibling blockers are linked, the proposal's spec is stored on the milestone,
- * then the interview is removed. Nothing builds.
+ * its epic in Ideas, sibling blockers are linked, the proposal's spec and the interview's answers
+ * (AI-576) are stored on the milestone, then the interview is removed. Nothing builds.
  *
  * Once only: the accept is claimed with a write that checks the stored interview in the same
  * atomic step, so one caller wins in any instance, and a lease keeps a second out while it runs.
@@ -146,7 +147,8 @@ export class MilestoneInterviewAccepts {
       milestoneInterviewProblem(milestone) ??
       milestoneInterviewAcceptProblem(stored.draft?.proposal ?? null);
     if (problem) throw refused(problem);
-    const proposal = stored.draft!.proposal;
+    const draft = stored.draft!;
+    const proposal = draft.proposal;
     const before = stored.accept;
     if (before?.leaseUntil && Date.parse(before.leaseUntil) > this.now().getTime()) {
       throw running();
@@ -204,10 +206,12 @@ export class MilestoneInterviewAccepts {
         await linkSiblingBlockers(this.tracker, e.stories, stories, new Set(), accept.by);
         result.epics.push({ ...named(epic), stories: stories.map(named) });
       }
+      // AI-576: the interview's answers outlive it, so its epics' breakdowns never re-ask them.
+      const settled = mergeSettled(milestone.settled, interviewSettled(draft));
       await this.milestones.update(
         projectId,
         milestoneId,
-        { spec: proposal.spec },
+        { spec: proposal.spec, ...(settled.length > 0 ? { settled } : {}) },
         accept.by,
         MILESTONE_ACCEPT_REASON,
       );

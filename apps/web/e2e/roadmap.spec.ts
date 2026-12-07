@@ -73,7 +73,28 @@ const epic = (
   counts: counts(over),
   cost: NO_ROADMAP_COST,
   estimate: NO_ESTIMATE,
+  tickets: [],
+  workflow: null,
   children: [],
+});
+
+const ticket = (
+  key: string,
+  title: string,
+  stage: RoadmapEpic["stage"],
+  stepKey: string,
+  label: string,
+  actor: "andy" | "system" | "nobody",
+  headline: string,
+): RoadmapEpic["tickets"][number] => ({
+  key,
+  title,
+  stage,
+  size: "S",
+  step: { key: stepKey, label },
+  actor,
+  headline,
+  needsYou: actor === "andy",
 });
 
 const effort = (tickets = 0, S = 0, M = 0, L = 0, unsized = 0) => ({
@@ -201,6 +222,52 @@ const ROADMAP: ProjectRoadmap = {
       }),
       cost: M4_COST,
       estimate: M4_ESTIMATE,
+      // AI-621: its strip and its own tickets, each at its step.
+      workflow: {
+        steps: [
+          { key: "draft", label: "Draft tickets", state: "done" },
+          { key: "answer", label: "Answer questions", state: "done" },
+          { key: "approve", label: "Approve", state: "done" },
+          { key: "build", label: "Build", state: "current" },
+          { key: "done", label: "Done", state: "todo" },
+        ],
+        current: "build",
+        actor: "system",
+        headline: "23 of 32 done; 1 in progress.",
+        action: null,
+        next: null,
+        running: null,
+        questions: null,
+      },
+      tickets: [
+        ticket(
+          "AI-310",
+          "Plan tree on the roadmap",
+          "in_progress",
+          "build",
+          "Build",
+          "system",
+          "Building now.",
+        ),
+        ticket(
+          "AI-311",
+          "Status menu per milestone",
+          "ready_for_review",
+          "review",
+          "Review",
+          "andy",
+          "Waits for your merge.",
+        ),
+        ticket(
+          "AI-312",
+          "Decision pane",
+          "backlog",
+          "refine",
+          "Refine",
+          "andy",
+          "Waits on 1 question.",
+        ),
+      ],
       children: [
         { ...epic("AI-302", "Board polish", "in_progress", 2, 5, { inProgress: 1 }), children: [] },
       ],
@@ -225,9 +292,32 @@ async function open(page: Page) {
   await page.goto("/p/ai/roadmap");
   await expect(page.getByRole("button", { name: /^M4: Epics \+ story board/ })).toBeVisible();
   await expectShellLoaded(page);
-  await page.getByRole("button", { name: /^M4: Epics \+ story board/ }).click();
+  // AI-621: the current milestone (M4) opens on its own.
   await expect(page.getByRole("link", { name: /^AI-285 / })).toBeVisible();
 }
+
+/** AI-621: an epic expands to its tickets, each at its step, every key a link. */
+test("roadmap: Plan tree expands an epic to its tickets", async ({ page }) => {
+  await open(page);
+  await page.getByRole("button", { name: "Expand AI-84" }).click();
+  const row = page.locator('[data-tree-ticket="AI-311"]');
+  await expect(
+    row.getByRole("link", { name: "AI-311: Status menu per milestone" }),
+  ).toHaveAttribute("href", "/p/ai/t/AI-311");
+  await expect(row.locator('[data-tree-step="Review"]')).toHaveAttribute("data-tree-actor", "andy");
+  await expect(page.locator('[data-epic="AI-302"]')).toBeVisible();
+  await expect(page).toShowScreen("roadmap-tree.png", { fullPage: true });
+});
+
+/** AI-621: one compact status menu per milestone row, not three buttons. */
+test("roadmap: milestone status is one menu", async ({ page }) => {
+  await open(page);
+  const row = page.locator('[data-milestone="m4"]');
+  await expect(row.getByRole("button", { name: "Approved", exact: true })).toHaveCount(0);
+  await row.getByRole("button", { name: "Status of M4: Epics + story board: Approved" }).click();
+  await expect(page.getByRole("menuitemradio")).toHaveText(["Not reviewed", "Approved", "Parked"]);
+  await page.keyboard.press("Escape");
+});
 
 test("roadmap: milestones with one expanded, parked dimmed, no milestone last", async ({
   page,
@@ -283,4 +373,24 @@ test.describe("phone", () => {
     await expectPageFits(page);
     await expect(page).toShowScreen("phone-roadmap.png", { fullPage: true });
   });
+});
+
+/** AI-622: a milestone's next decision in a pane beside the tree, opened by link or by a pick. */
+test("roadmap: decision pane beside the tree", async ({ page }) => {
+  await page.route("**/api/projects/ai/roadmap", (route) => route.fulfill({ json: ROADMAP }));
+  await page.goto("/p/ai/roadmap?sel=m:m4");
+  await expectShellLoaded(page);
+  const pane = page.getByRole("complementary", { name: "Next decision: M4: Epics + story board" });
+  await expect(
+    pane.getByRole("link", { name: "Answer 2 required questions on AI-285" }),
+  ).toHaveAttribute("href", "/p/ai/t/AI-285#breakdown");
+  await expect(page).toShowScreen("roadmap-pane.png", { fullPage: true });
+
+  await page.getByRole("button", { name: "Details for AI-84" }).click();
+  await expect(page).toHaveURL(/sel=AI-84/);
+  await expect(
+    page.getByRole("complementary", { name: "Next decision: AI-84: M4: Epics + story board" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Close the decision pane" }).click();
+  await expect(page.getByRole("complementary", { name: /^Next decision/ })).toHaveCount(0);
 });

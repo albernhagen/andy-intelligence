@@ -81,6 +81,8 @@ The run also calls `terraform-plan.yml` for a drift summary (addresses only, no 
 
 **Managed repos (AI-491).** Each gets the same review from its baseline file `.github/workflows/system-security-review.yml`, which calls this repo's reusable `system-security-review-run.yml@main` (ADR-0197): same schedule, coverage floors and caps, no drift summary (its PR says so). It needs the repo's `CLAUDE_CODE_OAUTH_TOKEN` (onboarding `token` step) and the repo registered to an enabled project, else the control plane refuses the PR token. Run it by hand from the repo's Actions tab (System security review → Run workflow), for example at a milestone end. Risks it finds go in the repo's `docs/security/threat-model.md` table, or in `docs/security/risks/` if the repo has that folder.
 
+**Baseline deviations (AI-587).** Every run also reads the repo's baseline deviations with their reasons (`platform/baseline/deviations.mjs` over `.andy/baseline.json` `overrides`, the mirror of Project settings → Baseline configuration). Security-relevant ones (every ruleset rule; security, review, scan, dependency and agent workflows; `.claude/`; `CODEOWNERS`) must be named in its findings.
+
 ## Troubleshooting
 
 | Symptom                                                                | Fix                                                                                                                                                                                                              |

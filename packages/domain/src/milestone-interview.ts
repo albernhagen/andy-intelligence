@@ -18,10 +18,12 @@ import {
   type MilestoneInterviewDraft,
   type MilestoneInterviewProposal,
   type Project,
+  type SettledAnswer,
   type WorkTracker,
 } from "@andy/contracts";
 import { DomainError } from "./errors";
 import { requireCan } from "./permissions";
+import { mergeSettled } from "./settled-answers";
 
 /**
  * The milestone interview's rules (AI-434, ADR-0181): the fixed prompt, the conversation as the
@@ -243,6 +245,7 @@ export class MilestoneInterviews {
           ...draft,
           draftedAt: this.now().toISOString(),
           answers: carried(kept, draft.proposal, sent),
+          settled: settledOnRedraft(kept, draft.proposal, sent),
         }
       : kept;
     const next: MilestoneInterview | null = chat
@@ -373,6 +376,33 @@ export class MilestoneInterviews {
     }
   }
 }
+
+/**
+ * What a new draft keeps as settled (AI-576): the previous draft's settled answers, then its
+ * answers the new draft doesn't carry (the turn sent them to Claude, or dropped their question).
+ */
+function settledOnRedraft(
+  previous: MilestoneInterviewDraft | null,
+  proposal: MilestoneInterviewProposal,
+  sent: string,
+): SettledAnswer[] {
+  if (!previous) return [];
+  const kept = new Set(carried(previous, proposal, sent));
+  return mergeSettled(
+    previous.settled,
+    previous.answers.filter((a) => !kept.has(a)).map(asSettled),
+  );
+}
+
+/** Everything an accepted interview settled (AI-576): earlier rounds', then the last draft's. */
+export function interviewSettled(draft: MilestoneInterviewDraft): SettledAnswer[] {
+  return mergeSettled(draft.settled, draft.answers.map(asSettled));
+}
+
+const asSettled = (a: MilestoneInterviewAnswer): SettledAnswer => ({
+  question: a.question,
+  answer: a.answer,
+});
 
 /**
  * The answers a new draft keeps (AI-485): those given to a question the new draft still asks, word

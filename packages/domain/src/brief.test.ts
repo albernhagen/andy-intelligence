@@ -451,6 +451,7 @@ describe("BriefService.status", () => {
     const { host, project, service } = await setup();
     expect(await service.merged(project.id)).toEqual({
       problem: "the brief isn't on the default branch yet: merge its PR first",
+      noBrief: true,
     });
     host.files.set(BRIEF_PATH, "# Project brief");
     expect(await service.merged(project.id)).toEqual({ text: "# Project brief" });

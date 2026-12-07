@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Id, Timestamp } from "./common";
+import { SETTLED_ANSWERS_MAX, SettledAnswer } from "./question-format";
 
 /**
  * Milestones (ADR-0131, AI-302: M4.33): a project's ordered groups of epics. Storage shapes only:
@@ -56,6 +57,11 @@ export const Milestone = z.object({
   case: MilestoneCase.optional(),
   /** Its spec, markdown, from an accepted interview (AI-452, ADR-0182); absent until one. */
   spec: z.string().trim().min(1).max(MILESTONE_SPEC_MAX).optional(),
+  /**
+   * AI-576: the decisions Andy settled in its accepted interviews, carried into every epic
+   * breakdown's prompt for its epics so none is asked again. Absent until an accept with answers.
+   */
+  settled: z.array(SettledAnswer).max(SETTLED_ANSWERS_MAX).optional(),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });

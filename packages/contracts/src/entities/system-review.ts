@@ -216,9 +216,13 @@ export const WEEKLY_REVIEW_STEPS = {
 
 /**
  * The weekly types that run: each ships with its procedure and schema in `platform/procedures/`
- * (`<step>.md`, `<step>.schema.json`). Design joined with AI-589; product (AI-590) joins with its own.
+ * (`<step>.md`, `<step>.schema.json`). Design joined with AI-589, product with AI-590.
  */
-export const LIVE_WEEKLY_REVIEW_TYPES: readonly WeeklyReviewType[] = ["architecture", "design"];
+export const LIVE_WEEKLY_REVIEW_TYPES: readonly WeeklyReviewType[] = [
+  "architecture",
+  "design",
+  "product",
+];
 
 /** The weekly type a run step reviews, or null for any other step. */
 export function weeklyReviewTypeOf(step: RunStep): WeeklyReviewType | null {
@@ -293,6 +297,39 @@ export const SystemReviewStart = z.object({
 });
 export type SystemReviewStart = z.infer<typeof SystemReviewStart>;
 
+/** Weeks a review trend covers (AI-592), the current week last. */
+export const SYSTEM_REVIEW_TREND_WEEKS = 12;
+
+/**
+ * One week of a review type's trend (AI-592). Weeks start Monday (UTC); the current week runs to
+ * now. `open` is what the newest run by the week's end left open (decisions made by then taken
+ * off); null before the type's first run. `opened`: findings that week's runs reported that the
+ * run before didn't (matched by risk id, else by title). `closed`: the week's drop in open
+ * findings once `opened` is added (decided, or no longer reported).
+ */
+export const SystemReviewTrendWeek = z.object({
+  week: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  open: SeverityCounts.nullable(),
+  opened: z.number().int().min(0),
+  closed: z.number().int().min(0),
+  /** Runs that landed this week. */
+  runs: z.number().int().min(0),
+  /** The verdict of the week's newest run; null: none ran. */
+  verdict: SystemReviewVerdict.nullable(),
+});
+export type SystemReviewTrendWeek = z.infer<typeof SystemReviewTrendWeek>;
+
+/** A review type's trend over the last SYSTEM_REVIEW_TREND_WEEKS weeks, oldest week first. */
+export const SystemReviewTrend = z.object({
+  weeks: z.array(SystemReviewTrendWeek).max(SYSTEM_REVIEW_TREND_WEEKS),
+  /**
+   * Mean days since the latest run's open listed findings were first reported (each walked back
+   * through earlier runs of the type by risk id or title); null: none open.
+   */
+  meanOpenAgeDays: z.number().min(0).nullable(),
+});
+export type SystemReviewTrend = z.infer<typeof SystemReviewTrend>;
+
 /** One review type of one project, as the Reviews page row and the MCP read show it. */
 export const SystemReviewTypeState = z.object({
   type: SystemReviewType,
@@ -308,6 +345,10 @@ export const SystemReviewTypeState = z.object({
   start: SystemReviewStart.nullable(),
   /** How this type recurs today, in one line. */
   note: z.string().max(300),
+  /** Runs of this type stored (the newest SYSTEM_REVIEW_LIST_MAX of the project's at most). */
+  runCount: z.number().int().min(0),
+  /** The last 12 weeks (AI-592); null until the type has two runs: trends start after the second. */
+  trend: SystemReviewTrend.nullable(),
 });
 export type SystemReviewTypeState = z.infer<typeof SystemReviewTypeState>;
 

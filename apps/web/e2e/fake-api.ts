@@ -279,7 +279,7 @@ export async function createFakeApp() {
 }
 
 /**
- * AI-584: the Reviews page. OPS: a security run 3 days old (one open high risk, one dismissed
+ * AI-584: the Reviews page. OPS: a security run 3 days old (and one 10 days old, AI-592) (one open high risk, one dismissed
  * low) and an architecture run from M2's review 20 days old (stale, no findings); design and
  * product never ran. AI: none, so the grid says "No recurring review yet".
  */
@@ -345,6 +345,36 @@ async function seedSystemReviews() {
     sourceVersion: minutesAgo(60 * 24 * 20),
     recordedAt: minutesAgo(60 * 24 * 20),
   };
+  // AI-592: the review before, 10 days ago: the same high risk plus a medium one since fixed,
+  // so security has a trend; architecture's one run says trends start after the second.
+  const securityBefore: SystemReviewRun = {
+    ...security,
+    id: "security-ops-infra-11",
+    ranAt: minutesAgo(60 * 24 * 10),
+    verdict: "concerns",
+    summary: "System security review merged: 2 open risk(s).",
+    source: {
+      ...security.source,
+      number: 11,
+      url: "https://github.com/albernhagen/ops-infra/pull/11",
+    } as SystemReviewRun["source"],
+    severityCounts: { critical: 0, high: 1, medium: 1, low: 0 },
+    findings: [
+      security.findings[0]!,
+      {
+        id: "R-OPS-3",
+        severity: "medium",
+        title: "Snapshots never expire",
+        evidence: "",
+        status: "open",
+        ticketKey: null,
+        reason: null,
+      },
+    ],
+    sourceVersion: minutesAgo(60 * 24 * 10),
+    recordedAt: minutesAgo(60 * 24 * 10),
+  };
+  await store.put(securityBefore);
   await store.put(security);
   await store.put(architecture);
   return store;

@@ -136,9 +136,11 @@ describe("milestone status on the roadmap (AI-311)", () => {
     const { harness } = await seeded();
     await harness.router.navigate({ to: "/p/ai/roadmap" });
 
-    // AI-378: the status pick sits in the row itself.
-    const status = await screen.findByRole("group", { name: "Status of M4: Epics" }, PAGE_LOAD);
-    await harness.user.click(within(status).getByRole("button", { name: "Parked" }));
+    // AI-378, AI-621: the status menu sits in the row itself.
+    await harness.user.click(
+      await screen.findByRole("button", { name: "Status of M4: Epics: Approved" }, PAGE_LOAD),
+    );
+    await harness.user.click(await screen.findByRole("menuitemradio", { name: "Parked" }));
 
     await waitFor(async () =>
       expect((await harness.milestones.get("ai", "m4"))?.status).toBe("parked"),

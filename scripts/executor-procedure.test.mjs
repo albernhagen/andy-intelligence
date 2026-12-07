@@ -34,6 +34,7 @@ describe("executor-procedure", () => {
     "draft-brief",
     "milestone-review",
     "architecture-review",
+    "product-review",
   ])("GivenThe%sStep_WhenLoaded_ThenItsProcedureAndSchemaMakeValidArgs", (step) => {
     const files = loadStep(PROCEDURES, step);
     expect(files.procedure).toMatch(new RegExp(`^# /${step} `));

@@ -1,4 +1,5 @@
 import {
+  LIVE_WEEKLY_REVIEW_TYPES,
   InMemoryCodeHost,
   InMemoryRunStore,
   InMemorySystemReviewStore,
@@ -204,11 +205,17 @@ describe("weekly system reviews (AI-588)", () => {
       expect(await runs.listActive(project.id)).toEqual([]);
     });
 
-    it("GivenTypesWhoseProceduresHaveNotShipped_WhenThePassRuns_ThenOnlyTheLiveTypesRun", async () => {
-      weekly = make({ live: undefined });
+    it("GivenTypesWhoseProceduresHaveNotShipped_WhenThePassRuns_ThenOnlyLiveTypesRun", async () => {
+      const always: WeeklyReviewKind = {
+        prepare: async () => ({ applicable: true, context: {} }),
+      };
+      weekly = make({
+        live: undefined,
+        kinds: { architecture: always, design: always, product: always },
+      });
       const results = await weekly.pass();
 
-      expect(results.map((r) => r.type)).toEqual(["architecture", "design"]);
+      expect(results.map((r) => r.type)).toEqual([...LIVE_WEEKLY_REVIEW_TYPES]);
     });
 
     it("GivenAKindThatDoesNotApply_WhenThePassRuns_ThenANotApplicableRunIsStoredAndNoTaskStarts", async () => {

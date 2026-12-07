@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import {
+  BaselineConfig,
   CatchUpManifest,
   InMemoryCatchUpLedger,
   InMemoryWorkTracker,
@@ -42,6 +43,8 @@ describe("catch-ups", () => {
   let files: Map<string, string>;
   let failReads: boolean;
   let forgotten: string[];
+  /** The project's catch-up skips (AI-587): id → reason. */
+  let skips: Record<string, string>;
 
   const later = (ms: number) => {
     clock += ms;
@@ -65,6 +68,8 @@ describe("catch-ups", () => {
     files = new Map();
     failReads = false;
     forgotten = [];
+    skips = {};
+    const at = "2026-12-04T09:00:00.000Z";
     catchUps = new CatchUps(
       { manifest: async () => ({ entries }), holds, forget: (repo) => forgotten.push(repo) },
       tracker,
@@ -72,6 +77,19 @@ describe("catch-ups", () => {
       ledger,
       SOURCE,
       now,
+      {
+        get: async (projectId) =>
+          BaselineConfig.parse({
+            projectId,
+            updatedAt: at,
+            catchUpSkips: Object.fromEntries(
+              Object.entries(skips).map(([id, reason]) => [
+                id,
+                { reason, updatedAt: at, updatedBy: "user:u1" },
+              ]),
+            ),
+          }),
+      },
     );
   });
   afterEach(() => vi.restoreAllMocks());
@@ -110,6 +128,55 @@ describe("catch-ups", () => {
     expect(await tracker.listTickets("medi")).toHaveLength(1);
     const started = await catchUps.start("medi", "vitest-isolate", "user:u1");
     expect(started.ticketKey).toBe("MEDI-2");
+  });
+
+  it("GivenTheProjectSkipsIt_WhenRead_ThenSkippedWithTheReasonAndNoTicket", async () => {
+    skips = { "vitest-isolate": "Medi runs its tests in isolation on purpose" };
+    const [v] = await catchUps.read("medi");
+    expect(v).toMatchObject({ status: "skipped", ticketKey: null, canStart: false });
+    expect(v?.note).toBe("Skipped here: Medi runs its tests in isolation on purpose");
+    expect(await tracker.listTickets("medi")).toHaveLength(0);
+    await expect(catchUps.start("medi", "vitest-isolate", "user:u1")).rejects.toThrow(
+      /skipped for this project/,
+    );
+    expect(await tracker.listTickets("medi")).toHaveLength(0);
+  });
+
+  it("GivenASkipIsRemoved_WhenReadWithinTheCache_ThenItsTicketOpens", async () => {
+    skips = { "vitest-isolate": "not yet" };
+    expect((await catchUps.read("medi"))[0]?.status).toBe("skipped");
+    skips = {};
+    const [v] = await catchUps.read("medi");
+    expect(v).toMatchObject({ status: "ticketed", ticketKey: "MEDI-1" });
+  });
+
+  it("GivenAnOpenTicket_WhenSkippedLater_ThenItStaysTicketed", async () => {
+    await catchUps.read("medi");
+    skips = { "vitest-isolate": "changed our mind" };
+    const [v] = await catchUps.read("medi");
+    expect(v).toMatchObject({ status: "ticketed", ticketKey: "MEDI-1" });
+  });
+
+  it("GivenTheConfigStoreFails_WhenRead_ThenTheReadFailsAndNoTicketOpens", async () => {
+    const failing = new CatchUps(
+      { manifest: async () => ({ entries }), holds },
+      tracker,
+      new TicketService(tracker, null, null, () => new Date(clock)),
+      ledger,
+      SOURCE,
+      () => new Date(clock),
+      {
+        get: async () => {
+          throw new Error("firestore down");
+        },
+      },
+    );
+    await expect(failing.read("medi")).rejects.toThrow("firestore down");
+    await expect(failing.start("medi", "vitest-isolate", "user:u1")).rejects.toThrow(
+      "firestore down",
+    );
+    expect(await tracker.listTickets("medi")).toHaveLength(0);
+    expect(await failing.sweep()).toBe(1); // the sweep logs it and goes on
   });
 
   it("GivenTheSourceOnlyProject_WhenRead_ThenNoCatchUps", async () => {

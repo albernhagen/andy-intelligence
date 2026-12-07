@@ -16,10 +16,9 @@ describe("weekly review switch", () => {
     });
     const sw = await screen.findByRole("switch", { name: /Weekly architecture review/ }, PAGE_LOAD);
     expect(sw.getAttribute("aria-checked")).toBe("true");
-    expect(
-      screen.getByRole("switch", { name: /Weekly design review/ }).getAttribute("aria-checked"),
-    ).toBe("true");
-    expect(screen.queryByRole("switch", { name: /Weekly product review/ })).toBeNull();
+    for (const other of [/Weekly design review/, /Weekly product review/]) {
+      expect(screen.getByRole("switch", { name: other }).getAttribute("aria-checked")).toBe("true");
+    }
     await harness.user.click(sw);
 
     await expect
