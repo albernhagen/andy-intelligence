@@ -65,10 +65,12 @@ describe("baseline settings", () => {
   it("GivenAPlatformCatchUp_WhenOpened_ThenItsTicketIsLinkedAndStartOpensOneWhenOff", async () => {
     const h = await open();
     const files = sourceFiles();
-    files.set(
-      "platform/baseline/catch-up.json",
+    // The real manifest's vitest entry alone: other entries apply to every repo (AI-608).
+    const manifest = JSON.parse(
       readFileSync(path.join(ROOT, "platform/baseline/catch-up.json"), "utf8"),
-    );
+    ) as { entries: { id: string }[] };
+    manifest.entries = manifest.entries.filter((e) => e.id === "vitest-isolate-false");
+    files.set("platform/baseline/catch-up.json", JSON.stringify(manifest));
     h.codeHost.repoFiles.set(SOURCE, files);
     h.codeHost.repoFiles.set(
       TARGET,

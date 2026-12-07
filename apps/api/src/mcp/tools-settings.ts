@@ -1,8 +1,10 @@
 import {
   DeployKind,
+  LIVE_WEEKLY_REVIEW_TYPES,
   EnvironmentPolicy,
   MergeMode,
   Project,
+  WEEKLY_REVIEW_TYPES,
   WeeklyReviewType,
   WorkTrackerError,
 } from "@andy/contracts";
@@ -105,7 +107,9 @@ const MilestonesInOrderInput = {
 const SystemReviewInput = {
   project: SettingsInput.project,
   type: WeeklyReviewType.describe(
-    "The review type: architecture (runs today), design or product (run once their procedures ship).",
+    `The review type. Runs weekly today: ${LIVE_WEEKLY_REVIEW_TYPES.join(", ")}. Not yet (runs once its procedure ships): ${
+      WEEKLY_REVIEW_TYPES.filter((t) => !LIVE_WEEKLY_REVIEW_TYPES.includes(t)).join(", ") || "none"
+    }.`,
   ),
   enabled: z.boolean().describe("true: the weekly review of this type runs on this project."),
 };

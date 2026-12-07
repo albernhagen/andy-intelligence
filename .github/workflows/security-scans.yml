@@ -33,12 +33,14 @@ jobs:
 
   # One job for the deterministic scans (they were the trufflehog, dependency-review,
   # terraform-misconfig and image-scan jobs). Every scan runs even after one fails, so one red
-  # check names every finding. No credentials in this job: the image build reads the PR's code.
+  # check names every finding. No secrets or OIDC in this job: the image build reads the PR's code.
+  # actions: read only lets the image scan fetch main's package list, before the build (AI-617).
   scans:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,8 +58,9 @@ jobs:
       - name: Terraform misconfig (Trivy)
         if: ${{ !cancelled() }}
         uses: ./platform/actions/terraform-misconfig
-      # Builds the root Dockerfile (never pushed) and fails on fixable high/critical findings
-      # (AI-495). The weekly schedule catches new advisories against main's image. Enforced here; a
+      # Builds the root Dockerfile (never pushed). A PR fails only on fixable high/critical findings
+      # in packages main's image lacks; main and the weekly run report theirs and pass, so a new
+      # upstream advisory never reddens main or every open PR (AI-617). Enforced here; a
       # managed repo turns it on with the IMAGE_SCAN_ENFORCE variable once its seeded Dockerfile
       # passes (until then findings are warnings, so its merges aren't blocked).
       - name: Container image (Trivy)
@@ -65,3 +68,4 @@ jobs:
         uses: ./platform/actions/image-scan
         with:
           enforce: ${{ github.repository == 'albernhagen/andy-intelligence' || vars.IMAGE_SCAN_ENFORCE == 'true' }}
+          compare: "true"

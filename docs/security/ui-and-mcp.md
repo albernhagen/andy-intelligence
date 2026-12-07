@@ -1,6 +1,6 @@
 # Threat model: UI and MCP
 
-Browser sign-in, GitHub setup and MCP. Risks: [risks/](risks/); assets, mitigations: [threat-model.md](threat-model.md). PRs changing this area update this file; the weekly review edits only the main one and risks.
+Browser sign-in, GitHub setup and MCP. Risks: [risks/](risks/); assets, mitigations: [threat-model.md](threat-model.md). PRs changing this area update this file; the weekly review edits only the main one and risks. Add no new rows here: a new entry point or credential gets its feature's own area file (AI-608).
 
 ## Trust boundaries and entry points
 

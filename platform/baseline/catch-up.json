@@ -25,6 +25,24 @@
       ]
     },
     {
+      "id": "one-file-per-entry-docs",
+      "title": "Keep docs free of shared lists",
+      "source": "AI-608",
+      "body": "Fewer merge conflicts (AI-608): in andy-intelligence, 76 of 228 merged PRs in two weeks hit a conflict, most in shared lists every feature appends to (the README's feature summary, a features list, a security table). New projects' AGENTS.md now says a new entry is a new file: a feature in `docs/features/<name>.md`, a new feature's entry points in its own `docs/security/<area>.md`, and `README.md` describes the project, not each feature. Existing repos adopt it by hand: copy the \"No shared lists\" paragraph and the `docs/features/` row from the baseline's template/AGENTS.md.template in albernhagen/andy-intelligence into this repo's AGENTS.md (keep its own rules); if the repo has a `docs/features.md` list, split it into one `docs/features/<name>.md` per feature and delete the list; move any per-feature list out of `README.md` into those files. Done is checked only by the rule text in AGENTS.md (catch-up checks can't test that a file is absent), so add that paragraph last, once the split is done.",
+      "acceptanceCriteria": [
+        "The repo's AGENTS.md shall say a new feature is documented in its own docs/features/<name>.md file, never in a shared list",
+        "The repo shall have no docs/features.md list; each feature it named shall have its own file in docs/features/",
+        "README.md shall hold no per-feature list"
+      ],
+      "appliesIf": [],
+      "doneIf": [
+        {
+          "path": "AGENTS.md",
+          "contains": "No shared lists"
+        }
+      ]
+    },
+    {
       "id": "eslint-per-package",
       "title": "Lint each workspace package in its own ESLint process",
       "source": "AI-609",
