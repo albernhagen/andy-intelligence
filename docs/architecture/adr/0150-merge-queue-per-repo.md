@@ -1,6 +1,6 @@
 ---
 title: Merge queue per repo, leased in the store; both merge entry points go through it
-status: accepted (Andy, 2026-11-23); amended by 0157 (proposed: the queue syncs session PRs itself); amended by 0222 (syncs only a head that conflicts with main)
+status: accepted (Andy, 2026-11-23); amended by 0157 (proposed: the queue syncs session PRs itself); amended by 0222 (syncs only a head that conflicts with main); amended by 0223 (proposed: under all-clean a clean session PR joins on its own)
 date: 2026-11-23
 amends: 0124 (merges serialised per repo), 0144 (the queue is the guard it names)
 ---

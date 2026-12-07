@@ -16,6 +16,7 @@ import {
 import {
   DomainError,
   MergeQueue,
+  effectiveMergeMode,
   assessChecks,
   queueStateOf,
   mergeVerdict,
@@ -57,6 +58,16 @@ import { FixedWindowLimiter } from "./mcp/rate-limit";
 /** ADR-0028: `merge_pr` calls per project per hour, per instance (max 2 instances). */
 export const MERGE_PR_HOURLY_CAP = 30;
 const HOUR_MS = 60 * 60 * 1000;
+
+/**
+ * ADR-0223 (AI-614): automatic offers of session PRs per project per hour, per instance. Each
+ * costs a few GitHub reads; a webhook for every finished check could otherwise spend the App's
+ * hourly quota (AI-573).
+ */
+export const AUTO_OFFER_HOURLY_CAP = 60;
+
+/** The actor an automatic offer queues as (ADR-0223): the project's all-clean mode, not a caller. */
+const AUTO_ACTOR = "system";
 
 /** Build agents' branches: the gate merges those PRs (ADR-0124), never `merge_pr`. */
 const AGENT_BRANCH = /^agent\//;
@@ -120,6 +131,7 @@ export function askedBy(actor: string): string {
 
 export class PullRequestMerger {
   private readonly limiters = new Map<string, FixedWindowLimiter>();
+  private readonly autoLimiters = new Map<string, FixedWindowLimiter>();
   private readonly queue: MergeQueue | null;
 
   constructor(
@@ -157,7 +169,70 @@ export class PullRequestMerger {
     const pr = await this.host.getPullRequest(own, number);
     if (!pr || pr.state !== "open" || AGENT_BRANCH.test(pr.headRef)) return null;
     const { result } = await this.evaluate(project, own, pr);
-    return { verdict: result.verdict, reasons: result.reasons, gateReasons: result.gateReasons };
+    return {
+      verdict: result.verdict,
+      reasons: result.reasons,
+      gateReasons: result.gateReasons,
+      mode: result.mode,
+    };
+  }
+
+  /**
+   * ADR-0223 (AI-614): a session PR that is clean under merge mode `all-clean` joins the repo's
+   * merge queue on its own, with no `merge_pr` call; its session no longer has to wake to merge
+   * it. Only under `all-clean` (the project's, and the ticket's after any stricter override):
+   * every other mode leaves session PRs to `merge_pr` and Andy, as before. Kept kinds never pass
+   * the verdict, so they still wait for Andy. Capped per project per hour; a refusal or a failed
+   * read is logged, never thrown: the next event offers it again.
+   */
+  async autoOffer(
+    project: Project,
+    repo: string,
+    number: number,
+  ): Promise<"skipped" | "capped" | "not_clean" | "merged" | "queued" | "dropped"> {
+    if (!this.host || !this.queue) return "skipped";
+    // Cheap first: a ticket override can only be stricter, so no read unless the project allows it.
+    if (effectiveMergeMode(project) !== "all-clean") return "skipped";
+    const own = project.repos.find((r) => r.toLowerCase() === repo.toLowerCase());
+    if (!own) return "skipped";
+    if (!this.limiter(this.autoLimiters, project.id, AUTO_OFFER_HOURLY_CAP).tryTake()) {
+      log("WARNING", "auto offer cap reached", { projectId: project.id, repo: own, pr: number });
+      return "capped";
+    }
+    try {
+      const pr = await this.host.getPullRequest(own, number);
+      if (!pr || pr.state !== "open" || pr.draft || pr.fromFork) return "skipped";
+      if (AGENT_BRANCH.test(pr.headRef)) return "skipped";
+      const judged = await this.evaluate(project, own, pr);
+      // The ticket's own mode: an epic or ticket override stricter than all-clean keeps it out.
+      if (!judged.ticket || judged.result.mode !== "all-clean") return "skipped";
+      if (judged.state !== "merge" && judged.state !== "behind" && judged.state !== "held") {
+        return "not_clean";
+      }
+      const offered = await this.queue.offer(own, {
+        projectId: project.id,
+        number: pr.number,
+        kind: "merge_pr",
+        actor: AUTO_ACTOR,
+        headSha: pr.headSha,
+      });
+      log("INFO", "auto offer", {
+        projectId: project.id,
+        repo: own,
+        pr: pr.number,
+        headSha: pr.headSha,
+        result: offered.result,
+      });
+      return offered.result;
+    } catch (err) {
+      log("WARNING", "auto offer failed", {
+        projectId: project.id,
+        repo: own,
+        pr: number,
+        error: errorText(err),
+      });
+      return "skipped";
+    }
   }
 
   async merge(
@@ -267,17 +342,21 @@ export class PullRequestMerger {
 
   /** ADR-0028: refuses past the hourly cap; every call counts, waits included. */
   private takeCall(project: Project): void {
-    let limiter = this.limiters.get(project.id);
-    if (!limiter) {
-      limiter = new FixedWindowLimiter(MERGE_PR_HOURLY_CAP, HOUR_MS, () => this.now().getTime());
-      this.limiters.set(project.id, limiter);
-    }
-    if (limiter.tryTake()) return;
+    if (this.limiter(this.limiters, project.id, MERGE_PR_HOURLY_CAP).tryTake()) return;
     log("WARNING", "merge_pr cap reached", { projectId: project.id });
     throw new DomainError(
       "rate_limited",
       `merge_pr is capped at ${MERGE_PR_HOURLY_CAP} calls per project per hour; try again later`,
     );
+  }
+
+  private limiter(map: Map<string, FixedWindowLimiter>, projectId: string, cap: number) {
+    let limiter = map.get(projectId);
+    if (!limiter) {
+      limiter = new FixedWindowLimiter(cap, HOUR_MS, () => this.now().getTime());
+      map.set(projectId, limiter);
+    }
+    return limiter;
   }
 
   /**
@@ -375,6 +454,10 @@ export class PullRequestMerger {
       ownerApproval = true;
     }
     const judged = await this.evaluate(project, repo, pr, ownerApproval);
+    // ADR-0223: an automatic entry stands only while its mode is still all-clean.
+    if (isAuto(entry) && judged.result.mode !== "all-clean") {
+      return { state: "ineligible", headSha: pr.headSha, reasons: [NOT_ALL_CLEAN] };
+    }
     const reasons = [...judged.verdict.reasons, ...judged.result.gateReasons];
     if (judged.state === "merge") {
       return {
@@ -417,9 +500,15 @@ export class PullRequestMerger {
     if (pr.headSha !== headSha) return { merged: false, error: "head moved" };
     const actor = entry.enqueuedBy as EventActor;
     const ticket = await this.ticketOf(project, pr);
-    // The caller is checked again at merge time: a queued merge runs later, from a webhook.
+    const mode = ticket ? await ticketMergeMode(this.tracker, project, ticket) : project.mergeMode;
+    // The caller is checked again at merge time: a queued merge runs later, from a webhook. An
+    // automatic entry (ADR-0223) has no caller: its authority is the all-clean mode, checked again.
     try {
-      requireCan(actor, "merge_pr", project.id);
+      if (isAuto(entry)) {
+        if (!ticket || mode !== "all-clean") throw new Error(NOT_ALL_CLEAN);
+      } else {
+        requireCan(actor, "merge_pr", project.id);
+      }
     } catch (err) {
       const error = `${actor} may no longer merge: ${errorText(err)}`;
       log("WARNING", "merge_pr caller no longer allowed", { repo, pr: pr.number, actor });
@@ -430,7 +519,6 @@ export class PullRequestMerger {
       );
       return { merged: false, error };
     }
-    const mode = ticket ? await ticketMergeMode(this.tracker, project, ticket) : project.mergeMode;
     const base = { projectId: project.id, repo, pr: pr.number, headSha, actor };
     try {
       const mergeSha = await this.host!.mergePullRequest(repo, pr.number, headSha);
@@ -468,11 +556,16 @@ export class PullRequestMerger {
       });
       return;
     }
-    const by = askedBy(entry.enqueuedBy);
+    const by = isAuto(entry) ? "all-clean mode" : askedBy(entry.enqueuedBy);
+    const again = isAuto(entry)
+      ? "It rejoins the queue on its own once it is clean again"
+      : entry.approval === "owner"
+        ? "Click Merge again once it is clean on the latest default branch"
+        : "Call merge_pr again once it is clean on the latest default branch";
     const text =
       note === "held"
         ? `${flag ? "Needs you: " : ""}the merge queue is holding PR #${entry.number} (asked by ${by}): ${reason}. It stays queued and merges once the default branch is green, with no second call.`
-        : `${flag ? "Needs you: " : ""}the merge queue dropped PR #${entry.number} (asked by ${by}): ${reason}. ${entry.approval === "owner" ? "Click Merge again" : "Call merge_pr again"} once it is clean on the latest default branch, or merge it yourself.`;
+        : `${flag ? "Needs you: " : ""}the merge queue dropped PR #${entry.number} (asked by ${by}): ${reason}. ${again}, or merge it yourself.`;
     if (flag) {
       await this.tracker.updateTicket(
         ticket.projectId,
@@ -532,6 +625,14 @@ export class PullRequestMerger {
   }
 }
 
+/** Why an automatic entry may no longer merge (ADR-0223). */
+export const NOT_ALL_CLEAN =
+  "merge_mode_not_all_clean: the merge mode is no longer all-clean, so its session or Andy merges it";
+
+/** An entry the control plane queued on its own (ADR-0223), not a caller's `merge_pr`. */
+const isAuto = (entry: MergeQueueEntry) =>
+  entry.enqueuedBy === AUTO_ACTOR && entry.kind === "merge_pr" && entry.approval !== "owner";
+
 function mergeRecord(
   pr: PullRequest,
   mode: MergeMode | null,
@@ -540,6 +641,9 @@ function mergeRecord(
 ): string {
   const checked =
     "verdict merge (every check and both reviews passed on that head, and it contains the latest default branch).";
+  if (actor === AUTO_ACTOR && !ownerApproval) {
+    return `The merge queue merged PR #${pr.number} at ${pr.headSha.slice(0, 12)} on its own under merge mode ${mode} (ADR-0223), with no merge_pr call: ${checked}`;
+  }
   if (ownerApproval) {
     return `Merged PR #${pr.number} at ${pr.headSha.slice(0, 12)} on Andy's Merge in the web app (ADR-0157), which waives what merge mode ${mode} keeps for him: ${checked}`;
   }

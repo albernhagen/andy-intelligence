@@ -17,7 +17,13 @@ import { MergeQueue } from "@andy/domain";
 import { createApp } from "../app";
 import { WEBHOOK_PATH } from "../github/webhooks";
 import type { TokenVerifier } from "../auth";
-import { askedBy, MERGE_PR_HOURLY_CAP, PullRequestMerger } from "../merge";
+import {
+  askedBy,
+  AUTO_OFFER_HOURLY_CAP,
+  MERGE_PR_HOURLY_CAP,
+  NOT_ALL_CLEAN,
+  PullRequestMerger,
+} from "../merge";
 import { ownerOnlyAccess } from "../project-access";
 import { ClientMetadataResolver } from "./client-metadata";
 import { mcpCaller } from "./test-client";
@@ -583,8 +589,8 @@ describe("merge_pr while main is red (AI-382)", () => {
     expect(t.host.merges).toEqual([]);
   });
 
-  it("GivenACleanSessionPr_WhenItsWaitIsRead_ThenItsSessionMergesItAndNothingIsQueued", async () => {
-    const t = await setup();
+  it("GivenACleanSessionPrUnderLowRisk_WhenItsWaitIsRead_ThenItsSessionMergesItAndNothingIsQueued", async () => {
+    const t = await setup({ mode: "low-risk" });
     const status = await t.call("status", { ticket: t.ticket.key });
     expect(status.data.prWait).toMatchObject({
       kind: "session_merge",
@@ -593,6 +599,14 @@ describe("merge_pr while main is red (AI-382)", () => {
     expect(t.host.merges).toEqual([]);
     // Judging doesn't spend merge_pr's hourly cap.
     expect((await t.mergePr()).data.merged).toBe(true);
+  });
+
+  it("GivenACleanSessionPrUnderAllClean_WhenItsWaitIsRead_ThenItMergesThroughTheQueue", async () => {
+    // ADR-0223: reading the wait queues nothing; the next check event offers it.
+    const t = await setup();
+    const status = await t.call("status", { ticket: t.ticket.key });
+    expect(status.data.prWait).toMatchObject({ kind: "merging" });
+    expect(t.host.merges).toEqual([]);
   });
 
   it("GivenAPrIntoAnEpicBranchWhileMainIsRed_WhenMergePrIsCalled_ThenMainsChecksAreNotReadOrNamed", async () => {
@@ -612,6 +626,104 @@ describe("merge_pr while main is red (AI-382)", () => {
   it("GivenMainsRequiredChecksStillRunning_WhenMergePrIsCalled_ThenItMerges", async () => {
     const t = await redMain("in_progress");
     expect((await t.mergePr()).data).toMatchObject({ merged: true, reasons: [] });
+  });
+});
+
+describe("automatic merge queue offer (AI-614, ADR-0223)", () => {
+  const comments = async (t: Awaited<ReturnType<typeof setup>>) =>
+    (await t.tracker.listEvents("ai", t.ticket.id))
+      .filter((e) => e.kind === "comment")
+      .map((e) => e.body ?? "");
+
+  it("GivenACleanSessionPrUnderAllClean_WhenItsLastCheckPasses_ThenTheQueueMergesItWithNoMergePrCall", async () => {
+    const t = await setup();
+    expect((await t.checkHook(7, HEAD, "auto-1")).status).toBe(200);
+    expect(t.host.merges).toEqual([{ fullName: REPO, number: 7, sha: HEAD }]);
+    const record = (await t.tracker.listEvents("ai", t.ticket.id)).find(
+      (e) => e.kind === "comment",
+    );
+    expect(record?.actor).toBe("system");
+    expect(record?.body).toContain("merged PR #7");
+    expect(record?.body).toContain("on its own under merge mode all-clean");
+  });
+
+  it("GivenACleanSessionPrOnAKeptPath_WhenItsLastCheckPasses_ThenItWaitsForAndy", async () => {
+    const t = await setup();
+    t.pr.files = {
+      items: [{ path: ".github/workflows/ci.yml", previousPath: null }],
+      complete: true,
+    };
+    await t.checkHook(7, HEAD, "auto-2");
+    expect(t.host.merges).toEqual([]);
+    expect(await comments(t)).toEqual([]);
+  });
+
+  it("GivenAModeStricterThanAllClean_WhenACleanSessionPrsLastCheckPasses_ThenItIsLeftForItsSession", async () => {
+    const t = await setup({ mode: "low-risk" });
+    await t.checkHook(7, HEAD, "auto-3");
+    expect(t.host.merges).toEqual([]);
+    // merge_pr still merges it, as before.
+    expect((await t.mergePr()).data).toMatchObject({ merged: true });
+  });
+
+  it("GivenAnAutomaticEntryWhoseChecksFailAfterItsSync_WhenTheCheckWebhookArrives_ThenItIsDroppedAndTheTicketSaysItRejoinsOnItsOwn", async () => {
+    const t = await setup();
+    t.host.conflictsWithDefault.add(HEAD);
+    await t.checkHook(7, HEAD, "auto-4");
+    expect(t.host.branchUpdates.length).toBe(1);
+    const synced = "4".repeat(40);
+    t.pr.pullRequest.headSha = synced;
+    t.pr.checks = {
+      items: [{ ...passed[0]!, conclusion: "failure" }, ...passed.slice(1)],
+      complete: true,
+    };
+    await t.checkHook(7, synced, "auto-5");
+    expect(t.host.merges).toEqual([]);
+    const note = (await comments(t)).find((b) => b.includes("merge queue dropped PR #7"));
+    expect(note).toContain("asked by all-clean mode");
+    expect(note).toContain("rejoins the queue on its own");
+  });
+
+  it("GivenTheModeTightenedWhileAnAutomaticEntryWaits_WhenTheQueueJudgesItAgain_ThenItIsDroppedUnmerged", async () => {
+    const t = await setup();
+    t.host.conflictsWithDefault.add(HEAD);
+    await t.checkHook(7, HEAD, "auto-6");
+    await t.tracker.updateProject("ai", { mergeMode: "low-risk" });
+    const synced = "5".repeat(40);
+    t.pr.pullRequest.headSha = synced;
+    await t.checkHook(7, synced, "auto-7");
+    expect(t.host.merges).toEqual([]);
+    const note = (await comments(t)).find((b) => b.includes("merge queue dropped PR #7"));
+    expect(note).toContain(NOT_ALL_CLEAN.split(":")[0]);
+  });
+
+  it("GivenAnAutomaticEntry_WhenAndyClicksMerge_ThenHisApprovalTakesItOverAndItMergesAsHis", async () => {
+    const t = await setup();
+    const merger = new PullRequestMerger(t.tracker, t.host, null);
+    const project = (await t.tracker.getProject("ai"))!;
+    t.host.conflictsWithDefault.add(HEAD);
+    expect(await merger.autoOffer(project, REPO, 7)).toBe("queued");
+    // The queue's sync lands: a new head, its checks green.
+    const synced = "6".repeat(40);
+    t.pr.pullRequest.headSha = synced;
+    const res = await merger.merge({ projectId: "ai", repo: REPO, number: 7 }, "user:andy", {
+      ownerApproval: true,
+    });
+    expect(res).toMatchObject({ merged: true });
+    expect(t.host.merges).toEqual([{ fullName: REPO, number: 7, sha: synced }]);
+    const record = (await comments(t)).find((b) => b.includes("Merged PR #7"));
+    expect(record).toContain("Andy's Merge in the web app");
+  });
+
+  it("GivenMoreOffersThanTheHourlyCap_WhenOffered_ThenTheRestAreCappedBeforeAnyRead", async () => {
+    const t = await setup();
+    t.pr.pullRequest.draft = true;
+    const merger = new PullRequestMerger(t.tracker, t.host, null);
+    const project = (await t.tracker.getProject("ai"))!;
+    for (let i = 0; i < AUTO_OFFER_HOURLY_CAP; i++) {
+      expect(await merger.autoOffer(project, REPO, 7)).toBe("skipped");
+    }
+    expect(await merger.autoOffer(project, REPO, 7)).toBe("capped");
   });
 });
 

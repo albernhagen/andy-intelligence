@@ -1,4 +1,4 @@
-import type { CodeHost } from "@andy/contracts";
+import type { CodeHost, CodeHostEvent } from "@andy/contracts";
 
 /**
  * AI-574: what one finished check's webhook delivery shares between its handlers (the gate, the
@@ -74,4 +74,41 @@ export function requiredChecksRunning(
     }
   };
   return () => (answer ??= look());
+}
+
+/** A check can name several PRs; each offer costs host reads (ADR-0028). */
+export const MAX_SESSION_OFFERS_PER_EVENT = 3;
+
+/** PR actions that can make a session PR clean without a check finishing (ADR-0223). */
+const OFFER_PR_ACTIONS: ReadonlySet<string> = new Set([
+  "ready_for_review",
+  "reopened",
+  "labeled",
+  "unlabeled",
+]);
+
+/**
+ * ADR-0223 (AI-614): the session PRs one delivery may have made clean, for the automatic merge
+ * queue offer under `all-clean`. A passing check only when it is the head's last required check
+ * running (a failing one can't make anything clean); a PR made ready, reopened or relabeled.
+ * Never a build agent's branch (the gate offers those). Reads nothing unless a check passed.
+ */
+export async function sessionPrsToOffer(
+  event: CodeHostEvent,
+  checksRunning: ChecksRunning | null,
+): Promise<number[]> {
+  if (event.kind === "check_run") {
+    const check = event.checkRun;
+    if (event.action !== "completed") return [];
+    // An unnamed branch may be a session's: the offer reads the PR and skips an agent's.
+    if (check.headBranch != null && AGENT_BRANCH.test(check.headBranch)) return [];
+    if (FAILING_CONCLUSIONS.has(check.conclusion ?? "")) return [];
+    if (check.pullRequestNumbers.length === 0) return [];
+    if (checksRunning && (await checksRunning())) return [];
+    return check.pullRequestNumbers.slice(0, MAX_SESSION_OFFERS_PER_EVENT);
+  }
+  if (event.kind !== "pull_request" || !OFFER_PR_ACTIONS.has(event.action)) return [];
+  const pr = event.pullRequest;
+  if (pr.state !== "open" || pr.fromFork || AGENT_BRANCH.test(pr.headRef)) return [];
+  return [pr.number];
 }

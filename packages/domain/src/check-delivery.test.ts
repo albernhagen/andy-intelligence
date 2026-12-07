@@ -1,6 +1,12 @@
-import type { HeadCheck, Listing, RequiredCheck } from "@andy/contracts";
+import type { CodeHostEvent, HeadCheck, Listing, RequiredCheck } from "@andy/contracts";
 import { describe, expect, it, vi } from "vitest";
-import { LAST_CHECK_RECHECK_MS, mayBeAgentBranch, requiredChecksRunning } from "./check-delivery";
+import {
+  LAST_CHECK_RECHECK_MS,
+  MAX_SESSION_OFFERS_PER_EVENT,
+  mayBeAgentBranch,
+  requiredChecksRunning,
+  sessionPrsToOffer,
+} from "./check-delivery";
 
 const REPO = "owner/repo";
 const HEAD = "a".repeat(40);
@@ -158,5 +164,70 @@ describe("requiredChecksRunning", () => {
     expect(await requiredChecksRunning(h, REPO, { id: "1", headSha: HEAD }, sleep)()).toBe(false);
     expect(sleep).not.toHaveBeenCalled();
     expect(h.listHeadChecks).toHaveBeenCalledOnce();
+  });
+});
+
+describe("sessionPrsToOffer (ADR-0223)", () => {
+  const base = {
+    deliveryId: "d-1",
+    projectId: "ai",
+    repo: REPO,
+    receivedAt: "2026-12-07T00:00:00.000Z",
+  };
+  const checkEvent = (
+    conclusion: string,
+    headBranch: string | null,
+    numbers: number[] = [7],
+  ): CodeHostEvent =>
+    ({
+      ...base,
+      kind: "check_run",
+      action: "completed",
+      checkRun: {
+        id: "1",
+        name: "ci",
+        status: "completed",
+        conclusion,
+        headSha: HEAD,
+        headBranch,
+        url: "https://github.com/owner/repo/runs/1",
+        pullRequestNumbers: numbers,
+      },
+    }) as unknown as CodeHostEvent;
+  const prEvent = (action: string, headRef = "claude/thread-1"): CodeHostEvent =>
+    ({
+      ...base,
+      kind: "pull_request",
+      action,
+      pullRequest: { number: 9, state: "open", fromFork: false, headRef },
+    }) as unknown as CodeHostEvent;
+  const none = async () => false;
+
+  it("GivenTheLastRequiredCheckPassesOnASessionBranch_ThenItsPrsAreOffered", async () => {
+    expect(await sessionPrsToOffer(checkEvent("success", "claude/thread-1"), none)).toEqual([7]);
+    expect(await sessionPrsToOffer(checkEvent("success", null), null)).toEqual([7]);
+  });
+
+  it("GivenOtherRequiredChecksStillRun_ThenNothingIsOffered", async () => {
+    expect(await sessionPrsToOffer(checkEvent("success", "x"), async () => true)).toEqual([]);
+  });
+
+  it("GivenAFailingCheckOrAnAgentBranch_ThenNothingIsOfferedAndNothingIsRead", async () => {
+    const running = vi.fn(async () => false);
+    expect(await sessionPrsToOffer(checkEvent("failure", "x"), running)).toEqual([]);
+    expect(await sessionPrsToOffer(checkEvent("success", "agent/AI-1/r1"), running)).toEqual([]);
+    expect(running).not.toHaveBeenCalled();
+  });
+
+  it("GivenACheckNamingManyPrs_ThenOnlyTheCapIsOffered", async () => {
+    const many = await sessionPrsToOffer(checkEvent("success", "x", [1, 2, 3, 4, 5]), none);
+    expect(many).toHaveLength(MAX_SESSION_OFFERS_PER_EVENT);
+  });
+
+  it("GivenAPrMadeReadyOrRelabeled_ThenItIsOffered_ButNotOnOpenOrForAnAgentsPr", async () => {
+    expect(await sessionPrsToOffer(prEvent("ready_for_review"), null)).toEqual([9]);
+    expect(await sessionPrsToOffer(prEvent("unlabeled"), null)).toEqual([9]);
+    expect(await sessionPrsToOffer(prEvent("opened"), null)).toEqual([]);
+    expect(await sessionPrsToOffer(prEvent("labeled", "agent/AI-1/r1"), null)).toEqual([]);
   });
 });
