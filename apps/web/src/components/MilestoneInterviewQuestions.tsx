@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useWaitingInterviews } from "@/lib/milestone-interview-queries";
+import { InlineMarkdown, Markdown } from "@/components/Markdown";
 
 /**
  * The draft's questions (AI-485): each with Required or Optional, its context, the options with
@@ -99,11 +100,13 @@ function InterviewQuestion({
     >
       <p className="flex flex-wrap items-center gap-2">
         <span id={id} className="min-w-0 flex-1 font-medium wrap-anywhere">
-          {index + 1}. {q.question}
+          {index + 1}. <InlineMarkdown>{q.question}</InlineMarkdown>
         </span>
         <Badge>{q.required ? "Required" : "Optional"}</Badge>
       </p>
-      <p className="whitespace-pre-wrap wrap-anywhere text-muted-foreground">{q.context}</p>
+      <Markdown breaks className="wrap-anywhere text-muted-foreground">
+        {q.context}
+      </Markdown>
       <ul className="space-y-1">
         {q.options.map((o) => {
           const picked = q.answer?.answer === o.label;
@@ -123,9 +126,9 @@ function InterviewQuestion({
                   {o.label}
                   {recommended && " (Claude's pick)"}
                 </span>
-                <span className="text-xs font-normal wrap-anywhere opacity-80">
+                <InlineMarkdown noLinks className="text-xs font-normal wrap-anywhere opacity-80">
                   {o.consequence}
-                </span>
+                </InlineMarkdown>
               </Button>
             </li>
           );
@@ -133,7 +136,8 @@ function InterviewQuestion({
       </ul>
       {q.recommendation.reason && (
         <p className="text-xs text-muted-foreground wrap-anywhere">
-          Why Claude picks {q.recommendation.answer}: {q.recommendation.reason}
+          Why Claude picks {q.recommendation.answer}:{" "}
+          <InlineMarkdown>{q.recommendation.reason}</InlineMarkdown>
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2">
@@ -165,9 +169,8 @@ function InterviewQuestion({
         </Button>
       </div>
       <p className="text-xs text-muted-foreground wrap-anywhere">
-        {q.answer
-          ? `Answered: ${q.answer.answer}`
-          : `Waiting for you; the proposal uses: ${q.recommendation.answer}`}
+        {q.answer ? "Answered: " : "Waiting for you; the proposal uses: "}
+        <InlineMarkdown>{q.answer ? q.answer.answer : q.recommendation.answer}</InlineMarkdown>
       </p>
     </li>
   );

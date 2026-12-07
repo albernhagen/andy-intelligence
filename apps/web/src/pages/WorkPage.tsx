@@ -16,6 +16,7 @@ import { runLabel } from "@/lib/board";
 import { showsError, useLivePoll } from "@/lib/live";
 import { isActiveRun } from "@/lib/queries";
 import { STAGE_LABELS, typeLabel } from "@/lib/tickets";
+import { InlineMarkdown } from "@/components/Markdown";
 
 const DEFAULT_VIEW: WorkView = "needs-me";
 
@@ -149,7 +150,7 @@ function Row({ ticket: t, projectId }: { ticket: WorkRow; projectId: string }) {
         params={{ projectId, ticketRef: t.key }}
         className="min-w-0 flex-1 basis-48 font-medium hover:underline focus-visible:outline-2 focus-visible:outline-ring"
       >
-        {t.title}
+        <InlineMarkdown noLinks>{t.title}</InlineMarkdown>
       </Link>
       <Markers
         ticket={t}

@@ -40,6 +40,7 @@ export { registerRunnerTools as runners } from "./tools-runners";
 export { registerScoreTools as scores } from "./tools-scores";
 export { registerSettingsTools as settings } from "./tools-settings";
 export { registerSpendTools as spend } from "./tools-spend";
+export { registerSystemReviewTools as systemReviews } from "./tools-system-reviews";
 export { registerTicketTools as tickets } from "./tools-tickets";
 export { registerWhatsNewTools as whatsNew } from "./tools-whats-new";
 export { registerWorkTools as work } from "./tools-work";

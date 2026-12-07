@@ -9,6 +9,7 @@ import { useAnswerPlanQuestion, useRedraftPlan } from "@/lib/setup-queries";
 import { unwrap, useApi } from "@/lib/api";
 import { kickAutoPlan } from "@/lib/auto-plan-kick";
 import { useLivePoll } from "@/lib/live";
+import { Markdown, InlineMarkdown } from "@/components/Markdown";
 
 /**
  * Project plans (AI-108, AI-65): a new project's milestones, proposed from the plan-project
@@ -50,7 +51,7 @@ export function ProjectPlanPanel({ projectId }: { projectId: string }) {
       ) : (
         <>
           <p className="text-sm">
-            Rejected: <span className="whitespace-pre-wrap">{current.reason}</span>. Start a new
+            Rejected: <InlineMarkdown>{current.reason ?? ""}</InlineMarkdown>. Start a new
             plan-project agent task, or ask a Claude session for a new plan.
           </p>
           <StartPlanTask projectId={projectId} />
@@ -167,11 +168,12 @@ function WaitingPlan({ projectId, plan }: { projectId: string; plan: Plan }) {
   });
   return (
     <div className="space-y-2 text-sm">
-      <p className="whitespace-pre-wrap">{plan.proposal.summary}</p>
+      <Markdown breaks>{plan.proposal.summary}</Markdown>
       <ol aria-label="Milestones" className="list-decimal space-y-1 pl-5">
         {plan.proposal.milestones.map((m, i) => (
           <li key={i}>
-            <span className="font-medium">{m.title}</span>: {m.goal}
+            <span className="font-medium">{m.title}</span>:{" "}
+            <InlineMarkdown>{m.goal}</InlineMarkdown>
             <span className="block text-xs text-muted-foreground">
               Done when: {m.doneWhen.join("; ")}
             </span>

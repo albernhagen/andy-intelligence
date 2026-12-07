@@ -38,6 +38,7 @@ import {
   MilestoneReviewService,
   SystemReviewService,
   WeeklyReviewService,
+  SystemReviewsPage,
   ProjectTaskResults,
   TicketService,
   WaitingMergesReader,
@@ -175,6 +176,8 @@ export interface Services extends Required<ToolServices> {
   systemReviews: SystemReviewService | null;
   /** Weekly system reviews (AI-588, ADR-0221); null without the record's store. */
   weeklyReviews: WeeklyReviewService | null;
+  /** The Reviews page and its finding decisions (AI-584); null without the record's store. */
+  systemReviewsPage: SystemReviewsPage | null;
 }
 
 /** A module's routes: registered from its own file and listed once in `public-routes.ts` or `api-routes.ts`. */
@@ -892,6 +895,18 @@ export function createServices(raw: AppDeps): Services {
             : undefined,
         )
       : null;
+  // AI-584: the Reviews page reads the record; milestone findings are decided through `reviews`.
+  const systemReviewsPage: SystemReviewsPage | null =
+    deps.systemReviews && deps.milestoneReviews
+      ? new SystemReviewsPage(
+          deps.systemReviews,
+          deps.tracker,
+          service,
+          deps.milestoneReviews,
+          reviews,
+          now,
+        )
+      : null;
   const configProposals = deps.configChanges
     ? new ConfigProposals(
         deps.tracker,
@@ -1080,6 +1095,7 @@ export function createServices(raw: AppDeps): Services {
     milestoneReviews: reviews,
     systemReviews,
     weeklyReviews,
+    systemReviewsPage,
     configProposals,
     configRevert,
     routing,

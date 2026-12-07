@@ -2,6 +2,7 @@ import { TicketKey } from "@/components/TicketKey";
 import type { MergeWaitReason, WaitingMerge } from "@andy/contracts";
 import { Badge } from "@/components/ui/badge";
 import { MergeButton, repoOfPullRequest } from "./MergeButton";
+import { InlineMarkdown } from "@/components/Markdown";
 import { MergeEvidence } from "./MergeEvidence";
 
 /** Why a clean PR is Andy's to merge, in words (ADR-0124). */
@@ -72,7 +73,9 @@ function Line({ label, children }: { label: string; children: string }) {
   return (
     <>
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd>{children}</dd>
+      <dd>
+        <InlineMarkdown>{children}</InlineMarkdown>
+      </dd>
     </>
   );
 }

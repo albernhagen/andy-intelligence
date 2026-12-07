@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
-import { AutoTextarea } from "@/components/ui/input";
 import { Loading, QueryError } from "@/components/Status";
 import { toast } from "@/components/ui/toast";
 import {
@@ -28,6 +27,7 @@ import { useBriefChat, useBriefDraft, useSubmitBrief } from "@/lib/setup-queries
 import { BriefChatPage } from "./BriefChat";
 import { NotesPage } from "./BriefNotes";
 import { MainButton, StepCard } from "./StepCard";
+import { MarkdownTextarea } from "@/components/MarkdownTextarea";
 
 /**
  * Step 2 (AI-373): the brief, asked a page at a time and submitted through the same route and
@@ -209,7 +209,7 @@ export function BriefStep({
             error={fieldProblem(q, draft) ?? undefined}
           >
             {/* AI-419: every answer grows with its text, so a drafted one reads in full. */}
-            <AutoTextarea {...props} rows={q.list || q.field === "idea" ? 3 : 2} />
+            <MarkdownTextarea autoGrow {...props} rows={q.list || q.field === "idea" ? 3 : 2} />
           </Field>
         );
       })}

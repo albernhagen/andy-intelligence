@@ -19,8 +19,8 @@ import { wordsHelp } from "@/components/setup/BriefStep";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field } from "@/components/ui/field";
-import { AutoTextarea } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
+import { MarkdownTextarea } from "@/components/MarkdownTextarea";
 
 /**
  * The project brief after onboarding (AI-484, ADR-0053) under `/p/<project>/brief`: shows
@@ -215,7 +215,8 @@ function BriefEditForm({
                 (!q.optional && draft[q.field].trim() === "" ? "Required." : undefined)
               }
             >
-              <AutoTextarea
+              <MarkdownTextarea
+                autoGrow
                 value={draft[q.field]}
                 placeholder={q.placeholder}
                 rows={q.list || q.field === "idea" ? 3 : 2}

@@ -57,6 +57,12 @@ export const SystemReviewFinding = z.strictObject({
   ticketKey: z.string().max(20).nullable(),
   /** Why Andy dismissed it; null otherwise. */
   reason: z.string().max(L.reason).nullable(),
+  /**
+   * When Andy decided it (AI-584), for findings decided on the Reviews page: a `ticketed` claim
+   * with no ticket yet older than FINDING_CLAIM_STALE_MS may be decided again. Absent on runs
+   * recorded before AI-584 and on mirrored milestone findings (their review keeps the claim).
+   */
+  decidedAt: Timestamp.nullable().optional(),
 });
 export type SystemReviewFinding = z.infer<typeof SystemReviewFinding>;
 
@@ -223,14 +229,14 @@ export function weeklyReviewTypeOf(step: RunStep): WeeklyReviewType | null {
  * The project's weekly review switches (AI-588): each type on by default, for this project and
  * every managed one; Andy turns one off per project. A type only runs once its procedure ships.
  */
-export const ProjectSystemReviews = z.strictObject({
+export const WeeklyReviewSwitches = z.strictObject({
   architecture: z.boolean(),
   design: z.boolean(),
   product: z.boolean(),
 });
-export type ProjectSystemReviews = z.infer<typeof ProjectSystemReviews>;
+export type WeeklyReviewSwitches = z.infer<typeof WeeklyReviewSwitches>;
 
-export const DEFAULT_PROJECT_SYSTEM_REVIEWS: ProjectSystemReviews = {
+export const DEFAULT_PROJECT_SYSTEM_REVIEWS: WeeklyReviewSwitches = {
   architecture: true,
   design: true,
   product: true,
@@ -244,14 +250,14 @@ export const projectSystemReviewFields = {
         v && typeof v === "object" && !Array.isArray(v)
           ? { ...DEFAULT_PROJECT_SYSTEM_REVIEWS, ...v }
           : v,
-      ProjectSystemReviews,
+      WeeklyReviewSwitches,
     )
     .default({ ...DEFAULT_PROJECT_SYSTEM_REVIEWS }),
 };
 
 /** Spread into `ProjectPatch`: the whole object, so a write never resets the other types. */
 export const projectSystemReviewPatch = {
-  systemReviews: ProjectSystemReviews.optional(),
+  systemReviews: WeeklyReviewSwitches.optional(),
 };
 
 /** Findings one weekly result may carry (each schema file says the same). */
@@ -276,3 +282,40 @@ export const WeeklyReviewOutput = z.object({
     .max(WEEKLY_REVIEW_FINDINGS_MAX),
 });
 export type WeeklyReviewOutput = z.infer<typeof WeeklyReviewOutput>;
+
+// ── Reviews page (AI-584) ────────────────────────────────────────────────────
+
+/** Where Andy starts a review of a type: an app path (`/p/…`) or an external URL. */
+export const SystemReviewStart = z.object({
+  label: z.string().min(1).max(100),
+  href: z.string().min(1).max(500),
+  external: z.boolean(),
+});
+export type SystemReviewStart = z.infer<typeof SystemReviewStart>;
+
+/** One review type of one project, as the Reviews page row and the MCP read show it. */
+export const SystemReviewTypeState = z.object({
+  type: SystemReviewType,
+  /** The newest run of this type; null: never run. */
+  latest: SystemReviewRun.nullable(),
+  /** Open (undecided) findings of the latest run by severity, unlisted ones included. */
+  openCounts: SeverityCounts,
+  /** Whole days since the latest run; null: never run. */
+  ageDays: z.number().int().min(0).nullable(),
+  /** Never run, or the latest run is older than 14 days (the reviews recur weekly). */
+  stale: z.boolean(),
+  /** How a review of this type starts; null when nothing can start one yet (`note` says why). */
+  start: SystemReviewStart.nullable(),
+  /** How this type recurs today, in one line. */
+  note: z.string().max(300),
+});
+export type SystemReviewTypeState = z.infer<typeof SystemReviewTypeState>;
+
+/** A project's Reviews page: one row per type, in `SystemReviewType` order. */
+export const ProjectSystemReviews = z.object({
+  projectId: Id,
+  projectKey: z.string(),
+  projectName: z.string(),
+  types: z.array(SystemReviewTypeState),
+});
+export type ProjectSystemReviews = z.infer<typeof ProjectSystemReviews>;

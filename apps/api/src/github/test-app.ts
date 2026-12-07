@@ -58,13 +58,13 @@ export function githubApp(
     | "milestones"
     | "epicBreakdowns"
     | "milestoneReviews"
+    | "systemReviews"
     | "deployments"
     | "releaseRequests"
     | "spendLedger"
     | "chatModel"
     | "routing"
     | "agentTokenSync"
-    | "systemReviews"
   > &
     Partial<Pick<AppDeps, "projectAccess">> = {},
 ) {

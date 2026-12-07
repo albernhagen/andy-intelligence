@@ -28,6 +28,7 @@ import { RunPage } from "@/pages/RunPage";
 import { TicketPage } from "@/pages/TicketPage";
 import { WhatsNewPage } from "@/pages/WhatsNewPage";
 import { RoadmapPage } from "@/pages/RoadmapPage";
+import { ReviewsPage } from "@/pages/ReviewsPage";
 import { MilestonePage } from "@/pages/MilestonePage";
 import { WorkPage } from "@/pages/WorkPage";
 
@@ -101,6 +102,8 @@ const routeTree = rootRoute.addChildren([
   }),
   // Roadmap (AI-202): milestones and their epics, both scopes.
   createRoute({ getParentRoute: () => rootRoute, path: "/all/roadmap", component: RoadmapPage }),
+  // Reviews (AI-584): a grid of projects × review types; per project, each type and its findings.
+  createRoute({ getParentRoute: () => rootRoute, path: "/all/reviews", component: ReviewsPage }),
   // Dashboards (AI-117): both scopes.
   createRoute({
     getParentRoute: () => rootRoute,
@@ -134,6 +137,11 @@ const routeTree = rootRoute.addChildren([
     getParentRoute: () => rootRoute,
     path: "/p/$projectId/roadmap",
     component: RoadmapPage,
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/p/$projectId/reviews",
+    component: ReviewsPage,
   }),
   // A milestone's own page (AI-405): by id, as milestones have no readable key.
   createRoute({

@@ -196,6 +196,17 @@ export const PARITY: readonly ParityEntry[] = [
   },
   {
     action:
+      "Reviews page (AI-584): every review type's latest run per project and across projects; turn a finding into a ticket or dismiss it",
+    routes: [
+      "GET /api/system-reviews",
+      `GET ${P}/system-reviews`,
+      `POST ${P}/system-reviews/:runId/findings/:findingId/decision`,
+    ],
+    tools: ["system_reviews", "decide_system_review_finding"],
+    note: "One service (`SystemReviewsPage`); a milestone-review finding is decided through `MilestoneReviewService.decide`, as `decide_milestone_review_finding`.",
+  },
+  {
+    action:
       "Ticket: refine it in a chat with Claude, read the chat, start over, apply its proposal to the ticket (AI-436)",
     routes: [
       `POST ${T}/refine-chat`,

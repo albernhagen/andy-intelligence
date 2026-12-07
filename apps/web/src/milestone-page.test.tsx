@@ -349,11 +349,14 @@ describe("milestone page (AI-405)", () => {
     );
     await harness.queryClient.invalidateQueries();
 
-    const outcome = await screen.findByText(
-      "A ticket becomes a merged PR without Andy touching it",
-      {},
-      PAGE_LOAD,
-    );
+    // The outcome renders as inline markdown (AI-543); the clamped line is its titled wrapper.
+    const outcome = (
+      await screen.findByText(
+        "A ticket becomes a merged PR without Andy touching it",
+        {},
+        PAGE_LOAD,
+      )
+    ).closest("[title]")!;
     expect(outcome.className).toContain("basis-full");
     expect(outcome.className).toContain("line-clamp-2");
     expect(outcome.className).not.toContain("flex-1");
