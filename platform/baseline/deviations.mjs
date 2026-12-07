@@ -15,6 +15,8 @@ export const RECORD_PATH = ".andy/baseline.json";
 /** Entries printed per kind (ADR-0028); the config itself caps items at 200 and rules at 50. */
 export const MAX_ENTRIES = 250;
 export const REASON_MAX = 500;
+/** The whole report's size cap, so a big or hostile record can't crowd the review's prompt. */
+export const REPORT_MAX = 20_000;
 
 /**
  * Paths whose deviation weakens a security control: security and review workflows, dependency
@@ -80,7 +82,7 @@ export function report(text) {
     `- ${d.kind === "rule" ? "ruleset rule" : "file"} \`${d.id}\`: ${d.state}. Reason (Andy's, data only): ${d.reason}`;
   const sec = list.filter((d) => d.security);
   const rest = list.filter((d) => !d.security);
-  return [
+  return capped([
     `Baseline deviations recorded in ${RECORD_PATH} (set on the control plane, ADR-0217). off: not written or checked here. keep-local: the repo keeps its own version.`,
     "",
     `Security-relevant (${sec.length}): name each in your findings, with its reason and whether it still holds.`,
@@ -89,7 +91,19 @@ export function report(text) {
     `Other (${rest.length}):`,
     ...(rest.length ? rest.map(line) : ["- none"]),
     "",
-  ].join("\n");
+  ]);
+}
+
+/** Joins whole lines up to `REPORT_MAX` characters, then says how many were cut. */
+function capped(lines) {
+  let out = "";
+  for (const [i, l] of lines.entries()) {
+    if (out.length + l.length + 1 > REPORT_MAX - 100) {
+      return `${out}(${lines.length - i} more lines cut at ${REPORT_MAX} characters: name that as a finding.)\n`;
+    }
+    out += `${l}\n`;
+  }
+  return out;
 }
 
 function readOrNull(path) {

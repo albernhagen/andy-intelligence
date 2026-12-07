@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deviationsOf, plain, report, securityRelevant } from "./deviations.mjs";
+import { REPORT_MAX, deviationsOf, plain, report, securityRelevant } from "./deviations.mjs";
 
 const record = (overrides) => JSON.stringify({ source: "a/b", sha: "abc1234", overrides });
 
@@ -86,5 +86,17 @@ describe("report", () => {
     );
     expect(text.indexOf("adversarial-review")).toBeLessThan(text.indexOf("Other (1)"));
     expect(text).toContain("- file `.github/workflows/e2e.yml`: off");
+  });
+
+  it("caps the whole report and says lines were cut", () => {
+    const paths = Object.fromEntries(
+      Array.from({ length: 200 }, (_, i) => [
+        `.github/workflows/w${i}.yml`,
+        { state: "off", reason: "r".repeat(500) },
+      ]),
+    );
+    const text = report(record({ paths, rules: {} }));
+    expect(text.length).toBeLessThanOrEqual(REPORT_MAX);
+    expect(text).toMatch(/more lines cut at 20000 characters/);
   });
 });
