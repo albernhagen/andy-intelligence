@@ -212,6 +212,8 @@ describe("productReviewKind (AI-590)", () => {
       project,
       repo: "o/r",
       lastRanAt: null,
+      history: [],
+      now: NOW,
       tracker,
     });
     expect(out).toMatchObject({
