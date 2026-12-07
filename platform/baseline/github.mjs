@@ -203,6 +203,24 @@ export function desiredFor(name, config) {
   return config[name];
 }
 
+const RULESET_SECTIONS = new Set(["ruleset", "tags", "tag-create"]);
+
+/**
+ * The desired value for a section given what is live: a ruleset's kept-local rules
+ * (`config.keepLiveRules`, AI-585) are the live ones, so they are never diffed or overwritten.
+ */
+export function wantFor(name, config, live) {
+  const want = desiredFor(name, config);
+  const keep = config.keepLiveRules ?? [];
+  if (keep.length === 0 || !RULESET_SECTIONS.has(name)) return want;
+  const kept = (r) => keep.includes(`${want.name}/${r.type}`);
+  const liveRules = (live?.rules ?? []).filter(kept);
+  return normalizeRuleset({
+    ...want,
+    rules: [...want.rules.filter((r) => !kept(r)), ...liveRules],
+  });
+}
+
 /**
  * Diffs each named section. Returns [{ section, status: "ok" | "drift" | "unreadable", diffs, error }].
  */
@@ -215,7 +233,7 @@ export async function checkSections(gh, repo, config, names) {
       const diffs =
         live === null
           ? [{ setting: "", want: "present", have: "missing" }]
-          : diffValues(want, live);
+          : diffValues(wantFor(section.name, config, live), live);
       const status = diffs.some((d) => d.have !== UNREADABLE)
         ? "drift"
         : diffs.length > 0
@@ -235,7 +253,7 @@ export async function applySections(gh, repo, config, names) {
   const before = await checkSections(gh, repo, config, names);
   for (const r of before.filter((x) => x.status === "drift")) {
     const section = SECTIONS.find((s) => s.name === r.section);
-    await section.write(gh, repo, desiredFor(r.section, config), r.live);
+    await section.write(gh, repo, wantFor(r.section, config, r.live), r.live);
   }
   return checkSections(gh, repo, config, names);
 }
@@ -295,7 +313,7 @@ function withoutChecks(ruleset, names) {
  * bypass `creation` only (ADR-0168, AI-416); moving and deleting stay admin-only in
  * `protect-release-tags`.
  */
-export function configFor(config, repo, source, { tagAppId = null } = {}) {
+export function configFor(config, repo, source, { tagAppId = null, project = null } = {}) {
   if (repo.toLowerCase() === source.toLowerCase()) {
     const own = {
       ...config,
@@ -307,5 +325,27 @@ export function configFor(config, repo, source, { tagAppId = null } = {}) {
     const bypass = [...config.tagCreate.bypass_actors, app];
     return { ...own, tagCreate: { ...config.tagCreate, bypass_actors: bypass } };
   }
-  return { ...config, ruleset: withoutChecks(config.ruleset, config.sourceOnlyChecks) };
+  const managed = { ...config, ruleset: withoutChecks(config.ruleset, config.sourceOnlyChecks) };
+  return project ? withProjectBaseline(managed, project) : managed;
+}
+
+const RULESET_KEYS = ["ruleset", "tags", "tagCreate"];
+
+/**
+ * A managed repo's config under its project's baseline config (AI-585, ADR-0217), as
+ * `resolveBaseline` resolved it: required checks of off workflows dropped, off rules
+ * (`<ruleset name>/<rule type>`) left out, and kept-local rules marked so each check and apply
+ * uses the repo's live rule of that type (or none). The security floor never reaches here.
+ */
+export function withProjectBaseline(
+  config,
+  { droppedChecks = [], rulesOff = [], rulesKeptLocal = [] },
+) {
+  const off = new Set(rulesOff);
+  const out = { ...config, keepLiveRules: [...rulesKeptLocal] };
+  for (const key of RULESET_KEYS) {
+    const rs = key === "ruleset" ? withoutChecks(config[key], droppedChecks) : config[key];
+    out[key] = { ...rs, rules: rs.rules.filter((r) => !off.has(`${rs.name}/${r.type}`)) };
+  }
+  return out;
 }

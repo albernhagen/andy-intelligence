@@ -9,6 +9,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { revertPatch, revertReason, revertRefusal } from "./config-changes";
+import { BASELINE_ENTITY, type BaselineConfigService } from "./baseline-config-service";
 import { MILESTONE_ENTITY, type MilestoneService } from "./milestone-service";
 import { DomainError } from "./errors";
 import { effectiveMergeMode, requireTightening } from "./merge-mode";
@@ -47,6 +48,8 @@ export class ConfigRevert {
     private readonly routing: Pick<RoutingSettings, "revert"> | null = null,
     /** Milestone changes in the project's log revert through the milestone service (AI-304). */
     private readonly milestones: Pick<MilestoneService, "revert"> | null = null,
+    /** Baseline config changes revert through the baseline config service (AI-586). */
+    private readonly baseline: Pick<BaselineConfigService, "revert"> | null = null,
   ) {}
 
   /** The project's changes, newest first, at most `limit` (capped, ADR-0028). */
@@ -86,6 +89,16 @@ export class ConfigRevert {
         );
       }
       const { reverted } = await this.milestones.revert(change, by.actor);
+      return { project, reverted };
+    }
+    // A baseline config change (AI-586) reverts through its service, owner-only there too.
+    if (change?.entity === BASELINE_ENTITY && change.projectId === projectId) {
+      if (!this.baseline) {
+        throw new DomainError("not_revertible", `config change ${change.id} is a baseline change`, [
+          "baseline config isn't configured here",
+        ]);
+      }
+      const { reverted } = await this.baseline.revert(change, by.actor);
       return { project, reverted };
     }
     if (!change || change.entity !== "project" || change.entityId !== projectId) {

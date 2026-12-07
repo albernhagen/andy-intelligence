@@ -2,6 +2,7 @@ import type { BaselineDrift, BaselineRepoStatus, CatchUpView } from "@andy/contr
 import { Link } from "@tanstack/react-router";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Markdown } from "@/components/Markdown";
 import { Loading, QueryError } from "@/components/Status";
 import { errorText } from "@/lib/api";
 import { dateOnly, dateTime } from "@/lib/format";
@@ -90,7 +91,7 @@ function RepoBaseline({
       </div>
     );
   }
-  const { record, drift } = status;
+  const { record, drift, deviations } = status;
   const forCli = drift.filter((d) => d.fixer === "cli");
   return (
     <div className="space-y-2 rounded-md border border-border px-3 py-2 text-sm">
@@ -120,6 +121,29 @@ function RepoBaseline({
               <span className="text-xs text-muted-foreground">
                 {d.note} · {d.fixer === "app" ? "update PR" : "CLI"}
               </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {deviations.length > 0 && (
+        <ul aria-label={`${status.repo} deviations`} className="divide-y divide-border">
+          {deviations.map((d) => (
+            <li key={d.path} className="flex flex-wrap items-baseline gap-2 py-1">
+              <Badge variant="default">{d.state === "off" ? "Off" : "Kept local"}</Badge>
+              <code className="break-all text-xs">{d.path}</code>
+              {d.reason && (
+                <Markdown className="text-xs text-muted-foreground">{d.reason}</Markdown>
+              )}
+              {d.baselineMoved && (
+                <span className="text-xs">
+                  <Badge variant="attention">Baseline moved since you kept yours</Badge>{" "}
+                  {d.diffUrl && (
+                    <a className="underline" href={d.diffUrl} target="_blank" rel="noreferrer">
+                      See the baseline's changes
+                    </a>
+                  )}
+                </span>
+              )}
             </li>
           ))}
         </ul>

@@ -334,6 +334,16 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["baseline_status", "open_baseline_update"],
   },
   {
+    action:
+      "Configure a project's baseline: each item follow, off or keep local with a reason; skip a catch-up (AI-586)",
+    routes: [
+      `GET ${P}/baseline-config`,
+      `PUT ${P}/baseline-config/items`,
+      `PUT ${P}/baseline-config/catch-up-skips`,
+    ],
+    tools: ["get_baseline_config", "set_baseline_item", "set_catch_up_skip"],
+  },
+  {
     action: "Create a project",
     routes: ["POST /api/projects"],
     tools: ["create_project"],

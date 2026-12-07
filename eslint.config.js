@@ -57,6 +57,24 @@ export default [
     },
   },
   {
+    // AI-599: every page a spec opens gets the seed's clock and refuses writes no route serves.
+    files: ["apps/web/e2e/**/*.spec.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@playwright/test",
+              importNames: ["test"],
+              message: "Import test from ./test: fixed clock, no writes to the shared fake API.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     // Motion started from script ignores reduced motion; screens were captured mid-scroll
     // (AI-594). Go through apps/web/src/lib/motion.ts, which honours it (AI-598).
     files: ["apps/web/src/**/*.{ts,tsx}"],

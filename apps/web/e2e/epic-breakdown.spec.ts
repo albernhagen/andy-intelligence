@@ -1,4 +1,5 @@
-import { test, type Page } from "@playwright/test";
+import { type Page } from "@playwright/test";
+import { test } from "./test";
 import { expect } from "./screen-expect";
 import { Question, Run, type EpicBreakdown, type WaitingEpicBreakdown } from "@andy/contracts";
 import { DEFAULT_ROUTE } from "@andy/domain";
@@ -12,7 +13,6 @@ import { expectShellLoaded } from "./shell";
  * draft on the panel, and the inbox's "Epic breakdowns" section, at 1280 and 390 px.
  */
 
-const SEED_NOW = new Date("2026-11-04T15:00:00.000Z");
 const AT = "2026-11-04T14:50:00.000Z";
 const EPIC_ID = "00000000-0000-4000-8000-000000000005";
 
@@ -171,7 +171,6 @@ async function withBreakdown(page: Page, value: EpicBreakdown | null) {
 }
 
 async function openPanel(page: Page) {
-  await page.clock.setFixedTime(SEED_NOW);
   await page.goto("/p/ops/t/OPS-5");
   const panel = page.getByRole("dialog", { name: /^OPS-5: / });
   const section = panel.getByRole("region", { name: "Breakdown" });
