@@ -17,6 +17,7 @@ describe("step groups (AI-439)", () => {
       "ideate-chat",
       "milestone-chat",
       "refine-chat",
+      "epic-chat",
     ]);
     expect(stepGroup("build")).toBe("background");
     expect(stepGroup("summarize")).toBe("background");

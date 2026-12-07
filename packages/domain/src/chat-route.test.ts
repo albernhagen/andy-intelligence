@@ -1,4 +1,4 @@
-import { DEFAULT_ROUTING, type RoutingConfig } from "@andy/contracts";
+import { DEFAULT_ROUTING, type RoutingConfig, type UiStep } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
 import {
   AGENT_MODE_REASON,
@@ -187,7 +187,7 @@ describe("CHAT_MODEL_BY_TIER (AI-508)", () => {
 
 /** AI-531, ADR-0207: a UI step set to agent reads its chat as off, so its agent task runs. */
 describe("chatRouteFor with step modes (AI-531)", () => {
-  const agent = (step: "brief" | "plan" | "ideate" | "refine"): RoutingConfig => ({
+  const agent = (step: UiStep): RoutingConfig => ({
     ...withClaudeApi(true),
     modes: { ...DEFAULT_ROUTING.modes, [step]: "agent" },
   });
@@ -198,6 +198,7 @@ describe("chatRouteFor with step modes (AI-531)", () => {
       plan: "inline",
       ideate: "inline",
       refine: "inline",
+      epic: "inline",
     });
     expect(stepModeOf("brief", {})).toBe("inline");
   });
@@ -214,6 +215,7 @@ describe("chatRouteFor with step modes (AI-531)", () => {
       ["plan", "plan-chat"],
       ["ideate", "ideate-chat"],
       ["refine", "refine-chat"],
+      ["epic", "epic-chat"],
     ] as const) {
       const routing = effectiveRouting(DEFAULT_ROUTING, agent(step), "web");
       expect(chatRouteFor(chat, routing).kind).toBe("off");

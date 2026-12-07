@@ -63,6 +63,8 @@ export type HarnessKey = z.infer<typeof HarnessKey>;
  * ticket (its runs carry no ticket either, as every chat step's).
  * `milestone-review` (AI-483, ADR-0200) reviews a finished milestone read-only; its runs carry the
  * milestone, not a ticket.
+ * `epic-chat` (AI-527, ADR-0205) drafts an epic's tickets in one direct Claude turn (the
+ * breakdown panel's Draft, Redraft and Send back); unlike other chat steps its run carries the epic.
  * `fix` (AI-443, ADR-0178) fixes failed required checks on an open agent PR; an editing step like sync.
  * `architecture-review`, `design-review` and `product-review` (AI-588, ADR-0221) are the weekly
  * system reviews: read-only, project-level (no ticket); one step per review type, so each loads its
@@ -88,6 +90,7 @@ export const RunStep = z.enum([
   "fix",
   "refine-chat",
   "milestone-review",
+  "epic-chat",
   "architecture-review",
   "design-review",
   "product-review",

@@ -475,6 +475,18 @@ describe("GitHubCodeHost", () => {
       expect(await host(fetch).checkLog("albernhagen/andy-intelligence", 8, 1000)).toBeNull();
     });
 
+    it("GivenAFailedActionsCheck_WhenRerun_ThenItsJobIsRerunOrARefusalIsFalse", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`POST ${R}/actions/jobs/7/rerun`]: () => json(201, {}),
+        [`POST ${R}/actions/jobs/8/rerun`]: () => json(403, { message: "already running" }),
+        [`POST ${R}/actions/jobs/9/rerun`]: () => json(500, { message: "boom" }),
+      });
+      expect(await host(fetch).rerunCheck("albernhagen/andy-intelligence", 7)).toBe(true);
+      expect(await host(fetch).rerunCheck("albernhagen/andy-intelligence", 8)).toBe(false);
+      await expect(host(fetch).rerunCheck("albernhagen/andy-intelligence", 9)).rejects.toThrow();
+    });
+
     it("GivenBranchRules_WhenRequiredChecksRead_ThenOnlyStatusChecksReturn", async () => {
       const fetch = fakeGitHub({
         ...installed,

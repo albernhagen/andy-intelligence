@@ -807,6 +807,12 @@ export interface CodeHost {
    */
   checkLog(fullName: string, checkId: number, maxChars: number): Promise<string | null>;
   /**
+   * Asks the code host to run a completed check again on the same commit (AI-595: the merge
+   * queue re-runs a red default branch's failed check once). True when a re-run started; false
+   * when the host refused it (another app's check, its run still busy, unknown repo or check).
+   */
+  rerunCheck(fullName: string, checkId: number): Promise<boolean>;
+  /**
    * The first notes (at most 50) a check left on its run (AI-548: the merge card reads CI's
    * changed-line coverage from one); null when the repo or check isn't known.
    */
