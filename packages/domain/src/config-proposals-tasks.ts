@@ -30,7 +30,7 @@ export const TASK_PROPOSAL_LIMITS = {
    * Decisions looked up per sweep (one read each). At least steps × causes, so every repeated
    * kind is looked up each sweep and none waits behind a page (a test checks the product).
    */
-  maxDecisionLookups: 84,
+  maxDecisionLookups: 102,
   /** Model calls per sweep: none, causes and rule text are fixed. */
   maxModelCalls: 0,
   /** A task costs "well above the norm" at this many times its step and size's median. */

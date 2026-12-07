@@ -287,6 +287,9 @@ const RUN_VERBS: Record<RunStep, string> = {
   "refine-chat": "Chatting about a ticket",
   "epic-chat": "Drafting an epic's tickets",
   "milestone-review": "Reviewing a milestone",
+  "architecture-review": "Reviewing the architecture",
+  "design-review": "Reviewing the design",
+  "product-review": "Reviewing the product",
 };
 
 /** "Refining · 3 min" while running; "Refine queued · 2 hours" before it starts (`durationText`). */

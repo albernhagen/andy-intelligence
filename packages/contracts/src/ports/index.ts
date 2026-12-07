@@ -76,6 +76,7 @@ import {
   projectOnboardingPatch,
 } from "../entities";
 import { projectAutoPlanPatch } from "../entities/auto-plan";
+import { projectSystemReviewPatch } from "../entities/system-review";
 
 /**
  * Ports (ARCHITECTURE §6). Adapters implement these; the domain only sees these types.
@@ -264,6 +265,7 @@ export const ProjectPatch = z.strictObject({
   autoBump: z.boolean().optional(),
   autoCatchUp: z.boolean().optional(),
   ...projectAutoPlanPatch,
+  ...projectSystemReviewPatch,
   autoBuild: z.boolean().optional(),
   buildEnabled: z.boolean().optional(),
   buildEnabledBy: z.string().max(320).nullable().optional(),
@@ -299,6 +301,7 @@ export const ProjectSettings = ProjectPatch.pick({
   autoBump: true,
   autoCatchUp: true,
   autoPlan: true,
+  systemReviews: true,
   autoBuild: true,
   buildEnabled: true,
   planApproval: true,
@@ -627,7 +630,7 @@ export type WatchdogCheck = z.infer<typeof WatchdogCheck>;
  * Other delayed checks on the same queue (ADR-0089): a local run's lease expiry, and whether a
  * runner is still away 2 minutes after its last claim. AI-181: whether a ticket is still in
  * Verifying 2 hours after it entered (ADR-0114). AI-199: how a promote or rollback's workflow run
- * ended (ADR-0160).
+ * ended (ADR-0160). AI-588: the weekly system reviews' pass (ADR-0221), which queues the next one.
  */
 const CheckSubject = z.string().regex(/^[A-Za-z0-9-]{1,64}$/);
 export const QueuedCheck = z.discriminatedUnion("kind", [
@@ -645,6 +648,7 @@ export const QueuedCheck = z.discriminatedUnion("kind", [
     requestId: CheckSubject,
     at: Timestamp,
   }),
+  z.object({ kind: z.literal("weekly_reviews"), at: Timestamp }),
 ]);
 export type QueuedCheck = z.infer<typeof QueuedCheck>;
 
@@ -674,6 +678,8 @@ export function queuedCheckKey(check: QueuedCheck): string {
       return `verifying-${check.ticketId}-${Math.ceil(ms / 1000)}`;
     case "release":
       return `release-${check.requestId}-${Math.ceil(ms / 1000)}`;
+    case "weekly_reviews":
+      return `weekly-reviews-${Math.ceil(ms / 1000)}`;
   }
 }
 

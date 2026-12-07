@@ -10,6 +10,7 @@ import type {
 } from "../entities";
 import { QuestionId, RUNS_AT_ONCE_DEFAULT } from "../entities";
 import { milestoneTargetProblem } from "../entities/milestone";
+import { DEFAULT_PROJECT_SYSTEM_REVIEWS } from "../entities/system-review";
 import {
   NewProject,
   NewQuestion,
@@ -42,6 +43,7 @@ export function buildProject(input: NewProject): Project {
     autoCatchUp: true,
     autoPlan: true,
     autoPlanState: null,
+    systemReviews: { ...DEFAULT_PROJECT_SYSTEM_REVIEWS },
     autoBuild: false,
     buildEnabled: false,
     buildEnabledBy: null,
