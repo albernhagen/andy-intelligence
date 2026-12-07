@@ -72,6 +72,28 @@ describe("prWaitOf", () => {
     });
   });
 
+  it("GivenACleanSessionPrUnderAllClean_WhenJudged_ThenItMergesThroughTheQueue", () => {
+    // ADR-0223 (AI-614): under all-clean the queue takes it with no merge_pr call.
+    expect(
+      prWaitOf({
+        verdict: "merge",
+        reasons: [],
+        gateReasons: [],
+        source: "session",
+        mode: "all-clean",
+      }),
+    ).toEqual({ kind: "merging", text: "clean: merges through the merge queue" });
+    expect(
+      prWaitOf({
+        verdict: "merge",
+        reasons: [],
+        gateReasons: [],
+        source: "session",
+        mode: "low-risk",
+      }).kind,
+    ).toBe("session_merge");
+  });
+
   it("GivenADraft_WhenJudged_ThenItSaysDraft", () => {
     expect(judge(["draft"], ["gate_not_clean"]).kind).toBe("draft");
   });

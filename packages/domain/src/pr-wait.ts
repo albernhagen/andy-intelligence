@@ -1,4 +1,4 @@
-import type { MergeWaitReason, PrWaitKind, Run } from "@andy/contracts";
+import type { MergeMode, MergeWaitReason, PrWaitKind, Run } from "@andy/contracts";
 import { ANDYS_MERGE_REASONS } from "./merge-verdict";
 
 /**
@@ -15,6 +15,11 @@ export interface PrJudgement {
   gateReasons: readonly string[];
   /** A build agent's PR (the gate merges it), or a session's (its session calls `merge_pr`). */
   source: "agent" | "session";
+  /**
+   * The PR's merge mode (its ticket's). ADR-0223: under `all-clean` a clean session PR joins the
+   * merge queue on its own, so it merges like an agent's. Absent: not known.
+   */
+  mode?: MergeMode | null;
 }
 
 export interface PrWaitWords {
@@ -47,7 +52,7 @@ export function prWaitOf(j: PrJudgement): PrWaitWords {
   const unknown = UNKNOWN_TEXT.find(([reason]) => has(g, reason) || has(r, reason));
   if (unknown) return { kind: "unknown", text: unknown[1] };
   if (j.verdict === "merge") {
-    return j.source === "agent"
+    return j.source === "agent" || j.mode === "all-clean"
       ? { kind: "merging", text: "clean: merges through the merge queue" }
       : { kind: "session_merge", text: "clean: its session merges it" };
   }

@@ -15,6 +15,7 @@ import {
 import {
   type ChecksRunning,
   EpicMerges,
+  effectiveMergeMode,
   type EpicMode,
   type MergeQueue,
   PullRequestGate,
@@ -23,6 +24,7 @@ import {
   ReleaseNoteRecorder,
   projectForRepo,
   requiredChecksRunning,
+  sessionPrsToOffer,
   type SystemReviewService,
   tagReleaseOnMerge,
   type TicketService,
@@ -129,6 +131,12 @@ export interface WebhookDeps {
    * can't see open should-fix findings, so nothing merges into the default branch.
    */
   reviewFindings?: ReviewFindingSource;
+  /**
+   * ADR-0223 (AI-614): offers a session PR to the merge queue when it is clean under merge mode
+   * `all-clean` (`PullRequestMerger.autoOffer`). Capped by the callee; must not throw. Off when
+   * unset: session PRs wait for `merge_pr`.
+   */
+  autoOfferSessionPr?: (project: Project, repo: string, number: number) => Promise<string>;
   /**
    * The merge queue per repo (AI-110), shared with `merge_pr`. Unset (tests): the gate's own
    * in-memory queue.
@@ -342,6 +350,33 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
   }
 
   /**
+   * ADR-0223: a delivery that may have made a session PR clean offers it to the merge queue
+   * (under all-clean only; the callee checks). True when one was queued or merged, which advanced
+   * the queue. Logged, never thrown: the next event offers it again.
+   */
+  async function offerSessionPrs(
+    record: CodeHostEvent,
+    project: Project,
+    checksRunning: ChecksRunning | null,
+  ): Promise<boolean> {
+    if (!deps.autoOfferSessionPr || effectiveMergeMode(project) !== "all-clean") return false;
+    try {
+      const numbers = await sessionPrsToOffer(record, checksRunning);
+      let advanced = false;
+      for (const n of numbers) {
+        const result = await deps.autoOfferSessionPr(project, record.repo, n);
+        if (result === "queued" || result === "merged") advanced = true;
+        log("INFO", "webhook auto offer", { deliveryId: record.deliveryId, pr: n, result });
+      }
+      return advanced;
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      log("ERROR", "webhook auto offer failed", { deliveryId: record.deliveryId, error });
+      return false;
+    }
+  }
+
+  /**
    * AI-110: moves the merge queue on from this event (checks or a push on the head PR, main
    * moving, or a check finishing on main's red tip while the queue is held: AI-382). Logged, never retried: the next event in the repo advances it again.
    */
@@ -473,6 +508,8 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         if (result === "recorded") {
           await moveTicket(record, project);
           queueAdvanced = await applyGate(record, project, checksRunning);
+          // ADR-0223: a clean session PR joins the queue on its own under all-clean.
+          if (await offerSessionPrs(record, project, checksRunning)) queueAdvanced = true;
           if (record.kind === "check_run" && record.action === "completed") {
             await deps.onCheckCompleted?.(project, record.checkRun, checksRunning);
           }
@@ -597,11 +634,18 @@ export const publicRoutes: RouteModule = (app, s) => {
         : rollout.afterUpdateMerge(pr);
     },
     reviewFindings: s.deps.reviewFindings,
+    ...autoOffer(s.merges),
     mergeQueue: s.mergeQueue,
     systemReviews: s.systemReviews,
     now: s.now,
   });
 };
+
+/** ADR-0223: the automatic merge queue offer, when `merge_pr`'s service exists. */
+function autoOffer(merges: Services["merges"]): Pick<WebhookDeps, "autoOfferSessionPr"> {
+  if (!merges) return {};
+  return { autoOfferSessionPr: (project, repo, n) => merges.autoOffer(project, repo, n) };
+}
 
 /** How long a delivery waits for the bump check after the sync (GitHub gives a delivery 10 s). */
 const BUMP_CHECK_WAIT_MS = 3_000;
