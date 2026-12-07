@@ -388,6 +388,8 @@ export async function listNeedsMe(deps: ToolDeps) {
     waitingMerges: waiting.waitingMerges,
     // AI-498: the same list as the inbox's "Security alerts"; AI-514: `groups` are its rows.
     dependencyAlerts: waiting.dependencyAlerts,
+    // AI-591: the inbox's "Reviews" rows: a weekly type's Run now is run_system_review.
+    systemReviewAlerts: waiting.systemReviewAlerts,
     // AI-539: pending config proposals (accept_config_change / reject_config_change) and a new
     // project's epics with no stories yet (start_epic_breakdown), as the inbox lists them.
     configProposals: waiting.configProposals,

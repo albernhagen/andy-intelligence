@@ -31,7 +31,7 @@ const T = `${P}/tickets/:ticketId`;
 export const PARITY: readonly ParityEntry[] = [
   {
     action:
-      "Needs-you inbox, with Waiting for your merge (AI-218) and Security alerts (AI-498); answer a question",
+      "Needs-you inbox, with Waiting for your merge (AI-218), Security alerts (AI-498) and Reviews (AI-591); answer a question",
     routes: ["GET /api/needs-you", "POST /api/questions/:questionId/answer"],
     tools: ["list_needs_me", "answer_question"],
   },
@@ -196,13 +196,14 @@ export const PARITY: readonly ParityEntry[] = [
   },
   {
     action:
-      "Reviews page (AI-584): every review type's latest run per project and across projects; turn a finding into a ticket or dismiss it",
+      "Reviews page (AI-584): every review type's latest run per project and across projects; turn a finding into a ticket or dismiss it; Run now a weekly type (AI-591)",
     routes: [
       "GET /api/system-reviews",
       `GET ${P}/system-reviews`,
       `POST ${P}/system-reviews/:runId/findings/:findingId/decision`,
+      `POST ${P}/system-reviews/:type/run`,
     ],
-    tools: ["system_reviews", "decide_system_review_finding"],
+    tools: ["system_reviews", "decide_system_review_finding", "run_system_review"],
     note: "One service (`SystemReviewsPage`); a milestone-review finding is decided through `MilestoneReviewService.decide`, as `decide_milestone_review_finding`.",
   },
   {

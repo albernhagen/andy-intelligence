@@ -5,6 +5,7 @@ import type {
   DependencyAlertGroup,
   DependencyAlertProblem,
   Project,
+  SystemReviewAlert,
   WaitingEpicBreakdown,
   WaitingMerge,
 } from "@andy/contracts";
@@ -21,6 +22,7 @@ import {
 import { InboxAllClear } from "@/components/inbox/AllClear";
 import { InboxBreakdown } from "@/components/inbox/InboxBreakdown";
 import { InboxTicketCard } from "@/components/inbox/InboxTicketCard";
+import { REVIEW_GROUP, ReviewAlertDetail, reviewAlertLabel } from "@/components/inbox/ReviewAlerts";
 import { NowStrip } from "@/components/inbox/NowStrip";
 import { MilestoneInterviewsWaiting } from "@/components/MilestoneInterviewQuestions";
 import { MilestoneReviewsWaiting } from "@/components/MilestoneReview";
@@ -41,7 +43,8 @@ import { cn } from "@/lib/utils";
 /**
  * One row of the inbox list: a PR waiting for Andy's merge, an epic's breakdown waiting with the
  * epic's own questions (AI-535: one row per epic), a repo's dependency alerts on one package
- * (AI-498, AI-514) or a repo whose alerts couldn't be checked, or a ticket waiting on him.
+ * (AI-498, AI-514) or a repo whose alerts couldn't be checked, a review type gone stale, failed
+ * or with long-open findings (AI-591), or a ticket waiting on him.
  */
 type Entry =
   | { kind: "merge"; id: string; group: string; merge: WaitingMerge }
@@ -61,6 +64,7 @@ type Entry =
       list: DependencyAlert[];
     }
   | { kind: "alert-problem"; id: string; group: string; problem: DependencyAlertProblem }
+  | { kind: "review"; id: string; group: string; review: SystemReviewAlert }
   | { kind: "ticket"; id: string; group: string | null; card: InboxCard; projectName: string };
 
 /** The detail pane's id: list rows point `1`–`9`, `a` and Enter at it (shortcuts.ts). */
@@ -114,10 +118,14 @@ export function InboxPage() {
     (g) => !projectId || g.projectId === projectId,
   );
   const problems = dependencyAlerts.problems.filter((p) => !projectId || p.projectId === projectId);
+  const reviews = needsYou.data.systemReviewAlerts.filter(
+    (r) => !projectId || r.projectId === projectId,
+  );
   const entries = inboxEntries(
     merges,
     breakdowns.shown,
     { alerts, groups: alertGroups, problems },
+    reviews,
     cards,
     projects.data ?? [],
     !projectId,
@@ -241,7 +249,7 @@ const MERGE_GROUP = "Waiting for your merge";
 const BREAKDOWN_GROUP = "Epic breakdowns";
 
 /**
- * The list's rows in order: merges, epic breakdowns, security alerts, the active tickets (by
+ * The list's rows in order: merges, epic breakdowns, security alerts, reviews, the active tickets (by
  * project under All projects), Stale. An epic whose breakdown waits is its breakdown's row only,
  * with its own card folded in (AI-535).
  */
@@ -253,6 +261,7 @@ function inboxEntries(
     groups: DependencyAlertGroup[];
     problems: DependencyAlertProblem[];
   },
+  reviews: SystemReviewAlert[],
   cards: { active: InboxCard[]; stale: InboxCard[] },
   projects: Project[],
   byProject: boolean,
@@ -314,6 +323,7 @@ function inboxEntries(
       group: ALERT_GROUP,
       problem: p,
     })),
+    ...reviews.map((r): Entry => ({ kind: "review", id: r.id, group: REVIEW_GROUP, review: r })),
     ...activeRows,
     ...stale.map((c) => ticket(c, "Stale")),
   ];
@@ -342,6 +352,7 @@ function summary(entry: Entry): string {
       .join(" · ");
   }
   if (entry.kind === "alert-problem") return entry.problem.nextStep;
+  if (entry.kind === "review") return `${entry.review.projectKey} · ${entry.review.nextStep}`;
   if (entry.kind === "breakdown") {
     const n = entry.waiting.breakdown.proposal.tickets.length;
     const open = entry.card?.questions.length ?? 0;
@@ -374,6 +385,7 @@ function entryKey(entry: Entry): string {
   if (entry.kind === "merge") return entry.merge.ticketKey;
   if (entry.kind === "alert") return groupLabel(entry.alerts);
   if (entry.kind === "alert-problem") return "Not checked";
+  if (entry.kind === "review") return reviewAlertLabel(entry.review);
   if (entry.kind === "breakdown") return entry.waiting.epicKey;
   return entry.card.ticket?.key ?? "";
 }
@@ -385,6 +397,7 @@ function entryTitle(entry: Entry): string {
     return g.count === 1 ? `${g.packageName}: ${entry.list[0]?.summary ?? ""}` : g.packageName;
   }
   if (entry.kind === "alert-problem") return entry.problem.headline;
+  if (entry.kind === "review") return entry.review.headline;
   if (entry.kind === "breakdown") return entry.waiting.epicTitle;
   return entry.card.ticket?.title ?? "Ticket";
 }
@@ -461,6 +474,7 @@ function Detail({ entry, only }: { entry: Entry; only?: boolean }) {
   if (entry.kind === "merge") return <MergeDetail merge={entry.merge} />;
   if (entry.kind === "alert") return <AlertGroupDetail group={entry.alerts} alerts={entry.list} />;
   if (entry.kind === "alert-problem") return <AlertProblemDetail problem={entry.problem} />;
+  if (entry.kind === "review") return <ReviewAlertDetail alert={entry.review} />;
   if (entry.kind === "breakdown")
     return (
       <InboxBreakdown waiting={entry.waiting} card={entry.card} projectName={entry.projectName} />

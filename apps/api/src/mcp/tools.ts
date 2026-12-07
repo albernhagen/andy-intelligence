@@ -15,7 +15,9 @@ import {
   type AutoPlan,
   type EpicBreakdownService,
   type MilestoneReviewService,
+  type SystemReviewAlertsReader,
   type SystemReviewsPage,
+  type WeeklyReviewService,
   type ConfigProposals,
   type ConfigRevert,
   type RoutingSettings,
@@ -128,6 +130,10 @@ export interface ToolDeps {
   milestoneReviews?: MilestoneReviewService | null;
   /** The Reviews page (AI-584): `system_reviews` and its decision; absent or null: no such tools. */
   systemReviewsPage?: SystemReviewsPage | null;
+  /** Weekly reviews (AI-588): `run_system_review` (AI-591); absent or null: no such tool. */
+  weeklyReviews?: WeeklyReviewService | null;
+  /** Review rows in Needs-you (AI-591): `list_needs_me` and the counts; absent: none. */
+  systemReviewAlerts?: SystemReviewAlertsReader | null;
   /** Config proposals from review findings (ADR-0097); absent or null: no config tools. */
   configProposals?: ConfigProposals | null;
   /** The settings change log and revert (M4.12); absent or null: no change-log tools. */

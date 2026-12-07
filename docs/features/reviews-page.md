@@ -14,7 +14,7 @@ Where Andy sees the state of each project's architecture, security, design and p
 
 **Terms:** a _run_ is one stored review; _stale_ means never run or older than 14 days (`SYSTEM_REVIEW_STALE_DAYS`); _open_ means not yet ticketed or dismissed.
 
-**Start actions today:** security opens the repo's `system-security-review.yml` workflow page (Run workflow); architecture and product open the roadmap, where a done milestone's page starts a milestone review; design has none until its weekly review exists (AI-589). The weekly architecture, design and product reviews (AI-588 to AI-590) add their own.
+**Start actions today:** security opens the repo's `system-security-review.yml` workflow page (Run workflow) when it is stale or never ran. Architecture, design and product show **Run now** (AI-591) while their weekly switch is on and this week's run hasn't landed: it starts this week's review at once, past the weekly cap of 2 (Andy's press, not an automatic start); it is refused when the week's run already landed, one is running, or the project is paused. MCP `run_system_review` (`project`, `type`) does the same.
 
 **How to use:** open a finding, press **Create ticket** (a ticket in Ideas with the finding in its body; its key links from the finding) or **Dismiss…** with a reason. A milestone review's finding is decided through that milestone review (the same as its page). A security finding is decided on its run, and the decision carries to the same risk id in the repo's next merged review. Managed projects get the page with no step.
 
@@ -26,3 +26,15 @@ Where Andy sees the state of each project's architecture, security, design and p
 | New    | Findings the week's runs reported that the run before didn't (security: same risk id; other types: same title)               |
 | Closed | The week's drop in open findings once New is added: decided, or no longer reported                                           |
 | Age    | Mean days since each open finding of the latest run was first reported, walked back through earlier runs by risk id or title |
+
+## In Needs-you
+
+A review type that needs Andy becomes one inbox row (AI-591), counted in the Needs-you number (`counts.reviews`), the daily digest email and MCP `list_needs_me` (`systemReviewAlerts`). Each row says why and what to do, offers Run now (security: its workflow page), links the failed task's log, and links its card here (`/p/<project>/reviews#review-<type>`). It leaves on its own once the cause clears.
+
+| Kind          | When                                                                                                                                                |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Stale         | The last good run is over 14 days old (twice the weekly interval). A type that never ran isn't flagged.                                             |
+| Failed        | The newest weekly task of the type failed after the last stored run (its error quoted), or the newest security run read less than a coverage floor. |
+| Open findings | High or critical findings open over 7 days, counted from the first of the consecutive runs that reported them (same risk id, or same title).        |
+
+Not flagged: a type whose weekly switch is off, disabled, paused or repo-less projects, and stale or failed while a task of the type is running. A not-applicable week counts as a run for staleness, but findings come from the last run that did review. The rows are computed on read (no stored state), at most once a minute per instance; Run now and a finding's decision refresh them.

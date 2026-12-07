@@ -262,8 +262,13 @@ describe("weekly system reviews pass (AI-588)", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { results: unknown[]; next: string };
     expect(body.results).toEqual([
-      { projectId: project.id, type: "architecture", outcome: "started" },
-      { projectId: project.id, type: "design", outcome: "started" },
+      {
+        projectId: project.id,
+        type: "architecture",
+        outcome: "started",
+        runId: expect.any(String),
+      },
+      { projectId: project.id, type: "design", outcome: "started", runId: expect.any(String) },
       // AI-590: no brief on the default branch: a not-applicable week, no task.
       expect.objectContaining({ type: "product", outcome: "not_applicable" }),
     ]);

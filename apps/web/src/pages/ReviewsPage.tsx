@@ -14,6 +14,7 @@ import type {
 import { staleSystemFindingClaim } from "@andy/domain";
 import { Markdown, safeUrl } from "@/components/Markdown";
 import { REVIEW_ANCHOR } from "@/components/MilestoneReview";
+import { RunReviewNow } from "@/components/inbox/ReviewAlerts";
 import { PageHeader } from "@/components/PageHeader";
 import { OpenSparkline, ReviewTrendPanel, openTotal } from "@/components/ReviewTrends";
 import { ListSkeleton } from "@/components/PageSkeleton";
@@ -137,7 +138,12 @@ function TypeCard({ projectId, state }: { projectId: string; state: SystemReview
         {latest && <OpenCounts counts={state.openCounts} />}
         <span className="ml-auto flex items-center gap-3">
           {latest && <SourceLink projectId={projectId} run={latest} />}
-          {(!latest || state.stale) && <StartAction state={state} />}
+          {state.runNow && state.type !== "security" ? (
+            // AI-591: a weekly type starts here; a week that already ran says so.
+            <RunReviewNow projectId={projectId} type={state.type} />
+          ) : (
+            (!latest || state.stale) && <StartAction state={state} />
+          )}
         </span>
       </div>
       {!latest ? (
