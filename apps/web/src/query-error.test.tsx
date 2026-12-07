@@ -34,4 +34,28 @@ describe("QueryError", () => {
     );
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
+
+  // AI-613: a save refused twice with the same words still shows the second refusal.
+  it("GivenASecondFailureWithTheSameWords_WhenShown_ThenTheLineIsNew", () => {
+    const refused = () => new ApiError(500, "Refused", []);
+    const { rerender } = render(<QueryError error={refused()} />);
+    const first = screen.getByRole("alert");
+
+    rerender(<QueryError error={refused()} />);
+
+    const second = screen.getByRole("alert");
+    expect(second.textContent).toBe(first.textContent);
+    expect(second).not.toBe(first);
+    expect(second.className).toContain("animate-enter");
+  });
+
+  it("GivenTheSameFailure_WhenShownAgain_ThenTheLineStays", () => {
+    const error = new ApiError(500, "Refused", []);
+    const { rerender } = render(<QueryError error={error} />);
+    const first = screen.getByRole("alert");
+
+    rerender(<QueryError error={error} />);
+
+    expect(screen.getByRole("alert")).toBe(first);
+  });
 });

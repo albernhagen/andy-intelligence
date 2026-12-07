@@ -26,17 +26,26 @@ const ALLOWED: { name: RegExp; screen?: string; why: string }[] = [
 
 const MARK = "data-silent-check";
 
+const REFUSAL = { error: "Refused by the silent-button check" };
+
 async function refuseWrites(page: Page) {
   await page.route("**/*", async (route) => {
     const request = route.request();
     if (new URL(request.url()).hostname !== "127.0.0.1") return route.abort();
     if (request.method() === "GET" || request.method() === "HEAD") return route.fallback();
-    await route.fulfill({
-      status: 500,
-      json: { error: "Refused by the silent-button check" },
-    });
+    await route.fulfill({ status: 500, json: REFUSAL });
   });
-  await page.addInitScript(() => {
+  await page.addInitScript((refusal) => {
+    // AI-613: refused in the page, with no network hop, so the refusal lands before React Query
+    // hands "saving" to the screen. Every click meets the case where a save fails at once: a
+    // second refusal with the same words must still show. Refused through page.route alone,
+    // which case a click met depended on how loaded the runner was.
+    const fetch = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+      if (["GET", "HEAD"].includes(method.toUpperCase())) return fetch(input, init);
+      return Promise.resolve(Response.json(refusal, { status: 500 }));
+    };
     // Every load starts clean: nothing remembered from an earlier click (a draft, a filter).
     localStorage.clear();
     sessionStorage.clear();
@@ -45,7 +54,7 @@ async function refuseWrites(page: Page) {
       document.documentElement.setAttribute("data-opened-window", String(Date.now()));
       return null;
     };
-  });
+  }, REFUSAL);
 }
 
 /** Numbers the screen's buttons in document order; the same order after every reload. */
