@@ -7,6 +7,8 @@ import { useProjects } from "@/lib/queries";
 
 /** Most runs the all-clear lists; the rest are counted. */
 const SHOWN = 8;
+/** Most projects it reads (one polled read each, ADR-0191); more are named, not read. */
+export const ALL_CLEAR_PROJECTS = 10;
 
 /**
  * The inbox's last state (AI-544): nothing waits on Andy, so it says what runs on its own, from
@@ -16,7 +18,8 @@ const SHOWN = 8;
 export function InboxAllClear({ projectId }: { projectId?: string }) {
   const api = useApi();
   const projects = useProjects();
-  const ids = projectId ? [projectId] : (projects.data ?? []).map((p) => p.id);
+  const all = projectId ? [projectId] : (projects.data ?? []).map((p) => p.id);
+  const ids = all.slice(0, ALL_CLEAR_PROJECTS);
   const keyOf = (id: string) => projects.data?.find((p) => p.id === id)?.key ?? id.toUpperCase();
   const poll = useLivePoll<InFlightRun[]>("live", (runs) => runs.length > 0);
   const reads = useQueries({
@@ -32,8 +35,10 @@ export function InboxAllClear({ projectId }: { projectId?: string }) {
     })),
   });
   const runs = ids.flatMap((id, i) => (reads[i]?.data ?? []).map((run) => ({ id, run })));
-  const loading = reads.some((r) => r.isPending);
-  const failed = reads.some((r) => r.isError);
+  // Under All projects the ids come from the project list: until it loads nothing is known.
+  const listPending = !projectId && projects.isPending;
+  const loading = listPending || reads.some((r) => r.isPending);
+  const failed = (!projectId && projects.isError) || reads.some((r) => r.isError);
   return (
     <section aria-label="All clear" className="space-y-3">
       <div>
@@ -83,6 +88,12 @@ export function InboxAllClear({ projectId }: { projectId?: string }) {
               </li>
             )}
           </ul>
+        )}
+        {all.length > ids.length && (
+          <p className="text-xs text-muted-foreground">
+            Read for the first {ids.length} of {all.length} projects; open a project's inbox for the
+            rest.
+          </p>
         )}
       </div>
     </section>
