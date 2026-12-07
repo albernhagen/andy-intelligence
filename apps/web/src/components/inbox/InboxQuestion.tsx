@@ -8,6 +8,7 @@ import { toast } from "@/components/ui/toast";
 import { errorText } from "@/lib/api";
 import { useAnswerQuestion } from "@/lib/queries";
 import { QuestionContext, QuestionRecommendationLine, consequenceOf } from "./QuestionFormat";
+import { Markdown, InlineMarkdown } from "@/components/Markdown";
 
 /** The answers to offer as buttons: the suggested one first (even if refine left it out of the options). */
 export function answerChoices(question: Pick<Question, "options" | "suggestedAnswer">): string[] {
@@ -64,7 +65,9 @@ export function InboxQuestion({
   const assumptions = question.assumptions.length > 0 && (
     <ul aria-label="Assumptions" className="list-disc pl-5 text-xs text-muted-foreground">
       {question.assumptions.map((a) => (
-        <li key={a}>{a}</li>
+        <li key={a}>
+          <InlineMarkdown>{a}</InlineMarkdown>
+        </li>
       ))}
     </ul>
   );
@@ -96,7 +99,9 @@ export function InboxQuestion({
       {/* The mark sits beside what it marks (AI-316). */}
       <div className="flex flex-wrap items-start gap-2">
         {question.urgency === "high" && <Badge variant="attention">Urgent</Badge>}
-        <p className="text-md font-medium whitespace-pre-wrap">{question.text}</p>
+        <Markdown breaks className="text-md font-medium">
+          {question.text}
+        </Markdown>
       </div>
       {about}
       {!formatted && assumptions}

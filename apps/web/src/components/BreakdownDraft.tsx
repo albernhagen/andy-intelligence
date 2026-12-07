@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { unwrap, useApi } from "@/lib/api";
+import { Markdown, InlineMarkdown } from "@/components/Markdown";
 import { kickAutoPlan } from "@/lib/auto-plan-kick";
 import { scrollIntoViewGently } from "@/lib/motion";
 
@@ -82,7 +83,7 @@ export function WaitingDraft({
     <div className="space-y-3 text-sm">
       <QuestionsOverview asked={asked} />
       {redraft}
-      <p className="whitespace-pre-wrap">{breakdown.proposal.summary}</p>
+      <Markdown breaks>{breakdown.proposal.summary}</Markdown>
       {epicWide.length > 0 && (
         <section
           aria-label="Questions about the whole epic"
@@ -150,9 +151,9 @@ function QuestionsOverview({ asked }: { asked: Asked[] }) {
                 }}
                 className="flex min-h-11 flex-wrap items-center gap-x-2 rounded-md px-1 py-0.5 hover:bg-muted sm:min-h-8"
               >
-                <span className="min-w-0 flex-1 wrap-anywhere">
-                  {a.drafted?.question ?? a.stored?.text}
-                </span>
+                <InlineMarkdown noLinks className="min-w-0 flex-1 wrap-anywhere">
+                  {a.drafted?.question ?? a.stored?.text ?? ""}
+                </InlineMarkdown>
                 <span className="text-xs text-muted-foreground">
                   {a.home === null ? "Whole epic" : `On ${a.home + 1}.`}
                   {a.drafted?.required ? " · Required" : ""}
@@ -210,9 +211,10 @@ function AskedQuestion({ asked: a, breakdown }: { asked: Asked; breakdown: EpicB
       ) : (
         // The stored question hasn't loaded (or was removed): the draft's own words.
         <p className="rounded-md border border-border p-2 wrap-anywhere">
-          {a.drafted?.question}{" "}
+          <InlineMarkdown>{a.drafted?.question ?? ""}</InlineMarkdown>{" "}
           <span className="text-muted-foreground">
-            The draft uses: {a.drafted?.recommendation.answer}
+            The draft uses:{" "}
+            <InlineMarkdown>{a.drafted?.recommendation.answer ?? ""}</InlineMarkdown>
           </span>
         </p>
       )}
@@ -239,19 +241,23 @@ function DraftedTickets({ breakdown, asked }: { breakdown: EpicBreakdown; asked:
           >
             <p className="flex min-w-0 flex-wrap items-center gap-2">
               <span className="font-mono text-xs text-muted-foreground tabular-nums">{i + 1}.</span>
-              <span className="min-w-0 flex-1 font-medium wrap-anywhere">{t.title}</span>
+              <InlineMarkdown className="min-w-0 flex-1 font-medium wrap-anywhere">
+                {t.title}
+              </InlineMarkdown>
               {mine.length > 0 && <QuestionCount open={open.length} required={requiredOpen} />}
               <TypeMarker type={t.type} />
               <Badge>{t.size}</Badge>
             </p>
-            <p className="text-xs whitespace-pre-wrap text-muted-foreground">
-              Size: {t.sizeReason}
+            <p className="text-xs text-muted-foreground">
+              Size: <InlineMarkdown>{t.sizeReason}</InlineMarkdown>
             </p>
-            <p className="whitespace-pre-wrap wrap-anywhere">{t.body}</p>
+            <Markdown breaks className="wrap-anywhere">
+              {t.body}
+            </Markdown>
             <ul aria-label="Acceptance criteria" className="list-disc space-y-0.5 pl-5">
               {t.acceptanceCriteria.map((c, j) => (
-                <li key={j} className="whitespace-pre-wrap wrap-anywhere">
-                  {c}
+                <li key={j} className="wrap-anywhere">
+                  <InlineMarkdown>{c}</InlineMarkdown>
                 </li>
               ))}
             </ul>
@@ -285,7 +291,9 @@ function DraftedTickets({ breakdown, asked }: { breakdown: EpicBreakdown; asked:
                       }}
                       className="text-foreground underline underline-offset-2"
                     >
-                      {a.drafted?.question ?? a.stored?.text}
+                      <InlineMarkdown noLinks>
+                        {a.drafted?.question ?? a.stored?.text ?? ""}
+                      </InlineMarkdown>
                     </a>
                     {isOpen(a) ? "" : " (answered)"}
                   </p>

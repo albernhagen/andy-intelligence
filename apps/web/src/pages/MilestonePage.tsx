@@ -45,6 +45,7 @@ import {
 } from "@/lib/queries";
 import { useRoadmap, type Epic, type Milestone } from "@/lib/roadmap";
 import { cn } from "@/lib/utils";
+import { Markdown } from "@/components/Markdown";
 
 /**
  * A milestone's own page (AI-405), at `/p/<project>/m/<milestone id>`: its name, outcome, status
@@ -97,7 +98,9 @@ export function MilestonePage() {
         actions={m.done && <Badge variant={status.variant}>{status.label}</Badge>}
       />
       <section aria-label="Summary" className="space-y-3">
-        <p className="text-sm">{m.outcome}</p>
+        <Markdown breaks className="text-sm">
+          {m.outcome}
+        </Markdown>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <StatusPick projectId={projectId} milestone={m} />
           <Progress done={m.progress.done} total={m.progress.total} />

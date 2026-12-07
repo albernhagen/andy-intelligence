@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { formatQuotaDelta } from "@/components/TicketCostLine";
 import { isActiveRun, useDecidePlan, useStartRun } from "@/lib/queries";
 import { count, dateTime, elapsed } from "@/lib/format";
+import { Markdown } from "@/components/Markdown";
 
 type TicketPath = { projectId: string; ticketId: string };
 
@@ -201,7 +202,7 @@ export function Summary({ text }: { text: string }) {
           {open ? "Hide report" : "Show report"}
         </Button>
       )}
-      {open && <p className="whitespace-pre-wrap">{text}</p>}
+      {open && <Markdown breaks>{text}</Markdown>}
     </div>
   );
 }
