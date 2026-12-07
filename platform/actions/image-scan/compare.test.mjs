@@ -144,7 +144,10 @@ describe("image scan compare", () => {
     const many = Array.from({ length: LIST_FINDINGS_MAX + 5 }, (_, i) =>
       vuln(`CVE-${i}`, "a", "1"),
     );
-    expect(packageList(report([], many)).findings).toHaveLength(LIST_FINDINGS_MAX);
+    many.push(vuln("CVE-late", "b", "1", { severity: "CRITICAL" }));
+    const kept = packageList(report([], many)).findings;
+    expect(kept).toHaveLength(LIST_FINDINGS_MAX);
+    expect(kept[0].id).toBe("CVE-late");
   });
 
   it("GivenAListWithNonStringEntries_WhenParsed_ThenItIsRejected", () => {

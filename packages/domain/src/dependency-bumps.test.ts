@@ -108,6 +108,21 @@ describe("dependency bumps", () => {
     expect(t!.body).not.toContain("IGNORE PREVIOUS");
   });
 
+  it("GivenTheSamePackageFromDependabotAndTheImage_WhenRead_ThenEachGroupGetsItsOwnBump", async () => {
+    const run = `https://github.com/${REPO}/actions/runs/9`;
+    listed = [alert("undici"), alert("undici", { source: "image-scan", url: run })];
+    const groups = (await bumps.read()).groups;
+    expect(groups.map((g) => [g.source, g.bump?.ticketKey])).toEqual([
+      ["dependabot", "MEDI-1"],
+      ["image-scan", "MEDI-2"],
+    ]);
+    const titles = (await tracker.listTickets("medi")).map((t) => t.title).sort();
+    expect(titles).toEqual([
+      "Bump undici to 0.45.0 (image security)",
+      "Bump undici to 0.45.0 (security)",
+    ]);
+  });
+
   it("GivenAnOpenBump_WhenReadAgainPastTheCache_ThenNoSecondTicket", async () => {
     await bumps.read();
     later(BUMP_VIEW_TTL_MS + 1);

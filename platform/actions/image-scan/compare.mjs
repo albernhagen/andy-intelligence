@@ -75,7 +75,10 @@ export const LIST_FINDINGS_MAX = 200;
  * compare with (AI-617), and its fixable high/critical findings, for Needs-you (AI-618).
  */
 export function packageList(report) {
+  // Critical first, so the cap drops high findings before critical ones.
+  const rank = (f) => (f.severity === "CRITICAL" ? 0 : 1);
   const found = findings(report)
+    .sort((a, b) => rank(a) - rank(b))
     .slice(0, LIST_FINDINGS_MAX)
     .map((f) => ({
       id: f.id,
