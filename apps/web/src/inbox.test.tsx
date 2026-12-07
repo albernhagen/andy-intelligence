@@ -562,12 +562,51 @@ describe("inbox v2", () => {
     );
   });
 
+  it("GivenADesktopInbox_WhenItOpens_ThenTheFirstItemShowsWithoutAClickAndItsPlace", async () => {
+    await twoTickets();
+
+    expect(await screen.findByRole("article", { name: "AI-1: Board" })).toBeTruthy();
+    expect(screen.getByText("1 of 2")).toBeTruthy();
+    expect(screen.getByRole("progressbar", { name: "Place in the inbox" })).toBeTruthy();
+    // Opening steals no focus.
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("GivenThePickedItemIsSettled_WhenItLeaves_ThenTheNextIsPickedAndFocusedSoKeysCarryOn", async () => {
+    const h = await twoTickets();
+    await h.user.click(
+      within(await screen.findByRole("article", { name: "AI-1: Board" })).getByRole("button", {
+        name: "Accept all suggested (2)",
+      }),
+    );
+
+    expect(await screen.findByRole("article", { name: "AI-2: Panel" })).toBeTruthy();
+    expect(screen.getByText("1 of 1")).toBeTruthy();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "AI-2: Panel" })),
+    );
+  });
+
+  it("GivenTheLastItemIsSettled_WhenTheInboxEmpties_ThenAnAllClearSaysWhatRunsOnItsOwn", async () => {
+    const h = await twoTickets();
+    await h.user.click(
+      within(await screen.findByRole("article", { name: "AI-1: Board" })).getByRole("button", {
+        name: "Accept all suggested (2)",
+      }),
+    );
+    const panel = await screen.findByRole("article", { name: "AI-2: Panel" });
+    await h.user.click(within(panel).getByRole("button", { name: /Nobody/ }));
+
+    const clear = await screen.findByRole("region", { name: "All clear" });
+    expect(await within(clear).findByText("Nothing is running.")).toBeTruthy();
+  });
+
   it("GivenAPhone_WhenTheInboxOpens_ThenOneDecisionShowsWithItsPlaceInTheQueue", async () => {
     emulateWidth(true);
     const h = await twoTickets();
 
     const board = await screen.findByRole("article", { name: "AI-1: Board" });
-    expect(screen.getByText("Ticket 1 of 2 · question 1 of 2")).toBeTruthy();
+    expect(screen.getByText("1 of 2 · question 1 of 2")).toBeTruthy();
     // One decision: the first question only, and no list of rows.
     expect(within(board).getAllByRole("listitem", { name: /^Question:/ })).toHaveLength(1);
     expect(rows()).toEqual([]);
@@ -575,7 +614,7 @@ describe("inbox v2", () => {
 
     await h.user.click(screen.getByRole("button", { name: "Next" }));
     expect(await screen.findByRole("article", { name: "AI-2: Panel" })).toBeTruthy();
-    expect(screen.getByText("Ticket 2 of 2")).toBeTruthy();
+    expect(screen.getByText("2 of 2")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Next" })).toHaveProperty("disabled", true);
   });
 

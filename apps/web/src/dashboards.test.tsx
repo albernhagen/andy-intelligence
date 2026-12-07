@@ -151,15 +151,15 @@ describe("dashboards page", () => {
     expect(within(rows[1]!).getByRole("link").getAttribute("href")).toBe("/p/bb/dashboards");
   });
 
-  it("GivenMoreTicketsThanTheReadCap_WhenTheDashboardOpens_ThenTheChartSaysPartial", async () => {
+  it("GivenMoreTicketsThanTheOldReadCap_WhenTheDashboardOpens_ThenTheChartIsComplete", async () => {
+    // AI-625: past the old 200-history cap; the 2,000 cap is covered by the domain tests.
     await open("/p/ai/dashboards", async (h) => {
       await h.tracker.createProject({ name: "AI", key: "AI" });
       for (let i = 0; i < 201; i++) await h.tracker.createTicket("ai", { title: `T${i}` }, "andy");
     });
 
     const stages = await region("Tickets by stage");
-    expect(within(stages).getByText("Partial: a read cap was reached")).toBeTruthy();
-    expect(within(await region("Most expensive agent tasks")).queryByText(/Partial/)).toBeNull();
+    expect(within(stages).queryByText(/Partial/)).toBeNull();
   });
 
   it("GivenAnEmptyProject_WhenTheDashboardOpens_ThenAnEmptyStateNotCharts", async () => {

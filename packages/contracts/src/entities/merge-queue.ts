@@ -81,6 +81,19 @@ export const MainRedHold = z.object({
 export type MainRedHold = z.infer<typeof MainRedHold>;
 
 /**
+ * The fix ticket a round that failed again filed (AI-615, ADR-0225): its project and key, and
+ * whether the "main recovered" note was written once main went green without it.
+ */
+export const MainFixTicket = z.object({
+  projectId: z.string().min(1).max(100),
+  ticketId: z.string().min(1).max(100),
+  key: z.string().min(1).max(40),
+  /** Main went green and the ticket got its "main recovered" comment. */
+  recovered: z.boolean().default(false),
+});
+export type MainFixTicket = z.infer<typeof MainFixTicket>;
+
+/**
  * The one re-run round of a red default branch's failed required checks (AI-595): one round per
  * tip commit, so one re-run per check per commit. Kept apart from `mainRed` (a running re-run
  * releases the hold), and replaced only by a round on a newer tip.
@@ -102,6 +115,12 @@ export const MainRerun = z.object({
    * re-run (a flaky check, a ticket filed); `failed`: red again, the queue holds as before.
    */
   outcome: z.enum(["running", "passed", "failed"]),
+  /** AI-615: the fix ticket a `failed` round filed; null: none (yet, capped, or none due). */
+  fix: MainFixTicket.nullable().default(null),
+  /** AI-615: tries at filing the fix (a failed filing is retried, at most 3 times). */
+  fixTries: z.number().int().nonnegative().max(100).default(0),
+  /** When the last try at filing the fix was claimed; null: never. */
+  fixTriedAt: Timestamp.nullable().default(null),
 });
 export type MainRerun = z.infer<typeof MainRerun>;
 

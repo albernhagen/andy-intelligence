@@ -336,11 +336,19 @@ test.describe("desktop", () => {
   });
 
   test("inbox: an epic breakdown waiting", async ({ page }) => {
+    // AI-535: one row per epic; picking it settles the breakdown in the detail pane.
     await page.route("**/api/epic-breakdowns/waiting", (route) => route.fulfill({ json: waiting }));
+    await approveMilestone(page);
+    await withBreakdown(page, breakdown);
     await page.goto("/p/ops/inbox");
     const section = page.getByRole("region", { name: "Epic breakdowns" });
-    await expect(section.getByText("3 tickets drafted, waiting for you")).toBeVisible();
+    const row = section.getByRole("button", { name: "OPS-5: Backups you can trust" });
+    await expect(row.getByText(/^3 tickets drafted/)).toBeVisible();
     await expect(page.getByText("Delete the old bucket too?").first()).toBeVisible();
+    await row.click();
+    const detail = page.getByRole("article", { name: "OPS-5: Backups you can trust" });
+    await expect(detail.getByRole("button", { name: /^Approve/ })).toBeVisible();
+    await expect(page).toHaveURL(/\/p\/ops\/inbox/);
     await expectShellLoaded(page);
     await expect(page).toShowScreen("inbox-epic-breakdowns.png");
   });
@@ -373,11 +381,14 @@ test.describe("phone", () => {
 
   test("phone inbox: an epic breakdown waiting", async ({ page }) => {
     await page.route("**/api/epic-breakdowns/waiting", (route) => route.fulfill({ json: waiting }));
+    await approveMilestone(page);
+    await withBreakdown(page, breakdown);
     await page.goto("/p/ops/inbox");
-    const section = page.getByRole("region", { name: "Epic breakdowns" });
-    await expect(section.getByText("3 tickets drafted, waiting for you")).toBeVisible();
+    // The phone shows one decision at a time: with no merge waiting, the epic's comes first.
+    const detail = page.getByRole("article", { name: "OPS-5: Backups you can trust" });
+    await expect(detail.getByRole("button", { name: /^Approve/ })).toBeVisible();
     await expectPageFits(page);
-    await expectTouchTargets(section);
+    await expectTouchTargets(detail);
     await page.addStyleTag({ content: "nav[aria-label=Main] { display: none !important; }" });
     await expect(page.locator("main section").first()).toShowScreen(
       "phone-inbox-epic-breakdowns.png",

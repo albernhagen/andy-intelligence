@@ -284,6 +284,8 @@ export const NeedsYouCause = z.enum([
   "night_report",
   /** A ticket the system made for Andy: its description holds the steps. */
   "todo",
+  /** A red main's fix task couldn't start (cap, builds off) (AI-615). */
+  "main_red_fix",
 ]);
 export type NeedsYouCause = z.infer<typeof NeedsYouCause>;
 

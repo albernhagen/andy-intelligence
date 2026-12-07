@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from "react";
-import { TicketKey } from "@/components/TicketKey";
 import { Link, useParams } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
@@ -31,6 +30,8 @@ import {
   type ChartConfig,
 } from "@/components/ui/chart";
 import { unwrap, useApi } from "@/lib/api";
+import { RunTickets } from "@/components/RunTickets";
+import { unknownCostText } from "@/lib/dashboard-text";
 import { durationText } from "@andy/domain";
 
 /**
@@ -381,7 +382,7 @@ function CostCharts({ weeks, partial }: { weeks: DashboardWeek[]; partial: Set<D
     ]),
   );
   const runs = weeks.reduce((n, w) => n + w.cost.runs, 0);
-  const unknown = weeks.reduce((n, w) => n + w.cost.unknownCostRuns, 0);
+  const unknown = unknownCostText(weeks);
   const total = weeks.reduce((n, w) => n + w.cost.estimatedCostUsd, 0);
 
   return (
@@ -399,7 +400,7 @@ function CostCharts({ weeks, partial }: { weeks: DashboardWeek[]; partial: Set<D
         />
         <span className="text-xs text-muted-foreground tabular-nums">
           {runs} agent tasks · {usd(total)} estimated
-          {unknown ? ` · ${unknown} with unknown cost` : ""}
+          {unknown ? ` · ${unknown}` : ""}
         </span>
       </header>
       {names.length === 0 ? (
@@ -455,7 +456,7 @@ export function StatTiles({ weeks, span }: { weeks: DashboardWeek[]; span: numbe
   const known = weeks.reduce((n, w) => n + w.ciGreenFirstTry.known, 0);
   const rework = weeks.reduce((n, w) => n + w.reworks + w.reviewBlockers, 0);
   const runs = weeks.reduce((n, w) => n + w.cost.runs, 0);
-  const unknown = weeks.reduce((n, w) => n + w.cost.unknownCostRuns, 0);
+  const unknown = unknownCostText(weeks);
   const cost = weeks.reduce((n, w) => n + w.cost.estimatedCostUsd, 0);
   const median = latest?.leadTimeHours.median ?? null;
   const tiles: { title: string; value: string; note: string }[] = [
@@ -478,7 +479,7 @@ export function StatTiles({ weeks, span }: { weeks: DashboardWeek[]; span: numbe
     {
       title: "Cost, estimate",
       value: usd(cost),
-      note: `${runs} agent task${runs === 1 ? "" : "s"}${unknown ? ` · ${unknown} with unknown cost` : ""}`,
+      note: `${runs} agent task${runs === 1 ? "" : "s"}${unknown ? ` · ${unknown}` : ""}`,
     },
   ];
   return (
@@ -564,11 +565,7 @@ function ExpensiveRuns({ runs, partial }: { runs: DashboardRun[]; partial: Set<D
                   </Link>
                 </td>
                 <td className="tabular-nums">
-                  {r.ticketKey ? (
-                    <TicketKey projectId={r.projectId} ticketKey={r.ticketKey} />
-                  ) : (
-                    <span className="text-muted-foreground">No ticket</span>
-                  )}
+                  <RunTickets run={r} />
                 </td>
                 <td className="text-right tabular-nums">
                   {usd(r.costUsd)}

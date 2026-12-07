@@ -239,6 +239,23 @@ describe("shortcutHandler", () => {
     expect(go).not.toHaveBeenCalled();
   });
 
+  it("GivenAFocusedRowThatIsItselfALink_WhenEnterIsPressed_ThenItIsFollowedOnce", () => {
+    // AI-544: inbox rows that open their own page (milestone drafts, epics to break down).
+    const link = document.createElement("a");
+    link.href = "#m1";
+    link.setAttribute("data-nav-item", "");
+    link.setAttribute("data-nav-open", "");
+    document.body.append(link);
+    const click = vi.fn((e: Event) => e.preventDefault());
+    link.addEventListener("click", click);
+    link.focus();
+    const e = key("Enter");
+    shortcutHandler({ go: vi.fn(), toggleHelp: vi.fn() })(e);
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(e.defaultPrevented).toBe(true);
+    link.remove();
+  });
+
   it("GivenAModifierHeld_WhenAShortcutKeyIsPressed_ThenItIsLeftToTheBrowser", () => {
     const toggleHelp = vi.fn();
     const handle = shortcutHandler({ go: vi.fn(), toggleHelp });

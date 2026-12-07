@@ -331,3 +331,38 @@ describe("milestone interview", () => {
     ).toBe("/p/ai/m/m1#milestone-interview");
   });
 });
+
+/** AI-622: the roadmap's decision pane holds a milestone's interview and its case. */
+describe("roadmap decision pane (AI-622)", () => {
+  it("GivenChatOnAndAnApprovedMilestoneWithNoEpics_WhenItIsPicked_ThenThePaneHoldsItsInterview", async () => {
+    const model = new InMemoryChatModel({ chunks: ["Hi."], usage, toolInput: proposal("E", []) });
+    await page(model, "/p/ai/roadmap?sel=m:m1");
+
+    const pane = await screen.findByRole(
+      "complementary",
+      { name: "Next decision: M1: Summaries" },
+      PAGE_LOAD,
+    );
+    const section = await within(pane).findByRole(
+      "region",
+      { name: "Interview with Claude" },
+      PAGE_LOAD,
+    );
+    expect(
+      await within(section).findByRole("form", { name: "Interview with Claude" }, PAGE_LOAD),
+    ).toBeTruthy();
+  });
+
+  it("GivenANotReviewedMilestone_WhenItIsPicked_ThenItsCaseShowsOnce_InThePane_AndNoInterview", async () => {
+    await page(undefined, "/p/ai/roadmap?sel=m:m3");
+
+    const pane = await screen.findByRole(
+      "complementary",
+      { name: "Next decision: M3: Later" },
+      PAGE_LOAD,
+    );
+    await within(pane).findByRole("region", { name: "Case for M3: Later" });
+    expect(screen.getAllByRole("region", { name: "Case for M3: Later" })).toHaveLength(1);
+    expect(within(pane).queryByRole("region", { name: "Interview with Claude" })).toBeNull();
+  });
+});

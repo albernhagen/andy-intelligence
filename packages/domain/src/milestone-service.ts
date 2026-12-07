@@ -11,6 +11,7 @@ import {
   type MilestoneCase,
   type MilestoneStatus,
   type MilestoneStore,
+  type SettledAnswer,
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
@@ -30,7 +31,7 @@ import { requireCan } from "./permissions";
 export const MILESTONE_ENTITY = "milestone";
 
 /** The milestone fields a change can set. `case` (ADR-0149) is an object; `null` clears it. */
-const FIELDS = ["name", "outcome", "order", "status", "case", "spec"] as const;
+const FIELDS = ["name", "outcome", "order", "status", "case", "spec", "settled"] as const;
 type Field = (typeof FIELDS)[number];
 
 export interface NewMilestone {
@@ -56,6 +57,8 @@ export type MilestonePatch = Partial<{
   case: MilestoneCase | null;
   /** The spec an accepted interview left (AI-452), or `null` to remove it. Not on the API or MCP. */
   spec: string | null;
+  /** Decisions its accepted interviews settled (AI-576), or `null` to remove them. Not on the API or MCP. */
+  settled: SettledAnswer[] | null;
 }>;
 
 type Diff = Record<string, { from: unknown; to: unknown }>;
@@ -163,6 +166,7 @@ export class MilestoneService {
     // A removed case is left out, never stored as null (the field is optional, ADR-0035).
     if (merged.case === null) delete merged.case;
     if (merged.spec === null) delete merged.spec;
+    if (merged.settled === null) delete merged.settled;
     const next = Milestone.parse(merged);
     // Only if unchanged since the read: a concurrent write is a 409, never silently overwritten.
     const stored = await this.store.replace(next, current.updatedAt);
@@ -356,16 +360,21 @@ export class MilestoneService {
 
 /** A field's value as the change log records it: an absent case is `null`. */
 function valueOf(m: Milestone, field: Field): unknown {
-  return field === "case" || field === "spec" ? (m[field] ?? null) : m[field];
+  return field === "case" || field === "spec" || field === "settled"
+    ? (m[field] ?? null)
+    : m[field];
 }
 
 /**
- * Equal values: scalars by `===`; a case by its three lines (the only object field), so the
- * same case sent again changes and logs nothing.
+ * Equal values: scalars by `===`; settled answers by their entries in order; a case by its three
+ * lines, so the same value sent again changes and logs nothing.
  */
 function same(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && JSON.stringify(a) === JSON.stringify(b);
+  }
   const x = a as MilestoneCase;
   const y = b as MilestoneCase;
   return (

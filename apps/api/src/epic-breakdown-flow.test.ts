@@ -137,16 +137,19 @@ describe("epic breakdowns over MCP and REST (AI-383)", () => {
     expect(overview.data.needsYou.epicBreakdowns).toBe(1);
     const waiting = await t.call("/api/epic-breakdowns/waiting");
     expect(waiting.status).toBe(200);
-    // The same list; MCP adds each question's drafted tickets (AI-526), marked inferred (AI-568).
+    // The same list; MCP adds each question's drafted tickets (AI-526), marked inferred (AI-568),
+    // and the epic's open questions (AI-535).
     expect(await waiting.json()).toEqual(
       inbox.data.epicBreakdowns.map(
         ({
           questionTickets: _,
           questionTicketsNote: __,
+          questions: ___,
           ...w
         }: {
           questionTickets: unknown;
           questionTicketsNote: unknown;
+          questions: unknown;
         }) => w,
       ),
     );
@@ -288,10 +291,27 @@ describe("epic breakdown questions through the real services (AI-481)", () => {
       [log, list],
       [],
     ]);
-    const card = inbox.data.cards.find((c: { questions: unknown[] }) => c.questions.length === 3);
     expect(
-      card.questions.map((q: { changesDraftedTickets?: unknown }) => q.changesDraftedTickets),
+      waiting.questions.map((q: { changesDraftedTickets?: unknown }) => q.changesDraftedTickets),
     ).toEqual([[log], [log, list], []]);
+  });
+
+  it("GivenAWaitingDraftWithQuestions_WhenListNeedsMeIsRead_ThenTheEpicIsReportedOnceWithBoth", async () => {
+    // AI-535: one row per epic, as the inbox shows it: the breakdown carries the epic's questions.
+    const { mcp, rest, epic } = await setup();
+    expect((await rest("", asking)).status).toBe(201);
+
+    const inbox = await mcp("list_needs_me");
+
+    const [waiting] = inbox.data.epicBreakdowns;
+    expect(waiting.epicKey).toBe(epic.key);
+    expect(waiting.questions.length).toBe(asking.questions.length);
+    expect(
+      inbox.data.cards.filter(
+        (c: { ticket: { key: string } | null }) => c.ticket?.key === epic.key,
+      ),
+    ).toEqual([]);
+    expect(inbox.data.counts).toMatchObject({ total: 1, tickets: 0, decisions: 1 });
   });
 
   it("GivenARequiredQuestionOpen_WhenStartEpicBreakdownIsCalled_ThenRefusedWithTheReason", async () => {

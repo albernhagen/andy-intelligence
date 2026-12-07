@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Link, useParams } from "@tanstack/react-router";
+import { useContext, useState } from "react";
+import { Link, useParams, useSearch } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, GripVertical } from "lucide-react";
 import { milestoneReorder } from "@andy/domain";
@@ -11,12 +11,14 @@ import { ProjectMark } from "@/components/ProjectMark";
 import { ListSkeleton } from "@/components/PageSkeleton";
 import { MilestoneNextStep } from "@/components/MilestoneNextStep";
 import { WorkflowStrip } from "@/components/WorkflowStrip";
+import { DraftsWaitingStep, MilestoneSummary } from "@/components/roadmap/RoadmapParts";
+import { EpicTree, StatusMenu, TreeSelection } from "@/components/roadmap/PlanTree";
 import {
-  DraftsWaitingStep,
-  EpicList,
-  MilestoneSummary,
-  StatusPick,
-} from "@/components/roadmap/RoadmapParts";
+  DecisionPane,
+  parseSelection,
+  useSelect,
+  type RoadmapSelection,
+} from "@/components/roadmap/DecisionPane";
 import {
   ReorderControls,
   SortableRows,
@@ -46,11 +48,18 @@ import { Markdown } from "@/components/Markdown";
  * logged. Every epic is listed (AI-403: the board shows epics only as group headers): Done ones,
  * ones with no tickets yet, child epics under their parent, and epics with no milestone in their
  * own group; each links to its panel. Each milestone row links to its own page (AI-405).
+ *
+ * Plan tree (AI-621, AI-547): a milestone row expands to its epics and each epic to its tickets,
+ * every row with its current workflow step; the current milestone opens by default; the status is
+ * one compact menu per row.
  */
 export function RoadmapPage() {
   const { projectId }: { projectId?: string } = useParams({ strict: false });
   const roadmap = useRoadmap(projectId);
   const [show, setShow] = useState<Show>("all");
+  // AI-622: the decision pane's selection, one project's roadmap only.
+  const { sel }: { sel?: string } = useSearch({ strict: false });
+  const selection = projectId ? parseSelection(sel) : null;
   // AI-546: opening the roadmap runs auto-plan for its project(s).
   useAutoPlanOnMount(projectId);
 
@@ -84,7 +93,13 @@ export function RoadmapPage() {
           />
         )}
         {roadmap.data?.projects.map((p) => (
-          <ProjectSection key={p.projectId} roadmap={p} heading={!projectId} show={show} />
+          <ProjectSection
+            key={p.projectId}
+            roadmap={p}
+            heading={!projectId}
+            show={show}
+            selection={projectId ? selection : undefined}
+          />
         ))}
         {roadmap.data && roadmap.data.projects.length === 0 && (
           <EmptyState
@@ -124,6 +139,55 @@ function shows(m: Milestone, show: Show): boolean {
 }
 
 function ProjectSection({
+  roadmap: r,
+  heading,
+  show,
+  selection,
+}: {
+  roadmap: ProjectRoadmap;
+  heading: boolean;
+  show: Show;
+  /** One project's roadmap (AI-622): its pane's selection, null when none; absent: no pane. */
+  selection?: RoadmapSelection | null;
+}) {
+  if (selection === undefined) return <ProjectTree roadmap={r} heading={heading} show={show} />;
+  return <SelectableTree roadmap={r} heading={heading} show={show} selection={selection} />;
+}
+
+/** The tree with its decision pane beside it, stacked under it on narrow screens (AI-622). */
+function SelectableTree({
+  roadmap: r,
+  heading,
+  show,
+  selection,
+}: {
+  roadmap: ProjectRoadmap;
+  heading: boolean;
+  show: Show;
+  selection: RoadmapSelection | null;
+}) {
+  const select = useSelect(r.projectId);
+  const value = {
+    selected: selection?.kind === "epic" ? selection.key : null,
+    selectedMilestone: selection?.kind === "milestone" ? selection.id : null,
+    selectEpic: (key: string) => select({ kind: "epic", key }),
+    selectMilestone: (id: string) => select({ kind: "milestone", id }),
+  };
+  return (
+    <TreeSelection.Provider value={value}>
+      <div
+        className={cn(
+          selection && "grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(20rem,24rem)]",
+        )}
+      >
+        <ProjectTree roadmap={r} heading={heading} show={show} />
+        {selection && <DecisionPane roadmap={r} selection={selection} />}
+      </div>
+    </TreeSelection.Provider>
+  );
+}
+
+function ProjectTree({
   roadmap: r,
   heading,
   show,
@@ -167,7 +231,7 @@ function ProjectSection({
       {loose.length > 0 && show === "all" && (
         <section aria-label="No milestone" className="space-y-2">
           <h4 className="text-xs font-medium text-muted-foreground">No milestone</h4>
-          <EpicList epics={loose} projectId={r.projectId} />
+          <EpicTree epics={loose} projectId={r.projectId} />
         </section>
       )}
       {r.truncated && (
@@ -287,9 +351,13 @@ function MilestoneRow({
   /** The milestone being worked now (AI-536): marked "Now". */
   current?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  // AI-621: the milestone being worked opens by default, so its epics and tickets show at once.
+  const [open, setOpen] = useState(current);
   const Chevron = open ? ChevronDown : ChevronRight;
   const sortable = useSortableRow(m.id, reorder);
+  // AI-622: on one project's roadmap, opening a row also shows its next decision in the pane.
+  const selection = useContext(TreeSelection);
+  const selected = selection?.selectedMilestone === m.id;
   return (
     <li
       ref={sortable.ref}
@@ -298,6 +366,7 @@ function MilestoneRow({
       data-status={m.done ? "done" : m.status}
       data-dragging={sortable.isDragging || undefined}
       data-current={current || undefined}
+      data-selected={selected || undefined}
       // While dragged, the row stays as a sunken placeholder of its size, its content hidden but
       // still read out; the copy under the pointer is the list's DragPreview.
       className={cn(
@@ -310,7 +379,12 @@ function MilestoneRow({
         <button
           type="button"
           aria-expanded={open}
-          onClick={() => setOpen(!open)}
+          onClick={() => {
+            if (selection && !selected) {
+              selection.selectMilestone(m.id);
+              setOpen(true);
+            } else setOpen(!open);
+          }}
           className="flex min-h-11 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-left text-sm hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring"
         >
           <Chevron className="size-4 shrink-0 text-muted-foreground" aria-hidden />
@@ -320,15 +394,16 @@ function MilestoneRow({
         {/* AI-405: the milestone's own page, beside the row's expand toggle. */}
         <MilestonePageLink projectId={projectId} milestone={m} className="mt-0.5 sm:mt-2" />
         {!m.done && (
-          <div className="shrink-0 py-1.5 pr-2 max-sm:basis-full max-sm:pb-2 max-sm:pl-9">
-            <StatusPick projectId={projectId} milestone={m} />
+          <div className="shrink-0 py-1 pr-2 sm:py-1.5">
+            <StatusMenu projectId={projectId} milestone={m} />
           </div>
         )}
       </div>
       {m.workflow ? (
         <>
           {/* AI-536: where it is, who acts next and what runs now, seen without opening the row. */}
-          {m.status !== "parked" && !m.done && (
+          {/* AI-622: once selected, the pane beside the tree carries the strip. */}
+          {m.status !== "parked" && !m.done && !selected && (
             <div className="px-3 pb-2 pl-10">
               <WorkflowStrip workflow={m.workflow} compact />
             </div>
@@ -353,15 +428,16 @@ function MilestoneRow({
             </Markdown>
           )}
           {/* A done milestone keeps its status pick, out of the way in the open row. */}
-          {m.done && <StatusPick projectId={projectId} milestone={m} />}
+          {m.done && <StatusMenu projectId={projectId} milestone={m} />}
           {/* ADR-0149: the case where Andy decides; once reviewed, only one that was written. */}
-          {(m.status === "not_reviewed" || m.case) && (
+          {/* AI-622: once selected, the pane beside the tree shows the case instead. */}
+          {(m.status === "not_reviewed" || m.case) && !selected && (
             <MilestoneCaseView projectId={projectId} milestone={m} />
           )}
           {epics.length === 0 ? (
             <p className="text-sm text-muted-foreground">No epics in this milestone yet.</p>
           ) : (
-            <EpicList epics={epics} projectId={projectId} />
+            <EpicTree epics={epics} projectId={projectId} />
           )}
         </div>
       )}
