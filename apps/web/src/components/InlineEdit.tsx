@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useId, useRef, useState } from "r
 import { useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import type { Ticket } from "@andy/contracts";
-import { Markdown } from "@/components/Markdown";
+import { Markdown, InlineMarkdown } from "@/components/Markdown";
 import { QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
@@ -210,7 +210,7 @@ export function InlineText({
               className,
             )}
           >
-            {value || placeholder}
+            {value ? <InlineMarkdown noLinks>{value}</InlineMarkdown> : placeholder}
           </button>,
         )}
         {error}
@@ -350,7 +350,7 @@ export function EditableList({
           {value.map((item, i) => (
             <li key={`${i}-${item}`}>
               <span className="flex items-start justify-between gap-2">
-                <span className="break-words">{item}</span>
+                <InlineMarkdown>{item}</InlineMarkdown>
                 <Button
                   size="sm"
                   variant="ghost"

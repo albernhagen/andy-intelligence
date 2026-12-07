@@ -43,6 +43,20 @@ export function Select({ className, ...props }: React.ComponentProps<"select">) 
 
 /** A labelled form control; the label wraps the control so it is its accessible name. */
 export function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  const fallbackId = React.useId();
+  // One control element: label it by id, so a control with its own buttons (MarkdownTextarea's
+  // Preview, AI-543) keeps the label as its whole name. Anything else stays wrapped.
+  if (React.isValidElement<{ id?: string }>(children) && children.type !== React.Fragment) {
+    const id = children.props.id ?? fallbackId;
+    return (
+      <div className="block space-y-1 text-sm">
+        <label htmlFor={id} className="block font-medium">
+          {label}
+        </label>
+        {React.cloneElement(children, { id })}
+      </div>
+    );
+  }
   return (
     <label className="block space-y-1 text-sm">
       <span className="font-medium">{label}</span>

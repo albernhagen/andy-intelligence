@@ -3,9 +3,11 @@ import { TicketKey } from "@/components/TicketKey";
 import { IDEATE_CHAT_LIMITS, type IdeateChatDraft, type IdeateChatView } from "@andy/contracts";
 import { QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
-import { Field, Textarea } from "@/components/ui/input";
+import { Field } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
 import { useClearIdeateChat, useRecordIdeateChat, useSendIdeateChat } from "@/lib/ideate-queries";
+import { Markdown, InlineMarkdown } from "@/components/Markdown";
+import { MarkdownTextarea } from "@/components/MarkdownTextarea";
 
 /**
  * Ideate with Claude (AI-433, ADR-0180): Andy types an idea, Claude replies in seconds and
@@ -88,7 +90,7 @@ export function IdeateChat({
         </p>
       )}
       <Field label={started ? "Ask Claude for changes" : "Idea"}>
-        <Textarea
+        <MarkdownTextarea
           name="message"
           autoComplete="off"
           maxLength={IDEATE_CHAT_LIMITS.message}
@@ -204,11 +206,9 @@ function Bubble({ mine, text }: { mine: boolean; text: string }) {
   return (
     <div className={mine ? "ml-6 self-end" : "mr-6"}>
       <p className="sr-only">{mine ? "You:" : "Claude:"}</p>
-      <p
-        className={`whitespace-pre-wrap break-words rounded-md p-2 ${mine ? "bg-accent" : "bg-muted"}`}
-      >
+      <Markdown breaks className={`break-words rounded-md p-2 ${mine ? "bg-accent" : "bg-muted"}`}>
         {text}
-      </p>
+      </Markdown>
     </div>
   );
 }
@@ -223,7 +223,7 @@ function Proposal({ draft }: { draft: IdeateChatDraft }) {
     >
       <p className="text-xs text-muted-foreground">Proposed epic</p>
       <h3 className="break-words font-medium">{epic.title}</h3>
-      <p className="break-words">{epic.outcome}</p>
+      <Markdown breaks>{epic.outcome}</Markdown>
       <details>
         <summary className="cursor-pointer">
           {epic.acceptanceCriteria.length} acceptance criteria, {epic.slices.length} candidate
@@ -231,22 +231,22 @@ function Proposal({ draft }: { draft: IdeateChatDraft }) {
         </summary>
         <ul className="mt-1 list-disc space-y-1 break-words pl-5">
           {epic.acceptanceCriteria.map((c, i) => (
-            <li key={i}>{c}</li>
+            <li key={i}>
+              <InlineMarkdown>{c}</InlineMarkdown>
+            </li>
           ))}
         </ul>
         <ol className="mt-2 list-decimal space-y-1 break-words pl-5">
           {epic.slices.map((s, i) => (
             <li key={i}>
-              {s.title}: {s.summary}
+              {s.title}: <InlineMarkdown>{s.summary}</InlineMarkdown>
             </li>
           ))}
         </ol>
       </details>
       <details>
         <summary className="cursor-pointer break-all">Spec draft: {spec.path}</summary>
-        <pre className="mt-1 max-h-80 overflow-auto whitespace-pre-wrap break-words text-xs">
-          {spec.markdown}
-        </pre>
+        <Markdown className="mt-1 max-h-80 overflow-auto">{spec.markdown}</Markdown>
       </details>
     </section>
   );
