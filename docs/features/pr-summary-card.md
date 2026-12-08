@@ -15,6 +15,8 @@ Every PR linked to a ticket, in this repo and every managed repo, gets one summa
 
 **When it updates:** on each PR event (opened, reopened, ready, push, edit, merge), so cost and stage stay current. A card already there is replaced in place; edits inside its markers are overwritten. A new card goes right after the description's first paragraph (the ticket link), so linking and the `release-note` check don't change.
 
+**Public:** on a public repo (every managed repo is, runbook `managed-project.md`) anyone can read the card.
+
 **Not shown:** PRs from forks, PRs with no ticket key in the branch or first line, descriptions of 60,000 characters or more.
 
 **Code:** `renderPrCard`, `withPrCard`, `PrSummaryCards` (`packages/domain/src/pr-summary-card.ts`); wired in `apps/api/src/github/webhooks.ts`. Next: one section list for every PR kind (AI-666).

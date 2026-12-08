@@ -163,7 +163,7 @@ export function renderPrCard(input: PrCardInput): string {
   rows.push([
     "Model",
     latest
-      ? `\`${cell(latest.route.model)}\` · ${latest.tier ? `${latest.tier} tier` : "pinned model"} · latest agent task: ${latest.step}`
+      ? `${cell(latest.route.model)} · ${latest.tier ? `${latest.tier} tier` : "pinned model"} · latest agent task: ${latest.step}`
       : "No agent task yet: written in a session or by hand",
   ]);
 
@@ -223,7 +223,7 @@ export function renderPrCard(input: PrCardInput): string {
         const c =
           r.costUsd === null ? "unknown" : `${usd(r.costUsd)}${r.costIsEstimate ? " (est.)" : ""}`;
         lines.push(
-          `| ${r.step} | \`${cell(r.route.model)}\` | ${r.tier ?? "pinned"} | ${r.status} | ${c} |`,
+          `| ${r.step} | ${cell(r.route.model)} | ${r.tier ?? "pinned"} | ${r.status} | ${c} |`,
         );
       }
       if (runs.length > shownRuns.length) {
