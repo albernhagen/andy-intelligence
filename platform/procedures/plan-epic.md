@@ -50,6 +50,7 @@ Bad: "Open: where the web app goes. Default: `web/`." in `summary`. Good: a requ
 
 End with the structured output the run asks for: `plan-epic.schema.json`, next to this file.
 
+- `overview` (AI-636), read first: `what` is true once every ticket merges, `why` it matters now, `how` (approach, build order); two or three sentences each.
 - `summary`: markdown, at most 200 words: how the tickets cover the Done-when lines, the build order, what you left out and why, how you used any `answers`, and **Split** when rule 3 applies. No open decisions here.
 - `tickets`: in build order, each with `title`, `type`, `size`, `sizeReason`, `body`, `acceptanceCriteria`, `touches`, `blockedBy`.
 - `questions`: the open decisions (empty when none), asked on the epic. Answering the last required one redrafts with the answers.

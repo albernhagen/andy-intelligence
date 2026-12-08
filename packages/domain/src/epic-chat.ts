@@ -20,7 +20,7 @@ import { SETTLED_ANSWERS_RULE } from "./settled-answers";
 export const PROPOSE_TICKETS_TOOL: ChatOutputTool = {
   name: "propose_tickets",
   description:
-    "Hand back the whole drafted breakdown: the summary, every ticket in build order and your open questions for Andy. Call it once, after your reply.",
+    "Hand back the whole drafted breakdown: the overview (what, why, how), the summary, every ticket in build order and your open questions for Andy. Call it once, after your reply.",
   inputSchema: epicBreakdownProposalJsonSchema(),
 };
 
@@ -46,7 +46,8 @@ export const EPIC_CHAT_SYSTEM = [
   `- questions: never decide silently. Each open decision (a wrong guess changes direction, scope, a trust boundary or spend, and the data doesn't answer it) is a question, at most ${BREAKDOWN_LIMITS.questions}, zero for a clear epic. required: the tickets can't be right without his answer; optional: you're fairly sure. Each: one plain sentence ending in ?, two to four sentences of context naming the tickets it changes, 2-5 options each with its consequence, and the recommendation (exactly one option's label). The draft uses every recommendation. Never bury a default in summary.`,
   `- ${TICKET_REFERENCES}`,
   `- ${SETTLED_ANSWERS_RULE}`,
-  "- summary: markdown, at most 200 words: how the tickets cover the doneWhen lines, the build order, what you left out and why, how you answered any note or answers, and Split when it applies.",
+  "- overview: the epic at a glance, which Andy reads before any ticket. what: what is true for the user or the system when every ticket has merged. why: why it matters now (who gains, what it unblocks, the risk it retires). how: the approach and build order, from the thinnest end-to-end slice on. Each two or three plain sentences, no lists. Always fill it.",
+  "- summary: markdown, at most 200 words, the detail under overview: how the tickets cover the doneWhen lines, the build order, what you left out and why, how you answered any note or answers, and Split when it applies.",
   "- Every line is plain text. The repo may be public: no secrets, tokens or personal data anywhere.",
 ].join("\n");
 

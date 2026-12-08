@@ -28,6 +28,8 @@ export const BREAKDOWN_LIMITS = {
   touches: 20,
   touch: 300,
   reason: 2000,
+  /** AI-636: each line of the overview (what, why, how): two or three sentences. */
+  overviewLine: 600,
   /** Open decisions one draft may ask Andy (AI-481); each becomes a question on the epic. */
   questions: DRAFT_QUESTION_LIMITS.questions,
   question: DRAFT_QUESTION_LIMITS.question,
@@ -71,8 +73,21 @@ export type DraftedTicket = z.infer<typeof DraftedTicket>;
 export const BreakdownQuestion = DraftQuestion;
 export type BreakdownQuestion = DraftQuestion;
 
+/**
+ * AI-636: the epic at a glance, read before any ticket: what it delivers, why it matters (who
+ * gains, what it unblocks) and how the tickets get there (approach and build order). Older drafts
+ * have none; the web falls back to the epic's outcome and `summary`.
+ */
+export const BreakdownOverview = z.strictObject({
+  what: capped(BREAKDOWN_LIMITS.overviewLine),
+  why: capped(BREAKDOWN_LIMITS.overviewLine),
+  how: capped(BREAKDOWN_LIMITS.overviewLine),
+});
+export type BreakdownOverview = z.infer<typeof BreakdownOverview>;
+
 export const EpicBreakdownProposal = z
   .strictObject({
+    overview: BreakdownOverview.optional(),
     summary: capped(BREAKDOWN_LIMITS.summary),
     tickets: z.array(DraftedTicket).min(1).max(BREAKDOWN_LIMITS.tickets),
     /** AI-481: open decisions for Andy; the draft uses each recommendation. Older drafts: none. */
