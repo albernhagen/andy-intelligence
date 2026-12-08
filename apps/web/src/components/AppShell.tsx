@@ -55,6 +55,7 @@ import { KeyTile, ProjectMark } from "@/components/ProjectMark";
 import { cn } from "@/lib/utils";
 import { Brand, LogoMark } from "@/components/Logo";
 import { WriteProgress } from "@/components/WriteProgress";
+import { NewTicketButton, NewTicketDialog } from "@/components/NewTicketDialog";
 
 /** Extra header controls from outside the router (the signed-in App adds Sign out). */
 export const HeaderEndContext = createContext<ReactNode>(null);
@@ -88,6 +89,8 @@ function ShellLayout() {
   const phone = useIsPhone();
   const headerEnd = useContext(HeaderEndContext);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [newTicketOpen, setNewTicketOpen] = useState(false);
+  const openNewTicket = () => setNewTicketOpen(true);
   const links = destinations(scope, pathname, section);
   const settings = settingsLinks(scope, pathname);
   const shortcuts = (
@@ -98,7 +101,9 @@ function ShellLayout() {
         section={section}
         paletteOpen={paletteOpen}
         setPaletteOpen={setPaletteOpen}
+        openNewTicket={openNewTicket}
       />
+      <NewTicketDialog open={newTicketOpen} onOpenChange={setNewTicketOpen} scope={scope} />
     </>
   );
 
@@ -110,6 +115,7 @@ function ShellLayout() {
           <LogoMark label="andy-intelligence" />
           <ProjectPicker scope={scope} section={section ?? "inbox"} />
           <div className="ml-auto flex shrink-0 items-center gap-2">
+            <NewTicketButton compact onClick={openNewTicket} />
             <QuotaGauge />
             <PhonePauseButton scope={scope} />
             <NeedsYouCount />
@@ -136,6 +142,7 @@ function ShellLayout() {
         settings={settings}
         headerEnd={headerEnd}
         openPalette={() => setPaletteOpen(true)}
+        openNewTicket={openNewTicket}
       />
       <div className="min-w-0 flex-1">
         <WriteProgress />
@@ -180,13 +187,16 @@ function Sidebar(props: {
   settings: NavItem[];
   headerEnd: ReactNode;
   openPalette: () => void;
+  openNewTicket: () => void;
 }) {
-  const { scope, section, pathname, links, settings, headerEnd, openPalette } = props;
+  const { scope, section, pathname, links, settings, headerEnd, openPalette, openNewTicket } =
+    props;
   const counts = useWaitingCounts();
   const inboxCount = waitingInScope(counts, scope);
   return (
     <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col overflow-y-auto border-r border-border bg-muted px-2 py-3">
       <Brand className="mb-2 h-8 px-2" />
+      <NewTicketButton className="mx-2 mt-1" onClick={openNewTicket} />
       <nav aria-label="Main" aria-busy={!counts} className="mt-2 flex flex-col gap-0.5">
         {links.map((l) => (
           <SideLink key={l.label} item={l} count={l.label === "Inbox" ? inboxCount : null} />

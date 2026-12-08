@@ -21,8 +21,10 @@ export function KeyboardShortcuts(props: {
   section: Section | null;
   paletteOpen: boolean;
   setPaletteOpen: (open: boolean) => void;
+  /** Opens the New ticket dialog (AI-632): `c` and the palette's "New ticket". */
+  openNewTicket: () => void;
 }) {
-  const { scope, section, paletteOpen, setPaletteOpen } = props;
+  const { scope, section, paletteOpen, setPaletteOpen, openNewTicket } = props;
   const navigate = useNavigate();
   const [helpOpen, setHelpOpen] = useState(false);
   // The listener is added once; it reads the latest scope through the ref.
@@ -30,12 +32,15 @@ export function KeyboardShortcuts(props: {
   scopeRef.current = scope;
   const helpRef = useRef(helpOpen);
   helpRef.current = helpOpen;
+  const newTicketRef = useRef(openNewTicket);
+  newTicketRef.current = openNewTicket;
 
   useEffect(() => {
     const onKeyDown = shortcutHandler({
       go: (target) => void navigate({ href: scopePath(scopeRef.current, target) }),
       toggleHelp: () => setHelpOpen((open) => !open),
       helpOpen: () => helpRef.current,
+      newTicket: () => newTicketRef.current(),
     });
     // Cmd+K works even while typing in a field; the browser's own Cmd+K is not wanted here.
     const onPaletteKey = (e: KeyboardEvent) => {
@@ -55,6 +60,7 @@ export function KeyboardShortcuts(props: {
   const runCommand = (command: ShortcutCommand) => {
     if (command.kind === "go") void navigate({ href: scopePath(scope, command.target) });
     else if (command.kind === "move") moveFocus(command.delta);
+    else if (command.kind === "new-ticket") openNewTicket();
     else setHelpOpen(true);
   };
 

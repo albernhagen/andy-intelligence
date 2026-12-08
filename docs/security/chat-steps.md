@@ -33,7 +33,7 @@ As the plan chat, except:
 
 As the plan chat, except:
 
-- **Entry points:** `GET`, `POST`, `DELETE /api/projects/:id/tickets/:ticketId/refine-chat`; MCP `refine_chat`, `refine_chat_reset`; apply below. Owner only (`start_run`); Up-next tickets with no open question, never an epic; one refine chat per project. Message ≤ 4,000 characters.
+- **Entry points:** `GET`, `POST`, `DELETE /api/projects/:id/tickets/:ticketId/refine-chat`; MCP `refine_chat`, `refine_chat_reset`; apply below. Owner only (`start_run`); backlog tickets (Ideas or Up next, ADR-0233) with no open question, never an epic; one refine chat per project. Message ≤ 4,000 characters.
 - **Sent:** the ticket (fields, its epic, answered questions, assumptions), the brief and the architecture overview (each cut at 30,000 characters) and the repo's file paths (≤ 1,500), read with the App's installation token: escaped, untrusted. No file contents beyond those two.
 - **Output tool:** `propose_refinement` (fields and gaps in a refine result's shape): checked and stored as a draft. A turn changes nothing on the ticket.
 - **Apply:** `POST …/refine-chat/apply`; MCP `refine_chat_apply`. Owner only. Through the refine gate (`RefineGate.applyChat`): the proposed fields over the ticket's own, open gaps asked or assumed under ADR-0075's caps, Ready when nothing is open; then the chat is deleted. Ids derive from the chat run, so a repeat writes nothing new. No model call.

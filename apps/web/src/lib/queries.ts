@@ -720,9 +720,20 @@ export type TicketInput = {
   overrides: TicketOverrides;
 };
 
-export function useCreateTicket(projectId: string) {
+/** A new ticket: a title is enough (ADR-0058); refine fills the rest. Same call as MCP `create_ticket`. */
+export type NewTicketInput = {
+  projectId: string;
+  title: string;
+  body?: string;
+  parentId?: string | null;
+  /** Skip Ideas: lands in Up next, where refine starts (ADR-0075). */
+  upNext?: boolean;
+};
+
+/** Creates a ticket in any project (AI-632: the shell's New ticket dialog). */
+export function useCreateTicket() {
   const api = useApi();
-  return useWrite(async (body: TicketInput) =>
+  return useWrite(async ({ projectId, ...body }: NewTicketInput) =>
     unwrap(
       await api.POST("/api/projects/{projectId}/tickets", {
         params: { path: { projectId } },

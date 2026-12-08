@@ -294,11 +294,19 @@ describe("refine chat", () => {
 
   it("GivenATicketThatCantBeRefinedInChat_WhenAndySends_Then409WithWhyAndNoCall", async () => {
     const s = await setup();
+    // AI-632: an Ideas ticket can be refined in chat; one past the backlog can't.
     const idea = await s.ticket("Someday", {});
-    expect((await s.view(idea.id)).problem).toMatch(/is in Ideas/);
+    expect((await s.view(idea.id)).problem).toBeNull();
+    await s.tracker.updateTicket(
+      "web",
+      idea.id,
+      { stage: { to: "ready", forced: true, reason: "test" } },
+      "system",
+    );
+    expect((await s.view(idea.id)).problem).toMatch(/past the backlog/);
     const res = await s.send("Refine this ticket.", idea.id);
     expect(res.status).toBe(409);
-    expect((await json(res)).error).toMatch(/move it to Up next/);
+    expect((await json(res)).error).toMatch(/past the backlog/);
     const epic = await s.ticket("Big thing", { type: "epic" });
     expect((await json(await s.send("Refine this ticket.", epic.id))).error).toMatch(/is an epic/);
     const gone = "00000000-0000-4000-8000-000000000000";
@@ -316,13 +324,18 @@ describe("refine chat", () => {
     expect(s.model.calls).toHaveLength(0);
   });
 
-  it("GivenATicketThatLeftUpNext_WhenAndyApplies_Then409AndTheProposalIsKept", async () => {
+  it("GivenATicketThatLeftTheBacklog_WhenAndyApplies_Then409AndTheProposalIsKept", async () => {
     const s = await setup();
     await events(await s.send("Refine this ticket."));
-    await s.tracker.updateTicket("web", s.t1.id, { fields: { upNextRank: null } }, "system");
+    await s.tracker.updateTicket(
+      "web",
+      s.t1.id,
+      { stage: { to: "in_progress", forced: true, reason: "test" } },
+      "system",
+    );
     const res = await s.apply();
     expect(res.status).toBe(409);
-    expect((await json(res)).error).toMatch(/is in Ideas/);
+    expect((await json(res)).error).toMatch(/past the backlog/);
     expect((await s.view()).draft).not.toBeNull();
     expect(await s.tracker.getTicket("web", s.t1.id)).toMatchObject({ size: "L" });
   });

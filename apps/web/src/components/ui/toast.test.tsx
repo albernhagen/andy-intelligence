@@ -20,6 +20,18 @@ describe("Toast", () => {
     expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
   });
 
+  it("GivenAFollowUpAction_WhenItIsPressed_ThenItRunsAndTheToastCloses", async () => {
+    const user = userEvent.setup();
+    const run = vi.fn();
+    render(<Toaster />);
+    act(() => void toast({ title: "Created AI-9: Quick filter", action: { label: "Open", run } }));
+
+    await user.click(screen.getByRole("button", { name: "Open" }));
+
+    expect(run).toHaveBeenCalledOnce();
+    expect(screen.queryByText("Created AI-9: Quick filter")).toBeNull();
+  });
+
   it("GivenAWriteThatCannotBeReversed_WhenShown_ThenNoUndo", () => {
     render(<Toaster />);
 

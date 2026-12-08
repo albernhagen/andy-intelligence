@@ -14,7 +14,10 @@
 
 /** What the command palette (AI-370) runs for a shortcut; none for keys that act on a focused item. */
 export type ShortcutCommand =
-  { kind: "go"; target: GoTarget } | { kind: "move"; delta: 1 | -1 } | { kind: "help" };
+  | { kind: "go"; target: GoTarget }
+  | { kind: "move"; delta: 1 | -1 }
+  | { kind: "help" }
+  | { kind: "new-ticket" };
 
 export interface Shortcut {
   keys: string;
@@ -33,6 +36,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: "Enter", does: "Open the focused ticket; on a focused answer, choose it" },
   { keys: "a", does: "Focus the answer field of the picked ticket" },
   { keys: "1–9", does: "Focus the answer with that key (Enter chooses it)" },
+  { keys: "c", does: "New ticket", command: { kind: "new-ticket" } },
   { keys: "g i", does: "Go to the inbox", command: { kind: "go", target: "inbox" } },
   { keys: "g b", does: "Go to the board", command: { kind: "go", target: "board" } },
   { keys: "g r", does: "Go to the roadmap", command: { kind: "go", target: "roadmap" } },
@@ -128,6 +132,8 @@ function focusInItem(selector: string, index = 0): boolean {
 export interface ShortcutActions {
   go: (target: GoTarget) => void;
   toggleHelp: () => void;
+  /** Opens the New ticket dialog (AI-632). */
+  newTicket?: () => void;
   /** True while the `?` list is open: only `?` (and its own Esc) work then. */
   helpOpen?: () => boolean;
 }
@@ -165,6 +171,9 @@ export function shortcutHandler(actions: ShortcutActions, now: () => number = Da
       handled = moveFocus(e.key === "j" ? 1 : -1);
     } else if (e.key === "Enter") {
       handled = openItem();
+    } else if (e.key === "c" && actions.newTicket) {
+      actions.newTicket();
+      handled = true;
     } else if (e.key === "a") {
       handled = focusInItem("[data-nav-answer]");
     } else if (/^[1-9]$/.test(e.key)) {
