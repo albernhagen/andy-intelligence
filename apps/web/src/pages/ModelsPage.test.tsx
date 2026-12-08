@@ -197,7 +197,11 @@ describe("Models settings page", () => {
     expect((await h.routing.getGlobal()).modes.brief).toBe("agent");
     expect(within(row).getByText("Saved")).toBeTruthy();
     // Build and the other async steps are never offered.
-    expect(within(modes).getAllByRole("listitem")).toHaveLength(5);
+    expect(within(modes).getAllByRole("listitem")).toHaveLength(6);
+    // AI-644: the chat is offered under its product name, no provider in it.
+    expect(
+      within(modes).getByRole("listitem", { name: "Chat with Andy Intelligence: inline or agent" }),
+    ).toBeTruthy();
   });
 
   it("GivenTheClaudeSubscriptionOff_WhenShown_ThenItsChatSwitchIsOffAndLocked", async () => {
