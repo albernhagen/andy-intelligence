@@ -6,6 +6,7 @@ import {
   Route,
   ROUTING_LIMITS,
   RunStep,
+  Size,
   StepMode,
   StepTier,
   TierKey,
@@ -31,6 +32,7 @@ const view = (c: RoutingConfig) => ({
   tiers: c.tiers,
   steps: c.steps,
   modes: c.modes,
+  sizeTiers: c.sizeTiers,
   updatedAt: c.updatedAt,
 });
 
@@ -57,7 +59,7 @@ export function registerRoutingTools(
     "get_routing",
     {
       description:
-        "Model routing (the web: project settings → Models; global defaults: Settings → Models): which providers are on (with reserve, warn and pause levels; claude-sub's `chat`: interactive chat tries the subscription first), each tier's routes in order (harness, provider, model; the first usable one runs), which tier each step uses (`by_size`: the ticket's tier), and `modes` (AI-531): whether each step Andy starts in the web app (brief, plan, ideate, refine, epic: an epic breakdown draft) runs inline (one direct Claude call) or as its agent task. Without a project: the global routing, the defaults for projects without their own. With one: also the project's own config (null when it uses global's defaults: not confirmed yet) and the effective one it runs on, and `stepGroups`, its steps as the web shows them: `chat` (a turn in the web app, a direct Claude API call paid per use) and `background` (agent tasks on Actions or the local runner, and jobs nobody waits on; the subscription by default).",
+        "Model routing (the web: project settings → Models; global defaults: Settings → Models): which providers are on (with reserve, warn and pause levels; claude-sub's `chat`: interactive chat tries the subscription first), each tier's routes in order (harness, provider, model; the first usable one runs), which tier each step uses (`by_size`: the ticket's tier: its tier pin, else its size's tier in `sizeTiers`), `sizeTiers` (AI-634): which tier S, M and L tickets run on for `by_size` steps (default S fast, M strong, L strong), and `modes` (AI-531): whether each step Andy starts in the web app (brief, plan, ideate, refine, epic: an epic breakdown draft) runs inline (one direct Claude call) or as its agent task. Without a project: the global routing, the defaults for projects without their own. With one: also the project's own config (null when it uses global's defaults: not confirmed yet) and the effective one it runs on, and `stepGroups`, its steps as the web shows them: `chat` (a turn in the web app, a direct Claude API call paid per use) and `background` (agent tasks on Actions or the local runner, and jobs nobody waits on; the subscription by default).",
       inputSchema: { project: ProjectKey.optional() },
       annotations: { readOnlyHint: true },
     },
@@ -130,13 +132,27 @@ export function registerRoutingTools(
     "set_step_tier",
     {
       description:
-        "Sets which tier a run step uses as Andy (owner only): frontier, strong, fast, cheap, or by_size (the ticket's tier from its size or pin). Global without a project, else the project's config. Logged as a settings change.",
+        "Sets which tier a run step uses as Andy (owner only): frontier, strong, fast, cheap, or by_size (the ticket's tier pin, else its size's tier from set_size_tier). Global without a project, else the project's config. Logged as a settings change.",
       inputSchema: { project: ProjectKey.optional(), step: RunStep, tier: StepTier, reason: why },
       annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     ({ project, step, tier, reason }) =>
       run(async () =>
         view(await routing.setStepTier(scope(project), step, tier, deps.actor, reason)),
+      ),
+  );
+
+  server.registerTool(
+    "set_size_tier",
+    {
+      description:
+        "Sets which tier tickets of one size (S, M, L) run on when a step is by_size, as Andy (owner only), as project settings → Models → By size does (AI-634). Defaults: S fast, M strong, L strong. A ticket's or epic's tier pin still wins. frontier runs Fable on every automatic build of that size: check the spend caps first. Global without a project (the defaults), else the project's config. Logged as a settings change.",
+      inputSchema: { project: ProjectKey.optional(), size: Size, tier: TierKey, reason: why },
+      annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    ({ project, size, tier, reason }) =>
+      run(async () =>
+        view(await routing.setSizeTier(scope(project), size, tier, deps.actor, reason)),
       ),
   );
 

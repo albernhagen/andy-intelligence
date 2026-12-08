@@ -26,7 +26,7 @@ Who sets a ticket's worker, tier and route; first match wins (`packages/domain/s
 | Ticket override | Set on the ticket itself. |
 | Epic override | Set on its epic; the tickets under it inherit. A milestone is an epic titled `M<N>: …`. |
 | Project default | The project's default worker and its own routing config, which replaces global's. |
-| Global | Andy's default routing, for projects without their own. A tier from size (S → fast, M/L → strong) counts here. |
+| Global | Andy's default routing, for projects without their own. Each size's tier (`sizeTiers`, default S → fast, M/L → strong; ADR-0232) is part of the config, so a project's own map counts at the project layer. |
 
 ### Default global quota policy
 ```

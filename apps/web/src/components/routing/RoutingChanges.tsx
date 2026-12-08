@@ -3,6 +3,7 @@ import { QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
 import { useRevertRoutingChange, useRoutingChanges } from "@/lib/queries";
 import { dateTime } from "@/lib/format";
+import { routingPartName } from "./routing-diff";
 
 /**
  * Global routing's change log (AI-275): what each save changed, who, when and why, with Revert.
@@ -55,7 +56,7 @@ function ChangeRow({
   return (
     <li aria-label={`Change ${change.id}`} className="flex items-start gap-2 px-3 py-2">
       <div className="min-w-0 flex-1 space-y-0.5">
-        <p>Routing: {Object.keys(change.diff).join(", ")} changed</p>
+        <p>Routing: {Object.keys(change.diff).map(routingPartName).join(", ")} changed</p>
         <p className="text-xs text-muted-foreground">
           {change.actor === "andy" ? "Andy" : change.actor} · {dateTime(change.createdAt)}
           {change.reason && ` · ${change.reason}`}

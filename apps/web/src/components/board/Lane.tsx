@@ -10,14 +10,7 @@ import {
   ChevronsRightLeft,
   ListFilter,
 } from "lucide-react";
-import {
-  Confidence,
-  Risk,
-  Size,
-  type Milestone,
-  type ReadyFilters,
-  type Stage,
-} from "@andy/contracts";
+import { Confidence, Risk, type Milestone, type ReadyFilters, type Stage } from "@andy/contracts";
 import { Segmented } from "@/components/ui/segmented";
 import {
   MilestoneChip,
@@ -290,15 +283,14 @@ export function ReadySortToggle({ sorted, onToggle }: { sorted: boolean; onToggl
 }
 
 const READY_FILTERS = [
-  { key: "size", label: "Size", options: Size.options },
   { key: "risk", label: "Risk", options: Risk.options },
   { key: "confidence", label: "Confidence", options: Confidence.options },
 ] as const;
 
 /**
- * The Ready lane's filters (AI-343, moved from the Ready page): size, risk and confidence, the
- * same as MCP `list_ready`. They hide cards only; a ticket without the score a filter asks for
- * is hidden. A small button opens them; it says how many are on.
+ * The Ready lane's filters (AI-343, moved from the Ready page): risk and confidence, as MCP
+ * `list_ready`. Size filters the whole board (AI-640: `SizeFilter`), so it isn't repeated
+ * here. They hide cards only; a ticket without the score a filter asks for is hidden. A small button opens them; it says how many are on.
  */
 export function ReadyFilterMenu({
   filters,
@@ -346,7 +338,7 @@ export function ReadyFilterMenu({
           {on > 0 && (
             <button
               type="button"
-              onClick={() => onChange({ size: undefined, risk: undefined, confidence: undefined })}
+              onClick={() => onChange({ ...filters, risk: undefined, confidence: undefined })}
               className="self-start rounded-md px-1 text-xs text-muted-foreground hover:bg-foreground/5 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-sm:min-h-11"
             >
               Clear

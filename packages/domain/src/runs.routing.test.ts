@@ -27,8 +27,16 @@ describe("RunService routing", () => {
   let projectId: string;
 
   const projectConfig = (change: (c: RoutingConfigInput) => void): RoutingConfigInput => {
-    const { providers, tiers, steps, modes } = structuredClone(DEFAULT_ROUTING);
-    const c: RoutingConfigInput = { scope: "project", projectId, providers, tiers, steps, modes };
+    const { providers, tiers, steps, modes, sizeTiers } = structuredClone(DEFAULT_ROUTING);
+    const c: RoutingConfigInput = {
+      scope: "project",
+      projectId,
+      providers,
+      tiers,
+      steps,
+      modes,
+      sizeTiers,
+    };
     change(c);
     return c;
   };

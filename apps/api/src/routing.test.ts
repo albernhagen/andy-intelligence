@@ -156,7 +156,13 @@ describe("routing settings (AI-239)", () => {
       actor: "andy",
       reason: "cheaper",
     });
-    expect(Object.keys(log[0]!.diff)).toEqual(["providers", "tiers", "steps", "modes"]);
+    expect(Object.keys(log[0]!.diff)).toEqual([
+      "providers",
+      "tiers",
+      "steps",
+      "modes",
+      "sizeTiers",
+    ]);
   });
 
   it("GivenAStaleRead_WhenSaved_ThenConflict", async () => {
@@ -283,6 +289,22 @@ describe("routing settings (AI-239)", () => {
     expect(res.status).toBe(200);
     expect(((await res.json()) as { modes: Record<string, string> }).modes.brief).toBe("agent");
     const bad = await call("set_step_mode", { project: "ai", step: "build", mode: "inline" });
+    expect(bad.isError).toBe(true);
+  });
+
+  it("GivenLSetToFrontierOverMcp_WhenTheWebSavesWithoutSizeTiers_ThenItStays", async () => {
+    const { call, request } = await setup();
+    const set = await call("set_size_tier", { project: "ai", size: "L", tier: "frontier" });
+    expect(set.isError).toBe(false);
+    expect(set.data.sizeTiers).toEqual({ S: "fast", M: "strong", L: "frontier" });
+    const read = await call("get_routing", { project: "AI" });
+    expect(read.data.project.effective.sizeTiers.L).toBe("frontier");
+    const { updatedAt } = set.data as { updatedAt: string };
+    const res = await request("PUT", "/api/projects/ai/routing", save({ ifUpdatedAt: updatedAt }));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { sizeTiers: Record<string, string> };
+    expect(body.sizeTiers.L).toBe("frontier");
+    const bad = await call("set_size_tier", { project: "ai", size: "XL", tier: "fast" });
     expect(bad.isError).toBe(true);
   });
 
