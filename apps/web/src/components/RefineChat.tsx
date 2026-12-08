@@ -94,6 +94,13 @@ const BUTTON = "h-11 sm:h-8";
 /** The refine agent task, offered where the chat can't answer. */
 function RefineTask({ ticket }: { ticket: Ticket }) {
   const start = useStartRun({ projectId: ticket.projectId, ticketId: ticket.id });
+  // Ideas are never refined by a task (ADR-0075); the chat works there (AI-632), the task doesn't.
+  if (ticket.upNextRank === null)
+    return (
+      <p className="text-muted-foreground">
+        The refine agent task runs once {ticket.key} is in Up next.
+      </p>
+    );
   return (
     <>
       <Button

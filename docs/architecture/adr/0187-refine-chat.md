@@ -1,6 +1,6 @@
 ---
 title: A ticket's refine chat with Claude drafts its fields on the project; Andy's apply writes them through the refine gate
-status: accepted
+status: accepted, amended by 0233 (Ideas tickets too)
 date: 2026-12-01
 amends: 0171 (a fifth chat step), 0058 (an applied chat proposal may replace a value Andy set)
 ---

@@ -17,6 +17,8 @@ export interface ToastInput {
   description?: string;
   /** Reverses the write. Given: the toast shows Undo. */
   undo?: () => void | Promise<void>;
+  /** A follow-up step, e.g. "Open" for a ticket just created. Ignored when `undo` is given. */
+  action?: { label: string; run: () => void };
   tone?: "default" | "destructive";
 }
 
@@ -108,6 +110,15 @@ export function Toaster() {
               className="inline-flex h-11 shrink-0 items-center rounded-md px-3 font-medium text-foreground hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring sm:h-8"
             >
               Undo
+            </ToastPrimitive.Action>
+          )}
+          {!item.undo && item.action && (
+            <ToastPrimitive.Action
+              altText={item.action.label}
+              onClick={() => item.action?.run()}
+              className="inline-flex h-11 shrink-0 items-center rounded-md px-3 font-medium text-foreground hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring sm:h-8"
+            >
+              {item.action.label}
             </ToastPrimitive.Action>
           )}
           <ToastPrimitive.Close

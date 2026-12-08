@@ -92,11 +92,12 @@ export function refineChatTurnRefusal(chat: BriefChat | null, message: string): 
 }
 
 /**
- * Why `ticket` can't be refined in chat, or null: the refine task's own rule (an Up-next ticket
- * with no open question and no agent task in flight), and never an epic, which its breakdown splits.
+ * Why `ticket` can't be refined in chat, or null: a backlog ticket, in Ideas or Up next (AI-632:
+ * the New ticket wizard refines before Up next, so auto-refine can't race the chat), with no open
+ * question and no agent task in flight; never an epic, which its breakdown splits.
  */
 export function refineChatProblem(
-  ticket: Pick<Ticket, "key" | "stage" | "archived" | "upNextRank" | "type">,
+  ticket: Pick<Ticket, "key" | "stage" | "archived" | "type">,
   openQuestions: number,
   /** An agent task (a refine, say) is queued or running on the ticket. */
   taskRunning = false,
@@ -106,10 +107,7 @@ export function refineChatProblem(
     return `${ticket.key} is an epic: its breakdown drafts its tickets; refine those`;
   }
   if (ticket.stage !== "backlog") {
-    return `${ticket.key} is past the backlog: only an Up-next ticket is refined`;
-  }
-  if (ticket.upNextRank === null) {
-    return `${ticket.key} is in Ideas: move it to Up next to refine it`;
+    return `${ticket.key} is past the backlog: only a backlog ticket is refined`;
   }
   if (openQuestions > 0) {
     return `${ticket.key} has ${openQuestions} open question(s): answer them first`;
