@@ -3,8 +3,10 @@ import { execFileSync } from "node:child_process";
 import {
   existsSync,
   lstatSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   symlinkSync,
   unlinkSync,
   writeFileSync,
@@ -425,6 +427,46 @@ describe("deleted files beside the patch (AI-652)", () => {
     applyChange({ env: { PATCH: empty, DELETED: deleted }, git, index: false });
     const staged = parseRaw(git(["diff", "--cached", "--raw", "-z", "--no-renames"]));
     expect(staged.map((e) => e.path).sort()).toEqual(["api", "gone.txt"]);
+  });
+
+  it("GivenAFileReplacedByADirectoryAndTheReverse_WhenApplied_ThenBothLand", () => {
+    const dir = mkdtempSync(join(tmpdir(), "publish-swap-"));
+    const git = gitRunner(dir);
+    git(["init", "-q"]);
+    git(["config", "user.email", "a@example.com"]);
+    git(["config", "user.name", "a"]);
+    writeFileSync(join(dir, "x"), "file\n");
+    mkdirSync(join(dir, "a"));
+    writeFileSync(join(dir, "a", "b"), "nested\n");
+    git(["add", "-A"]);
+    git(["commit", "-q", "-m", "base"]);
+    unlinkSync(join(dir, "x"));
+    mkdirSync(join(dir, "x"));
+    writeFileSync(join(dir, "x", "y"), "now a dir\n");
+    rmSync(join(dir, "a"), { recursive: true });
+    writeFileSync(join(dir, "a"), "now a file\n");
+    git(["add", "-A"]);
+    const out = mkdtempSync(join(tmpdir(), "publish-swap-change-"));
+    const patch = join(out, "change.patch");
+    const deleted = join(out, "change.deleted");
+    writeFileSync(patch, git(["diff", "--cached", "--binary", "--no-renames", "--diff-filter=d"]));
+    writeFileSync(
+      deleted,
+      git(["diff", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=D"]),
+    );
+    git(["reset", "-q", "--hard"]);
+    for (const index of [false, true]) {
+      if (!index) git(["read-tree", "HEAD"]);
+      applyChange({ env: { PATCH: patch, DELETED: deleted }, git, index });
+      const staged = parseRaw(git(["diff", "--cached", "--raw", "-z", "--no-renames"]));
+      expect(staged.map((e) => `${e.status} ${e.path}`).sort()).toEqual([
+        "A a",
+        "A x/y",
+        "D a/b",
+        "D x",
+      ]);
+      git(["reset", "-q", "--hard"]);
+    }
   });
 
   it("GivenAPathWithPathspecMagic_WhenDeleted_ThenItIsTakenLiterally", () => {

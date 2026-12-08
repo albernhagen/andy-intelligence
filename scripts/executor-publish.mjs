@@ -542,14 +542,14 @@ export function deletedPaths(file) {
 }
 
 /**
- * Applies the agent's change (AI-652): the patch (additions and edits; skipped when empty, as
- * when the change only deletes), then the deleted paths, removed literally (no pathspec magic).
+ * Applies the agent's change (AI-652): the deleted paths, removed literally (no pathspec magic),
+ * then the patch (additions and edits; skipped when empty, as when the change only deletes).
  * `index` true: the index and the checkout; false: the index only (a scratch index for checks).
  * Callers check the staged result (`--raw`), so a deleted protected path is refused there.
  */
 export function applyChange({ env, git, index, gitEnv }) {
-  const where = index ? "--index" : "--cached";
-  if (env.PATCH && !isEmptyFile(env.PATCH)) git(["apply", where, "--binary", env.PATCH], gitEnv);
+  // Deletions first: a change that replaces a file with a directory (or the reverse) adds paths
+  // the deleted one still blocks.
   const deleted = deletedPaths(env.DELETED);
   if (deleted.length > 0) {
     git(
@@ -557,6 +557,8 @@ export function applyChange({ env, git, index, gitEnv }) {
       gitEnv,
     );
   }
+  const where = index ? "--index" : "--cached";
+  if (env.PATCH && !isEmptyFile(env.PATCH)) git(["apply", where, "--binary", env.PATCH], gitEnv);
 }
 
 /** True only for a file that exists and is empty; a missing one is left for git to report. */
