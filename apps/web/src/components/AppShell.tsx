@@ -196,13 +196,13 @@ function Sidebar(props: {
   return (
     <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col overflow-y-auto border-r border-border bg-muted px-2 py-3">
       <Brand className="mb-2 h-8 px-2" />
-      <NewTicketButton className="mx-2 mt-1" onClick={openNewTicket} />
+      <ProjectPicker scope={scope} section={section ?? "inbox"} wide />
+      <NewTicketButton className="mx-2 mt-2" onClick={openNewTicket} />
       <nav aria-label="Main" aria-busy={!counts} className="mt-2 flex flex-col gap-0.5">
         {links.map((l) => (
           <SideLink key={l.label} item={l} count={l.label === "Inbox" ? inboxCount : null} />
         ))}
       </nav>
-      <ProjectsGroup scope={scope} section={section} pathname={pathname} counts={counts} />
       <SettingsGroup scope={scope} pathname={pathname} settings={settings} />
       <div className="mt-auto space-y-3 px-2 pt-6">
         <QuotaMeters />
@@ -220,59 +220,6 @@ function Sidebar(props: {
         </div>
       </div>
     </aside>
-  );
-}
-
-/**
- * The desktop's one project picker (AI-629): All projects, each project with its Needs-you count,
- * then Add project. Picking one keeps the current screen. The phone header keeps the dropdown.
- */
-function ProjectsGroup(props: {
-  scope: Scope;
-  section: Section | null;
-  pathname: string;
-  counts: ReturnType<typeof useWaitingCounts>;
-}) {
-  const { scope, section, pathname, counts } = props;
-  const projects = useProjects();
-  // With no projects yet the list still offers Add project: it is the desktop's only entry to it.
-  if (!projects.data) return null;
-  return (
-    <nav aria-label="Projects" className="flex flex-col gap-0.5">
-      <SideGroupLabel>Projects</SideGroupLabel>
-      <SideLink
-        item={{
-          label: "All projects",
-          to: scopePath(ALL, section ?? "inbox"),
-          current: scope.kind === "all",
-        }}
-        count={counts?.total ?? 0}
-        mark={<Layers aria-hidden className="size-4" />}
-      />
-      {projects.data.map((p) => {
-        const to: Scope = { kind: "project", projectId: p.id };
-        return (
-          <SideLink
-            key={p.id}
-            item={{
-              label: p.name,
-              to: scopePath(to, section ?? "inbox"),
-              current: scopeKey(scope) === scopeKey(to),
-            }}
-            count={counts?.byProject.get(p.id) ?? 0}
-            mark={<ProjectMark project={p} />}
-          />
-        );
-      })}
-      <SideLink
-        item={{
-          label: "Add project",
-          to: "/projects/new",
-          current: /^\/projects\/new\/?$/.test(pathname),
-        }}
-        mark={<Plus aria-hidden className="size-4" />}
-      />
-    </nav>
   );
 }
 
@@ -375,14 +322,6 @@ function SubGroupLabel({ children }: { children: ReactNode }) {
     <p className="truncate px-2 pt-2 pb-0.5 text-2xs font-medium uppercase tracking-wide text-muted-foreground">
       {children}
     </p>
-  );
-}
-
-function SideGroupLabel({ children }: { children: ReactNode }) {
-  return (
-    <h2 aria-hidden className="px-2 pt-4 pb-1 text-xs font-medium text-muted-foreground">
-      {children}
-    </h2>
   );
 }
 
@@ -551,9 +490,12 @@ function SignOutItem({ headerEnd, className }: { headerEnd: ReactNode; className
   );
 }
 
-/** The phone header's scope picker: a project, or All projects. Keeps the current screen. */
-function ProjectPicker(props: { scope: Scope; section: Section }) {
-  const { scope, section } = props;
+/**
+ * The one project picker (AI-630): top of the desktop sidebar, in the phone header. Each project
+ * with its Needs-you count, All projects, Add project. Picking one keeps the current screen.
+ */
+function ProjectPicker(props: { scope: Scope; section: Section; wide?: boolean }) {
+  const { scope, section, wide } = props;
   const projects = useProjects();
   const navigate = useNavigate();
   const counts = useWaitingCounts();
@@ -564,7 +506,14 @@ function ProjectPicker(props: { scope: Scope; section: Section }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm" className="-ml-2 h-11 gap-2 px-2 font-medium sm:h-8">
+        <Button
+          variant="ghost"
+          size="sm"
+          className={cn(
+            "h-11 gap-2 px-2 font-medium sm:h-8",
+            wide ? "w-full justify-start hover:bg-raised" : "-ml-2",
+          )}
+        >
           {scope.kind === "all" ? (
             <>
               <Layers aria-hidden className="size-4 text-muted-foreground" />
@@ -577,12 +526,15 @@ function ProjectPicker(props: { scope: Scope; section: Section }) {
               ) : (
                 <KeyTile projectKey={scope.projectId.toUpperCase()} />
               )}{" "}
-              <span className="max-w-48 truncate max-sm:sr-only">
+              <span className={cn("truncate max-sm:sr-only", !wide && "max-w-48")}>
                 {current?.name ?? scope.projectId}
               </span>
             </>
           )}
-          <ChevronsUpDown aria-hidden className="size-3.5 text-muted-foreground" />
+          <ChevronsUpDown
+            aria-hidden
+            className={cn("size-3.5 text-muted-foreground", wide && "ml-auto")}
+          />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">

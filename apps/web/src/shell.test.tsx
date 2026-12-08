@@ -38,10 +38,12 @@ describe("app shell", () => {
     const harness = await twoProjects("/p/ai");
     const main = await screen.findByRole("navigation", { name: "Main" });
     expect(await within(main).findByRole("link", { name: "Inbox 1 waiting on you" })).toBeTruthy();
-    const projects = screen.getByRole("navigation", { name: "Projects" });
-    expect(
-      within(projects).getByRole("link", { name: "Ops 1 waiting on you" }).getAttribute("href"),
-    ).toBe("/p/ops");
+    // AI-630: no Projects list; the picker's items carry each project's count.
+    expect(screen.queryByRole("navigation", { name: "Projects" })).toBeNull();
+    await harness.user.click(screen.getByRole("button", { name: /AI Andy Intelligence/ }));
+    const menu = await screen.findByRole("menu");
+    const ops = within(menu).getByRole("menuitem", { name: /Ops/ });
+    expect(within(ops).getByLabelText("1 waiting on you")).toBeTruthy();
     expect(pathname(harness)).toBe("/p/ai");
   });
 
@@ -64,40 +66,43 @@ describe("app shell", () => {
     expect(screen.queryByRole("listitem", { name: "Question: Which colour?" })).toBeNull();
   });
 
-  it("GivenTheSidebar_WhenAndyPicksAProject_ThenTheSameScreenShowsThatProject", async () => {
+  it("GivenThePicker_WhenAndyPicksAProject_ThenTheSameScreenShowsThatProject", async () => {
     const harness = await twoProjects("/all/inbox");
     const { user } = harness;
-    // AI-629: the Projects list is the desktop's one picker; no dropdown beside it.
-    expect(screen.queryByRole("button", { name: /All projects/ })).toBeNull();
-    const projects = await screen.findByRole("navigation", { name: "Projects" });
-    const all = within(projects).getByRole("link", { name: "All projects 2 waiting on you" });
-    expect(all.getAttribute("aria-current")).toBe("page");
-    expect(within(projects).getByRole("link", { name: "Add project" }).getAttribute("href")).toBe(
-      "/projects/new",
-    );
+    await user.click(await screen.findByRole("button", { name: /All projects/ }));
+    const menu = await screen.findByRole("menu");
+    const ops = within(menu).getByRole("menuitem", { name: /Ops/ });
+    expect(within(ops).getByLabelText("1 waiting on you")).toBeTruthy();
+    expect(within(menu).getByRole("menuitem", { name: /Add project/ })).toBeTruthy();
 
-    await user.click(within(projects).getByRole("link", { name: "Ops 1 waiting on you" }));
+    await user.click(ops);
     await waitFor(() => expect(pathname(harness)).toBe("/p/ops/inbox"));
-    expect(
-      within(projects)
-        .getByRole("link", { name: "Ops 1 waiting on you" })
-        .getAttribute("aria-current"),
-    ).toBe("page");
+    expect(screen.getByRole("button", { name: /OPS Ops/ })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Board" }).getAttribute("href")).toBe("/p/ops");
-  });
-
-  it("GivenNoProjects_WhenTheSidebarRenders_ThenProjectsStillOffersAddProject", async () => {
-    renderApp("/all/inbox");
-    const projects = await screen.findByRole("navigation", { name: "Projects" });
-    expect(within(projects).getByRole("link", { name: "Add project" }).getAttribute("href")).toBe(
-      "/projects/new",
-    );
   });
 
   it("GivenAProjectWasLastUsed_WhenAndyOpensHome_ThenItsInboxOpens", async () => {
     window.localStorage.setItem("andy.scope", "p:ops");
     const harness = await twoProjects("/");
     await waitFor(() => expect(pathname(harness)).toBe("/p/ops/inbox"));
+  });
+
+  it("GivenAProjectWasLastUsed_WhenAndyOpensBareInbox_ThenItsInboxOpensWithTheQuery", async () => {
+    window.localStorage.setItem("andy.scope", "p:ops");
+    const harness = await twoProjects("/inbox?item=x");
+    await waitFor(() => expect(pathname(harness)).toBe("/p/ops/inbox"));
+    expect(harness.router.state.location.search).toEqual({ item: "x" });
+  });
+
+  it("GivenNothingRemembered_WhenAndyOpensBareRoadmap_ThenTheAllProjectsRoadmapOpens", async () => {
+    const harness = await twoProjects("/roadmap");
+    await waitFor(() => expect(pathname(harness)).toBe("/all/roadmap"));
+  });
+
+  it("GivenNoProjects_WhenAndyOpensThePicker_ThenItStillOffersAddProject", async () => {
+    const { user } = renderApp("/all/inbox");
+    await user.click(await screen.findByRole("button", { name: /All projects/ }));
+    expect(await screen.findByRole("menuitem", { name: /Add project/ })).toBeTruthy();
   });
 
   it("GivenNothingRemembered_WhenAndyOpensHome_ThenTheAllProjectsInboxOpens", async () => {
@@ -110,12 +115,7 @@ describe("app shell", () => {
     const settings = await screen.findByRole("navigation", { name: "Settings" });
     await harness.user.click(within(settings).getByRole("link", { name: "GitHub" }));
     await waitFor(() => expect(pathname(harness)).toBe("/settings/github"));
-    const projects = screen.getByRole("navigation", { name: "Projects" });
-    expect(
-      within(projects)
-        .getByRole("link", { name: /Andy Intelligence/ })
-        .getAttribute("aria-current"),
-    ).toBe("page");
+    expect(await screen.findByRole("button", { name: /AI Andy Intelligence/ })).toBeTruthy();
   });
 
   it("GivenAProject_WhenTheHeaderRenders_ThenItShowsEightDestinationsInboxFirst", async () => {
@@ -155,8 +155,8 @@ describe("app shell", () => {
   it("GivenAProjectBoard_WhenTheSidebarRenders_ThenSettingsListsTheProjectsSectionsThenTheGlobalPages", async () => {
     await twoProjects("/p/ops");
     const settings = await screen.findByRole("navigation", { name: "Settings" });
-    // AI-528: on every screen, not only settings ones; the projects stay too.
-    expect(await screen.findByRole("navigation", { name: "Projects" })).toBeTruthy();
+    // AI-528: on every screen, not only settings ones; the picker stays too.
+    expect(await screen.findByRole("button", { name: /OPS Ops/ })).toBeTruthy();
     expect(await within(settings).findByText("Ops project")).toBeTruthy();
     const links = within(settings).getAllByRole("link");
     expect(links.map((l) => l.textContent)).toEqual([

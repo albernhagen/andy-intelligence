@@ -38,18 +38,16 @@ const logoSection = async (h: Awaited<ReturnType<typeof withProject>>) => {
 afterEach(() => window.localStorage.clear());
 
 describe("project mark", () => {
-  it("GivenNoLogo_WhenTheSidebarShowsTheProject_ThenItsKeyTileShows", async () => {
+  it("GivenNoLogo_WhenThePickerShowsTheProject_ThenItsKeyTileShows", async () => {
     await withProject("/p/ai");
-    const projects = await screen.findByRole("navigation", { name: "Projects" });
-    const link = await within(projects).findByRole("link", { name: /Andy Intelligence/ });
+    const link = await screen.findByRole("button", { name: /Andy Intelligence/ });
     expect(link.querySelector("[data-project-key-tile]")?.textContent).toBe("AI");
     expect(link.querySelector("img")).toBeNull();
   });
 
-  it("GivenAStoredLogo_WhenTheSidebarShowsTheProject_ThenItIsAnImgFromADataUrlNeverInline", async () => {
+  it("GivenAStoredLogo_WhenThePickerShowsTheProject_ThenItIsAnImgFromADataUrlNeverInline", async () => {
     await withProject("/p/ai", SVG);
-    const projects = await screen.findByRole("navigation", { name: "Projects" });
-    const link = await within(projects).findByRole("link", { name: /Andy Intelligence/ });
+    const link = await screen.findByRole("button", { name: /Andy Intelligence/ });
     await waitFor(() => expect(link.querySelector("img[data-project-logo]")).not.toBeNull());
     const img = link.querySelector("img")!;
     expect(img.getAttribute("src")).toBe(
