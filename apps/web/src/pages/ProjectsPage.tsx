@@ -48,7 +48,7 @@ export function ProjectsPage() {
   );
 }
 
-/** `/projects/new`: the picker's "Add project". */
+/** `/projects/new`: "Add project" in the sidebar's Projects list (the phone picker on a phone). */
 export function NewProjectPage() {
   return (
     <section className="space-y-6">

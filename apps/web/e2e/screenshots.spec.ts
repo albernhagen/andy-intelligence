@@ -41,11 +41,17 @@ test("inbox: busy project with a stale ticket", async ({ page }) => {
   await expect(page).toShowScreen("inbox-busy.png", { fullPage: true });
 });
 
-test("shell: project picker open", async ({ page }) => {
+/** AI-629: the sidebar's Projects list is the desktop's one project picker. */
+test("shell: the Projects list picks the project", async ({ page }) => {
   await open(page, "/p/ai/inbox", "Should Esc close the panel?");
-  await page.getByRole("button", { name: /Andy Intelligence/ }).click();
-  await expect(page.getByRole("menuitem", { name: /Add project/ })).toBeVisible();
-  await expect(page).toShowScreen("shell-picker-open.png");
+  const sidebar = page.locator("aside");
+  await expect(sidebar.getByRole("button", { name: /Andy Intelligence/ })).toHaveCount(0);
+  const projects = sidebar.getByRole("navigation", { name: "Projects" });
+  await expect(projects.getByRole("link", { name: /^All projects/ })).toBeVisible();
+  await expect(projects.getByRole("link", { name: "Add project" })).toBeVisible();
+  await expect(page).toShowScreen("shell-projects-list.png");
+  await projects.getByRole("link", { name: /^Ops/ }).click();
+  await expect(page).toHaveURL(/\/p\/ops\/inbox$/);
 });
 
 test("board: every card marker, Done as a strip", async ({ page }) => {

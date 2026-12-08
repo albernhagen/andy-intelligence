@@ -21,4 +21,4 @@ A new project opens on its setup path, `/p/<project>/setup` (AI-373, AI-381, AI-
 
 Routes (owner only): `GET …/brief`, `GET …/onboarding` (`?refresh=true`: Check again), `POST …/onboarding/marks`. MCP `project_setup` returns `onboarding` (each step with its `owner`), `owners` (every step in order, brief to approve included) and takes `mark`. Model routing by hand: `POST …/routing/confirm`, MCP `confirm_routing`.
 
-**How to use:** picker → Add project, which opens `/p/<project>/setup`. Come back from the board's What's next card, or the palette (Cmd/Ctrl-K) → Setup.
+**How to use:** sidebar Projects → Add project, which opens `/p/<project>/setup`. Come back from the board's What's next card, or the palette (Cmd/Ctrl-K) → Setup.
