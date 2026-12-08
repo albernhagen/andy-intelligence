@@ -54,6 +54,30 @@ test.describe("desktop", () => {
     ).toHaveAttribute("aria-current", "page");
   });
 
+  test("project reviews: the weekly summary leads, risks link to their findings", async ({
+    page,
+  }) => {
+    await page.goto("/p/ops/reviews");
+    const summary = page.getByRole("region", { name: "State of the system" });
+    await expect(summary).toContainText("Watch");
+    await expect(summary).toContainText("Week of 2026-11-02");
+    await expect(summary).toContainText("Backups are sound; one high security risk is still open.");
+    await expect(summary.getByText("Security: the snapshot expiry risk closed.")).toBeVisible();
+    const risk = summary
+      .getByRole("list", { name: "Top risks" })
+      .getByRole("link", { name: "Restore job can read every bucket" });
+    await expect(risk).toHaveAttribute("href", "/p/ops/reviews#finding-security-R-OPS-1");
+    await expect(page.locator("#finding-security-R-OPS-1")).toBeVisible();
+    await expect(summary).toContainText("Scope the restore job to its bucket");
+    await summary.getByText("Earlier summaries (1)").click();
+    await expect(summary).toContainText("Two security risks open, one high.");
+
+    await page.goto("/p/ai/reviews");
+    await expect(page.getByRole("region", { name: "State of the system" })).toContainText(
+      "No weekly summary yet",
+    );
+  });
+
   test("project reviews: Create ticket sends the decision", async ({ page }) => {
     let sent: unknown = null;
     await page.route(
@@ -94,6 +118,7 @@ test.describe("desktop", () => {
     const grid = page.getByRole("table", { name: "Reviews by project" });
     await expect(grid.getByRole("columnheader")).toHaveText([
       "Project",
+      "This week",
       "Architecture",
       "Security",
       "Design",
@@ -114,6 +139,11 @@ test.describe("desktop", () => {
     await expect(
       grid.getByRole("link", { name: /^AI Design: no recurring review yet$/ }),
     ).toBeVisible();
+    // AI-593: each project's latest weekly summary health links to the summary.
+    const summary = grid.getByRole("link", { name: /^OPS summary, week of 2026-11-02/ });
+    await expect(summary).toContainText("Watch");
+    await expect(summary).toHaveAttribute("href", "/p/ops/reviews#summary");
+    await expect(grid.locator('[data-cell="AI-summary"]')).toHaveText("No summary yet");
     await expectShellLoaded(page);
   });
 });
@@ -123,7 +153,10 @@ test.describe("phone", () => {
 
   test("phone project reviews fit and keep touch targets", async ({ page }) => {
     await page.goto("/p/ops/reviews");
-    await expect(page.getByText("Restore job can read every bucket")).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "Security" }).getByText("Restore job can read every bucket"),
+    ).toBeVisible();
+    await expect(page.getByRole("region", { name: "State of the system" })).toBeVisible();
     await expectPageFits(page);
     await expectTouchTargets(page.getByRole("region", { name: "Security" }));
   });

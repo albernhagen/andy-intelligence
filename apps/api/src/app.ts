@@ -23,6 +23,7 @@ import {
   type EpicBreakdownStore,
   type MilestoneReviewStore,
   type SystemReviewStore,
+  type SystemReviewSummaryStore,
   type DigestSummaryStore,
   type RoutingConfigStore,
   type NightLaunchStore,
@@ -125,6 +126,11 @@ export interface AppDeps {
    * security reviews and milestone reviews aren't recorded there.
    */
   systemReviews?: SystemReviewStore;
+  /**
+   * Weekly "state of the system" summaries (AI-593, ADR-0230). Needs `systemReviews` and chat;
+   * absent, none are written or shown.
+   */
+  systemReviewSummaries?: SystemReviewSummaryStore;
   /**
    * Digest summaries (AI-323, ADR-0137): one per project per day. Needs `releaseNotes` too;
    * absent, the digest has no summary and the retry route answers 503.

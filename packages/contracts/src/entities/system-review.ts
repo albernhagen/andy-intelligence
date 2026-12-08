@@ -287,6 +287,125 @@ export const WeeklyReviewOutput = z.object({
 });
 export type WeeklyReviewOutput = z.infer<typeof WeeklyReviewOutput>;
 
+// ── Weekly "state of the system" summary (AI-593, ADR-0230) ─────────────────────────────────
+
+/**
+ * Caps on the weekly summary (ADR-0028): model text is untrusted, so every field is bounded, and
+ * one write is one capped chat turn (`maxMicroUsd`, `maxOutputTokens`).
+ */
+export const SYSTEM_REVIEW_SUMMARY_LIMITS = {
+  headline: 200,
+  overview: 1500,
+  line: 400,
+  changed: 5,
+  risks: 3,
+  nextTickets: 3,
+  ticketTitle: 200,
+  failure: 500,
+  /** Earlier summaries the Reviews page and MCP return with the latest. */
+  history: 12,
+  /** Open findings the turn sees, worst first, across every type. */
+  findingsIn: 30,
+  /** One review summary's characters the turn sees. */
+  reviewSummaryIn: 1200,
+  /** One summary write's spend ceiling, micro-USD ($0.50), below the per-task cap. */
+  maxMicroUsd: 500_000,
+  /** Short output keeps one turn well inside the pass's 60-second delivery. */
+  maxOutputTokens: 2_000,
+} as const;
+
+const SL = SYSTEM_REVIEW_SUMMARY_LIMITS;
+
+/** `good`: nothing high or critical open; `watch`: concerns to plan for; `poor`: act this week. */
+export const SystemReviewHealth = z.enum(["good", "watch", "poor"]);
+export type SystemReviewHealth = z.infer<typeof SystemReviewHealth>;
+
+/** One of the top risks, resolved by the system to a stored finding and its link. */
+export const SystemReviewSummaryRisk = z.object({
+  type: SystemReviewType,
+  runId: SystemReviewRun.shape.id,
+  findingId: SystemReviewFinding.shape.id,
+  severity: ReviewFindingSeverity,
+  title: capped(L.title),
+  /** Why it matters now: model text. */
+  why: z.string().max(SL.line),
+  /** The finding on the project's Reviews page: `/p/<project>/reviews#finding-<type>-<id>`. */
+  href: z.string().max(300),
+});
+export type SystemReviewSummaryRisk = z.infer<typeof SystemReviewSummaryRisk>;
+
+export const SystemReviewSummaryTicket = z.object({
+  title: capped(SL.ticketTitle),
+  why: z.string().max(SL.line),
+});
+export type SystemReviewSummaryTicket = z.infer<typeof SystemReviewSummaryTicket>;
+
+/**
+ * One project's weekly summary (AI-593): stored per week, `projects/{p}/systemReviewSummaries/
+ * {week}`. `writing` is the claim a pass takes before its chat turn; `failed` says why (tried
+ * again on a later pass while attempts last); only `done` ones show.
+ */
+export const SystemReviewSummary = z.object({
+  projectId: Id,
+  /** The week's Monday (UTC), `YYYY-MM-DD`: also the document id. */
+  week: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  status: z.enum(["writing", "done", "failed"]),
+  /** Writes tried this week, the current one included. */
+  attempts: z.number().int().min(0),
+  startedAt: Timestamp,
+  writtenAt: Timestamp.nullable(),
+  health: SystemReviewHealth.nullable(),
+  headline: z.string().max(SL.headline).nullable(),
+  /** Markdown, model text. */
+  overview: z.string().max(SL.overview).nullable(),
+  /** What changed since last week, one line each. */
+  changed: z.array(z.string().max(SL.line)).max(SL.changed),
+  risks: z.array(SystemReviewSummaryRisk).max(SL.risks),
+  nextTickets: z.array(SystemReviewSummaryTicket).max(SL.nextTickets),
+  /** The review runs it read. */
+  reviewRunIds: z.array(SystemReviewRun.shape.id).max(10),
+  /** The chat turn's run; null before it starts. */
+  runId: Id.nullable(),
+  failure: z.string().max(SL.failure).nullable(),
+});
+export type SystemReviewSummary = z.infer<typeof SystemReviewSummary>;
+
+/**
+ * What the summary turn hands back through its output tool (model output, untrusted). A risk
+ * names a finding by the `ref` the turn was given (`F1`…); the system resolves it, so every link
+ * is ours, never the model's.
+ */
+export const SystemReviewSummaryOutput = z.object({
+  health: SystemReviewHealth,
+  headline: z.string().trim().min(1).max(SL.headline),
+  overview: z.string().trim().min(1).max(SL.overview),
+  changed: z.array(z.string().trim().min(1).max(SL.line)).max(SL.changed),
+  risks: z
+    .array(
+      z.object({
+        ref: z.string().regex(/^F\d{1,3}$/),
+        why: z.string().trim().min(1).max(SL.line),
+      }),
+    )
+    // A little slack: unknown or repeated refs are dropped and the first SL.risks kept.
+    .max(SL.risks + 2),
+  nextTickets: z.array(SystemReviewSummaryTicket).max(SL.nextTickets),
+});
+export type SystemReviewSummaryOutput = z.infer<typeof SystemReviewSummaryOutput>;
+
+/** The output tool's JSON Schema. */
+export function systemReviewSummaryJsonSchema(): Record<string, unknown> {
+  const schema: Record<string, unknown> = z.toJSONSchema(SystemReviewSummaryOutput, {
+    io: "input",
+  });
+  delete schema.$schema;
+  return schema;
+}
+
+/** A finding's anchor on the project's Reviews page. */
+export const systemFindingAnchor = (type: SystemReviewType, findingId: string) =>
+  `finding-${type}-${findingId}`;
+
 // ── Reviews page (AI-584) ────────────────────────────────────────────────────
 
 /** Where Andy starts a review of a type: an app path (`/p/…`) or an external URL. */
@@ -360,6 +479,14 @@ export const ProjectSystemReviews = z.object({
   projectKey: z.string(),
   projectName: z.string(),
   types: z.array(SystemReviewTypeState),
+  /**
+   * Weekly summaries (AI-593), newest first, `done` only: the latest and up to
+   * SYSTEM_REVIEW_SUMMARY_LIMITS.history earlier ones (across projects, the latest only).
+   */
+  summaries: z
+    .array(SystemReviewSummary)
+    .max(SYSTEM_REVIEW_SUMMARY_LIMITS.history + 1)
+    .default([]),
 });
 export type ProjectSystemReviews = z.infer<typeof ProjectSystemReviews>;
 

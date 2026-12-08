@@ -226,6 +226,10 @@ export const STEP_LABELS: Record<RunStep, RoutingLabel> = {
     name: "Weekly product review",
     description: "Reviews what shipped against the brief once a week",
   },
+  "summary-chat": {
+    name: "Weekly summary",
+    description: "One Claude turn writing the week's state-of-the-system summary from the reviews",
+  },
 };
 
 /** The two step groups (AI-439): where each runs and what pays for it. */

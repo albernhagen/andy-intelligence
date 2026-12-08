@@ -6,6 +6,7 @@ import {
   type DependencyAlerts,
   type EventActor,
   type SystemReviewAlert,
+  type SystemReviewSummary,
   type WaitingEpicBreakdown,
   type WaitingMerge,
   type WaitingMilestoneInterview,
@@ -54,7 +55,17 @@ export interface DigestSources {
   alerts: () => Promise<Pick<DependencyAlerts, "groups">>;
   /** Stale, failed or long-open review rows (AI-591); absent: none. */
   systemReviews?: () => Promise<readonly SystemReviewAlert[]>;
+  /** Weekly summaries written since the last digest (AI-593); absent: none. */
+  summaries?: () => Promise<
+    readonly { projectId: string; projectKey: string; summary: SystemReviewSummary }[]
+  >;
 }
+
+/**
+ * How far back a digest looks for new weekly summaries (AI-593): one digest a day, so each
+ * summary is named in exactly one digest, the first after it is written.
+ */
+export const DIGEST_SUMMARY_WINDOW_MS = 24 * 3_600_000;
 
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
@@ -85,7 +96,7 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
     }
   };
 
-  const [inbox, plans, breakdowns, interviews, reviews, merges, alerts, systemReviews] =
+  const [inbox, plans, breakdowns, interviews, reviews, merges, alerts, systemReviews, summaries] =
     await Promise.all([
       settle("needs-you", s.needsYou, null),
       settle("plans", s.plans, []),
@@ -99,6 +110,7 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
         s.systemReviews ?? (() => Promise.resolve([])),
         [] as readonly SystemReviewAlert[],
       ),
+      settle("summaries", s.summaries ?? (() => Promise.resolve([])), []),
     ]);
 
   const items: DigestItem[] = [];
@@ -176,6 +188,15 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
       line: a.nextStep,
       // `href` is `/p/<project>/reviews#review-<type>`: its row on the Reviews page.
       link: `${appUrl}${a.href}`,
+    });
+  }
+  for (const { projectId, projectKey, summary } of summaries) {
+    items.push({
+      kind: "summary",
+      project: projectKey,
+      label: `Week of ${summary.week}, health: ${summary.health ?? "unknown"}`,
+      line: summary.headline ?? "This week's state of the system is written",
+      link: at(projectId, "/reviews#summary"),
     });
   }
   for (const m of merges.merges) {

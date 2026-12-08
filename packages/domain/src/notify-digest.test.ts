@@ -169,6 +169,28 @@ describe("composeDigest", () => {
     expect(composeDigest([], APP)).toBeNull();
   });
 
+  const summaryItem = {
+    kind: "summary" as const,
+    project: "AI",
+    label: "Week of 2026-12-07, health: watch",
+    line: "One high finding open.",
+    link: `${APP}/p/ai/reviews#summary`,
+  };
+
+  it("GivenOnlyAWeeklySummary_WhenComposed_ThenSentAsNewsNotAsAThingWaiting", () => {
+    const notice = composeDigest([summaryItem], APP)!;
+    expect(notice.title).toBe("andy-intelligence: this week's state of the system");
+    expect(notice.body).toContain("Nothing waits on you.");
+    expect(notice.body).toContain("Weekly state of the system (1)");
+    expect(notice.body).toContain(`${APP}/p/ai/reviews#summary`);
+  });
+
+  it("GivenASummaryAndATicket_WhenComposed_ThenOnlyTheTicketCountsAsWaiting", () => {
+    const notice = composeDigest([ticket(1), summaryItem], APP)!;
+    expect(notice.title).toBe("andy-intelligence: 1 thing needs you today");
+    expect(notice.body).toContain("1 thing waits on you across 1 project.");
+  });
+
   it("GivenItemsOfSeveralKinds_WhenComposed_ThenPlanningFirstAndEachLineLinked", () => {
     const notice = composeDigest(
       [

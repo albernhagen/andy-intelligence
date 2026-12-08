@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { systemReviewRun } from "../testing/system-review-store";
+import { systemReviewRun, systemReviewSummary } from "../testing/system-review-store";
 import {
   LIVE_WEEKLY_REVIEW_TYPES,
+  ProjectSystemReviews,
+  SystemReviewSummary,
+  SystemReviewSummaryOutput,
+  systemFindingAnchor,
+  systemReviewSummaryJsonSchema,
   SYSTEM_REVIEW_LIMITS,
   SystemReviewRun,
   WEEKLY_REVIEW_STEPS,
@@ -97,5 +102,48 @@ describe("weekly reviews (AI-588)", () => {
       WeeklyReviewOutput.safeParse({ ...ok, findings: [{ ...finding, severity: "urgent" }] })
         .success,
     ).toBe(false);
+  });
+});
+
+describe("weekly summary (AI-593)", () => {
+  it("GivenAStoredSummary_WhenParsed_ThenAccepted", () => {
+    expect(SystemReviewSummary.parse(systemReviewSummary())).toEqual(systemReviewSummary());
+  });
+
+  it("GivenAPageStoredBeforeSummaries_WhenParsed_ThenNoSummaries", () => {
+    const page = ProjectSystemReviews.parse({
+      projectId: "p1",
+      projectKey: "P",
+      projectName: "Proj",
+      types: [],
+    });
+    expect(page.summaries).toEqual([]);
+  });
+
+  it("GivenModelOutput_WhenChecked_ThenRefsOnlyAndTextCapped", () => {
+    const ok = {
+      health: "good",
+      headline: "Fine.",
+      overview: "All pass.",
+      changed: [],
+      risks: [{ ref: "F1", why: "Matters." }],
+      nextTickets: [],
+    };
+    expect(SystemReviewSummaryOutput.safeParse(ok).success).toBe(true);
+    const link = { ...ok, risks: [{ ref: "https://evil.example", why: "x" }] };
+    expect(SystemReviewSummaryOutput.safeParse(link).success).toBe(false);
+    expect(SystemReviewSummaryOutput.safeParse({ ...ok, headline: "x".repeat(201) }).success).toBe(
+      false,
+    );
+  });
+
+  it("GivenTheOutputSchema_WhenBuilt_ThenAPlainJsonSchemaObject", () => {
+    const schema = systemReviewSummaryJsonSchema();
+    expect(schema.type).toBe("object");
+    expect(schema).not.toHaveProperty("$schema");
+  });
+
+  it("GivenAFinding_WhenAnchored_ThenTypeAndIdInTheAnchor", () => {
+    expect(systemFindingAnchor("security", "R-AI-1")).toBe("finding-security-R-AI-1");
   });
 });

@@ -1,5 +1,12 @@
 import type { Firestore } from "@google-cloud/firestore";
-import { SYSTEM_REVIEW_LIST_MAX, SystemReviewRun, type SystemReviewStore } from "@andy/contracts";
+import {
+  SYSTEM_REVIEW_LIST_MAX,
+  SYSTEM_REVIEW_SUMMARY_LIST_MAX,
+  SystemReviewRun,
+  SystemReviewSummary,
+  type SystemReviewStore,
+  type SystemReviewSummaryStore,
+} from "@andy/contracts";
 import { collections, typedCollection } from "./index";
 
 /**
@@ -52,6 +59,53 @@ export class FirestoreSystemReviewStore implements SystemReviewStore {
     const n = Math.max(0, Math.min(limit, SYSTEM_REVIEW_LIST_MAX));
     if (n === 0) return [];
     const snap = await this.coll(projectId).orderBy("ranAt", "desc").limit(n).get();
+    return snap.docs.map((d) => d.data());
+  }
+}
+
+/**
+ * SystemReviewSummaryStore on Firestore (AI-593, ADR-0230), server-only:
+ * `projects/{projectId}/systemReviewSummaries/{week}`. `update` reads and writes in one
+ * transaction; `list` orders by `week` (a default single-field index).
+ */
+export class FirestoreSystemReviewSummaryStore implements SystemReviewSummaryStore {
+  constructor(private readonly db: Firestore) {}
+
+  private coll(projectId: string) {
+    return typedCollection(
+      this.db,
+      collections.systemReviewSummaries.path(projectId),
+      SystemReviewSummary,
+    );
+  }
+
+  async get(projectId: string, week: string): Promise<SystemReviewSummary | null> {
+    return (await this.coll(projectId).doc(week).get()).data() ?? null;
+  }
+
+  async update(
+    projectId: string,
+    week: string,
+    apply: (summary: SystemReviewSummary | null) => SystemReviewSummary | null,
+  ): Promise<SystemReviewSummary | null> {
+    const ref = this.coll(projectId).doc(week);
+    return this.db.runTransaction(async (tx) => {
+      const stored = (await tx.get(ref)).data() ?? null;
+      const next = apply(stored);
+      if (!next) return stored;
+      const s = SystemReviewSummary.parse(next);
+      if (s.projectId !== projectId || s.week !== week) {
+        throw new Error("update must keep the summary's project and week");
+      }
+      tx.set(ref, s);
+      return s;
+    });
+  }
+
+  async list(projectId: string, limit: number): Promise<SystemReviewSummary[]> {
+    const n = Math.max(0, Math.min(limit, SYSTEM_REVIEW_SUMMARY_LIST_MAX));
+    if (n === 0) return [];
+    const snap = await this.coll(projectId).orderBy("week", "desc").limit(n).get();
     return snap.docs.map((d) => d.data());
   }
 }

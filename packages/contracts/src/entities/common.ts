@@ -94,6 +94,7 @@ export const RunStep = z.enum([
   "architecture-review",
   "design-review",
   "product-review",
+  "summary-chat",
 ]);
 export type RunStep = z.infer<typeof RunStep>;
 

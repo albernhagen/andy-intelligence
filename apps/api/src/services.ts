@@ -40,6 +40,7 @@ import {
   SystemReviewService,
   WeeklyReviewService,
   SystemReviewAlertsReader,
+  SystemReviewSummaryService,
   SystemReviewsPage,
   WEEKLY_REVIEW_KINDS,
   productReviewKind,
@@ -141,7 +142,8 @@ import { OnboardingReader } from "./onboarding";
 import { RepoChoicesReader } from "./github/repo-choices";
 import { SpendSettingsService } from "./spend";
 import { ProjectLogoService } from "./project-logos";
-import { readDigestItems, type DigestSources } from "./notify-digest";
+import { chatSummaryWriter } from "./system-review-summary";
+import { DIGEST_SUMMARY_WINDOW_MS, readDigestItems, type DigestSources } from "./notify-digest";
 
 /**
  * The domain services every route module and MCP tool share, built once per app (one
@@ -190,6 +192,8 @@ export interface Services extends Required<ToolServices> {
   systemReviewsPage: SystemReviewsPage | null;
   /** Stale, failed and long-open review rows in Needs-you (AI-591); null without the record. */
   systemReviewAlerts: SystemReviewAlertsReader | null;
+  /** Weekly summaries (AI-593); null without the record, its summary store or chat. */
+  systemReviewSummaries: SystemReviewSummaryService | null;
   /** AI-626: each PR's failed checks and merge, for the dashboards; null without GitHub. */
   prOutcomes: PrOutcomes | null;
 }
@@ -236,6 +240,7 @@ export const METERED_READS = {
   milestones: ["list", "get"],
   milestoneReviews: ["get", "listOpen"],
   systemReviews: ["get", "list"],
+  systemReviewSummaries: ["get", "list"],
   quota: ["latest", "clearsSince"],
   nightLaunches: ["get", "listForProject", "findActive"],
   deployments: ["get", "list", "latestGood"],
@@ -959,7 +964,21 @@ export function createServices(raw: AppDeps): Services {
           deps.milestoneReviews,
           reviews,
           now,
+          deps.systemReviewSummaries ?? null,
         )
+      : null;
+  // AI-593: the weekly summary, written by one capped chat turn per project and week after the
+  // weekly review pass; null without the record, the summary store or the chat gateway.
+  const systemReviewSummaries: SystemReviewSummaryService | null =
+    deps.systemReviews && deps.systemReviewSummaries && chat
+      ? new SystemReviewSummaryService({
+          tracker: deps.tracker,
+          reviews: deps.systemReviews,
+          summaries: deps.systemReviewSummaries,
+          runs: deps.runs,
+          writer: chatSummaryWriter(chat),
+          now,
+        })
       : null;
   // AI-591: review rows in Needs-you, read from the record and the weekly tasks (cached a minute).
   const systemReviewAlerts: SystemReviewAlertsReader | null = deps.systemReviews
@@ -1167,6 +1186,7 @@ export function createServices(raw: AppDeps): Services {
     weeklyReviews,
     systemReviewsPage,
     systemReviewAlerts,
+    systemReviewSummaries,
     configProposals,
     configRevert,
     routing,
@@ -1310,6 +1330,11 @@ function digestSources(s: Services): DigestSources {
     alerts: () => s.dependencyAlertsReadOnly.read(),
     // AI-591: every project's review rows (the digest goes to the owner).
     systemReviews: async () => (s.systemReviewAlerts ? s.systemReviewAlerts.read() : []),
+    // AI-593: summaries written since the last digest went (a day back), each named once.
+    summaries: async () =>
+      s.systemReviewSummaries
+        ? s.systemReviewSummaries.writtenSince(s.now().getTime() - DIGEST_SUMMARY_WINDOW_MS)
+        : [],
   };
 }
 

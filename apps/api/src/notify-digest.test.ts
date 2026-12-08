@@ -163,6 +163,36 @@ describe("readDigestItems", () => {
     );
   });
 
+  it("GivenAWeeklySummaryWrittenToday_WhenRead_ThenOneLineLinkingTheSummary", async () => {
+    const items = await readDigestItems(
+      sources({
+        needsYou: async () => ({ questions: [], tickets: [] }),
+        summaries: async () => [
+          {
+            projectId: "ai",
+            projectKey: "AI",
+            summary: {
+              week: "2026-12-07",
+              health: "watch",
+              headline: "One high finding.",
+            } as never,
+          },
+        ],
+      }),
+      APP,
+    );
+    const summary = items.filter((i) => i.kind === "summary");
+    expect(summary).toEqual([
+      {
+        kind: "summary",
+        project: "AI",
+        label: "Week of 2026-12-07, health: watch",
+        line: "One high finding.",
+        link: `${APP}/p/ai/reviews#summary`,
+      },
+    ]);
+  });
+
   it("GivenOneSourceFails_WhenRead_ThenTheRestStillList", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     const items = await readDigestItems(

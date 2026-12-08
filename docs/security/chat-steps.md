@@ -46,3 +46,12 @@ As the plan chat, except:
 - **Sent:** the epic data a plan-epic task gets (epic, milestone and case, children's titles, send-back note, answers), the draft under review and the brief (cut at 40,000 characters): escaped, untrusted. No repo access, no fetch.
 - **Output tool:** `propose_tickets`: checked with `EpicBreakdownProposal` and stored as the waiting draft as Andy; question ids from the chat run. A failing or cut-off draft stores nothing.
 - **Not a conversation:** nothing is stored but the draft. The run carries the epic; one draft per epic in flight.
+
+## Weekly summary (AI-593, ADR-0230, R-AI-593)
+
+As the plan chat, except:
+
+- **Entry points:** none of its own: the weekly review pass (`POST /system-reviews/weekly-pass`, the watchdog queue's OIDC token) runs it. Read through `GET /api/projects/:id/system-reviews`, `GET /api/system-reviews` and MCP `system_reviews`.
+- **Sent:** the project's stored review runs (verdicts, summaries cut at 1,200 characters, open findings ≤ 30 with evidence cut at 300), trends and last week's summary: escaped, untrusted. No repo access, no fetch.
+- **Output tool:** `write_summary`: checked with `SystemReviewSummaryOutput`; risks are refs resolved to stored findings and linked by the system. A failing or cut-off answer stores `failed` with why.
+- **Automatic spend:** one per project a week, 2 tries, 1 per pass, $0.50 and 2,000 output tokens per turn, under the spend caps.

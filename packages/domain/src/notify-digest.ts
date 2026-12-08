@@ -49,6 +49,7 @@ export type DigestItemKind =
   | "breakdown"
   | "review"
   | "system-review"
+  | "summary"
   | "merge"
   | "alert";
 
@@ -71,6 +72,8 @@ const SECTIONS: readonly { title: string; kinds: readonly DigestItemKind[] }[] =
   { title: "Tickets waiting on you", kinds: ["ticket"] },
   { title: "Milestone reviews", kinds: ["review"] },
   { title: "System reviews", kinds: ["system-review"] },
+  // AI-593: news, not an ask: named once, the day after it is written.
+  { title: "Weekly state of the system", kinds: ["summary"] },
   { title: "PRs waiting for your merge", kinds: ["merge"] },
   { title: "Security alerts", kinds: ["alert"] },
 ];
@@ -272,11 +275,16 @@ export function composeDigest(items: readonly DigestItem[], appUrl: string): Not
   if (items.length === 0) return null;
   const inbox = `${appUrl}/all/inbox`;
   const safeLink = (link: string) => (link.startsWith(`${appUrl}/`) ? link : inbox);
-  const projects = new Set(items.map((i) => i.project)).size;
-  const lines = [
-    `${count(items.length, "thing")} ${items.length === 1 ? "waits" : "wait"} on you across ${count(projects, "project")}.`,
-    "",
-  ];
+  // Weekly summaries (AI-593) are news, not asks: they never count as things waiting.
+  const asks = items.filter((i) => i.kind !== "summary");
+  const projects = new Set(asks.map((i) => i.project)).size;
+  const lines =
+    asks.length > 0
+      ? [
+          `${count(asks.length, "thing")} ${asks.length === 1 ? "waits" : "wait"} on you across ${count(projects, "project")}.`,
+          "",
+        ]
+      : ["Nothing waits on you. This week's state of the system is written.", ""];
   for (const section of SECTIONS) {
     const inSection = items.filter((i) => section.kinds.includes(i.kind));
     if (inSection.length === 0) continue;
@@ -294,7 +302,10 @@ export function composeDigest(items: readonly DigestItem[], appUrl: string): Not
   }
   lines.push(`Inbox: ${inbox}`, `Change the time or turn this off: ${appUrl}/settings/email`);
   return {
-    title: `andy-intelligence: ${count(items.length, "thing")} need${items.length === 1 ? "s" : ""} you today`,
+    title:
+      asks.length > 0
+        ? `andy-intelligence: ${count(asks.length, "thing")} need${asks.length === 1 ? "s" : ""} you today`
+        : "andy-intelligence: this week's state of the system",
     body: lines.join("\n"),
     urgency: "low",
     link: inbox,
