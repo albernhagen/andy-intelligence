@@ -197,6 +197,7 @@ describe("executor publish", () => {
     for (const report of [
       { status: "succeeded", output },
       { status: "succeeded", output: huge },
+      { status: "succeeded", output: { ...output, verification: [] } },
       { summary: "done" },
       null,
     ]) {

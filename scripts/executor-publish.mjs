@@ -411,14 +411,18 @@ export function pullRequest({
   ];
   // Agent text below: a label line in it would be read as the note (the check takes each label's
   // first line), so a zero-width space breaks every label there.
-  const verification = output
+  const verification = output?.verification.length
     ? output.verification.flatMap((c) => [
         `- \`${neutralize(c.command).replace(/`/g, "'")}\`: ${c.passed ? "passed" : "**failed**"}`,
         ...(c.output
           ? ["", "  ````text", neutralize(c.output).replace(/^/gm, "  "), "  ````", ""]
           : []),
       ])
-    : ["None: the run returned no structured result. This repo's checks run on this PR."];
+    : [
+        output
+          ? "None reported by the run. This repo's checks run on this PR."
+          : "None: the run returned no structured result. This repo's checks run on this PR.",
+      ];
   // AI-666: the required sections (PR_SECTIONS in packages/domain/src/release-note.ts, held equal
   // by a test) come first, each never empty, so the release-note check always passes; the
   // summary is cut so the size limit can't drop them.
