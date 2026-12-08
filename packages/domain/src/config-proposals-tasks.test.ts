@@ -26,6 +26,7 @@ import {
   type TaskProposalLimits,
   type TaskTicket,
 } from "./config-proposals-tasks";
+import { CHAT_STEPS } from "./chat-route";
 
 const NOW = new Date("2026-12-01T12:00:00.000Z");
 const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString();
@@ -95,7 +96,8 @@ describe("taskCauses", () => {
   });
 
   it("GivenEveryAgentStepAndCause_WhenCounted_ThenTheLookupCapCoversEveryKind", () => {
-    const steps = RunStep.options.filter((s) => !s.endsWith("-chat"));
+    const chat: readonly string[] = CHAT_STEPS;
+    const steps = RunStep.options.filter((s) => !chat.includes(s));
     expect(steps.length * TaskCause.options.length).toBeLessThanOrEqual(
       TASK_PROPOSAL_LIMITS.maxDecisionLookups,
     );

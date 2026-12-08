@@ -38,6 +38,7 @@ export const CHAT_STEPS = [
   "refine-chat",
   "epic-chat",
   "summary-chat",
+  "chat",
 ] as const satisfies readonly RunStep[];
 export type ChatStep = (typeof CHAT_STEPS)[number];
 
@@ -52,6 +53,7 @@ export const UI_STEP_CHAT: Readonly<Record<UiStep, ChatStep>> = {
   ideate: "ideate-chat",
   refine: "refine-chat",
   epic: "epic-chat",
+  chat: "chat",
 };
 
 /** The UI step a chat step runs inline, or null when it has no agent form. */

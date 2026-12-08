@@ -199,6 +199,7 @@ describe("chatRouteFor with step modes (AI-531)", () => {
       ideate: "inline",
       refine: "inline",
       epic: "inline",
+      chat: "inline",
     });
     expect(stepModeOf("brief", {})).toBe("inline");
   });
