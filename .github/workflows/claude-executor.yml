@@ -737,6 +737,30 @@ jobs:
         if: steps.mode.outputs.edits == 'true' && hashFiles('pnpm-lock.yaml') != ''
         run: pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --store-dir "$RUNNER_TEMP/pnpm-store"
 
+      # AI-655 (ADR-0235): Go modules, as ADR-0072 does for pnpm. The sandbox can't reach the Go
+      # module proxy, so every tracked go.mod's modules (from the commit the agent starts from,
+      # read through the pre-agent .git copy) are downloaded here, outside the sandbox, into
+      # /tmp/go-mod: readable inside, not writable (only /tmp/agent is). `go mod download` fetches
+      # files only, from proxy.golang.org checked against sum.golang.org; GOTOOLCHAIN=local keeps
+      # go from fetching another toolchain, so no module or project code runs in this job.
+      - name: Find Go modules (build)
+        id: go
+        if: steps.mode.outputs.edits == 'true'
+        run: GIT_DIR="$RUNNER_TEMP/pristine.git" node "$RUNNER_TEMP/platform/scripts/executor-go.mjs" dirs
+      - name: Set up Go (build)
+        if: steps.go.outputs.found == 'true'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - name: Download Go modules (build)
+        if: steps.go.outputs.found == 'true'
+        timeout-minutes: 10
+        env:
+          DIRS: ${{ steps.go.outputs.dirs }}
+          GOMODCACHE: /tmp/go-mod
+        run: WORKSPACE="$GITHUB_WORKSPACE" node "$RUNNER_TEMP/platform/scripts/executor-go.mjs" download
+
       # Design review (AI-589): the default branch's latest screen renders, which the UI check
       # caches on each push to it (`ui-screens-<sha>`, AI-509), into `screenshot-base/` for the
       # agent to Read. The control plane dispatches agent-run.yml on the default branch, so
@@ -778,6 +802,17 @@ jobs:
           # pnpm's cache and state default to ~/.cache and ~/.local/state, unreadable in the sandbox.
           npm_config_cache_dir: ${{ steps.mode.outputs.edits == 'true' && '/tmp/agent/pnpm-cache' || '' }}
           npm_config_state_dir: ${{ steps.mode.outputs.edits == 'true' && '/tmp/agent/pnpm-state' || '' }}
+          # AI-655 (ADR-0235): Go offline from the module cache downloaded above (read-only here);
+          # its build cache and GOPATH in the writable /tmp/agent; no go env file or telemetry
+          # (both under ~/.config, which the sandbox hides).
+          GOPROXY: ${{ steps.go.outputs.found == 'true' && 'off' || '' }}
+          GOFLAGS: ${{ steps.go.outputs.found == 'true' && '-mod=mod' || '' }}
+          GOMODCACHE: ${{ steps.go.outputs.found == 'true' && '/tmp/go-mod' || '' }}
+          GOCACHE: ${{ steps.go.outputs.found == 'true' && '/tmp/agent/go-build' || '' }}
+          GOPATH: ${{ steps.go.outputs.found == 'true' && '/tmp/agent/go' || '' }}
+          GOTOOLCHAIN: ${{ steps.go.outputs.found == 'true' && 'local' || '' }}
+          GOENV: ${{ steps.go.outputs.found == 'true' && 'off' || '' }}
+          GOTELEMETRY: ${{ steps.go.outputs.found == 'true' && 'off' || '' }}
         with:
           claude_code_oauth_token: ${{ inputs.credential == 'subscription' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
           anthropic_api_key: ${{ inputs.credential == 'api_key' && secrets.ANTHROPIC_API_KEY || '' }}
@@ -801,12 +836,29 @@ jobs:
             ${{ steps.procedure.outputs.schema_args }}
             ${{ needs.context.outputs.no_tools == 'true' && '--disallowedTools "Read,Glob,Grep,Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task"' || (needs.context.outputs.step == 'draft-brief' && format('--allowedTools "Read,Glob,Grep{0}" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebSearch,Task{1}"', needs.context.outputs.fetch_allow, needs.context.outputs.fetch_deny)) || (needs.context.outputs.step == 'verify' && format('--allowedTools "Read,Glob,Grep,WebFetch(domain:{0})" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebSearch,Task"', needs.context.outputs.verify_host) || (needs.context.outputs.read_only == 'true' && '--allowedTools "Read,Glob,Grep" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch"' || '')) }}
 
+      # AI-655 (ADR-0235): the tracked paths the sandbox kept read-only (IDE folders) that the
+      # agent listed in `deletePaths`, deleted here, outside the sandbox, from the platform's
+      # script. Literal paths only, expanded to the files tracked at the base commit (pre-agent
+      # .git copy); nothing is deleted if any is invalid, untracked or protected (the profile's
+      # Edit denies and the base commit's CODEOWNERS, as publish checks), and never through a
+      # symlinked directory. They join the change's deleted-files list (AI-652), which publish checks again.
+      - name: Apply the agent's deletions (build)
+        id: deletions
+        if: always() && steps.mode.outputs.edits == 'true' && steps.claude.outcome != 'skipped'
+        env:
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+        run: |
+          WORKSPACE="$GITHUB_WORKSPACE" GIT_DIR="$RUNNER_TEMP/pristine.git" \
+            PROFILE="$RUNNER_TEMP/platform/platform/executor/profile.json" \
+            node "$RUNNER_TEMP/platform/scripts/executor-delete.mjs"
+
       # Build only. The checkout is hostile now: git reads the copy of .git taken before the agent
       # (no hooks, fsmonitor or filters the agent could plant), and the change leaves as a patch.
       - name: Collect the change (build)
         id: change
         if: always() && steps.mode.outputs.edits == 'true' && steps.claude.outcome != 'skipped'
         env:
+          DELETE_ERROR: ${{ steps.deletions.outputs.error }}
           MAX_PATCH_BYTES: 5242880
         run: |
           export GIT_DIR="$RUNNER_TEMP/pristine.git" GIT_WORK_TREE="$GITHUB_WORKSPACE"
@@ -831,6 +883,7 @@ jobs:
             fail "Couldn't restore the checkout's .git after the agent."
           fi
           [ -z "$tampered" ] || fail "The agent changed .git: $(tr '\n' ' ' <<<"$tampered")(refusing to publish)."
+          [ -z "$DELETE_ERROR" ] || fail "$DELETE_ERROR"
           # Empty files the sandbox left at its protected paths are not the agent's change (AI-42).
           WORKSPACE="$GITHUB_WORKSPACE" MANIFEST="$RUNNER_TEMP/workspace-before.manifest" \
             node "$RUNNER_TEMP/platform/scripts/executor-publish.mjs" drop-placeholders \
