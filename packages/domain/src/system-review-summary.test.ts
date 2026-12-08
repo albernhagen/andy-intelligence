@@ -22,6 +22,7 @@ import {
   type SummaryTurnOutcome,
   type SummaryWriter,
 } from "./system-review-summary";
+import { DomainError } from "./errors";
 import { projectSystemReviews } from "./system-reviews-page";
 
 const NOW = new Date("2026-12-09T12:00:00.000Z"); // a Wednesday; its week is 2026-12-07
@@ -236,6 +237,23 @@ describe("summaryInput and resolveSummary", () => {
     expect(resolved.fields.health).toBe("watch");
   });
 
+  it("GivenModelTextWithLinks_WhenResolved_ThenEveryUrlIsRemoved", () => {
+    const { refs } = summaryInput(page, null, WEEK);
+    const resolved = resolveSummary(
+      output({
+        headline: "Log in at https://evil.example/x now",
+        overview: "See [here](http://evil.example) or www.evil.example",
+        changed: ["mailto:a@b.c"],
+      }),
+      refs,
+      "p1",
+    );
+    if ("problem" in resolved) throw new Error(resolved.problem);
+    const text = JSON.stringify(resolved.fields);
+    expect(text).not.toMatch(/evil\.example|mailto:/);
+    expect(resolved.fields.headline).toBe("Log in at [link removed] now");
+  });
+
   it("GivenOutputBreakingTheContract_WhenResolved_ThenAProblem", () => {
     const { refs } = summaryInput(page, null, WEEK);
     expect(resolveSummary(output({ health: "great" }), refs, "p1")).toMatchObject({
@@ -332,7 +350,7 @@ describe("SystemReviewSummaryService", () => {
   it("GivenATurnThatThrowsOrIsCutOffOrBreaksTheContract_WhenPassed_ThenFailedNotThrown", async () => {
     for (const turn of [
       async (): Promise<SummaryTurnOutcome> => {
-        throw new Error("a chat turn is already running for this project");
+        throw new DomainError("run_limit", "a chat turn is already running for this project");
       },
       async (): Promise<SummaryTurnOutcome> => ({
         kind: "done",
@@ -356,7 +374,9 @@ describe("SystemReviewSummaryService", () => {
     let busy = 2;
     const { service, summaries } = await setup({
       turn: async () => {
-        if (busy-- > 0) throw new Error("a chat turn is already running for this project");
+        if (busy-- > 0) {
+          throw new DomainError("run_limit", "a chat turn is already running for this project");
+        }
         return { kind: "done", runId: "run-3", toolInput: goodOutput, cutOff: false };
       },
     });
@@ -365,6 +385,16 @@ describe("SystemReviewSummaryService", () => {
     await service.pass();
     expect(await service.pass()).toEqual([{ projectId: "p1", outcome: "written" }]);
     expect(await summaries.get("p1", WEEK)).toMatchObject({ status: "done", attempts: 1 });
+  });
+
+  it("GivenAThrowThatIsNotAGatewayRefusal_WhenPassed_ThenTheTryCounts", async () => {
+    const { service, summaries } = await setup({
+      turn: async () => {
+        throw new Error("run record unwritable");
+      },
+    });
+    await service.pass();
+    expect(await summaries.get("p1", WEEK)).toMatchObject({ status: "failed", attempts: 1 });
   });
 
   it("GivenChatOff_WhenPassed_ThenNothingClaimedOrSpent", async () => {

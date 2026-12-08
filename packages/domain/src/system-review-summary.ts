@@ -25,6 +25,7 @@ import {
   type SystemReviewType,
   type WorkTracker,
 } from "@andy/contracts";
+import { DomainError } from "./errors";
 import { projectSystemReviews } from "./system-reviews-page";
 import { projectSkipReason, weekOf } from "./weekly-reviews";
 
@@ -318,7 +319,7 @@ export function resolveSummary(
       .join("; ");
     return { problem: `the summary was rejected (${issues})` };
   }
-  const o = checked.data;
+  const o = noLinks(checked.data);
   const seen = new Set<string>();
   const risks: SystemReviewSummaryRisk[] = [];
   for (const r of o.risks) {
@@ -346,6 +347,21 @@ export function resolveSummary(
       risks: worstFirst(risks),
       nextTickets: o.nextTickets,
     },
+  };
+}
+
+const URLS = /\b(?:[a-z][a-z0-9+.-]*:\/\/|www\.|mailto:)\S*/gi;
+/** Model text with every URL replaced: links on the page and in email are the system's only. */
+const unlink = (s: string) => s.replace(URLS, "[link removed]");
+
+function noLinks(o: SystemReviewSummaryOutput): SystemReviewSummaryOutput {
+  return {
+    ...o,
+    headline: unlink(o.headline),
+    overview: unlink(o.overview),
+    changed: o.changed.map(unlink),
+    risks: o.risks.map((r) => ({ ...r, why: unlink(r.why) })),
+    nextTickets: o.nextTickets.map((t) => ({ title: unlink(t.title), why: unlink(t.why) })),
   };
 }
 
@@ -514,8 +530,9 @@ export class SystemReviewSummaryService {
         maxMicroUsd: SL.maxMicroUsd,
       });
     } catch (err) {
-      // Busy (a chat turn in flight for the project), a refused reservation: tried again later.
-      return fail(errorText(err), null, false);
+      // The gateway's refusals before any call (busy: a chat turn in flight; a refused request)
+      // are DomainErrors: the try is given back. Any other throw may follow a paid call: it counts.
+      return fail(errorText(err), null, !(err instanceof DomainError));
     }
     if (turn.kind === "off") return fail(turn.reason, null, false);
     if (turn.kind === "failed") return fail(turn.reason, turn.runId);
