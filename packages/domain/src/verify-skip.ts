@@ -15,9 +15,13 @@ export const NOT_VERIFIED_WORDS = "deployed, not verified";
  * ADR-0239: a project's verify tasks are skipped while its last `SKIP_AFTER_EMPTY` verdicts on
  * the environment each checked no criterion; once the newest of them is `SKIP_PROBE_MS` old one
  * task runs again, so a change (a public page, a signed-in identity) is noticed within a day.
+ * A window also ends after `SKIP_MAX_DEPLOYS` skipped deployments, so model-written verdicts
+ * can't switch verification off for a busy day (R-AI-668).
  */
 export const SKIP_AFTER_EMPTY = 3;
 export const SKIP_PROBE_MS = 24 * 60 * 60 * 1000;
+/** Deployments one skip window may cover before a task runs anyway (R-AI-668). */
+export const SKIP_MAX_DEPLOYS = 5;
 
 /**
  * Why `current`'s verify task would check nothing, or null to run it. `recent`: the project's
@@ -28,8 +32,13 @@ export function verifySkipReason(
   current: Pick<Deployment, "id" | "environment">,
   now: Date,
 ): string | null {
-  const verdicts = recent
-    .filter((d) => d.id !== current.id)
+  const others = recent.filter((d) => d.id !== current.id);
+  const lastVerdict = others.findIndex((d) => typeof d.verification?.checked === "number");
+  const skippedSince = others
+    .slice(0, lastVerdict < 0 ? others.length : lastVerdict)
+    .filter((d) => d.verification?.status === "skipped").length;
+  if (skippedSince >= SKIP_MAX_DEPLOYS) return null;
+  const verdicts = others
     .flatMap((d) =>
       typeof d.verification?.checked === "number"
         ? [{ checked: d.verification.checked, at: Date.parse(d.verification.updatedAt) }]
