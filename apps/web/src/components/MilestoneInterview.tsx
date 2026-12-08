@@ -218,7 +218,8 @@ function Interview({
       {epics > 0 && (
         <p className="text-xs text-muted-foreground">
           Accept creates {count(epics, "epic")} on this milestone and {count(stories, "ticket")}{" "}
-          under them, in Ideas. Nothing builds until you move a ticket on.
+          under them. Tickets that meet the Definition of Ready go to Ready, where auto-build takes
+          them; the rest go to Up next for auto-refine.
           {questions.length > 0 &&
             " Unanswered questions keep Claude's recommendation: accepting takes the proposal as it is."}
         </p>

@@ -83,7 +83,10 @@ const routes = {
       body: { content: { "application/json": { schema: EpicBreakdownDecision } }, required: true },
     },
     responses: {
-      200: json(BreakdownDecisionResult, "Decided; tickets created in Ideas on approval"),
+      200: json(
+        BreakdownDecisionResult,
+        "Decided; on approval, tickets created and sent on to Ready or Up next (or kept in Ideas)",
+      ),
       ...errors,
     },
   }),
