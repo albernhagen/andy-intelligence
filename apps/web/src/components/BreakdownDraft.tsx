@@ -135,7 +135,14 @@ export function WaitingDraft({
         </section>
       )}
       <DraftedTickets breakdown={breakdown} asked={asked} rows={rows} jump={jump} />
-      <Decide path={path} breakdown={breakdown} busy={busy} onSentBack={onSentBack} />
+      {/* A new draft starts its own choices (AI-638): every proposed split epic ticked. */}
+      <Decide
+        key={breakdown.proposedAt}
+        path={path}
+        breakdown={breakdown}
+        busy={busy}
+        onSentBack={onSentBack}
+      />
     </div>
   );
 }
@@ -426,6 +433,73 @@ function QuestionCount({ open, required }: { open: number; required: number }) {
   );
 }
 
+/** The approve button's words: what approval creates (tickets, and the split epics kept). */
+export function approveLabel(breakdown: EpicBreakdown, keptEpics: number): string {
+  const n = breakdown.proposal.tickets.length;
+  if (breakdown.status === "approving") {
+    return `Finish approval: ${breakdown.ticketIds.length} of ${n} tickets created`;
+  }
+  const tickets = `${n} ${n === 1 ? "ticket" : "tickets"}`;
+  const epics = keptEpics > 0 ? ` and ${keptEpics} ${keptEpics === 1 ? "epic" : "epics"}` : "";
+  return `Approve: create ${tickets}${epics}`;
+}
+
+/**
+ * AI-638: the further epics the draft proposes splitting off, each kept (ticked) or dropped before
+ * approval. A kept one becomes an epic on the same milestone with no tickets yet; its breakdown is
+ * drafted next (auto-plan, or Draft on that epic).
+ */
+function SplitEpics({
+  breakdown,
+  kept,
+  setKept,
+  disabled,
+}: {
+  breakdown: EpicBreakdown;
+  kept: number[];
+  setKept: (next: number[]) => void;
+  disabled: boolean;
+}) {
+  const split = breakdown.proposal.split ?? [];
+  if (split.length === 0) return null;
+  // A resumed approval creates what it first kept; the boxes show that and stay locked.
+  const locked = disabled || breakdown.status === "approving";
+  return (
+    <section
+      aria-label="Proposed split epics"
+      className="space-y-2 rounded-md border border-primary/40 bg-primary/5 p-3"
+    >
+      <div className="space-y-1">
+        <h4 className="text-sm font-semibold">
+          Split: {split.length} more {split.length === 1 ? "epic" : "epics"} proposed
+        </h4>
+        <p className="text-xs text-muted-foreground">
+          This epic holds more than one draft covers, so these tickets cover its first outcome. Each
+          ticked epic is created on the same milestone when you approve; its tickets are drafted
+          next. Untick any you don&apos;t want.
+        </p>
+      </div>
+      <ul className="space-y-2">
+        {split.map((epic, i) => (
+          <li key={i}>
+            <Checkbox
+              label={<InlineMarkdown noLinks>{epic.title}</InlineMarkdown>}
+              description={<InlineMarkdown noLinks>{epic.outcome}</InlineMarkdown>}
+              checked={kept.includes(i)}
+              disabled={locked}
+              onCheckedChange={(on) =>
+                setKept(
+                  on === true ? [...kept, i].sort((a, b) => a - b) : kept.filter((k) => k !== i),
+                )
+              }
+            />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** Approve (into Ideas or Up next) or Send back with a note, which redrafts at once (AI-527). */
 function Decide({
   path,
@@ -440,13 +514,18 @@ function Decide({
 }) {
   const api = useApi();
   const queryClient = useQueryClient();
-  const { tickets } = breakdown.proposal;
   const approving = breakdown.status === "approving";
   // AI-482, AI-639: approve and send on (Ready, else Up next), so auto-build and auto-refine take them.
   const [upNext, setUpNext] = useState(breakdown.toUpNext);
+  // AI-638: every proposed split epic starts ticked; a resumed approval shows what it kept.
+  const [kept, setKept] = useState<number[]>(
+    () => breakdown.splitKept ?? (breakdown.proposal.split ?? []).map((_, i) => i),
+  );
   const decide = useMutation({
     mutationFn: async (
-      body: { decision: "approved"; upNext: boolean } | { decision: "rejected"; reason: string },
+      body:
+        | { decision: "approved"; upNext: boolean; split: number[] }
+        | { decision: "rejected"; reason: string },
     ) =>
       unwrap(
         await api.POST("/api/projects/{projectId}/tickets/{ticketId}/breakdown/decision", {
@@ -464,6 +543,12 @@ function Decide({
   });
   return (
     <div className="space-y-3">
+      <SplitEpics
+        breakdown={breakdown}
+        kept={kept}
+        setKept={setKept}
+        disabled={decide.isPending || busy}
+      />
       <Checkbox
         label="Send on to build"
         description="Ready ones go to Ready for auto-build; the rest to Up next for auto-refine, in this order. Off: they land in Ideas."
@@ -476,11 +561,9 @@ function Decide({
           size="sm"
           className="h-11 sm:h-8"
           disabled={decide.isPending || busy}
-          onClick={() => decide.mutate({ decision: "approved", upNext })}
+          onClick={() => decide.mutate({ decision: "approved", upNext, split: kept })}
         >
-          {approving
-            ? `Finish approval: ${breakdown.ticketIds.length} of ${tickets.length} tickets created`
-            : `Approve: create ${tickets.length} ${tickets.length === 1 ? "ticket" : "tickets"}`}
+          {approveLabel(breakdown, kept.length)}
         </Button>
         {!approving && (
           <RejectControls

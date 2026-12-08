@@ -218,6 +218,8 @@ function TopLevelBreakdown({ ticket }: { ticket: Ticket }) {
             Approved: {current.ticketIds.length}{" "}
             {current.ticketIds.length === 1 ? "ticket" : "tickets"} created
             {current.toUpNext ? ", sent on to Ready or Up next." : " in Ideas."}
+            {current.splitEpicIds.length > 0 &&
+              ` ${current.splitEpicIds.length} split ${current.splitEpicIds.length === 1 ? "epic" : "epics"} created on the milestone; their tickets are drafted next.`}
           </p>
         ) : drafting ? (
           <p role="status" className="text-sm">

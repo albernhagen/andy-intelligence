@@ -78,6 +78,8 @@ const breakdown: EpicBreakdown = {
   questionIds: [],
   approvalLeaseUntil: null,
   toUpNext: false,
+  splitKept: null,
+  splitEpicIds: [],
   updatedAt: AT,
 };
 

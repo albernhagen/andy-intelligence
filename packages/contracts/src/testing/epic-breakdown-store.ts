@@ -32,6 +32,8 @@ export const breakdown = (over: Partial<EpicBreakdown> = {}): EpicBreakdown => (
   questionIds: [],
   approvalLeaseUntil: null,
   toUpNext: false,
+  splitKept: null,
+  splitEpicIds: [],
   updatedAt: "2026-11-25T12:00:00.000Z",
   ...over,
 });

@@ -72,7 +72,7 @@ export function registerEpicBreakdownTools(
     "approve_epic_breakdown",
     {
       description:
-        "Owner only. Approves the epic's waiting breakdown: creates its drafted tickets under the epic and, by default (upNext true), sends each on in draft order: Ready when it meets the Definition of Ready (auto-build takes it), else Up next (auto-refine readies it); upNext false keeps them in Ideas, in order, with type, size, acceptance criteria, touches and blockers set to the created keys. Starts no build itself (auto-build may); the draft's open questions are withdrawn (their recommendations stand). Approving again after a failure resumes without duplicates.",
+        "Owner only. Approves the epic's waiting breakdown: creates its drafted tickets under the epic and, by default (upNext true), sends each on in draft order: Ready when it meets the Definition of Ready (auto-build takes it), else Up next (auto-refine readies it); upNext false keeps them in Ideas, in order, with type, size, acceptance criteria, touches and blockers set to the created keys. A draft's proposed split epics (`breakdown.proposal.split`, each a title and outcome) are created too, each as a top-level epic on the same milestone with no tickets yet (auto-plan, when on, drafts their breakdowns next); `split` keeps only the listed ones and dismisses the rest. One already on the milestone with the same title is reused. Returns `tickets` and `epics` (the split epics). Starts no build itself (auto-build may); the draft's open questions are withdrawn (their recommendations stand). Approving again after a failure resumes without duplicates.",
       inputSchema: {
         ticket: EpicKey,
         upNext: z
@@ -81,16 +81,33 @@ export function registerEpicBreakdownTools(
           .describe(
             "true: send the tickets on to Ready or Up next (AI-482, AI-639). false: keep them in Ideas. Left out: the draft's stored choice, true for new drafts; a resumed approval keeps the first one's choice.",
           ),
+        split: z
+          .array(
+            z
+              .number()
+              .int()
+              .min(0)
+              .max(BREAKDOWN_LIMITS.split - 1),
+          )
+          .max(BREAKDOWN_LIMITS.split)
+          .optional()
+          .describe(
+            "AI-638: 0-based indexes into the draft's proposal.split to create as epics; the rest are dismissed. [] dismisses every one. Default: all proposed. A resumed approval keeps the first one's choice.",
+          ),
       },
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    ({ ticket, upNext }) =>
+    ({ ticket, upNext, split }) =>
       run(() =>
         breakdowns.decide(
           projectOf(ticket),
           ticket,
           // Left out: the draft's stored choice, true for new drafts (AI-639).
-          { decision: "approved", ...(upNext === undefined ? {} : { upNext }) },
+          {
+            decision: "approved",
+            ...(upNext === undefined ? {} : { upNext }),
+            ...(split === undefined ? {} : { split }),
+          },
           deps.actor,
         ),
       ),

@@ -47,6 +47,8 @@ const errors = {
 export const BreakdownDecisionResult = z.object({
   breakdown: EpicBreakdown,
   tickets: z.array(Ticket),
+  /** AI-638: the split epics approval created on the milestone. */
+  epics: z.array(Ticket),
 });
 
 const path = "/api/projects/{projectId}/tickets/{ticketId}/breakdown";
@@ -85,7 +87,7 @@ const routes = {
     responses: {
       200: json(
         BreakdownDecisionResult,
-        "Decided; on approval, tickets created and sent on to Ready or Up next (or kept in Ideas)",
+        "Decided; on approval, tickets created and sent on to Ready or Up next (or kept in Ideas), and kept split epics created on the milestone",
       ),
       ...errors,
     },

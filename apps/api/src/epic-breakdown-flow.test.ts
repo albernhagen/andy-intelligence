@@ -184,6 +184,28 @@ describe("epic breakdowns over MCP and REST (AI-383)", () => {
     ]);
   });
 
+  it("GivenSplitEpics_WhenApprovedOverMcpKeepingOne_ThenOnlyThatEpicIsCreatedOnTheMilestone_AI638", async () => {
+    const { mcp, epic } = await setup();
+    const split = [
+      { title: "Share runs with friends", outcome: "A friend sees Andy's runs." },
+      { title: "Plan weekly mileage", outcome: "Andy sets a weekly goal." },
+    ];
+    await mcp("submit_epic_breakdown", { ticket: epic.key, breakdown: { ...proposal, split } });
+
+    const approved = await mcp("approve_epic_breakdown", { ticket: epic.key, split: [1] });
+
+    expect(approved.isError).toBe(false);
+    expect(approved.data.epics.map((e: { title: string }) => e.title)).toEqual([
+      "Plan weekly mileage",
+    ]);
+    expect(approved.data.epics[0]).toMatchObject({
+      type: "epic",
+      parentId: null,
+      milestoneId: "m1",
+    });
+    expect(approved.data.breakdown).toMatchObject({ splitKept: [1] });
+  });
+
   it("GivenASubmittedBreakdown_WhenSentBackOverRest_ThenNothingIsCreatedAndMcpCantDecideItAgain", async () => {
     const { mcp, rest, epic, children } = await setup();
     await mcp("submit_epic_breakdown", { ticket: epic.key, breakdown: proposal });

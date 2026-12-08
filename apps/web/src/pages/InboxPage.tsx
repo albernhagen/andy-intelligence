@@ -356,8 +356,11 @@ function summary(entry: Entry): string {
   if (entry.kind === "breakdown") {
     const n = entry.waiting.breakdown.proposal.tickets.length;
     const open = entry.card?.questions.length ?? 0;
+    // AI-638: proposed split epics wait on the same approval.
+    const split = entry.waiting.breakdown.proposal.split?.length ?? 0;
     return [
       `${n} ${n === 1 ? "ticket" : "tickets"} drafted`,
+      split > 0 && `${split} more ${split === 1 ? "epic" : "epics"} proposed`,
       open > 0 && `${open} ${open === 1 ? "question" : "questions"}`,
     ]
       .filter(Boolean)
