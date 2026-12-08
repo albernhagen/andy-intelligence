@@ -264,6 +264,8 @@ export interface RunResult {
   headSha?: string | null;
   /** A failed run: the executor failed before the agent ran, so the fault is the platform's. */
   platformFailure?: boolean;
+  /** A failed run: the executor's own reason, when it failed the run after the agent (AI-652). */
+  executorError?: string | null;
 }
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
@@ -1706,7 +1708,10 @@ export class RunService {
     const at = this.now().toISOString();
     let status: "succeeded" | "failed" = result.status;
     let summary = result.summary ? result.summary.slice(0, RUN_SUMMARY_MAX) : null;
-    let error: string | null = null;
+    // AI-652: the executor's reason wins over the agent's summary, which a build replaces with
+    // its own structured summary (MEDI-12 showed "Moved the Go API…" for a refused change).
+    let error: string | null = result.executorError?.trim() ? result.executorError.trim() : null;
+    if (error) status = "failed";
     let asked = 0;
     let lateRefine = "";
     let built: BuildRecord | null = null;

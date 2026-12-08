@@ -233,6 +233,12 @@ export const RunReportRequest = z.object({
    * words the ticket shows.
    */
   platformFailure: z.boolean().optional(),
+  /**
+   * A failed run only: the executor's own reason when it failed the run after the agent (its
+   * change was refused or over the cap, the publish step failed), AI-652. The control plane
+   * stores it as the run's error, so the ticket shows it rather than the agent's summary.
+   */
+  executorError: z.string().max(1000).nullable().optional(),
   /** Sync: the merge commit the publish step pushed. */
   headSha: z
     .string()

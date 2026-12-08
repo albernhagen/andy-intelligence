@@ -836,13 +836,19 @@ jobs:
             node "$RUNNER_TEMP/platform/scripts/executor-publish.mjs" drop-placeholders \
             || fail "Couldn't collect the change (dropping sandbox placeholders failed)."
           git add -A || fail "Couldn't collect the change (git add failed)."
-          git diff --cached --binary --no-ext-diff --no-textconv --no-renames > "$RUNNER_TEMP/change/change.patch" \
+          # AI-652: deletions leave as a path list, not in the patch: a binary patch carries a
+          # deleted file's whole content (MEDI-12 deleted a 29.6 MB binary: a 23 MB patch). The
+          # publish step removes the listed paths under the same protected-path checks.
+          git diff --cached --binary --no-ext-diff --no-textconv --no-renames --diff-filter=d > "$RUNNER_TEMP/change/change.patch" \
             || fail "Couldn't collect the change (git diff failed)."
+          git diff --cached --name-only -z --no-renames --diff-filter=D > "$RUNNER_TEMP/change/change.deleted" \
+            || fail "Couldn't collect the change (listing deleted files failed)."
           size=$(stat -c %s "$RUNNER_TEMP/change/change.patch")
-          if [ "$size" -eq 0 ]; then
+          deleted=$(stat -c %s "$RUNNER_TEMP/change/change.deleted")
+          if [ "$size" -eq 0 ] && [ "$deleted" -eq 0 ]; then
             echo "has_change=false" >> "$GITHUB_OUTPUT"; echo "No change."
           elif [ "$size" -gt "$MAX_PATCH_BYTES" ]; then
-            fail "The change is $size bytes; the cap is $MAX_PATCH_BYTES (a missing .gitignore entry, e.g. node_modules?)."
+            fail "The change's added and edited files are $size bytes; the cap is $MAX_PATCH_BYTES. Largest: $(git diff --cached --name-only -z --no-renames --diff-filter=d | (cd "$GITHUB_WORKSPACE" && xargs -0 -r du -b -- 2>/dev/null) | sort -nr | head -n 3 | cut -f2 | tr '\n' ' ')(a missing .gitignore entry, e.g. node_modules or a build output?)."
           else
             echo "has_change=true" >> "$GITHUB_OUTPUT"
             git diff --cached --stat --no-ext-diff | tail -n 30
@@ -853,7 +859,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: change-${{ inputs.run_id }}
-          path: ${{ runner.temp }}/change/change.patch
+          path: |
+            ${{ runner.temp }}/change/change.patch
+            ${{ runner.temp }}/change/change.deleted
           retention-days: 7
           if-no-files-found: error
 
@@ -1033,6 +1041,8 @@ jobs:
       pull_request: ${{ steps.push.outputs.pull_request }}
       tooling_files: ${{ steps.push.outputs.tooling_files || steps.sync.outputs.tooling_files || steps.fix.outputs.tooling_files }}
       head_sha: ${{ steps.sync.outputs.head_sha || steps.fix.outputs.head_sha }}
+      # AI-652: why the publish step refused or failed, one line (executor-publish.mjs).
+      error: ${{ steps.push.outputs.error || steps.sync.outputs.error || steps.fix.outputs.error }}
     steps:
       - name: Check out the agent's base commit (the PR head with history for sync)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1071,6 +1081,7 @@ jobs:
         if: needs.context.outputs.step == 'build'
         env:
           PATCH: ${{ runner.temp }}/change/change.patch
+          DELETED: ${{ runner.temp }}/change/change.deleted
           RUN_ID: ${{ inputs.run_id }}
           BRANCH: ${{ needs.context.outputs.branch }}
           REPO: ${{ github.repository }}
@@ -1097,6 +1108,7 @@ jobs:
         if: needs.context.outputs.step == 'sync'
         env:
           PATCH: ${{ needs.agent.outputs.has_change == 'true' && format('{0}/change/change.patch', runner.temp) || '' }}
+          DELETED: ${{ needs.agent.outputs.has_change == 'true' && format('{0}/change/change.deleted', runner.temp) || '' }}
           RUN_ID: ${{ inputs.run_id }}
           BRANCH: ${{ needs.context.outputs.branch }}
           REPO: ${{ github.repository }}
@@ -1119,6 +1131,7 @@ jobs:
         if: needs.context.outputs.step == 'fix'
         env:
           PATCH: ${{ runner.temp }}/change/change.patch
+          DELETED: ${{ runner.temp }}/change/change.deleted
           RUN_ID: ${{ inputs.run_id }}
           BRANCH: ${{ needs.context.outputs.branch }}
           REPO: ${{ github.repository }}
@@ -1152,6 +1165,7 @@ jobs:
           CREDENTIAL_ERROR: ${{ needs.agent.outputs.credential_error }}
           PUBLISH_RESULT: ${{ needs.publish.result }}
           CHANGE_ERROR: ${{ needs.agent.outputs.change_error }}
+          PUBLISH_ERROR: ${{ needs.publish.outputs.error }}
           BRANCH: ${{ needs.publish.outputs.branch }}
           PULL_REQUEST: ${{ needs.publish.outputs.pull_request }}
           TOOLING_FILES: ${{ needs.publish.outputs.tooling_files }}
@@ -1182,10 +1196,12 @@ jobs:
           # Build: the publish job's branch and PR go with the report; a publish that failed after
           # a successful agent fails the run (the control plane retries it once). Sync and fix: the
           # branch and the commit pushed (headSha).
+          # AI-652: the executor's own reason also goes as `executorError`, which the control plane
+          # stores as the run's error and Needs-you reason (a build's summary is the agent's own).
           if [ -n "$CHANGE_ERROR" ]; then
-            jq -c '.status = "failed" | .summary = (env.CHANGE_ERROR + "\n\n" + (.summary // ""))' "$body" > "$body.tmp" && mv "$body.tmp" "$body"
+            jq -c '.status = "failed" | .executorError = (env.CHANGE_ERROR | .[:1000]) | .summary = (env.CHANGE_ERROR + "\n\n" + (.summary // ""))' "$body" > "$body.tmp" && mv "$body.tmp" "$body"
           elif [ "$PUBLISH_RESULT" = failure ] || [ "$PUBLISH_RESULT" = cancelled ]; then
-            jq -c '.status = "failed" | .summary = ("The publish job " + env.PUBLISH_RESULT + ": the change was not pushed or no PR was opened.\n\n" + (.summary // ""))' "$body" > "$body.tmp" && mv "$body.tmp" "$body"
+            jq -c '("The publish job " + env.PUBLISH_RESULT + ": the change was not pushed or no PR was opened" + (if env.PUBLISH_ERROR == "" then "." else " (" + env.PUBLISH_ERROR + ")." end)) as $why | .status = "failed" | .executorError = ($why | .[:1000]) | .summary = ($why + "\n\n" + (.summary // ""))' "$body" > "$body.tmp" && mv "$body.tmp" "$body"
           fi
           jq -c '. + {branch: (if env.BRANCH == "" then null else env.BRANCH end), pullRequest: (if env.PULL_REQUEST == "" then null else env.PULL_REQUEST end), toolingFiles: ((env.TOOLING_FILES | try fromjson catch []) // [] | if type == "array" then .[:50] else [] end), headSha: (if env.HEAD_SHA == "" then null else env.HEAD_SHA end)}' "$body" > "$body.tmp" && mv "$body.tmp" "$body"
           echo "Reporting status: $(jq -r .status "$body")"
