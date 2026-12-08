@@ -172,6 +172,16 @@ describe("proposeFromFindings impact", () => {
   });
 });
 
+describe("kind lookups", () => {
+  it("GivenAKindNamedLikeAnObjectProperty_WhenProposed_ThenNoPrototypeTextLeaksIn", () => {
+    const findings = [1, 2, 3].map((n) => finding(n, { kind: "constructor" }));
+    const [p] = proposeFromFindings("ai", findings);
+    expect(p?.diff.impact?.problem).not.toContain("function");
+    expect(p?.diff.proposedText).not.toContain("function");
+    expect(p?.diff.proposedText).toContain("check the change for this kind of problem");
+  });
+});
+
 describe("proposeFromFindings skip", () => {
   it("GivenASkippedKind_WhenProposed_ThenItIsNotProposedButItsPullsStillCount", () => {
     const findings = [

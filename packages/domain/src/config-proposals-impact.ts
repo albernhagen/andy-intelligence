@@ -181,7 +181,7 @@ export function findingProblem(
   kind: string,
   i: Omit<FindingImpact, "problem" | "recommendation">,
 ): string {
-  const meaning = KIND_MEANING[kind];
+  const meaning = Object.hasOwn(KIND_MEANING, kind) ? KIND_MEANING[kind] : undefined;
   const what = meaning ? `\`${kind}\` (${meaning})` : `\`${kind}\``;
   const parts = [
     `PR reviews flagged ${what} ${plural(i.findings, "time")} on ${i.pulls} of the ${i.pullsWithFindings} recent PRs with review findings (${pct(i.pulls, i.pullsWithFindings)}%).`,
