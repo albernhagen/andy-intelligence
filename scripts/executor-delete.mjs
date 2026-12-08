@@ -3,7 +3,7 @@
 // paths read-only (IDE folders such as `.idea/` and `.vscode/`), so the agent can't delete them
 // itself; it lists them in its result's `deletePaths` instead. The agent job runs this after the
 // agent and before the change is collected, from the platform checkout, so the deletions ship in
-// the patch and the publish job checks them like any other change.
+// the change (its deleted-files list, AI-652) and the publish job checks them like any other change.
 //
 // Usage: executor-delete.mjs
 //   env EXECUTION_FILE (the agent's SDK message log), WORKSPACE (the hostile checkout),

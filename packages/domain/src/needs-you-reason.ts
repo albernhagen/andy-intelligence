@@ -1,4 +1,5 @@
 import {
+  type FailureCause,
   NEEDS_YOU_NOTE_MAX,
   NEEDS_YOU_REASON_MAX,
   PullRequestLink,
@@ -6,6 +7,7 @@ import {
   type NeedsYouReason,
   type Run,
   type RunNeedsYouReason,
+  type RunFailure,
   type RunStep,
   type SystemNeedsYouReason,
   type Ticket,
@@ -24,6 +26,11 @@ export interface NeedsYouAdvice {
   cause: NeedsYouCause | null;
   /** The platform failed before the agent ran: starting the task again won't help. */
   platform: boolean;
+  /**
+   * A failed task's cause and its evidence line (AI-653, ADR-0236); null for a system flag and
+   * for reasons stored before it. The evidence is untrusted text: plain text only.
+   */
+  failure: RunFailure | null;
   /** "The build task failed": what happened, without the task's own reason. */
   headline: string;
   /**
@@ -56,6 +63,86 @@ const NEXT_STEP: Record<RunNeedsYouReason["kind"], (step: string) => string> = {
     "Not your ticket's fault: the platform needs a fix. Starting the task again won't help until it is fixed.",
   task_lost: () =>
     "Start it again once the runner is back, set the ticket's executor to actions, or take it over.",
+};
+
+/** A failure cause in plain words (AI-653): the label MCP and the web show beside it. */
+export const FAILURE_CAUSE_LABEL: Record<FailureCause, string> = {
+  executor_limit: "Executor limit",
+  sandbox_blocked: "Sandbox blocked",
+  setup_failed: "Setup failed",
+  checks_failed: "Checks failed",
+  turn_limit: "Turn limit",
+  timeout: "Timed out",
+  quota: "Usage limit",
+  result_rejected: "Result rejected",
+  runner_lost: "Runner lost",
+  unknown: "Unknown cause",
+};
+
+/**
+ * A failed task's headline and next step by its cause (AI-653, ADR-0236). Null: the kind's own
+ * words (an unknown cause, or a lost runner, whose words already say it).
+ */
+const FAILURE_ADVICE: Record<
+  FailureCause,
+  {
+    headline: (step: string) => string;
+    nextStep: (step: string) => string;
+    /** Words when only the agent's report or its checks point to it, not the executor. */
+    hint?: { headline: (step: string) => string; nextStep: (step: string) => string };
+  } | null
+> = {
+  executor_limit: {
+    headline: (step) => `The executor refused the ${step} task's change`,
+    nextStep: () =>
+      "Not your ticket's fault: the change hit an executor limit (patch size, protected path or publish). Starting it again repeats the refusal until the platform is fixed.",
+    hint: {
+      headline: (step) => `The ${step} task's report points to an executor limit`,
+      nextStep: (step) =>
+        `Check the task log: if the executor refused the change, the platform needs a fix; otherwise start the ${step} task again.`,
+    },
+  },
+  sandbox_blocked: {
+    headline: (step) => `The sandbox blocked the ${step} task`,
+    nextStep: () =>
+      "Not your ticket's fault: the sandbox blocked a host, path or permission the task needs. Starting it again hits the same block until the platform is fixed.",
+    hint: {
+      headline: (step) => `The ${step} task's report points to a sandbox block`,
+      nextStep: (step) =>
+        `Check the evidence in the task log: if the sandbox blocked a host or path, the platform needs a fix; otherwise start the ${step} task again.`,
+    },
+  },
+  setup_failed: {
+    headline: (step) => `The ${step} task couldn't set up`,
+    nextStep: (step) =>
+      `Read the evidence: if the plan names a package that doesn't exist, start the plan task again; otherwise start the ${step} task again.`,
+  },
+  checks_failed: {
+    headline: (step) => `The project's checks fail on the ${step} task's code`,
+    nextStep: (step) =>
+      `Read the failing check in the task log, then start the ${step} task again or fix it by hand.`,
+  },
+  turn_limit: {
+    headline: (step) => `The ${step} task ran out of turns`,
+    nextStep: (step) =>
+      `The ticket is likely too big for one task: split it or narrow its scope, then start the ${step} task again.`,
+  },
+  timeout: {
+    headline: (step) => `The ${step} task passed its deadline`,
+    nextStep: (step) =>
+      `Check the task log for where it stalled, then start the ${step} task again or split the ticket.`,
+  },
+  quota: {
+    headline: (step) => `A usage limit stopped the ${step} task`,
+    nextStep: (step) =>
+      `Wait for the usage window to reset (Dashboards shows quota), then start the ${step} task again.`,
+  },
+  result_rejected: {
+    headline: (step) => `The ${step} task's result was rejected`,
+    nextStep: (step) => `Check the task log, then start the ${step} task again.`,
+  },
+  runner_lost: null,
+  unknown: null,
 };
 
 /** A system flag's headline and next step, by cause (ADR-0189). */
@@ -181,13 +268,23 @@ export function needsYouAdvice(
     };
   }
   if (r.kind === "system") return systemAdvice(r);
+  const failure = r.failure ?? null;
+  const platform = r.kind === "platform_failed" || failure?.platform === true;
+  const advice = failure ? FAILURE_ADVICE[failure.cause] : null;
+  const words = advice && !platform && advice.hint ? advice.hint : advice;
   return {
     kind: r.kind,
     cause: null,
-    platform: r.kind === "platform_failed",
-    headline: HEADLINE[r.kind](r.step),
+    platform,
+    failure,
+    headline: words ? words.headline(r.step) : HEADLINE[r.kind](r.step),
     reason: r.reason,
-    nextStep: NEXT_STEP[r.kind](r.step),
+    // A platform cause never words a restart (AI-653), whatever its kind was stored as.
+    nextStep: words
+      ? words.nextStep(r.step)
+      : platform
+        ? NEXT_STEP.platform_failed(r.step)
+        : NEXT_STEP[r.kind](r.step),
     move: null,
     step: r.step,
     runId: r.runId,
@@ -206,6 +303,7 @@ function systemAdvice(r: Omit<SystemNeedsYouReason, "note"> & { note: string }):
     kind: "system",
     cause: r.cause,
     platform: false,
+    failure: null,
     headline: words.headline,
     reason: r.note,
     nextStep: words.nextStep,
@@ -321,7 +419,7 @@ export function needsYouAction(
     ? ({ kind: "task", label: taskLinkLabel(advice), runId: advice.runId } as const)
     : null;
   if (advice.kind !== "system") {
-    if (advice.kind === "platform_failed") {
+    if (advice.platform) {
       return log ? { kind: "link", label: "Open the task log", url: log } : task;
     }
     return isStartable(advice.step)
@@ -380,16 +478,21 @@ export function failureReason(text: string | null | undefined): string {
   return line.length > NEEDS_YOU_REASON_MAX ? `${line.slice(0, NEEDS_YOU_REASON_MAX - 1)}…` : line;
 }
 
-/** The reason a failed run leaves on its ticket. `said`: the task's own words. */
+/**
+ * The reason a failed run leaves on its ticket. `said`: the task's own words. The run's failure
+ * cause (AI-653) goes with it; a platform cause stores the kind as `platform_failed`.
+ */
 export function needsYouReasonOf(
-  run: Pick<Run, "id" | "step" | "links">,
+  run: Pick<Run, "id" | "step" | "links"> & Partial<Pick<Run, "failure">>,
   kind: RunNeedsYouReason["kind"],
   said: string | null | undefined,
   at: Date,
 ): RunNeedsYouReason {
   const log = run.links.executorRun;
+  const failure = run.failure ?? null;
   return {
-    kind,
+    kind: kind === "task_failed" && failure?.platform ? "platform_failed" : kind,
+    ...(failure ? { failure } : {}),
     step: run.step,
     runId: run.id,
     reason: failureReason(said),

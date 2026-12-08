@@ -24,3 +24,17 @@ The only words for planning work, as the system stores them (ADR-0058: Ticket mo
 ## Naming
 
 Write every milestone or ticket reference as `ID: title`: "M4: Epics + ticket board", "AI-205: M4.27: One glossary". `M<N>.<n>` in a ticket title is its place in milestone `M<N>`; branches use it too: `m<N>.<n>/<short-name>`.
+
+## Chat
+
+| Term                            | Meaning                                                                                                                                                                                                                 |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Chat with Andy Intelligence** | The chat drawer Andy opens from any item (Needs-you row, ticket, run, epic, milestone) or the project; run step and UI step `chat`. Its model comes from the project's routing, never a named provider (ADR-0234). |
+| **Anchor**                      | The item a chat conversation is about (`project`, `ticket`, `run`, `milestone`); one stored conversation per anchor.                                                                                                    |
+| **Proposed action**             | An MCP action the chat suggests with its exact arguments; it changes nothing until Andy confirms it.                                                                                                                   |
+
+## Failed tasks
+
+| Term              | Meaning                                                                                                                                                                                                                      |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Failure cause** | Why an agent task failed, from fixed rules over its reason, report and checks (ADR-0236): executor limit, sandbox blocked, setup failed, checks failed, turn limit, timed out, usage limit, result rejected, runner lost, unknown. An executor limit or sandbox block the executor reports is the platform's fault. |

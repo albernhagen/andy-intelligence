@@ -544,6 +544,7 @@ export const RunPatch = Run.pick({
   links: true,
   summary: true,
   error: true,
+  failure: true,
   executor: true,
   plan: true,
   branch: true,
