@@ -39,13 +39,18 @@ describe("classifyFailure (AI-653)", () => {
     "EROFS: read-only file system, open '.idea/workspace.xml'",
     "dial tcp: lookup proxy.golang.org: host not in the allow list",
     "curl: (6) Could not resolve host: registry.npmjs.org",
-  ])("sandbox denial %#", (line) => {
+  ])("a sandbox denial in the agent's report is a hint, not the platform's fault %#", (line) => {
     const f = classifyFailure({ ...build, summary: `Build failed.\n${line}` });
-    expect(f).toMatchObject({ cause: "sandbox_blocked", platform: true });
-    expect(f.evidence).toBe(evidenceLine(line));
+    expect(f).toEqual({ cause: "sandbox_blocked", evidence: evidenceLine(line), platform: false });
   });
 
-  it("a sandbox denial inside a failed check's output beats checks_failed", () => {
+  it("a sandbox denial in the executor's own reason is the platform's fault", () => {
+    expect(
+      classifyFailure({ ...build, error: "EACCES: permission denied, open '_temp/summary'" }),
+    ).toMatchObject({ cause: "sandbox_blocked", platform: true });
+  });
+
+  it("a sandbox denial inside a failed check's output beats checks_failed, as a hint", () => {
     const f = classifyFailure({
       ...build,
       summary: "Checks failed.",
@@ -58,10 +63,42 @@ describe("classifyFailure (AI-653)", () => {
         },
       ],
     });
-    expect(f).toMatchObject({
+    expect(f).toEqual({
       cause: "sandbox_blocked",
       evidence: "pnpm test: Error: EACCES: permission denied",
+      platform: false,
     });
+  });
+
+  it("ordinary words in the agent's report or checks don't pick a cause", () => {
+    const tests = [{ command: "pnpm test", passed: false, output: "Test timed out in 5000ms" }];
+    for (const summary of [
+      "Checks failed: sandbox tests still red.",
+      "The quota dashboard test fails; the API call timed out.",
+      "Added rate limit handling; one test fails.",
+    ]) {
+      expect(classifyFailure({ ...build, summary, verification: tests })).toEqual({
+        cause: "checks_failed",
+        evidence: "pnpm test: Test timed out in 5000ms",
+        platform: false,
+      });
+    }
+    // The agent can't claim the control plane rejected it.
+    expect(classifyFailure({ ...build, summary: "Its result was rejected (nothing)." }).cause).toBe(
+      "unknown",
+    );
+  });
+
+  it("the executor's looser words count: quota and timeouts in its own reason", () => {
+    expect(classifyFailure({ ...build, error: "GitHub API rate limit exceeded" }).cause).toBe(
+      "quota",
+    );
+    expect(
+      classifyFailure({
+        ...build,
+        error: "The job has exceeded the maximum execution time of 60 minutes.",
+      }).cause,
+    ).toBe("timeout");
   });
 
   it("a failed check with no other rule is checks_failed, quoting its last line", () => {
@@ -97,11 +134,6 @@ describe("classifyFailure (AI-653)", () => {
     ["API Error: 429 Too Many Requests", "quota"],
     ["Agent stopped: error_max_budget_usd", "quota"],
     ["Agent stopped: error_max_turns", "turn_limit"],
-    ["Its result was rejected (plan: Required).", "result_rejected"],
-    [
-      "It finished without opening a pull request (no changes, or the PR couldn't be opened).",
-      "result_rejected",
-    ],
     [
       "Couldn't install the packages the plan names, so the build didn't start: ERR_PNPM_FETCH_404",
       "setup_failed",
@@ -110,6 +142,16 @@ describe("classifyFailure (AI-653)", () => {
     const f = classifyFailure({ ...build, summary: line });
     expect(f.cause).toBe(cause);
     expect(f.platform).toBe(false);
+  });
+
+  it.each([
+    "Its result was rejected (plan: Required).",
+    "It finished without opening a pull request (no changes, or the PR couldn't be opened).",
+  ])("the control plane's rejection is result_rejected: %s", (error) => {
+    expect(classifyFailure({ ...build, error })).toMatchObject({
+      cause: "result_rejected",
+      platform: false,
+    });
   });
 
   it("a failure before the agent ran is the platform's, setup_failed when nothing else matched", () => {

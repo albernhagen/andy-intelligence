@@ -28,7 +28,10 @@ export interface FailureInput {
   lost?: boolean;
 }
 
-/** Causes where the platform, not the ticket, is at fault: a restart repeats the failure. */
+/**
+ * Causes that are the platform's fault, not the ticket's, when the executor itself says so: a
+ * restart repeats the failure.
+ */
 export const PLATFORM_CAUSES: ReadonlySet<FailureCause> = new Set([
   "executor_limit",
   "sandbox_blocked",
@@ -38,28 +41,39 @@ export const PLATFORM_CAUSES: ReadonlySet<FailureCause> = new Set([
 const MAX_SOURCE = 20_000;
 const MAX_LINE = 2_000;
 
-/** The watchdog's deadline, as the timeout rule matches it. */
-const TIMEOUT =
-  /passed its deadline|timed out|exceeded the maximum execution time|\btimeout\b.*\bexceeded\b/i;
+/** The watchdog's deadline, or a job past its time limit, as the executor words it. */
+const TIMEOUT = /passed its deadline|exceeded the maximum execution time/i;
 
-/** Fixed patterns, checked in order on every line; the first cause with a matching line wins. */
-const RULES: readonly { cause: FailureCause; pattern: RegExp }[] = [
-  { cause: "timeout", pattern: TIMEOUT },
+/**
+ * Fixed patterns, checked in order on every line; the first cause with a matching line wins.
+ * `trusted`: matched only in the executor's or control plane's own reason, never in the agent's
+ * report or check output, where ordinary words ("quota", "timed out") would misread a ticket's
+ * own failure.
+ */
+const RULES: readonly { cause: FailureCause; pattern: RegExp; trusted?: true }[] = [
+  { cause: "timeout", pattern: TIMEOUT, trusted: true },
   {
     cause: "executor_limit",
     pattern:
       /the cap is \d+|change is \d+ bytes|publish job (failure|cancelled)|change was not pushed|: protected \(|conflict markers left|publish refused|refused the change|more than \d+ (changed |deleted )?(files|paths)/i,
   },
+  // The provider's own phrases, wherever they show.
   {
     cause: "quota",
     pattern:
-      /usage limit|rate[ -]?limit|\bHTTP 429\b|\b429 too many|quota|credit balance is too low|error_max_budget_usd|budget (exceeded|reached)|overloaded_error/i,
+      /usage limit reached|\b429 too many requests\b|rate_limit_error|credit balance is too low|error_max_budget_usd|overloaded_error/i,
+  },
+  // Looser words only from the executor or control plane.
+  {
+    cause: "quota",
+    pattern: /usage limit|rate[ -]?limit|\bHTTP 429\b|quota|budget (exceeded|reached)/i,
+    trusted: true,
   },
   { cause: "turn_limit", pattern: /error_max_turns|max(imum)?[ -]turns (reached|exceeded)/i },
   {
     cause: "sandbox_blocked",
     pattern:
-      /sandbox|\bEACCES\b|\bEPERM\b|\bEROFS\b|permission denied|operation not permitted|read-only file system|not (on|in) the allow ?list|blocked by (the )?(network|proxy|allow ?list)|could not resolve host|\bENOTFOUND\b|CONNECT tunnel failed/i,
+      /sandbox (check )?failed|(blocked|denied) by the sandbox|sandbox (blocked|denied)|\bEACCES\b|\bEPERM\b|\bEROFS\b|permission denied|operation not permitted|read-only file system|not (on|in) the allow ?list|blocked by (the )?(network|proxy|allow ?list)|could not resolve host|\bENOTFOUND\b|CONNECT tunnel failed/i,
   },
   {
     cause: "setup_failed",
@@ -70,6 +84,7 @@ const RULES: readonly { cause: FailureCause; pattern: RegExp }[] = [
     cause: "result_rejected",
     pattern:
       /its result was rejected|no plan was recorded|finished without (opening a pull request|pushing)|aren't wired on this instance/i,
+    trusted: true,
   },
 ];
 
@@ -88,38 +103,45 @@ function linesOf(text: string | null | undefined): string[] {
 }
 
 function result(cause: FailureCause, evidence: string, platform = false): RunFailure {
-  return {
-    cause,
-    evidence: evidenceLine(evidence),
-    platform: platform || PLATFORM_CAUSES.has(cause),
-  };
+  return { cause, evidence: evidenceLine(evidence), platform };
 }
 
 /**
  * The cause of a failed agent task, by fixed rules (AI-653, ADR-0236): no model call. The order:
- * a lost runner, the watchdog's deadline, then the executor's reason (`error`), the report
- * (`summary`) and the build's failed checks' output, each source in turn against the rules above; a
- * failed check with no rule matching is `checks_failed`. A failure the executor marked as before
- * the agent ran stays the platform's whatever matched.
+ * a lost runner, the watchdog's deadline, then the executor's or control plane's reason
+ * (`error`, and the report when the executor wrote it: `platformFailure`), the agent's report
+ * (`summary`) and the build's failed checks' output, each source in turn against the rules; a
+ * failed check with no rule matching is `checks_failed`. Only the executor's own words, or its
+ * `platformFailure`, make a cause the platform's fault: the agent's words are hints, so a
+ * restart stays offered whatever they say.
  */
 export function classifyFailure(input: FailureInput): RunFailure {
-  const platform = input.platformFailure === true;
+  const before = input.platformFailure === true;
   if (input.lost) return result("runner_lost", input.error ?? "the runner went away");
   const failed = (input.verification ?? []).filter((c) => !c.passed);
   const checkLines = failed.flatMap((c) => linesOf(c.output).map((l) => `${c.command}: ${l}`));
-  // Source by source: the executor's own reason outranks the agent's words, then the checks.
-  const sources = [linesOf(input.error), linesOf(input.summary), checkLines];
-  const lines = sources.flat();
+  // The executor writes the report itself when it failed before the agent ran.
+  const trusted = [...linesOf(input.error), ...(before ? linesOf(input.summary) : [])];
+  const sources = [
+    { lines: trusted, trusted: true },
+    { lines: before ? [] : linesOf(input.summary), trusted: false },
+    { lines: checkLines, trusted: false },
+  ];
+  const lines = sources.flatMap((s) => s.lines);
   if (input.timedOut) {
-    return result("timeout", lines.find((l) => TIMEOUT.test(l)) ?? "passed its deadline");
+    return result("timeout", trusted.find((l) => TIMEOUT.test(l)) ?? "passed its deadline");
   }
   for (const source of sources) {
     for (const rule of RULES) {
-      const hit = source.find((l) => rule.pattern.test(l));
-      if (hit) return result(rule.cause, hit, platform);
+      if (rule.trusted && !source.trusted) continue;
+      const hit = source.lines.find((l) => rule.pattern.test(l));
+      if (hit) {
+        const platform = before || (source.trusted && PLATFORM_CAUSES.has(rule.cause));
+        return result(rule.cause, hit, platform);
+      }
     }
   }
-  if (platform)
+  if (before)
     return result("setup_failed", lines[0] ?? "the executor failed before the agent ran", true);
   const first = failed[0];
   if (first) {

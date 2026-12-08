@@ -85,17 +85,32 @@ export const FAILURE_CAUSE_LABEL: Record<FailureCause, string> = {
  */
 const FAILURE_ADVICE: Record<
   FailureCause,
-  { headline: (step: string) => string; nextStep: (step: string) => string } | null
+  {
+    headline: (step: string) => string;
+    nextStep: (step: string) => string;
+    /** Words when only the agent's report or its checks point to it, not the executor. */
+    hint?: { headline: (step: string) => string; nextStep: (step: string) => string };
+  } | null
 > = {
   executor_limit: {
     headline: (step) => `The executor refused the ${step} task's change`,
     nextStep: () =>
       "Not your ticket's fault: the change hit an executor limit (patch size, protected path or publish). Starting it again repeats the refusal until the platform is fixed.",
+    hint: {
+      headline: (step) => `The ${step} task's report points to an executor limit`,
+      nextStep: (step) =>
+        `Check the task log: if the executor refused the change, the platform needs a fix; otherwise start the ${step} task again.`,
+    },
   },
   sandbox_blocked: {
     headline: (step) => `The sandbox blocked the ${step} task`,
     nextStep: () =>
       "Not your ticket's fault: the sandbox blocked a host, path or permission the task needs. Starting it again hits the same block until the platform is fixed.",
+    hint: {
+      headline: (step) => `The ${step} task's report points to a sandbox block`,
+      nextStep: (step) =>
+        `Check the evidence in the task log: if the sandbox blocked a host or path, the platform needs a fix; otherwise start the ${step} task again.`,
+    },
   },
   setup_failed: {
     headline: (step) => `The ${step} task couldn't set up`,
@@ -254,8 +269,9 @@ export function needsYouAdvice(
   }
   if (r.kind === "system") return systemAdvice(r);
   const failure = r.failure ?? null;
-  const words = failure ? FAILURE_ADVICE[failure.cause] : null;
   const platform = r.kind === "platform_failed" || failure?.platform === true;
+  const advice = failure ? FAILURE_ADVICE[failure.cause] : null;
+  const words = advice && !platform && advice.hint ? advice.hint : advice;
   return {
     kind: r.kind,
     cause: null,

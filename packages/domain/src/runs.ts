@@ -65,7 +65,12 @@ import {
   type NeedsYouReason,
   type ModelCatalog,
 } from "@andy/contracts";
-import { needsYouReasonOf, flagForAndy, systemReasonOf } from "./needs-you-reason";
+import {
+  FAILURE_CAUSE_LABEL,
+  needsYouReasonOf,
+  flagForAndy,
+  systemReasonOf,
+} from "./needs-you-reason";
 import { classifyFailure } from "./failure-cause";
 import { buildBaseBranch } from "./night-branch";
 import type { EpicMode } from "./epic-mode";
@@ -2814,8 +2819,6 @@ export class RunService {
     platformFailure = false,
   ): Promise<"retried" | "flagged"> {
     if (!run.ticketId) return "flagged";
-    // AI-653: a platform cause (executor limit, sandbox) is the platform's fault too.
-    platformFailure ||= run.failure?.platform === true;
     let why = `The ${run.step} task ${reason}`;
     if (run.step === "plan-epic") {
       // AI-383: each drafting task counts against the epic's cap; Andy decides whether to retry.
@@ -2851,9 +2854,13 @@ export class RunService {
       run.error ?? run.summary,
       this.now(),
     );
+    // AI-653: an executor limit or sandbox block the executor reported is the platform's fault,
+    // though the agent may have run; only `platformFailure` means it never did.
     const next = platformFailure
       ? "The platform failed before the agent ran: starting it again won't help until that is fixed"
-      : "Check the task log, then start it again";
+      : run.failure?.platform
+        ? `The platform is at fault (${FAILURE_CAUSE_LABEL[run.failure.cause].toLowerCase()}): starting it again won't help until that is fixed`
+        : "Check the task log, then start it again";
     await this.flagNeedsYou(run, `${why} (${run.id}). ${next}`, stored);
     await this.stopForTheNight(run, why);
     return "flagged";

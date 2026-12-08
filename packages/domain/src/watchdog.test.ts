@@ -279,34 +279,30 @@ describe("RunService watchdog", () => {
     expect(await lastComment()).toMatch(/Check the task log, then start it again\.$/);
   });
 
-  it("GivenARetryTheExecutorRefused_WhenRecorded_ThenThePlatformIsAtFaultAndNoRestartIsOffered", async () => {
-    // MEDI-12 (AI-653): the agent finished; the executor refused its change over the patch cap.
-    const refused = {
+  it("GivenAnAgentReportThatOnlyMentionsTheCap_WhenRecorded_ThenAHintAndTheRestartStays", async () => {
+    // AI-653: the agent's own words never make it the platform's fault (R-AI-653).
+    const claimed = {
       ...failedReport,
       summary: "The change is 23178325 bytes; the cap is 5242880\n\nMoved the Go API.",
     };
     const run = await service.start(projectId, ticketId, "refine");
-    await service.report(run.id, (await runs.get(run.id))!.executor!, refused);
+    await service.report(run.id, (await runs.get(run.id))!.executor!, claimed);
     expect((await runs.get(run.id))!.failure).toEqual({
       cause: "executor_limit",
       evidence: "The change is 23178325 bytes; the cap is 5242880",
-      platform: true,
+      platform: false,
     });
     const [retry] = await runs.listActive(projectId);
-    await service.report(retry!.id, (await runs.get(retry!.id))!.executor!, refused);
+    await service.report(retry!.id, (await runs.get(retry!.id))!.executor!, claimed);
     const flagged = await ticket();
-    expect(flagged.needsYouReason).toMatchObject({
-      kind: "platform_failed",
-      failure: { cause: "executor_limit", platform: true },
-    });
+    expect(flagged.needsYouReason).toMatchObject({ kind: "task_failed" });
     const advice = needsYouAdvice(flagged)!;
     expect(advice).toMatchObject({
-      platform: true,
-      headline: "The executor refused the refine task's change",
+      platform: false,
+      headline: "The refine task's report points to an executor limit",
     });
-    expect(advice.nextStep).toMatch(/^Not your ticket's fault/);
-    expect(needsYouAction(advice, null)?.kind).not.toBe("start");
-    expect(await lastComment()).toMatch(/starting it again won't help until that is fixed\.$/);
+    expect(needsYouAction(advice, null)).toMatchObject({ kind: "start", step: "refine" });
+    expect(await lastComment()).toMatch(/Check the task log, then start it again\.$/);
   });
 
   it("GivenARefineResultTheControlPlaneRejects_WhenRecorded_ThenItsCauseIsResultRejected", async () => {
