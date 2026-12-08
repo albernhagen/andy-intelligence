@@ -187,13 +187,12 @@ function Sidebar(props: {
   return (
     <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col overflow-y-auto border-r border-border bg-muted px-2 py-3">
       <Brand className="mb-2 h-8 px-2" />
-      <ProjectPicker scope={scope} section={section ?? "inbox"} wide />
       <nav aria-label="Main" aria-busy={!counts} className="mt-2 flex flex-col gap-0.5">
         {links.map((l) => (
           <SideLink key={l.label} item={l} count={l.label === "Inbox" ? inboxCount : null} />
         ))}
       </nav>
-      <ProjectsGroup scope={scope} section={section} counts={counts} />
+      <ProjectsGroup scope={scope} section={section} pathname={pathname} counts={counts} />
       <SettingsGroup scope={scope} pathname={pathname} settings={settings} />
       <div className="mt-auto space-y-3 px-2 pt-6">
         <QuotaMeters />
@@ -214,18 +213,31 @@ function Sidebar(props: {
   );
 }
 
-/** The projects with their Needs-you counts; picking one keeps the current screen. */
+/**
+ * The desktop's one project picker (AI-629): All projects, each project with its Needs-you count,
+ * then Add project. Picking one keeps the current screen. The phone header keeps the dropdown.
+ */
 function ProjectsGroup(props: {
   scope: Scope;
   section: Section | null;
+  pathname: string;
   counts: ReturnType<typeof useWaitingCounts>;
 }) {
-  const { scope, section, counts } = props;
+  const { scope, section, pathname, counts } = props;
   const projects = useProjects();
   if (!projects.data?.length) return null;
   return (
     <nav aria-label="Projects" className="flex flex-col gap-0.5">
       <SideGroupLabel>Projects</SideGroupLabel>
+      <SideLink
+        item={{
+          label: "All projects",
+          to: scopePath(ALL, section ?? "inbox"),
+          current: scope.kind === "all",
+        }}
+        count={counts?.total ?? 0}
+        mark={<Layers aria-hidden className="size-4" />}
+      />
       {projects.data.map((p) => {
         const to: Scope = { kind: "project", projectId: p.id };
         return (
@@ -241,6 +253,14 @@ function ProjectsGroup(props: {
           />
         );
       })}
+      <SideLink
+        item={{
+          label: "Add project",
+          to: "/projects/new",
+          current: /^\/projects\/new\/?$/.test(pathname),
+        }}
+        mark={<Plus aria-hidden className="size-4" />}
+      />
     </nav>
   );
 }
@@ -520,9 +540,9 @@ function SignOutItem({ headerEnd, className }: { headerEnd: ReactNode; className
   );
 }
 
-/** The global scope: pick a project like a tenant, or All projects. Keeps the current screen. */
-function ProjectPicker(props: { scope: Scope; section: Section; wide?: boolean }) {
-  const { scope, section, wide } = props;
+/** The phone header's scope picker: a project, or All projects. Keeps the current screen. */
+function ProjectPicker(props: { scope: Scope; section: Section }) {
+  const { scope, section } = props;
   const projects = useProjects();
   const navigate = useNavigate();
   const counts = useWaitingCounts();
@@ -533,14 +553,7 @@ function ProjectPicker(props: { scope: Scope; section: Section; wide?: boolean }
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="sm"
-          className={cn(
-            "h-11 gap-2 px-2 font-medium sm:h-8",
-            wide ? "w-full justify-start hover:bg-raised" : "-ml-2",
-          )}
-        >
+        <Button variant="ghost" size="sm" className="-ml-2 h-11 gap-2 px-2 font-medium sm:h-8">
           {scope.kind === "all" ? (
             <>
               <Layers aria-hidden className="size-4 text-muted-foreground" />
@@ -553,15 +566,12 @@ function ProjectPicker(props: { scope: Scope; section: Section; wide?: boolean }
               ) : (
                 <KeyTile projectKey={scope.projectId.toUpperCase()} />
               )}{" "}
-              <span className={cn("truncate max-sm:sr-only", !wide && "max-w-48")}>
+              <span className="max-w-48 truncate max-sm:sr-only">
                 {current?.name ?? scope.projectId}
               </span>
             </>
           )}
-          <ChevronsUpDown
-            aria-hidden
-            className={cn("size-3.5 text-muted-foreground", wide && "ml-auto")}
-          />
+          <ChevronsUpDown aria-hidden className="size-3.5 text-muted-foreground" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">

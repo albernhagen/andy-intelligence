@@ -423,8 +423,8 @@ describe("/projects", () => {
 
   it("GivenProjects_WhenAndyPicksAddProject_ThenTheNewProjectFormOpens", async () => {
     const h = await withProjects("/p/ai");
-    await h.user.click(await screen.findByRole("button", { name: /AI Andy Intelligence/ }));
-    await h.user.click(await screen.findByRole("menuitem", { name: /Add project/ }));
+    const projects = await screen.findByRole("navigation", { name: "Projects" });
+    await h.user.click(within(projects).getByRole("link", { name: "Add project" }));
     await waitFor(() => expect(pathname(h)).toBe("/projects/new"));
     expect(screen.getByRole("button", { name: "Create project" })).toBeTruthy();
   });
