@@ -17,7 +17,19 @@
 // Claude Code's sandbox mounts an unreadable placeholder, which lint tools that walk the checkout
 // (prettier, ESLint) fail on; a real empty directory is bound read-only instead. Prints each
 // directory it made.
-import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+//
+// AI-677: Claude Code's Linux sandbox binds anchored paths only, so the profile's any-depth rules
+// (`Read(//**/x)`, `Edit(//**/x/**)`) hold the Read and Edit tools but not sandboxed Bash. For a
+// step with a sandbox, each such rule is also anchored at every match in the checkout (scanned
+// before the agent), and an Edit rule with no glob at the checkout root even when absent.
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -154,6 +166,77 @@ function unlistedRules(profile, step) {
   return profile.unlistedStep;
 }
 
+/** Characters that make a permission-rule path a glob. */
+const GLOB = /[*?[\]{}]/;
+
+/** The most checkout entries the any-depth scan walks before it refuses (ADR-0191). */
+export const MAX_SCAN_ENTRIES = 100_000;
+
+/** Folders the scan never enters: git's own (its paths are held apart, AI-42) and dependencies. */
+const SCAN_SKIP = new Set([".git", "node_modules"]);
+
+/**
+ * Every entry under `root` as `{ path, dir }` (repo-relative, `/`-separated), never through a
+ * symlink, skipping SCAN_SKIP folders. Throws past `max` entries rather than miss a match.
+ */
+export function checkoutEntries(root, max = MAX_SCAN_ENTRIES) {
+  const entries = [];
+  const queue = [""];
+  while (queue.length > 0) {
+    const rel = queue.shift();
+    for (const d of readdirSync(join(resolve(root), rel), { withFileTypes: true })) {
+      const path = rel === "" ? d.name : `${rel}/${d.name}`;
+      const dir = d.isDirectory();
+      if (dir && SCAN_SKIP.has(d.name)) continue;
+      entries.push({ path, dir });
+      if (entries.length > max) {
+        throw new Error(`the checkout has more than ${max} entries to scan for protected paths`);
+      }
+      if (dir) queue.push(path);
+    }
+  }
+  return entries;
+}
+
+/** A regular expression for a path glob: `*` and `?` within one segment, the rest literal. */
+function segmentGlob(name) {
+  const body = name
+    .split("")
+    .map((c) => (c === "*" ? "[^/]*" : c === "?" ? "[^/]" : c.replace(/[.+^${}()|[\]\\]/g, "\\$&")))
+    .join("");
+  return new RegExp(`^(?:.*/)?${body}$`);
+}
+
+/**
+ * The profile's any-depth rules (a Read or Edit path starting with `//` then `**`, optionally
+ * ending in a folder wildcard) as anchored rules for the sandbox (AI-677): one per checkout entry
+ * matching the name at any depth (a folder rule only a folder), plus, for an Edit rule whose name has no glob, the checkout root's own path even if it
+ * is absent, so Bash can't create it. `.git` is left to the sandbox's own .git paths (AI-42). An
+ * absent root folder is made empty before the agent (--make-dirs); an absent root file gets a
+ * placeholder the collect step drops (SANDBOX_PLACEHOLDERS in executor-publish.mjs).
+ */
+export function anchoredRules(deny, root, entries) {
+  const anchor = `/${resolve(root)}`.replace(/\/+$/, "");
+  const rules = [];
+  for (const rule of deny) {
+    const m = /^(Read|Edit)\(\/\/\*\*\/(.+)\)$/.exec(rule);
+    if (!m) continue;
+    const [, kind, rest] = m;
+    const dir = rest.endsWith("/**");
+    const name = dir ? rest.slice(0, -3) : rest;
+    if (name.includes("**") || name.split("/").some((p) => p === "" || p === "." || p === "..")) {
+      continue;
+    }
+    if (name === ".git" || name.startsWith(".git/")) continue;
+    const suffix = dir ? "/**" : "";
+    const re = segmentGlob(name);
+    const paths = entries.filter((e) => (!dir || e.dir) && re.test(e.path)).map((e) => e.path);
+    if (kind === "Edit" && !GLOB.test(name)) paths.push(name);
+    for (const path of new Set(paths)) rules.push(`${kind}(${anchor}/${path}${suffix})`);
+  }
+  return rules;
+}
+
 export function buildProfile({
   profile,
   step,
@@ -161,6 +244,7 @@ export function buildProfile({
   root,
   verifyHost = "",
   fetchHosts = "",
+  scan = () => [],
 }) {
   const rulesFor = Object.hasOwn(STEP_ALIASES, step) ? STEP_ALIASES[step] : step;
   const found = Object.hasOwn(profile.steps, rulesFor)
@@ -168,7 +252,11 @@ export function buildProfile({
     : unlistedRules(profile, step);
   const stepRules = withFetchHosts(withVerifyHost(found, verifyHost), fetchHosts);
   const settings = JSON.parse(JSON.stringify(profile.settings));
-  if (stepRules.sandbox) settings.sandbox = withRoot(stepRules.sandbox, root ?? process.cwd());
+  const anchored = [];
+  if (stepRules.sandbox) {
+    settings.sandbox = withRoot(stepRules.sandbox, root ?? process.cwd());
+    anchored.push(...anchoredRules(settings.permissions.deny ?? [], root ?? process.cwd(), scan()));
+  }
   const ownedPaths = codeownersPatterns(codeowners)
     .filter((p) => !CATCH_ALL.has(p))
     .flatMap((p) => toRulePaths(p, root));
@@ -179,13 +267,11 @@ export function buildProfile({
       ...(permissions.deny ?? []),
       ...(stepRules.deny ?? []),
       ...ownedPaths.map((path) => `Edit(${path})`),
+      ...anchored,
     ]),
   ];
   return settings;
 }
-
-/** Characters that make a permission-rule path a glob. */
-const GLOB = /[*?[\]{}]/;
 
 /**
  * The directories, relative to `root`, that the settings' Edit denies name as whole directories:
@@ -282,6 +368,7 @@ function main() {
     root: values.root ?? process.cwd(),
     verifyHost: values["verify-host"] ?? "",
     fetchHosts: values["fetch-hosts"] ?? "",
+    scan: () => checkoutEntries(values.root ?? process.cwd()),
   });
   writeFileSync(values.out, `${JSON.stringify(settings, null, 2)}\n`);
 }

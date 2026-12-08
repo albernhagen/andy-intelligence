@@ -188,7 +188,8 @@ export function installDrift(paths) {
  * Files Claude Code's sandbox write-protects in the checkout (AI-42, ADR-0071). On Linux it holds a
  * denial on a missing file by binding a 0-byte read-only placeholder there and is meant to remove
  * it afterwards; the 2026-11-06 proof left the first seven behind. The rest are the documented
- * protected files (code.claude.com/docs/en/sandboxing#protected-paths). Repo-relative.
+ * protected files (code.claude.com/docs/en/sandboxing#protected-paths), then the profile's
+ * root-anchored file denies (AI-677: executor-profile.mjs anchoredRules). Repo-relative.
  */
 export const SANDBOX_PLACEHOLDERS = [
   ".gitmodules",
@@ -208,6 +209,8 @@ export const SANDBOX_PLACEHOLDERS = [
   ".mcp.json",
   ".claude/settings.json",
   ".claude/settings.local.json",
+  ".terraform-version",
+  "CODEOWNERS",
 ];
 
 /**
