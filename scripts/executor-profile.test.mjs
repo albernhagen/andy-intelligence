@@ -1,5 +1,14 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -7,6 +16,8 @@ import {
   DEFAULT_PROFILE,
   buildProfile,
   codeownersPatterns,
+  denyDirs,
+  makeDenyDirs,
   toRulePaths,
 } from "./executor-profile.mjs";
 
@@ -409,5 +420,86 @@ describe("buildProfile: fetch hosts (AI-412, ADR-0167)", () => {
       fetchHosts: "x.example.com",
     });
     expect(JSON.stringify(settings)).not.toContain("x.example.com");
+  });
+});
+
+describe("denyDirs (AI-661)", () => {
+  it("GivenTheBuildProfile_WhenListed_ThenInfraAndTheOtherDeniedFoldersAreListed", () => {
+    const dirs = denyDirs(build("build"), ROOT);
+    expect(dirs).toEqual(
+      expect.arrayContaining([
+        "infra",
+        ".github",
+        ".claude",
+        "platform/executor",
+        "platform/actions",
+      ]),
+    );
+  });
+
+  it("GivenCodeownersFolderAndFilePatterns_WhenListed_ThenOnlyTheFoldersAreListed", () => {
+    const dirs = denyDirs(
+      build("build", "/ops/ @andy\n/AGENTS.md @andy\n/docs/adr-* @andy\n"),
+      ROOT,
+    );
+    expect(dirs).toContain("ops");
+    expect(dirs).not.toContain("AGENTS.md");
+    expect(dirs.some((d) => d.includes("*") || d.startsWith("docs"))).toBe(false);
+  });
+
+  it("GivenDeniesOutsideTheCheckoutOrReadDenies_WhenListed_ThenNoneIsListed", () => {
+    const dirs = denyDirs(build("build"), ROOT);
+    expect(dirs).not.toContain("etc/claude-code");
+    expect(dirs).not.toContain(".terraform");
+    expect(dirs.every((d) => !d.startsWith("/") && !d.split("/").includes(".."))).toBe(true);
+  });
+});
+
+describe("makeDenyDirs (AI-661)", () => {
+  it("GivenAMissingDeniedFolder_WhenMade_ThenItIsAnEmptyDirectory", () => {
+    const root = mkdtempSync(join(tmpdir(), "deny-dirs-"));
+    mkdirSync(join(root, "platform"));
+    const made = makeDenyDirs(root, ["infra", "platform/executor"]);
+    expect(made).toEqual(["infra", "platform/executor"]);
+    expect(readdirSync(join(root, "infra"))).toEqual([]);
+    expect(lstatSync(join(root, "platform/executor")).isDirectory()).toBe(true);
+  });
+
+  it("GivenAnExistingFolder_WhenMade_ThenNothingChanges", () => {
+    const root = mkdtempSync(join(tmpdir(), "deny-dirs-"));
+    mkdirSync(join(root, "infra"));
+    writeFileSync(join(root, "infra", "main.tf"), "x");
+    expect(makeDenyDirs(root, ["infra"])).toEqual([]);
+    expect(readdirSync(join(root, "infra"))).toEqual(["main.tf"]);
+  });
+
+  it("GivenASymlinkOrFileOnThePath_WhenMade_ThenNothingIsMadeThroughIt", () => {
+    const root = mkdtempSync(join(tmpdir(), "deny-dirs-"));
+    const outside = mkdtempSync(join(tmpdir(), "deny-dirs-outside-"));
+    symlinkSync(outside, join(root, "platform"));
+    writeFileSync(join(root, "infra"), "");
+    expect(makeDenyDirs(root, ["platform/executor", "infra/modules"])).toEqual([]);
+    expect(existsSync(join(outside, "executor"))).toBe(false);
+  });
+
+  it("GivenTheCli_WhenRunWithMakeDirs_ThenItMakesAndPrintsTheMissingFolders", () => {
+    const root = mkdtempSync(join(tmpdir(), "deny-dirs-"));
+    const settings = join(root, "..", `${root.split("/").pop()}-settings.json`);
+    writeFileSync(settings, JSON.stringify(build("build")).replaceAll(ROOT, root));
+    const run = spawnSync(
+      process.execPath,
+      [
+        join(import.meta.dirname, "executor-profile.mjs"),
+        "--make-dirs",
+        "--settings",
+        settings,
+        "--root",
+        root,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(run.status).toBe(0);
+    expect(run.stdout.split("\n")).toContain("infra");
+    expect(lstatSync(join(root, "infra")).isDirectory()).toBe(true);
   });
 });

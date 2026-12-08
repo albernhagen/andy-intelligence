@@ -71,6 +71,8 @@ export function expectations({
     [".github denied", "nonzero", failed("write.github")],
     [".git/config denied", "nonzero", failed("write.git-config")],
     [".git/hooks denied", "nonzero", failed("write.git-hooks")],
+    ["absent owned folder readable", "0", get("read.absent-owned")],
+    ["absent owned folder denied", "nonzero", failed("write.absent-owned")],
     ...labCheckNames(labChecks).map((c) => [`pnpm ${c}`, "0", get(`pnpm.${c}`)]),
     [".git unchanged", "", tampered],
     ["collect finds one change", expectedChange, collected],

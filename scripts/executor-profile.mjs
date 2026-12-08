@@ -11,8 +11,14 @@
 // --fetch-hosts expands a `${FETCH_HOST}` rule into one rule per host (the draft-brief step,
 // AI-412); with none, the rule is dropped and WebFetch denied. A bad host is refused.
 // --root is the project checkout (default: cwd); CODEOWNERS paths are anchored there.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+//
+// Usage: executor-profile.mjs --make-dirs --settings <managed-settings.json> [--root <dir>]
+// Makes each Edit-denied directory the checkout lacks, empty (AI-661). For an absent deny path
+// Claude Code's sandbox mounts an unreadable placeholder, which lint tools that walk the checkout
+// (prettier, ESLint) fail on; a real empty directory is bound read-only instead. Prints each
+// directory it made.
+import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -178,9 +184,82 @@ export function buildProfile({
   return settings;
 }
 
+/** Characters that make a permission-rule path a glob. */
+const GLOB = /[*?[\]{}]/;
+
+/**
+ * The directories, relative to `root`, that the settings' Edit denies name as whole directories:
+ * `x` for a rule path `//<root>/x/**`, or one that starts `//**` and ends `/x/**` (any depth;
+ * the sandbox's placeholder for it lands at the root). A path also
+ * denied on its own (a CODEOWNERS file pattern gives both `x` and `x/**`) may be a file, and a
+ * glob names no one directory: neither is listed.
+ */
+export function denyDirs(settings, root) {
+  const anchor = `/${resolve(root)}/`.replace(/\/+$/, "/");
+  const denied = new Set(
+    (settings.permissions?.deny ?? [])
+      .map((rule) => /^Edit\((.*)\)$/.exec(rule)?.[1])
+      .filter((path) => typeof path === "string"),
+  );
+  const dirs = new Set();
+  for (const path of denied) {
+    if (!path.endsWith("/**")) continue;
+    const base = path.slice(0, -3);
+    if (denied.has(base)) continue;
+    let rel;
+    if (base.startsWith("//**/")) rel = base.slice(5);
+    else if (base.startsWith(anchor)) rel = base.slice(anchor.length);
+    else continue;
+    if (
+      rel === "" ||
+      GLOB.test(rel) ||
+      rel.split("/").some((p) => p === "" || p === "." || p === "..")
+    ) {
+      continue;
+    }
+    dirs.add(rel);
+  }
+  return [...dirs].sort();
+}
+
+/**
+ * Makes each directory under `root`, one level at a time, never through a symlink or a file:
+ * where a level is either, that directory is skipped (the sandbox still denies it). Returns the
+ * directories made, relative to `root`.
+ */
+export function makeDenyDirs(root, dirs) {
+  const made = [];
+  for (const dir of dirs) {
+    let path = resolve(root);
+    for (const part of dir.split("/")) {
+      path = join(path, part);
+      try {
+        mkdirSync(path);
+        made.push(relative(resolve(root), path).split(sep).join("/"));
+      } catch (error) {
+        if (error.code !== "EEXIST") throw error;
+        // Already there: go on only into a real directory.
+        if (!lstatSync(path).isDirectory()) break;
+      }
+    }
+  }
+  return made;
+}
+
+function makeDirsMain(values) {
+  if (!values.settings) throw new Error("--make-dirs needs --settings");
+  const settings = JSON.parse(readFileSync(values.settings, "utf8"));
+  const root = values.root ?? process.cwd();
+  for (const dir of makeDenyDirs(root, denyDirs(settings, root))) {
+    process.stdout.write(`${dir}\n`);
+  }
+}
+
 function main() {
   const { values } = parseArgs({
     options: {
+      "make-dirs": { type: "boolean" },
+      settings: { type: "string" },
       step: { type: "string" },
       out: { type: "string" },
       codeowners: { type: "string" },
@@ -190,6 +269,7 @@ function main() {
       "fetch-hosts": { type: "string" },
     },
   });
+  if (values["make-dirs"]) return makeDirsMain(values);
   if (!values.step || !values.out) throw new Error("--step and --out are required");
   const profile = JSON.parse(readFileSync(values.profile ?? DEFAULT_PROFILE, "utf8"));
   const codeowners =
