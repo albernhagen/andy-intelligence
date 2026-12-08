@@ -62,7 +62,7 @@ describe("board on direction A", () => {
       within(screen.getByRole("group", { name }))
         .getAllByRole("button")
         .map((b) => b.textContent);
-    expect(options("Size")).toEqual(["Any", "S", "M", "L"]);
+    expect(options("Size")).toEqual(["Any size", "S", "M", "L"]); // AI-640: the board-wide size filter
     expect(options("Risk")).toEqual(["Any", "low", "medium", "high"]);
     expect(options("Confidence")).toEqual(["Any", "high", "medium", "low"]);
     expect(screen.queryByRole("combobox", { name: "Size" })).toBeNull();

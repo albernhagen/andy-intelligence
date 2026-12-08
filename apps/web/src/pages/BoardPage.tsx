@@ -12,7 +12,7 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { SlidersHorizontal } from "lucide-react";
-import { Stage, type BoardTicket, type ReadyFilters } from "@andy/contracts";
+import { Size, Stage, type BoardTicket, type ReadyFilters } from "@andy/contracts";
 import {
   boardStages,
   showsVerifyingLane,
@@ -105,7 +105,7 @@ import { Segmented } from "@/components/ui/segmented";
  * filter shows one epic's tickets. Work view chips (AI-187) narrow it to one fixed view, kept in
  * the URL (`?view=`); both filters combine. Ideas are always grouped by milestone, then epic,
  * parked milestones collapsed (AI-400); the filter box (`?q=`, under Options on a phone) narrows every lane by key, title
- * or epic title. Epics get no card (AI-403): they are the group headers, each a link to the
+ * or epic title, and the size filter (`?size=`, AI-640) does the same by S, M or L. Epics get no card (AI-403): they are the group headers, each a link to the
  * epic's panel, and the epic filter's Open link reaches one with no tickets on the board.
  * Child routes (the ticket panel) render in the Outlet.
  * On a phone (AI-337) the board shows one stage at a time under stage tabs, the chips become one
@@ -136,14 +136,20 @@ export function BoardPage() {
   );
   const allById = useMemo(() => new Map((board.data ?? []).map((t) => [t.id, t])), [board.data]);
   // Counts follow the epic filter and the filter box, so a chip's number is what clicking it shows.
+  const size = filters.size;
   const inScope = useMemo(
-    () => tickets.filter((t) => inEpic(t, epicId) && matchesText(t, q, allById)),
-    [tickets, epicId, q, allById],
+    () =>
+      tickets.filter(
+        (t) => inEpic(t, epicId) && matchesText(t, q, allById) && matchesReadyFilters(t, { size }),
+      ),
+    [tickets, epicId, q, size, allById],
   );
   const counts = useMemo(() => workViewCounts(inScope, allById), [inScope, allById]);
   const needsYou = useMemo(() => needsYouParts(inScope), [inScope]);
   // Folded under Options on a phone, a filter on still shows: its count on the button.
-  const optionsOn = [epicId !== null, grouped, showArchived, Boolean(q)].filter(Boolean).length;
+  const optionsOn = [epicId !== null, grouped, showArchived, Boolean(q), Boolean(size)].filter(
+    Boolean,
+  ).length;
   const pickView = (next: WorkView | null) =>
     void navigate({ search: { sort, ...filters, q, view: next ?? undefined } });
   // Each keystroke replaces the URL rather than adding a history entry.
@@ -152,6 +158,9 @@ export function BoardPage() {
       search: { sort, ...filters, view: view ?? undefined, q: text.trim() ? text : undefined },
       replace: true,
     });
+  // AI-640: the size filter narrows every lane; it is the same `?size=` the Ready lane used.
+  const pickSize = (next: Size | null) =>
+    void navigate({ search: (prev: BoardSearch) => ({ ...prev, size: next ?? undefined }) });
 
   const chips = board.data && !isPhone && (
     <WorkViewChips
@@ -207,6 +216,7 @@ export function BoardPage() {
           {board.data && (
             <BoardFilter value={q ?? ""} onChange={filterBy} className="max-sm:w-full" />
           )}
+          {board.data && <SizeFilter value={size ?? null} onChange={pickSize} />}
           <EpicControls
             projectId={projectId}
             epics={epics}
@@ -262,6 +272,34 @@ export function BoardPage() {
       {board.data && !isPhone && <KeyHints />}
       <Outlet />
     </section>
+  );
+}
+
+/** The board's URL search, as the router's `validateSearch` returns it. */
+type BoardSearch = { sort?: "score"; view?: WorkView; q?: string } & ReadyFilters;
+
+/**
+ * The board's size filter (AI-640): Any, S, M or L. Every lane, count and chip shows only
+ * tickets of the picked size; a ticket with no size yet is hidden while one is picked.
+ */
+export function SizeFilter({
+  value,
+  onChange,
+}: {
+  value: Size | null;
+  onChange: (size: Size | null) => void;
+}) {
+  return (
+    <Segmented
+      label="Size"
+      value={value}
+      className="[&>button]:px-2 sm:[&>button]:h-8"
+      options={[
+        { value: null, label: "Any size" },
+        ...Size.options.map((s) => ({ value: s, label: s })),
+      ]}
+      onChange={onChange}
+    />
   );
 }
 
@@ -322,7 +360,7 @@ function Lanes({
   showCancelled: boolean;
   projectId: string;
   sortedByScore: boolean;
-  /** The Ready lane's size, risk and confidence filters (AI-343); they hide cards only. */
+  /** The URL's size (every lane, AI-640), risk and confidence (Ready lane, AI-343) filters; they hide cards only. */
   filters: ReadyFilters;
   /** Every ticket the board read returned, archived ones too: epics and their progress. */
   all: readonly BoardTicket[];
@@ -395,8 +433,11 @@ function Lanes({
   const allById = useMemo(() => new Map(all.map((t) => [t.id, t])), [all]);
   // A filter hides cards only: drops still plan against whole lanes, as with the epic filter.
   const inView = (t: BoardTicket) =>
-    (!view || workViews(t, allById).includes(view)) && matchesText(t, query, allById);
-  const filtering = Boolean(query?.trim());
+    (!view || workViews(t, allById).includes(view)) &&
+    matchesText(t, query, allById) &&
+    matchesReadyFilters(t, { size: filters.size });
+  // Collapsed Ideas groups would hide matches, so any narrowing filter opens them all.
+  const filtering = Boolean(query?.trim()) || Boolean(filters.size);
   const next = nextUp(
     lanes.ready.filter((t) => t.summary.worker === "agent"),
     byId,
