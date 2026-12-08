@@ -420,6 +420,7 @@ async function seedSystemReviewSummaries() {
     summary("2026-10-26", {
       health: "poor",
       headline: "Two security risks open, one high.",
+      changed: ["First summary."],
       writtenAt: minutesAgo(60 * 24 * 9),
     }),
   );
