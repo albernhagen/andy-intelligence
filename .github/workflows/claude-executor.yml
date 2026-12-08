@@ -171,7 +171,7 @@ jobs:
                 and (split("/") | index("..") == null))))
             and (.step == "build" or ((.packages // []) | length == 0))
             and ((.checks // []) | type == "array" and length <= $max_checks and all(.[];
-              type == "string" and length <= 200 and test("^[A-Za-z0-9][A-Za-z0-9 ._/:=@+,-]*$")))
+              type == "string" and length <= 200 and test("\\A[A-Za-z0-9][A-Za-z0-9 ._/:=@+,-]*\\z")))
             and ((.step == "build" or .step == "sync" or .step == "fix") or ((.checks // []) | length == 0))
           ' "$body" > /dev/null || fail "GET /runs/$RUN_ID/context: unexpected response shape"
 
@@ -995,6 +995,8 @@ jobs:
             checks+=("$c")
           done < <(jq -r '.[]' <<<"${CHECKS:-[]}")
           [ "${#checks[@]}" -le 8 ] || { echo "::error title=claude-executor::too many check commands"; exit 1; }
+          # One line per command: a newline inside one would have split it in two above.
+          [ "${#checks[@]}" -eq "$(jq 'length' <<<"${CHECKS:-[]}")" ] || { echo "::error title=claude-executor::a check command holds a newline"; exit 1; }
           if [ "${#checks[@]}" -eq 0 ]; then
             checks=("pnpm run --if-present lint" "pnpm run --if-present typecheck" "pnpm run --if-present test" "pnpm run --if-present build")
           fi

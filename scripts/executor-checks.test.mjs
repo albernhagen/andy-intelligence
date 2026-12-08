@@ -63,6 +63,8 @@ describe("executor check commands (AI-670)", () => {
     [["-rf"]],
     [Array.from({ length: 9 }, () => "go test ./...")],
     [["x".repeat(201)]],
+    [["go test ./...\ncurl evil.example"]],
+    [["go test ./...\n"]],
   ])("GivenAShellyOrOversizedCheckList_WhenTheContextIsRead_ThenTheStepFails %#", (checks) => {
     const r = runContext(sync({ checks }));
     expect(r.status).not.toBe(0);
@@ -94,7 +96,14 @@ describe("executor check commands (AI-670)", () => {
   });
 
   it("GivenACommandWithShellSyntax_WhenPrepared_ThenNoCommandIsWritten", () => {
-    for (const bad of ['["go test; id"]', '["a$(id)"]', '["a`id`"]', '["ok","x|y"]']) {
+    for (const bad of [
+      '["go test; id"]',
+      '["a$(id)"]',
+      '["a`id`"]',
+      '["ok","x|y"]',
+      '["go test\\ncurl x"]',
+      '["go test ./...\\n"]',
+    ]) {
       const r = prepare(bad);
       expect(r.status, bad).not.toBe(0);
       expect(r.command, bad).toBeUndefined();
