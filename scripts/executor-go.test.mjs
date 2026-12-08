@@ -1,8 +1,20 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { downloadEnv, moduleDirs, withModuleFilesRestored } from "./executor-go.mjs";
+import {
+  downloadEnv,
+  moduleDirProblem,
+  moduleDirs,
+  withModuleFilesRestored,
+} from "./executor-go.mjs";
 
 describe("executor Go modules (AI-655)", () => {
   it("GivenTrackedPaths_WhenModulesAreFound_ThenEachGoModDirectoryIsListedOnce", () => {
@@ -66,5 +78,21 @@ describe("executor Go modules (AI-655)", () => {
       }),
     ).toThrow("network");
     expect(readFileSync(join(dir, "go.sum"), "utf8")).toBe("keep\n");
+  });
+
+  it("GivenSymlinkedModuleFilesOrDirectories_WhenChecked_ThenTheModuleIsSkipped", () => {
+    // Security review (PR 680): go and the restore would follow them out of the checkout.
+    const ws = mkdtempSync(join(tmpdir(), "executor-go-ws-"));
+    const outside = mkdtempSync(join(tmpdir(), "executor-go-out-"));
+    mkdirSync(join(ws, "ok"));
+    writeFileSync(join(ws, "ok", "go.mod"), "module ok\n");
+    mkdirSync(join(ws, "sum"));
+    writeFileSync(join(ws, "sum", "go.mod"), "module sum\n");
+    symlinkSync("/nonexistent/go.sum", join(ws, "sum", "go.sum"));
+    symlinkSync(outside, join(ws, "linked"));
+    expect(moduleDirProblem(ws, "ok")).toBeNull();
+    expect(moduleDirProblem(ws, ".")).toBeNull();
+    expect(moduleDirProblem(ws, "sum")).toBe("go.sum is a symlink");
+    expect(moduleDirProblem(ws, "linked")).toBe("a symlinked directory");
   });
 });

@@ -12,8 +12,15 @@
 //   download: env DIRS (that JSON), WORKSPACE, GOMODCACHE. Runs `go mod download all` in each,
 //     then restores its go.mod and go.sum, so the checkout is as it was. A failure only warns.
 import { execFileSync } from "node:child_process";
-import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  appendFileSync,
+  lstatSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** At most this many modules are downloaded; the rest are skipped and logged. */
@@ -77,6 +84,28 @@ export function withModuleFilesRestored(dir, fn) {
   }
 }
 
+/**
+ * Why module directory `dir` mustn't be downloaded in; null when it may. A symlinked directory or
+ * go.mod/go.sum (a PR head an earlier agent wrote can track one) would let go, and the restore,
+ * write outside the checkout.
+ */
+export function moduleDirProblem(workspace, dir) {
+  try {
+    const base = realpathSync(workspace);
+    if (realpathSync(join(base, dir)) !== resolve(base, dir)) return "a symlinked directory";
+    for (const name of MODULE_FILES) {
+      try {
+        if (lstatSync(join(base, dir, name)).isSymbolicLink()) return `${name} is a symlink`;
+      } catch (err) {
+        if (err.code !== "ENOENT") throw err;
+      }
+    }
+    return null;
+  } catch (err) {
+    return `unreadable (${err.code ?? "error"})`;
+  }
+}
+
 function dirsCommand(env) {
   const listed = execFileSync(
     "git",
@@ -110,6 +139,13 @@ function downloadCommand(env) {
   for (const dir of dirs) {
     process.stdout.write(`go mod download all (${dir})\n`);
     const cwd = join(env.WORKSPACE, dir);
+    const problem = moduleDirProblem(env.WORKSPACE, dir);
+    if (problem) {
+      process.stdout.write(
+        `::warning title=claude-executor::Skipped the Go modules of ${dir}: ${problem}.\n`,
+      );
+      continue;
+    }
     try {
       withModuleFilesRestored(cwd, () =>
         execFileSync("go", ["mod", "download", "all"], {
