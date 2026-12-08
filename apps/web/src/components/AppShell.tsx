@@ -115,7 +115,6 @@ function ShellLayout() {
           <LogoMark label="andy-intelligence" />
           <ProjectPicker scope={scope} section={section ?? "inbox"} />
           <div className="ml-auto flex shrink-0 items-center gap-2">
-            <NewTicketButton compact onClick={openNewTicket} />
             <QuotaGauge />
             <PhonePauseButton scope={scope} />
             <NeedsYouCount />
@@ -127,7 +126,12 @@ function ShellLayout() {
         <main className="px-4 py-4 pb-[calc(5rem+env(safe-area-inset-bottom))]">
           <Outlet />
         </main>
-        <PhoneNav links={links} settings={settings} headerEnd={headerEnd} />
+        <PhoneNav
+          links={links}
+          settings={settings}
+          headerEnd={headerEnd}
+          onNewTicket={openNewTicket}
+        />
         {shortcuts}
       </div>
     );
@@ -373,8 +377,13 @@ function SideLink({
  * Phone navigation: a bottom bar in thumb reach, 44px targets, the rest under More. Below the
  * ticket panel (z-30), so a panel opened full-screen covers it until closed.
  */
-function PhoneNav(props: { links: NavItem[]; settings: NavItem[]; headerEnd: ReactNode }) {
-  const { links, settings, headerEnd } = props;
+function PhoneNav(props: {
+  links: NavItem[];
+  settings: NavItem[];
+  headerEnd: ReactNode;
+  onNewTicket: () => void;
+}) {
+  const { links, settings, headerEnd, onNewTicket } = props;
   const navigate = useNavigate();
   const more = links.filter((l) => !l.icon);
   const item = (l: NavItem) => (
@@ -406,6 +415,11 @@ function PhoneNav(props: { links: NavItem[]; settings: NavItem[]; headerEnd: Rea
             {label}
           </Link>
         ))}
+      {/* AI-632: New ticket from any screen; the header has no room left at 390 px. */}
+      <button type="button" onClick={onNewTicket} className={cn(target, "text-primary")}>
+        <Plus aria-hidden className="size-5" />
+        New
+      </button>
       <DropdownMenu>
         <DropdownMenuTrigger
           className={cn(

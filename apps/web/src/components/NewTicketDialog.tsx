@@ -20,31 +20,17 @@ import type { Scope } from "@/lib/scope";
 import { cn } from "@/lib/utils";
 
 /**
- * The shell's New ticket button (AI-632), on every screen: the desktop sidebar's top (with its
- * `c` hint) or a phone header's `+`. Outline, not filled: the screen's own next step keeps the one
+ * The desktop sidebar's New ticket button (AI-632), on every screen, with its `c` hint (a
+ * phone has New in its bottom bar). Outline, not filled: the screen's own next step keeps the one
  * primary (design.md); the indigo `+` and its place at the top make it easy to find.
  */
 export function NewTicketButton({
   onClick,
-  compact,
   className,
 }: {
   onClick: () => void;
-  compact?: boolean;
   className?: string;
 }) {
-  if (compact)
-    return (
-      <Button
-        type="button"
-        variant="outline"
-        aria-label="New ticket"
-        className={cn("size-11 px-0", className)}
-        onClick={onClick}
-      >
-        <Plus aria-hidden className="size-5 text-primary" />
-      </Button>
-    );
   return (
     <Button
       type="button"

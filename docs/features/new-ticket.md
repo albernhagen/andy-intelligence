@@ -2,7 +2,7 @@
 
 A three-step wizard to add work below milestone and epic level from any screen (AI-632): describe it, refine it with Claude in place, then start it with the project's defaults.
 
-Open it with the **New ticket** button (top of the desktop sidebar; **+** in a phone header), `c` outside a field, or "New ticket" in the command palette.
+Open it with the **New ticket** button (top of the desktop sidebar; **New** in the phone bottom bar), `c` outside a field, or "New ticket" in the command palette.
 
 | Step        | What happens                                                                                                                                                                                                                                                         |
 | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
