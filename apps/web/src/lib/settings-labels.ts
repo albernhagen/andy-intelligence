@@ -281,7 +281,7 @@ export const UI_STEP_LABELS: Record<UiStep, RoutingLabel> = {
   chat: {
     name: "Chat with Andy Intelligence",
     description:
-      "The chat you open from any item or the project. Inline: one model call answers in seconds. Agent: a read-only task on the repo answers in minutes.",
+      "The chat you open from any item or the project. Inline: one model call answers in seconds. Agent: a read-only task on the repo answers in minutes (not built yet: until AI-649, Agent turns the chat off).",
   },
 };
 

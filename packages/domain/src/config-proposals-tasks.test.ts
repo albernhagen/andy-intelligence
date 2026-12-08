@@ -19,6 +19,7 @@ import {
 } from "./config-proposals";
 import {
   costNorms,
+  isAgentTask,
   proposeFromTasks,
   TASK_PROPOSAL_LIMITS,
   taskCauses,
@@ -101,6 +102,11 @@ describe("taskCauses", () => {
     expect(steps.length * TaskCause.options.length).toBeLessThanOrEqual(
       TASK_PROPOSAL_LIMITS.maxDecisionLookups,
     );
+  });
+
+  it("GivenAChatTurn_ThenItIsNotAnAgentTask", () => {
+    for (const step of CHAT_STEPS) expect(isAgentTask(run({ step }))).toBe(false);
+    expect(isAgentTask(run({ step: "build" }))).toBe(true);
   });
 
   it("GivenACleanOrCancelledTask_WhenClassified_ThenNoCause", () => {

@@ -7,6 +7,7 @@ import {
   type TaskCause,
   type TaskImpact,
 } from "@andy/contracts";
+import { CHAT_STEPS } from "./chat-route";
 import { taskImpact } from "./config-proposals-impact";
 
 /**
@@ -55,9 +56,11 @@ export interface TaskProposal {
   reason: string;
 }
 
-/** Chat turns are direct model calls, not agent tasks (ADR-0171): never counted. */
+const CHAT: ReadonlySet<RunStep> = new Set<RunStep>(CHAT_STEPS);
+
+/** Chat turns (`CHAT_STEPS`) are direct model calls, not agent tasks (ADR-0171): never counted. */
 export function isAgentTask(run: Run): boolean {
-  return !run.step.endsWith("-chat");
+  return !CHAT.has(run.step);
 }
 
 /** `<step>-<cause>`: the group a task falls in, and the proposal's `kind`. */
