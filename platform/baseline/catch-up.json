@@ -54,6 +54,18 @@
       ],
       "appliesIf": [{ "path": "pnpm-workspace.yaml" }],
       "doneIf": [{ "path": "package.json", "contains": "eslint-split" }]
+    },
+    {
+      "id": "agent-rules-ticket-flow",
+      "title": "Add the ticket flow rules to AGENTS.md",
+      "source": "AI-671",
+      "body": "Agent rules caught up with the automatic flow (AI-671): new projects' AGENTS.md now has a \"Ticket flow\" section. Agents link each PR to its ticket (the key in the branch, `<KEY>/<short-name>`, or the ticket link first in the description), build only the ticket they were given (the control plane builds Ready tickets, files a fix ticket when `main` goes red and records why a task failed), and keep unfinished PRs draft because under all-clean a clean, non-draft PR merges on its own. Copy the \"## Ticket flow\" section from the baseline's template/AGENTS.md.template in albernhagen/andy-intelligence into this repo's AGENTS.md, above \"Docs ship with the change\", keeping the repo's own rules. If a rule here names another branch pattern or asks agents to confirm each ticket first, replace it with this section's rule.",
+      "acceptanceCriteria": [
+        "The repo's AGENTS.md shall have a \"## Ticket flow\" section matching the baseline template's",
+        "The repo's AGENTS.md shall not ask agents to use a branch pattern other than the one their session or executor assigns or `<KEY>/<short-name>`"
+      ],
+      "appliesIf": [{ "path": "AGENTS.md" }],
+      "doneIf": [{ "path": "AGENTS.md", "contains": "## Ticket flow" }]
     }
   ]
 }
