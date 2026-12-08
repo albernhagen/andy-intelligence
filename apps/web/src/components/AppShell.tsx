@@ -94,6 +94,8 @@ function ShellLayout() {
   const [newOpen, setNewOpen] = useState(false);
   const [newKind, setNewKind] = useState<NewKind>("ticket");
   const openNew = (what: NewKind = "ticket") => {
+    // A shortcut pressed while it is open must not restart it mid-flow (PR 693 review).
+    if (newOpen) return;
     setNewKind(what);
     setNewOpen(true);
   };

@@ -167,7 +167,9 @@ export function DescribeEpic(props: {
   // null until Andy picks: the first approved milestone not done, else none.
   const [picked, setPicked] = useState<string | null>(null);
   const fallback = open.find((m) => m.status === "approved")?.id ?? "";
-  const milestoneId = picked !== null && open.some((m) => m.id === picked) ? picked : fallback;
+  // "" is No milestone; a pick from another project falls back.
+  const milestoneId =
+    picked === "" || (picked !== null && open.some((m) => m.id === picked)) ? picked : fallback;
   const canSubmit = projectId !== "" && title.trim() !== "" && !create.isPending;
 
   function submit(e: FormEvent) {
