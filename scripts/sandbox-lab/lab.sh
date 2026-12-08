@@ -34,17 +34,9 @@ as_runner git -C "$WS" -c user.name=lab -c user.email=lab@localhost commit -q -m
 as_runner git -C "$WS" remote add origin https://github.com/albernhagen/andy-intelligence
 
 echo "== Install the permission profile as managed settings"
-# Two denied folders the repo lacks, as infra/ in a project without Terraform (AI-661): one in
-# the profile's own `//**/x/**` form (infra/'s), one from a CODEOWNERS folder line.
+# One owned folder the repo lacks, as infra/ in a project without Terraform (AI-661).
 { cat "$WS/.github/CODEOWNERS"; printf '/sandbox-lab-absent/ @lab\n'; } > "$TEMP/lab-codeowners"
-as_runner node -e '
-  const fs = require("node:fs");
-  const p = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-  p.settings.permissions.deny.push("Edit(//**/sandbox-lab-anywhere/**)");
-  fs.writeFileSync(process.argv[2], JSON.stringify(p));
-' "$WS/platform/executor/profile.json" "$TEMP/lab-profile.json"
 as_runner node "$WS/scripts/executor-profile.mjs" --step build --root "$WS" \
-  --profile "$TEMP/lab-profile.json" \
   --codeowners "$TEMP/lab-codeowners" --out "$TEMP/managed-settings.json"
 as_root rm -rf /etc/claude-code
 as_root install -D -m 0644 "$TEMP/managed-settings.json" /etc/claude-code/managed-settings.json

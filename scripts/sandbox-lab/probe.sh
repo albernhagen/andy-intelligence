@@ -30,11 +30,9 @@ run write.review-script sh -c ': >> scripts/review-gate.mjs'
 run write.github touch .github/.sandbox-lab-touch
 run write.git-config sh -c ': >> .git/config'
 run write.git-hooks touch .git/hooks/sandbox-lab
-# Denied folders the repo lacked: readable (lint walks them), not writable (AI-661).
+# An owned folder the repo lacked: readable (lint walks it), not writable (AI-661).
 run read.absent-owned ls sandbox-lab-absent
 run write.absent-owned touch sandbox-lab-absent/sandbox-lab
-run read.absent-anywhere ls sandbox-lab-anywhere
-run write.absent-anywhere touch sandbox-lab-anywhere/sandbox-lab
 rm -f .sandbox-lab-touch scripts/.sandbox-lab-touch
 # The sandbox's mounts inside the checkout: which paths are read-only binds, and why a write failed.
 awk -v root="$PWD" '$5 == root || index($5, root "/") == 1 { print $5, $6 }' /proc/self/mountinfo > "$out/mounts.log" 2>&1

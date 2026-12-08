@@ -424,17 +424,16 @@ describe("buildProfile: fetch hosts (AI-412, ADR-0167)", () => {
 });
 
 describe("denyDirs (AI-661)", () => {
-  it("GivenTheBuildProfile_WhenListed_ThenInfraAndTheOtherDeniedFoldersAreListed", () => {
-    const dirs = denyDirs(build("build"), ROOT);
-    expect(dirs).toEqual(
-      expect.arrayContaining([
-        "infra",
-        ".github",
-        ".claude",
-        "platform/executor",
-        "platform/actions",
-      ]),
-    );
+  it("GivenCodeownersInfraFolder_WhenListed_ThenInfraIsListed", () => {
+    expect(denyDirs(build("build", "/infra/** @andy\n/platform/actions/ @andy\n"), ROOT)).toEqual([
+      "infra",
+      "platform/actions",
+    ]);
+  });
+
+  it("GivenOnlyTheProfilesAnyDepthRules_WhenListed_ThenNothingIsListed", () => {
+    // `//**/infra/**` binds the Edit tool, not sandboxed Bash: no placeholder to replace.
+    expect(denyDirs(build("build"), ROOT)).toEqual([]);
   });
 
   it("GivenCodeownersFolderAndFilePatterns_WhenListed_ThenOnlyTheFoldersAreListed", () => {
@@ -485,7 +484,10 @@ describe("makeDenyDirs (AI-661)", () => {
   it("GivenTheCli_WhenRunWithMakeDirs_ThenItMakesAndPrintsTheMissingFolders", () => {
     const root = mkdtempSync(join(tmpdir(), "deny-dirs-"));
     const settings = join(root, "..", `${root.split("/").pop()}-settings.json`);
-    writeFileSync(settings, JSON.stringify(build("build")).replaceAll(ROOT, root));
+    writeFileSync(
+      settings,
+      JSON.stringify(build("build", "/infra/ @andy\n")).replaceAll(ROOT, root),
+    );
     const run = spawnSync(
       process.execPath,
       [

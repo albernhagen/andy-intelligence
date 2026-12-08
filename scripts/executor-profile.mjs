@@ -13,7 +13,7 @@
 // --root is the project checkout (default: cwd); CODEOWNERS paths are anchored there.
 //
 // Usage: executor-profile.mjs --make-dirs --settings <managed-settings.json> [--root <dir>]
-// Makes each Edit-denied directory the checkout lacks, empty (AI-661). For an absent deny path
+// Makes each CODEOWNERS-owned (anchored Edit-denied) directory the checkout lacks, empty (AI-661). For an absent deny path
 // Claude Code's sandbox mounts an unreadable placeholder, which lint tools that walk the checkout
 // (prettier, ESLint) fail on; a real empty directory is bound read-only instead. Prints each
 // directory it made.
@@ -189,8 +189,9 @@ const GLOB = /[*?[\]{}]/;
 
 /**
  * The directories, relative to `root`, that the settings' Edit denies name as whole directories:
- * `x` for a rule path `//<root>/x/**`, or one that starts `//**` and ends `/x/**` (any depth;
- * the sandbox's placeholder for it lands at the root). A path also
+ * `x` for a rule path `//<root>/x/**` (CODEOWNERS folders). Only these anchored paths reach the
+ * sandbox as write denies: the profile's own `//**`-prefixed rules bind the Edit tool, not
+ * sandboxed Bash (sandbox-self-test, AI-661), so they get no placeholder. A path also
  * denied on its own (a CODEOWNERS file pattern gives both `x` and `x/**`) may be a file, and a
  * glob names no one directory: neither is listed.
  */
@@ -206,10 +207,8 @@ export function denyDirs(settings, root) {
     if (!path.endsWith("/**")) continue;
     const base = path.slice(0, -3);
     if (denied.has(base)) continue;
-    let rel;
-    if (base.startsWith("//**/")) rel = base.slice(5);
-    else if (base.startsWith(anchor)) rel = base.slice(anchor.length);
-    else continue;
+    if (!base.startsWith(anchor)) continue;
+    const rel = base.slice(anchor.length);
     if (
       rel === "" ||
       GLOB.test(rel) ||

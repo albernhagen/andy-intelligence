@@ -608,7 +608,7 @@ jobs:
           [ -e .git/commondir ] || printf '.\n' > .git/commondir
           [ -e .git/config.worktree ] || : > .git/config.worktree
           [ -e .git/packed-refs ] || : > .git/packed-refs
-          # An Edit-denied folder the repo lacks (infra/ in a project without Terraform) gets an
+          # A CODEOWNERS-owned folder the repo lacks (infra/ in a project without Terraform) gets an
           # unreadable placeholder in the sandbox, which lint fails on (AI-661). Made empty first,
           # it is bound read-only instead: readable, still not writable. git ignores empty folders.
           node "$RUNNER_TEMP/platform/scripts/executor-profile.mjs" --make-dirs \
