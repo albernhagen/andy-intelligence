@@ -225,7 +225,8 @@ function ProjectsGroup(props: {
 }) {
   const { scope, section, pathname, counts } = props;
   const projects = useProjects();
-  if (!projects.data?.length) return null;
+  // With no projects yet the list still offers Add project: it is the desktop's only entry to it.
+  if (!projects.data) return null;
   return (
     <nav aria-label="Projects" className="flex flex-col gap-0.5">
       <SideGroupLabel>Projects</SideGroupLabel>

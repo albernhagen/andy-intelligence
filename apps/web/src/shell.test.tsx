@@ -86,6 +86,14 @@ describe("app shell", () => {
     expect(screen.getByRole("link", { name: "Board" }).getAttribute("href")).toBe("/p/ops");
   });
 
+  it("GivenNoProjects_WhenTheSidebarRenders_ThenProjectsStillOffersAddProject", async () => {
+    renderApp("/all/inbox");
+    const projects = await screen.findByRole("navigation", { name: "Projects" });
+    expect(within(projects).getByRole("link", { name: "Add project" }).getAttribute("href")).toBe(
+      "/projects/new",
+    );
+  });
+
   it("GivenAProjectWasLastUsed_WhenAndyOpensHome_ThenItsInboxOpens", async () => {
     window.localStorage.setItem("andy.scope", "p:ops");
     const harness = await twoProjects("/");
