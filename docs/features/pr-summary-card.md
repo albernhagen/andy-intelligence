@@ -1,0 +1,20 @@
+# PR summary card
+
+Every PR linked to a ticket, in this repo and every managed repo, gets one summary card in its description, written by the control plane (AI-665, ADR-0238). Build, App and session PRs all show the same facts.
+
+**How to use:** nothing to do: open any PR whose branch or first description line names its ticket (`KEY-n` or the ticket link). The card appears within seconds and updates on every push, edit and merge.
+
+| Row              | Shows                                                                                                  |
+| ---------------- | ------------------------------------------------------------------------------------------------------ |
+| Header           | The ticket as `KEY: title`, deep-linked to the web UI; type, size, stage                               |
+| Epic, Milestone  | Deep links, or "None"                                                                                  |
+| Model            | The latest agent task's model and tier (or "pinned model"), and its step                               |
+| Cost             | The ticket's total so far: paid and subscription (at API rates), agent tasks, tokens, unknown, running |
+| Risk             | Risk and confidence with their reasons, when refine set them                                           |
+| Details (folded) | The newest 10 agent tasks (step, model, tier, status, cost) and up to 12 acceptance criteria           |
+
+**When it updates:** on each PR event (opened, reopened, ready, push, edit, merge), so cost and stage stay current. A card already there is replaced in place; edits inside its markers are overwritten. A new card goes right after the description's first line (the ticket link), so linking and the `release-note` check don't change.
+
+**Not shown:** PRs from forks, PRs with no ticket key in the branch or first line, descriptions of 60,000 characters or more.
+
+**Code:** `renderPrCard`, `withPrCard`, `PrSummaryCards` (`packages/domain/src/pr-summary-card.ts`); wired in `apps/api/src/github/webhooks.ts`. Next: one section list for every PR kind (AI-666).

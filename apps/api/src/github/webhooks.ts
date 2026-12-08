@@ -18,6 +18,7 @@ import {
   effectiveMergeMode,
   type EpicMode,
   type MergeQueue,
+  PrSummaryCards,
   PullRequestGate,
   PullRequestSweep,
   PullRequestTickets,
@@ -148,6 +149,11 @@ export interface WebhookDeps {
    * as a security run (one file read). Idempotent; never throws. Off when unset.
    */
   systemReviews?: Pick<SystemReviewService, "recordSecurityReviewMerge"> | null;
+  /**
+   * AI-665 (ADR-0238): writes the summary card into each linked PR's description, in every
+   * registered repo. First delivery only, after the ticket moved; never throws. Off when unset.
+   */
+  prCards?: Pick<PrSummaryCards, "refresh"> | null;
   /** AI-626: each PR's failed checks and its merge, for the dashboards; absent: not recorded. */
   prOutcomes?: Pick<PrOutcomes, "checkCompleted" | "merged"> | null;
   now?: () => Date;
@@ -524,6 +530,10 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         let queueAdvanced = false;
         if (result === "recorded") {
           await moveTicket(record, project);
+          // After the move, so the card shows the ticket's new stage.
+          if (deps.prCards && PrSummaryCards.follows(record)) {
+            await bounded("pr summary card", writeCard(deps.prCards, record, project), project.id);
+          }
           queueAdvanced = await applyGate(record, project, checksRunning);
           // ADR-0223: a clean session PR joins the queue on its own under all-clean.
           if (await offerSessionPrs(record, project, checksRunning)) queueAdvanced = true;
@@ -597,6 +607,18 @@ function movesDefaultBranch(record: CodeHostEvent): boolean {
   );
 }
 
+/** AI-665: the card write, logged with its outcome. */
+async function writeCard(
+  cards: Pick<PrSummaryCards, "refresh">,
+  record: CodeHostEvent,
+  project: Project,
+): Promise<void> {
+  const outcome = await cards.refresh(record, project);
+  if (outcome.result !== "ignored" || outcome.reason === "skipped") {
+    log("INFO", "webhook pr summary card", { deliveryId: record.deliveryId, ...outcome });
+  }
+}
+
 /** Listed in `public-routes.ts` (AI-145): GitHub signs webhooks (HMAC). Needs the GitHub App. */
 export const publicRoutes: RouteModule = (app, s) => {
   const { connection } = s;
@@ -656,9 +678,23 @@ export const publicRoutes: RouteModule = (app, s) => {
     mergeQueue: s.mergeQueue,
     systemReviews: s.systemReviews,
     prOutcomes: s.prOutcomes,
+    prCards: new PrSummaryCards({
+      tracker: s.tracker,
+      runs: s.deps.runs,
+      milestones: s.deps.milestones ?? null,
+      codeHost: new ConnectedCodeHost(connection),
+      appUrl: appUrlOf(s.deps),
+    }),
     now: s.now,
   });
 };
+
+/** The web UI's origin for deep links: the email origin, else the public host. */
+function appUrlOf(deps: Services["deps"]): string {
+  return (
+    deps.email?.appUrl ?? (deps.publicHost ? `https://${deps.publicHost}` : "http://localhost")
+  );
+}
 
 /** ADR-0223: the automatic merge queue offer, when `merge_pr`'s service exists. */
 function autoOffer(merges: Services["merges"]): Pick<WebhookDeps, "autoOfferSessionPr"> {

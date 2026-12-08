@@ -1,0 +1,362 @@
+import {
+  ACTIVE_RUN_STATUSES,
+  type CodeHost,
+  type CodeHostEvent,
+  type Milestone,
+  type MilestoneStore,
+  type Project,
+  type Run,
+  type RunStore,
+  type Stage,
+  type Ticket,
+  type WorkTracker,
+} from "@andy/contracts";
+import { ticketCost } from "./cost";
+import { ticketKeyFor } from "./pull-requests";
+
+/**
+ * The summary card on every pull request linked to a ticket (AI-665, ADR-0238): one renderer,
+ * written by the control plane into the description of PRs in every registered repo, so build,
+ * App and session PRs here and in managed projects show the same facts: the ticket deep-linked
+ * to the web UI, its epic and milestone, the model and tier of its agent tasks, what they cost,
+ * risk and acceptance criteria. Rewritten on PR events, so cost and stage stay current.
+ *
+ * Text from tickets and milestones is untrusted: every piece is escaped (`cell`) so it can't
+ * break the table, ping anyone, add HTML or read as a release-note label.
+ */
+
+/** Opens the card. Text between the markers belongs to the control plane and is replaced. */
+export const PR_CARD_START =
+  "<!-- andy-intelligence:pr-summary v1 (written by Andy Intelligence; edits inside are replaced) -->";
+export const PR_CARD_END = "<!-- /andy-intelligence:pr-summary -->";
+/** The start marker's stable prefix: a later version still finds and replaces an older card. */
+const START_PREFIX = "<!-- andy-intelligence:pr-summary";
+
+/** Most agent tasks the card lists, newest first; the totals still count every one. */
+export const PR_CARD_MAX_TASKS = 10;
+/** Most acceptance criteria the card lists. */
+export const PR_CARD_MAX_CRITERIA = 12;
+/** Most characters of one untrusted text cell. */
+const CELL_MAX = 200;
+/** Parent hops walked to find the top-level epic (as `topLevelOf`'s cycle guard). */
+const MAX_PARENT_HOPS = 5;
+/**
+ * Longest description the card is written into (GitHub refuses bodies over 65,536 characters).
+ * A longer one is left alone rather than cut.
+ */
+export const PR_BODY_MAX = 60_000;
+
+const STAGE_TEXT: Record<Stage, string> = {
+  backlog: "Backlog",
+  ready: "Ready",
+  in_progress: "In progress",
+  ready_for_review: "Ready for review",
+  verifying: "Verifying",
+  done: "Done",
+  cancelled: "Cancelled",
+};
+
+const TYPE_TEXT: Record<NonNullable<Ticket["type"]>, string> = {
+  epic: "Epic",
+  feature: "Feature",
+  chore: "Chore",
+  bug: "Bug",
+  spike: "Spike",
+};
+
+export type PrCardTicket = Pick<
+  Ticket,
+  | "key"
+  | "title"
+  | "type"
+  | "size"
+  | "stage"
+  | "acceptanceCriteria"
+  | "risk"
+  | "riskReason"
+  | "confidence"
+  | "confidenceReason"
+>;
+
+export interface PrCardInput {
+  /** The web UI's origin, e.g. https://ai.andybernhagen.com (no trailing slash). */
+  appUrl: string;
+  projectId: string;
+  ticket: PrCardTicket;
+  epic: Pick<Ticket, "key" | "title"> | null;
+  milestone: Pick<Milestone, "id" | "name"> | null;
+  /** The ticket's agent tasks, newest first (`RunStore.listForTicket`). */
+  runs: readonly Pick<
+    Run,
+    "step" | "route" | "tier" | "status" | "costUsd" | "costIsEstimate" | "usage"
+  >[];
+}
+
+/**
+ * One line of untrusted text, safe in a table cell or list item: whitespace collapsed, capped,
+ * markdown and HTML specials escaped, `@` mentions broken with a zero-width space.
+ */
+export function cell(text: string | null | undefined): string {
+  let s = (text ?? "").replace(/\s+/g, " ").trim();
+  if (s.length > CELL_MAX) s = `${s.slice(0, CELL_MAX - 1)}…`;
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/([\\`*_[\]|~#!])/g, "\\$1")
+    .replace(/@(?=\w)/g, "@​");
+}
+
+const usd = (n: number) => `$${n.toFixed(2)}`;
+
+function tokens(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${Math.round(n / 1_000)}k`;
+  return String(n);
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+const ticketUrl = (appUrl: string, projectId: string, key: string) =>
+  `${appUrl}/p/${encodeURIComponent(projectId)}/t/${encodeURIComponent(key)}`;
+
+const capitalised = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** The card, markers included. Pure: the same input always renders the same text. */
+export function renderPrCard(input: PrCardInput): string {
+  const { appUrl, projectId, ticket, epic, milestone, runs } = input;
+  const facts = [
+    ticket.type ? TYPE_TEXT[ticket.type] : null,
+    ticket.size ? `Size ${ticket.size}` : null,
+    STAGE_TEXT[ticket.stage],
+  ].filter(Boolean);
+  const rows: [string, string][] = [];
+
+  rows.push([
+    "Epic",
+    epic
+      ? `[${cell(`${epic.key}: ${epic.title}`)}](${ticketUrl(appUrl, projectId, epic.key)})`
+      : "None",
+  ]);
+  rows.push([
+    "Milestone",
+    milestone
+      ? `[${cell(milestone.name)}](${appUrl}/p/${encodeURIComponent(projectId)}/m/${encodeURIComponent(milestone.id)})`
+      : "None",
+  ]);
+
+  const latest = runs[0];
+  rows.push([
+    "Model",
+    latest
+      ? `\`${cell(latest.route.model)}\` · ${latest.tier ? `${latest.tier} tier` : "pinned model"} · latest agent task: ${latest.step}`
+      : "No agent task yet: written in a session or by hand",
+  ]);
+
+  const cost = ticketCost(runs as Run[]);
+  const running = runs.filter((r) => ACTIVE_RUN_STATUSES.includes(r.status)).length;
+  const costParts = [
+    usd(cost.estimatedCostUsd),
+    cost.paidCostUsd > 0 && cost.subscriptionCostUsd > 0
+      ? `${usd(cost.paidCostUsd)} paid, ${usd(cost.subscriptionCostUsd)} subscription at API rates`
+      : cost.subscriptionCostUsd > 0
+        ? "subscription use at API rates"
+        : cost.paidCostUsd > 0
+          ? "paid"
+          : null,
+    plural(cost.completedRuns, "agent task"),
+    cost.tokensIn + cost.tokensOut > 0
+      ? `${tokens(cost.tokensIn)} tokens in, ${tokens(cost.tokensOut)} out`
+      : null,
+    cost.unknownRuns > 0 ? `${cost.unknownRuns} with unknown cost` : null,
+    running > 0 ? `${running} still running` : null,
+  ].filter(Boolean);
+  rows.push(["Cost", costParts.join(" · ")]);
+
+  if (ticket.risk || ticket.confidence) {
+    const risk = ticket.risk
+      ? `${capitalised(ticket.risk)} risk${ticket.riskReason ? `: ${cell(ticket.riskReason)}` : ""}`
+      : null;
+    const confidence = ticket.confidence
+      ? `${capitalised(ticket.confidence)} confidence${ticket.confidenceReason ? `: ${cell(ticket.confidenceReason)}` : ""}`
+      : null;
+    rows.push(["Risk", [risk, confidence].filter(Boolean).join(" · ")]);
+  }
+
+  const lines = [
+    PR_CARD_START,
+    `| [${cell(`${ticket.key}: ${ticket.title}`)}](${ticketUrl(appUrl, projectId, ticket.key)}) | ${facts.join(" · ")} |`,
+    "| --- | --- |",
+    ...rows.map(([name, value]) => `| **${name}** | ${value} |`),
+  ];
+
+  const shownRuns = runs.slice(0, PR_CARD_MAX_TASKS);
+  const criteria = ticket.acceptanceCriteria.slice(0, PR_CARD_MAX_CRITERIA);
+  if (shownRuns.length > 0 || criteria.length > 0) {
+    const summary = [
+      shownRuns.length > 0 ? `Agent tasks (${runs.length})` : null,
+      criteria.length > 0 ? `acceptance criteria (${ticket.acceptanceCriteria.length})` : null,
+    ]
+      .filter(Boolean)
+      .join(" and ");
+    lines.push("", `<details><summary>${capitalised(summary)}</summary>`, "");
+    if (shownRuns.length > 0) {
+      lines.push(
+        "| Agent task | Model | Tier | Status | Cost |",
+        "| --- | --- | --- | --- | --- |",
+      );
+      for (const r of shownRuns) {
+        const c =
+          r.costUsd === null ? "unknown" : `${usd(r.costUsd)}${r.costIsEstimate ? " (est.)" : ""}`;
+        lines.push(
+          `| ${r.step} | \`${cell(r.route.model)}\` | ${r.tier ?? "pinned"} | ${r.status} | ${c} |`,
+        );
+      }
+      if (runs.length > shownRuns.length) {
+        lines.push("", `…and ${runs.length - shownRuns.length} older; the ticket lists every one.`);
+      }
+    }
+    if (criteria.length > 0) {
+      // Numbered, never "- ": a criterion starting "What changed:" must not read as a label.
+      lines.push(
+        "",
+        "**Acceptance criteria**",
+        "",
+        ...criteria.map((c, i) => `${i + 1}. ${cell(c)}`),
+      );
+      if (ticket.acceptanceCriteria.length > criteria.length) {
+        lines.push(
+          `${criteria.length + 1}. …and ${ticket.acceptanceCriteria.length - criteria.length} more on the ticket.`,
+        );
+      }
+    }
+    lines.push("", "</details>");
+  }
+  lines.push(PR_CARD_END);
+  return lines.join("\n");
+}
+
+/**
+ * Where the first line that says something ends (as `descriptionFirstLine`: leading blank lines,
+ * HTML comments and a "_Requested by …_" line skipped), or -1 when there is none.
+ */
+function firstLineEnd(body: string): number {
+  let i = 0;
+  for (let skipped = 0; skipped <= 8; skipped++) {
+    while (i < body.length && /\s/.test(body.charAt(i))) i++;
+    if (i >= body.length) return -1;
+    if (body.startsWith("<!--", i)) {
+      const end = body.indexOf("-->", i + 4);
+      if (end < 0) return -1;
+      i = end + 3;
+      continue;
+    }
+    const nl = body.indexOf("\n", i);
+    const end = nl < 0 ? body.length : nl;
+    if (body.slice(i, end).startsWith("_Requested by ")) {
+      i = end;
+      continue;
+    }
+    return end;
+  }
+  return -1;
+}
+
+/**
+ * `body` with `card` in it: an existing card (any version) replaced in place; else the card
+ * right after the first line that says something, so ticket linking (which reads that line) and
+ * the release-note check are unchanged; else appended.
+ */
+export function withPrCard(body: string, card: string): string {
+  const start = body.indexOf(START_PREFIX);
+  if (start >= 0) {
+    const end = body.indexOf(PR_CARD_END, start);
+    if (end >= 0) return body.slice(0, start) + card + body.slice(end + PR_CARD_END.length);
+  }
+  const at = firstLineEnd(body);
+  if (at < 0) return body.trim() ? `${body.trimEnd()}\n\n${card}\n` : `${card}\n`;
+  return `${body.slice(0, at)}\n\n${card}\n${body.slice(at)}`;
+}
+
+/** PR actions that rewrite the card: the ones that change what it shows, or could remove it. */
+const REFRESH_ACTIONS = ["opened", "reopened", "ready_for_review", "synchronize", "edited"];
+
+export interface PrCardResult {
+  result: "written" | "unchanged" | "ignored";
+  reason?: "action" | "fork" | "no_key" | "no_ticket" | "missing" | "skipped";
+  ticket?: string;
+}
+
+export interface PrCardDeps {
+  tracker: Pick<WorkTracker, "getTicketByKey" | "getTicket">;
+  runs: Pick<RunStore, "listForTicket">;
+  milestones: Pick<MilestoneStore, "get"> | null;
+  codeHost: Pick<CodeHost, "editPullRequestBody">;
+  appUrl: string;
+}
+
+/** Writes the card on PR events (AI-665). Reads: the ticket, its parents, milestone, runs, body. */
+export class PrSummaryCards {
+  constructor(private readonly deps: PrCardDeps) {}
+
+  /** Whether `record` is a delivery the card follows. */
+  static follows(record: CodeHostEvent): boolean {
+    if (record.kind !== "pull_request") return false;
+    const pr = record.pullRequest;
+    if (record.action === "closed") return pr.state === "merged";
+    return REFRESH_ACTIONS.includes(record.action) && pr.state === "open";
+  }
+
+  async refresh(record: CodeHostEvent, project: Project): Promise<PrCardResult> {
+    if (record.kind !== "pull_request" || !PrSummaryCards.follows(record)) {
+      return { result: "ignored", reason: "action" };
+    }
+    const pr = record.pullRequest;
+    if (pr.fromFork) return { result: "ignored", reason: "fork" };
+    const key = ticketKeyFor(project.key, pr);
+    if (!key) return { result: "ignored", reason: "no_key" };
+    const ticket = await this.deps.tracker.getTicketByKey(project.id, key);
+    if (!ticket) return { result: "ignored", reason: "no_ticket", ticket: key };
+
+    const [chain, runs] = await Promise.all([
+      this.parents(project.id, ticket),
+      this.deps.runs.listForTicket(project.id, ticket.id),
+    ]);
+    const top = chain.at(-1) ?? ticket;
+    const milestoneId = top.type === "epic" ? (top.milestoneId ?? null) : null;
+    const milestone =
+      milestoneId && this.deps.milestones
+        ? await this.deps.milestones.get(project.id, milestoneId)
+        : null;
+    const card = renderPrCard({
+      appUrl: this.deps.appUrl,
+      projectId: project.id,
+      ticket,
+      epic: chain[0] ?? null,
+      milestone,
+      runs,
+    });
+    const outcome = await this.deps.codeHost.editPullRequestBody(record.repo, pr.number, (body) =>
+      body.length > PR_BODY_MAX ? null : withPrCard(body, card),
+    );
+    if (outcome === "missing" || outcome === "skipped") {
+      return { result: "ignored", reason: outcome, ticket: key };
+    }
+    return { result: outcome, ticket: key };
+  }
+
+  /** The ticket's parents, nearest first, at most `MAX_PARENT_HOPS`, stopping at a cycle. */
+  private async parents(projectId: string, ticket: Ticket): Promise<Ticket[]> {
+    const chain: Ticket[] = [];
+    const seen = new Set([ticket.id]);
+    let next = ticket.parentId;
+    while (next && !seen.has(next) && chain.length < MAX_PARENT_HOPS) {
+      seen.add(next);
+      const parent = await this.deps.tracker.getTicket(projectId, next);
+      if (!parent) break;
+      chain.push(parent);
+      next = parent.parentId;
+    }
+    return chain;
+  }
+}

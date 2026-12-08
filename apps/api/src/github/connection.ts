@@ -95,6 +95,17 @@ export class ConnectedCodeHost implements CodeHost {
     return (await this.connection.codeHost())?.getPullRequestDetails(fullName, number) ?? null;
   }
 
+  async editPullRequestBody(
+    fullName: string,
+    number: number,
+    edit: (body: string) => string | null,
+  ) {
+    return (
+      (await (await this.connection.codeHost())?.editPullRequestBody(fullName, number, edit)) ??
+      "missing"
+    );
+  }
+
   async listChangedFiles(fullName: string, number: number) {
     return (await this.connection.codeHost())?.listChangedFiles(fullName, number) ?? EMPTY_LISTING;
   }
