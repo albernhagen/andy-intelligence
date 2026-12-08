@@ -14,6 +14,7 @@
 //   PROFILE, CODEOWNERS, RUN_ID, BRANCH, REPO, HEAD_SHA, MAIN_SHA, MERGE_TREE, CONTROL_PLANE_URL,
 //   the two ACTIONS_ID_TOKEN_* variables, RUNNER_TEMP, GITHUB_OUTPUT. Writes outputs `branch`,
 //   `head_sha` and `tooling_files` (JSON array).
+//   sync, fix and publish also take DELETED: the NUL-separated paths the agent deleted (AI-652).
 //   publish env: PATCH, PROFILE, CODEOWNERS (path or empty), RUN_ID, BRANCH, REPO, BASE (the PR's
 //   target: DEFAULT_BRANCH or the launch's `epic/<KEY>`, AI-122), DEFAULT_BRANCH, PROJECT_ID,
 //   TICKET_KEY, TICKET_TITLE, MODEL, REPORT (the agent's report JSON), CONTROL_PLANE_URL,
@@ -21,7 +22,14 @@
 //   Writes outputs `branch`, `tooling_files` (JSON array) and, when a PR opened, `pull_request`.
 import { Buffer } from "node:buffer";
 import { execFileSync } from "node:child_process";
-import { appendFileSync, lstatSync, readFileSync, realpathSync, unlinkSync } from "node:fs";
+import {
+  appendFileSync,
+  lstatSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  unlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -512,6 +520,55 @@ export function unresolvedFiles(paths, stagedText) {
 }
 
 /**
+ * The files the agent deleted (AI-652): NUL-separated repo paths beside the patch (env DELETED),
+ * which the collect step leaves out of the patch, since a binary patch carries a deleted file's
+ * whole content (a 29.6 MB binary made MEDI-12's patch 23 MB, over the cap). No file: none.
+ * More than MAX_CHANGED_FILES is refused here, before git sees them.
+ */
+export function deletedPaths(file) {
+  if (!file) return [];
+  let text;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (err) {
+    if (err?.code === "ENOENT") return [];
+    throw err;
+  }
+  const paths = text.split("\0").filter((p) => p !== "");
+  if (paths.length > MAX_CHANGED_FILES) {
+    throw new PublishRefused([`the change deletes more than ${MAX_CHANGED_FILES} files`]);
+  }
+  return paths;
+}
+
+/**
+ * Applies the agent's change (AI-652): the patch (additions and edits; skipped when empty, as
+ * when the change only deletes), then the deleted paths, removed literally (no pathspec magic).
+ * `index` true: the index and the checkout; false: the index only (a scratch index for checks).
+ * Callers check the staged result (`--raw`), so a deleted protected path is refused there.
+ */
+export function applyChange({ env, git, index, gitEnv }) {
+  const where = index ? "--index" : "--cached";
+  if (env.PATCH && !isEmptyFile(env.PATCH)) git(["apply", where, "--binary", env.PATCH], gitEnv);
+  const deleted = deletedPaths(env.DELETED);
+  if (deleted.length > 0) {
+    git(
+      ["--literal-pathspecs", "rm", "-q", "-f", ...(index ? [] : ["--cached"]), "--", ...deleted],
+      gitEnv,
+    );
+  }
+}
+
+/** True only for a file that exists and is empty; a missing one is left for git to report. */
+function isEmptyFile(path) {
+  try {
+    return statSync(path).size === 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * A sync run's publish (AI-72, ADR-0083). In the project checkout at the PR head (with history),
  * it repeats the executor's merge of the default branch commit, proves the result is the tree the
  * agent started from (MERGE_TREE), applies the agent's patch (its conflict resolutions and fixes
@@ -560,7 +617,7 @@ export async function publishSync({ env, git, fetch: fetchImpl = globalThis.fetc
     GIT_INDEX_FILE: join(env.RUNNER_TEMP || tmpdir(), `sync-check-${env.RUN_ID}.index`),
   };
   git(["read-tree", base], scratch);
-  if (env.PATCH) git(["apply", "--cached", "--binary", env.PATCH], scratch);
+  applyChange({ env, git, index: false, gitEnv: scratch });
   const entries = parseRaw(
     git(["diff-index", "--cached", "--raw", "-z", "--no-renames", base], scratch),
   );
@@ -588,7 +645,7 @@ export async function publishSync({ env, git, fetch: fetchImpl = globalThis.fetc
   if (refused.length > 0) throw new PublishRefused(refused);
   // Allowed but flagged, as for a build (ADR-0063): the run records them and the gate vetoes them.
   const tooling = toolingFiles(entries);
-  if (env.PATCH) git(["apply", "--index", "--binary", env.PATCH]);
+  applyChange({ env, git, index: true });
 
   const tree = git(["write-tree"]).trim();
   const commit = git([
@@ -638,7 +695,7 @@ export async function publishFix({ env, git, fetch: fetchImpl = globalThis.fetch
     GIT_INDEX_FILE: join(env.RUNNER_TEMP || tmpdir(), `fix-check-${env.RUN_ID}.index`),
   };
   git(["read-tree", env.HEAD_SHA], scratch);
-  git(["apply", "--cached", "--binary", env.PATCH], scratch);
+  applyChange({ env, git, index: false, gitEnv: scratch });
   const entries = parseRaw(
     git(["diff-index", "--cached", "--raw", "-z", "--no-renames", env.HEAD_SHA], scratch),
   );
@@ -653,7 +710,7 @@ export async function publishFix({ env, git, fetch: fetchImpl = globalThis.fetch
   if (refused.length > 0) throw new PublishRefused(refused);
   // Allowed but flagged, as for a build (ADR-0063): the run records them and the gate vetoes them.
   const tooling = toolingFiles(entries);
-  git(["apply", "--index", "--binary", env.PATCH]);
+  applyChange({ env, git, index: true });
 
   git(["config", "user.name", "andy-intelligence-control[bot]"]);
   git(["config", "user.email", "andy-intelligence-control[bot]@users.noreply.github.com"]);
@@ -701,7 +758,7 @@ export async function publish({ env, git, fetch: fetchImpl = globalThis.fetch, e
 
   git(["config", "user.name", "andy-intelligence-control[bot]"]);
   git(["config", "user.email", "andy-intelligence-control[bot]@users.noreply.github.com"]);
-  git(["apply", "--index", "--binary", env.PATCH]);
+  applyChange({ env, git, index: true });
   const entries = parseRaw(git(["diff", "--cached", "--raw", "-z", "--no-renames"]));
   const profile = JSON.parse(readFileSync(env.PROFILE, "utf8"));
   let owners;
@@ -812,6 +869,9 @@ async function main() {
   } catch (err) {
     const reasons = err instanceof PublishRefused ? err.reasons : [err.message];
     for (const r of reasons) process.stdout.write(`::error title=claude-executor::${oneLine(r)}\n`);
+    // AI-652: the report job sends this as the run's executorError, so the ticket says why.
+    if (env.GITHUB_OUTPUT)
+      appendFileSync(env.GITHUB_OUTPUT, `error=${oneLine(reasons.join("; "))}\n`);
     process.exitCode = 1;
   }
 }

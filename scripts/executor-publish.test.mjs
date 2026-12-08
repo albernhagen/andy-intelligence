@@ -6,9 +6,11 @@ import {
   mkdtempSync,
   readFileSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
+import { randomBytes } from "node:crypto";
 import { basename, join } from "node:path";
 import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -22,7 +24,9 @@ import {
   publish,
   toolingFiles,
   MAX_CHANGED_FILES,
+  applyChange,
   checkChange,
+  deletedPaths,
   dropSandboxPlaceholders,
   sandboxPlaceholders,
   SANDBOX_PLACEHOLDERS,
@@ -369,6 +373,91 @@ describe("executor publish job", () => {
       "src/config.ts",
     ];
     expect(toolingFiles(paths.map((p) => entry(p)))).toEqual(paths.slice(0, 6));
+  });
+});
+
+describe("deleted files beside the patch (AI-652)", () => {
+  // The collect step's two commands, run on a real repository: the patch without deletions and
+  // the NUL-separated list of deleted paths.
+  function collected() {
+    const dir = mkdtempSync(join(tmpdir(), "publish-deleted-"));
+    const git = gitRunner(dir);
+    git(["init", "-q"]);
+    git(["config", "user.email", "a@example.com"]);
+    git(["config", "user.name", "a"]);
+    writeFileSync(join(dir, "api"), randomBytes(512 * 1024));
+    writeFileSync(join(dir, "keep.go"), "package main\n");
+    writeFileSync(join(dir, "gone.txt"), "old\n");
+    git(["add", "-A"]);
+    git(["commit", "-q", "-m", "base"]);
+    unlinkSync(join(dir, "api"));
+    unlinkSync(join(dir, "gone.txt"));
+    writeFileSync(join(dir, "keep.go"), "package main\n\nfunc main() {}\n");
+    writeFileSync(join(dir, "new.md"), "# new\n");
+    git(["add", "-A"]);
+    const out = mkdtempSync(join(tmpdir(), "publish-change-"));
+    const patch = join(out, "change.patch");
+    const deleted = join(out, "change.deleted");
+    writeFileSync(patch, git(["diff", "--cached", "--binary", "--no-renames", "--diff-filter=d"]));
+    writeFileSync(
+      deleted,
+      git(["diff", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=D"]),
+    );
+    git(["reset", "-q", "--hard"]);
+    return { dir, git, patch, deleted };
+  }
+
+  it("GivenADeletedBinary_WhenCollected_ThenThePatchLeavesItsContentOutAndThePublishStepStillDeletesIt", () => {
+    const { git, patch, deleted } = collected();
+    expect(readFileSync(patch).length).toBeLessThan(2000);
+    expect(deletedPaths(deleted).sort()).toEqual(["api", "gone.txt"]);
+    applyChange({ env: { PATCH: patch, DELETED: deleted }, git, index: true });
+    const staged = parseRaw(git(["diff", "--cached", "--raw", "-z", "--no-renames"]));
+    expect(staged.map((e) => `${e.status} ${e.path}`).sort()).toEqual(
+      ["D api", "D gone.txt", "M keep.go", "A new.md"].sort(),
+    );
+  });
+
+  it("GivenAChangeThatOnlyDeletes_WhenApplied_ThenTheEmptyPatchIsSkipped", () => {
+    const { dir, git, deleted } = collected();
+    const empty = join(dir, "..", `${basename(dir)}-empty.patch`);
+    writeFileSync(empty, "");
+    applyChange({ env: { PATCH: empty, DELETED: deleted }, git, index: false });
+    const staged = parseRaw(git(["diff", "--cached", "--raw", "-z", "--no-renames"]));
+    expect(staged.map((e) => e.path).sort()).toEqual(["api", "gone.txt"]);
+  });
+
+  it("GivenAPathWithPathspecMagic_WhenDeleted_ThenItIsTakenLiterally", () => {
+    const calls = [];
+    const dir = mkdtempSync(join(tmpdir(), "publish-magic-"));
+    const list = join(dir, "change.deleted");
+    writeFileSync(list, ":(glob)**\0src/a.ts\0");
+    applyChange({ env: { DELETED: list }, git: (args) => calls.push(args), index: true });
+    expect(calls).toEqual([
+      ["--literal-pathspecs", "rm", "-q", "-f", "--", ":(glob)**", "src/a.ts"],
+    ]);
+  });
+
+  it("GivenNoListOrTooManyDeletions_WhenRead_ThenNoneOrRefused", () => {
+    expect(deletedPaths("")).toEqual([]);
+    expect(deletedPaths(join(tmpdir(), "no-such-change.deleted"))).toEqual([]);
+    const dir = mkdtempSync(join(tmpdir(), "publish-many-"));
+    const list = join(dir, "change.deleted");
+    writeFileSync(
+      list,
+      Array.from({ length: MAX_CHANGED_FILES + 1 }, (_, i) => `f${i}`).join("\0"),
+    );
+    expect(() => deletedPaths(list)).toThrow(PublishRefused);
+  });
+
+  it("GivenADeletedWorkflow_WhenChecked_ThenItIsRefusedLikeAnEdit", () => {
+    const gone = {
+      srcMode: "100644",
+      dstMode: "000000",
+      status: "D",
+      path: ".github/workflows/ci.yml",
+    };
+    expect(checkChange([gone], globs).join(" ")).toContain(".github/workflows/ci.yml: protected");
   });
 });
 
