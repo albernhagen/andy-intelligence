@@ -11,6 +11,7 @@ import {
   MergeHoldReader,
   MainCheckReruns,
   MainFixes,
+  PlatformFixes,
   MergeQueue,
   ProjectService,
   RefineDispatcher,
@@ -725,6 +726,18 @@ export function createServices(raw: AppDeps): Services {
       }
     },
   ));
+  // AI-654 (ADR-0237): a build the platform failed files a fix ticket in the platform's project
+  // and waits on it; the fix reaching Done restarts the builds waiting on it. Every project.
+  const platformFixes = new PlatformFixes(
+    deps.tracker,
+    () => ticketService,
+    runs,
+    deps.runs,
+    PLATFORM_PROJECT_ID,
+    now,
+  );
+  runs.setPlatformFixer(platformFixes);
+  service.setReachedDone((ticket) => platformFixes.done(ticket));
   // AI-188: a deploy to a project's first environment starts its verify task (ADR-0159).
   const verification =
     deps.deployments && connection

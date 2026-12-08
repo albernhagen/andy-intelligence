@@ -157,6 +157,14 @@ export class TicketService {
       ((question: Question, actor: EventActor) => Promise<void>) | null = null,
   ) {}
 
+  /** After a ticket reaches Done (AI-654: platform fixes restart what waits on them). */
+  private reachedDone: ((ticket: Ticket) => Promise<void>) | null = null;
+
+  /** Wired after construction: the platform fixer is built with the runs. */
+  setReachedDone(hook: ((ticket: Ticket) => Promise<void>) | null): void {
+    this.reachedDone = hook;
+  }
+
   private async runnerPresent(projectId: string): Promise<boolean> {
     return this.runnerPresence ? this.runnerPresence(projectId) : false;
   }
@@ -457,6 +465,13 @@ export class TicketService {
    * re-checks every blocker. Never throws: the move stands either way.
    */
   private async wakeDependents(done: Ticket): Promise<void> {
+    // AI-654 (ADR-0237): a platform fix reaching Done restarts the builds waiting on it first,
+    // so the dispatch below finds them running.
+    if (this.reachedDone) {
+      await this.reachedDone(done).catch((err: unknown) =>
+        log("ERROR", "after-Done hook failed", { ticket: done.key, error: String(err) }),
+      );
+    }
     if (!this.dispatchNext) return;
     try {
       for (const project of await this.tracker.listProjects()) {

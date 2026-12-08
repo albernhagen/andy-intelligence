@@ -242,6 +242,15 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
     nextStep:
       "Open main's failing check from the note, then start the fix build here, or fix main by hand.",
   },
+  platform_fix: {
+    headline: "A platform fix task didn't start",
+    nextStep:
+      "Start the fix build here; the tickets waiting on it restart on their own when it is Done.",
+  },
+  platform_restart: {
+    headline: "Its platform fix is Done; the build didn't restart",
+    nextStep: "Start the build here once the note's reason is settled.",
+  },
 };
 
 const MOVES_TO_DONE: ReadonlySet<NeedsYouCause> = new Set([
@@ -400,6 +409,8 @@ const START_BY_CAUSE: Partial<
   night_skipped: { step: "build", label: "Start build" },
   plan_rejected: { step: "plan", label: "Start plan task again" },
   main_red_fix: { step: "build", label: "Start fix build" },
+  platform_fix: { step: "build", label: "Start fix build" },
+  platform_restart: { step: "build", label: "Start build" },
 };
 
 const isStartable = (step: RunStep | null): step is "refine" | "plan" | "build" =>
