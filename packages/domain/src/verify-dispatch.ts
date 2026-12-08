@@ -192,6 +192,7 @@ export interface VerifyTickets {
     opts: { reason: string; fixQueued?: boolean },
   ): Promise<Ticket>;
   flag(projectId: string, ticketId: string, actor: "system", why: FlagWhy): Promise<Ticket>;
+  unflag(projectId: string, ticketId: string, actor: "system"): Promise<Ticket>;
 }
 
 export interface VerificationDeps {
@@ -230,6 +231,7 @@ export class VerificationService {
     try {
       if (!verifiesDeployment(deployment, project)) return "ignored";
       if (deployment.status === "failed") return await this.sendBack(deployment, project);
+      await this.reclaimDeployFailed(deployment, project);
       return await this.tryStart(deployment, project, [null]);
     } catch (err) {
       log("ERROR", "verification not started", {
@@ -357,6 +359,49 @@ export class VerificationService {
       note: why,
     });
     await this.deps.tracker.addComment(projectId, ticket.id, why, "system");
+  }
+
+  /**
+   * A good deploy after a failed one (AI-628): In-progress tickets an earlier failed deploy sent
+   * back (`deploy_failed`) whose merged PR this deploy contains go back to Verifying, unflagged,
+   * so this deploy's verify task checks them. A ticket whose latest PR isn't merged (a fix is
+   * open) stays as it is. At most `VERIFICATION_MAX_TICKETS`; one ticket's failure is logged and
+   * never stops the rest or the verification.
+   */
+  private async reclaimDeployFailed(deployment: Deployment, project: Project): Promise<void> {
+    const repo = project.repos[0];
+    if (!repo) return;
+    const sentBack = (await this.deps.tracker.listTickets(project.id, { stage: "in_progress" }))
+      .filter(
+        (t) =>
+          t.needsAttention &&
+          t.needsYouReason?.kind === "system" &&
+          t.needsYouReason.cause === "deploy_failed",
+      )
+      .slice(0, VERIFICATION_MAX_TICKETS);
+    const short = deployment.gitSha.slice(0, 7);
+    for (const ticket of sentBack) {
+      try {
+        const link = await this.deps.tracker.getLatestPullRequest(project.id, ticket.id);
+        if (link?.state !== "merged" || !link.mergeSha) continue;
+        if (
+          (await this.deps.codeHost.headContains(repo, deployment.gitSha, link.mergeSha)) !== true
+        )
+          continue;
+        const reason = `The ${deployment.environment} deploy of ${short} succeeded and contains PR #${link.number}: back to Verifying.`;
+        await this.deps.tickets.move(project.id, ticket.id, "ready_for_review", "system", {
+          reason,
+        });
+        await this.deps.tickets.move(project.id, ticket.id, "verifying", "system", { reason });
+        await this.deps.tickets.unflag(project.id, ticket.id, "system");
+        await this.deps.tracker.addComment(project.id, ticket.id, reason, "system");
+      } catch (err) {
+        log("WARNING", "deploy-failed ticket not reclaimed", {
+          ticket: ticket.key,
+          error: String(err).slice(0, 300),
+        });
+      }
+    }
   }
 
   /**

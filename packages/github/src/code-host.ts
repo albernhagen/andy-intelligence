@@ -443,6 +443,8 @@ export class GitHubCodeHost implements CodeHost {
       headSha: pr.head.sha,
       baseRef: pr.base.ref,
       url: pr.html_url,
+      // AI-628: the PR sweep links merged PRs from here; without it the verify run skips them.
+      ...(pr.merged && pr.merge_commit_sha ? { mergeSha: pr.merge_commit_sha } : {}),
       // AI-215: the merge verdict waits on `review-accepted` / `security-accepted`.
       labels: (pr.labels ?? []).slice(0, 100).map((l) => (l.name ?? "").slice(0, 100)),
       // AI-548: the merge card's diff size.

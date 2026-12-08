@@ -556,6 +556,33 @@ describe("VerificationService and VerifyResults (AI-188)", () => {
     expect((await deployments.get(d.id))?.verification?.status).toBe("failed");
   });
 
+  it("GivenTicketsAFailedDeploySentBack_WhenALaterDeploySucceeds_ThenTheMergedOnesAreVerifiedAgain", async () => {
+    const a = await verifyingTicket("Runs", sha("1"));
+    const b = await verifyingTicket("Map", sha("2"));
+    contains = new Set([sha("1"), sha("2")]);
+    await verification.deploymentFinished(await deploy({}, "failed"), project);
+    // b's fix PR is open: it stays where it is.
+    await tracker.linkPullRequest(
+      project.id,
+      b.id,
+      { number: 2, url: "https://github.com/x/y/pull/2", state: "open", mergeSha: null },
+      "system",
+    );
+
+    expect(await verification.deploymentFinished(await deploy(), project)).toBe("started");
+
+    expect(await tracker.getTicket(project.id, a.id)).toMatchObject({
+      stage: "verifying",
+      needsAttention: false,
+    });
+    expect(await tracker.getTicket(project.id, b.id)).toMatchObject({
+      stage: "in_progress",
+      needsAttention: true,
+    });
+    const [run] = await runs.listActive(project.id);
+    expect(run?.verifyTicketIds).toEqual([a.id]);
+  });
+
   it("GivenAPromoteOrAProdDeployInADevAndProdProject_WhenFinished_ThenNothingHappens", async () => {
     await verifyingTicket("Runs", sha("1"));
     contains = new Set([sha("1")]);
