@@ -71,7 +71,7 @@ import {
   flagForAndy,
   systemReasonOf,
 } from "./needs-you-reason";
-import { classifyFailure } from "./failure-cause";
+import { classifyFailure, PLATFORM_CAUSES } from "./failure-cause";
 import { buildBaseBranch } from "./night-branch";
 import type { EpicMode } from "./epic-mode";
 import { MAX_ACTIVE_RUNS_GLOBAL, isInFlight, wasDispatched } from "./dispatch-caps";
@@ -2847,6 +2847,9 @@ export class RunService {
       // ADR-0089: a local run that failed is never re-run on its own; Andy decides.
       why +=
         "; local agent tasks aren't retried. Start it again, set its executor to actions to run it on GitHub Actions, or take it over";
+    } else if (run.failure?.platform && PLATFORM_CAUSES.has(run.failure.cause)) {
+      // AI-656: an executor limit or sandbox block the executor reported repeats on a retry.
+      why += "; it isn't retried, since the same refusal would repeat";
     } else if (afterFailure(run) === "retry") {
       try {
         const retry = await this.start(run.projectId, run.ticketId, run.step, run);

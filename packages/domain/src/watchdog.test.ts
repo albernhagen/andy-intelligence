@@ -330,8 +330,8 @@ describe("RunService watchdog", () => {
     };
     const run = await service.start(projectId, ticketId, "refine");
     await service.report(run.id, (await runs.get(run.id))!.executor!, sandbox);
-    const [retry] = await runs.listActive(projectId);
-    await service.report(retry!.id, (await runs.get(retry!.id))!.executor!, sandbox);
+    // AI-656: a sandbox block repeats, so it is flagged at once, with no retry.
+    expect(await runs.listActive(projectId)).toEqual([]);
     const flagged = await ticket();
     expect(flagged.needsYouReason).toMatchObject({
       kind: "platform_failed",
