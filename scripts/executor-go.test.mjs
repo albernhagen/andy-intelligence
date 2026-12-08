@@ -1,5 +1,8 @@
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { downloadEnv, moduleDirs } from "./executor-go.mjs";
+import { downloadEnv, moduleDirs, withModuleFilesRestored } from "./executor-go.mjs";
 
 describe("executor Go modules (AI-655)", () => {
   it("GivenTrackedPaths_WhenModulesAreFound_ThenEachGoModDirectoryIsListedOnce", () => {
@@ -38,5 +41,30 @@ describe("executor Go modules (AI-655)", () => {
       GOMODCACHE: "/tmp/go-mod",
     });
     expect(env).not.toHaveProperty("ANTHROPIC_API_KEY");
+  });
+
+  it("GivenTheDownloadRewritesGoSum_WhenItEnds_ThenTheModuleFilesAreAsBefore", () => {
+    // Adversarial review (PR 680): a missing go.sum hash made the platform's download part of
+    // the agent's change.
+    const dir = mkdtempSync(join(tmpdir(), "executor-go-"));
+    writeFileSync(join(dir, "go.mod"), "module m\n");
+    withModuleFilesRestored(dir, () => {
+      writeFileSync(join(dir, "go.mod"), "module m\n\nrequire x v1\n");
+      writeFileSync(join(dir, "go.sum"), "x v1 h1:abc\n");
+    });
+    expect(readFileSync(join(dir, "go.mod"), "utf8")).toBe("module m\n");
+    expect(existsSync(join(dir, "go.sum"))).toBe(false);
+  });
+
+  it("GivenTheDownloadFails_WhenItEnds_ThenTheModuleFilesAreStillRestored", () => {
+    const dir = mkdtempSync(join(tmpdir(), "executor-go-"));
+    writeFileSync(join(dir, "go.sum"), "keep\n");
+    expect(() =>
+      withModuleFilesRestored(dir, () => {
+        writeFileSync(join(dir, "go.sum"), "changed\n");
+        throw new Error("network");
+      }),
+    ).toThrow("network");
+    expect(readFileSync(join(dir, "go.sum"), "utf8")).toBe("keep\n");
   });
 });

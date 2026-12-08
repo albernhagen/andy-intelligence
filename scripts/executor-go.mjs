@@ -9,9 +9,10 @@
 // Usage: executor-go.mjs dirs | download
 //   dirs: env GIT_DIR (the pre-agent copy of .git), GITHUB_OUTPUT. Writes `found` (true|false)
 //     and `dirs` (JSON array of repo-relative module directories, "." for the root).
-//   download: env DIRS (that JSON), WORKSPACE, GOMODCACHE. Runs `go mod download all` in each.
+//   download: env DIRS (that JSON), WORKSPACE, GOMODCACHE. Runs `go mod download all` in each,
+//     then restores its go.mod and go.sum, so the checkout is as it was. A failure only warns.
 import { execFileSync } from "node:child_process";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -50,6 +51,32 @@ export function downloadEnv(env) {
   };
 }
 
+/** The files `go mod download` may rewrite (missing go.sum hashes); restored after it. */
+export const MODULE_FILES = ["go.mod", "go.sum"];
+
+/**
+ * Runs `fn` in module directory `dir`, then puts go.mod and go.sum back as they were (removing
+ * one that didn't exist), so the platform's download never shows up as the agent's change.
+ */
+export function withModuleFilesRestored(dir, fn) {
+  const before = MODULE_FILES.map((name) => {
+    try {
+      return [name, readFileSync(join(dir, name))];
+    } catch (err) {
+      if (err.code === "ENOENT") return [name, null];
+      throw err;
+    }
+  });
+  try {
+    return fn();
+  } finally {
+    for (const [name, data] of before) {
+      if (data === null) rmSync(join(dir, name), { force: true });
+      else writeFileSync(join(dir, name), data);
+    }
+  }
+}
+
 function dirsCommand(env) {
   const listed = execFileSync(
     "git",
@@ -82,11 +109,21 @@ function downloadCommand(env) {
   }
   for (const dir of dirs) {
     process.stdout.write(`go mod download all (${dir})\n`);
-    execFileSync("go", ["mod", "download", "all"], {
-      cwd: join(env.WORKSPACE, dir),
-      env: downloadEnv(env),
-      stdio: "inherit",
-    });
+    const cwd = join(env.WORKSPACE, dir);
+    try {
+      withModuleFilesRestored(cwd, () =>
+        execFileSync("go", ["mod", "download", "all"], {
+          cwd,
+          env: downloadEnv(env),
+          stdio: "inherit",
+        }),
+      );
+    } catch {
+      // The agent still runs: its Go checks then fail and it reports why, as any build would.
+      process.stdout.write(
+        `::warning title=claude-executor::Couldn't download the Go modules of ${dir}; Go builds there may fail.\n`,
+      );
+    }
   }
 }
 
