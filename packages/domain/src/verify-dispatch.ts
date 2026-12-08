@@ -33,6 +33,9 @@ import { type FlagWhy } from "./needs-you-reason";
  * deploy sends its tickets back the same way. The task's caps live here and in `RunService`.
  */
 
+/** Stages a `deploy_failed` ticket can be in while a reclaim (AI-628) walks it to Verifying. */
+const RECLAIM_STAGES = ["in_progress", "ready_for_review", "verifying"] as const;
+
 /** Turns and wall-clock deadline of a verify task (ADR-0028); the procedure stops itself at 20. */
 export const VERIFY_RUN = { maxTurns: 30, timeoutMinutes: 25 } as const;
 
@@ -192,6 +195,7 @@ export interface VerifyTickets {
     opts: { reason: string; fixQueued?: boolean },
   ): Promise<Ticket>;
   flag(projectId: string, ticketId: string, actor: "system", why: FlagWhy): Promise<Ticket>;
+  unflag(projectId: string, ticketId: string, actor: "system"): Promise<Ticket>;
 }
 
 export interface VerificationDeps {
@@ -230,6 +234,7 @@ export class VerificationService {
     try {
       if (!verifiesDeployment(deployment, project)) return "ignored";
       if (deployment.status === "failed") return await this.sendBack(deployment, project);
+      await this.reclaimDeployFailed(deployment, project);
       return await this.tryStart(deployment, project, [null]);
     } catch (err) {
       log("ERROR", "verification not started", {
@@ -357,6 +362,70 @@ export class VerificationService {
       note: why,
     });
     await this.deps.tracker.addComment(projectId, ticket.id, why, "system");
+  }
+
+  /**
+   * A good deploy after a failed one (AI-628): In-progress tickets an earlier failed deploy sent
+   * back (`deploy_failed`) whose merged PR this deploy contains go back to Verifying, unflagged,
+   * so this deploy's verify task checks them. A ticket whose latest PR isn't merged (a fix is
+   * open) stays as it is. At most `VERIFICATION_MAX_TICKETS`; one ticket's failure is logged and
+   * never stops the rest or the verification.
+   */
+  private async reclaimDeployFailed(deployment: Deployment, project: Project): Promise<void> {
+    const repo = project.repos[0];
+    if (!repo) return;
+    // A reclaim cut short (a conflict, a tracker error) leaves the ticket flagged in a later
+    // stage, so every stage it passes through is read again and the walk resumes from there.
+    const flagged: Ticket[] = [];
+    for (const stage of RECLAIM_STAGES) {
+      for (const t of await this.deps.tracker.listTickets(project.id, { stage })) {
+        if (
+          t.needsAttention &&
+          t.needsYouReason?.kind === "system" &&
+          t.needsYouReason.cause === "deploy_failed"
+        )
+          flagged.push(t);
+      }
+    }
+    const short = deployment.gitSha.slice(0, 7);
+    for (const ticket of flagged.slice(0, VERIFICATION_MAX_TICKETS)) {
+      try {
+        const link = await this.deps.tracker.getLatestPullRequest(project.id, ticket.id);
+        if (link?.state !== "merged" || !link.mergeSha) continue;
+        const contains = await this.deps.codeHost.headContains(
+          repo,
+          deployment.gitSha,
+          link.mergeSha,
+        );
+        if (contains !== true) {
+          // Unknown (GitHub couldn't compare): it stays flagged and the next good deploy tries again.
+          if (contains !== false)
+            log("WARNING", "deploy-failed ticket not reclaimed: compare unknown", {
+              ticket: ticket.key,
+              mergeSha: link.mergeSha,
+            });
+          continue;
+        }
+        const reason = `The ${deployment.environment} deploy of ${short} succeeded and contains PR #${link.number}: back to Verifying.`;
+        let stage = ticket.stage;
+        if (stage === "in_progress") {
+          await this.deps.tickets.move(project.id, ticket.id, "ready_for_review", "system", {
+            reason,
+          });
+          stage = "ready_for_review";
+        }
+        if (stage === "ready_for_review") {
+          await this.deps.tickets.move(project.id, ticket.id, "verifying", "system", { reason });
+        }
+        await this.deps.tickets.unflag(project.id, ticket.id, "system");
+        await this.deps.tracker.addComment(project.id, ticket.id, reason, "system");
+      } catch (err) {
+        log("WARNING", "deploy-failed ticket not reclaimed", {
+          ticket: ticket.key,
+          error: String(err).slice(0, 300),
+        });
+      }
+    }
   }
 
   /**

@@ -223,6 +223,32 @@ describe("GitHubCodeHost", () => {
       });
     });
 
+    it("GivenAMergedPr_WhenRead_ThenItCarriesTheMergeCommit", async () => {
+      const merge = "e".repeat(40);
+      const pr = (merged: boolean) => ({
+        number: 5,
+        state: "closed",
+        merged,
+        draft: false,
+        title: "AI-1: x",
+        body: null,
+        head: { ref: "b", sha: "abc", repo: { full_name: "a/b" } },
+        base: { ref: "main", repo: { full_name: "a/b", default_branch: "main" } },
+        html_url: "https://github.com/a/b/pull/5",
+        merge_commit_sha: merge,
+      });
+      const merged = fakeGitHub({ ...installed, [`GET ${R}/pulls/5`]: () => json(200, pr(true)) });
+      expect(await host(merged).getPullRequest("albernhagen/andy-intelligence", 5)).toMatchObject({
+        state: "merged",
+        mergeSha: merge,
+      });
+      // A closed, unmerged PR's test-merge commit is never a merge commit.
+      const closed = fakeGitHub({ ...installed, [`GET ${R}/pulls/5`]: () => json(200, pr(false)) });
+      expect(
+        (await host(closed).getPullRequest("albernhagen/andy-intelligence", 5))?.mergeSha,
+      ).toBeUndefined();
+    });
+
     it("GivenMergeableStateUnknownThenDirty_WhenRead_ThenItIsReadAgainAndConflicts", async () => {
       const states = ["unknown", "dirty"];
       let reads = 0;

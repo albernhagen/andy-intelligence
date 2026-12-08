@@ -430,6 +430,8 @@ export function createServices(raw: AppDeps): Services {
       service.move(projectId, ticketId, to, actor, opts),
     flag: (projectId, ticketId, actor, why): Promise<Ticket> =>
       service.flag(projectId, ticketId, actor, why),
+    unflag: (projectId, ticketId, actor): Promise<Ticket> =>
+      service.unflag(projectId, ticketId, actor),
   };
   const verifyResults: VerifyResults | null = deps.deployments
     ? new VerifyResults(deps.tracker, verifyTickets, deps.deployments, now)
