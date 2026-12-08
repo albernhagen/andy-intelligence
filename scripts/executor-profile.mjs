@@ -30,6 +30,7 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -169,15 +170,19 @@ function unlistedRules(profile, step) {
 /** Characters that make a permission-rule path a glob. */
 const GLOB = /[*?[\]{}]/;
 
-/** The most checkout entries the any-depth scan walks before it refuses (ADR-0191). */
-export const MAX_SCAN_ENTRIES = 100_000;
+/**
+ * The most checkout entries the any-depth scan walks (ADR-0191): about a second of readdir at the
+ * cap, far past any repo we manage. Past it the scan stops and only root-level anchors apply.
+ */
+export const MAX_SCAN_ENTRIES = 500_000;
 
 /** Folders the scan never enters: git's own (its paths are held apart, AI-42) and dependencies. */
 const SCAN_SKIP = new Set([".git", "node_modules"]);
 
 /**
  * Every entry under `root` as `{ path, dir }` (repo-relative, `/`-separated), never through a
- * symlink, skipping SCAN_SKIP folders. Throws past `max` entries rather than miss a match.
+ * symlink, skipping SCAN_SKIP folders. Past `max` entries it returns null (the caller warns and
+ * anchors at the root only) rather than fail every run of a large project.
  */
 export function checkoutEntries(root, max = MAX_SCAN_ENTRIES) {
   const entries = [];
@@ -189,13 +194,25 @@ export function checkoutEntries(root, max = MAX_SCAN_ENTRIES) {
       const dir = d.isDirectory();
       if (dir && SCAN_SKIP.has(d.name)) continue;
       entries.push({ path, dir });
-      if (entries.length > max) {
-        throw new Error(`the checkout has more than ${max} entries to scan for protected paths`);
-      }
+      if (entries.length > max) return null;
       if (dir) queue.push(path);
     }
   }
   return entries;
+}
+
+/**
+ * The checkout's tracked files (`git ls-files`), or null when git can't list them. A tracked file
+ * is no secret from the agent (`git show` reads it), and denying it only breaks tools that read it
+ * (a committed `.env.example` or test `.pem`), so Read anchors skip tracked paths.
+ */
+export function trackedFiles(root) {
+  const run = spawnSync("git", ["-C", resolve(root), "ls-files", "-z"], {
+    encoding: "utf8",
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  if (run.status !== 0) return null;
+  return new Set(run.stdout.split("\0").filter((p) => p !== ""));
 }
 
 /** A regular expression for a path glob: `*` and `?` within one segment, the rest literal. */
@@ -213,9 +230,10 @@ function segmentGlob(name) {
  * matching the name at any depth (a folder rule only a folder), plus, for an Edit rule whose name has no glob, the checkout root's own path even if it
  * is absent, so Bash can't create it. `.git` is left to the sandbox's own .git paths (AI-42). An
  * absent root folder is made empty before the agent (--make-dirs); an absent root file gets a
- * placeholder the collect step drops (SANDBOX_PLACEHOLDERS in executor-publish.mjs).
+ * placeholder the collect step drops (SANDBOX_PLACEHOLDERS in executor-publish.mjs). A Read rule
+ * skips `tracked` paths (see trackedFiles).
  */
-export function anchoredRules(deny, root, entries) {
+export function anchoredRules(deny, root, entries, tracked = new Set()) {
   const anchor = `/${resolve(root)}`.replace(/\/+$/, "");
   const rules = [];
   for (const rule of deny) {
@@ -230,7 +248,12 @@ export function anchoredRules(deny, root, entries) {
     if (name === ".git" || name.startsWith(".git/")) continue;
     const suffix = dir ? "/**" : "";
     const re = segmentGlob(name);
-    const paths = entries.filter((e) => (!dir || e.dir) && re.test(e.path)).map((e) => e.path);
+    const isTracked = (path) =>
+      tracked.has(path) || (dir && [...tracked].some((t) => t.startsWith(`${path}/`)));
+    const paths = entries
+      .filter((e) => (!dir || e.dir) && re.test(e.path))
+      .map((e) => e.path)
+      .filter((path) => kind === "Edit" || !isTracked(path));
     if (kind === "Edit" && !GLOB.test(name)) paths.push(name);
     for (const path of new Set(paths)) rules.push(`${kind}(${anchor}/${path}${suffix})`);
   }
@@ -244,7 +267,7 @@ export function buildProfile({
   root,
   verifyHost = "",
   fetchHosts = "",
-  scan = () => [],
+  scan = () => ({ entries: [], tracked: new Set() }),
 }) {
   const rulesFor = Object.hasOwn(STEP_ALIASES, step) ? STEP_ALIASES[step] : step;
   const found = Object.hasOwn(profile.steps, rulesFor)
@@ -255,7 +278,10 @@ export function buildProfile({
   const anchored = [];
   if (stepRules.sandbox) {
     settings.sandbox = withRoot(stepRules.sandbox, root ?? process.cwd());
-    anchored.push(...anchoredRules(settings.permissions.deny ?? [], root ?? process.cwd(), scan()));
+    const { entries, tracked } = scan();
+    anchored.push(
+      ...anchoredRules(settings.permissions.deny ?? [], root ?? process.cwd(), entries, tracked),
+    );
   }
   const ownedPaths = codeownersPatterns(codeowners)
     .filter((p) => !CATCH_ALL.has(p))
@@ -331,6 +357,19 @@ export function makeDenyDirs(root, dirs) {
   return made;
 }
 
+/** The scan for anchoredRules; past the cap it warns and anchors at the root only. */
+function scanCheckout(root) {
+  const entries = checkoutEntries(root);
+  if (entries === null) {
+    process.stderr.write(
+      `executor-profile: warning: over ${MAX_SCAN_ENTRIES} checkout entries; protected paths are ` +
+        "anchored at the checkout root only (AI-677)\n",
+    );
+  }
+  // No git list: every match counts as untracked, so Read anchors deny it.
+  return { entries: entries ?? [], tracked: trackedFiles(root) ?? new Set() };
+}
+
 function makeDirsMain(values) {
   if (!values.settings) throw new Error("--make-dirs needs --settings");
   const settings = JSON.parse(readFileSync(values.settings, "utf8"));
@@ -368,7 +407,7 @@ function main() {
     root: values.root ?? process.cwd(),
     verifyHost: values["verify-host"] ?? "",
     fetchHosts: values["fetch-hosts"] ?? "",
-    scan: () => checkoutEntries(values.root ?? process.cwd()),
+    scan: () => scanCheckout(values.root ?? process.cwd()),
   });
   writeFileSync(values.out, `${JSON.stringify(settings, null, 2)}\n`);
 }

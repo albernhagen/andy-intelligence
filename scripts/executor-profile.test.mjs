@@ -18,6 +18,7 @@ import {
   anchoredRules,
   buildProfile,
   checkoutEntries,
+  trackedFiles,
   codeownersPatterns,
   denyDirs,
   makeDenyDirs,
@@ -574,6 +575,16 @@ describe("anchoredRules (AI-677)", () => {
     );
   });
 
+  it("GivenTrackedMatches_WhenAnchored_ThenReadSkipsThemAndEditKeepsThem", () => {
+    // A committed .env.example or test key is readable through git anyway; denying it breaks tools.
+    const tracked = new Set(["packages/app/.env", "infra/.terraform/x", "docs/CODEOWNERS"]);
+    const anchored = anchoredRules(deny, ROOT, entries, tracked);
+    expect(anchored).not.toContain("Read(//work/proj/packages/app/.env)");
+    expect(anchored).not.toContain("Read(//work/proj/infra/.terraform/**)");
+    expect(anchored).toContain("Read(//work/proj/infra/prod.tfvars)");
+    expect(anchored).toContain("Edit(//work/proj/docs/CODEOWNERS)");
+  });
+
   it("GivenTheGitRuleOrRulesNotAnyDepth_WhenAnchored_ThenNoneIsAnchored", () => {
     const git = anchoredRules(deny, ROOT, [{ path: "sub/.git", dir: true }]);
     expect(git.some((r) => r.includes(".git/") || r.endsWith(".git)"))).toBe(false);
@@ -581,7 +592,8 @@ describe("anchoredRules (AI-677)", () => {
   });
 
   it("GivenTheBuildStep_WhenBuilt_ThenTheAnchoredRulesJoinItsDenies", () => {
-    const settings = buildProfile({ profile, step: "build", root: ROOT, scan: () => entries });
+    const scan = () => ({ entries, tracked: new Set() });
+    const settings = buildProfile({ profile, step: "build", root: ROOT, scan });
     expect(settings.permissions.deny).toContain("Edit(//work/proj/infra/**)");
     expect(settings.permissions.deny).toContain("Read(//work/proj/infra/prod.tfvars)");
   });
@@ -590,7 +602,7 @@ describe("anchoredRules (AI-677)", () => {
     let scanned = false;
     const scan = () => {
       scanned = true;
-      return entries;
+      return { entries, tracked: new Set() };
     };
     const settings = buildProfile({ profile, step: "refine", root: ROOT, scan });
     expect(scanned).toBe(false);
@@ -622,11 +634,22 @@ describe("checkoutEntries (AI-677)", () => {
     expect(entries).toHaveLength(4);
   });
 
-  it("GivenMoreEntriesThanTheCap_WhenScanned_ThenRefused", () => {
+  it("GivenMoreEntriesThanTheCap_WhenScanned_ThenNull", () => {
     const root = mkdtempSync(join(tmpdir(), "scan-"));
     for (const n of ["a", "b", "c"]) writeFileSync(join(root, n), "");
-    expect(() => checkoutEntries(root, 2)).toThrow("more than 2 entries");
-    expect(MAX_SCAN_ENTRIES).toBeGreaterThan(10_000);
+    expect(checkoutEntries(root, 2)).toBeNull();
+    expect(checkoutEntries(root, 3)).toHaveLength(3);
+    expect(MAX_SCAN_ENTRIES).toBeGreaterThan(100_000);
+  });
+
+  it("GivenAGitCheckout_WhenListed_ThenOnlyTrackedFiles", () => {
+    const root = mkdtempSync(join(tmpdir(), "scan-"));
+    writeFileSync(join(root, ".env.example"), "");
+    writeFileSync(join(root, "prod.tfvars"), "");
+    spawnSync("git", ["init", "-q"], { cwd: root });
+    spawnSync("git", ["add", ".env.example"], { cwd: root });
+    expect([...(trackedFiles(root) ?? [])]).toEqual([".env.example"]);
+    expect(trackedFiles(join(root, "missing"))).toBeNull();
   });
 
   it("GivenTheCliForTheBuildStep_WhenRun_ThenTheCheckoutsSecretFilesAreReadDenied", () => {
@@ -651,5 +674,6 @@ describe("checkoutEntries (AI-677)", () => {
     const { deny } = JSON.parse(readFileSync(out, "utf8")).permissions;
     expect(deny).toContain(`Read(/${root}/infra/prod.tfvars)`);
     expect(deny).toContain(`Edit(/${root}/infra/**)`);
+    expect(run.stderr).toBe("");
   });
 });
