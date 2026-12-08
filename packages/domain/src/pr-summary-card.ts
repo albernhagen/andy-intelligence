@@ -115,6 +115,9 @@ export function cell(text: string | null | undefined): string {
       .replace(/([@#])(?=\w)/g, `$1${ZWSP}`)
       .replace(/:\/\//g, `:/${ZWSP}/`)
       .replace(/\bwww\./gi, (m) => `${m.slice(0, 3)}${ZWSP}.`)
+      // "GH-5" is a reference too; closing keywords themselves are broken as a second guard.
+      .replace(/\bGH-(?=\d)/gi, (m) => `${m.charAt(0)}${ZWSP}${m.slice(1)}`)
+      .replace(/\b(close|fix|resolve)(s|d|ed)?\b/gi, (m) => `${m.charAt(0)}${ZWSP}${m.slice(1)}`)
   );
 }
 

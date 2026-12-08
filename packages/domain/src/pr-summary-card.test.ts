@@ -88,6 +88,9 @@ describe("cell", () => {
     expect(out).not.toContain("://");
     expect(out).not.toMatch(/#\d/);
     expect(out).not.toMatch(/www\./i);
+    const more = cell("Fixes GH-12, closed gh-3, Resolved #4");
+    expect(more).not.toMatch(/\bgh-\d/i);
+    expect(more).not.toMatch(/\b(close|fix|resolve)(s|d|ed)?\b/i);
   });
 
   it("GivenLongText_WhenEscaped_ThenCapped", () => {
