@@ -126,7 +126,8 @@ import {
   type ResolvedRoute,
 } from "./route-resolver";
 import { DIGEST_SUMMARY_RUN, type DigestSummaryResults } from "./digest-summary";
-import { VERIFY_RUN, verifyFindings, type VerifyResults } from "./verify-dispatch";
+import { VERIFY_RUN, type VerifyResults } from "./verify-dispatch";
+import { verifyFindings } from "./verify-history";
 import { afterFailure, deadlineAction, MAX_RUN_ATTEMPTS } from "./watchdog";
 import { fixPrompt, type FailedCheck, type FixTarget } from "./ci-fix-runs";
 import { syncPrompt, type SyncTarget } from "./sync-runs";
