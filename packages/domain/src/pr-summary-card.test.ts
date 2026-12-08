@@ -181,6 +181,16 @@ describe("withPrCard", () => {
     expect(parseReleaseNote(out).problems).toEqual(parseReleaseNote(session).problems);
   });
 
+  it("GivenAWrappedReleaseNoteAsTheFirstParagraph_WhenCardAdded_ThenTheNoteReadsTheSame", () => {
+    // Adversarial review on PR 686: the card must not split a wrapped label's value.
+    const wrapped =
+      "What changed: Andy can now\nsee the cost of each PR.\nHow it works: a card.\n\nMore.";
+    const out = withPrCard(wrapped, card);
+    expect(parseReleaseNote(out)).toEqual(parseReleaseNote(wrapped));
+    expect(out.indexOf(PR_CARD_START)).toBeGreaterThan(out.indexOf("How it works"));
+    expect(out.indexOf(PR_CARD_START)).toBeLessThan(out.indexOf("More."));
+  });
+
   it("GivenACardAlready_WhenAddedAgain_ThenReplacedInPlaceNotDuplicated", () => {
     const once = withPrCard(session, card);
     const newer = renderPrCard(input({ runs: [] }));

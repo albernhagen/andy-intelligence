@@ -683,18 +683,12 @@ export const publicRoutes: RouteModule = (app, s) => {
       runs: s.deps.runs,
       milestones: s.deps.milestones ?? null,
       codeHost: new ConnectedCodeHost(connection),
-      appUrl: appUrlOf(s.deps),
+      // PUBLIC_URL: the API and the web UI share the origin (as Needs-you email links).
+      appUrl: github.publicUrl.replace(/\/+$/, ""),
     }),
     now: s.now,
   });
 };
-
-/** The web UI's origin for deep links: the email origin, else the public host. */
-function appUrlOf(deps: Services["deps"]): string {
-  return (
-    deps.email?.appUrl ?? (deps.publicHost ? `https://${deps.publicHost}` : "http://localhost")
-  );
-}
 
 /** ADR-0223: the automatic merge queue offer, when `merge_pr`'s service exists. */
 function autoOffer(merges: Services["merges"]): Pick<WebhookDeps, "autoOfferSessionPr"> {

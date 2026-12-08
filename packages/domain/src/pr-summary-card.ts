@@ -248,8 +248,10 @@ export function renderPrCard(input: PrCardInput): string {
 }
 
 /**
- * Where the first line that says something ends (as `descriptionFirstLine`: leading blank lines,
- * HTML comments and a "_Requested by …_" line skipped), or -1 when there is none.
+ * Where the first paragraph that says something ends (its first line as `descriptionFirstLine`
+ * finds it: leading blank lines, HTML comments and a "_Requested by …_" line skipped; then up to
+ * the next blank line, so a wrapped first line, such as a release-note label, stays whole), or
+ * -1 when there is none.
  */
 function firstLineEnd(body: string): number {
   let i = 0;
@@ -268,14 +270,26 @@ function firstLineEnd(body: string): number {
       i = end;
       continue;
     }
-    return end;
+    return paragraphEnd(body, end);
   }
   return -1;
 }
 
+/** The end of the line block that ends at `from`'s line: before the next blank line, or the end. */
+function paragraphEnd(body: string, from: number): number {
+  let end = from;
+  while (end < body.length) {
+    const next = body.indexOf("\n", end + 1);
+    const lineEnd = next < 0 ? body.length : next;
+    if (body.slice(end + 1, lineEnd).trim() === "") return end;
+    end = lineEnd;
+  }
+  return end;
+}
+
 /**
  * `body` with `card` in it: an existing card (any version) replaced in place; else the card
- * right after the first line that says something, so ticket linking (which reads that line) and
+ * right after the first paragraph that says something, so ticket linking (which reads that line) and
  * the release-note check are unchanged; else appended.
  */
 export function withPrCard(body: string, card: string): string {
