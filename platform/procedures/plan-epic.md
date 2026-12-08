@@ -19,7 +19,7 @@ Procedure for epic breakdowns (AI-383; ADR-0155; questions: AI-481, ADR-0191). A
 
 1. **Build order.** The first ticket is the thinnest slice that works end to end.
 2. **Each ticket is usable or verifiable on its own**: when it merges, something works that didn't before, and a reviewer can check it.
-3. **Thirty at most; split an epic that is too big.** If the epic needs more than 30 tickets, or holds more than one outcome a user would see separately, draft only the first outcome's tickets. In `summary`, under **Split**, name each further epic: a title and a one-line outcome, in build order. Keep each ticket short (body at most 120 words, at most 5 acceptance criteria) so a full draft fits in one reply; a draft that is cut off fails the run.
+3. **Thirty at most; split an epic that is too big.** If the epic needs more than 30 tickets, or holds more than one outcome a user would see separately, draft only the first outcome's tickets. In `summary`, under **Split**, name each further epic: a title (3 to 7 words, at most 60 characters, verb first, the outcome a user sees, in the brief's terms; no key or number) and a one-line outcome, in build order. Keep each ticket short (body at most 120 words, at most 5 acceptance criteria) so a full draft fits in one reply; a draft that is cut off fails the run.
 4. **Title**: what changes, in plain words.
 5. **Type**: `feature` (a change a user sees), `chore` (internal), `bug` (a fix), `spike` (a time-boxed question). Never `epic`.
 6. **Size**: `S` under a day, `M` one to two days, `L` up to a week. Prefer S and M. One-line `sizeReason`.
