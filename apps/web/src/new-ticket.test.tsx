@@ -166,6 +166,13 @@ describe("startOptions", () => {
     expect(options[0]!.description).toBe(
       "Then auto-build starts it in order, and you merge its PR.",
     );
+    // Auto-build may already be starting it: no second start to race it.
+    expect(options.map((o) => o.value)).toEqual(["ready"]);
+  });
+
+  it("GivenAReadyTicketWithAutoBuildOffAndBuildsOn_ThenStartBuildNowCanBePicked", () => {
+    const { options } = startOptions({ stage: "ready" }, { ...project, autoBuild: false });
+    expect(options.map((o) => o.value)).toEqual(["ready", "build"]);
     expect(options[1]!.disabled).toBe(false);
   });
 

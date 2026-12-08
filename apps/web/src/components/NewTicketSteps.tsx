@@ -86,22 +86,23 @@ export function startOptions(
     s.mergeMode === "manual"
       ? "you merge its PR"
       : `its PR merges on its own when clean (${s.mergeMode})`;
-  const build =
-    s.autoBuild && project.buildEnabled
-      ? "auto-build starts it in order"
-      : "you start its build from its page";
+  const autoBuilds = s.autoBuild && project.buildEnabled;
+  const build = autoBuilds ? "auto-build starts it in order" : "you start its build from its page";
   if (ticket.stage === "ready") {
     const options: OptionCard<Where>[] = [
       { value: "ready", label: "Keep Ready", description: `Then ${build}, and ${merge}.` },
-      {
+    ];
+    // With auto-build on, its dispatcher may already be starting this ticket: a second start
+    // would race it, so Keep Ready is the only pick (PR 670 review).
+    if (!autoBuilds)
+      options.push({
         value: "build",
         label: "Start build now",
         description: project.buildEnabled
           ? `An agent builds it now and opens a PR; ${merge}.`
           : "Builds are off for this project (Project settings, Automation).",
         disabled: !project.buildEnabled,
-      },
-    ];
+      });
     return { options, initial: "ready" };
   }
   const options: OptionCard<Where>[] = [
