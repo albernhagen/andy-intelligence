@@ -24,6 +24,6 @@ Rejected: free shell text (a `;` or `$()` would let a settings value change what
 ## Consequences
 
 - Managed projects set their own checks once (e.g. `go vet ./...`, `go test ./...`); every managed repo gets the executor change from the shared workflow, no repo change.
-- The commands still run inside the build sandbox, so a bad command can only fail the check run; it can't reach the network, credentials or the write token.
+- The commands still run inside the build sandbox: a command can run any program with any arguments (env assignments such as `NODE_OPTIONS=` included), limited only by the sandbox itself: its network allowlist (the package registry), the credential scrub, and no write token. That is what the project's package scripts can already do there.
 - A project whose checks need a shell feature (pipes, env expansion) wraps them in a script or package script and names that.
 - Risk: [R-AI-670](../../security/risks/R-AI-670.md).
