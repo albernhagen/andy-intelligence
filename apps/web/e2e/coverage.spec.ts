@@ -46,9 +46,7 @@ for (const screen of SCREENS) {
   }
 }
 
-// AI-629: the dropdown picker is the phone header's; the desktop sidebar lists the projects.
 test("shell: project picker open, dark", async ({ page }) => {
-  await page.setViewportSize(PHONE);
   await page.emulateMedia({ colorScheme: "dark" });
   await open(
     page,
@@ -56,5 +54,5 @@ test("shell: project picker open, dark", async ({ page }) => {
   );
   await page.getByRole("button", { name: /^OPS Ops/ }).click();
   await expect(page.getByRole("menuitem", { name: /Add project/ })).toBeVisible();
-  await expect(page).toShowScreen("phone-screen-shell-dark.png");
+  await expect(page).toShowScreen("screen-shell-dark.png");
 });
