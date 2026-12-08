@@ -23,7 +23,7 @@ The only words for planning work, as the system stores them (ADR-0058: Ticket mo
 
 ## Naming
 
-Write every milestone or ticket reference as `ID: title`: "M4: Epics + ticket board", "AI-205: M4.27: One glossary". `M<N>.<n>` in a ticket title is its place in milestone `M<N>`; branches use it too: `m<N>.<n>/<short-name>`.
+Write every milestone or ticket reference as `ID: title`: "M4: Epics + ticket board", "AI-205: M4.27: One glossary". `M<N>.<n>` in a ticket title is its place in milestone `M<N>`; branches use the ticket key instead: `<KEY>/<short-name>`.
 
 ## Chat
 
