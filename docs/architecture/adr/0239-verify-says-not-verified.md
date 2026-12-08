@@ -29,4 +29,5 @@ The verify task (ADR-0159) runs read-only with WebFetch of the deployed host, no
 - Good: Done no longer claims a check that didn't happen; most verify spend stops while nothing can be checked.
 - Good: a project whose app becomes checkable (a public page, AI-210) gets a task again within 24 hours.
 - Bad: during a skip window a ticket whose criteria could have been checked goes unchecked; it reads "not verified", never "verified".
+- Bad: a skipped deploy gets no reachability check either. Accepted: a failed deploy still sends its tickets back (ADR-0159), and on AI the task's reachability step had passed whenever the deploy succeeded. A non-agent probe of the URL is left for a follow-up if one is wanted.
 - Bad: the skip learns from history, not the criteria text: the first 3 deploys of a project still pay for tasks.

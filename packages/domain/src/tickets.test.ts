@@ -126,6 +126,16 @@ describe("TicketService", () => {
     await rejects(service.move(projectId, t.id, "done", "andy"), "invalid_transition");
   });
 
+  it("GivenAVerificationOnAMoveByAndy_WhenMovedToDone_ThenItIsNotStored", async () => {
+    // ADR-0239: only a verify verdict's move (system, to Done) records how it was verified.
+    const t = await service.create(projectId, { type: "chore", title: "x" }, "andy");
+    const byAndy = await service.move(projectId, t.id, "done", "andy", {
+      force: true,
+      verification: "verified",
+    });
+    expect(byAndy.verification).toBeNull();
+  });
+
   it("GivenAForcedMove_WhenByAndyWithAReason_ThenRecordedInHistory", async () => {
     const t = await service.create(projectId, { type: "chore", title: "x" }, "andy");
     const moved = await service.move(projectId, t.id, "done", "andy", {

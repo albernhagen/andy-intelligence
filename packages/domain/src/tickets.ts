@@ -66,7 +66,8 @@ export { DomainError } from "./errors";
 
 /** Fields callers may edit; `dorStatus` is always computed here. */
 /** ADR-0131: a milestone is attached only through `MilestoneService` (owner, logged). */
-export type EditableFields = Omit<TicketFields, "dorStatus" | "milestoneId">;
+/** ADR-0239: `verification` is written only by a verify verdict's move (`MoveOptions`). */
+export type EditableFields = Omit<TicketFields, "dorStatus" | "milestoneId" | "verification">;
 
 /** One ticket at a glance: where it is, what blocks Ready, and what happened lately. */
 export interface TicketStatus {
