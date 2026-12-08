@@ -2,8 +2,8 @@
 // it there, not here). Add this project's layers as it grows, e.g.
 // { files: ["src/domain/**"], forbid: ["src/adapters/**"], message: "domain sees ports only" }.
 // A file in several layers gets all their restrictions.
-// `glossary` bans synonyms of docs/glossary.md's terms in user-facing strings, e.g.
-// glossary: { files: ["src/**/*.ts"], terms: [{ banned: "stor(y|ies)", use: "ticket" }] }.
+// The `glossary` option bans synonyms of docs/glossary.md's terms in user-facing strings: pass
+// { files: ["src/**/*.ts"], terms: [{ banned: "stor(y|ies)", use: "ticket" }] }.
 import { strictPreset } from "./eslint.preset.js";
 
 export default [

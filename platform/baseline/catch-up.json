@@ -59,19 +59,14 @@
       "id": "one-domain-language",
       "title": "Name each domain concept one way",
       "source": "AI-635",
-      "body": "One domain language (AI-635): new projects' AGENTS.md says UI, API and docs use only the terms in `docs/glossary.md`, and the shared ESLint preset's `glossary` option bans synonyms in user-facing strings. Existing repos adopt it by hand: write `docs/glossary.md` (one term per concept the UI shows, with the code's own name where it differs), add the AGENTS.md line from the baseline's template/AGENTS.md.template, and set `glossary: { files, terms }` in `eslint.config.js` for the synonyms the repo actually uses (see template/starter/eslint.config.js.template). Fix the strings the rule then reports; comments and identifiers are never checked.",
+      "body": "One domain language (AI-635): new projects' AGENTS.md says UI, API and docs use only the terms in `docs/glossary.md`, and the shared ESLint preset's `glossary` option bans synonyms in user-facing strings. Existing repos adopt it by hand: write `docs/glossary.md` (this path in every managed repo; one term per concept the UI shows, with the code's own name where it differs), add the AGENTS.md line from the baseline's template/AGENTS.md.template, and set `glossary: { files, terms }` in `eslint.config.js` for the synonyms the repo actually uses (see template/starter/eslint.config.js.template). Fix the strings the rule then reports; comments and identifiers are never checked.",
       "acceptanceCriteria": [
         "The repo shall have docs/glossary.md listing one term per domain concept its UI shows",
         "The repo's AGENTS.md shall say UI, API and docs use only the glossary's terms",
-        "eslint.config.js shall pass the glossary option with the repo's banned synonyms, and pnpm lint shall pass"
+        "eslint.config.js shall pass the glossary option (`glossary: {`) with the repo's banned synonyms, and pnpm lint shall pass"
       ],
       "appliesIf": [],
-      "doneIf": [
-        {
-          "path": "AGENTS.md",
-          "contains": "docs/glossary.md"
-        }
-      ]
+      "doneIf": [{ "path": "eslint.config.js", "contains": "glossary: {" }]
     }
   ]
 }
