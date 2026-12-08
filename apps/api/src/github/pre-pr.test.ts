@@ -3,7 +3,7 @@ import {
   InMemoryCodeHostConnectionStore,
   type FileProposal,
 } from "@andy/contracts";
-import { parseReleaseNote } from "@andy/domain";
+import { parseReleaseNote, prSectionProblems } from "@andy/domain";
 import { describe, expect, it } from "vitest";
 import {
   MAX_FORMAT_CHARS,
@@ -130,11 +130,14 @@ describe("prepareFileProposal", () => {
     expect(out.content).toContain("- one\n- two");
     expect(out.extraFiles?.[0]?.content).toContain("- one\n- two");
     expect(parseReleaseNote(out.body).problems).toEqual([]);
-    expect(out.body.endsWith("Rendered from the onboarding answers.")).toBe(true);
+    // AI-666: and the required sections, added after the App's own text.
+    expect(prSectionProblems(out.body)).toEqual([]);
+    expect(out.body).toContain("Rendered from the onboarding answers.\n\n## Summary");
   });
 
-  it("GivenANonMarkdownFileAndAValidNote_WhenPrepared_ThenBothAreUnchanged", async () => {
-    const body = "What changed: A.\nHow it works: B.";
+  it("GivenANonMarkdownFileAndAValidDescription_WhenPrepared_ThenBothAreUnchanged", async () => {
+    const body =
+      "What changed: A.\nHow it works: B.\n\n## Summary\n\nx\n\n## Risks\n\nNone.\n\n## How verified\n\nTests.";
     const out = await prepareFileProposal(proposal({ path: "specs/x.txt", body }), {});
     expect(out.content).toBe(UNFORMATTED);
     expect(out.body).toBe(body);
@@ -154,6 +157,7 @@ describe("prepareBaselineProposal", () => {
     });
     expect(out.files).toBe(files);
     expect(parseReleaseNote(out.body).problems).toEqual([]);
+    expect(prSectionProblems(out.body)).toEqual([]);
   });
 });
 

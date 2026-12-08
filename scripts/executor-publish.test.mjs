@@ -37,6 +37,7 @@ import {
   parseRaw,
   protectedGlobs,
   pullRequest,
+  PR_SECTION_HEADINGS,
   RELEASE_NOTE_CAPS,
   releaseNoteBlock,
   defuseNoteLabels,
@@ -44,6 +45,8 @@ import {
 import {
   RELEASE_NOTE_CAPS as DOMAIN_CAPS,
   parseReleaseNote,
+  PR_SECTIONS,
+  prSectionProblems,
 } from "../packages/domain/src/release-note.ts";
 import { cleanGitEnv } from "./git-env.mjs";
 
@@ -174,13 +177,37 @@ describe("executor publish", () => {
     expect(body.split("\n")[0]).toBe("https://ai.andybernhagen.com/p/ai/t/AI-3");
     for (const section of [
       "## Summary",
+      "## Risks",
+      "## How verified",
       "## Plan",
       "## Deviations from the plan",
-      "## Verification",
     ]) {
       expect(body).toContain(section);
     }
     expect(body).toContain("**Riskiest step:** Ordering by rank");
+  });
+
+  // AI-666: build PRs carry the same required sections as App and session PRs.
+  it("GivenTheDomainSections_WhenCompared_ThenTheHeadingsMatch", () => {
+    expect(PR_SECTION_HEADINGS).toEqual(PR_SECTIONS.map((s) => s.heading));
+  });
+
+  it("GivenAnyReport_WhenThePrIsWritten_ThenEveryRequiredSectionIsFilled", () => {
+    const huge = { ...output, summary: "x ".repeat(MAX_BODY) };
+    for (const report of [
+      { status: "succeeded", output },
+      { status: "succeeded", output: huge },
+      { summary: "done" },
+      null,
+    ]) {
+      const { body } = pullRequest({
+        ticketKey: "AI-3",
+        ticketTitle: "t",
+        report,
+        tooling: ["package.json"],
+      });
+      expect(prSectionProblems(body)).toEqual([]);
+    }
   });
 
   it("GivenAgentTextWithMentionsAndFences_WhenThePrIsWritten_ThenNeitherSurvives", () => {

@@ -1,0 +1,25 @@
+# PR description format
+
+Every PR into a default branch, here and in every managed repo, has one description shape (AI-666): the ticket link first, the release-note block (`What changed:`, `How it works:`, optional `Needs you:`; ADR-0121), then three required sections, each with text:
+
+| Section           | What goes in it                               | Older heading that still counts |
+| ----------------- | --------------------------------------------- | ------------------------------- |
+| `## Summary`      | What the PR changes, in plain words           | `## What`                       |
+| `## Risks`        | What could break and how badly, or "None"     | none                            |
+| `## How verified` | The tests, checks or steps that show it works | `## Verification`               |
+
+Other sections (Why, Plan, Security, Docs …) may follow. HTML comments (template hints) don't count as text. The list is defined once, `PR_SECTIONS` in `packages/domain/src/release-note.ts`.
+
+Who writes them:
+
+| PR kind                                                                                     | Where                                                                                                                                                      |
+| ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Build PRs                                                                                   | `scripts/executor-publish.mjs`: Summary (agent's, cut to 8,000 characters), Risks (riskiest step, failed checks, tooling files), How verified (each check) |
+| App PRs (brief, spec, architecture, AGENTS.md rules, baseline update, epic and morning PRs) | `appPrBody` in `packages/domain/src/app-pr-note.ts`; `ensurePrFormat` adds any missing part before the App opens a PR                                      |
+| Registration and baseline-CLI PRs                                                           | `platform/baseline/plan.mjs` (`baselinePrSections`)                                                                                                        |
+| Weekly security review PR                                                                   | `.github/workflows/system-security-review-run.yml`                                                                                                         |
+| Session and human PRs                                                                       | The PR template (`.github/pull_request_template.md`, managed: `template/.github/…`)                                                                        |
+
+The live summary card (ticket, model, cost: AI-665) is written into the description by the control plane and is separate from these sections.
+
+**How to use:** fill the template's sections. The `release-note` check (`platform/actions/release-note-check`) fails a PR missing one or leaving it empty and names it; edit the description to re-run. Locally: `pnpm ready --body <file>`. Dependabot PRs are skipped.

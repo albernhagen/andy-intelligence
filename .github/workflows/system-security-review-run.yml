@@ -363,11 +363,16 @@ jobs:
             drift="- Terraform drift summary: none for this repo; live infrastructure was not compared with code"
           fi
           # The release-note block first (ADR-0121; the release-note check fails without it, AI-506).
-          body=$(printf '%s\n\n%s\n\n%s\n\n%s\n%s\n%s\n\n%s\n\n%s\n' \
+          # Then the required sections (AI-666: Summary, Risks, How verified; the check fails without them).
+          body=$(printf '%s\n%s\n\n%s\n\n%s\n\n%s\n%s\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n' \
             "What changed: Weekly system security review: threat model and risk files refreshed ($new new findings)." \
             "How it works: The review agent read the required scope; CI checked its coverage (docs/security/review-coverage.md) and opened this PR." \
+            "## Summary" \
             "Automated system security review (ADR-0025: Agentic security review)." \
             "- New findings: $new" "- Open high/critical risks: $open" "$drift" \
             "$summary" \
+            "## Risks" \
+            "Docs only: the threat model and risk files. A missed or wrong finding misleads later reviews until the next run corrects it." \
+            "## How verified" \
             "Coverage (from the agent's Read calls): docs/security/review-coverage.md. Run: $RUN_URL. Opened with the control-plane GitHub App's token, so this PR's checks run on their own.")
           gh pr create --base "$BASE" --head "$branch" --title "Security: system review $date" --body "$body"

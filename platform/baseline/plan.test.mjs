@@ -8,7 +8,7 @@ import {
   RECORD_PATH,
   renderReport,
 } from "./plan.mjs";
-import { parseReleaseNote } from "../../packages/domain/src/release-note.ts";
+import { parseReleaseNote, prSectionProblems } from "../../packages/domain/src/release-note.ts";
 
 const SOURCE = "albernhagen/andy-intelligence";
 const SHA = "a".repeat(40);
@@ -235,6 +235,8 @@ describe("renderReport", () => {
     for (const ref of ["v1.3.0", "a".repeat(40)]) {
       const md = renderReport({ ...base, ref, settings: { results: [] } });
       expect(parseReleaseNote(md).problems).toEqual([]);
+      // AI-666: and the required sections.
+      expect(prSectionProblems(md)).toEqual([]);
     }
   });
 
