@@ -1019,7 +1019,12 @@ export class GitHubCodeHost implements CodeHost {
     return found;
   }
 
-  async closeProposal(fullName: string, number: number, comment: string): Promise<boolean> {
+  async closeProposal(
+    fullName: string,
+    number: number,
+    expectedHeadSha: string,
+    comment: string,
+  ): Promise<boolean> {
     const client = await this.repoClient(fullName);
     if (!client) return false;
     const pr = await this.notFoundAsNull(() =>
@@ -1028,7 +1033,14 @@ export class GitHubCodeHost implements CodeHost {
         pull_number: number,
       }),
     );
+    // Only an open PR from a branch in this repo, still at the head the caller judged.
     if (!pr || pr.data.state !== "open") return false;
+    if (pr.data.head.label !== `${client.repo.owner}:${pr.data.head.ref}`) return false;
+    if (pr.data.head.sha !== expectedHeadSha) return false;
+    // Only the App's own commits: a fix someone pushed is never closed or deleted.
+    const commits = await this.listPullRequestCommits(fullName, number);
+    const app = `${this.credentials.slug}[bot]`;
+    if (!commits.complete || commits.items.some((c) => c.author !== app)) return false;
     await client.octokit.request("POST /repos/{owner}/{repo}/issues/{issue_number}/comments", {
       ...client.repo,
       issue_number: number,
@@ -1039,16 +1051,14 @@ export class GitHubCodeHost implements CodeHost {
       pull_number: number,
       state: "closed",
     });
-    // Best effort: only a branch in this repo (a fork's isn't ours); a failure leaves the branch.
-    if (pr.data.head.label === `${client.repo.owner}:${pr.data.head.ref}`) {
-      try {
-        await client.octokit.request("DELETE /repos/{owner}/{repo}/git/refs/{ref}", {
-          ...client.repo,
-          ref: `heads/${pr.data.head.ref}`,
-        });
-      } catch {
-        // The branch stays; the closed PR still names it.
-      }
+    // Best effort: a failure leaves the branch; the closed PR still names it.
+    try {
+      await client.octokit.request("DELETE /repos/{owner}/{repo}/git/refs/{ref}", {
+        ...client.repo,
+        ref: `heads/${pr.data.head.ref}`,
+      });
+    } catch {
+      // The branch stays.
     }
     return true;
   }

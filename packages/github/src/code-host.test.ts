@@ -1124,17 +1124,31 @@ describe("GitHubCodeHost", () => {
 
   describe("closeProposal", () => {
     const R = "/repos/albernhagen/andy-intelligence";
-    const open = (state = "open") => ({
+    const HEAD = "a".repeat(40);
+    const open = (state = "open", label = "albernhagen:baseline/update-be0f086") => ({
       number: 12,
       state,
-      head: { ref: "baseline/update-be0f086", label: "albernhagen:baseline/update-be0f086" },
+      head: { ref: "baseline/update-be0f086", label, sha: HEAD },
     });
+    const commits =
+      (...authors: string[]) =>
+      () =>
+        json(
+          200,
+          authors.map((login, i) => ({
+            sha: i === authors.length - 1 ? HEAD : String(i).repeat(40),
+            author: { login },
+            commit: { author: { name: login } },
+          })),
+        );
+    const APP = "andy-intelligence[bot]";
 
-    it("GivenAnOpenProposal_WhenClosed_ThenItCommentsClosesAndDeletesTheBranch", async () => {
+    it("GivenTheAppsOwnOpenProposal_WhenClosed_ThenItCommentsClosesAndDeletesTheBranch", async () => {
       const calls: string[] = [];
       const fetch = fakeGitHub({
         ...installed,
         [`GET ${R}/pulls/12`]: () => json(200, open()),
+        [`GET ${R}/pulls/12/commits`]: commits(APP),
         [`POST ${R}/issues/12/comments`]: (init) => {
           calls.push(`comment ${(JSON.parse(init?.body as string) as { body: string }).body}`);
           return json(201, {});
@@ -1149,37 +1163,64 @@ describe("GitHubCodeHost", () => {
         },
       });
       expect(
-        await host(fetch).closeProposal("albernhagen/andy-intelligence", 12, "Superseded by #14"),
+        await host(fetch).closeProposal(
+          "albernhagen/andy-intelligence",
+          12,
+          HEAD,
+          "Superseded by #14",
+        ),
       ).toBe(true);
       expect(calls).toEqual(["comment Superseded by #14", "state closed", "delete"]);
     });
 
-    it("GivenAClosedPr_WhenClosed_ThenFalseAndNothingWritten", async () => {
+    it.each([
+      ["closed", () => json(200, open("closed")), commits(APP), HEAD],
+      [
+        "from a fork",
+        () => json(200, open("open", "someone:baseline/update-be0f086")),
+        commits(APP),
+        HEAD,
+      ],
+      ["moved since", () => json(200, open()), commits(APP), "b".repeat(40)],
+      ["with someone's commit", () => json(200, open()), commits(APP, "albernhagen"), HEAD],
+      ["by another bot", () => json(200, open()), commits("other-app[bot]"), HEAD],
+    ])("GivenAPr%s_WhenClosed_ThenFalseAndNothingWritten", async (_name, pr, list, expected) => {
       const fetch = fakeGitHub({
         ...installed,
-        [`GET ${R}/pulls/12`]: () => json(200, open("closed")),
+        [`GET ${R}/pulls/12`]: pr,
+        [`GET ${R}/pulls/12/commits`]: list,
       });
-      expect(await host(fetch).closeProposal("albernhagen/andy-intelligence", 12, "x")).toBe(false);
-      expect(fetch.mock.calls.every(([, init]) => (init?.method ?? "GET") !== "PATCH")).toBe(true);
+      expect(
+        await host(fetch).closeProposal("albernhagen/andy-intelligence", 12, expected, "x"),
+      ).toBe(false);
+      const paths = fetch.mock.calls.map(
+        ([u, init]) => `${init?.method ?? "GET"} ${new URL(u as string).pathname}`,
+      );
+      expect(paths.filter((p) => !p.startsWith("GET ") && !p.includes("access_tokens"))).toEqual(
+        [],
+      );
     });
 
     it("GivenTheBranchDeleteFails_WhenClosed_ThenStillTrue", async () => {
       const fetch = fakeGitHub({
         ...installed,
         [`GET ${R}/pulls/12`]: () => json(200, open()),
+        [`GET ${R}/pulls/12/commits`]: commits(APP),
         [`POST ${R}/issues/12/comments`]: () => json(201, {}),
         [`PATCH ${R}/pulls/12`]: () => json(200, {}),
         [`DELETE ${R}/git/refs/heads/baseline/update-be0f086`]: () =>
           json(422, { message: "Reference does not exist" }),
       });
-      expect(await host(fetch).closeProposal("albernhagen/andy-intelligence", 12, "x")).toBe(true);
+      expect(await host(fetch).closeProposal("albernhagen/andy-intelligence", 12, HEAD, "x")).toBe(
+        true,
+      );
     });
 
     it("GivenTheAppIsNotInstalled_WhenClosed_ThenFalse", async () => {
       const fetch = fakeGitHub({
         "GET /repos/albernhagen/other/installation": () => json(404, { message: "Not Found" }),
       });
-      expect(await host(fetch).closeProposal("albernhagen/other", 1, "x")).toBe(false);
+      expect(await host(fetch).closeProposal("albernhagen/other", 1, HEAD, "x")).toBe(false);
     });
   });
 

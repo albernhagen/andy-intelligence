@@ -15,6 +15,7 @@ AI-633. Dec 8 managed-parity check: MEDI's update PR #12 (baseline `be0f086`, De
 - Still holds the repo (automatic run answers `waiting`): the **registration** PR, an update PR with any other author's commit (someone pushed a fix), or a commit list the host cut short.
 - Closing is best effort: a failure is logged, the new PR stays, and the old one can be closed by hand.
 - Order: the new PR opens first, so a failed open closes nothing. The same branch (same source commit) is never replaced.
+- The code host re-checks right before closing: the PR is open, its head is a branch in this repo still at the commit judged, and every commit is the App's own login. Otherwise nothing is written.
 
 ## Consequences
 

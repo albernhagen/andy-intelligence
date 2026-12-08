@@ -885,10 +885,17 @@ export interface CodeHost {
   listOpenPullRequests(fullName: string, headPrefix: string): Promise<ProposedPullRequest[] | null>;
   /**
    * Comments `comment` on an open pull request the App proposed, closes it, then deletes its head
-   * branch (AI-633: a newer baseline update replaces a stale one). False when the repo, the PR or
-   * an open PR with that number isn't known. Deleting the branch is best effort.
+   * branch (AI-633: a newer baseline update replaces a stale one). Refused (false), with nothing
+   * written, unless the PR is open, its head is a branch in this repo still at `expectedHeadSha`,
+   * and every commit on it is the App's own. False too when the repo isn't known. Deleting the
+   * branch is best effort.
    */
-  closeProposal(fullName: string, number: number, comment: string): Promise<boolean>;
+  closeProposal(
+    fullName: string,
+    number: number,
+    expectedHeadSha: string,
+    comment: string,
+  ): Promise<boolean>;
   /**
    * Commits the project baseline's files in one commit on a new `baseline/<x>` branch cut from
    * the default branch, with the App's identity, and opens a pull request into the default

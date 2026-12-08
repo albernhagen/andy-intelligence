@@ -115,6 +115,12 @@ interface RepoRead {
   overrides: BaselineOverrides | null;
 }
 
+/** An update PR a new one replaces (AI-633), at the head commit it was judged at. */
+interface Replaced {
+  number: number;
+  head: string;
+}
+
 /** The project's baseline drift, one way for the settings page and MCP `baseline_status`. */
 export class BaselineDriftService {
   private readonly rendered = new Map<string, RenderedAt>();
@@ -296,24 +302,28 @@ export class BaselineDriftService {
 
   /**
    * AI-633: an open update PR (`baseline/update-*`) whose commits are all by one bot, the App that
-   * opened it, so a newer update loses nothing by replacing it. A registration PR, a listing cut
-   * short, or any other author's commit (a fix pushed to the branch) keeps it.
+   * opened it, so a newer update loses nothing by replacing it: its head commit; null keeps it (a
+   * registration PR, a listing cut short, or any other author's commit, such as a pushed fix).
    */
-  private async replaceable(repo: string, pr: ProposedPullRequest): Promise<boolean> {
-    if (baselineBranch(pr.branch)?.kind !== "update") return false;
+  private async replaceable(repo: string, pr: ProposedPullRequest): Promise<string | null> {
+    if (baselineBranch(pr.branch)?.kind !== "update") return null;
     const commits = await this.host().listPullRequestCommits(repo, pr.number);
     const first = commits.items[0]?.author;
-    if (!commits.complete || !first?.endsWith("[bot]")) return false;
-    return commits.items.every((c) => c.author === first);
+    if (!commits.complete || !first?.endsWith("[bot]")) return null;
+    if (!commits.items.every((c) => c.author === first)) return null;
+    // Its head: closing is refused if the branch moved since (the code host re-checks the App).
+    return commits.items.at(-1)?.sha ?? null;
   }
 
   /** The open update PRs in `repo` a new update replaces (AI-633); a failed read replaces none. */
-  private async replaceableOpen(repo: string, branch: string): Promise<ProposedPullRequest[]> {
+  private async replaceableOpen(repo: string, branch: string): Promise<Replaced[]> {
     try {
       const open = (await this.host().listOpenPullRequests(repo, BASELINE_BRANCH_PREFIX)) ?? [];
-      const found: ProposedPullRequest[] = [];
+      const found: Replaced[] = [];
       for (const pr of open) {
-        if (pr.branch !== branch && (await this.replaceable(repo, pr))) found.push(pr);
+        if (pr.branch === branch) continue;
+        const head = await this.replaceable(repo, pr);
+        if (head) found.push({ number: pr.number, head });
       }
       return found;
     } catch (err) {
@@ -325,7 +335,7 @@ export class BaselineDriftService {
   /** Closes each replaced update PR, naming the new one; best effort (AI-633). */
   private async closeReplaced(
     repo: string,
-    replaced: ProposedPullRequest[],
+    replaced: Replaced[],
     pr: { number: number; url: string },
     sha: string,
   ): Promise<void> {
@@ -336,7 +346,7 @@ export class BaselineDriftService {
         "Closed by the andy-intelligence App; its branch is deleted.",
       ].join("\n");
       try {
-        const closed = await this.host().closeProposal(repo, old.number, comment);
+        const closed = await this.host().closeProposal(repo, old.number, old.head, comment);
         log("INFO", "baseline update pr superseded", {
           repo,
           old: old.number,
