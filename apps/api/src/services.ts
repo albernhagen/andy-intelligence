@@ -143,7 +143,7 @@ import { RepoChoicesReader } from "./github/repo-choices";
 import { SpendSettingsService } from "./spend";
 import { ProjectLogoService } from "./project-logos";
 import { chatSummaryWriter } from "./system-review-summary";
-import { DIGEST_SUMMARY_WINDOW_MS, readDigestItems, type DigestSources } from "./notify-digest";
+import { readDigestItems, type DigestSources } from "./notify-digest";
 
 /**
  * The domain services every route module and MCP tool share, built once per app (one
@@ -1314,6 +1314,15 @@ function digestEmail(
     appUrl: email.appUrl,
     now: email.now ?? now,
     read: () => readDigestItems(digestSources(services()), email.appUrl),
+    // AI-593: a sent digest's weekly summaries aren't named again.
+    sent: async (items) => {
+      const summaries = services().systemReviewSummaries;
+      if (!summaries) return;
+      const at = (email.now ?? now)().toISOString();
+      for (const i of items) {
+        if (i.summary) await summaries.markDigested(i.summary.projectId, i.summary.week, at);
+      }
+    },
   });
 }
 
@@ -1330,11 +1339,8 @@ function digestSources(s: Services): DigestSources {
     alerts: () => s.dependencyAlertsReadOnly.read(),
     // AI-591: every project's review rows (the digest goes to the owner).
     systemReviews: async () => (s.systemReviewAlerts ? s.systemReviewAlerts.read() : []),
-    // AI-593: summaries written since the last digest went (a day back), each named once.
-    summaries: async () =>
-      s.systemReviewSummaries
-        ? s.systemReviewSummaries.writtenSince(s.now().getTime() - DIGEST_SUMMARY_WINDOW_MS)
-        : [],
+    // AI-593: summaries no sent digest has named yet; marked once a digest naming them is sent.
+    summaries: async () => (s.systemReviewSummaries ? s.systemReviewSummaries.undigested() : []),
   };
 }
 

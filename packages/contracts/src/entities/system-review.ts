@@ -367,6 +367,8 @@ export const SystemReviewSummary = z.object({
   /** The chat turn's run; null before it starts. */
   runId: Id.nullable(),
   failure: z.string().max(SL.failure).nullable(),
+  /** When a daily digest that named it was sent; absent or null: not named yet. */
+  digestedAt: Timestamp.nullable().optional(),
 });
 export type SystemReviewSummary = z.infer<typeof SystemReviewSummary>;
 

@@ -55,17 +55,11 @@ export interface DigestSources {
   alerts: () => Promise<Pick<DependencyAlerts, "groups">>;
   /** Stale, failed or long-open review rows (AI-591); absent: none. */
   systemReviews?: () => Promise<readonly SystemReviewAlert[]>;
-  /** Weekly summaries written since the last digest (AI-593); absent: none. */
+  /** Weekly summaries no sent digest has named yet (AI-593); absent: none. */
   summaries?: () => Promise<
     readonly { projectId: string; projectKey: string; summary: SystemReviewSummary }[]
   >;
 }
-
-/**
- * How far back a digest looks for new weekly summaries (AI-593): one digest a day, so each
- * summary is named in exactly one digest, the first after it is written.
- */
-export const DIGEST_SUMMARY_WINDOW_MS = 24 * 3_600_000;
 
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
@@ -197,6 +191,7 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
       label: `Week of ${summary.week}, health: ${summary.health ?? "unknown"}`,
       line: summary.headline ?? "This week's state of the system is written",
       link: at(projectId, "/reviews#summary"),
+      summary: { projectId, week: summary.week },
     });
   }
   for (const m of merges.merges) {

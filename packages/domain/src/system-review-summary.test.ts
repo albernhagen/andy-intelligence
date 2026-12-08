@@ -304,9 +304,10 @@ describe("SystemReviewSummaryService", () => {
     // A second pass the same week writes nothing.
     expect(await service.pass()).toMatchObject([{ outcome: "not_due" }]);
     expect(turn).toHaveBeenCalledTimes(1);
-    expect((await service.writtenSince(NOW.getTime() - DAY)).map((s) => s.projectKey)).toEqual([
-      "P",
-    ]);
+    expect((await service.undigested()).map((s) => s.projectKey)).toEqual(["P"]);
+    // Once a sent digest named it, it isn't named again.
+    await service.markDigested("p1", WEEK, NOW.toISOString());
+    expect(await service.undigested()).toEqual([]);
   });
 
   it("GivenAFailedTurn_WhenPassed_ThenStoredAsFailedAndRetriedOnceMore", async () => {
@@ -325,7 +326,7 @@ describe("SystemReviewSummaryService", () => {
     expect(turn).toHaveBeenCalledTimes(2);
     expect(await service.pass()).toMatchObject([{ outcome: "not_due" }]);
     expect(turn).toHaveBeenCalledTimes(2);
-    expect(await service.writtenSince(0)).toEqual([]);
+    expect(await service.undigested()).toEqual([]);
   });
 
   it("GivenATurnThatThrowsOrIsCutOffOrBreaksTheContract_WhenPassed_ThenFailedNotThrown", async () => {
@@ -349,6 +350,21 @@ describe("SystemReviewSummaryService", () => {
       const { service } = await setup({ turn });
       expect(await service.pass()).toMatchObject([{ outcome: "failed" }]);
     }
+  });
+
+  it("GivenABusyChatTwice_WhenPassed_ThenTheTriesAreGivenBackAndALaterPassWrites", async () => {
+    let busy = 2;
+    const { service, summaries } = await setup({
+      turn: async () => {
+        if (busy-- > 0) throw new Error("a chat turn is already running for this project");
+        return { kind: "done", runId: "run-3", toolInput: goodOutput, cutOff: false };
+      },
+    });
+    await service.pass();
+    expect(await summaries.get("p1", WEEK)).toMatchObject({ status: "failed", attempts: 0 });
+    await service.pass();
+    expect(await service.pass()).toEqual([{ projectId: "p1", outcome: "written" }]);
+    expect(await summaries.get("p1", WEEK)).toMatchObject({ status: "done", attempts: 1 });
   });
 
   it("GivenChatOff_WhenPassed_ThenNothingClaimedOrSpent", async () => {

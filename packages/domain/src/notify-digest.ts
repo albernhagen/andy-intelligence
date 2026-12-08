@@ -64,6 +64,8 @@ export interface DigestItem {
   line: string;
   /** Where Andy settles it; must be on the app's origin, else the inbox stands in. */
   link: string;
+  /** A weekly summary's line (AI-593): marked named once the digest is sent. */
+  summary?: { projectId: string; week: string };
 }
 
 /** The sections in order, each with the kinds it holds. */
@@ -340,6 +342,8 @@ export interface DailyDigestDeps {
   queue: NotifyFlushQueue | null;
   /** Everything waiting on Andy now, across projects. */
   read: () => Promise<DigestItem[]>;
+  /** After a digest is sent, with its items (AI-593: weekly summaries named once). Never fails it. */
+  sent?: (items: readonly DigestItem[]) => Promise<void>;
   /** The app's public origin, for links. */
   appUrl: string;
   now?: () => Date;
@@ -410,10 +414,8 @@ export class DailyDigest {
   /** Read and send inside one time box; `onTimedOutSend` marks a send cut off mid-flight. */
   private async send(onTimedOutSend: () => void): Promise<"sent" | "nothing"> {
     const deadline = Date.now() + DIGEST_RUN_TIMEOUT_MS;
-    const notice = composeDigest(
-      await withTimeout(this.deps.read(), DIGEST_RUN_TIMEOUT_MS),
-      this.deps.appUrl,
-    );
+    const items = await withTimeout(this.deps.read(), DIGEST_RUN_TIMEOUT_MS);
+    const notice = composeDigest(items, this.deps.appUrl);
     if (!notice) return "nothing";
     const sending = this.deps.notifier.notify(notice);
     const state = { settled: false };
@@ -427,6 +429,7 @@ export class DailyDigest {
       if (!state.settled) onTimedOutSend();
       throw err;
     }
+    await this.afterSent(items);
     return "sent";
   }
 
@@ -464,7 +467,17 @@ export class DailyDigest {
     if (!allowed) return { sent: false, reason: capReached };
     // A refused send keeps its slot, so repeated tries against a failing provider stay capped.
     await this.deps.notifier.notify(notice);
+    await this.afterSent(items);
     return { sent: true, items: items.length };
+  }
+
+  /** The `sent` hook; a failure is logged, never the send's (the email went). */
+  private async afterSent(items: readonly DigestItem[]): Promise<void> {
+    try {
+      await this.deps.sent?.(items);
+    } catch (err) {
+      log("WARNING", "digest sent hook failed", { error: String(err) });
+    }
   }
 
   async status(): Promise<DigestStatus> {

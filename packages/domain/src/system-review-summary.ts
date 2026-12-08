@@ -56,6 +56,8 @@ export const SUMMARY_ATTEMPTS_PER_WEEK = 2;
 export const SUMMARY_WRITES_PER_PASS = 1;
 /** A `writing` claim older than this was cut off: a later pass may claim the week again. */
 export const SUMMARY_CLAIM_STALE_MS = 10 * 60_000;
+/** A summary no digest named within this many days is left out (a long email outage). */
+export const SUMMARY_DIGEST_DAYS = 7;
 /** Days after Monday 00:00 UTC from which a partial week is summarized (5: Saturday). */
 export const SUMMARY_PARTIAL_AFTER_DAYS = 5;
 
@@ -419,21 +421,30 @@ export class SystemReviewSummaryService {
   }
 
   /**
-   * The latest done summary per readable project written since `sinceMs` (the daily digest's
-   * once-a-week line).
+   * Each project's latest done summary that no sent digest has named yet, written in the last
+   * SUMMARY_DIGEST_DAYS days (the daily digest's once-a-week line). A missed or failed digest day
+   * leaves it for the next one; `markDigested` after a send keeps it from repeating.
    */
-  async writtenSince(
-    sinceMs: number,
-  ): Promise<{ projectId: string; projectKey: string; summary: SystemReviewSummary }[]> {
+  async undigested(): Promise<
+    { projectId: string; projectKey: string; summary: SystemReviewSummary }[]
+  > {
+    const since = this.deps.now().getTime() - SUMMARY_DIGEST_DAYS * DAY_MS;
     const projects = await this.deps.tracker.listProjects();
     const out: { projectId: string; projectKey: string; summary: SystemReviewSummary }[] = [];
     for (const p of projects) {
       const latest = (await this.deps.summaries.list(p.id, 3)).find((s) => s.status === "done");
-      if (latest?.writtenAt && Date.parse(latest.writtenAt) > sinceMs) {
+      if (latest?.writtenAt && !latest.digestedAt && Date.parse(latest.writtenAt) > since) {
         out.push({ projectId: p.id, projectKey: p.key, summary: latest });
       }
     }
     return out;
+  }
+
+  /** A sent digest named this week's summary: it isn't named again. */
+  async markDigested(projectId: string, week: string, at: string): Promise<void> {
+    await this.deps.summaries.update(projectId, week, (s) =>
+      s?.status === "done" && !s.digestedAt ? { ...s, digestedAt: at } : null,
+    );
   }
 
   private async one(project: Project, passFull: boolean): Promise<SummaryPassResult> {
@@ -466,6 +477,7 @@ export class SystemReviewSummaryService {
     if (!claimed || claimed.status !== "writing" || claimed.startedAt !== at) {
       return { ...base, outcome: "claimed", reason: "another pass holds this week" };
     }
+    const claimedAttempts = claimed.attempts;
     const previous =
       (await this.deps.summaries.list(project.id, 5)).find(
         (s) => s.status === "done" && s.week < week,
@@ -477,8 +489,17 @@ export class SystemReviewSummaryService {
       this.deps.summaries.update(project.id, week, (s) =>
         s?.status === "writing" && s.startedAt === at ? { ...s, ...change } : null,
       );
-    const fail = async (reason: string, runId: string | null) => {
-      await finish({ status: "failed", failure: cut(reason, SL.failure), runId });
+    /**
+     * `called`: false when no model call was made (busy, refused before any run, chat off): the
+     * try is given back, so a busy chat tab can't use up the week's tries. Passes bound retries.
+     */
+    const fail = async (reason: string, runId: string | null, called = true) => {
+      await finish({
+        status: "failed",
+        failure: cut(reason, SL.failure),
+        runId,
+        ...(called ? {} : { attempts: claimedAttempts - 1 }),
+      });
       log("WARNING", "weekly summary failed", { ...base, week, reason: cut(reason, 300) });
       return { ...base, outcome: "failed" as const, reason };
     };
@@ -494,9 +515,9 @@ export class SystemReviewSummaryService {
       });
     } catch (err) {
       // Busy (a chat turn in flight for the project), a refused reservation: tried again later.
-      return fail(errorText(err), null);
+      return fail(errorText(err), null, false);
     }
-    if (turn.kind === "off") return fail(turn.reason, null);
+    if (turn.kind === "off") return fail(turn.reason, null, false);
     if (turn.kind === "failed") return fail(turn.reason, turn.runId);
     if (turn.cutOff) return fail("the summary was cut off at its output cap", turn.runId);
     const resolved = resolveSummary(turn.toolInput, refs, project.id);

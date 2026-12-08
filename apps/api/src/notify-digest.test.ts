@@ -163,7 +163,7 @@ describe("readDigestItems", () => {
     );
   });
 
-  it("GivenAWeeklySummaryWrittenToday_WhenRead_ThenOneLineLinkingTheSummary", async () => {
+  it("GivenAWeeklySummaryNoDigestNamed_WhenRead_ThenOneLineLinkingTheSummary", async () => {
     const items = await readDigestItems(
       sources({
         needsYou: async () => ({ questions: [], tickets: [] }),
@@ -189,6 +189,7 @@ describe("readDigestItems", () => {
         label: "Week of 2026-12-07, health: watch",
         line: "One high finding.",
         link: `${APP}/p/ai/reviews#summary`,
+        summary: { projectId: "ai", week: "2026-12-07" },
       },
     ]);
   });

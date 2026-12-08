@@ -287,6 +287,36 @@ describe("DailyDigest", () => {
     expect(await digest.runIfDue()).toBe("sent");
   });
 
+  it("GivenASentOrFailedDigest_WhenRun_ThenTheSentHookGetsItemsOnlyAfterASend", async () => {
+    const hooked: DigestItem[][] = [];
+    const failing = new DailyDigest({
+      ledger: new InMemoryNotifyLedger(),
+      notifier: { notify: async () => Promise.reject(new Error("down")) },
+      queue: null,
+      read: async () => [ticket(1)],
+      sent: async (items) => void hooked.push([...items]),
+      appUrl: APP,
+      now: () => new Date("2026-12-05T15:00:00Z"),
+    });
+    expect(await failing.runIfDue()).toBe("failed");
+    expect(hooked).toEqual([]);
+    const ok = new DailyDigest({
+      ledger: new InMemoryNotifyLedger(),
+      notifier: { notify: async () => undefined },
+      queue: null,
+      read: async () => [ticket(1)],
+      sent: async (items) => {
+        hooked.push([...items]);
+        throw new Error("mark failed");
+      },
+      appUrl: APP,
+      now: () => new Date("2026-12-05T15:00:00Z"),
+    });
+    // A failing hook never fails the send: the email went.
+    expect(await ok.runIfDue()).toBe("sent");
+    expect(hooked).toEqual([[ticket(1)]]);
+  });
+
   it("GivenANonOwner_WhenChangingSettingsOrSendingNow_ThenForbidden", async () => {
     const { digest } = setup([ticket(1)]);
     await expect(digest.update({ hour: 9 }, "system")).rejects.toThrow();
