@@ -57,6 +57,19 @@ const RULES: readonly { cause: FailureCause; pattern: RegExp; trusted?: true }[]
     pattern:
       /the cap is \d+|change is \d+ bytes|publish job (failure|cancelled)|change was not pushed|: protected \(|conflict markers left|publish refused|refused the change|more than \d+ (changed |deleted )?(files|paths)/i,
   },
+  // The control plane's own rejections first: their parentheses can hold agent-chosen names
+  // (a needed package called express-rate-limit) that the looser words below would match.
+  {
+    cause: "setup_failed",
+    pattern: /it needs packages its plan didn't name/i,
+    trusted: true,
+  },
+  {
+    cause: "result_rejected",
+    pattern:
+      /its result was rejected|no plan was recorded|finished without (opening a pull request|pushing)|aren't wired on this instance/i,
+    trusted: true,
+  },
   // The provider's own phrases, wherever they show.
   {
     cause: "quota",
@@ -79,12 +92,6 @@ const RULES: readonly { cause: FailureCause; pattern: RegExp; trusted?: true }[]
     cause: "setup_failed",
     pattern:
       /executor could not start|executor setup failed|couldn't install the packages|could not be applied to the checkout|agent did not run/i,
-  },
-  {
-    cause: "result_rejected",
-    pattern:
-      /its result was rejected|no plan was recorded|finished without (opening a pull request|pushing)|aren't wired on this instance/i,
-    trusted: true,
   },
 ];
 
@@ -109,7 +116,7 @@ function result(cause: FailureCause, evidence: string, platform = false): RunFai
 /**
  * The cause of a failed agent task, by fixed rules (AI-653, ADR-0236): no model call. The order:
  * a lost runner, the watchdog's deadline, then the executor's or control plane's reason
- * (`error`, and the report when the executor wrote it: `platformFailure`), the agent's report
+ * (`error`, and the report when the executor wrote it: `platformFailure`; its own rejections before the looser words, since their parentheses can hold agent-chosen names), the agent's report
  * (`summary`) and the build's failed checks' output, each source in turn against the rules; a
  * failed check with no rule matching is `checks_failed`. Only the executor's own words, or its
  * `platformFailure`, make a cause the platform's fault: the agent's words are hints, so a

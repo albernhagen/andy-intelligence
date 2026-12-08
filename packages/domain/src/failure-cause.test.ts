@@ -89,6 +89,19 @@ describe("classifyFailure (AI-653)", () => {
     );
   });
 
+  it("agent-chosen names inside a control-plane rejection don't trip the looser words", () => {
+    expect(
+      classifyFailure({
+        ...build,
+        error:
+          "It stopped: it needs packages its plan didn't name (express-rate-limit, quota-lib).",
+      }),
+    ).toMatchObject({ cause: "setup_failed", platform: false });
+    expect(
+      classifyFailure({ ...build, error: "Its result was rejected (plan.quota: Required)." }).cause,
+    ).toBe("result_rejected");
+  });
+
   it("the executor's looser words count: quota and timeouts in its own reason", () => {
     expect(classifyFailure({ ...build, error: "GitHub API rate limit exceeded" }).cause).toBe(
       "quota",
