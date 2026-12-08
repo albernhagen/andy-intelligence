@@ -292,7 +292,7 @@ function skipReason(
   const runs = input.ticketRuns.get(ticket.id);
   const builds = runs?.filter((r) => r.step === "build" && wasDispatched(r)).length ?? 0;
   if (builds >= MAX_BUILD_RUNS_PER_TICKET) {
-    return `Build ran ${builds} times without a merged change: Andy finishes it by hand`;
+    return `Build ran ${builds} times without a merged change: waits for Andy to start it again`;
   }
   return null;
 }

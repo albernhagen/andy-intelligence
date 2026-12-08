@@ -209,7 +209,7 @@ export class RefineDispatcher {
         : ` and the Definition of Ready still misses: ${dor.missing.join(", ")}`;
       await this.flag(
         ticket,
-        `Refine ran ${counted} times${still}. Finish the ticket by hand.`,
+        `Refine ran ${counted} times${still}. Refine with Claude on the ticket to finish it.`,
         "refine_cap",
       );
       return false;

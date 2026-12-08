@@ -387,6 +387,17 @@ describe("plan approval", () => {
     await rejects(runs.start(projectId, ticket.id, "plan"), "run_limit");
   });
 
+  it("GivenATicketAtItsPlanCap_WhenAndyStartsOne_ThenItRuns", async () => {
+    // AI-656, ADR-0191: a Needs-you "Start plan task again" after the cap runs.
+    const ticket = await inReady();
+    for (let i = 0; i < MAX_PLAN_RUNS_PER_TICKET; i++) {
+      await runs.start(projectId, ticket.id, "plan");
+      await runs.cancelForTicket(projectId, ticket.id);
+    }
+    const plan = await runs.request(projectId, ticket.id, "plan", ANDY.actor);
+    expect(plan.step).toBe("plan");
+  });
+
   describe("dispatcher", () => {
     beforeEach(async () => {
       await tracker.updateProject(projectId, { autoBuild: true });

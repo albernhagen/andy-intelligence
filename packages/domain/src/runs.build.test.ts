@@ -212,9 +212,8 @@ describe("RunService build runs", () => {
     const failed = { status: "failed" as const, executorError: why, summary: `${why}\n\nagent` };
     await report(run, failed);
     expect((await runs.get(run.id))!.error).toBe(why);
-    const retry = (await runs.listForTicket(projectId, ticket.id)).find((r) => r.attempt === 2)!;
-    await service.context(retry.id, retry.executor!);
-    await report(retry, failed);
+    // AI-656: the same refusal would repeat, so no automatic retry starts.
+    expect((await runs.listForTicket(projectId, ticket.id)).map((r) => r.attempt)).toEqual([1]);
     const flagged = (await tracker.getTicket(projectId, ticket.id))!;
     // AI-653: the executor's own reason makes it the platform's fault: no restart is offered.
     expect(flagged.needsYouReason).toMatchObject({
