@@ -8,6 +8,7 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { branchFor } from "./builds";
 import { RunService, type RunResult } from "./runs";
+import { needsYouAction, needsYouAdvice } from "./needs-you-reason";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
 import type { DomainError } from "./tickets";
 
@@ -215,9 +216,24 @@ describe("RunService build runs", () => {
     await service.context(retry.id, retry.executor!);
     await report(retry, failed);
     const flagged = (await tracker.getTicket(projectId, ticket.id))!;
-    expect(flagged.needsYouReason).toMatchObject({ kind: "task_failed", reason: why });
+    // AI-653: the executor's own reason makes it the platform's fault: no restart is offered.
+    expect(flagged.needsYouReason).toMatchObject({
+      kind: "platform_failed",
+      reason: why,
+      failure: { cause: "executor_limit", evidence: why, platform: true },
+    });
+    const advice = needsYouAdvice(flagged)!;
+    expect(advice.headline).toBe("The executor refused the build task's change");
+    expect(needsYouAction(advice, null)?.kind).not.toBe("start");
     const comments = (await tracker.listEvents(projectId, ticket.id)).map((e) => e.body ?? "");
     expect(comments.some((b) => b.startsWith(`The build task failed. ${why}`))).toBe(true);
+    expect(
+      comments.some((b) =>
+        b.endsWith(
+          "The platform is at fault (executor limit): starting it again won't help until that is fixed.",
+        ),
+      ),
+    ).toBe(true);
   });
 
   it("GivenAnAgentThatSucceededButTheExecutorFailedThePublish_WhenReported_ThenTheRunFails", async () => {
