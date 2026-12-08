@@ -116,13 +116,13 @@ export function tasksOnPulls(
 
 /**
  * The impact of one finding kind: `ofKind` are its counted findings (the project's, after Andy's
- * last decision), `reviewedPulls` the distinct PRs with any finding in the window, `runs` the
+ * last decision), `pullsWithFindings` the distinct PRs with any finding in the window, `runs` the
  * project's ended agent tasks the sweep read (empty when none are wired).
  */
 export function findingImpact(
   kind: string,
   ofKind: readonly ReviewFinding[],
-  reviewedPulls: number,
+  pullsWithFindings: number,
   runs: readonly Run[],
 ): FindingImpact {
   const pulls = new Set(ofKind.map((f) => pullKey(f)));
@@ -139,7 +139,7 @@ export function findingImpact(
     .map(([f]) => f.replace(URL_CHARS, "_").slice(0, PROPOSAL_IMPACT_LIMITS.fileChars));
   const impact = {
     pulls: pulls.size,
-    reviewedPulls: Math.max(reviewedPulls, pulls.size),
+    pullsWithFindings: Math.max(pullsWithFindings, pulls.size),
     findings: ofKind.length,
     blockingFindings: blocking.length,
     blockingPulls: new Set(blocking.map((f) => pullKey(f))).size,
@@ -184,7 +184,7 @@ export function findingProblem(
   const meaning = KIND_MEANING[kind];
   const what = meaning ? `\`${kind}\` (${meaning})` : `\`${kind}\``;
   const parts = [
-    `PR reviews flagged ${what} ${plural(i.findings, "time")} on ${i.pulls} of the last ${i.reviewedPulls} reviewed PRs (${pct(i.pulls, i.reviewedPulls)}%).`,
+    `PR reviews flagged ${what} ${plural(i.findings, "time")} on ${i.pulls} of the ${i.pullsWithFindings} recent PRs with review findings (${pct(i.pulls, i.pullsWithFindings)}%).`,
     i.blockingPulls > 0
       ? `${plural(i.blockingPulls, "PR was", "PRs were")} held by a blocking finding.`
       : "None blocked a PR.",

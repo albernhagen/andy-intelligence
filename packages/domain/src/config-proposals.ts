@@ -149,16 +149,19 @@ export function proposeFromFindings(
   decidedAt: ReadonlyMap<string, string> = new Map(),
   /** The project's ended agent tasks, for the impact's task numbers (AI-631). */
   runs: readonly Run[] = [],
+  /** Kinds not proposed this sweep (decision not looked up, AI-137); still in the denominator. */
+  skip: ReadonlySet<string> = new Set(),
 ): FindingProposal[] {
   const mine = findings.filter((f) => f.projectId === projectId);
-  const reviewedPulls = new Set(mine.map((f) => pullKey(f))).size;
+  const pullsWithFindings = new Set(mine.map((f) => pullKey(f))).size;
   return [...pullsByKind(projectId, findings, decidedAt).entries()]
+    .filter(([kind]) => !skip.has(kind))
     .filter(([, pulls]) => pulls.size >= limits.minPulls)
     .sort(([ka, a], [kb, b]) => b.size - a.size || ka.localeCompare(kb))
     .slice(0, limits.maxNewPerSweep)
     .map(([kind, pulls]) => {
       const counted = countedFindings(mine, kind, decidedAt);
-      const impact = findingImpact(kind, counted, reviewedPulls, runs);
+      const impact = findingImpact(kind, counted, pullsWithFindings, runs);
       return proposal(projectId, kind, [...pulls.values()], limits.exampleChars, impact);
     });
 }
@@ -269,6 +272,15 @@ function emptySweep(projectId: string): ConfigProposalSweep {
   };
 }
 
+/** `value` as JSON with object keys sorted, so equal values compare equal whatever their key order. */
+export function canonical(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) =>
+    v !== null && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)))
+      : v,
+  );
+}
+
 /** `a[0], b[0], a[1], b[1], …`, then what is left of the longer one. */
 export function interleave<T>(a: readonly T[], b: readonly T[]): T[] {
   const out: T[] = [];
@@ -377,13 +389,12 @@ export class ConfigProposals {
     const { decidedAt, deferred } = await this.lastDecisions(projectId, findings);
     // Deferred kinds weren't looked up: they wait for their page rather than risk re-proposing
     // a kind Andy decided (AI-137).
-    const lookedUp = findings.filter((f) => !deferred.has(f.kind));
     const runs = await this.endedTasks(projectId);
     const fromTasks = await this.taskProposals(projectId, runs);
     result.tasksRead = runs.length;
     // Alternated, so neither source takes every slot left under the pending cap.
     const proposals = interleave<FindingProposal | TaskProposal>(
-      proposeFromFindings(projectId, lookedUp, this.limits, decidedAt, runs),
+      proposeFromFindings(projectId, findings, this.limits, decidedAt, runs, deferred),
       fromTasks,
     );
     const elsewhere =
@@ -431,11 +442,16 @@ export class ConfigProposals {
 
   /**
    * A pending proposal's evidence, refreshed (AI-631): the sweep proposed the same kind again, so
-   * its impact numbers, PRs and examples are brought up to date. Unchanged: no write. Decided
+   * its impact numbers, PRs or tasks and examples are brought up to date; its proposed rule text
+   * is kept. Unchanged (compared key-order-insensitively, as a store may reorder keys): no write. Decided
    * meanwhile or a store error: logged and skipped; the sweep goes on.
    */
-  private async refresh(existing: ConfigChange, diff: ConfigProposalDiff): Promise<void> {
-    if (JSON.stringify(existing.diff) === JSON.stringify(diff)) return;
+  private async refresh(existing: ConfigChange, fresh: ConfigProposalDiff): Promise<void> {
+    const stored = ConfigProposalDiff.safeParse(existing.diff);
+    if (!stored.success || stored.data.source !== fresh.source) return;
+    // The rule text stays the one Andy may already have read: Accept opens a PR with it.
+    const diff = { ...fresh, proposedText: stored.data.proposedText };
+    if (canonical(stored.data) === canonical(diff)) return;
     try {
       await this.changes.refreshDiff(existing.id, diff);
     } catch (err) {

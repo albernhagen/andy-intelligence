@@ -76,7 +76,7 @@ export function findingStats(i: FindingImpact): string[] {
     .map(([s, n]) => `${n} ${s}`)
     .join(", ");
   const stats = [
-    `${i.pulls} of ${i.reviewedPulls} recent PRs`,
+    `${i.pulls} of ${i.pullsWithFindings} recent PRs with findings`,
     `${i.findings} findings (${severities})`,
     i.blockingPulls > 0
       ? `Held ${i.blockingPulls} PR${i.blockingPulls === 1 ? "" : "s"} in review`

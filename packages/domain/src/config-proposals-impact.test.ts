@@ -74,7 +74,7 @@ describe("findingImpact", () => {
     expect(FindingImpact.parse(impact)).toEqual(impact);
     expect(impact).toMatchObject({
       pulls: 3,
-      reviewedPulls: 10,
+      pullsWithFindings: 10,
       findings: 4,
       blockingFindings: 3,
       blockingPulls: 2,
@@ -85,7 +85,7 @@ describe("findingImpact", () => {
       tasks: null,
     });
     expect(impact.problem).toBe(
-      "PR reviews flagged `logic-error` (code that does the wrong thing) 4 times on 3 of the last 10 reviewed PRs (30%). 2 PRs were held by a blocking finding.",
+      "PR reviews flagged `logic-error` (code that does the wrong thing) 4 times on 3 of the 10 recent PRs with review findings (30%). 2 PRs were held by a blocking finding.",
     );
   });
 
@@ -158,7 +158,7 @@ describe("proposeFromFindings impact", () => {
 
     const [p] = proposeFromFindings("ai", findings);
 
-    expect(p?.diff.impact).toMatchObject({ pulls: 3, reviewedPulls: 4, findings: 4 });
+    expect(p?.diff.impact).toMatchObject({ pulls: 3, pullsWithFindings: 4, findings: 4 });
     expect(p?.reason).toBe(p?.diff.impact?.problem);
   });
 
@@ -168,7 +168,28 @@ describe("proposeFromFindings impact", () => {
 
     const [p] = proposeFromFindings("ai", findings, undefined, decidedAt);
 
-    expect(p?.diff.impact).toMatchObject({ pulls: 3, findings: 3, reviewedPulls: 4 });
+    expect(p?.diff.impact).toMatchObject({ pulls: 3, findings: 3, pullsWithFindings: 4 });
+  });
+});
+
+describe("proposeFromFindings skip", () => {
+  it("GivenASkippedKind_WhenProposed_ThenItIsNotProposedButItsPullsStillCount", () => {
+    const findings = [
+      ...[1, 2, 3].map((n) => finding(n)),
+      ...[4, 5, 6].map((n) => finding(n, { kind: "authz" })),
+    ];
+
+    const proposals = proposeFromFindings(
+      "ai",
+      findings,
+      undefined,
+      undefined,
+      [],
+      new Set(["authz"]),
+    );
+
+    expect(proposals.map((p) => p.diff.kind)).toEqual(["logic-error"]);
+    expect(proposals[0]?.diff.impact?.pullsWithFindings).toBe(6);
   });
 });
 

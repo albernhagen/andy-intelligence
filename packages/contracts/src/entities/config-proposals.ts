@@ -158,8 +158,11 @@ export const FindingImpact = z.object({
   problem: z.string().min(1).max(PROPOSAL_IMPACT_LIMITS.problem),
   /** Distinct PRs with this kind. */
   pulls: count,
-  /** Distinct PRs with any finding in the sweep's window: the share's denominator. */
-  reviewedPulls: count,
+  /**
+   * Distinct recent PRs with any review finding: the share's denominator. Clean reviews leave no
+   * finding, so this is not every reviewed PR; the UI says "PRs with review findings".
+   */
+  pullsWithFindings: count,
   /** Findings of this kind on those PRs (a PR can have several). */
   findings: count,
   /** Findings at a severity that fails the review check (blocker, should-fix, critical, high). */

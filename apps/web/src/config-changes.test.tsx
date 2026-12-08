@@ -54,7 +54,7 @@ describe("config proposals in the inbox", () => {
     expect(card.textContent).not.toContain("evil.example");
     // AI-631: the problem, its numbers, the PRs as links, and a recommendation lead the card.
     expect(card.textContent).toContain(
-      "PR reviews flagged missing-test (changes without tests) 3 times on 3 of the last 3 reviewed PRs (100%). 3 PRs were held by a blocking finding.",
+      "PR reviews flagged missing-test (changes without tests) 3 times on 3 of the 3 recent PRs with review findings (100%). 3 PRs were held by a blocking finding.",
     );
     expect(within(card).getByText("Recommended: Accept")).toBeTruthy();
     expect(within(card).getByText("Held 3 PRs in review")).toBeTruthy();
