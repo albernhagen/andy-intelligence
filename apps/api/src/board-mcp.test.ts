@@ -128,6 +128,26 @@ describe("MCP board matches GET …/board (AI-296)", () => {
     ]);
   });
 
+  it("GivenASize_WhenBoardIsCalled_ThenEveryLaneKeepsOnlyThatSizeAsTheWebFilter", async () => {
+    const { epic, a, b, c } = await seed();
+    await tracker.updateTicket("ai", a.id, { fields: { size: "S" } }, "andy");
+    await tracker.updateTicket("ai", b.id, { fields: { size: "S" } }, "andy");
+    await tracker.updateTicket("ai", c.id, { fields: { size: "L" } }, "andy");
+
+    const result = await tool({ project: "AI", size: "S" });
+
+    expect(keysByLane(result.data.lanes)).toEqual([
+      ["backlog", []],
+      ["ready", [a.key]],
+      ["in_progress", [b.key]],
+      ["ready_for_review", []],
+      ["done", []],
+    ]);
+    expect(result.data.lanes[1]).toMatchObject({ count: 1 });
+    // The epic key still comes from every ticket, not only the filtered ones.
+    expect(result.data.lanes[1].tickets[0]).toMatchObject({ epic: epic.key, size: "S" });
+  });
+
   it("GivenAProjectThatDeploys_WhenBoardIsCalled_ThenTheVerifyingLaneShowsBeforeDone", async () => {
     await seed();
     await tracker.updateProject("ai", { deployKind: "cloud-run" });

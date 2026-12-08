@@ -5,3 +5,5 @@ Chips beside the board's title narrow it to one fixed view, each with its count 
 **How to use:** On a project's board, click a chip; All shows everything again. Link straight to one with `/p/<project>?view=blocked` (`needs-me`, `mine`, `agents`, `blocked`, `in-review`).
 
 **Ideas and filter (AI-400):** Ideas group by milestone (roadmap order), then epic; no milestone or epic last. Headers show counts and open or close on click; parked milestones start closed, and choices stay in this browser. A group shows 10, then "Show all N". The filter box keeps tickets whose key, title or epic title holds the text, in every lane (`?q=`; under Options on a phone); Escape clears it. Display only: MCP `board` is unchanged.
+
+**Size filter (AI-640):** Any size, S, M or L, beside the filter box (under Options on a phone). It narrows every lane, the work view counts and Needs you to tickets of that size; an unsized ticket is hidden while a size is picked. Kept in the URL (`?size=`) and combines with the epic filter, work views and filter box. The Ready lane's own Filter keeps risk and confidence. MCP `board` takes the same `size`.
