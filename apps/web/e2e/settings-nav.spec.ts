@@ -12,7 +12,9 @@ test("settings nav: the sidebar's Settings group opens a project section from th
   await page.goto("/p/ai");
   const settings = page.getByRole("navigation", { name: "Settings" });
   await expect(settings.getByText("Andy Intelligence project")).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Projects" })).toBeVisible();
+  await expect(
+    page.locator("aside").getByRole("button", { name: /Andy Intelligence/ }),
+  ).toBeVisible();
 
   await settings.getByRole("link", { name: "Limits" }).click();
   await expect(page).toHaveURL(/\/p\/ai\/settings#limits$/);
