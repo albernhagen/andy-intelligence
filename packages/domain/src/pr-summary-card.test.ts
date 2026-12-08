@@ -80,6 +80,16 @@ describe("cell", () => {
     expect(out).not.toMatch(/(^|[^\\])`/);
   });
 
+  it("GivenClosingKeywordsReferencesOrUrls_WhenEscaped_ThenNoneStaysLive", () => {
+    // Security review on PR 686: a criterion must not close an issue or link out.
+    const out = cell(
+      "Closes https://github.com/o/r/issues/5, fixes #6, resolves o/r#7, see www.evil.example",
+    );
+    expect(out).not.toContain("://");
+    expect(out).not.toMatch(/#\d/);
+    expect(out).not.toMatch(/www\./i);
+  });
+
   it("GivenLongText_WhenEscaped_ThenCapped", () => {
     expect(cell("x".repeat(500)).length).toBeLessThanOrEqual(200);
   });

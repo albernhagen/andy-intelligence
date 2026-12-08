@@ -22,7 +22,9 @@ import { ticketKeyFor } from "./pull-requests";
  * risk and acceptance criteria. Rewritten on PR events, so cost and stage stay current.
  *
  * Text from tickets and milestones is untrusted: every piece is escaped (`cell`) so it can't
- * break the table, ping anyone, add HTML or read as a release-note label.
+ * break the table, ping anyone, reference or close an issue, link out, add HTML or read as a
+ * release-note label. Anyone who can read the PR sees the card; only people with push access
+ * choose its ticket, since fork PRs get none (R-AI-665).
  */
 
 /** Opens the card. Text between the markers belongs to the control plane and is replaced. */
@@ -32,6 +34,7 @@ export const PR_CARD_END = "<!-- /andy-intelligence:pr-summary -->";
 /** The start marker's stable prefix: a later version still finds and replaces an older card. */
 const START_PREFIX = "<!-- andy-intelligence:pr-summary";
 
+const ZWSP = "\u200b";
 /** Most agent tasks the card lists, newest first; the totals still count every one. */
 export const PR_CARD_MAX_TASKS = 10;
 /** Most acceptance criteria the card lists. */
@@ -94,17 +97,25 @@ export interface PrCardInput {
 
 /**
  * One line of untrusted text, safe in a table cell or list item: whitespace collapsed, capped,
- * markdown and HTML specials escaped, `@` mentions broken with a zero-width space.
+ * markdown and HTML specials escaped; mentions, issue references and URLs broken with a
+ * zero-width space.
  */
 export function cell(text: string | null | undefined): string {
   let s = (text ?? "").replace(/\s+/g, " ").trim();
   if (s.length > CELL_MAX) s = `${s.slice(0, CELL_MAX - 1)}…`;
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/([\\`*_[\]|~#!])/g, "\\$1")
-    .replace(/@(?=\w)/g, "@​");
+  return (
+    s
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/([\\`*_[\]|~!])/g, "\\$1")
+      // No mentions, issue references ("#5", "o/r#5": a closing keyword before one closes it on
+      // merge) or links (a full URL is a reference too, and a phishing risk): each broken with a
+      // zero-width space.
+      .replace(/([@#])(?=\w)/g, `$1${ZWSP}`)
+      .replace(/:\/\//g, `:/${ZWSP}/`)
+      .replace(/\bwww\./gi, (m) => `${m.slice(0, 3)}${ZWSP}.`)
+  );
 }
 
 const usd = (n: number) => `$${n.toFixed(2)}`;
