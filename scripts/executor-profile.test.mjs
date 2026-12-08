@@ -140,6 +140,20 @@ describe("buildProfile", () => {
     }
   });
 
+  it("GivenBuild_WhenBuilt_ThenTheRunnerFileCommandVariablesAreUnsetForBash", () => {
+    // AI-655: their files are under runner temp, hidden from the sandbox; a test reporter that
+    // writes the step summary failed with ENOENT.
+    const names = build("build").sandbox.credentials.envVars.map((v) => `${v.name}:${v.mode}`);
+    for (const name of ["GITHUB_STEP_SUMMARY", "GITHUB_OUTPUT", "GITHUB_ENV", "GITHUB_PATH"]) {
+      expect(names).toContain(`${name}:deny`);
+    }
+  });
+
+  it("GivenBuild_WhenBuilt_ThenNoGoHostIsOnTheNetworkAllowlist", () => {
+    // AI-655: Go modules are downloaded before the agent; the sandbox reads them offline.
+    expect(build("build").sandbox.network.allowedDomains).toEqual(["registry.npmjs.org"]);
+  });
+
   it("GivenReadOnlySteps_WhenBuilt_ThenNoSandboxIsNeeded", () => {
     expect(build("refine").sandbox).toBeUndefined();
   });

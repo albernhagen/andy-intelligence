@@ -1,0 +1,9 @@
+# Go builds and IDE-folder deletes in the build sandbox
+
+Build, sync and fix agents can run `go build` and `go test`, and delete tracked IDE folders (`.idea/`, `.vscode/`), in every managed project, with the sandbox unchanged (AI-655, ADR-0235).
+
+- **Go:** before the agent, the executor downloads the modules of every tracked `go.mod` (up to 20) outside the sandbox. Inside, Go runs offline (`GOPROXY=off`). A module the default branch doesn't already require can't be fetched: the build says so in `deviations`.
+- **Deletes:** the agent lists the paths in its result's `deletePaths`. After it finishes, the executor deletes the files tracked under them, unless one is protected (workflows, CODEOWNERS paths, `infra/`, ...). Then the change fails with the reason, shown on the ticket.
+- **Test reporters:** the sandbox unsets `GITHUB_STEP_SUMMARY` and the other runner file variables, so a reporter that writes the job summary skips it instead of failing.
+
+**How to use:** nothing to turn on. Not on the local runner yet.

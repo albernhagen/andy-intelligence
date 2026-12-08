@@ -607,6 +607,8 @@ export const BUILD_LIMITS = {
   maxAlternatives: 5,
   maxDeviations: 10,
   maxChecks: 10,
+  /** Tracked paths the executor deletes outside the sandbox (AI-655, ADR-0235). */
+  maxDeletes: 20,
   command: 200,
   checkOutput: 2000,
   /** Packages one ticket's plan may name for the trusted install step (AI-386, ADR-0156). */
@@ -644,6 +646,11 @@ export const BuildOutput = z.strictObject({
    * working around them, and the next start writes a new plan that names them.
    */
   neededPackages: z.array(PackageName).max(PACKAGE_LIMITS.maxPackages).default([]),
+  /**
+   * AI-655 (ADR-0235): tracked paths to delete that the sandbox keeps read-only (IDE folders such
+   * as `.idea/`); the executor deletes them after the agent, outside the sandbox, unless protected.
+   */
+  deletePaths: z.array(capped(BUILD_LIMITS.path)).max(BUILD_LIMITS.maxDeletes).default([]),
 });
 export type BuildOutput = z.infer<typeof BuildOutput>;
 
