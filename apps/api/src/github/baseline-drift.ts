@@ -10,11 +10,13 @@ import {
   type CodeHost,
   type EventActor,
   type Project,
+  type ProposedPullRequest,
   type WorkTracker,
 } from "@andy/contracts";
 import {
   DomainError,
   autoUpdatePaused,
+  baselineBranch,
   baselineOverrides,
   updateBranchName,
   requireCan,
@@ -207,8 +209,9 @@ export class BaselineDriftService {
 
   /**
    * ADR-0202: after the source's default branch moves, opens an update PR for each registered
-   * repo that differs from the baseline and has no `baseline/*` PR open (an update or its
-   * registration PR). Capped (`MAX_AUTO_UPDATE_REPOS` repos read a run, starting at a position from the source commit, one at a
+   * repo that differs from the baseline and has no `baseline/*` PR open that holds it (its
+   * registration PR, or an update PR with someone else's commits). An older App-only update PR
+   * is replaced: the new one opens, then the old one is closed (AI-633). Capped (`MAX_AUTO_UPDATE_REPOS` repos read a run, starting at a position from the source commit, one at a
    * time, `AUTO_UPDATE_DEADLINE_MS`); contents come only from the source's
    * default branch. Never throws: each repo's outcome is logged and returned.
    */
@@ -272,15 +275,82 @@ export class BaselineDriftService {
     return outcomes;
   }
 
-  /** An open `baseline/*` PR in `repo` (update or registration), or a failed list; null when free. */
+  /**
+   * An open `baseline/*` PR in `repo` that holds it (the registration PR, or an update PR someone
+   * else pushed to), or a failed list; null when free. AI-633: an update PR holding only the App's
+   * own commit doesn't hold the repo: the next update replaces it (`propose` closes it).
+   */
   private async heldByOpenPr(repo: string): Promise<AutoUpdateOutcome | null> {
     try {
       const open = await this.host().listOpenPullRequests(repo, BASELINE_BRANCH_PREFIX);
       if (open === null) return { repo, result: "failed", error: "the App isn't installed" };
-      const waiting = open[0];
-      return waiting ? { repo, result: "waiting", number: waiting.number } : null;
+      for (const pr of open) {
+        if (!(await this.replaceable(repo, pr)))
+          return { repo, result: "waiting", number: pr.number };
+      }
+      return null;
     } catch (err) {
       return { repo, result: "failed", error: errorText(err) };
+    }
+  }
+
+  /**
+   * AI-633: an open update PR (`baseline/update-*`) whose commits are all by one bot, the App that
+   * opened it, so a newer update loses nothing by replacing it. A registration PR, a listing cut
+   * short, or any other author's commit (a fix pushed to the branch) keeps it.
+   */
+  private async replaceable(repo: string, pr: ProposedPullRequest): Promise<boolean> {
+    if (baselineBranch(pr.branch)?.kind !== "update") return false;
+    const commits = await this.host().listPullRequestCommits(repo, pr.number);
+    const first = commits.items[0]?.author;
+    if (!commits.complete || !first?.endsWith("[bot]")) return false;
+    return commits.items.every((c) => c.author === first);
+  }
+
+  /** The open update PRs in `repo` a new update replaces (AI-633); a failed read replaces none. */
+  private async replaceableOpen(repo: string, branch: string): Promise<ProposedPullRequest[]> {
+    try {
+      const open = (await this.host().listOpenPullRequests(repo, BASELINE_BRANCH_PREFIX)) ?? [];
+      const found: ProposedPullRequest[] = [];
+      for (const pr of open) {
+        if (pr.branch !== branch && (await this.replaceable(repo, pr))) found.push(pr);
+      }
+      return found;
+    } catch (err) {
+      log("WARNING", "baseline update: open PRs unreadable", { repo, error: errorText(err) });
+      return [];
+    }
+  }
+
+  /** Closes each replaced update PR, naming the new one; best effort (AI-633). */
+  private async closeReplaced(
+    repo: string,
+    replaced: ProposedPullRequest[],
+    pr: { number: number; url: string },
+    sha: string,
+  ): Promise<void> {
+    for (const old of replaced) {
+      const comment = [
+        `Superseded by #${pr.number}: the baseline moved to \`${sha.slice(0, 7)}\`, and that PR brings this repo to it (AI-633).`,
+        "",
+        "Closed by the andy-intelligence App; its branch is deleted.",
+      ].join("\n");
+      try {
+        const closed = await this.host().closeProposal(repo, old.number, comment);
+        log("INFO", "baseline update pr superseded", {
+          repo,
+          old: old.number,
+          by: pr.number,
+          closed,
+        });
+      } catch (err) {
+        log("WARNING", "baseline update: closing superseded pr failed", {
+          repo,
+          old: old.number,
+          by: pr.number,
+          error: errorText(err),
+        });
+      }
     }
   }
 
@@ -340,6 +410,8 @@ export class BaselineDriftService {
     // the same baseline commit isn't refused as "branch exists".
     const branch = updateBranchName(sha, configTag(read.plan, read.overrides));
     const title = `Project baseline update ${BASELINE_REF} (${sha.slice(0, 7)})`;
+    // AI-633: the App-only update PRs this one replaces, read before it opens.
+    const replaced = await this.replaceableOpen(repo, branch);
     let pr;
     try {
       pr = await this.host().proposeFiles(repo, {
@@ -362,6 +434,7 @@ export class BaselineDriftService {
       throw err;
     }
     if (!pr) throw new DomainError("code_host_unavailable", `the App isn't installed on ${repo}`);
+    await this.closeReplaced(repo, replaced, pr, sha);
     this.repos.delete(repo.toLowerCase());
     log("INFO", "baseline update pr opened", {
       projectId: project.id,

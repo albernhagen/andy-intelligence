@@ -831,11 +831,25 @@ export class InMemoryCodeHost implements CodeHost {
     return (await this.getRepo(fullName)) ? structuredClone(this.requiredChecks) : [];
   }
 
+  /** The bot login the fake's own proposals are committed as (AI-633). */
+  static readonly APP_LOGIN = "andy-intelligence-control[bot]";
+  /** Test seam (AI-633): commits others pushed onto a proposal's branch, by PR number. */
+  readonly pushedCommits = new Map<number, PullRequestCommit[]>();
+
   async listPullRequestCommits(
     _fullName: string,
     number: number,
   ): Promise<Listing<PullRequestCommit>> {
-    return structuredClone(this.pullRequests.get(number)?.commits ?? { items: [], complete: true });
+    const pr = this.pullRequests.get(number);
+    if (pr) return structuredClone(pr.commits);
+    // A baseline proposal: the App's one commit, then any pushed onto its branch.
+    if (!this.baselineProposals.some((p) => p.opened.number === number))
+      return { items: [], complete: true };
+    const own = { sha: number.toString(16).padStart(40, "0"), author: InMemoryCodeHost.APP_LOGIN };
+    return {
+      items: [own, ...structuredClone(this.pushedCommits.get(number) ?? [])],
+      complete: true,
+    };
   }
 
   async readFile(fullName: string, path: string): Promise<string | null> {
@@ -916,6 +930,22 @@ export class InMemoryCodeHost implements CodeHost {
 
   /** Test seam: proposals (by number) closed or merged since; others stay open. */
   readonly closedProposals = new Set<number>();
+  /** Proposals closed with `closeProposal`, in order (AI-633). */
+  readonly closedWithComment: { fullName: string; number: number; comment: string }[] = [];
+  /** Test seam: make `closeProposal` fail. */
+  failClose: Error | null = null;
+
+  async closeProposal(fullName: string, number: number, comment: string): Promise<boolean> {
+    const repo = await this.getRepo(fullName);
+    if (!repo) return false;
+    if (this.failClose) throw this.failClose;
+    const all = [...this.proposals, ...this.baselineProposals];
+    const mine = all.some((p) => p.fullName === repo.fullName && p.opened.number === number);
+    if (!mine || this.closedProposals.has(number)) return false;
+    this.closedProposals.add(number);
+    this.closedWithComment.push({ fullName: repo.fullName, number, comment });
+    return true;
+  }
 
   async listOpenPullRequests(
     fullName: string,

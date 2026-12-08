@@ -1019,6 +1019,40 @@ export class GitHubCodeHost implements CodeHost {
     return found;
   }
 
+  async closeProposal(fullName: string, number: number, comment: string): Promise<boolean> {
+    const client = await this.repoClient(fullName);
+    if (!client) return false;
+    const pr = await this.notFoundAsNull(() =>
+      client.octokit.request("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
+        ...client.repo,
+        pull_number: number,
+      }),
+    );
+    if (!pr || pr.data.state !== "open") return false;
+    await client.octokit.request("POST /repos/{owner}/{repo}/issues/{issue_number}/comments", {
+      ...client.repo,
+      issue_number: number,
+      body: comment,
+    });
+    await client.octokit.request("PATCH /repos/{owner}/{repo}/pulls/{pull_number}", {
+      ...client.repo,
+      pull_number: number,
+      state: "closed",
+    });
+    // Best effort: only a branch in this repo (a fork's isn't ours); a failure leaves the branch.
+    if (pr.data.head.label === `${client.repo.owner}:${pr.data.head.ref}`) {
+      try {
+        await client.octokit.request("DELETE /repos/{owner}/{repo}/git/refs/{ref}", {
+          ...client.repo,
+          ref: `heads/${pr.data.head.ref}`,
+        });
+      } catch {
+        // The branch stays; the closed PR still names it.
+      }
+    }
+    return true;
+  }
+
   async proposeFile(fullName: string, proposal: FileProposal): Promise<ProposedPullRequest | null> {
     const client = await this.repoClient(fullName);
     if (!client) return null;

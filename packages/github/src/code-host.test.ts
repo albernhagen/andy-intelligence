@@ -1122,6 +1122,67 @@ describe("GitHubCodeHost", () => {
     });
   });
 
+  describe("closeProposal", () => {
+    const R = "/repos/albernhagen/andy-intelligence";
+    const open = (state = "open") => ({
+      number: 12,
+      state,
+      head: { ref: "baseline/update-be0f086", label: "albernhagen:baseline/update-be0f086" },
+    });
+
+    it("GivenAnOpenProposal_WhenClosed_ThenItCommentsClosesAndDeletesTheBranch", async () => {
+      const calls: string[] = [];
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/pulls/12`]: () => json(200, open()),
+        [`POST ${R}/issues/12/comments`]: (init) => {
+          calls.push(`comment ${(JSON.parse(init?.body as string) as { body: string }).body}`);
+          return json(201, {});
+        },
+        [`PATCH ${R}/pulls/12`]: (init) => {
+          calls.push(`state ${(JSON.parse(init?.body as string) as { state: string }).state}`);
+          return json(200, {});
+        },
+        [`DELETE ${R}/git/refs/heads/baseline/update-be0f086`]: () => {
+          calls.push("delete");
+          return new Response(null, { status: 204 });
+        },
+      });
+      expect(
+        await host(fetch).closeProposal("albernhagen/andy-intelligence", 12, "Superseded by #14"),
+      ).toBe(true);
+      expect(calls).toEqual(["comment Superseded by #14", "state closed", "delete"]);
+    });
+
+    it("GivenAClosedPr_WhenClosed_ThenFalseAndNothingWritten", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/pulls/12`]: () => json(200, open("closed")),
+      });
+      expect(await host(fetch).closeProposal("albernhagen/andy-intelligence", 12, "x")).toBe(false);
+      expect(fetch.mock.calls.every(([, init]) => (init?.method ?? "GET") !== "PATCH")).toBe(true);
+    });
+
+    it("GivenTheBranchDeleteFails_WhenClosed_ThenStillTrue", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/pulls/12`]: () => json(200, open()),
+        [`POST ${R}/issues/12/comments`]: () => json(201, {}),
+        [`PATCH ${R}/pulls/12`]: () => json(200, {}),
+        [`DELETE ${R}/git/refs/heads/baseline/update-be0f086`]: () =>
+          json(422, { message: "Reference does not exist" }),
+      });
+      expect(await host(fetch).closeProposal("albernhagen/andy-intelligence", 12, "x")).toBe(true);
+    });
+
+    it("GivenTheAppIsNotInstalled_WhenClosed_ThenFalse", async () => {
+      const fetch = fakeGitHub({
+        "GET /repos/albernhagen/other/installation": () => json(404, { message: "Not Found" }),
+      });
+      expect(await host(fetch).closeProposal("albernhagen/other", 1, "x")).toBe(false);
+    });
+  });
+
   describe("proposeFile", () => {
     const R = "/repos/albernhagen/andy-intelligence";
     const proposal = {

@@ -260,18 +260,55 @@ describe("BaselineDriftService.autoUpdate (ADR-0202)", () => {
     expect(proposal.body).toContain("on its own after the baseline changed");
   });
 
-  it("GivenAnUpdatePrStillOpen_WhenTheSourceMovesAgain_ThenNoSecondPrOpens", async () => {
+  it("GivenAnAppOnlyUpdatePrStillOpen_WhenTheSourceMovesAgain_ThenANewPrReplacesIt", async () => {
     await tracker.createProject({ name: "Web", key: "WEB", repos: [TARGET] });
     await service.autoUpdate();
     host.branches.set(`${BASELINE_SOURCE.toLowerCase()}#main`, "f".repeat(40));
+    expect(await service.autoUpdate()).toEqual([
+      expect.objectContaining({ repo: TARGET, result: "opened", number: 3001 }),
+    ]);
+    expect(host.baselineProposals.at(-1)!.proposal.branch).toBe("baseline/update-fffffff");
+    // AI-633: the stale one is closed, naming its replacement.
+    expect(host.closedWithComment).toEqual([
+      { fullName: TARGET, number: 3000, comment: expect.stringContaining("Superseded by #3001") },
+    ]);
+    expect((await host.listOpenPullRequests(TARGET, "baseline/"))!.map((p) => p.number)).toEqual([
+      3001,
+    ]);
+  });
+
+  it("GivenAnUpdatePrSomeonePushedTo_WhenTheSourceMovesAgain_ThenItHoldsTheRepo", async () => {
+    await tracker.createProject({ name: "Web", key: "WEB", repos: [TARGET] });
+    await service.autoUpdate();
+    host.pushedCommits.set(3000, [{ sha: "a".repeat(40), author: "albernhagen" }]);
+    host.branches.set(`${BASELINE_SOURCE.toLowerCase()}#main`, "f".repeat(40));
     expect(await service.autoUpdate()).toEqual([{ repo: TARGET, result: "waiting", number: 3000 }]);
     expect(host.baselineProposals).toHaveLength(1);
+    expect(host.closedWithComment).toEqual([]);
     // Merged or closed: the next move opens one at the new version.
     host.closedProposals.add(3000);
     expect(await service.autoUpdate()).toEqual([
       expect.objectContaining({ repo: TARGET, result: "opened" }),
     ]);
-    expect(host.baselineProposals.at(-1)!.proposal.branch).toBe("baseline/update-fffffff");
+  });
+
+  it("GivenClosingTheStalePrFails_WhenTheSourceMovesAgain_ThenTheNewPrStillOpens", async () => {
+    await tracker.createProject({ name: "Web", key: "WEB", repos: [TARGET] });
+    await service.autoUpdate();
+    host.failClose = new Error("boom");
+    host.branches.set(`${BASELINE_SOURCE.toLowerCase()}#main`, "f".repeat(40));
+    expect(await service.autoUpdate()).toEqual([
+      expect.objectContaining({ repo: TARGET, result: "opened", number: 3001 }),
+    ]);
+  });
+
+  it("GivenAnAppOnlyUpdatePrOpen_WhenAndyOpensAnUpdate_ThenTheStaleOneIsClosed", async () => {
+    const project = await tracker.createProject({ name: "Web", key: "WEB", repos: [TARGET] });
+    await service.autoUpdate();
+    host.branches.set(`${BASELINE_SOURCE.toLowerCase()}#main`, "f".repeat(40));
+    const result = await service.openUpdate(project.id, TARGET, OWNER);
+    expect(result.number).toBe(3001);
+    expect(host.closedWithComment.map((c) => c.number)).toEqual([3000]);
   });
 
   it("GivenARepoThatMatchesOrAClosedPrForThisVersion_WhenTheSourceMoves_ThenNothingOpens", async () => {

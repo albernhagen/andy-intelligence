@@ -1023,6 +1023,23 @@ export function codeHostContract(
       ).rejects.toThrow();
     });
 
+    itProposes(
+      "GivenAnOpenProposal_WhenClosed_ThenItIsNoLongerListedAndASecondCloseIsFalse",
+      async () => {
+        const { host, knownRepo } = await make();
+        const pr = await host.proposeFile(knownRepo, { ...proposal, branch: "brief/close-test" });
+        expect(await host.closeProposal(knownRepo, pr!.number, "Superseded")).toBe(true);
+        const found = await host.listOpenPullRequests(knownRepo, "brief/close-");
+        expect(found?.map((p) => p.number)).not.toContain(pr!.number);
+        expect(await host.closeProposal(knownRepo, pr!.number, "again")).toBe(false);
+      },
+    );
+
+    it("GivenARepoWithoutTheApp_WhenAProposalIsClosed_ThenFalse", async () => {
+      const { host, unknownRepo } = await make();
+      expect(await host.closeProposal(unknownRepo, 1, "x")).toBe(false);
+    });
+
     it("GivenARepoWithoutTheApp_WhenOpenPrsAreListed_ThenNull", async () => {
       const { host, unknownRepo } = await make();
       expect(await host.listOpenPullRequests(unknownRepo, "brief/")).toBeNull();
