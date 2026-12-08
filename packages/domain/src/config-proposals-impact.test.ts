@@ -267,3 +267,58 @@ describe("recommendation", () => {
     expect(p?.diff.proposedText).not.toContain("check the change for this kind of problem");
   });
 });
+
+describe("one source repeating (AI-680)", () => {
+  const onOneFile = (file: string) =>
+    [16, 18, 19, 20, 22, 23].map((n) =>
+      finding(n, { kind: "missing-test", severity: "should-fix", file }),
+    );
+
+  it("GivenMostFindingsOnOneBaselineFile_WhenMeasured_ThenRejectSaysFixItInThePlatform", () => {
+    const impact = findingImpact("missing-test", onOneFile("scripts/eslint-split.mjs"), 10, []);
+    expect(impact.recommendation.verdict).toBe("reject");
+    expect(impact.recommendation.why).toBe(
+      "One file repeating, not a pattern: 6 of 6 findings are on `scripts/eslint-split.mjs`, a platform baseline file the project can't change. A rule here won't fix it; fix the file in the platform (project AI).",
+    );
+  });
+
+  it("GivenMostFindingsOnOneProjectFile_WhenMeasured_ThenRejectNamesTheFile", () => {
+    const findings = [
+      ...onOneFile("src/a.ts"),
+      finding(24, { kind: "missing-test", file: "b.ts" }),
+    ];
+    const impact = findingImpact("missing-test", findings, 10, []);
+    expect(impact.recommendation.verdict).toBe("reject");
+    expect(impact.recommendation.why).toContain("6 of 7 findings are on `src/a.ts`");
+    expect(impact.recommendation.why).toContain("fix that file, or the ticket");
+  });
+
+  it("GivenFindingsSpreadAcrossFiles_WhenMeasured_ThenTheSpecificRuleIsAccepted", () => {
+    const findings = [1, 2, 3].map((n) => finding(n, { kind: "missing-test", file: `f${n}.ts` }));
+    expect(findingImpact("missing-test", findings, 3, []).recommendation.verdict).toBe("accept");
+  });
+
+  it("GivenEveryPullFromOneTicket_WhenMeasured_ThenRejectSaysOneTicketRetrying", () => {
+    const findings = [1, 2, 3].map((n) => finding(n, { kind: "missing-test", file: `f${n}.ts` }));
+    const runs = [1, 2, 3].map((n) =>
+      run({ ticketId: "t-same", links: { pullRequest: `https://github.com/${REPO}/pull/${n}` } }),
+    );
+    const impact = findingImpact("missing-test", findings, 3, runs);
+    expect(impact.recommendation.verdict).toBe("reject");
+    expect(impact.recommendation.why).toContain("One ticket retrying");
+  });
+
+  it("GivenPullsFromSeveralTickets_WhenMeasured_ThenTheOneTicketRuleDoesNotApply", () => {
+    const findings = [1, 2, 3].map((n) => finding(n, { kind: "missing-test", file: `f${n}.ts` }));
+    const runs = [1, 2, 3].map((n) =>
+      run({ ticketId: `t-${n}`, links: { pullRequest: `https://github.com/${REPO}/pull/${n}` } }),
+    );
+    expect(findingImpact("missing-test", findings, 3, runs).recommendation.verdict).toBe("accept");
+  });
+
+  it("GivenTaskCausesAllOnOneTicket_WhenMeasured_ThenRejectSaysOneTicketRetrying", () => {
+    const impact = taskImpact("build", "timed out", [run(), run(), run()], 5, ["t", "t", "t"], 30);
+    expect(impact.recommendation.verdict).toBe("reject");
+    expect(impact.recommendation.why).toContain("all 3 tasks were on one ticket");
+  });
+});

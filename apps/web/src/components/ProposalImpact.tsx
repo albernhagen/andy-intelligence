@@ -27,7 +27,10 @@ export function ProposalImpact({
     <div className="space-y-2">
       {impact && (
         <>
-          <Markdown className="text-sm font-medium">{impact.problem}</Markdown>
+          <div>
+            <p className="text-xs font-medium text-muted-foreground">Why it came up</p>
+            <Markdown className="text-sm">{impact.problem}</Markdown>
+          </div>
           <Recommendation recommendation={impact.recommendation} />
           <ul
             aria-label="Impact"

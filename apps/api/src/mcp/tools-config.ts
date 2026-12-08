@@ -1,5 +1,11 @@
-import { CONFIG_DECISION_MAX_IDS, ConfigChangeScope, Project } from "@andy/contracts";
-import { DomainError } from "@andy/domain";
+import {
+  CONFIG_DECISION_MAX_IDS,
+  ConfigChangeScope,
+  ConfigProposalDiff,
+  Project,
+  type ConfigChange,
+} from "@andy/contracts";
+import { DomainError, proposalChange } from "@andy/domain";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
@@ -34,7 +40,7 @@ export function registerConfigTools(
   server.registerTool(
     "list_config_changes",
     {
-      description: `Every pending config change (of one project when given), newest first: each proposes text for a file such as AGENTS.md, with the reason and the PRs or agent tasks behind it, and its \`scope\` (AI-567): \`project\` (Accept opens a PR in its repo) or \`platform\` (Accept files a "Platform feedback from <KEY>" ticket in project AI), with \`scopeReason\`. \`diff.impact\` (AI-631; null on proposals not swept since) states the problem, the measured impact (share of recent PRs or tasks, blocking findings, failed review rounds, cost) and a recommendation (accept or reject, and why): lead with it when walking Andy through proposals. \`status: "routed"\` lists the latest 50 already filed as platform feedback instead (\`platformTicket\`). ${UNTRUSTED}`,
+      description: `Every pending config change (of one project when given), newest first: each proposes text for a file such as AGENTS.md, with the reason and the PRs or agent tasks behind it, and its \`scope\` (AI-567): \`project\` (Accept opens a PR in its repo) or \`platform\` (Accept files a "Platform feedback from <KEY>" ticket in project AI), with \`scopeReason\`. \`diff.impact\` (AI-631; null on proposals not swept since) states the problem, the measured impact (share of recent PRs or tasks, blocking findings, failed review rounds, cost) and a recommendation (accept or reject, and why; reject when most findings sit on one file or every PR or task came from one ticket: one source repeating, not a pattern): lead with it when walking Andy through proposals. \`status: "routed"\` lists the latest 50 already filed as platform feedback instead (\`platformTicket\`). ${UNTRUSTED}`,
       inputSchema: {
         project: ProjectKey.optional(),
         status: z
@@ -46,10 +52,11 @@ export function registerConfigTools(
     },
     ({ project, status }) =>
       run(async () => ({
-        changes:
-          status === "routed"
-            ? await proposals.listRouted(project?.toLowerCase())
-            : await proposals.listPending(project?.toLowerCase()),
+        // AI-680: each change leads with what it changes and what Accept does.
+        changes: (status === "routed"
+          ? await proposals.listRouted(project?.toLowerCase())
+          : await proposals.listPending(project?.toLowerCase())
+        ).map((c) => ({ change: changeLine(c), ...c })),
       })),
   );
 
@@ -102,4 +109,10 @@ export function registerConfigTools(
         }),
     );
   }
+}
+
+/** What a change changes and what Accept does (AI-680), or null for a diff of another shape. */
+function changeLine(change: ConfigChange): string | null {
+  const diff = ConfigProposalDiff.safeParse(change.diff);
+  return diff.success ? proposalChange(diff.data, change.scope) : null;
 }
