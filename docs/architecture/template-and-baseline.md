@@ -10,6 +10,7 @@ What the baseline writes (`platform/baseline/manifest.json`; AI-495 corrected th
 AGENTS.md                         # seed: rules for all agents (CLAUDE.md symlink)
 design.md                         # seed: UI design file (ADR-0132)
 docs/security/threat-model.md     # seed: living threat model + open risks (§9.1)
+docs/glossary.md                  # seed: one term per domain concept; lint `glossary` option (AI-635)
 .github/CODEOWNERS                # seed: kept paths only (ADR-0124); code-owner review set, not enforced (AI-380); no `*` line
 .github/workflows/                # managed: thin callers → platform composite actions, pinned by SHA (ADR-0038)
 .github/dependabot.yml, .github/pull_request_template.md, .prettierrc.json, lefthook.yml,
