@@ -2,11 +2,37 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "overview": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The epic at a glance, read before any ticket (plan-epic.md).",
+      "properties": {
+        "what": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600,
+          "description": "Two or three sentences: what is true for the user or the system when every ticket has merged."
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600,
+          "description": "Two or three sentences: why it matters now: who gains, what it unblocks, the risk it retires."
+        },
+        "how": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600,
+          "description": "Two or three sentences: the approach and build order, from the thinnest end-to-end slice on."
+        }
+      },
+      "required": ["what", "why", "how"]
+    },
     "summary": {
       "type": "string",
       "minLength": 1,
       "maxLength": 4000,
-      "description": "Markdown, at most 200 words: how the tickets cover the epic Done-when, the order to build them in, anything you left out and why, and Split (further epics to create, each with a one-line outcome) when the epic is too big for one draft. Open decisions go in questions, not here (procedure plan-epic.md)."
+      "description": "Markdown, at most 200 words, the detail under overview: how the tickets cover the epic Done-when, the order to build them in, anything you left out and why, and Split (further epics to create, each with a one-line outcome) when the epic is too big for one draft. Open decisions go in questions, not here (procedure plan-epic.md)."
     },
     "tickets": {
       "type": "array",
@@ -161,5 +187,5 @@
       }
     }
   },
-  "required": ["summary", "tickets", "questions"]
+  "required": ["overview", "summary", "tickets", "questions"]
 }

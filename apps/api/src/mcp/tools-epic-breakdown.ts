@@ -60,7 +60,7 @@ export function registerEpicBreakdownTools(
     "submit_epic_breakdown",
     {
       description:
-        "Owner only. Stores a top-level epic's drafted child tickets (the result of platform/procedures/plan-epic.md: summary, tickets in build order with blockedBy as 0-based sibling indexes, and optional questions: open decisions asked on the epic) as a proposal for Andy. Creates no tickets. Refused under the same rules as start_epic_breakdown's epic checks.",
+        "Owner only. Stores a top-level epic's drafted child tickets (the result of platform/procedures/plan-epic.md: overview (what, why, how; optional for parity with older drafts), summary, tickets in build order with blockedBy as 0-based sibling indexes, and optional questions: open decisions asked on the epic) as a proposal for Andy. Creates no tickets. Refused under the same rules as start_epic_breakdown's epic checks.",
       inputSchema: { ticket: EpicKey, breakdown: EpicBreakdownProposal },
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },

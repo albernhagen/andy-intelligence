@@ -149,3 +149,22 @@ export function timeline(events: readonly TicketEvent[], runs: readonly Run[]): 
   ];
   return items.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
 }
+
+/**
+ * A ticket body's first sentence, for a one-line preview (AI-636): the first paragraph that isn't a
+ * heading, list marker or rule, cut at its first sentence end and at `max` characters.
+ */
+export function firstSentence(body: string, max = 200): string {
+  const para =
+    body
+      .split(/\n\s*\n/)
+      .map((p) => p.trim())
+      .find((p) => p !== "" && !/^(#{1,6}\s|[-*_]{3,}$)/.test(p)) ?? "";
+  const flat = para
+    .replace(/^\s*(?:[-*+]|\d+\.)\s+/gm, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const end = flat.search(/[.!?](?=\s|$)/);
+  const sentence = end === -1 ? flat : flat.slice(0, end + 1);
+  return sentence.length > max ? `${sentence.slice(0, max - 1).trimEnd()}…` : sentence;
+}
