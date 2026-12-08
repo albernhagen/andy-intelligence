@@ -5,7 +5,9 @@ import {
   type RunStep,
   type Size,
   type TaskCause,
+  type TaskImpact,
 } from "@andy/contracts";
+import { taskImpact } from "./config-proposals-impact";
 
 /**
  * Config proposals from agent tasks (AI-459): a cause that repeats on `minTasks` or more of a
@@ -181,12 +183,26 @@ export function proposeFromTasks(
   only: ReadonlySet<string> | null = null,
 ): TaskProposal[] {
   const groups = tasksByKind(projectId, runs, tickets, limits, decidedAt);
+  const perStep = new Map<string, number>();
+  for (const r of runs) {
+    if (r.projectId === projectId && isAgentTask(r)) {
+      perStep.set(r.step, (perStep.get(r.step) ?? 0) + 1);
+    }
+  }
   return repeatedTaskKinds(groups, limits.minTasks)
     .filter((kind) => only === null || only.has(kind))
     .slice(0, maxNew)
     .map((kind) => {
       const group = groups.get(kind)!;
-      return proposal(projectId, file, kind, group.step, group.cause, group.runs, tickets);
+      const impact = taskImpact(
+        group.step,
+        CAUSE_TEXT[group.cause].what,
+        group.runs,
+        perStep.get(group.step) ?? group.runs.length,
+        group.runs.flatMap((r) => (r.ticketId ? [r.ticketId] : [])),
+        limits.windowDays,
+      );
+      return proposal(projectId, file, kind, group.step, group.cause, group.runs, tickets, impact);
     });
 }
 
@@ -226,6 +242,7 @@ function proposal(
   cause: TaskCause,
   runs: readonly Run[],
   tickets: ReadonlyMap<string, TaskTicket>,
+  impact: TaskImpact,
 ): TaskProposal {
   const tasks = runs.slice(0, CONFIG_PROPOSAL_MAX_TASKS).map((r) => ({
     runId: r.id,
@@ -249,7 +266,8 @@ function proposal(
       cause,
       proposedText,
       tasks,
+      impact,
     }),
-    reason: `${runs.length} of the project's recent ${step} agent tasks ${what}.`,
+    reason: impact.problem,
   };
 }

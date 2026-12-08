@@ -247,6 +247,22 @@ export function configChangeStoreContract(
       expect(await store.get(change.id)).toEqual(set);
     });
 
+    it("GivenAPendingChange_WhenItsDiffIsRefreshed_ThenOnlyTheDiffChanges", async () => {
+      const store = await make();
+      const change = pendingConfigChange();
+      await store.createPending(change, 10);
+
+      const refreshed = await store.refreshDiff(change.id, { file: "AGENTS.md", n: 2 });
+
+      expect(refreshed).toEqual({ ...change, diff: { file: "AGENTS.md", n: 2 } });
+      expect(await store.get(change.id)).toEqual(refreshed);
+      await store.decide(change.id, "rejected", "andy", at);
+      await expect(store.refreshDiff(change.id, {})).rejects.toMatchObject({ code: "conflict" });
+      await expect(store.refreshDiff(crypto.randomUUID(), {})).rejects.toMatchObject({
+        code: "not_found",
+      });
+    });
+
     it("GivenAPendingChange_WhenRoutedThenUnrouted_ThenItIsListedOnlyWhileRouted", async () => {
       const store = await make();
       const change = pendingConfigChange({ projectId: "medi" });

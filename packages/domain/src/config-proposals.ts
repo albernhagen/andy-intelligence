@@ -6,6 +6,7 @@ import {
   configChangeId,
   FindingProposalDiff,
   pullKey,
+  type FindingImpact,
   ConfigProposalDiff,
   PLATFORM_FEEDBACK_LIMITS,
   type CodeHost,
@@ -17,6 +18,7 @@ import {
   type EventActor,
   type ReviewFinding,
   type ReviewFindingSource,
+  type Run,
   type RunStore,
   type WorkTracker,
 } from "@andy/contracts";
@@ -38,6 +40,7 @@ import {
   rulesBranch,
   rulesPullRequest,
 } from "./config-proposals-pr";
+import { findingImpact, KIND_RULE } from "./config-proposals-impact";
 import { DomainError } from "./errors";
 import { requireCan } from "./permissions";
 import { PlatformFeedback, type PlatformFeedbackOptions } from "./platform-feedback-router";
@@ -144,12 +147,33 @@ export function proposeFromFindings(
   findings: readonly ReviewFinding[],
   limits: ConfigProposalLimits = CONFIG_PROPOSAL_LIMITS,
   decidedAt: ReadonlyMap<string, string> = new Map(),
+  /** The project's ended agent tasks, for the impact's task numbers (AI-631). */
+  runs: readonly Run[] = [],
 ): FindingProposal[] {
+  const mine = findings.filter((f) => f.projectId === projectId);
+  const reviewedPulls = new Set(mine.map((f) => pullKey(f))).size;
   return [...pullsByKind(projectId, findings, decidedAt).entries()]
     .filter(([, pulls]) => pulls.size >= limits.minPulls)
     .sort(([ka, a], [kb, b]) => b.size - a.size || ka.localeCompare(kb))
     .slice(0, limits.maxNewPerSweep)
-    .map(([kind, pulls]) => proposal(projectId, kind, [...pulls.values()], limits.exampleChars));
+    .map(([kind, pulls]) => {
+      const counted = countedFindings(mine, kind, decidedAt);
+      const impact = findingImpact(kind, counted, reviewedPulls, runs);
+      return proposal(projectId, kind, [...pulls.values()], limits.exampleChars, impact);
+    });
+}
+
+/** Every finding of `kind` recorded after Andy's last decision on it (all of one PR's too). */
+function countedFindings(
+  findings: readonly ReviewFinding[],
+  kind: string,
+  decidedAt: ReadonlyMap<string, string>,
+): ReviewFinding[] {
+  const decided = decidedAt.get(kind);
+  return findings.filter(
+    (f) =>
+      f.kind === kind && (decided === undefined || Date.parse(f.recordedAt) > Date.parse(decided)),
+  );
 }
 
 /** Kinds seen on `minPulls`+ distinct PRs, ignoring decisions: the ones whose decisions matter. */
@@ -202,6 +226,7 @@ function proposal(
   kind: string,
   perPull: ReviewFinding[],
   exampleChars: number,
+  impact: FindingImpact,
 ): FindingProposal {
   const pulls = perPull
     .slice(0, CONFIG_PROPOSAL_MAX_PRS)
@@ -214,7 +239,7 @@ function proposal(
   const proposedText = [
     `## Review lesson: ${kind}`,
     "",
-    `PR reviews flagged \`${kind}\` findings on ${perPull.length} recent PRs (${refs}). Before opening a PR, check the change for this kind of problem and fix it first.`,
+    `PR reviews flagged \`${kind}\` findings on ${perPull.length} recent PRs (${refs}). ${KIND_RULE[kind] ?? "Before opening a PR, check the change for this kind of problem and fix it first."}`,
     ...(examples.length > 0 ? ["", EXAMPLES_HEADING, ...examples.map((e) => `- "${e}"`)] : []),
   ].join("\n");
   return {
@@ -225,8 +250,9 @@ function proposal(
       proposedText,
       pulls,
       examples,
+      impact,
     }),
-    reason: `Review finding kind "${kind}" appeared on ${perPull.length} of the project's recent PRs.`,
+    reason: impact.problem,
   };
 }
 
@@ -352,12 +378,13 @@ export class ConfigProposals {
     // Deferred kinds weren't looked up: they wait for their page rather than risk re-proposing
     // a kind Andy decided (AI-137).
     const lookedUp = findings.filter((f) => !deferred.has(f.kind));
-    const fromTasks = await this.taskProposals(projectId);
-    result.tasksRead = fromTasks.tasksRead;
+    const runs = await this.endedTasks(projectId);
+    const fromTasks = await this.taskProposals(projectId, runs);
+    result.tasksRead = runs.length;
     // Alternated, so neither source takes every slot left under the pending cap.
     const proposals = interleave<FindingProposal | TaskProposal>(
-      proposeFromFindings(projectId, lookedUp, this.limits, decidedAt),
-      fromTasks.proposals,
+      proposeFromFindings(projectId, lookedUp, this.limits, decidedAt, runs),
+      fromTasks,
     );
     const elsewhere =
       this.feedback && proposals.length > 0
@@ -393,23 +420,35 @@ export class ConfigProposals {
         ) {
           result.routed.push(written.change.id);
         }
-      } else if (written.outcome === "duplicate") result.alreadyPending.push(written.change.id);
-      else result.heldByCap += 1;
+      } else if (written.outcome === "duplicate") {
+        result.alreadyPending.push(written.change.id);
+        await this.refresh(written.change, p.diff);
+      } else result.heldByCap += 1;
     }
     log("config proposal sweep", { ...result });
     return result;
   }
 
   /**
-   * Proposals from the project's ended agent tasks (AI-459). Reads are capped: one query of at
-   * most `maxTasks` tasks from the last `windowDays` days, `maxTicketReads` tickets (key and
-   * size), and one decision per repeated kind (`taskLimits.maxDecisionLookups` covers every
-   * possible kind, so none is left out). No model call.
+   * A pending proposal's evidence, refreshed (AI-631): the sweep proposed the same kind again, so
+   * its impact numbers, PRs and examples are brought up to date. Unchanged: no write. Decided
+   * meanwhile or a store error: logged and skipped; the sweep goes on.
    */
-  private async taskProposals(
-    projectId: string,
-  ): Promise<{ tasksRead: number; proposals: TaskProposal[] }> {
-    if (!this.runs) return { tasksRead: 0, proposals: [] };
+  private async refresh(existing: ConfigChange, diff: ConfigProposalDiff): Promise<void> {
+    if (JSON.stringify(existing.diff) === JSON.stringify(diff)) return;
+    try {
+      await this.changes.refreshDiff(existing.id, diff);
+    } catch (err) {
+      log("config proposal not refreshed", { id: existing.id, error: String(err) });
+    }
+  }
+
+  /**
+   * The project's agent tasks that ended in the last `windowDays` days (AI-459): one capped query
+   * of at most `maxTasks`; empty when no task store is wired. Chat turns are left out.
+   */
+  private async endedTasks(projectId: string): Promise<Run[]> {
+    if (!this.runs) return [];
     const to = this.now();
     const from = new Date(to.getTime() - this.taskLimits.windowDays * 86_400_000);
     const read = await this.runs.listEndedBetween(
@@ -418,7 +457,16 @@ export class ConfigProposals {
       to.toISOString(),
       this.taskLimits.maxTasks,
     );
-    const runs = read.runs.filter((r) => r.projectId === projectId && isAgentTask(r));
+    return read.runs.filter((r) => r.projectId === projectId && isAgentTask(r));
+  }
+
+  /**
+   * Proposals from the project's ended agent tasks (AI-459). Reads are capped: `maxTicketReads`
+   * tickets (key and size), and one decision per repeated kind (`taskLimits.maxDecisionLookups`
+   * covers every possible kind, so none is left out). No model call.
+   */
+  private async taskProposals(projectId: string, runs: readonly Run[]): Promise<TaskProposal[]> {
+    if (runs.length === 0) return [];
     const ticketIds = [...new Set(runs.flatMap((r) => (r.ticketId ? [r.ticketId] : [])))].slice(
       0,
       this.taskLimits.maxTicketReads,
@@ -439,7 +487,7 @@ export class ConfigProposals {
       );
       if (last?.decidedAt) decidedAt.set(kind, last.decidedAt);
     }
-    const proposals = proposeFromTasks(
+    return proposeFromTasks(
       projectId,
       PROPOSAL_TARGET_FILE,
       runs,
@@ -449,7 +497,6 @@ export class ConfigProposals {
       decidedAt,
       new Set(kinds),
     );
-    return { tasksRead: runs.length, proposals };
   }
 
   /**

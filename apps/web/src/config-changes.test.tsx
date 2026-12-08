@@ -50,8 +50,19 @@ describe("config proposals in the inbox", () => {
     expect(within(section).getByText(/3 findings and 0 agent tasks read: 1 new/)).toBeTruthy();
     expect(card.querySelector("pre")?.textContent).toContain("## Review lesson: missing-test");
     expect(within(card).getByText("From review findings")).toBeTruthy();
-    expect(card.querySelector("a, b, strong")).toBeNull();
+    expect(card.querySelector("b, strong")).toBeNull();
     expect(card.textContent).not.toContain("evil.example");
+    // AI-631: the problem, its numbers, the PRs as links, and a recommendation lead the card.
+    expect(card.textContent).toContain(
+      "PR reviews flagged missing-test (changes without tests) 3 times on 3 of the last 3 reviewed PRs (100%). 3 PRs were held by a blocking finding.",
+    );
+    expect(within(card).getByText("Recommended: Accept")).toBeTruthy();
+    expect(within(card).getByText("Held 3 PRs in review")).toBeTruthy();
+    expect(within(card).getByText("Caught in PR review, before merge")).toBeTruthy();
+    const prLinks = within(card)
+      .getAllByRole("link")
+      .map((a) => a.getAttribute("href"));
+    expect(prLinks).toEqual([1, 2, 3].map((n) => `https://github.com/${REPO}/pull/${n}`).reverse());
 
     await h.user.click(within(card).getByRole("button", { name: "Accept" }));
     // AI-331: with nothing pending there is no "Config proposals 0" row, only the check link.

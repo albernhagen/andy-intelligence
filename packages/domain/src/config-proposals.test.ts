@@ -264,6 +264,38 @@ describe("ConfigProposals", () => {
     expect(await changes.listPending()).toHaveLength(1);
   });
 
+  it("GivenAPendingChange_WhenNewEvidenceLands_ThenTheSweepRefreshesItsImpact", async () => {
+    const { service, findings, changes, projectId, repeated, advance } = await setup();
+    findings.add(...repeated("missing-test"));
+    await service.sweep(projectId);
+    advance(60_000);
+    findings.add(finding(4, { projectId }));
+
+    const again = await service.sweep(projectId);
+
+    expect(again.alreadyPending).toEqual(["cc-1"]);
+    const impact = FindingProposalDiff.parse((await changes.get("cc-1"))?.diff).impact;
+    expect(impact).toMatchObject({ pulls: 4, findings: 4, blockingPulls: 4 });
+  });
+
+  it("GivenAPendingChangeWithoutImpact_WhenSwept_ThenItGetsOne", async () => {
+    const { service, findings, changes, projectId, repeated, advance } = await setup();
+    findings.add(...repeated("missing-test"));
+    await service.sweep(projectId);
+    const stored = (await changes.get("cc-1"))!;
+    await changes.refreshDiff("cc-1", { ...stored.diff, impact: null });
+    advance(60_000);
+    const spy = vi.spyOn(changes, "refreshDiff");
+
+    await service.sweep(projectId);
+
+    expect(spy).toHaveBeenCalledOnce();
+    expect(FindingProposalDiff.parse((await changes.get("cc-1"))?.diff).impact?.pulls).toBe(3);
+    advance(60_000);
+    await service.sweep(projectId);
+    expect(spy).toHaveBeenCalledOnce();
+  });
+
   it("GivenASweepUnderAMinuteAgo_WhenSweptAgain_ThenThrottledAndNothingRead", async () => {
     const { service, findings, projectId, repeated, advance } = await setup();
     findings.add(...repeated("missing-test"));

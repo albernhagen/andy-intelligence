@@ -165,6 +165,10 @@ export class InMemoryConfigChangeStore implements ConfigChangeStore {
     return structuredClone(next);
   }
 
+  async refreshDiff(id: string, diff: ConfigChange["diff"]): Promise<ConfigChange> {
+    return this.transition(id, "pending", (c) => ({ ...c, diff }));
+  }
+
   async setScope(
     id: string,
     scope: ConfigChangeScope,

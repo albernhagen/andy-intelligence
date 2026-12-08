@@ -115,6 +115,91 @@ export const CONFIG_PROPOSAL_MAX_EXAMPLES = 3;
 /** The `entity` of a ConfigChange that proposes text for an agent rules or procedure file. */
 export const AGENT_CONFIG_ENTITY = "agent_config";
 
+/** Caps on a proposal's impact block (ADR-0028, AI-631). */
+export const PROPOSAL_IMPACT_LIMITS = { problem: 400, files: 3, fileChars: 120 } as const;
+
+const count = z.number().int().nonnegative();
+
+/**
+ * The system's advice on a proposal (AI-631): accept or reject, and why in one plain line.
+ * Fixed text per kind or cause, never agent-written; Andy still decides.
+ */
+export const ProposalRecommendation = z.object({
+  verdict: z.enum(["accept", "reject"]),
+  why: z.string().min(1).max(PROPOSAL_IMPACT_LIMITS.problem),
+});
+export type ProposalRecommendation = z.infer<typeof ProposalRecommendation>;
+const usd = z.number().nonnegative();
+
+/**
+ * What the agent tasks behind a finding proposal's PRs cost (AI-631): tasks whose PR link names
+ * one of the PRs, from their records' structured fields only. Null when no task matched.
+ */
+export const FindingTaskImpact = z.object({
+  /** Agent tasks on the PRs. */
+  tasks: count,
+  /** Review checks that failed on those PRs, once per check and head (extra review rounds). */
+  failedReviewRounds: count,
+  /** Tasks whose PR had a required check fail on the first try. */
+  ciRedFirstTry: count,
+  /** Moves of their tickets from review back to In progress. */
+  reworks: count,
+  /** What those tasks cost; null when none was priced. */
+  costUsd: usd.nullable(),
+});
+export type FindingTaskImpact = z.infer<typeof FindingTaskImpact>;
+
+/**
+ * A finding proposal's measured impact (AI-631), computed by the sweep from the findings and
+ * agent tasks it reads, and refreshed on every sweep while the proposal is pending. `problem` is
+ * system text built from these numbers (no agent-written text); `files` are flattened.
+ */
+export const FindingImpact = z.object({
+  problem: z.string().min(1).max(PROPOSAL_IMPACT_LIMITS.problem),
+  /** Distinct PRs with this kind. */
+  pulls: count,
+  /** Distinct PRs with any finding in the sweep's window: the share's denominator. */
+  reviewedPulls: count,
+  /** Findings of this kind on those PRs (a PR can have several). */
+  findings: count,
+  /** Findings at a severity that fails the review check (blocker, should-fix, critical, high). */
+  blockingFindings: count,
+  /** PRs where at least one of them failed the review check. */
+  blockingPulls: count,
+  /** Findings per severity. */
+  severities: z.partialRecord(FindingSeverity, count),
+  /** Most-flagged files, most first; flattened untrusted text. */
+  files: z
+    .array(z.string().max(PROPOSAL_IMPACT_LIMITS.fileChars))
+    .max(PROPOSAL_IMPACT_LIMITS.files),
+  firstSeen: Timestamp,
+  lastSeen: Timestamp,
+  tasks: FindingTaskImpact.nullable(),
+  recommendation: ProposalRecommendation,
+});
+export type FindingImpact = z.infer<typeof FindingImpact>;
+
+/** A task proposal's measured impact (AI-631), from its tasks' structured fields. */
+export const TaskImpact = z.object({
+  problem: z.string().min(1).max(PROPOSAL_IMPACT_LIMITS.problem),
+  /** Tasks with this cause. */
+  tasks: count,
+  /** Ended agent tasks of the same step in the window: the share's denominator. */
+  stepTasks: count,
+  /** Distinct tickets those tasks were on. */
+  tickets: count,
+  /** What those tasks cost; null when none was priced. */
+  costUsd: usd.nullable(),
+  /** Their run time in hours (start to end), one decimal; null when none had both. */
+  hours: z.number().nonnegative().nullable(),
+  /** The window, in days. */
+  windowDays: z.number().int().positive(),
+  firstSeen: Timestamp,
+  lastSeen: Timestamp,
+  recommendation: ProposalRecommendation,
+});
+export type TaskImpact = z.infer<typeof TaskImpact>;
+
 /**
  * `ConfigChange.diff` for a proposal from repeated review findings: the target file in the
  * project's repo, the text to add, and the evidence. `examples` are finding titles as the
@@ -131,6 +216,8 @@ export const FindingProposalDiff = z.object({
     .min(1)
     .max(CONFIG_PROPOSAL_MAX_PRS),
   examples: z.array(z.string().max(REVIEW_FINDING_LIMITS.title)).max(CONFIG_PROPOSAL_MAX_EXAMPLES),
+  /** AI-631; proposals stored before it have none until the next sweep refreshes them. */
+  impact: FindingImpact.nullable().default(null),
 });
 export type FindingProposalDiff = z.infer<typeof FindingProposalDiff>;
 
@@ -168,6 +255,8 @@ export const TaskProposalDiff = z.object({
     .array(z.object({ runId: Id, ticketKey: z.string().min(1).max(40).nullable() }))
     .min(1)
     .max(CONFIG_PROPOSAL_MAX_TASKS),
+  /** AI-631; proposals stored before it have none until the next sweep refreshes them. */
+  impact: TaskImpact.nullable().default(null),
 });
 export type TaskProposalDiff = z.infer<typeof TaskProposalDiff>;
 

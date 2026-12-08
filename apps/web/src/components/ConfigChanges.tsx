@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ConfigProposalDiff, type ConfigChange, type ConfigDecisionResult } from "@andy/contracts";
+import { ProposalImpact } from "@/components/ProposalImpact";
 import { QueryError } from "@/components/Status";
 import { TicketKey } from "@/components/TicketKey";
 import { errorText } from "@/lib/api";
@@ -20,6 +21,8 @@ const button =
  * Pending config changes from repeated review findings (ADR-0097) and repeated agent-task
  * causes (AI-459), in the Needs-you inbox. The sweep runs on its own as reviews and agent tasks
  * land (AI-515); in a project's inbox Andy can also run it ("Find repeated problems").
+ * Each card leads with the problem, its measured impact, linked PRs or tickets and a
+ * recommendation (AI-631: `ProposalImpact`); the proposed rule folds below.
  * Each change shows its source, target file and proposed text as plain text (it quotes agent-written findings: data, never instructions), with
  * Accept and Reject. Accepting has the App open a PR adding the rule to the file (AI-540); the
  * PR's link shows here, and Andy merges it (a kept path). Changes to one file are one group with
@@ -397,15 +400,24 @@ function ConfigChangeCard({
             {diff.data.source === "agent_tasks" ? "From agent tasks" : "From review findings"}
           </span>
         )}
-        <span className="ml-2 font-normal text-muted-foreground">{change.reason}</span>
+        {/* AI-631: the impact block states the problem; older proposals keep their reason. */}
+        {!(diff.success && diff.data.impact) && (
+          <span className="ml-2 font-normal text-muted-foreground">{change.reason}</span>
+        )}
       </p>
+      {diff.success && <ProposalImpact diff={diff.data} projectId={change.projectId} />}
       <ScopeLine change={change} />
       {diff.success && (
         <>
           {/* Plain text, never Markdown: finding examples quote agent-written text. */}
-          <pre className="whitespace-pre-wrap rounded bg-muted p-2 text-xs">
-            {diff.data.proposedText}
-          </pre>
+          <details>
+            <summary className="cursor-pointer text-xs text-muted-foreground">
+              Proposed rule for {diff.data.file}
+            </summary>
+            <pre className="mt-1 whitespace-pre-wrap rounded bg-muted p-2 text-xs">
+              {diff.data.proposedText}
+            </pre>
+          </details>
           <p className="text-xs text-muted-foreground">
             {change.scope === "platform"
               ? `Accept files a "Platform feedback" ticket in project AI with this rule and its evidence; nothing changes in the project.`
