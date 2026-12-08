@@ -120,7 +120,7 @@ describe("epic breakdowns over MCP and REST (AI-383)", () => {
     expect(viaMcp.text).toContain("is not approved");
   });
 
-  it("GivenASubmittedBreakdown_WhenListedAndApprovedOverMcp_ThenItShowsInNeedsYouAndTheTicketsLandInIdeas", async () => {
+  it("GivenASubmittedBreakdown_WhenListedAndApprovedOverMcp_ThenItShowsInNeedsYouAndTheTicketsAreSentOn", async () => {
     const { t, mcp, rest, epic, children } = await setup();
 
     const submitted = await rest("", proposal);
@@ -155,29 +155,33 @@ describe("epic breakdowns over MCP and REST (AI-383)", () => {
     );
     expect(inbox.data.epicBreakdowns[0].questionTicketsNote).toMatch(/question's wording/);
 
+    // AI-639: upNext defaults to true over MCP, so tickets that meet the Definition of Ready
+    // go straight to Ready.
     const approved = await mcp("approve_epic_breakdown", { ticket: epic.key });
     expect(approved.isError).toBe(false);
     const made = await children();
     expect(made.map((c) => [c.title, c.stage, c.upNextRank])).toEqual([
-      ["Log a run", "backlog", null],
-      ["List runs", "backlog", null],
+      ["Log a run", "ready", null],
+      ["List runs", "ready", null],
     ]);
     expect(made[1]!.blockedBy).toEqual([made[0]!.key]);
     expect((await rest("")).json.breakdown).toMatchObject({ status: "approved" });
     expect((await mcp("list_needs_me")).data.epicBreakdowns).toEqual([]);
   });
 
-  it("GivenASubmittedBreakdown_WhenApprovedOverMcpWithUpNext_ThenTheTicketsAreInUpNext", async () => {
+  it("GivenASubmittedBreakdown_WhenApprovedOverMcpWithUpNextFalse_ThenTheTicketsLandInIdeas", async () => {
     const { mcp, epic, children } = await setup();
     await mcp("submit_epic_breakdown", { ticket: epic.key, breakdown: proposal });
 
-    const approved = await mcp("approve_epic_breakdown", { ticket: epic.key, upNext: true });
+    const approved = await mcp("approve_epic_breakdown", { ticket: epic.key, upNext: false });
 
     expect(approved.isError).toBe(false);
-    expect(approved.data.breakdown).toMatchObject({ status: "approved", toUpNext: true });
+    expect(approved.data.breakdown).toMatchObject({ status: "approved", toUpNext: false });
     const made = await children();
-    expect(made.map((c) => c.stage)).toEqual(["backlog", "backlog"]);
-    expect(made.every((c) => c.upNextRank !== null)).toBe(true);
+    expect(made.map((c) => [c.stage, c.upNextRank])).toEqual([
+      ["backlog", null],
+      ["backlog", null],
+    ]);
   });
 
   it("GivenASubmittedBreakdown_WhenSentBackOverRest_ThenNothingIsCreatedAndMcpCantDecideItAgain", async () => {

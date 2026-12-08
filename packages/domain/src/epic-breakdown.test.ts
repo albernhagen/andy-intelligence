@@ -311,8 +311,23 @@ describe("epic breakdowns (AI-383)", () => {
       expect(await breakdowns.waiting()).toEqual([]);
     });
 
-    it("GivenAProposal_WhenApprovedToUpNext_ThenTheTicketsAreInUpNextInDraftOrder", async () => {
-      await breakdowns.propose(project.id, epic.key, proposal, OWNER);
+    it("GivenAProposal_WhenApprovedToUpNext_ThenReadyTicketsGoToReady_AndTheRestToUpNextInDraftOrder", async () => {
+      // AI-639: a ticket that meets the Definition of Ready skips refine; the rest queue for it.
+      const unready = (title: string) =>
+        drafted({ title, acceptanceCriteria: ["A saved run shows in the list"] });
+      await breakdowns.propose(
+        project.id,
+        epic.key,
+        {
+          ...proposal,
+          tickets: [
+            drafted({ title: "List runs", blockedBy: [1] }),
+            unready("Log a run"),
+            unready("Edit a run"),
+          ],
+        },
+        OWNER,
+      );
 
       const { breakdown } = await breakdowns.decide(
         project.id,
@@ -325,21 +340,26 @@ describe("epic breakdowns (AI-383)", () => {
       const byId = new Map((await children()).map((t) => [t.id, t]));
       const made = breakdown.ticketIds.map((id) => byId.get(id)!);
       expect(made.map((t) => [t.title, t.stage])).toEqual([
-        ["List runs", "backlog"],
+        ["List runs", "ready"],
         ["Log a run", "backlog"],
+        ["Edit a run", "backlog"],
       ]);
-      const [first, second] = made.map((t) => t.upNextRank);
-      expect(first).not.toBeNull();
+      const [first, second, third] = made.map((t) => t.upNextRank);
+      expect(first).toBeNull();
       expect(second).not.toBeNull();
-      expect(compareRanks(first!, second!)).toBeLessThan(0);
+      expect(third).not.toBeNull();
+      expect(compareRanks(second!, third!)).toBeLessThan(0);
     });
 
-    it("GivenAnUpNextApprovalThatFailedWhileMoving_WhenApprovedAgain_ThenEveryTicketEndsInUpNext", async () => {
+    it("GivenANewDraft_ThenItDefaultsToSendingTheTicketsOn", async () => {
+      const stored = await breakdowns.propose(project.id, epic.key, proposal, OWNER);
+      expect(stored.toUpNext).toBe(true);
+    });
+
+    it("GivenAnUpNextApprovalThatFailedWhileMoving_WhenApprovedAgain_ThenEveryTicketIsSentOn", async () => {
       await breakdowns.propose(project.id, epic.key, proposal, OWNER);
-      const move = vi.spyOn(tickets, "setUpNext");
-      move.mockImplementationOnce((...args) =>
-        TicketService.prototype.setUpNext.apply(tickets, args),
-      );
+      const move = vi.spyOn(tickets, "move");
+      move.mockImplementationOnce((...args) => TicketService.prototype.move.apply(tickets, args));
       move.mockRejectedValueOnce(new Error("store down"));
 
       await expect(
@@ -349,7 +369,7 @@ describe("epic breakdowns (AI-383)", () => {
 
       move.mockRestore();
       await breakdowns.decide(project.id, epic.key, { decision: "approved" }, OWNER);
-      expect((await children()).every((t) => t.upNextRank !== null)).toBe(true);
+      expect((await children()).every((t) => t.stage === "ready")).toBe(true);
     });
 
     it("GivenAnApprovalThatFailedHalfway_WhenApprovedAgain_ThenItResumesWithoutDuplicates", async () => {

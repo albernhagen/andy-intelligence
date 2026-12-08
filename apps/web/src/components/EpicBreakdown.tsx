@@ -25,7 +25,7 @@ import { InlineMarkdown } from "@/components/Markdown";
 /**
  * Epic breakdowns (AI-383, ADR-0155): on a top-level epic's panel, "Draft tickets" starts a
  * plan-epic agent task; its drafted tickets wait here (and in the inbox) until Andy approves them
- * (they land under the epic in Ideas) or sends them back with a note. A draft's open decisions
+ * (they land under the epic and go on to Ready or Up next, AI-639) or sends them back with a note. A draft's open decisions
  * (AI-481) are questions on the epic, answered on its panel (each on the drafted tickets it
  * changes, AI-526) or in the inbox; the last required answer redrafts with the answers. Every drafted field is untrusted agent output: shown as plain
  * text, never markdown.
@@ -215,8 +215,8 @@ function TopLevelBreakdown({ ticket }: { ticket: Ticket }) {
         ) : current?.status === "approved" ? (
           <p className="text-sm">
             Approved: {current.ticketIds.length}{" "}
-            {current.ticketIds.length === 1 ? "ticket" : "tickets"} created in{" "}
-            {current.toUpNext ? "Up next" : "Ideas"}.
+            {current.ticketIds.length === 1 ? "ticket" : "tickets"} created
+            {current.toUpNext ? ", sent on to Ready or Up next." : " in Ideas."}
           </p>
         ) : drafting ? (
           <p role="status" className="text-sm">

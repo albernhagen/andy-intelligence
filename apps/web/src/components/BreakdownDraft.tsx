@@ -334,7 +334,7 @@ function Decide({
   const queryClient = useQueryClient();
   const { tickets } = breakdown.proposal;
   const approving = breakdown.status === "approving";
-  // AI-482: approve into Up next, so auto-refine starts on the tickets in draft order.
+  // AI-482, AI-639: approve and send on (Ready, else Up next), so auto-build and auto-refine take them.
   const [upNext, setUpNext] = useState(breakdown.toUpNext);
   const decide = useMutation({
     mutationFn: async (
@@ -357,8 +357,8 @@ function Decide({
   return (
     <div className="space-y-3">
       <Checkbox
-        label="Send to Up next"
-        description="Auto-refine starts on them in this order. Off: they land in Ideas."
+        label="Send on to build"
+        description="Ready ones go to Ready for auto-build; the rest to Up next for auto-refine, in this order. Off: they land in Ideas."
         checked={upNext}
         disabled={decide.isPending || approving || busy}
         onCheckedChange={(on) => setUpNext(on === true)}
