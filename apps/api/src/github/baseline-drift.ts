@@ -269,7 +269,7 @@ export class BaselineDriftService {
         outcomes.push({ repo, result: "paused" });
         continue;
       }
-      const held = await this.heldByOpenPr(repo);
+      const held = await this.heldByOpenPr(repo, sha);
       if (held) {
         outcomes.push(held);
         continue;
@@ -284,14 +284,16 @@ export class BaselineDriftService {
   /**
    * An open `baseline/*` PR in `repo` that holds it (the registration PR, or an update PR someone
    * else pushed to), or a failed list; null when free. AI-633: an update PR holding only the App's
-   * own commit doesn't hold the repo: the next update replaces it (`propose` closes it).
+   * own commit doesn't hold the repo: the next update replaces it (`propose` closes it), unless it
+   * is already at source commit `sha` (a redelivered webhook): that one still holds.
    */
-  private async heldByOpenPr(repo: string): Promise<AutoUpdateOutcome | null> {
+  private async heldByOpenPr(repo: string, sha: string): Promise<AutoUpdateOutcome | null> {
     try {
       const open = await this.host().listOpenPullRequests(repo, BASELINE_BRANCH_PREFIX);
       if (open === null) return { repo, result: "failed", error: "the App isn't installed" };
       for (const pr of open) {
-        if (!(await this.replaceable(repo, pr)))
+        const current = baselineBranch(pr.branch)?.sha7 === sha.slice(0, 7);
+        if (current || !(await this.replaceable(repo, pr)))
           return { repo, result: "waiting", number: pr.number };
       }
       return null;

@@ -1184,6 +1184,15 @@ describe("GitHubCodeHost", () => {
       ["moved since", () => json(200, open()), commits(APP), "b".repeat(40)],
       ["with someone's commit", () => json(200, open()), commits(APP, "albernhagen"), HEAD],
       ["by another bot", () => json(200, open()), commits("other-app[bot]"), HEAD],
+      [
+        "whose author only names the App",
+        () => json(200, open()),
+        () =>
+          json(200, [
+            { sha: HEAD, author: null, commit: { author: { name: "andy-intelligence[bot]" } } },
+          ]),
+        HEAD,
+      ],
     ])("GivenAPr%s_WhenClosed_ThenFalseAndNothingWritten", async (_name, pr, list, expected) => {
       const fetch = fakeGitHub({
         ...installed,

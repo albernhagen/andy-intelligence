@@ -1044,6 +1044,11 @@ export function codeHostContract(
       expect(await host.closeProposal(unknownRepo, 1, "a".repeat(40), "x")).toBe(false);
     });
 
+    it("GivenAPrTheAppDidNotPropose_WhenClosed_ThenFalse", async () => {
+      const { host, knownRepo } = await make();
+      expect(await host.closeProposal(knownRepo, 987_654, "a".repeat(40), "x")).toBe(false);
+    });
+
     it("GivenARepoWithoutTheApp_WhenOpenPrsAreListed_ThenNull", async () => {
       const { host, unknownRepo } = await make();
       expect(await host.listOpenPullRequests(unknownRepo, "brief/")).toBeNull();

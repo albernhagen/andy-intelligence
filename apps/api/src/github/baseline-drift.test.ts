@@ -277,6 +277,13 @@ describe("BaselineDriftService.autoUpdate (ADR-0202)", () => {
     ]);
   });
 
+  it("GivenAnUpdatePrAtThisCommit_WhenTheWebhookIsRedelivered_ThenItStillWaits", async () => {
+    await tracker.createProject({ name: "Web", key: "WEB", repos: [TARGET] });
+    await service.autoUpdate();
+    expect(await service.autoUpdate()).toEqual([{ repo: TARGET, result: "waiting", number: 3000 }]);
+    expect(host.closedWithComment).toEqual([]);
+  });
+
   it("GivenAnUpdatePrSomeonePushedTo_WhenTheSourceMovesAgain_ThenItHoldsTheRepo", async () => {
     await tracker.createProject({ name: "Web", key: "WEB", repos: [TARGET] });
     await service.autoUpdate();
