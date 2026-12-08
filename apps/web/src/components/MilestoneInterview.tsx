@@ -5,6 +5,7 @@ import {
   milestoneInterviewStoryCount,
   type MilestoneInterviewAcceptResult,
   type MilestoneInterviewDraft,
+  type MilestoneInterviewEpic,
   type MilestoneInterviewView,
 } from "@andy/contracts";
 import { QueryError } from "@/components/Status";
@@ -20,6 +21,9 @@ import {
 } from "@/lib/milestone-interview-queries";
 import { Markdown, InlineMarkdown } from "@/components/Markdown";
 import { MarkdownTextarea } from "@/components/MarkdownTextarea";
+import { draftedTicketRow } from "@/components/tickets/DraftedTicketRow";
+import { TicketRows } from "@/components/tickets/TicketRows";
+import { WhatWhyHow } from "@/components/tickets/WhatWhyHow";
 
 /**
  * A milestone's interview with Claude (AI-434, ADR-0181), on the milestone's page: Claude asks
@@ -381,9 +385,14 @@ function Bubble({ mine, text }: { mine: boolean; text: string }) {
   );
 }
 
-/** The draft: the spec so far, folded away, and each proposed epic with its stories. */
+/**
+ * The draft (AI-637): the milestone's What/Why/How first, then the spec and draft notes folded
+ * away, then each proposed epic (title, outcome, done-when folded) with its stories as scannable
+ * rows (`TicketRows`) that open to their body and checks. A draft written before overviews leads
+ * with its summary instead.
+ */
 function Proposal({ draft }: { draft: MilestoneInterviewDraft }) {
-  const { spec, epics, summary } = draft.proposal;
+  const { spec, epics, summary, overview } = draft.proposal;
   const stories = milestoneInterviewStoryCount(draft.proposal);
   return (
     <section
@@ -396,58 +405,68 @@ function Proposal({ draft }: { draft: MilestoneInterviewDraft }) {
           ? "no epics yet"
           : `${epics.length} ${epics.length === 1 ? "epic" : "epics"}, ${stories} ${stories === 1 ? "ticket" : "tickets"}`}
       </p>
-      <p className="whitespace-pre-wrap break-words">{summary}</p>
+      <WhatWhyHow overview={overview} label="Milestone overview" />
+      {overview ? (
+        <details>
+          <summary className="flex min-h-11 cursor-pointer items-center text-xs font-medium text-muted-foreground sm:min-h-8">
+            Draft notes: the shape of the breakdown and what is still open
+          </summary>
+          <Markdown breaks className="pb-1">
+            {summary}
+          </Markdown>
+        </details>
+      ) : (
+        <Markdown breaks>{summary}</Markdown>
+      )}
       <details>
-        <summary className="cursor-pointer">Spec so far</summary>
+        <summary className="flex min-h-11 cursor-pointer items-center text-xs font-medium text-muted-foreground sm:min-h-8">
+          Spec so far
+        </summary>
         <pre className="mt-1 max-h-80 overflow-auto whitespace-pre-wrap break-words text-xs">
           {spec}
         </pre>
       </details>
       {epics.length > 0 && (
-        <ol aria-label="Proposed epics" className="space-y-2">
+        <ol aria-label="Proposed epics" className="space-y-3">
           {epics.map((epic, i) => (
-            <li key={i} className="rounded-md border border-border p-2">
-              <h4 className="break-words font-medium">
-                {i + 1}. {epic.title}
-              </h4>
-              <Markdown breaks className="text-muted-foreground">
-                {epic.outcome}
-              </Markdown>
-              <details className="mt-1">
-                <summary className="cursor-pointer">
-                  {epic.stories.length} {epic.stories.length === 1 ? "ticket" : "tickets"},{" "}
-                  {epic.acceptanceCriteria.length} done-when
-                </summary>
-                <ul className="mt-1 list-disc space-y-1 break-words pl-5">
-                  {epic.acceptanceCriteria.map((c, j) => (
-                    <li key={j}>
-                      <InlineMarkdown>{c}</InlineMarkdown>
-                    </li>
-                  ))}
-                </ul>
-                <ol className="mt-2 list-decimal space-y-2 break-words pl-5">
-                  {epic.stories.map((s, j) => (
-                    <li key={j}>
-                      <span className="font-medium">{s.title}</span>{" "}
-                      <span className="text-xs text-muted-foreground">
-                        {s.type} · {s.size}
-                      </span>
-                      <Markdown breaks>{s.body}</Markdown>
-                      <ul className="list-disc pl-5 text-muted-foreground">
-                        {s.acceptanceCriteria.map((c, k) => (
-                          <li key={k}>
-                            <InlineMarkdown>{c}</InlineMarkdown>
-                          </li>
-                        ))}
-                      </ul>
-                    </li>
-                  ))}
-                </ol>
-              </details>
-            </li>
+            <ProposedEpic key={i} epic={epic} index={i} />
           ))}
         </ol>
       )}
     </section>
+  );
+}
+
+/** One proposed epic: its title and outcome, done-when folded, its stories as rows. */
+function ProposedEpic({ epic, index }: { epic: MilestoneInterviewEpic; index: number }) {
+  const rows = epic.stories.map((s, j) =>
+    draftedTicketRow({ id: `e${index}-s${j}`, ticket: s, index: j, siblings: epic.stories }),
+  );
+  return (
+    <li
+      aria-label={`${index + 1}. ${epic.title}`}
+      className="space-y-2 rounded-md border border-border p-2"
+    >
+      <h4 className="break-words font-medium">
+        <span className="font-mono text-xs text-muted-foreground tabular-nums">{index + 1}.</span>{" "}
+        {epic.title}
+      </h4>
+      <Markdown breaks className="text-muted-foreground">
+        {epic.outcome}
+      </Markdown>
+      <details>
+        <summary className="flex min-h-11 cursor-pointer items-center text-xs font-medium text-muted-foreground sm:min-h-8">
+          Done when ({epic.acceptanceCriteria.length})
+        </summary>
+        <ul className="mt-1 list-disc space-y-1 break-words pl-5">
+          {epic.acceptanceCriteria.map((c, j) => (
+            <li key={j}>
+              <InlineMarkdown>{c}</InlineMarkdown>
+            </li>
+          ))}
+        </ul>
+      </details>
+      <TicketRows rows={rows} label={`Tickets of ${index + 1}. ${epic.title}`} />
+    </li>
   );
 }

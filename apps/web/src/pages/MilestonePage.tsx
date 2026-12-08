@@ -6,6 +6,7 @@ import type { Ticket } from "@andy/contracts";
 import { inboxCards, milestoneOf, reorderRank } from "@andy/domain";
 import { DRAG_PREVIEW_CLASS } from "@/components/DragPreview";
 import { draftingRun, EpicBreakdownPanel, useWaitingBreakdowns } from "@/components/EpicBreakdown";
+import { EpicTicketsBrief } from "@/components/EpicChildren";
 import { MilestoneCaseView } from "@/components/MilestoneCase";
 import { MILESTONE_STATUS } from "@/components/MilestoneControls";
 import { MilestoneInterview } from "@/components/MilestoneInterview";
@@ -345,6 +346,7 @@ function EpicPageRow({
   reorder: RowReorder;
 }) {
   const [drafting, setDrafting] = useState(false);
+  const [showTickets, setShowTickets] = useState(false);
   const sortable = useSortableRow(e.key, reorder);
   return (
     <li
@@ -372,6 +374,18 @@ function EpicPageRow({
         {ticket && (
           <div className="flex shrink-0 flex-wrap items-end gap-2 px-3 py-1.5 max-sm:basis-full max-sm:pl-3">
             <MoveToMilestone ticket={ticket} milestone={m} milestones={milestones} />
+            {e.progress.total > 0 && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-11 sm:h-8"
+                aria-expanded={showTickets}
+                onClick={() => setShowTickets(!showTickets)}
+              >
+                Tickets ({e.progress.total})
+              </Button>
+            )}
             {e.state !== "done" && (
               <Button
                 type="button"
@@ -387,6 +401,12 @@ function EpicPageRow({
           </div>
         )}
       </div>
+      {/* AI-637: the epic's tickets as scannable rows, on request. */}
+      {showTickets && ticket && (
+        <div className="border-t border-border bg-background/40 p-3">
+          <EpicTicketsBrief path={{ projectId, ticketId: ticket.id }} epicKey={e.key} />
+        </div>
+      )}
       {drafting && ticket && (
         <div className="border-t border-border bg-background/40 p-3">
           <EpicBreakdownPanel ticket={ticket} />

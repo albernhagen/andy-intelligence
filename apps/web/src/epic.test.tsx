@@ -71,14 +71,18 @@ describe("epic panel", () => {
 
     const stories = await screen.findByRole("region", { name: "Tickets" });
     const items = await within(stories).findAllByRole("listitem");
-    expect(items.map((li) => within(li).getByRole("link").textContent)).toEqual([
+    expect(items.map((li) => within(li).getAllByRole("link")[0]!.textContent)).toEqual([
       "AI-2: Epic panel",
       "AI-4: Board grouping",
       "AI-5: Dropped",
     ]);
     expect(within(items[0]!).getByText("Done")).toBeTruthy();
     expect(within(items[0]!).getByText("M")).toBeTruthy();
-    expect(within(items[1]!).getByText(`Blocked by ${outside.key}`)).toBeTruthy();
+    // AI-637: the blocker's key is a link too.
+    expect(within(items[1]!).getByText(/^Blocked by/).textContent).toBe(
+      `Blocked by ${outside.key}`,
+    );
+    expect(within(items[1]!).getByRole("link", { name: outside.key })).toBeTruthy();
     expect(within(items[2]!).getByText("Cancelled")).toBeTruthy();
   });
 

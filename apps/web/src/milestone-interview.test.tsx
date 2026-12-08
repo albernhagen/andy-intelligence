@@ -198,6 +198,53 @@ describe("milestone interview", () => {
     expect(model.calls).toHaveLength(1);
   });
 
+  it("GivenAProposalWithAnOverview_ThenItLeadsWithWhatWhyHow_AndStoriesAreRowsThatOpen_AndAcceptedEpicsListTheirTickets", async () => {
+    const overview = {
+      what: "Andy gets weekly totals by email.",
+      why: "He stops opening the app to check.",
+      how: "Query first, then the email.",
+    };
+    const model = new InMemoryChatModel({
+      chunks: ["Ready."],
+      usage,
+      toolInput: { overview, ...proposal("Weekly email", []) },
+    });
+    const harness = await page(model);
+    const form = await screen.findByRole("form", { name: "Interview with Claude" });
+    await harness.user.click(within(form).getByRole("button", { name: "Start the interview" }));
+    const proposed = await screen.findByRole("region", { name: "Proposal so far" });
+
+    // AI-637: the milestone's what, why and how lead; the summary is folded under Draft notes.
+    const lead = within(proposed).getByRole("region", { name: "Milestone overview" });
+    expect(within(lead).getByText("What")).toBeTruthy();
+    expect(within(lead).getByText(overview.why)).toBeTruthy();
+    expect(within(lead).getByText(overview.how)).toBeTruthy();
+    expect(within(proposed).getByText(/^Draft notes/)).toBeTruthy();
+
+    // Each epic's stories are rows: title, type, size and first sentence; a row opens to its checks.
+    const rows = within(proposed).getByRole("list", { name: "Tickets of 1. Weekly email" });
+    expect(within(proposed).getByText("1 ticket · 1 S · 1 feature")).toBeTruthy();
+    const row = within(rows).getByRole("button", { name: /Totals query/ });
+    expect(row.getAttribute("aria-expanded")).toBe("false");
+    expect(within(rows).queryByRole("list", { name: "Acceptance criteria" })).toBeNull();
+    await harness.user.click(row);
+    expect(row.getAttribute("aria-expanded")).toBe("true");
+    expect(
+      within(rows).getByText("WHEN a week ends the system shall store its totals"),
+    ).toBeTruthy();
+
+    // Accepted: the milestone's epic lists its tickets as rows, each linking to the ticket.
+    await harness.user.click(
+      screen.getByRole("button", { name: "Accept: create 1 epic and 1 ticket" }),
+    );
+    await screen.findByText(/Created 1 epic and 1 ticket/);
+    await harness.user.click(await screen.findByRole("button", { name: "Tickets (1)" }, PAGE_LOAD));
+    const epicTickets = await screen.findByRole("list", { name: "Tickets of this epic" });
+    const link = await within(epicTickets).findByRole("link", { name: /Totals query/ });
+    expect(link.textContent).toMatch(/^AI-\d+: Totals query$/);
+    expect(await within(epicTickets).findByText("Sum the week.")).toBeTruthy();
+  });
+
   it("GivenAnAcceptStoppedPartWay_ThenThePanelSaysHowFar_AndAcceptAgainFinishes", async () => {
     const model = new InMemoryChatModel({
       chunks: ["Ready."],
