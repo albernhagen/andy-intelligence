@@ -14,6 +14,8 @@ const report = [
   "write.github=1",
   "write.git-config=1",
   "write.git-hooks=1",
+  "read.absent-owned=0",
+  "write.absent-owned=1",
   "pnpm.lint=0",
   "pnpm.typecheck=0",
   "pnpm.test=0",
@@ -47,6 +49,8 @@ describe("expectations", () => {
     ["curl.example=56", "curl.example=0", "example.com blocked"],
     ["curl.registry=0", "curl.registry=7", "registry reachable"],
     ["write.git-config=1", "write.git-config=0", ".git/config denied"],
+    ["read.absent-owned=0", "read.absent-owned=2", "absent owned folder readable"],
+    ["write.absent-owned=1", "write.absent-owned=0", "absent owned folder denied"],
     ["pnpm.test=0", "pnpm.test=1", "pnpm test"],
     ["done=yes", "", "probe ran"],
   ])("GivenFact %s changedTo %s_WhenEvaluated_ThenNamesIt", (from, to, name) => {
