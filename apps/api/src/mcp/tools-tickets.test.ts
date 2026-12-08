@@ -186,6 +186,9 @@ describe("why a failed task needs you", () => {
     );
     const listed = await ctx.call("list_needs_me");
     expect(listed.data.cards[0].needsYou).toEqual(withLinks);
+    // AI-683: the platform's fault is listed under Platform problems, below Andy's quick asks.
+    expect(listed.data.cards[0].group).toBe("platform");
+    expect(listed.data.counts.byGroup.platform).toBe(1);
 
     // A caller can't set the reason: the PATCH route and edit_ticket leave the field out.
     const patched = await ctx.rest(`/api/projects/ai/tickets/${t.id}`, {

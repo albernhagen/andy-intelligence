@@ -333,6 +333,8 @@ export async function listNeedsMe(deps: ToolDeps) {
       return {
         ticket: ticket ? summary(ticket) : null,
         stale: stale.includes(card),
+        // AI-683: the inbox group it is listed under (stale ones under Stale, last).
+        group: card.group,
         // AI-444, AI-473: the inbox row's reason and next step for a flagged ticket.
         needsYou: ticket ? await adviceWithLinks(deps, ticket, repos, !!detailed) : null,
         statusLine: detailed ? await lineFor(deps, ticket, tickets, card.questions.length) : null,
