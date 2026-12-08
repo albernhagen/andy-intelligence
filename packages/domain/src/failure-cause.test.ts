@@ -97,6 +97,17 @@ describe("classifyFailure (AI-653)", () => {
           "It stopped: it needs packages its plan didn't name (express-rate-limit, quota-lib).",
       }),
     ).toMatchObject({ cause: "setup_failed", platform: false });
+    for (const name of ["permission denied", "the cap is 5", "passed its deadline"]) {
+      expect(
+        classifyFailure({
+          ...build,
+          error: `It stopped: it needs packages its plan didn't name (${name}).`,
+        }),
+      ).toMatchObject({ cause: "setup_failed", platform: false });
+      expect(
+        classifyFailure({ ...build, error: `Its result was rejected (plan: ${name}).` }),
+      ).toMatchObject({ cause: "result_rejected", platform: false });
+    }
     expect(
       classifyFailure({ ...build, error: "Its result was rejected (plan.quota: Required)." }).cause,
     ).toBe("result_rejected");
