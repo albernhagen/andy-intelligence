@@ -8,6 +8,7 @@ import {
   BASELINE_CLI,
   baselineRecord,
   deployFlags,
+  forRepo,
   mergeLines,
   normalizePins,
   presentGroups,
@@ -58,7 +59,7 @@ export function planBaselinePr(
   const skipped = [];
   const held = [];
 
-  for (const f of rendered.managed) {
+  for (const f of forRepo(rendered.managed, (p) => read(p) !== null)) {
     if (left.has(f.path)) continue;
     const have = read(f.path);
     if (holdWorkflows && HELD_BY_APP.test(f.path)) {
@@ -157,7 +158,7 @@ export function heldToAdd(rendered, exists) {
 /** Every path `planBaselinePr` reads from the target repo. */
 export function pathsToRead(rendered) {
   return [
-    ...rendered.managed.map((f) => f.path),
+    ...rendered.managed.flatMap((f) => (f.ifRepoHas ? [f.path, f.ifRepoHas] : [f.path])),
     ...rendered.lines.map((f) => f.path),
     ...rendered.seed.map((f) => f.path),
     "package.json",

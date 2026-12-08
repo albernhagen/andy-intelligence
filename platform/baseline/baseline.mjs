@@ -47,6 +47,7 @@ import {
   checkDeployKind,
   checkEnvironments,
   fileDrift,
+  forRepo,
   mergeLines,
   recordedDeployKind,
   renderFiles,
@@ -282,7 +283,8 @@ function filesCommand(repo, ref, kindFlag, environments = "prod-only") {
   for (const [key, value] of Object.entries(gitIdentity()))
     if (value) run("git", ["-C", dir, "config", key, value], { env });
 
-  for (const f of rendered.managed) writeFile(dir, f.path, f.content);
+  for (const f of forRepo(rendered.managed, (p) => existsSync(path.join(dir, p))))
+    writeFile(dir, f.path, f.content);
   for (const f of rendered.lines) {
     const target = path.join(dir, f.path);
     const existing = existsSync(target) ? readFileSync(target, "utf8") : "";
