@@ -168,7 +168,8 @@ describe("direct drafts (AI-527)", () => {
       additionalProperties: boolean;
       properties: { tickets: { items: { required: string[] } } };
     };
-    expect(direct.required).toEqual(["summary", "tickets"]);
+    // AI-636: the tool requires the overview; the stored-draft parse doesn't.
+    expect(direct.required).toEqual(["overview", "summary", "tickets"]);
     expect(direct.additionalProperties).toBe(false);
     expect([...direct.properties.tickets.items.required].sort()).toEqual(
       [...(item.required as string[])].sort(),

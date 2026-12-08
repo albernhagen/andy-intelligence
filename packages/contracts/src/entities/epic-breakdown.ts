@@ -218,5 +218,8 @@ export type EpicDraftStreamEvent = z.infer<typeof EpicDraftStreamEvent>;
 export function epicBreakdownProposalJsonSchema(): Record<string, unknown> {
   const schema: Record<string, unknown> = z.toJSONSchema(EpicBreakdownProposal, { io: "input" });
   delete schema.$schema;
+  // AI-636: a new draft must lead with its overview; only stored (older) drafts may lack one.
+  const required = (schema.required as string[] | undefined) ?? [];
+  schema.required = ["overview", ...required.filter((k) => k !== "overview")];
   return schema;
 }
