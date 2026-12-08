@@ -288,13 +288,13 @@ describe("epic breakdowns (AI-383)", () => {
   });
 
   describe("Andy's decision", () => {
-    it("GivenAProposal_WhenApproved_ThenTheTicketsAreCreatedInIdeasUnderTheEpicWithBlockerKeys", async () => {
+    it("GivenAProposal_WhenApprovedKeepingIdeas_ThenTheTicketsAreCreatedInIdeasUnderTheEpicWithBlockerKeys", async () => {
       await breakdowns.propose(project.id, epic.key, proposal, OWNER);
 
       const { breakdown, tickets: made } = await breakdowns.decide(
         project.id,
         epic.key,
-        { decision: "approved" },
+        { decision: "approved", upNext: false },
         OWNER,
       );
 
@@ -370,6 +370,34 @@ describe("epic breakdowns (AI-383)", () => {
       move.mockRestore();
       await breakdowns.decide(project.id, epic.key, { decision: "approved" }, OWNER);
       expect((await children()).every((t) => t.stage === "ready")).toBe(true);
+    });
+
+    it("GivenAKeepInIdeasApprovalThatFailedHalfway_WhenResumedWithoutAChoice_ThenTheTicketsStayInIdeas", async () => {
+      // AI-639: a resume (e.g. over MCP, whose default is the stored choice) never overrides
+      // Andy's unticked box.
+      await breakdowns.propose(project.id, epic.key, proposal, OWNER);
+      const create = vi.spyOn(tickets, "create");
+      create.mockImplementationOnce((...args) =>
+        TicketService.prototype.create.apply(tickets, args),
+      );
+      create.mockRejectedValueOnce(new Error("store down"));
+      await expect(
+        breakdowns.decide(project.id, epic.key, { decision: "approved", upNext: false }, OWNER),
+      ).rejects.toThrow("store down");
+      create.mockRestore();
+
+      const { breakdown } = await breakdowns.decide(
+        project.id,
+        epic.key,
+        { decision: "approved" },
+        OWNER,
+      );
+
+      expect(breakdown).toMatchObject({ status: "approved", toUpNext: false });
+      expect((await children()).map((t) => [t.stage, t.upNextRank])).toEqual([
+        ["backlog", null],
+        ["backlog", null],
+      ]);
     });
 
     it("GivenAnApprovalThatFailedHalfway_WhenApprovedAgain_ThenItResumesWithoutDuplicates", async () => {

@@ -2,7 +2,7 @@
 
 Procedure for epic breakdowns (AI-383; ADR-0155; questions: AI-481, ADR-0191). A project's plan made one epic per milestone; this step drafts one epic's child tickets. Run read-only; also usable by hand ("follow platform/procedures/plan-epic.md for epic TRL-3", then MCP `submit_epic_breakdown`).
 
-**Your job is to turn one epic into tickets Andy can check and approve in a few minutes, and to ask him what you would otherwise guess.** You create nothing: no tickets, files or PRs. Once Andy approves, the control plane creates your tickets under the epic in Ideas, in your order. Nothing builds until he moves them on.
+**Your job is to turn one epic into tickets Andy can check and approve in a few minutes, and to ask him what you would otherwise guess.** You create nothing: no tickets, files or PRs. Once Andy approves, the control plane creates your tickets under the epic, in your order, and sends them on: Ready when they meet the Definition of Ready (auto-build takes them), else Up next (auto-refine readies them). So write each one ready to build.
 
 ## Rules
 

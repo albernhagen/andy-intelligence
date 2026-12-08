@@ -323,7 +323,7 @@ export class EpicBreakdownService {
   async decide(
     projectId: string,
     epicRef: string,
-    // `upNext` may be left out: Ideas, as before AI-482.
+    // `upNext` may be left out: the draft's stored choice (AI-639).
     input: EpicBreakdownDecision | { decision: "approved"; upNext?: boolean },
     actor: EventActor,
   ): Promise<{ breakdown: EpicBreakdown; tickets: Ticket[] }> {
@@ -382,7 +382,8 @@ export class EpicBreakdownService {
       resuming
         ? {
             ...stored,
-            toUpNext: stored.toUpNext || decision.upNext,
+            // AI-639: a resume keeps the first approval's choice unless the caller names one.
+            toUpNext: decision.upNext ?? stored.toUpNext,
             approvalLeaseUntil: this.leaseUntil(),
           }
         : {
@@ -390,7 +391,7 @@ export class EpicBreakdownService {
             status: "approving",
             decidedBy: actor,
             decidedAt: at,
-            toUpNext: decision.upNext,
+            toUpNext: decision.upNext ?? stored.toUpNext,
             approvalLeaseUntil: this.leaseUntil(),
           },
       stored,

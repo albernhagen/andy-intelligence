@@ -79,7 +79,7 @@ export function registerEpicBreakdownTools(
           .boolean()
           .optional()
           .describe(
-            "true (default): send the tickets on to Ready or Up next (AI-482, AI-639). false: keep them in Ideas.",
+            "true: send the tickets on to Ready or Up next (AI-482, AI-639). false: keep them in Ideas. Left out: the draft's stored choice, true for new drafts; a resumed approval keeps the first one's choice.",
           ),
       },
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: false },
@@ -89,7 +89,8 @@ export function registerEpicBreakdownTools(
         breakdowns.decide(
           projectOf(ticket),
           ticket,
-          { decision: "approved", upNext: upNext ?? true },
+          // Left out: the draft's stored choice, true for new drafts (AI-639).
+          { decision: "approved", ...(upNext === undefined ? {} : { upNext }) },
           deps.actor,
         ),
       ),
