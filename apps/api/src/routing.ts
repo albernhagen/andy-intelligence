@@ -4,7 +4,9 @@ import {
   ConfigChange,
   RoutingConfig,
   RoutingProjectId,
+  Size,
   StepMode,
+  TierKey,
   UiStep,
   Timestamp,
 } from "@andy/contracts";
@@ -47,6 +49,8 @@ const RoutingSave = z.object({
   steps: RoutingConfig.shape.steps,
   /** Each UI step's mode (AI-531); left out, the stored modes stay. */
   modes: z.record(UiStep, StepMode).optional(),
+  /** Each ticket size's tier for `by_size` steps (AI-634); left out, the stored ones stay. */
+  sizeTiers: z.record(Size, TierKey).optional(),
   /** The `updatedAt` read; null when none was stored. Anything else stale is a 409. */
   ifUpdatedAt: Timestamp.nullable(),
   reason: z.string().max(500).optional(),

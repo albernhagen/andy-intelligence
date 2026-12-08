@@ -87,6 +87,13 @@ describe("routeLayers (AI-282)", () => {
     expect(r.route).toMatchObject({ value: sonnet, layer: "project" });
   });
 
+  it("GivenTheProjectMapsSmallToStrong_WhenRead_ThenTheTierAndRouteFollowItsSizeTiers", () => {
+    const own = projectConfig({ sizeTiers: { ...DEFAULT_ROUTING.sizeTiers, S: "strong" } });
+    const r = layers(ticket(), null, own);
+    expect(r.tier).toMatchObject({ value: "strong", layer: "project", note: "size S → strong" });
+    expect(r.route.value).toEqual(opus);
+  });
+
   it("GivenNoSize_WhenRead_ThenTheTierNoteSaysSo", () => {
     expect(layers(ticket({}, null)).tier).toMatchObject({
       value: "fast",

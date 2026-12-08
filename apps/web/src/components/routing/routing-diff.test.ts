@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_ROUTING } from "@andy/contracts";
-import { routingChanges, type RoutingFields } from "./routing-diff";
+import { frontierSizes, routingChanges, routingPartName, type RoutingFields } from "./routing-diff";
 
 /** AI-376: Models: the save bar's list of unsaved changes, in words. */
 
@@ -10,6 +10,7 @@ const base = (): RoutingFields =>
     tiers: DEFAULT_ROUTING.tiers,
     steps: DEFAULT_ROUTING.steps,
     modes: DEFAULT_ROUTING.modes,
+    sizeTiers: DEFAULT_ROUTING.sizeTiers,
   });
 
 describe("routingChanges", () => {
@@ -88,5 +89,42 @@ describe("routingChanges", () => {
       "Fast: route 1 harness → OpenCode",
       "Cheap: route 1 provider → OpenRouter",
     ]);
+  });
+
+  it("GivenASizeMovedToFrontier_WhenCompared_ThenItNamesTheSizeAndBothTiers", () => {
+    const draft = base();
+    draft.sizeTiers.L = "frontier";
+    expect(routingChanges(base(), draft)).toEqual([
+      { part: "size:L", summary: "L tickets: Strong → Frontier" },
+    ]);
+  });
+});
+
+/** AI-634: the Frontier cost note under By size. */
+describe("frontierSizes", () => {
+  it("GivenNoSizeOnFrontier_WhenChecked_ThenNoNote", () => {
+    expect(frontierSizes(base().sizeTiers, base().steps).sizes).toEqual([]);
+  });
+
+  it("GivenLOnFrontierAndBuildBySize_WhenChecked_ThenItNamesLAndTheBySizeSteps", () => {
+    const f = base();
+    f.sizeTiers.L = "frontier";
+    const note = frontierSizes(f.sizeTiers, f.steps);
+    expect(note.sizes).toEqual(["L"]);
+    expect(note.steps.length).toBeGreaterThan(0);
+  });
+
+  it("GivenLOnFrontierButNoBackgroundStepBySize_WhenChecked_ThenNoNote", () => {
+    const f = base();
+    f.sizeTiers.L = "frontier";
+    for (const k of Object.keys(f.steps) as (keyof typeof f.steps)[]) f.steps[k] = "fast";
+    expect(frontierSizes(f.sizeTiers, f.steps).sizes).toEqual([]);
+  });
+});
+
+describe("routingPartName", () => {
+  it("GivenSizeTiers_WhenNamed_ThenItReadsTiersBySize", () => {
+    expect(routingPartName("sizeTiers")).toBe("tiers by size");
+    expect(routingPartName("steps")).toBe("steps");
   });
 });

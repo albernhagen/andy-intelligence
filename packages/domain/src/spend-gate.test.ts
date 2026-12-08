@@ -75,7 +75,7 @@ describe("spend gate at dispatch", () => {
 
   /** Every tier on the paid route, so a plan task runs on it. */
   const routePaid = async () => {
-    const { providers, tiers, steps, modes } = structuredClone(DEFAULT_ROUTING);
+    const { providers, tiers, steps, modes, sizeTiers } = structuredClone(DEFAULT_ROUTING);
     providers.openrouter.enabled = true;
     const paidTiers = Object.fromEntries(
       Object.keys(tiers).map((k) => [k, [PAID]]),
@@ -87,6 +87,7 @@ describe("spend gate at dispatch", () => {
       tiers: paidTiers,
       steps,
       modes,
+      sizeTiers,
     });
     await routing.put(config("global"), null);
     await routing.put(config("project"), null);

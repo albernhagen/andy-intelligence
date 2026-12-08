@@ -452,6 +452,7 @@ export const PARITY: readonly ParityEntry[] = [
       "set_tier_routes",
       "set_provider_routing",
       "set_step_tier",
+      "set_size_tier",
       "set_step_mode",
       "confirm_routing",
       "list_routing_changes",

@@ -4,6 +4,7 @@ import { errorText } from "@/lib/api";
 import { useRevertSettingsChange, useSettingsChanges } from "@/lib/queries";
 import { settingLabel, settingValue } from "@/lib/settings-labels";
 import { dateTime } from "@/lib/format";
+import { routingPartName } from "./routing/routing-diff";
 
 const button =
   "rounded-md border border-border bg-background px-2 py-0.5 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50 max-sm:min-h-11 max-sm:px-3";
@@ -61,7 +62,7 @@ function ChangeRow({
   // A routing change (AI-239) names what it changed; its values are whole routing sections.
   const routing = change.entity === "routing";
   const fields = routing
-    ? [`Routing: ${Object.keys(change.diff).join(", ")} changed`]
+    ? [`Routing: ${Object.keys(change.diff).map(routingPartName).join(", ")} changed`]
     : change.entity === "baseline"
       ? Object.entries(change.diff).map(([key, value]) => baselineText(key, value))
       : Object.entries(change.diff).map(

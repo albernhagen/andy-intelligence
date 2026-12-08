@@ -2,13 +2,15 @@ import {
   AutonomyLevel,
   TierKey,
   type Route,
+  type RoutingConfig,
   type Ticket,
   type TicketOverrides,
 } from "@andy/contracts";
 import { TicketKey } from "@/components/TicketKey";
-import { TIER_FOR_SIZE, TIER_ROUTES, epicOf, inheritedOverrides } from "@andy/domain";
+import { TIER_ROUTES, epicOf, inheritedOverrides } from "@andy/domain";
 import { useTicketSave } from "@/components/InlineEdit";
 import { PanelSelect } from "@/components/PanelSelect";
+import { useSizeTiers } from "@/lib/queries";
 
 /**
  * The ticket's overrides (AI-116): each edits the ticket's own value in place. A value the ticket
@@ -23,8 +25,8 @@ type Field = "tier" | "modelPin" | "autonomy" | "targetEnv";
 
 interface FieldSpec {
   label: string;
-  /** What applies when neither the ticket nor its epic sets it. */
-  fallback: (t: Ticket) => string;
+  /** What applies when neither the ticket nor its epic sets it (`sizeTiers`: the project's). */
+  fallback: (t: Ticket, sizeTiers: RoutingConfig["sizeTiers"]) => string;
   options: (readonly [string, string])[];
   show: (o: TicketOverrides) => string;
   parse: (v: string) => TicketOverrides[Field];
@@ -34,7 +36,7 @@ interface FieldSpec {
 const SPECS: Record<Field, FieldSpec> = {
   tier: {
     label: "Tier",
-    fallback: (t) => (t.size ? `${TIER_FOR_SIZE[t.size]} (from size)` : "from size"),
+    fallback: (t, sizeTiers) => (t.size ? `${sizeTiers[t.size]} (from size)` : "from size"),
     options: TierKey.options.map((v) => [v, `${v} (pinned)`] as const),
     show: (o) => o.tier ?? "",
     parse: (v) => TierKey.parse(v),
@@ -105,6 +107,7 @@ function OverrideField({
 }) {
   const spec = SPECS[field];
   const s = useTicketSave(ticket, spec.label);
+  const sizeTiers = useSizeTiers(ticket.projectId);
   const own = spec.value(ticket.overrides);
   // A pinned model no longer in the route table still shows as itself.
   const extra =
@@ -129,7 +132,7 @@ function OverrideField({
             value: "",
             label: epic
               ? `${spec.show(epic.overrides)} (from epic ${epic.key})`
-              : spec.fallback(ticket),
+              : spec.fallback(ticket, sizeTiers),
           },
           ...[...spec.options, ...extra].map(([v, text]) => ({ value: v, label: text })),
         ]}
