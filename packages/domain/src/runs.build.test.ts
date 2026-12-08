@@ -215,7 +215,8 @@ describe("RunService build runs", () => {
     await service.context(retry.id, retry.executor!);
     await report(retry, failed);
     const flagged = (await tracker.getTicket(projectId, ticket.id))!;
-    expect(flagged.needsYouReason).toMatchObject({ kind: "task_failed", reason: why });
+    // AI-653 classifies an executor cap as the platform's fault (failure-cause.ts).
+    expect(flagged.needsYouReason).toMatchObject({ kind: "platform_failed", reason: why });
     const comments = (await tracker.listEvents(projectId, ticket.id)).map((e) => e.body ?? "");
     expect(comments.some((b) => b.startsWith(`The build task failed. ${why}`))).toBe(true);
   });
