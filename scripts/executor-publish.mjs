@@ -313,7 +313,8 @@ export function defuseNoteLabels(text) {
     .map((line) => {
       let i = 0;
       const skipBlanks = () => {
-        while (line[i] === " " || line[i] === "\t") i++;
+        // Every whitespace `trimStart` drops (no-break and em spaces too), as the parser does.
+        while (i < line.length && /\s/.test(line[i])) i++;
       };
       skipBlanks();
       if ((line[i] === "-" || line[i] === "*") && line[i + 1] === " ") {

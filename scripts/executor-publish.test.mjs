@@ -256,6 +256,13 @@ describe("build PR release note (AI-663)", () => {
     expect(parseReleaseNote(body)).toEqual({ note: { ...note, needsYou: null }, problems: [] });
     expect(body).toContain("Done.");
     expect(defuseNoteLabels("plain\n* __Needs you: z")).toBe("plain\n* __N\u200beeds you: z");
+    // Unicode whitespace the parser's trimStart drops (no-break space, em space).
+    const spaced = `\u00a0Needs you: ${"x ".repeat(40)}\n-\u2003**What changed:** y`;
+    const body2 = pr({
+      status: "succeeded",
+      output: { ...output, summary: spaced, releaseNote: note },
+    }).body;
+    expect(parseReleaseNote(body2).problems).toEqual([]);
   });
 
   it("GivenABlankField_WhenWritten_ThenTheTitleNoteStandsIn", () => {
