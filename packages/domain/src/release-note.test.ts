@@ -8,6 +8,9 @@ import {
   firstSentence,
   labelOf,
   parseReleaseNote,
+  PR_SECTIONS,
+  prSectionProblems,
+  renderPrSections,
   stripComments,
 } from "./release-note";
 
@@ -158,5 +161,55 @@ describe("firstSentence", () => {
 describe("releaseNoteWords", () => {
   it("GivenExtraWhitespace_WhenCounted_ThenOnlyWords", () => {
     expect(releaseNoteWords("  a  b\n c ")).toBe(3);
+  });
+});
+
+// AI-666: one section list for build, App and session PRs.
+describe("prSectionProblems", () => {
+  const filled = renderPrSections({ Summary: "x", Risks: "None.", "How verified": "Tests." });
+  const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
+
+  it("GivenEverySectionWithText_WhenChecked_ThenNoProblems", () => {
+    expect(prSectionProblems(filled)).toEqual([]);
+  });
+
+  it("GivenNothing_WhenChecked_ThenNamesEveryMissingSection", () => {
+    expect(prSectionProblems("")).toEqual(
+      PR_SECTIONS.map((s) => expect.stringContaining(`"## ${s.heading}" is missing`)),
+    );
+  });
+
+  it("GivenOnlyCommentsOrASameLevelHeading_WhenChecked_ThenTheSectionIsEmpty", () => {
+    const body = "## Summary\n\n<!-- hint -->\n\n## Risks\n## Other\ntext\n## How verified\nok";
+    expect(prSectionProblems(body)).toEqual([
+      expect.stringContaining('"## Summary" is empty'),
+      expect.stringContaining('"## Risks" is empty'),
+    ]);
+  });
+
+  it("GivenSubheadingsBoldColonsOrCode_WhenChecked_ThenTheyCountAsText", () => {
+    const body =
+      "# **Summary:**\n### Written\n## Risks ##\n```\n## not a heading\n```\n## How verified\n- a";
+    expect(prSectionProblems(body)).toEqual([]);
+  });
+
+  it("GivenAHeadingInACodeFence_WhenChecked_ThenItIsNotASection", () => {
+    expect(prSectionProblems("```\n## Summary\nx\n```")).toContainEqual(
+      expect.stringContaining('"## Summary" is missing'),
+    );
+  });
+
+  it("GivenAnEmptySectionFilledLater_WhenChecked_ThenTheLaterOneCounts", () => {
+    expect(prSectionProblems(`## Risks\n\n${filled}`)).toEqual([]);
+  });
+
+  it("GivenTheRepoAndManagedTemplates_WhenChecked_ThenEachListsEverySection", () => {
+    for (const path of [
+      ".github/pull_request_template.md",
+      "template/.github/pull_request_template.md",
+    ]) {
+      const problems = prSectionProblems(readFileSync(join(root, path), "utf8"));
+      expect(problems.filter((p) => p.includes("missing"))).toEqual([]);
+    }
   });
 });

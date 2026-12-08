@@ -7,7 +7,8 @@ import { describe, expect, it } from "vitest";
 import { STEP_IDS, bodyProblems, parseArgs, plan, run, summary } from "./ready.mjs";
 
 const LINK = "Ticket: https://ai.andybernhagen.com/p/ai/t/AI-440";
-const NOTE = "What changed: A command.\nHow it works: A script.";
+const NOTE =
+  "What changed: A command.\nHow it works: A script.\n\n## Summary\n\nx\n\n## Risks\n\nNone.\n\n## How verified\n\nTests.";
 
 describe("bodyProblems", () => {
   it("GivenALinkAndANote_WhenChecked_ThenNoProblems", () => {
@@ -18,6 +19,12 @@ describe("bodyProblems", () => {
     expect(bodyProblems(NOTE)).toEqual([
       "No ticket link (https://ai.andybernhagen.com/p/<project>/t/<KEY>).",
     ]);
+  });
+
+  it("GivenNoSections_WhenChecked_ThenNamesEach", () => {
+    const problems = bodyProblems(`${LINK}\n\nWhat changed: a.\nHow it works: b.`).join("\n");
+    expect(problems).toContain('"## Summary" is missing');
+    expect(problems).toContain('"## How verified" is missing');
   });
 
   it("GivenNoNote_WhenChecked_ThenNamesEachField", () => {
