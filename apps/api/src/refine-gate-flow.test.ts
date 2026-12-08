@@ -585,7 +585,7 @@ describe("refine gate flow", () => {
     const created = await t.create({ upNext: true });
     await t.report(created.id, output({ gaps: [cheap("A?")] }));
     const [first] = (await t.ticket(created.id)).refineAssumptions;
-    await t.post(`${t.path(created.id)}/stage`, { to: "in_progress" });
+    await t.post(`${t.path(created.id)}/stage`, { to: "in_progress", force: true });
     const res = await t.post(`${t.path(created.id)}/assumptions/${first!.id}/promote`);
     expect(res.status).toBe(409);
   });
