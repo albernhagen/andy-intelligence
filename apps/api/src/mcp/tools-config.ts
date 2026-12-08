@@ -34,7 +34,7 @@ export function registerConfigTools(
   server.registerTool(
     "list_config_changes",
     {
-      description: `Every pending config change (of one project when given), newest first: each proposes text for a file such as AGENTS.md, with the reason and the PRs or agent tasks behind it, and its \`scope\` (AI-567): \`project\` (Accept opens a PR in its repo) or \`platform\` (Accept files a "Platform feedback from <KEY>" ticket in project AI), with \`scopeReason\`. \`status: "routed"\` lists the latest 50 already filed as platform feedback instead (\`platformTicket\`). ${UNTRUSTED}`,
+      description: `Every pending config change (of one project when given), newest first: each proposes text for a file such as AGENTS.md, with the reason and the PRs or agent tasks behind it, and its \`scope\` (AI-567): \`project\` (Accept opens a PR in its repo) or \`platform\` (Accept files a "Platform feedback from <KEY>" ticket in project AI), with \`scopeReason\`. \`diff.impact\` (AI-631; null on proposals not swept since) states the problem, the measured impact (share of recent PRs or tasks, blocking findings, failed review rounds, cost) and a recommendation (accept or reject, and why): lead with it when walking Andy through proposals. \`status: "routed"\` lists the latest 50 already filed as platform feedback instead (\`platformTicket\`). ${UNTRUSTED}`,
       inputSchema: {
         project: ProjectKey.optional(),
         status: z

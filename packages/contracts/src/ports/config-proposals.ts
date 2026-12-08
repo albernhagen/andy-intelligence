@@ -90,6 +90,12 @@ export interface ConfigChangeStore extends ConfigChangeLog {
    */
   appendReason(id: string, text: string): Promise<ConfigChange>;
   /**
+   * Replaces a pending change's `diff` with fresher evidence (AI-631: the sweep refreshes a
+   * pending proposal's impact); nothing else changes. Atomic. `conflict` when the change isn't
+   * pending (decided meanwhile), `not_found` when unknown.
+   */
+  refreshDiff(id: string, diff: ConfigChange["diff"]): Promise<ConfigChange>;
+  /**
    * A pending change's scope and its reason (AI-567); nothing else changes. Atomic. `conflict`
    * when the change isn't pending, `not_found` when unknown.
    */

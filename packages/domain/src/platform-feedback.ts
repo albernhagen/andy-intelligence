@@ -125,6 +125,7 @@ export function platformFeedbackTicket(
         .split("\n")
         .map((l) => `> ${l}`)
         .join("\n")}`,
+      ...(diff.impact ? [`Impact (system text, AI-631): ${diff.impact.problem}`] : []),
       `Evidence:\n${evidence.join("\n")}`,
       `Decide where it belongs: the baseline (\`template/AGENTS.md.template\`, \`platform/procedures/\`), an ADR, or nowhere (cancel this ticket). To keep it as ${project.key}'s own rule instead, use "Keep in ${project.key}" under Sent to the platform in the Inbox: ${projectPath}/inbox`,
     ].join("\n\n"),
