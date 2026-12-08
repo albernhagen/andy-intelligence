@@ -2,15 +2,17 @@
 
 Where Andy sees the state of each project's architecture, security, design and product reviews (AI-584, epic AI-580). Reads the [system review record](system-review-record.md) (ADR-0218).
 
-| Where                               | What                                                                                                                      |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Sidebar → **Reviews**, one project  | One card per review type: verdict, date and age, **Stale** past 14 days, open findings by severity, source link, findings |
-| Sidebar → **Reviews**, All projects | A grid: projects × review types; each cell (verdict, age, stale, open count) links to that card                           |
-| A type that never ran               | "No recurring review yet", how it recurs today and the action that starts one                                             |
-| A card's trends (AI-592)            | Last 12 weeks: open findings by severity, new vs closed per week, each week's verdict, mean age of open findings          |
-| A grid cell's sparkline (AI-592)    | Open findings per week, last 12 weeks                                                                                     |
-| MCP `system_reviews`                | The same data; without `project`, every readable project                                                                  |
-| MCP `decide_system_review_finding`  | The same decision as the page's buttons                                                                                   |
+| Where                                | What                                                                                                                                              |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Top of one project's page (AI-593)   | The [weekly summary](weekly-summary.md): health, headline, what changed, top 3 risks linked to their findings, next tickets; earlier weeks folded |
+| Sidebar → **Reviews**, one project   | One card per review type: verdict, date and age, **Stale** past 14 days, open findings by severity, source link, findings                         |
+| Sidebar → **Reviews**, All projects  | A grid: projects × review types; each cell (verdict, age, stale, open count) links to that card                                                   |
+| A type that never ran                | "No recurring review yet", how it recurs today and the action that starts one                                                                     |
+| A card's trends (AI-592)             | Last 12 weeks: open findings by severity, new vs closed per week, each week's verdict, mean age of open findings                                  |
+| Grid's **This week** column (AI-593) | Each project's latest summary health, linking to it                                                                                               |
+| A grid cell's sparkline (AI-592)     | Open findings per week, last 12 weeks                                                                                                             |
+| MCP `system_reviews`                 | The same data; without `project`, every readable project                                                                                          |
+| MCP `decide_system_review_finding`   | The same decision as the page's buttons                                                                                                           |
 
 **Terms:** a _run_ is one stored review; _stale_ means never run or older than 14 days (`SYSTEM_REVIEW_STALE_DAYS`); _open_ means not yet ticketed or dismissed.
 

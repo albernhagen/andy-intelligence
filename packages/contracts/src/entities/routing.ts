@@ -89,6 +89,8 @@ export const LATER_STEP_TIERS = {
   "architecture-review": "strong",
   "design-review": "strong",
   "product-review": "strong",
+  // AI-593: the weekly "state of the system" summary weighs every review type at once.
+  "summary-chat": "strong",
 } as const;
 
 const StepTiers = z.preprocess(

@@ -49,6 +49,7 @@ export type DigestItemKind =
   | "breakdown"
   | "review"
   | "system-review"
+  | "summary"
   | "merge"
   | "alert";
 
@@ -63,6 +64,8 @@ export interface DigestItem {
   line: string;
   /** Where Andy settles it; must be on the app's origin, else the inbox stands in. */
   link: string;
+  /** A weekly summary's line (AI-593): marked named once the digest is sent. */
+  summary?: { projectId: string; week: string };
 }
 
 /** The sections in order, each with the kinds it holds. */
@@ -71,6 +74,8 @@ const SECTIONS: readonly { title: string; kinds: readonly DigestItemKind[] }[] =
   { title: "Tickets waiting on you", kinds: ["ticket"] },
   { title: "Milestone reviews", kinds: ["review"] },
   { title: "System reviews", kinds: ["system-review"] },
+  // AI-593: news, not an ask: named once, the day after it is written.
+  { title: "Weekly state of the system", kinds: ["summary"] },
   { title: "PRs waiting for your merge", kinds: ["merge"] },
   { title: "Security alerts", kinds: ["alert"] },
 ];
@@ -272,11 +277,16 @@ export function composeDigest(items: readonly DigestItem[], appUrl: string): Not
   if (items.length === 0) return null;
   const inbox = `${appUrl}/all/inbox`;
   const safeLink = (link: string) => (link.startsWith(`${appUrl}/`) ? link : inbox);
-  const projects = new Set(items.map((i) => i.project)).size;
-  const lines = [
-    `${count(items.length, "thing")} ${items.length === 1 ? "waits" : "wait"} on you across ${count(projects, "project")}.`,
-    "",
-  ];
+  // Weekly summaries (AI-593) are news, not asks: they never count as things waiting.
+  const asks = items.filter((i) => i.kind !== "summary");
+  const projects = new Set(asks.map((i) => i.project)).size;
+  const lines =
+    asks.length > 0
+      ? [
+          `${count(asks.length, "thing")} ${asks.length === 1 ? "waits" : "wait"} on you across ${count(projects, "project")}.`,
+          "",
+        ]
+      : ["Nothing waits on you. This week's state of the system is written.", ""];
   for (const section of SECTIONS) {
     const inSection = items.filter((i) => section.kinds.includes(i.kind));
     if (inSection.length === 0) continue;
@@ -294,7 +304,10 @@ export function composeDigest(items: readonly DigestItem[], appUrl: string): Not
   }
   lines.push(`Inbox: ${inbox}`, `Change the time or turn this off: ${appUrl}/settings/email`);
   return {
-    title: `andy-intelligence: ${count(items.length, "thing")} need${items.length === 1 ? "s" : ""} you today`,
+    title:
+      asks.length > 0
+        ? `andy-intelligence: ${count(asks.length, "thing")} need${asks.length === 1 ? "s" : ""} you today`
+        : "andy-intelligence: this week's state of the system",
     body: lines.join("\n"),
     urgency: "low",
     link: inbox,
@@ -329,6 +342,8 @@ export interface DailyDigestDeps {
   queue: NotifyFlushQueue | null;
   /** Everything waiting on Andy now, across projects. */
   read: () => Promise<DigestItem[]>;
+  /** After a digest is sent, with its items (AI-593: weekly summaries named once). Never fails it. */
+  sent?: (items: readonly DigestItem[]) => Promise<void>;
   /** The app's public origin, for links. */
   appUrl: string;
   now?: () => Date;
@@ -399,10 +414,8 @@ export class DailyDigest {
   /** Read and send inside one time box; `onTimedOutSend` marks a send cut off mid-flight. */
   private async send(onTimedOutSend: () => void): Promise<"sent" | "nothing"> {
     const deadline = Date.now() + DIGEST_RUN_TIMEOUT_MS;
-    const notice = composeDigest(
-      await withTimeout(this.deps.read(), DIGEST_RUN_TIMEOUT_MS),
-      this.deps.appUrl,
-    );
+    const items = await withTimeout(this.deps.read(), DIGEST_RUN_TIMEOUT_MS);
+    const notice = composeDigest(items, this.deps.appUrl);
     if (!notice) return "nothing";
     const sending = this.deps.notifier.notify(notice);
     const state = { settled: false };
@@ -416,6 +429,7 @@ export class DailyDigest {
       if (!state.settled) onTimedOutSend();
       throw err;
     }
+    await this.afterSent(items);
     return "sent";
   }
 
@@ -453,7 +467,17 @@ export class DailyDigest {
     if (!allowed) return { sent: false, reason: capReached };
     // A refused send keeps its slot, so repeated tries against a failing provider stay capped.
     await this.deps.notifier.notify(notice);
+    await this.afterSent(items);
     return { sent: true, items: items.length };
+  }
+
+  /** The `sent` hook; a failure is logged, never the send's (the email went). */
+  private async afterSent(items: readonly DigestItem[]): Promise<void> {
+    try {
+      await this.deps.sent?.(items);
+    } catch (err) {
+      log("WARNING", "digest sent hook failed", { error: String(err) });
+    }
   }
 
   async status(): Promise<DigestStatus> {

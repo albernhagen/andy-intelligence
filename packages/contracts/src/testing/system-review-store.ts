@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { SystemReviewRun } from "../entities/system-review";
-import type { SystemReviewStore } from "../ports/system-review-store";
+import type { SystemReviewRun, SystemReviewSummary } from "../entities/system-review";
+import type { SystemReviewStore, SystemReviewSummaryStore } from "../ports/system-review-store";
 
 export const systemReviewRun = (over: Partial<SystemReviewRun> = {}): SystemReviewRun => ({
   id: "security-o-r-7",
@@ -116,6 +116,77 @@ export function systemReviewStoreContract(
     it("GivenAnInvalidRun_WhenPut_ThenRejected", async () => {
       const store = await make();
       await expect(store.put(systemReviewRun({ id: "has/slash" }))).rejects.toThrow();
+    });
+  });
+}
+
+export const systemReviewSummary = (
+  over: Partial<SystemReviewSummary> = {},
+): SystemReviewSummary => ({
+  projectId: "p1",
+  week: "2026-11-30",
+  status: "done",
+  attempts: 1,
+  startedAt: "2026-12-03T06:00:00.000Z",
+  writtenAt: "2026-12-03T06:00:20.000Z",
+  health: "watch",
+  headline: "Steady; one design concern to plan for.",
+  overview: "Architecture passes; design has one **medium** finding.",
+  changed: ["Design: 1 new medium finding."],
+  risks: [],
+  nextTickets: [{ title: "Fix the inbox contrast", why: "Closes the design finding." }],
+  reviewRunIds: ["weekly-design-2026-11-30"],
+  runId: "run-1",
+  failure: null,
+  ...over,
+});
+
+/** `make` must return a store with nothing in it for projects `p1` and `p2`. */
+export function systemReviewSummaryStoreContract(
+  name: string,
+  make: () => Promise<SystemReviewSummaryStore>,
+): void {
+  describe(`SystemReviewSummaryStore contract: ${name}`, () => {
+    it("GivenNothingStored_WhenRead_ThenNone", async () => {
+      const store = await make();
+      expect(await store.get("p1", "2026-11-30")).toBeNull();
+      expect(await store.list("p1", 10)).toEqual([]);
+    });
+
+    it("GivenNothingStored_WhenUpdated_ThenWrittenInItsProjectOnly", async () => {
+      const store = await make();
+      const out = await store.update("p1", "2026-11-30", (s) => s ?? systemReviewSummary());
+      expect(out).toEqual(systemReviewSummary());
+      expect(await store.get("p1", "2026-11-30")).toEqual(systemReviewSummary());
+      expect(await store.get("p2", "2026-11-30")).toBeNull();
+    });
+
+    it("GivenAnUpdateReturningNull_WhenApplied_ThenNothingWritten", async () => {
+      const store = await make();
+      expect(await store.update("p1", "2026-11-30", () => null)).toBeNull();
+      await store.update("p1", "2026-11-30", () => systemReviewSummary());
+      expect(await store.update("p1", "2026-11-30", () => null)).toEqual(systemReviewSummary());
+    });
+
+    it("GivenAnUpdateChangingTheWeek_WhenApplied_ThenRejected", async () => {
+      const store = await make();
+      await expect(
+        store.update("p1", "2026-11-30", () => systemReviewSummary({ week: "2026-12-07" })),
+      ).rejects.toThrow();
+    });
+
+    it("GivenSeveralWeeks_WhenListed_ThenNewestFirstAndCapped", async () => {
+      const store = await make();
+      for (const week of ["2026-11-16", "2026-11-30", "2026-11-23"]) {
+        await store.update("p1", week, () => systemReviewSummary({ week }));
+      }
+      expect((await store.list("p1", 10)).map((s) => s.week)).toEqual([
+        "2026-11-30",
+        "2026-11-23",
+        "2026-11-16",
+      ]);
+      expect((await store.list("p1", 1)).map((s) => s.week)).toEqual(["2026-11-30"]);
+      expect(await store.list("p2", 10)).toEqual([]);
     });
   });
 }

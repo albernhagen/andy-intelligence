@@ -11,12 +11,14 @@ import type {
   SystemReviewTypeState,
   SystemReviewVerdict,
 } from "@andy/contracts";
+import { systemFindingAnchor } from "@andy/contracts";
 import { staleSystemFindingClaim } from "@andy/domain";
 import { Markdown, safeUrl } from "@/components/Markdown";
 import { REVIEW_ANCHOR } from "@/components/MilestoneReview";
 import { RunReviewNow } from "@/components/inbox/ReviewAlerts";
 import { PageHeader } from "@/components/PageHeader";
 import { OpenSparkline, ReviewTrendPanel, openTotal } from "@/components/ReviewTrends";
+import { HealthBadge, SUMMARY_ANCHOR, WeeklySummary } from "@/components/ReviewSummary";
 import { ListSkeleton } from "@/components/PageSkeleton";
 import { RejectControls } from "@/components/ProjectPlan";
 import { QueryError } from "@/components/Status";
@@ -35,7 +37,8 @@ import { showsError, useLivePoll } from "@/lib/live";
  * with its findings, each turned into a ticket or dismissed with a reason. Across projects, a grid
  * of projects × types linking to each card. Trends (AI-592, `ReviewTrends.tsx`): charts per type on
  * the card, a sparkline per grid cell. Review text is agent or repo output: rendered through
- * the shared safe markdown renderer.
+ * the shared safe markdown renderer. The weekly summary (AI-593, `ReviewSummary.tsx`) leads a
+ * project's page; the grid's first column shows each project's latest health.
  */
 
 const TYPE_TITLE: Record<SystemReviewType, string> = {
@@ -97,13 +100,14 @@ function ProjectReviews({ projectId }: { projectId: string }) {
     return (
       <QueryError error={reviews.error} what="the reviews" onRetry={() => void reviews.refetch()} />
     );
-  const { types } = reviews.data;
+  const { types, summaries } = reviews.data;
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
         The latest review of each kind, how old it is and what it found. Turn each open finding into
         a ticket, or dismiss it with a reason.
       </p>
+      <WeeklySummary projectId={projectId} summaries={summaries} />
       {types.map((t) => (
         <TypeCard key={t.type} projectId={projectId} state={t} />
       ))}
@@ -282,7 +286,11 @@ function Finding({
     f.status === "ticketed" && !f.ticketKey && !staleSystemFindingClaim(f, Date.now());
   const undecided = f.status === "open" || (f.status === "ticketed" && !f.ticketKey && !creating);
   return (
-    <li className="space-y-1 rounded-md bg-raised p-2 text-sm" data-finding={f.id}>
+    <li
+      id={systemFindingAnchor(run.type, f.id)}
+      className="scroll-mt-16 space-y-1 rounded-md bg-raised p-2 text-sm"
+      data-finding={f.id}
+    >
       <p className="flex flex-wrap items-center gap-2">
         <Badge variant={SEVERITY[f.severity]}>{f.severity}</Badge>
         <span className="font-mono text-xs text-muted-foreground">{f.id}</span>
@@ -356,6 +364,9 @@ function AllReviews() {
             <th scope="col" className="py-2 pr-3 font-medium">
               Project
             </th>
+            <th scope="col" className="py-2 pr-3 font-medium">
+              This week
+            </th>
             {types.map((t) => (
               <th key={t} scope="col" className="py-2 pr-3 font-medium">
                 {TYPE_TITLE[t]}
@@ -374,6 +385,7 @@ function AllReviews() {
 }
 
 function GridRow({ project }: { project: ProjectSystemReviews }) {
+  const summary = project.summaries[0];
   return (
     <tr className="border-t align-top">
       <th scope="row" className="py-2 pr-3 text-left font-normal">
@@ -386,6 +398,22 @@ function GridRow({ project }: { project: ProjectSystemReviews }) {
           {project.projectName}
         </Link>
       </th>
+      <td className="py-2 pr-3" data-cell={`${project.projectKey}-summary`}>
+        {summary ? (
+          <Link
+            to="/p/$projectId/reviews"
+            params={{ projectId: project.projectId }}
+            hash={SUMMARY_ANCHOR}
+            className="flex min-h-11 flex-wrap items-center gap-1 rounded-md px-1 hover:bg-muted sm:min-h-8"
+            aria-label={`${project.projectKey} summary, week of ${summary.week}: ${summary.headline ?? ""}`}
+          >
+            <HealthBadge health={summary.health} />
+            <span className="text-xs text-muted-foreground">{summary.week}</span>
+          </Link>
+        ) : (
+          <span className="text-xs text-muted-foreground">No summary yet</span>
+        )}
+      </td>
       {project.types.map((t) => (
         <td key={t.type} className="py-2 pr-3" data-cell={`${project.projectKey}-${t.type}`}>
           <Link

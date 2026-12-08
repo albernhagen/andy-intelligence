@@ -169,6 +169,28 @@ describe("composeDigest", () => {
     expect(composeDigest([], APP)).toBeNull();
   });
 
+  const summaryItem = {
+    kind: "summary" as const,
+    project: "AI",
+    label: "Week of 2026-12-07, health: watch",
+    line: "One high finding open.",
+    link: `${APP}/p/ai/reviews#summary`,
+  };
+
+  it("GivenOnlyAWeeklySummary_WhenComposed_ThenSentAsNewsNotAsAThingWaiting", () => {
+    const notice = composeDigest([summaryItem], APP)!;
+    expect(notice.title).toBe("andy-intelligence: this week's state of the system");
+    expect(notice.body).toContain("Nothing waits on you.");
+    expect(notice.body).toContain("Weekly state of the system (1)");
+    expect(notice.body).toContain(`${APP}/p/ai/reviews#summary`);
+  });
+
+  it("GivenASummaryAndATicket_WhenComposed_ThenOnlyTheTicketCountsAsWaiting", () => {
+    const notice = composeDigest([ticket(1), summaryItem], APP)!;
+    expect(notice.title).toBe("andy-intelligence: 1 thing needs you today");
+    expect(notice.body).toContain("1 thing waits on you across 1 project.");
+  });
+
   it("GivenItemsOfSeveralKinds_WhenComposed_ThenPlanningFirstAndEachLineLinked", () => {
     const notice = composeDigest(
       [
@@ -263,6 +285,36 @@ describe("DailyDigest", () => {
     expect(await digest.runIfDue()).toBe("retry_later");
     setNow("2026-12-05T15:15:00Z");
     expect(await digest.runIfDue()).toBe("sent");
+  });
+
+  it("GivenASentOrFailedDigest_WhenRun_ThenTheSentHookGetsItemsOnlyAfterASend", async () => {
+    const hooked: DigestItem[][] = [];
+    const failing = new DailyDigest({
+      ledger: new InMemoryNotifyLedger(),
+      notifier: { notify: async () => Promise.reject(new Error("down")) },
+      queue: null,
+      read: async () => [ticket(1)],
+      sent: async (items) => void hooked.push([...items]),
+      appUrl: APP,
+      now: () => new Date("2026-12-05T15:00:00Z"),
+    });
+    expect(await failing.runIfDue()).toBe("failed");
+    expect(hooked).toEqual([]);
+    const ok = new DailyDigest({
+      ledger: new InMemoryNotifyLedger(),
+      notifier: { notify: async () => undefined },
+      queue: null,
+      read: async () => [ticket(1)],
+      sent: async (items) => {
+        hooked.push([...items]);
+        throw new Error("mark failed");
+      },
+      appUrl: APP,
+      now: () => new Date("2026-12-05T15:00:00Z"),
+    });
+    // A failing hook never fails the send: the email went.
+    expect(await ok.runIfDue()).toBe("sent");
+    expect(hooked).toEqual([[ticket(1)]]);
   });
 
   it("GivenANonOwner_WhenChangingSettingsOrSendingNow_ThenForbidden", async () => {

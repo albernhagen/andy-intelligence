@@ -558,6 +558,7 @@ const STEP_VERBS: Record<RunStep, [going: string, done: string]> = {
   "architecture-review": ["Reviewing the architecture", "Reviewed the architecture"],
   "design-review": ["Reviewing the design", "Reviewed the design"],
   "product-review": ["Reviewing the product", "Reviewed the product"],
+  "summary-chat": ["Writing the weekly summary", "Wrote the weekly summary"],
 };
 
 /** The page title per step: "Refine", "Build". */
@@ -585,6 +586,7 @@ const STEP_TITLE: Record<RunStep, string> = {
   "architecture-review": "Weekly architecture review",
   "design-review": "Weekly design review",
   "product-review": "Weekly product review",
+  "summary-chat": "Weekly state of the system",
 };
 
 const STATUS_WORD: Record<Run["status"], string> = {

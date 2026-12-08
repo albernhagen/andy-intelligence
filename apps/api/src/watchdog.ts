@@ -4,6 +4,7 @@ import type {
   RunService,
   VerifyingChecks,
   WeeklyReviewService,
+  SystemReviewSummaryService,
 } from "@andy/domain";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { z } from "@hono/zod-openapi";
@@ -70,6 +71,8 @@ export interface RunWatchdogDeps {
   release?: Pick<ReleaseService, "check">;
   /** The weekly system reviews' pass (AI-588); its route is absent when unset. */
   weeklyReviews?: Pick<WeeklyReviewService, "pass" | "scheduleNext">;
+  /** Weekly summaries (AI-593), written after each weekly review pass; absent: none. */
+  summaries?: Pick<SystemReviewSummaryService, "pass">;
   now?: () => Date;
 }
 
@@ -167,11 +170,14 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
       // Queued first, so a pass that dies midway still has a next one.
       const next = await weekly.scheduleNext();
       const results = await weekly.pass();
+      // AI-593: then each project whose week of reviews landed gets its summary (capped per pass).
+      const summaries = deps.summaries ? await deps.summaries.pass() : [];
       log("INFO", "weekly review pass delivered", {
         next,
         started: results.filter((r) => r.outcome === "started").length,
+        summaries: summaries.filter((r) => r.outcome === "written").length,
       });
-      return c.json({ next, results }, 200);
+      return c.json({ next, results, summaries }, 200);
     });
   }
 
@@ -204,6 +210,7 @@ export const publicRoutes: RouteModule = (app, s) => {
     verifying: s.verifying,
     ...(s.releaseRequests ? { release: s.releaseRequests } : {}),
     ...(s.weeklyReviews ? { weeklyReviews: s.weeklyReviews } : {}),
+    ...(s.systemReviewSummaries ? { summaries: s.systemReviewSummaries } : {}),
     ...(runners ? { runnerAway: (id: string) => runners.checkAway(id, s.dispatchNext) } : {}),
     verify:
       watchdog.verifyInvokerToken ??

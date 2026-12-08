@@ -27,6 +27,7 @@ import {
   Milestone,
   MilestoneReview,
   SystemReviewRun,
+  SystemReviewSummary,
   Release,
   ReleaseNote,
   Run,
@@ -99,6 +100,11 @@ export const collections = {
   systemReviews: {
     path: (projectId: string) => `projects/${projectId}/systemReviews`,
     schema: SystemReviewRun,
+  },
+  /** AI-593: one weekly "state of the system" summary per project, keyed by week (ADR-0230). */
+  systemReviewSummaries: {
+    path: (projectId: string) => `projects/${projectId}/systemReviewSummaries`,
+    schema: SystemReviewSummary,
   },
   /** AI-323: one model-written summary per project per day (ADR-0137). */
   digestSummaries: {

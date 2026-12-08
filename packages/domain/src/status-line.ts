@@ -290,6 +290,7 @@ const RUN_VERBS: Record<RunStep, string> = {
   "architecture-review": "Reviewing the architecture",
   "design-review": "Reviewing the design",
   "product-review": "Reviewing the product",
+  "summary-chat": "Writing the weekly summary",
 };
 
 /** "Refining · 3 min" while running; "Refine queued · 2 hours" before it starts (`durationText`). */
