@@ -30,9 +30,9 @@ export function keptSplit(proposed: number, chosen: readonly number[] | undefine
 }
 
 /**
- * The split indexes an approval creates: a resumed one keeps what it first kept; a new one the
- * chosen ones, or all. Refused before anything is created when some are kept and the epic has no
- * milestone to put them on.
+ * The split indexes an approval creates: a new one the chosen ones, or all; a resumed one keeps
+ * what it first kept unless the caller names a choice before any split epic exists (as `upNext`,
+ * AI-639). Refused before anything is created when some are kept and the epic has no milestone.
  */
 export function splitChoice(
   epic: Pick<Ticket, "key" | "milestoneId">,
@@ -40,14 +40,15 @@ export function splitChoice(
   resuming: boolean,
   chosen: readonly number[] | undefined,
 ): number[] {
-  const kept =
-    resuming && stored.splitKept !== null
-      ? stored.splitKept
-      : keptSplit(stored.proposal.split?.length ?? 0, chosen);
+  const started = stored.splitEpicIds.length > 0;
+  const first = resuming && (chosen === undefined || started) ? stored.splitKept : null;
+  const kept = first ?? keptSplit(stored.proposal.split?.length ?? 0, chosen);
   if (kept.length > 0 && !epic.milestoneId) {
     throw new DomainError(
       "not_acceptable",
-      `${epic.key} is not in a milestone, so its split epics have nowhere to go: put it on one, or approve without them`,
+      started
+        ? `${epic.key} is not in a milestone any more and some of its split epics exist: put it back on one to finish the approval`
+        : `${epic.key} is not in a milestone, so its split epics have nowhere to go: put it on one, or approve without them`,
     );
   }
   return kept;

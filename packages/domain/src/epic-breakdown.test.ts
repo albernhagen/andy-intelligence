@@ -524,6 +524,32 @@ describe("epic breakdowns (AI-383)", () => {
         expect(await children()).toHaveLength(2);
       });
 
+      it("GivenAFailedApprovalAndTheEpicLeftItsMilestone_WhenResumedWithoutSplitEpics_ThenItFinishes", async () => {
+        await breakdowns.propose(project.id, epic.key, splitting, OWNER);
+        const place = vi.spyOn(milestones, "setEpicMilestone");
+        place.mockRejectedValueOnce(new Error("store down"));
+        await expect(
+          breakdowns.decide(project.id, epic.key, { decision: "approved" }, OWNER),
+        ).rejects.toThrow("store down");
+        place.mockRestore();
+        await milestones.setEpicMilestone(project.id, epic.id, null, OWNER);
+
+        await rejects(
+          breakdowns.decide(project.id, epic.key, { decision: "approved" }, OWNER),
+          "not_acceptable",
+        );
+        const done = await breakdowns.decide(
+          project.id,
+          epic.key,
+          { decision: "approved", split: [] },
+          OWNER,
+        );
+
+        expect(done.breakdown).toMatchObject({ status: "approved", splitKept: [] });
+        expect(done.epics).toEqual([]);
+        expect(await children()).toHaveLength(2);
+      });
+
       it("GivenTheEpicLeftItsMilestone_WhenApprovedWithSplitEpics_ThenRefusedBeforeAnythingIsCreated", async () => {
         await breakdowns.propose(project.id, epic.key, splitting, OWNER);
         await milestones.setEpicMilestone(project.id, epic.id, null, OWNER);

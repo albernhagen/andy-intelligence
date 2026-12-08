@@ -540,6 +540,35 @@ describe("epic breakdown on the epic panel (AI-383)", () => {
     expect(await within(section).findByText(/1 split epic created on the milestone/)).toBeTruthy();
   });
 
+  it("GivenAnUntickedSplitEpic_WhenANewDraftReplacesTheDraft_ThenEveryNewProposedEpicStartsTicked", async () => {
+    const { h, epic } = await withWaiting("/", splitting);
+    const section = await openPanel(h, epic.key);
+    const split = await within(section).findByRole("region", { name: "Proposed split epics" });
+    await h.user.click(
+      within(split).getByRole("checkbox", { name: /Report backup health weekly/ }),
+    );
+    await within(section).findByRole("button", { name: "Approve: create 2 tickets and 1 epic" });
+
+    const stored = (await h.epicBreakdowns.get("ai", epic.id))!;
+    await h.epicBreakdowns.put(
+      {
+        ...stored,
+        proposedAt: "2026-11-05T09:00:00.000Z",
+        updatedAt: "2026-11-05T09:00:00.000Z",
+        proposal: {
+          ...splitting,
+          split: [...splitting.split!, { title: "Verify backups nightly", outcome: "Checks run." }],
+        },
+      },
+      stored.updatedAt,
+    );
+    await h.queryClient.invalidateQueries();
+
+    expect(
+      await within(section).findByRole("button", { name: "Approve: create 2 tickets and 3 epics" }),
+    ).toBeTruthy();
+  });
+
   it("GivenADraftProposingSplitEpics_WhenTheInboxOpens_ThenItsRowSaysSo", async () => {
     const { epic } = await withWaiting("/all/inbox", splitting);
     const section = await screen.findByRole("region", { name: "Epic breakdowns" }, PAGE_LOAD);

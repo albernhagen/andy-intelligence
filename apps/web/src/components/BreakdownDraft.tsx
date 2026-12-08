@@ -135,7 +135,14 @@ export function WaitingDraft({
         </section>
       )}
       <DraftedTickets breakdown={breakdown} asked={asked} rows={rows} jump={jump} />
-      <Decide path={path} breakdown={breakdown} busy={busy} onSentBack={onSentBack} />
+      {/* A new draft starts its own choices (AI-638): every proposed split epic ticked. */}
+      <Decide
+        key={breakdown.proposedAt}
+        path={path}
+        breakdown={breakdown}
+        busy={busy}
+        onSentBack={onSentBack}
+      />
     </div>
   );
 }
