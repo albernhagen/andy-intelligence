@@ -181,6 +181,24 @@ describe("TicketService", () => {
     expect(woken).toEqual([projectId]);
   });
 
+  it("GivenTheDispatchFails_WhenAPrMerges_ThenTheMoveStandsAndTheErrorIsLogged", async () => {
+    const logs = vi.spyOn(console, "log").mockImplementation(() => {});
+    service = new TicketService(tracker, null, async () => {
+      throw new Error("firestore down");
+    });
+    const t = await service.create(projectId, { type: "chore", title: "x" }, "andy");
+    await tracker.updateTicket(
+      projectId,
+      t.id,
+      { stage: { to: "ready_for_review", forced: true, reason: null } },
+      "andy",
+    );
+
+    expect(await service.followPullRequest(projectId, t.id, "done", "PR merged")).toEqual(["done"]);
+    expect(logs.mock.calls.flat().join("\n")).toMatch(/dispatch after a merged PR failed/);
+    logs.mockRestore();
+  });
+
   it("GivenADependentInTheSameProject_WhenTheBlockerReachesDoneFromVerifying_ThenItsProjectIsWoken", async () => {
     const woken: string[] = [];
     service = new TicketService(tracker, null, async (p) => void woken.push(p));

@@ -874,8 +874,16 @@ export class TicketService {
     }
     // AI-679: as `move`, a PR that stopped waiting frees room under the PRs-waiting cap and its
     // run slots (cancelled above), and a Done ticket may free its own project's Ready tickets.
+    // The moves are written, so a failed dispatch is logged, never thrown into the PR event.
     const dispatched = wasWaiting && moved.length > 0;
-    if (dispatched) await this.dispatchNext?.(projectId);
+    if (dispatched) {
+      await this.dispatchNext?.(projectId).catch((err: unknown) =>
+        log("ERROR", "dispatch after a merged PR failed", {
+          ticket: ticket.key,
+          error: String(err),
+        }),
+      );
+    }
     if (done) await this.wakeDependents(ticket, dispatched);
     return moved;
   }
