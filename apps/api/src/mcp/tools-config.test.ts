@@ -132,7 +132,7 @@ describe("config change tools", () => {
         status: "pending",
         entityId: "AGENTS.md",
         change: expect.stringMatching(
-          /^Adds a rule to AGENTS\.md: .*Accepting opens a PR in /,
+          /^Adds a rule to AGENTS\.md: .*Accepting opens a PR in albernhagen\/andy-intelligence with that text/,
         ) as unknown,
       },
     ]);

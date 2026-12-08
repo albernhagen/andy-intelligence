@@ -312,9 +312,10 @@ export function taskImpact(
     problem,
     ...impact,
     recommendation:
-      impact.tickets === 1 && impact.tasks > 1
+      impact.tickets === 1 && impact.tasks > 1 && ticketIds.length === tasks.length
         ? {
             verdict: "reject",
+            // Every task names a ticket: a ticketless task could be from anywhere.
             why: `One ticket retrying, not a pattern: all ${impact.tasks} tasks were on one ticket. A rule for every agent won't fix it; fix or cancel that ticket.`,
           }
         : {

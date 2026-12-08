@@ -11,33 +11,39 @@ import { CAUSE_TEXT } from "./config-proposals-tasks";
  */
 
 /**
+ * The evidence sentence each source writes before its rule (`config-proposals.ts`,
+ * `config-proposals-tasks.ts`): "PR reviews flagged … on N recent PRs (refs). " and "N of the
+ * project's recent <step> agent tasks … (refs). ". Refs hold no parentheses.
+ */
+const EVIDENCE = /^(?:PR reviews flagged |\d+ of the project's recent )[^()]*\([^()]*\)\. (.+)$/s;
+
+/**
  * The rule text a proposal adds, without its heading, evidence or examples: read from the stored
- * text (a refresh keeps it, so this is what Accept writes), after its evidence sentence "… (PRs
- * or tickets). "; the kind's or cause's fixed rule when the text has another shape.
+ * text (a refresh keeps it, so this is what Accept writes), after its evidence sentence; the
+ * kind's or cause's fixed rule when the text has another shape.
  */
 export function proposalRule(diff: ConfigProposalDiff): string {
   const body = ruleText(diff)
     .replace(/^#.*\n+/, "")
     .trim();
-  const rule = /\)\. (.+)$/s.exec(body)?.[1]?.trim();
+  const rule = EVIDENCE.exec(body)?.[1]?.trim();
   if (rule) return rule;
   return diff.source === "agent_tasks" ? CAUSE_TEXT[diff.cause].rule : findingRule(diff.kind);
 }
 
 /**
- * `where` names the project's repo when known ("albernhagen/medi"); a findings proposal falls
- * back to its first PR's repo, a task proposal to "the project's repo".
+ * `repo` is the repo Accept opens the PR in: the project's first repo (`decideMany`), the same
+ * on the web card and over MCP; null when unknown.
  */
 export function proposalChange(
   diff: ConfigProposalDiff,
   scope: ConfigChangeScope,
-  where?: string | null,
+  repo: string | null,
 ): string {
-  const fromPulls = diff.source === "agent_tasks" ? undefined : diff.pulls[0]?.repo;
-  const repo = where ?? fromPulls ?? "the project's repo";
+  const where = repo ?? "the project's repo";
   const rule = proposalRule(diff).replace(/\.$/, "");
   if (scope === "platform") {
-    return `Proposes a platform rule for ${diff.file}: ${rule}. Accepting files a "Platform feedback" ticket in project AI with it; nothing changes in ${repo}.`;
+    return `Proposes a platform rule for ${diff.file}: ${rule}. Accepting files a "Platform feedback" ticket in project AI with it; nothing changes in ${where}.`;
   }
-  return `Adds a rule to ${diff.file}: ${rule}. Accepting opens a PR in ${repo} with that text, for you to merge.`;
+  return `Adds a rule to ${diff.file}: ${rule}. Accepting opens a PR in ${where} with that text, for you to merge.`;
 }

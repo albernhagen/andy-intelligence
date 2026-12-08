@@ -31,7 +31,7 @@ const UNTRUSTED =
  */
 export function registerConfigTools(
   server: McpServer,
-  deps: Pick<ToolDeps, "configProposals" | "actor">,
+  deps: Pick<ToolDeps, "configProposals" | "actor" | "tracker">,
   run: <T extends object>(fn: () => Promise<T>) => Promise<CallToolResult>,
 ): void {
   const proposals = deps.configProposals;
@@ -53,10 +53,12 @@ export function registerConfigTools(
     ({ project, status }) =>
       run(async () => ({
         // AI-680: each change leads with what it changes and what Accept does.
-        changes: (status === "routed"
-          ? await proposals.listRouted(project?.toLowerCase())
-          : await proposals.listPending(project?.toLowerCase())
-        ).map((c) => ({ change: changeLine(c), ...c })),
+        changes: await withChangeLines(
+          status === "routed"
+            ? await proposals.listRouted(project?.toLowerCase())
+            : await proposals.listPending(project?.toLowerCase()),
+          deps.tracker,
+        ),
       })),
   );
 
@@ -111,8 +113,22 @@ export function registerConfigTools(
   }
 }
 
-/** What a change changes and what Accept does (AI-680), or null for a diff of another shape. */
-function changeLine(change: ConfigChange): string | null {
-  const diff = ConfigProposalDiff.safeParse(change.diff);
-  return diff.success ? proposalChange(diff.data, change.scope) : null;
+/**
+ * Each change with what it changes and what Accept does (AI-680), naming the repo Accept opens
+ * the PR in (the project's first), as the web card does. One project read per distinct project
+ * in the list, which is already capped (pending: 10 a project; routed: 50).
+ */
+async function withChangeLines(
+  changes: readonly ConfigChange[],
+  tracker: ToolDeps["tracker"],
+): Promise<(ConfigChange & { change: string | null })[]> {
+  const repos = new Map<string, string | null>();
+  for (const id of new Set(changes.flatMap((c) => (c.projectId ? [c.projectId] : [])))) {
+    repos.set(id, (await tracker.getProject(id))?.repos[0] ?? null);
+  }
+  return changes.map((c) => {
+    const diff = ConfigProposalDiff.safeParse(c.diff);
+    const repo = c.projectId ? (repos.get(c.projectId) ?? null) : null;
+    return { change: diff.success ? proposalChange(diff.data, c.scope, repo) : null, ...c };
+  });
 }

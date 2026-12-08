@@ -321,4 +321,9 @@ describe("one source repeating (AI-680)", () => {
     expect(impact.recommendation.verdict).toBe("reject");
     expect(impact.recommendation.why).toContain("all 3 tasks were on one ticket");
   });
+
+  it("GivenATicketlessTask_WhenTheOthersShareATicket_ThenTheOneTicketRuleDoesNotApply", () => {
+    const impact = taskImpact("build", "timed out", [run(), run(), run()], 5, ["t"], 30);
+    expect(impact.recommendation.verdict).toBe("accept");
+  });
 });
