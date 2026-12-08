@@ -4,7 +4,7 @@ Always loaded (`CLAUDE.md` is a symlink to this file). Full operating rules: [`d
 
 ## Every session
 
-1. Read `docs/build-log.md` and your ticket in project `AI` (MCP `status`, ADR-0047). Work on exactly one ticket: the one you were given, else the next unblocked one in Ready. Branch: the one your session or the executor assigns, else `<KEY>/<short-name>`, cut from the latest `main`. No stacked PRs: if a blocker hasn't merged, the ticket isn't ready.
+1. Read `docs/build-log.md` and your ticket in project `AI` (MCP `status`, ADR-0047). Work on exactly one ticket: the one you were given. Branch: the one your session or the executor assigns, else `<KEY>/<short-name>`, cut from the latest `main`. No stacked PRs: if a blocker hasn't merged, the ticket isn't ready.
 2. Stop and ask before anything that costs money, touches cloud resources, IAM, secrets, external accounts, or `main`, or deviates from ARCHITECTURE.md. The merge queue merges by the project's merge mode: under all-clean, any clean non-draft PR (keep unfinished ones draft, ADR-0223); Andy merges kept paths (ADR-0124, ADR-0224).
 3. The repo is public: no secrets, tokens, personal emails, `*.tfvars`, `.env*`, or Terraform state — ever (ADR-0015).
 4. Talking to Andy (chat, PRs, docs): be brief, and never use a bare ID. Write `ID: title`: "M1.2: Ticket core", "PR #1: Foundations". Milestone titles: ARCHITECTURE §12. Ask Andy a question as a line ending in `?`, brief context, options with their costs, and your recommendation (`platform/procedures/refine.md`).
