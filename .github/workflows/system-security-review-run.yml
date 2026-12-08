@@ -364,7 +364,7 @@ jobs:
           fi
           # The release-note block first (ADR-0121; the release-note check fails without it, AI-506).
           # Then the required sections (AI-666: Summary, Risks, How verified; the check fails without them).
-          body=$(printf '%s\n%s\n\n%s\n\n%s\n\n%s\n%s\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n' \
+          body=$(printf '%s\n%s\n\n%s\n\n%s\n\n%s\n%s\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n' \
             "What changed: Weekly system security review: threat model and risk files refreshed ($new new findings)." \
             "How it works: The review agent read the required scope; CI checked its coverage (docs/security/review-coverage.md) and opened this PR." \
             "## Summary" \
