@@ -58,6 +58,23 @@ export function epicProgress(
   return { done: children.filter((t) => t.stage === "done").length, total: children.length };
 }
 
+/**
+ * How many of an epic's open children (not Done, not Cancelled) are each size; a child epic has no
+ * size of its own, so it isn't counted.
+ */
+export type OpenSizes = Record<"S" | "M" | "L" | "unsized", number>;
+
+/** The size mix of an epic's open tickets: what is left to build, for its board header. */
+export function epicOpenSizes(epicId: string, tickets: readonly Ticket[]): OpenSizes {
+  const sizes: OpenSizes = { S: 0, M: 0, L: 0, unsized: 0 };
+  for (const t of tickets) {
+    if (t.parentId !== epicId || t.type === "epic") continue;
+    if (t.stage === "done" || t.stage === "cancelled") continue;
+    sizes[t.size ?? "unsized"] += 1;
+  }
+  return sizes;
+}
+
 /** Whether two cards sit under the same header. */
 export function sameGroup(a: Ticket, b: Ticket, byId: ReadonlyMap<string, Ticket>): boolean {
   return (epicOf(a, byId)?.id ?? null) === (epicOf(b, byId)?.id ?? null);

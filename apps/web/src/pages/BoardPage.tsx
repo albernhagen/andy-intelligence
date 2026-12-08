@@ -65,6 +65,7 @@ import {
   boardCards,
   boardEpics,
   epicOf,
+  epicOpenSizes,
   epicProgress,
   type EpicGroup,
   groupByEpic,
@@ -545,6 +546,7 @@ function Lanes({
               epic={epic}
               parent={epic ? epicOf(epic, allById) : null}
               progress={epic ? epicProgress(epic.id, all) : null}
+              sizes={epic ? epicOpenSizes(epic.id, all) : null}
               milestone={epic ? milestones?.find((m) => m.id === milestoneOf(epic, all)) : null}
             />
           )}

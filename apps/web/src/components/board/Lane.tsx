@@ -26,6 +26,8 @@ import {
 } from "@/components/MilestoneControls";
 import { STAGE_LABELS } from "@/lib/tickets";
 import { progressText } from "@/lib/format";
+import type { OpenSizes } from "@/lib/board-groups";
+import { Progress } from "@/components/roadmap/RoadmapParts";
 
 /**
  * A labelled part of a lane (Backlog's Up next and Ideas); a drop on it lands in that part. `hint`
@@ -82,11 +84,12 @@ function EpicLink({
       to="/p/$projectId/t/$ticketRef"
       params={{ projectId, ticketRef: epic.key }}
       aria-label={`Open epic ${epic.key}: ${epic.title}`}
-      className="flex min-w-0 flex-1 items-center gap-1 rounded-sm hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring max-sm:min-h-11"
+      className="flex min-w-0 flex-1 items-baseline gap-1 rounded-sm hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring max-sm:min-h-11"
     >
       {parent && <span className="shrink-0">{parent.key} ›</span>}
-      <span className="shrink-0 font-medium text-foreground">{epic.key}</span>
-      <span className="min-w-0 truncate" title={epic.title}>
+      <span className="shrink-0 font-mono text-primary">{epic.key}</span>
+      {/* AI-641: the whole title, two lines at most, in the text colour: it is what to read. */}
+      <span className="line-clamp-2 min-w-0 font-medium text-foreground" title={epic.title}>
         {epic.title}
       </span>
     </Link>
@@ -100,17 +103,29 @@ function EpicDone({ progress }: { progress: Done }) {
   );
 }
 
+/** "2 M · 1 L left": the sizes of an epic's open tickets, largest first; null when none are open. */
+export function openSizesText(sizes: OpenSizes): string | null {
+  const parts = (["L", "M", "S"] as const)
+    .filter((s) => sizes[s] > 0)
+    .map((s) => `${sizes[s]} ${s}`);
+  if (sizes.unsized > 0) parts.push(`${sizes.unsized} unsized`);
+  return parts.length === 0 ? null : `${parts.join(" · ")} left`;
+}
+
 /**
  * A group header inside a lane when the board is grouped by epic (AI-86): the epic's key and
- * title as a link to its panel (AI-403), how many of its tickets are done, or "No epic"; its
- * milestone and status when it has one (AI-311). A child epic names its parent epic first.
- * Not a drop target: rank stays per lane.
+ * full title (two lines at most) as a link to its panel (AI-403), a bar with how many of its
+ * tickets are done and the sizes still open (AI-641), its milestone and status when it has one
+ * (AI-311), or "No epic". A child epic names its parent epic first. Set apart from the cards
+ * (accent rule, tinted block) so a lane reads as epic, then its tickets. Not a drop target:
+ * rank stays per lane.
  */
 export function EpicGroupHeader({
   projectId,
   epic,
   parent = null,
   progress,
+  sizes = null,
   milestone = null,
 }: {
   projectId: string;
@@ -118,30 +133,64 @@ export function EpicGroupHeader({
   /** The epic this one sits under, when it is a child epic. */
   parent?: { key: string } | null;
   progress: Done | null;
+  /** The sizes of the epic's open tickets (AI-641). */
+  sizes?: OpenSizes | null;
   /**
    * The epic's milestone (its top-level epic's, ADR-0131), shown with its status (AI-311); the
    * chip opens the milestone's page (AI-405).
    */
   milestone?: Pick<Milestone, "id" | "name" | "status"> | null;
 }) {
+  if (!epic) {
+    return (
+      <li
+        data-epic="none"
+        className="mt-2 rounded-md border-l-4 border-border bg-muted/60 px-2 py-1.5 text-sm font-semibold text-muted-foreground first:mt-0"
+      >
+        No epic
+      </li>
+    );
+  }
+  const left = sizes && openSizesText(sizes);
   return (
     <li
-      data-epic={epic?.key ?? "none"}
-      className="flex min-h-6 flex-wrap items-center gap-x-1 gap-y-0.5 px-1 py-0.5 text-xs text-muted-foreground"
+      data-epic={epic.key}
+      className="mt-2 flex flex-col gap-1 rounded-md border-l-4 border-primary/60 bg-muted/60 px-2 py-1.5 first:mt-0"
     >
-      {epic ? (
-        <>
-          <EpicLink projectId={projectId} epic={epic} parent={parent} />
-          {progress && <EpicDone progress={progress} />}
-          {/* Its own line, so the epic's title and the milestone's status both stay readable. */}
-          {milestone && (
-            <span className="flex basis-full">
-              <MilestoneChipLink projectId={projectId} milestone={milestone} />
+      <Link
+        to="/p/$projectId/t/$ticketRef"
+        params={{ projectId, ticketRef: epic.key }}
+        aria-label={`Open epic ${epic.key}: ${epic.title}`}
+        className="group flex min-w-0 flex-col gap-0.5 rounded-sm focus-visible:outline-2 focus-visible:outline-ring max-sm:min-h-11"
+      >
+        <span className="flex items-center gap-1 text-xs text-muted-foreground">
+          {parent && <span className="shrink-0">{parent.key} ›</span>}
+          <span className="shrink-0 font-mono font-medium text-primary group-hover:underline">
+            {epic.key}
+          </span>
+        </span>
+        <span
+          data-epic-title
+          className="line-clamp-2 text-sm leading-snug font-semibold text-foreground group-hover:underline"
+          title={epic.title}
+        >
+          {epic.title}
+        </span>
+      </Link>
+      {(progress ?? left) && (
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+          {progress && <Progress done={progress.done} total={progress.total} />}
+          {left && (
+            <span data-epic-sizes className="tabular-nums">
+              {left}
             </span>
           )}
-        </>
-      ) : (
-        <span className="font-medium">No epic</span>
+        </span>
+      )}
+      {milestone && (
+        <span className="flex">
+          <MilestoneChipLink projectId={projectId} milestone={milestone} />
+        </span>
       )}
     </li>
   );
@@ -188,7 +237,7 @@ export function IdeaGroupHeader({
   if (level === "epic" && epic) {
     // The title is the panel link, so only the chevron toggles.
     content = (
-      <div className={row}>
+      <div className={`${row} items-start`}>
         {onToggle && (
           <button
             type="button"
@@ -200,10 +249,15 @@ export function IdeaGroupHeader({
             {chevron}
           </button>
         )}
-        <EpicLink projectId={projectId} epic={epic} parent={parent} />
-        {progress && <EpicDone progress={progress} />}
-        <span aria-hidden>·</span>
-        {countShown}
+        {/* AI-641: the title gets the row's width; progress and count sit under it. */}
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <EpicLink projectId={projectId} epic={epic} parent={parent} />
+          <span className="flex items-center gap-1 text-muted-foreground">
+            {progress && <EpicDone progress={progress} />}
+            {progress && <span aria-hidden>·</span>}
+            {countShown}
+          </span>
+        </div>
       </div>
     );
   } else {
