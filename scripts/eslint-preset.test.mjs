@@ -1,11 +1,18 @@
-// layers/boundaries in the shared preset (AI-497): a file gets every layer it matches.
+// The shared preset's own rules: layers/boundaries (AI-497): a file gets every layer it matches;
+// glossary/terms (AI-635): user-facing strings use the glossary's term, not a synonym.
 import { RuleTester } from "eslint";
 import { describe, it } from "vitest";
-import { layerBoundaries } from "../eslint.preset.js";
+import { glossaryTerms, layerBoundaries } from "../eslint.preset.js";
 
 RuleTester.describe = describe;
 RuleTester.it = it;
-const tester = new RuleTester({ languageOptions: { ecmaVersion: 2023, sourceType: "module" } });
+const tester = new RuleTester({
+  languageOptions: {
+    ecmaVersion: 2023,
+    sourceType: "module",
+    parserOptions: { ecmaFeatures: { jsx: true } },
+  },
+});
 
 const rootDir = "/repo";
 const layers = [
@@ -44,6 +51,32 @@ describe("layers/boundaries", () => {
         filename: at("src/ui/page.js"),
         options,
         errors: [{ messageId: "forbidden" }, { messageId: "forbidden" }],
+      },
+    ],
+  });
+});
+
+describe("glossary/terms", () => {
+  const terms = [{ terms: [{ banned: "stor(y|ies)", use: "ticket" }] }];
+  tester.run("terms", glossaryTerms, {
+    valid: [
+      // Code, not copy: identifiers, comments, imports, object keys, code spans, class names.
+      { code: "const stories = night.stories; // each story", options: terms },
+      { code: 'import s from "./story.js";', options: terms },
+      { code: 'const o = { "stories": 1 };', options: terms },
+      { code: 'const d = "Returns `stories` in order";', options: terms },
+      { code: 'const e = <div className="story" />;', options: terms },
+      { code: 'const h = "history and storage";', options: terms },
+      { code: 'const n = "3 stories";', options: [{ terms: [] }] },
+    ],
+    invalid: [
+      { code: 'const a = "3 stories";', options: terms, errors: [{ messageId: "synonym" }] },
+      { code: "const t = `Each ${x} Story`;", options: terms, errors: [{ messageId: "synonym" }] },
+      { code: "const j = <p>One story</p>;", options: terms, errors: [{ messageId: "synonym" }] },
+      {
+        code: 'const l = <b aria-label="Open the story" />;',
+        options: terms,
+        errors: [{ messageId: "synonym", data: { word: "story", use: "ticket" } }],
       },
     ],
   });

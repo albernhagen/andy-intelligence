@@ -1,6 +1,8 @@
 # andy-intelligence — Glossary
 
-The only words for planning work, as the system stores them (ADR-0058: Ticket model; ADR-0131: Milestones). Docs, UI, agent rules and tickets use these and nothing else: no "slice", no "story".
+The only words for the system's concepts, one per concept (ADR-0058: Ticket model; ADR-0131: Milestones). UI, MCP tool descriptions, Claude prompts, docs, agent rules and tickets use these and nothing else. A `code name` differs only where the code is older; it stays in code, never in copy.
+
+**Banned synonyms** (ESLint `glossary/terms`, AI-635, fails any user-facing string in `apps/*/src` and `packages/*/src`): story, user story, slice → ticket; subtask → child ticket; work item → ticket; sprint → milestone. The list lives in `eslint.config.js`; add a word there when a new synonym shows up.
 
 ## Planning
 
@@ -10,6 +12,31 @@ The only words for planning work, as the system stores them (ADR-0058: Ticket mo
 | **Milestone** | An ordered stage of a project's roadmap with an outcome and a status (not reviewed, approved, parked); groups epics. ID and title, e.g. "M4: Epics + ticket board". |
 | **Epic**      | A ticket of type `epic` that groups child tickets under one outcome and Done-when list; belongs to one milestone; never runs itself.                                |
 | **Ticket**    | One unit of work, key `<PROJECT>-<n>` (`AI-42`): one PR, built by an agent or Andy. A ticket under an epic is its child ticket.                                     |
+
+| Term                    | Meaning                                                                                                                                  |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| **Brief**               | A project's product brief, `docs/product/brief.md`: goals, non-goals, users. Drafted from Andy's notes.                                  |
+| **Project plan**        | The ordered milestones drafted from the brief, for Andy's approval; approving creates them with one epic each.                           |
+| **Milestone interview** | Claude's chat with Andy on an approved milestone; it proposes epics and their child tickets (`stories` in code).                         |
+| **Epic breakdown**      | An epic's draft child tickets, for Andy's approval; approving creates them in Ideas.                                                     |
+| **Idea**                | Andy's free text for something new; Ideate turns it into an epic in Ideas and a spec draft.                                              |
+| **Spec**                | `specs/<slug>.md` in the project's repo: what an epic builds.                                                                            |
+| **Candidate tickets**   | Rough ticket titles in a project plan or an ideate proposal (`slices` in code); refine cuts the real tickets.                            |
+
+## Stages
+
+`Stage` in code. Backlog → Ready → In progress → Ready for review → (Verifying) → Done; Cancelled. Backlog has two parts: **Ideas** (nothing runs) and **Up next** (refine starts). **Definition of Ready**: what a ticket needs to enter Ready. **Needs-you**: a flag (not a stage) on anything waiting on Andy, with a reason and an action.
+
+## Running work
+
+| Term           | Meaning                                                                                                                        |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| **Step**       | What a model does: refine, plan, build, review, verify, … (`RunStep`). Settings → Models sets each step's tier.                |
+| **Agent task** | One step run by an agent on Actions or the local runner (`Run` in code).                         |
+| **Chat turn**  | One direct Claude call in the web app (the `*-chat` steps); a step set to inline runs as one.                                  |
+| **Build plan** | The plan step's output: how a ticket will be built, approved before the build when the project's plan approval covers its size. |
+| **Findings**   | What a review produces (PR review, milestone review, weekly review), each with a severity.                                     |
+| **Tier**       | frontier, strong, fast, cheap: a step's or ticket's model class, routed to models per project.                                 |
 
 ## Ticket types
 

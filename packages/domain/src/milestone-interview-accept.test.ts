@@ -220,11 +220,11 @@ describe("accepting a milestone interview (AI-452)", () => {
       story(`S${i}`),
     );
     expect(milestoneInterviewAcceptProblem({ ...proposal, epics: [{ ...epic, stories }] })).toMatch(
-      /epic 1 has 7 stories/,
+      /epic 1 has 7 tickets/,
     );
     const bad = { ...epic, stories: [epic.stories[1]!, story("")] };
     expect(milestoneInterviewAcceptProblem({ ...proposal, epics: [epic, bad] })).toMatch(
-      /epic 2, story 2 \(""\) can't be created: its title/,
+      /epic 2, ticket 2 \(""\) can't be created: its title/,
     );
   });
 

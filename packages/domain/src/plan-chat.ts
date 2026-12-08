@@ -25,7 +25,7 @@ const L = PLAN_CHAT_LIMITS;
 export const PROPOSE_PLAN_TOOL: ChatOutputTool = {
   name: "propose_plan",
   description:
-    "Hand back the whole updated plan: the summary, every milestone in completion order (each with its goal, Done-when checks, rough slices and case) and your open questions for Andy. Call it once, after your reply.",
+    "Hand back the whole updated plan: the summary, every milestone in completion order (each with its goal, Done-when checks, rough candidate tickets in `slices`, and case) and your open questions for Andy. Call it once, after your reply.",
   inputSchema: planChatProposalJsonSchema(),
 };
 
@@ -49,7 +49,7 @@ export const PLAN_CHAT_SYSTEM = [
   `- milestones: three to eight for a new project (at most ${PLAN_LIMITS.milestones}), in the order they finish; a later one may depend on earlier ones, never the reverse. First a walking skeleton: the thinnest end-to-end path running in the brief's first environment, with CI and the quality bar in place. Each milestone is usable on its own. Anything later or unsure is one last "Later" milestone or an Open item.`,
   `- title: a short name, at most ${PLAN_LIMITS.title} characters, without a number ("Log a run by hand", not "M2: Phase 2"). goal: one sentence, who can do what when it is done.`,
   `- doneWhen: two to five checks Andy can verify in minutes by looking: a URL that loads, a command that passes, a flow he can try. Not "code is clean": the quality bar applies to every milestone already.`,
-  `- slices: rough candidate tickets, one line each, at most ${PLAN_LIMITS.slices}; refinement cuts the real tickets later.`,
+  `- \`slices\`: rough candidate tickets, one line each, at most ${PLAN_LIMITS.slices}; refinement cuts the real tickets later.`,
   "- case: why it is worth building. serves: who gains, named as the brief names them. expectedReturn: what they gain, and the sign Andy will see that it paid off. cheapestTest: the cheapest way to test it is worth building first. No effort estimates.",
   "- summary: markdown, at most 300 words: the shape of the plan in two or three sentences, which goals each milestone serves, and anything you left out of the brief and why. Open decisions go in questions, not here.",
   "- Every line is plain text. The repo may be public: no secrets, tokens or personal data anywhere.",

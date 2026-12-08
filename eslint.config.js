@@ -40,6 +40,18 @@ export default [
         message: "web talks to the API over HTTP; only its test harness may build the app.",
       },
     ],
+    // AI-635: one domain language (docs/architecture/glossary.md). UI, API, MCP and agent copy
+    // never uses these synonyms; code names (identifiers, comments) may.
+    glossary: {
+      files: ["apps/*/src/**/*.{ts,tsx}", "packages/*/src/**/*.ts"],
+      terms: [
+        { banned: "user stor(y|ies)|stor(y|ies)", use: "ticket" },
+        { banned: "slices?", use: "ticket" },
+        { banned: "sub-?tasks?", use: "child ticket" },
+        { banned: "work items?", use: "ticket" },
+        { banned: "sprints?", use: "milestone" },
+      ],
+    },
   }),
   {
     // AI-594: screenshots never gate (AI-464, ADR-0176), so specs take them through

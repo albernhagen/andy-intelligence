@@ -364,7 +364,7 @@ export class BuildDispatcher {
       if (t.needsAttention || (t.stage !== "ready" && t.stage !== "in_progress")) continue;
       await this.flag(
         t,
-        `Night launch of ${launch.epicKey} ended before this story finished: ${NIGHT_END_TEXT[reason]}. Build it by hand or launch again.`,
+        `Night launch of ${launch.epicKey} ended before this ticket finished: ${NIGHT_END_TEXT[reason]}. Build it by hand or launch again.`,
         "night_skipped",
       );
     }

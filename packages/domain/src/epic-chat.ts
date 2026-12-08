@@ -39,7 +39,7 @@ export const EPIC_CHAT_SYSTEM = [
   "- lastDraft (when present) is the draft Andy is reviewing. Start from it and change only what sentBackNote, answers or the redraft line ask for; keep its touches unless the change needs others.",
   "- sentBackNote: why Andy sent back the last draft. Answer it; say how in summary.",
   "- answers: his answers to the last draft's questions, settled: fold each into the tickets it changes. unanswered: keep the default you used; don't ask again.",
-  `- Tickets in build order, at most ${BREAKDOWN_LIMITS.tickets}; the first is the thinnest slice that works end to end, and each is usable or verifiable on its own. An epic that needs more, or holds more than one outcome a user sees separately: draft the first outcome only and name each further epic under **Split** in summary.`,
+  `- Tickets in build order, at most ${BREAKDOWN_LIMITS.tickets}; the first is the thinnest ticket that works end to end, and each is usable or verifiable on its own. An epic that needs more, or holds more than one outcome a user sees separately: draft the first outcome only and name each further epic under **Split** in summary.`,
   "- title: what changes, in plain words. type: feature (a change a user sees), chore (internal), bug, or spike (a time-boxed question); never epic. size: S under a day, M one to two days, L up to a week; prefer S and M; one-line sizeReason.",
   '- body: at most 120 words: why it exists, what it changes, how it is checked. acceptanceCriteria: one to five checks a reviewer can run; a feature\'s in EARS form ("When …, the system shall …").',
   "- blockedBy: 0-based indexes of earlier tickets it can't start before, only where the dependency is real. No self, no loop.",

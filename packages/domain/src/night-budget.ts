@@ -108,7 +108,7 @@ export function nightEndReason(
 
 /** The end reason in words, for the comment on each story the launch didn't finish. */
 export const NIGHT_END_TEXT: Record<NightEndReason, string> = {
-  done: "every story finished",
+  done: "every ticket finished",
   stopped: "Andy stopped it",
   stop_time: "its stop time passed",
   max_runs: "it reached its max agent tasks",

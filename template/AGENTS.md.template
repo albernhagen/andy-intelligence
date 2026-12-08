@@ -40,6 +40,7 @@ No shared lists: a new entry (feature, ADR, security area) is a new file, never 
 - A web app's Playwright specs are the `e2e` check: a failed assertion fails, screenshots never do. List the web app's folders and its test folders in `.github/e2e-paths` so PRs elsewhere skip it.
 - Pin third-party GitHub Actions to commit SHAs. Never use `pull_request_target`. Give workflows the fewest permissions that work.
 - Anything that can scale or spend (instances, queues, jobs, API calls) needs an explicit cap.
+- One name per domain concept: `docs/glossary.md` lists them (start it with the first term). UI, API and docs use only those; ban synonyms with the `glossary` option in `eslint.config.js`.
 
 ## Reviews
 

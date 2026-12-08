@@ -22,7 +22,7 @@ import { pullRequestRef } from "./waiting-merges";
 export const MERGE_WAIT_TEXT: Record<Exclude<MergeWaitReason, "main_red">, string> = {
   mode_not_set: "Waits for Andy: the project has no merge mode saved, so nothing merges on its own",
   mode_manual: "Waits for Andy: the merge mode is manual, so he merges every PR",
-  mode_epic: "Waits for its epic: in epic mode a story merges into its epic's branch, not main",
+  mode_epic: "Waits for its epic: in epic mode a ticket merges into its epic's branch, not main",
   gate_not_clean: "The merge gate's checks aren't all clear",
   kept_path: "Waits for Andy: it changes a path on his kept list, which only he merges",
   high_risk_path: "Waits for Andy: it changes a high-risk path, which low-risk mode leaves to him",

@@ -21,7 +21,7 @@ const L = IDEATE_CHAT_LIMITS;
 export const PROPOSE_EPIC_TOOL: ChatOutputTool = {
   name: "propose_epic",
   description:
-    "Hand back the whole updated proposal: the summary, the epic (title, outcome, body, acceptance criteria, candidate slices) and its spec draft (path and markdown). Call it once, after your reply; not at all when you ask Andy a question instead.",
+    "Hand back the whole updated proposal: the summary, the epic (title, outcome, body, acceptance criteria, candidate tickets in `slices`) and its spec draft (path and markdown). Call it once, after your reply; not at all when you ask Andy a question instead.",
   inputSchema: ideateChatProposalJsonSchema(),
 };
 
@@ -44,7 +44,7 @@ export const IDEATE_CHAT_SYSTEM = [
   `- epic.title: what someone can do when it ships, at most ${IDEATE_LIMITS.title} characters. epic.outcome: one sentence, at most ${IDEATE_LIMITS.outcome} characters, in Andy's words: what is true when the epic is done, with no implementation detail.`,
   "- epic.body: markdown: the problem and who has it, the proposal in a few sentences, which brief goal it serves, and what is out of scope.",
   `- epic.acceptanceCriteria: at most ${IDEATE_LIMITS.criteria}, testable, covering failure cases, in EARS form ("WHEN … the system shall …", "IF … THEN the system shall …").`,
-  `- epic.slices: candidate tickets, at most ${IDEATE_LIMITS.slices}, each a title and one line, in build order; refinement cuts the real ones.`,
+  `- \`epic.slices\`: candidate tickets, at most ${IDEATE_LIMITS.slices}, each a title and one line, in build order; refinement cuts the real ones.`,
   "- spec.path: specs/<slug>.md, the slug lowercase words joined by -. Keep the path between rounds unless Andy asks for another. spec.markdown, within 600 words, has these sections, short: Problem, Who it is for, Proposal, Fits the brief, Acceptance criteria (the epic's), Out of scope, Open questions (with the default you assumed).",
   "- summary: markdown, at most 300 words: the idea's shape in two sentences, the brief goal it serves, anything you left out and why.",
   "- The repo may be public: no secrets, tokens or personal data anywhere.",

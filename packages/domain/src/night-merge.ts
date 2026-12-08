@@ -93,7 +93,7 @@ export class EpicMerges {
     // after its merge never merges again. With at most `maxStories` stories, that bounds the launch.
     const runs = await this.runs.listForTicket(run.projectId, ticket.id);
     if (epicMergeAttempted(launch, runs)) {
-      log("WARNING", "story already merged into the epic branch", {
+      log("WARNING", "ticket already merged into the epic branch", {
         launchId: launch.id,
         pr: pr.number,
         ticket: ticket.key,
@@ -188,13 +188,13 @@ export function morningPrBody(
   const lines = [
     epicLink,
     "",
-    `Overnight launch of ${launch.epicKey}; it ended because ${ended}. Each story merged into \`${launch.epicBranch?.name ?? ""}\` as one squashed commit, after its own checks and both review agents passed. Review story by story.`,
+    `Overnight launch of ${launch.epicKey}; it ended because ${ended}. Each ticket merged into \`${launch.epicBranch?.name ?? ""}\` as one squashed commit, after its own checks and both review agents passed. Review ticket by ticket.`,
     "",
     "This PR never merges on its own: Andy merges it.",
     "",
     `The morning report (what merged, what stopped and why, night assumptions, cost) is a comment on ${epicLink}.`,
     "",
-    "| Story | Commits | PR |",
+    "| Ticket | Commits | PR |",
     "| ----- | ------- | -- |",
   ];
   let previous = launch.epicBranch?.sha ?? null;
@@ -315,11 +315,11 @@ export class MorningPullRequests implements MorningPrOpener {
       const tip = await this.host.branchSha(fullName, branch.name);
       // A reused branch (ADR-0049: an epic may span nights) can hold an earlier night's work.
       if (tip !== null && tip !== branch.sha) {
-        log("WARNING", "no story merged; epic branch kept", { ...fields, tip });
+        log("WARNING", "no ticket merged; epic branch kept", { ...fields, tip });
         return { result: "kept" };
       }
       if (tip !== null) await this.host.deleteEpicBranch(fullName, branch.name);
-      log("INFO", "no story merged; epic branch deleted", fields);
+      log("INFO", "no ticket merged; epic branch deleted", fields);
       return { result: "deleted" };
     }
 

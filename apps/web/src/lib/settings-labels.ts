@@ -169,7 +169,7 @@ export const TIER_LABELS: Record<TierKey, RoutingLabel> = {
   },
   fast: {
     name: "Fast",
-    description: "Small tickets, refine, review, verify, scout and summaries.",
+    description: "Small tickets, refine, review, verify, model scout and summaries.",
   },
   cheap: {
     name: "Cheap",
@@ -177,58 +177,83 @@ export const TIER_LABELS: Record<TierKey, RoutingLabel> = {
   },
 };
 
-/** Steps: what each agent task does. */
+/**
+ * Steps (AI-635): what each reads → what it produces, in glossary terms only
+ * (docs/architecture/glossary.md).
+ */
 export const STEP_LABELS: Record<RunStep, RoutingLabel> = {
-  refine: { name: "Refine", description: "Turns an idea into a ready ticket" },
-  plan: { name: "Plan", description: "Writes a read-only plan before a build" },
-  build: { name: "Build", description: "Writes the code and opens the PR" },
-  review: { name: "Review", description: "Adversarial and security review of a PR" },
-  verify: { name: "Verify", description: "Checks a merged change does what the ticket asked" },
-  scout: { name: "Scout", description: "Reads the repo for context before other steps" },
-  sync: { name: "Sync", description: "Merges the default branch into an agent's PR" },
-  fix: { name: "Fix", description: "Fixes failed required checks on an agent's PR" },
-  "plan-project": { name: "Plan project", description: "Turns a brief into milestones and epics" },
-  ideate: { name: "Ideate", description: "Suggests new tickets for a project" },
-  summarize: { name: "Summarize", description: "Writes the digest's summary" },
-  "plan-epic": { name: "Plan epic", description: "Drafts an epic's tickets for Andy's approval" },
-  "draft-brief": { name: "Draft brief", description: "Drafts a project's brief from Andy's notes" },
-  "brief-chat": { name: "Brief chat", description: "One chat turn with Claude on the brief step" },
-  "plan-chat": { name: "Plan chat", description: "One chat turn with Claude on the plan step" },
+  refine: {
+    name: "Refine",
+    description:
+      "Ticket in Up next → Ready ticket (Definition of Ready filled), questions for you, or child tickets if too big",
+  },
+  plan: {
+    name: "Plan",
+    description: "Ready ticket → build plan you approve before its build starts",
+  },
+  build: { name: "Build", description: "Ticket → code and an open PR" },
+  review: { name: "Review", description: "Open PR → adversarial and security review findings" },
+  verify: {
+    name: "Verify",
+    description: "Deployed release → pass or fail per ticket; a pass moves the ticket to Done",
+  },
+  scout: {
+    name: "Model scout",
+    description: "Provider model lists and agent task outcomes → weekly tier change proposal",
+  },
+  sync: { name: "Sync", description: "Agent PR behind main → main merged into it" },
+  fix: { name: "Fix", description: "Agent PR with failed required checks → fix commits" },
+  "plan-project": {
+    name: "Plan project",
+    description: "Brief → project plan: milestones in order, each with its epic",
+  },
+  ideate: { name: "Ideate", description: "Idea → epic in Ideas and a spec draft PR" },
+  summarize: { name: "Summarize", description: "A day's tickets and PRs → the digest's summary" },
+  "plan-epic": {
+    name: "Plan epic",
+    description: "Epic → epic breakdown (draft child tickets) for your approval",
+  },
+  "draft-brief": { name: "Draft brief", description: "Your notes → draft brief" },
+  "brief-chat": { name: "Brief chat", description: "Chat turn on the brief → updated draft brief" },
+  "plan-chat": {
+    name: "Plan chat",
+    description: "Chat turn on the project plan → updated draft milestones",
+  },
   "ideate-chat": {
     name: "Ideate chat",
-    description: "One chat turn with Claude on the board's Ideate form",
+    description: "Chat turn on an idea → updated draft epic and spec",
   },
   "milestone-chat": {
     name: "Milestone interview",
-    description: "One chat turn with Claude in a milestone's interview",
+    description: "Chat turn on an approved milestone → draft epics and their child tickets",
   },
   "refine-chat": {
     name: "Refine chat",
-    description: "One chat turn with Claude refining a ticket",
+    description: "Chat turn on a ticket in Up next → proposed ticket changes",
   },
   "epic-chat": {
     name: "Epic draft",
-    description: "One Claude turn drafting an epic's tickets",
+    description: "Epic → epic breakdown in one Claude turn (Draft tickets, Redraft, Send back)",
   },
   "milestone-review": {
     name: "Milestone review",
-    description: "Reviews a finished milestone's architecture, security and product",
+    description: "Finished milestone → architecture, security and product findings",
   },
   "architecture-review": {
     name: "Weekly architecture review",
-    description: "Checks the code against its architecture docs, ADRs and agent rules, once a week",
+    description: "Code vs architecture docs, ADRs and agent rules → weekly findings",
   },
   "design-review": {
     name: "Weekly design review",
-    description: "Reviews the web UI's design once a week",
+    description: "Web UI → weekly design findings",
   },
   "product-review": {
     name: "Weekly product review",
-    description: "Reviews what shipped against the brief once a week",
+    description: "What shipped vs the brief → weekly product findings",
   },
   "summary-chat": {
     name: "Weekly summary",
-    description: "One Claude turn writing the week's state-of-the-system summary from the reviews",
+    description: "The week's review findings → state-of-the-system summary, in one Claude turn",
   },
 };
 

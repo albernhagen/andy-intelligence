@@ -568,7 +568,7 @@ const STEP_TITLE: Record<RunStep, string> = {
   build: "Build",
   review: "Review",
   verify: "Verify",
-  scout: "Scout",
+  scout: "Model scout",
   sync: "Sync",
   fix: "Fix",
   "plan-project": "Plan the project",

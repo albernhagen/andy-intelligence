@@ -99,7 +99,7 @@ describe("milestoneWorkflow", () => {
     expect(w.actor).toBe("system");
     expect(w.action).toBeNull();
     expect(w.running).toMatchObject({
-      label: "Claude is drafting epics and stories",
+      label: "Claude is drafting epics and their tickets",
       since: SINCE,
     });
     expect(w.next).toMatch(/^Nothing for you yet/);
