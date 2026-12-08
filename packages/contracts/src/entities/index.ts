@@ -650,6 +650,8 @@ export const BUILD_LIMITS = {
   maxChecks: 10,
   command: 200,
   checkOutput: 2000,
+  /** One release-note field (AI-663); the publish step cuts it to its word cap (ADR-0121). */
+  releaseNoteField: 400,
   /** Packages one ticket's plan may name for the trusted install step (AI-386, ADR-0156). */
   maxPackages: PACKAGE_LIMITS.maxPackages,
 } as const;
@@ -673,6 +675,17 @@ export const BuildCheck = z.strictObject({
 });
 export type BuildCheck = z.infer<typeof BuildCheck>;
 
+/**
+ * The PR's release-note block (ADR-0121, AI-663): the build PR's description carries it so a
+ * managed repo's required `release-note` check passes. Word caps are applied when it is written.
+ */
+export const BuildReleaseNote = z.strictObject({
+  whatChanged: capped(BUILD_LIMITS.releaseNoteField),
+  howItWorks: capped(BUILD_LIMITS.releaseNoteField),
+  needsYou: capped(BUILD_LIMITS.releaseNoteField).optional(),
+});
+export type BuildReleaseNote = z.infer<typeof BuildReleaseNote>;
+
 export const BuildOutput = z.strictObject({
   summary: capped(BUILD_LIMITS.summary),
   plan: BuildPlan,
@@ -685,6 +698,8 @@ export const BuildOutput = z.strictObject({
    * working around them, and the next start writes a new plan that names them.
    */
   neededPackages: z.array(PackageName).max(PACKAGE_LIMITS.maxPackages).default([]),
+  /** AI-663: the PR's release note; absent on results written before it (a title note stands in). */
+  releaseNote: BuildReleaseNote.optional(),
 });
 export type BuildOutput = z.infer<typeof BuildOutput>;
 
