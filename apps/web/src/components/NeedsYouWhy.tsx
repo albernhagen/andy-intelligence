@@ -11,6 +11,7 @@ import {
   type NeedsYouAction,
 } from "@andy/domain";
 import { nextMove } from "@/components/MoveControls";
+import { REFINE_CHAT_ID } from "@/components/RefineChat";
 import { QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,8 +27,8 @@ import { InlineMarkdown, Markdown } from "@/components/Markdown";
 /**
  * Why the ticket needs Andy, and what to do: a failed agent task (AI-444, ADR-0177) or a system
  * flag (AI-473, ADR-0189). One filled primary button performs or opens the recommended next step
- * (`needsYouAction`, AI-533): start the task again, move to Done, open the PR, the task, its log
- * or the settings section. Secondary links lead to where it is settled (AI-505): the PR, the
+ * (`needsYouAction`, AI-533): start the task again, move to Done, open the PR, the task, its log,
+ * the settings section, or the ticket's Refine with Claude chat (AI-656). Secondary links lead to where it is settled (AI-505): the PR, the
  * task (for verify_failed, the verify report) and its log. A platform failure offers no restart.
  * A failed task names its cause and evidence line (AI-653).
  * Open questions are their own ask, shown by the question cards. The text renders as safe markdown (AI-543).
@@ -129,6 +130,9 @@ export function NeedsYouWhy({ ticket }: { ticket: Ticket }) {
   );
 }
 
+/** The ticket page's fields (description, lists, details): an epic's "Fill the missing fields" (AI-656). */
+export const TICKET_FIELDS_ID = "fields";
+
 /** The box's one filled primary button (AI-533). */
 function Primary({
   ticket,
@@ -192,6 +196,21 @@ function Primary({
             to="/p/$projectId/settings"
             params={{ projectId: ticket.projectId }}
             hash={action.section}
+          >
+            {action.label}
+          </Link>
+        </Button>
+      );
+    case "refine_chat":
+    case "fields":
+      // The ticket page's chat (`RefineChat`) or fields; from the inbox it opens the page.
+      return (
+        <Button asChild size="sm" className={cls}>
+          <Link
+            to="/p/$projectId/t/$ticketRef"
+            params={{ projectId: ticket.projectId, ticketRef: ticket.key }}
+            hash={action.kind === "fields" ? TICKET_FIELDS_ID : REFINE_CHAT_ID}
+            hashScrollIntoView={{ block: "start" }}
           >
             {action.label}
           </Link>

@@ -38,7 +38,7 @@ import { EXECUTOR_LABELS, ExecutorControl } from "@/components/ExecutorControls"
 import { useInFlight } from "@/components/InFlightPanel";
 import { TicketMilestone } from "@/components/MilestoneControls";
 import { useOpenReviews } from "@/components/MilestoneReview";
-import { NeedsYouWhy } from "@/components/NeedsYouWhy";
+import { NeedsYouWhy, TICKET_FIELDS_ID } from "@/components/NeedsYouWhy";
 import { MoveControls } from "@/components/MoveControls";
 import { QuestionCard } from "@/components/QuestionCard";
 import { ScoreReasons } from "@/components/ScoreReasons";
@@ -390,7 +390,10 @@ function Story({ ticket: t }: { ticket: Ticket }) {
           />
         </>
       )}
-      <div className="grid gap-6 sm:grid-cols-[minmax(0,1fr)_11rem]">
+      <div
+        id={TICKET_FIELDS_ID}
+        className="grid scroll-mt-16 gap-6 sm:grid-cols-[minmax(0,1fr)_11rem]"
+      >
         <div className="min-w-0 space-y-6">
           <MarkdownField
             label="Description"

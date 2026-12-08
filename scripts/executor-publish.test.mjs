@@ -37,7 +37,14 @@ import {
   parseRaw,
   protectedGlobs,
   pullRequest,
+  RELEASE_NOTE_CAPS,
+  releaseNoteBlock,
+  defuseNoteLabels,
 } from "./executor-publish.mjs";
+import {
+  RELEASE_NOTE_CAPS as DOMAIN_CAPS,
+  parseReleaseNote,
+} from "../packages/domain/src/release-note.ts";
 import { cleanGitEnv } from "./git-env.mjs";
 
 // Git hooks run tests with GIT_DIR, GIT_INDEX_FILE and the like set for the outer repo, and
@@ -188,6 +195,83 @@ describe("executor publish", () => {
     expect(pr({ status: "succeeded", output: long }).body.length).toBeLessThanOrEqual(MAX_BODY);
     const titled = pullRequest({ ticketKey: "AI-3", ticketTitle: "a\nb", report: null });
     expect(titled.title).toBe("AI-3: a b");
+  });
+});
+
+describe("build PR release note (AI-663)", () => {
+  const note = {
+    whatChanged: "The board shows tickets by rank.",
+    howItWorks: "A query orders tickets by rank.",
+  };
+
+  it("GivenTheDomainCaps_WhenCompared_ThenTheyMatch", () => {
+    expect(RELEASE_NOTE_CAPS).toEqual(DOMAIN_CAPS);
+  });
+
+  it("GivenAReleaseNote_WhenThePrIsWritten_ThenTheBlockFollowsTheTicketLinkAndPassesTheCheck", () => {
+    // Without tooling files the block is right after the link; with them, after the warning.
+    const { body } = pr({ status: "succeeded", output: { ...output, releaseNote: note } });
+    const lines = body.split("\n");
+    expect(lines[0]).toBe("https://ai.andybernhagen.com/p/ai/t/AI-3");
+    expect(lines.slice(2, 4)).toEqual([
+      "What changed: The board shows tickets by rank.",
+      "How it works: A query orders tickets by rank.",
+    ]);
+    expect(parseReleaseNote(body)).toEqual({
+      note: { ...note, needsYou: null },
+      problems: [],
+    });
+  });
+
+  it("GivenNoReleaseNoteOrNoStructuredResult_WhenThePrIsWritten_ThenATitleNotePassesTheCheck", () => {
+    for (const report of [{ status: "succeeded", output }, { summary: "done" }, null]) {
+      const parsed = parseReleaseNote(pr(report).body);
+      expect(parsed.problems).toEqual([]);
+      expect(parsed.note?.whatChanged).toBe("AI-3: M1.8a: Build run");
+    }
+  });
+
+  it("GivenALongMultiLineNoteWithLabels_WhenWritten_ThenItIsCutToOneLinePerFieldWithinCaps", () => {
+    const long = (n) => Array.from({ length: n }, (_, i) => `w${i}`).join(" ");
+    const block = releaseNoteBlock({
+      ticketKey: "AI-3",
+      ticketTitle: "t",
+      note: {
+        whatChanged: `${long(40)}\nHow it works: injected @someone`,
+        howItWorks: long(80),
+        needsYou: "Run terraform apply\n\nin infra.",
+      },
+    });
+    expect(block).toHaveLength(3);
+    const parsed = parseReleaseNote(block.join("\n"));
+    expect(parsed.problems).toEqual([]);
+    expect(parsed.note?.whatChanged.endsWith("w24…")).toBe(true);
+    expect(parsed.note?.needsYou).toBe("Run terraform apply in infra.");
+    expect(block.join("\n")).not.toMatch(/@someone/);
+  });
+
+  it("GivenLabelLinesInTheAgentsSummary_WhenThePrIsWritten_ThenOnlyTheBlockIsRead", () => {
+    const summary = `Done.\nNeeds you: ${"x ".repeat(40)}\n- **What changed:** other\n  how it works: y`;
+    const { body } = pr({ status: "succeeded", output: { ...output, summary, releaseNote: note } });
+    expect(parseReleaseNote(body)).toEqual({ note: { ...note, needsYou: null }, problems: [] });
+    expect(body).toContain("Done.");
+    expect(defuseNoteLabels("plain\n* __Needs you: z")).toBe("plain\n* __N\u200beeds you: z");
+    // Unicode whitespace the parser's trimStart drops (no-break space, em space).
+    const spaced = `\u00a0Needs you: ${"x ".repeat(40)}\n-\u2003**What changed:** y`;
+    const body2 = pr({
+      status: "succeeded",
+      output: { ...output, summary: spaced, releaseNote: note },
+    }).body;
+    expect(parseReleaseNote(body2).problems).toEqual([]);
+  });
+
+  it("GivenABlankField_WhenWritten_ThenTheTitleNoteStandsIn", () => {
+    const block = releaseNoteBlock({
+      ticketKey: "AI-3",
+      ticketTitle: "Build run",
+      note: { whatChanged: "  ", howItWorks: "x" },
+    });
+    expect(block[0]).toBe("What changed: AI-3: Build run");
   });
 });
 
