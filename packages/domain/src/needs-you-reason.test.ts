@@ -325,6 +325,28 @@ describe("needsYouAction (AI-533)", () => {
     }
   });
 
+  it("GivenAnEpicRefineHasNothingLeftToAsk_WhenActed_ThenItsFieldsNotAChatItDoesntHave", () => {
+    for (const cause of ["not_ready", "refine_cap"] as const) {
+      const epic = needsYouAdvice({
+        needsAttention: true,
+        needsYouReason: { kind: "system", cause, note: "n", at: AT },
+        type: "epic",
+      })!;
+      expect(needsYouAction(epic, null), cause).toEqual({
+        kind: "fields",
+        label: "Fill the missing fields",
+      });
+    }
+  });
+
+  it("GivenAFailedTaskWithAStepThatCantStart_WhenActed_ThenItsTaskPage", () => {
+    const verify = needsYouAdvice({
+      needsAttention: true,
+      needsYouReason: reason({ step: "verify" }),
+    })!;
+    expect(needsYouAction(verify, null)).toMatchObject({ kind: "task", runId: "run-1" });
+  });
+
   it("GivenOtherCauses_WhenActed_ThenMoveSettingsOrRunbook", () => {
     expect(needsYouAction(flagged("verify_cap"), null)).toMatchObject({ kind: "move", to: "done" });
     expect(needsYouAction(flagged("todo"), null)).toMatchObject({ kind: "move", to: "done" });

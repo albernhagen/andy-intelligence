@@ -115,6 +115,9 @@ export function NeedsYouWhy({ ticket }: { ticket: Ticket }) {
   );
 }
 
+/** The ticket page's fields (description, lists, details): an epic's "Fill the missing fields" (AI-656). */
+export const TICKET_FIELDS_ID = "fields";
+
 /** The box's one filled primary button (AI-533). */
 function Primary({
   ticket,
@@ -184,13 +187,14 @@ function Primary({
         </Button>
       );
     case "refine_chat":
-      // The ticket page's chat (`RefineChat`, id `refine-chat`); from the inbox it opens the page.
+    case "fields":
+      // The ticket page's chat (`RefineChat`) or fields; from the inbox it opens the page.
       return (
         <Button asChild size="sm" className={cls}>
           <Link
             to="/p/$projectId/t/$ticketRef"
             params={{ projectId: ticket.projectId, ticketRef: ticket.key }}
-            hash={REFINE_CHAT_ID}
+            hash={action.kind === "fields" ? TICKET_FIELDS_ID : REFINE_CHAT_ID}
             hashScrollIntoView={{ block: "start" }}
           >
             {action.label}

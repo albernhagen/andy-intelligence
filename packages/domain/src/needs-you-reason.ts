@@ -42,6 +42,8 @@ export interface NeedsYouAdvice {
   step: RunStep | null;
   runId: string | null;
   logUrl: string | null;
+  /** The ticket is an epic: it has no Refine with Claude chat (AI-656). */
+  epic: boolean;
 }
 
 const HEADLINE: Record<RunNeedsYouReason["kind"], (step: string) => string> = {
@@ -165,18 +167,20 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
  * Verifying next step and Move to Done, without claiming how long it has waited.
  */
 export function needsYouAdvice(
-  ticket: Pick<Ticket, "needsAttention" | "needsYouReason"> & Partial<Pick<Ticket, "stage">>,
+  ticket: Pick<Ticket, "needsAttention" | "needsYouReason"> &
+    Partial<Pick<Ticket, "stage" | "type">>,
 ): NeedsYouAdvice | null {
   if (!ticket.needsAttention) return null;
   const r = ticket.needsYouReason;
+  const epic = ticket.type === "epic";
   if (!r) {
     if (ticket.stage !== "verifying") return null;
     return {
-      ...systemAdvice({ kind: "system", cause: "verifying_stuck", note: "", at: "" }),
+      ...systemAdvice({ kind: "system", cause: "verifying_stuck", note: "", at: "" }, epic),
       headline: "Flagged for you while in Verifying",
     };
   }
-  if (r.kind === "system") return systemAdvice(r);
+  if (r.kind === "system") return systemAdvice(r, epic);
   return {
     kind: r.kind,
     cause: null,
@@ -188,13 +192,17 @@ export function needsYouAdvice(
     step: r.step,
     runId: r.runId,
     logUrl: r.logUrl,
+    epic,
   };
 }
 
 /** "Verify task <id> failed it": the id in a verify_failed note stored before AI-542 kept `run`. */
 const VERIFY_RUN = /\bVerify task ([A-Za-z0-9_-]{1,64}) failed it\b/;
 
-function systemAdvice(r: Omit<SystemNeedsYouReason, "note"> & { note: string }): NeedsYouAdvice {
+function systemAdvice(
+  r: Omit<SystemNeedsYouReason, "note"> & { note: string },
+  epic: boolean,
+): NeedsYouAdvice {
   const words = CAUSE_ADVICE[r.cause];
   // verify_failed: its report is the verify task's page (AI-533).
   const verifyRun = r.cause === "verify_failed" ? (VERIFY_RUN.exec(r.note)?.[1] ?? null) : null;
@@ -209,6 +217,7 @@ function systemAdvice(r: Omit<SystemNeedsYouReason, "note"> & { note: string }):
     step: r.run?.step ?? null,
     runId: r.run?.id ?? verifyRun,
     logUrl: null,
+    epic,
   };
 }
 
@@ -219,7 +228,8 @@ function systemAdvice(r: Omit<SystemNeedsYouReason, "note"> & { note: string }):
  * steps back to an outline button, so two filled buttons never disagree and one always shows.
  */
 export function needsYouLeads(
-  ticket: Pick<Ticket, "needsAttention" | "needsYouReason"> & Partial<Pick<Ticket, "stage">>,
+  ticket: Pick<Ticket, "needsAttention" | "needsYouReason"> &
+    Partial<Pick<Ticket, "stage" | "type">>,
   pr: { number: number; url: string } | null,
 ): boolean {
   const advice = needsYouAdvice(ticket);
@@ -272,7 +282,8 @@ export const EPIC_FIXUP_RUNBOOK =
  * step. `start`: start that agent task on the ticket. `move`: move the ticket to Done. `link`: an
  * https page (the PR, a task log, a runbook). `task`: the task's page in the app. `settings`: a
  * section of the project's settings. `refine_chat`: the ticket's Refine with Claude chat (MCP
- * `refine_chat`), where Andy fills what the Definition of Ready misses (AI-656).
+ * `refine_chat`), where Andy fills what the Definition of Ready misses (AI-656); `fields`: the
+ * ticket page's details, for an epic, which has no chat (MCP `edit_ticket`).
  */
 export type NeedsYouAction =
   | { kind: "start"; step: "refine" | "plan" | "build"; label: string }
@@ -280,7 +291,8 @@ export type NeedsYouAction =
   | { kind: "link"; label: string; url: string }
   | { kind: "task"; label: string; runId: string }
   | { kind: "settings"; label: string; section: "models" }
-  | { kind: "refine_chat"; label: string };
+  | { kind: "refine_chat"; label: string }
+  | { kind: "fields"; label: string };
 
 /**
  * Whether starting the same agent task again can settle a cause (AI-656):
@@ -400,7 +412,11 @@ export function needsYouAction(
     if (RUN_RESTART[advice.kind] !== "repeats" && isStartable(advice.step)) {
       return { kind: "start", step: advice.step, label: `Start ${advice.step} task again` };
     }
-    return log ? { kind: "link", label: "Open the task log", url: log } : task;
+    // A platform failure leads with its log; a task that can't be restarted, with its page.
+    if (advice.kind === "platform_failed" && log) {
+      return { kind: "link", label: "Open the task log", url: log };
+    }
+    return task ?? (log ? { kind: "link", label: "Open the task log", url: log } : null);
   }
   if (!advice.cause) return null;
   const rule = CAUSE_RULES[advice.cause].action;
@@ -411,6 +427,9 @@ export function needsYouAction(
       return { kind: "move", to: "done", label: "Move to Done" };
     case "pr":
       return pr ? { kind: "link", label: `Open PR #${pr.number}`, url: pr.url } : null;
+    case "refine_chat":
+      // An epic has no Refine with Claude chat: its fields are edited on its page.
+      return advice.epic ? { kind: "fields", label: "Fill the missing fields" } : rule;
     default:
       return rule;
   }
