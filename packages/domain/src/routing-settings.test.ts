@@ -23,6 +23,7 @@ const fields = (): RoutingFields =>
     tiers: DEFAULT_ROUTING.tiers,
     steps: DEFAULT_ROUTING.steps,
     modes: DEFAULT_ROUTING.modes,
+    sizeTiers: DEFAULT_ROUTING.sizeTiers,
   });
 const jules: Route = { harness: "jules", provider: "google-sub", model: "jules" };
 
@@ -336,6 +337,26 @@ describe("RoutingSettings edits and overview", () => {
     const global = await settings.setStepMode(null, "refine", "agent", OWNER);
     expect(global.modes.refine).toBe("agent");
     expect((await settings.project("ai")).effective.modes.refine).toBe("agent");
+  });
+
+  it("GivenLSetToFrontier_WhenSavedAgainWithoutSizeTiers_ThenItStaysAndIsLoggedAndRevertible", async () => {
+    const { settings, changes } = await setup();
+    const set = await settings.setSizeTier("web", "L", "frontier", OWNER, "hard tickets");
+    expect(set.sizeTiers).toEqual({ S: "fast", M: "strong", L: "frontier" });
+    const { sizeTiers: _dropped, ...without } = fields();
+    const next = await settings.putProject("web", without, set.updatedAt, OWNER);
+    expect(next.sizeTiers.L).toBe("frontier");
+    const logged = await changes.listForProject("web");
+    const change = logged.find((c) => "sizeTiers" in c.diff && c.reason === "hard tickets");
+    expect(change).toBeDefined();
+    // The project's first save logged every part; revert the size change made on top of it.
+    const again = await settings.setSizeTier("web", "M", "fast", OWNER);
+    expect(again.sizeTiers.M).toBe("fast");
+    const latest = (await changes.listForProject("web")).find(
+      (c) => "sizeTiers" in c.diff && c.reason === "",
+    )!;
+    const { config } = await settings.revert(latest.id, OWNER);
+    expect(config.sizeTiers).toEqual({ S: "fast", M: "strong", L: "frontier" });
   });
 
   it("GivenProjectAITurningClaudeApiOffOverMcp_WhenSet_ThenRefused", async () => {

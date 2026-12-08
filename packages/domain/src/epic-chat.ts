@@ -7,6 +7,7 @@ import {
   type ChatOutputTool,
 } from "@andy/contracts";
 import { TICKET_REFERENCES } from "./epic-breakdown";
+import { EPIC_TITLE_RULE } from "./epic-title";
 import { SETTLED_ANSWERS_RULE } from "./settled-answers";
 
 /**
@@ -20,7 +21,7 @@ import { SETTLED_ANSWERS_RULE } from "./settled-answers";
 export const PROPOSE_TICKETS_TOOL: ChatOutputTool = {
   name: "propose_tickets",
   description:
-    "Hand back the whole drafted breakdown: the summary, every ticket in build order and your open questions for Andy. Call it once, after your reply.",
+    "Hand back the whole drafted breakdown: the overview (what, why, how), the summary, every ticket in build order and your open questions for Andy. Call it once, after your reply.",
   inputSchema: epicBreakdownProposalJsonSchema(),
 };
 
@@ -39,14 +40,15 @@ export const EPIC_CHAT_SYSTEM = [
   "- lastDraft (when present) is the draft Andy is reviewing. Start from it and change only what sentBackNote, answers or the redraft line ask for; keep its touches unless the change needs others.",
   "- sentBackNote: why Andy sent back the last draft. Answer it; say how in summary.",
   "- answers: his answers to the last draft's questions, settled: fold each into the tickets it changes. unanswered: keep the default you used; don't ask again.",
-  `- Tickets in build order, at most ${BREAKDOWN_LIMITS.tickets}; the first is the thinnest slice that works end to end, and each is usable or verifiable on its own. An epic that needs more, or holds more than one outcome a user sees separately: draft the first outcome only and name each further epic under **Split** in summary.`,
+  `- Tickets in build order, at most ${BREAKDOWN_LIMITS.tickets}; the first is the thinnest slice that works end to end, and each is usable or verifiable on its own. An epic that needs more, or holds more than one outcome a user sees separately: draft the first outcome only and name each further epic under **Split** in summary: its title (${EPIC_TITLE_RULE}) and a one-line outcome.`,
   "- title: what changes, in plain words. type: feature (a change a user sees), chore (internal), bug, or spike (a time-boxed question); never epic. size: S under a day, M one to two days, L up to a week; prefer S and M; one-line sizeReason.",
   '- body: at most 120 words: why it exists, what it changes, how it is checked. acceptanceCriteria: one to five checks a reviewer can run; a feature\'s in EARS form ("When …, the system shall …").',
   "- blockedBy: 0-based indexes of earlier tickets it can't start before, only where the dependency is real. No self, no loop.",
   `- questions: never decide silently. Each open decision (a wrong guess changes direction, scope, a trust boundary or spend, and the data doesn't answer it) is a question, at most ${BREAKDOWN_LIMITS.questions}, zero for a clear epic. required: the tickets can't be right without his answer; optional: you're fairly sure. Each: one plain sentence ending in ?, two to four sentences of context naming the tickets it changes, 2-5 options each with its consequence, and the recommendation (exactly one option's label). The draft uses every recommendation. Never bury a default in summary.`,
   `- ${TICKET_REFERENCES}`,
   `- ${SETTLED_ANSWERS_RULE}`,
-  "- summary: markdown, at most 200 words: how the tickets cover the doneWhen lines, the build order, what you left out and why, how you answered any note or answers, and Split when it applies.",
+  "- overview: the epic at a glance, which Andy reads before any ticket. what: what is true for the user or the system when every ticket has merged. why: why it matters now (who gains, what it unblocks, the risk it retires). how: the approach and build order, from the thinnest end-to-end slice on. Each two or three plain sentences, no lists. Always fill it.",
+  "- summary: markdown, at most 200 words, the detail under overview: how the tickets cover the doneWhen lines, the build order, what you left out and why, how you answered any note or answers, and Split when it applies.",
   "- Every line is plain text. The repo may be public: no secrets, tokens or personal data anywhere.",
 ].join("\n");
 

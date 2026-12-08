@@ -24,6 +24,11 @@ describe("epic chat", () => {
   it("GivenTheTool_ThenTheSystemNamesItAndItsSchemaIsAnObject", () => {
     expect(EPIC_CHAT_SYSTEM).toContain(PROPOSE_TICKETS_TOOL.name);
     expect(PROPOSE_TICKETS_TOOL.inputSchema).toMatchObject({ type: "object" });
+    // AI-636: the draft leads with what, why and how.
+    expect(PROPOSE_TICKETS_TOOL.inputSchema).toMatchObject({
+      properties: { overview: { required: ["what", "why", "how"] } },
+    });
+    expect(EPIC_CHAT_SYSTEM).toContain("- overview: the epic at a glance");
   });
 
   it("GivenALongBriefWithTags_WhenSent_ThenItIsCutEscapedAndMarked", () => {

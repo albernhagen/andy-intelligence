@@ -66,6 +66,27 @@ describe("EpicBreakdownProposal", () => {
     expect(q.items.required.sort()).toEqual(Object.keys(question).sort());
   });
 
+  it("GivenTheAgentSchema_WhenComparedWithTheCheck_ThenTheOverviewMatches", () => {
+    const o = schema.properties.overview;
+    expect(schema.required).toContain("overview");
+    expect(o.required.sort()).toEqual(["how", "what", "why"]);
+    for (const k of ["what", "why", "how"])
+      expect(o.properties[k].maxLength).toBe(BREAKDOWN_LIMITS.overviewLine);
+  });
+
+  it("GivenAnOverview_WhenParsed_ThenKept_AndAnOlderDraftWithoutOneStillParses", () => {
+    const overview = { what: "Runs log.", why: "Andy tracks load.", how: "Form first." };
+    expect(EpicBreakdownProposal.parse({ ...valid, overview }).overview).toEqual(overview);
+    expect(EpicBreakdownProposal.parse(valid).overview).toBeUndefined();
+    expect(EpicBreakdownProposal.safeParse({ ...valid, overview: { what: "x" } }).success).toBe(
+      false,
+    );
+    const long = "a".repeat(BREAKDOWN_LIMITS.overviewLine + 1);
+    expect(
+      EpicBreakdownProposal.safeParse({ ...valid, overview: { ...overview, why: long } }).success,
+    ).toBe(false);
+  });
+
   it("GivenNoQuestions_WhenParsed_ThenTheyDefaultToNone", () => {
     expect(EpicBreakdownProposal.parse(valid).questions).toEqual([]);
   });
@@ -147,7 +168,8 @@ describe("direct drafts (AI-527)", () => {
       additionalProperties: boolean;
       properties: { tickets: { items: { required: string[] } } };
     };
-    expect(direct.required).toEqual(["summary", "tickets"]);
+    // AI-636: the tool requires the overview; the stored-draft parse doesn't.
+    expect(direct.required).toEqual(["overview", "summary", "tickets"]);
     expect(direct.additionalProperties).toBe(false);
     expect([...direct.properties.tickets.items.required].sort()).toEqual(
       [...(item.required as string[])].sort(),

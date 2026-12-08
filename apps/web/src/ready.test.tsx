@@ -3,8 +3,9 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { PAGE_LOAD, renderApp } from "@/test/harness";
 
 /**
- * The board's Ready lane filters (AI-343): size, risk and confidence, the same as MCP
- * `list_ready` (AI-298). The Ready page is gone; its URL opens the board with its filters.
+ * The board's Ready lane filters (AI-343): risk and confidence, the same as MCP `list_ready`
+ * (AI-298); size filters every lane (AI-640). The Ready page is gone; its URL opens the board
+ * with its filters.
  */
 describe("Ready lane filters", () => {
   async function seeded(path: string) {
@@ -35,11 +36,16 @@ describe("Ready lane filters", () => {
       .filter((t) => ["Small and safe", "Big", "Unscored"].some((x) => t.includes(x)));
   };
 
-  it("GivenTheReadyLane_WhenAndyFiltersBySize_ThenOnlyMatchingCardsShowAndTheUrlFollows", async () => {
+  it("GivenTheBoard_WhenAndyFiltersBySize_ThenEveryLaneShowsOnlyThatSizeAndTheUrlFollows", async () => {
     const h = await seeded("/p/ai");
+    const idea = await h.tracker.createTicket("ai", { type: "chore", title: "Big idea" }, "andy");
+    await h.tracker.updateTicket("ai", idea.id, { fields: { size: "L" } }, "andy");
+    await h.queryClient.invalidateQueries();
     await waitFor(async () => expect(await readyTitles()).toHaveLength(3));
+    const backlog = screen.getByRole("region", { name: "Backlog" });
+    await waitFor(() => expect(within(backlog).getByText("Big idea")).toBeTruthy());
 
-    await h.user.click(screen.getByRole("button", { name: "Filter" }));
+    // AI-640: size is a board filter beside the filter box, not in the Ready lane's menu.
     await h.user.click(
       within(screen.getByRole("group", { name: "Size" })).getByRole("button", { name: "S" }),
     );
@@ -50,7 +56,11 @@ describe("Ready lane filters", () => {
       expect(titles).toHaveLength(1);
       expect(titles[0]).toContain("Small and safe");
     });
-    expect(screen.getByRole("button", { name: "Filter · 1" })).toBeTruthy();
+    expect(within(backlog).queryByText("Big idea")).toBeNull();
+    await h.user.click(screen.getByRole("button", { name: "Filter" }));
+    expect(
+      within(screen.getByRole("group", { name: "Ready filters" })).queryByText("Size"),
+    ).toBeNull();
   });
 
   it("GivenFilters_WhenCleared_ThenEveryReadyCardShowsAgain", async () => {

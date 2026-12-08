@@ -8,7 +8,7 @@ import {
 import { parseWorkView, type WorkView } from "@andy/domain";
 import { AppShell } from "@/components/AppShell";
 import { NotFound } from "@/components/NotFound";
-import { loadScope, scopePath } from "@/lib/scope";
+import { loadScope, scopePath, type Section } from "@/lib/scope";
 import { BoardPage } from "@/pages/BoardPage";
 import { BriefPage } from "@/pages/BriefPage";
 import { DashboardsPage } from "@/pages/DashboardsPage";
@@ -32,7 +32,17 @@ import { ReviewsPage } from "@/pages/ReviewsPage";
 import { MilestonePage } from "@/pages/MilestonePage";
 import { WorkPage } from "@/pages/WorkPage";
 
+const BARE_SECTION = /^\/(inbox|board|roadmap|work|dashboards|reviews)\/?$/;
+
 const rootRoute = createRootRoute({
+  // AI-630: a bare section link (`/inbox?item=…`) opens that screen in the last-used scope, query
+  // kept, so a deep link needs no project. One check here instead of six routes.
+  beforeLoad: ({ location }) => {
+    const section = BARE_SECTION.exec(location.pathname)?.[1] as Section | undefined;
+    if (section)
+      // eslint-disable-next-line @typescript-eslint/only-throw-error -- TanStack redirects are thrown
+      throw redirect({ href: scopePath(loadScope(), section) + location.searchStr, replace: true });
+  },
   component: AppShell,
   notFoundComponent: NotFound,
 });

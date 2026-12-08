@@ -28,7 +28,7 @@ The question follows the house format (the same as `refine.md`), for Andy away f
 
 ## The epic
 
-- `title`: what someone can do when it ships, at most 100 characters.
+- `title`: a short outcome title, 3 to 7 words and at most 60 characters: verb first, sentence case, what someone can do when it ships ("Group the board by epic", not "Board epic grouping improvements and polish"), in the brief's own term for each thing; no ticket key, milestone number, "Epic:" prefix or trailing period.
 - `outcome`: one sentence, at most 300 characters, in Andy's words: what is true when the epic is done. No implementation detail. The roadmap shows it as the epic's summary (ADR-0108).
 - `body`: markdown: the problem and who has it, the proposal in a few sentences, which brief goal it serves, what is out of scope, and a link to the spec path.
 - `acceptanceCriteria`: testable, covering failure cases, in EARS form ("WHEN … the system shall …", "IF … THEN the system shall …").

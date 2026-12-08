@@ -25,7 +25,7 @@ import type {
   WeeklyReviewSwitches,
   WeeklyReviewType,
 } from "@andy/contracts";
-import { RoutingConfig } from "@andy/contracts";
+import { DEFAULT_SIZE_TIERS, RoutingConfig } from "@andy/contracts";
 import { ApiError, unwrap, useApi } from "./api";
 import { kickAutoPlan } from "./auto-plan-kick";
 import { useLivePoll } from "./live";
@@ -561,6 +561,15 @@ export function useMergePr(projectId: string) {
 export function useClearQuotaIdle() {
   const api = useApi();
   return useWrite(async () => unwrap(await api.POST("/api/quota/clear")));
+}
+
+/**
+ * Which tier each ticket size runs on in `projectId`'s routing (AI-634), for labels like "strong
+ * (from size)". The defaults until the routing is read, or when it can't be.
+ */
+export function useSizeTiers(projectId: string): RoutingConfig["sizeTiers"] {
+  const routing = useRouting(projectId);
+  return routing.data?.projects[0]?.effective.sizeTiers ?? DEFAULT_SIZE_TIERS;
 }
 
 /**

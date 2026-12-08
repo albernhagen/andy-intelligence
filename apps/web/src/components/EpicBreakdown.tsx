@@ -196,6 +196,7 @@ function TopLevelBreakdown({ ticket }: { ticket: Ticket }) {
             path={path}
             breakdown={current}
             questions={questions.data ?? []}
+            epicOutcome={ticket.outcome}
             busy={live}
             onSentBack={() => void draft.start()}
             redraft={

@@ -10,6 +10,7 @@ import {
   type ProjectPlan,
   type ProjectPlanProposal,
 } from "@andy/contracts";
+import { EPIC_TITLE_RULE } from "./epic-title";
 import { planChatRefusal, planPriorAnswers } from "./project-plan";
 
 /**
@@ -47,7 +48,7 @@ export const PLAN_CHAT_SYSTEM = [
   "- answers (shown before his latest message when there are any): his answers to your questions are settled; fold each into the milestones it changes. unanswered ones keep the default you used; don't ask them again.",
   "- You have no web access and can't read the repo: no market figures or facts you can't trace to the brief or Andy's messages.",
   `- milestones: three to eight for a new project (at most ${PLAN_LIMITS.milestones}), in the order they finish; a later one may depend on earlier ones, never the reverse. First a walking skeleton: the thinnest end-to-end path running in the brief's first environment, with CI and the quality bar in place. Each milestone is usable on its own. Anything later or unsure is one last "Later" milestone or an Open item.`,
-  `- title: a short name, at most ${PLAN_LIMITS.title} characters, without a number ("Log a run by hand", not "M2: Phase 2"). goal: one sentence, who can do what when it is done.`,
+  `- title: it becomes the milestone's epic's title, so ${EPIC_TITLE_RULE} ("Log a run by hand", not "M2: Phase 2"). goal: one sentence, who can do what when it is done.`,
   `- doneWhen: two to five checks Andy can verify in minutes by looking: a URL that loads, a command that passes, a flow he can try. Not "code is clean": the quality bar applies to every milestone already.`,
   `- slices: rough candidate tickets, one line each, at most ${PLAN_LIMITS.slices}; refinement cuts the real tickets later.`,
   "- case: why it is worth building. serves: who gains, named as the brief names them. expectedReturn: what they gain, and the sign Andy will see that it paid off. cheapestTest: the cheapest way to test it is worth building first. No effort estimates.",

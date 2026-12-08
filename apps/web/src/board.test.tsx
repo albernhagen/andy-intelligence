@@ -5,6 +5,7 @@ import { STAGES } from "@/lib/tickets";
 import { DROP_ANIMATION } from "@/components/DragPreview";
 import { dragCopySource } from "@/test/drag-layout";
 import { readyStory, renderApp } from "@/test/harness";
+import { openSizesText } from "@/components/board/Lane";
 import { pick } from "@/test/pick";
 
 /**
@@ -1059,6 +1060,10 @@ describe("epics as group headers, not cards", () => {
     expect(header.textContent).toContain("Board polish");
     // Done of non-cancelled tickets: AI-3 of AI-2, AI-3 and child epic AI-4.
     expect(header.textContent).toContain("1 of 3 done");
+    // AI-641: the full title is the heading, with a bar and the sizes still open.
+    expect(header.querySelector("[data-epic-title]")?.textContent).toBe("Board polish");
+    expect(within(header).getByRole("progressbar", { name: "1 of 3 done" })).toBeTruthy();
+    expect(header.querySelector("[data-epic-sizes]")?.textContent).toBe("1 S left");
     await harness.user.click(
       within(header).getByRole("link", { name: "Open epic AI-1: Board polish" }),
     );
@@ -1086,6 +1091,11 @@ describe("epics as group headers, not cards", () => {
     expect(screen.queryByText("An idea")).toBeNull();
     await harness.user.click(within(header).getByRole("link", { name: /^Open epic AI-1/ }));
     await waitFor(() => expect(pathname(harness)).toBe("/p/ai/t/AI-1"));
+  });
+
+  it("GivenOpenSizes_WhenTheyAreWritten_ThenLargestFirstAndNothingWhenNoneAreOpen", () => {
+    expect(openSizesText({ S: 2, M: 0, L: 1, unsized: 3 })).toBe("1 L · 2 S · 3 unsized left");
+    expect(openSizesText({ S: 0, M: 0, L: 0, unsized: 0 })).toBeNull();
   });
 
   it("GivenAnEpicWithNoTickets_WhenPickedInTheEpicFilter_ThenOpenGoesToItsPanel", async () => {

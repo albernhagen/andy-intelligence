@@ -50,7 +50,6 @@
     "apps/local-runner/src/git.ts": ["exports"],
     "apps/web/src/components/MilestoneControls.tsx": ["exports"],
     "apps/web/src/components/SavedCue.tsx": ["files"],
-    "apps/web/src/components/TicketForm.tsx": ["files"],
     "apps/web/src/components/ui/select.tsx": ["exports"],
     "apps/web/src/components/ui/sheet.tsx": ["exports"],
     "apps/web/src/lib/needs-you.ts": ["exports"],

@@ -1,12 +1,14 @@
 import {
   ProviderKey,
   RunStep,
+  Size,
   TierKey,
   type Route,
   type RoutingConfig,
   type StepTier,
   UiStep,
 } from "@andy/contracts";
+import { stepGroup } from "@andy/domain";
 import {
   HARNESS_LABELS,
   PROVIDER_LABELS,
@@ -18,11 +20,38 @@ import {
 } from "@/lib/settings-labels";
 
 /** The parts of a routing config the Models editor changes. */
-export type RoutingFields = Pick<RoutingConfig, "providers" | "tiers" | "steps" | "modes">;
+export type RoutingFields = Pick<
+  RoutingConfig,
+  "providers" | "tiers" | "steps" | "modes" | "sizeTiers"
+>;
 
 /** A part of the editor a change sits in, so its "Saved" cue shows there (AI-376). */
 export type RoutingPart =
-  `tier:${TierKey}` | `step:${RunStep}` | `mode:${UiStep}` | `provider:${ProviderKey}`;
+  | `tier:${TierKey}`
+  | `step:${RunStep}`
+  | `size:${Size}`
+  | `mode:${UiStep}`
+  | `provider:${ProviderKey}`;
+
+/** A routing change log part in words (`sizeTiers` reads "tiers by size"; AI-634). */
+export const routingPartName = (part: string) => (part === "sizeTiers" ? "tiers by size" : part);
+
+/**
+ * The sizes on Frontier and the background steps that run by size (AI-634): together, every
+ * automatic run of those sizes uses Frontier. Empty sizes when either is empty.
+ */
+export function frontierSizes(
+  sizeTiers: RoutingConfig["sizeTiers"],
+  steps: RoutingConfig["steps"],
+): { sizes: Size[]; steps: string[] } {
+  const bySize = RunStep.options.filter(
+    (s) => steps[s] === "by_size" && stepGroup(s) === "background",
+  );
+  const sizes = Size.options.filter((z) => sizeTiers[z] === "frontier");
+  return bySize.length === 0 || sizes.length === 0
+    ? { sizes: [], steps: [] }
+    : { sizes, steps: bySize.map((s) => STEP_LABELS[s].name) };
+}
 
 export interface RoutingChange {
   part: RoutingPart;
@@ -84,7 +113,7 @@ function providerSummary(
 
 /**
  * Every unsaved change between the last saved routing and the draft, in the order the page shows
- * them (modes, tiers, steps, providers). The save bar counts and names them.
+ * them (modes, tiers, steps, sizes, providers). The save bar counts and names them.
  */
 export function routingChanges(saved: RoutingFields, draft: RoutingFields): RoutingChange[] {
   const changes: RoutingChange[] = [];
@@ -109,6 +138,13 @@ export function routingChanges(saved: RoutingFields, draft: RoutingFields): Rout
     changes.push({
       part: `step:${step}`,
       summary: `${STEP_LABELS[step].name}: ${stepTierName(saved.steps[step])} → ${stepTierName(draft.steps[step])}`,
+    });
+  }
+  for (const size of Size.options) {
+    if (saved.sizeTiers[size] === draft.sizeTiers[size]) continue;
+    changes.push({
+      part: `size:${size}`,
+      summary: `${size} tickets: ${TIER_LABELS[saved.sizeTiers[size]].name} → ${TIER_LABELS[draft.sizeTiers[size]].name}`,
     });
   }
   for (const key of ProviderKey.options) {

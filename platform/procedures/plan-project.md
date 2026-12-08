@@ -18,7 +18,7 @@ Procedure for project planning (AI-65: Project planning baked into the flow; ADR
 2. **First: a walking skeleton.** The thinnest end-to-end path that runs in the brief's first environment, with CI and the brief's quality bar in place. Features come after.
 3. **Each milestone is usable on its own**: when it closes, someone can do something new. Order by the brief's goals, most important first, after any milestone they depend on.
 4. **Three to eight milestones** for a new project. Anything later or unsure becomes one last "Later" milestone, or an Open item in `summary`.
-5. **Title**: a short name (at most 60 characters) without the number: "Log a run by hand", not "M2: Phase 2".
+5. **Title**: becomes its epic's title: 3 to 7 words (at most 60 characters), verb first, the outcome, in the brief's terms, no number: "Log a run by hand", not "M2: Phase 2".
 6. **Goal**: one sentence, who can do what when it is done.
 7. **Done when**: two to five checks Andy can verify in minutes by looking: a URL that loads, a command that passes, a flow he can try, a number on a dashboard. Not "code is clean" or "well tested": the quality bar applies to every milestone already.
 8. **Candidate tickets** (`slices`): rough, one line each, for orientation only; refinement cuts the real tickets later. At most ten.
