@@ -4,6 +4,7 @@ import { InMemoryWorkTracker, NeedsYouCause, NEEDS_YOU_NOTE_MAX } from "@andy/co
 import {
   adviceLine,
   CAUSE_ADVICE,
+  CAUSE_RULES,
   failureReason,
   flagForAndy,
   linkedPullRequest,
@@ -14,6 +15,7 @@ import {
   needsYouReasonOf,
   questionsFlag,
   questionsReason,
+  RUN_RESTART,
   systemReasonOf,
   taskLinkLabel,
 } from "./needs-you-reason";
@@ -284,6 +286,43 @@ describe("needsYouAction (AI-533)", () => {
       url: PR.url,
     });
     expect(needsYouAction(flagged("merge_hold"), null)).toBeNull();
+  });
+
+  // The guard (AI-656): a Needs-you box never leads with a dead end.
+  it("GivenEveryCause_WhenActed_ThenAnActionThatCanSettleItAndNoRestartThatRepeats", () => {
+    for (const cause of NeedsYouCause.options) {
+      const rule = CAUSE_RULES[cause];
+      const action = needsYouAction(flagged(cause), PR);
+      if (rule.action.kind === "ask") {
+        expect(action, cause).toBeNull();
+        continue;
+      }
+      expect(action, `${cause} has no action`).not.toBeNull();
+      expect(action?.label.length, cause).toBeGreaterThan(0);
+      if (rule.restart === "repeats") expect(action?.kind, `${cause} repeats`).not.toBe("start");
+      if (action?.kind === "start") expect(rule.restart, cause).not.toBe("none");
+      if (action?.kind === "link") expect(action.url, cause).toMatch(/^https:\/\//);
+    }
+  });
+
+  it("GivenEveryFailedTaskKind_WhenActed_ThenARestartOnlyWhereItCanHelp", () => {
+    for (const kind of Object.keys(RUN_RESTART) as RunNeedsYouReason["kind"][]) {
+      const action = needsYouAction(
+        needsYouAdvice({ needsAttention: true, needsYouReason: reason({ kind }) })!,
+        null,
+      );
+      expect(action, kind).not.toBeNull();
+      if (RUN_RESTART[kind] === "repeats") expect(action?.kind, kind).not.toBe("start");
+    }
+  });
+
+  it("GivenRefineHasNothingLeftToAskOrHitItsCap_WhenActed_ThenRefineWithClaudeNotAnotherRun", () => {
+    for (const cause of ["not_ready", "refine_cap"] as const) {
+      expect(needsYouAction(flagged(cause), null), cause).toEqual({
+        kind: "refine_chat",
+        label: "Refine with Claude",
+      });
+    }
   });
 
   it("GivenOtherCauses_WhenActed_ThenMoveSettingsOrRunbook", () => {

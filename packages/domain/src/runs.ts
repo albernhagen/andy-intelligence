@@ -416,7 +416,9 @@ export class RunService {
     actor: EventActor,
   ): Promise<Run> {
     requireCan(actor, "start_run", projectId);
-    return this.start(projectId, ticketId, step);
+    // Andy's own start: the per-ticket run caps bound automatic spend only (ADR-0191, AI-656),
+    // so a Needs-you box's restart after a cap runs instead of failing the same way.
+    return this.start(projectId, ticketId, step, undefined, { byOwner: true });
   }
 
   /**
@@ -1002,6 +1004,8 @@ export class RunService {
    * the launch's first `maxRuns` agent tasks, so concurrent dispatches can't overshoot it.
    * Retries (`retryOf`, the watchdog's) carry no slot on purpose: each story's retries are bounded
    * by MAX_RUN_ATTEMPTS, and they count toward the launch's usage, so no new story starts after.
+   * `byOwner` (`request`, Andy's start): the per-ticket refine, plan and build caps don't apply
+   * (ADR-0191: caps bound automatic spend); the dials and spend caps still do.
    */
   async start(
     projectId: string,
@@ -1013,6 +1017,7 @@ export class RunService {
       runner?: Runner;
       night?: NightSlot;
       fallback?: RouteFallback;
+      byOwner?: boolean;
     } = {},
   ): Promise<Run> {
     if (!STARTABLE_STEPS.includes(step as StartableStep)) {
@@ -1034,14 +1039,15 @@ export class RunService {
     if (!retryOf) await this.checkRoute(ticket, project, opts.runner);
     const questions = await this.tracker.listQuestions({ ticketId, status: "answered" });
     let approved: Run | null = null;
-    if (startable === "refine") await this.checkRefinable(ticket);
+    const capped = !opts.byOwner;
+    if (startable === "refine") await this.checkRefinable(ticket, capped);
     else {
       if (!project.buildEnabled) {
         throw new DomainError("not_buildable", `builds are off for project ${project.key}`, [
           "Andy turns them on in /projects after the live sandbox proof (runbook agent-runs.md §9)",
         ]);
       }
-      await this.checkBuildable(await this.withEpic(ticket), project);
+      await this.checkBuildable(await this.withEpic(ticket), project, capped);
       const plan = await this.planStateOf(ticket, questions, project.planApproval);
       if (startable === "build") {
         // AI-386: a build that stopped for packages its plan didn't name gets a plan first,
@@ -1053,7 +1059,7 @@ export class RunService {
         startable = gate.step;
         if (startable === "build") checkPlanPackages(ticket, approved, !!opts.runner);
       }
-      if (startable === "plan") await this.checkPlannable(ticket, plan);
+      if (startable === "plan") await this.checkPlannable(ticket, plan, capped);
     }
     const repo = project.repos[0];
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
@@ -2188,10 +2194,11 @@ export class RunService {
   }
 
   /** At most MAX_PLAN_RUNS_PER_TICKET plan runs; none while one is in flight. */
-  private async checkPlannable(ticket: Ticket, state: PlanState): Promise<void> {
+  private async checkPlannable(ticket: Ticket, state: PlanState, capped = true): Promise<void> {
     if (state.kind === "planning") {
       throw new DomainError("run_limit", `${ticket.key} already has a plan task in flight`);
     }
+    if (!capped) return;
     const plans = (await this.runs.listForTicket(ticket.projectId, ticket.id)).filter(
       (r) => r.step === "plan" && wasDispatched(r),
     );
@@ -2297,9 +2304,9 @@ export class RunService {
 
   /**
    * Builds run on a Ready or In progress ticket that meets the Definition of Ready, whose
-   * blockers are Done, at most MAX_BUILD_RUNS_PER_TICKET times.
+   * blockers are Done, at most MAX_BUILD_RUNS_PER_TICKET times unless `capped` is false (Andy's start).
    */
-  private async checkBuildable(ticket: Ticket, project: Project): Promise<void> {
+  private async checkBuildable(ticket: Ticket, project: Project, capped = true): Promise<void> {
     if (!isDispatchable(ticket, project)) {
       const mine = resolveWorker(ticket, project) === "me";
       throw new DomainError(
@@ -2333,6 +2340,7 @@ export class RunService {
         "blockers must be Done first",
       ]);
     }
+    if (!capped) return;
     const builds = (await this.runs.listForTicket(ticket.projectId, ticket.id)).filter(
       (r) => r.step === "build" && wasDispatched(r),
     );
@@ -2510,7 +2518,7 @@ export class RunService {
    * Refine runs on an Up-next ticket (an epic too, AI-115), with no open questions (answer them first: the next pass
    * sees the answers), at most MAX_REFINE_RUNS_PER_TICKET times.
    */
-  private async checkRefinable(ticket: Ticket): Promise<void> {
+  private async checkRefinable(ticket: Ticket, capped = true): Promise<void> {
     if (ticket.stage !== "backlog") {
       throw new DomainError("not_refinable", `${ticket.key} is in ${ticket.stage}`, [
         "refine runs on Up next tickets; move it back to Backlog, then into Up next, to re-refine",
@@ -2530,6 +2538,7 @@ export class RunService {
         "answer them first, so the next refine pass sees the answers",
       ]);
     }
+    if (!capped) return;
     const refines = (await this.runs.listForTicket(ticket.projectId, ticket.id)).filter(
       (r) => r.step === "refine" && wasDispatched(r),
     );

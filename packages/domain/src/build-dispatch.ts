@@ -436,7 +436,7 @@ export class BuildDispatcher {
     if (builds.length >= MAX_BUILD_RUNS_PER_TICKET) {
       await this.flag(
         ticket,
-        `Build ran ${builds.length} times without a merged change. Finish the ticket by hand.`,
+        `Build ran ${builds.length} times without a merged change. Read the last task's reason, then start it again from the ticket (your own start isn't capped) or send it back to refine.`,
         "build_cap",
       );
       return null;
@@ -488,7 +488,7 @@ export class BuildDispatcher {
     if (plans.length >= MAX_PLAN_RUNS_PER_TICKET) {
       await this.flag(
         ticket,
-        `Plan ran ${plans.length} times without an approved plan. Finish the ticket by hand or set the project's plan approval to none.`,
+        `Plan ran ${plans.length} times without an approved plan. Start it again from the ticket (your own start isn't capped), or set the project's plan approval to none.`,
         "build_cap",
       );
       return false;

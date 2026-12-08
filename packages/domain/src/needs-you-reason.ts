@@ -71,7 +71,7 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
   not_ready: {
     headline: "The ticket isn't ready to build",
     nextStep:
-      "Fill what the Definition of Ready misses on the ticket, then move it to Ready, or run refine again.",
+      "Refine with Claude on the ticket to fill what the Definition of Ready misses, then apply it.",
   },
   verifying_stuck: {
     headline: "Stuck in Verifying for over 2 hours",
@@ -99,11 +99,13 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
   },
   refine_cap: {
     headline: "Refine gave up on this ticket",
-    nextStep: "Finish the ticket's fields by hand and move it to Ready, or run refine again.",
+    nextStep:
+      "Refine with Claude on the ticket to fill what the Definition of Ready misses, then apply it.",
   },
   build_cap: {
     headline: "Building gave up on this ticket",
-    nextStep: "Finish the ticket by hand, or fix what the note names and start it again.",
+    nextStep:
+      "Read the last task's reason, then start it again (your own start isn't capped), or move the ticket back to Backlog to refine it.",
   },
   start_failed: {
     headline: "A task couldn't start",
@@ -157,12 +159,6 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
   },
 };
 
-const MOVES_TO_DONE: ReadonlySet<NeedsYouCause> = new Set([
-  "verifying_stuck",
-  "verifying_moved_by_hand",
-  "verify_cap",
-]);
-
 /**
  * The advice for a flagged ticket; null when it isn't flagged or nothing explains it. A flagged
  * ticket in Verifying with no stored reason (flagged by hand, or before ADR-0189) gets the
@@ -209,7 +205,7 @@ function systemAdvice(r: Omit<SystemNeedsYouReason, "note"> & { note: string }):
     headline: words.headline,
     reason: r.note,
     nextStep: words.nextStep,
-    move: MOVES_TO_DONE.has(r.cause) || r.cause === "todo" ? "done" : null,
+    move: CAUSE_RULES[r.cause].action.kind === "move" ? "done" : null,
     step: r.run?.step ?? null,
     runId: r.run?.id ?? verifyRun,
     logUrl: null,
@@ -242,19 +238,13 @@ export interface NeedsYouLink {
   url: string;
 }
 
-/** Causes settled on the ticket's pull request: its link leads the box. */
-const PR_CAUSES: ReadonlySet<NeedsYouCause> = new Set([
-  "merge_failed",
-  "merge_hold",
-  "fix_cap",
-  "sync_cap",
-  "pr_closed",
-  "night_report",
-]);
+/** Causes settled on the ticket's pull request (its link leads the box), besides `pr` actions. */
+const PR_LINK_CAUSES: ReadonlySet<NeedsYouCause> = new Set(["pr_closed"]);
 
 /** Whether its links need the ticket's PR: read the history only then. */
 export function adviceNeedsPr(advice: NeedsYouAdvice): boolean {
-  return advice.cause !== null && PR_CAUSES.has(advice.cause);
+  const cause = advice.cause;
+  return cause !== null && (CAUSE_RULES[cause].action.kind === "pr" || PR_LINK_CAUSES.has(cause));
 }
 
 /**
@@ -281,27 +271,113 @@ export const EPIC_FIXUP_RUNBOOK =
  * The Needs-you box's one primary action (AI-533): it performs or opens the recommended next
  * step. `start`: start that agent task on the ticket. `move`: move the ticket to Done. `link`: an
  * https page (the PR, a task log, a runbook). `task`: the task's page in the app. `settings`: a
- * section of the project's settings.
+ * section of the project's settings. `refine_chat`: the ticket's Refine with Claude chat (MCP
+ * `refine_chat`), where Andy fills what the Definition of Ready misses (AI-656).
  */
 export type NeedsYouAction =
   | { kind: "start"; step: "refine" | "plan" | "build"; label: string }
   | { kind: "move"; to: "done"; label: string }
   | { kind: "link"; label: string; url: string }
   | { kind: "task"; label: string; runId: string }
-  | { kind: "settings"; label: string; section: "models" };
+  | { kind: "settings"; label: string; section: "models" }
+  | { kind: "refine_chat"; label: string };
 
-const START_BY_CAUSE: Partial<
-  Record<NeedsYouCause, { step: "refine" | "plan" | "build"; label: string }>
-> = {
-  not_ready: { step: "refine", label: "Run refine again" },
-  refine_cap: { step: "refine", label: "Run refine again" },
-  verify_failed: { step: "build", label: "Start a fix build" },
-  deploy_failed: { step: "build", label: "Start a fix build" },
-  build_cap: { step: "build", label: "Start build again" },
-  pr_closed: { step: "build", label: "Start a build again" },
-  night_skipped: { step: "build", label: "Start build" },
-  plan_rejected: { step: "plan", label: "Start plan task again" },
-  main_red_fix: { step: "build", label: "Start fix build" },
+/**
+ * Whether starting the same agent task again can settle a cause (AI-656):
+ * - `repeats`: it fails the same way (a cap, a broken route, refine with nothing left to ask), so
+ *   the cause may never offer a `start` of that task;
+ * - `may_repeat`: it can help when something changed (a fix landed, a flake), not always;
+ * - `helps`: the restart carries what settles it (a fix build gets the failed criteria);
+ * - `none`: no agent task is involved (a move, a merge, a question).
+ */
+export type RestartHelps = "repeats" | "may_repeat" | "helps" | "none";
+
+/** How a cause is settled from the web (and MCP): its primary action and whether a restart helps. */
+export interface CauseRule {
+  /** `ask`: its own cards are the ask (questions, plans); `pr`: its PR, once known. */
+  action:
+    | { kind: "ask" }
+    | { kind: "pr" }
+    | { kind: "move" }
+    | { kind: "start"; step: "refine" | "plan" | "build"; label: string }
+    | { kind: "settings"; label: string; section: "models" }
+    | { kind: "link"; label: string; url: string }
+    | { kind: "refine_chat"; label: string };
+  restart: RestartHelps;
+}
+
+/**
+ * Every cause's action (AI-656). A new cause can't compile without one, and
+ * `needs-you-reason.test.ts` refuses a `start` for a cause whose restart `repeats` and a cause with
+ * no action. Per-ticket run caps don't refuse Andy's own start (ADR-0191: only automatic spend
+ * is capped), so a cap cause's start does run.
+ */
+export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
+  questions: { action: { kind: "ask" }, restart: "none" },
+  plan_review: { action: { kind: "ask" }, restart: "none" },
+  // Refine said it has nothing more to ask: another refine run learns nothing new.
+  not_ready: {
+    action: { kind: "refine_chat", label: "Refine with Claude" },
+    restart: "repeats",
+  },
+  verifying_stuck: { action: { kind: "move" }, restart: "none" },
+  verifying_moved_by_hand: { action: { kind: "move" }, restart: "none" },
+  verify_failed: {
+    action: { kind: "start", step: "build", label: "Start a fix build" },
+    restart: "helps",
+  },
+  verify_cap: { action: { kind: "move" }, restart: "none" },
+  deploy_failed: {
+    action: { kind: "start", step: "build", label: "Start a fix build" },
+    restart: "may_repeat",
+  },
+  // Three refine runs already ran: talk it through instead of a fourth blind run.
+  refine_cap: {
+    action: { kind: "refine_chat", label: "Refine with Claude" },
+    restart: "repeats",
+  },
+  build_cap: {
+    action: { kind: "start", step: "build", label: "Start build again" },
+    restart: "may_repeat",
+  },
+  // A broken route fails every start until the routing or the ticket's pin changes.
+  start_failed: {
+    action: { kind: "settings", label: "Open model settings", section: "models" },
+    restart: "repeats",
+  },
+  fix_cap: { action: { kind: "pr" }, restart: "none" },
+  sync_cap: { action: { kind: "pr" }, restart: "none" },
+  pr_closed: {
+    action: { kind: "start", step: "build", label: "Start a build again" },
+    restart: "may_repeat",
+  },
+  merge_hold: { action: { kind: "pr" }, restart: "none" },
+  merge_failed: { action: { kind: "pr" }, restart: "none" },
+  plan_rejected: {
+    action: { kind: "start", step: "plan", label: "Start plan task again" },
+    restart: "helps",
+  },
+  epic_sync: {
+    action: { kind: "link", label: "Open the fix-up runbook", url: EPIC_FIXUP_RUNBOOK },
+    restart: "none",
+  },
+  night_skipped: {
+    action: { kind: "start", step: "build", label: "Start build" },
+    restart: "helps",
+  },
+  night_report: { action: { kind: "pr" }, restart: "none" },
+  todo: { action: { kind: "move" }, restart: "none" },
+  main_red_fix: {
+    action: { kind: "start", step: "build", label: "Start fix build" },
+    restart: "helps",
+  },
+};
+
+/** Whether a failed task's restart can help, by its kind (AI-656; AI-653 classifies further). */
+export const RUN_RESTART: Record<RunNeedsYouReason["kind"], RestartHelps> = {
+  task_failed: "may_repeat",
+  platform_failed: "repeats",
+  task_lost: "helps",
 };
 
 const isStartable = (step: RunStep | null): step is "refine" | "plan" | "build" =>
@@ -321,27 +397,23 @@ export function needsYouAction(
     ? ({ kind: "task", label: taskLinkLabel(advice), runId: advice.runId } as const)
     : null;
   if (advice.kind !== "system") {
-    if (advice.kind === "platform_failed") {
-      return log ? { kind: "link", label: "Open the task log", url: log } : task;
+    if (RUN_RESTART[advice.kind] !== "repeats" && isStartable(advice.step)) {
+      return { kind: "start", step: advice.step, label: `Start ${advice.step} task again` };
     }
-    return isStartable(advice.step)
-      ? { kind: "start", step: advice.step, label: `Start ${advice.step} task again` }
-      : task;
+    return log ? { kind: "link", label: "Open the task log", url: log } : task;
   }
-  const cause = advice.cause;
-  if (!cause || cause === "questions" || cause === "plan_review") return null;
-  if (advice.move === "done") return { kind: "move", to: "done", label: "Move to Done" };
-  const start = START_BY_CAUSE[cause];
-  if (start) return { kind: "start", ...start };
-  if (cause === "start_failed") {
-    return { kind: "settings", label: "Open model settings", section: "models" };
+  if (!advice.cause) return null;
+  const rule = CAUSE_RULES[advice.cause].action;
+  switch (rule.kind) {
+    case "ask":
+      return null;
+    case "move":
+      return { kind: "move", to: "done", label: "Move to Done" };
+    case "pr":
+      return pr ? { kind: "link", label: `Open PR #${pr.number}`, url: pr.url } : null;
+    default:
+      return rule;
   }
-  if (cause === "epic_sync") {
-    return { kind: "link", label: "Open the fix-up runbook", url: EPIC_FIXUP_RUNBOOK };
-  }
-  if (PR_CAUSES.has(cause) && pr)
-    return { kind: "link", label: `Open PR #${pr.number}`, url: pr.url };
-  return null;
 }
 
 /** A pull request page on github.com; group 1 is `owner/repo`. */
