@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ProviderKey, Route, RunStep, TierKey, Timestamp } from "./common";
+import { ProviderKey, Route, RunStep, Size, TierKey, Timestamp } from "./common";
 
 /**
  * Model routing config (M9: Add Jules + model routing, AI-230: M9.3). One stored document for
@@ -127,6 +127,28 @@ const StepModes = z.preprocess(
   z.record(UiStep, StepMode),
 );
 
+/**
+ * Which tier a ticket of each size runs on when its step is `by_size` (AI-634): ADR-0058's
+ * mapping as the default (S fast, M and L strong). A ticket or epic tier pin still wins.
+ */
+export const DEFAULT_SIZE_TIERS = {
+  S: "fast",
+  M: "strong",
+  L: "strong",
+} as const satisfies Record<Size, TierKey>;
+
+/** Each size's tier; unset (configs stored before AI-634) or a missing size reads as its default. */
+const SizeTiers = z.preprocess(
+  (v) =>
+    v === undefined
+      ? { ...DEFAULT_SIZE_TIERS }
+      : v && typeof v === "object" && !Array.isArray(v)
+        ? { ...DEFAULT_SIZE_TIERS, ...v }
+        : v,
+  z.record(Size, TierKey),
+);
+export type SizeTiers = Record<Size, TierKey>;
+
 /** Every field but the scope and the store's stamp: what `put` takes. */
 const routingFields = {
   providers: Providers,
@@ -134,6 +156,8 @@ const routingFields = {
   steps: StepTiers,
   /** Each UI step's mode (AI-531): inline or agent. */
   modes: StepModes,
+  /** Each ticket size's tier for `by_size` steps (AI-634). */
+  sizeTiers: SizeTiers,
 };
 
 const scopeFields = {

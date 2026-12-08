@@ -56,7 +56,7 @@ Step 1 of AI-285: Web UI and MCP parity: every action in both, enforced by a tes
 | Model catalog: read, confirm a price (history web only) | `GET /models/catalog`, `PUT …/{modelId}/price`, `…/changes` | `get_model_catalog`, `confirm_model_price` |
 | Spend caps: read, set, history, revert (project, global) | `GET …/spend`, `PUT …/spend-caps`, `GET`/`PUT /spend-caps`, `…/changes`, revert | `get_spend`, `set_spend_caps`, `set_global_spend_caps`, `list_spend_cap_changes`, `revert_spend_cap_change`                |
 | Spend per provider | `GET …/spend/providers` | `get_spend` (`byProvider`, AI-288) |
-| Routing: read, edit (global, project), confirm a project's, history, revert | `GET`/`PUT /routing`, `PUT …/routing`, `POST …/routing/confirm`, `GET /routing/changes`, revert | `get_routing`, `set_tier_routes`, `set_provider_routing`, `set_step_tier`, `set_step_mode`, `confirm_routing`, `list_routing_changes`, `revert_routing_change` |
+| Routing: read, edit (global, project), confirm a project's, history, revert | `GET`/`PUT /routing`, `PUT …/routing`, `POST …/routing/confirm`, `GET /routing/changes`, revert | `get_routing`, `set_tier_routes`, `set_provider_routing`, `set_step_tier`, `set_size_tier`, `set_step_mode`, `confirm_routing`, `list_routing_changes`, `revert_routing_change` |
 | Who am I                                                 | `GET /me`                                                                       | `status` (`signedInAs`)                                                                                                    |
 | Ranked Ready list with scores and filters | The board's Ready lane filters (AI-343); `GET …/ready` | `list_ready` |
 

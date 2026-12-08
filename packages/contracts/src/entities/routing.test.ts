@@ -9,8 +9,16 @@ import {
 
 /** AI-230: M9.3: the routing config schema and today's default. */
 describe("routing config", () => {
-  const { scope, projectId, providers, tiers, steps, modes } = DEFAULT_ROUTING;
-  const input: RoutingConfigInput = { scope, projectId, providers, tiers, steps, modes };
+  const { scope, projectId, providers, tiers, steps, modes, sizeTiers } = DEFAULT_ROUTING;
+  const input: RoutingConfigInput = {
+    scope,
+    projectId,
+    providers,
+    tiers,
+    steps,
+    modes,
+    sizeTiers,
+  };
   const edit = (change: (c: RoutingConfigInput) => void) => {
     const copy = structuredClone(input);
     change(copy);
@@ -31,6 +39,20 @@ describe("routing config", () => {
     expect(RoutingConfig.parse(partial).modes.plan).toBe("agent");
     expect(RoutingConfig.parse(partial).modes.brief).toBe("inline");
     expect(RoutingConfig.safeParse({ ...old, modes: { brief: "maybe" } }).success).toBe(false);
+  });
+
+  it("GivenAConfigStoredBeforeSizeTiers_WhenRead_ThenSizesMapToTheDefaultTiers", () => {
+    const old = structuredClone(DEFAULT_ROUTING) as Record<string, unknown>;
+    delete old.sizeTiers;
+    expect(RoutingConfig.parse(old).sizeTiers).toEqual({ S: "fast", M: "strong", L: "strong" });
+    const partial = { ...old, sizeTiers: { L: "frontier" } };
+    expect(RoutingConfig.parse(partial).sizeTiers).toEqual({
+      S: "fast",
+      M: "strong",
+      L: "frontier",
+    });
+    expect(RoutingConfig.safeParse({ ...old, sizeTiers: { S: "huge" } }).success).toBe(false);
+    expect(RoutingConfig.safeParse({ ...old, sizeTiers: { XL: "fast" } }).success).toBe(false);
   });
 
   it("GivenAConfigStoredBeforeTheProjectTaskSteps_WhenRead_ThenTheyReadAsStrong", () => {

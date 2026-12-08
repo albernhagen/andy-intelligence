@@ -44,7 +44,7 @@ export function branchFor(ticketKey: string, runId: string): string {
 
 /**
  * A run's tier and route (AI-238: M9.6): the ticket's tier from `tierFor` (`overrides.tier`
- * wins, else from size; fast without a size), then `resolveRoute` under the project's routing.
+ * wins, else its size's tier in the routing's `sizeTiers`; fast without a size), then `resolveRoute` under the project's routing.
  * Pass the ticket with its epic's overrides (`withEpicOverrides`), so an epic's pin and tier
  * apply. With `DEFAULT_ROUTING`: Fable, Opus, Sonnet, Haiku for frontier,
  * strong, fast, cheap (`DEFAULT_TIER_MODELS`).
@@ -63,7 +63,12 @@ export function buildRoute(
   routing: EffectiveRouting = effectiveRouting(DEFAULT_ROUTING, null),
   step: RunStep = "build",
 ): ResolvedRoute {
-  return resolveRoute(step, tierFor(ticket) ?? "fast", routing, ticket.overrides.modelPin);
+  return resolveRoute(
+    step,
+    tierFor(ticket, null, routing.sizeTiers) ?? "fast",
+    routing,
+    ticket.overrides.modelPin,
+  );
 }
 
 /** Every route `step` may try for the ticket, in order, as `buildRoute` would (AI-261: M10.14). */
@@ -72,8 +77,12 @@ export function buildCandidates(
   routing: EffectiveRouting,
   step: RunStep,
 ): RouteCandidate[] {
-  return routeCandidates(step, tierFor(ticket) ?? "fast", routing, ticket.overrides.modelPin)
-    .candidates;
+  return routeCandidates(
+    step,
+    tierFor(ticket, null, routing.sizeTiers) ?? "fast",
+    routing,
+    ticket.overrides.modelPin,
+  ).candidates;
 }
 
 /**

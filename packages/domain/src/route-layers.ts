@@ -1,16 +1,16 @@
-import type {
-  Project,
-  RouteLayer,
-  RoutingConfig,
-  RunStep,
-  Ticket,
-  TicketOverrides,
-  TicketRouting,
+import {
+  DEFAULT_SIZE_TIERS,
+  type Project,
+  type RouteLayer,
+  type RoutingConfig,
+  type RunStep,
+  type Ticket,
+  type TicketOverrides,
+  type TicketRouting,
 } from "@andy/contracts";
 import { buildRoute } from "./builds";
 import { withEpicOverrides } from "./overrides";
 import { effectiveRouting } from "./route-resolver";
-import { TIER_FOR_SIZE } from "./tiers";
 import { resolveWorker } from "./worker";
 
 /**
@@ -73,12 +73,13 @@ export function routeLayers(input: {
     stepTier !== "by_size"
       ? { layer: configLayer(projectConfig), epicKey: null, note: `the ${step} step's tier` }
       : (overrideSource("tier", ticket, epic) ?? {
-          layer: "global",
+          // The size map is part of the routing config (AI-634), so it is that layer's.
+          layer: configLayer(projectConfig),
           epicKey: null,
           note:
             ticket.size === null
               ? "no size yet, so fast"
-              : `size ${ticket.size} → ${TIER_FOR_SIZE[ticket.size]}`,
+              : `size ${ticket.size} → ${(routing.sizeTiers ?? DEFAULT_SIZE_TIERS)[ticket.size]}`,
         });
 
   // A usable pin is the first candidate, so it is the route exactly when nothing was skipped

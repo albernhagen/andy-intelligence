@@ -1,6 +1,6 @@
 ---
 title: Tier is computed from size; `overrides.tier` pins one
-status: accepted
+status: accepted (size → tier map amended by ADR-0232)
 date: 2026-11-05
 amends: ARCHITECTURE §4.2, §5, §10.4
 ---

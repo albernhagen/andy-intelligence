@@ -7,6 +7,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { useSaveRouting } from "@/lib/queries";
 import { PROVIDER_LABELS } from "@/lib/settings-labels";
 import { ProviderSettings } from "./ProviderSettings";
+import { SizeTiers } from "./SizeTiers";
 import { StepModes } from "./StepModes";
 import { StepTiers } from "./StepTiers";
 import { TierCard } from "./TierCard";
@@ -14,14 +15,20 @@ import { routeKey, routingErrors } from "./routing-errors";
 import { routingChanges, type RoutingFields, type RoutingPart } from "./routing-diff";
 
 const fieldsOf = (c: RoutingConfig): RoutingFields =>
-  structuredClone({ providers: c.providers, tiers: c.tiers, steps: c.steps, modes: c.modes });
+  structuredClone({
+    providers: c.providers,
+    tiers: c.tiers,
+    steps: c.steps,
+    modes: c.modes,
+    sizeTiers: c.sizeTiers,
+  });
 
 /** "Cmd+S" on a Mac, "Ctrl+S" elsewhere, for the Save button's key hint. */
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
 /**
  * The routing editor for global (`projectId` null) or one project (AI-376: Models). Every change
- * (a route, a step's tier, a provider's switch or levels) collects in one bar at the bottom: how
+ * (a route, a step's tier, a size's tier, a provider's switch or levels) collects in one bar at the bottom: how
  * many, what each is, an optional reason for the change log, Discard and Save (Cmd+S). Save sends
  * the whole draft against the version it was read at, as one change. When it lands, each changed
  * card or row says "Saved" where the change was made; a refusal keeps the draft and puts each of
@@ -170,12 +177,22 @@ export function RoutingEditor({
         </div>
       </section>
       <div className="grid gap-4 lg:grid-cols-[3fr_2fr]">
-        <StepTiers
-          steps={draft.steps}
-          edited={(s) => edited.has(`step:${s}`)}
-          saved={(s) => isSaved(`step:${s}`)}
-          onChange={(steps) => edit({ ...draft, steps })}
-        />
+        <div className="flex flex-col gap-4">
+          <StepTiers
+            steps={draft.steps}
+            edited={(s) => edited.has(`step:${s}`)}
+            saved={(s) => isSaved(`step:${s}`)}
+            onChange={(steps) => edit({ ...draft, steps })}
+          />
+          <SizeTiers
+            projectId={projectId}
+            sizeTiers={draft.sizeTiers}
+            steps={draft.steps}
+            edited={(z) => edited.has(`size:${z}`)}
+            saved={(z) => isSaved(`size:${z}`)}
+            onChange={(sizeTiers) => edit({ ...draft, sizeTiers })}
+          />
+        </div>
         <ProviderSettings
           key={loads}
           providers={draft.providers}

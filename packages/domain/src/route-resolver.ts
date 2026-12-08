@@ -21,6 +21,8 @@ export interface EffectiveRouting {
   steps: RoutingConfig["steps"];
   /** Each UI step's mode (AI-531); unset reads as inline. */
   modes?: RoutingConfig["modes"];
+  /** Each ticket size's tier for `by_size` steps (AI-634); unset reads as `DEFAULT_SIZE_TIERS`. */
+  sizeTiers?: RoutingConfig["sizeTiers"];
 }
 
 const sameRoute = (a: Route, b: Route) =>
@@ -69,6 +71,7 @@ export function effectiveRouting(
     tiers: base.tiers,
     steps: base.steps,
     modes: base.modes,
+    sizeTiers: base.sizeTiers,
   };
 }
 

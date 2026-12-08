@@ -157,7 +157,7 @@ export interface RoutingLabel {
   description: string;
 }
 
-/** Tiers: what each is for. Sizes map S → Fast, M and L → Strong (`TIER_FOR_SIZE`). */
+/** Tiers: what each is for. Sizes map S → Fast, M and L → Strong by default (`sizeTiers`, AI-634). */
 export const TIER_LABELS: Record<TierKey, RoutingLabel> = {
   frontier: {
     name: "Frontier",
