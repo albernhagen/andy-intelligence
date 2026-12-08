@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { ExternalLink } from "lucide-react";
 import type { Ticket } from "@andy/contracts";
 import {
+  FAILURE_CAUSE_LABEL,
   linkedPullRequest,
   needsYouAction,
   needsYouAdvice,
@@ -29,6 +30,7 @@ import { InlineMarkdown, Markdown } from "@/components/Markdown";
  * (`needsYouAction`, AI-533): start the task again, move to Done, open the PR, the task, its log,
  * the settings section, or the ticket's Refine with Claude chat (AI-656). Secondary links lead to where it is settled (AI-505): the PR, the
  * task (for verify_failed, the verify report) and its log. A platform failure offers no restart.
+ * A failed task names its cause and evidence line (AI-653).
  * Open questions are their own ask, shown by the question cards. The text renders as safe markdown (AI-543).
  */
 export function NeedsYouWhy({ ticket }: { ticket: Ticket }) {
@@ -62,6 +64,19 @@ export function NeedsYouWhy({ ticket }: { ticket: Ticket }) {
         <Markdown breaks className="wrap-anywhere">
           {advice.reason}
         </Markdown>
+      )}
+      {advice.failure && (
+        // AI-653: the failure's cause, and the line that shows it (plain text: a log line).
+        <p className="text-xs text-muted-foreground">
+          <span className="font-medium">Cause: </span>
+          {FAILURE_CAUSE_LABEL[advice.failure.cause]}
+          {advice.platform && " · the platform's fault, not the ticket's"}
+          {advice.failure.evidence && advice.failure.evidence !== advice.reason && (
+            <code className="mt-1 block wrap-anywhere whitespace-pre-wrap">
+              {advice.failure.evidence}
+            </code>
+          )}
+        </p>
       )}
       <p>
         <span className="font-medium">What to do: </span>

@@ -203,6 +203,33 @@ describe("RunService build runs", () => {
     expect(events.some((e) => e.body?.includes(`its branch ${retryBranch} is kept`))).toBe(true);
   });
 
+  it("GivenTheExecutorRefusedTheAgentsChange_WhenReported_ThenTheTicketShowsTheExecutorsReasonNotTheAgentsSummary", async () => {
+    // AI-652: MEDI-12's agent succeeded, the executor refused its 23 MB patch, and the ticket
+    // showed the agent's own summary ("Moved the Go API…") as the reason.
+    const { ticket, run } = await started();
+    const why = "The change's added and edited files are 23178325 bytes; the cap is 5242880.";
+    const failed = { status: "failed" as const, executorError: why, summary: `${why}\n\nagent` };
+    await report(run, failed);
+    expect((await runs.get(run.id))!.error).toBe(why);
+    const retry = (await runs.listForTicket(projectId, ticket.id)).find((r) => r.attempt === 2)!;
+    await service.context(retry.id, retry.executor!);
+    await report(retry, failed);
+    const flagged = (await tracker.getTicket(projectId, ticket.id))!;
+    // AI-653: an executor limit is the platform's cause, so it is stored as platform_failed.
+    expect(flagged.needsYouReason).toMatchObject({ kind: "platform_failed", reason: why });
+    const comments = (await tracker.listEvents(projectId, ticket.id)).map((e) => e.body ?? "");
+    expect(comments.some((b) => b.startsWith(`The build task failed. ${why}`))).toBe(true);
+  });
+
+  it("GivenAnAgentThatSucceededButTheExecutorFailedThePublish_WhenReported_ThenTheRunFails", async () => {
+    const { run } = await started();
+    await report(run, { executorError: "The publish job failed (src/a.ts: protected path)." });
+    expect(await runs.get(run.id)).toMatchObject({
+      status: "failed",
+      error: "The publish job failed (src/a.ts: protected path).",
+    });
+  });
+
   it("GivenAChangeToToolingFiles_WhenReported_ThenTheyAreRecordedAndNamedOnTheTicket", async () => {
     const { ticket, run } = await started();
     await report(run, { pullRequest: `${REPO.url}/pull/9`, toolingFiles: ["package.json"] });

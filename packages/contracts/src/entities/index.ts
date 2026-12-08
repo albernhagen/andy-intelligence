@@ -212,6 +212,45 @@ const REFINE_REASON_MAX = 300;
 /** Longest stored reason a failed agent task leaves on its ticket (ADR-0177). */
 export const NEEDS_YOU_REASON_MAX = 300;
 
+/** Longest evidence quote a failure cause keeps (AI-653). */
+export const FAILURE_EVIDENCE_MAX = 200;
+
+/**
+ * Why an agent task failed, by fixed rules over its executor's reason, status and checks (AI-653,
+ * ADR-0236). `executor_limit`: the executor refused its change (patch cap, protected path, publish
+ * refused). `sandbox_blocked`: the sandbox denied a host, path or permission it needed.
+ * `setup_failed`: the executor failed before the agent ran (context, credential, packages).
+ * `checks_failed`: the project's checks fail on its code. `turn_limit`: it used all its turns.
+ * `timeout`: it passed its deadline. `quota`: a usage, rate or budget limit stopped it.
+ * `result_rejected`: the control plane rejected its result. `runner_lost`: a local runner went
+ * away. `unknown`: no rule matched.
+ */
+export const FailureCause = z.enum([
+  "executor_limit",
+  "sandbox_blocked",
+  "setup_failed",
+  "checks_failed",
+  "turn_limit",
+  "timeout",
+  "quota",
+  "result_rejected",
+  "runner_lost",
+  "unknown",
+]);
+export type FailureCause = z.infer<typeof FailureCause>;
+
+/**
+ * A failed task's cause and the one line that shows it (AI-653). `evidence` quotes the task's
+ * or executor's own words: untrusted text, plain text only. `platform`: the platform, not the
+ * ticket, is at fault, so starting the task again won't help.
+ */
+export const RunFailure = z.object({
+  cause: FailureCause,
+  evidence: z.string().max(FAILURE_EVIDENCE_MAX),
+  platform: z.boolean(),
+});
+export type RunFailure = z.infer<typeof RunFailure>;
+
 /**
  * Why a ticket waits on Andy after an agent task failed for good (ADR-0177), stored beside
  * `needsAttention` so the ticket page, the inbox and MCP say the same thing without reading the
@@ -230,6 +269,8 @@ export const RunNeedsYouReason = z.object({
   /** The task's log at its executor, when it has one. */
   logUrl: z.url().nullable(),
   at: Timestamp,
+  /** Why it failed (AI-653); absent on reasons stored before it. */
+  failure: RunFailure.nullish(),
 });
 export type RunNeedsYouReason = z.infer<typeof RunNeedsYouReason>;
 
@@ -795,6 +836,8 @@ export const Run = z.object({
   summary: z.string().max(RUN_SUMMARY_MAX).nullable().default(null),
   /** Why the run failed to start or finish, for Andy. */
   error: z.string().max(2000).nullable().default(null),
+  /** A failed run's cause and evidence line (AI-653); null otherwise and on older runs. */
+  failure: RunFailure.nullable().default(null),
   executor: RunExecutor.nullable().default(null),
   // Added in M1.6b: Claude Code executor: watchdog + retry.
   /** 1 for a run Andy started; 2 for its automatic retry (at most one, ADR-0028). */

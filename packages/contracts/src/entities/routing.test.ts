@@ -34,6 +34,7 @@ describe("routing config", () => {
       ideate: "inline",
       refine: "inline",
       epic: "inline",
+      chat: "inline",
     });
     const partial = { ...old, modes: { plan: "agent" } };
     expect(RoutingConfig.parse(partial).modes.plan).toBe("agent");

@@ -65,7 +65,13 @@ import {
   type NeedsYouReason,
   type ModelCatalog,
 } from "@andy/contracts";
-import { needsYouReasonOf, flagForAndy, systemReasonOf } from "./needs-you-reason";
+import {
+  FAILURE_CAUSE_LABEL,
+  needsYouReasonOf,
+  flagForAndy,
+  systemReasonOf,
+} from "./needs-you-reason";
+import { classifyFailure } from "./failure-cause";
 import { buildBaseBranch } from "./night-branch";
 import type { EpicMode } from "./epic-mode";
 import { MAX_ACTIVE_RUNS_GLOBAL, isInFlight, wasDispatched } from "./dispatch-caps";
@@ -258,6 +264,8 @@ export interface RunResult {
   headSha?: string | null;
   /** A failed run: the executor failed before the agent ran, so the fault is the platform's. */
   platformFailure?: boolean;
+  /** A failed run: the executor's own reason, when it failed the run after the agent (AI-652). */
+  executorError?: string | null;
 }
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
@@ -1706,7 +1714,10 @@ export class RunService {
     const at = this.now().toISOString();
     let status: "succeeded" | "failed" = result.status;
     let summary = result.summary ? result.summary.slice(0, RUN_SUMMARY_MAX) : null;
-    let error: string | null = null;
+    // AI-652: the executor's reason wins over the agent's summary, which a build replaces with
+    // its own structured summary (MEDI-12 showed "Moved the Go API…" for a refused change).
+    let error: string | null = result.executorError?.trim() ? result.executorError.trim() : null;
+    if (error) status = "failed";
     let asked = 0;
     let lateRefine = "";
     let built: BuildRecord | null = null;
@@ -1840,6 +1851,19 @@ export class RunService {
       }
       if (checked.summary) summary = checked.summary;
     }
+    // AI-653 (ADR-0236): a failed task's cause by fixed rules, from the reasons as given (a build
+    // replaces the summary with its own, so the report's words are read).
+    const failure =
+      status === "failed"
+        ? classifyFailure({
+            step: run.step,
+            error,
+            summary: result.summary,
+            platformFailure: result.platformFailure === true,
+            verification: built?.verification ?? [],
+            outcome: synced?.outcome ?? fixed?.outcome ?? null,
+          })
+        : null;
     const usage = result.usage ?? null;
     const billing = PROVIDER_BILLING[run.route.provider];
     const rates = costRatesOf(await this.modelCatalog());
@@ -1851,6 +1875,7 @@ export class RunService {
         {
           status,
           ...(error ? { error } : {}),
+          failure,
           startedAt: run.startedAt ?? at,
           endedAt: at,
           summary,
@@ -2648,7 +2673,13 @@ export class RunService {
     try {
       ended = await this.runs.update(
         run.id,
-        { status: "failed", startedAt: run.startedAt ?? at, endedAt: at, error: LEASE_LOST_ERROR },
+        {
+          status: "failed",
+          startedAt: run.startedAt ?? at,
+          endedAt: at,
+          error: LEASE_LOST_ERROR,
+          failure: classifyFailure({ step: run.step, error: LEASE_LOST_ERROR, lost: true }),
+        },
         ACTIVE_RUN_STATUSES,
       );
     } catch (err) {
@@ -2740,6 +2771,14 @@ export class RunService {
           startedAt: run.startedAt ?? at,
           endedAt: at,
           error,
+          failure:
+            action.kind === "end"
+              ? classifyFailure({
+                  step: run.step,
+                  error,
+                  timedOut: action.error === "passed its deadline",
+                })
+              : null,
         },
         ACTIVE_RUN_STATUSES,
       );
@@ -2829,9 +2868,13 @@ export class RunService {
       run.error ?? run.summary,
       this.now(),
     );
+    // AI-653: an executor limit or sandbox block the executor reported is the platform's fault,
+    // though the agent may have run; only `platformFailure` means it never did.
     const next = platformFailure
       ? "The platform failed before the agent ran: starting it again won't help until that is fixed"
-      : "Check the task log, then start it again";
+      : run.failure?.platform
+        ? `The platform is at fault (${FAILURE_CAUSE_LABEL[run.failure.cause].toLowerCase()}): starting it again won't help until that is fixed`
+        : "Check the task log, then start it again";
     await this.flagNeedsYou(run, `${why} (${run.id}). ${next}`, stored);
     await this.stopForTheNight(run, why);
     return "flagged";
