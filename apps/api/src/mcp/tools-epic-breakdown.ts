@@ -72,7 +72,7 @@ export function registerEpicBreakdownTools(
     "approve_epic_breakdown",
     {
       description:
-        "Owner only. Approves the epic's waiting breakdown: creates its drafted tickets under the epic in Ideas (or, with upNext true, in Up next, in draft order, so auto-refine starts on them), in order, with type, size, acceptance criteria, touches and blockers set to the created keys. Starts no build; the draft's open questions are withdrawn (their recommendations stand). Approving again after a failure resumes without duplicates.",
+        "Owner only. Approves the epic's waiting breakdown: creates its drafted tickets under the epic in Ideas (or, with upNext true, in Up next, in draft order, so auto-refine starts on them), in order, with type, size, acceptance criteria, touches and blockers set to the created keys. A draft's proposed split epics (`breakdown.proposal.split`, each a title and outcome) are created too, each as a top-level epic on the same milestone with no tickets yet (auto-plan, when on, drafts their breakdowns next); `split` keeps only the listed ones and dismisses the rest. One already on the milestone with the same title is reused. Returns `tickets` and `epics` (the split epics). Starts no build; the draft's open questions are withdrawn (their recommendations stand). Approving again after a failure resumes without duplicates.",
       inputSchema: {
         ticket: EpicKey,
         upNext: z
@@ -81,15 +81,28 @@ export function registerEpicBreakdownTools(
           .describe(
             "true: create the tickets in Up next instead of Ideas, so auto-refine starts on them (AI-482). Default false.",
           ),
+        split: z
+          .array(
+            z
+              .number()
+              .int()
+              .min(0)
+              .max(BREAKDOWN_LIMITS.split - 1),
+          )
+          .max(BREAKDOWN_LIMITS.split)
+          .optional()
+          .describe(
+            "AI-638: 0-based indexes into the draft's proposal.split to create as epics; the rest are dismissed. [] dismisses every one. Default: all proposed.",
+          ),
       },
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    ({ ticket, upNext }) =>
+    ({ ticket, upNext, split }) =>
       run(() =>
         breakdowns.decide(
           projectOf(ticket),
           ticket,
-          { decision: "approved", upNext: upNext ?? false },
+          { decision: "approved", upNext: upNext ?? false, ...(split ? { split } : {}) },
           deps.actor,
         ),
       ),

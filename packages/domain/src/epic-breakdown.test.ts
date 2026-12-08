@@ -14,6 +14,7 @@ import {
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EpicBreakdownService } from "./epic-breakdown";
+import { keptSplit } from "./epic-breakdown-approval";
 import { MilestoneInterviews } from "./milestone-interview";
 import { MilestoneInterviewAccepts } from "./milestone-interview-accept";
 import { MilestoneService } from "./milestone-service";
@@ -368,6 +369,130 @@ describe("epic breakdowns (AI-383)", () => {
       create.mockRestore();
       await breakdowns.decide(project.id, epic.key, { decision: "approved" }, OWNER);
       expect((await children()).map((t) => t.title)).toEqual(["List runs", "Log a run"]);
+    });
+
+    describe("split epics (AI-638)", () => {
+      const splitting: EpicBreakdownProposal = {
+        ...proposal,
+        split: [
+          { title: "Share runs with friends", outcome: "A friend sees Andy's runs." },
+          { title: "Plan weekly mileage", outcome: "Andy sets a weekly goal." },
+        ],
+      };
+      const milestoneEpics = async () =>
+        (await tracker.listTickets(project.id)).filter(
+          (t) => t.type === "epic" && t.id !== epic.id,
+        );
+
+      it("GivenSplitEpics_WhenApproved_ThenEachIsATopLevelEpicOnTheMilestoneWithItsOutcomeAndNoTickets", async () => {
+        await breakdowns.propose(project.id, epic.key, splitting, OWNER);
+
+        const result = await breakdowns.decide(
+          project.id,
+          epic.key,
+          { decision: "approved" },
+          OWNER,
+        );
+
+        const made = await milestoneEpics();
+        expect(made.map((t) => [t.title, t.outcome, t.parentId, t.milestoneId])).toEqual([
+          ["Share runs with friends", "A friend sees Andy's runs.", null, milestoneId],
+          ["Plan weekly mileage", "Andy sets a weekly goal.", null, milestoneId],
+        ]);
+        expect(result.epics.map((t) => t.id)).toEqual(made.map((t) => t.id));
+        expect(result.breakdown).toMatchObject({
+          status: "approved",
+          splitKept: [0, 1],
+          splitEpicIds: made.map((t) => t.id),
+        });
+        const all = await tracker.listTickets(project.id);
+        expect(all.filter((t) => made.some((e) => e.id === t.parentId))).toEqual([]);
+        expect(made[0]!.body).toContain(epic.key);
+      });
+
+      it("GivenOneSplitEpicUnticked_WhenApproved_ThenOnlyTheKeptOneIsCreated", async () => {
+        await breakdowns.propose(project.id, epic.key, splitting, OWNER);
+
+        await breakdowns.decide(project.id, epic.key, { decision: "approved", split: [1] }, OWNER);
+
+        expect((await milestoneEpics()).map((t) => t.title)).toEqual(["Plan weekly mileage"]);
+      });
+
+      it("GivenEverySplitEpicDismissed_WhenApproved_ThenOnlyTheTicketsAreCreated", async () => {
+        await breakdowns.propose(project.id, epic.key, splitting, OWNER);
+
+        const result = await breakdowns.decide(
+          project.id,
+          epic.key,
+          { decision: "approved", split: [] },
+          OWNER,
+        );
+
+        expect(result.epics).toEqual([]);
+        expect(await milestoneEpics()).toEqual([]);
+        expect(await children()).toHaveLength(2);
+      });
+
+      it("GivenAnEpicWithTheSameTitleOnTheMilestone_WhenApproved_ThenItIsReusedNotDuplicated", async () => {
+        const existing = await tickets.create(
+          project.id,
+          { type: "epic", title: "share runs  with Friends", outcome: "Already here." },
+          OWNER,
+        );
+        await milestones.setEpicMilestone(project.id, existing.id, milestoneId, OWNER);
+        await breakdowns.propose(project.id, epic.key, splitting, OWNER);
+
+        const result = await breakdowns.decide(
+          project.id,
+          epic.key,
+          { decision: "approved" },
+          OWNER,
+        );
+
+        expect(result.epics[0]!.id).toBe(existing.id);
+        expect((await milestoneEpics()).map((t) => t.title)).toEqual([
+          "share runs  with Friends",
+          "Plan weekly mileage",
+        ]);
+      });
+
+      it("GivenAnApprovalThatFailedWhileSplitting_WhenApprovedAgain_ThenItResumesWithoutDuplicatesOrANewChoice", async () => {
+        await breakdowns.propose(project.id, epic.key, splitting, OWNER);
+        const place = vi.spyOn(milestones, "setEpicMilestone");
+        place.mockRejectedValueOnce(new Error("store down"));
+
+        await expect(
+          breakdowns.decide(project.id, epic.key, { decision: "approved", split: [0] }, OWNER),
+        ).rejects.toThrow("store down");
+        expect((await breakdowns.get(project.id, epic.key)).breakdown?.status).toBe("approving");
+
+        place.mockRestore();
+        // The resumed approval keeps the first choice, whatever this call asks.
+        await breakdowns.decide(project.id, epic.key, { decision: "approved" }, OWNER);
+        const made = await milestoneEpics();
+        expect(made.map((t) => [t.title, t.milestoneId])).toEqual([
+          ["Share runs with friends", milestoneId],
+        ]);
+        expect(await children()).toHaveLength(2);
+      });
+
+      it("GivenTheEpicLeftItsMilestone_WhenApprovedWithSplitEpics_ThenRefusedBeforeAnythingIsCreated", async () => {
+        await breakdowns.propose(project.id, epic.key, splitting, OWNER);
+        await milestones.setEpicMilestone(project.id, epic.id, null, OWNER);
+
+        await rejects(
+          breakdowns.decide(project.id, epic.key, { decision: "approved" }, OWNER),
+          "not_acceptable",
+        );
+        expect(await children()).toEqual([]);
+        expect((await breakdowns.get(project.id, epic.key)).breakdown?.status).toBe("proposed");
+      });
+
+      it("GivenChosenIndexes_WhenKept_ThenOnlyProposedOnesOnceEachInOrder_AndOmittedMeansAll", () => {
+        expect(keptSplit(3, undefined)).toEqual([0, 1, 2]);
+        expect(keptSplit(3, [2, 0, 0, 4])).toEqual([0, 2]);
+        expect(keptSplit(0, undefined)).toEqual([]);
+      });
     });
 
     it("GivenAProposal_WhenSentBackWithANote_ThenNothingIsCreatedAndTheNextPromptCarriesTheNote", async () => {

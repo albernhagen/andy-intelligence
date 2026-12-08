@@ -21,6 +21,13 @@ import { questionsFlag } from "./needs-you-reason";
 import { requireCan, requireOwnEpicTask } from "./permissions";
 import { SETTLED_ANSWERS_RULE, mergeSettled, settledFromQuestions } from "./settled-answers";
 import { linkSiblingBlockers } from "./sibling-links";
+import {
+  createDraftedTickets,
+  createSplitEpics,
+  splitChoice,
+  type ApprovalDeps,
+  type EpicBreakdownDecided,
+} from "./epic-breakdown-approval";
 import type { TicketService } from "./tickets";
 
 /**
@@ -36,6 +43,9 @@ import type { TicketService } from "./tickets";
  * is. Answering the last required one (or, with none required, the last one) redrafts once with
  * every answer (`redraftDue`); a waiting draft with answers and no open required question may be
  * redrafted by hand too. Deciding a draft withdraws its open questions.
+ *
+ * Split (AI-638): approval also creates the further epics a draft proposes and Andy kept, on the
+ * same milestone (`epic-breakdown-approval.ts`).
  */
 
 /** Existing children's titles the prompt lists at most, and the epic body it quotes at most. */
@@ -66,12 +76,15 @@ const ASK_QUESTIONS =
 
 export class EpicBreakdownService {
   private readonly deciding = new Set<string>();
+  private get approvalDeps(): ApprovalDeps {
+    return { tracker: this.tracker, tickets: this.tickets, milestones: this.milestones };
+  }
 
   constructor(
     private readonly tracker: WorkTracker,
     private readonly store: EpicBreakdownStore,
     private readonly tickets: Pick<TicketService, "create" | "setUpNext">,
-    private readonly milestones: Pick<MilestoneService, "list">,
+    private readonly milestones: Pick<MilestoneService, "list" | "setEpicMilestone">,
     private readonly now: () => Date,
     /**
      * AI-536: a new draft waits for Andy (its questions or his approval); the app emails it.
@@ -289,6 +302,8 @@ export class EpicBreakdownService {
         questionIds: [...asked.map((q) => q.id), ...carried.map((c) => c.stored.id)],
         approvalLeaseUntil: null,
         toUpNext: false,
+        splitKept: null,
+        splitEpicIds: [],
         updatedAt: at,
       },
       current,
@@ -323,7 +338,7 @@ export class EpicBreakdownService {
     // `upNext` may be left out: Ideas, as before AI-482.
     input: EpicBreakdownDecision | { decision: "approved"; upNext?: boolean },
     actor: EventActor,
-  ): Promise<{ breakdown: EpicBreakdown; tickets: Ticket[] }> {
+  ): Promise<EpicBreakdownDecided> {
     requireCan(actor, "decide_plan", projectId);
     const decision = EpicBreakdownDecision.parse(input);
     const epic = await this.epic(projectId, epicRef);
@@ -346,7 +361,7 @@ export class EpicBreakdownService {
     epic: Ticket,
     decision: EpicBreakdownDecision,
     actor: EventActor,
-  ): Promise<{ breakdown: EpicBreakdown; tickets: Ticket[] }> {
+  ): Promise<EpicBreakdownDecided> {
     const stored = await this.store.get(epic.projectId, epic.id);
     const resuming = stored?.status === "approving" && decision.decision === "approved";
     if (!stored || (stored.status !== "proposed" && !resuming)) {
@@ -361,7 +376,7 @@ export class EpicBreakdownService {
       );
       await this.settleQuestions(epic, rejected);
       log("epic breakdown sent back", { projectId: epic.projectId, epic: epic.key });
-      return { breakdown: rejected, tickets: [] };
+      return { breakdown: rejected, tickets: [], epics: [] };
     }
     if (
       resuming &&
@@ -373,6 +388,7 @@ export class EpicBreakdownService {
         `an approval of ${epic.key}'s breakdown is running: try again in a few minutes`,
       );
     }
+    const splitKept = splitChoice(epic, stored, resuming, decision.split);
     // The claim: a stamp-checked write only one caller wins, in any instance, before any ticket
     // is created. The lease keeps a second caller out until this one finishes or dies.
     let current = await this.write(
@@ -380,6 +396,7 @@ export class EpicBreakdownService {
         ? {
             ...stored,
             toUpNext: stored.toUpNext || decision.upNext,
+            splitKept,
             approvalLeaseUntil: this.leaseUntil(),
           }
         : {
@@ -388,16 +405,37 @@ export class EpicBreakdownService {
             decidedBy: actor,
             decidedAt: at,
             toUpNext: decision.upNext,
+            splitKept,
             approvalLeaseUntil: this.leaseUntil(),
           },
       stored,
     );
     try {
-      const made = await this.createTickets(epic, current, resuming, (next) => {
-        current = next;
-      });
+      const made = await createDraftedTickets(
+        this.approvalDeps,
+        epic,
+        current,
+        resuming,
+        async (ids) => {
+          current = await this.write(
+            { ...current, ticketIds: ids, approvalLeaseUntil: this.leaseUntil() },
+            current,
+          );
+        },
+      );
       await linkSiblingBlockers(this.tracker, current.proposal.tickets, made, new Set(), actor);
       if (current.toUpNext) await this.sendToUpNext(made, current.decidedBy ?? actor);
+      const epics = await createSplitEpics(
+        this.approvalDeps,
+        epic,
+        current,
+        async (splitEpicIds) => {
+          current = await this.write(
+            { ...current, splitEpicIds, approvalLeaseUntil: this.leaseUntil() },
+            current,
+          );
+        },
+      );
       const done = await this.write(
         { ...current, status: "approved", approvalLeaseUntil: null },
         current,
@@ -408,77 +446,14 @@ export class EpicBreakdownService {
         epic: epic.key,
         tickets: made.length,
         upNext: done.toUpNext,
+        splitEpics: epics.length,
       });
-      return { breakdown: done, tickets: made };
+      return { breakdown: done, tickets: made, epics };
     } catch (err) {
       // Free the lease so approving again resumes at once; best effort (it runs out anyway).
       await this.write({ ...current, approvalLeaseUntil: null }, current).catch(() => undefined);
       throw err;
     }
-  }
-
-  /**
-   * Creates the drafted tickets not yet recorded, recording each (and renewing the lease) as it
-   * lands. When resuming, a ticket an earlier attempt of this approval created but didn't record is found and
-   * recorded instead: a child of the epic created by the approver since the approval started,
-   * with the same title and body. A ticket the epic had before is never adopted.
-   */
-  private async createTickets(
-    epic: Ticket,
-    start: EpicBreakdown,
-    resuming: boolean,
-    recorded: (next: EpicBreakdown) => void,
-  ): Promise<Ticket[]> {
-    let current = start;
-    const made: Ticket[] = [];
-    for (const id of current.ticketIds) {
-      const t = await this.tracker.getTicket(epic.projectId, id);
-      if (!t) throw new WorkTrackerError("not_found", `ticket ${id} not found`);
-      made.push(t);
-    }
-    const drafted = current.proposal.tickets;
-    const orphans: Ticket[] = [];
-    if (resuming && made.length < drafted.length && current.decidedAt && current.decidedBy) {
-      const since = current.decidedAt;
-      const candidates = (await this.tracker.listTickets(epic.projectId)).filter(
-        (t) => t.parentId === epic.id && t.createdAt >= since && !current.ticketIds.includes(t.id),
-      );
-      for (const t of candidates) {
-        const [created] = await this.tracker.listEvents(epic.projectId, t.id);
-        if (created?.kind === "created" && created.actor === current.decidedBy) orphans.push(t);
-      }
-    }
-    for (const [i, d] of drafted.entries()) {
-      if (i < made.length) continue;
-      const at = orphans.findIndex((t) => t.title === d.title && t.body === d.body);
-      const ticket =
-        (at >= 0 ? orphans.splice(at, 1)[0] : undefined) ??
-        (await this.tickets.create(
-          epic.projectId,
-          {
-            type: d.type,
-            title: d.title,
-            body: d.body,
-            parentId: epic.id,
-            acceptanceCriteria: d.acceptanceCriteria,
-            size: d.size,
-            sizeReason: d.sizeReason,
-            touches: d.touches,
-          },
-          current.decidedBy ?? "system",
-        ));
-      made.push(ticket);
-      current = await this.write(
-        {
-          ...current,
-          ticketIds: [...current.ticketIds, ticket.id],
-          approvalLeaseUntil: this.leaseUntil(),
-        },
-        current,
-      );
-      recorded(current);
-    }
-    return made;
   }
 
   /**
