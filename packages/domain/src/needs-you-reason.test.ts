@@ -1,9 +1,15 @@
 import type { RunNeedsYouReason, Run, TicketEvent } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
-import { InMemoryWorkTracker, NeedsYouCause, NEEDS_YOU_NOTE_MAX } from "@andy/contracts";
+import {
+  FailureCause,
+  InMemoryWorkTracker,
+  NeedsYouCause,
+  NEEDS_YOU_NOTE_MAX,
+} from "@andy/contracts";
 import {
   adviceLine,
   CAUSE_ADVICE,
+  FAILURE_CAUSE_LABEL,
   failureReason,
   flagForAndy,
   linkedPullRequest,
@@ -332,5 +338,75 @@ describe("linkedPullRequest (AI-505)", () => {
     expect(linkedPullRequest([link("https://github.com/x/y/pull/7")], ["o/r"])).toBeNull();
     expect(linkedPullRequest([link("https://evil.example/o/r/pull/7")], ["o/r"])).toBeNull();
     expect(linkedPullRequest([], ["o/r"])).toBeNull();
+  });
+});
+
+describe("failure causes (AI-653)", () => {
+  const failed = (cause: FailureCause, platform = false) =>
+    reason({ failure: { cause, evidence: "the line", platform } });
+
+  it("GivenEveryCause_WhenAdvised_ThenItHasALabelAndAHeadlineNamingTheStep", () => {
+    for (const cause of FailureCause.options) {
+      expect(FAILURE_CAUSE_LABEL[cause]).not.toBe("");
+      const advice = needsYouAdvice({ needsAttention: true, needsYouReason: failed(cause) })!;
+      expect(advice.failure?.cause).toBe(cause);
+      expect(advice.headline).toMatch(/build/);
+    }
+  });
+
+  it("GivenAPlatformCauseStoredAsTaskFailed_WhenAdvised_ThenNoRestartIsOffered", () => {
+    const advice = needsYouAdvice({
+      needsAttention: true,
+      needsYouReason: failed("sandbox_blocked", true),
+    })!;
+    expect(advice).toMatchObject({
+      platform: true,
+      headline: "The sandbox blocked the build task",
+    });
+    expect(advice.nextStep).toMatch(/^Not your ticket's fault/);
+    expect(needsYouAction(advice, null)).toEqual({
+      kind: "link",
+      label: "Open the task log",
+      url: "https://github.com/o/r/actions/runs/1",
+    });
+  });
+
+  it("GivenATicketCause_WhenAdvised_ThenItsOwnNextStepAndARestart", () => {
+    const advice = needsYouAdvice({
+      needsAttention: true,
+      needsYouReason: failed("checks_failed"),
+    })!;
+    expect(advice.headline).toBe("The project's checks fail on the build task's code");
+    expect(advice.nextStep).toMatch(/failing check/);
+    expect(needsYouAction(advice, null)).toMatchObject({ kind: "start", step: "build" });
+  });
+
+  it("GivenAnUnknownCauseOrAnOlderReason_WhenAdvised_ThenTheKindsOwnWords", () => {
+    for (const r of [failed("unknown"), reason()]) {
+      expect(needsYouAdvice({ needsAttention: true, needsYouReason: r })).toMatchObject({
+        headline: "The build task failed",
+        nextStep: "Check the task's log, then start the build task again.",
+      });
+    }
+  });
+
+  it("GivenARunWithAPlatformCause_WhenStored_ThenItsKindIsPlatformFailedWithTheCause", () => {
+    const failure = { cause: "executor_limit" as const, evidence: "the cap is 5", platform: true };
+    const stored = needsYouReasonOf(
+      { id: "run-1", step: "build", links: {}, failure },
+      "task_failed",
+      "the cap is 5",
+      new Date(AT),
+    );
+    expect(stored).toMatchObject({ kind: "platform_failed", failure });
+    // A lost runner keeps its own kind.
+    expect(
+      needsYouReasonOf(
+        { id: "r", step: "build", links: {}, failure },
+        "task_lost",
+        "",
+        new Date(AT),
+      ).kind,
+    ).toBe("task_lost");
   });
 });

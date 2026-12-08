@@ -11,7 +11,7 @@ import {
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RunService } from "./runs";
-import { needsYouAdvice } from "./needs-you-reason";
+import { needsYouAction, needsYouAdvice } from "./needs-you-reason";
 import { afterFailure, deadlineAction, MAX_RUN_ATTEMPTS } from "./watchdog";
 
 const REPO = {
@@ -212,6 +212,12 @@ describe("RunService watchdog", () => {
     expect(await runs.get(run.id)).toMatchObject({
       status: "cancelled",
       error: "the agent task passed its deadline",
+      // AI-653: the deadline is the cause.
+      failure: {
+        cause: "timeout",
+        evidence: "the agent task passed its deadline",
+        platform: false,
+      },
     });
   });
 
@@ -264,8 +270,60 @@ describe("RunService watchdog", () => {
       step: "refine",
       runId: retry!.id,
       reason: "Agent stopped: error_max_turns",
+      failure: { cause: "turn_limit", evidence: "Agent stopped: error_max_turns" },
+    });
+    expect(needsYouAdvice(await ticket())).toMatchObject({
+      headline: "The refine task ran out of turns",
+      platform: false,
     });
     expect(await lastComment()).toMatch(/Check the task log, then start it again\.$/);
+  });
+
+  it("GivenARetryTheExecutorRefused_WhenRecorded_ThenThePlatformIsAtFaultAndNoRestartIsOffered", async () => {
+    // MEDI-12 (AI-653): the agent finished; the executor refused its change over the patch cap.
+    const refused = {
+      ...failedReport,
+      summary: "The change is 23178325 bytes; the cap is 5242880\n\nMoved the Go API.",
+    };
+    const run = await service.start(projectId, ticketId, "refine");
+    await service.report(run.id, (await runs.get(run.id))!.executor!, refused);
+    expect((await runs.get(run.id))!.failure).toEqual({
+      cause: "executor_limit",
+      evidence: "The change is 23178325 bytes; the cap is 5242880",
+      platform: true,
+    });
+    const [retry] = await runs.listActive(projectId);
+    await service.report(retry!.id, (await runs.get(retry!.id))!.executor!, refused);
+    const flagged = await ticket();
+    expect(flagged.needsYouReason).toMatchObject({
+      kind: "platform_failed",
+      failure: { cause: "executor_limit", platform: true },
+    });
+    const advice = needsYouAdvice(flagged)!;
+    expect(advice).toMatchObject({
+      platform: true,
+      headline: "The executor refused the refine task's change",
+    });
+    expect(advice.nextStep).toMatch(/^Not your ticket's fault/);
+    expect(needsYouAction(advice, null)?.kind).not.toBe("start");
+    expect(await lastComment()).toMatch(/starting it again won't help until that is fixed\.$/);
+  });
+
+  it("GivenARefineResultTheControlPlaneRejects_WhenRecorded_ThenItsCauseIsResultRejected", async () => {
+    const run = await service.start(projectId, ticketId, "refine");
+    await service.report(run.id, (await runs.get(run.id))!.executor!, {
+      ...failedReport,
+      status: "succeeded",
+    });
+    expect((await runs.get(run.id))!.failure).toMatchObject({
+      cause: "result_rejected",
+      platform: false,
+    });
+  });
+
+  it("GivenARunStillGoing_ThenItHasNoFailureCause", async () => {
+    const run = await service.start(projectId, ticketId, "refine");
+    expect((await runs.get(run.id))!.failure).toBeNull();
   });
 
   it("GivenARetryReportsThePlatformFailed_WhenRecorded_ThenTheTicketSaysARestartWontHelp", async () => {
@@ -285,7 +343,9 @@ describe("RunService watchdog", () => {
     });
     expect(needsYouAdvice(flagged)).toMatchObject({
       platform: true,
-      headline: "The platform failed before the refine agent ran",
+      // AI-653: the cause names the sandbox.
+      headline: "The sandbox blocked the refine task",
+      failure: { cause: "sandbox_blocked", platform: true },
     });
     expect(await lastComment()).toMatch(/starting it again won't help until that is fixed\.$/);
   });
