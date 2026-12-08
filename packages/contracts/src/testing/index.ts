@@ -1023,6 +1023,32 @@ export function codeHostContract(
       ).rejects.toThrow();
     });
 
+    itProposes(
+      "GivenAnOpenProposal_WhenClosed_ThenItIsNoLongerListedAndASecondCloseIsFalse",
+      async () => {
+        const { host, knownRepo } = await make();
+        const pr = await host.proposeFile(knownRepo, { ...proposal, branch: "brief/close-test" });
+        const head = (await host.listPullRequestCommits(knownRepo, pr!.number)).items.at(-1)!.sha;
+        expect(await host.closeProposal(knownRepo, pr!.number, "f".repeat(40), "moved")).toBe(
+          false,
+        );
+        expect(await host.closeProposal(knownRepo, pr!.number, head, "Superseded")).toBe(true);
+        const found = await host.listOpenPullRequests(knownRepo, "brief/close-");
+        expect(found?.map((p) => p.number)).not.toContain(pr!.number);
+        expect(await host.closeProposal(knownRepo, pr!.number, head, "again")).toBe(false);
+      },
+    );
+
+    it("GivenARepoWithoutTheApp_WhenAProposalIsClosed_ThenFalse", async () => {
+      const { host, unknownRepo } = await make();
+      expect(await host.closeProposal(unknownRepo, 1, "a".repeat(40), "x")).toBe(false);
+    });
+
+    it("GivenAPrTheAppDidNotPropose_WhenClosed_ThenFalse", async () => {
+      const { host, knownRepo } = await make();
+      expect(await host.closeProposal(knownRepo, 987_654, "a".repeat(40), "x")).toBe(false);
+    });
+
     it("GivenARepoWithoutTheApp_WhenOpenPrsAreListed_ThenNull", async () => {
       const { host, unknownRepo } = await make();
       expect(await host.listOpenPullRequests(unknownRepo, "brief/")).toBeNull();

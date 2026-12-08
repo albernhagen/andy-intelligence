@@ -87,7 +87,7 @@ const routes = {
     responses: {
       200: json(
         BreakdownDecisionResult,
-        "Decided; on approval, tickets created in Ideas (or Up next) and kept split epics on the milestone",
+        "Decided; on approval, tickets created and sent on to Ready or Up next (or kept in Ideas), and kept split epics created on the milestone",
       ),
       ...errors,
     },

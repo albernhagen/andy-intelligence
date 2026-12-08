@@ -178,8 +178,12 @@ export type EpicBreakdown = z.infer<typeof EpicBreakdown>;
 export const EpicBreakdownDecision = z.discriminatedUnion("decision", [
   z.object({
     decision: z.literal("approved"),
-    /** AI-482: create the tickets in Up next (auto-refine takes them) instead of Ideas. */
-    upNext: z.boolean().default(false),
+    /**
+     * AI-482, AI-639: true sends the tickets on (Ready when they meet the Definition of Ready,
+     * else Up next); false keeps them in Ideas. Left out: the draft's stored choice
+     * (`toUpNext`, true for new drafts), so a resumed approval never overrides Andy's choice.
+     */
+    upNext: z.boolean().optional(),
     /**
      * AI-638: the `proposal.split` indexes (0-based) to create as epics; the rest are dismissed.
      * Left out: every proposed one.

@@ -508,7 +508,7 @@ function Decide({
   const api = useApi();
   const queryClient = useQueryClient();
   const approving = breakdown.status === "approving";
-  // AI-482: approve into Up next, so auto-refine starts on the tickets in draft order.
+  // AI-482, AI-639: approve and send on (Ready, else Up next), so auto-build and auto-refine take them.
   const [upNext, setUpNext] = useState(breakdown.toUpNext);
   // AI-638: every proposed split epic starts ticked; a resumed approval shows what it kept.
   const [kept, setKept] = useState<number[]>(
@@ -543,8 +543,8 @@ function Decide({
         disabled={decide.isPending || busy}
       />
       <Checkbox
-        label="Send to Up next"
-        description="Auto-refine starts on them in this order. Off: they land in Ideas."
+        label="Send on to build"
+        description="Ready ones go to Ready for auto-build; the rest to Up next for auto-refine, in this order. Off: they land in Ideas."
         checked={upNext}
         disabled={decide.isPending || approving || busy}
         onCheckedChange={(on) => setUpNext(on === true)}

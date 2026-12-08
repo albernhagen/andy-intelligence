@@ -220,7 +220,7 @@ export class RefineGate {
    * except that every proposed field is written over the ticket's own and the write is his.
    * `runId` is the chat run that handed the proposal back; question and assumption ids derive
    * from it, so applying the same proposal twice writes nothing twice. The caller checks the
-   * ticket is still in Up next.
+   * ticket is still in the backlog (Ideas or Up next, ADR-0233).
    */
   async applyChat(
     ticket: Ticket,
