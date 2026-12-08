@@ -287,7 +287,75 @@ function hasBuildShape(o) {
   );
 }
 
-/** The PR title and description: the ticket link first, then the structured summary (§4.1). */
+/** Word caps of the release-note block, as `RELEASE_NOTE_CAPS` in packages/domain/src/release-note.ts. */
+export const RELEASE_NOTE_CAPS = { whatChanged: 25, howItWorks: 45, needsYou: 25 };
+const RELEASE_NOTE_MAX_CHARS = 400;
+
+/** One line of plain words, at most `max` of them ("…" marks a cut). */
+function noteField(text, max) {
+  const words = neutralize(String(text ?? ""))
+    .split(/\s+/)
+    .filter(Boolean);
+  const line = words.length > max ? `${words.slice(0, max).join(" ")}…` : words.join(" ");
+  return line.slice(0, RELEASE_NOTE_MAX_CHARS);
+}
+
+const NOTE_LABELS = ["what changed", "how it works", "needs you"];
+
+/**
+ * Breaks release-note labels at line starts (`What changed:`, `- **Needs you**:` …) with a
+ * zero-width space after their first letter. Read step by step, as `labelOf` in
+ * packages/domain/src/release-note.ts (no backtracking regex on agent text).
+ */
+export function defuseNoteLabels(text) {
+  return String(text)
+    .split("\n")
+    .map((line) => {
+      let i = 0;
+      const skipBlanks = () => {
+        while (line[i] === " " || line[i] === "\t") i++;
+      };
+      skipBlanks();
+      if ((line[i] === "-" || line[i] === "*") && line[i + 1] === " ") {
+        i += 2;
+        skipBlanks();
+      }
+      if (line.startsWith("**", i) || line.startsWith("__", i)) {
+        i += 2;
+        skipBlanks();
+      }
+      const lower = line.slice(i, i + 12).toLowerCase();
+      if (!NOTE_LABELS.some((label) => lower.startsWith(label))) return line;
+      return `${line.slice(0, i + 1)}${ZWSP}${line.slice(i + 1)}`;
+    })
+    .join("\n");
+}
+
+/**
+ * The release-note block (ADR-0121, AI-663) a managed repo's required `release-note` check reads:
+ * the agent's `releaseNote`, flattened to one line per field and cut to the word caps, so it
+ * always passes. Without one (older runs, or no structured result) a note from the ticket title.
+ */
+export function releaseNoteBlock({ ticketKey, ticketTitle, note }) {
+  let whatChanged = noteField(note?.whatChanged, RELEASE_NOTE_CAPS.whatChanged);
+  let howItWorks = noteField(note?.howItWorks, RELEASE_NOTE_CAPS.howItWorks);
+  if (!whatChanged || !howItWorks) {
+    whatChanged = noteField(`${ticketKey}: ${ticketTitle ?? ""}`, RELEASE_NOTE_CAPS.whatChanged);
+    howItWorks =
+      "A build run wrote this change from the ticket; its summary, plan and checks are below.";
+  }
+  const needsYou = noteField(note?.needsYou, RELEASE_NOTE_CAPS.needsYou);
+  return [
+    `What changed: ${whatChanged}`,
+    `How it works: ${howItWorks}`,
+    ...(needsYou ? [`Needs you: ${needsYou}`] : []),
+  ];
+}
+
+/**
+ * The PR title and description: the ticket link first, any tooling warning, the release-note
+ * block, then the structured summary (§4.1).
+ */
 export function pullRequest({
   controlPlaneUrl,
   projectId,
@@ -300,7 +368,7 @@ export function pullRequest({
 }) {
   const title = `${ticketKey}: ${ticketTitle}`.replace(/[\r\n]+/g, " ").slice(0, 250);
   const output = hasBuildShape(report?.output) ? report.output : null;
-  const lines = [
+  const head = [
     // First line: the ticket link, which moves the ticket on PR events (ADR-0056).
     `${controlPlaneUrl}/p/${projectId}/t/${ticketKey}`,
     "",
@@ -313,6 +381,14 @@ export function pullRequest({
           "",
         ]
       : []),
+    // AI-663: the block the managed repo's required release-note check reads (ADR-0121), after the
+    // tooling warning.
+    ...releaseNoteBlock({ ticketKey, ticketTitle, note: output?.releaseNote }),
+    "",
+  ];
+  // Agent text below: a label line in it would be read as the note (the check takes each label's
+  // first line), so a zero-width space breaks every label there.
+  const lines = [
     `**Ticket:** ${ticketKey} · **Run:** \`${runId}\` · **Model:** ${model} · **Opened by** the build run (ADR-0063); agent text below is untrusted.`,
     "",
     "## Summary",
@@ -367,7 +443,7 @@ export function pullRequest({
   } else {
     lines.push("", "## Verification", "", "None: the run returned no structured result.");
   }
-  let body = lines.join("\n");
+  let body = `${head.join("\n")}\n${defuseNoteLabels(lines.join("\n"))}`;
   if (body.length > MAX_BODY) body = `${body.slice(0, MAX_BODY - 40)}\n\n…(cut to the size limit)`;
   return { title, body };
 }

@@ -32,5 +32,6 @@ End with the structured output the run asks for (the schema `build.schema.json` 
 - `verification`: at least one check, from step 4.
 - `failingTestFiles`: bug tickets only; empty otherwise.
 - `neededPackages`: packages you stopped for; empty otherwise.
+- `releaseNote` (opens the PR description): `whatChanged` (≤ 25 words: what a user can now do), `howItWorks` (≤ 45: the mechanism), `needsYou` only for a manual step (≤ 25).
 
 The control plane checks the result: one that doesn't match the schema, or a run that opened no PR, fails and flags the ticket for Andy. A failed run is retried once, then flagged; its branch is kept.
