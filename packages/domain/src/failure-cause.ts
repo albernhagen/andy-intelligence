@@ -51,14 +51,8 @@ const TIMEOUT = /passed its deadline|exceeded the maximum execution time/i;
  * own failure.
  */
 const RULES: readonly { cause: FailureCause; pattern: RegExp; trusted?: true }[] = [
-  { cause: "timeout", pattern: TIMEOUT, trusted: true },
-  {
-    cause: "executor_limit",
-    pattern:
-      /the cap is \d+|change is \d+ bytes|publish job (failure|cancelled)|change was not pushed|: protected \(|conflict markers left|publish refused|refused the change|more than \d+ (changed |deleted )?(files|paths)/i,
-  },
-  // The control plane's own rejections first: their parentheses can hold agent-chosen names
-  // (a needed package called express-rate-limit) that the looser words below would match.
+  // The control plane's own rejections first: their parentheses hold agent-chosen names (a
+  // needed package, a result's issues) that any rule below could match ("permission denied").
   {
     cause: "setup_failed",
     pattern: /it needs packages its plan didn't name/i,
@@ -69,6 +63,12 @@ const RULES: readonly { cause: FailureCause; pattern: RegExp; trusted?: true }[]
     pattern:
       /its result was rejected|no plan was recorded|finished without (opening a pull request|pushing)|aren't wired on this instance/i,
     trusted: true,
+  },
+  { cause: "timeout", pattern: TIMEOUT, trusted: true },
+  {
+    cause: "executor_limit",
+    pattern:
+      /the cap is \d+|change is \d+ bytes|publish job (failure|cancelled)|change was not pushed|: protected \(|conflict markers left|publish refused|refused the change|more than \d+ (changed |deleted )?(files|paths)/i,
   },
   // The provider's own phrases, wherever they show.
   {
