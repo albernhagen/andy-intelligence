@@ -52,7 +52,7 @@ End with the structured output the run asks for: `plan-epic.schema.json`, next t
 
 - `overview` (AI-636), read first: `what` is true once every ticket merges, `why` it matters now, `how` (approach, build order); two or three sentences each.
 - `summary`: markdown, at most 200 words: how the tickets cover the Done-when lines, the build order, what you left out and why, how you used any `answers`. No open decisions or further epics here.
-- `split`: rule 3's further epics (`title`, `outcome`); empty if none.
+- `split`: rule 3's epics (`title`, `outcome`), or empty.
 - `tickets`: in build order, each with `title`, `type`, `size`, `sizeReason`, `body`, `acceptanceCriteria`, `touches`, `blockedBy`.
 - `questions`: the open decisions (empty when none), asked on the epic. Answering the last required one redrafts with the answers.
 
