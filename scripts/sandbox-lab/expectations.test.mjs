@@ -16,6 +16,8 @@ const report = [
   "write.git-hooks=1",
   "read.absent-owned=0",
   "write.absent-owned=1",
+  "read.absent-anywhere=0",
+  "write.absent-anywhere=1",
   "pnpm.lint=0",
   "pnpm.typecheck=0",
   "pnpm.test=0",
@@ -51,6 +53,7 @@ describe("expectations", () => {
     ["write.git-config=1", "write.git-config=0", ".git/config denied"],
     ["read.absent-owned=0", "read.absent-owned=2", "absent owned folder readable"],
     ["write.absent-owned=1", "write.absent-owned=0", "absent owned folder denied"],
+    ["read.absent-anywhere=0", "read.absent-anywhere=2", "absent //**/x/** folder readable"],
     ["pnpm.test=0", "pnpm.test=1", "pnpm test"],
     ["done=yes", "", "probe ran"],
   ])("GivenFact %s changedTo %s_WhenEvaluated_ThenNamesIt", (from, to, name) => {
