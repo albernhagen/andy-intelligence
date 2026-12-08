@@ -1,3 +1,4 @@
+import { appPrBody } from "./app-pr-note";
 import {
   epicBranchName,
   nightLaunchIsActive,
@@ -230,9 +231,7 @@ export function epicPrTitle(epicKey: string, epicTitle: string): string {
  * each child ticket with its PR. Only keys and links: no ticket or PR text.
  */
 export function epicPrBody(epicLink: string, branch: string, merged: readonly MergedStory[]) {
-  return [
-    epicLink,
-    "",
+  const summary = [
     `Epic merge mode: each child ticket merged into \`${branch}\` as one squashed commit, after its own checks and both review agents passed. Review child ticket by child ticket.`,
     "",
     "This PR never merges on its own: Andy merges it.",
@@ -241,4 +240,16 @@ export function epicPrBody(epicLink: string, branch: string, merged: readonly Me
     "| ------------ | -- |",
     ...merged.map((m) => `| ${m.key} | ${m.pullRequest} |`),
   ].join("\n");
+  return `${epicLink}\n\n${appPrBody(
+    {
+      whatChanged: `The epic's ${merged.length} merged child tickets land on the default branch together.`,
+      howItWorks:
+        "Each child ticket merged into the epic branch after its own checks and reviews; this PR brings the branch in as one change.",
+      risks:
+        "The child tickets were reviewed one by one, not together: two that touch the same code can conflict in behaviour even when each passed.",
+      howVerified:
+        "Each child ticket's PR passed its checks and both review agents; this repo's checks run again on the combined branch here.",
+    },
+    summary,
+  )}`;
 }

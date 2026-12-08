@@ -4,8 +4,9 @@
 // is the domain's own (`packages/domain/src/release-note.ts`), imported with Node's type
 // stripping, so the check and the control plane read the block the same way.
 //
-// It checks the note and nothing else (AI-417): the before-and-after screenshot table is
-// written by the screenshot report (AI-464), and never fails a PR.
+// It also checks the required sections (AI-666, `PR_SECTIONS`: Summary, Risks, How verified),
+// so build, App and session PRs share one format. Nothing else (AI-417): the before-and-after
+// screenshot table is written by the screenshot report (AI-464), and never fails a PR.
 //
 // Reads the PR from the event file ($GITHUB_EVENT_PATH), never from an interpolated expression:
 // the description is untrusted text. Dependabot PRs and PRs into other branches are skipped.
@@ -17,7 +18,11 @@
 // Managed repos never see that rule.
 import { readFileSync } from "node:fs";
 import { URL, fileURLToPath } from "node:url";
-import { parseReleaseNote } from "../packages/domain/src/release-note.ts";
+import {
+  parseReleaseNote,
+  PR_SECTIONS,
+  prSectionProblems,
+} from "../packages/domain/src/release-note.ts";
 
 /** Authors whose PRs never carry a note (their merges are listed by title, as "no note"). */
 export const SKIPPED_AUTHORS = ["dependabot[bot]"];
@@ -66,6 +71,7 @@ export function check(event, ctx = null) {
     return pass(`Skipped: this PR targets ${pr.base?.ref}, not ${defaultBranch}.`);
   }
   const { problems } = parseReleaseNote(pr.body ?? "");
+  const sections = prSectionProblems(pr.body ?? "");
   // A checkout without the baseline files can't be the source: the catch-up rule is skipped.
   let context = ctx;
   if (!context) {
@@ -78,25 +84,31 @@ export function check(event, ctx = null) {
   const repo = (event.repository?.full_name ?? "").toLowerCase();
   const inSource = repo !== "" && repo === context.source.toLowerCase();
   const catchUp = inSource ? catchUpProblems(pr.body, context.catchUpIds) : [];
-  if (problems.length === 0 && catchUp.length === 0) return pass("Release note: OK.");
-  if (problems.length === 0) {
-    return {
-      ok: false,
-      lines: [
-        "Catch-up (AI-522): fix the line in the PR description, then edit it to re-run.",
-        ...catchUp.map((p) => `- ${p}`),
-      ],
-    };
+  if (problems.length === 0 && sections.length === 0 && catchUp.length === 0) {
+    return pass("Release note and sections: OK.");
   }
-  return {
-    ok: false,
-    lines: [
+  const lines = [];
+  if (problems.length > 0) {
+    lines.push(
       "Release note (AI-159): fix the block in the PR description, then edit it to re-run.",
       ...problems.map((p) => `- ${p}`),
       'Format: "What changed:" (≤25 words), "How it works:" (≤45), optional "Needs you:" (≤25).',
+    );
+  }
+  if (sections.length > 0) {
+    lines.push(
+      "Sections (AI-666): every PR description has these headings, each with text.",
+      ...sections.map((p) => `- ${p}`),
+      `Format: ${PR_SECTIONS.map((s) => `"## ${s.heading}"`).join(", ")}.`,
+    );
+  }
+  if (catchUp.length > 0) {
+    lines.push(
+      "Catch-up (AI-522): fix the line in the PR description, then edit it to re-run.",
       ...catchUp.map((p) => `- ${p}`),
-    ],
-  };
+    );
+  }
+  return { ok: false, lines };
 }
 
 function main() {

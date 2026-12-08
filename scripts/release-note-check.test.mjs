@@ -10,13 +10,14 @@ const event = (body, extra = {}) => ({
   repository: { default_branch: "main" },
   pull_request: { body, base: { ref: "main" }, user: { login: "albernhagen" }, ...extra },
 });
-const GOOD = "What changed: A page.\nHow it works: A route.";
+const SECTIONS = "## Summary\n\nA page.\n\n## Risks\n\nNone.\n\n## How verified\n\nTests.";
+const GOOD = `What changed: A page.\nHow it works: A route.\n\n${SECTIONS}`;
 
 describe("check", () => {
   it("GivenAValidBlock_WhenChecked_ThenOk", () => {
     expect(check(event(GOOD))).toEqual({
       ok: true,
-      lines: ["Release note: OK."],
+      lines: ["Release note and sections: OK."],
     });
   });
 
@@ -25,6 +26,26 @@ describe("check", () => {
     expect(result.ok).toBe(false);
     expect(result.lines.join("\n")).toContain('"What changed:" is missing or empty.');
     expect(result.lines.join("\n")).toContain('"How it works:" is missing or empty.');
+  });
+
+  // AI-666: one format for build, App and session PRs.
+  it("GivenAMissingOrEmptySection_WhenChecked_ThenFailsNamingIt", () => {
+    const result = check(
+      event(
+        "What changed: A page.\nHow it works: A route.\n\n## Summary\n\nx\n\n## Risks\n\n<!-- hint -->",
+      ),
+    );
+    expect(result.ok).toBe(false);
+    const text = result.lines.join("\n");
+    expect(text).toContain('"## Risks" is empty');
+    expect(text).toContain('"## How verified" is missing');
+    expect(text).not.toContain("Release note (AI-159)");
+  });
+
+  it("GivenOlderHeadingAliases_WhenChecked_ThenTheyCount", () => {
+    const body =
+      "What changed: a.\nHow it works: b.\n\n### What\n\nx\n\n## Risks\n\nNone.\n\n## Verification\n\n- `pnpm test`: passed";
+    expect(check(event(body)).ok).toBe(true);
   });
 
   it("GivenADependabotPr_WhenChecked_ThenSkipped", () => {
@@ -102,12 +123,12 @@ describe("cli", () => {
   };
 
   it("GivenAValidEventFile_WhenRun_ThenExitsZero", () => {
-    expect(run(GOOD)).toEqual({ code: 0, out: "Release note: OK.\n" });
+    expect(run(GOOD)).toEqual({ code: 0, out: "Release note and sections: OK.\n" });
   });
 
   it("GivenAFieldOverItsCap_WhenRun_ThenExitsOneWithAnAnnotation", () => {
     const long = Array.from({ length: 30 }, () => "w").join(" ");
-    const { code, out } = run(`What changed: ${long}\nHow it works: x`);
+    const { code, out } = run(`What changed: ${long}\nHow it works: x\n\n${SECTIONS}`);
     expect(code).toBe(1);
     expect(out).toContain('::error::- "What changed:" is 30 words; the cap is 25 (5 over).');
   });
