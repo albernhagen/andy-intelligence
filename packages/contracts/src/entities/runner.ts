@@ -2,6 +2,7 @@ import { z } from "zod";
 import { BRIEF_DRAFT_LIMITS, FetchHost } from "./brief-draft";
 import { Id, RunStep, Timestamp } from "./common";
 import { BaseBranch } from "./build";
+import { CheckCommands } from "./check-commands";
 import { PACKAGE_LIMITS, PlanPackage } from "./packages";
 import { VerifyTarget } from "./verify";
 
@@ -202,6 +203,11 @@ export const RunContextResponse = z.object({
   verify: VerifyTarget.nullable().optional(),
   /** A draft-brief task's fetchable hosts (AI-412, ADR-0167); absent or empty otherwise. */
   fetchHosts: z.array(FetchHost).max(BRIEF_DRAFT_LIMITS.fetchHosts).optional(),
+  /**
+   * AI-670 (ADR-0240): a build, sync or fix task's check commands, the project's own or the
+   * default; the executor runs them itself before it pushes a sync or fix. Absent for other steps.
+   */
+  checks: CheckCommands.min(1).optional(),
 });
 export type RunContextResponse = z.infer<typeof RunContextResponse>;
 

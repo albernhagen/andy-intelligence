@@ -18,6 +18,7 @@ import {
   Urgency,
 } from "./common";
 import { projectDispatchFields } from "./dispatch-caps";
+import { projectCheckCommandFields } from "./check-commands";
 import { projectAutoPlanFields } from "./auto-plan";
 import { projectNotifyFields } from "./notify-email";
 import { projectPlanFields } from "./project-plan";
@@ -168,6 +169,8 @@ export const Project = z.object({
   environments: EnvironmentPolicy.default("prod-only"),
   /** How it ships (AI-387); projects stored before it read as `none`, unrewritten. */
   deployKind: DeployKind.default("none"),
+  /** What agent tasks and the executor run as the project's checks (AI-670, ADR-0240). */
+  ...projectCheckCommandFields,
   /**
    * The project's own spend caps (AI-249: M10.8); each can only lower the global cap, and a
    * missing field takes the global value. Projects stored before it read as `{}`, unrewritten.

@@ -73,6 +73,7 @@ jobs:
       fetch_hosts: ${{ steps.context.outputs.fetch_hosts }}
       fetch_allow: ${{ steps.context.outputs.fetch_allow }}
       fetch_deny: ${{ steps.context.outputs.fetch_deny }}
+      checks: ${{ steps.context.outputs.checks }}
       error: ${{ steps.context.outputs.error }}
     steps:
       - name: Validate inputs and fetch the run context
@@ -86,6 +87,7 @@ jobs:
           VERIFY_MAX_TURNS: 30 # a verify task reads pages of one deployment (AI-188, ADR-0159)
           MAX_PROMPT_CHARS: 200000
           MAX_PACKAGES: 5 # plan-named packages per ticket (AI-386, ADR-0028)
+          MAX_CHECKS: 8 # the project's check commands (AI-670, ADR-0240), as CHECK_COMMAND_LIMITS
         run: |
           fail() {
             echo "error=$1" >> "$GITHUB_OUTPUT"
@@ -117,7 +119,8 @@ jobs:
           fi
           jq -e --arg id "$RUN_ID" --argjson cap "$MAX_TURNS_CAP" --argjson max "$MAX_PROMPT_CHARS" \
             --argjson summarize_turns "$SUMMARIZE_MAX_TURNS" --argjson verify_turns "$VERIFY_MAX_TURNS" \
-            --argjson budgetcap "$MAX_BUDGET_USD_CAP" --argjson max_packages "$MAX_PACKAGES" '
+            --argjson budgetcap "$MAX_BUDGET_USD_CAP" --argjson max_packages "$MAX_PACKAGES" \
+            --argjson max_checks "$MAX_CHECKS" '
             (.runId == $id)
             and ((.billingType // "subscription") as $b | ($b == "subscription" or $b == "pay_per_use"))
             and (if (.billingType // "subscription") == "pay_per_use"
@@ -167,6 +170,9 @@ jobs:
                 and test("^([.]|[A-Za-z0-9_@][A-Za-z0-9._@-]*(/[A-Za-z0-9_@][A-Za-z0-9._@-]*)*)$")
                 and (split("/") | index("..") == null))))
             and (.step == "build" or ((.packages // []) | length == 0))
+            and ((.checks // []) | type == "array" and length <= $max_checks and all(.[];
+              type == "string" and length <= 200 and test("^[A-Za-z0-9][A-Za-z0-9 ._/:=@+,-]*$")))
+            and ((.step == "build" or .step == "sync" or .step == "fix") or ((.checks // []) | length == 0))
           ' "$body" > /dev/null || fail "GET /runs/$RUN_ID/context: unexpected response shape"
 
           # AI-122: a night launch's story builds on its epic branch; empty means the default
@@ -243,6 +249,8 @@ jobs:
             echo "base_branch=$base_branch"
             # AI-386: checked above; one line of JSON, only the fields the deps job needs.
             echo "packages=$(jq -c '[(.packages // [])[] | {name, kind, workspace}]' "$body")"
+            # AI-670 (ADR-0240): the project's check commands, checked above; one line of JSON.
+            echo "checks=$(jq -c '.checks // []' "$body")"
             # One line: the title can't hold a newline here, and the delimiter is random.
             echo "ticket_title=$(jq -r '.ticket.title // "" | gsub("[\\r\\n]+"; " ")' "$body")"
             delimiter="PROMPT_$(openssl rand -hex 16)"
@@ -965,7 +973,8 @@ jobs:
           printf 'report<<%s\n%s\n%s\n' "$delimiter" "$report" "$delimiter" >> "$GITHUB_OUTPUT"
 
       # Sync only (AI-72, ADR-0083): the agent's word that the checks pass isn't enough to push.
-      # The executor runs them itself, as the sandbox check runs its command: one fixed command
+      # The executor runs them itself, as the sandbox check runs its command: one command, the
+      # project's check commands joined with && (AI-670, ADR-0240; none: the default pnpm scripts),
       # through Claude Code's sandbox (same managed settings, scrub and env as the agent; Haiku,
       # 3 turns), judged from the execution log (that exact command, one Bash call, no error) and a
       # marker only the command's success writes, holding a nonce the agent never saw. Every
@@ -973,10 +982,26 @@ jobs:
       - name: Prepare the checks (sync)
         id: checks_prepare
         if: steps.report.outputs.agent_synced == 'true' && steps.change.outputs.change_error == ''
+        env:
+          CHECKS: ${{ needs.context.outputs.checks }}
         run: |
           rm -f /tmp/agent/sync-checks-passed
+          # AI-670: the project's commands, checked again here (no shell syntax: letters, digits,
+          # spaces and . _ / : = @ + , - only) before they become one command line. None (a
+          # control plane before AI-670): the default pnpm scripts.
+          checks=()
+          while IFS= read -r c; do
+            [[ "$c" =~ ^[A-Za-z0-9][A-Za-z0-9\ ._/:=@+,-]*$ && ${#c} -le 200 ]] || { echo "::error title=claude-executor::unexpected check command"; exit 1; }
+            checks+=("$c")
+          done < <(jq -r '.[]' <<<"${CHECKS:-[]}")
+          [ "${#checks[@]}" -le 8 ] || { echo "::error title=claude-executor::too many check commands"; exit 1; }
+          if [ "${#checks[@]}" -eq 0 ]; then
+            checks=("pnpm run --if-present lint" "pnpm run --if-present typecheck" "pnpm run --if-present test" "pnpm run --if-present build")
+          fi
+          joined=""
+          for c in "${checks[@]}"; do joined="$joined$c && "; done
           # shellcheck disable=SC2016
-          command='pnpm run --if-present lint && pnpm run --if-present typecheck && pnpm run --if-present test && pnpm run --if-present build && printf "nonce=%s\n" "$SYNC_CHECKS_NONCE" > /tmp/agent/sync-checks-passed'
+          command="$joined"'printf "nonce=%s\n" "$SYNC_CHECKS_NONCE" > /tmp/agent/sync-checks-passed'
           { echo "nonce=$(openssl rand -hex 16)"; echo "command=$command"; } >> "$GITHUB_OUTPUT"
 
       - name: Run the checks (sync)
@@ -991,6 +1016,15 @@ jobs:
           npm_config_store_dir: /tmp/agent/pnpm-store
           npm_config_cache_dir: /tmp/agent/pnpm-cache
           npm_config_state_dir: /tmp/agent/pnpm-state
+          # AI-670: Go checks run offline from the module cache, as the agent's do (AI-655).
+          GOPROXY: ${{ steps.go.outputs.found == 'true' && 'off' || '' }}
+          GOFLAGS: ${{ steps.go.outputs.found == 'true' && '-mod=mod' || '' }}
+          GOMODCACHE: ${{ steps.go.outputs.found == 'true' && '/tmp/go-mod' || '' }}
+          GOCACHE: ${{ steps.go.outputs.found == 'true' && '/tmp/agent/go-build' || '' }}
+          GOPATH: ${{ steps.go.outputs.found == 'true' && '/tmp/agent/go' || '' }}
+          GOTOOLCHAIN: ${{ steps.go.outputs.found == 'true' && 'local' || '' }}
+          GOENV: ${{ steps.go.outputs.found == 'true' && 'off' || '' }}
+          GOTELEMETRY: ${{ steps.go.outputs.found == 'true' && 'off' || '' }}
           # The checks take minutes; Bash's default 2-minute timeout would cut them off.
           BASH_DEFAULT_TIMEOUT_MS: "1500000"
           BASH_MAX_TIMEOUT_MS: "1500000"

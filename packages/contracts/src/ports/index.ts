@@ -77,6 +77,7 @@ import {
 } from "../entities";
 import { projectAutoPlanPatch } from "../entities/auto-plan";
 import { projectSystemReviewPatch } from "../entities/system-review";
+import { projectCheckCommandPatch } from "../entities/check-commands";
 
 /**
  * Ports (ARCHITECTURE §6). Adapters implement these; the domain only sees these types.
@@ -289,6 +290,7 @@ export const ProjectPatch = z.strictObject({
   executor: ExecutorKind.optional(),
   environments: EnvironmentPolicy.optional(),
   deployKind: DeployKind.optional(),
+  ...projectCheckCommandPatch,
   spendCaps: ProjectSpendCaps.optional(),
   /** Set only by the logo service (AI-393), never through ProjectSettings. */
   logoUpdatedAt: Timestamp.nullable().optional(),
@@ -316,6 +318,7 @@ export const ProjectSettings = ProjectPatch.pick({
   emailNotifications: true,
   environments: true,
   deployKind: true,
+  checkCommands: true,
   spendCaps: true,
 });
 export type ProjectSettings = z.infer<typeof ProjectSettings>;

@@ -86,6 +86,14 @@ describe("build rules", () => {
     expect(isPullRequestOf(REPO, "not a url")).toBe(false);
   });
 
+  it("GivenAProjectsCheckCommands_WhenPrompted_ThenTheBuildPromptNamesThemOutsideTheTicket", () => {
+    const prompt = buildPrompt(SAMPLE, REPO, [], null, null, null, ["go test ./..."]);
+    expect(prompt).toContain("- `go test ./...`");
+    expect(prompt).not.toContain("pnpm");
+    expect(prompt.indexOf("go test")).toBeLessThan(prompt.indexOf("<ticket>"));
+    expect(buildPrompt(SAMPLE, REPO, [])).toContain("- `pnpm run --if-present build`");
+  });
+
   it("GivenATicketKeyAndRun_WhenNamingTheBranch_ThenItIsUnderAgent", () => {
     expect(branchFor("AI-3", "abc")).toBe("agent/AI-3/abc");
   });

@@ -1,4 +1,5 @@
 import {
+  checkCommandsOf,
   ACTIVE_RUN_STATUSES,
   WEEKLY_REVIEW_STEPS,
   weeklyReviewTypeOf,
@@ -213,6 +214,9 @@ export const MAX_REFINE_RUNS_PER_TICKET = 3;
 
 /** What a run gets when it asks for its instructions (`RunContextResponse` on the wire). */
 export type RunContext = RunContextResponse;
+
+/** The steps that edit a checkout and run the project's checks (AI-670). */
+const EDITING_STEPS: ReadonlySet<RunStep> = new Set<RunStep>(["build", "sync", "fix"]);
 
 /** A local runner calling back with a per-run token it got from its claim (ADR-0089). */
 export interface LocalCaller {
@@ -1104,7 +1108,15 @@ export class RunService {
       startable === "build"
         ? (retryOf?.reservedAdr ?? (await this.reserveAdr(projectId, repo)))
         : null;
-    const prompt = await this.promptFor(startable, ticket, repo, questions, approved, reservedAdr);
+    const prompt = await this.promptFor(
+      startable,
+      ticket,
+      repo,
+      questions,
+      approved,
+      reservedAdr,
+      checkCommandsOf(project),
+    );
     const baseBranch = await this.baseBranchFor(startable, projectId, ticket, retryOf, opts);
     const run = await this.runs.create({
       projectId,
@@ -1228,7 +1240,7 @@ export class RunService {
       throw new DomainError("run_limit", "the cap on agent tasks across all projects is reached");
     }
     const build = await this.routeFor(await this.withEpic(ticket), "sync");
-    const prompt = syncPrompt(ticket, repo, target);
+    const prompt = syncPrompt(ticket, repo, target, checkCommandsOf(project));
     const run = await this.runs.create({
       projectId,
       ticketId,
@@ -1315,7 +1327,7 @@ export class RunService {
       deadline: new Date(
         this.now().getTime() + FIX_RUN_LIMITS.timeoutMinutes * 60_000,
       ).toISOString(),
-      prompt: fixPrompt(ticket, repo, target, failures),
+      prompt: fixPrompt(ticket, repo, target, failures, checkCommandsOf(project)),
       maxTurns: FIX_RUN_LIMITS.maxTurns,
       attempt: 1,
       retryOf: null,
@@ -1647,7 +1659,15 @@ export class RunService {
       verify: await this.verifyTargetOf(run),
       // AI-412, ADR-0167: the only hosts a draft-brief task may fetch.
       ...(run.step === "draft-brief" ? { fetchHosts: run.fetchHosts } : {}),
+      // AI-670 (ADR-0240): what the executor runs itself before it pushes a sync or fix.
+      ...(EDITING_STEPS.has(run.step) ? { checks: await this.checksFor(run.projectId) } : {}),
     };
+  }
+
+  /** The project's check commands (AI-670), read when the task starts; the default when unset. */
+  private async checksFor(projectId: string): Promise<string[]> {
+    const project = await this.tracker.getProject(projectId);
+    return checkCommandsOf(project ?? {});
   }
 
   /** A verify task's deployed URL and commit (AI-188), from its deployment; null otherwise. */
@@ -2241,8 +2261,17 @@ export class RunService {
     questions: Question[],
     approved: Run | null,
     reservedAdr: number | null,
+    checks: readonly string[],
   ): Promise<string> {
-    const prompt = await this.basePrompt(step, ticket, repo, questions, approved, reservedAdr);
+    const prompt = await this.basePrompt(
+      step,
+      ticket,
+      repo,
+      questions,
+      approved,
+      reservedAdr,
+      checks,
+    );
     const brief = briefContext(await this.readBrief(ticket.projectId, repo), step);
     if (brief.length === 0) return prompt;
     const withBrief = [prompt, ...brief].join("\n");
@@ -2274,6 +2303,7 @@ export class RunService {
     questions: Question[],
     approved: Run | null,
     reservedAdr: number | null,
+    checks: readonly string[],
   ): Promise<string> {
     if (step === "build") {
       return buildPrompt(
@@ -2283,6 +2313,7 @@ export class RunService {
         approved?.plan ?? null,
         reservedAdr,
         await this.findingsFor(ticket),
+        checks,
       );
     }
     if (step === "refine") {
