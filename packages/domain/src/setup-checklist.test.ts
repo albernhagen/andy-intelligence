@@ -119,10 +119,11 @@ describe("setupChecklist", () => {
   it("GivenTheBaselineManifest_WhenComparedWithBaselineFiles_ThenTheyListTheSameManagedFiles", () => {
     const manifest = JSON.parse(
       readFileSync(new URL("../../../platform/baseline/manifest.json", import.meta.url), "utf8"),
-    ) as { managed: { path: string; deployKind?: string }[] };
+    ) as { managed: { path: string; deployKind?: string; ifRepoHas?: string }[] };
     const kinds = new Set(["none", ...manifest.managed.flatMap((f) => f.deployKind ?? [])]);
+    // AI-681: a file only for repos with some path (ifRepoHas) isn't in every repo either.
     const inEveryRepo = (path: string) =>
-      manifest.managed.some((f) => f.path === path && !f.deployKind) ||
+      manifest.managed.some((f) => f.path === path && !f.deployKind && !f.ifRepoHas) ||
       [...kinds].every((k) => manifest.managed.some((f) => f.path === path && f.deployKind === k));
 
     // Files for one deploy kind only (AI-206: M6.17) aren't in every repo, so they don't count; a
