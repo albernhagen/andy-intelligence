@@ -831,11 +831,21 @@ export class InMemoryCodeHost implements CodeHost {
     return (await this.getRepo(fullName)) ? structuredClone(this.requiredChecks) : [];
   }
 
+  static readonly APP_LOGIN = "andy-intelligence-control[bot]";
+  /** Test seam (AI-633): commits pushed onto a proposal after the App's own (APP_LOGIN). */
+  readonly pushedCommits = new Map<number, PullRequestCommit[]>();
+
   async listPullRequestCommits(
     _fullName: string,
     number: number,
   ): Promise<Listing<PullRequestCommit>> {
-    return structuredClone(this.pullRequests.get(number)?.commits ?? { items: [], complete: true });
+    const pr = this.pullRequests.get(number);
+    if (pr) return structuredClone(pr.commits);
+    const all = [...this.proposals, ...this.baselineProposals];
+    if (!all.some((p) => p.opened.number === number)) return { items: [], complete: true };
+    const own = { sha: number.toString(16).padStart(40, "0"), author: InMemoryCodeHost.APP_LOGIN };
+    const pushed = structuredClone(this.pushedCommits.get(number) ?? []);
+    return { items: [own, ...pushed], complete: true };
   }
 
   async readFile(fullName: string, path: string): Promise<string | null> {
@@ -916,6 +926,21 @@ export class InMemoryCodeHost implements CodeHost {
 
   /** Test seam: proposals (by number) closed or merged since; others stay open. */
   readonly closedProposals = new Set<number>();
+  /** `closeProposal` calls that closed (AI-633), in order; `failClose` makes it throw. */
+  readonly closedWithComment: { fullName: string; number: number; comment: string }[] = [];
+  failClose: Error | null = null;
+
+  async closeProposal(fullName: string, n: number, head: string, msg: string): Promise<boolean> {
+    const repo = await this.getRepo(fullName);
+    if (!repo) return false;
+    if (this.failClose) throw this.failClose;
+    const { items } = await this.listPullRequestCommits(fullName, n);
+    const notApp = items.some((c) => c.author !== InMemoryCodeHost.APP_LOGIN);
+    if (items.at(-1)?.sha !== head || notApp || this.closedProposals.has(n)) return false;
+    this.closedProposals.add(n);
+    this.closedWithComment.push({ fullName: repo.fullName, number: n, comment: msg });
+    return true;
+  }
 
   async listOpenPullRequests(
     fullName: string,

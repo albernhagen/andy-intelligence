@@ -1,6 +1,6 @@
 ---
 title: Baseline update PRs open on their own after the source's main moves, and write workflows and agent settings
-status: accepted (Andy, 2026-12-04: "Yes, auto PRs with workflows"; Andy merges kept paths)
+status: accepted (Andy, 2026-12-04: "Yes, auto PRs with workflows"; Andy merges kept paths), amended by 0231 (a newer update replaces the App's stale one)
 date: 2026-12-04
 amends: 0142, 0192
 ---
