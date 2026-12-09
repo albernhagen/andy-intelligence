@@ -20,7 +20,7 @@ import {
 } from "./dashboard";
 import { DashboardRunDays, runDayTotals } from "./dashboard-days";
 import { DashboardStageMoves } from "./dashboard-stage-moves";
-import { SNAPSHOT_FULL_READ_MS } from "./ticket-snapshots";
+import { STAGE_MOVES_MAX_AGE_MS } from "./dashboard-stage-moves";
 
 // A Thursday; with two weeks the window is Mon 2 Nov to now, split at Mon 9 Nov.
 const NOW = new Date("2026-11-12T12:00:00.000Z");
@@ -474,11 +474,11 @@ describe("DashboardReader (AI-102)", () => {
     await reader.project("ai", w);
     const histories = vi.spyOn(tracker, "listEvents");
 
-    now = SNAPSHOT_FULL_READ_MS - 1;
+    now = STAGE_MOVES_MAX_AGE_MS - 1;
     await reader.project("ai", w);
     expect(histories).not.toHaveBeenCalled();
 
-    now = SNAPSHOT_FULL_READ_MS;
+    now = STAGE_MOVES_MAX_AGE_MS;
     await reader.project("ai", w);
     expect(histories).toHaveBeenCalled();
   });
