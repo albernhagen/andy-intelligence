@@ -117,8 +117,14 @@ const FAILURE_ADVICE: Record<
   },
   setup_failed: {
     headline: (step) => `The ${step} task couldn't set up`,
-    nextStep: (step) =>
-      `Read the evidence: if the plan names a package that doesn't exist, start the plan task again; otherwise start the ${step} task again.`,
+    // The platform's line often names no step (AI-713): the log's first red step is the cause.
+    nextStep: () =>
+      "Not your ticket's fault: the platform failed before the agent ran. Open the task log: the first red step in the agent job is the cause, and the platform needs a fix. If the plan names a package that doesn't exist, start the plan task again.",
+    hint: {
+      headline: (step) => `The ${step} task couldn't set up`,
+      nextStep: (step) =>
+        `Read the evidence: if the plan names a package that doesn't exist, start the plan task again; otherwise start the ${step} task again.`,
+    },
   },
   checks_failed: {
     headline: (step) => `The project's checks fail on the ${step} task's code`,
