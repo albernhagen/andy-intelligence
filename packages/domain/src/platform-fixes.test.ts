@@ -217,6 +217,80 @@ describe("PlatformFixes", () => {
       }
     });
 
+    /** A second ticket in progress, flagged after a build `failure` decided. */
+    const flaggedInProgress = async (failure: Run["failure"]) => {
+      const t = await tracker.createTicket(medi, { title: "First" }, "system");
+      await tracker.updateTicket(
+        medi,
+        t.id,
+        { fields: {}, stage: { to: "in_progress", forced: true, reason: null } },
+        "system",
+      );
+      return flag(t, failure);
+    };
+    const closeFix = async (to: "done" | "cancelled") => {
+      const fix = (await fixTickets())[0]!;
+      return tracker.updateTicket(
+        ai,
+        fix.id,
+        { fields: {}, stage: { to, forced: true, reason: null } },
+        "system",
+      );
+    };
+
+    it("GivenAGroupedFix_WhenHeld_ThenEachTicketSaysTheAgentsReportedItNotThePlatform", async () => {
+      const first = await flaggedInProgress(blocked);
+      await fixes.failed(failedRun(medi, failed.id, { failure: blocked }));
+      const [fix] = await fixTickets();
+      expect(fix!.body).toContain("reported the same blocker");
+      expect(fix!.body).not.toContain("failed because of the platform");
+      expect(JSON.stringify(await tracker.listEvents(medi, first.id))).toContain(
+        "reported the same blocker",
+      );
+    });
+
+    it("GivenAGroupedFixIsDone_WhenClosed_ThenBothHeldTicketsRestartOnce", async () => {
+      const first = await flaggedInProgress(blocked);
+      await fixes.failed(failedRun(medi, failed.id, { failure: blocked }));
+      history = [failedRun(medi, failed.id, { failure: blocked })];
+      start.mockClear();
+      await fixes.closed(await closeFix("done"));
+      expect(start).toHaveBeenCalledTimes(2);
+      expect(start).toHaveBeenCalledWith(medi, failed.id, "build");
+      expect(start).toHaveBeenCalledWith(medi, first.id, "build");
+    });
+
+    it("GivenALastBuildWithAnUngroupableBlocker_WhenTheFixIsDone_ThenItDoesntRestart", async () => {
+      await flaggedInProgress(blocked);
+      await fixes.failed(failedRun(medi, failed.id, { failure: blocked }));
+      history = [
+        failedRun(medi, failed.id, {
+          failure: {
+            cause: "setup_failed",
+            evidence: "Missing credential: GO_TOKEN",
+            platform: false,
+            blocker: { kind: "missing_credential", detail: "GO_TOKEN" },
+          },
+        }),
+      ];
+      start.mockClear();
+      await fixes.closed(await closeFix("done"));
+      expect(start).not.toHaveBeenCalled();
+    });
+
+    it("GivenAGroupedFixIsCancelled_WhenClosed_ThenEveryHeldTicketIsHandedBackFlagged", async () => {
+      const first = await flaggedInProgress(blocked);
+      const key = await fixes.failed(failedRun(medi, failed.id, { failure: blocked }));
+      start.mockClear();
+      await fixes.closed(await closeFix("cancelled"));
+      for (const t of [failed, first]) {
+        const back = await reload(t);
+        expect(back.blockedBy).not.toContain(key);
+        expect(back.needsYouReason).toMatchObject({ cause: "platform_restart" });
+      }
+      expect(start).not.toHaveBeenCalled();
+    });
+
     it("GivenAnotherTicketFlaggedWithADifferentBlocker_WhenFailed_ThenNothingIsFiled", async () => {
       const first = await tracker.createTicket(medi, { title: "First" }, "system");
       await flag(first, {
