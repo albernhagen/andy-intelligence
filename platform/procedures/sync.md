@@ -16,7 +16,7 @@ Procedure for the sync step (AI-72, ADR-0083; ADR-0047 "Open PRs fall behind `ma
 1. **Find the conflicts.** Start from the list in the prompt; `git grep -n -e '^<<<<<<< ' -e '^>>>>>>> '` confirms it. Read `AGENTS.md` and, for each file, both sides (`git show HEAD^1:<path>` is the PR's version, `git show HEAD^2:<path>` main's) and enough of the code around it to know what each side meant.
 2. **Resolve each conflict keeping both intents:** the PR's change applied on top of what main now does. Remove every marker. Generated files (lockfiles): regenerate them with the repo's own script if the sandbox allows; else stop with `conflict_unresolved` and name the file. A generated file main no longer tracks (`apps/web/src/lib/api.gen.ts`, AI-145): accept the deletion (`git rm --cached <file>`).
 3. **Stop instead of guessing.** If the two sides contradict (both change the same behaviour in different ways), or keeping both needs a design decision, stop: `conflict_unresolved`, with the files and one sentence each on what clashes. Leave the files as they are.
-4. **Verify.** Run the project's checks (for this repo: `pnpm lint && pnpm typecheck && pnpm test && pnpm build`). A failure the merge caused (an import main renamed, a type main changed) is yours to fix with the smallest change. A failure you can't fix in the run: `checks_failed`, with the failing check and why. Record each check you ran last, after your final edit, in `verification`. Never report a check you didn't run.
+4. **Verify.** Run the project's checks: the commands the prompt lists, in order. The executor runs the same commands after you and pushes only if they pass. A failure the merge caused (an import main renamed, a type main changed) is yours to fix with the smallest change. A failure you can't fix in the run: `checks_failed`, with the failing check and why. Record each check you ran last, after your final edit, in `verification`. Never report a check you didn't run.
 
 ## Result
 
@@ -27,5 +27,6 @@ End with the structured output (`sync.schema.json` next to this file):
 - `conflictFiles`: every file that had markers, resolved or not.
 - `reason`: empty when `synced`; otherwise one or two sentences for Andy: what clashes or what fails.
 - `verification`: the checks from step 4.
+- `blockers`: environment blocks only; never secrets or file contents.
 
 `synced` doesn't push on your word: the executor then runs the checks itself and pushes only if they pass; the PR's CI and both review agents then rerun on it. The other two push nothing and put the ticket in Andy's Needs-you inbox with your reason and files; no sync runs on that PR again until its head changes.

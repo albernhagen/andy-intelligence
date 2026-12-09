@@ -235,6 +235,24 @@ describe("RunService build runs", () => {
     ).toBe(true);
   });
 
+  it("GivenAFailedResultListingBlockers_WhenReported_ThenTheRunStoresThemAndTheCauseUsesThem", async () => {
+    // AI-669: MEDI-12's tasks named the blocked Go proxy only in prose.
+    const { ticket, run } = await started();
+    const blocker = { kind: "sandbox_network", detail: "proxy.golang.org: 403 from the proxy" };
+    await report(run, {
+      status: "failed",
+      summary: "go test could not download modules",
+      output: { summary: "partial", blockers: [blocker, { kind: "bogus", detail: "x" }] },
+    });
+    const stored = (await runs.get(run.id))!;
+    expect(stored.blockers).toEqual([blocker, { kind: "other", detail: "x" }]);
+    expect(stored.failure).toMatchObject({ cause: "sandbox_blocked", platform: false, blocker });
+    // A hint, not proof: the first failure retries as before.
+    expect((await runs.listForTicket(projectId, ticket.id)).map((r) => r.attempt).sort()).toEqual([
+      1, 2,
+    ]);
+  });
+
   it("GivenAnAgentThatSucceededButTheExecutorFailedThePublish_WhenReported_ThenTheRunFails", async () => {
     const { run } = await started();
     await report(run, { executorError: "The publish job failed (src/a.ts: protected path)." });

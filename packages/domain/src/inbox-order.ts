@@ -1,5 +1,6 @@
 import { Stage, type Question, type Ticket } from "@andy/contracts";
 import { checkDor } from "./dor";
+import { groupRank, needsYouGroupOf, type NeedsYouGroup } from "./needs-you-group";
 
 const STAGES: readonly Stage[] = Stage.options;
 
@@ -69,10 +70,25 @@ export function waitingCounts(data: NeedsYou, parts: WaitingParts = {}) {
   for (const d of parts.decisions ?? []) if (d.epicId) cards.delete(d.epicId);
   const byProject = new Map<string, number>();
   const add = (projectId: string) => byProject.set(projectId, (byProject.get(projectId) ?? 0) + 1);
+  // AI-683: the same rows per kind of ask, as the inbox's group headings count them.
+  const byGroup = emptyGroups();
+  const byProjectGroup = new Map<string, Record<NeedsYouGroup, number>>();
+  const addTo = (projectId: string | null, group: NeedsYouGroup) => {
+    byGroup[group]++;
+    if (projectId === null) return;
+    const counts = byProjectGroup.get(projectId) ?? emptyGroups();
+    counts[group]++;
+    byProjectGroup.set(projectId, counts);
+  };
+  const openOn = new Map<string, number>();
+  for (const q of questions) openOn.set(q.ticketId, (openOn.get(q.ticketId) ?? 0) + 1);
   let stale = 0;
   for (const [ticketId, projectId] of cards) {
     add(projectId);
-    if (isStale(tickets.get(ticketId))) stale++;
+    const ticket = tickets.get(ticketId);
+    // Stale cards are listed last under their own heading, not in a group (AI-683).
+    if (isStale(ticket)) stale++;
+    else addTo(projectId, needsYouGroupOf(ticket, openOn.get(ticketId) ?? 0));
   }
   const decisions = parts.decisions ?? [];
   const alerts = parts.alerts ?? [];
@@ -89,6 +105,10 @@ export function waitingCounts(data: NeedsYou, parts: WaitingParts = {}) {
     ...epicsToBreakDown,
   ];
   for (const r of rest) if (r.projectId !== null) add(r.projectId);
+  for (const r of merges) addTo(r.projectId, "merge");
+  for (const r of [...decisions, ...configProposals, ...epicsToBreakDown])
+    addTo(r.projectId, "decide");
+  for (const r of [...alerts, ...reviews]) addTo(r.projectId, "security");
   return {
     total: cards.size + rest.length,
     tickets: cards.size,
@@ -99,7 +119,9 @@ export function waitingCounts(data: NeedsYou, parts: WaitingParts = {}) {
     merges: merges.length,
     configProposals: configProposals.length,
     epicsToBreakDown: epicsToBreakDown.length,
+    byGroup,
     byProject,
+    byProjectGroup,
   };
 }
 
@@ -107,15 +129,33 @@ export function waitingCounts(data: NeedsYou, parts: WaitingParts = {}) {
 export const countIn = (counts: ReturnType<typeof waitingCounts>, projectId?: string) =>
   projectId ? (counts.byProject.get(projectId) ?? 0) : counts.total;
 
+/** One group's count in one scope (AI-683): its inbox heading's number. */
+export const groupCountIn = (
+  counts: ReturnType<typeof waitingCounts>,
+  group: NeedsYouGroup,
+  projectId?: string,
+) => (projectId ? (counts.byProjectGroup.get(projectId)?.[group] ?? 0) : counts.byGroup[group]);
+
+const emptyGroups = (): Record<NeedsYouGroup, number> => ({
+  merge: 0,
+  decide: 0,
+  act: 0,
+  security: 0,
+  failed: 0,
+  platform: 0,
+});
+
 /**
  * One inbox card: a ticket with its open questions (most urgent first), or a flagged ticket with
- * none. `ticket` is missing only if the API listed a question without its ticket.
+ * none. `ticket` is missing only if the API listed a question without its ticket. `group`: the
+ * kind of ask it is (AI-683, `needsYouGroupOf`).
  */
 export type InboxCard = {
   ticketId: string;
   projectId: string;
   ticket: Ticket | undefined;
   questions: Question[];
+  group: NeedsYouGroup;
 };
 
 /** Done, Cancelled or archived: nothing will build it, so its questions are listed last. */
@@ -125,7 +165,8 @@ export const isStale = (t: Ticket | undefined) =>
 const URGENCY = { high: 0, normal: 1, low: 2 } as const;
 
 /**
- * Which cards come first: answers that unblock work soonest (AI-30).
+ * Which cards come first: the kind of ask (AI-683: merges and answers before failed work), then
+ * answers that unblock work soonest (AI-30).
  * 0. Backlog tickets whose only Definition of Ready gap is their questions: answering moves
  *    them to Ready.
  * 1. Tickets already past Backlog (a question there holds up work in flight).
@@ -145,6 +186,7 @@ function compareCards(a: InboxCard, b: InboxCard): number {
   const stageIndex = (c: InboxCard) => (c.ticket ? STAGES.indexOf(c.ticket.stage) : STAGES.length);
   const rank = (c: InboxCard) => c.ticket?.rank ?? "";
   return (
+    groupRank(a.group) - groupRank(b.group) ||
     tier(a.ticket) - tier(b.ticket) ||
     stageIndex(a) - stageIndex(b) ||
     rank(a).localeCompare(rank(b)) ||
@@ -163,12 +205,19 @@ export function inboxCards(data: NeedsYou, projectId?: string) {
       projectId: q.projectId,
       ticket: tickets.get(q.ticketId),
       questions: [],
+      group: "decide",
     };
     card.questions.push(q);
     cards.set(q.ticketId, card);
   }
   for (const t of flagged)
-    cards.set(t.id, { ticketId: t.id, projectId: t.projectId, ticket: t, questions: [] });
+    cards.set(t.id, {
+      ticketId: t.id,
+      projectId: t.projectId,
+      ticket: t,
+      questions: [],
+      group: needsYouGroupOf(t, 0),
+    });
 
   for (const card of cards.values()) card.questions = sortQuestions(card.questions);
   const sorted = [...cards.values()].sort(compareCards);

@@ -86,6 +86,7 @@ export const REACHED_OTHERWISE: Readonly<Record<string, string>> = {
   "/projects": "opens the current project's settings, or offers a first project (AI-46)",
   "/p/$projectId/ready": "redirects to the board's Ready lane (AI-343)",
   "/p/$projectId/digest": "redirects to What's new (AI-341)",
+  "/p/$projectId/settings/$section": "redirects to the settings section's hash (AI-695)",
   "/p/$projectId/t/$ticketRef":
     "a ticket: the palette finds it by key or title, or a card opens it",
   "/p/$projectId/runs/$runId": "an agent task: opened from its ticket's Activity",

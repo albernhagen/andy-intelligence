@@ -5,6 +5,7 @@ import { ChevronRight, ExternalLink } from "lucide-react";
 import type {
   BuildCheck,
   Question,
+  RunBlocker,
   Run,
   RunOutcome,
   RunStep,
@@ -181,6 +182,7 @@ function RunDetail({
               <Summary text={run.summary} />
             </Section>
           )}
+          {run.blockers.length > 0 && <Blockers blockers={run.blockers} />}
           {run.plan && <Plan plan={run.plan} />}
           {(run.neededPackages ?? []).length > 0 && <NeededPackages names={run.neededPackages} />}
           {run.verification.length > 0 && <Verification checks={run.verification} />}
@@ -437,6 +439,32 @@ function NeededPackages({ names }: { names: string[] }) {
         The build stopped for <code>{names.join(", ")}</code>. Start the build again: a new plan
         names them, and they're installed once you approve it.
       </p>
+    </Section>
+  );
+}
+
+/**
+ * AI-669: what the task said stopped it, as it reported it (untrusted, plain text). The cause
+ * on the ticket says whether the platform is at fault; a blocker alone never says so.
+ */
+const BLOCKER_KIND_LABEL: Record<RunBlocker["kind"], string> = {
+  sandbox_network: "Sandbox network",
+  sandbox_path: "Sandbox path",
+  missing_tool: "Missing tool",
+  missing_credential: "Missing credential",
+  other: "Other",
+};
+
+function Blockers({ blockers }: { blockers: RunBlocker[] }) {
+  return (
+    <Section title="Blockers the task reported">
+      <ul className="list-disc space-y-1 pl-5">
+        {blockers.map((b, i) => (
+          <li key={i}>
+            <span className="font-medium">{BLOCKER_KIND_LABEL[b.kind]}:</span> {b.detail}
+          </li>
+        ))}
+      </ul>
     </Section>
   );
 }

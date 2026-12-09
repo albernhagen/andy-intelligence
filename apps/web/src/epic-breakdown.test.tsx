@@ -571,7 +571,7 @@ describe("epic breakdown on the epic panel (AI-383)", () => {
 
   it("GivenADraftProposingSplitEpics_WhenTheInboxOpens_ThenItsRowSaysSo", async () => {
     const { epic } = await withWaiting("/all/inbox", splitting);
-    const section = await screen.findByRole("region", { name: "Epic breakdowns" }, PAGE_LOAD);
+    const section = await screen.findByRole("region", { name: "Answer and approve" }, PAGE_LOAD);
     const row = within(section).getByRole("button", { name: `${epic.key}: Backups` });
     expect(within(row).getByText("2 tickets drafted · 2 more epics proposed")).toBeTruthy();
   });
@@ -671,7 +671,7 @@ describe("epic breakdowns in the inbox (AI-383, AI-535)", () => {
 
   it("GivenOnlyAWaitingDraft_WhenTheInboxOpens_ThenItIsARowAndDoesNotSayNothingNeedsYou", async () => {
     const { epic } = await withWaiting("/all/inbox");
-    const section = await screen.findByRole("region", { name: "Epic breakdowns" }, PAGE_LOAD);
+    const section = await screen.findByRole("region", { name: "Answer and approve" }, PAGE_LOAD);
     const row = within(section).getByRole("button", { name: `${epic.key}: Backups` });
     expect(within(row).getByText("2 tickets drafted")).toBeTruthy();
     expect(screen.queryByText("Nothing needs you.")).toBeNull();
@@ -679,7 +679,7 @@ describe("epic breakdowns in the inbox (AI-383, AI-535)", () => {
 
   it("GivenAnEpicWithQuestionsAndAWaitingDraft_WhenTheInboxOpens_ThenItIsListedOnceWithItsQuestions", async () => {
     const { epic } = await withAsking("/p/ai/inbox");
-    const section = await screen.findByRole("region", { name: "Epic breakdowns" }, PAGE_LOAD);
+    const section = await screen.findByRole("region", { name: "Answer and approve" }, PAGE_LOAD);
     const row = within(section).getByRole("button", { name: `${epic.key}: Backups` });
     expect(within(row).getByText("2 tickets drafted · 1 question")).toBeTruthy();
     expect(screen.getAllByRole("button", { name: `${epic.key}: Backups` })).toHaveLength(1);
@@ -719,7 +719,7 @@ describe("epic breakdowns in the inbox (AI-383, AI-535)", () => {
 
   it("GivenOnlyAWaitingDraft_WhenAnyScreenShows_ThenTheHeaderAndInboxCountIt", async () => {
     await withWaiting("/all/inbox");
-    await screen.findByRole("region", { name: "Epic breakdowns" }, PAGE_LOAD);
+    await screen.findByRole("region", { name: "Answer and approve" }, PAGE_LOAD);
     // AI-478: a waiting draft is one in every Needs-you number, so it never reads 0.
     expect(screen.getByRole("heading", { name: /Needs you/ }).textContent).toBe("Needs you 1");
     expect(

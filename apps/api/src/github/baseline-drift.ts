@@ -40,6 +40,7 @@ import {
 import { actorOf, type AuthEnv } from "../auth";
 import type { RouteModule } from "../services";
 import {
+  addOpenPr,
   configTag,
   driftOf,
   listDeviations,
@@ -455,8 +456,7 @@ export class BaselineDriftService {
     await this.closeReplaced(repo, replaced, pr, sha);
     // An automatic run collects these and waits on them side by side, once (adversarial review).
     const opened = this.onUpdateOpened?.(repo, sha, read.status.record?.version ?? null);
-    if (opened && after) after.push(opened);
-    else await opened;
+    await (opened && after ? after.push(opened) : opened);
     this.repos.delete(repo.toLowerCase());
     log("INFO", "baseline update pr opened", {
       projectId: project.id,
@@ -510,6 +510,7 @@ export class BaselineDriftService {
     let entry: RepoRead;
     try {
       entry = await this.readRepo(project, repo, sourceSha, config, settings, now, hit);
+      await addOpenPr(this.host(), entry.status);
     } catch (err) {
       const error = errorText(err);
       log("WARNING", "baseline drift read failed", { projectId: project.id, repo, error });

@@ -242,3 +242,67 @@ describe("classifyFailure (AI-653)", () => {
     expect(classifyFailure({ ...build, summary: huge }).cause).toBe("unknown");
   });
 });
+
+describe("classifyFailure with reported blockers (AI-669)", () => {
+  const go = { kind: "sandbox_network" as const, detail: "proxy.golang.org: 403 from the proxy" };
+
+  it("MEDI-12: a reported blocker decides before the agent's words, and is kept", () => {
+    const f = classifyFailure({
+      ...build,
+      summary: "Tests timed out once.",
+      verification: [{ command: "go test ./...", passed: false, output: "FAIL" }],
+      blockers: [go],
+    });
+    expect(f).toEqual({
+      cause: "sandbox_blocked",
+      evidence: "Sandbox network: proxy.golang.org: 403 from the proxy",
+      platform: false,
+      blocker: go,
+    });
+  });
+
+  it("the executor's own reason still outranks a reported blocker", () => {
+    const f = classifyFailure({
+      ...build,
+      error: "The change is 23178325 bytes; the cap is 5242880",
+      blockers: [go],
+    });
+    expect(f).toMatchObject({ cause: "executor_limit", platform: true });
+    expect(f.blocker).toBeUndefined();
+  });
+
+  it("a reported blocker alone never makes the platform at fault", () => {
+    const f = classifyFailure({
+      ...build,
+      blockers: [{ kind: "sandbox_path", detail: ".idea/ is read-only" }],
+    });
+    expect(f).toMatchObject({ cause: "sandbox_blocked", platform: false });
+  });
+
+  it("a missing tool or credential is a setup failure", () => {
+    for (const kind of ["missing_tool", "missing_credential"] as const) {
+      expect(classifyFailure({ ...build, blockers: [{ kind, detail: "x" }] }).cause).toBe(
+        "setup_failed",
+      );
+    }
+  });
+
+  it("an `other` blocker leaves the patterns to decide", () => {
+    const f = classifyFailure({
+      ...build,
+      summary: "error_max_turns",
+      blockers: [{ kind: "other", detail: "the spec is ambiguous" }],
+    });
+    expect(f.cause).toBe("turn_limit");
+  });
+
+  it("an `other` blocker with nothing else to go on is the unknown cause's evidence", () => {
+    const other = { kind: "other" as const, detail: "the spec is ambiguous" };
+    expect(classifyFailure({ ...build, blockers: [other] })).toEqual({
+      cause: "unknown",
+      evidence: "Other: the spec is ambiguous",
+      platform: false,
+      blocker: other,
+    });
+  });
+});

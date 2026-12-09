@@ -128,7 +128,13 @@ describe("work across projects (AI-198)", () => {
       merges: 0,
       configProposals: 0,
       epicsToBreakDown: 0,
+      // AI-683: per kind of ask; the stale card is in none.
+      byGroup: { merge: 0, decide: 1, act: 1, security: 0, failed: 0, platform: 0 },
       byProject: { ai: 1, ops: 2 },
+      byProjectGroup: {
+        ai: { merge: 0, decide: 1, act: 0, security: 0, failed: 0, platform: 0 },
+        ops: { merge: 0, decide: 0, act: 1, security: 0, failed: 0, platform: 0 },
+      },
     });
     expect(status.data.needsYou).toMatchObject({ tickets: 3, stale: 1 });
   });

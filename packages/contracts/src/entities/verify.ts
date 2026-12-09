@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ResultBlockers } from "./blockers";
 
 /**
  * A verify verdict (AI-182, ADR-0114 "Verifying stage"): the verify procedure's result for one
@@ -119,6 +120,8 @@ export const VerifyVerdict = z
     verdict: VerifyOutcome,
     tests: z.array(VerifyTestRun).max(VERIFY_LIMITS.tests),
     tickets: z.array(TicketVerdict).min(1).max(VERIFY_LIMITS.tickets),
+    /** AI-669 (ADR-0241): what in its environment stopped it; optional, read leniently. */
+    blockers: ResultBlockers,
   })
   .superRefine((v, ctx) => {
     const failed = v.tickets.some((t) => t.verdict === "fail") || v.tests.some((t) => !t.passed);
