@@ -423,7 +423,7 @@ describe("board v2", () => {
     await openBoard(harness);
 
     expect(
-      await within(card("AI-1")).findByText("PR #70 · waits for your merge (kept path)"),
+      await within(card("AI-1")).findByText("PR #70 · waits for your merge (owner-merge file)"),
     ).toBeTruthy();
     expect(within(card("AI-1")).getByText("Needs you")).toBeTruthy();
     const link = screen.getByRole("link", { name: "Merge PR #70 in the inbox" });

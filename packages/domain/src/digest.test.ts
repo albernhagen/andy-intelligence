@@ -135,7 +135,7 @@ describe("buildDigest", () => {
         kind: "sync_stopped",
         ticketKey: "AI-1",
         prNumber: 7,
-        reason: "Sync with main stopped on PR #7 (a conflict it couldn't resolve): a.ts, b.ts",
+        reason: "Update from main stopped on PR #7 (a conflict it couldn't resolve): a.ts, b.ts",
       }),
     );
   });
@@ -165,7 +165,7 @@ describe("buildDigest", () => {
       expect.objectContaining({
         kind: "sync_waiting",
         prNumber: 9,
-        reason: "PR #9: sync with main waits: 3 syncs in 24 hours",
+        reason: "PR #9: update from main waits: 3 updates from main in 24 hours",
       }),
     );
   });
@@ -432,7 +432,7 @@ describe("buildDigest", () => {
       merged: 1,
     });
     expect(d.text).toContain(
-      "AI-1: Ticket 1 · PR #5 · merged by Andy · gate held (protected_path) · $1.25",
+      "AI-1: Ticket 1 · PR #5 · merged by Andy · merge check held (protected_path) · $1.25",
     );
   });
 
@@ -465,7 +465,7 @@ describe("buildDigest", () => {
       }),
     );
     expect(d.merged[0]).toMatchObject({ mergedBy: "unknown", gate: null });
-    expect(d.text).toContain("PR #5 · merger unknown · gate unknown");
+    expect(d.text).toContain("PR #5 · merger unknown · merge check unknown");
   });
 
   it("GivenTheSamePrNumberInTwoRepos_WhenBuilt_ThenBothAreListed", () => {

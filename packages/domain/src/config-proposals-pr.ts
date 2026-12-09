@@ -3,7 +3,7 @@ import type { ConfigChange, ConfigProposalDiff, FileProposal } from "@andy/contr
 
 /**
  * The PR an accepted config proposal opens (AI-540): the App appends each accepted rule to its
- * target file on a new branch and opens one PR. `AGENTS.md` is a kept path (ADR-0124), so the PR
+ * target file on a new branch and opens one PR. `AGENTS.md` is a owner-merge file (ADR-0124), so the PR
  * waits for Andy's merge in every merge mode. Only system-written text goes into the file: a
  * review-findings proposal's examples (reviewer titles, untrusted) are left out of the file and
  * the PR body; they stay on the inbox card.
@@ -89,7 +89,7 @@ export function rulesPullRequest(
     "",
     ...lines,
     "",
-    `\`${file}\` is a kept path (ADR-0124): Andy merges this PR; nothing merges it on its own. Edit the wording here before merging if needed.`,
+    `\`${file}\` is an owner-merge file (ADR-0124): Andy merges this PR; nothing merges it on its own. Edit the wording here before merging if needed.`,
   ]
     .join("\n")
     .slice(0, 2000);

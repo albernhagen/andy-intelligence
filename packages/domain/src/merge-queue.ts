@@ -89,7 +89,7 @@ export type QueueJudgement =
   | ({ state: "pending"; headSha: string; reasons: string[] } & MainRedFix)
   /** A check failed. */
   | ({ state: "failed"; headSha: string; reasons: string[] } & MainRedFix)
-  /** Not clean for another reason (mode, label, kept path, ticket stage, a veto). */
+  /** Not clean for another reason (mode, label, owner-merge file, ticket stage, a veto). */
   | ({ state: "ineligible"; headSha: string; reasons: string[] } & MainRedFix);
 
 /**
@@ -613,7 +613,7 @@ export class MergeQueue {
     }
     if (this.stale(head)) {
       return drop(
-        `it was in the merge queue for over ${MAX_HEAD_HOLD_MS / 60_000} minutes without becoming clean (a sync that never came, or checks that never finished)`,
+        `it was in the merge queue for over ${MAX_HEAD_HOLD_MS / 60_000} minutes without becoming clean (an update from main that never came, or checks that never finished)`,
         "flag",
       );
     }
@@ -647,11 +647,11 @@ export class MergeQueue {
       case "behind": {
         // Parked on its sync: the next entry may go first.
         if (head.syncRequestedSha === j.headSha) {
-          return wait("waiting for its sync", { headSha: j.headSha }, "skip");
+          return wait("waiting for its update from main", { headSha: j.headSha }, "skip");
         }
         if (head.syncs >= MAX_SYNCS_PER_PR) {
           return drop(
-            `it still conflicts with the default branch after ${MAX_SYNCS_PER_PR} syncs in the merge queue`,
+            `it still conflicts with the default branch after ${MAX_SYNCS_PER_PR} updates from main in the merge queue`,
             "flag",
           );
         }
@@ -663,7 +663,7 @@ export class MergeQueue {
           );
         }
         return wait(
-          "sync requested",
+          "update from main requested",
           { headSha: j.headSha, syncs: head.syncs + 1, syncRequestedSha: j.headSha },
           "skip",
         );

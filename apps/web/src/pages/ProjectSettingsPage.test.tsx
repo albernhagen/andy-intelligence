@@ -219,13 +219,13 @@ describe("project settings page", () => {
     const h = await withProjects("/p/ai/settings");
     const group = (await open(h, "Automation")).getByRole("radiogroup", { name: "Merge mode" });
 
-    expect(optionNames(group)).toEqual(["Manual", "Per epic", "Low risk", "All clean"]);
+    expect(optionNames(group)).toEqual(["Manual", "Per epic", "Low risk", "Merge when green"]);
     const radios = within(group).getAllByRole("radio");
     const YOU_MERGE = [
       "You merge: every PR",
       "You merge: one PR per epic, and tickets with no epic",
       "You merge: high-risk PRs",
-      "You merge: kept kinds only",
+      "You merge: owner-merge files only",
     ];
     MergeMode.options.forEach((mode, i) => {
       expect(radios[i]!.textContent).toContain(MERGE_MODE_TEXT[mode]);
@@ -393,7 +393,7 @@ describe("project settings page", () => {
     // ADR-0134: not set means the gate merges nothing; the old setting only suggests a mode.
     expect(picked(group)).toBeUndefined();
     expect(
-      automation.getByText(/Not set: the gate merges nothing\. Suggested: Manual/),
+      automation.getByText(/Not set: the merge check merges nothing\. Suggested: Manual/),
     ).toBeTruthy();
     const manual = within(group).getByRole("radio", { name: /^Manual/ });
     expect(within(manual).getByText("Suggested")).toBeTruthy();

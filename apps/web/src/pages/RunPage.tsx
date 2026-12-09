@@ -209,7 +209,7 @@ function RunDetail({
             <Fact label="Ended">{run.endedAt && <Time iso={run.endedAt} />}</Fact>
             <Fact label="Wall time">{wall !== null && elapsed(wall)}</Fact>
             <Fact label="Outcome">{run.outcome && OUTCOME_TEXT[run.outcome]}</Fact>
-            <Fact label="Gate">{gateText(run)}</Fact>
+            <Fact label="Merge check">{gateText(run)}</Fact>
             <Fact label="Branch">{run.branch}</Fact>
           </Facts>
 
@@ -569,7 +569,7 @@ const STEP_VERBS: Record<RunStep, [going: string, done: string]> = {
   review: ["Reviewing", "Reviewed"],
   verify: ["Verifying", "Verified"],
   scout: ["Scouting", "Scouted"],
-  sync: ["Syncing", "Synced"],
+  sync: ["Updating from main", "Updated from main"],
   fix: ["Fixing", "Fixed"],
   "plan-project": ["Planning the project", "Planned the project"],
   ideate: ["Ideating", "Ideated"],
@@ -598,7 +598,7 @@ const STEP_TITLE: Record<RunStep, string> = {
   review: "Review",
   verify: "Verify",
   scout: "Model scout",
-  sync: "Sync",
+  sync: "Update from main",
   fix: "Fix",
   "plan-project": "Plan the project",
   ideate: "Ideate",

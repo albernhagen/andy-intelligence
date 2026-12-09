@@ -23,17 +23,17 @@ export const MERGE_WAIT_TEXT: Record<Exclude<MergeWaitReason, "main_red">, strin
   mode_not_set: "Waits for Andy: the project has no merge mode saved, so nothing merges on its own",
   mode_manual: "Waits for Andy: the merge mode is manual, so he merges every PR",
   mode_epic: "Waits for its epic: in epic mode a ticket merges into its epic's branch, not main",
-  gate_not_clean: "The merge gate's checks aren't all clear",
+  gate_not_clean: "The merge check isn't all clear",
   kept_path: "Waits for Andy: it changes a path on his kept list, which only he merges",
   high_risk_path: "Waits for Andy: it changes a high-risk path, which low-risk mode leaves to him",
   files_incomplete: "Its changed files couldn't all be listed, so it can't be judged",
   labels_unknown: "Its labels couldn't be read, so it waits",
   accepted_label:
     "Waits for Andy: it carries review-accepted or security-accepted, which only he merges",
-  behind_default_branch: "It is behind main: it needs a sync with main before it can merge",
+  behind_default_branch: "It is behind main: it needs an update from main before it can merge",
   up_to_date_unknown: "Whether it contains the latest main couldn't be checked, so it waits",
   conflicts_with_default_branch:
-    "It conflicts with main: it needs a sync with main before it can merge",
+    "It conflicts with main: it needs an update from main before it can merge",
   review_findings_unknown: "Its review findings couldn't be read, so it waits",
   open_review_findings: "A review agent left open findings on this head: a fix, or Andy's label",
   not_ready_for_review: "Its ticket isn't in Ready for review",
@@ -42,23 +42,24 @@ export const MERGE_WAIT_TEXT: Record<Exclude<MergeWaitReason, "main_red">, strin
 
 /** One plain sentence per gate reason, which `gate_not_clean` stands for. */
 export const GATE_REASON_TEXT: Record<Exclude<GateReason, "protected_path">, string> = {
-  no_verification_output: "The build agent reported no verification output, so the gate vetoes it",
+  no_verification_output:
+    "The build agent reported no verification output, so the merge check vetoes it",
   files_incomplete: "Its changed files couldn't all be listed, so it can't be judged",
   checks_incomplete: "Its checks couldn't all be read",
   no_required_checks: "No required checks ran on it",
   checks_failed:
-    "A required check failed (the gate records that one failed, not which: see the PR's checks)",
+    "A required check failed (the merge check records that one failed, not which: see the PR's checks)",
   checks_pending: "Its checks are still running",
   draft: "It is a draft",
   not_default_branch: "It targets a branch other than main",
-  sync_pending: "A sync with main is queued or running for it",
+  sync_pending: "An update from main is queued or running for it",
   spike_outside_docs: "A spike's PR changes files outside docs/, so Andy decides",
 };
 
 const NOT_AGENT =
-  "Not judged here: no build agent task opened it (a session's PR), so the gate doesn't judge it; MCP merge_pr judges it when asked";
-const NOT_YET = "The merge gate hasn't judged its latest head yet";
-const MERGING = "Clean: the merge gate merges it through the merge queue";
+  "Not judged here: no build agent task opened it (a session's PR), so the merge check doesn't judge it; MCP merge_pr judges it when asked";
+const NOT_YET = "The merge check hasn't judged its latest head yet";
+const MERGING = "Clean: the merge check merges it through the merge queue";
 
 export interface OpenPrsInput {
   /** Every ticket in the project. */
@@ -149,7 +150,7 @@ function openPr(
 
 function reasonLines(reason: MergeWaitReason, run: Run, hold: MergeHold | undefined): string[] {
   if (reason === "main_red") {
-    if (!hold) return ["Held because main was red when the gate last judged it"];
+    if (!hold) return ["Held because main was red when the merge check last judged it"];
     const failing = hold.checks.length ? hold.checks.join(", ") : "a required check";
     return [`Held because main is red (failing: ${failing}); it merges once main is green`];
   }
@@ -158,7 +159,7 @@ function reasonLines(reason: MergeWaitReason, run: Run, hold: MergeHold | undefi
   }
   return run.gateReasons.map((g) =>
     g === "protected_path"
-      ? `It changes a protected path, so the gate vetoes it${
+      ? `It changes a protected path, so the merge check vetoes it${
           run.protectedFiles.length ? `: ${run.protectedFiles.slice(0, 3).join(", ")}` : ""
         }`
       : GATE_REASON_TEXT[g],

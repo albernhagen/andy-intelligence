@@ -520,8 +520,8 @@ function MergeModePicker({ project }: { project: Project }) {
         label={SETTING_LABELS.mergeMode}
         description={
           saved === null
-            ? `Not set: the gate merges nothing. Suggested: ${MERGE_MODE_OPTIONS[suggested!].label} (from the old auto-merge setting).`
-            : "Who merges this project's agent PRs once every check and both reviews pass. Until a mode is saved the gate merges nothing."
+            ? `Not set: the merge check merges nothing. Suggested: ${MERGE_MODE_OPTIONS[suggested!].label} (from the old auto-merge setting).`
+            : "Who merges this project's agent PRs once every check and both reviews pass. Until a mode is saved the merge check merges nothing."
         }
         state={update}
       />
