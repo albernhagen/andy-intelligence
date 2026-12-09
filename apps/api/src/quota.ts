@@ -25,11 +25,11 @@ const clearRoute = createRoute({
   responses: {
     200: {
       content: { "application/json": { schema: QuotaClearResult } },
-      description: "The readings that held dispatch at the reserve, now discarded",
+      description: "The readings that held auto-build at the reserve, now discarded",
     },
     409: {
       content: { "application/json": { schema: ErrorBody } },
-      description: "No reading holds dispatch at the reserve, or it was already cleared",
+      description: "No reading holds auto-build at the reserve, or it was already cleared",
     },
   },
 });

@@ -388,7 +388,7 @@ describe("syncWaiting", () => {
 
   it("GivenAPendingSyncThatWaits_WhenRead_ThenItSaysWhyAndTheReviewLineShowsIt", () => {
     const runs = [build({ pendingSince: "2026-11-10T00:00:00Z", waiting: "paused" })];
-    expect(syncWaiting(runs)).toBe("dispatch is paused");
+    expect(syncWaiting(runs)).toBe("auto-build is paused");
     // Unchecked and builds-off waits hold no veto (no pendingSince) but still show.
     expect(syncWaiting([build({ pendingSince: null, waiting: "pr_cap" })])).toBe(
       "not checked yet (more open PRs than one check covers); next in line",
@@ -398,8 +398,8 @@ describe("syncWaiting", () => {
     );
     expect(syncWaiting([build({ pendingSince: null, waiting: "global_cap" })])).toBeNull();
     expect(syncWaiting([build({ pendingSince: null, waiting: null })])).toBeNull();
-    expect(line({ stage: "ready_for_review", syncWaiting: "dispatch is paused" }).text).toBe(
-      "Ready for review · update from main waits: dispatch is paused",
+    expect(line({ stage: "ready_for_review", syncWaiting: "auto-build is paused" }).text).toBe(
+      "Ready for review · update from main waits: auto-build is paused",
     );
   });
 });

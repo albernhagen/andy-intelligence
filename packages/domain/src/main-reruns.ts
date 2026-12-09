@@ -135,7 +135,7 @@ export class MainCheckReruns implements MainRerunner {
           body: [
             `The required check \`${check}\` on ${repo} is nondeterministic: ${seen}`,
             "",
-            "The re-run kept the merge queue moving; it is not a fix. Find what makes the check depend on timing, order, shared state or the runner's load, and make it deterministic. Don't add retries, longer timeouts alone, or skips.",
+            "The re-run kept the merge queue moving; it is not a fix. Find what makes the check depend on timing, order, shared state or the CI machine's load, and make it deterministic. Don't add retries, longer timeouts alone, or skips.",
           ].join("\n"),
         },
         "system",

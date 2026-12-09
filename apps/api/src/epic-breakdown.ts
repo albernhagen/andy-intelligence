@@ -105,8 +105,8 @@ const routes = {
         "The epic can't take a breakdown, a task is in flight, or a cap is reached",
       ),
       422: json(ErrorBody, "No repo"),
-      502: json(ErrorBody, "The executor couldn't start it (GitHub not connected)"),
-      503: json(ErrorBody, "No executor"),
+      502: json(ErrorBody, "Couldn't start it: GitHub isn't connected"),
+      503: json(ErrorBody, "Nowhere to run it: GitHub isn't connected"),
     },
   }),
   draft: createRoute({

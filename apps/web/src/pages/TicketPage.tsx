@@ -438,7 +438,7 @@ function Next({ ticket: t }: { ticket: Ticket }) {
                 variant="outline"
               />
             )}
-            {/* An epic never moves (ADR-0164), so its Definition of Ready decides nothing. */}
+            {/* An epic never moves (ADR-0164), so its Ready checklist decides nothing. */}
             {t.type !== "epic" && <Readiness {...pathOf(t)} />}
           </>
         }
@@ -790,35 +790,31 @@ function BlockedBy({ ticket: t, tickets }: { ticket: Ticket; tickets: Ticket[] }
   );
 }
 
-/** The Definition of Ready as a marker at the end of the action row (mockup). */
+/** The Ready checklist as a marker at the end of the action row (mockup). */
 function Readiness(path: TicketPath) {
   const dor = useReadiness(path);
   if (!dor.data) return null;
   return (
-    <section aria-label="Definition of Ready" className="sm:ml-auto">
+    <section aria-label="Ready checklist" className="sm:ml-auto">
       {dor.data.met ? (
-        <Badge variant="success">Definition of Ready met</Badge>
+        <Badge variant="success">Ready checklist met</Badge>
       ) : (
-        <Badge variant="attention">Definition of Ready: {dor.data.missing.length} missing</Badge>
+        <Badge variant="attention">Ready checklist: {dor.data.missing.length} missing</Badge>
       )}
     </section>
   );
 }
 
-/** What the Definition of Ready still lacks, under the action row; or why it couldn't be read. */
+/** What the Ready checklist still lacks, under the action row; or why it couldn't be read. */
 function ReadinessMissing(path: TicketPath) {
   const dor = useReadiness(path);
   if (showsError(dor))
     return (
-      <QueryError
-        error={dor.error}
-        what="the Definition of Ready"
-        onRetry={() => void dor.refetch()}
-      />
+      <QueryError error={dor.error} what="the Ready checklist" onRetry={() => void dor.refetch()} />
     );
   if (!dor.data || dor.data.met) return null;
   return (
-    <section aria-label="Definition of Ready missing" className="text-xs">
+    <section aria-label="Ready checklist missing" className="text-xs">
       <ul className="list-disc pl-4 text-muted-foreground">
         {dor.data.missing.map((m) => (
           <li key={m}>{m}</li>

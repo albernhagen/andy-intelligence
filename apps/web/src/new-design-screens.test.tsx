@@ -20,7 +20,7 @@ const SCREENS = [
   { name: "What's new", path: "/p/ai/whats-new", read: "/whats-new" },
   { name: "Dashboards", path: "/p/ai/dashboards", read: "/dashboard" },
   { name: "GitHub", path: "/settings/github", read: "/api/github" },
-  { name: "Local runners", path: "/settings/runners", read: "/api/runners" },
+  { name: "Your computers (local runners)", path: "/settings/runners", read: "/api/runners" },
 ] as const;
 
 /** The app on `/projects` with project AI; `hold` keeps matching reads pending until released. */
@@ -79,9 +79,9 @@ describe("AI-378 screens", () => {
     const h = await withProject();
     await h.router.navigate({ href: "/settings/runners" });
 
-    await screen.findByText("No runners yet.", undefined, PAGE_LOAD);
-    await h.user.click(screen.getByRole("button", { name: "Add runner" }));
-    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Runner name" }));
+    await screen.findByText("No computers registered yet.", undefined, PAGE_LOAD);
+    await h.user.click(screen.getByRole("button", { name: "Add a computer" }));
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Computer name" }));
   });
 
   it("GivenNoTicketsOrAgentTasks_WhenDashboardsOpens_ThenOneEmptyStateWithTheBoardAndNoAxes", async () => {

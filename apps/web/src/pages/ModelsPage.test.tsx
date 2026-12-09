@@ -94,7 +94,7 @@ describe("Models settings page", () => {
     const { h } = await modelsPage();
     await h.user.click(within(tier("Fast")).getByRole("button", { name: "Edit Fast route 1" }));
     const sheet = await screen.findByRole("dialog");
-    const harness = within(sheet).getByRole("radiogroup", { name: "Fast route 1 harness" });
+    const harness = within(sheet).getByRole("radiogroup", { name: "Fast route 1 agent tool" });
     for (const key of HarnessKey.options) {
       expect(within(harness).getByText(HARNESS_LABELS[key].name)).toBeTruthy();
       expect(within(harness).getByText(HARNESS_LABELS[key].description)).toBeTruthy();
@@ -239,7 +239,7 @@ describe("Models settings page", () => {
     const sheet = await addRoute(h, "Fast");
     await h.user.click(within(sheet).getByRole("radio", { name: /Jules/ }));
     expect(
-      within(sheet).getByText(/harness jules doesn't run on provider claude-sub/),
+      within(sheet).getByText(/agent tool jules doesn't run on provider claude-sub/),
     ).toBeTruthy();
     await h.user.click(within(sheet).getByRole("button", { name: "Done" }));
 
@@ -248,7 +248,7 @@ describe("Models settings page", () => {
     const row = within(tier("Fast")).getByRole("listitem", { name: "Fast route 2" });
     const refused = await within(row).findByRole("alert");
     expect(refused.textContent).toContain("Refused");
-    expect(refused.textContent).toContain("harness jules doesn't run on provider claude-sub");
+    expect(refused.textContent).toContain("agent tool jules doesn't run on provider claude-sub");
     expect(routeNames("Fast")).toHaveLength(2);
     expect(bar()).not.toBeNull();
     expect((await h.routing.getGlobal()).updatedAt).toBeNull();
@@ -395,7 +395,7 @@ describe("Models settings page", () => {
       const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
       await h.user.click(
         within(screen.getByRole("navigation", { name: "Settings pages" })).getByRole("link", {
-          name: "Local runners",
+          name: "Your computers",
         }),
       );
 

@@ -117,19 +117,19 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export function idleText(reason: DispatchIdleReason, project: Pick<Project, "runsAtOnce">): string {
   switch (reason) {
     case "paused":
-      return "Dispatch is paused";
+      return "Auto-build is paused";
     case "project_cap":
-      return `Dispatch is at the project's dial (${plural(project.runsAtOnce, "agent task")} at once)`;
+      return `Auto-build is at the project's dial (${plural(project.runsAtOnce, "agent task")} at once)`;
     case "global_cap":
-      return `Dispatch is at the global cap (${MAX_ACTIVE_RUNS_GLOBAL} agent tasks at once)`;
+      return `Auto-build is at the global cap (${MAX_ACTIVE_RUNS_GLOBAL} agent tasks at once)`;
     case "prs_waiting_cap":
-      return `Dispatch is idle: ${MAX_PRS_WAITING_PER_PROJECT} PRs wait for Andy`;
+      return `Auto-build is idle: ${MAX_PRS_WAITING_PER_PROJECT} PRs wait for Andy`;
     case "quota_reserve":
-      return "Dispatch is idle: quota is at the reserve";
+      return "Auto-build is idle: quota is at the reserve";
     case "quota_warn":
-      return `Dispatch is at the warn cap (${plural(MAX_ACTIVE_RUNS_AT_WARN, "agent task")} at once while quota is at warn)`;
+      return `Auto-build is at the warn cap (${plural(MAX_ACTIVE_RUNS_AT_WARN, "agent task")} at once while quota is at warn)`;
     case "spend_cap":
-      return "Dispatch is idle: a paid agent task would pass a spend cap";
+      return "Auto-build is idle: a paid agent task would pass a spend cap";
   }
 }
 
@@ -222,7 +222,7 @@ function noteFor(
 
 /** Why nothing starts on its own before any cap is asked, or null when dispatch runs. */
 function gateOff(project: DispatchProject, facts: DispatchFacts): string | null {
-  if (!facts.canDispatch) return "Nothing starts on its own: no executor is set up here";
+  if (!facts.canDispatch) return "Nothing starts on its own: GitHub isn't connected here";
   if (!project.buildEnabled) return "Nothing starts on its own: builds are off for this project";
   if (!project.autoBuild) {
     return "Nothing starts on its own: auto-build is off, so Andy starts each build";
@@ -273,7 +273,7 @@ function skipReason(
   }
 
   const dor = checkDor(ticket, input.openQuestions.get(ticket.id) ?? 0);
-  if (!dor.met) return `Definition of Ready not met: ${dor.missing.join(", ")}`;
+  if (!dor.met) return `Ready checklist not met: ${dor.missing.join(", ")}`;
 
   const stages = new Map<string, Stage>();
   for (const ref of ticket.blockedBy) {

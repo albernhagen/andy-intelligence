@@ -15,10 +15,10 @@ describe("runners page", () => {
     await h.queryClient.invalidateQueries();
 
     await h.user.click(await screen.findByRole("checkbox", { name: "AI: Andy Intelligence" }));
-    await h.user.click(screen.getByRole("button", { name: "Create runner secret" }));
+    await h.user.click(screen.getByRole("button", { name: "Create its secret" }));
 
     const secret = (await screen.findByRole("textbox", {
-      name: "Runner secret",
+      name: "Local runner secret",
     })) as HTMLInputElement;
     expect(secret.value).toMatch(/^air_/);
     const [stored] = await h.runners.list();
@@ -26,8 +26,8 @@ describe("runners page", () => {
     expect(JSON.stringify(stored)).not.toContain(secret.value);
 
     await h.user.click(screen.getByRole("button", { name: "I've copied it" }));
-    expect(screen.queryByRole("textbox", { name: "Runner secret" })).toBeNull();
-    const list = await screen.findByRole("list", { name: "Runners" });
+    expect(screen.queryByRole("textbox", { name: "Local runner secret" })).toBeNull();
+    const list = await screen.findByRole("list", { name: "Your computers" });
     expect(within(list).getByText("Away")).toBeTruthy();
   });
 
@@ -36,7 +36,7 @@ describe("runners page", () => {
     await h.tracker.createProject({ name: "Andy Intelligence", key: "AI" });
     await h.queryClient.invalidateQueries();
     await h.user.click(await screen.findByRole("checkbox", { name: "AI: Andy Intelligence" }));
-    await h.user.click(screen.getByRole("button", { name: "Create runner secret" }));
+    await h.user.click(screen.getByRole("button", { name: "Create its secret" }));
     await h.user.click(await screen.findByRole("button", { name: "I've copied it" }));
 
     await h.user.click(await screen.findByRole("button", { name: "Revoke" }));

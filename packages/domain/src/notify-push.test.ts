@@ -65,7 +65,7 @@ describe("buildPushPayload", () => {
       notice({ kind: "quota_paused", ticketKey: null, path: "/all/inbox" }),
       APP,
     );
-    expect(p.title).toBe("Dispatch paused for quota");
+    expect(p.title).toBe("Auto-build paused for quota");
     expect(p.tag).toBe("quota_paused:AI");
   });
 

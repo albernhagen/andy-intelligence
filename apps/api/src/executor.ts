@@ -12,7 +12,7 @@ const json = <S extends z.ZodType>(schema: S, description: string) => ({
 });
 const errors = {
   400: json(ErrorBody, "Invalid request"),
-  403: json(ErrorBody, "Only the owner sets the executor"),
+  403: json(ErrorBody, "Only the owner sets where tasks run"),
   404: json(ErrorBody, "Not found"),
   409: json(ErrorBody, "Conflict"),
 };

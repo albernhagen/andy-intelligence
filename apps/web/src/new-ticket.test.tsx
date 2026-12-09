@@ -98,7 +98,7 @@ describe("New ticket wizard", () => {
     await harness.user.click(within(chat).getByRole("button", { name: "Refine with Claude" }));
     await screen.findByRole("region", { name: "Proposal so far" });
     await harness.user.click(screen.getByRole("button", { name: "Apply to the ticket" }));
-    expect(await screen.findByText(/AI-2 meets its Definition of Ready and is Ready/)).toBeTruthy();
+    expect(await screen.findByText(/AI-2 meets its Ready checklist and is Ready/)).toBeTruthy();
 
     await harness.user.click(screen.getByRole("button", { name: "Next: start" }));
     const keep = await screen.findByRole("radio", { name: /Keep Ready/ });

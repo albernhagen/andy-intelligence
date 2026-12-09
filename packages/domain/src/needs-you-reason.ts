@@ -65,12 +65,12 @@ const NEXT_STEP: Record<RunNeedsYouReason["kind"], (step: string) => string> = {
   platform_failed: () =>
     "Not your ticket's fault: the platform needs a fix. Starting the task again won't help until it is fixed.",
   task_lost: () =>
-    "Start it again once the runner is back, set the ticket's executor to actions, or take it over.",
+    "Start it again once your computer is back, set the ticket's Runs on to GitHub Actions, or take it over.",
 };
 
 /** A failure cause in plain words (AI-653): the label MCP and the web show beside it. */
 export const FAILURE_CAUSE_LABEL: Record<FailureCause, string> = {
-  executor_limit: "Executor limit",
+  executor_limit: "Platform limit",
   sandbox_blocked: "Sandbox blocked",
   setup_failed: "Setup failed",
   checks_failed: "Checks failed",
@@ -78,7 +78,7 @@ export const FAILURE_CAUSE_LABEL: Record<FailureCause, string> = {
   timeout: "Timed out",
   quota: "Usage limit",
   result_rejected: "Result rejected",
-  runner_lost: "Runner lost",
+  runner_lost: "Your computer went away",
   unknown: "Unknown cause",
 };
 
@@ -96,13 +96,13 @@ const FAILURE_ADVICE: Record<
   } | null
 > = {
   executor_limit: {
-    headline: (step) => `The executor refused the ${step} task's change`,
+    headline: (step) => `The platform refused the ${step} task's change`,
     nextStep: () =>
-      "Not your ticket's fault: the change hit an executor limit (patch size, protected path or publish). Starting it again repeats the refusal until the platform is fixed.",
+      "Not your ticket's fault: the change hit a platform limit (patch size, protected path or publish). Starting it again repeats the refusal until the platform is fixed.",
     hint: {
-      headline: (step) => `The ${step} task's report points to an executor limit`,
+      headline: (step) => `The ${step} task's report points to a platform limit`,
       nextStep: (step) =>
-        `Check the task log: if the executor refused the change, the platform needs a fix; otherwise start the ${step} task again.`,
+        `Check the task log: if the platform refused the change, the platform needs a fix; otherwise start the ${step} task again.`,
     },
   },
   sandbox_blocked: {
@@ -161,7 +161,7 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
   not_ready: {
     headline: "The ticket isn't ready to build",
     nextStep:
-      "Refine with Claude on the ticket to fill what the Definition of Ready misses, then apply it.",
+      "Refine with Claude on the ticket to fill what the Ready checklist misses, then apply it.",
   },
   verifying_stuck: {
     headline: "Stuck in Verifying for over 2 hours",
@@ -190,7 +190,7 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
   refine_cap: {
     headline: "Refine gave up on this ticket",
     nextStep:
-      "Refine with Claude on the ticket to fill what the Definition of Ready misses, then apply it.",
+      "Refine with Claude on the ticket to fill what the Ready checklist misses, then apply it.",
   },
   build_cap: {
     headline: "Building gave up on this ticket",
@@ -391,7 +391,7 @@ export const EPIC_FIXUP_RUNBOOK =
  * step. `start`: start that agent task on the ticket. `move`: move the ticket to Done. `link`: an
  * https page (the PR, a task log, a runbook). `task`: the task's page in the app. `settings`: a
  * section of the project's settings. `refine_chat`: the ticket's Refine with Claude chat (MCP
- * `refine_chat`), where Andy fills what the Definition of Ready misses (AI-656); `fields`: the
+ * `refine_chat`), where Andy fills what the Ready checklist misses (AI-656); `fields`: the
  * ticket page's details, for an epic, which has no chat (MCP `edit_ticket`).
  */
 export type NeedsYouAction =

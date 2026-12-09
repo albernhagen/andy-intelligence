@@ -86,7 +86,7 @@ describe("routingChanges", () => {
     draft.tiers.fast = [{ ...draft.tiers.fast[0]!, harness: "opencode" }];
     draft.tiers.cheap = [{ ...draft.tiers.cheap[0]!, provider: "openrouter" }];
     expect(routingChanges(base(), draft).map((c) => c.summary)).toEqual([
-      "Fast: route 1 harness → OpenCode",
+      "Fast: route 1 agent tool → OpenCode",
       "Cheap: route 1 provider → OpenRouter",
     ]);
   });

@@ -2,7 +2,7 @@
 
 The only words for the system's concepts, one per concept (ADR-0058: Ticket model; ADR-0131: Milestones). UI, MCP tool descriptions, Claude prompts, docs, agent rules and tickets use these and nothing else. A `code name` differs only where the code is older; it stays in code, never in copy.
 
-**Banned synonyms** (ESLint `glossary/terms`, AI-635, fails any user-facing string in `apps/*/src` and `packages/*/src`): story, user story, slice → ticket; subtask → child ticket; work item → ticket; sprint → milestone; baseline → platform files; drift → out-of-date platform files; managed file → platform-owned file; seed file → starter file (AI-689); kept path or kept kind → owner-merge file; all-clean → Merge when green; gate → merge check; sync → update from main (AI-690). A word joined to a path or id (`baseline-config`, `platform/baseline/`), a string that is one lowercase word, a compared value and a log line are code, not copy. The list lives in `eslint.config.js`; add a word there when a new synonym shows up.
+**Banned synonyms** (ESLint `glossary/terms`, AI-635, fails any user-facing string in `apps/*/src` and `packages/*/src`): story, user story, slice → ticket; subtask → child ticket; work item → ticket; sprint → milestone; baseline → platform files; drift → out-of-date platform files; managed file → platform-owned file; seed file → starter file (AI-689); kept path or kept kind → owner-merge file; all-clean → Merge when green; gate → merge check; sync → update from main (AI-690); DoR or Definition of Ready → Ready checklist; dispatch → auto-build; executor → Runs on (the setting) or the platform; runner → your computer (local runner); harness → agent tool (AI-691). A word joined to a path or id (`baseline-config`, `platform/baseline/`), a string that is one lowercase word, a compared value and a log line are code, not copy. The list lives in `eslint.config.js`; add a word there when a new synonym shows up.
 
 ## Planning
 
@@ -25,14 +25,14 @@ The only words for the system's concepts, one per concept (ADR-0058: Ticket mode
 
 ## Stages
 
-`Stage` in code. Backlog → Ready → In progress → Ready for review → (Verifying) → Done; Cancelled. Backlog has two parts: **Ideas** (nothing runs) and **Up next** (refine starts). **Definition of Ready**: what a ticket needs to enter Ready. **Needs-you**: a flag (not a stage) on anything waiting on Andy, with a reason and an action.
+`Stage` in code. Backlog → Ready → In progress → Ready for review → (Verifying) → Done; Cancelled. Backlog has two parts: **Ideas** (nothing runs) and **Up next** (refine starts). **Ready checklist** (`dor` in code; was Definition of Ready): what a ticket needs to enter Ready. **Needs-you**: a flag (not a stage) on anything waiting on Andy, with a reason and an action.
 
 ## Running work
 
 | Term           | Meaning                                                                                                                        |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | **Step**       | What a model does: refine, plan, build, review, verify, … (`RunStep`). Settings → Models sets each step's tier.                |
-| **Agent task** | One step run by an agent on Actions or the local runner (`Run` in code).                         |
+| **Agent task** | One step run by an agent on GitHub Actions or your computer (local runner) (`Run` in code).        |
 | **Chat turn**  | One direct Claude call in the web app (the `*-chat` steps); a step set to inline runs as one.                                  |
 | **Build plan** | The plan step's output: how a ticket will be built, approved before the build when the project's plan approval covers its size. |
 | **Findings**   | What a review produces (PR review, milestone review, weekly review), each with a severity.                                     |
@@ -59,6 +59,18 @@ Write every milestone or ticket reference as `ID: title`: "M4: Epics + ticket bo
 | **Chat with Andy Intelligence** | The chat drawer Andy opens from any item (Needs-you row, ticket, run, epic, milestone) or the project; run step and UI step `chat`. Its model comes from the project's routing, never a named provider (ADR-0234). |
 | **Anchor**                      | The item a chat conversation is about (`project`, `ticket`, `run`, `milestone`); one stored conversation per anchor.                                                                                                    |
 | **Proposed action**             | An MCP action the chat suggests with its exact arguments; it changes nothing until Andy confirms it.                                                                                                                   |
+
+## Where tasks run
+
+Code keeps `executor`, `runner`, `harness`, `dispatch` and `dor`; copy never does (AI-691).
+
+| Term              | Meaning                                                                                                  |
+| ----------------- | -------------------------------------------------------------------------------------------------------- |
+| **Runs on**       | Where a ticket's agent tasks run: GitHub Actions or your computer; a project default and a ticket pick. |
+| **Your computer** | A Mac registered to run agent tasks (the local runner program); Settings → Your computers.              |
+| **Agent tool**    | The coding agent a route uses: Claude Code, Jules or OpenCode.                                          |
+| **Auto-build**    | Starting builds of Ready tickets on its own, in order, under the project's caps; paused per project.     |
+| **Platform limit**| A limit the platform enforces on a task's change (patch size, protected path, publish); not the ticket's fault. |
 
 ## Merging
 
@@ -87,5 +99,5 @@ What andy-intelligence copies into every managed repo (AI-689). Code, routes, br
 | Term              | Meaning                                                                                                                                                                                                                      |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Blocker** | What in its environment stopped an agent task, as its result lists it (ADR-0241): sandbox network, sandbox path, missing tool, missing credential or other, with one line of detail. Untrusted agent text: read first for the failure cause, never proof of a platform fault on its own. |
-| **Failure cause** | Why an agent task failed, from fixed rules over its reason, report and checks (ADR-0236): executor limit, sandbox blocked, setup failed, checks failed, turn limit, timed out, usage limit, result rejected, runner lost, unknown. An executor limit or sandbox block the executor reports is the platform's fault. |
+| **Failure cause** | Why an agent task failed, from fixed rules over its reason, report and checks (ADR-0236): platform limit, sandbox blocked, setup failed, checks failed, turn limit, timed out, usage limit, result rejected, runner lost, unknown. An executor limit or sandbox block the executor reports is the platform's fault. |
 | **Platform fix**  | A `bug` ticket in project `ai`, "Fix platform: …", filed when a build fails for the platform's fault (ADR-0237). The failed ticket waits on it (`blockedBy`) and its build restarts when the fix is Done. |

@@ -111,7 +111,7 @@ describe("local-runner login", () => {
     const security = stubSecurity();
     await expect(
       login(ACCOUNT, { securityCommand: security.script, promptInput: "hunter2\n" }),
-    ).rejects.toThrow(/isn't a runner secret/);
+    ).rejects.toThrow(/isn't a local runner secret/);
     expect(security.items()).toEqual({});
   });
 

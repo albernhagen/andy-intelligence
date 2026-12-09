@@ -113,7 +113,7 @@ export async function runLoop(options: LoopOptions): Promise<LoopEnd> {
       } else if (claim.kind === "unauthorized") {
         options.log(
           "ERROR",
-          "the control plane refused the runner secret (revoked or expired); mint a new one at /settings/runners and run local-runner login",
+          "the control plane refused the local runner secret (revoked or expired); mint a new one at /settings/runners and run local-runner login",
         );
         end = "unauthorized";
         break;

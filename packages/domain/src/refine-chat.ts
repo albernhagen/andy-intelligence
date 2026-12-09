@@ -54,7 +54,7 @@ export const REFINE_CHAT_SYSTEM = [
   "1. Reply to Andy in plain text, at most 120 words: what you now understand or changed, and what he should decide. Don't repeat the fields or the questions in the reply; they are shown from the tool.",
   `2. Then call ${PROPOSE_REFINEMENT_TOOL.name} once with the whole proposal, starting from the current proposal (shown before his latest message) and changing only what his messages settle or ask for.`,
   "",
-  "The proposal (the ticket's Definition of Ready):",
+  "The proposal (the ticket's Ready checklist):",
   "- type: feature (new or changed behaviour), bug (wrong behaviour), chore (no user-visible change) or spike (findings, no code).",
   '- acceptanceCriteria: testable, covering failure cases (errors, limits, retries). Feature: EARS form ("WHEN … the system shall …", "IF … THEN the system shall …"). Bug: the expected behaviour. Chore: a "done when" checklist. Spike: what its findings answer.',
   "- size: S, M or L, with a one-line sizeReason that fits the files you expect to change.",
@@ -62,7 +62,7 @@ export const REFINE_CHAT_SYSTEM = [
   "- risk: how much a bad change could break. high: protected paths (.github/, infra/, platform/), auth, secrets, IAM, migrating stored data, or a paid or external service. medium: a shared contract, behaviour other code relies on, or several packages. low: one area, and a revert undoes it. confidence: how sure you are of the ticket and the plan: low when you guess what is wanted, medium when an assumption could change the plan, high when nothing open would. Each with a one-line reason naming the concrete file, path or doubt.",
   "- body: null to keep the ticket's own; a rewritten body (markdown: the problem and who has it, then the change) only when Andy asks or the ticket's is empty.",
   "- Where the ticket already has a value Andy set, keep it unless he asks for a change; when you think one is wrong, say so in the reply and wait for his answer.",
-  "- summary: markdown, at most 150 words: the ask in one sentence, what the Definition of Ready still misses, the files, and the risks.",
+  "- summary: markdown, at most 150 words: the ask in one sentence, what the Ready checklist still misses, the files, and the risks.",
   "",
   "Gaps (what you would have to guess):",
   `- At most ${L.gaps}, the most important first. Skip what the ticket, the brief, the architecture overview, the file list or Andy's answers settle. A clear ticket has none.`,
@@ -348,7 +348,7 @@ export class RefineChats {
   /**
    * Andy applies the proposal: the ticket gets its fields, the gaps still open become questions
    * or assumptions by refine's measured rule, and the ticket moves to Ready when nothing is open
-   * and it meets its Definition of Ready. Then the chat is removed. Refused with the reason, and
+   * and it meets its Ready checklist. Then the chat is removed. Refused with the reason, and
    * nothing written, when there is no proposal or the ticket left Up next. Owner only. No model
    * call: it costs nothing.
    */

@@ -36,7 +36,7 @@ export const SETTING_LABELS: Record<keyof ProjectSettings, string> = {
   paused: "Paused",
   milestonesInOrder: "Milestones in order",
   defaultWorker: "Default worker",
-  executor: "Default executor",
+  executor: "Runs on",
   emailNotifications: "Email notifications",
   environments: "Environments",
   deployKind: "Deploy kind",
@@ -92,8 +92,9 @@ export const WORKER_OPTIONS: Record<Worker, SettingOption> = {
 export const EXECUTOR_OPTIONS: Record<ExecutorKind, SettingOption> = {
   actions: { label: "GitHub Actions", description: "Agent tasks run in GitHub Actions." },
   local: {
-    label: "Local runner",
-    description: "Agent tasks run on your local runner while it is present, else on Actions.",
+    label: "Your computer (local runner)",
+    description:
+      "Agent tasks run on your computer (local runner) while it is present, else on Actions.",
   },
 };
 
@@ -186,7 +187,7 @@ export const STEP_LABELS: Record<RunStep, RoutingLabel> = {
   refine: {
     name: "Refine",
     description:
-      "Ticket in Up next → Ready ticket (Definition of Ready filled), questions for you, or child tickets if too big",
+      "Ticket in Up next → Ready ticket (Ready checklist filled), questions for you, or child tickets if too big",
   },
   plan: {
     name: "Plan",

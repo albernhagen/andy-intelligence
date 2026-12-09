@@ -17,7 +17,7 @@ export function registerRunnerTools(server: McpServer, deps: ToolDeps, run: Run)
     "list_runners",
     {
       description:
-        "Lists the local runners, as the Runners page does: name, the projects whose local tickets each may claim, agent tasks at once, who registered it and when, expiry, last seen, whether it is present now, and its state (active, revoked or expired). Never a secret. Register runners in the app (Settings → Local runners); revoke one with revoke_runner.",
+        "Lists the local runners (Andy's computers), as Settings → Your computers does: name, the projects whose local tickets each may claim, agent tasks at once, who registered it and when, expiry, last seen, whether it is present now, and its state (active, revoked or expired). Never a secret. Register a computer in the app (Settings → Your computers); revoke one with revoke_runner.",
       inputSchema: {},
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -27,9 +27,12 @@ export function registerRunnerTools(server: McpServer, deps: ToolDeps, run: Run)
     "revoke_runner",
     {
       description:
-        "Revokes a local runner, as the Runners page does: its next claim is refused and runs it holds lose their lease. Andy only. Takes the runner id from list_runners. Revoking one already revoked changes nothing. Cannot be undone: register a new runner in the app (Settings → Local runners).",
+        "Revokes a local runner (one of Andy's computers), as Settings → Your computers does: its next claim is refused and runs it holds lose their lease. Andy only. Takes the local runner's id from list_runners. Revoking one already revoked changes nothing. Cannot be undone: register the computer again in the app (Settings → Your computers).",
       inputSchema: {
-        runnerId: z.string().regex(RUNNER_ID_SHAPE).describe("The runner's id, from list_runners."),
+        runnerId: z
+          .string()
+          .regex(RUNNER_ID_SHAPE)
+          .describe("The local runner's id, from list_runners."),
       },
       annotations: { destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },

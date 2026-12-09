@@ -52,7 +52,7 @@ describe("routeProblem: model", () => {
     "GivenClaudeCodeWithNonClaudeModel%s_WhenChecked_ThenItIsRefusedNamingTheModel",
     (model) => {
       expect(routeProblem(claudeCode(model))).toBe(
-        `harness claude-code takes only Claude models, not ${model}`,
+        `agent tool claude-code takes only Claude models, not ${model}`,
       );
     },
   );

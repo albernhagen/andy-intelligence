@@ -16,10 +16,10 @@ export class InMemoryRunnerStore implements RunnerStore {
     const runner = Runner.parse(record.runner);
     const active = [...this.runners.values()].filter((r) => runnerIsActive(r.runner, now));
     if (active.length >= maxActive) {
-      throw new WorkTrackerError("conflict", `at most ${maxActive} active runners`);
+      throw new WorkTrackerError("conflict", `at most ${maxActive} active local runners`);
     }
     if (this.runners.has(runner.id)) {
-      throw new WorkTrackerError("conflict", `runner ${runner.id} exists`);
+      throw new WorkTrackerError("conflict", `local runner ${runner.id} exists`);
     }
     this.runners.set(runner.id, { runner, secretHash: record.secretHash });
     return structuredClone(runner);
@@ -71,7 +71,7 @@ export class InMemoryRunnerStore implements RunnerStore {
 
   private require(runnerId: string) {
     const found = this.runners.get(runnerId);
-    if (!found) throw new WorkTrackerError("not_found", `runner ${runnerId} not found`);
+    if (!found) throw new WorkTrackerError("not_found", `local runner ${runnerId} not found`);
     return found;
   }
 }
