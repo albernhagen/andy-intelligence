@@ -73,6 +73,7 @@ describe("glossary/terms", () => {
       { code: 'if (s.id === "story") f(); switch (k) { case "story": break; }', options: terms },
       { code: 'log("INFO", "story opened"); console.log(`story ${x}`);', options: terms },
       { code: 'const k = ["story", id]; const h = "/p/x/settings#story";', options: terms },
+      { code: 'const s = { id: "story", type: "story", title: "Ticket" };', options: terms },
       { code: 'log(e ? "ERROR" : "INFO", e ? "story failed" : "story empty");', options: terms },
     ],
     invalid: [
@@ -82,6 +83,19 @@ describe("glossary/terms", () => {
       { code: 'const t = { title: "Story" };', options: terms, errors: [{ messageId: "synonym" }] },
       { code: 'const z = ["Story."];', options: terms, errors: [{ messageId: "synonym" }] },
       { code: 'throw new Error("no story");', options: terms, errors: [{ messageId: "synonym" }] },
+      // One word a reader sees whole: an attribute, property or returned value (AI-706).
+      {
+        code: 'const b = <Badge label="story" />;',
+        options: terms,
+        errors: [{ messageId: "synonym" }],
+      },
+      { code: 'const t = { title: "story" };', options: terms, errors: [{ messageId: "synonym" }] },
+      {
+        code: 'function f() { return "story"; }',
+        options: terms,
+        errors: [{ messageId: "synonym" }],
+      },
+      { code: 'const g = () => "stories";', options: terms, errors: [{ messageId: "synonym" }] },
       {
         code: 'const l = <b aria-label="Open the story" />;',
         options: terms,

@@ -1,6 +1,7 @@
 // Shared strict ESLint preset (AI-497). This repo's eslint.config.js and every managed repo's use
 // it; the baseline copies this file to managed repos unchanged (platform/baseline/manifest.json,
-// managed), so change it here only. Existing violations live in eslint-suppressions.json (ESLint
+// managed), so change it here only. Its rules' tests live in albernhagen/andy-intelligence,
+// scripts/eslint-preset.test.mjs; managed repos don't get them. Existing violations live in eslint-suppressions.json (ESLint
 // bulk suppressions), not in rule exceptions: a new violation fails, an old one waits for its fix.
 //
 // What it checks, beyond js + typescript-eslint recommended:
@@ -91,7 +92,18 @@ const isCodeString = (node) => {
   const p = node.parent;
   if (!p) return false;
   // One lowercase word and nothing else ("baseline" as a query key or stored entity): an id.
-  if (node.type === "Literal" && /^[a-z][a-z0-9_-]*$/.test(String(node.value))) return true;
+  // Not where a reader sees it whole: a JSX attribute's value, a property's value (unless the key
+  // names code, as `id` or `type` do), a returned value.
+  const shown =
+    p.type === "JSXAttribute" ||
+    (p.type === "Property" &&
+      p.value === node &&
+      !CODE_ATTRIBUTE.test(String(p.key.name ?? p.key.value))) ||
+    p.type === "ReturnStatement" ||
+    (p.type === "ArrowFunctionExpression" && p.body === node);
+  if (node.type === "Literal" && !shown && /^[a-z][a-z0-9_-]*$/.test(String(node.value))) {
+    return true;
+  }
   if (p.type === "ImportDeclaration" || p.type === "ExportNamedDeclaration") return true;
   if (p.type === "ExportAllDeclaration" || p.type === "ImportExpression") return true;
   if (p.type === "TSLiteralType" || p.type === "TSExternalModuleReference") return true;
