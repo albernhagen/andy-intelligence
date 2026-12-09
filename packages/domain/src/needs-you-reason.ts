@@ -247,9 +247,10 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
       "Open main's failing check from the note, then start the fix build here, or fix main by hand.",
   },
   platform_fix: {
-    headline: "A platform fix task didn't start",
+    // AI-669: also a fix grouped from reported blockers, which waits for Andy on purpose.
+    headline: "A platform fix waits for you to start its build",
     nextStep:
-      "Start the fix build here; the tickets waiting on it restart on their own when it is Done.",
+      "Read the note, then start the fix build here, or cancel the fix to hand its tickets back; the tickets waiting on it restart on their own when it is Done.",
   },
   platform_restart: {
     headline: "Its platform fix is Done; the build didn't restart",

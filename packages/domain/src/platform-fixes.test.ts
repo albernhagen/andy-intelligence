@@ -291,6 +291,18 @@ describe("PlatformFixes", () => {
       expect(start).not.toHaveBeenCalled();
     });
 
+    it("GivenAnExecutorFiledFixWithTheSameSignature_WhenALoneBlockerFails_ThenItDoesntJoinIt", async () => {
+      const { blocker: _, ...executorWords } = blocked;
+      await fixes.failed(
+        failedRun(medi, failed.id, { failure: { ...executorWords, platform: true } }),
+      );
+      const other = await tracker.createTicket(medi, { title: "Other" }, "system");
+      expect(
+        await fixes.failed(failedRun(medi, other.id, { id: "run-2", failure: blocked })),
+      ).toBeNull();
+      expect((await reload(other)).blockedBy).toEqual([]);
+    });
+
     it("GivenAnotherTicketFlaggedWithADifferentBlocker_WhenFailed_ThenNothingIsFiled", async () => {
       const first = await tracker.createTicket(medi, { title: "First" }, "system");
       await flag(first, {
