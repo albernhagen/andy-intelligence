@@ -210,6 +210,9 @@ describe("SyncRuns", () => {
       sync: { pullRequest: 40, headSha: sha("a") },
     });
     expect(context.prompt).toContain("sync step");
+    // AI-670: the project sets no check commands, so the default pnpm checks.
+    expect(context.checks).toContain("pnpm run --if-present test");
+    expect(context.prompt).toContain("- `pnpm run --if-present test`");
     const [inFlight] = await runs.inFlight(projectId);
     expect(inFlight).toMatchObject({
       step: "sync",

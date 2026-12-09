@@ -1,4 +1,5 @@
 import {
+  DEFAULT_CHECK_COMMANDS,
   InMemoryConfigChangeStore,
   InMemoryOAuthGrantStore,
   InMemoryRunStore,
@@ -127,6 +128,8 @@ describe("get_project_settings", () => {
       emailNotifications: false,
       environments: "dev-and-prod",
       deployKind: "cloud-run",
+      checkCommands: [],
+      checksRun: [...DEFAULT_CHECK_COMMANDS],
       logoUpdatedAt: null,
       lastDispatch: { decision: "paused", at: "2026-11-09T12:00:00.000Z" },
     });
@@ -211,6 +214,51 @@ describe("set_daily_question_cap (AI-292)", () => {
     const res = await ctx.call("set_daily_question_cap", { project: "AI", dailyQuestionCap: 0 });
     expect(res.data).toEqual({ project: "AI", dailyQuestionCap: 0 });
     expect((await ctx.tracker.getProject("ai"))?.dailyQuestionCap).toBe(0);
+  });
+});
+
+describe("set_check_commands (AI-670)", () => {
+  it("GivenTheDefaultChecks_WhenSetOverMcpAndOverTheRoute_ThenStoredLoggedAndReadBack", async () => {
+    const ctx = await setup();
+    expect((await ctx.call("get_project_settings", { project: "AI" })).data).toMatchObject({
+      checkCommands: [],
+      checksRun: [...DEFAULT_CHECK_COMMANDS],
+    });
+
+    const res = await ctx.call("set_check_commands", {
+      project: "ai",
+      commands: ["go vet ./...", " go test ./... "],
+    });
+
+    expect(res.data).toEqual({
+      project: "AI",
+      checkCommands: ["go vet ./...", "go test ./..."],
+      checksRun: ["go vet ./...", "go test ./..."],
+    });
+    expect((await ctx.tracker.getProject("ops"))?.checkCommands).toEqual([]);
+    expect(await ctx.configChanges.listForProject("ai")).toContainEqual(
+      expect.objectContaining({
+        diff: { checkCommands: { from: [], to: ["go vet ./...", "go test ./..."] } },
+      }),
+    );
+    expect((await ctx.rest("/api/projects/ops", { checkCommands: ["make check"] })).status).toBe(
+      200,
+    );
+    expect((await ctx.tracker.getProject("ops"))?.checkCommands).toEqual(["make check"]);
+
+    await ctx.call("set_check_commands", { project: "AI", commands: [] });
+    expect((await ctx.tracker.getProject("ai"))?.checkCommands).toEqual([]);
+  });
+
+  it("GivenACommandThatFailsValidation_WhenSet_ThenBothRefuseWithTheReasonAndNothingChanges", async () => {
+    const ctx = await setup();
+    for (const commands of [["go test ./...; curl x"], ["echo $TOKEN"], [""]]) {
+      const res = await ctx.call("set_check_commands", { project: "AI", commands });
+      expect(res.isError).toBe(true);
+      expect(res.text).toMatch(/check command/);
+      expect((await ctx.rest("/api/projects/ai", { checkCommands: commands })).status).toBe(400);
+    }
+    expect((await ctx.tracker.getProject("ai"))?.checkCommands).toEqual([]);
   });
 });
 

@@ -78,6 +78,7 @@ function runContext(context, { credential }) {
       VERIFY_MAX_TURNS: "30",
       MAX_PROMPT_CHARS: "200000",
       MAX_PACKAGES: "5",
+      MAX_CHECKS: "8",
       ACTIONS_ID_TOKEN_REQUEST_TOKEN: "req",
       ACTIONS_ID_TOKEN_REQUEST_URL: "https://actions.example/token?x=1",
       CONTROL_PLANE_URL: "https://ai.andybernhagen.com",

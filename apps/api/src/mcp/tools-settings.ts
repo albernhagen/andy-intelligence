@@ -1,5 +1,9 @@
 import {
+  CHECK_COMMAND_LIMITS,
+  CheckCommands,
+  DEFAULT_CHECK_COMMANDS,
   DeployKind,
+  checkCommandsOf,
   LIVE_WEEKLY_REVIEW_TYPES,
   EnvironmentPolicy,
   MergeMode,
@@ -64,6 +68,9 @@ export const settingsOf = (p: Project) => ({
   emailNotifications: p.emailNotifications,
   environments: p.environments,
   deployKind: p.deployKind,
+  // AI-670: the project's own check commands ([] = the default ones) and what tasks run.
+  checkCommands: p.checkCommands,
+  checksRun: checkCommandsOf(p),
   // AI-393: when the logo last changed, null for the default mark; `get_project_logo` reads it.
   logoUpdatedAt: p.logoUpdatedAt,
   lastDispatch: p.lastDispatch,
@@ -92,6 +99,14 @@ const DailyQuestionCapInput = {
     .describe(
       "How many questions refine may ask in this project per rolling 24 hours (0 to 50, default 5); extra ones become assumptions. 0: refine asks none.",
     ),
+};
+
+// AI-670 (ADR-0240): the settings page's "Agent checks".
+const CheckCommandsInput = {
+  project: SettingsInput.project,
+  commands: CheckCommands.describe(
+    `The commands build, fix and sync tasks run as the project's checks, in order, e.g. ["go vet ./...", "go test ./..."]. At most ${CHECK_COMMAND_LIMITS.commands}, each up to ${CHECK_COMMAND_LIMITS.chars} characters of letters, digits, spaces and . _ / : = @ + , - (one command each: no ; | & $ quotes, brackets or redirects). [] goes back to the default: ${DEFAULT_CHECK_COMMANDS.join(", ")}.`,
+  ),
 };
 
 // AI-482: the settings page's "Milestones in order" switch.
@@ -222,6 +237,30 @@ export function registerSettingsTools(
           { actor: deps.actor, email: deps.email },
         );
         return { project: updated.key, dailyQuestionCap: updated.dailyQuestionCap };
+      }),
+  );
+
+  // AI-670 (ADR-0240): same rule as PATCH /api/projects/{id} (AI-40 parity).
+  server.registerTool(
+    "set_check_commands",
+    {
+      description:
+        "Sets the commands a project's agent tasks run as its checks: build, fix and sync tasks are told to run them, and the executor runs them itself in the build sandbox before it pushes a sync or fix. [] restores the default pnpm checks. Refused with the reason when a command fails validation. Only Andy. Logged in the config change log, as on the settings page.",
+      inputSchema: CheckCommandsInput,
+      annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    ({ project, commands }) =>
+      run(async () => {
+        const updated = await deps.projects.update(
+          project.toLowerCase(),
+          { checkCommands: commands },
+          { actor: deps.actor, email: deps.email },
+        );
+        return {
+          project: updated.key,
+          checkCommands: updated.checkCommands,
+          checksRun: checkCommandsOf(updated),
+        };
       }),
   );
 
