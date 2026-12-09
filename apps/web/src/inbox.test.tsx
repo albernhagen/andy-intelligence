@@ -433,7 +433,7 @@ describe("inbox v2", () => {
           needsYouReason: {
             kind: "system",
             cause: "verify_failed",
-            note: "Post-deploy check run-9 failed it: its report is on the timeline.",
+            note: "Verify task run-9 failed it: its report is on the timeline.",
             at: "2026-12-05T00:00:00.000Z",
           },
         },

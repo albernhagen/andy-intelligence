@@ -247,7 +247,7 @@ describe("needsYouAction (AI-533)", () => {
   it("GivenVerifyFailed_WhenAdvised_ThenAFixBuildAndALinkToTheVerifyReport", () => {
     const advice = flagged(
       "verify_failed",
-      "Post-deploy check run-77 failed it: its report is on the timeline.",
+      "Verify task run-77 failed it: its report is on the timeline.",
     );
     expect(needsYouAction(advice, null)).toEqual({
       kind: "start",

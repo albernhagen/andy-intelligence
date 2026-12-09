@@ -304,8 +304,11 @@ export function needsYouAdvice(
   };
 }
 
-/** "Post-deploy check <id> failed it": the id in a verify_failed note stored before AI-542 kept `run`. */
-const VERIFY_RUN = /\bPost-deploy check ([A-Za-z0-9_-]{1,64}) failed it\b/;
+/**
+ * "Verify task <id> failed it": the id in a verify_failed note stored before AI-542 kept `run`.
+ * Matches stored text, so it keeps the old words (AI-692).
+ */
+const VERIFY_RUN = /\bVerify task ([A-Za-z0-9_-]{1,64}) failed it\b/;
 
 function systemAdvice(
   r: Omit<SystemNeedsYouReason, "note"> & { note: string },
