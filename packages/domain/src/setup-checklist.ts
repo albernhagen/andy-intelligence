@@ -67,6 +67,21 @@ export const BASELINE_FILES = [
   "scripts/format-edited-file.mjs",
 ] as const;
 
+/**
+ * Managed files the manifest gives only to a repo with some path (`ifRepoHas`, AI-681). Not in
+ * `BASELINE_FILES` (not every repo has them), but still baseline files a project can't change.
+ * A domain test keeps this list equal to the manifest's `ifRepoHas` entries.
+ */
+export const CONDITIONAL_BASELINE_FILES = ["scripts/eslint-split.mjs"] as const;
+
+/** Whether `path` is a baseline-managed file in any repo that has it (every-repo or conditional). */
+export function isBaselineFile(path: string): boolean {
+  return (
+    (BASELINE_FILES as readonly string[]).includes(path) ||
+    (CONDITIONAL_BASELINE_FILES as readonly string[]).includes(path)
+  );
+}
+
 /** The seed file every managed repo starts its threat model in (ADR-0025). */
 export const THREAT_MODEL_PATH = "docs/security/threat-model.md";
 
