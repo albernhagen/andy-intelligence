@@ -5,6 +5,9 @@ import { agentStepMinutes, taskLimitsLine, withTaskLimits } from "./task-limits"
 
 /** AI-674: tasks see their real turn and time limits. */
 
+/** `LOCAL_LIMITS.maxPromptChars` in apps/local-runner/src/config.ts. */
+const LOCAL_RUNNER_PROMPT_CAP = 200_000;
+
 describe("task limits", () => {
   it("GivenTheExecutorWorkflow_ThenItsAgentStepTimeoutsMatchTheTable", () => {
     const yml = readFileSync(
@@ -34,8 +37,17 @@ describe("task limits", () => {
     expect(prompt).toContain("stops after 150 turns or 55 minutes");
   });
 
-  it("GivenAPromptAtItsCap_WhenServed_ThenTheLineIsLeftOut", () => {
-    const full = "x".repeat(RUN_PROMPT_MAX - 10);
-    expect(withTaskLimits(full, 30, "refine")).toBe(full);
+  it("GivenAVerifyPromptAtTheStoredCap_WhenServed_ThenTheLineIsKeptAndFitsBothExecutors", () => {
+    const full = "x".repeat(RUN_PROMPT_MAX);
+    const served = withTaskLimits(full, 40, "verify");
+    expect(served.endsWith(taskLimitsLine(40, "verify"))).toBe(true);
+    expect(served).toContain("stops after 40 turns or 20 minutes");
+    const yml = readFileSync(
+      new URL("../../../.github/workflows/claude-executor.yml", import.meta.url),
+      "utf8",
+    );
+    const cap = Number(/MAX_PROMPT_CHARS: (\d+)/.exec(yml)?.[1]);
+    expect(served.length).toBeLessThanOrEqual(cap);
+    expect(served.length).toBeLessThanOrEqual(LOCAL_RUNNER_PROMPT_CAP);
   });
 });

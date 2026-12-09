@@ -1,4 +1,4 @@
-import { RUN_PROMPT_MAX, VERIFY_CAP_MINUTES } from "@andy/contracts";
+import { VERIFY_CAP_MINUTES } from "@andy/contracts";
 
 /**
  * AI-674: the real limits an agent task runs under, stated in its prompt so it can plan to them.
@@ -19,8 +19,11 @@ export function taskLimitsLine(maxTurns: number, step: string): string {
   return `Limits: this task stops after ${maxTurns} turns or ${agentStepMinutes(step)} minutes, whichever comes first, and a stopped task records nothing. Use what the work needs; don't cut it short to save turns, but leave room to write your result.`;
 }
 
-/** The prompt the executor gets: the stored prompt plus its limits line, when it fits the cap. */
+/**
+ * The prompt the executor gets: the stored prompt plus its limits line, always. A stored prompt
+ * is at most `RUN_PROMPT_MAX` (100,000 chars) and both executors accept 200,000, so the line
+ * never has to be dropped.
+ */
 export function withTaskLimits(prompt: string, maxTurns: number, step: string): string {
-  const withLimits = `${prompt}\n${taskLimitsLine(maxTurns, step)}`;
-  return withLimits.length <= RUN_PROMPT_MAX ? withLimits : prompt;
+  return `${prompt}\n${taskLimitsLine(maxTurns, step)}`;
 }
