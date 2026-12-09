@@ -648,7 +648,7 @@ describe("ConfigProposals", () => {
     expect(proposal.content).not.toContain("Examples");
     expect(proposal.content).not.toContain("No test for the error path");
     expect(proposal.body).not.toContain("No test for the error path");
-    expect(proposal.body).toContain("kept path");
+    expect(proposal.body).toContain("owner-merge file");
     expect(decided).toMatchObject({
       status: "accepted",
       pullRequest: { number: opened.number, url: opened.url },

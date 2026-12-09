@@ -238,7 +238,7 @@ describe("POST /api/projects/{projectId}/merges (AI-388)", () => {
     t.host.conflictsWithDefault.add(HEAD);
     const res = await body(await t.click());
     expect(res).toMatchObject({ merged: false, queued: true, queuePosition: 1 });
-    expect(res.queueNote).toBe("sync requested");
+    expect(res.queueNote).toBe("update from main requested");
     expect(t.host.branchUpdates).toEqual([{ fullName: REPO, number: 7, sha: HEAD }]);
 
     t.synced([{ ...passed[0]!, status: "in_progress", conclusion: null }, ...passed.slice(1)]);

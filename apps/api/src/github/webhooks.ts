@@ -583,7 +583,7 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
           await bounded("pull request sweep", sweep.maybeSweep(project), project.id);
         }
         if (!synced) {
-          return c.json({ error: "sync queueing failed; redeliver to retry" }, 500);
+          return c.json({ error: "update-from-main queueing failed; redeliver to retry" }, 500);
         }
         return c.json({ result }, 200);
       } catch (err) {

@@ -207,8 +207,8 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
     nextStep: "Fix the PR's branch by hand, or close the PR.",
   },
   sync_cap: {
-    headline: "Sync tasks are used up for today",
-    nextStep: "Merge main into the PR by hand, or wait 24 hours for the next sync.",
+    headline: "Update-from-main tasks are used up for today",
+    nextStep: "Merge main into the PR by hand, or wait 24 hours for the next update from main.",
   },
   pr_closed: {
     headline: "Its PR was closed without merging",

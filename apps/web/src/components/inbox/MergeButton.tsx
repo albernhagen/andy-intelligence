@@ -8,7 +8,7 @@ const WAIT_TEXT: Record<MergeWaitReason, string> = {
   mode_not_set: "no merge mode saved",
   mode_manual: "manual mode",
   mode_epic: "epic mode",
-  kept_path: "touches a kept path",
+  kept_path: "touches an owner-merge file",
   high_risk_path: "touches a high-risk path",
   accepted_label: "a review finding you accepted",
   gate_not_clean: "checks or reviews haven't all passed",

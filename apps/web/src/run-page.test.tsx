@@ -352,7 +352,7 @@ describe("agent task page helpers", () => {
     ).toBe("Failed after 10 min: Checks failed.");
     expect(runSummary({ ...base, status: "failed" }, null, now)).toBe("Failed: building.");
     expect(runSummary({ ...base, status: "cancelled", step: "sync" }, "AI-7", now)).toBe(
-      "Cancelled: syncing AI-7.",
+      "Cancelled: updating from main AI-7.",
     );
     // A cancelled task says why when it can; a blank first line never hides the reason.
     expect(

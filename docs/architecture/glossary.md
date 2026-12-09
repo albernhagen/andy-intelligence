@@ -2,7 +2,7 @@
 
 The only words for the system's concepts, one per concept (ADR-0058: Ticket model; ADR-0131: Milestones). UI, MCP tool descriptions, Claude prompts, docs, agent rules and tickets use these and nothing else. A `code name` differs only where the code is older; it stays in code, never in copy.
 
-**Banned synonyms** (ESLint `glossary/terms`, AI-635, fails any user-facing string in `apps/*/src` and `packages/*/src`): story, user story, slice → ticket; subtask → child ticket; work item → ticket; sprint → milestone; baseline → platform files; drift → out-of-date platform files; managed file → platform-owned file; seed file → starter file (AI-689). A word joined to a path or id (`baseline-config`, `platform/baseline/`), a string that is one lowercase word (except as an attribute, property or returned value a reader sees whole, AI-706), a compared value and a log line are code, not copy. The list lives in `eslint.config.js`; add a word there when a new synonym shows up.
+**Banned synonyms** (ESLint `glossary/terms`, AI-635, fails any user-facing string in `apps/*/src` and `packages/*/src`): story, user story, slice → ticket; subtask → child ticket; work item → ticket; sprint → milestone; baseline → platform files; drift → out-of-date platform files; managed file → platform-owned file; seed file → starter file (AI-689); kept path or kept kind → owner-merge file; all-clean → Merge when green; gate → merge check; sync → update from main (AI-690). A word joined to a path or id (`baseline-config`, `platform/baseline/`), a string that is one lowercase word (except as a JSX attribute value or a copy key's value like `title:`, AI-706), a compared value and a log line are code, not copy. The list lives in `eslint.config.js`; add a word there when a new synonym shows up.
 
 ## Planning
 
@@ -59,6 +59,17 @@ Write every milestone or ticket reference as `ID: title`: "M4: Epics + ticket bo
 | **Chat with Andy Intelligence** | The chat drawer Andy opens from any item (Needs-you row, ticket, run, epic, milestone) or the project; run step and UI step `chat`. Its model comes from the project's routing, never a named provider (ADR-0234). |
 | **Anchor**                      | The item a chat conversation is about (`project`, `ticket`, `run`, `milestone`); one stored conversation per anchor.                                                                                                    |
 | **Proposed action**             | An MCP action the chat suggests with its exact arguments; it changes nothing until Andy confirms it.                                                                                                                   |
+
+## Merging
+
+Code keeps the older names (`KEPT_PATHS`, mode `all-clean`, `gate-service.ts`, step `sync`); copy never uses them (AI-690).
+
+| Term                 | Meaning                                                                                                     |
+| -------------------- | ----------------------------------------------------------------------------------------------------------- |
+| **Owner-merge file** | A file only Andy merges in every merge mode: what decides who merges, what judges a PR, what needs his hands (ADR-0124, ADR-0224). |
+| **Merge when green** | The merge mode where any clean, non-draft PR merges on its own (stored as `all-clean`, ADR-0223).           |
+| **Merge check**      | The rule that judges an agent PR against its checks, reviews and merge mode, and merges or holds it.        |
+| **Update from main** | Merging `main` into a PR's branch so it can merge; an update-from-main task does it when there are conflicts. |
 
 ## Platform files
 

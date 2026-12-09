@@ -88,19 +88,19 @@ export const layerBoundaries = {
 // that never reach a reader (class names, ids, routes, test ids).
 const CODE_ATTRIBUTE =
   /^(class(Name)?|id|key|href|to|src|type|name|role|htmlFor|data-.*|aria-(controls|describedby|labelledby))$/;
+// Keys whose string value is shown as copy.
+const COPY_KEY =
+  /^(title|label|text|message|description|placeholder|alt|tooltip|heading|headline|summary|caption|what)$/;
 const isCodeString = (node) => {
   const p = node.parent;
   if (!p) return false;
   // One lowercase word and nothing else ("baseline" as a query key or stored entity): an id.
-  // Not where a reader sees it whole: a JSX attribute's value, a property's value (unless the key
-  // names code, as `id` or `type` do), a returned value.
+  // Not where a reader sees it whole: a JSX attribute's value (code attributes are checked below)
+  // or the value of a property whose key names copy (`title: "story"`). Other properties and
+  // returned values are kept exempt: `kind: "sync"`, `return "all-clean"` are ids.
   const shown =
     p.type === "JSXAttribute" ||
-    (p.type === "Property" &&
-      p.value === node &&
-      !CODE_ATTRIBUTE.test(String(p.key.name ?? p.key.value))) ||
-    p.type === "ReturnStatement" ||
-    (p.type === "ArrowFunctionExpression" && p.body === node);
+    (p.type === "Property" && p.value === node && COPY_KEY.test(String(p.key.name ?? p.key.value)));
   if (node.type === "Literal" && !shown && /^[a-z][a-z0-9_-]*$/.test(String(node.value))) {
     return true;
   }

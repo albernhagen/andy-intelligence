@@ -193,7 +193,7 @@ export class PullRequestGate {
       await this.night?.stopStory(
         agent.ticket.projectId,
         agent.ticket.id,
-        `the merge gate vetoed its PR #${pr.number}: ${decision.reasons.join(", ")}`,
+        `the merge check vetoed its PR #${pr.number}: ${decision.reasons.join(", ")}`,
       );
     }
     // `wouldAutoMerge` needs the default branch, so a PR into an epic branch never takes it.
@@ -314,7 +314,7 @@ export class PullRequestGate {
     const text =
       note === "held"
         ? `${flag ? "Needs you: " : ""}the merge queue is holding PR #${entry.number}: ${reason}. It stays queued and merges once the default branch is green.`
-        : `${flag ? "Needs you: " : ""}the merge queue dropped PR #${entry.number}: ${reason}. The gate offers it again once it is clean, or merge it yourself.`;
+        : `${flag ? "Needs you: " : ""}the merge queue dropped PR #${entry.number}: ${reason}. The merge check offers it again once it is clean, or merge it yourself.`;
     if (flag) {
       await this.tickets.flag(ticket.projectId, ticket.id, "system", {
         cause: "merge_failed",
@@ -434,7 +434,7 @@ export class PullRequestGate {
     await this.tracker.addComment(
       ticket.projectId,
       ticket.id,
-      `The gate merged PR #${pr.number} under merge mode ${mode ?? "unknown"}: every check and both reviews passed and the merge verdict allowed it.`,
+      `The merge check merged PR #${pr.number} under merge mode ${mode ?? "unknown"}: every check and both reviews passed and the merge verdict allowed it.`,
       "system",
     );
     return { result: "merged", ...base, mergeSha: sha };

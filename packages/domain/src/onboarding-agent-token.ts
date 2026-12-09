@@ -61,8 +61,8 @@ function agentTokenParts(input: {
             unknown(
               STORE_LABEL,
               tok.token === "not_checked"
-                ? "the token sync hasn't run yet: it runs every 30 minutes"
-                : "the control plane couldn't read its token: the sync's log says why",
+                ? "the token copy hasn't run yet: it runs every 30 minutes"
+                : "the control plane couldn't read its token: the token copy's log says why",
             ),
           ];
   /** Why a secret is still missing, by what the last write said. */

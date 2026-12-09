@@ -359,7 +359,11 @@ describe("merge_pr (AI-220)", () => {
       return "e".repeat(40);
     };
     const res = await t.mergePr();
-    expect(res.data).toMatchObject({ merged: false, queued: true, queueNote: "sync requested" });
+    expect(res.data).toMatchObject({
+      merged: false,
+      queued: true,
+      queueNote: "update from main requested",
+    });
     expect(t.host.merges).toEqual([]);
   });
 
@@ -412,7 +416,7 @@ describe("merge_pr (AI-220)", () => {
     t.pr.pullRequest.headRef = "agent/AI-1/run-1";
     const res = await t.mergePr();
     expect(res.isError).toBe(true);
-    expect(res.text).toContain("the gate merges it");
+    expect(res.text).toContain("the merge check merges it");
     expect(t.host.merges).toEqual([]);
   });
 
@@ -680,7 +684,7 @@ describe("automatic merge queue offer (AI-614, ADR-0223)", () => {
     await t.checkHook(7, synced, "auto-5");
     expect(t.host.merges).toEqual([]);
     const note = (await comments(t)).find((b) => b.includes("merge queue dropped PR #7"));
-    expect(note).toContain("asked by all-clean mode");
+    expect(note).toContain("asked by Merge when green mode");
     expect(note).toContain("rejoins the queue on its own");
   });
 

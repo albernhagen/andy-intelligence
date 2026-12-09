@@ -9,7 +9,7 @@ import { SETTING_LABELS } from "@/lib/settings-labels";
 
 /**
  * The commands a project's agent tasks run as its checks (AI-670, ADR-0240): build, fix and sync
- * tasks are told to run them, and the executor runs them itself before it pushes a sync or fix.
+ * tasks are told to run them, and the executor runs them itself before it pushes an update from main or a fix.
  * One per line; empty goes back to the default pnpm checks.
  */
 export function CheckCommandsControl({ project }: { project: Project }) {
@@ -25,9 +25,10 @@ export function CheckCommandsControl({ project }: { project: Project }) {
       htmlFor={id}
       description={
         <>
-          What build, fix and sync tasks run to check their change, one command per line, in order;
-          the executor runs them itself in the sandbox before it pushes a sync or fix. Empty: the
-          default pnpm checks ({DEFAULT_CHECK_COMMANDS.map((c) => `\`${c}\``).join(", ")}).
+          What build, fix and update-from-main tasks run to check their change, one command per
+          line, in order; the executor runs them itself in the sandbox before it pushes an update
+          from main or a fix. Empty: the default pnpm checks (
+          {DEFAULT_CHECK_COMMANDS.map((c) => `\`${c}\``).join(", ")}).
         </>
       }
       state={update}

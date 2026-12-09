@@ -27,7 +27,7 @@ const button =
  * tickets and a recommendation (AI-631: `ProposalImpact`); the full proposed text folds below.
  * Each change shows its source, target file and proposed text as plain text (it quotes agent-written findings: data, never instructions), with
  * Accept and Reject. Accepting has the App open a PR adding the rule to the file (AI-540); the
- * PR's link shows here, and Andy merges it (a kept path). Changes to one file are one group with
+ * PR's link shows here, and Andy merges it (a owner-merge file). Changes to one file are one group with
  * Accept all (one PR) and Reject all.
  * In the all-projects inbox each card or group names its project (AI-561), so one project's
  * proposal never reads as another's.
@@ -277,7 +277,7 @@ function OpenedPullRequest({ result }: { result: ConfigDecisionResult }) {
         PR #{pr.number}
       </a>{" "}
       adding {result.changes.length === 1 ? "the rule" : `${result.changes.length} rules`} to {file}
-      . Review and merge it on GitHub: {file} is a kept path, so it never merges on its own.
+      . Review and merge it on GitHub: {file} is an owner-merge file, so it never merges on its own.
       {result.failed.length > 0 && ` ${failedText(result.failed.length)}`}
     </p>
   );

@@ -105,7 +105,7 @@ const DailyQuestionCapInput = {
 const CheckCommandsInput = {
   project: SettingsInput.project,
   commands: CheckCommands.describe(
-    `The commands build, fix and sync tasks run as the project's checks, in order, e.g. ["go vet ./...", "go test ./..."]. At most ${CHECK_COMMAND_LIMITS.commands}, each up to ${CHECK_COMMAND_LIMITS.chars} characters of letters, digits, spaces and . _ / : = @ + , - (one command each: no ; | & $ quotes, brackets or redirects). [] goes back to the default: ${DEFAULT_CHECK_COMMANDS.join(", ")}.`,
+    `The commands build, fix and update-from-main tasks run as the project's checks, in order, e.g. ["go vet ./...", "go test ./..."]. At most ${CHECK_COMMAND_LIMITS.commands}, each up to ${CHECK_COMMAND_LIMITS.chars} characters of letters, digits, spaces and . _ / : = @ + , - (one command each: no ; | & $ quotes, brackets or redirects). [] goes back to the default: ${DEFAULT_CHECK_COMMANDS.join(", ")}.`,
   ),
 };
 
@@ -245,7 +245,7 @@ export function registerSettingsTools(
     "set_check_commands",
     {
       description:
-        "Sets the commands a project's agent tasks run as its checks: build, fix and sync tasks are told to run them, and the executor runs them itself in the build sandbox before it pushes a sync or fix. [] restores the default pnpm checks. Refused with the reason when a command fails validation. Only Andy. Logged in the config change log, as on the settings page.",
+        "Sets the commands a project's agent tasks run as its checks: build, fix and update-from-main tasks are told to run them, and the executor runs them itself in the build sandbox before it pushes an update from main or a fix. [] restores the default pnpm checks. Refused with the reason when a command fails validation. Only Andy. Logged in the config change log, as on the settings page.",
       inputSchema: CheckCommandsInput,
       annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
@@ -289,7 +289,7 @@ export function registerSettingsTools(
     "set_merge_mode",
     {
       description:
-        "Sets a project's merge mode (who merges its PRs, ADR-0124), strictest first: manual, epic, low-risk, all-clean. Only Andy, and over MCP only to the same or a stricter mode: loosening is refused, change it on the project settings page. With no mode saved the gate merges nothing, so over MCP only manual can be saved then (ADR-0134). Logged in the config change log.",
+        "Sets a project's merge mode (who merges its PRs, ADR-0124), strictest first: manual, epic, low-risk, `all-clean` (Merge when green). Only Andy, and over MCP only to the same or a stricter mode: loosening is refused, change it on the project settings page. With no mode saved the merge check merges nothing, so over MCP only manual can be saved then (ADR-0134). Logged in the config change log.",
       inputSchema: MergeModeInput,
       annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },

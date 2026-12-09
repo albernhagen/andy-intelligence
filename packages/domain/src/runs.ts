@@ -1301,7 +1301,7 @@ export class RunService {
         run,
         ticket,
         repo,
-        `Started a sync task: merging main into PR #${target.number} (${run.route.model})${skippedNote(build)}`,
+        `Started an update-from-main task: merging main into PR #${target.number} (${run.route.model})${skippedNote(build)}`,
         budget,
       );
     } catch (err) {
@@ -1978,11 +1978,11 @@ export class RunService {
         : "";
       const syncTooling =
         synced && done.toolingFiles.length > 0
-          ? `\n\nThe merge changes tooling or dependency files (the gate won't auto-merge it): ${done.toolingFiles.join(", ")}`
+          ? `\n\nThe merge changes tooling or dependency files (the merge check won't merge it on its own): ${done.toolingFiles.join(", ")}`
           : "";
       const fixTooling =
         fixed && done.toolingFiles.length > 0
-          ? `\n\nThe fix changes tooling or dependency files (the gate won't auto-merge it): ${done.toolingFiles.join(", ")}`
+          ? `\n\nThe fix changes tooling or dependency files (the merge check won't merge it on its own): ${done.toolingFiles.join(", ")}`
           : "";
       const body = synced
         ? `${syncComment(done, synced, status, error, summary)}${syncTooling}`
@@ -2091,7 +2091,7 @@ export class RunService {
     if (run.step !== "build" && run.step !== "sync" && run.step !== "fix") {
       throw new DomainError(
         "forbidden",
-        `run ${runId} is a ${run.step} run; only build, sync and fix runs push`,
+        `run ${runId} is a ${run.step} run; only build, update-from-main and fix runs push`,
       );
     }
     if (run.status !== "running")
@@ -2913,7 +2913,7 @@ export class RunService {
       why += "; drafting tasks aren't retried";
     } else if (run.step === "sync") {
       // No automatic retry (ADR-0083): the next move of main, or a run ending, queues another.
-      why += "; sync tasks aren't retried";
+      why += "; update-from-main tasks aren't retried";
     } else if (run.step === "fix") {
       // No retry (ADR-0178): each fix task counts against the PR's cap of fix tasks.
       why += "; fix tasks aren't retried";
@@ -3446,12 +3446,12 @@ function syncComment(
     case "synced":
       return `Merged main into ${pr} and pushed ${synced.pushedSha!.slice(0, 7)}${files ? ` (resolved conflicts in ${files}${more})` : ""}; its checks and reviews rerun on the new head.${detail}`;
     case "already_current":
-      return `${pr} already contained main; the sync task did nothing.`;
+      return `${pr} already contained main; the update-from-main task did nothing.`;
     case "conflict_unresolved":
     case "checks_failed":
-      return `Needs you: the sync task couldn't bring ${pr} up to date with main (${synced.outcome === "conflict_unresolved" ? "a conflict it couldn't resolve" : "the project's checks failed after the merge"})${files ? `. Files: ${files}${more}` : ""}.${synced.reason ? ` ${synced.reason}` : ""} Nothing was pushed; no sync runs on this head again. Merge main into the branch by hand (runbook agent-runs.md).${detail}`;
+      return `Needs you: the update-from-main task couldn't bring ${pr} up to date with main (${synced.outcome === "conflict_unresolved" ? "a conflict it couldn't resolve" : "the project's checks failed after the merge"})${files ? `. Files: ${files}${more}` : ""}.${synced.reason ? ` ${synced.reason}` : ""} Nothing was pushed; no update from main runs on this head again. Merge main into the branch by hand (runbook agent-runs.md).${detail}`;
     default:
-      return `The sync task of ${pr} failed.${error ? ` ${error}` : ""} Nothing was pushed (${run.id}).${detail}`;
+      return `The update-from-main task of ${pr} failed.${error ? ` ${error}` : ""} Nothing was pushed (${run.id}).${detail}`;
   }
 }
 

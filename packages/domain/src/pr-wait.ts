@@ -40,13 +40,13 @@ export function prWaitOf(j: PrJudgement): PrWaitWords {
   if (has(g, "checks_pending", "sync_pending")) {
     return {
       kind: "checks_running",
-      text: has(g, "sync_pending") ? "syncing with main" : "checks running",
+      text: has(g, "sync_pending") ? "updating from main" : "checks running",
     };
   }
   if (has(g, "draft")) return { kind: "draft", text: "draft" };
-  if (has(r, "behind_default_branch")) return { kind: "sync", text: "needs a sync with main" };
+  if (has(r, "behind_default_branch")) return { kind: "sync", text: "needs an update from main" };
   if (has(r, "conflicts_with_default_branch")) {
-    return { kind: "sync", text: "conflicts with main: needs a sync" };
+    return { kind: "sync", text: "conflicts with main: needs an update from main" };
   }
   if (has(r, "main_red")) return { kind: "main_red", text: "main is red: it merges once green" };
   const unknown = UNKNOWN_TEXT.find(([reason]) => has(g, reason) || has(r, reason));
@@ -83,7 +83,7 @@ const ANDYS_WORDS: Record<string, string> = {
   mode_not_set: "no merge mode saved",
   mode_manual: "manual mode",
   mode_epic: "epic mode",
-  kept_path: "kept path",
+  kept_path: "owner-merge file",
   high_risk_path: "high-risk path",
   accepted_label: "accepted finding",
 };

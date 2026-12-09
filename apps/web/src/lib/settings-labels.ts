@@ -68,9 +68,9 @@ export const MERGE_MODE_OPTIONS: Record<MergeMode, SettingOption & { youMerge: s
     youMerge: "high-risk PRs",
   },
   "all-clean": {
-    label: "All clean",
+    label: "Merge when green",
     description: MERGE_MODE_TEXT["all-clean"],
-    youMerge: "kept kinds only",
+    youMerge: "owner-merge files only",
   },
 };
 
@@ -202,7 +202,7 @@ export const STEP_LABELS: Record<RunStep, RoutingLabel> = {
     name: "Model scout",
     description: "Provider model lists and agent task outcomes → weekly tier change proposal",
   },
-  sync: { name: "Sync", description: "Agent PR behind main → main merged into it" },
+  sync: { name: "Update from main", description: "Agent PR behind main → main merged into it" },
   fix: { name: "Fix", description: "Agent PR with failed required checks → fix commits" },
   "plan-project": {
     name: "Plan project",

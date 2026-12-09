@@ -279,12 +279,14 @@ describe("InboxPage", () => {
     render(<InboxPage />);
     const list = screen.getByRole("region", { name: "Ready to merge" });
     expect(within(list).getByRole("button", { name: "AI-9: AI-9 title" }).textContent).toContain(
-      "PR #9 · touches a kept path, manual mode",
+      "PR #9 · touches an owner-merge file, manual mode",
     );
 
     // First in the list, so it is picked: the detail says why it is Andy's, with its note.
     const detail = screen.getByRole("article", { name: "AI-9: AI-9 title" });
-    expect(within(detail).getByText("Yours: touches a kept path, manual mode")).toBeTruthy();
+    expect(
+      within(detail).getByText("Yours: touches an owner-merge file, manual mode"),
+    ).toBeTruthy();
     expect(within(detail).getByText("Lanes show.")).toBeTruthy();
     expect(within(detail).getByRole("link", { name: "PR #9" }).getAttribute("href")).toBe(
       "https://github.com/albernhagen/andy-intelligence/pull/9",
@@ -312,12 +314,14 @@ describe("InboxPage", () => {
       merged: false,
       queued: true,
       queuePosition: 1,
-      queueNote: "sync requested",
+      queueNote: "update from main requested",
       reasons: [],
       number: 9,
     };
     render(<InboxPage />);
-    expect(screen.getByRole("status").textContent).toBe("In the merge queue: #1 · sync requested");
+    expect(screen.getByRole("status").textContent).toBe(
+      "In the merge queue: #1 · update from main requested",
+    );
     mergeMutation.data = undefined;
   });
 
