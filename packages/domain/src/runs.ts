@@ -102,6 +102,7 @@ import {
   ticketSnapshot,
   unfinishedBlockers,
 } from "./builds";
+import { withTaskLimits } from "./task-limits";
 import {
   MAX_PLAN_RUNS_PER_TICKET,
   planPrompt,
@@ -1666,7 +1667,8 @@ export class RunService {
       step: run.step,
       model: run.route.model,
       maxTurns: run.maxTurns,
-      prompt: run.prompt,
+      // AI-674: the task sees its real turn cap and time limit.
+      prompt: withTaskLimits(run.prompt, run.maxTurns, run.step),
       ticket: ticket ? { projectId: ticket.projectId, key: ticket.key, title: ticket.title } : null,
       branch:
         ticket && run.step === "build"
