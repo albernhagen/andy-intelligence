@@ -148,7 +148,7 @@ function RepoBaseline({
           ))}
         </ul>
       )}
-      {status.openPr && !update.data && (
+      {status.openPr?.current && !update.data && (
         <p className="text-sm">
           <a
             className="font-medium underline"
@@ -163,7 +163,7 @@ function RepoBaseline({
           </span>
         </p>
       )}
-      {status.appFixable > 0 && !status.openPr && (
+      {status.appFixable > 0 && !status.openPr?.current && (
         <div className="flex flex-wrap items-center gap-2">
           <Button
             size="sm"
@@ -184,6 +184,16 @@ function RepoBaseline({
           )}
           {update.error && (
             <span className="text-xs text-destructive">{errorText(update.error)}</span>
+          )}
+          {status.openPr && !update.data && (
+            <a
+              className="text-xs underline"
+              href={status.openPr.url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              PR #{status.openPr.number} is open but doesn't hold this version
+            </a>
           )}
           <span className="text-xs text-muted-foreground">
             The App also opens this PR on its own after each baseline change, one at a time.

@@ -8,7 +8,12 @@ import type {
   CodeHost,
   Project,
 } from "@andy/contracts";
-import { appPrBody, type BaselineOverrides, type ResolvedBaseline } from "@andy/domain";
+import {
+  appPrBody,
+  baselineBranch,
+  type BaselineOverrides,
+  type ResolvedBaseline,
+} from "@andy/domain";
 import {
   BASELINE_CLI,
   baselineRecord,
@@ -310,7 +315,7 @@ export function updateBody(
 
 /**
  * AI-695: sets a read repo's `openPr`, its newest open `baseline/*` PR, for the settings page's
- * and MCP's link. A failed list leaves it null, never a failed read.
+ * and MCP's link; `current` when it is the update PR for `latest`. A failed list leaves it null, never a failed read.
  */
 export async function addOpenPr(
   host: Pick<CodeHost, "listOpenPullRequests">,
@@ -319,7 +324,10 @@ export async function addOpenPr(
   if (status.state !== "read") return;
   try {
     const pr = (await host.listOpenPullRequests(status.repo, "baseline/"))?.[0];
-    status.openPr = pr ? { number: pr.number, url: pr.url } : null;
+    // Current: an update PR at the commit this read compared with, so merging it clears the drift.
+    const b = pr ? baselineBranch(pr.branch) : null;
+    const current = b?.kind === "update" && b.sha7 === status.latest.slice(0, 7);
+    status.openPr = pr ? { number: pr.number, url: pr.url, current } : null;
   } catch {
     status.openPr = null;
   }

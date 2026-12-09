@@ -186,10 +186,12 @@ describe("BaselineDriftService", () => {
     );
   });
 
-  it("GivenAnOpenUpdatePr_WhenRead_ThenItsNumberAndLinkAreShown", async () => {
+  it("GivenAnOpenUpdatePr_WhenRead_ThenItsLinkIsShownAndCurrentOnlyForThisVersion", async () => {
     expect((await repoStatus()).openPr).toBeNull();
     const pr = await service.openUpdate(project.id, TARGET, OWNER);
-    expect((await repoStatus()).openPr).toEqual({ number: pr.number, url: pr.url });
+    expect((await repoStatus()).openPr).toEqual({ number: pr.number, url: pr.url, current: true });
+    host.branches.set(`${BASELINE_SOURCE.toLowerCase()}#main`, "f".repeat(40));
+    expect((await repoStatus({ refresh: true })).openPr).toMatchObject({ current: false });
   });
 
   it("GivenAnUpdateOpenForThisVersion_WhenUpdatedAgain_ThenRefusedAsAlreadyOpen", async () => {

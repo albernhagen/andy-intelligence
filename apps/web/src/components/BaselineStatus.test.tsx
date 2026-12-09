@@ -62,7 +62,7 @@ describe("baseline settings", () => {
     expect(proposal.files.map((f) => f.path)).toContain(".github/workflows/ci.yml");
   });
 
-  it("GivenAnUpdatePrAlreadyOpen_WhenOpened_ThenThePageLinksItInsteadOfOpeningAnother", async () => {
+  it("GivenAnOlderUpdatePrOpen_WhenOpened_ThenItIsLinkedAndOpenUpdatePrStaysOffered", async () => {
     const h = await open();
     await h.codeHost.proposeFiles(TARGET, {
       branch: "baseline/update-aaaaaaa",
@@ -73,11 +73,12 @@ describe("baseline settings", () => {
     });
     const link = await screen.findByRole(
       "link",
-      { name: /Review and merge PR #\d+/ },
+      { name: /PR #\d+ is open but doesn't hold this version/ },
       { timeout: 5000 },
     );
     expect(link.getAttribute("href")).toMatch(/^https:\/\//);
-    expect(screen.queryByRole("button", { name: "Open update PR" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Open update PR" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Review and merge/ })).toBeNull();
   });
 
   it("GivenAPlatformCatchUp_WhenOpened_ThenItsTicketIsLinkedAndStartOpensOneWhenOff", async () => {

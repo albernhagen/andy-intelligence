@@ -70,9 +70,12 @@ export const BaselineRepoStatus = z.discriminatedUnion("state", [
     appFixable: z.number().int().nonnegative(),
     /**
      * AI-695: the repo's open `baseline/*` PR (update or registration), newest, so the page and
-     * MCP link it; null when none is open or the list couldn't be read.
+     * MCP link it; null when none is open or the list couldn't be read. `current`: it is the update PR
+     * for `latest`, so merging it clears the drift (else it is older, or the registration PR).
      */
-    openPr: z.object({ number: z.number().int().positive(), url: z.url() }).nullish(),
+    openPr: z
+      .object({ number: z.number().int().positive(), url: z.url(), current: z.boolean() })
+      .nullish(),
     /** When the repo was read (the API caches reads). */
     readAt: z.string(),
   }),
