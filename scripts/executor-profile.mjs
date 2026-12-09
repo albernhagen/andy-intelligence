@@ -172,7 +172,7 @@ const GLOB = /[*?[\]{}]/;
 
 /**
  * The most checkout entries the any-depth scan walks (ADR-0191): about a second of readdir at the
- * cap, far past any repo we manage. Past it the scan stops and only root-level anchors apply.
+ * cap, far past any repo we manage. Past it the scan stops and git's list is used instead.
  */
 export const MAX_SCAN_ENTRIES = 500_000;
 
@@ -182,7 +182,7 @@ const SCAN_SKIP = new Set([".git", "node_modules"]);
 /**
  * Every entry under `root` as `{ path, dir }` (repo-relative, `/`-separated), never through a
  * symlink, skipping SCAN_SKIP folders. Past `max` entries it returns null (the caller warns and
- * anchors at the root only) rather than fail every run of a large project.
+ * falls back to gitEntries) rather than fail every run of a large project.
  */
 export function checkoutEntries(root, max = MAX_SCAN_ENTRIES) {
   const entries = [];
@@ -357,17 +357,48 @@ export function makeDenyDirs(root, dirs) {
   return made;
 }
 
-/** The scan for anchoredRules; past the cap it warns and anchors at the root only. */
+/**
+ * The checkout's entries as git lists them: tracked files with their parent folders, and untracked
+ * or ignored paths (`--others --directory`: an untracked folder is one entry, so the list stays
+ * small). The fallback past the scan cap: nested protected names inside an untracked folder are
+ * missed, the rest stay anchored. Throws if git can't list the checkout (the run fails closed).
+ */
+export function gitEntries(root) {
+  const run = spawnSync(
+    "git",
+    ["-C", resolve(root), "ls-files", "-z", "--cached", "--others", "--directory"],
+    { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
+  );
+  if (run.status !== 0) throw new Error("git can't list the checkout to anchor protected paths");
+  const dirs = new Set();
+  const files = new Set();
+  for (const raw of run.stdout.split("\0")) {
+    if (raw === "") continue;
+    const isDir = raw.endsWith("/");
+    const path = raw.replace(/\/+$/, "");
+    const parts = path.split("/");
+    if (parts.some((p) => SCAN_SKIP.has(p))) continue;
+    for (let i = 1; i < parts.length; i++) dirs.add(parts.slice(0, i).join("/"));
+    (isDir ? dirs : files).add(path);
+  }
+  return [
+    ...[...dirs].map((path) => ({ path, dir: true })),
+    ...[...files].filter((f) => !dirs.has(f)).map((path) => ({ path, dir: false })),
+  ];
+}
+
+/** The scan for anchoredRules; past the cap it warns and falls back to git's list. */
 function scanCheckout(root) {
-  const entries = checkoutEntries(root);
+  let entries = checkoutEntries(root);
   if (entries === null) {
     process.stderr.write(
       `executor-profile: warning: over ${MAX_SCAN_ENTRIES} checkout entries; protected paths are ` +
-        "anchored at the checkout root only (AI-677)\n",
+        "anchored from git's list of the checkout instead (AI-677)\n",
     );
+    entries = gitEntries(root);
   }
   // No git list: every match counts as untracked, so Read anchors deny it.
-  return { entries: entries ?? [], tracked: trackedFiles(root) ?? new Set() };
+  return { entries, tracked: trackedFiles(root) ?? new Set() };
 }
 
 function makeDirsMain(values) {

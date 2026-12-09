@@ -18,6 +18,7 @@ import {
   anchoredRules,
   buildProfile,
   checkoutEntries,
+  gitEntries,
   trackedFiles,
   codeownersPatterns,
   denyDirs,
@@ -640,6 +641,35 @@ describe("checkoutEntries (AI-677)", () => {
     expect(checkoutEntries(root, 2)).toBeNull();
     expect(checkoutEntries(root, 3)).toHaveLength(3);
     expect(MAX_SCAN_ENTRIES).toBeGreaterThan(100_000);
+  });
+
+  it("GivenOverTheCap_WhenGitListsTheCheckout_ThenTrackedAndUntrackedPathsStayAnchored", () => {
+    const root = mkdtempSync(join(tmpdir(), "scan-"));
+    mkdirSync(join(root, "sub/.claude"), { recursive: true });
+    writeFileSync(join(root, "sub/.claude/x.json"), "");
+    mkdirSync(join(root, "sub/.terraform/providers"), { recursive: true });
+    writeFileSync(join(root, "sub/.terraform/providers/p"), "");
+    writeFileSync(join(root, "sub/prod.tfvars"), "");
+    mkdirSync(join(root, "node_modules/a"), { recursive: true });
+    writeFileSync(join(root, "node_modules/a/b.tfvars"), "");
+    writeFileSync(join(root, ".gitignore"), ".terraform/\n*.tfvars\nnode_modules/\n");
+    spawnSync("git", ["init", "-q"], { cwd: root });
+    spawnSync("git", ["add", ".gitignore", "sub/.claude/x.json"], { cwd: root });
+    const entries = gitEntries(root);
+    expect(entries).toEqual(
+      expect.arrayContaining([
+        { path: "sub", dir: true },
+        { path: "sub/.claude", dir: true },
+        { path: "sub/.terraform", dir: true },
+        { path: "sub/prod.tfvars", dir: false },
+      ]),
+    );
+    expect(entries.some((e) => e.path.startsWith("node_modules"))).toBe(false);
+    const rules = anchoredRules(profile.settings.permissions.deny, root, entries);
+    expect(rules).toContain(`Edit(/${root}/sub/.claude/**)`);
+    expect(rules).toContain(`Read(/${root}/sub/.terraform/**)`);
+    expect(rules).toContain(`Read(/${root}/sub/prod.tfvars)`);
+    expect(() => gitEntries(join(root, "missing"))).toThrow("git can't list");
   });
 
   it("GivenAGitCheckout_WhenListed_ThenOnlyTrackedFiles", () => {
