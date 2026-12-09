@@ -246,6 +246,15 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
     nextStep:
       "Open main's failing check from the note, then start the fix build here, or fix main by hand.",
   },
+  platform_fix: {
+    headline: "A platform fix task didn't start",
+    nextStep:
+      "Start the fix build here; the tickets waiting on it restart on their own when it is Done.",
+  },
+  platform_restart: {
+    headline: "Its platform fix is Done; the build didn't restart",
+    nextStep: "Start the build here once the note's reason is settled.",
+  },
 };
 
 /**
@@ -480,6 +489,16 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
   main_red_fix: {
     action: { kind: "start", step: "build", label: "Start fix build" },
     restart: "helps",
+  },
+  // AI-654: the fix's own build carries what settles it.
+  platform_fix: {
+    action: { kind: "start", step: "build", label: "Start fix build" },
+    restart: "helps",
+  },
+  // The platform fix landed; the build failed to restart for the reason in the note.
+  platform_restart: {
+    action: { kind: "start", step: "build", label: "Start build" },
+    restart: "may_repeat",
   },
 };
 
