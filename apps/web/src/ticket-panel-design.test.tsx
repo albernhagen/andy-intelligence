@@ -53,7 +53,8 @@ describe("the header's PR line", () => {
     const ticket = await h.service.create("ai", readyStory, "andy");
     if (inReview) {
       for (const to of ["ready", "in_progress", "ready_for_review"] as const) {
-        await h.service.move("ai", ticket.id, to, "andy");
+        // In progress is the build's move (AI-679), as a started build makes it.
+        await h.service.move("ai", ticket.id, to, to === "in_progress" ? "system" : "andy");
       }
     }
     await h.tracker.linkPullRequest(

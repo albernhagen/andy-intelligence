@@ -676,10 +676,17 @@ describe("missingBaselineFiles", () => {
     const files = allFiles();
     delete files["scripts"];
 
-    expect(missingBaselineFiles(files)).toEqual([
-      "scripts/format-edited-file.mjs",
-      "scripts/eslint-split.mjs",
-    ]);
+    expect(missingBaselineFiles(files)).toEqual(["scripts/format-edited-file.mjs"]);
+  });
+
+  it("GivenNoDocsFolder_WhenChecked_ThenThePlainWritingGuideIsMissing", () => {
+    const files = allFiles();
+    delete files["docs"];
+    expect(missingBaselineFiles(files)).toEqual(["docs/plain-writing.md"]);
+  });
+
+  it("GivenTheGuideInDocs_WhenChecked_ThenNothingIsMissing", () => {
+    expect(missingBaselineFiles(allFiles())).toEqual([]);
   });
 });
 

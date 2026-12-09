@@ -23,7 +23,7 @@ The only words for planning work, as the system stores them (ADR-0058: Ticket mo
 
 ## Naming
 
-Write every milestone or ticket reference as `ID: title`: "M4: Epics + ticket board", "AI-205: M4.27: One glossary". `M<N>.<n>` in a ticket title is its place in milestone `M<N>`; branches use it too: `m<N>.<n>/<short-name>`.
+Write every milestone or ticket reference as `ID: title`: "M4: Epics + ticket board", "AI-205: M4.27: One glossary". `M<N>.<n>` in a ticket title is its place in milestone `M<N>`; branches use the ticket key instead: `<KEY>/<short-name>`.
 
 ## Chat
 
@@ -38,3 +38,4 @@ Write every milestone or ticket reference as `ID: title`: "M4: Epics + ticket bo
 | Term              | Meaning                                                                                                                                                                                                                      |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Failure cause** | Why an agent task failed, from fixed rules over its reason, report and checks (ADR-0236): executor limit, sandbox blocked, setup failed, checks failed, turn limit, timed out, usage limit, result rejected, runner lost, unknown. An executor limit or sandbox block the executor reports is the platform's fault. |
+| **Platform fix**  | A `bug` ticket in project `ai`, "Fix platform: …", filed when a build fails for the platform's fault (ADR-0237). The failed ticket waits on it (`blockedBy`) and its build restarts when the fix is Done. |

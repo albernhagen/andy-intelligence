@@ -5,7 +5,9 @@ Ticket: <!-- link to the ticket; PR title: `<KEY>: <ticket title>` -->
 What changed:
 How it works:
 
-## What
+## Summary
+
+<!-- Required, like Risks and How verified (the `release-note` check): what this PR changes, in plain words. -->
 
 ## Why
 
@@ -13,7 +15,11 @@ How it works:
 
 ## Risks
 
+<!-- Required: what could break and how badly, or "None". -->
+
 ## How verified
+
+<!-- Required: the tests, checks or steps that show it works. -->
 
 ## Security
 

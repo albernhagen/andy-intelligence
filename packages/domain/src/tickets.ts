@@ -17,6 +17,7 @@ import {
   type RoutingConfigStore,
   type Run,
   type Ticket,
+  type TicketVerification,
   type TicketEvent,
   type TicketFields,
   type TicketRouting,
@@ -65,7 +66,8 @@ export { DomainError } from "./errors";
 
 /** Fields callers may edit; `dorStatus` is always computed here. */
 /** ADR-0131: a milestone is attached only through `MilestoneService` (owner, logged). */
-export type EditableFields = Omit<TicketFields, "dorStatus" | "milestoneId">;
+/** ADR-0239: `verification` is written only by a verify verdict's move (`MoveOptions`). */
+export type EditableFields = Omit<TicketFields, "dorStatus" | "milestoneId" | "verification">;
 
 /** One ticket at a glance: where it is, what blocks Ready, and what happened lately. */
 export interface TicketStatus {
@@ -119,6 +121,11 @@ export interface MoveOptions {
    * because a fix build is queued for it. Only the verify verdict's own move sets it.
    */
   fixQueued?: boolean;
+  /**
+   * ADR-0239: how a verify verdict's move to Done was verified. Only the system's moves to Done
+   * set it; every other move clears it.
+   */
+  verification?: TicketVerification;
 }
 
 /**
@@ -156,6 +163,25 @@ export class TicketService {
     private readonly answered:
       ((question: Question, actor: EventActor) => Promise<void>) | null = null,
   ) {}
+
+  /**
+   * After a ticket reaches Done or is cancelled (AI-654: a platform fix restarts, or hands back,
+   * the tickets waiting on it).
+   */
+  private ticketClosed: ((ticket: Ticket) => Promise<void>) | null = null;
+
+  /** Wired after construction: the platform fixer is built with the runs. */
+  setTicketClosed(hook: ((ticket: Ticket) => Promise<void>) | null): void {
+    this.ticketClosed = hook;
+  }
+
+  /** Runs the closed hook; logs, never throws: the move stands either way. */
+  private async closedHook(ticket: Ticket): Promise<void> {
+    if (!this.ticketClosed) return;
+    await this.ticketClosed(ticket).catch((err: unknown) =>
+      log("ERROR", "ticket-closed hook failed", { ticket: ticket.key, error: String(err) }),
+    );
+  }
 
   private async runnerPresent(projectId: string): Promise<boolean> {
     return this.runnerPresence ? this.runnerPresence(projectId) : false;
@@ -452,15 +478,19 @@ export class TicketService {
   }
 
   /**
-   * A ticket reached Done: wakes each other project with a Ready ticket it blocks, so its
-   * dispatcher can start the ticket once this was the last blocker (AI-96). The dispatcher
-   * re-checks every blocker. Never throws: the move stands either way.
+   * A ticket reached Done: wakes each project with a Ready ticket it blocks, so its dispatcher
+   * can start the ticket once this was the last blocker (AI-96). Its own project is skipped when
+   * the caller already dispatched it (`ownDispatched`); a merged PR's Done must still wake it
+   * (AI-679). The dispatcher re-checks every blocker. Never throws: the move stands either way.
    */
-  private async wakeDependents(done: Ticket): Promise<void> {
+  private async wakeDependents(done: Ticket, ownDispatched: boolean): Promise<void> {
+    // AI-654 (ADR-0237): a platform fix reaching Done restarts the builds waiting on it first,
+    // so the dispatch below finds them running.
+    await this.closedHook(done);
     if (!this.dispatchNext) return;
     try {
       for (const project of await this.tracker.listProjects()) {
-        if (project.id === done.projectId) continue;
+        if (ownDispatched && project.id === done.projectId) continue;
         const ready = await this.tracker.listTickets(project.id, { stage: "ready" });
         if (ready.some((t) => !t.archived && t.blockedBy.includes(done.key))) {
           log("INFO", "blocker done, waking dependent project", {
@@ -649,7 +679,7 @@ export class TicketService {
     ticketId: string,
     to: Stage,
     actor: EventActor,
-    { force = false, reason = null, fixQueued = false }: MoveOptions = {},
+    { force = false, reason = null, fixQueued = false, verification }: MoveOptions = {},
   ): Promise<Ticket> {
     const ticket = await this.require(projectId, ticketId);
     if (to === "cancelled") {
@@ -671,6 +701,9 @@ export class TicketService {
           `${ticket.key}'s project doesn't deploy, so it has no Verifying stage`,
         );
       }
+      if (ticket.stage === "ready" && to === "in_progress" && actor !== "system") {
+        await this.refuseAgentStart(ticket, projectId);
+      }
       if (ticket.stage === "backlog" && to === "ready") {
         const dor = checkDor(ticket, await this.openQuestionCount(ticketId));
         if (!dor.met) {
@@ -678,7 +711,30 @@ export class TicketService {
         }
       }
     }
-    return this.writeMove(ticket, to, actor, force, reason, fixQueued && actor === "system");
+    return this.writeMove(
+      ticket,
+      to,
+      actor,
+      force,
+      reason,
+      fixQueued && actor === "system",
+      actor === "system" && to === "done" ? verification : undefined,
+    );
+  }
+
+  /**
+   * AI-679: an agent's ticket enters In progress only when its build starts (the run does that
+   * move), so a hand move there would leave it with no task and out of the build queue.
+   * Andy's own tickets move by hand as before; forcing still works.
+   */
+  private async refuseAgentStart(ticket: Ticket, projectId: string): Promise<void> {
+    const project = await this.requireProject(projectId);
+    if (!isDispatchable(ticket, project, await this.epicFor(ticket))) return;
+    throw new DomainError(
+      "invalid_transition",
+      `${ticket.key} is an agent's ticket: its build moves it to In progress when it starts. ` +
+        "Leave it in Ready (auto-build starts it in queue order), or use Start build task on the ticket to start it now",
+    );
   }
 
   /** Writes a checked stage move and runs what follows it (unarchive, reopen, dispatch, wake). */
@@ -689,6 +745,7 @@ export class TicketService {
     force: boolean,
     reason: string | null,
     fixQueued = false,
+    verification?: TicketVerification,
   ): Promise<Ticket> {
     const { projectId, id: ticketId } = ticket;
     // Only Done or Cancelled tickets stay archived, so moving out of them unarchives.
@@ -707,6 +764,7 @@ export class TicketService {
         fields: {
           ...(unarchive ? { archived: false } : {}),
           ...(reopen ? { needsAttention: false } : {}),
+          ...(verification ? { verification } : {}),
           ...(failedVerify
             ? {
                 needsAttention: true,
@@ -725,10 +783,9 @@ export class TicketService {
     );
     // A ticket reaching Ready may be the next build (ADR-0063); a PR that stopped waiting frees
     // room under the cap on PRs waiting for Andy (ADR-0079).
-    if (to === "ready" || ticket.stage === "ready_for_review") {
-      await this.dispatchNext?.(projectId);
-    }
-    if (to === "done") await this.wakeDependents(moved);
+    const dispatched = to === "ready" || ticket.stage === "ready_for_review";
+    if (dispatched) await this.dispatchNext?.(projectId);
+    if (to === "done") await this.wakeDependents(moved, dispatched);
     if (to === "verifying") await this.enteredVerifying?.(moved);
     return moved;
   }
@@ -765,6 +822,7 @@ export class TicketService {
     );
     await this.withdrawOpenQuestions(ticketId, actor);
     await this.reportCancelledRuns(projectId, ticketId, cancelled, "with the ticket");
+    await this.closedHook(updated);
     return updated;
   }
 
@@ -827,6 +885,7 @@ export class TicketService {
   ): Promise<Stage[]> {
     const moved: Stage[] = [];
     let ticket = await this.require(projectId, ticketId);
+    const wasWaiting = ticket.stage === "ready_for_review";
     for (let conflicts = 0; ;) {
       if (ticket.type === "epic" || ticket.archived) break;
       const next = pullRequestPath(ticket.stage, to)[0];
@@ -845,16 +904,27 @@ export class TicketService {
         ticket = await this.require(projectId, ticketId);
       }
     }
-    if (to === "done" && moved.includes("done")) {
-      await this.completeByPullRequest(ticket);
-      await this.wakeDependents(ticket);
-    }
+    const done = to === "done" && moved.includes("done");
+    if (done) await this.completeByPullRequest(ticket);
     if (moved.at(-1) === "verifying") {
       // The merged PR's runs (sync, review) have nothing left to do; questions and Needs-you stay.
       const runs = (await this.runs?.cancelForTicket(projectId, ticketId)) ?? [];
       await this.reportCancelledRuns(projectId, ticketId, runs, "when its PR merged");
       await this.enteredVerifying?.(ticket);
     }
+    // AI-679: as `move`, a PR that stopped waiting frees room under the PRs-waiting cap and its
+    // run slots (cancelled above), and a Done ticket may free its own project's Ready tickets.
+    // The moves are written, so a failed dispatch is logged, never thrown into the PR event.
+    const dispatched = wasWaiting && moved.length > 0;
+    if (dispatched) {
+      await this.dispatchNext?.(projectId).catch((err: unknown) =>
+        log("ERROR", "dispatch after a merged PR failed", {
+          ticket: ticket.key,
+          error: String(err),
+        }),
+      );
+    }
+    if (done) await this.wakeDependents(ticket, dispatched);
     return moved;
   }
 

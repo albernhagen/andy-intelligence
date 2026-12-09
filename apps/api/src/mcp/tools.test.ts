@@ -706,7 +706,12 @@ describe("cancel_ticket and archive_ticket", () => {
 describe("move_ticket", () => {
   it("GivenAReadyTicket_WhenMovedOneStepForward_ThenMovedUnforcedAndVisibleOverRest", async () => {
     const ctx = await withProject();
-    const t = await ctx.service.create("ai", readyStory, "andy");
+    // Andy's own ticket: an agent's enters In progress only when its build starts (AI-679).
+    const t = await ctx.service.create(
+      "ai",
+      { ...readyStory, overrides: { assignee: "me" } },
+      "andy",
+    );
     await ctx.service.move("ai", t.id, "ready", "andy");
     const res = await ctx.call("move_ticket", { ticket: "AI-1", to: "in_progress" });
     expect(res).toMatchObject({ isError: false, data: { ticket: { stage: "in_progress" } } });

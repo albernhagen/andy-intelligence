@@ -8,7 +8,7 @@ import {
   RECORD_PATH,
   renderReport,
 } from "./plan.mjs";
-import { parseReleaseNote } from "../../packages/domain/src/release-note.ts";
+import { parseReleaseNote, prSectionProblems } from "../../packages/domain/src/release-note.ts";
 
 const SOURCE = "albernhagen/andy-intelligence";
 const SHA = "a".repeat(40);
@@ -157,6 +157,33 @@ describe("planBaselinePr", () => {
   });
 });
 
+describe("planBaselinePr with a file only for some repos (AI-681)", () => {
+  const split = {
+    ...rendered,
+    managed: [
+      ...rendered.managed,
+      { path: "scripts/eslint-split.mjs", content: "// split\n", ifRepoHas: "pnpm-workspace.yaml" },
+    ],
+  };
+  const planWith = (files) => planBaselinePr(split, new Map(Object.entries(files)), opts);
+  const written = (p) => p.files.map((f) => f.path);
+
+  it("GivenARepoWithoutAPnpmWorkspace_WhenPlanned_ThenTheLintSplitScriptIsNeitherWrittenNorReported", () => {
+    const p = planWith({ "package.json": "{}" });
+    expect(written(p)).not.toContain("scripts/eslint-split.mjs");
+    expect(p.applied.map((e) => e.path)).not.toContain("scripts/eslint-split.mjs");
+  });
+
+  it("GivenAPnpmWorkspace_WhenPlanned_ThenTheLintSplitScriptIsWritten", () => {
+    const p = planWith({ "package.json": "{}", "pnpm-workspace.yaml": "packages: []\n" });
+    expect(written(p)).toContain("scripts/eslint-split.mjs");
+  });
+
+  it("GivenAConditionalFile_WhenPathsAreListed_ThenItsConditionPathIsRead", () => {
+    expect(pathsToRead(split)).toContain("pnpm-workspace.yaml");
+  });
+});
+
 describe("HELD_BY_APP", () => {
   it.each([".github/workflows/ci.yml", ".GitHub/Workflows/x.yml", ".claude/settings.json"])(
     "GivenTheHeldPath%s_WhenTested_ThenHeld",
@@ -235,6 +262,8 @@ describe("renderReport", () => {
     for (const ref of ["v1.3.0", "a".repeat(40)]) {
       const md = renderReport({ ...base, ref, settings: { results: [] } });
       expect(parseReleaseNote(md).problems).toEqual([]);
+      // AI-666: and the required sections.
+      expect(prSectionProblems(md)).toEqual([]);
     }
   });
 

@@ -11,7 +11,7 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "lint": "node scripts/eslint-split.mjs && knip && prettier --check .",
+    "lint": "eslint . && knip && prettier --check .",
     "format": "prettier --write ."
   },
   "devDependencies": {

@@ -421,7 +421,7 @@ describe("inbox v2", () => {
     await h.tracker.createProject({ name: "Andy Intelligence", key: "AI" });
     const t = await h.service.create("ai", readyStory, "andy");
     await h.service.move("ai", t.id, "ready", "andy");
-    await h.service.move("ai", t.id, "in_progress", "andy");
+    await h.service.move("ai", t.id, "in_progress", "system");
     await h.tracker.updateTicket(
       "ai",
       t.id,
@@ -460,7 +460,7 @@ describe("inbox v2", () => {
     await h.tracker.createProject({ name: "Andy Intelligence", key: "AI" });
     const t = await h.service.create("ai", readyStory, "andy");
     await h.service.move("ai", t.id, "ready", "andy");
-    await h.service.move("ai", t.id, "in_progress", "andy");
+    await h.service.move("ai", t.id, "in_progress", "system");
     await h.tracker.updateTicket(
       "ai",
       t.id,

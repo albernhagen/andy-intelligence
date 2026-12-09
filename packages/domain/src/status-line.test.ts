@@ -233,6 +233,17 @@ describe("statusLine", () => {
     expect(line({ stage: "done", openQuestions: 1 })).toEqual({ text: "Done", tone: "success" });
   });
 
+  it("GivenDoneWithNothingVerified_WhenComputed_ThenItSaysDeployedNotVerifiedNotSuccess", () => {
+    // ADR-0239: a verify task that checked nothing doesn't read as verified.
+    expect(
+      line({ stage: "done", verification: "not_verified", pr: { number: 12, state: "merged" } }),
+    ).toEqual({ text: "Done · deployed, not verified · PR #12 merged", tone: "default" });
+    expect(line({ stage: "done", verification: "verified" })).toEqual({
+      text: "Done",
+      tone: "success",
+    });
+  });
+
   it("GivenAnArchivedTicket_WhenComputed_ThenArchivedIsAppended", () => {
     expect(line({ stage: "done", archived: true }).text).toBe("Done · archived");
   });
@@ -279,6 +290,7 @@ const ticket = (over: Partial<Ticket>): Ticket => ({
   outcome: null,
   milestoneId: null,
   needsCheck: false,
+  verification: null,
   outOfScope: [],
   touches: [],
   createdAt: NOW.toISOString(),
