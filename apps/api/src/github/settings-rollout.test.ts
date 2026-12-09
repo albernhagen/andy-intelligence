@@ -509,6 +509,7 @@ describe("withPinnedChecks (AI-577)", () => {
 });
 
 describe("SettingsRollout when an update PR opens (AI-694)", () => {
+  const OLD = "c".repeat(40);
   let host: InMemoryCodeHost;
   let tracker: InMemoryWorkTracker;
 
@@ -520,6 +521,23 @@ describe("SettingsRollout when an update PR opens (AI-694)", () => {
       own.set(p, readFileSync(new URL(p, ROOT), "utf8"));
     }
     host.repoFiles.set(BASELINE_SOURCE.toLowerCase(), own);
+    // The recorded (older) baseline still required the names a later one renamed.
+    const read = host.readFile.bind(host);
+    // The fake ignores refs; the rollout passes one as its third argument.
+    host.readFile = async (name: string, path: string, ...rest: unknown[]) => {
+      const ref = rest[0];
+      const text = await read(name, path);
+      if (ref !== OLD || !path.endsWith("ruleset-main.json") || text === null) return text;
+      const old = JSON.parse(text) as {
+        rules: { type: string; parameters?: { required_status_checks?: object[] } }[];
+      };
+      const rule = old.rules.find((r) => r.type === "required_status_checks")!;
+      rule.parameters!.required_status_checks!.push(
+        { context: "actionlint", integration_id: 15368 },
+        { context: "codeql (actions)", integration_id: 15368 },
+      );
+      return JSON.stringify(old);
+    };
     tracker = new InMemoryWorkTracker();
     await tracker.createProject({ name: "Web", key: "WEB", repos: [WEB] });
   });
@@ -553,6 +571,7 @@ describe("SettingsRollout when an update PR opens (AI-694)", () => {
     const result = await new SettingsRollout(host, tracker).beforeUpdateMerge({
       repo: WEB,
       sha: SHA,
+      recorded: OLD,
     });
     expect(result?.repo).toBe(WEB);
     // Only the ruleset section: one PUT of protect-main, as the merge would write it.
@@ -575,14 +594,37 @@ describe("SettingsRollout when an update PR opens (AI-694)", () => {
   it("GivenOnlyCurrentChecks_WhenTheUpdatePrOpens_ThenNothingIsWritten", async () => {
     // Fewer than the baseline requires is not stale: the merge adds the rest.
     liveRuleset(["security-review", "check"]);
-    await new SettingsRollout(host, tracker).beforeUpdateMerge({ repo: WEB, sha: SHA });
+    await new SettingsRollout(host, tracker).beforeUpdateMerge({
+      repo: WEB,
+      sha: SHA,
+      recorded: OLD,
+    });
+    expect(host.settingWrites).toEqual([]);
+  });
+
+  it("GivenOnlyACheckTheRepoAddedItself_WhenTheUpdatePrOpens_ThenNothingIsWritten", async () => {
+    liveRuleset(["security-review", "my-own-check"]);
+    await new SettingsRollout(host, tracker).beforeUpdateMerge({
+      repo: WEB,
+      sha: SHA,
+      recorded: OLD,
+    });
+    expect(host.settingWrites).toEqual([]);
+  });
+
+  it("GivenNoRecordedVersion_WhenTheUpdatePrOpens_ThenNothingRuns", async () => {
+    liveRuleset(["actionlint"]);
+    const rollout = new SettingsRollout(host, tracker);
+    expect(await rollout.beforeUpdateMerge({ repo: WEB, sha: SHA, recorded: null })).toBeNull();
     expect(host.settingWrites).toEqual([]);
   });
 
   it("GivenTheSourceOrAnUnmanagedRepo_WhenAnUpdatePrOpens_ThenNothingRuns", async () => {
     const rollout = new SettingsRollout(host, tracker);
-    expect(await rollout.beforeUpdateMerge({ repo: BASELINE_SOURCE, sha: SHA })).toBeNull();
-    expect(await rollout.beforeUpdateMerge({ repo: MEDI, sha: SHA })).toBeNull();
+    expect(
+      await rollout.beforeUpdateMerge({ repo: BASELINE_SOURCE, sha: SHA, recorded: OLD }),
+    ).toBeNull();
+    expect(await rollout.beforeUpdateMerge({ repo: MEDI, sha: SHA, recorded: OLD })).toBeNull();
     expect(host.settingWrites).toEqual([]);
   });
 
@@ -594,6 +636,7 @@ describe("SettingsRollout when an update PR opens (AI-694)", () => {
     const result = await new SettingsRollout(host, tracker).beforeUpdateMerge({
       repo: WEB,
       sha: SHA,
+      recorded: OLD,
     });
     expect(result).toMatchObject({ repo: WEB, result: "failed" });
     const [ticket] = await tracker.listTickets("web");

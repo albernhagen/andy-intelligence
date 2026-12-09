@@ -116,7 +116,7 @@ interface RepoRead {
   overrides: BaselineOverrides | null;
 }
 
-type UpdateOpened = (repo: string, sha: string) => Promise<unknown>;
+type UpdateOpened = (repo: string, sha: string, recorded: string | null) => Promise<unknown>;
 
 /** An update PR a new one replaces (AI-633), at the head commit it was judged at. */
 interface Replaced {
@@ -454,7 +454,7 @@ export class BaselineDriftService {
     if (!pr) throw new DomainError("code_host_unavailable", `the App isn't installed on ${repo}`);
     await this.closeReplaced(repo, replaced, pr, sha);
     // An automatic run collects these and waits on them side by side, once (adversarial review).
-    const opened = this.onUpdateOpened?.(repo, sha);
+    const opened = this.onUpdateOpened?.(repo, sha, read.status.record?.version ?? null);
     if (opened && after) after.push(opened);
     else await opened;
     this.repos.delete(repo.toLowerCase());

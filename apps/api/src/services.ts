@@ -1238,13 +1238,13 @@ export function createServices(raw: AppDeps): Services {
       baselineConfigs,
       // AI-694: an update PR's ruleset stops requiring checks its workflows dropped.
       connection
-        ? (repo, sha) =>
+        ? (repo, sha, recorded) =>
             new SettingsRollout(
               new ConnectedCodeHost(connection),
               deps.tracker,
               BEFORE_MERGE_DEADLINE_MS,
               baselineConfigs,
-            ).beforeUpdateMerge({ repo, sha })
+            ).beforeUpdateMerge({ repo, sha, recorded })
         : null,
     ),
     // AI-694: Apply settings retries the after-merge apply, with a web request's time.

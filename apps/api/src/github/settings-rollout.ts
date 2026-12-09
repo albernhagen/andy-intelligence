@@ -501,17 +501,26 @@ export class SettingsRollout {
 
   /**
    * AI-694: a managed repo's baseline update PR at source commit `sha` (the source's main tip)
-   * just opened. When the repo's live ruleset requires a check that baseline no longer requires,
-   * that PR's workflows never report it and the PR could never merge, since the full settings
-   * only follow the merge (AI-577). Then the ruleset (only that section) is written now as the
+   * just opened. When the repo's live ruleset requires a check its recorded baseline required and
+   * this one doesn't (a retired check), that PR's workflows never report it and the PR could
+   * never merge, since the full settings only follow the merge (AI-577). Then the ruleset (only that section) is written now as the
    * merge would write it: retired checks go and their successors are required at once. It fails
    * closed: until the update PR merges, other PRs wait on checks only its workflows run; nothing
    * is left unrequired, so a PR that closes unmerged weakens nothing (adversarial review). A
    * project that keeps its own required checks (AI-585) is left alone. Failures go on the
-   * project's Needs-you ticket. Returns null when it isn't a managed repo. Never throws.
+   * project's Needs-you ticket. The write is the merge's own (custom required checks go then
+   * too, unless the project keeps its rule). Returns null when it isn't a managed repo or has no
+   * recorded version. Never throws.
    */
-  async beforeUpdateMerge(pr: { repo: string; sha: string }): Promise<RepoRollout | null> {
+  async beforeUpdateMerge(pr: {
+    repo: string;
+    sha: string;
+    /** The version the repo's `.andy/baseline.json` records; null: none, so nothing is retired. */
+    recorded: string | null;
+  }): Promise<RepoRollout | null> {
     if (pr.repo.toLowerCase() === BASELINE_SOURCE.toLowerCase()) return null;
+    const recorded = pr.recorded ?? "";
+    if (!/^[0-9a-f]{40}$/.test(recorded) || recorded === pr.sha) return null;
     let projects: Project[];
     try {
       projects = await this.tracker.listProjects();
@@ -522,7 +531,7 @@ export class SettingsRollout {
     if (!projectForRepo(projects, pr.repo)) return null;
     const label = `baseline ${pr.sha.slice(0, 7)}`;
     const outcome = await this.withDeadline(pr.repo, label, async (stop) => {
-      const base = await this.configAt(pr.sha);
+      const [base, before] = await Promise.all([this.configAt(pr.sha), this.configAt(recorded)]);
       const config = configFor(base, pr.repo, BASELINE_SOURCE, {
         project: await this.projectBaseline(pr.repo, base),
       });
@@ -534,7 +543,10 @@ export class SettingsRollout {
       if (now?.status === "unreadable") throw new Error(now.error ?? "ruleset: unreadable");
       const want = requiredChecks(config);
       const live = now?.live ? requiredChecks({ ...config, ruleset: now.live }) : new Set<string>();
-      const retired = [...live].filter((c) => !want.has(c));
+      // Retired: required by the recorded baseline, not by the new one. A check the repo added
+      // itself is never one, so it never triggers this write (security review).
+      const known = requiredChecks(before);
+      const retired = [...live].filter((c) => known.has(c) && !want.has(c));
       if (retired.length === 0) return [];
       log("INFO", "retired required checks replaced", { ...pr, retired });
       return applySections(gh, pr.repo, config, ["ruleset"]);
