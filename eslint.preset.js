@@ -100,7 +100,7 @@ const isCodeString = (node) => {
   // through `?:` and `&&`), unless the attribute names code, or the value of a property whose key
   // names copy (`title: "story"`). Other properties and returned values stay exempt: `kind: "sync"`,
   // `return "all-clean"` are ids.
-  let up = node;
+  let up = p.type === "TemplateLiteral" ? p : node;
   while (
     ["ConditionalExpression", "LogicalExpression", "JSXExpressionContainer"].includes(
       up.parent?.type,
@@ -118,7 +118,11 @@ const isCodeString = (node) => {
     return true;
   }
   // A template with no space anywhere in its text (`dispatch:${id}`, `runner:${id}`): a key.
-  if (p.type === "TemplateLiteral" && p.quasis.every((q) => !/\s/.test(q.value.cooked ?? ""))) {
+  if (
+    !shown &&
+    p.type === "TemplateLiteral" &&
+    p.quasis.every((q) => !/\s/.test(q.value.cooked ?? ""))
+  ) {
     return true;
   }
   if (p.type === "ImportDeclaration" || p.type === "ExportNamedDeclaration") return true;
