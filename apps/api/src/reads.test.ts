@@ -202,6 +202,8 @@ describe("reads per call (AI-222)", () => {
         }),
       );
     expect((await send("POST", "/api/projects/nope/tickets", { title: "x" })).status).toBe(404);
+    // Past the access check and refused by the route itself: a failed write moves nothing.
+    expect((await send("POST", "/api/projects/ai/tickets", { title: "" })).status).toBe(400);
     expect(await s.versions.get(ALL_PROJECTS)).toBe(before);
     expect((await send("PATCH", "/api/projects/ai", { autoRefine: true })).status).toBe(200);
     expect(await s.versions.get(ALL_PROJECTS)).toBeGreaterThan(before);
