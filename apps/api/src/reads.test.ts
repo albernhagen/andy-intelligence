@@ -6,6 +6,7 @@ import {
   InMemoryWorkTracker,
 } from "@andy/contracts";
 import { countReads } from "@andy/contracts/testing";
+import { ALL_PROJECTS } from "@andy/domain";
 import { describe, expect, it } from "vitest";
 import { createApp } from "./app";
 import { parseAllowList, type TokenVerifier } from "./auth";
@@ -81,7 +82,7 @@ async function setup(others: number) {
         return r.json() as Promise<unknown[]>;
       },
     );
-  return { app, call, reads, reset, get, story, tracker };
+  return { app, call, reads, reset, get, story, tracker, versions: versions.store };
 }
 
 /** Documents read by `act` in a fresh project of each size. */
@@ -165,6 +166,48 @@ describe("reads per call (AI-222)", () => {
     });
     expect(large).toBe(small);
     expect(large).toBeLessThanOrEqual(5);
+  });
+
+  it("GivenAnUnchangedInbox_WhenNeedsYouIsPolledAgain_ThenItReadsOneCounterAtAnySize", async () => {
+    // AI-707: the inbox polls every 5 s; at 19 to 40 reads a poll it was 38% of all reads.
+    const [small, large] = await readsAt(async (s) => {
+      await s.get("/api/needs-you");
+      s.reset();
+      await s.get("/api/needs-you");
+    });
+    expect(large).toBe(small);
+    expect(large).toBe(1);
+  });
+
+  it("GivenACachedInbox_WhenAQuestionIsAsked_ThenTheNextPollShowsIt", async () => {
+    const s = await setup(3);
+    await s.get("/api/needs-you");
+    const asked = await s.call("ask_question", { ticket: s.story.key, text: "Which one?" });
+    expect(asked.isError).toBe(false);
+    const inbox = (await s.get("/api/needs-you")) as unknown as { questions: { text: string }[] };
+    expect(inbox.questions.map((q) => q.text)).toEqual(["Which one?"]);
+  });
+
+  it("GivenACachedInbox_WhenAWebWriteSucceeds_ThenTheNextPollReadsFresh", async () => {
+    // A write no ticket store sees (here a setting) still moves the all-projects counter.
+    const s = await setup(3);
+    await s.get("/api/needs-you");
+    const before = await s.versions.get(ALL_PROJECTS);
+    const send = (method: string, path: string, body?: unknown) =>
+      Promise.resolve(
+        s.app.request(path, {
+          method,
+          headers: { authorization: "Bearer andy", "content-type": "application/json" },
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        }),
+      );
+    expect((await send("POST", "/api/projects/nope/tickets", { title: "x" })).status).toBe(404);
+    expect(await s.versions.get(ALL_PROJECTS)).toBe(before);
+    expect((await send("PATCH", "/api/projects/ai", { autoRefine: true })).status).toBe(200);
+    expect(await s.versions.get(ALL_PROJECTS)).toBeGreaterThan(before);
+    s.reset();
+    await s.get("/api/needs-you");
+    expect(s.reads()).toBeGreaterThan(1);
   });
 
   it("GivenACachedBoard_WhenATicketChanges_ThenTheNextPollShowsIt", async () => {
