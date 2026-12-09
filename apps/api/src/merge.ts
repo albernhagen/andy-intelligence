@@ -265,7 +265,7 @@ export class PullRequestMerger {
     if (AGENT_BRANCH.test(pr.headRef) && !ownerApproval) {
       throw new DomainError(
         "invalid_field",
-        `PR #${pr.number} is a build agent's PR: the gate merges it by the merge mode`,
+        `PR #${pr.number} is a build agent's PR: the merge check merges it by the merge mode`,
       );
     }
     const approvedDiff = ownerApproval ? await this.approvedDiffOf(repo, pr) : null;
@@ -556,7 +556,7 @@ export class PullRequestMerger {
       });
       return;
     }
-    const by = isAuto(entry) ? "all-clean mode" : askedBy(entry.enqueuedBy);
+    const by = isAuto(entry) ? "Merge when green mode" : askedBy(entry.enqueuedBy);
     const again = isAuto(entry)
       ? "It rejoins the queue on its own once it is clean again"
       : entry.approval === "owner"
@@ -627,7 +627,7 @@ export class PullRequestMerger {
 
 /** Why an automatic entry may no longer merge (ADR-0223). */
 export const NOT_ALL_CLEAN =
-  "merge_mode_not_all_clean: the merge mode is no longer all-clean, so its session or Andy merges it";
+  "merge_mode_not_all_clean: the merge mode is no longer Merge when green, so its session or Andy merges it";
 
 /** An entry the control plane queued on its own (ADR-0223), not a caller's `merge_pr`. */
 const isAuto = (entry: MergeQueueEntry) =>

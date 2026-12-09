@@ -196,7 +196,7 @@ export const LOCAL_RUNNER_AWAY = "Waiting: local runner away";
 const runsLocally = (executor: ResolvedExecutor | undefined) =>
   executor === "local" ? "runs locally" : null;
 
-const waits = (why: string | null | undefined) => (why ? `sync with main waits: ${why}` : null);
+const waits = (why: string | null | undefined) => (why ? `update from main waits: ${why}` : null);
 
 /** Plain words for why a wanted sync waits (status line, digest). */
 export const SYNC_WAIT_WORDS: Record<SyncWaitReason, string> = {
@@ -204,9 +204,9 @@ export const SYNC_WAIT_WORDS: Record<SyncWaitReason, string> = {
   global_cap: "the global cap is reached",
   quota_reserve: "quota is at the reserve",
   quota_warn: "quota is at warn: one agent task at a time",
-  daily_cap: "3 syncs in 24 hours",
+  daily_cap: "3 updates from main in 24 hours",
   ticket_busy: "another agent task of the ticket is in flight",
-  builds_off: "builds are off, so no sync tasks",
+  builds_off: "builds are off, so no update-from-main tasks",
   pr_cap: "not checked yet (more open PRs than one check covers); next in line",
 };
 
@@ -282,7 +282,7 @@ const RUN_VERBS: Record<RunStep, string> = {
   review: "Reviewing",
   verify: "Verifying",
   scout: "Scouting",
-  sync: "Syncing with main",
+  sync: "Updating from main",
   fix: "Fixing failed checks",
   "plan-project": "Planning the project",
   ideate: "Shaping an idea",
@@ -356,8 +356,8 @@ export function syncStopped(runs: readonly Run[]): string | null {
       ? ""
       : ` in ${files.slice(0, SYNC_STOP_FILES).join(", ")}${files.length > SYNC_STOP_FILES ? ", …" : ""}`;
   return outcome === "conflict_unresolved"
-    ? `sync with main stopped on a conflict${named}`
-    : `sync with main stopped: checks failed after the merge${named}`;
+    ? `update from main stopped on a conflict${named}`
+    : `update from main stopped: checks failed after the merge${named}`;
 }
 
 const FAILED_TASK_LINE_MAX = 200;

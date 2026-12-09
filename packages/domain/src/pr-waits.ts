@@ -104,7 +104,7 @@ export class PrWaitReader {
     if (run) {
       const words = agentPrWait(run) ?? {
         kind: "not_judged" as const,
-        text: "the merge gate hasn't judged its latest head yet",
+        text: "the merge check hasn't judged its latest head yet",
       };
       return this.wait(t, pr, words, waitingRun([run]) !== null, null);
     }

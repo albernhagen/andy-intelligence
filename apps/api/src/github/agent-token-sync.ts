@@ -261,8 +261,8 @@ export function registerAgentTokenSync(app: Hono<AuthEnv>, deps: AgentTokenSyncR
       const failed = report.results.filter((r) => r.record && !r.record.written).length;
       return c.json({ token: report.token, version: report.version, written, failed }, 200);
     } catch (err) {
-      log("ERROR", "agent token sync failed", { error: errorText(err) });
-      return c.json({ error: "agent token sync failed" }, 500);
+      log("ERROR", "agent token copy failed", { error: errorText(err) });
+      return c.json({ error: "agent token copy failed" }, 500);
     } finally {
       running = false;
     }

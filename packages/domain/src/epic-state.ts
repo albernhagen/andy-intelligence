@@ -18,6 +18,7 @@ export const EPIC_SYNC_ATTEMPTS = 3;
  * The ERROR line a sync that still failed logs; an alert can match it. Reworded only with the
  * alert, if one is added.
  */
+// eslint-disable-next-line glossary/terms -- a log line runbooks and ADR-0164 search for
 export const EPIC_SYNC_FAILED = "epic stage sync failed";
 
 /** The fields whose change can change a parent epic's stage. */

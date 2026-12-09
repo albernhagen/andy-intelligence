@@ -209,7 +209,7 @@ describe("SyncRuns", () => {
       branch: stale.build.branch,
       sync: { pullRequest: 40, headSha: sha("a") },
     });
-    expect(context.prompt).toContain("sync step");
+    expect(context.prompt).toContain("update-from-main step");
     // AI-670: the project sets no check commands, so the default pnpm checks.
     expect(context.checks).toContain("pnpm run --if-present test");
     expect(context.prompt).toContain("- `pnpm run --if-present test`");
@@ -329,7 +329,7 @@ describe("SyncRuns", () => {
     });
     expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(true);
     const capped = (await tracker.listEvents(projectId, pr.ticket.id)).filter((e) =>
-      e.body?.includes("sync tasks in 24 hours"),
+      e.body?.includes("update-from-main tasks in 24 hours"),
     );
     expect(capped).toHaveLength(1);
 
@@ -445,7 +445,7 @@ describe("SyncRuns", () => {
     const build = (await store.get(pr.build.id))!;
     expect(build.prSync).toMatchObject({ waiting: "builds_off", pendingSince: null });
     expect(syncPendingFor(build, [], now)).toBe(false);
-    expect(syncWaiting([build])).toBe("builds are off, so no sync tasks");
+    expect(syncWaiting([build])).toBe("builds are off, so no update-from-main tasks");
     expect(await syncRunsOf(pr.ticket.id)).toEqual([]);
 
     // Builds back on: the next tick checks it again and starts the sync.

@@ -89,7 +89,7 @@ const RUN_WORDS: Record<string, string> = {
   build: "Building",
   review: "Reviewing",
   verify: "Verifying",
-  sync: "Syncing with main",
+  sync: "Updating from main",
   fix: "Fixing failed checks",
 };
 

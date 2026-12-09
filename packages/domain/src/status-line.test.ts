@@ -45,9 +45,9 @@ describe("statusLine", () => {
 
   it("GivenASyncThatStopped_WhenTheTicketWaitsForAndy_ThenTheLineSaysWhyAndWhere", () => {
     expect(
-      line({ needsAttention: true, syncStopped: "sync with main stopped on a conflict in a.ts" }),
+      line({ needsAttention: true, syncStopped: "update from main stopped on a conflict in a.ts" }),
     ).toEqual({
-      text: "Waiting for you: sync with main stopped on a conflict in a.ts",
+      text: "Waiting for you: update from main stopped on a conflict in a.ts",
       tone: "attention",
     });
   });
@@ -79,8 +79,8 @@ describe("statusLine", () => {
     ["a flag", { needsAttention: true }, "Waiting for you"],
     [
       "a stopped sync",
-      { needsAttention: true, syncStopped: "sync with main stopped" },
-      "Waiting for you: sync with main stopped",
+      { needsAttention: true, syncStopped: "update from main stopped" },
+      "Waiting for you: update from main stopped",
     ],
     ["a ticket of Andy's", { stage: "ready", worker: "me" }, "Mine · waiting on you"],
     ["a ticket with no worker", { stage: "ready", worker: "ask" }, "Needs a worker"],
@@ -96,8 +96,8 @@ describe("statusLine", () => {
       line({ needsAttention: true, failedTask: "the build task failed: no change" }).text,
     ).toBe("Waiting for you: the build task failed: no change");
     expect(
-      line({ needsAttention: true, failedTask: "x", syncStopped: "sync with main stopped" }).text,
-    ).toBe("Waiting for you: sync with main stopped");
+      line({ needsAttention: true, failedTask: "x", syncStopped: "update from main stopped" }).text,
+    ).toBe("Waiting for you: update from main stopped");
   });
 
   it("GivenARefineRunStartedAMinuteAgo_WhenComputed_ThenItSaysRefiningOneMin", () => {
@@ -199,10 +199,10 @@ describe("statusLine", () => {
       line({
         stage: "ready_for_review",
         pr,
-        prWait: { kind: "your_merge", text: "waits for your merge (kept path)" },
+        prWait: { kind: "your_merge", text: "waits for your merge (owner-merge file)" },
       }),
     ).toEqual({
-      text: "Ready for review · PR #12 · waits for your merge (kept path)",
+      text: "Ready for review · PR #12 · waits for your merge (owner-merge file)",
       tone: "attention",
     });
     expect(
@@ -363,10 +363,10 @@ describe("syncStopped", () => {
 
   it("GivenTheNewestSyncStopped_WhenRead_ThenItNamesTheOutcomeAndUpToThreeFiles", () => {
     expect(syncStopped([sync("conflict_unresolved"), build("b1")])).toBe(
-      "sync with main stopped on a conflict in a.ts, b.ts, c.ts, …",
+      "update from main stopped on a conflict in a.ts, b.ts, c.ts, …",
     );
     expect(syncStopped([sync("checks_failed", "b1", []), build("b1")])).toBe(
-      "sync with main stopped: checks failed after the merge",
+      "update from main stopped: checks failed after the merge",
     );
   });
 
@@ -394,12 +394,12 @@ describe("syncWaiting", () => {
       "not checked yet (more open PRs than one check covers); next in line",
     );
     expect(syncWaiting([build({ pendingSince: null, waiting: "builds_off" })])).toBe(
-      "builds are off, so no sync tasks",
+      "builds are off, so no update-from-main tasks",
     );
     expect(syncWaiting([build({ pendingSince: null, waiting: "global_cap" })])).toBeNull();
     expect(syncWaiting([build({ pendingSince: null, waiting: null })])).toBeNull();
     expect(line({ stage: "ready_for_review", syncWaiting: "dispatch is paused" }).text).toBe(
-      "Ready for review · sync with main waits: dispatch is paused",
+      "Ready for review · update from main waits: dispatch is paused",
     );
   });
 });
