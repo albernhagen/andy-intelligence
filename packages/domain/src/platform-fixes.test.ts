@@ -173,7 +173,7 @@ describe("PlatformFixes", () => {
     expect(await fixTickets()).toHaveLength(1);
   });
 
-  it("GivenTheDailyCapIsReached_WhenFailed_ThenTheFixIsFlaggedWithStartFixBuildAndNothingStarts", async () => {
+  it("GivenTheDailyCapIsReached_WhenFailed_ThenNothingIsFiledAndTheCallerFlags", async () => {
     for (let i = 0; i < PLATFORM_FIX_DAILY_CAP; i++) {
       const t = await tracker.createTicket(
         ai,
@@ -194,12 +194,27 @@ describe("PlatformFixes", () => {
         "system",
       );
     }
-    const key = await fixes.failed(failedRun(medi, failed.id));
-    const fix = (await fixTickets()).find((t) => t.key === key)!;
-    expect(fix).toMatchObject({ stage: "backlog", needsAttention: true });
-    expect(fix.needsYouReason).toMatchObject({ kind: "system", cause: "platform_fix" });
+    expect(await fixes.failed(failedRun(medi, failed.id))).toBeNull();
+    expect(await fixTickets()).toHaveLength(PLATFORM_FIX_DAILY_CAP);
     expect(start).not.toHaveBeenCalled();
-    expect(await reload(failed)).toMatchObject({ needsAttention: false, blockedBy: [key] });
+    expect(await reload(failed)).toMatchObject({ stage: "in_progress", blockedBy: [] });
+    expect(JSON.stringify(await tracker.listEvents(medi, failed.id))).toContain(
+      "no fix ticket was filed",
+    );
+  });
+
+  it("GivenAnotherProjectsFixesOnly_WhenFailed_ThenTheCapDoesntCountThem", async () => {
+    for (let i = 0; i < PLATFORM_FIX_DAILY_CAP; i++) {
+      await tracker.createTicket(
+        ai,
+        platformFixTicket(failed, `${medi}-other`, {
+          failure: { cause: "sandbox_blocked", evidence: `h${i}`, platform: true },
+          links: {},
+        }),
+        "system",
+      );
+    }
+    expect(await fixes.failed(failedRun(medi, failed.id))).not.toBeNull();
   });
 
   it("GivenBuildsOffInThePlatformProject_WhenFailed_ThenTheFixIsFlagged", async () => {
@@ -227,13 +242,23 @@ describe("PlatformFixes", () => {
     expect(await early.failed(failedRun(medi, failed.id))).toBeNull();
   });
 
-  describe("done", () => {
+  describe("closed", () => {
+    const doneFix = async () => {
+      const fix = (await fixTickets())[0]!;
+      return tracker.updateTicket(
+        ai,
+        fix.id,
+        { fields: {}, stage: { to: "done", forced: true, reason: null } },
+        "system",
+      );
+    };
+
     it("GivenTheFixIsDone_WhenDone_ThenTheWaitingTicketsBuildRestarts", async () => {
       const key = await fixes.failed(failedRun(medi, failed.id));
-      const fix = (await fixTickets())[0]!;
+      const fix = await doneFix();
       history = [failedRun(medi, failed.id)];
       start.mockClear();
-      await fixes.done(fix);
+      await fixes.closed(fix);
       expect(start).toHaveBeenCalledWith(medi, failed.id, "build");
       expect(JSON.stringify(await tracker.listEvents(medi, failed.id))).toContain(
         `Platform fix ${key} is Done: its build started again.`,
@@ -244,7 +269,7 @@ describe("PlatformFixes", () => {
       await fixes.failed(failedRun(medi, failed.id));
       history = [failedRun(medi, failed.id, { failure: null })];
       start.mockClear();
-      await fixes.done((await fixTickets())[0]!);
+      await fixes.closed(await doneFix());
       expect(start).not.toHaveBeenCalled();
     });
 
@@ -252,13 +277,48 @@ describe("PlatformFixes", () => {
       await fixes.failed(failedRun(medi, failed.id));
       history = [failedRun(medi, failed.id)];
       start.mockRejectedValueOnce(new DomainError("not_buildable", "builds are off"));
-      await fixes.done((await fixTickets())[0]!);
+      await fixes.closed(await doneFix());
       expect((await reload(failed)).needsYouReason).toMatchObject({ cause: "platform_restart" });
+    });
+
+    it("GivenTheFixIsCancelled_WhenClosed_ThenTheWaitingTicketLosesTheBlockerAndIsFlagged", async () => {
+      const key = await fixes.failed(failedRun(medi, failed.id));
+      const fix = (await fixTickets())[0]!;
+      const cancelled = await tracker.updateTicket(
+        ai,
+        fix.id,
+        { fields: {}, stage: { to: "cancelled", forced: true, reason: null } },
+        "system",
+      );
+      start.mockClear();
+      await fixes.closed(cancelled);
+      const back = await reload(failed);
+      expect(back.blockedBy).not.toContain(key);
+      expect(back.needsYouReason).toMatchObject({ cause: "platform_restart" });
+      expect(start).not.toHaveBeenCalled();
+    });
+
+    it("GivenTheTicketService_WhenAFixIsCancelled_ThenTheClosedHookRuns", async () => {
+      const hook = vi.fn(async () => {});
+      service.setTicketClosed(hook);
+      await fixes.failed(failedRun(medi, failed.id));
+      const fix = (await fixTickets())[0]!;
+      await service.cancel(ai, fix.id, "andy");
+      expect(hook).toHaveBeenCalledWith(
+        expect.objectContaining({ id: fix.id, stage: "cancelled" }),
+      );
+    });
+
+    it("GivenAnOpenFix_WhenClosedIsCalled_ThenNothingHappens", async () => {
+      await fixes.failed(failedRun(medi, failed.id));
+      const spy = vi.spyOn(tracker, "listProjects");
+      await fixes.closed((await fixTickets())[0]!);
+      expect(spy).not.toHaveBeenCalled();
     });
 
     it("GivenAnOrdinaryTicket_WhenDone_ThenNothingIsRead", async () => {
       const spy = vi.spyOn(tracker, "listProjects");
-      await fixes.done(failed);
+      await fixes.closed(failed);
       expect(spy).not.toHaveBeenCalled();
     });
   });

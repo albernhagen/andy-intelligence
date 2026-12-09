@@ -384,7 +384,7 @@ describe("RunService build runs", () => {
 
     it("GivenAPlatformFailureAndAFixer_WhenReported_ThenNoRetryAndTheTicketWaitsOnTheFix", async () => {
       const failed = vi.fn(async () => "AI-900");
-      service.setPlatformFixer({ failed, done: async () => {} });
+      service.setPlatformFixer({ failed, closed: async () => {} });
       const { ticket, run } = await started();
       const why = "The change's added and edited files are 23178325 bytes; the cap is 5242880.";
       await report(run, { status: "failed", executorError: why, summary: why });
@@ -394,7 +394,7 @@ describe("RunService build runs", () => {
     });
 
     it("GivenAPlatformFailureTheFixerCantFile_WhenReported_ThenItIsFlaggedWithoutARetry", async () => {
-      service.setPlatformFixer({ failed: async () => null, done: async () => {} });
+      service.setPlatformFixer({ failed: async () => null, closed: async () => {} });
       const { ticket, run } = await started();
       const why = "The change is 23178325 bytes; the cap is 5242880";
       await report(run, { status: "failed", executorError: why, summary: why });

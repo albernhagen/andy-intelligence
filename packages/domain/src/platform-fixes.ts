@@ -15,9 +15,11 @@ import type { TicketService } from "./tickets";
  *
  * Caps (ADR-0191): one open fix ticket per signature (another failure with it waits on the same
  * one); at most `PLATFORM_FIX_DAILY_CAP` fix tickets filed for one project per rolling 24 hours.
- * Past the cap, or when its build can't start, the fix ticket is flagged Needs-you
+ * Past the cap nothing is filed: the failed ticket is flagged as before (ADR-0236, with its task
+ * log) and told why. When a fix's build can't start, the fix ticket is flagged Needs-you
  * (`platform_fix`) with a Start fix build button; the failed ticket still waits on it. A fix
- * ticket's own platform failure never files another (it flags as before).
+ * cancelled unfixed hands its waiting tickets back: blocker dropped, flagged `platform_restart`.
+ * A fix ticket's own platform failure never files another (it flags as before).
  */
 export interface PlatformFixer {
   /**
@@ -26,8 +28,11 @@ export interface PlatformFixer {
    * the ticket Needs-you as before). Never throws.
    */
   failed(run: Run): Promise<string | null>;
-  /** `ticket` reached Done: when it is a platform fix, restarts the builds waiting on it. */
-  done(ticket: Ticket): Promise<void>;
+  /**
+   * `ticket` reached Done or was cancelled: when it is a platform fix, restarts the builds
+   * waiting on it (Done), or hands them back to Andy unblocked (cancelled).
+   */
+  closed(ticket: Ticket): Promise<void>;
 }
 
 /** Fix tickets filed for one project per rolling 24 hours (ADR-0191: automatic spend). */
@@ -60,6 +65,9 @@ export function platformSignature(failure: NonNullable<Run["failure"]>): string 
   }
   return `${failure.cause}-${hash.toString(16).padStart(8, "0")}`;
 }
+
+/** The body holds `line` as a whole line, not inside another (task text sits on its own line). */
+const hasLine = (body: string, line: string) => body.split("\n").includes(line);
 
 /** A platform fix ticket filed by this feature (title prefix and signature line). */
 export const isPlatformFix = (t: Pick<Ticket, "title" | "body">) =>
@@ -146,7 +154,7 @@ export class PlatformFixes implements PlatformFixer {
     const signature = platformSignature(failure);
     const mine = (await this.tracker.listTickets(this.platformProjectId)).filter(isPlatformFix);
     const open = mine.find(
-      (t) => !t.archived && !CLOSED.has(t.stage) && t.body.includes(signatureLine(signature)),
+      (t) => !t.archived && !CLOSED.has(t.stage) && hasLine(t.body, signatureLine(signature)),
     );
     if (open) {
       await this.tracker.addComment(
@@ -161,25 +169,25 @@ export class PlatformFixes implements PlatformFixer {
     }
     const since = this.now().getTime() - DAY_MS;
     const today = mine.filter(
-      (t) => t.body.includes(projectLine(run.projectId)) && Date.parse(t.createdAt) > since,
+      (t) => hasLine(t.body, projectLine(run.projectId)) && Date.parse(t.createdAt) > since,
     ).length;
+    if (today >= PLATFORM_FIX_DAILY_CAP) {
+      // Nothing filed past the cap: the caller flags the ticket with its task log (ADR-0236).
+      await this.tracker.addComment(
+        failed.projectId,
+        failed.id,
+        `The build failed because of the platform (${FAILURE_CAUSE_LABEL[failure.cause]}), but this project's cap of ${PLATFORM_FIX_DAILY_CAP} automatic platform fixes in 24 hours is reached, so no fix ticket was filed. Open the task log to see what the platform refused.`,
+        "system",
+      );
+      log("WARNING", "platform fix capped", { runId: run.id, ticket: failed.key, today });
+      return null;
+    }
     const fix = await tickets.create(
       this.platformProjectId,
       platformFixTicket(failed, run.projectId, { links: run.links, failure }),
       "system",
     );
     await this.hold(failed, fix.key, failure);
-    if (today >= PLATFORM_FIX_DAILY_CAP) {
-      await flagForAndy(
-        this.tracker,
-        fix,
-        "platform_fix",
-        `Needs you: ${failed.key}'s build failed because of the platform (${FAILURE_CAUSE_LABEL[failure.cause]}). This project's cap of ${PLATFORM_FIX_DAILY_CAP} automatic platform fixes in 24 hours is reached, so this fix's build didn't start. Start the fix build here; ${failed.key} restarts when this ticket is Done.`,
-        this.now(),
-      );
-      log("WARNING", "platform fix capped", { runId: run.id, fix: fix.key, today });
-      return fix.key;
-    }
     try {
       await tickets.move(this.platformProjectId, fix.id, "ready", "system");
       // Reaching Ready may already have dispatched it (ADR-0063); else start it here.
@@ -247,14 +255,16 @@ export class PlatformFixes implements PlatformFixer {
     );
   }
 
-  async done(ticket: Ticket): Promise<void> {
+  async closed(ticket: Ticket): Promise<void> {
     if (ticket.projectId !== this.platformProjectId || !isPlatformFix(ticket)) return;
+    if (ticket.stage !== "done" && ticket.stage !== "cancelled") return;
     try {
       for (const project of await this.tracker.listProjects()) {
         const ready = await this.tracker.listTickets(project.id, { stage: "ready" });
         for (const t of ready) {
           if (t.archived || !t.blockedBy.includes(ticket.key)) continue;
-          await this.restart(t, ticket.key);
+          if (ticket.stage === "done") await this.restart(t, ticket.key);
+          else await this.handBack(t, ticket.key);
         }
       }
     } catch (err) {
@@ -263,6 +273,27 @@ export class PlatformFixes implements PlatformFixer {
         error: errorText(err),
       });
     }
+  }
+
+  /**
+   * The fix was cancelled unfixed: the waiting ticket loses the blocker (so a build can start)
+   * and is flagged, since its build would likely fail the same way.
+   */
+  private async handBack(t: Ticket, fixKey: string): Promise<void> {
+    await this.tracker.updateTicket(
+      t.projectId,
+      t.id,
+      { fields: { blockedBy: t.blockedBy.filter((k) => k !== fixKey) } },
+      "system",
+    );
+    await flagForAndy(
+      this.tracker,
+      t,
+      "platform_restart",
+      `Needs you: platform fix ${fixKey} was cancelled, so nothing will restart this ticket's build, and it would likely fail the same way. Start the build here once the platform is fixed, or take the ticket over.`,
+      this.now(),
+    );
+    log("WARNING", "platform fix cancelled: ticket handed back", { fix: fixKey, ticket: t.key });
   }
 
   /** Restarts one waiting ticket's build, when its last build failed for the platform. */

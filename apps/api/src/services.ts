@@ -737,7 +737,7 @@ export function createServices(raw: AppDeps): Services {
     now,
   );
   runs.setPlatformFixer(platformFixes);
-  service.setReachedDone((ticket) => platformFixes.done(ticket));
+  service.setTicketClosed((ticket) => platformFixes.closed(ticket));
   // AI-188: a deploy to a project's first environment starts its verify task (ADR-0159).
   const verification =
     deps.deployments && connection

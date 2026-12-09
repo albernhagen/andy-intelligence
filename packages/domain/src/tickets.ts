@@ -157,12 +157,23 @@ export class TicketService {
       ((question: Question, actor: EventActor) => Promise<void>) | null = null,
   ) {}
 
-  /** After a ticket reaches Done (AI-654: platform fixes restart what waits on them). */
-  private reachedDone: ((ticket: Ticket) => Promise<void>) | null = null;
+  /**
+   * After a ticket reaches Done or is cancelled (AI-654: a platform fix restarts, or hands back,
+   * the tickets waiting on it).
+   */
+  private ticketClosed: ((ticket: Ticket) => Promise<void>) | null = null;
 
   /** Wired after construction: the platform fixer is built with the runs. */
-  setReachedDone(hook: ((ticket: Ticket) => Promise<void>) | null): void {
-    this.reachedDone = hook;
+  setTicketClosed(hook: ((ticket: Ticket) => Promise<void>) | null): void {
+    this.ticketClosed = hook;
+  }
+
+  /** Runs the closed hook; logs, never throws: the move stands either way. */
+  private async closedHook(ticket: Ticket): Promise<void> {
+    if (!this.ticketClosed) return;
+    await this.ticketClosed(ticket).catch((err: unknown) =>
+      log("ERROR", "ticket-closed hook failed", { ticket: ticket.key, error: String(err) }),
+    );
   }
 
   private async runnerPresent(projectId: string): Promise<boolean> {
@@ -468,11 +479,7 @@ export class TicketService {
   private async wakeDependents(done: Ticket, ownDispatched: boolean): Promise<void> {
     // AI-654 (ADR-0237): a platform fix reaching Done restarts the builds waiting on it first,
     // so the dispatch below finds them running.
-    if (this.reachedDone) {
-      await this.reachedDone(done).catch((err: unknown) =>
-        log("ERROR", "after-Done hook failed", { ticket: done.key, error: String(err) }),
-      );
-    }
+    await this.closedHook(done);
     if (!this.dispatchNext) return;
     try {
       for (const project of await this.tracker.listProjects()) {
@@ -798,6 +805,7 @@ export class TicketService {
     );
     await this.withdrawOpenQuestions(ticketId, actor);
     await this.reportCancelledRuns(projectId, ticketId, cancelled, "with the ticket");
+    await this.closedHook(updated);
     return updated;
   }
 

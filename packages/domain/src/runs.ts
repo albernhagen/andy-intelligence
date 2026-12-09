@@ -2982,7 +2982,7 @@ export class RunService {
           this.tracker,
           ticket,
           "not_ready",
-          `Needs you: ${note} Auto-refine is off in this project, so run refine here.`,
+          `Needs you: ${note} Auto-refine is off in this project, so refine it with Claude here.`,
           this.now(),
         );
       }
