@@ -20,8 +20,12 @@ import { PROJECT_CACHE_MAX_AGE_MS } from "./project-versions";
  * another instance's clock, or one still committing when the last query ran, lands within it.
  */
 export const SNAPSHOT_OVERLAP_MS = 60_000;
-/** A snapshot this old is read again in full, bounding any drift (ADR-0028). */
-export const SNAPSHOT_FULL_READ_MS = 60 * 60_000;
+/**
+ * A snapshot this old is read again in full, bounding any drift (ADR-0028). Six hours, not one
+ * (AI-709): the hourly read of every ticket of every project was about a quarter of all reads,
+ * and it only backs up the changed-since read, whose overlap already covers late writes.
+ */
+export const SNAPSHOT_FULL_READ_MS = 6 * 60 * 60_000;
 /** Projects kept per instance; the least recently read goes first past it (ADR-0028). */
 export const SNAPSHOT_MAX_PROJECTS = 200;
 
@@ -71,6 +75,17 @@ export class TicketSnapshots {
 
   private async readAll(projectId: string, version: number): Promise<Snapshot> {
     const all = await this.tracker.listTickets(projectId);
+    // AI-709: the costliest read there is, so the log says when and why it ran.
+    console.log(
+      JSON.stringify({
+        severity: "INFO",
+        message: "project tickets read in full",
+        component: "ticket-snapshots",
+        projectId,
+        tickets: all.length,
+        reason: this.projects.has(projectId) ? "snapshot too old or empty" : "first read",
+      }),
+    );
     const byId = new Map(all.map((t) => [t.id, t]));
     const at = this.now();
     return { byId, newest: newestOf(all, ""), version, loadedAt: at, refreshedAt: at, sorted: all };

@@ -9,7 +9,6 @@ import {
   type TicketEvent,
   type WorkTracker,
 } from "@andy/contracts";
-import { SNAPSHOT_FULL_READ_MS } from "./ticket-snapshots";
 
 /**
  * Each changed ticket's stage moves for the dashboards (AI-625, ADR-0228). A stage move always
@@ -50,6 +49,9 @@ function asMove(e: TicketEvent): StageMove[] {
   if (!to.success || (from !== null && !from.success)) return [];
   return [{ id: e.id, from: from?.data ?? null, to: to.data, at: e.createdAt }];
 }
+
+/** A ticket's cached moves are read again after this long (its own hour: the snapshots' full read is 6, AI-709). */
+export const STAGE_MOVES_MAX_AGE_MS = 60 * 60_000;
 
 /** True when the record was read at the ticket's current `updatedAt`, settled. */
 const current = (r: StoredStageMoves, t: Ticket) =>
@@ -144,7 +146,7 @@ export class DashboardStageMoves {
     const hit = this.cache.get(t.id);
     if (!hit) return null;
     this.cache.delete(t.id);
-    if (hit.updatedAt !== t.updatedAt || this.now() - hit.at >= SNAPSHOT_FULL_READ_MS) return null;
+    if (hit.updatedAt !== t.updatedAt || this.now() - hit.at >= STAGE_MOVES_MAX_AGE_MS) return null;
     this.cache.set(t.id, hit);
     return hit.moves;
   }

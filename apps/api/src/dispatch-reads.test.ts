@@ -173,6 +173,10 @@ describe("dispatch reads (AI-315)", () => {
         },
       },
     });
+    // As `main.ts` does after every route: the web app's files and its fallback. Both match an
+    // API path too, and every production line named them (`/*`) until AI-709.
+    app.use("/*", (_c, next) => next());
+    app.get("*", (c) => c.text("web"));
     const res = await app.request("/api/projects/ai/tickets", {
       headers: { authorization: "Bearer andy" },
     });

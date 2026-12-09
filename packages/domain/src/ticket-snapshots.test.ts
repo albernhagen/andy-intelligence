@@ -31,6 +31,30 @@ describe("TicketSnapshots (AI-317)", () => {
     expect(s.counted.reads()).toBe(20);
   });
 
+  it("GivenASnapshotAnHourOld_WhenRead_ThenOnlyChangesAreReadAndFullReadsAreLogged", async () => {
+    // AI-709: the hourly full read was about a quarter of all reads; it is six-hourly now.
+    const lines: string[] = [];
+    const log = vi
+      .spyOn(console, "log")
+      .mockImplementation((l: unknown) => void lines.push(String(l)));
+    const s = await setup(20);
+    await s.snapshots.tickets("ai", 1);
+    s.tick(60 * 60_000);
+    await s.snapshots.tickets("ai", 2);
+    expect(SNAPSHOT_FULL_READ_MS).toBeGreaterThanOrEqual(6 * 60 * 60_000);
+    // One full read, the first: the read an hour later was of changes only.
+    const full = lines.map((l) => JSON.parse(l) as Record<string, unknown>);
+    expect(full).toEqual([
+      expect.objectContaining({
+        message: "project tickets read in full",
+        projectId: "ai",
+        tickets: 20,
+        reason: "first read",
+      }),
+    ]);
+    log.mockRestore();
+  });
+
   it("GivenTheSameVersion_WhenReadAgain_ThenNothingIsRead", async () => {
     const s = await setup(20);
     await s.snapshots.tickets("ai", 1);
