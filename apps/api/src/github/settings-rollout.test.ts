@@ -101,7 +101,7 @@ describe("SettingsRollout", () => {
   });
 
   it("GivenAProjectWithAnOffWorkflowAndAnOffRule_WhenRolledOut_ThenItsCheckAndRuleAreLeftOut", async () => {
-    // AI-585: the project's baseline config shapes its rulesets.
+    // AI-585: the project's platform files configuration shapes its rulesets.
     host.repoFiles
       .get(BASELINE_SOURCE.toLowerCase())!
       .set(
@@ -364,7 +364,9 @@ describe("SettingsRollout after a merge (AI-577)", () => {
       merged(`baseline/update-${SHA.slice(0, 7)}`),
     );
     expect(result).toMatchObject({ repo: WEB, result: "failed" });
-    expect(result && "error" in result ? result.error : "").toMatch(/doesn't name baseline/);
+    expect(result && "error" in result ? result.error : "").toMatch(
+      /doesn't name platform files version/,
+    );
     expect(host.settingWrites).toEqual([]);
     expect((await tracker.listTickets("web")).map((t) => t.title)).toEqual([NEEDS_YOU_TITLE]);
   });
@@ -596,7 +598,7 @@ describe("SettingsRollout when an update PR opens (AI-694)", () => {
   });
 
   it("GivenOnlyCurrentChecks_WhenTheUpdatePrOpens_ThenNothingIsWritten", async () => {
-    // Fewer than the baseline requires is not stale: the merge adds the rest.
+    // Fewer than the platform files requires is not stale: the merge adds the rest.
     liveRuleset(["security-review", "check"]);
     await new SettingsRollout(host, tracker).beforeUpdateMerge({
       repo: WEB,

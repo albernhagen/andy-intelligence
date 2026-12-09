@@ -53,7 +53,7 @@ describe("classifyScope", () => {
       new Map(),
     );
     expect(verdict).toMatchObject({ scope: "platform", locked: true });
-    expect(verdict.reason).toContain("baseline-managed");
+    expect(verdict.reason).toContain("a platform-owned file");
   });
 
   it("GivenAFileOnlySomeReposGet_WhenClassified_ThenStillPlatformAndLocked", () => {

@@ -194,7 +194,7 @@ export function oneSourceRecommendation(
   return {
     verdict: "reject",
     why: baseline
-      ? `One file repeating, not a pattern: ${share}, a platform baseline file the project can't change. A rule here won't fix it; fix the file in the platform (project AI).`
+      ? `One file repeating, not a pattern: ${share}, a platform file the project can't change. A rule here won't fix it; fix the file in the platform (project AI).`
       : `One file repeating, not a pattern: ${share}. A rule for every agent won't fix it; fix that file, or the ticket that keeps changing it.`,
   };
 }

@@ -20,7 +20,7 @@ import { AGENT_TOKEN_RUNBOOK } from "./onboarding-agent-token";
 const REPO = "albernhagen/widgets";
 const AT = "2026-11-25T12:00:00.000Z";
 
-/** Folder listings holding every baseline file plus the limits' files. */
+/** Folder listings holding every platform file plus the limits' files. */
 function allFiles() {
   const files: Record<string, string[]> = { "": ["pnpm-lock.yaml", ".nvmrc", "package.json"] };
   for (const path of BASELINE_FILES) {
@@ -171,10 +171,10 @@ describe("onboarding", () => {
   it.each(["repo_settings", "reusable_workflows"] as const)(
     "GivenARepo_WhenDecided_ThenStep%sShowsNoCommandAndSaysTheAppAppliesIt",
     (key) => {
-      // AI-564: the App applies the settings when the baseline PR merges.
+      // AI-564: the App applies the settings when the platform files PR merges.
       const s = step(onboarding(facts()), key);
       expect(s.commands).toEqual([]);
-      expect(s.instruction).toContain("The App applies these when the baseline PR merges");
+      expect(s.instruction).toContain("The App applies these when the platform files PR merges");
     },
   );
 
@@ -185,7 +185,7 @@ describe("onboarding", () => {
     ] as const) {
       const s = step(onboarding(facts({ agentToken })), "agent_environment");
       expect(s.commands).toEqual([]);
-      expect(s.instruction).toContain("The App creates it when the baseline PR merges");
+      expect(s.instruction).toContain("The App creates it when the platform files PR merges");
     }
   });
 
@@ -413,7 +413,7 @@ describe("onboarding", () => {
     });
   });
 
-  describe("the baseline PR step: merge only (AI-563)", () => {
+  describe("the platform files PR step: merge only (AI-563)", () => {
     const PR = { number: 7, url: `https://github.com/${REPO}/pull/7`, branch: "baseline/abc1234" };
     const ACCEPT = "https://github.com/settings/installations/9";
     const missingWorkflow = () => {
@@ -434,10 +434,10 @@ describe("onboarding", () => {
       );
 
       const s = step(o, "baseline_pr");
-      expect(s.label).toBe("Merge the baseline PR");
+      expect(s.label).toBe("Merge the platform files PR");
       expect(s.commands).toEqual([]);
-      expect(s.link).toEqual({ label: "Open baseline PR #7", url: PR.url });
-      expect(s.instruction).toContain("Review and merge the App's baseline PR #7");
+      expect(s.link).toEqual({ label: "Open platform files PR #7", url: PR.url });
+      expect(s.instruction).toContain("Review and merge the App's platform files PR #7");
       expect(s.instruction).not.toContain("finish");
       expect(s.checks.map((c) => c.label)).not.toContain("The App may write workflows");
     });
@@ -457,9 +457,9 @@ describe("onboarding", () => {
 
       const s = step(o, "baseline_pr");
       expect(s.commands).toEqual([]);
-      expect(s.link).toEqual({ label: "Open baseline PR #7", url: PR.url });
+      expect(s.link).toEqual({ label: "Open platform files PR #7", url: PR.url });
       expect(s.instruction).toContain(
-        "then open the App's update PR in project settings → Baseline",
+        "then open the App's update PR in project settings → Platform files",
       );
       expect(s.instruction).toContain("leaves them out");
       expect(s.checks[0]?.detail).toContain("update PR");
@@ -473,7 +473,7 @@ describe("onboarding", () => {
       );
 
       expect(step(o, "baseline_pr").checks[0]?.detail).toContain(
-        "open the App's update PR in project settings → Baseline",
+        "open the App's update PR in project settings → Platform files",
       );
     });
 
@@ -537,7 +537,7 @@ describe("onboarding", () => {
 
       const s = step(o, "baseline_pr");
       expect(s.commands).toEqual([]);
-      expect(s.instruction).toContain("No open baseline PR from the App");
+      expect(s.instruction).toContain("No open platform files PR from the App");
       expect(s.link?.url).toBe(`https://github.com/${REPO}/pulls`);
     });
 
@@ -552,7 +552,7 @@ describe("onboarding", () => {
       );
 
       expect(step(o, "baseline_pr").instruction).toContain(
-        "Couldn't read the App's baseline PR (boom)",
+        "Couldn't read the App's platform files PR (boom)",
       );
     });
 

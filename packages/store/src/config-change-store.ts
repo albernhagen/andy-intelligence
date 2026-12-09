@@ -91,7 +91,7 @@ export class FirestoreConfigChangeStore implements ConfigChangeStore {
    * the read guard is far off; reaching it logs an error, as the newest may be missed.
    */
   async listForProject(projectId: string, limit = CONFIG_CHANGE_LIST_MAX): Promise<ConfigChange[]> {
-    // Settings, routing (AI-239) and baseline config (AI-586) changes by `entityId`, milestone changes (AI-304) by
+    // Settings, routing (AI-239) and platform files configuration (AI-586) changes by `entityId`, milestone changes (AI-304) by
     // `projectId` (their `entityId` is the milestone or epic): one equality query each, merged.
     const snaps = await Promise.all([
       ...["project", "routing", "baseline"].map((entity) =>

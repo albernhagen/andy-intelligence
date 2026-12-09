@@ -10,7 +10,7 @@ import { actorOf, type AuthEnv } from "./auth";
 import type { RouteModule } from "./services";
 
 /**
- * Project settings → Baseline's config table (AI-586, ADR-0217): read every configurable item,
+ * Project settings → Platform files config table (AI-586, ADR-0217): read every configurable item,
  * set one item's state, skip a catch-up. The same `BaselineConfigService` as MCP
  * `get_baseline_config`, `set_baseline_item` and `set_catch_up_skip`. Writes are owner-only (the
  * allow-listed sign-in is the only way to a `user:` actor) and land in Settings changes.
@@ -18,7 +18,7 @@ import type { RouteModule } from "./services";
 
 /**
  * What can be configured: the manifest, rulesets and catch-ups this build ships. The control plane
- * deploys from the baseline source's main, so this is the baseline the update PR writes.
+ * deploys from the platform source repo's main, so this is the platform files the update PR writes.
  */
 export const BUNDLED_BASELINE_CATALOG: BaselineCatalog = {
   manifest: manifestFile,
@@ -55,7 +55,7 @@ const routes = {
     path: "/api/projects/{projectId}/baseline-config",
     request: { params: ProjectParams },
     responses: {
-      200: json(View, "Every configurable baseline item with its state"),
+      200: json(View, "Every configurable platform file and rule with its state"),
       404: json(ErrorBody, "Unknown project"),
     },
   }),

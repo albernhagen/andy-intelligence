@@ -16,8 +16,8 @@ export const PROJECT_SETTINGS_SECTIONS = [
   { id: "notifications", title: "Notifications", what: "When this project emails you." },
   {
     id: "baseline",
-    title: "Baseline",
-    what: "Each baseline item followed, off or kept local (with why), and each repo's version and drift.",
+    title: "Platform files",
+    what: "Each platform file and rule followed, off or kept local (with why), and each repo's version and out-of-date files.",
   },
   { id: "logo", title: "Logo", what: "The mark shown wherever this project is named." },
   {

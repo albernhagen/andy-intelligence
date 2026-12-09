@@ -65,7 +65,7 @@ async function setup(
     return { status: res.status, body: (await res.json()) as Onboarding };
   };
   const status = (o: Onboarding, key: string) => o.steps.find((s) => s.key === key)?.status;
-  /** Every baseline file, the limits' files, the ruleset and a main-only environment. */
+  /** Every platform file, the limits' files, the ruleset and a main-only environment. */
   const fullyOnboard = () => {
     for (const path of [...BASELINE_FILES, "pnpm-lock.yaml", ".nvmrc"]) t.host.files.set(path, "x");
     t.host.settings.set(`${KEY}#rulesets`, {
@@ -196,9 +196,9 @@ describe("onboarding API (AI-381)", () => {
     const { body } = await t.read();
 
     const step = body.steps.find((s) => s.key === "baseline_pr")!;
-    expect(step.label).toBe("Merge the baseline PR");
+    expect(step.label).toBe("Merge the platform files PR");
     expect(step.commands).toEqual([]);
-    expect(step.link?.label).toMatch(/^Open baseline PR #\d+$/);
+    expect(step.link?.label).toMatch(/^Open platform files PR #\d+$/);
   });
 
   it("GivenARegistrationPrWithoutWorkflowsOnItsBranch_WhenRead_ThenTheStepAddsTheUpdatePr", async () => {
@@ -273,7 +273,7 @@ describe("onboarding API (AI-381)", () => {
     const { body } = await t.read();
 
     const step = body.steps.find((s) => s.key === "baseline_pr")!;
-    expect(step.link?.label).toMatch(/^Open baseline PR #\d+$/);
+    expect(step.link?.label).toMatch(/^Open platform files PR #\d+$/);
   });
 
   it("GivenEveryBaselineFileOnMain_WhenRead_ThenNoPullRequestIsListed", async () => {
@@ -457,7 +457,7 @@ describe("onboarding API (AI-381)", () => {
       );
     };
     expect(await commands("gad")).toEqual([0, 0]);
-    // The baseline source keeps its own secrets: the sync never writes there.
+    // The platform source repo keeps its own secrets: the sync never writes there.
     expect(await commands("wid")).toEqual([1, 1]);
   });
 

@@ -1333,7 +1333,7 @@ export function useSeedArchitecture(projectId: string) {
 }
 
 /**
- * Each repo's project baseline: recorded version and drift (AI-496). Not polled: the API caches
+ * Each repo's platform files: recorded version and drift (AI-496). Not polled: the API caches
  * the GitHub reads for 5 minutes; "Check again" reads afresh.
  */
 export function useBaselineStatus(projectId: string) {
@@ -1350,7 +1350,7 @@ export function useBaselineStatus(projectId: string) {
   });
 }
 
-/** "Check again" for the baseline: reads GitHub afresh (the API allows it every 10 s at most). */
+/** "Check again" for the platform files: reads GitHub afresh (the API allows it every 10 s at most). */
 export function useBaselineRecheck(projectId: string) {
   const api = useApi();
   const queryClient = useQueryClient();
@@ -1381,7 +1381,7 @@ export function useStartCatchUp(projectId: string) {
   );
 }
 
-/** "Open update PR" (AI-496): the App opens one PR bringing the repo to the baseline. */
+/** "Open update PR" (AI-496): the App opens one PR bringing the repo to the platform files. */
 export function useOpenBaselineUpdate(projectId: string) {
   const api = useApi();
   return useWrite(async (repo: string) =>
@@ -1394,7 +1394,7 @@ export function useOpenBaselineUpdate(projectId: string) {
   );
 }
 
-/** "Apply settings" (AI-694): the App applies the baseline GitHub settings to one repo. */
+/** "Apply settings" (AI-694): the App applies the platform GitHub settings to one repo. */
 export function useApplyBaselineSettings(projectId: string) {
   const api = useApi();
   return useWrite(async (repo: string) =>
@@ -1408,7 +1408,7 @@ export function useApplyBaselineSettings(projectId: string) {
 }
 
 /**
- * The project's baseline configuration (AI-586, ADR-0217): every item's state, the deviation
+ * The project's platform files configuration (AI-586, ADR-0217): every item's state, the deviation
  * count (Baseline's header and the settings nav) and catch-up skips. No GitHub reads.
  */
 export function useBaselineConfig(projectId: string, enabled = true) {

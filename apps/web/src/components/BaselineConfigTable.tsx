@@ -38,7 +38,7 @@ const GROUPS: { id: BaselineItemGroup; title: string }[] = [
 type DriftByPath = Map<string, string[]>;
 
 /**
- * Project settings → Baseline's config table (AI-586, ADR-0217): every baseline item with its
+ * Project settings → Platform files config table (AI-586, ADR-0217): every baseline item with its
  * state (Follow, Off, Keep local), reason and drift; security-floor items are locked. Off and keep
  * local ask for a reason before saving; each save is in Settings changes with Revert. MCP:
  * `get_baseline_config`, `set_baseline_item`, `set_catch_up_skip`.
@@ -51,7 +51,7 @@ export function BaselineConfigTable({ projectId }: { projectId: string }) {
     return (
       <QueryError
         error={config.error}
-        what="the baseline configuration"
+        what="the platform files configuration"
         onRetry={() => void config.refetch()}
       />
     );
@@ -64,15 +64,16 @@ export function BaselineConfigTable({ projectId }: { projectId: string }) {
     }
   }
   return (
-    <section aria-label="Baseline configuration" className="space-y-3">
+    <section aria-label="Platform files configuration" className="space-y-3">
       <div className="flex flex-wrap items-baseline gap-2">
         <h4 className="font-medium">Configuration</h4>
         <Badge variant={deviations > 0 ? "attention" : "success"}>
-          {deviations === 0 ? "Follows the baseline" : deviationLabel(deviations)}
+          {deviations === 0 ? "Follows the platform files" : deviationLabel(deviations)}
         </Badge>
         <span className="text-xs text-muted-foreground">
-          Follow: the update PR writes it and drift counts. Off: never written, its required checks
-          dropped. Keep local: the repo's version stays, checks stay required.
+          Follow: the update PR writes it and a difference counts as out of date. Off: never
+          written, its required checks dropped. Keep local: the repo's version stays, checks stay
+          required.
         </span>
       </div>
       {floorIgnored.length > 0 && (
@@ -82,7 +83,7 @@ export function BaselineConfigTable({ projectId }: { projectId: string }) {
       )}
       {stale.length > 0 && (
         <p className="text-xs text-muted-foreground">
-          Ignored, no longer in the baseline: {stale.join(", ")}.
+          Ignored, no longer in the platform files: {stale.join(", ")}.
         </p>
       )}
       {GROUPS.map((g) => {
@@ -151,7 +152,9 @@ function ItemRow({
         {drift.length > 0 && <Badge variant="attention">{drift.join(" · ")}</Badge>}
         {item.floor ? (
           <span className="flex items-center gap-2">
-            <Badge title="Security floor (ADR-0217): always follows the baseline">Locked</Badge>
+            <Badge title="Security floor (ADR-0217): always follows the platform files">
+              Locked
+            </Badge>
             <span className="text-xs text-muted-foreground">Follows</span>
           </span>
         ) : (

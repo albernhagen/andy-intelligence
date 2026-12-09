@@ -68,11 +68,20 @@ describe("glossary/terms", () => {
       { code: 'const e = <div className="story" />;', options: terms },
       { code: 'const h = "history and storage";', options: terms },
       { code: 'const n = "3 stories";', options: [{ terms: [] }] },
+      // Part of a name (route, path, id, class), a compared id, a log line (AI-689).
+      { code: 'const r = "/api/story-list/story/x.story.json items-story";', options: terms },
+      { code: 'if (s.id === "story") f(); switch (k) { case "story": break; }', options: terms },
+      { code: 'log("INFO", "story opened"); console.log(`story ${x}`);', options: terms },
+      { code: 'const k = ["story", id]; const h = "/p/x/settings#story";', options: terms },
+      { code: 'log(e ? "ERROR" : "INFO", e ? "story failed" : "story empty");', options: terms },
     ],
     invalid: [
       { code: 'const a = "3 stories";', options: terms, errors: [{ messageId: "synonym" }] },
       { code: "const t = `Each ${x} Story`;", options: terms, errors: [{ messageId: "synonym" }] },
       { code: "const j = <p>One story</p>;", options: terms, errors: [{ messageId: "synonym" }] },
+      { code: 'const t = { title: "Story" };', options: terms, errors: [{ messageId: "synonym" }] },
+      { code: 'const z = ["Story."];', options: terms, errors: [{ messageId: "synonym" }] },
+      { code: 'throw new Error("no story");', options: terms, errors: [{ messageId: "synonym" }] },
       {
         code: 'const l = <b aria-label="Open the story" />;',
         options: terms,

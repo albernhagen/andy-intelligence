@@ -29,9 +29,9 @@ const BASE: Record<OnboardingStepKey, Base> = {
   },
   baseline_pr: {
     key: "baseline_pr",
-    label: "Merge the baseline PR",
+    label: "Merge the platform files PR",
     instruction:
-      "Review and merge the App's baseline PR: it opens when the repo is added and holds every missing baseline file, workflows included. Nothing to run.",
+      "Review and merge the App's platform files PR: it opens when the repo is added and holds every missing platform file, workflows included. Nothing to run.",
     commands: [],
     link: { label: "Open the repo's pull requests", url: gh("/pulls") },
     how: "live",
@@ -40,7 +40,7 @@ const BASE: Record<OnboardingStepKey, Base> = {
     key: "repo_settings",
     label: "Apply the repo settings",
     instruction:
-      "The App applies these when the baseline PR merges: the baseline rulesets, labels and security settings. Nothing to run; this step reads done from the repo. If the App can't, Needs-you says why, and merging the next baseline PR retries.",
+      "The App applies these when the platform files PR merges: the platform rulesets, labels and security settings. Nothing to run; this step reads done from the repo. If the App can't, Needs-you says why, and merging the next platform files PR retries.",
     commands: [],
     link: { label: "Open the repo's rulesets", url: gh("/settings/rules") },
     how: "live",
@@ -57,7 +57,7 @@ const BASE: Record<OnboardingStepKey, Base> = {
     key: "reusable_workflows",
     label: "Allow reusable workflows",
     instruction:
-      "The App applies these when the baseline PR merges: the Actions settings: all actions and reusable workflows allowed, workflows read-only. Nothing to run; this step reads done from the repo. If the App can't, Needs-you says why, and merging the next baseline PR retries.",
+      "The App applies these when the platform files PR merges: the Actions settings: all actions and reusable workflows allowed, workflows read-only. Nothing to run; this step reads done from the repo. If the App can't, Needs-you says why, and merging the next platform files PR retries.",
     commands: [],
     link: { label: "Open Actions settings", url: gh("/settings/actions") },
     how: "live",
@@ -110,7 +110,7 @@ const BASE: Record<OnboardingStepKey, Base> = {
 
 const CHECKS: Partial<Record<OnboardingStepKey, string[]>> = {
   repo_app: ["Project has a repo", "GitHub App installed on the repo"],
-  baseline_pr: ["agent-run.yml on main", "Every baseline file on main"],
+  baseline_pr: ["agent-run.yml on main", "Every platform file on main"],
   repo_settings: ["Ruleset protect-main active"],
   deploy_env: ["Deploy kind none"],
   agent_environment: ["Environment agent exists", "Deployment branches: main only"],

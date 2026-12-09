@@ -283,7 +283,7 @@ describe("one source repeating (AI-680)", () => {
     );
     expect(impact.recommendation.verdict).toBe("reject");
     expect(impact.recommendation.why).toBe(
-      "One file repeating, not a pattern: 6 of 6 findings are on `scripts/format-edited-file.mjs`, a platform baseline file the project can't change. A rule here won't fix it; fix the file in the platform (project AI).",
+      "One file repeating, not a pattern: 6 of 6 findings are on `scripts/format-edited-file.mjs`, a platform file the project can't change. A rule here won't fix it; fix the file in the platform (project AI).",
     );
   });
 

@@ -27,7 +27,7 @@ const KIND_TEXT: Record<BaselineDrift["kind"], string> = {
 };
 
 /**
- * Project settings → Baseline (AI-496): each repo's recorded baseline version, its drift from the
+ * Project settings → Platform files (AI-496): each repo's recorded baseline version, its drift from the
  * baseline at the source's main, and Open update PR (the App writes what it may; workflows and
  * agent settings get the CLI command). MCP: `baseline_status`, `open_baseline_update`.
  */
@@ -37,15 +37,21 @@ export function BaselineStatus({ projectId }: { projectId: string }) {
   if (status.isPending) return <Loading />;
   if (status.data === undefined || showsError(status))
     return (
-      <QueryError error={status.error} what="the baseline" onRetry={() => void status.refetch()} />
+      <QueryError
+        error={status.error}
+        what="the platform files"
+        onRetry={() => void status.refetch()}
+      />
     );
   const { connected, repos, cli, catchUps, catchUpError } = status.data;
   if (!connected)
-    return <p className="text-sm text-muted-foreground">Connect GitHub to read the baseline.</p>;
+    return (
+      <p className="text-sm text-muted-foreground">Connect GitHub to read the platform files.</p>
+    );
   if (repos.length === 0)
     return <p className="text-sm text-muted-foreground">This project has no repos.</p>;
   return (
-    <section aria-label="Baseline" className="space-y-3">
+    <section aria-label="Platform files" className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <Button
           variant="outline"
@@ -80,7 +86,7 @@ function RepoBaseline({
   if (status.state !== "read") {
     const text =
       status.state === "source"
-        ? "The baseline's own repo: it keeps its own files."
+        ? "The platform source repo: it keeps its own files."
         : status.state === "skipped"
           ? `Not checked: ${status.error ?? "over the repo cap"}.`
           : `Couldn't read it: ${status.error ?? "unknown error"}.`;
@@ -110,12 +116,15 @@ function RepoBaseline({
       <p className="text-xs text-muted-foreground">
         Version {short(record?.version ?? null)}
         {record?.updated ? ` (${dateOnly(record.updated)})` : ""}
-        {record === null ? ": no .andy/baseline.json" : ""} · baseline at main{" "}
+        {record === null ? ": no .andy/baseline.json" : ""} · platform files at main{" "}
         {short(status.latest)}
         {status.behind ? " (newer)" : ""} · checked {dateTime(status.readAt)}
       </p>
       {drift.length > 0 && (
-        <ul aria-label={`${status.repo} drift`} className="divide-y divide-border">
+        <ul
+          aria-label={`${status.repo} out-of-date platform files`}
+          className="divide-y divide-border"
+        >
           {drift.map((d) => (
             <li key={`${d.path}:${d.kind}`} className="flex flex-wrap items-baseline gap-2 py-1">
               <Badge variant="default">{KIND_TEXT[d.kind]}</Badge>
@@ -138,10 +147,10 @@ function RepoBaseline({
               )}
               {d.baselineMoved && (
                 <span className="text-xs">
-                  <Badge variant="attention">Baseline moved since you kept yours</Badge>{" "}
+                  <Badge variant="attention">Platform files changed since you kept yours</Badge>{" "}
                   {d.diffUrl && (
                     <a className="underline" href={d.diffUrl} target="_blank" rel="noreferrer">
-                      See the baseline's changes
+                      See the platform files' changes
                     </a>
                   )}
                 </span>
@@ -161,7 +170,7 @@ function RepoBaseline({
             Review and merge PR #{status.openPr.number}
           </a>{" "}
           <span className="text-xs text-muted-foreground">
-            The open update PR: merging it clears this drift.
+            The open update PR: merging it brings these files up to date.
           </span>
         </p>
       )}
@@ -198,8 +207,9 @@ function RepoBaseline({
             </a>
           )}
           <span className="text-xs text-muted-foreground">
-            The App also opens this PR on its own after each baseline change, one at a time. Because
-            the App wrote it, GitHub asks for your approval as code owner: approve it, then merge.
+            The App also opens this PR on its own after each platform files change, one at a time.
+            Because the App wrote it, GitHub asks for your approval as code owner: approve it, then
+            merge.
           </span>
         </div>
       )}
@@ -224,7 +234,7 @@ const APPLY_TEXT = {
 } as const;
 
 /**
- * Apply settings (AI-694): the App applies the baseline GitHub settings (ruleset and required
+ * Apply settings (AI-694): the App applies the platform GitHub settings (ruleset and required
  * checks included) for the version this repo records. The same apply runs when an update PR
  * merges; this retries one that couldn't finish, and clears its Needs-you ticket.
  */
