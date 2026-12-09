@@ -281,6 +281,7 @@ describe("routing settings (AI-239)", () => {
       ideate: "inline",
       refine: "inline",
       epic: "inline",
+      chat: "inline",
     });
     const read = await call("get_routing", { project: "AI" });
     expect(read.data.project.effective.modes.brief).toBe("agent");
@@ -290,6 +291,17 @@ describe("routing settings (AI-239)", () => {
     expect(((await res.json()) as { modes: Record<string, string> }).modes.brief).toBe("agent");
     const bad = await call("set_step_mode", { project: "ai", step: "build", mode: "inline" });
     expect(bad.isError).toBe(true);
+  });
+
+  it("GivenTheChatSetOverMcp_WhenRead_ThenItsModeAndTierMatchTheWebs", async () => {
+    const { call } = await setup();
+    const mode = await call("set_step_mode", { project: "ai", step: "chat", mode: "agent" });
+    expect(mode.isError).toBe(false);
+    const tier = await call("set_step_tier", { project: "ai", step: "chat", tier: "fast" });
+    expect(tier.isError).toBe(false);
+    const read = await call("get_routing", { project: "AI" });
+    expect(read.data.project.effective.modes.chat).toBe("agent");
+    expect(read.data.project.effective.steps.chat).toBe("fast");
   });
 
   it("GivenLSetToFrontierOverMcp_WhenTheWebSavesWithoutSizeTiers_ThenItStays", async () => {

@@ -8,6 +8,7 @@ import {
   BASELINE_CLI,
   baselineRecord,
   deployFlags,
+  forRepo,
   mergeLines,
   normalizePins,
   presentGroups,
@@ -58,7 +59,7 @@ export function planBaselinePr(
   const skipped = [];
   const held = [];
 
-  for (const f of rendered.managed) {
+  for (const f of forRepo(rendered.managed, (p) => read(p) !== null)) {
     if (left.has(f.path)) continue;
     const have = read(f.path);
     if (holdWorkflows && HELD_BY_APP.test(f.path)) {
@@ -157,7 +158,7 @@ export function heldToAdd(rendered, exists) {
 /** Every path `planBaselinePr` reads from the target repo. */
 export function pathsToRead(rendered) {
   return [
-    ...rendered.managed.map((f) => f.path),
+    ...rendered.managed.flatMap((f) => (f.ifRepoHas ? [f.path, f.ifRepoHas] : [f.path])),
     ...rendered.lines.map((f) => f.path),
     ...rendered.seed.map((f) => f.path),
     "package.json",
@@ -229,6 +230,23 @@ export function baselineReleaseNote(ref) {
   ].join("\n");
 }
 
+/**
+ * The Risks and How verified sections every baseline PR ends with (AI-666: the `release-note`
+ * check fails a PR without them; names from `PR_SECTIONS` in packages/domain/src/release-note.ts,
+ * held equal by plan.test.mjs's sibling in the domain tests).
+ */
+export function baselinePrSections(ref) {
+  return [
+    "## Risks",
+    "",
+    "Changed workflows and required checks can block this repo's merges until they pass; a new check may fail on code that passed before.",
+    "",
+    "## How verified",
+    "",
+    `Every file is copied unchanged from the baseline \`${ref}\`, where its own checks passed. This repo's checks run on this PR with the new workflows.`,
+  ].join("\n");
+}
+
 /** Markdown for the PR description: what was applied, differs, was skipped or left out. */
 export function renderReport({ repo, source, sha, ref, plan, settings, appAccess = null }) {
   const section = (title, entries, empty) =>
@@ -238,8 +256,8 @@ export function renderReport({ repo, source, sha, ref, plan, settings, appAccess
     : "the App's installation page";
   const parts = [
     baselineReleaseNote(ref),
-    "## Project baseline",
-    `From \`${source}\` at \`${sha.slice(0, 7)}\` (\`${ref}\`), opened by the andy-intelligence App when this repo was registered (AI-113). It holds every missing baseline file, workflows and agent settings included (AI-563); nothing already here is overwritten. It never merges on its own: workflows and agent settings are kept paths, so Andy reviews and merges it.`,
+    "## Summary",
+    `Adds the baseline: the workflows, check configs and agent settings andy-intelligence keeps the same in every repo it manages. Opened by the andy-intelligence GitHub App when this repo was registered, from \`${source}\` at \`${sha.slice(0, 7)}\` (\`${ref}\`). Files already in the repo are left alone. It never merges on its own: Andy reviews and merges it, because it changes workflows and agent settings.`,
     section("Applied", plan.applied, "Nothing: every file the App may write is already here."),
     section("Differs: left unchanged", plan.differs, "Nothing."),
     section("Skipped", plan.skipped, "Nothing."),
@@ -255,6 +273,7 @@ export function renderReport({ repo, source, sha, ref, plan, settings, appAccess
           ].join("\n"),
         ]),
     `### GitHub settings: report only\n\n${settingsReport(settings, repo)}`,
+    baselinePrSections(ref),
   ];
   return `${parts.join("\n\n")}\n`;
 }

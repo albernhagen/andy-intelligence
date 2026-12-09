@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   BASELINE_FILES,
+  CONDITIONAL_BASELINE_FILES,
   NOT_YET_M6,
   setupChecklist,
   type RepoFacts,
@@ -119,10 +120,11 @@ describe("setupChecklist", () => {
   it("GivenTheBaselineManifest_WhenComparedWithBaselineFiles_ThenTheyListTheSameManagedFiles", () => {
     const manifest = JSON.parse(
       readFileSync(new URL("../../../platform/baseline/manifest.json", import.meta.url), "utf8"),
-    ) as { managed: { path: string; deployKind?: string }[] };
+    ) as { managed: { path: string; deployKind?: string; ifRepoHas?: string }[] };
     const kinds = new Set(["none", ...manifest.managed.flatMap((f) => f.deployKind ?? [])]);
+    // AI-681: a file only for repos with some path (ifRepoHas) isn't in every repo either.
     const inEveryRepo = (path: string) =>
-      manifest.managed.some((f) => f.path === path && !f.deployKind) ||
+      manifest.managed.some((f) => f.path === path && !f.deployKind && !f.ifRepoHas) ||
       [...kinds].every((k) => manifest.managed.some((f) => f.path === path && f.deployKind === k));
 
     // Files for one deploy kind only (AI-206: M6.17) aren't in every repo, so they don't count; a
@@ -130,5 +132,9 @@ describe("setupChecklist", () => {
     expect([...BASELINE_FILES]).toEqual([
       ...new Set(manifest.managed.filter((f) => inEveryRepo(f.path)).map((f) => f.path)),
     ]);
+    // AI-681: files only for repos with some path are still baseline files (platform feedback).
+    expect([...CONDITIONAL_BASELINE_FILES]).toEqual(
+      manifest.managed.filter((f) => f.ifRepoHas).map((f) => f.path),
+    );
   });
 });

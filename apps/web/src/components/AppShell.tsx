@@ -42,6 +42,7 @@ import {
   type Scope,
   type Section,
 } from "@/lib/scope";
+import type { NewKind } from "@/lib/shortcuts";
 import { destinations, settingsLinks, type NavItem } from "@/lib/shell-routes";
 import {
   PROJECT_SETTINGS_SECTIONS,
@@ -55,6 +56,7 @@ import { KeyTile, ProjectMark } from "@/components/ProjectMark";
 import { cn } from "@/lib/utils";
 import { Brand, LogoMark } from "@/components/Logo";
 import { WriteProgress } from "@/components/WriteProgress";
+import { NewButton, NewDialog } from "@/components/NewDialog";
 
 /** Extra header controls from outside the router (the signed-in App adds Sign out). */
 export const HeaderEndContext = createContext<ReactNode>(null);
@@ -88,6 +90,16 @@ function ShellLayout() {
   const phone = useIsPhone();
   const headerEnd = useContext(HeaderEndContext);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  // The New dialog (AI-632, AI-682): open, and which kind it starts on.
+  const [newOpen, setNewOpen] = useState(false);
+  const [newKind, setNewKind] = useState<NewKind>("ticket");
+  const openNew = (what: NewKind = "ticket") => {
+    // A shortcut pressed while it is open must not restart it mid-flow (PR 693 review).
+    if (newOpen) return;
+    setNewKind(what);
+    setNewOpen(true);
+  };
+  const openNewTicket = () => openNew("ticket");
   const links = destinations(scope, pathname, section);
   const settings = settingsLinks(scope, pathname);
   const shortcuts = (
@@ -98,7 +110,9 @@ function ShellLayout() {
         section={section}
         paletteOpen={paletteOpen}
         setPaletteOpen={setPaletteOpen}
+        openNew={openNew}
       />
+      <NewDialog open={newOpen} onOpenChange={setNewOpen} scope={scope} initialKind={newKind} />
     </>
   );
 
@@ -121,7 +135,12 @@ function ShellLayout() {
         <main className="px-4 py-4 pb-[calc(5rem+env(safe-area-inset-bottom))]">
           <Outlet />
         </main>
-        <PhoneNav links={links} settings={settings} headerEnd={headerEnd} />
+        <PhoneNav
+          links={links}
+          settings={settings}
+          headerEnd={headerEnd}
+          onNewTicket={openNewTicket}
+        />
         {shortcuts}
       </div>
     );
@@ -136,6 +155,7 @@ function ShellLayout() {
         settings={settings}
         headerEnd={headerEnd}
         openPalette={() => setPaletteOpen(true)}
+        openNewTicket={openNewTicket}
       />
       <div className="min-w-0 flex-1">
         <WriteProgress />
@@ -180,14 +200,17 @@ function Sidebar(props: {
   settings: NavItem[];
   headerEnd: ReactNode;
   openPalette: () => void;
+  openNewTicket: () => void;
 }) {
-  const { scope, section, pathname, links, settings, headerEnd, openPalette } = props;
+  const { scope, section, pathname, links, settings, headerEnd, openPalette, openNewTicket } =
+    props;
   const counts = useWaitingCounts();
   const inboxCount = waitingInScope(counts, scope);
   return (
     <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col overflow-y-auto border-r border-border bg-muted px-2 py-3">
       <Brand className="mb-2 h-8 px-2" />
       <ProjectPicker scope={scope} section={section ?? "inbox"} wide />
+      <NewButton className="mx-2 mt-2" onClick={openNewTicket} />
       <nav aria-label="Main" aria-busy={!counts} className="mt-2 flex flex-col gap-0.5">
         {links.map((l) => (
           <SideLink key={l.label} item={l} count={l.label === "Inbox" ? inboxCount : null} />
@@ -363,8 +386,13 @@ function SideLink({
  * Phone navigation: a bottom bar in thumb reach, 44px targets, the rest under More. Below the
  * ticket panel (z-30), so a panel opened full-screen covers it until closed.
  */
-function PhoneNav(props: { links: NavItem[]; settings: NavItem[]; headerEnd: ReactNode }) {
-  const { links, settings, headerEnd } = props;
+function PhoneNav(props: {
+  links: NavItem[];
+  settings: NavItem[];
+  headerEnd: ReactNode;
+  onNewTicket: () => void;
+}) {
+  const { links, settings, headerEnd, onNewTicket } = props;
   const navigate = useNavigate();
   const more = links.filter((l) => !l.icon);
   const item = (l: NavItem) => (
@@ -396,6 +424,11 @@ function PhoneNav(props: { links: NavItem[]; settings: NavItem[]; headerEnd: Rea
             {label}
           </Link>
         ))}
+      {/* AI-632: New ticket from any screen; the header has no room left at 390 px. */}
+      <button type="button" onClick={onNewTicket} className={cn(target, "text-primary")}>
+        <Plus aria-hidden className="size-5" />
+        New
+      </button>
       <DropdownMenu>
         <DropdownMenuTrigger
           className={cn(

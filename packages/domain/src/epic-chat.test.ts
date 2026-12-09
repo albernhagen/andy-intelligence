@@ -1,4 +1,4 @@
-import { EPIC_CHAT_LIMITS } from "@andy/contracts";
+import { BREAKDOWN_LIMITS, EPIC_CHAT_LIMITS } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
 import {
   EPIC_CHAT_SYSTEM,
@@ -24,6 +24,17 @@ describe("epic chat", () => {
   it("GivenTheTool_ThenTheSystemNamesItAndItsSchemaIsAnObject", () => {
     expect(EPIC_CHAT_SYSTEM).toContain(PROPOSE_TICKETS_TOOL.name);
     expect(PROPOSE_TICKETS_TOOL.inputSchema).toMatchObject({ type: "object" });
+    // AI-636: the draft leads with what, why and how.
+    expect(PROPOSE_TICKETS_TOOL.inputSchema).toMatchObject({
+      properties: { overview: { required: ["what", "why", "how"] } },
+    });
+    expect(EPIC_CHAT_SYSTEM).toContain("- overview: the epic at a glance");
+    // AI-638: further epics go in split, which Andy keeps or drops on approval.
+    expect(PROPOSE_TICKETS_TOOL.inputSchema).toMatchObject({
+      properties: { split: { maxItems: BREAKDOWN_LIMITS.split } },
+    });
+    expect(EPIC_CHAT_SYSTEM).toContain("name each further epic in split");
+    expect(EPIC_CHAT_SYSTEM).not.toContain("**Split**");
   });
 
   it("GivenALongBriefWithTags_WhenSent_ThenItIsCutEscapedAndMarked", () => {

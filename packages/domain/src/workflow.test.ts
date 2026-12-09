@@ -391,6 +391,19 @@ function ticket(over: Partial<TicketWorkflowInput> = {}): TicketWorkflowInput {
 }
 
 describe("ticketWorkflow", () => {
+  it("GivenDoneButNotVerified_WhenComputed_ThenTheHeadlineSaysSoAndNamesTheNextStep", () => {
+    const w = ticketWorkflow(
+      ticket({ stage: "done", deploys: true, verification: "not_verified" }),
+      NOW,
+    );
+    expect(w.headline).toBe("Done: deployed, not verified.");
+    expect(w.next).toContain("Check it on the deployed app");
+    expect(w.actor).toBe("nobody");
+    expect(ticketWorkflow(ticket({ stage: "done", verification: "verified" }), NOW).headline).toBe(
+      "Done.",
+    );
+  });
+
   it("GivenIdeas_WhenDerived_ThenAndyMovesItToUpNext", () => {
     const w = ticketWorkflow(ticket(), NOW);
     expect(w).toMatchObject({ current: "refine", actor: "andy" });

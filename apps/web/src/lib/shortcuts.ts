@@ -14,7 +14,13 @@
 
 /** What the command palette (AI-370) runs for a shortcut; none for keys that act on a focused item. */
 export type ShortcutCommand =
-  { kind: "go"; target: GoTarget } | { kind: "move"; delta: 1 | -1 } | { kind: "help" };
+  | { kind: "go"; target: GoTarget }
+  | { kind: "move"; delta: 1 | -1 }
+  | { kind: "help" }
+  | { kind: "new"; what: NewKind };
+
+/** What the shell's New dialog creates (AI-632 ticket; AI-682 milestone and epic). */
+export type NewKind = "ticket" | "milestone" | "epic";
 
 export interface Shortcut {
   keys: string;
@@ -33,6 +39,9 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: "Enter", does: "Open the focused ticket; on a focused answer, choose it" },
   { keys: "a", does: "Focus the answer field of the picked ticket" },
   { keys: "1–9", does: "Focus the answer with that key (Enter chooses it)" },
+  { keys: "c", does: "New ticket", command: { kind: "new", what: "ticket" } },
+  { keys: "m", does: "New milestone", command: { kind: "new", what: "milestone" } },
+  { keys: "e", does: "New epic", command: { kind: "new", what: "epic" } },
   { keys: "g i", does: "Go to the inbox", command: { kind: "go", target: "inbox" } },
   { keys: "g b", does: "Go to the board", command: { kind: "go", target: "board" } },
   { keys: "g r", does: "Go to the roadmap", command: { kind: "go", target: "roadmap" } },
@@ -51,6 +60,7 @@ export const SEQUENCE_MS = 1500;
 
 export type GoTarget = "inbox" | "board" | "roadmap";
 const GO_KEYS: Record<string, GoTarget> = { i: "inbox", b: "board", r: "roadmap" };
+const NEW_KEYS: Record<string, NewKind> = { c: "ticket", m: "milestone", e: "epic" };
 
 /** Typing in a field (or an editable element) never triggers a shortcut. */
 export function isTyping(target: EventTarget | null): boolean {
@@ -93,7 +103,8 @@ export function moveFocus(delta: 1 | -1, root: ParentNode = document): boolean {
   if (items.length === 0) return false;
   const at = items.indexOf(currentItem() as HTMLElement);
   const next = at === -1 ? (delta === 1 ? 0 : items.length - 1) : at + delta;
-  const target = items[Math.min(Math.max(next, 0), items.length - 1)]!;
+  const target = items[Math.min(Math.max(next, 0), items.length - 1)];
+  if (!target) return false;
   focus(target);
   return true;
 }
@@ -128,6 +139,8 @@ function focusInItem(selector: string, index = 0): boolean {
 export interface ShortcutActions {
   go: (target: GoTarget) => void;
   toggleHelp: () => void;
+  /** Opens the New dialog on a ticket (`c`, AI-632), milestone (`m`) or epic (`e`, AI-682). */
+  create?: (what: NewKind) => void;
   /** True while the `?` list is open: only `?` (and its own Esc) work then. */
   helpOpen?: () => boolean;
 }
@@ -149,11 +162,13 @@ export function shortcutHandler(actions: ShortcutActions, now: () => number = Da
     }
     const pendingG = gAt !== null && now() - gAt <= SEQUENCE_MS;
     gAt = null;
-    if (pendingG && GO_KEYS[e.key]) {
+    const goTo = pendingG ? GO_KEYS[e.key] : undefined;
+    if (goTo) {
       e.preventDefault();
-      actions.go(GO_KEYS[e.key]!);
+      actions.go(goTo);
       return;
     }
+    const newKind = NEW_KEYS[e.key];
     let handled = false;
     if (e.key === "g") {
       gAt = now();
@@ -165,6 +180,9 @@ export function shortcutHandler(actions: ShortcutActions, now: () => number = Da
       handled = moveFocus(e.key === "j" ? 1 : -1);
     } else if (e.key === "Enter") {
       handled = openItem();
+    } else if (newKind && actions.create) {
+      actions.create(newKind);
+      handled = true;
     } else if (e.key === "a") {
       handled = focusInItem("[data-nav-answer]");
     } else if (/^[1-9]$/.test(e.key)) {

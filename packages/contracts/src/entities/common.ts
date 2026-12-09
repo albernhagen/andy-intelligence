@@ -69,6 +69,8 @@ export type HarnessKey = z.infer<typeof HarnessKey>;
  * `architecture-review`, `design-review` and `product-review` (AI-588, ADR-0221) are the weekly
  * system reviews: read-only, project-level (no ticket); one step per review type, so each loads its
  * own procedure and has its own tier.
+ * `chat` (AI-644, ADR-0234) is one turn of Chat with Andy Intelligence, the drawer opened from any
+ * item or the project; its runs carry no ticket, as every chat step's.
  */
 export const RunStep = z.enum([
   "refine",
@@ -95,6 +97,7 @@ export const RunStep = z.enum([
   "design-review",
   "product-review",
   "summary-chat",
+  "chat",
 ]);
 export type RunStep = z.infer<typeof RunStep>;
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Question, Run, Ticket, TicketEvent } from "@andy/contracts";
 import {
   canArchive,
+  firstSentence,
   describeEvent,
   dropMove,
   groupByStage,
@@ -195,5 +196,31 @@ describe("timeline", () => {
   it("GivenARunWithNoTimestamp_WhenMerged_ThenItGoesLast", () => {
     const items = timeline([event({ id: "e", createdAt: at(9) })], [run({ id: "new" })]);
     expect(items.map((i) => i.kind)).toEqual(["event", "run"]);
+  });
+});
+
+describe("firstSentence", () => {
+  it("GivenABody_WhenPreviewed_ThenItsFirstSentenceShows", () => {
+    expect(firstSentence("Moves the API. Then drops the binary.")).toBe("Moves the API.");
+  });
+
+  it("GivenAHeadingFirst_WhenPreviewed_ThenTheFirstParagraphShows", () => {
+    expect(firstSentence("## Why\n\nNWS needs a User-Agent.\nMore.")).toBe(
+      "NWS needs a User-Agent.",
+    );
+  });
+
+  it("GivenAListFirst_WhenPreviewed_ThenTheMarkersAreDropped", () => {
+    expect(firstSentence("- one thing\n- another")).toBe("one thing another");
+  });
+
+  it("GivenALongSentence_WhenPreviewed_ThenItIsCutWithAnEllipsis", () => {
+    const out = firstSentence("a".repeat(300), 20);
+    expect(out).toHaveLength(20);
+    expect(out.endsWith("…")).toBe(true);
+  });
+
+  it("GivenAVersionNumber_WhenPreviewed_ThenTheDotIsNotASentenceEnd", () => {
+    expect(firstSentence("Bump to 1.2 now. Later more.")).toBe("Bump to 1.2 now.");
   });
 });

@@ -106,7 +106,8 @@ export function deployFlags({ deployKind = "none", environments = "prod-only" })
  * Renders the manifest. `read(from)` returns a source file's text at the pinned commit. An entry
  * with `deployKind` is rendered only for a project of that kind (ADR-0114: a `none` project gets
  * no deploy files), one with `environments` only for a project with that policy (AI-109: the
- * `cloud-run` template root has one environment or two). A new kind adds its own entries here,
+ * `cloud-run` template root has one environment or two). A managed entry's `ifRepoHas` rides
+ * along: `forRepo` drops it where the repo lacks that path. A new kind adds its own entries here,
  * never code. Defaults: `none`, `prod-only`.
  * Returns { managed, lines, seed, starter }, each a list of { path, content } (lines: { path, lines }).
  */
@@ -126,7 +127,11 @@ export function renderFiles(
     );
   const content = (f) => (f.pin ? pinSources(read(f.from), { source, sha, ref }) : read(f.from));
   return {
-    managed: pick(manifest.managed).map((f) => ({ path: f.path, content: content(f) })),
+    managed: pick(manifest.managed).map((f) => ({
+      path: f.path,
+      content: content(f),
+      ...(f.ifRepoHas ? { ifRepoHas: f.ifRepoHas } : {}),
+    })),
     lines: pick(manifest.lines).map((f) => ({
       path: f.path,
       lines: requiredLines(read(f.from)),
@@ -139,6 +144,15 @@ export function renderFiles(
     })),
     starter: pick(manifest.starter).map((f) => ({ path: f.path, content: content(f) })),
   };
+}
+
+/**
+ * The managed files that belong in this repo: one with `ifRepoHas` only where the repo has that
+ * path (AI-681: `scripts/eslint-split.mjs` only in a pnpm workspace, the one place lint calls it).
+ * `exists(path)` says whether the repo has it.
+ */
+export function forRepo(managed, exists) {
+  return managed.filter((f) => !f.ifRepoHas || exists(f.ifRepoHas));
 }
 
 /**
@@ -182,7 +196,7 @@ export function recordedDeployKind(record) {
  */
 export function fileDrift(rendered, readTarget, { source, version }) {
   const drift = [];
-  for (const f of rendered.managed) {
+  for (const f of forRepo(rendered.managed, (p) => readTarget(p) !== null)) {
     const have = readTarget(f.path);
     if (have === null) {
       drift.push({ path: f.path, issue: "missing" });

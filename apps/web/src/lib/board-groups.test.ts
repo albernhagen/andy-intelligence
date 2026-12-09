@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   boardEpics,
   epicOf,
+  epicOpenSizes,
   epicProgress,
   groupByEpic,
   inEpic,
@@ -58,6 +59,18 @@ describe("board groups", () => {
 
   it("GivenAnEpicWithACancelledChild_WhenProgressIsCounted_ThenCancelledIsLeftOut", () => {
     expect(epicProgress("AI-10", all)).toEqual({ done: 1, total: 2 });
+  });
+
+  it("GivenAnEpicWithSizedChildren_WhenItsOpenSizesAreCounted_ThenDoneAndCancelledAreLeftOut", () => {
+    const sized = [
+      ...all,
+      { ...ticket("AI-16", { parentId: "AI-10" }), size: "M" } as Ticket,
+      { ...ticket("AI-17", { parentId: "AI-10", stage: "done" }), size: "L" } as Ticket,
+      ticket("AI-18", { parentId: "AI-10", type: "epic" }),
+    ];
+    // AI-11 is open and unsized, AI-16 open M; AI-13, AI-17 done, AI-15 cancelled, AI-18 an epic.
+    expect(epicOpenSizes("AI-10", sized)).toEqual({ S: 0, M: 1, L: 0, unsized: 1 });
+    expect(epicOpenSizes("AI-99", sized)).toEqual({ S: 0, M: 0, L: 0, unsized: 0 });
   });
 
   it("GivenTwoCards_WhenComparedForAGroup_ThenTheSameEpicMatchesAndNoEpicMatchesNoEpic", () => {

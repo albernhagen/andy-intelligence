@@ -28,6 +28,11 @@ const breakdown: EpicBreakdown = {
   epicId: EPIC_ID,
   status: "proposed",
   proposal: {
+    overview: {
+      what: "Backups are proven to restore, failures page on-call, and a copy lives in a second region.",
+      why: "A backup nobody has restored is a guess; this milestone's outcome depends on a tested restore.",
+      how: "Drill a restore first, alert on failures using the drill's check, then add the cross-region copy.",
+    },
     summary:
       "Prove a restore first, then alert on failures, then copy backups to a second region. Three tickets; the alert waits on the drill so it can reuse its check.",
     tickets: [
@@ -73,6 +78,8 @@ const breakdown: EpicBreakdown = {
   questionIds: [],
   approvalLeaseUntil: null,
   toUpNext: false,
+  splitKept: null,
+  splitEpicIds: [],
   updatedAt: AT,
 };
 
@@ -222,6 +229,13 @@ test.describe("desktop", () => {
     await withBreakdown(page, breakdown);
     const section = await openPanel(page);
     await expect(section.getByRole("button", { name: "Approve: create 3 tickets" })).toBeVisible();
+    // AI-636: the overview leads; drafted tickets are rows that open to their details.
+    await expect(section.getByRole("region", { name: "Overview" })).toBeVisible();
+    const first = section.getByRole("listitem", { name: "1. Monthly restore drill" });
+    await expect(first.getByText("A restore runs on the first of each month")).toBeHidden();
+    await first.getByRole("button").first().click();
+    await expect(first.getByText("A restore runs on the first of each month")).toBeVisible();
+    await first.getByRole("button").first().click();
     // AI-534: a waiting breakdown leads the panel, above the outcome and description.
     const outcome = await page.getByRole("region", { name: "Outcome" }).boundingBox();
     expect((await section.boundingBox())!.y).toBeLessThan(outcome!.y);

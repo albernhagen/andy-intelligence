@@ -762,6 +762,17 @@ describe("RunService", () => {
       expect(host.workflowRuns.size).toBe(MAX_REFINE_RUNS_PER_TICKET);
     });
 
+    it("GivenTheRefineCapIsReached_WhenAndyStartsOne_ThenItRuns", async () => {
+      // AI-656, ADR-0191: the per-ticket cap bounds automatic spend, not Andy's own start.
+      for (let i = 0; i < MAX_REFINE_RUNS_PER_TICKET; i++) {
+        const run = await service.start(projectId, ticketId, "refine");
+        await service.report(run.id, await callerOf(run.id), refined(null));
+      }
+      const run = await service.request(projectId, ticketId, "refine", "user:uid-1");
+      expect(run.step).toBe("refine");
+      expect(host.workflowRuns.size).toBe(MAX_REFINE_RUNS_PER_TICKET + 1);
+    });
+
     it("GivenAnsweredQuestions_WhenRefinedAgain_ThenThePromptCarriesTheAnswers", async () => {
       await finish(good);
       for (const q of await tracker.listQuestions({ ticketId })) {

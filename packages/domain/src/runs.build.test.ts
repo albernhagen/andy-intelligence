@@ -8,6 +8,7 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { branchFor } from "./builds";
 import { RunService, type RunResult } from "./runs";
+import { needsYouAction, needsYouAdvice } from "./needs-you-reason";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
 import type { DomainError } from "./tickets";
 
@@ -203,6 +204,46 @@ describe("RunService build runs", () => {
     expect(events.some((e) => e.body?.includes(`its branch ${retryBranch} is kept`))).toBe(true);
   });
 
+  it("GivenTheExecutorRefusedTheAgentsChange_WhenReported_ThenTheTicketShowsTheExecutorsReasonNotTheAgentsSummary", async () => {
+    // AI-652: MEDI-12's agent succeeded, the executor refused its 23 MB patch, and the ticket
+    // showed the agent's own summary ("Moved the Go API…") as the reason.
+    const { ticket, run } = await started();
+    const why = "The change's added and edited files are 23178325 bytes; the cap is 5242880.";
+    const failed = { status: "failed" as const, executorError: why, summary: `${why}\n\nagent` };
+    await report(run, failed);
+    expect((await runs.get(run.id))!.error).toBe(why);
+    // AI-656: the same refusal would repeat, so no automatic retry starts.
+    expect((await runs.listForTicket(projectId, ticket.id)).map((r) => r.attempt)).toEqual([1]);
+    const flagged = (await tracker.getTicket(projectId, ticket.id))!;
+    // AI-653: the executor's own reason makes it the platform's fault: no restart is offered.
+    expect(flagged.needsYouReason).toMatchObject({
+      kind: "platform_failed",
+      reason: why,
+      failure: { cause: "executor_limit", evidence: why, platform: true },
+    });
+    const advice = needsYouAdvice(flagged)!;
+    expect(advice.headline).toBe("The executor refused the build task's change");
+    expect(needsYouAction(advice, null)?.kind).not.toBe("start");
+    const comments = (await tracker.listEvents(projectId, ticket.id)).map((e) => e.body ?? "");
+    expect(comments.some((b) => b.startsWith(`The build task failed. ${why}`))).toBe(true);
+    expect(
+      comments.some((b) =>
+        b.endsWith(
+          "The platform is at fault (executor limit): starting it again won't help until that is fixed.",
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it("GivenAnAgentThatSucceededButTheExecutorFailedThePublish_WhenReported_ThenTheRunFails", async () => {
+    const { run } = await started();
+    await report(run, { executorError: "The publish job failed (src/a.ts: protected path)." });
+    expect(await runs.get(run.id)).toMatchObject({
+      status: "failed",
+      error: "The publish job failed (src/a.ts: protected path).",
+    });
+  });
+
   it("GivenAChangeToToolingFiles_WhenReported_ThenTheyAreRecordedAndNamedOnTheTicket", async () => {
     const { ticket, run } = await started();
     await report(run, { pullRequest: `${REPO.url}/pull/9`, toolingFiles: ["package.json"] });
@@ -264,5 +305,102 @@ describe("RunService build runs", () => {
     const t = await ticketIn("ready");
     const run = await service.start(projectId, t.id, "build");
     await rejects(service.claimPushGrant(run.id, run.executor!), "run_finished");
+  });
+
+  describe("acting on the failure's cause (AI-654)", () => {
+    const red = {
+      status: "failed" as const,
+      summary: "Tests fail",
+      output: {
+        ...buildOutput,
+        summary: "Board added; one test fails",
+        verification: [
+          { command: "pnpm test", passed: false, output: "board.test.ts: expected 3 rows, got 2" },
+        ],
+      },
+    };
+    const attempts = async (ticketId: string) =>
+      (await runs.listForTicket(projectId, ticketId)).filter((r) => r.step === "build");
+
+    it("GivenABuildWhoseChecksFailed_WhenRetried_ThenTheRetrysPromptCarriesTheFailedChecks", async () => {
+      const { ticket, run } = await started();
+      await report(run, red);
+      expect((await runs.get(run.id))!.failure).toMatchObject({ cause: "checks_failed" });
+      const retry = (await attempts(ticket.id)).find((r) => r.attempt === 2)!;
+      expect(retry.prompt).toContain("<previous-attempt>");
+      expect(retry.prompt).toContain("expected 3 rows, got 2");
+      expect(run.prompt).not.toContain("<previous-attempt>");
+    });
+
+    it("GivenTheRetrysChecksFailToo_WhenReported_ThenTheTicketGoesBackToUpNextWithTheFailure", async () => {
+      const { ticket, run } = await started();
+      await report(run, red);
+      const retry = (await attempts(ticket.id)).find((r) => r.attempt === 2)!;
+      await service.context(retry.id, retry.executor!);
+      await report(retry, red);
+      const back = (await tracker.getTicket(projectId, ticket.id))!;
+      expect(back).toMatchObject({ stage: "backlog", needsAttention: false });
+      expect(back.upNextRank).not.toBeNull();
+      expect(back.sentBackReason).toMatch(/^Its build failed its checks twice: pnpm test: /);
+      const comments = (await tracker.listEvents(projectId, ticket.id)).map((e) => e.body ?? "");
+      expect(comments.some((b) => b.includes("Back to Up next, so refine re-reads"))).toBe(true);
+    });
+
+    it("GivenItWasSentBackOnceAlready_WhenTheChecksFailTwiceAgain_ThenNeedsYou", async () => {
+      const { ticket, run } = await started();
+      await report(run, red);
+      let retry = (await attempts(ticket.id)).find((r) => r.attempt === 2)!;
+      await service.context(retry.id, retry.executor!);
+      await report(retry, red);
+      await tracker.updateTicket(
+        projectId,
+        ticket.id,
+        { stage: { to: "ready", forced: false, reason: null } },
+        "andy",
+      );
+      const second = await service.start(projectId, ticket.id, "build");
+      await service.context(second.id, second.executor!);
+      await report(second, red);
+      retry = (await attempts(ticket.id)).find((r) => r.retryOf === second.id)!;
+      await service.context(retry.id, retry.executor!);
+      await report(retry, red);
+      expect((await tracker.getTicket(projectId, ticket.id))!).toMatchObject({
+        stage: "in_progress",
+        needsAttention: true,
+      });
+    });
+
+    it("GivenAutoRefineIsOff_WhenSentBack_ThenItIsFlaggedToRunRefine", async () => {
+      await tracker.updateProject(projectId, { autoRefine: false });
+      const { ticket, run } = await started();
+      await report(run, red);
+      const retry = (await attempts(ticket.id)).find((r) => r.attempt === 2)!;
+      await service.context(retry.id, retry.executor!);
+      await report(retry, red);
+      const back = (await tracker.getTicket(projectId, ticket.id))!;
+      expect(back).toMatchObject({ stage: "backlog", needsAttention: true });
+      expect(back.needsYouReason).toMatchObject({ kind: "system", cause: "not_ready" });
+    });
+
+    it("GivenAPlatformFailureAndAFixer_WhenReported_ThenNoRetryAndTheTicketWaitsOnTheFix", async () => {
+      const failed = vi.fn(async () => "AI-900");
+      service.setPlatformFixer({ failed, closed: async () => {} });
+      const { ticket, run } = await started();
+      const why = "The change's added and edited files are 23178325 bytes; the cap is 5242880.";
+      await report(run, { status: "failed", executorError: why, summary: why });
+      expect(failed).toHaveBeenCalledWith(expect.objectContaining({ id: run.id }));
+      expect(await attempts(ticket.id)).toHaveLength(1);
+      expect((await tracker.getTicket(projectId, ticket.id))!.needsAttention).toBe(false);
+    });
+
+    it("GivenAPlatformFailureTheFixerCantFile_WhenReported_ThenItIsFlaggedWithoutARetry", async () => {
+      service.setPlatformFixer({ failed: async () => null, closed: async () => {} });
+      const { ticket, run } = await started();
+      const why = "The change is 23178325 bytes; the cap is 5242880";
+      await report(run, { status: "failed", executorError: why, summary: why });
+      // AI-656's fallback: the same refusal would repeat, so Needs-you at once.
+      expect(await attempts(ticket.id)).toHaveLength(1);
+      expect((await tracker.getTicket(projectId, ticket.id))!.needsAttention).toBe(true);
+    });
   });
 });

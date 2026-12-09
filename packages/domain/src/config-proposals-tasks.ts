@@ -5,7 +5,10 @@ import {
   type RunStep,
   type Size,
   type TaskCause,
+  type TaskImpact,
 } from "@andy/contracts";
+import { CHAT_STEPS } from "./chat-route";
+import { taskImpact } from "./config-proposals-impact";
 
 /**
  * Config proposals from agent tasks (AI-459): a cause that repeats on `minTasks` or more of a
@@ -53,9 +56,11 @@ export interface TaskProposal {
   reason: string;
 }
 
-/** Chat turns are direct model calls, not agent tasks (ADR-0171): never counted. */
+const CHAT: ReadonlySet<RunStep> = new Set<RunStep>(CHAT_STEPS);
+
+/** Chat turns (`CHAT_STEPS`) are direct model calls, not agent tasks (ADR-0171): never counted. */
 export function isAgentTask(run: Run): boolean {
-  return !run.step.endsWith("-chat");
+  return !CHAT.has(run.step);
 }
 
 /** `<step>-<cause>`: the group a task falls in, and the proposal's `kind`. */
@@ -181,17 +186,31 @@ export function proposeFromTasks(
   only: ReadonlySet<string> | null = null,
 ): TaskProposal[] {
   const groups = tasksByKind(projectId, runs, tickets, limits, decidedAt);
+  const perStep = new Map<string, number>();
+  for (const r of runs) {
+    if (r.projectId === projectId && isAgentTask(r)) {
+      perStep.set(r.step, (perStep.get(r.step) ?? 0) + 1);
+    }
+  }
   return repeatedTaskKinds(groups, limits.minTasks)
     .filter((kind) => only === null || only.has(kind))
     .slice(0, maxNew)
     .map((kind) => {
       const group = groups.get(kind)!;
-      return proposal(projectId, file, kind, group.step, group.cause, group.runs, tickets);
+      const impact = taskImpact(
+        group.step,
+        CAUSE_TEXT[group.cause].what,
+        group.runs,
+        perStep.get(group.step) ?? group.runs.length,
+        group.runs.flatMap((r) => (r.ticketId ? [r.ticketId] : [])),
+        limits.windowDays,
+      );
+      return proposal(projectId, file, kind, group.step, group.cause, group.runs, tickets, impact);
     });
 }
 
 /** What each cause means, and the rule proposed for it. Fixed text: nothing an agent wrote. */
-const CAUSE_TEXT: Record<TaskCause, { what: string; rule: string }> = {
+export const CAUSE_TEXT: Record<TaskCause, { what: string; rule: string }> = {
   "timed-out": {
     what: "ran past their time limit",
     rule: "Keep a task inside its time limit: make the smallest change that meets the ticket, and report what is left instead of running out of time.",
@@ -226,6 +245,7 @@ function proposal(
   cause: TaskCause,
   runs: readonly Run[],
   tickets: ReadonlyMap<string, TaskTicket>,
+  impact: TaskImpact,
 ): TaskProposal {
   const tasks = runs.slice(0, CONFIG_PROPOSAL_MAX_TASKS).map((r) => ({
     runId: r.id,
@@ -249,7 +269,8 @@ function proposal(
       cause,
       proposedText,
       tasks,
+      impact,
     }),
-    reason: `${runs.length} of the project's recent ${step} agent tasks ${what}.`,
+    reason: impact.problem,
   };
 }

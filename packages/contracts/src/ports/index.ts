@@ -37,6 +37,7 @@ import {
   Stage,
   Ticket,
   TicketScoreFields,
+  TicketVerification,
   Timestamp,
   Urgency,
   type AnsweredVia,
@@ -158,6 +159,7 @@ export const TicketFields = Ticket.pick({
   confidenceReason: true,
   outcome: true,
   needsCheck: true,
+  verification: true,
 })
   .partial()
   // Zod 4 applies defaults inside `.partial()`, which would turn "not given" into "reset":
@@ -174,6 +176,8 @@ export const TicketFields = Ticket.pick({
     refineAssumptions: z.array(Assumption).optional(),
     outcome: EpicOutcome.nullable().optional(),
     needsCheck: z.boolean().optional(),
+    /** Set only by the system on a verify verdict's move (ADR-0239); the edit paths leave it out. */
+    verification: TicketVerification.nullable().optional(),
     /**
      * A top-level epic's milestone (ADR-0131). Set only through the milestone service (AI-304):
      * the ticket edit paths (REST PATCH, `edit_ticket`, `TicketService.edit`) leave it out.
@@ -544,6 +548,7 @@ export const RunPatch = Run.pick({
   links: true,
   summary: true,
   error: true,
+  failure: true,
   executor: true,
   plan: true,
   branch: true,
@@ -883,6 +888,19 @@ export interface CodeHost {
    * open PRs. Null when the App isn't installed.
    */
   listOpenPullRequests(fullName: string, headPrefix: string): Promise<ProposedPullRequest[] | null>;
+  /**
+   * Comments `comment` on an open pull request the App proposed, closes it, then deletes its head
+   * branch (AI-633: a newer baseline update replaces a stale one). Refused (false), with nothing
+   * written, unless the PR is open, its head is a branch in this repo still at `expectedHeadSha`,
+   * and every commit on it is the App's own. False too when the repo isn't known. Deleting the
+   * branch is best effort.
+   */
+  closeProposal(
+    fullName: string,
+    number: number,
+    expectedHeadSha: string,
+    comment: string,
+  ): Promise<boolean>;
   /**
    * Commits the project baseline's files in one commit on a new `baseline/<x>` branch cut from
    * the default branch, with the App's identity, and opens a pull request into the default

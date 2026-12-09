@@ -464,6 +464,14 @@ describe("baseline consistency", () => {
     expect(rules).toMatch(/don't re-check on a timer/);
   });
 
+  it("GivenTheAgentRulesTemplate_WhenRead_ThenItCarriesTheTicketFlow", () => {
+    const rules = read("template/AGENTS.md.template");
+    expect(rules).toMatch(/## Ticket flow/);
+    expect(rules).toMatch(/key in the branch \(`<KEY>\/<short-name>`\)/);
+    expect(rules).toMatch(/Build only the ticket you were given/);
+    expect(rules).toMatch(/Keep unfinished PRs draft/);
+  });
+
   it("GivenPinnedWorkflows_WhenRendered_ThenNoLocalActionsRemain", () => {
     for (const e of manifest.managed.filter((m) => m.pin)) {
       const out = pinActions(read(e.from), {

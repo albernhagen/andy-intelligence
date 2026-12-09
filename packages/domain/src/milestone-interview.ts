@@ -21,9 +21,11 @@ import {
   type SettledAnswer,
   type WorkTracker,
 } from "@andy/contracts";
+import { EPIC_TITLE_RULE } from "./epic-title";
 import { DomainError } from "./errors";
 import { requireCan } from "./permissions";
 import { mergeSettled } from "./settled-answers";
+import { PLAIN_WRITING_RULE } from "./plain-writing";
 
 /**
  * The milestone interview's rules (AI-434, ADR-0181): the fixed prompt, the conversation as the
@@ -63,9 +65,10 @@ export const MILESTONE_INTERVIEW_SYSTEM = [
   "- Stay within this milestone: what belongs to another milestone stays out; say so in the spec's Out of scope. Don't repeat an existing epic of this milestone. Where the brief and Andy disagree, Andy wins; say that the build must update the brief.",
   "- You have no web access and can't read the repo: no facts you can't trace to what you were sent or Andy's messages. What only the code can settle goes under the spec's Open questions.",
   `- spec: markdown, within 500 words, with these sections, short: Goal, Who it is for, In scope, Out of scope, Done when, Open questions (what only the code can settle, with the default you assumed).`,
-  `- epics: at most ${L.epics}, in build order, each an outcome a user can see. title: what someone can do when it ships, at most ${IDEATE_LIMITS.title} characters. outcome: one sentence, at most ${IDEATE_LIMITS.outcome} characters: what is true when the epic is done. body: markdown, at most 120 words: the problem, the proposal, what is out. acceptanceCriteria: at most 5, testable, in EARS form ("WHEN … the system shall …", "IF … THEN the system shall …").`,
+  `- epics: at most ${L.epics}, in build order, each an outcome a user can see. title: ${EPIC_TITLE_RULE}. outcome: one sentence, at most ${IDEATE_LIMITS.outcome} characters: what is true when the epic is done. body: markdown, at most 120 words: the problem, the proposal, what is out. acceptanceCriteria: at most 5, testable, in EARS form ("WHEN … the system shall …", "IF … THEN the system shall …").`,
   `- \`stories\` (the child tickets): 1 to ${L.stories} per epic, in build order, each small enough for one pull request. title at most ${BREAKDOWN_LIMITS.title} characters; type feature, chore, bug or spike; size S, M or L with a one-line sizeReason; body at most 60 words; 1 to 4 acceptanceCriteria in EARS form, a failure case among them; touches: the areas you expect it to change (may be empty); blockedBy: the 0-based indexes of earlier tickets of the same epic it needs.`,
   "- summary: markdown, at most 150 words: the shape of the breakdown and what is still open.",
+  `- ${PLAIN_WRITING_RULE}`,
   "- The repo may be public: no secrets, tokens or personal data anywhere.",
 ].join("\n");
 

@@ -12,15 +12,18 @@ const templateFor = new Map(
   [...manifest.starter, ...manifest.seed, ...manifest.managed].map((f) => [f.path, f.from]),
 );
 
+// A check against a new repo: its file comes from a template (else the repo has no such file).
+const holds = (c) =>
+  templateFor.has(c.path) &&
+  (c.contains === undefined || read(templateFor.get(c.path)).includes(c.contains));
+
 describe("catch-ups against a new repo's templates", () => {
   for (const e of entries) {
-    const checks = e.doneIf.filter((c) => templateFor.has(c.path));
-    if (checks.length === 0) continue;
+    // appliesIf: any check holds, empty means every repo; a new repo it skips needs nothing.
+    const applies = e.appliesIf.length === 0 || e.appliesIf.some(holds);
+    if (!applies || !e.doneIf.some((c) => templateFor.has(c.path))) continue;
     it(`a new repo already satisfies ${e.id}`, () => {
-      const holds = checks.some(
-        (c) => c.contains === undefined || read(templateFor.get(c.path)).includes(c.contains),
-      );
-      expect(holds).toBe(true);
+      expect(e.doneIf.some(holds)).toBe(true);
     });
   }
 });

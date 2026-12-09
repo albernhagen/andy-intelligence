@@ -6,13 +6,14 @@
  * - every proposed Markdown file is formatted with Prettier, using the target repo's own Prettier
  *   options (read from its default branch; only plain formatting options, never plugins or
  *   overrides: the config is the repo's text, so nothing in it is loaded or run);
- * - the description gets a release-note block when it has none that passes the check.
+ * - the description gets a release-note block and the required sections (`PR_SECTIONS`, AI-666)
+ *   when it lacks ones that pass the check.
  *
  * Baseline files are not reformatted: they are copies of the source repo's files (drift is an
  * exact comparison, ADR-0192), checked there by Prettier and ESLint before they ship.
  */
 import type { BaselineProposal, CodeHost, FileProposal } from "@andy/contracts";
-import { ensureReleaseNote } from "@andy/domain";
+import { ensurePrFormat } from "@andy/domain";
 import { format, type Options } from "prettier";
 
 /** Where a repo's Prettier options are read from, in Prettier's own lookup order. */
@@ -83,7 +84,7 @@ export async function formatMarkdown(content: string, options: Options): Promise
   }
 }
 
-/** The proposal with its Markdown files formatted and a release note in its description. */
+/** The proposal with its Markdown files formatted and the PR format (note and sections) in its description. */
 export async function prepareFileProposal(
   proposal: FileProposal,
   options: Options,
@@ -101,14 +102,14 @@ export async function prepareFileProposal(
   return {
     ...proposal,
     content,
-    body: ensureReleaseNote(proposal.title, proposal.body),
+    body: ensurePrFormat(proposal.title, proposal.body),
     ...(extraFiles ? { extraFiles } : {}),
   };
 }
 
-/** A baseline proposal with a release note in its description (its files are left as copied). */
+/** A baseline proposal with the PR format in its description (its files are left as copied). */
 export function prepareBaselineProposal(proposal: BaselineProposal): BaselineProposal {
-  return { ...proposal, body: ensureReleaseNote(proposal.title, proposal.body) };
+  return { ...proposal, body: ensurePrFormat(proposal.title, proposal.body) };
 }
 
 /** Runs the pre-PR step, then opens the PR on `host`. */

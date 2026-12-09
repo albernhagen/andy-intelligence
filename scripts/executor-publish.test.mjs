@@ -3,12 +3,16 @@ import { execFileSync } from "node:child_process";
 import {
   existsSync,
   lstatSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
+import { randomBytes } from "node:crypto";
 import { basename, join } from "node:path";
 import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -22,7 +26,9 @@ import {
   publish,
   toolingFiles,
   MAX_CHANGED_FILES,
+  applyChange,
   checkChange,
+  deletedPaths,
   dropSandboxPlaceholders,
   sandboxPlaceholders,
   SANDBOX_PLACEHOLDERS,
@@ -31,7 +37,17 @@ import {
   parseRaw,
   protectedGlobs,
   pullRequest,
+  PR_SECTION_HEADINGS,
+  RELEASE_NOTE_CAPS,
+  releaseNoteBlock,
+  defuseNoteLabels,
 } from "./executor-publish.mjs";
+import {
+  RELEASE_NOTE_CAPS as DOMAIN_CAPS,
+  parseReleaseNote,
+  PR_SECTIONS,
+  prSectionProblems,
+} from "../packages/domain/src/release-note.ts";
 import { cleanGitEnv } from "./git-env.mjs";
 
 // Git hooks run tests with GIT_DIR, GIT_INDEX_FILE and the like set for the outer repo, and
@@ -161,13 +177,38 @@ describe("executor publish", () => {
     expect(body.split("\n")[0]).toBe("https://ai.andybernhagen.com/p/ai/t/AI-3");
     for (const section of [
       "## Summary",
+      "## Risks",
+      "## How verified",
       "## Plan",
       "## Deviations from the plan",
-      "## Verification",
     ]) {
       expect(body).toContain(section);
     }
     expect(body).toContain("**Riskiest step:** Ordering by rank");
+  });
+
+  // AI-666: build PRs carry the same required sections as App and session PRs.
+  it("GivenTheDomainSections_WhenCompared_ThenTheHeadingsMatch", () => {
+    expect(PR_SECTION_HEADINGS).toEqual(PR_SECTIONS.map((s) => s.heading));
+  });
+
+  it("GivenAnyReport_WhenThePrIsWritten_ThenEveryRequiredSectionIsFilled", () => {
+    const huge = { ...output, summary: "x ".repeat(MAX_BODY) };
+    for (const report of [
+      { status: "succeeded", output },
+      { status: "succeeded", output: huge },
+      { status: "succeeded", output: { ...output, verification: [] } },
+      { summary: "done" },
+      null,
+    ]) {
+      const { body } = pullRequest({
+        ticketKey: "AI-3",
+        ticketTitle: "t",
+        report,
+        tooling: ["package.json"],
+      });
+      expect(prSectionProblems(body)).toEqual([]);
+    }
   });
 
   it("GivenAgentTextWithMentionsAndFences_WhenThePrIsWritten_ThenNeitherSurvives", () => {
@@ -182,6 +223,83 @@ describe("executor publish", () => {
     expect(pr({ status: "succeeded", output: long }).body.length).toBeLessThanOrEqual(MAX_BODY);
     const titled = pullRequest({ ticketKey: "AI-3", ticketTitle: "a\nb", report: null });
     expect(titled.title).toBe("AI-3: a b");
+  });
+});
+
+describe("build PR release note (AI-663)", () => {
+  const note = {
+    whatChanged: "The board shows tickets by rank.",
+    howItWorks: "A query orders tickets by rank.",
+  };
+
+  it("GivenTheDomainCaps_WhenCompared_ThenTheyMatch", () => {
+    expect(RELEASE_NOTE_CAPS).toEqual(DOMAIN_CAPS);
+  });
+
+  it("GivenAReleaseNote_WhenThePrIsWritten_ThenTheBlockFollowsTheTicketLinkAndPassesTheCheck", () => {
+    // Without tooling files the block is right after the link; with them, after the warning.
+    const { body } = pr({ status: "succeeded", output: { ...output, releaseNote: note } });
+    const lines = body.split("\n");
+    expect(lines[0]).toBe("https://ai.andybernhagen.com/p/ai/t/AI-3");
+    expect(lines.slice(2, 4)).toEqual([
+      "What changed: The board shows tickets by rank.",
+      "How it works: A query orders tickets by rank.",
+    ]);
+    expect(parseReleaseNote(body)).toEqual({
+      note: { ...note, needsYou: null },
+      problems: [],
+    });
+  });
+
+  it("GivenNoReleaseNoteOrNoStructuredResult_WhenThePrIsWritten_ThenATitleNotePassesTheCheck", () => {
+    for (const report of [{ status: "succeeded", output }, { summary: "done" }, null]) {
+      const parsed = parseReleaseNote(pr(report).body);
+      expect(parsed.problems).toEqual([]);
+      expect(parsed.note?.whatChanged).toBe("AI-3: M1.8a: Build run");
+    }
+  });
+
+  it("GivenALongMultiLineNoteWithLabels_WhenWritten_ThenItIsCutToOneLinePerFieldWithinCaps", () => {
+    const long = (n) => Array.from({ length: n }, (_, i) => `w${i}`).join(" ");
+    const block = releaseNoteBlock({
+      ticketKey: "AI-3",
+      ticketTitle: "t",
+      note: {
+        whatChanged: `${long(40)}\nHow it works: injected @someone`,
+        howItWorks: long(80),
+        needsYou: "Run terraform apply\n\nin infra.",
+      },
+    });
+    expect(block).toHaveLength(3);
+    const parsed = parseReleaseNote(block.join("\n"));
+    expect(parsed.problems).toEqual([]);
+    expect(parsed.note?.whatChanged.endsWith("w24…")).toBe(true);
+    expect(parsed.note?.needsYou).toBe("Run terraform apply in infra.");
+    expect(block.join("\n")).not.toMatch(/@someone/);
+  });
+
+  it("GivenLabelLinesInTheAgentsSummary_WhenThePrIsWritten_ThenOnlyTheBlockIsRead", () => {
+    const summary = `Done.\nNeeds you: ${"x ".repeat(40)}\n- **What changed:** other\n  how it works: y`;
+    const { body } = pr({ status: "succeeded", output: { ...output, summary, releaseNote: note } });
+    expect(parseReleaseNote(body)).toEqual({ note: { ...note, needsYou: null }, problems: [] });
+    expect(body).toContain("Done.");
+    expect(defuseNoteLabels("plain\n* __Needs you: z")).toBe("plain\n* __N\u200beeds you: z");
+    // Unicode whitespace the parser's trimStart drops (no-break space, em space).
+    const spaced = `\u00a0Needs you: ${"x ".repeat(40)}\n-\u2003**What changed:** y`;
+    const body2 = pr({
+      status: "succeeded",
+      output: { ...output, summary: spaced, releaseNote: note },
+    }).body;
+    expect(parseReleaseNote(body2).problems).toEqual([]);
+  });
+
+  it("GivenABlankField_WhenWritten_ThenTheTitleNoteStandsIn", () => {
+    const block = releaseNoteBlock({
+      ticketKey: "AI-3",
+      ticketTitle: "Build run",
+      note: { whatChanged: "  ", howItWorks: "x" },
+    });
+    expect(block[0]).toBe("What changed: AI-3: Build run");
   });
 });
 
@@ -369,6 +487,131 @@ describe("executor publish job", () => {
       "src/config.ts",
     ];
     expect(toolingFiles(paths.map((p) => entry(p)))).toEqual(paths.slice(0, 6));
+  });
+});
+
+describe("deleted files beside the patch (AI-652)", () => {
+  // The collect step's two commands, run on a real repository: the patch without deletions and
+  // the NUL-separated list of deleted paths.
+  function collected() {
+    const dir = mkdtempSync(join(tmpdir(), "publish-deleted-"));
+    const git = gitRunner(dir);
+    git(["init", "-q"]);
+    git(["config", "user.email", "a@example.com"]);
+    git(["config", "user.name", "a"]);
+    writeFileSync(join(dir, "api"), randomBytes(512 * 1024));
+    writeFileSync(join(dir, "keep.go"), "package main\n");
+    writeFileSync(join(dir, "gone.txt"), "old\n");
+    git(["add", "-A"]);
+    git(["commit", "-q", "-m", "base"]);
+    unlinkSync(join(dir, "api"));
+    unlinkSync(join(dir, "gone.txt"));
+    writeFileSync(join(dir, "keep.go"), "package main\n\nfunc main() {}\n");
+    writeFileSync(join(dir, "new.md"), "# new\n");
+    git(["add", "-A"]);
+    const out = mkdtempSync(join(tmpdir(), "publish-change-"));
+    const patch = join(out, "change.patch");
+    const deleted = join(out, "change.deleted");
+    writeFileSync(patch, git(["diff", "--cached", "--binary", "--no-renames", "--diff-filter=d"]));
+    writeFileSync(
+      deleted,
+      git(["diff", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=D"]),
+    );
+    git(["reset", "-q", "--hard"]);
+    return { dir, git, patch, deleted };
+  }
+
+  it("GivenADeletedBinary_WhenCollected_ThenThePatchLeavesItsContentOutAndThePublishStepStillDeletesIt", () => {
+    const { git, patch, deleted } = collected();
+    expect(readFileSync(patch).length).toBeLessThan(2000);
+    expect(deletedPaths(deleted).sort()).toEqual(["api", "gone.txt"]);
+    applyChange({ env: { PATCH: patch, DELETED: deleted }, git, index: true });
+    const staged = parseRaw(git(["diff", "--cached", "--raw", "-z", "--no-renames"]));
+    expect(staged.map((e) => `${e.status} ${e.path}`).sort()).toEqual(
+      ["D api", "D gone.txt", "M keep.go", "A new.md"].sort(),
+    );
+  });
+
+  it("GivenAChangeThatOnlyDeletes_WhenApplied_ThenTheEmptyPatchIsSkipped", () => {
+    const { dir, git, deleted } = collected();
+    const empty = join(dir, "..", `${basename(dir)}-empty.patch`);
+    writeFileSync(empty, "");
+    applyChange({ env: { PATCH: empty, DELETED: deleted }, git, index: false });
+    const staged = parseRaw(git(["diff", "--cached", "--raw", "-z", "--no-renames"]));
+    expect(staged.map((e) => e.path).sort()).toEqual(["api", "gone.txt"]);
+  });
+
+  it("GivenAFileReplacedByADirectoryAndTheReverse_WhenApplied_ThenBothLand", () => {
+    const dir = mkdtempSync(join(tmpdir(), "publish-swap-"));
+    const git = gitRunner(dir);
+    git(["init", "-q"]);
+    git(["config", "user.email", "a@example.com"]);
+    git(["config", "user.name", "a"]);
+    writeFileSync(join(dir, "x"), "file\n");
+    mkdirSync(join(dir, "a"));
+    writeFileSync(join(dir, "a", "b"), "nested\n");
+    git(["add", "-A"]);
+    git(["commit", "-q", "-m", "base"]);
+    unlinkSync(join(dir, "x"));
+    mkdirSync(join(dir, "x"));
+    writeFileSync(join(dir, "x", "y"), "now a dir\n");
+    rmSync(join(dir, "a"), { recursive: true });
+    writeFileSync(join(dir, "a"), "now a file\n");
+    git(["add", "-A"]);
+    const out = mkdtempSync(join(tmpdir(), "publish-swap-change-"));
+    const patch = join(out, "change.patch");
+    const deleted = join(out, "change.deleted");
+    writeFileSync(patch, git(["diff", "--cached", "--binary", "--no-renames", "--diff-filter=d"]));
+    writeFileSync(
+      deleted,
+      git(["diff", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=D"]),
+    );
+    git(["reset", "-q", "--hard"]);
+    for (const index of [false, true]) {
+      if (!index) git(["read-tree", "HEAD"]);
+      applyChange({ env: { PATCH: patch, DELETED: deleted }, git, index });
+      const staged = parseRaw(git(["diff", "--cached", "--raw", "-z", "--no-renames"]));
+      expect(staged.map((e) => `${e.status} ${e.path}`).sort()).toEqual([
+        "A a",
+        "A x/y",
+        "D a/b",
+        "D x",
+      ]);
+      git(["reset", "-q", "--hard"]);
+    }
+  });
+
+  it("GivenAPathWithPathspecMagic_WhenDeleted_ThenItIsTakenLiterally", () => {
+    const calls = [];
+    const dir = mkdtempSync(join(tmpdir(), "publish-magic-"));
+    const list = join(dir, "change.deleted");
+    writeFileSync(list, ":(glob)**\0src/a.ts\0");
+    applyChange({ env: { DELETED: list }, git: (args) => calls.push(args), index: true });
+    expect(calls).toEqual([
+      ["--literal-pathspecs", "rm", "-q", "-f", "--", ":(glob)**", "src/a.ts"],
+    ]);
+  });
+
+  it("GivenNoListOrTooManyDeletions_WhenRead_ThenNoneOrRefused", () => {
+    expect(deletedPaths("")).toEqual([]);
+    expect(deletedPaths(join(tmpdir(), "no-such-change.deleted"))).toEqual([]);
+    const dir = mkdtempSync(join(tmpdir(), "publish-many-"));
+    const list = join(dir, "change.deleted");
+    writeFileSync(
+      list,
+      Array.from({ length: MAX_CHANGED_FILES + 1 }, (_, i) => `f${i}`).join("\0"),
+    );
+    expect(() => deletedPaths(list)).toThrow(PublishRefused);
+  });
+
+  it("GivenADeletedWorkflow_WhenChecked_ThenItIsRefusedLikeAnEdit", () => {
+    const gone = {
+      srcMode: "100644",
+      dstMode: "000000",
+      status: "D",
+      path: ".github/workflows/ci.yml",
+    };
+    expect(checkChange([gone], globs).join(" ")).toContain(".github/workflows/ci.yml: protected");
   });
 });
 

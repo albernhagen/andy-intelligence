@@ -1,4 +1,5 @@
 import {
+  type TicketVerification,
   ACTIVE_RUN_STATUSES,
   compareRanks,
   type InFlightRun,
@@ -19,6 +20,7 @@ import { heldGaps } from "./dor";
 import { CAP_WORDS } from "./refine-gate";
 import { durationText } from "./duration";
 import { needsYouAdvice, adviceLine } from "./needs-you-reason";
+import { NOT_VERIFIED_WORDS } from "./verify-skip";
 
 /** The story panel's first line (ADR-0059): where the ticket is and what it waits for. */
 export type StatusTone = "default" | "attention" | "running" | "success" | "danger";
@@ -62,6 +64,8 @@ export interface StatusInput {
   epic?: boolean;
   /** What its open PR waits on in Ready for review (AI-549, `PrWaitReader`); null or absent: unknown. */
   prWait?: Pick<PrWait, "kind" | "text"> | null;
+  /** How a verify verdict moved it to Done (ADR-0239); null or absent: not through one. */
+  verification?: TicketVerification | null;
 }
 
 const QUESTION_LINE_MAX = 200;
@@ -95,7 +99,12 @@ function mainStatus(s: StatusInput, now: Date): { text: string; tone: StatusTone
   const join = (...parts: (string | null)[]) => parts.filter(Boolean).join(" · ");
 
   if (s.stage === "cancelled") return { text: "Cancelled", tone: "default" };
-  if (s.stage === "done") return { text: join("Done", pr), tone: "success" };
+  if (s.stage === "done") {
+    // ADR-0239: Done without a checked criterion doesn't read as verified.
+    return s.verification === "not_verified"
+      ? { text: join("Done", NOT_VERIFIED_WORDS, pr), tone: "default" }
+      : { text: join("Done", pr), tone: "success" };
+  }
   if (s.openQuestions > 0) {
     return { text: questionsWaiting(s.openQuestions, s.questionLine), tone: "attention" };
   }
@@ -291,6 +300,7 @@ const RUN_VERBS: Record<RunStep, string> = {
   "design-review": "Reviewing the design",
   "product-review": "Reviewing the product",
   "summary-chat": "Writing the weekly summary",
+  chat: "Chatting with Andy Intelligence",
 };
 
 /** "Refining · 3 min" while running; "Refine queued · 2 hours" before it starts (`durationText`). */
@@ -393,6 +403,7 @@ export function ticketStatusLine(ticket: Ticket, facts: TicketFacts, now: Date) 
       milestoneHold: facts.milestoneHold ?? null,
       epic: ticket.type === "epic",
       prWait: facts.prWait ?? null,
+      verification: ticket.verification,
     },
     now,
   );

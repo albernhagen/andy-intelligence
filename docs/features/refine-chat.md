@@ -2,7 +2,7 @@
 
 Refine a ticket in a conversation with Claude on its panel, a round in seconds (AI-436, ADR-0187). The control plane calls the Claude API; no agent task runs. Claude reads the ticket, the brief, the architecture overview and the repo's file names (it can't open files) and proposes type, size, risk, confidence, scope and acceptance criteria, plus what it would have to guess. Nothing changes on the ticket until Andy applies.
 
-**How to use:** open a ticket in Up next (not an epic, no open question); its panel has **Refine with Claude**. With chat on (runbook [`claude-chat.md`](../runbooks/claude-chat.md)):
+**How to use:** open a backlog ticket, in Ideas or Up next (ADR-0233; not an epic, no open question); its panel has **Refine with Claude**. The New dialog's ticket ([new.md](new.md)) opens the same chat. With chat on (runbook [`claude-chat.md`](../runbooks/claude-chat.md)):
 
 1. **Refine with Claude** (a note first is optional). The reply streams in.
 2. Read **Proposal so far**. "(now L)" marks a value of yours it would replace.

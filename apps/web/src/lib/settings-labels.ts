@@ -255,6 +255,10 @@ export const STEP_LABELS: Record<RunStep, RoutingLabel> = {
     name: "Weekly summary",
     description: "The week's review findings → state-of-the-system summary, in one Claude turn",
   },
+  chat: {
+    name: "Chat with Andy Intelligence",
+    description: "One turn of the chat you open from any item or the project",
+  },
 };
 
 /** The two step groups (AI-439): where each runs and what pays for it. */
@@ -298,6 +302,11 @@ export const UI_STEP_LABELS: Record<UiStep, RoutingLabel> = {
     name: "Epic breakdown",
     description:
       "Draft tickets, Redraft and Send back. Inline: one Claude turn drafts the epic's tickets. Agent: a plan-epic task drafts them. Auto-plan always runs as an agent.",
+  },
+  chat: {
+    name: "Chat with Andy Intelligence",
+    description:
+      "The chat you open from any item or the project. Inline: one model call answers in seconds. Agent: a read-only task on the repo answers in minutes (not built yet: until AI-649, Agent turns the chat off).",
   },
 };
 

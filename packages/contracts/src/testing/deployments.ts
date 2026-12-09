@@ -44,6 +44,7 @@ export function deploymentStoreContract(
       runId,
       ticketKeys: ["AI-1"],
       reason: status === "waiting" ? "the global cap is reached" : null,
+      checked: null,
       updatedAt: at(4),
     });
     const startedAts = (list: Deployment[]) => list.map((d) => d.startedAt);

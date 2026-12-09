@@ -199,6 +199,7 @@ describe("chatRouteFor with step modes (AI-531)", () => {
       ideate: "inline",
       refine: "inline",
       epic: "inline",
+      chat: "inline",
     });
     expect(stepModeOf("brief", {})).toBe("inline");
   });
@@ -216,10 +217,17 @@ describe("chatRouteFor with step modes (AI-531)", () => {
       ["ideate", "ideate-chat"],
       ["refine", "refine-chat"],
       ["epic", "epic-chat"],
+      ["chat", "chat"],
     ] as const) {
       const routing = effectiveRouting(DEFAULT_ROUTING, agent(step), "web");
       expect(chatRouteFor(chat, routing).kind).toBe("off");
     }
+  });
+
+  it("GivenTheChatSetToAgent_ThenItReadsAsOffWithTheSettingNamed", () => {
+    // AI-644: the chat's agent form lands with AI-649; until then agent means chat off.
+    const routing = effectiveRouting(DEFAULT_ROUTING, agent("chat"), "web");
+    expect(chatRouteFor("chat", routing)).toEqual({ kind: "off", reason: AGENT_MODE_REASON });
   });
 
   it("GivenTheMilestoneInterview_ThenItHasNoUiStep", () => {

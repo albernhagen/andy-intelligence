@@ -44,8 +44,8 @@
           "key": { "type": "string", "pattern": "^[A-Z][A-Z0-9]{0,9}-[0-9]+$" },
           "verdict": {
             "type": "string",
-            "enum": ["pass", "fail"],
-            "description": "fail if any criterion fails; otherwise pass, skipped included."
+            "enum": ["pass", "fail", "unverified"],
+            "description": "fail if any criterion fails; unverified if none passed or failed (every one skipped); otherwise pass."
           },
           "criteria": {
             "type": "array",

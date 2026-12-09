@@ -212,6 +212,45 @@ const REFINE_REASON_MAX = 300;
 /** Longest stored reason a failed agent task leaves on its ticket (ADR-0177). */
 export const NEEDS_YOU_REASON_MAX = 300;
 
+/** Longest evidence quote a failure cause keeps (AI-653). */
+export const FAILURE_EVIDENCE_MAX = 200;
+
+/**
+ * Why an agent task failed, by fixed rules over its executor's reason, status and checks (AI-653,
+ * ADR-0236). `executor_limit`: the executor refused its change (patch cap, protected path, publish
+ * refused). `sandbox_blocked`: the sandbox denied a host, path or permission it needed.
+ * `setup_failed`: the executor failed before the agent ran (context, credential, packages).
+ * `checks_failed`: the project's checks fail on its code. `turn_limit`: it used all its turns.
+ * `timeout`: it passed its deadline. `quota`: a usage, rate or budget limit stopped it.
+ * `result_rejected`: the control plane rejected its result. `runner_lost`: a local runner went
+ * away. `unknown`: no rule matched.
+ */
+export const FailureCause = z.enum([
+  "executor_limit",
+  "sandbox_blocked",
+  "setup_failed",
+  "checks_failed",
+  "turn_limit",
+  "timeout",
+  "quota",
+  "result_rejected",
+  "runner_lost",
+  "unknown",
+]);
+export type FailureCause = z.infer<typeof FailureCause>;
+
+/**
+ * A failed task's cause and the one line that shows it (AI-653). `evidence` quotes the task's
+ * or executor's own words: untrusted text, plain text only. `platform`: the platform, not the
+ * ticket, is at fault, so starting the task again won't help.
+ */
+export const RunFailure = z.object({
+  cause: FailureCause,
+  evidence: z.string().max(FAILURE_EVIDENCE_MAX),
+  platform: z.boolean(),
+});
+export type RunFailure = z.infer<typeof RunFailure>;
+
 /**
  * Why a ticket waits on Andy after an agent task failed for good (ADR-0177), stored beside
  * `needsAttention` so the ticket page, the inbox and MCP say the same thing without reading the
@@ -230,6 +269,8 @@ export const RunNeedsYouReason = z.object({
   /** The task's log at its executor, when it has one. */
   logUrl: z.url().nullable(),
   at: Timestamp,
+  /** Why it failed (AI-653); absent on reasons stored before it. */
+  failure: RunFailure.nullish(),
 });
 export type RunNeedsYouReason = z.infer<typeof RunNeedsYouReason>;
 
@@ -286,6 +327,10 @@ export const NeedsYouCause = z.enum([
   "todo",
   /** A red main's fix task couldn't start (cap, builds off) (AI-615). */
   "main_red_fix",
+  /** A platform fix task couldn't start (cap, builds off) (AI-654). */
+  "platform_fix",
+  /** Its platform fix is Done but its build couldn't start again (AI-654). */
+  "platform_restart",
 ]);
 export type NeedsYouCause = z.infer<typeof NeedsYouCause>;
 
@@ -356,6 +401,9 @@ export const Assumption = z.object({
 });
 export type Assumption = z.infer<typeof Assumption>;
 
+export const TicketVerification = z.enum(["verified", "not_verified"]);
+export type TicketVerification = z.infer<typeof TicketVerification>;
+
 /** The control plane is the system of record for tickets (ADR-0016). */
 export const Ticket = z.object({
   id: Id,
@@ -420,6 +468,12 @@ export const Ticket = z.object({
    * review ("Waiting for your check") until the owner moves it to Done. Off on older documents.
    */
   needsCheck: z.boolean().default(false),
+  /**
+   * How it reached Done through the verify task (ADR-0239): `verified` when the task checked a
+   * criterion and none failed, `not_verified` when it was deployed but nothing was checked. Null
+   * otherwise and on older documents; only the system sets it, and any stage move clears it.
+   */
+  verification: TicketVerification.nullable().default(null),
   ...TicketScores,
   createdAt: Timestamp,
   updatedAt: Timestamp,
@@ -607,8 +661,12 @@ export const BUILD_LIMITS = {
   maxAlternatives: 5,
   maxDeviations: 10,
   maxChecks: 10,
+  /** Tracked paths the executor deletes outside the sandbox (AI-655, ADR-0235). */
+  maxDeletes: 20,
   command: 200,
   checkOutput: 2000,
+  /** One release-note field (AI-663); the publish step cuts it to its word cap (ADR-0121). */
+  releaseNoteField: 400,
   /** Packages one ticket's plan may name for the trusted install step (AI-386, ADR-0156). */
   maxPackages: PACKAGE_LIMITS.maxPackages,
 } as const;
@@ -632,6 +690,17 @@ export const BuildCheck = z.strictObject({
 });
 export type BuildCheck = z.infer<typeof BuildCheck>;
 
+/**
+ * The PR's release-note block (ADR-0121, AI-663): the build PR's description carries it so a
+ * managed repo's required `release-note` check passes. Word caps are applied when it is written.
+ */
+export const BuildReleaseNote = z.strictObject({
+  whatChanged: capped(BUILD_LIMITS.releaseNoteField),
+  howItWorks: capped(BUILD_LIMITS.releaseNoteField),
+  needsYou: capped(BUILD_LIMITS.releaseNoteField).optional(),
+});
+export type BuildReleaseNote = z.infer<typeof BuildReleaseNote>;
+
 export const BuildOutput = z.strictObject({
   summary: capped(BUILD_LIMITS.summary),
   plan: BuildPlan,
@@ -644,6 +713,13 @@ export const BuildOutput = z.strictObject({
    * working around them, and the next start writes a new plan that names them.
    */
   neededPackages: z.array(PackageName).max(PACKAGE_LIMITS.maxPackages).default([]),
+  /**
+   * AI-655 (ADR-0235): tracked paths to delete that the sandbox keeps read-only (IDE folders such
+   * as `.idea/`); the executor deletes them after the agent, outside the sandbox, unless protected.
+   */
+  deletePaths: z.array(capped(BUILD_LIMITS.path)).max(BUILD_LIMITS.maxDeletes).default([]),
+  /** AI-663: the PR's release note; absent on results written before it (a title note stands in). */
+  releaseNote: BuildReleaseNote.optional(),
 });
 export type BuildOutput = z.infer<typeof BuildOutput>;
 
@@ -795,6 +871,8 @@ export const Run = z.object({
   summary: z.string().max(RUN_SUMMARY_MAX).nullable().default(null),
   /** Why the run failed to start or finish, for Andy. */
   error: z.string().max(2000).nullable().default(null),
+  /** A failed run's cause and evidence line (AI-653); null otherwise and on older runs. */
+  failure: RunFailure.nullable().default(null),
   executor: RunExecutor.nullable().default(null),
   // Added in M1.6b: Claude Code executor: watchdog + retry.
   /** 1 for a run Andy started; 2 for its automatic retry (at most one, ADR-0028). */

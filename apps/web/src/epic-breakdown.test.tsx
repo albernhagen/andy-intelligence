@@ -75,14 +75,14 @@ async function seeded(status: MilestoneStatus = "approved", path = "/", withRepo
   return { h, epic };
 }
 
-async function withWaiting(path = "/") {
+async function withWaiting(path = "/", drafted: EpicBreakdownProposal = proposal) {
   const s = await seeded("approved", path);
   await s.h.epicBreakdowns.put(
     {
       projectId: "ai",
       epicId: s.epic.id,
       status: "proposed",
-      proposal,
+      proposal: drafted,
       proposedBy: "agent",
       proposedAt: AT,
       decidedBy: null,
@@ -92,6 +92,8 @@ async function withWaiting(path = "/") {
       questionIds: [],
       approvalLeaseUntil: null,
       toUpNext: false,
+      splitKept: null,
+      splitEpicIds: [],
       updatedAt: AT,
     },
     null,
@@ -99,6 +101,15 @@ async function withWaiting(path = "/") {
   await s.h.queryClient.invalidateQueries();
   return s;
 }
+
+/** AI-638: a draft that proposes two further epics. */
+const splitting: EpicBreakdownProposal = {
+  ...proposal,
+  split: [
+    { title: "Restore from any backup", outcome: "Andy restores any day's backup." },
+    { title: "Report backup health weekly", outcome: "A weekly email shows backup health." },
+  ],
+};
 
 async function openPanel(h: ReturnType<typeof renderApp>, key: string) {
   await h.router.navigate({ to: `/p/ai/t/${key}` });
@@ -212,6 +223,8 @@ describe("epic breakdown on the epic panel (AI-383)", () => {
         questionIds: qs.map((q) => q.id),
         approvalLeaseUntil: null,
         toUpNext: false,
+        splitKept: null,
+        splitEpicIds: [],
         updatedAt: AT,
       },
       null,
@@ -259,19 +272,94 @@ describe("epic breakdown on the epic panel (AI-383)", () => {
     expect(within(section).queryByRole("button", { name: "Draft tickets" })).toBeNull();
   });
 
-  it("GivenAWaitingDraft_WhenThePanelOpens_ThenEachTicketShowsItsFieldsAsSafeMarkdown", async () => {
+  it("GivenAWaitingDraft_WhenThePanelOpens_ThenEachTicketIsOneRowThatOpensToItsFieldsAsSafeMarkdown", async () => {
     const { h, epic } = await withWaiting();
     const section = await openPanel(h, epic.key);
     expect(await within(section).findByText("Restore first, then alert.")).toBeTruthy();
+    // AI-636: totals over the rows; each row is title, type, size and a one-line preview.
+    expect(within(section).getByText("2 tickets · 1 S, 1 M · 1 chore, 1 feature")).toBeTruthy();
     const first = within(section).getByRole("listitem", { name: "1. Restore drill **now**" });
     // Agent text renders as safe markdown (AI-543): the asterisks become bold.
     expect(within(first).getByText("now").tagName).toBe("STRONG");
     expect(within(first).getByText("Chore")).toBeTruthy();
     expect(within(first).getByText("S")).toBeTruthy();
+    expect(
+      within(first).getByText("Restore last night's backup into a scratch project."),
+    ).toBeTruthy();
+    const second = within(section).getByRole("listitem", { name: "2. Alert on a failed backup" });
+    expect(within(second).getByText("Blocked by 1.")).toBeTruthy();
+    // Details stay closed until the row opens.
+    expect(within(first).queryByText("A restore finishes")).toBeNull();
+    const toggle = within(first).getByRole("button", { expanded: false });
+    await h.user.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(within(first).getByText("A restore finishes")).toBeTruthy();
     expect(within(first).getByText("Touches: infra/backup")).toBeTruthy();
-    const second = within(section).getByRole("listitem", { name: "2. Alert on a failed backup" });
+    await h.user.click(within(section).getByRole("button", { name: "Open all" }));
     expect(within(second).getByText("Blocked by: 1. Restore drill **now**")).toBeTruthy();
+    await h.user.click(within(section).getByRole("button", { name: "Close all" }));
+    expect(within(first).queryByText("A restore finishes")).toBeNull();
+  });
+
+  it("GivenADraftWithAnOverview_WhenThePanelOpens_ThenWhatWhyAndHowLeadAndTheSummaryFolds", async () => {
+    const s = await seeded();
+    await s.h.epicBreakdowns.put(
+      {
+        projectId: "ai",
+        epicId: s.epic.id,
+        status: "proposed",
+        proposal: {
+          ...proposal,
+          overview: {
+            what: "Backups restore on demand.",
+            why: "A backup never restored is a guess.",
+            how: "Drill a restore first, then alert on failures.",
+          },
+        },
+        proposedBy: "agent",
+        proposedAt: AT,
+        decidedBy: null,
+        decidedAt: null,
+        reason: null,
+        ticketIds: [],
+        questionIds: [],
+        approvalLeaseUntil: null,
+        toUpNext: false,
+        splitKept: null,
+        splitEpicIds: [],
+        updatedAt: AT,
+      },
+      null,
+    );
+    await s.h.queryClient.invalidateQueries();
+    const section = await openPanel(s.h, s.epic.key);
+    const overview = await within(section).findByRole("region", { name: "Overview" });
+    expect(within(overview).getByText("What")).toBeTruthy();
+    expect(within(overview).getByText("Backups restore on demand.")).toBeTruthy();
+    expect(within(overview).getByText("A backup never restored is a guess.")).toBeTruthy();
+    expect(
+      within(overview).getByText("Drill a restore first, then alert on failures."),
+    ).toBeTruthy();
+    // The overview comes before the drafted tickets.
+    const list = within(section).getByRole("list", { name: "Drafted tickets" });
+    expect(overview.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(section).getByText(/^Draft notes/)).toBeTruthy();
+  });
+
+  it("GivenAnOlderDraftWithNoOverview_WhenThePanelOpens_ThenTheEpicOutcomeIsTheWhat", async () => {
+    const { h, epic } = await withWaiting();
+    await h.tracker.updateTicket(
+      "ai",
+      epic.id,
+      { fields: { outcome: "Backups restore on demand." } },
+      "andy",
+    );
+    await h.queryClient.invalidateQueries();
+    const section = await openPanel(h, epic.key);
+    const overview = await within(section).findByRole("region", { name: "Overview" });
+    expect(await within(overview).findByText("Backups restore on demand.")).toBeTruthy();
+    expect(within(overview).queryByText("Why")).toBeNull();
+    expect(within(section).queryByText(/^Draft notes/)).toBeNull();
   });
 
   it("GivenADraftWithQuestions_WhenItsPanelOpens_ThenEachQuestionSitsOnItsTicketAndAnswersInPlace", async () => {
@@ -314,6 +402,8 @@ describe("epic breakdown on the epic panel (AI-383)", () => {
         questionIds: qs.map((q) => q.id),
         approvalLeaseUntil: null,
         toUpNext: false,
+        splitKept: null,
+        splitEpicIds: [],
         updatedAt: AT,
       },
       null,
@@ -427,24 +517,85 @@ describe("epic breakdown on the epic panel (AI-383)", () => {
     expect(await within(section).findByText("Approved: 2 tickets created in Ideas.")).toBeTruthy();
   });
 
+  it("GivenADraftProposingSplitEpics_WhenAndyUnticksOneAndApproves_ThenOnlyTheKeptEpicIsCreatedOnTheMilestone", async () => {
+    // AI-638: each proposed epic shows with its outcome, ticked; approval creates the ticked ones.
+    const { h, epic } = await withWaiting("/", splitting);
+    const section = await openPanel(h, epic.key);
+    const split = await within(section).findByRole("region", { name: "Proposed split epics" });
+    expect(within(split).getByText("A weekly email shows backup health.")).toBeTruthy();
+    await within(section).findByRole("button", { name: "Approve: create 2 tickets and 2 epics" });
+    await h.user.click(
+      within(split).getByRole("checkbox", { name: /Report backup health weekly/ }),
+    );
+    await h.user.click(
+      within(section).getByRole("button", { name: "Approve: create 2 tickets and 1 epic" }),
+    );
+    await waitFor(async () =>
+      expect(
+        (await h.tracker.listTickets("ai"))
+          .filter((t) => t.type === "epic" && t.id !== epic.id)
+          .map((t) => [t.title, t.outcome, t.milestoneId]),
+      ).toEqual([["Restore from any backup", "Andy restores any day's backup.", "m4"]]),
+    );
+    expect(await within(section).findByText(/1 split epic created on the milestone/)).toBeTruthy();
+  });
+
+  it("GivenAnUntickedSplitEpic_WhenANewDraftReplacesTheDraft_ThenEveryNewProposedEpicStartsTicked", async () => {
+    const { h, epic } = await withWaiting("/", splitting);
+    const section = await openPanel(h, epic.key);
+    const split = await within(section).findByRole("region", { name: "Proposed split epics" });
+    await h.user.click(
+      within(split).getByRole("checkbox", { name: /Report backup health weekly/ }),
+    );
+    await within(section).findByRole("button", { name: "Approve: create 2 tickets and 1 epic" });
+
+    const stored = (await h.epicBreakdowns.get("ai", epic.id))!;
+    await h.epicBreakdowns.put(
+      {
+        ...stored,
+        proposedAt: "2026-11-05T09:00:00.000Z",
+        updatedAt: "2026-11-05T09:00:00.000Z",
+        proposal: {
+          ...splitting,
+          split: [...splitting.split!, { title: "Verify backups nightly", outcome: "Checks run." }],
+        },
+      },
+      stored.updatedAt,
+    );
+    await h.queryClient.invalidateQueries();
+
+    expect(
+      await within(section).findByRole("button", { name: "Approve: create 2 tickets and 3 epics" }),
+    ).toBeTruthy();
+  });
+
+  it("GivenADraftProposingSplitEpics_WhenTheInboxOpens_ThenItsRowSaysSo", async () => {
+    const { epic } = await withWaiting("/all/inbox", splitting);
+    const section = await screen.findByRole("region", { name: "Epic breakdowns" }, PAGE_LOAD);
+    const row = within(section).getByRole("button", { name: `${epic.key}: Backups` });
+    expect(within(row).getByText("2 tickets drafted · 2 more epics proposed")).toBeTruthy();
+  });
+
   it("GivenAWaitingDraft_WhenAndyTicksSendToUpNextAndApproves_ThenTheTicketsAreInUpNext", async () => {
-    // AI-482: the box sends `upNext: true`, so auto-refine takes the tickets in draft order.
+    // AI-482, AI-639: the box sends `upNext: true`, so the tickets go on in draft order.
     const { h, epic } = await withWaiting();
     const section = await openPanel(h, epic.key);
-    await h.user.click(await within(section).findByRole("checkbox", { name: /Send to Up next/ }));
+    await h.user.click(await within(section).findByRole("checkbox", { name: /Send on to build/ }));
     await h.user.click(within(section).getByRole("button", { name: "Approve: create 2 tickets" }));
     await waitFor(async () =>
       expect(
         (await h.tracker.listTickets("ai"))
           .filter((t) => t.parentId === epic.id)
-          .map((t) => [t.title, t.upNextRank !== null]),
+          .map((t) => [t.title, t.stage === "ready" || t.upNextRank !== null]),
       ).toEqual([
         ["Restore drill **now**", true],
         ["Alert on a failed backup", true],
       ]),
     );
     expect(
-      await within(section).findByText("Approved: 2 tickets created in Up next."),
+      await within(section).findByText(
+        /Approved: 2 tickets created, sent on to Ready or Up next\./,
+      ),
     ).toBeTruthy();
   });
 
@@ -508,6 +659,8 @@ describe("epic breakdowns in the inbox (AI-383, AI-535)", () => {
         questionIds: [q!.id],
         approvalLeaseUntil: null,
         toUpNext: false,
+        splitKept: null,
+        splitEpicIds: [],
         updatedAt: AT,
       },
       null,

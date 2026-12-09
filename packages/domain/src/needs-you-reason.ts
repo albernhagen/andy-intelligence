@@ -1,4 +1,5 @@
 import {
+  type FailureCause,
   NEEDS_YOU_NOTE_MAX,
   NEEDS_YOU_REASON_MAX,
   PullRequestLink,
@@ -6,6 +7,7 @@ import {
   type NeedsYouReason,
   type Run,
   type RunNeedsYouReason,
+  type RunFailure,
   type RunStep,
   type SystemNeedsYouReason,
   type Ticket,
@@ -24,6 +26,11 @@ export interface NeedsYouAdvice {
   cause: NeedsYouCause | null;
   /** The platform failed before the agent ran: starting the task again won't help. */
   platform: boolean;
+  /**
+   * A failed task's cause and its evidence line (AI-653, ADR-0236); null for a system flag and
+   * for reasons stored before it. The evidence is untrusted text: plain text only.
+   */
+  failure: RunFailure | null;
   /** "The build task failed": what happened, without the task's own reason. */
   headline: string;
   /**
@@ -42,6 +49,8 @@ export interface NeedsYouAdvice {
   step: RunStep | null;
   runId: string | null;
   logUrl: string | null;
+  /** The ticket is an epic: it has no Refine with Claude chat (AI-656). */
+  epic: boolean;
 }
 
 const HEADLINE: Record<RunNeedsYouReason["kind"], (step: string) => string> = {
@@ -58,6 +67,86 @@ const NEXT_STEP: Record<RunNeedsYouReason["kind"], (step: string) => string> = {
     "Start it again once the runner is back, set the ticket's executor to actions, or take it over.",
 };
 
+/** A failure cause in plain words (AI-653): the label MCP and the web show beside it. */
+export const FAILURE_CAUSE_LABEL: Record<FailureCause, string> = {
+  executor_limit: "Executor limit",
+  sandbox_blocked: "Sandbox blocked",
+  setup_failed: "Setup failed",
+  checks_failed: "Checks failed",
+  turn_limit: "Turn limit",
+  timeout: "Timed out",
+  quota: "Usage limit",
+  result_rejected: "Result rejected",
+  runner_lost: "Runner lost",
+  unknown: "Unknown cause",
+};
+
+/**
+ * A failed task's headline and next step by its cause (AI-653, ADR-0236). Null: the kind's own
+ * words (an unknown cause, or a lost runner, whose words already say it).
+ */
+const FAILURE_ADVICE: Record<
+  FailureCause,
+  {
+    headline: (step: string) => string;
+    nextStep: (step: string) => string;
+    /** Words when only the agent's report or its checks point to it, not the executor. */
+    hint?: { headline: (step: string) => string; nextStep: (step: string) => string };
+  } | null
+> = {
+  executor_limit: {
+    headline: (step) => `The executor refused the ${step} task's change`,
+    nextStep: () =>
+      "Not your ticket's fault: the change hit an executor limit (patch size, protected path or publish). Starting it again repeats the refusal until the platform is fixed.",
+    hint: {
+      headline: (step) => `The ${step} task's report points to an executor limit`,
+      nextStep: (step) =>
+        `Check the task log: if the executor refused the change, the platform needs a fix; otherwise start the ${step} task again.`,
+    },
+  },
+  sandbox_blocked: {
+    headline: (step) => `The sandbox blocked the ${step} task`,
+    nextStep: () =>
+      "Not your ticket's fault: the sandbox blocked a host, path or permission the task needs. Starting it again hits the same block until the platform is fixed.",
+    hint: {
+      headline: (step) => `The ${step} task's report points to a sandbox block`,
+      nextStep: (step) =>
+        `Check the evidence in the task log: if the sandbox blocked a host or path, the platform needs a fix; otherwise start the ${step} task again.`,
+    },
+  },
+  setup_failed: {
+    headline: (step) => `The ${step} task couldn't set up`,
+    nextStep: (step) =>
+      `Read the evidence: if the plan names a package that doesn't exist, start the plan task again; otherwise start the ${step} task again.`,
+  },
+  checks_failed: {
+    headline: (step) => `The project's checks fail on the ${step} task's code`,
+    nextStep: (step) =>
+      `Read the failing check in the task log, then start the ${step} task again or fix it by hand.`,
+  },
+  turn_limit: {
+    headline: (step) => `The ${step} task ran out of turns`,
+    nextStep: (step) =>
+      `The ticket is likely too big for one task: split it or narrow its scope, then start the ${step} task again.`,
+  },
+  timeout: {
+    headline: (step) => `The ${step} task passed its deadline`,
+    nextStep: (step) =>
+      `Check the task log for where it stalled, then start the ${step} task again or split the ticket.`,
+  },
+  quota: {
+    headline: (step) => `A usage limit stopped the ${step} task`,
+    nextStep: (step) =>
+      `Wait for the usage window to reset (Dashboards shows quota), then start the ${step} task again.`,
+  },
+  result_rejected: {
+    headline: (step) => `The ${step} task's result was rejected`,
+    nextStep: (step) => `Check the task log, then start the ${step} task again.`,
+  },
+  runner_lost: null,
+  unknown: null,
+};
+
 /** A system flag's headline and next step, by cause (ADR-0189). */
 export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: string }> = {
   questions: {
@@ -71,7 +160,7 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
   not_ready: {
     headline: "The ticket isn't ready to build",
     nextStep:
-      "Fill what the Definition of Ready misses on the ticket, then move it to Ready, or run refine again.",
+      "Refine with Claude on the ticket to fill what the Definition of Ready misses, then apply it.",
   },
   verifying_stuck: {
     headline: "Stuck in Verifying for over 2 hours",
@@ -99,11 +188,13 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
   },
   refine_cap: {
     headline: "Refine gave up on this ticket",
-    nextStep: "Finish the ticket's fields by hand and move it to Ready, or run refine again.",
+    nextStep:
+      "Refine with Claude on the ticket to fill what the Definition of Ready misses, then apply it.",
   },
   build_cap: {
     headline: "Building gave up on this ticket",
-    nextStep: "Finish the ticket by hand, or fix what the note names and start it again.",
+    nextStep:
+      "Read the last task's reason, then start it again (your own start isn't capped), or move the ticket back to Backlog to refine it.",
   },
   start_failed: {
     headline: "A task couldn't start",
@@ -155,13 +246,16 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
     nextStep:
       "Open main's failing check from the note, then start the fix build here, or fix main by hand.",
   },
+  platform_fix: {
+    headline: "A platform fix task didn't start",
+    nextStep:
+      "Start the fix build here; the tickets waiting on it restart on their own when it is Done.",
+  },
+  platform_restart: {
+    headline: "Its platform fix is Done; the build didn't restart",
+    nextStep: "Start the build here once the note's reason is settled.",
+  },
 };
-
-const MOVES_TO_DONE: ReadonlySet<NeedsYouCause> = new Set([
-  "verifying_stuck",
-  "verifying_moved_by_hand",
-  "verify_cap",
-]);
 
 /**
  * The advice for a flagged ticket; null when it isn't flagged or nothing explains it. A flagged
@@ -169,36 +263,52 @@ const MOVES_TO_DONE: ReadonlySet<NeedsYouCause> = new Set([
  * Verifying next step and Move to Done, without claiming how long it has waited.
  */
 export function needsYouAdvice(
-  ticket: Pick<Ticket, "needsAttention" | "needsYouReason"> & Partial<Pick<Ticket, "stage">>,
+  ticket: Pick<Ticket, "needsAttention" | "needsYouReason"> &
+    Partial<Pick<Ticket, "stage" | "type">>,
 ): NeedsYouAdvice | null {
   if (!ticket.needsAttention) return null;
   const r = ticket.needsYouReason;
+  const epic = ticket.type === "epic";
   if (!r) {
     if (ticket.stage !== "verifying") return null;
     return {
-      ...systemAdvice({ kind: "system", cause: "verifying_stuck", note: "", at: "" }),
+      ...systemAdvice({ kind: "system", cause: "verifying_stuck", note: "", at: "" }, epic),
       headline: "Flagged for you while in Verifying",
     };
   }
-  if (r.kind === "system") return systemAdvice(r);
+  if (r.kind === "system") return systemAdvice(r, epic);
+  const failure = r.failure ?? null;
+  const platform = r.kind === "platform_failed" || failure?.platform === true;
+  const advice = failure ? FAILURE_ADVICE[failure.cause] : null;
+  const words = advice && !platform && advice.hint ? advice.hint : advice;
   return {
     kind: r.kind,
     cause: null,
-    platform: r.kind === "platform_failed",
-    headline: HEADLINE[r.kind](r.step),
+    platform,
+    failure,
+    headline: words ? words.headline(r.step) : HEADLINE[r.kind](r.step),
     reason: r.reason,
-    nextStep: NEXT_STEP[r.kind](r.step),
+    // A platform cause never words a restart (AI-653), whatever its kind was stored as.
+    nextStep: words
+      ? words.nextStep(r.step)
+      : platform
+        ? NEXT_STEP.platform_failed(r.step)
+        : NEXT_STEP[r.kind](r.step),
     move: null,
     step: r.step,
     runId: r.runId,
     logUrl: r.logUrl,
+    epic,
   };
 }
 
 /** "Verify task <id> failed it": the id in a verify_failed note stored before AI-542 kept `run`. */
 const VERIFY_RUN = /\bVerify task ([A-Za-z0-9_-]{1,64}) failed it\b/;
 
-function systemAdvice(r: Omit<SystemNeedsYouReason, "note"> & { note: string }): NeedsYouAdvice {
+function systemAdvice(
+  r: Omit<SystemNeedsYouReason, "note"> & { note: string },
+  epic: boolean,
+): NeedsYouAdvice {
   const words = CAUSE_ADVICE[r.cause];
   // verify_failed: its report is the verify task's page (AI-533).
   const verifyRun = r.cause === "verify_failed" ? (VERIFY_RUN.exec(r.note)?.[1] ?? null) : null;
@@ -206,13 +316,15 @@ function systemAdvice(r: Omit<SystemNeedsYouReason, "note"> & { note: string }):
     kind: "system",
     cause: r.cause,
     platform: false,
+    failure: null,
     headline: words.headline,
     reason: r.note,
     nextStep: words.nextStep,
-    move: MOVES_TO_DONE.has(r.cause) || r.cause === "todo" ? "done" : null,
+    move: CAUSE_RULES[r.cause].action.kind === "move" ? "done" : null,
     step: r.run?.step ?? null,
     runId: r.run?.id ?? verifyRun,
     logUrl: null,
+    epic,
   };
 }
 
@@ -223,7 +335,8 @@ function systemAdvice(r: Omit<SystemNeedsYouReason, "note"> & { note: string }):
  * steps back to an outline button, so two filled buttons never disagree and one always shows.
  */
 export function needsYouLeads(
-  ticket: Pick<Ticket, "needsAttention" | "needsYouReason"> & Partial<Pick<Ticket, "stage">>,
+  ticket: Pick<Ticket, "needsAttention" | "needsYouReason"> &
+    Partial<Pick<Ticket, "stage" | "type">>,
   pr: { number: number; url: string } | null,
 ): boolean {
   const advice = needsYouAdvice(ticket);
@@ -242,19 +355,13 @@ export interface NeedsYouLink {
   url: string;
 }
 
-/** Causes settled on the ticket's pull request: its link leads the box. */
-const PR_CAUSES: ReadonlySet<NeedsYouCause> = new Set([
-  "merge_failed",
-  "merge_hold",
-  "fix_cap",
-  "sync_cap",
-  "pr_closed",
-  "night_report",
-]);
+/** Causes settled on the ticket's pull request (its link leads the box), besides `pr` actions. */
+const PR_LINK_CAUSES: ReadonlySet<NeedsYouCause> = new Set(["pr_closed"]);
 
 /** Whether its links need the ticket's PR: read the history only then. */
 export function adviceNeedsPr(advice: NeedsYouAdvice): boolean {
-  return advice.cause !== null && PR_CAUSES.has(advice.cause);
+  const cause = advice.cause;
+  return cause !== null && (CAUSE_RULES[cause].action.kind === "pr" || PR_LINK_CAUSES.has(cause));
 }
 
 /**
@@ -281,27 +388,125 @@ export const EPIC_FIXUP_RUNBOOK =
  * The Needs-you box's one primary action (AI-533): it performs or opens the recommended next
  * step. `start`: start that agent task on the ticket. `move`: move the ticket to Done. `link`: an
  * https page (the PR, a task log, a runbook). `task`: the task's page in the app. `settings`: a
- * section of the project's settings.
+ * section of the project's settings. `refine_chat`: the ticket's Refine with Claude chat (MCP
+ * `refine_chat`), where Andy fills what the Definition of Ready misses (AI-656); `fields`: the
+ * ticket page's details, for an epic, which has no chat (MCP `edit_ticket`).
  */
 export type NeedsYouAction =
   | { kind: "start"; step: "refine" | "plan" | "build"; label: string }
   | { kind: "move"; to: "done"; label: string }
   | { kind: "link"; label: string; url: string }
   | { kind: "task"; label: string; runId: string }
-  | { kind: "settings"; label: string; section: "models" };
+  | { kind: "settings"; label: string; section: "models" }
+  | { kind: "refine_chat"; label: string }
+  | { kind: "fields"; label: string };
 
-const START_BY_CAUSE: Partial<
-  Record<NeedsYouCause, { step: "refine" | "plan" | "build"; label: string }>
-> = {
-  not_ready: { step: "refine", label: "Run refine again" },
-  refine_cap: { step: "refine", label: "Run refine again" },
-  verify_failed: { step: "build", label: "Start a fix build" },
-  deploy_failed: { step: "build", label: "Start a fix build" },
-  build_cap: { step: "build", label: "Start build again" },
-  pr_closed: { step: "build", label: "Start a build again" },
-  night_skipped: { step: "build", label: "Start build" },
-  plan_rejected: { step: "plan", label: "Start plan task again" },
-  main_red_fix: { step: "build", label: "Start fix build" },
+/**
+ * Whether starting the same agent task again can settle a cause (AI-656):
+ * - `repeats`: it fails the same way (a cap, a broken route, refine with nothing left to ask), so
+ *   the cause may never offer a `start` of that task;
+ * - `may_repeat`: it can help when something changed (a fix landed, a flake), not always;
+ * - `helps`: the restart carries what settles it (a fix build gets the failed criteria);
+ * - `none`: no agent task is involved (a move, a merge, a question).
+ */
+export type RestartHelps = "repeats" | "may_repeat" | "helps" | "none";
+
+/** How a cause is settled from the web (and MCP): its primary action and whether a restart helps. */
+export interface CauseRule {
+  /** `ask`: its own cards are the ask (questions, plans); `pr`: its PR, once known. */
+  action:
+    | { kind: "ask" }
+    | { kind: "pr" }
+    | { kind: "move" }
+    | { kind: "start"; step: "refine" | "plan" | "build"; label: string }
+    | { kind: "settings"; label: string; section: "models" }
+    | { kind: "link"; label: string; url: string }
+    | { kind: "refine_chat"; label: string };
+  restart: RestartHelps;
+}
+
+/**
+ * Every cause's action (AI-656). A new cause can't compile without one, and
+ * `needs-you-reason.test.ts` refuses a `start` for a cause whose restart `repeats` and a cause with
+ * no action. Per-ticket run caps don't refuse Andy's own start (ADR-0191: only automatic spend
+ * is capped), so a cap cause's start does run.
+ */
+export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
+  questions: { action: { kind: "ask" }, restart: "none" },
+  plan_review: { action: { kind: "ask" }, restart: "none" },
+  // Refine said it has nothing more to ask: another refine run learns nothing new.
+  not_ready: {
+    action: { kind: "refine_chat", label: "Refine with Claude" },
+    restart: "repeats",
+  },
+  verifying_stuck: { action: { kind: "move" }, restart: "none" },
+  verifying_moved_by_hand: { action: { kind: "move" }, restart: "none" },
+  verify_failed: {
+    action: { kind: "start", step: "build", label: "Start a fix build" },
+    restart: "helps",
+  },
+  verify_cap: { action: { kind: "move" }, restart: "none" },
+  deploy_failed: {
+    action: { kind: "start", step: "build", label: "Start a fix build" },
+    restart: "may_repeat",
+  },
+  // Three refine runs already ran: talk it through instead of a fourth blind run.
+  refine_cap: {
+    action: { kind: "refine_chat", label: "Refine with Claude" },
+    restart: "repeats",
+  },
+  build_cap: {
+    action: { kind: "start", step: "build", label: "Start build again" },
+    restart: "may_repeat",
+  },
+  // A broken route fails every start until the routing or the ticket's pin changes.
+  start_failed: {
+    action: { kind: "settings", label: "Open model settings", section: "models" },
+    restart: "repeats",
+  },
+  fix_cap: { action: { kind: "pr" }, restart: "none" },
+  sync_cap: { action: { kind: "pr" }, restart: "none" },
+  pr_closed: {
+    action: { kind: "start", step: "build", label: "Start a build again" },
+    restart: "may_repeat",
+  },
+  merge_hold: { action: { kind: "pr" }, restart: "none" },
+  merge_failed: { action: { kind: "pr" }, restart: "none" },
+  plan_rejected: {
+    action: { kind: "start", step: "plan", label: "Start plan task again" },
+    restart: "helps",
+  },
+  epic_sync: {
+    action: { kind: "link", label: "Open the fix-up runbook", url: EPIC_FIXUP_RUNBOOK },
+    restart: "none",
+  },
+  night_skipped: {
+    action: { kind: "start", step: "build", label: "Start build" },
+    restart: "helps",
+  },
+  night_report: { action: { kind: "pr" }, restart: "none" },
+  todo: { action: { kind: "move" }, restart: "none" },
+  main_red_fix: {
+    action: { kind: "start", step: "build", label: "Start fix build" },
+    restart: "helps",
+  },
+  // AI-654: the fix's own build carries what settles it.
+  platform_fix: {
+    action: { kind: "start", step: "build", label: "Start fix build" },
+    restart: "helps",
+  },
+  // The platform fix landed; the build failed to restart for the reason in the note.
+  platform_restart: {
+    action: { kind: "start", step: "build", label: "Start build" },
+    restart: "may_repeat",
+  },
+};
+
+/** Whether a failed task's restart can help, by its kind (AI-656; AI-653 classifies further). */
+export const RUN_RESTART: Record<RunNeedsYouReason["kind"], RestartHelps> = {
+  task_failed: "may_repeat",
+  platform_failed: "repeats",
+  task_lost: "helps",
 };
 
 const isStartable = (step: RunStep | null): step is "refine" | "plan" | "build" =>
@@ -321,27 +526,31 @@ export function needsYouAction(
     ? ({ kind: "task", label: taskLinkLabel(advice), runId: advice.runId } as const)
     : null;
   if (advice.kind !== "system") {
-    if (advice.kind === "platform_failed") {
+    // A platform failure (its kind, or AI-653's cause) leads with its log: a restart repeats.
+    if (advice.platform) {
       return log ? { kind: "link", label: "Open the task log", url: log } : task;
     }
-    return isStartable(advice.step)
-      ? { kind: "start", step: advice.step, label: `Start ${advice.step} task again` }
-      : task;
+    if (RUN_RESTART[advice.kind] !== "repeats" && isStartable(advice.step)) {
+      return { kind: "start", step: advice.step, label: `Start ${advice.step} task again` };
+    }
+    // A task that can't be restarted leads with its page.
+    return task ?? (log ? { kind: "link", label: "Open the task log", url: log } : null);
   }
-  const cause = advice.cause;
-  if (!cause || cause === "questions" || cause === "plan_review") return null;
-  if (advice.move === "done") return { kind: "move", to: "done", label: "Move to Done" };
-  const start = START_BY_CAUSE[cause];
-  if (start) return { kind: "start", ...start };
-  if (cause === "start_failed") {
-    return { kind: "settings", label: "Open model settings", section: "models" };
+  if (!advice.cause) return null;
+  const rule = CAUSE_RULES[advice.cause].action;
+  switch (rule.kind) {
+    case "ask":
+      return null;
+    case "move":
+      return { kind: "move", to: "done", label: "Move to Done" };
+    case "pr":
+      return pr ? { kind: "link", label: `Open PR #${pr.number}`, url: pr.url } : null;
+    case "refine_chat":
+      // An epic has no Refine with Claude chat: its fields are edited on its page.
+      return advice.epic ? { kind: "fields", label: "Fill the missing fields" } : rule;
+    default:
+      return rule;
   }
-  if (cause === "epic_sync") {
-    return { kind: "link", label: "Open the fix-up runbook", url: EPIC_FIXUP_RUNBOOK };
-  }
-  if (PR_CAUSES.has(cause) && pr)
-    return { kind: "link", label: `Open PR #${pr.number}`, url: pr.url };
-  return null;
 }
 
 /** A pull request page on github.com; group 1 is `owner/repo`. */
@@ -380,16 +589,21 @@ export function failureReason(text: string | null | undefined): string {
   return line.length > NEEDS_YOU_REASON_MAX ? `${line.slice(0, NEEDS_YOU_REASON_MAX - 1)}…` : line;
 }
 
-/** The reason a failed run leaves on its ticket. `said`: the task's own words. */
+/**
+ * The reason a failed run leaves on its ticket. `said`: the task's own words. The run's failure
+ * cause (AI-653) goes with it; a platform cause stores the kind as `platform_failed`.
+ */
 export function needsYouReasonOf(
-  run: Pick<Run, "id" | "step" | "links">,
+  run: Pick<Run, "id" | "step" | "links"> & Partial<Pick<Run, "failure">>,
   kind: RunNeedsYouReason["kind"],
   said: string | null | undefined,
   at: Date,
 ): RunNeedsYouReason {
   const log = run.links.executorRun;
+  const failure = run.failure ?? null;
   return {
-    kind,
+    kind: kind === "task_failed" && failure?.platform ? "platform_failed" : kind,
+    ...(failure ? { failure } : {}),
     step: run.step,
     runId: run.id,
     reason: failureReason(said),

@@ -2,7 +2,8 @@
 // `pnpm ready` (AI-440): every local check a PR needs, in one command, in CI's order
 // (`platform/actions/ci-check`): lockfile sources, lint, context budget, typecheck, tests with the
 // coverage floors, build. With `--body <file>` it also checks a PR description: the ticket link
-// and the release-note block (ADR-0121), read by the release-note check's own parser.
+// the release-note block (ADR-0121) and the required sections (AI-666), read by the
+// release-note check's own parser.
 //
 // Every step runs even after one fails, so one run shows everything that is red; the summary
 // names the steps to re-run. Steps run one at a time: the tests alone use every core.
@@ -16,19 +17,19 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseReleaseNote } from "../packages/domain/src/release-note.ts";
+import { parseReleaseNote, prSectionProblems } from "../packages/domain/src/release-note.ts";
 
 export const STEP_IDS = ["lockfile", "lint", "context", "typecheck", "test", "build", "note"];
 
 const TICKET_LINK = /https:\/\/ai\.andybernhagen\.com\/p\/[^/\s)]+\/t\/[A-Z][A-Z0-9]{0,9}-\d+/;
 
-/** Problems with a PR description: the ticket link, then the release-note block. */
+/** Problems with a PR description: the ticket link, the release-note block, the sections. */
 export function bodyProblems(body) {
   const problems = [];
   if (!TICKET_LINK.test(body)) {
     problems.push("No ticket link (https://ai.andybernhagen.com/p/<project>/t/<KEY>).");
   }
-  return [...problems, ...parseReleaseNote(body).problems];
+  return [...problems, ...parseReleaseNote(body).problems, ...prSectionProblems(body)];
 }
 
 /** @returns {{ body: string | null, only: string[] | null, base: string | null }} */

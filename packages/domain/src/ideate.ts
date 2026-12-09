@@ -16,7 +16,7 @@ import {
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
-import { withReleaseNote } from "./app-pr-note";
+import { appPrBody } from "./app-pr-note";
 import { plainAnswer } from "./brief";
 import { DomainError } from "./errors";
 import { requireCan, requireOwnAgentTask } from "./permissions";
@@ -232,8 +232,12 @@ export class IdeateService {
         content: spec.markdown.endsWith("\n") ? spec.markdown : `${spec.markdown}\n`,
         message: `${epic.key}: spec draft`,
         title: `${epic.key}: Spec draft: ${epic.title}`.slice(0, 200),
-        body: withReleaseNote(
+        body: appPrBody(
           {
+            risks:
+              "Docs only: one new spec file. A wrong requirement shapes the epic's tickets until it is fixed.",
+            howVerified:
+              "The ideate step's draft, unedited; this repo's checks run on this PR. Andy reads the spec before merging.",
             whatChanged: `Epic ${epic.key} gets a spec draft to review before its tickets are built.`,
             howItWorks:
               "The ideate step wrote the spec from the idea and the brief, and Andy Intelligence opened this PR with that one file.",

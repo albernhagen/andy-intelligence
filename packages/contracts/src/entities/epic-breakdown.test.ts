@@ -8,6 +8,7 @@ import {
   epicBreakdownProposalJsonSchema,
   type DraftedTicket,
 } from "./epic-breakdown";
+import { EPIC_OUTCOME_MAX } from "./index";
 
 // The schema the plan-epic agent gets; EpicBreakdownProposal is the control plane's check.
 const schema = JSON.parse(
@@ -64,6 +65,48 @@ describe("EpicBreakdownProposal", () => {
     expect(q.items.properties.question.maxLength).toBe(BREAKDOWN_LIMITS.question);
     expect(q.items.properties.options.maxItems).toBe(BREAKDOWN_LIMITS.options);
     expect(q.items.required.sort()).toEqual(Object.keys(question).sort());
+  });
+
+  it("GivenTheAgentSchema_WhenComparedWithTheCheck_ThenTheOverviewMatches", () => {
+    const o = schema.properties.overview;
+    expect(schema.required).toContain("overview");
+    expect(o.required.sort()).toEqual(["how", "what", "why"]);
+    for (const k of ["what", "why", "how"])
+      expect(o.properties[k].maxLength).toBe(BREAKDOWN_LIMITS.overviewLine);
+  });
+
+  it("GivenTheAgentSchema_WhenComparedWithTheCheck_ThenTheSplitMatches_AI638", () => {
+    const sp = schema.properties.split;
+    expect(schema.required).toContain("split");
+    expect(sp.maxItems).toBe(BREAKDOWN_LIMITS.split);
+    expect(sp.items.required.sort()).toEqual(["outcome", "title"]);
+    expect(sp.items.properties.title.maxLength).toBe(BREAKDOWN_LIMITS.title);
+    expect(sp.items.properties.outcome.maxLength).toBe(BREAKDOWN_LIMITS.outcome);
+    expect(BREAKDOWN_LIMITS.outcome).toBe(EPIC_OUTCOME_MAX);
+  });
+
+  it("GivenSplitEpics_WhenParsed_ThenKept_AndOverTheCapOrMissingAnOutcomeRefused_AI638", () => {
+    const epic = { title: "Share runs with friends", outcome: "A friend sees Andy's runs." };
+    expect(EpicBreakdownProposal.parse({ ...valid, split: [epic] }).split).toEqual([epic]);
+    expect(EpicBreakdownProposal.parse(valid).split).toBeUndefined();
+    const many = Array.from({ length: BREAKDOWN_LIMITS.split + 1 }, () => epic);
+    expect(EpicBreakdownProposal.safeParse({ ...valid, split: many }).success).toBe(false);
+    expect(
+      EpicBreakdownProposal.safeParse({ ...valid, split: [{ title: epic.title }] }).success,
+    ).toBe(false);
+  });
+
+  it("GivenAnOverview_WhenParsed_ThenKept_AndAnOlderDraftWithoutOneStillParses", () => {
+    const overview = { what: "Runs log.", why: "Andy tracks load.", how: "Form first." };
+    expect(EpicBreakdownProposal.parse({ ...valid, overview }).overview).toEqual(overview);
+    expect(EpicBreakdownProposal.parse(valid).overview).toBeUndefined();
+    expect(EpicBreakdownProposal.safeParse({ ...valid, overview: { what: "x" } }).success).toBe(
+      false,
+    );
+    const long = "a".repeat(BREAKDOWN_LIMITS.overviewLine + 1);
+    expect(
+      EpicBreakdownProposal.safeParse({ ...valid, overview: { ...overview, why: long } }).success,
+    ).toBe(false);
   });
 
   it("GivenNoQuestions_WhenParsed_ThenTheyDefaultToNone", () => {
@@ -132,6 +175,17 @@ describe("EpicBreakdownProposal", () => {
 });
 
 describe("EpicBreakdownDecision", () => {
+  it("GivenAnApprovalWithASplitChoice_WhenParsed_ThenKept_AndOutOfRangeRefused_AI638", () => {
+    expect(EpicBreakdownDecision.parse({ decision: "approved", split: [1] })).toMatchObject({
+      split: [1],
+    });
+    expect(EpicBreakdownDecision.parse({ decision: "approved" })).not.toHaveProperty("split");
+    expect(
+      EpicBreakdownDecision.safeParse({ decision: "approved", split: [BREAKDOWN_LIMITS.split] })
+        .success,
+    ).toBe(false);
+  });
+
   it("GivenASendBackWithoutANote_WhenParsed_ThenRefused", () => {
     expect(EpicBreakdownDecision.safeParse({ decision: "rejected", reason: " " }).success).toBe(
       false,
@@ -147,7 +201,8 @@ describe("direct drafts (AI-527)", () => {
       additionalProperties: boolean;
       properties: { tickets: { items: { required: string[] } } };
     };
-    expect(direct.required).toEqual(["summary", "tickets"]);
+    // AI-636: the tool requires the overview; the stored-draft parse doesn't.
+    expect(direct.required).toEqual(["overview", "summary", "tickets"]);
     expect(direct.additionalProperties).toBe(false);
     expect([...direct.properties.tickets.items.required].sort()).toEqual(
       [...(item.required as string[])].sort(),
