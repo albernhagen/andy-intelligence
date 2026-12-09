@@ -19,6 +19,7 @@ import {
   SystemReviewAlert,
 } from "@andy/contracts";
 import {
+  ALL_PROJECTS,
   matchesTicketFilter,
   type ProjectReadCache,
   type ProjectService,
@@ -291,6 +292,9 @@ const routes = {
 
 const notFound = (what: string) => ({ error: `${what} not found` });
 
+/** Longest the cached Needs-you answer is served with no change counted (AI-707, ADR-0028). */
+export const NEEDS_YOU_MAX_AGE_MS = 60_000;
+
 export function registerTicketRoutes(
   app: OpenAPIHono<AuthEnv>,
   tracker: WorkTracker,
@@ -490,13 +494,23 @@ export function registerTicketRoutes(
 
   app.openapi(routes.needsYou, async (c) => {
     const actor = actorOf(c.get("identity"));
-    const [inbox, waitingMerges, dependencyAlerts, systemReviewAlerts] = await Promise.all([
-      service.needsYou(),
-      waiting ? waiting.read() : { merges: [], truncated: false },
-      alerts ? alerts.read() : NO_DEPENDENCY_ALERTS,
-      reviewAlerts ? reviewAlerts.reader.read((p) => reviewAlerts.canRead(actor, p)) : [],
-    ]);
-    return c.json({ ...inbox, waitingMerges, dependencyAlerts, systemReviewAlerts }, 200);
+    const load = async () => {
+      const [inbox, waitingMerges, dependencyAlerts, systemReviewAlerts] = await Promise.all([
+        service.needsYou(),
+        waiting ? waiting.read() : { merges: [], truncated: false },
+        alerts ? alerts.read() : NO_DEPENDENCY_ALERTS,
+        reviewAlerts ? reviewAlerts.reader.read((p) => reviewAlerts.canRead(actor, p)) : [],
+      ]);
+      return { ...inbox, waitingMerges, dependencyAlerts, systemReviewAlerts };
+    };
+    // AI-707: the inbox polls this every 5 s. Kept per caller for one value of the all-projects
+    // counter, so an unchanged poll reads that counter only. A minute at most: merge queues,
+    // checks on GitHub and review alerts change without a bump.
+    const view = `needs-you:${JSON.stringify(actor)}`;
+    const body = readCache
+      ? await readCache.get(ALL_PROJECTS, view, load, NEEDS_YOU_MAX_AGE_MS)
+      : await load();
+    return c.json(body, 200);
   });
   registerWorkerRoutes(app, service);
   registerExecutorRoutes(app, service);

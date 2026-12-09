@@ -42,7 +42,7 @@ import {
   type CatchUpLedger,
 } from "@andy/contracts";
 import type { CreatedApp } from "@andy/github";
-import { DomainError, type EmailNotificationsDeps } from "@andy/domain";
+import { ALL_PROJECTS, DomainError, bumpLogged, type EmailNotificationsDeps } from "@andy/domain";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import * as apiRoutes from "./api-routes";
@@ -65,6 +65,8 @@ import { gitHubRateLimit } from "./github/rate-limit";
 export const MAX_BODY_BYTES = 256 * 1024;
 /** The longest any request but a chat turn may take (ADR-0028); Cloud Run allows 240 s (AI-421). */
 export const REQUEST_TIMEOUT_MS = 60_000;
+/** Methods that change nothing: no all-projects bump after them (AI-707). */
+const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 /** A request that runs a whole chat turn before it answers (MCP `brief_chat`): the turn and a margin. */
 export const CHAT_REQUEST_TIMEOUT_MS = CHAT_LIMITS.timeoutMs + 20_000;
 
@@ -445,6 +447,17 @@ export function createApp(input: AppDeps) {
     }),
   );
   app.use("/api/*", requireProjectAccess(deps.projectAccess));
+  // AI-707: a web write that succeeded moves the all-projects counter before it answers, so the
+  // inbox's next poll, on either instance, reads fresh. It covers writes no ticket store sees
+  // (a review finding's decision, a merge, a setting).
+  const versions = deps.projectVersions;
+  if (versions) {
+    app.use("/api/*", async (c, next) => {
+      await next();
+      if (READ_METHODS.has(c.req.method) || c.res.status >= 400) return;
+      await bumpLogged(versions, ALL_PROJECTS, "web write");
+    });
+  }
 
   app.openapi(meRoute, (c) => {
     const { email, uid } = c.get("identity");
