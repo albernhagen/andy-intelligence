@@ -110,9 +110,9 @@ export function BaselineConfigTable({ projectId }: { projectId: string }) {
       {catchUps.length > 0 && (
         <div className="rounded-md border border-border text-sm">
           <h5 className="border-b border-border px-3 py-1.5 text-xs font-medium text-muted-foreground">
-            Catch-ups this project skips
+            Manual updates this project skips
           </h5>
-          <ul aria-label="Catch-up skips" className="divide-y divide-border">
+          <ul aria-label="Manual update skips" className="divide-y divide-border">
             {catchUps.map((c) => (
               <CatchUpSkipRow key={c.id} projectId={projectId} catchUp={c} />
             ))}

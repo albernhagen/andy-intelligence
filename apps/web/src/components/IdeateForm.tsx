@@ -70,7 +70,7 @@ function IdeateAgentForm({
   if (start.data) return <IdeateProgress run={start.data} onClose={onClose} />;
   return (
     <form
-      aria-label="Ideate"
+      aria-label="Shape an idea"
       className="max-w-2xl space-y-2 rounded-lg border border-border bg-raised p-3"
       onSubmit={(e) => {
         e.preventDefault();
@@ -106,7 +106,7 @@ function IdeateAgentForm({
           className="h-11 sm:h-8"
           disabled={!idea.trim() || start.isPending}
         >
-          Start ideate
+          Shape the idea
         </Button>
         <Button type="button" variant="ghost" size="sm" className="h-11 sm:h-8" onClick={onClose}>
           Cancel
@@ -128,7 +128,7 @@ function IdeateProgress({ run: started, onClose }: { run: Run; onClose: () => vo
   const run = polled.data ?? started;
   return (
     <section
-      aria-label="Ideate agent task"
+      aria-label="Shape an idea agent task"
       className="max-w-2xl space-y-2 rounded-lg border border-border bg-raised p-3 text-sm"
     >
       <p className="flex flex-wrap items-center gap-2">
@@ -137,7 +137,7 @@ function IdeateProgress({ run: started, onClose }: { run: Run; onClose: () => vo
           params={{ projectId: run.projectId, runId: run.id }}
           className="underline-offset-2 hover:underline"
         >
-          Agent task · ideate
+          Agent task · shape an idea
         </Link>
         <Badge variant={STATUS_VARIANT[run.status]}>{run.status}</Badge>
       </p>

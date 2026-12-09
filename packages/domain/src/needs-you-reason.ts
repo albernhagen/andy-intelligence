@@ -45,7 +45,7 @@ export interface NeedsYouAdvice {
   move: "done" | null;
   /**
    * The failed task's step and id; null for a system flag, except verify_failed, whose runId is
-   * the verify task that failed it (its report), when the note names it.
+   * the post-deploy check that failed it (its report), when the note names it.
    */
   step: RunStep | null;
   runId: string | null;
@@ -166,20 +166,20 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
   verifying_stuck: {
     headline: "Stuck in Verifying for over 2 hours",
     nextStep:
-      "Check the deploy and the verify task. If the change is live, move the ticket to Done; if not, move it back to In progress.",
+      "Check the deploy and the post-deploy check. If the change is live, move the ticket to Done; if not, move it back to In progress.",
   },
   verifying_moved_by_hand: {
-    headline: "Moved to Verifying by hand, so no verify task checks it",
+    headline: "Moved to Verifying by hand, so no post-deploy check checks it",
     nextStep:
       "If the change is live, move the ticket to Done; if not, move it back to In progress.",
   },
   verify_failed: {
-    headline: "The verify task failed it",
+    headline: "The post-deploy check failed it",
     nextStep:
-      "Read the verify report, then start a fix build (it gets the failed criteria), or move the ticket by hand.",
+      "Read the post-deploy check's report, then start a fix build (it gets the failed criteria), or move the ticket by hand.",
   },
   verify_cap: {
-    headline: "Verify tasks ended without a verdict",
+    headline: "Post-deploy checks ended without a verdict",
     nextStep: "Check the change by hand, then move the ticket to Done or back to In progress.",
   },
   deploy_failed: {
@@ -304,7 +304,10 @@ export function needsYouAdvice(
   };
 }
 
-/** "Verify task <id> failed it": the id in a verify_failed note stored before AI-542 kept `run`. */
+/**
+ * "Verify task <id> failed it": the id in a verify_failed note stored before AI-542 kept `run`.
+ * Matches stored text, so it keeps the old words (AI-692).
+ */
 const VERIFY_RUN = /\bVerify task ([A-Za-z0-9_-]{1,64}) failed it\b/;
 
 function systemAdvice(
@@ -312,7 +315,7 @@ function systemAdvice(
   epic: boolean,
 ): NeedsYouAdvice {
   const words = CAUSE_ADVICE[r.cause];
-  // verify_failed: its report is the verify task's page (AI-533).
+  // verify_failed: its report is the post-deploy check's page (AI-533).
   const verifyRun = r.cause === "verify_failed" ? (VERIFY_RUN.exec(r.note)?.[1] ?? null) : null;
   return {
     kind: "system",
@@ -345,9 +348,9 @@ export function needsYouLeads(
   return !!advice && needsYouAction(advice, pr) !== null;
 }
 
-/** The label of the link to the advice's task: the verify report, or the failed task. */
+/** The label of the link to the advice's task: the post-deploy check's report, or the failed task. */
 export function taskLinkLabel(advice: NeedsYouAdvice): string {
-  if (advice.cause === "verify_failed") return "Open the verify report";
+  if (advice.cause === "verify_failed") return "Open the post-deploy check's report";
   return advice.step ? `Open the ${advice.step} task` : "Open the task";
 }
 

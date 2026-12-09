@@ -11,12 +11,12 @@ Project settings → **Platform files** shows, for each of the project's repos, 
 - Reads are cached 5 minutes per repo; **Check again** reads afresh (at most every 10 s). At most 5 repos per project are checked.
 - **The project's platform files configuration (AI-585, ADR-0217):** a path set **Off** or **Kept local** is never written by the update PR and never drift; it's listed under the repo with its reason. A kept file whose baseline version changed since it was kept shows **Baseline moved since you kept yours** with a link to the source diff. The update PR writes the overrides (state and reason per path and rule) into `.andy/baseline.json` `overrides`; a record that no longer matches is **Record** drift. A paused project gets no automatic update PR until the pause date (the button still works). Off workflows' required checks and off ruleset rules are left out of the App's settings rollout; kept-local rules stay as the repo has them. Reasons are committed to the repo, so a public repo shows them. The CLI's `check` and `apply` don't read the config yet (AI-603).
 
-## Platform catch-ups (AI-522, ADR-0204)
+## Platform manual updates (AI-522, ADR-0204; catch-ups in code)
 
 Changes the update PR can't copy (a config tweak, a code change, a convention) are entries in `platform/baseline/catch-up.json`. The Baseline page lists each with its status for the project: **Ticketed** (its ticket linked), **Pending** (auto catch-up off, or the daily cap), **Done** (a `doneIf` check holds), **Not needed** (no `appliesIf` match), **Unknown** (repos unreadable) or **Skipped** (the project's platform files configuration skips it, with the reason: AI-587).
 
-- With **Auto catch-up with the platform** on (Settings → Automation, default), each due entry opens one ticket in Up next, "Catch up: <title>", once per project, at most 3 a day. Checked after every merge to the source's main, after the project's own main moves, and on each page read.
-- **Start catch-up** opens one by hand while none is open.
+- With **Auto manual updates from the platform** on (Settings → Automation, default), each due entry opens one ticket in Up next, "Manual update: <title>" (before AI-692: "Catch up: <title>"), once per project, at most 3 a day. Checked after every merge to the source's main, after the project's own main moves, and on each page read.
+- **Start manual update** opens one by hand while none is open.
 - **Skipped:** skip a catch-up in Project settings → Platform files configuration (or MCP `set_catch_up_skip`) with a reason, and no ticket opens for it, automatic or by hand. A ticket already open stays. Stop skipping it and it is due again.
 - Adding a catch-up: add an entry (permanent `id`, `title`, `source` ticket, `body`, `acceptanceCriteria`, `appliesIf`, `doneIf`), and name its id in the PR's `Catch-up:` line (`none`, or no line, when there isn't one; CI fails only an unknown id).
 

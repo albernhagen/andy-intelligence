@@ -10,7 +10,7 @@ test("dashboards: a project's eight weeks", async ({ page }) => {
   await page.goto("/p/ai/dashboards");
   await expect(page.getByRole("region", { name: "Most expensive agent tasks" })).toBeVisible();
   await expectShellLoaded(page);
-  // AI-623: unknown cost says why; a verify task links the tickets it verified.
+  // AI-623: unknown cost says why; a post-deploy check links the tickets it verified.
   await expect(page.getByText("with unknown cost (", { exact: false }).first()).toBeVisible();
   const costliest = page.getByRole("region", { name: "Most expensive agent tasks" });
   const verify = costliest.getByRole("row", { name: /Agent task · verify/ });

@@ -635,11 +635,11 @@ export const publicRoutes: RouteModule = (app, s) => {
       const synced = await s.syncer.defaultBranchMoved(projectId);
       // AI-518: main moved, so the project's alert groups get their automatic bumps checked even
       // when no one has the inbox open. After the sync, bounded, and never throws.
-      // AI-522: and platform catch-ups: the source's main moving sweeps every managed project.
+      // AI-522: and platform manual updates: the source's main moving sweeps every managed project.
       // Both run side by side, each waited on for at most 3 s.
       await Promise.all([
         s.dependencyBumps ? bumpCheck(s.dependencyBumps, projectId) : null,
-        s.catchUps ? bounded("catch-up check", s.catchUps.moved(projectId), projectId) : null,
+        s.catchUps ? bounded("manual update check", s.catchUps.moved(projectId), projectId) : null,
       ]);
       return synced;
     },

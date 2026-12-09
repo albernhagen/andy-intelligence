@@ -101,7 +101,7 @@ export function ProviderSettings({
                     disabled={!p.enabled}
                     onCheckedChange={(chat) => set(key, { chat })}
                     label="Use for interactive chat"
-                    description="Brief, plan, ideate and interview chats try your subscription first, then the Claude API. Chats that read web pages always use the Claude API."
+                    description="Brief, plan, shape-an-idea and interview chats try your subscription first, then the Claude API. Chats that read web pages always use the Claude API."
                   />
                 </div>
               )}

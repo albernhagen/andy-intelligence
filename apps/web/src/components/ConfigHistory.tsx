@@ -113,7 +113,9 @@ function baselineText(key: string, value: unknown): string {
   const sides = (value ?? {}) as { from?: unknown; to?: unknown };
   if (kind === "catchUp") {
     const to = typeof sides.to === "string" ? sides.to : null;
-    return to ? `Platform catch-up ${id}: skipped (${to})` : `Platform catch-up ${id}: not skipped`;
+    return to
+      ? `Platform manual update ${id}: skipped (${to})`
+      : `Platform manual update ${id}: not skipped`;
   }
   const side = (v: unknown) => {
     const s = (v ?? {}) as { state?: string; reason?: string | null };

@@ -50,7 +50,7 @@ export function IdeateChat({
     const ticket = made.outcome === "epic" ? made.epic : made.ticket;
     const pr = made.outcome === "epic" ? made.specPullRequest : null;
     return (
-      <section aria-label="Ideate with Claude" className={PANEL}>
+      <section aria-label="Shape an idea with Claude" className={PANEL}>
         <p role="status">
           Recorded: <TicketKey ticketKey={ticket.key} /> is in Ideas.{" "}
           {pr ? (
@@ -70,7 +70,7 @@ export function IdeateChat({
 
   return (
     <form
-      aria-label="Ideate with Claude"
+      aria-label="Shape an idea with Claude"
       className={PANEL}
       onSubmit={(e) => {
         e.preventDefault();

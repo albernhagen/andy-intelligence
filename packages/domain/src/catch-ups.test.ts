@@ -43,7 +43,7 @@ describe("catch-ups", () => {
   let files: Map<string, string>;
   let failReads: boolean;
   let forgotten: string[];
-  /** The project's catch-up skips (AI-587): id → reason. */
+  /** The project's manual update skips (AI-587): id → reason. */
   let skips: Record<string, string>;
 
   const later = (ms: number) => {
@@ -98,7 +98,7 @@ describe("catch-ups", () => {
     const [v] = await catchUps.read("medi");
     expect(v).toMatchObject({ status: "ticketed", ticketKey: "MEDI-1", canStart: false });
     const [t] = await tracker.listTickets("medi");
-    expect(t).toMatchObject({ title: "Catch up: Adopt vitest-isolate", type: "chore" });
+    expect(t).toMatchObject({ title: "Manual update: Adopt vitest-isolate", type: "chore" });
     expect(t?.body).toContain(REPO);
     expect(t?.acceptanceCriteria).toEqual(["vitest.config.ts sets isolate: false"]);
     expect(t?.upNextAt).not.toBeNull();
@@ -124,7 +124,7 @@ describe("catch-ups", () => {
     later(CATCH_UP_VIEW_TTL_MS + 1);
     const [v] = await catchUps.read("medi");
     expect(v).toMatchObject({ status: "ticketed", canStart: true });
-    expect(v?.note).toContain("Start catch-up");
+    expect(v?.note).toContain("Start manual update");
     expect(await tracker.listTickets("medi")).toHaveLength(1);
     const started = await catchUps.start("medi", "vitest-isolate", "user:u1");
     expect(started.ticketKey).toBe("MEDI-2");

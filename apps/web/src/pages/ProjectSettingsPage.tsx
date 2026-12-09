@@ -372,15 +372,15 @@ function AutoBumpSwitch({ project }: { project: Project }) {
 }
 
 /**
- * On: each platform catch-up that applies to the project's repos opens its ticket in Up next on
- * its own (AI-522), once each, at most 3 a day. Off: Baseline's Start catch-up is the trigger.
+ * On: each platform manual update that applies to the project's repos opens its ticket in Up next on
+ * its own (AI-522), once each, at most 3 a day. Off: Baseline's Start manual update is the trigger.
  */
 function AutoCatchUpSwitch({ project }: { project: Project }) {
   const update = useUpdateProject(project.id);
   return (
     <SwitchRow
       label={SETTING_LABELS.autoCatchUp}
-      description="When a platform change needs this project's repos adapted by hand, its catch-up ticket opens in Up next on its own: once per change, at most 3 a day. Off: open each from Platform files."
+      description="When a platform change needs this project's repos adapted by hand, its manual update ticket opens in Up next on its own: once per change, at most 3 a day. Off: open each from Platform files."
       checked={project.autoCatchUp}
       disabled={update.isPending}
       onCheckedChange={(autoCatchUp) => update.mutate({ autoCatchUp })}

@@ -362,8 +362,8 @@ const CATCH_UP_BADGE: Record<CatchUpView["status"], "success" | "attention" | "d
 };
 
 /**
- * Platform catch-ups (AI-522): changes the update PR can't copy, each with its ticket in this
- * project (opened on its own when auto catch-up is on) or Start catch-up. MCP: `baseline_status`
+ * Platform manual updates (AI-522): changes the update PR can't copy, each with its ticket in this
+ * project (opened on its own when auto manual updates are on) or Start manual update. MCP: `baseline_status`
  * (`catchUps`), `start_catch_up`.
  */
 function CatchUps({
@@ -378,13 +378,13 @@ function CatchUps({
   if (catchUps.length === 0 && !error) return null;
   return (
     <div className="space-y-2 rounded-md border border-border px-3 py-2 text-sm">
-      <h4 className="font-medium">Platform catch-ups</h4>
+      <h4 className="font-medium">Platform manual updates</h4>
       <p className="text-xs text-muted-foreground">
         Platform changes this project's repos adapt to by hand. Each gets one ticket in Up next.
       </p>
       {error && <p className="text-xs text-destructive">Couldn't read them: {error}</p>}
       {catchUps.length > 0 && (
-        <ul aria-label="Platform catch-ups" className="divide-y divide-border">
+        <ul aria-label="Platform manual updates" className="divide-y divide-border">
           {catchUps.map((c) => (
             <CatchUpRow key={c.id} projectId={projectId} catchUp={c} />
           ))}
@@ -421,7 +421,7 @@ function CatchUpRow({ projectId, catchUp: c }: { projectId: string; catchUp: Cat
             disabled={start.isPending || start.isSuccess}
             onClick={() => start.mutate(c.id)}
           >
-            {start.isPending ? "Opening…" : "Start catch-up"}
+            {start.isPending ? "Opening…" : "Start manual update"}
           </Button>
           {start.data?.ticketKey && (
             <span role="status" className="text-xs text-muted-foreground">
