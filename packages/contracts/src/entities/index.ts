@@ -891,6 +891,11 @@ export const Run = z.object({
    * none and on older runs. Untrusted agent text, plain text only.
    */
   blockers: z.array(RunBlocker).max(BLOCKER_LIMITS.max).default([]),
+  /**
+   * A chat turn that ended on its output cap (`max_tokens`, AI-676): true or false for chat
+   * turns that finished; null for other steps and older turns.
+   */
+  stoppedAtCap: z.boolean().nullable().default(null),
   executor: RunExecutor.nullable().default(null),
   // Added in M1.6b: Claude Code executor: watchdog + retry.
   /** 1 for a run Andy started; 2 for its automatic retry (at most one, ADR-0028). */

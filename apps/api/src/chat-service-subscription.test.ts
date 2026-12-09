@@ -122,6 +122,20 @@ describe("ChatService on the subscription route", () => {
     expect(await ledger.get(run!.id)).toBeNull();
   });
 
+  it("GivenASubscriptionTurnEndsOnItsOutputCap_WhenItRuns_ThenTheRunIsMarkedStoppedAtCap", async () => {
+    await route({ api: true, chat: true });
+    const answer = sub.answer;
+    sub.answer = { ...answer, stop: "max_tokens" };
+    const capped = await service().turn(call());
+    expect(capped).toMatchObject({ kind: "done", stop: "max_tokens" });
+    expect(capped.kind === "done" ? capped.run.stoppedAtCap : null).toBe(true);
+    expect(api.calls).toHaveLength(0);
+
+    sub.answer = answer;
+    const whole = await service().turn(call());
+    expect(whole.kind === "done" ? whole.run.stoppedAtCap : null).toBe(false);
+  });
+
   it("GivenChatUnset_WhenATurnRuns_ThenOnlyTheClaudeApiAsBefore", async () => {
     await route({ api: true });
     const outcome = await service().turn(call());

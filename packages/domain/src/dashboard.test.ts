@@ -302,6 +302,7 @@ describe("dashboardFigures (AI-102)", () => {
       tokensIn: 345,
       tokensOut: 150,
       turns: 21,
+      cappedTurns: 0,
       quotaDelta: { "5h": 1.5, weekly: null },
     });
     const step = (s: string) => week.byStep.find((b) => b.step === s)!;
