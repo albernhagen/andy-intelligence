@@ -235,7 +235,7 @@ function previousAttemptAdvice(previous: PreviousAttempt): string {
     case "sandbox_blocked":
     case "setup_failed":
     case "executor_limit":
-      return "A command, host or path was refused: don't try it again; do the work another way, or report the refusal as a blocker.";
+      return "A command, host or path was refused. The platform may have fixed that since: try the normal path once, and if it is refused again, don't work around it; report it as a blocker.";
     case "result_rejected":
       return "Its result didn't match the result schema: return output that matches it exactly.";
     default:

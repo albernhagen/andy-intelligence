@@ -2293,9 +2293,10 @@ export class RunService {
     step: StartableStep,
   ): Promise<Run | undefined> {
     try {
-      const latest = (await this.runs.listForTicket(projectId, ticketId))
-        .filter((r) => r.step === step)
-        .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))[0];
+      // Newest first, as the store lists them.
+      const latest = (await this.runs.listForTicket(projectId, ticketId)).find(
+        (r) => r.step === step,
+      );
       return latest?.status === "failed" ? latest : undefined;
     } catch (err) {
       // Optional context: the task still starts without it.
