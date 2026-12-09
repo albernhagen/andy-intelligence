@@ -104,6 +104,7 @@
     { "path": "lefthook.yml", "from": "lefthook.yml" },
     { "path": ".claude/settings.json", "from": ".claude/settings.json" },
     { "path": "scripts/format-edited-file.mjs", "from": "scripts/format-edited-file.mjs" },
+    { "path": "docs/plain-writing.md", "from": "platform/procedures/plain-writing.md" },
     {
       "path": "scripts/eslint-split.mjs",
       "from": "scripts/eslint-split.mjs",

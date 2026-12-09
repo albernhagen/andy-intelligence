@@ -66,6 +66,17 @@
       ],
       "appliesIf": [{ "path": "AGENTS.md" }],
       "doneIf": [{ "path": "AGENTS.md", "contains": "## Ticket flow" }]
+    },
+    {
+      "id": "agent-rules-plain-writing",
+      "title": "Point agents at the plain-writing guide",
+      "source": "AI-686",
+      "body": "Agent-written PRs and tickets read as machine-written and use project terms readers don't know (AI-686). The baseline update (the platform files andy-intelligence copies into every managed repo) now adds `docs/plain-writing.md`: lead with the point, no filler or hype words, explain each internal term the first time it appears. New projects' AGENTS.md tells agents to follow it. Add the same rule to this repo's AGENTS.md, under \"## Every change\" or the closest section of general rules: \"Write every PR, ticket and doc plainly: follow `docs/plain-writing.md`.\" Keep the repo's own rules.",
+      "acceptanceCriteria": [
+        "The repo's AGENTS.md shall tell agents to follow docs/plain-writing.md"
+      ],
+      "appliesIf": [{ "path": "docs/plain-writing.md" }],
+      "doneIf": [{ "path": "AGENTS.md", "contains": "plain-writing.md" }]
     }
   ]
 }
