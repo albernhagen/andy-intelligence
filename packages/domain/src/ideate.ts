@@ -326,7 +326,7 @@ export function ideaEpicBody(epic: IdeateEpic, specPath: string): string {
   const slices = epic.slices
     .map((s) => `- ${plainAnswer(s.title)}: ${plainAnswer(s.summary)}`)
     .join("\n");
-  return `${epic.body}\n\n**Spec draft:** \`${specPath}\`\n\n**Candidate slices** (refinement cuts the real tickets)\n\n${slices}`;
+  return `${epic.body}\n\n**Spec draft:** \`${specPath}\`\n\n**Candidate tickets** (refinement cuts the real ones)\n\n${slices}`;
 }
 
 /** An Ideas ticket's title from the idea's first line. */

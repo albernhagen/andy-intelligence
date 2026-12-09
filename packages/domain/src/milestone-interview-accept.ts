@@ -76,14 +76,14 @@ export function milestoneInterviewAcceptProblem(
   }
   for (const [i, e] of proposal.epics.entries()) {
     if (e.stories.length > L.stories) {
-      return `epic ${i + 1} has ${e.stories.length} stories; one accept creates at most ${L.stories} per epic`;
+      return `epic ${i + 1} has ${e.stories.length} tickets; one accept creates at most ${L.stories} per epic`;
     }
     const inputs = [epicInput(e), ...e.stories.map((s) => storyInput(s, "epic"))];
     for (const [j, input] of inputs.entries()) {
       const parsed = NewTicket.safeParse(input);
       if (!parsed.success) {
         const field = parsed.error.issues[0]?.path.join(".") || "ticket";
-        const what = j === 0 ? `epic ${i + 1}` : `epic ${i + 1}, story ${j}`;
+        const what = j === 0 ? `epic ${i + 1}` : `epic ${i + 1}, ticket ${j}`;
         return `${what} ("${input.title}") can't be created: its ${field} failed the ticket check`;
       }
     }

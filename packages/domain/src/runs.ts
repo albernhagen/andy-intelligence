@@ -407,7 +407,7 @@ export class RunService {
     if (base && opts.runner) {
       throw new DomainError(
         "not_buildable",
-        `the local runner can't build on ${base} yet (ADR-0089 slice 6)`,
+        `the local runner can't build on ${base} yet (ADR-0089 part 6)`,
       );
     }
     return base;
@@ -2405,7 +2405,7 @@ export class RunService {
     }
     if (ticket.type === "epic") {
       throw new DomainError("not_buildable", `${ticket.key} is an epic`, [
-        "epics never run (ADR-0058); build its stories",
+        "epics never run (ADR-0058); build its child tickets",
       ]);
     }
     if (!BUILDABLE_STAGES.includes(ticket.stage)) {

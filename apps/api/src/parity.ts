@@ -155,7 +155,7 @@ export const PARITY: readonly ParityEntry[] = [
   },
   {
     action:
-      "Milestone: interview with Claude that drafts its epics and stories, read it, start over (AI-434), accept it to create them (AI-452), answer its questions, list the waiting ones (AI-485)",
+      "Milestone: interview with Claude that drafts its epics and their tickets, read it, start over (AI-434), accept it to create them (AI-452), answer its questions, list the waiting ones (AI-485)",
     routes: [
       `POST ${P}/milestones/:milestoneId/interview`,
       `GET ${P}/milestones/:milestoneId/interview`,

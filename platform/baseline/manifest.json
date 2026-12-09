@@ -116,6 +116,7 @@
     { "path": "AGENTS.md", "from": "template/AGENTS.md.template" },
     { "path": ".github/CODEOWNERS", "from": "template/.github/CODEOWNERS" },
     { "path": "docs/security/threat-model.md", "from": "template/docs/security/threat-model.md" },
+    { "path": "docs/glossary.md", "from": "template/docs/glossary.md" },
     { "path": "design.md", "from": "template/design.md" },
     { "path": ".terraform-version", "from": ".terraform-version", "deployKind": "cloud-run" },
     {

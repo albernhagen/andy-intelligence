@@ -200,7 +200,7 @@ describe("morningReport", () => {
 
     expect(md.split("\n")[0]).toBe(reportMarker(baseLaunch()));
     expect(md).toContain(
-      "Ended because its stop time passed. Of 3 stories: 1 merged, 0 done, 1 stopped, 1 not started, 0 unfinished.",
+      "Ended because its stop time passed. Of 3 tickets: 1 merged, 0 done, 1 stopped, 1 not started, 0 unfinished.",
     );
     expect(md).toContain("Spend: $2.50 of $20.00, 500k of 1.0M tokens.");
     expect(md).toContain(`Morning PR: [#900](${REPO}/pull/900).`);
@@ -273,7 +273,7 @@ describe("MorningReports", () => {
     const withGone = NightLaunch.parse({ ...launch, storyKeys: [...launch.storyKeys, "AI-99"] });
     await reports.post(withGone, null);
     const [comment] = await comments();
-    expect(comment!.body).toContain("Of 2 stories: 1 merged");
+    expect(comment!.body).toContain("Of 2 tickets: 1 merged");
     expect(comment!.body).toContain(", 1 missing.");
     expect(comment!.body).toContain(
       "[AI-99](/p/ai/t/AI-99) missing: its ticket isn't in this project any more",
