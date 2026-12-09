@@ -314,14 +314,14 @@ export function setCatchUpSkip(
   if (reason === null) delete skips[catchUpId];
   else {
     if (!knownCatchUps.includes(catchUpId)) {
-      throw new DomainError("invalid_field", `${catchUpId} isn't a platform catch-up`);
+      throw new DomainError("invalid_field", `${catchUpId} isn't a platform manual update`);
     }
     const parsed = BaselineReason.safeParse(reason);
     if (!parsed.success) {
-      throw new DomainError("invalid_field", "a skipped catch-up needs a reason");
+      throw new DomainError("invalid_field", "a skipped manual update needs a reason");
     }
     skips[catchUpId] = { reason: parsed.data, updatedAt: now.toISOString(), updatedBy: actor };
-    capped(Object.keys(skips).length, BASELINE_CONFIG_LIMITS.catchUpSkips, "catch-up skip");
+    capped(Object.keys(skips).length, BASELINE_CONFIG_LIMITS.catchUpSkips, "manual update skip");
   }
   return BaselineConfig.parse({ ...current, catchUpSkips: skips, updatedAt: now.toISOString() });
 }

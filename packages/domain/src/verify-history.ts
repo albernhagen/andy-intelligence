@@ -9,12 +9,24 @@ import type { TicketEvent } from "@andy/contracts";
 export const FIX_QUEUED_PREFIX = "Fix task queued";
 
 /** How every verdict comment starts (`verdictComment`). */
-export const VERDICT_PREFIX = "Verify task: **";
+export const VERDICT_PREFIX = "Post-deploy check: **";
 
-/** Ticket comments that mark a verify task start; counted for the per-ticket cap. */
-export const VERIFY_STARTED_PREFIX = "Verify task started";
+/** Ticket comments that mark a post-deploy check start; counted for the per-ticket cap. */
+export const VERIFY_STARTED_PREFIX = "Post-deploy check started";
 
-/** Verify task starts on the ticket since it last entered Verifying (its own comments). */
+/**
+ * The words these comments used before AI-692 renamed the step. Timelines written before it still
+ * hold them, so the counts and findings read both.
+ */
+// eslint-disable-next-line glossary/terms -- stored comments from before AI-692
+const LEGACY_VERDICT_PREFIX = "Verify task: **";
+// eslint-disable-next-line glossary/terms -- stored comments from before AI-692
+const LEGACY_STARTED_PREFIX = "Verify task started";
+
+const startsWithAny = (body: string, prefixes: readonly string[]) =>
+  prefixes.some((p) => body.startsWith(p));
+
+/** Post-deploy check starts on the ticket since it last entered Verifying (its own comments). */
 export function verifyStartsSinceEntry(events: TicketEvent[]): number {
   const entry = events.findLastIndex(
     (e) => e.kind === "stage_changed" && e.data.to === "verifying",
@@ -25,12 +37,12 @@ export function verifyStartsSinceEntry(events: TicketEvent[]): number {
       (e) =>
         e.kind === "comment" &&
         e.actor === "system" &&
-        (e.body ?? "").startsWith(VERIFY_STARTED_PREFIX),
+        startsWithAny(e.body ?? "", [VERIFY_STARTED_PREFIX, LEGACY_STARTED_PREFIX]),
     ).length;
 }
 
-const isSystemComment = (e: TicketEvent, prefix: string) =>
-  e.kind === "comment" && e.actor === "system" && (e.body ?? "").startsWith(prefix);
+const isSystemComment = (e: TicketEvent, ...prefixes: string[]) =>
+  e.kind === "comment" && e.actor === "system" && startsWithAny(e.body ?? "", prefixes);
 
 /**
  * Fix builds queued for the ticket (AI-458) since someone other than the system last moved it to
@@ -54,7 +66,11 @@ export function verifyFindings(events: TicketEvent[]): string | null {
     (e) => e.kind === "stage_changed" && e.data.to === "verifying",
   );
   if (entry < 0) return null;
-  const last = events.slice(entry + 1).findLast((e) => isSystemComment(e, VERDICT_PREFIX));
+  const last = events
+    .slice(entry + 1)
+    .findLast((e) => isSystemComment(e, VERDICT_PREFIX, LEGACY_VERDICT_PREFIX));
   const body = last?.body ?? "";
-  return body.startsWith(`${VERDICT_PREFIX}fail**`) ? body : null;
+  return startsWithAny(body, [`${VERDICT_PREFIX}fail**`, `${LEGACY_VERDICT_PREFIX}fail**`])
+    ? body
+    : null;
 }

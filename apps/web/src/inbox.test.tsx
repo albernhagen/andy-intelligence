@@ -386,7 +386,7 @@ describe("inbox v2", () => {
           needsYouReason: {
             kind: "system",
             cause: "verifying_moved_by_hand",
-            note: "In Verifying for over 2 hours after a hand move, so no deploy watch or verify task checks it.",
+            note: "In Verifying for over 2 hours after a hand move, so no deploy watch or post-deploy check looks at it.",
             at: "2026-12-02T00:00:00.000Z",
           },
         },
@@ -397,7 +397,9 @@ describe("inbox v2", () => {
 
     const flagged = await card("AI-1: Board");
     const row = screen.getByRole("button", { name: "AI-1: Board" });
-    expect(row.textContent).toContain("Moved to Verifying by hand, so no verify task checks it");
+    expect(row.textContent).toContain(
+      "Moved to Verifying by hand, so no post-deploy check checks it",
+    );
     const why = within(flagged).getByRole("region", { name: "Why it needs you" });
     expect(within(why).getByText(/after a hand move/)).toBeTruthy();
     expect(within(why).getByText(/If the change is live, move the ticket to Done/)).toBeTruthy();
@@ -443,7 +445,9 @@ describe("inbox v2", () => {
     const fix = within(why).getByRole("button", { name: "Start a fix build" });
     expect(fix.className).toContain("bg-primary");
     expect(
-      within(why).getByRole("link", { name: "Open the verify report" }).getAttribute("href"),
+      within(why)
+        .getByRole("link", { name: "Open the post-deploy check's report" })
+        .getAttribute("href"),
     ).toBe("/p/ai/runs/run-9");
     expect(
       within(why)

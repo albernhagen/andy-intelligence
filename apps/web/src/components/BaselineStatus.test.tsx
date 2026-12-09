@@ -105,14 +105,14 @@ describe("baseline settings", () => {
     await h.tracker.updateProject("web", { autoCatchUp: false });
     await h.queryClient.invalidateQueries();
     const list = within(
-      await screen.findByRole("list", { name: "Platform catch-ups" }, { timeout: 5000 }),
+      await screen.findByRole("list", { name: "Platform manual updates" }, { timeout: 5000 }),
     );
     expect(list.getByText("Share one module graph per vitest worker")).toBeTruthy();
-    expect(list.getByText(/Auto catch-up is off/)).toBeTruthy();
-    fireEvent.click(list.getByRole("button", { name: "Start catch-up" }));
+    expect(list.getByText(/Auto manual updates are off/)).toBeTruthy();
+    fireEvent.click(list.getByRole("button", { name: "Start manual update" }));
     await waitFor(() => expect(screen.getByRole("link", { name: "WEB-1" })).toBeTruthy());
     const [t] = await h.tracker.listTickets("web");
-    expect(t?.title).toBe("Catch up: Share one module graph per vitest worker");
+    expect(t?.title).toBe("Manual update: Share one module graph per vitest worker");
   });
 
   it("GivenAKeptFileAndAnOffWorkflow_WhenOpened_ThenTheyShowAsDeviationsWithReasonsNotDrift", async () => {

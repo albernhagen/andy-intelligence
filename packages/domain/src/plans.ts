@@ -1,5 +1,5 @@
 import type { PlanApproval, PlanOutput, Question, Run, Ticket } from "@andy/contracts";
-import { escapedJson, ticketSnapshot } from "./builds";
+import { escapedJson, previousAttemptLines, ticketSnapshot, type PreviousAttempt } from "./builds";
 import { PLAIN_WRITING_RULE } from "./plain-writing";
 
 /**
@@ -128,6 +128,8 @@ export function planPrompt(
   repo: string,
   answered: Question[],
   rejected: readonly Run[],
+  /** AI-673: the failed plan task before this one, if any. */
+  previous: PreviousAttempt | null = null,
 ): string {
   const needed = packagesNeeded(rejected);
   const rejectedPlans = rejected
@@ -154,5 +156,7 @@ export function planPrompt(
           "</packages-the-last-build-needed>",
         ]
       : []),
+    // AI-673: last, after a failed plan task.
+    ...previousAttemptLines("plan", previous),
   ].join("\n");
 }

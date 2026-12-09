@@ -98,7 +98,7 @@ export const DASHBOARD: ProjectDashboard = {
       costIsEstimate: true,
       endedAt: new Date(Date.UTC(2026, 10, 3 - i)).toISOString(),
     })),
-    // AI-623: a verify task names the tickets it verified.
+    // AI-623: a post-deploy check names the tickets it verified.
     {
       id: "run-4",
       projectId: "ai",

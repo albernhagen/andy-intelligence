@@ -66,11 +66,11 @@ const ideateTaskRoute = createRoute({
     body: { content: { "application/json": { schema: IdeateTaskRequest } }, required: true },
   },
   responses: {
-    201: json(Run, "An ideate agent task started on the idea"),
+    201: json(Run, "A shape-an-idea agent task started on the idea"),
     400: json(ErrorBody, "Invalid idea"),
     403: json(ErrorBody, "Only the owner"),
     404: json(ErrorBody, "No such project"),
-    409: json(ErrorBody, "An ideate task is in flight, or the agent-task caps are reached"),
+    409: json(ErrorBody, "A shape-an-idea task is in flight, or the agent-task caps are reached"),
     422: json(ErrorBody, "No repo"),
     502: json(ErrorBody, "Couldn't start it: GitHub isn't connected"),
     503: json(ErrorBody, "Nowhere to run it: GitHub isn't connected"),
@@ -113,7 +113,10 @@ const chatRoutes = {
     path: "/api/projects/{projectId}/ideate/chat",
     request: { params: ProjectParams },
     responses: {
-      200: json(IdeateChatView, "The ideate chat, whether chat is on, and the proposal to record"),
+      200: json(
+        IdeateChatView,
+        "The shape-an-idea chat, whether chat is on, and the proposal to record",
+      ),
       403: json(ErrorBody, "Only the owner"),
       404: json(ErrorBody, "No such project"),
     },

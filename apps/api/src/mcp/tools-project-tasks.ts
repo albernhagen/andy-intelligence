@@ -103,7 +103,7 @@ export function registerProjectTaskTools(
     "start_ideate",
     {
       description:
-        "Owner only. Starts an ideate agent task on an idea now: an agent reads the project's brief read-only, follows platform/procedures/ideate.md and records the result as `ideate` would: an epic in Ideas with a spec draft PR, or an Ideas ticket with one question (about 10-40 minutes). Use it instead of running the procedure yourself. Spends Claude quota. Refused while an ideate task is in flight, at the agent-tasks-at-once dial or the cap across projects, or without a repo or GitHub connection; the hourly cap on ideas applies when it records.",
+        "Owner only. Starts a shape-an-idea agent task on an idea now: an agent reads the project's brief read-only, follows platform/procedures/ideate.md and records the result as `ideate` would: an epic in Ideas with a spec draft PR, or an Ideas ticket with one question (about 10-40 minutes). Use it instead of running the procedure yourself. Spends Claude quota. Refused while a shape-an-idea task is in flight, at the agent-tasks-at-once dial or the cap across projects, or without a repo or GitHub connection; the hourly cap on ideas applies when it records.",
       inputSchema: {
         project: ProjectKey,
         idea: z

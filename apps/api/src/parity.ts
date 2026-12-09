@@ -46,7 +46,7 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["start_bump"],
   },
   {
-    action: "Open a platform catch-up ticket by hand (AI-522)",
+    action: "Open a platform manual update ticket by hand (AI-522)",
     routes: [`POST ${P}/catch-ups`],
     tools: ["start_catch_up"],
   },
@@ -143,7 +143,7 @@ export const PARITY: readonly ParityEntry[] = [
   },
   {
     action:
-      "Ideate: chat with Claude to shape an idea into an epic, read the conversation, start over, record the proposal (AI-433)",
+      "Shape an idea: chat with Claude to shape an idea into an epic, read the conversation, start over, record the proposal (AI-433)",
     routes: [
       `POST ${P}/ideate/chat`,
       `GET ${P}/ideate/chat`,
@@ -351,7 +351,7 @@ export const PARITY: readonly ParityEntry[] = [
   },
   {
     action:
-      "Configure a project's platform files: each item follow, off or keep local with a reason; skip a catch-up (AI-586)",
+      "Configure a project's platform files: each item follow, off or keep local with a reason; skip a manual update (AI-586)",
     routes: [
       `GET ${P}/baseline-config`,
       `PUT ${P}/baseline-config/items`,
@@ -503,10 +503,10 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["promote", "rollback", "list_release_requests"],
   },
   {
-    action: "Ideate",
+    action: "Shape an idea",
     routes: [`POST ${P}/ideate`],
     tools: ["ideate"],
-    note: "The web's Ideate form on the board (AI-299) starts an ideate agent task (`POST …/ideate/agent-task`), which records its result through the same service and caps as this route and the tool.",
+    note: "The web's Shape an idea form on the board (AI-299) starts a shape-an-idea agent task (`POST …/ideate/agent-task`), which records its result through the same service and caps as this route and the tool.",
   },
   {
     action: "Milestones: list, create, edit, set status, attach or detach an epic",
@@ -526,10 +526,10 @@ export const PARITY: readonly ParityEntry[] = [
     note: "The web sets status and attaches from the epic panel and the roadmap (AI-311), and reorders on the roadmap (AI-324). PATCH covers edit_milestone (order included) and set_milestone_status (ADR-0136). The milestone page (AI-405) does the same writes; its New epic is `POST …/tickets` (type epic) then this PUT, as MCP is create_ticket then set_epic_milestone, and its epic reorder is `PATCH …/tickets/:ticketId` rank, as MCP is reorder_ticket (a top-level epic's lane is its milestone's epics). The shell's New dialog (AI-682) creates a milestone with this POST then approves it with this PATCH, and an epic with `POST …/tickets` then this PUT, as MCP create_milestone + set_milestone_status and create_ticket + set_epic_milestone.",
   },
   {
-    action: "Start a project agent task (plan-project, ideate)",
+    action: "Start a project agent task (plan a project, shape an idea)",
     routes: [`POST ${P}/plan/agent-task`, `POST ${P}/ideate/agent-task`],
     tools: ["start_plan_project", "start_ideate"],
-    note: "One service (`RunService.requestProjectTask`, AI-134), same caps and refusals (AI-320). The web starts plan-project from the project settings' Project plan card and ideate from the board (AI-299).",
+    note: "One service (`RunService.requestProjectTask`, AI-134), same caps and refusals (AI-320). The web starts plan-project from the project settings' Project plan card and Shape an idea from the board (AI-299).",
   },
   {
     action: "List your computers (local runners)",

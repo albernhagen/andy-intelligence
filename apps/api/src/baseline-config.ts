@@ -11,7 +11,7 @@ import type { RouteModule } from "./services";
 
 /**
  * Project settings → Platform files config table (AI-586, ADR-0217): read every configurable item,
- * set one item's state, skip a catch-up. The same `BaselineConfigService` as MCP
+ * set one item's state, skip a manual update. The same `BaselineConfigService` as MCP
  * `get_baseline_config`, `set_baseline_item` and `set_catch_up_skip`. Writes are owner-only (the
  * allow-listed sign-in is the only way to a `user:` actor) and land in Settings changes.
  */
@@ -45,7 +45,7 @@ const writeResponses = {
   403: json(ErrorBody, "Only the owner, and never a security-floor item"),
   404: json(ErrorBody, "Unknown project"),
   409: json(ErrorBody, "Changed by another edit at the same time: read again"),
-  422: json(ErrorBody, "Unknown item or catch-up, or no reason for off, keep-local or skip"),
+  422: json(ErrorBody, "Unknown item or manual update, or no reason for off, keep-local or skip"),
 };
 
 const routes = {
