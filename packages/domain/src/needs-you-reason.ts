@@ -511,11 +511,13 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
   platform_fix: {
     action: { kind: "start", step: "build", label: "Start fix build" },
     restart: "helps",
+    group: "platform",
   },
   // The platform fix landed; the build failed to restart for the reason in the note.
   platform_restart: {
     action: { kind: "start", step: "build", label: "Start build" },
     restart: "may_repeat",
+    group: "platform",
   },
 };
 
