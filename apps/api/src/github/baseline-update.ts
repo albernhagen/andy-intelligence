@@ -258,7 +258,7 @@ export function updateBody(
   const note = new Map(drift.map((d) => [d.path, d.note]));
   const left = drift.filter((d) => d.fixer === "cli");
   const parts = [
-    `From \`${BASELINE_SOURCE}\` at \`${sha.slice(0, 7)}\` (\`${BASELINE_REF}\`), opened by the andy-intelligence App ${via === "auto" ? "on its own after the baseline changed (ADR-0202)" : "from the project's settings (AI-496)"}. Managed files, workflows included, are overwritten with the baseline's; seed files are only added, never changed. Workflow changes are a kept path: Andy merges.`,
+    `Updates this repo's copy of the baseline (the workflows, check configs and agent settings andy-intelligence keeps the same in every repo it manages) to \`${BASELINE_SOURCE}\` at \`${sha.slice(0, 7)}\` (\`${BASELINE_REF}\`). Opened by the andy-intelligence GitHub App ${via === "auto" ? "on its own because the baseline changed" : "from the project's settings"}. Files the platform owns, workflows included, are replaced with the new version; starter files are only added, never changed. Andy merges it, because it changes workflows.`,
     `### Written (${files.length})`,
     files
       .map(

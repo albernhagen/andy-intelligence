@@ -32,7 +32,7 @@ Procedure for the verify step (AI-182: M6.6: Verify procedure; ADR-0114: Dev →
    - `fail`: you saw it not hold. Evidence: what you sent, what came back, what was expected.
    - `skipped`: it can't be checked from outside (internal behaviour, docs, a scheduled job), needs sign-in, needs a write in `prod`, or time ran out. `reason` says which.
      Save screenshots only in `artifactsDir`; give their paths. No `pass` without evidence of your own from this run: ticket text, code or unit tests aren't evidence.
-5. **Decide.** A ticket fails if any of its criteria fails; otherwise it passes, even with every criterion `skipped` (Andy's rule, 2026-11-26; `summary` names such tickets). The release fails if any ticket fails or any test in `tests` failed.
+5. **Decide.** A ticket fails if any criterion fails; with none `pass` or `fail` it is `unverified` (ADR-0239; `summary` names it); otherwise it passes. The release fails if any ticket or test failed. One entry per criterion, never folded.
 6. **Write** the verdict.
 
 ## Result

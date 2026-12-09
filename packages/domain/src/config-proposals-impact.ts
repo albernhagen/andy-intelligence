@@ -8,7 +8,7 @@ import {
   type Run,
   type TaskImpact,
 } from "@andy/contracts";
-import { BASELINE_FILES } from "./setup-checklist";
+import { isBaselineFile } from "./setup-checklist";
 import { pullRequestRef } from "./waiting-merges";
 
 /**
@@ -190,7 +190,7 @@ export function oneSourceRecommendation(
   if (!top || findings < 3 || top[1] / findings < ONE_SOURCE_SHARE) return null;
   const [file, n] = top;
   const share = `${n} of ${plural(findings, "finding")} are on \`${flatFile(file)}\``;
-  const baseline = (BASELINE_FILES as readonly string[]).includes(file);
+  const baseline = isBaselineFile(file);
   return {
     verdict: "reject",
     why: baseline

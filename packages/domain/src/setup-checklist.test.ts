@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   BASELINE_FILES,
+  CONDITIONAL_BASELINE_FILES,
   NOT_YET_M6,
   setupChecklist,
   type RepoFacts,
@@ -131,5 +132,9 @@ describe("setupChecklist", () => {
     expect([...BASELINE_FILES]).toEqual([
       ...new Set(manifest.managed.filter((f) => inEveryRepo(f.path)).map((f) => f.path)),
     ]);
+    // AI-681: files only for repos with some path are still baseline files (platform feedback).
+    expect([...CONDITIONAL_BASELINE_FILES]).toEqual(
+      manifest.managed.filter((f) => f.ifRepoHas).map((f) => f.path),
+    );
   });
 });

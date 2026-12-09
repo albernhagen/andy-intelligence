@@ -6,7 +6,7 @@ import type {
   Project,
 } from "@andy/contracts";
 import { ruleText } from "./config-proposals-pr";
-import { BASELINE_FILES } from "./setup-checklist";
+import { isBaselineFile } from "./setup-checklist";
 
 /**
  * Platform feedback (AI-567, ADR-0214): a config proposal made on a managed project may be
@@ -50,7 +50,7 @@ export function classifyScope(
   if (input.projectId === platformProjectId) {
     return { scope: "project", reason: "The platform project's own rule.", locked: true };
   }
-  if ((BASELINE_FILES as readonly string[]).includes(input.diff.file)) {
+  if (isBaselineFile(input.diff.file)) {
     return {
       scope: "platform",
       reason: `${input.diff.file} is baseline-managed: a project edit is overwritten by the next baseline update.`,

@@ -1,4 +1,5 @@
 import type {
+  TicketVerification,
   BoardTicket,
   EpicBreakdown,
   Milestone,
@@ -58,6 +59,8 @@ export interface TicketWorkflowInput {
   blockedBy: readonly string[];
   /** The project deploys, so Verifying is a step. */
   deploys: boolean;
+  /** How a verify verdict moved it to Done (ADR-0239); null or absent: not through one. */
+  verification?: TicketVerification | null;
   settings: WorkflowSettings;
 }
 
@@ -103,6 +106,14 @@ export function ticketWorkflow(t: TicketWorkflowInput, _now: Date): Workflow {
       }
     : null;
   const w = (s: Omit<WorkflowShape, "current">) => workflowFrom(all, { current, running, ...s });
+  if (t.stage === "done" && !t.archived && t.verification === "not_verified") {
+    return w({
+      actor: "nobody",
+      headline: "Done: deployed, not verified.",
+      next: "Its verify task checked none of its criteria (sign-in, a write, or not visible from outside). Check it on the deployed app if it matters.",
+      done: true,
+    });
+  }
   if (t.stage === "done" || t.stage === "cancelled" || t.archived) {
     return w({
       actor: "nobody",
@@ -295,6 +306,7 @@ export function subjectWorkflow(s: SubjectWorkflowInput, now: Date): Workflow {
       pr: s.pr,
       blockedBy: openBlockerKeys(t, s.tickets),
       deploys: project.deployKind !== "none",
+      verification: t.verification,
       settings,
     },
     now,
@@ -393,6 +405,7 @@ export function boardTicketWorkflow(
       pr: pr ? { number: pr.number, url: pr.url, state: pr.state } : null,
       blockedBy: openBlockerKeys(t, c.tickets),
       deploys: c.deploys,
+      verification: t.verification,
       settings: c.settings,
     },
     now,
