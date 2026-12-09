@@ -428,9 +428,21 @@ describe("dropStaleChecks", () => {
     expect(writes).toEqual([]);
   });
 
-  it("GivenNoCheckLeft_WhenDropped_ThenTheEmptyRuleGoes", async () => {
+  it("GivenNoCheckLeft_WhenDropped_ThenTheNewChecksAreRequiredSoMainNeverHasNone", async () => {
     const { gh, writes } = fakeGitHub(live(["actionlint"]));
-    await dropStaleChecks(gh, REPO, "protect-main", ["check"]);
+    expect(await dropStaleChecks(gh, REPO, "protect-main", ["check", "scans"])).toEqual([
+      "actionlint",
+    ]);
+    const rule = writes[0].body.rules.find((r) => r.type === "required_status_checks");
+    expect(rule.parameters.required_status_checks).toEqual([
+      { context: "check", integration_id: 1 },
+      { context: "scans", integration_id: 1 },
+    ]);
+  });
+
+  it("GivenNoCheckLeftAndNoneToKeep_WhenDropped_ThenTheEmptyRuleGoes", async () => {
+    const { gh, writes } = fakeGitHub(live(["actionlint"]));
+    await dropStaleChecks(gh, REPO, "protect-main", []);
     expect(writes[0].body.rules).toEqual([{ type: "deletion" }]);
   });
 

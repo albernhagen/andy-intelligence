@@ -503,8 +503,8 @@ export class SettingsRollout {
    * AI-694: a managed repo's baseline update PR at source commit `sha` (on the source's main)
    * just opened. Its ruleset may still require checks whose jobs that PR's workflows no longer
    * have; those never report, so the PR could never merge, and the full settings only follow the
-   * merge (AI-577). Drops exactly those checks, adds none and changes nothing else; the rest
-   * waits for the merge. A project that keeps its own required checks (AI-585) is left alone.
+   * merge (AI-577). Drops exactly those checks (if all go, requires the new ones: never none)
+   * and changes nothing else; the rest waits for the merge. A project that keeps its own required checks (AI-585) is left alone.
    * Failures go on the project's Needs-you ticket. Returns null when it isn't a managed repo.
    * Never throws.
    */

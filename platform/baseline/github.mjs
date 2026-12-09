@@ -189,8 +189,10 @@ const rulesetSectionFor = (name) => ({
  * AI-694: drops the live `name` ruleset's required checks that `keep` doesn't list, and changes
  * nothing else (only `rules` is sent). A baseline update PR runs this when it opens: a check its
  * workflows no longer report would otherwise stay required and block the PR forever, since the
- * full settings apply only after it merges (AI-577). Never adds a check. Returns the dropped
- * names, [] when there were none or the repo has no such ruleset.
+ * full settings apply only after it merges (AI-577). It never leaves the rule empty: when no
+ * live check is kept, the rule requires `keep` instead, so `main` always has required checks
+ * (security review: other PRs then wait on the update PR's merge). Otherwise it adds no check.
+ * Returns the dropped names, [] when there were none or the repo has no such ruleset.
  */
 export async function dropStaleChecks(gh, repo, name, keep) {
   const found = await findRuleset(gh, repo, name);
@@ -207,9 +209,16 @@ export async function dropStaleChecks(gh, repo, name, keep) {
     const checks = rule.parameters?.required_status_checks ?? [];
     const kept = checks.filter((c) => allowed.has(c.context));
     dropped.push(...checks.filter((c) => !allowed.has(c.context)).map((c) => c.context));
-    // GitHub refuses an empty check list: a rule left with none goes.
-    if (kept.length > 0) {
-      rules.push({ ...rule, parameters: { ...rule.parameters, required_status_checks: kept } });
+    // Never empty: with none kept, the new baseline's checks, from the same app as the old ones.
+    const app = checks.find((c) => c.integration_id !== undefined)?.integration_id;
+    const next =
+      kept.length > 0
+        ? kept
+        : keep.map((context) =>
+            app === undefined ? { context } : { context, integration_id: app },
+          );
+    if (next.length > 0) {
+      rules.push({ ...rule, parameters: { ...rule.parameters, required_status_checks: next } });
     }
   }
   if (dropped.length === 0) return [];
