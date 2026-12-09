@@ -95,12 +95,24 @@ const isCodeString = (node) => {
   const p = node.parent;
   if (!p) return false;
   // One lowercase word and nothing else ("baseline" as a query key or stored entity): an id.
-  // Not where a reader sees it whole: a JSX attribute's value (code attributes are checked below)
-  // or the value of a property whose key names copy (`title: "story"`). Other properties and
-  // returned values are kept exempt: `kind: "sync"`, `return "all-clean"` are ids.
+  // Not where a reader sees it whole: a JSX attribute's value, plain or in braces (`label={"story"}`,
+  // through `?:` and `&&`), unless the attribute names code, or the value of a property whose key
+  // names copy (`title: "story"`). Other properties and returned values stay exempt: `kind: "sync"`,
+  // `return "all-clean"` are ids.
+  let up = node;
+  while (
+    ["ConditionalExpression", "LogicalExpression", "JSXExpressionContainer"].includes(
+      up.parent?.type,
+    )
+  ) {
+    up = up.parent;
+  }
+  const owner = up.parent;
   const shown =
-    p.type === "JSXAttribute" ||
-    (p.type === "Property" && p.value === node && COPY_KEY.test(String(p.key.name ?? p.key.value)));
+    (owner?.type === "JSXAttribute" && !CODE_ATTRIBUTE.test(String(owner.name.name))) ||
+    (owner?.type === "Property" &&
+      owner.value === up &&
+      COPY_KEY.test(String(owner.key.name ?? owner.key.value)));
   if (node.type === "Literal" && !shown && /^[a-z][a-z0-9_-]*$/.test(String(node.value))) {
     return true;
   }
@@ -139,7 +151,8 @@ const isCodeString = (node) => {
  * `{ terms: [{ banned, use }] }`; `banned` is a regex source matched case-insensitively as whole
  * words ("stor(y|ies)"), `use` the glossary term the message suggests. A word joined to a path,
  * id or class name by `-`, `/`, `.`, `#` or `_` ("baseline-config", "platform/baseline/"), or a
- * string that is one lowercase word, is part of a name, not copy. Comments, identifiers, `code spans`, compared values and log lines are code,
+ * string that is one lowercase word, is part of a name, not copy, except as a JSX attribute's value
+ * or a copy key's value (`label="story"`, `title: "story"`), which a reader sees whole. Comments, identifiers, `code spans`, compared values and log lines are code,
  * never copy, so they are not checked.
  */
 export const glossaryTerms = {

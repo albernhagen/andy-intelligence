@@ -75,6 +75,7 @@ describe("glossary/terms", () => {
       { code: 'const k = ["story", id]; const h = "/p/x/settings#story";', options: terms },
       { code: 'const s = { id: "story", kind: "story", title: "Ticket" };', options: terms },
       { code: 'function f() { return "story"; } const g = () => "story";', options: terms },
+      { code: 'const c = <div className={on ? "story" : "x"} />;', options: terms },
       { code: 'log(e ? "ERROR" : "INFO", e ? "story failed" : "story empty");', options: terms },
     ],
     invalid: [
@@ -91,6 +92,11 @@ describe("glossary/terms", () => {
         errors: [{ messageId: "synonym" }],
       },
       { code: 'const t = { title: "story" };', options: terms, errors: [{ messageId: "synonym" }] },
+      {
+        code: 'const b = <Badge label={ok ? "story" : "ticket"} title={"story"} />;',
+        options: terms,
+        errors: [{ messageId: "synonym" }, { messageId: "synonym" }],
+      },
       {
         code: 'const l = <b aria-label="Open the story" />;',
         options: terms,
