@@ -1,4 +1,4 @@
-import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
+import { createRoute, type OpenAPIHono } from "@hono/zod-openapi";
 import {
   BaselineSettingsResult,
   OpenBaselineUpdate,
@@ -11,6 +11,7 @@ import { DomainError, requireCan } from "@andy/domain";
 import { actorOf, type AuthEnv } from "../auth";
 import type { RouteModule } from "../services";
 import { BASELINE_SOURCE } from "./registration";
+import { ErrorBody, json, ProjectParams } from "./route-schemas";
 import type { SettingsRollout } from "./settings-rollout";
 
 /**
@@ -58,18 +59,12 @@ export class BaselineSettingsService {
   }
 }
 
-const ErrorBody = z.object({ error: z.string(), details: z.array(z.string()).optional() });
-const json = <S extends z.ZodType>(schema: S, description: string) => ({
-  content: { "application/json": { schema } },
-  description,
-});
-
 const applyRoute = createRoute({
   security: [{ bearer: [] }],
   method: "post",
   path: "/api/projects/{projectId}/baseline/settings",
   request: {
-    params: z.object({ projectId: z.string().regex(/^[a-z][a-z0-9]{0,9}$/) }),
+    params: ProjectParams,
     body: { content: { "application/json": { schema: OpenBaselineUpdate } }, required: true },
   },
   responses: {

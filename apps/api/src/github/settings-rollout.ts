@@ -16,8 +16,8 @@ import { BASELINE_CLI } from "../../../../platform/baseline/files.mjs";
 import {
   applySections,
   CONFIG_FILES,
+  checkSections,
   configFor,
-  dropStaleChecks,
   parseConfig,
   SECTIONS,
   type Gh,
@@ -61,7 +61,7 @@ export const MERGE_FOLLOW_UP_DEADLINE_MS = 8_000;
  * AI-694: dropping stale required checks when an update PR opens runs inside the open (a web
  * request, or the source-moved webhook's auto update), so it gets a short bound of its own.
  */
-export const BEFORE_MERGE_DEADLINE_MS = 5_000;
+export const BEFORE_MERGE_DEADLINE_MS = 3_000;
 /**
  * The whole delivery's budget, from its arrival, for the steps before the apply plus the apply;
  * the rest of GitHub's 10 s is left for the Needs-you ticket (Firestore) and the response. With
@@ -500,13 +500,15 @@ export class SettingsRollout {
   }
 
   /**
-   * AI-694: a managed repo's baseline update PR at source commit `sha` (on the source's main)
-   * just opened. Its ruleset may still require checks whose jobs that PR's workflows no longer
-   * have; those never report, so the PR could never merge, and the full settings only follow the
-   * merge (AI-577). Drops exactly those checks (if all go, requires the new ones: never none)
-   * and changes nothing else; the rest waits for the merge. A project that keeps its own required checks (AI-585) is left alone.
-   * Failures go on the project's Needs-you ticket. Returns null when it isn't a managed repo.
-   * Never throws.
+   * AI-694: a managed repo's baseline update PR at source commit `sha` (the source's main tip)
+   * just opened. When the repo's live ruleset requires a check that baseline no longer requires,
+   * that PR's workflows never report it and the PR could never merge, since the full settings
+   * only follow the merge (AI-577). Then the ruleset (only that section) is written now as the
+   * merge would write it: retired checks go and their successors are required at once. It fails
+   * closed: until the update PR merges, other PRs wait on checks only its workflows run; nothing
+   * is left unrequired, so a PR that closes unmerged weakens nothing (adversarial review). A
+   * project that keeps its own required checks (AI-585) is left alone. Failures go on the
+   * project's Needs-you ticket. Returns null when it isn't a managed repo. Never throws.
    */
   async beforeUpdateMerge(pr: { repo: string; sha: string }): Promise<RepoRollout | null> {
     if (pr.repo.toLowerCase() === BASELINE_SOURCE.toLowerCase()) return null;
@@ -527,11 +529,15 @@ export class SettingsRollout {
       const ruleset = config.ruleset as Ruleset & { name: string };
       const kept = (config.keepLiveRules as string[] | undefined) ?? [];
       if (kept.includes(`${ruleset.name}/required_status_checks`)) return [];
-      const dropped = await dropStaleChecks(this.ghFor(pr.repo, stop), pr.repo, ruleset.name, [
-        ...requiredChecks(config),
-      ]);
-      if (dropped.length > 0) log("INFO", "stale required checks dropped", { ...pr, dropped });
-      return [{ section: "ruleset", status: "ok" as const, diffs: [], live: { dropped } }];
+      const gh = this.ghFor(pr.repo, stop);
+      const [now] = await checkSections(gh, pr.repo, config, ["ruleset"]);
+      if (now?.status === "unreadable") throw new Error(now.error ?? "ruleset: unreadable");
+      const want = requiredChecks(config);
+      const live = now?.live ? requiredChecks({ ...config, ruleset: now.live }) : new Set<string>();
+      const retired = [...live].filter((c) => !want.has(c));
+      if (retired.length === 0) return [];
+      log("INFO", "retired required checks replaced", { ...pr, retired });
+      return applySections(gh, pr.repo, config, ["ruleset"]);
     });
     if (outcome.result === "applied") return outcome;
     const ticket = (await this.needsYou(projects, label, [outcome])).get(outcome.repo) ?? null;

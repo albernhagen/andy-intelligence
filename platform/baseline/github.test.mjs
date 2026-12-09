@@ -3,7 +3,6 @@ import {
   applySections,
   checkSections,
   diffValues,
-  dropStaleChecks,
   normalizeRuleset,
   UNREADABLE,
 } from "./github.mjs";
@@ -375,82 +374,5 @@ describe("project baseline config (AI-585)", () => {
     const { gh, writes } = fakeGitHub(state);
     await applySections(gh, REPO, managed, ["ruleset"]);
     expect(writes[0].body.rules.map((r) => r.type)).not.toContain("pull_request");
-  });
-});
-
-describe("dropStaleChecks", () => {
-  const checksOf = (ruleset) =>
-    ruleset.rules
-      .find((r) => r.type === "required_status_checks")
-      .parameters.required_status_checks.map((c) => c.context);
-  const live = (checks) => ({
-    routes: {
-      [`repos/${REPO}/rulesets?includes_parents=false`]: {
-        status: 200,
-        data: [{ id: 7, name: "protect-main" }],
-      },
-      [`repos/${REPO}/rulesets/7`]: {
-        status: 200,
-        data: {
-          id: 7,
-          name: "protect-main",
-          rules: [
-            { type: "deletion" },
-            {
-              type: "required_status_checks",
-              parameters: {
-                strict_required_status_checks_policy: false,
-                required_status_checks: checks.map((context) => ({ context, integration_id: 1 })),
-              },
-            },
-          ],
-        },
-      },
-    },
-  });
-
-  it("GivenOldCheckNamesStillRequired_WhenDropped_ThenOnlyThoseGoAndNothingElseChanges", async () => {
-    const { gh, writes } = fakeGitHub(live(["actionlint", "trufflehog", "security-review"]));
-    const dropped = await dropStaleChecks(gh, REPO, "protect-main", ["check", "security-review"]);
-    expect(dropped).toEqual(["actionlint", "trufflehog"]);
-    expect(writes).toHaveLength(1);
-    expect(writes[0].path).toBe(`repos/${REPO}/rulesets/7`);
-    expect(Object.keys(writes[0].body)).toEqual(["rules"]);
-    expect(writes[0].body.rules[0]).toEqual({ type: "deletion" });
-    expect(checksOf(writes[0].body)).toEqual(["security-review"]);
-  });
-
-  it("GivenEveryRequiredCheckKept_WhenDropped_ThenNoWrite", async () => {
-    const { gh, writes } = fakeGitHub(live(["security-review"]));
-    expect(await dropStaleChecks(gh, REPO, "protect-main", ["security-review", "check"])).toEqual(
-      [],
-    );
-    expect(writes).toEqual([]);
-  });
-
-  it("GivenNoCheckLeft_WhenDropped_ThenTheNewChecksAreRequiredSoMainNeverHasNone", async () => {
-    const { gh, writes } = fakeGitHub(live(["actionlint"]));
-    expect(await dropStaleChecks(gh, REPO, "protect-main", ["check", "scans"])).toEqual([
-      "actionlint",
-    ]);
-    const rule = writes[0].body.rules.find((r) => r.type === "required_status_checks");
-    expect(rule.parameters.required_status_checks).toEqual([
-      { context: "check", integration_id: 1 },
-      { context: "scans", integration_id: 1 },
-    ]);
-  });
-
-  it("GivenNoCheckLeftAndNoneToKeep_WhenDropped_ThenTheEmptyRuleGoes", async () => {
-    const { gh, writes } = fakeGitHub(live(["actionlint"]));
-    await dropStaleChecks(gh, REPO, "protect-main", []);
-    expect(writes[0].body.rules).toEqual([{ type: "deletion" }]);
-  });
-
-  it("GivenNoSuchRuleset_WhenDropped_ThenNoWrite", async () => {
-    const state = live([]);
-    state.routes[`repos/${REPO}/rulesets?includes_parents=false`] = { status: 200, data: [] };
-    const { gh, writes } = fakeGitHub(state);
-    expect(await dropStaleChecks(gh, REPO, "protect-main", [])).toEqual([]);
-    expect(writes).toEqual([]);
   });
 });

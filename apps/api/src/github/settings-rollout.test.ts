@@ -548,27 +548,32 @@ describe("SettingsRollout when an update PR opens (AI-694)", () => {
     });
   };
 
-  it("GivenOldCheckNamesStillRequired_WhenTheUpdatePrOpens_ThenOnlyThoseAreDropped", async () => {
+  it("GivenRetiredCheckNamesStillRequired_WhenTheUpdatePrOpens_ThenTheNewRulesetIsWrittenNow", async () => {
     liveRuleset(["actionlint", "codeql (actions)", "security-review"]);
     const result = await new SettingsRollout(host, tracker).beforeUpdateMerge({
       repo: WEB,
       sha: SHA,
     });
-    expect(result).toMatchObject({ repo: WEB, result: "applied" });
-    expect(host.settingWrites).toHaveLength(1);
+    expect(result?.repo).toBe(WEB);
+    // Only the ruleset section: one PUT of protect-main, as the merge would write it.
+    expect(host.settingWrites.map((w) => w.key)).toEqual([`PUT ${WEB.toLowerCase()}#rulesets/9`]);
     const body = host.settingWrites[0]!.body as {
+      name: string;
       rules: { type: string; parameters?: { required_status_checks: { context: string }[] } }[];
     };
-    expect(Object.keys(body)).toEqual(["rules"]);
+    expect(body.name).toBe("protect-main");
     const checks = body.rules
       .find((r) => r.type === "required_status_checks")!
       .parameters!.required_status_checks.map((c) => c.context);
-    // Kept: required at the new baseline. Never added: checks the repo doesn't require yet.
-    expect(checks).toEqual(["security-review"]);
-    expect(await tracker.listTickets("web")).toEqual([]);
+    // Fails closed: retired names go, their successors are required at once; never none.
+    expect(checks).not.toContain("actionlint");
+    expect(checks).toContain("check");
+    expect(checks).toContain("scans");
+    expect(checks).not.toContain("sandbox-self-test");
   });
 
   it("GivenOnlyCurrentChecks_WhenTheUpdatePrOpens_ThenNothingIsWritten", async () => {
+    // Fewer than the baseline requires is not stale: the merge adds the rest.
     liveRuleset(["security-review", "check"]);
     await new SettingsRollout(host, tracker).beforeUpdateMerge({ repo: WEB, sha: SHA });
     expect(host.settingWrites).toEqual([]);

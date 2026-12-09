@@ -49,6 +49,7 @@ import {
   type RenderedAt,
 } from "./baseline-update";
 import { BASELINE_REF, BASELINE_SOURCE, MAX_SOURCE_READS, MAX_TARGET_READS } from "./registration";
+import { ErrorBody, json, ProjectParams } from "./route-schemas";
 
 export { diffUrl, parseRecord } from "./baseline-update";
 
@@ -252,6 +253,7 @@ export class BaselineDriftService {
     const start = autoUpdateStart(sha, targets.length);
     const order = [...targets.slice(start), ...targets.slice(0, start)];
     let proposed = 0;
+    const after: Promise<unknown>[] = [];
     for (const [i, { project, repo }] of order.entries()) {
       if (proposed >= MAX_AUTO_UPDATE_REPOS || i >= MAX_AUTO_UPDATE_CHECKS) {
         outcomes.push({ repo, result: "over_cap" });
@@ -279,8 +281,9 @@ export class BaselineDriftService {
         continue;
       }
       proposed++;
-      outcomes.push(await this.autoUpdateRepo(project, repo, sha, config));
+      outcomes.push(await this.autoUpdateRepo(project, repo, sha, config, after));
     }
+    await Promise.all(after);
     log("INFO", "baseline auto update", { sha, outcomes });
     return outcomes;
   }
@@ -375,9 +378,10 @@ export class BaselineDriftService {
     repo: string,
     sha: string,
     config: BaselineConfig | null,
+    after: Promise<unknown>[],
   ): Promise<AutoUpdateOutcome> {
     try {
-      const pr = await this.propose(project, repo, sha, "auto", config);
+      const pr = await this.propose(project, repo, sha, "auto", config, after);
       return { repo, result: "opened", number: pr.number, files: pr.files.length };
     } catch (err) {
       // Nothing to write, or this version's branch is already there (its PR closed): no PR.
@@ -396,6 +400,7 @@ export class BaselineDriftService {
     sha: string,
     via: "button" | "auto",
     config: BaselineConfig | null,
+    after?: Promise<unknown>[],
   ): Promise<BaselineUpdateResult> {
     const read = await this.repoRead(project, repo, sha, config, true, true);
     if (read.status.state !== "read" || !read.plan || !read.rendered) {
@@ -448,7 +453,10 @@ export class BaselineDriftService {
     }
     if (!pr) throw new DomainError("code_host_unavailable", `the App isn't installed on ${repo}`);
     await this.closeReplaced(repo, replaced, pr, sha);
-    await this.onUpdateOpened?.(repo, sha);
+    // An automatic run collects these and waits on them side by side, once (adversarial review).
+    const opened = this.onUpdateOpened?.(repo, sha);
+    if (opened && after) after.push(opened);
+    else await opened;
     this.repos.delete(repo.toLowerCase());
     log("INFO", "baseline update pr opened", {
       projectId: project.id,
@@ -640,13 +648,6 @@ export function autoUpdateStart(sha: string, count: number): number {
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
-
-const ErrorBody = z.object({ error: z.string(), details: z.array(z.string()).optional() });
-const json = <S extends z.ZodType>(schema: S, description: string) => ({
-  content: { "application/json": { schema } },
-  description,
-});
-const ProjectParams = z.object({ projectId: z.string().regex(/^[a-z][a-z0-9]{0,9}$/) });
 
 const routes = {
   read: createRoute({
