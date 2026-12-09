@@ -3,12 +3,14 @@ import { Link } from "@tanstack/react-router";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Markdown } from "@/components/Markdown";
+import { TicketKey } from "@/components/TicketKey";
 import { Loading, QueryError } from "@/components/Status";
 import { errorText } from "@/lib/api";
 import { dateOnly, dateTime } from "@/lib/format";
 import { showsError } from "@/lib/live";
 import {
   useBaselineRecheck,
+  useApplyBaselineSettings,
   useBaselineStatus,
   useOpenBaselineUpdate,
   useStartCatchUp,
@@ -196,7 +198,8 @@ function RepoBaseline({
             </a>
           )}
           <span className="text-xs text-muted-foreground">
-            The App also opens this PR on its own after each baseline change, one at a time.
+            The App also opens this PR on its own after each baseline change, one at a time. Because
+            the App wrote it, GitHub asks for your approval as code owner: approve it, then merge.
           </span>
         </div>
       )}
@@ -208,6 +211,53 @@ function RepoBaseline({
           </code>
         </p>
       )}
+      {record && <ApplySettings projectId={projectId} repo={status.repo} />}
+    </div>
+  );
+}
+
+const APPLY_TEXT = {
+  applied: "Settings applied.",
+  incomplete: "Some settings weren't applied",
+  failed: "Not applied",
+  timed_out: "Not applied in time",
+} as const;
+
+/**
+ * Apply settings (AI-694): the App applies the baseline GitHub settings (ruleset and required
+ * checks included) for the version this repo records. The same apply runs when an update PR
+ * merges; this retries one that couldn't finish, and clears its Needs-you ticket.
+ */
+function ApplySettings({ projectId, repo }: { projectId: string; repo: string }) {
+  const apply = useApplyBaselineSettings(projectId);
+  const out = apply.data;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={apply.isPending}
+        onClick={() => apply.mutate(repo)}
+      >
+        {apply.isPending ? "Applying…" : "Apply settings"}
+      </Button>
+      {out && (
+        <span className={out.result === "applied" ? "text-xs" : "text-xs text-destructive"}>
+          {APPLY_TEXT[out.result]}
+          {out.error ? `: ${out.error}` : ""}
+          {out.ticket && (
+            <>
+              {" "}
+              (<TicketKey ticketKey={out.ticket} projectId={projectId} />)
+            </>
+          )}
+        </span>
+      )}
+      {apply.error && <span className="text-xs text-destructive">{errorText(apply.error)}</span>}
+      <span className="text-xs text-muted-foreground">
+        Applies the GitHub settings for the version this repo records. It runs on its own when an
+        update PR merges; use it when that apply didn't finish.
+      </span>
     </div>
   );
 }

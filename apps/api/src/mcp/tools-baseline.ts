@@ -25,11 +25,35 @@ export function registerBaselineTools(
   server: McpServer,
   deps: Pick<
     ToolDeps,
-    "baselineDrift" | "baselineConfig" | "catchUps" | "projects" | "actor" | "email"
+    | "baselineDrift"
+    | "baselineSettings"
+    | "baselineConfig"
+    | "catchUps"
+    | "projects"
+    | "actor"
+    | "email"
   >,
   run: Run,
 ): void {
   registerCatchUpTools(server, deps, run);
+  const settings = deps.baselineSettings;
+  if (settings) {
+    server.registerTool(
+      "apply_baseline_settings",
+      {
+        description:
+          "Has the App apply the baseline GitHub settings (ruleset with its required checks, repo, security, actions, labels, tag rules) to one of a project's managed repos, for the version its `.andy/baseline.json` records, as Settings → Baseline's Apply settings (AI-694). The same apply runs on its own when an update PR merges; use this when that one couldn't finish (the project's Needs-you ticket \"Baseline GitHub settings not applied\"). Success takes the repo off that ticket and closes it when no repo is left; a failure goes on it with the reason. Only Andy.",
+        inputSchema: {
+          project,
+          repo: OpenBaselineUpdate.shape.repo.describe(
+            '"owner/name", one of the project\'s repos.',
+          ),
+        },
+        annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      },
+      ({ project: key, repo }) => run(() => settings.apply(key.toLowerCase(), repo, deps.actor)),
+    );
+  }
   registerBaselineConfigTools(server, deps, run);
   const drift = deps.baselineDrift;
   if (!drift) return;
@@ -57,7 +81,7 @@ export function registerBaselineTools(
     "open_baseline_update",
     {
       description:
-        "Has the App open one PR in a project's repo that brings it to the baseline at the source's main: adds missing files, lines and seeds, overwrites managed files that differ, workflows and agent settings included (never seeds; ADR-0202), and records the new version. The control plane also opens one on its own after the baseline source's main moves, when no update PR is open. Refused when nothing is for the App to write or this version's update branch already exists. Only Andy.",
+        "Has the App open one PR in a project's repo that brings it to the baseline at the source's main: adds missing files, lines and seeds, overwrites managed files that differ, workflows and agent settings included (never seeds; ADR-0202), and records the new version. The control plane also opens one on its own after the baseline source's main moves, when no update PR is open. On open, when the PR retires required checks, the repo's ruleset is written as the merge would write it, so the PR can pass and other PRs wait for it (AI-694). The App wrote it, so GitHub needs Andy's code-owner approval before Andy merges. Refused when nothing is for the App to write or this version's update branch already exists. Only Andy.",
       inputSchema: {
         project,
         repo: OpenBaselineUpdate.shape.repo.describe('"owner/name", one of the project\'s repos.'),

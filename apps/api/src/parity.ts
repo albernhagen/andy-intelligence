@@ -345,8 +345,8 @@ export const PARITY: readonly ParityEntry[] = [
   },
   {
     action: "Baseline version and drift per repo; open the App's update PR (AI-496)",
-    routes: [`GET ${P}/baseline`, `POST ${P}/baseline/update`],
-    tools: ["baseline_status", "open_baseline_update"],
+    routes: [`GET ${P}/baseline`, `POST ${P}/baseline/update`, `POST ${P}/baseline/settings`],
+    tools: ["baseline_status", "open_baseline_update", "apply_baseline_settings"],
   },
   {
     action:

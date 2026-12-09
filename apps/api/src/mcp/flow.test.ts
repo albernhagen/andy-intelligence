@@ -170,6 +170,7 @@ describe("MCP OAuth flow (MCP SDK client)", () => {
       "answer_brief_question",
       "answer_plan_question",
       "answer_question",
+      "apply_baseline_settings",
       "approve_plan",
       "approve_project_plan",
       "architecture_status",

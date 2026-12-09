@@ -333,6 +333,48 @@ describe("GitHub webhook receiver", () => {
       expect((await deliver({ payload: noSha, id: "d-nosha" })).status).toBe(200);
       expect(rulesetWrites()).toBe(0);
     });
+
+    // AI-694: closed unmerged, the recorded version's settings are applied again.
+    const updateClosed = (pr: Record<string, unknown> = {}) =>
+      updateMerged({ merged: false, merge_commit_sha: null, ...pr });
+
+    it("GivenTheUpdatePrClosedUnmerged_WhenDelivered_ThenTheRecordedSettingsAreRestoredOnce", async () => {
+      expect((await deliver({ payload: updateClosed(), id: "d-close" })).status).toBe(200);
+      expect(rulesetWrites()).toBe(3);
+      // A redelivery re-runs nothing.
+      expect((await deliver({ payload: updateClosed(), id: "d-close" })).status).toBe(200);
+      expect(rulesetWrites()).toBe(3);
+    });
+
+    it("GivenAMergeAForkAnotherBaseOrBranch_WhenClosed_ThenNoRestoreRuns", async () => {
+      // A merge applies once (AI-577), never a second time as a close.
+      expect((await deliver({ payload: updateMerged(), id: "d-merged" })).status).toBe(200);
+      expect(rulesetWrites()).toBe(3);
+      const head = (ref: string, repo = WEB) => ({
+        head: { ref, sha: "abc123", repo: { full_name: repo } },
+      });
+      const others = [
+        updateClosed(head(`baseline/update-${base.slice(0, 7)}`, "someone/web")),
+        updateClosed({ base: { ref: "release" } }),
+        updateClosed(head("m1.2/feature")),
+      ];
+      for (const [i, payload] of others.entries()) {
+        expect((await deliver({ payload, id: `d-other-${i}` })).status).toBe(200);
+      }
+      expect(rulesetWrites()).toBe(3);
+    });
+
+    it("GivenANewerUpdatePrOpen_WhenTheOldOneCloses_ThenNoRestoreRuns", async () => {
+      await host.proposeFiles(WEB, {
+        branch: "baseline/update-abc1234",
+        files: [{ path: ".andy/baseline.json", content: "{}" }],
+        message: "m",
+        title: "t",
+        body: "b",
+      });
+      expect((await deliver({ payload: updateClosed(), id: "d-superseded" })).status).toBe(200);
+      expect(rulesetWrites()).toBe(0);
+    });
   });
 
   it("GivenANewRepositorysBaselinePrMerged_WhenDelivered_ThenTheAppCreatesItsAgentEnvironment", async () => {

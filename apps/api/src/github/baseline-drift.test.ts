@@ -112,6 +112,24 @@ describe("BaselineDriftService", () => {
     expect(s.upToDate).toBe(true);
   });
 
+  it("GivenAnUpdatePrOpened_WhenDone_ThenStaleRequiredChecksAreDroppedAtItsCommit", async () => {
+    const opened: [string, string][] = [];
+    const withHook = new BaselineDriftService(
+      tracker,
+      host,
+      () => now,
+      null,
+      null,
+      (r, sha) => {
+        opened.push([r, sha]);
+        return Promise.resolve(null);
+      },
+    );
+    const result = await withHook.openUpdate(project.id, TARGET, OWNER);
+    expect(result.number).toBeGreaterThan(0);
+    expect(opened).toEqual([[TARGET, SOURCE_TIP]]);
+  });
+
   it("GivenAManagedFileEditedByHand_WhenUpdated_ThenThePrOverwritesItButNeverASeed", async () => {
     await service.openUpdate(project.id, TARGET, OWNER);
     merge();
