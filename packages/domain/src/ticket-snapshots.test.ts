@@ -49,7 +49,7 @@ describe("TicketSnapshots (AI-317)", () => {
         message: "project tickets read in full",
         projectId: "ai",
         tickets: 20,
-        reason: "first read",
+        reason: "first read on this instance, or dropped past the project cap",
       }),
     ]);
     log.mockRestore();

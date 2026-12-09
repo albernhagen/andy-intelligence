@@ -83,7 +83,9 @@ export class TicketSnapshots {
         component: "ticket-snapshots",
         projectId,
         tickets: all.length,
-        reason: this.projects.has(projectId) ? "snapshot too old or empty" : "first read",
+        reason: this.projects.has(projectId)
+          ? "snapshot too old or empty"
+          : "first read on this instance, or dropped past the project cap",
       }),
     );
     const byId = new Map(all.map((t) => [t.id, t]));
