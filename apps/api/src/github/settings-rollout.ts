@@ -140,13 +140,55 @@ function repoLines(tag: string, rows: Unfinished[]): string[] {
     "```",
   ];
 }
+/**
+ * AI-705: what one settings write changed, in words Settings → Platform files shows after Apply
+ * settings: the ruleset or label by name, or the group of repo settings.
+ */
+export function describeWrite(method: string, subpath: string, body: unknown): string {
+  const name =
+    body && typeof body === "object" && typeof (body as { name?: unknown }).name === "string"
+      ? (body as { name: string }).name
+      : null;
+  if (subpath.startsWith("rulesets")) return name ? `Ruleset "${name}"` : "Rulesets";
+  if (subpath.startsWith("labels")) return name ? `Label "${name}"` : "Labels";
+  if (subpath.startsWith("actions/")) return "Actions permissions";
+  if (
+    subpath.startsWith("vulnerability-alerts") ||
+    subpath.startsWith("automated-security-fixes") ||
+    subpath.startsWith("code-scanning/") ||
+    (subpath === "" && body && typeof body === "object" && "security_and_analysis" in body)
+  )
+    return "Security settings";
+  if (subpath === "") return "Repo settings";
+  return `${method} ${subpath}`;
+}
+
+/** AI-705: the checks the live default-branch ruleset requires after an apply, or null if unread. */
+export function liveRequiredChecks(sections: SectionResult[]): string[] | null {
+  const live = sections.find((s) => s.section === "ruleset")?.live as Ruleset | null | undefined;
+  if (!live || !Array.isArray(live.rules)) return null;
+  return [...requiredChecks({ ruleset: live })].sort((a, b) => a.localeCompare(b));
+}
+
+/** A deadline flag plus, when the caller wants them, the settings written so far (AI-705). */
+type Stop = { expired: boolean; writes?: string[] };
+const newStop = (): Stop & { writes: string[] } => ({ expired: false, writes: [] });
+
 type Outcome =
-  | { repo: string; result: "applied"; sections: SectionResult[] }
+  | { repo: string; result: "applied"; sections: SectionResult[]; changed?: string[] }
   | { repo: string; result: "incomplete"; sections: SectionResult[]; error: string }
   | { repo: string; result: "failed" | "timed_out" | "over_cap"; error: string };
 
 export type RepoRollout =
-  | { repo: string; result: "applied"; sections: SectionResult[] }
+  | {
+      repo: string;
+      result: "applied";
+      sections: SectionResult[];
+      /** AI-705: settings the App wrote, in words; empty when they already matched. */
+      changed?: string[];
+      /** AI-705: the Needs-you ticket this apply closed. */
+      closedTicket?: string | null;
+    }
   | {
       repo: string;
       result: "incomplete";
@@ -302,12 +344,7 @@ export class SettingsRollout {
    * its `.andy/baseline.json` records at `ref` also requires (AI-577). That version must be a full
    * sha (starting with `short` when given) and a commit on the source's main.
    */
-  private async applyRecord(
-    repo: string,
-    ref: string,
-    short: string | null,
-    stop: { expired: boolean },
-  ) {
+  private async applyRecord(repo: string, ref: string, short: string | null, stop: Stop) {
     const record = parseRecord(await this.codeHost.readFile(repo, RECORD_PATH, ref));
     const version = record?.version ?? "";
     if (!/^[0-9a-f]{40}$/.test(version) || (short !== null && !version.startsWith(short))) {
@@ -356,6 +393,7 @@ export class SettingsRollout {
               stage: { to: "done" as const, forced: true, reason: "The App applied the settings." },
             };
       await this.tracker.updateTicket(project.id, open.id, change, "system");
+      if (others.length === 0) return { ...outcome, closedTicket: open.key };
     } catch (err) {
       log("ERROR", "settings needs-you ticket not settled", {
         projectId: project.id,
@@ -490,7 +528,7 @@ export class SettingsRollout {
    * Applies the sections to one repo. Refuses the source repo here too, not only in the repo
    * list, and makes no write once `stop.expired` is set (the deadline passed).
    */
-  async applyTo(repo: string, base: ReturnType<typeof parseConfig>, stop = { expired: false }) {
+  async applyTo(repo: string, base: ReturnType<typeof parseConfig>, stop: Stop = newStop()) {
     if (repo.toLowerCase() === BASELINE_SOURCE.toLowerCase()) {
       throw new Error("the App never writes the platform source repo's settings");
     }
@@ -566,7 +604,7 @@ export class SettingsRollout {
   }
 
   /** Settings calls limited to `repo`; no write once `stop.expired` is set. */
-  private ghFor(repo: string, stop: { expired: boolean }): Gh {
+  private ghFor(repo: string, stop: Stop): Gh {
     const prefix = `repos/${repo}`;
     return async (method, path, body) => {
       if (method !== "GET" && stop.expired) throw new Error("deadline passed: write skipped");
@@ -579,6 +617,10 @@ export class SettingsRollout {
           ? await this.codeHost.readRepoSetting(repo, subpath)
           : await this.codeHost.writeRepoSetting(repo, method as RepoSettingMethod, subpath, body);
       if (!res) throw new Error(`the App isn't installed on ${repo}`);
+      if (method !== "GET" && res.status < 300 && stop.writes) {
+        const what = describeWrite(method, subpath, body);
+        if (!stop.writes.includes(what)) stop.writes.push(what);
+      }
       return res;
     };
   }
@@ -586,14 +628,14 @@ export class SettingsRollout {
   private async withDeadline(
     repo: string,
     tag: string,
-    work: (stop: { expired: boolean }) => Promise<SectionResult[]>,
+    work: (stop: Stop) => Promise<SectionResult[]>,
   ): Promise<Outcome> {
     if (this.deadlineMs <= 0) {
       // No time left in the delivery (AI-577): don't start, so nothing is cut off half-written.
       log("WARNING", "settings apply skipped: no time left", { repo, tag });
       return { repo, result: "timed_out", error: "no time left in the webhook delivery" };
     }
-    const stop = { expired: false };
+    const stop = newStop();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<"timeout">((resolve) => {
       timer = setTimeout(() => {
@@ -609,7 +651,7 @@ export class SettingsRollout {
         return { repo, result: "timed_out", error };
       }
       const left = sections.filter((s) => s.status !== "ok");
-      if (left.length === 0) return { repo, result: "applied", sections };
+      if (left.length === 0) return { repo, result: "applied", sections, changed: stop.writes };
       const error = left
         .map((s) => `${s.section}: ${s.status}${s.error ? ` (${s.error})` : ""}`)
         .join("; ");

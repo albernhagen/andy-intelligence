@@ -1,0 +1,51 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { NewVersionBanner } from "@/components/NewVersionBanner";
+import { readDeployedVersion } from "@/lib/deploy-version";
+
+/** AI-705: an open tab offers a reload once a deploy replaced the app it loaded. */
+
+const answer = (version: unknown, ok = true) =>
+  ({ ok, json: async () => ({ status: "ok", version }) }) as Response;
+
+function mount(fetcher: typeof fetch) {
+  const client = new QueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <NewVersionBanner fetcher={fetcher} />
+    </QueryClientProvider>,
+  );
+  return client;
+}
+
+describe("NewVersionBanner", () => {
+  it("GivenTheSameVersion_WhenCheckedAgain_ThenNoBanner", async () => {
+    const fetcher = vi.fn(async () => answer("rev-1"));
+    const client = mount(fetcher);
+    await waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
+    await act(() => client.refetchQueries({ queryKey: ["deployed-version"] }));
+    expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+  });
+
+  it("GivenANewDeploy_WhenCheckedAgain_ThenReloadIsOffered", async () => {
+    let version = "rev-1";
+    const fetcher = vi.fn(async () => answer(version));
+    const client = mount(fetcher);
+    await waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
+    version = "rev-2";
+    await act(() => client.refetchQueries({ queryKey: ["deployed-version"] }));
+    expect(await screen.findByText(/A new version of the app is live/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
+  });
+
+  it("GivenAFailedOrOddRead_WhenRead_ThenNullNeverAPrompt", async () => {
+    expect(await readDeployedVersion(async () => answer("x", false))).toBeNull();
+    expect(await readDeployedVersion(async () => answer(42))).toBeNull();
+    expect(
+      await readDeployedVersion(async () => {
+        throw new Error("offline");
+      }),
+    ).toBeNull();
+  });
+});
