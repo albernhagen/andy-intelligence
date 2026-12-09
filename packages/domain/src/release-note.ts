@@ -119,7 +119,7 @@ function extract(body: string): Partial<Record<Field, string>> {
 }
 
 /** Parses and checks the block: missing required fields, empty fields and word caps. */
-export function parseReleaseNote(body: string): ReleaseNoteParse {
+export function parseReleaseNote(body: string | null | undefined): ReleaseNoteParse {
   const found = extract(body ?? "");
   const problems: string[] = [];
   for (const field of ["whatChanged", "howItWorks"] as const) {
@@ -153,7 +153,10 @@ export function parseReleaseNote(body: string): ReleaseNoteParse {
  * block existed (the backfill). Skips headings, links-only lines, comments, lists' markers and
  * code; cuts to the field's word cap with "…". Empty when there is no prose.
  */
-export function firstSentence(body: string, maxWords: number = RELEASE_NOTE_CAPS.whatChanged) {
+export function firstSentence(
+  body: string | null | undefined,
+  maxWords: number = RELEASE_NOTE_CAPS.whatChanged,
+) {
   let fenced = false;
   for (const raw of (body ?? "").split(/\r?\n/)) {
     if (/^\s*(```|~~~)/.test(raw)) {
@@ -170,4 +173,75 @@ export function firstSentence(body: string, maxWords: number = RELEASE_NOTE_CAPS
     return capped.slice(0, RELEASE_NOTE_MAX_CHARS);
   }
   return "";
+}
+
+/**
+ * The sections every PR description carries after the release-note block (AI-666): build, App
+ * and session PRs, here and in managed repos, from this one list. The `release-note` check fails
+ * a description missing one or leaving it empty; an alias is an older heading that still counts.
+ */
+export const PR_SECTIONS = [
+  { heading: "Summary", aliases: ["What"], hint: "what the PR changes, in plain words" },
+  { heading: "Risks", aliases: [], hint: 'what could break and how badly, or "None"' },
+  {
+    heading: "How verified",
+    aliases: ["Verification"],
+    hint: "the tests, checks or steps that show it works",
+  },
+] as const;
+
+export type PrSectionHeading = (typeof PR_SECTIONS)[number]["heading"];
+
+/** `## Risks`, `### **Risks:**` → level and lower-case name; null for a non-heading line. */
+function headingOf(line: string): { level: number; name: string } | null {
+  const s = line.trimStart();
+  let level = 0;
+  while (level < s.length && s[level] === "#") level++;
+  if (level === 0 || level > 6 || (s[level] !== " " && s[level] !== "\t")) return null;
+  let name = s.slice(level).trim();
+  while (name.endsWith("#")) name = name.slice(0, -1).trimEnd();
+  name = name.replace(/\*\*|__/g, "").trim();
+  if (name.endsWith(":")) name = name.slice(0, -1).trimEnd();
+  return { level, name: name.toLowerCase() };
+}
+
+/**
+ * One plain sentence per required section that is missing or empty (HTML comments and blank
+ * lines don't count as text; lines in code fences do). Empty when the description has them all.
+ */
+export function prSectionProblems(body: string | null | undefined): string[] {
+  const lines = stripComments(body ?? "").split(/\r?\n/);
+  const found = new Map<string, boolean>();
+  let open: { key: string; level: number } | null = null;
+  let fenced = false;
+  for (const line of lines) {
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    const heading = fenced ? null : headingOf(line);
+    if (heading) {
+      // A required heading always starts its section (unless it already has text); any other
+      // heading at the same or a higher level ends the open one.
+      const section = PR_SECTIONS.find(
+        (s) =>
+          s.heading.toLowerCase() === heading.name ||
+          s.aliases.some((a) => a.toLowerCase() === heading.name),
+      );
+      if (section && !found.get(section.heading)) {
+        found.set(section.heading, false);
+        open = { key: section.heading, level: heading.level };
+        continue;
+      }
+      if (open && heading.level <= open.level) open = null;
+    }
+    if (open && line.trim() !== "") found.set(open.key, true);
+  }
+  return PR_SECTIONS.flatMap(({ heading, hint }) => {
+    if (!found.has(heading)) return [`"## ${heading}" is missing: add it with ${hint}.`];
+    if (!found.get(heading)) return [`"## ${heading}" is empty: write ${hint}.`];
+    return [];
+  });
+}
+
+/** The required sections as markdown, in order, each with its text (trimmed). */
+export function renderPrSections(text: Record<PrSectionHeading, string>): string {
+  return PR_SECTIONS.map(({ heading }) => `## ${heading}\n\n${text[heading].trim()}`).join("\n\n");
 }

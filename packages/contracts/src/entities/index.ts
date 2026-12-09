@@ -327,6 +327,10 @@ export const NeedsYouCause = z.enum([
   "todo",
   /** A red main's fix task couldn't start (cap, builds off) (AI-615). */
   "main_red_fix",
+  /** A platform fix task couldn't start (cap, builds off) (AI-654). */
+  "platform_fix",
+  /** Its platform fix is Done but its build couldn't start again (AI-654). */
+  "platform_restart",
 ]);
 export type NeedsYouCause = z.infer<typeof NeedsYouCause>;
 

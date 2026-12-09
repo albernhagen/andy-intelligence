@@ -1,3 +1,4 @@
+import { appPrBody } from "./app-pr-note";
 import {
   EPIC_BRANCH_PATTERN,
   NIGHT_LIMITS,
@@ -186,8 +187,6 @@ export function morningPrBody(
 ): string {
   const ended = launch.endReason ? NIGHT_END_TEXT[launch.endReason] : "it ended";
   const lines = [
-    epicLink,
-    "",
     `Overnight launch of ${launch.epicKey}; it ended because ${ended}. Each story merged into \`${launch.epicBranch?.name ?? ""}\` as one squashed commit, after its own checks and both review agents passed. Review story by story.`,
     "",
     "This PR never merges on its own: Andy merges it.",
@@ -204,7 +203,18 @@ export function morningPrBody(
     lines.push(`| ${story.key} | ${range} | ${story.pullRequest} |`);
     previous = story.sha;
   }
-  return lines.join("\n");
+  return `${epicLink}\n\n${appPrBody(
+    {
+      whatChanged: `${launch.epicKey}'s ${merged.length} stories built overnight land on the default branch together.`,
+      howItWorks:
+        "Each story merged into the epic branch overnight after its own checks and reviews; this PR brings the branch in as one change.",
+      risks:
+        "The stories were reviewed one by one, not together, and nobody watched the night: read the morning report's stops and assumptions first.",
+      howVerified:
+        "Each story's PR passed its checks and both review agents; this repo's checks run again on the combined branch here.",
+    },
+    lines.join("\n"),
+  )}`;
 }
 
 /**

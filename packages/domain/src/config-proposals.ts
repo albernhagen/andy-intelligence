@@ -40,7 +40,7 @@ import {
   rulesBranch,
   rulesPullRequest,
 } from "./config-proposals-pr";
-import { findingImpact, KIND_RULE } from "./config-proposals-impact";
+import { findingImpact, findingRule } from "./config-proposals-impact";
 import { DomainError } from "./errors";
 import { requireCan } from "./permissions";
 import { PlatformFeedback, type PlatformFeedbackOptions } from "./platform-feedback-router";
@@ -242,7 +242,7 @@ function proposal(
   const proposedText = [
     `## Review lesson: ${kind}`,
     "",
-    `PR reviews flagged \`${kind}\` findings on ${perPull.length} recent PRs (${refs}). ${(Object.hasOwn(KIND_RULE, kind) ? KIND_RULE[kind] : undefined) ?? "Before opening a PR, check the change for this kind of problem and fix it first."}`,
+    `PR reviews flagged \`${kind}\` findings on ${perPull.length} recent PRs (${refs}). ${findingRule(kind)}`,
     ...(examples.length > 0 ? ["", EXAMPLES_HEADING, ...examples.map((e) => `- "${e}"`)] : []),
   ].join("\n");
   return {

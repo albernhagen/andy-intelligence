@@ -63,7 +63,8 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
 /**
  * Starts build runs without Andy (ARCHITECTURE §4.1 Ready, ADR-0063), only in projects with
  * `autoBuild` on (default off). Event-driven, no polling: called when a ticket reaches Ready,
- * when a run ends (report or watchdog), when a cancel frees the run slot, and when `autoBuild`
+ * when a run ends (report or watchdog), when a cancel frees the run slot, when a blocker
+ * reaches Done (AI-679: its merged PR too), and when `autoBuild`
  * or the dial is changed. Each call takes waiting Ready tickets by rank (order is priority,
  * ADR-0058) while `mayDispatch` says start, and stores its last decision on the project (ADR-0079).
  *

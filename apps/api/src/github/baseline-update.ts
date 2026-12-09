@@ -6,7 +6,7 @@ import type {
   BaselineRecord,
   Project,
 } from "@andy/contracts";
-import { withReleaseNote, type BaselineOverrides, type ResolvedBaseline } from "@andy/domain";
+import { appPrBody, type BaselineOverrides, type ResolvedBaseline } from "@andy/domain";
 import {
   BASELINE_CLI,
   baselineRecord,
@@ -258,14 +258,6 @@ export function updateBody(
   const note = new Map(drift.map((d) => [d.path, d.note]));
   const left = drift.filter((d) => d.fixer === "cli");
   const parts = [
-    withReleaseNote(
-      {
-        whatChanged: `This repo moves to the andy-intelligence project baseline at ${sha.slice(0, 7)}: shared checks, workflows and agent settings.`,
-        howItWorks:
-          "The App overwrote managed files that differ from the baseline and added missing ones; seed files are only added, never changed.",
-      },
-      "## Project baseline update",
-    ),
     `From \`${BASELINE_SOURCE}\` at \`${sha.slice(0, 7)}\` (\`${BASELINE_REF}\`), opened by the andy-intelligence App ${via === "auto" ? "on its own after the baseline changed (ADR-0202)" : "from the project's settings (AI-496)"}. Managed files, workflows included, are overwritten with the baseline's; seed files are only added, never changed. Workflow changes are a kept path: Andy merges.`,
     `### Written (${files.length})`,
     files
@@ -300,5 +292,16 @@ export function updateBody(
       left.map((d) => `- \`${d.path}\`: ${d.note}`).join("\n"),
     );
   }
-  return `${parts.join("\n\n")}\n`;
+  const body = appPrBody(
+    {
+      whatChanged: `This repo moves to the andy-intelligence project baseline at ${sha.slice(0, 7)}: shared checks, workflows and agent settings.`,
+      howItWorks:
+        "The App overwrote managed files that differ from the baseline and added missing ones; seed files are only added, never changed.",
+      risks:
+        "Changed workflows and required checks can block this repo's merges until they pass. Local edits to managed files are overwritten unless the project's baseline configuration keeps them.",
+      howVerified: `Every file is copied unchanged from the baseline at \`${sha.slice(0, 7)}\`, where its own checks passed. This repo's checks run on this PR with the new workflows.`,
+    },
+    parts.join("\n\n"),
+  );
+  return `${body}\n`;
 }

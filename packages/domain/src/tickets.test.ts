@@ -3,6 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DomainError, RECENT_EVENTS, TicketService, type RunCanceller } from "./tickets";
 import { waitingCounts } from "./inbox-order";
 
+/** Andy builds it himself, so he moves it to In progress by hand (AI-679). */
+const andysOwn = (): NewTicket => ({ ...readyStory, overrides: { assignee: "me" } });
+
 const readyStory: NewTicket = {
   type: "feature",
   title: "Board",
@@ -172,6 +175,89 @@ describe("TicketService", () => {
     expect(woken).toEqual(["ops"]);
   });
 
+  it("GivenAPrMerges_WhenItsTicketReachesDone_ThenItsOwnProjectIsWokenOnce", async () => {
+    // AI-679: the merge path used to wake only other projects.
+    const woken: string[] = [];
+    service = new TicketService(tracker, null, async (p) => void woken.push(p));
+    const blocker = await service.create(projectId, { type: "chore", title: "x" }, "andy");
+    await tracker.updateTicket(
+      projectId,
+      blocker.id,
+      { stage: { to: "ready_for_review", forced: true, reason: null } },
+      "andy",
+    );
+
+    await service.followPullRequest(projectId, blocker.id, "done", "PR merged");
+    expect(woken).toEqual([projectId]);
+  });
+
+  it("GivenTheDispatchFails_WhenAPrMerges_ThenTheMoveStandsAndTheErrorIsLogged", async () => {
+    const logs = vi.spyOn(console, "log").mockImplementation(() => {});
+    service = new TicketService(tracker, null, async () => {
+      throw new Error("firestore down");
+    });
+    const t = await service.create(projectId, { type: "chore", title: "x" }, "andy");
+    await tracker.updateTicket(
+      projectId,
+      t.id,
+      { stage: { to: "ready_for_review", forced: true, reason: null } },
+      "andy",
+    );
+
+    expect(await service.followPullRequest(projectId, t.id, "done", "PR merged")).toEqual(["done"]);
+    expect(logs.mock.calls.flat().join("\n")).toMatch(/dispatch after a merged PR failed/);
+    logs.mockRestore();
+  });
+
+  it("GivenADependentInTheSameProject_WhenTheBlockerReachesDoneFromVerifying_ThenItsProjectIsWoken", async () => {
+    const woken: string[] = [];
+    service = new TicketService(tracker, null, async (p) => void woken.push(p));
+    const blocker = await service.create(projectId, { type: "chore", title: "x" }, "andy");
+    await tracker.updateTicket(
+      projectId,
+      blocker.id,
+      { stage: { to: "verifying", forced: true, reason: null } },
+      "andy",
+    );
+    const dependent = await tracker.createTicket(
+      projectId,
+      { ...readyStory, blockedBy: [blocker.key] },
+      "andy",
+    );
+    await tracker.updateTicket(
+      projectId,
+      dependent.id,
+      { stage: { to: "ready", forced: false, reason: null } },
+      "andy",
+    );
+    woken.length = 0;
+
+    await service.move(projectId, blocker.id, "done", "andy", { force: true });
+    expect(woken).toEqual([projectId]);
+  });
+
+  it("GivenAnAgentsReadyTicket_WhenAndyMovesItToInProgress_ThenRefusedSoItStaysQueued", async () => {
+    // AI-679: a hand move left MEDI-13 In progress with no build task and out of the queue.
+    const t = await service.create(projectId, readyStory, "andy");
+    await service.move(projectId, t.id, "ready", "andy");
+
+    const err = await service.move(projectId, t.id, "in_progress", "andy").catch((e) => e);
+    expect(err).toBeInstanceOf(DomainError);
+    expect(err.message).toMatch(/build moves it to In progress when it starts/);
+    expect((await tracker.getTicket(projectId, t.id))?.stage).toBe("ready");
+  });
+
+  it("GivenAndysOwnReadyTicket_WhenHeMovesItToInProgress_ThenItMoves", async () => {
+    const t = await service.create(
+      projectId,
+      { ...readyStory, overrides: { assignee: "me" } },
+      "andy",
+    );
+    await service.move(projectId, t.id, "ready", "andy");
+
+    expect((await service.move(projectId, t.id, "in_progress", "andy")).stage).toBe("in_progress");
+  });
+
   it("GivenTheWakeFails_WhenABlockerReachesDone_ThenTheMoveStillStandsAndTheErrorIsLogged", async () => {
     const logs = vi.spyOn(console, "log").mockImplementation(() => {});
     service = new TicketService(tracker, null, async () => {});
@@ -306,7 +392,7 @@ describe("TicketService", () => {
   });
 
   it("GivenATicketPastBacklog_WhenItsLastQuestionIsAnswered_ThenItsStageIsUnchanged", async () => {
-    const t = await service.create(projectId, readyStory, "andy");
+    const t = await service.create(projectId, andysOwn(), "andy");
     await service.move(projectId, t.id, "ready", "andy");
     await service.move(projectId, t.id, "in_progress", "andy");
     const q = await service.ask(projectId, t.id, { text: "Which board?" }, "agent:r1");
@@ -649,7 +735,7 @@ describe("TicketService", () => {
   });
 
   it("GivenAReadyTicket_WhenMovedForwardByKey_ThenOneStepAndNotForced", async () => {
-    const t = await service.create(projectId, readyStory, "andy");
+    const t = await service.create(projectId, andysOwn(), "andy");
     await service.move(projectId, t.id, "ready", "andy");
     const moved = await service.moveBySession(t.key, "in_progress", "andy");
     expect(moved.stage).toBe("in_progress");
