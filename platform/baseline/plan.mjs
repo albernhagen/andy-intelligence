@@ -257,7 +257,7 @@ export function renderReport({ repo, source, sha, ref, plan, settings, appAccess
   const parts = [
     baselineReleaseNote(ref),
     "## Summary",
-    `From \`${source}\` at \`${sha.slice(0, 7)}\` (\`${ref}\`), opened by the andy-intelligence App when this repo was registered (AI-113). It holds every missing baseline file, workflows and agent settings included (AI-563); nothing already here is overwritten. It never merges on its own: workflows and agent settings are kept paths, so Andy reviews and merges it.`,
+    `Adds the baseline: the workflows, check configs and agent settings andy-intelligence keeps the same in every repo it manages. Opened by the andy-intelligence GitHub App when this repo was registered, from \`${source}\` at \`${sha.slice(0, 7)}\` (\`${ref}\`). Files already in the repo are left alone. It never merges on its own: Andy reviews and merges it, because it changes workflows and agent settings.`,
     section("Applied", plan.applied, "Nothing: every file the App may write is already here."),
     section("Differs: left unchanged", plan.differs, "Nothing."),
     section("Skipped", plan.skipped, "Nothing."),

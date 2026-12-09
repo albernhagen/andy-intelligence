@@ -36,7 +36,14 @@ export const PROTECT_MAIN_RULESET = "protect-main";
 export const AGENT_ENVIRONMENT = AGENT_TOKEN_ENVIRONMENT;
 
 /** Folders the API lists (one read each, ADR-0028): the limits' files and the baseline's. */
-export const ONBOARDING_DIRS = ["", ".github", ".github/workflows", ".claude", "scripts"] as const;
+export const ONBOARDING_DIRS = [
+  "",
+  ".github",
+  ".github/workflows",
+  ".claude",
+  "scripts",
+  "docs",
+] as const;
 export type OnboardingDir = (typeof ONBOARDING_DIRS)[number];
 
 /** A setting read that can fail without making the step "not yet". */

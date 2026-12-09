@@ -28,6 +28,7 @@ import {
 import { DomainError } from "./errors";
 import { projectSystemReviews } from "./system-reviews-page";
 import { projectSkipReason, weekOf } from "./weekly-reviews";
+import { PLAIN_WRITING_RULE } from "./plain-writing";
 
 /**
  * The weekly "state of the system" summary (AI-593, ADR-0230, epic AI-580): once a project's
@@ -281,6 +282,7 @@ export const REVIEW_SUMMARY_SYSTEM = [
   `- changed: up to ${SL.changed} short lines on what changed since lastWeek (verdicts, findings opened and closed, from lastTwoWeeks). With no lastWeek, say it is the first summary.`,
   `- risks: the top ${SL.risks} open findings that matter most now, each by its ref from openFindings (never invent one) with one line on why. Fewer when fewer matter; none when none are open.`,
   `- nextTickets: up to ${SL.nextTickets} tickets you recommend Andy create next, each a plain title (what changes) and one line on why; tied to the risks where it helps.`,
+  `- ${PLAIN_WRITING_RULE}`,
   "- Plain, specific, brief. No secrets, tokens or personal data. No links: the system adds them.",
 ].join("\n");
 

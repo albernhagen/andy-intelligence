@@ -34,7 +34,7 @@ Update these in the **same PR** as the code:
 | Agent rules or this table                      | `AGENTS.md` (root or nested), `docs/BUILD-PROMPT.md`                                                                        |
 | A quality, security, cost or scaling guardrail | ARCHITECTURE §8.1 project baseline inventory (ADR-0031)                                                                     |
 
-Write docs short and plain: lead with the point, tables over prose, define every term and ID.
+Write everything plainly (`platform/procedures/plain-writing.md`): point first, no filler or hype, explain each internal term.
 
 If code and the architecture docs disagree, ask which is wrong — don't silently "fix" either. ADR bodies are immutable.
 
