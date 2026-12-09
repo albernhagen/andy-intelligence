@@ -351,11 +351,6 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
     }
   }
 
-  /**
-   * AI-577: after a merge into a default branch, the settings follow-up (see the dep). Never from a
-   * fork, and only with the merge commit known; the caller runs a managed repo's on the first
-   * delivery only and the source's on redeliveries too (idempotent). Logged, never thrown.
-   */
   /** AI-694: an update PR closed unmerged (not from a fork); first delivery only. Never throws. */
   async function afterUpdateClosed(record: CodeHostEvent, receivedMs: number) {
     if (!deps.onUpdatePrClosed || record.kind !== "pull_request") return;
@@ -368,6 +363,11 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
     });
   }
 
+  /**
+   * AI-577: after a merge into a default branch, the settings follow-up (see the dep). Never from a
+   * fork, and only with the merge commit known; the caller runs a managed repo's on the first
+   * delivery only and the source's on redeliveries too (idempotent). Logged, never thrown.
+   */
   async function afterMerge(record: CodeHostEvent, receivedMs: number) {
     if (!deps.onDefaultBranchMerge || record.kind !== "pull_request") return;
     const pr = record.pullRequest;
