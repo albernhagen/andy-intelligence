@@ -678,6 +678,16 @@ describe("missingBaselineFiles", () => {
 
     expect(missingBaselineFiles(files)).toEqual(["scripts/format-edited-file.mjs"]);
   });
+
+  it("GivenNoDocsFolder_WhenChecked_ThenThePlainWritingGuideIsMissing", () => {
+    const files = allFiles();
+    delete files["docs"];
+    expect(missingBaselineFiles(files)).toEqual(["docs/plain-writing.md"]);
+  });
+
+  it("GivenTheGuideInDocs_WhenChecked_ThenNothingIsMissing", () => {
+    expect(missingBaselineFiles(allFiles())).toEqual([]);
+  });
 });
 
 describe("onboarding deploy environments (AI-109: M6.22)", () => {
