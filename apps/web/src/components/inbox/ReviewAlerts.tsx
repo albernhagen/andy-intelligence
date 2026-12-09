@@ -5,9 +5,6 @@ import { Button } from "@/components/ui/button";
 import { errorText } from "@/lib/api";
 import { useRunSystemReview } from "@/lib/queries";
 
-/** The inbox's group for review rows (AI-591). */
-export const REVIEW_GROUP = "Reviews";
-
 const TYPE_TITLE: Record<SystemReviewType, string> = {
   architecture: "Architecture",
   security: "Security",

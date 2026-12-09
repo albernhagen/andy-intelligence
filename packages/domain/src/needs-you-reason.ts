@@ -14,6 +14,7 @@ import {
   type TicketEvent,
   type WorkTracker,
 } from "@andy/contracts";
+import type { NeedsYouGroup } from "./needs-you-group";
 
 /**
  * Why a ticket waits on Andy, and what to do: a failed agent task (AI-444, ADR-0177) or a system
@@ -423,6 +424,11 @@ export interface CauseRule {
     | { kind: "link"; label: string; url: string }
     | { kind: "refine_chat"; label: string };
   restart: RestartHelps;
+  /**
+   * The inbox group it is listed under (AI-683): quick asks first, harder problems after. A
+   * failed task's group is read from its kind and cause instead (`needsYouGroupOf`).
+   */
+  group: NeedsYouGroup;
 }
 
 /**
@@ -432,73 +438,86 @@ export interface CauseRule {
  * is capped), so a cap cause's start does run.
  */
 export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
-  questions: { action: { kind: "ask" }, restart: "none" },
-  plan_review: { action: { kind: "ask" }, restart: "none" },
+  questions: { action: { kind: "ask" }, restart: "none", group: "decide" },
+  plan_review: { action: { kind: "ask" }, restart: "none", group: "decide" },
   // Refine said it has nothing more to ask: another refine run learns nothing new.
   not_ready: {
     action: { kind: "refine_chat", label: "Refine with Claude" },
     restart: "repeats",
+    group: "decide",
   },
-  verifying_stuck: { action: { kind: "move" }, restart: "none" },
-  verifying_moved_by_hand: { action: { kind: "move" }, restart: "none" },
+  verifying_stuck: { action: { kind: "move" }, restart: "none", group: "act" },
+  verifying_moved_by_hand: { action: { kind: "move" }, restart: "none", group: "act" },
   verify_failed: {
     action: { kind: "start", step: "build", label: "Start a fix build" },
     restart: "helps",
+    group: "failed",
   },
-  verify_cap: { action: { kind: "move" }, restart: "none" },
+  verify_cap: { action: { kind: "move" }, restart: "none", group: "act" },
   deploy_failed: {
     action: { kind: "start", step: "build", label: "Start a fix build" },
     restart: "may_repeat",
+    group: "failed",
   },
   // Three refine runs already ran: talk it through instead of a fourth blind run.
   refine_cap: {
     action: { kind: "refine_chat", label: "Refine with Claude" },
     restart: "repeats",
+    group: "decide",
   },
   build_cap: {
     action: { kind: "start", step: "build", label: "Start build again" },
     restart: "may_repeat",
+    group: "failed",
   },
   // A broken route fails every start until the routing or the ticket's pin changes.
   start_failed: {
     action: { kind: "settings", label: "Open model settings", section: "models" },
     restart: "repeats",
+    group: "failed",
   },
-  fix_cap: { action: { kind: "pr" }, restart: "none" },
-  sync_cap: { action: { kind: "pr" }, restart: "none" },
+  fix_cap: { action: { kind: "pr" }, restart: "none", group: "failed" },
+  sync_cap: { action: { kind: "pr" }, restart: "none", group: "failed" },
   pr_closed: {
     action: { kind: "start", step: "build", label: "Start a build again" },
     restart: "may_repeat",
+    group: "act",
   },
-  merge_hold: { action: { kind: "pr" }, restart: "none" },
-  merge_failed: { action: { kind: "pr" }, restart: "none" },
+  merge_hold: { action: { kind: "pr" }, restart: "none", group: "merge" },
+  merge_failed: { action: { kind: "pr" }, restart: "none", group: "act" },
   plan_rejected: {
     action: { kind: "start", step: "plan", label: "Start plan task again" },
     restart: "helps",
+    group: "act",
   },
   epic_sync: {
     action: { kind: "link", label: "Open the fix-up runbook", url: EPIC_FIXUP_RUNBOOK },
     restart: "none",
+    group: "failed",
   },
   night_skipped: {
     action: { kind: "start", step: "build", label: "Start build" },
     restart: "helps",
+    group: "act",
   },
-  night_report: { action: { kind: "pr" }, restart: "none" },
-  todo: { action: { kind: "move" }, restart: "none" },
+  night_report: { action: { kind: "pr" }, restart: "none", group: "act" },
+  todo: { action: { kind: "move" }, restart: "none", group: "act" },
   main_red_fix: {
     action: { kind: "start", step: "build", label: "Start fix build" },
     restart: "helps",
+    group: "failed",
   },
   // AI-654: the fix's own build carries what settles it.
   platform_fix: {
     action: { kind: "start", step: "build", label: "Start fix build" },
     restart: "helps",
+    group: "platform",
   },
   // The platform fix landed; the build failed to restart for the reason in the note.
   platform_restart: {
     action: { kind: "start", step: "build", label: "Start build" },
     restart: "may_repeat",
+    group: "platform",
   },
 };
 
