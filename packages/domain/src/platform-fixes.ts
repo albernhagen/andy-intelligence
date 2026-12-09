@@ -53,6 +53,8 @@ export interface PlatformFixer {
 
 /** Fix tickets filed for one project per rolling 24 hours (ADR-0191: automatic spend). */
 export const PLATFORM_FIX_DAILY_CAP = 3;
+/** Fix tickets grouped from reported blockers per project per rolling 24 hours (AI-669). */
+export const GROUPED_FIX_DAILY_CAP = 1;
 export const PLATFORM_FIX_PREFIX = "Fix platform: ";
 const DAY_MS = 24 * 60 * 60_000;
 const CLOSED = new Set(["done", "cancelled"]);
@@ -196,7 +198,8 @@ export class PlatformFixes implements PlatformFixer {
         !t.archived &&
         !CLOSED.has(t.stage) &&
         hasLine(t.body, signatureLine(signature)) &&
-        (failure.platform || hasLine(t.body, GROUPED_INTRO)),
+        // Executor-proven and agent-grouped fixes never share: one waits for Andy's start.
+        failure.platform !== hasLine(t.body, GROUPED_INTRO),
     );
     if (open) {
       await this.tracker.addComment(
@@ -213,15 +216,21 @@ export class PlatformFixes implements PlatformFixer {
     const others = failure.platform ? [] : await this.flaggedWith(failed, signature);
     if (!failure.platform && others.length === 0) return null;
     const since = this.now().getTime() - DAY_MS;
+    // AI-669: agent-grouped fixes have their own smaller cap, so they can't use up the budget
+    // for fixes the executor's own words prove (security review on PR 700).
+    const cap = failure.platform ? PLATFORM_FIX_DAILY_CAP : GROUPED_FIX_DAILY_CAP;
     const today = mine.filter(
-      (t) => hasLine(t.body, projectLine(run.projectId)) && Date.parse(t.createdAt) > since,
+      (t) =>
+        hasLine(t.body, projectLine(run.projectId)) &&
+        Date.parse(t.createdAt) > since &&
+        failure.platform !== hasLine(t.body, GROUPED_INTRO),
     ).length;
-    if (today >= PLATFORM_FIX_DAILY_CAP) {
+    if (today >= cap) {
       // Nothing filed past the cap: the caller flags the ticket with its task log (ADR-0236).
       await this.tracker.addComment(
         failed.projectId,
         failed.id,
-        `The build failed because of the platform (${FAILURE_CAUSE_LABEL[failure.cause]}), but this project's cap of ${PLATFORM_FIX_DAILY_CAP} automatic platform fixes in 24 hours is reached, so no fix ticket was filed. Open the task log to see what the platform refused.`,
+        `The build failed because of the platform (${FAILURE_CAUSE_LABEL[failure.cause]}), but this project's cap of ${cap} automatic platform fixes of this kind in 24 hours is reached, so no fix ticket was filed. Open the task log to see what the platform refused.`,
         "system",
       );
       log("WARNING", "platform fix capped", { runId: run.id, ticket: failed.key, today });

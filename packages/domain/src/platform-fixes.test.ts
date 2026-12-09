@@ -1,6 +1,7 @@
 import { InMemoryWorkTracker, type Run, type Ticket } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  GROUPED_FIX_DAILY_CAP,
   PLATFORM_FIX_DAILY_CAP,
   PlatformFixes,
   inertLine,
@@ -301,6 +302,37 @@ describe("PlatformFixes", () => {
         await fixes.failed(failedRun(medi, other.id, { id: "run-2", failure: blocked })),
       ).toBeNull();
       expect((await reload(other)).blockedBy).toEqual([]);
+    });
+
+    it("GivenTheGroupedCapIsReached_WhenAnotherBlockerRepeats_ThenNothingMoreIsFiled", async () => {
+      expect(GROUPED_FIX_DAILY_CAP).toBe(1);
+      await flaggedInProgress(blocked);
+      await fixes.failed(failedRun(medi, failed.id, { failure: blocked }));
+      const npm = {
+        ...blocked,
+        evidence: "Sandbox network: registry.npmjs.org refused",
+        blocker: { kind: "sandbox_network" as const, detail: "registry.npmjs.org refused" },
+      };
+      await flaggedInProgress(npm);
+      const third = await tracker.createTicket(medi, { title: "Third" }, "system");
+      expect(
+        await fixes.failed(failedRun(medi, third.id, { id: "run-3", failure: npm })),
+      ).toBeNull();
+      expect(await fixTickets()).toHaveLength(1);
+    });
+
+    it("GivenAGroupedFix_WhenTheExecutorProvesTheSameSignature_ThenItsOwnFixStarts", async () => {
+      await flaggedInProgress(blocked);
+      await fixes.failed(failedRun(medi, failed.id, { failure: blocked }));
+      start.mockClear();
+      const { blocker: _, ...executorWords } = blocked;
+      const other = await tracker.createTicket(medi, { title: "Other" }, "system");
+      const key = await fixes.failed(
+        failedRun(medi, other.id, { id: "run-4", failure: { ...executorWords, platform: true } }),
+      );
+      expect(await fixTickets()).toHaveLength(2);
+      const started = (await fixTickets()).find((t) => t.key === key)!;
+      expect(start).toHaveBeenCalledWith(ai, started.id, "build");
     });
 
     it("GivenAnotherTicketFlaggedWithADifferentBlocker_WhenFailed_ThenNothingIsFiled", async () => {
