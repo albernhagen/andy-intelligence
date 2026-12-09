@@ -33,7 +33,9 @@ import type { TicketService } from "./tickets";
  * never files a fix. When the same sandbox or missing-tool blocker (same signature) decided the
  * failure of builds on two different tickets in a project, it is grouped as the platform's: one
  * fix ticket is filed (same caps), and every ticket flagged with that blocker waits on it instead
- * of one Needs-you row per ticket. A later build failing with it waits on the open fix.
+ * of one Needs-you row per ticket. A later build failing with it waits on the open fix. Since one
+ * author may have written all those tickets, the fix's build never starts on its own: the fix
+ * ticket waits in Needs-you (`platform_fix`) for Andy to start it or cancel it.
  */
 export interface PlatformFixer {
   /**
@@ -220,6 +222,20 @@ export class PlatformFixes implements PlatformFixer {
     );
     await this.hold(failed, fix.key, failure);
     for (const other of others) await this.hold(other, fix.key, failure);
+    if (!failure.platform) {
+      // Agent words only, and one author may have written every ticket that repeats them: the
+      // fix waits for Andy instead of starting a build in the platform's repo (R-AI-669).
+      const keys = [failed, ...others].map((t) => t.key).join(", ");
+      await flagForAndy(
+        this.tracker,
+        fix,
+        "platform_fix",
+        `Needs you: builds of ${keys} reported the same blocker. It is the agents' own words, not the executor's, so this fix waits for you instead of starting. Read the quoted line: if the platform really blocks it, start the fix build here; if not, cancel this ticket and those tickets are handed back.`,
+        this.now(),
+      );
+      log("WARNING", "grouped blocker fix waits for Andy", { fix: fix.key, tickets: keys });
+      return fix.key;
+    }
     try {
       await tickets.move(this.platformProjectId, fix.id, "ready", "system");
       // Reaching Ready may already have dispatched it (ADR-0063); else start it here.

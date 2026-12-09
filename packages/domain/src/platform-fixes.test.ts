@@ -206,6 +206,10 @@ describe("PlatformFixes", () => {
       const [fix] = await fixTickets();
       expect(key).toBe(fix!.key);
       expect(fix!.body).toContain("The blocker the build tasks of more than one ticket reported");
+      // Agent words only (R-AI-669): the fix waits for Andy, nothing starts.
+      expect(start).not.toHaveBeenCalled();
+      expect(fix).toMatchObject({ stage: "backlog", needsAttention: true });
+      expect(fix!.needsYouReason).toMatchObject({ cause: "platform_fix" });
       for (const t of [failed, first]) {
         const held = await reload(t);
         expect(held).toMatchObject({ needsAttention: false, needsYouReason: null });
