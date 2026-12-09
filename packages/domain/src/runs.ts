@@ -352,7 +352,7 @@ export class RunService {
       EpicBreakdownService,
       "prepareTask" | "applyRun"
     > | null = null,
-    /** Applies verify verdicts (AI-188: M6.7); null: verify tasks can't start. */
+    /** Applies verify verdicts (AI-188: M6.7); null: post-deploy checks can't start. */
     private readonly verifyResults: Pick<VerifyResults, "apply" | "target" | "ended"> | null = null,
     /** The model catalog (AI-477): run costs price aliases and new models from it. */
     private readonly modelCatalog: () => Promise<ModelCatalog> = async () => DEFAULT_MODEL_CATALOG,
@@ -922,10 +922,10 @@ export class RunService {
   }
 
   /**
-   * A deployment's verify task (AI-188: M6.7, ADR-0159), started by `VerificationService`: no
+   * A deployment's post-deploy check (AI-188: M6.7, ADR-0159), started by `VerificationService`: no
    * ticket, read-only, the `verify` step's route (fast tier), `VERIFY_RUN`'s turns and deadline.
    * Refused while paused, at the quota reserve, at the project's dial or the global cap, with a
-   * verify task in flight in the project, or when builds are off; the service then leaves the
+   * post-deploy check in flight in the project, or when builds are off; the service then leaves the
    * deployment waiting. One per project in flight; the oldest wins a race (ADR-0079).
    */
   async requestVerify(
@@ -949,16 +949,16 @@ export class RunService {
       throw new DomainError("not_buildable", `builds are off for project ${project.key}`);
     }
     if (input.ticketIds.length === 0 || input.ticketIds.length > VERIFY_LIMITS.tickets) {
-      throw new DomainError("invalid_field", "a verify task takes 1 to 50 tickets");
+      throw new DomainError("invalid_field", "a post-deploy check takes 1 to 50 tickets");
     }
     const resolved = resolveRoute("verify", "fast", await this.routingOf(projectId));
     if (!resolved.route || resolved.route.harness !== "claude-code") {
       const why = resolved.route
-        ? `its route is ${resolved.route.harness}; verify runs only on claude-code`
+        ? `its route is ${resolved.route.harness}; the post-deploy check runs only on claude-code`
         : skippedText(resolved.skipped);
       throw new DomainError(
         "no_route",
-        `no usable verify route in the ${resolved.tier} tier: ${why}`,
+        `no usable post-deploy check route in the ${resolved.tier} tier: ${why}`,
       );
     }
     const route = resolved.route;
@@ -974,7 +974,7 @@ export class RunService {
     if (active.some(sameStep)) {
       throw new DomainError(
         "run_limit",
-        `project ${project.key} already has a verify task in flight`,
+        `project ${project.key} already has a post-deploy check in flight`,
       );
     }
     if (active.filter(countsForDial).length >= project.runsAtOnce) {
@@ -1018,7 +1018,7 @@ export class RunService {
         run,
         null,
         repo,
-        `Started a verify task (${route.model})`,
+        `Started a post-deploy check (${route.model})`,
         budget,
       );
     } catch (err) {
@@ -1697,7 +1697,7 @@ export class RunService {
     return checkCommandsOf(project ?? {});
   }
 
-  /** A verify task's deployed URL and commit (AI-188), from its deployment; null otherwise. */
+  /** A post-deploy check's deployed URL and commit (AI-188), from its deployment; null otherwise. */
   private async verifyTargetOf(run: Run): Promise<VerifyTarget | null> {
     if (run.step !== "verify") return null;
     const target = this.verifyResults ? await this.verifyResults.target(run) : null;
@@ -1863,7 +1863,7 @@ export class RunService {
     if (run.step === "verify" && status === "succeeded") {
       const applied = this.verifyResults
         ? await this.verifyResults.apply(run, result.output)
-        : { error: "verify tasks aren't wired on this instance" };
+        : { error: "post-deploy checks aren't wired on this instance" };
       if ("error" in applied) {
         status = "failed";
         error = applied.error;
@@ -2049,7 +2049,7 @@ export class RunService {
   private async runEnded(run: Run): Promise<void> {
     // AI-323: a summarize run that ended without storing its summary fails it (no-op otherwise).
     if (run.step === "summarize" && this.digestSummaries) await this.digestSummaries.ended(run);
-    // AI-188: a verify task that ended without a verdict leaves its deployment waiting again, so
+    // AI-188: a post-deploy check that ended without a verdict leaves its deployment waiting again, so
     // the retry below starts another (each ticket in at most MAX_VERIFY_TASKS_PER_TICKET).
     if (run.step === "verify" && this.verifyResults) await this.verifyResults.ended(run);
     // AI-483: a review task that ended without its result shows the review failed (no-op otherwise).

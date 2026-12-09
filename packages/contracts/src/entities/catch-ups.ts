@@ -32,7 +32,7 @@ export type CatchUpFileCheck = z.infer<typeof CatchUpFileCheck>;
 /** One catch-up, as `platform/baseline/catch-up.json` declares it (a kept path: Andy merges). */
 export const CatchUpEntry = z.strictObject({
   id: CatchUpId,
-  /** The ticket title is "Catch up: <title>". */
+  /** The ticket title is "Manual update: <title>" ("Catch up: <title>" before AI-692). */
   title: z.string().min(1).max(120),
   /** The platform ticket that made the change, e.g. "AI-513". */
   source: TicketKeyText,
@@ -52,7 +52,7 @@ export const CatchUpManifest = z
     entries: z.array(CatchUpEntry).max(CATCH_UP_ENTRIES_MAX),
   })
   .refine((m) => new Set(m.entries.map((e) => e.id)).size === m.entries.length, {
-    message: "every catch-up id must be unique",
+    message: "every manual update id must be unique",
   });
 export type CatchUpManifest = z.infer<typeof CatchUpManifest>;
 
@@ -103,7 +103,7 @@ export const CatchUpView = z.object({
   stage: Stage.nullable(),
   /** Why it is in this status, one line; null when the status says it all. */
   note: z.string().nullable(),
-  /** Start catch-up may open a ticket by hand: it applies, isn't done and none is open. */
+  /** Start manual update may open a ticket by hand: it applies, isn't done and none is open. */
   canStart: z.boolean(),
 });
 export type CatchUpView = z.infer<typeof CatchUpView>;

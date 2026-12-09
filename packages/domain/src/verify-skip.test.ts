@@ -26,7 +26,7 @@ const emptyVerdicts = Array.from({ length: SKIP_AFTER_EMPTY }, (_, i) =>
 
 describe("verifySkipReason (ADR-0239)", () => {
   it("GivenThreeEmptyVerdicts_WhenAsked_ThenItSkipsAndSaysWhy", () => {
-    expect(verifySkipReason(emptyVerdicts, current, NOW)).toContain("Verify skipped");
+    expect(verifySkipReason(emptyVerdicts, current, NOW)).toContain("Post-deploy check skipped");
   });
 
   it("GivenFewerSkippedDeploysThanTheCapSinceTheLastVerdict_WhenAsked_ThenItStillSkips", () => {

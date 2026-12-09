@@ -112,7 +112,7 @@ export class IdeateChatService {
       silentReply: "I updated the proposal.",
       droppedReason:
         "the chat was started over or the proposal was recorded while Claude answered, so this reply was dropped",
-      changedReason: "the ideate chat changed just now: send it again",
+      changedReason: "the shape-an-idea chat changed just now: send it again",
     });
     if (result.kind !== "done") return result;
     return {

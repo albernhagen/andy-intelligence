@@ -410,8 +410,8 @@ export function registerModelScout(app: Hono<AuthEnv>, deps: ModelScoutRouteDeps
       })();
       return c.json(result, 200);
     } catch (err) {
-      log("ERROR", "model scout failed", { error: String(err) });
-      return c.json({ error: "model scout failed" }, 500);
+      log("ERROR", "model check failed", { error: String(err) });
+      return c.json({ error: "model check failed" }, 500);
     }
   });
 }

@@ -95,7 +95,7 @@ describe("needsYouAdvice", () => {
   it("GivenASystemFlagAboutATask_WhenAdvised_ThenTheTaskByItsStepNotItsId", () => {
     const stored = systemReasonOf(
       "verify_failed",
-      "The verify task failed it: its report is on the timeline.",
+      "The post-deploy check failed it: its report is on the timeline.",
       new Date(AT),
       { id: "SyfEtQsyrFRlqWEk1NZ8", step: "verify" },
     );
@@ -247,7 +247,7 @@ describe("needsYouAction (AI-533)", () => {
   it("GivenVerifyFailed_WhenAdvised_ThenAFixBuildAndALinkToTheVerifyReport", () => {
     const advice = flagged(
       "verify_failed",
-      "Verify task run-77 failed it: its report is on the timeline.",
+      "Post-deploy check run-77 failed it: its report is on the timeline.",
     );
     expect(needsYouAction(advice, null)).toEqual({
       kind: "start",
@@ -255,7 +255,7 @@ describe("needsYouAction (AI-533)", () => {
       label: "Start a fix build",
     });
     expect(advice.runId).toBe("run-77");
-    expect(taskLinkLabel(advice)).toBe("Open the verify report");
+    expect(taskLinkLabel(advice)).toBe("Open the post-deploy check's report");
   });
 
   it("GivenVerifyFailedByAHandMove_WhenAdvised_ThenNoReportLink", () => {

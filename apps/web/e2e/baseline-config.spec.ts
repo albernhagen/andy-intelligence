@@ -222,7 +222,7 @@ test("platform files configuration: skipping a catch-up needs a reason, logs it,
     .getByRole("link", { name: "Changes" })
     .click();
   await expect(page.getByRole("listitem", { name: "Change change-1" })).toContainText(
-    "Platform catch-up vitest-isolate-false: skipped (No vitest here)",
+    "Platform manual update vitest-isolate-false: skipped (No vitest here)",
   );
 
   await page

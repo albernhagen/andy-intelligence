@@ -31,10 +31,10 @@ async function board(chatModel?: InMemoryChatModel) {
 }
 
 async function startIdeate(harness: Awaited<ReturnType<typeof board>>, idea: string) {
-  await harness.user.click(screen.getByRole("button", { name: "Ideate" }));
-  const form = await screen.findByRole("form", { name: "Ideate" });
+  await harness.user.click(screen.getByRole("button", { name: "Shape an idea" }));
+  const form = await screen.findByRole("form", { name: "Shape an idea" });
   await harness.user.type(within(form).getByLabelText("Idea"), idea);
-  await harness.user.click(within(form).getByRole("button", { name: "Start ideate" }));
+  await harness.user.click(within(form).getByRole("button", { name: "Shape the idea" }));
 }
 
 describe("ideate from the board", () => {
@@ -42,19 +42,19 @@ describe("ideate from the board", () => {
     const harness = await board();
     await startIdeate(harness, "A weekly summary email");
 
-    const task = await screen.findByRole("region", { name: "Ideate agent task" });
+    const task = await screen.findByRole("region", { name: "Shape an idea agent task" });
     expect(within(task).getByText("queued")).toBeTruthy();
     const [run] = await harness.runs.listActive("ai");
     expect(run).toMatchObject({ step: "ideate", ticketId: null, idea: "A weekly summary email" });
     expect(
-      within(task).getByRole("link", { name: "Agent task · ideate" }).getAttribute("href"),
+      within(task).getByRole("link", { name: "Agent task · shape an idea" }).getAttribute("href"),
     ).toBe(`/p/ai/runs/${run!.id}`);
   });
 
   it("GivenAStartedIdeate_WhenItRecordsAnEpic_ThenItsSummaryShowsAndTheEpicIsInIdeas", async () => {
     const harness = await board();
     await startIdeate(harness, "A weekly summary email");
-    await screen.findByRole("region", { name: "Ideate agent task" });
+    await screen.findByRole("region", { name: "Shape an idea agent task" });
     const [run] = await harness.runs.listActive("ai");
     const epic = await harness.service.create(
       "ai",
@@ -68,7 +68,7 @@ describe("ideate from the board", () => {
     );
     await harness.queryClient.invalidateQueries();
 
-    const task = screen.getByRole("region", { name: "Ideate agent task" });
+    const task = screen.getByRole("region", { name: "Shape an idea agent task" });
     // The summary renders as markdown, so its ticket key is a link inside the paragraph (AI-543).
     expect(
       await within(task).findByText(
@@ -87,13 +87,13 @@ describe("ideate from the board", () => {
   it("GivenARejectedResult_WhenTheTaskEnds_ThenTheReasonShowsAsTheTaskRecordedIt", async () => {
     const harness = await board();
     await startIdeate(harness, "Another idea");
-    await screen.findByRole("region", { name: "Ideate agent task" });
+    await screen.findByRole("region", { name: "Shape an idea agent task" });
     const [run] = await harness.runs.listActive("ai");
     const reason = "Its result wasn't recorded: the hourly cap on ideas is reached.";
     await harness.runs.update(run!.id, { status: "failed", error: reason }, ["queued"]);
     await harness.queryClient.invalidateQueries();
 
-    const task = screen.getByRole("region", { name: "Ideate agent task" });
+    const task = screen.getByRole("region", { name: "Shape an idea agent task" });
     expect(await within(task).findByText(reason)).toBeTruthy();
   });
 
@@ -112,20 +112,20 @@ describe("ideate from the board", () => {
     });
     await startIdeate(harness, "Second idea");
 
-    const form = screen.getByRole("form", { name: "Ideate" });
+    const form = screen.getByRole("form", { name: "Shape an idea" });
     expect(await within(form).findByText(/already has a ideate task in flight/)).toBeTruthy();
     expect(await harness.runs.listActive("ai")).toHaveLength(1);
   });
 
   it("GivenTheForm_WhenAndyCancels_ThenItCloses", async () => {
     const harness = await board();
-    await harness.user.click(screen.getByRole("button", { name: "Ideate" }));
-    const form = await screen.findByRole("form", { name: "Ideate" });
+    await harness.user.click(screen.getByRole("button", { name: "Shape an idea" }));
+    const form = await screen.findByRole("form", { name: "Shape an idea" });
     expect(
-      within(form).getByRole("button", { name: "Start ideate" }).hasAttribute("disabled"),
+      within(form).getByRole("button", { name: "Shape the idea" }).hasAttribute("disabled"),
     ).toBe(true);
     await harness.user.click(within(form).getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(screen.queryByRole("form", { name: "Ideate" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("form", { name: "Shape an idea" })).toBeNull());
   });
 });
 
@@ -151,8 +151,8 @@ describe("ideate with Claude", () => {
   });
 
   async function open(harness: Awaited<ReturnType<typeof board>>) {
-    await harness.user.click(screen.getByRole("button", { name: "Ideate" }));
-    return screen.findByRole("form", { name: "Ideate with Claude" });
+    await harness.user.click(screen.getByRole("button", { name: "Shape an idea" }));
+    return screen.findByRole("form", { name: "Shape an idea with Claude" });
   }
 
   it("GivenChatOn_WhenAndySendsAnIdeaAsksForAChangeAndRecords_ThenTheEpicIsCreatedOnlyThen", async () => {
@@ -181,7 +181,7 @@ describe("ideate with Claude", () => {
     expect(await screen.findByRole("heading", { name: "Weekly digest" })).toBeTruthy();
 
     await harness.user.click(screen.getByRole("button", { name: "Record epic" }));
-    const done = await screen.findByRole("region", { name: "Ideate with Claude" });
+    const done = await screen.findByRole("region", { name: "Shape an idea with Claude" });
     expect(await within(done).findByRole("link", { name: "AI-1" })).toBeTruthy();
     expect(done.textContent).toMatch(/Recorded: AI-1 is in Ideas/);
     expect(within(done).getByRole("link", { name: /Spec draft PR #/ })).toBeTruthy();
@@ -200,12 +200,12 @@ describe("ideate with Claude", () => {
       "A weekly summary email",
     );
     await harness.user.click(screen.getByRole("button", { name: "Use an agent task instead" }));
-    const agent = await screen.findByRole("form", { name: "Ideate" });
-    expect(within(agent).getByRole("button", { name: "Start ideate" })).toBeTruthy();
+    const agent = await screen.findByRole("form", { name: "Shape an idea" });
+    expect(within(agent).getByRole("button", { name: "Shape the idea" })).toBeTruthy();
     await harness.user.click(
       within(agent).getByRole("button", { name: "Chat with Claude instead" }),
     );
-    expect(await screen.findByRole("form", { name: "Ideate with Claude" })).toBeTruthy();
+    expect(await screen.findByRole("form", { name: "Shape an idea with Claude" })).toBeTruthy();
   });
 
   it("GivenAConversation_WhenAndyStartsOver_ThenItAndTheProposalAreGone", async () => {
@@ -227,8 +227,8 @@ describe("ideate with Claude", () => {
 
   it("GivenChatOff_WhenAndyOpensIdeate_ThenTheAgentFormSaysWhyAndLinksRoutingSettings", async () => {
     const harness = await board();
-    await harness.user.click(screen.getByRole("button", { name: "Ideate" }));
-    const form = await screen.findByRole("form", { name: "Ideate" });
+    await harness.user.click(screen.getByRole("button", { name: "Shape an idea" }));
+    const form = await screen.findByRole("form", { name: "Shape an idea" });
     expect(within(form).getByText(/Chat with Claude is off: /)).toBeTruthy();
     expect(
       within(form)

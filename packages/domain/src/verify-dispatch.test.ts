@@ -153,6 +153,17 @@ describe("verifyStartsSinceEntry", () => {
     ];
     expect(verifyStartsSinceEntry(events)).toBe(1);
   });
+
+  it("GivenCommentsWrittenBeforeTheRename_WhenRead_ThenTheyStillCountAndGiveFindings", () => {
+    const events = [
+      ev("stage_changed", { to: "verifying" }),
+      ev("comment", {}, "Verify task started on dev (abc1234), agent task r1."),
+      ev("comment", {}, `${VERIFY_STARTED_PREFIX} on dev (def5678), agent task r2.`),
+      ev("comment", {}, "Verify task: **fail** against https://x (model-written, untrusted)."),
+    ];
+    expect(verifyStartsSinceEntry(events)).toBe(2);
+    expect(verifyFindings(events)).toContain("**fail**");
+  });
 });
 
 describe("VerificationService and VerifyResults (AI-188)", () => {
@@ -419,7 +430,7 @@ describe("VerificationService and VerifyResults (AI-188)", () => {
     it("GivenAPausedProjectOrAndysOwnTicket_WhenAVerdictFails_ThenAndyIsAskedAsBefore", async () => {
       const paused = await verifyingTicket("Runs", sha("1"));
       project = await tracker.updateProject(project.id, { paused: true });
-      // A paused project starts no verify task, so the verdict is applied directly.
+      // A paused project starts no post-deploy check, so the verdict is applied directly.
       const results = new VerifyResults(tracker, tickets, deployments, () => NOW);
       const d = await deploy();
       const runFor = (id: string, ticketId: string) =>
@@ -431,7 +442,7 @@ describe("VerificationService and VerifyResults (AI-188)", () => {
         // AI-542: the task is linked by its step, its id never in the words.
         needsYouReason: {
           cause: "verify_failed",
-          note: "The verify task failed it: its report is on the timeline.",
+          note: "The post-deploy check failed it: its report is on the timeline.",
           run: { id: "r1", step: "verify" },
         },
       });
@@ -841,7 +852,7 @@ describe("VerificationService and VerifyResults (AI-188)", () => {
         needsAttention: false,
       });
       const last = (await tracker.listEvents(project.id, a.id)).at(-1);
-      expect(last?.body).toContain("Verify skipped");
+      expect(last?.body).toContain("Post-deploy check skipped");
       expect(last?.body).toContain(NOT_VERIFIED_WORDS);
     });
 

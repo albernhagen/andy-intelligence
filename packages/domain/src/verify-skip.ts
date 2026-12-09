@@ -12,7 +12,7 @@ import type { VerifyTickets } from "./verify-dispatch";
 export const NOT_VERIFIED_WORDS = "deployed, not verified";
 
 /**
- * ADR-0239: a project's verify tasks are skipped while its last `SKIP_AFTER_EMPTY` verdicts on
+ * ADR-0239: a project's post-deploy checks are skipped while its last `SKIP_AFTER_EMPTY` verdicts on
  * the environment each checked no criterion; once the newest of them is `SKIP_PROBE_MS` old one
  * task runs again, so a change (a public page, a signed-in identity) is noticed within a day.
  * A window also ends after `SKIP_MAX_DEPLOYS` skipped deployments, so model-written verdicts
@@ -24,7 +24,7 @@ export const SKIP_PROBE_MS = 24 * 60 * 60 * 1000;
 export const SKIP_MAX_DEPLOYS = 5;
 
 /**
- * Why `current`'s verify task would check nothing, or null to run it. `recent`: the project's
+ * Why `current`'s post-deploy check would check nothing, or null to run it. `recent`: the project's
  * deployments to that environment, newest first; only those with a verdict (`checked`) count.
  */
 export function verifySkipReason(
@@ -49,7 +49,7 @@ export function verifySkipReason(
   if (!newest || verdicts.length < SKIP_AFTER_EMPTY) return null;
   if (verdicts.some((v) => v.checked > 0)) return null;
   if (now.getTime() - newest.at >= SKIP_PROBE_MS) return null;
-  return `Verify skipped: the last ${SKIP_AFTER_EMPTY} verify tasks on ${current.environment} checked no criterion (each needed sign-in, a write, or couldn't be seen from outside). One runs again 24 hours after the last.`;
+  return `Post-deploy check skipped: the last ${SKIP_AFTER_EMPTY} post-deploy checks on ${current.environment} checked no criterion (each needed sign-in, a write, or couldn't be seen from outside). One runs again 24 hours after the last.`;
 }
 
 /** The deployment's verification with the verdict's checked-criteria count (ADR-0239). */
@@ -77,7 +77,7 @@ export async function moveNotVerified(
   for (const t of tickets) {
     try {
       await deps.tickets.move(projectId, t.id, "done", "system", {
-        reason: `Deployed to ${deployment.environment} (${short}), not verified: no verify task ran`,
+        reason: `Deployed to ${deployment.environment} (${short}), not verified: no post-deploy check ran`,
         verification: "not_verified",
       });
       await deps.tracker.addComment(
