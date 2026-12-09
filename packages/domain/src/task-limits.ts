@@ -1,4 +1,4 @@
-import { RUN_PROMPT_MAX } from "@andy/contracts";
+import { RUN_PROMPT_MAX, VERIFY_CAP_MINUTES } from "@andy/contracts";
 
 /**
  * AI-674: the real limits an agent task runs under, stated in its prompt so it can plan to them.
@@ -10,7 +10,7 @@ export function agentStepMinutes(step: string): number {
   if (step === "build") return 55;
   if (step === "sync" || step === "fix") return 40;
   if (step === "summarize") return 10;
-  if (step === "verify") return 20;
+  if (step === "verify") return VERIFY_CAP_MINUTES;
   return 25;
 }
 
