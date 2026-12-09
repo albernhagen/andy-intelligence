@@ -1,0 +1,80 @@
+import { useId, useState } from "react";
+import { DEFAULT_CHECK_COMMANDS, type Project } from "@andy/contracts";
+import { SettingRow } from "@/components/SettingRow";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/input";
+import { parseCheckCommands } from "@/lib/check-commands";
+import { useUpdateProject } from "@/lib/queries";
+import { SETTING_LABELS } from "@/lib/settings-labels";
+
+/**
+ * The commands a project's agent tasks run as its checks (AI-670, ADR-0240): build, fix and sync
+ * tasks are told to run them, and the executor runs them itself before it pushes a sync or fix.
+ * One per line; empty goes back to the default pnpm checks.
+ */
+export function CheckCommandsControl({ project }: { project: Project }) {
+  const update = useUpdateProject(project.id);
+  const id = useId();
+  const saved = project.checkCommands.join("\n");
+  const [text, setText] = useState(saved);
+  const parsed = parseCheckCommands(text);
+  const changed = text.trim() !== saved;
+  return (
+    <SettingRow
+      label={SETTING_LABELS.checkCommands}
+      htmlFor={id}
+      description={
+        <>
+          What build, fix and sync tasks run to check their change, one command per line, in order;
+          the executor runs them itself in the sandbox before it pushes a sync or fix. Empty: the
+          default pnpm checks ({DEFAULT_CHECK_COMMANDS.map((c) => `\`${c}\``).join(", ")}).
+        </>
+      }
+      state={update}
+    >
+      <div className="w-full space-y-2">
+        <Textarea
+          id={id}
+          rows={4}
+          spellCheck={false}
+          className="font-mono text-xs max-sm:text-base"
+          placeholder={DEFAULT_CHECK_COMMANDS.join("\n")}
+          value={text}
+          disabled={update.isPending}
+          aria-invalid={"error" in parsed}
+          aria-describedby={"error" in parsed ? `${id}-error` : undefined}
+          onChange={(e) => setText(e.target.value)}
+        />
+        {"error" in parsed && (
+          <p id={`${id}-error`} role="alert" className="text-xs text-destructive">
+            {parsed.error}
+          </p>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            disabled={!changed || "error" in parsed || update.isPending}
+            onClick={() => {
+              if ("commands" in parsed) update.mutate({ checkCommands: parsed.commands });
+            }}
+          >
+            Save checks
+          </Button>
+          {project.checkCommands.length > 0 && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={update.isPending}
+              onClick={() => {
+                setText("");
+                update.mutate({ checkCommands: [] });
+              }}
+            >
+              Use the default checks
+            </Button>
+          )}
+        </div>
+      </div>
+    </SettingRow>
+  );
+}

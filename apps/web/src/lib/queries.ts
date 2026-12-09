@@ -771,6 +771,7 @@ export function useUpdateProject(projectId: string) {
       emailNotifications?: boolean;
       environments?: EnvironmentPolicy;
       deployKind?: DeployKind;
+      checkCommands?: string[];
     }) =>
       unwrap(
         await api.PATCH("/api/projects/{projectId}", { params: { path: { projectId } }, body }),

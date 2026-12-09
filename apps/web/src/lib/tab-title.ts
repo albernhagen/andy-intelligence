@@ -18,6 +18,7 @@ const SCOPED_PAGES: readonly [RegExp, string][] = [
   [/^\/ready\/?$/, "Ready"],
   [/^\/dashboards\/?$/, "Dashboards"],
   [/^\/settings\/?$/, "Settings"],
+  [/^\/settings\/[^/]+\/?$/, "Settings"], // Redirects to the section's hash (AI-695).
   [/^\/brief\/?$/, "Brief"],
   [/^\/setup\/?$/, "Setup"],
   [/^\/whats-new\/?$/, "What's new"],

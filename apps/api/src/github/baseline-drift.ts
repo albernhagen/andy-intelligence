@@ -40,6 +40,7 @@ import {
 import { actorOf, type AuthEnv } from "../auth";
 import type { RouteModule } from "../services";
 import {
+  addOpenPr,
   configTag,
   driftOf,
   listDeviations,
@@ -500,6 +501,7 @@ export class BaselineDriftService {
     let entry: RepoRead;
     try {
       entry = await this.readRepo(project, repo, sourceSha, config, settings, now, hit);
+      await addOpenPr(this.host(), entry.status);
     } catch (err) {
       const error = errorText(err);
       log("WARNING", "baseline drift read failed", { projectId: project.id, repo, error });

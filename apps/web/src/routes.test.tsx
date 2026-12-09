@@ -49,6 +49,16 @@ describe("a URL for every page", () => {
     expect(await screen.findAllByText("Which layout?")).toHaveLength(2);
   });
 
+  it.each([
+    ["/p/ai/settings/baseline", "baseline"],
+    ["/p/ai/settings/Routing", "models"],
+    ["/p/ai/settings/nope", "automation"],
+  ])("GivenTheSectionPath %s_WhenLoaded_ThenItRedirectsToTheSettingsHash", async (path, hash) => {
+    const h = await load(path);
+    await waitFor(() => expect(pathname(h)).toBe("/p/ai/settings"));
+    expect(h.router.state.location.hash).toBe(hash);
+  });
+
   it("GivenAllProjectsUrl_WhenLoadedDirectly_ThenItRedirectsToTheAllProjectsInbox", async () => {
     const h = await load("/all");
     await waitFor(() => expect(pathname(h)).toBe("/all/inbox"));

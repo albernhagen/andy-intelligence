@@ -15,10 +15,10 @@ Procedure for the fix step (AI-443, ADR-0178). Run headless by the Claude Code e
 ## Steps
 
 1. **Read the failures.** For each failing check, find the first real error in its log (the end of a log is often a summary; the cause is above it). Read `AGENTS.md` and the code the error names. `git diff origin/main...HEAD --stat` shows what the PR changed.
-2. **Reproduce.** Run the command the check runs (for this repo: `pnpm lint`, `pnpm typecheck`, `pnpm test --coverage`, `pnpm build`; narrow it to the failing file or test while you work). If it passes here, the failure is not in the code you can reach (a flaky test, a missing secret, a service CI can't reach, stored screenshots): stop with `not_fixed` and say what you saw.
+2. **Reproduce.** Run the command the check runs (its log shows it; else the prompt's check command that matches it; narrow it to the failing file or test while you work). If it passes here, the failure is not in the code you can reach (a flaky test, a missing secret, a service CI can't reach, stored screenshots): stop with `not_fixed` and say what you saw.
 3. **Fix** the cause with the smallest change. A coverage floor missed: add tests for the changed lines; never lower the floor. A stored UI screenshot differs: you can't render those here; stop with `not_fixed` and say the screenshots need a refresh.
 4. **Stop instead of guessing.** If the fix needs a design decision, a protected path, a new dependency, or changes what the ticket asked for, stop: `not_fixed`, with one or two sentences on what is needed. Leave your partial edits out of the result by reverting them (`git checkout` is not available; undo your edits by hand).
-5. **Verify.** Run the project's checks in full, as CI runs them (for this repo: `pnpm lint && pnpm typecheck && pnpm test --coverage && pnpm build`). The executor's own run after you has no coverage floor: a coverage failure is fixed only if your run with `--coverage` passes. Record each check you ran last, after your final edit, in `verification`. Never report a check you didn't run.
+5. **Verify.** Run the project's checks in full: the commands the prompt lists, in order, with any flag the failing check adds (a coverage floor, say). The executor runs the prompt's commands after you, without those flags: a coverage failure is fixed only if your run with the flag passes. Record each check you ran last, after your final edit, in `verification`. Never report a check you didn't run.
 
 ## Result
 
@@ -28,5 +28,6 @@ End with the structured output (`fix.schema.json` next to this file):
 - `summary`: markdown, at most 150 words: what failed, why, and what you changed.
 - `reason`: empty when `fixed`; otherwise one or two sentences for Andy: what is needed.
 - `verification`: the checks from step 5.
+- `blockers`: environment blocks only; never secrets or file contents.
 
 `fixed` doesn't push on your word: the executor then runs the checks itself and pushes only if they pass and you changed something; the PR's CI and both review agents then rerun on the new head. `not_fixed` pushes nothing and puts the ticket in Andy's Needs-you inbox with your reason.

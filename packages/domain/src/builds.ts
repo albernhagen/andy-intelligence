@@ -1,5 +1,7 @@
+import { checkCommandLines } from "./check-commands";
 import { adrLabel } from "./dispatch-conflicts";
 import {
+  DEFAULT_CHECK_COMMANDS,
   DEFAULT_ROUTING,
   type BuildPlan,
   type Question,
@@ -198,6 +200,7 @@ export function buildPrompt(
   reservedAdr: number | null = null,
   verifyFindings: string | null = null,
   previous: PreviousAttempt | null = null,
+  checks: readonly string[] = DEFAULT_CHECK_COMMANDS,
 ): string {
   return [
     "You are the build step of andy-intelligence, running headless in a sandboxed checkout of the ticket's repository.",
@@ -220,6 +223,7 @@ export function buildPrompt(
       : []),
     "",
     `Repository: ${repo}`,
+    ...checkCommandLines(checks),
     // After the fixed text, so the cached prefix stays the same (ADR-0046). ADR-0080.
     reservedAdr === null
       ? "No ADR number is reserved for this run: if you need an ADR, say so in your summary instead of writing one."

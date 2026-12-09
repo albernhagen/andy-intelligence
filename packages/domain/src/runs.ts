@@ -1,5 +1,7 @@
 import {
+  checkCommandsOf,
   ACTIVE_RUN_STATUSES,
+  resultBlockers,
   compareRanks,
   WEEKLY_REVIEW_STEPS,
   weeklyReviewTypeOf,
@@ -73,7 +75,7 @@ import {
   systemReasonOf,
 } from "./needs-you-reason";
 import { classifyFailure, PLATFORM_CAUSES } from "./failure-cause";
-import type { PlatformFixer } from "./platform-fixes";
+import { groupableBlocker, type PlatformFixer } from "./platform-fixes";
 import { rankBetween } from "./ranks";
 import { buildBaseBranch } from "./night-branch";
 import type { EpicMode } from "./epic-mode";
@@ -219,6 +221,9 @@ export const MAX_REFINE_RUNS_PER_TICKET = 3;
 
 /** What a run gets when it asks for its instructions (`RunContextResponse` on the wire). */
 export type RunContext = RunContextResponse;
+
+/** The steps that edit a checkout and run the project's checks (AI-670). */
+const EDITING_STEPS: ReadonlySet<RunStep> = new Set<RunStep>(["build", "sync", "fix"]);
 
 /** A local runner calling back with a per-run token it got from its claim (ADR-0089). */
 export interface LocalCaller {
@@ -1132,6 +1137,7 @@ export class RunService {
       questions,
       approved,
       reservedAdr,
+      checkCommandsOf(project),
       retryOf,
     );
     const baseBranch = await this.baseBranchFor(startable, projectId, ticket, retryOf, opts);
@@ -1257,7 +1263,7 @@ export class RunService {
       throw new DomainError("run_limit", "the cap on agent tasks across all projects is reached");
     }
     const build = await this.routeFor(await this.withEpic(ticket), "sync");
-    const prompt = syncPrompt(ticket, repo, target);
+    const prompt = syncPrompt(ticket, repo, target, checkCommandsOf(project));
     const run = await this.runs.create({
       projectId,
       ticketId,
@@ -1344,7 +1350,7 @@ export class RunService {
       deadline: new Date(
         this.now().getTime() + FIX_RUN_LIMITS.timeoutMinutes * 60_000,
       ).toISOString(),
-      prompt: fixPrompt(ticket, repo, target, failures),
+      prompt: fixPrompt(ticket, repo, target, failures, checkCommandsOf(project)),
       maxTurns: FIX_RUN_LIMITS.maxTurns,
       attempt: 1,
       retryOf: null,
@@ -1676,7 +1682,15 @@ export class RunService {
       verify: await this.verifyTargetOf(run),
       // AI-412, ADR-0167: the only hosts a draft-brief task may fetch.
       ...(run.step === "draft-brief" ? { fetchHosts: run.fetchHosts } : {}),
+      // AI-670 (ADR-0240): what the executor runs itself before it pushes a sync or fix.
+      ...(EDITING_STEPS.has(run.step) ? { checks: await this.checksFor(run.projectId) } : {}),
     };
+  }
+
+  /** The project's check commands (AI-670), read when the task starts; the default when unset. */
+  private async checksFor(projectId: string): Promise<string[]> {
+    const project = await this.tracker.getProject(projectId);
+    return checkCommandsOf(project ?? {});
   }
 
   /** A verify task's deployed URL and commit (AI-188), from its deployment; null otherwise. */
@@ -1880,6 +1894,9 @@ export class RunService {
       }
       if (checked.summary) summary = checked.summary;
     }
+    // AI-669 (ADR-0241): the blockers its result listed, read leniently whether or not the rest
+    // of the result passed its check; stored on the run, and read first by the classifier.
+    const blockers = resultBlockers(result.output);
     // AI-653 (ADR-0236): a failed task's cause by fixed rules, from the reasons as given (a build
     // replaces the summary with its own, so the report's words are read).
     const failure =
@@ -1891,6 +1908,7 @@ export class RunService {
             platformFailure: result.platformFailure === true,
             verification: built?.verification ?? [],
             outcome: synced?.outcome ?? fixed?.outcome ?? null,
+            blockers,
           })
         : null;
     const usage = result.usage ?? null;
@@ -1905,6 +1923,7 @@ export class RunService {
           status,
           ...(error ? { error } : {}),
           failure,
+          blockers,
           startedAt: run.startedAt ?? at,
           endedAt: at,
           summary,
@@ -2270,6 +2289,7 @@ export class RunService {
     questions: Question[],
     approved: Run | null,
     reservedAdr: number | null,
+    checks: readonly string[],
     retryOf?: Run,
   ): Promise<string> {
     const prompt = await this.basePrompt(
@@ -2279,6 +2299,7 @@ export class RunService {
       questions,
       approved,
       reservedAdr,
+      checks,
       retryOf,
     );
     const brief = briefContext(await this.readBrief(ticket.projectId, repo), step);
@@ -2312,6 +2333,7 @@ export class RunService {
     questions: Question[],
     approved: Run | null,
     reservedAdr: number | null,
+    checks: readonly string[],
     retryOf?: Run,
   ): Promise<string> {
     if (step === "build") {
@@ -2323,6 +2345,7 @@ export class RunService {
         reservedAdr,
         await this.findingsFor(ticket),
         previousAttempt(retryOf),
+        checks,
       );
     }
     if (step === "refine") {
@@ -2876,7 +2899,9 @@ export class RunService {
     let why = `The ${run.step} task ${reason}`;
     // AI-654 (ADR-0237): a cloud build the platform failed waits on a platform fix ticket
     // instead of a retry that repeats the failure; null when none was filed: flagged below.
-    if (run.step === "build" && run.failure?.platform && !run.localRun && this.platformFixer) {
+    // AI-669 (ADR-0241): a reported blocker groups there only when another ticket repeats it.
+    const toFix = run.failure?.platform === true || groupableBlocker(run.failure);
+    if (run.step === "build" && toFix && !run.localRun && this.platformFixer) {
       const fix = await this.platformFixer.failed(run);
       if (fix) {
         log("INFO", "run waits on a platform fix", { runId: run.id, fix });

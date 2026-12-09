@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ResultBlockers } from "./blockers";
 
 /**
  * Fix runs (AI-443, ADR-0178): when a required CI check fails on an open agent PR, one short run
@@ -58,6 +59,8 @@ export const FixOutput = z.strictObject({
   /** Why it could not fix the checks, for Andy; empty when fixed. */
   reason: z.string().max(FIX_LIMITS.reason),
   verification: z.array(FixCheck).max(10),
+  /** AI-669 (ADR-0241): what in its environment stopped it; optional, read leniently. */
+  blockers: ResultBlockers,
 });
 export type FixOutput = z.infer<typeof FixOutput>;
 
