@@ -385,7 +385,7 @@ function quotaAtReserve(data: DigestData): DigestException[] {
       ticketKey: null,
       title: null,
       prNumber: null,
-      reason: `${WINDOW_NAMES[w.window] ?? w.window} quota ${w.usedPct}% used: at the reserve (dispatch stops at ${status.pausePct}%)`,
+      reason: `${WINDOW_NAMES[w.window] ?? w.window} quota ${w.usedPct}% used: at the reserve (auto-build stops at ${status.pausePct}%)`,
       at: w.takenAt,
     }));
 }
@@ -399,7 +399,7 @@ function quotaCleared(data: DigestData, inWindow: (iso: string) => boolean): Dig
       ticketKey: null,
       title: null,
       prNumber: null,
-      reason: `${WINDOW_NAMES[c.window] ?? c.window} quota reading of ${c.usedPct}% cleared by ${c.by}: dispatch no longer held at the reserve by it`,
+      reason: `${WINDOW_NAMES[c.window] ?? c.window} quota reading of ${c.usedPct}% cleared by ${c.by}: auto-build no longer held at the reserve by it`,
       at: c.at,
     }));
 }

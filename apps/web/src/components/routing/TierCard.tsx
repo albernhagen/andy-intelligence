@@ -191,9 +191,9 @@ function RouteSheet({
               {skipped ? null : "Usable now. "}Changes are saved with the bar at the bottom of the
               page.
             </SheetDescription>
-            <h4 className="text-xs font-medium text-muted-foreground">Harness</h4>
+            <h4 className="text-xs font-medium text-muted-foreground">Agent tool</h4>
             <OptionCards
-              label={`${name} harness`}
+              label={`${name} agent tool`}
               value={route.harness}
               onValueChange={(harness) => set({ harness: HarnessKey.parse(harness) })}
               className="sm:grid-cols-2"

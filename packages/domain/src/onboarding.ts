@@ -262,7 +262,7 @@ export function repoLimits(facts: OnboardingRepoFacts, repoCount: number): RepoL
       "nvmrc",
       ".nvmrc",
       (f) => root(f).includes(".nvmrc"),
-      "no .nvmrc at the root: the executor installs Node only when it exists",
+      "no .nvmrc at the root: the platform installs Node only when it exists",
     ),
     repoCount <= 1
       ? { key: "one_repo", label: "The project's only repo", status: "ok", detail: null }

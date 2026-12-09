@@ -25,7 +25,7 @@ describe("executor controls", () => {
     const useDefault = within(runsOn).getByRole("radio", { name: /^Use project default/ });
     expect(useDefault.getAttribute("aria-checked")).toBe("true");
     expect(useDefault.textContent).toContain("Now GitHub Actions, from the project.");
-    await harness.user.click(within(runsOn).getByRole("radio", { name: /^Local runner/ }));
+    await harness.user.click(within(runsOn).getByRole("radio", { name: /^Your computer/ }));
 
     await waitFor(async () =>
       expect((await harness.tracker.getTicket("ai", ticket.id))?.overrides.executor).toBe("local"),
@@ -33,7 +33,7 @@ describe("executor controls", () => {
     await waitFor(() =>
       expect(
         within(runsOn)
-          .getByRole("radio", { name: /^Local runner/ })
+          .getByRole("radio", { name: /^Your computer/ })
           .getAttribute("aria-checked"),
       ).toBe("true"),
     );
@@ -51,8 +51,8 @@ describe("executor controls", () => {
       params: { projectId: "ai" },
       hash: "defaults",
     });
-    const picker = await screen.findByRole("radiogroup", { name: "Default executor" }, PAGE_LOAD);
-    await harness.user.click(within(picker).getByRole("radio", { name: /^Local runner/ }));
+    const picker = await screen.findByRole("radiogroup", { name: "Runs on" }, PAGE_LOAD);
+    await harness.user.click(within(picker).getByRole("radio", { name: /^Your computer/ }));
 
     await expect.poll(async () => (await harness.tracker.getProject("ai"))?.executor).toBe("local");
   });

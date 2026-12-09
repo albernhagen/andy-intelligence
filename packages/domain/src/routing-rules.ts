@@ -36,7 +36,7 @@ export function routeProblem(route: Route): string | null {
   const { harness, provider, model } = route;
   const expected = HARNESS_PROVIDERS[harness];
   if (!expected.includes(provider)) {
-    return `harness ${harness} doesn't run on provider ${provider} (it needs ${expected.join(" or ")})`;
+    return `agent tool ${harness} doesn't run on provider ${provider} (it needs ${expected.join(" or ")})`;
   }
   const id = model.trim();
   if (id === "") return "the model id is empty";
@@ -44,7 +44,7 @@ export function routeProblem(route: Route): string | null {
     return `the model id is ${id.length} characters (at most ${ROUTE_MODEL_MAX})`;
   }
   if (harness === "claude-code" && !isClaudeModel(id)) {
-    return `harness claude-code takes only Claude models, not ${id}`;
+    return `agent tool claude-code takes only Claude models, not ${id}`;
   }
   return null;
 }

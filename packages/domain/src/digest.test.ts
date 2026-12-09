@@ -318,14 +318,14 @@ describe("buildDigest", () => {
   it("GivenAPausedProjectOrACapIdle_WhenBuilt_ThenDispatchIdleWithTheReason", () => {
     const paused = buildDigest(WINDOW, data({ project: { ...project, paused: true } }));
     expect(paused.exceptions).toEqual([
-      expect.objectContaining({ kind: "dispatch_idle", reason: "Dispatch is paused" }),
+      expect.objectContaining({ kind: "dispatch_idle", reason: "Auto-build is paused" }),
     ]);
     const capped = buildDigest(
       WINDOW,
       data({ project: { ...project, lastDispatch: { decision: "project_cap", at: IN } } }),
     );
     expect(capped.exceptions[0]).toMatchObject({
-      reason: "Dispatch is at the project's dial (2 agent tasks at once)",
+      reason: "Auto-build is at the project's dial (2 agent tasks at once)",
       at: IN,
     });
   });
@@ -357,7 +357,7 @@ describe("buildDigest", () => {
     expect(d.exceptions).toEqual([
       expect.objectContaining({
         kind: "quota_reserve",
-        reason: "Weekly quota 85% used: at the reserve (dispatch stops at 80%)",
+        reason: "Weekly quota 85% used: at the reserve (auto-build stops at 80%)",
       }),
     ]);
   });
@@ -388,7 +388,7 @@ describe("buildDigest", () => {
       expect.objectContaining({
         kind: "quota_cleared",
         reason:
-          "5-hour quota reading of 92% cleared by andy@example.com: dispatch no longer held at the reserve by it",
+          "5-hour quota reading of 92% cleared by andy@example.com: auto-build no longer held at the reserve by it",
         at: IN,
       }),
     ]);

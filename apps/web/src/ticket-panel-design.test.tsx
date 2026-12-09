@@ -178,12 +178,12 @@ describe("the header's PR line", () => {
     await h.router.navigate({ to: `/p/ai/t/${ticket.key}` });
     const panel = await screen.findByRole("dialog", { name: /^AI-1: / });
     const why = await within(panel).findByRole("region", { name: "Why it needs you" });
-    expect(within(why).getByText("The executor refused the build task's change")).toBeTruthy();
+    expect(within(why).getByText("The platform refused the build task's change")).toBeTruthy();
     expect(
       within(why).getByText(
         (_, el) =>
           el?.tagName === "P" &&
-          !!el.textContent.startsWith("Cause: Executor limit · the platform's fault"),
+          !!el.textContent.startsWith("Cause: Platform limit · the platform's fault"),
       ),
     ).toBeTruthy();
     expect(within(why).getByText("The change is 23178325 bytes; the cap is 5242880")).toBeTruthy();
@@ -236,7 +236,7 @@ describe("ticket and epic panel on the new design", () => {
     const next = within(panel).getByRole("region", { name: "Next" });
     expect(next.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(next).getByRole("button", { name: "Move to Ready" })).toBeTruthy();
-    expect(await within(next).findByText("Definition of Ready met")).toBeTruthy();
+    expect(await within(next).findByText("Ready checklist met")).toBeTruthy();
   });
 
   it("GivenARailField_WhenAndyChangesIt_ThenItSavesAndAToastOffersUndo", async () => {

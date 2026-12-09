@@ -33,7 +33,7 @@ export function QuotaBanner() {
       )}
     >
       {pause
-        ? `Claude quota at the pause level (${status.pausePct}%): ${atLevel(status)}. Dispatch starts nothing new until it drops.`
+        ? `Claude quota at the pause level (${status.pausePct}%): ${atLevel(status)}. Auto-build starts nothing new until it drops.`
         : `Claude quota past the warning level (${status.warnPct}%): ${atLevel(status)}.`}
       {pause && <ClearQuotaIdle />}
     </p>

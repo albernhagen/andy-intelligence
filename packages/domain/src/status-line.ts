@@ -200,7 +200,7 @@ const waits = (why: string | null | undefined) => (why ? `update from main waits
 
 /** Plain words for why a wanted sync waits (status line, digest). */
 export const SYNC_WAIT_WORDS: Record<SyncWaitReason, string> = {
-  paused: "dispatch is paused",
+  paused: "auto-build is paused",
   global_cap: "the global cap is reached",
   quota_reserve: "quota is at the reserve",
   quota_warn: "quota is at warn: one agent task at a time",

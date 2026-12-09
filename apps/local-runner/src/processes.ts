@@ -106,7 +106,7 @@ export async function selfId(): Promise<ProcessId> {
   if (self) return self;
   const started = await startTime(process.pid);
   // Without a start time a reused pid would look like this runner: refuse to run.
-  if (!started) throw new Error("couldn't read this runner's start time (ps)");
+  if (!started) throw new Error("couldn't read this local runner's start time (ps)");
   self = { pid: process.pid, started };
   return self;
 }
@@ -225,7 +225,7 @@ export async function acquireRunnerLock(home: string, me?: ProcessId): Promise<R
       }
       rmSync(aside, { force: true });
     }
-    throw new Error("couldn't take the runner lock");
+    throw new Error("couldn't take the local runner lock");
   } finally {
     rmSync(mine, { force: true });
   }

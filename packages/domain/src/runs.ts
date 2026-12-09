@@ -236,7 +236,8 @@ export type RunCaller = RunExecutor | LocalCaller;
 const isLocalCaller = (caller: RunCaller): caller is LocalCaller => "runnerId" in caller;
 
 /** Why a local run ended when its runner stopped heartbeating (ADR-0089). */
-export const LEASE_LOST_ERROR = "lease_lost: Local agent task lost: the runner went away";
+export const LEASE_LOST_ERROR =
+  "lease_lost: Local agent task lost: your computer (local runner) went away";
 
 /**
  * What the lease check did. `renewed`: a heartbeat moved the lease, the next check is queued.
@@ -472,7 +473,7 @@ export class RunService {
       throw new DomainError("invalid_step", `${step} is not a project-level agent task`);
     }
     if (!this.executor || !this.projectTasks) {
-      throw new DomainError("executor_unavailable", "no executor: connect GitHub first");
+      throw new DomainError("executor_unavailable", "nowhere to run it: connect GitHub first");
     }
     const project = await this.tracker.getProject(projectId);
     if (!project) throw notFound("project", projectId);
@@ -573,12 +574,12 @@ export class RunService {
   ): Promise<Run> {
     if (!auto) requireCan(actor, "start_run", projectId);
     if (!this.executor || !this.epicTasks) {
-      throw new DomainError("executor_unavailable", "no executor: connect GitHub first");
+      throw new DomainError("executor_unavailable", "nowhere to run it: connect GitHub first");
     }
     const project = await this.tracker.getProject(projectId);
     if (!project) throw notFound("project", projectId);
     if (auto && project.paused) {
-      throw new DomainError("paused", `dispatch is paused for ${project.key}`);
+      throw new DomainError("paused", `auto-build is paused for ${project.key}`);
     }
     const repo = project.repos[0];
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
@@ -659,12 +660,12 @@ export class RunService {
   ): Promise<Run> {
     if (!auto) requireCan(actor, "start_run", projectId);
     if (!this.executor || !this.milestoneTasks) {
-      throw new DomainError("executor_unavailable", "no executor: connect GitHub first");
+      throw new DomainError("executor_unavailable", "nowhere to run it: connect GitHub first");
     }
     const tasks = this.milestoneTasks;
     const project = await this.tracker.getProject(projectId);
     if (!project) throw notFound("project", projectId);
-    if (project.paused) throw new DomainError("paused", `dispatch is paused for ${project.key}`);
+    if (project.paused) throw new DomainError("paused", `auto-build is paused for ${project.key}`);
     const repo = project.repos[0];
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
     const start = await tasks.prepareTask(project, milestoneId, repo, auto);
@@ -760,11 +761,11 @@ export class RunService {
     prompt: string,
   ): Promise<Run> {
     if (!this.executor || !this.weeklyReviews) {
-      throw new DomainError("executor_unavailable", "no executor: connect GitHub first");
+      throw new DomainError("executor_unavailable", "nowhere to run it: connect GitHub first");
     }
     const project = await this.tracker.getProject(projectId);
     if (!project) throw notFound("project", projectId);
-    if (project.paused) throw new DomainError("paused", `dispatch is paused for ${project.key}`);
+    if (project.paused) throw new DomainError("paused", `auto-build is paused for ${project.key}`);
     const repo = project.repos[0];
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
     const step = WEEKLY_REVIEW_STEPS[type];
@@ -840,13 +841,13 @@ export class RunService {
     quota: Partial<Record<string, QuotaLevel>>,
   ): Promise<Run> {
     if (!this.executor || !this.digestSummaries) {
-      throw new DomainError("executor_unavailable", "no executor: connect GitHub first");
+      throw new DomainError("executor_unavailable", "nowhere to run it: connect GitHub first");
     }
     const project = await this.tracker.getProject(projectId);
     if (!project) throw notFound("project", projectId);
     const repo = project.repos[0];
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
-    if (project.paused) throw new DomainError("paused", `dispatch is paused for ${project.key}`);
+    if (project.paused) throw new DomainError("paused", `auto-build is paused for ${project.key}`);
     const resolved = resolveRoute("summarize", "fast", await this.routingOf(projectId));
     if (!resolved.route || resolved.route.harness === "direct") {
       const why = resolved.route
@@ -937,13 +938,13 @@ export class RunService {
     },
   ): Promise<Run> {
     if (!this.executor || !this.verifyResults) {
-      throw new DomainError("executor_unavailable", "no executor: connect GitHub first");
+      throw new DomainError("executor_unavailable", "nowhere to run it: connect GitHub first");
     }
     const project = await this.tracker.getProject(projectId);
     if (!project) throw notFound("project", projectId);
     const repo = project.repos[0];
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
-    if (project.paused) throw new DomainError("paused", `dispatch is paused for ${project.key}`);
+    if (project.paused) throw new DomainError("paused", `auto-build is paused for ${project.key}`);
     if (!project.buildEnabled) {
       throw new DomainError("not_buildable", `builds are off for project ${project.key}`);
     }
@@ -1061,7 +1062,7 @@ export class RunService {
     }
     let startable = step as StartableStep;
     if (!this.executor && !opts.runner) {
-      throw new DomainError("executor_unavailable", "no executor: connect GitHub first");
+      throw new DomainError("executor_unavailable", "nowhere to run it: connect GitHub first");
     }
     const project = await this.tracker.getProject(projectId);
     if (!project) throw notFound("project", projectId);
@@ -1245,7 +1246,7 @@ export class RunService {
    */
   async startSync(projectId: string, ticketId: string, target: SyncTarget): Promise<Run> {
     if (!this.executor) {
-      throw new DomainError("executor_unavailable", "no executor: connect GitHub first");
+      throw new DomainError("executor_unavailable", "nowhere to run it: connect GitHub first");
     }
     const project = await this.tracker.getProject(projectId);
     if (!project) throw notFound("project", projectId);
@@ -1322,7 +1323,7 @@ export class RunService {
     failures: readonly FailedCheck[],
   ): Promise<Run> {
     if (!this.executor) {
-      throw new DomainError("executor_unavailable", "no executor: connect GitHub first");
+      throw new DomainError("executor_unavailable", "nowhere to run it: connect GitHub first");
     }
     const project = await this.tracker.getProject(projectId);
     if (!project) throw notFound("project", projectId);
@@ -1431,7 +1432,7 @@ export class RunService {
         this.tracker,
         ticket,
         "start_failed",
-        `Couldn't start a ${step} task: ${reason}. Fix the routing (Settings) or the ticket's model pin, then start it again from the ticket: dispatch skips it while it needs you.`,
+        `Couldn't start a ${step} task: ${reason}. Fix the routing (Settings) or the ticket's model pin, then start it again from the ticket: auto-build skips it while it needs you.`,
         this.now(),
       );
     }
@@ -1493,7 +1494,10 @@ export class RunService {
   private async checkRoute(ticket: Ticket, project: Project, runner?: Runner): Promise<void> {
     if (runner) {
       if (!runner.projectIds.includes(project.id)) {
-        throw new DomainError("forbidden", `runner ${runner.id} doesn't serve ${project.key}`);
+        throw new DomainError(
+          "forbidden",
+          `local runner ${runner.id} doesn't serve ${project.key}`,
+        );
       }
       if (wantedExecutor(ticket, project) !== "local") {
         throw new DomainError("runs_elsewhere", `${ticket.key} runs on GitHub Actions`);
@@ -1503,12 +1507,12 @@ export class RunService {
     const resolved = resolveExecutor(ticket, project, await this.runnerPresent(project.id));
     if (resolved === "local") {
       throw new DomainError("runs_elsewhere", `${ticket.key} runs on the local runner`, [
-        "the runner claims it on its next poll; set its executor to actions to run it on Actions",
+        "your computer (local runner) claims it on its next poll; set its Runs on to GitHub Actions to run it there",
       ]);
     }
     if (resolved === "wait") {
       throw new DomainError("runs_elsewhere", `${ticket.key} waits for the local runner`, [
-        "the runner is away; set its executor to actions to run it on Actions",
+        "your computer (local runner) is away; set its Runs on to GitHub Actions to run it there",
       ]);
     }
   }
@@ -1570,7 +1574,7 @@ export class RunService {
   ): Promise<Run> {
     const executor = this.executor;
     if (!executor)
-      throw new DomainError("executor_unavailable", "no executor: connect GitHub first");
+      throw new DomainError("executor_unavailable", "nowhere to run it: connect GitHub first");
     let handle;
     try {
       handle = await executor.start({
@@ -1587,7 +1591,7 @@ export class RunService {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       log("ERROR", "run dispatch failed", { runId: run.id, ticket: ticket?.key, error: message });
-      await this.fail(run.id, `dispatch failed: ${message}`);
+      await this.fail(run.id, `starting it failed: ${message}`);
       throw new DomainError("dispatch_failed", `couldn't start the agent task: ${message}`);
     }
 
@@ -1612,7 +1616,7 @@ export class RunService {
         .catch((e: unknown) =>
           log("ERROR", "cancel after a failed record failed", { runId: run.id, error: String(e) }),
         );
-      await this.fail(run.id, `dispatched but not recorded: ${message}`);
+      await this.fail(run.id, `started but not recorded: ${message}`);
       throw new DomainError("dispatch_failed", `couldn't record the agent task: ${message}`);
     }
     log("INFO", "run dispatched", {
@@ -2391,7 +2395,7 @@ export class RunService {
   }
 
   /**
-   * Builds run on a Ready or In progress ticket that meets the Definition of Ready, whose
+   * Builds run on a Ready or In progress ticket that meets the Ready checklist, whose
    * blockers are Done, at most MAX_BUILD_RUNS_PER_TICKET times unless `capped` is false (Andy's start).
    */
   private async checkBuildable(ticket: Ticket, project: Project, capped = true): Promise<void> {
@@ -2418,7 +2422,7 @@ export class RunService {
     if (!dor.met) {
       throw new DomainError(
         "not_buildable",
-        `${ticket.key} doesn't meet the Definition of Ready`,
+        `${ticket.key} doesn't meet the Ready checklist`,
         dor.missing,
       );
     }
@@ -2655,7 +2659,10 @@ export class RunService {
       const handle = handleOf(run);
       if (handle) {
         if (!this.executor) {
-          throw new DomainError("cancel_failed", `can't stop agent task ${run.id}: no executor`);
+          throw new DomainError(
+            "cancel_failed",
+            `can't stop agent task ${run.id}: GitHub isn't connected`,
+          );
         }
         try {
           await this.executor.cancel(handle);
@@ -2758,8 +2765,8 @@ export class RunService {
     await this.closeSpend(run);
     await this.flagNeedsYou(
       ended,
-      `Local agent task lost: the runner went away (lease_lost, the ${ended.step} task). It isn't retried. Start it again once the runner is back, set the ticket's executor to actions to run it on GitHub Actions, or take it over`,
-      needsYouReasonOf(ended, "task_lost", "the runner went away", this.now()),
+      `Local agent task lost: your computer (local runner) went away (lease_lost, the ${ended.step} task). It isn't retried. Start it again once your computer is back, set the ticket's Runs on to GitHub Actions to run it on GitHub Actions, or take it over`,
+      needsYouReasonOf(ended, "task_lost", "your computer (local runner) went away", this.now()),
     );
     await this.runEnded(ended);
     return "lost";
@@ -2823,7 +2830,7 @@ export class RunService {
     const at = this.now().toISOString();
     const error =
       action.kind === "heal"
-        ? "the report never arrived; status taken from the executor"
+        ? "the report never arrived; status taken from GitHub Actions or your computer"
         : `the agent task ${action.error}`;
     let ended: Run;
     try {
@@ -2920,7 +2927,7 @@ export class RunService {
     } else if (run.localRun) {
       // ADR-0089: a local run that failed is never re-run on its own; Andy decides.
       why +=
-        "; local agent tasks aren't retried. Start it again, set its executor to actions to run it on GitHub Actions, or take it over";
+        "; local agent tasks aren't retried. Start it again, set its Runs on to GitHub Actions, or take it over";
     } else if (run.failure?.platform && PLATFORM_CAUSES.has(run.failure.cause)) {
       // AI-656: an executor limit or sandbox block the executor reported repeats on a retry.
       why += "; it isn't retried, since the same refusal would repeat";
@@ -3211,7 +3218,7 @@ export class RunService {
       expected.externalId === caller.externalId;
     if (!matches) {
       log("WARNING", "run callback from the wrong caller", { runId, caller, expected });
-      throw new DomainError("forbidden", "this run was not dispatched to the caller");
+      throw new DomainError("forbidden", "this run was not started for the caller");
     }
     // ADR-0096: the repo must still be registered to the run's own project, so a run of one
     // project never acts through another project's repo.
@@ -3301,7 +3308,7 @@ export function checkPlanPackages(
     throw new DomainError(
       "not_buildable",
       `${ticket.key}'s plan names packages, and the local runner can't install them`,
-      ["run this build on GitHub Actions (set its executor to actions)"],
+      ["run this build on GitHub Actions (set its Runs on to GitHub Actions)"],
     );
   }
 }

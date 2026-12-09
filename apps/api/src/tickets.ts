@@ -199,7 +199,7 @@ const routes = {
     method: "get",
     path: "/api/projects/{projectId}/tickets/{ticketId}/readiness",
     request: { params: TicketParams },
-    responses: { 200: ok(Readiness, "Definition of Ready check"), ...errors },
+    responses: { 200: ok(Readiness, "Ready checklist check"), ...errors },
   }),
   moveStage: createRoute({
     ...secured,

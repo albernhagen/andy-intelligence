@@ -51,7 +51,7 @@ async function setup() {
   await send(projectPath, "PATCH", { buildEnabled: true });
   await send(projectPath, "PATCH", { autoBuild: true });
 
-  /** A ticket that meets the Definition of Ready, with its executor set, moved to Ready. */
+  /** A ticket that meets the Ready checklist, with its executor set, moved to Ready. */
   const readyTicket = async (title: string, executor: "local" | "actions" | null = null) => {
     const ticket = await json<{ id: string; key: string }>(
       send(`${projectPath}/tickets`, "POST", {
@@ -196,7 +196,9 @@ describe("local executor: claim, lease and routing", () => {
     );
     const events = await s.json<{ body: string | null }[]>(s.t.call(`${ticket.path}/events`));
     expect(
-      events.some((e) => e.body?.includes("Local agent task lost: the runner went away")),
+      events.some((e) =>
+        e.body?.includes("Local agent task lost: your computer (local runner) went away"),
+      ),
     ).toBe(true);
     expect(s.t.host.workflowRuns.size).toBe(0);
 

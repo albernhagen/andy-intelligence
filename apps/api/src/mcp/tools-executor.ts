@@ -18,7 +18,7 @@ type Run = <T extends object>(fn: () => Promise<T>) => Promise<CallToolResult>;
 const SetExecutorInput = {
   ticket: TicketKey.describe('Ticket key, e.g. "AI-42".'),
   executor: ExecutorKind.nullable().describe(
-    "actions: runs on GitHub Actions. local: runs on Andy's local runner, and waits while no runner is present. null: clear the pick and follow the project's default.",
+    "actions: runs on GitHub Actions. local: runs on Andy's computer (local runner), and waits while it is away. null: clear the pick and follow the project's default.",
   ),
 };
 
@@ -29,7 +29,7 @@ const SetDefaultExecutorInput = {
     .pipe(Project.shape.key)
     .describe('Project key, e.g. "AI".'),
   executor: ExecutorKind.describe(
-    "actions (default): runs on GitHub Actions. local: runs on Andy's local runner while one is present, else on Actions. Applies to every ticket without its own pick.",
+    "actions (default): runs on GitHub Actions. local: runs on Andy's computer (local runner) while it is present, else on Actions. Applies to every ticket without its own pick.",
   ),
 };
 
@@ -38,7 +38,7 @@ export function registerExecutorTools(server: McpServer, deps: ExecutorToolDeps,
     "set_executor",
     {
       description:
-        "Sets where a ticket's agent tasks run: actions, local (Andy's local runner; the ticket waits while no runner is present), or null to follow the project's default. An agent task in flight keeps its executor.",
+        "Sets where a ticket's agent tasks run: actions, local (Andy's computer, the local runner; the ticket waits while it is away), or null to follow the project's default. An agent task in flight keeps where it runs.",
       inputSchema: SetExecutorInput,
       annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
@@ -56,7 +56,7 @@ export function registerExecutorTools(server: McpServer, deps: ExecutorToolDeps,
     "set_default_executor",
     {
       description:
-        "Sets a project's default executor: actions (default) or local. With local, tickets without their own pick run on Andy's local runner while it is present and on Actions while it is away.",
+        "Sets where a project's agent tasks run by default (Runs on): actions (default) or local. With local, tickets without their own pick run on Andy's computer (local runner) while it is present and on Actions while it is away.",
       inputSchema: SetDefaultExecutorInput,
       annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },

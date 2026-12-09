@@ -23,6 +23,7 @@ export interface Platform {
 }
 
 /** Runs in the child: imports the platform scripts by path, answers one request on stdout. */
+// eslint-disable-next-line glossary/terms -- JavaScript source, not copy
 const HARNESS = `
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -82,7 +83,7 @@ export const AGENT_SETTINGS_KEYS = new Set([
 export function checkAgentSettings(settings: Record<string, unknown>): Record<string, unknown> {
   const extra = Object.keys(settings).filter((k) => !AGENT_SETTINGS_KEYS.has(k));
   if (extra.length > 0)
-    throw new Error(`platform settings have keys the runner refuses: ${extra.join(", ")}`);
+    throw new Error(`platform settings have keys the local runner refuses: ${extra.join(", ")}`);
   if (settings.disableAllHooks !== true) throw new Error("platform settings don't turn hooks off");
   const servers = settings.allowedMcpServers;
   if (servers !== undefined && !(Array.isArray(servers) && servers.length === 0))

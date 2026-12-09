@@ -333,7 +333,7 @@ export class RefineGate {
 
   /**
    * The usual outcome: fill empty fields, record assumptions, ask what's left, and move to Ready
-   * when nothing is open and the Definition of Ready is met. A re-refine (`focused` non-empty)
+   * when nothing is open and the Ready checklist is met. A re-refine (`focused` non-empty)
    * looks only at Andy's answered gaps: it fills nothing and acts on at most one new gap.
    */
   private async applyGaps(
@@ -397,7 +397,7 @@ export class RefineGate {
             needsAttention: true as const,
             needsYouReason: systemReasonOf(
               "not_ready",
-              `Refine has nothing more to ask, but the Definition of Ready still misses: ${dor.missing.join(", ")}.`,
+              `Refine has nothing more to ask, but the Ready checklist still misses: ${dor.missing.join(", ")}.`,
               this.now(),
             ),
           };
@@ -427,7 +427,7 @@ export class RefineGate {
         : "",
     ];
     if (open === 0 && !dor.met) {
-      notices.push(`The Definition of Ready still misses: ${dor.missing.join(", ")}.`);
+      notices.push(`The Ready checklist still misses: ${dor.missing.join(", ")}.`);
     }
     if (assumptions.length > 0) notices.push(`Recorded ${assumptions.length} assumption(s).`);
     const notice = notices.filter(Boolean).join("\n\n");

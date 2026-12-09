@@ -85,7 +85,7 @@ describe("nextUp", () => {
     const r = nextUp(input({ tickets }));
     expect(statuses(r)).toEqual(["AI-1 starts_now", "AI-2 starts_now", "AI-3 next"]);
     expect(r.idle).toBe(
-      "2 tickets would start; then: Dispatch is at the project's dial (2 agent tasks at once)",
+      "2 tickets would start; then: Auto-build is at the project's dial (2 agent tasks at once)",
     );
   });
 
@@ -145,7 +145,7 @@ describe("nextUp", () => {
 
   it("GivenAnOpenQuestion_WhenDryRun_ThenSkippedForTheDefinitionOfReady", () => {
     const r = nextUp(input({ tickets: [ticket(1)], openQuestions: new Map([["t1", 1]]) }));
-    expect(r.items[0]!.reason).toBe("Definition of Ready not met: 1 open question(s) answered");
+    expect(r.items[0]!.reason).toBe("Ready checklist not met: 1 open question(s) answered");
   });
 
   it("GivenNeedsYouAndAndysOwnWork_WhenDryRun_ThenEachSkippedWithWhy", () => {
@@ -193,14 +193,18 @@ describe("nextUp", () => {
       "Nothing starts on its own: auto-build is off, so Andy starts each build",
     ],
     [{ buildEnabled: false }, facts, "Nothing starts on its own: builds are off for this project"],
-    [{}, { ...facts, canDispatch: false }, "Nothing starts on its own: no executor is set up here"],
-    [{ paused: true }, facts, "Dispatch is paused"],
+    [
+      {},
+      { ...facts, canDispatch: false },
+      "Nothing starts on its own: GitHub isn't connected here",
+    ],
+    [{ paused: true }, facts, "Auto-build is paused"],
     [
       {},
       { ...facts, globalActive: MAX_ACTIVE_RUNS_GLOBAL },
-      "Dispatch is at the global cap (4 agent tasks at once)",
+      "Auto-build is at the global cap (4 agent tasks at once)",
     ],
-    [{}, { ...facts, quotaLevel: "pause" as const }, "Dispatch is idle: quota is at the reserve"],
+    [{}, { ...facts, quotaLevel: "pause" as const }, "Auto-build is idle: quota is at the reserve"],
   ])("GivenDispatchHeld_WhenDryRun_ThenNothingStartsAndTheLineSaysWhy %#", (over, f, line) => {
     const r = nextUp(input({ project: { ...project, ...over }, facts: f, tickets: [ticket(1)] }));
     expect(statuses(r)).toEqual(["AI-1 next"]);
@@ -210,7 +214,7 @@ describe("nextUp", () => {
   it("GivenTheProjectsDialFull_WhenDryRun_ThenNothingStartsAtTheDial", () => {
     const busy = [run("t8", { id: "a" }), run("t9", { id: "b", touches: ["x/**"] })];
     const r = nextUp(input({ tickets: [ticket(1)], activeRuns: busy }));
-    expect(r.idle).toBe("Dispatch is at the project's dial (2 agent tasks at once)");
+    expect(r.idle).toBe("Auto-build is at the project's dial (2 agent tasks at once)");
   });
 
   it("GivenPrsWaitingAtTheCap_WhenDryRun_ThenTheLineNamesThePrCap", () => {
@@ -235,7 +239,7 @@ describe("nextUp", () => {
         ticketRuns,
       }),
     );
-    expect(r.idle).toBe("Dispatch is idle: 5 PRs wait for Andy");
+    expect(r.idle).toBe("Auto-build is idle: 5 PRs wait for Andy");
   });
 
   it("GivenNoReadyTicket_WhenDryRun_ThenTheLineSaysNothingIsInReady", () => {

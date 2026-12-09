@@ -87,13 +87,13 @@ const routes = {
       body: { content: { "application/json": { schema: StartRun } }, required: true },
     },
     responses: {
-      201: ok(Run, "Dispatched"),
+      201: ok(Run, "Started"),
       400: ok(ErrorBody, "Invalid request"),
       404: ok(ErrorBody, "Not found"),
       409: ok(ErrorBody, "A run is already in flight"),
       422: ok(ErrorBody, "Rule violation"),
-      502: ok(ErrorBody, "The executor refused the run"),
-      503: ok(ErrorBody, "No executor (GitHub not connected)"),
+      502: ok(ErrorBody, "The platform refused the run"),
+      503: ok(ErrorBody, "Nowhere to run it: GitHub isn't connected"),
     },
   }),
   decidePlan: createRoute({

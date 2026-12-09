@@ -61,7 +61,7 @@ export function registerRefineChatTools(server: McpServer, deps: ToolDeps, run: 
     "refine_chat_apply",
     {
       description:
-        "Owner only. Applies a refine chat's proposal to its ticket (AI-436), the web's Apply button, and only when Andy says to: writes the proposed type, size, risk, confidence, scope and acceptance criteria (and the body when one was proposed) over the ticket's own, records each gap still open as an assumption or asks it as a question on the ticket by refine's measured rule and caps (questions arrive in `list_needs_me`), and moves the ticket to Ready when nothing is open and it meets its Definition of Ready. Then the chat is deleted. No model is called. Refused with the reason, nothing written and the proposal kept, when there is no proposal or the ticket left the backlog. Returns `asked`, `assumed`, the ticket's `stage` and a `notice`.",
+        "Owner only. Applies a refine chat's proposal to its ticket (AI-436), the web's Apply button, and only when Andy says to: writes the proposed type, size, risk, confidence, scope and acceptance criteria (and the body when one was proposed) over the ticket's own, records each gap still open as an assumption or asks it as a question on the ticket by refine's measured rule and caps (questions arrive in `list_needs_me`), and moves the ticket to Ready when nothing is open and it meets its Ready checklist. Then the chat is deleted. No model is called. Refused with the reason, nothing written and the proposal kept, when there is no proposal or the ticket left the backlog. Returns `asked`, `assumed`, the ticket's `stage` and a `notice`.",
       inputSchema: { ticket: Ticket },
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },

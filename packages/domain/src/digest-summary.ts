@@ -399,7 +399,7 @@ const WAITS = new Set([
 ]);
 
 const FAILURE_WORDS: Record<DigestSummaryFailureReason, string> = {
-  paused: "dispatch is paused",
+  paused: "auto-build is paused",
   quota_reserve: "the subscription is at its quota reserve",
   no_route: "no model route can run it",
   dispatch_failed: "its agent task couldn't be started",
