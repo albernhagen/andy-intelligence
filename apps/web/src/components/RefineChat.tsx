@@ -37,6 +37,9 @@ import { MarkdownTextarea } from "@/components/MarkdownTextarea";
 export const START_MESSAGE = "Refine this ticket.";
 
 /** Whether the panel asks for this ticket's refine chat at all: a backlog ticket that isn't an epic. */
+/** The chat's anchor: a Needs-you box's "Refine with Claude" links here (AI-656). */
+export const REFINE_CHAT_ID = "refine-chat";
+
 export function refineChatApplies(t: Pick<Ticket, "stage" | "type" | "archived">): boolean {
   return t.stage === "backlog" && t.type !== "epic" && !t.archived;
 }
@@ -51,7 +54,7 @@ export function RefineChat({ ticket }: { ticket: Ticket }) {
   // the panel already shows why.
   if (data.problem && !data.chat) return null;
   return (
-    <section aria-label="Refine with Claude" className="space-y-2">
+    <section id={REFINE_CHAT_ID} aria-label="Refine with Claude" className="space-y-2 scroll-mt-4">
       <h3 className="text-sm font-medium">Refine with Claude</h3>
       {data.busyWith ? (
         <div className={NOTE}>

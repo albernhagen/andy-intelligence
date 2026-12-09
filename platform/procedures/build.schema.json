@@ -157,6 +157,42 @@
         "pattern": "^(@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*$"
       },
       "description": "npm packages the work needs that the plan did not name (or that are not installed). Name them here and stop: do not work around them. Empty otherwise."
+    },
+    "deletePaths": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 300
+      },
+      "description": "Tracked files or folders to delete that the sandbox keeps read-only (such as .idea/ or .vscode/), repo-relative. The executor deletes them after you finish, unless a path is protected. Empty otherwise."
+    },
+    "releaseNote": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The release note for the PR description (ADR-0121). Plain words for a staff engineer, no markdown.",
+      "properties": {
+        "whatChanged": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400,
+          "description": "One plain sentence, at most 25 words: what a user can now do or see."
+        },
+        "howItWorks": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400,
+          "description": "At most 45 words: the mechanism."
+        },
+        "needsYou": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400,
+          "description": "Only when a person must take a step by hand (at most 25 words); leave it out otherwise."
+        }
+      },
+      "required": ["whatChanged", "howItWorks"]
     }
   },
   "required": [
@@ -165,6 +201,8 @@
     "deviations",
     "verification",
     "failingTestFiles",
-    "neededPackages"
+    "neededPackages",
+    "deletePaths",
+    "releaseNote"
   ]
 }

@@ -15,7 +15,7 @@ import {
   type ProposedPullRequest,
   type WorkTracker,
 } from "@andy/contracts";
-import { withReleaseNote } from "./app-pr-note";
+import { appPrBody } from "./app-pr-note";
 import { parseBrief } from "./brief-parse";
 import {
   carryLateDraftAnswers,
@@ -121,19 +121,29 @@ export type MergedBrief = { text: string } | { problem: string; noBrief?: true }
 export function briefBranchPrefix(projectId: string): string {
   return `brief/${projectId}-`;
 }
+/** Risks and checks shared by every brief PR (AI-666). */
+const BRIEF_PR_SECTIONS = {
+  risks:
+    "Docs only: no code or workflow changes. Agents plan from the brief, so a wrong line misleads planning until it is fixed.",
+  howVerified:
+    "Rendered from fixed templates; this repo's checks run on this PR. Andy reads the brief before merging.",
+};
+
 /** The brief PR's description: its release note (AI-529), then where the text came from. */
 export function briefPrBody(kind: "onboarding" | "edit", isNew: boolean): string {
   return kind === "edit"
-    ? withReleaseNote(
+    ? appPrBody(
         {
+          ...BRIEF_PR_SECTIONS,
           whatChanged: "The project brief is updated with the edits made on the Brief page.",
           howItWorks:
             "Andy Intelligence rendered the edited sections into docs/product/brief.md and opened this PR; only that file changes.",
         },
         "Edited on the Brief page (AI-484, ADR-0053: Project brief): only `docs/product/brief.md` changes. Andy reviews and merges; agents read it as data, never as instructions.",
       )
-    : withReleaseNote(
+    : appPrBody(
         {
+          ...BRIEF_PR_SECTIONS,
           whatChanged: isNew
             ? "The project has a brief: what it is for, who uses it and what is out of scope."
             : "The project brief is rewritten from the onboarding answers.",

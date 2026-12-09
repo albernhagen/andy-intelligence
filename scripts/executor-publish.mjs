@@ -287,7 +287,98 @@ function hasBuildShape(o) {
   );
 }
 
-/** The PR title and description: the ticket link first, then the structured summary (§4.1). */
+/** Word caps of the release-note block, as `RELEASE_NOTE_CAPS` in packages/domain/src/release-note.ts. */
+export const RELEASE_NOTE_CAPS = { whatChanged: 25, howItWorks: 45, needsYou: 25 };
+const RELEASE_NOTE_MAX_CHARS = 400;
+
+/** One line of plain words, at most `max` of them ("…" marks a cut). */
+function noteField(text, max) {
+  const words = neutralize(String(text ?? ""))
+    .split(/\s+/)
+    .filter(Boolean);
+  const line = words.length > max ? `${words.slice(0, max).join(" ")}…` : words.join(" ");
+  return line.slice(0, RELEASE_NOTE_MAX_CHARS);
+}
+
+const NOTE_LABELS = ["what changed", "how it works", "needs you"];
+
+/**
+ * Breaks release-note labels at line starts (`What changed:`, `- **Needs you**:` …) with a
+ * zero-width space after their first letter. Read step by step, as `labelOf` in
+ * packages/domain/src/release-note.ts (no backtracking regex on agent text).
+ */
+export function defuseNoteLabels(text) {
+  return String(text)
+    .split("\n")
+    .map((line) => {
+      let i = 0;
+      const skipBlanks = () => {
+        // Every whitespace `trimStart` drops (no-break and em spaces too), as the parser does.
+        while (i < line.length && /\s/.test(line[i])) i++;
+      };
+      skipBlanks();
+      if ((line[i] === "-" || line[i] === "*") && line[i + 1] === " ") {
+        i += 2;
+        skipBlanks();
+      }
+      if (line.startsWith("**", i) || line.startsWith("__", i)) {
+        i += 2;
+        skipBlanks();
+      }
+      const lower = line.slice(i, i + 12).toLowerCase();
+      if (!NOTE_LABELS.some((label) => lower.startsWith(label))) return line;
+      return `${line.slice(0, i + 1)}${ZWSP}${line.slice(i + 1)}`;
+    })
+    .join("\n");
+}
+
+/**
+ * The release-note block (ADR-0121, AI-663) a managed repo's required `release-note` check reads:
+ * the agent's `releaseNote`, flattened to one line per field and cut to the word caps, so it
+ * always passes. Without one (older runs, or no structured result) a note from the ticket title.
+ */
+export function releaseNoteBlock({ ticketKey, ticketTitle, note }) {
+  let whatChanged = noteField(note?.whatChanged, RELEASE_NOTE_CAPS.whatChanged);
+  let howItWorks = noteField(note?.howItWorks, RELEASE_NOTE_CAPS.howItWorks);
+  if (!whatChanged || !howItWorks) {
+    whatChanged = noteField(`${ticketKey}: ${ticketTitle ?? ""}`, RELEASE_NOTE_CAPS.whatChanged);
+    howItWorks =
+      "A build run wrote this change from the ticket; its summary, plan and checks are below.";
+  }
+  const needsYou = noteField(note?.needsYou, RELEASE_NOTE_CAPS.needsYou);
+  return [
+    `What changed: ${whatChanged}`,
+    `How it works: ${howItWorks}`,
+    ...(needsYou ? [`Needs you: ${needsYou}`] : []),
+  ];
+}
+
+/**
+ * The required section headings, in order (AI-666). A copy of `PR_SECTIONS` in
+ * packages/domain/src/release-note.ts: the publish job's sparse checkout can't import it, and a
+ * test holds the two equal.
+ */
+export const PR_SECTION_HEADINGS = ["Summary", "Risks", "How verified"];
+
+/** The agent's summary is cut to this many characters, so the sections after it always fit. */
+export const MAX_SUMMARY = 8000;
+
+/** The Risks section: the plan's riskiest step, any failed check, tooling files touched. */
+function risks(output, tooling) {
+  const out = [];
+  if (output) out.push(`- **Riskiest step:** ${neutralize(output.plan.riskiestStep)}`);
+  const failed = output ? output.verification.filter((c) => !c.passed).length : 0;
+  if (failed > 0) out.push(`- **${failed} of the agent's checks failed:** see How verified.`);
+  if (tooling.length > 0)
+    out.push("- **Changes tooling or dependency files:** see the warning above.");
+  if (!output) out.push("- Unknown: the run returned no structured result; read the diff.");
+  return out.length > 0 ? out : ["None reported by the run."];
+}
+
+/**
+ * The PR title and description: the ticket link first, any tooling warning, the release-note
+ * block, then the structured summary (§4.1).
+ */
 export function pullRequest({
   controlPlaneUrl,
   projectId,
@@ -300,7 +391,7 @@ export function pullRequest({
 }) {
   const title = `${ticketKey}: ${ticketTitle}`.replace(/[\r\n]+/g, " ").slice(0, 250);
   const output = hasBuildShape(report?.output) ? report.output : null;
-  const lines = [
+  const head = [
     // First line: the ticket link, which moves the ticket on PR events (ADR-0056).
     `${controlPlaneUrl}/p/${projectId}/t/${ticketKey}`,
     "",
@@ -313,11 +404,45 @@ export function pullRequest({
           "",
         ]
       : []),
+    // AI-663: the block the managed repo's required release-note check reads (ADR-0121), after the
+    // tooling warning.
+    ...releaseNoteBlock({ ticketKey, ticketTitle, note: output?.releaseNote }),
+    "",
+  ];
+  // Agent text below: a label line in it would be read as the note (the check takes each label's
+  // first line), so a zero-width space breaks every label there.
+  const verification = output?.verification.length
+    ? output.verification.flatMap((c) => [
+        `- \`${neutralize(c.command).replace(/`/g, "'")}\`: ${c.passed ? "passed" : "**failed**"}`,
+        ...(c.output
+          ? ["", "  ````text", neutralize(c.output).replace(/^/gm, "  "), "  ````", ""]
+          : []),
+      ])
+    : [
+        output
+          ? "None reported by the run. This repo's checks run on this PR."
+          : "None: the run returned no structured result. This repo's checks run on this PR.",
+      ];
+  // AI-666: the required sections (PR_SECTIONS in packages/domain/src/release-note.ts, held equal
+  // by a test) come first, each never empty, so the release-note check always passes; the
+  // summary is cut so the size limit can't drop them.
+  const summary = neutralize(output?.summary ?? report?.summary ?? "")
+    .trim()
+    .slice(0, MAX_SUMMARY);
+  const lines = [
     `**Ticket:** ${ticketKey} · **Run:** \`${runId}\` · **Model:** ${model} · **Opened by** the build run (ADR-0063); agent text below is untrusted.`,
     "",
-    "## Summary",
+    `## ${PR_SECTION_HEADINGS[0]}`,
     "",
-    neutralize(output?.summary ?? report?.summary ?? "The run gave no summary."),
+    summary || "The run gave no summary: read the diff.",
+    "",
+    `## ${PR_SECTION_HEADINGS[1]}`,
+    "",
+    ...risks(output, tooling),
+    "",
+    `## ${PR_SECTION_HEADINGS[2]}`,
+    "",
+    ...verification,
   ];
   if (output) {
     const p = output.plan;
@@ -334,8 +459,6 @@ export function pullRequest({
       "**Tests**",
       list(p.tests),
       "",
-      `**Riskiest step:** ${neutralize(p.riskiestStep)}`,
-      "",
       "**Rejected alternatives**",
       list(p.rejectedAlternatives),
       "",
@@ -351,23 +474,12 @@ export function pullRequest({
       "## Deviations from the plan",
       "",
       list(output.deviations),
-      "",
-      "## Verification",
-      "",
-      ...output.verification.flatMap((c) => [
-        `- \`${neutralize(c.command).replace(/`/g, "'")}\`: ${c.passed ? "passed" : "**failed**"}`,
-        ...(c.output
-          ? ["", "  ````text", neutralize(c.output).replace(/^/gm, "  "), "  ````", ""]
-          : []),
-      ]),
     );
     if (output.failingTestFiles.length > 0) {
       lines.push("", "## Failing test first (bug)", "", list(output.failingTestFiles));
     }
-  } else {
-    lines.push("", "## Verification", "", "None: the run returned no structured result.");
   }
-  let body = lines.join("\n");
+  let body = `${head.join("\n")}\n${defuseNoteLabels(lines.join("\n"))}`;
   if (body.length > MAX_BODY) body = `${body.slice(0, MAX_BODY - 40)}\n\n…(cut to the size limit)`;
   return { title, body };
 }

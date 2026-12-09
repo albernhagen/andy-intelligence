@@ -191,6 +191,24 @@ describe("BuildDispatcher", () => {
     expect(run).toMatchObject({ step: "build" });
   });
 
+  it("GivenABlockerInTheSameProject_WhenItsPrMerges_ThenTheBlockedTicketStarts", async () => {
+    // AI-679: MEDI-12's merge reached Done and nothing woke MEDI's own dispatcher.
+    const { dispatcher, tickets } = wire();
+    const blocker = await tracker.createTicket(projectId, ready("Blocker"), "andy");
+    await tracker.updateTicket(
+      projectId,
+      blocker.id,
+      { stage: { to: "ready_for_review", forced: true, reason: null } },
+      "andy",
+    );
+    const blocked = await inReady("Blocked", { blockedBy: [blocker.key] });
+    expect(await dispatcher.next(projectId)).toBeNull();
+
+    await tickets.followPullRequest(projectId, blocker.id, "done", "PR merged");
+    const [run] = await builds(blocked.id);
+    expect(run).toMatchObject({ step: "build" });
+  });
+
   it("GivenOneOfTwoBlockersInOtherProjectsIsDone_WhenWoken_ThenTheTicketStillWaits", async () => {
     const { tickets } = wire();
     const ops = await tracker.createProject({ name: "Ops", key: "OPS", repos: [] });

@@ -39,7 +39,8 @@ export interface SetupChecklist {
  * the default branch means the baseline PR merged. A domain test keeps this list equal to the
  * manifest, so a new managed file fails CI until it is added here. Files the manifest gives only
  * one deploy kind (`deployKind`, e.g. `deploy.yml`) aren't in every repo, so they aren't listed;
- * one every kind has from its own source (`dependabot.yml`) is.
+ * one every kind has from its own source (`dependabot.yml`) is. Files only for a repo with some
+ * path (`ifRepoHas`, e.g. `eslint-split.mjs` in a pnpm workspace: AI-681) aren't listed either.
  */
 export const BASELINE_FILES = [
   ".github/workflows/ci.yml",
@@ -64,7 +65,6 @@ export const BASELINE_FILES = [
   "lefthook.yml",
   ".claude/settings.json",
   "scripts/format-edited-file.mjs",
-  "scripts/eslint-split.mjs",
 ] as const;
 
 /** The seed file every managed repo starts its threat model in (ADR-0025). */

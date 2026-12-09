@@ -1,6 +1,13 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { BUILD_LIMITS, BuildCheck, BuildOutput, BuildPlan, PlanOutput } from "./index";
+import {
+  BUILD_LIMITS,
+  BuildCheck,
+  BuildOutput,
+  BuildPlan,
+  BuildReleaseNote,
+  PlanOutput,
+} from "./index";
 import { PACKAGE_LIMITS, PlanPackage } from "./packages";
 
 // The schema the executor hands the build agent (`--json-schema`). It must stay in step with
@@ -27,6 +34,7 @@ const validBuildOutput = {
   verification: [{ command: "pnpm test", passed: true, output: "42 passed" }],
   failingTestFiles: [],
   neededPackages: [],
+  deletePaths: [],
 };
 
 describe("BuildOutput", () => {
@@ -51,9 +59,26 @@ describe("BuildOutput", () => {
       Object.keys(PlanPackage.shape).sort(),
     );
     expect(schema.properties.neededPackages.maxItems).toBe(PACKAGE_LIMITS.maxPackages);
+    expect(schema.properties.deletePaths.maxItems).toBe(BUILD_LIMITS.maxDeletes);
+    expect(schema.properties.deletePaths.items.maxLength).toBe(BUILD_LIMITS.path);
     expect([...schema.required].sort()).toEqual(Object.keys(BuildOutput.shape).sort());
     expect([...plan.required].sort()).toEqual(Object.keys(BuildPlan.shape).sort());
     expect([...check.required].sort()).toEqual(Object.keys(BuildCheck.shape).sort());
+    const note = schema.properties.releaseNote;
+    expect(Object.keys(note.properties).sort()).toEqual(Object.keys(BuildReleaseNote.shape).sort());
+    expect([...note.required].sort()).toEqual(["howItWorks", "whatChanged"]);
+    for (const field of Object.values<{ maxLength: number }>(note.properties)) {
+      expect(field.maxLength).toBe(BUILD_LIMITS.releaseNoteField);
+    }
+  });
+
+  it("GivenAResultWrittenBeforeReleaseNotes_WhenParsed_ThenItIsAccepted", () => {
+    expect(BuildOutput.parse(validBuildOutput).releaseNote).toBeUndefined();
+    const note = { whatChanged: "Boards show tickets.", howItWorks: "A query by rank." };
+    expect(BuildOutput.parse({ ...validBuildOutput, releaseNote: note }).releaseNote).toEqual(note);
+    expect(
+      BuildOutput.safeParse({ ...validBuildOutput, releaseNote: { whatChanged: "x" } }).success,
+    ).toBe(false);
   });
 
   it("GivenTheAgentSchemaFile_WhenPassedAsAShellArgument_ThenItHasNoSingleQuote", () => {
@@ -76,6 +101,17 @@ describe("BuildOutput", () => {
     const parsed = BuildOutput.parse({ ...old, plan: oldPlan });
     expect(parsed.plan.packages).toEqual([]);
     expect(parsed.neededPackages).toEqual([]);
+  });
+
+  it("GivenAResultWrittenBeforeDeletePaths_WhenParsed_ThenTheyDefaultToEmpty", () => {
+    const old: Record<string, unknown> = { ...validBuildOutput };
+    delete old.deletePaths;
+    expect(BuildOutput.parse(old).deletePaths).toEqual([]);
+  });
+
+  it("GivenMoreDeletePathsThanTheCap_WhenParsed_ThenItIsRejected", () => {
+    const deletePaths = Array.from({ length: BUILD_LIMITS.maxDeletes + 1 }, (_, i) => `f${i}`);
+    expect(BuildOutput.safeParse({ ...validBuildOutput, deletePaths }).success).toBe(false);
   });
 
   it("GivenAnUnknownField_WhenParsed_ThenItIsRejected", () => {

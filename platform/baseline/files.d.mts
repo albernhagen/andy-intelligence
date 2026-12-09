@@ -13,6 +13,8 @@ interface ManifestEntry {
   environments?: Environments;
   group?: string;
   ownAppNote?: string;
+  /** Managed only: written and checked only in a repo that has this path (AI-681). */
+  ifRepoHas?: string;
 }
 export interface Manifest {
   source: string;
@@ -28,6 +30,8 @@ export interface RenderedFile {
   group?: string;
   /** Seed only: warning shown when the repo has its own package.json (AI-401). */
   ownAppNote?: string;
+  /** Managed only: belongs only in a repo that has this path (AI-681, `forRepo`). */
+  ifRepoHas?: string;
 }
 export interface Rendered {
   managed: RenderedFile[];
@@ -40,6 +44,10 @@ export function renderFiles(
   read: (from: string) => string,
   pin: { sha: string; ref: string; deployKind?: DeployKind; environments?: Environments },
 ): Rendered;
+export function forRepo<T extends { ifRepoHas?: string }>(
+  managed: T[],
+  exists: (path: string) => boolean,
+): T[];
 export function mergeLines(existing: string | null | undefined, required: string[]): string;
 export function baselineRecord(r: {
   source: string;

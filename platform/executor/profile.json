@@ -1,5 +1,5 @@
 {
-  "$comment": "Executor permission profile (ADR-0040, ARCHITECTURE §7.2). scripts/executor-profile.mjs merges `settings` + one entry of `steps` + CODEOWNERS Edit denies into /etc/claude-code/managed-settings.json, the top-precedence Claude Code settings source, so nothing in the project's .claude/ can loosen it. Paths: `//` = filesystem root, `~/` = home, `//**/x` = x anywhere (https://code.claude.com/docs/en/permissions#read-and-edit). A Read deny also blocks Edit/Write of that path. A step's `sandbox` becomes the top-level `sandbox` (Claude Code's Bash sandbox: bubblewrap + network proxy, https://code.claude.com/docs/en/sandboxing); `${ROOT}` is the checkout. A catch-all CODEOWNERS `*` line is not a protected path (ARCHITECTURE §4.5), so it adds no Edit deny. `.github/`, `platform/actions/`, `scripts/review-*.mjs` and `.mcp.json` are denied because PR review jobs run them while holding the Claude token, and `infra/` and `.terraform-version` because `terraform-plan` runs them with GCP credentials and secrets (threat model R2, R5, ADR-0063); the build's publish job refuses a patch touching any of these Edit-denied paths.",
+  "$comment": "Executor permission profile (ADR-0040, ARCHITECTURE §7.2). scripts/executor-profile.mjs merges `settings` + one entry of `steps` + CODEOWNERS Edit denies into /etc/claude-code/managed-settings.json, the top-precedence Claude Code settings source, so nothing in the project's .claude/ can loosen it. Paths: `//` = filesystem root, `~/` = home, `//**/x` = x anywhere (https://code.claude.com/docs/en/permissions#read-and-edit). A Read deny also blocks Edit/Write of that path. A step's `sandbox` becomes the top-level `sandbox` (Claude Code's Bash sandbox: bubblewrap + network proxy, https://code.claude.com/docs/en/sandboxing); `${ROOT}` is the checkout. A catch-all CODEOWNERS `*` line is not a protected path (ARCHITECTURE §4.5), so it adds no Edit deny. `.github/`, `platform/actions/`, `scripts/review-*.mjs` and `.mcp.json` are denied because PR review jobs run them while holding the Claude token, and `infra/` and `.terraform-version` because `terraform-plan` runs them with GCP credentials and secrets (threat model R2, R5, ADR-0063); the build's publish job refuses a patch touching any of these Edit-denied paths. Before a build, sync or fix agent the workflow makes each CODEOWNERS-owned folder the checkout lacks, empty (executor-profile.mjs --make-dirs, AI-661): for an absent deny path the sandbox mounts an unreadable placeholder that lint tools fail on. The `//**/x/**` rules here bind the Edit tool only: sandboxed Bash can still write those paths (sandbox-self-test showed it); the publish job refusing the patch is what holds them.",
   "settings": {
     "allowManagedPermissionRulesOnly": true,
     "allowManagedHooksOnly": true,
@@ -131,7 +131,7 @@
       ]
     },
     "build": {
-      "$comment": "ADR-0063, ADR-0071: Bash runs only inside the sandbox (no unsandboxed retry), with the model and GitHub credentials unset, writes limited to the checkout (its .git too: git needs the index and lock files; the sandbox itself keeps .git/config, .git/hooks and its other protected paths read-only) and /tmp/agent, and network to the package registry only. No denyWrite on .git itself: it made every Bash call fail (AI-42). denyWrite holds the paths that steer git (switch its config, refs or object store); the workflow creates each before the agent so the sandbox binds a real file or directory, never an empty placeholder (git dies on an empty commondir). The index, lock files, loose objects and logs stay writable. Read denies also become sandbox denyReads, so allowRead re-opens the CA certificates, OpenSSL's config (not /etc/ssl/private) and /etc/alternatives (symlinks such as /usr/bin/awk resolve through it; AI-58) under the Read(//etc/**) deny for sandboxed commands only (the narrower path wins; AI-51). The workflow also sets CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 (credential scrub + PID namespace) and checks this sandbox with one Bash call before the agent.",
+      "$comment": "ADR-0063, ADR-0071: Bash runs only inside the sandbox (no unsandboxed retry), with the model and GitHub credentials unset, writes limited to the checkout (its .git too: git needs the index and lock files; the sandbox itself keeps .git/config, .git/hooks and its other protected paths read-only) and /tmp/agent, and network to the package registry only. No denyWrite on .git itself: it made every Bash call fail (AI-42). denyWrite holds the paths that steer git (switch its config, refs or object store); the workflow creates each before the agent so the sandbox binds a real file or directory, never an empty placeholder (git dies on an empty commondir). The index, lock files, loose objects and logs stay writable. Read denies also become sandbox denyReads, so allowRead re-opens the CA certificates, OpenSSL's config (not /etc/ssl/private) and /etc/alternatives (symlinks such as /usr/bin/awk resolve through it; AI-58) under the Read(//etc/**) deny for sandboxed commands only (the narrower path wins; AI-51). The workflow also sets CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 (credential scrub + PID namespace) and checks this sandbox with one Bash call before the agent. AI-655 (ADR-0235): the runner's file-command variables (GITHUB_STEP_SUMMARY, GITHUB_OUTPUT, ...) are denied too: their files are under runner temp, which the sandbox hides, so a test reporter that writes the step summary failed; unset, it skips the summary. Go modules are downloaded before the agent into a cache the sandbox only reads (GOPROXY=off inside), so no Go host joins allowedDomains.",
       "allow": ["Read", "Glob", "Grep", "Edit", "Write", "MultiEdit", "Bash"],
       "deny": ["NotebookEdit", "WebFetch", "WebSearch"],
       "sandbox": {
@@ -208,6 +208,26 @@
             },
             {
               "name": "ACTIONS_CACHE_URL",
+              "mode": "deny"
+            },
+            {
+              "name": "GITHUB_STEP_SUMMARY",
+              "mode": "deny"
+            },
+            {
+              "name": "GITHUB_OUTPUT",
+              "mode": "deny"
+            },
+            {
+              "name": "GITHUB_ENV",
+              "mode": "deny"
+            },
+            {
+              "name": "GITHUB_PATH",
+              "mode": "deny"
+            },
+            {
+              "name": "GITHUB_STATE",
               "mode": "deny"
             }
           ]

@@ -6,7 +6,9 @@ What changed: <!-- one plain sentence, ≤ 25 words: what Andy can now do or see
 How it works: <!-- ≤ 45 words: the mechanism -->
 Needs you: <!-- ≤ 25 words: a step only Andy can take -->
 
-## What
+## Summary
+
+<!-- Required, like Risks and How verified (the `release-note` check): what this PR changes, in plain words. -->
 
 ## Why
 
@@ -14,7 +16,11 @@ Needs you: <!-- ≤ 25 words: a step only Andy can take -->
 
 ## Risks
 
+<!-- Required: what could break and how badly, or "None". -->
+
 ## How verified
+
+<!-- Required: the tests, checks or steps that show it works. -->
 
 ## Assumptions
 

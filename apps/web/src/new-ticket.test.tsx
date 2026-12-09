@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { InMemoryChatModel } from "@andy/contracts";
 import { BRIEF_PATH } from "@andy/domain";
+import { nextMilestoneName } from "@/components/NewPlanSteps";
 import { startOptions } from "@/components/NewTicketSteps";
 import { Toaster, resetToasts } from "@/components/ui/toast";
 import { PAGE_LOAD, renderApp } from "@/test/harness";
@@ -9,7 +10,8 @@ import { stubResizeObserver } from "@/test/resize-observer";
 
 /**
  * AI-632: the New ticket wizard from any screen, over the real API in-process: Describe (same
- * call as MCP create_ticket), Refine (the refine chat on the Ideas ticket), Start.
+ * call as MCP create_ticket), Refine (the refine chat on the Ideas ticket), Start. AI-682: the
+ * same dialog's milestone (into its interview) and epic (into its breakdown).
  */
 
 const REPO = "albernhagen/andy-intelligence";
@@ -56,7 +58,7 @@ async function board(opts: Parameters<typeof renderApp>[1] = {}) {
 }
 
 async function describeTicket(harness: ReturnType<typeof renderApp>, title: string) {
-  await harness.user.click(screen.getByRole("button", { name: /New ticket/ }));
+  await harness.user.click(screen.getByRole("button", { name: /^New\b/ }));
   const form = await screen.findByRole("form", { name: "New ticket" });
   await harness.user.type(within(form).getByLabelText("Title"), title);
   return form;
@@ -154,6 +156,184 @@ describe("New ticket wizard", () => {
     expect((await harness.tracker.listTickets("ai")).some((t) => t.title === "Keep me")).toBe(
       false,
     );
+  });
+});
+
+const AT = "2026-12-08T00:00:00.000Z";
+
+describe("New milestone and epic", () => {
+  it("GivenApproveNow_WhenAndyCreatesAMilestone_ThenItIsApprovedAndItsInterviewOpensInPlace", async () => {
+    const { harness } = await board();
+
+    await harness.user.keyboard("m");
+    const form = await screen.findByRole("form", { name: "New milestone" });
+    const name = within(form).getByLabelText<HTMLInputElement>("Name");
+    await waitFor(() => expect(name.value).toBe("M1: "));
+    await harness.user.type(name, "Plan from the web");
+    await harness.user.type(within(form).getByLabelText("Outcome"), "Andy plans in the web UI.");
+    await harness.user.click(within(form).getByRole("button", { name: "Next: interview" }));
+
+    // Chat is off in this harness: the interview says so, in place.
+    expect(await screen.findByText(/Chat with Claude is off for this project/)).toBeTruthy();
+    const [m] = await harness.milestones.list("ai");
+    expect(m).toMatchObject({
+      name: "M1: Plan from the web",
+      outcome: "Andy plans in the web UI.",
+      status: "approved",
+    });
+    await harness.user.click(screen.getByRole("button", { name: "Done" }));
+    expect(await screen.findByText("Created milestone M1: Plan from the web")).toBeTruthy();
+  });
+
+  it("GivenApproveNowOff_WhenAndyCreates_ThenItWaitsNotReviewedAndTheDialogCloses", async () => {
+    const { harness } = await board();
+    await harness.user.keyboard("m");
+    const form = await screen.findByRole("form", { name: "New milestone" });
+    await harness.user.type(within(form).getByLabelText("Outcome"), "Something works.");
+    await harness.user.click(within(form).getByRole("checkbox", { name: /Approve it now/ }));
+
+    await harness.user.click(within(form).getByRole("button", { name: "Create" }));
+
+    expect(await screen.findByText(/^Created milestone M1:/)).toBeTruthy();
+    expect(screen.queryByRole("form", { name: "New milestone" })).toBeNull();
+    expect((await harness.milestones.list("ai"))[0]?.status).toBe("not_reviewed");
+  });
+
+  it("GivenAnApprovedMilestone_WhenAndyCreatesAnEpic_ThenItIsInThatMilestoneWithItsBreakdownInPlace", async () => {
+    const { harness } = await board();
+    await harness.milestones.create({
+      id: "m1",
+      projectId: "ai",
+      name: "M1: First flow",
+      outcome: "It works",
+      order: 0,
+      status: "approved",
+      createdAt: AT,
+      updatedAt: AT,
+    });
+
+    await harness.user.keyboard("e");
+    const form = await screen.findByRole("form", { name: "New epic" });
+    await waitFor(() =>
+      expect(within(form).getByLabelText<HTMLSelectElement>("Milestone").value).toBe("m1"),
+    );
+    await harness.user.type(within(form).getByLabelText("Title"), "Plan from the web");
+    await harness.user.type(
+      within(form).getByLabelText("Outcome (optional)"),
+      "Andy plans in the web UI",
+    );
+    await harness.user.click(within(form).getByRole("button", { name: "Next: breakdown" }));
+
+    expect(await screen.findByRole("heading", { name: "New epic · AI-2" })).toBeTruthy();
+    expect(await created(harness)).toMatchObject({
+      type: "epic",
+      milestoneId: "m1",
+      outcome: "Andy plans in the web UI",
+    });
+  });
+
+  it("GivenTheKindSwitch_WhenAndyPicksMilestone_ThenTheMilestoneFormShows", async () => {
+    const { harness } = await board();
+    await harness.user.keyboard("c");
+    await screen.findByRole("form", { name: "New ticket" });
+
+    await harness.user.click(screen.getByRole("button", { name: "Milestone" }));
+
+    expect(await screen.findByRole("form", { name: "New milestone" })).toBeTruthy();
+  });
+});
+
+describe("New milestone and epic: partial failures", () => {
+  const approvedM1 = (harness: ReturnType<typeof renderApp>) =>
+    harness.milestones.create({
+      id: "m1",
+      projectId: "ai",
+      name: "M1: First flow",
+      outcome: "It works",
+      order: 0,
+      status: "approved",
+      createdAt: AT,
+      updatedAt: AT,
+    });
+
+  it("GivenTheApproveIsRefused_WhenAndyCreates_ThenTheMilestoneExistsNotReviewedTheErrorSaysSoAndTheFieldsClear", async () => {
+    const { harness } = await board({
+      beforeFetch: async (request) => {
+        if (request.method === "PATCH" && /\/milestones\//.test(request.url))
+          throw new Error("offline");
+      },
+    });
+    await harness.user.keyboard("m");
+    const form = await screen.findByRole("form", { name: "New milestone" });
+    await harness.user.type(within(form).getByLabelText("Outcome"), "Something works.");
+
+    await harness.user.click(within(form).getByRole("button", { name: "Next: interview" }));
+
+    expect(await within(form).findByText(/was created but is still Not reviewed/)).toBeTruthy();
+    expect(within(form).getByLabelText<HTMLInputElement>("Outcome").value).toBe("");
+    const all = await harness.milestones.list("ai");
+    expect(all).toHaveLength(1);
+    expect(all[0]?.status).toBe("not_reviewed");
+  });
+
+  it("GivenTheAttachIsRefused_WhenAndyCreatesAnEpic_ThenItExistsWithNoMilestoneAndTheTitleClears", async () => {
+    const { harness } = await board({
+      beforeFetch: async (request) => {
+        if (request.method === "PUT" && request.url.endsWith("/milestone"))
+          throw new Error("offline");
+      },
+    });
+    await approvedM1(harness);
+    await harness.user.keyboard("e");
+    const form = await screen.findByRole("form", { name: "New epic" });
+    await waitFor(() =>
+      expect(within(form).getByLabelText<HTMLSelectElement>("Milestone").value).toBe("m1"),
+    );
+    await harness.user.type(within(form).getByLabelText("Title"), "Plan from the web");
+
+    await harness.user.click(within(form).getByRole("button", { name: "Next: breakdown" }));
+
+    expect(await within(form).findByText(/AI-2 was created with no milestone/)).toBeTruthy();
+    expect(within(form).getByLabelText<HTMLInputElement>("Title").value).toBe("");
+    expect(await created(harness)).toMatchObject({ type: "epic", milestoneId: null });
+  });
+
+  it("GivenNoMilestone_WhenAndyCreatesAnEpic_ThenItIsCreatedWithNoneAndItsBreakdownSaysToPickOne", async () => {
+    const { harness } = await board();
+    await approvedM1(harness);
+    await harness.user.keyboard("e");
+    const form = await screen.findByRole("form", { name: "New epic" });
+    await harness.user.type(within(form).getByLabelText("Title"), "Plan from the web");
+    await harness.user.selectOptions(within(form).getByLabelText("Milestone"), "");
+
+    await harness.user.click(within(form).getByRole("button", { name: "Next: breakdown" }));
+
+    expect(await screen.findByText(/Pick a milestone for this epic first/)).toBeTruthy();
+    expect(await created(harness)).toMatchObject({ type: "epic", milestoneId: null });
+  });
+
+  it("GivenTheTicketStepsAreOpen_WhenAndyPressesE_ThenTheDialogKeepsItsStep", async () => {
+    const { harness } = await board();
+    const form = await describeTicket(harness, "Keep going");
+    await harness.user.click(within(form).getByRole("button", { name: "Next: refine" }));
+    const skip = await screen.findByRole("button", { name: "Skip to start" });
+    skip.focus();
+
+    await harness.user.keyboard("e");
+
+    expect(screen.queryByRole("form", { name: "New epic" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "New ticket · AI-2" })).toBeTruthy();
+  });
+});
+
+describe("nextMilestoneName", () => {
+  it("GivenNumberedMilestones_ThenItIsOnePastTheHighest", () => {
+    expect(nextMilestoneName(["M1: A", "M4: B", "Later"])).toBe("M5: ");
+  });
+
+  it("GivenNoNumbers_ThenItCountsThem", () => {
+    expect(nextMilestoneName([])).toBe("M1: ");
+    expect(nextMilestoneName(["Beta"])).toBe("M2: ");
   });
 });
 
