@@ -148,7 +148,22 @@ function RepoBaseline({
           ))}
         </ul>
       )}
-      {status.appFixable > 0 && (
+      {status.openPr && !update.data && (
+        <p className="text-sm">
+          <a
+            className="font-medium underline"
+            href={status.openPr.url}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Review and merge PR #{status.openPr.number}
+          </a>{" "}
+          <span className="text-xs text-muted-foreground">
+            The open update PR: merging it clears this drift.
+          </span>
+        </p>
+      )}
+      {status.appFixable > 0 && !status.openPr && (
         <div className="flex flex-wrap items-center gap-2">
           <Button
             size="sm"

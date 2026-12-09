@@ -4,6 +4,8 @@ import type {
   BaselineDeviation,
   BaselineDrift,
   BaselineRecord,
+  BaselineRepoStatus,
+  CodeHost,
   Project,
 } from "@andy/contracts";
 import { appPrBody, type BaselineOverrides, type ResolvedBaseline } from "@andy/domain";
@@ -304,4 +306,21 @@ export function updateBody(
     parts.join("\n\n"),
   );
   return `${body}\n`;
+}
+
+/**
+ * AI-695: sets a read repo's `openPr`, its newest open `baseline/*` PR, for the settings page's
+ * and MCP's link. A failed list leaves it null, never a failed read.
+ */
+export async function addOpenPr(
+  host: Pick<CodeHost, "listOpenPullRequests">,
+  status: BaselineRepoStatus,
+): Promise<void> {
+  if (status.state !== "read") return;
+  try {
+    const pr = (await host.listOpenPullRequests(status.repo, "baseline/"))?.[0];
+    status.openPr = pr ? { number: pr.number, url: pr.url } : null;
+  } catch {
+    status.openPr = null;
+  }
 }

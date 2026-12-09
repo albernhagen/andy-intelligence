@@ -68,6 +68,11 @@ export const BaselineRepoStatus = z.discriminatedUnion("state", [
     deviations: z.array(BaselineDeviation).default([]),
     /** Drifted paths the App can write in an update PR. */
     appFixable: z.number().int().nonnegative(),
+    /**
+     * AI-695: the repo's open `baseline/*` PR (update or registration), newest, so the page and
+     * MCP link it; null when none is open or the list couldn't be read.
+     */
+    openPr: z.object({ number: z.number().int().positive(), url: z.url() }).nullish(),
     /** When the repo was read (the API caches reads). */
     readAt: z.string(),
   }),

@@ -186,6 +186,12 @@ describe("BaselineDriftService", () => {
     );
   });
 
+  it("GivenAnOpenUpdatePr_WhenRead_ThenItsNumberAndLinkAreShown", async () => {
+    expect((await repoStatus()).openPr).toBeNull();
+    const pr = await service.openUpdate(project.id, TARGET, OWNER);
+    expect((await repoStatus()).openPr).toEqual({ number: pr.number, url: pr.url });
+  });
+
   it("GivenAnUpdateOpenForThisVersion_WhenUpdatedAgain_ThenRefusedAsAlreadyOpen", async () => {
     await service.openUpdate(project.id, TARGET, OWNER);
     await expect(service.openUpdate(project.id, TARGET, OWNER)).rejects.toThrow(

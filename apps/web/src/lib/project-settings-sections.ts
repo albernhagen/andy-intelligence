@@ -49,5 +49,10 @@ export function projectSettingsSection(hash: string): ProjectSettingsSectionId {
     : DEFAULT_PROJECT_SETTINGS_SECTION;
 }
 
+/** AI-695: the hash a `/settings/<section>` path opens: a known or renamed section, else the default. */
+export function settingsSectionHash(section: string): ProjectSettingsSectionId {
+  return projectSettingsSection(section.toLowerCase());
+}
+
 /** Baseline's count in the settings nav and section header (AI-586): items off or kept local. */
 export const deviationLabel = (n: number) => `${n} ${n === 1 ? "deviation" : "deviations"}`;
