@@ -21,6 +21,8 @@ docs/architecture/*.md
 /.profile
 /.ripgreprc
 /.mcp.json
+/.terraform-version
+/CODEOWNERS
 /.vscode
 /.idea
 eslint-suppressions.json

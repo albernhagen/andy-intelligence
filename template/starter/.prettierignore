@@ -18,5 +18,7 @@ pnpm-lock.yaml
 /.profile
 /.ripgreprc
 /.mcp.json
+/.terraform-version
+/CODEOWNERS
 /.vscode
 /.idea
