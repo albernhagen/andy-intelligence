@@ -110,6 +110,11 @@ export function withPinnedChecks(tip: Config, pinned: Config): Config {
 
 /** No tag in it: one open ticket per project, whatever the release (see `needsYou`). */
 export const NEEDS_YOU_TITLE = "Platform GitHub settings not applied";
+/** The title before AI-689: a ticket opened under it is still the project's one ticket. */
+// eslint-disable-next-line glossary/terms -- the old stored title, matched, never shown anew
+export const LEGACY_NEEDS_YOU_TITLE = "Baseline GitHub settings not applied";
+const isSettingsTicket = (title: string) =>
+  title === NEEDS_YOU_TITLE || title === LEGACY_NEEDS_YOU_TITLE;
 const CLOSED = new Set(["done", "cancelled"]);
 
 type Unfinished = { repo: string; error: string };
@@ -337,7 +342,7 @@ export class SettingsRollout {
     if (!project) return outcome;
     try {
       const open = (await this.tracker.listTickets(project.id, { needsAttention: true })).find(
-        (t) => t.title === NEEDS_YOU_TITLE && !t.archived && !CLOSED.has(t.stage),
+        (t) => isSettingsTicket(t.title) && !t.archived && !CLOSED.has(t.stage),
       );
       if (!open) return outcome;
       const others = open.body
@@ -638,7 +643,7 @@ export class SettingsRollout {
     for (const { project, rows } of byProject.values()) {
       try {
         const open = (await this.tracker.listTickets(project.id, { needsAttention: true })).find(
-          (t) => t.title === NEEDS_YOU_TITLE && !t.archived && !CLOSED.has(t.stage),
+          (t) => isSettingsTicket(t.title) && !t.archived && !CLOSED.has(t.stage),
         );
         let ticket = open;
         if (!open) {
