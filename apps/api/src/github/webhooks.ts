@@ -43,11 +43,13 @@ import { FixedWindowLimiter } from "../mcp/rate-limit";
 import type { RouteModule, Services } from "../services";
 import { ConnectedCodeHost } from "./connection";
 import { BASELINE_SOURCE } from "./registration";
+import { BaselineSettingsService } from "./baseline-settings";
 import { NewProjectSetup } from "./new-project-setup";
 import {
   MERGE_DELIVERY_BUDGET_MS,
   MERGE_FOLLOW_UP_DEADLINE_MS,
   SettingsRollout,
+  updateBranchSha,
 } from "./settings-rollout";
 
 /**
@@ -127,6 +129,12 @@ export interface WebhookDeps {
     /** What is left of the delivery's time budget (`MERGE_DELIVERY_BUDGET_MS`), never below 0. */
     budgetMs: number;
   }) => Promise<unknown>;
+  /**
+   * AI-694: a managed repo's update PR closed unmerged. Its open may have required checks only
+   * its workflows run, so the callee restores the recorded version's ruleset unless a newer update
+   * PR is open. Bounded by `budgetMs`, must not throw. Off when unset.
+   */
+  onUpdatePrClosed?: (pr: { repo: string; budgetMs: number }) => Promise<unknown>;
   /**
    * Review findings per PR head (ADR-0097), for the merge verdict (AI-215). Unset: the verdict
    * can't see open should-fix findings, so nothing merges into the default branch.
@@ -348,6 +356,18 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
    * fork, and only with the merge commit known; the caller runs a managed repo's on the first
    * delivery only and the source's on redeliveries too (idempotent). Logged, never thrown.
    */
+  /** AI-694: an update PR closed unmerged (not from a fork); first delivery only. Never throws. */
+  async function afterUpdateClosed(record: CodeHostEvent, receivedMs: number) {
+    if (!deps.onUpdatePrClosed || record.kind !== "pull_request") return;
+    const pr = record.pullRequest;
+    if (record.action !== "closed" || pr.state === "merged" || pr.fromFork) return;
+    if (!pr.intoDefaultBranch || !updateBranchSha(pr.headRef)) return;
+    const budgetMs = Math.max(0, MERGE_DELIVERY_BUDGET_MS - (Date.now() - receivedMs));
+    await deps.onUpdatePrClosed({ repo: record.repo, budgetMs }).catch((err: unknown) => {
+      log("ERROR", "webhook update-close restore failed", { error: String(err) });
+    });
+  }
+
   async function afterMerge(record: CodeHostEvent, receivedMs: number) {
     if (!deps.onDefaultBranchMerge || record.kind !== "pull_request") return;
     const pr = record.pullRequest;
@@ -557,6 +577,7 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         // runs on the first delivery only.
         const isSource = record.repo.toLowerCase() === BASELINE_SOURCE.toLowerCase();
         if (result === "recorded" || isSource) await afterMerge(record, receivedMs);
+        if (result === "recorded") await afterUpdateClosed(record, receivedMs);
         // AI-537: any delivery from the project may start its hourly PR sweep, waited on ≤ 3 s.
         if (result === "recorded") {
           await bounded("pull request sweep", sweep.maybeSweep(project), project.id);
@@ -651,6 +672,11 @@ export const publicRoutes: RouteModule = (app, s) => {
       return pr.repo.toLowerCase() === BASELINE_SOURCE.toLowerCase()
         ? rollout.afterSourceMerge(pr)
         : rollout.afterUpdateMerge(pr);
+    },
+    onUpdatePrClosed: ({ repo, budgetMs }) => {
+      const host = new ConnectedCodeHost(connection);
+      const rollout = new SettingsRollout(host, s.tracker, budgetMs, s.baselineConfigs);
+      return new BaselineSettingsService(s.tracker, host, rollout).afterUpdateClosed(repo);
     },
     reviewFindings: s.deps.reviewFindings,
     ...autoOffer(s.merges),

@@ -283,7 +283,7 @@ export class BaselineDriftService {
       proposed++;
       outcomes.push(await this.autoUpdateRepo(project, repo, sha, config, after));
     }
-    await Promise.all(after);
+    await Promise.allSettled(after);
     log("INFO", "baseline auto update", { sha, outcomes });
     return outcomes;
   }

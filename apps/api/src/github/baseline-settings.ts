@@ -24,7 +24,7 @@ import type { SettingsRollout } from "./settings-rollout";
 export class BaselineSettingsService {
   constructor(
     private readonly tracker: Pick<WorkTracker, "getProject">,
-    private readonly codeHost: Pick<CodeHost, "getRepo"> | null,
+    private readonly codeHost: Pick<CodeHost, "getRepo" | "listOpenPullRequests"> | null,
     /** The rollout this apply uses; null when GitHub isn't connected. */
     private readonly rollout: Pick<SettingsRollout, "applyRecorded"> | null,
   ) {}
@@ -56,6 +56,33 @@ export class BaselineSettingsService {
       error: out.result === "applied" ? null : out.error,
       ticket: out.result === "applied" ? null : (out.ticket ?? null),
     };
+  }
+
+  /**
+   * AI-694: an update PR closed unmerged. When it opened it may have required checks only its
+   * workflows run (`beforeUpdateMerge` fails closed), which would hold every other PR. Unless a
+   * newer update PR is open (AI-633 opens it before closing this one, and it needs those
+   * checks), the recorded version's settings are applied again. Never throws.
+   */
+  async afterUpdateClosed(repo: string): Promise<unknown> {
+    try {
+      if (!this.codeHost || !this.rollout) return null;
+      const target = await this.codeHost.getRepo(repo);
+      if (!target) return null;
+      const open = await this.codeHost.listOpenPullRequests(target.fullName, "baseline/update-");
+      if (open === null || open.length > 0) return null;
+      return await this.rollout.applyRecorded(target.fullName, target.defaultBranch);
+    } catch (err) {
+      console.log(
+        JSON.stringify({
+          severity: "ERROR",
+          message: "update-close restore failed",
+          repo,
+          error: String(err),
+        }),
+      );
+      return null;
+    }
   }
 }
 

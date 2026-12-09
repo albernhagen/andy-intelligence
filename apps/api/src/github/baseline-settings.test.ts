@@ -61,4 +61,34 @@ describe("BaselineSettingsService (AI-694)", () => {
     ).rejects.toThrow(/GitHub isn't connected/);
     expect(applyRecorded).not.toHaveBeenCalled();
   });
+
+  describe("when an update PR closes unmerged", () => {
+    const stub = (open: unknown[] | null) => ({
+      getRepo: (name: string) => Promise.resolve(repo(name)),
+      listOpenPullRequests: vi.fn(() => Promise.resolve(open as never)),
+    });
+
+    it("GivenNoOtherUpdatePrOpen_WhenClosed_ThenTheRecordedSettingsAreRestored", async () => {
+      applyRecorded.mockResolvedValue({ repo: WEB, result: "applied", sections: [] });
+      const host = stub([]);
+      await new BaselineSettingsService(tracker, host, { applyRecorded }).afterUpdateClosed(WEB);
+      expect(host.listOpenPullRequests).toHaveBeenCalledWith(WEB, "baseline/update-");
+      expect(applyRecorded).toHaveBeenCalledWith(WEB, "trunk");
+    });
+
+    it("GivenANewerUpdatePrOpenOrAnUnreadableList_WhenClosed_ThenNothingIsWritten", async () => {
+      const newer = [{ number: 8, branch: "baseline/update-abc1234" }];
+      for (const open of [newer, null]) {
+        const svc = new BaselineSettingsService(tracker, stub(open), { applyRecorded });
+        expect(await svc.afterUpdateClosed(WEB)).toBeNull();
+      }
+      expect(applyRecorded).not.toHaveBeenCalled();
+    });
+
+    it("GivenTheRestoreThrows_WhenClosed_ThenItIsLoggedNotThrown", async () => {
+      applyRecorded.mockRejectedValue(new Error("boom"));
+      const svc = new BaselineSettingsService(tracker, stub([]), { applyRecorded });
+      expect(await svc.afterUpdateClosed(WEB)).toBeNull();
+    });
+  });
 });
