@@ -17,6 +17,7 @@ import {
   type RoutingConfigStore,
   type Run,
   type Ticket,
+  type TicketVerification,
   type TicketEvent,
   type TicketFields,
   type TicketRouting,
@@ -65,7 +66,8 @@ export { DomainError } from "./errors";
 
 /** Fields callers may edit; `dorStatus` is always computed here. */
 /** ADR-0131: a milestone is attached only through `MilestoneService` (owner, logged). */
-export type EditableFields = Omit<TicketFields, "dorStatus" | "milestoneId">;
+/** ADR-0239: `verification` is written only by a verify verdict's move (`MoveOptions`). */
+export type EditableFields = Omit<TicketFields, "dorStatus" | "milestoneId" | "verification">;
 
 /** One ticket at a glance: where it is, what blocks Ready, and what happened lately. */
 export interface TicketStatus {
@@ -119,6 +121,11 @@ export interface MoveOptions {
    * because a fix build is queued for it. Only the verify verdict's own move sets it.
    */
   fixQueued?: boolean;
+  /**
+   * ADR-0239: how a verify verdict's move to Done was verified. Only the system's moves to Done
+   * set it; every other move clears it.
+   */
+  verification?: TicketVerification;
 }
 
 /**
@@ -672,7 +679,7 @@ export class TicketService {
     ticketId: string,
     to: Stage,
     actor: EventActor,
-    { force = false, reason = null, fixQueued = false }: MoveOptions = {},
+    { force = false, reason = null, fixQueued = false, verification }: MoveOptions = {},
   ): Promise<Ticket> {
     const ticket = await this.require(projectId, ticketId);
     if (to === "cancelled") {
@@ -704,7 +711,15 @@ export class TicketService {
         }
       }
     }
-    return this.writeMove(ticket, to, actor, force, reason, fixQueued && actor === "system");
+    return this.writeMove(
+      ticket,
+      to,
+      actor,
+      force,
+      reason,
+      fixQueued && actor === "system",
+      actor === "system" && to === "done" ? verification : undefined,
+    );
   }
 
   /**
@@ -730,6 +745,7 @@ export class TicketService {
     force: boolean,
     reason: string | null,
     fixQueued = false,
+    verification?: TicketVerification,
   ): Promise<Ticket> {
     const { projectId, id: ticketId } = ticket;
     // Only Done or Cancelled tickets stay archived, so moving out of them unarchives.
@@ -748,6 +764,7 @@ export class TicketService {
         fields: {
           ...(unarchive ? { archived: false } : {}),
           ...(reopen ? { needsAttention: false } : {}),
+          ...(verification ? { verification } : {}),
           ...(failedVerify
             ? {
                 needsAttention: true,

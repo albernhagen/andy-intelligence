@@ -19,6 +19,7 @@ The `verify` agent task (AI-188: M6.7: Verification run, ADR-0159). Index: [thre
 - **The checkout is the deployed commit,** read-only to the agent.
 - **Ticket text is untrusted.** It goes into the prompt as JSON inside `<verify-data>`, `<` escaped, criteria capped at 20 per ticket and 500 characters each, the prompt under 95,000 characters.
 - **The verdict is untrusted.** It must match the executor's JSON schema and the domain's `VerifyVerdict` (each verdict follows from its parts), and may name only the task's own tickets; otherwise the run fails and nothing moves. The evidence comment is capped at 6,000 characters, flattened, and labelled model-written.
+- **Verdicts steer whether verify runs** (ADR-0239; risk [R-AI-668](risks/R-AI-668.md)). The outcome comes from the criteria, never the agent's word. A verdict that checked nothing moves its ticket to Done as "deployed, not verified". After 3 such verdicts in a row, the project skips verify for up to 24 hours or 5 deployments. Those tickets also read "not verified", never verified.
 - **A failed verdict's evidence reaches the build agent** (AI-458, ADR-0184; risk [R-AI-458](risks/R-AI-458.md)). A build of a ticket whose latest verdict failed gets that stored comment last in its prompt, inside `<verify-findings>`, `<` escaped and named untrusted data. The build agent has no credentials and can't push; its change is a PR through the same checks, review agents and merge gate.
 
 ## Caps (ADR-0028)
