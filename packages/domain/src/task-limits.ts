@@ -1,0 +1,26 @@
+import { RUN_PROMPT_MAX } from "@andy/contracts";
+
+/**
+ * AI-674: the real limits an agent task runs under, stated in its prompt so it can plan to them.
+ *
+ * Minutes the cloud executor gives the agent step, by task step: a copy of the Claude Code step's
+ * `timeout-minutes` in `.github/workflows/claude-executor.yml` (a test keeps the two in step).
+ */
+export function agentStepMinutes(step: string): number {
+  if (step === "build") return 55;
+  if (step === "sync" || step === "fix") return 40;
+  if (step === "summarize") return 10;
+  if (step === "verify") return 20;
+  return 25;
+}
+
+/** The limits line a task's prompt ends with: its turn cap and time limit, and how to use them. */
+export function taskLimitsLine(maxTurns: number, step: string): string {
+  return `Limits: this task stops after ${maxTurns} turns or ${agentStepMinutes(step)} minutes, whichever comes first, and a stopped task records nothing. Use what the work needs; don't cut it short to save turns, but leave room to write your result.`;
+}
+
+/** The prompt the executor gets: the stored prompt plus its limits line, when it fits the cap. */
+export function withTaskLimits(prompt: string, maxTurns: number, step: string): string {
+  const withLimits = `${prompt}\n${taskLimitsLine(maxTurns, step)}`;
+  return withLimits.length <= RUN_PROMPT_MAX ? withLimits : prompt;
+}
