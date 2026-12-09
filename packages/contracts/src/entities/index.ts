@@ -27,6 +27,7 @@ import { RunCostFields } from "./cost";
 import { runInFlightFields } from "./in-flight";
 import { runFixFields } from "./ci-fix";
 import { runSyncFields } from "./sync";
+import { BLOCKER_LIMITS, ResultBlockers, RunBlocker } from "./blockers";
 import { runLocalFields } from "./runner";
 import { runBaseFields } from "./build";
 import { PACKAGE_LIMITS, PackageName, PlanPackages } from "./packages";
@@ -248,6 +249,11 @@ export const RunFailure = z.object({
   cause: FailureCause,
   evidence: z.string().max(FAILURE_EVIDENCE_MAX),
   platform: z.boolean(),
+  /**
+   * The blocker the task reported that decided the cause (AI-669, ADR-0241); absent when a text
+   * pattern or the executor's own reason decided it, and on failures stored before it.
+   */
+  blocker: RunBlocker.nullish(),
 });
 export type RunFailure = z.infer<typeof RunFailure>;
 
@@ -623,6 +629,8 @@ export const RefineOutput = z
     reason: capped(REFINE_LIMITS.reason).nullable(),
     children: z.array(RefineChild).max(REFINE_LIMITS.maxChildren),
     gaps: z.array(RefineGap).max(REFINE_LIMITS.maxGaps),
+    /** AI-669: what in its environment stopped it; optional, read leniently. */
+    blockers: ResultBlockers,
   })
   .superRefine((o, ctx) => {
     if (o.outcome !== "ready" && !o.reason) {
@@ -711,6 +719,8 @@ export const BuildOutput = z.strictObject({
   deletePaths: z.array(capped(BUILD_LIMITS.path)).max(BUILD_LIMITS.maxDeletes).default([]),
   /** AI-663: the PR's release note; absent on results written before it (a title note stands in). */
   releaseNote: BuildReleaseNote.optional(),
+  /** AI-669 (ADR-0241): what in its environment stopped it; optional, read leniently. */
+  blockers: ResultBlockers,
 });
 export type BuildOutput = z.infer<typeof BuildOutput>;
 
@@ -864,6 +874,11 @@ export const Run = z.object({
   error: z.string().max(2000).nullable().default(null),
   /** A failed run's cause and evidence line (AI-653); null otherwise and on older runs. */
   failure: RunFailure.nullable().default(null),
+  /**
+   * The blockers the task's result listed (AI-669, ADR-0241), whatever its status; empty when
+   * none and on older runs. Untrusted agent text, plain text only.
+   */
+  blockers: z.array(RunBlocker).max(BLOCKER_LIMITS.max).default([]),
   executor: RunExecutor.nullable().default(null),
   // Added in M1.6b: Claude Code executor: watchdog + retry.
   /** 1 for a run Andy started; 2 for its automatic retry (at most one, ADR-0028). */

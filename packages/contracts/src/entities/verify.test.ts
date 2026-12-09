@@ -36,6 +36,7 @@ const verdict = (over: Partial<VerifyVerdict> = {}): VerifyVerdict => ({
   verdict: "pass",
   tests: [{ command: "pnpm test:e2e", passed: true, output: "3 passed" }],
   tickets: [ticket()],
+  blockers: [],
   ...over,
 });
 const messages = (input: unknown) =>

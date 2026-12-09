@@ -28,5 +28,6 @@ End with the structured output (`fix.schema.json` next to this file):
 - `summary`: markdown, at most 150 words: what failed, why, and what you changed.
 - `reason`: empty when `fixed`; otherwise one or two sentences for Andy: what is needed.
 - `verification`: the checks from step 5.
+- `blockers`: environment blocks only; never secrets or file contents.
 
 `fixed` doesn't push on your word: the executor then runs the checks itself and pushes only if they pass and you changed something; the PR's CI and both review agents then rerun on the new head. `not_fixed` pushes nothing and puts the ticket in Andy's Needs-you inbox with your reason.

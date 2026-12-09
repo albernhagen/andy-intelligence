@@ -97,7 +97,36 @@
         },
         "required": ["key", "verdict", "criteria"]
       }
+    },
+    "blockers": {
+      "type": "array",
+      "maxItems": 5,
+      "description": "What in your environment stopped you, one entry each: a host or proxy the sandbox refused, a path it kept read-only or denied, a missing command or runtime, a missing token or sign-in. Empty when nothing did. Never a secret value, a token or file contents.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "sandbox_network",
+              "sandbox_path",
+              "missing_tool",
+              "missing_credential",
+              "other"
+            ],
+            "description": "sandbox_network: a host or proxy refused; sandbox_path: a path read-only or denied; missing_tool: a command or runtime not installed; missing_credential: a token, key or sign-in you needed; other: anything else."
+          },
+          "detail": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "One line: the host, path, tool or credential name and the error, e.g. \"proxy.golang.org: 403 from the proxy\". Never its value or file contents."
+          }
+        },
+        "required": ["kind", "detail"]
+      }
     }
   },
-  "required": ["summary", "verdict", "tests", "tickets"]
+  "required": ["summary", "verdict", "tests", "tickets", "blockers"]
 }

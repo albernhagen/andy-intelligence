@@ -1,0 +1,17 @@
+# Blockers agent tasks report
+
+An agent task (build, fix, sync, verify, refine) can list what in its environment stopped it as **blockers**: a kind and one line each (AI-669, ADR-0241).
+
+| Kind                 | Means                               | Failure cause   |
+| -------------------- | ----------------------------------- | --------------- |
+| `sandbox_network`    | A host or proxy the sandbox refused | Sandbox blocked |
+| `sandbox_path`       | A path kept read-only or denied     | Sandbox blocked |
+| `missing_tool`       | A command or runtime not installed  | Setup failed    |
+| `missing_credential` | A token, key or sign-in it needed   | Setup failed    |
+| `other`              | Anything else                       | Patterns decide |
+
+- **Where:** the agent task page's "Blockers the task reported" section; MCP `get_run` (`blockers`).
+- **Cause:** a failed task's cause comes from its blockers before any pattern on its words; the executor's own reason still wins. A blocker alone never says the platform is at fault.
+- **Grouping:** when builds of two different tickets in a project fail on the same sandbox or missing-tool blocker, one "Fix platform: …" ticket is filed and both tickets wait on it (ADR-0237's caps), instead of one Needs-you row each.
+
+**How to use:** Automatic. Open a failed task to see its blockers; a grouped one shows "Waiting on platform fix AI-N" on each ticket.

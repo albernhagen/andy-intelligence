@@ -166,6 +166,88 @@ describe("PlatformFixes", () => {
     expect(await fixTickets()).toEqual([]);
   });
 
+  describe("reported blockers (AI-669)", () => {
+    const blocked = {
+      cause: "sandbox_blocked" as const,
+      evidence: "Sandbox network: proxy.golang.org: 403 from the proxy",
+      platform: false,
+      blocker: { kind: "sandbox_network" as const, detail: "proxy.golang.org: 403 from the proxy" },
+    };
+    const flag = async (t: Ticket, failure: Run["failure"]) =>
+      tracker.updateTicket(
+        medi,
+        t.id,
+        {
+          fields: {
+            needsAttention: true,
+            needsYouReason: {
+              kind: "task_failed",
+              step: "build",
+              runId: "run-0",
+              reason: "failed",
+              logUrl: null,
+              at: NOW.toISOString(),
+              failure,
+            },
+          },
+        },
+        "system",
+      );
+
+    it("GivenOneTicketsReportedBlocker_WhenFailed_ThenNothingIsFiled", async () => {
+      expect(await fixes.failed(failedRun(medi, failed.id, { failure: blocked }))).toBeNull();
+      expect(await fixTickets()).toEqual([]);
+    });
+
+    it("GivenAnotherTicketFlaggedWithTheSameBlocker_WhenFailed_ThenOneFixHoldsBoth", async () => {
+      const first = await tracker.createTicket(medi, { title: "First" }, "system");
+      await flag(first, blocked);
+      const key = await fixes.failed(failedRun(medi, failed.id, { failure: blocked }));
+      const [fix] = await fixTickets();
+      expect(key).toBe(fix!.key);
+      expect(fix!.body).toContain("The blocker the build tasks of more than one ticket reported");
+      for (const t of [failed, first]) {
+        const held = await reload(t);
+        expect(held).toMatchObject({ needsAttention: false, needsYouReason: null });
+        expect(held.blockedBy).toEqual([fix!.key]);
+      }
+    });
+
+    it("GivenAnotherTicketFlaggedWithADifferentBlocker_WhenFailed_ThenNothingIsFiled", async () => {
+      const first = await tracker.createTicket(medi, { title: "First" }, "system");
+      await flag(first, {
+        ...blocked,
+        evidence: "Sandbox network: registry.npmjs.org refused",
+        blocker: { kind: "sandbox_network", detail: "registry.npmjs.org refused" },
+      });
+      expect(await fixes.failed(failedRun(medi, failed.id, { failure: blocked }))).toBeNull();
+    });
+
+    it("GivenAMissingCredentialRepeated_WhenFailed_ThenNothingIsFiled", async () => {
+      const cred = {
+        cause: "setup_failed" as const,
+        evidence: "Missing credential: GO_TOKEN",
+        platform: false,
+        blocker: { kind: "missing_credential" as const, detail: "GO_TOKEN" },
+      };
+      const first = await tracker.createTicket(medi, { title: "First" }, "system");
+      await flag(first, cred);
+      expect(await fixes.failed(failedRun(medi, failed.id, { failure: cred }))).toBeNull();
+    });
+
+    it("GivenAnOpenFixForTheBlocker_WhenAnotherTicketReportsIt_ThenItWaitsOnThatFix", async () => {
+      const first = await tracker.createTicket(medi, { title: "First" }, "system");
+      await flag(first, blocked);
+      const key = await fixes.failed(failedRun(medi, failed.id, { failure: blocked }));
+      const third = await tracker.createTicket(medi, { title: "Third" }, "system");
+      const again = await fixes.failed(
+        failedRun(medi, third.id, { id: "run-3", failure: blocked }),
+      );
+      expect(again).toBe(key);
+      expect(await fixTickets()).toHaveLength(1);
+    });
+  });
+
   it("GivenAFixTicketsOwnPlatformFailure_WhenFailed_ThenNoFixForTheFix", async () => {
     await fixes.failed(failedRun(medi, failed.id));
     const [fix] = await fixTickets();

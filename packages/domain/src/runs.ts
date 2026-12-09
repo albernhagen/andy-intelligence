@@ -1,5 +1,6 @@
 import {
   ACTIVE_RUN_STATUSES,
+  resultBlockers,
   compareRanks,
   WEEKLY_REVIEW_STEPS,
   weeklyReviewTypeOf,
@@ -73,7 +74,7 @@ import {
   systemReasonOf,
 } from "./needs-you-reason";
 import { classifyFailure, PLATFORM_CAUSES } from "./failure-cause";
-import type { PlatformFixer } from "./platform-fixes";
+import { groupableBlocker, type PlatformFixer } from "./platform-fixes";
 import { rankBetween } from "./ranks";
 import { buildBaseBranch } from "./night-branch";
 import type { EpicMode } from "./epic-mode";
@@ -1878,6 +1879,9 @@ export class RunService {
       }
       if (checked.summary) summary = checked.summary;
     }
+    // AI-669 (ADR-0241): the blockers its result listed, read leniently whether or not the rest
+    // of the result passed its check; stored on the run, and read first by the classifier.
+    const blockers = resultBlockers(result.output);
     // AI-653 (ADR-0236): a failed task's cause by fixed rules, from the reasons as given (a build
     // replaces the summary with its own, so the report's words are read).
     const failure =
@@ -1889,6 +1893,7 @@ export class RunService {
             platformFailure: result.platformFailure === true,
             verification: built?.verification ?? [],
             outcome: synced?.outcome ?? fixed?.outcome ?? null,
+            blockers,
           })
         : null;
     const usage = result.usage ?? null;
@@ -1903,6 +1908,7 @@ export class RunService {
           status,
           ...(error ? { error } : {}),
           failure,
+          blockers,
           startedAt: run.startedAt ?? at,
           endedAt: at,
           summary,
@@ -2874,7 +2880,9 @@ export class RunService {
     let why = `The ${run.step} task ${reason}`;
     // AI-654 (ADR-0237): a cloud build the platform failed waits on a platform fix ticket
     // instead of a retry that repeats the failure; null when none was filed: flagged below.
-    if (run.step === "build" && run.failure?.platform && !run.localRun && this.platformFixer) {
+    // AI-669 (ADR-0241): a reported blocker groups there only when another ticket repeats it.
+    const toFix = run.failure?.platform === true || groupableBlocker(run.failure);
+    if (run.step === "build" && toFix && !run.localRun && this.platformFixer) {
       const fix = await this.platformFixer.failed(run);
       if (fix) {
         log("INFO", "run waits on a platform fix", { runId: run.id, fix });
