@@ -1394,17 +1394,39 @@ export function useOpenBaselineUpdate(projectId: string) {
   );
 }
 
-/** "Apply settings" (AI-694): the App applies the platform GitHub settings to one repo. */
+/**
+ * "Apply settings" (AI-694): the App applies the platform GitHub settings to one repo. Then the
+ * repo status is read afresh (AI-705), so the card shows what GitHub holds now; that read is best
+ * effort and never hides the apply's result.
+ */
 export function useApplyBaselineSettings(projectId: string) {
   const api = useApi();
-  return useWrite(async (repo: string) =>
-    unwrap(
-      await api.POST("/api/projects/{projectId}/baseline/settings", {
-        params: { path: { projectId } },
-        body: { repo },
-      }),
-    ),
-  );
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (repo: string) =>
+      unwrap(
+        await api.POST("/api/projects/{projectId}/baseline/settings", {
+          params: { path: { projectId } },
+          body: { repo },
+        }),
+      ),
+    onSuccess: async () => {
+      try {
+        const fresh = unwrap(
+          await api.GET("/api/projects/{projectId}/baseline", {
+            params: { path: { projectId }, query: { refresh: "true" } },
+          }),
+        );
+        queryClient.setQueryData(["baseline", projectId], fresh);
+      } catch {
+        // The apply's result still shows; Check again reads it later.
+      }
+      // A closed Needs-you ticket leaves the inbox and its count.
+      await queryClient.invalidateQueries({
+        predicate: (q) => q.queryKey[0] !== "baseline",
+      });
+    },
+  });
 }
 
 /**

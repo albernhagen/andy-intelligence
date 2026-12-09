@@ -32,8 +32,40 @@ describe("BaselineSettingsService (AI-694)", () => {
       result: "applied",
       error: null,
       ticket: null,
+      changed: [],
+      requiredChecks: null,
+      closedTicket: null,
     });
     expect(applyRecorded).toHaveBeenCalledWith(WEB, "trunk");
+  });
+
+  it("GivenAnApplyThatWroteSettings_WhenApplied_ThenWhatChangedTheChecksAndTheClosedTicketAreReturned", async () => {
+    applyRecorded.mockResolvedValue({
+      repo: WEB,
+      result: "applied",
+      changed: ['Ruleset "protect-main"'],
+      closedTicket: "WEB-3",
+      sections: [
+        {
+          section: "ruleset",
+          status: "ok",
+          diffs: [],
+          live: {
+            rules: [
+              {
+                type: "required_status_checks",
+                parameters: { required_status_checks: [{ context: "test" }, { context: "lint" }] },
+              },
+            ],
+          },
+        },
+      ],
+    });
+    expect(await service().apply("web", WEB, OWNER)).toMatchObject({
+      changed: ['Ruleset "protect-main"'],
+      requiredChecks: ["lint", "test"],
+      closedTicket: "WEB-3",
+    });
   });
 
   it("GivenAFailure_WhenApplied_ThenTheReasonAndItsTicketAreReturned", async () => {

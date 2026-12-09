@@ -42,7 +42,7 @@ export function registerBaselineTools(
       "apply_baseline_settings",
       {
         description:
-          "Has the App apply the platform GitHub settings (ruleset with its required checks, repo, security, actions, labels, tag rules) to one of a project's managed repos, for the version its `.andy/baseline.json` records, as Settings → Platform files's Apply settings (AI-694). The same apply runs on its own when an update PR merges; use this when that one couldn't finish (the project's Needs-you ticket \"Platform GitHub settings not applied\"). Success takes the repo off that ticket and closes it when no repo is left; a failure goes on it with the reason. Only Andy.",
+          "Has the App apply the platform GitHub settings (ruleset with its required checks, repo, security, actions, labels, tag rules) to one of a project's managed repos, for the version its `.andy/baseline.json` records, as Settings → Platform files's Apply settings (AI-694). The same apply runs on its own when an update PR merges; use this when that one couldn't finish (the project's Needs-you ticket \"Platform GitHub settings not applied\"). Success takes the repo off that ticket and closes it when no repo is left (`closedTicket`); a failure goes on it with the reason (`ticket`). Returns `changed` (the settings the App wrote, in words; empty when all already matched) and `requiredChecks` (what the default-branch ruleset requires now). It writes GitHub settings only, never files: files that differ clear when the repo's update PR merges (`baseline_status` `openPr`). Only Andy.",
         inputSchema: {
           project,
           repo: OpenBaselineUpdate.shape.repo.describe(
