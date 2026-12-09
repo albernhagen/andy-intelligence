@@ -531,6 +531,9 @@ export class SettingsRollout {
     if (!projectForRepo(projects, pr.repo)) return null;
     const label = `baseline ${pr.sha.slice(0, 7)}`;
     const outcome = await this.withDeadline(pr.repo, label, async (stop) => {
+      // The record is the repo's text: only a commit on the source's main counts (security review).
+      const range = await this.codeHost.listCommitsBetween(BASELINE_SOURCE, recorded, BASELINE_REF);
+      if (range?.status !== "ahead" && range?.status !== "identical") return [];
       const [base, before] = await Promise.all([this.configAt(pr.sha), this.configAt(recorded)]);
       const config = configFor(base, pr.repo, BASELINE_SOURCE, {
         project: await this.projectBaseline(pr.repo, base),

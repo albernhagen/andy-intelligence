@@ -538,6 +538,10 @@ describe("SettingsRollout when an update PR opens (AI-694)", () => {
       );
       return JSON.stringify(old);
     };
+    host.commitRanges.set(`${OLD}...main`, {
+      status: "ahead",
+      commits: { items: [], complete: true },
+    });
     tracker = new InMemoryWorkTracker();
     await tracker.createProject({ name: "Web", key: "WEB", repos: [WEB] });
   });
@@ -604,6 +608,20 @@ describe("SettingsRollout when an update PR opens (AI-694)", () => {
 
   it("GivenOnlyACheckTheRepoAddedItself_WhenTheUpdatePrOpens_ThenNothingIsWritten", async () => {
     liveRuleset(["security-review", "my-own-check"]);
+    await new SettingsRollout(host, tracker).beforeUpdateMerge({
+      repo: WEB,
+      sha: SHA,
+      recorded: OLD,
+    });
+    expect(host.settingWrites).toEqual([]);
+  });
+
+  it("GivenARecordedVersionNotOnTheSourceMain_WhenTheUpdatePrOpens_ThenNothingIsWritten", async () => {
+    liveRuleset(["actionlint"]);
+    host.commitRanges.set(`${OLD}...main`, {
+      status: "diverged",
+      commits: { items: [], complete: true },
+    });
     await new SettingsRollout(host, tracker).beforeUpdateMerge({
       repo: WEB,
       sha: SHA,
