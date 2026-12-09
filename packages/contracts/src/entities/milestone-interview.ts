@@ -65,6 +65,7 @@ export const MilestoneInterviewEpic = z
   })
   .superRefine((epic, ctx) => {
     for (const message of siblingDependencyIssues(epic.stories)) {
+      // eslint-disable-next-line glossary/terms -- a field path, not copy
       ctx.addIssue({ code: "custom", path: ["stories"], message });
     }
   });

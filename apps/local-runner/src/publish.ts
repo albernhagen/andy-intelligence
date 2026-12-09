@@ -52,6 +52,7 @@ export type PublishResult =
   | { kind: "error"; reason: string };
 
 /** Runs in the child: imports the platform's publish script by path, answers on stdout. */
+// eslint-disable-next-line glossary/terms -- JavaScript source, not copy
 const HARNESS = `
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

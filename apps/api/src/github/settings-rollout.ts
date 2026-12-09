@@ -16,6 +16,7 @@ import { BASELINE_CLI } from "../../../../platform/baseline/files.mjs";
 import {
   applySections,
   CONFIG_FILES,
+  checkSections,
   configFor,
   parseConfig,
   SECTIONS,
@@ -56,6 +57,11 @@ export const ROLLOUT_DEADLINE_MS = 25_000;
  * its `apply` command (adversarial review).
  */
 export const MERGE_FOLLOW_UP_DEADLINE_MS = 8_000;
+/**
+ * AI-694: dropping stale required checks when an update PR opens runs inside the open (a web
+ * request, or the source-moved webhook's auto update), so it gets a short bound of its own.
+ */
+export const BEFORE_MERGE_DEADLINE_MS = 3_000;
 /**
  * The whole delivery's budget, from its arrival, for the steps before the apply plus the apply;
  * the rest of GitHub's 10 s is left for the Needs-you ticket (Firestore) and the response. With
@@ -109,6 +115,13 @@ const CLOSED = new Set(["done", "cancelled"]);
 type Unfinished = { repo: string; error: string };
 
 const applyLine = (repo: string) => `${BASELINE_CLI} apply ${repo}`;
+
+/** The ticket body without `repo`'s reason and `apply` lines (AI-694: that repo is applied). */
+const dropRepo = (body: string, repo: string) =>
+  body
+    .split("\n")
+    .filter((l) => l !== applyLine(repo) && !l.startsWith(`- ${repo}: `))
+    .join("\n");
 
 /** What a Needs-you ticket says about these repos: why each failed, then its `apply` command. */
 function repoLines(tag: string, rows: Unfinished[]): string[] {
@@ -246,37 +259,105 @@ export class SettingsRollout {
     }
     if (!projectForRepo(projects, pr.repo)) return null;
     const label = `baseline ${short}`;
-    const outcome = await this.withDeadline(pr.repo, label, async (stop) => {
-      const record = parseRecord(await this.codeHost.readFile(pr.repo, RECORD_PATH, pr.mergeSha));
-      const version = record?.version ?? "";
-      if (!/^[0-9a-f]{40}$/.test(version) || !version.startsWith(short)) {
-        throw new Error(
-          `${RECORD_PATH} at ${pr.mergeSha.slice(0, 7)} doesn't name baseline ${short}`,
-        );
-      }
-      // The record is the managed repo's text: only a commit on the source's main counts (a fork
-      // PR's commit is readable through the source too, and could carry weaker rules).
-      const range = await this.codeHost.listCommitsBetween(BASELINE_SOURCE, version, BASELINE_REF);
-      if (range?.status !== "ahead" && range?.status !== "identical") {
-        throw new Error(
-          `baseline ${short} is not a commit on ${BASELINE_SOURCE}'s ${BASELINE_REF}`,
-        );
-      }
-      const [tip, pinned] = await Promise.all([
-        this.configAt(BASELINE_REF),
-        this.configAt(version),
-      ]);
-      return this.applyTo(pr.repo, withPinnedChecks(tip, pinned), stop);
-    });
-    const result: RepoRollout =
-      outcome.result === "applied"
-        ? outcome
-        : {
-            ...outcome,
-            ticket: (await this.needsYou(projects, label, [outcome])).get(outcome.repo) ?? null,
-          };
+    const outcome = await this.withDeadline(pr.repo, label, (stop) =>
+      this.applyRecord(pr.repo, pr.mergeSha, short, stop),
+    );
+    const result = await this.settle(projects, label, outcome);
     log("INFO", "update-merge settings apply done", { ...pr, result: result.result });
     return result;
+  }
+
+  /**
+   * AI-694: "Apply settings" from Settings → Baseline (and MCP `apply_baseline_settings`): the
+   * same apply as after an update merge, for the version the repo's `.andy/baseline.json` records
+   * at `ref` (its default branch). Retries one that timed out or was refused, with no command to
+   * run. Success closes the project's Needs-you ticket once it names no other repo. Null when it
+   * isn't a managed repo. Never throws.
+   */
+  async applyRecorded(repo: string, ref: string): Promise<RepoRollout | null> {
+    if (repo.toLowerCase() === BASELINE_SOURCE.toLowerCase()) return null;
+    let projects: Project[];
+    try {
+      projects = await this.tracker.listProjects();
+    } catch (err) {
+      log("ERROR", "settings apply failed to start", { repo, error: String(err) });
+      return null;
+    }
+    if (!projectForRepo(projects, repo)) return null;
+    const outcome = await this.withDeadline(repo, "recorded baseline", (stop) =>
+      this.applyRecord(repo, ref, null, stop),
+    );
+    const result = await this.settle(projects, "recorded baseline", outcome);
+    log("INFO", "recorded settings apply done", { repo, result: result.result });
+    return result;
+  }
+
+  /**
+   * Applies the source main's settings to `repo`, required checks narrowed to those the version
+   * its `.andy/baseline.json` records at `ref` also requires (AI-577). That version must be a full
+   * sha (starting with `short` when given) and a commit on the source's main.
+   */
+  private async applyRecord(
+    repo: string,
+    ref: string,
+    short: string | null,
+    stop: { expired: boolean },
+  ) {
+    const record = parseRecord(await this.codeHost.readFile(repo, RECORD_PATH, ref));
+    const version = record?.version ?? "";
+    if (!/^[0-9a-f]{40}$/.test(version) || (short !== null && !version.startsWith(short))) {
+      throw new Error(
+        `${RECORD_PATH} at ${ref.slice(0, 40)} doesn't name baseline ${short ?? "a commit"}`,
+      );
+    }
+    // The record is the managed repo's text: only a commit on the source's main counts (a fork
+    // PR's commit is readable through the source too, and could carry weaker rules).
+    const range = await this.codeHost.listCommitsBetween(BASELINE_SOURCE, version, BASELINE_REF);
+    if (range?.status !== "ahead" && range?.status !== "identical") {
+      throw new Error(
+        `baseline ${version.slice(0, 7)} is not a commit on ${BASELINE_SOURCE}'s ${BASELINE_REF}`,
+      );
+    }
+    const [tip, pinned] = await Promise.all([this.configAt(BASELINE_REF), this.configAt(version)]);
+    return this.applyTo(repo, withPinnedChecks(tip, pinned), stop);
+  }
+
+  /**
+   * One repo's outcome to Needs-you: a failure goes on the project's ticket; success takes the
+   * repo off it, and closes it when no repo is left (AI-694).
+   */
+  private async settle(projects: Project[], label: string, outcome: Outcome): Promise<RepoRollout> {
+    if (outcome.result !== "applied") {
+      return {
+        ...outcome,
+        ticket: (await this.needsYou(projects, label, [outcome])).get(outcome.repo) ?? null,
+      };
+    }
+    const project = projectForRepo(projects, outcome.repo);
+    if (!project) return outcome;
+    try {
+      const open = (await this.tracker.listTickets(project.id, { needsAttention: true })).find(
+        (t) => t.title === NEEDS_YOU_TITLE && !t.archived && !CLOSED.has(t.stage),
+      );
+      if (!open) return outcome;
+      const others = open.body
+        .split("\n")
+        .filter((l) => l.startsWith(`${BASELINE_CLI} apply `) && l !== applyLine(outcome.repo));
+      const change =
+        others.length > 0
+          ? { fields: { body: dropRepo(open.body, outcome.repo) } }
+          : {
+              fields: { needsAttention: false, needsYouReason: null },
+              stage: { to: "done" as const, forced: true, reason: "The App applied the settings." },
+            };
+      await this.tracker.updateTicket(project.id, open.id, change, "system");
+    } catch (err) {
+      log("ERROR", "settings needs-you ticket not settled", {
+        projectId: project.id,
+        error: String(err),
+      });
+    }
+    return outcome;
   }
 
   /**
@@ -363,14 +444,16 @@ export class SettingsRollout {
 
   /** The settings config at source commit `sha` (a full or abbreviated sha, or a branch). */
   async configAt(sha: string) {
+    // Side by side (AI-694): one after another, two of these ate most of a merge's 8.5 s budget.
+    const read = await Promise.all(
+      CONFIG_FILES.map((f) =>
+        this.codeHost.readFile(BASELINE_SOURCE, `platform/baseline/github/${f}`, sha),
+      ),
+    );
     const texts = new Map<string, string>();
-    for (const f of CONFIG_FILES) {
-      const text = await this.codeHost.readFile(
-        BASELINE_SOURCE,
-        `platform/baseline/github/${f}`,
-        sha,
-      );
-      if (text === null) throw new Error(`${BASELINE_SOURCE}@${sha.slice(0, 7)} has no ${f}`);
+    for (const [i, f] of CONFIG_FILES.entries()) {
+      const text = read[i];
+      if (text == null) throw new Error(`${BASELINE_SOURCE}@${sha.slice(0, 7)} has no ${f}`);
       texts.set(f, text);
     }
     // AI-585: the commit, so a project's config resolves against the manifest at it.
@@ -408,8 +491,78 @@ export class SettingsRollout {
     const config = configFor(base, repo, BASELINE_SOURCE, {
       project: await this.projectBaseline(repo, base),
     });
+    return applySections(
+      this.ghFor(repo, stop),
+      repo,
+      config,
+      SECTIONS.map((s) => s.name),
+    );
+  }
+
+  /**
+   * AI-694: a managed repo's baseline update PR at source commit `sha` (the source's main tip)
+   * just opened. When the repo's live ruleset requires a check its recorded baseline required and
+   * this one doesn't (a retired check), that PR's workflows never report it and the PR could
+   * never merge, since the full settings only follow the merge (AI-577). Then the ruleset (only that section) is written now as the
+   * merge would write it: retired checks go and their successors are required at once. It fails
+   * closed: until the update PR merges, other PRs wait on checks only its workflows run; nothing
+   * is left unrequired, so a PR that closes unmerged weakens nothing (adversarial review). A
+   * project that keeps its own required checks (AI-585) is left alone. Failures go on the
+   * project's Needs-you ticket. The write is the merge's own (custom required checks go then
+   * too, unless the project keeps its rule). Returns null when it isn't a managed repo or has no
+   * recorded version. Never throws.
+   */
+  async beforeUpdateMerge(pr: {
+    repo: string;
+    sha: string;
+    /** The version the repo's `.andy/baseline.json` records; null: none, so nothing is retired. */
+    recorded: string | null;
+  }): Promise<RepoRollout | null> {
+    if (pr.repo.toLowerCase() === BASELINE_SOURCE.toLowerCase()) return null;
+    const recorded = pr.recorded ?? "";
+    if (!/^[0-9a-f]{40}$/.test(recorded) || recorded === pr.sha) return null;
+    let projects: Project[];
+    try {
+      projects = await this.tracker.listProjects();
+    } catch (err) {
+      log("ERROR", "update-open check drop failed to start", { ...pr, error: String(err) });
+      return null;
+    }
+    if (!projectForRepo(projects, pr.repo)) return null;
+    const label = `baseline ${pr.sha.slice(0, 7)}`;
+    const outcome = await this.withDeadline(pr.repo, label, async (stop) => {
+      // The record is the repo's text: only a commit on the source's main counts (security review).
+      const range = await this.codeHost.listCommitsBetween(BASELINE_SOURCE, recorded, BASELINE_REF);
+      if (range?.status !== "ahead" && range?.status !== "identical") return [];
+      const [base, before] = await Promise.all([this.configAt(pr.sha), this.configAt(recorded)]);
+      const config = configFor(base, pr.repo, BASELINE_SOURCE, {
+        project: await this.projectBaseline(pr.repo, base),
+      });
+      const ruleset = config.ruleset as Ruleset & { name: string };
+      const kept = (config.keepLiveRules as string[] | undefined) ?? [];
+      if (kept.includes(`${ruleset.name}/required_status_checks`)) return [];
+      const gh = this.ghFor(pr.repo, stop);
+      const [now] = await checkSections(gh, pr.repo, config, ["ruleset"]);
+      if (now?.status === "unreadable") throw new Error(now.error ?? "ruleset: unreadable");
+      const want = requiredChecks(config);
+      const live = now?.live ? requiredChecks({ ...config, ruleset: now.live }) : new Set<string>();
+      // Retired: required by the recorded baseline, not by the new one. A check the repo added
+      // itself is never one, so it never triggers this write (security review).
+      const known = requiredChecks(before);
+      const retired = [...live].filter((c) => known.has(c) && !want.has(c));
+      if (retired.length === 0) return [];
+      log("INFO", "retired required checks replaced", { ...pr, retired });
+      return applySections(gh, pr.repo, config, ["ruleset"]);
+    });
+    if (outcome.result === "applied") return outcome;
+    const ticket = (await this.needsYou(projects, label, [outcome])).get(outcome.repo) ?? null;
+    return { ...outcome, ticket };
+  }
+
+  /** Settings calls limited to `repo`; no write once `stop.expired` is set. */
+  private ghFor(repo: string, stop: { expired: boolean }): Gh {
     const prefix = `repos/${repo}`;
-    const gh: Gh = async (method, path, body) => {
+    return async (method, path, body) => {
       if (method !== "GET" && stop.expired) throw new Error("deadline passed: write skipped");
       if (path !== prefix && !path.startsWith(`${prefix}/`)) {
         throw new Error(`settings call outside ${repo}: ${path}`);
@@ -422,12 +575,6 @@ export class SettingsRollout {
       if (!res) throw new Error(`the App isn't installed on ${repo}`);
       return res;
     };
-    return applySections(
-      gh,
-      repo,
-      config,
-      SECTIONS.map((s) => s.name),
-    );
   }
 
   private async withDeadline(
@@ -502,6 +649,8 @@ export class SettingsRollout {
               body: [
                 ...repoLines(tag, rows),
                 "",
+                `To try again, use Apply settings on [Settings → Baseline](/p/${project.id}/settings#baseline): this ticket closes once every repo above is applied.`,
+                "",
                 "A 403 means the App has no Administration permission yet: grant it (runbook `docs/runbooks/github-app.md` §8), then accept it on [your installed GitHub Apps](https://github.com/settings/installations). Or apply them with your `gh` login, as below.",
                 "",
                 DATA_NOTE,
@@ -509,7 +658,7 @@ export class SettingsRollout {
               needsAttention: true,
               needsYouReason: systemReasonOf(
                 "todo",
-                "Repo settings couldn't be applied: the description lists each repo and the command to apply them.",
+                "Repo settings couldn't be applied: the description lists each repo, why, and where to apply them again.",
                 new Date(),
               ),
             },

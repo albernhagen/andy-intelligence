@@ -5,7 +5,7 @@ import {
   InMemoryCodeHost,
   InMemoryWorkTracker,
 } from "@andy/contracts";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CONFIG_FILES } from "../../../../platform/baseline/github.mjs";
 import { BASELINE_SOURCE } from "./registration";
 import {
@@ -505,5 +505,232 @@ describe("withPinnedChecks (AI-577)", () => {
   it("GivenTheSameChecks_WhenPinned_ThenMainsConfigUnchanged", () => {
     const tip = cfg(["check"]);
     expect(withPinnedChecks(tip, cfg(["check", "extra"]))).toBe(tip);
+  });
+});
+
+describe("SettingsRollout when an update PR opens (AI-694)", () => {
+  const OLD = "c".repeat(40);
+  let host: InMemoryCodeHost;
+  let tracker: InMemoryWorkTracker;
+
+  beforeEach(async () => {
+    host = new InMemoryCodeHost([repo(BASELINE_SOURCE), repo(WEB)]);
+    const own = new Map<string, string>();
+    for (const f of CONFIG_FILES) {
+      const p = `platform/baseline/github/${f}`;
+      own.set(p, readFileSync(new URL(p, ROOT), "utf8"));
+    }
+    host.repoFiles.set(BASELINE_SOURCE.toLowerCase(), own);
+    // The recorded (older) baseline still required the names a later one renamed.
+    const read = host.readFile.bind(host);
+    // The fake ignores refs; the rollout passes one as its third argument.
+    host.readFile = async (name: string, path: string, ...rest: unknown[]) => {
+      const ref = rest[0];
+      const text = await read(name, path);
+      if (ref !== OLD || !path.endsWith("ruleset-main.json") || text === null) return text;
+      const old = JSON.parse(text) as {
+        rules: { type: string; parameters?: { required_status_checks?: object[] } }[];
+      };
+      const rule = old.rules.find((r) => r.type === "required_status_checks")!;
+      rule.parameters!.required_status_checks!.push(
+        { context: "actionlint", integration_id: 15368 },
+        { context: "codeql (actions)", integration_id: 15368 },
+      );
+      return JSON.stringify(old);
+    };
+    host.commitRanges.set(`${OLD}...main`, {
+      status: "ahead",
+      commits: { items: [], complete: true },
+    });
+    tracker = new InMemoryWorkTracker();
+    await tracker.createProject({ name: "Web", key: "WEB", repos: [WEB] });
+  });
+
+  const liveRuleset = (checks: string[]) => {
+    const key = WEB.toLowerCase();
+    host.settings.set(`${key}#rulesets?includes_parents=false`, {
+      status: 200,
+      data: [{ id: 9, name: "protect-main" }],
+    });
+    host.settings.set(`${key}#rulesets/9`, {
+      status: 200,
+      data: {
+        id: 9,
+        name: "protect-main",
+        rules: [
+          { type: "deletion" },
+          {
+            type: "required_status_checks",
+            parameters: {
+              required_status_checks: checks.map((context) => ({ context, integration_id: 1 })),
+            },
+          },
+        ],
+      },
+    });
+  };
+
+  it("GivenRetiredCheckNamesStillRequired_WhenTheUpdatePrOpens_ThenTheNewRulesetIsWrittenNow", async () => {
+    liveRuleset(["actionlint", "codeql (actions)", "security-review"]);
+    const result = await new SettingsRollout(host, tracker).beforeUpdateMerge({
+      repo: WEB,
+      sha: SHA,
+      recorded: OLD,
+    });
+    expect(result?.repo).toBe(WEB);
+    // Only the ruleset section: one PUT of protect-main, as the merge would write it.
+    expect(host.settingWrites.map((w) => w.key)).toEqual([`PUT ${WEB.toLowerCase()}#rulesets/9`]);
+    const body = host.settingWrites[0]!.body as {
+      name: string;
+      rules: { type: string; parameters?: { required_status_checks: { context: string }[] } }[];
+    };
+    expect(body.name).toBe("protect-main");
+    const checks = body.rules
+      .find((r) => r.type === "required_status_checks")!
+      .parameters!.required_status_checks.map((c) => c.context);
+    // Fails closed: retired names go, their successors are required at once; never none.
+    expect(checks).not.toContain("actionlint");
+    expect(checks).toContain("check");
+    expect(checks).toContain("scans");
+    expect(checks).not.toContain("sandbox-self-test");
+  });
+
+  it("GivenOnlyCurrentChecks_WhenTheUpdatePrOpens_ThenNothingIsWritten", async () => {
+    // Fewer than the baseline requires is not stale: the merge adds the rest.
+    liveRuleset(["security-review", "check"]);
+    await new SettingsRollout(host, tracker).beforeUpdateMerge({
+      repo: WEB,
+      sha: SHA,
+      recorded: OLD,
+    });
+    expect(host.settingWrites).toEqual([]);
+  });
+
+  it("GivenOnlyACheckTheRepoAddedItself_WhenTheUpdatePrOpens_ThenNothingIsWritten", async () => {
+    liveRuleset(["security-review", "my-own-check"]);
+    await new SettingsRollout(host, tracker).beforeUpdateMerge({
+      repo: WEB,
+      sha: SHA,
+      recorded: OLD,
+    });
+    expect(host.settingWrites).toEqual([]);
+  });
+
+  it("GivenARecordedVersionNotOnTheSourceMain_WhenTheUpdatePrOpens_ThenNothingIsWritten", async () => {
+    liveRuleset(["actionlint"]);
+    host.commitRanges.set(`${OLD}...main`, {
+      status: "diverged",
+      commits: { items: [], complete: true },
+    });
+    await new SettingsRollout(host, tracker).beforeUpdateMerge({
+      repo: WEB,
+      sha: SHA,
+      recorded: OLD,
+    });
+    expect(host.settingWrites).toEqual([]);
+  });
+
+  it("GivenNoRecordedVersion_WhenTheUpdatePrOpens_ThenNothingRuns", async () => {
+    liveRuleset(["actionlint"]);
+    const rollout = new SettingsRollout(host, tracker);
+    expect(await rollout.beforeUpdateMerge({ repo: WEB, sha: SHA, recorded: null })).toBeNull();
+    expect(host.settingWrites).toEqual([]);
+  });
+
+  it("GivenTheSourceOrAnUnmanagedRepo_WhenAnUpdatePrOpens_ThenNothingRuns", async () => {
+    const rollout = new SettingsRollout(host, tracker);
+    expect(
+      await rollout.beforeUpdateMerge({ repo: BASELINE_SOURCE, sha: SHA, recorded: OLD }),
+    ).toBeNull();
+    expect(await rollout.beforeUpdateMerge({ repo: MEDI, sha: SHA, recorded: OLD })).toBeNull();
+    expect(host.settingWrites).toEqual([]);
+  });
+
+  it("GivenTheRulesetUnreadable_WhenTheUpdatePrOpens_ThenTheProjectGetsANeedsYouTicket", async () => {
+    host.settings.set(`${WEB.toLowerCase()}#rulesets?includes_parents=false`, {
+      status: 403,
+      data: { message: "Resource not accessible by integration" },
+    });
+    const result = await new SettingsRollout(host, tracker).beforeUpdateMerge({
+      repo: WEB,
+      sha: SHA,
+      recorded: OLD,
+    });
+    expect(result).toMatchObject({ repo: WEB, result: "failed" });
+    const [ticket] = await tracker.listTickets("web");
+    expect(ticket?.title).toBe(NEEDS_YOU_TITLE);
+  });
+});
+
+describe("SettingsRollout Apply settings (AI-694)", () => {
+  let host: InMemoryCodeHost;
+  let tracker: InMemoryWorkTracker;
+  const record = (version: string) => JSON.stringify({ version, updated: "2026-12-09" });
+
+  beforeEach(async () => {
+    host = new InMemoryCodeHost([repo(BASELINE_SOURCE), repo(WEB)]);
+    const own = new Map<string, string>();
+    for (const f of CONFIG_FILES) {
+      const p = `platform/baseline/github/${f}`;
+      own.set(p, readFileSync(new URL(p, ROOT), "utf8"));
+    }
+    host.repoFiles.set(BASELINE_SOURCE.toLowerCase(), own);
+    host.repoFiles.set(WEB.toLowerCase(), new Map([[".andy/baseline.json", record(SHA)]]));
+    host.commitRanges.set(`${SHA}...main`, {
+      status: "ahead",
+      commits: { items: [], complete: true },
+    });
+    tracker = new InMemoryWorkTracker();
+    await tracker.createProject({ name: "Web", key: "WEB", repos: [WEB] });
+  });
+
+  it("GivenAnApplyThatTimedOut_WhenAppliedAgain_ThenItsTicketCloses", async () => {
+    // The merge's apply ran out of time: the project's ticket names the repo.
+    await new SettingsRollout(host, tracker, 0).applyRecorded(WEB, "main");
+    const [flagged] = await tracker.listTickets("web");
+    expect(flagged?.title).toBe(NEEDS_YOU_TITLE);
+    expect(flagged?.body).toContain("/p/web/settings#baseline");
+    const rollout = new SettingsRollout(host, tracker);
+    const apply = vi
+      .spyOn(rollout, "applyTo")
+      .mockResolvedValue([{ section: "ruleset", status: "ok", diffs: [] }]);
+    const result = await rollout.applyRecorded(WEB, "main");
+    expect(result).toMatchObject({ repo: WEB, result: "applied" });
+    expect(apply).toHaveBeenCalledOnce();
+    const [after] = await tracker.listTickets("web");
+    expect(after?.stage).toBe("done");
+    expect(after?.needsAttention).toBe(false);
+  });
+
+  it("GivenATicketNamingTwoRepos_WhenOneApplies_ThenOnlyItLeavesTheTicket", async () => {
+    host.repoFiles.set(MEDI.toLowerCase(), new Map([[".andy/baseline.json", record(SHA)]]));
+    tracker = new InMemoryWorkTracker();
+    await tracker.createProject({ name: "Web", key: "WEB", repos: [WEB, MEDI] });
+    const slow = new SettingsRollout(host, tracker, 0);
+    await slow.applyRecorded(WEB, "main");
+    await slow.applyRecorded(MEDI, "main");
+    const rollout = new SettingsRollout(host, tracker);
+    vi.spyOn(rollout, "applyTo").mockResolvedValue([]);
+    await rollout.applyRecorded(WEB, "main");
+    const [ticket] = await tracker.listTickets("web");
+    expect(ticket?.stage).not.toBe("done");
+    expect(ticket?.body).toContain(`apply ${MEDI}`);
+    expect(ticket?.body).not.toContain(`apply ${WEB}`);
+  });
+
+  it("GivenARecordNotOnTheSourceMain_WhenApplied_ThenNothingIsWritten", async () => {
+    host.commitRanges.set(`${SHA}...main`, {
+      status: "diverged",
+      commits: { items: [], complete: true },
+    });
+    const result = await new SettingsRollout(host, tracker).applyRecorded(WEB, "main");
+    expect(result).toMatchObject({ result: "failed" });
+    expect(host.settingWrites).toEqual([]);
+  });
+
+  it("GivenTheSourceOrAnUnmanagedRepo_WhenApplied_ThenNull", async () => {
+    const rollout = new SettingsRollout(host, tracker);
+    expect(await rollout.applyRecorded(BASELINE_SOURCE, "main")).toBeNull();
+    expect(await rollout.applyRecorded(MEDI, "main")).toBeNull();
   });
 });

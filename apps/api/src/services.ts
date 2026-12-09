@@ -116,6 +116,12 @@ import type { AppDeps } from "./app";
 import type { AuthEnv } from "./auth";
 import { noReviewFindings } from "./config-proposals";
 import { ConnectedCodeHost, GitHubConnection, gitHubCodeHost } from "./github/connection";
+import { BaselineSettingsService } from "./github/baseline-settings";
+import {
+  BEFORE_MERGE_DEADLINE_MS,
+  ROLLOUT_DEADLINE_MS,
+  SettingsRollout,
+} from "./github/settings-rollout";
 import { BASELINE_REF, BASELINE_SOURCE, BaselineProposer } from "./github/registration";
 import { CodeHostCatchUpSource } from "./catch-ups";
 import { ChatService } from "./chat-service";
@@ -1230,6 +1236,29 @@ export function createServices(raw: AppDeps): Services {
       now,
       catchUps,
       baselineConfigs,
+      // AI-694: an update PR's ruleset stops requiring checks its workflows dropped.
+      connection
+        ? (repo, sha, recorded) =>
+            new SettingsRollout(
+              new ConnectedCodeHost(connection),
+              deps.tracker,
+              BEFORE_MERGE_DEADLINE_MS,
+              baselineConfigs,
+            ).beforeUpdateMerge({ repo, sha, recorded })
+        : null,
+    ),
+    // AI-694: Apply settings retries the after-merge apply, with a web request's time.
+    baselineSettings: new BaselineSettingsService(
+      deps.tracker,
+      connection ? new ConnectedCodeHost(connection) : null,
+      connection
+        ? new SettingsRollout(
+            new ConnectedCodeHost(connection),
+            deps.tracker,
+            ROLLOUT_DEADLINE_MS,
+            baselineConfigs,
+          )
+        : null,
     ),
     baselineConfigs,
     catchUps,

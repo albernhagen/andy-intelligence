@@ -96,7 +96,7 @@ export function nextActions(f: NextActionFacts): NextAction[] {
     actions.push({
       kind: "approve_milestones",
       title: "Approve a milestone on the roadmap",
-      detail: `${plural(stories.milestones, "milestone")} not reviewed yet; an approved one's epics become stories`,
+      detail: `${plural(stories.milestones, "milestone")} not reviewed yet; an approved one's epics get child tickets`,
       href: `${p}/roadmap`,
       linkLabel: "Open the roadmap",
     });

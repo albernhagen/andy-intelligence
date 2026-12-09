@@ -12,7 +12,7 @@ Needs you: <!-- ≤ 25 words: a step only Andy can take -->
 
 ## Why
 
-<!-- Slice as `ID: title`, e.g. "M1.2: Ticket core", and its "Done when". Never a bare ID. -->
+<!-- Ticket as `ID: title`, e.g. "M1.2: Ticket core", and its "Done when". Never a bare ID. -->
 
 ## Risks
 
