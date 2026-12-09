@@ -86,6 +86,13 @@ runs:
     - if: steps.trivy.outputs.skip != 'true'
       uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
+    # The UTC date as APT_REFRESH, as deploy passes it, so the scan sees today's Debian fixes
+    # and the same image deploy builds (AI-699).
+    - id: apt-refresh
+      if: steps.trivy.outputs.skip != 'true'
+      shell: bash
+      run: echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
     # Same context and Dockerfile as deploy.yml, loaded into the local daemon instead of pushed.
     # Reads deploy's layer cache; writes none, so a PR can't seed the cache deploy builds from.
     - if: steps.trivy.outputs.skip != 'true'
@@ -95,6 +102,7 @@ runs:
         push: false
         load: true
         tags: image-scan:local
+        build-args: APT_REFRESH=${{ steps.apt-refresh.outputs.date }}
         cache-from: type=gha
 
     - name: trivy image (fails on fixable high/critical)

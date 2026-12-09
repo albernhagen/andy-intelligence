@@ -90,6 +90,27 @@
       ],
       "appliesIf": [],
       "doneIf": [{ "path": "eslint.config.js", "contains": "glossary: {" }]
+    },
+    {
+      "id": "dockerfile-apt-refresh",
+      "title": "Refresh Debian security fixes daily in the image",
+      "source": "AI-699",
+      "body": "The deploy's image scan can block every deploy when Debian publishes a security fix: the Dockerfile's `apt-get upgrade` layer comes from the build cache, so the fix never lands (AI-699). The baseline's deploy and preview workflows now pass the UTC date as build arg `APT_REFRESH`. Make the Dockerfile use it: right above the final stage's `RUN apt-get update ... apt-get upgrade` line add `ARG APT_REFRESH=unset`, and start that RUN with `echo \"apt refresh: ${APT_REFRESH}\" && `. Copy the exact lines from template/docker/Dockerfile in albernhagen/andy-intelligence. Keep the repo's own build steps.",
+      "acceptanceCriteria": [
+        "The Dockerfile's apt-get upgrade RUN shall use the APT_REFRESH build arg"
+      ],
+      "appliesIf": [
+        {
+          "path": "Dockerfile",
+          "contains": "apt-get upgrade"
+        }
+      ],
+      "doneIf": [
+        {
+          "path": "Dockerfile",
+          "contains": "APT_REFRESH"
+        }
+      ]
     }
   ]
 }
