@@ -62,6 +62,25 @@ describe("baseline settings", () => {
     expect(proposal.files.map((f) => f.path)).toContain(".github/workflows/ci.yml");
   });
 
+  it("GivenAnOlderUpdatePrOpen_WhenOpened_ThenItIsLinkedAndOpenUpdatePrStaysOffered", async () => {
+    const h = await open();
+    await h.codeHost.proposeFiles(TARGET, {
+      branch: "baseline/update-aaaaaaa",
+      message: "Project baseline update",
+      title: "Project baseline update",
+      body: "",
+      files: [{ path: "lefthook.yml", content: "x\n" }],
+    });
+    const link = await screen.findByRole(
+      "link",
+      { name: /PR #\d+ is open but doesn't hold this version/ },
+      { timeout: 5000 },
+    );
+    expect(link.getAttribute("href")).toMatch(/^https:\/\//);
+    expect(screen.getByRole("button", { name: "Open update PR" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Review and merge/ })).toBeNull();
+  });
+
   it("GivenAPlatformCatchUp_WhenOpened_ThenItsTicketIsLinkedAndStartOpensOneWhenOff", async () => {
     const h = await open();
     const files = sourceFiles();
