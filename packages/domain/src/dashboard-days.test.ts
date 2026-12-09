@@ -187,6 +187,35 @@ describe("DashboardRunDays (AI-624)", () => {
     expect(listed).toHaveBeenCalledTimes(2);
   });
 
+  it("GivenChatTurnsEndedOnTheirOutputCap_WhenRead_ThenEachStepCountsThem", async () => {
+    const { runs, days } = await setup();
+    const chatTurn = async (stoppedAtCap: boolean | null) => {
+      const r = await runs.create({
+        projectId: "ai",
+        ticketId: null,
+        step: "epic-chat",
+        route: { harness: "direct", provider: "claude-api", model: "claude-opus-5-5" },
+        tier: null,
+      });
+      await runs.update(
+        r.id,
+        { status: "succeeded", endedAt: "2026-12-01T10:00:00.000Z", usage: USAGE, stoppedAtCap },
+        ["queued"],
+      );
+    };
+    await chatTurn(true);
+    await chatTurn(false);
+    await chatTurn(null);
+
+    const read = await days.forDays("ai", new Date(D1), new Date("2026-12-01T23:00:00.000Z"));
+    const sum = sumRunDays(read.days);
+    expect(sum.cost.cappedTurns).toBe(1);
+    expect(sum.byStep.find((s) => s.step === "epic-chat")).toMatchObject({
+      runs: 3,
+      cappedTurns: 1,
+    });
+  });
+
   it("GivenFiveThousandTasksInAWindow_WhenRead_ThenEveryFigureIsComplete", async () => {
     const { runs, days } = await setup();
     const ended = Array.from({ length: 5_000 }, (_, i) => ({

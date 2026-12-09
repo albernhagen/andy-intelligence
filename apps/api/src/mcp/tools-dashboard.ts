@@ -21,7 +21,7 @@ export function registerDashboardTools(
     "dashboard",
     {
       description:
-        "The Dashboards page's figures, computed on request. Without `project`: delivery (tickets by stage per week, lead time, rework, CI green on first try, review blockers) and cost per week, summed across projects and then per project. With `project`: that project's delivery, cost and costliest agent tasks, plus its DORA metrics over 30 and 90 days (deploy frequency, lead time, change failure rate, time to restore). Read-only.",
+        "The Dashboards page's figures, computed on request. Without `project`: delivery (tickets by stage per week, lead time, rework, CI green on first try, review blockers) and cost per week (per step and size; `cappedTurns`: chat turns cut off at their output cap), summed across projects and then per project. With `project`: that project's delivery, cost and costliest agent tasks, plus its DORA metrics over 30 and 90 days (deploy frequency, lead time, change failure rate, time to restore). Read-only.",
       inputSchema: {
         project: z
           .string()

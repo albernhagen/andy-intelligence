@@ -294,6 +294,7 @@ export class ChatService {
           tokensOut: result.usage?.outputTokens ?? null,
           costUsd: estimate === null ? null : estimate / 1_000_000,
           costIsEstimate: true,
+          stoppedAtCap: result.stop === "max_tokens",
         },
         ["running"],
       );
@@ -442,6 +443,7 @@ export class ChatService {
           tokensOut: result.usage?.outputTokens ?? null,
           costUsd: micro === null ? null : micro / 1_000_000,
           costIsEstimate: true,
+          stoppedAtCap: result.stop === "max_tokens",
         },
         ["running"],
       );

@@ -11,6 +11,7 @@ import type {
   ProjectDashboard,
   Stage,
 } from "@andy/contracts";
+import { CappedChatTurns, ChartCard } from "@/components/DashboardCards";
 import { DoraPanel } from "@/components/DoraPanel";
 import { SpendPanel } from "@/components/spend/SpendPanel";
 import { PageHeader } from "@/components/PageHeader";
@@ -172,6 +173,7 @@ function DashboardBody({
         <CiGreen weeks={data.weeks} partial={partial} />
       </div>
       <CostCharts weeks={data.weeks} partial={partial} />
+      <CappedChatTurns weeks={data.weeks} partial={partial} />
       <ExpensiveRuns runs={data.expensiveRuns} partial={partial} />
       {projects && <ProjectBreakdown projects={projects} />}
     </>
@@ -182,39 +184,6 @@ const isEmpty = (data: ProjectDashboard | Dashboard) =>
   data.weeks.every(
     (w) => w.cost.runs === 0 && Object.values(w.ticketsByStage).every((n) => n === 0),
   );
-
-/** A titled chart card; says when its figure is partial, or shows `empty` instead of a chart. */
-function ChartCard(props: {
-  title: string;
-  figures: DashboardFigure[];
-  partial: Set<DashboardFigure>;
-  empty: string | null;
-  note?: ReactNode;
-  children: ReactNode;
-}) {
-  const isPartial = props.figures.some((f) => props.partial.has(f));
-  return (
-    <section
-      aria-label={props.title}
-      className="min-w-0 space-y-2 rounded-lg border border-border bg-raised p-3"
-    >
-      <h3 className="flex items-center gap-2 text-sm font-semibold">
-        {props.title}
-        {isPartial && <Badge variant="attention">Partial: a read cap was reached</Badge>}
-      </h3>
-      {props.empty ? (
-        // No axes for an empty figure: what is missing, in the chart's place.
-        <div className="flex h-48 flex-col items-center justify-center gap-1 text-center">
-          <p className="font-medium">Nothing to chart yet</p>
-          <p className="max-w-xs text-sm text-muted-foreground">{props.empty}</p>
-        </div>
-      ) : (
-        props.children
-      )}
-      {props.note && <p className="text-xs text-muted-foreground">{props.note}</p>}
-    </section>
-  );
-}
 
 function TicketsByStage({
   weeks,
