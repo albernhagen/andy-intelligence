@@ -10,6 +10,7 @@ import {
   PROJECT_CACHE_MAX_AGE_MS,
   PROJECT_CACHE_MAX_ENTRIES,
   ProjectReadCache,
+  bumpAllOnWrite,
   bumpOnWrite,
 } from "./project-versions";
 
@@ -76,6 +77,19 @@ describe("bumpOnWrite", () => {
   });
 });
 
+describe("bumpAllOnWrite (AI-708)", () => {
+  it("GivenAStoreWithListedWrites_WhenOneLands_ThenOnlyItMovesTheAllProjectsCounter", async () => {
+    const versions = new InMemoryProjectVersions();
+    const raw = { put: async (v: number) => v, get: async () => 1, size: 3 };
+    const store = bumpAllOnWrite(raw, ["put"], versions);
+    expect(await store.get()).toBe(1);
+    expect(store.size).toBe(3);
+    expect(await versions.get(ALL_PROJECTS)).toBe(0);
+    expect(await store.put(2)).toBe(2);
+    expect(await versions.get(ALL_PROJECTS)).toBe(1);
+  });
+});
+
 describe("ProjectReadCache", () => {
   const counting = () => {
     let loads = 0;
@@ -112,11 +126,11 @@ describe("ProjectReadCache", () => {
     let now = 0;
     const cache = new ProjectReadCache(new InMemoryProjectVersions(), () => now);
     const c = counting();
-    await cache.get(ALL_PROJECTS, "needs-you", c.load, 60_000);
+    await cache.allProjects("needs-you", c.load);
     now = 59_999;
-    expect(await cache.get(ALL_PROJECTS, "needs-you", c.load, 60_000)).toBe(1);
+    expect(await cache.allProjects("needs-you", c.load)).toBe(1);
     now = 60_000;
-    expect(await cache.get(ALL_PROJECTS, "needs-you", c.load, 60_000)).toBe(2);
+    expect(await cache.allProjects("needs-you", c.load)).toBe(2);
   });
 
   it("GivenTheVersionReadFails_WhenRead_ThenLoadedUncachedAndLogged", async () => {

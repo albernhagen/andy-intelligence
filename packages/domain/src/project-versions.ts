@@ -86,6 +86,35 @@ function withBumps<T extends object>(
   });
 }
 
+/**
+ * `store` with each of `writes` moving the all-projects counter after it lands (AI-708): for the
+ * stores a cached all-projects view reads besides tickets and agent tasks (milestones, their
+ * reviews, epic breakdowns, config changes), so the view's next poll loads fresh.
+ */
+export function bumpAllOnWrite<T extends object>(
+  store: T,
+  writes: readonly (keyof T & string)[],
+  versions: ProjectVersions,
+): T {
+  const listed = new Set<string | symbol>(writes);
+  return new Proxy(store, {
+    get(t, prop, receiver) {
+      const value: unknown = Reflect.get(t, prop, receiver);
+      if (typeof value !== "function") return value;
+      const fn = value as (...args: unknown[]) => Promise<unknown>;
+      if (!listed.has(prop)) return fn.bind(t);
+      return async (...args: unknown[]) => {
+        const result = await fn.apply(t, args);
+        await bumpLogged(versions, ALL_PROJECTS, String(prop));
+        return result;
+      };
+    },
+  });
+}
+
+/** Longest a cached all-projects view is served with no change counted (AI-707, ADR-0028). */
+const ALL_PROJECTS_VIEW_MAX_AGE_MS = 60_000;
+
 /** Bumps one counter; a failure is logged, never thrown (the cache's age cap bounds the lag). */
 export async function bumpLogged(versions: ProjectVersions, projectId: string, write: string) {
   try {
@@ -129,6 +158,16 @@ export class ProjectReadCache {
    * otherwise `load`'s result (given that counter), cached under the counter read before loading (a write during the
    * load bumps past it, so the next call loads again).
    */
+  /**
+   * A view over every project (the inbox, the all-projects roadmap, the config-change list),
+   * kept for one value of the all-projects counter and a minute at most (AI-707, AI-708): an
+   * unchanged poll reads that counter only. `view` names the caller too, so nobody is served
+   * another's answer.
+   */
+  allProjects<T>(view: string, load: () => Promise<T>): Promise<T> {
+    return this.get(ALL_PROJECTS, view, load, ALL_PROJECTS_VIEW_MAX_AGE_MS);
+  }
+
   async get<T>(
     projectId: string,
     view: string,

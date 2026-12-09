@@ -86,6 +86,7 @@ import {
   DoraReader,
   RoadmapReader,
   CostEstimates,
+  bumpAllOnWrite,
   bumpOnWrite,
   recordCostsOnRunEnd,
   recordDaysOnRunEnd,
@@ -311,8 +312,26 @@ export function createServices(raw: AppDeps): Services {
     runs: recordDaysOnRunEnd(recordCostsOnRunEnd(notified.runs, ticketCosts), dashboardDays),
   };
   const versions = costed.projectVersions;
+  // AI-708: the other stores the cached roadmap and config-change list read move the
+  // all-projects counter on each write.
   const bumped = versions
-    ? { ...costed, ...bumpOnWrite(costed.tracker, costed.runs, versions) }
+    ? {
+        ...costed,
+        ...bumpOnWrite(costed.tracker, costed.runs, versions),
+        milestones:
+          costed.milestones && bumpAllOnWrite(costed.milestones, ["create", "replace"], versions),
+        milestoneReviews:
+          costed.milestoneReviews && bumpAllOnWrite(costed.milestoneReviews, ["put"], versions),
+        epicBreakdowns:
+          costed.epicBreakdowns && bumpAllOnWrite(costed.epicBreakdowns, ["put"], versions),
+        configChanges:
+          costed.configChanges &&
+          bumpAllOnWrite(
+            costed.configChanges,
+            ["createPending", "decide", "appendReason", "refreshDiff", "setScope", "route"],
+            versions,
+          ),
+      }
     : costed;
   // ADR-0164: every ticket write keeps its epic's stage in step; the epic's write bumps too.
   // AI-483: an epic reaching Done may finish its milestone, which starts the milestone's review.
