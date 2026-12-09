@@ -72,6 +72,12 @@ describe("glossary/terms", () => {
       { code: 'const r = "/api/story-list/story/x.story.json items-story";', options: terms },
       { code: 'if (s.id === "story") f(); switch (k) { case "story": break; }', options: terms },
       { code: 'log("INFO", "story opened"); console.log(`story ${x}`);', options: terms },
+      { code: "const key = `story:${id}`;", options: terms },
+      {
+        code: 'console.log(JSON.stringify({ message: "story read", n: f("story x") }));',
+        options: terms,
+      },
+      { code: 'describe("story service", () => {});', options: terms },
       { code: 'const k = ["story", id]; const h = "/p/x/settings#story";', options: terms },
       { code: 'const s = { id: "story", kind: "story", title: "Ticket" };', options: terms },
       { code: 'function f() { return "story"; } const g = () => "story";', options: terms },
@@ -97,6 +103,7 @@ describe("glossary/terms", () => {
         options: terms,
         errors: [{ messageId: "synonym" }, { messageId: "synonym" }],
       },
+      { code: "const m = `story ${id}`;", options: terms, errors: [{ messageId: "synonym" }] },
       {
         code: 'const l = <b aria-label="Open the story" />;',
         options: terms,

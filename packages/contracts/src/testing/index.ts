@@ -848,7 +848,7 @@ export function quotaStoreContract(
       expect(await store.latest("google-sub")).toEqual([]);
     });
 
-    // AI-74: Andy clears a reading that holds dispatch at the reserve.
+    // AI-74: Andy clears a reading that holds auto-build at the reserve.
     const by = { by: "andy@example.com", at: "2026-11-08T12:30:00.000Z" };
     const held = { window: "5h" as const, takenAt: "2026-11-08T12:00:00.000Z" };
 

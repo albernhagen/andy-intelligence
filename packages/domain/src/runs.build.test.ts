@@ -222,14 +222,14 @@ describe("RunService build runs", () => {
       failure: { cause: "executor_limit", evidence: why, platform: true },
     });
     const advice = needsYouAdvice(flagged)!;
-    expect(advice.headline).toBe("The executor refused the build task's change");
+    expect(advice.headline).toBe("The platform refused the build task's change");
     expect(needsYouAction(advice, null)?.kind).not.toBe("start");
     const comments = (await tracker.listEvents(projectId, ticket.id)).map((e) => e.body ?? "");
     expect(comments.some((b) => b.startsWith(`The build task failed. ${why}`))).toBe(true);
     expect(
       comments.some((b) =>
         b.endsWith(
-          "The platform is at fault (executor limit): starting it again won't help until that is fixed.",
+          "The platform is at fault (platform limit): starting it again won't help until that is fixed.",
         ),
       ),
     ).toBe(true);

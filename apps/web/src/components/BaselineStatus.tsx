@@ -221,13 +221,20 @@ function RepoBaseline({
           </code>
         </p>
       )}
-      {record && <ApplySettings projectId={projectId} repo={status.repo} />}
+      {record && (
+        <ApplySettings
+          projectId={projectId}
+          repo={status.repo}
+          differ={drift.length}
+          openPr={status.openPr?.current ? status.openPr : null}
+        />
+      )}
     </div>
   );
 }
 
 const APPLY_TEXT = {
-  applied: "Settings applied.",
+  applied: "Settings applied",
   incomplete: "Some settings weren't applied",
   failed: "Not applied",
   timed_out: "Not applied in time",
@@ -236,38 +243,102 @@ const APPLY_TEXT = {
 /**
  * Apply settings (AI-694): the App applies the platform GitHub settings (ruleset and required
  * checks included) for the version this repo records. The same apply runs when an update PR
- * merges; this retries one that couldn't finish, and clears its Needs-you ticket.
+ * merges; this retries one that couldn't finish, and clears its Needs-you ticket. AI-705: it
+ * says what it wrote, the required checks now, the ticket it closed, and that files are the
+ * update PR's job, so a card whose file list doesn't change doesn't look like nothing happened.
  */
-function ApplySettings({ projectId, repo }: { projectId: string; repo: string }) {
+function ApplySettings({
+  projectId,
+  repo,
+  differ,
+  openPr,
+}: {
+  projectId: string;
+  repo: string;
+  differ: number;
+  /** The open update PR for the latest version (merging it clears the drift), or null. */
+  openPr: { number: number; url: string } | null;
+}) {
   const apply = useApplyBaselineSettings(projectId);
   const out = apply.data;
+  const prLink = openPr && (
+    <a className="underline" href={openPr.url} target="_blank" rel="noreferrer">
+      PR #{openPr.number}
+    </a>
+  );
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <Button
-        size="sm"
-        variant="outline"
-        disabled={apply.isPending}
-        onClick={() => apply.mutate(repo)}
-      >
-        {apply.isPending ? "Applying…" : "Apply settings"}
-      </Button>
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={apply.isPending}
+          onClick={() => apply.mutate(repo)}
+        >
+          {apply.isPending ? "Applying…" : "Apply settings"}
+        </Button>
+        {apply.error && <span className="text-xs text-destructive">{errorText(apply.error)}</span>}
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Applies this repo's GitHub settings (ruleset, required checks, labels, security, Actions)
+        for the version it records. It runs on its own when an update PR merges; use it when that
+        apply didn't finish. It never changes files
+        {differ > 0 && openPr ? (
+          <>: the files above clear when {prLink} merges.</>
+        ) : differ > 0 ? (
+          <>: the files above clear when an update PR merges.</>
+        ) : (
+          "."
+        )}
+      </p>
       {out && (
-        <span className={out.result === "applied" ? "text-xs" : "text-xs text-destructive"}>
-          {APPLY_TEXT[out.result]}
-          {out.error ? `: ${out.error}` : ""}
-          {out.ticket && (
-            <>
-              {" "}
-              (<TicketKey ticketKey={out.ticket} projectId={projectId} />)
-            </>
+        <div
+          role="status"
+          aria-label={`${repo} Apply settings result`}
+          className="space-y-1 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs"
+        >
+          <p className={out.result === "applied" ? "font-medium" : "font-medium text-destructive"}>
+            {APPLY_TEXT[out.result]}
+            {out.error ? `: ${out.error}` : ""}
+            {out.result === "applied" && out.changed.length === 0
+              ? ": they already matched, nothing changed."
+              : out.result === "applied"
+                ? `: ${out.changed.join(", ")}.`
+                : ""}
+          </p>
+          {out.requiredChecks && (
+            <p>
+              Required checks now:{" "}
+              {out.requiredChecks.length === 0
+                ? "none"
+                : out.requiredChecks.map((c, i) => (
+                    <span key={c}>
+                      {i > 0 && ", "}
+                      <code>{c}</code>
+                    </span>
+                  ))}
+            </p>
           )}
-        </span>
+          {out.closedTicket && (
+            <p>
+              Closed <TicketKey ticketKey={out.closedTicket} projectId={projectId} />: Platform
+              GitHub settings not applied.
+            </p>
+          )}
+          {out.ticket && (
+            <p>
+              The reason is on <TicketKey ticketKey={out.ticket} projectId={projectId} />.
+            </p>
+          )}
+          {differ > 0 && (
+            <p className="text-muted-foreground">
+              {differ} {differ === 1 ? "file still differs" : "files still differ"}: settings don't
+              change files.{" "}
+              {openPr ? <>Merge {prLink} to bring them up to date.</> : "Open an update PR above."}
+            </p>
+          )}
+        </div>
       )}
-      {apply.error && <span className="text-xs text-destructive">{errorText(apply.error)}</span>}
-      <span className="text-xs text-muted-foreground">
-        Applies the GitHub settings for the version this repo records. It runs on its own when an
-        update PR merges; use it when that apply didn't finish.
-      </span>
     </div>
   );
 }

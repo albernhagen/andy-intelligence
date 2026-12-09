@@ -132,5 +132,14 @@ export const BaselineSettingsResult = z.object({
   result: z.enum(["applied", "incomplete", "failed", "timed_out"]),
   error: z.string().nullable(),
   ticket: z.string().nullable(),
+  /**
+   * AI-705: the settings the App wrote, in words (`Ruleset "protect-main"`, `Label "agent"`,
+   * `Security settings`); empty when every setting already matched.
+   */
+  changed: z.array(z.string()),
+  /** AI-705: the checks the default-branch ruleset requires after the apply; null when unread. */
+  requiredChecks: z.array(z.string()).nullable(),
+  /** AI-705: the "Platform GitHub settings not applied" Needs-you ticket this apply closed. */
+  closedTicket: z.string().nullable(),
 });
 export type BaselineSettingsResult = z.infer<typeof BaselineSettingsResult>;

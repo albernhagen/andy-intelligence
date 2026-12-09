@@ -6,6 +6,7 @@ import {
 } from "@andy/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  ALL_PROJECTS,
   PROJECT_CACHE_MAX_AGE_MS,
   PROJECT_CACHE_MAX_ENTRIES,
   ProjectReadCache,
@@ -41,6 +42,15 @@ describe("bumpOnWrite", () => {
     });
     await runs.update(run.id, { status: "running" }, ["queued"]);
     expect(await versions.get("ai")).toBe(7);
+    // AI-707: the all-projects counter moves with every one of them.
+    expect(await versions.get(ALL_PROJECTS)).toBe(7);
+  });
+
+  it("GivenANewProject_WhenCreated_ThenOnlyTheAllProjectsCounterMoves", async () => {
+    const { tracker, versions } = await setup();
+    await tracker.createProject({ name: "Medi", key: "MEDI" });
+    expect(await versions.get(ALL_PROJECTS)).toBe(1);
+    expect(await versions.get("medi")).toBe(0);
   });
 
   it("GivenOnlyReads_WhenCalled_ThenTheVersionStays", async () => {
@@ -96,6 +106,17 @@ describe("ProjectReadCache", () => {
     await cache.get("ai", "board", c.load);
     now = PROJECT_CACHE_MAX_AGE_MS;
     expect(await cache.get("ai", "board", c.load)).toBe(2);
+  });
+
+  it("GivenAShorterMaxAge_WhenItPasses_ThenLoadedAgain", async () => {
+    let now = 0;
+    const cache = new ProjectReadCache(new InMemoryProjectVersions(), () => now);
+    const c = counting();
+    await cache.get(ALL_PROJECTS, "needs-you", c.load, 60_000);
+    now = 59_999;
+    expect(await cache.get(ALL_PROJECTS, "needs-you", c.load, 60_000)).toBe(1);
+    now = 60_000;
+    expect(await cache.get(ALL_PROJECTS, "needs-you", c.load, 60_000)).toBe(2);
   });
 
   it("GivenTheVersionReadFails_WhenRead_ThenLoadedUncachedAndLogged", async () => {

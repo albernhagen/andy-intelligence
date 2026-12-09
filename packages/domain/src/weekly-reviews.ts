@@ -184,7 +184,7 @@ export interface PassResult {
 /** Why a project starts no weekly review at all, or null. Pure. */
 export function projectSkipReason(project: Project): string | null {
   if (!project.enabled) return "the project is disabled";
-  if (project.paused) return "dispatch is paused";
+  if (project.paused) return "auto-build is paused";
   if (project.repos.length === 0) return "the project has no repo";
   return null;
 }

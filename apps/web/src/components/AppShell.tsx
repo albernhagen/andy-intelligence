@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { PhonePauseButton } from "@/components/DispatchControls";
 import { LiveUpdatesBanner } from "@/components/LiveUpdatesBanner";
+import { NewVersionBanner } from "@/components/NewVersionBanner";
 import { QuotaBanner } from "@/components/QuotaBanner";
 import { QuotaGauge, QuotaMeters } from "@/components/QuotaGauge";
 import { Kbd } from "@/components/ui/kbd";
@@ -130,6 +131,7 @@ function ShellLayout() {
           </div>
         </header>
         <WriteProgress />
+        <NewVersionBanner />
         <LiveUpdatesBanner />
         <QuotaBanner />
         <main className="px-4 py-4 pb-[calc(5rem+env(safe-area-inset-bottom))]">
@@ -159,6 +161,7 @@ function ShellLayout() {
       />
       <div className="min-w-0 flex-1">
         <WriteProgress />
+        <NewVersionBanner />
         <LiveUpdatesBanner />
         <QuotaBanner />
         <main className="px-4 py-4 sm:px-6">

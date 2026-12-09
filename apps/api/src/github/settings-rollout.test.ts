@@ -7,9 +7,11 @@ import {
 } from "@andy/contracts";
 import { systemReasonOf } from "@andy/domain";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CONFIG_FILES } from "../../../../platform/baseline/github.mjs";
+import { CONFIG_FILES, type Gh } from "../../../../platform/baseline/github.mjs";
 import { BASELINE_SOURCE } from "./registration";
 import {
+  describeWrite,
+  liveRequiredChecks,
   MAX_ROLLOUT_REPOS,
   LEGACY_NEEDS_YOU_TITLE,
   NEEDS_YOU_TITLE,
@@ -228,7 +230,12 @@ describe("SettingsRollout", () => {
       override applyTo = async () => [{ section: "repo", status: "ok" as const, diffs: [] }];
     }
     expect(await new Ok(host, tracker).rollOut(SHA, "v1.4.0")).toEqual([
-      { repo: WEB, result: "applied", sections: [{ section: "repo", status: "ok", diffs: [] }] },
+      {
+        repo: WEB,
+        result: "applied",
+        sections: [{ section: "repo", status: "ok", diffs: [] }],
+        changed: [],
+      },
     ]);
     expect(await tracker.listTickets("web")).toEqual([]);
   });
@@ -718,7 +725,7 @@ describe("SettingsRollout Apply settings (AI-694)", () => {
       .spyOn(rollout, "applyTo")
       .mockResolvedValue([{ section: "ruleset", status: "ok", diffs: [] }]);
     const result = await rollout.applyRecorded(WEB, "main");
-    expect(result).toMatchObject({ repo: WEB, result: "applied" });
+    expect(result).toMatchObject({ repo: WEB, result: "applied", closedTicket: flagged?.key });
     expect(apply).toHaveBeenCalledOnce();
     const [after] = await tracker.listTickets("web");
     expect(after?.stage).toBe("done");
@@ -741,6 +748,38 @@ describe("SettingsRollout Apply settings (AI-694)", () => {
     expect(ticket?.body).not.toContain(`apply ${WEB}`);
   });
 
+  it("GivenSettingsWritten_WhenApplied_ThenWhatChangedIsNamedOnce_AndTheRequiredChecksRead", async () => {
+    const live = {
+      rules: [
+        {
+          type: "required_status_checks",
+          parameters: { required_status_checks: [{ context: "test" }, { context: "lint" }] },
+        },
+      ],
+    };
+    class Writes extends SettingsRollout {
+      override applyTo: SettingsRollout["applyTo"] = async (repoName, _base, stop) => {
+        const gh = (this as unknown as { ghFor: (r: string, s: unknown) => Gh }).ghFor(
+          repoName,
+          stop,
+        );
+        await gh("PUT", `repos/${repoName}/rulesets/1`, { name: "protect-main", rules: [] });
+        await gh("PUT", `repos/${repoName}/rulesets/1`, { name: "protect-main", rules: [] });
+        await gh("POST", `repos/${repoName}/labels`, { name: "agent", color: "000000" });
+        return [{ section: "ruleset", status: "ok", diffs: [], live }];
+      };
+    }
+    const result = await new Writes(host, tracker).applyRecorded(WEB, "main");
+    expect(result).toMatchObject({
+      result: "applied",
+      changed: ['Ruleset "protect-main"', 'Label "agent"'],
+    });
+    expect(result?.result === "applied" && liveRequiredChecks(result.sections)).toEqual([
+      "lint",
+      "test",
+    ]);
+  });
+
   it("GivenARecordNotOnTheSourceMain_WhenApplied_ThenNothingIsWritten", async () => {
     host.commitRanges.set(`${SHA}...main`, {
       status: "diverged",
@@ -755,5 +794,22 @@ describe("SettingsRollout Apply settings (AI-694)", () => {
     const rollout = new SettingsRollout(host, tracker);
     expect(await rollout.applyRecorded(BASELINE_SOURCE, "main")).toBeNull();
     expect(await rollout.applyRecorded(MEDI, "main")).toBeNull();
+  });
+});
+
+describe("describeWrite (AI-705)", () => {
+  it("GivenEachKindOfWrite_WhenDescribed_ThenItIsNamedInWords", () => {
+    expect(describeWrite("PUT", "rulesets/7", { name: "protect-main" })).toBe(
+      'Ruleset "protect-main"',
+    );
+    expect(describeWrite("POST", "labels", { name: "agent" })).toBe('Label "agent"');
+    expect(describeWrite("PUT", "actions/permissions", {})).toBe("Actions permissions");
+    expect(describeWrite("PUT", "vulnerability-alerts", undefined)).toBe("Security settings");
+    expect(describeWrite("PATCH", "", { security_and_analysis: {} })).toBe("Security settings");
+    expect(describeWrite("PATCH", "", { allow_merge_commit: false })).toBe("Repo settings");
+  });
+
+  it("GivenNoRulesetSection_WhenRequiredChecksRead_ThenNull", () => {
+    expect(liveRequiredChecks([{ section: "labels", status: "ok", diffs: [] }])).toBeNull();
   });
 });

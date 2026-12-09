@@ -32,7 +32,7 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
  *
  * Ideas are never refined. An Up-next ticket waits when it has no open questions, isn't flagged
  * Needs-you, and any of: it entered Up next since its last refine; Andy answered a
- * promoted assumption; or its last refine succeeded and the Definition of Ready is still unmet
+ * promoted assumption; or its last refine succeeded and the Ready checklist is still unmet
  * after his answers. A failed refine is never retried here: it flags Needs-you and Andy decides.
  *
  * `askHeld` asks held gaps (AI-75, ADR-0087) as far as the question caps allow; the API calls it
@@ -206,7 +206,7 @@ export class RefineDispatcher {
     if (counted >= MAX_REFINE_RUNS_PER_TICKET) {
       const still = dor.met
         ? ""
-        : ` and the Definition of Ready still misses: ${dor.missing.join(", ")}`;
+        : ` and the Ready checklist still misses: ${dor.missing.join(", ")}`;
       await this.flag(
         ticket,
         `Refine ran ${counted} times${still}. Refine with Claude on the ticket to finish it.`,

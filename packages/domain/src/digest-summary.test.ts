@@ -460,7 +460,7 @@ describe("DigestSummaryService (AI-323)", () => {
     await tracker.updateProject(project.id, { paused: true });
 
     const waiting = await service().forDigest(project.id, OWNER);
-    expect(waiting).toMatchObject({ state: "waiting", reason: "dispatch is paused for AI" });
+    expect(waiting).toMatchObject({ state: "waiting", reason: "auto-build is paused for AI" });
     expect(await runs.listActive(project.id)).toEqual([]);
 
     await tracker.updateProject(project.id, { paused: false });
@@ -472,7 +472,7 @@ describe("DigestSummaryService (AI-323)", () => {
     const unset = service({
       requestDigestSummary: () =>
         Promise.reject(
-          new DomainError("executor_unavailable", "no executor: connect GitHub first"),
+          new DomainError("executor_unavailable", "nowhere to run it: connect GitHub first"),
         ),
     });
 

@@ -167,7 +167,8 @@ function matchRules(lines: readonly string[], trusted: boolean) {
  */
 export function classifyFailure(input: FailureInput): RunFailure {
   const before = input.platformFailure === true;
-  if (input.lost) return result("runner_lost", input.error ?? "the runner went away");
+  if (input.lost)
+    return result("runner_lost", input.error ?? "your computer (local runner) went away");
   const failed = (input.verification ?? []).filter((c) => !c.passed);
   const checkLines = failed.flatMap((c) => linesOf(c.output).map((l) => `${c.command}: ${l}`));
   // The executor writes the report itself when it failed before the agent ran.
@@ -189,7 +190,7 @@ export function classifyFailure(input: FailureInput): RunFailure {
     if (hit) return result(hit.cause, hit.hit, before);
   }
   if (before)
-    return result("setup_failed", lines[0] ?? "the executor failed before the agent ran", true);
+    return result("setup_failed", lines[0] ?? "the platform failed before the agent ran", true);
   const first = failed[0];
   if (first) {
     const tail = linesOf(first.output).at(-1);

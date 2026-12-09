@@ -34,3 +34,5 @@ One check decides whether a caller may read a project, for API routes and MCP to
 **Create a project (AI-297):** `POST /api/projects` and MCP `create_project` both call `ProjectService.register`, which requires the owner action `register_project`; it validates the key and repos and stores the project, starting nothing.
 
 **Milestones (AI-304, ADR-0131):** `…/milestones` routes and MCP `list_milestones`, `create_milestone`, `edit_milestone`, `set_milestone_status`, `set_epic_milestone` name their project, so this check covers them. Reads are open to project readers; writes need the owner action `change_milestones`, and attaching refuses another project's milestone. Ticket edits (PATCH, `edit_ticket`) can't set a milestone. Agent tasks have no MCP tools.
+
+**Cached inbox (AI-707):** `GET /api/needs-you` keeps its answer per caller (the key holds the uid) for at most 60 s, so a caller never gets another's inbox. When members exist (M8.5), a removed member can still see their last inbox for up to 60 s unless the write that removes access moves the all-projects counter (`_all`); that write must.

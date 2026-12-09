@@ -265,7 +265,7 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["refine", "build"],
   },
   {
-    action: "Worker and executor",
+    action: "Worker and Runs on",
     routes: [`GET ${T}/worker`, `PUT ${T}/worker`, `GET ${T}/executor`, `PUT ${T}/executor`],
     tools: ["status", "set_worker", "set_executor"],
   },
@@ -532,23 +532,23 @@ export const PARITY: readonly ParityEntry[] = [
     note: "One service (`RunService.requestProjectTask`, AI-134), same caps and refusals (AI-320). The web starts plan-project from the project settings' Project plan card and ideate from the board (AI-299).",
   },
   {
-    action: "List local runners",
+    action: "List your computers (local runners)",
     routes: ["GET /api/runners"],
     tools: ["list_runners"],
-    note: "One service (`RunnerService.list`), never a secret; listing over MCP is ADR-0135. Registering stays web only (see Register a runner).",
+    note: "One service (`RunnerService.list`), never a secret; listing over MCP is ADR-0135. Registering stays web only (see Register a local runner).",
   },
   {
-    action: "Revoke a runner",
+    action: "Revoke a local runner",
     routes: ["POST /api/runners/:runnerId/revoke"],
     tools: ["revoke_runner"],
     note: "One service (`RunnerService.revoke`), owner only (`revoke_runner`), same log; revoking over MCP is ADR-0143.",
   },
   // ── One side on purpose ─────────────────────────────────────────────────────
   {
-    action: "Register a runner",
+    action: "Register a local runner",
     routes: ["POST /api/runners"],
     tools: [],
-    oneSide: "Returns the runner secret once; a secret must not land in a chat transcript.",
+    oneSide: "Returns the local runner's secret once; a secret must not land in a chat transcript.",
   },
   {
     action: "OAuth consent",
@@ -589,7 +589,7 @@ export const PARITY: readonly ParityEntry[] = [
  * action means adding its name here; a ticket, question, plan, milestone or run action can't be.
  */
 export const WEB_ONLY_ALLOWED: ReadonlySet<string> = new Set([
-  "Register a runner",
+  "Register a local runner",
   "OAuth consent",
   "GitHub App setup",
 ]);

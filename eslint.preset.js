@@ -91,6 +91,7 @@ const CODE_ATTRIBUTE =
 // Keys whose string value is shown as copy.
 const COPY_KEY =
   /^(title|label|text|message|description|placeholder|alt|tooltip|heading|headline|summary|caption|what)$/;
+const CODE_CALLS = new Set(["log", "describe", "it", "test"]);
 const isCodeString = (node) => {
   const p = node.parent;
   if (!p) return false;
@@ -116,6 +117,10 @@ const isCodeString = (node) => {
   if (node.type === "Literal" && !shown && /^[a-z][a-z0-9_-]*$/.test(String(node.value))) {
     return true;
   }
+  // A template with no space anywhere in its text (`dispatch:${id}`, `runner:${id}`): a key.
+  if (p.type === "TemplateLiteral" && p.quasis.every((q) => !/\s/.test(q.value.cooked ?? ""))) {
+    return true;
+  }
   if (p.type === "ImportDeclaration" || p.type === "ExportNamedDeclaration") return true;
   if (p.type === "ExportAllDeclaration" || p.type === "ImportExpression") return true;
   if (p.type === "TSLiteralType" || p.type === "TSExternalModuleReference") return true;
@@ -124,23 +129,15 @@ const isCodeString = (node) => {
   // Compared with a value (`id === "baseline"`, `case "baseline":`): an id, never shown.
   if (p.type === "BinaryExpression" && /^[!=]==?$/.test(p.operator)) return true;
   if (p.type === "SwitchCase" && p.test === node) return true;
-  // Log lines are read by whoever runs the app, in its logs: code, not copy.
-  let arg = node;
-  while (
-    ["TemplateLiteral", "ConditionalExpression", "LogicalExpression"].includes(arg.parent?.type)
-  ) {
-    arg = arg.parent;
-  }
-  const call = arg.parent;
-  if (call?.type === "CallExpression" && call.arguments.includes(arg)) {
-    const c = call.callee;
-    if (c.type === "Identifier" && c.name === "log") return true;
-    if (
-      c.type === "MemberExpression" &&
-      c.object.type === "Identifier" &&
-      c.object.name === "console"
-    ) {
-      return true;
+  // Log lines (`log(…)`, `console.*(…)`, objects passed to them) are read by whoever runs the
+  // app, in its logs; test names (`describe`, `it`, `test`) by developers: code, not copy.
+  for (let at = node, up = node.parent; up; at = up, up = up.parent) {
+    if (up.type.startsWith("Function") || up.type === "ArrowFunctionExpression") break;
+    if (up.type !== "CallExpression" || !up.arguments.includes(at)) continue;
+    const c = up.callee;
+    if (c.type === "Identifier" && CODE_CALLS.has(c.name)) return true;
+    if (c.type === "MemberExpression" && c.object.type === "Identifier") {
+      if (c.object.name === "console" || CODE_CALLS.has(c.object.name)) return true;
     }
   }
   return false;

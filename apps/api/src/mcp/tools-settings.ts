@@ -145,7 +145,7 @@ export function registerSettingsTools(
     "get_project_settings",
     {
       description:
-        "Reads every setting of one project: Builds (buildEnabled, with who turned it on or off and when; set only in the app), auto-build, plan approval, auto-refine, questions per day, merge mode (mergeMode: who merges PRs; null until one is saved, and then nothing merges without Andy; suggestedMergeMode while unset), agent tasks at once (runsAtOnce), paused, milestones in order (milestonesInOrder), default worker, default executor (actions or local), email notifications (sent only once email is configured: set_email_notifications says), release environments (prod-only or dev-and-prod; read only when deployKind is cloud-run), deploy kind (deployKind: none or cloud-run), when the logo last changed (logoUpdatedAt, null for the default mark; get_project_logo reads it), the weekly system review switches (systemReviews: architecture, design, product), and the dispatcher's last decision (lastDispatch: why it is idle, or what it did). Each setting has its own set_* tool except Builds.",
+        "Reads every setting of one project: Builds (buildEnabled, with who turned it on or off and when; set only in the app), auto-build, plan approval, auto-refine, questions per day, merge mode (mergeMode: who merges PRs; null until one is saved, and then nothing merges without Andy; suggestedMergeMode while unset), agent tasks at once (runsAtOnce), paused, milestones in order (milestonesInOrder), default worker, Runs on (`executor`: actions or local), email notifications (sent only once email is configured: set_email_notifications says), release environments (prod-only or dev-and-prod; read only when deployKind is cloud-run), deploy kind (deployKind: none or cloud-run), when the logo last changed (logoUpdatedAt, null for the default mark; get_project_logo reads it), the weekly system review switches (systemReviews: architecture, design, product), and auto-build's last decision (lastDispatch: why it is idle, or what it did). Each setting has its own set_* tool except Builds.",
       inputSchema: SettingsInput,
       annotations: { readOnlyHint: true },
     },
@@ -245,7 +245,7 @@ export function registerSettingsTools(
     "set_check_commands",
     {
       description:
-        "Sets the commands a project's agent tasks run as its checks: build, fix and update-from-main tasks are told to run them, and the executor runs them itself in the build sandbox before it pushes an update from main or a fix. [] restores the default pnpm checks. Refused with the reason when a command fails validation. Only Andy. Logged in the config change log, as on the settings page.",
+        "Sets the commands a project's agent tasks run as its checks: build, fix and update-from-main tasks are told to run them, and the platform runs them itself in the build sandbox before it pushes an update from main or a fix. [] restores the default pnpm checks. Refused with the reason when a command fails validation. Only Andy. Logged in the config change log, as on the settings page.",
       inputSchema: CheckCommandsInput,
       annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
@@ -269,7 +269,7 @@ export function registerSettingsTools(
     "set_milestones_in_order",
     {
       description:
-        "Turns a project's milestones-in-order on or off. On: refine and build dispatch start only tickets of the first approved milestone that isn't done, in roadmap order (and tickets with no milestone); later milestones' tickets wait, and their status line names the milestone ahead. When that milestone is done the next one starts on its own. Only Andy. Logged in the config change log.",
+        "Turns a project's milestones-in-order on or off. On: refine and build start, on their own, only tickets of the first approved milestone that isn't done, in roadmap order (and tickets with no milestone); later milestones' tickets wait, and their status line names the milestone ahead. When that milestone is done the next one starts on its own. Only Andy. Logged in the config change log.",
       inputSchema: MilestonesInOrderInput,
       annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },

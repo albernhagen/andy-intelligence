@@ -129,7 +129,7 @@ export interface MoveOptions {
 }
 
 /**
- * Ticket rules on top of a WorkTracker: stage machine, Definition of Ready, Needs-you flag.
+ * Ticket rules on top of a WorkTracker: stage machine, Ready checklist, Needs-you flag.
  * Derived fields (dorStatus, needsAttention) are written as a follow-up update by "system"; that
  * second write isn't atomic with the first, which is acceptable for a single user and is
  * corrected by the next change to the ticket.
@@ -360,7 +360,7 @@ export class TicketService {
 
   /**
    * Andy lets a held gap (AI-75, ADR-0087) stand as an assumption, which releases the ticket to
-   * the Definition of Ready check: with nothing else missing it goes to Ready, as an answer does.
+   * the Ready checklist check: with nothing else missing it goes to Ready, as an answer does.
    * Only a held gap needs this; any other assumption already stands.
    */
   async acceptAssumption(
@@ -400,7 +400,7 @@ export class TicketService {
                 needsAttention: true,
                 needsYouReason: systemReasonOf(
                   "not_ready",
-                  "The held gap is accepted, but the Definition of Ready still misses fields.",
+                  "The held gap is accepted, but the Ready checklist still misses fields.",
                   this.now(),
                 ),
               }
@@ -707,7 +707,7 @@ export class TicketService {
       if (ticket.stage === "backlog" && to === "ready") {
         const dor = checkDor(ticket, await this.openQuestionCount(ticketId));
         if (!dor.met) {
-          throw new DomainError("dor_not_met", "Definition of Ready not met", dor.missing);
+          throw new DomainError("dor_not_met", "Ready checklist not met", dor.missing);
         }
       }
     }
@@ -871,7 +871,7 @@ export class TicketService {
   /**
    * ADR-0067: the named system move for a same-repo PR into the default branch. It walks the
    * ticket forward one step at a time as "system", unforced, with the PR link as the reason, and
-   * skips only the Definition of Ready (the work exists). Epics, archived and Cancelled tickets
+   * skips only the Ready checklist (the work exists). Epics, archived and Cancelled tickets
    * never move. A write that lands mid-walk (`conflict`) re-reads the ticket and carries on from
    * where it is, a few times at most: the delivery is recorded once, so nothing retries it later.
    * Reaching Done stops the ticket's runs, withdraws open questions and clears Needs-you, as
@@ -944,7 +944,7 @@ export class TicketService {
   /**
    * A session's move by ticket key (the MCP `move_ticket` tool), never forced: one step forward,
    * or back to any earlier stage (ADR-0163; out of Verifying only to In progress). Any move into
-   * Ready checks the Definition of Ready. Only Andy moves a ticket out of Done or Cancelled, and a
+   * Ready checks the Ready checklist. Only Andy moves a ticket out of Done or Cancelled, and a
    * backward move waits while an agent task or an open PR is on the ticket, so neither is orphaned. It takes no Up next option: a ticket moved
    * back to Backlog lands in Ideas, because the tracker clears `upNextRank` when it leaves Backlog.
    */
@@ -975,11 +975,10 @@ export class TicketService {
     }
     await this.refuseIfInFlight(ticket);
     // Ready is what the build dispatcher picks from (ADR-0063), so a move back into it needs the
-    // Definition of Ready just as the forward move does.
+    // Ready checklist just as the forward move does.
     if (to === "ready") {
       const dor = checkDor(ticket, await this.openQuestionCount(ticket.id));
-      if (!dor.met)
-        throw new DomainError("dor_not_met", "Definition of Ready not met", dor.missing);
+      if (!dor.met) throw new DomainError("dor_not_met", "Ready checklist not met", dor.missing);
     }
     return this.writeMove(ticket, to, actor, false, null);
   }
@@ -1075,7 +1074,7 @@ export class TicketService {
   }
 
   /**
-   * Answering re-checks the Definition of Ready and clears Needs-you when nothing is open. The
+   * Answering re-checks the Ready checklist and clears Needs-you when nothing is open. The
    * last answer on a Backlog ticket that now meets the DoR moves it to Ready (ARCHITECTURE §4.1:
    * exit is automatic), as "system", through the same checks as any move. When the DoR is still
    * unmet, the refine dispatcher may run refine again with the answers.
@@ -1098,7 +1097,7 @@ export class TicketService {
     // not just this one, still needs its re-refine first.
     const gapWaiting = promotedGap || ticket.refineAssumptions.some((a) => a.status === "answered");
     // A held gap waiting on a cap keeps the ticket in Needs-you (AI-75), unless a re-refine is
-    // due: an answered gap, or the Definition of Ready misses more than the held gaps.
+    // due: an answered gap, or the Ready checklist misses more than the held gaps.
     const held =
       heldGaps(ticket).length > 0 &&
       !gapWaiting &&

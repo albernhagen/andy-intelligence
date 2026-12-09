@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -155,5 +155,44 @@ describe("baseline settings", () => {
       screen.getByRole("list", { name: `${TARGET} out-of-date platform files` }),
     );
     expect(drift.queryByText("lefthook.yml")).toBeNull();
+  });
+
+  it("GivenARecordedVersion_WhenApplySettingsPressed_ThenTheResultShowsAndSaysFilesNeedTheUpdatePr", async () => {
+    const h = await open();
+    const sha = "a".repeat(40);
+    const files = h.codeHost.repoFiles.get(SOURCE)!;
+    for (const f of readdirSync(path.join(ROOT, "platform/baseline/github"))) {
+      const p = `platform/baseline/github/${f}`;
+      files.set(p, readFileSync(path.join(ROOT, p), "utf8"));
+    }
+    h.codeHost.repoFiles.set(
+      TARGET,
+      new Map([
+        ["package.json", "{}\n"],
+        [".andy/baseline.json", JSON.stringify({ version: sha, updated: "2026-12-09" })],
+      ]),
+    );
+    h.codeHost.commitRanges.set(`${sha}...main`, {
+      status: "ahead",
+      commits: { items: [], complete: true },
+    });
+    await h.queryClient.invalidateQueries();
+    const button = await screen.findByRole("button", { name: "Apply settings" }, { timeout: 5000 });
+    expect(
+      screen.getByText(/It never changes files: the files above clear when an update PR/),
+    ).toBeTruthy();
+    fireEvent.click(button);
+    const result = within(
+      await screen.findByRole(
+        "status",
+        { name: `${TARGET} Apply settings result` },
+        { timeout: 5000 },
+      ),
+    );
+    expect(result.getByText(/still differ: settings don't change files/)).toBeTruthy();
+    expect(result.getByText(/Open an update PR above/)).toBeTruthy();
+    expect(
+      result.getByText(/^(Settings applied|Some settings weren't applied|Not applied)/),
+    ).toBeTruthy();
   });
 });

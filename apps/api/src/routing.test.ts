@@ -108,11 +108,11 @@ describe("routing settings (AI-239)", () => {
     const res = await request("PUT", "/api/routing", save({ tiers }));
     expect(res.status).toBe(422);
     const body = (await res.json()) as { details: string[] };
-    expect(body.details[0]).toContain("harness jules doesn't run on provider claude-sub");
+    expect(body.details[0]).toContain("agent tool jules doesn't run on provider claude-sub");
 
     const tool = await call("set_tier_routes", { tier: "fast", routes: [bad] });
     expect(tool.isError).toBe(true);
-    expect(tool.text).toContain("harness jules doesn't run on provider claude-sub");
+    expect(tool.text).toContain("agent tool jules doesn't run on provider claude-sub");
   });
 
   it("GivenAProjectEnablingAProviderGlobalDisables_WhenSaved_ThenStored", async () => {

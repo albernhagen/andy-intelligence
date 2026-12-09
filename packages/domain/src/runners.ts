@@ -93,7 +93,7 @@ export class RunnerService {
       if (err instanceof WorkTrackerError && err.code === "conflict") {
         throw new DomainError(
           "runner_limit",
-          `at most ${RUNNER_LIMITS.maxRunners} runners can be registered`,
+          `at most ${RUNNER_LIMITS.maxRunners} local runners can be registered`,
           ["revoke one first"],
         );
       }

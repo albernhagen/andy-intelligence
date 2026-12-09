@@ -77,7 +77,7 @@ describe("project settings page", () => {
       within(sidebar)
         .getAllByRole("link")
         .map((l) => l.textContent),
-    ).toEqual(["GitHub", "Local runners", "Models", "Email"]);
+    ).toEqual(["GitHub", "Your computers", "Models", "Email"]);
   });
 
   it("GivenAProject_WhenItsSettingsOpen_ThenNineSectionLinksInOrderAndOneSectionShows", async () => {
@@ -139,7 +139,7 @@ describe("project settings page", () => {
     expect(await limits.findByRole("region", { name: "Spend caps" })).toBeTruthy();
 
     const defaults = await open(h, "Defaults");
-    for (const name of ["Default worker", "Default executor", "Deploy kind", "Environments"])
+    for (const name of ["Default worker", "Runs on", "Deploy kind", "Environments"])
       expect(defaults.getByRole("radiogroup", { name })).toBeTruthy();
 
     const notifications = await open(h, "Notifications");
@@ -192,8 +192,8 @@ describe("project settings page", () => {
     expect(picked(defaults.getByRole("radiogroup", { name: "Default worker" }))).toBe(
       "Ask each ticket",
     );
-    expect(picked(defaults.getByRole("radiogroup", { name: "Default executor" }))).toBe(
-      "Local runner",
+    expect(picked(defaults.getByRole("radiogroup", { name: "Runs on" }))).toBe(
+      "Your computer (local runner)",
     );
     expect(picked(defaults.getByRole("radiogroup", { name: "Deploy kind" }))).toBe("Cloud Run");
     expect(picked(defaults.getByRole("radiogroup", { name: "Environments" }))).toBe("Dev and prod");
@@ -272,7 +272,7 @@ describe("project settings page", () => {
     check(defaults);
     expect(defaults.map((x) => x.names)).toEqual([
       ["Agent", "Me", "Ask each ticket"],
-      ["GitHub Actions", "Local runner"],
+      ["GitHub Actions", "Your computer (local runner)"],
       ["No deploys", "Cloud Run"],
       ["Prod only", "Dev and prod"],
     ]);
@@ -429,7 +429,7 @@ describe("/projects", () => {
     expect(screen.getByRole("button", { name: "Create project" })).toBeTruthy();
   });
 
-  // AI-74: the clear sits beside the idle reason while a reading holds dispatch at the reserve.
+  // AI-74: the clear sits beside the idle reason while a reading holds auto-build at the reserve.
   describe("clear quota idle", () => {
     const highReading = (takenAt = new Date().toISOString()) => ({
       provider: "claude-sub" as const,

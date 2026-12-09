@@ -12,7 +12,7 @@ import { actorOf, type AuthEnv } from "../auth";
 import type { RouteModule } from "../services";
 import { BASELINE_SOURCE } from "./registration";
 import { ErrorBody, json, ProjectParams } from "./route-schemas";
-import type { SettingsRollout } from "./settings-rollout";
+import { liveRequiredChecks, type SettingsRollout } from "./settings-rollout";
 
 /**
  * AI-694: "Apply settings" on Settings → Platform files and MCP `apply_baseline_settings`. The App
@@ -53,11 +53,24 @@ export class BaselineSettingsService {
     const out = await this.rollout.applyRecorded(target.fullName, target.defaultBranch);
     if (!out) throw new DomainError("invalid_repo", `${repo} isn't a managed project repo`);
     if (out.result === "over_cap") throw new DomainError("code_host_unavailable", out.error);
+    if (out.result === "applied")
+      return {
+        repo: out.repo,
+        result: out.result,
+        error: null,
+        ticket: null,
+        changed: out.changed ?? [],
+        requiredChecks: liveRequiredChecks(out.sections),
+        closedTicket: out.closedTicket ?? null,
+      };
     return {
       repo: out.repo,
       result: out.result,
-      error: out.result === "applied" ? null : out.error,
-      ticket: out.result === "applied" ? null : (out.ticket ?? null),
+      error: out.error,
+      ticket: out.ticket ?? null,
+      changed: [],
+      requiredChecks: out.result === "incomplete" ? liveRequiredChecks(out.sections) : null,
+      closedTicket: null,
     };
   }
 

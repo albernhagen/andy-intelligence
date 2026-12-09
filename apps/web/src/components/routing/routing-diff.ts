@@ -85,7 +85,7 @@ function tierSummary(name: string, before: Route[], after: Route[]): string {
   const was = before[first];
   // Name only the fields that changed, so a harness edit never reads as a model change.
   const fields = [
-    (!was || was.harness !== now.harness) && `harness → ${HARNESS_LABELS[now.harness].name}`,
+    (!was || was.harness !== now.harness) && `agent tool → ${HARNESS_LABELS[now.harness].name}`,
     (!was || was.provider !== now.provider) && `provider → ${PROVIDER_LABELS[now.provider].name}`,
     (!was || was.model !== now.model) && `model → ${modelName(now.model)}`,
   ].filter(Boolean);

@@ -153,7 +153,7 @@ describe("RunService routing", () => {
     });
     const told = (await comments(t.id)).filter((c) => c?.startsWith("Couldn't start a build task"));
     expect(told).toEqual([
-      "Couldn't start a build task: no usable route for the strong tier: claude-code/claude-sub/opus skipped: provider claude-sub is off. Fix the routing (Settings) or the ticket's model pin, then start it again from the ticket: dispatch skips it while it needs you.",
+      "Couldn't start a build task: no usable route for the strong tier: claude-code/claude-sub/opus skipped: provider claude-sub is off. Fix the routing (Settings) or the ticket's model pin, then start it again from the ticket: auto-build skips it while it needs you.",
     ]);
   });
 

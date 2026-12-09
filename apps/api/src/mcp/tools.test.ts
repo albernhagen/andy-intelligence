@@ -820,7 +820,7 @@ describe("move_ticket", () => {
     const res = await ctx.call("move_ticket", { ticket: "AI-1", to: "ready" });
     expect(res).toMatchObject({
       isError: true,
-      text: expect.stringMatching(/^Definition of Ready not met: /),
+      text: expect.stringMatching(/^Ready checklist not met: /),
     });
   });
 

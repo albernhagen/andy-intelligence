@@ -186,7 +186,7 @@ export async function runTask(
       await report(
         emptyReport(
           "failed",
-          `The local runner doesn't run ${claimed.step} agent tasks (they stay on GitHub Actions), so nothing ran. Set this ticket's executor to actions to run it there.`,
+          `The local runner doesn't run ${claimed.step} agent tasks (they stay on GitHub Actions), so nothing ran. Set this ticket's Runs on to GitHub Actions to run it there.`,
         ),
       );
       await removeWork();
@@ -340,7 +340,7 @@ export async function runTask(
         await report(
           emptyReport(
             "failed",
-            `The Bash sandbox check failed, so the build agent did not run: ${bashProblem}. See the local runner's log; set this ticket's executor to actions to build it on GitHub Actions.`,
+            `The Bash sandbox check failed, so the build agent did not run: ${bashProblem}. See the local runner's log; set this ticket's Runs on to GitHub Actions to build it on GitHub Actions.`,
           ),
         );
         return "reported";

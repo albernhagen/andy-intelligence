@@ -68,7 +68,7 @@ describe("needsYouAdvice", () => {
       needsYouReason: reason({ kind: "task_lost", reason: "" }),
     })!;
     expect(adviceLine(advice)).toBe("The local build task was lost");
-    expect(advice.nextStep).toMatch(/once the runner is back/);
+    expect(advice.nextStep).toMatch(/once your computer is back/);
   });
 
   it("GivenASystemFlag_WhenAdvised_ThenItsHeadlineNoteAndNextStep", () => {

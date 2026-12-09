@@ -133,7 +133,7 @@ describe("board drag-and-drop", () => {
 
     await drag(harness.user, ticket.key, 1);
 
-    expect((await screen.findByRole("alert")).textContent).toMatch(/Definition of Ready/);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Ready checklist/);
     const backlog = screen.getByRole("region", { name: "Backlog" });
     expect(within(backlog).getByText(ticket.key)).toBeTruthy();
     await waitFor(async () =>

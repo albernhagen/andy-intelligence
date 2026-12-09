@@ -144,7 +144,7 @@ describe("RoutingSettings", () => {
     await expect(settings.putGlobal(bad, null, OWNER)).rejects.toMatchObject({
       code: "invalid_field",
       details: [
-        "tier fast, route 1: harness jules doesn't run on provider claude-sub (it needs google-sub)",
+        "tier fast, route 1: agent tool jules doesn't run on provider claude-sub (it needs google-sub)",
       ],
     });
     expect((await store.getGlobal()).updatedAt).toBeNull();
