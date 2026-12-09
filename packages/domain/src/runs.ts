@@ -94,6 +94,8 @@ import {
   branchFor,
   buildPrompt,
   previousAttempt,
+  previousAttemptLines,
+  type PreviousAttempt,
   buildCandidates,
   buildRoute,
   isPullRequestOf,
@@ -1138,7 +1140,9 @@ export class RunService {
       approved,
       reservedAdr,
       checkCommandsOf(project),
-      retryOf,
+      // AI-673: an automatic retry's failed run, else the step's latest task if it failed (Andy's
+      // start or the dispatcher's after a flag), so no start repeats a failure blind.
+      retryOf ?? (await this.lastFailed(projectId, ticketId, startable)),
     );
     const baseBranch = await this.baseBranchFor(startable, projectId, ticket, retryOf, opts);
     const run = await this.runs.create({
@@ -2282,6 +2286,24 @@ export class RunService {
     }
   }
 
+  /** The step's latest task on the ticket when it failed; undefined otherwise or unreadable. */
+  private async lastFailed(
+    projectId: string,
+    ticketId: string,
+    step: StartableStep,
+  ): Promise<Run | undefined> {
+    try {
+      const latest = (await this.runs.listForTicket(projectId, ticketId))
+        .filter((r) => r.step === step)
+        .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))[0];
+      return latest?.status === "failed" ? latest : undefined;
+    } catch (err) {
+      // Optional context: the task still starts without it.
+      log("WARNING", "previous attempt unreadable", { ticketId, error: String(err) });
+      return undefined;
+    }
+  }
+
   private async promptFor(
     step: StartableStep,
     ticket: Ticket,
@@ -2290,7 +2312,8 @@ export class RunService {
     approved: Run | null,
     reservedAdr: number | null,
     checks: readonly string[],
-    retryOf?: Run,
+    /** AI-673: the failed attempt this start follows, if any. */
+    previousRun?: Run,
   ): Promise<string> {
     const prompt = await this.basePrompt(
       step,
@@ -2300,7 +2323,7 @@ export class RunService {
       approved,
       reservedAdr,
       checks,
-      retryOf,
+      previousRun,
     );
     const brief = briefContext(await this.readBrief(ticket.projectId, repo), step);
     if (brief.length === 0) return prompt;
@@ -2334,7 +2357,7 @@ export class RunService {
     approved: Run | null,
     reservedAdr: number | null,
     checks: readonly string[],
-    retryOf?: Run,
+    previousRun?: Run,
   ): Promise<string> {
     if (step === "build") {
       return buildPrompt(
@@ -2344,7 +2367,7 @@ export class RunService {
         approved?.plan ?? null,
         reservedAdr,
         await this.findingsFor(ticket),
-        previousAttempt(retryOf),
+        previousAttempt(previousRun),
         checks,
       );
     }
@@ -2355,10 +2378,10 @@ export class RunService {
             await this.tracker.listQuestions({ ticketId: ticket.parentId, status: "answered" }),
           )
         : [];
-      return refinePrompt(ticket, repo, questions, epicAnswers);
+      return refinePrompt(ticket, repo, questions, epicAnswers, previousAttempt(previousRun));
     }
     const runs = await this.runs.listForTicket(ticket.projectId, ticket.id);
-    return planPrompt(ticket, repo, questions, runs);
+    return planPrompt(ticket, repo, questions, runs, previousAttempt(previousRun));
   }
 
   /**
@@ -3492,6 +3515,8 @@ export function refinePrompt(
   answered: Question[],
   /** AI-559: decisions Andy made on the ticket's epic, which hold for its children too. */
   epicAnswers: readonly SettledAnswer[] = [],
+  /** AI-673: the failed refine task before this one, if any. */
+  previous: PreviousAttempt | null = null,
 ): string {
   const snapshot = {
     key: ticket.key,
@@ -3532,6 +3557,8 @@ export function refinePrompt(
     // `<` escaped, so ticket text can't close the <ticket> block early.
     JSON.stringify(snapshot, null, 2).replace(/</g, "\\u003c"),
     "</ticket>",
+    // AI-673: last, so the prefix above stays the same for caching (ADR-0046).
+    ...previousAttemptLines("refine", previous),
   ].join("\n");
 }
 
