@@ -551,15 +551,16 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         await setUpNewRepo(record, project);
         // First delivery only: a redelivery re-runs nothing here; the next merge catches up.
         if (result === "recorded") await updateBaselines(record);
-        // AI-537: any delivery from the project may start its hourly PR sweep, waited on ≤ 3 s.
-        if (result === "recorded") {
-          await bounded("pull request sweep", sweep.maybeSweep(project), project.id);
-        }
-        // Last: its deadline is what's left of the delivery's budget (AI-577).
+        // Its deadline is what's left of the delivery's budget (AI-577), so it runs before the
+        // sweep below, which may wait 3 s (AI-694: MEDI's apply got 4.5 s and timed out).
         // The source's follow-up is idempotent, so a redelivery retries it; a managed repo's apply
         // runs on the first delivery only.
         const isSource = record.repo.toLowerCase() === BASELINE_SOURCE.toLowerCase();
         if (result === "recorded" || isSource) await afterMerge(record, receivedMs);
+        // AI-537: any delivery from the project may start its hourly PR sweep, waited on ≤ 3 s.
+        if (result === "recorded") {
+          await bounded("pull request sweep", sweep.maybeSweep(project), project.id);
+        }
         if (!synced) {
           return c.json({ error: "sync queueing failed; redeliver to retry" }, 500);
         }

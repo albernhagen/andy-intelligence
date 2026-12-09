@@ -1,0 +1,5 @@
+# 2026-12-09: Managed repo update PRs unstuck (AI-694)
+
+**What:** MEDI's update PRs (32 to 37) could never merge on their own: its `protect-main` ruleset (set Nov 30) still required 7 check names the consolidated workflows no longer report, and AI-577 only re-applies the ruleset after an update PR merges. Andy merged PR 37 with his bypass; the after-merge apply then timed out (4.5 s left of the webhook's budget, after the PR sweep), leaving MEDI-24.
+
+**Changes:** when the App opens an update PR it drops the required checks that baseline no longer requires (nothing added, nothing else changed). The after-merge apply runs before the PR sweep and reads the settings files side by side. Settings → Baseline → Apply settings (MCP `apply_baseline_settings`) retries the apply in a normal request and closes the Needs-you ticket. The update PR body and Baseline page say App-authored PRs need Andy's code-owner approval: GitHub waives it only when the author is the code owner, as on agent PRs pushed as Andy.

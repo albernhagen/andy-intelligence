@@ -115,6 +115,8 @@ interface RepoRead {
   overrides: BaselineOverrides | null;
 }
 
+type UpdateOpened = (repo: string, sha: string) => Promise<unknown>;
+
 /** An update PR a new one replaces (AI-633), at the head commit it was judged at. */
 interface Replaced {
   number: number;
@@ -134,6 +136,8 @@ export class BaselineDriftService {
     private readonly catchUps: Pick<CatchUps, "read"> | null = null,
     /** AI-585: the projects' baseline configs (ADR-0217); null: every project follows in full. */
     private readonly configs: Pick<BaselineConfigStore, "get"> | null = null,
+    /** AI-694: after an update PR at `sha` opens (`SettingsRollout.beforeUpdateMerge`, never throws). */
+    private readonly onUpdateOpened: UpdateOpened | null = null,
   ) {}
 
   /** The project's baseline config; null when it has none. A failed read throws. */
@@ -396,10 +400,7 @@ export class BaselineDriftService {
     const read = await this.repoRead(project, repo, sha, config, true, true);
     if (read.status.state !== "read" || !read.plan || !read.rendered) {
       const error = read.status.state === "read" ? null : read.status.error;
-      throw new DomainError(
-        "code_host_unavailable",
-        `couldn't read ${repo}: ${error ?? "unknown"}`,
-      );
+      throw new DomainError("code_host_unavailable", `couldn't read ${repo}: ${error ?? "?"}`);
     }
     const files = updateFiles(read.plan, read.rendered, {
       source: BASELINE_SOURCE,
@@ -447,6 +448,7 @@ export class BaselineDriftService {
     }
     if (!pr) throw new DomainError("code_host_unavailable", `the App isn't installed on ${repo}`);
     await this.closeReplaced(repo, replaced, pr, sha);
+    await this.onUpdateOpened?.(repo, sha);
     this.repos.delete(repo.toLowerCase());
     log("INFO", "baseline update pr opened", {
       projectId: project.id,

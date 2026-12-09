@@ -114,3 +114,15 @@ export const BaselineUpdateResult = z.object({
   left: z.array(z.string()),
 });
 export type BaselineUpdateResult = z.infer<typeof BaselineUpdateResult>;
+
+/**
+ * "Apply settings" (AI-694): the App applies the baseline GitHub settings to one repo for the
+ * version its `.andy/baseline.json` records. `ticket` is the Needs-you ticket a failure went on.
+ */
+export const BaselineSettingsResult = z.object({
+  repo: z.string(),
+  result: z.enum(["applied", "incomplete", "failed", "timed_out"]),
+  error: z.string().nullable(),
+  ticket: z.string().nullable(),
+});
+export type BaselineSettingsResult = z.infer<typeof BaselineSettingsResult>;

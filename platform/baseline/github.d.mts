@@ -43,6 +43,13 @@ export function applySections(
   config: BaselineConfig,
   names: string[],
 ): Promise<SectionResult[]>;
+/** AI-694: drops live required checks `keep` doesn't list; returns the dropped names. */
+export function dropStaleChecks(
+  gh: Gh,
+  repo: string,
+  name: string,
+  keep: string[],
+): Promise<string[]>;
 export function checkSections(
   gh: Gh,
   repo: string,

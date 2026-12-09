@@ -1393,6 +1393,19 @@ export function useOpenBaselineUpdate(projectId: string) {
   );
 }
 
+/** "Apply settings" (AI-694): the App applies the baseline GitHub settings to one repo. */
+export function useApplyBaselineSettings(projectId: string) {
+  const api = useApi();
+  return useWrite(async (repo: string) =>
+    unwrap(
+      await api.POST("/api/projects/{projectId}/baseline/settings", {
+        params: { path: { projectId } },
+        body: { repo },
+      }),
+    ),
+  );
+}
+
 /**
  * The project's baseline configuration (AI-586, ADR-0217): every item's state, the deviation
  * count (Baseline's header and the settings nav) and catch-up skips. No GitHub reads.

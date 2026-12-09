@@ -185,6 +185,38 @@ const rulesetSectionFor = (name) => ({
   },
 });
 
+/**
+ * AI-694: drops the live `name` ruleset's required checks that `keep` doesn't list, and changes
+ * nothing else (only `rules` is sent). A baseline update PR runs this when it opens: a check its
+ * workflows no longer report would otherwise stay required and block the PR forever, since the
+ * full settings apply only after it merges (AI-577). Never adds a check. Returns the dropped
+ * names, [] when there were none or the repo has no such ruleset.
+ */
+export async function dropStaleChecks(gh, repo, name, keep) {
+  const found = await findRuleset(gh, repo, name);
+  if (!found) return [];
+  const live = ok(await gh("GET", `repos/${repo}/rulesets/${found.id}`), name);
+  const allowed = new Set(keep);
+  const dropped = [];
+  const rules = [];
+  for (const rule of live.rules ?? []) {
+    if (rule.type !== "required_status_checks") {
+      rules.push(rule);
+      continue;
+    }
+    const checks = rule.parameters?.required_status_checks ?? [];
+    const kept = checks.filter((c) => allowed.has(c.context));
+    dropped.push(...checks.filter((c) => !allowed.has(c.context)).map((c) => c.context));
+    // GitHub refuses an empty check list: a rule left with none goes.
+    if (kept.length > 0) {
+      rules.push({ ...rule, parameters: { ...rule.parameters, required_status_checks: kept } });
+    }
+  }
+  if (dropped.length === 0) return [];
+  ok(await gh("PUT", `repos/${repo}/rulesets/${found.id}`, { rules }), name);
+  return dropped;
+}
+
 export const SECTIONS = [
   repoSection,
   securitySection,
