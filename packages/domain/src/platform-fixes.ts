@@ -35,7 +35,7 @@ import type { TicketService } from "./tickets";
  * fix ticket is filed (same caps), and every ticket flagged with that blocker waits on it instead
  * of one Needs-you row per ticket. A later build failing with it waits on the open fix. Since one
  * author may have written all those tickets, the fix's build never starts on its own: the fix
- * ticket waits in Needs-you (`platform_fix`) for Andy to start it or cancel it.
+ * ticket waits flagged in Ready (so no dispatcher takes it) for Andy to start it or cancel it.
  */
 export interface PlatformFixer {
   /**
@@ -254,6 +254,16 @@ export class PlatformFixes implements PlatformFixer {
         `Needs you: builds of ${keys} reported the same blocker. It is the agents' own words, not the executor's, so this fix waits for you instead of starting. Read the quoted line: if the platform really blocks it, start the fix build here; if not, cancel this ticket and those tickets are handed back.`,
         this.now(),
       );
+      // Flagged first, so the dispatcher skips it (`readySkip`); in Ready, Andy's Start fix
+      // build passes the build-stage check (BUILDABLE_STAGES), which refuses Ideas.
+      try {
+        await tickets.move(this.platformProjectId, fix.id, "ready", "system");
+      } catch (err) {
+        log("WARNING", "grouped blocker fix not moved to Ready", {
+          fix: fix.key,
+          error: errorText(err),
+        });
+      }
       log("WARNING", "grouped blocker fix waits for Andy", { fix: fix.key, tickets: keys });
       return fix.key;
     }

@@ -9,6 +9,9 @@ import {
   platformFixTicket,
   platformSignature,
 } from "./platform-fixes";
+import { BUILDABLE_STAGES } from "./builds";
+import { ACTIONS_ROUTE } from "./executor";
+import { readySkip } from "./next-up";
 import { DomainError, TicketService } from "./tickets";
 
 const NOW = new Date("2026-12-08T12:00:00.000Z");
@@ -209,7 +212,12 @@ describe("PlatformFixes", () => {
       expect(fix!.body).toContain("The blocker the build tasks of more than one ticket reported");
       // Agent words only (R-AI-669): the fix waits for Andy, nothing starts.
       expect(start).not.toHaveBeenCalled();
-      expect(fix).toMatchObject({ stage: "backlog", needsAttention: true });
+      // Flagged in Ready: the dispatcher skips it, and Start fix build passes the stage check.
+      expect(fix).toMatchObject({ stage: "ready", needsAttention: true });
+      expect(BUILDABLE_STAGES).toContain(fix!.stage);
+      expect(readySkip(fix!, [fix!], (await tracker.getProject(ai))!, ACTIONS_ROUTE, true)).toBe(
+        "needs_you",
+      );
       expect(fix!.needsYouReason).toMatchObject({ cause: "platform_fix" });
       for (const t of [failed, first]) {
         const held = await reload(t);
