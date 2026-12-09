@@ -432,6 +432,18 @@ describe("failure causes (AI-653)", () => {
     });
   });
 
+  it("GivenAPlatformSetupFailure_WhenAdvised_ThenItNamesTheLogStepAndOffersNoRestart (AI-713)", () => {
+    const advice = needsYouAdvice({
+      needsAttention: true,
+      needsYouReason: failed("setup_failed", true),
+    })!;
+    expect(advice.platform).toBe(true);
+    expect(advice.nextStep).toMatch(/^Not your ticket's fault/);
+    expect(advice.nextStep).toMatch(/first red step/);
+    expect(advice.nextStep).not.toMatch(/start the build task again/);
+    expect(needsYouAction(advice, null)).toMatchObject({ kind: "link" });
+  });
+
   it("GivenATicketCause_WhenAdvised_ThenItsOwnNextStepAndARestart", () => {
     const advice = needsYouAdvice({
       needsAttention: true,
