@@ -116,6 +116,25 @@ describe("RunService routing", () => {
     expect((await service.start(projectId, t.id, "build")).route.model).toBe("sonnet");
   });
 
+  it("GivenARouteWithAnEffort_WhenItsTaskReadsItsContext_ThenTheEffortIsThere", async () => {
+    const t0 = await readyTicket("M");
+    const plain = await service.start(projectId, t0.id, "build");
+    expect((await service.context(plain.id, plain.executor!)).effort).toBeNull();
+    await routing.put(
+      projectConfig(
+        (c) =>
+          (c.tiers.strong = [
+            { ...DEFAULT_ROUTING.tiers.strong[0]!, model: "opus", effort: "high" },
+          ]),
+      ),
+      null,
+    );
+    const t = await readyTicket("M");
+    const run = await service.start(projectId, t.id, "build");
+    expect(run.route.effort).toBe("high");
+    expect((await service.context(run.id, run.executor!)).effort).toBe("high");
+  });
+
   it("GivenAPinOutsideTheRouting_WhenABuildStarts_ThenTheStartCommentSaysWhyItWasSkipped", async () => {
     const t = await readyTicket("M");
     await tracker.updateTicket(

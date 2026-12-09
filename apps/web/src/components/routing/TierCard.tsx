@@ -1,10 +1,18 @@
 import { useState } from "react";
 import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from "lucide-react";
-import { HarnessKey, ProviderKey, ROUTING_LIMITS, type Route, type TierKey } from "@andy/contracts";
+import {
+  Effort,
+  HarnessKey,
+  ProviderKey,
+  ROUTING_LIMITS,
+  type Route,
+  type TierKey,
+} from "@andy/contracts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { OptionCards } from "@/components/ui/option-cards";
+import { Segmented } from "@/components/ui/segmented";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import {
   CLAUDE_MODEL_PICKS,
@@ -16,6 +24,12 @@ import {
 import { cn } from "@/lib/utils";
 
 const NEW_ROUTE: Route = { harness: "claude-code", provider: "claude-sub", model: "sonnet" };
+
+/** Effort picks (AI-675): "Default" leaves the model's own default; the rest set `effort`. */
+const EFFORT_PICKS = [
+  { value: null, label: "Default" },
+  ...Effort.options.map((e) => ({ value: e, label: e })),
+] as const;
 
 /** A skip reason in fewer words for the badge: "provider claude-sub is off" reads "provider off". */
 export function shortSkip(reason: string): string {
@@ -98,6 +112,7 @@ export function TierCard({
                   </span>
                   <span className="text-xs text-muted-foreground">
                     {HARNESS_LABELS[route.harness].name} · {PROVIDER_LABELS[route.provider].name}
+                    {route.effort ? ` · ${route.effort} effort` : ""}
                   </span>
                 </button>
                 {i === runs ? (
@@ -195,7 +210,13 @@ function RouteSheet({
             <OptionCards
               label={`${name} agent tool`}
               value={route.harness}
-              onValueChange={(harness) => set({ harness: HarnessKey.parse(harness) })}
+              onValueChange={(harness) => {
+                const next = HarnessKey.parse(harness);
+                // Effort is a Claude Code setting only; another harness refuses it on save.
+                set(
+                  next === "claude-code" ? { harness: next } : { harness: next, effort: undefined },
+                );
+              }}
               className="sm:grid-cols-2"
               options={HarnessKey.options.map((h) => ({
                 value: h,
@@ -253,6 +274,21 @@ function RouteSheet({
                     {CLAUDE_MODEL_PICKS.find((p) => p.model === route.model)!.description}
                   </p>
                 )}
+              </div>
+            )}
+            {route.harness === "claude-code" && (
+              <div className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+                Effort
+                <Segmented
+                  label={`${name} effort`}
+                  value={route.effort ?? null}
+                  options={EFFORT_PICKS}
+                  onChange={(effort) => set({ effort: effort ?? undefined })}
+                />
+                <span className="font-normal">
+                  How hard the model thinks. Default is the model&apos;s own. Lower is faster and
+                  cheaper; higher suits hard work. Older models refuse some levels.
+                </span>
               </div>
             )}
             {skipped && (

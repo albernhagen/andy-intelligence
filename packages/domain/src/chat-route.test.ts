@@ -86,6 +86,23 @@ describe("chatRouteFor", () => {
     expect(result).toMatchObject({ routes: [{ model: expected }] });
   });
 
+  it("GivenTheTiersFirstClaudeRouteNamesAnEffort_ThenChatCarriesIt", () => {
+    const config: RoutingConfig = {
+      ...withClaudeApi(true, "frontier"),
+      tiers: {
+        ...DEFAULT_ROUTING.tiers,
+        frontier: [
+          { harness: "claude-code", provider: "claude-sub", model: "fable", effort: "low" },
+        ],
+      },
+    };
+    const result = chatRouteFor("brief-chat", effectiveRouting(config, null));
+    expect(result).toMatchObject({ routes: [{ model: "claude-fable-5-2", effort: "low" }] });
+    const plain = chatRouteFor("brief-chat", effectiveRouting(withClaudeApi(true), null));
+    expect(plain).toMatchObject({ routes: [{ model: "claude-opus-5-5" }] });
+    expect(plain.kind === "route" && plain.routes[0]!.effort).toBeFalsy();
+  });
+
   it("GivenATierWithNoClaudeRoute_ThenTheTierDefault", () => {
     const config: RoutingConfig = {
       ...withClaudeApi(true, "fast"),

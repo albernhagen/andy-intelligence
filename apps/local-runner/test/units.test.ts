@@ -162,6 +162,17 @@ describe("agent arguments", () => {
     expect(args).not.toContain("--dangerously-skip-permissions");
   });
 
+  it("GivenARouteEffort_WhenBuildingTheAgentArgs_ThenEffortIsPassedOnlyWhenSet", () => {
+    const base = { model: "m", maxTurns: 3, settingsPath: "/x/s.json", schema: null };
+    const args = agentArgs({ ...base, effort: "high" });
+    expect(args.slice(args.indexOf("--effort"), args.indexOf("--effort") + 2)).toEqual([
+      "--effort",
+      "high",
+    ]);
+    expect(agentArgs({ ...base, effort: null })).not.toContain("--effort");
+    expect(agentArgs(base)).not.toContain("--effort");
+  });
+
   it("GivenTheRunnersEnvironment_WhenBuildingTheAgents_ThenOnlyTheAllowlistPasses", () => {
     process.env.LOCAL_RUNNER_TEST_SECRET = "nope";
     try {

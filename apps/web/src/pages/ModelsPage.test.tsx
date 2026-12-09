@@ -288,6 +288,28 @@ describe("Models settings page", () => {
     );
   });
 
+  it("GivenAClaudeRoute_WhenAnEffortIsPickedAndSaved_ThenTheRouteStoresIt", async () => {
+    const { h } = await modelsPage();
+    const sheet = await addRoute(h, "Strong");
+    const efforts = within(sheet).getByRole("group", { name: "Strong route 2 effort" });
+    expect(
+      within(efforts)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["Default", "low", "medium", "high", "xhigh", "max"]);
+    await h.user.click(within(efforts).getByRole("button", { name: "low" }));
+    await h.user.click(within(sheet).getByRole("button", { name: "Done" }));
+    expect(screen.getByText(/· low effort/)).toBeTruthy();
+
+    await h.user.click(within(bar()!).getByRole("button", { name: /^Save/ }));
+    await waitFor(async () =>
+      expect((await h.routing.getGlobal()).tiers.strong.map((r) => r.effort)).toEqual([
+        undefined,
+        "low",
+      ]),
+    );
+  });
+
   it("GivenTwoRoutes_WhenReorderedAndSaved_ThenAReloadShowsTheNewOrder", async () => {
     const { h, form } = await modelsPage();
     const sheet = await addRoute(h, "Cheap");

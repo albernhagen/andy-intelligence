@@ -168,6 +168,11 @@ export type ChatRouteResult =
 /** Whether `route` is the subscription chat route (no spend, no web pages). */
 export const isSubscriptionChat = (route: Route) => route.provider === "claude-sub";
 
+/** A tier's first Claude route's effort (AI-675); a stored config can predate the tier. */
+function firstClaudeEffort(routes: readonly Route[] | undefined): Route["effort"] {
+  return routes?.find((r) => isClaudeModel(r.model))?.effort;
+}
+
 /** The chat step's routes under the effective routing, or why chat is off. */
 export function chatRouteFor(
   step: ChatStep,
@@ -190,9 +195,16 @@ export function chatRouteFor(
   // A chat turn has no ticket, so `by_size` (a ticket's tier) reads as the default tier.
   const tier: TierKey = !stepTier || stepTier === "by_size" ? "strong" : stepTier;
   const model = chatModelFor(tier, routing, catalog);
+  // AI-675: the tier's first Claude route's effort, when it names one.
+  const effort = firstClaudeEffort(routing.tiers[tier]);
   return {
     kind: "route",
     tier,
-    routes: providers.map((provider) => ({ harness: "direct", provider, model })),
+    routes: providers.map((provider) => ({
+      harness: "direct",
+      provider,
+      model,
+      ...(effort ? { effort } : {}),
+    })),
   };
 }

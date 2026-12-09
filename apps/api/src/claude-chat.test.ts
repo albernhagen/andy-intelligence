@@ -129,6 +129,15 @@ describe("ClaudeChatModel", () => {
     });
   });
 
+  it("GivenAnEffort_WhenATurnRuns_ThenItIsSentAsOutputConfigOnlyWhenSet", async () => {
+    const fake = fakeClient({ events: [text("Hi")] });
+    const model = new ClaudeChatModel({ readKey: async () => "k", client: () => fake.client });
+    await model.turn({ ...request, effort: "low" }, () => {});
+    await model.turn(request, () => {});
+    expect(fake.params[0]).toMatchObject({ output_config: { effort: "low" } });
+    expect(fake.params[1]).not.toHaveProperty("output_config");
+  });
+
   it("GivenAnOutputTool_WhenTheModelCallsIt_ThenItsInputReturnsUnrun", async () => {
     const fake = fakeClient({
       events: [text("Updated.")],

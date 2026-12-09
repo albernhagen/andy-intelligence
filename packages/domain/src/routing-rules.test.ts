@@ -105,3 +105,36 @@ describe("isClaudeModel", () => {
     expect(isClaudeModel(model)).toBe(expected);
   });
 });
+
+describe("routeProblem: effort (AI-675)", () => {
+  const claude = (model: string, effort: "low" | "medium" | "high" | "xhigh" | "max") =>
+    routeProblem({ harness: "claude-code", provider: "claude-sub", model, effort });
+
+  it("GivenAClaudeAliasOrCurrentModel_WhenAnyEffortIsSet_ThenNoProblem", () => {
+    for (const effort of ["low", "medium", "high", "xhigh", "max"] as const) {
+      expect(claude("opus", effort)).toBeNull();
+      expect(claude("claude-sonnet-5-5", effort)).toBeNull();
+    }
+  });
+
+  it("GivenAHarnessThatIsntClaudeCode_WhenEffortIsSet_ThenRefusedWithTheReason", () => {
+    expect(
+      routeProblem({ harness: "opencode", provider: "openrouter", model: "x/y", effort: "low" }),
+    ).toBe("effort applies only to Claude models on harness claude-code, not opencode");
+  });
+
+  it("GivenAModelThatTakesNoOrFewerLevels_WhenSet_ThenRefusedWithTheReason", () => {
+    expect(claude("claude-haiku-4-5", "low")).toBe("model claude-haiku-4-5 takes no effort level");
+    expect(claude("claude-opus-4-5", "max")).toBe(
+      "model claude-opus-4-5 takes effort low, medium or high only",
+    );
+    expect(claude("claude-opus-4-6", "xhigh")).toContain("not xhigh");
+    expect(claude("claude-opus-4-6", "max")).toBeNull();
+  });
+
+  it("GivenNoEffort_ThenTodaysRulesOnly", () => {
+    expect(
+      routeProblem({ harness: "claude-code", provider: "claude-sub", model: "claude-haiku-4-5" }),
+    ).toBeNull();
+  });
+});

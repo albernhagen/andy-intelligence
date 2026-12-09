@@ -1694,6 +1694,8 @@ export class RunService {
       ...(run.step === "draft-brief" ? { fetchHosts: run.fetchHosts } : {}),
       // AI-670 (ADR-0240): what the executor runs itself before it pushes a sync or fix.
       ...(EDITING_STEPS.has(run.step) ? { checks: await this.checksFor(run.projectId) } : {}),
+      // AI-675: the route's effort level, as Claude Code's --effort.
+      effort: run.route.effort ?? null,
     };
   }
 

@@ -110,10 +110,21 @@ export type PolicyScope = z.infer<typeof PolicyScope>;
 export const Actor = z.enum(["andy", "ui", "agent", "scout"]);
 export type Actor = z.infer<typeof Actor>;
 
-/** A (harness, provider, model) triple — one entry in a tier's ordered route list. */
+/**
+ * How much a Claude model thinks and works before it answers (AI-675): the API's
+ * `output_config.effort`, Claude Code's `--effort`. Unset: the model's own default.
+ */
+export const Effort = z.enum(["low", "medium", "high", "xhigh", "max"]);
+export type Effort = z.infer<typeof Effort>;
+
+/**
+ * A (harness, provider, model) triple — one entry in a tier's ordered route list — with an
+ * optional effort level (AI-675; Claude routes only, `routeProblem`).
+ */
 export const Route = z.object({
   harness: HarnessKey,
   provider: ProviderKey,
   model: z.string().min(1),
+  effort: Effort.optional(),
 });
 export type Route = z.infer<typeof Route>;
