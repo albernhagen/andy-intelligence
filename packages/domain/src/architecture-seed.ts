@@ -5,7 +5,7 @@ import {
   type ProposedPullRequest,
   type WorkTracker,
 } from "@andy/contracts";
-import { withReleaseNote } from "./app-pr-note";
+import { appPrBody } from "./app-pr-note";
 import { ADR_DIR } from "./adr-numbers";
 import { BRIEF_PATH } from "./brief";
 import { DomainError } from "./errors";
@@ -330,8 +330,12 @@ export class ArchitectureSeedService {
         content: first.content,
         message: `${key}: architecture foundation from the brief`,
         title: `${key}: Architecture foundation`,
-        body: withReleaseNote(
+        body: appPrBody(
           {
+            risks:
+              "Docs and agent rules only: review agents judge later PRs against the AGENTS.md block, so a wrong rule raises wrong findings until it is fixed.",
+            howVerified:
+              "Rendered from fixed templates and the brief; only missing files are written. This repo's checks run on this PR; Andy reads it before merging.",
             whatChanged:
               "The project gets its starting architecture: an overview, a first ADR and the rules review agents judge against.",
             howItWorks:

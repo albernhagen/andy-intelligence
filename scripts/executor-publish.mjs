@@ -357,6 +357,28 @@ export function releaseNoteBlock({ ticketKey, ticketTitle, note }) {
 }
 
 /**
+ * The required section headings, in order (AI-666). A copy of `PR_SECTIONS` in
+ * packages/domain/src/release-note.ts: the publish job's sparse checkout can't import it, and a
+ * test holds the two equal.
+ */
+export const PR_SECTION_HEADINGS = ["Summary", "Risks", "How verified"];
+
+/** The agent's summary is cut to this many characters, so the sections after it always fit. */
+export const MAX_SUMMARY = 8000;
+
+/** The Risks section: the plan's riskiest step, any failed check, tooling files touched. */
+function risks(output, tooling) {
+  const out = [];
+  if (output) out.push(`- **Riskiest step:** ${neutralize(output.plan.riskiestStep)}`);
+  const failed = output ? output.verification.filter((c) => !c.passed).length : 0;
+  if (failed > 0) out.push(`- **${failed} of the agent's checks failed:** see How verified.`);
+  if (tooling.length > 0)
+    out.push("- **Changes tooling or dependency files:** see the warning above.");
+  if (!output) out.push("- Unknown: the run returned no structured result; read the diff.");
+  return out.length > 0 ? out : ["None reported by the run."];
+}
+
+/**
  * The PR title and description: the ticket link first, any tooling warning, the release-note
  * block, then the structured summary (§4.1).
  */
@@ -392,12 +414,38 @@ export function pullRequest({
   ];
   // Agent text below: a label line in it would be read as the note (the check takes each label's
   // first line), so a zero-width space breaks every label there.
+  const verification = output?.verification.length
+    ? output.verification.flatMap((c) => [
+        `- \`${neutralize(c.command).replace(/`/g, "'")}\`: ${c.passed ? "passed" : "**failed**"}`,
+        ...(c.output
+          ? ["", "  ````text", neutralize(c.output).replace(/^/gm, "  "), "  ````", ""]
+          : []),
+      ])
+    : [
+        output
+          ? "None reported by the run. This repo's checks run on this PR."
+          : "None: the run returned no structured result. This repo's checks run on this PR.",
+      ];
+  // AI-666: the required sections (PR_SECTIONS in packages/domain/src/release-note.ts, held equal
+  // by a test) come first, each never empty, so the release-note check always passes; the
+  // summary is cut so the size limit can't drop them.
+  const summary = neutralize(output?.summary ?? report?.summary ?? "")
+    .trim()
+    .slice(0, MAX_SUMMARY);
   const lines = [
     `**Ticket:** ${ticketKey} · **Run:** \`${runId}\` · **Model:** ${model} · **Opened by** the build run (ADR-0063); agent text below is untrusted.`,
     "",
-    "## Summary",
+    `## ${PR_SECTION_HEADINGS[0]}`,
     "",
-    neutralize(output?.summary ?? report?.summary ?? "The run gave no summary."),
+    summary || "The run gave no summary: read the diff.",
+    "",
+    `## ${PR_SECTION_HEADINGS[1]}`,
+    "",
+    ...risks(output, tooling),
+    "",
+    `## ${PR_SECTION_HEADINGS[2]}`,
+    "",
+    ...verification,
   ];
   if (output) {
     const p = output.plan;
@@ -414,8 +462,6 @@ export function pullRequest({
       "**Tests**",
       list(p.tests),
       "",
-      `**Riskiest step:** ${neutralize(p.riskiestStep)}`,
-      "",
       "**Rejected alternatives**",
       list(p.rejectedAlternatives),
       "",
@@ -431,21 +477,10 @@ export function pullRequest({
       "## Deviations from the plan",
       "",
       list(output.deviations),
-      "",
-      "## Verification",
-      "",
-      ...output.verification.flatMap((c) => [
-        `- \`${neutralize(c.command).replace(/`/g, "'")}\`: ${c.passed ? "passed" : "**failed**"}`,
-        ...(c.output
-          ? ["", "  ````text", neutralize(c.output).replace(/^/gm, "  "), "  ````", ""]
-          : []),
-      ]),
     );
     if (output.failingTestFiles.length > 0) {
       lines.push("", "## Failing test first (bug)", "", list(output.failingTestFiles));
     }
-  } else {
-    lines.push("", "## Verification", "", "None: the run returned no structured result.");
   }
   let body = `${head.join("\n")}\n${defuseNoteLabels(lines.join("\n"))}`;
   if (body.length > MAX_BODY) body = `${body.slice(0, MAX_BODY - 40)}\n\n…(cut to the size limit)`;

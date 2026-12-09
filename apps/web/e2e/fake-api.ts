@@ -87,7 +87,7 @@ export async function createFakeApp() {
     "andy",
   );
   await service.move("ai", shell.id, "ready", "andy");
-  await service.move("ai", shell.id, "in_progress", "andy");
+  await service.move("ai", shell.id, "in_progress", "system");
   await tracker.linkPullRequest(
     "ai",
     shell.id,
@@ -108,7 +108,7 @@ export async function createFakeApp() {
     "andy",
   );
   await service.move("ai", drop.id, "ready", "andy");
-  await service.move("ai", drop.id, "in_progress", "andy");
+  await service.move("ai", drop.id, "in_progress", "system");
   await service.move("ai", drop.id, "ready_for_review", "andy");
   // AI-388: the PR's link from GitHub's event, so the ticket panel offers Merge.
   await tracker.linkPullRequest(
@@ -218,7 +218,7 @@ export async function createFakeApp() {
     "andy",
   );
   await service.move("ops", alerts.id, "ready", "andy");
-  await service.move("ops", alerts.id, "in_progress", "andy");
+  await service.move("ops", alerts.id, "in_progress", "system");
   await service.ask(
     "ops",
     alerts.id,

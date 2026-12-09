@@ -1,71 +1,97 @@
 import { describe, expect, it } from "vitest";
-import { ensureReleaseNote, withReleaseNote } from "./app-pr-note";
+import { appPrBody, ensurePrFormat } from "./app-pr-note";
 import { briefPrBody } from "./brief";
-import { parseReleaseNote } from "./release-note";
+import { parseReleaseNote, prSectionProblems } from "./release-note";
 
-// AI-529: every PR the App opens outside builds passes the managed repo's release-note check.
-describe("withReleaseNote", () => {
-  it("GivenANote_WhenAdded_ThenTheBlockComesFirstAndPassesTheCheck", () => {
-    const body = withReleaseNote(
-      { whatChanged: "Something  new.", howItWorks: "It works\nlike this." },
-      "## Details",
+const passes = (body: string) => [...parseReleaseNote(body).problems, ...prSectionProblems(body)];
+const note = { whatChanged: "a.", howItWorks: "b.", risks: "None.", howVerified: "Tests." };
+
+// AI-529, AI-666: every PR the App opens outside builds passes the managed repo's check.
+describe("appPrBody", () => {
+  it("GivenANote_WhenRendered_ThenTheBlockComesFirstThenTheSectionsInOrder", () => {
+    const body = appPrBody(
+      { ...note, whatChanged: "Something  new.", howItWorks: "It works\nlike this." },
+      "Details.",
     );
     expect(body).toBe(
-      "What changed: Something new.\nHow it works: It works like this.\n\n## Details",
+      [
+        "What changed: Something new.",
+        "How it works: It works like this.",
+        "",
+        "## Summary",
+        "",
+        "Details.",
+        "",
+        "## Risks",
+        "",
+        "None.",
+        "",
+        "## How verified",
+        "",
+        "Tests.",
+      ].join("\n"),
     );
-    expect(parseReleaseNote(body).problems).toEqual([]);
+    expect(passes(body)).toEqual([]);
   });
 
-  it("GivenNeedsYou_WhenAdded_ThenItIsTheThirdLine", () => {
-    const body = withReleaseNote(
-      { whatChanged: "a.", howItWorks: "b.", needsYou: "Merge it." },
-      "x",
-    );
+  it("GivenNeedsYou_WhenRendered_ThenItIsTheThirdLine", () => {
+    const body = appPrBody({ ...note, needsYou: "Merge it." }, "x");
     expect(parseReleaseNote(body).note?.needsYou).toBe("Merge it.");
   });
 
-  it("GivenAFieldOverItsCapOrEmpty_WhenAdded_ThenItThrows", () => {
-    expect(() =>
-      withReleaseNote({ whatChanged: "word ".repeat(26), howItWorks: "b." }, "x"),
-    ).toThrow(/release note/);
-    expect(() => withReleaseNote({ whatChanged: " ", howItWorks: "b." }, "x")).toThrow();
+  it("GivenAFieldOverItsCapOrAnEmptySection_WhenRendered_ThenItThrows", () => {
+    expect(() => appPrBody({ ...note, whatChanged: "word ".repeat(26) }, "x")).toThrow(
+      /PR description/,
+    );
+    expect(() => appPrBody({ ...note, whatChanged: " " }, "x")).toThrow();
+    expect(() => appPrBody({ ...note, risks: " " }, "x")).toThrow(/Risks/);
+    expect(() => appPrBody(note, "")).toThrow(/Summary/);
   });
 });
 
-describe("ensureReleaseNote", () => {
-  it("GivenABodyWithAValidNote_WhenEnsured_ThenItIsUnchanged", () => {
-    const body = "What changed: A.\nHow it works: B.\n\nMore.";
-    expect(ensureReleaseNote("Title", body)).toBe(body);
+describe("ensurePrFormat", () => {
+  it("GivenABodyThatPasses_WhenEnsured_ThenItIsUnchanged", () => {
+    const body = appPrBody(note, "More.");
+    expect(ensurePrFormat("Title", body)).toBe(body);
   });
 
-  it("GivenABodyWithoutANote_WhenEnsured_ThenAGenericNoteFromTheTitleComesFirst", () => {
-    const body = ensureReleaseNote("MEDI: Project brief", "Rendered from answers.");
+  it("GivenABodyWithNothing_WhenEnsured_ThenAGenericNoteFirstAndEverySectionAdded", () => {
+    const body = ensurePrFormat("MEDI: Project brief", "Rendered from answers.");
     expect(
       body.startsWith("What changed: The Andy Intelligence App proposes: MEDI: Project brief."),
     ).toBe(true);
-    expect(body.endsWith("Rendered from answers.")).toBe(true);
-    expect(parseReleaseNote(body).problems).toEqual([]);
+    expect(body).toContain("Rendered from answers.");
+    expect(body).toContain("## Summary\n\nMEDI: Project brief, proposed by");
+    expect(passes(body)).toEqual([]);
   });
 
-  it("GivenALongTitleOrABrokenNote_WhenEnsured_ThenTheNoteStillPasses", () => {
+  it("GivenAnEmptySection_WhenEnsured_ThenAFilledOneCounts", () => {
+    const body = ensurePrFormat(
+      "T",
+      "What changed: a.\nHow it works: b.\n\n## Summary\n\nx\n\n## Risks\n\n## How verified\n\ny",
+    );
+    expect(passes(body)).toEqual([]);
+  });
+
+  it("GivenALongTitleOrABrokenNote_WhenEnsured_ThenItStillPasses", () => {
     for (const [title, body] of [
       ["word ".repeat(80), ""],
       ["", "What changed: only half."],
       ["T", `What changed: ${"x ".repeat(30)}\nHow it works: y.`],
     ] as const) {
-      expect(parseReleaseNote(ensureReleaseNote(title, body)).problems).toEqual([]);
+      expect(passes(ensurePrFormat(title, body))).toEqual([]);
     }
   });
 });
 
 describe("briefPrBody", () => {
-  it("GivenEveryKind_WhenRendered_ThenTheNotePasses", () => {
+  it("GivenEveryKind_WhenRendered_ThenItPasses", () => {
     for (const [kind, isNew] of [
       ["onboarding", true],
       ["onboarding", false],
       ["edit", false],
     ] as const) {
-      expect(parseReleaseNote(briefPrBody(kind, isNew)).problems).toEqual([]);
+      expect(passes(briefPrBody(kind, isNew))).toEqual([]);
     }
   });
 });
