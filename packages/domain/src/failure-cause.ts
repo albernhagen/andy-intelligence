@@ -1,7 +1,9 @@
 import {
   FAILURE_EVIDENCE_MAX,
+  type BlockerKind,
   type BuildCheck,
   type FailureCause,
+  type RunBlocker,
   type RunFailure,
   type RunStep,
 } from "@andy/contracts";
@@ -26,7 +28,33 @@ export interface FailureInput {
   timedOut?: boolean;
   /** A local task's runner went away. */
   lost?: boolean;
+  /** The blockers the task's result listed (AI-669): read before any pattern on its own words. */
+  blockers?: readonly RunBlocker[];
 }
+
+/**
+ * The cause each reported blocker kind stands for (AI-669, ADR-0241); `other` names none, so the
+ * text patterns still decide.
+ */
+export const BLOCKER_CAUSE: Record<BlockerKind, FailureCause | null> = {
+  sandbox_network: "sandbox_blocked",
+  sandbox_path: "sandbox_blocked",
+  missing_tool: "setup_failed",
+  missing_credential: "setup_failed",
+  other: null,
+};
+
+/** How a blocker kind reads for a person (AI-669). */
+const BLOCKER_KIND_LABEL: Record<BlockerKind, string> = {
+  sandbox_network: "Sandbox network",
+  sandbox_path: "Sandbox path",
+  missing_tool: "Missing tool",
+  missing_credential: "Missing credential",
+  other: "Other",
+};
+
+/** A blocker as one evidence line: "Sandbox network: proxy.golang.org refused". */
+export const blockerLine = (b: RunBlocker) => `${BLOCKER_KIND_LABEL[b.kind]}: ${b.detail}`;
 
 /**
  * Causes that are the platform's fault, not the ticket's, when the executor itself says so: a
@@ -113,6 +141,16 @@ function result(cause: FailureCause, evidence: string, platform = false): RunFai
   return { cause, evidence: evidenceLine(evidence), platform };
 }
 
+/** The first matching rule's cause in `lines`, with the line; `trusted` rules only when trusted. */
+function matchRules(lines: readonly string[], trusted: boolean) {
+  for (const rule of RULES) {
+    if (rule.trusted && !trusted) continue;
+    const hit = lines.find((l) => rule.pattern.test(l));
+    if (hit) return { cause: rule.cause, hit };
+  }
+  return null;
+}
+
 /**
  * The cause of a failed agent task, by fixed rules (AI-653, ADR-0236): no model call. The order:
  * a lost runner, the watchdog's deadline, then the executor's or control plane's reason
@@ -121,6 +159,11 @@ function result(cause: FailureCause, evidence: string, platform = false): RunFai
  * failed check with no rule matching is `checks_failed`. Only the executor's own words, or its
  * `platformFailure`, make a cause the platform's fault: the agent's words are hints, so a
  * restart stays offered whatever they say.
+ *
+ * AI-669 (ADR-0241): the blockers the task reported come right after the executor's reason and
+ * before any pattern on the agent's words; the first blocker whose kind names a cause decides it
+ * and is kept on the failure. A blocker is the agent's word too: it never makes the cause the
+ * platform's on its own.
  */
 export function classifyFailure(input: FailureInput): RunFailure {
   const before = input.platformFailure === true;
@@ -129,24 +172,21 @@ export function classifyFailure(input: FailureInput): RunFailure {
   const checkLines = failed.flatMap((c) => linesOf(c.output).map((l) => `${c.command}: ${l}`));
   // The executor writes the report itself when it failed before the agent ran.
   const trusted = [...linesOf(input.error), ...(before ? linesOf(input.summary) : [])];
-  const sources = [
-    { lines: trusted, trusted: true },
-    { lines: before ? [] : linesOf(input.summary), trusted: false },
-    { lines: checkLines, trusted: false },
-  ];
-  const lines = sources.flatMap((s) => s.lines);
+  // The agent's own words: its report (unless the executor wrote it) and its failed checks.
+  const hints = [before ? [] : linesOf(input.summary), checkLines];
+  const lines = [trusted, ...hints].flat();
   if (input.timedOut) {
     return result("timeout", trusted.find((l) => TIMEOUT.test(l)) ?? "passed its deadline");
   }
-  for (const source of sources) {
-    for (const rule of RULES) {
-      if (rule.trusted && !source.trusted) continue;
-      const hit = source.lines.find((l) => rule.pattern.test(l));
-      if (hit) {
-        const platform = before || (source.trusted && PLATFORM_CAUSES.has(rule.cause));
-        return result(rule.cause, hit, platform);
-      }
-    }
+  const own = matchRules(trusted, true);
+  if (own) return result(own.cause, own.hit, before || PLATFORM_CAUSES.has(own.cause));
+  for (const blocker of input.blockers ?? []) {
+    const cause = BLOCKER_CAUSE[blocker.kind];
+    if (cause) return { ...result(cause, blockerLine(blocker), before), blocker };
+  }
+  for (const source of hints) {
+    const hit = matchRules(source, false);
+    if (hit) return result(hit.cause, hit.hit, before);
   }
   if (before)
     return result("setup_failed", lines[0] ?? "the executor failed before the agent ran", true);
@@ -158,5 +198,7 @@ export function classifyFailure(input: FailureInput): RunFailure {
   if (input.outcome === "checks_failed" || input.outcome === "not_fixed") {
     return result("checks_failed", lines[0] ?? `the ${input.step} task left checks failing`);
   }
+  const other = input.blockers?.[0];
+  if (other) return { ...result("unknown", blockerLine(other)), blocker: other };
   return result("unknown", lines[0] ?? `the ${input.step} task failed without a reason`);
 }

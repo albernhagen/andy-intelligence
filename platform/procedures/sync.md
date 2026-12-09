@@ -27,5 +27,6 @@ End with the structured output (`sync.schema.json` next to this file):
 - `conflictFiles`: every file that had markers, resolved or not.
 - `reason`: empty when `synced`; otherwise one or two sentences for Andy: what clashes or what fails.
 - `verification`: the checks from step 4.
+- `blockers`: environment blocks only; never secrets or file contents.
 
 `synced` doesn't push on your word: the executor then runs the checks itself and pushes only if they pass; the PR's CI and both review agents then rerun on it. The other two push nothing and put the ticket in Andy's Needs-you inbox with your reason and files; no sync runs on that PR again until its head changes.

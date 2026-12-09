@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ResultBlockers } from "./blockers";
 import { Timestamp } from "./common";
 
 /**
@@ -60,6 +61,8 @@ export const SyncOutput = z.strictObject({
   /** Why it stopped, for Andy; empty when synced. */
   reason: z.string().max(SYNC_LIMITS.reason),
   verification: z.array(SyncCheck).max(10),
+  /** AI-669 (ADR-0241): what in its environment stopped it; optional, read leniently. */
+  blockers: ResultBlockers,
 });
 export type SyncOutput = z.infer<typeof SyncOutput>;
 
