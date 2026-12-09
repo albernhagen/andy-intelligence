@@ -190,6 +190,16 @@ describe("BaselineDriftService", () => {
     expect((await repoStatus()).openPr).toBeNull();
     const pr = await service.openUpdate(project.id, TARGET, OWNER);
     expect((await repoStatus()).openPr).toEqual({ number: pr.number, url: pr.url, current: true });
+    // A newer registration PR doesn't hide the current update PR.
+    await host.proposeFiles(TARGET, {
+      branch: "baseline/1234567",
+      message: "m",
+      title: "t",
+      body: "",
+      files: [{ path: "lefthook.yml", content: "x\n" }],
+    });
+    now = new Date(now.getTime() + 60_000);
+    expect((await repoStatus({ refresh: true })).openPr).toMatchObject({ number: pr.number });
     host.branches.set(`${BASELINE_SOURCE.toLowerCase()}#main`, "f".repeat(40));
     expect((await repoStatus({ refresh: true })).openPr).toMatchObject({ current: false });
   });

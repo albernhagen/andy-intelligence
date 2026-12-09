@@ -314,8 +314,8 @@ export function updateBody(
 }
 
 /**
- * AI-695: sets a read repo's `openPr`, its newest open `baseline/*` PR, for the settings page's
- * and MCP's link; `current` when it is the update PR for `latest`. A failed list leaves it null, never a failed read.
+ * AI-695: sets a read repo's `openPr`, for the settings page's and MCP's link: its update PR for
+ * `latest` (`current`), else its newest open `baseline/*` PR. A failed list leaves it null.
  */
 export async function addOpenPr(
   host: Pick<CodeHost, "listOpenPullRequests">,
@@ -323,10 +323,15 @@ export async function addOpenPr(
 ): Promise<void> {
   if (status.state !== "read") return;
   try {
-    const pr = (await host.listOpenPullRequests(status.repo, "baseline/"))?.[0];
-    // Current: an update PR at the commit this read compared with, so merging it clears the drift.
-    const b = pr ? baselineBranch(pr.branch) : null;
-    const current = b?.kind === "update" && b.sha7 === status.latest.slice(0, 7);
+    const open = (await host.listOpenPullRequests(status.repo, "baseline/")) ?? [];
+    // Current: the update PR at the commit this read compared with, so merging it clears the
+    // drift. Prefer it over a newer registration PR; else the newest open one.
+    const isCurrent = (branch: string) => {
+      const b = baselineBranch(branch);
+      return b?.kind === "update" && b.sha7 === status.latest.slice(0, 7);
+    };
+    const pr = open.find((p) => isCurrent(p.branch)) ?? open[0];
+    const current = pr ? isCurrent(pr.branch) : false;
     status.openPr = pr ? { number: pr.number, url: pr.url, current } : null;
   } catch {
     status.openPr = null;
