@@ -8,7 +8,7 @@ import type { Project } from "@andy/contracts";
 
 export const SETUP_ITEMS = {
   repo_connected: "Repo connected",
-  baseline_merged: "Baseline merged",
+  baseline_merged: "Platform files merged",
   deploy_proven: "Deploy proven",
   threat_model_started: "Threat model started",
   budget_caps_set: "Budget caps set",
@@ -35,8 +35,8 @@ export interface SetupChecklist {
 }
 
 /**
- * The managed files of `platform/baseline/manifest.json` (ADR-0031, ADR-0038): all present on
- * the default branch means the baseline PR merged. A domain test keeps this list equal to the
+ * The platform-owned files of `platform/baseline/manifest.json` (ADR-0031, ADR-0038): all present on
+ * the default branch means the platform files PR merged. A domain test keeps this list equal to the
  * manifest, so a new managed file fails CI until it is added here. Files the manifest gives only
  * one deploy kind (`deployKind`, e.g. `deploy.yml`) aren't in every repo, so they aren't listed;
  * one every kind has from its own source (`dependabot.yml`) is. Files only for a repo with some
@@ -70,7 +70,7 @@ export const BASELINE_FILES = [
 
 /**
  * Managed files the manifest gives only to a repo with some path (`ifRepoHas`, AI-681). Not in
- * `BASELINE_FILES` (not every repo has them), but still baseline files a project can't change.
+ * `BASELINE_FILES` (not every repo has them), but still platform files a project can't change.
  * A domain test keeps this list equal to the manifest's `ifRepoHas` entries.
  */
 export const CONDITIONAL_BASELINE_FILES = ["scripts/eslint-split.mjs"] as const;
@@ -83,7 +83,7 @@ export function isBaselineFile(path: string): boolean {
   );
 }
 
-/** The seed file every managed repo starts its threat model in (ADR-0025). */
+/** The starter file every managed repo starts its threat model in (ADR-0025). */
 export const THREAT_MODEL_PATH = "docs/security/threat-model.md";
 
 /**
@@ -108,7 +108,7 @@ export type RepoFacts =
   | { kind: "not_installed"; repo: string }
   | { kind: "error"; repo: string; error: string };
 
-/** How many missing baseline files the detail names before "and N more". */
+/** How many missing platform files the detail names before "and N more". */
 const NAMED_FILES = 3;
 
 export function setupChecklist(

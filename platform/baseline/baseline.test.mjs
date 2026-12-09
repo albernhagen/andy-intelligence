@@ -272,7 +272,7 @@ describe("deployKindFor", () => {
  * `cloud-run` project (ADR-0114),
  * with every andy-intelligence action pinned by SHA.
  */
-describe("deploy caller in the baseline", () => {
+describe("deploy caller in the platform files", () => {
   const SHA = "f".repeat(40);
   const DEPLOY_FILES = [
     ".github/workflows/deploy.yml",
@@ -327,11 +327,11 @@ describe("deploy caller in the baseline", () => {
 });
 
 /**
- * AI-109: M6.22: the deploy scaffold. A `cloud-run` project's baseline PR seeds a template
+ * AI-109: M6.22: the deploy scaffold. A `cloud-run` project's platform files PR seeds a template
  * Terraform root in infra/ with one environment (`prod-only`) or two (`dev-and-prod`), each with a
  * budget, its modules pinned by SHA; a `none` project gets none of it.
  */
-describe("deploy scaffold in the baseline", () => {
+describe("deploy scaffold in the platform files", () => {
   const SHA = "e".repeat(40);
   const seed = (deployKind, environments) =>
     renderFiles(manifest, read, { sha: SHA, ref: "v1.0.0", deployKind, environments }).seed;
@@ -705,7 +705,7 @@ describe("managed system security review caller", () => {
 });
 
 /** Dependabot by deploy kind (AI-399): a `none` repo gets no entry for a directory it lacks. */
-describe("dependabot.yml in the baseline", () => {
+describe("dependabot.yml in the platform files", () => {
   const dependabot = (deployKind) =>
     renderFiles(manifest, read, { sha: "f".repeat(40), ref: "v1.0.0", deployKind }).managed.filter(
       (f) => f.path === ".github/dependabot.yml",
@@ -751,7 +751,7 @@ describe("dependabot.yml in the baseline", () => {
  * AI-401: a `cloud-run` project starts with a starter Dockerfile (seeded once, like infra/) whose
  * base image is pinned by digest, and its Dependabot file watches it; a `none` project gets neither.
  */
-describe("starter Dockerfile in the baseline", () => {
+describe("starter Dockerfile in the platform files", () => {
   const SHA = "d".repeat(40);
   const render = (deployKind) =>
     renderFiles(manifest, read, { sha: SHA, ref: "v1.0.0", deployKind });
@@ -812,7 +812,7 @@ describe("starter Dockerfile in the baseline", () => {
         date: "2026-11-26",
       });
       const note = plan.applied.find((a) => a.path === "Dockerfile")?.note ?? "";
-      expect(note).toContain("added (seed");
+      expect(note).toContain("added (starter file");
       if (warned) expect(note).toContain("edit the install step and `CMD` before the first deploy");
       else expect(note).not.toContain("CMD");
     },

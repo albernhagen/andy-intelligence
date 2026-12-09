@@ -344,13 +344,14 @@ export const PARITY: readonly ParityEntry[] = [
     note: "`project_setup` returns the steps as `onboarding` and marks with `mark`.",
   },
   {
-    action: "Baseline version and drift per repo; open the App's update PR (AI-496)",
+    action:
+      "Platform files version and out-of-date files per repo; open the App's update PR (AI-496)",
     routes: [`GET ${P}/baseline`, `POST ${P}/baseline/update`, `POST ${P}/baseline/settings`],
     tools: ["baseline_status", "open_baseline_update", "apply_baseline_settings"],
   },
   {
     action:
-      "Configure a project's baseline: each item follow, off or keep local with a reason; skip a catch-up (AI-586)",
+      "Configure a project's platform files: each item follow, off or keep local with a reason; skip a catch-up (AI-586)",
     routes: [
       `GET ${P}/baseline-config`,
       `PUT ${P}/baseline-config/items`,

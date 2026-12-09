@@ -48,7 +48,7 @@ export class ConfigRevert {
     private readonly routing: Pick<RoutingSettings, "revert"> | null = null,
     /** Milestone changes in the project's log revert through the milestone service (AI-304). */
     private readonly milestones: Pick<MilestoneService, "revert"> | null = null,
-    /** Baseline config changes revert through the baseline config service (AI-586). */
+    /** Baseline config changes revert through the platform files configuration service (AI-586). */
     private readonly baseline: Pick<BaselineConfigService, "revert"> | null = null,
   ) {}
 
@@ -91,12 +91,14 @@ export class ConfigRevert {
       const { reverted } = await this.milestones.revert(change, by.actor);
       return { project, reverted };
     }
-    // A baseline config change (AI-586) reverts through its service, owner-only there too.
+    // A platform files configuration change (AI-586) reverts through its service, owner-only there too.
     if (change?.entity === BASELINE_ENTITY && change.projectId === projectId) {
       if (!this.baseline) {
-        throw new DomainError("not_revertible", `config change ${change.id} is a baseline change`, [
-          "baseline config isn't configured here",
-        ]);
+        throw new DomainError(
+          "not_revertible",
+          `config change ${change.id} is a platform files change`,
+          ["platform files configuration isn't configured here"],
+        );
       }
       const { reverted } = await this.baseline.revert(change, by.actor);
       return { project, reverted };

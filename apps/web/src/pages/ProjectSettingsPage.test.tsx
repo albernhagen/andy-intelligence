@@ -94,7 +94,7 @@ describe("project settings page", () => {
       "Limits",
       "Defaults",
       "Notifications",
-      "Baseline",
+      "Platform files",
       "Logo",
       "Changes",
     ]);

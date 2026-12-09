@@ -34,7 +34,7 @@ import { BASELINE_REF, BASELINE_SOURCE, DATA_NOTE } from "./registration";
  * the same sections `apply` writes with Andy's login. The source repo keeps its own settings
  * (Andy's `apply`): the App never edits the rules that guard its own merges and tags.
  *
- * AI-585: each repo gets its project's baseline config (ADR-0217) through `resolveBaseline`:
+ * AI-585: each repo gets its project's platform files configuration (ADR-0217) through `resolveBaseline`:
  * required checks of off workflows dropped, off rules left out, kept-local rules left as the repo
  * has them. A config that can't be read fails that repo (Needs-you), never applies without it.
  */
@@ -109,7 +109,12 @@ export function withPinnedChecks(tip: Config, pinned: Config): Config {
 }
 
 /** No tag in it: one open ticket per project, whatever the release (see `needsYou`). */
-export const NEEDS_YOU_TITLE = "Baseline GitHub settings not applied";
+export const NEEDS_YOU_TITLE = "Platform GitHub settings not applied";
+/** The title before AI-689: a ticket opened under it is still the project's one ticket. */
+// eslint-disable-next-line glossary/terms -- the old stored title, matched, never shown anew
+export const LEGACY_NEEDS_YOU_TITLE = "Baseline GitHub settings not applied";
+const isSettingsTicket = (title: string) =>
+  title === NEEDS_YOU_TITLE || title === LEGACY_NEEDS_YOU_TITLE;
 const CLOSED = new Set(["done", "cancelled"]);
 
 type Unfinished = { repo: string; error: string };
@@ -126,7 +131,7 @@ const dropRepo = (body: string, repo: string) =>
 /** What a Needs-you ticket says about these repos: why each failed, then its `apply` command. */
 function repoLines(tag: string, rows: Unfinished[]): string[] {
   return [
-    `The App couldn't apply the ${tag} baseline GitHub settings:`,
+    `The App couldn't apply the ${tag} platform GitHub settings:`,
     "",
     ...rows.map((r) => `- ${r.repo}: ${r.error.slice(0, 500)}`),
     "",
@@ -237,7 +242,7 @@ export class SettingsRollout {
   }
 
   /**
-   * AI-577: a managed repo merged its baseline update PR (`baseline/update-<sha7>`), so its
+   * AI-577: a managed repo merged its platform files update PR (`baseline/update-<sha7>`), so its
    * workflows now match that baseline: apply the settings (ruleset required checks included)
    * from the source commit its merged `.andy/baseline.json` records, which must start with the
    * branch's sha7 and be on the source's main. One repo, deadline-bounded; failures go on the project's Needs-you ticket.
@@ -258,7 +263,7 @@ export class SettingsRollout {
       return null;
     }
     if (!projectForRepo(projects, pr.repo)) return null;
-    const label = `baseline ${short}`;
+    const label = `platform files ${short}`;
     const outcome = await this.withDeadline(pr.repo, label, (stop) =>
       this.applyRecord(pr.repo, pr.mergeSha, short, stop),
     );
@@ -268,7 +273,7 @@ export class SettingsRollout {
   }
 
   /**
-   * AI-694: "Apply settings" from Settings → Baseline (and MCP `apply_baseline_settings`): the
+   * AI-694: "Apply settings" from Settings → Platform files (and MCP `apply_baseline_settings`): the
    * same apply as after an update merge, for the version the repo's `.andy/baseline.json` records
    * at `ref` (its default branch). Retries one that timed out or was refused, with no command to
    * run. Success closes the project's Needs-you ticket once it names no other repo. Null when it
@@ -284,10 +289,10 @@ export class SettingsRollout {
       return null;
     }
     if (!projectForRepo(projects, repo)) return null;
-    const outcome = await this.withDeadline(repo, "recorded baseline", (stop) =>
+    const outcome = await this.withDeadline(repo, "recorded platform files version", (stop) =>
       this.applyRecord(repo, ref, null, stop),
     );
-    const result = await this.settle(projects, "recorded baseline", outcome);
+    const result = await this.settle(projects, "recorded platform files version", outcome);
     log("INFO", "recorded settings apply done", { repo, result: result.result });
     return result;
   }
@@ -307,7 +312,7 @@ export class SettingsRollout {
     const version = record?.version ?? "";
     if (!/^[0-9a-f]{40}$/.test(version) || (short !== null && !version.startsWith(short))) {
       throw new Error(
-        `${RECORD_PATH} at ${ref.slice(0, 40)} doesn't name baseline ${short ?? "a commit"}`,
+        `${RECORD_PATH} at ${ref.slice(0, 40)} doesn't name platform files version ${short ?? "a commit"}`,
       );
     }
     // The record is the managed repo's text: only a commit on the source's main counts (a fork
@@ -315,7 +320,7 @@ export class SettingsRollout {
     const range = await this.codeHost.listCommitsBetween(BASELINE_SOURCE, version, BASELINE_REF);
     if (range?.status !== "ahead" && range?.status !== "identical") {
       throw new Error(
-        `baseline ${version.slice(0, 7)} is not a commit on ${BASELINE_SOURCE}'s ${BASELINE_REF}`,
+        `platform files version ${version.slice(0, 7)} is not a commit on ${BASELINE_SOURCE}'s ${BASELINE_REF}`,
       );
     }
     const [tip, pinned] = await Promise.all([this.configAt(BASELINE_REF), this.configAt(version)]);
@@ -337,7 +342,7 @@ export class SettingsRollout {
     if (!project) return outcome;
     try {
       const open = (await this.tracker.listTickets(project.id, { needsAttention: true })).find(
-        (t) => t.title === NEEDS_YOU_TITLE && !t.archived && !CLOSED.has(t.stage),
+        (t) => isSettingsTicket(t.title) && !t.archived && !CLOSED.has(t.stage),
       );
       if (!open) return outcome;
       const others = open.body
@@ -397,10 +402,10 @@ export class SettingsRollout {
       if (!project) return null;
       const cli = `npx -y github:${BASELINE_SOURCE}#${pr.mergeSha}`;
       const steps = [
-        `PR #${pr.number} changed the baseline ruleset (merge \`${pr.mergeSha.slice(0, 7)}\`). Managed repos get it automatically when their baseline update PR merges; ${BASELINE_SOURCE}'s own rules stay yours to apply (ADR-0173). Runbook: \`docs/runbooks/onboard-a-repo.md\` §1a.`,
+        `PR #${pr.number} changed the platform ruleset (merge \`${pr.mergeSha.slice(0, 7)}\`). Managed repos get it automatically when their platform files update PR merges; ${BASELINE_SOURCE}'s own rules stay yours to apply (ADR-0173). Runbook: \`docs/runbooks/onboard-a-repo.md\` §1a.`,
         "",
         "```bash",
-        `${cli} apply ${BASELINE_SOURCE} --dry-run   # drift only in the ruleset; anything else: stop`,
+        `${cli} apply ${BASELINE_SOURCE} --dry-run   # differences only in the ruleset; anything else: stop`,
         `${cli} apply ${BASELINE_SOURCE}`,
         `${cli} check ${BASELINE_SOURCE} --only ruleset   # exit 0`,
         "```",
@@ -427,7 +432,7 @@ export class SettingsRollout {
               needsAttention: true,
               needsYouReason: systemReasonOf(
                 "todo",
-                `A merged PR changed the baseline ruleset: apply it to ${BASELINE_SOURCE} with the commands in the description.`,
+                `A merged PR changed the platform ruleset: apply it to ${BASELINE_SOURCE} with the commands in the description.`,
                 new Date(),
               ),
             },
@@ -470,7 +475,8 @@ export class SettingsRollout {
     const config = project ? await this.configs.get(project.id) : null;
     if (!config) return null;
     const sha = typeof base.sourceSha === "string" ? base.sourceSha : null;
-    if (!sha) throw new Error("no source commit to resolve the baseline config against");
+    if (!sha)
+      throw new Error("no source commit to resolve the platform files configuration against");
     const text = await this.codeHost.readFile(
       BASELINE_SOURCE,
       "platform/baseline/manifest.json",
@@ -486,7 +492,7 @@ export class SettingsRollout {
    */
   async applyTo(repo: string, base: ReturnType<typeof parseConfig>, stop = { expired: false }) {
     if (repo.toLowerCase() === BASELINE_SOURCE.toLowerCase()) {
-      throw new Error("the App never writes the baseline source's settings");
+      throw new Error("the App never writes the platform source repo's settings");
     }
     const config = configFor(base, repo, BASELINE_SOURCE, {
       project: await this.projectBaseline(repo, base),
@@ -500,7 +506,7 @@ export class SettingsRollout {
   }
 
   /**
-   * AI-694: a managed repo's baseline update PR at source commit `sha` (the source's main tip)
+   * AI-694: a managed repo's platform files update PR at source commit `sha` (the source's main tip)
    * just opened. When the repo's live ruleset requires a check its recorded baseline required and
    * this one doesn't (a retired check), that PR's workflows never report it and the PR could
    * never merge, since the full settings only follow the merge (AI-577). Then the ruleset (only that section) is written now as the
@@ -529,7 +535,7 @@ export class SettingsRollout {
       return null;
     }
     if (!projectForRepo(projects, pr.repo)) return null;
-    const label = `baseline ${pr.sha.slice(0, 7)}`;
+    const label = `platform files ${pr.sha.slice(0, 7)}`;
     const outcome = await this.withDeadline(pr.repo, label, async (stop) => {
       // The record is the repo's text: only a commit on the source's main counts (security review).
       const range = await this.codeHost.listCommitsBetween(BASELINE_SOURCE, recorded, BASELINE_REF);
@@ -637,7 +643,7 @@ export class SettingsRollout {
     for (const { project, rows } of byProject.values()) {
       try {
         const open = (await this.tracker.listTickets(project.id, { needsAttention: true })).find(
-          (t) => t.title === NEEDS_YOU_TITLE && !t.archived && !CLOSED.has(t.stage),
+          (t) => isSettingsTicket(t.title) && !t.archived && !CLOSED.has(t.stage),
         );
         let ticket = open;
         if (!open) {
@@ -649,7 +655,7 @@ export class SettingsRollout {
               body: [
                 ...repoLines(tag, rows),
                 "",
-                `To try again, use Apply settings on [Settings → Baseline](/p/${project.id}/settings#baseline): this ticket closes once every repo above is applied.`,
+                `To try again, use Apply settings on [Settings → Platform files](/p/${project.id}/settings#baseline): this ticket closes once every repo above is applied.`,
                 "",
                 "A 403 means the App has no Administration permission yet: grant it (runbook `docs/runbooks/github-app.md` §8), then accept it on [your installed GitHub Apps](https://github.com/settings/installations). Or apply them with your `gh` login, as below.",
                 "",

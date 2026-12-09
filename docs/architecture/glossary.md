@@ -2,7 +2,7 @@
 
 The only words for the system's concepts, one per concept (ADR-0058: Ticket model; ADR-0131: Milestones). UI, MCP tool descriptions, Claude prompts, docs, agent rules and tickets use these and nothing else. A `code name` differs only where the code is older; it stays in code, never in copy.
 
-**Banned synonyms** (ESLint `glossary/terms`, AI-635, fails any user-facing string in `apps/*/src` and `packages/*/src`): story, user story, slice → ticket; subtask → child ticket; work item → ticket; sprint → milestone. The list lives in `eslint.config.js`; add a word there when a new synonym shows up.
+**Banned synonyms** (ESLint `glossary/terms`, AI-635, fails any user-facing string in `apps/*/src` and `packages/*/src`): story, user story, slice → ticket; subtask → child ticket; work item → ticket; sprint → milestone; baseline → platform files; drift → out-of-date platform files; managed file → platform-owned file; seed file → starter file (AI-689). A word joined to a path or id (`baseline-config`, `platform/baseline/`), a string that is one lowercase word, a compared value and a log line are code, not copy. The list lives in `eslint.config.js`; add a word there when a new synonym shows up.
 
 ## Planning
 
@@ -59,6 +59,17 @@ Write every milestone or ticket reference as `ID: title`: "M4: Epics + ticket bo
 | **Chat with Andy Intelligence** | The chat drawer Andy opens from any item (Needs-you row, ticket, run, epic, milestone) or the project; run step and UI step `chat`. Its model comes from the project's routing, never a named provider (ADR-0234). |
 | **Anchor**                      | The item a chat conversation is about (`project`, `ticket`, `run`, `milestone`); one stored conversation per anchor.                                                                                                    |
 | **Proposed action**             | An MCP action the chat suggests with its exact arguments; it changes nothing until Andy confirms it.                                                                                                                   |
+
+## Platform files
+
+What andy-intelligence copies into every managed repo (AI-689). Code, routes, branch names (`baseline/…`), `.andy/baseline.json` and stored ids keep the older name `baseline`; copy never does.
+
+| Term                           | Meaning                                                                                                                                  |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| **Platform files**             | The workflows, check configs, agent settings and GitHub settings the platform copies into every managed repo; Project settings → Platform files. |
+| **Platform-owned file**        | A platform file the update PR replaces on every update; local edits are overwritten unless the project keeps its own.                    |
+| **Starter file**               | A file the platform adds once when missing (e.g. `design.md`); the repo owns it from then on.                                            |
+| **Out-of-date platform files** | A repo's platform files differ from the current version; the App's update PR brings them up to date.                                    |
 
 ## Failed tasks
 

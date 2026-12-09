@@ -5,11 +5,13 @@ import {
   InMemoryCodeHost,
   InMemoryWorkTracker,
 } from "@andy/contracts";
+import { systemReasonOf } from "@andy/domain";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CONFIG_FILES } from "../../../../platform/baseline/github.mjs";
 import { BASELINE_SOURCE } from "./registration";
 import {
   MAX_ROLLOUT_REPOS,
+  LEGACY_NEEDS_YOU_TITLE,
   NEEDS_YOU_TITLE,
   SOURCE_NEEDS_YOU_TITLE,
   SettingsRollout,
@@ -80,6 +82,25 @@ describe("SettingsRollout", () => {
     await tracker.createProject({ name: "Web", key: "WEB", repos: [WEB] });
   });
 
+  it("GivenATicketUnderTheTitleBeforeAI689_WhenRolledOut_ThenItIsReusedNotDuplicated", async () => {
+    // Adversarial review: a ticket opened before the rename is still the project's one ticket.
+    const old = await tracker.createTicket(
+      "web",
+      {
+        title: LEGACY_NEEDS_YOU_TITLE,
+        type: "chore",
+        body: "older failure",
+        needsAttention: true,
+        needsYouReason: systemReasonOf("todo", "Repo settings couldn't be applied.", new Date()),
+      },
+      "system",
+    );
+    const [result] = await new SettingsRollout(host, tracker).rollOut(SHA, "v1.4.0");
+    const tickets = await tracker.listTickets("web");
+    expect(tickets.map((t) => t.title)).toEqual([LEGACY_NEEDS_YOU_TITLE]);
+    expect(result && "ticket" in result ? result.ticket : null).toBe(old.key);
+  });
+
   it("GivenNoAdminGrant_WhenRolledOut_ThenOnlyTheMissingRulesetsAreWrittenAndNeedsYouSaysWhy", async () => {
     const [result, ...rest] = await new SettingsRollout(host, tracker).rollOut(SHA, "v1.4.0");
     expect(rest).toEqual([]);
@@ -101,7 +122,7 @@ describe("SettingsRollout", () => {
   });
 
   it("GivenAProjectWithAnOffWorkflowAndAnOffRule_WhenRolledOut_ThenItsCheckAndRuleAreLeftOut", async () => {
-    // AI-585: the project's baseline config shapes its rulesets.
+    // AI-585: the project's platform files configuration shapes its rulesets.
     host.repoFiles
       .get(BASELINE_SOURCE.toLowerCase())!
       .set(
@@ -364,7 +385,9 @@ describe("SettingsRollout after a merge (AI-577)", () => {
       merged(`baseline/update-${SHA.slice(0, 7)}`),
     );
     expect(result).toMatchObject({ repo: WEB, result: "failed" });
-    expect(result && "error" in result ? result.error : "").toMatch(/doesn't name baseline/);
+    expect(result && "error" in result ? result.error : "").toMatch(
+      /doesn't name platform files version/,
+    );
     expect(host.settingWrites).toEqual([]);
     expect((await tracker.listTickets("web")).map((t) => t.title)).toEqual([NEEDS_YOU_TITLE]);
   });
@@ -596,7 +619,7 @@ describe("SettingsRollout when an update PR opens (AI-694)", () => {
   });
 
   it("GivenOnlyCurrentChecks_WhenTheUpdatePrOpens_ThenNothingIsWritten", async () => {
-    // Fewer than the baseline requires is not stale: the merge adds the rest.
+    // Fewer than the platform files requires is not stale: the merge adds the rest.
     liveRuleset(["security-review", "check"]);
     await new SettingsRollout(host, tracker).beforeUpdateMerge({
       repo: WEB,

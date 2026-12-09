@@ -32,7 +32,7 @@ import type { TicketService } from "./tickets";
  *   project per rolling 24 hours (ADR-0191: automatic spend needs a cap); by hand: while no
  *   ticket for it is open, with no cap;
  * - the ticket carries the entry's own text (reviewed and merged by Andy) and the repo names.
- * - skipped (AI-587): an entry the project's baseline configuration skips (`catchUpSkips`, with
+ * - skipped (AI-587): an entry the project's platform files configuration skips (`catchUpSkips`, with
  *   Andy's reason) never gets a ticket, automatic or by hand; an already open one stays.
  * The check runs after the source's default branch moves (every managed project, bounded) and on
  * each Baseline read (web settings page, MCP `baseline_status`) that misses a 60 s cache.
@@ -66,7 +66,7 @@ export function catchUpTicket(entry: CatchUpEntry, repos: string[]): NewTicket {
     type: "chore",
     title: `Catch up: ${entry.title}`,
     body: [
-      `Platform catch-up \`${entry.id}\` from ${entry.source} (AI-522). The platform changed in a way the baseline update PR can't copy, so ${repos.join(", ")} must adapt by hand.`,
+      `Platform catch-up \`${entry.id}\` from ${entry.source} (AI-522). The platform changed in a way the platform files update PR can't copy, so ${repos.join(", ")} must adapt by hand.`,
       entry.body,
       "Change only what this catch-up needs. If the repo already does it, say so on the ticket and change nothing.",
     ].join("\n\n"),
@@ -90,10 +90,10 @@ export class CatchUps {
     private readonly tracker: Pick<WorkTracker, "getProject" | "getTicket" | "listProjects">,
     private readonly tickets: Pick<TicketService, "create">,
     private readonly ledger: CatchUpLedger,
-    /** The baseline source repo (`owner/name`): a project with only it is not managed. */
+    /** The platform source repo (`owner/name`): a project with only it is not managed. */
     private readonly sourceRepo: string,
     private readonly now: () => Date = () => new Date(),
-    /** The projects' baseline configuration (AI-582): its catch-up skips. Null: none skipped. */
+    /** The projects' platform files configuration (AI-582): its catch-up skips. Null: none skipped. */
     private readonly configs: Pick<BaselineConfigStore, "get"> | null = null,
   ) {}
 
@@ -213,7 +213,7 @@ export class CatchUps {
     if ((await this.skips(projectId))[entryId] !== undefined) {
       throw new DomainError(
         "not_acceptable",
-        `${entry.id} is skipped for this project: stop skipping it in Baseline configuration first`,
+        `${entry.id} is skipped for this project: stop skipping it in Platform files configuration first`,
       );
     }
     const state = await this.ledger.get(projectId);

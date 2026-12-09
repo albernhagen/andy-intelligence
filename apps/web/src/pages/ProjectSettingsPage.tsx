@@ -326,7 +326,7 @@ const WEEKLY_REVIEW_TEXT: Record<WeeklyReviewType, { label: string; checks: stri
   architecture: {
     label: "Weekly architecture review",
     checks:
-      "checks the code against its architecture docs, ADRs and agent rules (drift, missing ADRs, vendor details leaking past ports)",
+      "checks the code against its architecture docs, ADRs and agent rules (code that no longer matches the docs, missing ADRs, vendor details leaking past ports)",
   },
   design: { label: "Weekly design review", checks: "reviews the web UI's design" },
   product: { label: "Weekly product review", checks: "reviews what shipped against the brief" },
@@ -380,7 +380,7 @@ function AutoCatchUpSwitch({ project }: { project: Project }) {
   return (
     <SwitchRow
       label={SETTING_LABELS.autoCatchUp}
-      description="When a platform change needs this project's repos adapted by hand, its catch-up ticket opens in Up next on its own: once per change, at most 3 a day. Off: open each from Baseline."
+      description="When a platform change needs this project's repos adapted by hand, its catch-up ticket opens in Up next on its own: once per change, at most 3 a day. Off: open each from Platform files."
       checked={project.autoCatchUp}
       disabled={update.isPending}
       onCheckedChange={(autoCatchUp) => update.mutate({ autoCatchUp })}

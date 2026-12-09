@@ -15,8 +15,8 @@ import { ErrorBody, json, ProjectParams } from "./route-schemas";
 import type { SettingsRollout } from "./settings-rollout";
 
 /**
- * AI-694: "Apply settings" on Settings → Baseline and MCP `apply_baseline_settings`. The App
- * applies the baseline GitHub settings to one of the project's repos for the version its
+ * AI-694: "Apply settings" on Settings → Platform files and MCP `apply_baseline_settings`. The App
+ * applies the platform GitHub settings to one of the project's repos for the version its
  * `.andy/baseline.json` records, the same apply that follows an update PR's merge (AI-577). It
  * retries one the merge's webhook couldn't finish (its 10 s ran out, or a 403), with no command
  * for Andy to run. Owner only.
@@ -41,7 +41,10 @@ export class BaselineSettingsService {
     if (!repo)
       throw new DomainError("invalid_repo", `${repoName} is not one of this project's repos`);
     if (repo.toLowerCase() === BASELINE_SOURCE.toLowerCase())
-      throw new DomainError("invalid_repo", "the App never writes the baseline source's settings");
+      throw new DomainError(
+        "invalid_repo",
+        "the App never writes the platform source repo's settings",
+      );
     if (!this.codeHost || !this.rollout)
       throw new DomainError("code_host_unavailable", "GitHub isn't connected");
     const target = await this.codeHost.getRepo(repo);

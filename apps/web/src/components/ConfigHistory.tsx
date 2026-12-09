@@ -103,7 +103,7 @@ const BASELINE_STATE: Record<string, string> = {
 };
 
 /**
- * A baseline config change (AI-586) in words: `item:<path>` and `rule:<rule>` sides are a state
+ * A platform files configuration change (AI-586) in words: `item:<path>` and `rule:<rule>` sides are a state
  * with its reason; `catchUp:<id>` sides are the skip reason or null.
  */
 function baselineText(key: string, value: unknown): string {
@@ -113,12 +113,12 @@ function baselineText(key: string, value: unknown): string {
   const sides = (value ?? {}) as { from?: unknown; to?: unknown };
   if (kind === "catchUp") {
     const to = typeof sides.to === "string" ? sides.to : null;
-    return to ? `Baseline catch-up ${id}: skipped (${to})` : `Baseline catch-up ${id}: not skipped`;
+    return to ? `Platform catch-up ${id}: skipped (${to})` : `Platform catch-up ${id}: not skipped`;
   }
   const side = (v: unknown) => {
     const s = (v ?? {}) as { state?: string; reason?: string | null };
     const state = BASELINE_STATE[s.state ?? "follow"] ?? String(s.state);
     return s.reason ? `${state} (${s.reason})` : state;
   };
-  return `Baseline ${id}: ${side(sides.from)} → ${side(sides.to)}`;
+  return `Platform file ${id}: ${side(sides.from)} → ${side(sides.to)}`;
 }

@@ -1306,7 +1306,7 @@ export function baselineHeldPathAllowed(p: string): boolean {
 }
 
 /**
- * The project baseline as one pull request from the App (AI-113): its files committed on a new
+ * The platform files as one pull request from the App (AI-113): its files committed on a new
  * branch cut from the default branch, opened into it, with the report as the description. The
  * files come from the platform's source at its default branch, never from agent text. Both the
  * registration PR (AI-563) and the update PR (ADR-0202) may write top-level workflow files and
@@ -1319,7 +1319,7 @@ export const BaselineProposal = z.object({
       z.object({
         path: PlainRepoPath.refine(baselineHeldPathAllowed, {
           message:
-            "a baseline proposal writes only top-level workflow files and .claude/settings.json there",
+            "a platform files proposal writes only top-level workflow files and .claude/settings.json there",
         }),
         content: z.string().max(100_000),
       }),
@@ -1372,7 +1372,7 @@ export function assertSettingSubpath(subpath: string): void {
 export type RepoSettingMethod = "PUT" | "PATCH" | "POST" | "DELETE";
 
 /**
- * The settings writes the baseline sections make (AI-429, ADR-0173), and nothing else: the repo
+ * The settings writes the platform files sections make (AI-429, ADR-0173), and nothing else: the repo
  * itself (PATCH), the security toggles (PUT/DELETE), code scanning default setup (PATCH), Actions
  * permissions (PUT), labels (POST, PATCH one), rulesets (POST, PUT one by id), and the `agent`
  * environment with its branch rule (AI-564).
@@ -1460,7 +1460,7 @@ const FORBIDDEN_REPO_FIELDS = [
 ];
 
 /**
- * Throws unless (`method`, `subpath`, `body`) is one of the baseline's settings writes (AI-429).
+ * Throws unless (`method`, `subpath`, `body`) is one of the platform files' settings writes (AI-429).
  * The subpath passes `assertSettingSubpath` first; a query is never allowed on a write.
  */
 export function assertSettingWrite(method: string, subpath: string, body: unknown): void {

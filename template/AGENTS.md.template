@@ -1,6 +1,6 @@
 # Agent rules
 
-Rules for every agent working in this repo. `CLAUDE.md` may symlink here. This repo follows the andy-intelligence project baseline (`.andy/baseline.json` records the version).
+Rules for every agent working in this repo. `CLAUDE.md` may symlink here. This repo follows the andy-intelligence platform files (`.andy/baseline.json` records the version).
 
 ## Every change
 

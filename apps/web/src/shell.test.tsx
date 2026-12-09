@@ -166,7 +166,7 @@ describe("app shell", () => {
       "Limits",
       "Defaults",
       "Notifications",
-      "Baseline",
+      "Platform files",
       "Logo",
       "Changes",
       "GitHub",

@@ -3,7 +3,7 @@ import { test } from "./test";
 import type { BaselineConfigItem, BaselineConfigView, ConfigChange } from "@andy/contracts";
 
 /**
- * AI-586: Project settings → Baseline's config table. Setting an item off asks for a reason, the
+ * AI-586: Project settings → Platform files config table. Setting an item off asks for a reason, the
  * change shows in Settings changes and reverts there, and a security-floor item is locked (the
  * API refuses it too). The baseline-config and change-log routes are mocked for OPS, so other
  * checks sharing the fake API never see a deviation; the real routes are covered by
@@ -93,7 +93,9 @@ async function mockBaseline(page: Page) {
     if (items.find((i) => i.id === body.id)?.floor) {
       return route.fulfill({
         status: 403,
-        json: { error: `${body.id} is on the security floor and always follows the baseline` },
+        json: {
+          error: `${body.id} is on the security floor and always follows the platform files`,
+        },
       });
     }
     set(body.id, body.state, body.state === "follow" ? null : (body.reason ?? null));
@@ -126,13 +128,13 @@ async function mockBaseline(page: Page) {
 
 type BaselineItemState = BaselineConfigItem["state"];
 
-test("baseline config: off needs a reason, shows as a deviation, and reverts from Settings changes", async ({
+test("platform files configuration: off needs a reason, shows as a deviation, and reverts from Settings changes", async ({
   page,
 }) => {
   await mockBaseline(page);
   await page.goto("/p/ops/settings#baseline");
-  const table = page.getByRole("region", { name: "Baseline configuration" });
-  await expect(table.getByText("Follows the baseline")).toBeVisible();
+  const table = page.getByRole("region", { name: "Platform files configuration" });
+  await expect(table.getByText("Follows the platform files")).toBeVisible();
 
   const eslint = table.getByRole("listitem", { name: "eslint.preset.js" });
   await eslint.getByRole("button", { name: "Off", exact: true }).click();
@@ -143,11 +145,13 @@ test("baseline config: off needs a reason, shows as a deviation, and reverts fro
   await expect(eslint.getByText("Uses its own lint config")).toBeVisible();
   await expect(table.getByText("1 deviation")).toBeVisible();
   await expect(
-    page.getByRole("region", { name: "Settings" }).getByRole("heading", { name: /Baseline/ }),
+    page.getByRole("region", { name: "Settings" }).getByRole("heading", { name: /Platform files/ }),
   ).toContainText("1 deviation");
   await expect(
-    page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: /Baseline/ }),
-  ).toHaveAccessibleName("Baseline 1 deviation");
+    page
+      .getByRole("navigation", { name: "Settings" })
+      .getByRole("link", { name: /Platform files/ }),
+  ).toHaveAccessibleName("Platform files 1 deviation");
 
   await page
     .getByRole("navigation", { name: "Settings" })
@@ -155,24 +159,24 @@ test("baseline config: off needs a reason, shows as a deviation, and reverts fro
     .click();
   const change = page.getByRole("listitem", { name: "Change change-1" });
   await expect(change).toContainText(
-    "Baseline eslint.preset.js: Follow → Off (Uses its own lint config)",
+    "Platform file eslint.preset.js: Follow → Off (Uses its own lint config)",
   );
   await change.getByRole("button", { name: "Revert" }).click();
   await expect(change).toContainText("Reverted");
 
   await page
     .getByRole("navigation", { name: "Settings" })
-    .getByRole("link", { name: /Baseline/ })
+    .getByRole("link", { name: /Platform files/ })
     .click();
-  await expect(table.getByText("Follows the baseline")).toBeVisible();
+  await expect(table.getByText("Follows the platform files")).toBeVisible();
 });
 
-test("baseline config: a security-floor item is locked and the API refuses it", async ({
+test("platform files configuration: a security-floor item is locked and the API refuses it", async ({
   page,
 }) => {
   await mockBaseline(page);
   await page.goto("/p/ops/settings#baseline");
-  const table = page.getByRole("region", { name: "Baseline configuration" });
+  const table = page.getByRole("region", { name: "Platform files configuration" });
   const floor = table.getByRole("listitem", { name: ".github/workflows/secret-scan.yml" });
   await expect(floor.getByText("Locked")).toBeVisible();
   await expect(floor.getByRole("group", { name: /State of/ })).toHaveCount(0);
@@ -197,12 +201,12 @@ test("baseline config: a security-floor item is locked and the API refuses it", 
   expect(refused).toBe(403);
 });
 
-test("baseline config: skipping a catch-up needs a reason, logs it, and Don't skip undoes it", async ({
+test("platform files configuration: skipping a catch-up needs a reason, logs it, and Don't skip undoes it", async ({
   page,
 }) => {
   await mockBaseline(page);
   await page.goto("/p/ops/settings#baseline");
-  const table = page.getByRole("region", { name: "Baseline configuration" });
+  const table = page.getByRole("region", { name: "Platform files configuration" });
   const catchUp = table.getByRole("listitem", { name: "Share one module graph" });
   await catchUp.getByRole("button", { name: "Skip here" }).click();
   const save = catchUp.getByRole("button", { name: "Save" });
@@ -218,12 +222,12 @@ test("baseline config: skipping a catch-up needs a reason, logs it, and Don't sk
     .getByRole("link", { name: "Changes" })
     .click();
   await expect(page.getByRole("listitem", { name: "Change change-1" })).toContainText(
-    "Baseline catch-up vitest-isolate-false: skipped (No vitest here)",
+    "Platform catch-up vitest-isolate-false: skipped (No vitest here)",
   );
 
   await page
     .getByRole("navigation", { name: "Settings" })
-    .getByRole("link", { name: /Baseline/ })
+    .getByRole("link", { name: /Platform files/ })
     .click();
   await catchUp.getByRole("button", { name: "Don't skip" }).click();
   await expect(catchUp.getByRole("button", { name: "Skip here" })).toBeVisible();

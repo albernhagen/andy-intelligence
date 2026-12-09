@@ -29,7 +29,7 @@ describe("setupChecklist", () => {
     expect(list.items.map((i) => i.status)).toEqual(Array(5).fill("done"));
     expect(list.items.map((i) => i.label)).toEqual([
       "Repo connected",
-      "Baseline merged",
+      "Platform files merged",
       "Deploy proven",
       "Threat model started",
       "Budget caps set",
@@ -132,7 +132,7 @@ describe("setupChecklist", () => {
     expect([...BASELINE_FILES]).toEqual([
       ...new Set(manifest.managed.filter((f) => inEveryRepo(f.path)).map((f) => f.path)),
     ]);
-    // AI-681: files only for repos with some path are still baseline files (platform feedback).
+    // AI-681: files only for repos with some path are still platform files (platform feedback).
     expect([...CONDITIONAL_BASELINE_FILES]).toEqual(
       manifest.managed.filter((f) => f.ifRepoHas).map((f) => f.path),
     );

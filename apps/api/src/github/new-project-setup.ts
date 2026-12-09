@@ -10,12 +10,12 @@ import { BASELINE_REF, BASELINE_SOURCE, DATA_NOTE } from "./registration";
 import { ROLLOUT_DEADLINE_MS, SettingsRollout } from "./settings-rollout";
 
 /**
- * A new project's repo setup when its baseline PR merges (AI-564, ADR-0216): the App applies the
- * baseline GitHub settings (rulesets, Actions permissions with reusable workflows, labels,
+ * A new project's repo setup when its platform files PR merges (AI-564, ADR-0216): the App applies the
+ * platform GitHub settings (rulesets, Actions permissions with reusable workflows, labels,
  * security) and creates the `agent` environment, deployment branches `main` only, so Andy runs
  * neither `apply` nor `token`. The agent token sync (AI-565) then writes the environment's secret.
  * A refusal flags one Needs-you ticket per project naming the missing permission and where it is
- * granted; the next baseline PR merge retries while it is open, and closes it once all is set.
+ * granted; the next platform files PR merge retries while it is open, and closes it once all is set.
  */
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
@@ -116,7 +116,7 @@ export class NewProjectSetup {
   }
 
   /**
-   * A PR from `headRef` merged into `repo`'s default branch. Acts only on the App's baseline PRs:
+   * A PR from `headRef` merged into `repo`'s default branch. Acts only on the App's platform files PRs:
    * the registration PR always; an update PR only while the repo has no `agent` environment or
    * the project's setup ticket is open (an older registration PR left workflows out, or a retry).
    * Never throws.
@@ -125,9 +125,9 @@ export class NewProjectSetup {
     this.rateLimited = false;
     this.denied = false;
     const branch = baselineBranch(headRef);
-    if (!branch) return { repo, result: "skipped", reason: "not a baseline PR" };
+    if (!branch) return { repo, result: "skipped", reason: "not a platform files PR" };
     if (repo.toLowerCase() === BASELINE_SOURCE.toLowerCase()) {
-      return { repo, result: "skipped", reason: "the baseline source keeps its own settings" };
+      return { repo, result: "skipped", reason: "the platform source repo keeps its own settings" };
     }
     try {
       // The two reads that decide whether to act share the time box too.
@@ -356,7 +356,7 @@ export class NewProjectSetup {
       const access = await this.codeHost.appAccess(repo).catch(() => null);
       const refused = outcome.result === "refused";
       const body = [
-        `The App couldn't finish setting up ${repo} after its baseline PR merged: the baseline GitHub settings (rulesets, Actions permissions, labels) and the \`${AGENT_TOKEN_ENVIRONMENT}\` environment (main only).`,
+        `The App couldn't finish setting up ${repo} after its platform files PR merged: the platform GitHub settings (rulesets, Actions permissions, labels) and the \`${AGENT_TOKEN_ENVIRONMENT}\` environment (main only).`,
         "",
         `- ${repo}: ${outcome.error}`,
         "",
@@ -364,12 +364,12 @@ export class NewProjectSetup {
           ? `The GitHub App lacks **Administration: Read and write** on the repo. Grant it in the App's settings ([runbook github-app.md §8](${ADMIN_GRANT_URL}))${access ? `, then accept it on [the installation page](${access.acceptUrl})` : ""}.`
           : "Fix the cause above.",
         "",
-        "Then retry: open the App's update PR in project settings → Baseline and merge it. The App sets the repo up again and closes this ticket once everything is set.",
+        "Then retry: open the App's update PR in project settings → Platform files and merge it. The App sets the repo up again and closes this ticket once everything is set.",
         "",
         DATA_NOTE,
       ].join("\n");
       const note = refused
-        ? "The GitHub App lacks Administration write: grant it (runbook github-app.md §8), then merge the next baseline PR."
+        ? "The GitHub App lacks Administration write: grant it (runbook github-app.md §8), then merge the next platform files PR."
         : "The App couldn't set up the new repo: the description says what failed.";
       const reason = systemReasonOf("todo", note, this.now());
       if (open) {

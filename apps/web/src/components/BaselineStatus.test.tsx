@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { renderApp } from "@/test/harness";
 
-/** AI-496: project settings → Baseline: version, drift and Open update PR. */
+/** AI-496: project settings → Platform files: version, drift and Open update PR. */
 
 const SOURCE = "albernhagen/andy-intelligence";
 const TARGET = "albernhagen/web";
@@ -45,11 +45,15 @@ describe("baseline settings", () => {
   it("GivenARepoWithoutTheBaseline_WhenOpened_ThenDriftIsListedAndTheUpdatePrOpens", async () => {
     const h = await open();
     const drift = within(
-      await screen.findByRole("list", { name: `${TARGET} drift` }, { timeout: 5000 }),
+      await screen.findByRole(
+        "list",
+        { name: `${TARGET} out-of-date platform files` },
+        { timeout: 5000 },
+      ),
     );
     expect(drift.getByText("lefthook.yml")).toBeTruthy();
     expect(drift.getByText(".github/workflows/ci.yml")).toBeTruthy();
-    expect(screen.getByText(/baseline's own repo/)).toBeTruthy();
+    expect(screen.getByText(/The platform source repo/)).toBeTruthy();
     expect(screen.getByText(/no \.andy\/baseline\.json/)).toBeTruthy();
     // ADR-0202: the App writes workflows too, so no CLI command is shown.
     expect(screen.queryByText(new RegExp(`files ${TARGET} --ref `))).toBeNull();
@@ -66,8 +70,8 @@ describe("baseline settings", () => {
     const h = await open();
     await h.codeHost.proposeFiles(TARGET, {
       branch: "baseline/update-aaaaaaa",
-      message: "Project baseline update",
-      title: "Project baseline update",
+      message: "Platform files update",
+      title: "Platform files update",
       body: "",
       files: [{ path: "lefthook.yml", content: "x\n" }],
     });
@@ -147,7 +151,9 @@ describe("baseline settings", () => {
     expect(kept.getByText("Kept local")).toBeTruthy();
     expect(kept.getByText("hooks").tagName).toBe("STRONG");
     expect(kept.getByText("No UI yet")).toBeTruthy();
-    const drift = within(screen.getByRole("list", { name: `${TARGET} drift` }));
+    const drift = within(
+      screen.getByRole("list", { name: `${TARGET} out-of-date platform files` }),
+    );
     expect(drift.queryByText("lefthook.yml")).toBeNull();
   });
 });

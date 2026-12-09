@@ -205,7 +205,7 @@ export function registerSettingsTools(
     "set_deploy_kind",
     {
       description:
-        "Sets how a project ships: none (default; it does not deploy) or cloud-run (Cloud Run on GCP). The environments setting is read only while it is cloud-run. cloud-run turns on the Verifying stage (a verify run after each deploy) and promote or rollback; the project's deploy.yml and release.yml must report to the control plane (the baseline adds them). Only Andy. Logged in the config change log.",
+        "Sets how a project ships: none (default; it does not deploy) or cloud-run (Cloud Run on GCP). The environments setting is read only while it is cloud-run. cloud-run turns on the Verifying stage (a verify run after each deploy) and promote or rollback; the project's deploy.yml and release.yml must report to the control plane (the platform files add them). Only Andy. Logged in the config change log.",
       inputSchema: DeployKindInput,
       annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },

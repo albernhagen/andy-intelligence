@@ -6,7 +6,7 @@ How every agent writes anything a person reads: PR descriptions, commit messages
 
 1. **Lead with the point.** First sentence: what changed, what is wrong, or what you need. Background after, only if it changes what the reader does.
 2. **Plain words.** Use the word you would say out loud to a colleague. "Use", not "leverage"; "fix", not "remediate"; "check", not "validate the correctness of".
-3. **Explain each internal term once.** The first time a sentence uses a project term (a glossary word, a component, a setting, an ADR or ticket ID), add a few plain words: "the baseline (the workflow and config files the platform copies into every managed repo)". If a plain phrase says it as well, use the phrase instead of the term.
+3. **Explain each internal term once.** The first time a sentence uses a project term (a glossary word, a component, a setting, an ADR or ticket ID), add a few plain words: "the platform files (the workflow and config files the platform copies into every managed repo)". If a plain phrase says it as well, use the phrase instead of the term.
 4. **Say it once.** No summary of what you just said, no "In summary", no restating the title in the first line, no list that repeats the paragraph above it.
 5. **Specific over general.** Numbers, names, file paths and the actual error, not "various improvements", "several issues" or "enhanced robustness".
 6. **Short sentences, normal punctuation.** One idea per sentence. Commas and full stops; no em-dash chains, no arrow chains ("A → B → C") in prose, no semicolon stacks.

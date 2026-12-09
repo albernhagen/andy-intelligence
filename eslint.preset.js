@@ -90,19 +90,45 @@ const CODE_ATTRIBUTE =
 const isCodeString = (node) => {
   const p = node.parent;
   if (!p) return false;
+  // One lowercase word and nothing else ("baseline" as a query key or stored entity): an id.
+  if (node.type === "Literal" && /^[a-z][a-z0-9_-]*$/.test(String(node.value))) return true;
   if (p.type === "ImportDeclaration" || p.type === "ExportNamedDeclaration") return true;
   if (p.type === "ExportAllDeclaration" || p.type === "ImportExpression") return true;
   if (p.type === "TSLiteralType" || p.type === "TSExternalModuleReference") return true;
   if (p.type === "Property" && p.key === node && !p.computed) return true;
   if (p.type === "JSXAttribute") return CODE_ATTRIBUTE.test(String(p.name.name));
+  // Compared with a value (`id === "baseline"`, `case "baseline":`): an id, never shown.
+  if (p.type === "BinaryExpression" && /^[!=]==?$/.test(p.operator)) return true;
+  if (p.type === "SwitchCase" && p.test === node) return true;
+  // Log lines are read by whoever runs the app, in its logs: code, not copy.
+  let arg = node;
+  while (
+    ["TemplateLiteral", "ConditionalExpression", "LogicalExpression"].includes(arg.parent?.type)
+  ) {
+    arg = arg.parent;
+  }
+  const call = arg.parent;
+  if (call?.type === "CallExpression" && call.arguments.includes(arg)) {
+    const c = call.callee;
+    if (c.type === "Identifier" && c.name === "log") return true;
+    if (
+      c.type === "MemberExpression" &&
+      c.object.type === "Identifier" &&
+      c.object.name === "console"
+    ) {
+      return true;
+    }
+  }
   return false;
 };
 
 /**
  * glossary/terms: reports a banned synonym of a glossary term in a user-facing string. Options:
  * `{ terms: [{ banned, use }] }`; `banned` is a regex source matched case-insensitively as whole
- * words ("stor(y|ies)"), `use` the glossary term the message suggests. Comments, identifiers and
- * `code spans` are code, never copy, so they are not checked.
+ * words ("stor(y|ies)"), `use` the glossary term the message suggests. A word joined to a path,
+ * id or class name by `-`, `/`, `.`, `#` or `_` ("baseline-config", "platform/baseline/"), or a
+ * string that is one lowercase word, is part of a name, not copy. Comments, identifiers, `code spans`, compared values and log lines are code,
+ * never copy, so they are not checked.
  */
 export const glossaryTerms = {
   meta: {
@@ -115,7 +141,10 @@ export const glossaryTerms = {
   },
   create(context) {
     const [{ terms = [] } = {}] = context.options;
-    const patterns = terms.map((t) => ({ re: new RegExp(`\\b(${t.banned})\\b`, "i"), use: t.use }));
+    const patterns = terms.map((t) => ({
+      re: new RegExp(`(?<![\\w./#-])(${t.banned})(?![\\w/-]|\\.\\w)`, "i"),
+      use: t.use,
+    }));
     if (patterns.length === 0) return {};
     const check = (node, text) => {
       if (typeof text !== "string" || isCodeString(node)) return;

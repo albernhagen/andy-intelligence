@@ -55,7 +55,9 @@ describe("BaselineSettingsService (AI-694)", () => {
     await expect(service().apply("web", "someone/else", OWNER)).rejects.toThrow(
       /not one of this project's repos/,
     );
-    await expect(service().apply("web", BASELINE_SOURCE, OWNER)).rejects.toThrow(/baseline source/);
+    await expect(service().apply("web", BASELINE_SOURCE, OWNER)).rejects.toThrow(
+      /platform source repo/,
+    );
     await expect(
       new BaselineSettingsService(tracker, null, null).apply("web", WEB, OWNER),
     ).rejects.toThrow(/GitHub isn't connected/);

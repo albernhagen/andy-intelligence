@@ -232,7 +232,7 @@ function NewProjectForm() {
               <a href={createUrl} target="_blank" rel="noreferrer noopener" className="underline">
                 Create it on GitHub
               </a>{" "}
-              (public; add a README so the App can open the baseline PR),{" "}
+              (public; add a README so the App can open the platform files PR),{" "}
             </>
           )}
           {installUrl ? (
