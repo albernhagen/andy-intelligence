@@ -153,6 +153,7 @@ export function buildTicket(
     needsYouReason: t.needsAttention ? t.needsYouReason : null,
     refineAssumptions: [],
     milestoneId: null,
+    verification: null,
     risk: null,
     riskReason: null,
     confidence: null,
@@ -183,6 +184,8 @@ export function applyTicketChange(
   if (change.stage && change.stage.to !== current.stage) {
     if (change.stage.to !== "backlog") Object.assign(fields, { upNextRank: null, upNextAt: null });
     if (change.stage.to === "done") fields.needsAttention = false;
+    // ADR-0239: how a verify verdict moved it belongs to that move only.
+    if (fields.verification === undefined) fields.verification = null;
   }
   // ADR-0177: the stored reason belongs to one flag. A write of the flag without a reason drops
   // it, on every write path: the flag was cleared, or the system flagged the ticket for another

@@ -330,6 +330,10 @@ export const NeedsYouCause = z.enum([
   "todo",
   /** A red main's fix task couldn't start (cap, builds off) (AI-615). */
   "main_red_fix",
+  /** A platform fix task couldn't start (cap, builds off) (AI-654). */
+  "platform_fix",
+  /** Its platform fix is Done but its build couldn't start again (AI-654). */
+  "platform_restart",
 ]);
 export type NeedsYouCause = z.infer<typeof NeedsYouCause>;
 
@@ -400,6 +404,9 @@ export const Assumption = z.object({
 });
 export type Assumption = z.infer<typeof Assumption>;
 
+export const TicketVerification = z.enum(["verified", "not_verified"]);
+export type TicketVerification = z.infer<typeof TicketVerification>;
+
 /** The control plane is the system of record for tickets (ADR-0016). */
 export const Ticket = z.object({
   id: Id,
@@ -464,6 +471,12 @@ export const Ticket = z.object({
    * review ("Waiting for your check") until the owner moves it to Done. Off on older documents.
    */
   needsCheck: z.boolean().default(false),
+  /**
+   * How it reached Done through the verify task (ADR-0239): `verified` when the task checked a
+   * criterion and none failed, `not_verified` when it was deployed but nothing was checked. Null
+   * otherwise and on older documents; only the system sets it, and any stage move clears it.
+   */
+  verification: TicketVerification.nullable().default(null),
   ...TicketScores,
   createdAt: Timestamp,
   updatedAt: Timestamp,

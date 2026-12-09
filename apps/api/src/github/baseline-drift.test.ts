@@ -257,7 +257,7 @@ describe("BaselineDriftService.autoUpdate (ADR-0202)", () => {
     const { proposal } = host.baselineProposals[0]!;
     expect(proposal.branch).toBe("baseline/update-eeeeeee");
     expect(proposal.files.map((f) => f.path)).toContain(".github/workflows/ci.yml");
-    expect(proposal.body).toContain("on its own after the baseline changed");
+    expect(proposal.body).toContain("on its own because the baseline changed");
   });
 
   it("GivenAnAppOnlyUpdatePrStillOpen_WhenTheSourceMovesAgain_ThenANewPrReplacesIt", async () => {

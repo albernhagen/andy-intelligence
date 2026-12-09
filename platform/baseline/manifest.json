@@ -1,5 +1,5 @@
 {
-  "$comment": "Project baseline files (ADR-0031, ADR-0038). from = path in this repo at the pinned commit. pin = rewrite local ./platform/actions/ uses and ../infra/modules/ sources to the pinned remote ones. deployKind = written only for a project of that deploy kind (ADR-0114); environments = only for that environment policy (AI-109). group = seed files written only all together: none when any of them is already there. ownAppNote = a seed's warning in the baseline PR when the repo already has its own package.json (no starter). A new deploy kind adds its own entries; no code changes.",
+  "$comment": "Project baseline files (ADR-0031, ADR-0038). from = path in this repo at the pinned commit. pin = rewrite local ./platform/actions/ uses and ../infra/modules/ sources to the pinned remote ones. deployKind = written only for a project of that deploy kind (ADR-0114); environments = only for that environment policy (AI-109). group = seed files written only all together: none when any of them is already there. ifRepoHas = a managed file written, and checked, only in a repo that has that path (AI-681: a file the repo would never call is dead code its reviews keep flagging). ownAppNote = a seed's warning in the baseline PR when the repo already has its own package.json (no starter). A new deploy kind adds its own entries; no code changes.",
   "source": "albernhagen/andy-intelligence",
   "managed": [
     { "path": ".github/workflows/ci.yml", "from": ".github/workflows/ci.yml", "pin": true },
@@ -104,7 +104,12 @@
     { "path": "lefthook.yml", "from": "lefthook.yml" },
     { "path": ".claude/settings.json", "from": ".claude/settings.json" },
     { "path": "scripts/format-edited-file.mjs", "from": "scripts/format-edited-file.mjs" },
-    { "path": "scripts/eslint-split.mjs", "from": "scripts/eslint-split.mjs" }
+    { "path": "docs/plain-writing.md", "from": "platform/procedures/plain-writing.md" },
+    {
+      "path": "scripts/eslint-split.mjs",
+      "from": "scripts/eslint-split.mjs",
+      "ifRepoHas": "pnpm-workspace.yaml"
+    }
   ],
   "lines": [{ "path": ".gitignore", "from": "template/gitignore.lines" }],
   "seed": [

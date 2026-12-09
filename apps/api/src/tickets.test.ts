@@ -153,6 +153,16 @@ describe("ticket API", () => {
     ).toBe(400);
   });
 
+  it("GivenAPatchThatSetsVerification_WhenSaved_ThenTheFieldIsLeftUnset", async () => {
+    // ADR-0239: only a verify verdict's move records how a ticket was verified.
+    const t = await projectWithTicket();
+    const res = await call("PATCH", `/api/projects/ai/tickets/${t.id}`, {
+      title: "Renamed",
+      verification: "verified",
+    });
+    expect(res).toMatchObject({ status: 200, json: { title: "Renamed", verification: null } });
+  });
+
   it("GivenFlaggedTickets_WhenListedByNeedsAttention_ThenOnlyFlaggedOnesAreReturned", async () => {
     const t = await projectWithTicket();
     await call("POST", "/api/projects/ai/tickets", { title: "Other" });

@@ -1,7 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
-import type { Ticket } from "@andy/contracts";
+import type { Milestone, Ticket } from "@andy/contracts";
 import { MarkdownTextarea } from "@/components/MarkdownTextarea";
+import { saveLastProject, useProjectChoice } from "@/components/NewProjectField";
+import {
+  BreakdownStep,
+  DescribeEpic,
+  DescribeMilestone,
+  InterviewStep,
+  useToastMilestone,
+} from "@/components/NewPlanSteps";
 import { RefineStep, StartStep, useToastCreated } from "@/components/NewTicketSteps";
 import { QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
@@ -15,22 +23,19 @@ import {
 } from "@/components/ui/dialog";
 import { Field, Input, Select } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
-import { useCreateTicket, useProjects, useTickets } from "@/lib/queries";
+import { Segmented } from "@/components/ui/segmented";
+import { useCreateTicket, useTickets } from "@/lib/queries";
 import type { Scope } from "@/lib/scope";
+import type { NewKind } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 
 /**
- * The desktop sidebar's New ticket button (AI-632), on every screen, with its `c` hint (a
- * phone has New in its bottom bar). Outline, not filled: the screen's own next step keeps the one
- * primary (design.md); the indigo `+` and its place at the top make it easy to find.
+ * The desktop sidebar's New button (AI-632; AI-682 adds milestone and epic), on every screen,
+ * with its `c` hint (a phone has New in its bottom bar). Outline, not filled: the screen's own
+ * next step keeps the one primary (design.md); the indigo `+` and its place at the top make it
+ * easy to find. It opens on a ticket, the common case; the dialog switches kind.
  */
-export function NewTicketButton({
-  onClick,
-  className,
-}: {
-  onClick: () => void;
-  className?: string;
-}) {
+export function NewButton({ onClick, className }: { onClick: () => void; className?: string }) {
   return (
     <Button
       type="button"
@@ -42,30 +47,11 @@ export function NewTicketButton({
     >
       <span className="flex items-center gap-2">
         <Plus aria-hidden className="size-4 text-primary" />
-        New ticket
+        New
       </span>
       <Kbd>c</Kbd>
     </Button>
   );
-}
-
-/** The project the dialog last created in, for when it opens outside a project (All projects). */
-const LAST_PROJECT_KEY = "andy.newTicket.project";
-
-function lastProject(): string | null {
-  try {
-    return localStorage.getItem(LAST_PROJECT_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function saveLastProject(projectId: string) {
-  try {
-    localStorage.setItem(LAST_PROJECT_KEY, projectId);
-  } catch {
-    // Private mode: the next open starts from the first project instead.
-  }
 }
 
 /** Epics a new ticket can go under: open, not archived, in key order. */
@@ -79,56 +65,97 @@ export function openEpics(tickets: readonly Ticket[]): Ticket[] {
 
 const keyNumber = (key: string) => Number(key.split("-").pop());
 
-type Step = "describe" | "refine" | "start";
-const STEPS: readonly { id: Step; label: string }[] = [
-  { id: "describe", label: "Describe" },
-  { id: "refine", label: "Refine" },
-  { id: "start", label: "Start" },
-];
+type Step = "describe" | "refine" | "start" | "plan";
+const STEPS: Record<NewKind, readonly { id: Step; label: string }[]> = {
+  ticket: [
+    { id: "describe", label: "Describe" },
+    { id: "refine", label: "Refine" },
+    { id: "start", label: "Start" },
+  ],
+  milestone: [
+    { id: "describe", label: "Describe" },
+    { id: "plan", label: "Interview" },
+  ],
+  epic: [
+    { id: "describe", label: "Describe" },
+    { id: "plan", label: "Breakdown" },
+  ],
+};
+const KINDS = [
+  { value: "ticket", label: "Ticket" },
+  { value: "milestone", label: "Milestone" },
+  { value: "epic", label: "Epic" },
+] as const satisfies readonly { value: NewKind; label: string }[];
+const TITLES: Record<NewKind, string> = {
+  ticket: "New ticket",
+  milestone: "New milestone",
+  epic: "New epic",
+};
 
 /**
- * New ticket (AI-632): a three-step wizard for work below milestone and epic level, from any
- * screen. 1 Describe: a title is enough (ADR-0058); **Save to Ideas** ends there. 2 Refine: the
- * refine chat with Claude on the new ticket, still in Ideas so auto-refine can't race it (ADR-0187
- * amended). 3 Start: where it goes next, defaulted from the project's automation settings. Every
- * write is a call MCP also makes (`create_ticket`, `refine_chat`, `refine_chat_apply`, `promote`,
- * `build`).
+ * New (AI-632, AI-682), from any screen: a ticket, a milestone or an epic, each into the planning
+ * step it already has. Every write is a call MCP also makes.
+ * - Ticket: 1 Describe: a title is enough (ADR-0058); **Save to Ideas** ends there. 2 Refine: the
+ *   refine chat on the new ticket, still in Ideas so auto-refine can't race it (ADR-0187
+ *   amended). 3 Start: where it goes next, defaulted from the project's automation settings
+ *   (`create_ticket`, `refine_chat`, `refine_chat_apply`, `promote`, `build`).
+ * - Milestone: 1 Describe and approve (`create_milestone`, `set_milestone_status`). 2 its
+ *   interview with Claude, which proposes its epics and tickets (`milestone_interview*`).
+ * - Epic: 1 Describe and pick its milestone (`create_ticket` type epic, `set_epic_milestone`).
+ *   2 its breakdown (`start_epic_breakdown`, `approve_epic_breakdown`).
  */
-export function NewTicketDialog({
+export function NewDialog({
   open,
   onOpenChange,
   scope,
+  initialKind = "ticket",
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   scope: Scope;
+  initialKind?: NewKind;
 }) {
+  const [kind, setKind] = useState<NewKind>(initialKind);
   const [step, setStep] = useState<Step>("describe");
   const [created, setCreated] = useState<Ticket | null>(null);
+  const [milestone, setMilestone] = useState<Milestone | null>(null);
   const toastCreated = useToastCreated();
-  // Each open starts a fresh wizard.
+  const toastMilestone = useToastMilestone();
+  // Each open starts a fresh dialog on the kind it was opened for.
   useEffect(() => {
     if (open) {
+      setKind(initialKind);
       setStep("describe");
       setCreated(null);
+      setMilestone(null);
     }
-  }, [open]);
+  }, [open, initialKind]);
 
   const finish = () => onOpenChange(false);
-  // Closed after the ticket exists but before Start finishes: say where it is.
+  // Closed after the ticket, epic or milestone exists: say where it is.
   const changeOpen = (next: boolean) => {
     if (!next && created) toastCreated(created);
+    if (!next && milestone) toastMilestone(milestone);
     onOpenChange(next);
   };
+  const steps = STEPS[kind];
+  const heading = created
+    ? `${TITLES[kind]} · ${created.key}`
+    : milestone
+      ? `${TITLES[kind]} · ${milestone.name}`
+      : TITLES[kind];
+  const wide = step === "plan";
 
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent
+        className={cn("max-h-[90vh] overflow-y-auto", wide ? "sm:max-w-3xl" : "sm:max-w-2xl")}
+      >
         <DialogHeader>
-          <DialogTitle>{created ? `New ticket · ${created.key}` : "New ticket"}</DialogTitle>
+          <DialogTitle>{heading}</DialogTitle>
           <DialogDescription asChild>
             <ol aria-label="Steps" className="flex gap-3 text-xs">
-              {STEPS.map((s, i) => (
+              {steps.map((s, i) => (
                 <li
                   key={s.id}
                   aria-current={s.id === step ? "step" : undefined}
@@ -141,6 +168,9 @@ export function NewTicketDialog({
           </DialogDescription>
         </DialogHeader>
         {open && step === "describe" && (
+          <Segmented label="What to create" value={kind} options={KINDS} onChange={setKind} />
+        )}
+        {open && step === "describe" && kind === "ticket" && (
           <DescribeStep
             scope={scope}
             cancel={finish}
@@ -154,10 +184,55 @@ export function NewTicketDialog({
             }}
           />
         )}
+        {open && step === "describe" && kind === "milestone" && (
+          <DescribeMilestone
+            scope={scope}
+            cancel={finish}
+            onCreated={(m) => {
+              if (m.status === "approved") {
+                setMilestone(m);
+                setStep("plan");
+              } else {
+                toastMilestone(m, "Not reviewed: approve it on its page to plan it.");
+                finish();
+              }
+            }}
+          />
+        )}
+        {open && step === "describe" && kind === "epic" && (
+          <DescribeEpic
+            scope={scope}
+            cancel={finish}
+            onCreated={(epic) => {
+              setCreated(epic);
+              setStep("plan");
+            }}
+          />
+        )}
         {open && step === "refine" && created && (
           <RefineStep created={created} onNext={() => setStep("start")} />
         )}
         {open && step === "start" && created && <StartStep created={created} onDone={finish} />}
+        {open && step === "plan" && milestone && (
+          <InterviewStep
+            milestone={milestone}
+            onDone={() => {
+              toastMilestone(milestone);
+              setMilestone(null);
+              finish();
+            }}
+          />
+        )}
+        {open && step === "plan" && created && kind === "epic" && (
+          <BreakdownStep
+            created={created}
+            onDone={() => {
+              toastCreated(created);
+              setCreated(null);
+              finish();
+            }}
+          />
+        )}
       </DialogContent>
     </Dialog>
   );
@@ -170,14 +245,8 @@ function DescribeStep(props: {
   onSaved: (ticket: Ticket) => void;
   onNext: (ticket: Ticket) => void;
 }) {
-  const { scope } = props;
-  const projects = useProjects();
+  const { projectId, field, error } = useProjectChoice(props.scope);
   const create = useCreateTicket();
-  const ids = useMemo(() => (projects.data ?? []).map((p) => p.id), [projects.data]);
-  const preferred = scope.kind === "project" ? scope.projectId : lastProject();
-  const [chosen, setChosen] = useState<string | null>(null);
-  // The scope's project, else the last one used, else the first listed.
-  const projectId = chosen ?? (preferred && ids.includes(preferred) ? preferred : (ids[0] ?? ""));
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [epicId, setEpicId] = useState("");
@@ -211,17 +280,7 @@ function DescribeStep(props: {
         );
       }}
     >
-      {ids.length > 1 && (
-        <Field label="Project">
-          <Select value={projectId} onChange={(e) => setChosen(e.target.value)}>
-            {(projects.data ?? []).map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.key}: {p.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
-      )}
+      {field}
       <Field label="Title">
         <Input
           required
@@ -238,7 +297,7 @@ function DescribeStep(props: {
       <p className="text-xs text-muted-foreground">
         A title is enough. Next, Claude refines it with you in seconds; or save it to Ideas now.
       </p>
-      {projects.error && <QueryError error={projects.error} what="your projects" />}
+      {error}
       {create.error && <QueryError error={create.error} />}
       <DialogFooter>
         <Button type="button" variant="ghost" onClick={props.cancel}>

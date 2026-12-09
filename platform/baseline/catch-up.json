@@ -46,7 +46,7 @@
       "id": "eslint-per-package",
       "title": "Lint each workspace package in its own ESLint process",
       "source": "AI-609",
-      "body": "Lint ran out of memory (AI-609): the shared type-aware preset (eslint.preset.js) keeps a TypeScript program per tsconfig alive for the whole run, so one `eslint .` over a pnpm workspace can pass Node's 4 GB heap on the CI runner. The baseline now carries `scripts/eslint-split.mjs` (a managed file: it arrives with the baseline update PR), which runs ESLint once per package named in pnpm-workspace.yaml, then once for the rest of the repo, passing extra arguments (`--fix`, `--prune-suppressions`) to every run. In this repo's root package.json, replace `eslint .` in the `lint` script with `node scripts/eslint-split.mjs`, keeping everything else the script does. If the update PR hasn't merged yet, merge it first (or copy the file from albernhagen/andy-intelligence unchanged: it is compared byte for byte). Don't raise the heap instead.",
+      "body": "Lint ran out of memory (AI-609): the shared type-aware preset (eslint.preset.js) keeps a TypeScript program per tsconfig alive for the whole run, so one `eslint .` over a pnpm workspace can pass Node's 4 GB heap on the CI runner. The baseline now carries `scripts/eslint-split.mjs` to every repo with a pnpm-workspace.yaml (a managed file: it arrives with the baseline update PR), which runs ESLint once per package named in pnpm-workspace.yaml, then once for the rest of the repo, passing extra arguments (`--fix`, `--prune-suppressions`) to every run. In this repo's root package.json, replace `eslint .` in the `lint` script with `node scripts/eslint-split.mjs`, keeping everything else the script does. If the update PR hasn't merged yet, merge it first (or copy the file from albernhagen/andy-intelligence unchanged: it is compared byte for byte). Don't raise the heap instead.",
       "acceptanceCriteria": [
         "The root lint script shall run ESLint through node scripts/eslint-split.mjs instead of a single eslint . run",
         "scripts/eslint-split.mjs shall match the baseline's copy byte for byte",
@@ -54,6 +54,29 @@
       ],
       "appliesIf": [{ "path": "pnpm-workspace.yaml" }],
       "doneIf": [{ "path": "package.json", "contains": "eslint-split" }]
+    },
+    {
+      "id": "agent-rules-ticket-flow",
+      "title": "Add the ticket flow rules to AGENTS.md",
+      "source": "AI-671",
+      "body": "Agent rules caught up with the automatic flow (AI-671): new projects' AGENTS.md now has a \"Ticket flow\" section. Agents link each PR to its ticket (the key in the branch, `<KEY>/<short-name>`, or the ticket link first in the description), build only the ticket they were given (the control plane builds Ready tickets, files a fix ticket when `main` goes red and records why a task failed), and keep unfinished PRs draft because under all-clean a clean, non-draft PR merges on its own. Copy the \"## Ticket flow\" section from the baseline's template/AGENTS.md.template in albernhagen/andy-intelligence into this repo's AGENTS.md, above \"Docs ship with the change\", keeping the repo's own rules. If a rule here names another branch pattern or asks agents to confirm each ticket first, replace it with this section's rule.",
+      "acceptanceCriteria": [
+        "The repo's AGENTS.md shall have a \"## Ticket flow\" section matching the baseline template's",
+        "The repo's AGENTS.md shall not ask agents to use a branch pattern other than the one their session or executor assigns or `<KEY>/<short-name>`"
+      ],
+      "appliesIf": [{ "path": "AGENTS.md" }],
+      "doneIf": [{ "path": "AGENTS.md", "contains": "## Ticket flow" }]
+    },
+    {
+      "id": "agent-rules-plain-writing",
+      "title": "Point agents at the plain-writing guide",
+      "source": "AI-686",
+      "body": "Agent-written PRs and tickets read as machine-written and use project terms readers don't know (AI-686). The baseline update (the platform files andy-intelligence copies into every managed repo) now adds `docs/plain-writing.md`: lead with the point, no filler or hype words, explain each internal term the first time it appears. New projects' AGENTS.md tells agents to follow it. Add the same rule to this repo's AGENTS.md, under \"## Every change\" or the closest section of general rules: \"Write every PR, ticket and doc plainly: follow `docs/plain-writing.md`.\" Keep the repo's own rules.",
+      "acceptanceCriteria": [
+        "The repo's AGENTS.md shall tell agents to follow docs/plain-writing.md"
+      ],
+      "appliesIf": [{ "path": "docs/plain-writing.md" }],
+      "doneIf": [{ "path": "AGENTS.md", "contains": "plain-writing.md" }]
     }
   ]
 }

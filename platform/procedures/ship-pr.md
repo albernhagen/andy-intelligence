@@ -13,7 +13,7 @@ Procedure for a session (Andy's, a coordinator's worker, any harness) that has a
 ## Steps
 
 1. **Ticket.** One ticket per PR, in project `AI`. None yet: MCP `create_ticket` with a type, a size and its reason, and acceptance criteria written "… shall …"; give it its epic as `parentId` when one fits (`milestone_map` lists them). Then `move_ticket` to `ready`, then `in_progress`.
-2. **Branch.** From the latest `main`: `m<N>.<n>/<short-name>`, or the branch your session was given. No stacked PRs.
+2. **Branch.** From the latest `main`: the branch your session or the executor was given, else `<KEY>/<short-name>`. No stacked PRs.
 3. **Docs.** Update what the change touches in the same PR (the table in the root `AGENTS.md`).
 4. **Description.** Write it to a file from `.github/pull_request_template.md`: the ticket link `https://ai.andybernhagen.com/p/<project>/t/<KEY>` first (after any attribution lines your harness requires; the app skips leading HTML comments and a "_Requested by …_" line), then the release-note block (`What changed:` ≤ 25 words, `How it works:` ≤ 45, optional `Needs you:` ≤ 25), here a `Catch-up:` id from `platform/baseline/catch-up.json` or `none`, every heading filled in, every docs box ticked or marked n/a.
 5. **Check.** `pnpm ready --body <file>` runs every local check CI's `check` runs, plus the description. It runs every step even after one fails. Fix, then re-run only what failed: `pnpm ready --only <steps>`.

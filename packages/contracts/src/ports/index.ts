@@ -37,6 +37,7 @@ import {
   Stage,
   Ticket,
   TicketScoreFields,
+  TicketVerification,
   Timestamp,
   Urgency,
   type AnsweredVia,
@@ -159,6 +160,7 @@ export const TicketFields = Ticket.pick({
   confidenceReason: true,
   outcome: true,
   needsCheck: true,
+  verification: true,
 })
   .partial()
   // Zod 4 applies defaults inside `.partial()`, which would turn "not given" into "reset":
@@ -175,6 +177,8 @@ export const TicketFields = Ticket.pick({
     refineAssumptions: z.array(Assumption).optional(),
     outcome: EpicOutcome.nullable().optional(),
     needsCheck: z.boolean().optional(),
+    /** Set only by the system on a verify verdict's move (ADR-0239); the edit paths leave it out. */
+    verification: TicketVerification.nullable().optional(),
     /**
      * A top-level epic's milestone (ADR-0131). Set only through the milestone service (AI-304):
      * the ticket edit paths (REST PATCH, `edit_ticket`, `TicketService.edit`) leave it out.

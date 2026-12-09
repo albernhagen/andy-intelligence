@@ -39,6 +39,7 @@ const SAMPLE: Ticket = {
   outcome: null,
   milestoneId: null,
   needsCheck: false,
+  verification: null,
   outOfScope: [],
   touches: [],
   risk: null,
@@ -87,7 +88,7 @@ describe("build rules", () => {
   });
 
   it("GivenAProjectsCheckCommands_WhenPrompted_ThenTheBuildPromptNamesThemOutsideTheTicket", () => {
-    const prompt = buildPrompt(SAMPLE, REPO, [], null, null, null, ["go test ./..."]);
+    const prompt = buildPrompt(SAMPLE, REPO, [], null, null, null, null, ["go test ./..."]);
     expect(prompt).toContain("- `go test ./...`");
     expect(prompt).not.toContain("pnpm");
     expect(prompt.indexOf("go test")).toBeLessThan(prompt.indexOf("<ticket>"));
@@ -127,6 +128,7 @@ describe("build rules", () => {
         outcome: null,
         milestoneId: null,
         needsCheck: false,
+        verification: null,
         outOfScope: [],
         touches: [],
         risk: null,

@@ -81,6 +81,8 @@ const PatchTicket = TicketFields.omit({
   refineAssumptions: true,
   // ADR-0177: only the run service writes why a failed task flagged the ticket.
   needsYouReason: true,
+  // ADR-0239: only a verify verdict's move records how it was verified.
+  verification: true,
 }).extend({
   ifUpdatedAt: Timestamp.optional(),
 });

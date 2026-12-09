@@ -48,9 +48,16 @@ export const DeploymentRequestId = z
  * What the verification run (AI-188: M6.7, ADR-0159) did with a finished deployment to its
  * project's first environment: `started` a verify task (`runId`), is `waiting` for a free slot,
  * the quota or the end of a pause (retried when an agent task ends), found `no_tickets` to verify,
- * or sent the tickets back because the deploy `failed`. Null for every other deployment.
+ * sent the tickets back because the deploy `failed`, or `skipped` the task because the project's
+ * recent verify tasks checked nothing (ADR-0239). Null for every other deployment.
  */
-export const DeploymentVerificationStatus = z.enum(["waiting", "started", "no_tickets", "failed"]);
+export const DeploymentVerificationStatus = z.enum([
+  "waiting",
+  "started",
+  "no_tickets",
+  "failed",
+  "skipped",
+]);
 export type DeploymentVerificationStatus = z.infer<typeof DeploymentVerificationStatus>;
 
 /** Tickets one verify task checks (the verify verdict's cap, `VERIFY_LIMITS.tickets`). */
@@ -66,6 +73,11 @@ export const DeploymentVerification = z.strictObject({
     .max(VERIFICATION_MAX_TICKETS),
   /** Why it waits, or why nothing started; null otherwise. */
   reason: z.string().max(500).nullable(),
+  /**
+   * Acceptance criteria the verify task's verdict checked (pass or fail), over all its tickets
+   * (ADR-0239); null until a verdict is applied, and on older documents.
+   */
+  checked: z.number().int().min(0).nullable().default(null),
   updatedAt: Timestamp,
 });
 export type DeploymentVerification = z.infer<typeof DeploymentVerification>;

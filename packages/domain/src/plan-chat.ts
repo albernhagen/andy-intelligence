@@ -12,6 +12,7 @@ import {
 } from "@andy/contracts";
 import { EPIC_TITLE_RULE } from "./epic-title";
 import { planChatRefusal, planPriorAnswers } from "./project-plan";
+import { PLAIN_WRITING_RULE } from "./plain-writing";
 
 /**
  * The plan chat's rules (AI-432, ADR-0179): the fixed prompt, the conversation as the model sees
@@ -53,6 +54,7 @@ export const PLAN_CHAT_SYSTEM = [
   `- slices: rough candidate tickets, one line each, at most ${PLAN_LIMITS.slices}; refinement cuts the real tickets later.`,
   "- case: why it is worth building. serves: who gains, named as the brief names them. expectedReturn: what they gain, and the sign Andy will see that it paid off. cheapestTest: the cheapest way to test it is worth building first. No effort estimates.",
   "- summary: markdown, at most 300 words: the shape of the plan in two or three sentences, which goals each milestone serves, and anything you left out of the brief and why. Open decisions go in questions, not here.",
+  `- ${PLAIN_WRITING_RULE}`,
   "- Every line is plain text. The repo may be public: no secrets, tokens or personal data anywhere.",
 ].join("\n");
 
