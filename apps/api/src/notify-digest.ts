@@ -161,6 +161,7 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
         project: key(card.projectId),
         label: `${t.key}: ${t.title}`,
         line: needsYouLine(card.questions, t),
+        group: card.group,
         link: at(card.projectId, `/t/${encodeURIComponent(t.key)}`),
       });
     }

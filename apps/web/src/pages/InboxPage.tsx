@@ -13,7 +13,6 @@ import { adviceLine, needsYouAdvice } from "@andy/domain";
 import { ConfigChanges } from "@/components/ConfigChanges";
 import { useWaitingBreakdowns } from "@/components/EpicBreakdown";
 import {
-  ALERT_GROUP,
   AlertGroupDetail,
   bumpLine,
   AlertProblemDetail,
@@ -22,7 +21,7 @@ import {
 import { InboxAllClear } from "@/components/inbox/AllClear";
 import { InboxBreakdown } from "@/components/inbox/InboxBreakdown";
 import { InboxTicketCard } from "@/components/inbox/InboxTicketCard";
-import { REVIEW_GROUP, ReviewAlertDetail, reviewAlertLabel } from "@/components/inbox/ReviewAlerts";
+import { ReviewAlertDetail, reviewAlertLabel } from "@/components/inbox/ReviewAlerts";
 import { NowStrip } from "@/components/inbox/NowStrip";
 import { MilestoneInterviewsWaiting } from "@/components/MilestoneInterviewQuestions";
 import { MilestoneReviewsWaiting } from "@/components/MilestoneReview";
@@ -34,7 +33,14 @@ import { useAutoPlanOnMount } from "@/lib/auto-plan";
 import { Loading, QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
 import { useWaitingCounts } from "@/components/useWaitingCounts";
-import { countIn, inboxCards, type InboxCard } from "@/lib/needs-you";
+import {
+  countIn,
+  groupCountIn,
+  inboxCards,
+  NEEDS_YOU_GROUPS,
+  type InboxCard,
+  type NeedsYouGroup,
+} from "@/lib/needs-you";
 import { useNeedsYou, useProjects } from "@/lib/queries";
 import { showsError } from "@/lib/live";
 import { useIsPhone } from "@/lib/use-phone";
@@ -47,11 +53,11 @@ import { cn } from "@/lib/utils";
  * or with long-open findings (AI-591), or a ticket waiting on him.
  */
 type Entry =
-  | { kind: "merge"; id: string; group: string; merge: WaitingMerge }
+  | { kind: "merge"; id: string; group: Group; merge: WaitingMerge }
   | {
       kind: "breakdown";
       id: string;
-      group: string;
+      group: Group;
       waiting: WaitingEpicBreakdown;
       card: InboxCard | undefined;
       projectName: string;
@@ -59,13 +65,16 @@ type Entry =
   | {
       kind: "alert";
       id: string;
-      group: string;
+      group: Group;
       alerts: DependencyAlertGroup;
       list: DependencyAlert[];
     }
-  | { kind: "alert-problem"; id: string; group: string; problem: DependencyAlertProblem }
-  | { kind: "review"; id: string; group: string; review: SystemReviewAlert }
-  | { kind: "ticket"; id: string; group: string | null; card: InboxCard; projectName: string };
+  | { kind: "alert-problem"; id: string; group: Group; problem: DependencyAlertProblem }
+  | { kind: "review"; id: string; group: Group; review: SystemReviewAlert }
+  | { kind: "ticket"; id: string; group: Group; card: InboxCard; projectName: string };
+
+/** A row's heading: its kind of ask (AI-683), or Stale, listed last. */
+type Group = NeedsYouGroup | "stale";
 
 /** The detail pane's id: list rows point `1`–`9`, `a` and Enter at it (shortcuts.ts). */
 const DETAIL_ID = "inbox-detail";
@@ -128,7 +137,6 @@ export function InboxPage() {
     reviews,
     cards,
     projects.data ?? [],
-    !projectId,
   );
   // Every row with an action, as the header, side nav and What's next count them (AI-539); the
   // auto-plan cap notice is no row of its own (its epics are listed under "to break down").
@@ -147,6 +155,36 @@ export function InboxPage() {
   const current = entries[index];
   const pick = (i: number) => setPicked({ id: entries[i]!.id, index: i });
 
+  // AI-683: one section per kind of ask, quick asks first; its number is the count's part.
+  const sections = [
+    ...NEEDS_YOU_GROUPS.map((g) => ({
+      group: g.id,
+      title: g.title,
+      note: g.note,
+      rows: entries.filter((e) => e.group === g.id),
+      n: counts ? groupCountIn(counts, g.id, projectId) : 0,
+    })),
+    {
+      group: "stale" as Group,
+      title: "Stale",
+      note: null,
+      rows: entries.filter((e) => e.group === "stale"),
+      n: entries.filter((e) => e.group === "stale").length,
+    },
+  ].map((s) => ({ ...s, n: Math.max(s.n, s.rows.length) }));
+  // Plans, interviews, milestone reviews, epics to break down and config proposals are decisions:
+  // listed under "Answer and approve" with the breakdown and question rows.
+  const decideBlocks = (
+    <>
+      <ProjectPlansWaiting projectId={projectId} />
+      <MilestoneInterviewsWaiting projectId={projectId} />
+      <MilestoneReviewsWaiting projectId={projectId} />
+      <AutoPlanHolds projectId={projectId} />
+      <EpicsToBreakDown projectId={projectId} skipKeys={draftedKeys} />
+      <ConfigChanges projectId={projectId} />
+    </>
+  );
+
   const heading = (
     <h2 className="text-md font-medium">
       Needs you <span className="text-muted-foreground tabular-nums">{count}</span>
@@ -158,14 +196,11 @@ export function InboxPage() {
       <section className="space-y-4">
         <NowStrip projectId={projectId} />
         {heading}
-        <ProjectPlansWaiting projectId={projectId} />
         {breakdownsFailed}
-        <MilestoneInterviewsWaiting projectId={projectId} />
-        <MilestoneReviewsWaiting projectId={projectId} />
-        <AutoPlanHolds projectId={projectId} />
-        <EpicsToBreakDown projectId={projectId} skipKeys={draftedKeys} />
         {nothing && <p className="text-muted-foreground">Nothing needs you.</p>}
         {nothing && <InboxAllClear projectId={projectId} />}
+        {/* AI-683: the queue runs in group order, merges first; the decisions with their own
+            cards follow it. */}
         {current && (
           <PhoneDecision
             entry={current}
@@ -174,7 +209,7 @@ export function InboxPage() {
             onMove={(delta) => pick(index + delta)}
           />
         )}
-        <ConfigChanges projectId={projectId} />
+        {decideBlocks}
         <ModelPricesToConfirm />
       </section>
     );
@@ -186,43 +221,46 @@ export function InboxPage() {
       <section className="grid min-h-[calc(100dvh-2rem)] grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)] overflow-hidden rounded-lg border border-border">
         <div className="space-y-4 border-r border-border p-3">
           {heading}
-          <ProjectPlansWaiting projectId={projectId} />
           {breakdownsFailed}
-          <MilestoneInterviewsWaiting projectId={projectId} />
-          <MilestoneReviewsWaiting projectId={projectId} />
-          <AutoPlanHolds projectId={projectId} />
-          <EpicsToBreakDown projectId={projectId} skipKeys={draftedKeys} />
           {nothing && <p className="text-muted-foreground">Nothing needs you.</p>}
-          {groupsOf(entries).map(({ title, rows }) => (
-            <section key={title ?? "tickets"} aria-label={title ?? "Tickets"} className="space-y-1">
-              {title && (
-                <h3 className="px-2 text-xs font-medium text-muted-foreground">
-                  {title} <span className="tabular-nums">{rows.length}</span>
-                </h3>
-              )}
-              <ul className="space-y-0.5">
-                {rows.map((e) => {
-                  const i = entries.indexOf(e);
-                  return (
-                    <li key={e.id}>
-                      <Row entry={e} picked={i === index} onPick={() => pick(i)} />
-                    </li>
-                  );
-                })}
-              </ul>
-              {title === MERGE_GROUP && waitingMerges.truncated && (
-                <p className="px-2 text-xs text-muted-foreground">
-                  More tickets are in review than one read checks: some PRs may be missing.
-                </p>
-              )}
-              {title === ALERT_GROUP && dependencyAlerts.truncated && (
-                <p className="px-2 text-xs text-muted-foreground">
-                  More repos or alerts than one read checks: some alerts may be missing.
-                </p>
-              )}
-            </section>
-          ))}
-          <ConfigChanges projectId={projectId} />
+          {sections.map(({ group, title, note, n, rows }) =>
+            // "Answer and approve" always renders: its plan, interview and proposal blocks keep
+            // their own state, so they never remount when its count reaches 0. With nothing
+            // counted it has no heading and no name.
+            n === 0 && group !== "decide" ? null : (
+              <section key={group} aria-label={n > 0 ? title : undefined} className="space-y-1">
+                {n > 0 && (
+                  <h3 className="px-2 text-xs font-medium text-muted-foreground">
+                    {title} <span className="tabular-nums">{n}</span>
+                  </h3>
+                )}
+                {n > 0 && note && <p className="px-2 text-xs text-muted-foreground">{note}</p>}
+                {group === "decide" && decideBlocks}
+                {rows.length > 0 && (
+                  <ul className="space-y-0.5">
+                    {rows.map((e) => {
+                      const i = entries.indexOf(e);
+                      return (
+                        <li key={e.id}>
+                          <Row entry={e} picked={i === index} onPick={() => pick(i)} />
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                {group === "merge" && waitingMerges.truncated && (
+                  <p className="px-2 text-xs text-muted-foreground">
+                    More tickets are in review than one read checks: some PRs may be missing.
+                  </p>
+                )}
+                {group === "security" && dependencyAlerts.truncated && (
+                  <p className="px-2 text-xs text-muted-foreground">
+                    More repos or alerts than one read checks: some alerts may be missing.
+                  </p>
+                )}
+              </section>
+            ),
+          )}
           <ModelPricesToConfirm />
         </div>
         <div id={DETAIL_ID} data-nav-detail-root className="space-y-3 bg-raised px-6 py-4">
@@ -245,13 +283,11 @@ export function InboxPage() {
   );
 }
 
-const MERGE_GROUP = "Waiting for your merge";
-const BREAKDOWN_GROUP = "Epic breakdowns";
-
 /**
- * The list's rows in order: merges, epic breakdowns, security alerts, reviews, the active tickets (by
- * project under All projects), Stale. An epic whose breakdown waits is its breakdown's row only,
- * with its own card folded in (AI-535).
+ * The list's rows in order (AI-683): by kind of ask (`NEEDS_YOU_GROUPS`: merges, answers and
+ * decisions, checks and moves, security and reviews, failed work, platform problems), then Stale.
+ * Ticket cards come in the domain's order (`inboxCards`), already grouped. An epic whose breakdown
+ * waits is its breakdown's row only, with its own card folded in (AI-535).
  */
 function inboxEntries(
   merges: WaitingMerge[],
@@ -264,39 +300,27 @@ function inboxEntries(
   reviews: SystemReviewAlert[],
   cards: { active: InboxCard[]; stale: InboxCard[] },
   projects: Project[],
-  byProject: boolean,
 ): Entry[] {
   const epics = new Set(breakdowns.map((w) => w.epicId));
   const active = cards.active.filter((c) => !epics.has(c.ticketId));
   const stale = cards.stale.filter((c) => !epics.has(c.ticketId));
   const cardOf = (epicId: string) =>
     [...cards.active, ...cards.stale].find((c) => c.ticketId === epicId);
-  const name = (id: string) => {
-    const p = projects.find((x) => x.id === id);
-    return p ? `${p.key}: ${p.name}` : id.toUpperCase();
-  };
   const projectName = (id: string) => projects.find((p) => p.id === id)?.name ?? id;
-  const ticket = (card: InboxCard, group: string | null): Entry => ({
+  const ticket = (card: InboxCard, group: Group): Entry => ({
     kind: "ticket",
     id: card.ticketId,
     group,
     card,
     projectName: projectName(card.projectId),
   });
-  // Projects in the picker's order (cards keep theirs).
-  const order = [...new Set([...projects.map((p) => p.id), ...active.map((c) => c.projectId)])];
-  const activeRows = byProject
-    ? order.flatMap((id) =>
-        active.filter((c) => c.projectId === id).map((c) => ticket(c, name(id))),
-      )
-    : active.map((c) => ticket(c, null));
-  return [
-    ...merges.map((m): Entry => ({ kind: "merge", id: m.prUrl, group: MERGE_GROUP, merge: m })),
+  const rows: Entry[] = [
+    ...merges.map((m): Entry => ({ kind: "merge", id: m.prUrl, group: "merge", merge: m })),
     ...breakdowns.map((w): Entry => ({
       kind: "breakdown",
       // The epic's id, as its ticket row had: a link or selection to the epic lands here.
       id: w.epicId,
-      group: BREAKDOWN_GROUP,
+      group: "decide",
       waiting: w,
       card: cardOf(w.epicId),
       projectName: projectName(w.projectId),
@@ -304,7 +328,7 @@ function inboxEntries(
     ...security.groups.map((g): Entry => ({
       kind: "alert",
       id: `alerts:${g.id}`,
-      group: ALERT_GROUP,
+      group: "security",
       alerts: g,
       list: g.numbers.flatMap(
         (n) =>
@@ -320,24 +344,17 @@ function inboxEntries(
     ...security.problems.map((p): Entry => ({
       kind: "alert-problem",
       id: `alert-problem:${p.source === "image-scan" ? "image:" : ""}${p.projectId}:${p.repo}`,
-      group: ALERT_GROUP,
+      group: "security",
       problem: p,
     })),
-    ...reviews.map((r): Entry => ({ kind: "review", id: r.id, group: REVIEW_GROUP, review: r })),
-    ...activeRows,
-    ...stale.map((c) => ticket(c, "Stale")),
+    ...reviews.map((r): Entry => ({ kind: "review", id: r.id, group: "security", review: r })),
+    ...active.map((c) => ticket(c, c.group)),
   ];
-}
-
-/** Consecutive rows under one heading. */
-function groupsOf(entries: Entry[]) {
-  const groups: { title: string | null; rows: Entry[] }[] = [];
-  for (const e of entries) {
-    const last = groups.at(-1);
-    if (last && last.title === e.group) last.rows.push(e);
-    else groups.push({ title: e.group, rows: [e] });
-  }
-  return groups;
+  // A stable sort by group keeps each group's own order (merges in board order, cards by
+  // `inboxCards`).
+  const rank = new Map<Group, number>(NEEDS_YOU_GROUPS.map((g, i) => [g.id, i]));
+  rows.sort((x, y) => (rank.get(x.group) ?? 0) - (rank.get(y.group) ?? 0));
+  return [...rows, ...stale.map((c) => ticket(c, "stale"))];
 }
 
 /** What a row says under its title: the one question, or how many and what kind. */

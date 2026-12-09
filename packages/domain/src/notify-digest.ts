@@ -10,6 +10,7 @@ import {
   type NotifyFlushQueue,
   type NotifyLedger,
 } from "@andy/contracts";
+import { NEEDS_YOU_GROUPS, type NeedsYouGroup } from "./needs-you-group";
 import { EMAIL_DAILY_CAP, plainLine } from "./notify-email";
 import { requireCan } from "./permissions";
 
@@ -66,18 +67,38 @@ export interface DigestItem {
   link: string;
   /** A weekly summary's line (AI-593): marked named once the digest is sent. */
   summary?: { projectId: string; week: string };
+  /** A ticket's kind of ask (AI-683, `needsYouGroupOf`); missing: a question to answer. */
+  group?: NeedsYouGroup;
 }
 
-/** The sections in order, each with the kinds it holds. */
-const SECTIONS: readonly { title: string; kinds: readonly DigestItemKind[] }[] = [
-  { title: "Planning questions and drafts", kinds: ["brief", "plan", "interview", "breakdown"] },
-  { title: "Tickets waiting on you", kinds: ["ticket"] },
-  { title: "Milestone reviews", kinds: ["review"] },
-  { title: "System reviews", kinds: ["system-review"] },
+/** The group a non-ticket item is listed under (AI-683): the inbox's own. */
+const KIND_GROUP: Record<Exclude<DigestItemKind, "ticket" | "summary">, NeedsYouGroup> = {
+  brief: "decide",
+  plan: "decide",
+  interview: "decide",
+  breakdown: "decide",
+  review: "decide",
+  "system-review": "security",
+  merge: "merge",
+  alert: "security",
+};
+
+/** An item's section: its ask's group, as the inbox groups it; a weekly summary is news. */
+const sectionOf = (i: DigestItem): NeedsYouGroup | "summary" =>
+  i.kind === "summary"
+    ? "summary"
+    : i.kind === "ticket"
+      ? (i.group ?? "decide")
+      : KIND_GROUP[i.kind];
+
+/**
+ * The sections in order (AI-683): the inbox's groups, quick asks first and the platform's own
+ * problems last, then the week's news.
+ */
+const SECTIONS: readonly { id: NeedsYouGroup | "summary"; title: string }[] = [
+  ...NEEDS_YOU_GROUPS.map((g) => ({ id: g.id, title: g.title })),
   // AI-593: news, not an ask: named once, the day after it is written.
-  { title: "Weekly state of the system", kinds: ["summary"] },
-  { title: "PRs waiting for your merge", kinds: ["merge"] },
-  { title: "Security alerts", kinds: ["alert"] },
+  { id: "summary", title: "Weekly state of the system" },
 ];
 
 /** The digest's settings, with the defaults for a record stored before AI-558. */
@@ -288,7 +309,7 @@ export function composeDigest(items: readonly DigestItem[], appUrl: string): Not
         ]
       : ["Nothing waits on you. This week's state of the system is written.", ""];
   for (const section of SECTIONS) {
-    const inSection = items.filter((i) => section.kinds.includes(i.kind));
+    const inSection = items.filter((i) => sectionOf(i) === section.id);
     if (inSection.length === 0) continue;
     lines.push(`${section.title} (${inSection.length})`, "");
     for (const item of inSection.slice(0, DIGEST_SECTION_MAX)) {

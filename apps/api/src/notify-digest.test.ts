@@ -77,6 +77,7 @@ describe("readDigestItems", () => {
         label: "AI-1: Board",
         line: "Question: Which board?",
         link: `${APP}/p/ai/t/AI-1`,
+        group: "decide",
       },
     ]);
   });
