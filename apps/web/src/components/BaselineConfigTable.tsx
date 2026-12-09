@@ -152,9 +152,7 @@ function ItemRow({
         {drift.length > 0 && <Badge variant="attention">{drift.join(" · ")}</Badge>}
         {item.floor ? (
           <span className="flex items-center gap-2">
-            <Badge title="Security floor (ADR-0217): always follows the platform files">
-              Locked
-            </Badge>
+            <Badge title="Security floor: always follows the platform files">Locked</Badge>
             <span className="text-xs text-muted-foreground">Follows</span>
           </span>
         ) : (

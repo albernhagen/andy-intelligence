@@ -69,7 +69,7 @@ export function CappedChatTurns({
       figures={["cost"]}
       partial={partial}
       empty={rows.length ? null : "No chat turns in these weeks."}
-      note={`${capped} chat turns ended on their output cap and were cut off. Counted from AI-676 on.`}
+      note={`${capped} chat turns ended on their output cap and were cut off. Counted since Dec 9, 2026.`}
     >
       <div className="relative overflow-x-auto">
         <table className="w-full text-sm">

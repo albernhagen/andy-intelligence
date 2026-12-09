@@ -209,7 +209,7 @@ function setting(
   if (floor) {
     throw new DomainError(
       "forbidden",
-      `${what} is on the security floor and always follows the platform files (ADR-0217)`,
+      `${what} is on the security floor and always follows the platform files`,
     );
   }
   const reason = BaselineReason.safeParse(input.reason ?? "");
