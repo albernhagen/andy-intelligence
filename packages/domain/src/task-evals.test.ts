@@ -13,7 +13,15 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DomainError } from "./errors";
 import { RunService, STEP_LIMITS } from "./runs";
-import { TASK_EVAL_CASES_DIR, TaskEvalService, parseCase, resultOf } from "./task-evals";
+import {
+  TASK_EVAL_CASES_DIR,
+  TaskEvalService,
+  parseCase,
+  resultOf,
+  routeKeyOf,
+  verdictOf,
+} from "./task-evals";
+import { refineReadyProblem } from "./task-eval-runs";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
 
 const PLATFORM = {
@@ -29,6 +37,11 @@ const MEDI = {
 };
 const sha = (c: string) => c.repeat(40);
 const ANDY = "user:andy" as const;
+const GOOD_GRADE = {
+  checks: { passed: true, failedCheck: null, problem: null },
+  criteria: [{ met: true, why: "The diff adds the cost line." }],
+  problem: null,
+};
 
 const buildCase = (id: string, over: Partial<TaskEvalCase> = {}) => ({
   id,
@@ -102,15 +115,21 @@ describe("resultOf", () => {
     blocked: null,
     failureCause: null,
     reason: null,
+    failedCheck: null,
+    criteriaMet: null,
+    criteriaTotal: null,
   };
   const task = (over: Partial<Run>) =>
     ({
+      step: "build",
       status: "succeeded",
       failure: null,
       blockers: [],
       costUsd: 0.4,
       usage: { turns: 30 },
       error: null,
+      evalCase: { criteria: ["The page shall show its cost."], judgeModel: "haiku" },
+      evalGrade: GOOD_GRADE,
       ...over,
     }) as unknown as Run;
 
@@ -142,6 +161,144 @@ describe("resultOf", () => {
         task({ blockers: [{ kind: "sandbox", detail: "proxy blocked" }] as never }),
       ),
     ).toMatchObject({ state: "failed", blocked: true, reason: "It reported a blocker." });
+  });
+
+  it("GivenAFailedCheckOrUnmetCriterion_WhenGraded_ThenFailedNamingWhich", () => {
+    expect(
+      resultOf(
+        waiting,
+        task({
+          evalGrade: {
+            ...GOOD_GRADE,
+            checks: { passed: false, failedCheck: "pnpm run --if-present test", problem: null },
+          },
+        }),
+      ),
+    ).toMatchObject({
+      state: "failed",
+      failedCheck: "pnpm run --if-present test",
+      criteriaMet: 1,
+      reason: expect.stringContaining("pnpm run --if-present test"),
+    });
+    expect(
+      resultOf(
+        waiting,
+        task({ evalGrade: { ...GOOD_GRADE, criteria: [{ met: false, why: "No cost line." }] } }),
+      ),
+    ).toMatchObject({
+      state: "failed",
+      criteriaMet: 0,
+      criteriaTotal: 1,
+      reason: expect.stringContaining("No cost line."),
+    });
+  });
+
+  it("GivenAGraderThatDidntRun_WhenGraded_ThenFailedWithWhy", () => {
+    expect(resultOf(waiting, task({ evalGrade: null }))).toMatchObject({
+      state: "failed",
+      reason: expect.stringContaining("The checks didn't run"),
+    });
+    expect(
+      resultOf(
+        waiting,
+        task({ evalCase: { criteria: ["The page shall show it."], judgeModel: null } as never }),
+      ),
+    ).toMatchObject({ state: "failed", reason: expect.stringContaining("No judge") });
+    // A refine is judged only; a fix is checked only.
+    expect(
+      resultOf(
+        { ...waiting, step: "refine" },
+        task({
+          step: "refine",
+          evalGrade: { checks: null, criteria: GOOD_GRADE.criteria, problem: null },
+        }),
+      ).state,
+    ).toBe("passed");
+    expect(
+      resultOf(
+        { ...waiting, step: "fix" },
+        task({
+          step: "fix",
+          evalCase: { criteria: [], judgeModel: null } as never,
+          evalGrade: { ...GOOD_GRADE, criteria: null },
+        }),
+      ).state,
+    ).toBe("passed");
+  });
+});
+
+describe("refineReadyProblem", () => {
+  const refined = {
+    summary: "Ready.",
+    type: "feature",
+    size: "S",
+    sizeReason: "One screen.",
+    risk: "low",
+    riskReason: "r",
+    confidence: "high",
+    confidenceReason: "r",
+    outOfScope: [],
+    touches: [],
+    body: null,
+    acceptanceCriteria: ["WHEN asked, the system shall show the cost."],
+    outcome: "ready",
+    reason: null,
+    children: [],
+    gaps: [],
+  };
+  it("GivenARefinedTicket_WhenChecked_ThenReadyOnlyWhenItMeetsTheChecklist", () => {
+    expect(refineReadyProblem(refined)).toBeNull();
+    expect(
+      refineReadyProblem({ ...refined, outcome: "send_back", reason: "Needs a design first." }),
+    ).toMatch(/outcome: send_back/);
+    expect(refineReadyProblem({ ...refined, acceptanceCriteria: ["Shows the cost."] })).toMatch(
+      /EARS/,
+    );
+  });
+});
+
+describe("verdictOf", () => {
+  const done = (state: "passed" | "failed", costUsd: number) =>
+    ({ caseId: `c-${costUsd}`, state, costUsd, model: "opus", effort: null }) as never;
+  const baselineRun = (passRate: number, costPerCompletedUsd: number | null) =>
+    ({
+      id: "base",
+      verdict: { passRate, costPerCompletedUsd },
+    }) as never;
+
+  it("GivenNoBaseline_WhenJudged_ThenItsNumbersAndNoBaseline", () => {
+    expect(verdictOf([done("passed", 1), done("failed", 1)], null)).toEqual({
+      state: "no_baseline",
+      passRate: 50,
+      costPerCompletedUsd: 2,
+      baselineRunId: null,
+      baselinePassRate: null,
+      baselineCostPerCompletedUsd: null,
+      reasons: [],
+    });
+  });
+
+  it("GivenABaseline_WhenThePassRateDropsOrCostRisesPastTheThresholds_ThenFailed", () => {
+    const four = [done("passed", 1), done("passed", 1), done("passed", 1), done("failed", 1)];
+    expect(verdictOf(four, baselineRun(80, 1.3)).state).toBe("passed"); // 5 points, +2.6%
+    expect(verdictOf(four, baselineRun(90, 1.3))).toMatchObject({
+      state: "failed",
+      reasons: [expect.stringContaining("15 points")],
+    });
+    expect(verdictOf(four, baselineRun(75, 1))).toMatchObject({
+      state: "failed",
+      baselineRunId: "base",
+      reasons: [expect.stringContaining("33%")],
+    });
+  });
+
+  it("GivenCases_WhenKeyed_ThenByCaseModelAndEffort", () => {
+    expect(
+      routeKeyOf([
+        { caseId: "b", model: "opus", effort: "high" },
+        { caseId: "a", model: "sonnet", effort: null },
+      ] as never),
+    ).toBe("a=sonnet/-,b=opus/high");
   });
 });
 
@@ -177,6 +334,7 @@ describe("TaskEvalService", () => {
         turns: 12,
         wallMs: 1000,
       },
+      evalGrade: GOOD_GRADE,
       ...over,
     } as never);
 
@@ -238,7 +396,13 @@ describe("TaskEvalService", () => {
       ticket: { projectId: ai, key: "AI-424", title: "Show cost on tickets" },
       branch: `agent/AI-424/${t.id}`,
       sync: null,
-      eval: { baseSha: sha("a") },
+      eval: {
+        baseSha: sha("a"),
+        knownGoodSha: sha("b"),
+        hiddenTests: ["packages/domain/src/cost.test.ts"],
+        criteria: ["The ticket page shall show its cost."],
+        judgeModel: expect.any(String),
+      },
     });
     expect(context.checks?.length).toBeGreaterThan(0);
     expect(context.prompt).toContain("Show cost on tickets");
@@ -438,6 +602,30 @@ describe("TaskEvalService", () => {
     expect(second.stopReason).toMatch(/started at the same time/);
     expect((await store.get(first.id))!.status).toBe("running");
     expect((await runStore.listActive(ai)).filter((r) => r.evalCase)).toHaveLength(1);
+  });
+
+  it("GivenTwoFinishedRunsOnTheSameRoutes_WhenTheSecondEnds_ThenItIsJudgedAgainstTheFirst", async () => {
+    putCase(buildCase("a-build"));
+    const first = await evals.start(ANDY, { cases: [] });
+    await report(await task(first.cases[0]!.runId!), { costUsd: 1 });
+    expect((await store.get(first.id))!).toMatchObject({
+      status: "finished",
+      routeKey: expect.stringMatching(/^a-build=/),
+      verdict: { state: "no_baseline", passRate: 100 },
+    });
+
+    now = new Date(now.getTime() + 60_000);
+    const second = await evals.start(ANDY, { cases: [] });
+    await report(await task(second.cases[0]!.runId!), {
+      evalGrade: { ...GOOD_GRADE, criteria: [{ met: false, why: "No cost line." }] },
+    });
+
+    expect((await store.get(second.id))!.verdict).toMatchObject({
+      state: "failed",
+      passRate: 0,
+      baselineRunId: first.id,
+      baselinePassRate: 100,
+    });
   });
 
   it("GivenMoreCasesThanTheCap_WhenStarted_ThenOnlyTheFirstFiveByIdRun", async () => {

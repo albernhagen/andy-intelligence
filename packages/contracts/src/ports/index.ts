@@ -587,6 +587,7 @@ export const RunPatch = Run.pick({
   prFix: true,
   localRun: true,
   epicMerge: true,
+  evalGrade: true,
 }).partial();
 export type RunPatch = z.input<typeof RunPatch>;
 

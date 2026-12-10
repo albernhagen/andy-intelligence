@@ -215,7 +215,26 @@ export const RunContextResponse = z.object({
    * also in `sync`) and publishes nothing: no push, no PR. Null or absent for every other task.
    */
   eval: z
-    .object({ baseSha: z.string().regex(/^[0-9a-f]{40}$/) })
+    .object({
+      baseSha: z.string().regex(/^[0-9a-f]{40}$/),
+      /**
+       * AI-701: the graders' inputs. Build and fix: the hidden test files copied in from
+       * `knownGoodSha` before the executor runs the checks. Build and refine: the criteria the
+       * judge marks, on `judgeModel` (no judge when null).
+       */
+      knownGoodSha: z
+        .string()
+        .regex(/^[0-9a-f]{40}$/)
+        .nullable()
+        .optional(),
+      hiddenTests: z.array(z.string().max(300)).max(20).optional(),
+      criteria: z.array(z.string().max(1000)).max(20).optional(),
+      judgeModel: z
+        .string()
+        .regex(/^[a-z0-9][a-z0-9.-]{0,99}$/)
+        .nullable()
+        .optional(),
+    })
     .nullable()
     .optional(),
   /**
@@ -276,6 +295,8 @@ export const RunReportRequest = z.object({
   rateLimits: z.unknown().optional(),
   /** The agent's token usage; checked separately, a bad one leaves the cost unknown. */
   usage: z.unknown().optional(),
+  /** AI-701: an eval task's grades (`TaskEvalGrade`); checked separately, a bad one fails the case. */
+  evalGrade: z.unknown().optional(),
 });
 export type RunReportRequest = z.infer<typeof RunReportRequest>;
 

@@ -12,6 +12,7 @@ import {
   type TaskEvalCaseResult,
   type TaskEvalRun,
   type TaskEvalStore,
+  type TaskEvalVerdict,
   type WorkTracker,
 } from "@andy/contracts";
 import { DomainError } from "./errors";
@@ -172,8 +173,13 @@ export class TaskEvalService {
           blocked: null,
           failureCause: null,
           reason: null,
+          failedCheck: null,
+          criteriaMet: null,
+          criteriaTotal: null,
         })),
         stopReason: null,
+        routeKey: null,
+        verdict: null,
         createdAt: at,
         updatedAt: at,
         endedAt: null,
@@ -280,12 +286,19 @@ export class TaskEvalService {
       const i = current.cases.findIndex((c) => c.state === "waiting");
       const next = current.cases[i];
       if (!next) {
+        const routeKey = routeKeyOf(current.cases);
+        const baseline = (await this.store.listRecent(TASK_EVAL_LIMITS.listed)).find(
+          (r) => r.id !== current.id && r.status === "finished" && r.routeKey === routeKey,
+        );
+        const at = this.stamp(current);
         return this.store.put(
           {
             ...current,
             status: "finished",
-            updatedAt: this.stamp(current),
-            endedAt: this.stamp(current),
+            routeKey,
+            verdict: verdictOf(current.cases, baseline ?? null),
+            updatedAt: at,
+            endedAt: at,
           },
           current.updatedAt,
         );
@@ -368,12 +381,24 @@ export class TaskEvalService {
   }
 }
 
-/** A finished eval task's numbers on its case (provisional pass until AI-701's graders). */
+/**
+ * A finished eval task's numbers and grades on its case (AI-701). It passes when the task
+ * finished with no failure, cap or blocker, and every grader that applies passed: the project's
+ * checks with the hidden tests copied in (build, fix), and the judge's mark on every criterion
+ * (build, refine). A grader that should have run and didn't fails the case, with the reason.
+ */
 export function resultOf(c: TaskEvalCaseResult, task: Run): TaskEvalCaseResult {
   const cause = task.failure?.cause ?? null;
   const capped = cause === "turn_limit" || cause === "timeout";
   const blocked = task.blockers.length > 0;
-  const passed = task.status === "succeeded" && !capped && !blocked;
+  const ran = task.status === "succeeded" && !capped && !blocked;
+  const graded = ran ? gradeOf(task) : { failedCheck: null, met: null, total: null, problem: null };
+  const passed = ran && graded.problem === null;
+  const reason = passed
+    ? null
+    : !ran
+      ? (task.error ?? (blocked ? "It reported a blocker." : `It ended ${task.status}.`))
+      : graded.problem;
   return {
     ...c,
     state: passed ? "passed" : "failed",
@@ -382,11 +407,126 @@ export function resultOf(c: TaskEvalCaseResult, task: Run): TaskEvalCaseResult {
     capped,
     blocked,
     failureCause: cause,
-    reason: passed
-      ? null
-      : (task.error ?? (blocked ? "It reported a blocker." : `It ended ${task.status}.`)).slice(
-          0,
-          TASK_EVAL_LIMITS.reason,
-        ),
+    reason: reason === null ? null : reason.slice(0, TASK_EVAL_LIMITS.reason),
+    failedCheck: graded.failedCheck,
+    criteriaMet: graded.met,
+    criteriaTotal: graded.total,
+  };
+}
+
+/** The graders' verdict on a task that finished: what failed, if anything. */
+function gradeOf(task: Run): {
+  failedCheck: string | null;
+  met: number | null;
+  total: number | null;
+  problem: string | null;
+} {
+  const grade = task.evalGrade;
+  const ref = task.evalCase;
+  let failedCheck: string | null = null;
+  let met: number | null = null;
+  let total: number | null = null;
+  const problems: string[] = [];
+  if (task.step === "build" || task.step === "fix") {
+    if (!grade?.checks) {
+      problems.push(
+        `The checks didn't run after the task${grade?.problem ? `: ${grade.problem}` : "."}`,
+      );
+    } else if (!grade.checks.passed) {
+      failedCheck = grade.checks.failedCheck;
+      problems.push(
+        `A check failed with the hidden tests copied in: ${failedCheck ?? grade.checks.problem ?? "unknown"}.`,
+      );
+    }
+  }
+  const criteria = ref?.criteria ?? [];
+  if ((task.step === "build" || task.step === "refine") && criteria.length > 0) {
+    total = criteria.length;
+    if (!ref?.judgeModel) {
+      problems.push("No judge: the project's cheap tier has no subscription route on Claude Code.");
+    } else if (grade?.criteria?.length !== criteria.length) {
+      problems.push(
+        `The judge didn't mark every criterion${grade?.problem ? `: ${grade.problem}` : "."}`,
+      );
+    } else {
+      met = grade.criteria.filter((m) => m.met).length;
+      const first = grade.criteria.findIndex((m) => !m.met);
+      if (first >= 0) {
+        problems.push(
+          `The judge marked ${total - met} of ${total} criteria not met; first: ${criteria[first] ?? ""} (${grade.criteria[first]?.why ?? ""}).`,
+        );
+      }
+    }
+  }
+  return { failedCheck, met, total, problem: problems.length > 0 ? problems.join(" ") : null };
+}
+
+/** AI-701: how far a run may fall from its baseline before it fails (the spike's thresholds). */
+const TASK_EVAL_THRESHOLDS = {
+  /** Pass rate, in percentage points, below the baseline's. */
+  passRateDropPoints: 10,
+  /** Cost per completed (passed) case, in percent above the baseline's. */
+  costRisePercent: 25,
+} as const;
+
+/** The baseline key (AI-701): each case with the model and effort it ran on, by case id. */
+export function routeKeyOf(cases: readonly TaskEvalCaseResult[]): string {
+  return [...cases]
+    .sort((a, b) => a.caseId.localeCompare(b.caseId))
+    .map((c) => `${c.caseId}=${c.model ?? "-"}/${c.effort ?? "-"}`)
+    .join(",")
+    .slice(0, 2000);
+}
+
+const round = (n: number, places: number) => Math.round(n * 10 ** places) / 10 ** places;
+
+/**
+ * A finished run against its baseline (AI-701): it fails when its pass rate is more than 10
+ * points below the baseline's, or its cost per completed case more than 25% above it.
+ */
+export function verdictOf(
+  cases: readonly TaskEvalCaseResult[],
+  baseline: TaskEvalRun | null,
+): TaskEvalVerdict {
+  const passed = cases.filter((c) => c.state === "passed").length;
+  const passRate = cases.length > 0 ? round((passed / cases.length) * 100, 1) : 0;
+  const cost = cases.reduce((sum, c) => sum + (c.costUsd ?? 0), 0);
+  const costPerCompletedUsd = passed > 0 ? round(cost / passed, 4) : null;
+  const base = baseline?.verdict ?? null;
+  if (!baseline || !base) {
+    return {
+      state: "no_baseline",
+      passRate,
+      costPerCompletedUsd,
+      baselineRunId: null,
+      baselinePassRate: null,
+      baselineCostPerCompletedUsd: null,
+      reasons: [],
+    };
+  }
+  const reasons: string[] = [];
+  const drop = base.passRate - passRate;
+  if (drop > TASK_EVAL_THRESHOLDS.passRateDropPoints) {
+    reasons.push(
+      `Pass rate fell ${round(drop, 1)} points, from ${base.passRate}% to ${passRate}%.`,
+    );
+  }
+  const before = base.costPerCompletedUsd;
+  if (before !== null && before > 0 && costPerCompletedUsd !== null) {
+    const rise = ((costPerCompletedUsd - before) / before) * 100;
+    if (rise > TASK_EVAL_THRESHOLDS.costRisePercent) {
+      reasons.push(
+        `Cost per completed case rose ${round(rise, 0)}%, from $${before} to $${costPerCompletedUsd}.`,
+      );
+    }
+  }
+  return {
+    state: reasons.length > 0 ? "failed" : "passed",
+    passRate,
+    costPerCompletedUsd,
+    baselineRunId: baseline.id,
+    baselinePassRate: base.passRate,
+    baselineCostPerCompletedUsd: before,
+    reasons,
   };
 }

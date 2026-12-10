@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import { PAGE_LOAD, renderApp } from "@/test/harness";
 import { stubResizeObserver } from "@/test/resize-observer";
-import { caseFacts } from "./TaskEvals";
+import type { TaskEvalCaseResult } from "@andy/contracts";
+import { caseFacts, verdictLine } from "./TaskEvals";
 
 // Models renders Radix Switch, which needs ResizeObserver (AI-376).
 stubResizeObserver();
@@ -63,26 +64,75 @@ describe("Task evals", () => {
   });
 });
 
+const finished: TaskEvalCaseResult = {
+  caseId: "c",
+  step: "build",
+  project: "AI",
+  ticketKey: "AI-1",
+  state: "failed",
+  runId: "r",
+  projectId: "ai",
+  model: "opus",
+  effort: "high",
+  costUsd: 0.456,
+  turns: 150,
+  capped: true,
+  blocked: false,
+  failureCause: "turn_limit",
+  reason: null,
+  failedCheck: null,
+  criteriaMet: null,
+  criteriaTotal: null,
+};
+
 describe("caseFacts", () => {
   it("GivenAFinishedCase_ThenOneLineOfItsNumbers", () => {
+    expect(caseFacts(finished)).toBe(
+      "opus, high effort · 150 turns · ~$0.46 at API prices · hit its turn or time limit",
+    );
+  });
+
+  it("GivenAGradedCase_ThenItsCriteriaAndFailedCheckFollow", () => {
     expect(
       caseFacts({
-        caseId: "c",
-        step: "build",
-        project: "AI",
-        ticketKey: "AI-1",
-        state: "failed",
-        runId: "r",
-        projectId: "ai",
-        model: "opus",
-        effort: "high",
-        costUsd: 0.456,
-        turns: 150,
-        capped: true,
-        blocked: false,
-        failureCause: "turn_limit",
-        reason: null,
+        ...finished,
+        capped: false,
+        failedCheck: "pnpm test",
+        criteriaMet: 2,
+        criteriaTotal: 3,
       }),
-    ).toBe("opus, high effort · 150 turns · ~$0.46 at API prices · hit its turn or time limit");
+    ).toBe(
+      "opus, high effort · 150 turns · ~$0.46 at API prices · 2 of 3 criteria met · failed check: pnpm test",
+    );
+  });
+});
+
+describe("verdictLine", () => {
+  it("GivenAFirstRun_ThenItsOwnNumbersOnly", () => {
+    expect(
+      verdictLine({
+        state: "no_baseline",
+        passRate: 60,
+        costPerCompletedUsd: 1.5,
+        baselineRunId: null,
+        baselinePassRate: null,
+        baselineCostPerCompletedUsd: null,
+        reasons: [],
+      }),
+    ).toBe("60% passed · ~$1.50 per passed case");
+  });
+
+  it("GivenABaseline_ThenItsNumbersFollow", () => {
+    expect(
+      verdictLine({
+        state: "failed",
+        passRate: 40,
+        costPerCompletedUsd: null,
+        baselineRunId: "b",
+        baselinePassRate: 80,
+        baselineCostPerCompletedUsd: 2,
+        reasons: ["Pass rate fell 40 points."],
+      }),
+    ).toBe("40% passed · no case passed (last run: 80% passed · ~$2.00 per passed case)");
   });
 });

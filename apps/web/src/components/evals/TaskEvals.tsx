@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { TaskEvalCaseResult, TaskEvalRun } from "@andy/contracts";
+import type { TaskEvalCaseResult, TaskEvalRun, TaskEvalVerdict } from "@andy/contracts";
 import { QueryError } from "@/components/Status";
 import { errorText, unwrap, useApi } from "@/lib/api";
 import { dateTime } from "@/lib/format";
@@ -9,7 +9,9 @@ import { useLivePoll } from "@/lib/live";
 /**
  * Task evals (AI-700, ADR-0245) on Settings → Models: start a run of the eval cases and read the
  * latest runs. Each case is a past ticket replayed as a real agent task on the subscription; the
- * run stops at the 80% quota reserve. MCP: `task_evals`, `start_task_evals`.
+ * run stops at the 80% quota reserve. MCP: `task_evals`, `start_task_evals`. AI-701: each case
+ * shows its grades (the check that failed, criteria met), and a finished run its verdict against
+ * the last run on the same models and effort levels.
  */
 
 export function useTaskEvals() {
@@ -54,7 +56,47 @@ export function caseFacts(c: TaskEvalCaseResult): string {
   if (c.costUsd !== null) parts.push(`~$${c.costUsd.toFixed(2)} at API prices`);
   if (c.capped) parts.push("hit its turn or time limit");
   if (c.blocked) parts.push("reported a blocker");
+  if (c.criteriaTotal !== null && c.criteriaMet !== null) {
+    parts.push(`${c.criteriaMet} of ${c.criteriaTotal} criteria met`);
+  }
+  if (c.failedCheck) parts.push(`failed check: ${c.failedCheck}`);
   return parts.join(" · ");
+}
+
+const VERDICT_LABEL: Record<TaskEvalVerdict["state"], string> = {
+  passed: "Held up against the last run",
+  failed: "Worse than the last run",
+  no_baseline: "First run on these models and effort levels",
+};
+
+const VERDICT_TONE: Record<TaskEvalVerdict["state"], string> = {
+  passed: "text-success",
+  failed: "text-destructive",
+  no_baseline: "text-muted-foreground",
+};
+
+const perPassed = (n: number | null) =>
+  n === null ? "no case passed" : `~$${n.toFixed(2)} per passed case`;
+
+/** A finished run's verdict in one line: pass rate and cost per passed case, then the last run's. */
+export function verdictLine(v: TaskEvalVerdict): string {
+  const now = `${v.passRate}% passed · ${perPassed(v.costPerCompletedUsd)}`;
+  if (v.baselinePassRate === null) return now;
+  return `${now} (last run: ${v.baselinePassRate}% passed · ${perPassed(v.baselineCostPerCompletedUsd)})`;
+}
+
+function Verdict({ v }: { v: TaskEvalVerdict }) {
+  return (
+    <span className="block">
+      <span className={`font-medium ${VERDICT_TONE[v.state]}`}>{VERDICT_LABEL[v.state]}</span>
+      <span className="text-muted-foreground"> · {verdictLine(v)}</span>
+      {v.reasons.map((r) => (
+        <span key={r} className="block text-destructive">
+          {r}
+        </span>
+      ))}
+    </span>
+  );
 }
 
 function CaseRow({ c }: { c: TaskEvalCaseResult }) {
@@ -145,6 +187,7 @@ export function TaskEvalsSection() {
               {run.stopReason && (
                 <span className="block text-muted-foreground">{run.stopReason}</span>
               )}
+              {run.verdict && <Verdict v={run.verdict} />}
             </p>
             <ul className="divide-y divide-border text-sm">
               {run.cases.map((c) => (

@@ -44,7 +44,10 @@ const RepoPath = z
   .string()
   .max(TASK_EVAL_LIMITS.path)
   .regex(/^[A-Za-z0-9_.@-]+(\/[A-Za-z0-9_.@-]+)*$/)
-  .refine((p) => !p.split("/").includes(".."), "no .. segments");
+  .refine(
+    (p) => !p.split("/").some((s) => s === "." || s === ".." || s === ".git"),
+    "no ., .. or .git segments",
+  );
 const Text = (max: number) => z.string().max(max);
 
 /** The ticket as it stood when its task started: what the replayed task's prompt is built from. */
@@ -97,10 +100,27 @@ export const TaskEvalCase = z
     /** Test files from `knownGoodSha` the graders copy in after the agent stops (AI-701). */
     hiddenTests: z.array(RepoPath).max(TASK_EVAL_LIMITS.hiddenTests).default([]),
     fix: TaskEvalFix.nullable().default(null),
+    /**
+     * A refine case: the acceptance criteria of the ticket as Andy approved it. The judge checks
+     * the refined ticket covers each and adds none out of scope (AI-701).
+     */
+    expect: z
+      .strictObject({
+        acceptanceCriteria: z
+          .array(Text(TASK_EVAL_LIMITS.criterion).min(1))
+          .min(1)
+          .max(TASK_EVAL_LIMITS.criteria),
+      })
+      .nullable()
+      .default(null),
   })
   .refine((c) => (c.step === "fix") === (c.fix !== null), {
     message: "a fix case has `fix`; other cases don't",
     path: ["fix"],
+  })
+  .refine((c) => (c.step === "refine") === (c.expect !== null), {
+    message: "a refine case has `expect` (the approved criteria); other cases don't",
+    path: ["expect"],
   });
 export type TaskEvalCase = z.infer<typeof TaskEvalCase>;
 
@@ -114,20 +134,52 @@ export const RunEvalCase = z.object({
   /** A fix case's PR and branch, for the run's context; null otherwise. */
   pullRequest: z.number().int().positive().nullable().default(null),
   branch: z.string().max(200).nullable().default(null),
+  /** AI-701: the graders' inputs. The known-good commit the hidden tests are copied from. */
+  knownGoodSha: Sha.nullable().default(null),
+  hiddenTests: z.array(RepoPath).max(TASK_EVAL_LIMITS.hiddenTests).default([]),
+  /** The criteria the judge marks met or not: the ticket's (build), the approved ones (refine). */
+  criteria: z.array(Text(TASK_EVAL_LIMITS.criterion)).max(TASK_EVAL_LIMITS.criteria).default([]),
+  /** The judge's model: the project's cheap tier on the subscription; null: no judge. */
+  judgeModel: z.string().max(100).nullable().default(null),
 });
 export type RunEvalCase = z.infer<typeof RunEvalCase>;
+
+/**
+ * AI-701: what the executor's graders found after an eval task. `checks`: the project's checks
+ * run with the hidden tests copied in (build, fix), naming the first that failed. `criteria`: the
+ * judge's mark per criterion, in order (build, refine). Null where a grader didn't apply or run;
+ * `problem` says why a grader that should have run didn't.
+ */
+export const TaskEvalGrade = z.object({
+  checks: z
+    .object({
+      passed: z.boolean(),
+      failedCheck: z.string().max(200).nullable(),
+      problem: z.string().max(TASK_EVAL_LIMITS.reason).nullable(),
+    })
+    .nullable(),
+  criteria: z
+    .array(z.object({ met: z.boolean(), why: z.string().max(TASK_EVAL_LIMITS.reason) }))
+    .max(TASK_EVAL_LIMITS.criteria)
+    .nullable(),
+  problem: z.string().max(TASK_EVAL_LIMITS.reason).nullable(),
+});
+export type TaskEvalGrade = z.infer<typeof TaskEvalGrade>;
 
 /** Fields on Run (ADR-0245): set only on eval tasks, which never touch a ticket or open a PR. */
 export const runEvalFields = {
   evalCase: RunEvalCase.nullable().default(null),
+  /** AI-701: the graders' findings, from the task's report. */
+  evalGrade: TaskEvalGrade.nullable().default(null),
 };
 
 export const TaskEvalCaseState = z.enum(["waiting", "running", "passed", "failed", "skipped"]);
 export type TaskEvalCaseState = z.infer<typeof TaskEvalCaseState>;
 
 /**
- * One case's result in a run. `passed` until AI-701's graders: the task finished without a
- * failure, a cap or a blocker. Numbers are null until the task ends, and when it reported none.
+ * One case's result in a run. `passed`: the task finished without a failure, a cap or a blocker,
+ * and every grader that applies passed (AI-701). Numbers are null until the task ends, and when
+ * it reported none.
  */
 export const TaskEvalCaseResult = z.object({
   caseId: TaskEvalCaseId,
@@ -152,12 +204,33 @@ export const TaskEvalCaseResult = z.object({
   failureCause: z.string().max(40).nullable(),
   /** Why it was skipped, failed to start, or failed; plain text. */
   reason: z.string().max(TASK_EVAL_LIMITS.reason).nullable(),
+  /** AI-701: the first project check that failed after the hidden tests were copied in. */
+  failedCheck: z.string().max(200).nullable().default(null),
+  /** AI-701: the judge's count of criteria met, of the total; null where no judge ran. */
+  criteriaMet: z.number().int().nonnegative().nullable().default(null),
+  criteriaTotal: z.number().int().nonnegative().nullable().default(null),
 });
 export type TaskEvalCaseResult = z.infer<typeof TaskEvalCaseResult>;
 
 export const TaskEvalRunStatus = z.enum(["running", "finished", "stopped"]);
 export type TaskEvalRunStatus = z.infer<typeof TaskEvalRunStatus>;
 
+/**
+ * AI-701: a finished run against its baseline, the last finished run of the same cases on the
+ * same models and effort levels (`routeKey`). `no_baseline`: the first such run, which becomes
+ * the next one's baseline. Cost per completed case: all cases' cost over the cases passed (null
+ * when none passed).
+ */
+export const TaskEvalVerdict = z.object({
+  state: z.enum(["passed", "failed", "no_baseline"]),
+  passRate: z.number().min(0).max(100),
+  costPerCompletedUsd: z.number().nonnegative().nullable(),
+  baselineRunId: Id.nullable(),
+  baselinePassRate: z.number().min(0).max(100).nullable(),
+  baselineCostPerCompletedUsd: z.number().nonnegative().nullable(),
+  reasons: z.array(z.string().max(TASK_EVAL_LIMITS.reason)).max(4),
+});
+export type TaskEvalVerdict = z.infer<typeof TaskEvalVerdict>;
 /** An `EventActor` (defined in ./index, which imports this file); set only by the domain. */
 const Actor = z.string().min(1).max(200);
 
@@ -173,6 +246,10 @@ export const TaskEvalRun = z.object({
   trigger: z.string().max(TASK_EVAL_LIMITS.reason),
   cases: z.array(TaskEvalCaseResult).min(1).max(TASK_EVAL_LIMITS.casesPerRun),
   stopReason: z.string().max(TASK_EVAL_LIMITS.reason).nullable(),
+  /** AI-701: the cases with their models and effort levels, set when the run ends; the baseline key. */
+  routeKey: z.string().max(2000).nullable().default(null),
+  /** AI-701: set when the run finishes; null while it runs, and on a stopped run. */
+  verdict: TaskEvalVerdict.nullable().default(null),
   createdAt: Timestamp,
   updatedAt: Timestamp,
   endedAt: Timestamp.nullable(),
