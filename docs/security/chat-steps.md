@@ -25,7 +25,7 @@ As the plan chat, except:
 
 - **Entry points:** `GET`, `POST`, `DELETE /api/projects/:id/milestones/:milestoneId/interview`; MCP `milestone_interview`, `milestone_interview_reset`; accept and answers below. Owner only (`start_run`); approved milestones only; one interview per project.
 - **Sent:** the brief, the milestone and its case, other milestones' names and outcomes, this milestone's epic titles: escaped, untrusted.
-- **Output tool:** `propose_breakdown` (spec, questions, epics with stories): checked and stored as a draft. A turn creates nothing.
+- **Output tool:** `propose_breakdown` (overview: what, why, how (AI-637); summary, spec, questions, epics with their tickets; all rendered as safe markdown): checked and stored as a draft. A turn creates nothing.
 - **Answers (AI-485, ADR-0196):** `POST …/interview/answers`; MCP `milestone_interview_answer`; `GET /api/milestone-interviews/waiting` (empty for anyone but the owner). Owner only (`start_run`). An answer (at most 1,000 characters) is stored on the draft by a checked write against its `runId`; the last required one runs one interview turn as Andy, within the interview's caps. Answers go to Claude as Andy's words in his message, never in the system prompt.
 - **Accept (AI-452, ADR-0182, R-AI-452):** `POST …/interview/accept`; MCP `milestone_interview_accept`. Owner only (`start_run`, `change_milestones`). Creates the draft's epics on the milestone and their stories (at most 6 of 6), then sends each story on: Ready when it meets the Definition of Ready, else Up next, where auto-build and auto-refine take them (AI-639, R-AI-639); stores the spec on the milestone, deletes the interview. Claimed by an atomic checked write and a lease; resumable; never twice. No model call.
 
