@@ -90,6 +90,15 @@ describe("executor deps job (AI-386)", () => {
     expect(deps).not.toMatch(/run: [^\n]*\$\{\{/);
   });
 
+  it("GivenTheDepsJob_WhenRead_ThenTheWholeAddOutputShipsSoTheCreatedDirsRecordReachesApply", () => {
+    // AI-773: `created.json` sits next to the files in OUT; apply reads it from IN.
+    expect(deps).toContain('OUT="$RUNNER_TEMP/deps"');
+    expect(deps).toContain("path: ${{ runner.temp }}/deps\n");
+    const agent = jobBlock("agent");
+    expect(agent).toContain("path: ${{ runner.temp }}/deps\n");
+    expect(agent).toContain('IN="$RUNNER_TEMP/deps"');
+  });
+
   it("GivenTheAgentJob_WhenRead_ThenItWaitsForDepsAndNeverRunsAfterItFailed", () => {
     const agent = jobBlock("agent");
     expect(agent).toContain("needs: [context, deps]");
