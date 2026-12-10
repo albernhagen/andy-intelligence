@@ -255,6 +255,13 @@ export class AutopilotTasks {
     private readonly newId: () => string = () => configChangeId(),
   ) {}
 
+  /** AI-720: the draft pass (`AutopilotDrafts.pass`) each pass ends with; set where both are built. */
+  private afterPass: ((projectId: string) => Promise<AutopilotAction[]>) | null = null;
+
+  onPass(pass: (projectId: string) => Promise<AutopilotAction[]>): void {
+    this.afterPass = pass;
+  }
+
   /**
    * After a change (a deploy, a commit on main): restarts the project's failed tasks that failed
    * before it, and ends no-change builds. With `change` null (a task ended): no-change builds
@@ -291,6 +298,8 @@ export class AutopilotTasks {
         const action = await this.moveOn(projectId, ticket);
         if (action) taken.push(action);
       }
+      // AI-720: drafts whose grace period ended (its own pass cap; never throws).
+      if (this.afterPass) taken.push(...(await this.afterPass(projectId)));
       return taken;
     } catch (err) {
       log("ERROR", "autopilot task pass failed", { projectId, change, error: String(err) });

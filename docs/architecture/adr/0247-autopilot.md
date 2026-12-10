@@ -1,6 +1,6 @@
 ---
 title: Autopilot takes the recommended choice on routine Needs-you items, per project, on by default, logged with Undo
-status: proposed
+status: proposed; amended by 0268 (Autopilot also approves epic breakdowns, `decide_breakdown`)
 date: 2026-12-10
 amends: 0189 (an item it settles never waits in Needs-you), 0208 (Autopilot accepts or rejects config proposals as `autopilot`)
 ---

@@ -1,5 +1,6 @@
 import type { Hono } from "hono";
 import type {
+  AutopilotDrafts,
   ReleaseService,
   RunService,
   VerifyingChecks,
@@ -30,6 +31,8 @@ export const VERIFYING_CHECK_PATH = "/projects/:projectId/tickets/:ticketId/veri
 export const RELEASE_CHECK_PATH = "/projects/:projectId/release-requests/:requestId/check";
 /** The weekly system reviews' pass, which queues the next one (AI-588, ADR-0221). */
 export const WEEKLY_REVIEWS_PASS_PATH = "/system-reviews/weekly-pass";
+/** An epic breakdown's Autopilot check at its grace end (AI-720, ADR-0268). */
+export const AUTOPILOT_DRAFT_CHECK_PATH = "/projects/:projectId/epics/:epicId/autopilot-check";
 /** Verified watchdog calls per instance per minute (max 2 instances; ADR-0028). */
 export const RUN_WATCHDOG_RATE_LIMIT = 30;
 
@@ -71,6 +74,8 @@ export interface RunWatchdogDeps {
   release?: Pick<ReleaseService, "check">;
   /** The weekly system reviews' pass (AI-588); its route is absent when unset. */
   weeklyReviews?: Pick<WeeklyReviewService, "pass" | "scheduleNext">;
+  /** Autopilot's check of a waiting epic breakdown (AI-720); its route is absent when unset. */
+  autopilotDrafts?: Pick<AutopilotDrafts, "check">;
   /** Weekly summaries (AI-593), written after each weekly review pass; absent: none. */
   summaries?: Pick<SystemReviewSummaryService, "pass">;
   now?: () => Date;
@@ -181,6 +186,27 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
     });
   }
 
+  const drafts = deps.autopilotDrafts;
+  if (drafts) {
+    app.post(AUTOPILOT_DRAFT_CHECK_PATH, async (c) => {
+      const projectId = RunId.safeParse(c.req.param("projectId"));
+      const epicId = RunId.safeParse(c.req.param("epicId"));
+      if (!projectId.success || !epicId.success) return c.json({ error: "not found" }, 404);
+      if (!(await verified(c.req.header("authorization"), epicId.data))) {
+        return c.json({ error: "unauthenticated" }, 401);
+      }
+      if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
+      const outcome = await drafts.check(projectId.data, epicId.data);
+      log("INFO", "autopilot draft check done", {
+        projectId: projectId.data,
+        epicId: epicId.data,
+        outcome,
+      });
+      // Early: a non-2xx makes the queue deliver it again later (its retry policy).
+      return c.json({ outcome }, outcome === "early" ? 503 : 200);
+    });
+  }
+
   const runnerAway = deps.runnerAway;
   if (runnerAway) {
     app.post(RUNNER_AWAY_PATH, async (c) => {
@@ -210,6 +236,7 @@ export const publicRoutes: RouteModule = (app, s) => {
     verifying: s.verifying,
     ...(s.releaseRequests ? { release: s.releaseRequests } : {}),
     ...(s.weeklyReviews ? { weeklyReviews: s.weeklyReviews } : {}),
+    ...(s.autopilotDrafts ? { autopilotDrafts: s.autopilotDrafts } : {}),
     ...(s.systemReviewSummaries ? { summaries: s.systemReviewSummaries } : {}),
     ...(runners ? { runnerAway: (id: string) => runners.checkAway(id, s.dispatchNext) } : {}),
     verify:

@@ -18,6 +18,7 @@ export const OWNER_ACTIONS = {
   promote_assumption: "promote an assumption",
   accept_assumption: "accept a held gap",
   decide_plan: "approve or reject a plan",
+  decide_breakdown: "approve or send back an epic breakdown",
   set_worker: "choose who works a ticket",
   set_executor: "choose where a ticket's agent tasks run",
   mint_runner: "register a local runner",
@@ -59,6 +60,10 @@ export const AUTOPILOT_ACTIONS: ReadonlySet<OwnerAction> = new Set<OwnerAction>(
   // caps and spend caps hold), and end a manual update whose build found nothing to change.
   "start_run",
   "force_move",
+  // AI-720: approve an epic breakdown with no open required question after its grace period.
+  // Never `decide_plan`, `submit_brief` or `change_milestones`: plans, briefs and milestones
+  // stay Andy's.
+  "decide_breakdown",
 ]);
 
 /** The stored actor before AI-19; read as the owner forever (no migration). */

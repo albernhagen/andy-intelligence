@@ -1,4 +1,10 @@
-import { InMemorySystemReviewStore, InMemoryWatchdogQueue } from "@andy/contracts";
+import {
+  InMemoryConfigChangeStore,
+  InMemoryEpicBreakdownStore,
+  InMemoryMilestoneStore,
+  InMemorySystemReviewStore,
+  InMemoryWatchdogQueue,
+} from "@andy/contracts";
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair, type JWTPayload } from "jose";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PUBLIC_URL, REPO, createdApp, githubApp } from "./github/test-app";
@@ -210,6 +216,48 @@ describe("Verifying check endpoint (AI-181)", () => {
   it("GivenAMalformedTicketId_WhenCalled_Then404", async () => {
     const { check } = await setup();
     expect((await check("invoker", "a.b")).status).toBe(404);
+  });
+});
+
+describe("Autopilot draft check endpoint (AI-720)", () => {
+  beforeEach(() => vi.spyOn(console, "log").mockImplementation(() => {}));
+
+  function setup() {
+    const t = githubApp(
+      {},
+      {
+        configChanges: new InMemoryConfigChangeStore(),
+        milestones: new InMemoryMilestoneStore(),
+        epicBreakdowns: new InMemoryEpicBreakdownStore(),
+        watchdog: {
+          queue: new InMemoryWatchdogQueue(),
+          publicUrl: PUBLIC_URL,
+          invokerEmail: INVOKER,
+          verifyInvokerToken: async (jwt) => {
+            if (jwt !== "invoker") throw new Error("bad token");
+          },
+        },
+      },
+    );
+    const check = (token: string | null = "invoker", epic = "e1") =>
+      t.call(`/projects/ai/epics/${epic}/autopilot-check`, { method: "POST" }, token);
+    return { check };
+  }
+
+  it("GivenNoOrAWrongToken_WhenCalled_Then401", async () => {
+    const { check } = setup();
+    expect((await check(null)).status).toBe(401);
+    expect((await check("andy")).status).toBe(401);
+  });
+
+  it("GivenNoWaitingDraft_WhenTheCheckArrives_ThenNotWaiting", async () => {
+    const res = await setup().check();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ outcome: "not_waiting" });
+  });
+
+  it("GivenAMalformedEpicId_WhenCalled_Then404", async () => {
+    expect((await setup().check("invoker", "a.b")).status).toBe(404);
   });
 });
 

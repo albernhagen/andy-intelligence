@@ -102,6 +102,23 @@ describe("CloudTasksWatchdogQueue", () => {
     ]);
   });
 
+  it("GivenAnAutopilotDraftCheck_WhenScheduled_ThenANamedTaskPostsToTheEpicsCheck", async () => {
+    const client = new FakeCloudTasks();
+    await make(client).scheduleCheck({
+      kind: "autopilot_draft",
+      projectId: "ai",
+      epicId: "e1",
+      at: "2026-11-04T18:00:00.000Z",
+    });
+    const seconds = Date.parse("2026-11-04T18:00:00.000Z") / 1000;
+    expect(client.tasks.map((t) => [t.task.name, t.task.httpRequest.url])).toEqual([
+      [
+        `${QUEUE}/tasks/autopilot-draft-e1-${seconds}`,
+        `${PUBLIC_URL}/projects/ai/epics/e1/autopilot-check`,
+      ],
+    ]);
+  });
+
   it("GivenCloudTasksFails_WhenScheduled_ThenTheErrorSurfaces", async () => {
     const queue = make({
       createTask: async () => {

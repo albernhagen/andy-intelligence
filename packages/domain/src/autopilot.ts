@@ -26,7 +26,8 @@ import { AUTOPILOT_ACTOR, requireCan } from "./permissions";
  * logged per project with an Undo; an undone item is never decided by Autopilot again. Capped
  * per project per day and per pass (ADR-0191). This slice (AI-717) decides config proposals by
  * their recommendation; AI-718 adds failed-task restarts (`AutopilotTasks`); AI-719 moves
- * move-to-Done flags and settles reasonless ones; later slices add answers and approvals.
+ * move-to-Done flags and settles reasonless ones; AI-720 approves complete epic breakdowns
+ * (`AutopilotDrafts`).
  */
 
 /** Caps on automatic actions (ADR-0191: automatic work is capped). */
@@ -56,6 +57,10 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
     "Its build found nothing to change again after refine re-read it, so it waits for you: close it or say what should change.",
   hand_step:
     "It is a step only you can do by hand (a grant, an apply, a secret); it closes once done, or move it to Done yourself.",
+  required_question:
+    "It has a required question only you can answer; once you answer it, the redraft comes back to Autopilot.",
+  adds_epics:
+    "It proposes further epics for the milestone, which changes the milestone's plan, so you decide it.",
 };
 
 /** What Autopilot does with one item: act, or leave it for Andy and say why. */
@@ -327,12 +332,29 @@ export class Autopilot {
     this.ticketUndo = undo;
   }
 
+  /** Undo of an epic breakdown approval (AI-720): `AutopilotDrafts.putBack`, set where both are built. */
+  private breakdownUndo:
+    ((projectId: string, action: AutopilotAction, actor: EventActor) => Promise<void>) | null =
+    null;
+
+  onBreakdownUndo(
+    undo: (projectId: string, action: AutopilotAction, actor: EventActor) => Promise<void>,
+  ): void {
+    this.breakdownUndo = undo;
+  }
+
   /** Puts the item back for Andy; see `undo`. */
   private async putBack(
     projectId: string,
     action: AutopilotAction,
     actor: EventActor,
   ): Promise<void> {
+    if (action.subject.type === "epic_breakdown") {
+      if (!this.breakdownUndo) {
+        throw new DomainError("not_acceptable", "Undo of this action is off");
+      }
+      return this.breakdownUndo(projectId, action, actor);
+    }
     if (action.subject.type === "ticket") {
       if (!this.ticketUndo) throw new DomainError("not_acceptable", "Undo of this action is off");
       return this.ticketUndo(projectId, action, actor);

@@ -40,7 +40,12 @@ describe("permissions", () => {
     for (const action of actions) {
       expect(can(AUTOPILOT_ACTOR, action, "ai")).toBe(AUTOPILOT_ACTIONS.has(action));
     }
-    expect([...AUTOPILOT_ACTIONS]).toEqual(["decide_config_change", "start_run", "force_move"]);
+    expect([...AUTOPILOT_ACTIONS]).toEqual([
+      "decide_config_change",
+      "start_run",
+      "force_move",
+      "decide_breakdown",
+    ]);
     expect(can(AUTOPILOT_ACTOR, "undo_autopilot", "ai")).toBe(false);
     expect(actorLabel(AUTOPILOT_ACTOR)).toBe("Autopilot");
   });
