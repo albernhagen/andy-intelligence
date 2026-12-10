@@ -12,7 +12,7 @@ import {
 } from "@andy/contracts";
 import { readFileSync } from "node:fs";
 import { sign } from "@octokit/webhooks-methods";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app";
 import type { TokenVerifier } from "../auth";
 import {
@@ -548,6 +548,42 @@ describe("GitHub webhook receiver", () => {
       expect(await res.json()).toEqual({ result: "recorded" });
       expect((await tracker.getTicket("ai", t.id))?.stage).toBe("ready_for_review");
       expect(await systemKinds(t.id)).toEqual(["pr_linked", "stage_changed"]);
+    });
+
+    it("GivenALinkedPullRequest_WhenOpened_ThenItsDescriptionGetsTheSummaryCardOnce", async () => {
+      // AI-665 (ADR-0238): the card, after the ticket moved, deep-linked to the web UI.
+      const t = await inProgressTicket();
+      const body = keyed("opened").pull_request.body;
+      const pr = keyed("opened").pull_request;
+      host.pullRequests.set(31, {
+        pullRequest: {
+          number: 31,
+          state: "open",
+          draft: false,
+          title: pr.title,
+          bodyFirstLine: "",
+          fromFork: false,
+          intoDefaultBranch: true,
+          headRef: pr.head.ref,
+          headSha: pr.head.sha,
+          baseRef: "main",
+          url: pr.html_url,
+        },
+        files: { items: [], complete: true },
+        checks: { items: [], complete: true },
+        commits: { items: [], complete: true },
+        details: { body, mergedBy: null, mergedAt: null },
+      });
+      const edits = vi.spyOn(host, "editPullRequestBody");
+      await deliver({ payload: keyed("opened"), id: "d-open" });
+      expect(await edits.mock.results.at(0)?.value).toBe("written");
+      const written = host.pullRequests.get(31)?.details?.body ?? "";
+      expect(written.startsWith("https://ai.andybernhagen.com/p/ai/t/AI-1\n")).toBe(true);
+      expect(written).toContain(`](https://cp.example/p/ai/t/${t.key})`);
+      expect(written).toContain("Ready for review");
+      // The write's own `edited` echo finds the card and writes nothing.
+      await deliver({ payload: keyed("edited"), id: "d-edit" });
+      expect(edits).toHaveBeenCalledTimes(1);
     });
 
     it("GivenAnOpenedDelivery_WhenReplayed_ThenTheTicketIsMovedAndLinkedOnce", async () => {

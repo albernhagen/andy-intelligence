@@ -8,12 +8,12 @@ Every hand step to give a repo its own project in the control plane, so agent ta
 
 The setup path checks each one before the first step (Add project shows public and default branch for the picked repo) and names any that fails.
 
-| The repo must…                               | Why                                                                                                                                                                   |
-| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Use pnpm, with `pnpm-lock.yaml` and `.nvmrc` | The executor installs pnpm and Node only when those files exist. Other toolchains get no install step: a build agent can edit code but can't run the project's checks |
-| Be public (on GitHub Free)                   | Private repos get no rulesets, environments or code scanning, so no `protect-main` and no `main`-only `agent` environment                                             |
-| Have default branch `main`                   | Dispatch refuses any other default branch                                                                                                                             |
-| Be the project's only repo                   | Agent tasks run in the project's first repo only                                                                                                                      |
+| The repo must…                               | Why                                                                                                                                                                                                                      |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Use pnpm, with `pnpm-lock.yaml` and `.nvmrc` | The executor installs pnpm and Node only when those files exist. Other toolchains get no install step: a build agent can edit code but can't run the project's checks                                                    |
+| Be public (on GitHub Free)                   | Private repos get no rulesets, environments or code scanning, so no `protect-main` and no `main`-only `agent` environment. Every linked PR's summary card (ticket title, criteria, model, cost) is public too (R-AI-665) |
+| Have default branch `main`                   | Dispatch refuses any other default branch                                                                                                                                                                                |
+| Be the project's only repo                   | Agent tasks run in the project's first repo only                                                                                                                                                                         |
 
 ## Steps
 
