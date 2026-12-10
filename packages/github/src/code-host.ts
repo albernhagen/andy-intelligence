@@ -481,6 +481,37 @@ export class GitHubCodeHost implements CodeHost {
     });
   }
 
+  /** GitHub's own cap on a PR description. */
+  private static readonly BODY_MAX = 65_536;
+
+  /** One read and at most one write (AI-665); a description at GitHub's cap is left alone. */
+  async editPullRequestBody(
+    fullName: string,
+    number: number,
+    edit: (body: string) => string | null,
+  ): Promise<"written" | "unchanged" | "missing" | "skipped"> {
+    const client = await this.repoClient(fullName);
+    if (!client) return "missing";
+    const res = await this.notFoundAsNull(() =>
+      client.octokit.request("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
+        ...client.repo,
+        pull_number: number,
+      }),
+    );
+    if (!res) return "missing";
+    const body = res.data.body ?? "";
+    if (body.length >= GitHubCodeHost.BODY_MAX) return "skipped";
+    const next = edit(body);
+    if (next === null || next.length > GitHubCodeHost.BODY_MAX) return "skipped";
+    if (next === body) return "unchanged";
+    await client.octokit.request("PATCH /repos/{owner}/{repo}/pulls/{pull_number}", {
+      ...client.repo,
+      pull_number: number,
+      body: next,
+    });
+    return "written";
+  }
+
   async listChangedFiles(fullName: string, number: number): Promise<Listing<ChangedFile>> {
     const client = await this.repoClient(fullName);
     if (!client) return { items: [], complete: true };

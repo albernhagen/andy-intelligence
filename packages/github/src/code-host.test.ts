@@ -359,6 +359,44 @@ describe("GitHubCodeHost", () => {
       expect(details?.body.startsWith("What changed: x")).toBe(true);
     });
 
+    it("GivenAnEdit_WhenTheBodyChanges_ThenOneReadAndOneWriteElseNoWrite", async () => {
+      // AI-665: the summary card's read-modify-write.
+      let written: string | null = null;
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/pulls/6`]: () => json(200, { body: "Ticket: AI-1" }),
+        [`PATCH ${R}/pulls/6`]: (init) => {
+          written = (JSON.parse(init?.body as string) as { body: string }).body;
+          return json(200, {});
+        },
+      });
+      const gh = host(fetch);
+      expect(await gh.editPullRequestBody("albernhagen/andy-intelligence", 6, (b) => `${b}!`)).toBe(
+        "written",
+      );
+      expect(written).toBe("Ticket: AI-1!");
+      written = null;
+      expect(await gh.editPullRequestBody("albernhagen/andy-intelligence", 6, (b) => b)).toBe(
+        "unchanged",
+      );
+      expect(await gh.editPullRequestBody("albernhagen/andy-intelligence", 6, () => null)).toBe(
+        "skipped",
+      );
+      expect(written).toBeNull();
+    });
+
+    it("GivenABodyAtGitHubsCap_WhenEdited_ThenLeftAlone", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/pulls/6`]: () => json(200, { body: "x".repeat(65_536) }),
+      });
+      const edit = vi.fn((b: string) => `${b}!`);
+      expect(await host(fetch).editPullRequestBody("albernhagen/andy-intelligence", 6, edit)).toBe(
+        "skipped",
+      );
+      expect(edit).not.toHaveBeenCalled();
+    });
+
     it("GivenAThreePageFileList_WhenListed_ThenRenamesKeptAndMarkedIncomplete", async () => {
       const full = Array.from({ length: 100 }, (_, i) => ({
         filename: `f${i}`,
