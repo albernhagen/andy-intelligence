@@ -24,28 +24,6 @@ export function registerAutopilotTools(
   deps: Pick<ToolDeps, "autopilot" | "projects" | "actor" | "email">,
   run: <T extends object>(fn: () => Promise<T>) => Promise<CallToolResult>,
 ): void {
-  server.registerTool(
-    "set_autopilot",
-    {
-      description:
-        "Turns a project's Autopilot on or off (AI-717; on by default). On: the platform takes the recommended action itself on Needs-you items where Andy's only job is pressing the main button (config proposals, accepted or rejected by their recommendation; failed agent tasks, started again once after a deploy or a commit on main, AI-718; builds that found nothing to change, ended or sent back to refine once; tickets whose flag's only action is a move to Done, such as stuck in Verifying, moved to Done, AI-719), at most 10 a project per 24 hours, each logged with Undo (`list_autopilot_actions`). Spend, secrets, cloud settings, kept-path merges, goal changes and items with no recommendation always wait for Andy. Off: every item waits for Andy.",
-      inputSchema: {
-        project: ProjectKey,
-        enabled: z.boolean().describe("true: Autopilot decides routine items on its own."),
-      },
-      annotations: { destructiveHint: false, idempotentHint: true },
-    },
-    ({ project, enabled }) =>
-      run(async () => {
-        const updated = await deps.projects.update(
-          project.toLowerCase(),
-          { autopilot: enabled },
-          { actor: deps.actor, email: deps.email },
-        );
-        return { project: updated.key, autopilot: updated.autopilot };
-      }),
-  );
-
   const autopilot = deps.autopilot;
   if (!autopilot) return;
 

@@ -65,7 +65,7 @@ async function readyTicket(s: Awaited<ReturnType<typeof setup>>, defaultWorker: 
   await s.send(projectPath, "PATCH", { autoRefine: false });
   await s.send(projectPath, "PATCH", { buildEnabled: true });
   await s.send(projectPath, "PATCH", { autoBuild: true });
-  await s.tool("set_default_worker", { project: "AI", worker: defaultWorker });
+  await s.tool("set_setting", { project: "AI", setting: "defaultWorker", value: defaultWorker });
   const { body: ticket } = await s.send<{ id: string; key: string }>(
     `${projectPath}/tickets`,
     "POST",
@@ -119,7 +119,7 @@ describe("worker flow", () => {
       const { path } = await readyTicket(s, from);
       expect((await s.send<unknown[]>(`${path}/runs`, "GET")).body).toEqual([]);
 
-      await s.tool("set_default_worker", { project: "AI", worker: "agent" });
+      await s.tool("set_setting", { project: "AI", setting: "defaultWorker", value: "agent" });
 
       expect((await s.send<unknown[]>(`${path}/runs`, "GET")).body).toMatchObject([
         { step: "build" },

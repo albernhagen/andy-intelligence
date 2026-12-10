@@ -1,0 +1,500 @@
+import {
+  BASELINE_REASON_MAX,
+  BaselineItemKind,
+  BaselineItemState,
+  CHECK_COMMAND_LIMITS,
+  CatchUpId,
+  CheckCommands,
+  checkCommandsOf,
+  DEFAULT_CHECK_COMMANDS,
+  DeployKind,
+  EnvironmentPolicy,
+  ExecutorKind,
+  LIVE_WEEKLY_REVIEW_TYPES,
+  MergeMode,
+  PlanApproval,
+  Project,
+  ProjectAutonomy,
+  ProjectSpendCaps,
+  ProviderKey,
+  ProviderRouting,
+  ROUTING_LIMITS,
+  RUNS_AT_ONCE_MAX,
+  Route,
+  RunStep,
+  Size,
+  SpendCaps,
+  StepMode,
+  StepTier,
+  TierKey,
+  UiStep,
+  WEEKLY_REVIEW_TYPES,
+  Worker,
+  WorkTrackerError,
+  type ProjectSettings,
+  type RoutingConfig,
+} from "@andy/contracts";
+import {
+  AUTONOMY_ALWAYS_YOURS,
+  AUTONOMY_LEVELS,
+  AUTONOMY_TEXT,
+  MERGE_MODE_TEXT,
+  autonomyLabel,
+  autonomyOf,
+  effectiveMergeMode,
+  formatMicroUsd,
+  requireCan,
+} from "@andy/domain";
+import { z } from "zod";
+import { updateDigest } from "../notify-digest";
+import { shown as spendShown } from "./tools-spend";
+import type { ToolDeps } from "./tools";
+
+/**
+ * Every setting MCP `set_setting` can change (AI-780, ADR-0278): one entry per setting the web
+ * sets, each with its value's schema and the same service call, so the same checks (owner only,
+ * merge mode only tightens, spend caps under the global ones) as the per-setting tools it
+ * replaced. A project setting's name is its `get_project_settings` field. `parity.test.ts`
+ * fails when a web setting has no entry here.
+ */
+
+export type SettingScope = "project" | "global" | "either";
+
+export interface SettingCall {
+  deps: ToolDeps;
+  /** The project's id (lower case); null for a global setting. */
+  projectId: string | null;
+  reason: string | undefined;
+}
+
+export interface SettingDef {
+  scope: SettingScope;
+  /** The value's schema; its description lists the valid values. */
+  value: z.ZodType;
+  /** What the setting does, one or two sentences. */
+  text: string;
+  /** False when the server has no service for it (the old tool wasn't registered either). */
+  available?: (deps: ToolDeps) => boolean;
+  apply: (call: SettingCall, value: never) => Promise<object>;
+}
+
+const def = <S extends z.ZodType>(d: {
+  scope: SettingScope;
+  value: S;
+  text: string;
+  available?: (deps: ToolDeps) => boolean;
+  apply: (call: SettingCall, value: z.output<S>) => Promise<object>;
+}): SettingDef => d;
+
+const by = (deps: ToolDeps) => ({ actor: deps.actor, email: deps.email });
+
+/** The project a project setting names; `set_setting` refuses one without it before this. */
+function projectOf(call: SettingCall): string {
+  if (call.projectId === null) throw new WorkTrackerError("not_found", "project not given");
+  return call.projectId;
+}
+
+/** A service the setting needs; `availableSettings` hides the setting when it is missing. */
+function need<T>(service: T | null | undefined, what: string): T {
+  if (!service) throw new WorkTrackerError("conflict", `${what} is not set up on this server`);
+  return service;
+}
+
+/** A project setting written by `ProjectService.update`, as PATCH /api/projects/{id} does. */
+function field<K extends keyof ProjectSettings & keyof Project, S extends z.ZodType>(
+  key: K,
+  value: S,
+  text: string,
+  extra?: (p: Project, deps: ToolDeps) => object,
+): SettingDef {
+  return def({
+    scope: "project",
+    value,
+    text,
+    apply: async (call, v: z.output<S>) => {
+      const patch: ProjectSettings = { [key]: v };
+      const p = await call.deps.projects.update(projectOf(call), patch, by(call.deps), call.reason);
+      return { project: p.key, [key]: p[key], ...extra?.(p, call.deps) };
+    },
+  });
+}
+
+const onOff = (on: string) => z.boolean().describe(`true: ${on} false: off.`);
+
+/** The level as the settings page shows it: its name, what it differs in, what each level does. */
+export function autonomyView(p: Project) {
+  const state = autonomyOf(p);
+  return { ...state, label: autonomyLabel(state) };
+}
+
+const AUTONOMY_LEVELS_TEXT = AUTONOMY_LEVELS.map(
+  (level) => `${level} (${AUTONOMY_TEXT[level].label}): ${AUTONOMY_TEXT[level].runs}`,
+).join(" ");
+
+const routingView = (c: RoutingConfig) => ({
+  scope: c.scope,
+  providers: c.providers,
+  tiers: c.tiers,
+  steps: c.steps,
+  modes: c.modes,
+  sizeTiers: c.sizeTiers,
+  updatedAt: c.updatedAt,
+});
+
+const routing = (deps: ToolDeps) => need(deps.routing, "model routing");
+const hasRouting = (deps: ToolDeps) => Boolean(deps.routing);
+const ROUTING_SCOPE =
+  "Without `project`: the global routing (the defaults for projects without their own); with one, that project's own routing, which replaces global's for it.";
+
+const projectCap = (what: string) =>
+  ProjectSpendCaps.shape.dailyMicroUsd
+    .optional()
+    .describe(`${what} cap in micro-dollars; left out: unchanged; null: the global cap.`);
+const globalCap = (what: string) =>
+  SpendCaps.shape.dailyMicroUsd
+    .optional()
+    .describe(`${what} cap in micro-dollars; left out: unchanged.`);
+
+const systemReviewSwitches = z
+  .strictObject(
+    Object.fromEntries(WEEKLY_REVIEW_TYPES.map((t) => [t, z.boolean().optional()])) as Record<
+      (typeof WEEKLY_REVIEW_TYPES)[number],
+      z.ZodOptional<z.ZodBoolean>
+    >,
+  )
+  .describe(
+    `Review types to switch, e.g. {"architecture": false}; types left out stay. Types: ${WEEKLY_REVIEW_TYPES.join(", ")} (runs weekly today: ${LIVE_WEEKLY_REVIEW_TYPES.join(", ")}).`,
+  );
+
+export const SETTINGS = {
+  autonomy: def({
+    scope: "project",
+    value: ProjectAutonomy.describe(AUTONOMY_LEVELS.join(", ")),
+    text: `How much runs without Andy; one level writes every automation switch in one settings change. ${AUTONOMY_LEVELS_TEXT} ${AUTONOMY_ALWAYS_YOURS} A level whose merge mode is looser than the one in force is refused here: pick it on the settings page.`,
+    apply: async (call, level) => {
+      const p = await call.deps.projects.setAutonomy(projectOf(call), level, by(call.deps), {
+        onlyTighten: true,
+      });
+      return { project: p.key, autonomy: autonomyView(p) };
+    },
+  }),
+  autoBuild: field(
+    "autoBuild",
+    onOff("Ready tickets are built on their own, top first, up to runsAtOnce and the caps."),
+    "Auto-build (default off). Needs Builds on, which only the app sets.",
+  ),
+  autoBuildMaxSize: field(
+    "autoBuildMaxSize",
+    Size.nullable().describe("S, M or L; null: any size."),
+    "The largest ticket size auto-build starts on its own; a larger or unsized Ready ticket waits for Andy.",
+  ),
+  autoRefine: field(
+    "autoRefine",
+    onOff("refine starts when a ticket is created or its questions are answered."),
+    "Auto-refine.",
+  ),
+  autoPlan: field(
+    "autoPlan",
+    onOff("current milestones' epics and breakdowns are drafted, at most 8 a day."),
+    "Auto-plan; drafts wait in Needs-you for approval.",
+  ),
+  autoBump: field(
+    "autoBump",
+    onOff("each security alert group with a fix starts one bump ticket, at most 3 a day."),
+    "Auto-bump (default on); off: start each with `start_bump`.",
+  ),
+  autoCatchUp: field(
+    "autoCatchUp",
+    onOff("each platform manual update opens its ticket, at most 3 a day."),
+    "Auto manual updates (default on); off: open each with `start_catch_up`.",
+  ),
+  autopilot: field(
+    "autopilot",
+    onOff(
+      "the platform takes the recommended action on routine Needs-you items, logged with Undo.",
+    ),
+    "Autopilot (default on), at most 10 actions a project a day; spend, secrets, cloud, kept-path merges and goal changes always wait.",
+  ),
+  paused: field(
+    "paused",
+    onOff("refine and build start nothing on their own; tasks in flight finish."),
+    "Pauses auto-build and auto-refine; starting by hand still works.",
+  ),
+  runsAtOnce: field(
+    "runsAtOnce",
+    Project.shape.runsAtOnce.unwrap().describe(`1 to ${RUNS_AT_ONCE_MAX}.`),
+    "Agent tasks the project may have in flight at once (default 2); the global cap still applies.",
+  ),
+  milestonesInOrder: field(
+    "milestonesInOrder",
+    onOff("only the first approved milestone not done (and tickets with none) start."),
+    "Milestones in order (default off).",
+  ),
+  planApproval: field(
+    "planApproval",
+    PlanApproval.describe("none, m-and-l or all."),
+    "Which tickets need Andy's approval of a read-only plan before their build.",
+  ),
+  dailyQuestionCap: field(
+    "dailyQuestionCap",
+    Project.shape.dailyQuestionCap.unwrap().describe("0 to 50."),
+    "Questions refine may ask per rolling 24 hours (default 5); past it, refine records assumptions.",
+  ),
+  mergeMode: def({
+    scope: "project",
+    value: MergeMode.describe(
+      `Strictest first. ${MergeMode.options.map((m) => `${m}: ${MERGE_MODE_TEXT[m]}`).join(" ")}`,
+    ),
+    text: "Who merges the project's PRs (ADR-0124). Here only the same or a stricter mode: loosening is refused, change it on the settings page; with none saved only manual.",
+    apply: async (call, mode) => {
+      const p = await call.deps.projects.tightenMergeMode(
+        projectOf(call),
+        mode,
+        by(call.deps),
+        call.reason,
+      );
+      return { project: p.key, mergeMode: effectiveMergeMode(p) };
+    },
+  }),
+  defaultWorker: field(
+    "defaultWorker",
+    Worker.describe("agent, me or ask."),
+    "Who works tickets without their own pick (default agent).",
+  ),
+  executor: field(
+    "executor",
+    ExecutorKind.describe("actions or local."),
+    "Runs on: where agent tasks run by default; local runs on Andy's computer while it is present, else on Actions.",
+  ),
+  emailNotifications: field(
+    "emailNotifications",
+    onOff("email Andy when this project's tickets start to need him."),
+    "Needs-you email; nothing is sent while email is not configured.",
+    (_p, deps) => ({
+      emailConfigured: Boolean(deps.notifyEmail),
+      emailKeyInvalid: !deps.notifyEmail && Boolean(deps.emailKeyInvalid),
+    }),
+  ),
+  environments: field(
+    "environments",
+    EnvironmentPolicy.describe("prod-only or dev-and-prod."),
+    "Release environments: one prod, or dev first then promote to prod. Read only while deployKind is cloud-run.",
+  ),
+  deployKind: field(
+    "deployKind",
+    DeployKind.describe("none or cloud-run."),
+    "How the project ships; cloud-run turns on Verifying, promote and rollback.",
+  ),
+  checkCommands: field(
+    "checkCommands",
+    CheckCommands.describe(
+      `At most ${CHECK_COMMAND_LIMITS.commands} commands of up to ${CHECK_COMMAND_LIMITS.chars} characters, one command each (no ; | & $ quotes, brackets or redirects). []: the default, ${DEFAULT_CHECK_COMMANDS.join(", ")}.`,
+    ),
+    "The commands build, fix and update-from-main tasks run as the project's checks.",
+    (p) => ({ checksRun: checkCommandsOf(p) }),
+  ),
+  systemReviews: def({
+    scope: "project",
+    value: systemReviewSwitches,
+    text: "The weekly system review switches (each on by default): a read-only agent task reviews the repo once a week per type.",
+    apply: async (call, switches) => {
+      const id = projectOf(call);
+      const found = await call.deps.tracker.getProject(id);
+      if (!found) throw new WorkTrackerError("not_found", `project ${id} not found`);
+      const p = await call.deps.projects.update(
+        id,
+        { systemReviews: { ...found.systemReviews, ...switches } },
+        by(call.deps),
+        call.reason,
+      );
+      return { project: p.key, systemReviews: p.systemReviews };
+    },
+  }),
+  spendCaps: def({
+    scope: "project",
+    value: z
+      .strictObject({
+        dailyMicroUsd: projectCap("Daily"),
+        monthlyMicroUsd: projectCap("Monthly"),
+        perTaskMicroUsd: projectCap("Per-task"),
+      })
+      .describe("1 USD = 1,000,000 micro-dollars, whole numbers; each at or below the global cap."),
+    text: "The project's own spend caps; refused above the global caps, lowering always allowed. `get_spend` reads caps and spend.",
+    available: (deps) => Boolean(deps.spend),
+    apply: async (call, caps) => {
+      const id = projectOf(call);
+      const { reason } = call;
+      const view = await need(call.deps.spend, "spend").set(
+        id,
+        { caps, ...(reason === undefined ? {} : { reason }) },
+        by(call.deps),
+      );
+      return spendShown(id.toUpperCase(), view);
+    },
+  }),
+  globalSpendCaps: def({
+    scope: "global",
+    value: z
+      .strictObject({
+        dailyMicroUsd: globalCap("Daily"),
+        monthlyMicroUsd: globalCap("Monthly"),
+        perTaskMicroUsd: globalCap("Per-task"),
+      })
+      .describe("1 USD = 1,000,000 micro-dollars, whole numbers."),
+    text: "The global spend caps: the ceiling every project's own caps can only lower. Saved against the caps just read, so a save in between is refused.",
+    available: (deps) => Boolean(deps.globalSpendCaps),
+    apply: async ({ deps, reason }, given) => {
+      const global = need(deps.globalSpendCaps, "global spend caps");
+      const current = await global.read();
+      const caps = { ...current.caps, ...given };
+      const saved = await global.put(caps, current.updatedAt, deps.actor, reason);
+      return {
+        ...saved,
+        capsUsd: Object.fromEntries(
+          Object.entries(saved.caps).map(([k, n]) => [k, formatMicroUsd(n)]),
+        ),
+      };
+    },
+  }),
+  dailyDigest: def({
+    scope: "global",
+    value: z
+      .strictObject({
+        enabled: z.boolean().optional().describe("true: send the digest each day."),
+        hour: z.number().int().min(0).max(23).optional().describe("0–23, America/Denver."),
+      })
+      .optional()
+      .describe("{} or left out: only read the settings (`nextAt`, `lastDay`, `lastOutcome`)."),
+    text: "The daily Needs-you digest email (on by default, 7 AM Denver): one email of everything waiting on Andy. Refused while email is not configured.",
+    apply: async ({ deps }, patch) => {
+      if (patch?.enabled === undefined && patch?.hour === undefined) {
+        requireCan(deps.actor, "change_email_settings", null);
+        if (!deps.dailyDigest) {
+          throw new WorkTrackerError(
+            "conflict",
+            "email is not configured, so there is no digest (runbook email-notifications.md)",
+          );
+        }
+        return deps.dailyDigest.status();
+      }
+      return updateDigest(deps.dailyDigest ?? null, patch, deps.actor);
+    },
+  }),
+  tierRoutes: def({
+    scope: "either",
+    value: z
+      .strictObject({
+        tier: TierKey,
+        routes: z.array(Route).min(1).max(ROUTING_LIMITS.routesPerTier),
+      })
+      .describe(
+        `{tier, routes}: the tier's routes, first choice first, at most ${ROUTING_LIMITS.routesPerTier}. A route is {\`harness\` (agent tool), provider, model, effort?}.`,
+      ),
+    text: `Replaces one tier's routes. Refused with the reason when a route can't run (claude-code needs claude-sub or claude-api and a Claude model; jules needs google-sub; opencode and direct need openrouter) or the model doesn't take the effort. ${ROUTING_SCOPE}`,
+    available: hasRouting,
+    apply: async ({ deps, projectId, reason }, { tier, routes }) =>
+      routingView(await routing(deps).setTierRoutes(projectId, tier, routes, deps.actor, reason)),
+  }),
+  providerRouting: def({
+    scope: "either",
+    value: z
+      .strictObject({ provider: ProviderKey, settings: ProviderRouting })
+      .describe(
+        "{provider, settings}: settings {enabled, reservePct, warnPct, pausePct, dailyTaskLimit (google-sub only, else null), chat (claude-sub only)}.",
+      ),
+    text: `One provider's switch and quota levels. ${ROUTING_SCOPE}`,
+    available: hasRouting,
+    apply: async ({ deps, projectId, reason }, { provider, settings }) =>
+      routingView(
+        await routing(deps).setProvider(projectId, provider, settings, deps.actor, reason),
+      ),
+  }),
+  stepTier: def({
+    scope: "either",
+    value: z
+      .strictObject({ step: RunStep, tier: StepTier })
+      .describe("{step, tier}: tier frontier, strong, fast, cheap or by_size."),
+    text: `Which tier a run step uses; by_size: the ticket's tier pin, else its size's tier. ${ROUTING_SCOPE}`,
+    available: hasRouting,
+    apply: async ({ deps, projectId, reason }, { step, tier }) =>
+      routingView(await routing(deps).setStepTier(projectId, step, tier, deps.actor, reason)),
+  }),
+  sizeTier: def({
+    scope: "either",
+    value: z
+      .strictObject({ size: Size, tier: TierKey })
+      .describe("{size, tier}: size S, M or L. Defaults: S fast, M strong, L strong."),
+    text: `Which tier tickets of one size run on for by_size steps; frontier runs Fable on every automatic build of that size. ${ROUTING_SCOPE}`,
+    available: hasRouting,
+    apply: async ({ deps, projectId, reason }, { size, tier }) =>
+      routingView(await routing(deps).setSizeTier(projectId, size, tier, deps.actor, reason)),
+  }),
+  stepMode: def({
+    scope: "either",
+    value: z
+      .strictObject({ step: UiStep, mode: StepMode })
+      .describe(
+        "{step, mode}: step brief, plan, `ideate` (shape an idea), refine or epic; mode inline or agent.",
+      ),
+    text: `Whether a step Andy starts in the web app runs inline (one direct Claude call) or as its agent task. ${ROUTING_SCOPE}`,
+    available: hasRouting,
+    apply: async ({ deps, projectId, reason }, { step, mode }) =>
+      routingView(await routing(deps).setStepMode(projectId, step, mode, deps.actor, reason)),
+  }),
+  baselineItem: def({
+    scope: "project",
+    value: z
+      .strictObject({
+        kind: BaselineItemKind.describe("path or rule."),
+        id: z.string().min(1).max(200).describe("The item's `id` from `get_baseline_config`."),
+        state: BaselineItemState,
+        reason: z
+          .string()
+          .max(BASELINE_REASON_MAX)
+          .optional()
+          .describe("Needed for off and keep-local."),
+      })
+      .describe("{kind, id, state, reason?}: state follow, off or keep-local."),
+    text: "One platform file or rule's state, as its row in Settings → Platform files. Refused for a security-floor item or an item `get_baseline_config` doesn't list. Returns the config.",
+    available: (deps) => Boolean(deps.baselineConfig),
+    apply: ({ deps, projectId }, { kind, id, state, reason }) =>
+      need(deps.baselineConfig, "platform files").setItem(
+        projectOf({ deps, projectId, reason: undefined }),
+        { kind, id, state, reason: reason ?? null },
+        deps.actor,
+      ),
+  }),
+  catchUpSkip: def({
+    scope: "project",
+    value: z
+      .strictObject({
+        catchUp: CatchUpId.describe("`catchUps[].id` from `get_baseline_config`."),
+        reason: z.string().max(BASELINE_REASON_MAX).nullable().describe("null: stop skipping."),
+      })
+      .describe("{catchUp, reason}."),
+    text: 'Marks a platform manual update "not for this project" with a reason, or stops skipping it. Returns the config.',
+    available: (deps) => Boolean(deps.baselineConfig),
+    apply: ({ deps, projectId }, { catchUp, reason }) =>
+      need(deps.baselineConfig, "platform files").setCatchUpSkip(
+        projectOf({ deps, projectId, reason: undefined }),
+        catchUp,
+        reason,
+        deps.actor,
+      ),
+  }),
+} satisfies Record<string, SettingDef>;
+
+export type SettingName = keyof typeof SETTINGS;
+export const SETTING_NAMES = Object.keys(SETTINGS) as SettingName[];
+
+/** The settings this server can change: those whose service it has. */
+export const availableSettings = (deps: ToolDeps): SettingName[] =>
+  SETTING_NAMES.filter((n) => SETTINGS[n].available?.(deps) ?? true);
+
+/** One line per setting for the tool's description. */
+export const SETTINGS_TEXT = SETTING_NAMES.map((n) => {
+  const s: SettingDef = SETTINGS[n];
+  const scope =
+    s.scope === "project" ? "project" : s.scope === "global" ? "global" : "global or project";
+  return `- ${n} (${scope}): ${s.text} Value: ${s.value.description ?? ""}`;
+}).join("\n");

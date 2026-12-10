@@ -784,7 +784,7 @@ export function useUpdateProject(projectId: string) {
 
 /**
  * Autonomy (AI-776, ADR-0277): puts the project on a level, every switch it covers in one
- * settings change. Same service as MCP `set_autonomy`, which may only tighten merge mode.
+ * settings change. Same service as MCP `set_setting` `autonomy`, which may only tighten merge mode.
  */
 export function useSetAutonomy(projectId: string) {
   const api = useApi();

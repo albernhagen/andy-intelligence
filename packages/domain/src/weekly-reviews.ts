@@ -39,7 +39,7 @@ import { requireCan } from "./permissions";
  *   one retry after a failure), `WEEKLY_REVIEW_STARTS_PER_PASS` across all projects, the run's
  *   turn cap and deadline; the project's dial, the global cap and the spend caps apply as for any
  *   task. A paused or disabled project, or one with no repo, starts none.
- * - **Off:** the project's `systemReviews.<type>` switch (web settings, MCP `set_system_review`).
+ * - **Off:** the project's `systemReviews.<type>` switch (web settings, MCP `set_setting` `systemReviews`).
  * - **Not applicable:** a type's `prepare` can say so before any task starts (e.g. no web UI for
  *   design); the week then stores a `not_applicable` run with what would make it apply, and
  *   spends nothing.

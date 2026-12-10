@@ -306,7 +306,7 @@ const sendRoute = createRoute({
   },
 });
 
-/** The one rule for PATCH …/digest and MCP `set_daily_digest`. */
+/** The one rule for PATCH …/digest and MCP `set_setting` `dailyDigest`. */
 export async function updateDigest(
   digest: DailyDigest | null,
   patch: z.infer<typeof DigestSettingsPatch>,

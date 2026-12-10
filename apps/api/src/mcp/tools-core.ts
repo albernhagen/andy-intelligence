@@ -1,12 +1,4 @@
-import {
-  NewTicket,
-  PLAN_REASON_MAX,
-  PlanApproval,
-  Project,
-  QuestionId,
-  Stage,
-  TicketKey,
-} from "@andy/contracts";
+import { NewTicket, PLAN_REASON_MAX, Project, QuestionId, Stage, TicketKey } from "@andy/contracts";
 import {
   DomainError,
   requireCan,
@@ -22,9 +14,8 @@ import { listNeedsMe, statusLineOf } from "./tools-tickets";
 import { withStartScore } from "./tools-scores";
 
 /**
- * MCP core tools (M1.4: MCP core tools; `refine` from M1.7: Refinement; `build` and
- * `set_auto_build` from M1.8a: Build run; `approve_plan`, `reject_plan` and `set_plan_approval`
- * from M1.8a: Plan approval). Thin adapters over
+ * MCP core tools (M1.4: MCP core tools; `refine` from M1.7: Refinement; `build` from M1.8a:
+ * Build run; `approve_plan` and `reject_plan` from M1.8a: Plan approval). Thin adapters over
  * TicketService and RunService, the same rules the REST API and UI use. Every caller passed the allow-list and acts as `deps.actor` (`user:<uid>`, AI-19); owner-only rules decide through `can`. Answers are
  * recorded with answeredVia = "mcp".
  */
@@ -74,13 +65,6 @@ const BuildInput = {
   ),
 };
 
-const AutoBuildInput = {
-  project: ProjectKey,
-  enabled: z
-    .boolean()
-    .describe("true: Ready tickets are built on their own, top of the order first. Default off."),
-};
-
 const PlanInput = {
   ticket: TicketKey.describe('Ticket key, e.g. "AI-42". Its latest plan task is decided.'),
 };
@@ -93,36 +77,6 @@ const RejectPlanInput = {
     .min(1)
     .max(PLAN_REASON_MAX)
     .describe("Why: the next plan task sees it."),
-};
-
-const PlanApprovalInput = {
-  project: ProjectKey,
-  policy: PlanApproval.describe(
-    "none: builds start without a plan. m-and-l: M and L tickets need an approved plan first. all: every ticket does.",
-  ),
-};
-
-const AutoRefineInput = {
-  project: ProjectKey,
-  enabled: z
-    .boolean()
-    .describe("true: refine starts on its own for tickets entering Up next and answered ones."),
-};
-
-const AutoBumpInput = {
-  project: ProjectKey,
-  enabled: z
-    .boolean()
-    .describe("true: alert groups with a fix start their bump ticket on its own, capped per day."),
-};
-
-const AutoPlanInput = {
-  project: ProjectKey,
-  enabled: z
-    .boolean()
-    .describe(
-      "true: the current milestones' epics and breakdowns are drafted on their own, capped per day.",
-    ),
 };
 
 const RunAutoPlanInput = { project: ProjectKey };
@@ -293,25 +247,6 @@ export function registerCoreTools(server: McpServer, deps: ToolDeps, run: Run): 
   );
 
   server.registerTool(
-    "set_auto_build",
-    {
-      description:
-        "Turns a project's auto-build on or off (default off). On: when a ticket reaches Ready or an agent task ends, waiting Ready tickets are built from the top, up to the project's agent-tasks-at-once dial and the caps (`status` shows why auto-build is idle).",
-      inputSchema: AutoBuildInput,
-      annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: true },
-    },
-    ({ project, enabled }) =>
-      run(async () => {
-        const updated = await deps.projects.update(
-          project.toLowerCase(),
-          { autoBuild: enabled },
-          { actor: deps.actor, email: deps.email },
-        );
-        return { project: updated.key, autoBuild: updated.autoBuild };
-      }),
-  );
-
-  server.registerTool(
     "approve_plan",
     {
       description:
@@ -331,25 +266,6 @@ export function registerCoreTools(server: McpServer, deps: ToolDeps, run: Run): 
       annotations: { destructiveHint: false, idempotentHint: false },
     },
     ({ ticket, reason }) => run(async () => decide(ticket, "rejected", reason)),
-  );
-
-  server.registerTool(
-    "set_plan_approval",
-    {
-      description:
-        "Sets which tickets need Andy's approval of a read-only plan before their build: none (default), m-and-l or all.",
-      inputSchema: PlanApprovalInput,
-      annotations: { destructiveHint: false, idempotentHint: true },
-    },
-    ({ project, policy }) =>
-      run(async () => {
-        const updated = await deps.projects.update(
-          project.toLowerCase(),
-          { planApproval: policy },
-          { actor: deps.actor, email: deps.email },
-        );
-        return { project: updated.key, planApproval: updated.planApproval };
-      }),
   );
 
   server.registerTool(
@@ -387,63 +303,6 @@ export function registerCoreTools(server: McpServer, deps: ToolDeps, run: Run): 
         return {
           ticket: summary(await service.archive(found.projectId, found.id, archived, deps.actor)),
         };
-      }),
-  );
-
-  server.registerTool(
-    "set_auto_refine",
-    {
-      description:
-        "Turns a project's auto-refine on or off. On: refine starts on its own when a ticket is created or its questions are answered, one agent task at a time per project.",
-      inputSchema: AutoRefineInput,
-      annotations: { destructiveHint: false, idempotentHint: true },
-    },
-    ({ project, enabled }) =>
-      run(async () => {
-        const updated = await deps.projects.update(
-          project.toLowerCase(),
-          { autoRefine: enabled },
-          { actor: deps.actor, email: deps.email },
-        );
-        return { project: updated.key, autoRefine: updated.autoRefine };
-      }),
-  );
-
-  server.registerTool(
-    "set_auto_bump",
-    {
-      description:
-        "Turns a project's auto-bump on or off (AI-518; on by default). On: each security alert group with a fixed version starts one bump ticket in Up next on its own, one open per repo and package, once per fix version, at most 3 a project per 24 hours. Off: start each with `start_bump`.",
-      inputSchema: AutoBumpInput,
-      annotations: { destructiveHint: false, idempotentHint: true },
-    },
-    ({ project, enabled }) =>
-      run(async () => {
-        const updated = await deps.projects.update(
-          project.toLowerCase(),
-          { autoBump: enabled },
-          { actor: deps.actor, email: deps.email },
-        );
-        return { project: updated.key, autoBump: updated.autoBump };
-      }),
-  );
-
-  server.registerTool(
-    "set_auto_plan",
-    {
-      description:
-        "Turns a project's auto-plan on or off (AI-546; on for new projects, off for projects stored before it). On: each current approved milestone (the first one not done with milestones in order, else every one not done) with no epics gets its epics drafted, and each of its epics with no tickets and no breakdown gets its tickets drafted, at most 8 drafts a project per 24 hours. Drafts wait in Needs-you for answers and approval; nothing is created before approval. Recorded in the settings changes.",
-      inputSchema: AutoPlanInput,
-      annotations: { destructiveHint: false, idempotentHint: true },
-    },
-    ({ project, enabled }) =>
-      run(async () => {
-        const updated = await deps.projects.update(
-          project.toLowerCase(),
-          { autoPlan: enabled },
-          { actor: deps.actor, email: deps.email },
-        );
-        return { project: updated.key, autoPlan: updated.autoPlan };
       }),
   );
 

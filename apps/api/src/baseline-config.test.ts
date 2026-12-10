@@ -120,11 +120,10 @@ describe("baseline config (AI-586)", () => {
     const res = await put(app, "items", { kind: "path", id: "eslint.preset.js", state: "off" });
     expect(res.status).toBe(422);
     const call = await mcpCaller(app, grants, `${PUBLIC_URL}/mcp`);
-    const r = await call("set_baseline_item", {
+    const r = await call("set_setting", {
       project: "MEDI",
-      kind: "path",
-      id: "eslint.preset.js",
-      state: "keep-local",
+      setting: "baselineItem",
+      value: { kind: "path", id: "eslint.preset.js", state: "keep-local" },
     });
     expect(r.isError).toBe(true);
   });
@@ -139,11 +138,10 @@ describe("baseline config (AI-586)", () => {
     });
     expect(res.status).toBe(403);
     const call = await mcpCaller(app, grants, `${PUBLIC_URL}/mcp`);
-    const r = await call("set_baseline_item", {
+    const r = await call("set_setting", {
       project: "MEDI",
-      kind: "rule",
-      id: "protect-main/deletion",
-      state: "off",
+      setting: "baselineItem",
+      value: { kind: "rule", id: "protect-main/deletion", state: "off" },
       reason: "noisy",
     });
     expect(r.isError).toBe(true);
@@ -170,9 +168,10 @@ describe("baseline config (AI-586)", () => {
     const res = await put(app, "catch-up-skips", { catchUpId: "no-such-thing", reason: "y" });
     expect(res.status).toBe(422);
     const call = await mcpCaller(app, grants, `${PUBLIC_URL}/mcp`);
-    const r = await call("set_catch_up_skip", {
+    const r = await call("set_setting", {
       project: "MEDI",
-      catchUp: "no-such-thing",
+      setting: "catchUpSkip",
+      value: { catchUp: "no-such-thing" },
       reason: "y",
     });
     expect(r.isError).toBe(true);

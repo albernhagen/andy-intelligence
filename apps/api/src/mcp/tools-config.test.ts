@@ -199,7 +199,7 @@ describe("config change tools", () => {
 
   it("GivenAutopilotTurnedOnOverMcp_WhenASweepRuns_ThenItsActionIsListedAndUndone", async () => {
     const ctx = await setup();
-    const set = await ctx.call("set_autopilot", { project: "ai", enabled: true });
+    const set = await ctx.call("set_setting", { project: "ai", setting: "autopilot", value: true });
     const generic = (n: number) => ReviewFinding.parse({ ...finding(n), kind: "edge-case" });
     ctx.findings.add(generic(1), generic(2), generic(3));
 
