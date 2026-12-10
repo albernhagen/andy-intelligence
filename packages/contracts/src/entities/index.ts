@@ -344,6 +344,10 @@ export const NeedsYouCause = z.enum([
   "platform_restart",
   /** A failed deploy on main filed this fix and its task couldn't start (cap, builds off) (AI-726). */
   "deploy_fix",
+  /** A PR no ticket owns (a bot's, the App's, a session's) has waited over a day (AI-730). */
+  "pr_unowned",
+  /** A bot's red PR filed this fix and its task couldn't start (cap, builds off) (AI-730). */
+  "bot_pr_fix",
 ]);
 export type NeedsYouCause = z.infer<typeof NeedsYouCause>;
 
@@ -1485,6 +1489,35 @@ export function assertSettingWrite(method: string, subpath: string, body: unknow
   }
 }
 
+/**
+ * Who opened a PR (AI-730): this control plane's App, another bot (Dependabot), or a person (a
+ * Claude session pushes as one).
+ */
+export const PullRequestAuthorKind = z.enum(["app", "bot", "user"]);
+export type PullRequestAuthorKind = z.infer<typeof PullRequestAuthorKind>;
+
+/**
+ * One open PR into the default branch from the list endpoint (AI-730), for finding PRs no ticket
+ * owns. Its title is never read: everything here but `bodyFirstLine` is the host's own data, and
+ * `bodyFirstLine` only ever selects a ticket key.
+ */
+export const OpenPullRequest = z.object({
+  number: z.number().int().positive(),
+  url: z.url(),
+  draft: z.boolean(),
+  /** Opened from another repo (anyone can on a public repo): never acted on. */
+  fromFork: z.boolean(),
+  headRef: z.string().min(1),
+  headSha: z.string().min(1),
+  /** Untrusted: the description's first line (`descriptionFirstLine`), for a ticket key only. */
+  bodyFirstLine: z.string().max(256),
+  /** The author's login as the host gives it, e.g. `dependabot[bot]`. */
+  author: z.string().min(1).max(100),
+  authorKind: PullRequestAuthorKind,
+  createdAt: Timestamp,
+});
+export type OpenPullRequest = z.infer<typeof OpenPullRequest>;
+
 export const ProposedPullRequest = z.object({
   number: z.number().int().positive(),
   url: z.url(),
@@ -1541,6 +1574,8 @@ export const HeadCheck = z.object({
   id: z.number().int().positive().nullable().optional(),
   /** The check's page on the code host (AI-548); null or absent when unknown. */
   url: z.url().nullable().optional(),
+  /** When it finished (AI-730: how long a bot's PR has been red); null or absent when not done or unknown. */
+  completedAt: Timestamp.nullable().optional(),
 });
 export type HeadCheck = z.infer<typeof HeadCheck>;
 

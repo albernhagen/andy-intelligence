@@ -19,6 +19,7 @@ import {
   RANGE_COMMITS_MAX,
   RangeCommit,
   type CommitRange,
+  OpenPullRequest,
   ProposedPullRequest,
   Repo,
   RepoName,
@@ -249,6 +250,11 @@ export const OPEN_PR_PAGES = 5;
 
 /** Open dependency alerts read per repo: one page (AI-498, ADR-0028). */
 const ALERTS_PER_PAGE = 100;
+
+/** Whether a PR's head repo is its base repo (a fork's isn't; a deleted fork has none). */
+function sameRepo(head: { full_name: string } | null | undefined, base: string): boolean {
+  return head?.full_name === base;
+}
 
 export class GitHubCodeHost implements CodeHost {
   private readonly octokit: Octokit;
@@ -579,6 +585,7 @@ export class GitHubCodeHost implements CodeHost {
             sourceId: c.app ? String(c.app.id) : null,
             id: c.id,
             url: c.html_url?.startsWith("https://") ? c.html_url : undefined,
+            ...(c.completed_at ? { completedAt: new Date(c.completed_at).toISOString() } : {}),
           }),
         );
       }
@@ -1026,14 +1033,7 @@ export class GitHubCodeHost implements CodeHost {
     // that hides older ones, which the port's doc states.
     const found: ProposedPullRequest[] = [];
     for (let page = 1; page <= OPEN_PR_PAGES; page++) {
-      const { data } = await client.octokit.request("GET /repos/{owner}/{repo}/pulls", {
-        ...client.repo,
-        state: "open",
-        sort: "created",
-        direction: "desc",
-        per_page: 100,
-        page,
-      });
+      const data = await this.openPullsPage(client, page);
       for (const pr of data) {
         if (
           pr.head.repo?.full_name === pr.base.repo.full_name &&
@@ -1048,6 +1048,49 @@ export class GitHubCodeHost implements CodeHost {
       if (data.length < 100) break;
     }
     return found;
+  }
+
+  /** One page of 100 open PRs, newest first. */
+  private async openPullsPage(client: RepoClient, page: number) {
+    const { data } = await client.octokit.request("GET /repos/{owner}/{repo}/pulls", {
+      ...client.repo,
+      state: "open",
+      sort: "created",
+      direction: "desc",
+      per_page: 100,
+      page,
+    });
+    return data;
+  }
+
+  async listOpenPullRequestSummaries(fullName: string): Promise<Listing<OpenPullRequest> | null> {
+    const client = await this.repoClient(fullName);
+    if (!client) return null;
+    // One page (AI-730, ADR-0028): the 100 newest open PRs; older ones wait for a quieter repo.
+    const data = await this.openPullsPage(client, 1);
+    const app = `${this.credentials.slug}[bot]`.toLowerCase();
+    const items: OpenPullRequest[] = [];
+    for (const pr of data) {
+      const user = pr.user;
+      if (!user || pr.base.ref !== pr.base.repo.default_branch) continue;
+      const login = user.login;
+      const kind = login.toLowerCase() === app ? "app" : user.type === "Bot" ? "bot" : "user";
+      items.push(
+        OpenPullRequest.parse({
+          number: pr.number,
+          url: pr.html_url,
+          draft: pr.draft === true,
+          fromFork: !sameRepo(pr.head.repo, pr.base.repo.full_name),
+          headRef: pr.head.ref,
+          headSha: pr.head.sha,
+          bodyFirstLine: descriptionFirstLine(pr.body),
+          author: login.slice(0, 100),
+          authorKind: kind,
+          createdAt: new Date(pr.created_at).toISOString(),
+        }),
+      );
+    }
+    return { items, complete: data.length < 100 };
   }
 
   async closeProposal(

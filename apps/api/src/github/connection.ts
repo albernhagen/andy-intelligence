@@ -184,6 +184,10 @@ export class ConnectedCodeHost implements CodeHost {
     return (await this.connection.codeHost())?.listOpenPullRequests(fullName, headPrefix) ?? null;
   }
 
+  async listOpenPullRequestSummaries(fullName: string) {
+    return (await this.connection.codeHost())?.listOpenPullRequestSummaries(fullName) ?? null;
+  }
+
   async closeProposal(fullName: string, number: number, expectedHeadSha: string, comment: string) {
     const host = await this.connection.codeHost();
     return host ? host.closeProposal(fullName, number, expectedHeadSha, comment) : false;

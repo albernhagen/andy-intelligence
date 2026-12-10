@@ -423,6 +423,7 @@ describe("GitHubCodeHost", () => {
                 app: { id: 15368 },
                 id: 4,
                 html_url: "https://github.com/a/b/runs/4",
+                completed_at: "2026-12-10T01:02:03Z",
               },
             ],
           }),
@@ -437,6 +438,7 @@ describe("GitHubCodeHost", () => {
             sourceId: "15368",
             id: 4,
             url: "https://github.com/a/b/runs/4",
+            completedAt: "2026-12-10T01:02:03.000Z",
           },
         ],
       });
@@ -1157,6 +1159,67 @@ describe("GitHubCodeHost", () => {
         "GET /repos/albernhagen/other/installation": () => json(404, { message: "Not Found" }),
       });
       expect(await host(fetch).listOpenPullRequests("albernhagen/other", "brief/")).toBeNull();
+    });
+  });
+
+  describe("listOpenPullRequestSummaries", () => {
+    const R = "/repos/albernhagen/andy-intelligence";
+    const pr = (
+      number: number,
+      login: string,
+      type: string,
+      opts: { fork?: boolean; base?: string; draft?: boolean } = {},
+    ) => ({
+      number,
+      html_url: `https://github.com/albernhagen/andy-intelligence/pull/${number}`,
+      draft: opts.draft ?? false,
+      body: `<!-- x -->\nFixes AI-${number}\nmore`,
+      user: { login, type },
+      created_at: "2026-12-08T10:00:00Z",
+      head: {
+        ref: `branch-${number}`,
+        sha: "a".repeat(40),
+        repo: { full_name: opts.fork ? "someone/fork" : "albernhagen/andy-intelligence" },
+      },
+      base: {
+        ref: opts.base ?? "main",
+        repo: { full_name: "albernhagen/andy-intelligence", default_branch: "main" },
+      },
+    });
+
+    it("GivenOpenPrs_WhenSummarised_ThenEachIntoMainCarriesItsAuthorKindAndFirstLine", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/pulls`]: () =>
+          json(200, [
+            pr(4, "dependabot[bot]", "Bot"),
+            pr(3, "andy-intelligence[bot]", "Bot", { draft: true }),
+            pr(2, "albernhagen", "User", { fork: true }),
+            pr(1, "albernhagen", "User", { base: "dev" }),
+          ]),
+      });
+      const listing = await host(fetch).listOpenPullRequestSummaries(
+        "albernhagen/andy-intelligence",
+      );
+      expect(listing?.complete).toBe(true);
+      expect(listing?.items.map((p) => [p.number, p.authorKind, p.draft, p.fromFork])).toEqual([
+        [4, "bot", false, false],
+        [3, "app", true, false],
+        [2, "user", false, true],
+      ]);
+      expect(listing?.items[0]).toMatchObject({
+        author: "dependabot[bot]",
+        bodyFirstLine: "Fixes AI-4",
+        headRef: "branch-4",
+        createdAt: "2026-12-08T10:00:00.000Z",
+      });
+    });
+
+    it("GivenTheAppIsNotInstalled_WhenSummarised_ThenNull", async () => {
+      const fetch = fakeGitHub({
+        "GET /repos/albernhagen/other/installation": () => json(404, { message: "Not Found" }),
+      });
+      expect(await host(fetch).listOpenPullRequestSummaries("albernhagen/other")).toBeNull();
     });
   });
 

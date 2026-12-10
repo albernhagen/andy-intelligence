@@ -56,6 +56,7 @@ import {
   type PullRequestCommit,
   type CommitRange,
   type PullRequestDetails,
+  type OpenPullRequest,
   type ProposedPullRequest,
   type Repo,
   type RepoToken,
@@ -904,6 +905,11 @@ export interface CodeHost {
    * open PRs. Null when the App isn't installed.
    */
   listOpenPullRequests(fullName: string, headPrefix: string): Promise<ProposedPullRequest[] | null>;
+  /**
+   * Open pull requests into the default branch, any head, newest first (AI-730), from at most the
+   * 100 newest open PRs (`complete` false when there are more). Null when the App isn't installed.
+   */
+  listOpenPullRequestSummaries(fullName: string): Promise<Listing<OpenPullRequest> | null>;
   /**
    * Comments `comment` on an open pull request the App proposed, closes it, then deletes its head
    * branch (AI-633: a newer baseline update replaces a stale one). Refused (false), with nothing

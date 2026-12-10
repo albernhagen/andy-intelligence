@@ -1,0 +1,356 @@
+import {
+  InMemoryCodeHost,
+  fakeOpenPrs,
+  InMemoryWorkTracker,
+  type HeadCheck,
+  type OpenPullRequest,
+  type Project,
+  type PullRequest,
+} from "@andy/contracts";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { needsYouAction, needsYouAdvice } from "./needs-you-reason";
+import { TicketService } from "./tickets";
+import {
+  BOT_FIX_DAILY_CAP,
+  MAX_NEW_TICKETS,
+  UnownedPullRequests,
+  botFixTicket,
+  checksState,
+  isBotFixTicketFor,
+  isOwnerTicketFor,
+  ownerTicket,
+  unownedKind,
+  waitingNote,
+} from "./unowned-prs";
+
+const REPO = "albernhagen/andy-intelligence";
+const NOW = new Date("2026-12-10T12:00:00.000Z");
+const H = 60 * 60_000;
+const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
+const sha = (n: number) => n.toString(16).padStart(40, "0");
+const url = (n: number) => `https://github.com/${REPO}/pull/${n}`;
+
+const open = (n: number, over: Partial<OpenPullRequest> = {}): OpenPullRequest => ({
+  number: n,
+  url: url(n),
+  draft: false,
+  fromFork: false,
+  headRef: `dependabot/npm_and_yarn/minimatch-${n}`,
+  headSha: sha(n),
+  bodyFirstLine: "Bumps minimatch from 9.0.5 to 10.0.3.",
+  author: "dependabot[bot]",
+  authorKind: "bot",
+  createdAt: ago(30 * H),
+  ...over,
+});
+
+const check = (
+  name: string,
+  conclusion: HeadCheck["conclusion"],
+  completedAt: string | null = ago(3 * H),
+): HeadCheck => ({
+  name,
+  status: conclusion ? "completed" : "in_progress",
+  conclusion,
+  sourceId: null,
+  id: 1,
+  url: null,
+  completedAt,
+});
+
+const full = (o: OpenPullRequest): PullRequest => ({
+  number: o.number,
+  state: "open",
+  draft: o.draft,
+  title: "ignored",
+  bodyFirstLine: o.bodyFirstLine,
+  fromFork: o.fromFork,
+  intoDefaultBranch: true,
+  headRef: o.headRef,
+  headSha: o.headSha,
+  baseRef: "main",
+  url: o.url,
+});
+
+describe("unownedKind", () => {
+  it("GivenPrsByWhoOpenedThem_WhenJudged_ThenBotsTheAppAndTicketlessSessionsCount", () => {
+    expect(unownedKind("AI", open(1))).toBe("bot");
+    expect(unownedKind("AI", open(1, { authorKind: "app", headRef: "baseline/update-1" }))).toBe(
+      "app",
+    );
+    expect(unownedKind("AI", open(1, { authorKind: "user", headRef: "claude/x-1" }))).toBe(
+      "session",
+    );
+  });
+
+  it("GivenAnOwnerOrAnythingElse_WhenJudged_ThenItIsNotUnowned", () => {
+    // A ticket key in the branch or the description's first line owns it.
+    expect(unownedKind("AI", open(1, { headRef: "claude/ai-12-x", bodyFirstLine: "" }))).toBe(
+      "bot",
+    );
+    expect(unownedKind("AI", open(1, { headRef: "AI-12/x" }))).toBeNull();
+    expect(unownedKind("AI", open(1, { bodyFirstLine: "https://x/p/ai/t/AI-12" }))).toBeNull();
+    expect(unownedKind("AI", open(1, { draft: true }))).toBeNull();
+    expect(unownedKind("AI", open(1, { fromFork: true }))).toBeNull();
+    expect(unownedKind("AI", open(1, { headRef: "agent/AI-1/run" }))).toBeNull();
+    // A person's own PR on another branch is theirs.
+    expect(unownedKind("AI", open(1, { authorKind: "user", headRef: "fix-thing" }))).toBeNull();
+  });
+});
+
+describe("checksState", () => {
+  it("GivenRequiredChecks_WhenRead_ThenFailedWithTheNewestFailureAndWaitingAreNamed", () => {
+    const s = checksState(
+      ["ci", "review", "build", "lint"],
+      [
+        check("ci", "failure", ago(5 * H)),
+        check("build", "timed_out", ago(3 * H)),
+        check("review", "cancelled"),
+        check("lint", "success"),
+        check("other", "failure"),
+      ],
+    );
+    expect(s).toEqual({ failed: ["ci", "build"], failedAt: ago(3 * H), waiting: ["review"] });
+    expect(checksState(["ci"], [])).toEqual({ failed: [], failedAt: null, waiting: ["ci"] });
+  });
+});
+
+describe("tickets and notes", () => {
+  it("GivenABotPr_WhenItsFixIsBuilt_ThenAnAgentBugNamesThePrChecksAndNoTitle", () => {
+    const t = botFixTicket(REPO, open(640), [{ name: "ci", url: `${url(640)}/checks` }]);
+    expect(t).toMatchObject({
+      type: "bug",
+      title: "Fix bot PR #640: ci is red",
+      overrides: { assignee: "agent" },
+    });
+    expect(t.body).toContain("dependabot[bot]");
+    expect(t.body).toContain("Don't push to the bot's branch");
+    expect(isBotFixTicketFor({ title: t.title, body: t.body! }, REPO, 640)).toBe(true);
+    expect(isBotFixTicketFor({ title: t.title, body: t.body! }, REPO, 64)).toBe(false);
+    expect(isBotFixTicketFor({ title: t.title, body: t.body! }, "a/b", 640)).toBe(false);
+  });
+
+  it("GivenUnsafeNames_WhenWritten_ThenOnlyPlainNamesReachTheTicket", () => {
+    const pr = open(7, { author: "[x](https://evil.example)", headRef: "a/../b" });
+    const t = botFixTicket(REPO, pr, [{ name: "[x](https://evil.example)", url: url(7) }]);
+    expect(t.body).not.toContain("evil");
+    expect(t.title).toBe("Fix bot PR #7: a required check is red");
+    expect(ownerTicket(REPO, pr, "bot").title).toBe("Unowned PR #7: opened by a bot");
+    expect(ownerTicket(REPO, pr, "bot").body).toContain("its branch");
+  });
+
+  it("GivenEachWait_WhenNoted_ThenTheNoteNamesItAndHowToSettleIt", () => {
+    const pr = open(703);
+    const none = { failed: [], failedAt: null, waiting: [] };
+    const note = (kind: "bot" | "app" | "session", d: Parameters<typeof waitingNote>[3]) =>
+      waitingNote(REPO, pr, kind, d);
+    expect(note("bot", { conflicts: true, checks: none, fixClosed: false })).toMatch(
+      /conflicts with main: ask the bot to rebase/,
+    );
+    expect(
+      note("app", { conflicts: false, checks: { ...none, failed: ["ci"] }, fixClosed: false }),
+    ).toMatch(/fix belongs in project AI/);
+    expect(
+      note("bot", { conflicts: false, checks: { ...none, failed: ["ci"] }, fixClosed: true }),
+    ).toMatch(/fix ticket closed without settling it/);
+    expect(
+      note("bot", { conflicts: false, checks: { ...none, waiting: ["review"] }, fixClosed: false }),
+    ).toMatch(/review haven't passed .* re-run them/);
+    const clean = note("app", { conflicts: false, checks: none, fixClosed: false });
+    expect(clean).toMatch(
+      /^Needs you: PR #703 in .* has been open over a day and no ticket owns it/,
+    );
+    expect(clean).toMatch(/waits for a review or a merge/);
+  });
+});
+
+describe("UnownedPullRequests", () => {
+  let host: InMemoryCodeHost;
+  let tracker: InMemoryWorkTracker;
+  let project: Project;
+  let service: TicketService;
+  let start: ReturnType<typeof vi.fn>;
+  let updateOwnedPr: ReturnType<typeof vi.fn>;
+  let sweeper: UnownedPullRequests;
+  let clock: Date;
+
+  const list = (...prs: OpenPullRequest[]) => {
+    fakeOpenPrs(host).set(REPO, { items: prs, complete: true });
+    for (const p of prs) {
+      host.pullRequests.set(p.number, {
+        pullRequest: full(p),
+        files: { items: [], complete: true },
+        checks: host.pullRequests.get(p.number)?.checks ?? { items: [], complete: true },
+        commits: { items: [], complete: true },
+      });
+    }
+  };
+  const setChecks = (n: number, items: HeadCheck[]) => {
+    host.pullRequests.get(n)!.checks = { items, complete: true };
+  };
+  const tickets = async () => tracker.listTickets(project.id);
+
+  beforeEach(async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    clock = NOW;
+    host = new InMemoryCodeHost([
+      { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
+    ]);
+    host.requiredChecks = [{ name: "ci", sourceId: null }];
+    tracker = new InMemoryWorkTracker(() => clock);
+    project = await tracker.createProject({ name: "AI", key: "AI", repos: [REPO] });
+    project = await tracker.updateProject(project.id, { buildEnabled: true });
+    service = new TicketService(
+      tracker,
+      null,
+      async () => {},
+      () => clock,
+    );
+    start = vi.fn(async () => ({}));
+    updateOwnedPr = vi.fn(async () => ({ id: "sync-1" }));
+    sweeper = new UnownedPullRequests(
+      host,
+      tracker,
+      () => service,
+      { start, activeForTicket: async () => [] } as never,
+      { updateOwnedPr: updateOwnedPr as never },
+      () => clock,
+    );
+  });
+
+  it("GivenABotPrRedForOverTwoHours_WhenSwept_ThenOneFixTicketIsFiledAndBuilt", async () => {
+    list(open(640, { createdAt: ago(5 * H) }));
+    setChecks(640, [check("ci", "failure", ago(3 * H))]);
+    const result = await sweeper.sweep(project);
+    expect(result.fixes).toEqual([640]);
+    const [fix, ...more] = await tickets();
+    expect(more).toEqual([]);
+    expect(fix).toMatchObject({ title: "Fix bot PR #640: ci is red", stage: "ready" });
+    expect(start).toHaveBeenCalledWith(project.id, fix!.id, "build");
+
+    // Never a second fix for the same PR, even once the first is closed.
+    await tracker.updateTicket(
+      project.id,
+      fix!.id,
+      { fields: {}, stage: { to: "cancelled", forced: true, reason: null } },
+      "system",
+    );
+    start.mockClear();
+    await sweeper.sweep(project);
+    expect(start).not.toHaveBeenCalled();
+    expect((await tickets()).filter((t) => isBotFixTicketFor(t, REPO, 640))).toHaveLength(1);
+  });
+
+  it("GivenARecentFailureOrTheAppsPr_WhenSwept_ThenNoFixStarts", async () => {
+    list(
+      open(1, { createdAt: ago(5 * H) }),
+      open(2, { createdAt: ago(5 * H), authorKind: "app", author: "andy-intelligence[bot]" }),
+    );
+    setChecks(1, [check("ci", "failure", ago(1 * H))]);
+    setChecks(2, [check("ci", "failure", ago(3 * H))]);
+    expect((await sweeper.sweep(project)).fixes).toEqual([]);
+    expect(await tickets()).toEqual([]);
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("GivenTheDailyCap_WhenAnotherBotPrIsRed_ThenItsFixIsFlaggedNotStarted", async () => {
+    const prs = Array.from({ length: BOT_FIX_DAILY_CAP + 1 }, (_, i) =>
+      open(100 + i, { createdAt: ago(5 * H) }),
+    );
+    list(...prs);
+    for (const p of prs) setChecks(p.number, [check("ci", "failure")]);
+    await sweeper.sweep(project);
+    expect(start).toHaveBeenCalledTimes(BOT_FIX_DAILY_CAP);
+    const capped = (await tickets()).find((t) => t.needsAttention);
+    expect(capped?.needsYouReason).toMatchObject({ kind: "system", cause: "bot_pr_fix" });
+    expect(needsYouAction(needsYouAdvice(capped!)!, null)).toMatchObject({
+      kind: "start",
+      step: "build",
+    });
+  });
+
+  it("GivenAnUnownedPrOpenOverADay_WhenSwept_ThenAnOwnerTicketIsFlaggedWithItsReasonAndPr", async () => {
+    list(open(664, { authorKind: "app", author: "andy-intelligence[bot]", headRef: "review/x" }));
+    setChecks(664, [check("ci", "success")]);
+    const result = await sweeper.sweep(project);
+    expect(result.flagged).toEqual([664]);
+    const [owner] = await tickets();
+    expect(owner).toMatchObject({ stage: "backlog", needsAttention: true });
+    expect(isOwnerTicketFor(owner!, REPO, 664)).toBe(true);
+    expect(owner!.overrides).toMatchObject({ assignee: "me" });
+    expect(owner!.needsYouReason).toMatchObject({ cause: "pr_unowned" });
+    const link = await tracker.getLatestPullRequest(project.id, owner!.id);
+    expect(link).toMatchObject({ number: 664, url: url(664), state: "open" });
+    expect(needsYouAction(needsYouAdvice(owner!)!, link)).toEqual({
+      kind: "link",
+      label: "Open PR #664",
+      url: url(664),
+    });
+
+    // Same reason: not written again; cleared by Andy, it stays cleared until the reason changes.
+    expect((await sweeper.sweep(project)).flagged).toEqual([]);
+    await service.unflag(project.id, owner!.id, "system");
+    expect((await sweeper.sweep(project)).flagged).toEqual([]);
+    setChecks(664, [check("ci", "failure")]);
+    expect((await sweeper.sweep(project)).flagged).toEqual([664]);
+    expect(await tickets()).toHaveLength(1);
+  });
+
+  it("GivenARedBotPrWithAFixOpen_WhenADayPasses_ThenNoRowIsAdded", async () => {
+    list(open(640));
+    setChecks(640, [check("ci", "failure")]);
+    await sweeper.sweep(project);
+    await sweeper.sweep(project);
+    expect((await tickets()).map((t) => t.title)).toEqual(["Fix bot PR #640: ci is red"]);
+  });
+
+  it("GivenATicketlessSessionPrInConflict_WhenSwept_ThenAnOwnerTicketTakesTheUpdateFromMain", async () => {
+    const pr = open(9, {
+      authorKind: "user",
+      author: "albernhagen",
+      headRef: "claude/x",
+      createdAt: ago(3 * H),
+    });
+    list(pr);
+    host.conflictsWithDefault.add(pr.headSha);
+    const result = await sweeper.sweep(project);
+    expect(result.synced).toEqual([9]);
+    const [owner] = await tickets();
+    expect(owner).toMatchObject({ stage: "backlog", needsAttention: false });
+    expect(updateOwnedPr).toHaveBeenCalledWith(
+      expect.objectContaining({ id: project.id }),
+      expect.objectContaining({ id: owner!.id }),
+      expect.objectContaining({ number: 9, conflicts: true }),
+    );
+  });
+
+  it("GivenTheOwnedPrMergedOrClosed_WhenSweptOrDelivered_ThenTheOwnerTicketIsDoneOrCancelled", async () => {
+    list(open(5), open(6));
+    await sweeper.sweep(project);
+    expect(await tickets()).toHaveLength(2);
+    // #5 merged with no delivery: the next sweep reads it and moves its owner to Done.
+    host.pullRequests.get(5)!.pullRequest.state = "merged";
+    list(open(6));
+    const swept = await sweeper.sweep(project);
+    expect(swept.settled).toHaveLength(1);
+    // #6 closed: the webhook cancels its owner right away.
+    await sweeper.closed(project, REPO, 6, false);
+    const all = await tickets();
+    expect(all.map((t) => t.stage).sort()).toEqual(["cancelled", "done"]);
+    expect(all.every((t) => !t.needsAttention)).toBe(true);
+  });
+
+  it("GivenManyUnownedPrs_WhenSwept_ThenTicketsPerRunAreCapped", async () => {
+    list(...Array.from({ length: MAX_NEW_TICKETS + 2 }, (_, i) => open(200 + i)));
+    await sweeper.sweep(project);
+    expect(await tickets()).toHaveLength(MAX_NEW_TICKETS);
+  });
+
+  it("GivenARecentSweep_WhenTriggeredAgain_ThenItWaitsAnHour", async () => {
+    list(open(1));
+    expect(await sweeper.maybeSweep(project)).not.toBeNull();
+    expect(await sweeper.maybeSweep(project)).toBeNull();
+    clock = new Date(NOW.getTime() + H);
+    expect(await sweeper.maybeSweep(project)).not.toBeNull();
+  });
+});

@@ -433,6 +433,24 @@ describe("SyncRuns", () => {
       });
     });
 
+    it("GivenAnOwnerTicketInBacklog_WhenItsSessionPrConflicts_ThenUpdateOwnedPrStartsItOnce", async () => {
+      // AI-730: the owner ticket of a session PR no ticket named sits in Backlog.
+      const owner = await tracker.createTicket(projectId, { title: "Unowned PR #60: x" }, "system");
+      const pr = (await sessionPr(60, sha("a"))).url;
+      const project = (await tracker.getProject(projectId))!;
+      const read = (await host.getPullRequest(REPO.fullName, 60))!;
+      host.conflictsWithDefault.add(sha("a"));
+      const started = await sync.updateOwnedPr(project, owner, { ...read, conflicts: true });
+      expect(started).toMatchObject({ step: "sync", syncRun: { pullRequest: pr, number: 60 } });
+      // A second start while it runs is refused (the ticket is busy); drafts and bot branches never.
+      expect(await sync.updateOwnedPr(project, owner, read)).toBeNull();
+      expect(await sync.updateOwnedPr(project, owner, { ...read, draft: true })).toBeNull();
+      expect(
+        await sync.updateOwnedPr(project, owner, { ...read, headRef: "dependabot/npm/x" }),
+      ).toBeNull();
+      expect(await sync.updateOwnedPr({ ...project, paused: true }, owner, read)).toBeNull();
+    });
+
     it("GivenAKeyBranchSessionPrInProgress_WhenMainMoves_ThenItSyncsToo", async () => {
       const pr = await sessionPr(51, sha("a"), { branch: "AI-9/fix-it", stage: "in_progress" });
       host.conflictsWithDefault.add(sha("a"));
