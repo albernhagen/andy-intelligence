@@ -24,6 +24,21 @@ Optional, and off by default. Andy's choice (2026-12-01): chat runs on the plan'
 
 **Turn it off:** switch **Use for interactive chat** off (instant), or disable the secret version. Revoke the token in claude.ai settings if it may have leaked.
 
+## Chat on OpenRouter (AI-650, ADR-0234)
+
+Optional, and off by default. A chat step runs on OpenRouter when its tier lists an OpenRouter route before its Claude route, the OpenRouter provider is on, the key is set and the model catalog prices that model; otherwise the next route (usually the Claude API) answers. Read the risk first: [R-AI-650](../security/risks/R-AI-650.md).
+
+| #   | Where                              | Do                                                                                                                                                                                               |
+| --- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | Your Mac, `infra/control-plane`    | Not yet in Terraform: the secret `openrouter-api-key` and the runtime's `secretAccessor` on it (a follow-up adds them). Until then chat skips the OpenRouter route.                              |
+| 2   | openrouter.ai                      | Create a key with a credit limit at or below the global monthly cap, then `printf %s "<key>" \| gcloud secrets versions add openrouter-api-key --data-file=-`. No redeploy: it is read per turn. |
+| 3   | Model catalog                      | The model needs a catalog price; there is no way to add one from the web or MCP yet (a follow-up). An unpriced model is skipped.                                                                 |
+| 4   | Web app, project settings → Models | Turn on the **OpenRouter** provider and put an OpenRouter route (for example `openai/gpt-5`) first on the chat step's tier.                                                                      |
+
+**Check it:** send a chat message; the turn's task shows provider `openrouter`, the model and its cost. A task on another provider with a summary starting "Ran on" fell back; the summary says why.
+
+**Turn it off:** switch the OpenRouter provider off, or move its route below the Claude route (instant).
+
 ## Pay for API chat from your plan's credits
 
 Max, Ultra and Team plans include monthly API credits ([Anthropic's article](https://support.claude.com/en/articles/17154008)). At [claude.ai Settings → Billing](https://claude.ai/settings/billing), "API credits" → "Link organization", and pick the Console organization that owns the key in `claude-api-key`. One organization per plan; you can't change it yourself afterwards. Leave auto-reload off for a hard stop when the credits run out.

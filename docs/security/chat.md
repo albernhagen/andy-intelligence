@@ -4,10 +4,11 @@ Chat turns with Claude from the control plane (AI-423, ADR-0171). Risk: [R-AI-42
 
 ## Credentials
 
-| What                               | Grants                                                  | Where                                                                                                             |
-| ---------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Claude API key                     | Spend up to the Anthropic workspace limit, any model    | Secret Manager `claude-api-key`; runtime SA `secretAccessor` on that secret only; read per turn                   |
-| Claude subscription token (AI-461) | Model calls on Andy's plan, within its limits; no spend | Secret Manager `claude-subscription-token`; same grant and read; handed only to the Claude Code CLI's environment |
+| What                               | Grants                                                  | Where                                                                                                                                      |
+| ---------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Claude API key                     | Spend up to the Anthropic workspace limit, any model    | Secret Manager `claude-api-key`; runtime SA `secretAccessor` on that secret only; read per turn                                            |
+| Claude subscription token (AI-461) | Model calls on Andy's plan, within its limits; no spend | Secret Manager `claude-subscription-token`; same grant and read; handed only to the Claude Code CLI's environment                          |
+| OpenRouter key (AI-650)            | Spend up to the OpenRouter account's limit, any model   | Secret Manager `openrouter-api-key` (the model gateway's); runtime SA `secretAccessor` on that secret only, granted by Andy; read per turn |
 
 Never in the repo, a request, a log, a prompt or the UI. Missing or blank: the turn is `off`, nothing is sent. Unreadable: `error` (fail closed).
 
@@ -18,6 +19,17 @@ Never in the repo, a request, a log, a prompt or the UI. Missing or blank: the t
 - **Web fetch:** Anthropic's server tool with `allowed_domains` = the caller's hosts (ADR-0167 rule: public DNS names, no IPs, ports or internal suffixes, checked again by `chatRequestRefusal`). The API also fetches only URLs present in the conversation. Our network never fetches a page. Hosts come from Andy's own text, never from model output (AI-421).
 - **Spend:** every turn is a run reserved in the ledger before the call; output cap and fetches are sized to the reservation; usage settles it; unknown usage keeps it in full, and a failure that proves nothing was billed (nothing sent, a 4xx rejection other than 408/409 before any output) releases it. No price (any model outside `CLAUDE_API_PRICES`) refuses the turn.
 - **Untrusted output:** reply text and fetched pages are data. Only text, fetch URLs and usage leave the adapter. Logs carry model, status, stop reason and usage only: never the key, messages, reply or error bodies (tested).
+
+## OpenRouter route (AI-650)
+
+Risk: [R-AI-650](risks/R-AI-650.md). `apps/api/src/openrouter-chat.ts`, used when a chat step's tier lists an OpenRouter route first (or as the fallback) and the model catalog prices its model.
+
+- **One API:** OpenRouter's chat completions (`openrouter.ai/api/v1/chat/completions`), streamed, `redirect: "error"`. Caller input: the model id (from routing, never the request), the fixed system prompt, the conversation and the output tool. OpenRouter forwards it to the model's own provider.
+- **No web pages:** no fetch tool; the service sends no hosts and reserves no fetches on this route.
+- **Caps:** the same turn caps as above; the stream is cut at 4 MiB; no retries.
+- **Spend:** as the Claude API route, priced from the model catalog (`withClaudeApiPrices` prices `direct` OpenRouter routes only, so agent tasks on OpenRouter stay unpriced). An unpriced model is skipped by `chatRouteFor` and refused by the gate. Cached tokens come off the input count so they aren't charged twice.
+- **Untrusted output:** each stream event is schema-checked; only reply text, the output tool's arguments (parsed JSON, else null) and usage leave the adapter. Error bodies are never read or logged (tested).
+- **Fallback:** a first route with no adapter or no key passes the turn to the next before any run; once a paid run starts it is the turn's result (a second paid call could bill twice).
 
 ## Subscription route (AI-461)
 

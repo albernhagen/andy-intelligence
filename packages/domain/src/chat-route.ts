@@ -18,13 +18,16 @@ import type { PricedModel } from "./spend-estimate";
 /**
  * Chat turns' routes (AI-423, ADR-0171; AI-461, ADR-0185). A chat step (`brief-chat`, `plan-chat`,
  * `ideate-chat`, `milestone-chat`, `refine-chat`) never runs an agent: it is one model call with no
- * tools of its own (`direct` harness). Two providers can serve it, tried in this order:
+ * tools of its own (`direct` harness). Three providers can serve it (AI-650, ADR-0234), in the
+ * order the step tier lists their routes (`chatRouteFor`):
  *
- * 1. `claude-sub`, when that provider is on and its `chat` switch is set: the Claude Code CLI on
- *    the control plane, signed in with Andy's subscription. No spend.
- * 2. `claude-api`, when that provider is on: the Claude API with a key, behind the spend caps.
+ * - `claude-sub`, when that provider is on and its `chat` switch is set: the Claude Code CLI on
+ *   the control plane, signed in with Andy's subscription. No spend.
+ * - `claude-api`, when that provider is on: the Claude API with a key, behind the spend caps.
+ * - `openrouter`, when that provider is on and the catalog prices the route's model: OpenRouter's
+ *   chat completions with a key, behind the spend caps. No web pages.
  *
- * Neither: chat is off. The model follows the step's tier in routing settings: the tier's first
+ * None: chat is off. A Claude route's model follows the step's tier in routing settings: the tier's first
  * Claude route names it (`opus`, `sonnet`, `haiku`, `fable` or a priced `claude-…` id, AI-471), so
  * the defaults give Fable 5.2 for frontier, Opus 5.5 for strong (Andy 2026-12-01), Sonnet 5.5 for
  * fast and Haiku 5.5 for cheap (AI-508). A tier with no Claude route, or one naming an unpriced
@@ -133,7 +136,7 @@ function chatModelAndEffort(
   routing: EffectiveRouting,
   catalog: ModelCatalog,
 ): { model: string; effort?: Effort } {
-  const first = (routing.tiers[tier] ?? []).find((r) => isClaudeModel(r.model));
+  const first = routing.tiers[tier].find((r) => isClaudeModel(r.model));
   if (first) {
     const raw = first.model.trim().toLowerCase();
     const open = raw.endsWith("]") ? raw.lastIndexOf("[") : -1;
@@ -153,16 +156,22 @@ function chatModelAndEffort(
  */
 export const PROVISIONAL_PRICE_RESERVE_FACTOR = 2;
 
+/** Whether the catalog prices `route` for the spend gate: a chat route on a paid provider. */
+const catalogPriced = (route: Route) =>
+  route.provider === "claude-api" ||
+  (route.provider === "openrouter" && route.harness === "direct");
+
 /**
- * Prices for `claude-api` routes; every other provider is left to `fallback`. A provisional
- * catalog price is raised by PROVISIONAL_PRICE_RESERVE_FACTOR (fail safe, AI-477).
+ * Catalog prices for `claude-api` routes and `direct` `openrouter` routes (chat, AI-650); every
+ * other route is left to `fallback`. A provisional catalog price is raised by
+ * PROVISIONAL_PRICE_RESERVE_FACTOR (fail safe, AI-477). A model the catalog lacks has no price.
  */
 export function withClaudeApiPrices(
   fallback: SpendPrices,
   catalog: () => Promise<ModelCatalog> = async () => DEFAULT_MODEL_CATALOG,
 ): SpendPrices {
   return async (route) => {
-    if (route.provider !== "claude-api") return fallback(route);
+    if (!catalogPriced(route)) return fallback(route);
     const current = await catalog();
     const price = catalogPrice(current, route.model);
     if (!price) return null;
@@ -185,36 +194,87 @@ export type ChatRouteResult =
 /** Whether `route` is the subscription chat route (no spend, no web pages). */
 export const isSubscriptionChat = (route: Route) => route.provider === "claude-sub";
 
-/** The chat step's routes under the effective routing, or why chat is off. */
+/** Providers with a chat adapter (AI-650). `google-sub` has none. */
+export const CHAT_PROVIDERS: ReadonlySet<Route["provider"]> = new Set([
+  "claude-sub",
+  "claude-api",
+  "openrouter",
+]);
+
+/** Most routes a chat turn tries: the first usable one, then one fallback (ADR-0185). */
+export const CHAT_MAX_ROUTES = 2;
+
+const CLAUDE_API_OFF = "the Claude API provider is off in this project's model settings";
+
+/**
+ * The chat step's routes under the effective routing, or why chat is off (AI-650, ADR-0234). It
+ * walks the step tier's routes in order and keeps those whose provider has a chat adapter
+ * (`adapters`) and is on; the first usable one runs the turn, the next is its fallback:
+ *
+ * - An `openrouter` route runs as itself when the model catalog prices its model; unpriced, it
+ *   is skipped (fail closed).
+ * - A Claude model route stands for the Claude chat providers: `claude-sub` (on, with its `chat`
+ *   switch), then `claude-api` (on), on the model `chatModelAndEffort` picks.
+ * - Any other route is skipped. When the tier has no Claude route, the Claude providers still
+ *   come after its routes, on the tier's default Claude model, as before AI-650.
+ *
+ * At most one route per provider and CHAT_MAX_ROUTES in all. None: chat is off, and the reason
+ * says why each skipped route can't run.
+ */
 export function chatRouteFor(
   step: ChatStep,
   routing: EffectiveRouting,
   catalog: ModelCatalog = DEFAULT_MODEL_CATALOG,
+  adapters: ReadonlySet<Route["provider"]> = CHAT_PROVIDERS,
 ): ChatRouteResult {
   const ui = uiStepOf(step);
   if (ui && stepModeOf(ui, routing) === "agent") return { kind: "off", reason: AGENT_MODE_REASON };
-  const sub = routing.providers["claude-sub"];
-  const providers: Route["provider"][] = [];
-  if (sub?.enabled && sub.chat) providers.push("claude-sub");
-  if (routing.providers["claude-api"]?.enabled) providers.push("claude-api");
-  if (providers.length === 0) {
-    return {
-      kind: "off",
-      reason: "the Claude API provider is off in this project's model settings",
-    };
-  }
   const stepTier = routing.steps[step];
   // A chat turn has no ticket, so `by_size` (a ticket's tier) reads as the default tier.
-  const tier: TierKey = !stepTier || stepTier === "by_size" ? "strong" : stepTier;
-  const { model, effort } = chatModelAndEffort(tier, routing, catalog);
-  return {
-    kind: "route",
-    tier,
-    routes: providers.map((provider) => ({
-      harness: "direct",
-      provider,
-      model,
-      ...(effort ? { effort } : {}),
-    })),
+  const tier: TierKey = stepTier === "by_size" ? "strong" : stepTier;
+
+  const isOn = (provider: Route["provider"]) => routing.providers[provider].enabled;
+  const claudeProviders: Route["provider"][] = [];
+  if (adapters.has("claude-sub") && isOn("claude-sub") && routing.providers["claude-sub"].chat) {
+    claudeProviders.push("claude-sub");
+  }
+  if (adapters.has("claude-api") && isOn("claude-api")) claudeProviders.push("claude-api");
+
+  const routes: Route[] = [];
+  const skipped: string[] = [];
+  const add = (route: Route) => {
+    if (!routes.some((r) => r.provider === route.provider)) routes.push(route);
   };
+  const addClaude = () => {
+    const { model, effort } = chatModelAndEffort(tier, routing, catalog);
+    for (const provider of claudeProviders) {
+      add({ harness: "direct", provider, model, ...(effort ? { effort } : {}) });
+    }
+  };
+  let claudeAdded = false;
+  for (const route of routing.tiers[tier]) {
+    if (isClaudeModel(route.model)) {
+      if (!claudeAdded) addClaude();
+      claudeAdded = true;
+      continue;
+    }
+    const name = `${route.provider}/${route.model}`;
+    if (!adapters.has(route.provider)) {
+      skipped.push(`${name}: ${route.provider} has no chat adapter`);
+    } else if (!isOn(route.provider)) {
+      skipped.push(`${name}: the ${route.provider} provider is off`);
+    } else if (!catalogPrice(catalog, route.model)) {
+      skipped.push(`${name}: the model catalog has no price for it`);
+    } else {
+      add({ harness: "direct", provider: route.provider, model: route.model });
+    }
+  }
+  if (!claudeAdded) addClaude();
+
+  if (routes.length === 0) {
+    const reason =
+      skipped.length > 0 ? `${skipped.join("; ")}; and ${CLAUDE_API_OFF}` : CLAUDE_API_OFF;
+    return { kind: "off", reason };
+  }
+  return { kind: "route", tier, routes: routes.slice(0, CHAT_MAX_ROUTES) };
 }

@@ -36,15 +36,21 @@ import {
 
 /**
  * Chat turns behind the spend caps (AI-423, ADR-0171). Each turn is a run on the chat step's
- * route (`direct`, `claude-api`): resolve the route (off unless the Claude API provider is on),
- * create the run, reserve its worst case in the spend ledger (ADR-0129), size the output cap and
- * page fetches to the reservation, stream the turn, and settle from the reported usage.
+ * route (`direct` harness; `claude-api` or `openrouter` when paid): resolve the routes
+ * (`chatRouteFor`: the step tier's routes in order, AI-650), create the run, reserve its worst
+ * case in the spend ledger (ADR-0129), size the output cap and page fetches to the
+ * reservation, stream the turn, and settle from the reported usage.
  *
  * Subscription first (AI-461, ADR-0185): when routing lists the `claude-sub` chat route and a
  * subscription model is wired, the turn tries it first as its own run: no reservation, no spend,
  * no web pages. It is passed over (no token, or the turn names hosts and the Claude API is on),
  * or fails before any reply text streamed: the turn then runs on the Claude API route, as a
  * second run. A failure after text streamed is the turn's result (no second answer).
+ *
+ * Any provider the tier names (AI-650, ADR-0234): the first usable route runs the turn, the next
+ * is its fallback. A paid route with no adapter or no key passes the turn on before any run;
+ * the run that answers notes the routes passed over in its summary. OpenRouter reads no web
+ * pages, and prices come from the model catalog (no price: the run fails before any call).
  *
  * Fails closed: a refused reservation, no price, or a budget too small for a useful reply fails
  * the run before any call. Unknown usage keeps the full reservation. Reply text is untrusted:
@@ -153,17 +159,43 @@ export function affordableTurn(
   return null;
 }
 
+/** A fallback run's note: the routes passed over and why (AI-650), on the run's summary. */
+const noteOf = (note: string | null) => (note ? { summary: note } : {});
+
 const busy = () => new DomainError("run_limit", "a chat turn is already running for this project");
 
-/** Why no route can run: which credential each one lacks. */
-const NO_CREDENTIAL = (routes: Route[]) =>
-  routes.some((r) => !isSubscriptionChat(r))
-    ? "the Claude API key is not set"
-    : "the Claude subscription token is not set";
+/** What each chat provider's adapter lacks when it has no credential. */
+const CREDENTIAL: Readonly<Partial<Record<Route["provider"], string>>> = {
+  "claude-sub": "the Claude subscription token is not set",
+  "claude-api": "the Claude API key is not set",
+  openrouter: "the OpenRouter key is not set",
+};
+const credentialOf = (route: Route) =>
+  CREDENTIAL[route.provider] ?? `${route.provider} has no chat adapter on this server`;
 
-/** The subscription route passed the turn on; `after` is its failed run, when it made one. */
-type FallBack = { kind: "fall_back"; after: string | null };
-const FALL_BACK: FallBack = { kind: "fall_back", after: null };
+/** Each chat provider as a run's error names it. */
+const PROVIDER_NAME: Readonly<Partial<Record<Route["provider"], string>>> = {
+  "claude-sub": "the Claude subscription",
+  "claude-api": "the Claude API",
+  openrouter: "OpenRouter",
+};
+
+/** Why no route can run: which credential each paid one lacks, else the subscription's. */
+const NO_CREDENTIAL = (routes: Route[]) => {
+  const paid = [...new Set(routes.filter((r) => !isSubscriptionChat(r)).map(credentialOf))];
+  return paid.length > 0 ? paid.join("; ") : CREDENTIAL["claude-sub"]!;
+};
+
+/**
+ * A route passed the turn on to the next one: `after` is its failed run, when it made one, and
+ * `why` says why, for the next run's note.
+ */
+type FallBack = { kind: "fall_back"; after: string | null; why: string };
+const fallBack = (why: string, after: string | null = null): FallBack => ({
+  kind: "fall_back",
+  after,
+  why,
+});
 
 export class ChatService {
   constructor(
@@ -179,62 +211,108 @@ export class ChatService {
     private readonly subscription: ChatModel | null = null,
     /** The model catalog (AI-477): aliases in routing resolve through it. */
     private readonly catalog: () => Promise<ModelCatalog> = async () => DEFAULT_MODEL_CATALOG,
+    /** The OpenRouter route's model (AI-650); null: that route is never taken. */
+    private readonly openrouter: ChatModel | null = null,
   ) {}
+
+  /** Providers this service has a chat adapter for (the Claude ones always, as before AI-650). */
+  private adapters(): ReadonlySet<Route["provider"]> {
+    const providers: Route["provider"][] = ["claude-sub", "claude-api"];
+    if (this.openrouter) providers.push("openrouter");
+    return new Set(providers);
+  }
+
+  /** The route's chat model, or null when this service has none for its provider. */
+  private adapterOf(route: Route): ChatModel | null {
+    if (route.provider === "claude-sub") return this.subscription;
+    if (route.provider === "claude-api") return this.model;
+    if (route.provider === "openrouter") return this.openrouter;
+    return null;
+  }
+
+  private async resolve(projectId: string, step: ChatStep) {
+    return chatRouteFor(
+      step,
+      await this.routingOf(projectId),
+      await this.catalog(),
+      this.adapters(),
+    );
+  }
 
   /** Whether chat is on for the project now, or why not (routing, then each route's credential). */
   async status(
     projectId: string,
     step: ChatStep,
   ): Promise<{ on: true } | { on: false; reason: string }> {
-    const resolved = chatRouteFor(step, await this.routingOf(projectId), await this.catalog());
+    const resolved = await this.resolve(projectId, step);
     if (resolved.kind === "off") return { on: false, reason: resolved.reason };
     for (const route of resolved.routes) {
-      const model = isSubscriptionChat(route) ? this.subscription : this.model;
+      const model = this.adapterOf(route);
       if (model && (await model.available())) return { on: true };
     }
     return { on: false, reason: NO_CREDENTIAL(resolved.routes) };
   }
 
+  /**
+   * Runs the turn on the first route that takes it (AI-650): each route but the last may pass it
+   * to the next (see `subscriptionTurn` and `paidTurn`); the run that answers notes the routes
+   * passed over and why.
+   */
   async turn(call: ChatTurnCall): Promise<ChatTurnOutcome> {
-    const resolved = chatRouteFor(
-      call.step,
-      await this.routingOf(call.projectId),
-      await this.catalog(),
-    );
+    const resolved = await this.resolve(call.projectId, call.step);
     if (resolved.kind === "off") return { kind: "off", reason: resolved.reason };
     const { routes, tier } = resolved;
-    const [first] = routes;
-    const request: ChatTurnRequest = {
-      model: routes[0]!.model,
+    const requestFor = (route: Route): ChatTurnRequest => ({
+      model: route.model,
       // AI-675: the route's effort level; unset keeps the model's default.
-      ...(first?.effort ? { effort: first.effort } : {}),
+      ...(route.effort ? { effort: route.effort } : {}),
       system: call.system,
       messages: call.messages,
       maxOutputTokens: Math.min(call.maxOutputTokens, CHAT_LIMITS.maxOutputTokens),
-      fetchHosts: call.fetchHosts,
+      // OpenRouter's route reads no web pages (AI-650): it has no fetch tool.
+      fetchHosts: route.provider === "openrouter" ? [] : call.fetchHosts,
       maxFetches:
-        call.fetchHosts.length > 0 ? Math.min(call.maxFetches, CHAT_LIMITS.maxFetches) : 0,
-    };
-    const refused = chatRequestRefusal(request);
-    if (refused) throw new DomainError("invalid_field", `chat turn: ${refused}`);
+        route.provider !== "openrouter" && call.fetchHosts.length > 0
+          ? Math.min(call.maxFetches, CHAT_LIMITS.maxFetches)
+          : 0,
+    });
+    for (const route of routes) {
+      const refused = chatRequestRefusal(requestFor(route));
+      if (refused) throw new DomainError("invalid_field", `chat turn: ${refused}`);
+    }
     if ((await this.chatRunsInFlight(call.projectId)).length >= CHAT_TURNS_IN_FLIGHT) throw busy();
 
-    const paid = routes.find((r) => !isSubscriptionChat(r)) ?? null;
-    const sub = routes.find(isSubscriptionChat) ?? null;
-    if (sub) {
-      const outcome = await this.subscriptionTurn(call, request, sub, tier, paid !== null);
+    let after: string | null = null;
+    const passed: string[] = [];
+    for (const [i, route] of routes.entries()) {
+      const canFallBack = i < routes.length - 1;
+      const note =
+        passed.length > 0
+          ? `Ran on ${route.provider}/${route.model} after ${passed.join("; ")}.`
+          : null;
+      const request = requestFor(route);
+      const outcome: ChatTurnOutcome | FallBack = isSubscriptionChat(route)
+        ? await this.subscriptionTurn(
+            call,
+            request,
+            route,
+            tier,
+            routes[i + 1] ?? null,
+            after,
+            note,
+          )
+        : await this.paidTurn(call, request, route, tier, canFallBack, after, note);
       if (outcome.kind !== "fall_back") return outcome;
-      if (!paid) return { kind: "off", reason: NO_CREDENTIAL(routes) };
-      return this.paidTurn(call, request, paid, tier, outcome.after);
+      if (outcome.after) after = outcome.after;
+      passed.push(`${route.provider}/${route.model} ${outcome.why}`);
     }
-    if (!paid) return { kind: "off", reason: NO_CREDENTIAL(routes) };
-    return this.paidTurn(call, request, paid, tier);
+    return { kind: "off", reason: NO_CREDENTIAL(routes) };
   }
 
   /**
-   * The turn on the subscription route, or `fall_back` when the Claude API route should run it instead
-   * (`canFallBack` and: no subscription model or token, the turn names hosts, or it failed before
-   * any reply text streamed). Nothing is reserved or charged; the run's cost is an estimate at
+   * The turn on the subscription route, or `fall_back` when the next route should run it instead
+   * (a next route and: no subscription model or token, the turn names hosts and the next route is
+   * the Claude API, or it failed before any reply text streamed). Nothing is reserved or charged; the run's cost is an estimate at
    * the Claude API's list prices.
    */
   private async subscriptionTurn(
@@ -242,18 +320,27 @@ export class ChatService {
     request: ChatTurnRequest,
     route: Route,
     tier: TierKey,
-    canFallBack: boolean,
+    /** The route that runs the turn when this one passes it on; null: none. */
+    next: Route | null,
+    after: string | null,
+    note: string | null,
   ): Promise<ChatTurnOutcome | FallBack> {
+    const canFallBack = next !== null;
     const model = this.subscription;
-    // Web pages are the Claude API's (fetched by Anthropic, ADR-0171): the subscription has none.
-    if (canFallBack && call.fetchHosts.length > 0) return FALL_BACK;
-    if (!model || !(await model.available())) {
-      return canFallBack ? FALL_BACK : { kind: "off", reason: NO_CREDENTIAL([route]) };
+    // Web pages are the Claude API's (fetched by Anthropic, ADR-0171): the subscription has none,
+    // so a turn that names hosts goes to the Claude API when it is next (OpenRouter has none).
+    if (next?.provider === "claude-api" && call.fetchHosts.length > 0) {
+      return fallBack("was passed over: the turn names web pages");
     }
-    const run = await this.startRun(call, route, tier);
+    if (!model || !(await model.available())) {
+      return canFallBack
+        ? fallBack(`was skipped: ${credentialOf(route)}`)
+        : { kind: "off", reason: NO_CREDENTIAL([route]) };
+    }
+    const run = await this.startRun(call, route, tier, after);
     let streamed = false;
     try {
-      await this.runs.update(run.id, { status: "running" }, ["queued"]);
+      await this.runs.update(run.id, { status: "running", ...noteOf(note) }, ["queued"]);
       const sentAt = this.now();
       const result = await model.turn(
         {
@@ -271,14 +358,17 @@ export class ChatService {
       if (result.outcome !== "ok") {
         const why =
           result.outcome === "off" ? "the Claude subscription token is not set" : result.reason;
-        const fallBack = canFallBack && !streamed;
+        const passOn = canFallBack && !streamed;
+        const ranBy = next
+          ? `; ${PROVIDER_NAME[next.provider] ?? next.provider} ran it instead`
+          : "";
         const failed = await this.endFailed(
           run,
-          `the subscription chat turn failed: ${why}${fallBack ? "; the Claude API ran it instead" : ""}`,
+          `the subscription chat turn failed: ${why}${passOn ? ranBy : ""}`,
           { startedAt: sentAt.toISOString() },
         );
-        return fallBack
-          ? { kind: "fall_back", after: run.id }
+        return passOn
+          ? fallBack(`failed: ${why}`, run.id)
           : { kind: "failed", run: failed, reason: why, spentMicroUsd: 0 };
       }
       const usage = result.usage ? chatRunUsage(result.usage, wallMs) : null;
@@ -320,7 +410,7 @@ export class ChatService {
       const reason = `the chat turn broke: ${err instanceof Error ? err.message : String(err)}`;
       const failed = await this.endFailed(run, reason);
       return canFallBack && !streamed
-        ? { kind: "fall_back", after: run.id }
+        ? fallBack("broke", run.id)
         : { kind: "failed", run: failed, reason, spentMicroUsd: 0 };
     }
   }
@@ -366,14 +456,26 @@ export class ChatService {
     return run;
   }
 
-  /** The turn on the Claude API route: reserved, sized to the reservation, settled from usage. */
+  /**
+   * The turn on a paid route (`claude-api`, `openrouter`): reserved, sized to the reservation,
+   * settled from usage at the catalog price. With `canFallBack`, a route with no adapter or no
+   * credential passes the turn on before any run; once a run starts, it is the turn's result
+   * (a second paid call could bill twice).
+   */
   private async paidTurn(
     call: ChatTurnCall,
     request: ChatTurnRequest,
     route: Route,
     tier: TierKey,
-    after: string | null = null,
-  ): Promise<ChatTurnOutcome> {
+    canFallBack: boolean,
+    after: string | null,
+    note: string | null,
+  ): Promise<ChatTurnOutcome | FallBack> {
+    const chatModel = this.adapterOf(route);
+    if (canFallBack && (!chatModel || !(await chatModel.available()))) {
+      return fallBack(`was skipped: ${credentialOf(route)}`);
+    }
+    if (!chatModel) return { kind: "off", reason: credentialOf(route) };
     const run = await this.startRun(call, route, tier, after);
 
     let budget: number;
@@ -405,17 +507,17 @@ export class ChatService {
     let usage: RunUsage | null = null;
     let done: Omit<Extract<ChatTurnOutcome, { kind: "done" }>, "kind">;
     try {
-      await this.runs.update(run.id, { status: "running" }, ["queued"]);
+      await this.runs.update(run.id, { status: "running", ...noteOf(note) }, ["queued"]);
       const sentAt = this.now();
       sent = true;
-      const result = await this.model.turn(
+      const result = await chatModel.turn(
         { ...request, ...sized, ...(call.outputTool ? { outputTool: call.outputTool } : {}) },
         call.onEvent,
       );
       const wallMs = Math.max(0, this.now().getTime() - sentAt.getTime());
       if (result.outcome === "off") {
         sent = false;
-        return this.fail(run, "no paid call: the Claude API key is not set");
+        return this.fail(run, `no paid call: ${credentialOf(route)}`);
       }
       const startedAt = sentAt.toISOString();
       if (result.outcome === "error") {
@@ -468,7 +570,12 @@ export class ChatService {
       );
     }
     await this.closeSpend(run.id, done.run, usage);
-    log("INFO", "chat turn done", { runId: run.id, step: call.step, model: route.model });
+    log("INFO", "chat turn done", {
+      runId: run.id,
+      step: call.step,
+      model: route.model,
+      provider: route.provider,
+    });
     return { kind: "done", ...done };
   }
 

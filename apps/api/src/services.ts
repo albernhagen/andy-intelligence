@@ -512,8 +512,8 @@ export function createServices(raw: AppDeps): Services {
         now,
       })
     : null;
-  // AI-248: prices only for the Claude API chat models (AI-423), so the gate refuses every other
-  // pay_per_use start. Caps: the defaults, narrowed by the project's own (AI-249).
+  // AI-248: catalog prices only for chat's paid routes (Claude API, AI-423; direct OpenRouter,
+  // AI-650), so the gate refuses every other pay_per_use start. Caps: the defaults, narrowed by the project's own (AI-249).
   const spendPrices = withClaudeApiPrices(NO_PRICES, catalogNow);
   const spendGate = deps.spendLedger
     ? new SpendGate(
@@ -553,6 +553,8 @@ export function createServices(raw: AppDeps): Services {
           // AI-461: the subscription route, tried first where routing sets it.
           deps.chatSubscription ?? null,
           catalogNow,
+          // AI-650: OpenRouter, where a chat step's tier lists its route first.
+          deps.chatOpenRouter ?? null,
         )
       : null;
   // AI-216: in the `epic` merge mode a child ticket builds on and merges into its epic's branch.
