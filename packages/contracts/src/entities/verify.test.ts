@@ -4,6 +4,8 @@ import {
   VERIFY_CAP_MINUTES,
   VERIFY_LIMITS,
   VerifyVerdict,
+  checkedCriteria,
+  ticketOutcome,
   type CriterionCheck,
   type TicketVerdict,
 } from "./verify";
@@ -36,6 +38,7 @@ const verdict = (over: Partial<VerifyVerdict> = {}): VerifyVerdict => ({
   verdict: "pass",
   tests: [{ command: "pnpm test:e2e", passed: true, output: "3 passed" }],
   tickets: [ticket()],
+  blockers: [],
   ...over,
 });
 const messages = (input: unknown) =>
@@ -62,15 +65,18 @@ describe("VerifyVerdict", () => {
       "note",
     ]);
     expect(criterionItem.properties.result.enum).toEqual(["pass", "fail", "skipped"]);
+    expect(ticketItem.properties.verdict.enum).toEqual(["pass", "fail", "unverified"]);
     expect(schema.required.sort()).toEqual(Object.keys(verdict()).sort());
     expect(ticketItem.required.sort()).toEqual(Object.keys(ticket()).sort());
     expect(criterionItem.required.sort()).toEqual(Object.keys(check()).sort());
   });
 
-  it("GivenTheProcedure_WhenRead_ThenItStatesNoWriteToolsAndTheCap", () => {
+  it("GivenTheProcedure_WhenRead_ThenItStatesNoWriteToolsAndPointsToItsLimits", () => {
     const procedure = read("verify.md");
     expect(procedure).toContain("**No write tools.**");
-    expect(procedure).toContain(`**${VERIFY_CAP_MINUTES}-minute cap.**`);
+    // AI-674: the prompt states the real limit; the procedure names no fixed minute of its own.
+    expect(procedure).toContain("**Limits are in your prompt**");
+    expect(procedure).not.toContain(`${VERIFY_CAP_MINUTES}-minute`);
     expect(procedure).toContain("verify.schema.json");
   });
 
@@ -84,13 +90,33 @@ describe("VerifyVerdict", () => {
     expect(VerifyVerdict.safeParse(input).success).toBe(true);
   });
 
-  it("GivenEveryCriterionSkipped_WhenParsed_ThenTheTicketPasses", () => {
-    // Andy's rule (2026-11-26): skipped never fails a ticket; the summary names such tickets.
+  it("GivenEveryCriterionSkipped_WhenParsed_ThenTheTicketIsUnverified", () => {
+    // ADR-0239: nothing checked is `unverified`, not pass; it doesn't fail the release.
     const skipped = check({ result: "skipped", reason: "needs sign-in", evidence: [] });
-    const input = verdict({ tickets: [ticket({ criteria: [skipped, skipped] })] });
-    expect(VerifyVerdict.safeParse(input).success).toBe(true);
+    const t = ticket({ verdict: "unverified", criteria: [skipped, skipped] });
+    expect(VerifyVerdict.safeParse(verdict({ tickets: [t] })).success).toBe(true);
+    expect(ticketOutcome(t)).toBe("unverified");
+    expect(checkedCriteria(t.criteria)).toBe(0);
     const asFailed = verdict({ tickets: [ticket({ verdict: "fail", criteria: [skipped] })] });
-    expect(messages(asFailed)).toContain("verdict must be pass");
+    expect(messages(asFailed)).toContain("verdict must be unverified");
+  });
+
+  it("GivenAnOlderPassWithNothingChecked_WhenParsed_ThenAcceptedButReadAsUnverified", () => {
+    // The procedure before ADR-0239 wrote `pass`; the control plane decides from the criteria.
+    const skipped = check({ result: "skipped", reason: "needs sign-in", evidence: [] });
+    const t = ticket({ verdict: "pass", criteria: [skipped] });
+    expect(VerifyVerdict.safeParse(verdict({ tickets: [t] })).success).toBe(true);
+    expect(ticketOutcome(t)).toBe("unverified");
+  });
+
+  it("GivenOneCheckedAndOneSkipped_WhenParsed_ThenThePassStandsAndUnverifiedIsRefused", () => {
+    const skipped = check({ result: "skipped", reason: "needs sign-in", evidence: [] });
+    const t = ticket({ criteria: [check(), skipped] });
+    expect(ticketOutcome(t)).toBe("pass");
+    expect(checkedCriteria(t.criteria)).toBe(1);
+    expect(messages(verdict({ tickets: [{ ...t, verdict: "unverified" }] }))).toContain(
+      "verdict must be pass",
+    );
   });
 
   it("GivenATicketWithNoCriteria_WhenItGetsOneSkippedEntry_ThenAccepted", () => {

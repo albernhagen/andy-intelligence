@@ -471,7 +471,7 @@ export function epicBody(m: PlannedMilestone): string {
   return [
     plainAnswer(m.goal),
     `**Done when**\n\n${list(m.doneWhen)}`,
-    `**Rough slices** (refinement cuts the real tickets)\n\n${list(m.slices)}`,
+    `**Rough tickets** (refinement cuts the real ones)\n\n${list(m.slices)}`,
   ].join("\n\n");
 }
 

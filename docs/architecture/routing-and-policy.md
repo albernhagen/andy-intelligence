@@ -7,14 +7,14 @@ Moved unchanged from [domain-and-ports.md](domain-and-ports.md) (AI-221): the ro
 | **Provider** | key (claude-sub, google-sub, openrouter, claude-api), billing_type (subscription / pay_per_use), credential secret ref, quota_source, reserve_pct, warn_pct, pause_pct, caps (daily/monthly USD), enabled |
 | **Harness** | key (claude-code, jules, opencode, direct), runtime (actions / api / in-process), compatible providers, capabilities (agentic, skills, subagents) |
 | **Model** | id, provider, price in/out, context, metadata, last_scouted |
-| **Tier** | key (frontier, strong, fast, cheap), ordered **routes** of (harness, provider, model) |
+| **Tier** | key (frontier, strong, fast, cheap), ordered **routes** of (harness, provider, model, optional effort: AI-675) |
 | **Policy** | scope (global defaults / project / epic / ticket), gates, autonomy, auto-merge rules, write policy, step→tier mapping |
 
 ### Configuration rules
 - **A project's own routing replaces global for it; global only supplies the defaults** for projects without their own (ADR-0175: Model routing is set per project, AI-435). Edited in project settings → Models; Settings → Models edits the defaults. Spend caps stay global ceilings ([`spend-and-caps.md`](spend-and-caps.md)).
 - **Inline or agent per step** (ADR-0207, AI-531): routing's `modes` sets each step Andy starts in the web app (brief, plan, ideate, refine, epic breakdown: AI-527; Chat with Andy Intelligence: AI-644, ADR-0234) to `inline` (one chat turn) or `agent` (its agent task); inline by default. `chatRouteFor` reads `agent` as chat off, so the step's task fallback runs. Build, fix, review, verify, sync and auto-refine are always agents.
 - **Always-on providers:** project AI keeps `claude-api` on (`ALWAYS_ON_PROVIDERS`, `packages/domain/src/route-resolver.ts`); a save turning it off is refused.
-- **Compatibility enforced on save:** `claude-code` ↔ `claude-sub` or `claude-api` (AI-260) + Claude models; `jules` ↔ `google-sub`; `opencode` / `direct` ↔ `openrouter` + any model. Rule: `routeProblem` in `packages/domain/src/routing-rules.ts` (AI-231).
+- **Compatibility enforced on save:** `claude-code` ↔ `claude-sub` or `claude-api` (AI-260) + Claude models; `jules` ↔ `google-sub`; `opencode` / `direct` ↔ `openrouter` + any model. An effort level (low to max) only on `claude-code`, and only at a level the model takes ([`route-effort.md`](../features/route-effort.md)). Rule: `routeProblem` in `packages/domain/src/routing-rules.ts` (AI-231, AI-675).
 - **Override precedence:** ticket → epic (not `executor`) → project → global; the names are under Layers below.
 - Every change is a ConfigChange (audited, revertable). Agent/scout proposals are `pending` until Andy approves.
 

@@ -17,21 +17,24 @@ import { RunService } from "./runs";
 import { WorkflowExecutor } from "./test-executor";
 import { TicketService } from "./tickets";
 import {
-  FIX_QUEUED_PREFIX,
   MAX_FIX_TASKS_PER_TICKET,
   MAX_VERIFY_TASKS_PER_TICKET,
   VERIFY_RUN,
-  VERIFY_STARTED_PREFIX,
   VerificationService,
   VerifyResults,
   firstEnvironment,
-  fixTasksQueued,
   verdictComment,
   verifiesDeployment,
-  verifyFindings,
   verifyPrompt,
-  verifyStartsSinceEntry,
 } from "./verify-dispatch";
+import {
+  FIX_QUEUED_PREFIX,
+  VERIFY_STARTED_PREFIX,
+  fixTasksQueued,
+  verifyFindings,
+  verifyStartsSinceEntry,
+} from "./verify-history";
+import { NOT_VERIFIED_WORDS, SKIP_AFTER_EMPTY } from "./verify-skip";
 
 const REPO = {
   fullName: "albernhagen/trail-log",
@@ -149,6 +152,17 @@ describe("verifyStartsSinceEntry", () => {
       ev("comment", {}, "something else"),
     ];
     expect(verifyStartsSinceEntry(events)).toBe(1);
+  });
+
+  it("GivenCommentsWrittenBeforeTheRename_WhenRead_ThenTheyStillCountAndGiveFindings", () => {
+    const events = [
+      ev("stage_changed", { to: "verifying" }),
+      ev("comment", {}, "Verify task started on dev (abc1234), agent task r1."),
+      ev("comment", {}, `${VERIFY_STARTED_PREFIX} on dev (def5678), agent task r2.`),
+      ev("comment", {}, "Verify task: **fail** against https://x (model-written, untrusted)."),
+    ];
+    expect(verifyStartsSinceEntry(events)).toBe(2);
+    expect(verifyFindings(events)).toContain("**fail**");
   });
 });
 
@@ -416,7 +430,7 @@ describe("VerificationService and VerifyResults (AI-188)", () => {
     it("GivenAPausedProjectOrAndysOwnTicket_WhenAVerdictFails_ThenAndyIsAskedAsBefore", async () => {
       const paused = await verifyingTicket("Runs", sha("1"));
       project = await tracker.updateProject(project.id, { paused: true });
-      // A paused project starts no verify task, so the verdict is applied directly.
+      // A paused project starts no post-deploy check, so the verdict is applied directly.
       const results = new VerifyResults(tracker, tickets, deployments, () => NOW);
       const d = await deploy();
       const runFor = (id: string, ticketId: string) =>
@@ -428,7 +442,7 @@ describe("VerificationService and VerifyResults (AI-188)", () => {
         // AI-542: the task is linked by its step, its id never in the words.
         needsYouReason: {
           cause: "verify_failed",
-          note: "The verify task failed it: its report is on the timeline.",
+          note: "The post-deploy check failed it: its report is on the timeline.",
           run: { id: "r1", step: "verify" },
         },
       });
@@ -745,5 +759,132 @@ describe("VerificationService and VerifyResults (AI-188)", () => {
     const d = await deploy({ url: null });
     expect(await verification.deploymentFinished(d, project)).toBe("waiting");
     expect(await runs.listActive(project.id)).toHaveLength(0);
+  });
+
+  describe("nothing checked (ADR-0239)", () => {
+    const skippedVerdict = (key: string, word: "pass" | "unverified"): VerifyVerdict => ({
+      summary: "nothing reachable",
+      verdict: "pass",
+      tests: [],
+      tickets: [
+        {
+          key,
+          verdict: word,
+          criteria: [
+            { criterion: "it shows", result: "skipped", reason: "needs sign-in", evidence: [] },
+          ],
+        },
+      ],
+    });
+    /** A past deployment whose verdict checked `checked` criteria, `hoursAgo` ago. */
+    const pastVerdict = async (checked: number, hoursAgo = 1) => {
+      const d = await deploy();
+      await deployments.setVerification(
+        d.id,
+        {
+          status: "started",
+          runId: "r",
+          ticketKeys: [],
+          reason: null,
+          checked,
+          updatedAt: new Date(NOW.getTime() - hoursAgo * 3_600_000).toISOString(),
+        },
+        [null],
+      );
+    };
+
+    it.each(["unverified", "pass"] as const)(
+      "GivenAVerdictThatCheckedNothingWritten%s_WhenReported_ThenDoneAsDeployedNotVerified",
+      async (word) => {
+        const a = await verifyingTicket("Runs", sha("1"));
+        contains = new Set([sha("1")]);
+        const d = await deploy();
+        await verification.deploymentFinished(d, project);
+        const [run] = await runs.listActive(project.id);
+
+        await report(run!.id, skippedVerdict(a.key, word));
+
+        const t = (await tracker.getTicket(project.id, a.id))!;
+        expect(t).toMatchObject({
+          stage: "done",
+          needsAttention: false,
+          verification: "not_verified",
+        });
+        const events = await tracker.listEvents(project.id, a.id);
+        const move = events.findLast((e) => e.kind === "stage_changed");
+        expect(move?.body).toContain("Deployed, not verified");
+        expect(events.at(-1)?.body).toContain("**unverified**");
+        expect(events.at(-1)?.body).toContain(NOT_VERIFIED_WORDS);
+        expect((await deployments.get(d.id))?.verification?.checked).toBe(0);
+      },
+    );
+
+    it("GivenAVerdictThatCheckedACriterion_WhenReported_ThenDoneAsVerifiedAndTheCountKept", async () => {
+      const a = await verifyingTicket("Runs", sha("1"));
+      contains = new Set([sha("1")]);
+      const d = await deploy();
+      await verification.deploymentFinished(d, project);
+      const [run] = await runs.listActive(project.id);
+
+      await report(run!.id, verdict([{ key: a.key, pass: true }]));
+
+      expect((await tracker.getTicket(project.id, a.id))?.verification).toBe("verified");
+      expect((await deployments.get(d.id))?.verification?.checked).toBe(1);
+    });
+
+    it("GivenTheLastThreeVerdictsCheckedNothing_WhenADeploySucceeds_ThenNoTaskAndTicketsDoneNotVerified", async () => {
+      for (let i = 0; i < SKIP_AFTER_EMPTY; i++) await pastVerdict(0);
+      const a = await verifyingTicket("Runs", sha("1"));
+      contains = new Set([sha("1")]);
+
+      const d = await deploy();
+      expect(await verification.deploymentFinished(d, project)).toBe("skipped");
+
+      expect(await runs.listActive(project.id)).toHaveLength(0);
+      expect((await deployments.get(d.id))?.verification).toMatchObject({
+        status: "skipped",
+        ticketKeys: [a.key],
+      });
+      const t = (await tracker.getTicket(project.id, a.id))!;
+      expect(t).toMatchObject({
+        stage: "done",
+        verification: "not_verified",
+        needsAttention: false,
+      });
+      const last = (await tracker.listEvents(project.id, a.id)).at(-1);
+      expect(last?.body).toContain("Post-deploy check skipped");
+      expect(last?.body).toContain(NOT_VERIFIED_WORDS);
+    });
+
+    it.each([
+      ["one of them checked a criterion", [0, 1, 0], 1],
+      ["only two verdicts are known", [0, 0], 1],
+      ["the newest is a day old", [0, 0, 0], 25],
+    ])(
+      "GivenRecentVerdictsWhere%s_WhenADeploySucceeds_ThenTheVerifyTaskRuns",
+      async (_, checks, hoursAgo) => {
+        for (const c of checks) await pastVerdict(c, hoursAgo);
+        await verifyingTicket("Runs", sha("1"));
+        contains = new Set([sha("1")]);
+
+        expect(await verification.deploymentFinished(await deploy(), project)).toBe("started");
+      },
+    );
+
+    it("GivenAHandMoveAfterANotVerifiedDone_WhenMoved_ThenTheMarkIsCleared", async () => {
+      for (let i = 0; i < SKIP_AFTER_EMPTY; i++) await pastVerdict(0);
+      const a = await verifyingTicket("Runs", sha("1"));
+      contains = new Set([sha("1")]);
+      await verification.deploymentFinished(await deploy(), project);
+
+      await tracker.updateTicket(
+        project.id,
+        a.id,
+        { stage: { to: "in_progress", forced: true, reason: null } },
+        "andy",
+      );
+
+      expect((await tracker.getTicket(project.id, a.id))?.verification).toBeNull();
+    });
   });
 });

@@ -53,11 +53,11 @@ test("phone: quota banner fits and pause is one tap from the inbox", async ({ pa
   );
   expect(fits).toBe(true);
 
-  await page.getByRole("button", { name: "Pause dispatch for Ops" }).click();
-  const resume = page.getByRole("button", { name: "Resume dispatch for Ops" });
+  await page.getByRole("button", { name: "Pause auto-build for Ops" }).click();
+  const resume = page.getByRole("button", { name: "Resume auto-build for Ops" });
   await expect(resume).toHaveAttribute("aria-pressed", "true");
   await resume.click();
-  await expect(page.getByRole("button", { name: "Pause dispatch for Ops" })).toHaveAttribute(
+  await expect(page.getByRole("button", { name: "Pause auto-build for Ops" })).toHaveAttribute(
     "aria-pressed",
     "false",
   );

@@ -333,6 +333,8 @@ export async function listNeedsMe(deps: ToolDeps) {
       return {
         ticket: ticket ? summary(ticket) : null,
         stale: stale.includes(card),
+        // AI-683: the inbox group it is listed under (stale ones under Stale, last).
+        group: card.group,
         // AI-444, AI-473: the inbox row's reason and next step for a flagged ticket.
         needsYou: ticket ? await adviceWithLinks(deps, ticket, repos, !!detailed) : null,
         statusLine: detailed ? await lineFor(deps, ticket, tickets, card.questions.length) : null,
@@ -423,7 +425,7 @@ export function registerTicketTools(server: McpServer, deps: ToolDeps): void {
     "edit_ticket",
     {
       description:
-        "Edits a ticket's fields, as the ticket page does. Only the fields given change; lists replace the whole list. An epic's `acceptanceCriteria` are its Done-when list. Also sets Needs-you (`needsAttention`) and the risk and confidence scores with their reasons. Re-checks the Definition of Ready.",
+        "Edits a ticket's fields, as the ticket page does. Only the fields given change; lists replace the whole list. An epic's `acceptanceCriteria` are its Done-when list. Also sets Needs-you (`needsAttention`) and the risk and confidence scores with their reasons. Re-checks the Ready checklist.",
       inputSchema: EditInput,
       annotations: { destructiveHint: false, idempotentHint: true },
     },

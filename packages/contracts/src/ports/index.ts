@@ -37,6 +37,7 @@ import {
   Stage,
   Ticket,
   TicketScoreFields,
+  TicketVerification,
   Timestamp,
   Urgency,
   type AnsweredVia,
@@ -77,6 +78,7 @@ import {
 } from "../entities";
 import { projectAutoPlanPatch } from "../entities/auto-plan";
 import { projectSystemReviewPatch } from "../entities/system-review";
+import { projectCheckCommandPatch } from "../entities/check-commands";
 
 /**
  * Ports (ARCHITECTURE §6). Adapters implement these; the domain only sees these types.
@@ -158,6 +160,7 @@ export const TicketFields = Ticket.pick({
   confidenceReason: true,
   outcome: true,
   needsCheck: true,
+  verification: true,
 })
   .partial()
   // Zod 4 applies defaults inside `.partial()`, which would turn "not given" into "reset":
@@ -174,6 +177,8 @@ export const TicketFields = Ticket.pick({
     refineAssumptions: z.array(Assumption).optional(),
     outcome: EpicOutcome.nullable().optional(),
     needsCheck: z.boolean().optional(),
+    /** Set only by the system on a verify verdict's move (ADR-0239); the edit paths leave it out. */
+    verification: TicketVerification.nullable().optional(),
     /**
      * A top-level epic's milestone (ADR-0131). Set only through the milestone service (AI-304):
      * the ticket edit paths (REST PATCH, `edit_ticket`, `TicketService.edit`) leave it out.
@@ -289,6 +294,7 @@ export const ProjectPatch = z.strictObject({
   executor: ExecutorKind.optional(),
   environments: EnvironmentPolicy.optional(),
   deployKind: DeployKind.optional(),
+  ...projectCheckCommandPatch,
   spendCaps: ProjectSpendCaps.optional(),
   /** Set only by the logo service (AI-393), never through ProjectSettings. */
   logoUpdatedAt: Timestamp.nullable().optional(),
@@ -316,6 +322,7 @@ export const ProjectSettings = ProjectPatch.pick({
   emailNotifications: true,
   environments: true,
   deployKind: true,
+  checkCommands: true,
   spendCaps: true,
 });
 export type ProjectSettings = z.infer<typeof ProjectSettings>;
@@ -545,6 +552,8 @@ export const RunPatch = Run.pick({
   summary: true,
   error: true,
   failure: true,
+  blockers: true,
+  stoppedAtCap: true,
   executor: true,
   plan: true,
   branch: true,

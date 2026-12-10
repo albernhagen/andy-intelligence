@@ -37,7 +37,7 @@ import { requireCan } from "./permissions";
 
 export const BASELINE_ENTITY = "baseline";
 
-/** What the baseline offers to configure: from the manifest, the rulesets and catch-up.json. */
+/** What the platform files offer to configure: from the manifest, the rulesets and catch-up.json. */
 export interface BaselineCatalog {
   manifest: BaselineManifestView;
   /** Ruleset rules as `<ruleset name>/<rule type>`. */
@@ -78,7 +78,7 @@ function splitKey(key: string): ["item" | "rule" | "catchUp", string] {
   const at = key.indexOf(":");
   const kind = key.slice(0, at);
   if (kind !== "item" && kind !== "rule" && kind !== "catchUp") {
-    throw new DomainError("not_revertible", `unknown baseline change key ${key}`);
+    throw new DomainError("not_revertible", `unknown platform files change key ${key}`);
   }
   return [kind, key.slice(at + 1)];
 }
@@ -233,7 +233,7 @@ export class BaselineConfigService {
           appliedAt: at,
         }),
       );
-      log("INFO", "baseline config changed", {
+      log("INFO", "platform files configuration changed", {
         projectId,
         configChangeId: id,
         keys: Object.keys(diff),

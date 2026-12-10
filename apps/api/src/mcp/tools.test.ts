@@ -227,7 +227,9 @@ describe("list_needs_me", () => {
         merges: 0,
         configProposals: 0,
         epicsToBreakDown: 0,
+        byGroup: { merge: 0, decide: 0, act: 0, security: 0, failed: 0, platform: 0 },
         byProject: {},
+        byProjectGroup: {},
       },
       cards: [],
       questions: [],
@@ -295,7 +297,9 @@ describe("answer_question", () => {
         merges: 0,
         configProposals: 0,
         epicsToBreakDown: 0,
+        byGroup: { merge: 0, decide: 0, act: 0, security: 0, failed: 0, platform: 0 },
         byProject: {},
+        byProjectGroup: {},
       },
       cards: [],
       questions: [],
@@ -384,6 +388,7 @@ describe("status", () => {
         merges: 0,
         configProposals: 0,
         epicsToBreakDown: 0,
+        byGroup: { merge: 0, decide: 0, act: 0, security: 0, failed: 0, platform: 0 },
         projectPlans: 0,
         epicBreakdowns: 0,
         milestoneInterviews: 0,
@@ -701,7 +706,12 @@ describe("cancel_ticket and archive_ticket", () => {
 describe("move_ticket", () => {
   it("GivenAReadyTicket_WhenMovedOneStepForward_ThenMovedUnforcedAndVisibleOverRest", async () => {
     const ctx = await withProject();
-    const t = await ctx.service.create("ai", readyStory, "andy");
+    // Andy's own ticket: an agent's enters In progress only when its build starts (AI-679).
+    const t = await ctx.service.create(
+      "ai",
+      { ...readyStory, overrides: { assignee: "me" } },
+      "andy",
+    );
     await ctx.service.move("ai", t.id, "ready", "andy");
     const res = await ctx.call("move_ticket", { ticket: "AI-1", to: "in_progress" });
     expect(res).toMatchObject({ isError: false, data: { ticket: { stage: "in_progress" } } });
@@ -810,7 +820,7 @@ describe("move_ticket", () => {
     const res = await ctx.call("move_ticket", { ticket: "AI-1", to: "ready" });
     expect(res).toMatchObject({
       isError: true,
-      text: expect.stringMatching(/^Definition of Ready not met: /),
+      text: expect.stringMatching(/^Ready checklist not met: /),
     });
   });
 

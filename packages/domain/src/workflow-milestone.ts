@@ -131,7 +131,7 @@ export function milestoneWorkflow(m: MilestoneWorkflowInput, now: Date): Workflo
       actor: "andy",
       headline: "Not approved yet: nothing plans or builds.",
       action: { label: "Review and approve it", href: milestoneHref(projectId, milestone.id) },
-      next: "Then interview with Claude to plan its epics and stories.",
+      next: "Then interview with Claude to plan its epics and their tickets.",
     });
   }
   const iv = m.interview;
@@ -140,7 +140,7 @@ export function milestoneWorkflow(m: MilestoneWorkflowInput, now: Date): Workflo
       ? {
           label: iv.draft
             ? "Claude is redrafting the proposal"
-            : "Claude is drafting epics and stories",
+            : "Claude is drafting epics and their tickets",
           since: iv.turn.since,
           href: interviewHref,
         }
@@ -149,9 +149,9 @@ export function milestoneWorkflow(m: MilestoneWorkflowInput, now: Date): Workflo
       return w({
         current: "plan",
         actor: "system",
-        headline: "Creating the accepted epics and stories.",
+        headline: "Creating the accepted epics and their tickets.",
         running: { label: "Creating tickets from the proposal", since: null, href: interviewHref },
-        next: "Then each epic shows here with its stories in Ideas.",
+        next: "Then each epic shows here with its child tickets in Ideas.",
       });
     }
     if (turn) {
@@ -169,7 +169,7 @@ export function milestoneWorkflow(m: MilestoneWorkflowInput, now: Date): Workflo
       return w({
         current: "plan",
         actor: "andy",
-        headline: `The proposal (${workflowCount(d.epics, "epic")}, ${workflowCount(d.stories, "story", "stories")}) waits on ${questionWords(d.questions)}.`,
+        headline: `The proposal (${workflowCount(d.epics, "epic")}, ${workflowCount(d.stories, "ticket")}) waits on ${questionWords(d.questions)}.`,
         action: {
           label: `Answer ${workflowCount(d.questions.required, "required question")}`,
           href: interviewHref,
@@ -182,10 +182,10 @@ export function milestoneWorkflow(m: MilestoneWorkflowInput, now: Date): Workflo
       return w({
         current: "plan",
         actor: "andy",
-        headline: `Proposal ready: ${workflowCount(d.epics, "epic")}, ${workflowCount(d.stories, "story", "stories")}${d.questions.optional ? `; ${workflowCount(d.questions.optional, "optional question")} left (the recommendation stands)` : ""}.`,
+        headline: `Proposal ready: ${workflowCount(d.epics, "epic")}, ${workflowCount(d.stories, "ticket")}${d.questions.optional ? `; ${workflowCount(d.questions.optional, "optional question")} left (the recommendation stands)` : ""}.`,
         action: { label: "Accept the proposal", href: interviewHref },
         questions: d.questions,
-        next: "Accepting creates the epics and their stories in Ideas; epics without stories then get drafted.",
+        next: "Accepting creates the epics and their child tickets in Ideas; epics without child tickets then get drafted.",
       });
     }
     return w({
@@ -235,7 +235,7 @@ export function milestoneWorkflow(m: MilestoneWorkflowInput, now: Date): Workflo
       actor: "andy",
       headline: "No epics yet.",
       action: { label: "Interview with Claude", href: interviewHref },
-      next: "Claude asks what it needs, then proposes epics and stories for you to accept.",
+      next: "Claude asks what it needs, then proposes epics and their tickets for you to accept.",
     });
   }
   return w(milestoneBreakdownShape(m, now));

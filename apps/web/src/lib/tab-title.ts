@@ -18,6 +18,7 @@ const SCOPED_PAGES: readonly [RegExp, string][] = [
   [/^\/ready\/?$/, "Ready"],
   [/^\/dashboards\/?$/, "Dashboards"],
   [/^\/settings\/?$/, "Settings"],
+  [/^\/settings\/[^/]+\/?$/, "Settings"], // Redirects to the section's hash (AI-695).
   [/^\/brief\/?$/, "Brief"],
   [/^\/setup\/?$/, "Setup"],
   [/^\/whats-new\/?$/, "What's new"],
@@ -31,7 +32,7 @@ const GLOBAL_PAGES: readonly [RegExp, string][] = [
   [/^\/projects\/?$/, "Projects"],
   [/^\/projects\/new\/?$/, "Add project"],
   [/^\/settings\/github(\/callback)?\/?$/, "GitHub"],
-  [/^\/settings\/runners\/?$/, "Runners"],
+  [/^\/settings\/runners\/?$/, "Your computers"],
   [/^\/settings\/models\/?$/, "Models"],
   [/^\/settings\/email\/?$/, "Email"],
 ];

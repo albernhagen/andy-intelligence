@@ -3,12 +3,14 @@ import { Link } from "@tanstack/react-router";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Markdown } from "@/components/Markdown";
+import { TicketKey } from "@/components/TicketKey";
 import { Loading, QueryError } from "@/components/Status";
 import { errorText } from "@/lib/api";
 import { dateOnly, dateTime } from "@/lib/format";
 import { showsError } from "@/lib/live";
 import {
   useBaselineRecheck,
+  useApplyBaselineSettings,
   useBaselineStatus,
   useOpenBaselineUpdate,
   useStartCatchUp,
@@ -25,7 +27,7 @@ const KIND_TEXT: Record<BaselineDrift["kind"], string> = {
 };
 
 /**
- * Project settings → Baseline (AI-496): each repo's recorded baseline version, its drift from the
+ * Project settings → Platform files (AI-496): each repo's recorded baseline version, its drift from the
  * baseline at the source's main, and Open update PR (the App writes what it may; workflows and
  * agent settings get the CLI command). MCP: `baseline_status`, `open_baseline_update`.
  */
@@ -35,15 +37,21 @@ export function BaselineStatus({ projectId }: { projectId: string }) {
   if (status.isPending) return <Loading />;
   if (status.data === undefined || showsError(status))
     return (
-      <QueryError error={status.error} what="the baseline" onRetry={() => void status.refetch()} />
+      <QueryError
+        error={status.error}
+        what="the platform files"
+        onRetry={() => void status.refetch()}
+      />
     );
   const { connected, repos, cli, catchUps, catchUpError } = status.data;
   if (!connected)
-    return <p className="text-sm text-muted-foreground">Connect GitHub to read the baseline.</p>;
+    return (
+      <p className="text-sm text-muted-foreground">Connect GitHub to read the platform files.</p>
+    );
   if (repos.length === 0)
     return <p className="text-sm text-muted-foreground">This project has no repos.</p>;
   return (
-    <section aria-label="Baseline" className="space-y-3">
+    <section aria-label="Platform files" className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <Button
           variant="outline"
@@ -78,7 +86,7 @@ function RepoBaseline({
   if (status.state !== "read") {
     const text =
       status.state === "source"
-        ? "The baseline's own repo: it keeps its own files."
+        ? "The platform source repo: it keeps its own files."
         : status.state === "skipped"
           ? `Not checked: ${status.error ?? "over the repo cap"}.`
           : `Couldn't read it: ${status.error ?? "unknown error"}.`;
@@ -108,12 +116,15 @@ function RepoBaseline({
       <p className="text-xs text-muted-foreground">
         Version {short(record?.version ?? null)}
         {record?.updated ? ` (${dateOnly(record.updated)})` : ""}
-        {record === null ? ": no .andy/baseline.json" : ""} · baseline at main{" "}
+        {record === null ? ": no .andy/baseline.json" : ""} · platform files at main{" "}
         {short(status.latest)}
         {status.behind ? " (newer)" : ""} · checked {dateTime(status.readAt)}
       </p>
       {drift.length > 0 && (
-        <ul aria-label={`${status.repo} drift`} className="divide-y divide-border">
+        <ul
+          aria-label={`${status.repo} out-of-date platform files`}
+          className="divide-y divide-border"
+        >
           {drift.map((d) => (
             <li key={`${d.path}:${d.kind}`} className="flex flex-wrap items-baseline gap-2 py-1">
               <Badge variant="default">{KIND_TEXT[d.kind]}</Badge>
@@ -136,10 +147,10 @@ function RepoBaseline({
               )}
               {d.baselineMoved && (
                 <span className="text-xs">
-                  <Badge variant="attention">Baseline moved since you kept yours</Badge>{" "}
+                  <Badge variant="attention">Platform files changed since you kept yours</Badge>{" "}
                   {d.diffUrl && (
                     <a className="underline" href={d.diffUrl} target="_blank" rel="noreferrer">
-                      See the baseline's changes
+                      See the platform files' changes
                     </a>
                   )}
                 </span>
@@ -148,7 +159,22 @@ function RepoBaseline({
           ))}
         </ul>
       )}
-      {status.appFixable > 0 && (
+      {status.openPr?.current && !update.data && (
+        <p className="text-sm">
+          <a
+            className="font-medium underline"
+            href={status.openPr.url}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Review and merge PR #{status.openPr.number}
+          </a>{" "}
+          <span className="text-xs text-muted-foreground">
+            The open update PR: merging it brings these files up to date.
+          </span>
+        </p>
+      )}
+      {status.appFixable > 0 && !status.openPr?.current && (
         <div className="flex flex-wrap items-center gap-2">
           <Button
             size="sm"
@@ -170,8 +196,20 @@ function RepoBaseline({
           {update.error && (
             <span className="text-xs text-destructive">{errorText(update.error)}</span>
           )}
+          {status.openPr && !update.data && (
+            <a
+              className="text-xs underline"
+              href={status.openPr.url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              PR #{status.openPr.number} is open but doesn't hold this version
+            </a>
+          )}
           <span className="text-xs text-muted-foreground">
-            The App also opens this PR on its own after each baseline change, one at a time.
+            The App also opens this PR on its own after each platform files change, one at a time.
+            Because the App wrote it, GitHub asks for your approval as code owner: approve it, then
+            merge.
           </span>
         </div>
       )}
@@ -182,6 +220,124 @@ function RepoBaseline({
             {cli.replace("<repo>", status.repo).replace("<sha>", status.latest)}
           </code>
         </p>
+      )}
+      {record && (
+        <ApplySettings
+          projectId={projectId}
+          repo={status.repo}
+          differ={drift.length}
+          openPr={status.openPr?.current ? status.openPr : null}
+        />
+      )}
+    </div>
+  );
+}
+
+const APPLY_TEXT = {
+  applied: "Settings applied",
+  incomplete: "Some settings weren't applied",
+  failed: "Not applied",
+  timed_out: "Not applied in time",
+} as const;
+
+/**
+ * Apply settings (AI-694): the App applies the platform GitHub settings (ruleset and required
+ * checks included) for the version this repo records. The same apply runs when an update PR
+ * merges; this retries one that couldn't finish, and clears its Needs-you ticket. AI-705: it
+ * says what it wrote, the required checks now, the ticket it closed, and that files are the
+ * update PR's job, so a card whose file list doesn't change doesn't look like nothing happened.
+ */
+function ApplySettings({
+  projectId,
+  repo,
+  differ,
+  openPr,
+}: {
+  projectId: string;
+  repo: string;
+  differ: number;
+  /** The open update PR for the latest version (merging it clears the drift), or null. */
+  openPr: { number: number; url: string } | null;
+}) {
+  const apply = useApplyBaselineSettings(projectId);
+  const out = apply.data;
+  const prLink = openPr && (
+    <a className="underline" href={openPr.url} target="_blank" rel="noreferrer">
+      PR #{openPr.number}
+    </a>
+  );
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={apply.isPending}
+          onClick={() => apply.mutate(repo)}
+        >
+          {apply.isPending ? "Applying…" : "Apply settings"}
+        </Button>
+        {apply.error && <span className="text-xs text-destructive">{errorText(apply.error)}</span>}
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Applies this repo's GitHub settings (ruleset, required checks, labels, security, Actions)
+        for the version it records. It runs on its own when an update PR merges; use it when that
+        apply didn't finish. It never changes files
+        {differ > 0 && openPr ? (
+          <>: the files above clear when {prLink} merges.</>
+        ) : differ > 0 ? (
+          <>: the files above clear when an update PR merges.</>
+        ) : (
+          "."
+        )}
+      </p>
+      {out && (
+        <div
+          role="status"
+          aria-label={`${repo} Apply settings result`}
+          className="space-y-1 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs"
+        >
+          <p className={out.result === "applied" ? "font-medium" : "font-medium text-destructive"}>
+            {APPLY_TEXT[out.result]}
+            {out.error ? `: ${out.error}` : ""}
+            {out.result === "applied" && out.changed.length === 0
+              ? ": they already matched, nothing changed."
+              : out.result === "applied"
+                ? `: ${out.changed.join(", ")}.`
+                : ""}
+          </p>
+          {out.requiredChecks && (
+            <p>
+              Required checks now:{" "}
+              {out.requiredChecks.length === 0
+                ? "none"
+                : out.requiredChecks.map((c, i) => (
+                    <span key={c}>
+                      {i > 0 && ", "}
+                      <code>{c}</code>
+                    </span>
+                  ))}
+            </p>
+          )}
+          {out.closedTicket && (
+            <p>
+              Closed <TicketKey ticketKey={out.closedTicket} projectId={projectId} />: Platform
+              GitHub settings not applied.
+            </p>
+          )}
+          {out.ticket && (
+            <p>
+              The reason is on <TicketKey ticketKey={out.ticket} projectId={projectId} />.
+            </p>
+          )}
+          {differ > 0 && (
+            <p className="text-muted-foreground">
+              {differ} {differ === 1 ? "file still differs" : "files still differ"}: settings don't
+              change files.{" "}
+              {openPr ? <>Merge {prLink} to bring them up to date.</> : "Open an update PR above."}
+            </p>
+          )}
+        </div>
       )}
     </div>
   );
@@ -206,8 +362,8 @@ const CATCH_UP_BADGE: Record<CatchUpView["status"], "success" | "attention" | "d
 };
 
 /**
- * Platform catch-ups (AI-522): changes the update PR can't copy, each with its ticket in this
- * project (opened on its own when auto catch-up is on) or Start catch-up. MCP: `baseline_status`
+ * Platform manual updates (AI-522): changes the update PR can't copy, each with its ticket in this
+ * project (opened on its own when auto manual updates are on) or Start manual update. MCP: `baseline_status`
  * (`catchUps`), `start_catch_up`.
  */
 function CatchUps({
@@ -222,13 +378,13 @@ function CatchUps({
   if (catchUps.length === 0 && !error) return null;
   return (
     <div className="space-y-2 rounded-md border border-border px-3 py-2 text-sm">
-      <h4 className="font-medium">Platform catch-ups</h4>
+      <h4 className="font-medium">Platform manual updates</h4>
       <p className="text-xs text-muted-foreground">
         Platform changes this project's repos adapt to by hand. Each gets one ticket in Up next.
       </p>
       {error && <p className="text-xs text-destructive">Couldn't read them: {error}</p>}
       {catchUps.length > 0 && (
-        <ul aria-label="Platform catch-ups" className="divide-y divide-border">
+        <ul aria-label="Platform manual updates" className="divide-y divide-border">
           {catchUps.map((c) => (
             <CatchUpRow key={c.id} projectId={projectId} catchUp={c} />
           ))}
@@ -265,7 +421,7 @@ function CatchUpRow({ projectId, catchUp: c }: { projectId: string; catchUp: Cat
             disabled={start.isPending || start.isSuccess}
             onClick={() => start.mutate(c.id)}
           >
-            {start.isPending ? "Opening…" : "Start catch-up"}
+            {start.isPending ? "Opening…" : "Start manual update"}
           </Button>
           {start.data?.ticketKey && (
             <span role="status" className="text-xs text-muted-foreground">

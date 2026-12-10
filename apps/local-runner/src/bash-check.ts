@@ -130,8 +130,9 @@ export async function checkBash(input: BashCheckInput): Promise<string | null> {
       return "the check didn't make exactly one Bash call with the check command";
     const found = parseFacts(text);
     if (found.nonce !== nonce)
-      return "the check command didn't run in Bash (Claude Code's sandbox may not start inside the runner's Seatbelt)";
-    if (found.canary !== "denied") return "Bash could read a file in the runner's work directory";
+      return "the check command didn't run in Bash (Claude Code's sandbox may not start inside the local runner's Seatbelt)";
+    if (found.canary !== "denied")
+      return "Bash could read a file in the local runner's work directory";
     if (!/^[23]\d\d$/.test(found.registry ?? ""))
       return "Bash couldn't reach the package registry, so the network check proves nothing";
     if (found.other_exit === "0") return "Bash reached a host off the registry allowlist";

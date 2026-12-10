@@ -56,6 +56,7 @@ export type DashboardRunInput = Pick<
   | "quotaDelta"
   | "metrics"
   | "verifyTicketIds"
+  | "stoppedAtCap"
 >;
 
 /** 00:00 UTC of the day holding `iso`. */
@@ -186,6 +187,7 @@ const NO_COST: DashboardCost = {
   tokensIn: 0,
   tokensOut: 0,
   turns: 0,
+  cappedTurns: 0,
   quotaDelta: { "5h": null, weekly: null },
 };
 
@@ -204,6 +206,7 @@ function costOf(runs: readonly DashboardRunInput[]): DashboardCost {
           : 0,
         tokensOut: r.usage?.outputTokens ?? 0,
         turns: r.usage?.turns ?? 0,
+        cappedTurns: r.stoppedAtCap === true ? 1 : 0,
         quotaDelta: { "5h": r.quotaDelta?.["5h"] ?? null, weekly: r.quotaDelta?.weekly ?? null },
       };
     }),
@@ -221,6 +224,7 @@ function addCosts(costs: readonly DashboardCost[]): DashboardCost {
     total.tokensIn += c.tokensIn;
     total.tokensOut += c.tokensOut;
     total.turns += c.turns;
+    total.cappedTurns += c.cappedTurns;
     total.quotaDelta = {
       "5h": addPct(total.quotaDelta["5h"], c.quotaDelta["5h"]),
       weekly: addPct(total.quotaDelta.weekly, c.quotaDelta.weekly),

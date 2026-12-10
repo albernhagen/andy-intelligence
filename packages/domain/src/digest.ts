@@ -203,7 +203,7 @@ function syncStops(data: DigestData, byId: Map<string, Ticket>): DigestException
         kind: "sync_stopped",
         ...label(r.ticketId ? byId.get(r.ticketId) : undefined),
         prNumber: r.syncRun!.number,
-        reason: `Sync with main stopped on PR #${r.syncRun!.number} (${why})${named}`,
+        reason: `Update from main stopped on PR #${r.syncRun!.number} (${why})${named}`,
         at: r.endedAt,
       },
     ];
@@ -227,7 +227,7 @@ function syncWaits(data: DigestData, byId: Map<string, Ticket>): DigestException
         kind: "sync_waiting",
         ...label(ticket),
         prNumber: number,
-        reason: `${number ? `PR #${number}: s` : "S"}ync with main waits: ${why}`,
+        reason: `${number ? `PR #${number}: u` : "U"}pdate from main waits: ${why}`,
         at: build.prSync.pendingSince,
       },
     ];
@@ -385,7 +385,7 @@ function quotaAtReserve(data: DigestData): DigestException[] {
       ticketKey: null,
       title: null,
       prNumber: null,
-      reason: `${WINDOW_NAMES[w.window] ?? w.window} quota ${w.usedPct}% used: at the reserve (dispatch stops at ${status.pausePct}%)`,
+      reason: `${WINDOW_NAMES[w.window] ?? w.window} quota ${w.usedPct}% used: at the reserve (auto-build stops at ${status.pausePct}%)`,
       at: w.takenAt,
     }));
 }
@@ -399,7 +399,7 @@ function quotaCleared(data: DigestData, inWindow: (iso: string) => boolean): Dig
       ticketKey: null,
       title: null,
       prNumber: null,
-      reason: `${WINDOW_NAMES[c.window] ?? c.window} quota reading of ${c.usedPct}% cleared by ${c.by}: dispatch no longer held at the reserve by it`,
+      reason: `${WINDOW_NAMES[c.window] ?? c.window} quota reading of ${c.usedPct}% cleared by ${c.by}: auto-build no longer held at the reserve by it`,
       at: c.at,
     }));
 }
@@ -508,14 +508,14 @@ const who = (x: { ticketKey: string | null; title: string | null }) =>
   x.ticketKey ? `${x.ticketKey}: ${x.title}` : "Project";
 
 export function gateText(m: DigestMerged): string {
-  if (!m.gate) return "gate unknown";
+  if (!m.gate) return "merge check unknown";
   const { wouldAutoMerge, reasons, outcome } = m.gate;
   const gate =
     wouldAutoMerge === null
-      ? "gate not run"
+      ? "merge check not run"
       : wouldAutoMerge
-        ? "gate passed"
-        : `gate held${reasons.length ? ` (${reasons.join(", ")})` : ""}`;
+        ? "merge check passed"
+        : `merge check held${reasons.length ? ` (${reasons.join(", ")})` : ""}`;
   return outcome && outcome !== "merged_clean" ? `${gate}, ${outcome}` : gate;
 }
 

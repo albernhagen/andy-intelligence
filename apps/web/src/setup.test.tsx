@@ -46,7 +46,7 @@ const plan: ProjectPlan = {
 };
 
 /**
- * AI-381: the GitHub and terminal steps done, as the App reads them (baseline files, ruleset,
+ * AI-381: the GitHub and terminal steps done, as the App reads them (platform files, ruleset,
  * main-only environment) plus Andy's marks for the steps it can't read.
  */
 async function onboard(h: ReturnType<typeof renderApp>, routingConfirmed = true) {
@@ -229,8 +229,10 @@ describe("setup path", () => {
     await h.user.clear(screen.getByLabelText(/^Key/));
     await h.user.type(screen.getByLabelText(/^Key/), "TRL");
     await h.user.click(screen.getByRole("button", { name: "Create project" }));
-    // AI-381: the repo and App steps came before Add project; the baseline PR is next.
-    expect(await screen.findByRole("heading", { name: "Merge the baseline PR" })).toBeTruthy();
+    // AI-381: the repo and App steps came before Add project; the platform files PR is next.
+    expect(
+      await screen.findByRole("heading", { name: "Merge the platform files PR" }),
+    ).toBeTruthy();
     expect(h.router.state.location.pathname).toBe("/p/trl/setup");
     // AI-566: numbered among Andy's steps; the App's are progress lines below the card.
     expect(screen.getAllByText(/Step 1 of \d+/).length).toBeGreaterThan(0);

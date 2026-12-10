@@ -37,7 +37,7 @@ const KINDS: Record<PushKind, { category: PushCategory; phrase: string }> = {
   pr_waiting: { category: "pr_waiting", phrase: "PR waiting" },
   run_failed: { category: "run_failed", phrase: "Run failed" },
   quota_warn: { category: "quota", phrase: "Quota running low" },
-  quota_paused: { category: "quota", phrase: "Dispatch paused for quota" },
+  quota_paused: { category: "quota", phrase: "Auto-build paused for quota" },
   release_ready: { category: "release_ready", phrase: "Release ready" },
   dev_verification: { category: "dev_verification", phrase: "Dev verification finished" },
 };

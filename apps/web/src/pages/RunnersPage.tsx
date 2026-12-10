@@ -22,42 +22,42 @@ export function RunnersPage() {
   const nameRef = useRef<HTMLInputElement>(null);
   return (
     <section>
-      <PageHeader title="Local runners">
+      <PageHeader title="Your computers (local runners)">
         <SettingsTabs />
       </PageHeader>
       <div className="grid max-w-5xl items-start gap-4 lg:grid-cols-[1fr_22rem]">
         <section
-          aria-label="Your runners"
+          aria-label="Your computers"
           className="space-y-3 rounded-lg border border-border bg-raised p-4"
         >
-          <h3 className="text-md font-semibold">Local runners</h3>
+          <h3 className="text-md font-semibold">Your computers</h3>
           <p className="text-muted-foreground">
-            A runner on your Mac polls this control plane for tickets set to run locally; nothing
-            connects in. It is present while it polled in the last 2 minutes. At most 2 runners;
-            secrets expire after 90 days.
+            The local runner program on your Mac polls this control plane for tickets set to run
+            locally; nothing connects in. A computer is present while it polled in the last 2
+            minutes. At most 2 computers; secrets expire after 90 days.
           </p>
           {runners.isPending && <ListSkeleton rows={2} className="border-0 p-0" />}
           {runners.isError && (
             <QueryError
               error={runners.error}
-              what="the local runners"
+              what="your computers"
               onRetry={() => void runners.refetch()}
             />
           )}
           {runners.data && runners.data.length === 0 && (
             <EmptyState
-              title="No runners yet."
+              title="No computers registered yet."
               description="Add one to run tickets set to run locally on your Mac."
               action={
                 <Button className="h-11 sm:h-9" onClick={() => nameRef.current?.focus()}>
-                  Add runner
+                  Add a computer
                 </Button>
               }
             />
           )}
           {runners.data && runners.data.length > 0 && (
             <ul
-              aria-label="Runners"
+              aria-label="Your computers"
               className="divide-y divide-border rounded-md border border-border"
             >
               {runners.data.map((r) => (
@@ -91,15 +91,15 @@ function MintForm({
     setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   return (
     <form
-      aria-label="New runner"
+      aria-label="New computer"
       className="space-y-3 rounded-lg border border-border bg-raised p-4"
       onSubmit={(e) => {
         e.preventDefault();
         mint.mutate({ name, projectIds: picked }, { onSuccess: onMinted });
       }}
     >
-      <h3 className="text-md font-semibold">Add runner</h3>
-      <Field label="Runner name">
+      <h3 className="text-md font-semibold">Add a computer</h3>
+      <Field label="Computer name">
         <Input
           ref={nameRef}
           value={name}
@@ -124,7 +124,7 @@ function MintForm({
         className="h-11 sm:h-9"
         disabled={mint.isPending || picked.length === 0 || !name.trim()}
       >
-        Create runner secret
+        Create its secret
       </Button>
     </form>
   );
@@ -137,14 +137,14 @@ function ShownOnce({ minted, onDone }: { minted: MintedRunner; onDone: () => voi
         Copy this secret now: it is shown once and can't be read again.
       </p>
       <Input
-        aria-label="Runner secret"
+        aria-label="Local runner secret"
         readOnly
         value={minted.secret}
         onFocus={(e) => e.target.select()}
       />
       <p className="text-xs text-muted-foreground">
-        Paste it into <code>local-runner login</code> on the runner user; it is kept in that user's
-        Keychain.
+        Paste it into <code>local-runner login</code> on that computer's local runner user; it is
+        kept in that user's Keychain.
       </p>
       <Button size="sm" variant="outline" onClick={onDone}>
         I've copied it

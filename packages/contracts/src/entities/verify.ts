@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ResultBlockers } from "./blockers";
 
 /**
  * A verify verdict (AI-182, ADR-0114 "Verifying stage"): the verify procedure's result for one
@@ -34,6 +35,13 @@ const Key = z.string().regex(/^[A-Z][A-Z0-9]{0,9}-[0-9]+$/);
 export const VerifyOutcome = z.enum(["pass", "fail"]);
 export type VerifyOutcome = z.infer<typeof VerifyOutcome>;
 
+/**
+ * One ticket's verdict (ADR-0239): `unverified` when no criterion was checked (every one
+ * `skipped`), so Done can't read as verified when nothing was. A release verdict stays pass/fail.
+ */
+export const TicketOutcome = z.enum(["pass", "fail", "unverified"]);
+export type TicketOutcome = z.infer<typeof TicketOutcome>;
+
 export const CriterionResult = z.enum(["pass", "fail", "skipped"]);
 export type CriterionResult = z.infer<typeof CriterionResult>;
 
@@ -64,20 +72,36 @@ export const CriterionCheck = z
   });
 export type CriterionCheck = z.infer<typeof CriterionCheck>;
 
-/** A ticket fails if any criterion fails; skipped does not fail it. */
+/** Criteria the verdict actually checked: `pass` or `fail`, each with evidence. */
+export function checkedCriteria(criteria: readonly Pick<CriterionCheck, "result">[]): number {
+  return criteria.filter((c) => c.result !== "skipped").length;
+}
+
+/**
+ * A ticket fails if any criterion fails; with none checked it is `unverified` (ADR-0239);
+ * otherwise it passes. A `pass` with nothing checked (the procedure before ADR-0239) is still
+ * accepted; the control plane reads it as unverified (`ticketOutcome`).
+ */
 export const TicketVerdict = z
   .strictObject({
     key: Key,
-    verdict: VerifyOutcome,
+    verdict: TicketOutcome,
     criteria: z.array(CriterionCheck).min(1).max(VERIFY_LIMITS.criteria),
   })
   .superRefine((t, ctx) => {
-    const expected = t.criteria.some((c) => c.result === "fail") ? "fail" : "pass";
-    if (t.verdict !== expected) {
+    const expected = ticketOutcome(t);
+    const legacy = expected === "unverified" && t.verdict === "pass";
+    if (t.verdict !== expected && !legacy) {
       ctx.addIssue({ code: "custom", path: ["verdict"], message: `verdict must be ${expected}` });
     }
   });
 export type TicketVerdict = z.infer<typeof TicketVerdict>;
+
+/** What a ticket's criteria add up to, whatever the agent wrote as its verdict (ADR-0239). */
+export function ticketOutcome(t: Pick<TicketVerdict, "criteria">): TicketOutcome {
+  if (t.criteria.some((c) => c.result === "fail")) return "fail";
+  return checkedCriteria(t.criteria) === 0 ? "unverified" : "pass";
+}
 
 export const VerifyTestRun = z.strictObject({
   command: capped(VERIFY_LIMITS.command),
@@ -86,13 +110,18 @@ export const VerifyTestRun = z.strictObject({
 });
 export type VerifyTestRun = z.infer<typeof VerifyTestRun>;
 
-/** The release fails if any ticket fails or any test failed. Ticket keys are unique. */
+/**
+ * The release fails if any ticket fails or any test failed; otherwise it passes, unverified
+ * tickets included (they don't fail it). Ticket keys are unique.
+ */
 export const VerifyVerdict = z
   .strictObject({
     summary: capped(VERIFY_LIMITS.summary),
     verdict: VerifyOutcome,
     tests: z.array(VerifyTestRun).max(VERIFY_LIMITS.tests),
     tickets: z.array(TicketVerdict).min(1).max(VERIFY_LIMITS.tickets),
+    /** AI-669 (ADR-0241): what in its environment stopped it; optional, read leniently. */
+    blockers: ResultBlockers,
   })
   .superRefine((v, ctx) => {
     const failed = v.tickets.some((t) => t.verdict === "fail") || v.tests.some((t) => !t.passed);

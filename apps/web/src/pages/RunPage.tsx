@@ -5,6 +5,7 @@ import { ChevronRight, ExternalLink } from "lucide-react";
 import type {
   BuildCheck,
   Question,
+  RunBlocker,
   Run,
   RunOutcome,
   RunStep,
@@ -181,6 +182,7 @@ function RunDetail({
               <Summary text={run.summary} />
             </Section>
           )}
+          {run.blockers.length > 0 && <Blockers blockers={run.blockers} />}
           {run.plan && <Plan plan={run.plan} />}
           {(run.neededPackages ?? []).length > 0 && <NeededPackages names={run.neededPackages} />}
           {run.verification.length > 0 && <Verification checks={run.verification} />}
@@ -207,7 +209,7 @@ function RunDetail({
             <Fact label="Ended">{run.endedAt && <Time iso={run.endedAt} />}</Fact>
             <Fact label="Wall time">{wall !== null && elapsed(wall)}</Fact>
             <Fact label="Outcome">{run.outcome && OUTCOME_TEXT[run.outcome]}</Fact>
-            <Fact label="Gate">{gateText(run)}</Fact>
+            <Fact label="Merge check">{gateText(run)}</Fact>
             <Fact label="Branch">{run.branch}</Fact>
           </Facts>
 
@@ -441,6 +443,32 @@ function NeededPackages({ names }: { names: string[] }) {
   );
 }
 
+/**
+ * AI-669: what the task said stopped it, as it reported it (untrusted, plain text). The cause
+ * on the ticket says whether the platform is at fault; a blocker alone never says so.
+ */
+const BLOCKER_KIND_LABEL: Record<RunBlocker["kind"], string> = {
+  sandbox_network: "Sandbox network",
+  sandbox_path: "Sandbox path",
+  missing_tool: "Missing tool",
+  missing_credential: "Missing credential",
+  other: "Other",
+};
+
+function Blockers({ blockers }: { blockers: RunBlocker[] }) {
+  return (
+    <Section title="Blockers the task reported">
+      <ul className="list-disc space-y-1 pl-5">
+        {blockers.map((b, i) => (
+          <li key={i}>
+            <span className="font-medium">{BLOCKER_KIND_LABEL[b.kind]}:</span> {b.detail}
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
 function Verification({ checks }: { checks: BuildCheck[] }) {
   return (
     <Section title="Verification">
@@ -539,12 +567,12 @@ const STEP_VERBS: Record<RunStep, [going: string, done: string]> = {
   plan: ["Planning", "Planned"],
   build: ["Building", "Built"],
   review: ["Reviewing", "Reviewed"],
-  verify: ["Verifying", "Verified"],
-  scout: ["Scouting", "Scouted"],
-  sync: ["Syncing", "Synced"],
+  verify: ["Checking the deploy", "Deploy checked"],
+  scout: ["Checking models", "Models checked"],
+  sync: ["Updating from main", "Updated from main"],
   fix: ["Fixing", "Fixed"],
   "plan-project": ["Planning the project", "Planned the project"],
-  ideate: ["Ideating", "Ideated"],
+  ideate: ["Shaping an idea", "Idea shaped"],
   summarize: ["Summarizing", "Summarized"],
   "plan-epic": ["Drafting tickets", "Drafted tickets"],
   "draft-brief": ["Drafting the brief", "Drafted the brief"],
@@ -568,18 +596,18 @@ const STEP_TITLE: Record<RunStep, string> = {
   plan: "Plan",
   build: "Build",
   review: "Review",
-  verify: "Verify",
-  scout: "Scout",
-  sync: "Sync",
+  verify: "Post-deploy check",
+  scout: "Model check",
+  sync: "Update from main",
   fix: "Fix",
   "plan-project": "Plan the project",
-  ideate: "Ideate",
+  ideate: "Shape an idea",
   summarize: "Summarize",
   "plan-epic": "Draft an epic's tickets",
   "draft-brief": "Draft the brief",
   "brief-chat": "Brief chat turn",
   "plan-chat": "Plan chat turn",
-  "ideate-chat": "Ideate chat turn",
+  "ideate-chat": "Shape an idea chat turn",
   "milestone-chat": "Milestone interview turn",
   "refine-chat": "Refine chat turn",
   "epic-chat": "Epic draft turn",

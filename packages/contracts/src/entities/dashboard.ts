@@ -38,6 +38,8 @@ export const DashboardCost = z.object({
   tokensIn: z.number().int().nonnegative(),
   tokensOut: z.number().int().nonnegative(),
   turns: z.number().int().nonnegative(),
+  /** AI-676: chat turns that ended on their output cap, so their reply was cut off. */
+  cappedTurns: z.number().int().nonnegative().default(0),
   /** Summed percentage points; null when no task had a comparable reading. */
   quotaDelta: QuotaDelta,
 });

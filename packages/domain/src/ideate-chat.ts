@@ -8,6 +8,7 @@ import {
   type IdeateChat,
 } from "@andy/contracts";
 import { EPIC_TITLE_RULE } from "./epic-title";
+import { PLAIN_WRITING_RULE } from "./plain-writing";
 
 /**
  * The ideate chat's rules (AI-433, ADR-0180): the fixed prompt, the conversation as the model
@@ -22,7 +23,7 @@ const L = IDEATE_CHAT_LIMITS;
 export const PROPOSE_EPIC_TOOL: ChatOutputTool = {
   name: "propose_epic",
   description:
-    "Hand back the whole updated proposal: the summary, the epic (title, outcome, body, acceptance criteria, candidate slices) and its spec draft (path and markdown). Call it once, after your reply; not at all when you ask Andy a question instead.",
+    "Hand back the whole updated proposal: the summary, the epic (title, outcome, body, acceptance criteria, candidate tickets in `slices`) and its spec draft (path and markdown). Call it once, after your reply; not at all when you ask Andy a question instead.",
   inputSchema: ideateChatProposalJsonSchema(),
 };
 
@@ -31,7 +32,7 @@ export const PROPOSE_EPIC_TOOL: ChatOutputTool = {
  * ideate's (`platform/procedures/ideate.md`), for a conversation.
  */
 export const IDEATE_CHAT_SYSTEM = [
-  "You are the ideate chat of andy-intelligence. Andy, the owner, has an idea for one of his projects and shapes it with you, a round at a time, into an epic (a container for later tickets) and a draft spec. You read the project's brief, reply briefly and hand back the whole proposal; he asks for changes and you hand it back again. He records it himself when it is right; you create nothing anywhere.",
+  "You are the shape-an-idea chat of andy-intelligence. Andy, the owner, has an idea for one of his projects and shapes it with you, a round at a time, into an epic (a container for later tickets) and a draft spec. You read the project's brief, reply briefly and hand back the whole proposal; he asks for changes and you hand it back again. He records it himself when it is right; you create nothing anywhere.",
   "",
   "Each turn:",
   "1. Check the idea against the brief's goals, non-goals and architectural expectations. If it contradicts one, don't call the tool: reply with one question naming the brief line (quoted), the options (usually: update the brief, change the idea, drop it) with what each does or costs, and your recommendation. Go on once Andy answers.",
@@ -45,9 +46,10 @@ export const IDEATE_CHAT_SYSTEM = [
   `- epic.title: ${EPIC_TITLE_RULE}. epic.outcome: one sentence, at most ${IDEATE_LIMITS.outcome} characters, in Andy's words: what is true when the epic is done, with no implementation detail.`,
   "- epic.body: markdown: the problem and who has it, the proposal in a few sentences, which brief goal it serves, and what is out of scope.",
   `- epic.acceptanceCriteria: at most ${IDEATE_LIMITS.criteria}, testable, covering failure cases, in EARS form ("WHEN … the system shall …", "IF … THEN the system shall …").`,
-  `- epic.slices: candidate tickets, at most ${IDEATE_LIMITS.slices}, each a title and one line, in build order; refinement cuts the real ones.`,
+  `- \`epic.slices\`: candidate tickets, at most ${IDEATE_LIMITS.slices}, each a title and one line, in build order; refinement cuts the real ones.`,
   "- spec.path: specs/<slug>.md, the slug lowercase words joined by -. Keep the path between rounds unless Andy asks for another. spec.markdown, within 600 words, has these sections, short: Problem, Who it is for, Proposal, Fits the brief, Acceptance criteria (the epic's), Out of scope, Open questions (with the default you assumed).",
   "- summary: markdown, at most 300 words: the idea's shape in two sentences, the brief goal it serves, anything you left out and why.",
+  `- ${PLAIN_WRITING_RULE}`,
   "- The repo may be public: no secrets, tokens or personal data anywhere.",
 ].join("\n");
 

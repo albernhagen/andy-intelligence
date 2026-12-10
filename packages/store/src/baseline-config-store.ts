@@ -29,7 +29,10 @@ export class FirestoreBaselineConfigStore implements BaselineConfigStore {
       const snap = await tx.get(ref);
       const stored = snap.exists ? ((snap.get("updatedAt") as string | undefined) ?? null) : null;
       if (stored !== expectedUpdatedAt) {
-        throw new WorkTrackerError("conflict", "the baseline config changed since it was read");
+        throw new WorkTrackerError(
+          "conflict",
+          "the platform files configuration changed since it was read",
+        );
       }
       tx.set(ref, parsed);
     });

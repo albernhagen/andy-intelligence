@@ -15,7 +15,10 @@ export class InMemoryBaselineConfigStore implements BaselineConfigStore {
     const parsed = BaselineConfig.parse(config);
     const stored = this.configs.get(parsed.projectId)?.updatedAt ?? null;
     if (stored !== expectedUpdatedAt) {
-      throw new WorkTrackerError("conflict", "the baseline config changed since it was read");
+      throw new WorkTrackerError(
+        "conflict",
+        "the platform files configuration changed since it was read",
+      );
     }
     this.configs.set(parsed.projectId, parsed);
     return structuredClone(parsed);

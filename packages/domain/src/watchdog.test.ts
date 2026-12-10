@@ -299,7 +299,7 @@ describe("RunService watchdog", () => {
     const advice = needsYouAdvice(flagged)!;
     expect(advice).toMatchObject({
       platform: false,
-      headline: "The refine task's report points to an executor limit",
+      headline: "The refine task's report points to a platform limit",
     });
     expect(needsYouAction(advice, null)).toMatchObject({ kind: "start", step: "refine" });
     expect(await lastComment()).toMatch(/Check the task log, then start it again\.$/);
@@ -434,7 +434,7 @@ describe("RunService watchdog", () => {
     expect(await offline.checkDeadline(run.id)).toBe("flagged");
     expect(await runs.get(run.id)).toMatchObject({
       status: "failed",
-      error: "the agent task couldn't be checked: no executor",
+      error: "the agent task couldn't be checked: GitHub isn't connected",
     });
     expect((await ticket()).needsAttention).toBe(true);
   });

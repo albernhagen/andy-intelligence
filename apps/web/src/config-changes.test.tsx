@@ -52,6 +52,12 @@ describe("config proposals in the inbox", () => {
     expect(within(card).getByText("From review findings")).toBeTruthy();
     expect(card.querySelector("b, strong")).toBeNull();
     expect(card.textContent).not.toContain("evil.example");
+    // AI-680: the card opens with exactly what changes and what Accept does.
+    expect(within(card).getByTestId("proposal-change").textContent).toMatch(
+      /^Adds a rule to AGENTS\.md: Every changed branch of domain logic gets a test, the error path included, before the PR opens\. Accepting opens a PR in .+ with that text, for you to merge\.$/,
+    );
+    const text = card.textContent;
+    expect(text.indexOf("Adds a rule to AGENTS.md")).toBeLessThan(text.indexOf("Why it came up"));
     // AI-631: the problem, its numbers, the PRs as links, and a recommendation lead the card.
     expect(card.textContent).toContain(
       "PR reviews flagged missing-test (changes without tests) 3 times on 3 of the 3 recent PRs with review findings (100%). 3 PRs were held by a blocking finding.",

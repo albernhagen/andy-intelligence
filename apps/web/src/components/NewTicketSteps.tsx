@@ -53,14 +53,14 @@ export function RefineStep({ created, onNext }: { created: Ticket; onNext: () =>
       {refineChatApplies(ticket) && <RefineChat ticket={ticket} />}
       {refined && (
         <p role="status" className="text-sm">
-          Applied. {ticket.key} meets its Definition of Ready and is{" "}
+          Applied. {ticket.key} meets its Ready checklist and is{" "}
           {ticket.stage === "ready" ? "Ready" : ticket.stage}.
         </p>
       )}
       {!refined && ticket.needsAttention && (
         <p role="status" className="text-sm text-muted-foreground">
-          {ticket.key} needs you: open questions wait in your inbox, or its Definition of Ready
-          still misses fields (Start lists them).
+          {ticket.key} needs you: open questions wait in your inbox, or its Ready checklist still
+          misses fields (Start lists them).
         </p>
       )}
       {error && <QueryError error={error} what="the new ticket" />}
@@ -160,7 +160,7 @@ export function StartStep({ created, onDone }: { created: Ticket; onDone: () => 
     <div className="grid gap-3">
       {missing.length > 0 && (
         <p className="text-sm text-muted-foreground">
-          Definition of Ready still misses: {missing.join(", ")}.
+          Ready checklist still misses: {missing.join(", ")}.
         </p>
       )}
       <OptionCards

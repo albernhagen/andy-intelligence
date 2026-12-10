@@ -87,14 +87,14 @@ export function launchProblems(
 
   if (epic.type !== "epic") add("not_epic", epic.key, `${epic.key} is not an epic`);
   const stories = launchStories(children);
-  if (stories.length === 0) add("no_stories", epic.key, `${epic.key} has no open stories`);
+  if (stories.length === 0) add("no_stories", epic.key, `${epic.key} has no open tickets`);
   // Over the cap, the stories aren't checked one by one (their facts aren't read either).
   const tooMany = stories.length > NIGHT_LIMITS.maxStories;
   if (tooMany) {
     add(
       "too_many_stories",
       epic.key,
-      `${epic.key} has ${stories.length} open stories; at most ${NIGHT_LIMITS.maxStories}`,
+      `${epic.key} has ${stories.length} open tickets; at most ${NIGHT_LIMITS.maxStories}`,
     );
   }
   for (const { ticket, openQuestions, plan } of tooMany ? [] : stories) {

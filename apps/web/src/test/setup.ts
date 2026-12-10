@@ -20,6 +20,14 @@ if (typeof Element !== "undefined") {
   Element.prototype.scrollIntoView ??= () => {};
 }
 
+// AI-705: the shell's new-version check reads /health; tests have no server, so it answers 404
+// (no prompt) instead of reaching for the network.
+const realFetch = globalThis.fetch;
+globalThis.fetch = (input, init) =>
+  String(input instanceof Request ? input.url : input).endsWith("/health")
+    ? Promise.resolve(new Response(null, { status: 404 }))
+    : realFetch(input, init);
+
 afterEach(() => {
   cleanup();
   // The remembered project scope (lib/scope.ts) must not leak between tests.

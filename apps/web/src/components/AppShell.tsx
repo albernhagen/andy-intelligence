@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { PhonePauseButton } from "@/components/DispatchControls";
 import { LiveUpdatesBanner } from "@/components/LiveUpdatesBanner";
+import { NewVersionBanner } from "@/components/NewVersionBanner";
 import { QuotaBanner } from "@/components/QuotaBanner";
 import { QuotaGauge, QuotaMeters } from "@/components/QuotaGauge";
 import { Kbd } from "@/components/ui/kbd";
@@ -42,6 +43,7 @@ import {
   type Scope,
   type Section,
 } from "@/lib/scope";
+import type { NewKind } from "@/lib/shortcuts";
 import { destinations, settingsLinks, type NavItem } from "@/lib/shell-routes";
 import {
   PROJECT_SETTINGS_SECTIONS,
@@ -55,7 +57,7 @@ import { KeyTile, ProjectMark } from "@/components/ProjectMark";
 import { cn } from "@/lib/utils";
 import { Brand, LogoMark } from "@/components/Logo";
 import { WriteProgress } from "@/components/WriteProgress";
-import { NewTicketButton, NewTicketDialog } from "@/components/NewTicketDialog";
+import { NewButton, NewDialog } from "@/components/NewDialog";
 
 /** Extra header controls from outside the router (the signed-in App adds Sign out). */
 export const HeaderEndContext = createContext<ReactNode>(null);
@@ -89,8 +91,16 @@ function ShellLayout() {
   const phone = useIsPhone();
   const headerEnd = useContext(HeaderEndContext);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [newTicketOpen, setNewTicketOpen] = useState(false);
-  const openNewTicket = () => setNewTicketOpen(true);
+  // The New dialog (AI-632, AI-682): open, and which kind it starts on.
+  const [newOpen, setNewOpen] = useState(false);
+  const [newKind, setNewKind] = useState<NewKind>("ticket");
+  const openNew = (what: NewKind = "ticket") => {
+    // A shortcut pressed while it is open must not restart it mid-flow (PR 693 review).
+    if (newOpen) return;
+    setNewKind(what);
+    setNewOpen(true);
+  };
+  const openNewTicket = () => openNew("ticket");
   const links = destinations(scope, pathname, section);
   const settings = settingsLinks(scope, pathname);
   const shortcuts = (
@@ -101,9 +111,9 @@ function ShellLayout() {
         section={section}
         paletteOpen={paletteOpen}
         setPaletteOpen={setPaletteOpen}
-        openNewTicket={openNewTicket}
+        openNew={openNew}
       />
-      <NewTicketDialog open={newTicketOpen} onOpenChange={setNewTicketOpen} scope={scope} />
+      <NewDialog open={newOpen} onOpenChange={setNewOpen} scope={scope} initialKind={newKind} />
     </>
   );
 
@@ -121,6 +131,7 @@ function ShellLayout() {
           </div>
         </header>
         <WriteProgress />
+        <NewVersionBanner />
         <LiveUpdatesBanner />
         <QuotaBanner />
         <main className="px-4 py-4 pb-[calc(5rem+env(safe-area-inset-bottom))]">
@@ -150,6 +161,7 @@ function ShellLayout() {
       />
       <div className="min-w-0 flex-1">
         <WriteProgress />
+        <NewVersionBanner />
         <LiveUpdatesBanner />
         <QuotaBanner />
         <main className="px-4 py-4 sm:px-6">
@@ -201,7 +213,7 @@ function Sidebar(props: {
     <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col overflow-y-auto border-r border-border bg-muted px-2 py-3">
       <Brand className="mb-2 h-8 px-2" />
       <ProjectPicker scope={scope} section={section ?? "inbox"} wide />
-      <NewTicketButton className="mx-2 mt-2" onClick={openNewTicket} />
+      <NewButton className="mx-2 mt-2" onClick={openNewTicket} />
       <nav aria-label="Main" aria-busy={!counts} className="mt-2 flex flex-col gap-0.5">
         {links.map((l) => (
           <SideLink key={l.label} item={l} count={l.label === "Inbox" ? inboxCount : null} />

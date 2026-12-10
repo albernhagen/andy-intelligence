@@ -118,7 +118,7 @@ export function readingsForDispatch(readings: QuotaReading[], now: Date): QuotaR
   return readings.filter((r) => !r.discarded && isRecent(r, now.getTime()));
 }
 
-/** The readings holding dispatch at the reserve: those `quotaStatus` puts at `pause` for it. */
+/** The readings holding auto-build at the reserve: those `quotaStatus` puts at `pause` for it. */
 export function readingsAtReserve(
   readings: QuotaReading[],
   now: Date,
@@ -190,7 +190,7 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
 }
 
 /**
- * Andy's clear of a quota idle (AI-74): discards the readings holding dispatch at the reserve, so
+ * Andy's clear of a quota idle (AI-74): discards the readings holding auto-build at the reserve, so
  * quota reads unknown until the next reading and dispatch resumes under its other caps. The
  * readings stay, marked with who and when; each clear is kept in the store's history. At most
  * one clear per reading: the store refuses a reading already discarded. It also serves the
@@ -236,7 +236,7 @@ export class QuotaClearer {
     if (cleared.length === 0) {
       throw new DomainError(
         "not_clearable",
-        "No quota reading is holding dispatch at the reserve: nothing to clear",
+        "No quota reading is holding auto-build at the reserve: nothing to clear",
       );
     }
     log("INFO", "quota idle cleared", {

@@ -81,7 +81,7 @@ export function registerReleaseRequestTools(
     "list_release_requests",
     {
       description:
-        "Lists a project's promote and rollback requests, newest first (default 20, at most 50): who asked, what will serve, the workflow run, and the status (requested, dispatched, started, succeeded, failed, cancelled, ended_unreported or dispatch_failed, with the reason). Read-only.",
+        "Lists a project's promote and rollback requests, newest first (default 20, at most 50): who asked, what will serve, the workflow run, and the status (requested, `dispatched`, started, succeeded, failed, cancelled, ended_unreported or dispatch_failed, with the reason). Read-only.",
       inputSchema: ListInput,
       annotations: { readOnlyHint: true },
     },

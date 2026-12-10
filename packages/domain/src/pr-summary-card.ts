@@ -19,7 +19,8 @@ import { ticketKeyFor } from "./pull-requests";
  * written by the control plane into the description of PRs in every registered repo, so build,
  * App and session PRs here and in managed projects show the same facts: the ticket deep-linked
  * to the web UI, its epic and milestone, the model and tier of its agent tasks, what they cost,
- * risk and acceptance criteria. Rewritten on PR events, so cost and stage stay current.
+ * risk and acceptance criteria. Rewritten when a PR opens, reopens, turns ready or merges, so
+ * stage and cost are current at review and final at merge; pushes and edits only restore it.
  *
  * Text from tickets and milestones is untrusted: every piece is escaped (`cell`) so it can't
  * break the table, ping anyone, reference or close an issue, link out, add HTML or read as a
@@ -306,12 +307,17 @@ export function withPrCard(body: string, card: string): string {
   return `${body.slice(0, at)}\n\n${card}\n${body.slice(at)}`;
 }
 
-/** PR actions that rewrite the card: the ones that change what it shows, or could remove it. */
-const REFRESH_ACTIONS = ["opened", "reopened", "ready_for_review", "synchronize", "edited"];
+/** PR actions that rewrite the card: the ones that change what it shows (merges too). */
+const REFRESH_ACTIONS = ["opened", "reopened", "ready_for_review"];
+/**
+ * Frequent actions that only restore a missing card (an edit removed it, or an earlier write
+ * failed): one GitHub read, and no store read while the card is there (AI-710's read budget).
+ */
+const RESTORE_ACTIONS = ["synchronize", "edited"];
 
 export interface PrCardResult {
   result: "written" | "unchanged" | "ignored";
-  reason?: "action" | "fork" | "no_key" | "no_ticket" | "missing" | "skipped";
+  reason?: "action" | "fork" | "no_key" | "no_ticket" | "missing" | "skipped" | "present";
   ticket?: string;
 }
 
@@ -319,7 +325,7 @@ export interface PrCardDeps {
   tracker: Pick<WorkTracker, "getTicketByKey" | "getTicket">;
   runs: Pick<RunStore, "listForTicket">;
   milestones: Pick<MilestoneStore, "get"> | null;
-  codeHost: Pick<CodeHost, "editPullRequestBody">;
+  codeHost: Pick<CodeHost, "editPullRequestBody" | "getPullRequestDetails">;
   appUrl: string;
 }
 
@@ -332,7 +338,7 @@ export class PrSummaryCards {
     if (record.kind !== "pull_request") return false;
     const pr = record.pullRequest;
     if (record.action === "closed") return pr.state === "merged";
-    return REFRESH_ACTIONS.includes(record.action) && pr.state === "open";
+    return [...REFRESH_ACTIONS, ...RESTORE_ACTIONS].includes(record.action) && pr.state === "open";
   }
 
   async refresh(record: CodeHostEvent, project: Project): Promise<PrCardResult> {
@@ -343,6 +349,13 @@ export class PrSummaryCards {
     if (pr.fromFork) return { result: "ignored", reason: "fork" };
     const key = ticketKeyFor(project.key, pr);
     if (!key) return { result: "ignored", reason: "no_key" };
+    if (RESTORE_ACTIONS.includes(record.action)) {
+      const details = await this.deps.codeHost.getPullRequestDetails(record.repo, pr.number);
+      if (!details) return { result: "ignored", reason: "missing", ticket: key };
+      if (details.body.includes(START_PREFIX)) {
+        return { result: "ignored", reason: "present", ticket: key };
+      }
+    }
     const ticket = await this.deps.tracker.getTicketByKey(project.id, key);
     if (!ticket) return { result: "ignored", reason: "no_ticket", ticket: key };
 

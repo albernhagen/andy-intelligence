@@ -849,7 +849,7 @@ describe("mergedStories and morningPrBody", () => {
       [{ key: "AI-2", pullRequest: "https://x/pull/1", at: launch.startedAt, sha: null }],
     );
     expect(body).toContain("| AI-2 | not reported | https://x/pull/1 |");
-    expect(body).toContain("every story finished");
+    expect(body).toContain("every ticket finished");
     // AI-125: the PR points at the morning report on the epic.
     expect(body).toContain(
       "The morning report (what merged, what stopped and why, night assumptions, cost) is a comment on https://x/p/ai/t/AI-1.",

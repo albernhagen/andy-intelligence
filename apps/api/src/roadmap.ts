@@ -8,11 +8,12 @@ import {
   Workflow,
   WorkflowActor,
 } from "@andy/contracts";
-import type {
-  ProjectRoadmap as ProjectRoadmapValue,
-  RoadmapEpic as RoadmapEpicValue,
-  Roadmap as RoadmapValue,
-  RoadmapReader,
+import {
+  type ProjectReadCache,
+  type ProjectRoadmap as ProjectRoadmapValue,
+  type RoadmapEpic as RoadmapEpicValue,
+  type Roadmap as RoadmapValue,
+  type RoadmapReader,
 } from "@andy/domain";
 import { signedIn, type AuthEnv } from "./auth";
 import type { ProjectAccess } from "./project-access";
@@ -194,6 +195,7 @@ export function registerRoadmapRoutes(
   app: OpenAPIHono<AuthEnv>,
   roadmap: RoadmapReader,
   access: ProjectAccess,
+  readCache: ProjectReadCache | null = null,
 ): void {
   app.openapi(projectRoute, async (c) => {
     const { actor } = signedIn(c.get("identity"));
@@ -204,10 +206,16 @@ export function registerRoadmapRoutes(
 
   app.openapi(allRoute, async (c) => {
     const { actor } = signedIn(c.get("identity"));
-    return c.json(await roadmap.all((projectId) => access.canRead(actor, projectId)), 200);
+    const load = () => roadmap.all((projectId) => access.canRead(actor, projectId));
+    // AI-708: polled every 60 s (5 s while a draft runs) at a median 38 reads. Kept per caller
+    // for one value of the all-projects counter, a minute at most, as the inbox is (AI-707).
+    const body = readCache
+      ? await readCache.allProjects(`roadmap:${JSON.stringify(actor)}`, load)
+      : await load();
+    return c.json(body, 200);
   });
 }
 
 /** Listed in `api-routes.ts` (AI-145). */
 export const apiRoutes: RouteModule = (app, s) =>
-  registerRoadmapRoutes(app, s.roadmap, s.deps.projectAccess);
+  registerRoadmapRoutes(app, s.roadmap, s.deps.projectAccess, s.readCache);

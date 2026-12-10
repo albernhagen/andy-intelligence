@@ -62,7 +62,7 @@ test("GivenThePhoneBoard_WhenAViewIsPicked_ThenTheUrlKeepsItAndOptionsHoldTheRes
   await expect(page.getByRole("switch", { name: "Group by epic" })).toBeHidden();
   await page.getByRole("button", { name: "Options" }).click();
   await expect(page.getByRole("switch", { name: "Group by epic" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Ideate" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Shape an idea" })).toBeVisible();
   // A filter on still shows once Options closes: its count on the button.
   await page.getByRole("switch", { name: "Group by epic" }).click();
   await page.getByRole("button", { name: "Options" }).click();

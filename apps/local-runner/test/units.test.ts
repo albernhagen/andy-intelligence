@@ -111,7 +111,7 @@ describe("local-runner login", () => {
     const security = stubSecurity();
     await expect(
       login(ACCOUNT, { securityCommand: security.script, promptInput: "hunter2\n" }),
-    ).rejects.toThrow(/isn't a runner secret/);
+    ).rejects.toThrow(/isn't a local runner secret/);
     expect(security.items()).toEqual({});
   });
 
@@ -160,6 +160,17 @@ describe("agent arguments", () => {
     expect(args).toContain("--strict-mcp-config");
     expect(args).not.toContain("--mcp-config");
     expect(args).not.toContain("--dangerously-skip-permissions");
+  });
+
+  it("GivenARouteEffort_WhenBuildingTheAgentArgs_ThenEffortIsPassedOnlyWhenSet", () => {
+    const base = { model: "m", maxTurns: 3, settingsPath: "/x/s.json", schema: null };
+    const args = agentArgs({ ...base, effort: "high" });
+    expect(args.slice(args.indexOf("--effort"), args.indexOf("--effort") + 2)).toEqual([
+      "--effort",
+      "high",
+    ]);
+    expect(agentArgs({ ...base, effort: null })).not.toContain("--effort");
+    expect(agentArgs(base)).not.toContain("--effort");
   });
 
   it("GivenTheRunnersEnvironment_WhenBuildingTheAgents_ThenOnlyTheAllowlistPasses", () => {

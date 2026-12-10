@@ -116,7 +116,7 @@ test("setup: confirm model routing on a phone", async ({ page }) => {
   await expect(page).toShowScreen("phone-setup-model-routing.png", { fullPage: true });
 });
 
-/** AI-566: the App's steps run on their own; only the baseline PR is Andy's so far. */
+/** AI-566: the App's steps run on their own; only the platform files PR is Andy's so far. */
 const APP_AT_WORK = onboardingFixture({
   baseline_pr: "not_yet",
   repo_settings: "not_yet",
@@ -125,7 +125,7 @@ const APP_AT_WORK = onboardingFixture({
 });
 
 test("setup: the system's steps are progress lines, Andy's the cards", async ({ page }) => {
-  await openStep(page, APP_AT_WORK, "Merge the baseline PR");
+  await openStep(page, APP_AT_WORK, "Merge the platform files PR");
   const card = page.locator('section[aria-labelledby="step-baseline_pr-title"]');
   await expect(card.getByText(/^Step 1 of \d+/)).toBeVisible();
   const progress = page.getByRole("region", { name: "What the system does" });

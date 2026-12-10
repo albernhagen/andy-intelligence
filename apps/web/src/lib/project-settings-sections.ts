@@ -16,8 +16,8 @@ export const PROJECT_SETTINGS_SECTIONS = [
   { id: "notifications", title: "Notifications", what: "When this project emails you." },
   {
     id: "baseline",
-    title: "Baseline",
-    what: "Each baseline item followed, off or kept local (with why), and each repo's version and drift.",
+    title: "Platform files",
+    what: "Each platform file and rule followed, off or kept local (with why), and each repo's version and out-of-date files.",
   },
   { id: "logo", title: "Logo", what: "The mark shown wherever this project is named." },
   {
@@ -47,6 +47,11 @@ export function projectSettingsSection(hash: string): ProjectSettingsSectionId {
   return PROJECT_SETTINGS_SECTIONS.some((s) => s.id === id)
     ? (id as ProjectSettingsSectionId)
     : DEFAULT_PROJECT_SETTINGS_SECTION;
+}
+
+/** AI-695: the hash a `/settings/<section>` path opens: a known or renamed section, else the default. */
+export function settingsSectionHash(section: string): ProjectSettingsSectionId {
+  return projectSettingsSection(section.toLowerCase());
 }
 
 /** Baseline's count in the settings nav and section header (AI-586): items off or kept local. */

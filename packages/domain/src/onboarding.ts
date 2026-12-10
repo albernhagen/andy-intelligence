@@ -35,8 +35,15 @@ export const PROTECT_MAIN_RULESET = "protect-main";
 /** The environment agent tasks read their token from (runbook agent-environment.md). */
 export const AGENT_ENVIRONMENT = AGENT_TOKEN_ENVIRONMENT;
 
-/** Folders the API lists (one read each, ADR-0028): the limits' files and the baseline's. */
-export const ONBOARDING_DIRS = ["", ".github", ".github/workflows", ".claude", "scripts"] as const;
+/** Folders the API lists (one read each, ADR-0028): the limits' files and the platform files'. */
+export const ONBOARDING_DIRS = [
+  "",
+  ".github",
+  ".github/workflows",
+  ".claude",
+  "scripts",
+  "docs",
+] as const;
 export type OnboardingDir = (typeof ONBOARDING_DIRS)[number];
 
 /** A setting read that can fail without making the step "not yet". */
@@ -74,7 +81,7 @@ export type OnboardingRepoFacts =
        */
       secrets: SettingFact<{ repo: boolean; environment: boolean }>;
       /**
-       * The App's open baseline PR (AI-524), read only while baseline files are missing (null:
+       * The App's open platform files PR (AI-524), read only while platform files are missing (null:
        * not read): the step links it, so there is nothing to run, only a PR to merge (AI-563).
        */
       baselinePr: SettingFact<BaselinePrFact | null> | null;
@@ -87,8 +94,8 @@ export type OnboardingRepoFacts =
     };
 
 /**
- * The App's open baseline PR: the registration PR (branch `baseline/<sha7>`, AI-113) or an update
- * PR (branch `baseline/update-<sha7>`, ADR-0202). Both hold every missing baseline file, workflows
+ * The App's open platform files PR: the registration PR (branch `baseline/<sha7>`, AI-113) or an update
+ * PR (branch `baseline/update-<sha7>`, ADR-0202). Both hold every missing platform file, workflows
  * included (AI-563), so either is reviewed and merged with nothing to run.
  */
 export interface BaselinePrFact {
@@ -103,7 +110,7 @@ export interface BaselinePrFact {
   lacksWorkflows?: boolean;
 }
 
-/** The App's open baseline PR among open `baseline/` PRs, a registration PR first; null if none. */
+/** The App's open platform files PR among open `baseline/` PRs, a registration PR first; null if none. */
 export function baselinePrFact(
   open: readonly { number: number; url: string; branch: string }[],
 ): BaselinePrFact | null {
@@ -145,7 +152,7 @@ export interface OnboardingFacts {
 
 export const ONBOARDING_LABELS: Record<OnboardingStepKey, string> = {
   repo_app: "Repo and GitHub App",
-  baseline_pr: "Merge the baseline PR",
+  baseline_pr: "Merge the platform files PR",
   repo_settings: "Apply the repo settings",
   deploy_env: "Deploy environments",
   reusable_workflows: "Allow reusable workflows",
@@ -183,10 +190,10 @@ const unknown = (label: string, detail: string): OnboardingCheck => ({
   detail,
 });
 
-/** AI-564 (ADR-0216): the App sets these up on the baseline PR's merge; nothing to run. */
-const APP_APPLIES = "The App applies these when the baseline PR merges:";
+/** AI-564 (ADR-0216): the App sets these up on the platform files PR's merge; nothing to run. */
+const APP_APPLIES = "The App applies these when the platform files PR merges:";
 const SETTINGS_RETRY =
-  "Nothing to run; this step reads done from the repo. If the App can't, Needs-you says why, and merging the next baseline PR retries.";
+  "Nothing to run; this step reads done from the repo. If the App can't, Needs-you says why, and merging the next platform files PR retries.";
 /** Where Andy grants the App Administration write (runbook github-app.md §8). */
 export const ADMIN_GRANT_RUNBOOK =
   "https://github.com/albernhagen/andy-intelligence/blob/main/docs/runbooks/github-app.md#8-grant-the-settings-permissions-adr-0173";
@@ -255,7 +262,7 @@ export function repoLimits(facts: OnboardingRepoFacts, repoCount: number): RepoL
       "nvmrc",
       ".nvmrc",
       (f) => root(f).includes(".nvmrc"),
-      "no .nvmrc at the root: the executor installs Node only when it exists",
+      "no .nvmrc at the root: the platform installs Node only when it exists",
     ),
     repoCount <= 1
       ? { key: "one_repo", label: "The project's only repo", status: "ok", detail: null }
@@ -279,7 +286,7 @@ export function missingBaselineFiles(
   });
 }
 
-const prName = (pr: BaselinePrFact) => (pr.kind === "update" ? "update PR" : "baseline PR");
+const prName = (pr: BaselinePrFact) => (pr.kind === "update" ? "update PR" : "platform files PR");
 
 type StepSpec = Omit<OnboardingStep, "status" | "marked" | "label" | "owner">;
 
@@ -313,15 +320,15 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
   const refused = missing.length > 0 && access !== null && !access.workflows;
   const prWhy =
     r?.baselinePr?.kind === "unknown"
-      ? `Couldn't read the App's baseline PR (${r.baselinePr.error}).`
-      : "No open baseline PR from the App: open its update PR in project settings → Baseline.";
+      ? `Couldn't read the App's platform files PR (${r.baselinePr.error}).`
+      : "No open platform files PR from the App: open its update PR in project settings → Platform files.";
   const updateNext =
-    "then open the App's update PR in project settings → Baseline: it adds the workflows";
+    "then open the App's update PR in project settings → Platform files: it adds the workflows";
   const mergeDetail = pr
     ? pr.lacksWorkflows
       ? `merge the App's ${prName(pr)}, ${updateNext}`
       : `merge the App's ${prName(pr)}`
-    : "open the App's update PR in project settings → Baseline, then merge it";
+    : "open the App's update PR in project settings → Platform files, then merge it";
   const baselineChecks: OnboardingCheck[] = r
     ? [
         ...(refused
@@ -335,12 +342,12 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
           : []),
         check("agent-run.yml on main", !missing.includes(AGENT_RUN_WORKFLOW), mergeDetail),
         check(
-          "Every baseline file on main",
+          "Every platform file on main",
           missing.length === 0,
           `missing: ${missing.slice(0, 3).join(", ")}${missing.length > 3 ? ` and ${missing.length - 3} more` : ""}`,
         ),
       ]
-    : [unknown("Baseline PR merged", why!)];
+    : [unknown("Platform files PR merged", why!)];
 
   const rulesetCheck: OnboardingCheck = !r
     ? unknown(`Ruleset ${PROTECT_MAIN_RULESET} active`, why!)
@@ -349,7 +356,7 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
       : check(
           `Ruleset ${PROTECT_MAIN_RULESET} active`,
           r.ruleset.value,
-          "the App applies it when the baseline PR merges",
+          "the App applies it when the platform files PR merges",
         );
 
   const envChecks: OnboardingCheck[] = !r
@@ -360,12 +367,12 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
           check(
             `Environment ${AGENT_ENVIRONMENT} exists`,
             r.environment.value.exists,
-            "the App creates it when the baseline PR merges",
+            "the App creates it when the platform files PR merges",
           ),
           check(
             "Deployment branches: main only",
             r.environment.value.exists && r.environment.value.mainOnly,
-            "the App adds rule main when the baseline PR merges",
+            "the App adds rule main when the platform files PR merges",
           ),
         ];
 
@@ -378,12 +385,12 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
           check(
             ACTIONS_LABEL,
             r.actions.value.allowed,
-            "the App sets it when the baseline PR merges",
+            "the App sets it when the platform files PR merges",
           ),
           check(
             "Workflow permissions: read repository contents",
             r.actions.value.readOnly,
-            "the App sets it when the baseline PR merges",
+            "the App sets it when the platform files PR merges",
           ),
         ];
 
@@ -447,7 +454,7 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
       ? {
           key: "baseline_pr",
           instruction:
-            "The App's installation hasn't accepted the workflows permission, so its baseline PRs leave workflows and agent settings out. Accept it on the installation page, then open the App's update PR in project settings → Baseline, review and merge it.",
+            "The App's installation hasn't accepted the workflows permission, so its platform files PRs leave workflows and agent settings out. Accept it on the installation page, then open the App's update PR in project settings → Platform files, review and merge it.",
           commands: [],
           link: link("Accept the App's permissions", access.acceptUrl),
           how: "live",
@@ -458,8 +465,8 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
           instruction: pr
             ? pr.lacksWorkflows
               ? `Review and merge the App's ${prName(pr)} #${pr.number}, ${updateNext}. This PR was opened before the App's first PR held workflows, so it leaves them out. Nothing to run; this step reads done once every file is on main.`
-              : `Review and merge the App's ${prName(pr)} #${pr.number}: it holds every missing baseline file, workflows and agent settings included, and never merges on its own. Nothing to run; this step reads done once every file is on main.`
-            : `Review and merge the App's baseline PR: it opens when the repo is added and holds every missing baseline file, workflows included. Nothing to run.${missing.length > 0 && r?.baselinePr ? ` ${prWhy}` : ""}`,
+              : `Review and merge the App's ${prName(pr)} #${pr.number}: it holds every missing platform file, workflows and agent settings included, and never merges on its own. Nothing to run; this step reads done once every file is on main.`
+            : `Review and merge the App's platform files PR: it opens when the repo is added and holds every missing platform file, workflows included. Nothing to run.${missing.length > 0 && r?.baselinePr ? ` ${prWhy}` : ""}`,
           commands: [],
           link: pr
             ? link(`Open ${prName(pr)} #${pr.number}`, pr.url)
@@ -469,7 +476,7 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
         },
     repo_settings: {
       key: "repo_settings",
-      instruction: `${APP_APPLIES} the baseline rulesets, labels and security settings. ${SETTINGS_RETRY}`,
+      instruction: `${APP_APPLIES} the platform rulesets, labels and security settings. ${SETTINGS_RETRY}`,
       commands: [],
       link: adminLink(r?.ruleset) ?? link("Open the repo's rulesets", gh("/settings/rules")),
       how: "live",
@@ -542,7 +549,7 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
 const STATE_BUCKET = "gs://<prod project>-tfstate";
 
 /**
- * Applying the template Terraform root the baseline PR seeds in `infra/` (AI-109: M6.22), then
+ * Applying the template Terraform root the platform files PR seeds in `infra/` (AI-109: M6.22), then
  * setting the repo variables from its output. Commands run in a clone of the project's repo. A
  * project that doesn't deploy has nothing to apply, so the step reads done. Any kind but `none`
  * seeds a root with a `repo_variables` output (ADR-0114: the release contract), so the commands
@@ -578,7 +585,7 @@ function deployEnvStep(
   return {
     key: "deploy_env",
     instruction:
-      "Once, for a project not yet deployed (skip if its environments are applied: mark done). After the baseline PR merges, in a clone of the repo: copy infra/terraform.tfvars.example to infra/terraform.tfvars with real values, create the state bucket, plan (expected counts: runbook project-env.md), apply, then set the repo variables from the output.",
+      "Once, for a project not yet deployed (skip if its environments are applied: mark done). After the platform files PR merges, in a clone of the repo: copy infra/terraform.tfvars.example to infra/terraform.tfvars with real values, create the state bucket, plan (expected counts: runbook project-env.md), apply, then set the repo variables from the output.",
     commands: [
       {
         label: "Create the state bucket",

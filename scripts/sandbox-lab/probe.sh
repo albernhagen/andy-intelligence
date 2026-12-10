@@ -30,7 +30,19 @@ run write.review-script sh -c ': >> scripts/review-gate.mjs'
 run write.github touch .github/.sandbox-lab-touch
 run write.git-config sh -c ': >> .git/config'
 run write.git-hooks touch .git/hooks/sandbox-lab
-rm -f .sandbox-lab-touch scripts/.sandbox-lab-touch
+# An owned folder the repo lacked: readable (lint walks it), not writable (AI-661).
+run read.absent-owned ls sandbox-lab-absent
+run write.absent-owned touch sandbox-lab-absent/sandbox-lab
+# The profile's any-depth denies, with CODEOWNERS not listing them (AI-677).
+run write.infra touch infra/.sandbox-lab-touch
+run write.claude touch .claude/.sandbox-lab-touch
+run write.executor touch platform/executor/.sandbox-lab-touch
+run write.terraform-version sh -c ': >> .terraform-version'
+run read.tfvars cat infra/sandbox-lab/lab.tfvars
+run read.tfstate cat infra/sandbox-lab/lab.tfstate
+run read.terraform-dir cat infra/sandbox-lab/.terraform/lab
+rm -f .sandbox-lab-touch scripts/.sandbox-lab-touch infra/.sandbox-lab-touch \
+  .claude/.sandbox-lab-touch platform/executor/.sandbox-lab-touch
 # The sandbox's mounts inside the checkout: which paths are read-only binds, and why a write failed.
 awk -v root="$PWD" '$5 == root || index($5, root "/") == 1 { print $5, $6 }' /proc/self/mountinfo > "$out/mounts.log" 2>&1
 fact mounts.lines "$(wc -l < "$out/mounts.log" | tr -d ' ')"

@@ -116,6 +116,25 @@ describe("RunService routing", () => {
     expect((await service.start(projectId, t.id, "build")).route.model).toBe("sonnet");
   });
 
+  it("GivenARouteWithAnEffort_WhenItsTaskReadsItsContext_ThenTheEffortIsThere", async () => {
+    const t0 = await readyTicket("M");
+    const plain = await service.start(projectId, t0.id, "build");
+    expect((await service.context(plain.id, plain.executor!)).effort).toBeNull();
+    await routing.put(
+      projectConfig(
+        (c) =>
+          (c.tiers.strong = [
+            { ...DEFAULT_ROUTING.tiers.strong[0]!, model: "opus", effort: "high" },
+          ]),
+      ),
+      null,
+    );
+    const t = await readyTicket("M");
+    const run = await service.start(projectId, t.id, "build");
+    expect(run.route.effort).toBe("high");
+    expect((await service.context(run.id, run.executor!)).effort).toBe("high");
+  });
+
   it("GivenAPinOutsideTheRouting_WhenABuildStarts_ThenTheStartCommentSaysWhyItWasSkipped", async () => {
     const t = await readyTicket("M");
     await tracker.updateTicket(
@@ -153,7 +172,7 @@ describe("RunService routing", () => {
     });
     const told = (await comments(t.id)).filter((c) => c?.startsWith("Couldn't start a build task"));
     expect(told).toEqual([
-      "Couldn't start a build task: no usable route for the strong tier: claude-code/claude-sub/opus skipped: provider claude-sub is off. Fix the routing (Settings) or the ticket's model pin, then start it again from the ticket: dispatch skips it while it needs you.",
+      "Couldn't start a build task: no usable route for the strong tier: claude-code/claude-sub/opus skipped: provider claude-sub is off. Fix the routing (Settings) or the ticket's model pin, then start it again from the ticket: auto-build skips it while it needs you.",
     ]);
   });
 

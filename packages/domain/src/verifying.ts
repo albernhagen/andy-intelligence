@@ -15,7 +15,7 @@ import { flagForAndy } from "./needs-you-reason";
 
 /**
  * The one system-wide switch. Off: a merge moves its ticket to Done as before, for every project.
- * On since AI-188: M6.7: Verification run, whose verify task moves tickets out of Verifying
+ * On since AI-188: M6.7: Verification run, whose post-deploy check moves tickets out of Verifying
  * (ADR-0159). Andy turned it on by merging that PR; turning it off is a one-line revert to false
  * (runbook `verification.md`), after which tickets already in Verifying are moved by hand.
  */
@@ -108,7 +108,7 @@ export class VerifyingChecks {
     if (left > EARLY_SLACK_MS) return "superseded";
     if (left > 0) return "early";
     if (ticket.needsAttention) return "already_flagged";
-    // ADR-0189: a hand move into Verifying starts no deploy watch or verify task, so say so.
+    // ADR-0189: a hand move into Verifying starts no deploy watch or post-deploy check, so say so.
     const byHand =
       entry !== undefined && entry.actor !== "system" && !entry.actor.startsWith("agent:");
     await flagForAndy(
@@ -116,8 +116,8 @@ export class VerifyingChecks {
       ticket,
       byHand ? "verifying_moved_by_hand" : "verifying_stuck",
       byHand
-        ? "In Verifying for over 2 hours after a hand move, so no deploy watch or verify task checks it. If the change is live, move the ticket to Done; if not, move it back to In progress."
-        : "In Verifying for over 2 hours: check the deploy and the verify task. If the change is live, move the ticket to Done; if not, move it back to In progress.",
+        ? "In Verifying for over 2 hours after a hand move, so no deploy watch or post-deploy check looks at it. If the change is live, move the ticket to Done; if not, move it back to In progress."
+        : "In Verifying for over 2 hours: check the deploy and the post-deploy check. If the change is live, move the ticket to Done; if not, move it back to In progress.",
       this.now(),
     );
     return "flagged";

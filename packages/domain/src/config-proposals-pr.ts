@@ -1,8 +1,9 @@
+import { appPrBody } from "./app-pr-note";
 import type { ConfigChange, ConfigProposalDiff, FileProposal } from "@andy/contracts";
 
 /**
  * The PR an accepted config proposal opens (AI-540): the App appends each accepted rule to its
- * target file on a new branch and opens one PR. `AGENTS.md` is a kept path (ADR-0124), so the PR
+ * target file on a new branch and opens one PR. `AGENTS.md` is a owner-merge file (ADR-0124), so the PR
  * waits for Andy's merge in every merge mode. Only system-written text goes into the file: a
  * review-findings proposal's examples (reviewer titles, untrusted) are left out of the file and
  * the PR body; they stay on the inbox card.
@@ -83,14 +84,26 @@ export function rulesPullRequest(
           .map((p) => `${p.repo}#${p.number}`)
           .join(", ")}).`,
   );
-  const body = [
+  const summary = [
     `Andy accepted ${changes.length === 1 ? "this config proposal" : "these config proposals"} in the inbox (AI-540, ADR-0097): the App adds ${kinds} to \`${file}\`.`,
     "",
     ...lines,
     "",
-    `\`${file}\` is a kept path (ADR-0124): Andy merges this PR; nothing merges it on its own. Edit the wording here before merging if needed.`,
+    `\`${file}\` is an owner-merge file (ADR-0124): Andy merges this PR; nothing merges it on its own. Edit the wording here before merging if needed.`,
   ]
     .join("\n")
     .slice(0, 2000);
+  const body = appPrBody(
+    {
+      whatChanged: `${file} gets ${changes.length === 1 ? "one rule" : `${changes.length} rules`} from review findings that kept repeating.`,
+      howItWorks:
+        "Andy accepted the config proposal in the inbox; the App appended the rule text to the file and opened this PR.",
+      risks:
+        "Agent rules only, no code: agents and review agents follow the new rule from the next run, so a rule worded too broadly raises wrong findings until edited.",
+      howVerified:
+        "Each rule comes from the evidence listed in the summary. This repo's checks run on this PR; Andy reads the wording before merging.",
+    },
+    summary,
+  );
   return { title: title.slice(0, 200), message: title.slice(0, 200), body };
 }

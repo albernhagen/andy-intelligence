@@ -15,7 +15,11 @@ RUN pnpm build && pnpm prune --prod --ignore-scripts
 FROM node:24-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
 # The baseline's image scan fails on fixable high/critical findings: take Debian's security fixes
 # newer than the pinned base, and drop npm, corepack and yarn, which the server never runs.
-RUN apt-get update --error-on=any \
+# A new value each UTC day (the build passes the date) re-runs this layer, so a cached layer
+# never hides Debian security fixes released since it was built (AI-699).
+ARG APT_REFRESH=unset
+RUN echo "apt refresh: ${APT_REFRESH}" \
+    && apt-get update --error-on=any \
     && apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \

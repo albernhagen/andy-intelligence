@@ -8,6 +8,7 @@ import {
   type Run,
   type TaskImpact,
 } from "@andy/contracts";
+import { isBaselineFile } from "./setup-checklist";
 import { pullRequestRef } from "./waiting-merges";
 
 /**
@@ -79,7 +80,25 @@ export const KIND_RULE: Readonly<Record<string, string>> = {
     "Make every read-then-write on shared state a transaction or a conditional write; assume two instances run it at once.",
 };
 
+/** The rule for a kind with no specific one (AI-631). */
+export const GENERIC_RULE =
+  "Before opening a PR, check the change for this kind of problem and fix it first.";
+
+/** The rule a finding proposal adds for `kind`: its specific one, else the generic sentence. */
+export function findingRule(kind: string): string {
+  return (Object.hasOwn(KIND_RULE, kind) ? KIND_RULE[kind] : undefined) ?? GENERIC_RULE;
+}
+
+/**
+ * One source repeating, not a pattern (AI-680): when at least this share of a kind's findings
+ * are on one file, a rule for every agent won't help; that file (or the ticket behind it) is
+ * what to fix.
+ */
+export const ONE_SOURCE_SHARE = 0.8;
+
 const URL_CHARS = /[^A-Za-z0-9._/-]/g;
+const flatFile = (f: string) =>
+  f.replace(URL_CHARS, "_").slice(0, PROPOSAL_IMPACT_LIMITS.fileChars);
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const pct = (n: number, of: number) => (of > 0 ? Math.round((n / of) * 100) : 0);
@@ -133,10 +152,8 @@ export function findingImpact(
   for (const f of ofKind) {
     if (f.file) perFile.set(f.file, (perFile.get(f.file) ?? 0) + 1);
   }
-  const files = [...perFile.entries()]
-    .sort(([fa, a], [fb, b]) => b - a || fa.localeCompare(fb))
-    .slice(0, PROPOSAL_IMPACT_LIMITS.files)
-    .map(([f]) => f.replace(URL_CHARS, "_").slice(0, PROPOSAL_IMPACT_LIMITS.fileChars));
+  const ranked = [...perFile.entries()].sort(([fa, a], [fb, b]) => b - a || fa.localeCompare(fb));
+  const files = ranked.slice(0, PROPOSAL_IMPACT_LIMITS.files).map(([f]) => flatFile(f));
   const impact = {
     pulls: pulls.size,
     pullsWithFindings: Math.max(pullsWithFindings, pulls.size),
@@ -154,7 +171,52 @@ export function findingImpact(
   return {
     problem: findingProblem(kind, impact),
     ...impact,
-    recommendation: findingRecommendation(kind, impact.blockingPulls),
+    recommendation:
+      oneSourceRecommendation(ranked[0], ofKind.length) ??
+      oneTicketRecommendation(pulls, runs, ofKind.length) ??
+      findingRecommendation(kind, impact.blockingPulls),
+  };
+}
+
+/**
+ * Reject when one file holds most of the findings (AI-680): the same file flagged again and
+ * again is one source to fix, not a habit a rule can change. A baseline-managed file is the
+ * platform's to fix: the project can't change it.
+ */
+export function oneSourceRecommendation(
+  top: readonly [string, number] | undefined,
+  findings: number,
+): FindingImpact["recommendation"] | null {
+  if (!top || findings < 3 || top[1] / findings < ONE_SOURCE_SHARE) return null;
+  const [file, n] = top;
+  const share = `${n} of ${plural(findings, "finding")} are on \`${flatFile(file)}\``;
+  const baseline = isBaselineFile(file);
+  return {
+    verdict: "reject",
+    why: baseline
+      ? `One file repeating, not a pattern: ${share}, a platform file the project can't change. A rule here won't fix it; fix the file in the platform (project AI).`
+      : `One file repeating, not a pattern: ${share}. A rule for every agent won't fix it; fix that file, or the ticket that keeps changing it.`,
+  };
+}
+
+/** Reject when every PR's agent tasks were on one ticket (AI-680): one ticket retrying. */
+export function oneTicketRecommendation(
+  pulls: ReadonlySet<string>,
+  runs: readonly Run[],
+  findings: number,
+): FindingImpact["recommendation"] | null {
+  if (pulls.size < 2) return null;
+  const ticketByPull = new Map<string, string>();
+  for (const r of runs) {
+    const ref = r.links.pullRequest ? pullRequestRef(r.links.pullRequest) : null;
+    if (!ref || !r.ticketId) continue;
+    const key = pullKey({ repo: ref.repo, pullNumber: ref.number });
+    if (pulls.has(key)) ticketByPull.set(key, r.ticketId);
+  }
+  if (ticketByPull.size < pulls.size || new Set(ticketByPull.values()).size !== 1) return null;
+  return {
+    verdict: "reject",
+    why: `One ticket retrying, not a pattern: all ${plural(findings, "finding")} came from one ticket's PRs. A rule for every agent won't fix it; fix or cancel that ticket.`,
   };
 }
 
@@ -249,9 +311,16 @@ export function taskImpact(
   return {
     problem,
     ...impact,
-    recommendation: {
-      verdict: "accept",
-      why: "A fixed rule for a measured cause; it comes back only if the cause repeats on 3 new tasks after you decide.",
-    },
+    recommendation:
+      impact.tickets === 1 && impact.tasks > 1 && ticketIds.length === tasks.length
+        ? {
+            verdict: "reject",
+            // Every task names a ticket: a ticketless task could be from anywhere.
+            why: `One ticket retrying, not a pattern: all ${impact.tasks} tasks were on one ticket. A rule for every agent won't fix it; fix or cancel that ticket.`,
+          }
+        : {
+            verdict: "accept",
+            why: "A fixed rule for a measured cause; it comes back only if the cause repeats on 3 new tasks after you decide.",
+          },
   };
 }

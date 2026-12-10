@@ -210,7 +210,7 @@ export function proposeFromTasks(
 }
 
 /** What each cause means, and the rule proposed for it. Fixed text: nothing an agent wrote. */
-const CAUSE_TEXT: Record<TaskCause, { what: string; rule: string }> = {
+export const CAUSE_TEXT: Record<TaskCause, { what: string; rule: string }> = {
   "timed-out": {
     what: "ran past their time limit",
     rule: "Keep a task inside its time limit: make the smallest change that meets the ticket, and report what is left instead of running out of time.",

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   baselineRecord,
   fileDrift,
+  forRepo,
   mergeLines,
   normalizePins,
   pinActions,
@@ -201,6 +202,46 @@ describe("fileDrift", () => {
     expect(fileDrift(rendered, reader(files), { source: SOURCE, version: SHA })).toEqual([
       { path: ".gitignore", issue: "missing lines: *.tfvars" },
     ]);
+  });
+});
+
+describe("ifRepoHas (AI-681)", () => {
+  const split = {
+    ...manifest,
+    managed: [
+      ...manifest.managed,
+      { path: "scripts/eslint-split.mjs", from: "split", ifRepoHas: "pnpm-workspace.yaml" },
+    ],
+  };
+  const rendered = renderFiles(split, (f) => (f === "split" ? "// split\n" : read(f)), {
+    sha: SHA,
+    ref: "v1.0.0",
+  });
+  const reader = (files) => (p) => files[p] ?? null;
+
+  it("GivenAConditionalEntry_WhenRendered_ThenItCarriesItsCondition", () => {
+    expect(rendered.managed.at(-1)).toMatchObject({
+      path: "scripts/eslint-split.mjs",
+      ifRepoHas: "pnpm-workspace.yaml",
+    });
+    expect(rendered.managed[0]).not.toHaveProperty("ifRepoHas");
+  });
+
+  it("GivenARepoWithoutThePath_WhenFiltered_ThenTheConditionalFileIsLeftOut", () => {
+    expect(forRepo(rendered.managed, () => false).map((f) => f.path)).toEqual([
+      ".github/workflows/ci.yml",
+      "lefthook.yml",
+    ]);
+    expect(forRepo(rendered.managed, (p) => p === "pnpm-workspace.yaml")).toHaveLength(3);
+  });
+
+  it("GivenARepoWithoutThePath_WhenChecked_ThenTheMissingFileIsNotDrift", () => {
+    const drift = (files) =>
+      fileDrift(rendered, reader(files), { source: SOURCE, version: SHA }).map((d) => d.path);
+    expect(drift({})).not.toContain("scripts/eslint-split.mjs");
+    expect(drift({ "pnpm-workspace.yaml": "packages: []\n" })).toContain(
+      "scripts/eslint-split.mjs",
+    );
   });
 });
 

@@ -15,6 +15,9 @@
       // Used by scripts/postinstall.mjs. knip counts it only with CI set or git hooks installed;
       // the build sandbox has neither, so its `pnpm lint` failed (sandbox-self-test).
       "ignoreDependencies": ["lefthook"],
+      // scripts/executor-go.mjs runs the Go that the executor workflow sets up (AI-655), not a
+      // package of this repo.
+      "ignoreBinaries": ["go"],
     },
     "apps/api": {
       // Imported only by bundled @andy/* packages; declared here so the image's `pnpm deploy`

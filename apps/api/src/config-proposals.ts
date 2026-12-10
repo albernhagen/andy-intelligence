@@ -7,7 +7,7 @@ import {
   ConfigScopeRequest,
   type ReviewFindingSource,
 } from "@andy/contracts";
-import type { ConfigProposals } from "@andy/domain";
+import { type ConfigProposals, type ProjectReadCache } from "@andy/domain";
 import { actorOf, type AuthEnv } from "./auth";
 import type { RouteModule } from "./services";
 
@@ -134,15 +134,17 @@ const routes = {
 export function registerConfigProposalRoutes(
   app: OpenAPIHono<AuthEnv>,
   proposals: ConfigProposals,
+  readCache: ProjectReadCache | null = null,
 ): void {
   app.openapi(routes.list, async (c) => {
     const { projectId, status } = c.req.valid("query");
-    return c.json(
-      status === "routed"
-        ? await proposals.listRouted(projectId)
-        : await proposals.listPending(projectId),
-      200,
-    );
+    const load = () =>
+      status === "routed" ? proposals.listRouted(projectId) : proposals.listPending(projectId);
+    // AI-708: the shell polls this every 60 s at 10 reads. Kept per caller and query for one
+    // value of the all-projects counter (every config-change write moves it), a minute at most.
+    const view = `config-changes:${JSON.stringify([actorOf(c.get("identity")), projectId ?? null, status ?? null])}`;
+    const body = readCache ? await readCache.allProjects(view, load) : await load();
+    return c.json(body, 200);
   });
 
   app.openapi(routes.scope, async (c) => {
@@ -178,5 +180,5 @@ export function registerConfigProposalRoutes(
 
 /** Listed in `api-routes.ts` (AI-145); absent when the config-change store is not configured. */
 export const apiRoutes: RouteModule = (app, s) => {
-  if (s.configProposals) registerConfigProposalRoutes(app, s.configProposals);
+  if (s.configProposals) registerConfigProposalRoutes(app, s.configProposals, s.readCache);
 };

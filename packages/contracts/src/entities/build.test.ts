@@ -34,6 +34,7 @@ const validBuildOutput = {
   verification: [{ command: "pnpm test", passed: true, output: "42 passed" }],
   failingTestFiles: [],
   neededPackages: [],
+  deletePaths: [],
 };
 
 describe("BuildOutput", () => {
@@ -58,6 +59,8 @@ describe("BuildOutput", () => {
       Object.keys(PlanPackage.shape).sort(),
     );
     expect(schema.properties.neededPackages.maxItems).toBe(PACKAGE_LIMITS.maxPackages);
+    expect(schema.properties.deletePaths.maxItems).toBe(BUILD_LIMITS.maxDeletes);
+    expect(schema.properties.deletePaths.items.maxLength).toBe(BUILD_LIMITS.path);
     expect([...schema.required].sort()).toEqual(Object.keys(BuildOutput.shape).sort());
     expect([...plan.required].sort()).toEqual(Object.keys(BuildPlan.shape).sort());
     expect([...check.required].sort()).toEqual(Object.keys(BuildCheck.shape).sort());
@@ -98,6 +101,17 @@ describe("BuildOutput", () => {
     const parsed = BuildOutput.parse({ ...old, plan: oldPlan });
     expect(parsed.plan.packages).toEqual([]);
     expect(parsed.neededPackages).toEqual([]);
+  });
+
+  it("GivenAResultWrittenBeforeDeletePaths_WhenParsed_ThenTheyDefaultToEmpty", () => {
+    const old: Record<string, unknown> = { ...validBuildOutput };
+    delete old.deletePaths;
+    expect(BuildOutput.parse(old).deletePaths).toEqual([]);
+  });
+
+  it("GivenMoreDeletePathsThanTheCap_WhenParsed_ThenItIsRejected", () => {
+    const deletePaths = Array.from({ length: BUILD_LIMITS.maxDeletes + 1 }, (_, i) => `f${i}`);
+    expect(BuildOutput.safeParse({ ...validBuildOutput, deletePaths }).success).toBe(false);
   });
 
   it("GivenAnUnknownField_WhenParsed_ThenItIsRejected", () => {

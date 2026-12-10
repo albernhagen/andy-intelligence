@@ -14,6 +14,7 @@ import {
   type TicketEvent,
   type WorkTracker,
 } from "@andy/contracts";
+import type { NeedsYouGroup } from "./needs-you-group";
 
 /**
  * Why a ticket waits on Andy, and what to do: a failed agent task (AI-444, ADR-0177) or a system
@@ -44,7 +45,7 @@ export interface NeedsYouAdvice {
   move: "done" | null;
   /**
    * The failed task's step and id; null for a system flag, except verify_failed, whose runId is
-   * the verify task that failed it (its report), when the note names it.
+   * the post-deploy check that failed it (its report), when the note names it.
    */
   step: RunStep | null;
   runId: string | null;
@@ -64,12 +65,12 @@ const NEXT_STEP: Record<RunNeedsYouReason["kind"], (step: string) => string> = {
   platform_failed: () =>
     "Not your ticket's fault: the platform needs a fix. Starting the task again won't help until it is fixed.",
   task_lost: () =>
-    "Start it again once the runner is back, set the ticket's executor to actions, or take it over.",
+    "Start it again once your computer is back, set the ticket's Runs on to GitHub Actions, or take it over.",
 };
 
 /** A failure cause in plain words (AI-653): the label MCP and the web show beside it. */
 export const FAILURE_CAUSE_LABEL: Record<FailureCause, string> = {
-  executor_limit: "Executor limit",
+  executor_limit: "Platform limit",
   sandbox_blocked: "Sandbox blocked",
   setup_failed: "Setup failed",
   checks_failed: "Checks failed",
@@ -77,7 +78,7 @@ export const FAILURE_CAUSE_LABEL: Record<FailureCause, string> = {
   timeout: "Timed out",
   quota: "Usage limit",
   result_rejected: "Result rejected",
-  runner_lost: "Runner lost",
+  runner_lost: "Your computer went away",
   unknown: "Unknown cause",
 };
 
@@ -95,13 +96,13 @@ const FAILURE_ADVICE: Record<
   } | null
 > = {
   executor_limit: {
-    headline: (step) => `The executor refused the ${step} task's change`,
+    headline: (step) => `The platform refused the ${step} task's change`,
     nextStep: () =>
-      "Not your ticket's fault: the change hit an executor limit (patch size, protected path or publish). Starting it again repeats the refusal until the platform is fixed.",
+      "Not your ticket's fault: the change hit a platform limit (patch size, protected path or publish). Starting it again repeats the refusal until the platform is fixed.",
     hint: {
-      headline: (step) => `The ${step} task's report points to an executor limit`,
+      headline: (step) => `The ${step} task's report points to a platform limit`,
       nextStep: (step) =>
-        `Check the task log: if the executor refused the change, the platform needs a fix; otherwise start the ${step} task again.`,
+        `Check the task log: if the platform refused the change, the platform needs a fix; otherwise start the ${step} task again.`,
     },
   },
   sandbox_blocked: {
@@ -116,8 +117,14 @@ const FAILURE_ADVICE: Record<
   },
   setup_failed: {
     headline: (step) => `The ${step} task couldn't set up`,
-    nextStep: (step) =>
-      `Read the evidence: if the plan names a package that doesn't exist, start the plan task again; otherwise start the ${step} task again.`,
+    // The platform's line often names no step (AI-713): the log's first red step is the cause.
+    nextStep: () =>
+      "Not your ticket's fault: the platform failed before the agent ran. Open the task log: the first red step in the agent job is the cause, and the platform needs a fix. If the plan names a package that doesn't exist, start the plan task again.",
+    hint: {
+      headline: (step) => `The ${step} task couldn't set up`,
+      nextStep: (step) =>
+        `Read the evidence: if the plan names a package that doesn't exist, start the plan task again; otherwise start the ${step} task again.`,
+    },
   },
   checks_failed: {
     headline: (step) => `The project's checks fail on the ${step} task's code`,
@@ -160,25 +167,25 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
   not_ready: {
     headline: "The ticket isn't ready to build",
     nextStep:
-      "Refine with Claude on the ticket to fill what the Definition of Ready misses, then apply it.",
+      "Refine with Claude on the ticket to fill what the Ready checklist misses, then apply it.",
   },
   verifying_stuck: {
     headline: "Stuck in Verifying for over 2 hours",
     nextStep:
-      "Check the deploy and the verify task. If the change is live, move the ticket to Done; if not, move it back to In progress.",
+      "Check the deploy and the post-deploy check. If the change is live, move the ticket to Done; if not, move it back to In progress.",
   },
   verifying_moved_by_hand: {
-    headline: "Moved to Verifying by hand, so no verify task checks it",
+    headline: "Moved to Verifying by hand, so no post-deploy check checks it",
     nextStep:
       "If the change is live, move the ticket to Done; if not, move it back to In progress.",
   },
   verify_failed: {
-    headline: "The verify task failed it",
+    headline: "The post-deploy check failed it",
     nextStep:
-      "Read the verify report, then start a fix build (it gets the failed criteria), or move the ticket by hand.",
+      "Read the post-deploy check's report, then start a fix build (it gets the failed criteria), or move the ticket by hand.",
   },
   verify_cap: {
-    headline: "Verify tasks ended without a verdict",
+    headline: "Post-deploy checks ended without a verdict",
     nextStep: "Check the change by hand, then move the ticket to Done or back to In progress.",
   },
   deploy_failed: {
@@ -189,7 +196,7 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
   refine_cap: {
     headline: "Refine gave up on this ticket",
     nextStep:
-      "Refine with Claude on the ticket to fill what the Definition of Ready misses, then apply it.",
+      "Refine with Claude on the ticket to fill what the Ready checklist misses, then apply it.",
   },
   build_cap: {
     headline: "Building gave up on this ticket",
@@ -206,8 +213,8 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
     nextStep: "Fix the PR's branch by hand, or close the PR.",
   },
   sync_cap: {
-    headline: "Sync tasks are used up for today",
-    nextStep: "Merge main into the PR by hand, or wait 24 hours for the next sync.",
+    headline: "Update-from-main tasks are used up for today",
+    nextStep: "Merge main into the PR by hand, or wait 24 hours for the next update from main.",
   },
   pr_closed: {
     headline: "Its PR was closed without merging",
@@ -245,6 +252,16 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
     headline: "Main is red and its fix task didn't start",
     nextStep:
       "Open main's failing check from the note, then start the fix build here, or fix main by hand.",
+  },
+  platform_fix: {
+    // AI-669: also a fix grouped from reported blockers, which waits for Andy on purpose.
+    headline: "A platform fix waits for you to start its build",
+    nextStep:
+      "Read the note, then start the fix build here, or cancel the fix to hand its tickets back; the tickets waiting on it restart on their own when it is Done.",
+  },
+  platform_restart: {
+    headline: "Its platform fix is Done; the build didn't restart",
+    nextStep: "Start the build here once the note's reason is settled.",
   },
 };
 
@@ -293,7 +310,10 @@ export function needsYouAdvice(
   };
 }
 
-/** "Verify task <id> failed it": the id in a verify_failed note stored before AI-542 kept `run`. */
+/**
+ * "Verify task <id> failed it": the id in a verify_failed note stored before AI-542 kept `run`.
+ * Matches stored text, so it keeps the old words (AI-692).
+ */
 const VERIFY_RUN = /\bVerify task ([A-Za-z0-9_-]{1,64}) failed it\b/;
 
 function systemAdvice(
@@ -301,7 +321,7 @@ function systemAdvice(
   epic: boolean,
 ): NeedsYouAdvice {
   const words = CAUSE_ADVICE[r.cause];
-  // verify_failed: its report is the verify task's page (AI-533).
+  // verify_failed: its report is the post-deploy check's page (AI-533).
   const verifyRun = r.cause === "verify_failed" ? (VERIFY_RUN.exec(r.note)?.[1] ?? null) : null;
   return {
     kind: "system",
@@ -334,9 +354,9 @@ export function needsYouLeads(
   return !!advice && needsYouAction(advice, pr) !== null;
 }
 
-/** The label of the link to the advice's task: the verify report, or the failed task. */
+/** The label of the link to the advice's task: the post-deploy check's report, or the failed task. */
 export function taskLinkLabel(advice: NeedsYouAdvice): string {
-  if (advice.cause === "verify_failed") return "Open the verify report";
+  if (advice.cause === "verify_failed") return "Open the post-deploy check's report";
   return advice.step ? `Open the ${advice.step} task` : "Open the task";
 }
 
@@ -380,7 +400,7 @@ export const EPIC_FIXUP_RUNBOOK =
  * step. `start`: start that agent task on the ticket. `move`: move the ticket to Done. `link`: an
  * https page (the PR, a task log, a runbook). `task`: the task's page in the app. `settings`: a
  * section of the project's settings. `refine_chat`: the ticket's Refine with Claude chat (MCP
- * `refine_chat`), where Andy fills what the Definition of Ready misses (AI-656); `fields`: the
+ * `refine_chat`), where Andy fills what the Ready checklist misses (AI-656); `fields`: the
  * ticket page's details, for an epic, which has no chat (MCP `edit_ticket`).
  */
 export type NeedsYouAction =
@@ -414,6 +434,11 @@ export interface CauseRule {
     | { kind: "link"; label: string; url: string }
     | { kind: "refine_chat"; label: string };
   restart: RestartHelps;
+  /**
+   * The inbox group it is listed under (AI-683): quick asks first, harder problems after. A
+   * failed task's group is read from its kind and cause instead (`needsYouGroupOf`).
+   */
+  group: NeedsYouGroup;
 }
 
 /**
@@ -423,63 +448,86 @@ export interface CauseRule {
  * is capped), so a cap cause's start does run.
  */
 export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
-  questions: { action: { kind: "ask" }, restart: "none" },
-  plan_review: { action: { kind: "ask" }, restart: "none" },
+  questions: { action: { kind: "ask" }, restart: "none", group: "decide" },
+  plan_review: { action: { kind: "ask" }, restart: "none", group: "decide" },
   // Refine said it has nothing more to ask: another refine run learns nothing new.
   not_ready: {
     action: { kind: "refine_chat", label: "Refine with Claude" },
     restart: "repeats",
+    group: "decide",
   },
-  verifying_stuck: { action: { kind: "move" }, restart: "none" },
-  verifying_moved_by_hand: { action: { kind: "move" }, restart: "none" },
+  verifying_stuck: { action: { kind: "move" }, restart: "none", group: "act" },
+  verifying_moved_by_hand: { action: { kind: "move" }, restart: "none", group: "act" },
   verify_failed: {
     action: { kind: "start", step: "build", label: "Start a fix build" },
     restart: "helps",
+    group: "failed",
   },
-  verify_cap: { action: { kind: "move" }, restart: "none" },
+  verify_cap: { action: { kind: "move" }, restart: "none", group: "act" },
   deploy_failed: {
     action: { kind: "start", step: "build", label: "Start a fix build" },
     restart: "may_repeat",
+    group: "failed",
   },
   // Three refine runs already ran: talk it through instead of a fourth blind run.
   refine_cap: {
     action: { kind: "refine_chat", label: "Refine with Claude" },
     restart: "repeats",
+    group: "decide",
   },
   build_cap: {
     action: { kind: "start", step: "build", label: "Start build again" },
     restart: "may_repeat",
+    group: "failed",
   },
   // A broken route fails every start until the routing or the ticket's pin changes.
   start_failed: {
     action: { kind: "settings", label: "Open model settings", section: "models" },
     restart: "repeats",
+    group: "failed",
   },
-  fix_cap: { action: { kind: "pr" }, restart: "none" },
-  sync_cap: { action: { kind: "pr" }, restart: "none" },
+  fix_cap: { action: { kind: "pr" }, restart: "none", group: "failed" },
+  sync_cap: { action: { kind: "pr" }, restart: "none", group: "failed" },
   pr_closed: {
     action: { kind: "start", step: "build", label: "Start a build again" },
     restart: "may_repeat",
+    group: "act",
   },
-  merge_hold: { action: { kind: "pr" }, restart: "none" },
-  merge_failed: { action: { kind: "pr" }, restart: "none" },
+  merge_hold: { action: { kind: "pr" }, restart: "none", group: "merge" },
+  merge_failed: { action: { kind: "pr" }, restart: "none", group: "act" },
   plan_rejected: {
     action: { kind: "start", step: "plan", label: "Start plan task again" },
     restart: "helps",
+    group: "act",
   },
   epic_sync: {
     action: { kind: "link", label: "Open the fix-up runbook", url: EPIC_FIXUP_RUNBOOK },
     restart: "none",
+    group: "failed",
   },
   night_skipped: {
     action: { kind: "start", step: "build", label: "Start build" },
     restart: "helps",
+    group: "act",
   },
-  night_report: { action: { kind: "pr" }, restart: "none" },
-  todo: { action: { kind: "move" }, restart: "none" },
+  night_report: { action: { kind: "pr" }, restart: "none", group: "act" },
+  todo: { action: { kind: "move" }, restart: "none", group: "act" },
   main_red_fix: {
     action: { kind: "start", step: "build", label: "Start fix build" },
     restart: "helps",
+    group: "failed",
+  },
+  // AI-654: the fix's own build carries what settles it.
+  platform_fix: {
+    action: { kind: "start", step: "build", label: "Start fix build" },
+    restart: "helps",
+    group: "platform",
+  },
+  // The platform fix landed; the build failed to restart for the reason in the note.
+  platform_restart: {
+    action: { kind: "start", step: "build", label: "Start build" },
+    restart: "may_repeat",
+    group: "platform",
   },
 };
 

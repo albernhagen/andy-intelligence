@@ -8,7 +8,7 @@ import {
   RECORD_PATH,
   renderReport,
 } from "./plan.mjs";
-import { parseReleaseNote } from "../../packages/domain/src/release-note.ts";
+import { parseReleaseNote, prSectionProblems } from "../../packages/domain/src/release-note.ts";
 
 const SOURCE = "albernhagen/andy-intelligence";
 const SHA = "a".repeat(40);
@@ -60,11 +60,11 @@ describe("planBaselinePr", () => {
     expect(p.files.map((f) => f.path)).not.toContain(".github/workflows/ci.yml");
     expect(p.differs).toContainEqual({
       path: "lefthook.yml",
-      note: "differs from the baseline; left unchanged",
+      note: "differs from the platform files; left unchanged",
     });
     expect(p.held).toContainEqual({
       path: ".github/workflows/ci.yml",
-      note: "differs from the baseline; left unchanged",
+      note: "differs from the platform files; left unchanged",
     });
   });
 
@@ -78,7 +78,7 @@ describe("planBaselinePr", () => {
     const p = plan({ "package.json": "{}", "AGENTS.md": "# Ours\n", ".gitignore": "*.tfvars\n" });
     expect(p.skipped).toContainEqual({
       path: "AGENTS.md",
-      note: "already there (seed: the project's own)",
+      note: "already there (starter file: the project's own)",
     });
     const gitignore = p.files.find((f) => f.path === ".gitignore");
     expect(gitignore.content).toBe("*.tfvars\n\n# Project baseline (andy-intelligence)\n.env*\n");
@@ -109,7 +109,7 @@ describe("planBaselinePr", () => {
     expect(p.files.map((f) => f.path)).toContain(".claude/settings.json");
     expect(p.differs).toContainEqual({
       path: ".github/workflows/ci.yml",
-      note: "differs from the baseline; left unchanged",
+      note: "differs from the platform files; left unchanged",
     });
   });
 
@@ -139,7 +139,7 @@ describe("planBaselinePr", () => {
     );
     expect(plan({ [RECORD_PATH]: same }).differs).toContainEqual({
       path: RECORD_PATH,
-      note: "records other baseline overrides",
+      note: "records other platform files overrides",
     });
     const none = JSON.stringify({ version: SHA });
     expect(plan({ [RECORD_PATH]: none }).differs).toEqual(
@@ -154,6 +154,33 @@ describe("planBaselinePr", () => {
     const paths = pathsToRead(rendered);
     for (const f of plan({}).files) expect(paths).toContain(f.path);
     expect(paths).toContain("package.json");
+  });
+});
+
+describe("planBaselinePr with a file only for some repos (AI-681)", () => {
+  const split = {
+    ...rendered,
+    managed: [
+      ...rendered.managed,
+      { path: "scripts/eslint-split.mjs", content: "// split\n", ifRepoHas: "pnpm-workspace.yaml" },
+    ],
+  };
+  const planWith = (files) => planBaselinePr(split, new Map(Object.entries(files)), opts);
+  const written = (p) => p.files.map((f) => f.path);
+
+  it("GivenARepoWithoutAPnpmWorkspace_WhenPlanned_ThenTheLintSplitScriptIsNeitherWrittenNorReported", () => {
+    const p = planWith({ "package.json": "{}" });
+    expect(written(p)).not.toContain("scripts/eslint-split.mjs");
+    expect(p.applied.map((e) => e.path)).not.toContain("scripts/eslint-split.mjs");
+  });
+
+  it("GivenAPnpmWorkspace_WhenPlanned_ThenTheLintSplitScriptIsWritten", () => {
+    const p = planWith({ "package.json": "{}", "pnpm-workspace.yaml": "packages: []\n" });
+    expect(written(p)).toContain("scripts/eslint-split.mjs");
+  });
+
+  it("GivenAConditionalFile_WhenPathsAreListed_ThenItsConditionPathIsRead", () => {
+    expect(pathsToRead(split)).toContain("pnpm-workspace.yaml");
   });
 });
 
@@ -218,7 +245,7 @@ describe("renderReport", () => {
     expect(md).toContain(`[the App's installation page](${url})`);
     expect(md).toContain("- `.github/workflows/ci.yml`: missing");
     expect(md).not.toContain(" finish ");
-    expect(md).toContain("- `lefthook.yml`: differs from the baseline; left unchanged");
+    expect(md).toContain("- `lefthook.yml`: differs from the platform files; left unchanged");
     expect(md).toContain("### Applied (");
   });
 
@@ -231,10 +258,12 @@ describe("renderReport", () => {
   });
 
   it("GivenAReport_WhenParsed_ThenItsReleaseNoteBlockPassesTheCheck", () => {
-    // AI-490: the baseline PR brings the required release-note check, so it must pass it.
+    // AI-490: the platform files PR brings the required release-note check, so it must pass it.
     for (const ref of ["v1.3.0", "a".repeat(40)]) {
       const md = renderReport({ ...base, ref, settings: { results: [] } });
       expect(parseReleaseNote(md).problems).toEqual([]);
+      // AI-666: and the required sections.
+      expect(prSectionProblems(md)).toEqual([]);
     }
   });
 

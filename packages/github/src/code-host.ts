@@ -360,7 +360,7 @@ export class GitHubCodeHost implements CodeHost {
     });
     const data = res.data as { workflow_run_id?: number; html_url?: string } | undefined;
     if (!data?.workflow_run_id || !data.html_url) {
-      throw new Error("GitHub did not return the dispatched run's ID");
+      throw new Error("GitHub did not return the started run's ID");
     }
     return WorkflowDispatch.parse({ id: String(data.workflow_run_id), url: data.html_url });
   }

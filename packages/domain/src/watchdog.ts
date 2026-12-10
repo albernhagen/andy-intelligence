@@ -26,7 +26,7 @@ export function deadlineAction(executorStatus: RunStatus | null): DeadlineAction
         kind: "end",
         status: "failed",
         cancel: false,
-        error: "couldn't be checked: no executor",
+        error: "couldn't be checked: GitHub isn't connected",
       };
     case "succeeded":
       return { kind: "heal" };

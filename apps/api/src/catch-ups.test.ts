@@ -19,7 +19,7 @@ import { mcpCaller } from "./mcp/test-client";
 import { ownerOnlyAccess } from "./project-access";
 
 /**
- * AI-522: platform catch-ups, listed on the Baseline read (web and MCP `baseline_status`), opened
+ * AI-522: platform manual updates, listed on the Baseline read (web and MCP `baseline_status`), opened
  * on their own by default or by hand (`POST /api/projects/{id}/catch-ups`, MCP `start_catch_up`),
  * and swept when the baseline source's main moves.
  */
@@ -100,13 +100,13 @@ async function catchUps(app: Awaited<ReturnType<typeof setup>>["app"], project: 
   return ((await res.json()) as { catchUps: View[] }).catchUps;
 }
 
-describe("platform catch-ups (AI-522)", () => {
+describe("platform manual updates (AI-522)", () => {
   it("GivenAutoCatchUpOn_WhenBaselineIsRead_ThenItsTicketOpensAndMcpShowsTheSame", async () => {
     const { app, grants, tracker } = await setup();
     const [v] = await catchUps(app, "medi");
     expect(v).toMatchObject({ status: "ticketed", ticketKey: "MEDI-1", canStart: false });
     const [t] = await tracker.listTickets("medi");
-    expect(t?.title).toBe("Catch up: Share one module graph per vitest worker");
+    expect(t?.title).toBe("Manual update: Share one module graph per vitest worker");
     const call = await mcpCaller(app, grants, `${PUBLIC_URL}/mcp`);
     const mcp = (await call("baseline_status", { project: "MEDI" })).data.catchUps as View[];
     expect(mcp[0]).toMatchObject({ ticketKey: "MEDI-1" });
@@ -185,7 +185,7 @@ describe("platform catch-ups (AI-522)", () => {
     });
     expect(res.status).toBe(200);
     expect((await tracker.listTickets("medi")).map((t) => t.title)).toEqual([
-      "Catch up: Share one module graph per vitest worker",
+      "Manual update: Share one module graph per vitest worker",
     ]);
     expect(await tracker.listTickets("ai")).toHaveLength(0);
   });

@@ -9,6 +9,7 @@ import {
 import type {
   AutoMerge,
   MergeMode,
+  Milestone,
   MilestoneCase,
   MilestoneStatus,
   DeployKind,
@@ -296,16 +297,21 @@ export class EpicAttachError extends ApiError {
  * milestone write (ADR-0131), so it stays its own call; if it is refused, the epic exists with no
  * milestone, every query refetches so it shows, and the error is an `EpicAttachError`.
  */
+export type NewEpicInput = { title: string; milestoneId: string | null; outcome?: string };
+
 export function useCreateEpicInMilestone(projectId: string) {
   const api = useApi();
   const queryClient = useQueryClient();
-  return useWrite(async ({ title, milestoneId }: { title: string; milestoneId: string }) => {
+  return useWrite(async (input: NewEpicInput) => {
+    const { title, milestoneId, outcome } = input;
     const epic = unwrap(
       await api.POST("/api/projects/{projectId}/tickets", {
         params: { path: { projectId } },
-        body: { title, type: "epic" },
+        body: { title, type: "epic", ...(outcome ? { outcome } : {}) },
       }),
     );
+    // The New dialog (AI-682) may create one with no milestone yet.
+    if (milestoneId === null) return epic;
     try {
       return unwrap(
         await api.PUT("/api/projects/{projectId}/tickets/{ticketId}/milestone", {
@@ -325,6 +331,62 @@ export function useCreateEpicInMilestone(projectId: string) {
 }
 
 export const ticketQueryKey = (projectId: string, ref: string) => ["ticket", projectId, ref];
+
+/** The new milestone was created, but approving it was refused: it waits Not reviewed. */
+export class MilestoneApproveError extends ApiError {
+  constructor(
+    readonly milestone: Milestone,
+    status: number,
+    why: string,
+  ) {
+    super(
+      status,
+      `${milestone.name} was created but is still Not reviewed: ${why}. Approve it on its page.`,
+    );
+    this.name = "MilestoneApproveError";
+  }
+}
+
+/**
+ * The New dialog's milestone (AI-682): creates it (`POST …/milestones`, as MCP
+ * `create_milestone`), then, when `approve`, approves it with the logged status PATCH (as
+ * `set_milestone_status`), which lets auto-plan draft for it. A refused approve leaves the
+ * milestone Not reviewed and throws `MilestoneApproveError`, so no retry creates a second one.
+ */
+export function useCreateMilestone() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useWrite(
+    async (input: { projectId: string; name: string; outcome: string; approve: boolean }) => {
+      const { projectId, approve, ...body } = input;
+      const created = unwrap(
+        await api.POST("/api/projects/{projectId}/milestones", {
+          params: { path: { projectId } },
+          body,
+        }),
+      );
+      if (!approve) return created;
+      try {
+        return unwrap(
+          await api.PATCH("/api/projects/{projectId}/milestones/{milestoneId}", {
+            params: { path: { projectId, milestoneId: created.id } },
+            body: { status: "approved", reason: "Approved in the New dialog" },
+          }),
+        );
+      } catch (e) {
+        void queryClient.invalidateQueries();
+        throw new MilestoneApproveError(
+          created,
+          e instanceof ApiError ? e.status : 500,
+          e instanceof ApiError ? e.message : "approving it failed",
+        );
+      }
+    },
+    (queryClient, { projectId, approve }) => {
+      if (approve) kickAutoPlan(api, queryClient, projectId);
+    },
+  );
+}
 
 /** A ticket by key (`AI-2`, readable links) or by id (older links). */
 export function useTicketByRef(projectId: string, ref: string) {
@@ -709,6 +771,7 @@ export function useUpdateProject(projectId: string) {
       emailNotifications?: boolean;
       environments?: EnvironmentPolicy;
       deployKind?: DeployKind;
+      checkCommands?: string[];
     }) =>
       unwrap(
         await api.PATCH("/api/projects/{projectId}", { params: { path: { projectId } }, body }),
@@ -1270,7 +1333,7 @@ export function useSeedArchitecture(projectId: string) {
 }
 
 /**
- * Each repo's project baseline: recorded version and drift (AI-496). Not polled: the API caches
+ * Each repo's platform files: recorded version and drift (AI-496). Not polled: the API caches
  * the GitHub reads for 5 minutes; "Check again" reads afresh.
  */
 export function useBaselineStatus(projectId: string) {
@@ -1287,7 +1350,7 @@ export function useBaselineStatus(projectId: string) {
   });
 }
 
-/** "Check again" for the baseline: reads GitHub afresh (the API allows it every 10 s at most). */
+/** "Check again" for the platform files: reads GitHub afresh (the API allows it every 10 s at most). */
 export function useBaselineRecheck(projectId: string) {
   const api = useApi();
   const queryClient = useQueryClient();
@@ -1318,7 +1381,7 @@ export function useStartCatchUp(projectId: string) {
   );
 }
 
-/** "Open update PR" (AI-496): the App opens one PR bringing the repo to the baseline. */
+/** "Open update PR" (AI-496): the App opens one PR bringing the repo to the platform files. */
 export function useOpenBaselineUpdate(projectId: string) {
   const api = useApi();
   return useWrite(async (repo: string) =>
@@ -1332,7 +1395,42 @@ export function useOpenBaselineUpdate(projectId: string) {
 }
 
 /**
- * The project's baseline configuration (AI-586, ADR-0217): every item's state, the deviation
+ * "Apply settings" (AI-694): the App applies the platform GitHub settings to one repo. Then the
+ * repo status is read afresh (AI-705), so the card shows what GitHub holds now; that read is best
+ * effort and never hides the apply's result.
+ */
+export function useApplyBaselineSettings(projectId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (repo: string) =>
+      unwrap(
+        await api.POST("/api/projects/{projectId}/baseline/settings", {
+          params: { path: { projectId } },
+          body: { repo },
+        }),
+      ),
+    onSuccess: async () => {
+      try {
+        const fresh = unwrap(
+          await api.GET("/api/projects/{projectId}/baseline", {
+            params: { path: { projectId }, query: { refresh: "true" } },
+          }),
+        );
+        queryClient.setQueryData(["baseline", projectId], fresh);
+      } catch {
+        // The apply's result still shows; Check again reads it later.
+      }
+      // A closed Needs-you ticket leaves the inbox and its count.
+      await queryClient.invalidateQueries({
+        predicate: (q) => q.queryKey[0] !== "baseline",
+      });
+    },
+  });
+}
+
+/**
+ * The project's platform files configuration (AI-586, ADR-0217): every item's state, the deviation
  * count (Baseline's header and the settings nav) and catch-up skips. No GitHub reads.
  */
 export function useBaselineConfig(projectId: string, enabled = true) {

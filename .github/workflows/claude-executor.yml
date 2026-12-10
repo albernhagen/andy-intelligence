@@ -56,6 +56,7 @@ jobs:
       step: ${{ steps.context.outputs.step }}
       model: ${{ steps.context.outputs.model }}
       max_turns: ${{ steps.context.outputs.max_turns }}
+      effort: ${{ steps.context.outputs.effort }}
       read_only: ${{ steps.context.outputs.read_only }}
       no_tools: ${{ steps.context.outputs.no_tools }}
       prompt: ${{ steps.context.outputs.prompt }}
@@ -73,6 +74,7 @@ jobs:
       fetch_hosts: ${{ steps.context.outputs.fetch_hosts }}
       fetch_allow: ${{ steps.context.outputs.fetch_allow }}
       fetch_deny: ${{ steps.context.outputs.fetch_deny }}
+      checks: ${{ steps.context.outputs.checks }}
       error: ${{ steps.context.outputs.error }}
     steps:
       - name: Validate inputs and fetch the run context
@@ -86,6 +88,7 @@ jobs:
           VERIFY_MAX_TURNS: 30 # a verify task reads pages of one deployment (AI-188, ADR-0159)
           MAX_PROMPT_CHARS: 200000
           MAX_PACKAGES: 5 # plan-named packages per ticket (AI-386, ADR-0028)
+          MAX_CHECKS: 8 # the project's check commands (AI-670, ADR-0240), as CHECK_COMMAND_LIMITS
         run: |
           fail() {
             echo "error=$1" >> "$GITHUB_OUTPUT"
@@ -117,7 +120,8 @@ jobs:
           fi
           jq -e --arg id "$RUN_ID" --argjson cap "$MAX_TURNS_CAP" --argjson max "$MAX_PROMPT_CHARS" \
             --argjson summarize_turns "$SUMMARIZE_MAX_TURNS" --argjson verify_turns "$VERIFY_MAX_TURNS" \
-            --argjson budgetcap "$MAX_BUDGET_USD_CAP" --argjson max_packages "$MAX_PACKAGES" '
+            --argjson budgetcap "$MAX_BUDGET_USD_CAP" --argjson max_packages "$MAX_PACKAGES" \
+            --argjson max_checks "$MAX_CHECKS" '
             (.runId == $id)
             and ((.billingType // "subscription") as $b | ($b == "subscription" or $b == "pay_per_use"))
             and (if (.billingType // "subscription") == "pay_per_use"
@@ -126,6 +130,7 @@ jobs:
             and (.step | type == "string" and test("^[a-z][a-z-]{0,31}$"))
             and (.model | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"))
             and (.maxTurns | type == "number" and . == floor and . >= 1 and . <= $cap)
+            and ((.effort // null) == null or (.effort | IN("low", "medium", "high", "xhigh", "max")))
             and (.prompt | type == "string" and length > 0 and length <= $max)
             and (.step != "build" or (
               (.ticket.key | type == "string" and test("^[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}$"))
@@ -167,6 +172,9 @@ jobs:
                 and test("^([.]|[A-Za-z0-9_@][A-Za-z0-9._@-]*(/[A-Za-z0-9_@][A-Za-z0-9._@-]*)*)$")
                 and (split("/") | index("..") == null))))
             and (.step == "build" or ((.packages // []) | length == 0))
+            and ((.checks // []) | type == "array" and length <= $max_checks and all(.[];
+              type == "string" and length <= 200 and test("\\A[A-Za-z0-9][A-Za-z0-9 ._/:=@+,-]*\\z")))
+            and ((.step == "build" or .step == "sync" or .step == "fix") or ((.checks // []) | length == 0))
           ' "$body" > /dev/null || fail "GET /runs/$RUN_ID/context: unexpected response shape"
 
           # AI-122: a night launch's story builds on its epic branch; empty means the default
@@ -227,6 +235,7 @@ jobs:
             echo "step=$step"
             echo "model=$(jq -r .model "$body")"
             echo "max_turns=$(jq -r .maxTurns "$body")"
+            echo "effort=$(jq -r '.effort // ""' "$body")"
             echo "max_budget_usd=$max_budget_usd"
             echo "read_only=$read_only"
             echo "no_tools=$no_tools"
@@ -243,6 +252,8 @@ jobs:
             echo "base_branch=$base_branch"
             # AI-386: checked above; one line of JSON, only the fields the deps job needs.
             echo "packages=$(jq -c '[(.packages // [])[] | {name, kind, workspace}]' "$body")"
+            # AI-670 (ADR-0240): the project's check commands, checked above; one line of JSON.
+            echo "checks=$(jq -c '.checks // []' "$body")"
             # One line: the title can't hold a newline here, and the delimiter is random.
             echo "ticket_title=$(jq -r '.ticket.title // "" | gsub("[\\r\\n]+"; " ")' "$body")"
             delimiter="PROMPT_$(openssl rand -hex 16)"
@@ -608,6 +619,11 @@ jobs:
           [ -e .git/commondir ] || printf '.\n' > .git/commondir
           [ -e .git/config.worktree ] || : > .git/config.worktree
           [ -e .git/packed-refs ] || : > .git/packed-refs
+          # A CODEOWNERS-owned folder the repo lacks (infra/ in a project without Terraform) gets an
+          # unreadable placeholder in the sandbox, which lint fails on (AI-661). Made empty first,
+          # it is bound read-only instead: readable, still not writable. git ignores empty folders.
+          node "$RUNNER_TEMP/platform/scripts/executor-profile.mjs" --make-dirs \
+            --settings /etc/claude-code/managed-settings.json --root "$GITHUB_WORKSPACE"
           git status --porcelain > /dev/null
           # git runs after the agent from this copy, never from the checkout's own .git.
           cp -a .git "$RUNNER_TEMP/pristine.git"
@@ -737,6 +753,30 @@ jobs:
         if: steps.mode.outputs.edits == 'true' && hashFiles('pnpm-lock.yaml') != ''
         run: pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --store-dir "$RUNNER_TEMP/pnpm-store"
 
+      # AI-655 (ADR-0235): Go modules, as ADR-0072 does for pnpm. The sandbox can't reach the Go
+      # module proxy, so every tracked go.mod's modules (from the commit the agent starts from,
+      # read through the pre-agent .git copy) are downloaded here, outside the sandbox, into
+      # /tmp/go-mod: readable inside, not writable (only /tmp/agent is). `go mod download` fetches
+      # files only, from proxy.golang.org checked against sum.golang.org; GOTOOLCHAIN=local keeps
+      # go from fetching another toolchain, so no module or project code runs in this job.
+      - name: Find Go modules (build)
+        id: go
+        if: steps.mode.outputs.edits == 'true'
+        run: GIT_DIR="$RUNNER_TEMP/pristine.git" node "$RUNNER_TEMP/platform/scripts/executor-go.mjs" dirs
+      - name: Set up Go (build)
+        if: steps.go.outputs.found == 'true'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - name: Download Go modules (build)
+        if: steps.go.outputs.found == 'true'
+        timeout-minutes: 10
+        env:
+          DIRS: ${{ steps.go.outputs.dirs }}
+          GOMODCACHE: /tmp/go-mod
+        run: WORKSPACE="$GITHUB_WORKSPACE" node "$RUNNER_TEMP/platform/scripts/executor-go.mjs" download
+
       # Design review (AI-589): the default branch's latest screen renders, which the UI check
       # caches on each push to it (`ui-screens-<sha>`, AI-509), into `screenshot-base/` for the
       # agent to Read. The control plane dispatches agent-run.yml on the default branch, so
@@ -778,6 +818,17 @@ jobs:
           # pnpm's cache and state default to ~/.cache and ~/.local/state, unreadable in the sandbox.
           npm_config_cache_dir: ${{ steps.mode.outputs.edits == 'true' && '/tmp/agent/pnpm-cache' || '' }}
           npm_config_state_dir: ${{ steps.mode.outputs.edits == 'true' && '/tmp/agent/pnpm-state' || '' }}
+          # AI-655 (ADR-0235): Go offline from the module cache downloaded above (read-only here);
+          # its build cache and GOPATH in the writable /tmp/agent; no go env file or telemetry
+          # (both under ~/.config, which the sandbox hides).
+          GOPROXY: ${{ steps.go.outputs.found == 'true' && 'off' || '' }}
+          GOFLAGS: ${{ steps.go.outputs.found == 'true' && '-mod=mod' || '' }}
+          GOMODCACHE: ${{ steps.go.outputs.found == 'true' && '/tmp/go-mod' || '' }}
+          GOCACHE: ${{ steps.go.outputs.found == 'true' && '/tmp/agent/go-build' || '' }}
+          GOPATH: ${{ steps.go.outputs.found == 'true' && '/tmp/agent/go' || '' }}
+          GOTOOLCHAIN: ${{ steps.go.outputs.found == 'true' && 'local' || '' }}
+          GOENV: ${{ steps.go.outputs.found == 'true' && 'off' || '' }}
+          GOTELEMETRY: ${{ steps.go.outputs.found == 'true' && 'off' || '' }}
         with:
           claude_code_oauth_token: ${{ inputs.credential == 'subscription' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
           anthropic_api_key: ${{ inputs.credential == 'api_key' && secrets.ANTHROPIC_API_KEY || '' }}
@@ -788,7 +839,7 @@ jobs:
           allowed_bots: andy-intelligence-control
           settings: '{"disableAllHooks": true}'
           prompt: ${{ steps.procedure.outputs.prompt }}
-          # model, max_turns and max_budget_usd (pay_per_use only, AI-260) were validated in `context`. The managed profile already holds
+          # model, max_turns, effort (AI-675) and max_budget_usd (pay_per_use only, AI-260) were validated in `context`. The managed profile already holds
           # the step's allow/deny rules (allowManagedPermissionRulesOnly ignores --allowedTools);
           # the flags repeat them for read-only steps as a second layer (summarize: no tools at all,
           # AI-323; verify: WebFetch of the deployed host only, AI-188; draft-brief: WebFetch of the notes'
@@ -797,9 +848,26 @@ jobs:
           claude_args: |
             --model ${{ needs.context.outputs.model }}
             --max-turns ${{ needs.context.outputs.max_turns }}
+            ${{ needs.context.outputs.effort != '' && format('--effort {0}', needs.context.outputs.effort) || '' }}
             ${{ needs.context.outputs.max_budget_usd != '' && format('--max-budget-usd {0}', needs.context.outputs.max_budget_usd) || '' }}
             ${{ steps.procedure.outputs.schema_args }}
             ${{ needs.context.outputs.no_tools == 'true' && '--disallowedTools "Read,Glob,Grep,Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task"' || (needs.context.outputs.step == 'draft-brief' && format('--allowedTools "Read,Glob,Grep{0}" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebSearch,Task{1}"', needs.context.outputs.fetch_allow, needs.context.outputs.fetch_deny)) || (needs.context.outputs.step == 'verify' && format('--allowedTools "Read,Glob,Grep,WebFetch(domain:{0})" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebSearch,Task"', needs.context.outputs.verify_host) || (needs.context.outputs.read_only == 'true' && '--allowedTools "Read,Glob,Grep" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch"' || '')) }}
+
+      # AI-655 (ADR-0235): the tracked paths the sandbox kept read-only (IDE folders) that the
+      # agent listed in `deletePaths`, deleted here, outside the sandbox, from the platform's
+      # script. Literal paths only, expanded to the files tracked at the base commit (pre-agent
+      # .git copy); nothing is deleted if any is invalid, untracked or protected (the profile's
+      # Edit denies and the base commit's CODEOWNERS, as publish checks), and never through a
+      # symlinked directory. They join the change's deleted-files list (AI-652), which publish checks again.
+      - name: Apply the agent's deletions (build)
+        id: deletions
+        if: always() && steps.mode.outputs.edits == 'true' && steps.claude.outcome != 'skipped'
+        env:
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+        run: |
+          WORKSPACE="$GITHUB_WORKSPACE" GIT_DIR="$RUNNER_TEMP/pristine.git" \
+            PROFILE="$RUNNER_TEMP/platform/platform/executor/profile.json" \
+            node "$RUNNER_TEMP/platform/scripts/executor-delete.mjs"
 
       # Build only. The checkout is hostile now: git reads the copy of .git taken before the agent
       # (no hooks, fsmonitor or filters the agent could plant), and the change leaves as a patch.
@@ -807,6 +875,7 @@ jobs:
         id: change
         if: always() && steps.mode.outputs.edits == 'true' && steps.claude.outcome != 'skipped'
         env:
+          DELETE_ERROR: ${{ steps.deletions.outputs.error }}
           MAX_PATCH_BYTES: 5242880
         run: |
           export GIT_DIR="$RUNNER_TEMP/pristine.git" GIT_WORK_TREE="$GITHUB_WORKSPACE"
@@ -831,6 +900,7 @@ jobs:
             fail "Couldn't restore the checkout's .git after the agent."
           fi
           [ -z "$tampered" ] || fail "The agent changed .git: $(tr '\n' ' ' <<<"$tampered")(refusing to publish)."
+          [ -z "$DELETE_ERROR" ] || fail "$DELETE_ERROR"
           # Empty files the sandbox left at its protected paths are not the agent's change (AI-42).
           WORKSPACE="$GITHUB_WORKSPACE" MANIFEST="$RUNNER_TEMP/workspace-before.manifest" \
             node "$RUNNER_TEMP/platform/scripts/executor-publish.mjs" drop-placeholders \
@@ -907,7 +977,8 @@ jobs:
           printf 'report<<%s\n%s\n%s\n' "$delimiter" "$report" "$delimiter" >> "$GITHUB_OUTPUT"
 
       # Sync only (AI-72, ADR-0083): the agent's word that the checks pass isn't enough to push.
-      # The executor runs them itself, as the sandbox check runs its command: one fixed command
+      # The executor runs them itself, as the sandbox check runs its command: one command, the
+      # project's check commands joined with && (AI-670, ADR-0240; none: the default pnpm scripts),
       # through Claude Code's sandbox (same managed settings, scrub and env as the agent; Haiku,
       # 3 turns), judged from the execution log (that exact command, one Bash call, no error) and a
       # marker only the command's success writes, holding a nonce the agent never saw. Every
@@ -915,10 +986,28 @@ jobs:
       - name: Prepare the checks (sync)
         id: checks_prepare
         if: steps.report.outputs.agent_synced == 'true' && steps.change.outputs.change_error == ''
+        env:
+          CHECKS: ${{ needs.context.outputs.checks }}
         run: |
           rm -f /tmp/agent/sync-checks-passed
+          # AI-670: the project's commands, checked again here (no shell syntax: letters, digits,
+          # spaces and . _ / : = @ + , - only) before they become one command line. None (a
+          # control plane before AI-670): the default pnpm scripts.
+          checks=()
+          while IFS= read -r c; do
+            [[ "$c" =~ ^[A-Za-z0-9][A-Za-z0-9\ ._/:=@+,-]*$ && ${#c} -le 200 ]] || { echo "::error title=claude-executor::unexpected check command"; exit 1; }
+            checks+=("$c")
+          done < <(jq -r '.[]' <<<"${CHECKS:-[]}")
+          [ "${#checks[@]}" -le 8 ] || { echo "::error title=claude-executor::too many check commands"; exit 1; }
+          # One line per command: a newline inside one would have split it in two above.
+          [ "${#checks[@]}" -eq "$(jq 'length' <<<"${CHECKS:-[]}")" ] || { echo "::error title=claude-executor::a check command holds a newline"; exit 1; }
+          if [ "${#checks[@]}" -eq 0 ]; then
+            checks=("pnpm run --if-present lint" "pnpm run --if-present typecheck" "pnpm run --if-present test" "pnpm run --if-present build")
+          fi
+          joined=""
+          for c in "${checks[@]}"; do joined="$joined$c && "; done
           # shellcheck disable=SC2016
-          command='pnpm run --if-present lint && pnpm run --if-present typecheck && pnpm run --if-present test && pnpm run --if-present build && printf "nonce=%s\n" "$SYNC_CHECKS_NONCE" > /tmp/agent/sync-checks-passed'
+          command="$joined"'printf "nonce=%s\n" "$SYNC_CHECKS_NONCE" > /tmp/agent/sync-checks-passed'
           { echo "nonce=$(openssl rand -hex 16)"; echo "command=$command"; } >> "$GITHUB_OUTPUT"
 
       - name: Run the checks (sync)
@@ -933,6 +1022,15 @@ jobs:
           npm_config_store_dir: /tmp/agent/pnpm-store
           npm_config_cache_dir: /tmp/agent/pnpm-cache
           npm_config_state_dir: /tmp/agent/pnpm-state
+          # AI-670: Go checks run offline from the module cache, as the agent's do (AI-655).
+          GOPROXY: ${{ steps.go.outputs.found == 'true' && 'off' || '' }}
+          GOFLAGS: ${{ steps.go.outputs.found == 'true' && '-mod=mod' || '' }}
+          GOMODCACHE: ${{ steps.go.outputs.found == 'true' && '/tmp/go-mod' || '' }}
+          GOCACHE: ${{ steps.go.outputs.found == 'true' && '/tmp/agent/go-build' || '' }}
+          GOPATH: ${{ steps.go.outputs.found == 'true' && '/tmp/agent/go' || '' }}
+          GOTOOLCHAIN: ${{ steps.go.outputs.found == 'true' && 'local' || '' }}
+          GOENV: ${{ steps.go.outputs.found == 'true' && 'off' || '' }}
+          GOTELEMETRY: ${{ steps.go.outputs.found == 'true' && 'off' || '' }}
           # The checks take minutes; Bash's default 2-minute timeout would cut them off.
           BASH_DEFAULT_TIMEOUT_MS: "1500000"
           BASH_MAX_TIMEOUT_MS: "1500000"

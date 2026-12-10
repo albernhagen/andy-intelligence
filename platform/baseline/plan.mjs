@@ -1,13 +1,14 @@
-// Project baseline as one pull request from the App (AI-113, ADR-0031, ADR-0038). Pure: what to
+// Platform files as one pull request from the App (AI-113, ADR-0031, ADR-0038). Pure: what to
 // write into a registered repo and the report of what was applied, what differs and what was
 // skipped. The registration PR never overwrites a file and never changes GitHub settings; it
 // writes missing workflows and agent settings when the App's installation accepted `workflows`
 // (AI-563, `holdWorkflows: false`), and holds them otherwise. An update PR (ADR-0202) also passes
-// `holdWorkflows: false` and overwrites differing managed files.
+// `holdWorkflows: false` and overwrites differing platform-owned files.
 import {
   BASELINE_CLI,
   baselineRecord,
   deployFlags,
+  forRepo,
   mergeLines,
   normalizePins,
   presentGroups,
@@ -29,7 +30,7 @@ const sameManaged = (want, have, source) =>
   normalizePins(want, source).text === normalizePins(have, source).text;
 
 /**
- * Plans the baseline PR. `rendered` is `renderFiles(...)`; `target` maps each path the plan
+ * Plans the platform files PR. `rendered` is `renderFiles(...)`; `target` maps each path the plan
  * asks about to the repo's text or null (missing). Returns { files, applied, differs, skipped,
  * held }: files to commit ({ path, content }), and report entries ({ path, note }).
  */
@@ -58,20 +59,20 @@ export function planBaselinePr(
   const skipped = [];
   const held = [];
 
-  for (const f of rendered.managed) {
+  for (const f of forRepo(rendered.managed, (p) => read(p) !== null)) {
     if (left.has(f.path)) continue;
     const have = read(f.path);
     if (holdWorkflows && HELD_BY_APP.test(f.path)) {
       if (have === null) held.push({ path: f.path, note: "missing" });
       else if (!sameManaged(f.content, have, source))
-        held.push({ path: f.path, note: "differs from the baseline; left unchanged" });
+        held.push({ path: f.path, note: "differs from the platform files; left unchanged" });
       continue;
     }
     if (have === null) {
       files.push({ path: f.path, content: f.content });
       applied.push({ path: f.path, note: "added" });
     } else if (!sameManaged(f.content, have, source)) {
-      differs.push({ path: f.path, note: "differs from the baseline; left unchanged" });
+      differs.push({ path: f.path, note: "differs from the platform files; left unchanged" });
     }
   }
 
@@ -83,7 +84,7 @@ export function planBaselinePr(
       files.push({ path: f.path, content: merged });
       applied.push({
         path: f.path,
-        note: have === null ? "added" : "missing baseline lines appended",
+        note: have === null ? "added" : "missing platform lines appended",
       });
     }
   }
@@ -98,9 +99,12 @@ export function planBaselinePr(
     } else if (read(f.path) === null) {
       files.push({ path: f.path, content: f.content });
       const own = f.ownAppNote && read("package.json") !== null ? `; ${f.ownAppNote}` : "";
-      applied.push({ path: f.path, note: `added (seed: the project's own from now on)${own}` });
+      applied.push({
+        path: f.path,
+        note: `added (starter file: the project's own from now on)${own}`,
+      });
     } else {
-      skipped.push({ path: f.path, note: "already there (seed: the project's own)" });
+      skipped.push({ path: f.path, note: "already there (starter file: the project's own)" });
     }
   }
 
@@ -117,7 +121,7 @@ export function planBaselinePr(
       path: RECORD_PATH,
       content: baselineRecord({ source, sha, ref, date, deployKind, overrides }),
     });
-    applied.push({ path: RECORD_PATH, note: `added (baseline ${sha.slice(0, 7)})` });
+    applied.push({ path: RECORD_PATH, note: `added (platform files ${sha.slice(0, 7)})` });
   } else {
     let parsed = null;
     try {
@@ -126,10 +130,13 @@ export function planBaselinePr(
       // A record that isn't JSON is reported as differing, like any other.
     }
     if ((parsed?.version ?? null) !== sha) {
-      differs.push({ path: RECORD_PATH, note: "records another baseline; left unchanged" });
+      differs.push({
+        path: RECORD_PATH,
+        note: "records another platform files version; left unchanged",
+      });
     }
     if (parsed && JSON.stringify(parsed.overrides ?? null) !== JSON.stringify(overrides)) {
-      differs.push({ path: RECORD_PATH, note: "records other baseline overrides" });
+      differs.push({ path: RECORD_PATH, note: "records other platform files overrides" });
     }
     // `check` and a later `files` render from the recorded kind, so a project whose setting
     // changed since must be re-rendered with the new one (AI-206: M6.17).
@@ -157,7 +164,7 @@ export function heldToAdd(rendered, exists) {
 /** Every path `planBaselinePr` reads from the target repo. */
 export function pathsToRead(rendered) {
   return [
-    ...rendered.managed.map((f) => f.path),
+    ...rendered.managed.flatMap((f) => (f.ifRepoHas ? [f.path, f.ifRepoHas] : [f.path])),
     ...rendered.lines.map((f) => f.path),
     ...rendered.seed.map((f) => f.path),
     "package.json",
@@ -219,13 +226,30 @@ function settingsReport(settings, repo) {
 }
 
 /**
- * The release-note block a baseline PR carries, so it passes the `release-note` check it brings
+ * The release-note block a platform files PR carries, so it passes the `release-note` check it brings
  * (AI-490, ADR-0121): within the word caps whatever the ref.
  */
 export function baselineReleaseNote(ref) {
   return [
-    `What changed: This repo moves to the andy-intelligence project baseline \`${ref}\`: shared checks, workflows, agent settings and GitHub settings.`,
-    "How it works: Managed files are rewritten to match the baseline at that commit; seed files are only added when missing. Settings are applied separately.",
+    `What changed: This repo moves to the andy-intelligence platform files \`${ref}\`: shared checks, workflows, agent settings and GitHub settings.`,
+    "How it works: Platform-owned files are rewritten to match the platform files at that commit; starter files are only added when missing. Settings are applied separately.",
+  ].join("\n");
+}
+
+/**
+ * The Risks and How verified sections every platform files PR ends with (AI-666: the `release-note`
+ * check fails a PR without them; names from `PR_SECTIONS` in packages/domain/src/release-note.ts,
+ * held equal by plan.test.mjs's sibling in the domain tests).
+ */
+export function baselinePrSections(ref) {
+  return [
+    "## Risks",
+    "",
+    "Changed workflows and required checks can block this repo's merges until they pass; a new check may fail on code that passed before.",
+    "",
+    "## How verified",
+    "",
+    `Every file is copied unchanged from the platform files \`${ref}\`, where its own checks passed. This repo's checks run on this PR with the new workflows.`,
   ].join("\n");
 }
 
@@ -238,8 +262,8 @@ export function renderReport({ repo, source, sha, ref, plan, settings, appAccess
     : "the App's installation page";
   const parts = [
     baselineReleaseNote(ref),
-    "## Project baseline",
-    `From \`${source}\` at \`${sha.slice(0, 7)}\` (\`${ref}\`), opened by the andy-intelligence App when this repo was registered (AI-113). It holds every missing baseline file, workflows and agent settings included (AI-563); nothing already here is overwritten. It never merges on its own: workflows and agent settings are kept paths, so Andy reviews and merges it.`,
+    "## Summary",
+    `Adds the platform files: the workflows, check configs and agent settings andy-intelligence keeps the same in every repo it manages. Opened by the andy-intelligence GitHub App when this repo was registered, from \`${source}\` at \`${sha.slice(0, 7)}\` (\`${ref}\`). Files already in the repo are left alone. It never merges on its own: Andy reviews and merges it, because it changes workflows and agent settings.`,
     section("Applied", plan.applied, "Nothing: every file the App may write is already here."),
     section("Differs: left unchanged", plan.differs, "Nothing."),
     section("Skipped", plan.skipped, "Nothing."),
@@ -249,12 +273,13 @@ export function renderReport({ repo, source, sha, ref, plan, settings, appAccess
           [
             `### Left out: the App may not write workflows yet (${plan.held.length})`,
             "",
-            `The App's installation on this repo hasn't accepted the \`workflows\` permission, so these are left out. Accept it on ${page}, then open the App's update PR in the project's settings → Baseline: it adds them.`,
+            `The App's installation on this repo hasn't accepted the \`workflows\` permission, so these are left out. Accept it on ${page}, then open the App's update PR in the project's settings → Platform files: it adds them.`,
             "",
             list(plan.held),
           ].join("\n"),
         ]),
     `### GitHub settings: report only\n\n${settingsReport(settings, repo)}`,
+    baselinePrSections(ref),
   ];
   return `${parts.join("\n\n")}\n`;
 }

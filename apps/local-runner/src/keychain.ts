@@ -67,7 +67,7 @@ export async function login(account: string, options: KeychainOptions = {}): Pro
   if (stored === null) {
     await logout(account, options);
     throw new Error(
-      "that isn't a runner secret (air_…); mint one at /settings/runners and try again",
+      "that isn't a local runner secret (air_…); mint one at /settings/runners and try again",
     );
   }
 }

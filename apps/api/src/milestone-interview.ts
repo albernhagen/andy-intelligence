@@ -81,7 +81,7 @@ const routes = {
     responses: {
       200: json(
         MilestoneInterviewAcceptResult,
-        "The epics now on the milestone, each with its stories; the interview is gone",
+        "The epics now on the milestone, each with its child tickets; the interview is gone",
       ),
       403: json(ErrorBody, "Only the owner"),
       404: json(ErrorBody, "No such project or milestone"),

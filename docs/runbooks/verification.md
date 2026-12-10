@@ -13,7 +13,7 @@ The verify agent task after each deploy (AI-188: M6.7: Verification run, ADR-015
 ## First live proof (Andy, once)
 
 1. In a project with deploy kind `cloud-run`, merge a small code change. Its ticket goes to **Verifying**.
-2. When `deploy.yml` finishes, open the ticket: a comment says "Verify task started … agent task <id>". The agent task page shows step `verify`.
+2. When `deploy.yml` finishes, open the ticket: a comment says "Post-deploy check started … agent task <id>" ("Verify task started" before AI-692). The agent task page shows step `verify`.
 3. Within 25 minutes the ticket moves to **Done** (pass) or **In progress** with Needs-you and the evidence (fail). With auto-build on, a fail instead puts it back in **Ready** with "Fix task queued (1 of 2)": a build fixes it and the next deploy is verified again (AI-458, ADR-0184). To stop a fix, flag the ticket or move it out of Ready.
 4. If nothing happens: see below.
 

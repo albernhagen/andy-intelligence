@@ -87,7 +87,7 @@ describe("launchProblems", () => {
     ];
     expect(launchProblems(EPIC, [...finished, child("AI-88")], request())).toEqual([]);
     expect(launchProblems(EPIC, finished, request())).toEqual([
-      { kind: "no_stories", ticketKey: "AI-84", message: "AI-84 has no open stories" },
+      { kind: "no_stories", ticketKey: "AI-84", message: "AI-84 has no open tickets" },
     ]);
   });
 

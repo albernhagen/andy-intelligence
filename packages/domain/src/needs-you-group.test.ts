@@ -1,0 +1,89 @@
+import { describe, expect, it } from "vitest";
+import { NeedsYouCause, type Question, type Ticket } from "@andy/contracts";
+import { groupCountIn, inboxCards, waitingCounts } from "./inbox-order";
+import { NEEDS_YOU_GROUPS, needsYouGroupOf } from "./needs-you-group";
+import { CAUSE_RULES } from "./needs-you-reason";
+
+const AT = "2026-12-08T00:00:00.000Z";
+const flagged = (id: string, reason: Ticket["needsYouReason"], projectId = "ai") =>
+  ({
+    id,
+    projectId,
+    key: id.toUpperCase(),
+    stage: "in_progress",
+    rank: "0001",
+    archived: false,
+    needsAttention: true,
+    needsYouReason: reason,
+  }) as Ticket;
+const system = (cause: NeedsYouCause): Ticket["needsYouReason"] => ({
+  kind: "system",
+  cause,
+  note: "",
+  at: AT,
+});
+const failed = (platform: boolean): Ticket["needsYouReason"] => ({
+  kind: "task_failed",
+  step: "build",
+  runId: "run-1",
+  reason: "It failed",
+  logUrl: null,
+  at: AT,
+  failure: { cause: platform ? "executor_limit" : "checks_failed", evidence: "x", platform },
+});
+
+// AI-683: Andy's quick asks (merge, answer) come before failed work and platform problems.
+describe("needs-you groups", () => {
+  it("GivenEveryCause_WhenRead_ThenEachHasAGroupTheInboxLists", () => {
+    const ids = new Set(NEEDS_YOU_GROUPS.map((g) => g.id));
+    for (const cause of NeedsYouCause.options) expect(ids).toContain(CAUSE_RULES[cause].group);
+  });
+
+  it("GivenFlagsOfEachKind_WhenGrouped_ThenByCauseAndFailedTasksByPlatformFault", () => {
+    expect(needsYouGroupOf(flagged("a", system("merge_hold")), 0)).toBe("merge");
+    expect(needsYouGroupOf(flagged("a", system("verifying_stuck")), 0)).toBe("act");
+    expect(needsYouGroupOf(flagged("a", system("build_cap")), 0)).toBe("failed");
+    expect(needsYouGroupOf(flagged("a", failed(false)), 0)).toBe("failed");
+    expect(needsYouGroupOf(flagged("a", failed(true)), 0)).toBe("platform");
+    // Open questions are an answer to give, whatever flagged the ticket.
+    expect(needsYouGroupOf(flagged("a", failed(true)), 1)).toBe("decide");
+  });
+
+  it("GivenMixedCards_WhenListed_ThenQuickAsksFirstAndCountsAgreePerGroup", () => {
+    const tickets = [
+      flagged("platform", failed(true)),
+      flagged("failed", failed(false)),
+      flagged("merge", system("merge_hold"), "ops"),
+      flagged("asked", null),
+    ];
+    const questions = [
+      { id: "q", ticketId: "asked", projectId: "ai", urgency: "normal", createdAt: AT },
+    ] as Question[];
+    const data = { tickets, questions };
+    const { active } = inboxCards(data);
+    expect(active.map((c) => [c.ticketId, c.group])).toEqual([
+      ["merge", "merge"],
+      ["asked", "decide"],
+      ["failed", "failed"],
+      ["platform", "platform"],
+    ]);
+    const counts = waitingCounts(data, {
+      merges: [{ projectId: "ai" }],
+      alerts: [{ projectId: "ai" }],
+      configProposals: [{ projectId: null }],
+    });
+    expect(counts.byGroup).toEqual({
+      merge: 2,
+      decide: 2,
+      act: 0,
+      security: 1,
+      failed: 1,
+      platform: 1,
+    });
+    // The groups add up to the total (no stale cards here).
+    expect(Object.values(counts.byGroup).reduce((a, b) => a + b, 0)).toBe(counts.total);
+    expect(groupCountIn(counts, "merge", "ai")).toBe(1);
+    expect(groupCountIn(counts, "merge", "ops")).toBe(1);
+    expect(groupCountIn(counts, "decide", "ai")).toBe(1);
+  });
+});

@@ -273,6 +273,7 @@ describe("PrSummaryCards", () => {
         get: async (_p, id) => (id === "m5" ? ({ id, name: "M5: Managed" } as never) : null),
       },
       codeHost: {
+        getPullRequestDetails: async () => ({ body: state.body, mergedBy: null, mergedAt: null }),
         editPullRequestBody: async (_r, _n, edit) => {
           const next = edit(state.body);
           if (next === null) return "skipped";
@@ -294,9 +295,16 @@ describe("PrSummaryCards", () => {
     });
     expect(state.body).toContain(`(${APP}/p/ai/m/m5)`);
     expect(state.body).toContain("AI-664: Give every PR");
-    // Our own write comes back as `edited`: nothing changes, nothing is written.
-    expect((await service.refresh(prEvent("edited"), project)).result).toBe("unchanged");
+    // Our own write comes back as `edited`: the card is there, so nothing is read or written.
+    expect((await service.refresh(prEvent("edited"), project)).reason).toBe("present");
+    expect((await service.refresh(prEvent("synchronize"), project)).reason).toBe("present");
     expect(state.writes).toBe(1);
+  });
+
+  it("GivenAPushAfterSomeoneRemovedTheCard_WhenRefreshed_ThenRestored", async () => {
+    const { service, state } = cards();
+    expect((await service.refresh(prEvent("synchronize"), project)).result).toBe("written");
+    expect(state.body).toContain(PR_CARD_START);
   });
 
   it("GivenActionsTheCardDoesNotFollow_WhenRefreshed_ThenIgnored", async () => {

@@ -10,7 +10,7 @@ import { DomainError } from "./errors";
 import { requireCan } from "./permissions";
 
 /**
- * Per-project baseline configuration (AI-582, ADR-0217, epic AI-581): what a managed project
+ * Per-project platform files configuration (AI-582, ADR-0217, epic AI-581): what a managed project
  * turns off or keeps its own version of, and what that resolves to. Drift, update PRs, ruleset
  * rollout, catch-ups and the system review all read `resolveBaseline` (AI-585, AI-587), so they
  * agree. Absent = follow: a new baseline item is on everywhere by default.
@@ -64,7 +64,7 @@ export interface BaselineManifestView {
 }
 
 export interface ResolvedBaseline {
-  /** Manifest paths the baseline writes and checks (state follow). */
+  /** Manifest paths the platform files write and check (state follow). */
   write: string[];
   /** Paths not counted as drift and never written: off and keep-local. */
   notDrift: string[];
@@ -86,7 +86,7 @@ const isFloorPath = (path: string) =>
 const isFloorRule = (rule: string) =>
   (BASELINE_SECURITY_FLOOR.rules as readonly string[]).includes(rule);
 
-/** Every configurable manifest path (managed files and required-lines files), once each. */
+/** Every configurable manifest path (platform-owned files and required-lines files), once each. */
 export function baselinePaths(manifest: BaselineManifestView): string[] {
   return [...new Set([...manifest.managed, ...(manifest.lines ?? [])].map((e) => e.path))];
 }
@@ -138,7 +138,7 @@ export function resolveBaseline(
   return out;
 }
 
-/** The ruleset's required checks for a project: the baseline's, minus those of off workflows. */
+/** The ruleset's required checks for a project: the platform files', minus those of off workflows. */
 export function projectRequiredChecks(checks: readonly string[], resolved: ResolvedBaseline) {
   const dropped = new Set(resolved.droppedChecks);
   return checks.filter((c) => !dropped.has(c));
@@ -209,7 +209,7 @@ function setting(
   if (floor) {
     throw new DomainError(
       "forbidden",
-      `${what} is on the security floor and always follows the baseline (ADR-0217)`,
+      `${what} is on the security floor and always follows the platform files`,
     );
   }
   const reason = BaselineReason.safeParse(input.reason ?? "");
@@ -270,7 +270,7 @@ export function setBaselineItem(
   requireCan(change.actor, "change_baseline_config", projectId);
   const current = config ?? empty(projectId, change.now);
   if (input.state !== "follow" && !baselinePaths(manifest).includes(path)) {
-    throw new DomainError("invalid_field", `${path} isn't a baseline file`);
+    throw new DomainError("invalid_field", `${path} isn't a platform file`);
   }
   return save(current, "items", path, setting(input, path, isFloorPath(path), change), change.now);
 }
@@ -290,7 +290,7 @@ export function setBaselineRule(
   requireCan(change.actor, "change_baseline_config", projectId);
   const current = config ?? empty(projectId, change.now);
   if (input.state !== "follow" && !knownRules.includes(rule)) {
-    throw new DomainError("invalid_field", `${rule} isn't a baseline ruleset rule`);
+    throw new DomainError("invalid_field", `${rule} isn't a platform ruleset rule`);
   }
   const next = setting({ ...input, keptAtVersion: null }, rule, isFloorRule(rule), change);
   return save(current, "rules", rule, next, change.now);
@@ -314,14 +314,14 @@ export function setCatchUpSkip(
   if (reason === null) delete skips[catchUpId];
   else {
     if (!knownCatchUps.includes(catchUpId)) {
-      throw new DomainError("invalid_field", `${catchUpId} isn't a platform catch-up`);
+      throw new DomainError("invalid_field", `${catchUpId} isn't a platform manual update`);
     }
     const parsed = BaselineReason.safeParse(reason);
     if (!parsed.success) {
-      throw new DomainError("invalid_field", "a skipped catch-up needs a reason");
+      throw new DomainError("invalid_field", "a skipped manual update needs a reason");
     }
     skips[catchUpId] = { reason: parsed.data, updatedAt: now.toISOString(), updatedBy: actor };
-    capped(Object.keys(skips).length, BASELINE_CONFIG_LIMITS.catchUpSkips, "catch-up skip");
+    capped(Object.keys(skips).length, BASELINE_CONFIG_LIMITS.catchUpSkips, "manual update skip");
   }
   return BaselineConfig.parse({ ...current, catchUpSkips: skips, updatedAt: now.toISOString() });
 }

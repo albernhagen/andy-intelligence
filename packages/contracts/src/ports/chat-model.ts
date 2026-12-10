@@ -1,4 +1,5 @@
 import { BRIEF_DRAFT_LIMITS, FetchHost } from "../entities/brief-draft";
+import type { Effort } from "../entities/common";
 
 // ── ChatModel ────────────────────────────────────────────────────────────────
 // One streamed conversation turn with a model that may read web pages on hosts the caller lists
@@ -21,6 +22,8 @@ export interface ChatTurnRequest {
   messages: ChatMessage[];
   /** Always sent as the provider's output cap; at most `CHAT_LIMITS.maxOutputTokens`. */
   maxOutputTokens: number;
+  /** AI-675: the route's effort level; absent: the model's own default. */
+  effort?: Effort;
   /** Hosts the model may fetch pages from; empty means no fetch tool at all. */
   fetchHosts: string[];
   /** Pages the model may fetch this turn; at most `CHAT_LIMITS.maxFetches`. */

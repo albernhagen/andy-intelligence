@@ -112,6 +112,24 @@ describe("BaselineDriftService", () => {
     expect(s.upToDate).toBe(true);
   });
 
+  it("GivenAnUpdatePrOpened_WhenDone_ThenStaleRequiredChecksAreDroppedAtItsCommit", async () => {
+    const opened: [string, string][] = [];
+    const withHook = new BaselineDriftService(
+      tracker,
+      host,
+      () => now,
+      null,
+      null,
+      (r, sha) => {
+        opened.push([r, sha]);
+        return Promise.resolve(null);
+      },
+    );
+    const result = await withHook.openUpdate(project.id, TARGET, OWNER);
+    expect(result.number).toBeGreaterThan(0);
+    expect(opened).toEqual([[TARGET, SOURCE_TIP]]);
+  });
+
   it("GivenAManagedFileEditedByHand_WhenUpdated_ThenThePrOverwritesItButNeverASeed", async () => {
     await service.openUpdate(project.id, TARGET, OWNER);
     merge();
@@ -182,8 +200,26 @@ describe("BaselineDriftService", () => {
     await service.openUpdate(project.id, TARGET, OWNER);
     merge();
     await expect(service.openUpdate(project.id, TARGET, OWNER)).rejects.toThrow(
-      /already matches the baseline/,
+      /already matches the platform files/,
     );
+  });
+
+  it("GivenAnOpenUpdatePr_WhenRead_ThenItsLinkIsShownAndCurrentOnlyForThisVersion", async () => {
+    expect((await repoStatus()).openPr).toBeNull();
+    const pr = await service.openUpdate(project.id, TARGET, OWNER);
+    expect((await repoStatus()).openPr).toEqual({ number: pr.number, url: pr.url, current: true });
+    // A newer registration PR doesn't hide the current update PR.
+    await host.proposeFiles(TARGET, {
+      branch: "baseline/1234567",
+      message: "m",
+      title: "t",
+      body: "",
+      files: [{ path: "lefthook.yml", content: "x\n" }],
+    });
+    now = new Date(now.getTime() + 60_000);
+    expect((await repoStatus({ refresh: true })).openPr).toMatchObject({ number: pr.number });
+    host.branches.set(`${BASELINE_SOURCE.toLowerCase()}#main`, "f".repeat(40));
+    expect((await repoStatus({ refresh: true })).openPr).toMatchObject({ current: false });
   });
 
   it("GivenAnUpdateOpenForThisVersion_WhenUpdatedAgain_ThenRefusedAsAlreadyOpen", async () => {
@@ -257,7 +293,7 @@ describe("BaselineDriftService.autoUpdate (ADR-0202)", () => {
     const { proposal } = host.baselineProposals[0]!;
     expect(proposal.branch).toBe("baseline/update-eeeeeee");
     expect(proposal.files.map((f) => f.path)).toContain(".github/workflows/ci.yml");
-    expect(proposal.body).toContain("on its own after the baseline changed");
+    expect(proposal.body).toContain("on its own because the platform files changed");
   });
 
   it("GivenAnAppOnlyUpdatePrStillOpen_WhenTheSourceMovesAgain_ThenANewPrReplacesIt", async () => {
@@ -392,7 +428,7 @@ describe("BaselineDriftService.autoUpdate (ADR-0202)", () => {
   });
 });
 
-describe("BaselineDriftService with a baseline config (AI-585)", () => {
+describe("BaselineDriftService with a platform files configuration (AI-585)", () => {
   const KEPT_AT = "c".repeat(40);
   /** A host whose source files read differently at `KEPT_AT`, as an older baseline would. */
   class VersionedHost extends InMemoryCodeHost {
@@ -505,7 +541,7 @@ describe("BaselineDriftService with a baseline config (AI-585)", () => {
     expect(s.drift).toEqual([
       expect.objectContaining({
         path: ".andy/baseline.json",
-        note: "records other baseline overrides",
+        note: "records other platform files overrides",
       }),
     ]);
     // Same baseline commit: the config-only update gets its own branch, merges, and clears.
@@ -571,7 +607,7 @@ describe("BaselineDriftService with a baseline config (AI-585)", () => {
     vi.spyOn(configs, "get").mockRejectedValue(new Error("firestore down"));
     expect((await service.read(project.id)).repos[0]).toMatchObject({
       state: "error",
-      error: expect.stringContaining("baseline config"),
+      error: expect.stringContaining("platform files settings"),
     });
     await expect(service.openUpdate(project.id, TARGET, OWNER)).rejects.toThrow("firestore down");
     expect(await service.autoUpdate()).toEqual([
@@ -599,7 +635,7 @@ describe("read caps", () => {
     const configs = readdirSync(new URL("platform/baseline/github/", ROOT)).filter((f) =>
       f.endsWith(".json"),
     ).length;
-    // A manifest that outgrows a cap breaks every baseline PR: raise the cap in that PR.
+    // A manifest that outgrows a cap breaks every platform files PR: raise the cap in that PR.
     expect(sourceFiles().size + configs + 1).toBeLessThanOrEqual(MAX_SOURCE_READS);
     const files = sourceFiles();
     const manifest = JSON.parse(files.get("platform/baseline/manifest.json") ?? "{}") as Manifest;

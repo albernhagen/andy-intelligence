@@ -4,9 +4,16 @@ import type {
   BaselineDeviation,
   BaselineDrift,
   BaselineRecord,
+  BaselineRepoStatus,
+  CodeHost,
   Project,
 } from "@andy/contracts";
-import { withReleaseNote, type BaselineOverrides, type ResolvedBaseline } from "@andy/domain";
+import {
+  appPrBody,
+  baselineBranch,
+  type BaselineOverrides,
+  type ResolvedBaseline,
+} from "@andy/domain";
 import {
   BASELINE_CLI,
   baselineRecord,
@@ -18,9 +25,9 @@ import { RECORD_PATH, type BaselinePlan } from "../../../../platform/baseline/pl
 import { BASELINE_REF, BASELINE_SOURCE } from "./registration";
 
 /**
- * The pure half of the baseline drift and update PR (AI-496, ADR-0202; AI-585): what a plan
+ * The pure half of the platform files drift and update PR (AI-496, ADR-0202; AI-585): what a plan
  * shows as drift, what an update PR writes and says, and the project's deviations from its
- * baseline config (ADR-0217). `baseline-drift.ts` reads GitHub and calls these.
+ * platform files configuration (ADR-0217). `baseline-drift.ts` reads GitHub and calls these.
  */
 
 /**
@@ -35,7 +42,7 @@ export function configTag(plan: BaselinePlan, overrides: BaselineOverrides | nul
   return createHash("sha256").update(JSON.stringify(overrides)).digest("hex").slice(0, 8);
 }
 
-/** Kept-local paths compared with the baseline's version per repo read (one source read each). */
+/** Kept-local paths compared with the platform files' version per repo read (one source read each). */
 const MAX_KEPT_COMPARES = 10;
 
 /** What `.andy/baseline.json` says, or null when it is missing; unreadable JSON reads as nulls. */
@@ -58,7 +65,7 @@ export function parseRecord(text: string | null): BaselineRecord | null {
 
 /**
  * The drift a baseline plan shows. Applied entries are missing paths (the App adds them),
- * differing managed files are `differs` (the App overwrites them in an update PR), held ones are
+ * differing platform-owned files are `differs` (the App overwrites them in an update PR), held ones are
  * the CLI's. A record that only names an older commit is not drift (`behind` says so); a missing
  * record or one with another deploy kind is.
  */
@@ -70,17 +77,17 @@ export function driftOf(plan: BaselinePlan, rendered: Rendered): BaselineDrift[]
     drift.push({
       path: e.path,
       kind: e.note === "missing" ? "missing" : "differs",
-      note: e.note === "missing" ? "missing" : "differs from the baseline",
+      note: e.note === "missing" ? "missing" : "differs from the platform files",
       fixer: "cli",
     });
   }
   for (const e of plan.applied) {
     if (e.path === RECORD_PATH) {
-      drift.push({ path: e.path, kind: "record", note: "no baseline record", fixer: "app" });
+      drift.push({ path: e.path, kind: "record", note: "no platform files record", fixer: "app" });
     } else if (lines.has(e.path)) {
-      drift.push({ path: e.path, kind: "lines", note: "missing baseline lines", fixer: "app" });
+      drift.push({ path: e.path, kind: "lines", note: "missing platform lines", fixer: "app" });
     } else if (seeds.has(e.path)) {
-      drift.push({ path: e.path, kind: "seed", note: "seed file not added", fixer: "app" });
+      drift.push({ path: e.path, kind: "seed", note: "starter file not added", fixer: "app" });
     } else {
       drift.push({ path: e.path, kind: "missing", note: "missing", fixer: "app" });
     }
@@ -88,7 +95,7 @@ export function driftOf(plan: BaselinePlan, rendered: Rendered): BaselineDrift[]
   for (const e of plan.differs) {
     if (e.path === RECORD_PATH) {
       // "records another baseline" is `behind`, not drift; another deploy kind is, and so are
-      // overrides that no longer match the project's baseline config (AI-585).
+      // overrides that no longer match the project's platform files configuration (AI-585).
       if (/deploy kind/.test(e.note)) {
         drift.push({
           path: e.path,
@@ -100,20 +107,25 @@ export function driftOf(plan: BaselinePlan, rendered: Rendered): BaselineDrift[]
         drift.push({
           path: e.path,
           kind: "record",
-          note: "records other baseline overrides",
+          note: "records other platform files overrides",
           fixer: "app",
         });
       }
       continue;
     }
-    drift.push({ path: e.path, kind: "differs", note: "differs from the baseline", fixer: "app" });
+    drift.push({
+      path: e.path,
+      kind: "differs",
+      note: "differs from the platform files",
+      fixer: "app",
+    });
   }
   return drift.sort((a, b) => a.path.localeCompare(b.path));
 }
 
 /**
  * The files an update PR commits: what the plan adds (missing files, lines, seeds), the managed
- * files that differ at the baseline's content, and the record at the new version. Never a held
+ * files that differ at the platform files' content, and the record at the new version. Never a held
  * path: the plan keeps those out, and `BaselineProposal` refuses them again.
  */
 export function updateFiles(
@@ -180,7 +192,7 @@ export function diffUrl(from: string, kept: string, latest: string): string {
 }
 
 /**
- * The project's off and kept-local paths, with reasons. A kept path whose baseline source file
+ * The project's off and kept-local paths, with reasons. A kept path whose platform source repo file
  * changed since `keptAtVersion` is flagged with a diff link (one source read each, at most
  * `MAX_KEPT_COMPARES`; past it, or when that version can't be read, not checked).
  */
@@ -258,15 +270,7 @@ export function updateBody(
   const note = new Map(drift.map((d) => [d.path, d.note]));
   const left = drift.filter((d) => d.fixer === "cli");
   const parts = [
-    withReleaseNote(
-      {
-        whatChanged: `This repo moves to the andy-intelligence project baseline at ${sha.slice(0, 7)}: shared checks, workflows and agent settings.`,
-        howItWorks:
-          "The App overwrote managed files that differ from the baseline and added missing ones; seed files are only added, never changed.",
-      },
-      "## Project baseline update",
-    ),
-    `From \`${BASELINE_SOURCE}\` at \`${sha.slice(0, 7)}\` (\`${BASELINE_REF}\`), opened by the andy-intelligence App ${via === "auto" ? "on its own after the baseline changed (ADR-0202)" : "from the project's settings (AI-496)"}. Managed files, workflows included, are overwritten with the baseline's; seed files are only added, never changed. Workflow changes are a kept path: Andy merges.`,
+    `Updates this repo's copy of the platform files (the workflows, check configs and agent settings andy-intelligence keeps the same in every repo it manages) to \`${BASELINE_SOURCE}\` at \`${sha.slice(0, 7)}\` (\`${BASELINE_REF}\`). Opened by the andy-intelligence GitHub App ${via === "auto" ? "on its own because the platform files changed" : "from the project's settings"}. Files the platform owns, workflows included, are replaced with the new version; starter files are only added, never changed. Andy merges it, because it changes workflows. GitHub asks for Andy's approval first: the App wrote this PR, and \`.github/**\` needs a code owner's review on any PR a code owner didn't write (agent PRs are pushed as Andy, so they skip it). If this PR renames required checks, the App already set the repo to require the new names, so this PR can pass and other PRs wait for it; the rest of the repo's settings follow the merge.`,
     `### Written (${files.length})`,
     files
       .map(
@@ -281,11 +285,11 @@ export function updateBody(
       r ? ` (\`${r.replace(/[`\r\n]/g, "'").slice(0, 200)}\`)` : "";
     parts.push(
       `### Left as this project keeps them (${deviations.length})`,
-      "The project's baseline configuration turns these off or keeps its own version (ADR-0217): not written, not drift.",
+      "The project's platform files configuration turns these off or keeps its own version (ADR-0217): not written, not counted as out of date.",
       deviations
         .map(
           (d) =>
-            `- \`${d.path}\`: ${d.state === "off" ? "off" : "kept local"}${reason(d.reason)}${d.baselineMoved ? `; the baseline changed since it was kept ([diff](${d.diffUrl}))` : ""}`,
+            `- \`${d.path}\`: ${d.state === "off" ? "off" : "kept local"}${reason(d.reason)}${d.baselineMoved ? `; the platform files changed since it was kept ([diff](${d.diffUrl}))` : ""}`,
         )
         .join("\n"),
     );
@@ -293,12 +297,48 @@ export function updateBody(
   if (left.length > 0) {
     parts.push(
       `### Left for you (${left.length})`,
-      "The App can't write these. With your `gh` login, this opens a PR with every baseline file at this version:",
+      "The App can't write these. With your `gh` login, this opens a PR with every platform file at this version:",
       "```bash",
       `${BASELINE_CLI} files ${repo} --ref ${sha}${deployFlags(project)}`,
       "```",
       left.map((d) => `- \`${d.path}\`: ${d.note}`).join("\n"),
     );
   }
-  return `${parts.join("\n\n")}\n`;
+  const body = appPrBody(
+    {
+      whatChanged: `This repo moves to the andy-intelligence platform files at ${sha.slice(0, 7)}: shared checks, workflows and agent settings.`,
+      howItWorks:
+        "The App overwrote platform-owned files that differ from the platform files and added missing ones; starter files are only added, never changed.",
+      risks:
+        "Changed workflows and required checks can block this repo's merges until they pass. Local edits to platform-owned files are overwritten unless the project's platform files configuration keeps them.",
+      howVerified: `Every file is copied unchanged from the platform files at \`${sha.slice(0, 7)}\`, where its own checks passed. This repo's checks run on this PR with the new workflows.`,
+    },
+    parts.join("\n\n"),
+  );
+  return `${body}\n`;
+}
+
+/**
+ * AI-695: sets a read repo's `openPr`, for the settings page's and MCP's link: its update PR for
+ * `latest` (`current`), else its newest open `baseline/*` PR. A failed list leaves it null.
+ */
+export async function addOpenPr(
+  host: Pick<CodeHost, "listOpenPullRequests">,
+  status: BaselineRepoStatus,
+): Promise<void> {
+  if (status.state !== "read") return;
+  try {
+    const open = (await host.listOpenPullRequests(status.repo, "baseline/")) ?? [];
+    // Current: the update PR at the commit this read compared with, so merging it clears the
+    // drift. Prefer it over a newer registration PR; else the newest open one.
+    const isCurrent = (branch: string) => {
+      const b = baselineBranch(branch);
+      return b?.kind === "update" && b.sha7 === status.latest.slice(0, 7);
+    };
+    const pr = open.find((p) => isCurrent(p.branch)) ?? open[0];
+    const current = pr ? isCurrent(pr.branch) : false;
+    status.openPr = pr ? { number: pr.number, url: pr.url, current } : null;
+  } catch {
+    status.openPr = null;
+  }
 }

@@ -10,12 +10,12 @@ export const MERGE_REASON_TEXT: Partial<Record<MergeWaitReason, string>> = {
   mode_not_set: "no merge mode saved",
   mode_manual: "manual mode",
   mode_epic: "epic mode",
-  kept_path: "touches a kept path",
+  kept_path: "touches an owner-merge file",
   high_risk_path: "touches a high-risk path (low-risk mode)",
   accepted_label: "a review finding you accepted",
 };
 
-/** "touches a kept path, manual mode": every reason the PR is Andy's. */
+/** "touches a owner-merge file, manual mode": every reason the PR is Andy's. */
 export const mergeWhy = (m: WaitingMerge) =>
   m.reasons.map((r) => MERGE_REASON_TEXT[r] ?? r).join(", ");
 

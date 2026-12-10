@@ -81,6 +81,8 @@ const PatchTicket = TicketFields.omit({
   refineAssumptions: true,
   // ADR-0177: only the run service writes why a failed task flagged the ticket.
   needsYouReason: true,
+  // ADR-0239: only a verify verdict's move records how it was verified.
+  verification: true,
 }).extend({
   ifUpdatedAt: Timestamp.optional(),
 });
@@ -197,7 +199,7 @@ const routes = {
     method: "get",
     path: "/api/projects/{projectId}/tickets/{ticketId}/readiness",
     request: { params: TicketParams },
-    responses: { 200: ok(Readiness, "Definition of Ready check"), ...errors },
+    responses: { 200: ok(Readiness, "Ready checklist check"), ...errors },
   }),
   moveStage: createRoute({
     ...secured,
@@ -488,13 +490,21 @@ export function registerTicketRoutes(
 
   app.openapi(routes.needsYou, async (c) => {
     const actor = actorOf(c.get("identity"));
-    const [inbox, waitingMerges, dependencyAlerts, systemReviewAlerts] = await Promise.all([
-      service.needsYou(),
-      waiting ? waiting.read() : { merges: [], truncated: false },
-      alerts ? alerts.read() : NO_DEPENDENCY_ALERTS,
-      reviewAlerts ? reviewAlerts.reader.read((p) => reviewAlerts.canRead(actor, p)) : [],
-    ]);
-    return c.json({ ...inbox, waitingMerges, dependencyAlerts, systemReviewAlerts }, 200);
+    const load = async () => {
+      const [inbox, waitingMerges, dependencyAlerts, systemReviewAlerts] = await Promise.all([
+        service.needsYou(),
+        waiting ? waiting.read() : { merges: [], truncated: false },
+        alerts ? alerts.read() : NO_DEPENDENCY_ALERTS,
+        reviewAlerts ? reviewAlerts.reader.read((p) => reviewAlerts.canRead(actor, p)) : [],
+      ]);
+      return { ...inbox, waitingMerges, dependencyAlerts, systemReviewAlerts };
+    };
+    // AI-707: the inbox polls this every 5 s. Kept per caller for one value of the all-projects
+    // counter, so an unchanged poll reads that counter only. A minute at most: merge queues,
+    // checks on GitHub and review alerts change without a bump.
+    const view = `needs-you:${JSON.stringify(actor)}`;
+    const body = readCache ? await readCache.allProjects(view, load) : await load();
+    return c.json(body, 200);
   });
   registerWorkerRoutes(app, service);
   registerExecutorRoutes(app, service);
