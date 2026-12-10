@@ -210,6 +210,14 @@ export const RunContextResponse = z.object({
   checks: CheckCommands.min(1).optional(),
   /** AI-675: the route's effort level, passed to Claude Code as `--effort`; null or absent: none. */
   effort: Effort.nullable().optional(),
+  /**
+   * AI-700 (ADR-0245): an eval task. The executor checks out `baseSha` (a fix: the red head,
+   * also in `sync`) and publishes nothing: no push, no PR. Null or absent for every other task.
+   */
+  eval: z
+    .object({ baseSha: z.string().regex(/^[0-9a-f]{40}$/) })
+    .nullable()
+    .optional(),
 });
 export type RunContextResponse = z.infer<typeof RunContextResponse>;
 

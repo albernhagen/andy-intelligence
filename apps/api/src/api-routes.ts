@@ -50,6 +50,7 @@ export { apiRoutes as setup } from "./setup";
 export { apiRoutes as spend } from "./spend";
 export { apiRoutes as spendProviders } from "./spend-providers";
 export { apiRoutes as systemReviews } from "./system-reviews";
+export { apiRoutes as taskEvals } from "./task-evals";
 export { apiRoutes as tickets } from "./tickets";
 export { apiRoutes as whatsNew } from "./whats-new";
 export { apiRoutes as work } from "./work";

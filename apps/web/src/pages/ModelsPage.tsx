@@ -4,6 +4,7 @@ import { LayerOrderHint } from "@/components/RouteLayers";
 import { RoutingChanges } from "@/components/routing/RoutingChanges";
 import { RoutingEditor } from "@/components/routing/RoutingEditor";
 import { ModelCatalogSection } from "@/components/models/ModelCatalog";
+import { TaskEvalsSection } from "@/components/evals/TaskEvals";
 import { GlobalSpendCaps } from "@/components/spend/GlobalSpendCaps";
 import { Loading, QueryError } from "@/components/Status";
 import { useRouting } from "@/lib/queries";
@@ -15,7 +16,7 @@ import { SettingsTabs } from "@/components/SettingsTabs";
  * global is only what a project uses until it saves its own, never a ceiling. Four tier cards say
  * what each tier is for and which route runs now; steps pick a tier; providers are switches with
  * plain names. Every change collects in one save bar. Below: the change log, the model versions
- * the weekly refresh keeps current (AI-477), and the global spend caps, which cap every project.
+ * the weekly refresh keeps current (AI-477), task evals (AI-700), and the global spend caps, which cap every project.
  */
 export function ModelsPage() {
   const routing = useRouting();
@@ -64,6 +65,7 @@ export function ModelsPage() {
               doesn't: the editor keeps them and offers Reload, as for any change made elsewhere. */}
           <RoutingChanges onReverted={() => dirty === 0 && setReverts((n) => n + 1)} />
           <ModelCatalogSection />
+          <TaskEvalsSection />
           <GlobalSpendCaps />
         </>
       )}

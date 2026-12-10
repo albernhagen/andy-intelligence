@@ -55,6 +55,10 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
     "Every project's open tickets (a `project` query is checked): keep readable projects.",
   "GET /api/quota": "Subscription quota: owner only.",
   "GET /api/runners": "Local runners: owner only.",
+  "GET /api/task-evals":
+    "Task eval runs (AI-700), platform-wide over every project's cases: owner only (`start_task_evals`, enforced).",
+  "POST /api/task-evals":
+    "Start a task eval run (AI-700): owner only (`start_task_evals`, enforced); the cases name their projects.",
   "GET /api/system-reviews":
     "Every project's review state (AI-584): readable projects only (canRead, enforced).",
   "POST /api/config-changes/decide":
@@ -137,6 +141,9 @@ export const CROSS_PROJECT_TOOLS: Readonly<Record<string, string>> = {
   status: "Without `ticket`, every project's counts: keep readable projects.",
   system_reviews:
     "Without `project`, every project's review state (AI-584): readable projects only (canRead, enforced).",
+  task_evals: "Task eval runs (AI-700), platform-wide: owner only (`start_task_evals`, enforced).",
+  start_task_evals:
+    "Starts a task eval run (AI-700): owner only (`start_task_evals`, enforced); the cases name their projects.",
   test_email: "Needs-you email test send: owner only (`send_test_email`, enforced).",
   set_daily_digest:
     "Daily digest settings (AI-558): owner only (`change_email_settings`, enforced); no project.",

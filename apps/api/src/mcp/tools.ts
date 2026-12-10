@@ -52,7 +52,7 @@ import type { SetupChecklistReader } from "../setup";
 import { gitHubRateLimit } from "../github/rate-limit";
 import type { BaselineDriftService } from "../github/baseline-drift";
 import type { BaselineSettingsService } from "../github/baseline-settings";
-import type { BaselineConfigService } from "@andy/domain";
+import type { BaselineConfigService, TaskEvalService } from "@andy/domain";
 import type { BriefChatService } from "../brief-chat-service";
 import type { BriefQuestions } from "../brief-questions";
 import type { PlanChatService } from "../plan-chat-service";
@@ -131,6 +131,8 @@ export interface ToolDeps {
   milestoneReviews?: MilestoneReviewService | null;
   /** The Reviews page (AI-584): `system_reviews` and its decision; absent or null: no such tools. */
   systemReviewsPage?: SystemReviewsPage | null;
+  /** Task evals (AI-700): `task_evals`, `start_task_evals`; absent or null: no such tools. */
+  taskEvals?: TaskEvalService | null;
   /** Weekly reviews (AI-588): `run_system_review` (AI-591); absent or null: no such tool. */
   weeklyReviews?: WeeklyReviewService | null;
   /** Review rows in Needs-you (AI-591): `list_needs_me` and the counts; absent: none. */

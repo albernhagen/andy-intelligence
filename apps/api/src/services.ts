@@ -1,5 +1,5 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { ClaudeCodeActionsExecutor } from "@andy/github";
+import { ClaudeCodeActionsExecutor, PLATFORM_REPO } from "@andy/github";
 import {
   MilestoneInterviewAccepts,
   MilestoneInterviews,
@@ -43,6 +43,7 @@ import {
   SystemReviewAlertsReader,
   SystemReviewSummaryService,
   SystemReviewsPage,
+  TaskEvalService,
   WEEKLY_REVIEW_KINDS,
   productReviewKind,
   ProjectTaskResults,
@@ -204,6 +205,8 @@ export interface Services extends Required<ToolServices> {
   systemReviewSummaries: SystemReviewSummaryService | null;
   /** AI-626: each PR's failed checks and merge, for the dashboards; null without GitHub. */
   prOutcomes: PrOutcomes | null;
+  /** Task evals (AI-700, ADR-0245); null without their store. */
+  taskEvals: TaskEvalService | null;
 }
 
 /** A module's routes: registered from its own file and listed once in `public-routes.ts` or `api-routes.ts`. */
@@ -248,6 +251,7 @@ export const METERED_READS = {
   milestones: ["list", "get"],
   milestoneReviews: ["get", "listOpen"],
   systemReviews: ["get", "list"],
+  taskEvals: ["get", "listRecent"],
   systemReviewSummaries: ["get", "list"],
   quota: ["latest", "clearsSince"],
   nightLaunches: ["get", "listForProject", "findActive"],
@@ -791,6 +795,20 @@ export function createServices(raw: AppDeps): Services {
     now,
   );
   runs.setPlatformFixer(platformFixes);
+  // AI-700 (ADR-0245): task eval runs read their cases from the platform repo and start each
+  // case as an eval task through `runs`, which tells them when it ends.
+  const taskEvals = deps.taskEvals
+    ? new TaskEvalService(
+        deps.taskEvals,
+        runs,
+        deps.tracker,
+        connection ? new ConnectedCodeHost(connection) : null,
+        deps.quota ?? null,
+        PLATFORM_REPO,
+        now,
+      )
+    : null;
+  runs.setTaskEvals(taskEvals);
   service.setTicketClosed((ticket) => platformFixes.closed(ticket));
   // AI-188: a deploy to a project's first environment starts its verify task (ADR-0159).
   const verification =
@@ -1256,6 +1274,7 @@ export function createServices(raw: AppDeps): Services {
     systemReviewsPage,
     systemReviewAlerts,
     systemReviewSummaries,
+    taskEvals,
     configProposals,
     configRevert,
     routing,

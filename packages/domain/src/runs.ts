@@ -67,6 +67,8 @@ import {
   type BaseBranch,
   type NeedsYouReason,
   type ModelCatalog,
+  type RunEvalCase,
+  type TaskEvalCase,
 } from "@andy/contracts";
 import {
   FAILURE_CAUSE_LABEL,
@@ -152,6 +154,7 @@ import {
 import type { SpendGate } from "./spend-gate";
 import { chooseRoute, routeAvailability } from "./route-fallback";
 import { PLAIN_WRITING_RULE } from "./plain-writing";
+import { evalOutputProblem, evalTicket } from "./task-eval-runs";
 
 /**
  * Agent runs (M1.6a: Claude Code executor, ARCHITECTURE §7.1–7.2, §9). Andy starts a run on a
@@ -374,6 +377,112 @@ export class RunService {
   /** Wired after construction: the fixer starts its fix builds through this service. */
   setPlatformFixer(fixer: PlatformFixer | null): void {
     this.platformFixer = fixer;
+  }
+
+  /** AI-700 (ADR-0245): told when an eval task ends, so its eval run moves on; null: none. */
+  private taskEvals: { ended(run: Run): Promise<void> } | null = null;
+
+  /** Wired after construction: the eval service starts its tasks through this service. */
+  setTaskEvals(listener: { ended(run: Run): Promise<void> } | null): void {
+    this.taskEvals = listener;
+  }
+
+  /**
+   * AI-700 (ADR-0245): one eval case's agent task, on the case's project: the step's own prompt
+   * builder, route (with its effort), limits, sandbox and checks, on a ticket that lives only in
+   * the case. The executor checks out the case's commit and publishes nothing. Subscription
+   * routes on the cloud executor only: no money is spent (Andy, Dec 9). Inside the global cap and,
+   * for build and refine, the project's dial; never retried.
+   */
+  async startEvalCase(evalRunId: string, c: TaskEvalCase, project: Project): Promise<Run> {
+    if (!this.executor) {
+      throw new DomainError("executor_unavailable", "nowhere to run it: connect GitHub first");
+    }
+    if (c.step !== "refine" && !project.buildEnabled) {
+      throw new DomainError("not_buildable", `builds are off for project ${project.key}`);
+    }
+    const repo = project.repos[0];
+    if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
+    const ticket = evalTicket(c, project, this.now());
+    const chosen = await this.routeFor(ticket, c.step, { quiet: true });
+    if (chosen.route.harness !== "claude-code") {
+      throw new DomainError(
+        "not_buildable",
+        `its ${c.step} route uses ${chosen.route.harness}; task evals run on Claude Code only`,
+      );
+    }
+    if (PROVIDER_BILLING[chosen.route.provider] !== "subscription") {
+      throw new DomainError(
+        "not_buildable",
+        `its ${c.step} route (${chosen.route.provider}) bills per use; task evals run on the subscription only`,
+      );
+    }
+    const checks = checkCommandsOf(project);
+    const limits = c.step === "fix" ? FIX_RUN_LIMITS : STEP_LIMITS[c.step];
+    const fix = c.fix;
+    const prompt = fix
+      ? fixPrompt(
+          ticket,
+          repo,
+          {
+            buildRunId: "",
+            pullRequest: "",
+            number: fix.pullRequest,
+            branch: fix.branch,
+            headSha: c.baseSha,
+          },
+          fix.failedChecks.map((f) => ({ name: f.name, log: f.log || null })),
+          checks,
+        )
+      : await this.promptFor(c.step as StartableStep, ticket, repo, [], null, null, checks);
+    const everywhere = await this.inFlightEverywhere();
+    const counts = c.step !== "fix";
+    if (
+      counts &&
+      everywhere.filter((r) => r.projectId === project.id).filter(countsForDial).length >=
+        project.runsAtOnce
+    ) {
+      throw new DomainError(
+        "run_limit",
+        `project ${project.key} is at its agent-tasks-at-once dial`,
+      );
+    }
+    if (everywhere.length >= MAX_ACTIVE_RUNS_GLOBAL) {
+      throw new DomainError("run_limit", "the cap on agent tasks across all projects is reached");
+    }
+    const run = await this.runs.create({
+      projectId: project.id,
+      ticketId: null,
+      step: c.step,
+      route: chosen.route,
+      tier: chosen.tier,
+      deadline: new Date(this.now().getTime() + limits.timeoutMinutes * 60_000).toISOString(),
+      prompt,
+      maxTurns: limits.maxTurns,
+      evalCase: {
+        evalRunId,
+        caseId: c.id,
+        baseSha: c.baseSha,
+        ticketKey: c.ticket.key,
+        ticketTitle: c.ticket.title,
+        pullRequest: fix?.pullRequest ?? null,
+        branch: fix?.branch ?? null,
+      },
+    });
+    const after = await this.inFlightEverywhere();
+    const won =
+      after.slice(0, MAX_ACTIVE_RUNS_GLOBAL).some((r) => r.id === run.id) &&
+      (!counts ||
+        after
+          .filter((r) => r.projectId === project.id)
+          .filter(countsForDial)
+          .slice(0, project.runsAtOnce)
+          .some((r) => r.id === run.id));
+    if (!won) {
+      await this.fail(run.id, "another agent task started at the same time");
+      throw new DomainError("run_limit", `project ${project.key} has no free agent task slot`);
+    }
+    return this.dispatchRun(run, null, repo, `Started an eval task (${run.route.model})`);
   }
 
   /** The refine gate with this service's tracker, clock and night launches. */
@@ -1661,6 +1770,16 @@ export class RunService {
     }
     if (!run.prompt || !run.maxTurns)
       throw new DomainError("run_finished", `run ${runId} has no instructions`);
+    if (run.evalCase) {
+      return this.evalContext(
+        run,
+        run.evalCase,
+        run.prompt,
+        run.maxTurns,
+        billingType,
+        maxBudgetUsd,
+      );
+    }
     const ticket = run.ticketId ? await this.tracker.getTicket(run.projectId, run.ticketId) : null;
     return {
       runId: run.id,
@@ -1696,6 +1815,42 @@ export class RunService {
       ...(EDITING_STEPS.has(run.step) ? { checks: await this.checksFor(run.projectId) } : {}),
       // AI-675: the route's effort level, as Claude Code's --effort.
       effort: run.route.effort ?? null,
+    };
+  }
+
+  /**
+   * AI-700 (ADR-0245): an eval task's context. The case's ticket key and title stand in for a
+   * stored ticket; a build's branch is named as usual but never pushed; a fix gets the case's PR
+   * and red head. `eval` tells the executor to check out the case's commit and publish nothing.
+   */
+  private async evalContext(
+    run: Run,
+    c: RunEvalCase,
+    prompt: string,
+    maxTurns: number,
+    billingType: BillingType,
+    maxBudgetUsd: number | null,
+  ): Promise<RunContext> {
+    return {
+      runId: run.id,
+      step: run.step,
+      model: run.route.model,
+      maxTurns,
+      prompt: withTaskLimits(prompt, maxTurns, run.step),
+      ticket: { projectId: run.projectId, key: c.ticketKey, title: c.ticketTitle },
+      branch: run.step === "refine" ? null : branchFor(c.ticketKey, run.id),
+      sync:
+        run.step === "fix" && c.pullRequest !== null
+          ? { pullRequest: c.pullRequest, headSha: c.baseSha }
+          : null,
+      baseBranch: null,
+      billingType,
+      maxBudgetUsd,
+      packages: [],
+      verify: null,
+      ...(EDITING_STEPS.has(run.step) ? { checks: await this.checksFor(run.projectId) } : {}),
+      effort: run.route.effort ?? null,
+      eval: { baseSha: c.baseSha },
     };
   }
 
@@ -1766,6 +1921,7 @@ export class RunService {
       return "duplicate";
     }
     if (result.status === "cancelled") return this.recordCancelled(run);
+    if (run.evalCase) return this.reportEval(run, result);
     const at = this.now().toISOString();
     let status: "succeeded" | "failed" = result.status;
     let summary = result.summary ? result.summary.slice(0, RUN_SUMMARY_MAX) : null;
@@ -2032,6 +2188,76 @@ export class RunService {
   }
 
   /**
+   * AI-700 (ADR-0245): an eval task's result. Recorded on the run like any task's (status,
+   * cause, blockers, usage, cost), with its output checked only for its step's shape; no ticket,
+   * comment, PR, retry or flag. Its eval run then moves on (`runEnded`).
+   */
+  private async reportEval(run: Run, result: RunResult): Promise<"recorded" | "duplicate"> {
+    const at = this.now().toISOString();
+    let status: "succeeded" | "failed" = result.status === "succeeded" ? "succeeded" : "failed";
+    let error: string | null = result.executorError?.trim() ? result.executorError.trim() : null;
+    if (error) status = "failed";
+    if (status === "succeeded") {
+      const problem = evalOutputProblem(run, result.output);
+      if (problem) {
+        status = "failed";
+        error = `Its result was rejected: ${problem}.`;
+      }
+    }
+    const blockers = resultBlockers(result.output);
+    const failure =
+      status === "failed"
+        ? classifyFailure({
+            step: run.step,
+            error,
+            summary: result.summary,
+            platformFailure: result.platformFailure === true,
+            blockers,
+          })
+        : null;
+    const usage = result.usage ?? null;
+    const rates = costRatesOf(await this.modelCatalog());
+    const cost = runCost(
+      run.route.model,
+      PROVIDER_BILLING[run.route.provider],
+      usage,
+      result.costUsd,
+      rates,
+    );
+    let done: Run;
+    try {
+      done = await this.runs.update(
+        run.id,
+        {
+          status,
+          ...(error ? { error } : {}),
+          failure,
+          blockers,
+          startedAt: run.startedAt ?? at,
+          endedAt: at,
+          summary: result.summary ? result.summary.slice(0, RUN_SUMMARY_MAX) : null,
+          tokensIn: result.tokensIn,
+          tokensOut: result.tokensOut,
+          ...cost,
+          usage,
+          quotaDelta: result.quotaDelta ?? null,
+        },
+        ACTIVE_RUN_STATUSES,
+      );
+    } catch (err) {
+      if (err instanceof WorkTrackerError && err.code === "conflict") return "duplicate";
+      throw err;
+    }
+    log(status === "succeeded" ? "INFO" : "WARNING", "eval task reported", {
+      runId: run.id,
+      caseId: run.evalCase?.caseId,
+      status,
+    });
+    await this.runEnded(done);
+    return "recorded";
+  }
+
+  /**
    * A run its executor stopped on its own (the local runner after a cancel): ended `cancelled`,
    * never retried or flagged. Usually the cancel already ended it and the report is a duplicate.
    */
@@ -2055,6 +2281,15 @@ export class RunService {
 
   /** Lets the next waiting ticket start (the refine dispatcher); logs, never throws. */
   private async runEnded(run: Run): Promise<void> {
+    // AI-700: an ended eval task moves its eval run on (the next case, or the end).
+    if (run.evalCase && this.taskEvals) {
+      await this.taskEvals.ended(run).catch((err: unknown) =>
+        log("ERROR", "eval run didn't move on after its task ended", {
+          runId: run.id,
+          error: String(err),
+        }),
+      );
+    }
     // AI-323: a summarize run that ended without storing its summary fails it (no-op otherwise).
     if (run.step === "summarize" && this.digestSummaries) await this.digestSummaries.ended(run);
     // AI-188: a post-deploy check that ended without a verdict leaves its deployment waiting again, so
@@ -2105,6 +2340,11 @@ export class RunService {
         "forbidden",
         `run ${runId} is a ${run.step} run; only build, update-from-main and fix runs push`,
       );
+    }
+    // AI-700 (ADR-0245): an eval task publishes nothing, so it never gets a push token.
+    if (run.evalCase) {
+      log("WARNING", "push token request for an eval task", { runId });
+      throw new DomainError("forbidden", `run ${runId} is an eval task; eval tasks never push`);
     }
     if (run.status !== "running")
       throw new DomainError("run_finished", `run ${runId} is ${run.status}`);

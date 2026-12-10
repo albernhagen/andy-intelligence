@@ -7,6 +7,7 @@ import {
   InMemoryMilestoneStore,
   InMemoryEpicBreakdownStore,
   InMemoryMilestoneReviewStore,
+  InMemoryTaskEvalStore,
   InMemoryNightLaunchStore,
   InMemoryProjectLogoStore,
   InMemoryReleaseNoteStore,
@@ -264,6 +265,7 @@ export async function createFakeApp() {
     epicBreakdowns: new InMemoryEpicBreakdownStore(),
     // AI-483: none stored, so no milestone shows a review; milestone-review.spec.ts rewrites reads.
     milestoneReviews: new InMemoryMilestoneReviewStore(),
+    taskEvals: new InMemoryTaskEvalStore(),
     // AI-584: OPS has a security run (open and dismissed risks) and a stale architecture run.
     systemReviews: await seedSystemReviews(),
     systemReviewSummaries: await seedSystemReviewSummaries(),

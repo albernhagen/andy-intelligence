@@ -1,0 +1,5 @@
+# Task evals
+
+A small fixed set of past tickets (at most 5) replayed as real build, refine and fix agent tasks at the commit each started from, to see whether a model, effort level or procedure change made agent work better or worse (AI-700, ADR-0245). Each case runs on its own project (MEDI cases in MEDI, with MEDI's checks), one at a time, on the subscription only: no money, and the run stops at the 80% quota reserve, listing the cases it skipped. Eval tasks open no PR and touch no ticket. Each case records pass or fail, model and effort, turns, cost at API prices, whether it hit its turn or time limit (capped), and whether it reported a blocker. Until the graders (AI-701) land, a case passes when its task finished with no failure, cap or blocker.
+
+**How to use:** Settings → Models → **Task evals**: **Start eval run**, then read each case's result there (each links to its agent task). MCP: `start_task_evals` (optional `cases`) and `task_evals`. Owner only. Cases: one JSON file each in `platform/evals/tasks/` ([runbook](../runbooks/agent-evals.md) §8).

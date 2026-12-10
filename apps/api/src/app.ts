@@ -24,6 +24,7 @@ import {
   type MilestoneReviewStore,
   type SystemReviewStore,
   type SystemReviewSummaryStore,
+  type TaskEvalStore,
   type DigestSummaryStore,
   type RoutingConfigStore,
   type NightLaunchStore,
@@ -133,6 +134,10 @@ export interface AppDeps {
    * absent, none are written or shown.
    */
   systemReviewSummaries?: SystemReviewSummaryStore;
+  /**
+   * Task eval runs (AI-700, ADR-0245). Absent: no task eval routes or tools, and none can start.
+   */
+  taskEvals?: TaskEvalStore;
   /**
    * Digest summaries (AI-323, ADR-0137): one per project per day. Needs `releaseNotes` too;
    * absent, the digest has no summary and the retry route answers 503.

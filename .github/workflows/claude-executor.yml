@@ -20,6 +20,9 @@ name: Claude Code executor
 # A build whose approved plan names packages (AI-386, ADR-0156) first runs `deps`: with no model
 # credential, OIDC token or write token, it resolves them into the manifests and lockfile (newest
 # version at least 7 days old, install scripts off) for the agent job to apply before its install.
+# An eval task (AI-700, ADR-0245) is a build, refine or fix run whose context carries `eval`:
+# the agent job checks out the case's commit (`eval.baseSha`), and `publish` never runs, so it
+# pushes nothing and opens no PR; `report` reports as for any run.
 # The prompt is ticket text: untrusted data. It travels in env, job outputs and the action's
 # `prompt` input, never inside a `run:` script. So do the ticket title and the agent's output.
 
@@ -75,6 +78,7 @@ jobs:
       fetch_allow: ${{ steps.context.outputs.fetch_allow }}
       fetch_deny: ${{ steps.context.outputs.fetch_deny }}
       checks: ${{ steps.context.outputs.checks }}
+      eval_sha: ${{ steps.context.outputs.eval_sha }}
       error: ${{ steps.context.outputs.error }}
     steps:
       - name: Validate inputs and fetch the run context
@@ -175,6 +179,11 @@ jobs:
             and ((.checks // []) | type == "array" and length <= $max_checks and all(.[];
               type == "string" and length <= 200 and test("\\A[A-Za-z0-9][A-Za-z0-9 ._/:=@+,-]*\\z")))
             and ((.step == "build" or .step == "sync" or .step == "fix") or ((.checks // []) | length == 0))
+            and ((.eval // null) == null or (
+              (.step == "build" or .step == "refine" or .step == "fix")
+              and (.eval.baseSha | type == "string" and test("^[0-9a-f]{40}$"))
+              and ((.baseBranch // null) == null)
+              and (.step != "fix" or .eval.baseSha == .sync.headSha)))
           ' "$body" > /dev/null || fail "GET /runs/$RUN_ID/context: unexpected response shape"
 
           # AI-122: a night launch's story builds on its epic branch; empty means the default
@@ -254,6 +263,8 @@ jobs:
             echo "packages=$(jq -c '[(.packages // [])[] | {name, kind, workspace}]' "$body")"
             # AI-670 (ADR-0240): the project's check commands, checked above; one line of JSON.
             echo "checks=$(jq -c '.checks // []' "$body")"
+            # AI-700 (ADR-0245): an eval task's commit (checked above); empty for every other run.
+            echo "eval_sha=$(jq -r '.eval.baseSha // ""' "$body")"
             # One line: the title can't hold a newline here, and the delimiter is random.
             echo "ticket_title=$(jq -r '.ticket.title // "" | gsub("[\\r\\n]+"; " ")' "$body")"
             delimiter="PROMPT_$(openssl rand -hex 16)"
@@ -390,12 +401,13 @@ jobs:
       # branch into it; a fix run (AI-443) the same head, with history, to compare it with the
       # default branch; a night launch's story build checks out its epic branch (AI-122, checked in
       # the context job), with history, to compare it with the default branch; every other step
-      # starts from the default branch, but a verify task (AI-188) reads the deployed commit.
+      # starts from the default branch, but a verify task (AI-188) reads the deployed commit, and an
+      # eval task (AI-700) its case's commit.
       - name: Check out the project
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ (needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix') && needs.context.outputs.head_sha || needs.context.outputs.verify_sha || needs.context.outputs.base_branch || github.event.repository.default_branch }}
-          fetch-depth: ${{ fromJSON((needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix' || needs.context.outputs.base_branch != '') && '0' || '1') }}
+          ref: ${{ needs.context.outputs.eval_sha || ((needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix') && needs.context.outputs.head_sha) || needs.context.outputs.verify_sha || needs.context.outputs.base_branch || github.event.repository.default_branch }}
+          fetch-depth: ${{ fromJSON((needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix' || needs.context.outputs.base_branch != '' || needs.context.outputs.eval_sha != '') && '0' || '1') }}
           persist-credentials: false
 
       # The profile and scripts come from the platform at the commit this workflow runs from
@@ -446,6 +458,23 @@ jobs:
             exit 1
           fi
           echo "The epic branch's install inputs and CODEOWNERS are unchanged since $fork."
+
+      # AI-700 (ADR-0245): the install below runs outside the sandbox and trusts the default
+      # branch's install inputs. An eval build or refine starts from its case's commit, which must
+      # be on the default branch's history; an eval fix's red head is compared, in the fix guard,
+      # with where it left the default branch instead of its tip.
+      - name: Check the eval commit (eval)
+        if: needs.context.outputs.eval_sha != '' && needs.context.outputs.step != 'fix'
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          git() { command git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
+          if ! git merge-base --is-ancestor HEAD "refs/remotes/origin/$DEFAULT_BRANCH"; then
+            echo "::error title=claude-executor::The eval case's commit isn't on the default branch's history: no install, no agent."
+            exit 1
+          fi
+          echo "The eval case's commit is on $DEFAULT_BRANCH."
 
       - name: Install the permission profile as managed settings
         env:
@@ -534,6 +563,7 @@ jobs:
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           HEAD_SHA: ${{ needs.context.outputs.head_sha }}
+          EVAL_SHA: ${{ needs.context.outputs.eval_sha }}
         run: |
           export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
           git() { command git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
@@ -545,6 +575,14 @@ jobs:
             echo "::error title=claude-executor::The default branch wasn't fetched."
             exit 1
           }
+          # AI-700: an eval fix replays an old red head; its install inputs are compared with the
+          # default-branch commit it left from, not today's tip.
+          if [ -n "$EVAL_SHA" ]; then
+            main_sha=$(git merge-base "$main_sha" HEAD) || {
+              echo "::error title=claude-executor::The eval case's PR head shares no history with the default branch."
+              exit 1
+            }
+          fi
           drift=$(git diff --name-only -z --no-renames "$main_sha" HEAD \
             | node "$RUNNER_TEMP/platform/scripts/executor-publish.mjs" install-drift) || {
             echo "::error title=claude-executor::Couldn't compare the install inputs with the default branch."
@@ -1121,8 +1159,9 @@ jobs:
   # agent's edits (the same path checks) as one commit on it and pushes it as a fast forward.
   publish:
     needs: [context, agent]
+    # AI-700 (ADR-0245): an eval task never publishes.
     if: >-
-      always() && (
+      always() && needs.context.outputs.eval_sha == '' && (
         (needs.context.outputs.step == 'build' && needs.agent.outputs.has_change == 'true') ||
         (needs.context.outputs.step == 'sync' && needs.agent.outputs.sync_publish == 'true' && needs.agent.outputs.change_error == '') ||
         (needs.context.outputs.step == 'fix' && needs.agent.outputs.sync_publish == 'true' && needs.agent.outputs.change_error == '' && needs.agent.outputs.has_change == 'true')

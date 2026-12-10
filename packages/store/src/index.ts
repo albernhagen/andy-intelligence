@@ -27,6 +27,7 @@ import {
   Milestone,
   MilestoneReview,
   SystemReviewRun,
+  TaskEvalRun,
   SystemReviewSummary,
   Release,
   ReleaseNote,
@@ -96,6 +97,8 @@ export const collections = {
     path: (projectId: string) => `projects/${projectId}/milestoneReviews`,
     schema: MilestoneReview,
   },
+  /** AI-700: task eval runs, platform-wide, keyed by their id (ADR-0245). Server-only. */
+  taskEvals: { path: () => "taskEvals", schema: TaskEvalRun },
   /** AI-583: one row per system review run, keyed by its id (ADR-0218). */
   systemReviews: {
     path: (projectId: string) => `projects/${projectId}/systemReviews`,
