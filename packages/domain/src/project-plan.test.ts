@@ -8,7 +8,13 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MilestoneService } from "./milestone-service";
 import { draftRedraftDue, draftRedraftable } from "./draft-questions";
-import { ProjectPlanService, epicBody, planChatRefusal, planPriorAnswers } from "./project-plan";
+import {
+  ProjectPlanService,
+  epicBody,
+  nextMilestoneNumber,
+  planChatRefusal,
+  planPriorAnswers,
+} from "./project-plan";
 import { TicketService } from "./tickets";
 
 const OWNER = "user:uid-1" as const;
@@ -629,5 +635,104 @@ describe("ProjectPlanService with milestones (ADR-0149, AI-365)", () => {
     expect((await tracker.listTickets(project.id)).map((t) => t.milestoneId)).toEqual(
       listed.map((m) => m.id),
     );
+  });
+
+  describe("adopting existing milestones (AI-748)", () => {
+    async function withExisting() {
+      const ctx = await setupWithMilestones();
+      const m0 = await ctx.milestones.create(
+        ctx.project.id,
+        { name: "M0: Foundations", outcome: "Built.", status: "approved" },
+        OWNER,
+      );
+      const m4 = await ctx.milestones.create(
+        ctx.project.id,
+        { name: "M4: Board", outcome: "Board works.", status: "parked" },
+        OWNER,
+      );
+      return { ...ctx, m0, m4 };
+    }
+
+    it("GivenAPlanAdoptingAMilestone_WhenApproved_ThenItIsApprovedWithTheCase_AndOnlyNewOnesAreCreatedAfterTheHighestNumber", async () => {
+      const { tracker, project, plans, milestones, m0, m4 } = await withExisting();
+      const plan = {
+        ...withCases,
+        milestones: [
+          { ...withCases.milestones[0]!, milestoneId: m4.id },
+          ...withCases.milestones.slice(1),
+        ],
+      };
+      await plans.propose(project.id, plan, OWNER);
+      const { epics, plan: done } = await plans.decide(project.id, { decision: "approved" }, OWNER);
+
+      expect(epics.map((e) => e.title)).toEqual(["M5: Log a run", "M6: Weekly summary"]);
+      expect(done).toMatchObject({ status: "approved", numberFrom: 5 });
+      const listed = await milestones.list(project.id);
+      expect(listed.map((m) => [m.name, m.status])).toEqual([
+        ["M0: Foundations", "approved"],
+        ["M4: Board", "approved"],
+        ["M5: Log a run", "approved"],
+        ["M6: Weekly summary", "approved"],
+      ]);
+      expect(listed.find((m) => m.id === m4.id)?.case).toEqual(CASE);
+      expect(listed.find((m) => m.id === m0.id)?.case).toBeUndefined();
+      expect(await tracker.listTickets(project.id)).toHaveLength(2);
+    });
+
+    it("GivenAnUnknownOrRepeatedMilestone_WhenProposed_ThenRefusedAndNothingStored", async () => {
+      const { tracker, project, plans, m4 } = await withExisting();
+      const adopt = (ids: string[]) => ({
+        ...proposal,
+        milestones: proposal.milestones.map((m, i) => (ids[i] ? { ...m, milestoneId: ids[i] } : m)),
+      });
+      await expect(plans.propose(project.id, adopt(["nope"]), OWNER)).rejects.toThrow(
+        "doesn't have",
+      );
+      await expect(plans.propose(project.id, adopt([m4.id, m4.id]), OWNER)).rejects.toThrow("once");
+      expect((await tracker.getProject(project.id))?.projectPlan).toBeNull();
+    });
+
+    it("GivenAnAdoptingPlan_WhenRedraftedWithoutIds_ThenSameTitlesKeepTheirMilestone", async () => {
+      const { project, plans, m4 } = await withExisting();
+      const asked = {
+        ...proposal,
+        milestones: [
+          { ...proposal.milestones[0]!, milestoneId: m4.id },
+          ...proposal.milestones.slice(1),
+        ],
+        questions: [
+          {
+            question: "Keep it?",
+            required: true,
+            context: "Why.",
+            options: [
+              { label: "Yes", consequence: "Kept." },
+              { label: "No", consequence: "Dropped." },
+            ],
+            recommendation: { answer: "Yes", reason: "Cheaper." },
+          },
+        ],
+      };
+      const first = await plans.propose(project.id, asked, OWNER);
+      await plans.answer(
+        project.id,
+        { draftedAt: first.proposedAt, question: 0, answer: "Yes" },
+        OWNER,
+      );
+      const redraft = await plans.propose(project.id, proposal, OWNER);
+      expect(redraft.proposal.milestones.map((m) => m.milestoneId)).toEqual([
+        m4.id,
+        undefined,
+        undefined,
+      ]);
+    });
+
+    it("GivenMilestoneNames_ThenTheNextNumberIsOnePastTheHighest", () => {
+      expect(nextMilestoneNumber([])).toBe(1);
+      expect(nextMilestoneNumber([{ name: "Later" }])).toBe(1);
+      expect(
+        nextMilestoneNumber([{ name: "M0: A" }, { name: "M12: B" }, { name: "M3.1: C" }]),
+      ).toBe(13);
+    });
   });
 });

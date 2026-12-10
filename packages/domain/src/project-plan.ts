@@ -70,7 +70,7 @@ export class ProjectPlanService {
     /** ADR-0149: creates a milestone per approved planned milestone; absent: epics only. */
     private readonly milestones: Pick<
       MilestoneService,
-      "list" | "create" | "setEpicMilestone"
+      "list" | "create" | "update" | "setEpicMilestone"
     > | null = null,
     /** AI-494: told once a plan is approved (the architecture PR); must not throw or wait. */
     private readonly onApproved: (projectId: string, actor: EventActor) => void = () => {},
@@ -124,7 +124,10 @@ export class ProjectPlanService {
         `project ${project.key} already has an approved plan`,
       );
     }
-    const { proposal, answers } = carryLateAnswers(parsed, project.projectPlan, since);
+    const late = carryLateAnswers(parsed, project.projectPlan, since);
+    const answers = late.answers;
+    const proposal = carryAdoptions(late.proposal, project.projectPlan);
+    await this.checkAdoptions(projectId, proposal);
     const plan: ProjectPlan = {
       status: "proposed",
       proposal,
@@ -166,8 +169,11 @@ export class ProjectPlanService {
     if (rev !== expectedRev || planChatRefusal(project.projectPlan) !== null) {
       return { stored: false, plan: project.projectPlan };
     }
-    const carried = proposal
+    const late = proposal
       ? carryLateAnswers(ProjectPlanProposal.parse(proposal), project.projectPlan, since)
+      : null;
+    const carried = late
+      ? { ...late, proposal: carryAdoptions(late.proposal, project.projectPlan) }
       : null;
     const plan: ProjectPlan | null = carried
       ? {
@@ -324,30 +330,71 @@ export class ProjectPlanService {
       log("project plan rejected", { projectId });
       return { plan: rejected, epics: [] };
     }
+    const adopting = plan.proposal.milestones.some((m) => m.milestoneId !== undefined);
+    if (adopting && !this.milestones) {
+      throw new DomainError(
+        "not_acceptable",
+        "this plan adopts milestones, which aren't available",
+      );
+    }
     let current: ProjectPlan =
       plan.status === "approving"
         ? plan
-        : { ...plan, status: "approving", decidedBy: actor, decidedAt: this.now().toISOString() };
+        : {
+            ...plan,
+            status: "approving",
+            decidedBy: actor,
+            decidedAt: this.now().toISOString(),
+            // AI-748: new milestones are numbered after the project's highest M<N>, fixed now so
+            // a resumed approval names them the same.
+            numberFrom: this.milestones
+              ? nextMilestoneNumber(await this.milestones.list(projectId))
+              : 1,
+          };
     if (plan.status !== "approving") {
       await this.tracker.updateProject(projectId, { projectPlan: current, planChat: null });
     }
     const epics: Ticket[] = [];
+    const newMilestones = plan.proposal.milestones.filter((m) => m.milestoneId === undefined);
     // An epic created by an earlier attempt that failed before recording it is found by its
     // title and body (fixed per milestone) and recorded instead of created again.
     const existing =
-      current.epicIds.length < plan.proposal.milestones.length
+      current.epicIds.length < newMilestones.length
         ? (await this.tracker.listTickets(projectId)).filter(
             (t) => t.type === "epic" && !t.archived,
           )
         : [];
     // Likewise a milestone an earlier attempt created is found by its name and outcome.
     const existingMilestones =
-      this.milestones && current.epicIds.length < plan.proposal.milestones.length
+      this.milestones && (adopting || current.epicIds.length < newMilestones.length)
         ? await this.milestones.list(projectId)
         : [];
-    for (const [i, milestone] of plan.proposal.milestones.entries()) {
+    // AI-748: an adopted milestone is approved and given the plan's case if it has none; no epic
+    // or milestone is created for it. Each write is a no-op when already done, so a resumed
+    // approval repeats them safely.
+    if (this.milestones) {
+      for (const item of plan.proposal.milestones) {
+        if (item.milestoneId === undefined) continue;
+        const adopted = existingMilestones.find((m) => m.id === item.milestoneId);
+        if (!adopted) {
+          throw new DomainError(
+            "not_acceptable",
+            `milestone ${item.milestoneId} that "${oneLine(item.title)}" adopts no longer exists: reject the plan and submit it again`,
+          );
+        }
+        await this.milestones.update(
+          projectId,
+          adopted.id,
+          { status: "approved", ...(item.case && !adopted.case ? { case: item.case } : {}) },
+          actor,
+          "approved project plan",
+        );
+      }
+    }
+    const numberFrom = current.numberFrom ?? 1;
+    for (const [i, milestone] of newMilestones.entries()) {
       if (i < current.epicIds.length) continue;
-      const title = `M${i + 1}: ${plainAnswer(milestone.title)}`;
+      const title = `M${numberFrom + i}: ${plainAnswer(milestone.title)}`;
       const body = epicBody(milestone);
       const found = existing.find(
         (t) => t.title === title && t.body === body && !current.epicIds.includes(t.id),
@@ -410,6 +457,28 @@ export class ProjectPlanService {
     );
   }
 
+  /**
+   * AI-748: every adopted milestone must be one of the project's, and adopted once. A plan
+   * adopting milestones needs the milestone service.
+   */
+  private async checkAdoptions(projectId: string, proposal: ProjectPlanProposal): Promise<void> {
+    const ids = proposal.milestones.flatMap((m) => (m.milestoneId ? [m.milestoneId] : []));
+    if (ids.length === 0) return;
+    if (new Set(ids).size !== ids.length) {
+      throw new DomainError("not_acceptable", "a plan can adopt each milestone once");
+    }
+    const known = new Set(
+      (this.milestones ? await this.milestones.list(projectId) : []).map((m) => m.id),
+    );
+    const unknown = ids.filter((id) => !known.has(id));
+    if (unknown.length > 0) {
+      throw new DomainError(
+        "not_acceptable",
+        `the plan adopts milestone(s) the project doesn't have: ${unknown.join(", ")}`,
+      );
+    }
+  }
+
   private async project(projectId: string): Promise<Project> {
     const project = await this.tracker.getProject(projectId);
     if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
@@ -456,6 +525,46 @@ function carryLateAnswers(
     since,
   );
   return { proposal: { ...proposal, questions: carried.questions }, answers: carried.answers };
+}
+
+/**
+ * AI-748: a redraft (agent or chat) never sees milestone ids, so an item keeps the previous
+ * waiting plan's adoption when its title is unchanged. An item that already names one keeps it.
+ */
+export function carryAdoptions(
+  proposal: ProjectPlanProposal,
+  previous: ProjectPlan | null,
+): ProjectPlanProposal {
+  if (previous?.status !== "proposed") return proposal;
+  const byTitle = new Map(
+    previous.proposal.milestones.flatMap((m) =>
+      m.milestoneId ? [[oneLine(m.title).toLowerCase(), m.milestoneId] as const] : [],
+    ),
+  );
+  if (byTitle.size === 0) return proposal;
+  const taken = new Set(proposal.milestones.flatMap((m) => (m.milestoneId ? [m.milestoneId] : [])));
+  return {
+    ...proposal,
+    milestones: proposal.milestones.map((m) => {
+      if (m.milestoneId) return m;
+      const id = byTitle.get(oneLine(m.title).toLowerCase());
+      if (!id || taken.has(id)) return m;
+      taken.add(id);
+      return { ...m, milestoneId: id };
+    }),
+  };
+}
+
+/**
+ * AI-748: the number for a project's next new milestone: one past the highest `M<N>` its
+ * milestones are named with (`M0: Foundations` … `M12: …` → 13); 1 when none is numbered.
+ */
+export function nextMilestoneNumber(milestones: readonly { name: string }[]): number {
+  const numbers = milestones.flatMap((m) => {
+    const match = /^M(\d+)\b/.exec(m.name);
+    return match ? [Number(match[1])] : [];
+  });
+  return numbers.length === 0 ? 1 : Math.max(...numbers) + 1;
 }
 
 /** Why a chat turn can't change the plan now (it is being approved, or approved), or null. */

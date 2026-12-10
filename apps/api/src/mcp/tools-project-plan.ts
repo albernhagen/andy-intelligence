@@ -45,7 +45,7 @@ export function registerProjectPlanTools(
     "submit_project_plan",
     {
       description:
-        "Owner only. Stores a new project's plan (the result of platform/procedures/plan-project.md: summary, milestones in completion order, each with its case, and optional questions: open decisions for Andy, each required or optional) as a proposal for Andy. Creates no tickets. Refused while another proposal waits (unless it has an answer and no required question open: a redraft) or once a plan is approved.",
+        "Owner only. Stores a new project's plan (the result of platform/procedures/plan-project.md: summary, milestones in completion order, each with its case, and optional questions: open decisions for Andy, each required or optional) as a proposal for Andy. A milestone may set `milestoneId` to adopt one of the project's existing milestones (AI-748, ids from `list_milestones`): approval approves it instead of creating an epic and milestone, and new ones are numbered after the highest existing M<N>. Creates no tickets. Refused while another proposal waits (unless it has an answer and no required question open: a redraft) or once a plan is approved.",
       inputSchema: { project: ProjectKey, plan: ProjectPlanProposal },
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
@@ -56,7 +56,7 @@ export function registerProjectPlanTools(
     "approve_project_plan",
     {
       description:
-        "Owner only. Approves the project's waiting plan: creates one epic per milestone, in order, titled M<N>: <title>, and an approved milestone of the same name holding its case (who it serves, expected return, cheapest test) with the epic attached.",
+        "Owner only. Approves the project's waiting plan: creates one epic per new milestone, in order, titled M<N>: <title> (numbered after the project's highest existing M<N>; adopted milestones are approved, not created), and an approved milestone of the same name holding its case (who it serves, expected return, cheapest test) with the epic attached.",
       inputSchema: { project: ProjectKey },
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
