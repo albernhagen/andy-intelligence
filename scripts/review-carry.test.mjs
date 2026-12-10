@@ -1,8 +1,11 @@
-import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { Buffer } from "node:buffer";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { ROOT, runScript } from "./agent-review-testlib.mjs";
+import { cleanGitEnv } from "./git-env.mjs";
 import { decide, gitRunner, outputLines, passingVerdict, reviewedSha } from "./review-carry.mjs";
 
 const BOT = { name: "andy-intelligence-control[bot]", email: "bot@users.noreply.github.com" };
@@ -90,14 +93,22 @@ describe("decide", () => {
     expect(outputLines(result)).toEqual(["mode=carried", `carried-from=${r.reviewed}`]);
   });
 
-  it("GivenABotAuthoredMergeThatAlsoChangesThePrDiff_WhenDecided_ThenNothingCarries", () => {
+  it("GivenABotAuthoredMergeThatAlsoChangesThePrDiff_WhenDecided_ThenTheAgentReviewsIt", () => {
     const r = repo();
     const head = botMerge(r, {
       extraEdit: "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight changed by the PR\nsneaked in\n",
     });
     const result = decide({ git: r.raw, previous: verdict(r.reviewed), head, baseRef: "main" });
-    expect(result).toEqual({ carry: false, reason: "its merge changed the PR's own diff" });
-    expect(outputLines(result)[0]).toBe("mode=unavailable");
+    expect(result).toEqual({
+      carry: false,
+      review: true,
+      reason: "its merge changed the PR's own diff",
+    });
+    expect(outputLines(result)).toEqual([
+      "mode=review",
+      "merge-review=true",
+      "merge-reason=its merge changed the PR's own diff",
+    ]);
   });
 
   it("GivenAWhitespaceOnlyChangeInTheMerge_WhenDecided_ThenNothingCarries", () => {
@@ -115,6 +126,7 @@ describe("decide", () => {
     const head = botMerge(r, { also: (x) => x.chmod("app.js", 0o755) });
     expect(decide({ git: r.raw, previous: verdict(r.reviewed), head, baseRef: "main" })).toEqual({
       carry: false,
+      review: true,
       reason: "its merge changed the PR's own diff",
     });
   });
@@ -124,16 +136,18 @@ describe("decide", () => {
     const head = botMerge(r, { also: (x) => x.write("logo.bin", Buffer.from([0, 1, 4])) });
     expect(decide({ git: r.raw, previous: verdict(r.reviewed), head, baseRef: "main" })).toEqual({
       carry: false,
+      review: true,
       reason: "its merge changed the PR's own diff",
     });
   });
 
-  it("GivenABotCommitThatIsNotAMerge_WhenDecided_ThenNothingCarries", () => {
+  it("GivenABotCommitThatIsNotAMerge_WhenDecided_ThenItIsNotReviewed", () => {
     const r = repo();
     r.write("app.js", "rewritten\n");
     const head = r.commit(r.bot, "not a merge");
     expect(decide({ git: r.raw, previous: verdict(r.reviewed), head, baseRef: "main" })).toEqual({
       carry: false,
+      review: false,
       reason: "its commit is not a merge of the base branch",
     });
   });
@@ -145,11 +159,12 @@ describe("decide", () => {
     const head = botMerge(r);
     expect(decide({ git: r.raw, previous: verdict(r.reviewed), head, baseRef: "main" })).toEqual({
       carry: false,
+      review: true,
       reason: "its merge does not sit on the reviewed commit",
     });
   });
 
-  it("GivenAMergeOfABranchThatIsNotOnMain_WhenDecided_ThenNothingCarries", () => {
+  it("GivenAMergeOfABranchThatIsNotOnMain_WhenDecided_ThenItIsNotReviewed", () => {
     const r = repo();
     r.dev(["checkout", "-q", "-b", "side", "main"]);
     r.write("other.js", "side\n");
@@ -159,6 +174,7 @@ describe("decide", () => {
     const head = r.commit(r.bot, "Merge side");
     expect(decide({ git: r.raw, previous: verdict(r.reviewed), head, baseRef: "main" })).toEqual({
       carry: false,
+      review: false,
       reason: "it merged a commit that is not on main",
     });
   });
@@ -169,13 +185,86 @@ describe("decide", () => {
     const previous = verdict(r.reviewed, "❌ Adversarial review: 1 blocker");
     expect(decide({ git: r.raw, previous, head, baseRef: "main" })).toEqual({
       carry: false,
+      review: true,
       reason: "the earlier verdict did not pass",
     });
   });
 
-  it("GivenNoEarlierReview_WhenDecided_ThenNothingCarries", () => {
+  it("GivenNoEarlierReview_WhenDecided_ThenTheAgentReviewsIt", () => {
     const r = repo();
     const head = botMerge(r);
-    expect(decide({ git: r.raw, previous: "", head, baseRef: "main" }).carry).toBe(false);
+    expect(decide({ git: r.raw, previous: "", head, baseRef: "main" })).toEqual({
+      carry: false,
+      review: true,
+      reason: "there is no earlier review to carry forward",
+    });
+  });
+
+  it("GivenABotCommitThatIsNotAMerge_WhenOutput_ThenTheCheckFailsAsNotReviewed", () => {
+    const r = repo();
+    r.write("app.js", "rewritten\n");
+    const head = r.commit(r.bot, "not a merge");
+    const lines = outputLines(decide({ git: r.raw, previous: "", head, baseRef: "main" }));
+    expect(lines[0]).toBe("mode=unavailable");
+    expect(lines).not.toContain("merge-review=true");
+  });
+});
+
+// Runs the "Carry the verdict over a re-sync merge" step of agent-review-prepare as written, with
+// `gh` stubbed to find no earlier comment (ADR-0281).
+describe("agent-review-prepare: Carry step", () => {
+  function carryStep(r, head) {
+    const tmp = mkdtempSync(join(tmpdir(), "carry-step-"));
+    writeFileSync(join(tmp, "gh"), "#!/bin/sh\nexit 0\n");
+    chmodSync(join(tmp, "gh"), 0o755);
+    const output = join(tmp, "output");
+    writeFileSync(output, "");
+    const result = spawnSync(
+      "bash",
+      [
+        "-eo",
+        "pipefail",
+        "-c",
+        runScript(
+          join(ROOT, "platform/actions/agent-review-prepare"),
+          "Carry the verdict over a re-sync merge",
+        ),
+      ],
+      {
+        cwd: r.dir,
+        encoding: "utf8",
+        env: {
+          ...cleanGitEnv(),
+          PATH: `${tmp}:${process.env.PATH}`,
+          GITHUB_OUTPUT: output,
+          GITHUB_REPOSITORY: "o/r",
+          RUNNER_TEMP: tmp,
+          PR: "1",
+          MARKER: "<!-- adversarial-review -->",
+          HEAD_SHA: head,
+          BASE_REF: "main",
+          BASELINE: ROOT,
+          RESYNC_BOT: BOT.name,
+        },
+      },
+    );
+    expect(result.status).toBe(0);
+    return readFileSync(output, "utf8").trim().split("\n");
+  }
+
+  it("GivenTheAppMergedMainWithNoEarlierReview_WhenRun_ThenTheAppMayStartTheReview", () => {
+    const r = repo();
+    const lines = carryStep(r, botMerge(r));
+    expect(lines).toEqual(
+      expect.arrayContaining(["mode=review", "merge-review=true", `allowed-bots=${BOT.name}`]),
+    );
+  });
+
+  it("GivenTheAppPushedACommitThatIsNotAMerge_WhenRun_ThenNoBotIsAllowed", () => {
+    const r = repo();
+    r.write("app.js", "rewritten\n");
+    const lines = carryStep(r, r.commit(r.bot, "not a merge"));
+    expect(lines[0]).toBe("mode=unavailable");
+    expect(lines.some((l) => l.startsWith("allowed-bots="))).toBe(false);
   });
 });

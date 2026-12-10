@@ -1,6 +1,6 @@
 ---
 title: A review that should run and doesn't fails its check; a re-sync merge carries the verdict
-status: accepted (Andy, 2026-11-25); amended by 0141 (agent PRs get a real review)
+status: accepted (Andy, 2026-11-25); amended by 0141 (agent PRs get a real review), 0281 (an App base merge that can't carry is reviewed)
 date: 2026-11-21
 amends: 0026 (an agent that could not run gave a neutral pass)
 ---
