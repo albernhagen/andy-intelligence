@@ -89,7 +89,7 @@ test.describe("desktop", () => {
     await page.goto("/p/ops/reviews");
     const earlier = page.getByRole("region", { name: "Earlier milestone-end reviews" });
     await expect(earlier).toContainText("1 open");
-    const finding = earlier.getByText("Two schedulers start restores");
+    const finding = earlier.getByText("Two schedulers start restores", { exact: true });
     await expect(finding).toBeHidden();
     await earlier.getByText("Earlier milestone-end reviews").click();
     await expect(finding).toBeVisible();
