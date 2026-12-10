@@ -4,8 +4,9 @@
  * `prettier --check .` and the `release-note` check, so before the App opens a PR:
  *
  * - every proposed Markdown file is formatted with Prettier, using the target repo's own Prettier
- *   options (read from its default branch; only plain formatting options, never plugins or
- *   overrides: the config is the repo's text, so nothing in it is loaded or run);
+ *   options (read from its default branch, JSON or flat YAML; only plain formatting options and
+ *   the overrides that set them, never plugins: the config is the repo's text, so nothing in it
+ *   is loaded or run);
  * - the description gets a release-note block and the required sections (`PR_SECTIONS`, AI-666)
  *   when it lacks ones that pass the check.
  *
@@ -14,10 +15,34 @@
  */
 import type { BaselineProposal, CodeHost, FileProposal } from "@andy/contracts";
 import { ensurePrFormat } from "@andy/domain";
+import { basename, matchesGlob } from "node:path";
 import { format, type Options } from "prettier";
 
-/** Where a repo's Prettier options are read from, in Prettier's own lookup order. */
-export const PRETTIER_CONFIG_FILES = [".prettierrc", ".prettierrc.json", "package.json"] as const;
+/** Where a repo's Prettier options are read from; the first readable one wins. */
+export const PRETTIER_CONFIG_FILES = [
+  ".prettierrc",
+  ".prettierrc.json",
+  ".prettierrc.yaml",
+  ".prettierrc.yml",
+  "package.json",
+] as const;
+
+/** One `overrides` entry, its options already narrowed to the allowed ones (AI-425). */
+export interface PrettierOverride {
+  files: string[];
+  excludeFiles: string[];
+  options: Options;
+}
+
+/** A repo's Prettier config: its allowed options, plus the overrides that set any (AI-425). */
+export type RepoPrettierConfig = Options & { overrides?: PrettierOverride[] };
+
+/** Caps on the overrides read (the config is the repo's text; each pattern is matched per file). */
+const MAX_OVERRIDES = 20;
+const MAX_PATTERNS = 20;
+const MAX_PATTERN_CHARS = 200;
+/** A `.prettierrc*` longer than this is not read (a real one is a few lines). */
+const MAX_CONFIG_CHARS = 20_000;
 
 /**
  * The only options taken from the repo's config: plain layout settings that affect Markdown, each
@@ -38,32 +63,122 @@ const ALLOWED: Record<string, (v: unknown) => boolean> = {
 export const MAX_FORMAT_CHARS = 100_000;
 
 /**
- * The Prettier options in one config file's text (JSON `.prettierrc`/`.prettierrc.json`, or
- * `package.json`'s `prettier` key), allowed keys only. Null when the text has no readable config
- * (YAML, a shared-config string, broken JSON), so the next file is tried.
+ * The Prettier config in one config file's text (JSON or flat YAML `.prettierrc*`, or
+ * `package.json`'s `prettier` key), allowed keys and overrides only. Null when the text has no
+ * readable config (a shared-config string, broken JSON or YAML), so the next file is tried.
  */
-export function prettierOptions(file: string, text: string): Options | null {
+export function prettierOptions(file: string, text: string): RepoPrettierConfig | null {
+  if (text.length > MAX_CONFIG_CHARS && file !== "package.json") return null;
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
-    return null;
+    parsed = file === "package.json" ? null : flatYaml(text);
   }
   if (file === "package.json") {
     parsed = isObject(parsed) ? parsed.prettier : undefined;
   }
   if (!isObject(parsed)) return null;
-  const options: Record<string, unknown> = {};
-  for (const [key, ok] of Object.entries(ALLOWED)) {
-    if (ok(parsed[key])) options[key] = parsed[key];
+  const config: RepoPrettierConfig = allowedOptions(parsed);
+  const overrides = readOverrides(parsed.overrides);
+  if (overrides.length > 0) config.overrides = overrides;
+  return config;
+}
+
+/** The options for one file: the config's own, then each override that matches the path. */
+export function optionsFor(config: RepoPrettierConfig, path: string): Options {
+  const { overrides = [], ...options } = config;
+  const matches = (patterns: string[]) => patterns.some((p) => globMatches(p, path));
+  for (const o of overrides) {
+    if (matches(o.files) && !matches(o.excludeFiles)) Object.assign(options, o.options);
   }
   return options;
 }
 
-/** The repo's Prettier options from its default branch: the first readable config, else {}. */
+function allowedOptions(source: Record<string, unknown>): Options {
+  const options: Record<string, unknown> = {};
+  for (const [key, ok] of Object.entries(ALLOWED)) {
+    if (ok(source[key])) options[key] = source[key];
+  }
+  return options;
+}
+
+function readOverrides(value: unknown): PrettierOverride[] {
+  if (!Array.isArray(value)) return [];
+  const out: PrettierOverride[] = [];
+  for (const entry of value.slice(0, MAX_OVERRIDES)) {
+    if (!isObject(entry) || !isObject(entry.options)) continue;
+    const files = patterns(entry.files);
+    const options = allowedOptions(entry.options);
+    if (files.length === 0 || Object.keys(options).length === 0) continue;
+    out.push({ files, excludeFiles: patterns(entry.excludeFiles), options });
+  }
+  return out;
+}
+
+const patterns = (value: unknown): string[] =>
+  (typeof value === "string" ? [value] : Array.isArray(value) ? value : [])
+    .slice(0, MAX_PATTERNS)
+    .filter((p): p is string => typeof p === "string" && safePattern(p));
+
+/**
+ * Plain globs only (`*`, `**`, `?`, one `{a,b}` list): no ranges (`{1..9999999}` expands to
+ * millions of patterns), no extglobs or classes, whose regexes the repo's text would shape.
+ */
+function safePattern(p: string): boolean {
+  return (
+    p.length > 0 &&
+    p.length <= MAX_PATTERN_CHARS &&
+    /^[\w./*?{},-]+$/.test(p) &&
+    !p.includes("..") &&
+    (p.match(/\{/g)?.length ?? 0) <= 1
+  );
+}
+
+/** Prettier's matching: a pattern without a slash matches the file name anywhere in the repo. */
+function globMatches(pattern: string, path: string): boolean {
+  const p = pattern.replace(/^\.\//, "");
+  try {
+    return matchesGlob(p.includes("/") ? path : basename(path), p);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A flat YAML mapping (`key: value` lines, `#` comments) as an object; indented lines (nested
+ * values) are skipped. Null for anything else: no YAML library is loaded for the repo's text.
+ */
+function flatYaml(text: string): Record<string, unknown> | null {
+  const out: Record<string, unknown> = {};
+  for (const raw of text.split(/\r?\n/)) {
+    if (raw.trim() === "" || raw.trim() === "---" || /^\s*#/.test(raw) || /^\s/.test(raw)) continue;
+    const m = /^([A-Za-z][\w-]*)\s*:(?:\s+(.*))?$/.exec(raw);
+    if (!m?.[1]) return null;
+    out[m[1]] = yamlScalar((m[2] ?? "").trim());
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+/** One YAML value: a quoted string, a boolean, an integer or a plain string; `#` starts a comment. */
+function yamlScalar(value: string): unknown {
+  const quote = value[0];
+  if (quote === '"' || quote === "'") {
+    const end = value.indexOf(quote, 1);
+    const rest = end < 0 ? "" : value.slice(end + 1).trim();
+    return end > 0 && (rest === "" || rest.startsWith("#")) ? value.slice(1, end) : null;
+  }
+  const hash = value.search(/\s#/);
+  const v = hash < 0 ? value : value.slice(0, hash).trim();
+  if (v === "true" || v === "false") return v === "true";
+  if (/^-?\d+$/.test(v)) return Number(v);
+  return v;
+}
+
+/** The repo's Prettier config from its default branch: the first readable file, else {}. */
 export async function repoPrettierOptions(
   read: (path: string) => Promise<string | null>,
-): Promise<Options> {
+): Promise<RepoPrettierConfig> {
   for (const file of PRETTIER_CONFIG_FILES) {
     const text = await read(file).catch(() => null);
     const options = text === null ? null : prettierOptions(file, text);
@@ -87,15 +202,17 @@ export async function formatMarkdown(content: string, options: Options): Promise
 /** The proposal with its Markdown files formatted and the PR format (note and sections) in its description. */
 export async function prepareFileProposal(
   proposal: FileProposal,
-  options: Options,
+  config: RepoPrettierConfig,
 ): Promise<FileProposal> {
   const content = isMarkdown(proposal.path)
-    ? await formatMarkdown(proposal.content, options)
+    ? await formatMarkdown(proposal.content, optionsFor(config, proposal.path))
     : proposal.content;
   const extraFiles = proposal.extraFiles
     ? await Promise.all(
         proposal.extraFiles.map(async (f) =>
-          isMarkdown(f.path) ? { ...f, content: await formatMarkdown(f.content, options) } : f,
+          isMarkdown(f.path)
+            ? { ...f, content: await formatMarkdown(f.content, optionsFor(config, f.path)) }
+            : f,
         ),
       )
     : undefined;
@@ -115,10 +232,10 @@ export function prepareBaselineProposal(proposal: BaselineProposal): BaselinePro
 /** Runs the pre-PR step, then opens the PR on `host`. */
 export async function proposeFileChecked(host: CodeHost, fullName: string, proposal: FileProposal) {
   const repo = await host.getRepo(fullName);
-  const options = repo
+  const config = repo
     ? await repoPrettierOptions((p) => host.readFile(fullName, p, repo.defaultBranch))
     : {};
-  return host.proposeFile(fullName, await prepareFileProposal(proposal, options));
+  return host.proposeFile(fullName, await prepareFileProposal(proposal, config));
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
