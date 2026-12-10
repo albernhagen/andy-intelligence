@@ -212,10 +212,10 @@ export type RouteModule = (app: OpenAPIHono<AuthEnv>, services: Services) => voi
 /** The platform's own project (andy-intelligence): platform feedback is filed here (AI-567). */
 export const PLATFORM_PROJECT_ID = "ai";
 
-/** The stores whose reads the read meter counts (AI-315). */
 /**
  * Each metered store's read methods (AI-315), listed so a write is never counted and a new read
- * isn't missed: `read-meter.test.ts` checks the lists against every store's methods.
+ * isn't missed. Production counts every read at the Firestore SDK instead (AI-710,
+ * `readsCountedAtSource`); these lists meter the in-memory stores tests and local dev use: `read-meter.test.ts` checks the lists against every store's methods.
  */
 export const METERED_READS = {
   tracker: [
@@ -301,6 +301,7 @@ export const NOT_SHOWN_WRITES: Partial<Record<keyof typeof ALL_PROJECTS_WRITES, 
 
 /** `deps` with each store's reads counted per request and per dispatch (AI-315). */
 function metered(deps: AppDeps): AppDeps {
+  if (deps.readsCountedAtSource) return deps;
   const out: Record<string, unknown> = { ...deps };
   for (const [key, reads] of Object.entries(METERED_READS)) {
     const store = deps[key as keyof typeof METERED_READS];
@@ -1383,8 +1384,9 @@ export function createServices(raw: AppDeps): Services {
       dashboardDays,
       new DashboardStageMoves(deps.tracker, deps.stageMoves ?? new InMemoryStageMoveStore()),
       tickets,
+      readCache,
     ),
-    dora: new DoraReader(deps.tracker, deps.deployments ?? null, now),
+    dora: new DoraReader(deps.tracker, deps.deployments ?? null, now, readCache),
     publicUrl: deps.mcp?.publicUrl ?? null,
   };
   // AI-558: queue the next digest at start (deduped per time; never throws).

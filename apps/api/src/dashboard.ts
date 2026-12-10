@@ -67,7 +67,7 @@ export function registerDashboardRoutes(
   app.openapi(allRoute, async (c) => {
     const window = dashboardWindow(now(), c.req.valid("query").weeks);
     const { actor } = signedIn(c.get("identity"));
-    return c.json(await reader.all(window, (id) => access.canRead(actor, id)), 200);
+    return c.json(await reader.all(window, (id) => access.canRead(actor, id), actor), 200);
   });
 }
 

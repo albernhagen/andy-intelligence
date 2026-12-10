@@ -45,7 +45,11 @@ export function registerDashboardTools(
       run(async () => {
         const window = dashboardWindow(now(), weeks);
         if (!project) {
-          return dashboard.all(window, (id) => deps.projectAccess.canRead(deps.actor, id));
+          return dashboard.all(
+            window,
+            (id) => deps.projectAccess.canRead(deps.actor, id),
+            deps.actor,
+          );
         }
         const projectId = project.toLowerCase();
         const [delivery, metrics] = await Promise.all([

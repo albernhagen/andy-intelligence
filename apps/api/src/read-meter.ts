@@ -16,9 +16,56 @@ import { matchedRoutes, routePath } from "hono/route";
 interface Meter {
   reads: number;
   tool?: string;
+  /** Set once the meter has reported: later reads in its context aren't counted in it. */
+  closed?: boolean;
+  /** A request meter's `METHOD /route`, set when it closes, naming its later reads' origin. */
+  route?: string;
 }
 
 const open = new AsyncLocalStorage<Meter[]>();
+
+/**
+ * Counts `docs` read into every meter open here (AI-710: the Firestore SDK calls this for every
+ * read, `countFirestoreReads` in `@andy/store`). A read with no open meter, or after its request
+ * logged its line (work the response didn't wait for), goes to the background tally, logged once
+ * a minute, so every billed read shows up in the log.
+ */
+export function addReads(docs: number): void {
+  const meters = open.getStore() ?? [];
+  for (const m of meters) if (!m.closed) m.reads += docs;
+  const outer = meters[0];
+  if (!outer || outer.closed) {
+    const origin = outer?.route ? `after ${outer.route}` : "background";
+    background.set(origin, (background.get(origin) ?? 0) + docs);
+  }
+}
+
+/** Reads no open request counted, by origin, since the last background line. */
+const background = new Map<string, number>();
+
+/** How often the background tally is logged and cleared. */
+export const BACKGROUND_LOG_MS = 60_000;
+
+/** Logs one line per origin with reads since the last call, and clears the tally. */
+export function flushBackgroundReads(): void {
+  for (const [origin, reads] of background) {
+    console.log(
+      JSON.stringify({
+        severity: "INFO",
+        message: "background reads",
+        component: "read-meter",
+        route: origin,
+        reads,
+      }),
+    );
+  }
+  background.clear();
+}
+
+/** Logs the background tally every `BACKGROUND_LOG_MS`; the timer never keeps the process up. */
+export function logBackgroundReads(): void {
+  setInterval(flushBackgroundReads, BACKGROUND_LOG_MS).unref();
+}
 
 /** `target` with each call to one of `reads` counted into the open meters; others pass through. */
 export function meterReads<T extends object>(target: T, reads: readonly (keyof T & string)[]): T {
@@ -31,11 +78,7 @@ export function meterReads<T extends object>(target: T, reads: readonly (keyof T
       if (!counted.has(prop)) return fn.bind(t);
       return async (...args: unknown[]) => {
         const result = await fn.apply(t, args);
-        const meters = open.getStore();
-        if (meters) {
-          const docs = Array.isArray(result) ? result.length : 1;
-          for (const m of meters) m.reads += Math.max(1, docs);
-        }
+        addReads(Math.max(1, Array.isArray(result) ? result.length : 1));
         return result;
       };
     },
@@ -49,8 +92,12 @@ function withMeter<T>(meter: Meter, fn: () => Promise<T>): Promise<T> {
 /** Runs `fn` with a meter of its own (nested inside any open one) and returns its reads. */
 export async function measureReads<T>(fn: () => Promise<T>): Promise<{ value: T; reads: number }> {
   const meter: Meter = { reads: 0 };
-  const value = await withMeter(meter, fn);
-  return { value, reads: meter.reads };
+  try {
+    const value = await withMeter(meter, fn);
+    return { value, reads: meter.reads };
+  } finally {
+    meter.closed = true;
+  }
 }
 
 /** Names the MCP tool the current request runs, for its log line. Called by the tool itself. */
@@ -77,6 +124,8 @@ export function readMeterMiddleware(): MiddlewareHandler {
   return async (c, next) => {
     const meter: Meter = { reads: 0 };
     await withMeter(meter, () => next());
+    meter.closed = true;
+    meter.route = `${c.req.method} ${routeOf(c)}`;
     if (meter.reads === 0) return;
     console.log(
       JSON.stringify({
