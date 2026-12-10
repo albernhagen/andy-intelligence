@@ -10,11 +10,13 @@ import {
   formatUnknown,
   noBuildEstimate,
 } from "@/components/TicketCostLine";
-import { StageBadge, TypeMarker } from "@/components/TicketMarkers";
+import { StageBadge } from "@/components/TicketMarkers";
+import { TicketRows, type TicketRow } from "@/components/tickets/TicketRows";
 import { Badge } from "@/components/ui/badge";
 import { unwrap, useApi } from "@/lib/api";
 import type { components } from "@/lib/api.gen";
 import { showsError, useLivePoll } from "@/lib/live";
+import { useTickets } from "@/lib/queries";
 import { useRoadmap } from "@/lib/roadmap";
 import { progressText } from "@/lib/format";
 
@@ -109,26 +111,70 @@ function EpicTickets({ path, epicKey }: { path: TicketPath; epicKey: string }) {
               Cost may miss some tickets&apos; agent tasks: it fills in as this panel is read again.
             </p>
           )}
-          <ul className="divide-y divide-border rounded-md border border-border text-sm">
-            {r.children.map((c) => (
-              <li key={c.id} className="flex min-h-8 flex-wrap items-center gap-2 px-2 py-1">
-                <TicketKey
-                  projectId={path.projectId}
-                  ticketKey={c.key}
-                  title={c.title}
-                  className="min-w-0 flex-1 truncate"
-                />
-                <TypeMarker type={c.type} />
-                {c.size && <Badge>{c.size}</Badge>}
-                <StageBadge stage={c.stage} archived={false} />
-                {c.openBlockers.length > 0 && (
-                  <Badge variant="danger">Blocked by {c.openBlockers.join(", ")}</Badge>
-                )}
-              </li>
-            ))}
-          </ul>
+          <EpicTicketRows projectId={path.projectId} rollup={r} />
         </>
       )}
+    </section>
+  );
+}
+
+/**
+ * The epic's tickets as scannable rows (AI-637, the shared `TicketRows`): `KEY: title` linking to
+ * the ticket, type, size, stage and open blockers on one line, the body's first sentence under it.
+ * Bodies come from the project's ticket list (shared cache); a row shows none until it loads.
+ */
+export function EpicTicketRows({ projectId, rollup }: { projectId: string; rollup: EpicRollup }) {
+  const tickets = useTickets(projectId);
+  const byKey = new Map((tickets.data ?? []).map((t) => [t.key, t]));
+  const rows: TicketRow[] = rollup.children.map((c) => ({
+    id: c.id,
+    title: c.title,
+    type: c.type,
+    size: c.size,
+    body: byKey.get(c.key)?.body,
+    attention: byKey.get(c.key)?.needsAttention ?? false,
+    link: { projectId, ticketKey: c.key },
+    badges: (
+      <>
+        <StageBadge stage={c.stage} archived={false} />
+        {c.openBlockers.length > 0 && (
+          <Badge variant="danger">
+            Blocked by{" "}
+            {c.openBlockers.map((k, i) => (
+              <span key={k}>
+                {i > 0 && ", "}
+                <TicketKey ticketKey={k} projectId={projectId} />
+              </span>
+            ))}
+          </Badge>
+        )}
+      </>
+    ),
+  }));
+  return <TicketRows rows={rows} label="Tickets of this epic" />;
+}
+
+/**
+ * An epic's tickets as rows where the epic is one of many (a milestone's page, the roadmap's
+ * decision pane): read on mount, with its own loading and error lines (AI-637).
+ */
+export function EpicTicketsBrief({ path, epicKey }: { path: TicketPath; epicKey: string }) {
+  const rollup = useEpicRollup(path);
+  const r = rollup.data;
+  return (
+    <section aria-label={`Tickets of ${epicKey}`} className="space-y-1">
+      {rollup.isPending && <Loading />}
+      {showsError(rollup) && (
+        <QueryError
+          error={rollup.error}
+          what="the epic's tickets"
+          onRetry={() => void rollup.refetch()}
+        />
+      )}
+      {r && r.children.length === 0 && (
+        <p className="text-sm text-muted-foreground">No tickets under this epic yet.</p>
+      )}
+      {r && r.children.length > 0 && <EpicTicketRows projectId={path.projectId} rollup={r} />}
     </section>
   );
 }

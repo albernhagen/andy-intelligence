@@ -41,7 +41,7 @@ const L = MILESTONE_INTERVIEW_LIMITS;
 export const PROPOSE_BREAKDOWN_TOOL: ChatOutputTool = {
   name: "propose_breakdown",
   description:
-    "Hand back the whole updated proposal every round: the summary, the milestone's spec so far, the questions you still need answered (none when it is ready) and the epics with their child tickets in `stories` (none until you know enough). Call it once, after your reply.",
+    "Hand back the whole updated proposal every round: the overview (what, why, how), the summary, the milestone's spec so far, the questions you still need answered (none when it is ready) and the epics with their child tickets in `stories` (none until you know enough). Call it once, after your reply.",
   inputSchema: milestoneInterviewProposalJsonSchema(),
 };
 
@@ -67,7 +67,8 @@ export const MILESTONE_INTERVIEW_SYSTEM = [
   `- spec: markdown, within 500 words, with these sections, short: Goal, Who it is for, In scope, Out of scope, Done when, Open questions (what only the code can settle, with the default you assumed).`,
   `- epics: at most ${L.epics}, in build order, each an outcome a user can see. title: ${EPIC_TITLE_RULE}. outcome: one sentence, at most ${IDEATE_LIMITS.outcome} characters: what is true when the epic is done. body: markdown, at most 120 words: the problem, the proposal, what is out. acceptanceCriteria: at most 5, testable, in EARS form ("WHEN … the system shall …", "IF … THEN the system shall …").`,
   `- \`stories\` (the child tickets): 1 to ${L.stories} per epic, in build order, each small enough for one pull request. title at most ${BREAKDOWN_LIMITS.title} characters; type feature, chore, bug or spike; size S, M or L with a one-line sizeReason; body at most 60 words; 1 to 4 acceptanceCriteria in EARS form, a failure case among them; touches: the areas you expect it to change (may be empty); blockedBy: the 0-based indexes of earlier tickets of the same epic it needs.`,
-  "- summary: markdown, at most 150 words: the shape of the breakdown and what is still open.",
+  "- overview: the milestone at a glance, which Andy reads before any epic. what: what is true for the user or the system when the milestone is done. why: why it matters now (who gains, what it unblocks, the risk it retires). how: the approach, how the epics split the work and their order. Each two or three plain sentences, no lists. Always fill it, from the first round.",
+  "- summary: markdown, at most 150 words, the detail under overview: the shape of the breakdown and what is still open.",
   `- ${PLAIN_WRITING_RULE}`,
   "- The repo may be public: no secrets, tokens or personal data anywhere.",
 ].join("\n");

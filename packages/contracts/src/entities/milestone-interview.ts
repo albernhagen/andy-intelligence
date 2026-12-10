@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { BriefChat, BriefChatStatus } from "./brief-chat";
 import { Id, Timestamp } from "./common";
-import { BreakdownQuestion, DraftedTicket } from "./epic-breakdown";
+import { BreakdownOverview, BreakdownQuestion, DraftedTicket } from "./epic-breakdown";
 import { IDEATE_LIMITS } from "./ideate";
 import { MilestoneId } from "./milestone";
 import { SETTLED_ANSWERS_MAX, SettledAnswer } from "./question-format";
@@ -102,6 +102,11 @@ export function asInterviewQuestion(
 }
 
 const proposalFields = {
+  /**
+   * AI-637: the milestone at a glance, read before any epic: what is true when it is done, why it
+   * matters now, how the epics get there. Older drafts have none; the web then leads with `summary`.
+   */
+  overview: BreakdownOverview.optional(),
   summary: text(L.summary),
   spec: text(L.spec),
   epics: z.array(MilestoneInterviewEpic).max(L.epics),
@@ -304,6 +309,9 @@ export function milestoneInterviewProposalJsonSchema(): Record<string, unknown> 
     io: "input",
   });
   delete schema.$schema;
+  // AI-637: a new proposal must lead with its overview; only stored (older) drafts may lack one.
+  const required = (schema.required as string[] | undefined) ?? [];
+  schema.required = ["overview", ...required.filter((k) => k !== "overview")];
   return schema;
 }
 
