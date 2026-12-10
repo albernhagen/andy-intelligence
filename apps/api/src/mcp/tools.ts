@@ -15,7 +15,6 @@ import {
   type ProjectPlanService,
   type AutoPlan,
   type EpicBreakdownService,
-  type MilestoneReviewService,
   type SystemReviewAlertsReader,
   type SystemReviewsPage,
   type WeeklyReviewService,
@@ -131,8 +130,6 @@ export interface ToolDeps {
   epicDrafts?: EpicDraftService | null;
   /** Auto-plan (AI-546): `run_auto_plan`; absent or null: no such tool. */
   autoPlan?: AutoPlan | null;
-  /** Milestone reviews (AI-483); absent or null: no review tools, none in `list_needs_me`. */
-  milestoneReviews?: MilestoneReviewService | null;
   /** The Reviews page (AI-584): `system_reviews` and its decision; absent or null: no such tools. */
   systemReviewsPage?: SystemReviewsPage | null;
   /** Weekly reviews (AI-588): `run_system_review` (AI-591); absent or null: no such tool. */

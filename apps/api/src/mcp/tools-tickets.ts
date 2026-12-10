@@ -331,7 +331,7 @@ export async function listNeedsMe(deps: ToolDeps) {
     (id) => deps.projectAccess.canRead(deps.actor, id),
     { startBumps: true },
   );
-  const { inbox, projectPlans, milestoneInterviews, milestoneReviews } = waiting;
+  const { inbox, projectPlans, milestoneInterviews } = waiting;
   const why = await whyYouReader(deps);
   const { active, stale } = inboxCards(inbox);
   const ordered = [...active, ...stale];
@@ -412,11 +412,6 @@ export async function listNeedsMe(deps: ToolDeps) {
     milestoneInterviews: milestoneInterviews.map((m) => ({
       ...m,
       ...why(m.projectId, { type: "interview", interview: m }),
-    })),
-    // AI-483: milestone reviews with findings to decide, or a failure; read with milestone_review.
-    milestoneReviews: milestoneReviews.map((m) => ({
-      ...m,
-      ...why(m.projectId, { type: "milestone" }),
     })),
     // AI-218: the same list as the inbox's "Waiting for your merge".
     waitingMerges: {

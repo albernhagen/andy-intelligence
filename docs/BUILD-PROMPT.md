@@ -64,6 +64,7 @@ If a verified fact contradicts the architecture, stop and ask how to proceed.
 - **One ticket per session:** the one you were given. Never pick or build one yourself: move it to its right stage (MCP `status`, `move_ticket`) and the platform builds it. Branch: the one your session or the executor assigns, else `<KEY>/<short-name>`.
 - Never start a ticket whose blockers haven't merged. **No stacked PRs:** every ticket branches from the latest `main` and targets `main`.
 - At the end of a ticket: update the docs the change affects (ARCHITECTURE §14), run `pnpm ready` and the pre-push review (`platform/procedures/pre-push-review.md`), open the PR (`platform/procedures/ship-pr.md`) titled `<KEY>: <ticket title>` with the ticket's link first in the description, then the release-note block (ADR-0121), update `docs/build-log.md` if decisions or blockers changed, add a new entry file `docs/build-log/YYYY-MM-DD-<slug>.md`, and give me the demo steps for its "Done when".
+- **One in, one out** (`AGENTS.md`): new surface replaces something.
 - An L ticket gets split before starting. If a ticket grows past its scope mid-way, stop and propose a split or cuts.
 
 ### 5. Engineering standards

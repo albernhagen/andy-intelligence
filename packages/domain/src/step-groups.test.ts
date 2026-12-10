@@ -1,15 +1,16 @@
-import { RunStep } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
 import { CHAT_STEPS } from "./chat-route";
-import { STEP_GROUPS, stepGroup, stepsOf } from "./step-groups";
+import { LIVE_STEPS, RETIRED_STEPS, STEP_GROUPS, stepGroup, stepsOf } from "./step-groups";
 
 describe("step groups (AI-439)", () => {
-  it("GivenEveryStep_WhenGrouped_ThenEachIsInExactlyOneGroupInRunStepOrder", () => {
+  it("GivenEveryLiveStep_WhenGrouped_ThenEachIsInExactlyOneGroupInRunStepOrder", () => {
     const grouped = STEP_GROUPS.flatMap((g) => stepsOf(g));
 
-    expect([...grouped].sort()).toEqual([...RunStep.options].sort());
+    expect([...grouped].sort()).toEqual([...LIVE_STEPS].sort());
     const chat: readonly string[] = CHAT_STEPS;
-    expect(stepsOf("background")).toEqual(RunStep.options.filter((s) => !chat.includes(s)));
+    expect(stepsOf("background")).toEqual(LIVE_STEPS.filter((s) => !chat.includes(s)));
+    // AI-770: a retired step is in no group, so no settings screen lists it.
+    for (const s of RETIRED_STEPS) expect(grouped).not.toContain(s);
   });
 
   it("GivenTheChatSteps_WhenGrouped_ThenTheyAreChatAndAgentTasksAreBackground", () => {

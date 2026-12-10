@@ -162,10 +162,6 @@ vi.mock("@/components/EpicBreakdown", () => ({
 vi.mock("@/lib/milestone-interview-queries", () => ({
   useWaitingInterviews: () => ({ shown: [], error: null }),
 }));
-vi.mock("@/components/MilestoneReview", () => ({
-  useWaitingReviews: () => ({ shown: [], error: null }),
-  MilestoneReviewsWaiting: () => null,
-}));
 vi.mock("@/components/MilestoneInterviewQuestions", () => ({
   MilestoneInterviewsWaiting: () => null,
 }));

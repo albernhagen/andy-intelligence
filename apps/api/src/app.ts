@@ -22,7 +22,6 @@ import {
   type ReleaseRequestStore,
   type MilestoneStore,
   type EpicBreakdownStore,
-  type MilestoneReviewStore,
   type SystemReviewStore,
   type SystemReviewSummaryStore,
   type DigestSummaryStore,
@@ -132,13 +131,8 @@ export interface AppDeps {
    */
   epicBreakdowns?: EpicBreakdownStore;
   /**
-   * Milestone reviews (AI-483, ADR-0200). Needs `milestones` too; absent, no review routes or
-   * tools, and a finished milestone starts none.
-   */
-  milestoneReviews?: MilestoneReviewStore;
-  /**
    * System review record (AI-583, ADR-0218): every review run per project. Absent: merged
-   * security reviews and milestone reviews aren't recorded there.
+   * security reviews aren't recorded there.
    */
   systemReviews?: SystemReviewStore;
   /**

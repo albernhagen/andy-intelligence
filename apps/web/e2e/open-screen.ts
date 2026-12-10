@@ -4,6 +4,7 @@ import { mockDashboards, waitForStableCharts } from "./dashboard-fixtures";
 import { mockBriefStep } from "./setup-fixtures";
 import { mockReleases } from "./release-fixtures";
 import { mockBrief } from "./brief-fixtures";
+import { mockDocPages } from "./doc-page-fixtures";
 import type { Screen } from "./screens";
 import { settle } from "./settle";
 
@@ -18,6 +19,9 @@ const MOCKS: Record<string, (page: Page) => Promise<void>> = {
   releases: mockReleases,
   // AI-484: the fake API has no GitHub, so the brief is served.
   brief: mockBrief,
+  // AI-739: the fake API has no GitHub, so the sections are served.
+  product: mockDocPages,
+  architecture: mockDocPages,
 };
 
 /** Once per page, before `loadScreen`: the reads the fake API can't serve. */

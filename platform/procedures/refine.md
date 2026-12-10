@@ -1,6 +1,6 @@
 # /refine — refine one ticket before work starts
 
-The refine step. Sources: [`refine-sources.md`](refine-sources.md).
+Sources: [`refine-sources.md`](refine-sources.md).
 
 **Find what stops this ticket from being built right the first time, and ask Andy only when his guidance beats your guess.**
 
@@ -23,6 +23,7 @@ The refine step. Sources: [`refine-sources.md`](refine-sources.md).
 7. **Assumptions**: anything you would have to guess.
 8. **Risk and confidence**, by the rubric below, each with a one-line reason. They never block Ready.
 9. **Checked after deploy** (`postDeployCriteria`): criteria visible live without sign-in.
+10. **One in, one out** (`AGENTS.md`): adds what that rule lists? It names what it replaces, or why nothing can go; else a gap, cost `scope`.
 
 ## Scores: the rubric
 
@@ -64,13 +65,13 @@ For each guess: the question (format below), the `assumption` you'd go with, and
 - `cost` of a wrong guess: `reversible` (cheap to change), `direction`, `scope`, `trust` or `spend`.
 - `confidence` in your default: `sure` or `unsure`.
 
-Sure and `reversible` becomes an assumption; anything else is asked. **The control plane applies this rule and the caps (3 open per ticket, a daily cap per project): rate honestly.**
+Sure and `reversible` becomes an assumption; anything else is asked. **The control plane applies this rule and the caps (3 open per ticket, daily per project): rate honestly.**
 
 `urgency` is `high` only when the ticket can't be built without it. Skip what the code or docs answer. A clear ticket has zero gaps.
 
 ## Questions Andy can answer
 
-Each gap stands alone, for Andy away from the desk:
+Each gap must stand alone:
 
 - `question`: one plain sentence ending in `?`. Every ID with its title; no jargon.
 - `context`: two to four sentences: the feature in plain words, what happens today, why it's needed now.
@@ -79,7 +80,7 @@ Each gap stands alone, for Andy away from the desk:
 
 No `?`, no context or an option without a consequence fails the result.
 
-Good: "Should the agent evals CI job (AI-6: Agent evals v1) pay for model calls from Andy's Claude subscription or an API key?" Context: "Evals replay fixed tickets; the workflow needs a payer." Options: Subscription (no new spend; uses the weekly quota), API key (about $2 a run; a new secret). Recommendation: Subscription, no new secret or bill.
+Good: "Should the agent evals CI job (AI-6: Agent evals v1) pay for model calls from Andy's Claude subscription or an API key?" Options: Subscription (no new spend; uses the weekly quota), API key (about $2 a run; a new secret). Recommendation: Subscription, no new secret or bill.
 
 ## Re-refine
 
@@ -89,7 +90,7 @@ If the snapshot has `focusGaps`, Andy answered those assumptions as questions. L
 
 End with the structured output (`refine.schema.json`, next to this file):
 
-- The ticket fields (`type` … `postDeployCriteria`): your proposal, always given. Each is written only where the ticket's is empty (Andy's values win); a set value you think is wrong is a gap.
+- The ticket fields (`type` … `postDeployCriteria`): your proposal, always given. Each is written only where the ticket's is empty; a set value you think is wrong is a gap.
 - `summary`: markdown, at most 300 words: **Ask** (one sentence), **Gaps** (Definition of Ready misses), **Files**, **Risks** (security, data, cost, concurrency).
 - `epicOutcome`: epics only (else `null`), per the schema.
 - `outcome`, `reason`, `children`, `gaps`: as above.

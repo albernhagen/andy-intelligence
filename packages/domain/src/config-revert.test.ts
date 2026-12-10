@@ -242,7 +242,8 @@ describe("ConfigRevert (M4.12)", () => {
     const retried = await revert.revert("ai", "change-1", OWNER, "mcp");
 
     expect(retried.reverted.status).toBe("reverted");
-    expect(retried.project.mergeMode).toBe("low-risk");
+    // ADR-0277: new projects start on Merge when green.
+    expect(retried.project.mergeMode).toBe("all-clean");
   });
 
   it("GivenAnAgentChangeWithTheRevertReason_WhenReverted_ThenItDoesNotCountAsTheRevert", async () => {

@@ -66,9 +66,9 @@ async function setup() {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- assertions read the JSON freely
     return { isError: result.isError === true, text, data: result.structuredContent as any };
   };
-  const rest = (path: string, body: object) =>
+  const rest = (path: string, body: object, method = "PATCH") =>
     app.request(path, {
-      method: "PATCH",
+      method,
       body: JSON.stringify(body),
       headers: { authorization: "Bearer andy", "content-type": "application/json" },
     });
@@ -108,6 +108,12 @@ describe("get_project_settings", () => {
     expect(res.data).toEqual({
       project: "AI",
       name: "Andy Intelligence",
+      autonomy: {
+        level: "custom",
+        basedOn: "autopilot",
+        differs: ["autoRefine", "mergeMode"],
+        label: "Custom, based on Autopilot",
+      },
       buildEnabled: true,
       buildEnabledBy: "andy@example.com",
       buildEnabledAt: expect.any(String),
@@ -481,5 +487,61 @@ describe("set_system_review (AI-588)", () => {
     expect(
       (await ctx.rest("/api/projects/ai", { systemReviews: { architecture: false } })).status,
     ).toBe(400);
+  });
+});
+
+describe("Autonomy over MCP and the settings route (AI-776)", () => {
+  const put = (ctx: Awaited<ReturnType<typeof setup>>, level: string) =>
+    ctx.rest("/api/projects/ai/autonomy", { level }, "PUT");
+
+  it("GivenANewProject_WhenSettingsAreRead_ThenItIsOnAutopilot", async () => {
+    const ctx = await setup();
+    const res = (await ctx.call("get_project_settings", { project: "AI" })).data;
+    expect(res.autonomy).toEqual({
+      level: "autopilot",
+      basedOn: "autopilot",
+      differs: [],
+      label: "Autopilot",
+    });
+  });
+
+  it("GivenAutopilot_WhenMcpSetsManual_ThenEverySwitchMovesInOneLoggedChange", async () => {
+    const ctx = await setup();
+    const res = await ctx.call("set_autonomy", { project: "AI", level: "manual" });
+    expect(res.isError).toBe(false);
+    expect(res.data.autonomy.level).toBe("manual");
+    const p = (await ctx.tracker.getProject("ai"))!;
+    expect(p).toMatchObject({ mergeMode: "manual", autoBump: false, autopilot: false });
+    expect(await ctx.configChanges.listForProject("ai")).toHaveLength(1);
+  });
+
+  it("GivenManual_WhenMcpAsksForAutomatic_ThenRefusedAndThePageMaySetIt", async () => {
+    const ctx = await setup();
+    await ctx.call("set_autonomy", { project: "AI", level: "manual" });
+
+    const res = await ctx.call("set_autonomy", { project: "AI", level: "automatic" });
+    expect(res.isError).toBe(true);
+    expect(res.text).toContain("project settings page");
+
+    expect((await put(ctx, "automatic")).status).toBe(200);
+    const read = (await ctx.call("get_project_settings", { project: "AI" })).data;
+    expect(read.autonomy.level).toBe("automatic");
+  });
+
+  it("GivenAutopilot_WhenOneSwitchIsTurnedOff_ThenTheLevelReadsCustomBasedOnAutopilot", async () => {
+    const ctx = await setup();
+    await ctx.call("set_auto_bump", { project: "AI", enabled: false });
+    const read = (await ctx.call("get_project_settings", { project: "AI" })).data;
+    expect(read.autonomy).toMatchObject({
+      level: "custom",
+      basedOn: "autopilot",
+      differs: ["autoBump"],
+      label: "Custom, based on Autopilot",
+    });
+  });
+
+  it("GivenAnUnknownLevel_WhenPut_ThenRefused", async () => {
+    const ctx = await setup();
+    expect((await put(ctx, "gated")).status).toBe(400);
   });
 });

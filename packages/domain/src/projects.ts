@@ -12,9 +12,11 @@ import {
   type MarkableStepKey,
   type MergeMode,
   type Project,
+  type ProjectAutonomy,
   type WorkTracker,
 } from "@andy/contracts";
 import { notFound } from "@andy/contracts";
+import { AUTONOMY_SWITCHES, AUTONOMY_TEXT, autonomyPatch } from "./autonomy";
 import { CONFIG_CHANGE_NOT_RECORDED, projectSettingsChange } from "./config-changes";
 import { DomainError } from "./errors";
 import { requireTightening } from "./merge-mode";
@@ -76,6 +78,30 @@ export class ProjectService {
     if (!current) throw notFound("project", projectId);
     requireTightening(mode, current);
     return this.update(projectId, { mergeMode: mode }, by, reason);
+  }
+
+  /**
+   * Puts the project on an Autonomy level (AI-776, ADR-0277): every switch the level covers in
+   * one write, so one settings change that one revert undoes. Owner-only like every setting.
+   * `onlyTighten` (MCP): a level whose merge mode is looser than the one in force is refused,
+   * as `set_merge_mode` refuses it (ADR-0124); the settings page may loosen.
+   */
+  async setAutonomy(
+    projectId: string,
+    level: ProjectAutonomy,
+    by: { actor: EventActor; email: string },
+    opts: { onlyTighten: boolean },
+  ): Promise<Project> {
+    requireCan(by.actor, "change_project_settings", projectId);
+    const current = await this.tracker.getProject(projectId);
+    if (!current) throw notFound("project", projectId);
+    if (opts.onlyTighten) requireTightening(AUTONOMY_SWITCHES[level].mergeMode, current);
+    return this.update(
+      projectId,
+      autonomyPatch(level, current),
+      by,
+      `Autonomy: ${AUTONOMY_TEXT[level].label}`,
+    );
   }
 
   /**

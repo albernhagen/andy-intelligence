@@ -16,6 +16,7 @@ import type {
   EnvironmentPolicy,
   ExecutorKind,
   PlanApproval,
+  ProjectAutonomy,
   Run,
   Size,
   Stage,
@@ -778,6 +779,22 @@ export function useUpdateProject(projectId: string) {
       unwrap(
         await api.PATCH("/api/projects/{projectId}", { params: { path: { projectId } }, body }),
       ),
+  );
+}
+
+/**
+ * Autonomy (AI-776, ADR-0277): puts the project on a level, every switch it covers in one
+ * settings change. Same service as MCP `set_autonomy`, which may only tighten merge mode.
+ */
+export function useSetAutonomy(projectId: string) {
+  const api = useApi();
+  return useWrite(async (level: ProjectAutonomy) =>
+    unwrap(
+      await api.PUT("/api/projects/{projectId}/autonomy", {
+        params: { path: { projectId } },
+        body: { level },
+      }),
+    ),
   );
 }
 

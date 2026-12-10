@@ -3,6 +3,7 @@ import {
   CheckCommands,
   DEFAULT_CHECK_COMMANDS,
   DeployKind,
+  ProjectAutonomy,
   checkCommandsOf,
   LIVE_WEEKLY_REVIEW_TYPES,
   EnvironmentPolicy,
@@ -14,7 +15,13 @@ import {
   WorkTrackerError,
 } from "@andy/contracts";
 import {
+  AUTONOMY_ALWAYS_YOURS,
+  AUTONOMY_LEVELS,
+  AUTONOMY_SWITCHES,
+  AUTONOMY_TEXT,
   MERGE_MODE_TEXT,
+  autonomyLabel,
+  autonomyOf,
   autoPlanHold,
   effectiveMergeMode,
   suggestedMergeMode,
@@ -43,6 +50,8 @@ const SettingsInput = {
 export const settingsOf = (p: Project) => ({
   project: p.key,
   name: p.name,
+  // AI-776 (ADR-0277): the Autonomy level its switches match, or custom with the nearest one.
+  autonomy: autonomyView(p),
   buildEnabled: p.buildEnabled,
   buildEnabledBy: p.buildEnabledBy,
   buildEnabledAt: p.buildEnabledAt,
@@ -80,6 +89,26 @@ export const settingsOf = (p: Project) => ({
   logoUpdatedAt: p.logoUpdatedAt,
   lastDispatch: p.lastDispatch,
 });
+
+/** The level as the settings page shows it: its name, what it differs in, what each level does. */
+function autonomyView(p: Project) {
+  const state = autonomyOf(p);
+  return { ...state, label: autonomyLabel(state) };
+}
+
+/** What each level does, for `set_autonomy`'s description: one source with the settings page. */
+const AUTONOMY_LEVELS_TEXT = AUTONOMY_LEVELS.map((level) => {
+  const t = AUTONOMY_TEXT[level];
+  const s = AUTONOMY_SWITCHES[level];
+  return `${level} (${t.label}): ${t.runs} ${t.yours} Sets ${Object.entries(s)
+    .map(([k, v]) => `${k} ${String(v)}`)
+    .join(", ")}.`;
+}).join(" ");
+
+const AutonomyInput = {
+  project: SettingsInput.project,
+  level: ProjectAutonomy.describe("manual, automatic or autopilot."),
+};
 
 const EnvironmentsInput = {
   project: SettingsInput.project,
@@ -158,7 +187,7 @@ export function registerSettingsTools(
     "get_project_settings",
     {
       description:
-        "Reads every setting of one project: Builds (buildEnabled, with who turned it on or off and when; set only in the app), auto-build, plan approval, auto-refine, questions per day, merge mode (mergeMode: who merges PRs; null until one is saved, and then nothing merges without Andy; suggestedMergeMode while unset), agent tasks at once (runsAtOnce), paused, milestones in order (milestonesInOrder), the largest ticket size auto-build starts (autoBuildMaxSize, null: any), default worker, Runs on (`executor`: actions or local), email notifications (sent only once email is configured: set_email_notifications says), release environments (prod-only or dev-and-prod; read only when deployKind is cloud-run), deploy kind (deployKind: none or cloud-run), when the logo last changed (logoUpdatedAt, null for the default mark; get_project_logo reads it), the weekly system review switches (systemReviews: architecture, design, product), and auto-build's last decision (lastDispatch: why it is idle, or what it did). Each setting has its own set_* tool except Builds.",
+        "Reads every setting of one project: its Autonomy level (autonomy: `level` manual, automatic, autopilot or custom, `basedOn` the nearest level, `differs` the switches that differ from it, `label`; set_autonomy sets it), Builds (buildEnabled, with who turned it on or off and when; set only in the app), auto-build, plan approval, auto-refine, questions per day, merge mode (mergeMode: who merges PRs; null until one is saved, and then nothing merges without Andy; suggestedMergeMode while unset), agent tasks at once (runsAtOnce), paused, milestones in order (milestonesInOrder), the largest ticket size auto-build starts (autoBuildMaxSize, null: any), default worker, Runs on (`executor`: actions or local), email notifications (sent only once email is configured: set_email_notifications says), release environments (prod-only or dev-and-prod; read only when deployKind is cloud-run), deploy kind (deployKind: none or cloud-run), when the logo last changed (logoUpdatedAt, null for the default mark; get_project_logo reads it), the weekly system review switches (systemReviews: architecture, design, product), and auto-build's last decision (lastDispatch: why it is idle, or what it did). Each setting has its own set_* tool except Builds.",
       inputSchema: SettingsInput,
       annotations: { readOnlyHint: true },
     },
@@ -171,6 +200,26 @@ export function registerSettingsTools(
   );
 
   // AI-588: a weekly system review switch; same rule as PATCH /api/projects/{id} (AI-40 parity).
+  // AI-776 (ADR-0277): one level sets every automation switch; merge mode only tightens here.
+  server.registerTool(
+    "set_autonomy",
+    {
+      description: `Puts a project on an Autonomy level: how much runs without Andy. Least hands-off first: ${AUTONOMY_LEVELS_TEXT} ${AUTONOMY_ALWAYS_YOURS} Every switch is written in one settings change, so one revert_settings_change undoes it. With Builds off, auto-build stays off until Builds is turned on in the app. Over MCP a level whose merge mode is looser than the one in force is refused (ADR-0124): pick it on the settings page. get_project_settings \`autonomy\` reads the level (custom when a switch was changed on its own, with \`basedOn\` and \`differs\`). Only Andy.`,
+      inputSchema: AutonomyInput,
+      annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    ({ project, level }) =>
+      run(async () => {
+        const updated = await deps.projects.setAutonomy(
+          project.toLowerCase(),
+          level,
+          { actor: deps.actor, email: deps.email },
+          { onlyTighten: true },
+        );
+        return { project: updated.key, autonomy: autonomyView(updated) };
+      }),
+  );
+
   server.registerTool(
     "set_system_review",
     {

@@ -69,7 +69,10 @@ export function makeRemote(remotes: string, repo: string, files: Record<string, 
 /** Adds a commit of `files` on top of `repo`'s default branch; returns the commit it replaced. */
 export function addCommit(remotes: Remotes, repo: string, files: Record<string, string>): string {
   const bare = join(remotes.gitBase.replace(/^file:\/\//, ""), `${repo}.git`);
-  const before = execFileSync("git", ["rev-parse", "HEAD"], { cwd: bare, encoding: "utf8" }).trim();
+  // --git-dir, not the folder: the build sandbox sets safe.bareRepository=explicit (AI-785).
+  const before = execFileSync("git", ["--git-dir", bare, "rev-parse", "HEAD"], {
+    encoding: "utf8",
+  }).trim();
   const src = mkdtempSync(join(tmpdir(), "lr-src-"));
   gitIn(src, ["clone", "--quiet", bare, "."]);
   for (const [path, content] of Object.entries(files)) writeFileSync(join(src, path), content);

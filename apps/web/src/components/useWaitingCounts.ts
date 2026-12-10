@@ -1,5 +1,4 @@
 import { useWaitingBreakdowns } from "@/components/EpicBreakdown";
-import { useWaitingReviews } from "@/components/MilestoneReview";
 import { useWaitingPlans } from "@/components/ProjectPlan";
 import { useEpicsToBreakDown } from "@/components/setup/FirstStories";
 import { useWaitingInterviews } from "@/lib/milestone-interview-queries";
@@ -9,7 +8,7 @@ import { useConfigChanges, useNeedsYou } from "@/lib/queries";
 /**
  * The Needs-you numbers the header, sidebar, picker and inbox heading show: one per inbox row with
  * an action (AI-539): tickets (one per inbox card, AI-347), waiting epic breakdowns, project plans,
- * milestone interviews and reviews (AI-478, AI-485, AI-483), security alert rows (AI-514), review
+ * milestone interviews (AI-478, AI-485), security alert rows (AI-514), review
  * rows (AI-591), PRs
  * waiting for Andy's merge, pending config proposals and epics to break down. MCP `status`,
  * `list_needs_me` and the board's What's next count the same rows. Null until the inbox has loaded.
@@ -19,7 +18,6 @@ export function useWaitingCounts() {
   const plans = useWaitingPlans();
   const breakdowns = useWaitingBreakdowns();
   const interviews = useWaitingInterviews();
-  const reviews = useWaitingReviews();
   const config = useConfigChanges();
   // An epic with a drafted breakdown waiting is counted there, not under "to break down".
   const toBreakDown = useEpicsToBreakDown(
@@ -29,7 +27,7 @@ export function useWaitingCounts() {
   if (!needsYou.data) return null;
   const { dependencyAlerts, waitingMerges, systemReviewAlerts } = needsYou.data;
   return waitingCounts(needsYou.data, {
-    decisions: [...plans.shown, ...breakdowns.shown, ...interviews.shown, ...reviews.shown],
+    decisions: [...plans.shown, ...breakdowns.shown, ...interviews.shown],
     alerts: [...dependencyAlerts.groups, ...dependencyAlerts.problems],
     reviews: systemReviewAlerts,
     merges: waitingMerges.merges,
