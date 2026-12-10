@@ -318,6 +318,8 @@ export const NeedsYouCause = z.enum([
   "fix_cap",
   /** Sync tasks used up on its PR for the day. */
   "sync_cap",
+  /** An update from main stopped on its PR: a conflict it couldn't resolve, or checks failed after the merge (AI-715). */
+  "sync_stopped",
   /** Its PR was closed unmerged. */
   "pr_closed",
   /** The PR is one only Andy merges (kept or protected paths). */
