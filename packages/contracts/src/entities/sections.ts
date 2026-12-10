@@ -29,17 +29,22 @@ export const SectionId = z.enum([
 export type SectionId = z.infer<typeof SectionId>;
 
 /**
- * Where a section lives in the repo: a file (`docs/product/users.md`), one heading in a file
- * (`docs/product/brief.md#vision`, the heading's GitHub-style slug) or a folder, listed
- * (`docs/architecture/adr/`, trailing slash). Relative to the repo root, no `..`, no leading `/`.
+ * Where a section lives in the repo: a markdown file under `docs/` (`docs/product/users.md`), one
+ * heading in one (`docs/product/brief.md#vision`, the heading's GitHub anchor) or a folder under
+ * `docs/`, listed (`docs/architecture/adr/`, trailing slash). Only `docs/`, so a map can never
+ * point a page at code, workflows or config; no `..`.
  */
 export const SectionPath = z
   .string()
   .min(1)
   .max(200)
-  .regex(/^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|#|$))[A-Za-z0-9._\-/]+(?:#[a-z0-9_-]{1,100})?$/, {
-    message: "a repo-relative path, optionally with #heading-slug or a trailing / for a folder",
-  });
+  .regex(
+    /^(?!.*(?:^|\/)\.\.(?:\/|#|$))docs\/(?:[A-Za-z0-9._\-/]*\/|[A-Za-z0-9._\-/]+\.md(?:#[a-z0-9_-]{1,100})?)$/,
+    {
+      message:
+        "a markdown file or folder under docs/, optionally with #heading-anchor, or a trailing / for a folder",
+    },
+  );
 export type SectionPath = z.infer<typeof SectionPath>;
 
 /** `docs/sections.json`: `{ "sections": { "<section id>": "<path>" } }`. */

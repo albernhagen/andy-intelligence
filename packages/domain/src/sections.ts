@@ -152,14 +152,16 @@ const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
 const FENCE = /^\s*(```|~~~)/;
 
 /**
- * The text under the heading whose slug is `slug`, up to the next heading of the same or a higher
- * level, without the heading line; null when no heading has that slug. Fenced code is skipped.
+ * The text under the heading whose anchor is `slug`, up to the next heading of the same or a
+ * higher level, without the heading line; null when no heading has that anchor. Repeated headings
+ * get GitHub's `-1`, `-2` suffixes. Fenced code is skipped.
  */
 export function sliceHeading(markdown: string, slug: string): string | null {
   const lines = markdown.split("\n");
   let inFence = false;
   let start = -1;
   let level = 0;
+  const seen = new Map<string, number>();
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? "";
     if (FENCE.test(line)) inFence = !inFence;
@@ -168,7 +170,11 @@ export function sliceHeading(markdown: string, slug: string): string | null {
     if (!m) continue;
     const depth = m[1]?.length ?? 0;
     if (start >= 0 && depth <= level) return lines.slice(start, i).join("\n").trim();
-    if (start < 0 && headingSlug(m[2] ?? "") === slug) {
+    if (start >= 0) continue;
+    const base = headingSlug(m[2] ?? "");
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    if ((n === 0 ? base : `${base}-${n}`) === slug) {
       start = i + 1;
       level = depth;
     }
@@ -222,11 +228,22 @@ export class SectionService {
     const key = `${projectId}:${page}`;
     const nowMs = this.now().getTime();
     const cached = this.cache.get(key);
-    if (cached && nowMs - cached.at < SECTIONS_CACHE_MS) return cached.view;
-    const view = await this.readPage(project, page);
-    if (this.cache.size >= SECTIONS_CACHE_MAX) this.cache.clear();
-    this.cache.set(key, { at: nowMs, view });
-    return view;
+    let view = cached && nowMs - cached.at < SECTIONS_CACHE_MS ? cached.view : null;
+    if (!view) {
+      view = await this.readPage(project, page);
+      // Only a good read is reused: a failure is tried again on the next call.
+      if (view.readable) {
+        if (this.cache.size >= SECTIONS_CACHE_MAX) this.cache.clear();
+        this.cache.set(key, { at: nowMs, view });
+      }
+    }
+    if (!view.readable) return view;
+    // Last confirmed comes from the project on every read, so a new confirmation shows at once.
+    const sections = view.sections.map((sec) => ({
+      ...sec,
+      lastConfirmed: project.sectionConfirmations[sec.id] ?? null,
+    }));
+    return { ...view, sections };
   }
 
   private async readPage(project: Project, page: SectionPage): Promise<SectionsView> {
@@ -256,7 +273,7 @@ export class SectionService {
           title: SECTIONS[id].title,
           path: layout.paths[id],
           kind: p.kind,
-          lastConfirmed: project.sectionConfirmations[id] ?? null,
+          lastConfirmed: null,
         };
         if (p.kind === "folder") {
           const names = folderNames.get(p.file) ?? null;

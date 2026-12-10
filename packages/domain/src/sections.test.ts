@@ -41,9 +41,18 @@ describe("SECTIONS default layout", () => {
 });
 
 describe("SectionPath", () => {
-  it.each(["/etc/passwd", "docs/../secrets.md", "../x.md", "docs/a.md#Bad Slug", "a b.md"])(
-    "GivenAnUnsafePath_%s_WhenParsed_ThenRefused",
-    (path) => expect(SectionPath.safeParse(path).success).toBe(false),
+  it.each([
+    "/etc/passwd",
+    "docs/../secrets.md",
+    "../x.md",
+    "docs/a.md#Bad Slug",
+    "docs/a b.md",
+    "infra/prod.tfvars",
+    ".github/workflows/x.yml",
+    "docs/config.json",
+    "README.md",
+  ])("GivenAnUnsafePath_%s_WhenParsed_ThenRefused", (path) =>
+    expect(SectionPath.safeParse(path).success).toBe(false),
   );
 
   it.each(["docs/product/users.md", "docs/product/brief.md#vision", "docs/features/"])(
@@ -70,7 +79,9 @@ describe("resolveLayout", () => {
   });
 
   it("GivenAnInvalidMapFile_WhenResolved_ThenItIsIgnoredWholeWithTheReason", () => {
-    const bad = JSON.stringify({ sections: { "product.users": "a.md", "product.goals": "../x" } });
+    const bad = JSON.stringify({
+      sections: { "product.users": "docs/a.md", "product.goals": "src/x.ts" },
+    });
     const l = resolveLayout(bad);
     expect(l.layout).toBe("default");
     expect(l.paths["product.users"]).toBe("docs/product/users.md");
@@ -125,6 +136,12 @@ describe("headingSlug and sliceHeading", () => {
       "See far.\n### Detail\ndeep\n```\n## Not a heading\n```",
     );
     expect(sliceHeading(md, "goals")).toBe("Ship.");
+  });
+
+  it("GivenARepeatedHeading_WhenSlicedByItsSuffixedAnchor_ThenTheSecondOne", () => {
+    const twice = "## Goals\nfirst\n## Goals\nsecond\n";
+    expect(sliceHeading(twice, "goals")).toBe("first");
+    expect(sliceHeading(twice, "goals-1")).toBe("second");
   });
 
   it("GivenNoSuchHeading_WhenSliced_ThenNull", () => {
@@ -224,6 +241,27 @@ describe("SectionService.read", () => {
     const view = await t.service.read(t.project.id, "product");
     if (!view.readable) throw new Error(view.problem);
     expect(view.sections.find((s) => s.id === "product.users")?.lastConfirmed).toEqual(confirmed);
+  });
+
+  it("GivenACachedRead_WhenASectionIsConfirmed_ThenTheNextReadShowsItAtOnce", async () => {
+    const t = await setup();
+    await t.service.read(t.project.id, "product");
+    const confirmed = { at: T0.toISOString(), by: { kind: "owner" as const } };
+    await t.tracker.updateProject(t.project.id, {
+      sectionConfirmations: { "product.goals": confirmed },
+    });
+    const view = await t.service.read(t.project.id, "product");
+    if (!view.readable) throw new Error(view.problem);
+    expect(view.sections.find((s) => s.id === "product.goals")?.lastConfirmed).toEqual(confirmed);
+  });
+
+  it("GivenAFailedRead_WhenReadAgainWithinTheCacheWindow_ThenItIsTriedAgain", async () => {
+    const t = await setup();
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const read = vi.spyOn(t.host, "readFile").mockRejectedValueOnce(new Error("rate limited"));
+    expect(await t.service.read(t.project.id, "product")).toMatchObject({ readable: false });
+    read.mockRestore();
+    expect(await t.service.read(t.project.id, "product")).toMatchObject({ readable: true });
   });
 
   it("GivenARecentRead_WhenReadAgain_ThenTheCodeHostIsNotCalledUntilTheCacheExpires", async () => {
