@@ -172,6 +172,11 @@ export interface AppDeps {
    * `chatModel` where a project's routing sets the claude-sub chat switch. Absent: never tried.
    */
   chatSubscription?: ChatModel;
+  /**
+   * Chat on OpenRouter (AI-650, ADR-0234), behind the spend gate, where a chat step's tier lists
+   * an OpenRouter route on a priced model. Absent: that route is skipped.
+   */
+  chatOpenRouter?: ChatModel;
   /** The global spend caps (AI-276); without it the code defaults, read-only. */
   spendCapsStore?: SpendCapsStore;
   /** The model catalog (AI-477); without it the code's catalog, read-only. */

@@ -48,6 +48,8 @@ import { createApp } from "./app";
 import { CLAUDE_API_KEY_SECRET, ClaudeChatModel } from "./claude-chat";
 import { anthropicModelLister } from "./model-refresh";
 import { CLAUDE_SUBSCRIPTION_TOKEN_SECRET, ClaudeCliChatModel } from "./claude-cli-chat";
+import { OPENROUTER_KEY_SECRET } from "./openrouter";
+import { OpenRouterChatModel } from "./openrouter-chat";
 import { parseAllowList } from "./auth";
 import { firebaseVerifier } from "./firebase";
 import { ClientMetadataResolver } from "./mcp";
@@ -154,6 +156,10 @@ async function main() {
     ],
     chatModel: new ClaudeChatModel({
       readKey: () => chatSecrets.latest(CLAUDE_API_KEY_SECRET),
+    }),
+    // AI-650: chat on OpenRouter, with the key the OpenRouter gateway uses (read per turn).
+    chatOpenRouter: new OpenRouterChatModel({
+      readKey: () => chatSecrets.latest(OPENROUTER_KEY_SECRET),
     }),
     // AI-461: chat on the Claude subscription, through the CLI the image installs (CLAUDE_BIN).
     chatSubscription: new ClaudeCliChatModel({

@@ -1,4 +1,10 @@
-import { DEFAULT_ROUTING, type RoutingConfig, type UiStep } from "@andy/contracts";
+import {
+  DEFAULT_ROUTING,
+  ModelCatalog,
+  type Route,
+  type RoutingConfig,
+  type UiStep,
+} from "@andy/contracts";
 import { describe, expect, it } from "vitest";
 import {
   AGENT_MODE_REASON,
@@ -220,10 +226,151 @@ describe("withClaudeApiPrices", () => {
     ).toBeNull();
   });
 
-  it("GivenAnotherProvider_ThenTheFallback", async () => {
-    expect(await prices({ harness: "direct", provider: "openrouter", model: "x/y" })).toEqual({
+  it("GivenAnotherProviderOrAnAgentRoute_ThenTheFallback", async () => {
+    expect(await prices({ harness: "opencode", provider: "openrouter", model: "x/y" })).toEqual({
       priceInPerMTokUsd: 1,
       priceOutPerMTokUsd: 1,
+    });
+    expect(await prices({ harness: "claude-code", provider: "claude-sub", model: "opus" })).toEqual(
+      { priceInPerMTokUsd: 1, priceOutPerMTokUsd: 1 },
+    );
+  });
+
+  it("GivenADirectOpenRouterRoute_ThenItsCatalogPriceOrNone", async () => {
+    const withOpenRouter = withClaudeApiPrices(fallback, async () => OPENROUTER_CATALOG);
+    expect(
+      await withOpenRouter({ harness: "direct", provider: "openrouter", model: "openai/gpt-5" }),
+    ).toEqual({
+      priceInPerMTokUsd: 1,
+      priceOutPerMTokUsd: 4,
+      priceCacheReadPerMTokUsd: 0.1,
+      priceCacheWritePerMTokUsd: 1.25,
+    });
+    // Unpriced: no price, so the gate refuses it (fail closed), never the fallback.
+    expect(
+      await withOpenRouter({ harness: "direct", provider: "openrouter", model: "x/y" }),
+    ).toBeNull();
+  });
+});
+
+/** The code catalog plus one OpenRouter model, as Andy would price it. */
+const OPENROUTER_CATALOG: ModelCatalog = ModelCatalog.parse({
+  ...DEFAULT_MODEL_CATALOG,
+  models: {
+    ...DEFAULT_MODEL_CATALOG.models,
+    "openai/gpt-5": {
+      id: "openai/gpt-5",
+      provider: "openrouter",
+      price: {
+        inputUsdPerMTok: 1,
+        outputUsdPerMTok: 4,
+        cacheReadUsdPerMTok: 0.1,
+        cacheWriteUsdPerMTok: 1.25,
+      },
+      provisional: false,
+      priceFrom: null,
+      addedAt: "2026-12-10T00:00:00.000Z",
+    },
+  },
+});
+
+/** AI-650, ADR-0234: chat walks the step tier's routes in order, any provider with an adapter. */
+describe("chatRouteFor on any provider the tier names (AI-650)", () => {
+  const OR = { harness: "opencode", provider: "openrouter", model: "openai/gpt-5" } as const;
+  const config = (opts: {
+    openrouter: boolean;
+    api: boolean;
+    strong: RoutingConfig["tiers"]["strong"];
+  }): RoutingConfig => ({
+    ...withClaudeApi(opts.api),
+    providers: {
+      ...withClaudeApi(opts.api).providers,
+      openrouter: { ...DEFAULT_ROUTING.providers.openrouter, enabled: opts.openrouter },
+    },
+    tiers: { ...DEFAULT_ROUTING.tiers, strong: opts.strong },
+  });
+  const resolve = (c: RoutingConfig, adapters?: ReadonlySet<Route["provider"]>) =>
+    chatRouteFor("chat", effectiveRouting(c, null), OPENROUTER_CATALOG, adapters);
+  const claude = { harness: "claude-code", provider: "claude-sub", model: "opus" } as const;
+
+  it("GivenAUsableOpenRouterRouteFirst_ThenItRunsFirstAndClaudeIsTheFallback", () => {
+    expect(resolve(config({ openrouter: true, api: true, strong: [OR, claude] }))).toEqual({
+      kind: "route",
+      tier: "strong",
+      routes: [
+        { harness: "direct", provider: "openrouter", model: "openai/gpt-5" },
+        { harness: "direct", provider: "claude-api", model: "claude-opus-5-5" },
+      ],
+    });
+  });
+
+  it("GivenAClaudeRouteFirst_ThenClaudeRunsFirstAndOpenRouterIsTheFallback", () => {
+    const result = resolve(config({ openrouter: true, api: true, strong: [claude, OR] }));
+    expect(result.kind === "route" && result.routes.map((r) => r.provider)).toEqual([
+      "claude-api",
+      "openrouter",
+    ]);
+  });
+
+  it("GivenTheSubscriptionAndClaudeApiFirst_ThenAtMostTwoRoutes", () => {
+    const c = config({ openrouter: true, api: true, strong: [claude, OR] });
+    c.providers["claude-sub"] = { ...c.providers["claude-sub"], chat: true };
+    const result = resolve(c);
+    expect(result.kind === "route" && result.routes.map((r) => r.provider)).toEqual([
+      "claude-sub",
+      "claude-api",
+    ]);
+  });
+
+  it.each([
+    ["off", { openrouter: false }, "the openrouter provider is off"],
+    [
+      "without an adapter",
+      { adapters: new Set<Route["provider"]>(["claude-api"]) },
+      "openrouter has no chat adapter",
+    ],
+    ["unpriced", { model: "x/y" }, "the model catalog has no price for it"],
+  ])("GivenTheOpenRouterRoute%s_ThenClaudeRunsAlone", (_, opts, why) => {
+    const route = { ...OR, model: "model" in opts ? opts.model : OR.model };
+    const c = config({
+      openrouter: "openrouter" in opts ? opts.openrouter : true,
+      api: true,
+      strong: [route, claude],
+    });
+    const adapters = "adapters" in opts ? opts.adapters : undefined;
+    expect(resolve(c, adapters)).toMatchObject({ routes: [{ provider: "claude-api" }] });
+    // With Claude off too, chat is off and the reason names the skipped route.
+    expect(
+      resolve(
+        {
+          ...c,
+          providers: {
+            ...c.providers,
+            "claude-api": { ...c.providers["claude-api"], enabled: false },
+          },
+        },
+        adapters,
+      ),
+    ).toEqual({
+      kind: "off",
+      reason: `openrouter/${route.model}: ${why}; and the Claude API provider is off in this project's model settings`,
+    });
+  });
+
+  it("GivenOnlyAUsableOpenRouterRoute_ThenItRunsAlone", () => {
+    expect(resolve(config({ openrouter: true, api: false, strong: [OR] }))).toEqual({
+      kind: "route",
+      tier: "strong",
+      routes: [{ harness: "direct", provider: "openrouter", model: "openai/gpt-5" }],
+    });
+  });
+
+  it("GivenAGoogleRoute_ThenItIsSkippedAsHavingNoChatAdapter", () => {
+    const google = { harness: "jules", provider: "google-sub", model: "gemini" } as const;
+    expect(resolve(config({ openrouter: false, api: false, strong: [google] }))).toEqual({
+      kind: "off",
+      reason:
+        "google-sub/gemini: google-sub has no chat adapter; and the Claude API provider is off in this project's model settings",
     });
   });
 });

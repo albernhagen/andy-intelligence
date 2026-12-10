@@ -21,17 +21,20 @@ export const ModelPrice = z.object({
 });
 export type ModelPrice = z.infer<typeof ModelPrice>;
 
-/** A model id as a provider lists it, e.g. `claude-fable-5-2`. */
+/**
+ * A model id as a provider lists it, e.g. `claude-fable-5-2`, or OpenRouter's `openai/gpt-5`
+ * (AI-650: `/`, `:` and `_` allowed).
+ */
 export const CatalogModelId = z
   .string()
   .min(1)
   .max(100)
-  .regex(/^[a-z0-9][a-z0-9.-]*$/);
+  .regex(/^[a-z0-9][a-z0-9._:/-]*$/);
 
 export const CatalogModel = z.object({
   id: CatalogModelId,
-  /** The provider whose list names it. Only `anthropic` today. */
-  provider: z.enum(["anthropic"]),
+  /** The provider whose list names it: `anthropic`, or `openrouter` for its chat routes (AI-650). */
+  provider: z.enum(["anthropic", "openrouter"]),
   price: ModelPrice,
   /** Copied from the model it replaced; Andy hasn't confirmed it yet (a Needs-you item). */
   provisional: z.boolean(),
