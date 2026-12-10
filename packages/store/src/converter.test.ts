@@ -139,6 +139,11 @@ describe("zodConverter", () => {
     expect(conv.fromFirestore(snap({ ...opencode, _v: 3 })).overrides).toEqual({});
   });
 
+  it("GivenAV3DocumentWithNoOverridesObject_WhenUpgraded_ThenItIsUnchanged", () => {
+    const stored = { key: "AI-1", overrides: null };
+    expect(upgrade(stored, 3, collections.tickets.upgraders)).toBe(stored);
+  });
+
   it("GivenAV3TicketWithKeptOverrides_WhenRead_ThenTheyAreKept", () => {
     const pin = { harness: "claude-code", provider: "claude-sub", model: "claude-opus-5-5" };
     const overrides = { assignee: "agent", modelPin: pin };
