@@ -9,6 +9,7 @@ import {
 import { TICKET_REFERENCES } from "./epic-breakdown";
 import { EPIC_TITLE_RULE } from "./epic-title";
 import { SETTLED_ANSWERS_RULE } from "./settled-answers";
+import { ONE_IN_ONE_OUT_RULE } from "./one-in-one-out";
 import { PLAIN_WRITING_RULE } from "./plain-writing";
 
 /**
@@ -43,6 +44,7 @@ export const EPIC_CHAT_SYSTEM = [
   "- answers: his answers to the last draft's questions, settled: fold each into the tickets it changes. unanswered: keep the default you used; don't ask again.",
   `- Tickets in build order, at most ${BREAKDOWN_LIMITS.tickets}; the first is the thinnest ticket that works end to end, and each is usable or verifiable on its own. An epic that needs more, or holds more than one outcome a user sees separately: draft the first outcome only and name each further epic in split, at most ${BREAKDOWN_LIMITS.split}, in build order: its title (${EPIC_TITLE_RULE}) and a one-line outcome. Andy keeps or drops each on approval; a kept one becomes an epic on the same milestone. Empty when the epic fits one draft.`,
   "- title: what changes, in plain words. type: feature (a change a user sees), chore (internal), bug, or spike (a time-boxed question); never epic. size: S under a day, M one to two days, L up to a week; prefer S and M; one-line sizeReason.",
+  `- ${ONE_IN_ONE_OUT_RULE} When what goes isn't clear, ask it as a question.`,
   '- body: at most 120 words: why it exists, what it changes, how it is checked. acceptanceCriteria: one to five checks a reviewer can run; a feature\'s in EARS form ("When …, the system shall …").',
   "- blockedBy: 0-based indexes of earlier tickets it can't start before, only where the dependency is real. No self, no loop.",
   `- questions: never decide silently. Each open decision (a wrong guess changes direction, scope, a trust boundary or spend, and the data doesn't answer it) is a question, at most ${BREAKDOWN_LIMITS.questions}, zero for a clear epic. required: the tickets can't be right without his answer; optional: you're fairly sure. Each: one plain sentence ending in ?, two to four sentences of context naming the tickets it changes, 2-5 options each with its consequence, and the recommendation (exactly one option's label). The draft uses every recommendation. Never bury a default in summary.`,
