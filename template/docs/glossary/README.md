@@ -2,7 +2,7 @@
 
 One term per domain concept. UI, API, docs and agent rules use these and nothing else.
 
-**One file per term**, so parallel PRs never edit the same lines. Each section is a folder here with a `README.md` (frontmatter `order`, then `# <section title>` and any intro); each term is a file in it:
+**One file per term**, so parallel PRs never edit the same lines. Each section is a folder here with a `README.md` (frontmatter `order` and an optional `column`, the first column's heading, default Term; then `# <section title>` and any intro); each term is a file in it:
 
 ```markdown
 ---

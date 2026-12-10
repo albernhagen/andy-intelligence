@@ -43,7 +43,7 @@ export function findGlossaryDir(repoDir = ".") {
  */
 export function splitFile(text) {
   const src = text.replace(/\r\n/g, "\n");
-  const block = src.match(/^---\n([\s\S]*?)\n---\n?/);
+  const block = src.match(/^---\n([\s\S]*?)\n?---\n?/);
   const fields = [];
   for (const line of block ? block[1].split("\n") : []) {
     if (!line.trim()) continue;

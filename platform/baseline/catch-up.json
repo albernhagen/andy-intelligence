@@ -82,7 +82,7 @@
       "id": "one-domain-language",
       "title": "Name each domain concept one way",
       "source": "AI-635",
-      "body": "One domain language (AI-635): new projects' AGENTS.md says UI, API and docs use only the terms in `docs/glossary/`, and the shared ESLint preset's `glossary` option bans synonyms in user-facing strings. Existing repos adopt it by hand: write one file per term the UI shows in `docs/glossary/` (the platform files add its README.md with the format, and `scripts/glossary.mjs`; AI-728), each with the code's own name where it differs and its `banned:` synonyms, add the AGENTS.md line from the baseline's template/AGENTS.md.template, and set `glossary: { files, terms: glossaryBans(import.meta.dirname) }` in `eslint.config.js` (see template/starter/eslint.config.js.template). Fix the strings the rule then reports; comments and identifiers are never checked.",
+      "body": "One domain language (AI-635): new projects' AGENTS.md says UI, API and docs use only the terms in `docs/glossary/`, and the shared ESLint preset's `glossary` option bans synonyms in user-facing strings. Existing repos adopt it by hand: write one file per term the UI shows in `docs/glossary/` (the platform files add its README.md with the format, and `scripts/glossary.mjs`; AI-728), each with the code's own name where it differs and its `banned:` synonyms, add the AGENTS.md line from the baseline's template/AGENTS.md.template, and set `glossary: { files, terms: glossaryBans(import.meta.dirname) }` in `eslint.config.js` (see template/starter/eslint.config.js.template); delete any old `docs/glossary.md`. Fix the strings the rule then reports; comments and identifiers are never checked.",
       "acceptanceCriteria": [
         "The repo shall have one file per domain concept its UI shows in docs/glossary/",
         "The repo's AGENTS.md shall say UI, API and docs use only the glossary's terms",
@@ -133,7 +133,7 @@
         "eslint.config.js shall read the banned synonyms with glossaryBans from scripts/glossary.mjs, banning the same synonyms as before",
         "node scripts/glossary.mjs and pnpm lint shall pass"
       ],
-      "appliesIf": [{ "path": "docs/glossary.md" }],
+      "appliesIf": [{ "path": "eslint.config.js", "contains": "glossary: {" }],
       "doneIf": [{ "path": "eslint.config.js", "contains": "glossaryBans(" }]
     }
   ]
