@@ -2,6 +2,8 @@ import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import { notFound, type CodeHost, type WorkTracker } from "@andy/contracts";
 import {
   BASELINE_FILES,
+  BASELINE_SOURCE_PATHS,
+  isBaselineSource,
   SETUP_ITEMS,
   THREAT_MODEL_PATH,
   setupChecklist,
@@ -80,7 +82,12 @@ export async function readRepoFacts(
       (await codeHost.readFile(found.fullName, path, ref)) !== null;
     const [baseline, threatModel] = await Promise.all([
       Promise.all(
-        BASELINE_FILES.map(async (path: string) => ((await present(path)) ? null : path)),
+        BASELINE_FILES.map(async (path: string) => {
+          if (await present(path)) return null;
+          // AI-747: the source repo keeps some platform files at their manifest source path.
+          const from = isBaselineSource(found.fullName) ? BASELINE_SOURCE_PATHS[path] : undefined;
+          return from !== undefined && (await present(from)) ? null : path;
+        }),
       ),
       present(THREAT_MODEL_PATH),
     ]);

@@ -16,7 +16,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AdrNumbers } from "./adr-numbers";
 import { BuildDispatcher } from "./build-dispatch";
 import { MAX_BUILD_RUNS_PER_TICKET, branchFor } from "./builds";
-import { MAX_ACTIVE_RUNS_GLOBAL, MAX_PRS_WAITING_PER_PROJECT } from "./dispatch-caps";
+import { MAX_ACTIVE_RUNS_QUOTA_UNKNOWN, MAX_PRS_WAITING_PER_PROJECT } from "./dispatch-caps";
 import { wakeAfterRunEnd } from "./dispatch-order";
 import type { MorningPrOpener } from "./night-merge";
 import { MAX_PLAN_RUNS_PER_TICKET } from "./plans";
@@ -324,6 +324,42 @@ describe("BuildDispatcher", () => {
     expect(await decision()).toBe("project_cap");
   });
 
+  describe("largest auto-build size (AI-725)", () => {
+    beforeEach(() => tracker.updateProject(projectId, { autoBuildMaxSize: "S" }));
+
+    it("GivenALimitOfS_WhenAnMTicketIsOnTop_ThenTheSTicketBelowItStarts", async () => {
+      const { dispatcher } = wire();
+      const big = await inReady("Big", { size: "M", sizeReason: "two screens" });
+      const small = await inReady("Small");
+      expect((await dispatcher.next(projectId))?.ticketId).toBe(small.id);
+      expect(await builds(big.id)).toEqual([]);
+    });
+
+    it("GivenALimitOfS_WhenOnlyMAndUnsizedTicketsWait_ThenNothingStartsAndTheDecisionIsSizeHeld", async () => {
+      const { dispatcher } = wire();
+      const big = await inReady("Big", { size: "L", sizeReason: "many screens" });
+      const unsized = await inReady("Unsized", { size: null, sizeReason: null });
+      expect(await dispatcher.next(projectId)).toBeNull();
+      expect(await builds(big.id)).toEqual([]);
+      expect(await builds(unsized.id)).toEqual([]);
+      expect(await decision()).toBe("size_held");
+    });
+
+    it("GivenALimitOfM_WhenAnMTicketWaits_ThenItStarts", async () => {
+      await tracker.updateProject(projectId, { autoBuildMaxSize: "M" });
+      const { dispatcher } = wire();
+      const mid = await inReady("Mid", { size: "M", sizeReason: "two screens" });
+      expect((await dispatcher.next(projectId))?.ticketId).toBe(mid.id);
+    });
+
+    it("GivenNoLimit_WhenAnLTicketWaits_ThenItStarts", async () => {
+      await tracker.updateProject(projectId, { autoBuildMaxSize: null });
+      const { dispatcher } = wire();
+      const big = await inReady("Big", { size: "L", sizeReason: "many screens" });
+      expect((await dispatcher.next(projectId))?.ticketId).toBe(big.id);
+    });
+  });
+
   describe("conflict-aware dispatch (ADR-0080)", () => {
     it("GivenTwoReadyTicketsWithOverlappingTouches_WhenNext_ThenOnlyTheFirstStartsAndTheNextDisjointOneDoes", async () => {
       const { dispatcher } = wire();
@@ -563,14 +599,15 @@ describe("BuildDispatcher", () => {
   });
 
   it("GivenTheGlobalCapIsFull_WhenARunEndsElsewhere_ThenTheWaitingProjectStarts", async () => {
-    await tracker.updateProject(projectId, { runsAtOnce: MAX_ACTIVE_RUNS_GLOBAL });
+    // No quota reading: the cap across projects is the one for unknown quota (AI-722).
+    await tracker.updateProject(projectId, { runsAtOnce: MAX_ACTIVE_RUNS_QUOTA_UNKNOWN });
     host = new InMemoryCodeHost([REPO, { ...REPO, fullName: "albernhagen/b" }]);
     const { dispatcher, runs } = wire();
     const started: Run[] = [];
-    for (let i = 0; i < MAX_ACTIVE_RUNS_GLOBAL; i++) await inReady(`A${i}`);
+    for (let i = 0; i < MAX_ACTIVE_RUNS_QUOTA_UNKNOWN; i++) await inReady(`A${i}`);
     await dispatcher.next(projectId);
     for (const r of await runStore.listActive(projectId)) started.push(r);
-    expect(started).toHaveLength(MAX_ACTIVE_RUNS_GLOBAL);
+    expect(started).toHaveLength(MAX_ACTIVE_RUNS_QUOTA_UNKNOWN);
 
     const b = await tracker.createProject({ name: "B", key: "B", repos: ["albernhagen/b"] });
     await tracker.updateProject(b.id, { autoBuild: true, buildEnabled: true });
@@ -627,6 +664,7 @@ describe("BuildDispatcher", () => {
       freedBy: projectId,
       listProjects: () => tracker.listProjects(),
       globalActive: async () => (await runs.activeCounts(projectId)).global,
+      globalCap: () => runs.globalCapFor(projectId),
       dispatch: async (id, wakeWaiters) => {
         if (wakeWaiters) await dispatcher.wakeGlobalCapWaiters(id);
         await dispatcher.next(id);

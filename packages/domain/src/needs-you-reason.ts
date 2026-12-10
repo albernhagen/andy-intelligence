@@ -216,6 +216,11 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
     headline: "Update-from-main tasks are used up for today",
     nextStep: "Merge main into the PR by hand, or wait 24 hours for the next update from main.",
   },
+  sync_stopped: {
+    headline: "Its PR conflicts with main and the update from main couldn't fix it",
+    nextStep:
+      "Open the PR, merge main into its branch and resolve the files the note names, then push. A new head gets an update from main again on its own.",
+  },
   pr_closed: {
     headline: "Its PR was closed without merging",
     nextStep: "Start a build again, move the ticket back to Backlog, or cancel it.",
@@ -262,6 +267,21 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
   platform_restart: {
     headline: "Its platform fix is Done; the build didn't restart",
     nextStep: "Start the build here once the note's reason is settled.",
+  },
+  deploy_fix: {
+    headline: "A deploy failed and its fix task didn't start",
+    nextStep:
+      "Open the failed deploy run from the note, then start the fix build here, or fix the deploy by hand.",
+  },
+  pr_unowned: {
+    headline: "A PR no ticket owns has waited over a day",
+    nextStep:
+      "Open the PR and settle what the note names: merge it, close it, or fix it. Once it merges or closes, this ticket closes itself.",
+  },
+  bot_pr_fix: {
+    headline: "A bot's PR is red and its fix task didn't start",
+    nextStep:
+      "Open the bot's PR from the note, then start the fix build here, or close the PR if the change isn't wanted.",
   },
 };
 
@@ -488,6 +508,7 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
   },
   fix_cap: { action: { kind: "pr" }, restart: "none", group: "failed" },
   sync_cap: { action: { kind: "pr" }, restart: "none", group: "failed" },
+  sync_stopped: { action: { kind: "pr" }, restart: "none", group: "act" },
   pr_closed: {
     action: { kind: "start", step: "build", label: "Start a build again" },
     restart: "may_repeat",
@@ -528,6 +549,20 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
     action: { kind: "start", step: "build", label: "Start build" },
     restart: "may_repeat",
     group: "platform",
+  },
+  // AI-726: the fix's own build carries what settles it, like a red main's.
+  deploy_fix: {
+    action: { kind: "start", step: "build", label: "Start fix build" },
+    restart: "helps",
+    group: "failed",
+  },
+  // AI-730: the ticket links the PR it owns; merging or closing that PR settles it.
+  pr_unowned: { action: { kind: "pr" }, restart: "none", group: "act" },
+  // AI-730: the fix's own build carries what settles it, like a red main's.
+  bot_pr_fix: {
+    action: { kind: "start", step: "build", label: "Start fix build" },
+    restart: "helps",
+    group: "failed",
   },
 };
 

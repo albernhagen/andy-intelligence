@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { BriefChat, BriefChatStatus } from "./brief-chat";
 import { Id, Timestamp } from "./common";
-import { BreakdownQuestion, DraftedTicket } from "./epic-breakdown";
+import { BreakdownOverview, BreakdownQuestion, DraftedTicket } from "./epic-breakdown";
 import { IDEATE_LIMITS } from "./ideate";
 import { MilestoneId } from "./milestone";
 import { SETTLED_ANSWERS_MAX, SettledAnswer } from "./question-format";
@@ -102,6 +102,11 @@ export function asInterviewQuestion(
 }
 
 const proposalFields = {
+  /**
+   * AI-637: the milestone at a glance, read before any epic: what is true when it is done, why it
+   * matters now, how the epics get there. Older drafts have none; the web then leads with `summary`.
+   */
+  overview: BreakdownOverview.optional(),
   summary: text(L.summary),
   spec: text(L.spec),
   epics: z.array(MilestoneInterviewEpic).max(L.epics),
@@ -160,6 +165,13 @@ export const MilestoneInterviewDraft = z.object({
 });
 export type MilestoneInterviewDraft = z.infer<typeof MilestoneInterviewDraft>;
 
+/** The milestone's spec and settled answers before an accept wrote the proposal's (AI-758). */
+export const MilestoneBeforeAccept = z.object({
+  spec: z.string().nullable(),
+  settled: z.array(SettledAnswer).max(SETTLED_ANSWERS_MAX).nullable(),
+});
+export type MilestoneBeforeAccept = z.infer<typeof MilestoneBeforeAccept>;
+
 /**
  * An accept under way or stopped part way (AI-452, ADR-0182): who started it and when, the lease
  * that keeps a second accept out while one runs, and every ticket created so far, in the
@@ -167,11 +179,18 @@ export type MilestoneInterviewDraft = z.infer<typeof MilestoneInterviewDraft>;
  */
 export const MilestoneInterviewAccept = z.object({
   /** An `EventActor` (defined in ./index, which imports this file); set only by the domain. */
-  by: z.string().regex(/^(andy|system|agent:.+|user:.+)$/),
+  by: z.string().regex(/^(andy|system|autopilot|agent:.+|user:.+)$/),
   startedAt: Timestamp,
   /** Until when the running accept holds the interview; null: none runs (it stopped part way). */
   leaseUntil: Timestamp.nullable(),
   ticketIds: z.array(Id).max(L.epics * (L.stories + 1)),
+  /** AI-758: the milestone as it was when the accept started, for Undo of Autopilot's accept. */
+  milestoneBefore: MilestoneBeforeAccept.nullish(),
+  /** AI-758: the Autopilot action that started it, so its Undo finds this accept's copy. */
+  actionId: z
+    .string()
+    .regex(/^[A-Za-z0-9-]{1,64}$/)
+    .nullish(),
 });
 export type MilestoneInterviewAccept = z.infer<typeof MilestoneInterviewAccept>;
 
@@ -268,6 +287,10 @@ export const WaitingMilestoneInterview = z.object({
   /** Questions unanswered, and how many of them are required; 0: the draft is ready to accept (AI-546). */
   open: z.number().int().min(0),
   requiredOpen: z.number().int().min(0),
+  /** AI-758: what Autopilot's rule reads: when the draft was handed back, its epics, answers given. */
+  draftedAt: Timestamp,
+  epics: z.number().int().min(0),
+  answered: z.number().int().min(0),
 });
 export type WaitingMilestoneInterview = z.infer<typeof WaitingMilestoneInterview>;
 
@@ -289,13 +312,32 @@ export const MilestoneInterviewAcceptResult = z.object({
 });
 export type MilestoneInterviewAcceptResult = z.infer<typeof MilestoneInterviewAcceptResult>;
 
+/**
+ * The interview Autopilot last accepted, kept for its Undo (AI-758, ADR-0269): accepting removes
+ * the interview, so the accept that Autopilot makes moves it here in the same write instead. Undo
+ * puts it back as `milestoneInterview` and the milestone's spec and settled answers as they were.
+ * One per project: the next Autopilot accept replaces it, any later accept of the same milestone
+ * drops it (its Undo would restore a stale spec), and Undo without it is refused.
+ */
+export const AutopilotInterviewCopy = z.object({
+  /** The interview as accepted; `accept.ticketIds` names every ticket the accept created. */
+  interview: MilestoneInterview,
+  /** The milestone's spec and settled answers before the accept wrote the proposal's. */
+  before: MilestoneBeforeAccept,
+  acceptedAt: Timestamp,
+});
+export type AutopilotInterviewCopy = z.infer<typeof AutopilotInterviewCopy>;
+
 /** Spread into `Project`: null until Andy's first message, and again once he starts over. */
 export const projectMilestoneInterviewFields = {
   milestoneInterview: MilestoneInterview.nullable().default(null),
+  /** AI-758: the interview Autopilot last accepted, for its Undo; null when none. */
+  autopilotInterview: AutopilotInterviewCopy.nullable().default(null),
 };
 /** Spread into `ProjectPatch` (storage only; set by the domain). */
 export const projectMilestoneInterviewPatch = {
   milestoneInterview: MilestoneInterview.nullable().optional(),
+  autopilotInterview: AutopilotInterviewCopy.nullable().optional(),
 };
 
 /** The JSON Schema of `propose_breakdown`'s input, for the model (checked again with the Zod schema). */
@@ -304,6 +346,9 @@ export function milestoneInterviewProposalJsonSchema(): Record<string, unknown> 
     io: "input",
   });
   delete schema.$schema;
+  // AI-637: a new proposal must lead with its overview; only stored (older) drafts may lack one.
+  const required = (schema.required as string[] | undefined) ?? [];
+  schema.required = ["overview", ...required.filter((k) => k !== "overview")];
   return schema;
 }
 

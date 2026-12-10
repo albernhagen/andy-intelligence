@@ -11,6 +11,8 @@ import {
   MergeHoldReader,
   MainCheckReruns,
   MainFixes,
+  DeployFixes,
+  UnownedPullRequests,
   PlatformFixes,
   MergeQueue,
   ProjectService,
@@ -20,6 +22,10 @@ import {
   RunnerService,
   LocalClaims,
   ConfigProposals,
+  Autopilot,
+  AutopilotDrafts,
+  AutopilotInterviews,
+  AutopilotTasks,
   ConfigRevert,
   DigestReader,
   DispatchFactsReader,
@@ -98,11 +104,14 @@ import {
   AdrNumbers,
   BaselineConfigService,
   type FlagWhy,
+  autopilotDigest,
 } from "@andy/domain";
 import {
   InMemoryBaselineConfigStore,
+  InMemoryAutopilotLog,
   InMemoryMergeQueueStore,
   type BaselineConfigStore,
+  type AutopilotLog,
   InMemoryTicketCostStore,
   InMemoryDashboardDayStore,
   InMemoryStageMoveStore,
@@ -170,6 +179,10 @@ export interface Services extends Required<ToolServices> {
   syncer: SyncRuns;
   /** Fix runs for agent PRs whose required checks failed (AI-443, ADR-0178). */
   fixer: CiFixRuns;
+  /** AI-726 (ADR-0251): a failed deploy on main files its fix ticket; null without GitHub. */
+  deployFixes: DeployFixes | null;
+  /** AI-730 (ADR-0253): PRs no ticket owns get a fix or an owner ticket; null without GitHub. */
+  unownedPrs: UnownedPullRequests | null;
   /** The merge queue per repo (AI-110), shared by the gate and `merge_pr`; null without GitHub. */
   mergeQueue: MergeQueue | null;
   /** Per-project baseline configs (AI-582, ADR-0217): read by drift, update PRs and rollout. */
@@ -204,6 +217,14 @@ export interface Services extends Required<ToolServices> {
   systemReviewSummaries: SystemReviewSummaryService | null;
   /** AI-626: each PR's failed checks and merge, for the dashboards; null without GitHub. */
   prOutcomes: PrOutcomes | null;
+  /** AI-718 (ADR-0258): Autopilot on failed tasks after a deploy or a commit on main; null without Autopilot. */
+  autopilotTasks: AutopilotTasks | null;
+  /** AI-720 (ADR-0268): Autopilot on waiting epic breakdowns; null without Autopilot. */
+  autopilotDrafts: AutopilotDrafts | null;
+  /** AI-758 (ADR-0269): Autopilot on waiting milestone interviews; null without Autopilot. */
+  autopilotInterviews: AutopilotInterviews | null;
+  /** AI-721: the Autopilot log every slice writes, for "Why you" and the digests. */
+  autopilotLog: AutopilotLog;
 }
 
 /** A module's routes: registered from its own file and listed once in `public-routes.ts` or `api-routes.ts`. */
@@ -265,6 +286,7 @@ export const METERED_READS = {
   spendNotices: ["get"],
   dependencyBumps: ["get"],
   catchUps: ["get"],
+  autopilotLog: ["get"],
   projectVersions: ["get"],
   mergeQueues: ["get"],
 } satisfies { [K in keyof AppDeps]?: readonly (keyof NonNullable<AppDeps[K]> & string)[] };
@@ -288,6 +310,7 @@ export const ALL_PROJECTS_WRITES = {
     "route",
     "attachTicket",
     "unroute",
+    "reopen",
   ],
 } as const satisfies { [K in keyof AppDeps]?: readonly (keyof NonNullable<AppDeps[K]> & string)[] };
 
@@ -687,6 +710,28 @@ export function createServices(raw: AppDeps): Services {
         ),
       )
     : null;
+  // AI-726 (ADR-0251): a failed deploy on main files its fix like a red main (shared cap).
+  const deployFixes = connection
+    ? new DeployFixes(
+        new ConnectedCodeHost(connection),
+        deps.tracker,
+        () => ticketService,
+        runs,
+        mergeQueues,
+        now,
+      )
+    : null;
+  // AI-730 (ADR-0253): bots' and ticket-less sessions' PRs get a fix task or an owner ticket.
+  const unownedPrs = connection
+    ? new UnownedPullRequests(
+        new ConnectedCodeHost(connection),
+        deps.tracker,
+        () => ticketService,
+        runs,
+        syncer,
+        now,
+      )
+    : null;
   // AI-220: MCP `merge_pr`, through the connected host with the gate's findings source.
   const merges = new PullRequestMerger(
     deps.tracker,
@@ -720,13 +765,18 @@ export function createServices(raw: AppDeps): Services {
     );
     return value;
   };
+  // Built below, once Autopilot and the manual updates exist (AI-718).
+  let autopilotTasks: AutopilotTasks | null = null;
   const runEnded = async (projectId: string) => {
     // AI-188: a freed slot may let a waiting verification start; it never throws.
     if (verification) await verification.retryWaiting();
+    // AI-718: no-change builds end, and a restart that failed again says why; never throws.
+    if (autopilotTasks) await autopilotTasks.pass(projectId, null);
     await wakeAfterRunEnd({
       freedBy: projectId,
       listProjects: () => deps.tracker.listProjects(),
       globalActive: async () => (await runs.activeCounts(projectId)).global,
+      globalCap: () => runs.globalCapFor(projectId),
       // One project's failure must not keep the slot from the projects after it.
       dispatch: (id, wakeWaiters) =>
         dispatchNext(id, wakeWaiters).then(
@@ -747,7 +797,15 @@ export function createServices(raw: AppDeps): Services {
     await configProposals?.autoSweep(projectId);
   };
   // AI-181: a ticket entering Verifying queues its 2-hour Needs-you check on the watchdog queue.
-  const verifying = new VerifyingChecks(deps.tracker, deps.watchdog?.queue ?? null, now);
+  // AI-719: a Verifying flag whose only action is a move to Done is Autopilot's to settle now.
+  const verifying = new VerifyingChecks(
+    deps.tracker,
+    deps.watchdog?.queue ?? null,
+    now,
+    async (projectId) => {
+      if (autopilotTasks) await autopilotTasks.pass(projectId, null);
+    },
+  );
   const service = (ticketService = new TicketService(
     deps.tracker,
     runs,
@@ -793,6 +851,7 @@ export function createServices(raw: AppDeps): Services {
   );
   runs.setPlatformFixer(platformFixes);
   runs.setProcedureSha(deps.platformSha ?? null);
+  runs.setQuota(deps.quota ?? null);
   service.setTicketClosed((ticket) => platformFixes.closed(ticket));
   // AI-188: a deploy to a project's first environment starts its verify task (ADR-0159).
   const verification =
@@ -876,6 +935,9 @@ export function createServices(raw: AppDeps): Services {
       return lowestThresholds("claude-sub", routings, CLAUDE_SUB_THRESHOLDS);
     },
   );
+  // AI-717: one Autopilot log for every slice, so the daily cap and Undo see every action (tests,
+  // local dev: in memory). AI-721: the digest lists its choices.
+  const autopilotLog = deps.autopilotLog ?? new InMemoryAutopilotLog();
   const digest = new DigestReader(
     deps.tracker,
     deps.runs,
@@ -886,6 +948,7 @@ export function createServices(raw: AppDeps): Services {
     // AI-385: the handover's next-up dry run asks what the dispatcher asks, and starts nothing.
     new DispatchFactsReader(runs, deps.runs, deps.quota ?? null, now),
     deps.milestones ?? null,
+    autopilotLog,
   );
   // AI-323 (ADR-0137): Andy's first digest read after a day ends starts its summary task.
   const digestSummaries =
@@ -945,17 +1008,25 @@ export function createServices(raw: AppDeps): Services {
   // AI-433: the ideate chat, the same way.
   const ideateChat = new IdeateChatService(deps.tracker, ideate, brief, chat, now);
   // AI-434: a milestone's interview, the same way; absent without a milestone store.
-  const milestoneInterview = milestoneService
-    ? new MilestoneInterviewService(
-        deps.tracker,
-        milestoneService,
-        new MilestoneInterviews(deps.tracker, now),
-        new MilestoneInterviewAccepts(deps.tracker, service, milestoneService, now),
-        brief,
-        chat,
-        now,
-      )
+  // AI-758: built below with Autopilot; a new interview draft queues its grace-end check.
+  let autopilotInterviews: AutopilotInterviews | null = null;
+  const interviewAccepts = milestoneService
+    ? new MilestoneInterviewAccepts(deps.tracker, service, milestoneService, now)
     : null;
+  const milestoneInterview =
+    milestoneService && interviewAccepts
+      ? new MilestoneInterviewService(
+          deps.tracker,
+          milestoneService,
+          new MilestoneInterviews(deps.tracker, now, async (projectId, milestoneId) => {
+            await autopilotInterviews?.schedule(projectId, milestoneId);
+          }),
+          interviewAccepts,
+          brief,
+          chat,
+          now,
+        )
+      : null;
   // AI-436: a ticket's refine chat, the same way; applying goes through the refine gate.
   const refineChat = new RefineChatService(
     deps.tracker,
@@ -964,6 +1035,8 @@ export function createServices(raw: AppDeps): Services {
     chat,
     now,
   );
+  // AI-720: built below with Autopilot; a new draft queues its grace-end check.
+  let autopilotDrafts: AutopilotDrafts | null = null;
   const breakdowns: EpicBreakdownService | null =
     deps.epicBreakdowns && milestoneService
       ? new EpicBreakdownService(
@@ -973,7 +1046,12 @@ export function createServices(raw: AppDeps): Services {
           milestoneService,
           now,
           // AI-536: a draft that waits for Andy is emailed (Needs-you), with its reason and action.
-          email ? (epic, waiting) => email.breakdownNeedsYou(epic, waiting) : undefined,
+          // AI-720: and Autopilot looks at it once its grace period ends.
+          // Queued first (it never throws), so an email failure can't skip it.
+          async (epic, waiting) => {
+            await autopilotDrafts?.schedule(epic.projectId, epic.id);
+            if (email) await email.breakdownNeedsYou(epic, waiting);
+          },
         )
       : null;
   // AI-527: drafting an epic's tickets directly on Claude when chat is on, else an agent task.
@@ -1084,6 +1162,22 @@ export function createServices(raw: AppDeps): Services {
         },
       )
     : null;
+  // AI-717 (ADR-0247): Autopilot decides what each sweep leaves pending, by its recommendation.
+  // One log for both, so the daily cap and Undo see every action (`autopilotLog`, above).
+  const autopilot =
+    configProposals && deps.configChanges
+      ? new Autopilot(
+          deps.tracker,
+          autopilotLog,
+          configProposals,
+          deps.configChanges,
+          connection ? new ConnectedCodeHost(connection) : null,
+          now,
+        )
+      : null;
+  if (configProposals && autopilot) {
+    configProposals.onSwept((projectId) => autopilot.decideConfigChanges(projectId));
+  }
   // AI-159: the What's new read; absent without a release-note store (route and tool both).
   const whatsNew = deps.releaseNotes
     ? new WhatsNewReader(deps.tracker, deps.releaseNotes, tickets)
@@ -1191,6 +1285,65 @@ export function createServices(raw: AppDeps): Services {
           baselineConfigs, // AI-587: skipped catch-ups never open a ticket
         )
       : null;
+  // AI-718 (ADR-0258): Autopilot restarts failed tasks after a deploy or a commit on main, and
+  // ends builds that found nothing to change; its Undo is Autopilot's.
+  autopilotTasks = autopilot
+    ? new AutopilotTasks(deps.tracker, autopilotLog, runs, service, catchUps, now)
+    : null;
+  if (autopilot && autopilotTasks) {
+    const tasks = autopilotTasks;
+    autopilot.onTicketUndo((projectId, action, actor) => tasks.putBack(projectId, action, actor));
+  }
+  // AI-720 (ADR-0268): Autopilot approves epic breakdowns with no open required question once
+  // their grace period ends; every Autopilot pass ends with it, and its Undo is Autopilot's.
+  autopilotDrafts =
+    autopilot && breakdowns && deps.epicBreakdowns
+      ? new AutopilotDrafts(
+          deps.tracker,
+          autopilotLog,
+          deps.epicBreakdowns,
+          breakdowns,
+          deps.watchdog?.queue ?? null,
+          now,
+        )
+      : null;
+  if (autopilot && autopilotDrafts) {
+    const drafts = autopilotDrafts;
+    autopilot.onBreakdownUndo((projectId, action, actor) =>
+      drafts.putBack(projectId, action, actor),
+    );
+  }
+  // AI-758 (ADR-0269): Autopilot accepts milestone interviews the same way; Undo puts the
+  // interview back from the copy the accept kept.
+  autopilotInterviews =
+    autopilot && milestoneService && interviewAccepts
+      ? new AutopilotInterviews(
+          deps.tracker,
+          autopilotLog,
+          milestoneService,
+          interviewAccepts,
+          service,
+          deps.watchdog?.queue ?? null,
+          now,
+        )
+      : null;
+  if (autopilot && autopilotInterviews) {
+    const interviews = autopilotInterviews;
+    autopilot.onInterviewUndo((projectId, action, actor) =>
+      interviews.putBack(projectId, action, actor),
+    );
+  }
+  // Each pass ends with the drafts whose grace period ended, within what is left of its cap.
+  const passDrafts = autopilotDrafts;
+  const passInterviews = autopilotInterviews;
+  if (passDrafts || passInterviews) {
+    autopilotTasks?.onPass(async (projectId, budget) => {
+      const taken = passDrafts ? await passDrafts.pass(projectId, budget) : [];
+      const left = budget - taken.length;
+      if (passInterviews && left > 0) taken.push(...(await passInterviews.pass(projectId, left)));
+      return taken;
+    });
+  }
   // AI-218: PRs the merge mode leaves for Andy; release notes read from the connected host.
   const waitingMerges = new WaitingMergesReader(
     deps.tracker,
@@ -1215,6 +1368,8 @@ export function createServices(raw: AppDeps): Services {
     claims,
     syncer,
     fixer,
+    deployFixes,
+    unownedPrs,
     mergeQueue,
     epicMode,
     dispatchNext,
@@ -1259,6 +1414,11 @@ export function createServices(raw: AppDeps): Services {
     systemReviewAlerts,
     systemReviewSummaries,
     configProposals,
+    autopilot,
+    autopilotTasks,
+    autopilotDrafts,
+    autopilotInterviews,
+    autopilotLog,
     configRevert,
     routing,
     milestoneService,
@@ -1436,6 +1596,13 @@ function digestSources(s: Services): DigestSources {
     systemReviews: async () => (s.systemReviewAlerts ? s.systemReviewAlerts.read() : []),
     // AI-593: summaries no sent digest has named yet; marked once a digest naming them is sent.
     summaries: async () => (s.systemReviewSummaries ? s.systemReviewSummaries.undigested() : []),
+    // AI-721: each project's Autopilot choices in the last 24 hours, with their Undo.
+    autopilot: async (projectId) => {
+      const to = s.now();
+      const from = new Date(to.getTime() - 86_400_000);
+      const state = await s.autopilotLog.get(projectId);
+      return autopilotDigest(projectId, state?.actions ?? [], { from, to });
+    },
   };
 }
 

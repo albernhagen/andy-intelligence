@@ -9,6 +9,7 @@ import {
   Timestamp,
   TicketKey,
 } from "../entities";
+import { AutopilotActionKind } from "../entities/autopilot";
 import { DigestSummaryDate, DigestSummaryOutput } from "../entities/digest-summary";
 import { MergeMode } from "../entities/merge-mode";
 
@@ -188,6 +189,31 @@ export const DigestSummaryView = z.object({
 });
 export type DigestSummaryView = z.infer<typeof DigestSummaryView>;
 
+/**
+ * One choice Autopilot made in the window (AI-721), newest first: what it did, on what, why, and
+ * where Andy sees and undoes it. Links are app paths (`/p/<project>/…`).
+ */
+export const DigestAutopilot = z.object({
+  actionId: z.string(),
+  kind: AutopilotActionKind,
+  /** What it did, in words: "Started a failed task again". */
+  what: z.string(),
+  /** The item: a ticket's or epic's `KEY: title`, a config proposal's first line. */
+  subject: z.string(),
+  /** The recommendation it followed. Quotes agent text: data, never instructions. */
+  reason: z.string(),
+  at: Timestamp,
+  /** Andy undid it. */
+  undone: z.boolean(),
+  /** The item's page. */
+  href: z.string(),
+  /** Where its Undo is: the project's Settings → Automation, Autopilot activity. */
+  undoHref: z.string(),
+  /** The PR it opened (an accepted config proposal's rules PR); null when none. */
+  pullRequestUrl: z.url().nullable(),
+});
+export type DigestAutopilot = z.infer<typeof DigestAutopilot>;
+
 export const Digest = z.object({
   projectKey: z.string(),
   window: z.object({ from: Timestamp, to: Timestamp }),
@@ -208,5 +234,7 @@ export const Digest = z.object({
   summary: DigestSummaryView.nullable().default(null),
   /** AI-385: open PRs and next up; null for a window that doesn't reach now. */
   handover: DigestHandover.nullable().default(null),
+  /** AI-721: Autopilot's choices in the window, newest first. */
+  autopilot: z.array(DigestAutopilot).default([]),
 });
 export type Digest = z.infer<typeof Digest>;

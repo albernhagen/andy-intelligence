@@ -401,6 +401,80 @@ describe("ConfigProposals", () => {
     }
   });
 
+  it("GivenASweepThatOutlastsTheTimeout_WhenItFinishes_ThenTheStepAfterTheSweepStillRuns", async () => {
+    vi.useFakeTimers();
+    try {
+      const { service, findings, projectId, repeated } = await setup();
+      let release: () => void = () => {};
+      const slow = new Promise<void>((resolve) => (release = resolve));
+      const real = findings.recent.bind(findings);
+      vi.spyOn(findings, "recent").mockImplementation(async (...args) => {
+        await slow;
+        return real(...args);
+      });
+      findings.add(...repeated("missing-test"));
+      const after = vi.fn(async () => {});
+      service.onSwept(after);
+
+      const swept = service.autoSweep(projectId);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await swept).toBeNull();
+      expect(after).not.toHaveBeenCalled();
+
+      release();
+      await vi.waitFor(() => expect(after).toHaveBeenCalledWith(projectId));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("GivenASweep_WhenItFinishesInTime_ThenTheStepAfterTheSweepRunsBeforeItReturns", async () => {
+    const { service, findings, projectId, repeated } = await setup();
+    findings.add(...repeated("missing-test"));
+    const after = vi.fn(async () => {});
+    service.onSwept(after);
+
+    await service.autoSweep(projectId);
+    expect(after).toHaveBeenCalledTimes(1);
+    await service.sweep(projectId);
+    expect(after).toHaveBeenCalledTimes(2);
+  });
+
+  it("GivenAHungStepAfterTheSweep_WhenALaterEventLands_ThenTheNextSweepStillRuns", async () => {
+    vi.useFakeTimers();
+    try {
+      const { service, findings, projectId, advance } = await setup();
+      const after = vi.fn(() => new Promise<void>(() => {}));
+      service.onSwept(after);
+      const recent = vi.spyOn(findings, "recent");
+
+      const first = service.autoSweep(projectId);
+      // The caller is held for the sweep's time box only, not the pass's own timeout.
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await first).not.toBeNull();
+      await vi.advanceTimersByTimeAsync(55_000);
+
+      advance(10 * 60_000);
+      const second = service.autoSweep(projectId);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await second).not.toBeNull();
+      expect(recent).toHaveBeenCalledTimes(2);
+      expect(after).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("GivenAStepAfterTheSweepThatFails_WhenSwept_ThenTheFailureIsLogged", async () => {
+    const { service, projectId } = await setup();
+    service.onSwept(() => Promise.reject(new Error("boom")));
+
+    expect(await service.autoSweep(projectId)).not.toBeNull();
+    expect(console.log).toHaveBeenCalledWith(
+      expect.stringContaining("step after the sweep failed"),
+    );
+  });
+
   it("GivenAnUnknownProject_WhenAutoSwept_ThenNullAndNoThrow", async () => {
     const { service } = await setup();
 

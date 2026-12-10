@@ -374,8 +374,43 @@ function risks(output, tooling) {
   if (failed > 0) out.push(`- **${failed} of the agent's checks failed:** see How verified.`);
   if (tooling.length > 0)
     out.push("- **Changes tooling or dependency files:** see the warning above.");
+  const open = selfReview(output)?.open.length ?? 0;
+  if (open > 0) out.push(`- **${open} pre-push review findings left open:** see How verified.`);
   if (!output) out.push("- Unknown: the run returned no structured result; read the diff.");
   return out.length > 0 ? out : ["None reported by the run."];
+}
+
+/** A whole count from 0 to 100, else null (the result is agent JSON, read leniently). */
+function reviewCount(n) {
+  return Number.isInteger(n) && n >= 0 && n <= 100 ? n : null;
+}
+
+/**
+ * The build's review of its own diff (AI-724, build.md step 5), or null when the result has none
+ * or it is malformed: its counts and at most 10 open findings.
+ */
+export function selfReview(output) {
+  const r = output?.selfReview;
+  if (r === null || typeof r !== "object") return null;
+  const findings = reviewCount(r.findings);
+  const fixed = reviewCount(r.fixed);
+  if (findings === null || fixed === null) return null;
+  const open = Array.isArray(r.open)
+    ? r.open.filter((f) => typeof f === "string" && f.trim() !== "").slice(0, 10)
+    : [];
+  return { findings, fixed, open };
+}
+
+/** The How verified line for the pre-push review, then each finding it left open. */
+function selfReviewLines(output) {
+  if (!output) return [];
+  const r = selfReview(output);
+  if (!r) return ["- Pre-push review: not reported by the run.", ""];
+  return [
+    `- Pre-push review: ${r.findings} findings, ${r.fixed} fixed.`,
+    ...r.open.map((f) => `  - Open: ${neutralize(f.slice(0, 500)).replace(/\s+/g, " ")}`),
+    "",
+  ];
 }
 
 /**
@@ -445,6 +480,7 @@ export function pullRequest({
     "",
     `## ${PR_SECTION_HEADINGS[2]}`,
     "",
+    ...selfReviewLines(output),
     ...verification,
   ];
   if (output) {
@@ -488,6 +524,13 @@ export function pullRequest({
 }
 
 const BRANCH = /^agent\/[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}\/[A-Za-z0-9-]{1,64}$/;
+/**
+ * A sync may also push to a session's PR branch (AI-715): `claude/<name>` or `<KEY>/<name>`.
+ * The control plane (`SYNC_BRANCH` in packages/domain/src/sync-runs.ts) and the context job check
+ * the same list.
+ */
+const SYNC_BRANCH =
+  /^(agent\/[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}\/[A-Za-z0-9-]{1,64}|claude\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}|[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}\/[A-Za-z0-9][A-Za-z0-9._-]{0,63})$/;
 const RUN_ID = /^[A-Za-z0-9-]{1,64}$/;
 const REPO = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
 const EPIC_BRANCH = /^epic\/[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}$/;
@@ -694,7 +737,10 @@ function isEmptyFile(path) {
  */
 export async function publishSync({ env, git, fetch: fetchImpl = globalThis.fetch, emit, output }) {
   const reasons = [];
-  if (!BRANCH.test(env.BRANCH ?? "")) reasons.push("unexpected branch name");
+  const branch = env.BRANCH ?? "";
+  if (!SYNC_BRANCH.test(branch) || branch.includes("..") || branch.endsWith(".lock")) {
+    reasons.push("unexpected branch name");
+  }
   if (!RUN_ID.test(env.RUN_ID ?? "")) reasons.push("unexpected run id");
   if (!REPO.test(env.REPO ?? "")) reasons.push("unexpected repository");
   for (const name of ["HEAD_SHA", "MAIN_SHA", "MERGE_TREE"]) {

@@ -82,9 +82,9 @@
       "id": "one-domain-language",
       "title": "Name each domain concept one way",
       "source": "AI-635",
-      "body": "One domain language (AI-635): new projects' AGENTS.md says UI, API and docs use only the terms in `docs/glossary.md`, and the shared ESLint preset's `glossary` option bans synonyms in user-facing strings. Existing repos adopt it by hand: write `docs/glossary.md` (this path in every managed repo; one term per concept the UI shows, with the code's own name where it differs), add the AGENTS.md line from the baseline's template/AGENTS.md.template, and set `glossary: { files, terms }` in `eslint.config.js` for the synonyms the repo actually uses (see template/starter/eslint.config.js.template). Fix the strings the rule then reports; comments and identifiers are never checked.",
+      "body": "One domain language (AI-635): new projects' AGENTS.md says UI, API and docs use only the terms in `docs/glossary/`, and the shared ESLint preset's `glossary` option bans synonyms in user-facing strings. Existing repos adopt it by hand: write one file per term the UI shows in `docs/glossary/` (the platform files add its README.md with the format, and `scripts/glossary.mjs`; AI-728), each with the code's own name where it differs and its `banned:` synonyms, add the AGENTS.md line from the baseline's template/AGENTS.md.template, and set `glossary: { files, terms: glossaryBans(import.meta.dirname) }` in `eslint.config.js` (see template/starter/eslint.config.js.template); delete any old `docs/glossary.md`. Fix the strings the rule then reports; comments and identifiers are never checked.",
       "acceptanceCriteria": [
-        "The repo shall have docs/glossary.md listing one term per domain concept its UI shows",
+        "The repo shall have one file per domain concept its UI shows in docs/glossary/",
         "The repo's AGENTS.md shall say UI, API and docs use only the glossary's terms",
         "eslint.config.js shall pass the glossary option (`glossary: {`) with the repo's banned synonyms, and pnpm lint shall pass"
       ],
@@ -111,6 +111,30 @@
           "contains": "APT_REFRESH"
         }
       ]
+    },
+    {
+      "id": "agent-rules-pre-push-review",
+      "title": "Review each change before its first push",
+      "source": "AI-724",
+      "body": "Most PRs failed their first adversarial review on findings the author could have seen in its own diff, and each extra push re-runs every PR workflow (AI-724). The platform files andy-intelligence copies into every managed repo now add `docs/pre-push-review.md`: before the first push, review your own diff the way the PR's adversarial and security reviews will (a fresh reader where the tool allows), fix every blocker and should-fix, and count the findings in the PR's How verified. Build tasks already do this. New projects' AGENTS.md tells agents to follow it. Add the same rule to this repo's AGENTS.md, in its reviews section or the closest general rules: \"Before the first push, review your diff (`docs/pre-push-review.md`).\" Keep the repo's own rules.",
+      "acceptanceCriteria": [
+        "The repo's AGENTS.md shall tell agents to follow docs/pre-push-review.md before the first push"
+      ],
+      "appliesIf": [{ "path": "docs/pre-push-review.md" }],
+      "doneIf": [{ "path": "AGENTS.md", "contains": "pre-push-review.md" }]
+    },
+    {
+      "id": "glossary-one-file-per-term",
+      "title": "Keep one glossary file per term",
+      "source": "AI-728",
+      "body": "Fewer merge conflicts (AI-728): in andy-intelligence the one glossary page changed in 12 of 81 PRs merged Dec 7 to Dec 10, so parallel PRs kept conflicting on it. The glossary is now one file per term, and no page is committed: `node scripts/glossary.mjs` (a platform file) prints it. The platform files add `docs/glossary/README.md` (the format) and a `docs/glossary/terms/` section. Move this repo's `docs/glossary.md` into it: one `docs/glossary/<section>/<term>.md` per term (frontmatter `term`, optional `order`, one `banned: <regex> => <word to use>` line per synonym the repo bans; the meaning as the body), more section folders if the old page had sections, then delete `docs/glossary.md`. In `eslint.config.js`, import `glossaryBans` from `./scripts/glossary.mjs` and pass `terms: glossaryBans(import.meta.dirname)` to the `glossary` option instead of a hand list, and point the AGENTS.md glossary line at `docs/glossary/`. `pnpm lint` shall pass with the same synonyms banned as before.",
+      "acceptanceCriteria": [
+        "Each term in the repo's glossary shall live in its own file under docs/glossary/, and docs/glossary.md shall be gone",
+        "eslint.config.js shall read the banned synonyms with glossaryBans from scripts/glossary.mjs, banning the same synonyms as before",
+        "node scripts/glossary.mjs and pnpm lint shall pass"
+      ],
+      "appliesIf": [{ "path": "eslint.config.js", "contains": "glossary: {" }],
+      "doneIf": [{ "path": "eslint.config.js", "contains": "glossaryBans(" }]
     }
   ]
 }

@@ -7,6 +7,7 @@ import {
   InMemoryCodeHost,
   InMemoryCodeHostConnectionStore,
   InMemoryConfigChangeStore,
+  InMemoryAutopilotLog,
   InMemoryDeploymentStore,
   InMemoryReleaseRequestStore,
   InMemoryEpicBreakdownStore,
@@ -70,6 +71,7 @@ export function renderApp(
   const quota = new InMemoryQuotaStore();
   const runners = new InMemoryRunnerStore();
   const configChanges = new InMemoryConfigChangeStore();
+  const autopilotLog = new InMemoryAutopilotLog();
   const baselineConfigs = new InMemoryBaselineConfigStore();
   const nightLaunches = new InMemoryNightLaunchStore();
   const deployments = new InMemoryDeploymentStore();
@@ -122,6 +124,7 @@ export function renderApp(
     modelCatalogStore,
     projectLogos,
     catchUps: new InMemoryCatchUpLedger(),
+    autopilotLog,
     baselineConfigs,
     ...(opts.chatModel
       ? { chatModel: opts.chatModel, spendLedger: new InMemorySpendLedger() }
@@ -188,6 +191,7 @@ export function renderApp(
     digestSummaries,
     reviewFindings,
     configChanges,
+    autopilotLog,
     baselineConfigs,
     user,
     router,

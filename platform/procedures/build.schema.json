@@ -194,6 +194,36 @@
       },
       "required": ["whatChanged", "howItWorks"]
     },
+    "selfReview": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Your review of your own diff before you stopped (procedure build.md, step 5).",
+      "properties": {
+        "findings": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Findings the review raised: blockers, should-fixes and high or critical security findings."
+        },
+        "fixed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "How many of those you fixed."
+        },
+        "open": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "maxItems": 10,
+          "description": "Each finding you left unfixed, with the reason; empty if none."
+        }
+      },
+      "required": ["findings", "fixed", "open"]
+    },
     "blockers": {
       "type": "array",
       "maxItems": 5,
@@ -233,6 +263,7 @@
     "neededPackages",
     "deletePaths",
     "releaseNote",
+    "selfReview",
     "blockers"
   ]
 }

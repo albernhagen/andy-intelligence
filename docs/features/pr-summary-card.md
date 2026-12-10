@@ -4,14 +4,14 @@ Every PR linked to a ticket, in this repo and every managed repo, gets one summa
 
 **How to use:** nothing to do: open any PR whose branch or first description line names its ticket (`KEY-n` or the ticket link). The card appears within seconds and updates on every push, edit and merge.
 
-| Row              | Shows                                                                                                  |
-| ---------------- | ------------------------------------------------------------------------------------------------------ |
-| Header           | The ticket as `KEY: title`, deep-linked to the web UI; type, size, stage                               |
-| Epic, Milestone  | Deep links, or "None"                                                                                  |
-| Model            | The latest agent task's model and tier (or "pinned model"), and its step                               |
-| Cost             | The ticket's total so far: paid and subscription (at API rates), agent tasks, tokens, unknown, running |
-| Risk             | Risk and confidence with their reasons, when refine set them                                           |
-| Details (folded) | The newest 10 agent tasks (step, model, tier, status, cost) and up to 12 acceptance criteria           |
+| Row              | Shows                                                                                                                                                        |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Header           | The ticket as `KEY: title`, deep-linked to the web UI; type, size, stage                                                                                     |
+| Epic, Milestone  | Deep links, or "None"                                                                                                                                        |
+| Model            | The latest agent task's model and tier (or "pinned model"), and its step                                                                                     |
+| Cost             | The ticket's agent-task total: paid and subscription (API rates), tokens, unknown, running. "Not tracked" when a session or a person built the code (AI-745) |
+| Risk             | Risk and confidence with their reasons, when refine set them                                                                                                 |
+| Details (folded) | The newest 10 agent tasks (step, model, tier, status, cost) and up to 12 acceptance criteria                                                                 |
 
 **When it updates:** when the PR opens, reopens, turns ready or merges, so stage and cost are current at review and final at merge. A push or edit only puts back a card that is missing (one GitHub read, no store read: AI-710's read budget). A card already there is replaced in place; edits inside its markers are overwritten. A new card goes right after the description's first paragraph (the ticket link), so linking and the `release-note` check don't change.
 

@@ -2,6 +2,7 @@ import { checkCommandLines } from "./check-commands";
 import {
   DEFAULT_CHECK_COMMANDS,
   PR_SYNC_EMPTY,
+  SYNC_STOP_OUTCOMES,
   type CodeHost,
   type PrSyncState,
   type Project,
@@ -15,12 +16,13 @@ import {
   type WorkTracker,
   type Stage,
 } from "@andy/contracts";
-import { MAX_ACTIVE_RUNS_GLOBAL, atWarnCap, isInFlight, wasDispatched } from "./dispatch-caps";
+import { atGlobalCap, atWarnCap, isInFlight, wasDispatched } from "./dispatch-caps";
 import { quotaStatus, readingsForDispatch } from "./quota";
 import type { RunService } from "./runs";
 import { DomainError } from "./tickets";
 import { flagForAndy } from "./needs-you-reason";
 import { PLAIN_WRITING_RULE } from "./plain-writing";
+import { repoOfPullRequestUrl } from "./pull-request-sweep";
 
 /**
  * Sync runs (AI-72, ADR-0083, ADR-0047 "Open PRs fall behind main"). When a project's default
@@ -60,7 +62,7 @@ export function maySync(
 ): "start" | SyncWaitReason {
   if (!project.buildEnabled) return "builds_off";
   if (project.paused) return "paused";
-  if (counts.globalActive >= MAX_ACTIVE_RUNS_GLOBAL) return "global_cap";
+  if (atGlobalCap(counts)) return "global_cap";
   if (counts.quotaLevel === "pause") return "quota_reserve";
   if (atWarnCap(counts)) return "quota_warn";
   if (counts.syncsToday >= MAX_SYNC_RUNS_PER_PR_PER_DAY) return "daily_cap";
@@ -85,6 +87,50 @@ export function syncsInLastDay(runs: readonly Run[], buildRunId: string, now: Da
   ).length;
 }
 
+/**
+ * Sync runs of the PR at `pullRequest` that reached the executor in the 24 hours before `now`:
+ * a session's PR has no build run, so its runs are counted by the PR (AI-715).
+ */
+export function syncsOfPrInLastDay(runs: readonly Run[], pullRequest: string, now: Date): number {
+  return runs.filter(
+    (r) =>
+      r.step === "sync" &&
+      r.syncRun?.pullRequest === pullRequest &&
+      wasDispatched(r) &&
+      now.getTime() - Date.parse(r.createdAt ?? "") < DAY_MS,
+  ).length;
+}
+
+/**
+ * Head branches a sync run may push to (AI-715): a build's `agent/<KEY>/<run>`, a Claude
+ * session's `claude/<name>`, or the agent rules' fallback `<KEY>/<name>`. The executor and its
+ * publish script check the same list; anything else (main, `epic/<KEY>`, a release branch) is
+ * never pushed.
+ */
+export const SYNC_BRANCH =
+  /^(agent\/[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}\/[A-Za-z0-9-]{1,64}|claude\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}|[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}\/[A-Za-z0-9][A-Za-z0-9._-]{0,63})$/;
+
+/** Whether a sync may push to `branch` (AI-715): on the list, and a name git accepts (no `..`, no `.lock` end). */
+export function isSyncBranch(branch: string): boolean {
+  return SYNC_BRANCH.test(branch) && !branch.includes("..") && !branch.endsWith(".lock");
+}
+
+/** Linked-PR reads (one store query each) one tick spends looking for session PRs (ADR-0191). */
+export const MAX_SESSION_LINK_READS_PER_TICK = 40;
+
+/**
+ * The PR head the latest stopped sync run of a session's PR began from, or null (AI-715). A
+ * session PR has no build run to hold `prSync`, so its stop is read from its own sync runs
+ * (newest first): no sync starts again on that head.
+ */
+export function sessionStoppedHead(runs: readonly Run[], pullRequest: string): string | null {
+  const last = runs.find(
+    (r) => r.step === "sync" && r.syncRun?.pullRequest === pullRequest && r.syncRun.outcome != null,
+  );
+  const record = last?.syncRun;
+  return record?.outcome && SYNC_STOP_OUTCOMES.includes(record.outcome) ? record.headSha : null;
+}
+
 /** Whether a sync is queued or running for the PR its build run opened (the gate's veto). */
 export function syncPendingFor(buildRun: Run, active: readonly Run[], now: Date): boolean {
   return (
@@ -97,7 +143,8 @@ export function syncPendingFor(buildRun: Run, active: readonly Run[], now: Date)
 
 /** The PR a sync run works on, as `RunService.startSync` takes it. */
 export interface SyncTarget {
-  buildRunId: string;
+  /** The build run that opened the PR; null for a session's PR (AI-715). */
+  buildRunId: string | null;
   pullRequest: string;
   number: number;
   branch: string;
@@ -123,7 +170,7 @@ export function syncPrompt(
     branch: target.branch,
   };
   return [
-    "You are the update-from-main step of andy-intelligence, running headless in a sandboxed checkout of an open agent pull request's branch.",
+    "You are the update-from-main step of andy-intelligence, running headless in a sandboxed checkout of an open pull request's branch.",
     PLAIN_WRITING_RULE,
     "The platform has already merged the default branch into it; conflicted files hold conflict markers. Follow the update-from-main procedure: resolve each conflict keeping both sides' intent, run the project's checks, and return the structured output.",
     "Don't commit, push, rebase or run git commands that change history: the platform commits the merge from your changes.",
@@ -269,7 +316,147 @@ export class SyncRuns {
         await this.wait(run, ticket, state, reason, checked);
       }
     }
+    const left = Math.max(0, MAX_SYNC_PRS_PER_TICK - all.length);
+    const session = await this.sessionPrs(projectId, repo, all, left);
+    for (const { ticket, pr } of session) {
+      quotaLevel ??= await this.quotaLevel();
+      first ??= await this.startSessionSync(project, ticket, pr, quotaLevel);
+    }
     return first;
+  }
+
+  /**
+   * AI-715: a session's PR (a Claude thread's `claude/<name>` or `<KEY>/<name>` branch, linked to
+   * its ticket) gets the same update from main as an agent PR when GitHub reports a conflict. It
+   * has no build run, so nothing waits on a stored state: a tick that can't start it logs why, and
+   * the next tick (any run ending, main moving again) checks again. Stopped heads come from its
+   * own sync runs. Drafts are skipped: a thread keeps unfinished work in draft (ADR-0223).
+   */
+  private async startSessionSync(
+    project: Project,
+    ticket: Ticket,
+    pr: PullRequest,
+    quotaLevel: QuotaLevel,
+  ): Promise<Run | null> {
+    const ticketRuns = await this.runStore.listForTicket(project.id, ticket.id);
+    if (sessionStoppedHead(ticketRuns, pr.url) === pr.headSha) return null;
+    const now = this.now();
+    const verdict = maySync(project, {
+      globalActive: (await this.runs.activeCounts(project.id)).global,
+      quotaLevel,
+      syncsToday: syncsOfPrInLastDay(ticketRuns, pr.url, now),
+      ticketBusy: ticketRuns.some((r) => isInFlight(r, now)),
+    });
+    if (verdict !== "start") {
+      log("INFO", "session PR sync waits", { ticket: ticket.key, pr: pr.number, reason: verdict });
+      if (verdict === "daily_cap") await this.sessionCapFlag(ticket, pr);
+      return null;
+    }
+    try {
+      const started = await this.runs.startSync(project.id, ticket.id, {
+        buildRunId: null,
+        pullRequest: pr.url,
+        number: pr.number,
+        branch: pr.headRef,
+        headSha: pr.headSha,
+      });
+      log("INFO", "session PR sync started", {
+        ticket: ticket.key,
+        pr: pr.number,
+        runId: started.id,
+      });
+      return started;
+    } catch (err) {
+      if (!(err instanceof DomainError)) throw err;
+      log("WARNING", "session PR sync not started", { ticket: ticket.key, reason: err.message });
+      return null;
+    }
+  }
+
+  /**
+   * AI-730: a session PR no ticket named gets a ticket that owns it (`unowned-prs.ts`); its
+   * conflict then gets the same update from main as a linked session PR, under the same caps and
+   * stopped-head rule. Only a session branch, never a draft, a fork or a bot's branch.
+   */
+  async updateOwnedPr(project: Project, ticket: Ticket, pr: PullRequest): Promise<Run | null> {
+    if (pr.state !== "open" || pr.draft || pr.fromFork || !pr.intoDefaultBranch) return null;
+    if (pr.headRef.startsWith("agent/") || !isSyncBranch(pr.headRef)) return null;
+    if (!project.buildEnabled || project.paused) return null;
+    return this.startSessionSync(project, ticket, pr, await this.quotaLevel());
+  }
+
+  /** The daily cap flags a session PR's ticket once (it isn't flagged already). */
+  private async sessionCapFlag(ticket: Ticket, pr: PullRequest): Promise<void> {
+    if (ticket.needsAttention) return;
+    await flagForAndy(
+      this.tracker,
+      ticket,
+      "sync_cap",
+      `Needs you: PR #${pr.number} has had ${MAX_SYNC_RUNS_PER_PR_PER_DAY} update-from-main tasks in 24 hours and still conflicts with main. Resolve the conflict on its branch (${pr.url}), or wait: the next update from main starts once the 24 hours pass.`,
+    );
+  }
+
+  /**
+   * Open, non-draft session PRs that conflict with the default branch (AI-715), at most `limit`
+   * GitHub reads: per ticket in a PR stage, its latest linked PR when that link is open, in the
+   * project's repo, not the PR an agent run already covers, on a session branch.
+   */
+  private async sessionPrs(
+    projectId: string,
+    repo: string,
+    agent: readonly { run: Run; ticket: Ticket }[],
+    limit: number,
+  ): Promise<{ ticket: Ticket; pr: PullRequest }[]> {
+    if (!this.host || limit === 0) return [];
+    const covered = new Set(agent.map((a) => a.run.links.pullRequest));
+    const agentTickets = new Set(agent.map((a) => a.ticket.id));
+    const tickets = (
+      await Promise.all(
+        [...PR_STAGES].map((stage) => this.tracker.listTickets(projectId, { stage })),
+      )
+    )
+      .flat()
+      // A ticket an agent PR already covers needs no link read.
+      .filter((t) => !t.archived && t.type !== "epic" && !agentTickets.has(t.id));
+    // ADR-0191: one link read per ticket, capped; recently changed tickets first (a thread's
+    // push or PR event updates its ticket), so a long tail of idle ones can't starve them.
+    tickets.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    if (tickets.length > MAX_SESSION_LINK_READS_PER_TICK) {
+      log("INFO", "session PR link reads capped", {
+        projectId,
+        tickets: tickets.length,
+        cap: MAX_SESSION_LINK_READS_PER_TICK,
+      });
+    }
+    const out: { ticket: Ticket; pr: PullRequest }[] = [];
+    let reads = 0;
+    for (const ticket of tickets.slice(0, MAX_SESSION_LINK_READS_PER_TICK)) {
+      if (reads >= limit) {
+        log("INFO", "session PR syncs wait for the next tick", { projectId, reason: "pr_cap" });
+        break;
+      }
+      const link = await this.tracker.getLatestPullRequest(projectId, ticket.id);
+      if (!link || link.state !== "open" || covered.has(link.url)) continue;
+      if (repoOfPullRequestUrl(link.url)?.toLowerCase() !== repo.toLowerCase()) continue;
+      reads++;
+      const pr = await this.host.getPullRequest(repo, link.number);
+      if (
+        !pr ||
+        pr.state !== "open" ||
+        pr.draft ||
+        pr.fromFork ||
+        !pr.intoDefaultBranch ||
+        pr.url !== link.url ||
+        pr.headRef.startsWith("agent/") ||
+        !isSyncBranch(pr.headRef)
+      ) {
+        continue;
+      }
+      const conflicts =
+        pr.conflicts ?? (await this.host.headContains(repo, pr.headSha, pr.baseRef)) === false;
+      if (conflicts) out.push({ ticket, pr });
+    }
+    return out;
   }
 
   /**

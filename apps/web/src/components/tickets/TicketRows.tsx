@@ -2,6 +2,7 @@ import { useCallback, useId, useState, type ReactNode } from "react";
 import type { TicketType } from "@andy/contracts";
 import { ChevronRight } from "lucide-react";
 import { InlineMarkdown } from "@/components/Markdown";
+import { TicketKey } from "@/components/TicketKey";
 import { TypeMarker } from "@/components/TicketMarkers";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,8 +12,8 @@ import { firstSentence } from "@/lib/tickets";
  * Many tickets at once as scannable rows (AI-636): number, title, type, size, a one-line preview
  * and badges on one row; the rest (body, acceptance criteria, touches, questions) opens per row.
  * Above the list, the totals (how many, by size and type) and Open all / Close all. The epic
- * breakdown uses it; other many-ticket views adopt it in AI-637. Text is untrusted agent output:
- * safe markdown only (`InlineMarkdown`).
+ * breakdown, the milestone interview's proposal, an epic's tickets and a milestone's epics use it
+ * (AI-637). Text is untrusted agent output: safe markdown only (`InlineMarkdown`).
  */
 
 export type TicketSize = "S" | "M" | "L";
@@ -31,6 +32,11 @@ export interface TicketRow {
   badges?: ReactNode;
   /** What the row waits on, shown under the preview: "Blocked by 1, 3". */
   blockedBy?: string;
+  /**
+   * An existing ticket: the title links to it (`KEY: title`). A linked row doesn't open (a link
+   * can't sit in the row's button): its preview line and badges carry the detail.
+   */
+  link?: { projectId: string; ticketKey: string };
   /** Shown when the row opens. No details: the row doesn't open. */
   details?: ReactNode;
   /** Marks the row as needing Andy (an open required question). */
@@ -115,11 +121,13 @@ export function TicketRows({
   );
 }
 
-const hasDetails = (r: TicketRow) => r.details !== undefined && r.details !== null;
+const hasDetails = (r: TicketRow) =>
+  !r.link && r.details !== undefined && r.details !== null && r.details !== false;
 
 function Row({ row: r, open, onToggle }: { row: TicketRow; open: boolean; onToggle: () => void }) {
   const detailsId = useId();
-  const name = r.number === undefined ? r.title : `${r.number}. ${r.title}`;
+  const title = r.link ? `${r.link.ticketKey}: ${r.title}` : r.title;
+  const name = r.number === undefined ? title : `${r.number}. ${title}`;
   const preview = r.body ? firstSentence(r.body) : "";
   const openable = hasDetails(r);
   const head = (
@@ -134,15 +142,24 @@ function Row({ row: r, open, onToggle }: { row: TicketRow; open: boolean; onTogg
         {r.number !== undefined && (
           <span className="font-mono text-xs text-muted-foreground tabular-nums">{r.number}.</span>
         )}
-        <InlineMarkdown noLinks className="min-w-0 flex-1 font-medium wrap-anywhere">
-          {r.title}
-        </InlineMarkdown>
+        {r.link ? (
+          <TicketKey
+            projectId={r.link.projectId}
+            ticketKey={r.link.ticketKey}
+            title={r.title}
+            className="min-w-0 flex-1 font-medium wrap-anywhere"
+          />
+        ) : (
+          <InlineMarkdown noLinks className="min-w-0 flex-1 font-medium wrap-anywhere">
+            {r.title}
+          </InlineMarkdown>
+        )}
         {r.badges}
         <TypeMarker type={r.type} />
         {r.size && <Badge>{r.size}</Badge>}
       </span>
       {(preview || r.blockedBy) && (
-        <span className="block pl-6 text-xs text-muted-foreground">
+        <span className={`block text-xs text-muted-foreground ${openable ? "pl-6" : ""}`}>
           {preview && (
             <InlineMarkdown noLinks className="line-clamp-2 wrap-anywhere sm:line-clamp-1">
               {preview}

@@ -20,6 +20,8 @@ import {
   AGENT_ENVIRONMENT,
   AGENT_RUN_WORKFLOW,
   ONBOARDING_DIRS,
+  SOURCE_DIRS,
+  isBaselineSource,
   agentTokenFact,
   type AgentTokenFact,
   baselinePrFact,
@@ -41,6 +43,7 @@ import type { RouteModule } from "./services";
  * status, for the setup path and MCP `project_setup`. The steps are decided by the domain from
  * facts read here: the repo, five folder listings and six settings through the `CodeHost` port
  * (at most 18 code-host calls, ADR-0028: the baseline PR read, up to 5 PR-list pages and the record, only while baseline files are missing), cached per project, plus the project's refine tasks.
+ * The platform files' source repo lists up to three more folders while a file is missing (AI-747).
  * Read-only toward the code host: no step is run, no secret or token is read. Actions settings
  * read only once the App has Administration, and the reviewer token is proven by a finished
  * review (AI-446); until then Andy marks those steps done, owner only.
@@ -282,11 +285,22 @@ export async function readOnboardingRepo(
           ? policies
           : { kind: "read", value: { exists: true, mainOnly: policies.value } };
     }
-    const files = Object.fromEntries(ONBOARDING_DIRS.map((dir, i) => [dir, listings[i] ?? null]));
+    const files: Record<string, string[] | null> = Object.fromEntries(
+      ONBOARDING_DIRS.map((dir, i) => [dir, listings[i] ?? null]),
+    );
+    // AI-747: the source repo keeps some platform files at their source paths; list those folders
+    // only for it and only while a file is missing (up to three more reads).
+    const source = isBaselineSource(name);
+    if (source && missingBaselineFiles(files).length > 0) {
+      const more = await Promise.all(
+        SOURCE_DIRS.map((dir) => host.listFiles(name, dir, found.defaultBranch)),
+      );
+      SOURCE_DIRS.forEach((dir, i) => (files[dir] = more[i] ?? null));
+    }
     // The App's baseline PR and its installation's access, only while baseline files are missing
     // (AI-524, AI-563): up to six more reads.
     const [baselinePr, appAccess] =
-      missingBaselineFiles(files).length > 0
+      missingBaselineFiles(files, source).length > 0
         ? await Promise.all([readBaselinePr(host, name), readAppAccess(host, name)])
         : [null, null];
     return {

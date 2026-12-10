@@ -122,7 +122,9 @@ describe("DigestReader handover", () => {
     }
     const d = await reader.digest(projectId, digestWindow(now()));
     expect(d.handover!.nextUp.map((i) => i.status)).toEqual(["next"]);
-    expect(d.handover!.idle).toBe("Auto-build is at the global cap (4 agent tasks at once)");
+    expect(d.handover!.idle).toBe(
+      "Auto-build is at the global cap (8 agent tasks at once across projects, 4 until a run reports quota)",
+    );
   });
 
   it("GivenAReadyTicketUntouchedForDays_WhenRead_ThenItsItemSaysTheBuildRunCapWasntChecked", async () => {
@@ -188,6 +190,7 @@ describe("buildDigest handover text", () => {
   } as unknown as Ticket;
   const data: DigestData = {
     project: {
+      id: "ai",
       key: "AI",
       paused: false,
       runsAtOnce: 2,
@@ -215,6 +218,7 @@ describe("buildDigest handover text", () => {
         defaultWorker: "agent",
         executor: "actions",
         planApproval: "none",
+        autoBuildMaxSize: null,
       },
       milestoneHolds: new Map(),
       facts: { canDispatch: true, runnerPresent: false, globalActive: 0, quotaLevel: "ok" },

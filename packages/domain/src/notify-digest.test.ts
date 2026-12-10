@@ -185,6 +185,33 @@ describe("composeDigest", () => {
     expect(notice.body).toContain(`${APP}/p/ai/reviews#summary`);
   });
 
+  // AI-721: Autopilot's choices are news with their Undo, never a thing waiting.
+  const choice = {
+    kind: "autopilot" as const,
+    project: "AI",
+    label: "Moved to Done: AI-7: Stuck one",
+    line: "It sat in Verifying for over 2 hours.",
+    link: `${APP}/p/ai/t/AI-7`,
+    undo: `${APP}/p/ai/settings#automation`,
+  };
+
+  it("GivenOnlyAutopilotChoices_WhenComposed_ThenSentAsNewsWithEachUndo", () => {
+    const notice = composeDigest([choice], APP)!;
+    expect(notice.title).toBe("andy-intelligence: Autopilot's choices today");
+    expect(notice.body).toContain("Nothing waits on you. Autopilot made choices for you.");
+    expect(notice.body).toContain("Autopilot's choices in the last 24 hours (1)");
+    expect(notice.body).toContain(`${APP}/p/ai/t/AI-7`);
+    expect(notice.body).toContain(`  Undo: ${APP}/p/ai/settings#automation`);
+  });
+
+  it("GivenAChoiceAndATicket_WhenComposed_ThenOnlyTheTicketCountsAndAsksComeFirst", () => {
+    const notice = composeDigest([choice, ticket(1)], APP)!;
+    expect(notice.title).toBe("andy-intelligence: 1 thing needs you today");
+    expect(notice.body.indexOf("Answer and approve")).toBeLessThan(
+      notice.body.indexOf("Autopilot's choices"),
+    );
+  });
+
   it("GivenASummaryAndATicket_WhenComposed_ThenOnlyTheTicketCountsAsWaiting", () => {
     const notice = composeDigest([ticket(1), summaryItem], APP)!;
     expect(notice.title).toBe("andy-intelligence: 1 thing needs you today");

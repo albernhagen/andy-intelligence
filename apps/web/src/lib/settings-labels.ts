@@ -8,6 +8,7 @@ import type {
   ProjectSettings,
   ProviderKey,
   RunStep,
+  Size,
   StepMode,
   TierKey,
   UiStep,
@@ -27,6 +28,7 @@ export const SETTING_LABELS: Record<keyof ProjectSettings, string> = {
   autoRefine: "Auto-refine",
   autoBump: "Auto-bump security fixes",
   autoCatchUp: "Auto manual updates from the platform",
+  autopilot: "Autopilot",
   autoPlan: "Auto-plan",
   systemReviews: "Weekly reviews",
   dailyQuestionCap: "Questions per day",
@@ -35,6 +37,7 @@ export const SETTING_LABELS: Record<keyof ProjectSettings, string> = {
   runsAtOnce: "Agent tasks at once",
   paused: "Paused",
   milestonesInOrder: "Milestones in order",
+  autoBuildMaxSize: "Largest auto-build size",
   defaultWorker: "Default worker",
   executor: "Runs on",
   emailNotifications: "Email notifications",
@@ -115,6 +118,26 @@ export const DEPLOY_KIND_OPTIONS: Record<DeployKind, SettingOption> = {
   },
 };
 
+/**
+ * The largest ticket size auto-build starts (AI-725). The picker's "any" is the stored null; the
+ * change log names null the same way (`settingValue`).
+ */
+export const AUTO_BUILD_SIZE_OPTIONS: Record<"any" | Size, SettingOption> = {
+  any: { label: "Any size", description: "Auto-build starts every Ready ticket, sized or not." },
+  S: {
+    label: "Small only",
+    description: "Only S tickets start on their own; M, L and unsized ones wait for you.",
+  },
+  M: {
+    label: "Small and medium",
+    description: "S and M tickets start on their own; L and unsized ones wait for you.",
+  },
+  L: {
+    label: "Any sized ticket",
+    description: "Every sized ticket starts on its own; unsized ones wait for you.",
+  },
+};
+
 /** Each picker setting's options, so the change log shows the same names as the page. */
 const OPTION_LABELS: Partial<Record<keyof ProjectSettings, Record<string, SettingOption>>> = {
   mergeMode: MERGE_MODE_OPTIONS,
@@ -123,6 +146,7 @@ const OPTION_LABELS: Partial<Record<keyof ProjectSettings, Record<string, Settin
   executor: EXECUTOR_OPTIONS,
   environments: ENVIRONMENT_OPTIONS,
   deployKind: DEPLOY_KIND_OPTIONS,
+  autoBuildMaxSize: AUTO_BUILD_SIZE_OPTIONS,
 };
 
 /**
@@ -132,6 +156,8 @@ const OPTION_LABELS: Partial<Record<keyof ProjectSettings, Record<string, Settin
 export function settingValue(v: unknown, field?: string): string {
   if (v === true) return "on";
   if (v === false) return "off";
+  // AI-725: no auto-build size limit is stored as null.
+  if (v === null && field === "autoBuildMaxSize") return AUTO_BUILD_SIZE_OPTIONS.any.label;
   if (v === null || v === undefined) return "not set";
   if (typeof v === "number") return count(v);
   if (typeof v === "string") {
@@ -181,7 +207,7 @@ export const TIER_LABELS: Record<TierKey, RoutingLabel> = {
 
 /**
  * Steps (AI-635): what each reads → what it produces, in glossary terms only
- * (docs/architecture/glossary.md).
+ * (docs/architecture/glossary/).
  */
 export const STEP_LABELS: Record<RunStep, RoutingLabel> = {
   refine: {

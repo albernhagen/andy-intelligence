@@ -1,5 +1,7 @@
 import type { Hono } from "hono";
 import type {
+  AutopilotDrafts,
+  AutopilotInterviews,
   ReleaseService,
   RunService,
   VerifyingChecks,
@@ -30,6 +32,11 @@ export const VERIFYING_CHECK_PATH = "/projects/:projectId/tickets/:ticketId/veri
 export const RELEASE_CHECK_PATH = "/projects/:projectId/release-requests/:requestId/check";
 /** The weekly system reviews' pass, which queues the next one (AI-588, ADR-0221). */
 export const WEEKLY_REVIEWS_PASS_PATH = "/system-reviews/weekly-pass";
+/** An epic breakdown's Autopilot check at its grace end (AI-720, ADR-0268). */
+export const AUTOPILOT_DRAFT_CHECK_PATH = "/projects/:projectId/epics/:epicId/autopilot-check";
+/** A milestone interview's Autopilot check at its grace end (AI-758, ADR-0269). */
+export const AUTOPILOT_INTERVIEW_CHECK_PATH =
+  "/projects/:projectId/milestones/:milestoneId/autopilot-check";
 /** Verified watchdog calls per instance per minute (max 2 instances; ADR-0028). */
 export const RUN_WATCHDOG_RATE_LIMIT = 30;
 
@@ -55,6 +62,8 @@ export function invokerTokenVerifier(
 }
 
 const RunId = z.string().regex(/^[A-Za-z0-9-]{1,64}$/);
+/** A milestone id may hold `_` (MilestoneId). */
+const MilestoneParam = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 
 function log(severity: "INFO" | "WARNING", message: string, fields: Record<string, unknown> = {}) {
   console.log(JSON.stringify({ severity, message, component: "run-watchdog", ...fields }));
@@ -71,6 +80,10 @@ export interface RunWatchdogDeps {
   release?: Pick<ReleaseService, "check">;
   /** The weekly system reviews' pass (AI-588); its route is absent when unset. */
   weeklyReviews?: Pick<WeeklyReviewService, "pass" | "scheduleNext">;
+  /** Autopilot's check of a waiting epic breakdown (AI-720); its route is absent when unset. */
+  autopilotDrafts?: Pick<AutopilotDrafts, "check">;
+  /** Autopilot's check of a waiting milestone interview (AI-758); its route is absent when unset. */
+  autopilotInterviews?: Pick<AutopilotInterviews, "check">;
   /** Weekly summaries (AI-593), written after each weekly review pass; absent: none. */
   summaries?: Pick<SystemReviewSummaryService, "pass">;
   now?: () => Date;
@@ -181,6 +194,48 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
     });
   }
 
+  const drafts = deps.autopilotDrafts;
+  if (drafts) {
+    app.post(AUTOPILOT_DRAFT_CHECK_PATH, async (c) => {
+      const projectId = RunId.safeParse(c.req.param("projectId"));
+      const epicId = RunId.safeParse(c.req.param("epicId"));
+      if (!projectId.success || !epicId.success) return c.json({ error: "not found" }, 404);
+      if (!(await verified(c.req.header("authorization"), epicId.data))) {
+        return c.json({ error: "unauthenticated" }, 401);
+      }
+      if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
+      const outcome = await drafts.check(projectId.data, epicId.data);
+      log("INFO", "autopilot draft check done", {
+        projectId: projectId.data,
+        epicId: epicId.data,
+        outcome,
+      });
+      // Early: a non-2xx makes the queue deliver it again later (its retry policy).
+      return c.json({ outcome }, outcome === "early" ? 503 : 200);
+    });
+  }
+
+  const interviews = deps.autopilotInterviews;
+  if (interviews) {
+    app.post(AUTOPILOT_INTERVIEW_CHECK_PATH, async (c) => {
+      const projectId = RunId.safeParse(c.req.param("projectId"));
+      const milestoneId = MilestoneParam.safeParse(c.req.param("milestoneId"));
+      if (!projectId.success || !milestoneId.success) return c.json({ error: "not found" }, 404);
+      if (!(await verified(c.req.header("authorization"), milestoneId.data))) {
+        return c.json({ error: "unauthenticated" }, 401);
+      }
+      if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
+      const outcome = await interviews.check(projectId.data, milestoneId.data);
+      log("INFO", "autopilot interview check done", {
+        projectId: projectId.data,
+        milestoneId: milestoneId.data,
+        outcome,
+      });
+      // Early: a non-2xx makes the queue deliver it again later (its retry policy).
+      return c.json({ outcome }, outcome === "early" ? 503 : 200);
+    });
+  }
+
   const runnerAway = deps.runnerAway;
   if (runnerAway) {
     app.post(RUNNER_AWAY_PATH, async (c) => {
@@ -210,6 +265,8 @@ export const publicRoutes: RouteModule = (app, s) => {
     verifying: s.verifying,
     ...(s.releaseRequests ? { release: s.releaseRequests } : {}),
     ...(s.weeklyReviews ? { weeklyReviews: s.weeklyReviews } : {}),
+    ...(s.autopilotDrafts ? { autopilotDrafts: s.autopilotDrafts } : {}),
+    ...(s.autopilotInterviews ? { autopilotInterviews: s.autopilotInterviews } : {}),
     ...(s.systemReviewSummaries ? { summaries: s.systemReviewSummaries } : {}),
     ...(runners ? { runnerAway: (id: string) => runners.checkAway(id, s.dispatchNext) } : {}),
     verify:

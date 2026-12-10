@@ -1,6 +1,6 @@
 # 2026-11-23 — Product and architecture review: outcome
 
-Andy's review of andy-intelligence, run in one session on 2026-11-23 from [the handover](2026-11-23-handover-review.md). This entry records what he decided. Terms: [glossary](../architecture/glossary.md).
+Andy's review of andy-intelligence, run in one session on 2026-11-23 from [the handover](2026-11-23-handover-review.md). This entry records what he decided. Terms: [glossary](../architecture/glossary/README.md).
 
 ## What the review found
 

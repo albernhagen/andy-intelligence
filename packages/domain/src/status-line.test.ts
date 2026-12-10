@@ -6,6 +6,7 @@ import {
   queuePosition,
   statusLine,
   type StatusInput,
+  ticketStatusLine,
   syncStopped,
   syncWaiting,
 } from "./status-line";
@@ -302,6 +303,31 @@ const ticket = (over: Partial<Ticket>): Ticket => ({
   ...over,
 });
 
+describe("auto-build size hold (AI-725)", () => {
+  const facts = { tickets: [], openQuestions: 0, runs: [], events: [] };
+
+  it("GivenAnMTicketInReadyAndALimitOfS_WhenComputed_ThenTheLineSaysAutoBuildSkipsIt", () => {
+    const t = ticket({ stage: "ready", size: "M" });
+    expect(ticketStatusLine(t, { ...facts, autoBuildMaxSize: "S" }, NOW).text).toBe(
+      "Ready · auto-build skips it: size M is above what auto-build takes (size S only); start it by hand",
+    );
+  });
+
+  it("GivenNoLimit_WhenComputed_ThenTheLineIsPlainReady", () => {
+    const t = ticket({ stage: "ready", size: "L" });
+    expect(ticketStatusLine(t, { ...facts, autoBuildMaxSize: null }, NOW).text).not.toContain(
+      "auto-build",
+    );
+  });
+
+  it("GivenAnMTicketInBacklog_WhenComputed_ThenTheLimitIsNotMentioned", () => {
+    const t = ticket({ stage: "backlog", size: "M" });
+    expect(ticketStatusLine(t, { ...facts, autoBuildMaxSize: "S" }, NOW).text).not.toContain(
+      "auto-build",
+    );
+  });
+});
+
 describe("status inputs", () => {
   it("GivenPrEvents_WhenRead_ThenTheLatestPrIsUsed", () => {
     const pr = (number: number, state: string): TicketEvent => ({
@@ -368,6 +394,13 @@ describe("syncStopped", () => {
     expect(syncStopped([sync("checks_failed", "b1", []), build("b1")])).toBe(
       "update from main stopped: checks failed after the merge",
     );
+  });
+
+  it("GivenASessionPrStopWithNoBuildRun_WhenRead_ThenItIsShownWhateverTheNewestBuild", () => {
+    // AI-715: a session PR's update has no build run to match.
+    expect(
+      syncStopped([sync("conflict_unresolved", null as unknown as string, []), build("b2")]),
+    ).toBe("update from main stopped on a conflict");
   });
 
   it("GivenASyncedRunOrAStopOnAnOlderPr_WhenRead_ThenNull", () => {

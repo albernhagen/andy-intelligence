@@ -1,5 +1,7 @@
 import {
+  InMemoryAutopilotLog,
   buildRun,
+  type AutopilotAction,
   type QuotaReading,
   type Run,
   type Ticket,
@@ -65,6 +67,7 @@ const prEvent = (ticketId: string, number: number, state: string, at = IN): Tick
 });
 
 const project = {
+  id: "ai",
   key: "AI",
   paused: false,
   runsAtOnce: 2,
@@ -88,6 +91,88 @@ const data = (over: Partial<DigestData> = {}): DigestData => ({
 });
 
 const kinds = (d: ReturnType<typeof buildDigest>) => d.exceptions.map((e) => e.kind);
+
+describe("buildDigest: Autopilot's choices (AI-721)", () => {
+  const action = (
+    id: string,
+    at: string,
+    over: Partial<AutopilotAction> = {},
+  ): AutopilotAction => ({
+    id,
+    projectId: "ai",
+    kind: "move_to_done",
+    subject: { type: "ticket", id: "t7", title: "AI-7: Stuck one" },
+    reason: "Moved to Done: it sat in Verifying for over 2 hours.",
+    at,
+    pullRequest: null,
+    undoneAt: null,
+    undoneBy: null,
+    ...over,
+  });
+
+  it("GivenActionsInAndBeforeTheWindow_WhenBuilt_ThenOnlyTheWindowsAreListedNewestFirstWithLinks", () => {
+    const d = buildDigest(
+      WINDOW,
+      data({
+        autopilot: [
+          action("a0", BEFORE),
+          action("a1", "2026-11-09T10:00:00.000Z"),
+          action("a2", IN, {
+            kind: "reject_config_change",
+            subject: { type: "config_change", id: "c1", title: "Review lesson: unbounded" },
+            reason: "Recommended reject: one PR only.",
+            undoneAt: "2026-11-09T13:00:00.000Z",
+            undoneBy: "andy",
+          }),
+        ],
+      }),
+    );
+    expect(d.quiet).toBe(false);
+    expect(d.autopilot.map((a) => a.actionId)).toEqual(["a2", "a1"]);
+    expect(d.autopilot[0]).toMatchObject({
+      what: "Rejected config proposal",
+      undone: true,
+      href: "/p/ai/settings#automation",
+      undoHref: "/p/ai/settings#automation",
+    });
+    expect(d.autopilot[1]).toMatchObject({ what: "Moved to Done", href: "/p/ai/t/AI-7" });
+    expect(d.text).toContain("Autopilot (2)");
+    expect(d.text).toContain(
+      "- Rejected config proposal: Review lesson: unbounded · Recommended reject: one PR only. (undone)",
+    );
+  });
+
+  it("GivenNoActions_WhenBuilt_ThenNoSection", () => {
+    const d = buildDigest(WINDOW, data({ autopilot: [action("a0", BEFORE)] }));
+    expect(d.autopilot).toEqual([]);
+    expect(d.quiet).toBe(true);
+  });
+
+  it("GivenALog_WhenTheReaderReadsIt_ThenTheDigestListsItsChoices", async () => {
+    const tracker = new InMemoryWorkTracker();
+    const p = await tracker.createProject({ name: "AI", key: "AI", repos: [] });
+    const log = new InMemoryAutopilotLog();
+    await log.update(p.id, () => ({
+      state: { actions: [action("a1", new Date(Date.now() - 3_600_000).toISOString())] },
+      result: null,
+    }));
+    const reader = new DigestReader(tracker, new InMemoryRunStore(), null);
+    const withLog = new DigestReader(
+      tracker,
+      new InMemoryRunStore(),
+      null,
+      undefined,
+      undefined,
+      null,
+      null,
+      null,
+      log,
+    );
+    const window = digestWindow(new Date());
+    expect((await reader.digest(p.id, window)).autopilot).toEqual([]);
+    expect((await withLog.digest(p.id, window)).autopilot.map((a) => a.actionId)).toEqual(["a1"]);
+  });
+});
 
 describe("buildDigest", () => {
   it("GivenNothingInTheWindow_WhenBuilt_ThenQuietWithOneLine", () => {

@@ -724,6 +724,53 @@ describe("GitHub webhook receiver", () => {
       ]);
     });
 
+    it("GivenAnOwnedPrNamingNoTicket_WhenItMerges_ThenItsOwnerTicketIsDone", async () => {
+      // AI-730 (ADR-0253): the ticket that owns a PR no ticket named follows its close.
+      const owner = await tracker.createTicket(
+        "ai",
+        {
+          title: "Unowned PR #31: opened by a bot",
+          body: `Repo: ${REPO}\n\nPR: ${REPO}#31`,
+        },
+        "system",
+      );
+      const merged = prPayload();
+      merged.action = "closed";
+      merged.pull_request.state = "closed";
+      merged.pull_request.merged = true;
+      await deliver({ payload: merged, id: "d-unowned" });
+      expect((await tracker.getTicket("ai", owner.id))!.stage).toBe("done");
+    });
+
+    it("GivenAFailedDeployOnMainOfACloudRunProject_WhenDelivered_ThenOneFixTicketIsFiled", async () => {
+      // AI-726 (ADR-0251): the deploy workflow failing on the default branch files its fix.
+      await tracker.updateProject("ai", { deployKind: "cloud-run" });
+      const run = (id: number, conclusion: string) => ({
+        action: "completed",
+        repository: { full_name: REPO, default_branch: "main" },
+        workflow_run: {
+          id,
+          name: "Deploy control plane",
+          event: "push",
+          status: "completed",
+          conclusion,
+          head_branch: "main",
+          head_sha: "a".repeat(40),
+          html_url: `https://github.com/${REPO}/actions/runs/${id}`,
+          path: ".github/workflows/deploy.yml",
+        },
+      });
+      await deliver({ event: "workflow_run", payload: run(11, "failure"), id: "d-deploy-1" });
+      // The same delivery again changes nothing; a second failure only comments.
+      await deliver({ event: "workflow_run", payload: run(11, "failure"), id: "d-deploy-1" });
+      await deliver({ event: "workflow_run", payload: run(12, "failure"), id: "d-deploy-2" });
+      const fixes = (await tracker.listTickets("ai")).filter((t) =>
+        t.title.startsWith("Fix deploy: "),
+      );
+      expect(fixes).toHaveLength(1);
+      expect(fixes[0]!.body).toContain(`https://github.com/${REPO}/actions/runs/11`);
+    });
+
     describe("from any open stage, whoever wrote the PR (AI-31, ADR-0067)", () => {
       const merged = () => keyed("closed", { state: "closed", merged: true });
 

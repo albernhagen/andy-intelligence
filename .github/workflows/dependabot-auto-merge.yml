@@ -9,10 +9,21 @@ name: Dependabot auto-merge
 # count: a human push to a Dependabot branch skips the job.
 # deploy.yml also skips pushes made by the bots, so these updates reach prod only with the next
 # merge Andy makes.
+#
+# Starts only on PRs that change an npm manifest or lockfile (AI-731): only npm updates can merge
+# on their own, and `pull_request` can't filter by author, so the `if:` below still skips other
+# authors' PRs that touch these files. Before this, 204 of 208 runs in three days skipped.
 
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+    paths:
+      - "**/package.json"
+      - "**/pnpm-lock.yaml"
+      - "**/pnpm-workspace.yaml"
+      - "**/package-lock.json"
+      - "**/npm-shrinkwrap.json"
+      - "**/yarn.lock"
 
 permissions: {}
 

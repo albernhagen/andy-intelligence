@@ -3,9 +3,10 @@ import { ResultBlockers } from "./blockers";
 import { Timestamp } from "./common";
 
 /**
- * Sync runs (AI-72, ADR-0083): when the default branch moves, each open agent PR merges it,
- * reruns the project's checks and pushes. A sync run is a Run with step `sync`; its PR's build
- * run keeps the PR's sync state.
+ * Sync runs (AI-72, ADR-0083): when the default branch moves, each open agent PR that conflicts
+ * with it merges it, reruns the project's checks and pushes; a session's PR linked to a ticket
+ * too (AI-715). A sync run is a Run with step `sync`; an agent PR's build run keeps the PR's sync
+ * state, a session PR's state is read from its sync runs.
  */
 
 /** How a sync run ended. The last two stop syncs for the PR until its head changes. */
@@ -68,11 +69,14 @@ export type SyncOutput = z.infer<typeof SyncOutput>;
 
 /** On a sync run: the PR it syncs and how it ended. */
 export const SyncRunRecord = z.object({
-  /** The build run that opened the PR. */
-  buildRunId: z.string().min(1).max(64),
+  /** The build run that opened the PR; null for a session's PR, which no build run opened (AI-715). */
+  buildRunId: z.string().min(1).max(64).nullable(),
   pullRequest: z.url(),
   number: z.number().int().positive(),
-  /** The PR's head branch (`agent/<KEY>/<buildRunId>`): the only branch the run may push. */
+  /**
+   * The PR's head branch (`agent/<KEY>/<buildRunId>`, or a session's `claude/<name>` or
+   * `<KEY>/<name>`, AI-715): the only branch the run may push.
+   */
   branch: z.string().min(1).max(200),
   /** The PR head when the run started. */
   headSha: Sha,

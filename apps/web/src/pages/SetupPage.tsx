@@ -179,6 +179,15 @@ function StepBody({
   const facts = s.facts!;
   const plan = s.plan;
   const next = <MainButton onClick={onNext}>Go to the next step</MainButton>;
+  // AI-747: no stored plan, but milestones already on the roadmap (planned before this path).
+  const onRoadmap = plan === null ? (facts.milestones ?? null) : null;
+  const toRoadmap = (
+    <Button asChild variant="outline" className="h-11 sm:h-9">
+      <Link to="/p/$projectId/roadmap" params={{ projectId }}>
+        Open the roadmap
+      </Link>
+    </Button>
+  );
   switch (shown) {
     case null:
       return <DoneCard projectId={projectId} name={name} facts={facts} onBoard={onBoard} />;
@@ -207,6 +216,25 @@ function StepBody({
             </p>
           </StepCard>
         );
+      if (onRoadmap && onRoadmap.total > 0)
+        return (
+          <StepCard
+            step="brief"
+            title="Planned before the brief step"
+            onSubmit={onNext}
+            actions={
+              <>
+                {toRoadmap}
+                {next}
+              </>
+            }
+          >
+            <p className="text-sm">
+              The roadmap already has {onRoadmap.total} milestones, planned before this setup path,
+              so the brief step is skipped.
+            </p>
+          </StepCard>
+        );
       if (s.brief && !s.brief.readable)
         return (
           <StepCard
@@ -232,6 +260,25 @@ function StepBody({
         />
       );
     case "plan":
+      if (onRoadmap && onRoadmap.total > 0)
+        return (
+          <StepCard
+            step="plan"
+            title="Milestones are on the roadmap"
+            onSubmit={onNext}
+            actions={
+              <>
+                {toRoadmap}
+                {next}
+              </>
+            }
+          >
+            <p className="text-sm">
+              {onRoadmap.total} milestones were planned before this setup path, so there is no plan
+              to draft.
+            </p>
+          </StepCard>
+        );
       if (plan && plan.status !== "rejected")
         return (
           <StepCard step="plan" title="The plan arrived" onSubmit={onNext} actions={next}>
@@ -248,6 +295,24 @@ function StepBody({
         />
       );
     case "approve":
+      if (onRoadmap && onRoadmap.approved > 0)
+        return (
+          <StepCard
+            step="approve"
+            title="Milestones are approved"
+            onSubmit={onNext}
+            actions={
+              <>
+                {toRoadmap}
+                {next}
+              </>
+            }
+          >
+            <p className="text-sm">
+              {onRoadmap.approved} of {onRoadmap.total} milestones on the roadmap are approved.
+            </p>
+          </StepCard>
+        );
       if (plan?.status === "approved")
         return (
           <StepCard step="approve" title="The plan is approved" onSubmit={onNext} actions={next}>

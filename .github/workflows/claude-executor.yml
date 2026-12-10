@@ -143,8 +143,15 @@ jobs:
               (.ticket.key | type == "string" and test("^[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}$"))
               and (.ticket.projectId | type == "string" and test("^[a-z][a-z0-9]{0,9}$"))
               and (.ticket.title | type == "string" and length > 0 and length <= 500)
-              and (.branch | type == "string" and test("^agent/[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}/[A-Za-z0-9-]{1,64}$"))
-              and ((.branch | split("/") | .[1]) == .ticket.key)
+              and (.branch | type == "string")
+              # AI-715: a sync may also update a session PR (claude/<name> or <KEY>/<name>).
+              and (if (.branch | startswith("agent/")) then
+                  ((.branch | test("^agent/[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}/[A-Za-z0-9-]{1,64}$"))
+                    and ((.branch | split("/") | .[1]) == .ticket.key))
+                elif .step == "sync" then
+                  (.branch | test("^(claude/[A-Za-z0-9][A-Za-z0-9._-]{0,99}|[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}/[A-Za-z0-9][A-Za-z0-9._-]{0,63})$"))
+                    and (.branch | test("[.][.]|[.]lock$") | not)
+                else false end)
               and (.sync.pullRequest | type == "number" and . == floor and . >= 1)
               and (.sync.headSha | type == "string" and test("^[0-9a-f]{40}$"))))
             and (.step != "summarize" or (

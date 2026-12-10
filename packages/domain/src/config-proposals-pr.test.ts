@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FileProposal, TaskProposalDiff } from "@andy/contracts";
-import { appendRules, ruleText, rulesBranch } from "./config-proposals-pr";
+import { pendingConfigChange } from "@andy/contracts/testing";
+import { appendRules, ruleText, rulesBranch, rulesPullRequest } from "./config-proposals-pr";
 
 describe("appendRules", () => {
   it("GivenNoFile_WhenARuleIsAppended_ThenTheFileIsTheRule", () => {
@@ -51,5 +52,25 @@ describe("ruleText", () => {
       tasks: [{ runId: "r1", ticketKey: "AI-1" }],
     });
     expect(ruleText(diff)).toBe("## Task lesson\n\nSplit big tickets.");
+  });
+});
+
+describe("rulesPullRequest", () => {
+  const diff = TaskProposalDiff.parse({
+    source: "agent_tasks",
+    file: "AGENTS.md",
+    kind: "build-timed-out",
+    step: "build",
+    cause: "timed-out",
+    proposedText: "## Task lesson\n\nSplit big tickets.\n",
+    tasks: [{ runId: "r1", ticketKey: "AI-1" }],
+  });
+  const change = pendingConfigChange({ diff });
+
+  it("GivenAutopilotAccepted_WhenThePrIsWritten_ThenItSaysAutopilotNotAndy", () => {
+    const pr = rulesPullRequest("AI", "AGENTS.md", [{ change, diff }], "Autopilot");
+    expect(pr.body).toContain("Autopilot accepted");
+    expect(pr.body).not.toContain("Andy accepted");
+    expect(rulesPullRequest("AI", "AGENTS.md", [{ change, diff }]).body).toContain("Andy accepted");
   });
 });

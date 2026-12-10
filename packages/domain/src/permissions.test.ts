@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 import { EventActor } from "@andy/contracts";
 import { describe, expect, it, vi } from "vitest";
 import {
+  AUTOPILOT_ACTIONS,
+  AUTOPILOT_ACTOR,
   OWNER_ACTIONS,
   OWNER_LABEL,
   actorLabel,
@@ -31,6 +33,23 @@ describe("permissions", () => {
       for (const action of actions) expect(can(actor, action, "ai")).toBe(false);
     },
   );
+
+  it("GivenAutopilot_WhenAskingForEveryOwnerAction_ThenOnlyItsOwnListIsAllowed", () => {
+    expect(EventActor.parse(AUTOPILOT_ACTOR)).toBe("autopilot");
+    expect(isOwner(AUTOPILOT_ACTOR)).toBe(false);
+    for (const action of actions) {
+      expect(can(AUTOPILOT_ACTOR, action, "ai")).toBe(AUTOPILOT_ACTIONS.has(action));
+    }
+    expect([...AUTOPILOT_ACTIONS]).toEqual([
+      "decide_config_change",
+      "start_run",
+      "force_move",
+      "decide_breakdown",
+      "accept_interview",
+    ]);
+    expect(can(AUTOPILOT_ACTOR, "undo_autopilot", "ai")).toBe(false);
+    expect(actorLabel(AUTOPILOT_ACTOR)).toBe("Autopilot");
+  });
 
   it("GivenAnAgent_WhenRequireCan_ThenForbiddenWithTheOwnerWordingAndAWarningLog", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
