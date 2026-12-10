@@ -11,12 +11,12 @@ import {
   type ProjectPlan,
 } from "@andy/contracts";
 import { readSse } from "@/lib/brief-chat";
-import { plainAnswer } from "@andy/domain";
+import { nextMilestoneNumber, plainAnswer } from "@andy/domain";
 import { unwrap, useApi } from "@/lib/api";
 import { useLivePoll } from "@/lib/live";
 import { toast } from "@/components/ui/toast";
 import { errorText } from "@/lib/api";
-import { useProjects } from "@/lib/queries";
+import { useMilestones, useProjects } from "@/lib/queries";
 import { SaidError } from "@/lib/query-client";
 import type { SetupFacts } from "@andy/domain";
 
@@ -165,9 +165,39 @@ export function useStartPlanTask(projectId: string) {
   });
 }
 
-/** The milestone name plan approval gives planned milestone `i` (`project-plan.ts`). */
-export function plannedMilestoneName(plan: ProjectPlan, i: number): string {
-  return `M${i + 1}: ${plainAnswer(plan.proposal.milestones[i]!.title)}`;
+/**
+ * The milestone name plan approval gives planned milestone `i` (`project-plan.ts`): new ones are
+ * numbered from the approved plan's `numberFrom`, skipping adopted items (AI-748). Null for an
+ * adopted item: it keeps its own name and is found by id.
+ */
+export function plannedMilestoneName(plan: ProjectPlan, i: number): string | null {
+  const items = plan.proposal.milestones;
+  const item = items[i];
+  if (!item || item.milestoneId) return null;
+  const before = items.slice(0, i).filter((m) => !m.milestoneId).length;
+  return `M${(plan.numberFrom ?? 1) + before}: ${plainAnswer(item.title)}`;
+}
+
+/**
+ * What each planned item will be called once approved (AI-748): an adopted item, its existing
+ * milestone's name; a new one, `M<N>: <title>` numbered after the project's highest `M<N>` (the
+ * approved plan's own `numberFrom` once approval started). `milestones`: the project's, when read.
+ */
+export function plannedLabels(
+  plan: ProjectPlan,
+  milestones: readonly { id: string; name: string; status?: string }[] | undefined,
+): { label: string; adopted: boolean; parked: boolean }[] {
+  // Until the project's milestones are read, new items show no number rather than a wrong one.
+  const from = plan.numberFrom ?? (milestones ? nextMilestoneNumber(milestones) : null);
+  let next = from ?? 0;
+  return plan.proposal.milestones.map((m) => {
+    const title = plainAnswer(m.title);
+    if (m.milestoneId) {
+      const found = milestones?.find((x) => x.id === m.milestoneId);
+      return { label: found?.name ?? title, adopted: true, parked: found?.status === "parked" };
+    }
+    return { label: from === null ? title : `M${next++}: ${title}`, adopted: false, parked: false };
+  });
 }
 
 /** A park that failed after the plan was approved: the step moves on, so a toast says it (not inline). */
@@ -182,7 +212,7 @@ export function useApprovePlan(projectId: string) {
   const api = useApi();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ plan, parked }: { plan: ProjectPlan; parked: number[] }) => {
+    mutationFn: async ({ parked }: { parked: number[] }) => {
       const decided = unwrap(
         await api.POST("/api/projects/{projectId}/plan/decision", {
           params: { path: { projectId } },
@@ -207,8 +237,11 @@ export function useApprovePlan(projectId: string) {
       }
       const names: string[] = [];
       for (const i of parked) {
-        const name = plannedMilestoneName(plan, i);
-        const found = milestones.find((m) => m.name === name);
+        // The approved plan carries `numberFrom`, fixed when approval started (AI-748).
+        const adopted = decided.plan.proposal.milestones[i]?.milestoneId;
+        const named = plannedMilestoneName(decided.plan, i);
+        const found = milestones.find((m) => (adopted ? m.id === adopted : m.name === named));
+        const name = found?.name ?? named ?? `milestone ${i + 1}`;
         if (!found) throw new PlanParkError(`Approved, but couldn't find ${name} to park it`);
         try {
           unwrap(
@@ -300,6 +333,8 @@ export function useSetupFacts(projectId: string, enabled = true) {
   const brief = useBriefStatus(projectId, enabled);
   const plan = useProjectPlan(projectId, enabled);
   const onboarding = useOnboarding(projectId, enabled);
+  // AI-747: a project planned before this path has milestones and no stored plan.
+  const milestones = useMilestones(projectId, enabled);
   const project = projects.data?.find((p) => p.id === projectId);
   const error = projects.error ?? brief.error ?? plan.error ?? onboarding.error ?? null;
   const ready =
@@ -312,6 +347,13 @@ export function useSetupFacts(projectId: string, enabled = true) {
         briefOnDefaultBranch: brief.data.readable ? brief.data.onDefaultBranch : null,
         plan: plan.data.plan,
         onboarding: onboarding.data,
+        // A failed milestones read counts only a stored plan, as before.
+        milestones: milestones.data
+          ? {
+              total: milestones.data.length,
+              approved: milestones.data.filter((m) => m.status === "approved").length,
+            }
+          : null,
       }
     : undefined;
   const retry = () => {
@@ -319,6 +361,7 @@ export function useSetupFacts(projectId: string, enabled = true) {
     void brief.refetch();
     void plan.refetch();
     void onboarding.refetch();
+    void milestones.refetch();
   };
   return {
     facts,

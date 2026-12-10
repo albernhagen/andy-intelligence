@@ -726,6 +726,33 @@ describe("milestone holds in status (AI-306)", () => {
   });
 });
 
+describe("auto-build size hold in status (AI-725)", () => {
+  it("GivenALimitOfS_WhenAnMTicketInReadyIsRead_ThenTheHoldShowsOnlyWhileAutoBuildIsOn", async () => {
+    const ctx = await setup();
+    const big = await ctx.service.create(
+      "ai",
+      { ...story("Big"), size: "M", sizeReason: "two screens" },
+      "andy",
+    );
+    await ctx.tracker.updateTicket(
+      "ai",
+      big.id,
+      { stage: { to: "ready", forced: true, reason: null } },
+      "andy",
+    );
+    const line = async () =>
+      (await ctx.call("status", { ticket: big.key })).data.statusLine.text as string;
+
+    await ctx.tracker.updateProject("ai", { autoBuildMaxSize: "S", autoBuild: false });
+    expect(await line()).not.toContain("auto-build");
+
+    await ctx.tracker.updateProject("ai", { autoBuild: true, buildEnabled: true });
+    expect(await line()).toBe(
+      "Ready · auto-build skips it: size M is above what auto-build takes (size S only); start it by hand",
+    );
+  });
+});
+
 describe("workflow in status (AI-536)", () => {
   it("GivenAStory_WhenStatusIsRead_ThenItCarriesTheTicketPagesStrip", async () => {
     const ctx = await setup();

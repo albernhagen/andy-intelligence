@@ -65,6 +65,7 @@ export const BASELINE_FILES = [
   "lefthook.yml",
   ".claude/settings.json",
   "scripts/format-edited-file.mjs",
+  "scripts/glossary.mjs",
   "docs/plain-writing.md",
   "docs/pre-push-review.md",
 ] as const;
@@ -75,6 +76,33 @@ export const BASELINE_FILES = [
  * A domain test keeps this list equal to the manifest's `ifRepoHas` entries.
  */
 export const CONDITIONAL_BASELINE_FILES = ["scripts/eslint-split.mjs"] as const;
+
+/**
+ * The repo the platform files come from (`platform/baseline/manifest.json` `source`; a domain test
+ * keeps them equal). No platform files PR comes to it: it holds each file at its manifest `from`
+ * path, so its setup reads a file there as present (AI-747).
+ */
+export const BASELINE_SOURCE_REPO = "albernhagen/andy-intelligence";
+
+/**
+ * The every-repo platform files the source repo keeps somewhere else (manifest `from` ≠ `path`;
+ * a domain test keeps them equal). Every other one it holds at the same path.
+ */
+export const BASELINE_SOURCE_PATHS: Readonly<Record<string, string>> = {
+  ".github/workflows/e2e.yml": "template/.github/workflows/e2e.yml",
+  ".github/workflows/agent-run.yml": "template/.github/workflows/agent-run.yml",
+  ".github/workflows/system-security-review.yml":
+    "template/.github/workflows/system-security-review.yml",
+  ".github/dependabot.yml": "template/.github/dependabot.yml",
+  ".github/pull_request_template.md": "template/.github/pull_request_template.md",
+  "docs/plain-writing.md": "platform/procedures/plain-writing.md",
+  "docs/pre-push-review.md": "platform/procedures/pre-push-review.md",
+};
+
+/** Whether `repo` (owner/name, any case) is the platform files' source repo. */
+export function isBaselineSource(repo: string): boolean {
+  return repo.toLowerCase() === BASELINE_SOURCE_REPO.toLowerCase();
+}
 
 /** Whether `path` is a baseline-managed file in any repo that has it (every-repo or conditional). */
 export function isBaselineFile(path: string): boolean {

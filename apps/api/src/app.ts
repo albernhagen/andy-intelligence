@@ -41,6 +41,7 @@ import {
   type SpendNoticeLedger,
   type DependencyBumpLedger,
   type CatchUpLedger,
+  type AutopilotLog,
 } from "@andy/contracts";
 import type { CreatedApp } from "@andy/github";
 import { ALL_PROJECTS, DomainError, bumpLogged, type EmailNotificationsDeps } from "@andy/domain";
@@ -217,6 +218,8 @@ export interface AppDeps {
    * catch-up opens, on its own or by hand, and the Baseline page lists none.
    */
   catchUps?: CatchUpLedger;
+  /** What Autopilot did per project (AI-717, ADR-0247). Unset (tests, local dev): in memory. */
+  autopilotLog?: AutopilotLog;
   /** Per-project baseline config (AI-582, ADR-0217). Unset (tests, local dev): in memory. */
   baselineConfigs?: BaselineConfigStore;
   /**

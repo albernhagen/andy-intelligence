@@ -724,6 +724,24 @@ describe("GitHub webhook receiver", () => {
       ]);
     });
 
+    it("GivenAnOwnedPrNamingNoTicket_WhenItMerges_ThenItsOwnerTicketIsDone", async () => {
+      // AI-730 (ADR-0253): the ticket that owns a PR no ticket named follows its close.
+      const owner = await tracker.createTicket(
+        "ai",
+        {
+          title: "Unowned PR #31: opened by a bot",
+          body: `Repo: ${REPO}\n\nPR: ${REPO}#31`,
+        },
+        "system",
+      );
+      const merged = prPayload();
+      merged.action = "closed";
+      merged.pull_request.state = "closed";
+      merged.pull_request.merged = true;
+      await deliver({ payload: merged, id: "d-unowned" });
+      expect((await tracker.getTicket("ai", owner.id))!.stage).toBe("done");
+    });
+
     it("GivenAFailedDeployOnMainOfACloudRunProject_WhenDelivered_ThenOneFixTicketIsFiled", async () => {
       // AI-726 (ADR-0251): the deploy workflow failing on the default branch files its fix.
       await tracker.updateProject("ai", { deployKind: "cloud-run" });

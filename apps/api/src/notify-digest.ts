@@ -4,6 +4,7 @@ import {
   DigestSettingsPatch,
   WorkTrackerError,
   type DependencyAlerts,
+  type DigestAutopilot,
   type EventActor,
   type SystemReviewAlert,
   type SystemReviewSummary,
@@ -59,6 +60,8 @@ export interface DigestSources {
   summaries?: () => Promise<
     readonly { projectId: string; projectKey: string; summary: SystemReviewSummary }[]
   >;
+  /** A project's Autopilot choices in the last 24 hours (AI-721); absent: none. */
+  autopilot?: (projectId: string) => Promise<readonly DigestAutopilot[]>;
 }
 
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
@@ -90,22 +93,40 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
     }
   };
 
-  const [inbox, plans, breakdowns, interviews, reviews, merges, alerts, systemReviews, summaries] =
-    await Promise.all([
-      settle("needs-you", s.needsYou, null),
-      settle("plans", s.plans, []),
-      settle("breakdowns", s.breakdowns, []),
-      settle("interviews", s.interviews, []),
-      settle("reviews", s.reviews, []),
-      settle("merges", s.merges, { merges: [] }),
-      settle("alerts", s.alerts, { groups: [] }),
-      settle(
-        "system-reviews",
-        s.systemReviews ?? (() => Promise.resolve([])),
-        [] as readonly SystemReviewAlert[],
-      ),
-      settle("summaries", s.summaries ?? (() => Promise.resolve([])), []),
-    ]);
+  const autopilotOf = s.autopilot;
+  const [
+    inbox,
+    plans,
+    breakdowns,
+    interviews,
+    reviews,
+    merges,
+    alerts,
+    systemReviews,
+    summaries,
+    choices,
+  ] = await Promise.all([
+    settle("needs-you", s.needsYou, null),
+    settle("plans", s.plans, []),
+    settle("breakdowns", s.breakdowns, []),
+    settle("interviews", s.interviews, []),
+    settle("reviews", s.reviews, []),
+    settle("merges", s.merges, { merges: [] }),
+    settle("alerts", s.alerts, { groups: [] }),
+    settle(
+      "system-reviews",
+      s.systemReviews ?? (() => Promise.resolve([])),
+      [] as readonly SystemReviewAlert[],
+    ),
+    settle("summaries", s.summaries ?? (() => Promise.resolve([])), []),
+    // AI-721: one log read per project; a project whose log fails is left out.
+    Promise.all(
+      projects.map(async (p) => ({
+        p,
+        entries: autopilotOf ? await settle(`autopilot ${p.id}`, () => autopilotOf(p.id), []) : [],
+      })),
+    ),
+  ]);
 
   const items: DigestItem[] = [];
   // Brief drafts' open questions (AI-502): not in the inbox yet, read off each project.
@@ -194,6 +215,18 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
       link: at(projectId, "/reviews#summary"),
       summary: { projectId, week: summary.week },
     });
+  }
+  for (const { p, entries } of choices) {
+    for (const e of entries) {
+      items.push({
+        kind: "autopilot",
+        project: p.key,
+        label: `${e.what}: ${e.subject}`,
+        line: `${e.reason}${e.undone ? " (you undid it)" : ""}`,
+        link: `${appUrl}${e.href}`,
+        ...(e.undone ? {} : { undo: `${appUrl}${e.undoHref}` }),
+      });
+    }
   }
   for (const m of merges.merges) {
     items.push({

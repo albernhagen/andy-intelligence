@@ -190,6 +190,7 @@ describe("buildDigest handover text", () => {
   } as unknown as Ticket;
   const data: DigestData = {
     project: {
+      id: "ai",
       key: "AI",
       paused: false,
       runsAtOnce: 2,
@@ -217,6 +218,7 @@ describe("buildDigest handover text", () => {
         defaultWorker: "agent",
         executor: "actions",
         planApproval: "none",
+        autoBuildMaxSize: null,
       },
       milestoneHolds: new Map(),
       facts: { canDispatch: true, runnerPresent: false, globalActive: 0, quotaLevel: "ok" },

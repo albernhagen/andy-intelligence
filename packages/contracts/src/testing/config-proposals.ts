@@ -222,6 +222,43 @@ export function configChangeStoreContract(
       expect(await store.getLookupCursor("ops")).toMatchObject({ lastKind: "z-kind" });
     });
 
+    it("GivenAChangeDecidedByAutopilot_WhenReopened_ThenPendingAgainWithNoDecisionOrPr", async () => {
+      const store = await make();
+      const change = pendingConfigChange();
+      await store.createPending(change, 10);
+      const pullRequest = { number: 7, url: "https://github.com/o/r/pull/7" };
+      await store.decide(change.id, "accepted", "autopilot", at, pullRequest);
+
+      const back = await store.reopen(change.id, "autopilot");
+
+      expect(back).toMatchObject({
+        status: "pending",
+        decidedBy: null,
+        decidedAt: null,
+        pullRequest: null,
+      });
+      expect(await store.get(change.id)).toEqual(back);
+    });
+
+    it("GivenAPendingOrSomeoneElsesDecision_WhenReopened_ThenConflictOrNotFound", async () => {
+      const store = await make();
+      const pending = pendingConfigChange();
+      await store.createPending(pending, 10);
+      const andys = pendingConfigChange();
+      await store.createPending(andys, 10);
+      await store.decide(andys.id, "rejected", "andy", at);
+
+      await expect(store.reopen(pending.id, "autopilot")).rejects.toMatchObject({
+        code: "conflict",
+      });
+      await expect(store.reopen(andys.id, "autopilot")).rejects.toMatchObject({
+        code: "conflict",
+      });
+      await expect(store.reopen(crypto.randomUUID(), "autopilot")).rejects.toMatchObject({
+        code: "not_found",
+      });
+    });
+
     it("GivenADecidedOrUnknownChange_WhenDecided_ThenConflictOrNotFound", async () => {
       const store = await make();
       const change = pendingConfigChange();

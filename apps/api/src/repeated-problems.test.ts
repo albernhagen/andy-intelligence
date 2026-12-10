@@ -26,7 +26,11 @@ async function setup() {
     { reviewFindings: log, configChanges: new InMemoryConfigChangeStore() },
   );
   await t.connections.save({ ...createdApp, connectedAt: "2026-11-03T00:00:00Z" });
-  await t.tracker.createProject({ name: "AI", key: "AI", repos: [REPO] });
+  // Autopilot off (AI-717): these tests decide proposals by hand.
+  await t.tracker.updateProject(
+    (await t.tracker.createProject({ name: "AI", key: "AI", repos: [REPO] })).id,
+    { autopilot: false },
+  );
   const post = (token: string | null = "oidc") =>
     t.call(REPEATED_PROBLEMS_PATH, { method: "POST" }, token);
   const seed = (prs: number[], kind = "missing-test") =>

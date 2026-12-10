@@ -41,6 +41,7 @@ export function buildProject(input: NewProject): Project {
     autoRefine: true,
     autoBump: true,
     autoCatchUp: true,
+    autopilot: true,
     autoPlan: true,
     autoPlanState: null,
     systemReviews: { ...DEFAULT_PROJECT_SYSTEM_REVIEWS },
@@ -61,6 +62,7 @@ export function buildProject(input: NewProject): Project {
     runsAtOnce: RUNS_AT_ONCE_DEFAULT,
     paused: false,
     milestonesInOrder: false,
+    autoBuildMaxSize: null,
     lastDispatch: null,
     emailNotifications: true,
     projectPlan: null,
@@ -70,6 +72,7 @@ export function buildProject(input: NewProject): Project {
     ideateChat: null,
     ideateDraft: null,
     milestoneInterview: null,
+    autopilotInterview: null,
     refineChat: null,
     setupMarks: {},
     logoUpdatedAt: null,
@@ -134,7 +137,7 @@ export function buildTicket(
   at: Date,
 ): { ticket: Ticket; events: TicketEvent[] } {
   const t = NewTicket.parse(input);
-  const byPerson = actor !== "system" && !actor.startsWith("agent:");
+  const byPerson = isPersonActor(actor);
   if (!byPerson && t.needsAttention && !t.needsYouReason) {
     throw new Error(`${actor} made a Needs-you ticket without a reason (ADR-0189)`);
   }
@@ -164,6 +167,11 @@ export function buildTicket(
   return { ticket, events: [event(ticket, "created", actor, at, null, { key: ticket.key })] };
 }
 
+/** A person's write (the owner, a user): not the system, an agent or Autopilot (AI-719). */
+export function isPersonActor(actor: EventActor): boolean {
+  return actor !== "system" && actor !== "autopilot" && !actor.startsWith("agent:");
+}
+
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Applies a change; returns the new ticket and its events (none when nothing changed). */
@@ -190,7 +198,7 @@ export function applyTicketChange(
   // ADR-0177: the stored reason belongs to one flag. A write of the flag without a reason drops
   // it, on every write path: the flag was cleared, or the system flagged the ticket for another
   // cause. Only a person writing the same value again (an edit that resends the flag) keeps it.
-  const byPerson = actor !== "system" && !actor.startsWith("agent:");
+  const byPerson = isPersonActor(actor);
   if (
     fields.needsAttention !== undefined &&
     fields.needsYouReason === undefined &&
@@ -204,6 +212,17 @@ export function applyTicketChange(
   if (!byPerson && fields.needsAttention === true && !fields.needsYouReason) {
     throw new Error(
       `ticket ${current.key}: ${actor} flagged it Needs-you without a reason (ADR-0189)`,
+    );
+  }
+  // AI-719: nor may it drop the reason and leave the flag up (MEDI-15 sat flagged with none).
+  if (
+    !byPerson &&
+    fields.needsYouReason === null &&
+    fields.needsAttention === undefined &&
+    current.needsAttention
+  ) {
+    throw new Error(
+      `ticket ${current.key}: ${actor} dropped its Needs-you reason but left the flag (ADR-0189)`,
     );
   }
 

@@ -29,6 +29,7 @@ import {
   type SystemReviewService,
   type PrOutcomes,
   type DeployFixes,
+  type UnownedPullRequests,
   tagReleaseOnMerge,
   type TicketService,
 } from "@andy/domain";
@@ -170,6 +171,11 @@ export interface WebhookDeps {
    * default branch files its fix ticket, a good one notes it. Never throws. Off when unset.
    */
   deployFixes?: Pick<DeployFixes, "workflowRunCompleted"> | null;
+  /**
+   * AI-730 (ADR-0253): PRs no ticket owns. Hourly per project like the PR sweep; a closed PR
+   * naming no ticket cancels its owner ticket. Never throws. Off when unset.
+   */
+  unownedPrs?: Pick<UnownedPullRequests, "maybeSweep" | "closed"> | null;
   now?: () => Date;
 }
 
@@ -237,6 +243,16 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
     try {
       const outcome = await prTickets.apply(record, project);
       log("INFO", "webhook ticket update", { ...fields, ...outcome });
+      // AI-730: a PR naming no ticket closed; the ticket that owned it (if any) has nothing left.
+      const pr = record.pullRequest;
+      if (
+        outcome.result === "ignored" &&
+        outcome.reason === "no_key" &&
+        record.action === "closed" &&
+        !pr.fromFork
+      ) {
+        await deps.unownedPrs?.closed(project, record.repo, pr.number, pr.state === "merged");
+      }
       // AI-626: a PR linked to a ticket merged into the default branch counts on the dashboards.
       if (
         outcome.result === "linked" &&
@@ -600,6 +616,9 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         // AI-537: any delivery from the project may start its hourly PR sweep, waited on ≤ 3 s.
         if (result === "recorded") {
           await bounded("pull request sweep", sweep.maybeSweep(project), project.id);
+          if (deps.unownedPrs) {
+            await bounded("unowned PR sweep", deps.unownedPrs.maybeSweep(project), project.id);
+          }
         }
         if (!synced) {
           return c.json({ error: "update-from-main queueing failed; redeliver to retry" }, 500);
@@ -667,10 +686,18 @@ export const publicRoutes: RouteModule = (app, s) => {
       // AI-518: main moved, so the project's alert groups get their automatic bumps checked even
       // when no one has the inbox open. After the sync, bounded, and never throws.
       // AI-522: and platform manual updates: the source's main moving sweeps every managed project.
-      // Both run side by side, each waited on for at most 3 s.
+      // AI-718: and Autopilot's restarts. All run side by side, each waited on for at most 3 s.
       await Promise.all([
         s.dependencyBumps ? bumpCheck(s.dependencyBumps, projectId) : null,
         s.catchUps ? bounded("manual update check", s.catchUps.moved(projectId), projectId) : null,
+        // AI-718: a commit on main may be what a failed task needed; Autopilot restarts it.
+        s.autopilotTasks
+          ? bounded(
+              "autopilot restarts",
+              s.autopilotTasks.pass(projectId, "main_commit"),
+              projectId,
+            )
+          : null,
       ]);
       return synced;
     },
@@ -715,6 +742,7 @@ export const publicRoutes: RouteModule = (app, s) => {
     systemReviews: s.systemReviews,
     prOutcomes: s.prOutcomes,
     deployFixes: s.deployFixes,
+    unownedPrs: s.unownedPrs,
     prCards: new PrSummaryCards({
       tracker: s.tracker,
       runs: s.deps.runs,

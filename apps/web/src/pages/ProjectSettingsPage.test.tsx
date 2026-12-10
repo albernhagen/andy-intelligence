@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import {
+  ConfigChange,
   DeployKind,
   EnvironmentPolicy,
   ExecutorKind,
@@ -147,6 +148,84 @@ describe("project settings page", () => {
 
     await open(h, "Setup");
     expect(await screen.findByRole("region", { name: "Project plan" })).toBeTruthy();
+  });
+
+  it("GivenAnAutopilotAction_WhenAndyUndoesIt_ThenTheProposalIsPendingAgainAndTheRowSaysUndone", async () => {
+    const h = await withProjects("/p/ai/settings");
+    const change = {
+      id: "c1",
+      entity: "agent_config",
+      entityId: "AGENTS.md",
+      diff: { file: "AGENTS.md" },
+      actor: "agent",
+      reason: "repeated",
+      status: "pending" as const,
+      createdAt: "2026-12-10T10:00:00.000Z",
+      appliedAt: null,
+      projectId: "ai",
+      dedupeKey: "k1",
+    };
+    await h.configChanges.createPending(ConfigChange.parse(change), 10);
+    await h.configChanges.decide("c1", "rejected", "autopilot", "2026-12-10T10:05:00.000Z");
+    await h.autopilotLog.update("ai", () => ({
+      state: {
+        actions: [
+          {
+            id: "a1",
+            projectId: "ai",
+            kind: "reject_config_change",
+            subject: { type: "config_change", id: "c1", title: "Review lesson: edge-case" },
+            reason: "Recommended reject: too generic.",
+            at: "2026-12-10T10:05:00.000Z",
+            pullRequest: null,
+            undoneAt: null,
+            undoneBy: null,
+          },
+        ],
+      },
+      result: null,
+    }));
+
+    const automation = await open(h, "Automation");
+    expect(isOn(automation.getByRole("switch", { name: "Autopilot" }))).toBe(true);
+    const row = await automation.findByRole("listitem", { name: "Autopilot action a1" });
+    expect(row.textContent).toContain("Rejected config proposal: Review lesson: edge-case");
+    await h.user.click(within(row).getByRole("button", { name: "Undo" }));
+
+    await waitFor(() => expect(within(row).queryByText("Undone")).toBeTruthy());
+    expect((await h.configChanges.get("c1"))?.status).toBe("pending");
+  });
+
+  it("GivenARestartedTask_WhenAutopilotActivityShows_ThenItsTicketKeyIsALink", async () => {
+    const h = await withProjects("/p/ai/settings");
+    await h.autopilotLog.update("ai", () => ({
+      state: {
+        actions: [
+          {
+            id: "a2",
+            projectId: "ai",
+            kind: "restart_task",
+            subject: { type: "ticket", id: "t1", title: "AI-712: Fix main" },
+            reason: "Started the build task again: the platform was deployed after it failed.",
+            at: "2026-12-10T10:05:00.000Z",
+            pullRequest: null,
+            undoneAt: null,
+            undoneBy: null,
+            runId: "r2",
+          },
+        ],
+      },
+      result: null,
+    }));
+
+    const automation = await open(h, "Automation");
+    const row = await automation.findByRole("listitem", { name: "Autopilot action a2" });
+    expect(row.textContent).toContain("Started a failed task again: AI-712: Fix main");
+    expect(
+      within(row)
+        .getByRole("link", { name: /AI-712/ })
+        .getAttribute("href"),
+    ).toBe("/p/ai/t/AI-712");
   });
 
   it("GivenStoredSettings_WhenThePageOpens_ThenEverySettingShowsItsValueByName", async () => {
@@ -323,6 +402,32 @@ describe("project settings page", () => {
       buildEnabled: true,
       buildEnabledBy: "andy@example.com",
     });
+  });
+
+  it("GivenAnyByDefault_WhenAndyPicksSmallOnlyThenAnySize_ThenTheLimitIsSavedThenCleared", async () => {
+    const h = await withProjects("/p/ai/settings");
+    const automation = await open(h, "Automation");
+    const group = automation.getByRole("radiogroup", { name: "Largest auto-build size" });
+    expect(picked(group)).toBe("Any size");
+    expect(optionNames(group)).toEqual([
+      "Any size",
+      "Small only",
+      "Small and medium",
+      "Any sized ticket",
+    ]);
+
+    await h.user.click(within(group).getByRole("radio", { name: /^Small only/ }));
+    await waitFor(async () =>
+      expect((await h.tracker.getProject("ai"))?.autoBuildMaxSize).toBe("S"),
+    );
+    await waitFor(() => expect(picked(group)).toBe("Small only"));
+
+    await h.user.click(within(group).getByRole("radio", { name: /^Any size(?!d)/ }));
+    await waitFor(async () =>
+      expect((await h.tracker.getProject("ai"))?.autoBuildMaxSize).toBeNull(),
+    );
+    // The setting never turns auto-build on.
+    expect((await h.tracker.getProject("ai"))?.autoBuild).toBe(false);
   });
 
   it("GivenAProject_WhenAndyChangesSettings_ThenEachSavesThroughThePatchAndShowsTheSavedValue", async () => {

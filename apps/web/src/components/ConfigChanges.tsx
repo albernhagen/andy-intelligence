@@ -5,6 +5,7 @@ import { proposalChange } from "@andy/domain";
 import { ProposalImpact } from "@/components/ProposalImpact";
 import { QueryError } from "@/components/Status";
 import { TicketKey } from "@/components/TicketKey";
+import { WhyYou } from "@/components/inbox/WhyYou";
 import { errorText } from "@/lib/api";
 import {
   useConfigChanges,
@@ -415,6 +416,10 @@ function ConfigChangeCard({
         </p>
       )}
       {diff.success && <ProposalImpact diff={diff.data} projectId={change.projectId} />}
+      {/* AI-721: why Autopilot left it for Andy, or that it decides it on its next pass. */}
+      {change.projectId && (
+        <WhyYou projectId={change.projectId} item={{ type: "config_change", change }} />
+      )}
       <ScopeLine change={change} />
       {diff.success && (
         <>

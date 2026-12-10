@@ -14,6 +14,7 @@ import { BaselineStatus } from "@/components/BaselineStatus";
 import { LogoSettings } from "@/components/LogoSettings";
 import { ProjectMark } from "@/components/ProjectMark";
 import { ClearQuotaIdle } from "@/components/ClearQuotaIdle";
+import { AutopilotActivity } from "@/components/AutopilotActivity";
 import { ConfigHistory } from "@/components/ConfigHistory";
 import { DispatchControls } from "@/components/DispatchControls";
 import { ProjectPlanPanel } from "@/components/ProjectPlan";
@@ -41,6 +42,7 @@ import { showsError } from "@/lib/live";
 import { dateOnly } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
+  AUTO_BUILD_SIZE_OPTIONS,
   DEPLOY_KIND_OPTIONS,
   ENVIRONMENT_OPTIONS,
   MERGE_MODE_OPTIONS,
@@ -196,6 +198,7 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
     case "automation":
       return (
         <Rows label="Automation">
+          <AutopilotSwitch project={project} />
           <MergeModePicker project={project} />
           <PlanApprovalPicker project={project} />
           <AutoRefineSwitch project={project} />
@@ -207,7 +210,9 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
           ))}
           <BuildsSwitch project={project} />
           <AutoBuildSwitch project={project} />
+          <AutoBuildSizePicker project={project} />
           <MilestonesInOrderSwitch project={project} />
+          <AutopilotActivity projectId={project.id} />
         </Rows>
       );
     case "limits":
@@ -354,6 +359,24 @@ function WeeklyReviewSwitch({ project, type }: { project: Project; type: WeeklyR
 }
 
 /**
+ * Autopilot (AI-717, ADR-0247): on, the platform takes the recommended action itself on routine
+ * Needs-you items, logged below with Undo. On by default.
+ */
+function AutopilotSwitch({ project }: { project: Project }) {
+  const update = useUpdateProject(project.id);
+  return (
+    <SwitchRow
+      label={SETTING_LABELS.autopilot}
+      description="Takes the recommended choice on routine Needs-you items for you: today, config proposals are accepted or rejected as their recommendation says. At most 10 a day, each listed under Autopilot activity with Undo. Anything that spends money, touches secrets or cloud settings, merges a file only you merge, or has no recommendation still waits for you. Off: everything waits for you."
+      checked={project.autopilot}
+      disabled={update.isPending}
+      onCheckedChange={(autopilot) => update.mutate({ autopilot })}
+      state={update}
+    />
+  );
+}
+
+/**
  * On: each security alert group with a fix starts its bump ticket in Up next on its own (AI-518),
  * one open per package, at most 3 a day. Off: the inbox row's Start bump is the trigger.
  */
@@ -426,6 +449,25 @@ function AutoBuildSwitch({ project }: { project: Project }) {
       checked={project.autoBuild}
       disabled={update.isPending || !project.buildEnabled}
       onCheckedChange={(autoBuild) => update.mutate({ autoBuild })}
+      state={update}
+    />
+  );
+}
+
+/**
+ * The largest ticket size auto-build starts (AI-725, ADR-0249); larger and unsized Ready tickets
+ * wait for Andy's start, and their status line says so. "Any size" is the stored null.
+ */
+function AutoBuildSizePicker({ project }: { project: Project }) {
+  const update = useUpdateProject(project.id);
+  return (
+    <PickerRow
+      label={SETTING_LABELS.autoBuildMaxSize}
+      description="Which Ready tickets auto-build starts on its own. Bigger or unsized tickets wait for you to start them."
+      value={project.autoBuildMaxSize ?? "any"}
+      options={AUTO_BUILD_SIZE_OPTIONS}
+      disabled={update.isPending}
+      onValueChange={(size) => update.mutate({ autoBuildMaxSize: size === "any" ? null : size })}
       state={update}
     />
   );

@@ -2,8 +2,11 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   BASELINE_FILES,
+  BASELINE_SOURCE_PATHS,
+  BASELINE_SOURCE_REPO,
   CONDITIONAL_BASELINE_FILES,
   NOT_YET_M6,
+  isBaselineSource,
   setupChecklist,
   type RepoFacts,
   type SetupItemKey,
@@ -115,6 +118,23 @@ describe("setupChecklist", () => {
     expect(list.repo).toBeNull();
     expect(statusOf(list, "repo_connected")?.status).toBe("missing");
     expect(statusOf(list, "baseline_merged")?.status).toBe("unknown");
+  });
+
+  it("GivenRepoNames_WhenAskedIfTheSource_ThenOnlyThePlatformFilesSourceIs", () => {
+    expect(isBaselineSource("ALBERNHAGEN/andy-intelligence")).toBe(true);
+    expect(isBaselineSource("albernhagen/widgets")).toBe(false);
+  });
+
+  it("GivenTheBaselineManifest_WhenRead_ThenItsSourceIsTheSourceRepo", () => {
+    const manifest = JSON.parse(
+      readFileSync(new URL("../../../platform/baseline/manifest.json", import.meta.url), "utf8"),
+    ) as { source: string; managed: { path: string; from: string }[] };
+    expect(manifest.source).toBe(BASELINE_SOURCE_REPO);
+    // AI-747: each every-repo file's source path is one the manifest copies it from.
+    for (const path of BASELINE_FILES) {
+      const from = BASELINE_SOURCE_PATHS[path] ?? path;
+      expect(manifest.managed.some((f) => f.path === path && f.from === from)).toBe(true);
+    }
   });
 
   it("GivenTheBaselineManifest_WhenComparedWithBaselineFiles_ThenTheyListTheSameManagedFiles", () => {

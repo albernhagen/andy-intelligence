@@ -132,7 +132,9 @@ export interface FixStartDeps {
 
 /** What `startFixBuild` writes when it can't start: the cause and its two notes. */
 export interface FixStartNotes {
-  cause: "main_red_fix" | "deploy_fix";
+  cause: "main_red_fix" | "deploy_fix" | "bot_pr_fix";
+  /** The daily cap `today` is held to; `MAIN_FIX_DAILY_CAP` when absent (AI-730 has its own). */
+  cap?: number;
   /** The cap is reached. */
   capped: string;
   /** The start was refused (not for want of a slot), with the refusal's words. */
@@ -152,7 +154,7 @@ export async function startFixBuild(
   notes: FixStartNotes,
 ): Promise<void> {
   const { projectId } = ticket;
-  if (today >= MAIN_FIX_DAILY_CAP) {
+  if (today >= (notes.cap ?? MAIN_FIX_DAILY_CAP)) {
     await flagForAndy(deps.tracker, ticket, notes.cause, notes.capped, deps.now());
     log("WARNING", "fix capped", { ...notes.log, ticket: ticket.key, today });
     return;

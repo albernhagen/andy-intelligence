@@ -1,6 +1,6 @@
 # 2026-11-23 — Handover for Andy's product and architecture review (update)
 
-For a fresh session with no chat history. It replaces the state in [2026-11-21-handover-review.md](2026-11-21-handover-review.md); that file's "What went wrong" table still stands. Facts come from MCP `roadmap` and `status`, `git log origin/main` and `gh pr list`, read at 20:40 MST on 2026-11-23. Terms: [glossary](../architecture/glossary.md).
+For a fresh session with no chat history. It replaces the state in [2026-11-21-handover-review.md](2026-11-21-handover-review.md); that file's "What went wrong" table still stands. Facts come from MCP `roadmap` and `status`, `git log origin/main` and `gh pr list`, read at 20:40 MST on 2026-11-23. Terms: [glossary](../architecture/glossary/README.md).
 
 ## 1. Where the build stands
 

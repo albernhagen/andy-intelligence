@@ -1,0 +1,478 @@
+import {
+  InMemoryAutopilotLog,
+  InMemoryWorkTracker,
+  type Run,
+  type RunNeedsYouReason,
+  type Ticket,
+} from "@andy/contracts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AUTOPILOT_ASK_TEXT, AUTOPILOT_LIMITS, Autopilot } from "./autopilot";
+import {
+  AutopilotTasks,
+  MOVE_REASON,
+  NO_CHANGE_SENT_BACK,
+  REASONLESS_CLEARED,
+  failedTaskChoice,
+  moveChoice,
+  type TaskContext,
+} from "./autopilot-tasks";
+import { systemReasonOf } from "./needs-you-reason";
+import { NO_PULL_REQUEST_ERROR } from "./runs";
+import { TicketService } from "./tickets";
+
+const FAILED_AT = "2026-12-10T10:00:00.000Z";
+const NOW = new Date("2026-12-10T12:00:00.000Z");
+const OWNER = "user:u1";
+
+function reason(over: Partial<RunNeedsYouReason> = {}): RunNeedsYouReason {
+  return {
+    kind: "task_failed",
+    step: "build",
+    runId: "run1",
+    reason: "Checks failed.",
+    logUrl: null,
+    at: FAILED_AT,
+    failure: { cause: "checks_failed", evidence: "pnpm test failed", platform: false },
+    ...over,
+  };
+}
+
+/** A flagged ticket, as the rule reads it. */
+function flagged(over: Partial<Ticket> = {}): Ticket {
+  return {
+    id: "t1",
+    key: "AI-1",
+    title: "Thing",
+    stage: "in_progress",
+    archived: false,
+    needsAttention: true,
+    needsYouReason: reason(),
+    sentBackReason: null,
+    ...over,
+  } as Ticket;
+}
+
+const ctx: TaskContext = {
+  enabled: true,
+  undone: new Set(),
+  lastDay: 0,
+  restartedToday: new Set(),
+  sentBack: new Set(),
+  change: { kind: "main_commit", at: NOW },
+  autoRefine: true,
+};
+
+describe("failedTaskChoice", () => {
+  it("GivenAFailedBuildAndAChangeAfterIt_WhenChosen_ThenItRestarts", () => {
+    expect(failedTaskChoice(flagged(), null, ctx)).toEqual({
+      act: true,
+      kind: "restart_task",
+      reason:
+        "Started the build task again: a commit landed on the project's main branch after it failed.",
+    });
+  });
+
+  it.each([
+    ["no change", flagged(), { ...ctx, change: null }],
+    [
+      "a change before the failure",
+      flagged(),
+      { ...ctx, change: { kind: "deploy", at: new Date("2026-12-10T09:00:00.000Z") } },
+    ],
+    [
+      "a platform failure",
+      flagged({
+        needsYouReason: reason({
+          failure: { cause: "sandbox_blocked", evidence: "x", platform: true },
+        }),
+      }),
+      ctx,
+    ],
+    ["a lost task", flagged({ needsYouReason: reason({ kind: "task_lost" }) }), ctx],
+    ["a sync task", flagged({ needsYouReason: reason({ step: "sync" }) }), ctx],
+    ["a cancelled ticket", flagged({ stage: "cancelled" }), ctx],
+    ["an unflagged ticket", flagged({ needsAttention: false }), ctx],
+  ] as const)("GivenNotAutopilotsItem_%s_WhenChosen_ThenNull", (_, ticket, c) => {
+    expect(failedTaskChoice(ticket, null, c as TaskContext)).toBeNull();
+  });
+
+  it.each([
+    ["off", { ...ctx, enabled: false }],
+    ["undone", { ...ctx, undone: new Set(["t1"]) }],
+    ["restarted_once", { ...ctx, restartedToday: new Set(["t1"]) }],
+    ["daily_cap", { ...ctx, lastDay: AUTOPILOT_LIMITS.perDay }],
+  ] as const)("GivenARestartAutopilotMustLeave_WhenChosen_ThenItAsksWith%s", (why, c) => {
+    expect(failedTaskChoice(flagged(), null, c)).toEqual({ act: false, why });
+    expect(AUTOPILOT_ASK_TEXT[why]).toMatch(/\.$/);
+  });
+
+  it("GivenANoChangeManualUpdateThatIsDone_WhenChosen_ThenItEndsWithoutAChange", () => {
+    const choice = failedTaskChoice(flagged(), { catchUpDone: true }, { ...ctx, change: null });
+    expect(choice).toMatchObject({ act: true, kind: "end_no_change" });
+  });
+
+  it("GivenAnyOtherNoChangeBuild_WhenChosen_ThenItGoesBackToRefineOnce", () => {
+    expect(failedTaskChoice(flagged(), { catchUpDone: null }, ctx)).toMatchObject({
+      act: true,
+      kind: "send_back_no_change",
+    });
+    expect(
+      failedTaskChoice(flagged(), { catchUpDone: false }, { ...ctx, sentBack: new Set(["t1"]) }),
+    ).toEqual({
+      act: false,
+      why: "sent_back_once",
+    });
+    expect(
+      failedTaskChoice(flagged({ sentBackReason: "earlier" }), { catchUpDone: null }, ctx),
+    ).toEqual({
+      act: false,
+      why: "sent_back_once",
+    });
+    // Without auto-refine nothing would pick it up: it stays Andy's as before.
+    expect(
+      failedTaskChoice(flagged(), { catchUpDone: null }, { ...ctx, autoRefine: false }),
+    ).toBeNull();
+  });
+});
+
+describe("moveChoice", () => {
+  const stuck = (over: Partial<Ticket> = {}) =>
+    flagged({
+      stage: "verifying",
+      needsYouReason: systemReasonOf("verifying_stuck", "Stuck.", NOW),
+      ...over,
+    });
+
+  it.each(["verifying_stuck", "verifying_moved_by_hand", "verify_cap"] as const)(
+    "GivenAVerifyingTicketFlagged%s_WhenChosen_ThenItMovesToDone",
+    (cause) => {
+      const ticket = stuck({ needsYouReason: systemReasonOf(cause, "x", NOW) });
+      expect(moveChoice(ticket, ctx)).toEqual({
+        act: true,
+        kind: "move_to_done",
+        reason: MOVE_REASON[cause],
+      });
+    },
+  );
+
+  it("GivenATodoFlag_WhenChosen_ThenItStaysAndysAsAHandStep", () => {
+    const todo = flagged({
+      stage: "backlog",
+      needsYouReason: systemReasonOf("todo", "Grant it.", NOW),
+    });
+    expect(moveChoice(todo, ctx)).toEqual({ act: false, why: "hand_step" });
+  });
+
+  it.each([
+    ["off", { ...ctx, enabled: false }],
+    ["undone", { ...ctx, undone: new Set(["t1"]) }],
+    ["daily_cap", { ...ctx, lastDay: AUTOPILOT_LIMITS.perDay }],
+  ] as const)("GivenAMoveAutopilotMustLeave_WhenChosen_ThenItAsksWith%s", (why, c) => {
+    expect(moveChoice(stuck(), c)).toEqual({ act: false, why });
+  });
+
+  it.each([
+    ["a failed task", flagged()],
+    ["a verifying flag that left Verifying", stuck({ stage: "in_progress" })],
+    [
+      "a flag whose action isn't a move",
+      stuck({ needsYouReason: systemReasonOf("verify_failed", "x", NOW) }),
+    ],
+  ] as const)("GivenNotAMoveFlag_%s_WhenChosen_ThenNull", (_, ticket) => {
+    expect(moveChoice(ticket, ctx)).toBeNull();
+  });
+});
+
+describe("AutopilotTasks", () => {
+  let clock: number;
+  let tracker: InMemoryWorkTracker;
+  let store: InMemoryAutopilotLog;
+  let failedRun: Partial<Run>;
+  let active: Partial<Run>[];
+  let runs: {
+    start: ReturnType<typeof vi.fn>;
+    get: ReturnType<typeof vi.fn>;
+    activeForTicket: ReturnType<typeof vi.fn>;
+    cancelForTicket: ReturnType<typeof vi.fn>;
+  };
+  let catchUpDone: boolean | null;
+  let tasks: AutopilotTasks;
+  let autopilot: Autopilot;
+  let ticket: Ticket;
+
+  const now = () => new Date(clock);
+
+  async function flag(r: RunNeedsYouReason = reason({ runId: "run1" })): Promise<void> {
+    await tracker.updateTicket(
+      "ai",
+      ticket.id,
+      { fields: { needsAttention: true, needsYouReason: r } },
+      "system",
+    );
+  }
+
+  const current = async () => (await tracker.getTicket("ai", ticket.id))!;
+
+  beforeEach(async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    clock = NOW.getTime();
+    tracker = new InMemoryWorkTracker(now);
+    await tracker.createProject({ name: "Andy", key: "AI", repos: ["o/r"] });
+    ticket = await tracker.createTicket("ai", { type: "feature", title: "Thing" }, OWNER);
+    await tracker.updateTicket(
+      "ai",
+      ticket.id,
+      { stage: { to: "in_progress", forced: true, reason: null } },
+      OWNER,
+    );
+    await flag();
+    store = new InMemoryAutopilotLog();
+    failedRun = { id: "run1", step: "build", error: "Checks failed.", branch: "ai-1/x" };
+    active = [];
+    catchUpDone = null;
+    runs = {
+      start: vi.fn(async () => {
+        await tracker.updateTicket(
+          "ai",
+          ticket.id,
+          { fields: { needsAttention: false, needsYouReason: null } },
+          "system",
+        );
+        active = [{ id: "run2" }];
+        return { id: "run2" };
+      }),
+      get: vi.fn(async () => failedRun),
+      activeForTicket: vi.fn(async () => active),
+      cancelForTicket: vi.fn(async () => {
+        active = [];
+        return [];
+      }),
+    };
+    const tickets = new TicketService(tracker, null, null, now);
+    tasks = new AutopilotTasks(
+      tracker,
+      store,
+      runs as unknown as ConstructorParameters<typeof AutopilotTasks>[2],
+      tickets,
+      { doneFor: async () => catchUpDone },
+      now,
+    );
+    autopilot = new Autopilot(
+      tracker,
+      store,
+      {
+        listPending: async () => [],
+        decideMany: async () => ({ changes: [], pullRequest: null, failed: [] }),
+      },
+      {
+        get: async () => null,
+        reopen: async () => undefined as never,
+        listPending: async () => [],
+      },
+      null,
+      now,
+    );
+    autopilot.onTicketUndo((p, a, actor) => tasks.putBack(p, a, actor));
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("GivenAFailedTaskAndACommitOnMain_WhenPassed_ThenItRestartsOnceLoggedWithTheTask", async () => {
+    const [action] = await tasks.pass("ai", "main_commit");
+    expect(runs.start).toHaveBeenCalledWith("ai", ticket.id, "build");
+    expect(action).toMatchObject({
+      kind: "restart_task",
+      runId: "run2",
+      subject: { type: "ticket", id: ticket.id, title: "AI-1: Thing" },
+    });
+    expect((await autopilot.view("ai")).actions).toHaveLength(1);
+    const comments = (await tracker.listEvents("ai", ticket.id)).filter(
+      (e) => e.kind === "comment",
+    );
+    expect(comments.at(-1)?.body).toContain("Autopilot: Started the build task again");
+  });
+
+  it("GivenTheRestartFailedAgain_WhenTheTaskEnds_ThenTheTicketSaysWhyOnceAndIsNotRestartedToday", async () => {
+    await tasks.pass("ai", "main_commit");
+    clock += 60_000;
+    await flag(reason({ runId: "run3", at: now().toISOString() }));
+    clock += 60_000;
+    await tasks.pass("ai", null);
+    await tasks.pass("ai", null);
+    const notes = (await tracker.listEvents("ai", ticket.id)).filter(
+      (e) => e.kind === "comment" && e.body?.includes(AUTOPILOT_ASK_TEXT.restarted_once),
+    );
+    expect(notes).toHaveLength(1);
+    expect(await tasks.pass("ai", "deploy")).toEqual([]);
+    expect(runs.start).toHaveBeenCalledTimes(1);
+    expect((await current()).needsAttention).toBe(true);
+  });
+
+  it("GivenTheStartIsRefused_WhenPassed_ThenTheSlotIsGivenBackAndTheTicketStaysFlagged", async () => {
+    runs.start.mockRejectedValueOnce(new Error("build cap"));
+    expect(await tasks.pass("ai", "main_commit")).toEqual([]);
+    expect((await autopilot.view("ai")).actions).toEqual([]);
+    expect((await current()).needsAttention).toBe(true);
+  });
+
+  it("GivenTheCommentFailsAfterTheStart_WhenPassed_ThenTheRestartStaysLoggedWithUndo", async () => {
+    vi.spyOn(tracker, "addComment").mockRejectedValueOnce(new Error("tracker blip"));
+    const [action] = await tasks.pass("ai", "main_commit");
+    expect(action?.runId).toBe("run2");
+    expect((await autopilot.view("ai")).actions).toMatchObject([{ runId: "run2" }]);
+  });
+
+  it("GivenADeployThatFinishedBeforeTheFailure_WhenPassed_ThenNothingRestarts", async () => {
+    expect(await tasks.pass("ai", "deploy", new Date("2026-12-10T09:00:00.000Z"))).toEqual([]);
+    expect(runs.start).not.toHaveBeenCalled();
+  });
+
+  it("GivenAutopilotOff_WhenPassed_ThenNothingStarts", async () => {
+    await tracker.updateProject("ai", { autopilot: false });
+    expect(await tasks.pass("ai", "main_commit")).toEqual([]);
+    expect(runs.start).not.toHaveBeenCalled();
+  });
+
+  it("GivenAnUndoWhileTheRestartRuns_WhenUndone_ThenTheTaskIsCancelledAndTheFlagIsBack", async () => {
+    const [action] = await tasks.pass("ai", "main_commit");
+    await autopilot.undo("ai", action!.id, OWNER);
+    expect(runs.cancelForTicket).toHaveBeenCalledWith("ai", ticket.id);
+    expect(await current()).toMatchObject({
+      needsAttention: true,
+      needsYouReason: { runId: "run1" },
+    });
+    // Never restarted again after Andy's Undo.
+    expect(await tasks.pass("ai", "deploy")).toEqual([]);
+  });
+
+  it("GivenTheRestartEnded_WhenUndone_ThenUndoIsRefused", async () => {
+    const [action] = await tasks.pass("ai", "main_commit");
+    active = [];
+    await expect(autopilot.undo("ai", action!.id, OWNER)).rejects.toThrow(/already ended/);
+    expect((await autopilot.view("ai")).actions[0]?.undoneAt).toBeNull();
+  });
+
+  describe("a build that found nothing to change", () => {
+    beforeEach(async () => {
+      failedRun = { id: "run1", step: "build", error: NO_PULL_REQUEST_ERROR, branch: null };
+      await flag(
+        reason({
+          reason: NO_PULL_REQUEST_ERROR,
+          failure: { cause: "result_rejected", evidence: NO_PULL_REQUEST_ERROR, platform: false },
+        }),
+      );
+    });
+
+    it("GivenADoneManualUpdate_WhenATaskEnds_ThenItMovesToDone", async () => {
+      catchUpDone = true;
+      const [action] = await tasks.pass("ai", null);
+      expect(action?.kind).toBe("end_no_change");
+      expect(await current()).toMatchObject({ stage: "done", needsAttention: false });
+      await autopilot.undo("ai", action!.id, OWNER);
+      expect(await current()).toMatchObject({ stage: "in_progress", needsAttention: true });
+    });
+
+    it("GivenTwoPassesAtOnce_WhenBothSeeTheDoneManualUpdate_ThenItIsEndedOnce", async () => {
+      catchUpDone = true;
+      const [a, b] = await Promise.all([tasks.pass("ai", null), tasks.pass("ai", "main_commit")]);
+      expect([...a, ...b]).toHaveLength(1);
+      expect((await autopilot.view("ai")).actions).toHaveLength(1);
+      expect(await current()).toMatchObject({ stage: "done", needsAttention: false });
+    });
+
+    it("GivenAnyOther_WhenATaskEnds_ThenItGoesBackToRefineWithThatReasonOnce", async () => {
+      const [action] = await tasks.pass("ai", null);
+      expect(action?.kind).toBe("send_back_no_change");
+      const t = await current();
+      expect(t).toMatchObject({
+        stage: "backlog",
+        needsAttention: false,
+        sentBackReason: NO_CHANGE_SENT_BACK,
+      });
+      expect(t.upNextRank).not.toBeNull();
+      expect(runs.start).not.toHaveBeenCalled();
+    });
+
+    it("GivenABuildThatPushedABranch_WhenATaskEnds_ThenItIsLeftForAndy", async () => {
+      failedRun = { ...failedRun, branch: "ai-1/x" };
+      expect(await tasks.pass("ai", null)).toEqual([]);
+    });
+  });
+
+  describe("a flag whose only action is a move to Done", () => {
+    beforeEach(async () => {
+      await tracker.updateTicket(
+        "ai",
+        ticket.id,
+        {
+          fields: {
+            needsAttention: true,
+            needsYouReason: systemReasonOf("verifying_stuck", "Stuck.", now()),
+          },
+          stage: { to: "verifying", forced: true, reason: null },
+        },
+        OWNER,
+      );
+    });
+
+    it("GivenAutopilotOn_WhenPassed_ThenItMovesToDoneLoggedAndUndoMovesItBack", async () => {
+      const [action] = await tasks.pass("ai", null);
+      expect(action).toMatchObject({ kind: "move_to_done", reason: MOVE_REASON.verifying_stuck });
+      expect(await current()).toMatchObject({ stage: "done", needsAttention: false });
+      await autopilot.undo("ai", action!.id, OWNER);
+      expect(await current()).toMatchObject({
+        stage: "verifying",
+        needsAttention: true,
+        needsYouReason: { kind: "system", cause: "verifying_stuck" },
+      });
+      // Never moved again after Andy's Undo.
+      expect(await tasks.pass("ai", "deploy")).toEqual([]);
+    });
+
+    it("GivenTwoPassesAtOnce_WhenBothSeeIt_ThenItMovesOnce", async () => {
+      const [a, b] = await Promise.all([tasks.pass("ai", null), tasks.pass("ai", "deploy")]);
+      expect([...a, ...b]).toHaveLength(1);
+      expect((await autopilot.view("ai")).actions).toHaveLength(1);
+    });
+
+    it("GivenAutopilotOff_WhenPassed_ThenItStaysFlagged", async () => {
+      await tracker.updateProject("ai", { autopilot: false });
+      expect(await tasks.pass("ai", null)).toEqual([]);
+      expect(await current()).toMatchObject({ stage: "verifying", needsAttention: true });
+    });
+  });
+
+  describe("a flag with no reason", () => {
+    /** The pre-AI-719 dispatch write: the reason dropped, the flag left up (MEDI-15). */
+    async function dropReason(): Promise<void> {
+      const t = await current();
+      vi.spyOn(tracker, "listTickets").mockResolvedValueOnce([{ ...t, needsYouReason: null }]);
+    }
+
+    it("GivenTheSystemsFlagLostItsReason_WhenPassed_ThenItIsClearedWithAComment", async () => {
+      await dropReason();
+      await tasks.pass("ai", null);
+      expect(await current()).toMatchObject({ needsAttention: false, needsYouReason: null });
+      const comments = (await tracker.listEvents("ai", ticket.id)).filter(
+        (e) => e.kind === "comment",
+      );
+      expect(comments.at(-1)?.body).toBe(REASONLESS_CLEARED.idle);
+    });
+
+    it("GivenOpenQuestions_WhenPassed_ThenTheyBecomeTheReason", async () => {
+      await tracker.askQuestion("ai", ticket.id, { text: "Which?" }, "system");
+      await dropReason();
+      await tasks.pass("ai", null);
+      expect(await current()).toMatchObject({
+        needsAttention: true,
+        needsYouReason: { kind: "system", cause: "questions" },
+      });
+    });
+
+    it("GivenAPersonFlaggedIt_WhenPassed_ThenItStays", async () => {
+      await tracker.updateTicket("ai", ticket.id, { fields: { needsAttention: false } }, "system");
+      await tracker.updateTicket("ai", ticket.id, { fields: { needsAttention: true } }, OWNER);
+      await tasks.pass("ai", null);
+      expect(await current()).toMatchObject({ needsAttention: true, needsYouReason: null });
+    });
+  });
+});

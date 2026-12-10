@@ -10,6 +10,7 @@ import { Loading, QueryError } from "@/components/Status";
 import { toast } from "@/components/ui/toast";
 import {
   PlanParkError,
+  plannedLabels,
   useApprovePlan,
   usePlanChat,
   useSendBackPlan,
@@ -17,6 +18,7 @@ import {
   useStartPlanTask,
 } from "@/lib/setup-queries";
 import { MainButton, StepCard } from "./StepCard";
+import { useMilestones } from "@/lib/queries";
 import { Markdown, InlineMarkdown } from "@/components/Markdown";
 import { MarkdownTextarea } from "@/components/MarkdownTextarea";
 
@@ -249,6 +251,10 @@ export function approveLabel(choices: readonly Choice[]): string {
 /** Step 4: each milestone approved or parked, or the whole plan sent back with a note. */
 export function ApproveStep({ projectId, plan }: { projectId: string; plan: ProjectPlan }) {
   const milestones = plan.proposal.milestones;
+  // AI-748: adopted items show the existing milestone's name; new ones the number they will get.
+  const existing = useMilestones(projectId).data;
+  const labels = plannedLabels(plan, existing);
+  const creating = labels.filter((l) => !l.adopted).length;
   // Choices belong to one proposal: a plan Claude changed starts again from "approve" each.
   const [picked, setPicked] = useState<{ at: string; choices: Choice[] }>({ at: "", choices: [] });
   const choices: Choice[] =
@@ -277,7 +283,7 @@ export function ApproveStep({ projectId, plan }: { projectId: string; plan: Proj
   const go = () => {
     const parked = choices.flatMap((c, i) => (c === "park" ? [i] : []));
     approve.mutate(
-      { plan, parked },
+      { parked },
       {
         onSuccess: (r) =>
           toast({
@@ -307,7 +313,7 @@ export function ApproveStep({ projectId, plan }: { projectId: string; plan: Proj
           )}
           <MainButton onClick={go} disabled={busy || noting}>
             {resuming
-              ? `Finish approval: ${plan.epicIds.length} of ${milestones.length} done`
+              ? `Finish approval: ${plan.epicIds.length} of ${creating} done`
               : approveLabel(choices)}
           </MainButton>
         </>
@@ -320,37 +326,45 @@ export function ApproveStep({ projectId, plan }: { projectId: string; plan: Proj
         aria-label="Milestones"
         className="divide-y divide-border rounded-md border border-border"
       >
-        {milestones.map((m, i) => (
-          <li key={i} className="flex flex-wrap items-start justify-between gap-2 p-3">
-            <div className="min-w-0 flex-1 space-y-0.5">
-              <p className="font-medium">
-                M{i + 1}: {m.title}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                <InlineMarkdown>{m.goal}</InlineMarkdown> {m.slices.length} tickets.
-              </p>
-              {m.case && (
-                // ADR-0149: approving the plan approves its milestones, so each case shows here.
+        {milestones.map((m, i) => {
+          const named = labels[i] ?? { label: m.title, adopted: false, parked: false };
+          return (
+            <li key={i} className="flex flex-wrap items-start justify-between gap-2 p-3">
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <p className="font-medium">{named.label}</p>
+                {named.adopted && (
+                  <p className="text-xs text-muted-foreground">
+                    {named.parked
+                      ? "Adopts this parked milestone: approval approves it and creates no new epic."
+                      : "Adopts this existing milestone: approval creates no new epic for it."}
+                  </p>
+                )}
                 <p className="text-xs text-muted-foreground">
-                  Serves: {m.case.serves}. Expected return: {m.case.expectedReturn} Cheapest test:{" "}
-                  {m.case.cheapestTest}
+                  <InlineMarkdown>{m.goal}</InlineMarkdown> {m.slices.length} tickets.
                 </p>
+                {m.case && (
+                  // ADR-0149: approving the plan approves its milestones, so each case shows here.
+                  <p className="text-xs text-muted-foreground">
+                    Serves: {m.case.serves}. Expected return: {m.case.expectedReturn} Cheapest test:{" "}
+                    {m.case.cheapestTest}
+                  </p>
+                )}
+              </div>
+              {!resuming && (
+                <Segmented
+                  label={named.label}
+                  value={choices[i]!}
+                  options={[
+                    { value: "approve", label: "Approve" },
+                    { value: "park", label: "Park" },
+                  ]}
+                  onChange={(c) => setChoices(choices.map((x, j) => (j === i ? c : x)))}
+                  className="rounded-md border border-border p-0.5"
+                />
               )}
-            </div>
-            {!resuming && (
-              <Segmented
-                label={`M${i + 1}: ${m.title}`}
-                value={choices[i]!}
-                options={[
-                  { value: "approve", label: "Approve" },
-                  { value: "park", label: "Park" },
-                ]}
-                onChange={(c) => setChoices(choices.map((x, j) => (j === i ? c : x)))}
-                className="rounded-md border border-border p-0.5"
-              />
-            )}
-          </li>
-        ))}
+            </li>
+          );
+        })}
       </ol>
       {!resuming && <PlanQuestions projectId={projectId} plan={plan} />}
       {chatOn && (

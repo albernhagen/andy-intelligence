@@ -9,6 +9,7 @@ import {
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_ROUTE, MAX_REFINE_RUNS_PER_TICKET, RunService, refinePrompt } from "./runs";
+import { questionsReason, systemReasonOf } from "./needs-you-reason";
 import { confirmPrice, DEFAULT_MODEL_CATALOG, refreshCatalog } from "./model-catalog";
 import { MAX_ACTIVE_RUNS_GLOBAL, MAX_ACTIVE_RUNS_QUOTA_UNKNOWN } from "./dispatch-caps";
 import { WorkflowExecutor } from "./test-executor";
@@ -572,6 +573,56 @@ describe("RunService", () => {
         dorStatus: "not_met",
       });
       expect((await runs.get(run.id))?.status).toBe("succeeded");
+    });
+
+    it("GivenAFlaggedTicket_WhenARefineTaskStarts_ThenTheFlagGoesWithItsReason", async () => {
+      // AI-719: dropping only the reason left MEDI-15 in Needs-you with none.
+      await tracker.updateTicket(
+        projectId,
+        ticketId,
+        {
+          fields: {
+            needsAttention: true,
+            needsYouReason: {
+              kind: "task_failed",
+              step: "refine",
+              runId: "old-run",
+              reason: "It failed.",
+              logUrl: null,
+              at: "2026-12-01T00:00:00.000Z",
+            },
+          },
+        },
+        "system",
+      );
+      await service.start(projectId, ticketId, "refine");
+      expect(await tracker.getTicket(projectId, ticketId)).toMatchObject({
+        needsAttention: false,
+        needsYouReason: null,
+      });
+    });
+
+    it.each([
+      ["open questions", questionsReason(new Date())],
+      ["a hand step", systemReasonOf("todo", "Grant the App permission.", new Date())],
+    ])("GivenAFlagForAndy_%s_WhenARefineTaskStarts_ThenItStays", async (_, reason) => {
+      await tracker.updateTicket(
+        projectId,
+        ticketId,
+        { fields: { needsAttention: true, needsYouReason: reason } },
+        "system",
+      );
+      await service.start(projectId, ticketId, "refine");
+      expect(await tracker.getTicket(projectId, ticketId)).toMatchObject({
+        needsAttention: true,
+        needsYouReason: { cause: reason.cause },
+      });
+    });
+
+    it("GivenAPersonsOwnFlag_WhenARefineTaskStarts_ThenItStays", async () => {
+      await tracker.updateTicket(projectId, ticketId, { fields: { needsAttention: true } }, "andy");
+      await service.start(projectId, ticketId, "refine");
+      expect((await tracker.getTicket(projectId, ticketId))?.needsAttention).toBe(true);
     });
 
     it("GivenAReportReplayedAfterACrashBeforeTheRunWasClosed_WhenReportedAgain_ThenQuestionsAreNotDuplicated", async () => {

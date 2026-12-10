@@ -50,6 +50,7 @@ import {
   type Question,
   type SettledAnswer,
   type Route,
+  type NeedsYouCause,
   type Run,
   type RunExecutor,
   type RunContextResponse,
@@ -293,6 +294,10 @@ export interface RunResult {
   executorError?: string | null;
 }
 
+/** A build's error when it finished with a valid result and no PR (AI-718 reads it). */
+export const NO_PULL_REQUEST_ERROR =
+  "It finished without opening a pull request (no changes, or the PR couldn't be opened).";
+
 /** Refine's `sentBackReason` after a build failed its checks twice (AI-654): ≤ 300 characters. */
 export function sentBackLine(evidence: string): string {
   const line = `Its build failed its checks twice: ${evidence.replace(/\s+/g, " ").trim()}`;
@@ -320,6 +325,16 @@ export interface RouteFallback {
 /** What a run keeps of the routes passed over (`Run.routeSkips`). */
 const routeSkips = (resolved: ResolvedRoute): RouteSkip[] =>
   resolved.skipped.map((s) => ({ route: s.route, reason: s.reason.slice(0, 300) }));
+
+/** System causes a new refine or plan task replaces, so its start clears them (AI-719). */
+const TASK_REPLACED_CAUSES: ReadonlySet<NeedsYouCause> = new Set<NeedsYouCause>([
+  "refine_cap",
+  "build_cap",
+  "start_failed",
+  "plan_review",
+  "plan_rejected",
+  "not_ready",
+]);
 
 export class RunService {
   constructor(
@@ -1382,7 +1397,7 @@ export class RunService {
       throw err;
     }
     if (startable === "build") await this.markInProgress(ticket);
-    else if (ticket.needsYouReason) await this.dropNeedsYouReason(ticket);
+    else if (ticket.needsAttention) await this.clearStaleFlag(ticket);
     return dispatched;
   }
 
@@ -2824,8 +2839,7 @@ export class RunService {
         log("WARNING", "build result rejected", { runId: run.id, issues });
       error = `Its result was rejected (${issues.join("; ")}).`;
     } else if (!pullRequest) {
-      error =
-        "It finished without opening a pull request (no changes, or the PR couldn't be opened).";
+      error = NO_PULL_REQUEST_ERROR;
     }
     const neededPackages = parsed.success ? parsed.data.neededPackages : [];
     // AI-386: the build stopped for packages its plan didn't name; that, not a missing PR, is why.
@@ -2908,15 +2922,22 @@ export class RunService {
   }
 
   /**
-   * A new task was dispatched: an older failed task's reason no longer says why the ticket waits
-   * (ADR-0177). The flag itself stays. Logs, never throws: the run is dispatched either way.
+   * A new refine or plan task was dispatched: the older flag no longer says why the ticket waits
+   * (ADR-0177), and the task now works on it. AI-719: the flag goes with its reason (dropping only
+   * the reason left MEDI-15 in Needs-you with none); the task flags it again if it needs Andy.
+   * Only flags the new task replaces: a failed task, or a refine, plan or start step's own system
+   * cause. Any other flag (a `todo` hand step, a person's flag, open questions, Verifying) keeps its
+   * reason and stays. Logs, never throws: the run is dispatched either way.
    */
-  private async dropNeedsYouReason(ticket: Ticket): Promise<void> {
+  private async clearStaleFlag(ticket: Ticket): Promise<void> {
+    const r = ticket.needsYouReason;
+    if (!r) return;
+    if (r.kind === "system" && !TASK_REPLACED_CAUSES.has(r.cause)) return;
     try {
       await this.tracker.updateTicket(
         ticket.projectId,
         ticket.id,
-        { fields: { needsYouReason: null } },
+        { fields: { needsAttention: false, needsYouReason: null } },
         "system",
       );
     } catch (err) {
