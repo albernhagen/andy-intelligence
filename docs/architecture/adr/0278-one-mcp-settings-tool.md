@@ -7,7 +7,7 @@ amends: 0148 (settings parity is per setting, not per tool name), 0277 (`set_aut
 
 # 0278 — One MCP settings tool
 
-AI-780, epic AI-764. MCP had 157 tools, 31 of them one `set_*` per setting. Each new setting added a tool, a description and a parity entry. Andy's rule stays: MCP can do what the web does; it just does it through fewer, general tools.
+AI-780, epic AI-764. MCP had 159 tools, 31 of them one `set_*` per setting. Each new setting added a tool, a description and a parity entry. Andy's rule stays: MCP can do what the web does; it just does it through fewer, general tools.
 
 ## Decision Outcome
 
