@@ -11,7 +11,7 @@ export class SyncFlags {
   constructor(
     private readonly tracker: Pick<
       WorkTracker,
-      "updateTicket" | "addComment" | "listQuestions" | "getTicketByKey"
+      "updateTicket" | "addComment" | "listQuestions" | "getTicketByKey" | "getLatestPullRequest"
     >,
     private readonly host: Pick<CodeHost, "getPullRequest" | "headContains"> | null,
     private readonly now: () => Date = () => new Date(),
@@ -28,6 +28,9 @@ export class SyncFlags {
       const key = ticketKeyFor(project.key, event);
       const ticket = key ? await this.tracker.getTicketByKey(project.id, key) : null;
       if (!ticket || !syncFlagFor(ticket, event.number)) return false;
+      // The ticket's own PR only: a PR naming another ticket's key can't clear its flag.
+      const linked = await this.tracker.getLatestPullRequest(project.id, ticket.id);
+      if (linked?.number !== event.number || linked.url !== event.url) return false;
       const pr = await this.host.getPullRequest(repo, event.number);
       if (!pr || pr.url !== event.url) return false;
       const contains =

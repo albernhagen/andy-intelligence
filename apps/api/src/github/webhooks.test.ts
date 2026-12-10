@@ -584,6 +584,12 @@ describe("GitHub webhook receiver", () => {
       // AI-786: PR 725 showed "conflicts" after its thread merged main by hand.
       const t = await inProgressTicket();
       const pr = hostPr();
+      await tracker.linkPullRequest(
+        "ai",
+        t.id,
+        { number: 31, url: pr.url, state: "open" },
+        "system",
+      );
       const at = clock.toISOString();
       const reason = { kind: "system", cause: "sync_stopped", note: "Stopped on PR #31.", at };
       const fields = { needsAttention: true, needsYouReason: reason } as never;

@@ -558,9 +558,19 @@ describe("SyncRuns", () => {
 
       host.pullRequests.get(50)!.pullRequest.headSha = sha("d");
       const read = vi.spyOn(host, "getPullRequest");
+      const flagged = (await tracker.getTicket(projectId, pr.ticket.id))!.needsYouReason!;
       expect(await sync.prPushed(project, REPO.fullName, withKey)).toBe(true);
       expect(read).toHaveBeenCalledTimes(1);
       expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(false);
+      // AI-786 review: a PR that names the ticket's key but isn't its linked PR clears nothing,
+      // even a flag whose note names no PR.
+      const fields = { needsAttention: true, needsYouReason: { ...flagged, note: "The PR." } };
+      await tracker.updateTicket(projectId, pr.ticket.id, { fields }, "system");
+      const other = { ...withKey, number: 77, url: `${REPO.url}/pull/77` };
+      expect(await sync.prPushed(project, REPO.fullName, other)).toBe(false);
+      expect(read).toHaveBeenCalledTimes(1);
+      const off = { fields: { needsAttention: false } };
+      await tracker.updateTicket(projectId, pr.ticket.id, off, "system");
       // An unflagged ticket costs no read.
       expect(await sync.prPushed(project, REPO.fullName, withKey)).toBe(false);
       expect(read).toHaveBeenCalledTimes(1);
