@@ -87,6 +87,8 @@ export const CONFIG_PROPOSAL_LIMITS = {
   autoSweepIntervalMs: 10 * 60_000,
   /** An automatic sweep's caller waits this long at most; the sweep then counts as failed. */
   autoSweepTimeoutMs: 5_000,
+  /** AI-717: the step after a sweep (Autopilot's pass) is waited on this long at most. */
+  afterSweepTimeoutMs: 60_000,
   /** After a failed or timed-out automatic sweep, the next one waits this long at least. */
   autoSweepRetryMs: 60_000,
 } as const;
@@ -301,6 +303,8 @@ function log(message: string, fields: Record<string, unknown>) {
 export class ConfigProposals {
   private readonly lastSweep = new Map<string, number>();
   private readonly lastAutoSweep = new Map<string, number>();
+  /** Projects whose step after the sweep (Autopilot's pass) is running. */
+  private readonly passing = new Set<string>();
   /** Projects with an automatic sweep still running (a timed-out one included). */
   private readonly autoSweeping = new Set<string>();
 
@@ -347,13 +351,14 @@ export class ConfigProposals {
     if (this.autoSweeping.has(projectId)) return null;
     this.lastAutoSweep.set(projectId, nowMs);
     this.autoSweeping.add(projectId);
-    const sweeping = this.run(projectId);
-    // AI-717: Autopilot's pass runs once the sweep is done, outside the time box, so a slow
-    // pass never fails the sweep and a sweep that outlasts the time box still gets its pass.
-    const passed = sweeping
-      .then(() => this.afterSweep?.(projectId))
-      .catch(() => undefined)
-      .finally(() => this.autoSweeping.delete(projectId));
+    const sweeping = this.run(projectId).finally(() => this.autoSweeping.delete(projectId));
+    // AI-717: Autopilot's pass runs once the sweep is done, outside the sweep's time box and
+    // lock, so a slow pass never fails or holds the sweep, and a sweep that outlasts the time box
+    // still gets its pass. A failed sweep has no pass (its failure is logged below).
+    const passed = sweeping.then(
+      () => this.passAfterSweep(projectId),
+      () => undefined,
+    );
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new Error("timed out")), this.limits.autoSweepTimeoutMs);
@@ -377,6 +382,30 @@ export class ConfigProposals {
   }
 
   /**
+   * The step after a sweep (Autopilot's pass, AI-717), one at a time per project and waited on
+   * for `afterSweepTimeoutMs` at most: past it the guard is released (the pass may still finish;
+   * its slots are taken in transactions, so a second pass can't double-act). Never throws: a
+   * failure or timeout is logged.
+   */
+  private async passAfterSweep(projectId: string): Promise<void> {
+    const step = this.afterSweep;
+    if (!step || this.passing.has(projectId)) return;
+    this.passing.add(projectId);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("timed out")), this.limits.afterSweepTimeoutMs);
+    });
+    try {
+      await Promise.race([step(projectId), timeout]);
+    } catch (err) {
+      log("step after the sweep failed", { projectId, error: String(err) });
+    } finally {
+      clearTimeout(timer);
+      this.passing.delete(projectId);
+    }
+  }
+
+  /**
    * Reads the project's recent findings and ended agent tasks, and writes a pending proposal
    * per repeated finding kind and per repeated task cause (at most `maxNewPerSweep` each). A
    * second sweep of the project within `minSweepIntervalMs` reads nothing (`throttled`).
@@ -389,7 +418,7 @@ export class ConfigProposals {
     }
     this.lastSweep.set(projectId, nowMs);
     const swept = await this.run(projectId);
-    await this.afterSweep?.(projectId);
+    await this.passAfterSweep(projectId);
     return swept;
   }
 

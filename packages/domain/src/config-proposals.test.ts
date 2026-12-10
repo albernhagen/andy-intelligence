@@ -440,6 +440,39 @@ describe("ConfigProposals", () => {
     expect(after).toHaveBeenCalledTimes(2);
   });
 
+  it("GivenAHungStepAfterTheSweep_WhenALaterEventLands_ThenTheNextSweepStillRuns", async () => {
+    vi.useFakeTimers();
+    try {
+      const { service, findings, projectId, advance } = await setup();
+      const after = vi.fn(() => new Promise<void>(() => {}));
+      service.onSwept(after);
+      const recent = vi.spyOn(findings, "recent");
+
+      const first = service.autoSweep(projectId);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await first).not.toBeNull();
+
+      advance(10 * 60_000);
+      const second = service.autoSweep(projectId);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await second).not.toBeNull();
+      expect(recent).toHaveBeenCalledTimes(2);
+      expect(after).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("GivenAStepAfterTheSweepThatFails_WhenSwept_ThenTheFailureIsLogged", async () => {
+    const { service, projectId } = await setup();
+    service.onSwept(() => Promise.reject(new Error("boom")));
+
+    expect(await service.autoSweep(projectId)).not.toBeNull();
+    expect(console.log).toHaveBeenCalledWith(
+      expect.stringContaining("step after the sweep failed"),
+    );
+  });
+
   it("GivenAnUnknownProject_WhenAutoSwept_ThenNullAndNoThrow", async () => {
     const { service } = await setup();
 
