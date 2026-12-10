@@ -50,6 +50,12 @@ const RepoPath = z
   );
 const Text = (max: number) => z.string().max(max);
 
+/**
+ * AI-701: a judge's model id, as the executor's context check accepts it. A cheap-tier model id
+ * outside it gets no judge (the case fails saying so), never a run the context check refuses.
+ */
+export const JUDGE_MODEL_ID = /^[a-z0-9][a-z0-9.-]{0,99}$/;
+
 /** The ticket as it stood when its task started: what the replayed task's prompt is built from. */
 export const TaskEvalTicket = z.strictObject({
   key: TicketKeyText,
@@ -140,7 +146,7 @@ export const RunEvalCase = z.object({
   /** The criteria the judge marks met or not: the ticket's (build), the approved ones (refine). */
   criteria: z.array(Text(TASK_EVAL_LIMITS.criterion)).max(TASK_EVAL_LIMITS.criteria).default([]),
   /** The judge's model: the project's cheap tier on the subscription; null: no judge. */
-  judgeModel: z.string().max(100).nullable().default(null),
+  judgeModel: z.string().regex(JUDGE_MODEL_ID).nullable().default(null),
 });
 export type RunEvalCase = z.infer<typeof RunEvalCase>;
 

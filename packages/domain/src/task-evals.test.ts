@@ -516,6 +516,34 @@ describe("TaskEvalService", () => {
     expect(run.cases[1]!.state).toBe("running");
   });
 
+  it("GivenACheapModelIdTheExecutorWouldRefuse_WhenACaseStarts_ThenItHasNoJudge", async () => {
+    const odd = RoutingConfig.parse({
+      ...DEFAULT_ROUTING,
+      tiers: {
+        ...DEFAULT_ROUTING.tiers,
+        cheap: [{ harness: "claude-code", provider: "claude-sub", model: "Claude/Haiku:1" }],
+      },
+    });
+    const routed = new RunService(
+      tracker,
+      runStore,
+      new WorkflowExecutor(host),
+      clock,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      { getGlobal: async () => odd, getProject: async () => null },
+    );
+    const project = (await tracker.getProject(ai))!;
+    const c = parseCase("a", JSON.stringify(buildCase("a")));
+    if (!("case" in c)) throw new Error("bad case");
+    const run = await routed.startEvalCase("e1", c.case, project);
+    expect(run.evalCase?.judgeModel).toBeNull();
+  });
+
   it("GivenARouteThatBillsPerUse_WhenACaseStarts_ThenItIsRefused", async () => {
     const paid = RoutingConfig.parse({
       ...DEFAULT_ROUTING,

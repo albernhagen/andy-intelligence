@@ -1313,6 +1313,7 @@ jobs:
           JUDGED: ${{ steps.judge_prepare.outputs.ready }}
           EXECUTION_FILE: ${{ steps.judge.outputs.execution_file }}
           CRITERIA: ${{ needs.context.outputs.eval_criteria }}
+          PROGRESS: /tmp/agent/eval-checks-progress
         run: |
           judge="$RUNNER_TEMP/platform/scripts/executor-judge.mjs"
           checks=null
@@ -1321,7 +1322,7 @@ jobs:
           elif [ "$CHECKS_RAN" = true ] && [ "$CHECKS_PASSED" = true ]; then
             checks='{"passed":true,"failedCheck":null,"problem":null}'
           elif [ "$CHECKS_RAN" = true ]; then
-            failed=$(PROGRESS=/tmp/agent/eval-checks-progress node "$judge" failed-check || true)
+            failed=$(node "$judge" failed-check || true)
             checks=$(FAILED="$failed" jq -cn '{passed: false, failedCheck: (env.FAILED | if . == "" then null else .[:200] end), problem: env.CHECKS_PROBLEM[:300]}')
           fi
           criteria=null

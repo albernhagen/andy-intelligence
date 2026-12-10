@@ -226,15 +226,25 @@ describe("executor agent job: the grade (AI-701)", () => {
     });
   });
 
-  it("GivenFailedChecks_WhenGraded_ThenTheChecksFailWithTheProblem", () => {
+  it("GivenFailedChecks_WhenGraded_ThenTheFirstCommandNotLoggedIsNamed", () => {
+    expect(stepBlock("Grade the eval (eval)").join("\n")).toContain(
+      "PROGRESS: /tmp/agent/eval-checks-progress",
+    );
     const progress = join(mkdtempSync(join(tmpdir(), "progress-")), "p");
     writeFileSync(progress, "1\n");
-    // The step reads /tmp/agent/eval-checks-progress; the test points the helper at its own file.
-    const script = stepScript("Grade the eval (eval)");
-    expect(script).toContain("PROGRESS=/tmp/agent/eval-checks-progress");
-    const r = grade({ CHECKS_RAN: "true", CHECKS_PASSED: "", CHECKS_PROBLEM: "exit 1" });
+    const r = grade({
+      CHECKS_RAN: "true",
+      CHECKS_PASSED: "",
+      CHECKS_PROBLEM: "exit 1",
+      CHECKS: '["pnpm lint","pnpm test","pnpm build"]',
+      PROGRESS: progress,
+    });
     expect(r.status, r.log).toBe(0);
-    expect(r.grade().checks).toMatchObject({ passed: false, problem: "exit 1" });
+    expect(r.grade().checks).toEqual({
+      passed: false,
+      failedCheck: "pnpm test",
+      problem: "exit 1",
+    });
     expect(r.grade().criteria).toBeNull();
   });
 

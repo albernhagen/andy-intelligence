@@ -4,6 +4,7 @@ import { Effort, Id, RunStep, Timestamp } from "./common";
 import { BaseBranch } from "./build";
 import { CheckCommands } from "./check-commands";
 import { PACKAGE_LIMITS, PlanPackage } from "./packages";
+import { JUDGE_MODEL_ID } from "./task-evals";
 import { VerifyTarget } from "./verify";
 
 /**
@@ -229,11 +230,7 @@ export const RunContextResponse = z.object({
         .optional(),
       hiddenTests: z.array(z.string().max(300)).max(20).optional(),
       criteria: z.array(z.string().max(1000)).max(20).optional(),
-      judgeModel: z
-        .string()
-        .regex(/^[a-z0-9][a-z0-9.-]{0,99}$/)
-        .nullable()
-        .optional(),
+      judgeModel: z.string().regex(JUDGE_MODEL_ID).nullable().optional(),
     })
     .nullable()
     .optional(),

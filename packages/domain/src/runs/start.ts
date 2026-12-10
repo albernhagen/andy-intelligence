@@ -1,6 +1,7 @@
 // Part of the run service (AI-727: split from runs.ts).
 import {
   checkCommandsOf,
+  JUDGE_MODEL_ID,
   PLAN_REASON_MAX,
   FIX_LIMITS,
   WorkTrackerError,
@@ -385,7 +386,10 @@ export abstract class RunStarts extends RunTicketChecks {
   private async judgeModelFor(projectId: string): Promise<string | null> {
     const routing = await this.routingOf(projectId);
     const route = routing.tiers.cheap.find(
-      (r) => r.harness === "claude-code" && PROVIDER_BILLING[r.provider] === "subscription",
+      (r) =>
+        r.harness === "claude-code" &&
+        PROVIDER_BILLING[r.provider] === "subscription" &&
+        JUDGE_MODEL_ID.test(r.model),
     );
     return route?.model ?? null;
   }
