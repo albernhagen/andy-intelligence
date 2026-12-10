@@ -11,6 +11,7 @@ import {
   type QuotaStore,
   type Run,
   type RunStore,
+  type SyncRunRecord,
   type SyncWaitReason,
   type Ticket,
   type WorkTracker,
@@ -35,7 +36,8 @@ import { noLongerConflicts } from "./sync-flags";
  *
  * State lives on the PR's build run (`prSync`): a wanted sync is `pendingSince` (queued) until it
  * starts; a newer push while one is pending or running coalesces into it. A sync that stops on a
- * conflict or failing checks records the PR head, and no sync starts on that head again.
+ * conflict or failing checks records the PR head; that head gets one more sync once 24 hours have
+ * passed and it still conflicts, then none again (ADR-0280: a platform fault can cause a stop).
  */
 
 /** Sync runs per PR in any 24 hours, counting runs that reached the executor (ADR-0028). */
@@ -43,6 +45,8 @@ export const MAX_SYNC_RUNS_PER_PR_PER_DAY = 3;
 /** Open agent PRs one tick checks on the host (one PR read each, a compare if unknown, ADR-0028); the rest wait a tick. */
 export const MAX_SYNC_PRS_PER_TICK = 20;
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** How long after a stop its head gets its one more sync (ADR-0280). */
+export const SYNC_RETRY_AFTER_MS = DAY_MS;
 
 export interface SyncCounts {
   /** Runs in flight across all projects, of any step. */
@@ -121,17 +125,43 @@ export function isSyncBranch(branch: string): boolean {
 export const MAX_SESSION_LINK_READS_PER_TICK = 40;
 
 /**
- * The PR head the latest stopped sync run of a session's PR began from, or null (AI-715). A
- * session PR has no build run to hold `prSync`, so its stop is read from its own sync runs
- * (newest first): no sync starts again on that head.
+ * Whether syncs stay stopped on `headSha` for the PR whose sync runs `ofPr` picks (ADR-0083,
+ * ADR-0280). A stop on a head (conflict_unresolved, checks_failed) holds for 24 hours; then the
+ * head gets one more sync, whatever its outcome, and after that none: a sync run on the head newer
+ * than its first stop is that one retry. `runs` is newest first. A stop with no time holds.
  */
-export function sessionStoppedHead(runs: readonly Run[], pullRequest: string): string | null {
-  const last = runs.find(
-    (r) => r.step === "sync" && r.syncRun?.pullRequest === pullRequest && r.syncRun.outcome != null,
+export function syncsStoppedOn(
+  runs: readonly Run[],
+  ofPr: (record: SyncRunRecord) => boolean,
+  headSha: string,
+  now: Date,
+): boolean {
+  const onHead = runs.filter(
+    (r) => r.step === "sync" && r.syncRun?.headSha === headSha && ofPr(r.syncRun),
   );
-  const record = last?.syncRun;
-  return record?.outcome && SYNC_STOP_OUTCOMES.includes(record.outcome) ? record.headSha : null;
+  const stops = onHead.filter((r) => {
+    const outcome = r.syncRun?.outcome;
+    return outcome != null && SYNC_STOP_OUTCOMES.includes(outcome);
+  });
+  const first = stops.at(-1);
+  if (!first) return false;
+  // Newest first: anything before the first stop in the list started after it.
+  if (onHead.indexOf(first) > 0) return true;
+  const at = Date.parse(first.endedAt ?? first.createdAt ?? "");
+  return Number.isNaN(at) || now.getTime() - at < SYNC_RETRY_AFTER_MS;
 }
+
+/** Picks a session PR's sync runs: it has no build run, so they are matched by the PR (AI-715). */
+export const ofSessionPr =
+  (pullRequest: string) =>
+  (record: SyncRunRecord): boolean =>
+    record.pullRequest === pullRequest;
+
+/** Picks an agent PR's sync runs by the build run that opened it. */
+export const ofBuildRun =
+  (buildRunId: string) =>
+  (record: SyncRunRecord): boolean =>
+    record.buildRunId === buildRunId;
 
 /** Whether a sync is queued or running for the PR its build run opened (the gate's veto). */
 export function syncPendingFor(buildRun: Run, active: readonly Run[], now: Date): boolean {
@@ -282,15 +312,26 @@ export class SyncRuns {
       // AI-786: a PR that no longer conflicts drops its stale "update from main stopped" flag.
       if (pr && noLongerConflicts(pr, contains)) await this.flags.clear(ticket, pr.number);
       const url = run.links.pullRequest ?? "";
-      if (!pr || !conflicts || state.stoppedHeadSha === pr.headSha) {
+      const now = this.now();
+      // ADR-0280: a stopped head's runs are read only when it may be due its one more sync.
+      const stoppedRuns =
+        pr && conflicts && state.stoppedHeadSha === pr.headSha
+          ? await this.runStore.listForTicket(projectId, ticket.id)
+          : null;
+      if (
+        !pr ||
+        !conflicts ||
+        (stoppedRuns && syncsStoppedOn(stoppedRuns, ofBuildRun(run.id), pr.headSha, now))
+      ) {
         // Closed, no conflict, or stopped on this head: nothing wanted.
         if (state.pendingSince || state.waiting || rotate) {
           await this.setState(run, { pendingSince: null, waiting: null, ...checked });
         }
         continue;
       }
-      const now = this.now();
-      const ticketRuns = await this.runStore.listForTicket(projectId, ticket.id);
+      if (stoppedRuns)
+        log("INFO", "sync retries a stopped head", { ticket: ticket.key, pr: pr.number });
+      const ticketRuns = stoppedRuns ?? (await this.runStore.listForTicket(projectId, ticket.id));
       quotaLevel ??= await this.quotaLevel();
       const verdict = maySync(project, {
         globalActive: (await this.runs.activeCounts(projectId)).global,
@@ -340,7 +381,7 @@ export class SyncRuns {
    * its ticket) gets the same update from main as an agent PR when GitHub reports a conflict. It
    * has no build run, so nothing waits on a stored state: a tick that can't start it logs why, and
    * the next tick (any run ending, main moving again) checks again. Stopped heads come from its
-   * own sync runs. Drafts are skipped: a thread keeps unfinished work in draft (ADR-0223).
+   * own sync runs (one more sync after 24 hours, ADR-0280). Drafts are skipped: a thread keeps unfinished work in draft (ADR-0223).
    */
   private async startSessionSync(
     project: Project,
@@ -349,8 +390,8 @@ export class SyncRuns {
     quotaLevel: QuotaLevel,
   ): Promise<Run | null> {
     const ticketRuns = await this.runStore.listForTicket(project.id, ticket.id);
-    if (sessionStoppedHead(ticketRuns, pr.url) === pr.headSha) return null;
     const now = this.now();
+    if (syncsStoppedOn(ticketRuns, ofSessionPr(pr.url), pr.headSha, now)) return null;
     const verdict = maySync(project, {
       globalActive: (await this.runs.activeCounts(project.id)).global,
       quotaLevel,
