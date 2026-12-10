@@ -202,6 +202,7 @@ describe("whyYouReason", () => {
   it("GivenOtherItems_WhenAsked_ThenEachKindHasItsReason", () => {
     expect(whyYouReason({ type: "plan" }, ctx)).toBe("goal_change");
     expect(whyYouReason({ type: "milestone" }, ctx)).toBe("no_rule");
+    expect(whyYouReason({ type: "epic_to_break_down" }, ctx)).toBe("no_rule");
     expect(whyYouReason({ type: "security" }, ctx)).toBe("security");
   });
 

@@ -446,7 +446,10 @@ export async function listNeedsMe(deps: ToolDeps) {
       ...c,
       ...why(c.projectId, { type: "config_change", change: c }),
     })),
-    epicsToBreakDown: waiting.epicsToBreakDown,
+    epicsToBreakDown: waiting.epicsToBreakDown.map((e) => ({
+      ...e,
+      ...why(e.projectId, { type: "epic_to_break_down" }),
+    })),
   };
 }
 

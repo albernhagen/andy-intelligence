@@ -45,6 +45,8 @@ export type WhyYouItem =
   | { type: "plan" }
   /** A milestone interview (Autopilot's from AI-758) or milestone review. */
   | { type: "milestone" }
+  /** An epic with no tickets yet: drafting it is auto-plan's, not Autopilot's. */
+  | { type: "epic_to_break_down" }
   /** A security alert or review row. */
   | { type: "security" };
 
@@ -108,6 +110,7 @@ export function whyYouReason(item: WhyYouItem, ctx: WhyContext): AutopilotAskRea
     case "plan":
       return "goal_change";
     case "milestone":
+    case "epic_to_break_down":
       return "no_rule";
     case "security":
       return "security";
