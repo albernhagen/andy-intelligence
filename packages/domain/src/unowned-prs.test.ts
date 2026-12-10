@@ -324,6 +324,45 @@ describe("UnownedPullRequests", () => {
     );
   });
 
+  it("GivenAConflictingSessionPrInASecondRepo_WhenSwept_ThenNoUpdateFromMainStarts", async () => {
+    const other = "albernhagen/web";
+    host = new InMemoryCodeHost([
+      { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
+      {
+        fullName: other,
+        defaultBranch: "main",
+        private: false,
+        url: `https://github.com/${other}`,
+      },
+    ]);
+    project = { ...project, repos: [REPO, other] };
+    sweeper = new UnownedPullRequests(
+      host,
+      tracker,
+      () => service,
+      { start, activeForTicket: async () => [] } as never,
+      { updateOwnedPr: updateOwnedPr as never },
+      () => clock,
+    );
+    const pr = open(9, {
+      url: `https://github.com/${other}/pull/9`,
+      authorKind: "user",
+      author: "albernhagen",
+      headRef: "claude/x",
+      createdAt: ago(3 * H),
+    });
+    fakeOpenPrs(host).set(other, { items: [pr], complete: true });
+    host.pullRequests.set(9, {
+      pullRequest: full(pr),
+      files: { items: [], complete: true },
+      checks: { items: [], complete: true },
+      commits: { items: [], complete: true },
+    });
+    host.conflictsWithDefault.add(pr.headSha);
+    expect((await sweeper.sweep(project)).synced).toEqual([]);
+    expect(updateOwnedPr).not.toHaveBeenCalled();
+  });
+
   it("GivenTheOwnedPrMergedOrClosed_WhenSweptOrDelivered_ThenTheOwnerTicketIsDoneOrCancelled", async () => {
     list(open(5), open(6));
     await sweeper.sweep(project);

@@ -388,7 +388,10 @@ export class UnownedPullRequests {
 
         // A session PR in conflict: a ticket owns it, and the update from main runs on it.
         const conflicts = full.conflicts ?? null;
-        if (kind === "session" && conflicts && this.syncs) {
+        // Updates from main run on the project's first repo only (`RunService.startSync`); a
+        // session PR elsewhere gets the Needs-you row after a day instead.
+        const primary = repo.toLowerCase() === project.repos[0]?.toLowerCase();
+        if (kind === "session" && conflicts && primary && this.syncs) {
           if (!owner && filed < MAX_NEW_TICKETS) {
             filed++;
             owner = await this.fileOwner(project, repo, pr, kind);
