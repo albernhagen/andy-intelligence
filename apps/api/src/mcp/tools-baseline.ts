@@ -1,11 +1,4 @@
-import {
-  BaselineItemKind,
-  BaselineItemState,
-  BASELINE_REASON_MAX,
-  CatchUpId,
-  OpenBaselineUpdate,
-  Project,
-} from "@andy/contracts";
+import { CatchUpId, OpenBaselineUpdate, Project } from "@andy/contracts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { Run, ToolDeps } from "./tools";
@@ -102,32 +95,6 @@ function registerCatchUpTools(
   deps: Pick<ToolDeps, "catchUps" | "projects" | "actor" | "email">,
   run: Run,
 ): void {
-  server.registerTool(
-    "set_auto_catch_up",
-    {
-      description:
-        "Turns a project's auto manual updates on or off (AI-522; on by default). On: each platform manual update that applies to the project's repos and isn't done opens one ticket in Up next on its own, \"Manual update: <title>\", once per manual update, at most 3 a project per 24 hours. Off: open each with `start_catch_up`.",
-      inputSchema: {
-        project,
-        enabled: z
-          .boolean()
-          .describe(
-            "true: platform manual updates open their ticket on their own, capped per day.",
-          ),
-      },
-      annotations: { destructiveHint: false, idempotentHint: true },
-    },
-    ({ project: key, enabled }) =>
-      run(async () => {
-        const updated = await deps.projects.update(
-          key.toLowerCase(),
-          { autoCatchUp: enabled },
-          { actor: deps.actor, email: deps.email },
-        );
-        return { project: updated.key, autoCatchUp: updated.autoCatchUp };
-      }),
-  );
-
   const catchUps = deps.catchUps;
   if (!catchUps) return;
   server.registerTool(
@@ -158,7 +125,6 @@ function registerBaselineConfigTools(
 ): void {
   const config = deps.baselineConfig;
   if (!config) return;
-  const reason = z.string().max(BASELINE_REASON_MAX);
 
   server.registerTool(
     "get_baseline_config",
@@ -169,47 +135,5 @@ function registerBaselineConfigTools(
       annotations: { readOnlyHint: true },
     },
     ({ project: key }) => run(() => config.read(key.toLowerCase())),
-  );
-
-  server.registerTool(
-    "set_baseline_item",
-    {
-      description:
-        "Sets the state of one platform file or rule for a project, as its row in Settings → Platform files does: follow (the default; clears a deviation), off or keep-local (both need a reason). Refused for a security-floor item, an item `get_baseline_config` doesn't list, or a deviation with no reason. Logged in Settings changes (revert with revert_settings_change). Only Andy. Returns the config after the change.",
-      inputSchema: {
-        project,
-        kind: BaselineItemKind.describe("path: a platform-owned file; rule: a ruleset rule."),
-        id: z
-          .string()
-          .min(1)
-          .max(200)
-          .describe("The item's `id` from `get_baseline_config` (a path, or `<ruleset>/<type>`)."),
-        state: BaselineItemState,
-        reason: reason.optional().describe("Why: required for off and keep-local."),
-      },
-      annotations: { destructiveHint: false, idempotentHint: true },
-    },
-    ({ project: key, kind, id, state, reason: why }) =>
-      run(() =>
-        config.setItem(key.toLowerCase(), { kind, id, state, reason: why ?? null }, deps.actor),
-      ),
-  );
-
-  server.registerTool(
-    "set_catch_up_skip",
-    {
-      description:
-        'Marks a platform manual update "not for this project" with a reason, or (reason null) stops skipping it, as its manual update row in Settings → Platform files does. Refused for a manual update `get_baseline_config` doesn\'t list. Logged in Settings changes (revert with revert_settings_change). Only Andy. Returns the config after the change.',
-      inputSchema: {
-        project,
-        catchUp: CatchUpId.describe(
-          "The manual update's id: `catchUps[].id` from `get_baseline_config`.",
-        ),
-        reason: reason.nullable().describe("Why it doesn't apply here; null stops skipping it."),
-      },
-      annotations: { destructiveHint: false, idempotentHint: true },
-    },
-    ({ project: key, catchUp, reason: why }) =>
-      run(() => config.setCatchUpSkip(key.toLowerCase(), catchUp, why, deps.actor)),
   );
 }

@@ -341,7 +341,7 @@ export function registerTicketRoutes(
     ),
   );
 
-  // The settings page may loosen merge mode with a level; MCP `set_autonomy` may not (ADR-0124).
+  // The settings page may loosen merge mode with a level; MCP `set_setting` `autonomy` may not (ADR-0124).
   app.openapi(routes.putAutonomy, async (c) =>
     c.json(
       await projects.setAutonomy(

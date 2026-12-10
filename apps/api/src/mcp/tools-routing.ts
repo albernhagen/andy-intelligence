@@ -1,18 +1,4 @@
-import {
-  CONFIG_CHANGE_LIST_MAX,
-  Project,
-  ProviderKey,
-  ProviderRouting,
-  Route,
-  ROUTING_LIMITS,
-  RunStep,
-  Size,
-  StepMode,
-  StepTier,
-  TierKey,
-  UiStep,
-  type RoutingConfig,
-} from "@andy/contracts";
+import { CONFIG_CHANGE_LIST_MAX, Project, type RoutingConfig } from "@andy/contracts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { STEP_GROUPS, stepsOf } from "@andy/domain";
@@ -78,96 +64,6 @@ export function registerRoutingTools(
           },
         };
       }),
-  );
-
-  server.registerTool(
-    "set_tier_routes",
-    {
-      description: `Replaces one tier's routes, first choice first (at most ${ROUTING_LIMITS.routesPerTier}), as Andy (owner only). Global without a project; with one, the project's own routing (started from global's defaults when it has none), which replaces global's for it. Every route runs on agent tool claude-code, on claude-sub or claude-api, with a Claude model: opus, sonnet, haiku, fable or a claude-… id; anything else is refused with the reason. Chat steps on the tier use its first Claude route's model and effort (fable runs Fable 5.2). A route's optional effort (low, medium, high, xhigh or max; left out: the model's default) is refused with the reason where the model doesn't take that level. Logged as a settings change.`,
-      inputSchema: {
-        project: ProjectKey.optional(),
-        tier: TierKey,
-        routes: z.array(Route).min(1).max(ROUTING_LIMITS.routesPerTier),
-        reason: z.string().max(500).optional().describe("Why, shown in the change log."),
-      },
-      annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    },
-    ({ project, tier, routes, reason }) =>
-      run(async () =>
-        view(
-          await routing.setTierRoutes(
-            project ? project.toLowerCase() : null,
-            tier,
-            routes,
-            deps.actor,
-            reason,
-          ),
-        ),
-      ),
-  );
-
-  const scope = (project: string | undefined) => (project ? project.toLowerCase() : null);
-  const why = z.string().max(500).optional().describe("Why, shown in the change log.");
-
-  server.registerTool(
-    "set_provider_routing",
-    {
-      description:
-        "Sets one provider's switch and quota levels as Andy (owner only): enabled, reservePct, warnPct, pausePct (warn at most pause; they apply to claude-sub's quota windows, while claude-api is held by spend caps). Chat turns run on claude-api only. Global (the defaults for projects without their own routing) without a project; with one, that project's own routing, which replaces global's for it (project AI keeps claude-api on). Logged as a settings change.",
-      inputSchema: {
-        project: ProjectKey.optional(),
-        provider: ProviderKey,
-        settings: ProviderRouting,
-        reason: why,
-      },
-      annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    },
-    ({ project, provider, settings, reason }) =>
-      run(async () =>
-        view(await routing.setProvider(scope(project), provider, settings, deps.actor, reason)),
-      ),
-  );
-
-  server.registerTool(
-    "set_step_tier",
-    {
-      description:
-        "Sets which tier a run step uses as Andy (owner only): frontier, strong, fast, cheap, or by_size (the ticket's tier pin, else its size's tier from set_size_tier). Global without a project, else the project's config. Logged as a settings change.",
-      inputSchema: { project: ProjectKey.optional(), step: RunStep, tier: StepTier, reason: why },
-      annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    },
-    ({ project, step, tier, reason }) =>
-      run(async () =>
-        view(await routing.setStepTier(scope(project), step, tier, deps.actor, reason)),
-      ),
-  );
-
-  server.registerTool(
-    "set_size_tier",
-    {
-      description:
-        "Sets which tier tickets of one size (S, M, L) run on when a step is by_size, as Andy (owner only), as project settings → Models → By size does (AI-634). Defaults: S fast, M strong, L strong. A ticket's or epic's tier pin still wins. frontier runs Fable on every automatic build of that size: check the spend caps first. Global without a project (the defaults), else the project's config. Logged as a settings change.",
-      inputSchema: { project: ProjectKey.optional(), size: Size, tier: TierKey, reason: why },
-      annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    },
-    ({ project, size, tier, reason }) =>
-      run(async () =>
-        view(await routing.setSizeTier(scope(project), size, tier, deps.actor, reason)),
-      ),
-  );
-
-  server.registerTool(
-    "set_step_mode",
-    {
-      description:
-        "Sets whether a step Andy starts in the web app runs inline or as an agent task, as Andy (owner only), as project settings → Models → Inline or agent does (AI-531). Steps: brief, plan (project plan), `ideate` (shape an idea), refine (a ticket's Refine by hand; auto-refine is always an agent), epic (an epic breakdown draft; auto-plan is always an agent). inline: one direct Claude call through the chat gateway (needs the Claude API provider on). agent: the step's agent task; its chat reads as off and says why. Global without a project (the defaults), else the project's config. Logged as a settings change.",
-      inputSchema: { project: ProjectKey.optional(), step: UiStep, mode: StepMode, reason: why },
-      annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    },
-    ({ project, step, mode, reason }) =>
-      run(async () =>
-        view(await routing.setStepMode(scope(project), step, mode, deps.actor, reason)),
-      ),
   );
 
   server.registerTool(

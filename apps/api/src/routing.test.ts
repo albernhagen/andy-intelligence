@@ -110,7 +110,10 @@ describe("routing settings (AI-239)", () => {
     const body = (await res.json()) as { details: string[] };
     expect(body.details[0]).toContain("agent tool claude-code takes only Claude models");
 
-    const tool = await call("set_tier_routes", { tier: "fast", routes: [bad] });
+    const tool = await call("set_setting", {
+      setting: "tierRoutes",
+      value: { tier: "fast", routes: [bad] },
+    });
     expect(tool.isError).toBe(true);
     expect(tool.text).toContain("agent tool claude-code takes only Claude models");
   });
@@ -123,7 +126,11 @@ describe("routing settings (AI-239)", () => {
     const res = await request("PUT", "/api/routing", save({ tiers }));
     expect(res.status).toBeGreaterThanOrEqual(400);
     expect(res.status).toBeLessThan(500);
-    expect((await call("set_tier_routes", { tier: "fast", routes: [bad] })).isError).toBe(true);
+    const tool = await call("set_setting", {
+      setting: "tierRoutes",
+      value: { tier: "fast", routes: [bad] },
+    });
+    expect(tool.isError).toBe(true);
 
     // A direct (chat-only) route passes the schema and is refused by name.
     const direct = { harness: "direct", provider: "claude-api", model: "opus" };
@@ -257,10 +264,13 @@ describe("routing settings (AI-239)", () => {
 
   it("GivenSetTierRoutesOverMcp_WhenValid_ThenSavedAndLogged", async () => {
     const { call, changes } = await setup();
-    const result = await call("set_tier_routes", {
+    const result = await call("set_setting", {
       project: "ai",
-      tier: "cheap",
-      routes: [{ harness: "claude-code", provider: "claude-sub", model: "sonnet" }],
+      setting: "tierRoutes",
+      value: {
+        tier: "cheap",
+        routes: [{ harness: "claude-code", provider: "claude-sub", model: "sonnet" }],
+      },
       reason: "pin cheap",
     });
     expect(result.isError).toBe(false);
@@ -281,21 +291,28 @@ describe("routing settings (AI-239)", () => {
   it("GivenProviderAndStepEditsOverMcp_WhenCalled_ThenSavedOrRefusedWithTheReason", async () => {
     const { call } = await setup();
     const off = { ...DEFAULT_ROUTING.providers["claude-api"], enabled: false };
-    const refused = await call("set_provider_routing", {
+    const refused = await call("set_setting", {
       project: "ai",
-      provider: "claude-api",
-      settings: off,
+      setting: "providerRouting",
+      value: { provider: "claude-api", settings: off },
     });
     expect(refused.isError).toBe(true);
     expect(refused.text).toContain("provider claude-api stays on for this project");
-    const step = await call("set_step_tier", { step: "review", tier: "cheap" });
+    const step = await call("set_setting", {
+      setting: "stepTier",
+      value: { step: "review", tier: "cheap" },
+    });
     expect(step.isError).toBe(false);
     expect(step.data.steps.review).toBe("cheap");
   });
 
   it("GivenAStepSetToAgentOverMcp_WhenTheWebSavesWithoutModes_ThenTheModeStays", async () => {
     const { call, request } = await setup();
-    const set = await call("set_step_mode", { project: "ai", step: "brief", mode: "agent" });
+    const set = await call("set_setting", {
+      project: "ai",
+      setting: "stepMode",
+      value: { step: "brief", mode: "agent" },
+    });
     expect(set.isError).toBe(false);
     expect(set.data.modes).toEqual({
       brief: "agent",
@@ -311,15 +328,27 @@ describe("routing settings (AI-239)", () => {
     const res = await request("PUT", "/api/projects/ai/routing", save({ ifUpdatedAt: updatedAt }));
     expect(res.status).toBe(200);
     expect(((await res.json()) as { modes: Record<string, string> }).modes.brief).toBe("agent");
-    const bad = await call("set_step_mode", { project: "ai", step: "build", mode: "inline" });
+    const bad = await call("set_setting", {
+      project: "ai",
+      setting: "stepMode",
+      value: { step: "build", mode: "inline" },
+    });
     expect(bad.isError).toBe(true);
   });
 
   it("GivenTheChatSetOverMcp_WhenRead_ThenItsModeAndTierMatchTheWebs", async () => {
     const { call } = await setup();
-    const mode = await call("set_step_mode", { project: "ai", step: "chat", mode: "agent" });
+    const mode = await call("set_setting", {
+      project: "ai",
+      setting: "stepMode",
+      value: { step: "chat", mode: "agent" },
+    });
     expect(mode.isError).toBe(false);
-    const tier = await call("set_step_tier", { project: "ai", step: "chat", tier: "fast" });
+    const tier = await call("set_setting", {
+      project: "ai",
+      setting: "stepTier",
+      value: { step: "chat", tier: "fast" },
+    });
     expect(tier.isError).toBe(false);
     const read = await call("get_routing", { project: "AI" });
     expect(read.data.project.effective.modes.chat).toBe("agent");
@@ -328,7 +357,11 @@ describe("routing settings (AI-239)", () => {
 
   it("GivenLSetToFrontierOverMcp_WhenTheWebSavesWithoutSizeTiers_ThenItStays", async () => {
     const { call, request } = await setup();
-    const set = await call("set_size_tier", { project: "ai", size: "L", tier: "frontier" });
+    const set = await call("set_setting", {
+      project: "ai",
+      setting: "sizeTier",
+      value: { size: "L", tier: "frontier" },
+    });
     expect(set.isError).toBe(false);
     expect(set.data.sizeTiers).toEqual({ S: "fast", M: "strong", L: "frontier" });
     const read = await call("get_routing", { project: "AI" });
@@ -338,7 +371,11 @@ describe("routing settings (AI-239)", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { sizeTiers: Record<string, string> };
     expect(body.sizeTiers.L).toBe("frontier");
-    const bad = await call("set_size_tier", { project: "ai", size: "XL", tier: "fast" });
+    const bad = await call("set_setting", {
+      project: "ai",
+      setting: "sizeTier",
+      value: { size: "XL", tier: "fast" },
+    });
     expect(bad.isError).toBe(true);
   });
 
@@ -400,7 +437,7 @@ describe("routing settings (AI-239)", () => {
 
   it("GivenGlobalChangesOverMcp_WhenListedAndReverted_ThenBothToolsWork", async () => {
     const { call } = await setup();
-    await call("set_step_tier", { step: "review", tier: "cheap" });
+    await call("set_setting", { setting: "stepTier", value: { step: "review", tier: "cheap" } });
     const listed = await call("list_routing_changes");
     expect(listed.isError).toBe(false);
     const id = listed.data.changes[0].id as string;

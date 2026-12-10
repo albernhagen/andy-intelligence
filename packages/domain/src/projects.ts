@@ -63,7 +63,7 @@ export class ProjectService {
   ) {}
 
   /**
-   * MCP `set_merge_mode` (ADR-0124): owner-only like every setting, and it may only tighten the
+   * MCP `set_setting` `mergeMode` (ADR-0124): owner-only like every setting, and it may only tighten the
    * mode (or keep it); loosening is refused here and done on the settings page. Logged like any
    * settings change.
    */
@@ -84,7 +84,7 @@ export class ProjectService {
    * Puts the project on an Autonomy level (AI-776, ADR-0277): every switch the level covers in
    * one write, so one settings change that one revert undoes. Owner-only like every setting.
    * `onlyTighten` (MCP): a level whose merge mode is looser than the one in force is refused,
-   * as `set_merge_mode` refuses it (ADR-0124); the settings page may loosen.
+   * as `set_setting` `mergeMode` refuses it (ADR-0124); the settings page may loosen.
    */
   async setAutonomy(
     projectId: string,
