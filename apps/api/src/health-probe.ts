@@ -38,7 +38,7 @@ export class HttpHealthProbe implements HealthProbe {
 
   async check(url: string): Promise<HealthCheckResult> {
     const refused = refusedHealthUrl(url);
-    if (refused) return { ok: false, detail: `the deployed URL is ${refused}` };
+    if (refused) return { ok: null, detail: `not checked: the deployed URL is ${refused}` };
     let detail = "no answer";
     for (let attempt = 1; attempt <= HEALTH_TRIES; attempt++) {
       if (attempt > 1) await this.pause(HEALTH_PAUSE_MS);

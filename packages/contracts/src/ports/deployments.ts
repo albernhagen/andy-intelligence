@@ -55,8 +55,10 @@ export interface DeploymentStore {
  * The deploy's health check (ADR-0270): one plain `GET` of the deployed app's health path, made by
  * the control plane with no agent, no credentials and no redirects followed. `ok` only on a 2xx.
  * Never throws: a refused, timed-out or non-2xx answer is `ok: false` with a one-line `detail`.
+ * `ok: null`: no request was made, because the URL isn't one the check may ask (not a failure).
  */
-export type HealthCheckResult = { ok: true; status: number } | { ok: false; detail: string };
+export type HealthCheckResult =
+  { ok: true; status: number } | { ok: false; detail: string } | { ok: null; detail: string };
 
 export interface HealthProbe {
   check(url: string): Promise<HealthCheckResult>;

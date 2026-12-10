@@ -114,8 +114,8 @@ export function verdictComment(verdict: TicketVerdict, deploymentUrl: string | n
 
 /**
  * ADR-0270: the deploy's health check, once, with no agent. The problem in one line, or null when
- * it passed or couldn't be made (no probe wired, no URL, a probe bug: logged, never a reason to
- * send tickets back).
+ * it passed or couldn't be made (no probe wired, no URL, a URL the probe won't ask, a probe bug:
+ * logged, never a reason to send tickets back).
  */
 export async function healthProblem(
   health: HealthProbe | undefined,
@@ -130,7 +130,8 @@ export async function healthProblem(
       url,
       ...(result.ok ? { status: result.status } : { detail: result.detail }),
     });
-    return result.ok ? null : clip(result.detail, 200);
+    // `ok: null`: the probe refused to ask that URL, so nothing was checked and nothing failed.
+    return result.ok === false ? clip(result.detail, 200) : null;
   } catch (err) {
     log("ERROR", "health check not made", { deploymentId: deployment.id, error: String(err) });
     return null;

@@ -82,7 +82,7 @@ describe("HttpHealthProbe", () => {
       calls++;
       return new Response(null, { status: 200 });
     }, noPause);
-    expect(await probe.check("https://169.254.169.254/health")).toMatchObject({ ok: false });
+    expect(await probe.check("https://169.254.169.254/health")).toMatchObject({ ok: null });
     expect(calls).toBe(0);
   });
 });

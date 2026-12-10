@@ -955,6 +955,14 @@ describe("VerificationService and VerifyResults (AI-188)", () => {
       expect(last?.body).toContain("health check failed (HTTP 503)");
     });
 
+    it("GivenAUrlTheProbeWontAsk_WhenTheDeployFinishes_ThenTheTicketsAreNotSentBack", async () => {
+      await verifyingTicket("Runs", sha("1"));
+      contains = new Set([sha("1")]);
+      health.result = { ok: null, detail: "not checked: the deployed URL is on a port" };
+
+      expect(await verification.deploymentFinished(await deploy(), project)).toBe("started");
+    });
+
     it("GivenAProbeThatThrows_WhenTheDeployFinishes_ThenTheTicketsAreNotSentBack", async () => {
       await verifyingTicket("Runs", sha("1"));
       contains = new Set([sha("1")]);
