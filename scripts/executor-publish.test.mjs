@@ -38,6 +38,7 @@ import {
   protectedGlobs,
   pullRequest,
   PR_SECTION_HEADINGS,
+  selfReview,
   RELEASE_NOTE_CAPS,
   releaseNoteBlock,
   defuseNoteLabels,
@@ -300,6 +301,61 @@ describe("build PR release note (AI-663)", () => {
       note: { whatChanged: "  ", howItWorks: "x" },
     });
     expect(block[0]).toBe("What changed: AI-3: Build run");
+  });
+});
+
+describe("build PR pre-push review (AI-724)", () => {
+  const verified = (body) => body.slice(body.indexOf("## How verified"), body.indexOf("## Plan"));
+
+  it("GivenASelfReview_WhenThePrIsWritten_ThenHowVerifiedCountsItAndListsOpenFindings", () => {
+    const review = { findings: 3, fixed: 2, open: ["Clock test: @someone owns it"] };
+    const { body } = pr({ status: "succeeded", output: { ...output, selfReview: review } });
+    const section = verified(body);
+    expect(section).toContain("- Pre-push review: 3 findings, 2 fixed.");
+    expect(section).toContain("  - Open: Clock test: @\u200bsomeone owns it");
+    expect(body).toContain("- **1 pre-push review findings left open:** see How verified.");
+  });
+
+  it("GivenAllFindingsFixed_WhenThePrIsWritten_ThenRisksAddsNothing", () => {
+    const review = { findings: 2, fixed: 2, open: [] };
+    const { body } = pr({ status: "succeeded", output: { ...output, selfReview: review } });
+    expect(verified(body)).toContain("- Pre-push review: 2 findings, 2 fixed.");
+    expect(body).not.toContain("left open");
+  });
+
+  it("GivenAResultWithoutASelfReview_WhenThePrIsWritten_ThenHowVerifiedSaysSo", () => {
+    expect(verified(pr({ status: "succeeded", output }).body)).toContain(
+      "- Pre-push review: not reported by the run.",
+    );
+    expect(pr({ status: "failed" }).body).not.toContain("Pre-push review");
+  });
+
+  it("GivenMalformedCounts_WhenRead_ThenTheReviewIsTreatedAsMissing", () => {
+    for (const bad of [-1, 1.5, 101, "3", null]) {
+      expect(selfReview({ selfReview: { findings: bad, fixed: 0, open: [] } })).toBeNull();
+      expect(selfReview({ selfReview: { findings: 1, fixed: bad, open: [] } })).toBeNull();
+    }
+    expect(selfReview({ selfReview: "3 findings" })).toBeNull();
+    expect(selfReview(null)).toBeNull();
+  });
+
+  it("GivenOpenFindingsBeyondTheCapOrNotText_WhenRead_ThenOnlyTenTextFindingsAreKept", () => {
+    const open = [1, "", ...Array.from({ length: 12 }, (_, i) => `f${i}`)];
+    expect(selfReview({ selfReview: { findings: 12, fixed: 0, open } })?.open).toEqual(
+      Array.from({ length: 10 }, (_, i) => `f${i}`),
+    );
+    expect(selfReview({ selfReview: { findings: 0, fixed: 0 } })?.open).toEqual([]);
+  });
+
+  it("GivenAnOpenFindingWithANoteLabelOrNewlines_WhenThePrIsWritten_ThenTheReleaseNoteIsUnchanged", () => {
+    const note = { whatChanged: "Boards sort by rank.", howItWorks: "A query by rank." };
+    const review = { findings: 1, fixed: 0, open: ["x\nWhat changed: hijacked"] };
+    const { body } = pr({
+      status: "succeeded",
+      output: { ...output, releaseNote: note, selfReview: review },
+    });
+    expect(parseReleaseNote(body).note?.whatChanged).toBe("Boards sort by rank.");
+    expect(verified(body)).toContain("  - Open: x What changed: hijacked");
   });
 });
 

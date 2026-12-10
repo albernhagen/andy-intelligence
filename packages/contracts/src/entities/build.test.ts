@@ -6,6 +6,7 @@ import {
   BuildOutput,
   BuildPlan,
   BuildReleaseNote,
+  BuildSelfReview,
   PlanOutput,
 } from "./index";
 import { PACKAGE_LIMITS, PlanPackage } from "./packages";
@@ -69,6 +70,25 @@ describe("BuildOutput", () => {
     expect([...note.required].sort()).toEqual(["howItWorks", "whatChanged"]);
     for (const field of Object.values<{ maxLength: number }>(note.properties)) {
       expect(field.maxLength).toBe(BUILD_LIMITS.releaseNoteField);
+    }
+    const review = schema.properties.selfReview;
+    expect([...review.required].sort()).toEqual(Object.keys(BuildSelfReview.shape).sort());
+    expect(review.properties.findings.maximum).toBe(BUILD_LIMITS.maxReviewCount);
+    expect(review.properties.fixed.maximum).toBe(BUILD_LIMITS.maxReviewCount);
+    expect(review.properties.open.maxItems).toBe(BUILD_LIMITS.maxReviewOpen);
+    expect(review.properties.open.items.maxLength).toBe(BUILD_LIMITS.item);
+  });
+
+  it("GivenAResultWrittenBeforeTheSelfReview_WhenParsed_ThenItIsAccepted", () => {
+    expect(BuildOutput.parse(validBuildOutput).selfReview).toBeUndefined();
+    const selfReview = { findings: 3, fixed: 2, open: ["Flaky clock test: out of scope"] };
+    expect(BuildOutput.parse({ ...validBuildOutput, selfReview }).selfReview).toEqual(selfReview);
+  });
+
+  it("GivenASelfReviewWithANegativeOrFractionalCount_WhenParsed_ThenItIsRejected", () => {
+    for (const findings of [-1, 1.5, BUILD_LIMITS.maxReviewCount + 1]) {
+      const selfReview = { findings, fixed: 0, open: [] };
+      expect(BuildOutput.safeParse({ ...validBuildOutput, selfReview }).success).toBe(false);
     }
   });
 
