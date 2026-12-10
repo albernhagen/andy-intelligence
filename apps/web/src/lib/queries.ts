@@ -824,6 +824,7 @@ export type TicketPatch = Partial<
     blockedBy: string[];
     outcome: string | null;
     needsCheck: boolean;
+    postDeployCriteria: string[];
   }
 > & {
   ifUpdatedAt: string;

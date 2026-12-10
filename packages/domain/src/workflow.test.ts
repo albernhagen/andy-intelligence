@@ -391,13 +391,25 @@ function ticket(over: Partial<TicketWorkflowInput> = {}): TicketWorkflowInput {
 }
 
 describe("ticketWorkflow", () => {
+  it("GivenVerifyingWithAndWithoutCriteriaToCheck_WhenComputed_ThenTheNextLineSaysWhatHappens", () => {
+    const checked = ticketWorkflow(
+      ticket({ stage: "verifying", deploys: true, postDeployChecks: 2 }),
+      NOW,
+    );
+    expect(checked.headline).toBe("Verifying the deployed change.");
+    expect(checked.next).toContain("looks at 2 criteria on the live app");
+    const none = ticketWorkflow(ticket({ stage: "verifying", deploys: true }), NOW);
+    expect(none.headline).toBe("Waiting for its deploy.");
+    expect(none.next).toContain("deployed, not verified");
+  });
+
   it("GivenDoneButNotVerified_WhenComputed_ThenTheHeadlineSaysSoAndNamesTheNextStep", () => {
     const w = ticketWorkflow(
       ticket({ stage: "done", deploys: true, verification: "not_verified" }),
       NOW,
     );
     expect(w.headline).toBe("Done: deployed, not verified.");
-    expect(w.next).toContain("Check it on the deployed app");
+    expect(w.next).toContain("Check it yourself if it matters");
     expect(w.actor).toBe("nobody");
     expect(ticketWorkflow(ticket({ stage: "done", verification: "verified" }), NOW).headline).toBe(
       "Done.",

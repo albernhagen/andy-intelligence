@@ -45,6 +45,7 @@ import {
   countFirestoreReads,
   createFirestore,
 } from "@andy/store";
+import { HttpHealthProbe } from "./health-probe";
 import { createApp } from "./app";
 import { CLAUDE_API_KEY_SECRET, ClaudeChatModel } from "./claude-chat";
 import { anthropicModelLister } from "./model-refresh";
@@ -132,6 +133,8 @@ async function main() {
     nightLaunches: new FirestoreNightLaunchStore(db),
     projectVersions: new FirestoreProjectVersions(db),
     deployments: new FirestoreDeploymentStore(db),
+    // ADR-0270: one health check of each deploy to a project's first environment.
+    healthProbe: new HttpHealthProbe(),
     releaseRequests: new FirestoreReleaseRequestStore(db),
     milestones: new FirestoreMilestoneStore(db),
     epicBreakdowns: new FirestoreEpicBreakdownStore(db),

@@ -261,6 +261,7 @@ const REFINE_ROUND: RefineChatView = {
         "WHEN he picks a result the system shall open that project or ticket",
         "IF nothing matches THEN the system shall say so and keep the palette open",
       ],
+      postDeployCriteria: [],
       gaps: [
         {
           question: "Should the palette search ticket bodies or only titles?",

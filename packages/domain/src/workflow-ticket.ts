@@ -1,17 +1,18 @@
-import type {
-  TicketVerification,
-  BoardTicket,
-  EpicBreakdown,
-  Milestone,
-  MilestoneStatus,
-  Project,
-  Question,
-  Run,
-  Stage,
-  Ticket,
-  TicketEvent,
-  Workflow,
-  WorkflowRunning,
+import {
+  postDeployCriteriaOf,
+  type TicketVerification,
+  type BoardTicket,
+  type EpicBreakdown,
+  type Milestone,
+  type MilestoneStatus,
+  type Project,
+  type Question,
+  type Run,
+  type Stage,
+  type Ticket,
+  type TicketEvent,
+  type Workflow,
+  type WorkflowRunning,
 } from "@andy/contracts";
 import { currentMilestones } from "./auto-plan";
 import { isInFlight } from "./dispatch-caps";
@@ -61,6 +62,8 @@ export interface TicketWorkflowInput {
   deploys: boolean;
   /** How a verify verdict moved it to Done (ADR-0239); null or absent: not through one. */
   verification?: TicketVerification | null;
+  /** ADR-0270: criteria the post-deploy check looks at; 0 or absent: the health check alone. */
+  postDeployChecks?: number;
   settings: WorkflowSettings;
 }
 
@@ -110,7 +113,7 @@ export function ticketWorkflow(t: TicketWorkflowInput, _now: Date): Workflow {
     return w({
       actor: "nobody",
       headline: "Done: deployed, not verified.",
-      next: "Its post-deploy check checked none of its criteria (sign-in, a write, or not visible from outside). Check it on the deployed app if it matters.",
+      next: "Nothing checked its criteria on the live app: none could be seen there without signing in. Check it yourself if it matters.",
       done: true,
     });
   }
@@ -214,11 +217,17 @@ export function ticketWorkflow(t: TicketWorkflowInput, _now: Date): Workflow {
         next: "Moves to Done when its PR merges.",
       });
     case "verifying":
-      return w({
-        actor: "system",
-        headline: "Verifying the deployed change.",
-        next: "Moves to Done when it passes.",
-      });
+      return (t.postDeployChecks ?? 0) > 0
+        ? w({
+            actor: "system",
+            headline: "Verifying the deployed change.",
+            next: `After the deploy's health check, a post-deploy check looks at ${workflowCount(t.postDeployChecks ?? 0, "criterion", "criteria")} on the live app; Done when they pass.`,
+          })
+        : w({
+            actor: "system",
+            headline: "Waiting for its deploy.",
+            next: "Once the deploy's health check passes it goes to Done, deployed, not verified: none of its criteria can be seen on the live app without signing in.",
+          });
   }
 }
 
@@ -307,6 +316,7 @@ export function subjectWorkflow(s: SubjectWorkflowInput, now: Date): Workflow {
       blockedBy: openBlockerKeys(t, s.tickets),
       deploys: project.deployKind !== "none",
       verification: t.verification,
+      postDeployChecks: postDeployCriteriaOf(t).length,
       settings,
     },
     now,
@@ -406,6 +416,7 @@ export function boardTicketWorkflow(
       blockedBy: openBlockerKeys(t, c.tickets),
       deploys: c.deploys,
       verification: t.verification,
+      postDeployChecks: postDeployCriteriaOf(t).length,
       settings: c.settings,
     },
     now,

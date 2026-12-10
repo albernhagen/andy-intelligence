@@ -62,6 +62,7 @@ const ready = (gaps: RefineGap[]): RefineOutput => ({
   touches: [],
   body: null,
   acceptanceCriteria: [],
+  postDeployCriteria: null,
   epicOutcome: null,
   outcome: "ready",
   reason: null,

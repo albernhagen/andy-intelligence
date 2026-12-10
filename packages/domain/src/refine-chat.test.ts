@@ -52,6 +52,7 @@ const proposal: RefineChatProposal = {
   touches: ["apps/api/src/email.ts"],
   body: null,
   acceptanceCriteria: ["WHEN it is Monday the system shall email the totals"],
+  postDeployCriteria: [],
   gaps: [
     {
       question: "Which day should the email go out?",

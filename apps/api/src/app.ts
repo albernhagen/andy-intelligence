@@ -18,6 +18,7 @@ import {
   type WorkTracker,
   type QuotaStore,
   type DeploymentStore,
+  type HealthProbe,
   type ReleaseRequestStore,
   type MilestoneStore,
   type EpicBreakdownStore,
@@ -154,6 +155,8 @@ export interface AppDeps {
    * unset) and read by the DORA panel (AI-200, empty when unset).
    */
   deployments?: DeploymentStore;
+  /** The deploy's health check (ADR-0270); unset (tests, local dev): none is made. */
+  healthProbe?: HealthProbe;
   /** Promote and rollback requests (AI-199: M6.12); routes and tools absent when unset. */
   releaseRequests?: ReleaseRequestStore;
   /** Model routing (AI-230, AI-238); without it every run takes `DEFAULT_ROUTING`. */

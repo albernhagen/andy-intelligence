@@ -425,6 +425,18 @@ export const Assumption = z.object({
 });
 export type Assumption = z.infer<typeof Assumption>;
 
+/** Caps on `Ticket.postDeployCriteria` (ADR-0028): refine's and the verify procedure's criteria caps. */
+export const POST_DEPLOY_CRITERIA_MAX = 20;
+export const POST_DEPLOY_CRITERION_MAX = 500;
+
+/** The marked criteria that are still on the ticket, in its order (ADR-0270); empty when none or unjudged. */
+export function postDeployCriteriaOf(
+  t: Pick<Ticket, "acceptanceCriteria" | "postDeployCriteria">,
+): string[] {
+  const marked = new Set(t.postDeployCriteria ?? []);
+  return t.acceptanceCriteria.filter((c) => marked.has(c));
+}
+
 export const TicketVerification = z.enum(["verified", "not_verified"]);
 export type TicketVerification = z.infer<typeof TicketVerification>;
 
@@ -498,6 +510,17 @@ export const Ticket = z.object({
    * otherwise and on older documents; only the system sets it, and any stage move clears it.
    */
   verification: TicketVerification.nullable().default(null),
+  /**
+   * The acceptance criteria a post-deploy check can see on the live app without signing in
+   * (ADR-0270), copied word for word; refine judges them, Andy can change them. Null: not judged
+   * yet. Only those still in `acceptanceCriteria` count (`postDeployCriteriaOf`). A ticket with
+   * none gets the deploy's health check alone and goes to Done, deployed, not verified.
+   */
+  postDeployCriteria: z
+    .array(z.string().min(1).max(POST_DEPLOY_CRITERION_MAX))
+    .max(POST_DEPLOY_CRITERIA_MAX)
+    .nullable()
+    .default(null),
   ...TicketScores,
   createdAt: Timestamp,
   updatedAt: Timestamp,
@@ -650,6 +673,16 @@ export const RefineOutput = z
     /** Written only where the ticket has none, like the proposals above. */
     body: capped(REFINE_LIMITS.body).nullable(),
     acceptanceCriteria: z.array(capped(REFINE_LIMITS.criterion)).max(REFINE_LIMITS.maxCriteria),
+    /**
+     * ADR-0270: the criteria (copied word for word from the ticket's, or from `acceptanceCriteria`
+     * above when the ticket has none) a post-deploy check can see on the live app without signing
+     * in. Empty: none can. Null (an older result): not judged, so nothing is written.
+     */
+    postDeployCriteria: z
+      .array(capped(REFINE_LIMITS.criterion))
+      .max(REFINE_LIMITS.maxCriteria)
+      .nullable()
+      .default(null),
     /**
      * For an epic: what is true when it is done, one sentence (ADR-0108). Stored only when the epic
      * has none. Defaults to null so a result without it still parses.

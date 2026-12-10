@@ -157,6 +157,7 @@ export function buildTicket(
     refineAssumptions: [],
     milestoneId: null,
     verification: null,
+    postDeployCriteria: null,
     risk: null,
     riskReason: null,
     confidence: null,

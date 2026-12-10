@@ -108,7 +108,24 @@ export function refineFills(ticket: Ticket, output: RefineOutput): TicketFields 
     ...(ticket.outcome === null && (ticket.type ?? output.type) === "epic" && output.epicOutcome
       ? { outcome: output.epicOutcome }
       : {}),
+    // ADR-0270: judged once; Andy's marks (or an earlier judgement) win, like the fields above.
+    ...(ticket.postDeployCriteria === null && output.postDeployCriteria !== null
+      ? {
+          postDeployCriteria: onlyCriteria(
+            output.postDeployCriteria,
+            ticket.acceptanceCriteria.length > 0
+              ? ticket.acceptanceCriteria
+              : output.acceptanceCriteria,
+          ),
+        }
+      : {}),
   };
+}
+
+/** The marks that name one of `criteria` word for word, once each (ADR-0270): a paraphrase drops. */
+export function onlyCriteria(marks: readonly string[], criteria: readonly string[]): string[] {
+  const wanted = new Set(marks.map((m) => m.trim()));
+  return criteria.filter((c) => wanted.has(c.trim()));
 }
 
 /** Gaps Andy answered before this run was created; a later answer waits for its own run. */
@@ -136,6 +153,9 @@ export function refineChatFills(output: RefineOutput): TicketFields {
     outOfScope: output.outOfScope,
     touches: output.touches,
     acceptanceCriteria: output.acceptanceCriteria,
+    ...(output.postDeployCriteria !== null
+      ? { postDeployCriteria: onlyCriteria(output.postDeployCriteria, output.acceptanceCriteria) }
+      : {}),
     ...(output.body ? { body: output.body } : {}),
   };
 }

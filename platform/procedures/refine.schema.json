@@ -82,6 +82,16 @@
         "maxLength": 500
       }
     },
+    "postDeployCriteria": {
+      "type": "array",
+      "maxItems": 20,
+      "description": "The acceptance criteria a post-deploy check can see on the live app without signing in, each copied word for word from the ticket criteria (or from acceptanceCriteria above when the ticket has none). Empty when none can (procedure refine.md, item 9).",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500
+      }
+    },
     "epicOutcome": {
       "type": ["string", "null"],
       "minLength": 1,
@@ -280,6 +290,7 @@
     "touches",
     "body",
     "acceptanceCriteria",
+    "postDeployCriteria",
     "epicOutcome",
     "outcome",
     "reason",

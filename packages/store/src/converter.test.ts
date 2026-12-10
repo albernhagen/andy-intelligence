@@ -31,6 +31,7 @@ const ticket: Ticket = {
   milestoneId: null,
   needsCheck: false,
   verification: null,
+  postDeployCriteria: null,
   risk: null,
   riskReason: null,
   confidence: null,

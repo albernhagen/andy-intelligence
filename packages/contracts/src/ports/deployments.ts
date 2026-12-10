@@ -52,6 +52,17 @@ export interface DeploymentStore {
 }
 
 /**
+ * The deploy's health check (ADR-0270): one plain `GET` of the deployed app's health path, made by
+ * the control plane with no agent, no credentials and no redirects followed. `ok` only on a 2xx.
+ * Never throws: a refused, timed-out or non-2xx answer is `ok: false` with a one-line `detail`.
+ */
+export type HealthCheckResult = { ok: true; status: number } | { ok: false; detail: string };
+
+export interface HealthProbe {
+  check(url: string): Promise<HealthCheckResult>;
+}
+
+/**
  * The deployment with its verification set (shared by every DeploymentStore), or `conflict` when
  * its current verification status isn't one of `from` (null: none yet), so two writers can't both
  * claim a waiting verification.

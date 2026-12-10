@@ -1,7 +1,8 @@
 import { RefineChat, refineChatApplies } from "@/components/RefineChat";
 import { TicketKey } from "@/components/TicketKey";
 import { TicketWorkflow } from "@/components/TicketWorkflow";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { PostDeployCriteria } from "@/components/tickets/PostDeployCriteria";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useBlocker, useNavigate, useParams } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
@@ -340,6 +341,9 @@ function Story({ ticket: t }: { ticket: Ticket }) {
   const title = useTicketSave(t, "Title");
   const body = useTicketSave(t, "Description");
   const isEpic = t.type === "epic";
+  // ADR-0270: what the post-deploy check looks at, only where the project deploys.
+  const deploys =
+    (useProjects().data?.find((p) => p.id === t.projectId)?.deployKind ?? "none") !== "none";
   const breakdown = useEpicBreakdown(pathOf(t), isEpic && t.parentId === null).data?.breakdown;
   const breakdownWaits = breakdown?.status === "proposed" || breakdown?.status === "approving";
   return (
@@ -405,7 +409,14 @@ function Story({ ticket: t }: { ticket: Ticket }) {
             pending={body.pending}
             error={body.error}
           />
-          <ListFields ticket={t} />
+          <ListFields
+            ticket={t}
+            afterCriteria={
+              !isEpic && deploys && t.acceptanceCriteria.length > 0 ? (
+                <PostDeployCriteria ticket={t} />
+              ) : null
+            }
+          />
         </div>
         <Rail ticket={t} />
       </div>
@@ -479,7 +490,7 @@ function listLabel(t: Ticket, field: ListKey): string {
  * row, so a bare ticket doesn't show four headings of nothing. Picking one opens it, focused;
  * a field shown once stays for this ticket, even if its last item is removed.
  */
-function ListFields({ ticket: t }: { ticket: Ticket }) {
+function ListFields({ ticket: t, afterCriteria }: { ticket: Ticket; afterCriteria?: ReactNode }) {
   const [opened, setOpened] = useState<{ keys: ListKey[]; focus: ListKey | null }>(() => ({
     keys: LIST_KEYS.filter((f) => t[f].length > 0),
     focus: null,
@@ -489,13 +500,11 @@ function ListFields({ ticket: t }: { ticket: Ticket }) {
   return (
     <>
       {shown.map((f) => (
-        <ListField
-          key={f}
-          ticket={t}
-          field={f}
-          label={listLabel(t, f)}
-          autoFocus={opened.focus === f}
-        />
+        <Fragment key={f}>
+          <ListField ticket={t} field={f} label={listLabel(t, f)} autoFocus={opened.focus === f} />
+          {/* ADR-0270: which of the criteria the post-deploy check looks at, right under them. */}
+          {f === "acceptanceCriteria" && afterCriteria}
+        </Fragment>
       ))}
       {folded.length > 0 && (
         <div className="w-44">
