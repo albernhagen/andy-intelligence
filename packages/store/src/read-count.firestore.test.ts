@@ -1,3 +1,5 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { createFirestore } from "./index";
 import { billedReads, countFirestoreReads, stopCountingFirestoreReads } from "./read-count";
@@ -54,5 +56,17 @@ describe("billed reads (AI-710)", () => {
     expect(billedReads({ exists: false, data: () => undefined })).toBe(1);
     expect(billedReads({ data: () => ({ count: 2500 }) })).toBe(3);
     expect(billedReads({ data: () => ({ count: 0 }) })).toBe(1);
+  });
+});
+
+describe("uncounted read calls (AI-710)", () => {
+  it("GivenEveryStore_WhenItsSourceIsChecked_ThenItReadsOnlyThroughTheCountedCalls", () => {
+    // Streams, listeners, document listings and recursive deletes bill reads the patch in read-count.ts misses.
+    const dir = import.meta.dirname;
+    const uncounted = /\.(stream|onSnapshot|listDocuments|listCollections|recursiveDelete)\(/;
+    const offenders = readdirSync(dir, { recursive: true, encoding: "utf8" })
+      .filter((f) => f.endsWith(".ts") && !f.includes(".test."))
+      .filter((f) => uncounted.test(readFileSync(join(dir, f), "utf8")));
+    expect(offenders).toEqual([]);
   });
 });
