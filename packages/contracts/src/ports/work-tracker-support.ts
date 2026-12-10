@@ -76,6 +76,7 @@ export function buildProject(input: NewProject): Project {
     autopilotInterview: null,
     refineChat: null,
     setupMarks: {},
+    sectionConfirmations: {},
     logoUpdatedAt: null,
   };
 }
