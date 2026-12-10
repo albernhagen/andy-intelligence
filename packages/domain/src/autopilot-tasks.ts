@@ -269,10 +269,9 @@ export class AutopilotTasks {
   ): Promise<AutopilotAction[]> {
     try {
       const project = await this.tracker.getProject(projectId);
-      if (!project?.autopilot) return [];
+      if (!project?.autopilot || project.paused) return [];
       const all = await this.tracker.listTickets(projectId, { needsAttention: true });
       await this.settleReasonless(projectId, all);
-      if (project.paused) return [];
       const at = this.now();
       if (!change) await this.noteFailedAgain(projectId, at);
       const flagged = all.filter((t) => failedTask(t) !== null).slice(0, AUTOPILOT_TASK_SCAN_MAX);
