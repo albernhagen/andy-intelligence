@@ -9,7 +9,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_ACTIVE_RUNS_GLOBAL } from "./dispatch-caps";
 import { RunService, checkSync, type RunResult } from "./runs";
 import {
+  MAX_SESSION_LINK_READS_PER_TICK,
   MAX_SYNC_PRS_PER_TICK,
+  isSyncBranch,
   MAX_SYNC_RUNS_PER_PR_PER_DAY,
   SyncRuns,
   maySync,
@@ -329,6 +331,12 @@ describe("SyncRuns", () => {
     );
     expect(comments.at(-1)!.body).toMatch(/Needs you.*conflict.*packages\/domain\/src\/a\.ts/s);
     expect((await store.get(pr.build.id))!.prSync).toMatchObject({ stoppedHeadSha: sha("a") });
+    // AI-715: the flag's action opens the PR, not a restart that can't help.
+    expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsYouReason).toMatchObject({
+      kind: "system",
+      cause: "sync_stopped",
+      note: expect.stringMatching(/^Update from main stopped on PR #40 \(a conflict/),
+    });
     expect((await store.get(run!.id))!.syncRun).toMatchObject({
       outcome: "conflict_unresolved",
       conflictFiles: ["packages/domain/src/a.ts"],
@@ -352,6 +360,25 @@ describe("SyncRuns", () => {
     await reportSync(run!, { output: syncOutput("checks_failed") });
     expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(true);
     expect((await store.get(pr.build.id))!.prSync?.stoppedHeadSha).toBe(sha("a"));
+    expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsYouReason).toMatchObject({
+      cause: "sync_stopped",
+      note: expect.stringContaining("(checks failed after merging main)"),
+    });
+  });
+
+  it("GivenAStopWithManyFiles_WhenReported_ThenTheNoteNamesFiveAndCutsTheRest", async () => {
+    const pr = await agentPr(40, sha("a"));
+    host.conflictsWithDefault.add(sha("a"));
+    await sync.defaultBranchMoved(projectId);
+    const [run] = await syncRunsOf(pr.ticket.id);
+    const files = ["a", "b", "c", "d", "e", "f", "g"].map((f) => `${f}.ts`);
+    await reportSync(run!, {
+      output: { ...syncOutput("conflict_unresolved"), conflictFiles: files },
+    });
+    const reason = (await tracker.getTicket(projectId, pr.ticket.id))!.needsYouReason;
+    expect(reason).toMatchObject({
+      note: expect.stringMatching(/Files: a\.ts, b\.ts, c\.ts, d\.ts, e\.ts, …\.$/),
+    });
   });
 
   it("GivenThreeSyncsToday_WhenMainMovesAgain_ThenNoneStartsTheReasonIsRecordedAndAndyIsToldOnce", async () => {
@@ -499,6 +526,49 @@ describe("SyncRuns", () => {
       host.conflictsWithDefault.add(sha("a"));
       await sync.defaultBranchMoved(projectId);
       expect(await syncRunsOf(pr.ticket.id)).toHaveLength(1);
+    });
+
+    it("GivenManyTicketsWithClosedLinks_WhenMainMoves_ThenLinkReadsStayCappedAndTheNewestTicketsAreRead", async () => {
+      for (let i = 0; i < MAX_SESSION_LINK_READS_PER_TICK + 10; i++) {
+        const t = await sessionPr(100 + i, sha("f"));
+        await tracker.linkPullRequest(
+          projectId,
+          t.ticket.id,
+          { number: 100 + i, url: t.url, state: "closed" },
+          "system",
+        );
+      }
+      now = new Date(now.getTime() + 60_000);
+      const fresh = await sessionPr(60, sha("a"));
+      host.conflictsWithDefault.add(sha("a"));
+      const spy = vi.spyOn(tracker, "getLatestPullRequest");
+
+      await sync.defaultBranchMoved(projectId);
+
+      expect(spy.mock.calls.length).toBeLessThanOrEqual(MAX_SESSION_LINK_READS_PER_TICK);
+      expect(await syncRunsOf(fresh.ticket.id)).toHaveLength(1);
+    });
+
+    it("GivenBranchNames_WhenChecked_ThenOnlyListedNamesGitAcceptsMaySync", () => {
+      for (const ok of ["agent/AI-3/r1", "claude/thread-x", "AI-3/short-name"]) {
+        expect(isSyncBranch(ok)).toBe(true);
+      }
+      for (const no of ["main", "epic/AI-3", "claude/a..b", "claude/x.lock", "claude/.x", "x/y"]) {
+        expect(isSyncBranch(no)).toBe(false);
+      }
+    });
+
+    it("GivenABranchOffTheList_WhenAStartIsAsked_ThenItIsRefused", async () => {
+      const pr = await sessionPr(50, sha("a"));
+      await expect(
+        runs.startSync(projectId, pr.ticket.id, {
+          buildRunId: null,
+          pullRequest: pr.url,
+          number: 50,
+          branch: "release/1",
+          headSha: sha("a"),
+        }),
+      ).rejects.toMatchObject({ code: "invalid_field" });
     });
 
     it("GivenRunsOfTwoPrs_WhenCountedByPr_ThenOnlyThatPrsDispatchedRunsInTheDayCount", () => {

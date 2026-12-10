@@ -28,13 +28,19 @@ describe("executor session PR branches (AI-715)", () => {
     },
   );
 
-  it.each(["main", "epic/AI-3", "agent/AI-4/run1", "claude/", "claude/.hidden", "release/1"])(
-    "GivenASyncOn %s_WhenTheContextIsRead_ThenTheStepFails",
-    (branch) => {
-      const r = runContext(run("sync", branch));
-      expect(r.status).not.toBe(0);
-    },
-  );
+  it.each([
+    "main",
+    "epic/AI-3",
+    "agent/AI-4/run1",
+    "claude/",
+    "claude/.hidden",
+    "claude/a..b",
+    "claude/x.lock",
+    "release/1",
+  ])("GivenASyncOn %s_WhenTheContextIsRead_ThenTheStepFails", (branch) => {
+    const r = runContext(run("sync", branch));
+    expect(r.status).not.toBe(0);
+  });
 
   it("GivenAFixOnASessionBranch_WhenTheContextIsRead_ThenTheStepFails", () => {
     const r = runContext(run("fix", "claude/project-thread-1z619a"));

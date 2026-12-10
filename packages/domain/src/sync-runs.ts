@@ -110,6 +110,14 @@ export function syncsOfPrInLastDay(runs: readonly Run[], pullRequest: string, no
 export const SYNC_BRANCH =
   /^(agent\/[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}\/[A-Za-z0-9-]{1,64}|claude\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}|[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}\/[A-Za-z0-9][A-Za-z0-9._-]{0,63})$/;
 
+/** Whether a sync may push to `branch` (AI-715): on the list, and a name git accepts (no `..`, no `.lock` end). */
+export function isSyncBranch(branch: string): boolean {
+  return SYNC_BRANCH.test(branch) && !branch.includes("..") && !branch.endsWith(".lock");
+}
+
+/** Linked-PR reads (one store query each) one tick spends looking for session PRs (ADR-0191). */
+export const MAX_SESSION_LINK_READS_PER_TICK = 40;
+
 /**
  * The PR head the latest stopped sync run of a session's PR began from, or null (AI-715). A
  * session PR has no build run to hold `prSync`, so its stop is read from its own sync runs
@@ -389,16 +397,28 @@ export class SyncRuns {
   ): Promise<{ ticket: Ticket; pr: PullRequest }[]> {
     if (!this.host || limit === 0) return [];
     const covered = new Set(agent.map((a) => a.run.links.pullRequest));
+    const agentTickets = new Set(agent.map((a) => a.ticket.id));
     const tickets = (
       await Promise.all(
         [...PR_STAGES].map((stage) => this.tracker.listTickets(projectId, { stage })),
       )
     )
       .flat()
-      .filter((t) => !t.archived && t.type !== "epic");
+      // A ticket an agent PR already covers needs no link read.
+      .filter((t) => !t.archived && t.type !== "epic" && !agentTickets.has(t.id));
+    // ADR-0191: one link read per ticket, capped; recently changed tickets first (a thread's
+    // push or PR event updates its ticket), so a long tail of idle ones can't starve them.
+    tickets.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    if (tickets.length > MAX_SESSION_LINK_READS_PER_TICK) {
+      log("INFO", "session PR link reads capped", {
+        projectId,
+        tickets: tickets.length,
+        cap: MAX_SESSION_LINK_READS_PER_TICK,
+      });
+    }
     const out: { ticket: Ticket; pr: PullRequest }[] = [];
     let reads = 0;
-    for (const ticket of tickets) {
+    for (const ticket of tickets.slice(0, MAX_SESSION_LINK_READS_PER_TICK)) {
       if (reads >= limit) {
         log("INFO", "session PR syncs wait for the next tick", { projectId, reason: "pr_cap" });
         break;
@@ -416,7 +436,7 @@ export class SyncRuns {
         !pr.intoDefaultBranch ||
         pr.url !== link.url ||
         pr.headRef.startsWith("agent/") ||
-        !SYNC_BRANCH.test(pr.headRef)
+        !isSyncBranch(pr.headRef)
       ) {
         continue;
       }

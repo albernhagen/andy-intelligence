@@ -701,7 +701,10 @@ function isEmptyFile(path) {
  */
 export async function publishSync({ env, git, fetch: fetchImpl = globalThis.fetch, emit, output }) {
   const reasons = [];
-  if (!SYNC_BRANCH.test(env.BRANCH ?? "")) reasons.push("unexpected branch name");
+  const branch = env.BRANCH ?? "";
+  if (!SYNC_BRANCH.test(branch) || branch.includes("..") || branch.endsWith(".lock")) {
+    reasons.push("unexpected branch name");
+  }
   if (!RUN_ID.test(env.RUN_ID ?? "")) reasons.push("unexpected run id");
   if (!REPO.test(env.REPO ?? "")) reasons.push("unexpected repository");
   for (const name of ["HEAD_SHA", "MAIN_SHA", "MERGE_TREE"]) {

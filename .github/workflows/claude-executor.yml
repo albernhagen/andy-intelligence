@@ -148,6 +148,7 @@ jobs:
                     and ((.branch | split("/") | .[1]) == .ticket.key))
                 elif .step == "sync" then
                   (.branch | test("^(claude/[A-Za-z0-9][A-Za-z0-9._-]{0,99}|[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}/[A-Za-z0-9][A-Za-z0-9._-]{0,63})$"))
+                    and (.branch | test("[.][.]|[.]lock$") | not)
                 else false end)
               and (.sync.pullRequest | type == "number" and . == floor and . >= 1)
               and (.sync.headSha | type == "string" and test("^[0-9a-f]{40}$"))))

@@ -139,7 +139,7 @@ import { VERIFY_RUN, type VerifyResults } from "./verify-dispatch";
 import { verifyFindings } from "./verify-history";
 import { afterFailure, deadlineAction, MAX_RUN_ATTEMPTS } from "./watchdog";
 import { fixPrompt, type FailedCheck, type FixTarget } from "./ci-fix-runs";
-import { SYNC_BRANCH, syncPrompt, type SyncTarget } from "./sync-runs";
+import { isSyncBranch, syncPrompt, type SyncTarget } from "./sync-runs";
 import { winsNightSlot, type NightSlot } from "./night-budget";
 import {
   PROJECT_TASK_LIMITS,
@@ -1262,7 +1262,7 @@ export class RunService {
     const repo = project.repos[0];
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
     // AI-715: only an agent or session branch; the executor checks the same list.
-    if (!SYNC_BRANCH.test(target.branch)) {
+    if (!isSyncBranch(target.branch)) {
       throw new DomainError(
         "invalid_field",
         `branch ${target.branch} can't take an update from main`,

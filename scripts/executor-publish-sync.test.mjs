@@ -286,7 +286,14 @@ describe("sync publish", () => {
 
   it("GivenABranchOffTheSyncList_WhenPublished_ThenItIsRefused", async () => {
     const { root, head, main } = repo();
-    for (const branch of ["epic/AI-3", "release/1", "claude/../main", "agent/AI-3/x/y"]) {
+    for (const branch of [
+      "epic/AI-3",
+      "release/1",
+      "claude/../main",
+      "claude/a..b",
+      "claude/x.lock",
+      "agent/AI-3/x/y",
+    ]) {
       const h = harness(root, { BRANCH: branch, HEAD_SHA: head, MAIN_SHA: main, MERGE_TREE: "x" });
       await expect(h.run()).rejects.toThrow(/unexpected branch name/);
     }
