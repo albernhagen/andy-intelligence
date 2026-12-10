@@ -16,13 +16,14 @@ const KIND_TEXT: Record<AutopilotAction["kind"], string> = {
   end_no_change: "Moved to Done, nothing to change",
   send_back_no_change: "Sent back to refine, nothing to change",
   move_to_done: "Moved to Done",
+  approve_breakdown: "Approved epic breakdown",
 };
 
-/** A ticket action's subject title is `KEY: title` (AI-718): the key is a link. */
+/** A ticket or epic breakdown action's subject title is `KEY: title` (AI-718, AI-720): the key is a link. */
 const KEYED = /^([A-Z][A-Z0-9]{0,9}-\d+): (.*)$/s;
 
 function Subject({ subject }: { subject: AutopilotAction["subject"] }) {
-  const keyed = subject.type === "ticket" ? KEYED.exec(subject.title) : null;
+  const keyed = subject.type === "config_change" ? null : KEYED.exec(subject.title);
   const [, key, title] = keyed ?? [];
   if (!key) return <>{subject.title}</>;
   return <TicketKey ticketKey={key} title={title ?? null} />;

@@ -23,6 +23,7 @@ import {
   LocalClaims,
   ConfigProposals,
   Autopilot,
+  AutopilotDrafts,
   AutopilotTasks,
   ConfigRevert,
   DigestReader,
@@ -215,6 +216,8 @@ export interface Services extends Required<ToolServices> {
   prOutcomes: PrOutcomes | null;
   /** AI-718 (ADR-0258): Autopilot on failed tasks after a deploy or a commit on main; null without Autopilot. */
   autopilotTasks: AutopilotTasks | null;
+  /** AI-720 (ADR-0268): Autopilot on waiting epic breakdowns; null without Autopilot. */
+  autopilotDrafts: AutopilotDrafts | null;
 }
 
 /** A module's routes: registered from its own file and listed once in `public-routes.ts` or `api-routes.ts`. */
@@ -1012,6 +1015,8 @@ export function createServices(raw: AppDeps): Services {
     chat,
     now,
   );
+  // AI-720: built below with Autopilot; a new draft queues its grace-end check.
+  let autopilotDrafts: AutopilotDrafts | null = null;
   const breakdowns: EpicBreakdownService | null =
     deps.epicBreakdowns && milestoneService
       ? new EpicBreakdownService(
@@ -1021,7 +1026,12 @@ export function createServices(raw: AppDeps): Services {
           milestoneService,
           now,
           // AI-536: a draft that waits for Andy is emailed (Needs-you), with its reason and action.
-          email ? (epic, waiting) => email.breakdownNeedsYou(epic, waiting) : undefined,
+          // AI-720: and Autopilot looks at it once its grace period ends.
+          // Queued first (it never throws), so an email failure can't skip it.
+          async (epic, waiting) => {
+            await autopilotDrafts?.schedule(epic.projectId, epic.id);
+            if (email) await email.breakdownNeedsYou(epic, waiting);
+          },
         )
       : null;
   // AI-527: drafting an epic's tickets directly on Claude when chat is on, else an agent task.
@@ -1265,6 +1275,26 @@ export function createServices(raw: AppDeps): Services {
     const tasks = autopilotTasks;
     autopilot.onTicketUndo((projectId, action, actor) => tasks.putBack(projectId, action, actor));
   }
+  // AI-720 (ADR-0268): Autopilot approves epic breakdowns with no open required question once
+  // their grace period ends; every Autopilot pass ends with it, and its Undo is Autopilot's.
+  autopilotDrafts =
+    autopilot && breakdowns && deps.epicBreakdowns
+      ? new AutopilotDrafts(
+          deps.tracker,
+          autopilotLog,
+          deps.epicBreakdowns,
+          breakdowns,
+          deps.watchdog?.queue ?? null,
+          now,
+        )
+      : null;
+  if (autopilot && autopilotDrafts) {
+    const drafts = autopilotDrafts;
+    autopilot.onBreakdownUndo((projectId, action, actor) =>
+      drafts.putBack(projectId, action, actor),
+    );
+    autopilotTasks?.onPass((projectId, budget) => drafts.pass(projectId, budget));
+  }
   // AI-218: PRs the merge mode leaves for Andy; release notes read from the connected host.
   const waitingMerges = new WaitingMergesReader(
     deps.tracker,
@@ -1337,6 +1367,7 @@ export function createServices(raw: AppDeps): Services {
     configProposals,
     autopilot,
     autopilotTasks,
+    autopilotDrafts,
     configRevert,
     routing,
     milestoneService,

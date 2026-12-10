@@ -16,7 +16,8 @@ export const AUTOPILOT_LOG_MAX = 100;
  * `end_no_change` moved a manual update whose build found nothing to change to Done;
  * `send_back_no_change` sent another such build back to refine. AI-719: `move_to_done` moved a
  * ticket whose flag's only action was moving it to Done (Verifying stuck, moved by hand, checks
- * ended without a verdict). Later slices add more.
+ * ended without a verdict). AI-720: `approve_breakdown` approved an epic breakdown that waited the
+ * grace period with no open required question. Later slices add more.
  */
 export const AutopilotActionKind = z.enum([
   "accept_config_change",
@@ -25,12 +26,14 @@ export const AutopilotActionKind = z.enum([
   "end_no_change",
   "send_back_no_change",
   "move_to_done",
+  "approve_breakdown",
 ]);
 export type AutopilotActionKind = z.infer<typeof AutopilotActionKind>;
 
 /** The Needs-you item an action settled. */
 export const AutopilotSubject = z.strictObject({
-  type: z.enum(["config_change", "ticket"]),
+  /** `epic_breakdown` (AI-720): the epic whose draft was decided; `id` is the epic's id. */
+  type: z.enum(["config_change", "ticket", "epic_breakdown"]),
   id: Id,
   /** One line naming the item, as the inbox row shows it. */
   title: z.string().min(1).max(200),
@@ -102,6 +105,10 @@ export const AutopilotAskReason = z.enum([
   "sent_back_once",
   /** A step only Andy can do by hand (a `todo` flag: grant, apply, add a secret) (AI-719). */
   "hand_step",
+  /** A required question on the draft is open: only Andy's answer settles it (AI-720). */
+  "required_question",
+  /** The draft proposes further epics (a split), which changes the milestone's plan (AI-720). */
+  "adds_epics",
 ]);
 export type AutopilotAskReason = z.infer<typeof AutopilotAskReason>;
 

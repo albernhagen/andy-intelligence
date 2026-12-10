@@ -645,6 +645,7 @@ export type WatchdogCheck = z.infer<typeof WatchdogCheck>;
  * runner is still away 2 minutes after its last claim. AI-181: whether a ticket is still in
  * Verifying 2 hours after it entered (ADR-0114). AI-199: how a promote or rollback's workflow run
  * ended (ADR-0160). AI-588: the weekly system reviews' pass (ADR-0221), which queues the next one.
+ * AI-720: whether Autopilot approves an epic breakdown once its grace period ends.
  */
 const CheckSubject = z.string().regex(/^[A-Za-z0-9-]{1,64}$/);
 export const QueuedCheck = z.discriminatedUnion("kind", [
@@ -663,6 +664,12 @@ export const QueuedCheck = z.discriminatedUnion("kind", [
     at: Timestamp,
   }),
   z.object({ kind: z.literal("weekly_reviews"), at: Timestamp }),
+  z.object({
+    kind: z.literal("autopilot_draft"),
+    projectId: CheckSubject,
+    epicId: CheckSubject,
+    at: Timestamp,
+  }),
 ]);
 export type QueuedCheck = z.infer<typeof QueuedCheck>;
 
@@ -694,6 +701,8 @@ export function queuedCheckKey(check: QueuedCheck): string {
       return `release-${check.requestId}-${Math.ceil(ms / 1000)}`;
     case "weekly_reviews":
       return `weekly-reviews-${Math.ceil(ms / 1000)}`;
+    case "autopilot_draft":
+      return `autopilot-draft-${check.epicId}-${Math.ceil(ms / 1000)}`;
   }
 }
 
