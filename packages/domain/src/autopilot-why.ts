@@ -44,8 +44,6 @@ export type WhyYouItem =
   | { type: "merge"; reasons: readonly MergeWaitReason[] }
   /** A project plan or brief: what the project is for. */
   | { type: "plan" }
-  /** A milestone review. */
-  | { type: "milestone" }
   /** A milestone interview's waiting draft (AI-758), as the inbox row gives it. */
   | {
       type: "interview";
@@ -128,7 +126,6 @@ export function whyYouReason(item: WhyYouItem, ctx: WhyContext): AutopilotAskRea
       return item.reasons.includes("kept_path") ? "kept_path" : "merge_mode";
     case "plan":
       return "goal_change";
-    case "milestone":
     case "epic_to_break_down":
       return "no_rule";
     case "security":

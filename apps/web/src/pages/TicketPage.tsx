@@ -37,7 +37,6 @@ import { WorkerControl } from "@/components/WorkerControls";
 import { EXECUTOR_LABELS, ExecutorControl } from "@/components/ExecutorControls";
 import { useInFlight } from "@/components/InFlightPanel";
 import { TicketMilestone } from "@/components/MilestoneControls";
-import { useOpenReviews } from "@/components/MilestoneReview";
 import { NeedsYouWhy, TICKET_FIELDS_ID } from "@/components/NeedsYouWhy";
 import { MoveControls } from "@/components/MoveControls";
 import { QuestionCard } from "@/components/QuestionCard";
@@ -273,7 +272,6 @@ function StatusLine({ ticket }: { ticket: Ticket }) {
   const inFlight = useInFlight(ticket.projectId).data;
   const project = useProjects().data?.find((p) => p.id === ticket.projectId);
   // AI-483: a finished milestone's review not marked done holds later ones too.
-  const openReviews = useOpenReviews(ticket.projectId, project?.milestonesInOrder ?? false).data;
   // AI-549: what its open PR waits on, the board card's words.
   const inReview = ticket.stage === "ready_for_review";
   const prWait = usePrWaits(ticket.projectId, inReview).data?.waits.find(
@@ -292,14 +290,8 @@ function StatusLine({ ticket }: { ticket: Ticket }) {
       // Dispatch's own rule (AI-306), once both lists are in; the API holds the same tickets.
       milestoneHold:
         // AI-482: the project too, so milestones in order never shows a hold too few.
-        loadedTickets && milestones && project && (!project.milestonesInOrder || openReviews)
-          ? listedMilestoneHold(
-              ticket,
-              loadedTickets,
-              milestones,
-              project.milestonesInOrder,
-              openReviews ?? [],
-            )
+        loadedTickets && milestones && project
+          ? listedMilestoneHold(ticket, loadedTickets, milestones, project.milestonesInOrder)
           : null,
       prWait: inReview ? (prWait ?? null) : null,
       // AI-725: auto-build's size limit, only while auto-build is on.

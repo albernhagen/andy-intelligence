@@ -1,14 +1,8 @@
-import {
-  InMemoryMilestoneReviewStore,
-  InMemoryMilestoneStore,
-  InMemorySystemReviewStore,
-  type CodeHostEvent,
-} from "@andy/contracts";
+import { InMemorySystemReviewStore, type CodeHostEvent } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   SECURITY_REVIEW_REPORT,
   SystemReviewService,
-  milestoneReviewRuns,
   parseSecurityReport,
   securityRun,
 } from "./system-reviews";
@@ -168,12 +162,7 @@ describe("SystemReviewService.recordSecurityReviewMerge", () => {
   beforeEach(() => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     store = new InMemorySystemReviewStore();
-    service = new SystemReviewService(
-      store,
-      new InMemoryMilestoneReviewStore(),
-      new InMemoryMilestoneStore(),
-      () => NOW,
-    );
+    service = new SystemReviewService(store, () => NOW);
     readFile = vi.fn(
       async (_repo: string, _path: string, _ref: string) => report() as string | null,
     );
@@ -254,119 +243,5 @@ describe("SystemReviewService.recordSecurityReviewMerge", () => {
     expect(await store.list("p1", 10)).toEqual([]);
     // A later redelivery retries.
     expect(await service.recordSecurityReviewMerge(merged(), { readFile })).toBe("recorded");
-  });
-});
-
-describe("SystemReviewService.recordMilestoneReview", () => {
-  it("GivenNoReviewOrAFailingStore_WhenRecorded_ThenNothingAndNeverThrows", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
-    const store = new InMemorySystemReviewStore();
-    const reviews = new InMemoryMilestoneReviewStore();
-    const service = new SystemReviewService(
-      store,
-      reviews,
-      new InMemoryMilestoneStore(),
-      () => NOW,
-    );
-    await service.recordMilestoneReview("p1", "m1");
-    expect(await store.list("p1", 10)).toEqual([]);
-    vi.spyOn(reviews, "get").mockRejectedValueOnce(new Error("down"));
-    await expect(service.recordMilestoneReview("p1", "m1")).resolves.toBeUndefined();
-  });
-
-  it("GivenOneSectionWriteFails_WhenRecorded_ThenTheOtherSectionsAreStillRecorded", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
-    const store = new InMemorySystemReviewStore();
-    const reviews = new InMemoryMilestoneReviewStore();
-    const section = { summary: "Fine.", findings: [] };
-    await reviews.put(
-      {
-        projectId: "p1",
-        milestoneId: "m1",
-        status: "waiting",
-        starts: 1,
-        runId: "r1",
-        auto: true,
-        startedBy: "system",
-        startedAt: NOW.toISOString(),
-        error: null,
-        output: { summary: "S", architecture: section, security: section, product: section },
-        outputRunId: "r1",
-        decisions: {},
-        doneBy: null,
-        doneAt: null,
-        updatedAt: NOW.toISOString(),
-      },
-      null,
-    );
-    const put = store.put.bind(store);
-    vi.spyOn(store, "put").mockImplementation((run) =>
-      run.type === "security" ? Promise.reject(new Error("write failed")) : put(run),
-    );
-    const service = new SystemReviewService(
-      store,
-      reviews,
-      new InMemoryMilestoneStore(),
-      () => NOW,
-    );
-    await service.recordMilestoneReview("p1", "m1");
-    expect((await store.list("p1", 10)).map((r) => r.type).sort()).toEqual([
-      "architecture",
-      "product",
-    ]);
-  });
-});
-
-describe("milestoneReviewRuns", () => {
-  it("GivenAClaimWithNoTicketYet_WhenMirrored_ThenItCarriesTheClaimTimeSoItCanGoStale", () => {
-    const finding = {
-      title: "Two schedulers",
-      severity: "medium" as const,
-      evidence: "x",
-      suggestedTicket: { title: "One", body: "b" },
-      epicKey: null,
-    };
-    const section = { summary: "Fine.", findings: [] };
-    const [arch] = milestoneReviewRuns({
-      review: {
-        projectId: "p1",
-        milestoneId: "m1",
-        status: "waiting",
-        starts: 1,
-        runId: "r1",
-        auto: true,
-        startedBy: "system",
-        startedAt: NOW.toISOString(),
-        error: null,
-        output: {
-          summary: "S",
-          architecture: { summary: "A", findings: [finding] },
-          security: section,
-          product: section,
-        },
-        outputRunId: "r1",
-        decisions: {
-          "architecture-1": {
-            state: "ticketed",
-            ticketId: null,
-            ticketKey: null,
-            reason: null,
-            decidedBy: "user:andy",
-            decidedAt: "2026-12-06T11:00:00.000Z",
-          },
-        },
-        doneBy: null,
-        doneAt: null,
-        updatedAt: NOW.toISOString(),
-      },
-      milestoneName: "M1",
-      firstRecorded: () => null,
-      at: NOW.toISOString(),
-    });
-    expect(arch?.findings[0]).toMatchObject({
-      status: "ticketed",
-      ticketKey: null,
-      decidedAt: "2026-12-06T11:00:00.000Z",
-    });
   });
 });

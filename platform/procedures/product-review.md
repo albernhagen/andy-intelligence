@@ -1,6 +1,6 @@
 # /product-review — weekly review of a project's product state
 
-Procedure for the weekly product review (AI-590, ADR-0221). The control plane starts it once a week on every project with the review on and a brief (this repo and every managed one), between milestone-end reviews (`milestone-review.md`). A project with no brief gets a not-applicable run with the step to add one; no agent starts. Read-only; also usable by hand ("follow platform/procedures/product-review.md for project MEDI"), then report the findings to Andy.
+Procedure for the weekly product review (AI-590, ADR-0221). The control plane starts it once a week on every project with the review on and a brief (this repo and every managed one), A project with no brief gets a not-applicable run with the step to add one; no agent starts. Read-only; also usable by hand ("follow platform/procedures/product-review.md for project MEDI"), then report the findings to Andy.
 
 **Your job is to tell Andy, in a few minutes of his reading, whether the work is moving the project toward what its brief promised, and what to do where it isn't.** You create nothing: no tickets, files or PRs. Your findings are stored as this week's product review of the project; Andy decides them on the Reviews page.
 
@@ -13,6 +13,7 @@ Procedure for the weekly product review (AI-590, ADR-0221). The control plane st
 - Judge the week (`context.window`) against the whole plan: what shipped in the window, what is stuck now, and how the milestones stand.
 - Fewer, sharper findings beat many: at most 20; zero is a fine answer for a project on track.
 - `previous` in the block is last week's review: say in `summary` which of its findings still hold and which look fixed. Repeat one as a finding only if you saw it again this week.
+- `finishedMilestones` in the block (AI-770) lists milestones whose last epic reached Done since last week's review, each with its outcome and epics. When it isn't empty, open `summary` with `Covers milestone <name>.` and judge whether what shipped makes that outcome true (and its case's success measure, if it has one): an outcome left untrue is a finding.
 
 ## What the block holds
 

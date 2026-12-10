@@ -28,7 +28,6 @@ export { apiRoutes as mcp } from "./mcp";
 export { apiRoutes as merges } from "./merges";
 export { apiRoutes as milestoneInterview } from "./milestone-interview";
 export { apiRoutes as milestoneMap } from "./milestone-map";
-export { apiRoutes as milestoneReview } from "./milestone-review";
 export { apiRoutes as milestones } from "./milestones";
 export { apiRoutes as modelCatalog } from "./model-catalog";
 export { apiRoutes as nextActions } from "./next-actions";

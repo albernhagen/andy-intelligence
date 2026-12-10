@@ -124,7 +124,6 @@ import type { NightUnattended } from "./night-unattended";
 import { RefineGate } from "./refine-gate";
 import { DomainError } from "./errors";
 import type { EpicBreakdownService } from "./epic-breakdown";
-import { MILESTONE_REVIEW_RUN, type MilestoneReviewService } from "./milestone-review";
 import { WEEKLY_REVIEW_RUN, type WeeklyReviewService } from "./weekly-reviews";
 import { ticketByRef } from "./ticket-reads";
 import { requireCan } from "./permissions";
@@ -380,11 +379,6 @@ export class RunService {
     private readonly verifyResults: Pick<VerifyResults, "apply" | "target" | "ended"> | null = null,
     /** The model catalog (AI-477): run costs price aliases and new models from it. */
     private readonly modelCatalog: () => Promise<ModelCatalog> = async () => DEFAULT_MODEL_CATALOG,
-    /** Milestone reviews (AI-483): checks, prompts and stores milestone-review tasks; null: off. */
-    private readonly milestoneTasks: Pick<
-      MilestoneReviewService,
-      "prepareTask" | "started" | "startFailed" | "applyRun" | "ended"
-    > | null = null,
     /** Weekly system reviews (AI-588): stores their results; null: they can't start. */
     private readonly weeklyReviews: Pick<WeeklyReviewService, "applyRun"> | null = null,
   ) {}
@@ -685,111 +679,6 @@ export class RunService {
       );
     } catch (err) {
       await this.closeSpend(run);
-      throw err;
-    }
-  }
-
-  /**
-   * A milestone-review agent task (AI-483, ADR-0200): reviews a milestone's architecture, security
-   * and product read-only on the project's repo. Andy starts one from the milestone page or MCP;
-   * `auto` is the start when the milestone's last epic reaches Done (`MilestoneReviewService
-   * .epicDone`), which only the control plane makes. Refused (with the reason) when the milestone
-   * isn't approved, a review of it runs, its starts are used up (MILESTONE_REVIEW_STARTS_MAX), at
-   * the project's dial or the global cap; the spend caps apply. Never retried.
-   */
-  async requestMilestoneReview(
-    projectId: string,
-    milestoneId: string,
-    actor: EventActor,
-    { auto = false }: { auto?: boolean } = {},
-  ): Promise<Run> {
-    if (!auto) requireCan(actor, "start_run", projectId);
-    if (!this.executor || !this.milestoneTasks) {
-      throw new DomainError("executor_unavailable", "nowhere to run it: connect GitHub first");
-    }
-    const tasks = this.milestoneTasks;
-    const project = await this.tracker.getProject(projectId);
-    if (!project) throw notFound("project", projectId);
-    if (project.paused) throw new DomainError("paused", `auto-build is paused for ${project.key}`);
-    const repo = project.repos[0];
-    if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
-    const start = await tasks.prepareTask(project, milestoneId, repo, auto);
-    const everywhere = await this.inFlightEverywhere();
-    const cap = await this.globalCapFor(projectId);
-    const active = everywhere.filter((r) => r.projectId === projectId);
-    if (active.filter(countsForDial).length >= project.runsAtOnce) {
-      throw new DomainError(
-        "run_limit",
-        `project ${project.key} is at its agent-tasks-at-once dial`,
-        [`limit: ${project.runsAtOnce}`],
-      );
-    }
-    if (everywhere.length >= cap) {
-      throw new DomainError("run_limit", "the cap on agent tasks across all projects is reached", [
-        `limit: ${cap}`,
-      ]);
-    }
-    const limits = MILESTONE_REVIEW_RUN;
-    const run = await this.runs.create({
-      projectId,
-      ticketId: null,
-      step: "milestone-review",
-      route: TIER_ROUTES.strong,
-      tier: "strong",
-      deadline: new Date(this.now().getTime() + limits.timeoutMinutes * 60_000).toISOString(),
-      prompt: start.prompt,
-      maxTurns: limits.maxTurns,
-      milestoneId,
-    });
-    const after = await this.inFlightEverywhere();
-    const inProject = after.filter((r) => r.projectId === projectId);
-    const won =
-      after.slice(0, cap).some((r) => r.id === run.id) &&
-      inProject
-        .filter(countsForDial)
-        .slice(0, project.runsAtOnce)
-        .some((r) => r.id === run.id);
-    if (!won) {
-      await this.fail(run.id, "another agent task started at the same time");
-      throw new DomainError("run_limit", `project ${project.key} has no free agent task slot`);
-    }
-    try {
-      // Counts the start against the milestone's cap; a concurrent start conflicts here.
-      await tasks.started(run, start, actor, auto);
-    } catch (err) {
-      await this.fail(run.id, err instanceof Error ? err.message : String(err));
-      throw err;
-    }
-    const budget = await this.reserveSpend(run).catch(async (err: unknown) => {
-      await this.fail(run.id, err instanceof Error ? err.message : String(err));
-      await tasks.startFailed(
-        projectId,
-        milestoneId,
-        actor,
-        auto,
-        err instanceof Error ? err.message : String(err),
-        run.id,
-      );
-      throw err;
-    });
-    try {
-      return await this.dispatchRun(
-        run,
-        null,
-        repo,
-        `Started a milestone-review task (${run.route.model})`,
-        budget,
-      );
-    } catch (err) {
-      await this.closeSpend(run);
-      await tasks.startFailed(
-        projectId,
-        milestoneId,
-        actor,
-        auto,
-        err instanceof Error ? err.message : String(err),
-        null, // a dispatch failure may follow a launched job: the start stays counted
-      );
       throw err;
     }
   }
@@ -1885,19 +1774,6 @@ export class RunService {
         summary = applied.summary.slice(0, RUN_SUMMARY_MAX);
       }
     }
-    // AI-483: stored as the milestone's review waiting for Andy, or the rejected result fails the run.
-    if (run.step === "milestone-review" && status === "succeeded") {
-      const applied = this.milestoneTasks
-        ? await this.milestoneTasks.applyRun(run, result.output)
-        : { error: "milestone reviews aren't wired on this instance" };
-      if ("error" in applied) {
-        status = "failed";
-        error = applied.error;
-        log("WARNING", "milestone-review result rejected", { runId: run.id, error });
-      } else {
-        summary = applied.summary.slice(0, RUN_SUMMARY_MAX);
-      }
-    }
     // AI-588: stored as the week's system review run, or the rejected result fails the run.
     if (weeklyReviewTypeOf(run.step) && status === "succeeded") {
       const applied = this.weeklyReviews
@@ -2116,9 +1992,6 @@ export class RunService {
     // AI-188: a post-deploy check that ended without a verdict leaves its deployment waiting again, so
     // the retry below starts another (each ticket in at most MAX_VERIFY_TASKS_PER_TICKET).
     if (run.step === "verify" && this.verifyResults) await this.verifyResults.ended(run);
-    // AI-483: a review task that ended without its result shows the review failed (no-op otherwise).
-    if (run.step === "milestone-review" && this.milestoneTasks)
-      await this.milestoneTasks.ended(run);
     if (!this.onRunEnded) return;
     await this.onRunEnded(run.projectId).catch((err: unknown) =>
       log("ERROR", "next run after a run ended failed", { runId: run.id, error: String(err) }),

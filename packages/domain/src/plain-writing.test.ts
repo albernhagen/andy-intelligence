@@ -28,7 +28,7 @@ describe("plain writing (AI-686)", () => {
 
   it("GivenEveryAgentStepPrompt_WhenRead_ThenItPutsTheRuleInItsPrompt", () => {
     // Agent steps whose output a person reads: build (PR description), plan, refine, fix, sync,
-    // plan-epic, milestone review and the daily digest summary.
+    // plan-epic and the daily digest summary.
     for (const file of [
       "builds.ts",
       "plans.ts",
@@ -36,7 +36,6 @@ describe("plain writing (AI-686)", () => {
       "ci-fix-runs.ts",
       "sync-runs.ts",
       "epic-breakdown.ts",
-      "milestone-review.ts",
       "digest-summary.ts",
     ]) {
       const src = read(`packages/domain/src/${file}`);

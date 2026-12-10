@@ -1,6 +1,6 @@
 # /design-review — weekly check of a project's screens against its UX rules
 
-Procedure for the weekly design (UX) review (AI-589, ADR-0221). The control plane starts it once a week on every project with the review on (this repo and every managed one). Read-only; also usable by hand, then report the findings to Andy.
+Procedure for the weekly design (UX) review (AI-589, ADR-0221). The control plane starts it weekly on every project with the review on. Read-only; also usable by hand, then report the findings to Andy.
 
 **Your job is to tell Andy, in a few minutes of his reading, which screens break the project's own UX rules, and how badly each one does.** You create nothing: no tickets, files or PRs. Your findings are stored as this week's design review of the project; Andy decides them on the Reviews page.
 
@@ -12,6 +12,7 @@ Procedure for the weekly design (UX) review (AI-589, ADR-0221). The control plan
 - A finding needs evidence you saw: the screen (its render file, or the route and component when there is no render), and the rule it breaks with where that rule is written. No evidence, no finding. Never invent a screen, file or rule.
 - Fewer, sharper findings beat many: at most 20; zero is a fine answer for screens that hold up.
 - `previous` in the block is last week's review: say in `summary` which of its findings still hold and which look fixed. Repeat one as a finding only if you saw it again this week.
+- `finishedMilestones` (AI-770): milestones finished since last week, with their epics. If any, open `summary` with `Covers milestone <name>.` and look first at screens those epics changed.
 
 ## First: is there a web UI?
 
@@ -23,7 +24,7 @@ Look for a web app folder (`apps/web`, `web/`, `frontend/`, `src/pages`), an `in
 2. **The screens.** In order, use the first that exists:
    - `screens.dir` from `context` in the block (the latest renders from the default branch's UI check, PNG, one per screen and theme or viewport): open them with Read. If that folder holds a file named `INCOMPLETE`, the UI check that saved them failed and some screens may be missing or mid-load: say so in `summary`, and don't report a screen as missing or broken on those renders alone (check its code).
    - Committed snapshots (`**/__screenshots__/**/*.png`, `**/*-snapshots/*.png`): they may be older than the code; say so.
-   - None: judge the components and pages in code, and the browser specs' assertions, and say in `summary` that no renders were available.
+   - None: judge the components and pages in code, and the browser specs' assertions, and say so in `summary`.
 3. **The code behind a screen** only to confirm a finding.
 
 ## What to look for
@@ -34,10 +35,10 @@ Against the repo's own rules first. The common baseline, where the repo is silen
 - **Status visible:** a list or card says where a thing is and what it waits on without opening it.
 - **Deep links:** a problem shown on a screen links to exactly where it is solved.
 - **Clickable references:** IDs, keys and names of other things are links.
-- **Readable text:** free text renders as markdown, not raw markup; no truncated or overflowing text.
+- **Readable text:** markdown renders; no truncated or overflowing text.
 - **Phone layout:** the narrow renders keep every action reachable; nothing is cut off or needs sideways scrolling.
-- **Accessibility:** contrast in both themes, labels on icon buttons and inputs, focus visible, nothing told only by colour.
-- **Consistency:** one way to do each thing; the same component and wording for the same idea across screens.
+- **Accessibility:** contrast in both themes, labelled icon buttons and inputs, visible focus, nothing told only by colour.
+- **Consistency:** one way to do each thing; the same component and wording for one idea.
 - **Empty, loading and error states:** each says what happened and what to do next.
 
 ## Severity
@@ -45,7 +46,7 @@ Against the repo's own rules first. The common baseline, where the repo is silen
 - `critical`: a screen loses data, misleads about state, or blocks its main task.
 - `high`: a core flow is hard or broken: no clear action, broken on a phone, or unusable without a mouse or by a screen reader.
 - `medium`: worth a ticket soon.
-- `low`: polish; a ticket only if cheap.
+- `low`: polish.
 
 ## Result
 

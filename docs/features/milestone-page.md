@@ -8,7 +8,7 @@ Each milestone has its own page and URL, `/p/<project>/m/<milestone id>` (milest
 - add a **New epic**, created already in this milestone;
 - run its **Interview with Claude** while it is approved and not done (below);
 - open an epic's **Tickets (N)** to list its tickets as [ticket rows](ticket-rows.md) (AI-637);
-- once it is done, read and decide its **Milestone review** (AI-483, [milestone-review.md](milestone-review.md));
+- once it is done, see where its review lands: the next weekly architecture, design and product reviews name it and cover what it shipped, with findings on the [Reviews page](reviews-page.md) (AI-770, ADR-0271);
 - see what waits on him here: questions, flagged tickets, PRs waiting for his merge and drafted tickets, one row per ticket (an epic's drafted tickets and its questions together), each linking to its panel, where it is settled.
 
 An unknown id, or another project's, shows "Page not found."

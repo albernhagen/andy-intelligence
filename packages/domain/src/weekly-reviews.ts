@@ -13,6 +13,8 @@ import {
   verdictFor,
   weeklyReviewTypeOf,
   worstFirst,
+  type Milestone,
+  type MilestoneStore,
   type Project,
   type Run,
   type RunStore,
@@ -21,9 +23,11 @@ import {
   type SystemReviewStore,
   type WatchdogQueue,
   type WeeklyReviewType,
+  type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
 import { DomainError } from "./errors";
+import { milestoneDone, milestoneEpics } from "./milestones";
 import { requireCan } from "./permissions";
 
 /**
@@ -43,6 +47,10 @@ import { requireCan } from "./permissions";
  * - **Not applicable:** a type's `prepare` can say so before any task starts (e.g. no web UI for
  *   design); the week then stores a `not_applicable` run with what would make it apply, and
  *   spends nothing.
+ * - **Finished milestones (AI-770, ADR-0271):** a milestone whose last epic reached Done since the
+ *   type's previous run (or in the last 7 days) is named in the prompt's `finishedMilestones`,
+ *   with its outcome and epics, so the week's review covers what it shipped. This replaced the
+ *   separate milestone-end review.
  */
 
 /** Hours between passes; a refused start (dial full) is tried again on the next one. */
@@ -57,6 +65,13 @@ export const WEEKLY_REVIEW_RUN = { maxTurns: 80, timeoutMinutes: 30 } as const;
 const ENDED_RUNS_READ_MAX = 200;
 /** The previous run's findings the prompt carries, so the reviewer can say what changed. */
 const PROMPT_PREVIOUS_FINDINGS_MAX = 20;
+/** Finished milestones one prompt names, and epics listed per milestone (ADR-0191: bounded reads). */
+export const FINISHED_MILESTONES_MAX = 5;
+const FINISHED_MILESTONE_EPICS_MAX = 20;
+/** Approved milestones read per prompt; a project with more names none (logged). */
+const APPROVED_MILESTONES_READ_MAX = 20;
+/** With no previous run of the type, milestones finished in this many days are named. */
+const FINISHED_LOOKBACK_DAYS = 7;
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object) {
   console.log(JSON.stringify({ severity, message, component: "weekly-reviews", ...fields }));
@@ -76,6 +91,38 @@ export function weekOf(at: Date | string): string {
 export function nextPassAt(now: Date): string {
   const step = WEEKLY_REVIEW_PASS_HOURS * 3_600_000;
   return new Date((Math.floor(now.getTime() / step) + 1) * step).toISOString();
+}
+
+/** A milestone the week's review covers (AI-770): it finished since the type's previous run. */
+export interface FinishedMilestone {
+  name: string;
+  outcome: string;
+  /** When its last epic reached Done (the newest epic update). */
+  finishedAt: string;
+  epics: { key: string; title: string }[];
+}
+
+/**
+ * The milestone if it is done (ADR-0131: approved, every epic Done) and its last epic changed at
+ * or after `since`; else null. `tickets` are the milestone's tickets. Pure.
+ */
+export function finishedMilestone(
+  milestone: Pick<Milestone, "id" | "name" | "outcome" | "status">,
+  tickets: readonly Ticket[],
+  since: string,
+): FinishedMilestone | null {
+  const epics = milestoneEpics(tickets, milestone.id);
+  if (!milestoneDone(milestone, epics)) return null;
+  const finishedAt = epics.map((e) => e.updatedAt).reduce((a, b) => (a > b ? a : b));
+  if (finishedAt < since) return null;
+  return {
+    name: milestone.name,
+    outcome: milestone.outcome,
+    finishedAt,
+    epics: epics
+      .slice(0, FINISHED_MILESTONE_EPICS_MAX)
+      .map((e) => ({ key: e.key, title: e.title.slice(0, 200) })),
+  };
 }
 
 /** What a type's `prepare` answers: skip with what would make it apply, or the prompt's data. */
@@ -241,6 +288,8 @@ export class WeeklyReviewService {
       store: SystemReviewStore;
       runs: Pick<RunStore, "listActive" | "listEndedBetween">;
       start: StartWeeklyReview;
+      /** Milestones (AI-770): finished ones are named in the prompt; absent: none named. */
+      milestones?: Pick<MilestoneStore, "list"> | null;
       /** Queues the next pass; null (local dev): passes run only when called. */
       queue: Pick<WatchdogQueue, "scheduleCheck"> | null;
       now: () => Date;
@@ -431,6 +480,9 @@ export class WeeklyReviewService {
       return { ...base, outcome: "not_applicable", reason: prep.reason };
     }
     if (passFull) return { ...base, outcome: "pass_cap" };
+    const since =
+      previous?.ranAt ??
+      new Date(now.getTime() - FINISHED_LOOKBACK_DAYS * 86_400_000).toISOString();
     const prompt = weeklyReviewPrompt({
       project,
       repo,
@@ -438,6 +490,7 @@ export class WeeklyReviewService {
       week,
       previous,
       context: prep.context,
+      finishedMilestones: await this.finishedSince(project, since),
     });
     try {
       const run = await this.deps.start(project.id, type, prompt);
@@ -447,6 +500,42 @@ export class WeeklyReviewService {
       // The dial, a cap or the spend gate: tried again on the next pass.
       log("WARNING", "weekly review not started", { ...base, error: errorText(err) });
       return { ...base, outcome: "refused", reason: errorText(err) };
+    }
+  }
+
+  /**
+   * Milestones that finished at or after `since`, oldest first, at most FINISHED_MILESTONES_MAX:
+   * one milestone list read, then one ticket read per approved milestone. Never throws: a read
+   * that fails names none (logged), so the review still starts.
+   */
+  private async finishedSince(project: Project, since: string): Promise<FinishedMilestone[]> {
+    if (!this.deps.milestones) return [];
+    try {
+      const approved = (await this.deps.milestones.list(project.id)).filter(
+        (m) => m.status === "approved",
+      );
+      if (approved.length > APPROVED_MILESTONES_READ_MAX) {
+        log("WARNING", "too many approved milestones to name finished ones", {
+          projectId: project.id,
+          approved: approved.length,
+        });
+        return [];
+      }
+      const found: FinishedMilestone[] = [];
+      for (const m of approved) {
+        const tickets = await this.deps.tracker.listTickets(project.id, { milestoneId: m.id });
+        const done = finishedMilestone(m, tickets, since);
+        if (done) found.push(done);
+      }
+      return found
+        .sort((a, b) => a.finishedAt.localeCompare(b.finishedAt))
+        .slice(-FINISHED_MILESTONES_MAX);
+    } catch (err) {
+      log("WARNING", "finished milestones not read", {
+        projectId: project.id,
+        error: errorText(err),
+      });
+      return [];
     }
   }
 
@@ -501,6 +590,8 @@ export function weeklyReviewPrompt(input: {
   week: string;
   previous: SystemReviewRun | undefined;
   context: Record<string, unknown>;
+  /** Milestones finished since the previous run (AI-770); the procedure reviews what they shipped. */
+  finishedMilestones?: readonly FinishedMilestone[];
 }): string {
   const step = WEEKLY_REVIEW_STEPS[input.type];
   const build = (findings: number, withContext: boolean) => {
@@ -517,6 +608,7 @@ export function weeklyReviewPrompt(input: {
               .map((f) => ({ severity: f.severity, title: f.title, status: f.status })),
           }
         : null,
+      finishedMilestones: input.finishedMilestones ?? [],
       ...(withContext ? { context: input.context } : {}),
     };
     return [

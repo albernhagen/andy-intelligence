@@ -1,6 +1,6 @@
 ---
 title: "Milestone end reviews: architecture, security and product, when a milestone finishes"
-status: accepted (Andy, 2026-12-03: AI-483, reviews after each milestone)
+status: superseded by 0271 (AI-770: folded into the weekly reviews)
 date: 2026-12-03
 amends: 0194 (what holds the next milestone)
 ---

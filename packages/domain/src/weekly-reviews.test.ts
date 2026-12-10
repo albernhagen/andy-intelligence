@@ -7,7 +7,9 @@ import {
   InMemoryWorkTracker,
   Project as ProjectSchema,
   type Project,
+  type Milestone,
   type RunExecutor,
+  type Ticket,
   type WeeklyReviewOutput,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,6 +19,7 @@ import { WorkflowExecutor } from "./test-executor";
 import {
   WEEKLY_REVIEW_STARTS_PER_PASS,
   WeeklyReviewService,
+  finishedMilestone,
   nextPassAt,
   weekOf,
   weeklyReviewPrompt,
@@ -117,7 +120,6 @@ describe("weekly system reviews (AI-588)", () => {
       null, // epic tasks
       null, // verify results
       undefined, // model catalog
-      null, // milestone reviews
       weekly,
     );
   });
@@ -412,6 +414,90 @@ describe("weekly system reviews (AI-588)", () => {
     it("GivenAnAgentActor_WhenRunNow_ThenItIsRefused", async () => {
       await expect(weekly.runNow(await fresh(), "architecture", "agent:run-1")).rejects.toThrow();
       expect(await runs.listActive(project.id)).toEqual([]);
+    });
+  });
+
+  describe("finished milestones (AI-770)", () => {
+    const milestone = (over: Partial<Milestone> = {}): Milestone => ({
+      id: "m1",
+      projectId: "p",
+      name: "M1: Setup",
+      outcome: "Projects start themselves.",
+      order: 1,
+      status: "approved",
+      createdAt: "2026-11-01T00:00:00.000Z",
+      updatedAt: "2026-11-01T00:00:00.000Z",
+      ...over,
+    });
+    const epic = (over: Partial<Ticket> = {}) =>
+      ({
+        id: "e1",
+        key: "TRL-1",
+        title: "Onboard a repo",
+        type: "epic",
+        parentId: null,
+        milestoneId: "m1",
+        archived: false,
+        stage: "done",
+        updatedAt: "2026-12-08T10:00:00.000Z",
+        ...over,
+      }) as Ticket;
+
+    it("GivenADoneMilestone_WhenItsLastEpicFinishedSinceTheLastRun_ThenItIsNamed", () => {
+      const tickets = [
+        epic(),
+        epic({ id: "e2", key: "TRL-2", updatedAt: "2026-12-01T00:00:00.000Z" }),
+      ];
+      expect(finishedMilestone(milestone(), tickets, "2026-12-07T00:00:00.000Z")).toEqual({
+        name: "M1: Setup",
+        outcome: "Projects start themselves.",
+        finishedAt: "2026-12-08T10:00:00.000Z",
+        epics: [
+          { key: "TRL-1", title: "Onboard a repo" },
+          { key: "TRL-2", title: "Onboard a repo" },
+        ],
+      });
+      // Finished before the last run, an epic still open, or not approved: not named.
+      expect(finishedMilestone(milestone(), tickets, "2026-12-09T00:00:00.000Z")).toBeNull();
+      expect(
+        finishedMilestone(
+          milestone(),
+          [...tickets, epic({ id: "e3", stage: "in_progress" })],
+          "2026-12-07T00:00:00.000Z",
+        ),
+      ).toBeNull();
+      expect(
+        finishedMilestone(milestone({ status: "parked" }), tickets, "2026-12-07T00:00:00.000Z"),
+      ).toBeNull();
+    });
+
+    it("GivenAMilestoneFinishedThisWeek_WhenThePassStartsAReview_ThenItsPromptNamesIt", async () => {
+      const listTickets = vi.fn(async (_p: string, f?: { milestoneId?: string }) =>
+        f?.milestoneId === "m1" ? [epic()] : [],
+      );
+      weekly = make({
+        tracker: { listProjects: () => tracker.listProjects(), listTickets },
+        milestones: {
+          list: async () => [
+            milestone(),
+            milestone({ id: "m2", name: "M2", status: "not_reviewed" }),
+          ],
+        },
+      });
+      await weekly.pass();
+
+      const run = await activeRun();
+      expect(run.prompt).toContain('"finishedMilestones":[{"name":"M1: Setup"');
+      expect(run.prompt).toContain('"key":"TRL-1"');
+      // Only approved milestones are read.
+      expect(listTickets).toHaveBeenCalledTimes(1);
+    });
+
+    it("GivenTheMilestonesCannotBeRead_WhenThePassRuns_ThenTheReviewStillStartsNamingNone", async () => {
+      weekly = make({ milestones: { list: () => Promise.reject(new Error("down")) } });
+      await weekly.pass();
+
+      expect((await activeRun()).prompt).toContain('"finishedMilestones":[]');
     });
   });
 
