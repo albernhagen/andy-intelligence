@@ -185,16 +185,18 @@ export function plannedMilestoneName(plan: ProjectPlan, i: number): string | nul
  */
 export function plannedLabels(
   plan: ProjectPlan,
-  milestones: readonly { id: string; name: string }[] | undefined,
-): { label: string; adopted: boolean }[] {
-  const from = plan.numberFrom ?? nextMilestoneNumber(milestones ?? []);
-  let next = from;
+  milestones: readonly { id: string; name: string; status?: string }[] | undefined,
+): { label: string; adopted: boolean; parked: boolean }[] {
+  // Until the project's milestones are read, new items show no number rather than a wrong one.
+  const from = plan.numberFrom ?? (milestones ? nextMilestoneNumber(milestones) : null);
+  let next = from ?? 0;
   return plan.proposal.milestones.map((m) => {
+    const title = plainAnswer(m.title);
     if (m.milestoneId) {
-      const name = milestones?.find((x) => x.id === m.milestoneId)?.name;
-      return { label: name ?? plainAnswer(m.title), adopted: true };
+      const found = milestones?.find((x) => x.id === m.milestoneId);
+      return { label: found?.name ?? title, adopted: true, parked: found?.status === "parked" };
     }
-    return { label: `M${next++}: ${plainAnswer(m.title)}`, adopted: false };
+    return { label: from === null ? title : `M${next++}: ${title}`, adopted: false, parked: false };
   });
 }
 

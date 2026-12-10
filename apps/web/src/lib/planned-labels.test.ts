@@ -39,10 +39,18 @@ const existing = [
 describe("planned milestone labels (AI-748)", () => {
   it("GivenExistingMilestones_WhenLabelled_ThenAdoptedKeepTheirNameAndNewOnesFollowTheHighest", () => {
     expect(plannedLabels(plan(), existing)).toEqual([
-      { label: "M13: Ship it", adopted: false },
-      { label: "M4: Epics + ticket board", adopted: true },
-      { label: "M14: Steer", adopted: false },
+      { label: "M13: Ship it", adopted: false, parked: false },
+      { label: "M4: Epics + ticket board", adopted: true, parked: false },
+      { label: "M14: Steer", adopted: false, parked: false },
     ]);
+    // Before the milestones load: no number rather than a wrong one.
+    expect(plannedLabels(plan(), undefined).map((l) => l.label)).toEqual([
+      "Ship it",
+      "Board",
+      "Steer",
+    ]);
+    const parked = existing.map((m) => (m.id === "m4" ? { ...m, status: "parked" } : m));
+    expect(plannedLabels(plan(), parked)[1]?.parked).toBe(true);
   });
 
   it("GivenAnApprovedPlan_ThenItsOwnNumberWins_AndParkNamesMatch", () => {

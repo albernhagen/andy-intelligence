@@ -386,20 +386,25 @@ export class ProjectPlanService {
     if (this.milestones) {
       for (const item of plan.proposal.milestones) {
         if (item.milestoneId === undefined) continue;
+        // Checked before approval started; one deleted since then had nothing to create, so it
+        // is skipped rather than leaving the plan stuck in `approving` (which can't be rejected).
         const adopted = existingMilestones.find((m) => m.id === item.milestoneId);
         if (!adopted) {
-          throw new DomainError(
-            "not_acceptable",
-            `milestone ${item.milestoneId} that "${oneLine(item.title)}" adopts no longer exists: reject the plan and submit it again`,
-          );
+          log("adopted milestone gone; skipped", { projectId, milestoneId: item.milestoneId });
+          continue;
         }
-        await this.milestones.update(
-          projectId,
-          adopted.id,
-          { status: "approved", ...(item.case && !adopted.case ? { case: item.case } : {}) },
-          actor,
-          "approved project plan",
-        );
+        try {
+          await this.milestones.update(
+            projectId,
+            adopted.id,
+            { status: "approved", ...(item.case && !adopted.case ? { case: item.case } : {}) },
+            actor,
+            "approved project plan",
+          );
+        } catch (err) {
+          if (!(err instanceof WorkTrackerError && err.code === "not_found")) throw err;
+          log("adopted milestone gone; skipped", { projectId, milestoneId: adopted.id });
+        }
       }
     }
     const numberFrom = current.numberFrom ?? 1;

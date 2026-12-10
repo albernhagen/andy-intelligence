@@ -327,14 +327,16 @@ export function ApproveStep({ projectId, plan }: { projectId: string; plan: Proj
         className="divide-y divide-border rounded-md border border-border"
       >
         {milestones.map((m, i) => {
-          const named = labels[i] ?? { label: m.title, adopted: false };
+          const named = labels[i] ?? { label: m.title, adopted: false, parked: false };
           return (
             <li key={i} className="flex flex-wrap items-start justify-between gap-2 p-3">
               <div className="min-w-0 flex-1 space-y-0.5">
                 <p className="font-medium">{named.label}</p>
                 {named.adopted && (
                   <p className="text-xs text-muted-foreground">
-                    Adopts this existing milestone: approval creates no new epic for it.
+                    {named.parked
+                      ? "Adopts this parked milestone: approval approves it and creates no new epic."
+                      : "Adopts this existing milestone: approval creates no new epic for it."}
                   </p>
                 )}
                 <p className="text-xs text-muted-foreground">

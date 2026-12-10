@@ -1,4 +1,5 @@
 import {
+  WorkTrackerError,
   InMemoryConfigChangeStore,
   InMemoryMilestoneStore,
   InMemoryWorkTracker,
@@ -725,6 +726,73 @@ describe("ProjectPlanService with milestones (ADR-0149, AI-365)", () => {
         undefined,
         undefined,
       ]);
+    });
+
+    it("GivenAnAdoptedMilestoneDeletedBeforeApproval_WhenApproved_ThenRefusedWhileStillProposed", async () => {
+      const { tracker, project, plans, m4 } = await withExisting();
+      const plan = {
+        ...proposal,
+        milestones: [
+          { ...proposal.milestones[0]!, milestoneId: m4.id },
+          ...proposal.milestones.slice(1),
+        ],
+      };
+      await plans.propose(project.id, plan, OWNER);
+      const stored = await tracker.getProject(project.id);
+      await tracker.updateProject(project.id, {
+        projectPlan: {
+          ...stored!.projectPlan!,
+          proposal: {
+            ...plan,
+            milestones: [
+              { ...plan.milestones[0]!, milestoneId: "gone" },
+              ...plan.milestones.slice(1),
+            ],
+          },
+        },
+      });
+      await expect(plans.decide(project.id, { decision: "approved" }, OWNER)).rejects.toThrow(
+        "doesn't have",
+      );
+      expect((await plans.get(project.id))?.status).toBe("proposed");
+      // Still proposed, so Andy can reject it and submit a new plan.
+      await plans.decide(project.id, { decision: "rejected", reason: "stale" }, OWNER);
+    });
+
+    it("GivenAnAdoptingApprovalThatFailsMidway_WhenResumed_ThenNumbersAndAdoptionHold_AndAGoneMilestoneIsSkipped", async () => {
+      const ctx = await withExisting();
+      const { project, plans, milestones, m0, m4 } = ctx;
+      const plan = {
+        ...withCases,
+        milestones: [
+          { ...withCases.milestones[0]!, milestoneId: m4.id },
+          { ...withCases.milestones[1]!, milestoneId: m0.id },
+          withCases.milestones[2]!,
+        ],
+      };
+      await plans.propose(project.id, plan, OWNER);
+      const realCreate = milestones.create.bind(milestones);
+      let fail = true;
+      milestones.create = async (...args) => {
+        if (fail) {
+          fail = false;
+          throw new Error("lost the write");
+        }
+        return realCreate(...args);
+      };
+      await expect(plans.decide(project.id, { decision: "approved" }, OWNER)).rejects.toThrow(
+        "lost the write",
+      );
+      // m0 disappears between attempts: the resumed approval skips it instead of sticking.
+      const realUpdate = milestones.update.bind(milestones);
+      milestones.update = async (pid, id, ...rest) => {
+        if (id === m0.id) throw new WorkTrackerError("not_found", "milestone not found");
+        return realUpdate(pid, id, ...rest);
+      };
+      const { plan: done } = await plans.decide(project.id, { decision: "approved" }, OWNER);
+      expect(done).toMatchObject({ status: "approved", numberFrom: 5 });
+      const names = (await milestones.list(project.id)).map((m) => m.name);
+      expect(names).toEqual(["M0: Foundations", "M4: Board", "M5: Weekly summary"]);
     });
 
     it("GivenModelOutputNamingAMilestone_WhenStored_ThenTheIdIsDropped", async () => {

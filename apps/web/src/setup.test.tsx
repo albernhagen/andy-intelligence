@@ -441,7 +441,7 @@ describe("setup path", () => {
     await screen.findByRole("heading", { name: "Approve the plan" });
     expect(screen.getByText(/Serves: Andy\. Expected return: No copying\./)).toBeTruthy();
     await h.user.click(
-      within(screen.getByRole("group", { name: "M3: Share" })).getByRole("button", {
+      within(await screen.findByRole("group", { name: "M3: Share" })).getByRole("button", {
         name: "Park",
       }),
     );
@@ -472,7 +472,7 @@ describe("setup path", () => {
     await h.queryClient.invalidateQueries();
     await screen.findByRole("heading", { name: "Approve the plan" });
     await h.user.click(
-      within(screen.getByRole("group", { name: "M3: Share" })).getByRole("button", {
+      within(await screen.findByRole("group", { name: "M3: Share" })).getByRole("button", {
         name: "Park",
       }),
     );
@@ -509,7 +509,7 @@ describe("setup path", () => {
     await h.queryClient.invalidateQueries();
     await screen.findByRole("heading", { name: "Approve the plan" });
     await h.user.click(
-      within(screen.getByRole("group", { name: "M3: Share" })).getByRole("button", {
+      within(await screen.findByRole("group", { name: "M3: Share" })).getByRole("button", {
         name: "Park",
       }),
     );
@@ -761,7 +761,7 @@ describe("setup path", () => {
       await h.user.click(screen.getByRole("button", { name: /^Plan with Claude/ }));
       // The plan arrives and the path moves to the approve step by itself.
       expect(await screen.findByRole("heading", { name: "Approve the plan" })).toBeTruthy();
-      expect(screen.getByText("M2: Log a run")).toBeTruthy();
+      expect(await screen.findByText("M2: Log a run")).toBeTruthy();
       expect(screen.getByText("Two milestones, skeleton first.")).toBeTruthy();
       expect(screen.getByText(/Claude proposed 2 milestones/)).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Send back with a note" })).toBeNull();
@@ -769,7 +769,7 @@ describe("setup path", () => {
 
       // Round two: a parked choice belongs to the old plan; the new one starts from Approve.
       await h.user.click(
-        within(screen.getByRole("group", { name: "M2: Log a run" })).getByRole("button", {
+        within(await screen.findByRole("group", { name: "M2: Log a run" })).getByRole("button", {
           name: "Park",
         }),
       );
