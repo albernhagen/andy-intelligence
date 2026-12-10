@@ -357,7 +357,7 @@ function undoTarget(project: Project, action: AutopilotAction, now: Date): UndoT
   if (!copy || copy.interview.accept?.actionId !== action.id) {
     throw new DomainError(
       "not_acceptable",
-      "this accept's saved interview is gone (a later Autopilot accept replaced it): cancel its epics yourself",
+      "this accept's saved interview is gone (a later accept replaced it): cancel its epics yourself",
     );
   }
   if (current) {

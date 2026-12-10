@@ -316,7 +316,8 @@ export type MilestoneInterviewAcceptResult = z.infer<typeof MilestoneInterviewAc
  * The interview Autopilot last accepted, kept for its Undo (AI-758, ADR-0269): accepting removes
  * the interview, so the accept that Autopilot makes moves it here in the same write instead. Undo
  * puts it back as `milestoneInterview` and the milestone's spec and settled answers as they were.
- * One per project: the next Autopilot accept replaces it, and Undo of an older one is refused.
+ * One per project: the next Autopilot accept replaces it, any later accept of the same milestone
+ * drops it (its Undo would restore a stale spec), and Undo without it is refused.
  */
 export const AutopilotInterviewCopy = z.object({
   /** The interview as accepted; `accept.ticketIds` names every ticket the accept created. */

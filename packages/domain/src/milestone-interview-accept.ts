@@ -245,9 +245,15 @@ export class MilestoneInterviewAccepts {
               acceptedAt: this.now().toISOString(),
             }
           : null;
+      // Any later accept on the milestone drops an older Autopilot copy of it: its Undo would put
+      // back a spec and settled answers this accept has since replaced.
+      const stale = project.autopilotInterview?.interview.milestoneId === milestoneId;
       await this.tracker.updateProject(
         projectId,
-        { milestoneInterview: null, ...(copy ? { autopilotInterview: copy } : {}) },
+        {
+          milestoneInterview: null,
+          ...(copy ? { autopilotInterview: copy } : stale ? { autopilotInterview: null } : {}),
+        },
         held(accept),
       );
       log("milestone interview accepted", {

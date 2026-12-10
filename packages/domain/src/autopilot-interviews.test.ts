@@ -293,6 +293,24 @@ describe("AutopilotInterviews", () => {
     expect(await auto.pass(project.id)).toEqual([]);
   });
 
+  it("GivenAndyAcceptedALaterInterviewOnTheMilestone_WhenTheOlderAcceptIsUndone_ThenRefusedAndHisSpecStays", async () => {
+    await draft();
+    now = AFTER;
+    const [action] = await auto.pass(project.id);
+    await interviews.recordTurn(project.id, milestoneId, null, chat(), {
+      proposal: { ...proposal, spec: "Andy's spec." },
+      runId: "run-2",
+    });
+    await accepts.accept(project.id, milestoneId, OWNER);
+    expect((await stored()).autopilotInterview).toBeNull();
+
+    await expect(autopilot.undo(project.id, action!.id, OWNER)).rejects.toMatchObject({
+      code: "not_acceptable",
+      message: /saved interview is gone/,
+    });
+    expect((await milestone()).spec).toBe("Andy's spec.");
+  });
+
   it("GivenACreatedStoryStartedBuilding_WhenUndone_ThenRefusedAndNothingChanges", async () => {
     await draft();
     now = AFTER;
