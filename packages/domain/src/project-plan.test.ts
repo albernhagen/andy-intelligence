@@ -727,6 +727,30 @@ describe("ProjectPlanService with milestones (ADR-0149, AI-365)", () => {
       ]);
     });
 
+    it("GivenModelOutputNamingAMilestone_WhenStored_ThenTheIdIsDropped", async () => {
+      const { project, plans, m4 } = await withExisting();
+      const named = {
+        ...proposal,
+        milestones: [
+          { ...proposal.milestones[0]!, milestoneId: m4.id },
+          ...proposal.milestones.slice(1),
+        ],
+      };
+      const chat = {
+        messages: [],
+        spentMicroUsd: 1,
+        startedAt: T0.toISOString(),
+        updatedAt: T0.toISOString(),
+        rev: "r1",
+      };
+      const { plan } = await plans.recordChatTurn(project.id, null, chat, named, OWNER);
+      expect(plan?.proposal.milestones.map((m) => m.milestoneId)).toEqual([
+        undefined,
+        undefined,
+        undefined,
+      ]);
+    });
+
     it("GivenMilestoneNames_ThenTheNextNumberIsOnePastTheHighest", () => {
       expect(nextMilestoneNumber([])).toBe(1);
       expect(nextMilestoneNumber([{ name: "Later" }])).toBe(1);

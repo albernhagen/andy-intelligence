@@ -94,7 +94,7 @@ export class ProjectPlanService {
     const actor = requireOwnAgentTask(run, "plan-project");
     const current = (await this.project(run.projectId)).projectPlan;
     if (current?.proposedBy === actor) return current;
-    return this.store(run.projectId, output, actor, run.createdAt ?? undefined);
+    return this.store(run.projectId, output, actor, run.createdAt ?? undefined, true);
   }
 
   /**
@@ -106,8 +106,11 @@ export class ProjectPlanService {
     input: unknown,
     actor: EventActor,
     since?: string,
+    /** An agent's output: milestone ids it names are dropped; only a redraft carries them. */
+    fromModel = false,
   ): Promise<ProjectPlan> {
-    const parsed = ProjectPlanProposal.parse(input);
+    const checked = ProjectPlanProposal.parse(input);
+    const parsed = fromModel ? withoutAdoptions(checked) : checked;
     const project = await this.project(projectId);
     const current = project.projectPlan?.status;
     // AI-486: a redraft replaces a waiting plan once it has an answer and no required one is open.
@@ -169,12 +172,19 @@ export class ProjectPlanService {
     if (rev !== expectedRev || planChatRefusal(project.projectPlan) !== null) {
       return { stored: false, plan: project.projectPlan };
     }
+    // A chat turn is model output: any milestone id it names is dropped (AI-748); a redraft keeps
+    // only the adoptions the owner's earlier plan made.
     const late = proposal
-      ? carryLateAnswers(ProjectPlanProposal.parse(proposal), project.projectPlan, since)
+      ? carryLateAnswers(
+          withoutAdoptions(ProjectPlanProposal.parse(proposal)),
+          project.projectPlan,
+          since,
+        )
       : null;
     const carried = late
       ? { ...late, proposal: carryAdoptions(late.proposal, project.projectPlan) }
       : null;
+    if (carried) await this.checkAdoptions(projectId, carried.proposal);
     const plan: ProjectPlan | null = carried
       ? {
           status: "proposed",
@@ -337,6 +347,7 @@ export class ProjectPlanService {
         "this plan adopts milestones, which aren't available",
       );
     }
+    if (adopting) await this.checkAdoptions(projectId, plan.proposal);
     let current: ProjectPlan =
       plan.status === "approving"
         ? plan
@@ -525,6 +536,14 @@ function carryLateAnswers(
     since,
   );
   return { proposal: { ...proposal, questions: carried.questions }, answers: carried.answers };
+}
+
+/** AI-748: model output (plan agent, plan chat) never picks a milestone to adopt. */
+function withoutAdoptions(proposal: ProjectPlanProposal): ProjectPlanProposal {
+  return {
+    ...proposal,
+    milestones: proposal.milestones.map(({ milestoneId: _dropped, ...m }) => m),
+  };
 }
 
 /**
