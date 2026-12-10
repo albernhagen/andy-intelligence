@@ -61,10 +61,10 @@ describe("billed reads (AI-710)", () => {
 
 describe("uncounted read calls (AI-710)", () => {
   it("GivenEveryStore_WhenItsSourceIsChecked_ThenItReadsOnlyThroughTheCountedCalls", () => {
-    // Streams, listeners and document listings bill reads the patch in read-count.ts misses.
+    // Streams, listeners, document listings and recursive deletes bill reads the patch in read-count.ts misses.
     const dir = import.meta.dirname;
-    const uncounted = /\.(stream|onSnapshot|listDocuments|listCollections)\(/;
-    const offenders = readdirSync(dir)
+    const uncounted = /\.(stream|onSnapshot|listDocuments|listCollections|recursiveDelete)\(/;
+    const offenders = readdirSync(dir, { recursive: true, encoding: "utf8" })
       .filter((f) => f.endsWith(".ts") && !f.includes(".test."))
       .filter((f) => uncounted.test(readFileSync(join(dir, f), "utf8")));
     expect(offenders).toEqual([]);
