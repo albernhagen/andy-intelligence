@@ -11,13 +11,13 @@ AI-729: Agent tasks use the deployed control plane's result schema (epic AI-723,
 
 ## Decision Outcome
 
-| What          | Decision                                                                                                                                                                                                    |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Commit        | The deploy builds the image with `PLATFORM_SHA` (its `github.sha`). The control plane sends it as `procedureSha` in every task's context (40 hex characters, else null).                                    |
-| Actions       | The executor checks `procedureSha` again, then checks out only `platform/procedures` at it and builds the prompt and `--json-schema` from there. The profile and scripts stay at the workflow's own commit. |
-| Fallback      | No commit named (local development, an image built before this) or a failed checkout: the workflow commit's procedures, as before, with a warning in the task log.                                          |
-| Local runner  | Fetches and checks out the platform at `procedureSha` when named (procedures, schemas, profile and scripts: all from the commit the control plane runs); else the default branch, as before (ADR-0098).     |
-| Managed repos | Nothing to carry: they call the same executor workflow and report to the same control plane.                                                                                                                |
+| What          | Decision                                                                                                                                                                                                                                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Commit        | The deploy builds the image with `PLATFORM_SHA` (its `github.sha`). The control plane sends it as `procedureSha` in every task's context (40 hex characters, else null).                                                                                                                                     |
+| Actions       | The executor checks `procedureSha` again, then downloads only the step's procedure and schema at it (`raw.githubusercontent.com`, as data; no `actions/checkout`, so nothing there can run) and builds the prompt and `--json-schema` from there. The profile and scripts stay at the workflow's own commit. |
+| Fallback      | No commit named (local development, an image built before this) or a failed download: the workflow commit's procedures, as before, with a warning in the task log.                                                                                                                                           |
+| Local runner  | Fetches and checks out the platform at `procedureSha` when named (procedures, schemas, profile and scripts: all from the commit the control plane runs); else the default branch, as before (ADR-0098).                                                                                                      |
+| Managed repos | Nothing to carry: they call the same executor workflow and report to the same control plane.                                                                                                                                                                                                                 |
 
 ### Consequences
 

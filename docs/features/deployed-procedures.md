@@ -6,7 +6,7 @@ Every agent task reads its step's procedure and result schema at the commit the 
 - **Where it comes from:** the deploy builds the image with `PLATFORM_SHA`; the task's context names it as `procedureSha`.
 - **Actions:** only the procedures come from that commit; the profile and scripts stay at the executor's own commit. The task log says which commit it used.
 - **Local runner:** checks out the platform at that commit.
-- **Fallback:** no commit named, or the checkout failed: the executor's own commit, with a warning in the task log.
+- **Fallback:** no commit named, or the download failed: the executor's own commit, with a warning in the task log.
 - **Managed projects:** the same, through the shared executor and control plane.
 
 **How to use:** Automatic. A procedure change reaches tasks once its deploy finishes.
