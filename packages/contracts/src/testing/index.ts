@@ -293,7 +293,7 @@ export function workTrackerContract(name: string, make: () => Promise<WorkTracke
     it("GivenTheSystemOrAnAgent_WhenItFlagsWithoutAReason_ThenRefused", async () => {
       // ADR-0189 (Andy, 2026-12-02): nothing flags Andy without a why and a next step.
       const { tracker, project: p, ticket: t } = await setup();
-      for (const actor of ["system", "agent:r1"] as const) {
+      for (const actor of ["system", "agent:r1", "autopilot"] as const) {
         await expect(
           tracker.updateTicket(p.id, t.id, { fields: { needsAttention: true } }, actor),
         ).rejects.toThrow(/without a reason/);
@@ -302,6 +302,36 @@ export function workTrackerContract(name: string, make: () => Promise<WorkTracke
         ).rejects.toThrow(/without a reason/);
       }
       expect((await tracker.getTicket(p.id, t.id))?.needsAttention).toBe(false);
+    });
+
+    it("GivenAFlaggedTicket_WhenTheSystemDropsOnlyItsReason_ThenRefused", async () => {
+      // AI-719: MEDI-15 sat in Needs-you with no reason after a task start dropped only the reason.
+      const { tracker, project: p, ticket: t } = await setup();
+      const needsYouReason = {
+        kind: "system" as const,
+        cause: "plan_review" as const,
+        note: "A plan waits for your approval.",
+        at: "2026-12-02T00:00:00.000Z",
+      };
+      await tracker.updateTicket(
+        p.id,
+        t.id,
+        { fields: { needsAttention: true, needsYouReason } },
+        "system",
+      );
+      for (const actor of ["system", "agent:r1", "autopilot"] as const) {
+        await expect(
+          tracker.updateTicket(p.id, t.id, { fields: { needsYouReason: null } }, actor),
+        ).rejects.toThrow(/dropped its Needs-you reason/);
+      }
+      expect(await tracker.getTicket(p.id, t.id)).toMatchObject({ needsYouReason });
+      const cleared = await tracker.updateTicket(
+        p.id,
+        t.id,
+        { fields: { needsAttention: false, needsYouReason: null } },
+        "system",
+      );
+      expect(cleared).toMatchObject({ needsAttention: false, needsYouReason: null });
     });
 
     it("GivenASystemFlagWithAReason_WhenWritten_ThenTheReasonIsStored", async () => {

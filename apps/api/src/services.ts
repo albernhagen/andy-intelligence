@@ -787,7 +787,15 @@ export function createServices(raw: AppDeps): Services {
     await configProposals?.autoSweep(projectId);
   };
   // AI-181: a ticket entering Verifying queues its 2-hour Needs-you check on the watchdog queue.
-  const verifying = new VerifyingChecks(deps.tracker, deps.watchdog?.queue ?? null, now);
+  // AI-719: a Verifying flag whose only action is a move to Done is Autopilot's to settle now.
+  const verifying = new VerifyingChecks(
+    deps.tracker,
+    deps.watchdog?.queue ?? null,
+    now,
+    async (projectId) => {
+      if (autopilotTasks) await autopilotTasks.pass(projectId, null);
+    },
+  );
   const service = (ticketService = new TicketService(
     deps.tracker,
     runs,

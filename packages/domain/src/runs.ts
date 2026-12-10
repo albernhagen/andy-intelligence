@@ -1276,7 +1276,7 @@ export class RunService {
       throw err;
     }
     if (startable === "build") await this.markInProgress(ticket);
-    else if (ticket.needsYouReason) await this.dropNeedsYouReason(ticket);
+    else if (ticket.needsAttention) await this.clearStaleFlag(ticket);
     return dispatched;
   }
 
@@ -2670,15 +2670,19 @@ export class RunService {
   }
 
   /**
-   * A new task was dispatched: an older failed task's reason no longer says why the ticket waits
-   * (ADR-0177). The flag itself stays. Logs, never throws: the run is dispatched either way.
+   * A new refine or plan task was dispatched: the older flag no longer says why the ticket waits
+   * (ADR-0177), and the task now works on it. AI-719: the flag goes with its reason (dropping only
+   * the reason left MEDI-15 in Needs-you with none); the task flags it again if it needs Andy.
+   * Open questions stay the ask. Logs, never throws: the run is dispatched either way.
    */
-  private async dropNeedsYouReason(ticket: Ticket): Promise<void> {
+  private async clearStaleFlag(ticket: Ticket): Promise<void> {
+    const r = ticket.needsYouReason;
+    if (r?.kind === "system" && r.cause === "questions") return;
     try {
       await this.tracker.updateTicket(
         ticket.projectId,
         ticket.id,
-        { fields: { needsYouReason: null } },
+        { fields: { needsAttention: false, needsYouReason: null } },
         "system",
       );
     } catch (err) {

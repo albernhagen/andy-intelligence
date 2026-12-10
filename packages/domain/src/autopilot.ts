@@ -25,8 +25,8 @@ import { AUTOPILOT_ACTOR, requireCan } from "./permissions";
  * button. It acts as `autopilot`, which `can` lets do only `AUTOPILOT_ACTIONS`. Every action is
  * logged per project with an Undo; an undone item is never decided by Autopilot again. Capped
  * per project per day and per pass (ADR-0191). This slice (AI-717) decides config proposals by
- * their recommendation; AI-718 adds failed-task restarts (`AutopilotTasks`); later slices add
- * moves, answers and approvals.
+ * their recommendation; AI-718 adds failed-task restarts (`AutopilotTasks`); AI-719 moves
+ * move-to-Done flags and settles reasonless ones; later slices add answers and approvals.
  */
 
 /** Caps on automatic actions (ADR-0191: automatic work is capped). */
@@ -54,6 +54,8 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
     "Autopilot already started this task again once in the last 24 hours after a change, and it failed again, so it waits for you: read the task log for why.",
   sent_back_once:
     "Its build found nothing to change again after refine re-read it, so it waits for you: close it or say what should change.",
+  hand_step:
+    "It is a step only you can do by hand (a grant, an apply, a secret); it closes once done, or move it to Done yourself.",
 };
 
 /** What Autopilot does with one item: act, or leave it for Andy and say why. */
