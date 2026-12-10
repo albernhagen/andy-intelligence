@@ -1,33 +1,12 @@
 // The shared strict preset (eslint.preset.js, AI-497) plus this repo's layers and globals.
 import { strictPreset } from "./eslint.preset.js";
+import { bannedTerms } from "./scripts/glossary.mjs";
 
 const OWN = (...names) => names.map((n) => `@andy/${n}`);
 
-// AI-635: one domain language (docs/architecture/glossary.md); see `glossary` below.
-const TERMS = [
-  { banned: "user stor(y|ies)|stor(y|ies)", use: "ticket" },
-  { banned: "slices?", use: "ticket" },
-  { banned: "sub-?tasks?", use: "child ticket" },
-  { banned: "work items?", use: "ticket" },
-  { banned: "sprints?", use: "milestone" },
-  { banned: "baselines?", use: "platform files" },
-  { banned: "drift(s|ed|ing)?", use: "out-of-date platform files" },
-  { banned: "managed files?", use: "platform-owned file" },
-  { banned: "seed(ed)? files?", use: "starter file" },
-  { banned: "kept (paths?|kinds?)", use: "owner-merge files" },
-  { banned: "all[- ]clean", use: "Merge when green" },
-  { banned: "gates?|gated|gating", use: "merge check" },
-  { banned: "sync(s|ed|ing)?", use: "update from main" },
-  { banned: "DoR|definition of ready", use: "Ready checklist" },
-  { banned: "dispatch(es|ed|er|ing)?", use: "auto-build" },
-  { banned: "executors?", use: "Runs on" },
-  { banned: "(?<!local )runners?", use: "your computer (local runner)" },
-  { banned: "harness(es)?", use: "agent tool" },
-  { banned: "verify (tasks?|steps?|reports?|routes?|runs?)", use: "post-deploy check" },
-  { banned: "model scouts?|scout(s|ed|ing)?", use: "model check" },
-  { banned: "ideat(e|es|ed|ing|ion)", use: "shape an idea" },
-  { banned: "catch[- ]ups?", use: "manual update" },
-];
+// AI-635: one domain language (docs/architecture/glossary.md); see `glossary` below. The banned
+// synonyms are read from each term's file in docs/glossary/ (AI-728).
+const TERMS = bannedTerms();
 
 export default [
   ...strictPreset({
