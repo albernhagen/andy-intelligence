@@ -7,6 +7,13 @@ import { expect } from "./screen-expect";
  * deploy, so these pages read AI as a Cloud Run project and AI-7 (Run cost on cards) with two
  * criteria, one ticked. A tick is served here, so the shared fake API never changes.
  */
+// A refetch (the project list, the ticket) can still be inside a route handler when the test's
+// checks pass; the page then closes and disposes its response ("Response has been disposed").
+// Let it go quietly, as phone-pr-link.spec.ts does.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 const CRITERIA = [
   "When Andy opens the app, the system shall show the project picker.",
   "WHEN a build ends THE SYSTEM SHALL store its cost",
