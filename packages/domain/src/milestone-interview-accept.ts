@@ -1,5 +1,6 @@
 import {
   MILESTONE_INTERVIEW_LIMITS,
+  type AutopilotInterviewCopy,
   NewTicket,
   WorkTrackerError,
   type EventActor,
@@ -15,7 +16,7 @@ import { DomainError } from "./errors";
 import { interviewSettled, milestoneInterviewProblem } from "./milestone-interview";
 import type { MilestoneService } from "./milestone-service";
 import { sendOn } from "./send-on";
-import { requireCan } from "./permissions";
+import { AUTOPILOT_ACTOR, requireCan } from "./permissions";
 import { mergeSettled } from "./settled-answers";
 import { linkSiblingBlockers } from "./sibling-links";
 import type { TicketService } from "./tickets";
@@ -121,13 +122,16 @@ export class MilestoneInterviewAccepts {
     projectId: string,
     milestoneId: string,
     actor: EventActor,
+    /** AI-758: the Autopilot action accepting it, recorded on a new accept for its Undo. */
+    actionId: string | null = null,
   ): Promise<MilestoneInterviewAcceptResult> {
     requireCan(actor, "start_run", projectId);
-    requireCan(actor, "change_milestones", projectId);
+    // AI-758: its own permission, so Autopilot may accept without changing milestones otherwise.
+    requireCan(actor, "accept_interview", projectId);
     if (this.running.has(projectId)) throw running();
     this.running.add(projectId);
     try {
-      return await this.acceptOnce(projectId, milestoneId, actor);
+      return await this.acceptOnce(projectId, milestoneId, actor, actionId);
     } finally {
       this.running.delete(projectId);
     }
@@ -137,6 +141,7 @@ export class MilestoneInterviewAccepts {
     projectId: string,
     milestoneId: string,
     actor: EventActor,
+    actionId: string | null,
   ): Promise<MilestoneInterviewAcceptResult> {
     const project = await this.tracker.getProject(projectId);
     if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
@@ -166,6 +171,8 @@ export class MilestoneInterviewAccepts {
           startedAt: this.now().toISOString(),
           leaseUntil: this.leaseUntil(),
           ticketIds: [],
+          milestoneBefore: { spec: milestone.spec ?? null, settled: milestone.settled ?? null },
+          actionId,
         };
     const rev = stored.chat.rev;
     await this.write(
@@ -205,6 +212,8 @@ export class MilestoneInterviewAccepts {
           milestoneId,
           accept.by,
           MILESTONE_ACCEPT_REASON,
+          undefined,
+          "accept_interview",
         );
         await linkSiblingBlockers(this.tracker, e.stories, stories, new Set(), accept.by);
         result.epics.push({ ...named(epic), stories: stories.map(named) });
@@ -220,9 +229,27 @@ export class MilestoneInterviewAccepts {
         { spec: proposal.spec, ...(settled.length > 0 ? { settled } : {}) },
         accept.by,
         MILESTONE_ACCEPT_REASON,
+        undefined,
+        "accept_interview",
       );
-      // Last: the interview goes only once everything it promised exists.
-      await this.tracker.updateProject(projectId, { milestoneInterview: null }, held(accept));
+      // Last: the interview goes only once everything it promised exists. AI-758: Autopilot's
+      // accept keeps it, in the same write, for its Undo (one copy per project).
+      const copy: AutopilotInterviewCopy | null =
+        accept.by === AUTOPILOT_ACTOR
+          ? {
+              interview: { ...stored, accept: { ...accept, leaseUntil: null } },
+              before: accept.milestoneBefore ?? {
+                spec: milestone.spec ?? null,
+                settled: milestone.settled ?? null,
+              },
+              acceptedAt: this.now().toISOString(),
+            }
+          : null;
+      await this.tracker.updateProject(
+        projectId,
+        { milestoneInterview: null, ...(copy ? { autopilotInterview: copy } : {}) },
+        held(accept),
+      );
       log("milestone interview accepted", {
         projectId,
         milestoneId,
@@ -304,6 +331,8 @@ export class MilestoneInterviewAccepts {
           milestoneId,
           accept.by,
           MILESTONE_ACCEPT_REASON,
+          undefined,
+          "accept_interview",
         );
       }
       made.push(item.story ? ticket : parent!);

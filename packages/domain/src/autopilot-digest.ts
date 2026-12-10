@@ -14,6 +14,7 @@ export const AUTOPILOT_KIND_TEXT: Record<AutopilotAction["kind"], string> = {
   send_back_no_change: "Sent back to refine, nothing to change",
   move_to_done: "Moved to Done",
   approve_breakdown: "Approved epic breakdown",
+  accept_interview: "Accepted milestone interview",
 };
 
 /** Choices one digest lists at most; Autopilot takes at most 10 a project a day anyway. */

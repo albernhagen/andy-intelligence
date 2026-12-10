@@ -213,7 +213,7 @@ export function MilestoneInterviewsWaiting({ projectId }: { projectId?: string }
                   ? "Draft ready: open it and accept the epics, or reply to change them"
                   : `${w.open} ${w.open === 1 ? "question" : "questions"} from Claude${w.requiredOpen > 0 ? `, ${w.requiredOpen} required` : ""}; the draft waits`}
               </span>
-              <WhyYou projectId={w.projectId} item={{ type: "milestone" }} />
+              <WhyYou projectId={w.projectId} item={{ type: "interview", interview: w }} />
             </Link>
           </li>
         ))}

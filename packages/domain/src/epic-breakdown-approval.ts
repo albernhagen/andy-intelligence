@@ -211,7 +211,7 @@ export const toQuestion = (q: EpicBreakdownProposal["questions"][number]) => ({
 });
 
 /** Stages a created ticket may be in for Undo to take it back: nothing has built it. */
-const UNSTARTED: readonly Ticket["stage"][] = ["backlog", "ready", "cancelled"];
+export const UNSTARTED: readonly Ticket["stage"][] = ["backlog", "ready", "cancelled"];
 
 export interface UndoApprovalDeps {
   tracker: Pick<WorkTracker, "getTicket" | "getQuestion" | "askQuestions">;

@@ -28,7 +28,8 @@ import { AUTOPILOT_ACTOR, requireCan } from "./permissions";
  * their recommendation; AI-718 adds failed-task restarts (`AutopilotTasks`); AI-719 moves
  * move-to-Done flags and settles reasonless ones; AI-720 approves complete epic breakdowns
  * (`AutopilotDrafts`); AI-721 says on every other item why it waits (`autopilot-why.ts`) and
- * lists the day's actions in the digests (`autopilot-digest.ts`).
+ * lists the day's actions in the digests (`autopilot-digest.ts`); AI-758 accepts complete
+ * milestone interviews (`AutopilotInterviews`).
  */
 
 /** Caps on automatic actions (ADR-0191: automatic work is capped). */
@@ -76,6 +77,10 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
     "Autopilot never merges; the project's merge mode or the PR's checks leave this merge to you.",
   security: "Security alerts and review findings need your judgement; Autopilot decides none.",
   no_rule: "Autopilot has no rule for this kind of item yet, so it waits for you.",
+  answers_pending:
+    "You answered some of its questions and the draft hasn't been redrafted with them yet: send them, or answer the rest.",
+  cant_accept:
+    "Its draft can't be accepted as it stands (no epics yet, the milestone isn't approved, or a ticket fails its check), so it waits for you.",
 };
 
 /** What Autopilot does with one item: act, or leave it for Andy and say why. */
@@ -358,12 +363,29 @@ export class Autopilot {
     this.breakdownUndo = undo;
   }
 
+  /** Undo of a milestone interview accept (AI-758): `AutopilotInterviews.putBack`, set where both are built. */
+  private interviewUndo:
+    ((projectId: string, action: AutopilotAction, actor: EventActor) => Promise<void>) | null =
+    null;
+
+  onInterviewUndo(
+    undo: (projectId: string, action: AutopilotAction, actor: EventActor) => Promise<void>,
+  ): void {
+    this.interviewUndo = undo;
+  }
+
   /** Puts the item back for Andy; see `undo`. */
   private async putBack(
     projectId: string,
     action: AutopilotAction,
     actor: EventActor,
   ): Promise<void> {
+    if (action.subject.type === "milestone_interview") {
+      if (!this.interviewUndo) {
+        throw new DomainError("not_acceptable", "Undo of this action is off");
+      }
+      return this.interviewUndo(projectId, action, actor);
+    }
     if (action.subject.type === "epic_breakdown") {
       if (!this.breakdownUndo) {
         throw new DomainError("not_acceptable", "Undo of this action is off");

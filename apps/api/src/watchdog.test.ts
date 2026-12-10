@@ -285,6 +285,70 @@ describe("Autopilot draft check endpoint (AI-720)", () => {
   });
 });
 
+describe("autopilot interview check route (AI-758)", () => {
+  beforeEach(() => vi.spyOn(console, "log").mockImplementation(() => {}));
+
+  function setup() {
+    const t = githubApp(
+      {},
+      {
+        configChanges: new InMemoryConfigChangeStore(),
+        milestones: new InMemoryMilestoneStore(),
+        epicBreakdowns: new InMemoryEpicBreakdownStore(),
+        watchdog: {
+          queue: new InMemoryWatchdogQueue(),
+          publicUrl: PUBLIC_URL,
+          invokerEmail: INVOKER,
+          verifyInvokerToken: async (jwt) => {
+            if (jwt !== "invoker") throw new Error("bad token");
+          },
+        },
+      },
+    );
+    const check = (token: string | null = "invoker", milestone = "m_1") =>
+      t.call(`/projects/ai/milestones/${milestone}/autopilot-check`, { method: "POST" }, token);
+    return { check };
+  }
+
+  it("GivenNoOrAWrongToken_WhenCalled_Then401", async () => {
+    const { check } = setup();
+    expect((await check(null)).status).toBe(401);
+    expect((await check("andy")).status).toBe(401);
+  });
+
+  it("GivenNoWaitingInterview_WhenTheCheckArrives_ThenNotWaiting", async () => {
+    const res = await setup().check();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ outcome: "not_waiting" });
+  });
+
+  it("GivenAMalformedMilestoneId_WhenCalled_Then404", async () => {
+    expect((await setup().check("invoker", "a.b")).status).toBe(404);
+  });
+
+  it.each([
+    ["accepted", 200],
+    ["early", 503],
+  ] as const)("GivenTheCheckOutcome%s_WhenItArrives_ThenStatus%s", async (outcome, status) => {
+    const app = new Hono<AuthEnv>();
+    const check = vi.fn(async () => outcome);
+    registerRunWatchdog(app, {
+      runs: {} as never,
+      verify: async (jwt) => {
+        if (jwt !== "invoker") throw new Error("bad token");
+      },
+      autopilotInterviews: { check },
+    });
+    const res = await app.request("/projects/ai/milestones/m1/autopilot-check", {
+      method: "POST",
+      headers: { authorization: "Bearer invoker" },
+    });
+    expect(res.status).toBe(status);
+    expect(await res.json()).toEqual({ outcome });
+    expect(check).toHaveBeenCalledWith("ai", "m1");
+  });
+});
+
 describe("weekly system reviews pass (AI-588)", () => {
   beforeEach(() => {
     vi.spyOn(console, "log").mockImplementation(() => {});

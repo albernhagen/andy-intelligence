@@ -14,13 +14,14 @@ import {
   type AutopilotContext,
 } from "./autopilot";
 import { breakdownChoice } from "./autopilot-drafts";
+import { interviewChoice } from "./autopilot-interviews";
 import { failedTask, moveChoice } from "./autopilot-tasks";
 
 /**
  * "Why you" (AI-721): on every Needs-you item of a project whose Autopilot is on, one line from
  * the act/ask rule saying why the item waits for Andy, or that Autopilot takes it on its next
  * pass. The same rules Autopilot acts by (`configChangeChoice`, `moveChoice`, `failedTask`,
- * `breakdownChoice`); items no rule covers say so. Pure: the inbox, MCP `list_needs_me` and the
+ * `breakdownChoice`, `interviewChoice`); items no rule covers say so. Pure: the inbox, MCP `list_needs_me` and the
  * web all call it with the project's log.
  */
 
@@ -43,8 +44,19 @@ export type WhyYouItem =
   | { type: "merge"; reasons: readonly MergeWaitReason[] }
   /** A project plan or brief: what the project is for. */
   | { type: "plan" }
-  /** A milestone interview (Autopilot's from AI-758) or milestone review. */
+  /** A milestone review. */
   | { type: "milestone" }
+  /** A milestone interview's waiting draft (AI-758), as the inbox row gives it. */
+  | {
+      type: "interview";
+      interview: {
+        milestoneId: string;
+        draftedAt: string;
+        epics: number;
+        requiredOpen: number;
+        answered: number;
+      };
+    }
   /** An epic with no tickets yet: drafting it is auto-plan's, not Autopilot's. */
   | { type: "epic_to_break_down" }
   /** A security alert or review row. */
@@ -103,6 +115,13 @@ export function whyYouReason(item: WhyYouItem, ctx: WhyContext): AutopilotAskRea
         ctx,
       );
       if (!choice) return item.breakdown.status === "proposed" ? "in_grace" : "no_rule";
+      return choice.act ? "next_pass" : choice.why;
+    }
+    case "interview": {
+      const i = item.interview;
+      // The row has no proposal: a draft with epics is taken as acceptable (the accept checks).
+      const choice = interviewChoice({ ...i, problem: null, optionalOpen: [] }, ctx);
+      if (!choice) return "in_grace";
       return choice.act ? "next_pass" : choice.why;
     }
     case "merge":

@@ -408,7 +408,7 @@ export async function listNeedsMe(deps: ToolDeps) {
     // AI-485: milestone interviews whose questions wait; answer with milestone_interview_answer.
     milestoneInterviews: milestoneInterviews.map((m) => ({
       ...m,
-      ...why(m.projectId, { type: "milestone" }),
+      ...why(m.projectId, { type: "interview", interview: m }),
     })),
     // AI-483: milestone reviews with findings to decide, or a failure; read with milestone_review.
     milestoneReviews: milestoneReviews.map((m) => ({
