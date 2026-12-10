@@ -317,6 +317,16 @@ describe("TaskEvalService", () => {
     expect(stopped.cases[1]!.reason).toMatch(/quota reserve/);
   });
 
+  it("GivenNoQuotaReading_WhenTheNextCaseWouldStart_ThenItStartsAsTheBuildQueueWould", async () => {
+    putCase(buildCase("a-build"));
+    putCase(buildCase("b-build"));
+    const run = await evals.start(ANDY, { cases: [] });
+
+    await report(await task(run.cases[0]!.runId!));
+
+    expect((await store.get(run.id))!.cases.map((c) => c.state)).toEqual(["passed", "running"]);
+  });
+
   it("GivenAFixCase_WhenItStarts_ThenItsContextNamesThePrAndTheRedHead", async () => {
     putCase(fixCase("a-fix"));
     const run = await evals.start(ANDY, { cases: [] });
