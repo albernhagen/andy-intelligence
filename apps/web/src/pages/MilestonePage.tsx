@@ -10,7 +10,6 @@ import { EpicTicketsBrief } from "@/components/EpicChildren";
 import { MilestoneCaseView } from "@/components/MilestoneCase";
 import { MILESTONE_STATUS } from "@/components/MilestoneControls";
 import { MilestoneInterview } from "@/components/MilestoneInterview";
-import { MilestoneReviewSection } from "@/components/MilestoneReview";
 import { INTERVIEW_ANCHOR, MilestoneLead } from "@/components/MilestoneNextStep";
 import { NotFound } from "@/components/NotFound";
 import { PageHeader } from "@/components/PageHeader";
@@ -55,10 +54,13 @@ import { Markdown } from "@/components/Markdown";
  * writes do; Breakdown per epic (AI-383, AI-438); New epic, created straight into it; and what waits
  * on Andy inside it; and, while it is approved and not done, its interview with Claude (AI-434),
  * whose accepted proposal becomes its epics and its spec (AI-452); a next step leads into it (AI-453);
- * and, once done, its end review (AI-483).
+ * and, once done, where its review lands (AI-770: the weekly reviews).
  * Read from the roadmap's query, so the roadmap and this page share one cache.
  * An unknown id, or another project's, shows the not-found page.
  */
+/** The done milestone's Review note; old links to its milestone-end review land here. */
+const REVIEW_ANCHOR = "milestone-review";
+
 export function MilestonePage() {
   const { projectId, milestoneId } = useParams({ from: "/p/$projectId/m/$milestoneId" });
   const roadmap = useRoadmap(projectId);
@@ -131,8 +133,25 @@ export function MilestonePage() {
         </section>
       )}
       <NeedsYouHere projectId={projectId} milestone={m} />
-      {m.status === "approved" && (
-        <MilestoneReviewSection projectId={r.projectId} milestoneId={m.id} done={m.done} />
+      {m.status === "approved" && m.done && (
+        // AI-770 (ADR-0271): no review of its own; the week's reviews name it in their input.
+        <section aria-labelledby={REVIEW_ANCHOR} className="scroll-mt-16 space-y-1">
+          <h3 id={REVIEW_ANCHOR} className="text-sm font-medium">
+            Review
+          </h3>
+          <p className="text-sm text-muted-foreground">
+            The next weekly architecture, design and product reviews cover what this milestone
+            shipped. Their findings land on the{" "}
+            <Link
+              to="/p/$projectId/reviews"
+              params={{ projectId: r.projectId }}
+              className="underline underline-offset-2"
+            >
+              Reviews page
+            </Link>
+            .
+          </p>
+        </section>
       )}
       {m.status === "approved" && !m.done && (
         <section aria-labelledby={INTERVIEW_ANCHOR} className="scroll-mt-16 space-y-2">

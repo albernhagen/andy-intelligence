@@ -39,7 +39,6 @@ export function fullAppDeps(
     routing: new contracts.InMemoryRoutingConfigStore(),
     milestones: new contracts.InMemoryMilestoneStore(),
     epicBreakdowns: new contracts.InMemoryEpicBreakdownStore(),
-    milestoneReviews: new contracts.InMemoryMilestoneReviewStore(),
     systemReviews: new contracts.InMemorySystemReviewStore(),
     releaseNotes: new contracts.InMemoryReleaseNoteStore(),
     deployments: new contracts.InMemoryDeploymentStore(),

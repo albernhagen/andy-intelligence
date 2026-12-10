@@ -180,7 +180,10 @@ describe("report", () => {
     mkdirSync(seed);
     run(root, "init", "-q", "--bare", "-b", "main", remote);
     // A fetch without blobs, as the script does against GitHub.
-    run(remote, "config", "uploadpack.allowFilter", "true");
+    // A bare repo is named with --git-dir, never found from its folder: the build sandbox sets
+    // safe.bareRepository=explicit, which refuses that (AI-785).
+    const remoteGit = (...args) => run(root, "--git-dir", remote, ...args);
+    remoteGit("config", "uploadpack.allowFilter", "true");
     run(seed, "init", "-q", "-b", "main");
     run(seed, "config", "user.name", "t");
     run(seed, "config", "user.email", "t@example.com");
@@ -199,7 +202,6 @@ describe("report", () => {
       run(seed, "commit", "-q", "-m", "stored");
       run(seed, "push", "-q", remote, "screenshots");
     }
-    const remoteGit = (...args) => run(remote, ...args);
     const tip = (branch = "screenshots") => {
       try {
         return remoteGit("rev-parse", "--verify", "-q", `refs/heads/${branch}`);

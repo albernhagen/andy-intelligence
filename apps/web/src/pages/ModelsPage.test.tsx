@@ -1,7 +1,7 @@
-import { CHAT_STEPS } from "@andy/domain";
+import { CHAT_STEPS, LIVE_STEPS } from "@andy/domain";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { HarnessKey, ProviderKey, RoutedStep, TierKey } from "@andy/contracts";
+import { HarnessKey, ProviderKey, TierKey } from "@andy/contracts";
 import { renderApp } from "@/test/harness";
 import { PROVIDER_LABELS, STEP_LABELS, TIER_LABELS } from "@/lib/settings-labels";
 import { stubResizeObserver } from "@/test/resize-observer";
@@ -63,7 +63,7 @@ describe("Models settings page", () => {
     expect(background.getByText(/On your subscription by default/)).toBeTruthy();
     expect(background.queryByRole("listitem", { name: "Brief chat" })).toBeNull();
     await h.user.click(background.getByRole("button", { name: /more steps/ }));
-    for (const step of RoutedStep.options) {
+    for (const step of LIVE_STEPS) {
       const row = within(form).getByRole("listitem", { name: STEP_LABELS[step].name });
       expect(within(row).getByText(STEP_LABELS[step].description)).toBeTruthy();
     }

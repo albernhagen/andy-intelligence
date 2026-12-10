@@ -3,4 +3,4 @@ term: Autopilot
 order: 5
 ---
 
-A project's switch to take the recommended choice on routine Needs-you items for Andy, logged with Undo.
+The top Autonomy level, and its switch: the project takes the recommended choice on routine Needs-you items for Andy, logged with Undo.

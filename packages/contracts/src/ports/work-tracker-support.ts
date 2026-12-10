@@ -58,7 +58,8 @@ export function buildProject(input: NewProject): Project {
     checkCommands: [],
     spendCaps: {},
     autoMerge: "s-and-m",
-    mergeMode: "low-risk",
+    // AI-776 (ADR-0277): new projects start on Autopilot, so PRs merge when green.
+    mergeMode: "all-clean",
     runsAtOnce: RUNS_AT_ONCE_DEFAULT,
     paused: false,
     milestonesInOrder: false,

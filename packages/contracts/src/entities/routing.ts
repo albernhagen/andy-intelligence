@@ -123,7 +123,7 @@ export const LATER_STEP_TIERS = {
   fix: "by_size",
   // AI-436: a ticket's refine chat.
   "refine-chat": "strong",
-  // AI-483: the milestone-end review weighs the whole milestone.
+  // AI-483, retired by AI-770: kept so stored configs read.
   "milestone-review": "strong",
   // AI-527: an epic breakdown drafted directly, as plan-epic's tier.
   "epic-chat": "strong",

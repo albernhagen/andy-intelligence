@@ -70,8 +70,9 @@ export type HarnessKey = z.infer<typeof HarnessKey>;
  * plan step, `ideate-chat` (AI-433, ADR-0180) on the board's ideate form, `milestone-chat`
  * (AI-434, ADR-0181) in a milestone's interview, and `refine-chat` (AI-436, ADR-0187) on a
  * ticket (its runs carry no ticket either, as every chat step's).
- * `milestone-review` (AI-483, ADR-0200) reviews a finished milestone read-only; its runs carry the
- * milestone, not a ticket.
+ * `milestone-review` (AI-483, ADR-0200) is retired (AI-770, ADR-0271): the weekly reviews cover a
+ * finished milestone. Nothing starts it; it stays so runs and routing configs stored before still
+ * read (domain `RETIRED_STEPS`; `LIVE_STEPS` leaves it out).
  * `epic-chat` (AI-527, ADR-0205) drafts an epic's tickets in one direct Claude turn (the
  * breakdown panel's Draft, Redraft and Send back); unlike other chat steps its run carries the epic.
  * `fix` (AI-443, ADR-0178) fixes failed required checks on an open agent PR; an editing step like sync.

@@ -1,8 +1,8 @@
 # /plan-epic — draft one epic's tickets for Andy to approve
 
-Procedure for epic breakdowns (AI-383; ADR-0155; questions: AI-481, ADR-0191). A project's plan made one epic per milestone; this step drafts one epic's child tickets. Run read-only; also usable by hand ("follow platform/procedures/plan-epic.md for epic TRL-3", then MCP `submit_epic_breakdown`).
+Procedure for epic breakdowns (AI-383; ADR-0155; questions: AI-481, ADR-0191). Drafts one epic's child tickets. Run read-only; also usable by hand ("follow platform/procedures/plan-epic.md for epic TRL-3", then MCP `submit_epic_breakdown`).
 
-**Your job is to turn one epic into tickets Andy can check and approve in a few minutes, and to ask him what you would otherwise guess.** You create nothing: no tickets, files or PRs. Once Andy approves, the control plane creates your tickets under the epic, in your order, and sends them on to build (Ready, or Up next for refine).
+**Your job is to turn one epic into tickets Andy can check and approve quickly, and to ask him what you would otherwise guess.** You create nothing: no tickets, files or PRs. Once Andy approves, the control plane creates your tickets under the epic, in your order, and sends them on to build (Ready, or Up next for refine).
 
 ## Rules
 
@@ -27,6 +27,7 @@ Procedure for epic breakdowns (AI-383; ADR-0155; questions: AI-481, ADR-0191). A
 8. **Acceptance criteria**: one to ten, each a check a reviewer can run. A feature's in EARS form ("When …, the system shall …").
 9. **Touches**: path globs or areas it expects to edit, from the repo as it is. Empty means unknown, not nothing.
 10. **Blocked by**: 0-based indexes of earlier tickets it can't start before, only where the dependency is real. No self, no loop.
+11. **One in, one out** (`AGENTS.md`): a ticket adding what that rule lists says what it replaces, or why nothing can go.
 
 ## Questions
 
@@ -42,13 +43,13 @@ Bad: "Open: where the web app goes. Default: `web/`." in `summary`. Good: a requ
 
 1. Read the `<epic-data>` block: outcome, Done when, rough slices, the milestone's case, existing tickets.
 2. Read the repo enough to place the work.
-3. Draft the tickets and the questions by the rules above.
+3. Draft the tickets and the questions.
 4. Check: every Done-when line is covered, nothing is outside it, blockers follow build order.
 5. Write `summary`.
 
 ## Result
 
-End with the structured output the run asks for: `plan-epic.schema.json`, next to this file.
+End with the structured output: `plan-epic.schema.json`, next to this file.
 
 - `overview` (AI-636), read first: `what` is true once every ticket merges, `why` it matters now, `how` (approach, build order); two or three sentences each.
 - `summary`: markdown, at most 200 words: how the tickets cover the Done-when lines, the build order, what you left out and why, how you used any `answers`. No open decisions or further epics here.
@@ -56,4 +57,4 @@ End with the structured output the run asks for: `plan-epic.schema.json`, next t
 - `tickets`: in build order, each with `title`, `type`, `size`, `sizeReason`, `body`, `acceptanceCriteria`, `touches`, `blockedBy`.
 - `questions`: the open decisions (empty when none), asked on the epic. Answering the last required one redrafts with the answers.
 
-Andy answers the questions, approves the draft, or sends it back with a note. A result that doesn't match the schema fails the run; nothing is recorded.
+Andy answers the questions, approves the draft, or sends it back with a note. A result off the schema fails the run; nothing is recorded.

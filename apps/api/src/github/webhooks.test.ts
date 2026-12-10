@@ -3,7 +3,6 @@ import {
   InMemoryCodeHost,
   InMemoryCodeHostConnectionStore,
   InMemoryPrOutcomeStore,
-  InMemoryMilestoneReviewStore,
   InMemoryMilestoneStore,
   InMemorySystemReviewStore,
   InMemoryWorkTracker,
@@ -137,7 +136,6 @@ describe("GitHub webhook receiver", () => {
       tracker,
       runs: new InMemoryRunStore(),
       milestones: new InMemoryMilestoneStore(),
-      milestoneReviews: new InMemoryMilestoneReviewStore(),
       systemReviews,
       github: {
         publicUrl: "https://cp.example",
