@@ -207,7 +207,7 @@ export const TIER_LABELS: Record<TierKey, RoutingLabel> = {
 
 /**
  * Steps (AI-635): what each reads → what it produces, in glossary terms only
- * (docs/architecture/glossary.md).
+ * (docs/architecture/glossary/).
  */
 export const STEP_LABELS: Record<RunStep, RoutingLabel> = {
   refine: {

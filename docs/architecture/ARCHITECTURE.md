@@ -26,7 +26,7 @@ Enterprise-shaped (durable state, policy, gates, least privilege, audit, contrac
 | §9 Security                                                            | [`security.md`](security.md)                                                                                                       | Auth, IAM, secrets, review agents                                               |
 | §10 Observability and cost                                             | [`observability-and-cost.md`](observability-and-cost.md)                                                                           | Caps, alerts, local gates, data                                                 |
 | Moved detail (AI-221) | [`review-gate.md`](review-gate.md), [`routing-and-policy.md`](routing-and-policy.md), [`api-and-mcp-agent-runs.md`](api-and-mcp-agent-runs.md), [`baseline-github-settings.md`](baseline-github-settings.md), [`baseline-build-and-reads.md`](baseline-build-and-reads.md), [`data-evolution.md`](data-evolution.md), [`ports-stores.md`](ports-stores.md) | — |
-| Terms | [`glossary.md`](glossary.md) | Naming work |
+| Terms | [`glossary/`](glossary/README.md) | Naming work |
 | §12 Milestones | table here; detail [`milestones.md`](milestones.md); merged M1 tickets [`history/m1-merged-slices.md`](history/m1-merged-slices.md); tickets: the roadmap | Every ticket: its milestone |
 | §14 Documentation                                                      | [`documentation.md`](documentation.md)                                                                                             | Which doc to update                                                             |
 

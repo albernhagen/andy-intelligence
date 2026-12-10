@@ -51,6 +51,7 @@ pnpm format      # prettier --write
 pnpm context:check   # agent-loaded docs within their size budgets (ADR-0046)
 pnpm adr             # ADR index, from each ADR's frontmatter
 pnpm features        # features table
+pnpm glossary        # glossary page, from one file per term
 pnpm reference       # every MCP tool and API route, from the code
 pnpm test:firestore  # Firestore adapters on the emulator (Java 21+; CI runs them on adapter changes, ADR-0048)
 node apps/local-runner/dist/main.js login|start|check-settings  # local runner (macOS, after pnpm build)
