@@ -376,6 +376,17 @@ export class RunService {
     this.platformFixer = fixer;
   }
 
+  /** AI-729: the platform commit this control plane was built from; null: unknown. */
+  private procedureSha: string | null = null;
+
+  /**
+   * Wired at start-up from the image's build commit. Every task reads its procedure and result
+   * schema at that commit, so the result matches what this control plane checks.
+   */
+  setProcedureSha(sha: string | null): void {
+    this.procedureSha = sha !== null && /^[0-9a-f]{40}$/.test(sha) ? sha : null;
+  }
+
   /** The refine gate with this service's tracker, clock and night launches. */
   refineGate(): RefineGate {
     return new RefineGate(this.tracker, this.now, this.night);
@@ -1696,6 +1707,8 @@ export class RunService {
       ...(EDITING_STEPS.has(run.step) ? { checks: await this.checksFor(run.projectId) } : {}),
       // AI-675: the route's effort level, as Claude Code's --effort.
       effort: run.route.effort ?? null,
+      // AI-729: the procedure and schema this control plane checks results against.
+      procedureSha: this.procedureSha,
     };
   }
 

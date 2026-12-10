@@ -67,6 +67,7 @@ jobs:
       head_sha: ${{ steps.context.outputs.head_sha }}
       base_branch: ${{ steps.context.outputs.base_branch }}
       platform_sha: ${{ steps.context.outputs.platform_sha }}
+      procedure_sha: ${{ steps.context.outputs.procedure_sha }}
       max_budget_usd: ${{ steps.context.outputs.max_budget_usd }}
       packages: ${{ steps.context.outputs.packages }}
       verify_host: ${{ steps.context.outputs.verify_host }}
@@ -131,6 +132,7 @@ jobs:
             and (.model | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"))
             and (.maxTurns | type == "number" and . == floor and . >= 1 and . <= $cap)
             and ((.effort // null) == null or (.effort | IN("low", "medium", "high", "xhigh", "max")))
+            and ((.procedureSha // null) == null or (.procedureSha | type == "string" and test("^[0-9a-f]{40}$")))
             and (.prompt | type == "string" and length > 0 and length <= $max)
             and (.step != "build" or (
               (.ticket.key | type == "string" and test("^[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}$"))
@@ -245,6 +247,8 @@ jobs:
             echo "fetch_allow=$fetch_allow"
             echo "fetch_deny=$fetch_deny"
             echo "platform_sha=$platform_sha"
+            # AI-729: the commit the control plane was built from, checked above; empty: unknown.
+            echo "procedure_sha=$(jq -r '.procedureSha // ""' "$body")"
             echo "ticket_key=$(jq -r '.ticket.key // ""' "$body")"
             echo "project_id=$(jq -r '.ticket.projectId // ""' "$body")"
             echo "branch=$(jq -r '.branch // ""' "$body")"
@@ -414,6 +418,25 @@ jobs:
             platform/executor
             platform/procedures
 
+      # AI-729: the step's procedure and result schema at the commit the control plane was built
+      # from, so the result the agent returns is the one the control plane checks, even while a
+      # newer merge waits to deploy (Dec 9: three refine results lost to a field main had added).
+      # Only the procedures: the profile and scripts stay at this workflow's commit. If the
+      # control plane names no commit, or this checkout fails, the procedures above are used.
+      - name: Check out the deployed procedures
+        id: procedures
+        if: needs.context.outputs.procedure_sha != '' && needs.context.outputs.procedure_sha != needs.context.outputs.platform_sha
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: albernhagen/andy-intelligence
+          ref: ${{ needs.context.outputs.procedure_sha }}
+          path: .executor-procedures
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: |
+            platform/procedures
+
       # AI-122: the dependency install below runs outside the sandbox and the permission profile
       # reads CODEOWNERS from the checkout, both trusting files from the default branch. An epic
       # branch whose own commits (since its merge-base with the default branch) changed install
@@ -452,8 +475,15 @@ jobs:
           STEP: ${{ needs.context.outputs.step }}
           VERIFY_HOST: ${{ needs.context.outputs.verify_host }}
           FETCH_HOSTS: ${{ needs.context.outputs.fetch_hosts }}
+          PROCEDURES_OUTCOME: ${{ steps.procedures.outcome }}
         run: |
           mv .executor-platform "$RUNNER_TEMP/platform"
+          # AI-729: out of the checkout before the agent, whether or not the checkout worked.
+          if [ "$PROCEDURES_OUTCOME" = success ]; then
+            mv .executor-procedures "$RUNNER_TEMP/procedures"
+          else
+            rm -rf .executor-procedures
+          fi
           codeowners=""
           for f in .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS; do
             if [ -f "$f" ]; then codeowners="$GITHUB_WORKSPACE/$f"; break; fi
@@ -798,9 +828,17 @@ jobs:
         env:
           STEP: ${{ needs.context.outputs.step }}
           RUN_PROMPT: ${{ needs.context.outputs.prompt }}
-          PROCEDURES_DIR: ${{ runner.temp }}/platform/platform/procedures
+          # AI-729: the deployed control plane's procedures when checked out, else this commit's.
+          PROCEDURES_DIR: ${{ steps.procedures.outcome == 'success' && format('{0}/procedures/platform/procedures', runner.temp) || format('{0}/platform/platform/procedures', runner.temp) }}
+          PROCEDURE_SHA: ${{ steps.procedures.outcome == 'success' && needs.context.outputs.procedure_sha || needs.context.outputs.platform_sha }}
+          PROCEDURE_WANTED: ${{ needs.context.outputs.procedure_sha }}
           SYNC_CONFLICTS_FILE: ${{ runner.temp }}/sync-conflicts
-        run: node "$RUNNER_TEMP/platform/scripts/executor-procedure.mjs"
+        run: |
+          if [ -n "$PROCEDURE_WANTED" ] && [ "$PROCEDURE_SHA" != "$PROCEDURE_WANTED" ]; then
+            echo "::warning title=claude-executor::Couldn't check out the deployed procedures at $PROCEDURE_WANTED; using ${PROCEDURE_SHA:-main}'s, which the control plane may not accept."
+          fi
+          echo "Procedure and result schema from ${PROCEDURE_SHA:-main}."
+          node "$RUNNER_TEMP/platform/scripts/executor-procedure.mjs"
 
       - name: Claude Code
         id: claude

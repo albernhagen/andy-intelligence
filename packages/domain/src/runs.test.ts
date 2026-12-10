@@ -269,6 +269,20 @@ describe("RunService", () => {
     await expect(service.context(run.id, await callerOf(run.id))).resolves.toBeDefined();
   });
 
+  it("GivenTheControlPlaneKnowsItsBuildCommit_WhenARunAsksForContext_ThenItNamesThatCommitForItsProcedure", async () => {
+    // AI-729: no commit known (local development): null, the executor uses its own.
+    const run = await service.start(projectId, ticketId, "refine");
+    expect((await service.context(run.id, await callerOf(run.id))).procedureSha).toBeNull();
+
+    service.setProcedureSha("a1".repeat(20));
+    expect((await service.context(run.id, await callerOf(run.id))).procedureSha).toBe(
+      "a1".repeat(20),
+    );
+    // Anything but a full commit SHA is ignored.
+    service.setProcedureSha("main");
+    expect((await service.context(run.id, await callerOf(run.id))).procedureSha).toBeNull();
+  });
+
   it("GivenAnotherWorkflowRun_WhenItCallsBack_ThenForbiddenAndTheRunIsUnchanged", async () => {
     const run = await service.start(projectId, ticketId, "refine");
     const real = await callerOf(run.id);
