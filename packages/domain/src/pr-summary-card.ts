@@ -122,6 +122,9 @@ export function cell(text: string | null | undefined): string {
   );
 }
 
+/** Agent task steps that write the PR's code; without one, the code came from a session. */
+const CODE_STEPS: readonly string[] = ["build", "sync", "fix"];
+
 const usd = (n: number) => `$${n.toFixed(2)}`;
 
 function tokens(n: number): string {
@@ -186,7 +189,16 @@ export function renderPrCard(input: PrCardInput): string {
     cost.unknownRuns > 0 ? `${cost.unknownRuns} with unknown cost` : null,
     running > 0 ? `${running} still running` : null,
   ].filter(Boolean);
-  rows.push(["Cost", costParts.join(" · ")]);
+  // AI-745: thread sessions and hand work report no cost, so $0 there would mislead.
+  const built = runs.some((r) => CODE_STEPS.includes(r.step));
+  rows.push([
+    "Cost",
+    runs.length === 0
+      ? "Not tracked: no agent tasks (built in a session or by hand, which reports no cost)"
+      : built
+        ? costParts.join(" · ")
+        : `${costParts.join(" · ")} · agent tasks only: the code was not built by one, so its cost is not tracked`,
+  ]);
 
   if (ticket.risk || ticket.confidence) {
     const risk = ticket.risk
