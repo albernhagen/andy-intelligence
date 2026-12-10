@@ -33,6 +33,9 @@ describe("phone shell", () => {
       "page",
     );
     expect(within(nav).getByRole("link", { name: "Dashboards" })).toBeTruthy();
+    expect(within(nav).getByRole("link", { name: "Product" }).getAttribute("href")).toBe(
+      "/p/ai/product",
+    );
     expect(within(nav).queryByRole("link", { name: "Settings" })).toBeNull();
     expect(within(nav).getByRole("button", { name: "More" })).toBeTruthy();
   });
@@ -45,6 +48,7 @@ describe("phone shell", () => {
       .getAllByRole("menuitem")
       .map((i) => i.textContent);
     expect(items).toEqual([
+      "Architecture",
       "Roadmap",
       "Work",
       "Reviews",

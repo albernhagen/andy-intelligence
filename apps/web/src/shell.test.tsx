@@ -118,7 +118,7 @@ describe("app shell", () => {
     expect(await screen.findByRole("button", { name: /AI Andy Intelligence/ })).toBeTruthy();
   });
 
-  it("GivenAProject_WhenTheHeaderRenders_ThenItShowsEightDestinationsInboxFirst", async () => {
+  it("GivenAProject_WhenTheHeaderRenders_ThenItShowsTenDestinationsInboxFirst", async () => {
     await twoProjects("/p/ai/inbox");
     const nav = await screen.findByRole("navigation", { name: "Main" });
     const labels = within(nav)
@@ -126,6 +126,8 @@ describe("app shell", () => {
       .map((l) => l.textContent);
     expect(labels).toEqual([
       "Inbox",
+      "Product",
+      "Architecture",
       "Board",
       "Roadmap",
       "Work",
@@ -134,6 +136,13 @@ describe("app shell", () => {
       "What's new",
       "Releases",
     ]);
+    // AI-739: where Andy steers each project.
+    expect(within(nav).getByRole("link", { name: "Product" }).getAttribute("href")).toBe(
+      "/p/ai/product",
+    );
+    expect(within(nav).getByRole("link", { name: "Architecture" }).getAttribute("href")).toBe(
+      "/p/ai/architecture",
+    );
     // AI-550: Releases has its own entry.
     expect(within(nav).getByRole("link", { name: "Releases" }).getAttribute("href")).toBe(
       "/p/ai/releases",
@@ -143,7 +152,7 @@ describe("app shell", () => {
     );
   });
 
-  it("GivenAllProjects_WhenTheHeaderRenders_ThenWhatsNewIsLeftOut", async () => {
+  it("GivenAllProjects_WhenTheHeaderRenders_ThenProjectOnlyPagesAreLeftOut", async () => {
     await twoProjects("/all/inbox");
     const nav = await screen.findByRole("navigation", { name: "Main" });
     const labels = within(nav)
