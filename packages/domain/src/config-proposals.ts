@@ -352,8 +352,9 @@ export class ConfigProposals {
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new Error("timed out")), this.limits.autoSweepTimeoutMs);
     });
+    let swept: ConfigProposalSweep;
     try {
-      return await Promise.race([sweeping, timeout]);
+      swept = await Promise.race([sweeping, timeout]);
     } catch (err) {
       // A failed sweep holds the project for `autoSweepRetryMs` only, not the whole interval.
       this.lastAutoSweep.set(
@@ -365,6 +366,9 @@ export class ConfigProposals {
     } finally {
       clearTimeout(timer);
     }
+    // AI-717: Autopilot's pass runs after the time box, so a slow pass never fails the sweep.
+    await this.afterSweep?.(projectId);
+    return swept;
   }
 
   /**
@@ -379,7 +383,9 @@ export class ConfigProposals {
       return { ...emptySweep(projectId), throttled: true };
     }
     this.lastSweep.set(projectId, nowMs);
-    return this.run(projectId);
+    const swept = await this.run(projectId);
+    await this.afterSweep?.(projectId);
+    return swept;
   }
 
   /** One sweep, unthrottled: the button's (above) and the automatic one share it. */
@@ -445,7 +451,6 @@ export class ConfigProposals {
       } else result.heldByCap += 1;
     }
     log("config proposal sweep", { ...result });
-    if (this.afterSweep) await this.afterSweep(projectId);
     return result;
   }
 

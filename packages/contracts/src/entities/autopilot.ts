@@ -58,6 +58,8 @@ export const AutopilotAskReason = z.enum([
   "undone",
   /** The project's daily cap of automatic actions is used up. */
   "daily_cap",
+  /** Platform feedback, filed on its own under its own daily cap (ADR-0214); past it, Andy's. */
+  "platform_feedback",
   /** It spends money beyond what the caps already allow. */
   "spend",
   /** It touches secrets or cloud settings. */

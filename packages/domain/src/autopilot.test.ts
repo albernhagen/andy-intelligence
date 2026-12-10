@@ -69,7 +69,7 @@ describe("configChangeChoice", () => {
     ["off", proposal("accept"), { ...ctx, enabled: false }],
     ["no_recommendation", proposal(null), ctx],
     ["daily_cap", proposal("accept"), { ...ctx, lastDay: AUTOPILOT_LIMITS.perDay }],
-    ["daily_cap", proposal("accept", { scope: "platform" }), ctx],
+    ["platform_feedback", proposal("accept", { scope: "platform" }), ctx],
   ] as const)("GivenAnItemAutopilotMustLeave_WhenChosen_ThenItAsksWith%s", (why, change, c) => {
     expect(configChangeChoice(change, c)).toEqual({ act: false, why });
     expect(AUTOPILOT_ASK_TEXT[why]).toMatch(/\.$/);
@@ -239,6 +239,69 @@ describe("Autopilot", () => {
 
     expect((await changes.get(old.id))?.status).toBe("rejected");
     expect((await changes.get(newer.id))?.status).toBe("pending");
+  });
+
+  it("GivenAnAcceptedProposalAndANewerPendingOne_WhenUndone_ThenRefusedAndNothingChanges", async () => {
+    const { autopilot, changes, closeProposal } = setup();
+    const old = proposal("accept", { dedupeKey: "k" });
+    await changes.createPending(old, 10);
+    const [action] = await autopilot.decideConfigChanges("ai");
+    await changes.createPending(proposal(null, { dedupeKey: "k" }), 10);
+
+    await expect(autopilot.undo("ai", action!.id, "user:u1")).rejects.toMatchObject({
+      code: "not_acceptable",
+    });
+
+    expect(closeProposal).not.toHaveBeenCalled();
+    expect((await changes.get(old.id))?.status).toBe("accepted");
+    expect((await autopilot.view("ai")).actions[0]?.undoneAt).toBeNull();
+  });
+
+  it("GivenTheReopenFails_WhenUndone_ThenTheMarkIsTakenBackAndASecondUndoFinishesIt", async () => {
+    const { autopilot, changes, closeProposal } = setup();
+    const change = proposal("accept");
+    await changes.createPending(change, 10);
+    const [action] = await autopilot.decideConfigChanges("ai");
+    const reopen = vi.spyOn(changes, "reopen").mockRejectedValueOnce(new Error("contention"));
+
+    await expect(autopilot.undo("ai", action!.id, "user:u1")).rejects.toThrow("contention");
+    expect((await autopilot.view("ai")).actions[0]?.undoneAt).toBeNull();
+
+    await autopilot.undo("ai", action!.id, "user:u1");
+    expect(reopen).toHaveBeenCalledTimes(2);
+    expect(closeProposal).toHaveBeenCalledTimes(2);
+    expect((await changes.get(change.id))?.status).toBe("pending");
+  });
+
+  it("GivenTwoUndosAtOnce_WhenBothRun_ThenOnlyOneUndoes", async () => {
+    const { autopilot, changes } = setup();
+    await changes.createPending(proposal("reject"), 10);
+    const [action] = await autopilot.decideConfigChanges("ai");
+    const results = await Promise.allSettled([
+      autopilot.undo("ai", action!.id, "user:u1"),
+      autopilot.undo("ai", action!.id, "user:u1"),
+    ]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+  });
+
+  it("GivenTheLogWriteFailsAfterADecision_WhenAPassRuns_ThenTheActionStaysLogged", async () => {
+    const { autopilot, changes, store } = setup();
+    await changes.createPending(proposal("accept"), 10);
+    const update = store.update.bind(store);
+    let calls = 0;
+    vi.spyOn(store, "update").mockImplementation((id, change) => {
+      calls += 1;
+      // The first write takes the slot; the second (logging the PR) fails.
+      if (calls === 2) return Promise.reject(new Error("timeout"));
+      return update(id, change);
+    });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+
+    const taken = await autopilot.decideConfigChanges("ai");
+
+    log.mockRestore();
+    expect(taken).toHaveLength(1);
+    expect((await autopilot.view("ai")).actions).toHaveLength(1);
   });
 
   it("GivenNotTheOwner_WhenUndoing_ThenForbidden", async () => {

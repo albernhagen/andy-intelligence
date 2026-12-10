@@ -90,7 +90,7 @@ async function setup(options: { store?: boolean; findings?: boolean } = {}) {
       json: (text.startsWith("{") || text.startsWith("[") ? JSON.parse(text) : text) as unknown,
     };
   };
-  return { call, changes, findings, host };
+  return { call, changes, findings, host, tracker };
 }
 
 describe("config proposals API", () => {
@@ -185,5 +185,33 @@ describe("config proposals API", () => {
   it("GivenNoConfigChangeStore_WhenListed_ThenTheRouteIsAbsent", async () => {
     const { call } = await setup({ store: false });
     expect((await call("GET", "/api/config-changes")).status).toBe(404);
+  });
+
+  it("GivenAutopilotOn_WhenASweepFindsAGenericKind_ThenAutopilotRejectsItAndAndyCanUndoOnce", async () => {
+    const { call, findings, tracker } = await setup();
+    await tracker.updateProject("ai", { autopilot: true });
+    const generic = (n: number) => ReviewFinding.parse({ ...finding(n), kind: "edge-case" });
+    findings.add(generic(1), generic(2), generic(3));
+
+    const sweep = (await call("POST", "/api/projects/ai/config-proposals/sweep"))
+      .json as ConfigProposalSweep;
+    const view = await call("GET", "/api/projects/ai/autopilot");
+
+    expect(view.status).toBe(200);
+    const actions = (view.json as { actions: { id: string; kind: string }[] }).actions;
+    expect(actions).toMatchObject([{ kind: "reject_config_change" }]);
+    expect((await call("GET", "/api/config-changes")).json).toEqual([]);
+
+    const undone = await call("POST", `/api/projects/ai/autopilot/actions/${actions[0]!.id}/undo`);
+    const again = await call("POST", `/api/projects/ai/autopilot/actions/${actions[0]!.id}/undo`);
+    const missing = await call("POST", "/api/projects/ai/autopilot/actions/nope/undo");
+
+    expect(undone.status).toBe(200);
+    expect(undone.json).toMatchObject({ undoneBy: "user:uid-1" });
+    expect(again.status).toBe(409);
+    expect(missing.status).toBe(422);
+    expect((await call("GET", "/api/config-changes")).json).toMatchObject([
+      { id: sweep.created[0], status: "pending" },
+    ]);
   });
 });

@@ -41,6 +41,8 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
   no_recommendation: "Nothing recommends one choice over another, so the choice is yours.",
   undone: "You undid Autopilot's earlier choice here, so it leaves this one to you.",
   daily_cap: "Autopilot reached its daily limit for this project; it picks up again tomorrow.",
+  platform_feedback:
+    "It is feedback for the platform, filed on its own up to its own daily limit; file or keep it yourself.",
   spend: "It spends money beyond what your spend caps already allow.",
   secrets_or_cloud: "It touches secrets or cloud settings, which only you change.",
   kept_path: "It merges a file only you merge.",
@@ -65,12 +67,12 @@ export interface AutopilotContext {
  * The act-or-ask rule for a pending config proposal: act on its recommendation (accept or
  * reject); ask when Autopilot is off, the proposal has no recommendation (stored before AI-631
  * and not swept since), Andy undid an earlier choice on it, the daily cap is used, or it is
- * platform feedback (its routing has its own daily cap, ADR-0214).
+ * platform feedback (filed on its own under its own daily cap, ADR-0214; past it, Andy's).
  */
 export function configChangeChoice(change: ConfigChange, ctx: AutopilotContext): AutopilotChoice {
   if (!ctx.enabled) return { act: false, why: "off" };
   if (ctx.undone.has(change.id)) return { act: false, why: "undone" };
-  if (change.scope === "platform") return { act: false, why: "daily_cap" };
+  if (change.scope === "platform") return { act: false, why: "platform_feedback" };
   const diff = ConfigProposalDiff.safeParse(change.diff);
   const recommendation = diff.success ? (diff.data.impact?.recommendation ?? null) : null;
   if (!recommendation) return { act: false, why: "no_recommendation" };
@@ -179,22 +181,15 @@ export class Autopilot {
       };
     });
     if (!reserved) return null;
+    const decision = reserved.kind === "accept_config_change" ? "accepted" : "rejected";
+    let pullRequest: AutopilotAction["pullRequest"];
     try {
-      const decision = reserved.kind === "accept_config_change" ? "accepted" : "rejected";
       const result = await this.proposals.decideMany([change.id], decision, AUTOPILOT_ACTOR);
       if (result.changes.length === 0) throw new Error(`marking ${change.id} ${decision} failed`);
-      const pullRequest = result.pullRequest ?? null;
-      const done = { ...reserved, pullRequest };
-      if (pullRequest) await this.replace(projectId, done);
-      log("INFO", "autopilot decided a config change", {
-        projectId,
-        change: change.id,
-        decision,
-        pullRequest: pullRequest?.number ?? null,
-      });
-      return done;
+      pullRequest = result.pullRequest ?? null;
     } catch (err) {
-      // Decided meanwhile, or the PR couldn't open: give the slot back; Andy still sees it.
+      // Not decided (decided meanwhile, or the PR couldn't open): give the slot back; Andy
+      // still sees the item.
       await this.store.update(projectId, (state) => ({
         state: { actions: (state?.actions ?? []).filter((a) => a.id !== reserved.id) },
         result: null,
@@ -206,6 +201,28 @@ export class Autopilot {
       });
       return null;
     }
+    // Decided: the action stays in the log whatever happens next, so it can be undone.
+    const done = { ...reserved, pullRequest };
+    if (pullRequest) {
+      try {
+        await this.replace(projectId, done);
+      } catch (err) {
+        // The action is logged without its PR; Undo still finds the PR on the change.
+        log("ERROR", "autopilot action's PR not logged", {
+          projectId,
+          actionId: done.id,
+          pullRequest: pullRequest.number,
+          error: String(err),
+        });
+      }
+    }
+    log("INFO", "autopilot decided a config change", {
+      projectId,
+      change: change.id,
+      decision,
+      pullRequest: pullRequest?.number ?? null,
+    });
+    return done;
   }
 
   private async replace(projectId: string, action: AutopilotAction): Promise<void> {
@@ -232,39 +249,71 @@ export class Autopilot {
   }
 
   /**
-   * Andy's Undo of one action (owner only). A config decision goes back to pending; an accepted
-   * one's rules PR is closed first while open, and Undo is refused once it merged (revert it on
-   * GitHub instead). When a newer proposal of the same kind is already pending, the old one stays
-   * decided and the newer one waits for Andy. Either way the action is marked undone, so
-   * Autopilot leaves that proposal to Andy from now on.
+   * Andy's Undo of one action (owner only). The action is marked undone first, in one atomic
+   * step, so two Undos can't both run and Autopilot leaves the item to Andy from then on; if the
+   * rest fails, the mark is taken back and Undo can be pressed again (each step is safe to
+   * repeat). A config decision goes back to pending; an accepted one's rules PR is closed first
+   * while open, and Undo is refused once it merged (revert it on GitHub instead). When a newer
+   * proposal of the same kind is pending, a rejected one stays rejected (the newer one waits for
+   * Andy) and an accepted one's Undo is refused: decide the newer one.
    */
   async undo(projectId: string, actionId: string, actor: EventActor): Promise<AutopilotAction> {
     requireCan(actor, "undo_autopilot", projectId);
-    const state = await this.store.get(projectId);
-    const action = state?.actions.find((a) => a.id === actionId);
-    if (!action)
-      throw new DomainError("invalid_reference", `autopilot action ${actionId} not found`);
-    if (action.undoneAt) throw new DomainError("not_acceptable", "this action is already undone");
-
-    const change = await this.changes.get(action.subject.id);
-    if (change && change.status !== "pending" && change.decidedBy === AUTOPILOT_ACTOR) {
-      if (action.pullRequest) await this.closeRulesPr(projectId, action.pullRequest.number);
-      const newer = (await this.changes.listPending(projectId)).some(
-        (c) => c.dedupeKey === change.dedupeKey && c.id !== change.id,
-      );
-      if (!newer) await this.changes.reopen(change.id, AUTOPILOT_ACTOR);
-    }
     const at = this.now().toISOString();
-    const undone = await this.store.update(projectId, (s) => {
-      const actions = (s?.actions ?? []).map((a) =>
-        a.id === actionId && !a.undoneAt ? { ...a, undoneAt: at, undoneBy: actor } : a,
-      );
-      return { state: { actions }, result: actions.find((a) => a.id === actionId) ?? null };
-    });
-    if (!undone)
+    const marked = await this.store.update<AutopilotAction | "missing" | "undone">(
+      projectId,
+      (s) => {
+        const actions = s?.actions ?? [];
+        const found = actions.find((a) => a.id === actionId);
+        if (!found) return { state: { actions }, result: "missing" as const };
+        if (found.undoneAt) return { state: { actions }, result: "undone" as const };
+        const next = { ...found, undoneAt: at, undoneBy: actor };
+        return {
+          state: { actions: actions.map((a) => (a.id === actionId ? next : a)) },
+          result: next,
+        };
+      },
+    );
+    if (marked === "missing") {
       throw new DomainError("invalid_reference", `autopilot action ${actionId} not found`);
-    log("INFO", "autopilot action undone", { projectId, actionId, kind: action.kind });
-    return undone;
+    }
+    if (marked === "undone") {
+      throw new DomainError("not_acceptable", "this action is already undone");
+    }
+    try {
+      await this.putBack(projectId, marked);
+    } catch (err) {
+      await this.store.update(projectId, (s) => ({
+        state: {
+          actions: (s?.actions ?? []).map((a) =>
+            a.id === actionId && a.undoneAt === at ? { ...a, undoneAt: null, undoneBy: null } : a,
+          ),
+        },
+        result: null,
+      }));
+      throw err;
+    }
+    log("INFO", "autopilot action undone", { projectId, actionId, kind: marked.kind });
+    return marked;
+  }
+
+  /** Puts a decided proposal back to pending for Andy; see `undo`. */
+  private async putBack(projectId: string, action: AutopilotAction): Promise<void> {
+    const change = await this.changes.get(action.subject.id);
+    if (!change || change.status === "pending" || change.decidedBy !== AUTOPILOT_ACTOR) return;
+    const newer = (await this.changes.listPending(projectId)).some(
+      (c) => c.dedupeKey === change.dedupeKey && c.id !== change.id,
+    );
+    if (newer) {
+      if (change.status === "rejected") return;
+      throw new DomainError(
+        "not_acceptable",
+        "a newer proposal of the same kind is pending: decide that one instead (close this one's PR on GitHub if you don't want its rule)",
+      );
+    }
+    const pr = action.pullRequest ?? change.pullRequest;
+    if (pr) await this.closeRulesPr(projectId, pr.number);
+    await this.changes.reopen(change.id, AUTOPILOT_ACTOR);
   }
 
   /** Closes the accepted proposal's rules PR while open; refuses Undo once it merged. */
