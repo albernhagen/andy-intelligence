@@ -12,7 +12,7 @@ import {
   type VerifyVerdict,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { MAX_ACTIVE_RUNS_GLOBAL } from "./dispatch-caps";
+import { MAX_ACTIVE_RUNS_QUOTA_UNKNOWN } from "./dispatch-caps";
 import { RunService } from "./runs";
 import { WorkflowExecutor } from "./test-executor";
 import { TicketService } from "./tickets";
@@ -673,7 +673,7 @@ describe("VerificationService and VerifyResults (AI-188)", () => {
       repos: ["albernhagen/other"],
     });
     const fillers = [];
-    for (let i = 0; i < MAX_ACTIVE_RUNS_GLOBAL; i++) {
+    for (let i = 0; i < MAX_ACTIVE_RUNS_QUOTA_UNKNOWN; i++) {
       fillers.push(
         await runs.create({
           projectId: other.id,

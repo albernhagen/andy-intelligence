@@ -98,9 +98,9 @@ describe("dispatchOrder", () => {
 
   it("GivenThreeProjectsWaiting_WhenSlotsFree_ThenTheyTakeTurnsLongestWaitingFirst", () => {
     const starts = simulate(["A", "B", "C"], 12).slice(MAX_ACTIVE_RUNS_GLOBAL);
-    // A frees the first slots: B (waiting since before C), then C. Once each holds a run, the
-    // project that waited longest takes each freed slot: a round robin, none left out.
-    expect(starts.join("")).toBe("BCBCABCABCAB");
+    // A frees the first slots, which alternate B (waiting since before C), then C. Once each holds
+    // a run, the project that waited longest takes each freed slot: a round robin, none left out.
+    expect(starts.join("")).toBe("BCBCBCBCABCA");
   });
 });
 
@@ -116,6 +116,7 @@ describe("wakeAfterRunEnd", () => {
           freedBy,
           listProjects: async () => projects,
           globalActive: async () => active,
+          globalCap: async () => MAX_ACTIVE_RUNS_GLOBAL,
           dispatch: async (id, wakeWaiters) => {
             calls.push([id, wakeWaiters]);
             if (takers.has(id) && active < MAX_ACTIVE_RUNS_GLOBAL) active++;

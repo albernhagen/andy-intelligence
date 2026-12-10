@@ -1,5 +1,5 @@
 import type { Project } from "@andy/contracts";
-import { MAX_ACTIVE_RUNS_GLOBAL, waitsForSlot } from "./dispatch-caps";
+import { waitsForSlot } from "./dispatch-caps";
 
 /** Other projects one run's end may dispatch before its own (ADR-0028: every fan-out capped). */
 export const MAX_PROJECTS_WOKEN_PER_RUN_END = 10;
@@ -37,6 +37,8 @@ export interface RunEndWake {
   listProjects: () => Promise<readonly Pick<Project, "id" | "lastDispatch">[]>;
   /** Runs in flight across all projects, now. */
   globalActive: () => Promise<number>;
+  /** The cap across projects at the quota level now (AI-722: `globalCap`). */
+  globalCap: () => Promise<number>;
   /** Dispatches one project; `wakeWaiters` asks it to wake build waiters itself. Never throws. */
   dispatch: (projectId: string, wakeWaiters: boolean) => Promise<void>;
 }
@@ -51,13 +53,14 @@ export interface RunEndWake {
  */
 export async function wakeAfterRunEnd(wake: RunEndWake): Promise<string[]> {
   const woken: string[] = [];
-  if ((await wake.globalActive()) < MAX_ACTIVE_RUNS_GLOBAL - 1) {
+  const cap = await wake.globalCap();
+  if ((await wake.globalActive()) < cap - 1) {
     await wake.dispatch(wake.freedBy, true);
     return woken;
   }
   const others = dispatchOrder(await wake.listProjects(), wake.freedBy).slice(0, -1);
   for (const id of others.slice(0, MAX_PROJECTS_WOKEN_PER_RUN_END)) {
-    if ((await wake.globalActive()) >= MAX_ACTIVE_RUNS_GLOBAL) break;
+    if ((await wake.globalActive()) >= cap) break;
     await wake.dispatch(id, false);
     woken.push(id);
   }

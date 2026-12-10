@@ -15,7 +15,7 @@ import {
   type WorkTracker,
   type Stage,
 } from "@andy/contracts";
-import { MAX_ACTIVE_RUNS_GLOBAL, atWarnCap, isInFlight, wasDispatched } from "./dispatch-caps";
+import { atGlobalCap, atWarnCap, isInFlight, wasDispatched } from "./dispatch-caps";
 import { quotaStatus, readingsForDispatch } from "./quota";
 import type { RunService } from "./runs";
 import { DomainError } from "./tickets";
@@ -60,7 +60,7 @@ export function maySync(
 ): "start" | SyncWaitReason {
   if (!project.buildEnabled) return "builds_off";
   if (project.paused) return "paused";
-  if (counts.globalActive >= MAX_ACTIVE_RUNS_GLOBAL) return "global_cap";
+  if (atGlobalCap(counts)) return "global_cap";
   if (counts.quotaLevel === "pause") return "quota_reserve";
   if (atWarnCap(counts)) return "quota_warn";
   if (counts.syncsToday >= MAX_SYNC_RUNS_PER_PR_PER_DAY) return "daily_cap";

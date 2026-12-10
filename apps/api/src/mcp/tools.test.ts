@@ -5,6 +5,7 @@ import {
   type Ticket,
   type WorkTracker,
   InMemoryRunStore,
+  RUNS_AT_ONCE_MAX,
 } from "@andy/contracts";
 import { TicketService } from "@andy/domain";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -610,7 +611,9 @@ describe("plan approval tools", () => {
 
   it("GivenADialOverTheMaximum_WhenSet_ThenAToolError", async () => {
     const ctx = await withProject();
-    expect(await ctx.call("set_runs_at_once", { project: "AI", runs: 5 })).toMatchObject({
+    expect(
+      await ctx.call("set_runs_at_once", { project: "AI", runs: RUNS_AT_ONCE_MAX + 1 }),
+    ).toMatchObject({
       isError: true,
     });
     expect(await ctx.tracker.getProject("ai")).toMatchObject({ runsAtOnce: 2 });
