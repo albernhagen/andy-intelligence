@@ -8,7 +8,11 @@ import {
   type EventActor,
   type Run,
   type Runner,
+  type Project,
+  type TaskEvalCase,
 } from "@andy/contracts";
+import { PROVIDER_BILLING } from "../provider-billing";
+import { evalTicket } from "../task-eval-runs";
 import { systemReasonOf } from "../needs-you-reason";
 import { blockingRun, editingRuns, runTouches } from "../dispatch-conflicts";
 import { planRequired, packagesNeeded } from "../plans";
@@ -265,6 +269,105 @@ export abstract class RunStarts extends RunTicketChecks {
     if (startable === "build") await this.markInProgress(ticket);
     else if (ticket.needsAttention) await this.clearStaleFlag(ticket);
     return dispatched;
+  }
+
+  /**
+   * AI-700 (ADR-0245): one eval case's agent task, on the case's project: the step's own prompt
+   * builder, route (with its effort), limits, sandbox and checks, on a ticket that lives only in
+   * the case. The executor checks out the case's commit and publishes nothing. Subscription
+   * routes on the cloud executor only: no money is spent (Andy, Dec 9). Inside the global cap and,
+   * for build and refine, the project's dial; never retried.
+   */
+  async startEvalCase(evalRunId: string, c: TaskEvalCase, project: Project): Promise<Run> {
+    if (!this.executor) {
+      throw new DomainError("executor_unavailable", "nowhere to run it: connect GitHub first");
+    }
+    if (c.step !== "refine" && !project.buildEnabled) {
+      throw new DomainError("not_buildable", `builds are off for project ${project.key}`);
+    }
+    const repo = project.repos[0];
+    if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
+    const ticket = evalTicket(c, project, this.now());
+    const chosen = await this.routeFor(ticket, c.step, { quiet: true });
+    if (chosen.route.harness !== "claude-code") {
+      throw new DomainError(
+        "not_buildable",
+        `its ${c.step} route uses ${chosen.route.harness}; task evals run on Claude Code only`,
+      );
+    }
+    if (PROVIDER_BILLING[chosen.route.provider] !== "subscription") {
+      throw new DomainError(
+        "not_buildable",
+        `its ${c.step} route (${chosen.route.provider}) bills per use; task evals run on the subscription only`,
+      );
+    }
+    const checks = checkCommandsOf(project);
+    const limits = c.step === "fix" ? FIX_RUN_LIMITS : STEP_LIMITS[c.step];
+    const fix = c.fix;
+    const prompt = fix
+      ? fixPrompt(
+          ticket,
+          repo,
+          {
+            buildRunId: "",
+            pullRequest: "",
+            number: fix.pullRequest,
+            branch: fix.branch,
+            headSha: c.baseSha,
+          },
+          fix.failedChecks.map((f) => ({ name: f.name, log: f.log || null })),
+          checks,
+        )
+      : await this.promptFor(c.step as StartableStep, ticket, repo, [], null, null, checks);
+    const cap = await this.globalCapFor(project.id);
+    const everywhere = await this.inFlightEverywhere();
+    const counts = c.step !== "fix";
+    if (
+      counts &&
+      everywhere.filter((r) => r.projectId === project.id).filter(countsForDial).length >=
+        project.runsAtOnce
+    ) {
+      throw new DomainError(
+        "run_limit",
+        `project ${project.key} is at its agent-tasks-at-once dial`,
+      );
+    }
+    if (everywhere.length >= cap) {
+      throw new DomainError("run_limit", "the cap on agent tasks across all projects is reached");
+    }
+    const run = await this.runs.create({
+      projectId: project.id,
+      ticketId: null,
+      step: c.step,
+      route: chosen.route,
+      tier: chosen.tier,
+      deadline: new Date(this.now().getTime() + limits.timeoutMinutes * 60_000).toISOString(),
+      prompt,
+      maxTurns: limits.maxTurns,
+      evalCase: {
+        evalRunId,
+        caseId: c.id,
+        baseSha: c.baseSha,
+        ticketKey: c.ticket.key,
+        ticketTitle: c.ticket.title,
+        pullRequest: fix?.pullRequest ?? null,
+        branch: fix?.branch ?? null,
+      },
+    });
+    const after = await this.inFlightEverywhere();
+    const won =
+      after.slice(0, cap).some((r) => r.id === run.id) &&
+      (!counts ||
+        after
+          .filter((r) => r.projectId === project.id)
+          .filter(countsForDial)
+          .slice(0, project.runsAtOnce)
+          .some((r) => r.id === run.id));
+    if (!won) {
+      await this.fail(run.id, "another agent task started at the same time");
+      throw new DomainError("run_limit", `project ${project.key} has no free agent task slot`);
+    }
+    return this.dispatchRun(run, null, repo, `Started an eval task (${run.route.model})`);
   }
 
   /**

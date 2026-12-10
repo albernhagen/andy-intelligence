@@ -211,6 +211,14 @@ export const RunContextResponse = z.object({
   /** AI-675: the route's effort level, passed to Claude Code as `--effort`; null or absent: none. */
   effort: Effort.nullable().optional(),
   /**
+   * AI-700 (ADR-0245): an eval task. The executor checks out `baseSha` (a fix: the red head,
+   * also in `sync`) and publishes nothing: no push, no PR. Null or absent for every other task.
+   */
+  eval: z
+    .object({ baseSha: z.string().regex(/^[0-9a-f]{40}$/) })
+    .nullable()
+    .optional(),
+  /**
    * AI-729: the platform commit the control plane was built from. The task reads its step's
    * procedure and result schema there, so the result it returns is the one this control plane
    * checks, even while a newer merge waits to deploy. Null or absent (a build without it, local

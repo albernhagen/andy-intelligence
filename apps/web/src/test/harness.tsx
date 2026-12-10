@@ -17,6 +17,7 @@ import {
   InMemorySpendLedger,
   InMemorySpendCapsStore,
   InMemoryModelCatalogStore,
+  InMemoryTaskEvalStore,
   InMemoryProjectLogoStore,
   InMemoryCatchUpLedger,
   InMemoryBaselineConfigStore,
@@ -77,6 +78,7 @@ export function renderApp(
   const routing = new InMemoryRoutingConfigStore();
   const spendCapsStore = new InMemorySpendCapsStore();
   const modelCatalogStore = new InMemoryModelCatalogStore();
+  const taskEvals = new InMemoryTaskEvalStore();
   const projectLogos = new InMemoryProjectLogoStore();
   const releaseNotes = new InMemoryReleaseNoteStore();
   const digestSummaries = new InMemoryDigestSummaryStore();
@@ -119,6 +121,7 @@ export function renderApp(
     routing,
     spendCapsStore,
     modelCatalogStore,
+    taskEvals,
     projectLogos,
     catchUps: new InMemoryCatchUpLedger(),
     autopilotLog,
@@ -182,6 +185,7 @@ export function renderApp(
     runners,
     spendCapsStore,
     modelCatalogStore,
+    taskEvals,
     projectLogos,
     releaseNotes,
     digestSummaries,

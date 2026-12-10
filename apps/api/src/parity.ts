@@ -204,6 +204,13 @@ export const PARITY: readonly ParityEntry[] = [
   },
   {
     action:
+      "Task evals (AI-700): the latest eval runs with each case's result; start a run of the eval cases",
+    routes: ["GET /api/task-evals", "POST /api/task-evals"],
+    tools: ["task_evals", "start_task_evals"],
+    note: "One service (`TaskEvalService`), same caps and refusals.",
+  },
+  {
+    action:
       "Ticket: refine it in a chat with Claude, read the chat, start over, apply its proposal to the ticket (AI-436)",
     routes: [
       `POST ${T}/refine-chat`,

@@ -46,6 +46,7 @@ import { runRouteFields } from "./routing";
 import { ProjectSpendCaps } from "./spend-caps";
 import { MilestoneId } from "./milestone";
 import { runMilestoneFields } from "./review-finding";
+import { runEvalFields } from "./task-evals";
 import { projectSystemReviewFields } from "./system-review";
 import { MergeMode } from "./merge-mode";
 import { siblingDependencyIssues } from "./sibling-dependencies";
@@ -992,6 +993,7 @@ export const Run = z.object({
   ...runVerifyFields,
   ...runFetchHostFields,
   ...runMilestoneFields,
+  ...runEvalFields,
 });
 export type Run = z.infer<typeof Run>;
 

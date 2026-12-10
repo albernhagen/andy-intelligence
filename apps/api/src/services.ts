@@ -1,5 +1,5 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { ClaudeCodeActionsExecutor } from "@andy/github";
+import { ClaudeCodeActionsExecutor, PLATFORM_REPO } from "@andy/github";
 import {
   MilestoneInterviewAccepts,
   MilestoneInterviews,
@@ -49,6 +49,7 @@ import {
   SystemReviewAlertsReader,
   SystemReviewSummaryService,
   SystemReviewsPage,
+  TaskEvalService,
   WEEKLY_REVIEW_KINDS,
   productReviewKind,
   ProjectTaskResults,
@@ -223,6 +224,8 @@ export interface Services extends Required<ToolServices> {
   autopilotInterviews: AutopilotInterviews | null;
   /** AI-721: the Autopilot log every slice writes, for "Why you" and the digests. */
   autopilotLog: AutopilotLog;
+  /** Task evals (AI-700, ADR-0245); null without their store. */
+  taskEvals: TaskEvalService | null;
 }
 
 /** A module's routes: registered from its own file and listed once in `public-routes.ts` or `api-routes.ts`. */
@@ -266,6 +269,7 @@ export const METERED_READS = {
   releaseNotes: ["get", "listForProject"],
   milestones: ["list", "get"],
   systemReviews: ["get", "list"],
+  taskEvals: ["get", "listRecent"],
   systemReviewSummaries: ["get", "list"],
   quota: ["latest", "clearsSince"],
   nightLaunches: ["get", "listForProject", "findActive"],
@@ -808,6 +812,22 @@ export function createServices(raw: AppDeps): Services {
   runs.setPlatformFixer(platformFixes);
   runs.setProcedureSha(deps.platformSha ?? null);
   runs.setQuota(deps.quota ?? null);
+  // AI-700 (ADR-0245): task eval runs read their cases from the platform repo and start each
+  // case as an eval task through `runs`, which tells them when it ends.
+  const taskEvals = deps.taskEvals
+    ? new TaskEvalService(
+        deps.taskEvals,
+        runs,
+        deps.tracker,
+        connection ? new ConnectedCodeHost(connection) : null,
+        deps.quota ?? null,
+        PLATFORM_REPO,
+        now,
+        undefined,
+        deps.runs,
+      )
+    : null;
+  runs.setTaskEvals(taskEvals);
   service.setTicketClosed((ticket) => platformFixes.closed(ticket));
   // AI-188: a deploy to a project's first environment starts its verify task (ADR-0159).
   const verification =
@@ -1355,6 +1375,7 @@ export function createServices(raw: AppDeps): Services {
     systemReviewsPage,
     systemReviewAlerts,
     systemReviewSummaries,
+    taskEvals,
     configProposals,
     autopilot,
     autopilotTasks,

@@ -32,6 +32,7 @@ import {
   type BuildRecord,
 } from "./result-checks";
 import { RunWatchdog } from "./watchdog";
+import { evalOutputProblem } from "../task-eval-runs";
 
 /** Recording a run's result when it reports back, and what each step's result changes. */
 export abstract class RunReports extends RunWatchdog {
@@ -51,6 +52,7 @@ export abstract class RunReports extends RunWatchdog {
       return "duplicate";
     }
     if (result.status === "cancelled") return this.recordCancelled(run);
+    if (run.evalCase) return this.reportEval(run, result);
     const at = this.now().toISOString();
     let status: "succeeded" | "failed" = result.status;
     let summary = result.summary ? result.summary.slice(0, RUN_SUMMARY_MAX) : null;
@@ -299,6 +301,76 @@ export abstract class RunReports extends RunWatchdog {
       await this.flagTicket(done, status === "failed" ? error : undefined);
     }
     // After the retry, so a retry keeps the project's run slot.
+    await this.runEnded(done);
+    return "recorded";
+  }
+
+  /**
+   * AI-700 (ADR-0245): an eval task's result. Recorded on the run like any task's (status,
+   * cause, blockers, usage, cost), with its output checked only for its step's shape; no ticket,
+   * comment, PR, retry or flag. Its eval run then moves on (`runEnded`).
+   */
+  private async reportEval(run: Run, result: RunResult): Promise<"recorded" | "duplicate"> {
+    const at = this.now().toISOString();
+    let status: "succeeded" | "failed" = result.status === "succeeded" ? "succeeded" : "failed";
+    let error: string | null = result.executorError?.trim() ? result.executorError.trim() : null;
+    if (error) status = "failed";
+    if (status === "succeeded") {
+      const problem = evalOutputProblem(run, result.output);
+      if (problem) {
+        status = "failed";
+        error = `Its result was rejected: ${problem}.`;
+      }
+    }
+    const blockers = resultBlockers(result.output);
+    const failure =
+      status === "failed"
+        ? classifyFailure({
+            step: run.step,
+            error,
+            summary: result.summary,
+            platformFailure: result.platformFailure === true,
+            blockers,
+          })
+        : null;
+    const usage = result.usage ?? null;
+    const rates = costRatesOf(await this.modelCatalog());
+    const cost = runCost(
+      run.route.model,
+      PROVIDER_BILLING[run.route.provider],
+      usage,
+      result.costUsd,
+      rates,
+    );
+    let done: Run;
+    try {
+      done = await this.runs.update(
+        run.id,
+        {
+          status,
+          ...(error ? { error } : {}),
+          failure,
+          blockers,
+          startedAt: run.startedAt ?? at,
+          endedAt: at,
+          summary: result.summary ? result.summary.slice(0, RUN_SUMMARY_MAX) : null,
+          tokensIn: result.tokensIn,
+          tokensOut: result.tokensOut,
+          ...cost,
+          usage,
+          quotaDelta: result.quotaDelta ?? null,
+        },
+        ACTIVE_RUN_STATUSES,
+      );
+    } catch (err) {
+      if (err instanceof WorkTrackerError && err.code === "conflict") return "duplicate";
+      throw err;
+    }
+    log(status === "succeeded" ? "INFO" : "WARNING", "eval task reported", {
+      runId: run.id,
+      caseId: run.evalCase?.caseId,
+      status,
+    });
     await this.runEnded(done);
     return "recorded";
   }
