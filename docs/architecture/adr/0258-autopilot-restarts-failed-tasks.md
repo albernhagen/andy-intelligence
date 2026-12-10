@@ -1,6 +1,6 @@
 ---
 title: Autopilot restarts a failed task once after a deploy or a commit on main, and ends builds that found nothing to change
-status: proposed
+status: proposed; amended by 0265 (Autopilot also moves Verifying flags)
 date: 2026-12-10
 amends: 0247 (`AUTOPILOT_ACTIONS` gains `start_run` and `force_move`; Autopilot acts on failed tasks)
 ---

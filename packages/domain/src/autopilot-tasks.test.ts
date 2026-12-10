@@ -9,10 +9,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTOPILOT_ASK_TEXT, AUTOPILOT_LIMITS, Autopilot } from "./autopilot";
 import {
   AutopilotTasks,
+  MOVE_REASON,
   NO_CHANGE_SENT_BACK,
+  REASONLESS_CLEARED,
   failedTaskChoice,
+  moveChoice,
   type TaskContext,
 } from "./autopilot-tasks";
+import { systemReasonOf } from "./needs-you-reason";
 import { NO_PULL_REQUEST_ERROR } from "./runs";
 import { TicketService } from "./tickets";
 
@@ -128,6 +132,54 @@ describe("failedTaskChoice", () => {
     expect(
       failedTaskChoice(flagged(), { catchUpDone: null }, { ...ctx, autoRefine: false }),
     ).toBeNull();
+  });
+});
+
+describe("moveChoice", () => {
+  const stuck = (over: Partial<Ticket> = {}) =>
+    flagged({
+      stage: "verifying",
+      needsYouReason: systemReasonOf("verifying_stuck", "Stuck.", NOW),
+      ...over,
+    });
+
+  it.each(["verifying_stuck", "verifying_moved_by_hand", "verify_cap"] as const)(
+    "GivenAVerifyingTicketFlagged%s_WhenChosen_ThenItMovesToDone",
+    (cause) => {
+      const ticket = stuck({ needsYouReason: systemReasonOf(cause, "x", NOW) });
+      expect(moveChoice(ticket, ctx)).toEqual({
+        act: true,
+        kind: "move_to_done",
+        reason: MOVE_REASON[cause],
+      });
+    },
+  );
+
+  it("GivenATodoFlag_WhenChosen_ThenItStaysAndysAsAHandStep", () => {
+    const todo = flagged({
+      stage: "backlog",
+      needsYouReason: systemReasonOf("todo", "Grant it.", NOW),
+    });
+    expect(moveChoice(todo, ctx)).toEqual({ act: false, why: "hand_step" });
+  });
+
+  it.each([
+    ["off", { ...ctx, enabled: false }],
+    ["undone", { ...ctx, undone: new Set(["t1"]) }],
+    ["daily_cap", { ...ctx, lastDay: AUTOPILOT_LIMITS.perDay }],
+  ] as const)("GivenAMoveAutopilotMustLeave_WhenChosen_ThenItAsksWith%s", (why, c) => {
+    expect(moveChoice(stuck(), c)).toEqual({ act: false, why });
+  });
+
+  it.each([
+    ["a failed task", flagged()],
+    ["a verifying flag that left Verifying", stuck({ stage: "in_progress" })],
+    [
+      "a flag whose action isn't a move",
+      stuck({ needsYouReason: systemReasonOf("verify_failed", "x", NOW) }),
+    ],
+  ] as const)("GivenNotAMoveFlag_%s_WhenChosen_ThenNull", (_, ticket) => {
+    expect(moveChoice(ticket, ctx)).toBeNull();
   });
 });
 
@@ -343,6 +395,84 @@ describe("AutopilotTasks", () => {
     it("GivenABuildThatPushedABranch_WhenATaskEnds_ThenItIsLeftForAndy", async () => {
       failedRun = { ...failedRun, branch: "ai-1/x" };
       expect(await tasks.pass("ai", null)).toEqual([]);
+    });
+  });
+
+  describe("a flag whose only action is a move to Done", () => {
+    beforeEach(async () => {
+      await tracker.updateTicket(
+        "ai",
+        ticket.id,
+        {
+          fields: {
+            needsAttention: true,
+            needsYouReason: systemReasonOf("verifying_stuck", "Stuck.", now()),
+          },
+          stage: { to: "verifying", forced: true, reason: null },
+        },
+        OWNER,
+      );
+    });
+
+    it("GivenAutopilotOn_WhenPassed_ThenItMovesToDoneLoggedAndUndoMovesItBack", async () => {
+      const [action] = await tasks.pass("ai", null);
+      expect(action).toMatchObject({ kind: "move_to_done", reason: MOVE_REASON.verifying_stuck });
+      expect(await current()).toMatchObject({ stage: "done", needsAttention: false });
+      await autopilot.undo("ai", action!.id, OWNER);
+      expect(await current()).toMatchObject({
+        stage: "verifying",
+        needsAttention: true,
+        needsYouReason: { kind: "system", cause: "verifying_stuck" },
+      });
+      // Never moved again after Andy's Undo.
+      expect(await tasks.pass("ai", "deploy")).toEqual([]);
+    });
+
+    it("GivenTwoPassesAtOnce_WhenBothSeeIt_ThenItMovesOnce", async () => {
+      const [a, b] = await Promise.all([tasks.pass("ai", null), tasks.pass("ai", "deploy")]);
+      expect([...a, ...b]).toHaveLength(1);
+      expect((await autopilot.view("ai")).actions).toHaveLength(1);
+    });
+
+    it("GivenAutopilotOff_WhenPassed_ThenItStaysFlagged", async () => {
+      await tracker.updateProject("ai", { autopilot: false });
+      expect(await tasks.pass("ai", null)).toEqual([]);
+      expect(await current()).toMatchObject({ stage: "verifying", needsAttention: true });
+    });
+  });
+
+  describe("a flag with no reason", () => {
+    /** The pre-AI-719 dispatch write: the reason dropped, the flag left up (MEDI-15). */
+    async function dropReason(): Promise<void> {
+      const t = await current();
+      vi.spyOn(tracker, "listTickets").mockResolvedValueOnce([{ ...t, needsYouReason: null }]);
+    }
+
+    it("GivenTheSystemsFlagLostItsReason_WhenPassed_ThenItIsClearedWithAComment", async () => {
+      await dropReason();
+      await tasks.pass("ai", null);
+      expect(await current()).toMatchObject({ needsAttention: false, needsYouReason: null });
+      const comments = (await tracker.listEvents("ai", ticket.id)).filter(
+        (e) => e.kind === "comment",
+      );
+      expect(comments.at(-1)?.body).toBe(REASONLESS_CLEARED.idle);
+    });
+
+    it("GivenOpenQuestions_WhenPassed_ThenTheyBecomeTheReason", async () => {
+      await tracker.askQuestion("ai", ticket.id, { text: "Which?" }, "system");
+      await dropReason();
+      await tasks.pass("ai", null);
+      expect(await current()).toMatchObject({
+        needsAttention: true,
+        needsYouReason: { kind: "system", cause: "questions" },
+      });
+    });
+
+    it("GivenAPersonFlaggedIt_WhenPassed_ThenItStays", async () => {
+      await tracker.updateTicket("ai", ticket.id, { fields: { needsAttention: false } }, "system");
+      await tracker.updateTicket("ai", ticket.id, { fields: { needsAttention: true } }, OWNER);
+      await tasks.pass("ai", null);
+      expect(await current()).toMatchObject({ needsAttention: true, needsYouReason: null });
     });
   });
 });

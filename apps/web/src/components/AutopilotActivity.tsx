@@ -15,6 +15,7 @@ const KIND_TEXT: Record<AutopilotAction["kind"], string> = {
   restart_task: "Started a failed task again",
   end_no_change: "Moved to Done, nothing to change",
   send_back_no_change: "Sent back to refine, nothing to change",
+  move_to_done: "Moved to Done",
 };
 
 /** A ticket action's subject title is `KEY: title` (AI-718): the key is a link. */

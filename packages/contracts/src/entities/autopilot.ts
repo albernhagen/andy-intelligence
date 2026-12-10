@@ -14,7 +14,9 @@ export const AUTOPILOT_LOG_MAX = 100;
 /**
  * What Autopilot did. AI-718: `restart_task` started a failed task again after a change;
  * `end_no_change` moved a manual update whose build found nothing to change to Done;
- * `send_back_no_change` sent another such build back to refine. Later slices add more.
+ * `send_back_no_change` sent another such build back to refine. AI-719: `move_to_done` moved a
+ * ticket whose flag's only action was moving it to Done (Verifying stuck, moved by hand, checks
+ * ended without a verdict). Later slices add more.
  */
 export const AutopilotActionKind = z.enum([
   "accept_config_change",
@@ -22,6 +24,7 @@ export const AutopilotActionKind = z.enum([
   "restart_task",
   "end_no_change",
   "send_back_no_change",
+  "move_to_done",
 ]);
 export type AutopilotActionKind = z.infer<typeof AutopilotActionKind>;
 
@@ -51,7 +54,7 @@ export const AutopilotAction = z.strictObject({
   /** What Undo puts back on a ticket action (AI-718): its stage and flag before the action. */
   restore: z
     .strictObject({
-      stage: z.enum(["backlog", "ready", "in_progress"]),
+      stage: z.enum(["backlog", "ready", "in_progress", "verifying"]),
       /** The ticket's Needs-you reason as stored; checked against `NeedsYouReason` before use. */
       needsYouReason: z.unknown(),
       sentBackReason: z.string().max(300).nullable(),
@@ -97,6 +100,8 @@ export const AutopilotAskReason = z.enum([
   "restarted_once",
   /** A build that found nothing to change was already sent back to refine once (AI-718). */
   "sent_back_once",
+  /** A step only Andy can do by hand (a `todo` flag: grant, apply, add a secret) (AI-719). */
+  "hand_step",
 ]);
 export type AutopilotAskReason = z.infer<typeof AutopilotAskReason>;
 
