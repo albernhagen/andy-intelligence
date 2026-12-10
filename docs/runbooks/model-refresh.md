@@ -6,7 +6,7 @@ One Terraform apply and one deploy after AI-766: Remove unused agent tools and p
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Model refresh          | Once a week (Mondays 06:00 UTC) the control plane lists Anthropic's models with the Claude API key and moves each alias (opus, sonnet, haiku, fable) to its family's newest version (AI-477) |
 | `model-refresh-weekly` | The Cloud Scheduler job that calls `POST /jobs/model-refresh` with an OIDC token for `model-refresh-scheduler`                                                                               |
-| Removed                | Job `model-scout-weekly`, service account `scout-scheduler`, secret `claude-subscription-token` (never given a value) and the runtime's read on it                                           |
+| Removed                | Job `model-scout-weekly`, service account `scout-scheduler`, secret `claude-subscription-token` and the runtime's read on it                                                                 |
 
 Until you apply, the old job's weekly call gets a 404 and changes nothing; aliases simply stay where they are. No data is lost.
 
