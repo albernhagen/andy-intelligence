@@ -262,6 +262,18 @@ describe("AutopilotTasks", () => {
     expect((await current()).needsAttention).toBe(true);
   });
 
+  it("GivenTheCommentFailsAfterTheStart_WhenPassed_ThenTheRestartStaysLoggedWithUndo", async () => {
+    vi.spyOn(tracker, "addComment").mockRejectedValueOnce(new Error("tracker blip"));
+    const [action] = await tasks.pass("ai", "main_commit");
+    expect(action?.runId).toBe("run2");
+    expect((await autopilot.view("ai")).actions).toMatchObject([{ runId: "run2" }]);
+  });
+
+  it("GivenADeployThatFinishedBeforeTheFailure_WhenPassed_ThenNothingRestarts", async () => {
+    expect(await tasks.pass("ai", "deploy", new Date("2026-12-10T09:00:00.000Z"))).toEqual([]);
+    expect(runs.start).not.toHaveBeenCalled();
+  });
+
   it("GivenAutopilotOff_WhenPassed_ThenNothingStarts", async () => {
     await tracker.updateProject("ai", { autopilot: false });
     expect(await tasks.pass("ai", "main_commit")).toEqual([]);
@@ -305,6 +317,14 @@ describe("AutopilotTasks", () => {
       expect(await current()).toMatchObject({ stage: "done", needsAttention: false });
       await autopilot.undo("ai", action!.id, OWNER);
       expect(await current()).toMatchObject({ stage: "in_progress", needsAttention: true });
+    });
+
+    it("GivenTwoPassesAtOnce_WhenBothSeeTheDoneManualUpdate_ThenItIsEndedOnce", async () => {
+      catchUpDone = true;
+      const [a, b] = await Promise.all([tasks.pass("ai", null), tasks.pass("ai", "main_commit")]);
+      expect([...a, ...b]).toHaveLength(1);
+      expect((await autopilot.view("ai")).actions).toHaveLength(1);
+      expect(await current()).toMatchObject({ stage: "done", needsAttention: false });
     });
 
     it("GivenAnyOther_WhenATaskEnds_ThenItGoesBackToRefineWithThatReasonOnce", async () => {

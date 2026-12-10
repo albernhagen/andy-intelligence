@@ -171,7 +171,12 @@ export class AutopilotTasks {
    * only, and a restarted task that failed again is told why it waits for Andy. At most
    * `perPass` actions. Never throws: the caller's event must not fail on it.
    */
-  async pass(projectId: string, change: AutopilotChange | null): Promise<AutopilotAction[]> {
+  async pass(
+    projectId: string,
+    change: AutopilotChange | null,
+    /** When the change happened (a deploy's finish); default now, when the event arrives. */
+    changedAt?: Date,
+  ): Promise<AutopilotAction[]> {
     try {
       const project = await this.tracker.getProject(projectId);
       if (!project?.autopilot || project.paused) return [];
@@ -184,7 +189,7 @@ export class AutopilotTasks {
       for (const ticket of flagged) {
         if (taken.length >= AUTOPILOT_LIMITS.perPass) break;
         const ctx = {
-          change: change ? { kind: change, at } : null,
+          change: change ? { kind: change, at: changedAt ?? at } : null,
           autoRefine: project.autoRefine,
         };
         const action = await this.actOn(projectId, ticket, ctx);
@@ -216,14 +221,18 @@ export class AutopilotTasks {
   ): Promise<AutopilotAction | null> {
     const noChange = await this.noChangeOf(projectId, ticket);
     const reason = ticket.needsYouReason;
-    const step = failedTask(ticket)?.step;
+    const failed = failedTask(ticket);
+    const step = failed?.step;
     const stage = restoredStage(ticket.stage);
-    if (!step || !stage) return null;
+    if (!failed || !step || !stage) return null;
+    const failedAt = Date.parse(failed.at);
     const at = this.now();
     const id = this.newId();
     // Choose and take the slot in one atomic step, from the log as stored now.
     const reserved = await this.store.update(projectId, (state) => {
       const current = state ?? { actions: [] };
+      // Once per failure: a concurrent pass that already acted on this flag leaves it alone.
+      if (actedSince(current, ticket.id, failedAt)) return { state: current, result: null };
       const choice = failedTaskChoice(ticket, noChange, {
         ...base,
         enabled: true,
@@ -255,15 +264,9 @@ export class AutopilotTasks {
       };
     });
     if (!reserved) return null;
+    let done: AutopilotAction;
     try {
-      const done = await this.perform(projectId, ticket, step, reserved);
-      log("INFO", "autopilot acted on a failed task", {
-        projectId,
-        ticket: ticket.key,
-        kind: done.kind,
-        runId: done.runId,
-      });
-      return done;
+      done = await this.perform(projectId, ticket, step, reserved);
     } catch (err) {
       // Not done (a cap refused the start, the ticket moved meanwhile): give the slot back; the
       // ticket still waits in Needs-you as before.
@@ -279,30 +282,58 @@ export class AutopilotTasks {
       });
       return null;
     }
+    // Done: the action stays logged whatever happens next, so it can be undone.
+    await this.after(projectId, ticket, done);
+    log("INFO", "autopilot acted on a failed task", {
+      projectId,
+      ticket: ticket.key,
+      kind: done.kind,
+      runId: done.runId,
+    });
+    return done;
   }
 
+  /** The follow-ups once the action happened: its task logged, the flag cleared, the comment. */
+  private async after(projectId: string, ticket: Ticket, action: AutopilotAction): Promise<void> {
+    const failed = (what: string) => (err: unknown) =>
+      log("ERROR", `autopilot follow-up failed: ${what}`, {
+        projectId,
+        actionId: action.id,
+        error: String(err),
+      });
+    if (action.runId) await this.replace(projectId, action).catch(failed("task logged"));
+    if (action.kind === "end_no_change") {
+      await this.tracker
+        .updateTicket(
+          projectId,
+          ticket.id,
+          { fields: { needsAttention: false, needsYouReason: null } },
+          AUTOPILOT_ACTOR,
+        )
+        .catch(failed("flag cleared"));
+    }
+    await this.tracker
+      .addComment(
+        projectId,
+        ticket.id,
+        `Autopilot: ${action.reason} Undo it in Settings → Automation.`,
+        AUTOPILOT_ACTOR,
+      )
+      .catch(failed("comment"));
+  }
+
+  /** The action itself; throws when it didn't happen (the caller gives the slot back). */
   private async perform(
     projectId: string,
     ticket: Ticket,
     step: RunNeedsYouReason["step"],
     action: AutopilotAction,
   ): Promise<AutopilotAction> {
-    const undo = "Undo it in Settings → Automation.";
     if (action.kind === "restart_task") {
       requireCan(AUTOPILOT_ACTOR, "start_run", projectId);
       // An automatic start: the per-ticket run caps, the dials and the spend caps all hold.
       const run = await this.runs.start(projectId, ticket.id, step);
-      const done = { ...action, runId: run.id };
-      await this.replace(projectId, done).catch((err: unknown) =>
-        log("ERROR", "autopilot restart's task not logged", { projectId, error: String(err) }),
-      );
-      await this.tracker.addComment(
-        projectId,
-        ticket.id,
-        `Autopilot: ${action.reason} ${undo}`,
-        AUTOPILOT_ACTOR,
-      );
-      return done;
+      return { ...action, runId: run.id };
     }
     if (action.kind === "end_no_change") {
       requireCan(AUTOPILOT_ACTOR, "force_move", projectId);
@@ -310,37 +341,25 @@ export class AutopilotTasks {
         force: true,
         reason: action.reason,
       });
-      await this.tracker.updateTicket(
-        projectId,
-        ticket.id,
-        { fields: { needsAttention: false, needsYouReason: null } },
-        AUTOPILOT_ACTOR,
-      );
-    } else {
-      const ranks = (await this.tracker.listTickets(projectId, { upNext: true }))
-        .flatMap((t) => t.upNextRank ?? [])
-        .sort(compareRanks);
-      await this.tracker.updateTicket(
-        projectId,
-        ticket.id,
-        {
-          fields: {
-            upNextRank: rankBetween(ranks.at(-1) ?? null, null),
-            upNextAt: this.now().toISOString(),
-            sentBackReason: NO_CHANGE_SENT_BACK,
-            needsAttention: false,
-            needsYouReason: null,
-          },
-          stage: { to: "backlog", forced: false, reason: "Its build found nothing to change" },
-          ifUpdatedAt: ticket.updatedAt,
-        },
-        AUTOPILOT_ACTOR,
-      );
+      return action;
     }
-    await this.tracker.addComment(
+    const ranks = (await this.tracker.listTickets(projectId, { upNext: true }))
+      .flatMap((t) => t.upNextRank ?? [])
+      .sort(compareRanks);
+    await this.tracker.updateTicket(
       projectId,
       ticket.id,
-      `Autopilot: ${action.reason} ${undo}`,
+      {
+        fields: {
+          upNextRank: rankBetween(ranks.at(-1) ?? null, null),
+          upNextAt: this.now().toISOString(),
+          sentBackReason: NO_CHANGE_SENT_BACK,
+          needsAttention: false,
+          needsYouReason: null,
+        },
+        stage: { to: "backlog", forced: false, reason: "Its build found nothing to change" },
+        ifUpdatedAt: ticket.updatedAt,
+      },
       AUTOPILOT_ACTOR,
     );
     return action;
@@ -453,6 +472,11 @@ function restartedSince(state: AutopilotLogState, since: number): Set<string> {
       .filter((a) => a.kind === "restart_task" && Date.parse(a.at) > since)
       .map((a) => a.subject.id),
   );
+}
+
+/** Whether any action on the ticket was taken at or after its current failure (`failedAt`). */
+function actedSince(state: AutopilotLogState, ticketId: string, failedAt: number): boolean {
+  return state.actions.some((a) => a.subject.id === ticketId && Date.parse(a.at) >= failedAt);
 }
 
 /** Tickets Autopilot ever sent back to refine for a build with nothing to change. */

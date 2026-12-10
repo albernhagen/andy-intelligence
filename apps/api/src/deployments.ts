@@ -351,7 +351,7 @@ export const AUTOPILOT_DEPLOY_PROJECTS_MAX = 20;
  */
 export async function autopilotAfterDeploy(
   tasks: Pick<AutopilotTasks, "pass">,
-  deployment: Pick<Deployment, "status" | "projectId">,
+  deployment: Pick<Deployment, "status" | "projectId" | "finishedAt">,
   project: Project,
   listProjects: () => Promise<Project[]> = () => Promise.resolve([]),
 ): Promise<void> {
@@ -363,7 +363,8 @@ export async function autopilotAfterDeploy(
           .map((p) => p.id)
           .slice(0, AUTOPILOT_DEPLOY_PROJECTS_MAX)
       : [project.id];
-  await Promise.all(ids.map((id) => tasks.pass(id, "deploy")));
+  const at = deployment.finishedAt ? new Date(deployment.finishedAt) : undefined;
+  await Promise.all(ids.map((id) => tasks.pass(id, "deploy", at)));
 }
 
 /** Listed in `public-routes.ts` (AI-145): deploy and release workflows present an Actions OIDC token. */

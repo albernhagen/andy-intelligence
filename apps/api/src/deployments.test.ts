@@ -481,26 +481,35 @@ describe("autopilotAfterDeploy (AI-718)", () => {
 
   it("GivenThePlatformDeployed_WhenFinished_ThenEveryProjectWithAutopilotGetsAPass", async () => {
     const pass = vi.fn(async () => []);
-    await autopilotAfterDeploy({ pass }, { status: "succeeded", projectId: "ai" }, ai, async () => [
+    await autopilotAfterDeploy(
+      { pass },
+      { status: "succeeded", projectId: "ai", finishedAt: null },
       ai,
-      medi,
-      off,
-    ]);
+      async () => [ai, medi, off],
+    );
     expect(pass.mock.calls).toEqual([
-      ["ai", "deploy"],
-      ["medi", "deploy"],
+      ["ai", "deploy", undefined],
+      ["medi", "deploy", undefined],
     ]);
   });
 
   it("GivenAManagedProjectDeployed_WhenFinished_ThenOnlyThatProjectGetsAPass", async () => {
     const pass = vi.fn(async () => []);
-    await autopilotAfterDeploy({ pass }, { status: "succeeded", projectId: "medi" }, medi);
-    expect(pass.mock.calls).toEqual([["medi", "deploy"]]);
+    await autopilotAfterDeploy(
+      { pass },
+      { status: "succeeded", projectId: "medi", finishedAt: null },
+      medi,
+    );
+    expect(pass.mock.calls).toEqual([["medi", "deploy", undefined]]);
   });
 
   it("GivenAFailedDeploy_WhenFinished_ThenNoPass", async () => {
     const pass = vi.fn(async () => []);
-    await autopilotAfterDeploy({ pass }, { status: "failed", projectId: "ai" }, ai);
+    await autopilotAfterDeploy(
+      { pass },
+      { status: "failed", projectId: "ai", finishedAt: null },
+      ai,
+    );
     expect(pass).not.toHaveBeenCalled();
   });
 });
