@@ -21,6 +21,7 @@ import {
   RunnerService,
   LocalClaims,
   ConfigProposals,
+  Autopilot,
   ConfigRevert,
   DigestReader,
   DispatchFactsReader,
@@ -102,6 +103,7 @@ import {
 } from "@andy/domain";
 import {
   InMemoryBaselineConfigStore,
+  InMemoryAutopilotLog,
   InMemoryMergeQueueStore,
   type BaselineConfigStore,
   InMemoryTicketCostStore,
@@ -268,6 +270,7 @@ export const METERED_READS = {
   spendNotices: ["get"],
   dependencyBumps: ["get"],
   catchUps: ["get"],
+  autopilotLog: ["get"],
   projectVersions: ["get"],
   mergeQueues: ["get"],
 } satisfies { [K in keyof AppDeps]?: readonly (keyof NonNullable<AppDeps[K]> & string)[] };
@@ -291,6 +294,7 @@ export const ALL_PROJECTS_WRITES = {
     "route",
     "attachTicket",
     "unroute",
+    "reopen",
   ],
 } as const satisfies { [K in keyof AppDeps]?: readonly (keyof NonNullable<AppDeps[K]> & string)[] };
 
@@ -1099,6 +1103,21 @@ export function createServices(raw: AppDeps): Services {
         },
       )
     : null;
+  // AI-717 (ADR-0247): Autopilot decides what each sweep leaves pending, by its recommendation.
+  const autopilot =
+    configProposals && deps.configChanges
+      ? new Autopilot(
+          deps.tracker,
+          deps.autopilotLog ?? new InMemoryAutopilotLog(),
+          configProposals,
+          deps.configChanges,
+          connection ? new ConnectedCodeHost(connection) : null,
+          now,
+        )
+      : null;
+  if (configProposals && autopilot) {
+    configProposals.onSwept((projectId) => autopilot.decideConfigChanges(projectId));
+  }
   // AI-159: the What's new read; absent without a release-note store (route and tool both).
   const whatsNew = deps.releaseNotes
     ? new WhatsNewReader(deps.tracker, deps.releaseNotes, tickets)
@@ -1275,6 +1294,7 @@ export function createServices(raw: AppDeps): Services {
     systemReviewAlerts,
     systemReviewSummaries,
     configProposals,
+    autopilot,
     configRevert,
     routing,
     milestoneService,

@@ -19,6 +19,7 @@ import {
   type SystemReviewsPage,
   type WeeklyReviewService,
   type ConfigProposals,
+  type Autopilot,
   type ConfigRevert,
   type RoutingSettings,
   type RunService,
@@ -137,6 +138,8 @@ export interface ToolDeps {
   systemReviewAlerts?: SystemReviewAlertsReader | null;
   /** Config proposals from review findings (ADR-0097); absent or null: no config tools. */
   configProposals?: ConfigProposals | null;
+  /** Autopilot (AI-717): its log and Undo; absent or null: no autopilot tools. */
+  autopilot?: Autopilot | null;
   /** The settings change log and revert (M4.12); absent or null: no change-log tools. */
   configRevert?: ConfigRevert | null;
   /** Model routing settings (AI-239); absent or null: no routing tools. */

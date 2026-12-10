@@ -117,6 +117,13 @@ export const Project = z.object({
    */
   autoCatchUp: z.boolean().default(true),
   /**
+   * Autopilot (AI-717, ADR-0247): the platform takes the recommended action itself on Needs-you
+   * items where Andy's only job is pressing the main button, logged with Undo and capped per day.
+   * On by default (automation by default); spend, secrets, cloud, kept-path merges and goal
+   * changes always wait for Andy.
+   */
+  autopilot: z.boolean().default(true),
+  /**
    * Auto-plan (AI-546, ADR-0209): the current approved milestone's epics and their breakdowns
    * are drafted on their own, capped per day; drafts wait for Andy. On for new projects.
    */
@@ -510,7 +517,11 @@ export type TicketEventKind = z.infer<typeof TicketEventKind>;
  * Who did it: "user:<uid>" (a signed-in user, by auth uid, AI-19) | "system" | "agent:<runId>".
  * "andy" is the owner's actor before AI-19: still valid, read as the owner.
  */
-export const EventActor = z.string().regex(/^(andy|system|agent:.+|user:.+)$/);
+/**
+ * Who did something. `autopilot` (AI-717, ADR-0247) is the project's Autopilot acting on Andy's
+ * standing choice; `can` lets it do only `AUTOPILOT_ACTIONS`. Set by code, never by a request.
+ */
+export const EventActor = z.string().regex(/^(andy|system|autopilot|agent:.+|user:.+)$/);
 export type EventActor = z.infer<typeof EventActor>;
 
 /** Append-only ticket history; `actor` is an EventActor. */

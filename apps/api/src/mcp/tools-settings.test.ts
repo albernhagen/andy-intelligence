@@ -86,12 +86,14 @@ describe("get_project_settings", () => {
       autoBuild: true,
       planApproval: "m-and-l",
       autoRefine: false,
+      autopilot: true,
       dailyQuestionCap: 7,
       autoMerge: "s",
       mergeMode: "epic",
       runsAtOnce: 3,
       paused: true,
       milestonesInOrder: true,
+      autoBuildMaxSize: "S",
       defaultWorker: "ask",
       executor: "local",
       emailNotifications: false,
@@ -112,6 +114,7 @@ describe("get_project_settings", () => {
       autoBuild: true,
       autoBump: true,
       autoCatchUp: true,
+      autopilot: true,
       autoPlan: true,
       autoPlanHold: null,
       systemReviews: { architecture: true, design: true, product: true },
@@ -123,6 +126,7 @@ describe("get_project_settings", () => {
       runsAtOnce: 3,
       paused: true,
       milestonesInOrder: true,
+      autoBuildMaxSize: "S",
       defaultWorker: "ask",
       executor: "local",
       emailNotifications: false,
@@ -177,6 +181,32 @@ describe("set_milestones_in_order (AI-482)", () => {
     expect(logged.map((c) => c.diff)).toContainEqual({
       milestonesInOrder: { from: false, to: true },
     });
+  });
+});
+
+describe("set_auto_build_size (AI-725)", () => {
+  it("GivenAnyByDefault_WhenSetOverMcpAndOverTheRoute_ThenSavedAndLoggedAndAutoBuildUntouched", async () => {
+    const ctx = await setup();
+    expect((await ctx.tracker.getProject("ai"))?.autoBuildMaxSize).toBeNull();
+
+    const res = await ctx.call("set_auto_build_size", { project: "ai", maxSize: "S" });
+
+    expect(res.data).toEqual({ project: "AI", autoBuildMaxSize: "S" });
+    expect((await ctx.tracker.getProject("ai"))?.autoBuild).toBe(false);
+    expect((await ctx.rest("/api/projects/ops", { autoBuildMaxSize: "M" })).status).toBe(200);
+    expect((await ctx.tracker.getProject("ops"))?.autoBuildMaxSize).toBe("M");
+    const logged = await ctx.configChanges.listForProject("ai");
+    expect(logged.map((c) => c.diff)).toContainEqual({ autoBuildMaxSize: { from: null, to: "S" } });
+
+    const cleared = await ctx.call("set_auto_build_size", { project: "ai", maxSize: null });
+    expect(cleared.data).toEqual({ project: "AI", autoBuildMaxSize: null });
+  });
+
+  it("GivenAnUnknownSize_WhenSet_ThenRefused", async () => {
+    const ctx = await setup();
+    const res = await ctx.call("set_auto_build_size", { project: "ai", maxSize: "XL" });
+    expect(res.isError).toBe(true);
+    expect((await ctx.tracker.getProject("ai"))?.autoBuildMaxSize).toBeNull();
   });
 });
 

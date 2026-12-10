@@ -436,6 +436,41 @@ describe("setup path", () => {
     expect(screen.getByRole("button", { name: /Start the plan agent/ })).toBeTruthy();
   });
 
+  it("GivenMilestonesOnTheRoadmapAndNoPlan_WhenSetupOpens_ThenPlanAndApproveAreDone", async () => {
+    // AI-747: a project planned before this path has milestones and no stored plan.
+    const h = await project("/p/trl/setup", { brief: true });
+    for (const [id, order, status] of [
+      ["m1", 1, "approved"],
+      ["m2", 2, "parked"],
+    ] as const)
+      await h.milestones.create({
+        id,
+        projectId: "trl",
+        name: `M${order}: Part ${order}`,
+        outcome: "It works",
+        order,
+        status,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      });
+    await h.queryClient.invalidateQueries();
+
+    const nav = within(await screen.findByRole("navigation", { name: "Set up Trail log" }));
+    await waitFor(() =>
+      expect(nav.getByRole("button", { name: /Done:\s*Plan milestones/ })).toBeTruthy(),
+    );
+    expect(nav.getByRole("button", { name: /Done:\s*Approve the plan/ })).toBeTruthy();
+    await h.user.click(nav.getByRole("button", { name: /Plan milestones/ }));
+    expect(
+      await screen.findByRole("heading", { name: "Milestones are on the roadmap" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open the roadmap" }).getAttribute("href")).toBe(
+      "/p/trl/roadmap",
+    );
+    await h.user.click(nav.getByRole("button", { name: /Approve the plan/ }));
+    expect(await screen.findByText("1 of 2 milestones on the roadmap are approved.")).toBeTruthy();
+  });
+
   it("GivenAProposedPlan_WhenAndyParksOneAndApproves_ThenTwoAreApprovedAndOneParked", async () => {
     const h = await project("/p/trl/setup", { brief: true, plan });
     await screen.findByRole("heading", { name: "Approve the plan" });

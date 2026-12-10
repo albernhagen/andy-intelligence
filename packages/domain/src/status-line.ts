@@ -8,6 +8,7 @@ import {
   type ResolvedExecutor,
   type Run,
   type RunStep,
+  type Size,
   type Stage,
   type SyncWaitReason,
   type Ticket,
@@ -19,6 +20,7 @@ import { overlappingKey } from "./dispatch-conflicts";
 import { heldGaps } from "./dor";
 import { CAP_WORDS } from "./refine-gate";
 import { durationText } from "./duration";
+import { sizeHoldText } from "./auto-build-size";
 import { needsYouAdvice, adviceLine } from "./needs-you-reason";
 import { NOT_VERIFIED_WORDS } from "./verify-skip";
 
@@ -66,6 +68,8 @@ export interface StatusInput {
   prWait?: Pick<PrWait, "kind" | "text"> | null;
   /** How a verify verdict moved it to Done (ADR-0239); null or absent: not through one. */
   verification?: TicketVerification | null;
+  /** Why auto-build passes over it for its size (AI-725); null or absent: it doesn't. */
+  sizeHold?: string | null;
 }
 
 const QUESTION_LINE_MAX = 200;
@@ -145,6 +149,7 @@ function mainStatus(s: StatusInput, now: Date): { text: string; tone: StatusTone
     case "ready":
       if (s.overlaps) return { text: `Waiting: overlaps ${s.overlaps} in flight`, tone: "default" };
       if (s.executor === "wait") return { text: LOCAL_RUNNER_AWAY, tone: "default" };
+      if (s.sizeHold) return { text: join("Ready", s.sizeHold), tone: "default" };
       return {
         text: join(
           s.queuePosition === null
@@ -335,6 +340,11 @@ export interface TicketFacts {
   milestoneHold?: string | null;
   /** What its open PR waits on (AI-549); the ticket page and MCP `status` pass it. */
   prWait?: Pick<PrWait, "kind" | "text"> | null;
+  /**
+   * The project's largest auto-build size while auto-build is on (AI-725); null or absent: no
+   * limit, or auto-build is off. The ticket page and MCP `status` pass it.
+   */
+  autoBuildMaxSize?: Size | null;
 }
 
 const SYNC_STOP_FILES = 3;
@@ -406,6 +416,10 @@ export function ticketStatusLine(ticket: Ticket, facts: TicketFacts, now: Date) 
       epic: ticket.type === "epic",
       prWait: facts.prWait ?? null,
       verification: ticket.verification,
+      sizeHold:
+        ticket.stage === "ready" && ticket.type !== "epic"
+          ? sizeHoldText(ticket, facts.autoBuildMaxSize)
+          : null,
     },
     now,
   );

@@ -1,0 +1,330 @@
+import {
+  InMemoryAutopilotLog,
+  InMemoryConfigChangeStore,
+  buildProject,
+  type ConfigChange,
+  type ConfigDecisionResult,
+  type Project,
+  type PullRequest,
+} from "@andy/contracts";
+import { pendingConfigChange } from "@andy/contracts/testing";
+import { describe, expect, it, vi } from "vitest";
+import {
+  AUTOPILOT_ASK_TEXT,
+  AUTOPILOT_LIMITS,
+  Autopilot,
+  configChangeChoice,
+  type AutopilotCodeHost,
+} from "./autopilot";
+
+const NOW = new Date("2026-12-10T12:00:00.000Z");
+
+/** A finding proposal with a recommendation (`null`: none, as before AI-631). */
+function proposal(verdict: "accept" | "reject" | null, overrides: Partial<ConfigChange> = {}) {
+  return pendingConfigChange({
+    diff: {
+      source: "review_findings",
+      file: "AGENTS.md",
+      kind: "unbounded",
+      proposedText: "## Review lesson: unbounded\n\nCap every read.",
+      pulls: [{ repo: "o/r", number: 1 }],
+      examples: [],
+      impact: verdict
+        ? {
+            problem: "PR reviews flagged it 3 times.",
+            pulls: 3,
+            pullsWithFindings: 16,
+            findings: 3,
+            blockingFindings: 0,
+            blockingPulls: 0,
+            severities: {},
+            files: [],
+            firstSeen: "2026-12-08T00:00:00.000Z",
+            lastSeen: "2026-12-09T00:00:00.000Z",
+            tasks: null,
+            recommendation: { verdict, why: "A specific rule can prevent it." },
+          }
+        : null,
+    },
+    ...overrides,
+  });
+}
+
+const ctx = { enabled: true, undone: new Set<string>(), lastDay: 0 };
+
+describe("configChangeChoice", () => {
+  it("GivenARecommendation_WhenChosen_ThenAutopilotFollowsIt", () => {
+    expect(configChangeChoice(proposal("accept"), ctx)).toMatchObject({
+      act: true,
+      kind: "accept_config_change",
+    });
+    expect(configChangeChoice(proposal("reject"), ctx)).toMatchObject({
+      act: true,
+      kind: "reject_config_change",
+      reason: expect.stringContaining("Recommended reject"),
+    });
+  });
+
+  it.each([
+    ["off", proposal("accept"), { ...ctx, enabled: false }],
+    ["no_recommendation", proposal(null), ctx],
+    ["daily_cap", proposal("accept"), { ...ctx, lastDay: AUTOPILOT_LIMITS.perDay }],
+    ["platform_feedback", proposal("accept", { scope: "platform" }), ctx],
+  ] as const)("GivenAnItemAutopilotMustLeave_WhenChosen_ThenItAsksWith%s", (why, change, c) => {
+    expect(configChangeChoice(change, c)).toEqual({ act: false, why });
+    expect(AUTOPILOT_ASK_TEXT[why]).toMatch(/\.$/);
+  });
+
+  it("GivenAnAcceptForAFileAndyDoesNotMerge_WhenChosen_ThenItAsks", () => {
+    const change = proposal("accept");
+    const diff = { ...change.diff, file: "docs/notes.md" };
+    expect(configChangeChoice({ ...change, diff }, ctx)).toEqual({
+      act: false,
+      why: "lands_unreviewed",
+    });
+    const reject = proposal("reject");
+    const rejectDiff = { ...reject.diff, file: "docs/notes.md" };
+    expect(configChangeChoice({ ...reject, diff: rejectDiff }, ctx)).toMatchObject({ act: true });
+  });
+
+  it("GivenAnUndoneItem_WhenChosen_ThenItAsks", () => {
+    const change = proposal("accept");
+    expect(configChangeChoice(change, { ...ctx, undone: new Set([change.id]) })).toEqual({
+      act: false,
+      why: "undone",
+    });
+  });
+});
+
+function setup(options: { autopilot?: boolean; pr?: Partial<PullRequest> | null } = {}) {
+  const project: Project = { ...buildProject({ name: "AI", key: "AI", repos: ["o/r"] }) };
+  project.autopilot = options.autopilot ?? true;
+  const tracker = { getProject: async (id: string) => (id === "ai" ? project : null) };
+  const changes = new InMemoryConfigChangeStore();
+  const store = new InMemoryAutopilotLog();
+  let n = 0;
+  const decideMany = vi.fn(
+    async (ids: readonly string[], decision: "accepted" | "rejected", actor: string) => {
+      const pullRequest =
+        decision === "accepted" ? { number: 9, url: "https://x.test/pull/9" } : null;
+      const decided = [];
+      for (const id of ids) {
+        decided.push(await changes.decide(id, decision, actor, NOW.toISOString(), pullRequest));
+      }
+      return { changes: decided, pullRequest, failed: [] } satisfies ConfigDecisionResult;
+    },
+  );
+  const proposals = { listPending: (id?: string) => changes.listPending(id), decideMany };
+  const closeProposal = vi.fn(async () => true);
+  const host: AutopilotCodeHost = {
+    getPullRequest: async () =>
+      options.pr === null
+        ? null
+        : ({ state: "open", headSha: "abc", ...options.pr } as unknown as PullRequest),
+    closeProposal,
+  };
+  const autopilot = new Autopilot(
+    tracker,
+    store,
+    proposals,
+    changes,
+    host,
+    () => NOW,
+    () => `a${++n}`,
+  );
+  return { autopilot, changes, store, decideMany, closeProposal, project };
+}
+
+describe("Autopilot", () => {
+  it("GivenPendingProposals_WhenAPassRuns_ThenEachRecommendedOneIsDecidedAndLogged", async () => {
+    const { autopilot, changes } = setup();
+    const accept = proposal("accept");
+    const reject = proposal("reject");
+    const none = proposal(null);
+    for (const c of [accept, reject, none]) await changes.createPending(c, 10);
+
+    const taken = await autopilot.decideConfigChanges("ai");
+
+    expect(taken.map((a) => a.kind).sort()).toEqual([
+      "accept_config_change",
+      "reject_config_change",
+    ]);
+    expect(await changes.get(accept.id)).toMatchObject({
+      status: "accepted",
+      decidedBy: "autopilot",
+      pullRequest: { number: 9 },
+    });
+    expect((await changes.get(reject.id))?.status).toBe("rejected");
+    expect((await changes.get(none.id))?.status).toBe("pending");
+    const view = await autopilot.view("ai");
+    expect(view).toMatchObject({ enabled: true, lastDay: 2, perDay: AUTOPILOT_LIMITS.perDay });
+    expect(view.actions.find((a) => a.kind === "accept_config_change")?.pullRequest).toEqual({
+      number: 9,
+      url: "https://x.test/pull/9",
+    });
+  });
+
+  it("GivenAutopilotOff_WhenAPassRuns_ThenNothingIsDecided", async () => {
+    const { autopilot, changes, decideMany } = setup({ autopilot: false });
+    await changes.createPending(proposal("accept"), 10);
+    expect(await autopilot.decideConfigChanges("ai")).toEqual([]);
+    expect(decideMany).not.toHaveBeenCalled();
+  });
+
+  it("GivenMoreThanAPass_WhenAPassRuns_ThenItStopsAtThePassCap", async () => {
+    const { autopilot, changes } = setup();
+    for (let i = 0; i < AUTOPILOT_LIMITS.perPass + 2; i++) {
+      await changes.createPending(proposal("reject"), 20);
+    }
+    expect(await autopilot.decideConfigChanges("ai")).toHaveLength(AUTOPILOT_LIMITS.perPass);
+  });
+
+  it("GivenTheDailyCapUsed_WhenAPassRuns_ThenNothingMoreIsDecided", async () => {
+    const { autopilot, changes, store } = setup();
+    await store.update("ai", () => ({
+      state: {
+        actions: Array.from({ length: AUTOPILOT_LIMITS.perDay }, (_, i) => ({
+          id: `old${i}`,
+          projectId: "ai",
+          kind: "reject_config_change" as const,
+          subject: { type: "config_change" as const, id: `c${i}`, title: "t" },
+          reason: "r",
+          at: "2026-12-10T08:00:00.000Z",
+          pullRequest: null,
+          undoneAt: null,
+          undoneBy: null,
+        })),
+      },
+      result: null,
+    }));
+    await changes.createPending(proposal("reject"), 10);
+    expect(await autopilot.decideConfigChanges("ai")).toEqual([]);
+  });
+
+  it("GivenADecisionThatFails_WhenAPassRuns_ThenItsSlotIsGivenBackAndNothingThrows", async () => {
+    const { autopilot, changes, decideMany } = setup();
+    await changes.createPending(proposal("accept"), 10);
+    decideMany.mockRejectedValueOnce(new Error("branch exists"));
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    expect(await autopilot.decideConfigChanges("ai")).toEqual([]);
+    log.mockRestore();
+    expect((await autopilot.view("ai")).actions).toEqual([]);
+  });
+
+  it("GivenAnAcceptedProposal_WhenUndone_ThenItsPrClosesAndItIsPendingAndNeverRedecided", async () => {
+    const { autopilot, changes, closeProposal } = setup();
+    const change = proposal("accept");
+    await changes.createPending(change, 10);
+    const [action] = await autopilot.decideConfigChanges("ai");
+
+    const undone = await autopilot.undo("ai", action!.id, "user:u1");
+
+    expect(undone).toMatchObject({ undoneBy: "user:u1", undoneAt: NOW.toISOString() });
+    expect(closeProposal).toHaveBeenCalledWith("o/r", 9, "abc", expect.any(String));
+    expect((await changes.get(change.id))?.status).toBe("pending");
+    expect(await autopilot.decideConfigChanges("ai")).toEqual([]);
+    await expect(autopilot.undo("ai", action!.id, "user:u1")).rejects.toMatchObject({
+      code: "not_acceptable",
+    });
+  });
+
+  it("GivenItsPrMerged_WhenUndone_ThenRefusedAndNothingChanges", async () => {
+    const { autopilot, changes } = setup({ pr: { state: "merged" } });
+    const change = proposal("accept");
+    await changes.createPending(change, 10);
+    const [action] = await autopilot.decideConfigChanges("ai");
+    await expect(autopilot.undo("ai", action!.id, "user:u1")).rejects.toMatchObject({
+      code: "not_acceptable",
+    });
+    expect((await changes.get(change.id))?.status).toBe("accepted");
+  });
+
+  it("GivenANewerPendingOfTheSameKind_WhenUndone_ThenTheOldOneStaysDecided", async () => {
+    const { autopilot, changes } = setup();
+    const old = proposal("reject", { dedupeKey: "k" });
+    await changes.createPending(old, 10);
+    const [action] = await autopilot.decideConfigChanges("ai");
+    const newer = proposal(null, { dedupeKey: "k" });
+    await changes.createPending(newer, 10);
+
+    await autopilot.undo("ai", action!.id, "user:u1");
+
+    expect((await changes.get(old.id))?.status).toBe("rejected");
+    expect((await changes.get(newer.id))?.status).toBe("pending");
+  });
+
+  it("GivenAnAcceptedProposalAndANewerPendingOne_WhenUndone_ThenRefusedAndNothingChanges", async () => {
+    const { autopilot, changes, closeProposal } = setup();
+    const old = proposal("accept", { dedupeKey: "k" });
+    await changes.createPending(old, 10);
+    const [action] = await autopilot.decideConfigChanges("ai");
+    await changes.createPending(proposal(null, { dedupeKey: "k" }), 10);
+
+    await expect(autopilot.undo("ai", action!.id, "user:u1")).rejects.toMatchObject({
+      code: "not_acceptable",
+    });
+
+    expect(closeProposal).not.toHaveBeenCalled();
+    expect((await changes.get(old.id))?.status).toBe("accepted");
+    expect((await autopilot.view("ai")).actions[0]?.undoneAt).toBeNull();
+  });
+
+  it("GivenTheReopenFails_WhenUndone_ThenTheMarkIsTakenBackAndASecondUndoFinishesIt", async () => {
+    const { autopilot, changes, closeProposal } = setup();
+    const change = proposal("accept");
+    await changes.createPending(change, 10);
+    const [action] = await autopilot.decideConfigChanges("ai");
+    const reopen = vi.spyOn(changes, "reopen").mockRejectedValueOnce(new Error("contention"));
+
+    await expect(autopilot.undo("ai", action!.id, "user:u1")).rejects.toThrow("contention");
+    expect((await autopilot.view("ai")).actions[0]?.undoneAt).toBeNull();
+
+    await autopilot.undo("ai", action!.id, "user:u1");
+    expect(reopen).toHaveBeenCalledTimes(2);
+    expect(closeProposal).toHaveBeenCalledTimes(2);
+    expect((await changes.get(change.id))?.status).toBe("pending");
+  });
+
+  it("GivenTwoUndosAtOnce_WhenBothRun_ThenOnlyOneUndoes", async () => {
+    const { autopilot, changes } = setup();
+    await changes.createPending(proposal("reject"), 10);
+    const [action] = await autopilot.decideConfigChanges("ai");
+    const results = await Promise.allSettled([
+      autopilot.undo("ai", action!.id, "user:u1"),
+      autopilot.undo("ai", action!.id, "user:u1"),
+    ]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+  });
+
+  it("GivenTheLogWriteFailsAfterADecision_WhenAPassRuns_ThenTheActionStaysLogged", async () => {
+    const { autopilot, changes, store } = setup();
+    await changes.createPending(proposal("accept"), 10);
+    const update = store.update.bind(store);
+    let calls = 0;
+    vi.spyOn(store, "update").mockImplementation((id, change) => {
+      calls += 1;
+      // The first write takes the slot; the second (logging the PR) fails.
+      if (calls === 2) return Promise.reject(new Error("timeout"));
+      return update(id, change);
+    });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+
+    const taken = await autopilot.decideConfigChanges("ai");
+
+    log.mockRestore();
+    expect(taken).toHaveLength(1);
+    expect((await autopilot.view("ai")).actions).toHaveLength(1);
+  });
+
+  it("GivenNotTheOwner_WhenUndoing_ThenForbidden", async () => {
+    const { autopilot } = setup();
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    await expect(autopilot.undo("ai", "a1", "agent:r1")).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    await expect(autopilot.undo("ai", "a1", "autopilot")).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    log.mockRestore();
+  });
+});

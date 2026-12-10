@@ -92,7 +92,11 @@ async function setup() {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- assertions read the JSON freely
     return { isError: result.isError === true, text, data: result.structuredContent as any };
   };
-  await tracker.createProject({ name: "Andy Intelligence", key: "AI", repos: [repo] });
+  // Autopilot off (AI-717): these tests decide proposals by hand.
+  await tracker.updateProject(
+    (await tracker.createProject({ name: "Andy Intelligence", key: "AI", repos: [repo] })).id,
+    { autopilot: false },
+  );
   return { call, findings, tracker, runs, host };
 }
 
@@ -191,5 +195,30 @@ describe("config change tools", () => {
     expect(
       listed.data.changes[0].diff.tasks.map((t: { ticketKey: string }) => t.ticketKey),
     ).toEqual(expect.arrayContaining(["AI-1", "AI-2", "AI-3"]));
+  });
+
+  it("GivenAutopilotTurnedOnOverMcp_WhenASweepRuns_ThenItsActionIsListedAndUndone", async () => {
+    const ctx = await setup();
+    const set = await ctx.call("set_autopilot", { project: "ai", enabled: true });
+    const generic = (n: number) => ReviewFinding.parse({ ...finding(n), kind: "edge-case" });
+    ctx.findings.add(generic(1), generic(2), generic(3));
+
+    await ctx.call("sweep_config_proposals", { project: "ai" });
+    const listed = await ctx.call("list_autopilot_actions", { project: "AI" });
+    const id = listed.data.actions[0].id;
+    const undone = await ctx.call("undo_autopilot_action", { project: "ai", id });
+    const again = await ctx.call("undo_autopilot_action", { project: "ai", id });
+
+    expect(set.data).toEqual({ project: "AI", autopilot: true });
+    expect(listed.data).toMatchObject({
+      enabled: true,
+      lastDay: 1,
+      actions: [{ kind: "reject_config_change", undoneAt: null }],
+    });
+    expect(undone.data).toMatchObject({ id, undoneBy: "user:andy" });
+    expect(again.isError).toBe(true);
+    expect((await ctx.call("list_config_changes", { project: "AI" })).data.changes).toMatchObject([
+      { status: "pending" },
+    ]);
   });
 });

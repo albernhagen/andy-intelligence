@@ -1,4 +1,10 @@
-import { BASELINE_FILES, THREAT_MODEL_PATH, type SetupChecklist } from "@andy/domain";
+import {
+  BASELINE_FILES,
+  BASELINE_SOURCE_PATHS,
+  BASELINE_SOURCE_REPO,
+  THREAT_MODEL_PATH,
+  type SetupChecklist,
+} from "@andy/domain";
 import { describe, expect, it } from "vitest";
 import { createdApp, githubApp, REPO } from "./github/test-app";
 
@@ -38,6 +44,18 @@ describe("setup checklist API (AI-95: M5.15)", () => {
       threat_model_started: "done",
     });
     expect(body.complete).toBe(true);
+  });
+
+  it("GivenTheSourceRepo_WhenFilesAreAtTheirSourcePaths_ThenPlatformFilesReadMerged", async () => {
+    // AI-747: the source repo keeps templated platform files under template/ and platform/.
+    expect(REPO.toLowerCase()).toBe(BASELINE_SOURCE_REPO);
+    const t = await setup();
+    for (const path of [...BASELINE_FILES, THREAT_MODEL_PATH])
+      t.host.files.set(BASELINE_SOURCE_PATHS[path] ?? path, "x");
+
+    const { body } = await t.read();
+
+    expect(t.statuses(body).baseline_merged).toBe("done");
   });
 
   it("GivenAnEmptyRepo_WhenRead_ThenBaselineAndThreatModelAreMissing", async () => {

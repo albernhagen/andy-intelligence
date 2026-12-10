@@ -271,22 +271,27 @@ async function lineFor(
   /** The ticket's history and project, when the caller already read them (AI-536). */
   read?: { events: TicketEvent[]; project: Project | null },
 ) {
-  const [runs, events, inFlight, milestoneHold] = await Promise.all([
+  const projectRead = read
+    ? Promise.resolve(read.project)
+    : deps.tracker.getProject(ticket.projectId);
+  const [runs, events, inFlight, milestoneHold, project] = await Promise.all([
     ticketRuns ?? deps.runs.list(ticket.projectId, ticket.id),
     read?.events ?? deps.tracker.listEvents(ticket.projectId, ticket.id),
     deps.runs.inFlight(ticket.projectId),
-    (read ? Promise.resolve(read.project) : deps.tracker.getProject(ticket.projectId)).then(
-      (project) =>
-        ticketMilestoneHold(
-          deps.tracker,
-          deps.milestones ?? null,
-          ticket,
-          tickets,
-          project ? milestoneOrderOf(project, deps.tracker) : null,
-        ),
+    projectRead.then((project) =>
+      ticketMilestoneHold(
+        deps.tracker,
+        deps.milestones ?? null,
+        ticket,
+        tickets,
+        project ? milestoneOrderOf(project, deps.tracker) : null,
+      ),
     ),
+    projectRead,
   ]);
   const facts = {
+    // AI-725: auto-build's size limit, only while auto-build is on.
+    autoBuildMaxSize: project?.autoBuild ? project.autoBuildMaxSize : null,
     tickets,
     runs,
     events,
