@@ -269,6 +269,36 @@ export const METERED_READS = {
   mergeQueues: ["get"],
 } satisfies { [K in keyof AppDeps]?: readonly (keyof NonNullable<AppDeps[K]> & string)[] };
 
+/**
+ * The writes that change what a cached all-projects view shows (AI-708: the roadmap, the
+ * config-change lists), per store: each moves the all-projects counter. `read-meter.test.ts`
+ * checks every method of these stores is a read, listed here, or in `NOT_SHOWN_WRITES`, so a new
+ * write can't be left out unseen.
+ */
+export const ALL_PROJECTS_WRITES = {
+  milestones: ["create", "replace"],
+  milestoneReviews: ["put"],
+  epicBreakdowns: ["put"],
+  configChanges: [
+    "createPending",
+    "decide",
+    "appendReason",
+    "refreshDiff",
+    "setScope",
+    "route",
+    "attachTicket",
+    "unroute",
+  ],
+} as const satisfies { [K in keyof AppDeps]?: readonly (keyof NonNullable<AppDeps[K]> & string)[] };
+
+/**
+ * Writes of those stores that no cached view shows: a sweep's cursor, a day's feedback count,
+ * and the settings change log (applied changes, never in the pending or routed lists).
+ */
+export const NOT_SHOWN_WRITES: Partial<Record<keyof typeof ALL_PROJECTS_WRITES, string[]>> = {
+  configChanges: ["setLookupCursor", "takeFeedbackSlot", "append", "markReverted"],
+};
+
 /** `deps` with each store's reads counted per request and per dispatch (AI-315). */
 function metered(deps: AppDeps): AppDeps {
   const out: Record<string, unknown> = { ...deps };
@@ -319,18 +349,17 @@ export function createServices(raw: AppDeps): Services {
         ...costed,
         ...bumpOnWrite(costed.tracker, costed.runs, versions),
         milestones:
-          costed.milestones && bumpAllOnWrite(costed.milestones, ["create", "replace"], versions),
+          costed.milestones &&
+          bumpAllOnWrite(costed.milestones, ALL_PROJECTS_WRITES.milestones, versions),
         milestoneReviews:
-          costed.milestoneReviews && bumpAllOnWrite(costed.milestoneReviews, ["put"], versions),
+          costed.milestoneReviews &&
+          bumpAllOnWrite(costed.milestoneReviews, ALL_PROJECTS_WRITES.milestoneReviews, versions),
         epicBreakdowns:
-          costed.epicBreakdowns && bumpAllOnWrite(costed.epicBreakdowns, ["put"], versions),
+          costed.epicBreakdowns &&
+          bumpAllOnWrite(costed.epicBreakdowns, ALL_PROJECTS_WRITES.epicBreakdowns, versions),
         configChanges:
           costed.configChanges &&
-          bumpAllOnWrite(
-            costed.configChanges,
-            ["createPending", "decide", "appendReason", "refreshDiff", "setScope", "route"],
-            versions,
-          ),
+          bumpAllOnWrite(costed.configChanges, ALL_PROJECTS_WRITES.configChanges, versions),
       }
     : costed;
   // ADR-0164: every ticket write keeps its epic's stage in step; the epic's write bumps too.
