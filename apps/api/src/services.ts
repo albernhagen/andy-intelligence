@@ -1027,9 +1027,10 @@ export function createServices(raw: AppDeps): Services {
           now,
           // AI-536: a draft that waits for Andy is emailed (Needs-you), with its reason and action.
           // AI-720: and Autopilot looks at it once its grace period ends.
+          // Queued first (it never throws), so an email failure can't skip it.
           async (epic, waiting) => {
-            if (email) await email.breakdownNeedsYou(epic, waiting);
             await autopilotDrafts?.schedule(epic.projectId, epic.id);
+            if (email) await email.breakdownNeedsYou(epic, waiting);
           },
         )
       : null;
@@ -1292,7 +1293,7 @@ export function createServices(raw: AppDeps): Services {
     autopilot.onBreakdownUndo((projectId, action, actor) =>
       drafts.putBack(projectId, action, actor),
     );
-    autopilotTasks?.onPass((projectId) => drafts.pass(projectId));
+    autopilotTasks?.onPass((projectId, budget) => drafts.pass(projectId, budget));
   }
   // AI-218: PRs the merge mode leaves for Andy; release notes read from the connected host.
   const waitingMerges = new WaitingMergesReader(

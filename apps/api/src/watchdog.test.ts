@@ -8,7 +8,9 @@ import {
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair, type JWTPayload } from "jose";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PUBLIC_URL, REPO, createdApp, githubApp } from "./github/test-app";
-import { invokerTokenVerifier } from "./watchdog";
+import { Hono } from "hono";
+import type { AuthEnv } from "./auth";
+import { invokerTokenVerifier, registerRunWatchdog } from "./watchdog";
 
 const INVOKER = "tasks-invoker@p.iam.gserviceaccount.com";
 const START = new Date("2026-11-04T12:00:00.000Z");
@@ -258,6 +260,28 @@ describe("Autopilot draft check endpoint (AI-720)", () => {
 
   it("GivenAMalformedEpicId_WhenCalled_Then404", async () => {
     expect((await setup().check("invoker", "a.b")).status).toBe(404);
+  });
+
+  it.each([
+    ["approved", 200],
+    ["early", 503],
+  ] as const)("GivenTheCheckOutcome%s_WhenItArrives_ThenStatus%s", async (outcome, status) => {
+    const app = new Hono<AuthEnv>();
+    const check = vi.fn(async () => outcome);
+    registerRunWatchdog(app, {
+      runs: {} as never,
+      verify: async (jwt) => {
+        if (jwt !== "invoker") throw new Error("bad token");
+      },
+      autopilotDrafts: { check },
+    });
+    const res = await app.request("/projects/ai/epics/e1/autopilot-check", {
+      method: "POST",
+      headers: { authorization: "Bearer invoker" },
+    });
+    expect(res.status).toBe(status);
+    expect(await res.json()).toEqual({ outcome });
+    expect(check).toHaveBeenCalledWith("ai", "e1");
   });
 });
 

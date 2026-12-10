@@ -256,9 +256,10 @@ export class AutopilotTasks {
   ) {}
 
   /** AI-720: the draft pass (`AutopilotDrafts.pass`) each pass ends with; set where both are built. */
-  private afterPass: ((projectId: string) => Promise<AutopilotAction[]>) | null = null;
+  private afterPass: ((projectId: string, budget: number) => Promise<AutopilotAction[]>) | null =
+    null;
 
-  onPass(pass: (projectId: string) => Promise<AutopilotAction[]>): void {
+  onPass(pass: (projectId: string, budget: number) => Promise<AutopilotAction[]>): void {
     this.afterPass = pass;
   }
 
@@ -298,8 +299,9 @@ export class AutopilotTasks {
         const action = await this.moveOn(projectId, ticket);
         if (action) taken.push(action);
       }
-      // AI-720: drafts whose grace period ended (its own pass cap; never throws).
-      if (this.afterPass) taken.push(...(await this.afterPass(projectId)));
+      // AI-720: drafts whose grace period ended, within what is left of this pass's cap.
+      const left = AUTOPILOT_LIMITS.perPass - taken.length;
+      if (this.afterPass && left > 0) taken.push(...(await this.afterPass(projectId, left)));
       return taken;
     } catch (err) {
       log("ERROR", "autopilot task pass failed", { projectId, change, error: String(err) });

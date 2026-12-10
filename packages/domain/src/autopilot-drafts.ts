@@ -135,10 +135,13 @@ export class AutopilotDrafts {
   }
 
   /**
-   * Decides the project's waiting drafts whose grace period ended, at most `perPass`. Never
-   * throws: the event that called it must not fail on it.
+   * Decides the project's waiting drafts whose grace period ended, at most `budget` (the rest of
+   * the calling pass's `perPass`). Never throws: the event that called it must not fail on it.
    */
-  async pass(projectId: string): Promise<AutopilotAction[]> {
+  async pass(
+    projectId: string,
+    budget: number = AUTOPILOT_LIMITS.perPass,
+  ): Promise<AutopilotAction[]> {
     try {
       const project = await this.tracker.getProject(projectId);
       if (!project?.autopilot || project.paused) return [];
@@ -147,7 +150,7 @@ export class AutopilotDrafts {
         .slice(0, AUTOPILOT_DRAFT_SCAN_MAX);
       const taken: AutopilotAction[] = [];
       for (const breakdown of waiting) {
-        if (taken.length >= AUTOPILOT_LIMITS.perPass) break;
+        if (taken.length >= Math.min(budget, AUTOPILOT_LIMITS.perPass)) break;
         const action = await this.decideOne(projectId, breakdown, 0);
         if (action) taken.push(action);
       }

@@ -18,6 +18,7 @@ import {
   breakdownChoice,
   type DraftQuestionState,
 } from "./autopilot-drafts";
+import { AutopilotTasks } from "./autopilot-tasks";
 import { EpicBreakdownService } from "./epic-breakdown";
 import { MilestoneService } from "./milestone-service";
 import { AUTOPILOT_ACTIONS, AUTOPILOT_ACTOR, can } from "./permissions";
@@ -205,6 +206,26 @@ describe("AutopilotDrafts", () => {
     expect(events.some((e) => e.kind === "comment" && e.actor === AUTOPILOT_ACTOR)).toBe(true);
     // Once per draft: a second delivery does nothing.
     expect(await drafts.check(project.id, epic.id)).toBe("not_waiting");
+  });
+
+  it("GivenADueDraftWithNoQueuedCheck_WhenAnAutopilotTaskPassRuns_ThenItEndsWithTheDraftPass", async () => {
+    await propose();
+    queue.queued.clear(); // e.g. Autopilot switched on after the draft was proposed
+    now = AFTER;
+    const tasks = new AutopilotTasks(tracker, log, {} as never, tickets, null, () => now);
+    tasks.onPass((p, budget) => drafts.pass(p, budget));
+
+    const taken = await tasks.pass(project.id, null);
+
+    expect(taken.map((a) => a.kind)).toEqual(["approve_breakdown"]);
+    expect((await store.get(project.id, epic.id))?.status).toBe("approved");
+  });
+
+  it("GivenNoBudgetLeftInThePass_WhenTheDraftPassRuns_ThenNothingIsDecided", async () => {
+    await propose();
+    now = AFTER;
+    expect(await drafts.pass(project.id, 0)).toEqual([]);
+    expect((await store.get(project.id, epic.id))?.status).toBe("proposed");
   });
 
   it("GivenARequiredQuestionOpen_WhenPassed_ThenTheDraftWaitsForAndy", async () => {
