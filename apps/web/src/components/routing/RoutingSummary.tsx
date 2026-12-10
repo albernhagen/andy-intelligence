@@ -1,4 +1,4 @@
-import type { RoutingConfig, RunStep } from "@andy/contracts";
+import type { RoutedStep, RoutingConfig } from "@andy/contracts";
 import { STEP_GROUPS, stepsOf, type StepGroup } from "@andy/domain";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -10,7 +10,7 @@ import {
 } from "@/lib/settings-labels";
 
 /** A step's tier and its first route, in words: "Strong: Opus, Claude subscription". */
-function stepRoute(config: RoutingConfig, step: RunStep): string {
+function stepRoute(config: RoutingConfig, step: RoutedStep): string {
   const tier = config.steps[step];
   if (tier === "by_size") return "By ticket size";
   const route = config.tiers[tier][0];

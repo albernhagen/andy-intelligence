@@ -26,6 +26,8 @@ Expect, in the plan:
 - **Destroy:** `google_cloud_scheduler_job.model_scout`, `google_service_account.scout_scheduler`, `google_secret_manager_secret.claude_subscription_token`, `google_secret_manager_secret_iam_member.runtime_reads_claude_subscription_token`, and the old runtime settings version.
 - Nothing else. Anything outside this list: stop and ask before applying.
 
+Destroying `claude-subscription-token` deletes the secret and every version in it, including any Claude subscription token you added by hand for chat (AI-461). Nothing else reads it: agent tasks use the separate `claude-code-oauth-token`. If you added one and no longer use it anywhere, revoke it in your Claude account settings after the apply.
+
 ## 2. Deploy
 
 [Run Deploy control plane](https://github.com/albernhagen/andy-intelligence/actions/workflows/deploy.yml) on `main`, so the service picks up the new runtime settings.

@@ -7,7 +7,7 @@ import type {
   PlanApproval,
   ProjectSettings,
   ProviderKey,
-  RunStep,
+  RoutedStep,
   Size,
   StepMode,
   TierKey,
@@ -209,7 +209,7 @@ export const TIER_LABELS: Record<TierKey, RoutingLabel> = {
  * Steps (AI-635): what each reads → what it produces, in glossary terms only
  * (docs/architecture/glossary/).
  */
-export const STEP_LABELS: Record<RunStep, RoutingLabel> = {
+export const STEP_LABELS: Record<RoutedStep, RoutingLabel> = {
   refine: {
     name: "Refine",
     description:

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ProviderKey, Route, RunStep, Size, TierKey, Timestamp } from "./common";
+import { ProviderKey, Route, RoutedStep, Size, TierKey, Timestamp } from "./common";
 
 /**
  * Model routing config (AI-230: M9.3; since ADR-0273 Claude only). One stored document for
@@ -139,8 +139,8 @@ export const LATER_STEP_TIERS = {
 
 /** Stored configs may still list the removed `scout` step (the model check, ADR-0273). */
 const StepTiers = z.preprocess(
-  (v) => (isMap(v) ? { ...LATER_STEP_TIERS, ...knownKeys(v, RunStep.options) } : v),
-  z.record(RunStep, StepTier),
+  (v) => (isMap(v) ? { ...LATER_STEP_TIERS, ...knownKeys(v, RoutedStep.options) } : v),
+  z.record(RoutedStep, StepTier),
 );
 
 /**

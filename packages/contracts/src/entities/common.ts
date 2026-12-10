@@ -87,6 +87,8 @@ export const RunStep = z.enum([
   "build",
   "review",
   "verify",
+  /** History only: the removed weekly model check (ADR-0273). Old runs carry it; nothing starts one. */
+  "scout",
   "sync",
   "plan-project",
   "ideate",
@@ -108,6 +110,10 @@ export const RunStep = z.enum([
   "chat",
 ]);
 export type RunStep = z.infer<typeof RunStep>;
+
+/** The steps routing and settings offer: every step but history-only `scout` (ADR-0273). */
+export const RoutedStep = RunStep.exclude(["scout"]);
+export type RoutedStep = z.infer<typeof RoutedStep>;
 
 export const Urgency = z.enum(["low", "normal", "high"]);
 export type Urgency = z.infer<typeof Urgency>;

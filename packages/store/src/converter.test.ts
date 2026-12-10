@@ -126,9 +126,23 @@ describe("zodConverter", () => {
     expect(written).not.toHaveProperty("tier");
   });
 
-  it("GivenAV3Ticket_WhenUpgraded_ThenItIsUnchanged", () => {
+  it("GivenAV4Ticket_WhenUpgraded_ThenItIsUnchanged", () => {
     const stored = { ...ticket, type: "chore" };
-    expect(upgrade(stored, 3, collections.tickets.upgraders)).toBe(stored);
+    expect(upgrade(stored, 4, collections.tickets.upgraders)).toBe(stored);
+  });
+
+  it("GivenAV3TicketNamingARemovedToolAndProvider_WhenRead_ThenThoseOverridesAreDropped", () => {
+    const pin = { harness: "claude-code", provider: "openrouter", model: "gpt-5" };
+    const stored = { ...ticket, overrides: { assignee: "jules", tier: "fast", modelPin: pin } };
+    expect(conv.fromFirestore(snap({ ...stored, _v: 3 })).overrides).toEqual({ tier: "fast" });
+    const opencode = { ...ticket, overrides: { modelPin: { ...pin, harness: "opencode" } } };
+    expect(conv.fromFirestore(snap({ ...opencode, _v: 3 })).overrides).toEqual({});
+  });
+
+  it("GivenAV3TicketWithKeptOverrides_WhenRead_ThenTheyAreKept", () => {
+    const pin = { harness: "claude-code", provider: "claude-sub", model: "claude-opus-5-5" };
+    const overrides = { assignee: "agent", modelPin: pin };
+    expect(conv.fromFirestore(snap({ ...ticket, overrides, _v: 3 })).overrides).toEqual(overrides);
   });
 
   it("GivenAStoredV2TicketInMonitoring_WhenRead_ThenItIsDone", () => {
@@ -196,10 +210,10 @@ describe("ticket event upgrade (ADR-0069)", () => {
     expect(conv.fromFirestore(snap({ ...stored, _v: 2 }))).toEqual(stored);
   });
 
-  it("GivenAnEventRead_WhenWrittenBack_ThenItIsStampedV3", () => {
+  it("GivenAnEventRead_WhenWrittenBack_ThenItIsStampedCurrent", () => {
     const stored = { ...event, data: { from: "ready_for_review", to: "monitoring" }, _v: 2 };
     expect(conv.toFirestore(conv.fromFirestore(snap(stored)))).toMatchObject({
-      _v: 3,
+      _v: SCHEMA_VERSION,
       data: { to: "done" },
     });
   });

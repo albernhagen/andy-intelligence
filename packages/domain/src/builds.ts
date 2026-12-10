@@ -8,7 +8,7 @@ import {
   type Question,
   type Route,
   type Run,
-  type RunStep,
+  type RoutedStep,
   type Stage,
   type Ticket,
 } from "@andy/contracts";
@@ -61,12 +61,12 @@ export function buildRoute(
 export function buildRoute(
   ticket: Pick<Ticket, "size" | "overrides">,
   routing: EffectiveRouting,
-  step?: RunStep,
+  step?: RoutedStep,
 ): ResolvedRoute;
 export function buildRoute(
   ticket: Pick<Ticket, "size" | "overrides">,
   routing: EffectiveRouting = effectiveRouting(DEFAULT_ROUTING, null),
-  step: RunStep = "build",
+  step: RoutedStep = "build",
 ): ResolvedRoute {
   return resolveRoute(
     step,
@@ -80,7 +80,7 @@ export function buildRoute(
 export function buildCandidates(
   ticket: Pick<Ticket, "size" | "overrides">,
   routing: EffectiveRouting,
-  step: RunStep,
+  step: RoutedStep,
 ): RouteCandidate[] {
   return routeCandidates(
     step,

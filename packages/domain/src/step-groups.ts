@@ -1,4 +1,4 @@
-import { RunStep } from "@andy/contracts";
+import { RoutedStep, type RunStep } from "@andy/contracts";
 import { CHAT_STEPS } from "./chat-route";
 
 /**
@@ -17,7 +17,7 @@ export function stepGroup(step: RunStep): StepGroup {
   return CHAT.has(step) ? "chat" : "background";
 }
 
-/** Each group's steps, in `RunStep`'s order. */
-export function stepsOf(group: StepGroup): RunStep[] {
-  return RunStep.options.filter((s) => stepGroup(s) === group);
+/** Each group's routed steps, in `RunStep`'s order (history-only `scout` is not one). */
+export function stepsOf(group: StepGroup): RoutedStep[] {
+  return RoutedStep.options.filter((s) => stepGroup(s) === group);
 }

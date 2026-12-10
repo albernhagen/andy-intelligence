@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { RunStep, TierKey, type RoutingConfig, type StepTier } from "@andy/contracts";
+import { RoutedStep, TierKey, type RoutingConfig, type StepTier } from "@andy/contracts";
 import { STEP_GROUPS, stepGroup } from "@andy/domain";
 import { Segmented } from "@/components/ui/segmented";
 import { STEP_GROUP_LABELS, STEP_LABELS, TIER_LABELS } from "@/lib/settings-labels";
@@ -7,7 +7,7 @@ import { STEP_GROUP_LABELS, STEP_LABELS, TIER_LABELS } from "@/lib/settings-labe
 type Steps = RoutingConfig["steps"];
 
 /** The steps shown before "more steps": the ones Andy changes most. */
-const FIRST: readonly RunStep[] = ["refine", "build", "review"];
+const FIRST: readonly RoutedStep[] = ["refine", "build", "review"];
 
 const TIER_OPTIONS = [
   { value: "by_size" as StepTier, label: "By size" },
@@ -28,16 +28,16 @@ export function StepTiers({
   onChange,
 }: {
   steps: Steps;
-  edited: (step: RunStep) => boolean;
-  saved: (step: RunStep) => boolean;
+  edited: (step: RoutedStep) => boolean;
+  saved: (step: RoutedStep) => boolean;
   onChange: (steps: Steps) => void;
 }) {
   const [all, setAll] = useState(false);
   // Chat steps are few and always show; only background steps fold.
-  const first = (s: RunStep) => FIRST.includes(s) || stepGroup(s) === "chat";
-  const rest = RunStep.options.filter((s) => !first(s));
+  const first = (s: RoutedStep) => FIRST.includes(s) || stepGroup(s) === "chat";
+  const rest = RoutedStep.options.filter((s) => !first(s));
   // A step with an unsaved change always shows, so the bar never names a hidden row.
-  const shown = all ? RunStep.options : RunStep.options.filter((s) => first(s) || edited(s));
+  const shown = all ? RoutedStep.options : RoutedStep.options.filter((s) => first(s) || edited(s));
   const hidden = rest.filter((s) => !shown.includes(s));
   return (
     <section aria-label="Steps" className="flex flex-col gap-3">
