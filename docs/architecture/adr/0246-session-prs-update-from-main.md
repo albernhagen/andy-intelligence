@@ -1,6 +1,6 @@
 ---
 title: Session PRs that conflict with main get an update from main too
-status: proposed
+status: proposed, amended by 0280 (a stopped head gets one more sync after 24 hours)
 date: 2026-12-10
 amends: 0083 (update from main covers a session's PR), 0222 (a session PR's conflict gets a task, not only GitHub's update-branch)
 ---

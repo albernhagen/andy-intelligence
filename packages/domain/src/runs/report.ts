@@ -470,7 +470,8 @@ export abstract class RunReports extends RunWatchdog {
 
   /**
    * A sync that stopped (conflict_unresolved, checks_failed): no sync starts on the PR head it
-   * began from (`prSync.stoppedHeadSha` on the PR's build run), and the ticket is flagged; the
+   * began from (`prSync.stoppedHeadSha` on the PR's build run) but one more after 24 hours if it
+   * still conflicts (ADR-0280; `syncsStoppedOn`), and the ticket is flagged; the
    * comment with the reason and files is the run's report comment. Logs, never throws.
    */
   protected async stopSyncs(run: Run, synced: SyncRunRecord): Promise<void> {
