@@ -14,7 +14,6 @@ import type {
 import { systemFindingAnchor } from "@andy/contracts";
 import { staleSystemFindingClaim } from "@andy/domain";
 import { Markdown, safeUrl } from "@/components/Markdown";
-import { REVIEW_ANCHOR } from "@/components/MilestoneReview";
 import { RunReviewNow } from "@/components/inbox/ReviewAlerts";
 import { PageHeader } from "@/components/PageHeader";
 import { OpenSparkline, ReviewTrendPanel, openTotal } from "@/components/ReviewTrends";
@@ -38,7 +37,9 @@ import { showsError, useLivePoll } from "@/lib/live";
  * of projects × types linking to each card. Trends (AI-592, `ReviewTrends.tsx`): charts per type on
  * the card, a sparkline per grid cell. Review text is agent or repo output: rendered through
  * the shared safe markdown renderer. The weekly summary (AI-593, `ReviewSummary.tsx`) leads a
- * project's page; the grid's first column shows each project's latest health.
+ * project's page; the grid's first column shows each project's latest health. Milestone-end
+ * reviews stored before AI-770 (ADR-0271) list under "Earlier milestone-end reviews", folded,
+ * still decidable; the weekly reviews now cover a finished milestone.
  */
 
 const TYPE_TITLE: Record<SystemReviewType, string> = {
@@ -100,7 +101,7 @@ function ProjectReviews({ projectId }: { projectId: string }) {
     return (
       <QueryError error={reviews.error} what="the reviews" onRetry={() => void reviews.refetch()} />
     );
-  const { types, summaries } = reviews.data;
+  const { types, summaries, milestoneReviews } = reviews.data;
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
@@ -111,6 +112,7 @@ function ProjectReviews({ projectId }: { projectId: string }) {
       {types.map((t) => (
         <TypeCard key={t.type} projectId={projectId} state={t} />
       ))}
+      <EarlierMilestoneReviews projectId={projectId} runs={milestoneReviews} />
     </div>
   );
 }
@@ -236,11 +238,112 @@ function SourceLink({ projectId, run }: { projectId: string; run: SystemReviewRu
     <Link
       to="/p/$projectId/m/$milestoneId"
       params={{ projectId, milestoneId: source.milestoneId }}
-      hash={REVIEW_ANCHOR}
       className={cls}
     >
-      {source.milestoneName} review
+      {source.milestoneName}
     </Link>
+  );
+}
+
+const isOpen = (f: SystemReviewFinding) => f.status !== "dismissed" && !f.ticketKey;
+
+/**
+ * Milestone-end reviews stored before AI-770 (ADR-0271), folded under one heading that counts
+ * their open findings: one group per review (its milestone and date), one block per section.
+ * Nothing shows when there are none, which is most projects.
+ */
+function EarlierMilestoneReviews({
+  projectId,
+  runs,
+}: {
+  projectId: string;
+  runs: readonly SystemReviewRun[];
+}) {
+  if (runs.length === 0) return null;
+  const groups: SystemReviewRun[][] = [];
+  for (const run of runs) {
+    const key = run.source.kind === "milestone_review" ? run.source.reviewRunId : run.id;
+    const last = groups.at(-1);
+    const lastKey =
+      last?.[0]?.source.kind === "milestone_review" ? last[0].source.reviewRunId : undefined;
+    if (last && lastKey === key) last.push(run);
+    else groups.push([run]);
+  }
+  const open = runs.reduce((n, r) => n + r.findings.filter(isOpen).length, 0);
+  return (
+    <section
+      aria-labelledby="earlier-milestone-reviews-title"
+      className="rounded-md border p-3"
+      data-earlier-milestone-reviews
+    >
+      <details>
+        <summary className="flex min-h-11 cursor-pointer flex-wrap items-center gap-2 sm:min-h-8">
+          <h3 id="earlier-milestone-reviews-title" className="inline text-sm font-medium">
+            Earlier milestone-end reviews
+          </h3>
+          {open > 0 ? (
+            <Badge variant="attention" className="tabular-nums">
+              {open} open
+            </Badge>
+          ) : (
+            <span className="text-xs text-muted-foreground">No open findings</span>
+          )}
+        </summary>
+        <p className="mt-2 text-xs text-muted-foreground">
+          Milestones no longer get a review of their own: the weekly reviews name a milestone that
+          finished that week. These earlier reviews stay here so their findings can still be
+          decided.
+        </p>
+        <div className="mt-3 space-y-4">
+          {groups.map((group) => {
+            const [first] = group;
+            if (!first) return null;
+            const source = first.source;
+            return (
+              <div key={first.id} className="space-y-2" data-milestone-review={first.id}>
+                <p className="flex flex-wrap items-center gap-2 text-sm">
+                  <SourceLink projectId={projectId} run={first} />
+                  <span className="text-xs text-muted-foreground">
+                    {source.kind === "milestone_review" ? "Milestone-end review, " : ""}
+                    {dateOnly(first.ranAt)}
+                  </span>
+                </p>
+                {group.map((run) => (
+                  <div key={run.id} className="space-y-1 border-l-2 pl-3">
+                    <p className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="font-medium">{TYPE_TITLE[run.type]}</span>
+                      <Badge variant={VERDICT[run.verdict].variant}>
+                        {VERDICT[run.verdict].label}
+                      </Badge>
+                    </p>
+                    <Markdown className="text-xs text-muted-foreground">{run.summary}</Markdown>
+                    {run.findings.length > 0 && (
+                      <ul
+                        className="space-y-2"
+                        aria-label={`${TYPE_TITLE[run.type]} findings, milestone-end review`}
+                      >
+                        {[
+                          ...run.findings.filter(isOpen),
+                          ...run.findings.filter((f) => !isOpen(f)),
+                        ].map((f) => (
+                          <Finding
+                            key={f.id}
+                            projectId={projectId}
+                            run={run}
+                            finding={f}
+                            anchor={`${run.id}-${f.id}`}
+                          />
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      </details>
+    </section>
   );
 }
 
@@ -264,10 +367,13 @@ function Finding({
   projectId,
   run,
   finding: f,
+  anchor,
 }: {
   projectId: string;
   run: SystemReviewRun;
   finding: SystemReviewFinding;
+  /** The row's id; default the type's finding anchor (Needs-you and summaries link to it). */
+  anchor?: string;
 }) {
   const api = useApi();
   const queryClient = useQueryClient();
@@ -287,7 +393,7 @@ function Finding({
   const undecided = f.status === "open" || (f.status === "ticketed" && !f.ticketKey && !creating);
   return (
     <li
-      id={systemFindingAnchor(run.type, f.id)}
+      id={anchor ?? systemFindingAnchor(run.type, f.id)}
       className="scroll-mt-16 space-y-1 rounded-md bg-raised p-2 text-sm"
       data-finding={f.id}
     >

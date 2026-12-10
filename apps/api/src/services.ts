@@ -44,7 +44,6 @@ import {
   AutoPlanRefused,
   DomainError,
   EpicBreakdownService,
-  MilestoneReviewService,
   SystemReviewService,
   WeeklyReviewService,
   SystemReviewAlertsReader,
@@ -117,8 +116,6 @@ import {
   InMemoryDashboardDayStore,
   InMemoryStageMoveStore,
   type EventActor,
-  type MilestoneReviewStore,
-  type MilestoneStore,
   type NightLaunchStore,
   type Ticket,
   type WorkTracker,
@@ -268,7 +265,6 @@ export const METERED_READS = {
   reviewFindings: ["recent"],
   releaseNotes: ["get", "listForProject"],
   milestones: ["list", "get"],
-  milestoneReviews: ["get", "listOpen"],
   systemReviews: ["get", "list"],
   systemReviewSummaries: ["get", "list"],
   quota: ["latest", "clearsSince"],
@@ -300,7 +296,6 @@ export const METERED_READS = {
  */
 export const ALL_PROJECTS_WRITES = {
   milestones: ["create", "replace"],
-  milestoneReviews: ["put"],
   epicBreakdowns: ["put"],
   configChanges: [
     "createPending",
@@ -376,9 +371,6 @@ export function createServices(raw: AppDeps): Services {
         milestones:
           costed.milestones &&
           bumpAllOnWrite(costed.milestones, ALL_PROJECTS_WRITES.milestones, versions),
-        milestoneReviews:
-          costed.milestoneReviews &&
-          bumpAllOnWrite(costed.milestoneReviews, ALL_PROJECTS_WRITES.milestoneReviews, versions),
         epicBreakdowns:
           costed.epicBreakdowns &&
           bumpAllOnWrite(costed.epicBreakdowns, ALL_PROJECTS_WRITES.epicBreakdowns, versions),
@@ -388,25 +380,9 @@ export function createServices(raw: AppDeps): Services {
       }
     : costed;
   // ADR-0164: every ticket write keeps its epic's stage in step; the epic's write bumps too.
-  // AI-483: an epic reaching Done may finish its milestone, which starts the milestone's review.
-  // AI-483: dispatch's milestone reads also list the reviews not marked done (milestones in order).
   const deps = {
     ...bumped,
-    tracker: syncEpicStages(
-      bumped.tracker,
-      bumped.milestoneReviews
-        ? async (epic) => {
-            if (!reviews) return;
-            await reviews.epicDone(epic, (projectId, milestoneId) =>
-              runs.requestMilestoneReview(projectId, milestoneId, "system", { auto: true }),
-            );
-          }
-        : undefined,
-    ),
-    milestones:
-      bumped.milestones && bumped.milestoneReviews
-        ? withOpenReviews(bumped.milestones, bumped.milestoneReviews)
-        : bumped.milestones,
+    tracker: syncEpicStages(bumped.tracker),
   };
   const readCache = versions ? new ProjectReadCache(versions) : null;
   // AI-317: the board and ticket list refresh from changed tickets, not the whole project.
@@ -477,28 +453,6 @@ export function createServices(raw: AppDeps): Services {
           applyRun: (run, output) => breakdowns!.applyRun(run, output),
         }
       : null;
-  // AI-483: milestone-review tasks are checked, prompted and stored by the review service, built
-  // below with the ticket service; null without a review or milestone store.
-  const milestoneTasks: Pick<
-    MilestoneReviewService,
-    "prepareTask" | "started" | "startFailed" | "applyRun" | "ended"
-  > | null =
-    deps.milestoneReviews && deps.milestones
-      ? {
-          prepareTask: (project, milestoneId, repo, auto) =>
-            reviewService().prepareTask(project, milestoneId, repo, auto),
-          started: (run, start, actor, auto) => reviewService().started(run, start, actor, auto),
-          startFailed: (projectId, milestoneId, actor, auto, reason, runId) =>
-            reviewService().startFailed(projectId, milestoneId, actor, auto, reason, runId),
-          applyRun: (run, output) => reviewService().applyRun(run, output),
-          ended: (run) => reviewService().ended(run),
-        }
-      : null;
-  /** The review service, built below; only called once both stores are set. */
-  function reviewService(): MilestoneReviewService {
-    if (!reviews) throw new Error("milestone reviews aren't wired on this instance");
-    return reviews;
-  }
   // AI-323: stores and fails digest summaries from summarize runs' reports and ends.
   const summaryResults =
     deps.digestSummaries && deps.releaseNotes
@@ -588,6 +542,8 @@ export function createServices(raw: AppDeps): Services {
         store: deps.systemReviews,
         runs: deps.runs,
         start: (projectId, type, prompt) => runs.requestWeeklyReview(projectId, type, prompt),
+        // AI-770: milestones that finished since the type's previous run are named in its prompt.
+        milestones: deps.milestones ?? null,
         queue: deps.watchdog?.queue ?? null,
         now,
         // AI-590: product reads the merged brief (the brief service is built below), the
@@ -622,7 +578,6 @@ export function createServices(raw: AppDeps): Services {
     epicTasks,
     verifyResults,
     catalogNow,
-    milestoneTasks,
     weeklyReviews,
   );
   const refiner = new RefineDispatcher(deps.tracker, deps.runs, runs, now, deps.milestones ?? null);
@@ -1088,41 +1043,21 @@ export function createServices(raw: AppDeps): Services {
           now,
         })
       : null;
-  // AI-483: milestone-end reviews; their tasks start through `runs` (automatically, via the epic
-  // stage hook above, or by Andy).
-  // AI-583: the system review record, which mirrors milestone reviews and merged security reviews.
-  const systemReviews: SystemReviewService | null =
-    deps.systemReviews && deps.milestoneReviews && deps.milestones
-      ? new SystemReviewService(deps.systemReviews, deps.milestoneReviews, deps.milestones, now)
-      : null;
-  const reviews: MilestoneReviewService | null =
-    deps.milestoneReviews && deps.milestones
-      ? new MilestoneReviewService(
-          deps.tracker,
-          deps.milestoneReviews,
-          deps.milestones,
-          service,
-          deps.runs,
-          now,
-          systemReviews
-            ? (projectId, milestoneId) =>
-                systemReviews.recordMilestoneReview(projectId, milestoneId)
-            : undefined,
-        )
-      : null;
-  // AI-584: the Reviews page reads the record; milestone findings are decided through `reviews`.
-  const systemReviewsPage: SystemReviewsPage | null =
-    deps.systemReviews && deps.milestoneReviews
-      ? new SystemReviewsPage(
-          deps.systemReviews,
-          deps.tracker,
-          service,
-          deps.milestoneReviews,
-          reviews,
-          now,
-          deps.systemReviewSummaries ?? null,
-        )
-      : null;
+  // AI-583: the system review record: merged security reviews (milestone-end reviews were
+  // recorded here until AI-770 folded them into the weekly reviews).
+  const systemReviews: SystemReviewService | null = deps.systemReviews
+    ? new SystemReviewService(deps.systemReviews, now)
+    : null;
+  // AI-584: the Reviews page reads the record; every finding is decided on its run.
+  const systemReviewsPage: SystemReviewsPage | null = deps.systemReviews
+    ? new SystemReviewsPage(
+        deps.systemReviews,
+        deps.tracker,
+        service,
+        now,
+        deps.systemReviewSummaries ?? null,
+      )
+    : null;
   // AI-593: the weekly summary, written by one capped chat turn per project and week after the
   // weekly review pass; null without the record, the summary store or the chat gateway.
   const systemReviewSummaries: SystemReviewSummaryService | null =
@@ -1409,7 +1344,6 @@ export function createServices(raw: AppDeps): Services {
     breakdowns,
     epicDrafts,
     autoPlan,
-    milestoneReviews: reviews,
     systemReviews,
     prOutcomes:
       connection && deps.prOutcomes
@@ -1496,7 +1430,6 @@ export function createServices(raw: AppDeps): Services {
         plans,
         breakdowns,
         milestoneInterview,
-        milestoneReviews: reviews,
         alertCounts: alertsReader,
         waitingMerges,
         configProposals,
@@ -1597,7 +1530,6 @@ function digestSources(s: Services): DigestSources {
     plans: () => s.plans.waiting(),
     breakdowns: async () => (s.breakdowns ? s.breakdowns.waiting() : []),
     interviews: async () => (s.milestoneInterview ? s.milestoneInterview.waiting("andy") : []),
-    reviews: async () => (s.milestoneReviews ? s.milestoneReviews.waiting() : []),
     merges: async () => (s.waitingMerges ? s.waitingMerges.read() : { merges: [] }),
     alerts: () => s.dependencyAlertsReadOnly.read(),
     // AI-591: every project's review rows (the digest goes to the owner).
@@ -1627,23 +1559,5 @@ function connectedEpicBranches(
   return {
     open: async (projectId, epic) =>
       (await connection.codeHost()) ? branches.open(projectId, epic) : null,
-  };
-}
-
-/**
- * The milestone store with the ids of milestones whose review isn't marked done (AI-483), which
- * the milestones-in-order dispatch rule reads (`MilestoneReader.listOpenReviews`).
- */
-function withOpenReviews(
-  store: MilestoneStore,
-  reviews: MilestoneReviewStore,
-): MilestoneStore & { listOpenReviews: (projectId: string) => Promise<string[]> } {
-  return {
-    list: (projectId) => store.list(projectId),
-    get: (projectId, id) => store.get(projectId, id),
-    create: (milestone) => store.create(milestone),
-    replace: (milestone, ifUpdatedAt) => store.replace(milestone, ifUpdatedAt),
-    listOpenReviews: async (projectId) =>
-      (await reviews.listOpen(projectId)).map((r) => r.milestoneId),
   };
 }

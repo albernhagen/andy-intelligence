@@ -1,12 +1,9 @@
 import {
-  InMemoryMilestoneReviewStore,
   InMemoryMilestoneStore,
   InMemoryOAuthGrantStore,
   InMemorySystemReviewStore,
-  MilestoneReviewOutput,
 } from "@andy/contracts";
 import { systemReviewRun } from "@andy/contracts/testing";
-import { milestoneReviewRuns } from "@andy/domain";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { REPO, createdApp, githubApp } from "./github/test-app";
 import { ClientMetadataResolver } from "./mcp/client-metadata";
@@ -15,41 +12,20 @@ import type { ProjectAccess } from "./project-access";
 
 /**
  * AI-584: the Reviews page over REST and MCP, in-process (ADR-0148 parity): the same reads and the
- * same decisions. A milestone-review finding is decided through its milestone review; a security
- * finding on its run.
+ * same decisions, every finding on its own run (a stored milestone-end review's too, AI-770).
  */
 
 const PUBLIC_URL = "http://localhost";
 
-const output = MilestoneReviewOutput.parse({
-  summary: "One gap.",
-  architecture: {
-    summary: "Two schedulers.",
-    findings: [
-      {
-        title: "Two schedulers",
-        severity: "medium",
-        evidence: "apps/api/src/jobs.ts",
-        suggestedTicket: { title: "One scheduler", body: "Merge them." },
-        epicKey: null,
-      },
-    ],
-  },
-  security: { summary: "Fine.", findings: [] },
-  product: { summary: "Fine.", findings: [] },
-});
-
 async function setup(projectAccess?: ProjectAccess) {
   const grants = new InMemoryOAuthGrantStore();
   const milestones = new InMemoryMilestoneStore();
-  const reviews = new InMemoryMilestoneReviewStore();
   const systemReviews = new InMemorySystemReviewStore();
   const t = githubApp(
     {},
     {
       mcp: { publicUrl: PUBLIC_URL, grants, clients: new ClientMetadataResolver() },
       milestones,
-      milestoneReviews: reviews,
       systemReviews,
       ...(projectAccess ? { projectAccess } : {}),
     },
@@ -81,7 +57,7 @@ async function setup(projectAccess?: ProjectAccess) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- assertions read the JSON freely
     return { status: res.status, json: (await res.json()) as any };
   };
-  return { t, mcp, rest, project, reviews, systemReviews };
+  return { t, mcp, rest, project, systemReviews };
 }
 
 describe("Reviews page over MCP and REST (AI-584)", () => {
@@ -120,57 +96,53 @@ describe("Reviews page over MCP and REST (AI-584)", () => {
     expect(again.json.error).toContain("already dismissed");
   });
 
-  it("GivenAMilestoneReviewFinding_WhenTicketedFromTheReviewsPage_ThenItsMilestoneReviewRecordsIt", async () => {
-    const { rest, project, reviews, systemReviews } = await setup();
-    await reviews.put(
-      {
+  it("GivenAStoredMilestoneReview_WhenReadAndTicketedOverRestAndMcp_ThenBothSeeTheDecision", async () => {
+    const { mcp, rest, project, systemReviews } = await setup();
+    // A milestone-end review recorded before AI-770 folded it into the weekly reviews.
+    await systemReviews.put(
+      systemReviewRun({
+        id: "milestone-m1-run1-architecture",
         projectId: project.id,
-        milestoneId: "m1",
-        status: "waiting",
-        starts: 1,
-        runId: "run1",
-        auto: true,
-        startedBy: "system",
-        startedAt: "2026-12-01T00:00:00.000Z",
-        error: null,
-        output,
-        outputRunId: "run1",
-        decisions: {},
-        doneBy: null,
-        doneAt: null,
-        updatedAt: "2026-12-01T00:00:00.000Z",
-      },
-      null,
+        type: "architecture",
+        ranAt: "2026-12-01T00:00:00.000Z",
+        source: {
+          kind: "milestone_review",
+          milestoneId: "m1",
+          milestoneName: "M1: Log runs",
+          reviewRunId: "run1",
+        },
+        findings: [
+          {
+            id: "architecture-1",
+            severity: "medium",
+            title: "Two schedulers",
+            evidence: "apps/api/src/jobs.ts",
+            status: "open",
+            ticketKey: null,
+            reason: null,
+          },
+        ],
+        findingsTotal: 1,
+      }),
     );
-    // As the app records a landed result (AI-583): one run per section.
-    const review = (await reviews.get(project.id, "m1"))!;
-    for (const run of milestoneReviewRuns({
-      review,
-      milestoneName: "M1: Log runs",
-      firstRecorded: () => null,
-      at: "2026-12-01T00:00:00.000Z",
-    })) {
-      await systemReviews.put(run);
-    }
     const page = await rest(`/api/projects/${project.id}/system-reviews`);
     const arch = page.json.types.find((t: { type: string }) => t.type === "architecture");
-    expect(arch.latest.findings).toEqual([
-      expect.objectContaining({ id: "architecture-1", status: "open" }),
+    expect(arch.latest).toBeNull();
+    expect(page.json.milestoneReviews.map((r: { id: string }) => r.id)).toEqual([
+      "milestone-m1-run1-architecture",
     ]);
 
-    const decided = await rest(
-      `/api/projects/${project.id}/system-reviews/${arch.latest.id}/findings/architecture-1/decision`,
-      { decision: "ticket" },
-    );
-    expect(decided.status).toBe(200);
-    expect(decided.json.ticket).toMatchObject({ title: "One scheduler" });
-    expect(decided.json.run.findings[0]).toMatchObject({
-      status: "ticketed",
-      ticketKey: decided.json.ticket.key,
+    const decided = await mcp("decide_system_review_finding", {
+      project: "TRL",
+      run: "milestone-m1-run1-architecture",
+      finding: "architecture-1",
+      decision: "ticket",
     });
-    expect((await reviews.get(project.id, "m1"))?.decisions["architecture-1"]).toMatchObject({
-      state: "ticketed",
-      ticketKey: decided.json.ticket.key,
+    expect(decided.data.ticket).toMatchObject({ title: "Architecture review: Two schedulers" });
+    const after = await rest(`/api/projects/${project.id}/system-reviews`);
+    expect(after.json.milestoneReviews[0].findings[0]).toMatchObject({
+      status: "ticketed",
+      ticketKey: decided.data.ticket.key,
     });
   });
 });

@@ -74,7 +74,7 @@ export function registerNotifyTools(server: McpServer, deps: ToolDeps, run: Run)
     "set_daily_digest",
     {
       description:
-        "Reads or changes the daily Needs-you digest email, as Settings → Email does (AI-558). Once a day at `hour` (0–23, America/Denver; default 7) one email lists everything waiting on Andy across every project (planning questions and drafts, tickets in Needs-you, milestone reviews, PRs waiting for his merge, security alerts), each linked to where he settles it; nothing pending, no email. On by default. Give neither field to only read the settings; `nextAt` is the next send (null while off), `lastDay` and `lastOutcome` the last run. Refused while email is not configured (runbook email-notifications.md).",
+        "Reads or changes the daily Needs-you digest email, as Settings → Email does (AI-558). Once a day at `hour` (0–23, America/Denver; default 7) one email lists everything waiting on Andy across every project (planning questions and drafts, tickets in Needs-you, PRs waiting for his merge, security alerts), each linked to where he settles it; nothing pending, no email. On by default. Give neither field to only read the settings; `nextAt` is the next send (null while off), `lastDay` and `lastOutcome` the last run. Refused while email is not configured (runbook email-notifications.md).",
       inputSchema: {
         enabled: z.boolean().optional().describe("true: send the digest each day; false: stop."),
         hour: z
