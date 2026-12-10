@@ -1,6 +1,7 @@
 import {
   DEFAULT_TIER_MODELS,
   TierKey,
+  type Effort,
   type ModelCatalog,
   type ModelPrice,
   type Route,
@@ -10,7 +11,7 @@ import {
 } from "@andy/contracts";
 import { aliasModel, catalogPrice, DEFAULT_MODEL_CATALOG } from "./model-catalog";
 import type { EffectiveRouting } from "./route-resolver";
-import { isClaudeModel } from "./routing-rules";
+import { effortProblem, isClaudeModel } from "./routing-rules";
 import type { SpendPrices } from "./spend-gate";
 import type { PricedModel } from "./spend-estimate";
 
@@ -119,15 +120,31 @@ export function chatModelFor(
   routing: EffectiveRouting,
   catalog: ModelCatalog = DEFAULT_MODEL_CATALOG,
 ): string {
+  return chatModelAndEffort(tier, routing, catalog).model;
+}
+
+/**
+ * `chatModelFor`, plus the route's effort (AI-675) only when chat runs that route's own model
+ * and the resolved model takes the level. A fallback to the tier default, or an alias that
+ * resolved to a model without that level, drops it: the model's own default applies.
+ */
+function chatModelAndEffort(
+  tier: TierKey,
+  routing: EffectiveRouting,
+  catalog: ModelCatalog,
+): { model: string; effort?: Effort } {
   const first = (routing.tiers[tier] ?? []).find((r) => isClaudeModel(r.model));
   if (first) {
     const raw = first.model.trim().toLowerCase();
     const open = raw.endsWith("]") ? raw.lastIndexOf("[") : -1;
     const id = open === -1 ? raw : raw.slice(0, open);
     const model = aliasModel(catalog, id) ?? id;
-    if (catalogPrice(catalog, model)) return model;
+    if (catalogPrice(catalog, model)) {
+      const effort = first.effort;
+      return effort && !effortProblem("claude-code", model, effort) ? { model, effort } : { model };
+    }
   }
-  return CHAT_MODEL_BY_TIER[tier];
+  return { model: CHAT_MODEL_BY_TIER[tier] };
 }
 
 /**
@@ -168,11 +185,6 @@ export type ChatRouteResult =
 /** Whether `route` is the subscription chat route (no spend, no web pages). */
 export const isSubscriptionChat = (route: Route) => route.provider === "claude-sub";
 
-/** A tier's first Claude route's effort (AI-675); a stored config can predate the tier. */
-function firstClaudeEffort(routes: readonly Route[] | undefined): Route["effort"] {
-  return routes?.find((r) => isClaudeModel(r.model))?.effort;
-}
-
 /** The chat step's routes under the effective routing, or why chat is off. */
 export function chatRouteFor(
   step: ChatStep,
@@ -194,9 +206,7 @@ export function chatRouteFor(
   const stepTier = routing.steps[step];
   // A chat turn has no ticket, so `by_size` (a ticket's tier) reads as the default tier.
   const tier: TierKey = !stepTier || stepTier === "by_size" ? "strong" : stepTier;
-  const model = chatModelFor(tier, routing, catalog);
-  // AI-675: the tier's first Claude route's effort, when it names one.
-  const effort = firstClaudeEffort(routing.tiers[tier]);
+  const { model, effort } = chatModelAndEffort(tier, routing, catalog);
   return {
     kind: "route",
     tier,

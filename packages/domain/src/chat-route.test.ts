@@ -9,6 +9,7 @@ import {
   CLAUDE_API_PRICES,
   withClaudeApiPrices,
 } from "./chat-route";
+import { DEFAULT_MODEL_CATALOG } from "./model-catalog";
 import { effectiveRouting } from "./route-resolver";
 
 const withClaudeApi = (
@@ -98,6 +99,43 @@ describe("chatRouteFor", () => {
     };
     const result = chatRouteFor("brief-chat", effectiveRouting(config, null));
     expect(result).toMatchObject({ routes: [{ model: "claude-fable-5-2", effort: "low" }] });
+    const unpriced = chatRouteFor(
+      "brief-chat",
+      effectiveRouting(
+        {
+          ...config,
+          tiers: {
+            ...config.tiers,
+            frontier: [
+              {
+                harness: "claude-code",
+                provider: "claude-sub",
+                model: "claude-foo-9",
+                effort: "xhigh",
+              },
+            ],
+          },
+        },
+        null,
+      ),
+    );
+    // Falls back to the tier default model, so the route's effort is dropped with it.
+    expect(unpriced).toMatchObject({ routes: [{ model: "claude-fable-5-2" }] });
+    expect(unpriced.kind === "route" && unpriced.routes[0]!.effort).toBeFalsy();
+    const older = chatRouteFor("brief-chat", effectiveRouting(config, null), {
+      ...DEFAULT_MODEL_CATALOG,
+      aliases: { ...DEFAULT_MODEL_CATALOG.aliases, fable: "claude-haiku-4-5" },
+      models: {
+        ...DEFAULT_MODEL_CATALOG.models,
+        "claude-haiku-4-5": {
+          ...DEFAULT_MODEL_CATALOG.models["claude-haiku-5-5"]!,
+          id: "claude-haiku-4-5",
+        },
+      },
+    });
+    // An alias that resolves to a model without effort levels drops it too.
+    expect(older).toMatchObject({ routes: [{ model: "claude-haiku-4-5" }] });
+    expect(older.kind === "route" && older.routes[0]!.effort).toBeFalsy();
     const plain = chatRouteFor("brief-chat", effectiveRouting(withClaudeApi(true), null));
     expect(plain).toMatchObject({ routes: [{ model: "claude-opus-5-5" }] });
     expect(plain.kind === "route" && plain.routes[0]!.effort).toBeFalsy();

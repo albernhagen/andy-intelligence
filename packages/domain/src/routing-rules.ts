@@ -68,7 +68,7 @@ const NO_XHIGH_MAX = ["claude-opus-4-5"];
 const NO_XHIGH = ["claude-opus-4-6", "claude-sonnet-4-6"];
 
 /** Why `effort` can't run on this harness and model, or null (AI-675). */
-function effortProblem(harness: HarnessKey, model: string, effort: Effort): string | null {
+export function effortProblem(harness: HarnessKey, model: string, effort: Effort): string | null {
   if (harness !== "claude-code") {
     return `effort applies only to Claude models on agent tool claude-code, not ${harness}`;
   }
