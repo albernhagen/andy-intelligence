@@ -324,6 +324,14 @@ export class ConfigProposals {
 
   private readonly feedback: PlatformFeedback | null;
 
+  /** AI-717 (ADR-0247): run after every sweep, so Autopilot decides what it left pending. */
+  private afterSweep: ((projectId: string) => Promise<unknown>) | null = null;
+
+  /** Sets the step run after every sweep (Autopilot's pass); it must never throw. */
+  onSwept(step: (projectId: string) => Promise<unknown>): void {
+    this.afterSweep = step;
+  }
+
   /**
    * The automatic sweep (AI-515): new evidence landed for the project (a review verdict was
    * recorded, an agent task ended), so sweep it, at most once per `autoSweepIntervalMs` and for
@@ -437,6 +445,7 @@ export class ConfigProposals {
       } else result.heldByCap += 1;
     }
     log("config proposal sweep", { ...result });
+    if (this.afterSweep) await this.afterSweep(projectId);
     return result;
   }
 
@@ -608,7 +617,7 @@ export class ConfigProposals {
     if (changes.some((c) => c.projectId !== projectId)) {
       throw new DomainError("invalid_field", "one decision covers one project's changes");
     }
-    requireCan(actor, "change_project_settings", projectId);
+    requireCan(actor, "decide_config_change", projectId);
     const notPending = changes.find((c) => c.status !== "pending");
     if (notPending) {
       throw new DomainError(

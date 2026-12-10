@@ -75,6 +75,7 @@ Code keeps `executor`, `runner`, `harness`, `dispatch` and `dor`; copy never doe
 | **Your computer** | A Mac registered to run agent tasks (the local runner program); Settings → Your computers.              |
 | **Agent tool**    | The coding agent a route uses: Claude Code, Jules or OpenCode.                                          |
 | **Auto-build**    | Starting builds of Ready tickets on its own, in order, under the project's caps; paused per project.     |
+| **Autopilot**     | A project's switch to take the recommended choice on routine Needs-you items for Andy, logged with Undo. |
 | **Platform limit**| A limit the platform enforces on a task's change (patch size, protected path, publish); not the ticket's fault. |
 
 ## Merging

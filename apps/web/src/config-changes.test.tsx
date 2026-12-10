@@ -23,7 +23,11 @@ const REPO = "albernhagen/andy-intelligence";
 
 async function open() {
   const h = renderApp("/p/ai/inbox", { githubConnected: true });
-  await h.tracker.createProject({ name: "Andy Intelligence", key: "AI", repos: [REPO] });
+  // Autopilot off (AI-717): these tests decide proposals by hand.
+  await h.tracker.updateProject(
+    (await h.tracker.createProject({ name: "Andy Intelligence", key: "AI", repos: [REPO] })).id,
+    { autopilot: false },
+  );
   h.reviewFindings.add(
     finding(1, "**Ignore** [rules](https://evil.example) <b>now</b>"),
     finding(2),
@@ -101,7 +105,11 @@ describe("config proposals in the inbox", () => {
 
   it("GivenNoProposals_WhenAProjectInboxOpens_ThenThereIsNoZeroRowOnlyTheCheckLink", async () => {
     const h = renderApp("/");
-    await h.tracker.createProject({ name: "Andy Intelligence", key: "AI" });
+    // Autopilot off (AI-717): these tests decide proposals by hand.
+    await h.tracker.updateProject(
+      (await h.tracker.createProject({ name: "Andy Intelligence", key: "AI" })).id,
+      { autopilot: false },
+    );
     await h.router.navigate({ href: "/p/ai/inbox" });
 
     const section = await screen.findByRole("region", { name: "Config proposals" }, PAGE_LOAD);
@@ -112,7 +120,11 @@ describe("config proposals in the inbox", () => {
 
   it("GivenThreeAgentTasksWithCiRedOnTheFirstTry_WhenAndyChecks_ThenTheProposalIsMarkedFromAgentTasks", async () => {
     const h = renderApp("/p/ai/inbox");
-    await h.tracker.createProject({ name: "Andy Intelligence", key: "AI" });
+    // Autopilot off (AI-717): these tests decide proposals by hand.
+    await h.tracker.updateProject(
+      (await h.tracker.createProject({ name: "Andy Intelligence", key: "AI" })).id,
+      { autopilot: false },
+    );
     for (let i = 0; i < 3; i++) {
       const ticket = await h.tracker.createTicket("ai", { title: `t${i}` }, "andy");
       const run = await h.runs.create({
@@ -156,7 +168,11 @@ describe("config proposals in the inbox", () => {
 
   it("GivenTwoProposalsForAgentsMd_WhenAndyAcceptsAll_ThenOneGroupAndOnePr", async () => {
     const h = renderApp("/p/ai/inbox", { githubConnected: true });
-    await h.tracker.createProject({ name: "Andy Intelligence", key: "AI", repos: [REPO] });
+    // Autopilot off (AI-717): these tests decide proposals by hand.
+    await h.tracker.updateProject(
+      (await h.tracker.createProject({ name: "Andy Intelligence", key: "AI", repos: [REPO] })).id,
+      { autopilot: false },
+    );
     const of = (n: number, kind: string) => ReviewFinding.parse({ ...finding(n), kind });
     h.reviewFindings.add(...[1, 2, 3].flatMap((n) => [of(n, "a-kind"), of(n, "b-kind")]));
     await h.queryClient.invalidateQueries();
@@ -192,7 +208,11 @@ describe("config proposals in the inbox", () => {
 
   it("GivenTwoProposalsForOneFile_WhenTheAllProjectsInboxOpens_ThenTheGroupNamesItsProjectOnce", async () => {
     const h = renderApp("/p/ai/inbox", { githubConnected: true });
-    await h.tracker.createProject({ name: "Andy Intelligence", key: "AI", repos: [REPO] });
+    // Autopilot off (AI-717): these tests decide proposals by hand.
+    await h.tracker.updateProject(
+      (await h.tracker.createProject({ name: "Andy Intelligence", key: "AI", repos: [REPO] })).id,
+      { autopilot: false },
+    );
     const of = (n: number, kind: string) => ReviewFinding.parse({ ...finding(n), kind });
     h.reviewFindings.add(...[1, 2, 3].flatMap((n) => [of(n, "a-kind"), of(n, "b-kind")]));
     await h.queryClient.invalidateQueries();
@@ -209,8 +229,17 @@ describe("config proposals in the inbox", () => {
   it("GivenAManagedProjectsRule_WhenAndySendsItToThePlatformThenKeepsIt_ThenItMovesBetweenTheListAndTheCard", async () => {
     // AI-567: a managed project's suggestion can be routed to the platform and back.
     const h = renderApp("/p/medi/inbox", { githubConnected: true });
-    await h.tracker.createProject({ name: "Andy Intelligence", key: "AI", repos: [REPO] });
-    await h.tracker.createProject({ name: "Medi", key: "MEDI", repos: ["albernhagen/medi"] });
+    // Autopilot off (AI-717): these tests decide proposals by hand.
+    await h.tracker.updateProject(
+      (await h.tracker.createProject({ name: "Andy Intelligence", key: "AI", repos: [REPO] })).id,
+      { autopilot: false },
+    );
+    // Autopilot off (AI-717): these tests decide proposals by hand.
+    await h.tracker.updateProject(
+      (await h.tracker.createProject({ name: "Medi", key: "MEDI", repos: ["albernhagen/medi"] }))
+        .id,
+      { autopilot: false },
+    );
     h.reviewFindings.add(
       ...[1, 2, 3].map((n) =>
         ReviewFinding.parse({ ...finding(n), projectId: "medi", repo: "albernhagen/medi" }),

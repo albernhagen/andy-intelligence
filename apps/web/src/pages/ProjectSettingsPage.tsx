@@ -14,6 +14,7 @@ import { BaselineStatus } from "@/components/BaselineStatus";
 import { LogoSettings } from "@/components/LogoSettings";
 import { ProjectMark } from "@/components/ProjectMark";
 import { ClearQuotaIdle } from "@/components/ClearQuotaIdle";
+import { AutopilotActivity } from "@/components/AutopilotActivity";
 import { ConfigHistory } from "@/components/ConfigHistory";
 import { DispatchControls } from "@/components/DispatchControls";
 import { ProjectPlanPanel } from "@/components/ProjectPlan";
@@ -196,6 +197,7 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
     case "automation":
       return (
         <Rows label="Automation">
+          <AutopilotSwitch project={project} />
           <MergeModePicker project={project} />
           <PlanApprovalPicker project={project} />
           <AutoRefineSwitch project={project} />
@@ -208,6 +210,7 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
           <BuildsSwitch project={project} />
           <AutoBuildSwitch project={project} />
           <MilestonesInOrderSwitch project={project} />
+          <AutopilotActivity projectId={project.id} />
         </Rows>
       );
     case "limits":
@@ -348,6 +351,24 @@ function WeeklyReviewSwitch({ project, type }: { project: Project; type: WeeklyR
       onCheckedChange={(on) =>
         update.mutate({ systemReviews: { ...project.systemReviews, [type]: on } })
       }
+      state={update}
+    />
+  );
+}
+
+/**
+ * Autopilot (AI-717, ADR-0247): on, the platform takes the recommended action itself on routine
+ * Needs-you items, logged below with Undo. On by default.
+ */
+function AutopilotSwitch({ project }: { project: Project }) {
+  const update = useUpdateProject(project.id);
+  return (
+    <SwitchRow
+      label={SETTING_LABELS.autopilot}
+      description="Takes the recommended choice on routine Needs-you items for you: today, config proposals are accepted or rejected as their recommendation says. At most 10 a day, each listed under Autopilot activity with Undo. Anything that spends money, touches secrets or cloud settings, merges a file only you merge, or has no recommendation still waits for you. Off: everything waits for you."
+      checked={project.autopilot}
+      disabled={update.isPending}
+      onCheckedChange={(autopilot) => update.mutate({ autopilot })}
       state={update}
     />
   );

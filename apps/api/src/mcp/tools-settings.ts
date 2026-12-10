@@ -50,6 +50,8 @@ export const settingsOf = (p: Project) => ({
   autoRefine: p.autoRefine,
   autoBump: p.autoBump,
   autoCatchUp: p.autoCatchUp,
+  // AI-717: Autopilot decides routine Needs-you items on its own.
+  autopilot: p.autopilot,
   // AI-546: the switch, and the inbox's notice when the daily cap held drafts back.
   autoPlan: p.autoPlan,
   autoPlanHold: autoPlanHold(p, new Date()),

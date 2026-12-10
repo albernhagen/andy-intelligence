@@ -84,6 +84,12 @@ export interface ConfigChangeStore extends ConfigChangeLog {
     pullRequest?: ConfigChange["pullRequest"],
   ): Promise<ConfigChange>;
   /**
+   * A decided change back to pending (AI-717: Undo of an Autopilot decision): status pending,
+   * `decidedBy`, `decidedAt` and `pullRequest` cleared; nothing else changes. Atomic. `conflict`
+   * unless it is accepted or rejected by `decidedBy`, `not_found` when unknown.
+   */
+  reopen(id: string, decidedBy: string): Promise<ConfigChange>;
+  /**
    * Appends `text` to a pending change's reason, after a blank line, keeping at most
    * `CONFIG_CHANGE_REASON_APPEND_MAX` characters of reason; nothing else changes. Atomic.
    * `conflict` when the change isn't pending (decided meanwhile), `not_found` when unknown.
@@ -138,4 +144,9 @@ export const CONFIG_CHANGE_REASON_APPEND_MAX = 4000;
 /** The reason after appending `text` (shared by every adapter). */
 export function appendedReason(reason: string, text: string): string {
   return `${reason}\n\n${text}`.slice(0, CONFIG_CHANGE_REASON_APPEND_MAX);
+}
+
+/** A decided change back to pending, as `reopen` writes it (shared by every adapter). */
+export function reopened<T extends { status: string }>(change: T): T {
+  return { ...change, status: "pending", decidedBy: null, decidedAt: null, pullRequest: null };
 }

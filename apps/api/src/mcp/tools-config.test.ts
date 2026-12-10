@@ -92,7 +92,11 @@ async function setup() {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- assertions read the JSON freely
     return { isError: result.isError === true, text, data: result.structuredContent as any };
   };
-  await tracker.createProject({ name: "Andy Intelligence", key: "AI", repos: [repo] });
+  // Autopilot off (AI-717): these tests decide proposals by hand.
+  await tracker.updateProject(
+    (await tracker.createProject({ name: "Andy Intelligence", key: "AI", repos: [repo] })).id,
+    { autopilot: false },
+  );
   return { call, findings, tracker, runs, host };
 }
 

@@ -41,7 +41,11 @@ const finding = (pullNumber: number): ReviewFinding =>
 async function setup(options: { store?: boolean; findings?: boolean } = {}) {
   const tracker = new InMemoryWorkTracker();
   const repo = "albernhagen/andy-intelligence";
-  await tracker.createProject({ name: "AI", key: "AI", repos: [repo] });
+  // Autopilot off (AI-717): these tests decide proposals by hand.
+  await tracker.updateProject(
+    (await tracker.createProject({ name: "AI", key: "AI", repos: [repo] })).id,
+    { autopilot: false },
+  );
   const changes = new InMemoryConfigChangeStore();
   const findings = new InMemoryReviewFindingSource();
   const host = new InMemoryCodeHost([
