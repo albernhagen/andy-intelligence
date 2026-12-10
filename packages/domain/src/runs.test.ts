@@ -9,7 +9,7 @@ import {
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_ROUTE, MAX_REFINE_RUNS_PER_TICKET, RunService, refinePrompt } from "./runs";
-import { questionsReason } from "./needs-you-reason";
+import { questionsReason, systemReasonOf } from "./needs-you-reason";
 import { confirmPrice, DEFAULT_MODEL_CATALOG, refreshCatalog } from "./model-catalog";
 import { MAX_ACTIVE_RUNS_GLOBAL, MAX_ACTIVE_RUNS_QUOTA_UNKNOWN } from "./dispatch-caps";
 import { WorkflowExecutor } from "./test-executor";
@@ -602,18 +602,27 @@ describe("RunService", () => {
       });
     });
 
-    it("GivenOpenQuestionsFlagged_WhenARefineTaskStarts_ThenTheQuestionsStayTheAsk", async () => {
+    it.each([
+      ["open questions", questionsReason(new Date())],
+      ["a hand step", systemReasonOf("todo", "Grant the App permission.", new Date())],
+    ])("GivenAFlagForAndy_%s_WhenARefineTaskStarts_ThenItStays", async (_, reason) => {
       await tracker.updateTicket(
         projectId,
         ticketId,
-        { fields: { needsAttention: true, needsYouReason: questionsReason(new Date()) } },
+        { fields: { needsAttention: true, needsYouReason: reason } },
         "system",
       );
       await service.start(projectId, ticketId, "refine");
       expect(await tracker.getTicket(projectId, ticketId)).toMatchObject({
         needsAttention: true,
-        needsYouReason: { cause: "questions" },
+        needsYouReason: { cause: reason.cause },
       });
+    });
+
+    it("GivenAPersonsOwnFlag_WhenARefineTaskStarts_ThenItStays", async () => {
+      await tracker.updateTicket(projectId, ticketId, { fields: { needsAttention: true } }, "andy");
+      await service.start(projectId, ticketId, "refine");
+      expect((await tracker.getTicket(projectId, ticketId))?.needsAttention).toBe(true);
     });
 
     it("GivenAReportReplayedAfterACrashBeforeTheRunWasClosed_WhenReportedAgain_ThenQuestionsAreNotDuplicated", async () => {
