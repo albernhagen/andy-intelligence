@@ -55,7 +55,7 @@ describe("Models settings page", () => {
     }
     // AI-439: steps in two groups, each saying where it runs and what pays for it.
     const chat = within(within(form).getByRole("group", { name: "Chat in the web app" }));
-    expect(chat.getByText(/else the Claude API, paid per use/)).toBeTruthy();
+    expect(chat.getByText(/one Claude API call, paid per use/)).toBeTruthy();
     expect(chat.getAllByRole("listitem").map((li) => li.getAttribute("aria-label"))).toEqual(
       CHAT_STEPS.map((step) => STEP_LABELS[step].name),
     );

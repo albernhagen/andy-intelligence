@@ -290,7 +290,7 @@ export const STEP_GROUP_LABELS: Record<StepGroup, RoutingLabel> = {
   chat: {
     name: "Chat in the web app",
     description:
-      "A turn you wait on: one model call, on your Claude subscription when its chat switch is on, else the Claude API, paid per use and held by the spend caps. The model is the tier's first Claude route.",
+      "A turn you wait on: one Claude API call, paid per use and held by the spend caps. The model is the tier's first route.",
   },
   background: {
     name: "Background steps",
