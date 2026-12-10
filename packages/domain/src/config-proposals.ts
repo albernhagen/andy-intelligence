@@ -293,6 +293,15 @@ export function interleave<T>(a: readonly T[], b: readonly T[]): T[] {
   return out;
 }
 
+/** Resolves with `work`, or rejects with "timed out" after `ms`; the timer is always cleared. */
+async function within<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("timed out")), ms);
+  });
+  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+}
+
 function log(message: string, fields: Record<string, unknown>) {
   console.log(
     JSON.stringify({ severity: "INFO", message, component: "config-proposals", ...fields }),
@@ -359,13 +368,9 @@ export class ConfigProposals {
       () => this.passAfterSweep(projectId),
       () => undefined,
     );
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error("timed out")), this.limits.autoSweepTimeoutMs);
-    });
     let swept: ConfigProposalSweep;
     try {
-      swept = await Promise.race([sweeping, timeout]);
+      swept = await within(sweeping, this.limits.autoSweepTimeoutMs);
     } catch (err) {
       // A failed sweep holds the project for `autoSweepRetryMs` only, not the whole interval.
       this.lastAutoSweep.set(
@@ -374,33 +379,24 @@ export class ConfigProposals {
       );
       log("automatic config proposal sweep failed", { projectId, error: String(err) });
       return null;
-    } finally {
-      clearTimeout(timer);
     }
-    await passed;
+    // The caller waits on the pass for what is left of the time box only; a longer pass keeps going.
+    const left = Math.max(0, this.limits.autoSweepTimeoutMs - (this.now().getTime() - nowMs));
+    await within(passed, left).catch(() => undefined);
     return swept;
   }
 
-  /**
-   * The step after a sweep (Autopilot's pass, AI-717), one at a time per project and waited on
-   * for `afterSweepTimeoutMs` at most: past it the guard is released (the pass may still finish;
-   * its slots are taken in transactions, so a second pass can't double-act). Never throws: a
-   * failure or timeout is logged.
-   */
+  /** Autopilot's pass (AI-717): one per project, `afterSweepTimeoutMs` at most (its slots are
+   * transactional, so a late pass can't double-act); never throws, failures are logged. */
   private async passAfterSweep(projectId: string): Promise<void> {
     const step = this.afterSweep;
     if (!step || this.passing.has(projectId)) return;
     this.passing.add(projectId);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error("timed out")), this.limits.afterSweepTimeoutMs);
-    });
     try {
-      await Promise.race([step(projectId), timeout]);
+      await within(step(projectId), this.limits.afterSweepTimeoutMs);
     } catch (err) {
       log("step after the sweep failed", { projectId, error: String(err) });
     } finally {
-      clearTimeout(timer);
       this.passing.delete(projectId);
     }
   }

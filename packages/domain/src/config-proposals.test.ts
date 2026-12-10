@@ -449,8 +449,10 @@ describe("ConfigProposals", () => {
       const recent = vi.spyOn(findings, "recent");
 
       const first = service.autoSweep(projectId);
-      await vi.advanceTimersByTimeAsync(60_000);
+      // The caller is held for the sweep's time box only, not the pass's own timeout.
+      await vi.advanceTimersByTimeAsync(5_000);
       expect(await first).not.toBeNull();
+      await vi.advanceTimersByTimeAsync(55_000);
 
       advance(10 * 60_000);
       const second = service.autoSweep(projectId);
