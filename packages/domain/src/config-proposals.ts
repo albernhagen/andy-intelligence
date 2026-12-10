@@ -42,7 +42,7 @@ import {
 } from "./config-proposals-pr";
 import { findingImpact, findingRule } from "./config-proposals-impact";
 import { DomainError } from "./errors";
-import { requireCan } from "./permissions";
+import { AUTOPILOT_ACTOR, requireCan } from "./permissions";
 import { PlatformFeedback, type PlatformFeedbackOptions } from "./platform-feedback-router";
 
 /**
@@ -646,7 +646,10 @@ export class ConfigProposals {
       if (!this.feedback) throw new DomainError("not_acceptable", "platform feedback isn't set up");
       return this.feedback.routeMany(changes, actor);
     }
-    const pullRequest = decision === "accepted" ? await this.openRulesPr(changes) : null;
+    const pullRequest =
+      decision === "accepted"
+        ? await this.openRulesPr(changes, actor === AUTOPILOT_ACTOR ? "Autopilot" : "Andy")
+        : null;
     const at = this.now().toISOString();
     // Each change on its own: once the PR is open, one failed mark (decided meanwhile, a store
     // error) must not hide the PR or leave the rest unmarked. Failures are logged and left out.
@@ -690,6 +693,7 @@ export class ConfigProposals {
   /** Opens the App's PR adding the changes' rules to their one file; null when none is new. */
   private async openRulesPr(
     changes: readonly ConfigChange[],
+    by: "Andy" | "Autopilot",
   ): Promise<ConfigChange["pullRequest"]> {
     const parsed = changes.map((change) => {
       const diff = ConfigProposalDiff.safeParse(change.diff);
@@ -731,7 +735,7 @@ export class ConfigProposals {
         branch,
         path: file,
         content,
-        ...rulesPullRequest(project.key, file, parsed),
+        ...rulesPullRequest(project.key, file, parsed, by),
       });
     } catch (err) {
       // Only the host's branch-exists answer (422 "Reference already exists", as the baseline

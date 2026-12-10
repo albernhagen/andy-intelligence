@@ -66,6 +66,8 @@ export const AutopilotAskReason = z.enum([
   "secrets_or_cloud",
   /** It merges a kept path, which only Andy merges (ADR-0124). */
   "kept_path",
+  /** Accepting would change a file that is not a kept path, so it could land unreviewed. */
+  "lands_unreviewed",
   /** It changes what the project is for (a brief, a project plan). */
   "goal_change",
 ]);

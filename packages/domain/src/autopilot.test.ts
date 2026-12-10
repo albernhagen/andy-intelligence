@@ -75,6 +75,18 @@ describe("configChangeChoice", () => {
     expect(AUTOPILOT_ASK_TEXT[why]).toMatch(/\.$/);
   });
 
+  it("GivenAnAcceptForAFileAndyDoesNotMerge_WhenChosen_ThenItAsks", () => {
+    const change = proposal("accept");
+    const diff = { ...change.diff, file: "docs/notes.md" };
+    expect(configChangeChoice({ ...change, diff }, ctx)).toEqual({
+      act: false,
+      why: "lands_unreviewed",
+    });
+    const reject = proposal("reject");
+    const rejectDiff = { ...reject.diff, file: "docs/notes.md" };
+    expect(configChangeChoice({ ...reject, diff: rejectDiff }, ctx)).toMatchObject({ act: true });
+  });
+
   it("GivenAnUndoneItem_WhenChosen_ThenItAsks", () => {
     const change = proposal("accept");
     expect(configChangeChoice(change, { ...ctx, undone: new Set([change.id]) })).toEqual({

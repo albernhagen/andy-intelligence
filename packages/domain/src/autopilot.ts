@@ -16,6 +16,7 @@ import {
 } from "@andy/contracts";
 import type { ConfigProposals } from "./config-proposals";
 import { DomainError } from "./errors";
+import { keptFiles } from "./merge-verdict";
 import { AUTOPILOT_ACTOR, requireCan } from "./permissions";
 
 /**
@@ -46,6 +47,7 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
   spend: "It spends money beyond what your spend caps already allow.",
   secrets_or_cloud: "It touches secrets or cloud settings, which only you change.",
   kept_path: "It merges a file only you merge.",
+  lands_unreviewed: "Accepting it would change a file that merges without your review.",
   goal_change: "It changes what the project is for.",
 };
 
@@ -77,11 +79,21 @@ export function configChangeChoice(change: ConfigChange, ctx: AutopilotContext):
   const recommendation = diff.success ? (diff.data.impact?.recommendation ?? null) : null;
   if (!recommendation) return { act: false, why: "no_recommendation" };
   if (ctx.lastDay >= AUTOPILOT_LIMITS.perDay) return { act: false, why: "daily_cap" };
+  // An accept opens a PR; Autopilot opens one only for a file Andy merges himself (ADR-0124),
+  // so no rule lands in a repo without his review.
+  if (recommendation.verdict === "accept" && !ownerMerged(diff.success ? diff.data.file : "")) {
+    return { act: false, why: "lands_unreviewed" };
+  }
   return {
     act: true,
     kind: recommendation.verdict === "accept" ? "accept_config_change" : "reject_config_change",
     reason: `Recommended ${recommendation.verdict}: ${recommendation.why}`.slice(0, 500),
   };
+}
+
+/** Whether `file` is on the kept list, which only Andy merges (ADR-0124). */
+function ownerMerged(file: string): boolean {
+  return file !== "" && keptFiles([{ path: file, previousPath: null }]).length > 0;
 }
 
 const DAY_MS = 86_400_000;
