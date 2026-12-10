@@ -71,10 +71,12 @@ describe("VerifyVerdict", () => {
     expect(criterionItem.required.sort()).toEqual(Object.keys(check()).sort());
   });
 
-  it("GivenTheProcedure_WhenRead_ThenItStatesNoWriteToolsAndTheCap", () => {
+  it("GivenTheProcedure_WhenRead_ThenItStatesNoWriteToolsAndPointsToItsLimits", () => {
     const procedure = read("verify.md");
     expect(procedure).toContain("**No write tools.**");
-    expect(procedure).toContain(`**${VERIFY_CAP_MINUTES}-minute cap.**`);
+    // AI-674: the prompt states the real limit; the procedure names no fixed minute of its own.
+    expect(procedure).toContain("**Limits are in your prompt**");
+    expect(procedure).not.toContain(`${VERIFY_CAP_MINUTES}-minute`);
     expect(procedure).toContain("verify.schema.json");
   });
 

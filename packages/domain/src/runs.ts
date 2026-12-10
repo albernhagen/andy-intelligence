@@ -94,12 +94,15 @@ import {
   branchFor,
   buildPrompt,
   previousAttempt,
+  previousAttemptLines,
+  type PreviousAttempt,
   buildCandidates,
   buildRoute,
   isPullRequestOf,
   ticketSnapshot,
   unfinishedBlockers,
 } from "./builds";
+import { withTaskLimits } from "./task-limits";
 import {
   MAX_PLAN_RUNS_PER_TICKET,
   planPrompt,
@@ -352,7 +355,7 @@ export class RunService {
       EpicBreakdownService,
       "prepareTask" | "applyRun"
     > | null = null,
-    /** Applies verify verdicts (AI-188: M6.7); null: verify tasks can't start. */
+    /** Applies verify verdicts (AI-188: M6.7); null: post-deploy checks can't start. */
     private readonly verifyResults: Pick<VerifyResults, "apply" | "target" | "ended"> | null = null,
     /** The model catalog (AI-477): run costs price aliases and new models from it. */
     private readonly modelCatalog: () => Promise<ModelCatalog> = async () => DEFAULT_MODEL_CATALOG,
@@ -922,10 +925,10 @@ export class RunService {
   }
 
   /**
-   * A deployment's verify task (AI-188: M6.7, ADR-0159), started by `VerificationService`: no
+   * A deployment's post-deploy check (AI-188: M6.7, ADR-0159), started by `VerificationService`: no
    * ticket, read-only, the `verify` step's route (fast tier), `VERIFY_RUN`'s turns and deadline.
    * Refused while paused, at the quota reserve, at the project's dial or the global cap, with a
-   * verify task in flight in the project, or when builds are off; the service then leaves the
+   * post-deploy check in flight in the project, or when builds are off; the service then leaves the
    * deployment waiting. One per project in flight; the oldest wins a race (ADR-0079).
    */
   async requestVerify(
@@ -949,16 +952,16 @@ export class RunService {
       throw new DomainError("not_buildable", `builds are off for project ${project.key}`);
     }
     if (input.ticketIds.length === 0 || input.ticketIds.length > VERIFY_LIMITS.tickets) {
-      throw new DomainError("invalid_field", "a verify task takes 1 to 50 tickets");
+      throw new DomainError("invalid_field", "a post-deploy check takes 1 to 50 tickets");
     }
     const resolved = resolveRoute("verify", "fast", await this.routingOf(projectId));
     if (!resolved.route || resolved.route.harness !== "claude-code") {
       const why = resolved.route
-        ? `its route is ${resolved.route.harness}; verify runs only on claude-code`
+        ? `its route is ${resolved.route.harness}; the post-deploy check runs only on claude-code`
         : skippedText(resolved.skipped);
       throw new DomainError(
         "no_route",
-        `no usable verify route in the ${resolved.tier} tier: ${why}`,
+        `no usable post-deploy check route in the ${resolved.tier} tier: ${why}`,
       );
     }
     const route = resolved.route;
@@ -974,7 +977,7 @@ export class RunService {
     if (active.some(sameStep)) {
       throw new DomainError(
         "run_limit",
-        `project ${project.key} already has a verify task in flight`,
+        `project ${project.key} already has a post-deploy check in flight`,
       );
     }
     if (active.filter(countsForDial).length >= project.runsAtOnce) {
@@ -1018,7 +1021,7 @@ export class RunService {
         run,
         null,
         repo,
-        `Started a verify task (${route.model})`,
+        `Started a post-deploy check (${route.model})`,
         budget,
       );
     } catch (err) {
@@ -1139,7 +1142,9 @@ export class RunService {
       approved,
       reservedAdr,
       checkCommandsOf(project),
-      retryOf,
+      // AI-673: an automatic retry's failed run, else the step's latest task if it failed (Andy's
+      // start or the dispatcher's after a flag), so no start repeats a failure blind.
+      retryOf ?? (await this.lastFailed(projectId, ticketId, startable)),
     );
     const baseBranch = await this.baseBranchFor(startable, projectId, ticket, retryOf, opts);
     const run = await this.runs.create({
@@ -1662,7 +1667,8 @@ export class RunService {
       step: run.step,
       model: run.route.model,
       maxTurns: run.maxTurns,
-      prompt: run.prompt,
+      // AI-674: the task sees its real turn cap and time limit.
+      prompt: withTaskLimits(run.prompt, run.maxTurns, run.step),
       ticket: ticket ? { projectId: ticket.projectId, key: ticket.key, title: ticket.title } : null,
       branch:
         ticket && run.step === "build"
@@ -1697,7 +1703,7 @@ export class RunService {
     return checkCommandsOf(project ?? {});
   }
 
-  /** A verify task's deployed URL and commit (AI-188), from its deployment; null otherwise. */
+  /** A post-deploy check's deployed URL and commit (AI-188), from its deployment; null otherwise. */
   private async verifyTargetOf(run: Run): Promise<VerifyTarget | null> {
     if (run.step !== "verify") return null;
     const target = this.verifyResults ? await this.verifyResults.target(run) : null;
@@ -1863,7 +1869,7 @@ export class RunService {
     if (run.step === "verify" && status === "succeeded") {
       const applied = this.verifyResults
         ? await this.verifyResults.apply(run, result.output)
-        : { error: "verify tasks aren't wired on this instance" };
+        : { error: "post-deploy checks aren't wired on this instance" };
       if ("error" in applied) {
         status = "failed";
         error = applied.error;
@@ -2049,7 +2055,7 @@ export class RunService {
   private async runEnded(run: Run): Promise<void> {
     // AI-323: a summarize run that ended without storing its summary fails it (no-op otherwise).
     if (run.step === "summarize" && this.digestSummaries) await this.digestSummaries.ended(run);
-    // AI-188: a verify task that ended without a verdict leaves its deployment waiting again, so
+    // AI-188: a post-deploy check that ended without a verdict leaves its deployment waiting again, so
     // the retry below starts another (each ticket in at most MAX_VERIFY_TASKS_PER_TICKET).
     if (run.step === "verify" && this.verifyResults) await this.verifyResults.ended(run);
     // AI-483: a review task that ended without its result shows the review failed (no-op otherwise).
@@ -2286,6 +2292,25 @@ export class RunService {
     }
   }
 
+  /** The step's latest task on the ticket when it failed; undefined otherwise or unreadable. */
+  private async lastFailed(
+    projectId: string,
+    ticketId: string,
+    step: StartableStep,
+  ): Promise<Run | undefined> {
+    try {
+      // Newest first, as the store lists them.
+      const latest = (await this.runs.listForTicket(projectId, ticketId)).find(
+        (r) => r.step === step,
+      );
+      return latest?.status === "failed" ? latest : undefined;
+    } catch (err) {
+      // Optional context: the task still starts without it.
+      log("WARNING", "previous attempt unreadable", { ticketId, error: String(err) });
+      return undefined;
+    }
+  }
+
   private async promptFor(
     step: StartableStep,
     ticket: Ticket,
@@ -2294,7 +2319,8 @@ export class RunService {
     approved: Run | null,
     reservedAdr: number | null,
     checks: readonly string[],
-    retryOf?: Run,
+    /** AI-673: the failed attempt this start follows, if any. */
+    previousRun?: Run,
   ): Promise<string> {
     const prompt = await this.basePrompt(
       step,
@@ -2304,7 +2330,7 @@ export class RunService {
       approved,
       reservedAdr,
       checks,
-      retryOf,
+      previousRun,
     );
     const brief = briefContext(await this.readBrief(ticket.projectId, repo), step);
     if (brief.length === 0) return prompt;
@@ -2338,7 +2364,7 @@ export class RunService {
     approved: Run | null,
     reservedAdr: number | null,
     checks: readonly string[],
-    retryOf?: Run,
+    previousRun?: Run,
   ): Promise<string> {
     if (step === "build") {
       return buildPrompt(
@@ -2348,7 +2374,7 @@ export class RunService {
         approved?.plan ?? null,
         reservedAdr,
         await this.findingsFor(ticket),
-        previousAttempt(retryOf),
+        previousAttempt(previousRun),
         checks,
       );
     }
@@ -2359,10 +2385,10 @@ export class RunService {
             await this.tracker.listQuestions({ ticketId: ticket.parentId, status: "answered" }),
           )
         : [];
-      return refinePrompt(ticket, repo, questions, epicAnswers);
+      return refinePrompt(ticket, repo, questions, epicAnswers, previousAttempt(previousRun));
     }
     const runs = await this.runs.listForTicket(ticket.projectId, ticket.id);
-    return planPrompt(ticket, repo, questions, runs);
+    return planPrompt(ticket, repo, questions, runs, previousAttempt(previousRun));
   }
 
   /**
@@ -3499,6 +3525,8 @@ export function refinePrompt(
   answered: Question[],
   /** AI-559: decisions Andy made on the ticket's epic, which hold for its children too. */
   epicAnswers: readonly SettledAnswer[] = [],
+  /** AI-673: the failed refine task before this one, if any. */
+  previous: PreviousAttempt | null = null,
 ): string {
   const snapshot = {
     key: ticket.key,
@@ -3539,6 +3567,8 @@ export function refinePrompt(
     // `<` escaped, so ticket text can't close the <ticket> block early.
     JSON.stringify(snapshot, null, 2).replace(/</g, "\\u003c"),
     "</ticket>",
+    // AI-673: last, so the prefix above stays the same for caching (ADR-0046).
+    ...previousAttemptLines("refine", previous),
   ].join("\n");
 }
 

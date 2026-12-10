@@ -113,9 +113,9 @@ test("work under All projects, Assigned to agents", async ({ page }) => {
 /** AI-299: the board's Ideate form, open with an idea typed. */
 test("board: Ideate form open", async ({ page }) => {
   await open(page, "/p/ai", "Building · 12 min");
-  await page.getByRole("button", { name: "Ideate" }).click();
+  await page.getByRole("button", { name: "Shape an idea" }).click();
   await page.getByRole("textbox", { name: "Idea" }).fill("A weekly summary email of what shipped");
-  await expect(page.getByRole("button", { name: "Start ideate" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Shape the idea" })).toBeEnabled();
   await expect(page).toShowScreen("board-ideate.png");
 });
 
@@ -130,12 +130,12 @@ for (const phone of [false, true]) {
     );
     await open(page, "/p/ai", phone ? "Story side panel" : "Building · 12 min");
     if (phone) await page.getByRole("button", { name: "Options" }).click();
-    await page.getByRole("button", { name: "Ideate" }).click();
+    await page.getByRole("button", { name: "Shape an idea" }).click();
     await page.getByLabel("Ask Claude for changes").fill("Send it on Monday morning");
     await expect(page.getByRole("button", { name: "Record epic" })).toBeEnabled();
     if (phone) {
       await expectPageFits(page);
-      await expectTouchTargets(page.getByRole("form", { name: "Ideate with Claude" }));
+      await expectTouchTargets(page.getByRole("form", { name: "Shape an idea with Claude" }));
     }
     await expect(page).toShowScreen(`${phone ? "phone-" : ""}board-ideate-chat.png`, {
       fullPage: phone,

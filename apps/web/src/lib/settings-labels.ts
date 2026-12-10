@@ -26,7 +26,7 @@ export const SETTING_LABELS: Record<keyof ProjectSettings, string> = {
   planApproval: "Plan approval",
   autoRefine: "Auto-refine",
   autoBump: "Auto-bump security fixes",
-  autoCatchUp: "Auto catch-up with the platform",
+  autoCatchUp: "Auto manual updates from the platform",
   autoPlan: "Auto-plan",
   systemReviews: "Weekly reviews",
   dailyQuestionCap: "Questions per day",
@@ -167,11 +167,11 @@ export const TIER_LABELS: Record<TierKey, RoutingLabel> = {
   },
   strong: {
     name: "Strong",
-    description: "Medium and large tickets, project plans and ideate.",
+    description: "Medium and large tickets, project plans and shaping ideas.",
   },
   fast: {
     name: "Fast",
-    description: "Small tickets, refine, review, verify, model scout and summaries.",
+    description: "Small tickets, refine, review, post-deploy checks, model checks and summaries.",
   },
   cheap: {
     name: "Cheap",
@@ -196,11 +196,11 @@ export const STEP_LABELS: Record<RunStep, RoutingLabel> = {
   build: { name: "Build", description: "Ticket → code and an open PR" },
   review: { name: "Review", description: "Open PR → adversarial and security review findings" },
   verify: {
-    name: "Verify",
+    name: "Post-deploy check",
     description: "Deployed release → pass or fail per ticket; a pass moves the ticket to Done",
   },
   scout: {
-    name: "Model scout",
+    name: "Model check",
     description: "Provider model lists and agent task outcomes → weekly tier change proposal",
   },
   sync: { name: "Update from main", description: "Agent PR behind main → main merged into it" },
@@ -209,7 +209,7 @@ export const STEP_LABELS: Record<RunStep, RoutingLabel> = {
     name: "Plan project",
     description: "Brief → project plan: milestones in order, each with its epic",
   },
-  ideate: { name: "Ideate", description: "Idea → epic in Ideas and a spec draft PR" },
+  ideate: { name: "Shape an idea", description: "Idea → epic in Ideas and a spec draft PR" },
   summarize: { name: "Summarize", description: "A day's tickets and PRs → the digest's summary" },
   "plan-epic": {
     name: "Plan epic",
@@ -222,7 +222,7 @@ export const STEP_LABELS: Record<RunStep, RoutingLabel> = {
     description: "Chat turn on the project plan → updated draft milestones",
   },
   "ideate-chat": {
-    name: "Ideate chat",
+    name: "Shape an idea chat",
     description: "Chat turn on an idea → updated draft epic and spec",
   },
   "milestone-chat": {
@@ -292,8 +292,8 @@ export const UI_STEP_LABELS: Record<UiStep, RoutingLabel> = {
     description: "Inline: chat plans the milestones. Agent: a plan-project task drafts them.",
   },
   ideate: {
-    name: "Ideate",
-    description: "Inline: chat shapes an idea into an epic. Agent: an ideate task drafts it.",
+    name: "Shape an idea",
+    description: "Inline: chat shapes an idea into an epic. Agent: an agent task drafts it.",
   },
   refine: {
     name: "Refine (by hand)",
@@ -308,7 +308,7 @@ export const UI_STEP_LABELS: Record<UiStep, RoutingLabel> = {
   chat: {
     name: "Chat with Andy Intelligence",
     description:
-      "The chat you open from any item or the project. Inline: one model call answers in seconds. Agent: a read-only task on the repo answers in minutes (not built yet: until AI-649, Agent turns the chat off).",
+      "The chat you open from any item or the project. Inline: one model call answers in seconds. Agent: a read-only task on the repo answers in minutes (Agent isn't built yet, so it turns the chat off).",
   },
 };
 

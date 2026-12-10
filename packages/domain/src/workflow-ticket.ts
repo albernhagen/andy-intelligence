@@ -69,7 +69,7 @@ const TICKET_STEPS = [
   ["ready", "Ready"],
   ["build", "Build"],
   ["review", "Review"],
-  ["verify", "Verify"],
+  ["verify", "Post-deploy check"],
   ["done", "Done"],
 ] as const;
 
@@ -110,7 +110,7 @@ export function ticketWorkflow(t: TicketWorkflowInput, _now: Date): Workflow {
     return w({
       actor: "nobody",
       headline: "Done: deployed, not verified.",
-      next: "Its verify task checked none of its criteria (sign-in, a write, or not visible from outside). Check it on the deployed app if it matters.",
+      next: "Its post-deploy check checked none of its criteria (sign-in, a write, or not visible from outside). Check it on the deployed app if it matters.",
       done: true,
     });
   }

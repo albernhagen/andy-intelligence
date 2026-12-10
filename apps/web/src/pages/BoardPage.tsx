@@ -243,7 +243,7 @@ export function BoardPage() {
             aria-expanded={ideating}
             onClick={() => setIdeating((open) => !open)}
           >
-            Ideate
+            Shape an idea
           </Button>
         </div>
       </div>

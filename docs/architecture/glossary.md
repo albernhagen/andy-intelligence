@@ -2,7 +2,7 @@
 
 The only words for the system's concepts, one per concept (ADR-0058: Ticket model; ADR-0131: Milestones). UI, MCP tool descriptions, Claude prompts, docs, agent rules and tickets use these and nothing else. A `code name` differs only where the code is older; it stays in code, never in copy.
 
-**Banned synonyms** (ESLint `glossary/terms`, AI-635, fails any user-facing string in `apps/*/src` and `packages/*/src`): story, user story, slice → ticket; subtask → child ticket; work item → ticket; sprint → milestone; baseline → platform files; drift → out-of-date platform files; managed file → platform-owned file; seed file → starter file (AI-689); kept path or kept kind → owner-merge file; all-clean → Merge when green; gate → merge check; sync → update from main (AI-690); DoR or Definition of Ready → Ready checklist; dispatch → auto-build; executor → Runs on (the setting) or the platform; runner → your computer (local runner); harness → agent tool (AI-691). A word joined to a path or id (`baseline-config`, `platform/baseline/`), a string that is one lowercase word (except as a JSX attribute value, plain or in braces, or a copy key's value like `title:`, AI-706), a compared value and a log line are code, not copy. The list lives in `eslint.config.js`; add a word there when a new synonym shows up.
+**Banned synonyms** (ESLint `glossary/terms`, AI-635, fails any user-facing string in `apps/*/src` and `packages/*/src`): story, user story, slice → ticket; subtask → child ticket; work item → ticket; sprint → milestone; baseline → platform files; drift → out-of-date platform files; managed file → platform-owned file; seed file → starter file (AI-689); kept path or kept kind → owner-merge file; all-clean → Merge when green; gate → merge check; sync → update from main (AI-690); DoR or Definition of Ready → Ready checklist; dispatch → auto-build; executor → Runs on (the setting) or the platform; runner → your computer (local runner); harness → agent tool (AI-691); verify task → post-deploy check; scout → model check; ideate → shape an idea; catch-up → manual update (AI-692). Web copy also never cites a bare ADR or ticket number (`ADR-0217`, `AI-42`): say it in plain words or link the ticket (AI-693). A word joined to a path or id (`baseline-config`, `platform/baseline/`), a string that is one lowercase word (except as a JSX attribute value, plain or in braces, or a copy key's value like `title:`, AI-706), a compared value and a log line are code, not copy. The list lives in `eslint.config.js`; add a word there when a new synonym shows up.
 
 ## Planning
 
@@ -19,9 +19,9 @@ The only words for the system's concepts, one per concept (ADR-0058: Ticket mode
 | **Project plan**        | The ordered milestones drafted from the brief, for Andy's approval; approving creates them with one epic each.                           |
 | **Milestone interview** | Claude's chat with Andy on an approved milestone; it proposes epics and their child tickets (`stories` in code).                         |
 | **Epic breakdown**      | An epic's draft child tickets, for Andy's approval; approving creates them in Ideas.                                                     |
-| **Idea**                | Andy's free text for something new; Ideate turns it into an epic in Ideas and a spec draft.                                              |
+| **Idea**                | Andy's free text for something new; Shape an idea turns it into an epic in Ideas and a spec draft.                                              |
 | **Spec**                | `specs/<slug>.md` in the project's repo: what an epic builds.                                                                            |
-| **Candidate tickets**   | Rough ticket titles in a project plan or an ideate proposal (`slices` in code); refine cuts the real tickets.                            |
+| **Candidate tickets**   | Rough ticket titles in a project plan or a shape-an-idea proposal (`slices` in code); refine cuts the real tickets.                            |
 
 ## Stages
 
@@ -31,12 +31,17 @@ The only words for the system's concepts, one per concept (ADR-0058: Ticket mode
 
 | Term           | Meaning                                                                                                                        |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| **Step**       | What a model does: refine, plan, build, review, verify, … (`RunStep`). Settings → Models sets each step's tier.                |
+| **Step**       | What a model does: refine, plan, build, review, post-deploy check, … (`RunStep`). Settings → Models sets each step's tier.     |
 | **Agent task** | One step run by an agent on GitHub Actions or your computer (local runner) (`Run` in code).        |
 | **Chat turn**  | One direct Claude call in the web app (the `*-chat` steps); a step set to inline runs as one.                                  |
 | **Build plan** | The plan step's output: how a ticket will be built, approved before the build when the project's plan approval covers its size. |
 | **Findings**   | What a review produces (PR review, milestone review, weekly review), each with a severity.                                     |
 | **Tier**       | frontier, strong, fast, cheap: a step's or ticket's model class, routed to models per project.                                 |
+| **Post-deploy check** | After a deploy, an agent checks the live app against the ticket's acceptance criteria and moves it out of Verifying (`verify` step). |
+| **Model check**  | The weekly look for new or cheaper models (`scout` step).                                                                    |
+| **Shape an idea** | Turns an idea into an epic in Ideas and a spec draft, by chat or agent task (`ideate` step).                                 |
+
+Step ids (`verify`, `scout`, `ideate`), routes and stored fields keep their names; copy uses the names above (AI-692). The Verifying stage keeps its name.
 
 ## Ticket types
 
@@ -92,6 +97,7 @@ What andy-intelligence copies into every managed repo (AI-689). Code, routes, br
 | **Platform files**             | The workflows, check configs, agent settings and GitHub settings the platform copies into every managed repo; Project settings → Platform files. |
 | **Platform-owned file**        | A platform file the update PR replaces on every update; local edits are overwritten unless the project keeps its own.                    |
 | **Starter file**               | A file the platform adds once when missing (e.g. `design.md`); the repo owns it from then on.                                            |
+| **Manual update**              | A platform change a repo must adopt by hand, filed as a ticket "Manual update: …" (`catch-up` in code and `platform/baseline/catch-up.json`). |
 | **Out-of-date platform files** | A repo's platform files differ from the current version; the App's update PR brings them up to date.                                    |
 
 ## Failed tasks

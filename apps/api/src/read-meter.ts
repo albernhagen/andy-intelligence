@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { MiddlewareHandler } from "hono";
-import { routePath } from "hono/route";
+import type { Context, MiddlewareHandler } from "hono";
+import { matchedRoutes, routePath } from "hono/route";
 
 /**
  * Documents read, per request and per dispatch event (AI-315: Firestore reads still scale with
@@ -59,6 +59,19 @@ export function noteTool(name: string): void {
   if (request) request.tool = name.slice(0, 100);
 }
 
+/**
+ * The matched route's pattern (`/api/projects/:projectId/board`), not the raw path. The last
+ * match that isn't a wildcard: middleware (`*`, `/api/*`) and the web app's fallback (`/*`,
+ * registered after every route in `main.ts`) match too, and every line in production named the
+ * fallback (AI-709).
+ */
+function routeOf(c: Context): string {
+  const named = matchedRoutes(c)
+    .map((r) => r.path)
+    .filter((path) => !path.endsWith("*"));
+  return named.at(-1) ?? routePath(c, -1);
+}
+
 /** One INFO line per request that read anything: method, route, MCP tool, status, reads. */
 export function readMeterMiddleware(): MiddlewareHandler {
   return async (c, next) => {
@@ -71,8 +84,7 @@ export function readMeterMiddleware(): MiddlewareHandler {
         message: "request reads",
         component: "read-meter",
         method: c.req.method,
-        // The matched route's pattern (`/api/projects/:projectId/board`), not the raw path.
-        route: routePath(c, -1),
+        route: routeOf(c),
         ...(meter.tool ? { tool: meter.tool } : {}),
         status: c.res.status,
         reads: meter.reads,

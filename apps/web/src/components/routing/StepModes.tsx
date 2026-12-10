@@ -33,7 +33,7 @@ export function StepModes({
           Steps you start in the web app. Inline is a single Claude call that answers in seconds
           (needs the Claude API or the subscription&apos;s chat switch on); agent runs the
           step&apos;s agent task, which can read the repo and takes minutes. Build, fix, review,
-          verify, update from main and auto-refine always run as agents.
+          post-deploy check, update from main and auto-refine always run as agents.
         </p>
       </div>
       <ul className="divide-y divide-border rounded-lg border border-border bg-raised">

@@ -19,7 +19,6 @@ import {
   SystemReviewAlert,
 } from "@andy/contracts";
 import {
-  ALL_PROJECTS,
   matchesTicketFilter,
   type ProjectReadCache,
   type ProjectService,
@@ -292,9 +291,6 @@ const routes = {
 
 const notFound = (what: string) => ({ error: `${what} not found` });
 
-/** Longest the cached Needs-you answer is served with no change counted (AI-707, ADR-0028). */
-export const NEEDS_YOU_MAX_AGE_MS = 60_000;
-
 export function registerTicketRoutes(
   app: OpenAPIHono<AuthEnv>,
   tracker: WorkTracker,
@@ -507,9 +503,7 @@ export function registerTicketRoutes(
     // counter, so an unchanged poll reads that counter only. A minute at most: merge queues,
     // checks on GitHub and review alerts change without a bump.
     const view = `needs-you:${JSON.stringify(actor)}`;
-    const body = readCache
-      ? await readCache.get(ALL_PROJECTS, view, load, NEEDS_YOU_MAX_AGE_MS)
-      : await load();
+    const body = readCache ? await readCache.allProjects(view, load) : await load();
     return c.json(body, 200);
   });
   registerWorkerRoutes(app, service);

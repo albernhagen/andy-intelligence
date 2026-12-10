@@ -1,4 +1,5 @@
 import {
+  InMemoryConfigChangeStore,
   InMemoryMilestoneStore,
   InMemoryOAuthGrantStore,
   InMemoryProjectVersions,
@@ -54,6 +55,7 @@ async function setup(others: number) {
   const runs = countReads(new InMemoryRunStore());
   const versions = countReads(new InMemoryProjectVersions());
   const milestones = countReads(new InMemoryMilestoneStore());
+  const configChanges = countReads(new InMemoryConfigChangeStore());
   const grants = new InMemoryOAuthGrantStore();
   const app = createApp({
     projectAccess: ownerOnlyAccess(),
@@ -65,15 +67,18 @@ async function setup(others: number) {
     runs: runs.store,
     projectVersions: versions.store,
     milestones: milestones.store,
+    configChanges: configChanges.store,
     mcp: { publicUrl: PUBLIC_URL, grants, clients: new ClientMetadataResolver() },
   });
   const call = await mcpCaller(app, grants, `${PUBLIC_URL}/mcp`);
-  const reads = () => tracker.reads() + runs.reads() + versions.reads() + milestones.reads();
+  const reads = () =>
+    tracker.reads() + runs.reads() + versions.reads() + milestones.reads() + configChanges.reads();
   const reset = () => {
     tracker.reset();
     runs.reset();
     versions.reset();
     milestones.reset();
+    configChanges.reset();
   };
   const get = (path: string) =>
     Promise.resolve(app.request(path, { headers: { authorization: "Bearer andy" } })).then(
@@ -210,6 +215,38 @@ describe("reads per call (AI-222)", () => {
     s.reset();
     await s.get("/api/needs-you");
     expect(s.reads()).toBeGreaterThan(1);
+  });
+
+  it.each(["/api/roadmap", "/api/config-changes"])(
+    "GivenNothingChanged_When%sIsPolledAgain_ThenItReadsOneCounterAtAnySize",
+    async (path) => {
+      // AI-708: the roadmap poll was 14% of all reads (median 38 a call, up to 874).
+      const [small, large] = await readsAt(async (s) => {
+        await s.get(path);
+        s.reset();
+        await s.get(path);
+      });
+      expect(large).toBe(small);
+      expect(large).toBe(1);
+    },
+  );
+
+  it("GivenACachedRoadmap_WhenAMilestoneIsCreatedOverMcp_ThenTheNextPollShowsIt", async () => {
+    const s = await setup(3);
+    type All = { projects: { milestones: { name: string }[] }[] };
+    const titles = async () =>
+      ((await s.get("/api/roadmap")) as unknown as All).projects.flatMap((p) =>
+        p.milestones.map((m) => m.name),
+      );
+    expect(await titles()).toEqual([]);
+    const made = await s.call("create_milestone", {
+      project: "AI",
+      name: "First release",
+      outcome: "People can use it.",
+      reason: "Testing the cached roadmap.",
+    });
+    expect(made.isError).toBe(false);
+    expect(await titles()).toEqual(["First release"]);
   });
 
   it("GivenACachedBoard_WhenATicketChanges_ThenTheNextPollShowsIt", async () => {

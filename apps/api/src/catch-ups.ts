@@ -11,8 +11,8 @@ import { actorOf, type AuthEnv } from "./auth";
 import type { RouteModule } from "./services";
 
 /**
- * Platform catch-ups (AI-522, ADR-0204): the code-host source the domain's `CatchUps` reads, and
- * Start catch-up, the Baseline page's manual trigger (owner only; the same service as MCP
+ * Platform manual updates (AI-522, ADR-0204): the code-host source the domain's `CatchUps` reads, and
+ * Start manual update, the Baseline page's manual trigger (owner only; the same service as MCP
  * `start_catch_up`). No cap of its own: each start is Andy's click (ADR-0191).
  */
 
@@ -103,9 +103,9 @@ const startCatchUp = createRoute({
     body: { content: { "application/json": { schema: StartCatchUpRequest } }, required: true },
   },
   responses: {
-    201: json(CatchUpView, "The catch-up ticket, in Up next"),
-    403: json(ErrorBody, "Only the owner opens a catch-up"),
-    404: json(ErrorBody, "Unknown project or catch-up"),
+    201: json(CatchUpView, "The manual update ticket, in Up next"),
+    403: json(ErrorBody, "Only the owner opens a manual update"),
+    404: json(ErrorBody, "Unknown project or manual update"),
     409: json(ErrorBody, "Already done, or doesn't apply here"),
     422: json(ErrorBody, "A ticket for it is already open, or no managed repo"),
   },

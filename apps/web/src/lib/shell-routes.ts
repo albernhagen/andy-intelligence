@@ -83,18 +83,17 @@ export function shellLinks(scope: Scope, pathname = ""): { label: string; to: st
 export const REACHED_OTHERWISE: Readonly<Record<string, string>> = {
   "/": "redirects to the remembered scope's inbox",
   "/all": "redirects to /all/inbox",
-  "/projects": "opens the current project's settings, or offers a first project (AI-46)",
-  "/p/$projectId/ready": "redirects to the board's Ready lane (AI-343)",
-  "/p/$projectId/digest": "redirects to What's new (AI-341)",
-  "/p/$projectId/settings/$section": "redirects to the settings section's hash (AI-695)",
+  "/projects": "opens the current project's settings, or offers a first project",
+  "/p/$projectId/ready": "redirects to the board's Ready lane",
+  "/p/$projectId/digest": "redirects to What's new",
+  "/p/$projectId/settings/$section": "redirects to the settings section's hash",
   "/p/$projectId/t/$ticketRef":
     "a ticket: the palette finds it by key or title, or a card opens it",
   "/p/$projectId/runs/$runId": "an agent task: opened from its ticket's Activity",
   "/p/$projectId/m/$milestoneId":
-    "a milestone: its roadmap row, an epic panel's milestone chip, or the board's milestone groups (AI-405)",
-  "/p/$projectId/setup":
-    "a new project's setup: Add project opens it, and the board's setup bar (AI-373)",
+    "a milestone: its roadmap row, an epic panel's milestone chip, or the board's milestone groups",
+  "/p/$projectId/setup": "a new project's setup: Add project opens it, and the board's setup bar",
   "/p/$projectId/brief":
-    "the project brief: the Roadmap header's Brief link and Project settings → Setup (AI-484)",
+    "the project brief: the Roadmap header's Brief link and Project settings → Setup",
   "/settings/github/callback": "GitHub's return address after connecting",
 };
