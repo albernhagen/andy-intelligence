@@ -1,6 +1,6 @@
 import type { DispatchDecision, LastDispatch } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
-import { MAX_ACTIVE_RUNS_GLOBAL } from "./dispatch-caps";
+import { MAX_ACTIVE_RUNS_GLOBAL, MAX_ACTIVE_RUNS_QUOTA_UNKNOWN } from "./dispatch-caps";
 import { MAX_PROJECTS_WOKEN_PER_RUN_END, dispatchOrder, wakeAfterRunEnd } from "./dispatch-order";
 
 const at = (minute: number) => new Date(Date.UTC(2026, 10, 12, 0, minute)).toISOString();
@@ -98,16 +98,21 @@ describe("dispatchOrder", () => {
 
   it("GivenThreeProjectsWaiting_WhenSlotsFree_ThenTheyTakeTurnsLongestWaitingFirst", () => {
     const starts = simulate(["A", "B", "C"], 12).slice(MAX_ACTIVE_RUNS_GLOBAL);
-    // A frees the first slots: B (waiting since before C), then C. Once each holds a run, the
-    // project that waited longest takes each freed slot: a round robin, none left out.
-    expect(starts.join("")).toBe("BCBCABCABCAB");
+    // A frees the first slots, which alternate B (waiting since before C), then C. Once each holds
+    // a run, the project that waited longest takes each freed slot: a round robin, none left out.
+    expect(starts.join("")).toBe("BCBCBCBCABCA");
   });
 });
 
 describe("wakeAfterRunEnd", () => {
   /** `free` slots are open after the run's end; each dispatched project takes one if any is left. */
-  function wire(projects: ReturnType<typeof project>[], free: number, takers = new Set<string>()) {
-    let active = MAX_ACTIVE_RUNS_GLOBAL - free;
+  function wire(
+    projects: ReturnType<typeof project>[],
+    free: number,
+    takers = new Set<string>(),
+    cap = MAX_ACTIVE_RUNS_GLOBAL,
+  ) {
+    let active = cap - free;
     const calls: [string, boolean][] = [];
     return {
       calls,
@@ -116,9 +121,10 @@ describe("wakeAfterRunEnd", () => {
           freedBy,
           listProjects: async () => projects,
           globalActive: async () => active,
+          globalCap: async () => cap,
           dispatch: async (id, wakeWaiters) => {
             calls.push([id, wakeWaiters]);
-            if (takers.has(id) && active < MAX_ACTIVE_RUNS_GLOBAL) active++;
+            if (takers.has(id) && active < cap) active++;
           },
         }),
     };
@@ -169,5 +175,25 @@ describe("wakeAfterRunEnd", () => {
     const { calls, wake } = wire(projects, 1, new Set(["B", "R"]));
     expect(await wake("A")).toEqual(["B"]);
     expect(calls.map(([id]) => id)).toEqual(["B", "A"]);
+  });
+
+  describe("at the cap for unknown quota (AI-722)", () => {
+    const projects = () => [project("A", "started", 0), project("B", "global_cap", 1)];
+
+    it("GivenTheUnknownCapWasFullBeforeTheEnd_WhenARunEnds_ThenTheWaiterIsOfferedTheSlotFirst", async () => {
+      // 3 in flight after the end, cap 4: the cap was full, so others go first.
+      const { calls, wake } = wire(projects(), 1, new Set(["B"]), MAX_ACTIVE_RUNS_QUOTA_UNKNOWN);
+      expect(await wake("A")).toEqual(["B"]);
+      expect(calls).toEqual([
+        ["B", false],
+        ["A", false],
+      ]);
+    });
+
+    it("GivenTwoFreeUnderTheUnknownCap_WhenARunEnds_ThenOnlyTheFreeingProjectIsDispatched", async () => {
+      const { calls, wake } = wire(projects(), 2, new Set(["B"]), MAX_ACTIVE_RUNS_QUOTA_UNKNOWN);
+      expect(await wake("A")).toEqual([]);
+      expect(calls).toEqual([["A", true]]);
+    });
   });
 });
