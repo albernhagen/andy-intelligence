@@ -10,11 +10,11 @@ What the baseline writes (`platform/baseline/manifest.json`; AI-495 corrected th
 AGENTS.md                         # seed: rules for all agents (CLAUDE.md symlink)
 design.md                         # seed: UI design file (ADR-0132)
 docs/security/threat-model.md     # seed: living threat model + open risks (§9.1)
-docs/glossary.md                  # seed: one term per domain concept; lint `glossary` option (AI-635)
+docs/glossary/                    # seed: one file per term (AI-728), `scripts/glossary.mjs` prints it and feeds lint `glossary` (AI-635)
 .github/CODEOWNERS                # seed: kept paths only (ADR-0124); code-owner review set, not enforced (AI-380); no `*` line
 .github/workflows/                # managed: thin callers → platform composite actions, pinned by SHA (ADR-0038)
 .github/dependabot.yml, .github/pull_request_template.md, .prettierrc.json, lefthook.yml,
-.claude/settings.json, scripts/format-edited-file.mjs   # managed
+.claude/settings.json, scripts/format-edited-file.mjs, scripts/glossary.mjs   # managed
 scripts/eslint-split.mjs          # managed, pnpm workspaces only (`ifRepoHas`, AI-681)
 docs/plain-writing.md             # managed: how agents write PRs, tickets and docs (AI-686)
 docs/pre-push-review.md           # managed: review your own diff before the first push (AI-724)

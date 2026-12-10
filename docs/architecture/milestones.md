@@ -5,7 +5,7 @@ Overview and reading map: [ARCHITECTURE.md](ARCHITECTURE.md). Section numbers ma
 ## 12. Milestones (v1.x)
 
 ### How milestones are built: epics and tickets
-Terms: [`glossary.md`](glossary.md). **Each milestone's epics and tickets** (scope, size, blockers, Done when) live in project `AI`: the roadmap (`/p/ai/roadmap`, MCP `roadmap`) lists milestones and their epics; MCP `milestone_map` lists each epic's tickets. This page keeps each milestone's scope and Done when.
+Terms: [`glossary/`](glossary/README.md). **Each milestone's epics and tickets** (scope, size, blockers, Done when) live in project `AI`: the roadmap (`/p/ai/roadmap`, MCP `roadmap`) lists milestones and their epics; MCP `milestone_map` lists each epic's tickets. This page keeps each milestone's scope and Done when.
 
 **With itself (ADR-0047):** 1. track work as tickets in project `AI` now; 2. S tickets built by the control plane once M1: First end-to-end flow is done; 3. most work, including parallel waves, once M5: Multi-project in parallel is done. Trust-boundary work (auth, IAM, Terraform, workflows, review gates) and deploy-breaking changes stay in interactive sessions.
 

@@ -65,6 +65,7 @@ export const BASELINE_FILES = [
   "lefthook.yml",
   ".claude/settings.json",
   "scripts/format-edited-file.mjs",
+  "scripts/glossary.mjs",
   "docs/plain-writing.md",
   "docs/pre-push-review.md",
 ] as const;

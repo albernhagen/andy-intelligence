@@ -104,6 +104,7 @@
     { "path": "lefthook.yml", "from": "lefthook.yml" },
     { "path": ".claude/settings.json", "from": ".claude/settings.json" },
     { "path": "scripts/format-edited-file.mjs", "from": "scripts/format-edited-file.mjs" },
+    { "path": "scripts/glossary.mjs", "from": "scripts/glossary.mjs" },
     { "path": "docs/plain-writing.md", "from": "platform/procedures/plain-writing.md" },
     { "path": "docs/pre-push-review.md", "from": "platform/procedures/pre-push-review.md" },
     {
@@ -117,7 +118,16 @@
     { "path": "AGENTS.md", "from": "template/AGENTS.md.template" },
     { "path": ".github/CODEOWNERS", "from": "template/.github/CODEOWNERS" },
     { "path": "docs/security/threat-model.md", "from": "template/docs/security/threat-model.md" },
-    { "path": "docs/glossary.md", "from": "template/docs/glossary.md" },
+    {
+      "path": "docs/glossary/README.md",
+      "from": "template/docs/glossary/README.md",
+      "group": "glossary"
+    },
+    {
+      "path": "docs/glossary/terms/README.md",
+      "from": "template/docs/glossary/terms/README.md",
+      "group": "glossary"
+    },
     { "path": "design.md", "from": "template/design.md" },
     { "path": ".terraform-version", "from": ".terraform-version", "deployKind": "cloud-run" },
     {
