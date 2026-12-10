@@ -263,6 +263,11 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
     headline: "Its platform fix is Done; the build didn't restart",
     nextStep: "Start the build here once the note's reason is settled.",
   },
+  deploy_fix: {
+    headline: "A deploy failed and its fix task didn't start",
+    nextStep:
+      "Open the failed deploy run from the note, then start the fix build here, or fix the deploy by hand.",
+  },
 };
 
 /**
@@ -528,6 +533,12 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
     action: { kind: "start", step: "build", label: "Start build" },
     restart: "may_repeat",
     group: "platform",
+  },
+  // AI-726: the fix's own build carries what settles it, like a red main's.
+  deploy_fix: {
+    action: { kind: "start", step: "build", label: "Start fix build" },
+    restart: "helps",
+    group: "failed",
   },
 };
 

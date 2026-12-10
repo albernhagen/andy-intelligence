@@ -340,6 +340,8 @@ export const NeedsYouCause = z.enum([
   "platform_fix",
   /** Its platform fix is Done but its build couldn't start again (AI-654). */
   "platform_restart",
+  /** A failed deploy on main filed this fix and its task couldn't start (cap, builds off) (AI-726). */
+  "deploy_fix",
 ]);
 export type NeedsYouCause = z.infer<typeof NeedsYouCause>;
 
@@ -1595,6 +1597,13 @@ export const WorkflowRun = z.object({
   headBranch: z.string().nullable(),
   headSha: z.string().min(1),
   url: z.url(),
+  /**
+   * The workflow file, e.g. `.github/workflows/deploy.yml` (AI-726); absent when not known
+   * (events recorded before it).
+   */
+  path: z.string().max(300).optional(),
+  /** The run is on the repo's default branch (AI-726); absent when not known. */
+  onDefaultBranch: z.boolean().optional(),
 });
 export type WorkflowRun = z.infer<typeof WorkflowRun>;
 
