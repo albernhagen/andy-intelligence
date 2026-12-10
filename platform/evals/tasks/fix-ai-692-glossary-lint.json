@@ -1,0 +1,30 @@
+{
+  "id": "fix-ai-692-glossary-lint",
+  "step": "fix",
+  "project": "AI",
+  "why": "A PR turned red by main: a merge brought in copy that the PR's own new glossary rule bans. The fix is one word; tests that the fix task reads the log and changes only that.",
+  "baseSha": "4fdcf9d5cda98fd10c9c403e25c4737a0b519b8a",
+  "knownGoodSha": "deb9752c153d80fe23cec43ce89d205058777970",
+  "ticket": {
+    "key": "AI-692",
+    "type": "chore",
+    "title": "Rename step names to plain names",
+    "body": "Words people read only. Verify → post-deploy check; scout → model check; ideate → shape an idea; catch-up → manual update (ticket titles \"Catch up: …\" → \"Manual update: …\"). Run step ids (`verify`, `scout`, `ideate`), catch-up ids and stored fields stay.",
+    "acceptanceCriteria": [
+      "The web UI, MCP tool descriptions, emails and new ticket titles shall say \"post-deploy check\", \"model check\", \"shape an idea\" and \"manual update\" instead of verify, scout, ideate and catch-up",
+      "The glossary lint shall flag the old words in user-facing strings",
+      "IF a run step id or catch-up id uses an old word THEN it shall stay unchanged"
+    ],
+    "size": "M"
+  },
+  "fix": {
+    "pullRequest": 716,
+    "branch": "claude/ai-692-step-names-1796855561",
+    "failedChecks": [
+      {
+        "name": "check",
+        "log": "> andy-intelligence@ lint /home/runner/work/andy-intelligence/andy-intelligence\n> node scripts/managed-parity.mjs && node scripts/gen-exports.mjs && pnpm --filter @andy/web -s gen:api && node scripts/eslint-split.mjs && knip && prettier --check .\n\neslint packages/domain\n\n/home/runner/work/andy-intelligence/andy-intelligence/packages/domain/src/builds.ts\n  253:46  error  'executor' is not a glossary term: say 'Runs on' (the project glossary)  glossary/terms\n\n✖ 1 problem (1 error, 0 warnings)\n\n ELIFECYCLE  Command failed with exit code 1."
+      }
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "id": "build-ai-787-retry-stopped-update",
+  "step": "build",
+  "project": "AI",
+  "why": "A rule change that needs a new ADR, docs and a stored marker so a retry happens once: tests whether the agent ships the docs with the code and avoids a retry loop.",
+  "baseSha": "2a4f221e14d454cb7a786c94c5a0f49e6c3ac8cc",
+  "knownGoodSha": "39f6ccbc0ba6536f5973b849ef6b58d8f811845b",
+  "ticket": {
+    "key": "AI-787",
+    "type": "bug",
+    "title": "Retry an update from main once after a platform fault stopped it",
+    "body": "Split from AI-786. A head that an update from main stopped on stays stopped forever (ADR-0083, ADR-0246: \"no sync starts on that head again\"). When the stop came from a platform fault (PR 759: syncs failed their checks in the build sandbox), the PR never gets another try until someone pushes.\n\nAndy decided (Dec 10): yes, one more try per stopped head after 24 hours, never a loop. Needs a new ADR amending ADR-0083/0246's rule. Record the retry (e.g. on the stopped sync run or prSync) so a second stop on the same head is final. Update the comments in packages/contracts/src/entities/sync.ts and packages/domain/src/runs/report.ts that describe the stop rule, and platform/procedures/sync.md (kept path).",
+    "acceptanceCriteria": [
+      "WHEN a head stopped more than 24 hours ago still conflicts, the system shall start one more update from main on it.",
+      "WHEN that retry also stops, the system shall not start another on the same head."
+    ],
+    "size": "S"
+  },
+  "hiddenTests": ["packages/domain/src/sync-runs.test.ts"]
+}
