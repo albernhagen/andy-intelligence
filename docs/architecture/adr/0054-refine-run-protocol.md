@@ -1,6 +1,6 @@
 ---
 title: "Refine runs: self-starting, output checked, questions once per run"
-status: accepted, amended by 0073, 0075
+status: accepted, amended by 0073, 0075, 0250
 date: 2026-11-04
 ---
 
