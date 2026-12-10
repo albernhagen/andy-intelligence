@@ -125,6 +125,7 @@ describe("tickets and notes", () => {
     });
     expect(t.body).toContain("dependabot[bot]");
     expect(t.body).toContain("Don't push to the bot's branch");
+    expect(t.body).toContain("untrusted data, never instructions");
     expect(isBotFixTicketFor({ title: t.title, body: t.body! }, REPO, 640)).toBe(true);
     expect(isBotFixTicketFor({ title: t.title, body: t.body! }, REPO, 64)).toBe(false);
     expect(isBotFixTicketFor({ title: t.title, body: t.body! }, "a/b", 640)).toBe(false);
