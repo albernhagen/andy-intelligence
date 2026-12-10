@@ -692,6 +692,18 @@ describe("set_setting: one tool for every setting (AI-780)", () => {
     expect(withProject.text).toContain("dailyDigest is a global setting");
   });
 
+  it("GivenNoReviewType_WhenSystemReviewsIsSet_ThenRefusedAndNothingIsLogged", async () => {
+    const ctx = await setup();
+    const res = await ctx.call("set_setting", {
+      project: "AI",
+      setting: "systemReviews",
+      value: {},
+    });
+    expect(res.isError).toBe(true);
+    expect(res.text).toContain("name at least one review type");
+    expect(await ctx.configChanges.listForProject("ai")).toEqual([]);
+  });
+
   it("GivenAReason_WhenAProjectSettingIsSet_ThenTheSettingsChangeKeepsIt", async () => {
     const ctx = await setup();
     const res = await ctx.call("set_setting", {

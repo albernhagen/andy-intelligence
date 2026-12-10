@@ -162,6 +162,7 @@ const systemReviewSwitches = z
       z.ZodOptional<z.ZodBoolean>
     >,
   )
+  .refine((v) => Object.keys(v).length > 0, { message: "name at least one review type" })
   .describe(
     `Review types to switch, e.g. {"architecture": false}; types left out stay. Types: ${WEEKLY_REVIEW_TYPES.join(", ")} (runs weekly today: ${LIVE_WEEKLY_REVIEW_TYPES.join(", ")}).`,
   );
@@ -170,7 +171,7 @@ export const SETTINGS = {
   autonomy: def({
     scope: "project",
     value: ProjectAutonomy.describe(AUTONOMY_LEVELS.join(", ")),
-    text: `How much runs without Andy; one level writes every automation switch in one settings change. ${AUTONOMY_LEVELS_TEXT} ${AUTONOMY_ALWAYS_YOURS} A level whose merge mode is looser than the one in force is refused here: pick it on the settings page.`,
+    text: `How much runs without Andy (the change log names the level; the call's \`reason\` is not used); one level writes every automation switch in one settings change. ${AUTONOMY_LEVELS_TEXT} ${AUTONOMY_ALWAYS_YOURS} A level whose merge mode is looser than the one in force is refused here: pick it on the settings page.`,
     apply: async (call, level) => {
       const p = await call.deps.projects.setAutonomy(projectOf(call), level, by(call.deps), {
         onlyTighten: true,
@@ -457,11 +458,12 @@ export const SETTINGS = {
       .describe("{kind, id, state, reason?}: state follow, off or keep-local."),
     text: "One platform file or rule's state, as its row in Settings → Platform files. Refused for a security-floor item or an item `get_baseline_config` doesn't list. Returns the config.",
     available: (deps) => Boolean(deps.baselineConfig),
-    apply: ({ deps, projectId }, { kind, id, state, reason }) =>
-      need(deps.baselineConfig, "platform files").setItem(
-        projectOf({ deps, projectId, reason: undefined }),
-        { kind, id, state, reason: reason ?? null },
-        deps.actor,
+    // The value's reason, else the call's: either explains the deviation.
+    apply: (call, { kind, id, state, reason }) =>
+      need(call.deps.baselineConfig, "platform files").setItem(
+        projectOf(call),
+        { kind, id, state, reason: reason ?? call.reason ?? null },
+        call.deps.actor,
       ),
   }),
   catchUpSkip: def({
@@ -469,17 +471,23 @@ export const SETTINGS = {
     value: z
       .strictObject({
         catchUp: CatchUpId.describe("`catchUps[].id` from `get_baseline_config`."),
-        reason: z.string().max(BASELINE_REASON_MAX).nullable().describe("null: stop skipping."),
+        reason: z
+          .string()
+          .max(BASELINE_REASON_MAX)
+          .nullable()
+          .describe(
+            "Why it doesn't apply; null: stop skipping. The call's `reason` is not used here.",
+          ),
       })
       .describe("{catchUp, reason}."),
     text: 'Marks a platform manual update "not for this project" with a reason, or stops skipping it. Returns the config.',
     available: (deps) => Boolean(deps.baselineConfig),
-    apply: ({ deps, projectId }, { catchUp, reason }) =>
-      need(deps.baselineConfig, "platform files").setCatchUpSkip(
-        projectOf({ deps, projectId, reason: undefined }),
+    apply: (call, { catchUp, reason }) =>
+      need(call.deps.baselineConfig, "platform files").setCatchUpSkip(
+        projectOf(call),
         catchUp,
         reason,
-        deps.actor,
+        call.deps.actor,
       ),
   }),
 } satisfies Record<string, SettingDef>;

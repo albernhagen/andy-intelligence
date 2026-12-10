@@ -181,6 +181,17 @@ describe("Settings parity: every web setting has an MCP way to set it (AI-780)",
     ]);
   });
 
+  it("GivenANewSettingsRouteUsingSetSettingButNamingNoSetting_WhenChecked_ThenItFails", () => {
+    const entry: ParityEntry = {
+      action: "Set the theme",
+      routes: ["PUT /api/projects/:projectId/theme"],
+      tools: ["set_setting"],
+    };
+    expect(settingsGaps(fields, SETTING_NAMES, [...PARITY, entry])).toEqual([
+      "Set the theme: uses set_setting but names no setting",
+    ]);
+  });
+
   it("GivenACatalogSettingNoActionClaims_WhenChecked_ThenItFails", () => {
     expect(settingsGaps(fields, [...SETTING_NAMES, "boardTheme"], PARITY)).toEqual([
       "boardTheme: in set_setting but in no action",

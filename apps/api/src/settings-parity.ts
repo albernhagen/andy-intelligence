@@ -12,7 +12,7 @@ export const WEB_ONLY_SETTINGS: Readonly<Record<string, string>> = {
 /**
  * What breaks settings parity (AI-780): a web setting with no MCP way to set it, an entry naming a
  * setting `set_setting` doesn't have, a catalog setting no action claims, or an entry with
- * settings but not `set_setting`. `fields`: the keys the web's PATCH accepts.
+ * settings but not `set_setting` (or the reverse). `fields`: the keys the web's PATCH accepts.
  */
 export function settingsGaps(
   fields: readonly string[],
@@ -32,8 +32,12 @@ export function settingsGaps(
       claimed.add(s);
       if (!catalog.includes(s)) gaps.push(`${e.action}: ${s} is not a set_setting setting`);
     }
-    if ((e.settings?.length ?? 0) > 0 && !e.tools.includes("set_setting")) {
+    const named = (e.settings?.length ?? 0) > 0;
+    if (named && !e.tools.includes("set_setting")) {
       gaps.push(`${e.action}: names settings but not set_setting`);
+    }
+    if (!named && e.tools.includes("set_setting")) {
+      gaps.push(`${e.action}: uses set_setting but names no setting`);
     }
   }
   for (const s of catalog) {
