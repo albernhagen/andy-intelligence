@@ -19,6 +19,7 @@ import { WorkflowExecutor } from "./test-executor";
 import {
   WEEKLY_REVIEW_STARTS_PER_PASS,
   WeeklyReviewService,
+  finishedCutoff,
   finishedMilestone,
   nextPassAt,
   weekOf,
@@ -491,6 +492,50 @@ describe("weekly system reviews (AI-588)", () => {
       expect(run.prompt).toContain('"key":"TRL-1"');
       // Only approved milestones are read.
       expect(listTickets).toHaveBeenCalledTimes(1);
+    });
+
+    it("GivenThePreviousRun_WhenTheCutoffIsWorkedOut_ThenItStartsWhenThatTaskCouldHaveStarted", () => {
+      const now = new Date("2026-12-10T12:00:00.000Z");
+      // Back by the 30-minute run timeout: a milestone that finished while that task ran is named.
+      expect(finishedCutoff("2026-12-08T10:00:00.000Z", now)).toBe("2026-12-08T09:30:00.000Z");
+      // No earlier run of the type: the last 7 days.
+      expect(finishedCutoff(null, now)).toBe("2026-12-03T12:00:00.000Z");
+    });
+
+    it("GivenSixFinishedMilestones_WhenThePassStartsAReview_ThenTheNewestFiveAreNamedOldestFirst", async () => {
+      const ids = ["m1", "m2", "m3", "m4", "m5", "m6"];
+      weekly = make({
+        tracker: {
+          listProjects: () => tracker.listProjects(),
+          listTickets: async (_p: string, f?: { milestoneId?: string }) => {
+            const i = ids.indexOf(f?.milestoneId ?? "");
+            return [epic({ milestoneId: ids[i], updatedAt: `2026-12-0${i + 4}T10:00:00.000Z` })];
+          },
+        },
+        milestones: {
+          list: async () => ids.map((id) => milestone({ id, name: id.toUpperCase() })),
+        },
+      });
+      await weekly.pass();
+
+      const data = (await activeRun()).prompt ?? "";
+      expect(data).not.toContain('"name":"M1"');
+      for (const name of ["M2", "M3", "M4", "M5", "M6"]) expect(data).toContain(`"name":"${name}"`);
+      expect(data.indexOf('"name":"M2"')).toBeLessThan(data.indexOf('"name":"M6"'));
+    });
+
+    it("GivenMoreThanTwentyApprovedMilestones_WhenThePassRuns_ThenNoneAreReadAndTheReviewStarts", async () => {
+      const listTickets = vi.fn(async () => [epic()]);
+      weekly = make({
+        tracker: { listProjects: () => tracker.listProjects(), listTickets },
+        milestones: {
+          list: async () => Array.from({ length: 21 }, (_, i) => milestone({ id: `m${i}` })),
+        },
+      });
+      await weekly.pass();
+
+      expect((await activeRun()).prompt).toContain('"finishedMilestones":[]');
+      expect(listTickets).not.toHaveBeenCalled();
     });
 
     it("GivenTheMilestonesCannotBeRead_WhenThePassRuns_ThenTheReviewStillStartsNamingNone", async () => {

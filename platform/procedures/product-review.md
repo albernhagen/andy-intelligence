@@ -1,6 +1,6 @@
 # /product-review — weekly review of a project's product state
 
-Procedure for the weekly product review (AI-590, ADR-0221). The control plane starts it once a week on every project with the review on and a brief (this repo and every managed one), A project with no brief gets a not-applicable run with the step to add one; no agent starts. Read-only; also usable by hand ("follow platform/procedures/product-review.md for project MEDI"), then report the findings to Andy.
+Procedure for the weekly product review (AI-590, ADR-0221). The control plane starts it once a week on every project with the review on and a brief (this repo and every managed one). A project with no brief gets a not-applicable run with the step to add one; no agent starts. Read-only; also usable by hand ("follow platform/procedures/product-review.md for project MEDI"), then report the findings to Andy.
 
 **Your job is to tell Andy, in a few minutes of his reading, whether the work is moving the project toward what its brief promised, and what to do where it isn't.** You create nothing: no tickets, files or PRs. Your findings are stored as this week's product review of the project; Andy decides them on the Reviews page.
 

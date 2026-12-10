@@ -61,6 +61,7 @@ export const WEEKLY_REVIEW_STARTS_PER_WEEK = 2;
 export const WEEKLY_REVIEW_STARTS_PER_PASS = 5;
 /** Each task's caps (ADR-0028): read-only, so turns bound its cost. */
 export const WEEKLY_REVIEW_RUN = { maxTurns: 80, timeoutMinutes: 30 } as const;
+
 /** Runs read per project per pass to count the week's starts; more fails closed (no start). */
 const ENDED_RUNS_READ_MAX = 200;
 /** The previous run's findings the prompt carries, so the reviewer can say what changed. */
@@ -72,6 +73,20 @@ const FINISHED_MILESTONE_EPICS_MAX = 20;
 const APPROVED_MILESTONES_READ_MAX = 20;
 /** With no previous run of the type, milestones finished in this many days are named. */
 const FINISHED_LOOKBACK_DAYS = 7;
+
+/**
+ * Where "finished since the last review" starts. The last result landed at
+ * `ranAt`, but its input was built when its task started, up to the run timeout
+ * earlier, so the cutoff moves back by that much: a milestone that finished
+ * while the last task ran is named again rather than never. No earlier run: the
+ * last 7 days.
+ */
+export function finishedCutoff(previousRanAt: string | null, now: Date): string {
+  const back = previousRanAt
+    ? Date.parse(previousRanAt) - WEEKLY_REVIEW_RUN.timeoutMinutes * 60_000
+    : now.getTime() - FINISHED_LOOKBACK_DAYS * 86_400_000;
+  return new Date(back).toISOString();
+}
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object) {
   console.log(JSON.stringify({ severity, message, component: "weekly-reviews", ...fields }));
@@ -480,9 +495,7 @@ export class WeeklyReviewService {
       return { ...base, outcome: "not_applicable", reason: prep.reason };
     }
     if (passFull) return { ...base, outcome: "pass_cap" };
-    const since =
-      previous?.ranAt ??
-      new Date(now.getTime() - FINISHED_LOOKBACK_DAYS * 86_400_000).toISOString();
+    const since = finishedCutoff(previous?.ranAt ?? null, now);
     const prompt = weeklyReviewPrompt({
       project,
       repo,
