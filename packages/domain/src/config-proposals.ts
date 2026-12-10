@@ -347,7 +347,13 @@ export class ConfigProposals {
     if (this.autoSweeping.has(projectId)) return null;
     this.lastAutoSweep.set(projectId, nowMs);
     this.autoSweeping.add(projectId);
-    const sweeping = this.run(projectId).finally(() => this.autoSweeping.delete(projectId));
+    const sweeping = this.run(projectId);
+    // AI-717: Autopilot's pass runs once the sweep is done, outside the time box, so a slow
+    // pass never fails the sweep and a sweep that outlasts the time box still gets its pass.
+    const passed = sweeping
+      .then(() => this.afterSweep?.(projectId))
+      .catch(() => undefined)
+      .finally(() => this.autoSweeping.delete(projectId));
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new Error("timed out")), this.limits.autoSweepTimeoutMs);
@@ -366,8 +372,7 @@ export class ConfigProposals {
     } finally {
       clearTimeout(timer);
     }
-    // AI-717: Autopilot's pass runs after the time box, so a slow pass never fails the sweep.
-    await this.afterSweep?.(projectId);
+    await passed;
     return swept;
   }
 

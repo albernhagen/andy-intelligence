@@ -401,6 +401,45 @@ describe("ConfigProposals", () => {
     }
   });
 
+  it("GivenASweepThatOutlastsTheTimeout_WhenItFinishes_ThenTheStepAfterTheSweepStillRuns", async () => {
+    vi.useFakeTimers();
+    try {
+      const { service, findings, projectId, repeated } = await setup();
+      let release: () => void = () => {};
+      const slow = new Promise<void>((resolve) => (release = resolve));
+      const real = findings.recent.bind(findings);
+      vi.spyOn(findings, "recent").mockImplementation(async (...args) => {
+        await slow;
+        return real(...args);
+      });
+      findings.add(...repeated("missing-test"));
+      const after = vi.fn(async () => {});
+      service.onSwept(after);
+
+      const swept = service.autoSweep(projectId);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await swept).toBeNull();
+      expect(after).not.toHaveBeenCalled();
+
+      release();
+      await vi.waitFor(() => expect(after).toHaveBeenCalledWith(projectId));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("GivenASweep_WhenItFinishesInTime_ThenTheStepAfterTheSweepRunsBeforeItReturns", async () => {
+    const { service, findings, projectId, repeated } = await setup();
+    findings.add(...repeated("missing-test"));
+    const after = vi.fn(async () => {});
+    service.onSwept(after);
+
+    await service.autoSweep(projectId);
+    expect(after).toHaveBeenCalledTimes(1);
+    await service.sweep(projectId);
+    expect(after).toHaveBeenCalledTimes(2);
+  });
+
   it("GivenAnUnknownProject_WhenAutoSwept_ThenNullAndNoThrow", async () => {
     const { service } = await setup();
 
