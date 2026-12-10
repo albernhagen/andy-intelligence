@@ -15,7 +15,9 @@ import {
   maySync,
   pullRequestNumber,
   syncPendingFor,
+  sessionStoppedHead,
   syncsInLastDay,
+  syncsOfPrInLastDay,
 } from "./sync-runs";
 import { syncWaiting } from "./status-line";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
@@ -128,6 +130,50 @@ describe("SyncRuns", () => {
       commits: { items: [], complete: true },
     });
     return { ticket, build: (await store.get(run.id))! };
+  }
+
+  /** AI-715: a ticket a Claude session works on, with its PR #`n` on `branch` linked, no build run. */
+  async function sessionPr(
+    n: number,
+    head: string,
+    { branch = "claude/project-thread-x", draft = false, stage = "ready_for_review" } = {},
+  ) {
+    const ticket = await tracker.createTicket(projectId, { title: `Session ${n}` }, "andy");
+    for (const to of ["ready", "in_progress", "ready_for_review"] as const) {
+      await tracker.updateTicket(
+        projectId,
+        ticket.id,
+        { stage: { to, forced: true, reason: null } },
+        "andy",
+      );
+      if (to === stage) break;
+    }
+    const url = `${REPO.url}/pull/${n}`;
+    await tracker.linkPullRequest(
+      projectId,
+      ticket.id,
+      { number: n, url, state: "open" },
+      "system",
+    );
+    host.pullRequests.set(n, {
+      pullRequest: {
+        number: n,
+        state: "open",
+        draft,
+        title: ticket.title,
+        bodyFirstLine: "",
+        fromFork: false,
+        intoDefaultBranch: true,
+        headRef: branch,
+        headSha: head,
+        baseRef: "main",
+        url,
+      },
+      files: { items: [], complete: true },
+      checks: { items: [], complete: true },
+      commits: { items: [], complete: true },
+    });
+    return { ticket, url };
   }
 
   const syncRunsOf = async (ticketId: string) =>
@@ -337,6 +383,142 @@ describe("SyncRuns", () => {
     now = new Date(now.getTime() + 24 * 3_600_000 + 1);
     await sync.next(projectId);
     expect(await syncRunsOf(pr.ticket.id)).toHaveLength(4);
+  });
+
+  describe("session PRs (AI-715)", () => {
+    it("GivenAConflictingSessionPr_WhenMainMoves_ThenAnUpdateFromMainStartsOnItsBranch", async () => {
+      const pr = await sessionPr(50, sha("a"));
+      host.conflictsWithDefault.add(sha("a"));
+
+      await sync.defaultBranchMoved(projectId);
+
+      const [run] = await syncRunsOf(pr.ticket.id);
+      expect(run).toMatchObject({
+        step: "sync",
+        status: "queued",
+        syncRun: {
+          buildRunId: null,
+          pullRequest: pr.url,
+          number: 50,
+          branch: "claude/project-thread-x",
+          headSha: sha("a"),
+        },
+      });
+    });
+
+    it("GivenAKeyBranchSessionPrInProgress_WhenMainMoves_ThenItSyncsToo", async () => {
+      const pr = await sessionPr(51, sha("a"), { branch: "AI-9/fix-it", stage: "in_progress" });
+      host.conflictsWithDefault.add(sha("a"));
+      await sync.defaultBranchMoved(projectId);
+      expect(await syncRunsOf(pr.ticket.id)).toHaveLength(1);
+    });
+
+    it("GivenADraftCleanOrOddBranchSessionPr_WhenMainMoves_ThenNoSyncStarts", async () => {
+      const draft = await sessionPr(52, sha("a"), { draft: true });
+      const clean = await sessionPr(53, sha("b"));
+      const odd = await sessionPr(54, sha("c"), { branch: "release/1" });
+      host.conflictsWithDefault.add(sha("a"));
+      host.conflictsWithDefault.add(sha("c"));
+
+      await sync.defaultBranchMoved(projectId);
+
+      for (const t of [draft, clean, odd]) expect(await syncRunsOf(t.ticket.id)).toEqual([]);
+    });
+
+    it("GivenAnUnresolvedConflict_WhenReported_ThenNeedsYouWithThePrAndNoSyncUntilTheHeadChanges", async () => {
+      const pr = await sessionPr(50, sha("a"));
+      host.conflictsWithDefault.add(sha("a"));
+      await sync.defaultBranchMoved(projectId);
+      const [run] = await syncRunsOf(pr.ticket.id);
+      await reportSync(run!, { output: syncOutput("conflict_unresolved") });
+
+      const flagged = (await tracker.getTicket(projectId, pr.ticket.id))!;
+      expect(flagged.needsAttention).toBe(true);
+      expect(flagged.needsYouReason).toMatchObject({
+        kind: "system",
+        cause: "sync_stopped",
+        note: expect.stringMatching(/PR #50 \(a conflict.*packages\/domain\/src\/a\.ts/),
+      });
+      expect(sessionStoppedHead(await store.listForTicket(projectId, pr.ticket.id), pr.url)).toBe(
+        sha("a"),
+      );
+      await sync.defaultBranchMoved(projectId);
+      expect(await syncRunsOf(pr.ticket.id)).toHaveLength(1);
+
+      host.pullRequests.get(50)!.pullRequest.headSha = sha("d");
+      host.conflictsWithDefault.add(sha("d"));
+      await sync.defaultBranchMoved(projectId);
+      expect(await syncRunsOf(pr.ticket.id)).toHaveLength(2);
+    });
+
+    it("GivenASyncedMerge_WhenReported_ThenTheRunRecordsThePushToTheSessionBranch", async () => {
+      const pr = await sessionPr(50, sha("a"));
+      host.conflictsWithDefault.add(sha("a"));
+      await sync.defaultBranchMoved(projectId);
+      const [run] = await syncRunsOf(pr.ticket.id);
+      await reportSync(run!, {
+        output: syncOutput("synced"),
+        branch: "claude/project-thread-x",
+        headSha: sha("e"),
+      });
+      expect((await store.get(run!.id))!.syncRun).toMatchObject({
+        outcome: "synced",
+        pushedSha: sha("e"),
+      });
+    });
+
+    it("GivenThreeSyncsToday_WhenMainMovesAgain_ThenNoneStartsAndAndyIsToldOnce", async () => {
+      const pr = await sessionPr(50, sha("a"));
+      for (const head of ["a", "b", "c"]) {
+        host.pullRequests.get(50)!.pullRequest.headSha = sha(head);
+        host.conflictsWithDefault.add(sha(head));
+        await sync.defaultBranchMoved(projectId);
+        const run = (await syncRunsOf(pr.ticket.id)).find((r) => r.status === "queued")!;
+        await reportSync(run, { alreadyCurrent: true });
+      }
+      host.pullRequests.get(50)!.pullRequest.headSha = sha("e");
+      host.conflictsWithDefault.add(sha("e"));
+      await sync.defaultBranchMoved(projectId);
+      await sync.defaultBranchMoved(projectId);
+      expect(await syncRunsOf(pr.ticket.id)).toHaveLength(MAX_SYNC_RUNS_PER_PR_PER_DAY);
+      const capped = (await tracker.listEvents(projectId, pr.ticket.id)).filter((e) =>
+        e.body?.includes("update-from-main tasks in 24 hours"),
+      );
+      expect(capped).toHaveLength(1);
+      expect(capped[0]!.body).toContain(pr.url);
+    });
+
+    it("GivenAnAgentPrAndASessionLinkToTheSamePr_WhenMainMoves_ThenOnlyOneSyncStarts", async () => {
+      const pr = await agentPr(40, sha("a"));
+      await tracker.linkPullRequest(
+        projectId,
+        pr.ticket.id,
+        { number: 40, url: `${REPO.url}/pull/40`, state: "open" },
+        "system",
+      );
+      host.conflictsWithDefault.add(sha("a"));
+      await sync.defaultBranchMoved(projectId);
+      expect(await syncRunsOf(pr.ticket.id)).toHaveLength(1);
+    });
+
+    it("GivenRunsOfTwoPrs_WhenCountedByPr_ThenOnlyThatPrsDispatchedRunsInTheDayCount", () => {
+      const base = { step: "sync", executor: { repo: "r", ref: "x", externalId: "1" } } as const;
+      const at = (h: number) => new Date(Date.parse("2026-11-10T12:00:00Z") - h * 3_600_000);
+      const run = (over: object) =>
+        ({
+          ...base,
+          syncRun: { pullRequest: "u1" },
+          createdAt: at(1).toISOString(),
+          ...over,
+        }) as Run;
+      const runs = [
+        run({}),
+        run({ createdAt: at(25).toISOString() }),
+        run({ executor: null }),
+        run({ syncRun: { pullRequest: "u2" } }),
+      ];
+      expect(syncsOfPrInLastDay(runs, "u1", at(0))).toBe(1);
+    });
   });
 
   it("GivenQuotaAtTheReserve_WhenMainMoves_ThenNoSyncStartsAndTheReasonIsRecorded", async () => {

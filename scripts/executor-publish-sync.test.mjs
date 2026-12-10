@@ -273,6 +273,25 @@ describe("sync publish", () => {
     await expect(h.run()).rejects.toThrow(/unexpected branch name; unexpected MERGE_TREE/);
   });
 
+  it("GivenASessionPrBranch_WhenPublished_ThenTheMergeIsPushedToThatBranch", async () => {
+    // AI-715: a Claude session's PR takes an update from main too.
+    for (const branch of ["claude/project-thread-1z619a", "AI-715/session-sync"]) {
+      const { root, head, main } = repo({ conflict: false });
+      const tree = mergeTree(root, main);
+      const h = harness(root, { BRANCH: branch, HEAD_SHA: head, MAIN_SHA: main, MERGE_TREE: tree });
+      const result = await h.run();
+      expect(h.pushes[0].args.at(-1)).toBe(`${result.headSha}:refs/heads/${branch}`);
+    }
+  });
+
+  it("GivenABranchOffTheSyncList_WhenPublished_ThenItIsRefused", async () => {
+    const { root, head, main } = repo();
+    for (const branch of ["epic/AI-3", "release/1", "claude/../main", "agent/AI-3/x/y"]) {
+      const h = harness(root, { BRANCH: branch, HEAD_SHA: head, MAIN_SHA: main, MERGE_TREE: "x" });
+      await expect(h.run()).rejects.toThrow(/unexpected branch name/);
+    }
+  });
+
   it("GivenStagedTexts_WhenCheckedForMarkers_ThenOnlyLineStartMarkersCount", () => {
     const texts = {
       a: "x\n<<<<<<< HEAD\ny\n=======\nz\n>>>>>>> abc\n",

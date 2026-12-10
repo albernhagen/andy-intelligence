@@ -216,6 +216,11 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
     headline: "Update-from-main tasks are used up for today",
     nextStep: "Merge main into the PR by hand, or wait 24 hours for the next update from main.",
   },
+  sync_stopped: {
+    headline: "Its PR conflicts with main and the update from main couldn't fix it",
+    nextStep:
+      "Open the PR, merge main into its branch and resolve the files the note names, then push. A new head gets an update from main again on its own.",
+  },
   pr_closed: {
     headline: "Its PR was closed without merging",
     nextStep: "Start a build again, move the ticket back to Backlog, or cancel it.",
@@ -488,6 +493,7 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
   },
   fix_cap: { action: { kind: "pr" }, restart: "none", group: "failed" },
   sync_cap: { action: { kind: "pr" }, restart: "none", group: "failed" },
+  sync_stopped: { action: { kind: "pr" }, restart: "none", group: "act" },
   pr_closed: {
     action: { kind: "start", step: "build", label: "Start a build again" },
     restart: "may_repeat",

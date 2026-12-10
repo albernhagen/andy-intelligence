@@ -139,7 +139,7 @@ import { VERIFY_RUN, type VerifyResults } from "./verify-dispatch";
 import { verifyFindings } from "./verify-history";
 import { afterFailure, deadlineAction, MAX_RUN_ATTEMPTS } from "./watchdog";
 import { fixPrompt, type FailedCheck, type FixTarget } from "./ci-fix-runs";
-import { syncPrompt, type SyncTarget } from "./sync-runs";
+import { SYNC_BRANCH, syncPrompt, type SyncTarget } from "./sync-runs";
 import { winsNightSlot, type NightSlot } from "./night-budget";
 import {
   PROJECT_TASK_LIMITS,
@@ -1261,6 +1261,13 @@ export class RunService {
     }
     const repo = project.repos[0];
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
+    // AI-715: only an agent or session branch; the executor checks the same list.
+    if (!SYNC_BRANCH.test(target.branch)) {
+      throw new DomainError(
+        "invalid_field",
+        `branch ${target.branch} can't take an update from main`,
+      );
+    }
     const everywhere = await this.inFlightEverywhere();
     if (everywhere.some((r) => r.projectId === projectId && r.ticketId === ticketId)) {
       throw new DomainError("run_limit", `${ticket.key} already has an agent task in flight`);
@@ -2571,7 +2578,8 @@ export class RunService {
    */
   private async stopSyncs(run: Run, synced: SyncRunRecord): Promise<void> {
     try {
-      const buildRun = await this.runs.get(synced.buildRunId);
+      // A session PR (AI-715) has no build run: its stop is read from this run's own record.
+      const buildRun = synced.buildRunId ? await this.runs.get(synced.buildRunId) : null;
       if (buildRun?.step === "build" && buildRun.projectId === run.projectId) {
         await this.runs.update(
           buildRun.id,
@@ -2588,11 +2596,40 @@ export class RunService {
           ["succeeded"],
         );
       }
-      await this.flagTicket(run);
+      await this.flagSyncStop(run, synced);
       log("WARNING", "sync stopped", { runId: run.id, outcome: synced.outcome });
     } catch (err) {
       log("ERROR", "sync stop not recorded", { runId: run.id, error: String(err) });
     }
+  }
+
+  /**
+   * AI-715: a stopped update from main flags its ticket with `sync_stopped`, whose action opens
+   * the PR (the conflict is settled on its branch), naming what stopped it and the files.
+   */
+  private async flagSyncStop(run: Run, synced: SyncRunRecord): Promise<void> {
+    if (!run.ticketId) return;
+    const files = synced.conflictFiles;
+    const named = files.length
+      ? ` Files: ${files.slice(0, 5).join(", ")}${files.length > 5 ? ", …" : ""}.`
+      : "";
+    const why =
+      synced.outcome === "checks_failed"
+        ? "checks failed after merging main"
+        : "a conflict it couldn't resolve";
+    const said = synced.reason ? ` ${synced.reason}` : "";
+    const note = `Update from main stopped on PR #${synced.number} (${why}).${said}${named}`;
+    await this.tracker.updateTicket(
+      run.projectId,
+      run.ticketId,
+      {
+        fields: {
+          needsAttention: true,
+          needsYouReason: systemReasonOf("sync_stopped", note, this.now(), run),
+        },
+      },
+      "system",
+    );
   }
 
   /**
