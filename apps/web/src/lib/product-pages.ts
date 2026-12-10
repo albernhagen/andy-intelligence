@@ -53,6 +53,8 @@ export const DOC_COPY = {
   emptyMark: "Empty",
   notConfirmed: "not confirmed yet",
   cut: "Cut at the read limit: the file has the rest.",
+  cutFolder: (shown: number) =>
+    `Shows the first ${shown} files by name; the folder on GitHub has the rest.`,
   mapIgnored: (problem: string) =>
     `docs/sections.json was ignored: ${problem}. The default layout shows instead.`,
   unreadable: (page: string) => `Couldn't read the ${page} page.`,

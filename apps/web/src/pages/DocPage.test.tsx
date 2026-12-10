@@ -104,4 +104,18 @@ describe("architecture page", () => {
     ).toEqual(["0002 cloud run", "0001 use firestore"]);
     expect(screen.queryByRole("link", { name: "Edit brief" })).toBeNull();
   });
+
+  it("GivenMoreDecisionsThanTheReadKeeps_WhenThePageOpens_ThenOldestFirstAndItSaysTheRestIsOnGitHub", async () => {
+    const files: Record<string, string> = {
+      [SECTION_MAP_PATH]: JSON.stringify({
+        sections: { "architecture.decisions": "docs/architecture/adr/" },
+      }),
+    };
+    for (let i = 1; i <= 501; i++)
+      files[`docs/architecture/adr/${String(i).padStart(4, "0")}-d.md`] = "# D";
+    await open("/p/ai/architecture", files);
+    const decisions = await screen.findByRole("list", { name: "Decisions" }, PAGE_LOAD);
+    expect(within(decisions).getAllByRole("link")[0]?.textContent).toBe("0001 d");
+    expect(screen.getByText(/Shows the first 500 files by name/)).toBeTruthy();
+  });
 });

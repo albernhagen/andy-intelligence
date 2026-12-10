@@ -134,7 +134,11 @@ function SectionBody({
   fileHref: (path: string) => string;
 }) {
   const foldId = `${projectId}.${s.id}`;
-  const cut = s.truncated && <p className="text-xs text-muted-foreground">{DOC_COPY.cut}</p>;
+  const cut = s.truncated && (
+    <p className="text-xs text-muted-foreground">
+      {s.entries ? DOC_COPY.cutFolder(s.entries.length) : DOC_COPY.cut}
+    </p>
+  );
   if (s.state === "missing" || (s.markdown === null && !s.entries?.length))
     return (
       <p className="rounded-md border border-dashed border-border px-3 py-2 text-sm text-muted-foreground">
@@ -142,8 +146,10 @@ function SectionBody({
       </p>
     );
   if (s.entries) {
-    // A folder: one row per file. Decisions read newest first (their numbers rise).
-    const rows = s.id === "architecture.decisions" ? [...s.entries].reverse() : s.entries;
+    // A folder: one row per file. Decisions read newest first (their numbers rise), unless the
+    // read was cut: it keeps the first names, so the newest are the ones missing.
+    const newestFirst = s.id === "architecture.decisions" && !s.truncated;
+    const rows = newestFirst ? [...s.entries].reverse() : s.entries;
     return (
       <>
         <FileRows id={foldId} title={s.title} rows={rows} fileHref={fileHref} />
