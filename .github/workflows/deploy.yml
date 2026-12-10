@@ -85,10 +85,11 @@ jobs:
       - id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          # AI-729: PLATFORM_SHA, the commit agent tasks read procedures and result schemas at.
+          # AI-729: PLATFORM_SHA, the commit agent tasks read procedures and result schemas at; main
+          # only (WIF already refuses other refs), else empty: tasks use the executor's own commit.
           build-args: |
             APT_REFRESH=${{ steps.apt-refresh.outputs.date }}
-            PLATFORM_SHA=${{ github.sha }}
+            PLATFORM_SHA=${{ github.ref == 'refs/heads/main' && github.sha || '' }}
           context: .
           push: true
           tags: ${{ vars.GCP_IMAGE_REPO }}/control-plane:${{ github.sha }}
