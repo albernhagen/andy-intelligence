@@ -1,4 +1,10 @@
-import { postDeployCriteriaOf, type Ticket } from "@andy/contracts";
+import {
+  POST_DEPLOY_CRITERIA_MAX,
+  POST_DEPLOY_CRITERION_MAX,
+  canTickPostDeploy,
+  postDeployCriteriaOf,
+  type Ticket,
+} from "@andy/contracts";
 import { useTicketSave } from "@/components/InlineEdit";
 import { Checkbox } from "@/components/ui/checkbox";
 
@@ -35,6 +41,18 @@ export function postDeploySummary(t: Pick<Ticket, "acceptanceCriteria" | "postDe
   };
 }
 
+/** Why an unticked criterion can't be ticked (the field's caps), or null when it can. */
+export function tickBlock(criterion: string, ticked: ReadonlySet<string>): string | null {
+  if (ticked.has(criterion)) return null;
+  if (!canTickPostDeploy(criterion)) {
+    return `Too long to tick: shorten it to ${POST_DEPLOY_CRITERION_MAX} characters or fewer.`;
+  }
+  if (ticked.size >= POST_DEPLOY_CRITERIA_MAX) {
+    return `At most ${POST_DEPLOY_CRITERIA_MAX} criteria can be ticked.`;
+  }
+  return null;
+}
+
 /**
  * ADR-0270: which acceptance criteria the post-deploy check looks at, collapsed to one line like
  * "How it runs". Ticking saves at once, with Undo in the toast. Only for a project that deploys.
@@ -65,20 +83,26 @@ export function PostDeployCriteria({ ticket: t }: { ticket: Ticket }) {
       </summary>
       <p className="max-w-prose text-xs text-muted-foreground">{detail}</p>
       <ul className="space-y-2">
-        {t.acceptanceCriteria.map((c, i) => (
-          <li key={`${i}:${c}`}>
-            <label className="flex cursor-pointer items-start gap-2 text-sm max-sm:min-h-11">
-              <span className="flex h-5 items-center">
-                <Checkbox
-                  checked={ticked.has(c)}
-                  disabled={s.pending}
-                  onCheckedChange={(on) => toggle(c, on === true)}
-                />
-              </span>
-              <span className="min-w-0 break-words">{c}</span>
-            </label>
-          </li>
-        ))}
+        {t.acceptanceCriteria.map((c, i) => {
+          const why = tickBlock(c, ticked);
+          return (
+            <li key={`${i}:${c}`}>
+              <label className="flex cursor-pointer items-start gap-2 text-sm max-sm:min-h-11">
+                <span className="flex h-5 items-center">
+                  <Checkbox
+                    checked={ticked.has(c)}
+                    disabled={s.pending || why !== null}
+                    onCheckedChange={(on) => toggle(c, on === true)}
+                  />
+                </span>
+                <span className="min-w-0 break-words">
+                  {c}
+                  {why && <span className="block text-xs text-muted-foreground">{why}</span>}
+                </span>
+              </label>
+            </li>
+          );
+        })}
       </ul>
       {s.error}
     </details>

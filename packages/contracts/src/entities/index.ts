@@ -428,9 +428,17 @@ export const Assumption = z.object({
 });
 export type Assumption = z.infer<typeof Assumption>;
 
-/** Caps on `Ticket.postDeployCriteria` (ADR-0028): refine's and the verify procedure's criteria caps. */
-export const POST_DEPLOY_CRITERIA_MAX = 20;
-export const POST_DEPLOY_CRITERION_MAX = 500;
+/**
+ * Caps on `Ticket.postDeployCriteria` (ADR-0028). `acceptanceCriteria` has none, so these are wide
+ * enough for any real ticket; a criterion longer than the item cap can't be ticked
+ * (`canTickPostDeploy`). The post-deploy check itself reads at most 20, cut to 500 characters.
+ */
+export const POST_DEPLOY_CRITERIA_MAX = 100;
+export const POST_DEPLOY_CRITERION_MAX = 2000;
+
+/** Whether a criterion fits `postDeployCriteria`'s item cap, so it can be ticked (ADR-0270). */
+export const canTickPostDeploy = (criterion: string): boolean =>
+  criterion.length >= 1 && criterion.length <= POST_DEPLOY_CRITERION_MAX;
 
 /** The marked criteria that are still on the ticket, in its order (ADR-0270); empty when none or unjudged. */
 export function postDeployCriteriaOf(

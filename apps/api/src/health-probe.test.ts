@@ -46,15 +46,36 @@ describe("HttpHealthProbe", () => {
     expect(await probe.check(URL_)).toEqual({ ok: true, status: 200 });
   });
 
-  it("GivenARedirect_WhenChecked_ThenItFailsWithoutFollowingIt", async () => {
+  it("GivenARedirect_WhenChecked_ThenNotCheckedWithoutFollowingIt", async () => {
     let calls = 0;
     const probe = new HttpHealthProbe(async () => {
       calls++;
       return new Response(null, { status: 302, headers: { location: "https://evil.example" } });
     }, noPause);
+    expect(await probe.check(URL_)).toMatchObject({ ok: null });
+    expect(calls).toBe(1);
+  });
+
+  it.each([401, 403, 404])(
+    "GivenTheAppAnswers%s_WhenChecked_ThenNotCheckedRatherThanFailed",
+    async (status) => {
+      const probe = new HttpHealthProbe(async () => new Response(null, { status }), noPause);
+      expect(await probe.check(URL_)).toMatchObject({
+        ok: null,
+        detail: expect.stringContaining(`HTTP ${status}`),
+      });
+    },
+  );
+
+  it("GivenTwo500s_WhenChecked_ThenItFailsAfterBothTries", async () => {
+    let calls = 0;
+    const probe = new HttpHealthProbe(async () => {
+      calls++;
+      return new Response(null, { status: 500 });
+    }, noPause);
     expect(await probe.check(URL_)).toEqual({
       ok: false,
-      detail: `HTTP 302 redirect (not followed) after ${HEALTH_TRIES} tries`,
+      detail: `HTTP 500 after ${HEALTH_TRIES} tries`,
     });
     expect(calls).toBe(HEALTH_TRIES);
   });

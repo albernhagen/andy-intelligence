@@ -1,5 +1,7 @@
 import {
+  POST_DEPLOY_CRITERIA_MAX,
   REFINE_LIMITS,
+  canTickPostDeploy,
   RefineOutput,
   WorkTrackerError,
   runQuestionId,
@@ -122,10 +124,15 @@ export function refineFills(ticket: Ticket, output: RefineOutput): TicketFields 
   };
 }
 
-/** The marks that name one of `criteria` word for word, once each (ADR-0270): a paraphrase drops. */
+/**
+ * The marks that name one of `criteria` word for word (ADR-0270): a paraphrase drops, and so does a
+ * criterion too long to tick; at most the field's cap.
+ */
 export function onlyCriteria(marks: readonly string[], criteria: readonly string[]): string[] {
   const wanted = new Set(marks.map((m) => m.trim()));
-  return criteria.filter((c) => wanted.has(c.trim()));
+  return criteria
+    .filter((c) => wanted.has(c.trim()) && canTickPostDeploy(c))
+    .slice(0, POST_DEPLOY_CRITERIA_MAX);
 }
 
 /** Gaps Andy answered before this run was created; a later answer waits for its own run. */

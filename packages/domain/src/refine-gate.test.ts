@@ -159,6 +159,15 @@ describe("refineFills postDeployCriteria (ADR-0270)", () => {
     expect(fills.postDeployCriteria).toEqual(["proposed"]);
   });
 
+  it("GivenAMarkedCriterionTooLongToTick_WhenFilled_ThenItIsLeftOut", () => {
+    const long = "x".repeat(2001);
+    const fills = refineFills(
+      ticket({ acceptanceCriteria: [long, "logs it"] }),
+      output([long, "logs it"]),
+    );
+    expect(fills.postDeployCriteria).toEqual(["logs it"]);
+  });
+
   it("GivenAJudgedTicketOrAnOlderResult_WhenFilled_ThenTheMarksStay", () => {
     expect(refineFills(ticket({ postDeployCriteria: [] }), output(["logs it"]))).not.toHaveProperty(
       "postDeployCriteria",

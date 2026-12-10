@@ -12,6 +12,9 @@ export const HEALTH_TRIES = 2;
 export const HEALTH_TIMEOUT_MS = 4_000;
 const HEALTH_PAUSE_MS = 1_000;
 
+/** Answers that mean "no public health path here", not "the app is down" (ADR-0270). */
+const NOT_A_HEALTH_ANSWER = new Set([401, 403, 404]);
+
 /**
  * Why the URL isn't one the check may ask, or null when it may: the same host rule as the post-deploy
  * check's context (`FetchHost`: a public DNS name whose last label starts with a letter, so no IP
@@ -53,10 +56,15 @@ export class HttpHealthProbe implements HealthProbe {
         // Never read the body: its size and content are the deployed app's.
         await res.body?.cancel().catch(() => {});
         if (res.status >= 200 && res.status < 300) return { ok: true, status: res.status };
-        detail =
-          res.status >= 300 && res.status < 400
-            ? `HTTP ${res.status} redirect (not followed)`
-            : `HTTP ${res.status}`;
+        // The app answered, but not on a public health path (none, another path, sign-in or a
+        // redirect to it): nothing was checked, and that is no reason to fail the deploy.
+        if (NOT_A_HEALTH_ANSWER.has(res.status) || (res.status >= 300 && res.status < 400)) {
+          return {
+            ok: null,
+            detail: `not checked: the app answered HTTP ${res.status}, so it has no public health path there`,
+          };
+        }
+        detail = `HTTP ${res.status}`;
       } catch (err) {
         detail =
           err instanceof Error && err.name === "TimeoutError"
