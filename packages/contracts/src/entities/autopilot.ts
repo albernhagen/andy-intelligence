@@ -11,13 +11,23 @@ import { Id, Timestamp } from "./common";
 /** Actions one project's log keeps; the oldest drop first (ADR-0028). */
 export const AUTOPILOT_LOG_MAX = 100;
 
-/** What Autopilot did. Later slices of AI-716 add kinds (restart, move, answer, approve). */
-export const AutopilotActionKind = z.enum(["accept_config_change", "reject_config_change"]);
+/**
+ * What Autopilot did. AI-718: `restart_task` started a failed task again after a change;
+ * `end_no_change` moved a manual update whose build found nothing to change to Done;
+ * `send_back_no_change` sent another such build back to refine. Later slices add more.
+ */
+export const AutopilotActionKind = z.enum([
+  "accept_config_change",
+  "reject_config_change",
+  "restart_task",
+  "end_no_change",
+  "send_back_no_change",
+]);
 export type AutopilotActionKind = z.infer<typeof AutopilotActionKind>;
 
 /** The Needs-you item an action settled. */
 export const AutopilotSubject = z.strictObject({
-  type: z.enum(["config_change"]),
+  type: z.enum(["config_change", "ticket"]),
   id: Id,
   /** One line naming the item, as the inbox row shows it. */
   title: z.string().min(1).max(200),
@@ -36,6 +46,19 @@ export const AutopilotAction = z.strictObject({
   pullRequest: z.object({ number: z.number().int().positive(), url: z.url() }).nullable(),
   undoneAt: Timestamp.nullable(),
   undoneBy: z.string().max(200).nullable(),
+  /** The agent task a restart started (AI-718); Undo cancels it while it runs. */
+  runId: Id.nullish(),
+  /** What Undo puts back on a ticket action (AI-718): its stage and flag before the action. */
+  restore: z
+    .strictObject({
+      stage: z.enum(["backlog", "ready", "in_progress"]),
+      /** The ticket's Needs-you reason as stored; checked against `NeedsYouReason` before use. */
+      needsYouReason: z.unknown(),
+      sentBackReason: z.string().max(300).nullable(),
+    })
+    .nullish(),
+  /** When the restarted task failed again and the ticket was told why Andy is needed (AI-718). */
+  failedAgainAt: Timestamp.nullish(),
 });
 export type AutopilotAction = z.infer<typeof AutopilotAction>;
 
@@ -70,6 +93,10 @@ export const AutopilotAskReason = z.enum([
   "lands_unreviewed",
   /** It changes what the project is for (a brief, a project plan). */
   "goal_change",
+  /** Autopilot restarted this task once in the last 24 hours and it failed again (AI-718). */
+  "restarted_once",
+  /** A build that found nothing to change was already sent back to refine once (AI-718). */
+  "sent_back_once",
 ]);
 export type AutopilotAskReason = z.infer<typeof AutopilotAskReason>;
 

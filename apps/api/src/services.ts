@@ -23,6 +23,7 @@ import {
   LocalClaims,
   ConfigProposals,
   Autopilot,
+  AutopilotTasks,
   ConfigRevert,
   DigestReader,
   DispatchFactsReader,
@@ -212,6 +213,8 @@ export interface Services extends Required<ToolServices> {
   systemReviewSummaries: SystemReviewSummaryService | null;
   /** AI-626: each PR's failed checks and merge, for the dashboards; null without GitHub. */
   prOutcomes: PrOutcomes | null;
+  /** AI-718 (ADR-0258): Autopilot on failed tasks after a deploy or a commit on main; null without Autopilot. */
+  autopilotTasks: AutopilotTasks | null;
 }
 
 /** A module's routes: registered from its own file and listed once in `public-routes.ts` or `api-routes.ts`. */
@@ -752,9 +755,13 @@ export function createServices(raw: AppDeps): Services {
     );
     return value;
   };
+  // Built below, once Autopilot and the manual updates exist (AI-718).
+  let autopilotTasks: AutopilotTasks | null = null;
   const runEnded = async (projectId: string) => {
     // AI-188: a freed slot may let a waiting verification start; it never throws.
     if (verification) await verification.retryWaiting();
+    // AI-718: no-change builds end, and a restart that failed again says why; never throws.
+    if (autopilotTasks) await autopilotTasks.pass(projectId, null);
     await wakeAfterRunEnd({
       freedBy: projectId,
       listProjects: () => deps.tracker.listProjects(),
@@ -1118,11 +1125,13 @@ export function createServices(raw: AppDeps): Services {
       )
     : null;
   // AI-717 (ADR-0247): Autopilot decides what each sweep leaves pending, by its recommendation.
+  // One log for both, so the daily cap and Undo see every action (tests, local dev: in memory).
+  const autopilotLog = deps.autopilotLog ?? new InMemoryAutopilotLog();
   const autopilot =
     configProposals && deps.configChanges
       ? new Autopilot(
           deps.tracker,
-          deps.autopilotLog ?? new InMemoryAutopilotLog(),
+          autopilotLog,
           configProposals,
           deps.configChanges,
           connection ? new ConnectedCodeHost(connection) : null,
@@ -1239,6 +1248,15 @@ export function createServices(raw: AppDeps): Services {
           baselineConfigs, // AI-587: skipped catch-ups never open a ticket
         )
       : null;
+  // AI-718 (ADR-0258): Autopilot restarts failed tasks after a deploy or a commit on main, and
+  // ends builds that found nothing to change; its Undo is Autopilot's.
+  autopilotTasks = autopilot
+    ? new AutopilotTasks(deps.tracker, autopilotLog, runs, service, catchUps, now)
+    : null;
+  if (autopilot && autopilotTasks) {
+    const tasks = autopilotTasks;
+    autopilot.onTicketUndo((projectId, action, actor) => tasks.putBack(projectId, action, actor));
+  }
   // AI-218: PRs the merge mode leaves for Andy; release notes read from the connected host.
   const waitingMerges = new WaitingMergesReader(
     deps.tracker,
@@ -1310,6 +1328,7 @@ export function createServices(raw: AppDeps): Services {
     systemReviewSummaries,
     configProposals,
     autopilot,
+    autopilotTasks,
     configRevert,
     routing,
     milestoneService,

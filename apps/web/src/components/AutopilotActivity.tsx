@@ -1,5 +1,6 @@
 import type { AutopilotAction } from "@andy/contracts";
 import { QueryError } from "@/components/Status";
+import { TicketKey } from "@/components/TicketKey";
 import { errorText } from "@/lib/api";
 import { useAutopilot, useUndoAutopilotAction } from "@/lib/queries";
 import { dateTime } from "@/lib/format";
@@ -11,12 +12,25 @@ const button =
 const KIND_TEXT: Record<AutopilotAction["kind"], string> = {
   accept_config_change: "Accepted config proposal",
   reject_config_change: "Rejected config proposal",
+  restart_task: "Started a failed task again",
+  end_no_change: "Moved to Done, nothing to change",
+  send_back_no_change: "Sent back to refine, nothing to change",
 };
+
+/** A ticket action's subject title is `KEY: title` (AI-718): the key is a link. */
+const KEYED = /^([A-Z][A-Z0-9]{0,9}-\d+): (.*)$/s;
+
+function Subject({ subject }: { subject: AutopilotAction["subject"] }) {
+  const keyed = subject.type === "ticket" ? KEYED.exec(subject.title) : null;
+  const [, key, title] = keyed ?? [];
+  if (!key) return <>{subject.title}</>;
+  return <TicketKey ticketKey={key} title={title ?? null} />;
+}
 
 /**
  * What Autopilot did on the project (AI-717, ADR-0247), newest first, under its switch in
  * Settings → Automation: each action, the recommendation it followed, any PR it opened, and Undo,
- * which puts the item back in Needs-you for Andy.
+ * which puts the item back in Needs-you for Andy (a restarted task is cancelled while it runs).
  */
 export function AutopilotActivity({ projectId }: { projectId: string }) {
   const autopilot = useAutopilot(projectId);
@@ -52,7 +66,7 @@ export function AutopilotActivity({ projectId }: { projectId: string }) {
             >
               <div className="min-w-0 flex-1 space-y-0.5">
                 <p>
-                  {KIND_TEXT[a.kind]}: {a.subject.title}
+                  {KIND_TEXT[a.kind]}: <Subject subject={a.subject} />
                   {a.pullRequest && (
                     <>
                       {" · "}
