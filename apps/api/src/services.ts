@@ -11,6 +11,7 @@ import {
   MergeHoldReader,
   MainCheckReruns,
   MainFixes,
+  PlatformFixes,
   MergeQueue,
   ProjectService,
   RefineDispatcher,
@@ -85,6 +86,7 @@ import {
   DoraReader,
   RoadmapReader,
   CostEstimates,
+  bumpAllOnWrite,
   bumpOnWrite,
   recordCostsOnRunEnd,
   recordDaysOnRunEnd,
@@ -115,6 +117,12 @@ import type { AppDeps } from "./app";
 import type { AuthEnv } from "./auth";
 import { noReviewFindings } from "./config-proposals";
 import { ConnectedCodeHost, GitHubConnection, gitHubCodeHost } from "./github/connection";
+import { BaselineSettingsService } from "./github/baseline-settings";
+import {
+  BEFORE_MERGE_DEADLINE_MS,
+  ROLLOUT_DEADLINE_MS,
+  SettingsRollout,
+} from "./github/settings-rollout";
 import { BASELINE_REF, BASELINE_SOURCE, BaselineProposer } from "./github/registration";
 import { CodeHostCatchUpSource } from "./catch-ups";
 import { ChatService } from "./chat-service";
@@ -204,10 +212,10 @@ export type RouteModule = (app: OpenAPIHono<AuthEnv>, services: Services) => voi
 /** The platform's own project (andy-intelligence): platform feedback is filed here (AI-567). */
 export const PLATFORM_PROJECT_ID = "ai";
 
-/** The stores whose reads the read meter counts (AI-315). */
 /**
  * Each metered store's read methods (AI-315), listed so a write is never counted and a new read
- * isn't missed: `read-meter.test.ts` checks the lists against every store's methods.
+ * isn't missed. Production counts every read at the Firestore SDK instead (AI-710,
+ * `readsCountedAtSource`); these lists meter the in-memory stores tests and local dev use: `read-meter.test.ts` checks the lists against every store's methods.
  */
 export const METERED_READS = {
   tracker: [
@@ -261,8 +269,39 @@ export const METERED_READS = {
   mergeQueues: ["get"],
 } satisfies { [K in keyof AppDeps]?: readonly (keyof NonNullable<AppDeps[K]> & string)[] };
 
+/**
+ * The writes that change what a cached all-projects view shows (AI-708: the roadmap, the
+ * config-change lists), per store: each moves the all-projects counter. `read-meter.test.ts`
+ * checks every method of these stores is a read, listed here, or in `NOT_SHOWN_WRITES`, so a new
+ * write can't be left out unseen.
+ */
+export const ALL_PROJECTS_WRITES = {
+  milestones: ["create", "replace"],
+  milestoneReviews: ["put"],
+  epicBreakdowns: ["put"],
+  configChanges: [
+    "createPending",
+    "decide",
+    "appendReason",
+    "refreshDiff",
+    "setScope",
+    "route",
+    "attachTicket",
+    "unroute",
+  ],
+} as const satisfies { [K in keyof AppDeps]?: readonly (keyof NonNullable<AppDeps[K]> & string)[] };
+
+/**
+ * Writes of those stores that no cached view shows: a sweep's cursor, a day's feedback count,
+ * and the settings change log (applied changes, never in the pending or routed lists).
+ */
+export const NOT_SHOWN_WRITES: Partial<Record<keyof typeof ALL_PROJECTS_WRITES, string[]>> = {
+  configChanges: ["setLookupCursor", "takeFeedbackSlot", "append", "markReverted"],
+};
+
 /** `deps` with each store's reads counted per request and per dispatch (AI-315). */
 function metered(deps: AppDeps): AppDeps {
+  if (deps.readsCountedAtSource) return deps;
   const out: Record<string, unknown> = { ...deps };
   for (const [key, reads] of Object.entries(METERED_READS)) {
     const store = deps[key as keyof typeof METERED_READS];
@@ -304,8 +343,25 @@ export function createServices(raw: AppDeps): Services {
     runs: recordDaysOnRunEnd(recordCostsOnRunEnd(notified.runs, ticketCosts), dashboardDays),
   };
   const versions = costed.projectVersions;
+  // AI-708: the other stores the cached roadmap and config-change list read move the
+  // all-projects counter on each write.
   const bumped = versions
-    ? { ...costed, ...bumpOnWrite(costed.tracker, costed.runs, versions) }
+    ? {
+        ...costed,
+        ...bumpOnWrite(costed.tracker, costed.runs, versions),
+        milestones:
+          costed.milestones &&
+          bumpAllOnWrite(costed.milestones, ALL_PROJECTS_WRITES.milestones, versions),
+        milestoneReviews:
+          costed.milestoneReviews &&
+          bumpAllOnWrite(costed.milestoneReviews, ALL_PROJECTS_WRITES.milestoneReviews, versions),
+        epicBreakdowns:
+          costed.epicBreakdowns &&
+          bumpAllOnWrite(costed.epicBreakdowns, ALL_PROJECTS_WRITES.epicBreakdowns, versions),
+        configChanges:
+          costed.configChanges &&
+          bumpAllOnWrite(costed.configChanges, ALL_PROJECTS_WRITES.configChanges, versions),
+      }
     : costed;
   // ADR-0164: every ticket write keeps its epic's stage in step; the epic's write bumps too.
   // AI-483: an epic reaching Done may finish its milestone, which starts the milestone's review.
@@ -725,6 +781,18 @@ export function createServices(raw: AppDeps): Services {
       }
     },
   ));
+  // AI-654 (ADR-0237): a build the platform failed files a fix ticket in the platform's project
+  // and waits on it; the fix reaching Done restarts the builds waiting on it. Every project.
+  const platformFixes = new PlatformFixes(
+    deps.tracker,
+    () => ticketService,
+    runs,
+    deps.runs,
+    PLATFORM_PROJECT_ID,
+    now,
+  );
+  runs.setPlatformFixer(platformFixes);
+  service.setTicketClosed((ticket) => platformFixes.closed(ticket));
   // AI-188: a deploy to a project's first environment starts its verify task (ADR-0159).
   const verification =
     deps.deployments && connection
@@ -1217,6 +1285,29 @@ export function createServices(raw: AppDeps): Services {
       now,
       catchUps,
       baselineConfigs,
+      // AI-694: an update PR's ruleset stops requiring checks its workflows dropped.
+      connection
+        ? (repo, sha, recorded) =>
+            new SettingsRollout(
+              new ConnectedCodeHost(connection),
+              deps.tracker,
+              BEFORE_MERGE_DEADLINE_MS,
+              baselineConfigs,
+            ).beforeUpdateMerge({ repo, sha, recorded })
+        : null,
+    ),
+    // AI-694: Apply settings retries the after-merge apply, with a web request's time.
+    baselineSettings: new BaselineSettingsService(
+      deps.tracker,
+      connection ? new ConnectedCodeHost(connection) : null,
+      connection
+        ? new SettingsRollout(
+            new ConnectedCodeHost(connection),
+            deps.tracker,
+            ROLLOUT_DEADLINE_MS,
+            baselineConfigs,
+          )
+        : null,
     ),
     baselineConfigs,
     catchUps,
@@ -1293,8 +1384,9 @@ export function createServices(raw: AppDeps): Services {
       dashboardDays,
       new DashboardStageMoves(deps.tracker, deps.stageMoves ?? new InMemoryStageMoveStore()),
       tickets,
+      readCache,
     ),
-    dora: new DoraReader(deps.tracker, deps.deployments ?? null, now),
+    dora: new DoraReader(deps.tracker, deps.deployments ?? null, now, readCache),
     publicUrl: deps.mcp?.publicUrl ?? null,
   };
   // AI-558: queue the next digest at start (deduped per time; never throws).

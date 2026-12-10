@@ -143,11 +143,11 @@ export function morningReport({ launch, stories, morning, appUrl }: MorningRepor
   const lines = [
     reportMarker(launch),
     "",
-    `Ended because ${ended}. Of ${plural(stories.length, "story", "stories")}: ${count("merged")} merged, ${count("done")} done, ${count("stopped")} stopped, ${count("skipped") + count("not_started")} not started, ${count("unfinished")} unfinished${missing > 0 ? `, ${missing} missing` : ""}.`,
+    `Ended because ${ended}. Of ${plural(stories.length, "ticket")}: ${count("merged")} merged, ${count("done")} done, ${count("stopped")} stopped, ${count("skipped") + count("not_started")} not started, ${count("unfinished")} unfinished${missing > 0 ? `, ${missing} missing` : ""}.`,
     `Spend: ${usd(spent)} of ${usd(launch.budget.maxUsd)}, ${tokens(used)} of ${tokens(launch.budget.maxTokens)} tokens${unknown > 0 ? `, ${plural(unknown, "agent task")} with unknown cost` : ""}.`,
     morningLine(morning),
     "",
-    "| Story | Result | PR | Checks | Review findings | Night assumptions | Cost |",
+    "| Ticket | Result | PR | Checks | Review findings | Night assumptions | Cost |",
     "| ----- | ------ | -- | ------ | --------------- | ----------------- | ---- |",
   ];
   for (const s of stories) {
@@ -173,7 +173,7 @@ export function morningReport({ launch, stories, morning, appUrl }: MorningRepor
   }
   lines.push(
     "",
-    "Review findings and how each was answered are on each story's PR; plans and check output are on each story's agent task.",
+    "Review findings and how each was answered are on each ticket's PR; plans and check output are on each ticket's agent task.",
   );
   return lines.join("\n");
 }

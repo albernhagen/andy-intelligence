@@ -84,7 +84,7 @@ export function DispatchControls({
       </SettingRow>
       <SwitchRow
         label="Paused"
-        description="Dispatch starts nothing here; agent tasks in flight finish."
+        description="Auto-build starts nothing here; agent tasks in flight finish."
         checked={project.paused}
         disabled={pause.isPending}
         onCheckedChange={(paused) => pause.mutate({ paused })}
@@ -121,7 +121,7 @@ function PauseButton({ project }: { project: Project }) {
     <button
       type="button"
       aria-pressed={project.paused}
-      aria-label={`${project.paused ? "Resume" : "Pause"} dispatch for ${project.name}${failed ? " (last change failed)" : ""}`}
+      aria-label={`${project.paused ? "Resume" : "Pause"} auto-build for ${project.name}${failed ? " (last change failed)" : ""}`}
       title={failed ? "The last change failed; tap to try again." : undefined}
       disabled={update.isPending}
       onClick={() => update.mutate({ paused: !project.paused })}

@@ -53,7 +53,17 @@ describe("classifyScope", () => {
       new Map(),
     );
     expect(verdict).toMatchObject({ scope: "platform", locked: true });
-    expect(verdict.reason).toContain("baseline-managed");
+    expect(verdict.reason).toContain("a platform-owned file");
+  });
+
+  it("GivenAFileOnlySomeReposGet_WhenClassified_ThenStillPlatformAndLocked", () => {
+    // AI-681: eslint-split.mjs goes only to pnpm workspaces, but is baseline-managed where it is.
+    const verdict = classifyScope(
+      { projectId: "medi", diff: diff("scripts/eslint-split.mjs") },
+      "ai",
+      new Map(),
+    );
+    expect(verdict).toMatchObject({ scope: "platform", locked: true });
   });
 
   it("GivenTheSameLessonPendingElsewhere_WhenClassified_ThenPlatformNamingTheProject", () => {

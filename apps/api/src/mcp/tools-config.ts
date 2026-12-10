@@ -1,5 +1,11 @@
-import { CONFIG_DECISION_MAX_IDS, ConfigChangeScope, Project } from "@andy/contracts";
-import { DomainError } from "@andy/domain";
+import {
+  CONFIG_DECISION_MAX_IDS,
+  ConfigChangeScope,
+  ConfigProposalDiff,
+  Project,
+  type ConfigChange,
+} from "@andy/contracts";
+import { DomainError, proposalChange } from "@andy/domain";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
@@ -25,7 +31,7 @@ const UNTRUSTED =
  */
 export function registerConfigTools(
   server: McpServer,
-  deps: Pick<ToolDeps, "configProposals" | "actor">,
+  deps: Pick<ToolDeps, "configProposals" | "actor" | "tracker">,
   run: <T extends object>(fn: () => Promise<T>) => Promise<CallToolResult>,
 ): void {
   const proposals = deps.configProposals;
@@ -34,7 +40,7 @@ export function registerConfigTools(
   server.registerTool(
     "list_config_changes",
     {
-      description: `Every pending config change (of one project when given), newest first: each proposes text for a file such as AGENTS.md, with the reason and the PRs or agent tasks behind it, and its \`scope\` (AI-567): \`project\` (Accept opens a PR in its repo) or \`platform\` (Accept files a "Platform feedback from <KEY>" ticket in project AI), with \`scopeReason\`. \`status: "routed"\` lists the latest 50 already filed as platform feedback instead (\`platformTicket\`). ${UNTRUSTED}`,
+      description: `Every pending config change (of one project when given), newest first: each proposes text for a file such as AGENTS.md, with the reason and the PRs or agent tasks behind it, and its \`scope\` (AI-567): \`project\` (Accept opens a PR in its repo) or \`platform\` (Accept files a "Platform feedback from <KEY>" ticket in project AI), with \`scopeReason\`. \`diff.impact\` (AI-631; null on proposals not swept since) states the problem, the measured impact (share of recent PRs or tasks, blocking findings, failed review rounds, cost) and a recommendation (accept or reject, and why; reject when most findings sit on one file or every PR or task came from one ticket: one source repeating, not a pattern): lead with it when walking Andy through proposals. \`status: "routed"\` lists the latest 50 already filed as platform feedback instead (\`platformTicket\`). ${UNTRUSTED}`,
       inputSchema: {
         project: ProjectKey.optional(),
         status: z
@@ -46,10 +52,13 @@ export function registerConfigTools(
     },
     ({ project, status }) =>
       run(async () => ({
-        changes:
+        // AI-680: each change leads with what it changes and what Accept does.
+        changes: await withChangeLines(
           status === "routed"
             ? await proposals.listRouted(project?.toLowerCase())
             : await proposals.listPending(project?.toLowerCase()),
+          deps.tracker,
+        ),
       })),
   );
 
@@ -82,7 +91,7 @@ export function registerConfigTools(
     server.registerTool(
       tool,
       {
-        description: `${what} pending config changes as Andy (owner only): one \`id\`, or \`ids\` (up to ${CONFIG_DECISION_MAX_IDS}, one project and file: the inbox's ${decision === "accepted" ? "Accept all" : "Reject all"}). ${decision === "accepted" ? "Platform-scoped changes (`scope: platform`, AI-567) are each filed as a platform-feedback ticket in project AI instead, with no PR; one accept covers one scope. Otherwise the App opens one PR adding each change's rule to its file (AGENTS.md; reviewer examples are left out) and returns its link as `pullRequest`; AGENTS.md is a kept path, so Andy merges it and nothing merges it on its own. No PR when every rule is already in the file. Refused (all stay pending) when the PR can't open." : "Opens no PR."} The kind is proposed again only if it recurs on 3 PRs or agent tasks after this. Refused when one isn't pending.`,
+        description: `${what} pending config changes as Andy (owner only): one \`id\`, or \`ids\` (up to ${CONFIG_DECISION_MAX_IDS}, one project and file: the inbox's ${decision === "accepted" ? "Accept all" : "Reject all"}). ${decision === "accepted" ? "Platform-scoped changes (`scope: platform`, AI-567) are each filed as a platform-feedback ticket in project AI instead, with no PR; one accept covers one scope. Otherwise the App opens one PR adding each change's rule to its file (AGENTS.md; reviewer examples are left out) and returns its link as `pullRequest`; AGENTS.md is a owner-merge file, so Andy merges it and nothing merges it on its own. No PR when every rule is already in the file. Refused (all stay pending) when the PR can't open." : "Opens no PR."} The kind is proposed again only if it recurs on 3 PRs or agent tasks after this. Refused when one isn't pending.`,
         inputSchema: {
           id: ChangeId.optional(),
           ids: z
@@ -102,4 +111,24 @@ export function registerConfigTools(
         }),
     );
   }
+}
+
+/**
+ * Each change with what it changes and what Accept does (AI-680), naming the repo Accept opens
+ * the PR in (the project's first), as the web card does. One project read per distinct project
+ * in the list, which is already capped (pending: 10 a project; routed: 50).
+ */
+async function withChangeLines(
+  changes: readonly ConfigChange[],
+  tracker: ToolDeps["tracker"],
+): Promise<(ConfigChange & { change: string | null })[]> {
+  const repos = new Map<string, string | null>();
+  for (const id of new Set(changes.flatMap((c) => (c.projectId ? [c.projectId] : [])))) {
+    repos.set(id, (await tracker.getProject(id))?.repos[0] ?? null);
+  }
+  return changes.map((c) => {
+    const diff = ConfigProposalDiff.safeParse(c.diff);
+    const repo = c.projectId ? (repos.get(c.projectId) ?? null) : null;
+    return { change: diff.success ? proposalChange(diff.data, c.scope, repo) : null, ...c };
+  });
 }

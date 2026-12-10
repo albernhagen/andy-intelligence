@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { BRIEF_DRAFT_LIMITS, FetchHost } from "./brief-draft";
-import { Id, RunStep, Timestamp } from "./common";
+import { Effort, Id, RunStep, Timestamp } from "./common";
 import { BaseBranch } from "./build";
+import { CheckCommands } from "./check-commands";
 import { PACKAGE_LIMITS, PlanPackage } from "./packages";
 import { VerifyTarget } from "./verify";
 
@@ -202,6 +203,13 @@ export const RunContextResponse = z.object({
   verify: VerifyTarget.nullable().optional(),
   /** A draft-brief task's fetchable hosts (AI-412, ADR-0167); absent or empty otherwise. */
   fetchHosts: z.array(FetchHost).max(BRIEF_DRAFT_LIMITS.fetchHosts).optional(),
+  /**
+   * AI-670 (ADR-0240): a build, sync or fix task's check commands, the project's own or the
+   * default; the executor runs them itself before it pushes a sync or fix. Absent for other steps.
+   */
+  checks: CheckCommands.min(1).optional(),
+  /** AI-675: the route's effort level, passed to Claude Code as `--effort`; null or absent: none. */
+  effort: Effort.nullable().optional(),
 });
 export type RunContextResponse = z.infer<typeof RunContextResponse>;
 
@@ -233,6 +241,12 @@ export const RunReportRequest = z.object({
    * words the ticket shows.
    */
   platformFailure: z.boolean().optional(),
+  /**
+   * A failed run only: the executor's own reason when it failed the run after the agent (its
+   * change was refused or over the cap, the publish step failed), AI-652. The control plane
+   * stores it as the run's error, so the ticket shows it rather than the agent's summary.
+   */
+  executorError: z.string().max(1000).nullable().optional(),
   /** Sync: the merge commit the publish step pushed. */
   headSha: z
     .string()

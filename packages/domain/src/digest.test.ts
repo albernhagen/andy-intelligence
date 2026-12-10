@@ -135,7 +135,7 @@ describe("buildDigest", () => {
         kind: "sync_stopped",
         ticketKey: "AI-1",
         prNumber: 7,
-        reason: "Sync with main stopped on PR #7 (a conflict it couldn't resolve): a.ts, b.ts",
+        reason: "Update from main stopped on PR #7 (a conflict it couldn't resolve): a.ts, b.ts",
       }),
     );
   });
@@ -165,7 +165,7 @@ describe("buildDigest", () => {
       expect.objectContaining({
         kind: "sync_waiting",
         prNumber: 9,
-        reason: "PR #9: sync with main waits: 3 syncs in 24 hours",
+        reason: "PR #9: update from main waits: 3 updates from main in 24 hours",
       }),
     );
   });
@@ -318,14 +318,14 @@ describe("buildDigest", () => {
   it("GivenAPausedProjectOrACapIdle_WhenBuilt_ThenDispatchIdleWithTheReason", () => {
     const paused = buildDigest(WINDOW, data({ project: { ...project, paused: true } }));
     expect(paused.exceptions).toEqual([
-      expect.objectContaining({ kind: "dispatch_idle", reason: "Dispatch is paused" }),
+      expect.objectContaining({ kind: "dispatch_idle", reason: "Auto-build is paused" }),
     ]);
     const capped = buildDigest(
       WINDOW,
       data({ project: { ...project, lastDispatch: { decision: "project_cap", at: IN } } }),
     );
     expect(capped.exceptions[0]).toMatchObject({
-      reason: "Dispatch is at the project's dial (2 agent tasks at once)",
+      reason: "Auto-build is at the project's dial (2 agent tasks at once)",
       at: IN,
     });
   });
@@ -357,7 +357,7 @@ describe("buildDigest", () => {
     expect(d.exceptions).toEqual([
       expect.objectContaining({
         kind: "quota_reserve",
-        reason: "Weekly quota 85% used: at the reserve (dispatch stops at 80%)",
+        reason: "Weekly quota 85% used: at the reserve (auto-build stops at 80%)",
       }),
     ]);
   });
@@ -388,7 +388,7 @@ describe("buildDigest", () => {
       expect.objectContaining({
         kind: "quota_cleared",
         reason:
-          "5-hour quota reading of 92% cleared by andy@example.com: dispatch no longer held at the reserve by it",
+          "5-hour quota reading of 92% cleared by andy@example.com: auto-build no longer held at the reserve by it",
         at: IN,
       }),
     ]);
@@ -432,7 +432,7 @@ describe("buildDigest", () => {
       merged: 1,
     });
     expect(d.text).toContain(
-      "AI-1: Ticket 1 · PR #5 · merged by Andy · gate held (protected_path) · $1.25",
+      "AI-1: Ticket 1 · PR #5 · merged by Andy · merge check held (protected_path) · $1.25",
     );
   });
 
@@ -465,7 +465,7 @@ describe("buildDigest", () => {
       }),
     );
     expect(d.merged[0]).toMatchObject({ mergedBy: "unknown", gate: null });
-    expect(d.text).toContain("PR #5 · merger unknown · gate unknown");
+    expect(d.text).toContain("PR #5 · merger unknown · merge check unknown");
   });
 
   it("GivenTheSamePrNumberInTwoRepos_WhenBuilt_ThenBothAreListed", () => {

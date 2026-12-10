@@ -127,7 +127,15 @@ describe("config change tools", () => {
     const again = await ctx.call("reject_config_change", { id });
 
     expect(sweep.data.created).toHaveLength(1);
-    expect(listed.data.changes).toMatchObject([{ status: "pending", entityId: "AGENTS.md" }]);
+    expect(listed.data.changes).toMatchObject([
+      {
+        status: "pending",
+        entityId: "AGENTS.md",
+        change: expect.stringMatching(
+          /^Adds a rule to AGENTS\.md: .*Accepting opens a PR in albernhagen\/andy-intelligence with that text/,
+        ) as unknown,
+      },
+    ]);
     expect(ctx.host.proposals).toHaveLength(1);
     const pr = ctx.host.proposals[0]!.opened;
     expect(accepted.data).toMatchObject({

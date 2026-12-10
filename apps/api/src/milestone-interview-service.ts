@@ -54,7 +54,7 @@ import { storedChatTurn } from "./stored-chat";
 
 /** The message auto-plan's milestone draft sends in place of Andy's (AI-546). */
 const AUTO_PLAN_NOTE =
-  "Auto-plan: draft this milestone's epics and each epic's stories from the brief and the milestone. Ask every open decision as a question rather than choosing silently.";
+  "Auto-plan: draft this milestone's epics and each epic's child tickets from the brief and the milestone. Ask every open decision as a question rather than choosing silently.";
 
 export const OFF_NO_GATEWAY = "chat needs the spend ledger and the Claude API adapter";
 

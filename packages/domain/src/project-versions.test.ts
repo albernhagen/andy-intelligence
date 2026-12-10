@@ -6,9 +6,11 @@ import {
 } from "@andy/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  ALL_PROJECTS,
   PROJECT_CACHE_MAX_AGE_MS,
   PROJECT_CACHE_MAX_ENTRIES,
   ProjectReadCache,
+  bumpAllOnWrite,
   bumpOnWrite,
 } from "./project-versions";
 
@@ -41,6 +43,15 @@ describe("bumpOnWrite", () => {
     });
     await runs.update(run.id, { status: "running" }, ["queued"]);
     expect(await versions.get("ai")).toBe(7);
+    // AI-707: the all-projects counter moves with every one of them.
+    expect(await versions.get(ALL_PROJECTS)).toBe(7);
+  });
+
+  it("GivenANewProject_WhenCreated_ThenOnlyTheAllProjectsCounterMoves", async () => {
+    const { tracker, versions } = await setup();
+    await tracker.createProject({ name: "Medi", key: "MEDI" });
+    expect(await versions.get(ALL_PROJECTS)).toBe(1);
+    expect(await versions.get("medi")).toBe(0);
   });
 
   it("GivenOnlyReads_WhenCalled_ThenTheVersionStays", async () => {
@@ -63,6 +74,19 @@ describe("bumpOnWrite", () => {
     const t = await tracker.createTicket("ai", { title: "Kept" }, "andy");
     expect(await raw.getTicket("ai", t.id)).not.toBeNull();
     expect(error.mock.calls[0]![0]).toContain("project version bump failed");
+  });
+});
+
+describe("bumpAllOnWrite (AI-708)", () => {
+  it("GivenAStoreWithListedWrites_WhenOneLands_ThenOnlyItMovesTheAllProjectsCounter", async () => {
+    const versions = new InMemoryProjectVersions();
+    const raw = { put: async (v: number) => v, get: async () => 1, size: 3 };
+    const store = bumpAllOnWrite(raw, ["put"], versions);
+    expect(await store.get()).toBe(1);
+    expect(store.size).toBe(3);
+    expect(await versions.get(ALL_PROJECTS)).toBe(0);
+    expect(await store.put(2)).toBe(2);
+    expect(await versions.get(ALL_PROJECTS)).toBe(1);
   });
 });
 
@@ -96,6 +120,17 @@ describe("ProjectReadCache", () => {
     await cache.get("ai", "board", c.load);
     now = PROJECT_CACHE_MAX_AGE_MS;
     expect(await cache.get("ai", "board", c.load)).toBe(2);
+  });
+
+  it("GivenAShorterMaxAge_WhenItPasses_ThenLoadedAgain", async () => {
+    let now = 0;
+    const cache = new ProjectReadCache(new InMemoryProjectVersions(), () => now);
+    const c = counting();
+    await cache.allProjects("needs-you", c.load);
+    now = 59_999;
+    expect(await cache.allProjects("needs-you", c.load)).toBe(1);
+    now = 60_000;
+    expect(await cache.allProjects("needs-you", c.load)).toBe(2);
   });
 
   it("GivenTheVersionReadFails_WhenRead_ThenLoadedUncachedAndLogged", async () => {

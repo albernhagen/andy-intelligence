@@ -137,7 +137,7 @@ describe("morning report", () => {
     expect((await call("POST", `${path}/stop`)).status).toBe(200);
 
     const [report] = await reports();
-    expect(report!.body).toContain("Ended because Andy stopped it. Of 2 stories: 1 merged");
+    expect(report!.body).toContain("Ended because Andy stopped it. Of 2 tickets: 1 merged");
     expect(report!.body).toContain(`Morning PR: [#`);
     expect(report!.body).toContain(
       `| [${first.key}](https://cp.example/p/ai/t/${first.key}) | merged | [#41](https://github.com/${REPO}/pull/41) |`,

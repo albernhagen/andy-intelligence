@@ -28,6 +28,10 @@ export const BREAKDOWN_LIMITS = {
   touches: 20,
   touch: 300,
   reason: 2000,
+  /** AI-638: further epics one draft may propose (a split), each created on approval if kept. */
+  split: 5,
+  /** An epic's outcome cap: the ticket's own (`EPIC_OUTCOME_MAX`, in ./index). */
+  outcome: 300,
   /** AI-636: each line of the overview (what, why, how): two or three sentences. */
   overviewLine: 600,
   /** Open decisions one draft may ask Andy (AI-481); each becomes a question on the epic. */
@@ -85,6 +89,18 @@ export const BreakdownOverview = z.strictObject({
 });
 export type BreakdownOverview = z.infer<typeof BreakdownOverview>;
 
+/**
+ * AI-638: a further epic the draft proposes when the epic needs more than one proposal's tickets
+ * or holds more than one outcome a user sees separately. The draft covers the first outcome; on
+ * approval each split epic Andy keeps is created under the same milestone, with no tickets yet
+ * (auto-plan or Andy drafts its breakdown next).
+ */
+export const SplitEpic = z.strictObject({
+  title: capped(BREAKDOWN_LIMITS.title),
+  outcome: capped(BREAKDOWN_LIMITS.outcome),
+});
+export type SplitEpic = z.infer<typeof SplitEpic>;
+
 export const EpicBreakdownProposal = z
   .strictObject({
     overview: BreakdownOverview.optional(),
@@ -92,6 +108,8 @@ export const EpicBreakdownProposal = z
     tickets: z.array(DraftedTicket).min(1).max(BREAKDOWN_LIMITS.tickets),
     /** AI-481: open decisions for Andy; the draft uses each recommendation. Older drafts: none. */
     questions: z.array(BreakdownQuestion).max(BREAKDOWN_LIMITS.questions).default([]),
+    /** AI-638: further epics this draft proposes (a split). Absent or empty: none. */
+    split: z.array(SplitEpic).max(BREAKDOWN_LIMITS.split).optional(),
   })
   .superRefine((p, ctx) => {
     for (const message of siblingDependencyIssues(p.tickets)) {
@@ -134,6 +152,23 @@ export const EpicBreakdown = z.object({
    * does the same. The default keeps older documents.
    */
   toUpNext: z.boolean().default(false),
+  /**
+   * AI-638: the `proposal.split` indexes Andy kept on approval, kept so a resumed approval creates
+   * the same epics; null before approval. The default keeps older documents.
+   */
+  splitKept: z
+    .array(
+      z
+        .number()
+        .int()
+        .min(0)
+        .max(BREAKDOWN_LIMITS.split - 1),
+    )
+    .max(BREAKDOWN_LIMITS.split)
+    .nullable()
+    .default(null),
+  /** AI-638: the split epics approval created (or found already there), in `splitKept` order. */
+  splitEpicIds: z.array(Id).max(BREAKDOWN_LIMITS.split).default([]),
   /** Optimistic concurrency stamp for the store. */
   updatedAt: Timestamp,
 });
@@ -143,8 +178,26 @@ export type EpicBreakdown = z.infer<typeof EpicBreakdown>;
 export const EpicBreakdownDecision = z.discriminatedUnion("decision", [
   z.object({
     decision: z.literal("approved"),
-    /** AI-482: create the tickets in Up next (auto-refine takes them) instead of Ideas. */
-    upNext: z.boolean().default(false),
+    /**
+     * AI-482, AI-639: true sends the tickets on (Ready when they meet the Definition of Ready,
+     * else Up next); false keeps them in Ideas. Left out: the draft's stored choice
+     * (`toUpNext`, true for new drafts), so a resumed approval never overrides Andy's choice.
+     */
+    upNext: z.boolean().optional(),
+    /**
+     * AI-638: the `proposal.split` indexes (0-based) to create as epics; the rest are dismissed.
+     * Left out: every proposed one.
+     */
+    split: z
+      .array(
+        z
+          .number()
+          .int()
+          .min(0)
+          .max(BREAKDOWN_LIMITS.split - 1),
+      )
+      .max(BREAKDOWN_LIMITS.split)
+      .optional(),
   }),
   z.object({
     decision: z.literal("rejected"),

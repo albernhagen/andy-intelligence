@@ -37,7 +37,7 @@ type Secrets =
 type StepSpec = Omit<OnboardingStep, "status" | "marked" | "label" | "owner">;
 
 function agentTokenParts(input: {
-  /** Null: the sync isn't configured (or the repo is the baseline source). */
+  /** Null: the sync isn't configured (or the repo is the platform source repo). */
   tok: AgentTokenFact | null;
   /** The two secrets' presence; undefined when the repo wasn't read. */
   secrets: Secrets | undefined;
@@ -61,8 +61,8 @@ function agentTokenParts(input: {
             unknown(
               STORE_LABEL,
               tok.token === "not_checked"
-                ? "the token sync hasn't run yet: it runs every 30 minutes"
-                : "the control plane couldn't read its token: the sync's log says why",
+                ? "the token copy hasn't run yet: it runs every 30 minutes"
+                : "the control plane couldn't read its token: the token copy's log says why",
             ),
           ];
   /** Why a secret is still missing, by what the last write said. */
@@ -117,7 +117,7 @@ export function agentTokenSteps(input: {
   reviewCheck: OnboardingCheck;
   /** The environment's own checks (exists, main only). */
   envChecks: OnboardingCheck[];
-  /** `token <repo>` with the baseline CLI, for when the control plane can't write. */
+  /** `token <repo>` with the platform files CLI, for when the control plane can't write. */
   tokenCommand: string;
   secretsLink: OnboardingStep["link"];
   envLink: OnboardingStep["link"];
@@ -141,9 +141,9 @@ export function agentTokenSteps(input: {
     agent_environment: {
       key: "agent_environment",
       instruction: stored
-        ? `Environment agent, deployment branches main only, with its own ${S}: agent runs read it there, so a PR branch can't. The App creates it when the baseline PR merges, and the control plane writes the token into it within 30 minutes. Nothing to run.`
+        ? `Environment agent, deployment branches main only, with its own ${S}: agent runs read it there, so a PR branch can't. The App creates it when the platform files PR merges, and the control plane writes the token into it within 30 minutes. Nothing to run.`
         : tok
-          ? `Environment agent, deployment branches main only, with its own ${S}: agent runs read it there, so a PR branch can't. The App creates it when the baseline PR merges; store the Claude token once in the control plane (runbook github-app.md §11) and it is written into it within 30 minutes. Nothing to run.`
+          ? `Environment agent, deployment branches main only, with its own ${S}: agent runs read it there, so a PR branch can't. The App creates it when the platform files PR merges; store the Claude token once in the control plane (runbook github-app.md §11) and it is written into it within 30 minutes. Nothing to run.`
           : `Environment agent, deployment branches main only, with its own ${S}: agent runs read it there, so a PR branch can't. Onboard set it up; alone, token creates the environment, allows main only and stores the token.`,
       // AI-564: with the control plane's token sync, the App and the sync do it all: no command.
       commands: tok

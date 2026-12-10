@@ -10,11 +10,13 @@ import {
   type CodeHost,
   type EventActor,
   type Project,
+  type ProposedPullRequest,
   type WorkTracker,
 } from "@andy/contracts";
 import {
   DomainError,
   autoUpdatePaused,
+  baselineBranch,
   baselineOverrides,
   updateBranchName,
   requireCan,
@@ -38,6 +40,7 @@ import {
 import { actorOf, type AuthEnv } from "../auth";
 import type { RouteModule } from "../services";
 import {
+  addOpenPr,
   configTag,
   driftOf,
   listDeviations,
@@ -47,19 +50,20 @@ import {
   type RenderedAt,
 } from "./baseline-update";
 import { BASELINE_REF, BASELINE_SOURCE, MAX_SOURCE_READS, MAX_TARGET_READS } from "./registration";
+import { ErrorBody, json, ProjectParams } from "./route-schemas";
 
 export { diffUrl, parseRecord } from "./baseline-update";
 
 /**
  * Baseline version and drift per managed repo (AI-496, ADR-0192). Each repo's files are compared
- * with the baseline rendered from the source's manifest at its default branch's tip, by the same
+ * with the platform files rendered from the source's manifest at its default branch's tip, by the same
  * plan the registration PR uses (`planBaselinePr`), so a new manifest entry is checked with no
  * code change here. "Open update PR" has the App commit what it may write: missing files, lines
- * and seeds, managed files that differ (overwritten: they are kept identical to the baseline), and
+ * and seeds, platform-owned files that differ (overwritten: they are kept identical to the platform files), and
  * the record at the new version, workflows and agent settings included (ADR-0202). The control
  * plane also opens it on its own after the source's default branch moves (`autoUpdate`).
  *
- * AI-585: every read honors the project's baseline config (ADR-0217) through `resolveBaseline`:
+ * AI-585: every read honors the project's platform files configuration (ADR-0217) through `resolveBaseline`:
  * off and keep-local paths are never written or counted as drift (listed as `deviations`), the
  * record mirrors the overrides, and a paused project gets no automatic update PR.
  */
@@ -79,7 +83,7 @@ const ERROR_MAX = 300;
 export const BASELINE_BRANCH_PREFIX = "baseline/";
 /**
  * Repos read and proposed per automatic run, across every project (ADR-0191). A repo held by an
- * open baseline PR costs one list call and doesn't count. Each run starts at a position taken
+ * open platform files PR costs one list call and doesn't count. Each run starts at a position taken
  * from the source commit, so with no stored state every repo is reached within a few merges.
  */
 export const MAX_AUTO_UPDATE_REPOS = 5;
@@ -109,8 +113,16 @@ interface RepoRead {
   status: BaselineRepoStatus;
   plan: BaselinePlan | null;
   rendered: Rendered | null;
-  /** The project's baseline config this read honored (AI-585). */
+  /** The project's platform files configuration this read honored (AI-585). */
   overrides: BaselineOverrides | null;
+}
+
+type UpdateOpened = (repo: string, sha: string, recorded: string | null) => Promise<unknown>;
+
+/** An update PR a new one replaces (AI-633), at the head commit it was judged at. */
+interface Replaced {
+  number: number;
+  head: string;
 }
 
 /** The project's baseline drift, one way for the settings page and MCP `baseline_status`. */
@@ -126,6 +138,8 @@ export class BaselineDriftService {
     private readonly catchUps: Pick<CatchUps, "read"> | null = null,
     /** AI-585: the projects' baseline configs (ADR-0217); null: every project follows in full. */
     private readonly configs: Pick<BaselineConfigStore, "get"> | null = null,
+    /** AI-694: after an update PR at `sha` opens (`SettingsRollout.beforeUpdateMerge`, never throws). */
+    private readonly onUpdateOpened: UpdateOpened | null = null,
   ) {}
 
   /** The project's baseline config; null when it has none. A failed read throws. */
@@ -162,8 +176,8 @@ export class BaselineDriftService {
     try {
       config = await this.configOf(projectId);
     } catch (err) {
-      configError = `couldn't read the project's baseline config: ${errorText(err)}`;
-      log("WARNING", "baseline config read failed", { projectId, error: configError });
+      configError = `couldn't read the project's platform files settings: ${errorText(err)}`;
+      log("WARNING", "platform files config read failed", { projectId, error: configError });
     }
     const repos = await Promise.all(
       project.repos.map(async (repo, i): Promise<BaselineRepoStatus> => {
@@ -199,7 +213,7 @@ export class BaselineDriftService {
     if (!repo)
       throw new DomainError("invalid_repo", `${repoName} is not one of this project's repos`);
     if (repo.toLowerCase() === BASELINE_SOURCE.toLowerCase())
-      throw new DomainError("invalid_repo", "the baseline source keeps its own files");
+      throw new DomainError("invalid_repo", "the platform source repo keeps its own files");
     if (!this.codeHost) throw new DomainError("code_host_unavailable", "GitHub isn't connected");
     const sha = await this.sourceSha();
     return this.propose(project, repo, sha, "button", await this.configOf(project.id));
@@ -207,8 +221,9 @@ export class BaselineDriftService {
 
   /**
    * ADR-0202: after the source's default branch moves, opens an update PR for each registered
-   * repo that differs from the baseline and has no `baseline/*` PR open (an update or its
-   * registration PR). Capped (`MAX_AUTO_UPDATE_REPOS` repos read a run, starting at a position from the source commit, one at a
+   * repo that differs from the platform files and has no `baseline/*` PR open that holds it (its
+   * registration PR, or an update PR with someone else's commits). An older App-only update PR
+   * is replaced: the new one opens, then the old one is closed (AI-633). Capped (`MAX_AUTO_UPDATE_REPOS` repos read a run, starting at a position from the source commit, one at a
    * time, `AUTO_UPDATE_DEADLINE_MS`); contents come only from the source's
    * default branch. Never throws: each repo's outcome is logged and returned.
    */
@@ -239,6 +254,7 @@ export class BaselineDriftService {
     const start = autoUpdateStart(sha, targets.length);
     const order = [...targets.slice(start), ...targets.slice(0, start)];
     let proposed = 0;
+    const after: Promise<unknown>[] = [];
     for (const [i, { project, repo }] of order.entries()) {
       if (proposed >= MAX_AUTO_UPDATE_REPOS || i >= MAX_AUTO_UPDATE_CHECKS) {
         outcomes.push({ repo, result: "over_cap" });
@@ -260,27 +276,101 @@ export class BaselineDriftService {
         outcomes.push({ repo, result: "paused" });
         continue;
       }
-      const held = await this.heldByOpenPr(repo);
+      const held = await this.heldByOpenPr(repo, sha);
       if (held) {
         outcomes.push(held);
         continue;
       }
       proposed++;
-      outcomes.push(await this.autoUpdateRepo(project, repo, sha, config));
+      outcomes.push(await this.autoUpdateRepo(project, repo, sha, config, after));
     }
+    await Promise.allSettled(after);
     log("INFO", "baseline auto update", { sha, outcomes });
     return outcomes;
   }
 
-  /** An open `baseline/*` PR in `repo` (update or registration), or a failed list; null when free. */
-  private async heldByOpenPr(repo: string): Promise<AutoUpdateOutcome | null> {
+  /**
+   * An open `baseline/*` PR in `repo` that holds it (the registration PR, or an update PR someone
+   * else pushed to), or a failed list; null when free. AI-633: an update PR holding only the App's
+   * own commit doesn't hold the repo: the next update replaces it (`propose` closes it), unless it
+   * is already at source commit `sha` (a redelivered webhook): that one still holds.
+   */
+  private async heldByOpenPr(repo: string, sha: string): Promise<AutoUpdateOutcome | null> {
     try {
       const open = await this.host().listOpenPullRequests(repo, BASELINE_BRANCH_PREFIX);
       if (open === null) return { repo, result: "failed", error: "the App isn't installed" };
-      const waiting = open[0];
-      return waiting ? { repo, result: "waiting", number: waiting.number } : null;
+      for (const pr of open) {
+        const current = baselineBranch(pr.branch)?.sha7 === sha.slice(0, 7);
+        if (current || !(await this.replaceable(repo, pr)))
+          return { repo, result: "waiting", number: pr.number };
+      }
+      return null;
     } catch (err) {
       return { repo, result: "failed", error: errorText(err) };
+    }
+  }
+
+  /**
+   * AI-633: an open update PR (`baseline/update-*`) whose commits are all by one bot, the App that
+   * opened it, so a newer update loses nothing by replacing it: its head commit; null keeps it (a
+   * registration PR, a listing cut short, or any other author's commit, such as a pushed fix).
+   */
+  private async replaceable(repo: string, pr: ProposedPullRequest): Promise<string | null> {
+    if (baselineBranch(pr.branch)?.kind !== "update") return null;
+    const commits = await this.host().listPullRequestCommits(repo, pr.number);
+    const first = commits.items[0]?.author;
+    if (!commits.complete || !first?.endsWith("[bot]")) return null;
+    if (!commits.items.every((c) => c.author === first)) return null;
+    // Its head: closing is refused if the branch moved since (the code host re-checks the App).
+    return commits.items.at(-1)?.sha ?? null;
+  }
+
+  /** The open update PRs in `repo` a new update replaces (AI-633); a failed read replaces none. */
+  private async replaceableOpen(repo: string, branch: string): Promise<Replaced[]> {
+    try {
+      const open = (await this.host().listOpenPullRequests(repo, BASELINE_BRANCH_PREFIX)) ?? [];
+      const found: Replaced[] = [];
+      for (const pr of open) {
+        if (pr.branch === branch) continue;
+        const head = await this.replaceable(repo, pr);
+        if (head) found.push({ number: pr.number, head });
+      }
+      return found;
+    } catch (err) {
+      log("WARNING", "baseline update: open PRs unreadable", { repo, error: errorText(err) });
+      return [];
+    }
+  }
+
+  /** Closes each replaced update PR, naming the new one; best effort (AI-633). */
+  private async closeReplaced(
+    repo: string,
+    replaced: Replaced[],
+    pr: { number: number; url: string },
+    sha: string,
+  ): Promise<void> {
+    for (const old of replaced) {
+      const comment = [
+        `Superseded by #${pr.number}: the platform files moved to \`${sha.slice(0, 7)}\`, and that PR brings this repo to it (AI-633).`,
+        "",
+        "Closed by the andy-intelligence App; its branch is deleted.",
+      ].join("\n");
+      try {
+        const closed = await this.host().closeProposal(repo, old.number, old.head, comment);
+        log("INFO", "baseline update pr superseded", {
+          repo,
+          old: old.number,
+          by: pr.number,
+          closed,
+        });
+      } catch (err) {
+        log("WARNING", "baseline update: closing superseded pr failed", {
+          repo,
+          old: old.number,
+          by: pr.number,
+          error: errorText(err),
+        });
+      }
     }
   }
 
@@ -289,9 +379,10 @@ export class BaselineDriftService {
     repo: string,
     sha: string,
     config: BaselineConfig | null,
+    after: Promise<unknown>[],
   ): Promise<AutoUpdateOutcome> {
     try {
-      const pr = await this.propose(project, repo, sha, "auto", config);
+      const pr = await this.propose(project, repo, sha, "auto", config, after);
       return { repo, result: "opened", number: pr.number, files: pr.files.length };
     } catch (err) {
       // Nothing to write, or this version's branch is already there (its PR closed): no PR.
@@ -310,14 +401,12 @@ export class BaselineDriftService {
     sha: string,
     via: "button" | "auto",
     config: BaselineConfig | null,
+    after?: Promise<unknown>[],
   ): Promise<BaselineUpdateResult> {
     const read = await this.repoRead(project, repo, sha, config, true, true);
     if (read.status.state !== "read" || !read.plan || !read.rendered) {
       const error = read.status.state === "read" ? null : read.status.error;
-      throw new DomainError(
-        "code_host_unavailable",
-        `couldn't read ${repo}: ${error ?? "unknown"}`,
-      );
+      throw new DomainError("code_host_unavailable", `couldn't read ${repo}: ${error ?? "?"}`);
     }
     const files = updateFiles(read.plan, read.rendered, {
       source: BASELINE_SOURCE,
@@ -333,13 +422,15 @@ export class BaselineDriftService {
         "not_acceptable",
         left.length
           ? `nothing the App may write in ${repo}: the rest is for the CLI`
-          : `${repo} already matches the baseline`,
+          : `${repo} already matches the platform files`,
       );
     }
     // AI-585: an update that writes overrides gets a branch per config, so a config change at
     // the same baseline commit isn't refused as "branch exists".
     const branch = updateBranchName(sha, configTag(read.plan, read.overrides));
-    const title = `Project baseline update ${BASELINE_REF} (${sha.slice(0, 7)})`;
+    const title = `Platform files update ${BASELINE_REF} (${sha.slice(0, 7)})`;
+    // AI-633: the App-only update PRs this one replaces, read before it opens.
+    const replaced = await this.replaceableOpen(repo, branch);
     let pr;
     try {
       pr = await this.host().proposeFiles(repo, {
@@ -362,6 +453,10 @@ export class BaselineDriftService {
       throw err;
     }
     if (!pr) throw new DomainError("code_host_unavailable", `the App isn't installed on ${repo}`);
+    await this.closeReplaced(repo, replaced, pr, sha);
+    // An automatic run collects these and waits on them side by side, once (adversarial review).
+    const opened = this.onUpdateOpened?.(repo, sha, read.status.record?.version ?? null);
+    await (opened && after ? after.push(opened) : opened);
     this.repos.delete(repo.toLowerCase());
     log("INFO", "baseline update pr opened", {
       projectId: project.id,
@@ -415,6 +510,7 @@ export class BaselineDriftService {
     let entry: RepoRead;
     try {
       entry = await this.readRepo(project, repo, sourceSha, config, settings, now, hit);
+      await addOpenPr(this.host(), entry.status);
     } catch (err) {
       const error = errorText(err);
       log("WARNING", "baseline drift read failed", { projectId: project.id, repo, error });
@@ -462,7 +558,7 @@ export class BaselineDriftService {
     const overrides = baselineOverrides(resolved, config);
     const paths = [...new Set(pathsToRead(rendered))];
     if (paths.length > MAX_TARGET_READS)
-      throw new Error(`the baseline reads more than ${MAX_TARGET_READS} files in the repo`);
+      throw new Error(`the platform files read more than ${MAX_TARGET_READS} files in the repo`);
     const got = await Promise.all(paths.map((p) => host.readFile(target.fullName, p, tip)));
     const have = new Map(paths.map((p, i) => [p, got[i] ?? null]));
     const plan = planBaselinePr(rendered, have, {
@@ -521,7 +617,7 @@ export class BaselineDriftService {
       ),
     ];
     if (froms.length + 1 > MAX_SOURCE_READS)
-      throw new Error(`the baseline names more than ${MAX_SOURCE_READS} source files`);
+      throw new Error(`the platform files name more than ${MAX_SOURCE_READS} source files`);
     const texts = await Promise.all(froms.map(read));
     const byFrom = new Map(froms.map((f, i) => [f, texts[i]]));
     // Every source read either answered or threw above; a missing one is a bug, never an empty file.
@@ -554,13 +650,6 @@ export function autoUpdateStart(sha: string, count: number): number {
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
-const ErrorBody = z.object({ error: z.string(), details: z.array(z.string()).optional() });
-const json = <S extends z.ZodType>(schema: S, description: string) => ({
-  content: { "application/json": { schema } },
-  description,
-});
-const ProjectParams = z.object({ projectId: z.string().regex(/^[a-z][a-z0-9]{0,9}$/) });
-
 const routes = {
   read: createRoute({
     security: [{ bearer: [] }],
@@ -571,7 +660,7 @@ const routes = {
       query: z.object({ refresh: z.enum(["true", "false"]).optional() }),
     },
     responses: {
-      200: json(ProjectBaselineStatus, "Each repo's baseline version and drift"),
+      200: json(ProjectBaselineStatus, "Each repo's platform files version and out-of-date files"),
       400: json(ErrorBody, "Invalid request"),
       404: json(ErrorBody, "Not found"),
       503: json(ErrorBody, "GitHub couldn't be read"),

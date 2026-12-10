@@ -1,0 +1,537 @@
+import { InMemoryWorkTracker, type Run, type Ticket } from "@andy/contracts";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  GROUPED_FIX_DAILY_CAP,
+  PLATFORM_FIX_DAILY_CAP,
+  PlatformFixes,
+  inertLine,
+  isPlatformFix,
+  platformFixTicket,
+  platformSignature,
+} from "./platform-fixes";
+import { BUILDABLE_STAGES } from "./builds";
+import { ACTIONS_ROUTE } from "./executor";
+import { readySkip } from "./next-up";
+import { DomainError, TicketService } from "./tickets";
+
+const NOW = new Date("2026-12-08T12:00:00.000Z");
+const CAP_LINE = "The change is 23178325 bytes; the cap is 5242880";
+
+const failedRun = (projectId: string, ticketId: string, over: Partial<Run> = {}): Run =>
+  ({
+    id: "run-1",
+    projectId,
+    ticketId,
+    step: "build",
+    attempt: 1,
+    localRun: null,
+    links: { executorRun: "https://github.com/albernhagen/medi/actions/runs/1" },
+    failure: { cause: "executor_limit", evidence: CAP_LINE, platform: true },
+    ...over,
+  }) as Run;
+
+describe("platformSignature", () => {
+  it("GivenTheSameRefusalAtAnotherSize_WhenSigned_ThenTheSignatureIsTheSame", () => {
+    const a = platformSignature({ cause: "executor_limit", evidence: CAP_LINE, platform: true });
+    const b = platformSignature({
+      cause: "executor_limit",
+      evidence: "The change is 9999999 bytes; the cap is 5242880",
+      platform: true,
+    });
+    expect(a).toBe(b);
+    expect(a).toMatch(/^executor_limit-[0-9a-f]{8}$/);
+  });
+
+  it("GivenAnotherBlockedHost_WhenSigned_ThenTheSignatureDiffers", () => {
+    const sig = (host: string) =>
+      platformSignature({
+        cause: "sandbox_blocked",
+        evidence: `could not resolve host ${host}`,
+        platform: true,
+      });
+    expect(sig("proxy.golang.org")).not.toBe(sig("registry.npmjs.org"));
+  });
+});
+
+describe("platformFixTicket", () => {
+  it("GivenAFailedRun_WhenBuilt_ThenABuildableBugQuotingTheEvidenceAsInertData", () => {
+    const t = platformFixTicket({ key: "MEDI-12" }, "medi", {
+      failure: {
+        cause: "sandbox_blocked",
+        evidence: "EACCES `rm -rf /` <script> [x](https://evil.example)",
+        platform: true,
+      },
+      links: {},
+    });
+    expect(t).toMatchObject({ type: "bug", size: "S", overrides: { assignee: "agent" } });
+    expect(t.title).toBe("Fix platform: sandbox blocked stopped MEDI-12's build");
+    expect(t.body).toContain("> EACCES 'rm -rf /' 'script' 'x'(https://evil.example)");
+    expect(t.body).toContain("Failed in project: medi");
+    expect(t.body).not.toContain("Failed task log");
+    expect(isPlatformFix({ title: t.title, body: t.body! })).toBe(true);
+  });
+
+  it("GivenALongLine_WhenMadeInert_ThenItIsCappedOnOneLine", () => {
+    const line = inertLine(`a\n${"b".repeat(400)}`);
+    expect(line.length).toBe(200);
+    expect(line).not.toContain("\n");
+  });
+});
+
+describe("PlatformFixes", () => {
+  let tracker: InMemoryWorkTracker;
+  let ai: string;
+  let medi: string;
+  let failed: Ticket;
+  let start: ReturnType<typeof vi.fn>;
+  let active: unknown[];
+  let history: Run[];
+  let service: TicketService;
+  let fixes: PlatformFixes;
+
+  beforeEach(async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    tracker = new InMemoryWorkTracker(() => NOW);
+    ai = (await tracker.createProject({ name: "AI", key: "AI", repos: ["a/ai"] })).id;
+    medi = (await tracker.createProject({ name: "MEDI", key: "MEDI", repos: ["a/medi"] })).id;
+    await tracker.updateProject(ai, { buildEnabled: true });
+    const t = await tracker.createTicket(
+      medi,
+      {
+        title: "Add the API",
+        type: "feature",
+        acceptanceCriteria: ["The API shall answer"],
+        size: "S",
+        sizeReason: "small",
+      },
+      "system",
+    );
+    failed = await tracker.updateTicket(
+      medi,
+      t.id,
+      {
+        fields: { dorStatus: "met" },
+        stage: { to: "in_progress", forced: true, reason: null },
+      },
+      "system",
+    );
+    start = vi.fn(async () => ({}));
+    active = [];
+    history = [];
+    service = new TicketService(
+      tracker,
+      null,
+      async () => {},
+      () => NOW,
+    );
+    fixes = new PlatformFixes(
+      tracker,
+      () => service,
+      { start, activeForTicket: async () => active } as never,
+      { listForTicket: async () => history },
+      ai,
+      () => NOW,
+    );
+  });
+
+  const fixTickets = async () => (await tracker.listTickets(ai)).filter(isPlatformFix);
+  const reload = async (t: Ticket) => (await tracker.getTicket(t.projectId, t.id))!;
+
+  it("GivenAPlatformFailure_WhenFailed_ThenOneReadyFixTicketStartsAndTheTicketWaitsUnflagged", async () => {
+    const key = await fixes.failed(failedRun(medi, failed.id));
+    const [fix] = await fixTickets();
+    expect(key).toBe(fix!.key);
+    expect(fix).toMatchObject({ stage: "ready", dorStatus: "met" });
+    expect(start).toHaveBeenCalledWith(ai, fix!.id, "build");
+    const held = await reload(failed);
+    expect(held).toMatchObject({ stage: "ready", needsAttention: false, needsYouReason: null });
+    expect(held.blockedBy).toEqual([fix!.key]);
+    expect(JSON.stringify(await tracker.listEvents(medi, failed.id))).toContain(
+      `Waiting on platform fix ${fix!.key}`,
+    );
+  });
+
+  it("GivenAnOpenFixForTheSameSignature_WhenAnotherTicketFails_ThenItReusesItAndStartsNothing", async () => {
+    await fixes.failed(failedRun(medi, failed.id));
+    start.mockClear();
+    const other = await tracker.createTicket(medi, { title: "Other" }, "system");
+    const key = await fixes.failed(failedRun(medi, other.id, { id: "run-2" }));
+    expect(await fixTickets()).toHaveLength(1);
+    expect(key).toBe((await fixTickets())[0]!.key);
+    expect(start).not.toHaveBeenCalled();
+    expect((await reload(other)).blockedBy).toEqual([key]);
+  });
+
+  it("GivenANonPlatformFailure_WhenFailed_ThenNothingIsFiled", async () => {
+    const run = failedRun(medi, failed.id, {
+      failure: { cause: "sandbox_blocked", evidence: "EACCES", platform: false },
+    });
+    expect(await fixes.failed(run)).toBeNull();
+    expect(await fixTickets()).toEqual([]);
+  });
+
+  describe("reported blockers (AI-669)", () => {
+    const blocked = {
+      cause: "sandbox_blocked" as const,
+      evidence: "Sandbox network: proxy.golang.org: 403 from the proxy",
+      platform: false,
+      blocker: { kind: "sandbox_network" as const, detail: "proxy.golang.org: 403 from the proxy" },
+    };
+    const flag = async (t: Ticket, failure: Run["failure"]) =>
+      tracker.updateTicket(
+        medi,
+        t.id,
+        {
+          fields: {
+            needsAttention: true,
+            needsYouReason: {
+              kind: "task_failed",
+              step: "build",
+              runId: "run-0",
+              reason: "failed",
+              logUrl: null,
+              at: NOW.toISOString(),
+              failure,
+            },
+          },
+        },
+        "system",
+      );
+
+    it("GivenOneTicketsReportedBlocker_WhenFailed_ThenNothingIsFiled", async () => {
+      expect(await fixes.failed(failedRun(medi, failed.id, { failure: blocked }))).toBeNull();
+      expect(await fixTickets()).toEqual([]);
+    });
+
+    it("GivenAnotherTicketFlaggedWithTheSameBlocker_WhenFailed_ThenOneFixHoldsBoth", async () => {
+      const first = await tracker.createTicket(medi, { title: "First" }, "system");
+      await flag(first, blocked);
+      const key = await fixes.failed(failedRun(medi, failed.id, { failure: blocked }));
+      const [fix] = await fixTickets();
+      expect(key).toBe(fix!.key);
+      expect(fix!.body).toContain("The blocker the build tasks of more than one ticket reported");
+      // Agent words only (R-AI-669): the fix waits for Andy, nothing starts.
+      expect(start).not.toHaveBeenCalled();
+      // Flagged in Ready: the dispatcher skips it, and Start fix build passes the stage check.
+      expect(fix).toMatchObject({ stage: "ready", needsAttention: true });
+      expect(BUILDABLE_STAGES).toContain(fix!.stage);
+      expect(readySkip(fix!, [fix!], (await tracker.getProject(ai))!, ACTIONS_ROUTE, true)).toBe(
+        "needs_you",
+      );
+      expect(fix!.needsYouReason).toMatchObject({ cause: "platform_fix" });
+      for (const t of [failed, first]) {
+        const held = await reload(t);
+        expect(held).toMatchObject({ needsAttention: false, needsYouReason: null });
+        expect(held.blockedBy).toEqual([fix!.key]);
+      }
+    });
+
+    /** A second ticket in progress, flagged after a build `failure` decided. */
+    const flaggedInProgress = async (failure: Run["failure"]) => {
+      const t = await tracker.createTicket(medi, { title: "First" }, "system");
+      await tracker.updateTicket(
+        medi,
+        t.id,
+        { fields: {}, stage: { to: "in_progress", forced: true, reason: null } },
+        "system",
+      );
+      return flag(t, failure);
+    };
+    const closeFix = async (to: "done" | "cancelled") => {
+      const fix = (await fixTickets())[0]!;
+      return tracker.updateTicket(
+        ai,
+        fix.id,
+        { fields: {}, stage: { to, forced: true, reason: null } },
+        "system",
+      );
+    };
+
+    it("GivenAGroupedFix_WhenHeld_ThenEachTicketSaysTheAgentsReportedItNotThePlatform", async () => {
+      const first = await flaggedInProgress(blocked);
+      await fixes.failed(failedRun(medi, failed.id, { failure: blocked }));
+      const [fix] = await fixTickets();
+      expect(fix!.body).toContain("reported the same blocker");
+      expect(fix!.body).not.toContain("failed because of the platform");
+      expect(JSON.stringify(await tracker.listEvents(medi, first.id))).toContain(
+        "reported the same blocker",
+      );
+    });
+
+    it("GivenAGroupedFixIsDone_WhenClosed_ThenBothHeldTicketsRestartOnce", async () => {
+      const first = await flaggedInProgress(blocked);
+      await fixes.failed(failedRun(medi, failed.id, { failure: blocked }));
+      history = [failedRun(medi, failed.id, { failure: blocked })];
+      start.mockClear();
+      await fixes.closed(await closeFix("done"));
+      expect(start).toHaveBeenCalledTimes(2);
+      expect(start).toHaveBeenCalledWith(medi, failed.id, "build");
+      expect(start).toHaveBeenCalledWith(medi, first.id, "build");
+    });
+
+    it("GivenALastBuildWithAnUngroupableBlocker_WhenTheFixIsDone_ThenItDoesntRestart", async () => {
+      await flaggedInProgress(blocked);
+      await fixes.failed(failedRun(medi, failed.id, { failure: blocked }));
+      history = [
+        failedRun(medi, failed.id, {
+          failure: {
+            cause: "setup_failed",
+            evidence: "Missing credential: GO_TOKEN",
+            platform: false,
+            blocker: { kind: "missing_credential", detail: "GO_TOKEN" },
+          },
+        }),
+      ];
+      start.mockClear();
+      await fixes.closed(await closeFix("done"));
+      expect(start).not.toHaveBeenCalled();
+    });
+
+    it("GivenAGroupedFixIsCancelled_WhenClosed_ThenEveryHeldTicketIsHandedBackFlagged", async () => {
+      const first = await flaggedInProgress(blocked);
+      const key = await fixes.failed(failedRun(medi, failed.id, { failure: blocked }));
+      start.mockClear();
+      await fixes.closed(await closeFix("cancelled"));
+      for (const t of [failed, first]) {
+        const back = await reload(t);
+        expect(back.blockedBy).not.toContain(key);
+        expect(back.needsYouReason).toMatchObject({ cause: "platform_restart" });
+      }
+      expect(start).not.toHaveBeenCalled();
+    });
+
+    it("GivenAnExecutorFiledFixWithTheSameSignature_WhenALoneBlockerFails_ThenItDoesntJoinIt", async () => {
+      const { blocker: _, ...executorWords } = blocked;
+      await fixes.failed(
+        failedRun(medi, failed.id, { failure: { ...executorWords, platform: true } }),
+      );
+      const other = await tracker.createTicket(medi, { title: "Other" }, "system");
+      expect(
+        await fixes.failed(failedRun(medi, other.id, { id: "run-2", failure: blocked })),
+      ).toBeNull();
+      expect((await reload(other)).blockedBy).toEqual([]);
+    });
+
+    it("GivenTheGroupedCapIsReached_WhenAnotherBlockerRepeats_ThenNothingMoreIsFiled", async () => {
+      expect(GROUPED_FIX_DAILY_CAP).toBe(1);
+      await flaggedInProgress(blocked);
+      await fixes.failed(failedRun(medi, failed.id, { failure: blocked }));
+      const npm = {
+        ...blocked,
+        evidence: "Sandbox network: registry.npmjs.org refused",
+        blocker: { kind: "sandbox_network" as const, detail: "registry.npmjs.org refused" },
+      };
+      await flaggedInProgress(npm);
+      const third = await tracker.createTicket(medi, { title: "Third" }, "system");
+      expect(
+        await fixes.failed(failedRun(medi, third.id, { id: "run-3", failure: npm })),
+      ).toBeNull();
+      expect(await fixTickets()).toHaveLength(1);
+    });
+
+    it("GivenAGroupedFix_WhenTheExecutorProvesTheSameSignature_ThenItsOwnFixStarts", async () => {
+      await flaggedInProgress(blocked);
+      await fixes.failed(failedRun(medi, failed.id, { failure: blocked }));
+      start.mockClear();
+      const { blocker: _, ...executorWords } = blocked;
+      const other = await tracker.createTicket(medi, { title: "Other" }, "system");
+      const key = await fixes.failed(
+        failedRun(medi, other.id, { id: "run-4", failure: { ...executorWords, platform: true } }),
+      );
+      expect(await fixTickets()).toHaveLength(2);
+      const started = (await fixTickets()).find((t) => t.key === key)!;
+      expect(start).toHaveBeenCalledWith(ai, started.id, "build");
+    });
+
+    it("GivenAnotherTicketFlaggedWithADifferentBlocker_WhenFailed_ThenNothingIsFiled", async () => {
+      const first = await tracker.createTicket(medi, { title: "First" }, "system");
+      await flag(first, {
+        ...blocked,
+        evidence: "Sandbox network: registry.npmjs.org refused",
+        blocker: { kind: "sandbox_network", detail: "registry.npmjs.org refused" },
+      });
+      expect(await fixes.failed(failedRun(medi, failed.id, { failure: blocked }))).toBeNull();
+    });
+
+    it("GivenAMissingCredentialRepeated_WhenFailed_ThenNothingIsFiled", async () => {
+      const cred = {
+        cause: "setup_failed" as const,
+        evidence: "Missing credential: GO_TOKEN",
+        platform: false,
+        blocker: { kind: "missing_credential" as const, detail: "GO_TOKEN" },
+      };
+      const first = await tracker.createTicket(medi, { title: "First" }, "system");
+      await flag(first, cred);
+      expect(await fixes.failed(failedRun(medi, failed.id, { failure: cred }))).toBeNull();
+    });
+
+    it("GivenAnOpenFixForTheBlocker_WhenAnotherTicketReportsIt_ThenItWaitsOnThatFix", async () => {
+      const first = await tracker.createTicket(medi, { title: "First" }, "system");
+      await flag(first, blocked);
+      const key = await fixes.failed(failedRun(medi, failed.id, { failure: blocked }));
+      const third = await tracker.createTicket(medi, { title: "Third" }, "system");
+      const again = await fixes.failed(
+        failedRun(medi, third.id, { id: "run-3", failure: blocked }),
+      );
+      expect(again).toBe(key);
+      expect(await fixTickets()).toHaveLength(1);
+    });
+  });
+
+  it("GivenAFixTicketsOwnPlatformFailure_WhenFailed_ThenNoFixForTheFix", async () => {
+    await fixes.failed(failedRun(medi, failed.id));
+    const [fix] = await fixTickets();
+    expect(await fixes.failed(failedRun(ai, fix!.id, { id: "run-3" }))).toBeNull();
+    expect(await fixTickets()).toHaveLength(1);
+  });
+
+  it("GivenTheDailyCapIsReached_WhenFailed_ThenNothingIsFiledAndTheCallerFlags", async () => {
+    for (let i = 0; i < PLATFORM_FIX_DAILY_CAP; i++) {
+      const t = await tracker.createTicket(
+        ai,
+        platformFixTicket(failed, medi, {
+          failure: {
+            cause: "sandbox_blocked",
+            evidence: `host ${"x".repeat(i + 1)}`,
+            platform: true,
+          },
+          links: {},
+        }),
+        "system",
+      );
+      await tracker.updateTicket(
+        ai,
+        t.id,
+        { fields: {}, stage: { to: "done", forced: true, reason: null } },
+        "system",
+      );
+    }
+    expect(await fixes.failed(failedRun(medi, failed.id))).toBeNull();
+    expect(await fixTickets()).toHaveLength(PLATFORM_FIX_DAILY_CAP);
+    expect(start).not.toHaveBeenCalled();
+    expect(await reload(failed)).toMatchObject({ stage: "in_progress", blockedBy: [] });
+    expect(JSON.stringify(await tracker.listEvents(medi, failed.id))).toContain(
+      "no fix ticket was filed",
+    );
+  });
+
+  it("GivenAnotherProjectsFixesOnly_WhenFailed_ThenTheCapDoesntCountThem", async () => {
+    for (let i = 0; i < PLATFORM_FIX_DAILY_CAP; i++) {
+      await tracker.createTicket(
+        ai,
+        platformFixTicket(failed, `${medi}-other`, {
+          failure: { cause: "sandbox_blocked", evidence: `h${i}`, platform: true },
+          links: {},
+        }),
+        "system",
+      );
+    }
+    expect(await fixes.failed(failedRun(medi, failed.id))).not.toBeNull();
+  });
+
+  it("GivenBuildsOffInThePlatformProject_WhenFailed_ThenTheFixIsFlagged", async () => {
+    start.mockRejectedValueOnce(new DomainError("not_buildable", "builds are off for project AI"));
+    const key = await fixes.failed(failedRun(medi, failed.id));
+    const fix = (await fixTickets()).find((t) => t.key === key)!;
+    expect(fix.needsYouReason).toMatchObject({ cause: "platform_fix" });
+  });
+
+  it("GivenNoFreeSlot_WhenFailed_ThenTheFixWaitsInReadyUnflagged", async () => {
+    start.mockRejectedValueOnce(new DomainError("run_limit", "project AI has no free slot"));
+    const key = await fixes.failed(failedRun(medi, failed.id));
+    const fix = (await fixTickets()).find((t) => t.key === key)!;
+    expect(fix).toMatchObject({ stage: "ready", needsAttention: false });
+  });
+
+  it("GivenNoTicketService_WhenFailed_ThenNullSoTheCallerFlags", async () => {
+    const early = new PlatformFixes(
+      tracker,
+      () => null,
+      { start } as never,
+      { listForTicket: async () => [] },
+      ai,
+    );
+    expect(await early.failed(failedRun(medi, failed.id))).toBeNull();
+  });
+
+  describe("closed", () => {
+    const doneFix = async () => {
+      const fix = (await fixTickets())[0]!;
+      return tracker.updateTicket(
+        ai,
+        fix.id,
+        { fields: {}, stage: { to: "done", forced: true, reason: null } },
+        "system",
+      );
+    };
+
+    it("GivenTheFixIsDone_WhenDone_ThenTheWaitingTicketsBuildRestarts", async () => {
+      const key = await fixes.failed(failedRun(medi, failed.id));
+      const fix = await doneFix();
+      history = [failedRun(medi, failed.id)];
+      start.mockClear();
+      await fixes.closed(fix);
+      expect(start).toHaveBeenCalledWith(medi, failed.id, "build");
+      expect(JSON.stringify(await tracker.listEvents(medi, failed.id))).toContain(
+        `Platform fix ${key} is Done: its build started again.`,
+      );
+    });
+
+    it("GivenABlockedTicketWhoseLastBuildWasntThePlatforms_WhenDone_ThenNothingStarts", async () => {
+      await fixes.failed(failedRun(medi, failed.id));
+      history = [failedRun(medi, failed.id, { failure: null })];
+      start.mockClear();
+      await fixes.closed(await doneFix());
+      expect(start).not.toHaveBeenCalled();
+    });
+
+    it("GivenTheRestartIsRefused_WhenDone_ThenTheTicketIsFlaggedWithStartBuild", async () => {
+      await fixes.failed(failedRun(medi, failed.id));
+      history = [failedRun(medi, failed.id)];
+      start.mockRejectedValueOnce(new DomainError("not_buildable", "builds are off"));
+      await fixes.closed(await doneFix());
+      expect((await reload(failed)).needsYouReason).toMatchObject({ cause: "platform_restart" });
+    });
+
+    it("GivenTheFixIsCancelled_WhenClosed_ThenTheWaitingTicketLosesTheBlockerAndIsFlagged", async () => {
+      const key = await fixes.failed(failedRun(medi, failed.id));
+      const fix = (await fixTickets())[0]!;
+      const cancelled = await tracker.updateTicket(
+        ai,
+        fix.id,
+        { fields: {}, stage: { to: "cancelled", forced: true, reason: null } },
+        "system",
+      );
+      start.mockClear();
+      await fixes.closed(cancelled);
+      const back = await reload(failed);
+      expect(back.blockedBy).not.toContain(key);
+      expect(back.needsYouReason).toMatchObject({ cause: "platform_restart" });
+      expect(start).not.toHaveBeenCalled();
+    });
+
+    it("GivenTheTicketService_WhenAFixIsCancelled_ThenTheClosedHookRuns", async () => {
+      const hook = vi.fn(async () => {});
+      service.setTicketClosed(hook);
+      await fixes.failed(failedRun(medi, failed.id));
+      const fix = (await fixTickets())[0]!;
+      await service.cancel(ai, fix.id, "andy");
+      expect(hook).toHaveBeenCalledWith(
+        expect.objectContaining({ id: fix.id, stage: "cancelled" }),
+      );
+    });
+
+    it("GivenAnOpenFix_WhenClosedIsCalled_ThenNothingHappens", async () => {
+      await fixes.failed(failedRun(medi, failed.id));
+      const spy = vi.spyOn(tracker, "listProjects");
+      await fixes.closed((await fixTickets())[0]!);
+      expect(spy).not.toHaveBeenCalled();
+    });
+
+    it("GivenAnOrdinaryTicket_WhenDone_ThenNothingIsRead", async () => {
+      const spy = vi.spyOn(tracker, "listProjects");
+      await fixes.closed(failed);
+      expect(spy).not.toHaveBeenCalled();
+    });
+  });
+});

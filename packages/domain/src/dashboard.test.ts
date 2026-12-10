@@ -20,7 +20,7 @@ import {
 } from "./dashboard";
 import { DashboardRunDays, runDayTotals } from "./dashboard-days";
 import { DashboardStageMoves } from "./dashboard-stage-moves";
-import { SNAPSHOT_FULL_READ_MS } from "./ticket-snapshots";
+import { STAGE_MOVES_MAX_AGE_MS } from "./dashboard-stage-moves";
 
 // A Thursday; with two weeks the window is Mon 2 Nov to now, split at Mon 9 Nov.
 const NOW = new Date("2026-11-12T12:00:00.000Z");
@@ -302,6 +302,7 @@ describe("dashboardFigures (AI-102)", () => {
       tokensIn: 345,
       tokensOut: 150,
       turns: 21,
+      cappedTurns: 0,
       quotaDelta: { "5h": 1.5, weekly: null },
     });
     const step = (s: string) => week.byStep.find((b) => b.step === s)!;
@@ -473,11 +474,11 @@ describe("DashboardReader (AI-102)", () => {
     await reader.project("ai", w);
     const histories = vi.spyOn(tracker, "listEvents");
 
-    now = SNAPSHOT_FULL_READ_MS - 1;
+    now = STAGE_MOVES_MAX_AGE_MS - 1;
     await reader.project("ai", w);
     expect(histories).not.toHaveBeenCalled();
 
-    now = SNAPSHOT_FULL_READ_MS;
+    now = STAGE_MOVES_MAX_AGE_MS;
     await reader.project("ai", w);
     expect(histories).toHaveBeenCalled();
   });
@@ -532,7 +533,7 @@ describe("DashboardReader (AI-102)", () => {
     await seed(tracker, runs, "BB");
     await seed(tracker, runs, "AI");
 
-    const dash = await newReader(tracker, runs).all(window(), readAll);
+    const dash = await newReader(tracker, runs).all(window(), readAll, "user:a");
 
     expect(dash.projects.map((p) => p.key)).toEqual(["AI", "BB"]);
     expect(dash.projects[0]!.weeks.at(-1)!.cost.estimatedCostUsd).toBe(2);
@@ -549,7 +550,11 @@ describe("DashboardReader (AI-102)", () => {
     await seed(tracker, runs, "BB");
     await seed(tracker, runs, "AI");
 
-    const dash = await newReader(tracker, runs).all(window(), (id) => Promise.resolve(id !== "bb"));
+    const dash = await newReader(tracker, runs).all(
+      window(),
+      (id) => Promise.resolve(id !== "bb"),
+      "user:a",
+    );
 
     expect(dash.projects.map((p) => p.key)).toEqual(["AI"]);
     expect(dash.weeks.at(-1)!.cost).toMatchObject({ runs: 1, estimatedCostUsd: 2 });
@@ -561,7 +566,7 @@ describe("DashboardReader (AI-102)", () => {
       await tracker.createProject({ name: `P${i}`, key: `P${String(i).padStart(2, "0")}` });
     }
 
-    const dash = await newReader(tracker, new InMemoryRunStore()).all(window(), readAll);
+    const dash = await newReader(tracker, new InMemoryRunStore()).all(window(), readAll, "user:a");
 
     expect(dash.projects).toHaveLength(MAX_DASHBOARD_PROJECTS);
     expect(dash.partial).toEqual(["projects"]);
@@ -572,7 +577,7 @@ describe("DashboardReader (AI-102)", () => {
     const runs = new CappedRunStore();
     await seed(tracker, runs, "AI");
 
-    const dash = await newReader(tracker, runs).all(window(), readAll);
+    const dash = await newReader(tracker, runs).all(window(), readAll, "user:a");
 
     expect(dash.partial).toContain("cost");
     expect(dash.projects[0]!.partial).toContain("cost");

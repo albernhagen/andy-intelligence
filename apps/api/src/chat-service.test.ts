@@ -135,6 +135,18 @@ describe("ChatService", () => {
     expect(outcome).toMatchObject({ spentMicroUsd: 8_000, toolInput: null });
   });
 
+  it("GivenATurnEndsOnItsOutputCap_WhenItRuns_ThenTheRunIsMarkedStoppedAtCap", async () => {
+    await claudeApiOn();
+    model.answer = { chunks: ["cut"], usage, stop: "max_tokens" };
+    const capped = await service().turn(call());
+    expect(capped).toMatchObject({ kind: "done", stop: "max_tokens" });
+    expect(capped.kind === "done" ? capped.run.stoppedAtCap : null).toBe(true);
+
+    model.answer = { chunks: ["whole"], usage };
+    const whole = await service().turn(call());
+    expect(whole.kind === "done" ? whole.run.stoppedAtCap : null).toBe(false);
+  });
+
   it("GivenTheStepOnFast_WhenATurnRuns_ThenSonnet", async () => {
     await claudeApiOn("fast");
     await service().turn(call());

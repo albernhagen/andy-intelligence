@@ -127,6 +127,8 @@ export class ClaudeChatModel implements ChatModel {
         {
           model: request.model,
           max_tokens: request.maxOutputTokens,
+          // AI-675: the route's effort level; unset keeps the model's default.
+          ...(request.effort ? { output_config: { effort: request.effort } } : {}),
           system: [{ type: "text", text: request.system, cache_control: { type: "ephemeral" } }],
           messages: request.messages.map((m) => ({ role: m.role, content: m.content })),
           ...(tools.length > 0 ? { tools } : {}),

@@ -204,7 +204,7 @@ describe("InboxPage", () => {
 
   it("GivenTwoAlertsOnOnePackage_WhenPicked_ThenOneRowSaysTheBumpAndLinksThemAll", () => {
     render(<InboxPage />);
-    const list = screen.getByRole("region", { name: "Security alerts" });
+    const list = screen.getByRole("region", { name: "Security and reviews" });
     const row = within(list).getByRole("button", { name: "Critical ×2: undici" });
     expect(row.textContent).toContain("albernhagen/ai · Bump to 7.1.2");
     fireEvent.click(row);
@@ -240,7 +240,7 @@ describe("InboxPage", () => {
 
   it("GivenAFailedReview_WhenPicked_ThenItSaysWhyWithRunNowItsLogAndItsReviewsRow", () => {
     render(<InboxPage />);
-    const list = screen.getByRole("region", { name: "Reviews" });
+    const list = screen.getByRole("region", { name: "Security and reviews" });
     const row = within(list).getByRole("button", { name: "Failed: Architecture review failed" });
     expect(row.textContent).toContain("AI · Read the task's log");
     fireEvent.click(row);
@@ -262,26 +262,31 @@ describe("InboxPage", () => {
       .getAllByRole("button")
       .filter((b) => b.hasAttribute("data-nav-item"))
       .map((b) => b.getAttribute("aria-label"));
-    // This project's merge first, then its security alerts (AI-498), then the tickets (AI-371).
+    // AI-683: by kind of ask: this project's merge, then its questions (AI-371), then its
+    // security alerts (AI-498) and reviews, Stale last.
     expect(rows).toEqual([
       "AI-9: AI-9 title",
+      "AI-1: Near ready",
+      "AI-2: Other backlog",
       "Critical ×2: undici",
       "Not checked: Can't read albernhagen/ai-two's security alerts",
       "Failed: Architecture review failed",
-      ...expected,
+      "AI-3: Finished",
     ]);
   });
 
   it("GivenAPrWaitingForAndysMerge_WhenRendered_ThenThisProjectsIsListedWithWhyAndItsNote", () => {
     render(<InboxPage />);
-    const list = screen.getByRole("region", { name: "Waiting for your merge" });
+    const list = screen.getByRole("region", { name: "Ready to merge" });
     expect(within(list).getByRole("button", { name: "AI-9: AI-9 title" }).textContent).toContain(
-      "PR #9 · touches a kept path, manual mode",
+      "PR #9 · touches an owner-merge file, manual mode",
     );
 
     // First in the list, so it is picked: the detail says why it is Andy's, with its note.
     const detail = screen.getByRole("article", { name: "AI-9: AI-9 title" });
-    expect(within(detail).getByText("Yours: touches a kept path, manual mode")).toBeTruthy();
+    expect(
+      within(detail).getByText("Yours: touches an owner-merge file, manual mode"),
+    ).toBeTruthy();
     expect(within(detail).getByText("Lanes show.")).toBeTruthy();
     expect(within(detail).getByRole("link", { name: "PR #9" }).getAttribute("href")).toBe(
       "https://github.com/albernhagen/andy-intelligence/pull/9",
@@ -309,12 +314,14 @@ describe("InboxPage", () => {
       merged: false,
       queued: true,
       queuePosition: 1,
-      queueNote: "sync requested",
+      queueNote: "update from main requested",
       reasons: [],
       number: 9,
     };
     render(<InboxPage />);
-    expect(screen.getByRole("status").textContent).toBe("In the merge queue: #1 · sync requested");
+    expect(screen.getByRole("status").textContent).toBe(
+      "In the merge queue: #1 · update from main requested",
+    );
     mergeMutation.data = undefined;
   });
 

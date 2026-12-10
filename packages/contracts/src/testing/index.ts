@@ -848,7 +848,7 @@ export function quotaStoreContract(
       expect(await store.latest("google-sub")).toEqual([]);
     });
 
-    // AI-74: Andy clears a reading that holds dispatch at the reserve.
+    // AI-74: Andy clears a reading that holds auto-build at the reserve.
     const by = { by: "andy@example.com", at: "2026-11-08T12:30:00.000Z" };
     const held = { window: "5h" as const, takenAt: "2026-11-08T12:00:00.000Z" };
 
@@ -1021,6 +1021,32 @@ export function codeHostContract(
       await expect(
         host.proposeFile(knownRepo, { ...proposal, path: ".github/workflows/x.yml" }),
       ).rejects.toThrow();
+    });
+
+    itProposes(
+      "GivenAnOpenProposal_WhenClosed_ThenItIsNoLongerListedAndASecondCloseIsFalse",
+      async () => {
+        const { host, knownRepo } = await make();
+        const pr = await host.proposeFile(knownRepo, { ...proposal, branch: "brief/close-test" });
+        const head = (await host.listPullRequestCommits(knownRepo, pr!.number)).items.at(-1)!.sha;
+        expect(await host.closeProposal(knownRepo, pr!.number, "f".repeat(40), "moved")).toBe(
+          false,
+        );
+        expect(await host.closeProposal(knownRepo, pr!.number, head, "Superseded")).toBe(true);
+        const found = await host.listOpenPullRequests(knownRepo, "brief/close-");
+        expect(found?.map((p) => p.number)).not.toContain(pr!.number);
+        expect(await host.closeProposal(knownRepo, pr!.number, head, "again")).toBe(false);
+      },
+    );
+
+    it("GivenARepoWithoutTheApp_WhenAProposalIsClosed_ThenFalse", async () => {
+      const { host, unknownRepo } = await make();
+      expect(await host.closeProposal(unknownRepo, 1, "a".repeat(40), "x")).toBe(false);
+    });
+
+    it("GivenAPrTheAppDidNotPropose_WhenClosed_ThenFalse", async () => {
+      const { host, knownRepo } = await make();
+      expect(await host.closeProposal(knownRepo, 987_654, "a".repeat(40), "x")).toBe(false);
     });
 
     it("GivenARepoWithoutTheApp_WhenOpenPrsAreListed_ThenNull", async () => {

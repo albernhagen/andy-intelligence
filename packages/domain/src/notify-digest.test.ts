@@ -191,10 +191,19 @@ describe("composeDigest", () => {
     expect(notice.body).toContain("1 thing waits on you across 1 project.");
   });
 
-  it("GivenItemsOfSeveralKinds_WhenComposed_ThenPlanningFirstAndEachLineLinked", () => {
+  // AI-683: sections follow the inbox's groups: merges, then answers, failed work and the
+  // platform's own problems last.
+  it("GivenItemsOfSeveralKinds_WhenComposed_ThenQuickAsksFirstAndEachLineLinked", () => {
     const notice = composeDigest(
       [
-        ticket(1),
+        { ...ticket(1), group: "platform" },
+        {
+          kind: "merge",
+          project: "AI",
+          label: "AI-9: Merge me",
+          line: "PR #9 is clean and waits for your merge",
+          link: `${APP}/p/ai/t/AI-9`,
+        },
         {
           kind: "brief",
           project: "MEDI",
@@ -205,10 +214,13 @@ describe("composeDigest", () => {
       ],
       APP,
     )!;
-    expect(notice.title).toBe("andy-intelligence: 2 things need you today");
+    expect(notice.title).toBe("andy-intelligence: 3 things need you today");
     const body = notice.body;
-    expect(body).toContain("2 things wait on you across 2 projects.");
-    expect(body.indexOf("Planning questions")).toBeLessThan(body.indexOf("Tickets waiting"));
+    expect(body).toContain("3 things wait on you across 2 projects.");
+    const at = (title: string) => body.indexOf(`${title} (`);
+    expect(at("Ready to merge")).toBeGreaterThan(-1);
+    expect(at("Ready to merge")).toBeLessThan(at("Answer and approve"));
+    expect(at("Answer and approve")).toBeLessThan(at("Platform problems"));
     expect(body).toContain(`${APP}/p/medi/brief`);
     expect(body).toContain(`${APP}/p/ai/t/AI-1`);
     expect(body).toContain(`${APP}/settings/email`);

@@ -9,6 +9,7 @@ import {
   CLAUDE_API_PRICES,
   withClaudeApiPrices,
 } from "./chat-route";
+import { DEFAULT_MODEL_CATALOG } from "./model-catalog";
 import { effectiveRouting } from "./route-resolver";
 
 const withClaudeApi = (
@@ -84,6 +85,60 @@ describe("chatRouteFor", () => {
     };
     const result = chatRouteFor("brief-chat", effectiveRouting(config, null));
     expect(result).toMatchObject({ routes: [{ model: expected }] });
+  });
+
+  it("GivenTheTiersFirstClaudeRouteNamesAnEffort_ThenChatCarriesIt", () => {
+    const config: RoutingConfig = {
+      ...withClaudeApi(true, "frontier"),
+      tiers: {
+        ...DEFAULT_ROUTING.tiers,
+        frontier: [
+          { harness: "claude-code", provider: "claude-sub", model: "fable", effort: "low" },
+        ],
+      },
+    };
+    const result = chatRouteFor("brief-chat", effectiveRouting(config, null));
+    expect(result).toMatchObject({ routes: [{ model: "claude-fable-5-2", effort: "low" }] });
+    const unpriced = chatRouteFor(
+      "brief-chat",
+      effectiveRouting(
+        {
+          ...config,
+          tiers: {
+            ...config.tiers,
+            frontier: [
+              {
+                harness: "claude-code",
+                provider: "claude-sub",
+                model: "claude-foo-9",
+                effort: "xhigh",
+              },
+            ],
+          },
+        },
+        null,
+      ),
+    );
+    // Falls back to the tier default model, so the route's effort is dropped with it.
+    expect(unpriced).toMatchObject({ routes: [{ model: "claude-fable-5-2" }] });
+    expect(unpriced.kind === "route" && unpriced.routes[0]!.effort).toBeFalsy();
+    const older = chatRouteFor("brief-chat", effectiveRouting(config, null), {
+      ...DEFAULT_MODEL_CATALOG,
+      aliases: { ...DEFAULT_MODEL_CATALOG.aliases, fable: "claude-haiku-4-5" },
+      models: {
+        ...DEFAULT_MODEL_CATALOG.models,
+        "claude-haiku-4-5": {
+          ...DEFAULT_MODEL_CATALOG.models["claude-haiku-5-5"]!,
+          id: "claude-haiku-4-5",
+        },
+      },
+    });
+    // An alias that resolves to a model without effort levels drops it too.
+    expect(older).toMatchObject({ routes: [{ model: "claude-haiku-4-5" }] });
+    expect(older.kind === "route" && older.routes[0]!.effort).toBeFalsy();
+    const plain = chatRouteFor("brief-chat", effectiveRouting(withClaudeApi(true), null));
+    expect(plain).toMatchObject({ routes: [{ model: "claude-opus-5-5" }] });
+    expect(plain.kind === "route" && plain.routes[0]!.effort).toBeFalsy();
   });
 
   it("GivenATierWithNoClaudeRoute_ThenTheTierDefault", () => {
@@ -199,6 +254,7 @@ describe("chatRouteFor with step modes (AI-531)", () => {
       ideate: "inline",
       refine: "inline",
       epic: "inline",
+      chat: "inline",
     });
     expect(stepModeOf("brief", {})).toBe("inline");
   });
@@ -216,10 +272,17 @@ describe("chatRouteFor with step modes (AI-531)", () => {
       ["ideate", "ideate-chat"],
       ["refine", "refine-chat"],
       ["epic", "epic-chat"],
+      ["chat", "chat"],
     ] as const) {
       const routing = effectiveRouting(DEFAULT_ROUTING, agent(step), "web");
       expect(chatRouteFor(chat, routing).kind).toBe("off");
     }
+  });
+
+  it("GivenTheChatSetToAgent_ThenItReadsAsOffWithTheSettingNamed", () => {
+    // AI-644: the chat's agent form lands with AI-649; until then agent means chat off.
+    const routing = effectiveRouting(DEFAULT_ROUTING, agent("chat"), "web");
+    expect(chatRouteFor("chat", routing)).toEqual({ kind: "off", reason: AGENT_MODE_REASON });
   });
 
   it("GivenTheMilestoneInterview_ThenItHasNoUiStep", () => {

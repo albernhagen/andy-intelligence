@@ -120,5 +120,10 @@ export async function readWaiting(
 
 /** The counts as MCP returns them: the total and each part (`byProject` keyed by project id). */
 export function countsView(counts: Awaited<ReturnType<typeof readWaiting>>["counts"]) {
-  return { ...counts, byProject: Object.fromEntries(counts.byProject) };
+  // AI-683: `byGroup` (and per project) are the inbox's group headings' numbers.
+  return {
+    ...counts,
+    byProject: Object.fromEntries(counts.byProject),
+    byProjectGroup: Object.fromEntries(counts.byProjectGroup),
+  };
 }

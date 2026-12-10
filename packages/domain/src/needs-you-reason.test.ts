@@ -1,9 +1,16 @@
 import type { RunNeedsYouReason, Run, TicketEvent } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
-import { InMemoryWorkTracker, NeedsYouCause, NEEDS_YOU_NOTE_MAX } from "@andy/contracts";
+import {
+  FailureCause,
+  InMemoryWorkTracker,
+  NeedsYouCause,
+  NEEDS_YOU_NOTE_MAX,
+} from "@andy/contracts";
 import {
   adviceLine,
   CAUSE_ADVICE,
+  CAUSE_RULES,
+  FAILURE_CAUSE_LABEL,
   failureReason,
   flagForAndy,
   linkedPullRequest,
@@ -14,6 +21,7 @@ import {
   needsYouReasonOf,
   questionsFlag,
   questionsReason,
+  RUN_RESTART,
   systemReasonOf,
   taskLinkLabel,
 } from "./needs-you-reason";
@@ -60,7 +68,7 @@ describe("needsYouAdvice", () => {
       needsYouReason: reason({ kind: "task_lost", reason: "" }),
     })!;
     expect(adviceLine(advice)).toBe("The local build task was lost");
-    expect(advice.nextStep).toMatch(/once the runner is back/);
+    expect(advice.nextStep).toMatch(/once your computer is back/);
   });
 
   it("GivenASystemFlag_WhenAdvised_ThenItsHeadlineNoteAndNextStep", () => {
@@ -87,7 +95,7 @@ describe("needsYouAdvice", () => {
   it("GivenASystemFlagAboutATask_WhenAdvised_ThenTheTaskByItsStepNotItsId", () => {
     const stored = systemReasonOf(
       "verify_failed",
-      "The verify task failed it: its report is on the timeline.",
+      "The post-deploy check failed it: its report is on the timeline.",
       new Date(AT),
       { id: "SyfEtQsyrFRlqWEk1NZ8", step: "verify" },
     );
@@ -247,7 +255,7 @@ describe("needsYouAction (AI-533)", () => {
       label: "Start a fix build",
     });
     expect(advice.runId).toBe("run-77");
-    expect(taskLinkLabel(advice)).toBe("Open the verify report");
+    expect(taskLinkLabel(advice)).toBe("Open the post-deploy check's report");
   });
 
   it("GivenVerifyFailedByAHandMove_WhenAdvised_ThenNoReportLink", () => {
@@ -284,6 +292,65 @@ describe("needsYouAction (AI-533)", () => {
       url: PR.url,
     });
     expect(needsYouAction(flagged("merge_hold"), null)).toBeNull();
+  });
+
+  // The guard (AI-656): a Needs-you box never leads with a dead end.
+  it("GivenEveryCause_WhenActed_ThenAnActionThatCanSettleItAndNoRestartThatRepeats", () => {
+    for (const cause of NeedsYouCause.options) {
+      const rule = CAUSE_RULES[cause];
+      const action = needsYouAction(flagged(cause), PR);
+      if (rule.action.kind === "ask") {
+        expect(action, cause).toBeNull();
+        continue;
+      }
+      expect(action, `${cause} has no action`).not.toBeNull();
+      expect(action?.label.length, cause).toBeGreaterThan(0);
+      if (rule.restart === "repeats") expect(action?.kind, `${cause} repeats`).not.toBe("start");
+      if (action?.kind === "start") expect(rule.restart, cause).not.toBe("none");
+      if (action?.kind === "link") expect(action.url, cause).toMatch(/^https:\/\//);
+    }
+  });
+
+  it("GivenEveryFailedTaskKind_WhenActed_ThenARestartOnlyWhereItCanHelp", () => {
+    for (const kind of Object.keys(RUN_RESTART) as RunNeedsYouReason["kind"][]) {
+      const action = needsYouAction(
+        needsYouAdvice({ needsAttention: true, needsYouReason: reason({ kind }) })!,
+        null,
+      );
+      expect(action, kind).not.toBeNull();
+      if (RUN_RESTART[kind] === "repeats") expect(action?.kind, kind).not.toBe("start");
+    }
+  });
+
+  it("GivenRefineHasNothingLeftToAskOrHitItsCap_WhenActed_ThenRefineWithClaudeNotAnotherRun", () => {
+    for (const cause of ["not_ready", "refine_cap"] as const) {
+      expect(needsYouAction(flagged(cause), null), cause).toEqual({
+        kind: "refine_chat",
+        label: "Refine with Claude",
+      });
+    }
+  });
+
+  it("GivenAnEpicRefineHasNothingLeftToAsk_WhenActed_ThenItsFieldsNotAChatItDoesntHave", () => {
+    for (const cause of ["not_ready", "refine_cap"] as const) {
+      const epic = needsYouAdvice({
+        needsAttention: true,
+        needsYouReason: { kind: "system", cause, note: "n", at: AT },
+        type: "epic",
+      })!;
+      expect(needsYouAction(epic, null), cause).toEqual({
+        kind: "fields",
+        label: "Fill the missing fields",
+      });
+    }
+  });
+
+  it("GivenAFailedTaskWithAStepThatCantStart_WhenActed_ThenItsTaskPage", () => {
+    const verify = needsYouAdvice({
+      needsAttention: true,
+      needsYouReason: reason({ step: "verify" }),
+    })!;
+    expect(needsYouAction(verify, null)).toMatchObject({ kind: "task", runId: "run-1" });
   });
 
   it("GivenOtherCauses_WhenActed_ThenMoveSettingsOrRunbook", () => {
@@ -332,5 +399,87 @@ describe("linkedPullRequest (AI-505)", () => {
     expect(linkedPullRequest([link("https://github.com/x/y/pull/7")], ["o/r"])).toBeNull();
     expect(linkedPullRequest([link("https://evil.example/o/r/pull/7")], ["o/r"])).toBeNull();
     expect(linkedPullRequest([], ["o/r"])).toBeNull();
+  });
+});
+
+describe("failure causes (AI-653)", () => {
+  const failed = (cause: FailureCause, platform = false) =>
+    reason({ failure: { cause, evidence: "the line", platform } });
+
+  it("GivenEveryCause_WhenAdvised_ThenItHasALabelAndAHeadlineNamingTheStep", () => {
+    for (const cause of FailureCause.options) {
+      expect(FAILURE_CAUSE_LABEL[cause]).not.toBe("");
+      const advice = needsYouAdvice({ needsAttention: true, needsYouReason: failed(cause) })!;
+      expect(advice.failure?.cause).toBe(cause);
+      expect(advice.headline).toMatch(/build/);
+    }
+  });
+
+  it("GivenAPlatformCauseStoredAsTaskFailed_WhenAdvised_ThenNoRestartIsOffered", () => {
+    const advice = needsYouAdvice({
+      needsAttention: true,
+      needsYouReason: failed("sandbox_blocked", true),
+    })!;
+    expect(advice).toMatchObject({
+      platform: true,
+      headline: "The sandbox blocked the build task",
+    });
+    expect(advice.nextStep).toMatch(/^Not your ticket's fault/);
+    expect(needsYouAction(advice, null)).toEqual({
+      kind: "link",
+      label: "Open the task log",
+      url: "https://github.com/o/r/actions/runs/1",
+    });
+  });
+
+  it("GivenAPlatformSetupFailure_WhenAdvised_ThenItNamesTheLogStepAndOffersNoRestart (AI-713)", () => {
+    const advice = needsYouAdvice({
+      needsAttention: true,
+      needsYouReason: failed("setup_failed", true),
+    })!;
+    expect(advice.platform).toBe(true);
+    expect(advice.nextStep).toMatch(/^Not your ticket's fault/);
+    expect(advice.nextStep).toMatch(/first red step/);
+    expect(advice.nextStep).not.toMatch(/start the build task again/);
+    expect(needsYouAction(advice, null)).toMatchObject({ kind: "link" });
+  });
+
+  it("GivenATicketCause_WhenAdvised_ThenItsOwnNextStepAndARestart", () => {
+    const advice = needsYouAdvice({
+      needsAttention: true,
+      needsYouReason: failed("checks_failed"),
+    })!;
+    expect(advice.headline).toBe("The project's checks fail on the build task's code");
+    expect(advice.nextStep).toMatch(/failing check/);
+    expect(needsYouAction(advice, null)).toMatchObject({ kind: "start", step: "build" });
+  });
+
+  it("GivenAnUnknownCauseOrAnOlderReason_WhenAdvised_ThenTheKindsOwnWords", () => {
+    for (const r of [failed("unknown"), reason()]) {
+      expect(needsYouAdvice({ needsAttention: true, needsYouReason: r })).toMatchObject({
+        headline: "The build task failed",
+        nextStep: "Check the task's log, then start the build task again.",
+      });
+    }
+  });
+
+  it("GivenARunWithAPlatformCause_WhenStored_ThenItsKindIsPlatformFailedWithTheCause", () => {
+    const failure = { cause: "executor_limit" as const, evidence: "the cap is 5", platform: true };
+    const stored = needsYouReasonOf(
+      { id: "run-1", step: "build", links: {}, failure },
+      "task_failed",
+      "the cap is 5",
+      new Date(AT),
+    );
+    expect(stored).toMatchObject({ kind: "platform_failed", failure });
+    // A lost runner keeps its own kind.
+    expect(
+      needsYouReasonOf(
+        { id: "r", step: "build", links: {}, failure },
+        "task_lost",
+        "",
+        new Date(AT),
+      ).kind,
+    ).toBe("task_lost");
   });
 });

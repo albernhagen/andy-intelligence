@@ -91,8 +91,8 @@ describe("openPrs", () => {
         }),
       ),
     ).toEqual([
-      "A required check failed (the gate records that one failed, not which: see the PR's checks)",
-      "It changes a protected path, so the gate vetoes it: .github/workflows/ci.yml",
+      "A required check failed (the merge check records that one failed, not which: see the PR's checks)",
+      "It changes a protected path, so the merge check vetoes it: .github/workflows/ci.yml",
     ]);
   });
 
@@ -112,7 +112,7 @@ describe("openPrs", () => {
 
   it("GivenMainRedButNoHoldNow_WhenListed_ThenSaysMainWasRedWhenJudged", () => {
     expect(lines(one({ mergeVerdict: "wait", verdictReasons: ["main_red"] }))).toEqual([
-      "Held because main was red when the gate last judged it",
+      "Held because main was red when the merge check last judged it",
     ]);
   });
 
@@ -127,7 +127,7 @@ describe("openPrs", () => {
   it("GivenAVerdictOfMerge_WhenListed_ThenMergingThroughTheQueue", () => {
     const pr = openPrs(one({ mergeVerdict: "merge" })).openPrs[0]!;
     expect(pr).toMatchObject({ state: "merging", reasons: [] });
-    expect(pr.lines).toEqual(["Clean: the merge gate merges it through the merge queue"]);
+    expect(pr.lines).toEqual(["Clean: the merge check merges it through the merge queue"]);
   });
 
   it("GivenNoAgentTaskOpenedIt_WhenListed_ThenNotJudgedAndSaysWhy", () => {
@@ -138,7 +138,7 @@ describe("openPrs", () => {
 
   it("GivenAnAgentPrNotYetJudged_WhenListed_ThenSaysTheGateHasntJudgedIt", () => {
     expect(lines(one({ mergeVerdict: null }))).toEqual([
-      "The merge gate hasn't judged its latest head yet",
+      "The merge check hasn't judged its latest head yet",
     ]);
   });
 

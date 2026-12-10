@@ -61,7 +61,7 @@ const routes = {
       404: json(ErrorBody, "No such project or ticket"),
       409: json(
         ErrorBody,
-        "The ticket isn't in Up next, is an epic or has open questions, another ticket's refine chat is under way, or the chat is at a cap: apply or start over",
+        "The ticket isn't in the backlog (Ideas or Up next, ADR-0233), is an epic or has open questions, another ticket's refine chat is under way, or the chat is at a cap: apply or start over",
       ),
     },
   }),
@@ -79,7 +79,7 @@ const routes = {
       404: json(ErrorBody, "No such project or ticket"),
       409: json(
         ErrorBody,
-        "Nothing to apply, the ticket left Up next, or an apply is running: nothing was written and the proposal is kept",
+        "Nothing to apply, the ticket left the backlog, or an apply is running: nothing was written and the proposal is kept",
       ),
     },
   }),

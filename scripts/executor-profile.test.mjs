@@ -1,12 +1,28 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_PROFILE,
+  MAX_SCAN_ENTRIES,
+  anchoredRules,
   buildProfile,
+  checkoutEntries,
+  gitEntries,
+  trackedFiles,
   codeownersPatterns,
+  denyDirs,
+  makeDenyDirs,
   toRulePaths,
 } from "./executor-profile.mjs";
 
@@ -138,6 +154,20 @@ describe("buildProfile", () => {
     for (const name of ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "GITHUB_TOKEN"]) {
       expect(names).toContain(`${name}:deny`);
     }
+  });
+
+  it("GivenBuild_WhenBuilt_ThenTheRunnerFileCommandVariablesAreUnsetForBash", () => {
+    // AI-655: their files are under runner temp, hidden from the sandbox; a test reporter that
+    // writes the step summary failed with ENOENT.
+    const names = build("build").sandbox.credentials.envVars.map((v) => `${v.name}:${v.mode}`);
+    for (const name of ["GITHUB_STEP_SUMMARY", "GITHUB_OUTPUT", "GITHUB_ENV", "GITHUB_PATH"]) {
+      expect(names).toContain(`${name}:deny`);
+    }
+  });
+
+  it("GivenBuild_WhenBuilt_ThenNoGoHostIsOnTheNetworkAllowlist", () => {
+    // AI-655: Go modules are downloaded before the agent; the sandbox reads them offline.
+    expect(build("build").sandbox.network.allowedDomains).toEqual(["registry.npmjs.org"]);
   });
 
   it("GivenReadOnlySteps_WhenBuilt_ThenNoSandboxIsNeeded", () => {
@@ -395,5 +425,285 @@ describe("buildProfile: fetch hosts (AI-412, ADR-0167)", () => {
       fetchHosts: "x.example.com",
     });
     expect(JSON.stringify(settings)).not.toContain("x.example.com");
+  });
+});
+
+describe("denyDirs (AI-661)", () => {
+  it("GivenCodeownersInfraFolder_WhenListed_ThenInfraIsListed", () => {
+    const dirs = denyDirs(build("build", "/infra/** @andy\n/ops/ @andy\n"), ROOT);
+    expect(dirs).toContain("infra");
+    expect(dirs).toContain("ops");
+  });
+
+  it("GivenOnlyTheProfilesAnyDepthRules_WhenListed_ThenTheirRootFoldersAreListed", () => {
+    // AI-677: `//**/infra/**` is anchored at the root for the sandbox, so an absent one is made.
+    expect(denyDirs(build("build"), ROOT)).toEqual([
+      ".claude",
+      ".github",
+      "infra",
+      "platform/actions",
+      "platform/executor",
+    ]);
+  });
+
+  it("GivenAReadOnlyStep_WhenListed_ThenNothingIsListed", () => {
+    expect(denyDirs(build("plan"), ROOT)).toEqual([]);
+  });
+
+  it("GivenCodeownersFolderAndFilePatterns_WhenListed_ThenOnlyTheFoldersAreListed", () => {
+    const dirs = denyDirs(
+      build("build", "/ops/ @andy\n/AGENTS.md @andy\n/docs/adr-* @andy\n"),
+      ROOT,
+    );
+    expect(dirs).toContain("ops");
+    expect(dirs).not.toContain("AGENTS.md");
+    expect(dirs.some((d) => d.includes("*") || d.startsWith("docs"))).toBe(false);
+  });
+
+  it("GivenDeniesOutsideTheCheckoutOrReadDenies_WhenListed_ThenNoneIsListed", () => {
+    const dirs = denyDirs(build("build"), ROOT);
+    expect(dirs).not.toContain("etc/claude-code");
+    expect(dirs).not.toContain(".terraform");
+    expect(dirs.every((d) => !d.startsWith("/") && !d.split("/").includes(".."))).toBe(true);
+  });
+});
+
+describe("makeDenyDirs (AI-661)", () => {
+  it("GivenAMissingDeniedFolder_WhenMade_ThenItIsAnEmptyDirectory", () => {
+    const root = mkdtempSync(join(tmpdir(), "deny-dirs-"));
+    mkdirSync(join(root, "platform"));
+    const made = makeDenyDirs(root, ["infra", "platform/executor"]);
+    expect(made).toEqual(["infra", "platform/executor"]);
+    expect(readdirSync(join(root, "infra"))).toEqual([]);
+    expect(lstatSync(join(root, "platform/executor")).isDirectory()).toBe(true);
+  });
+
+  it("GivenAnExistingFolder_WhenMade_ThenNothingChanges", () => {
+    const root = mkdtempSync(join(tmpdir(), "deny-dirs-"));
+    mkdirSync(join(root, "infra"));
+    writeFileSync(join(root, "infra", "main.tf"), "x");
+    expect(makeDenyDirs(root, ["infra"])).toEqual([]);
+    expect(readdirSync(join(root, "infra"))).toEqual(["main.tf"]);
+  });
+
+  it("GivenASymlinkOrFileOnThePath_WhenMade_ThenNothingIsMadeThroughIt", () => {
+    const root = mkdtempSync(join(tmpdir(), "deny-dirs-"));
+    const outside = mkdtempSync(join(tmpdir(), "deny-dirs-outside-"));
+    symlinkSync(outside, join(root, "platform"));
+    writeFileSync(join(root, "infra"), "");
+    expect(makeDenyDirs(root, ["platform/executor", "infra/modules"])).toEqual([]);
+    expect(existsSync(join(outside, "executor"))).toBe(false);
+  });
+
+  it("GivenTheCli_WhenRunWithMakeDirs_ThenItMakesAndPrintsTheMissingFolders", () => {
+    const root = mkdtempSync(join(tmpdir(), "deny-dirs-"));
+    const settings = join(root, "..", `${root.split("/").pop()}-settings.json`);
+    writeFileSync(
+      settings,
+      JSON.stringify(build("build", "/infra/ @andy\n")).replaceAll(ROOT, root),
+    );
+    const run = spawnSync(
+      process.execPath,
+      [
+        join(import.meta.dirname, "executor-profile.mjs"),
+        "--make-dirs",
+        "--settings",
+        settings,
+        "--root",
+        root,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(run.status).toBe(0);
+    expect(run.stdout.split("\n")).toContain("infra");
+    expect(lstatSync(join(root, "infra")).isDirectory()).toBe(true);
+  });
+});
+
+describe("anchoredRules (AI-677)", () => {
+  const deny = profile.settings.permissions.deny;
+  const entries = [
+    { path: "infra", dir: true },
+    { path: "infra/prod.tfvars", dir: false },
+    { path: "infra/.terraform", dir: true },
+    { path: "infra/terraform.tfstate.backup", dir: false },
+    { path: "packages/app/.claude", dir: true },
+    { path: "packages/app/.env", dir: false },
+    { path: "docs/CODEOWNERS", dir: false },
+    { path: "scripts/review-gate.mjs", dir: false },
+    { path: "scripts/review", dir: false },
+    { path: "src/infra.ts", dir: false },
+    { path: "src/.claude", dir: false },
+  ];
+  const rules = anchoredRules(deny, ROOT, entries);
+
+  it("GivenTheProfilesEditDenies_WhenAnchored_ThenEachHasARootRuleEvenWhenAbsent", () => {
+    for (const rule of [
+      "Edit(//work/proj/.github/**)",
+      "Edit(//work/proj/CODEOWNERS)",
+      "Edit(//work/proj/platform/executor/**)",
+      "Edit(//work/proj/platform/actions/**)",
+      "Edit(//work/proj/infra/**)",
+      "Edit(//work/proj/.terraform-version)",
+      "Edit(//work/proj/.mcp.json)",
+      "Edit(//work/proj/.claude/**)",
+    ]) {
+      expect(rules).toContain(rule);
+    }
+  });
+
+  it("GivenNestedMatches_WhenAnchored_ThenEachMatchGetsItsOwnRule", () => {
+    expect(rules).toContain("Edit(//work/proj/packages/app/.claude/**)");
+    expect(rules).toContain("Edit(//work/proj/docs/CODEOWNERS)");
+    expect(rules).toContain("Edit(//work/proj/scripts/review-gate.mjs)");
+  });
+
+  it("GivenSecretFilesInTheCheckout_WhenAnchored_ThenEachIsReadDenied", () => {
+    expect(rules).toContain("Read(//work/proj/infra/prod.tfvars)");
+    expect(rules).toContain("Read(//work/proj/infra/.terraform/**)");
+    expect(rules).toContain("Read(//work/proj/infra/terraform.tfstate.backup)");
+    expect(rules).toContain("Read(//work/proj/packages/app/.env)");
+  });
+
+  it("GivenAbsentSecretFilesOrNearMisses_WhenAnchored_ThenNoRuleIsAdded", () => {
+    // Read denies only where a match exists; a folder rule only on a folder; globs never at root.
+    expect(rules).not.toContain("Read(//work/proj/.terraform/**)");
+    expect(rules).not.toContain("Read(//work/proj/.env)");
+    expect(rules).not.toContain("Edit(//work/proj/src/.claude/**)");
+    expect(rules).not.toContain("Edit(//work/proj/scripts/review-*.mjs)");
+    expect(rules.some((r) => r.includes("src/infra.ts") || r.includes("scripts/review)"))).toBe(
+      false,
+    );
+  });
+
+  it("GivenTrackedMatches_WhenAnchored_ThenReadSkipsThemAndEditKeepsThem", () => {
+    // A committed .env.example or test key is readable through git anyway; denying it breaks tools.
+    const tracked = new Set(["packages/app/.env", "infra/.terraform/x", "docs/CODEOWNERS"]);
+    const anchored = anchoredRules(deny, ROOT, entries, tracked);
+    expect(anchored).not.toContain("Read(//work/proj/packages/app/.env)");
+    expect(anchored).not.toContain("Read(//work/proj/infra/.terraform/**)");
+    expect(anchored).toContain("Read(//work/proj/infra/prod.tfvars)");
+    expect(anchored).toContain("Edit(//work/proj/docs/CODEOWNERS)");
+  });
+
+  it("GivenTheGitRuleOrRulesNotAnyDepth_WhenAnchored_ThenNoneIsAnchored", () => {
+    const git = anchoredRules(deny, ROOT, [{ path: "sub/.git", dir: true }]);
+    expect(git.some((r) => r.includes(".git/") || r.endsWith(".git)"))).toBe(false);
+    expect(git.some((r) => r.includes("etc/claude-code") || r.includes("proc"))).toBe(false);
+  });
+
+  it("GivenTheBuildStep_WhenBuilt_ThenTheAnchoredRulesJoinItsDenies", () => {
+    const scan = () => ({ entries, tracked: new Set() });
+    const settings = buildProfile({ profile, step: "build", root: ROOT, scan });
+    expect(settings.permissions.deny).toContain("Edit(//work/proj/infra/**)");
+    expect(settings.permissions.deny).toContain("Read(//work/proj/infra/prod.tfvars)");
+  });
+
+  it("GivenAReadOnlyStep_WhenBuilt_ThenTheCheckoutIsNotScanned", () => {
+    let scanned = false;
+    const scan = () => {
+      scanned = true;
+      return { entries, tracked: new Set() };
+    };
+    const settings = buildProfile({ profile, step: "refine", root: ROOT, scan });
+    expect(scanned).toBe(false);
+    expect(settings.permissions.deny.some((r) => r.includes("//work/proj"))).toBe(false);
+  });
+});
+
+describe("checkoutEntries (AI-677)", () => {
+  it("GivenACheckout_WhenScanned_ThenEveryEntryButGitAndDependenciesNeverThroughSymlinks", () => {
+    const root = mkdtempSync(join(tmpdir(), "scan-"));
+    const outside = mkdtempSync(join(tmpdir(), "scan-outside-"));
+    writeFileSync(join(outside, "x.tfvars"), "");
+    mkdirSync(join(root, "infra/.terraform"), { recursive: true });
+    writeFileSync(join(root, "infra/prod.tfvars"), "");
+    mkdirSync(join(root, ".git"));
+    writeFileSync(join(root, ".git/config"), "");
+    mkdirSync(join(root, "node_modules"));
+    writeFileSync(join(root, "node_modules/a.tfvars"), "");
+    symlinkSync(outside, join(root, "link"));
+    const entries = checkoutEntries(root);
+    expect(entries).toEqual(
+      expect.arrayContaining([
+        { path: "infra", dir: true },
+        { path: "infra/.terraform", dir: true },
+        { path: "infra/prod.tfvars", dir: false },
+        { path: "link", dir: false },
+      ]),
+    );
+    expect(entries).toHaveLength(4);
+  });
+
+  it("GivenMoreEntriesThanTheCap_WhenScanned_ThenNull", () => {
+    const root = mkdtempSync(join(tmpdir(), "scan-"));
+    for (const n of ["a", "b", "c"]) writeFileSync(join(root, n), "");
+    expect(checkoutEntries(root, 2)).toBeNull();
+    expect(checkoutEntries(root, 3)).toHaveLength(3);
+    expect(MAX_SCAN_ENTRIES).toBeGreaterThan(100_000);
+  });
+
+  it("GivenOverTheCap_WhenGitListsTheCheckout_ThenTrackedAndUntrackedPathsStayAnchored", () => {
+    const root = mkdtempSync(join(tmpdir(), "scan-"));
+    mkdirSync(join(root, "sub/.claude"), { recursive: true });
+    writeFileSync(join(root, "sub/.claude/x.json"), "");
+    mkdirSync(join(root, "sub/.terraform/providers"), { recursive: true });
+    writeFileSync(join(root, "sub/.terraform/providers/p"), "");
+    writeFileSync(join(root, "sub/prod.tfvars"), "");
+    mkdirSync(join(root, "node_modules/a"), { recursive: true });
+    writeFileSync(join(root, "node_modules/a/b.tfvars"), "");
+    writeFileSync(join(root, ".gitignore"), ".terraform/\n*.tfvars\nnode_modules/\n");
+    spawnSync("git", ["init", "-q"], { cwd: root });
+    spawnSync("git", ["add", ".gitignore", "sub/.claude/x.json"], { cwd: root });
+    const entries = gitEntries(root);
+    expect(entries).toEqual(
+      expect.arrayContaining([
+        { path: "sub", dir: true },
+        { path: "sub/.claude", dir: true },
+        { path: "sub/.terraform", dir: true },
+        { path: "sub/prod.tfvars", dir: false },
+      ]),
+    );
+    expect(entries.some((e) => e.path.startsWith("node_modules"))).toBe(false);
+    const rules = anchoredRules(profile.settings.permissions.deny, root, entries);
+    expect(rules).toContain(`Edit(/${root}/sub/.claude/**)`);
+    expect(rules).toContain(`Read(/${root}/sub/.terraform/**)`);
+    expect(rules).toContain(`Read(/${root}/sub/prod.tfvars)`);
+    expect(() => gitEntries(join(root, "missing"))).toThrow("git can't list");
+  });
+
+  it("GivenAGitCheckout_WhenListed_ThenOnlyTrackedFiles", () => {
+    const root = mkdtempSync(join(tmpdir(), "scan-"));
+    writeFileSync(join(root, ".env.example"), "");
+    writeFileSync(join(root, "prod.tfvars"), "");
+    spawnSync("git", ["init", "-q"], { cwd: root });
+    spawnSync("git", ["add", ".env.example"], { cwd: root });
+    expect([...(trackedFiles(root) ?? [])]).toEqual([".env.example"]);
+    expect(trackedFiles(join(root, "missing"))).toBeNull();
+  });
+
+  it("GivenTheCliForTheBuildStep_WhenRun_ThenTheCheckoutsSecretFilesAreReadDenied", () => {
+    const root = mkdtempSync(join(tmpdir(), "scan-"));
+    mkdirSync(join(root, "infra"));
+    writeFileSync(join(root, "infra/prod.tfvars"), "");
+    const out = join(root, "..", `${root.split("/").pop()}-settings.json`);
+    const run = spawnSync(
+      process.execPath,
+      [
+        join(import.meta.dirname, "executor-profile.mjs"),
+        "--step",
+        "build",
+        "--root",
+        root,
+        "--out",
+        out,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(run.status).toBe(0);
+    const { deny } = JSON.parse(readFileSync(out, "utf8")).permissions;
+    expect(deny).toContain(`Read(/${root}/infra/prod.tfvars)`);
+    expect(deny).toContain(`Edit(/${root}/infra/**)`);
+    expect(run.stderr).toBe("");
   });
 });

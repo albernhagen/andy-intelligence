@@ -1,4 +1,8 @@
 import {
+  InMemoryConfigChangeStore,
+  InMemoryDashboardDayStore,
+  InMemoryDeploymentStore,
+  InMemoryStageMoveStore,
   InMemoryMilestoneStore,
   InMemoryOAuthGrantStore,
   InMemoryProjectVersions,
@@ -6,6 +10,7 @@ import {
   InMemoryWorkTracker,
 } from "@andy/contracts";
 import { countReads } from "@andy/contracts/testing";
+import { ALL_PROJECTS } from "@andy/domain";
 import { describe, expect, it } from "vitest";
 import { createApp } from "./app";
 import { parseAllowList, type TokenVerifier } from "./auth";
@@ -53,6 +58,13 @@ async function setup(others: number) {
   const runs = countReads(new InMemoryRunStore());
   const versions = countReads(new InMemoryProjectVersions());
   const milestones = countReads(new InMemoryMilestoneStore());
+  const configChanges = countReads(new InMemoryConfigChangeStore());
+  // AI-710: the dashboard's stored days, stage moves and deploy records count too.
+  const dashStores = [
+    countReads(new InMemoryDashboardDayStore()),
+    countReads(new InMemoryStageMoveStore()),
+    countReads(new InMemoryDeploymentStore()),
+  ] as const;
   const grants = new InMemoryOAuthGrantStore();
   const app = createApp({
     projectAccess: ownerOnlyAccess(),
@@ -64,15 +76,27 @@ async function setup(others: number) {
     runs: runs.store,
     projectVersions: versions.store,
     milestones: milestones.store,
+    configChanges: configChanges.store,
+    dashboardDays: dashStores[0].store,
+    stageMoves: dashStores[1].store,
+    deployments: dashStores[2].store,
     mcp: { publicUrl: PUBLIC_URL, grants, clients: new ClientMetadataResolver() },
   });
   const call = await mcpCaller(app, grants, `${PUBLIC_URL}/mcp`);
-  const reads = () => tracker.reads() + runs.reads() + versions.reads() + milestones.reads();
+  const reads = () =>
+    tracker.reads() +
+    runs.reads() +
+    versions.reads() +
+    milestones.reads() +
+    configChanges.reads() +
+    dashStores.reduce((n, o) => n + o.reads(), 0);
   const reset = () => {
+    dashStores.forEach((o) => o.reset());
     tracker.reset();
     runs.reset();
     versions.reset();
     milestones.reset();
+    configChanges.reset();
   };
   const get = (path: string) =>
     Promise.resolve(app.request(path, { headers: { authorization: "Bearer andy" } })).then(
@@ -81,7 +105,7 @@ async function setup(others: number) {
         return r.json() as Promise<unknown[]>;
       },
     );
-  return { app, call, reads, reset, get, story, tracker };
+  return { app, call, reads, reset, get, story, tracker, versions: versions.store };
 }
 
 /** Documents read by `act` in a fresh project of each size. */
@@ -106,6 +130,30 @@ describe("reads per call (AI-222)", () => {
     expect(large).toBe(small);
     // The ticket, questions, history, project, runs, in-flight runs and the one blocker.
     expect(large).toBeLessThanOrEqual(10 + 1);
+  });
+
+  it("GivenNoChange_WhenMcpDashboardIsCalledTwice_ThenTheSecondCallReadsAtMostTenDocuments", async () => {
+    // AI-710: MCP dashboard read 500 to 2,100 documents a call in production.
+    for (const args of [{ project: "AI" }, {}]) {
+      const [small, large] = await readsAt(async (s) => {
+        expect((await s.call("dashboard", args)).isError).toBe(false);
+        s.reset();
+        expect((await s.call("dashboard", args)).isError).toBe(false);
+      });
+      expect(large, JSON.stringify(args)).toBe(small);
+      expect(large, JSON.stringify(args)).toBeLessThanOrEqual(10);
+    }
+  });
+
+  it("GivenACachedDashboard_WhenATicketChanges_ThenTheNextCallShowsIt", async () => {
+    const s = await setup(5);
+    const created = async () => {
+      const r = await s.call("dashboard", { project: "AI" });
+      return JSON.stringify(r.data);
+    };
+    const before = await created();
+    await s.call("create_ticket", { project: "AI", title: "New one", type: "chore" });
+    expect(await created()).not.toBe(before);
   });
 
   it("GivenAnUnchangedBoard_WhenPolledAgain_ThenAtMostFiveReadsAtAnySize", async () => {
@@ -165,6 +213,82 @@ describe("reads per call (AI-222)", () => {
     });
     expect(large).toBe(small);
     expect(large).toBeLessThanOrEqual(5);
+  });
+
+  it("GivenAnUnchangedInbox_WhenNeedsYouIsPolledAgain_ThenItReadsOneCounterAtAnySize", async () => {
+    // AI-707: the inbox polls every 5 s; at 19 to 40 reads a poll it was 38% of all reads.
+    const [small, large] = await readsAt(async (s) => {
+      await s.get("/api/needs-you");
+      s.reset();
+      await s.get("/api/needs-you");
+    });
+    expect(large).toBe(small);
+    expect(large).toBe(1);
+  });
+
+  it("GivenACachedInbox_WhenAQuestionIsAsked_ThenTheNextPollShowsIt", async () => {
+    const s = await setup(3);
+    await s.get("/api/needs-you");
+    const asked = await s.call("ask_question", { ticket: s.story.key, text: "Which one?" });
+    expect(asked.isError).toBe(false);
+    const inbox = (await s.get("/api/needs-you")) as unknown as { questions: { text: string }[] };
+    expect(inbox.questions.map((q) => q.text)).toEqual(["Which one?"]);
+  });
+
+  it("GivenACachedInbox_WhenAWebWriteSucceeds_ThenTheNextPollReadsFresh", async () => {
+    // A write no ticket store sees (here a setting) still moves the all-projects counter.
+    const s = await setup(3);
+    await s.get("/api/needs-you");
+    const before = await s.versions.get(ALL_PROJECTS);
+    const send = (method: string, path: string, body?: unknown) =>
+      Promise.resolve(
+        s.app.request(path, {
+          method,
+          headers: { authorization: "Bearer andy", "content-type": "application/json" },
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        }),
+      );
+    expect((await send("POST", "/api/projects/nope/tickets", { title: "x" })).status).toBe(404);
+    // Past the access check and refused by the route itself: a failed write moves nothing.
+    expect((await send("POST", "/api/projects/ai/tickets", { title: "" })).status).toBe(400);
+    expect(await s.versions.get(ALL_PROJECTS)).toBe(before);
+    expect((await send("PATCH", "/api/projects/ai", { autoRefine: true })).status).toBe(200);
+    expect(await s.versions.get(ALL_PROJECTS)).toBeGreaterThan(before);
+    s.reset();
+    await s.get("/api/needs-you");
+    expect(s.reads()).toBeGreaterThan(1);
+  });
+
+  it.each(["/api/roadmap", "/api/config-changes"])(
+    "GivenNothingChanged_When%sIsPolledAgain_ThenItReadsOneCounterAtAnySize",
+    async (path) => {
+      // AI-708: the roadmap poll was 14% of all reads (median 38 a call, up to 874).
+      const [small, large] = await readsAt(async (s) => {
+        await s.get(path);
+        s.reset();
+        await s.get(path);
+      });
+      expect(large).toBe(small);
+      expect(large).toBe(1);
+    },
+  );
+
+  it("GivenACachedRoadmap_WhenAMilestoneIsCreatedOverMcp_ThenTheNextPollShowsIt", async () => {
+    const s = await setup(3);
+    type All = { projects: { milestones: { name: string }[] }[] };
+    const titles = async () =>
+      ((await s.get("/api/roadmap")) as unknown as All).projects.flatMap((p) =>
+        p.milestones.map((m) => m.name),
+      );
+    expect(await titles()).toEqual([]);
+    const made = await s.call("create_milestone", {
+      project: "AI",
+      name: "First release",
+      outcome: "People can use it.",
+      reason: "Testing the cached roadmap.",
+    });
+    expect(made.isError).toBe(false);
+    expect(await titles()).toEqual(["First release"]);
   });
 
   it("GivenACachedBoard_WhenATicketChanges_ThenTheNextPollShowsIt", async () => {

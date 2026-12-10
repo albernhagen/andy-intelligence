@@ -10,9 +10,6 @@ import { errorText } from "@/lib/api";
 import { useStartBump } from "@/lib/queries";
 import { Markdown, InlineMarkdown } from "@/components/Markdown";
 
-/** The inbox's group for dependency alerts and repos that couldn't be checked (AI-498). */
-export const ALERT_GROUP = "Security alerts";
-
 export const severityLabel = (a: DependencyAlert) =>
   a.severity === "critical" ? "Critical" : "High";
 

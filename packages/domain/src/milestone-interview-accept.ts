@@ -14,6 +14,7 @@ import {
 import { DomainError } from "./errors";
 import { interviewSettled, milestoneInterviewProblem } from "./milestone-interview";
 import type { MilestoneService } from "./milestone-service";
+import { sendOn } from "./send-on";
 import { requireCan } from "./permissions";
 import { mergeSettled } from "./settled-answers";
 import { linkSiblingBlockers } from "./sibling-links";
@@ -22,8 +23,10 @@ import type { TicketService } from "./tickets";
 /**
  * Accepting a milestone interview (AI-452, ADR-0182): Andy's one step that turns the stored
  * proposal into tickets. Each epic is created and attached to the milestone, each story under
- * its epic in Ideas, sibling blockers are linked, the proposal's spec and the interview's answers
- * (AI-576) are stored on the milestone, then the interview is removed. Nothing builds.
+ * its epic, sibling blockers are linked, then each story is sent on (AI-639: Ready when it meets
+ * the Definition of Ready, else Up next), so auto-build and auto-refine take them without
+ * another click. The proposal's spec and the interview's answers (AI-576) are stored on the
+ * milestone, then the interview is removed.
  *
  * Once only: the accept is claimed with a write that checks the stored interview in the same
  * atomic step, so one caller wins in any instance, and a lease keeps a second out while it runs.
@@ -73,14 +76,14 @@ export function milestoneInterviewAcceptProblem(
   }
   for (const [i, e] of proposal.epics.entries()) {
     if (e.stories.length > L.stories) {
-      return `epic ${i + 1} has ${e.stories.length} stories; one accept creates at most ${L.stories} per epic`;
+      return `epic ${i + 1} has ${e.stories.length} tickets; one accept creates at most ${L.stories} per epic`;
     }
     const inputs = [epicInput(e), ...e.stories.map((s) => storyInput(s, "epic"))];
     for (const [j, input] of inputs.entries()) {
       const parsed = NewTicket.safeParse(input);
       if (!parsed.success) {
         const field = parsed.error.issues[0]?.path.join(".") || "ticket";
-        const what = j === 0 ? `epic ${i + 1}` : `epic ${i + 1}, story ${j}`;
+        const what = j === 0 ? `epic ${i + 1}` : `epic ${i + 1}, ticket ${j}`;
         return `${what} ("${input.title}") can't be created: its ${field} failed the ticket check`;
       }
     }
@@ -103,7 +106,7 @@ export class MilestoneInterviewAccepts {
       WorkTracker,
       "getProject" | "updateProject" | "getTicket" | "listTickets" | "listEvents" | "updateTicket"
     >,
-    private readonly tickets: Pick<TicketService, "create">,
+    private readonly tickets: Pick<TicketService, "create" | "move" | "setUpNext">,
     private readonly milestones: Pick<MilestoneService, "list" | "setEpicMilestone" | "update">,
     private readonly now: () => Date = () => new Date(),
   ) {}
@@ -206,6 +209,9 @@ export class MilestoneInterviewAccepts {
         await linkSiblingBlockers(this.tracker, e.stories, stories, new Set(), accept.by);
         result.epics.push({ ...named(epic), stories: stories.map(named) });
       }
+      // AI-639: after blockers are linked, so a story never builds ahead of its sibling. Before
+      // the interview goes, so an accept that fails here resumes and sends on the rest.
+      await sendOn(this.tracker, this.tickets, made, accept.by);
       // AI-576: the interview's answers outlive it, so its epics' breakdowns never re-ask them.
       const settled = mergeSettled(milestone.settled, interviewSettled(draft));
       await this.milestones.update(

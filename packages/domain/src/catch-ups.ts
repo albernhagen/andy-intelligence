@@ -24,7 +24,7 @@ import type { TicketService } from "./tickets";
  * to by hand declares an entry in the source's `platform/baseline/catch-up.json` (a kept path,
  * so Andy merges every entry). For each managed project (one with a repo other than the source)
  * each entry that applies and isn't already done gets one ticket in Up next, so refine and the
- * build agent take it from there. Automatic by default (`Project.autoCatchUp`); Start catch-up
+ * build agent take it from there. Automatic by default (`Project.autoCatchUp`); Start manual update
  * (web and MCP `start_catch_up`) is the manual trigger. Rules:
  * - applies: any `appliesIf` check holds in any of the project's repos (none listed: always);
  *   done: any `doneIf` check holds (a new project's starter already has it), so no ticket;
@@ -32,7 +32,7 @@ import type { TicketService } from "./tickets";
  *   project per rolling 24 hours (ADR-0191: automatic spend needs a cap); by hand: while no
  *   ticket for it is open, with no cap;
  * - the ticket carries the entry's own text (reviewed and merged by Andy) and the repo names.
- * - skipped (AI-587): an entry the project's baseline configuration skips (`catchUpSkips`, with
+ * - skipped (AI-587): an entry the project's platform files configuration skips (`catchUpSkips`, with
  *   Andy's reason) never gets a ticket, automatic or by hand; an already open one stays.
  * The check runs after the source's default branch moves (every managed project, bounded) and on
  * each Baseline read (web settings page, MCP `baseline_status`) that misses a 60 s cache.
@@ -64,11 +64,11 @@ export interface CatchUpSource {
 export function catchUpTicket(entry: CatchUpEntry, repos: string[]): NewTicket {
   return {
     type: "chore",
-    title: `Catch up: ${entry.title}`,
+    title: `Manual update: ${entry.title}`,
     body: [
-      `Platform catch-up \`${entry.id}\` from ${entry.source} (AI-522). The platform changed in a way the baseline update PR can't copy, so ${repos.join(", ")} must adapt by hand.`,
+      `Platform manual update \`${entry.id}\` from ${entry.source} (AI-522). The platform changed in a way the platform files update PR can't copy, so ${repos.join(", ")} must adapt by hand.`,
       entry.body,
-      "Change only what this catch-up needs. If the repo already does it, say so on the ticket and change nothing.",
+      "Change only what this manual update needs. If the repo already does it, say so on the ticket and change nothing.",
     ].join("\n\n"),
     acceptanceCriteria: entry.acceptanceCriteria,
   };
@@ -90,10 +90,10 @@ export class CatchUps {
     private readonly tracker: Pick<WorkTracker, "getProject" | "getTicket" | "listProjects">,
     private readonly tickets: Pick<TicketService, "create">,
     private readonly ledger: CatchUpLedger,
-    /** The baseline source repo (`owner/name`): a project with only it is not managed. */
+    /** The platform source repo (`owner/name`): a project with only it is not managed. */
     private readonly sourceRepo: string,
     private readonly now: () => Date = () => new Date(),
-    /** The projects' baseline configuration (AI-582): its catch-up skips. Null: none skipped. */
+    /** The projects' platform files configuration (AI-582): its manual update skips. Null: none skipped. */
     private readonly configs: Pick<BaselineConfigStore, "get"> | null = null,
   ) {}
 
@@ -206,14 +206,14 @@ export class CatchUps {
     const project = await this.tracker.getProject(projectId);
     if (!project) throw notFound("project", projectId);
     if (this.targets(project).length === 0) {
-      throw new DomainError("invalid_repo", "this project has no managed repo to catch up");
+      throw new DomainError("invalid_repo", "this project has no managed repo to update");
     }
     const entry = (await this.source.manifest())?.entries.find((e) => e.id === entryId);
     if (!entry) throw notFound("catch-up", entryId);
     if ((await this.skips(projectId))[entryId] !== undefined) {
       throw new DomainError(
         "not_acceptable",
-        `${entry.id} is skipped for this project: stop skipping it in Baseline configuration first`,
+        `${entry.id} is skipped for this project: stop skipping it in Platform files configuration first`,
       );
     }
     const state = await this.ledger.get(projectId);
@@ -279,14 +279,14 @@ export class CatchUps {
     if (ticket) {
       return done(
         "ticketed",
-        `${ticket.key} ended (${ticket.stage ?? "gone"}) and it still applies: Start catch-up opens another.`,
+        `${ticket.key} ended (${ticket.stage ?? "gone"}) and it still applies: Start manual update opens another.`,
         true,
       );
     }
     if (!project.autoCatchUp)
       return done(
         "pending",
-        "Auto catch-up is off for this project: Start catch-up opens it.",
+        "Auto manual updates are off for this project: Start manual update opens it.",
         true,
       );
     if (this.autoToday(state) >= AUTO_CATCH_UP_DAILY_CAP)
@@ -339,7 +339,7 @@ export class CatchUps {
   }
 
   private capNote(): string {
-    return `This project's cap of ${AUTO_CATCH_UP_DAILY_CAP} automatic catch-ups in 24 hours is reached: Start catch-up opens it by hand, or it opens on its own once the oldest is a day old.`;
+    return `This project's cap of ${AUTO_CATCH_UP_DAILY_CAP} automatic manual updates in 24 hours is reached: Start manual update opens it by hand, or it opens on its own once the oldest is a day old.`;
   }
 
   /** The record's ticket; null without a written one. */

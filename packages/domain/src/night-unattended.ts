@@ -100,17 +100,17 @@ export class NightUnattended {
           skipped.length > 0
             ? ` Its dependants in the launch are skipped: ${skipped.join(", ")}.`
             : ""
-        } The other stories go on.`,
+        } The other tickets go on.`,
         "system",
       );
-      log("WARNING", "night story stopped", {
+      log("WARNING", "night ticket stopped", {
         launchId: launch.id,
         ticket: ticket.key,
         skipped,
       });
       return stopped;
     } catch (err) {
-      log("ERROR", "night story stop not recorded", {
+      log("ERROR", "night ticket stop not recorded", {
         projectId,
         ticketId,
         error: String(err),

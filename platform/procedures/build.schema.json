@@ -157,6 +157,71 @@
         "pattern": "^(@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*$"
       },
       "description": "npm packages the work needs that the plan did not name (or that are not installed). Name them here and stop: do not work around them. Empty otherwise."
+    },
+    "deletePaths": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 300
+      },
+      "description": "Tracked files or folders to delete that the sandbox keeps read-only (such as .idea/ or .vscode/), repo-relative. The executor deletes them after you finish, unless a path is protected. Empty otherwise."
+    },
+    "releaseNote": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The release note for the PR description (ADR-0121). Plain words for a staff engineer, no markdown.",
+      "properties": {
+        "whatChanged": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400,
+          "description": "One plain sentence, at most 25 words: what a user can now do or see."
+        },
+        "howItWorks": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400,
+          "description": "At most 45 words: the mechanism."
+        },
+        "needsYou": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400,
+          "description": "Only when a person must take a step by hand (at most 25 words); leave it out otherwise."
+        }
+      },
+      "required": ["whatChanged", "howItWorks"]
+    },
+    "blockers": {
+      "type": "array",
+      "maxItems": 5,
+      "description": "What in your environment stopped you, one entry each: a host or proxy the sandbox refused, a path it kept read-only or denied, a missing command or runtime, a missing token or sign-in. Empty when nothing did. Never a secret value, a token or file contents.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "sandbox_network",
+              "sandbox_path",
+              "missing_tool",
+              "missing_credential",
+              "other"
+            ],
+            "description": "sandbox_network: a host or proxy refused; sandbox_path: a path read-only or denied; missing_tool: a command or runtime not installed; missing_credential: a token, key or sign-in you needed; other: anything else."
+          },
+          "detail": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "One line: the host, path, tool or credential name and the error, e.g. \"proxy.golang.org: 403 from the proxy\". Never its value or file contents."
+          }
+        },
+        "required": ["kind", "detail"]
+      }
     }
   },
   "required": [
@@ -165,6 +230,9 @@
     "deviations",
     "verification",
     "failingTestFiles",
-    "neededPackages"
+    "neededPackages",
+    "deletePaths",
+    "releaseNote",
+    "blockers"
   ]
 }

@@ -54,10 +54,10 @@ describe("quota gauge and banner", () => {
     await open([reading("5h", 75), reading("weekly", 85)]);
     const banner = await screen.findByRole("alert");
     expect(banner.textContent).toMatch(/pause level \(80%\): Weekly 85%/);
-    expect(banner.textContent).toMatch(/Dispatch starts nothing new until it drops/);
+    expect(banner.textContent).toMatch(/Auto-build starts nothing new until it drops/);
   });
 
-  // AI-74: the clear shows only while a reading holds dispatch at the reserve.
+  // AI-74: the clear shows only while a reading holds auto-build at the reserve.
   it("GivenAWindowPastPause_WhenAndyClearsTheIdle_ThenTheReadingIsDiscardedAndQuotaReadsUnknown", async () => {
     const harness = await open([reading("5h", 92), reading("weekly", 10)]);
     const banner = await screen.findByRole("alert");
@@ -131,19 +131,19 @@ describe("phone quota and pause", () => {
 
   it("GivenTheInbox_WhenAndyTapsPauseThenResume_ThenDispatchPausesAndResumes", async () => {
     const harness = await open([reading("5h", 42), reading("weekly", 10)]);
-    fireEvent.click(await screen.findByRole("button", { name: "Pause dispatch for AI" }));
-    const resume = await screen.findByRole("button", { name: "Resume dispatch for AI" });
+    fireEvent.click(await screen.findByRole("button", { name: "Pause auto-build for AI" }));
+    const resume = await screen.findByRole("button", { name: "Resume auto-build for AI" });
     expect(resume.getAttribute("aria-pressed")).toBe("true");
     expect((await harness.tracker.getProject("ai"))?.paused).toBe(true);
 
     fireEvent.click(resume);
-    await screen.findByRole("button", { name: "Pause dispatch for AI" });
+    await screen.findByRole("button", { name: "Pause auto-build for AI" });
     expect((await harness.tracker.getProject("ai"))?.paused).toBe(false);
   });
 
   it("GivenTwoProjectsAndTheAllScope_WhenTheShellOpens_ThenNoPauseButton", async () => {
     const harness = await open([reading("5h", 42)]);
-    await screen.findByRole("button", { name: "Pause dispatch for AI" });
+    await screen.findByRole("button", { name: "Pause auto-build for AI" });
     await harness.tracker.createProject({ name: "Other", key: "OT" });
     await harness.queryClient.invalidateQueries();
     await screen.findByText("Quota 42%");

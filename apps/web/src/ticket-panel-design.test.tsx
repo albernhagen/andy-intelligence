@@ -53,7 +53,8 @@ describe("the header's PR line", () => {
     const ticket = await h.service.create("ai", readyStory, "andy");
     if (inReview) {
       for (const to of ["ready", "in_progress", "ready_for_review"] as const) {
-        await h.service.move("ai", ticket.id, to, "andy");
+        // In progress is the build's move (AI-679), as a started build makes it.
+        await h.service.move("ai", ticket.id, to, to === "in_progress" ? "system" : "andy");
       }
     }
     await h.tracker.linkPullRequest(
@@ -142,6 +143,54 @@ describe("the header's PR line", () => {
     );
   });
 
+  // AI-653: a failed task names its cause and evidence; a platform cause offers no restart.
+  it("GivenABuildTheExecutorRefused_WhenThePanelOpens_ThenTheCauseShowsAndNoRestart", async () => {
+    const h = renderApp();
+    await h.tracker.createProject({
+      name: "AI",
+      key: "AI",
+      repos: ["albernhagen/andy-intelligence"],
+    });
+    const ticket = await h.service.create("ai", readyStory, "andy");
+    await h.tracker.updateTicket(
+      "ai",
+      ticket.id,
+      {
+        fields: {
+          needsAttention: true,
+          needsYouReason: {
+            kind: "platform_failed",
+            step: "build",
+            runId: "run-1",
+            reason: "The publish job failure: the change was not pushed or no PR was opened.",
+            logUrl: "https://github.com/albernhagen/andy-intelligence/actions/runs/7",
+            at: "2026-12-08T00:00:00.000Z",
+            failure: {
+              cause: "executor_limit",
+              evidence: "The change is 23178325 bytes; the cap is 5242880",
+              platform: true,
+            },
+          },
+        },
+      },
+      "system",
+    );
+    await h.router.navigate({ to: `/p/ai/t/${ticket.key}` });
+    const panel = await screen.findByRole("dialog", { name: /^AI-1: / });
+    const why = await within(panel).findByRole("region", { name: "Why it needs you" });
+    expect(within(why).getByText("The platform refused the build task's change")).toBeTruthy();
+    expect(
+      within(why).getByText(
+        (_, el) =>
+          el?.tagName === "P" &&
+          !!el.textContent.startsWith("Cause: Platform limit · the platform's fault"),
+      ),
+    ).toBeTruthy();
+    expect(within(why).getByText("The change is 23178325 bytes; the cap is 5242880")).toBeTruthy();
+    expect(within(why).queryByRole("button", { name: /Start build task/ })).toBeNull();
+    expect(within(why).getByRole("link", { name: "Open the task log" })).toBeTruthy();
+  });
+
   it("GivenAnOpenPrOnATicketInReview_WhenThePanelOpens_ThenItOffersMergeThroughTheQueue", async () => {
     const panel = await withPr("open", true);
     expect(await within(panel).findByRole("button", { name: "Merge PR #88" })).toBeTruthy();
@@ -187,7 +236,7 @@ describe("ticket and epic panel on the new design", () => {
     const next = within(panel).getByRole("region", { name: "Next" });
     expect(next.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(next).getByRole("button", { name: "Move to Ready" })).toBeTruthy();
-    expect(await within(next).findByText("Definition of Ready met")).toBeTruthy();
+    expect(await within(next).findByText("Ready checklist met")).toBeTruthy();
   });
 
   it("GivenARailField_WhenAndyChangesIt_ThenItSavesAndAToastOffersUndo", async () => {

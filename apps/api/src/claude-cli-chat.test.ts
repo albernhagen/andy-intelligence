@@ -229,6 +229,7 @@ describe("ClaudeCliChatModel", () => {
     expect(valueOf("--setting-sources")).toBe("");
     expect(valueOf("--model")).toBe("claude-opus-5-5");
     expect(valueOf("--max-turns")).toBe("1");
+    expect(args).not.toContain("--effort");
     expect(args).toEqual(
       expect.arrayContaining([
         "--strict-mcp-config",
@@ -255,6 +256,13 @@ describe("ClaudeCliChatModel", () => {
     expect(call!.stdin.endsWith("It is a tea shop.")).toBe(true);
     expect(logs.join("\n")).not.toContain(TOKEN);
     expect(logs.join("\n")).not.toContain("tea shop");
+  });
+
+  it("GivenAnEffort_WhenTheCliRuns_ThenItIsPassedAsAFlag", async () => {
+    const s = stub({ lines: linesFor({ chunks: ["Hi"], usage: null }, false) });
+    await model(s).turn({ ...request, effort: "high" }, () => {});
+    const { args } = s.calls()[0]!;
+    expect(args[args.indexOf("--effort") + 1]).toBe("high");
   });
 
   it("GivenAnOutputTool_WhenTheCliRuns_ThenTheSchemaAsksForTheReplyFirstAndTheReplyStreams", async () => {

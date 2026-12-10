@@ -14,6 +14,7 @@
 //   PROFILE, CODEOWNERS, RUN_ID, BRANCH, REPO, HEAD_SHA, MAIN_SHA, MERGE_TREE, CONTROL_PLANE_URL,
 //   the two ACTIONS_ID_TOKEN_* variables, RUNNER_TEMP, GITHUB_OUTPUT. Writes outputs `branch`,
 //   `head_sha` and `tooling_files` (JSON array).
+//   sync, fix and publish also take DELETED: the NUL-separated paths the agent deleted (AI-652).
 //   publish env: PATCH, PROFILE, CODEOWNERS (path or empty), RUN_ID, BRANCH, REPO, BASE (the PR's
 //   target: DEFAULT_BRANCH or the launch's `epic/<KEY>`, AI-122), DEFAULT_BRANCH, PROJECT_ID,
 //   TICKET_KEY, TICKET_TITLE, MODEL, REPORT (the agent's report JSON), CONTROL_PLANE_URL,
@@ -21,7 +22,14 @@
 //   Writes outputs `branch`, `tooling_files` (JSON array) and, when a PR opened, `pull_request`.
 import { Buffer } from "node:buffer";
 import { execFileSync } from "node:child_process";
-import { appendFileSync, lstatSync, readFileSync, realpathSync, unlinkSync } from "node:fs";
+import {
+  appendFileSync,
+  lstatSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  unlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -180,7 +188,8 @@ export function installDrift(paths) {
  * Files Claude Code's sandbox write-protects in the checkout (AI-42, ADR-0071). On Linux it holds a
  * denial on a missing file by binding a 0-byte read-only placeholder there and is meant to remove
  * it afterwards; the 2026-11-06 proof left the first seven behind. The rest are the documented
- * protected files (code.claude.com/docs/en/sandboxing#protected-paths). Repo-relative.
+ * protected files (code.claude.com/docs/en/sandboxing#protected-paths), then the profile's
+ * root-anchored file denies (AI-677: executor-profile.mjs anchoredRules). Repo-relative.
  */
 export const SANDBOX_PLACEHOLDERS = [
   ".gitmodules",
@@ -200,6 +209,8 @@ export const SANDBOX_PLACEHOLDERS = [
   ".mcp.json",
   ".claude/settings.json",
   ".claude/settings.local.json",
+  ".terraform-version",
+  "CODEOWNERS",
 ];
 
 /**
@@ -279,7 +290,98 @@ function hasBuildShape(o) {
   );
 }
 
-/** The PR title and description: the ticket link first, then the structured summary (§4.1). */
+/** Word caps of the release-note block, as `RELEASE_NOTE_CAPS` in packages/domain/src/release-note.ts. */
+export const RELEASE_NOTE_CAPS = { whatChanged: 25, howItWorks: 45, needsYou: 25 };
+const RELEASE_NOTE_MAX_CHARS = 400;
+
+/** One line of plain words, at most `max` of them ("…" marks a cut). */
+function noteField(text, max) {
+  const words = neutralize(String(text ?? ""))
+    .split(/\s+/)
+    .filter(Boolean);
+  const line = words.length > max ? `${words.slice(0, max).join(" ")}…` : words.join(" ");
+  return line.slice(0, RELEASE_NOTE_MAX_CHARS);
+}
+
+const NOTE_LABELS = ["what changed", "how it works", "needs you"];
+
+/**
+ * Breaks release-note labels at line starts (`What changed:`, `- **Needs you**:` …) with a
+ * zero-width space after their first letter. Read step by step, as `labelOf` in
+ * packages/domain/src/release-note.ts (no backtracking regex on agent text).
+ */
+export function defuseNoteLabels(text) {
+  return String(text)
+    .split("\n")
+    .map((line) => {
+      let i = 0;
+      const skipBlanks = () => {
+        // Every whitespace `trimStart` drops (no-break and em spaces too), as the parser does.
+        while (i < line.length && /\s/.test(line[i])) i++;
+      };
+      skipBlanks();
+      if ((line[i] === "-" || line[i] === "*") && line[i + 1] === " ") {
+        i += 2;
+        skipBlanks();
+      }
+      if (line.startsWith("**", i) || line.startsWith("__", i)) {
+        i += 2;
+        skipBlanks();
+      }
+      const lower = line.slice(i, i + 12).toLowerCase();
+      if (!NOTE_LABELS.some((label) => lower.startsWith(label))) return line;
+      return `${line.slice(0, i + 1)}${ZWSP}${line.slice(i + 1)}`;
+    })
+    .join("\n");
+}
+
+/**
+ * The release-note block (ADR-0121, AI-663) a managed repo's required `release-note` check reads:
+ * the agent's `releaseNote`, flattened to one line per field and cut to the word caps, so it
+ * always passes. Without one (older runs, or no structured result) a note from the ticket title.
+ */
+export function releaseNoteBlock({ ticketKey, ticketTitle, note }) {
+  let whatChanged = noteField(note?.whatChanged, RELEASE_NOTE_CAPS.whatChanged);
+  let howItWorks = noteField(note?.howItWorks, RELEASE_NOTE_CAPS.howItWorks);
+  if (!whatChanged || !howItWorks) {
+    whatChanged = noteField(`${ticketKey}: ${ticketTitle ?? ""}`, RELEASE_NOTE_CAPS.whatChanged);
+    howItWorks =
+      "A build run wrote this change from the ticket; its summary, plan and checks are below.";
+  }
+  const needsYou = noteField(note?.needsYou, RELEASE_NOTE_CAPS.needsYou);
+  return [
+    `What changed: ${whatChanged}`,
+    `How it works: ${howItWorks}`,
+    ...(needsYou ? [`Needs you: ${needsYou}`] : []),
+  ];
+}
+
+/**
+ * The required section headings, in order (AI-666). A copy of `PR_SECTIONS` in
+ * packages/domain/src/release-note.ts: the publish job's sparse checkout can't import it, and a
+ * test holds the two equal.
+ */
+export const PR_SECTION_HEADINGS = ["Summary", "Risks", "How verified"];
+
+/** The agent's summary is cut to this many characters, so the sections after it always fit. */
+export const MAX_SUMMARY = 8000;
+
+/** The Risks section: the plan's riskiest step, any failed check, tooling files touched. */
+function risks(output, tooling) {
+  const out = [];
+  if (output) out.push(`- **Riskiest step:** ${neutralize(output.plan.riskiestStep)}`);
+  const failed = output ? output.verification.filter((c) => !c.passed).length : 0;
+  if (failed > 0) out.push(`- **${failed} of the agent's checks failed:** see How verified.`);
+  if (tooling.length > 0)
+    out.push("- **Changes tooling or dependency files:** see the warning above.");
+  if (!output) out.push("- Unknown: the run returned no structured result; read the diff.");
+  return out.length > 0 ? out : ["None reported by the run."];
+}
+
+/**
+ * The PR title and description: the ticket link first, any tooling warning, the release-note
+ * block, then the structured summary (§4.1).
+ */
 export function pullRequest({
   controlPlaneUrl,
   projectId,
@@ -292,7 +394,7 @@ export function pullRequest({
 }) {
   const title = `${ticketKey}: ${ticketTitle}`.replace(/[\r\n]+/g, " ").slice(0, 250);
   const output = hasBuildShape(report?.output) ? report.output : null;
-  const lines = [
+  const head = [
     // First line: the ticket link, which moves the ticket on PR events (ADR-0056).
     `${controlPlaneUrl}/p/${projectId}/t/${ticketKey}`,
     "",
@@ -305,11 +407,45 @@ export function pullRequest({
           "",
         ]
       : []),
+    // AI-663: the block the managed repo's required release-note check reads (ADR-0121), after the
+    // tooling warning.
+    ...releaseNoteBlock({ ticketKey, ticketTitle, note: output?.releaseNote }),
+    "",
+  ];
+  // Agent text below: a label line in it would be read as the note (the check takes each label's
+  // first line), so a zero-width space breaks every label there.
+  const verification = output?.verification.length
+    ? output.verification.flatMap((c) => [
+        `- \`${neutralize(c.command).replace(/`/g, "'")}\`: ${c.passed ? "passed" : "**failed**"}`,
+        ...(c.output
+          ? ["", "  ````text", neutralize(c.output).replace(/^/gm, "  "), "  ````", ""]
+          : []),
+      ])
+    : [
+        output
+          ? "None reported by the run. This repo's checks run on this PR."
+          : "None: the run returned no structured result. This repo's checks run on this PR.",
+      ];
+  // AI-666: the required sections (PR_SECTIONS in packages/domain/src/release-note.ts, held equal
+  // by a test) come first, each never empty, so the release-note check always passes; the
+  // summary is cut so the size limit can't drop them.
+  const summary = neutralize(output?.summary ?? report?.summary ?? "")
+    .trim()
+    .slice(0, MAX_SUMMARY);
+  const lines = [
     `**Ticket:** ${ticketKey} · **Run:** \`${runId}\` · **Model:** ${model} · **Opened by** the build run (ADR-0063); agent text below is untrusted.`,
     "",
-    "## Summary",
+    `## ${PR_SECTION_HEADINGS[0]}`,
     "",
-    neutralize(output?.summary ?? report?.summary ?? "The run gave no summary."),
+    summary || "The run gave no summary: read the diff.",
+    "",
+    `## ${PR_SECTION_HEADINGS[1]}`,
+    "",
+    ...risks(output, tooling),
+    "",
+    `## ${PR_SECTION_HEADINGS[2]}`,
+    "",
+    ...verification,
   ];
   if (output) {
     const p = output.plan;
@@ -326,8 +462,6 @@ export function pullRequest({
       "**Tests**",
       list(p.tests),
       "",
-      `**Riskiest step:** ${neutralize(p.riskiestStep)}`,
-      "",
       "**Rejected alternatives**",
       list(p.rejectedAlternatives),
       "",
@@ -343,23 +477,12 @@ export function pullRequest({
       "## Deviations from the plan",
       "",
       list(output.deviations),
-      "",
-      "## Verification",
-      "",
-      ...output.verification.flatMap((c) => [
-        `- \`${neutralize(c.command).replace(/`/g, "'")}\`: ${c.passed ? "passed" : "**failed**"}`,
-        ...(c.output
-          ? ["", "  ````text", neutralize(c.output).replace(/^/gm, "  "), "  ````", ""]
-          : []),
-      ]),
     );
     if (output.failingTestFiles.length > 0) {
       lines.push("", "## Failing test first (bug)", "", list(output.failingTestFiles));
     }
-  } else {
-    lines.push("", "## Verification", "", "None: the run returned no structured result.");
   }
-  let body = lines.join("\n");
+  let body = `${head.join("\n")}\n${defuseNoteLabels(lines.join("\n"))}`;
   if (body.length > MAX_BODY) body = `${body.slice(0, MAX_BODY - 40)}\n\n…(cut to the size limit)`;
   return { title, body };
 }
@@ -512,6 +635,57 @@ export function unresolvedFiles(paths, stagedText) {
 }
 
 /**
+ * The files the agent deleted (AI-652): NUL-separated repo paths beside the patch (env DELETED),
+ * which the collect step leaves out of the patch, since a binary patch carries a deleted file's
+ * whole content (a 29.6 MB binary made MEDI-12's patch 23 MB, over the cap). No file: none.
+ * More than MAX_CHANGED_FILES is refused here, before git sees them.
+ */
+export function deletedPaths(file) {
+  if (!file) return [];
+  let text;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (err) {
+    if (err?.code === "ENOENT") return [];
+    throw err;
+  }
+  const paths = text.split("\0").filter((p) => p !== "");
+  if (paths.length > MAX_CHANGED_FILES) {
+    throw new PublishRefused([`the change deletes more than ${MAX_CHANGED_FILES} files`]);
+  }
+  return paths;
+}
+
+/**
+ * Applies the agent's change (AI-652): the deleted paths, removed literally (no pathspec magic),
+ * then the patch (additions and edits; skipped when empty, as when the change only deletes).
+ * `index` true: the index and the checkout; false: the index only (a scratch index for checks).
+ * Callers check the staged result (`--raw`), so a deleted protected path is refused there.
+ */
+export function applyChange({ env, git, index, gitEnv }) {
+  // Deletions first: a change that replaces a file with a directory (or the reverse) adds paths
+  // the deleted one still blocks.
+  const deleted = deletedPaths(env.DELETED);
+  if (deleted.length > 0) {
+    git(
+      ["--literal-pathspecs", "rm", "-q", "-f", ...(index ? [] : ["--cached"]), "--", ...deleted],
+      gitEnv,
+    );
+  }
+  const where = index ? "--index" : "--cached";
+  if (env.PATCH && !isEmptyFile(env.PATCH)) git(["apply", where, "--binary", env.PATCH], gitEnv);
+}
+
+/** True only for a file that exists and is empty; a missing one is left for git to report. */
+function isEmptyFile(path) {
+  try {
+    return statSync(path).size === 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * A sync run's publish (AI-72, ADR-0083). In the project checkout at the PR head (with history),
  * it repeats the executor's merge of the default branch commit, proves the result is the tree the
  * agent started from (MERGE_TREE), applies the agent's patch (its conflict resolutions and fixes
@@ -560,7 +734,7 @@ export async function publishSync({ env, git, fetch: fetchImpl = globalThis.fetc
     GIT_INDEX_FILE: join(env.RUNNER_TEMP || tmpdir(), `sync-check-${env.RUN_ID}.index`),
   };
   git(["read-tree", base], scratch);
-  if (env.PATCH) git(["apply", "--cached", "--binary", env.PATCH], scratch);
+  applyChange({ env, git, index: false, gitEnv: scratch });
   const entries = parseRaw(
     git(["diff-index", "--cached", "--raw", "-z", "--no-renames", base], scratch),
   );
@@ -588,7 +762,7 @@ export async function publishSync({ env, git, fetch: fetchImpl = globalThis.fetc
   if (refused.length > 0) throw new PublishRefused(refused);
   // Allowed but flagged, as for a build (ADR-0063): the run records them and the gate vetoes them.
   const tooling = toolingFiles(entries);
-  if (env.PATCH) git(["apply", "--index", "--binary", env.PATCH]);
+  applyChange({ env, git, index: true });
 
   const tree = git(["write-tree"]).trim();
   const commit = git([
@@ -638,7 +812,7 @@ export async function publishFix({ env, git, fetch: fetchImpl = globalThis.fetch
     GIT_INDEX_FILE: join(env.RUNNER_TEMP || tmpdir(), `fix-check-${env.RUN_ID}.index`),
   };
   git(["read-tree", env.HEAD_SHA], scratch);
-  git(["apply", "--cached", "--binary", env.PATCH], scratch);
+  applyChange({ env, git, index: false, gitEnv: scratch });
   const entries = parseRaw(
     git(["diff-index", "--cached", "--raw", "-z", "--no-renames", env.HEAD_SHA], scratch),
   );
@@ -653,7 +827,7 @@ export async function publishFix({ env, git, fetch: fetchImpl = globalThis.fetch
   if (refused.length > 0) throw new PublishRefused(refused);
   // Allowed but flagged, as for a build (ADR-0063): the run records them and the gate vetoes them.
   const tooling = toolingFiles(entries);
-  git(["apply", "--index", "--binary", env.PATCH]);
+  applyChange({ env, git, index: true });
 
   git(["config", "user.name", "andy-intelligence-control[bot]"]);
   git(["config", "user.email", "andy-intelligence-control[bot]@users.noreply.github.com"]);
@@ -701,7 +875,7 @@ export async function publish({ env, git, fetch: fetchImpl = globalThis.fetch, e
 
   git(["config", "user.name", "andy-intelligence-control[bot]"]);
   git(["config", "user.email", "andy-intelligence-control[bot]@users.noreply.github.com"]);
-  git(["apply", "--index", "--binary", env.PATCH]);
+  applyChange({ env, git, index: true });
   const entries = parseRaw(git(["diff", "--cached", "--raw", "-z", "--no-renames"]));
   const profile = JSON.parse(readFileSync(env.PROFILE, "utf8"));
   let owners;
@@ -812,6 +986,9 @@ async function main() {
   } catch (err) {
     const reasons = err instanceof PublishRefused ? err.reasons : [err.message];
     for (const r of reasons) process.stdout.write(`::error title=claude-executor::${oneLine(r)}\n`);
+    // AI-652: the report job sends this as the run's executorError, so the ticket says why.
+    if (env.GITHUB_OUTPUT)
+      appendFileSync(env.GITHUB_OUTPUT, `error=${oneLine(reasons.join("; "))}\n`);
     process.exitCode = 1;
   }
 }

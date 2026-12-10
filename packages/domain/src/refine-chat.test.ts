@@ -88,7 +88,7 @@ describe("refine chat rules", () => {
     );
   });
 
-  it("GivenATicket_ThenOnlyAnUpNextOneThatIsNoEpicAndHasNoOpenQuestionIsRefined", () => {
+  it("GivenATicket_ThenOnlyABacklogOneThatIsNoEpicAndHasNoOpenQuestionIsRefined", () => {
     const t = { key: "WEB-1", stage: "backlog", archived: false, upNextRank: "a0", type: null };
     const problem = (over: object, open = 0) =>
       refineChatProblem(
@@ -99,7 +99,8 @@ describe("refine chat rules", () => {
     expect(problem({ archived: true })).toMatch(/archived/);
     expect(problem({ type: "epic" })).toMatch(/is an epic/);
     expect(problem({ stage: "ready" })).toMatch(/past the backlog/);
-    expect(problem({ upNextRank: null })).toMatch(/in Ideas/);
+    // AI-632: an Ideas ticket is refined in chat too (the New ticket wizard).
+    expect(problem({ upNextRank: null })).toBeNull();
     expect(problem({}, 2)).toMatch(/2 open question/);
     expect(refineChatProblem({ ...t, type: null } as never, 0, true)).toMatch(
       /agent task is running/,

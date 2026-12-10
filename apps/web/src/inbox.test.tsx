@@ -386,7 +386,7 @@ describe("inbox v2", () => {
           needsYouReason: {
             kind: "system",
             cause: "verifying_moved_by_hand",
-            note: "In Verifying for over 2 hours after a hand move, so no deploy watch or verify task checks it.",
+            note: "In Verifying for over 2 hours after a hand move, so no deploy watch or post-deploy check looks at it.",
             at: "2026-12-02T00:00:00.000Z",
           },
         },
@@ -397,7 +397,9 @@ describe("inbox v2", () => {
 
     const flagged = await card("AI-1: Board");
     const row = screen.getByRole("button", { name: "AI-1: Board" });
-    expect(row.textContent).toContain("Moved to Verifying by hand, so no verify task checks it");
+    expect(row.textContent).toContain(
+      "Moved to Verifying by hand, so no post-deploy check checks it",
+    );
     const why = within(flagged).getByRole("region", { name: "Why it needs you" });
     expect(within(why).getByText(/after a hand move/)).toBeTruthy();
     expect(within(why).getByText(/If the change is live, move the ticket to Done/)).toBeTruthy();
@@ -421,7 +423,7 @@ describe("inbox v2", () => {
     await h.tracker.createProject({ name: "Andy Intelligence", key: "AI" });
     const t = await h.service.create("ai", readyStory, "andy");
     await h.service.move("ai", t.id, "ready", "andy");
-    await h.service.move("ai", t.id, "in_progress", "andy");
+    await h.service.move("ai", t.id, "in_progress", "system");
     await h.tracker.updateTicket(
       "ai",
       t.id,
@@ -443,7 +445,9 @@ describe("inbox v2", () => {
     const fix = within(why).getByRole("button", { name: "Start a fix build" });
     expect(fix.className).toContain("bg-primary");
     expect(
-      within(why).getByRole("link", { name: "Open the verify report" }).getAttribute("href"),
+      within(why)
+        .getByRole("link", { name: "Open the post-deploy check's report" })
+        .getAttribute("href"),
     ).toBe("/p/ai/runs/run-9");
     expect(
       within(why)
@@ -460,7 +464,7 @@ describe("inbox v2", () => {
     await h.tracker.createProject({ name: "Andy Intelligence", key: "AI" });
     const t = await h.service.create("ai", readyStory, "andy");
     await h.service.move("ai", t.id, "ready", "andy");
-    await h.service.move("ai", t.id, "in_progress", "andy");
+    await h.service.move("ai", t.id, "in_progress", "system");
     await h.tracker.updateTicket(
       "ai",
       t.id,
@@ -495,24 +499,67 @@ describe("inbox v2", () => {
     expect(JSON.stringify(moved)).toContain("Moved to Done from the Needs-you box");
   });
 
-  it("GivenAllProjects_WhenTheInboxOpens_ThenCardsSitUnderAHeadingPerProjectWithItsCount", async () => {
+  // AI-683: rows sit under their kind of ask, every project's together; each row names its key.
+  it("GivenAllProjects_WhenTheInboxOpens_ThenEveryProjectsQuestionsSitUnderAnswerAndApprove", async () => {
     const h = await twoTickets("/all/inbox", async (h) => {
       await h.tracker.createProject({ name: "Ops", key: "OPS" });
       const backups = await h.service.create("ops", { type: "chore", title: "Backups" }, "andy");
       await h.service.ask("ops", backups.id, { text: "Daily?", suggestedAnswer: "Yes" }, "agent");
     });
 
-    const ai = await screen.findByRole("region", { name: "AI: Andy Intelligence" });
-    const ops = await screen.findByRole("region", { name: "OPS: Ops" });
-    expect(within(ai).getByRole("heading").textContent).toBe("AI: Andy Intelligence 2");
-    expect(within(ai).getAllByRole("button")).toHaveLength(2);
-    expect(within(ops).getByRole("button", { name: "OPS-1: Backups" })).toBeTruthy();
+    const decide = await screen.findByRole("region", { name: "Answer and approve" });
+    await waitFor(() =>
+      expect(within(decide).getByRole("heading").textContent).toBe("Answer and approve 3"),
+    );
+    expect(within(decide).getByRole("button", { name: "OPS-1: Backups" })).toBeTruthy();
+    expect(within(decide).getByRole("button", { name: "AI-1: Board" })).toBeTruthy();
 
     const backups = await card("OPS-1: Backups");
     await h.user.click(within(backups).getByRole("button", { name: /^Yes/ }));
-    await waitFor(() => expect(screen.queryByRole("region", { name: "OPS: Ops" })).toBeNull());
-    expect(within(ai).getByRole("heading").textContent).toBe("AI: Andy Intelligence 2");
+    await waitFor(() =>
+      expect(within(decide).getByRole("heading").textContent).toBe("Answer and approve 2"),
+    );
     expect(screen.getByRole("link", { name: "Inbox 2 waiting on you" })).toBeTruthy();
+  });
+
+  // AI-683: a merge waits above questions; a failed task and a platform failure below them.
+  it("GivenAFailedTaskAPlatformFailureAndAQuestion_WhenTheInboxOpens_ThenTheQuestionComesFirst", async () => {
+    const h = renderApp("/all/board");
+    await h.tracker.createProject({ name: "Andy Intelligence", key: "AI" });
+    const at = "2026-12-08T00:00:00.000Z";
+    const flag = async (title: string, platform: boolean) => {
+      const t = await h.service.create("ai", { ...readyStory, title }, "andy");
+      await h.tracker.updateTicket(
+        "ai",
+        t.id,
+        {
+          fields: {
+            needsAttention: true,
+            needsYouReason: {
+              kind: platform ? ("platform_failed" as const) : ("task_failed" as const),
+              step: "build" as const,
+              runId: `run-${title}`,
+              reason: "It failed",
+              logUrl: null,
+              at,
+            },
+          },
+        },
+        "system",
+      );
+    };
+    await flag("Sandbox", true);
+    await flag("Tests", false);
+    const asked = await h.service.create("ai", { type: "chore", title: "Asked" }, "andy");
+    await h.service.ask("ai", asked.id, { text: "Which?" }, "agent");
+    await open(h, "/p/ai/inbox");
+
+    const failed = await screen.findByRole("region", { name: "Failed work" });
+    const platform = screen.getByRole("region", { name: "Platform problems" });
+    expect(within(failed).getByRole("button", { name: "AI-2: Tests" })).toBeTruthy();
+    expect(within(platform).getByRole("button", { name: "AI-1: Sandbox" })).toBeTruthy();
+    expect(within(platform).getByText(/starting again won't help/)).toBeTruthy();
+    expect(rows()).toEqual(["AI-3: Asked", "AI-2: Tests", "AI-1: Sandbox"]);
   });
 
   it("GivenATicketsOnlyQuestion_WhenItIsAnsweredAndItsRowAndDetailLeave_ThenTheToastStillShows", async () => {

@@ -360,7 +360,7 @@ export class GitHubCodeHost implements CodeHost {
     });
     const data = res.data as { workflow_run_id?: number; html_url?: string } | undefined;
     if (!data?.workflow_run_id || !data.html_url) {
-      throw new Error("GitHub did not return the dispatched run's ID");
+      throw new Error("GitHub did not return the started run's ID");
     }
     return WorkflowDispatch.parse({ id: String(data.workflow_run_id), url: data.html_url });
   }
@@ -1017,6 +1017,55 @@ export class GitHubCodeHost implements CodeHost {
       if (data.length < 100) break;
     }
     return found;
+  }
+
+  async closeProposal(
+    fullName: string,
+    number: number,
+    expectedHeadSha: string,
+    comment: string,
+  ): Promise<boolean> {
+    const client = await this.repoClient(fullName);
+    if (!client) return false;
+    const pr = await this.notFoundAsNull(() =>
+      client.octokit.request("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
+        ...client.repo,
+        pull_number: number,
+      }),
+    );
+    // Only an open PR from a branch in this repo, still at the head the caller judged.
+    if (!pr || pr.data.state !== "open") return false;
+    if (pr.data.head.label !== `${client.repo.owner}:${pr.data.head.ref}`) return false;
+    if (pr.data.head.sha !== expectedHeadSha) return false;
+    // Only the App's own commits: a fix someone pushed is never closed or deleted.
+    // Only the App's own linked login counts: a commit's free-text author name could claim it.
+    const { data: commits } = await client.octokit.request(
+      "GET /repos/{owner}/{repo}/pulls/{pull_number}/commits",
+      { ...client.repo, pull_number: number, per_page: PER_PAGE },
+    );
+    const app = `${this.credentials.slug}[bot]`;
+    if (commits.length === 0 || commits.length >= PER_PAGE) return false;
+    if (commits.some((c) => c.author?.login !== app)) return false;
+    await client.octokit.request("POST /repos/{owner}/{repo}/issues/{issue_number}/comments", {
+      ...client.repo,
+      issue_number: number,
+      body: comment,
+    });
+    await client.octokit.request("PATCH /repos/{owner}/{repo}/pulls/{pull_number}", {
+      ...client.repo,
+      pull_number: number,
+      state: "closed",
+    });
+    // Best effort: a failure leaves the branch; the closed PR still names it.
+    try {
+      await client.octokit.request("DELETE /repos/{owner}/{repo}/git/refs/{ref}", {
+        ...client.repo,
+        ref: `heads/${pr.data.head.ref}`,
+      });
+    } catch {
+      // The branch stays.
+    }
+    return true;
   }
 
   async proposeFile(fullName: string, proposal: FileProposal): Promise<ProposedPullRequest | null> {

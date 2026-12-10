@@ -108,11 +108,11 @@ describe("routing settings (AI-239)", () => {
     const res = await request("PUT", "/api/routing", save({ tiers }));
     expect(res.status).toBe(422);
     const body = (await res.json()) as { details: string[] };
-    expect(body.details[0]).toContain("harness jules doesn't run on provider claude-sub");
+    expect(body.details[0]).toContain("agent tool jules doesn't run on provider claude-sub");
 
     const tool = await call("set_tier_routes", { tier: "fast", routes: [bad] });
     expect(tool.isError).toBe(true);
-    expect(tool.text).toContain("harness jules doesn't run on provider claude-sub");
+    expect(tool.text).toContain("agent tool jules doesn't run on provider claude-sub");
   });
 
   it("GivenAProjectEnablingAProviderGlobalDisables_WhenSaved_ThenStored", async () => {
@@ -281,6 +281,7 @@ describe("routing settings (AI-239)", () => {
       ideate: "inline",
       refine: "inline",
       epic: "inline",
+      chat: "inline",
     });
     const read = await call("get_routing", { project: "AI" });
     expect(read.data.project.effective.modes.brief).toBe("agent");
@@ -290,6 +291,17 @@ describe("routing settings (AI-239)", () => {
     expect(((await res.json()) as { modes: Record<string, string> }).modes.brief).toBe("agent");
     const bad = await call("set_step_mode", { project: "ai", step: "build", mode: "inline" });
     expect(bad.isError).toBe(true);
+  });
+
+  it("GivenTheChatSetOverMcp_WhenRead_ThenItsModeAndTierMatchTheWebs", async () => {
+    const { call } = await setup();
+    const mode = await call("set_step_mode", { project: "ai", step: "chat", mode: "agent" });
+    expect(mode.isError).toBe(false);
+    const tier = await call("set_step_tier", { project: "ai", step: "chat", tier: "fast" });
+    expect(tier.isError).toBe(false);
+    const read = await call("get_routing", { project: "AI" });
+    expect(read.data.project.effective.modes.chat).toBe("agent");
+    expect(read.data.project.effective.steps.chat).toBe("fast");
   });
 
   it("GivenLSetToFrontierOverMcp_WhenTheWebSavesWithoutSizeTiers_ThenItStays", async () => {

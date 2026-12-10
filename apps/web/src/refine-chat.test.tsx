@@ -201,12 +201,11 @@ describe("refine chat", () => {
     expect((await harness.tracker.getProject("ai"))!.refineChat?.chat.messages ?? []).toEqual([]);
   });
 
-  it("GivenAnIdeasTicket_ThenThePanelShowsNoRefineChat", async () => {
+  it("GivenAnIdeasTicket_ThenThePanelOffersTheRefineChat", async () => {
+    // AI-632: Ideas are refined in chat too (ADR-0187 amended), so auto-refine can't race it.
     await page(new InMemoryChatModel({ chunks: ["Hm."], usage }), false);
-    await screen.findByRole("region", { name: "Activity" }, PAGE_LOAD);
-    await waitFor(() =>
-      expect(screen.queryByRole("region", { name: "Refine with Claude" })).toBeNull(),
-    );
+    const form = await screen.findByRole("form", { name: "Refine chat" }, PAGE_LOAD);
+    expect(within(form).getByRole("button", { name: "Refine with Claude" })).toBeTruthy();
   });
 
   it("GivenAnswersAndANote_ThenTheMessageNumbersEachAnsweredGap", () => {

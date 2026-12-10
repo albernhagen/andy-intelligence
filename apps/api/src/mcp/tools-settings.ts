@@ -1,5 +1,9 @@
 import {
+  CHECK_COMMAND_LIMITS,
+  CheckCommands,
+  DEFAULT_CHECK_COMMANDS,
   DeployKind,
+  checkCommandsOf,
   LIVE_WEEKLY_REVIEW_TYPES,
   EnvironmentPolicy,
   MergeMode,
@@ -64,6 +68,9 @@ export const settingsOf = (p: Project) => ({
   emailNotifications: p.emailNotifications,
   environments: p.environments,
   deployKind: p.deployKind,
+  // AI-670: the project's own check commands ([] = the default ones) and what tasks run.
+  checkCommands: p.checkCommands,
+  checksRun: checkCommandsOf(p),
   // AI-393: when the logo last changed, null for the default mark; `get_project_logo` reads it.
   logoUpdatedAt: p.logoUpdatedAt,
   lastDispatch: p.lastDispatch,
@@ -92,6 +99,14 @@ const DailyQuestionCapInput = {
     .describe(
       "How many questions refine may ask in this project per rolling 24 hours (0 to 50, default 5); extra ones become assumptions. 0: refine asks none.",
     ),
+};
+
+// AI-670 (ADR-0240): the settings page's "Agent checks".
+const CheckCommandsInput = {
+  project: SettingsInput.project,
+  commands: CheckCommands.describe(
+    `The commands build, fix and update-from-main tasks run as the project's checks, in order, e.g. ["go vet ./...", "go test ./..."]. At most ${CHECK_COMMAND_LIMITS.commands}, each up to ${CHECK_COMMAND_LIMITS.chars} characters of letters, digits, spaces and . _ / : = @ + , - (one command each: no ; | & $ quotes, brackets or redirects). [] goes back to the default: ${DEFAULT_CHECK_COMMANDS.join(", ")}.`,
+  ),
 };
 
 // AI-482: the settings page's "Milestones in order" switch.
@@ -130,7 +145,7 @@ export function registerSettingsTools(
     "get_project_settings",
     {
       description:
-        "Reads every setting of one project: Builds (buildEnabled, with who turned it on or off and when; set only in the app), auto-build, plan approval, auto-refine, questions per day, merge mode (mergeMode: who merges PRs; null until one is saved, and then nothing merges without Andy; suggestedMergeMode while unset), agent tasks at once (runsAtOnce), paused, milestones in order (milestonesInOrder), default worker, default executor (actions or local), email notifications (sent only once email is configured: set_email_notifications says), release environments (prod-only or dev-and-prod; read only when deployKind is cloud-run), deploy kind (deployKind: none or cloud-run), when the logo last changed (logoUpdatedAt, null for the default mark; get_project_logo reads it), the weekly system review switches (systemReviews: architecture, design, product), and the dispatcher's last decision (lastDispatch: why it is idle, or what it did). Each setting has its own set_* tool except Builds.",
+        "Reads every setting of one project: Builds (buildEnabled, with who turned it on or off and when; set only in the app), auto-build, plan approval, auto-refine, questions per day, merge mode (mergeMode: who merges PRs; null until one is saved, and then nothing merges without Andy; suggestedMergeMode while unset), agent tasks at once (runsAtOnce), paused, milestones in order (milestonesInOrder), default worker, Runs on (`executor`: actions or local), email notifications (sent only once email is configured: set_email_notifications says), release environments (prod-only or dev-and-prod; read only when deployKind is cloud-run), deploy kind (deployKind: none or cloud-run), when the logo last changed (logoUpdatedAt, null for the default mark; get_project_logo reads it), the weekly system review switches (systemReviews: architecture, design, product), and auto-build's last decision (lastDispatch: why it is idle, or what it did). Each setting has its own set_* tool except Builds.",
       inputSchema: SettingsInput,
       annotations: { readOnlyHint: true },
     },
@@ -190,7 +205,7 @@ export function registerSettingsTools(
     "set_deploy_kind",
     {
       description:
-        "Sets how a project ships: none (default; it does not deploy) or cloud-run (Cloud Run on GCP). The environments setting is read only while it is cloud-run. cloud-run turns on the Verifying stage (a verify run after each deploy) and promote or rollback; the project's deploy.yml and release.yml must report to the control plane (the baseline adds them). Only Andy. Logged in the config change log.",
+        "Sets how a project ships: none (default; it does not deploy) or cloud-run (Cloud Run on GCP). The environments setting is read only while it is cloud-run. cloud-run turns on the Verifying stage (a post-deploy check after each deploy) and promote or rollback; the project's deploy.yml and release.yml must report to the control plane (the platform files add them). Only Andy. Logged in the config change log.",
       inputSchema: DeployKindInput,
       annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
@@ -225,12 +240,36 @@ export function registerSettingsTools(
       }),
   );
 
+  // AI-670 (ADR-0240): same rule as PATCH /api/projects/{id} (AI-40 parity).
+  server.registerTool(
+    "set_check_commands",
+    {
+      description:
+        "Sets the commands a project's agent tasks run as its checks: build, fix and update-from-main tasks are told to run them, and the platform runs them itself in the build sandbox before it pushes an update from main or a fix. [] restores the default pnpm checks. Refused with the reason when a command fails validation. Only Andy. Logged in the config change log, as on the settings page.",
+      inputSchema: CheckCommandsInput,
+      annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    ({ project, commands }) =>
+      run(async () => {
+        const updated = await deps.projects.update(
+          project.toLowerCase(),
+          { checkCommands: commands },
+          { actor: deps.actor, email: deps.email },
+        );
+        return {
+          project: updated.key,
+          checkCommands: updated.checkCommands,
+          checksRun: checkCommandsOf(updated),
+        };
+      }),
+  );
+
   // AI-482: one milestone at a time; same rule as PATCH /api/projects/{id} (AI-40 parity).
   server.registerTool(
     "set_milestones_in_order",
     {
       description:
-        "Turns a project's milestones-in-order on or off. On: refine and build dispatch start only tickets of the first approved milestone that isn't done, in roadmap order (and tickets with no milestone); later milestones' tickets wait, and their status line names the milestone ahead. When that milestone is done the next one starts on its own. Only Andy. Logged in the config change log.",
+        "Turns a project's milestones-in-order on or off. On: refine and build start, on their own, only tickets of the first approved milestone that isn't done, in roadmap order (and tickets with no milestone); later milestones' tickets wait, and their status line names the milestone ahead. When that milestone is done the next one starts on its own. Only Andy. Logged in the config change log.",
       inputSchema: MilestonesInOrderInput,
       annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
@@ -250,7 +289,7 @@ export function registerSettingsTools(
     "set_merge_mode",
     {
       description:
-        "Sets a project's merge mode (who merges its PRs, ADR-0124), strictest first: manual, epic, low-risk, all-clean. Only Andy, and over MCP only to the same or a stricter mode: loosening is refused, change it on the project settings page. With no mode saved the gate merges nothing, so over MCP only manual can be saved then (ADR-0134). Logged in the config change log.",
+        "Sets a project's merge mode (who merges its PRs, ADR-0124), strictest first: manual, epic, low-risk, `all-clean` (Merge when green). Only Andy, and over MCP only to the same or a stricter mode: loosening is refused, change it on the project settings page. With no mode saved the merge check merges nothing, so over MCP only manual can be saved then (ADR-0134). Logged in the config change log.",
       inputSchema: MergeModeInput,
       annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },

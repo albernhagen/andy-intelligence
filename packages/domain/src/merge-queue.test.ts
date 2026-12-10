@@ -323,7 +323,7 @@ describe("MergeQueue", () => {
     expect(await offer(q, 1)).toMatchObject({
       result: "queued",
       position: 1,
-      reason: "sync requested",
+      reason: "update from main requested",
     });
     await q.advance(REPO);
     expect(world.syncs).toHaveLength(1);
@@ -367,7 +367,10 @@ describe("MergeQueue", () => {
     world.beforeMerge = () => {
       world.tip = sha(9999);
     };
-    expect(await offer(queue(), 1)).toMatchObject({ result: "queued", reason: "sync requested" });
+    expect(await offer(queue(), 1)).toMatchObject({
+      result: "queued",
+      reason: "update from main requested",
+    });
     expect(world.merges).toEqual([]);
   });
 
@@ -399,7 +402,7 @@ describe("MergeQueue", () => {
     world.tip = sha(6000);
     const [outcome] = await q.advance(REPO, [1]);
     expect(outcome).toMatchObject({ outcome: "dropped" });
-    expect(world.notes[0]?.reason).toContain(`${MAX_SYNCS_PER_PR} syncs`);
+    expect(world.notes[0]?.reason).toContain(`${MAX_SYNCS_PER_PR} updates from main`);
   });
 
   it("GivenAHeadHeldPastTheHoldCap_WhenAdvanced_ThenDroppedWithANeedsYouNote", async () => {
@@ -474,7 +477,10 @@ describe("MergeQueue", () => {
     const q = queue();
     world.add(1, { contains: sha(0) });
     world.add(2);
-    expect(await offer(q, 1)).toMatchObject({ result: "queued", reason: "sync requested" });
+    expect(await offer(q, 1)).toMatchObject({
+      result: "queued",
+      reason: "update from main requested",
+    });
     expect(await offer(q, 2)).toMatchObject({ result: "merged" });
     expect(world.merges).toEqual([2]);
     expect(await queued()).toEqual([1]);

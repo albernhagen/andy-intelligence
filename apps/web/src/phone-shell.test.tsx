@@ -52,7 +52,7 @@ describe("phone shell", () => {
       "Releases",
       "Project settings",
       "GitHub",
-      "Local runners",
+      "Your computers",
       "Models",
       "Email",
     ]);

@@ -32,7 +32,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 4000,
-      "description": "Markdown, at most 200 words, the detail under overview: how the tickets cover the epic Done-when, the order to build them in, anything you left out and why, and Split (further epics to create, each with a one-line outcome) when the epic is too big for one draft. Open decisions go in questions, not here (procedure plan-epic.md)."
+      "description": "Markdown, at most 200 words, the detail under overview: how the tickets cover the epic Done-when, the order to build them in, anything you left out and why. Further epics go in split, not here. Open decisions go in questions, not here (procedure plan-epic.md)."
     },
     "tickets": {
       "type": "array",
@@ -185,7 +185,31 @@
         },
         "required": ["question", "required", "context", "options", "recommendation"]
       }
+    },
+    "split": {
+      "type": "array",
+      "maxItems": 5,
+      "description": "Further epics to create when the epic needs more than 30 tickets or holds more than one outcome a user sees separately (0-5, in build order). Andy keeps or drops each on approval; each kept one becomes an epic on the same milestone, broken down later. Empty when the epic fits one draft (procedure plan-epic.md rule 3).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "3 to 7 words, at most 60 characters, verb first, the outcome a user sees, in the words the brief uses; no key or number."
+          },
+          "outcome": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "One line: what is true when that epic is done."
+          }
+        },
+        "required": ["title", "outcome"]
+      }
     }
   },
-  "required": ["overview", "summary", "tickets", "questions"]
+  "required": ["overview", "summary", "tickets", "questions", "split"]
 }

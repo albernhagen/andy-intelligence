@@ -30,6 +30,7 @@ const ticket: Ticket = {
   outcome: null,
   milestoneId: null,
   needsCheck: false,
+  verification: null,
   risk: null,
   riskReason: null,
   confidence: null,

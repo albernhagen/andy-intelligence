@@ -14,7 +14,7 @@ const repo = (fullName: string) => ({
   url: `https://github.com/${fullName}`,
 });
 
-/** The baseline source's files as this checkout has them: the manifest, its sources, configs. */
+/** The platform source repo's files as this checkout has them: the manifest, its sources, configs. */
 function sourceFiles(): Map<string, string> {
   const read = (p: string) => readFileSync(new URL(p, ROOT), "utf8");
   const manifest = JSON.parse(read("platform/baseline/manifest.json")) as Record<
@@ -91,7 +91,7 @@ describe("BaselineProposer", () => {
     const { proposal } = host.baselineProposals[0]!;
     expect(proposal.files.map((f) => f.path)).not.toContain(".github/workflows/ci.yml");
     expect(proposal.body).toContain(
-      "`.github/workflows/ci.yml`: differs from the baseline; left unchanged",
+      "`.github/workflows/ci.yml`: differs from the platform files; left unchanged",
     );
   });
 
@@ -189,7 +189,9 @@ describe("BaselineProposer", () => {
     const paths = proposal.files.map((f) => f.path);
     expect(paths.filter((p) => p.startsWith("infra/"))).toEqual([]);
     expect(paths).toContain(".terraform-version");
-    expect(proposal.body).toContain("- `infra/main.tf`: already there (seed: the project's own)");
+    expect(proposal.body).toContain(
+      "- `infra/main.tf`: already there (starter file: the project's own)",
+    );
     expect(proposal.body).toContain(
       "- `infra/outputs.tf`: not added: other `infra/` files are already there, and the group is added only whole",
     );
@@ -200,7 +202,9 @@ describe("BaselineProposer", () => {
     await proposer.onRepoRegistered(project, TARGET);
     const { proposal } = host.baselineProposals[0]!;
     expect(proposal.files.map((f) => f.path)).not.toContain("lefthook.yml");
-    expect(proposal.body).toContain("- `lefthook.yml`: differs from the baseline; left unchanged");
+    expect(proposal.body).toContain(
+      "- `lefthook.yml`: differs from the platform files; left unchanged",
+    );
   });
 
   it("GivenARulesetThatDiffersAndAdminOnlySettings_WhenProposed_ThenTheReportSaysSoAndNothingIsWritten", async () => {
@@ -239,7 +243,7 @@ describe("BaselineProposer", () => {
     const outcome = await proposer.onRepoRegistered(project, TARGET);
     expect(outcome).toMatchObject({ kind: "failed", error: "422 Reference already exists" });
     const [ticket] = await needsYou();
-    expect(ticket?.title).toBe(`Baseline PR for ${TARGET} failed`);
+    expect(ticket?.title).toBe(`Platform files PR for ${TARGET} failed`);
     expect(ticket?.body).toContain("422 Reference already exists");
     expect(ticket?.body).toContain(
       `andy-intelligence#v1.3.0 onboard ${TARGET} --ref ${SOURCE_TIP}`,
@@ -271,7 +275,7 @@ describe("BaselineProposer", () => {
     const outcome = await proposer.onRepoRegistered(project, TARGET);
     expect(outcome.kind).toBe("empty_repo");
     const [ticket] = await needsYou();
-    expect(ticket?.title).toBe(`Baseline for ${TARGET}: the repo is empty`);
+    expect(ticket?.title).toBe(`Platform files for ${TARGET}: the repo is empty`);
     expect(ticket?.body).toContain(
       `npx -y github:albernhagen/andy-intelligence#v1.3.0 onboard ${TARGET}`,
     );
@@ -284,7 +288,9 @@ describe("BaselineProposer", () => {
     const outcome = await proposer.onRepoRegistered(project, TARGET);
     expect(outcome.kind).toBe("nothing_to_write");
     expect(host.baselineProposals).toEqual([]);
-    expect((await needsYou())[0]?.title).toBe(`Baseline for ${TARGET}: nothing for the App to add`);
+    expect((await needsYou())[0]?.title).toBe(
+      `Platform files for ${TARGET}: nothing for the App to add`,
+    );
   });
 
   it("GivenMoreReposThanTheCap_WhenTheProjectIsRegistered_ThenTheFirstGetPrsSideBySideAndTheRestOneNeedsYouTicket", async () => {
@@ -322,7 +328,7 @@ describe("BaselineProposer", () => {
     const outcomes = await slow.onProjectRegistered(project);
     expect(outcomes.get(TARGET)?.kind).toBe("timed_out");
     const [ticket] = await needsYou();
-    expect(ticket?.title).toBe(`Baseline PR for ${TARGET} didn't finish`);
+    expect(ticket?.title).toBe(`Platform files PR for ${TARGET} didn't finish`);
     expect(ticket?.body).toContain(DATA_NOTE);
   });
 });

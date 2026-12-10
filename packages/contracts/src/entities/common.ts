@@ -69,6 +69,8 @@ export type HarnessKey = z.infer<typeof HarnessKey>;
  * `architecture-review`, `design-review` and `product-review` (AI-588, ADR-0221) are the weekly
  * system reviews: read-only, project-level (no ticket); one step per review type, so each loads its
  * own procedure and has its own tier.
+ * `chat` (AI-644, ADR-0234) is one turn of Chat with Andy Intelligence, the drawer opened from any
+ * item or the project; its runs carry no ticket, as every chat step's.
  */
 export const RunStep = z.enum([
   "refine",
@@ -95,6 +97,7 @@ export const RunStep = z.enum([
   "design-review",
   "product-review",
   "summary-chat",
+  "chat",
 ]);
 export type RunStep = z.infer<typeof RunStep>;
 
@@ -107,10 +110,21 @@ export type PolicyScope = z.infer<typeof PolicyScope>;
 export const Actor = z.enum(["andy", "ui", "agent", "scout"]);
 export type Actor = z.infer<typeof Actor>;
 
-/** A (harness, provider, model) triple — one entry in a tier's ordered route list. */
+/**
+ * How much a Claude model thinks and works before it answers (AI-675): the API's
+ * `output_config.effort`, Claude Code's `--effort`. Unset: the model's own default.
+ */
+export const Effort = z.enum(["low", "medium", "high", "xhigh", "max"]);
+export type Effort = z.infer<typeof Effort>;
+
+/**
+ * A (harness, provider, model) triple — one entry in a tier's ordered route list — with an
+ * optional effort level (AI-675; Claude routes only, `routeProblem`).
+ */
 export const Route = z.object({
   harness: HarnessKey,
   provider: ProviderKey,
   model: z.string().min(1),
+  effort: Effort.optional(),
 });
 export type Route = z.infer<typeof Route>;

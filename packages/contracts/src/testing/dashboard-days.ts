@@ -15,6 +15,7 @@ const cost = (runs: number): DashboardCost => ({
   tokensIn: runs * 100,
   tokensOut: runs * 10,
   turns: runs,
+  cappedTurns: 0,
   quotaDelta: { "5h": null, weekly: null },
 });
 

@@ -68,6 +68,14 @@ export const BaselineRepoStatus = z.discriminatedUnion("state", [
     deviations: z.array(BaselineDeviation).default([]),
     /** Drifted paths the App can write in an update PR. */
     appFixable: z.number().int().nonnegative(),
+    /**
+     * AI-695: the repo's open `baseline/*` PR (update or registration), newest, so the page and
+     * MCP link it; null when none is open or the list couldn't be read. `current`: it is the update PR
+     * for `latest`, so merging it clears the drift (else it is older, or the registration PR).
+     */
+    openPr: z
+      .object({ number: z.number().int().positive(), url: z.url(), current: z.boolean() })
+      .nullish(),
     /** When the repo was read (the API caches reads). */
     readAt: z.string(),
   }),
@@ -114,3 +122,24 @@ export const BaselineUpdateResult = z.object({
   left: z.array(z.string()),
 });
 export type BaselineUpdateResult = z.infer<typeof BaselineUpdateResult>;
+
+/**
+ * "Apply settings" (AI-694): the App applies the baseline GitHub settings to one repo for the
+ * version its `.andy/baseline.json` records. `ticket` is the Needs-you ticket a failure went on.
+ */
+export const BaselineSettingsResult = z.object({
+  repo: z.string(),
+  result: z.enum(["applied", "incomplete", "failed", "timed_out"]),
+  error: z.string().nullable(),
+  ticket: z.string().nullable(),
+  /**
+   * AI-705: the settings the App wrote, in words (`Ruleset "protect-main"`, `Label "agent"`,
+   * `Security settings`); empty when every setting already matched.
+   */
+  changed: z.array(z.string()),
+  /** AI-705: the checks the default-branch ruleset requires after the apply; null when unread. */
+  requiredChecks: z.array(z.string()).nullable(),
+  /** AI-705: the "Platform GitHub settings not applied" Needs-you ticket this apply closed. */
+  closedTicket: z.string().nullable(),
+});
+export type BaselineSettingsResult = z.infer<typeof BaselineSettingsResult>;

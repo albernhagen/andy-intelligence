@@ -26,16 +26,16 @@ export const VERSION = "0.1.0";
 const USAGE = `local-runner: runs andy-intelligence agent tasks on this Mac (ADR-0089).
 
 Commands:
-  login           Store the runner secret (minted at /settings/runners) in the macOS Keychain.
+  login           Store the local runner secret (minted at /settings/runners) in the macOS Keychain.
                   security prompts for it twice; it never touches a file or the shell history.
-  logout          Delete the stored runner secret.
+  logout          Delete the stored local runner secret.
   start           Poll for agent tasks (refine, plan, build) and run them; exits after 12 hours idle.
-  check-settings  Live check: an agent with the runner's arguments loads no project or local
+  check-settings  Live check: an agent with the local runner's arguments loads no project or local
                   settings and no hooks (one short Haiku call).
 
 Options:
   --url <origin>          Control plane (default ${DEFAULT_URL}).
-  --home <dir>            Runner directory (default ~/.local-runner, or LOCAL_RUNNER_HOME).
+  --home <dir>            Local runner directory (default ~/.local-runner, or LOCAL_RUNNER_HOME).
   --claude <command>      Claude Code CLI (default claude).
   --platform-repo <repo>  Platform repository, owner/name (default ${DEFAULT_PLATFORM_REPO}).
   --runs-at-once <n>      Agent tasks at once, 1 to ${RUNNER_LIMITS.runsAtOnceMax} (default ${RUNNER_LIMITS.runsAtOnceDefault}).
@@ -71,12 +71,14 @@ async function main(argv: string[]): Promise<number> {
 
   if (command === "login") {
     await login(origin);
-    process.stdout.write(`Runner secret stored in the Keychain for ${origin}.\n`);
+    process.stdout.write(`Local runner secret stored in the Keychain for ${origin}.\n`);
     return 0;
   }
   if (command === "logout") {
     process.stdout.write(
-      (await logout(origin)) ? "Runner secret deleted.\n" : "No runner secret stored.\n",
+      (await logout(origin))
+        ? "Local runner secret deleted.\n"
+        : "No local runner secret stored.\n",
     );
     return 0;
   }
@@ -129,7 +131,7 @@ async function main(argv: string[]): Promise<number> {
     }
     const secret = await readSecret(origin);
     if (!secret) {
-      process.stderr.write(`No runner secret for ${origin}: run local-runner login first.\n`);
+      process.stderr.write(`No local runner secret for ${origin}: run local-runner login first.\n`);
       return 1;
     }
     const shutdown = new AbortController();

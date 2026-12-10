@@ -63,7 +63,8 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
 /**
  * Starts build runs without Andy (ARCHITECTURE §4.1 Ready, ADR-0063), only in projects with
  * `autoBuild` on (default off). Event-driven, no polling: called when a ticket reaches Ready,
- * when a run ends (report or watchdog), when a cancel frees the run slot, and when `autoBuild`
+ * when a run ends (report or watchdog), when a cancel frees the run slot, when a blocker
+ * reaches Done (AI-679: its merged PR too), and when `autoBuild`
  * or the dial is changed. Each call takes waiting Ready tickets by rank (order is priority,
  * ADR-0058) while `mayDispatch` says start, and stores its last decision on the project (ADR-0079).
  *
@@ -364,7 +365,7 @@ export class BuildDispatcher {
       if (t.needsAttention || (t.stage !== "ready" && t.stage !== "in_progress")) continue;
       await this.flag(
         t,
-        `Night launch of ${launch.epicKey} ended before this story finished: ${NIGHT_END_TEXT[reason]}. Build it by hand or launch again.`,
+        `Night launch of ${launch.epicKey} ended before this ticket finished: ${NIGHT_END_TEXT[reason]}. Build it by hand or launch again.`,
         "night_skipped",
       );
     }
@@ -436,7 +437,7 @@ export class BuildDispatcher {
     if (builds.length >= MAX_BUILD_RUNS_PER_TICKET) {
       await this.flag(
         ticket,
-        `Build ran ${builds.length} times without a merged change. Finish the ticket by hand.`,
+        `Build ran ${builds.length} times without a merged change. Read the last task's reason, then start it again from the ticket (your own start isn't capped) or send it back to refine.`,
         "build_cap",
       );
       return null;
@@ -488,7 +489,7 @@ export class BuildDispatcher {
     if (plans.length >= MAX_PLAN_RUNS_PER_TICKET) {
       await this.flag(
         ticket,
-        `Plan ran ${plans.length} times without an approved plan. Finish the ticket by hand or set the project's plan approval to none.`,
+        `Plan ran ${plans.length} times without an approved plan. Start it again from the ticket (your own start isn't capped), or set the project's plan approval to none.`,
         "build_cap",
       );
       return false;

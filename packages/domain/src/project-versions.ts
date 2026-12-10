@@ -8,8 +8,20 @@ import type { ProjectVersions, RunStore, WorkTracker } from "@andy/contracts";
  * so a write on one instance is seen by the other on its next poll.
  */
 
-/** Tracker writes, and how each names its project: the first argument, or the result's. */
+/**
+ * The counter for every project together (AI-707: the inbox poll read 19 to 40 documents every
+ * 5 s). Each project bump bumps it too, and so does a new project and each web write, so a view
+ * over all projects (Needs-you) is cached per value and an unchanged poll reads one document.
+ * Never a project's id: those are a key lowercased, letters and digits only.
+ */
+export const ALL_PROJECTS = "_all";
+
+/**
+ * Tracker writes, and how each names its project: the first argument, or the result's. `all`:
+ * the write names no project yet (a new one), so only the all-projects counter moves.
+ */
 const TRACKER_WRITES = {
+  createProject: "all",
   updateProject: "arg",
   createTicket: "arg",
   updateTicket: "arg",
@@ -19,10 +31,12 @@ const TRACKER_WRITES = {
   askQuestions: "arg",
   answerQuestion: "result",
   withdrawQuestion: "result",
-} as const satisfies Partial<Record<keyof WorkTracker, "arg" | "result">>;
+} as const satisfies Partial<Record<keyof WorkTracker, Source>>;
+
+type Source = "arg" | "result" | "all";
 
 const RUN_WRITES = { create: "result", update: "result" } as const satisfies Partial<
-  Record<keyof RunStore, "arg" | "result">
+  Record<keyof RunStore, Source>
 >;
 
 /**
@@ -42,7 +56,7 @@ export function bumpOnWrite(
 
 function withBumps<T extends object>(
   target: T,
-  writes: Partial<Record<string, "arg" | "result">>,
+  writes: Partial<Record<string, Source>>,
   versions: ProjectVersions,
 ): T {
   return new Proxy(target, {
@@ -54,15 +68,55 @@ function withBumps<T extends object>(
       if (!from) return fn.bind(t);
       return async (...args: unknown[]) => {
         const result = await fn.apply(t, args);
+        if (from === "all") {
+          await bumpLogged(versions, ALL_PROJECTS, String(prop));
+          return result;
+        }
         const projectId = from === "arg" ? args[0] : (result as { projectId?: unknown }).projectId;
-        if (typeof projectId === "string") await bumpLogged(versions, projectId, String(prop));
+        if (typeof projectId === "string") {
+          // Both at once: a reader of either counter sees the write on its next poll.
+          await Promise.all([
+            bumpLogged(versions, projectId, String(prop)),
+            bumpLogged(versions, ALL_PROJECTS, String(prop)),
+          ]);
+        }
         return result;
       };
     },
   });
 }
 
-async function bumpLogged(versions: ProjectVersions, projectId: string, write: string) {
+/**
+ * `store` with each of `writes` moving the all-projects counter after it lands (AI-708): for the
+ * stores a cached all-projects view reads besides tickets and agent tasks (milestones, their
+ * reviews, epic breakdowns, config changes), so the view's next poll loads fresh.
+ */
+export function bumpAllOnWrite<T extends object>(
+  store: T,
+  writes: readonly (keyof T & string)[],
+  versions: ProjectVersions,
+): T {
+  const listed = new Set<string | symbol>(writes);
+  return new Proxy(store, {
+    get(t, prop, receiver) {
+      const value: unknown = Reflect.get(t, prop, receiver);
+      if (typeof value !== "function") return value;
+      const fn = value as (...args: unknown[]) => Promise<unknown>;
+      if (!listed.has(prop)) return fn.bind(t);
+      return async (...args: unknown[]) => {
+        const result = await fn.apply(t, args);
+        await bumpLogged(versions, ALL_PROJECTS, String(prop));
+        return result;
+      };
+    },
+  });
+}
+
+/** Longest a cached all-projects view is served with no change counted (AI-707, ADR-0028). */
+const ALL_PROJECTS_VIEW_MAX_AGE_MS = 60_000;
+
+/** Bumps one counter; a failure is logged, never thrown (the cache's age cap bounds the lag). */
+export async function bumpLogged(versions: ProjectVersions, projectId: string, write: string) {
   try {
     await versions.bump(projectId);
   } catch (err) {
@@ -104,12 +158,25 @@ export class ProjectReadCache {
    * otherwise `load`'s result (given that counter), cached under the counter read before loading (a write during the
    * load bumps past it, so the next call loads again).
    */
+  /**
+   * A view over every project (the inbox, the all-projects roadmap, the config-change list),
+   * kept for one value of the all-projects counter and a minute at most (AI-707, AI-708): an
+   * unchanged poll reads that counter only. `view` names the caller too, so nobody is served
+   * another's answer.
+   */
+  allProjects<T>(view: string, load: () => Promise<T>): Promise<T> {
+    return this.get(ALL_PROJECTS, view, load, ALL_PROJECTS_VIEW_MAX_AGE_MS);
+  }
+
   async get<T>(
     projectId: string,
     view: string,
     /** Given the version read, or nothing when that read failed (load without the cache). */
     load: (version?: number) => Promise<T>,
+    /** Served this long at most without a fresh load; never past `PROJECT_CACHE_MAX_AGE_MS`. */
+    maxAgeMs: number = PROJECT_CACHE_MAX_AGE_MS,
   ): Promise<T> {
+    const maxAge = Math.min(maxAgeMs, PROJECT_CACHE_MAX_AGE_MS);
     const key = `${projectId}\u0000${view}`;
     let version: number;
     try {
@@ -129,7 +196,7 @@ export class ProjectReadCache {
       return load();
     }
     const hit = this.entries.get(key);
-    if (hit && hit.version === version && this.now() - hit.at < PROJECT_CACHE_MAX_AGE_MS) {
+    if (hit && hit.version === version && this.now() - hit.at < maxAge) {
       return hit.value as T;
     }
     const value = await load(version);

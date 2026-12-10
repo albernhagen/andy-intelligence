@@ -170,7 +170,7 @@ describe("project plans", () => {
     expect(answered.isError).toBe(false);
     expect(answered.data).toMatchObject({
       plan: { answers: [{ question: 0, answer: "Now", answeredBy: "user:andy" }] },
-      redraft: { kind: "failed", reason: expect.stringMatching(/executor/) },
+      redraft: { kind: "failed", reason: expect.stringMatching(/nowhere to run it/) },
     });
     // The same over REST: the plan stays waiting, redraftable by hand.
     const again = await s.call("redraft_project_plan", { project: "trl" });

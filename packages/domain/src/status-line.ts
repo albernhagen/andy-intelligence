@@ -1,4 +1,5 @@
 import {
+  type TicketVerification,
   ACTIVE_RUN_STATUSES,
   compareRanks,
   type InFlightRun,
@@ -19,6 +20,7 @@ import { heldGaps } from "./dor";
 import { CAP_WORDS } from "./refine-gate";
 import { durationText } from "./duration";
 import { needsYouAdvice, adviceLine } from "./needs-you-reason";
+import { NOT_VERIFIED_WORDS } from "./verify-skip";
 
 /** The story panel's first line (ADR-0059): where the ticket is and what it waits for. */
 export type StatusTone = "default" | "attention" | "running" | "success" | "danger";
@@ -62,6 +64,8 @@ export interface StatusInput {
   epic?: boolean;
   /** What its open PR waits on in Ready for review (AI-549, `PrWaitReader`); null or absent: unknown. */
   prWait?: Pick<PrWait, "kind" | "text"> | null;
+  /** How a verify verdict moved it to Done (ADR-0239); null or absent: not through one. */
+  verification?: TicketVerification | null;
 }
 
 const QUESTION_LINE_MAX = 200;
@@ -95,7 +99,12 @@ function mainStatus(s: StatusInput, now: Date): { text: string; tone: StatusTone
   const join = (...parts: (string | null)[]) => parts.filter(Boolean).join(" · ");
 
   if (s.stage === "cancelled") return { text: "Cancelled", tone: "default" };
-  if (s.stage === "done") return { text: join("Done", pr), tone: "success" };
+  if (s.stage === "done") {
+    // ADR-0239: Done without a checked criterion doesn't read as verified.
+    return s.verification === "not_verified"
+      ? { text: join("Done", NOT_VERIFIED_WORDS, pr), tone: "default" }
+      : { text: join("Done", pr), tone: "success" };
+  }
   if (s.openQuestions > 0) {
     return { text: questionsWaiting(s.openQuestions, s.questionLine), tone: "attention" };
   }
@@ -187,17 +196,17 @@ export const LOCAL_RUNNER_AWAY = "Waiting: local runner away";
 const runsLocally = (executor: ResolvedExecutor | undefined) =>
   executor === "local" ? "runs locally" : null;
 
-const waits = (why: string | null | undefined) => (why ? `sync with main waits: ${why}` : null);
+const waits = (why: string | null | undefined) => (why ? `update from main waits: ${why}` : null);
 
 /** Plain words for why a wanted sync waits (status line, digest). */
 export const SYNC_WAIT_WORDS: Record<SyncWaitReason, string> = {
-  paused: "dispatch is paused",
+  paused: "auto-build is paused",
   global_cap: "the global cap is reached",
   quota_reserve: "quota is at the reserve",
   quota_warn: "quota is at warn: one agent task at a time",
-  daily_cap: "3 syncs in 24 hours",
+  daily_cap: "3 updates from main in 24 hours",
   ticket_busy: "another agent task of the ticket is in flight",
-  builds_off: "builds are off, so no sync tasks",
+  builds_off: "builds are off, so no update-from-main tasks",
   pr_cap: "not checked yet (more open PRs than one check covers); next in line",
 };
 
@@ -272,8 +281,8 @@ const RUN_VERBS: Record<RunStep, string> = {
   build: "Building",
   review: "Reviewing",
   verify: "Verifying",
-  scout: "Scouting",
-  sync: "Syncing with main",
+  scout: "Checking models",
+  sync: "Updating from main",
   fix: "Fixing failed checks",
   "plan-project": "Planning the project",
   ideate: "Shaping an idea",
@@ -291,6 +300,7 @@ const RUN_VERBS: Record<RunStep, string> = {
   "design-review": "Reviewing the design",
   "product-review": "Reviewing the product",
   "summary-chat": "Writing the weekly summary",
+  chat: "Chatting with Andy Intelligence",
 };
 
 /** "Refining · 3 min" while running; "Refine queued · 2 hours" before it starts (`durationText`). */
@@ -346,8 +356,8 @@ export function syncStopped(runs: readonly Run[]): string | null {
       ? ""
       : ` in ${files.slice(0, SYNC_STOP_FILES).join(", ")}${files.length > SYNC_STOP_FILES ? ", …" : ""}`;
   return outcome === "conflict_unresolved"
-    ? `sync with main stopped on a conflict${named}`
-    : `sync with main stopped: checks failed after the merge${named}`;
+    ? `update from main stopped on a conflict${named}`
+    : `update from main stopped: checks failed after the merge${named}`;
 }
 
 const FAILED_TASK_LINE_MAX = 200;
@@ -393,6 +403,7 @@ export function ticketStatusLine(ticket: Ticket, facts: TicketFacts, now: Date) 
       milestoneHold: facts.milestoneHold ?? null,
       epic: ticket.type === "epic",
       prWait: facts.prWait ?? null,
+      verification: ticket.verification,
     },
     now,
   );

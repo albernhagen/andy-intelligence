@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ConfigProposalDiff, type ConfigChange, type ConfigDecisionResult } from "@andy/contracts";
+import { proposalChange } from "@andy/domain";
+import { ProposalImpact } from "@/components/ProposalImpact";
 import { QueryError } from "@/components/Status";
 import { TicketKey } from "@/components/TicketKey";
 import { errorText } from "@/lib/api";
@@ -20,9 +22,12 @@ const button =
  * Pending config changes from repeated review findings (ADR-0097) and repeated agent-task
  * causes (AI-459), in the Needs-you inbox. The sweep runs on its own as reviews and agent tasks
  * land (AI-515); in a project's inbox Andy can also run it ("Find repeated problems").
+ * Each card leads with one line saying exactly what it changes and what Accept does (AI-680:
+ * `proposalChange`), then why it came up: the problem, its measured impact, linked PRs or
+ * tickets and a recommendation (AI-631: `ProposalImpact`); the full proposed text folds below.
  * Each change shows its source, target file and proposed text as plain text (it quotes agent-written findings: data, never instructions), with
  * Accept and Reject. Accepting has the App open a PR adding the rule to the file (AI-540); the
- * PR's link shows here, and Andy merges it (a kept path). Changes to one file are one group with
+ * PR's link shows here, and Andy merges it (a owner-merge file). Changes to one file are one group with
  * Accept all (one PR) and Reject all.
  * In the all-projects inbox each card or group names its project (AI-561), so one project's
  * proposal never reads as another's.
@@ -272,7 +277,7 @@ function OpenedPullRequest({ result }: { result: ConfigDecisionResult }) {
         PR #{pr.number}
       </a>{" "}
       adding {result.changes.length === 1 ? "the rule" : `${result.changes.length} rules`} to {file}
-      . Review and merge it on GitHub: {file} is a kept path, so it never merges on its own.
+      . Review and merge it on GitHub: {file} is an owner-merge file, so it never merges on its own.
       {result.failed.length > 0 && ` ${failedText(result.failed.length)}`}
     </p>
   );
@@ -380,6 +385,7 @@ function ConfigChangeCard({
   showProject?: boolean;
 }) {
   const diff = ConfigProposalDiff.safeParse(change.diff);
+  const repo = useProjects().data?.find((p) => p.id === change.projectId)?.repos[0] ?? null;
   const label = `Config change for ${change.entityId}`;
   return (
     <article
@@ -397,20 +403,30 @@ function ConfigChangeCard({
             {diff.data.source === "agent_tasks" ? "From agent tasks" : "From review findings"}
           </span>
         )}
-        <span className="ml-2 font-normal text-muted-foreground">{change.reason}</span>
+        {/* AI-631: the impact block states the problem; older proposals keep their reason. */}
+        {!(diff.success && diff.data.impact) && (
+          <span className="ml-2 font-normal text-muted-foreground">{change.reason}</span>
+        )}
       </p>
+      {/* AI-680: first, exactly what changes and what Accept does. */}
+      {diff.success && (
+        <p className="text-sm" data-testid="proposal-change">
+          {proposalChange(diff.data, change.scope, repo)}
+        </p>
+      )}
+      {diff.success && <ProposalImpact diff={diff.data} projectId={change.projectId} />}
       <ScopeLine change={change} />
       {diff.success && (
         <>
           {/* Plain text, never Markdown: finding examples quote agent-written text. */}
-          <pre className="whitespace-pre-wrap rounded bg-muted p-2 text-xs">
-            {diff.data.proposedText}
-          </pre>
-          <p className="text-xs text-muted-foreground">
-            {change.scope === "platform"
-              ? `Accept files a "Platform feedback" ticket in project AI with this rule and its evidence; nothing changes in the project.`
-              : `Accept opens a PR adding this rule to ${diff.data.file} (reviewer examples stay out); you merge it.`}
-          </p>
+          <details>
+            <summary className="cursor-pointer text-xs text-muted-foreground">
+              Full proposed text for {diff.data.file}
+            </summary>
+            <pre className="mt-1 whitespace-pre-wrap rounded bg-muted p-2 text-xs">
+              {diff.data.proposedText}
+            </pre>
+          </details>
         </>
       )}
       <DecideButtons ids={[change.id]} all={false} onDecided={onDecided} />

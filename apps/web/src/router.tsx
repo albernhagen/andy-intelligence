@@ -19,6 +19,7 @@ import { NewProjectPage, ProjectsPage } from "@/pages/ProjectsPage";
 import { EmailSettingsPage } from "@/pages/EmailSettingsPage";
 import { ModelsPage } from "@/pages/ModelsPage";
 import { ProjectSettingsPage } from "@/pages/ProjectSettingsPage";
+import { settingsSectionHash } from "@/lib/project-settings-sections";
 import { SetupPage } from "@/pages/SetupPage";
 import { readySearch } from "@/lib/ready";
 import type { ReadyFilters } from "@andy/contracts";
@@ -179,6 +180,19 @@ const routeTree = rootRoute.addChildren([
     getParentRoute: () => rootRoute,
     path: "/p/$projectId/settings",
     component: ProjectSettingsPage,
+  }),
+  // AI-695: `/p/<id>/settings/<section>` (as agents and people guess it) opens the section's hash.
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/p/$projectId/settings/$section",
+    beforeLoad: ({ params }: { params: { projectId: string; section: string } }) =>
+      redirect({
+        to: "/p/$projectId/settings",
+        params: { projectId: params.projectId },
+        hash: settingsSectionHash(params.section),
+        replace: true,
+        throw: true,
+      }),
   }),
   // AI-484: the project brief after onboarding, viewed and edited.
   createRoute({

@@ -62,7 +62,9 @@ const routes = {
     ...secured,
     method: "get",
     path: "/api/runners",
-    responses: { 200: json(z.array(RunnerView), "Runners, newest first; never their secrets") },
+    responses: {
+      200: json(z.array(RunnerView), "Local runners, newest first; never their secrets"),
+    },
   }),
   mint: createRoute({
     ...secured,
@@ -72,9 +74,9 @@ const routes = {
     responses: {
       201: json(MintedRunner, "Minted; the secret is in this response only"),
       400: json(ErrorBody, "Invalid request"),
-      403: json(ErrorBody, "Only the owner mints runners"),
+      403: json(ErrorBody, "Only the owner registers local runners"),
       404: json(ErrorBody, "A project doesn't exist"),
-      409: json(ErrorBody, "The runner cap is reached"),
+      409: json(ErrorBody, "The local runner cap is reached"),
     },
   }),
   revoke: createRoute({
@@ -84,7 +86,7 @@ const routes = {
     request: { params: RunnerParams },
     responses: {
       200: json(RunnerView, "Revoked; its next claim is refused"),
-      403: json(ErrorBody, "Only the owner revokes runners"),
+      403: json(ErrorBody, "Only the owner revokes local runners"),
       404: json(ErrorBody, "Not found"),
     },
   }),

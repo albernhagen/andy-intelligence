@@ -1,0 +1,205 @@
+import {
+  FAILURE_EVIDENCE_MAX,
+  type BlockerKind,
+  type BuildCheck,
+  type FailureCause,
+  type RunBlocker,
+  type RunFailure,
+  type RunStep,
+} from "@andy/contracts";
+
+/**
+ * What a failed agent task left to classify (AI-653, ADR-0236). Every text field is the task's or
+ * the executor's own words: untrusted data, only ever matched against fixed patterns.
+ */
+export interface FailureInput {
+  step: RunStep;
+  /** The run's error: the executor's or control plane's reason, when it gave one. */
+  error?: string | null;
+  /** The agent's report, or the executor's reason when the agent never reported. */
+  summary?: string | null;
+  /** The executor said it failed before the agent ran (ADR-0177). */
+  platformFailure?: boolean;
+  /** A build's own checks, from its result. */
+  verification?: readonly Pick<BuildCheck, "command" | "passed" | "output">[];
+  /** A sync or fix task's own outcome, e.g. `checks_failed`, `not_fixed`. */
+  outcome?: string | null;
+  /** The watchdog ended it at its deadline. */
+  timedOut?: boolean;
+  /** A local task's runner went away. */
+  lost?: boolean;
+  /** The blockers the task's result listed (AI-669): read before any pattern on its own words. */
+  blockers?: readonly RunBlocker[];
+}
+
+/**
+ * The cause each reported blocker kind stands for (AI-669, ADR-0241); `other` names none, so the
+ * text patterns still decide.
+ */
+export const BLOCKER_CAUSE: Record<BlockerKind, FailureCause | null> = {
+  sandbox_network: "sandbox_blocked",
+  sandbox_path: "sandbox_blocked",
+  missing_tool: "setup_failed",
+  missing_credential: "setup_failed",
+  other: null,
+};
+
+/** How a blocker kind reads for a person (AI-669). */
+const BLOCKER_KIND_LABEL: Record<BlockerKind, string> = {
+  sandbox_network: "Sandbox network",
+  sandbox_path: "Sandbox path",
+  missing_tool: "Missing tool",
+  missing_credential: "Missing credential",
+  other: "Other",
+};
+
+/** A blocker as one evidence line: "Sandbox network: proxy.golang.org refused". */
+export const blockerLine = (b: RunBlocker) => `${BLOCKER_KIND_LABEL[b.kind]}: ${b.detail}`;
+
+/**
+ * Causes that are the platform's fault, not the ticket's, when the executor itself says so: a
+ * restart repeats the failure.
+ */
+export const PLATFORM_CAUSES: ReadonlySet<FailureCause> = new Set([
+  "executor_limit",
+  "sandbox_blocked",
+]);
+
+/** Each source is read up to this many characters, lines up to `MAX_LINE`: bounded work. */
+const MAX_SOURCE = 20_000;
+const MAX_LINE = 2_000;
+
+/** The watchdog's deadline, or a job past its time limit, as the executor words it. */
+const TIMEOUT = /passed its deadline|exceeded the maximum execution time/i;
+
+/**
+ * Fixed patterns, checked in order on every line; the first cause with a matching line wins.
+ * `trusted`: matched only in the executor's or control plane's own reason, never in the agent's
+ * report or check output, where ordinary words ("quota", "timed out") would misread a ticket's
+ * own failure.
+ */
+const RULES: readonly { cause: FailureCause; pattern: RegExp; trusted?: true }[] = [
+  // The control plane's own rejections first: their parentheses hold agent-chosen names (a
+  // needed package, a result's issues) that any rule below could match ("permission denied").
+  {
+    cause: "setup_failed",
+    pattern: /it needs packages its plan didn't name/i,
+    trusted: true,
+  },
+  {
+    cause: "result_rejected",
+    pattern:
+      /its result was rejected|no plan was recorded|finished without (opening a pull request|pushing)|aren't wired on this instance/i,
+    trusted: true,
+  },
+  { cause: "timeout", pattern: TIMEOUT, trusted: true },
+  {
+    cause: "executor_limit",
+    pattern:
+      /the cap is \d+|change is \d+ bytes|publish job (failure|cancelled)|change was not pushed|: protected \(|conflict markers left|publish refused|refused the change|more than \d+ (changed |deleted )?(files|paths)/i,
+  },
+  // The provider's own phrases, wherever they show.
+  {
+    cause: "quota",
+    pattern:
+      /usage limit reached|\b429 too many requests\b|rate_limit_error|credit balance is too low|error_max_budget_usd|overloaded_error/i,
+  },
+  // Looser words only from the executor or control plane.
+  {
+    cause: "quota",
+    pattern: /usage limit|rate[ -]?limit|\bHTTP 429\b|quota|budget (exceeded|reached)/i,
+    trusted: true,
+  },
+  { cause: "turn_limit", pattern: /error_max_turns|max(imum)?[ -]turns (reached|exceeded)/i },
+  {
+    cause: "sandbox_blocked",
+    pattern:
+      /sandbox (check )?failed|(blocked|denied) by the sandbox|sandbox (blocked|denied)|\bEACCES\b|\bEPERM\b|\bEROFS\b|permission denied|operation not permitted|read-only file system|not (on|in) the allow ?list|blocked by (the )?(network|proxy|allow ?list)|could not resolve host|\bENOTFOUND\b|CONNECT tunnel failed/i,
+  },
+  {
+    cause: "setup_failed",
+    pattern:
+      /executor could not start|executor setup failed|couldn't install the packages|could not be applied to the checkout|agent did not run/i,
+  },
+];
+
+/** One line, whitespace collapsed, cut to what the run keeps. */
+export function evidenceLine(text: string): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length > FAILURE_EVIDENCE_MAX ? `${line.slice(0, FAILURE_EVIDENCE_MAX - 1)}…` : line;
+}
+
+function linesOf(text: string | null | undefined): string[] {
+  return (text ?? "")
+    .slice(0, MAX_SOURCE)
+    .split("\n")
+    .map((l) => l.slice(0, MAX_LINE).trim())
+    .filter((l) => l !== "");
+}
+
+function result(cause: FailureCause, evidence: string, platform = false): RunFailure {
+  return { cause, evidence: evidenceLine(evidence), platform };
+}
+
+/** The first matching rule's cause in `lines`, with the line; `trusted` rules only when trusted. */
+function matchRules(lines: readonly string[], trusted: boolean) {
+  for (const rule of RULES) {
+    if (rule.trusted && !trusted) continue;
+    const hit = lines.find((l) => rule.pattern.test(l));
+    if (hit) return { cause: rule.cause, hit };
+  }
+  return null;
+}
+
+/**
+ * The cause of a failed agent task, by fixed rules (AI-653, ADR-0236): no model call. The order:
+ * a lost runner, the watchdog's deadline, then the executor's or control plane's reason
+ * (`error`, and the report when the executor wrote it: `platformFailure`; its own rejections before the looser words, since their parentheses can hold agent-chosen names), the agent's report
+ * (`summary`) and the build's failed checks' output, each source in turn against the rules; a
+ * failed check with no rule matching is `checks_failed`. Only the executor's own words, or its
+ * `platformFailure`, make a cause the platform's fault: the agent's words are hints, so a
+ * restart stays offered whatever they say.
+ *
+ * AI-669 (ADR-0241): the blockers the task reported come right after the executor's reason and
+ * before any pattern on the agent's words; the first blocker whose kind names a cause decides it
+ * and is kept on the failure. A blocker is the agent's word too: it never makes the cause the
+ * platform's on its own.
+ */
+export function classifyFailure(input: FailureInput): RunFailure {
+  const before = input.platformFailure === true;
+  if (input.lost)
+    return result("runner_lost", input.error ?? "your computer (local runner) went away");
+  const failed = (input.verification ?? []).filter((c) => !c.passed);
+  const checkLines = failed.flatMap((c) => linesOf(c.output).map((l) => `${c.command}: ${l}`));
+  // The executor writes the report itself when it failed before the agent ran.
+  const trusted = [...linesOf(input.error), ...(before ? linesOf(input.summary) : [])];
+  // The agent's own words: its report (unless the executor wrote it) and its failed checks.
+  const hints = [before ? [] : linesOf(input.summary), checkLines];
+  const lines = [trusted, ...hints].flat();
+  if (input.timedOut) {
+    return result("timeout", trusted.find((l) => TIMEOUT.test(l)) ?? "passed its deadline");
+  }
+  const own = matchRules(trusted, true);
+  if (own) return result(own.cause, own.hit, before || PLATFORM_CAUSES.has(own.cause));
+  for (const blocker of input.blockers ?? []) {
+    const cause = BLOCKER_CAUSE[blocker.kind];
+    if (cause) return { ...result(cause, blockerLine(blocker), before), blocker };
+  }
+  for (const source of hints) {
+    const hit = matchRules(source, false);
+    if (hit) return result(hit.cause, hit.hit, before);
+  }
+  if (before)
+    return result("setup_failed", lines[0] ?? "the platform failed before the agent ran", true);
+  const first = failed[0];
+  if (first) {
+    const tail = linesOf(first.output).at(-1);
+    return result("checks_failed", tail ? `${first.command}: ${tail}` : `${first.command} failed`);
+  }
+  if (input.outcome === "checks_failed" || input.outcome === "not_fixed") {
+    return result("checks_failed", lines[0] ?? `the ${input.step} task left checks failing`);
+  }
+  const other = input.blockers?.[0];
+  if (other) return { ...result("unknown", blockerLine(other)), blocker: other };
+  return result("unknown", lines[0] ?? `the ${input.step} task failed without a reason`);
+}

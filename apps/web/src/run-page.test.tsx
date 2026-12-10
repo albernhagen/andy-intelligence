@@ -192,6 +192,29 @@ describe("agent task page", () => {
     expect(needed.textContent).toContain("date-fns");
   });
 
+  it("GivenAFailedTaskThatReportedBlockers_WhenItsPageOpens_ThenTheyShowAsPlainText", async () => {
+    // AI-669: blockers are the task's own words, listed by kind.
+    const h = await setup();
+    const run = await h.newRun();
+    await h.runs.update(
+      run.id,
+      {
+        status: "failed",
+        blockers: [
+          { kind: "sandbox_network", detail: "proxy.golang.org: 403 from the proxy" },
+          { kind: "sandbox_path", detail: "<b>.idea/</b> is read-only" },
+        ],
+      },
+      ["queued"],
+    );
+    await open(h, `/p/ai/runs/${run.id}`);
+
+    const section = await screen.findByRole("region", { name: "Blockers the task reported" });
+    expect(section.textContent).toContain("Sandbox network: proxy.golang.org: 403 from the proxy");
+    expect(section.textContent).toContain("Sandbox path: <b>.idea/</b> is read-only");
+    expect(section.querySelector("b")).toBeNull();
+  });
+
   it("GivenAnUnknownId_WhenTheRunPageOpens_ThenItSaysNotFound", async () => {
     const h = await setup();
     await open(h, "/p/ai/runs/no-such-task");
@@ -329,7 +352,7 @@ describe("agent task page helpers", () => {
     ).toBe("Failed after 10 min: Checks failed.");
     expect(runSummary({ ...base, status: "failed" }, null, now)).toBe("Failed: building.");
     expect(runSummary({ ...base, status: "cancelled", step: "sync" }, "AI-7", now)).toBe(
-      "Cancelled: syncing AI-7.",
+      "Cancelled: updating from main AI-7.",
     );
     // A cancelled task says why when it can; a blank first line never hides the reason.
     expect(

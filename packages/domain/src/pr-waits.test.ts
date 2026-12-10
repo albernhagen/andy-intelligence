@@ -38,13 +38,13 @@ describe("prWaitOf", () => {
       kind: "checks_running",
       text: "checks running",
     });
-    expect(judge(["sync_pending"], ["gate_not_clean"]).text).toBe("syncing with main");
+    expect(judge(["sync_pending"], ["gate_not_clean"]).text).toBe("updating from main");
   });
 
   it("GivenOnlyAndysReasons_WhenJudged_ThenItWaitsForHisMergeAndSaysWhy", () => {
     expect(judge([], ["kept_path", "mode_manual"])).toEqual({
       kind: "your_merge",
-      text: "waits for your merge (kept path, manual mode)",
+      text: "waits for your merge (owner-merge file, manual mode)",
     });
   });
 

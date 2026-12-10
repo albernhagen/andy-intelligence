@@ -1,10 +1,10 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { renderApp } from "@/test/harness";
 
-/** AI-496: project settings → Baseline: version, drift and Open update PR. */
+/** AI-496: project settings → Platform files: version, drift and Open update PR. */
 
 const SOURCE = "albernhagen/andy-intelligence";
 const TARGET = "albernhagen/web";
@@ -45,11 +45,15 @@ describe("baseline settings", () => {
   it("GivenARepoWithoutTheBaseline_WhenOpened_ThenDriftIsListedAndTheUpdatePrOpens", async () => {
     const h = await open();
     const drift = within(
-      await screen.findByRole("list", { name: `${TARGET} drift` }, { timeout: 5000 }),
+      await screen.findByRole(
+        "list",
+        { name: `${TARGET} out-of-date platform files` },
+        { timeout: 5000 },
+      ),
     );
     expect(drift.getByText("lefthook.yml")).toBeTruthy();
     expect(drift.getByText(".github/workflows/ci.yml")).toBeTruthy();
-    expect(screen.getByText(/baseline's own repo/)).toBeTruthy();
+    expect(screen.getByText(/The platform source repo/)).toBeTruthy();
     expect(screen.getByText(/no \.andy\/baseline\.json/)).toBeTruthy();
     // ADR-0202: the App writes workflows too, so no CLI command is shown.
     expect(screen.queryByText(new RegExp(`files ${TARGET} --ref `))).toBeNull();
@@ -60,6 +64,25 @@ describe("baseline settings", () => {
     const { proposal } = h.codeHost.baselineProposals[0]!;
     expect(proposal.files.map((f) => f.path)).toContain("lefthook.yml");
     expect(proposal.files.map((f) => f.path)).toContain(".github/workflows/ci.yml");
+  });
+
+  it("GivenAnOlderUpdatePrOpen_WhenOpened_ThenItIsLinkedAndOpenUpdatePrStaysOffered", async () => {
+    const h = await open();
+    await h.codeHost.proposeFiles(TARGET, {
+      branch: "baseline/update-aaaaaaa",
+      message: "Platform files update",
+      title: "Platform files update",
+      body: "",
+      files: [{ path: "lefthook.yml", content: "x\n" }],
+    });
+    const link = await screen.findByRole(
+      "link",
+      { name: /PR #\d+ is open but doesn't hold this version/ },
+      { timeout: 5000 },
+    );
+    expect(link.getAttribute("href")).toMatch(/^https:\/\//);
+    expect(screen.getByRole("button", { name: "Open update PR" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Review and merge/ })).toBeNull();
   });
 
   it("GivenAPlatformCatchUp_WhenOpened_ThenItsTicketIsLinkedAndStartOpensOneWhenOff", async () => {
@@ -82,14 +105,14 @@ describe("baseline settings", () => {
     await h.tracker.updateProject("web", { autoCatchUp: false });
     await h.queryClient.invalidateQueries();
     const list = within(
-      await screen.findByRole("list", { name: "Platform catch-ups" }, { timeout: 5000 }),
+      await screen.findByRole("list", { name: "Platform manual updates" }, { timeout: 5000 }),
     );
     expect(list.getByText("Share one module graph per vitest worker")).toBeTruthy();
-    expect(list.getByText(/Auto catch-up is off/)).toBeTruthy();
-    fireEvent.click(list.getByRole("button", { name: "Start catch-up" }));
+    expect(list.getByText(/Auto manual updates are off/)).toBeTruthy();
+    fireEvent.click(list.getByRole("button", { name: "Start manual update" }));
     await waitFor(() => expect(screen.getByRole("link", { name: "WEB-1" })).toBeTruthy());
     const [t] = await h.tracker.listTickets("web");
-    expect(t?.title).toBe("Catch up: Share one module graph per vitest worker");
+    expect(t?.title).toBe("Manual update: Share one module graph per vitest worker");
   });
 
   it("GivenAKeptFileAndAnOffWorkflow_WhenOpened_ThenTheyShowAsDeviationsWithReasonsNotDrift", async () => {
@@ -128,7 +151,48 @@ describe("baseline settings", () => {
     expect(kept.getByText("Kept local")).toBeTruthy();
     expect(kept.getByText("hooks").tagName).toBe("STRONG");
     expect(kept.getByText("No UI yet")).toBeTruthy();
-    const drift = within(screen.getByRole("list", { name: `${TARGET} drift` }));
+    const drift = within(
+      screen.getByRole("list", { name: `${TARGET} out-of-date platform files` }),
+    );
     expect(drift.queryByText("lefthook.yml")).toBeNull();
+  });
+
+  it("GivenARecordedVersion_WhenApplySettingsPressed_ThenTheResultShowsAndSaysFilesNeedTheUpdatePr", async () => {
+    const h = await open();
+    const sha = "a".repeat(40);
+    const files = h.codeHost.repoFiles.get(SOURCE)!;
+    for (const f of readdirSync(path.join(ROOT, "platform/baseline/github"))) {
+      const p = `platform/baseline/github/${f}`;
+      files.set(p, readFileSync(path.join(ROOT, p), "utf8"));
+    }
+    h.codeHost.repoFiles.set(
+      TARGET,
+      new Map([
+        ["package.json", "{}\n"],
+        [".andy/baseline.json", JSON.stringify({ version: sha, updated: "2026-12-09" })],
+      ]),
+    );
+    h.codeHost.commitRanges.set(`${sha}...main`, {
+      status: "ahead",
+      commits: { items: [], complete: true },
+    });
+    await h.queryClient.invalidateQueries();
+    const button = await screen.findByRole("button", { name: "Apply settings" }, { timeout: 5000 });
+    expect(
+      screen.getByText(/It never changes files: the files above clear when an update PR/),
+    ).toBeTruthy();
+    fireEvent.click(button);
+    const result = within(
+      await screen.findByRole(
+        "status",
+        { name: `${TARGET} Apply settings result` },
+        { timeout: 5000 },
+      ),
+    );
+    expect(result.getByText(/still differ: settings don't change files/)).toBeTruthy();
+    expect(result.getByText(/Open an update PR above/)).toBeTruthy();
+    expect(
+      result.getByText(/^(Settings applied|Some settings weren't applied|Not applied)/),
+    ).toBeTruthy();
   });
 });

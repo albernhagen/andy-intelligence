@@ -78,6 +78,8 @@ const breakdown: EpicBreakdown = {
   questionIds: [],
   approvalLeaseUntil: null,
   toUpNext: false,
+  splitKept: null,
+  splitEpicIds: [],
   updatedAt: AT,
 };
 
@@ -353,7 +355,7 @@ test.describe("desktop", () => {
     await approveMilestone(page);
     await withBreakdown(page, breakdown);
     await page.goto("/p/ops/inbox");
-    const section = page.getByRole("region", { name: "Epic breakdowns" });
+    const section = page.getByRole("region", { name: "Answer and approve" });
     const row = section.getByRole("button", { name: "OPS-5: Backups you can trust" });
     await expect(row.getByText(/^3 tickets drafted/)).toBeVisible();
     await expect(page.getByText("Delete the old bucket too?").first()).toBeVisible();

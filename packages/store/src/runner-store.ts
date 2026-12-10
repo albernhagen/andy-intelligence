@@ -39,7 +39,7 @@ export class FirestoreRunnerStore implements RunnerStore {
       const all = await tx.get(this.runners());
       const active = all.docs.filter((d) => runnerIsActive(RunnerRecord.parse(d.data()), now));
       if (active.length >= maxActive) {
-        throw new WorkTrackerError("conflict", `at most ${maxActive} active runners`);
+        throw new WorkTrackerError("conflict", `at most ${maxActive} active local runners`);
       }
       tx.create(this.runners().doc(parsed.id), { ...parsed, _v: SCHEMA_VERSION });
       return Runner.parse(parsed);
@@ -68,7 +68,8 @@ export class FirestoreRunnerStore implements RunnerStore {
     const ref = this.runners().doc(runnerId);
     return this.db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
-      if (!snap.exists) throw new WorkTrackerError("not_found", `runner ${runnerId} not found`);
+      if (!snap.exists)
+        throw new WorkTrackerError("not_found", `local runner ${runnerId} not found`);
       const current = toRunner(snap.data());
       if (current.revokedAt !== null) return current;
       tx.update(ref, { revokedAt: at });
@@ -84,7 +85,8 @@ export class FirestoreRunnerStore implements RunnerStore {
     const ref = this.runners().doc(runnerId);
     return this.db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
-      if (!snap.exists) throw new WorkTrackerError("not_found", `runner ${runnerId} not found`);
+      if (!snap.exists)
+        throw new WorkTrackerError("not_found", `local runner ${runnerId} not found`);
       const last = toRunner(snap.data()).lastSeenAt;
       if (last && Date.parse(at) - Date.parse(last) < minIntervalMs) return "too_soon";
       tx.update(ref, { lastSeenAt: at });

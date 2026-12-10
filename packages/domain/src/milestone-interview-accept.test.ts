@@ -131,12 +131,37 @@ describe("accepting a milestone interview (AI-452)", () => {
       size: "M",
       sizeReason: "One form.",
       touches: ["apps/web/**"],
-      stage: "backlog",
+      // AI-639: it meets the Definition of Ready, so it goes straight to Ready for auto-build.
+      stage: "ready",
     });
     expect(made.find((t) => t.title === "List runs")!.blockedBy).toEqual([form.key]);
     expect(made.find((t) => t.title === "Totals query")!.type).toBe("chore");
     expect((await milestones.list(project.id))[0]!.spec).toBe("## Goal\n\nLog runs.");
     expect(await stored()).toBeNull();
+  });
+
+  it("GivenStoriesWithAndWithoutTheDefinitionOfReady_WhenAccepted_ThenReadyOnesGoToReady_AndTheRestToUpNext", async () => {
+    // AI-639: approved stories go on to build; one refine must fix goes to Up next instead.
+    await draft({
+      ...proposal,
+      epics: [
+        {
+          ...proposal.epics[0]!,
+          stories: [
+            story("List runs"),
+            story("Run form", { acceptanceCriteria: ["A saved run shows in the list"] }),
+          ],
+        },
+      ],
+    });
+    await accepts.accept(project.id, milestoneId, OWNER);
+
+    const made = await all();
+    const at = (title: string) => made.find((t) => t.title === title)!;
+    expect([at("List runs").stage, at("List runs").upNextRank]).toEqual(["ready", null]);
+    expect(at("Run form").stage).toBe("backlog");
+    expect(at("Run form").upNextRank).not.toBeNull();
+    expect(at("Log a run")).toMatchObject({ type: "epic", stage: "backlog", upNextRank: null });
   });
 
   it("GivenAnAcceptedInterview_WhenAcceptedAgain_ThenRefusedAndNothingIsCreatedTwice", async () => {
@@ -220,11 +245,11 @@ describe("accepting a milestone interview (AI-452)", () => {
       story(`S${i}`),
     );
     expect(milestoneInterviewAcceptProblem({ ...proposal, epics: [{ ...epic, stories }] })).toMatch(
-      /epic 1 has 7 stories/,
+      /epic 1 has 7 tickets/,
     );
     const bad = { ...epic, stories: [epic.stories[1]!, story("")] };
     expect(milestoneInterviewAcceptProblem({ ...proposal, epics: [epic, bad] })).toMatch(
-      /epic 2, story 2 \(""\) can't be created: its title/,
+      /epic 2, ticket 2 \(""\) can't be created: its title/,
     );
   });
 

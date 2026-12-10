@@ -264,6 +264,76 @@ describe("ConfigProposals", () => {
     expect(await changes.listPending()).toHaveLength(1);
   });
 
+  it("GivenAPendingChange_WhenNewEvidenceLands_ThenTheSweepRefreshesItsImpact", async () => {
+    const { service, findings, changes, projectId, repeated, advance } = await setup();
+    findings.add(...repeated("missing-test"));
+    await service.sweep(projectId);
+    advance(60_000);
+    findings.add(finding(4, { projectId }));
+
+    const again = await service.sweep(projectId);
+
+    expect(again.alreadyPending).toEqual(["cc-1"]);
+    const impact = FindingProposalDiff.parse((await changes.get("cc-1"))?.diff).impact;
+    expect(impact).toMatchObject({ pulls: 4, findings: 4, blockingPulls: 4 });
+  });
+
+  it("GivenAPendingChangeWithoutImpact_WhenSwept_ThenItGetsOne", async () => {
+    const { service, findings, changes, projectId, repeated, advance } = await setup();
+    findings.add(...repeated("missing-test"));
+    await service.sweep(projectId);
+    const stored = (await changes.get("cc-1"))!;
+    await changes.refreshDiff("cc-1", { ...stored.diff, impact: null });
+    advance(60_000);
+    const spy = vi.spyOn(changes, "refreshDiff");
+
+    await service.sweep(projectId);
+
+    expect(spy).toHaveBeenCalledOnce();
+    expect(FindingProposalDiff.parse((await changes.get("cc-1"))?.diff).impact?.pulls).toBe(3);
+    advance(60_000);
+    await service.sweep(projectId);
+    expect(spy).toHaveBeenCalledOnce();
+  });
+
+  it("GivenARefresh_WhenTheRuleTextWouldChange_ThenTheStoredTextIsKept", async () => {
+    const { service, findings, changes, projectId, repeated, advance } = await setup();
+    findings.add(...repeated("missing-test"));
+    await service.sweep(projectId);
+    const stored = (await changes.get("cc-1"))!;
+    await changes.refreshDiff("cc-1", { ...stored.diff, proposedText: "Text Andy read" });
+    advance(60_000);
+    findings.add(finding(4, { projectId }));
+
+    await service.sweep(projectId);
+
+    const diff = FindingProposalDiff.parse((await changes.get("cc-1"))?.diff);
+    expect(diff.proposedText).toBe("Text Andy read");
+    expect(diff.impact?.pulls).toBe(4);
+  });
+
+  it("GivenAStoredDiffWithKeysReordered_WhenSweptWithNoNewEvidence_ThenNoWrite", async () => {
+    const { service, findings, changes, projectId, repeated, advance } = await setup();
+    findings.add(...repeated("missing-test"));
+    await service.sweep(projectId);
+    const stored = (await changes.get("cc-1"))!;
+    const reversed = (v: unknown): unknown =>
+      v !== null && typeof v === "object" && !Array.isArray(v)
+        ? Object.fromEntries(
+            Object.entries(v)
+              .reverse()
+              .map(([k, x]) => [k, reversed(x)]),
+          )
+        : v;
+    await changes.refreshDiff("cc-1", reversed(stored.diff) as Record<string, unknown>);
+    advance(60_000);
+    const spy = vi.spyOn(changes, "refreshDiff");
+
+    await service.sweep(projectId);
+
+    expect(spy).not.toHaveBeenCalled();
+  });
+
   it("GivenASweepUnderAMinuteAgo_WhenSweptAgain_ThenThrottledAndNothingRead", async () => {
     const { service, findings, projectId, repeated, advance } = await setup();
     findings.add(...repeated("missing-test"));
@@ -578,7 +648,7 @@ describe("ConfigProposals", () => {
     expect(proposal.content).not.toContain("Examples");
     expect(proposal.content).not.toContain("No test for the error path");
     expect(proposal.body).not.toContain("No test for the error path");
-    expect(proposal.body).toContain("kept path");
+    expect(proposal.body).toContain("owner-merge file");
     expect(decided).toMatchObject({
       status: "accepted",
       pullRequest: { number: opened.number, url: opened.url },

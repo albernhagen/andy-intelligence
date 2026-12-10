@@ -203,8 +203,11 @@ export class ChatService {
     );
     if (resolved.kind === "off") return { kind: "off", reason: resolved.reason };
     const { routes, tier } = resolved;
+    const [first] = routes;
     const request: ChatTurnRequest = {
       model: routes[0]!.model,
+      // AI-675: the route's effort level; unset keeps the model's default.
+      ...(first?.effort ? { effort: first.effort } : {}),
       system: call.system,
       messages: call.messages,
       maxOutputTokens: Math.min(call.maxOutputTokens, CHAT_LIMITS.maxOutputTokens),
@@ -294,6 +297,7 @@ export class ChatService {
           tokensOut: result.usage?.outputTokens ?? null,
           costUsd: estimate === null ? null : estimate / 1_000_000,
           costIsEstimate: true,
+          stoppedAtCap: result.stop === "max_tokens",
         },
         ["running"],
       );
@@ -442,6 +446,7 @@ export class ChatService {
           tokensOut: result.usage?.outputTokens ?? null,
           costUsd: micro === null ? null : micro / 1_000_000,
           costIsEstimate: true,
+          stoppedAtCap: result.stop === "max_tokens",
         },
         ["running"],
       );

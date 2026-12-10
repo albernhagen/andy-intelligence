@@ -1,4 +1,5 @@
 import {
+  DEFAULT_CHECK_COMMANDS,
   FIX_LIMITS,
   InMemoryCodeHost,
   InMemoryQuotaStore,
@@ -294,7 +295,24 @@ describe("CiFixRuns", () => {
     });
     expect(context.prompt).toContain("error TS2322 in a.ts");
     expect(context.prompt).not.toContain("noise");
+    // AI-670: no check commands set, so the default pnpm checks, in the prompt and for the executor.
+    expect(context.checks).toEqual([...DEFAULT_CHECK_COMMANDS]);
+    expect(context.prompt).toContain("- `pnpm run --if-present lint`");
     expect((await comments(pr.ticket.id)).at(-1)).toContain("Started a fix task: ci failed");
+  });
+
+  it("GivenAProjectWithItsOwnCheckCommands_WhenAFixRunStarts_ThenItsPromptAndContextNameThemAndNotPnpm", async () => {
+    await tracker.updateProject(projectId, { checkCommands: ["go vet ./...", "go test ./..."] });
+    const pr = await agentPr(40, sha("a"));
+    head(40, sha("a"), [check("ci", "failure", 11), check("e2e", "success", 12)]);
+    await completed(40, sha("a"));
+    await completed(40, sha("a"));
+
+    const [run] = await fixRunsOf(pr.ticket.id);
+    const context = await runs.context(run!.id, run!.executor!);
+    expect(context.checks).toEqual(["go vet ./...", "go test ./..."]);
+    expect(context.prompt).toContain("- `go vet ./...`\n- `go test ./...`");
+    expect(context.prompt).not.toContain("pnpm");
   });
 
   it("GivenACheckOnABranchThatIsNotABuildAgents_WhenItFinishes_ThenNothingIsReadFromTheHost", async () => {

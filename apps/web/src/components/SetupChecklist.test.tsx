@@ -28,7 +28,7 @@ describe("setup checklist", () => {
     });
 
     expect(row(list, "Repo connected").getByText("Done")).toBeTruthy();
-    expect(row(list, "Baseline merged").getByText("Done")).toBeTruthy();
+    expect(row(list, "Platform files merged").getByText("Done")).toBeTruthy();
     expect(row(list, "Threat model started").getByText("Missing")).toBeTruthy();
     expect(list.queryByText("Deploy proven")).toBeNull();
     expect(list.queryByText("Budget caps set")).toBeNull();
@@ -40,7 +40,7 @@ describe("setup checklist", () => {
       h.codeHost.readFile = () => Promise.reject(new Error("rate limited"));
     });
 
-    for (const label of ["Repo connected", "Baseline merged", "Threat model started"]) {
+    for (const label of ["Repo connected", "Platform files merged", "Threat model started"]) {
       expect(row(list, label).getByText("Unknown")).toBeTruthy();
       expect(row(list, label).getByText(`couldn't read ${REPO}: rate limited`)).toBeTruthy();
     }

@@ -7,7 +7,16 @@ import type { DashboardCost, DashboardWeek, ProjectDashboard, RunStep } from "@a
  * Everything else (shell, header count) comes from the seeded fake API.
  */
 
-const STEPS: RunStep[] = ["refine", "plan", "build", "review", "verify", "scout", "sync"];
+const STEPS: RunStep[] = [
+  "refine",
+  "plan",
+  "build",
+  "review",
+  "verify",
+  "scout",
+  "sync",
+  "epic-chat",
+];
 
 const cost = (runs: number, usd: number, quota: number | null): DashboardCost => ({
   runs,
@@ -18,6 +27,7 @@ const cost = (runs: number, usd: number, quota: number | null): DashboardCost =>
   tokensIn: Math.round(usd * 90_000),
   tokensOut: Math.round(usd * 9_000),
   turns: runs * 12,
+  cappedTurns: 0,
   quotaDelta: { "5h": quota, weekly: quota === null ? null : quota / 4 },
 });
 
@@ -27,8 +37,10 @@ function week(i: number): DashboardWeek {
   const build = cost(2 + (i % 3), 1.2 + i * 0.4, 6 + i);
   const refine = cost(1 + (i % 2), 0.3 + i * 0.05, 2);
   const review = cost(1, 0.2, 1);
+  // AI-676: one epic breakdown chat turn in three is cut off at its output cap.
+  const epicChat = { ...cost(3, 0.9, null), cappedTurns: i % 3 === 0 ? 1 : 0 };
   const byStep = STEPS.map((step) => {
-    const c = { build, refine, review }[step as "build"] ?? cost(0, 0, null);
+    const c = { build, refine, review, "epic-chat": epicChat }[step as "build"] ?? cost(0, 0, null);
     return { ...c, step };
   });
   const total = cost(
@@ -86,7 +98,7 @@ export const DASHBOARD: ProjectDashboard = {
       costIsEstimate: true,
       endedAt: new Date(Date.UTC(2026, 10, 3 - i)).toISOString(),
     })),
-    // AI-623: a verify task names the tickets it verified.
+    // AI-623: a post-deploy check names the tickets it verified.
     {
       id: "run-4",
       projectId: "ai",

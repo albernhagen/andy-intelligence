@@ -25,6 +25,7 @@ import { ProjectRouting } from "@/components/routing/ProjectRouting";
 import { Loading, QueryError } from "@/components/Status";
 import { DefaultWorkerSelect } from "@/components/WorkerControls";
 import { DefaultExecutorSelect } from "@/components/ExecutorControls";
+import { CheckCommandsControl } from "@/components/CheckCommandsControl";
 import {
   PickerRow,
   SaveError,
@@ -231,6 +232,7 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
           <DefaultExecutorSelect project={project} />
           <DeployKindPicker project={project} />
           <EnvironmentsPicker project={project} />
+          <CheckCommandsControl key={project.checkCommands.join("\n")} project={project} />
         </Rows>
       );
     case "models":
@@ -324,7 +326,7 @@ const WEEKLY_REVIEW_TEXT: Record<WeeklyReviewType, { label: string; checks: stri
   architecture: {
     label: "Weekly architecture review",
     checks:
-      "checks the code against its architecture docs, ADRs and agent rules (drift, missing ADRs, vendor details leaking past ports)",
+      "checks the code against its architecture docs, ADRs and agent rules (code that no longer matches the docs, missing ADRs, vendor details leaking past ports)",
   },
   design: { label: "Weekly design review", checks: "reviews the web UI's design" },
   product: { label: "Weekly product review", checks: "reviews what shipped against the brief" },
@@ -370,15 +372,15 @@ function AutoBumpSwitch({ project }: { project: Project }) {
 }
 
 /**
- * On: each platform catch-up that applies to the project's repos opens its ticket in Up next on
- * its own (AI-522), once each, at most 3 a day. Off: Baseline's Start catch-up is the trigger.
+ * On: each platform manual update that applies to the project's repos opens its ticket in Up next on
+ * its own (AI-522), once each, at most 3 a day. Off: Baseline's Start manual update is the trigger.
  */
 function AutoCatchUpSwitch({ project }: { project: Project }) {
   const update = useUpdateProject(project.id);
   return (
     <SwitchRow
       label={SETTING_LABELS.autoCatchUp}
-      description="When a platform change needs this project's repos adapted by hand, its catch-up ticket opens in Up next on its own: once per change, at most 3 a day. Off: open each from Baseline."
+      description="When a platform change needs this project's repos adapted by hand, its manual update ticket opens in Up next on its own: once per change, at most 3 a day. Off: open each from Platform files."
       checked={project.autoCatchUp}
       disabled={update.isPending}
       onCheckedChange={(autoCatchUp) => update.mutate({ autoCatchUp })}
@@ -518,8 +520,8 @@ function MergeModePicker({ project }: { project: Project }) {
         label={SETTING_LABELS.mergeMode}
         description={
           saved === null
-            ? `Not set: the gate merges nothing. Suggested: ${MERGE_MODE_OPTIONS[suggested!].label} (from the old auto-merge setting).`
-            : "Who merges this project's agent PRs once every check and both reviews pass. Until a mode is saved the gate merges nothing."
+            ? `Not set: the merge check merges nothing. Suggested: ${MERGE_MODE_OPTIONS[suggested!].label} (from the old auto-merge setting).`
+            : "Who merges this project's agent PRs once every check and both reviews pass. Until a mode is saved the merge check merges nothing."
         }
         state={update}
       />
