@@ -373,6 +373,18 @@ export class SyncRuns {
     }
   }
 
+  /**
+   * AI-730: a session PR no ticket named gets a ticket that owns it (`unowned-prs.ts`); its
+   * conflict then gets the same update from main as a linked session PR, under the same caps and
+   * stopped-head rule. Only a session branch, never a draft, a fork or a bot's branch.
+   */
+  async updateOwnedPr(project: Project, ticket: Ticket, pr: PullRequest): Promise<Run | null> {
+    if (pr.state !== "open" || pr.draft || pr.fromFork || !pr.intoDefaultBranch) return null;
+    if (pr.headRef.startsWith("agent/") || !isSyncBranch(pr.headRef)) return null;
+    if (!project.buildEnabled || project.paused) return null;
+    return this.startSessionSync(project, ticket, pr, await this.quotaLevel());
+  }
+
   /** The daily cap flags a session PR's ticket once (it isn't flagged already). */
   private async sessionCapFlag(ticket: Ticket, pr: PullRequest): Promise<void> {
     if (ticket.needsAttention) return;

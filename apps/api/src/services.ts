@@ -12,6 +12,7 @@ import {
   MainCheckReruns,
   MainFixes,
   DeployFixes,
+  UnownedPullRequests,
   PlatformFixes,
   MergeQueue,
   ProjectService,
@@ -175,6 +176,8 @@ export interface Services extends Required<ToolServices> {
   fixer: CiFixRuns;
   /** AI-726 (ADR-0251): a failed deploy on main files its fix ticket; null without GitHub. */
   deployFixes: DeployFixes | null;
+  /** AI-730 (ADR-0253): PRs no ticket owns get a fix or an owner ticket; null without GitHub. */
+  unownedPrs: UnownedPullRequests | null;
   /** The merge queue per repo (AI-110), shared by the gate and `merge_pr`; null without GitHub. */
   mergeQueue: MergeQueue | null;
   /** Per-project baseline configs (AI-582, ADR-0217): read by drift, update PRs and rollout. */
@@ -702,6 +705,17 @@ export function createServices(raw: AppDeps): Services {
         () => ticketService,
         runs,
         mergeQueues,
+        now,
+      )
+    : null;
+  // AI-730 (ADR-0253): bots' and ticket-less sessions' PRs get a fix task or an owner ticket.
+  const unownedPrs = connection
+    ? new UnownedPullRequests(
+        new ConnectedCodeHost(connection),
+        deps.tracker,
+        () => ticketService,
+        runs,
+        syncer,
         now,
       )
     : null;
@@ -1250,6 +1264,7 @@ export function createServices(raw: AppDeps): Services {
     syncer,
     fixer,
     deployFixes,
+    unownedPrs,
     mergeQueue,
     epicMode,
     dispatchNext,
