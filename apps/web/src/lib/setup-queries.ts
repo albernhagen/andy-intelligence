@@ -16,7 +16,7 @@ import { unwrap, useApi } from "@/lib/api";
 import { useLivePoll } from "@/lib/live";
 import { toast } from "@/components/ui/toast";
 import { errorText } from "@/lib/api";
-import { useProjects } from "@/lib/queries";
+import { useMilestones, useProjects } from "@/lib/queries";
 import { SaidError } from "@/lib/query-client";
 import type { SetupFacts } from "@andy/domain";
 
@@ -300,6 +300,8 @@ export function useSetupFacts(projectId: string, enabled = true) {
   const brief = useBriefStatus(projectId, enabled);
   const plan = useProjectPlan(projectId, enabled);
   const onboarding = useOnboarding(projectId, enabled);
+  // AI-747: a project planned before this path has milestones and no stored plan.
+  const milestones = useMilestones(projectId, enabled);
   const project = projects.data?.find((p) => p.id === projectId);
   const error = projects.error ?? brief.error ?? plan.error ?? onboarding.error ?? null;
   const ready =
@@ -312,6 +314,13 @@ export function useSetupFacts(projectId: string, enabled = true) {
         briefOnDefaultBranch: brief.data.readable ? brief.data.onDefaultBranch : null,
         plan: plan.data.plan,
         onboarding: onboarding.data,
+        // A failed milestones read counts only a stored plan, as before.
+        milestones: milestones.data
+          ? {
+              total: milestones.data.length,
+              approved: milestones.data.filter((m) => m.status === "approved").length,
+            }
+          : null,
       }
     : undefined;
   const retry = () => {
@@ -319,6 +328,7 @@ export function useSetupFacts(projectId: string, enabled = true) {
     void brief.refetch();
     void plan.refetch();
     void onboarding.refetch();
+    void milestones.refetch();
   };
   return {
     facts,

@@ -2,11 +2,12 @@ import { readFileSync } from "node:fs";
 import type { OnboardingStepKey, ProvingRefine } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
 import { BASELINE_CLI as PINNED_CLI } from "../../../platform/baseline/files.mjs";
-import { BASELINE_FILES } from "./setup-checklist";
+import { BASELINE_FILES, BASELINE_SOURCE_PATHS, BASELINE_SOURCE_REPO } from "./setup-checklist";
 import {
   ADMIN_GRANT_RUNBOOK,
   BASELINE_CLI,
   baselinePrFact,
+  SOURCE_DIRS,
   missingBaselineFiles,
   onboarding,
   onboardingCommands,
@@ -411,6 +412,34 @@ describe("onboarding", () => {
       label: "agent-run.yml on main",
       status: "not_yet",
     });
+  });
+
+  it("GivenTheSourcePaths_WhenTheirFoldersAreListed_ThenSourceDirsNamesEachOnce", () => {
+    const dirs = Object.values(BASELINE_SOURCE_PATHS).map((p) => p.slice(0, p.lastIndexOf("/")));
+    expect([...SOURCE_DIRS].sort()).toEqual([...new Set(dirs)].sort());
+  });
+
+  it("GivenThePlatformFilesSourceRepo_WhenFilesAreAtTheirSourcePaths_ThenTheBaselineStepIsDone", () => {
+    // AI-747: the source keeps templated files under template/ and platform/procedures/.
+    const files: Record<string, string[]> = allFiles();
+    files[".github/workflows"] = files[".github/workflows"]!.filter((f) => f !== "e2e.yml");
+    delete files["docs"];
+    files["template/.github/workflows"] = ["e2e.yml"];
+    files["platform/procedures"] = ["plain-writing.md", "pre-push-review.md"];
+
+    const source = onboarding(facts({ repo: readRepo({ repo: BASELINE_SOURCE_REPO, files }) }));
+    expect(step(source, "baseline_pr").status).toBe("done");
+    // Any other repo needs them at their managed paths.
+    const other = onboarding(facts({ repo: readRepo({ files }) }));
+    expect(step(other, "baseline_pr").status).toBe("not_yet");
+    expect(missingBaselineFiles(files)).toEqual([
+      ".github/workflows/e2e.yml",
+      "docs/plain-writing.md",
+      "docs/pre-push-review.md",
+    ]);
+    // A file at neither path is still missing in the source repo.
+    files["platform/procedures"] = ["plain-writing.md"];
+    expect(missingBaselineFiles(files, true)).toEqual(["docs/pre-push-review.md"]);
   });
 
   describe("the platform files PR step: merge only (AI-563)", () => {
