@@ -24,7 +24,7 @@ Step 1 of AI-285: Web UI and MCP parity: every action in both, enforced by a tes
 | Dashboards; DORA metrics                                 | `GET /dashboard`, `…/dashboard`, `…/dora`                                       | `dashboard` (AI-295)                                                                                                       |
 | Releases: deployments, tickets, release notes | `GET …/releases` (Releases page, AI-189: M6.10) | `list_releases` (AI-183: M6.9) |
 | Promote and rollback, and their requests | `ReleaseActions` (promote) and each release's Roll back to this on the Releases page (AI-199: M6.12, AI-550) | `promote`, `rollback`, `list_release_requests` |
-| Project list; settings (except below)                    | `GET /projects`, `GET`/`PATCH /projects/:id`                                    | `list_projects`, `get_project_settings`, the `set_*` tools, `set_spend_caps`                                               |
+| Project list; settings (except below)                    | `GET /projects`, `GET`/`PATCH /projects/:id`                                    | `list_projects`, `get_project_settings`, `set_setting` (each `ProjectSettings` field but Builds, AI-780)                                               |
 | Project setup checklist | `GET …/setup` | `project_setup` (AI-287) |
 | Architecture foundation: read, open the PR | `GET`/`POST …/architecture` (Project settings → Setup) | `architecture_status`, `seed_architecture` (AI-494) |
 | Brief chat: read, send a message, start over | `GET`/`POST`/`DELETE …/brief/chat` (the web streams the reply) | `brief_chat`, `brief_chat_reset` (AI-421) |
@@ -38,7 +38,7 @@ Step 1 of AI-285: Web UI and MCP parity: every action in both, enforced by a tes
 | Milestone interview: answer a question (the last required one redrafts); list drafts with open questions | `POST …/milestones/:milestoneId/interview/answers`, `GET /api/milestone-interviews/waiting` | `milestone_interview_answer`, `list_needs_me` (AI-485) |
 | Onboarding steps: read, mark a hand step done | `GET …/onboarding`, `POST …/onboarding/marks` | `project_setup` (`onboarding`, `mark`; AI-381) |
 | Baseline version and drift; open the App's update PR; apply its settings | `GET …/baseline`, `POST …/baseline/update`, `POST …/baseline/settings` | `baseline_status`, `open_baseline_update` (AI-496), `apply_baseline_settings` (AI-694) |
-| Baseline config: each item follow, off or keep local (reason); skip a catch-up | `GET …/baseline-config`, `PUT …/baseline-config/items`, `PUT …/baseline-config/catch-up-skips` | `get_baseline_config`, `set_baseline_item`, `set_catch_up_skip` (AI-586) |
+| Baseline config: each item follow, off or keep local (reason); skip a catch-up | `GET …/baseline-config`, `PUT …/baseline-config/items`, `PUT …/baseline-config/catch-up-skips` | `get_baseline_config`, `set_setting` (`baselineItem`, `catchUpSkip`) (AI-586) |
 | The board, every stage | `GET …/board` | `board` (AI-296) |
 | Roadmap of milestones; milestone map | `GET /roadmap`, `…/roadmap` (AI-202 screen) | `roadmap`; `milestone_map` (MCP only) |
 | What's next: a project's next actions | `GET …/next-actions` (the board's card) | `next_actions` (AI-445) |
@@ -49,14 +49,14 @@ Step 1 of AI-285: Web UI and MCP parity: every action in both, enforced by a tes
 | Revoke a local runner | `POST /runners/:id/revoke` | `revoke_runner`, owner only (AI-351, ADR-0143) |
 | Settings changes: list, revert                           | `GET …/config-changes`, `POST …/config-changes/:id/revert`                      | `list_settings_changes`, `revert_settings_change`                                                                          |
 | Config proposals: list, accept, reject, sweep, scope     | `GET /config-changes`, `POST …/accept`, `…/reject`, `…/decide`, `…/scope`, `…/config-proposals/sweep` | `list_config_changes`, `accept_config_change`, `reject_config_change`, `set_config_change_scope`, `sweep_config_proposals` |
-| Pause, runs at once                                      | `PATCH /projects/:id`                                                           | `set_paused`, `set_runs_at_once`                                                                                           |
-| Needs-you email: configured?, test send | `GET /notify/email`, `POST /notify/email/test` | `set_email_notifications` and `test_email` (AI-289) report `emailConfigured`; today's count and cap are web-only |
-| Daily digest email: on/off, hour, send now (AI-558) | `GET /notify/email` (`digest`), `PATCH /notify/email/digest`, `POST /notify/email/digest/send` | `set_daily_digest` (no fields: read), `send_digest_now` |
+| Pause, runs at once                                      | `PATCH /projects/:id`                                                           | `set_setting` (`paused`, `runsAtOnce`)                                                                                           |
+| Needs-you email: configured?, test send | `GET /notify/email`, `POST /notify/email/test` | `set_setting` `emailNotifications` and `test_email` (AI-289) report `emailConfigured`; today's count and cap are web-only |
+| Daily digest email: on/off, hour, send now (AI-558) | `GET /notify/email` (`digest`), `PATCH /notify/email/digest`, `POST /notify/email/digest/send` | `set_setting` `dailyDigest` (no value: read), `send_digest_now` |
 | Quota: read, clear idle | `GET /quota`, `POST /quota/clear` | `get_quota` (AI-286), `clear_quota_idle` |
 | Model catalog: read, confirm a price (history web only) | `GET /models/catalog`, `PUT …/{modelId}/price`, `…/changes` | `get_model_catalog`, `confirm_model_price` |
-| Spend caps: read, set, history, revert (project, global) | `GET …/spend`, `PUT …/spend-caps`, `GET`/`PUT /spend-caps`, `…/changes`, revert | `get_spend`, `set_spend_caps`, `set_global_spend_caps`, `list_spend_cap_changes`, `revert_spend_cap_change`                |
+| Spend caps: read, set, history, revert (project, global) | `GET …/spend`, `PUT …/spend-caps`, `GET`/`PUT /spend-caps`, `…/changes`, revert | `get_spend`, `set_setting` (`spendCaps`, `globalSpendCaps`), `list_spend_cap_changes`, `revert_spend_cap_change`                |
 | Spend per provider | `GET …/spend/providers` | `get_spend` (`byProvider`, AI-288) |
-| Routing: read, edit (global, project), confirm a project's, history, revert | `GET`/`PUT /routing`, `PUT …/routing`, `POST …/routing/confirm`, `GET /routing/changes`, revert | `get_routing`, `set_tier_routes`, `set_provider_routing`, `set_step_tier`, `set_size_tier`, `set_step_mode`, `confirm_routing`, `list_routing_changes`, `revert_routing_change` |
+| Routing: read, edit (global, project), confirm a project's, history, revert | `GET`/`PUT /routing`, `PUT …/routing`, `POST …/routing/confirm`, `GET /routing/changes`, revert | `get_routing`, `set_setting` (`tierRoutes`, `providerRouting`, `stepTier`, `sizeTier`, `stepMode`), `confirm_routing`, `list_routing_changes`, `revert_routing_change` |
 | Who am I                                                 | `GET /me`                                                                       | `status` (`signedInAs`)                                                                                                    |
 | Ranked Ready list with scores and filters | The board's Ready lane filters (AI-343); `GET …/ready` | `list_ready` |
 
@@ -66,7 +66,7 @@ Step 1 of AI-285: Web UI and MCP parity: every action in both, enforced by a tes
 | ---------------------------------------------------------------------- | --------- | ---- | ------------------------------------------------------------ |
 | AI-290: Parity: ask a question on a ticket over MCP                    | done      | S    | `POST …/tickets/:id/questions` → `ask_question`              |
 | AI-291: Parity: edit_ticket sets needs-attention, risk and confidence  | done      | S    | `PATCH` fields → `edit_ticket`                               |
-| AI-292: Parity: set the daily question cap over MCP                    | done      | S    | `PATCH dailyQuestionCap` → `set_daily_question_cap`          |
+| AI-292: Parity: set the daily question cap over MCP                    | done      | S    | `PATCH dailyQuestionCap` → `set_setting` `dailyQuestionCap`          |
 | AI-293: Parity: a ticket's full history and runs over MCP              | done      | S    | Built: `ticket_history`, `list_runs`, `get_run` (now matched) |
 | AI-294: Parity: list runners over MCP | done | S | Built: `list_runners` (ADR-0135; now matched) |
 | AI-351: Parity: revoke a runner over MCP | done | S | Built: `revoke_runner`, owner only (ADR-0143; now matched) |
