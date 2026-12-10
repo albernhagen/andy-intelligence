@@ -56,6 +56,7 @@ jobs:
       step: ${{ steps.context.outputs.step }}
       model: ${{ steps.context.outputs.model }}
       max_turns: ${{ steps.context.outputs.max_turns }}
+      effort: ${{ steps.context.outputs.effort }}
       read_only: ${{ steps.context.outputs.read_only }}
       no_tools: ${{ steps.context.outputs.no_tools }}
       prompt: ${{ steps.context.outputs.prompt }}
@@ -129,6 +130,7 @@ jobs:
             and (.step | type == "string" and test("^[a-z][a-z-]{0,31}$"))
             and (.model | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"))
             and (.maxTurns | type == "number" and . == floor and . >= 1 and . <= $cap)
+            and ((.effort // null) == null or (.effort | IN("low", "medium", "high", "xhigh", "max")))
             and (.prompt | type == "string" and length > 0 and length <= $max)
             and (.step != "build" or (
               (.ticket.key | type == "string" and test("^[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}$"))
@@ -233,6 +235,7 @@ jobs:
             echo "step=$step"
             echo "model=$(jq -r .model "$body")"
             echo "max_turns=$(jq -r .maxTurns "$body")"
+            echo "effort=$(jq -r '.effort // ""' "$body")"
             echo "max_budget_usd=$max_budget_usd"
             echo "read_only=$read_only"
             echo "no_tools=$no_tools"
@@ -836,7 +839,7 @@ jobs:
           allowed_bots: andy-intelligence-control
           settings: '{"disableAllHooks": true}'
           prompt: ${{ steps.procedure.outputs.prompt }}
-          # model, max_turns and max_budget_usd (pay_per_use only, AI-260) were validated in `context`. The managed profile already holds
+          # model, max_turns, effort (AI-675) and max_budget_usd (pay_per_use only, AI-260) were validated in `context`. The managed profile already holds
           # the step's allow/deny rules (allowManagedPermissionRulesOnly ignores --allowedTools);
           # the flags repeat them for read-only steps as a second layer (summarize: no tools at all,
           # AI-323; verify: WebFetch of the deployed host only, AI-188; draft-brief: WebFetch of the notes'
@@ -845,6 +848,7 @@ jobs:
           claude_args: |
             --model ${{ needs.context.outputs.model }}
             --max-turns ${{ needs.context.outputs.max_turns }}
+            ${{ needs.context.outputs.effort != '' && format('--effort {0}', needs.context.outputs.effort) || '' }}
             ${{ needs.context.outputs.max_budget_usd != '' && format('--max-budget-usd {0}', needs.context.outputs.max_budget_usd) || '' }}
             ${{ steps.procedure.outputs.schema_args }}
             ${{ needs.context.outputs.no_tools == 'true' && '--disallowedTools "Read,Glob,Grep,Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task"' || (needs.context.outputs.step == 'draft-brief' && format('--allowedTools "Read,Glob,Grep{0}" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebSearch,Task{1}"', needs.context.outputs.fetch_allow, needs.context.outputs.fetch_deny)) || (needs.context.outputs.step == 'verify' && format('--allowedTools "Read,Glob,Grep,WebFetch(domain:{0})" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebSearch,Task"', needs.context.outputs.verify_host) || (needs.context.outputs.read_only == 'true' && '--allowedTools "Read,Glob,Grep" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch"' || '')) }}

@@ -364,6 +364,7 @@ export async function runTask(
       agentArgs({
         model: context.model,
         maxTurns: context.maxTurns,
+        effort: context.effort ?? null,
         settingsPath,
         schema,
         tools: build ? undefined : { allowed: READ_ONLY_ALLOWED, disallowed: READ_ONLY_DENIED },

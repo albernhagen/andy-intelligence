@@ -11,6 +11,8 @@ export const READ_ONLY_DENIED = "Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch
 export interface AgentArgsInput {
   model: string;
   maxTurns: number;
+  /** The route's effort level (AI-675), or none for the model's default. */
+  effort?: string | null;
   /** The executor profile for this step, as a settings file outside the checkout. */
   settingsPath: string;
   /** Compact JSON schema for structured output, or null. */
@@ -40,6 +42,7 @@ export function agentArgs(input: AgentArgsInput): string[] {
     input.model,
     "--max-turns",
     String(input.maxTurns),
+    ...(input.effort ? ["--effort", input.effort] : []),
     "--settings",
     input.settingsPath,
     "--setting-sources",

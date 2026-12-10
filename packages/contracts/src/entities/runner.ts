@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { BRIEF_DRAFT_LIMITS, FetchHost } from "./brief-draft";
-import { Id, RunStep, Timestamp } from "./common";
+import { Effort, Id, RunStep, Timestamp } from "./common";
 import { BaseBranch } from "./build";
 import { CheckCommands } from "./check-commands";
 import { PACKAGE_LIMITS, PlanPackage } from "./packages";
@@ -208,6 +208,8 @@ export const RunContextResponse = z.object({
    * default; the executor runs them itself before it pushes a sync or fix. Absent for other steps.
    */
   checks: CheckCommands.min(1).optional(),
+  /** AI-675: the route's effort level, passed to Claude Code as `--effort`; null or absent: none. */
+  effort: Effort.nullable().optional(),
 });
 export type RunContextResponse = z.infer<typeof RunContextResponse>;
 

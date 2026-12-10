@@ -112,6 +112,8 @@ export function cliArgs(request: ChatTurnRequest, systemFile: string): string[] 
     request.model,
     "--max-turns",
     String(tool ? TURNS.structured : TURNS.plain),
+    // AI-675: the route's effort level; unset keeps the model's default.
+    ...(request.effort ? ["--effort", request.effort] : []),
     // No built-in tools, no MCP servers, no settings files, no skills, nothing kept on disk.
     "--tools",
     "",

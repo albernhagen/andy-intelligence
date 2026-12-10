@@ -1,4 +1,4 @@
-import type { HarnessKey, ProviderKey, Route } from "@andy/contracts";
+import type { Effort, HarnessKey, ProviderKey, Route } from "@andy/contracts";
 
 /**
  * Route compatibility (AI-231: M9.4; routing-and-policy.md "Compatibility enforced on save"):
@@ -45,6 +45,41 @@ export function routeProblem(route: Route): string | null {
   }
   if (harness === "claude-code" && !isClaudeModel(id)) {
     return `agent tool claude-code takes only Claude models, not ${id}`;
+  }
+  if (route.effort) return effortProblem(harness, id, route.effort);
+  return null;
+}
+
+/**
+ * Claude model ids that take no effort level, or not every level (AI-675). Claude Code's
+ * aliases always name a current model, which takes all five.
+ */
+const NO_EFFORT = [
+  "claude-3",
+  "claude-haiku-4",
+  "claude-sonnet-4-5",
+  "claude-sonnet-4-0",
+  "claude-opus-4-0",
+  "claude-opus-4-1",
+  "claude-sonnet-4-2",
+  "claude-opus-4-2",
+];
+const NO_XHIGH_MAX = ["claude-opus-4-5"];
+const NO_XHIGH = ["claude-opus-4-6", "claude-sonnet-4-6"];
+
+/** Why `effort` can't run on this harness and model, or null (AI-675). */
+export function effortProblem(harness: HarnessKey, model: string, effort: Effort): string | null {
+  if (harness !== "claude-code") {
+    return `effort applies only to Claude models on agent tool claude-code, not ${harness}`;
+  }
+  const id = model.toLowerCase();
+  const starts = (prefixes: readonly string[]) => prefixes.some((p) => id.startsWith(p));
+  if (starts(NO_EFFORT)) return `model ${model} takes no effort level`;
+  if (starts(NO_XHIGH_MAX) && (effort === "xhigh" || effort === "max")) {
+    return `model ${model} takes effort low, medium or high only`;
+  }
+  if (starts(NO_XHIGH) && effort === "xhigh") {
+    return `model ${model} takes effort low, medium, high or max, not xhigh`;
   }
   return null;
 }
