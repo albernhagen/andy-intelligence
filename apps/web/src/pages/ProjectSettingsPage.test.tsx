@@ -325,6 +325,32 @@ describe("project settings page", () => {
     });
   });
 
+  it("GivenAnyByDefault_WhenAndyPicksSmallOnlyThenAnySize_ThenTheLimitIsSavedThenCleared", async () => {
+    const h = await withProjects("/p/ai/settings");
+    const automation = await open(h, "Automation");
+    const group = automation.getByRole("radiogroup", { name: "Largest auto-build size" });
+    expect(picked(group)).toBe("Any size");
+    expect(optionNames(group)).toEqual([
+      "Any size",
+      "Small only",
+      "Small and medium",
+      "Any sized ticket",
+    ]);
+
+    await h.user.click(within(group).getByRole("radio", { name: /^Small only/ }));
+    await waitFor(async () =>
+      expect((await h.tracker.getProject("ai"))?.autoBuildMaxSize).toBe("S"),
+    );
+    await waitFor(() => expect(picked(group)).toBe("Small only"));
+
+    await h.user.click(within(group).getByRole("radio", { name: /^Any size(?!d)/ }));
+    await waitFor(async () =>
+      expect((await h.tracker.getProject("ai"))?.autoBuildMaxSize).toBeNull(),
+    );
+    // The setting never turns auto-build on.
+    expect((await h.tracker.getProject("ai"))?.autoBuild).toBe(false);
+  });
+
   it("GivenAProject_WhenAndyChangesSettings_ThenEachSavesThroughThePatchAndShowsTheSavedValue", async () => {
     const h = await withProjects("/p/ai/settings");
 
