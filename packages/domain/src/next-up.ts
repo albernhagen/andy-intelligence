@@ -14,6 +14,7 @@ import { MAX_BUILD_RUNS_PER_TICKET, isAndysWork, unfinishedBlockers } from "./bu
 import {
   MAX_ACTIVE_RUNS_AT_WARN,
   MAX_ACTIVE_RUNS_GLOBAL,
+  MAX_ACTIVE_RUNS_QUOTA_UNKNOWN,
   MAX_PRS_WAITING_PER_PROJECT,
   isInFlight,
   mayDispatch,
@@ -121,7 +122,7 @@ export function idleText(reason: DispatchIdleReason, project: Pick<Project, "run
     case "project_cap":
       return `Auto-build is at the project's dial (${plural(project.runsAtOnce, "agent task")} at once)`;
     case "global_cap":
-      return `Auto-build is at the global cap (${MAX_ACTIVE_RUNS_GLOBAL} agent tasks at once)`;
+      return `Auto-build is at the global cap (${MAX_ACTIVE_RUNS_GLOBAL} agent tasks at once across projects, ${MAX_ACTIVE_RUNS_QUOTA_UNKNOWN} until a run reports quota)`;
     case "prs_waiting_cap":
       return `Auto-build is idle: ${MAX_PRS_WAITING_PER_PROJECT} PRs wait for Andy`;
     case "quota_reserve":

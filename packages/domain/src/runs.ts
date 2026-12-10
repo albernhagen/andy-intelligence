@@ -42,6 +42,7 @@ import {
   type RunUsage,
   type ProviderKey,
   type QuotaLevel,
+  type QuotaStore,
   type Deployment,
   type VerifyTarget,
   VERIFY_LIMITS,
@@ -81,7 +82,7 @@ import { groupableBlocker, type PlatformFixer } from "./platform-fixes";
 import { rankBetween } from "./ranks";
 import { buildBaseBranch } from "./night-branch";
 import type { EpicMode } from "./epic-mode";
-import { MAX_ACTIVE_RUNS_GLOBAL, isInFlight, wasDispatched } from "./dispatch-caps";
+import { globalCap, isInFlight, wasDispatched } from "./dispatch-caps";
 import { highestAdrOnDefaultBranch } from "./adr-numbers";
 import { blockingRun, editingRuns, runTouches } from "./dispatch-conflicts";
 import { isDispatchable, resolveWorker } from "./worker";
@@ -152,7 +153,12 @@ import {
   type ProjectTaskResults,
 } from "./project-tasks";
 import type { SpendGate } from "./spend-gate";
-import { chooseRoute, routeAvailability } from "./route-fallback";
+import {
+  chooseRoute,
+  dispatchQuotaLevel,
+  routeAvailability,
+  subscriptionQuotaLevels,
+} from "./route-fallback";
 import { PLAIN_WRITING_RULE } from "./plain-writing";
 import { evalOutputProblem, evalTicket } from "./task-eval-runs";
 
@@ -435,6 +441,7 @@ export class RunService {
           checks,
         )
       : await this.promptFor(c.step as StartableStep, ticket, repo, [], null, null, checks);
+    const cap = await this.globalCapFor(project.id);
     const everywhere = await this.inFlightEverywhere();
     const counts = c.step !== "fix";
     if (
@@ -447,7 +454,7 @@ export class RunService {
         `project ${project.key} is at its agent-tasks-at-once dial`,
       );
     }
-    if (everywhere.length >= MAX_ACTIVE_RUNS_GLOBAL) {
+    if (everywhere.length >= cap) {
       throw new DomainError("run_limit", "the cap on agent tasks across all projects is reached");
     }
     const run = await this.runs.create({
@@ -471,7 +478,7 @@ export class RunService {
     });
     const after = await this.inFlightEverywhere();
     const won =
-      after.slice(0, MAX_ACTIVE_RUNS_GLOBAL).some((r) => r.id === run.id) &&
+      after.slice(0, cap).some((r) => r.id === run.id) &&
       (!counts ||
         after
           .filter((r) => r.projectId === project.id)
@@ -483,6 +490,25 @@ export class RunService {
       throw new DomainError("run_limit", `project ${project.key} has no free agent task slot`);
     }
     return this.dispatchRun(run, null, repo, `Started an eval task (${run.route.model})`);
+  }
+
+  /** AI-722 (ADR-0248): subscription quota readings; null: quota reads unknown. */
+  private quota: Pick<QuotaStore, "latest"> | null = null;
+
+  /** Wired after construction: the cap across projects follows quota (`globalCap`). */
+  setQuota(quota: Pick<QuotaStore, "latest"> | null): void {
+    this.quota = quota;
+  }
+
+  /**
+   * The cap on agent tasks across all projects for a start in `projectId` (AI-722, ADR-0248): 8
+   * while the project's subscriptions read `ok`, 4 otherwise, so every start, by hand or
+   * automatic, needs a fresh reading with room to go past the old cap.
+   */
+  async globalCapFor(projectId: string): Promise<number> {
+    const routing = await this.routingOf(projectId);
+    const levels = await subscriptionQuotaLevels(this.quota, routing, this.now());
+    return globalCap(dispatchQuotaLevel(levels, routing.providers));
   }
 
   /** The refine gate with this service's tracker, clock and night launches. */
@@ -608,6 +634,7 @@ export class RunService {
     }
     const sameStep = (r: Run) => r.ticketId === null && r.step === step;
     const everywhere = await this.inFlightEverywhere();
+    const cap = await this.globalCapFor(projectId);
     const active = everywhere.filter((r) => r.projectId === projectId);
     if (active.some(sameStep)) {
       throw new DomainError(
@@ -622,9 +649,9 @@ export class RunService {
         [`limit: ${project.runsAtOnce}`],
       );
     }
-    if (everywhere.length >= MAX_ACTIVE_RUNS_GLOBAL) {
+    if (everywhere.length >= cap) {
       throw new DomainError("run_limit", "the cap on agent tasks across all projects is reached", [
-        `limit: ${MAX_ACTIVE_RUNS_GLOBAL}`,
+        `limit: ${cap}`,
       ]);
     }
     const limits = PROJECT_TASK_LIMITS[step];
@@ -644,7 +671,7 @@ export class RunService {
     const after = await this.inFlightEverywhere();
     const inProject = after.filter((r) => r.projectId === projectId);
     const won =
-      after.slice(0, MAX_ACTIVE_RUNS_GLOBAL).some((r) => r.id === run.id) &&
+      after.slice(0, cap).some((r) => r.id === run.id) &&
       inProject
         .filter(countsForDial)
         .slice(0, project.runsAtOnce)
@@ -703,6 +730,7 @@ export class RunService {
       throw new DomainError("run_limit", `a plan-epic task for ${epic.key} is in flight`);
     }
     const everywhere = await this.inFlightEverywhere();
+    const cap = await this.globalCapFor(projectId);
     const active = everywhere.filter((r) => r.projectId === projectId);
     if (active.filter(countsForDial).length >= project.runsAtOnce) {
       throw new DomainError(
@@ -711,9 +739,9 @@ export class RunService {
         [`limit: ${project.runsAtOnce}`],
       );
     }
-    if (everywhere.length >= MAX_ACTIVE_RUNS_GLOBAL) {
+    if (everywhere.length >= cap) {
       throw new DomainError("run_limit", "the cap on agent tasks across all projects is reached", [
-        `limit: ${MAX_ACTIVE_RUNS_GLOBAL}`,
+        `limit: ${cap}`,
       ]);
     }
     const run = await this.runs.create({
@@ -731,7 +759,7 @@ export class RunService {
     const after = await this.inFlightEverywhere();
     const inProject = after.filter((r) => r.projectId === projectId);
     const won =
-      after.slice(0, MAX_ACTIVE_RUNS_GLOBAL).some((r) => r.id === run.id) &&
+      after.slice(0, cap).some((r) => r.id === run.id) &&
       inProject
         .filter(countsForDial)
         .slice(0, project.runsAtOnce)
@@ -782,6 +810,7 @@ export class RunService {
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
     const start = await tasks.prepareTask(project, milestoneId, repo, auto);
     const everywhere = await this.inFlightEverywhere();
+    const cap = await this.globalCapFor(projectId);
     const active = everywhere.filter((r) => r.projectId === projectId);
     if (active.filter(countsForDial).length >= project.runsAtOnce) {
       throw new DomainError(
@@ -790,9 +819,9 @@ export class RunService {
         [`limit: ${project.runsAtOnce}`],
       );
     }
-    if (everywhere.length >= MAX_ACTIVE_RUNS_GLOBAL) {
+    if (everywhere.length >= cap) {
       throw new DomainError("run_limit", "the cap on agent tasks across all projects is reached", [
-        `limit: ${MAX_ACTIVE_RUNS_GLOBAL}`,
+        `limit: ${cap}`,
       ]);
     }
     const limits = MILESTONE_REVIEW_RUN;
@@ -810,7 +839,7 @@ export class RunService {
     const after = await this.inFlightEverywhere();
     const inProject = after.filter((r) => r.projectId === projectId);
     const won =
-      after.slice(0, MAX_ACTIVE_RUNS_GLOBAL).some((r) => r.id === run.id) &&
+      after.slice(0, cap).some((r) => r.id === run.id) &&
       inProject
         .filter(countsForDial)
         .slice(0, project.runsAtOnce)
@@ -882,6 +911,7 @@ export class RunService {
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
     const step = WEEKLY_REVIEW_STEPS[type];
     const everywhere = await this.inFlightEverywhere();
+    const cap = await this.globalCapFor(projectId);
     const active = everywhere.filter((r) => r.projectId === projectId);
     if (active.some((r) => r.step === step)) {
       throw new DomainError("run_limit", `a ${step} task for ${project.key} is in flight`);
@@ -893,9 +923,9 @@ export class RunService {
         [`limit: ${project.runsAtOnce}`],
       );
     }
-    if (everywhere.length >= MAX_ACTIVE_RUNS_GLOBAL) {
+    if (everywhere.length >= cap) {
       throw new DomainError("run_limit", "the cap on agent tasks across all projects is reached", [
-        `limit: ${MAX_ACTIVE_RUNS_GLOBAL}`,
+        `limit: ${cap}`,
       ]);
     }
     const run = await this.runs.create({
@@ -913,7 +943,7 @@ export class RunService {
     const after = await this.inFlightEverywhere();
     const inProject = after.filter((r) => r.projectId === projectId);
     const won =
-      after.slice(0, MAX_ACTIVE_RUNS_GLOBAL).some((r) => r.id === run.id) &&
+      after.slice(0, cap).some((r) => r.id === run.id) &&
       inProject
         .filter(countsForDial)
         .slice(0, project.runsAtOnce)
@@ -976,6 +1006,7 @@ export class RunService {
     }
     const sameStep = (r: Run) => r.ticketId === null && r.step === "summarize";
     const everywhere = await this.inFlightEverywhere();
+    const cap = await this.globalCapFor(projectId);
     const active = everywhere.filter((r) => r.projectId === projectId);
     if (active.some(sameStep)) {
       throw new DomainError(
@@ -989,7 +1020,7 @@ export class RunService {
         `project ${project.key} is at its agent-tasks-at-once dial`,
       );
     }
-    if (everywhere.length >= MAX_ACTIVE_RUNS_GLOBAL) {
+    if (everywhere.length >= cap) {
       throw new DomainError("run_limit", "the cap on agent tasks across all projects is reached");
     }
     const run = await this.runs.create({
@@ -1008,7 +1039,7 @@ export class RunService {
     const after = await this.inFlightEverywhere();
     const inProject = after.filter((r) => r.projectId === projectId);
     const won =
-      after.slice(0, MAX_ACTIVE_RUNS_GLOBAL).some((r) => r.id === run.id) &&
+      after.slice(0, cap).some((r) => r.id === run.id) &&
       inProject
         .filter(countsForDial)
         .slice(0, project.runsAtOnce)
@@ -1082,6 +1113,7 @@ export class RunService {
     }
     const sameStep = (r: Run) => r.ticketId === null && r.step === "verify";
     const everywhere = await this.inFlightEverywhere();
+    const cap = await this.globalCapFor(projectId);
     const active = everywhere.filter((r) => r.projectId === projectId);
     if (active.some(sameStep)) {
       throw new DomainError(
@@ -1095,7 +1127,7 @@ export class RunService {
         `project ${project.key} is at its agent-tasks-at-once dial`,
       );
     }
-    if (everywhere.length >= MAX_ACTIVE_RUNS_GLOBAL) {
+    if (everywhere.length >= cap) {
       throw new DomainError("run_limit", "the cap on agent tasks across all projects is reached");
     }
     const run = await this.runs.create({
@@ -1114,7 +1146,7 @@ export class RunService {
     const after = await this.inFlightEverywhere();
     const inProject = after.filter((r) => r.projectId === projectId);
     const won =
-      after.slice(0, MAX_ACTIVE_RUNS_GLOBAL).some((r) => r.id === run.id) &&
+      after.slice(0, cap).some((r) => r.id === run.id) &&
       inProject
         .filter(countsForDial)
         .slice(0, project.runsAtOnce)
@@ -1211,6 +1243,7 @@ export class RunService {
     const repo = project.repos[0];
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
     const everywhere = await this.inFlightEverywhere();
+    const cap = await this.globalCapFor(projectId);
     const active = everywhere.filter((r) => r.projectId === projectId);
     if (active.some((r) => r.ticketId === ticketId)) {
       throw new DomainError("run_limit", `${ticket.key} already has an agent task in flight`);
@@ -1222,9 +1255,9 @@ export class RunService {
         [`limit: ${project.runsAtOnce}`, ...active.map((r) => `agent task ${r.id} (${r.status})`)],
       );
     }
-    if (everywhere.length >= MAX_ACTIVE_RUNS_GLOBAL) {
+    if (everywhere.length >= cap) {
       throw new DomainError("run_limit", "the cap on agent tasks across all projects is reached", [
-        `limit: ${MAX_ACTIVE_RUNS_GLOBAL}`,
+        `limit: ${cap}`,
       ]);
     }
 
@@ -1288,7 +1321,7 @@ export class RunService {
     const after = await this.inFlightEverywhere();
     const inProject = after.filter((r) => r.projectId === projectId);
     const won =
-      after.slice(0, MAX_ACTIVE_RUNS_GLOBAL).some((r) => r.id === run.id) &&
+      after.slice(0, cap).some((r) => r.id === run.id) &&
       inProject
         .filter(countsForDial)
         .slice(0, project.runsAtOnce)
@@ -1314,7 +1347,7 @@ export class RunService {
       await this.fail(run.id, "another agent task started at the same time");
       throw new DomainError("run_limit", `project ${project.key} has no free agent task slot`, [
         `dial: ${project.runsAtOnce}`,
-        `global cap: ${MAX_ACTIVE_RUNS_GLOBAL}`,
+        `global cap: ${cap}`,
       ]);
     }
     if (opts.night) {
@@ -1378,10 +1411,11 @@ export class RunService {
       );
     }
     const everywhere = await this.inFlightEverywhere();
+    const cap = await this.globalCapFor(projectId);
     if (everywhere.some((r) => r.projectId === projectId && r.ticketId === ticketId)) {
       throw new DomainError("run_limit", `${ticket.key} already has an agent task in flight`);
     }
-    if (everywhere.length >= MAX_ACTIVE_RUNS_GLOBAL) {
+    if (everywhere.length >= cap) {
       throw new DomainError("run_limit", "the cap on agent tasks across all projects is reached");
     }
     const build = await this.routeFor(await this.withEpic(ticket), "sync");
@@ -1411,7 +1445,7 @@ export class RunService {
     });
     const after = await this.inFlightEverywhere();
     const won =
-      after.slice(0, MAX_ACTIVE_RUNS_GLOBAL).some((r) => r.id === run.id) &&
+      after.slice(0, cap).some((r) => r.id === run.id) &&
       after.find((r) => r.projectId === projectId && r.ticketId === ticketId)?.id === run.id;
     if (!won) {
       await this.fail(run.id, "another agent task started at the same time");
@@ -1455,10 +1489,11 @@ export class RunService {
     const repo = project.repos[0];
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
     const everywhere = await this.inFlightEverywhere();
+    const cap = await this.globalCapFor(projectId);
     if (everywhere.some((r) => r.projectId === projectId && r.ticketId === ticketId)) {
       throw new DomainError("run_limit", `${ticket.key} already has an agent task in flight`);
     }
-    if (everywhere.length >= MAX_ACTIVE_RUNS_GLOBAL) {
+    if (everywhere.length >= cap) {
       throw new DomainError("run_limit", "the cap on agent tasks across all projects is reached");
     }
     const build = await this.routeFor(await this.withEpic(ticket), "fix");
@@ -1482,7 +1517,7 @@ export class RunService {
     });
     const after = await this.inFlightEverywhere();
     const won =
-      after.slice(0, MAX_ACTIVE_RUNS_GLOBAL).some((r) => r.id === run.id) &&
+      after.slice(0, cap).some((r) => r.id === run.id) &&
       after.find((r) => r.projectId === projectId && r.ticketId === ticketId)?.id === run.id;
     if (!won) {
       await this.fail(run.id, "another agent task started at the same time");

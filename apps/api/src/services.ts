@@ -745,6 +745,7 @@ export function createServices(raw: AppDeps): Services {
       freedBy: projectId,
       listProjects: () => deps.tracker.listProjects(),
       globalActive: async () => (await runs.activeCounts(projectId)).global,
+      globalCap: () => runs.globalCapFor(projectId),
       // One project's failure must not keep the slot from the projects after it.
       dispatch: (id, wakeWaiters) =>
         dispatchNext(id, wakeWaiters).then(
@@ -810,6 +811,7 @@ export function createServices(raw: AppDeps): Services {
     now,
   );
   runs.setPlatformFixer(platformFixes);
+  runs.setQuota(deps.quota ?? null);
   // AI-700 (ADR-0245): task eval runs read their cases from the platform repo and start each
   // case as an eval task through `runs`, which tells them when it ends.
   const taskEvals = deps.taskEvals

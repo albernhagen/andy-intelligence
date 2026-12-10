@@ -22,7 +22,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { AGENT_BRANCH, mayBeAgentBranch, type ChecksRunning } from "./check-delivery";
-import { MAX_ACTIVE_RUNS_GLOBAL, atWarnCap, isInFlight, wasDispatched } from "./dispatch-caps";
+import { atGlobalCap, atWarnCap, isInFlight, wasDispatched } from "./dispatch-caps";
 import { REVIEW_CHECKS } from "./gate";
 import { quotaStatus, readingsForDispatch } from "./quota";
 import type { RunService } from "./runs";
@@ -70,7 +70,7 @@ export function mayFix(
 ): "start" | FixWaitReason {
   if (!project.buildEnabled) return "builds_off";
   if (project.paused) return "paused";
-  if (counts.globalActive >= MAX_ACTIVE_RUNS_GLOBAL) return "global_cap";
+  if (atGlobalCap(counts)) return "global_cap";
   if (counts.quotaLevel === "pause") return "quota_reserve";
   if (atWarnCap(counts)) return "quota_warn";
   if (counts.ticketBusy) return "ticket_busy";

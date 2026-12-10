@@ -374,8 +374,43 @@ function risks(output, tooling) {
   if (failed > 0) out.push(`- **${failed} of the agent's checks failed:** see How verified.`);
   if (tooling.length > 0)
     out.push("- **Changes tooling or dependency files:** see the warning above.");
+  const open = selfReview(output)?.open.length ?? 0;
+  if (open > 0) out.push(`- **${open} pre-push review findings left open:** see How verified.`);
   if (!output) out.push("- Unknown: the run returned no structured result; read the diff.");
   return out.length > 0 ? out : ["None reported by the run."];
+}
+
+/** A whole count from 0 to 100, else null (the result is agent JSON, read leniently). */
+function reviewCount(n) {
+  return Number.isInteger(n) && n >= 0 && n <= 100 ? n : null;
+}
+
+/**
+ * The build's review of its own diff (AI-724, build.md step 5), or null when the result has none
+ * or it is malformed: its counts and at most 10 open findings.
+ */
+export function selfReview(output) {
+  const r = output?.selfReview;
+  if (r === null || typeof r !== "object") return null;
+  const findings = reviewCount(r.findings);
+  const fixed = reviewCount(r.fixed);
+  if (findings === null || fixed === null) return null;
+  const open = Array.isArray(r.open)
+    ? r.open.filter((f) => typeof f === "string" && f.trim() !== "").slice(0, 10)
+    : [];
+  return { findings, fixed, open };
+}
+
+/** The How verified line for the pre-push review, then each finding it left open. */
+function selfReviewLines(output) {
+  if (!output) return [];
+  const r = selfReview(output);
+  if (!r) return ["- Pre-push review: not reported by the run.", ""];
+  return [
+    `- Pre-push review: ${r.findings} findings, ${r.fixed} fixed.`,
+    ...r.open.map((f) => `  - Open: ${neutralize(f.slice(0, 500)).replace(/\s+/g, " ")}`),
+    "",
+  ];
 }
 
 /**
@@ -445,6 +480,7 @@ export function pullRequest({
     "",
     `## ${PR_SECTION_HEADINGS[2]}`,
     "",
+    ...selfReviewLines(output),
     ...verification,
   ];
   if (output) {

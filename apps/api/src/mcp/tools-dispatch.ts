@@ -1,4 +1,4 @@
-import { Project } from "@andy/contracts";
+import { Project, RUNS_AT_ONCE_MAX, RUNS_AT_ONCE_UNKNOWN_QUOTA_MAX } from "@andy/contracts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
@@ -16,7 +16,9 @@ const ProjectKey = z
 
 const RunsAtOnceInput = {
   project: ProjectKey,
-  runs: Project.shape.runsAtOnce.unwrap().describe("Agent tasks at once in this project: 1 to 4."),
+  runs: Project.shape.runsAtOnce
+    .unwrap()
+    .describe(`Agent tasks at once in this project: 1 to ${RUNS_AT_ONCE_MAX}.`),
 };
 
 const PausedInput = {
@@ -30,8 +32,7 @@ export function registerDispatchTools(server: McpServer, deps: ToolDeps, run: Ru
   server.registerTool(
     "set_runs_at_once",
     {
-      description:
-        "Sets how many agent tasks a project may have in flight at once: 1 to 4, default 2. Applies to the next auto-build decision; a global cap across projects still holds.",
+      description: `Sets how many agent tasks a project may have in flight at once: 1 to ${RUNS_AT_ONCE_MAX}, default 2. Applies to the next auto-build decision. All projects together still run at most ${RUNS_AT_ONCE_MAX} at once, ${RUNS_AT_ONCE_UNKNOWN_QUOTA_MAX} until a run reports subscription quota, and 1 once quota passes the warn level.`,
       inputSchema: RunsAtOnceInput,
       annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
