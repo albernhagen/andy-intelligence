@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { Buffer } from "node:buffer";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -266,5 +266,82 @@ describe("agent-review-prepare: Carry step", () => {
     const lines = carryStep(r, r.commit(r.bot, "not a merge"));
     expect(lines[0]).toBe("mode=unavailable");
     expect(lines.some((l) => l.startsWith("allowed-bots="))).toBe(false);
+  });
+});
+
+// Runs the "Prepare review inputs" step as written for a merge review (ADR-0281), `gh` stubbed to
+// return `previous` as this role's earlier comment.
+describe("agent-review-prepare: Prepare step, merge review", () => {
+  function prepStep(r, head, previous) {
+    const tmp = mkdtempSync(join(tmpdir(), "prep-step-"));
+    writeFileSync(join(tmp, "previous.md"), previous);
+    writeFileSync(
+      join(tmp, "gh"),
+      `#!/bin/sh\ncase "$*" in *github-actions*) cat "${join(tmp, "previous.md")}" ;; esac\n`,
+    );
+    chmodSync(join(tmp, "gh"), 0o755);
+    const output = join(tmp, "output");
+    writeFileSync(output, "");
+    const result = spawnSync(
+      "bash",
+      [
+        "-eo",
+        "pipefail",
+        "-c",
+        runScript(join(ROOT, "platform/actions/agent-review-prepare"), "Prepare review inputs"),
+      ],
+      {
+        cwd: r.dir,
+        encoding: "utf8",
+        env: {
+          ...cleanGitEnv(),
+          PATH: `${tmp}:${process.env.PATH}`,
+          GITHUB_OUTPUT: output,
+          GITHUB_REPOSITORY: "o/r",
+          PR: "1",
+          BASE_REF: "main",
+          HEAD_SHA: head,
+          PR_BODY: "",
+          PR_AUTHOR: "dev",
+          PR_ASSOC: "OWNER",
+          PROCEDURE: "platform/procedures/adversarial-review.md",
+          SCHEMA: "platform/procedures/adversarial-review.schema.json",
+          CONTEXT_FILES: "",
+          MARKER: "<!-- adversarial-review -->",
+          INCREMENTAL: "true",
+          BASELINE: ROOT,
+          LOCAL: "false",
+          MERGE_REVIEW: "true",
+        },
+      },
+    );
+    expect(result.status, result.stderr).toBe(0);
+    return join(r.dir, ".review");
+  }
+
+  /** The App merges main into the PR, resolving a conflict on other.js its own way. */
+  function conflictMerge(r) {
+    r.write("other.js", "a\nPR side\n");
+    const reviewed = r.commit(r.dev, "pr touches other.js");
+    r.bot(["merge", "-q", "--no-ff", "--no-commit", "-s", "ours", "main"]);
+    r.write("other.js", "a\nresolved by the App\n");
+    return { reviewed, head: r.commit(r.bot, "Merge branch 'main' into pr") };
+  }
+
+  it("GivenTheLastReviewCoveredTheMergesFirstParent_WhenPrepared_ThenTheMergeResolutionIsGiven", () => {
+    const r = repo();
+    const { reviewed, head } = conflictMerge(r);
+    const dir = prepStep(r, head, verdict(reviewed, "❌ Adversarial review: 1 blocker"));
+    const diff = readFileSync(join(dir, "merge-resolution.diff"), "utf8");
+    expect(diff).toContain("resolved by the App");
+    expect(existsSync(join(dir, "new-commits.diff"))).toBe(false);
+  });
+
+  it("GivenTheLastReviewWasOfAnotherCommit_WhenPrepared_ThenTheWholePrIsReviewed", () => {
+    const r = repo();
+    const { head } = conflictMerge(r);
+    const dir = prepStep(r, head, verdict(r.reviewed));
+    expect(existsSync(join(dir, "merge-resolution.diff"))).toBe(false);
+    expect(existsSync(join(dir, "new-commits.diff"))).toBe(false);
   });
 });
