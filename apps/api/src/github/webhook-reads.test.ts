@@ -1,4 +1,9 @@
 import {
+  InMemoryDeploymentStore,
+  InMemoryMergeQueueStore,
+  InMemoryPrOutcomeStore,
+  InMemoryProjectVersions,
+  InMemoryReviewFindingSource,
   InMemoryCodeEventLog,
   InMemoryCodeHost,
   InMemoryCodeHostConnectionStore,
@@ -22,7 +27,7 @@ const SECRET = "test-webhook-secret";
 const REPO = "albernhagen/andy-intelligence";
 const repository = { full_name: REPO, default_branch: "main" };
 
-async function setup(tickets: number) {
+async function setup(tickets: number, production = false) {
   const raw = new InMemoryWorkTracker();
   await raw.createProject({ name: "andy-intelligence", key: "AI", repos: [REPO] });
   for (let i = 0; i < tickets; i++) {
@@ -83,6 +88,16 @@ async function setup(tickets: number) {
       codeHostFor: () => countedHost,
       events: events.store,
     },
+    // AI-710: the stores production wires, which the webhook reads through the read meter.
+    ...(production
+      ? {
+          projectVersions: new InMemoryProjectVersions(),
+          mergeQueues: new InMemoryMergeQueueStore(),
+          prOutcomes: new InMemoryPrOutcomeStore(),
+          reviewFindings: new InMemoryReviewFindingSource(),
+          deployments: new InMemoryDeploymentStore(),
+        }
+      : {}),
   });
   let n = 0;
   const deliver = async (event: string, payload: unknown) => {
@@ -240,5 +255,37 @@ describe("webhook reads per delivery (AI-315)", () => {
     s.reset();
     await s.deliver("check_run", checkRun("completed", "completed", "success"));
     expect(s.hostCalls).toContain("getPullRequest");
+  });
+
+  it("GivenProductionStores_WhenADeliveryChangesNoTicketOrTask_ThenTheRequestReadsAtMostTwoDocuments", async () => {
+    // AI-710: every read the request makes, as the read log counts it.
+    const lines: Record<string, unknown>[] = [];
+    vi.spyOn(console, "log").mockImplementation((l: unknown) => {
+      try {
+        lines.push(JSON.parse(String(l)) as Record<string, unknown>);
+      } catch {
+        // not JSON
+      }
+    });
+    const s = await setup(50, true);
+    await s.deliver("check_run", checkRun("created", "queued", null));
+    // The story's PR is open and linked: it waits in Ready for review.
+    expect((await s.deliver("pull_request", pullRequest(s.story.key))).status).toBe(200);
+    const unchanged: [string, string, unknown][] = [
+      ...CASES.slice(0, 5).map(([n, e, p]) => [n, e, p(s.story.key)] as [string, string, unknown]),
+      [
+        "pull_request synchronize",
+        "pull_request",
+        { ...pullRequest(s.story.key), action: "synchronize" },
+      ],
+      ["pull_request labeled", "pull_request", { ...pullRequest(s.story.key), action: "labeled" }],
+      ["pull_request edited", "pull_request", { ...pullRequest(s.story.key), action: "edited" }],
+    ];
+    for (const [name, event, payload] of unchanged) {
+      lines.length = 0;
+      expect((await s.deliver(event, payload)).status, name).toBe(200);
+      const line = lines.find((l) => l.message === "request reads");
+      expect(Number(line?.reads ?? 0), name).toBeLessThanOrEqual(2);
+    }
   });
 });

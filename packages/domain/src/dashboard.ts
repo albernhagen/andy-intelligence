@@ -16,6 +16,7 @@ import {
 } from "@andy/contracts";
 import { round, sumRunDays, type DashboardRunDays } from "./dashboard-days";
 import type { DashboardStageMoves } from "./dashboard-stage-moves";
+import type { ProjectReadCache } from "./project-versions";
 import { ProjectTickets } from "./ticket-snapshots";
 
 /**
@@ -201,6 +202,14 @@ function percentile(samples: readonly number[], p: number): number | null {
   return sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)]!;
 }
 
+/**
+ * A cached dashboard's name: its weeks and first day. The window ends now, but the figures are
+ * per day and week, so an answer a few minutes old (the cache's age cap) shows the same.
+ */
+function viewKey(window: DashboardWindow): string {
+  return `dashboard:${window.weeks}:${window.from.toISOString()}`;
+}
+
 /** Gathers one project's dashboard data, or every project's, under the read caps. */
 export class DashboardReader {
   constructor(
@@ -211,17 +220,37 @@ export class DashboardReader {
     private readonly stageMoves: Pick<DashboardStageMoves, "forTickets">,
     /** AI-318: the project's tickets through the snapshot, so a call reads only what changed. */
     private readonly tickets: ProjectTickets = new ProjectTickets(tracker),
+    /**
+     * AI-710: figures kept per project counter (all projects: the all-projects counter, per
+     * caller), so a repeat call with nothing changed reads one document. Null: every call reads.
+     */
+    private readonly cache: Pick<ProjectReadCache, "get" | "allProjects"> | null = null,
   ) {}
 
   async project(projectId: string, window: DashboardWindow): Promise<ProjectDashboard> {
-    const project = await this.tracker.getProject(projectId);
-    if (!project) throw notFound("project", projectId);
-    const data = await this.read(project, window);
-    return { projectId: project.id, key: project.key, ...dashboardFigures(window, data) };
+    const load = async () => {
+      const project = await this.tracker.getProject(projectId);
+      if (!project) throw notFound("project", projectId);
+      const data = await this.read(project, window);
+      return { projectId: project.id, key: project.key, ...dashboardFigures(window, data) };
+    };
+    return this.cache ? this.cache.get(projectId, viewKey(window), load) : load();
   }
 
-  /** Projects are read one after another. `canRead` leaves out projects the caller may not read, before the project cap (AI-295). */
+  /**
+   * Projects are read one after another. `canRead` leaves out projects the caller may not read,
+   * before the project cap (AI-295); `caller` names them, so a cached answer is only theirs.
+   */
   async all(
+    window: DashboardWindow,
+    canRead: (projectId: string) => Promise<boolean>,
+    caller: string,
+  ): Promise<Dashboard> {
+    const load = () => this.readAll(window, canRead);
+    return this.cache ? this.cache.allProjects(`${viewKey(window)}\u0000${caller}`, load) : load();
+  }
+
+  private async readAll(
     window: DashboardWindow,
     canRead: (projectId: string) => Promise<boolean>,
   ): Promise<Dashboard> {

@@ -6,6 +6,10 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { doraMetrics, type DoraDeployment, type DoraMetrics } from "./dora";
+import type { ProjectReadCache } from "./project-versions";
+
+/** Longest a cached DORA report is served (AI-710): a finished deploy shows within it. */
+export const DORA_CACHE_MAX_AGE_MS = 60_000;
 
 /**
  * A project's DORA report (AI-200: M6.15, ADR-0040) from its production deployment records
@@ -96,9 +100,20 @@ export class DoraReader {
     private readonly tracker: Pick<WorkTracker, "getProject">,
     private readonly deployments: Pick<DeploymentStore, "list" | "latestGood"> | null,
     private readonly now: () => Date = () => new Date(),
+    /**
+     * AI-710: a report kept per project counter, a minute at most (deploy records don't move
+     * the counter), so a repeat call reads one document. Null: every call reads.
+     */
+    private readonly cache: Pick<ProjectReadCache, "get"> | null = null,
   ) {}
 
   async report(projectId: string): Promise<DoraReport> {
+    return this.cache
+      ? this.cache.get(projectId, "dora", () => this.read(projectId), DORA_CACHE_MAX_AGE_MS)
+      : this.read(projectId);
+  }
+
+  private async read(projectId: string): Promise<DoraReport> {
     const project = await this.tracker.getProject(projectId);
     if (!project) throw notFound("project", projectId);
     const [records, latestGood] = this.deployments

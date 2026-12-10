@@ -533,7 +533,7 @@ describe("DashboardReader (AI-102)", () => {
     await seed(tracker, runs, "BB");
     await seed(tracker, runs, "AI");
 
-    const dash = await newReader(tracker, runs).all(window(), readAll);
+    const dash = await newReader(tracker, runs).all(window(), readAll, "user:a");
 
     expect(dash.projects.map((p) => p.key)).toEqual(["AI", "BB"]);
     expect(dash.projects[0]!.weeks.at(-1)!.cost.estimatedCostUsd).toBe(2);
@@ -550,7 +550,11 @@ describe("DashboardReader (AI-102)", () => {
     await seed(tracker, runs, "BB");
     await seed(tracker, runs, "AI");
 
-    const dash = await newReader(tracker, runs).all(window(), (id) => Promise.resolve(id !== "bb"));
+    const dash = await newReader(tracker, runs).all(
+      window(),
+      (id) => Promise.resolve(id !== "bb"),
+      "user:a",
+    );
 
     expect(dash.projects.map((p) => p.key)).toEqual(["AI"]);
     expect(dash.weeks.at(-1)!.cost).toMatchObject({ runs: 1, estimatedCostUsd: 2 });
@@ -562,7 +566,7 @@ describe("DashboardReader (AI-102)", () => {
       await tracker.createProject({ name: `P${i}`, key: `P${String(i).padStart(2, "0")}` });
     }
 
-    const dash = await newReader(tracker, new InMemoryRunStore()).all(window(), readAll);
+    const dash = await newReader(tracker, new InMemoryRunStore()).all(window(), readAll, "user:a");
 
     expect(dash.projects).toHaveLength(MAX_DASHBOARD_PROJECTS);
     expect(dash.partial).toEqual(["projects"]);
@@ -573,7 +577,7 @@ describe("DashboardReader (AI-102)", () => {
     const runs = new CappedRunStore();
     await seed(tracker, runs, "AI");
 
-    const dash = await newReader(tracker, runs).all(window(), readAll);
+    const dash = await newReader(tracker, runs).all(window(), readAll, "user:a");
 
     expect(dash.partial).toContain("cost");
     expect(dash.projects[0]!.partial).toContain("cost");
