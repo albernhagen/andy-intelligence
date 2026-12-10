@@ -306,6 +306,23 @@ export class CatchUps {
     return { view, started: true };
   }
 
+  /**
+   * Whether the manual update `ticketId` was opened for is done in the project's repos (its
+   * `doneIf` check holds): true, false, or null when the ticket isn't one or can't be told.
+   * Autopilot ends a manual update whose build found nothing to change with it (AI-718).
+   */
+  async doneFor(projectId: string, ticketId: string): Promise<boolean | null> {
+    const record = (await this.ledger.get(projectId))?.records.findLast(
+      (r) => r.ticketId === ticketId,
+    );
+    if (!record) return null;
+    const project = await this.tracker.getProject(projectId);
+    const entry = (await this.source.manifest())?.entries.find((e) => e.id === record.entryId);
+    if (!project || !entry) return null;
+    const fit = await this.fit(project, entry);
+    return fit === "unknown" ? null : fit === "done";
+  }
+
   /** Whether the entry applies to the project's repos, is already done, or can't be told. */
   private async fit(project: Project, entry: CatchUpEntry): Promise<Fit> {
     const repos = this.targets(project);

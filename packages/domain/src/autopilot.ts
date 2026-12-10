@@ -25,7 +25,8 @@ import { AUTOPILOT_ACTOR, requireCan } from "./permissions";
  * button. It acts as `autopilot`, which `can` lets do only `AUTOPILOT_ACTIONS`. Every action is
  * logged per project with an Undo; an undone item is never decided by Autopilot again. Capped
  * per project per day and per pass (ADR-0191). This slice (AI-717) decides config proposals by
- * their recommendation; later slices add failed-task restarts, moves, answers and approvals.
+ * their recommendation; AI-718 adds failed-task restarts (`AutopilotTasks`); later slices add
+ * moves, answers and approvals.
  */
 
 /** Caps on automatic actions (ADR-0191: automatic work is capped). */
@@ -49,6 +50,10 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
   kept_path: "It merges a file only you merge.",
   lands_unreviewed: "Accepting it would change a file that merges without your review.",
   goal_change: "It changes what the project is for.",
+  restarted_once:
+    "Autopilot already started this task again once in the last 24 hours after a change, and it failed again, so it waits for you: read the task log for why.",
+  sent_back_once:
+    "Its build found nothing to change again after refine re-read it, so it waits for you: close it or say what should change.",
 };
 
 /** What Autopilot does with one item: act, or leave it for Andy and say why. */
@@ -293,7 +298,7 @@ export class Autopilot {
       throw new DomainError("not_acceptable", "this action is already undone");
     }
     try {
-      await this.putBack(projectId, marked);
+      await this.putBack(projectId, marked, actor);
     } catch (err) {
       await this.store.update(projectId, (s) => ({
         state: {
@@ -309,8 +314,32 @@ export class Autopilot {
     return marked;
   }
 
+  /** Undo of a ticket action (AI-718): `AutopilotTasks.putBack`, set where both are built. */
+  private ticketUndo:
+    ((projectId: string, action: AutopilotAction, actor: EventActor) => Promise<void>) | null =
+    null;
+
+  onTicketUndo(
+    undo: (projectId: string, action: AutopilotAction, actor: EventActor) => Promise<void>,
+  ): void {
+    this.ticketUndo = undo;
+  }
+
+  /** Puts the item back for Andy; see `undo`. */
+  private async putBack(
+    projectId: string,
+    action: AutopilotAction,
+    actor: EventActor,
+  ): Promise<void> {
+    if (action.subject.type === "ticket") {
+      if (!this.ticketUndo) throw new DomainError("not_acceptable", "Undo of this action is off");
+      return this.ticketUndo(projectId, action, actor);
+    }
+    await this.putBackProposal(projectId, action);
+  }
+
   /** Puts a decided proposal back to pending for Andy; see `undo`. */
-  private async putBack(projectId: string, action: AutopilotAction): Promise<void> {
+  private async putBackProposal(projectId: string, action: AutopilotAction): Promise<void> {
     const change = await this.changes.get(action.subject.id);
     if (!change || change.status === "pending" || change.decidedBy !== AUTOPILOT_ACTOR) return;
     const newer = (await this.changes.listPending(projectId)).some(

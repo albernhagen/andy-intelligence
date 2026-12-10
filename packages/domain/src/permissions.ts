@@ -55,6 +55,10 @@ export const AUTOPILOT_ACTOR = "autopilot" satisfies EventActor;
  */
 export const AUTOPILOT_ACTIONS: ReadonlySet<OwnerAction> = new Set<OwnerAction>([
   "decide_config_change",
+  // AI-718 (ADR-0258): restart a failed task after a change (automatic, so the per-ticket run
+  // caps and spend caps hold), and end a manual update whose build found nothing to change.
+  "start_run",
+  "force_move",
 ]);
 
 /** The stored actor before AI-19; read as the owner forever (no migration). */

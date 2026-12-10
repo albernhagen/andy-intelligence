@@ -290,6 +290,10 @@ export interface RunResult {
   executorError?: string | null;
 }
 
+/** A build's error when it finished with a valid result and no PR (AI-718 reads it). */
+export const NO_PULL_REQUEST_ERROR =
+  "It finished without opening a pull request (no changes, or the PR couldn't be opened).";
+
 /** Refine's `sentBackReason` after a build failed its checks twice (AI-654): ≤ 300 characters. */
 export function sentBackLine(evidence: string): string {
   const line = `Its build failed its checks twice: ${evidence.replace(/\s+/g, " ").trim()}`;
@@ -2583,8 +2587,7 @@ export class RunService {
         log("WARNING", "build result rejected", { runId: run.id, issues });
       error = `Its result was rejected (${issues.join("; ")}).`;
     } else if (!pullRequest) {
-      error =
-        "It finished without opening a pull request (no changes, or the PR couldn't be opened).";
+      error = NO_PULL_REQUEST_ERROR;
     }
     const neededPackages = parsed.success ? parsed.data.neededPackages : [];
     // AI-386: the build stopped for packages its plan didn't name; that, not a missing PR, is why.

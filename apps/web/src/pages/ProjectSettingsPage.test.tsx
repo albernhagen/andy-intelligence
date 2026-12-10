@@ -196,6 +196,38 @@ describe("project settings page", () => {
     expect((await h.configChanges.get("c1"))?.status).toBe("pending");
   });
 
+  it("GivenARestartedTask_WhenAutopilotActivityShows_ThenItsTicketKeyIsALink", async () => {
+    const h = await withProjects("/p/ai/settings");
+    await h.autopilotLog.update("ai", () => ({
+      state: {
+        actions: [
+          {
+            id: "a2",
+            projectId: "ai",
+            kind: "restart_task",
+            subject: { type: "ticket", id: "t1", title: "AI-712: Fix main" },
+            reason: "Started the build task again: the platform was deployed after it failed.",
+            at: "2026-12-10T10:05:00.000Z",
+            pullRequest: null,
+            undoneAt: null,
+            undoneBy: null,
+            runId: "r2",
+          },
+        ],
+      },
+      result: null,
+    }));
+
+    const automation = await open(h, "Automation");
+    const row = await automation.findByRole("listitem", { name: "Autopilot action a2" });
+    expect(row.textContent).toContain("Started a failed task again: AI-712: Fix main");
+    expect(
+      within(row)
+        .getByRole("link", { name: /AI-712/ })
+        .getAttribute("href"),
+    ).toBe("/p/ai/t/AI-712");
+  });
+
   it("GivenStoredSettings_WhenThePageOpens_ThenEverySettingShowsItsValueByName", async () => {
     const h = renderApp("/p/ai/settings");
     await h.tracker.createProject({ name: "Andy Intelligence", key: "AI" });
