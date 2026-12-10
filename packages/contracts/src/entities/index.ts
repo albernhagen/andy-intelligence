@@ -156,7 +156,7 @@ export const Project = z.object({
   autoMerge: AutoMerge.default("none"),
   /**
    * ADR-0124: replaces `autoMerge`. Null (projects stored before it) reads through the ADR's
-   * mapping (`effectiveMergeMode`); new projects start at `low-risk`.
+   * mapping (`effectiveMergeMode`); new projects start at `all-clean` (Autopilot, ADR-0277).
    */
   mergeMode: MergeMode.nullable().default(null),
   ...projectDispatchFields,

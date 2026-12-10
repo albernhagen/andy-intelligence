@@ -340,6 +340,12 @@ export const PARITY: readonly ParityEntry[] = [
     note: "Except Builds: web only, ADR-0063 (Builds is set only in the app).",
   },
   {
+    action: "Read or set a project's Autonomy level (AI-776)",
+    routes: [`PUT ${P}/autonomy`],
+    tools: ["set_autonomy"],
+    note: "The level is read from the project's switches: GET the project (web) or get_project_settings `autonomy` (MCP). Over MCP a level may only tighten merge mode (ADR-0124).",
+  },
+  {
     action: "Project setup checklist",
     routes: [`GET ${P}/setup`],
     tools: ["project_setup"],

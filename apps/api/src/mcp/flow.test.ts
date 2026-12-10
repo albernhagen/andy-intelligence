@@ -242,6 +242,7 @@ describe("MCP OAuth flow (MCP SDK client)", () => {
       "set_auto_catch_up",
       "set_auto_plan",
       "set_auto_refine",
+      "set_autonomy",
       "set_autopilot",
       "set_baseline_item",
       "set_catch_up_skip",
