@@ -198,6 +198,7 @@ describe("TaskEvalService", () => {
       PLATFORM.fullName,
       clock,
       () => `e${++ids}`,
+      runStore,
     );
     runs.setTaskEvals(evals);
     ai = (await tracker.createProject({ name: "AI", key: "AI", repos: [PLATFORM.fullName] })).id;
@@ -391,6 +392,42 @@ describe("TaskEvalService", () => {
     await evals.start(ANDY, { cases: [] });
     await expect(evals.start(ANDY, { cases: [] })).rejects.toThrow(/already in flight/);
     expect(await evals.list(ANDY)).toHaveLength(1);
+  });
+
+  it("GivenACaseWhoseEndWasNeverRecorded_WhenTheNextRunStarts_ThenTheOldRunIsSettledFirst", async () => {
+    putCase(buildCase("a-build"));
+    const stuck = await evals.start(ANDY, { cases: [] });
+    runs.setTaskEvals(null); // the end is lost: nothing tells the eval run
+    expect(await report(await task(stuck.cases[0]!.runId!))).toBe("recorded");
+    runs.setTaskEvals(evals);
+    expect((await store.get(stuck.id))!.status).toBe("running");
+
+    now = new Date(now.getTime() + 60_000);
+    const next = await evals.start(ANDY, { cases: [] });
+
+    expect((await store.get(stuck.id))!).toMatchObject({
+      status: "finished",
+      cases: [{ state: "passed", turns: 12 }],
+    });
+    expect(next.status).toBe("running");
+  });
+
+  it("GivenTwoStartsAtOnce_WhenBothPassTheInFlightCheck_ThenTheLaterOneStopsBeforeACase", async () => {
+    putCase(buildCase("a-build"));
+    const first = await evals.start(ANDY, { cases: [] });
+    now = new Date(now.getTime() + 1000);
+    // The second start read the runs before the first one was written.
+    vi.spyOn(store, "listRecent").mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+
+    const second = await evals.start(ANDY, { cases: [] });
+
+    expect(second).toMatchObject({
+      status: "stopped",
+      cases: [{ state: "skipped", runId: null }],
+    });
+    expect(second.stopReason).toMatch(/started at the same time/);
+    expect((await store.get(first.id))!.status).toBe("running");
+    expect((await runStore.listActive(ai)).filter((r) => r.evalCase)).toHaveLength(1);
   });
 
   it("GivenMoreCasesThanTheCap_WhenStarted_ThenOnlyTheFirstFiveByIdRun", async () => {

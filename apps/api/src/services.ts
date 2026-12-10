@@ -807,6 +807,8 @@ export function createServices(raw: AppDeps): Services {
         deps.quota ?? null,
         PLATFORM_REPO,
         now,
+        undefined,
+        deps.runs,
       )
     : null;
   runs.setTaskEvals(taskEvals);

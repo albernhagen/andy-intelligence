@@ -7,6 +7,7 @@ import {
   type Project,
   type QuotaSource,
   type Run,
+  type RunStore,
   type StartTaskEvalsRequest,
   type TaskEvalCaseResult,
   type TaskEvalRun,
@@ -87,6 +88,8 @@ export function parseCase(id: string, text: string | null): LoadedCase {
 const QUOTA_STOP =
   "The subscription reached its 80% quota reserve, so the cases not started were skipped.";
 
+const RIVAL_STOP = "Another eval run started at the same time, so this one stopped.";
+
 export class TaskEvalService {
   constructor(
     private readonly store: TaskEvalStore,
@@ -98,6 +101,8 @@ export class TaskEvalService {
     private readonly casesRepo: string,
     private readonly now: () => Date = () => new Date(),
     private readonly newId: () => string = () => crypto.randomUUID(),
+    /** Reads a case's agent task, so a run whose end was never recorded can be settled. */
+    private readonly tasks: Pick<RunStore, "get"> | null = null,
   ) {}
 
   /** The latest runs, newest first. Owner only: they name every project's tickets. */
@@ -122,6 +127,7 @@ export class TaskEvalService {
         "nowhere to read the cases: connect GitHub first",
       );
     }
+    await this.settleEndedCases();
     const recent = await this.store.listRecent(TASK_EVAL_LIMITS.listed);
     if (recent.some((r) => r.status === "running")) {
       throw new DomainError("run_limit", "an eval run is already in flight: wait for it to end");
@@ -174,22 +180,81 @@ export class TaskEvalService {
       },
       null,
     );
+    // Two starts at once both pass the in-flight check: the later one (by time, then id) stops
+    // itself before starting a case, so one run is in flight.
+    const rivals = (await this.store.listRecent(TASK_EVAL_LIMITS.listed)).filter(
+      (r) => r.status === "running" && r.id !== run.id,
+    );
+    if (
+      rivals.some(
+        (r) => r.createdAt < run.createdAt || (r.createdAt === run.createdAt && r.id < run.id),
+      )
+    ) {
+      const stopped = this.stamp(run);
+      return this.store.put(
+        {
+          ...run,
+          status: "stopped",
+          stopReason: RIVAL_STOP,
+          cases: run.cases.map((c) => ({ ...c, state: "skipped", reason: RIVAL_STOP })),
+          updatedAt: stopped,
+          endedAt: stopped,
+        },
+        run.updatedAt,
+      );
+    }
     return this.advance(run);
+  }
+
+  /**
+   * Records each running case whose agent task already ended (or is gone), so a lost or
+   * conflicting end never leaves a run in flight for good and blocks every later run.
+   */
+  private async settleEndedCases(): Promise<void> {
+    if (!this.tasks) return;
+    const running = (await this.store.listRecent(TASK_EVAL_LIMITS.listed)).filter(
+      (r) => r.status === "running",
+    );
+    for (const run of running) {
+      for (const c of run.cases) {
+        if (c.state !== "running" || !c.runId) continue;
+        const task = await this.tasks.get(c.runId);
+        if (task && (task.status === "queued" || task.status === "running")) continue;
+        const runId = c.runId;
+        await this.record(run.id, c.caseId, runId, (found) =>
+          task
+            ? resultOf(found, task)
+            : { ...found, state: "failed", reason: "The agent task for this case can't be found." },
+        );
+      }
+    }
   }
 
   /** An eval task ended (reported, or ended by the watchdog): records it, then the next case. */
   async ended(task: Run): Promise<void> {
     const ref = task.evalCase;
     if (!ref) return;
-    // One retry on a conflict: a start racing this write re-reads the run.
+    await this.record(ref.evalRunId, ref.caseId, task.id, (found) => resultOf(found, task));
+  }
+
+  /**
+   * Writes a running case's result, then starts the next case. One retry on a conflict; a write
+   * still lost is settled by the next start (`settleEndedCases`).
+   */
+  private async record(
+    evalRunId: string,
+    caseId: string,
+    taskId: string,
+    result: (found: TaskEvalCaseResult) => TaskEvalCaseResult,
+  ): Promise<void> {
     for (let attempt = 0; attempt < 2; attempt++) {
-      const run = await this.store.get(ref.evalRunId);
+      const run = await this.store.get(evalRunId);
       if (!run) return;
-      const i = run.cases.findIndex((c) => c.caseId === ref.caseId && c.runId === task.id);
+      const i = run.cases.findIndex((c) => c.caseId === caseId && c.runId === taskId);
       const found = run.cases[i];
       if (!found || found.state !== "running") return;
       const cases = [...run.cases];
-      cases[i] = resultOf(found, task);
+      cases[i] = result(found);
       try {
         const saved = await this.store.put(
           { ...run, cases, updatedAt: this.stamp(run) },
