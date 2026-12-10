@@ -120,6 +120,8 @@ async function main() {
     verifier: firebaseVerifier(projectId),
     allowedEmails,
     version: process.env.K_REVISION ?? "dev",
+    // AI-729: the build commit the deploy bakes into the image; RunService ignores anything but a SHA.
+    platformSha: process.env.PLATFORM_SHA ?? null,
     webConfig: {
       firebaseApiKey: requireEnv("FIREBASE_API_KEY"),
       firebaseAuthDomain: requireEnv("FIREBASE_AUTH_DOMAIN"),

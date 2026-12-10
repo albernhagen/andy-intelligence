@@ -78,6 +78,7 @@ import {
   projectOnboardingPatch,
 } from "../entities";
 import { projectAutoPlanPatch } from "../entities/auto-plan";
+import { projectSectionPatch } from "../entities/sections";
 import { projectSystemReviewPatch } from "../entities/system-review";
 import { projectCheckCommandPatch } from "../entities/check-commands";
 
@@ -294,6 +295,7 @@ export const ProjectPatch = z.strictObject({
   ...projectMilestoneInterviewPatch,
   ...projectRefineChatPatch,
   ...projectOnboardingPatch,
+  ...projectSectionPatch,
   defaultWorker: Worker.optional(),
   executor: ExecutorKind.optional(),
   environments: EnvironmentPolicy.optional(),

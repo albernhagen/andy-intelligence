@@ -82,6 +82,11 @@ export interface AppDeps {
   verifier: TokenVerifier;
   allowedEmails: ReadonlySet<string>;
   version: string;
+  /**
+   * AI-729: the platform commit this image was built from (`PLATFORM_SHA`, set by the deploy).
+   * Agent tasks read their procedure and result schema there. Unset: the executor's own commit.
+   */
+  platformSha?: string | null;
   /** Public Firebase web config (not secret) served to the SPA. */
   webConfig: WebConfig;
   tracker: WorkTracker;
