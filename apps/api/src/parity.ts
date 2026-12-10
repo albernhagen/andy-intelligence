@@ -312,9 +312,10 @@ export const PARITY: readonly ParityEntry[] = [
   },
   {
     action: "Project list and settings",
-    routes: ["GET /api/projects", `GET ${P}`, `PATCH ${P}`],
+    routes: ["GET /api/projects", `GET ${P}`, `PATCH ${P}`, `PUT ${P}/autonomy`],
     tools: [
       "list_projects",
+      "set_autonomy",
       "get_project_settings",
       "set_auto_build",
       "set_auto_build_size",
@@ -337,13 +338,7 @@ export const PARITY: readonly ParityEntry[] = [
       "set_plan_approval",
       "set_runs_at_once",
     ],
-    note: "Except Builds: web only, ADR-0063 (Builds is set only in the app).",
-  },
-  {
-    action: "Read or set a project's Autonomy level (AI-776)",
-    routes: [`PUT ${P}/autonomy`],
-    tools: ["set_autonomy"],
-    note: "The level is read from the project's switches: GET the project (web) or get_project_settings `autonomy` (MCP). Over MCP a level may only tighten merge mode (ADR-0124).",
+    note: "Except Builds: web only, ADR-0063 (Builds is set only in the app). Autonomy (AI-776): set_autonomy never loosens merge mode.",
   },
   {
     action: "Project setup checklist",
