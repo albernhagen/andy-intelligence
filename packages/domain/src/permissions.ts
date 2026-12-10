@@ -19,6 +19,7 @@ export const OWNER_ACTIONS = {
   accept_assumption: "accept a held gap",
   decide_plan: "approve or reject a plan",
   decide_breakdown: "approve or send back an epic breakdown",
+  accept_interview: "accept a milestone interview's draft",
   set_worker: "choose who works a ticket",
   set_executor: "choose where a ticket's agent tasks run",
   mint_runner: "register a local runner",
@@ -64,6 +65,10 @@ export const AUTOPILOT_ACTIONS: ReadonlySet<OwnerAction> = new Set<OwnerAction>(
   // Never `decide_plan`, `submit_brief` or `change_milestones`: plans, briefs and milestones
   // stay Andy's.
   "decide_breakdown",
+  // AI-758 (ADR-0269): accept a milestone interview's draft with no open required question
+  // after its grace period. Only the accept's own milestone writes (the epics' milestone, the
+  // spec and settled answers) run under it; every other milestone change stays `change_milestones`.
+  "accept_interview",
 ]);
 
 /** The stored actor before AI-19; read as the owner forever (no migration). */

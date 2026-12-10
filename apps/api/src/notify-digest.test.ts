@@ -141,6 +141,9 @@ describe("readDigestItems", () => {
             milestoneName: "M1",
             open: 3,
             requiredOpen: 0,
+            draftedAt: "2026-12-01T00:00:00.000Z",
+            epics: 2,
+            answered: 0,
           },
         ],
         breakdowns: async () => [

@@ -17,7 +17,8 @@ export const AUTOPILOT_LOG_MAX = 100;
  * `send_back_no_change` sent another such build back to refine. AI-719: `move_to_done` moved a
  * ticket whose flag's only action was moving it to Done (Verifying stuck, moved by hand, checks
  * ended without a verdict). AI-720: `approve_breakdown` approved an epic breakdown that waited the
- * grace period with no open required question. Later slices add more.
+ * grace period with no open required question. AI-758: `accept_interview` accepted a milestone
+ * interview's draft the same way, its epics and stories created on the milestone.
  */
 export const AutopilotActionKind = z.enum([
   "accept_config_change",
@@ -27,13 +28,17 @@ export const AutopilotActionKind = z.enum([
   "send_back_no_change",
   "move_to_done",
   "approve_breakdown",
+  "accept_interview",
 ]);
 export type AutopilotActionKind = z.infer<typeof AutopilotActionKind>;
 
 /** The Needs-you item an action settled. */
 export const AutopilotSubject = z.strictObject({
-  /** `epic_breakdown` (AI-720): the epic whose draft was decided; `id` is the epic's id. */
-  type: z.enum(["config_change", "ticket", "epic_breakdown"]),
+  /**
+   * `epic_breakdown` (AI-720): the epic whose draft was decided; `id` is the epic's id.
+   * `milestone_interview` (AI-758): the milestone whose interview was accepted; `id` is its id.
+   */
+  type: z.enum(["config_change", "ticket", "epic_breakdown", "milestone_interview"]),
   id: Id,
   /** One line naming the item, as the inbox row shows it. */
   title: z.string().min(1).max(200),
@@ -125,6 +130,10 @@ export const AutopilotAskReason = z.enum([
   "security",
   /** Autopilot has no rule for this kind of item yet (AI-721). */
   "no_rule",
+  /** Andy answered some of a milestone interview's questions; the redraft with them hasn't run (AI-758). */
+  "answers_pending",
+  /** A milestone interview's draft can't be accepted as it stands: no epics, or a check fails (AI-758). */
+  "cant_accept",
 ]);
 export type AutopilotAskReason = z.infer<typeof AutopilotAskReason>;
 

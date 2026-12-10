@@ -24,6 +24,7 @@ import {
   ConfigProposals,
   Autopilot,
   AutopilotDrafts,
+  AutopilotInterviews,
   AutopilotTasks,
   ConfigRevert,
   DigestReader,
@@ -220,6 +221,8 @@ export interface Services extends Required<ToolServices> {
   autopilotTasks: AutopilotTasks | null;
   /** AI-720 (ADR-0268): Autopilot on waiting epic breakdowns; null without Autopilot. */
   autopilotDrafts: AutopilotDrafts | null;
+  /** AI-758 (ADR-0269): Autopilot on waiting milestone interviews; null without Autopilot. */
+  autopilotInterviews: AutopilotInterviews | null;
   /** AI-721: the Autopilot log every slice writes, for "Why you" and the digests. */
   autopilotLog: AutopilotLog;
 }
@@ -1004,17 +1007,25 @@ export function createServices(raw: AppDeps): Services {
   // AI-433: the ideate chat, the same way.
   const ideateChat = new IdeateChatService(deps.tracker, ideate, brief, chat, now);
   // AI-434: a milestone's interview, the same way; absent without a milestone store.
-  const milestoneInterview = milestoneService
-    ? new MilestoneInterviewService(
-        deps.tracker,
-        milestoneService,
-        new MilestoneInterviews(deps.tracker, now),
-        new MilestoneInterviewAccepts(deps.tracker, service, milestoneService, now),
-        brief,
-        chat,
-        now,
-      )
+  // AI-758: built below with Autopilot; a new interview draft queues its grace-end check.
+  let autopilotInterviews: AutopilotInterviews | null = null;
+  const interviewAccepts = milestoneService
+    ? new MilestoneInterviewAccepts(deps.tracker, service, milestoneService, now)
     : null;
+  const milestoneInterview =
+    milestoneService && interviewAccepts
+      ? new MilestoneInterviewService(
+          deps.tracker,
+          milestoneService,
+          new MilestoneInterviews(deps.tracker, now, async (projectId, milestoneId) => {
+            await autopilotInterviews?.schedule(projectId, milestoneId);
+          }),
+          interviewAccepts,
+          brief,
+          chat,
+          now,
+        )
+      : null;
   // AI-436: a ticket's refine chat, the same way; applying goes through the refine gate.
   const refineChat = new RefineChatService(
     deps.tracker,
@@ -1300,7 +1311,37 @@ export function createServices(raw: AppDeps): Services {
     autopilot.onBreakdownUndo((projectId, action, actor) =>
       drafts.putBack(projectId, action, actor),
     );
-    autopilotTasks?.onPass((projectId, budget) => drafts.pass(projectId, budget));
+  }
+  // AI-758 (ADR-0269): Autopilot accepts milestone interviews the same way; Undo puts the
+  // interview back from the copy the accept kept.
+  autopilotInterviews =
+    autopilot && milestoneService && interviewAccepts
+      ? new AutopilotInterviews(
+          deps.tracker,
+          autopilotLog,
+          milestoneService,
+          interviewAccepts,
+          service,
+          deps.watchdog?.queue ?? null,
+          now,
+        )
+      : null;
+  if (autopilot && autopilotInterviews) {
+    const interviews = autopilotInterviews;
+    autopilot.onInterviewUndo((projectId, action, actor) =>
+      interviews.putBack(projectId, action, actor),
+    );
+  }
+  // Each pass ends with the drafts whose grace period ended, within what is left of its cap.
+  const passDrafts = autopilotDrafts;
+  const passInterviews = autopilotInterviews;
+  if (passDrafts || passInterviews) {
+    autopilotTasks?.onPass(async (projectId, budget) => {
+      const taken = passDrafts ? await passDrafts.pass(projectId, budget) : [];
+      const left = budget - taken.length;
+      if (passInterviews && left > 0) taken.push(...(await passInterviews.pass(projectId, left)));
+      return taken;
+    });
   }
   // AI-218: PRs the merge mode leaves for Andy; release notes read from the connected host.
   const waitingMerges = new WaitingMergesReader(
@@ -1375,6 +1416,7 @@ export function createServices(raw: AppDeps): Services {
     autopilot,
     autopilotTasks,
     autopilotDrafts,
+    autopilotInterviews,
     autopilotLog,
     configRevert,
     routing,

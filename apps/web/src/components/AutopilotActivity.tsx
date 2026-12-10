@@ -1,4 +1,5 @@
 import type { AutopilotAction } from "@andy/contracts";
+import { Link } from "@tanstack/react-router";
 import { AUTOPILOT_KIND_TEXT } from "@andy/domain";
 import { QueryError } from "@/components/Status";
 import { TicketKey } from "@/components/TicketKey";
@@ -15,7 +16,25 @@ const KIND_TEXT = AUTOPILOT_KIND_TEXT;
 /** A ticket or epic breakdown action's subject title is `KEY: title` (AI-718, AI-720): the key is a link. */
 const KEYED = /^([A-Z][A-Z0-9]{0,9}-\d+): (.*)$/s;
 
-function Subject({ subject }: { subject: AutopilotAction["subject"] }) {
+function Subject({
+  projectId,
+  subject,
+}: {
+  projectId: string;
+  subject: AutopilotAction["subject"];
+}) {
+  // AI-758: a milestone interview's subject is its milestone: the name links to its page.
+  if (subject.type === "milestone_interview") {
+    return (
+      <Link
+        to="/p/$projectId/m/$milestoneId"
+        params={{ projectId, milestoneId: subject.id }}
+        className="underline-offset-2 hover:underline"
+      >
+        {subject.title}
+      </Link>
+    );
+  }
   const keyed = subject.type === "config_change" ? null : KEYED.exec(subject.title);
   const [, key, title] = keyed ?? [];
   if (!key) return <>{subject.title}</>;
@@ -61,7 +80,7 @@ export function AutopilotActivity({ projectId }: { projectId: string }) {
             >
               <div className="min-w-0 flex-1 space-y-0.5">
                 <p>
-                  {KIND_TEXT[a.kind]}: <Subject subject={a.subject} />
+                  {KIND_TEXT[a.kind]}: <Subject projectId={projectId} subject={a.subject} />
                   {a.pullRequest && (
                     <>
                       {" · "}
