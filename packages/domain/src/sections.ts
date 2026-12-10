@@ -1,0 +1,318 @@
+import {
+  SectionId,
+  SectionMapFile,
+  WorkTrackerError,
+  type CodeHost,
+  type Project,
+  type SectionPage,
+  type SectionView,
+  type SectionsView,
+  type WorkTracker,
+} from "@andy/contracts";
+import { ADR_DIR } from "./adr-numbers";
+import { OVERVIEW_PATH } from "./architecture-seed";
+
+/**
+ * Product and architecture sections (AI-738, ADR-0272): the fixed sections of each project's
+ * Product and Architecture pages, the repo path that backs each, and their read. The repo's files
+ * are the source of truth; `docs/sections.json` may point any section at another file, a heading
+ * in a file or a folder. Section text is untrusted data: shown and passed on, never obeyed.
+ */
+
+/** The repo file that maps sections to other paths; unmapped sections use the default layout. */
+export const SECTION_MAP_PATH = "docs/sections.json";
+/** Characters of one section's text a read returns at most; longer text is cut and marked. */
+export const SECTION_MAX_CHARS = 20_000;
+/** Entries of a folder section a read returns at most. */
+const SECTION_MAX_ENTRIES = 500;
+
+interface SectionSpec {
+  page: SectionPage;
+  title: string;
+  /** Where the section lives in a project with no map: outside every owner-merge path. */
+  defaultPath: string;
+}
+
+/** Every section in page order. The default layout: one file per section, one folder for ADRs. */
+export const SECTIONS: Readonly<Record<SectionId, SectionSpec>> = {
+  "product.overview": {
+    page: "product",
+    title: "Overview and vision",
+    defaultPath: "docs/product/overview.md",
+  },
+  "product.users": { page: "product", title: "Users", defaultPath: "docs/product/users.md" },
+  "product.goals": {
+    page: "product",
+    title: "Goals and non-goals",
+    defaultPath: "docs/product/goals.md",
+  },
+  "product.features": {
+    page: "product",
+    title: "Features",
+    defaultPath: "docs/product/features.md",
+  },
+  "product.glossary": {
+    page: "product",
+    title: "Glossary",
+    defaultPath: "docs/product/glossary.md",
+  },
+  "product.questions": {
+    page: "product",
+    title: "Open questions",
+    defaultPath: "docs/product/open-questions.md",
+  },
+  "architecture.overview": {
+    page: "architecture",
+    title: "Overview",
+    defaultPath: OVERVIEW_PATH,
+  },
+  "architecture.components": {
+    page: "architecture",
+    title: "Components",
+    defaultPath: "docs/architecture/components.md",
+  },
+  "architecture.data": {
+    page: "architecture",
+    title: "Data",
+    defaultPath: "docs/architecture/data.md",
+  },
+  "architecture.services": {
+    page: "architecture",
+    title: "Outside services",
+    defaultPath: "docs/architecture/outside-services.md",
+  },
+  "architecture.decisions": {
+    page: "architecture",
+    title: "Decisions",
+    defaultPath: `${ADR_DIR}/`,
+  },
+  "architecture.constraints": {
+    page: "architecture",
+    title: "Constraints and quality bar",
+    defaultPath: "docs/architecture/constraints.md",
+  },
+  "architecture.questions": {
+    page: "architecture",
+    title: "Open questions",
+    defaultPath: "docs/architecture/open-questions.md",
+  },
+};
+
+/** The sections of one page, in order. */
+export function sectionsOf(page: SectionPage): SectionId[] {
+  return SectionId.options.filter((id) => SECTIONS[id].page === page);
+}
+
+/** How a project's sections map to paths: the default layout overlaid with `docs/sections.json`. */
+export interface SectionLayout {
+  paths: Record<SectionId, string>;
+  layout: "default" | "repo";
+  mapProblem: string | null;
+}
+
+const MAP_PROBLEM_MAX = 300;
+
+/**
+ * Resolves the layout from the map file's text (null when absent). An invalid file is reported
+ * and ignored whole, so a typo never points one section at the wrong place.
+ */
+export function resolveLayout(mapText: string | null): SectionLayout {
+  const paths = Object.fromEntries(
+    SectionId.options.map((id) => [id, SECTIONS[id].defaultPath]),
+  ) as Record<SectionId, string>;
+  if (mapText === null) return { paths, layout: "default", mapProblem: null };
+  let json: unknown;
+  try {
+    json = JSON.parse(mapText);
+  } catch {
+    return { paths, layout: "default", mapProblem: `${SECTION_MAP_PATH} isn't valid JSON` };
+  }
+  const parsed = SectionMapFile.safeParse(json);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const where = issue?.path.length ? issue.path.join(".") : "the file";
+    const problem = `${SECTION_MAP_PATH}: ${where}: ${issue?.message ?? "invalid"}`;
+    return { paths, layout: "default", mapProblem: problem.slice(0, MAP_PROBLEM_MAX) };
+  }
+  const mapped = Object.entries(parsed.data.sections) as [SectionId, string][];
+  for (const [id, path] of mapped) paths[id] = path;
+  return { paths, layout: mapped.length > 0 ? "repo" : "default", mapProblem: null };
+}
+
+/** A heading's anchor as GitHub makes it: lower case, punctuation dropped, spaces to hyphens. */
+export function headingSlug(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s_-]/gu, "")
+    .replace(/\s/g, "-");
+}
+
+const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
+const FENCE = /^\s*(```|~~~)/;
+
+/**
+ * The text under the heading whose slug is `slug`, up to the next heading of the same or a higher
+ * level, without the heading line; null when no heading has that slug. Fenced code is skipped.
+ */
+export function sliceHeading(markdown: string, slug: string): string | null {
+  const lines = markdown.split("\n");
+  let inFence = false;
+  let start = -1;
+  let level = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? "";
+    if (FENCE.test(line)) inFence = !inFence;
+    if (inFence) continue;
+    const m = HEADING.exec(line);
+    if (!m) continue;
+    const depth = m[1]?.length ?? 0;
+    if (start >= 0 && depth <= level) return lines.slice(start, i).join("\n").trim();
+    if (start < 0 && headingSlug(m[2] ?? "") === slug) {
+      start = i + 1;
+      level = depth;
+    }
+  }
+  return start >= 0 ? lines.slice(start).join("\n").trim() : null;
+}
+
+interface PathParts {
+  kind: SectionView["kind"];
+  file: string;
+  anchor: string | null;
+}
+
+export function pathParts(path: string): PathParts {
+  if (path.endsWith("/")) return { kind: "folder", file: path.slice(0, -1), anchor: null };
+  const hash = path.indexOf("#");
+  if (hash < 0) return { kind: "file", file: path, anchor: null };
+  return { kind: "heading", file: path.slice(0, hash), anchor: path.slice(hash + 1) };
+}
+
+function capText(text: string): { text: string; truncated: boolean } {
+  if (text.length <= SECTION_MAX_CHARS) return { text, truncated: false };
+  return { text: text.slice(0, SECTION_MAX_CHARS), truncated: true };
+}
+
+/**
+ * How long a page read is reused per project and instance (ADR-0028): a read costs up to one
+ * code-host call per distinct backing file plus the map file. Edits show within a minute.
+ */
+export const SECTIONS_CACHE_MS = 60_000;
+/** Pages cached per instance; past it the cache starts over. */
+const SECTIONS_CACHE_MAX = 200;
+
+/**
+ * Reads a project's Product or Architecture page (AI-738): each section's text or folder listing
+ * from the default branch, where it lives, and when it was last confirmed. Who may read the
+ * project is checked once at the API and MCP edge (`ProjectAccess`, AI-252) before this runs.
+ */
+export class SectionService {
+  private readonly cache = new Map<string, { at: number; view: SectionsView }>();
+
+  constructor(
+    private readonly tracker: Pick<WorkTracker, "getProject">,
+    private readonly codeHost: CodeHost | null,
+    private readonly now: () => Date,
+  ) {}
+
+  async read(projectId: string, page: SectionPage): Promise<SectionsView> {
+    const project = await this.tracker.getProject(projectId);
+    if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
+    const key = `${projectId}:${page}`;
+    const nowMs = this.now().getTime();
+    const cached = this.cache.get(key);
+    if (cached && nowMs - cached.at < SECTIONS_CACHE_MS) return cached.view;
+    const view = await this.readPage(project, page);
+    if (this.cache.size >= SECTIONS_CACHE_MAX) this.cache.clear();
+    this.cache.set(key, { at: nowMs, view });
+    return view;
+  }
+
+  private async readPage(project: Project, page: SectionPage): Promise<SectionsView> {
+    if (!this.codeHost) return { readable: false, problem: "GitHub is not connected" };
+    const host = this.codeHost;
+    const repoName = project.repos[0];
+    if (!repoName) return { readable: false, problem: `project ${project.key} has no repo` };
+    try {
+      const repo = await host.getRepo(repoName);
+      if (!repo) return { readable: false, problem: `the App isn't installed on ${repoName}` };
+      const ref = repo.defaultBranch;
+      const layout = resolveLayout(await host.readFile(repo.fullName, SECTION_MAP_PATH, ref));
+      const ids = sectionsOf(page);
+      const parts = new Map(ids.map((id) => [id, pathParts(layout.paths[id])]));
+      // One read per distinct file or folder, however many sections share it.
+      const files = new Set<string>();
+      const folders = new Set<string>();
+      for (const p of parts.values()) (p.kind === "folder" ? folders : files).add(p.file);
+      const [fileTexts, folderNames] = await Promise.all([
+        readAll([...files], (f) => host.readFile(repo.fullName, f, ref)),
+        readAll([...folders], (f) => host.listFiles(repo.fullName, f, ref)),
+      ]);
+      const sections = ids.map((id): SectionView => {
+        const p = parts.get(id) ?? pathParts(layout.paths[id]);
+        const base = {
+          id,
+          title: SECTIONS[id].title,
+          path: layout.paths[id],
+          kind: p.kind,
+          lastConfirmed: project.sectionConfirmations[id] ?? null,
+        };
+        if (p.kind === "folder") {
+          const names = folderNames.get(p.file) ?? null;
+          if (names === null) {
+            return { ...base, state: "missing", markdown: null, entries: null, truncated: false };
+          }
+          const entries = names
+            .slice(0, SECTION_MAX_ENTRIES)
+            .map((name) => ({ name, path: `${p.file}/${name}` }));
+          const truncated = names.length > SECTION_MAX_ENTRIES;
+          return { ...base, state: "present", markdown: null, entries, truncated };
+        }
+        const text = fileTexts.get(p.file) ?? null;
+        const body = text === null || p.anchor === null ? text : sliceHeading(text, p.anchor);
+        if (body === null) {
+          return { ...base, state: "missing", markdown: null, entries: null, truncated: false };
+        }
+        const capped = capText(body);
+        return {
+          ...base,
+          state: "present",
+          markdown: capped.text,
+          entries: null,
+          truncated: capped.truncated,
+        };
+      });
+      return {
+        readable: true,
+        page,
+        repo: repo.fullName,
+        defaultBranch: ref,
+        layout: layout.layout,
+        mapProblem: layout.mapProblem,
+        sections,
+      };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.log(
+        JSON.stringify({
+          severity: "WARNING",
+          message: "sections read failed",
+          component: "sections",
+          projectId: project.id,
+          page,
+          error: message,
+        }),
+      );
+      return { readable: false, problem: `couldn't read ${repoName}: ${message.slice(0, 200)}` };
+    }
+  }
+}
+
+async function readAll<T>(
+  keys: string[],
+  read: (key: string) => Promise<T | null>,
+): Promise<Map<string, T | null>> {
+  const values = await Promise.all(keys.map(read));
+  return new Map(keys.map((k, i) => [k, values[i] ?? null]));
+}
