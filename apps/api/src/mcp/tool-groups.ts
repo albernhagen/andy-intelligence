@@ -3,6 +3,7 @@
 // when a `tools-*.ts` file is missing. Order is not significant: tool names are unique.
 export { registerAdrTools as adr } from "./tools-adr";
 export { registerArchitectureTools as architecture } from "./tools-architecture";
+export { registerAutopilotTools as autopilot } from "./tools-autopilot";
 export { registerBaselineTools as baseline } from "./tools-baseline";
 export { registerBoardTools as board } from "./tools-board";
 export { registerBriefTools as brief } from "./tools-brief";

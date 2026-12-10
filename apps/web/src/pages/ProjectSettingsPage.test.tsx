@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import {
+  ConfigChange,
   DeployKind,
   EnvironmentPolicy,
   ExecutorKind,
@@ -147,6 +148,52 @@ describe("project settings page", () => {
 
     await open(h, "Setup");
     expect(await screen.findByRole("region", { name: "Project plan" })).toBeTruthy();
+  });
+
+  it("GivenAnAutopilotAction_WhenAndyUndoesIt_ThenTheProposalIsPendingAgainAndTheRowSaysUndone", async () => {
+    const h = await withProjects("/p/ai/settings");
+    const change = {
+      id: "c1",
+      entity: "agent_config",
+      entityId: "AGENTS.md",
+      diff: { file: "AGENTS.md" },
+      actor: "agent",
+      reason: "repeated",
+      status: "pending" as const,
+      createdAt: "2026-12-10T10:00:00.000Z",
+      appliedAt: null,
+      projectId: "ai",
+      dedupeKey: "k1",
+    };
+    await h.configChanges.createPending(ConfigChange.parse(change), 10);
+    await h.configChanges.decide("c1", "rejected", "autopilot", "2026-12-10T10:05:00.000Z");
+    await h.autopilotLog.update("ai", () => ({
+      state: {
+        actions: [
+          {
+            id: "a1",
+            projectId: "ai",
+            kind: "reject_config_change",
+            subject: { type: "config_change", id: "c1", title: "Review lesson: edge-case" },
+            reason: "Recommended reject: too generic.",
+            at: "2026-12-10T10:05:00.000Z",
+            pullRequest: null,
+            undoneAt: null,
+            undoneBy: null,
+          },
+        ],
+      },
+      result: null,
+    }));
+
+    const automation = await open(h, "Automation");
+    expect(isOn(automation.getByRole("switch", { name: "Autopilot" }))).toBe(true);
+    const row = await automation.findByRole("listitem", { name: "Autopilot action a1" });
+    expect(row.textContent).toContain("Rejected config proposal: Review lesson: edge-case");
+    await h.user.click(within(row).getByRole("button", { name: "Undo" }));
+
+    await waitFor(() => expect(within(row).queryByText("Undone")).toBeTruthy());
+    expect((await h.configChanges.get("c1"))?.status).toBe("pending");
   });
 
   it("GivenStoredSettings_WhenThePageOpens_ThenEverySettingShowsItsValueByName", async () => {

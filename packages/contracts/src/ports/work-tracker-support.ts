@@ -41,6 +41,7 @@ export function buildProject(input: NewProject): Project {
     autoRefine: true,
     autoBump: true,
     autoCatchUp: true,
+    autopilot: true,
     autoPlan: true,
     autoPlanState: null,
     systemReviews: { ...DEFAULT_PROJECT_SYSTEM_REVIEWS },

@@ -70,6 +70,8 @@ export function rulesPullRequest(
   projectKey: string,
   file: string,
   changes: readonly { change: ConfigChange; diff: ConfigProposalDiff }[],
+  /** Who accepted (AI-717): Andy, or Autopilot on his standing choice. */
+  by: "Andy" | "Autopilot" = "Andy",
 ): Pick<FileProposal, "title" | "message" | "body"> {
   const kinds = changes.map((c) => `\`${c.diff.kind}\``).join(", ");
   const title =
@@ -85,7 +87,7 @@ export function rulesPullRequest(
           .join(", ")}).`,
   );
   const summary = [
-    `Andy accepted ${changes.length === 1 ? "this config proposal" : "these config proposals"} in the inbox (AI-540, ADR-0097): the App adds ${kinds} to \`${file}\`.`,
+    `${by === "Andy" ? "Andy accepted" : "Autopilot accepted, by its recommendation,"} ${changes.length === 1 ? "this config proposal" : "these config proposals"} in the inbox (AI-540, ADR-0097): the App adds ${kinds} to \`${file}\`.`,
     "",
     ...lines,
     "",
@@ -97,7 +99,9 @@ export function rulesPullRequest(
     {
       whatChanged: `${file} gets ${changes.length === 1 ? "one rule" : `${changes.length} rules`} from review findings that kept repeating.`,
       howItWorks:
-        "Andy accepted the config proposal in the inbox; the App appended the rule text to the file and opened this PR.",
+        by === "Andy"
+          ? "Andy accepted the config proposal in the inbox; the App appended the rule text to the file and opened this PR."
+          : "Autopilot accepted the config proposal by its recommendation; the App appended the rule text to the file and opened this PR.",
       risks:
         "Agent rules only, no code: agents and review agents follow the new rule from the next run, so a rule worded too broadly raises wrong findings until edited.",
       howVerified:

@@ -41,6 +41,11 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["run_auto_plan"],
   },
   {
+    action: "See what Autopilot did on a project, and undo one of its actions (AI-717)",
+    routes: [`GET ${P}/autopilot`, `POST ${P}/autopilot/actions/:actionId/undo`],
+    tools: ["list_autopilot_actions", "undo_autopilot_action"],
+  },
+  {
     action: "Start a security bump for an alert group by hand (AI-518)",
     routes: [`POST ${P}/dependency-bumps`],
     tools: ["start_bump"],
@@ -314,6 +319,7 @@ export const PARITY: readonly ParityEntry[] = [
       "set_auto_build",
       "set_auto_build_size",
       "set_auto_bump",
+      "set_autopilot",
       "set_auto_catch_up",
       "set_auto_plan",
       "set_auto_refine",
