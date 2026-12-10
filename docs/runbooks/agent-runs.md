@@ -142,7 +142,7 @@ What it does (ADR-0083): when `main` moves, every open agent PR whose head lacks
 
 1. Read the comment and the sync run's log. Decide which side's intent wins, or how to combine them.
 2. On your machine: `git fetch origin && git switch <agent branch> && git merge origin/main`, resolve, run `pnpm lint && pnpm typecheck && pnpm test && pnpm build`, commit and push (never force). Agent branches are untrusted code: install with `pnpm install --ignore-scripts`.
-3. The flag clears itself (AI-786): your push, the next tick, or the merge reads the PR, and once GitHub says it no longer conflicts the "update from main stopped" flag goes, with a timeline comment. The new head lifts the stop: the next move of `main` syncs it again if needed. An untouched head is tried once more after 24 hours, so a stop a platform fault caused doesn't hold the PR forever.
+3. The flag clears itself (AI-786): your push, the next tick, or the merge reads the PR, and once GitHub says it no longer conflicts the "update from main stopped" flag goes, with a timeline comment. The new head lifts the stop: the next move of `main` syncs it again if needed.
 4. Or, if the PR is no longer worth it, close it and send the ticket back (rework) or cancel it.
 
 `checks_failed` also comes from the executor: "The PR changes dependency or toolchain files" (a sync never installs from files a PR changed: merge by hand), or "The executor ran the project's checks after the agent and they did not pass" (the agent said synced; nothing was pushed). A sync that failed without an outcome (push refused, setup failed) is flagged the same way. "GitHub refused the push" with workflow files in `main`'s change: the App has no `workflows` permission by design; merge `main` by hand as above.

@@ -2,6 +2,7 @@ import { checkCommandLines } from "./check-commands";
 import {
   DEFAULT_CHECK_COMMANDS,
   PR_SYNC_EMPTY,
+  SYNC_STOP_OUTCOMES,
   type CodeHost,
   type PrSyncState,
   type Project,
@@ -23,7 +24,7 @@ import { flagForAndy } from "./needs-you-reason";
 import { PLAIN_WRITING_RULE } from "./plain-writing";
 import { repoOfPullRequestUrl } from "./pull-request-sweep";
 import { SyncFlags } from "./sync-flag-clearer";
-import { noLongerConflicts, stopHolds } from "./sync-flags";
+import { noLongerConflicts } from "./sync-flags";
 
 /**
  * Sync runs (AI-72, ADR-0083, ADR-0047 "Open PRs fall behind main"). When a project's default
@@ -118,6 +119,19 @@ export function isSyncBranch(branch: string): boolean {
 
 /** Linked-PR reads (one store query each) one tick spends looking for session PRs (ADR-0191). */
 export const MAX_SESSION_LINK_READS_PER_TICK = 40;
+
+/**
+ * The PR head the latest stopped sync run of a session's PR began from, or null (AI-715). A
+ * session PR has no build run to hold `prSync`, so its stop is read from its own sync runs
+ * (newest first): no sync starts again on that head.
+ */
+export function sessionStoppedHead(runs: readonly Run[], pullRequest: string): string | null {
+  const last = runs.find(
+    (r) => r.step === "sync" && r.syncRun?.pullRequest === pullRequest && r.syncRun.outcome != null,
+  );
+  const record = last?.syncRun;
+  return record?.outcome && SYNC_STOP_OUTCOMES.includes(record.outcome) ? record.headSha : null;
+}
 
 /** Whether a sync is queued or running for the PR its build run opened (the gate's veto). */
 export function syncPendingFor(buildRun: Run, active: readonly Run[], now: Date): boolean {
@@ -267,15 +281,9 @@ export class SyncRuns {
       const conflicts = pr?.conflicts === true || (pr?.conflicts == null && contains === false);
       // AI-786: a PR that no longer conflicts drops its stale "update from main stopped" flag.
       if (pr && noLongerConflicts(pr, contains)) await this.flags.clear(ticket, pr.number);
-      // A stop holds its head for a day (AI-786); a run-store read only when one might.
       const url = run.links.pullRequest ?? "";
-      const runsNow = () => this.runStore.listForTicket(projectId, ticket.id);
-      const stopped =
-        !!pr &&
-        state.stoppedHeadSha === pr.headSha &&
-        stopHolds(await runsNow(), url, pr.headSha, this.now());
-      if (!pr || !conflicts || stopped) {
-        // Closed, no conflict, or stopped on this head within the day: nothing wanted.
+      if (!pr || !conflicts || state.stoppedHeadSha === pr.headSha) {
+        // Closed, no conflict, or stopped on this head: nothing wanted.
         if (state.pendingSince || state.waiting || rotate) {
           await this.setState(run, { pendingSince: null, waiting: null, ...checked });
         }
@@ -341,8 +349,8 @@ export class SyncRuns {
     quotaLevel: QuotaLevel,
   ): Promise<Run | null> {
     const ticketRuns = await this.runStore.listForTicket(project.id, ticket.id);
+    if (sessionStoppedHead(ticketRuns, pr.url) === pr.headSha) return null;
     const now = this.now();
-    if (stopHolds(ticketRuns, pr.url, pr.headSha, now)) return null;
     const verdict = maySync(project, {
       globalActive: (await this.runs.activeCounts(project.id)).global,
       quotaLevel,

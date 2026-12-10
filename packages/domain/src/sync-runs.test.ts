@@ -15,13 +15,13 @@ import {
   MAX_SYNC_RUNS_PER_PR_PER_DAY,
   SyncRuns,
   maySync,
+  sessionStoppedHead,
   pullRequestNumber,
   syncPendingFor,
   syncsInLastDay,
   syncsOfPrInLastDay,
 } from "./sync-runs";
 import { syncWaiting } from "./status-line";
-import { SYNC_STOP_HOLD_MS, stopHolds } from "./sync-flags";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
 
 const REPO = {
@@ -366,19 +366,15 @@ describe("SyncRuns", () => {
     });
   });
 
-  it("GivenAStoppedAgentPrThatNoLongerConflicts_WhenATickReadsIt_ThenTheFlagClearsAndADayLaterTheStopLifts", async () => {
+  it("GivenAStoppedAgentPrThatNoLongerConflicts_WhenATickReadsIt_ThenTheFlagClears", async () => {
     const pr = await agentPr(40, sha("a"));
     host.conflictsWithDefault.add(sha("a"));
     await sync.defaultBranchMoved(projectId);
     const [run] = await syncRunsOf(pr.ticket.id);
     await reportSync(run!, { output: syncOutput("checks_failed") });
 
-    // Stopped and still conflicting, a day later: one more try on the same head.
-    now = new Date(now.getTime() + SYNC_STOP_HOLD_MS + 1);
+    // Stopped and still conflicting: the flag stays.
     await sync.defaultBranchMoved(projectId);
-    expect(await syncRunsOf(pr.ticket.id)).toHaveLength(2);
-    const retry = (await syncRunsOf(pr.ticket.id)).find((r) => r.status === "queued")!;
-    await reportSync(retry, { output: syncOutput("conflict_unresolved") });
     expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(true);
 
     host.conflictsWithDefault.delete(sha("a"));
@@ -507,8 +503,9 @@ describe("SyncRuns", () => {
         cause: "sync_stopped",
         note: expect.stringMatching(/PR #50 \(a conflict.*packages\/domain\/src\/a\.ts/),
       });
-      const ticketRuns = await store.listForTicket(projectId, pr.ticket.id);
-      expect(stopHolds(ticketRuns, pr.url, sha("a"), now)).toBe(true);
+      expect(sessionStoppedHead(await store.listForTicket(projectId, pr.ticket.id), pr.url)).toBe(
+        sha("a"),
+      );
       await sync.defaultBranchMoved(projectId);
       expect(await syncRunsOf(pr.ticket.id)).toHaveLength(1);
 
@@ -584,23 +581,6 @@ describe("SyncRuns", () => {
       const ticket = (await tracker.getTicket(projectId, pr.ticket.id))!;
       expect(ticket.needsAttention).toBe(true);
       expect(ticket.needsYouReason).toMatchObject({ cause: "questions" });
-    });
-
-    it("GivenAStopOlderThanADay_WhenMainMoves_ThenTheSameHeadGetsOneMoreTry", async () => {
-      // AI-786: a stop a platform fault caused (PR 759's sandbox) must not hold the PR forever.
-      const pr = await sessionPr(50, sha("a"));
-      host.conflictsWithDefault.add(sha("a"));
-      await sync.defaultBranchMoved(projectId);
-      const [run] = await syncRunsOf(pr.ticket.id);
-      await reportSync(run!, { output: syncOutput("checks_failed") });
-
-      now = new Date(now.getTime() + SYNC_STOP_HOLD_MS - 1);
-      await sync.defaultBranchMoved(projectId);
-      expect(await syncRunsOf(pr.ticket.id)).toHaveLength(1);
-
-      now = new Date(now.getTime() + 2);
-      await sync.defaultBranchMoved(projectId);
-      expect(await syncRunsOf(pr.ticket.id)).toHaveLength(2);
     });
 
     it("GivenASyncedMerge_WhenReported_ThenTheRunRecordsThePushToTheSessionBranch", async () => {
