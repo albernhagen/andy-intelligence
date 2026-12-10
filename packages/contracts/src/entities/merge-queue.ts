@@ -152,8 +152,8 @@ export const MergeQueueState = z.object({
   mainRed: MainRedHold.nullable().default(null),
   /** The latest re-run round on the default branch (AI-595); null: none. Absent before. */
   mainRerun: MainRerun.nullable().default(null),
-  /** The latest failed deploy's fix ticket (AI-726); null: none. Absent before. */
-  deployFix: DeployFix.nullable().default(null),
+  /** The latest failed deploy's fix ticket (AI-726); null or absent: none. */
+  deployFix: DeployFix.nullable().optional(),
   /** Bumped by every write; 0 for a repo with no stored queue. */
   version: z.number().int().nonnegative(),
 });
@@ -166,6 +166,5 @@ export const emptyMergeQueue = (repo: string): MergeQueueState => ({
   lease: null,
   mainRed: null,
   mainRerun: null,
-  deployFix: null,
   version: 0,
 });

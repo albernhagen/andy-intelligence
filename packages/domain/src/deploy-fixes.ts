@@ -191,8 +191,8 @@ export class DeployFixes {
       at: at.toISOString(),
       recovered: false,
     };
-    const same = (a: DeployFix | null, b: DeployFix | null) =>
-      JSON.stringify(a) === JSON.stringify(b);
+    const same = (a?: DeployFix | null, b?: DeployFix | null) =>
+      JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
     if (
       !(await this.write(repo, (q) =>
         same(q.deployFix, seen) ? { ...q, deployFix: claim } : null,
