@@ -359,7 +359,9 @@ export function syncStopped(runs: readonly Run[]): string | null {
   if (outcome !== "conflict_unresolved" && outcome !== "checks_failed") return null;
   // A newer build (a rework) opened another PR: that stop belongs to the old one.
   const build = runs.find((r) => r.step === "build");
-  if (build && build.id !== sync!.syncRun!.buildRunId) return null;
+  // A session PR's sync (AI-715) has no build run; a newer build's PR is a different PR anyway.
+  const syncBuild = sync!.syncRun!.buildRunId;
+  if (build && syncBuild !== null && build.id !== syncBuild) return null;
   const files = sync!.syncRun!.conflictFiles;
   const named =
     files.length === 0

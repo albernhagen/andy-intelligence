@@ -238,6 +238,34 @@ describe("toCodeHostEvent", () => {
     });
   });
 
+  it("GivenADeployRunOnTheDefaultBranch_WhenMapped_ThenItKeepsThePathAndTheBranchFlag", () => {
+    const run = {
+      id: 9,
+      name: "Deploy control plane",
+      event: "push",
+      status: "completed",
+      conclusion: "failure",
+      head_branch: "main",
+      head_sha: "abc123",
+      html_url: "https://github.com/albernhagen/andy-intelligence/actions/runs/9",
+      path: ".github/workflows/deploy.yml",
+    };
+    const onMain = toCodeHostEvent(meta("workflow_run"), {
+      action: "completed",
+      repository: { ...repository, default_branch: "main" },
+      workflow_run: run,
+    });
+    expect(onMain).toMatchObject({
+      workflowRun: { path: ".github/workflows/deploy.yml", onDefaultBranch: true },
+    });
+    const elsewhere = toCodeHostEvent(meta("workflow_run"), {
+      action: "completed",
+      repository: { ...repository, default_branch: "trunk" },
+      workflow_run: run,
+    });
+    expect(elsewhere).toMatchObject({ workflowRun: { onDefaultBranch: false } });
+  });
+
   it("GivenAPushToTheDefaultBranch_WhenMapped_ThenItNamesTheBranchAndHead", () => {
     const sha = "a".repeat(40);
     const payload = {

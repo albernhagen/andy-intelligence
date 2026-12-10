@@ -488,6 +488,13 @@ export function pullRequest({
 }
 
 const BRANCH = /^agent\/[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}\/[A-Za-z0-9-]{1,64}$/;
+/**
+ * A sync may also push to a session's PR branch (AI-715): `claude/<name>` or `<KEY>/<name>`.
+ * The control plane (`SYNC_BRANCH` in packages/domain/src/sync-runs.ts) and the context job check
+ * the same list.
+ */
+const SYNC_BRANCH =
+  /^(agent\/[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}\/[A-Za-z0-9-]{1,64}|claude\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}|[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}\/[A-Za-z0-9][A-Za-z0-9._-]{0,63})$/;
 const RUN_ID = /^[A-Za-z0-9-]{1,64}$/;
 const REPO = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
 const EPIC_BRANCH = /^epic\/[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}$/;
@@ -694,7 +701,10 @@ function isEmptyFile(path) {
  */
 export async function publishSync({ env, git, fetch: fetchImpl = globalThis.fetch, emit, output }) {
   const reasons = [];
-  if (!BRANCH.test(env.BRANCH ?? "")) reasons.push("unexpected branch name");
+  const branch = env.BRANCH ?? "";
+  if (!SYNC_BRANCH.test(branch) || branch.includes("..") || branch.endsWith(".lock")) {
+    reasons.push("unexpected branch name");
+  }
   if (!RUN_ID.test(env.RUN_ID ?? "")) reasons.push("unexpected run id");
   if (!REPO.test(env.REPO ?? "")) reasons.push("unexpected repository");
   for (const name of ["HEAD_SHA", "MAIN_SHA", "MERGE_TREE"]) {

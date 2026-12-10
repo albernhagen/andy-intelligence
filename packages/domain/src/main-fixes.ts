@@ -40,13 +40,13 @@ export const MAIN_FIX_PREFIX = "Fix main: ";
  */
 const SAFE_CHECK = /^[A-Za-z0-9._:/()#@+-]+(?: [A-Za-z0-9._:/()#@+-]+){0,5}$/;
 const MAX_CHECK_CHARS = 80;
-const SAFE_REPO = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/;
-const SAFE_SHA = /^[0-9a-f]{7,64}$/i;
+export const SAFE_REPO = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/;
+export const SAFE_SHA = /^[0-9a-f]{7,64}$/i;
 const CLOSED = new Set(["done", "cancelled"]);
 const PASSED = new Set(["success", "neutral", "skipped"]);
 
 /** The line in the body that names the repo: how a project with several repos tells them apart. */
-const repoLine = (repo: string) => `Repo: ${repo.toLowerCase()}`;
+export const repoLine = (repo: string) => `Repo: ${repo.toLowerCase()}`;
 
 /** The checks a ticket may name: plain names only, at most 5. */
 export function safeChecks(checks: readonly string[]): string[] {
@@ -64,6 +64,19 @@ export const mainFixTitle = (checks: readonly string[]) => {
 /** A fix ticket for `repo`, filed by this feature (title prefix and repo line). */
 export const isFixTicketFor = (t: Pick<Ticket, "title" | "body">, repo: string) =>
   t.title.startsWith(MAIN_FIX_PREFIX) && t.body.includes(repoLine(repo));
+
+/** AI-726: a failed deploy's fix ticket for `repo` (`deploy-fixes.ts`). */
+export const DEPLOY_FIX_PREFIX = "Fix deploy: ";
+export const isDeployFixTicketFor = (t: Pick<Ticket, "title" | "body">, repo: string) =>
+  t.title.startsWith(DEPLOY_FIX_PREFIX) && t.body.includes(repoLine(repo));
+
+/** Either kind of automatic fix for `repo`: they share `MAIN_FIX_DAILY_CAP`. */
+export const isAnyFixTicketFor = (t: Pick<Ticket, "title" | "body">, repo: string) =>
+  isFixTicketFor(t, repo) || isDeployFixTicketFor(t, repo);
+
+/** Of `fixes`, how many were filed in the rolling 24 hours before `now`. */
+export const fixesToday = (fixes: readonly Pick<Ticket, "createdAt">[], now: Date) =>
+  fixes.filter((t) => Date.parse(t.createdAt) > now.getTime() - DAY_MS).length;
 
 /** One failing check and its page (the host's check page, or the commit's checks page). */
 export interface FailingCheck {
@@ -110,6 +123,71 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
 const errorText = (err: unknown) =>
   (err instanceof Error ? err.message : String(err)).slice(0, 500);
 
+export interface FixStartDeps {
+  tracker: Pick<WorkTracker, "updateTicket" | "addComment" | "getProject">;
+  tickets: Pick<TicketService, "move">;
+  runs: Pick<RunService, "start" | "activeForTicket">;
+  now: () => Date;
+}
+
+/** What `startFixBuild` writes when it can't start: the cause and its two notes. */
+export interface FixStartNotes {
+  cause: "main_red_fix" | "deploy_fix";
+  /** The cap is reached. */
+  capped: string;
+  /** The start was refused (not for want of a slot), with the refusal's words. */
+  notStarted: (why: string) => string;
+  log: object;
+}
+
+/**
+ * A just-filed fix ticket's start (AI-615, shared with AI-726): past the daily cap
+ * (`today` fixes already filed) it is flagged Needs-you; else moved to Ready and its build
+ * started. No free slot: it waits in Ready with a note. Any other refusal flags it.
+ */
+export async function startFixBuild(
+  deps: FixStartDeps,
+  ticket: Pick<Ticket, "id" | "key" | "projectId">,
+  today: number,
+  notes: FixStartNotes,
+): Promise<void> {
+  const { projectId } = ticket;
+  if (today >= MAIN_FIX_DAILY_CAP) {
+    await flagForAndy(deps.tracker, ticket, notes.cause, notes.capped, deps.now());
+    log("WARNING", "fix capped", { ...notes.log, ticket: ticket.key, today });
+    return;
+  }
+  try {
+    await deps.tickets.move(projectId, ticket.id, "ready", "system");
+    // Reaching Ready may already have dispatched it (ADR-0063); else start it here.
+    if ((await deps.runs.activeForTicket(projectId, ticket.id)).length === 0) {
+      await deps.runs.start(projectId, ticket.id, "build");
+    }
+    log("WARNING", "fix started", { ...notes.log, ticket: ticket.key });
+  } catch (err) {
+    const busy = (err as { code?: string }).code === "run_limit";
+    if (busy && (await deps.tracker.getProject(projectId))?.buildEnabled) {
+      // No free slot: it waits in Ready, and the next freed slot dispatches it.
+      await deps.tracker.addComment(
+        projectId,
+        ticket.id,
+        `The fix task waits in Ready for a free agent task slot: ${errorText(err)}.`,
+        "system",
+      );
+      log("INFO", "fix waits for a slot", { ...notes.log, ticket: ticket.key });
+      return;
+    }
+    await flagForAndy(
+      deps.tracker,
+      ticket,
+      notes.cause,
+      notes.notStarted(errorText(err)),
+      deps.now(),
+    );
+    log("WARNING", "fix not started", { ...notes.log, ticket: ticket.key, error: errorText(err) });
+  }
+}
+
 export class MainFixes implements MainFixer {
   constructor(
     private readonly host: Pick<CodeHost, "listHeadChecks" | "getPullRequest">,
@@ -135,7 +213,8 @@ export class MainFixes implements MainFixer {
       return null;
     }
     if (!SAFE_REPO.test(repo) || !SAFE_SHA.test(sha)) return null;
-    const mine = (await this.tracker.listTickets(projectId)).filter((t) => isFixTicketFor(t, repo));
+    const all = await this.tracker.listTickets(projectId);
+    const mine = all.filter((t) => isFixTicketFor(t, repo));
     const open = mine.find((t) => !t.archived && !CLOSED.has(t.stage));
     const failing = await this.failing(repo, sha, checks);
     if (open) {
@@ -150,8 +229,11 @@ export class MainFixes implements MainFixer {
       log("INFO", "main red again: fix ticket open", { repo, sha, ticket: open.key });
       return { projectId, ticketId: open.id, key: open.key, recovered: false };
     }
-    const since = this.now().getTime() - DAY_MS;
-    const today = mine.filter((t) => Date.parse(t.createdAt) > since).length;
+    // AI-726: a failed deploy's fixes share this cap.
+    const today = fixesToday(
+      all.filter((t) => isAnyFixTicketFor(t, repo)),
+      this.now(),
+    );
     const ticket = await tickets.create(projectId, mainFixTicket(repo, sha, failing), "system");
     const fix: MainFixTicket = {
       projectId,
@@ -160,46 +242,18 @@ export class MainFixes implements MainFixer {
       recovered: false,
     };
     const where = failing.map((f) => `${f.name}: ${f.url}`).join("; ");
-    if (today >= MAIN_FIX_DAILY_CAP) {
-      await flagForAndy(
-        this.tracker,
-        ticket,
-        "main_red_fix",
-        `Needs you: main is red on ${repo} (${where}). This repo's cap of ${MAIN_FIX_DAILY_CAP} automatic fix tasks in 24 hours is reached, so none started. Start the fix build here, or fix main by hand.`,
-        this.now(),
-      );
-      log("WARNING", "main fix capped", { repo, sha, ticket: ticket.key, today });
-      return fix;
-    }
-    try {
-      await tickets.move(projectId, ticket.id, "ready", "system");
-      // Reaching Ready may already have dispatched it (ADR-0063); else start it here.
-      if ((await this.runs.activeForTicket(projectId, ticket.id)).length === 0) {
-        await this.runs.start(projectId, ticket.id, "build");
-      }
-      log("WARNING", "main fix started", { repo, sha, ticket: ticket.key });
-    } catch (err) {
-      const busy = (err as { code?: string }).code === "run_limit";
-      if (busy && (await this.tracker.getProject(projectId))?.buildEnabled) {
-        // No free slot: it waits in Ready, and the next freed slot dispatches it.
-        await this.tracker.addComment(
-          projectId,
-          ticket.id,
-          `The fix task waits in Ready for a free agent task slot: ${errorText(err)}.`,
-          "system",
-        );
-        log("INFO", "main fix waits for a slot", { repo, ticket: ticket.key });
-        return fix;
-      }
-      await flagForAndy(
-        this.tracker,
-        ticket,
-        "main_red_fix",
-        `Needs you: main is red on ${repo} (${where}) and its fix task couldn't start: ${errorText(err)}. Start the fix build here once that is settled, or fix main by hand.`,
-        this.now(),
-      );
-      log("WARNING", "main fix not started", { repo, ticket: ticket.key, error: errorText(err) });
-    }
+    await startFixBuild(
+      { tracker: this.tracker, tickets, runs: this.runs, now: this.now },
+      ticket,
+      today,
+      {
+        cause: "main_red_fix",
+        capped: `Needs you: main is red on ${repo} (${where}). This repo's cap of ${MAIN_FIX_DAILY_CAP} automatic fix tasks in 24 hours is reached, so none started. Start the fix build here, or fix main by hand.`,
+        notStarted: (why) =>
+          `Needs you: main is red on ${repo} (${where}) and its fix task couldn't start: ${why}. Start the fix build here once that is settled, or fix main by hand.`,
+        log: { repo, sha, kind: "main" },
+      },
+    );
     return fix;
   }
 

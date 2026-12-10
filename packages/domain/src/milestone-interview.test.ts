@@ -90,8 +90,9 @@ describe("milestone interview rules", () => {
     );
     expect(MILESTONE_INTERVIEW_SYSTEM).toContain(`1 to ${MILESTONE_INTERVIEW_LIMITS.stories} per`);
     expect(PROPOSE_BREAKDOWN_TOOL.inputSchema).toMatchObject({
-      required: ["summary", "spec", "epics", "questions"],
+      required: ["overview", "summary", "spec", "epics", "questions"],
     });
+    expect(MILESTONE_INTERVIEW_SYSTEM).toContain("- overview: the milestone at a glance");
   });
 
   it("GivenAnInterviewAtACap_ThenTheNextMessageIsRefusedWithWhy", () => {

@@ -109,7 +109,9 @@ const WorkflowRunPayload = z.object({
     head_branch: z.string().nullish(),
     head_sha: z.string(),
     html_url: z.string(),
+    path: z.string().nullish(),
   }),
+  repository: z.object({ default_branch: z.string().nullish() }).nullish(),
 });
 
 /** Only branch pushes are kept; tags and deletions are dropped by the caller (`isBranchPush`). */
@@ -205,7 +207,8 @@ function build(event: RecordedEvent, base: { repo: string }, payload: unknown): 
       };
     }
     case "workflow_run": {
-      const { action, workflow_run: run } = parse(WorkflowRunPayload, payload, event);
+      const { action, workflow_run: run, repository } = parse(WorkflowRunPayload, payload, event);
+      const branch = run.head_branch ?? null;
       return {
         ...base,
         kind: event,
@@ -216,9 +219,12 @@ function build(event: RecordedEvent, base: { repo: string }, payload: unknown): 
           trigger: run.event,
           status: status(run.status ?? "queued"),
           conclusion: conclusion(run.conclusion),
-          headBranch: run.head_branch ?? null,
+          headBranch: branch,
           headSha: run.head_sha,
           url: run.html_url,
+          // AI-726: which workflow, and whether it ran on the default branch (deploy fixes).
+          ...(run.path ? { path: cap(run.path, 300) } : {}),
+          onDefaultBranch: branch !== null && branch === repository?.default_branch,
         },
       };
     }

@@ -28,6 +28,7 @@ import {
   sessionPrsToOffer,
   type SystemReviewService,
   type PrOutcomes,
+  type DeployFixes,
   tagReleaseOnMerge,
   type TicketService,
 } from "@andy/domain";
@@ -164,6 +165,11 @@ export interface WebhookDeps {
   prCards?: Pick<PrSummaryCards, "refresh"> | null;
   /** AI-626: each PR's failed checks and its merge, for the dashboards; absent: not recorded. */
   prOutcomes?: Pick<PrOutcomes, "checkCompleted" | "merged"> | null;
+  /**
+   * AI-726 (ADR-0251): a finished workflow run (first delivery only); a failed deploy on the
+   * default branch files its fix ticket, a good one notes it. Never throws. Off when unset.
+   */
+  deployFixes?: Pick<DeployFixes, "workflowRunCompleted"> | null;
   now?: () => Date;
 }
 
@@ -561,6 +567,9 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
             await deps.onCheckCompleted?.(project, record.checkRun, checksRunning);
             await deps.prOutcomes?.checkCompleted(project, record.repo, record.checkRun);
           }
+          if (record.kind === "workflow_run" && record.action === "completed") {
+            await deps.deployFixes?.workflowRunCompleted(project, record.repo, record.workflowRun);
+          }
           await recordNote(record, project);
         }
         // AI-583: on a redelivery too, so a failed read is retried (a recorded merge reads nothing).
@@ -705,6 +714,7 @@ export const publicRoutes: RouteModule = (app, s) => {
     mergeQueue: s.mergeQueue,
     systemReviews: s.systemReviews,
     prOutcomes: s.prOutcomes,
+    deployFixes: s.deployFixes,
     prCards: new PrSummaryCards({
       tracker: s.tracker,
       runs: s.deps.runs,

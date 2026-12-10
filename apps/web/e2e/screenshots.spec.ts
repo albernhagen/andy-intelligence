@@ -167,7 +167,14 @@ for (const phone of [false, true]) {
       .getByLabel("Your own answer to question 1")
       .fill("The API, its database and the file store");
     await expect(asked.getByRole("button", { name: "Answer" }).first()).toBeEnabled();
-    await form.getByText("2 tickets, 2 done-when").first().click();
+    // AI-637: an epic's Done when folds; its tickets are rows, the first opened.
+    await form.getByText("Done when (2)").first().click();
+    const firstRow = form
+      .getByRole("list", { name: /^Tickets of 1\. / })
+      .getByRole("button")
+      .first();
+    await firstRow.click();
+    await expect(firstRow).toHaveAttribute("aria-expanded", "true");
     if (phone) {
       await expectPageFits(page);
       await expectTouchTargets(form);
@@ -325,6 +332,11 @@ const INTERVIEW_ROUND: MilestoneInterviewView = {
       },
     ],
     proposal: {
+      overview: {
+        what: "Every service in scope can be restored from its runbook, and each restore has been timed in a drill.",
+        why: "Backups nobody has restored are a guess. Timed drills show how long an outage really lasts.",
+        how: "First a runbook and one drill per service, then the timings kept visible so slow restores stand out.",
+      },
       summary:
         "Two epics: write and rehearse a restore per service, then keep the timings visible. Open: which services, and how often drills repeat.",
       spec: "## Goal\n\nEvery service has a timed, rehearsed restore.\n\n## In scope\n\nA runbook and one timed drill per service.\n\n## Out of scope\n\nNew backup tooling (M2: Backups).",

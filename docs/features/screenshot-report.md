@@ -4,6 +4,7 @@ Screenshots inform; they never fail a check (AI-464, ADR-0176). On every PR that
 
 - The table is rewritten on every push and removed when no screen differs. Rows are pinned to a commit on the `screenshots` branch.
 - Not shown: screens a PR removes; PRs from forks; private repos.
+- Main's own UI check runs start no report (AI-731): they only fill the render cache.
 - At most 60 screens per PR.
 - A screen that won't hold still for two identical captures (an animation, a scroll still running) passes with a warning and has no row (AI-594). Specs take screenshots with `toShowScreen` from `apps/web/e2e/screen-expect.ts`; lint refuses `toHaveScreenshot` there. `toShowScreen` first grows the viewport's height to fit the capture, so Chromium never resizes the window mid-capture (that once flipped the app to its phone layout and dropped Models' unsaved route: AI-612).
 

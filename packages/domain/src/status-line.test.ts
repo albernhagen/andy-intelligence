@@ -396,6 +396,13 @@ describe("syncStopped", () => {
     );
   });
 
+  it("GivenASessionPrStopWithNoBuildRun_WhenRead_ThenItIsShownWhateverTheNewestBuild", () => {
+    // AI-715: a session PR's update has no build run to match.
+    expect(
+      syncStopped([sync("conflict_unresolved", null as unknown as string, []), build("b2")]),
+    ).toBe("update from main stopped on a conflict");
+  });
+
   it("GivenASyncedRunOrAStopOnAnOlderPr_WhenRead_ThenNull", () => {
     expect(syncStopped([sync("synced"), build("b1")])).toBeNull();
     expect(syncStopped([build("b2"), sync("conflict_unresolved", "b1")])).toBeNull();

@@ -92,6 +92,26 @@ describe("needsYouAdvice", () => {
     expect(adviceLine(advice)).toBe("CI fix tasks are used up for this PR");
   });
 
+  it("GivenAStoppedUpdateFromMain_WhenAdvised_ThenItsActionOpensThePr", () => {
+    // AI-715: the conflict is settled on the PR's branch; a restart can't help.
+    const advice = needsYouAdvice({
+      needsAttention: true,
+      needsYouReason: systemReasonOf(
+        "sync_stopped",
+        "Update from main stopped on PR #9 (a conflict it couldn't resolve). Files: a.ts.",
+        new Date(AT),
+        { id: "r1", step: "sync" },
+      ),
+    })!;
+    expect(advice).toMatchObject({ cause: "sync_stopped", move: null, runId: "r1" });
+    expect(advice.nextStep).toMatch(/merge main into its branch/);
+    expect(needsYouAction(advice, { number: 9, url: "https://github.com/a/b/pull/9" })).toEqual({
+      kind: "link",
+      label: "Open PR #9",
+      url: "https://github.com/a/b/pull/9",
+    });
+  });
+
   it("GivenASystemFlagAboutATask_WhenAdvised_ThenTheTaskByItsStepNotItsId", () => {
     const stored = systemReasonOf(
       "verify_failed",
