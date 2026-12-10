@@ -312,6 +312,7 @@ export const PARITY: readonly ParityEntry[] = [
       "list_projects",
       "get_project_settings",
       "set_auto_build",
+      "set_auto_build_size",
       "set_auto_bump",
       "set_auto_catch_up",
       "set_auto_plan",

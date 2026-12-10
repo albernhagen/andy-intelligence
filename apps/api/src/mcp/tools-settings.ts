@@ -8,6 +8,7 @@ import {
   EnvironmentPolicy,
   MergeMode,
   Project,
+  Size,
   WEEKLY_REVIEW_TYPES,
   WeeklyReviewType,
   WorkTrackerError,
@@ -63,6 +64,8 @@ export const settingsOf = (p: Project) => ({
   runsAtOnce: p.runsAtOnce,
   paused: p.paused,
   milestonesInOrder: p.milestonesInOrder,
+  // AI-725: the largest ticket size auto-build starts; null: any.
+  autoBuildMaxSize: p.autoBuildMaxSize,
   defaultWorker: p.defaultWorker,
   executor: p.executor,
   emailNotifications: p.emailNotifications,
@@ -119,6 +122,14 @@ const MilestonesInOrderInput = {
     ),
 };
 
+// AI-725: the settings page's "Largest auto-build size" picker.
+const AutoBuildSizeInput = {
+  project: SettingsInput.project,
+  maxSize: Size.nullable().describe(
+    'The largest ticket size auto-build starts: "S" (S only), "M" (S and M) or "L" (any sized ticket). A larger Ready ticket, or one with no size, waits for Andy to start it by hand, and its status line says so. null (default): any size, sized or not.',
+  ),
+};
+
 const SystemReviewInput = {
   project: SettingsInput.project,
   type: WeeklyReviewType.describe(
@@ -145,7 +156,7 @@ export function registerSettingsTools(
     "get_project_settings",
     {
       description:
-        "Reads every setting of one project: Builds (buildEnabled, with who turned it on or off and when; set only in the app), auto-build, plan approval, auto-refine, questions per day, merge mode (mergeMode: who merges PRs; null until one is saved, and then nothing merges without Andy; suggestedMergeMode while unset), agent tasks at once (runsAtOnce), paused, milestones in order (milestonesInOrder), default worker, Runs on (`executor`: actions or local), email notifications (sent only once email is configured: set_email_notifications says), release environments (prod-only or dev-and-prod; read only when deployKind is cloud-run), deploy kind (deployKind: none or cloud-run), when the logo last changed (logoUpdatedAt, null for the default mark; get_project_logo reads it), the weekly system review switches (systemReviews: architecture, design, product), and auto-build's last decision (lastDispatch: why it is idle, or what it did). Each setting has its own set_* tool except Builds.",
+        "Reads every setting of one project: Builds (buildEnabled, with who turned it on or off and when; set only in the app), auto-build, plan approval, auto-refine, questions per day, merge mode (mergeMode: who merges PRs; null until one is saved, and then nothing merges without Andy; suggestedMergeMode while unset), agent tasks at once (runsAtOnce), paused, milestones in order (milestonesInOrder), the largest ticket size auto-build starts (autoBuildMaxSize, null: any), default worker, Runs on (`executor`: actions or local), email notifications (sent only once email is configured: set_email_notifications says), release environments (prod-only or dev-and-prod; read only when deployKind is cloud-run), deploy kind (deployKind: none or cloud-run), when the logo last changed (logoUpdatedAt, null for the default mark; get_project_logo reads it), the weekly system review switches (systemReviews: architecture, design, product), and auto-build's last decision (lastDispatch: why it is idle, or what it did). Each setting has its own set_* tool except Builds.",
       inputSchema: SettingsInput,
       annotations: { readOnlyHint: true },
     },
@@ -281,6 +292,26 @@ export function registerSettingsTools(
           { actor: deps.actor, email: deps.email },
         );
         return { project: updated.key, milestonesInOrder: updated.milestonesInOrder };
+      }),
+  );
+
+  // AI-725 (ADR-0249): same rule as PATCH /api/projects/{id} (AI-40 parity).
+  server.registerTool(
+    "set_auto_build_size",
+    {
+      description:
+        "Sets the largest ticket size a project's auto-build starts on its own: S, M or L, or null for any size (default). Above it, or with no size while one is set, a Ready ticket waits for Andy to start it by hand; its status line says why, and when nothing else can start auto-build's last decision is size_held. Doesn't turn auto-build on (set_auto_build does). Only Andy. Logged in the config change log.",
+      inputSchema: AutoBuildSizeInput,
+      annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    ({ project, maxSize }) =>
+      run(async () => {
+        const updated = await deps.projects.update(
+          project.toLowerCase(),
+          { autoBuildMaxSize: maxSize },
+          { actor: deps.actor, email: deps.email },
+        );
+        return { project: updated.key, autoBuildMaxSize: updated.autoBuildMaxSize };
       }),
   );
 

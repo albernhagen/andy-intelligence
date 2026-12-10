@@ -6,6 +6,7 @@ import {
   queuePosition,
   statusLine,
   type StatusInput,
+  ticketStatusLine,
   syncStopped,
   syncWaiting,
 } from "./status-line";
@@ -300,6 +301,31 @@ const ticket = (over: Partial<Ticket>): Ticket => ({
   confidence: null,
   confidenceReason: null,
   ...over,
+});
+
+describe("auto-build size hold (AI-725)", () => {
+  const facts = { tickets: [], openQuestions: 0, runs: [], events: [] };
+
+  it("GivenAnMTicketInReadyAndALimitOfS_WhenComputed_ThenTheLineSaysAutoBuildSkipsIt", () => {
+    const t = ticket({ stage: "ready", size: "M" });
+    expect(ticketStatusLine(t, { ...facts, autoBuildMaxSize: "S" }, NOW).text).toBe(
+      "Ready · auto-build skips it: size M is above what auto-build takes (size S only); start it by hand",
+    );
+  });
+
+  it("GivenNoLimit_WhenComputed_ThenTheLineIsPlainReady", () => {
+    const t = ticket({ stage: "ready", size: "L" });
+    expect(ticketStatusLine(t, { ...facts, autoBuildMaxSize: null }, NOW).text).not.toContain(
+      "auto-build",
+    );
+  });
+
+  it("GivenAnMTicketInBacklog_WhenComputed_ThenTheLimitIsNotMentioned", () => {
+    const t = ticket({ stage: "backlog", size: "M" });
+    expect(ticketStatusLine(t, { ...facts, autoBuildMaxSize: "S" }, NOW).text).not.toContain(
+      "auto-build",
+    );
+  });
 });
 
 describe("status inputs", () => {

@@ -302,6 +302,8 @@ function StatusLine({ ticket }: { ticket: Ticket }) {
             )
           : null,
       prWait: inReview ? (prWait ?? null) : null,
+      // AI-725: auto-build's size limit, only while auto-build is on.
+      autoBuildMaxSize: project?.autoBuild ? project.autoBuildMaxSize : null,
     },
     new Date(),
   );

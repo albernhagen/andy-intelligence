@@ -1,4 +1,4 @@
-import { buildRun, DIGEST_NEXT_UP_MAX, type Run, type Ticket } from "@andy/contracts";
+import { buildRun, DIGEST_NEXT_UP_MAX, type Run, type Size, type Ticket } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
 import { MAX_BUILD_RUNS_PER_TICKET } from "./builds";
 import { MAX_ACTIVE_RUNS_GLOBAL, MAX_PRS_WAITING_PER_PROJECT } from "./dispatch-caps";
@@ -56,6 +56,7 @@ const project = {
   defaultWorker: "agent" as const,
   executor: "actions" as const,
   planApproval: "none" as const,
+  autoBuildMaxSize: null as Size | null,
 };
 
 const facts: DispatchFacts = {
@@ -109,6 +110,22 @@ describe("nextUp", () => {
   it("GivenABlockerInAnotherProject_WhenDryRun_ThenSkippedAsNotRead", () => {
     const r = nextUp(input({ tickets: [ticket(2, { blockedBy: ["OPS-4"] })] }));
     expect(r.items[0]!.reason).toBe("Blocked by OPS-4 (not in this project's tickets)");
+  });
+
+  it("GivenALimitOfS_WhenAnMTicketIsReady_ThenSkippedSayingAutoBuildTakesSOnly", () => {
+    const r = nextUp(
+      input({
+        project: { ...project, autoBuildMaxSize: "S" },
+        tickets: [ticket(1, { size: "M" }), ticket(2)],
+      }),
+    );
+    expect(r.items[0]).toMatchObject({
+      ticketKey: "AI-1",
+      status: "skipped",
+      reason:
+        "Auto-build skips it: size M is above what auto-build takes (size S only); start it by hand",
+    });
+    expect(r.items[1]).toMatchObject({ ticketKey: "AI-2", status: "starts_now" });
   });
 
   it("GivenAParkedMilestone_WhenDryRun_ThenSkippedWithTheMilestoneReason", () => {

@@ -10,6 +10,7 @@ import {
   type Stage,
   type Ticket,
 } from "@andy/contracts";
+import { autoBuildSizeHold, sizeHoldText } from "./auto-build-size";
 import { MAX_BUILD_RUNS_PER_TICKET, isAndysWork, unfinishedBlockers } from "./builds";
 import {
   MAX_ACTIVE_RUNS_AT_WARN,
@@ -40,7 +41,7 @@ import { isDispatchable } from "./worker";
 
 /** Why the dispatcher passes over a Ready ticket before any read (`BuildDispatcher.dispatch`). */
 export type ReadySkip =
-  "epic" | "andys_work" | "not_agent" | "other_executor" | "archived" | "needs_you";
+  "epic" | "andys_work" | "not_agent" | "other_executor" | "archived" | "needs_you" | "size";
 
 /** The fields of a project the dispatcher's selection reads. */
 export type DispatchProject = Pick<
@@ -54,17 +55,20 @@ export type DispatchProject = Pick<
   | "defaultWorker"
   | "executor"
   | "planApproval"
+  | "autoBuildMaxSize"
 >;
 
 /**
  * The dispatcher's first filter, in its order: an epic never runs (ADR-0058), Andy's own work
  * never builds, the worker must be an agent (ADR-0082), the route must take it (ADR-0089), and
- * an archived or Needs-you ticket waits. Null: the ticket goes on to the holds and reads.
+ * an archived or Needs-you ticket waits, and so does one above the project's largest auto-build
+ * size or with no size (AI-725). Null: the ticket goes on to the holds and reads.
  */
 export function readySkip(
   ticket: Ticket,
   tickets: readonly Ticket[],
-  project: Pick<Project, "id" | "defaultWorker" | "executor">,
+  project: Pick<Project, "id" | "defaultWorker" | "executor"> &
+    Partial<Pick<Project, "autoBuildMaxSize">>,
   route: DispatchRoute,
   runnerPresent: boolean,
 ): ReadySkip | null {
@@ -76,6 +80,7 @@ export function readySkip(
   if (!routeTakes(route, ticket, project, runnerPresent)) return "other_executor";
   if (ticket.archived) return "archived";
   if (ticket.needsAttention) return "needs_you";
+  if (autoBuildSizeHold(ticket, project.autoBuildMaxSize)) return "size";
   return null;
 }
 
@@ -300,7 +305,7 @@ function skipReason(
 function readySkipText(
   skip: ReadySkip,
   ticket: Ticket,
-  project: Pick<Project, "executor">,
+  project: Pick<Project, "executor"> & Partial<Pick<Project, "autoBuildMaxSize">>,
   runnerPresent: boolean,
 ): string {
   switch (skip) {
@@ -318,6 +323,10 @@ function readySkipText(
       return "Archived";
     case "needs_you":
       return "Waits on Andy (Needs-you)";
+    case "size": {
+      const text = sizeHoldText(ticket, project.autoBuildMaxSize) ?? "auto-build skips it";
+      return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+    }
   }
 }
 

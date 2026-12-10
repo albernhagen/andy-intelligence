@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Timestamp } from "./common";
+import { Size, Timestamp } from "./common";
 
 /** Project dispatch settings and the dispatcher's last decision (ADR-0079). */
 
@@ -33,6 +33,8 @@ export const DispatchDecision = z.enum([
   "touches_overlap",
   // Ready tickets wait only because their milestone isn't approved (ADR-0131, AI-306).
   "milestone_held",
+  // Ready tickets wait only because they are above the project's auto-build size or unsized (AI-725).
+  "size_held",
 ]);
 export type DispatchDecision = z.infer<typeof DispatchDecision>;
 
@@ -54,6 +56,11 @@ export const projectDispatchFields = {
    * first approved milestone that isn't done, in roadmap order, or of none. Default off.
    */
   milestonesInOrder: z.boolean().default(false),
+  /**
+   * The largest ticket size auto-build starts (AI-725, ADR-0249); a larger or unsized Ready ticket
+   * waits for Andy's start. Null (default): any size. Andy's own start is never held by it.
+   */
+  autoBuildMaxSize: Size.nullable().default(null),
   /** Written only by the build dispatcher; null until its first decision. */
   lastDispatch: LastDispatch.nullable().default(null),
 };
@@ -63,5 +70,6 @@ export const projectDispatchPatch = {
   runsAtOnce: RunsAtOnce.optional(),
   paused: z.boolean().optional(),
   milestonesInOrder: z.boolean().optional(),
+  autoBuildMaxSize: Size.nullable().optional(),
   lastDispatch: LastDispatch.nullable().optional(),
 };
