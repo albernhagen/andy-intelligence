@@ -120,7 +120,7 @@ describe("routeProblem: effort (AI-675)", () => {
   it("GivenAHarnessThatIsntClaudeCode_WhenEffortIsSet_ThenRefusedWithTheReason", () => {
     expect(
       routeProblem({ harness: "opencode", provider: "openrouter", model: "x/y", effort: "low" }),
-    ).toBe("effort applies only to Claude models on harness claude-code, not opencode");
+    ).toBe("effort applies only to Claude models on agent tool claude-code, not opencode");
   });
 
   it("GivenAModelThatTakesNoOrFewerLevels_WhenSet_ThenRefusedWithTheReason", () => {
