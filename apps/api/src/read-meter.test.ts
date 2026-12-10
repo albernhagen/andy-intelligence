@@ -11,7 +11,7 @@ import { parseAllowList } from "./auth";
 import { ClientMetadataResolver } from "./mcp/client-metadata";
 import { mcpCaller } from "./mcp/test-client";
 import { ownerOnlyAccess } from "./project-access";
-import { measureReads, meterReads } from "./read-meter";
+import { addReads, flushBackgroundReads, measureReads, meterReads } from "./read-meter";
 import { ALL_PROJECTS_WRITES, METERED_READS, NOT_SHOWN_WRITES } from "./services";
 
 const PUBLIC_URL = "https://control-plane.example.run.app";
@@ -116,11 +116,12 @@ describe("read meter (AI-315)", () => {
     expect(reads).toBe(3);
   });
 
-  async function mcpApp() {
+  async function mcpApp(readsCountedAtSource = false) {
     const grants = new InMemoryOAuthGrantStore();
     const tracker = new InMemoryWorkTracker();
     await tracker.createProject({ name: "A", key: "AI", repos: [] });
     const app = createApp({
+      readsCountedAtSource,
       projectAccess: ownerOnlyAccess(),
       verifier: { verify: () => Promise.reject(new Error("unused")) },
       allowedEmails: parseAllowList("andy@example.com"),
@@ -157,5 +158,43 @@ describe("read meter (AI-315)", () => {
     });
     expect(res.status).toBe(401);
     expect(lines.filter((l) => l.component === "read-meter")).toEqual([]);
+  });
+
+  it("GivenReadsCountedAtSource_WhenAStoreReads_ThenTheStoreIsNotMeteredAsWell", async () => {
+    // AI-710: production counts every read at the Firestore SDK; the store wrap would count twice.
+    const { app, grants } = await mcpApp(true);
+    const call = await mcpCaller(app, grants, `${PUBLIC_URL}/mcp`);
+    const lines = logs();
+    await call("status");
+    expect(lines.filter((l) => l.component === "read-meter")).toEqual([]);
+  });
+
+  it("GivenReadsWithNoOpenRequest_WhenTheBackgroundTallyIsLogged_ThenEachOriginGetsOneLine", async () => {
+    flushBackgroundReads();
+    const lines = logs();
+    addReads(4);
+    addReads(2);
+    // A request's line is logged before work it didn't wait for: that work reads "after" it.
+    let late: Promise<void> | undefined;
+    const app = (await mcpApp()).app;
+    app.get("/late-test", () => {
+      late = new Promise((done) => setTimeout(() => done(addReads(5)), 5));
+      return new Response("ok");
+    });
+    await app.request("/late-test");
+    // Counted inside a dispatch-style meter, so not background.
+    const { reads } = await measureReads(async () => addReads(3));
+    await late;
+    flushBackgroundReads();
+    const background = lines.filter((l) => l.message === "background reads");
+    expect(reads).toBe(3);
+    expect(background).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ route: "background", reads: 6 }),
+        expect.objectContaining({ route: "after GET /late-test", reads: 5 }),
+      ]),
+    );
+    flushBackgroundReads();
+    expect(lines.filter((l) => l.message === "background reads")).toHaveLength(background.length);
   });
 });

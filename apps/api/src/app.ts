@@ -84,6 +84,12 @@ export interface AppDeps {
   /** Public Firebase web config (not secret) served to the SPA. */
   webConfig: WebConfig;
   tracker: WorkTracker;
+  /**
+   * AI-710: every Firestore read is already counted at the SDK (`countFirestoreReads`, set up by
+   * `main.ts`), so the stores aren't wrapped by the read meter as well (that would count twice).
+   * Unset (tests, in-memory stores): the listed store reads are counted (`METERED_READS`).
+   */
+  readsCountedAtSource?: boolean;
   /** Agent run records (M1.6a: Claude Code executor). */
   runs: RunStore;
   /**

@@ -1,5 +1,8 @@
 import {
   InMemoryConfigChangeStore,
+  InMemoryDashboardDayStore,
+  InMemoryDeploymentStore,
+  InMemoryStageMoveStore,
   InMemoryMilestoneStore,
   InMemoryOAuthGrantStore,
   InMemoryProjectVersions,
@@ -56,6 +59,12 @@ async function setup(others: number) {
   const versions = countReads(new InMemoryProjectVersions());
   const milestones = countReads(new InMemoryMilestoneStore());
   const configChanges = countReads(new InMemoryConfigChangeStore());
+  // AI-710: the dashboard's stored days, stage moves and deploy records count too.
+  const dashStores = [
+    countReads(new InMemoryDashboardDayStore()),
+    countReads(new InMemoryStageMoveStore()),
+    countReads(new InMemoryDeploymentStore()),
+  ] as const;
   const grants = new InMemoryOAuthGrantStore();
   const app = createApp({
     projectAccess: ownerOnlyAccess(),
@@ -68,12 +77,21 @@ async function setup(others: number) {
     projectVersions: versions.store,
     milestones: milestones.store,
     configChanges: configChanges.store,
+    dashboardDays: dashStores[0].store,
+    stageMoves: dashStores[1].store,
+    deployments: dashStores[2].store,
     mcp: { publicUrl: PUBLIC_URL, grants, clients: new ClientMetadataResolver() },
   });
   const call = await mcpCaller(app, grants, `${PUBLIC_URL}/mcp`);
   const reads = () =>
-    tracker.reads() + runs.reads() + versions.reads() + milestones.reads() + configChanges.reads();
+    tracker.reads() +
+    runs.reads() +
+    versions.reads() +
+    milestones.reads() +
+    configChanges.reads() +
+    dashStores.reduce((n, o) => n + o.reads(), 0);
   const reset = () => {
+    dashStores.forEach((o) => o.reset());
     tracker.reset();
     runs.reset();
     versions.reset();
@@ -112,6 +130,30 @@ describe("reads per call (AI-222)", () => {
     expect(large).toBe(small);
     // The ticket, questions, history, project, runs, in-flight runs and the one blocker.
     expect(large).toBeLessThanOrEqual(10 + 1);
+  });
+
+  it("GivenNoChange_WhenMcpDashboardIsCalledTwice_ThenTheSecondCallReadsAtMostTenDocuments", async () => {
+    // AI-710: MCP dashboard read 500 to 2,100 documents a call in production.
+    for (const args of [{ project: "AI" }, {}]) {
+      const [small, large] = await readsAt(async (s) => {
+        expect((await s.call("dashboard", args)).isError).toBe(false);
+        s.reset();
+        expect((await s.call("dashboard", args)).isError).toBe(false);
+      });
+      expect(large, JSON.stringify(args)).toBe(small);
+      expect(large, JSON.stringify(args)).toBeLessThanOrEqual(10);
+    }
+  });
+
+  it("GivenACachedDashboard_WhenATicketChanges_ThenTheNextCallShowsIt", async () => {
+    const s = await setup(5);
+    const created = async () => {
+      const r = await s.call("dashboard", { project: "AI" });
+      return JSON.stringify(r.data);
+    };
+    const before = await created();
+    await s.call("create_ticket", { project: "AI", title: "New one", type: "chore" });
+    expect(await created()).not.toBe(before);
   });
 
   it("GivenAnUnchangedBoard_WhenPolledAgain_ThenAtMostFiveReadsAtAnySize", async () => {

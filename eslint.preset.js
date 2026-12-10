@@ -1,6 +1,7 @@
 // Shared strict ESLint preset (AI-497). This repo's eslint.config.js and every managed repo's use
 // it; the baseline copies this file to managed repos unchanged (platform/baseline/manifest.json,
-// managed), so change it here only. Existing violations live in eslint-suppressions.json (ESLint
+// managed), so change it here only. Its rules' tests live in albernhagen/andy-intelligence,
+// scripts/eslint-preset.test.mjs; managed repos don't get them. Existing violations live in eslint-suppressions.json (ESLint
 // bulk suppressions), not in rule exceptions: a new violation fails, an old one waits for its fix.
 //
 // What it checks, beyond js + typescript-eslint recommended:
@@ -87,14 +88,41 @@ export const layerBoundaries = {
 // that never reach a reader (class names, ids, routes, test ids).
 const CODE_ATTRIBUTE =
   /^(class(Name)?|id|key|href|to|src|type|name|role|htmlFor|data-.*|aria-(controls|describedby|labelledby))$/;
+// Keys whose string value is shown as copy.
+const COPY_KEY =
+  /^(title|label|text|message|description|placeholder|alt|tooltip|heading|headline|summary|caption|what)$/;
 const CODE_CALLS = new Set(["log", "describe", "it", "test"]);
 const isCodeString = (node) => {
   const p = node.parent;
   if (!p) return false;
   // One lowercase word and nothing else ("baseline" as a query key or stored entity): an id.
-  if (node.type === "Literal" && /^[a-z][a-z0-9_-]*$/.test(String(node.value))) return true;
+  // Not where a reader sees it whole: a JSX attribute's value, plain or in braces (`label={"story"}`,
+  // through `?:` and `&&`), unless the attribute names code, or the value of a property whose key
+  // names copy (`title: "story"`). Other properties and returned values stay exempt: `kind: "sync"`,
+  // `return "all-clean"` are ids.
+  let up = p.type === "TemplateLiteral" ? p : node;
+  while (
+    ["ConditionalExpression", "LogicalExpression", "JSXExpressionContainer"].includes(
+      up.parent?.type,
+    )
+  ) {
+    up = up.parent;
+  }
+  const owner = up.parent;
+  const shown =
+    (owner?.type === "JSXAttribute" && !CODE_ATTRIBUTE.test(String(owner.name.name))) ||
+    (owner?.type === "Property" &&
+      owner.value === up &&
+      COPY_KEY.test(String(owner.key.name ?? owner.key.value)));
+  if (node.type === "Literal" && !shown && /^[a-z][a-z0-9_-]*$/.test(String(node.value))) {
+    return true;
+  }
   // A template with no space anywhere in its text (`dispatch:${id}`, `runner:${id}`): a key.
-  if (p.type === "TemplateLiteral" && p.quasis.every((q) => !/\s/.test(q.value.cooked ?? ""))) {
+  if (
+    !shown &&
+    p.type === "TemplateLiteral" &&
+    p.quasis.every((q) => !/\s/.test(q.value.cooked ?? ""))
+  ) {
     return true;
   }
   if (p.type === "ImportDeclaration" || p.type === "ExportNamedDeclaration") return true;
@@ -124,7 +152,8 @@ const isCodeString = (node) => {
  * `{ terms: [{ banned, use }] }`; `banned` is a regex source matched case-insensitively as whole
  * words ("stor(y|ies)"), `use` the glossary term the message suggests. A word joined to a path,
  * id or class name by `-`, `/`, `.`, `#` or `_` ("baseline-config", "platform/baseline/"), or a
- * string that is one lowercase word, is part of a name, not copy. Comments, identifiers, `code spans`, compared values and log lines are code,
+ * string that is one lowercase word, is part of a name, not copy, except as a JSX attribute's value
+ * or a copy key's value (`label="story"`, `title: "story"`), which a reader sees whole. Comments, identifiers, `code spans`, compared values and log lines are code,
  * never copy, so they are not checked.
  */
 export const glossaryTerms = {

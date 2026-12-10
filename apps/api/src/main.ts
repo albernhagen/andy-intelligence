@@ -42,6 +42,7 @@ import {
   CloudTasksWatchdogQueue,
   CloudTasksNotifyFlushQueue,
   FirestoreNotifyLedger,
+  countFirestoreReads,
   createFirestore,
 } from "@andy/store";
 import { createApp } from "./app";
@@ -53,6 +54,7 @@ import { firebaseVerifier } from "./firebase";
 import { ClientMetadataResolver } from "./mcp";
 import { ResendNotifier, emailConfigFromEnv } from "./notifier-email";
 import { ownerOnlyAccess } from "./project-access";
+import { addReads, logBackgroundReads } from "./read-meter";
 
 function requireEnv(name: string): string {
   const value = process.env[name];
@@ -65,6 +67,10 @@ async function main() {
   const allowedEmails = parseAllowList(requireEnv("ALLOWED_EMAILS"));
   const port = Number(process.env.PORT ?? 8080);
   const db = createFirestore(projectId);
+  // AI-710: every Firestore read counts toward the read log, whichever store makes it; reads no
+  // request or dispatch waited on are logged once a minute as background reads.
+  countFirestoreReads(db, addReads);
+  logBackgroundReads();
   // MCP is on only when the public URL is set (it is the OAuth issuer and resource).
   const publicUrl = process.env.PUBLIC_URL?.replace(/\/+$/, "");
   // Run watchdog (M1.6b): on when its queue and invoker are set; tasks target the public URL.
@@ -118,6 +124,7 @@ async function main() {
       firebaseAuthDomain: requireEnv("FIREBASE_AUTH_DOMAIN"),
       projectId,
     },
+    readsCountedAtSource: true,
     tracker: new FirestoreWorkTracker(db),
     runs: new FirestoreRunStore(db),
     runners: new FirestoreRunnerStore(db),
