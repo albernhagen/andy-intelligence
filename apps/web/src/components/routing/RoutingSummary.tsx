@@ -19,12 +19,10 @@ function stepRoute(config: RoutingConfig, step: RunStep): string {
     : `${TIER_LABELS[tier].name}: no route`;
 }
 
-/** Chat turns need the subscription's chat switch or the Claude API on (AI-461); say when neither is. */
+/** Chat turns run on the Claude API (ADR-0273); say when it is off. */
 function groupNote(config: RoutingConfig, group: StepGroup): string | null {
-  const sub = config.providers["claude-sub"];
-  const on = (sub.enabled && sub.chat === true) || config.providers["claude-api"].enabled;
-  return group === "chat" && !on
-    ? "Neither the Claude API nor the subscription's chat switch is on: chat is off until one is."
+  return group === "chat" && !config.providers["claude-api"].enabled
+    ? "The Claude API is off: chat is off until it is on."
     : null;
 }
 

@@ -1,13 +1,12 @@
 # Threat model: Paid model spend
 
-Paid model calls and agent tasks (M10: Paid models + spend caps, ADR-0129, design: [`spend-and-caps.md`](../architecture/spend-and-caps.md)). Risk: [R-AI-227](risks/R-AI-227.md). PRs that change this area update this file. Built: the Firestore spend ledger and gate (AI-247, AI-248), the global and project caps, the OpenRouter adapter ([`model-gateway.md`](model-gateway.md)) and paid Claude API chat turns ([`chat.md`](chat.md)). The Anthropic key lives in Secret Manager (`claude-api-key`); the credentials below marked planned are not yet set.
+Paid model calls and agent tasks (M10: Paid models + spend caps, ADR-0129, design: [`spend-and-caps.md`](../architecture/spend-and-caps.md)). Risk: [R-AI-227](risks/R-AI-227.md). PRs that change this area update this file. Built: the Firestore spend ledger and gate (AI-247, AI-248), the global and project caps and paid Claude API chat turns (the OpenRouter adapter was removed by ADR-0273: Remove unused agent tools and providers; [`model-gateway.md`](model-gateway.md)) ([`chat.md`](chat.md)). The Anthropic key lives in Secret Manager (`claude-api-key`); the credentials below marked planned are not yet set.
 
 ## Credentials (planned)
 
-| What               | Grants                                        | Where (planned)                                                                                                                                                      |
-| ------------------ | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| OpenRouter API key | Spend up to the key's credit limit, any model | Secret Manager (control plane), repo secret for the OpenCode workflow (AI-266: M10.15)                                                                               |
-| Anthropic API key  | Spend up to the workspace spend limit         | Repo secret `ANTHROPIC_API_KEY`, read by the Claude executor only for `claude-api` runs (AI-260); key and limit: AI-267: M10.16. Risk: [R-AI-260](risks/R-AI-260.md) |
+| What              | Grants                                | Where (planned)                                                                                                                                                      |
+| ----------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Anthropic API key | Spend up to the workspace spend limit | Repo secret `ANTHROPIC_API_KEY`, read by the Claude executor only for `claude-api` runs (AI-260); key and limit: AI-267: M10.16. Risk: [R-AI-260](risks/R-AI-260.md) |
 
 Never in the repo, a log, a prompt or the UI. Each provider limit is at or below our monthly cap.
 

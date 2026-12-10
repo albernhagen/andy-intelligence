@@ -25,7 +25,7 @@ const fields = (): RoutingFields =>
     modes: DEFAULT_ROUTING.modes,
     sizeTiers: DEFAULT_ROUTING.sizeTiers,
   });
-const jules: Route = { harness: "jules", provider: "google-sub", model: "jules" };
+const apiHaiku: Route = { harness: "claude-code", provider: "claude-api", model: "haiku" };
 
 async function setup(changes: ConfigChangeLog = new InMemoryConfigChangeStore()) {
   const tracker = new InMemoryWorkTracker();
@@ -137,15 +137,28 @@ describe("RoutingSettings", () => {
     });
   });
 
-  it("GivenJulesOnClaudeSub_WhenSaved_ThenRefusedNamingTheRouteAndNothingStored", async () => {
+  it("GivenANonClaudeModel_WhenSaved_ThenRefusedNamingTheRouteAndNothingStored", async () => {
     const { settings, store } = await setup();
     const bad = fields();
-    bad.tiers.fast = [{ harness: "jules", provider: "claude-sub", model: "jules" }];
+    bad.tiers.fast = [{ harness: "claude-code", provider: "claude-sub", model: "gpt-5" }];
     await expect(settings.putGlobal(bad, null, OWNER)).rejects.toMatchObject({
       code: "invalid_field",
-      details: [
-        "tier fast, route 1: agent tool jules doesn't run on provider claude-sub (it needs google-sub)",
-      ],
+      details: ["tier fast, route 1: agent tool claude-code takes only Claude models, not gpt-5"],
+    });
+    expect((await store.getGlobal()).updatedAt).toBeNull();
+  });
+
+  it.each([
+    ["a direct chat route", { harness: "direct", provider: "claude-api", model: "opus" }],
+    ["a removed agent tool", { harness: "jules", provider: "google-sub", model: "jules" }],
+  ])("GivenATierRouteOn%s_WhenSaved_ThenRefusedNotDropped", async (_, route) => {
+    // ADR-0273: reading drops such a route; a save names it so nothing is lost silently.
+    const { settings, store } = await setup();
+    const bad = fields();
+    bad.tiers.fast = [route as Route];
+    await expect(settings.putGlobal(bad, null, OWNER)).rejects.toMatchObject({
+      code: "invalid_field",
+      details: ["tier fast, route 1: a tier's routes run on agent tool claude-code only"],
     });
     expect((await store.getGlobal()).updatedAt).toBeNull();
   });
@@ -153,16 +166,16 @@ describe("RoutingSettings", () => {
   it("GivenAnAcceptedGlobalSave_WhenSaved_ThenOneConfigChangeNamesWhoAndWhat", async () => {
     const { settings, changes } = await setup();
     const next = fields();
-    next.providers["google-sub"].enabled = true;
-    next.tiers.cheap = [jules];
-    await settings.putGlobal(next, null, OWNER, "try Jules on cheap");
+    next.providers["claude-api"].enabled = true;
+    next.tiers.cheap = [apiHaiku];
+    await settings.putGlobal(next, null, OWNER, "try the API on cheap");
     const logged = await (changes as InMemoryConfigChangeStore).get("change-1");
     expect(logged).toMatchObject({
       entity: "routing",
       entityId: "global",
       projectId: null,
       actor: "andy",
-      reason: "try Jules on cheap",
+      reason: "try the API on cheap",
       status: "applied",
     });
     expect(Object.keys(logged!.diff).sort()).toEqual(["providers", "tiers"]);
@@ -183,10 +196,10 @@ describe("RoutingSettings", () => {
   it("GivenAProjectEnablingAProviderGlobalDisables_WhenSaved_ThenStored", async () => {
     const { settings } = await setup();
     const own = fields();
-    own.providers["google-sub"].enabled = true;
+    own.providers["claude-api"].enabled = true;
     own.providers["claude-sub"].reservePct = 5;
     const saved = await settings.putProject("web", own, null, OWNER);
-    expect(saved.providers["google-sub"].enabled).toBe(true);
+    expect(saved.providers["claude-api"].enabled).toBe(true);
     expect((await settings.project("web")).effective.providers["claude-sub"].reservePct).toBe(5);
   });
 
@@ -311,12 +324,12 @@ describe("RoutingSettings edits and overview", () => {
     const { settings, changes } = await setup();
     await settings.setProvider(
       null,
-      "google-sub",
-      { ...DEFAULT_ROUTING.providers["google-sub"], enabled: true, dailyTaskLimit: 15 },
+      "claude-api",
+      { ...DEFAULT_ROUTING.providers["claude-api"], enabled: true },
       OWNER,
     );
     const saved = await settings.setStepTier(null, "review", "cheap", OWNER);
-    expect(saved.providers["google-sub"]).toMatchObject({ enabled: true, dailyTaskLimit: 15 });
+    expect(saved.providers["claude-api"]).toMatchObject({ enabled: true });
     expect(saved.steps.review).toBe("cheap");
     expect(await (changes as InMemoryConfigChangeStore).get("change-2")).toMatchObject({
       entityId: "global",

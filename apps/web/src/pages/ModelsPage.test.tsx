@@ -3,7 +3,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { HarnessKey, ProviderKey, RunStep, TierKey } from "@andy/contracts";
 import { renderApp } from "@/test/harness";
-import { HARNESS_LABELS, PROVIDER_LABELS, STEP_LABELS, TIER_LABELS } from "@/lib/settings-labels";
+import { PROVIDER_LABELS, STEP_LABELS, TIER_LABELS } from "@/lib/settings-labels";
 import { stubResizeObserver } from "@/test/resize-observer";
 
 // Models renders Radix Switch, which needs ResizeObserver (AI-376).
@@ -79,7 +79,7 @@ describe("Models settings page", () => {
         .getAttribute("aria-checked"),
     ).toBe("true");
     expect(
-      within(form).getByRole("switch", { name: "OpenRouter on" }).getAttribute("aria-checked"),
+      within(form).getByRole("switch", { name: "Claude API on" }).getAttribute("aria-checked"),
     ).toBe("false");
     // Plain names, never the raw ids.
     for (const id of [...ProviderKey.options, ...HarnessKey.options]) {
@@ -90,15 +90,13 @@ describe("Models settings page", () => {
     expect(bar()).toBeNull();
   });
 
-  it("GivenARouteSheet_WhenOpened_ThenEveryHarnessAndProviderShowsItsDescription", async () => {
+  it("GivenARouteSheet_WhenOpened_ThenItSaysClaudeCodeAndEveryProviderShowsItsDescription", async () => {
     const { h } = await modelsPage();
     await h.user.click(within(tier("Fast")).getByRole("button", { name: "Edit Fast route 1" }));
     const sheet = await screen.findByRole("dialog");
-    const harness = within(sheet).getByRole("radiogroup", { name: "Fast route 1 agent tool" });
-    for (const key of HarnessKey.options) {
-      expect(within(harness).getByText(HARNESS_LABELS[key].name)).toBeTruthy();
-      expect(within(harness).getByText(HARNESS_LABELS[key].description)).toBeTruthy();
-    }
+    // ADR-0273: one agent tool, so no picker for it.
+    expect(within(sheet).queryByRole("radiogroup", { name: "Fast route 1 agent tool" })).toBeNull();
+    expect(within(sheet).getByText(/Runs on Claude Code/)).toBeTruthy();
     const provider = within(sheet).getByRole("radiogroup", { name: "Fast route 1 provider" });
     for (const key of ProviderKey.options) {
       expect(within(provider).getByText(PROVIDER_LABELS[key].description)).toBeTruthy();
@@ -108,7 +106,7 @@ describe("Models settings page", () => {
   it("GivenAFallbackOnAProviderThatIsOff_WhenAdded_ThenItSaysSkippedAndTheFirstRunsNow", async () => {
     const { h } = await modelsPage();
     const sheet = await addRoute(h, "Fast");
-    await h.user.click(within(sheet).getByRole("radio", { name: /OpenRouter/ }));
+    await h.user.click(within(sheet).getByRole("radio", { name: /Claude API/ }));
     await h.user.click(within(sheet).getByRole("button", { name: "Done" }));
 
     const second = within(tier("Fast")).getByRole("listitem", { name: "Fast route 2" });
@@ -135,11 +133,11 @@ describe("Models settings page", () => {
     await h.user.keyboard("{Escape}");
     const refine = within(form).getByRole("listitem", { name: "Refine" });
     await h.user.click(within(refine).getByRole("button", { name: "Cheap" }));
-    await h.user.click(within(form).getByRole("switch", { name: "OpenRouter on" }));
+    await h.user.click(within(form).getByRole("switch", { name: "Claude API on" }));
     expect(within(bar()!).getByText("3 unsaved changes")).toBeTruthy();
     expect(within(bar()!).getByText(/Refine: Fast → Cheap/)).toBeTruthy();
     // Nothing applies until Save, the switch included.
-    expect((await h.routing.getGlobal()).providers.openrouter.enabled).toBe(false);
+    expect((await h.routing.getGlobal()).providers["claude-api"].enabled).toBe(false);
 
     await h.user.type(
       within(bar()!).getByRole("textbox", { name: "Reason for the change" }),
@@ -151,34 +149,31 @@ describe("Models settings page", () => {
     const saved = await h.routing.getGlobal();
     expect(saved.tiers.cheap).toHaveLength(2);
     expect(saved.steps.refine).toBe("cheap");
-    expect(saved.providers.openrouter.enabled).toBe(true);
+    expect(saved.providers["claude-api"].enabled).toBe(true);
     // Confirmed where each change was made.
     expect(within(tier("Cheap")).getByText("Saved")).toBeTruthy();
     expect(within(refine).getByText("Saved")).toBeTruthy();
     expect(
-      within(within(form).getByRole("listitem", { name: "OpenRouter" })).getByText("Saved"),
+      within(within(form).getByRole("listitem", { name: "Claude API" })).getByText("Saved"),
     ).toBeTruthy();
     const changes = await screen.findByRole("region", { name: "Global changes" });
     expect(await within(changes).findByText(/try it/)).toBeTruthy();
     expect(within(changes).getAllByText(/try it/)).toHaveLength(1);
   });
 
-  it("GivenTheClaudeSubscription_WhenInteractiveChatIsSwitchedOnAndSaved_ThenTheChatFlagIsStored", async () => {
+  it("GivenTheProviders_WhenShown_ThenOnlyTheSubscriptionHasLevelsAndTheApiSaysSpendCaps", async () => {
     const { h, form } = await modelsPage();
-    const chat = within(form).getByRole("switch", {
-      name: "Use the Claude subscription for interactive chat",
-    });
-    expect(chat.getAttribute("aria-checked")).toBe("false");
-    await h.user.click(chat);
-    expect(within(bar()!).getByText("Claude subscription: interactive chat on")).toBeTruthy();
-    await h.user.click(within(bar()!).getByRole("button", { name: /^Save/ }));
-
-    await waitFor(() => expect(bar()).toBeNull());
-    expect((await h.routing.getGlobal()).providers["claude-sub"].chat).toBe(true);
-    const row = within(form).getByRole("listitem", { name: "Claude subscription" });
-    expect(within(row).getByText(/interactive chat first/)).toBeTruthy();
-    // No other provider gets the switch.
-    expect(within(form).getAllByRole("switch", { name: /interactive chat/ })).toHaveLength(1);
+    const sub = within(form).getByRole("listitem", { name: "Claude subscription" });
+    expect(
+      within(sub).getByRole("button", { name: "Edit Claude subscription levels" }),
+    ).toBeTruthy();
+    const api = within(form).getByRole("listitem", { name: "Claude API" });
+    expect(within(api).queryByRole("button", { name: /levels/ })).toBeNull();
+    expect(within(api).getByText("Off · paid per use")).toBeTruthy();
+    await h.user.click(within(api).getByRole("switch", { name: "Claude API on" }));
+    expect(within(api).getByText("Paid per use, held by spend caps")).toBeTruthy();
+    // No subscription chat switch any more (ADR-0273).
+    expect(within(form).queryByRole("switch", { name: /interactive chat/ })).toBeNull();
   });
 
   it("GivenTheBriefSetToAgent_WhenSaved_ThenTheModeIsStoredAndTheRowSaysSaved", async () => {
@@ -204,16 +199,6 @@ describe("Models settings page", () => {
     ).toBeTruthy();
   });
 
-  it("GivenTheClaudeSubscriptionOff_WhenShown_ThenItsChatSwitchIsOffAndLocked", async () => {
-    const { h, form } = await modelsPage();
-    await h.user.click(within(form).getByRole("switch", { name: "Claude subscription on" }));
-    const chat = within(form).getByRole("switch", {
-      name: "Use the Claude subscription for interactive chat",
-    });
-    expect(chat.hasAttribute("disabled")).toBe(true);
-    expect(chat.getAttribute("aria-checked")).toBe("false");
-  });
-
   it("GivenAnEdit_WhenCmdSIsPressed_ThenItSaves", async () => {
     const { h, form } = await modelsPage();
     const review = within(form).getByRole("listitem", { name: "Review" });
@@ -237,9 +222,11 @@ describe("Models settings page", () => {
   it("GivenAnIncompatibleRoute_WhenSaved_ThenTheApiReasonSitsByThatRouteAndTheDraftStays", async () => {
     const { h } = await modelsPage();
     const sheet = await addRoute(h, "Fast");
-    await h.user.click(within(sheet).getByRole("radio", { name: /Jules/ }));
+    const model = within(sheet).getByRole("textbox", { name: "Fast route 2 model" });
+    await h.user.clear(model);
+    await h.user.type(model, "gpt-5");
     expect(
-      within(sheet).getByText(/agent tool jules doesn't run on provider claude-sub/),
+      within(sheet).getByText(/agent tool claude-code takes only Claude models, not gpt-5/),
     ).toBeTruthy();
     await h.user.click(within(sheet).getByRole("button", { name: "Done" }));
 
@@ -248,7 +235,7 @@ describe("Models settings page", () => {
     const row = within(tier("Fast")).getByRole("listitem", { name: "Fast route 2" });
     const refused = await within(row).findByRole("alert");
     expect(refused.textContent).toContain("Refused");
-    expect(refused.textContent).toContain("agent tool jules doesn't run on provider claude-sub");
+    expect(refused.textContent).toContain("agent tool claude-code takes only Claude models");
     expect(routeNames("Fast")).toHaveLength(2);
     expect(bar()).not.toBeNull();
     expect((await h.routing.getGlobal()).updatedAt).toBeNull();
@@ -413,7 +400,7 @@ describe("Models settings page", () => {
 
     it("GivenUnsavedChanges_WhenLeavingThePageAndKept_ThenItStays", async () => {
       const { h, form } = await modelsPage();
-      await h.user.click(within(form).getByRole("switch", { name: "OpenRouter on" }));
+      await h.user.click(within(form).getByRole("switch", { name: "Claude API on" }));
       const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
       await h.user.click(
         within(screen.getByRole("navigation", { name: "Settings pages" })).getByRole("link", {
@@ -432,14 +419,14 @@ describe("Models settings page", () => {
       await h.user.click(within(review).getByRole("button", { name: "Cheap" }));
       await h.user.click(within(bar()!).getByRole("button", { name: /^Save/ }));
       await waitFor(() => expect(bar()).toBeNull());
-      await h.user.click(within(form).getByRole("switch", { name: "OpenRouter on" }));
+      await h.user.click(within(form).getByRole("switch", { name: "Claude API on" }));
 
       const changes = await screen.findByRole("region", { name: "Global changes" });
       const row = await within(changes).findByText("Routing: steps changed");
       await h.user.click(within(row.closest("li")!).getByRole("button", { name: "Revert" }));
 
       expect(await within(form).findByText(/Routing changed since you opened it/)).toBeTruthy();
-      expect(within(bar()!).getByText("OpenRouter: on")).toBeTruthy();
+      expect(within(bar()!).getByText("Claude API: on")).toBeTruthy();
     });
   });
 });

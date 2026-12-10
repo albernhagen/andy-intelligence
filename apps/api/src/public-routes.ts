@@ -5,7 +5,7 @@ export { publicRoutes as deployments } from "./deployments";
 export { publicRoutes as agentTokenSync } from "./github/agent-token-sync";
 export { publicRoutes as githubToken } from "./github/token";
 export { publicRoutes as githubWebhooks } from "./github/webhooks";
-export { publicRoutes as modelScout } from "./model-scout";
+export { publicRoutes as modelRefresh } from "./model-refresh";
 export { publicRoutes as notify } from "./notify";
 export { publicRoutes as repeatedProblems } from "./repeated-problems";
 export { publicRoutes as reviewFindings } from "./review-findings";

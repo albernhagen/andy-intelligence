@@ -875,7 +875,7 @@ export function quotaStoreContract(
     it("GivenReadingsForOneProvider_WhenAnotherIsRead_ThenItIsEmpty", async () => {
       const store = await make();
       await store.save([reading("5h", 10)]);
-      expect(await store.latest("google-sub")).toEqual([]);
+      expect(await store.latest("claude-api")).toEqual([]);
     });
 
     // AI-74: Andy clears a reading that holds auto-build at the reserve.
@@ -942,7 +942,7 @@ export function quotaStoreContract(
       const since = await store.clearsSince("claude-sub", at(11), 10);
       expect(since.map((c) => c.at)).toEqual([at(12), at(11)]);
       expect(await store.clearsSince("claude-sub", at(0), 1)).toHaveLength(1);
-      expect(await store.clearsSince("google-sub", at(0), 10)).toEqual([]);
+      expect(await store.clearsSince("claude-api", at(0), 10)).toEqual([]);
     });
 
     itRaces("GivenTwoConcurrentClears_WhenApplied_ThenExactlyOneClearIsMade", async () => {
@@ -1468,30 +1468,6 @@ export function runStoreContract(
       const capped = await store.listEndedBetween(p, from, to, 1);
       expect(capped.runs.length).toBeLessThanOrEqual(1);
       expect(capped.complete).toBe(false);
-    });
-
-    it("GivenRunsOnTwoProviders_WhenCountingOneSinceATime_ThenOnlyItsNewerRunsAndCapped", async () => {
-      const store = await make();
-      const p = project();
-      const google = (): NewRun => ({
-        ...newRun(p),
-        route: { harness: "jules", provider: "google-sub", model: "jules" },
-      });
-      const before = await store.create(google());
-      await new Promise((r) => setTimeout(r, 5));
-      const since = new Date().toISOString();
-      await new Promise((r) => setTimeout(r, 5));
-      await store.create(google());
-      await store.create(google());
-      await store.create(newRun(p));
-      expect(before.createdAt! < since).toBe(true);
-      const all = await store.countCreatedSince("google-sub", since, 100);
-      expect(all).toEqual({ count: 2, complete: true });
-      const capped = await store.countCreatedSince("google-sub", since, 1);
-      expect(capped.count).toBeLessThanOrEqual(1);
-      expect(capped.complete).toBe(false);
-      // Other providers' runs fill the cap too: three runs since, a cap of three.
-      expect((await store.countCreatedSince("google-sub", since, 3)).complete).toBe(false);
     });
 
     it("GivenAQueuedRun_WhenUpdatedFromQueued_ThenOnlyThePatchedFieldsChange", async () => {

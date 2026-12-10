@@ -377,16 +377,6 @@ export interface DigestSummaryStarter {
   ): Promise<Run>;
 }
 
-/** The direct executor's run of the step, when its route is `direct` (ADR-0129). */
-export type DirectSummary = (
-  projectId: string,
-  prompt: string,
-) => Promise<
-  | { kind: "not_direct" }
-  | { kind: "done"; run: Run; output: unknown }
-  | { kind: "failed"; run: Run; reason: string }
->;
-
 /** Refusals that leave the claimed day waiting: nothing ran, Andy's next read tries again. */
 const WAITS = new Set([
   "paused",
@@ -419,7 +409,6 @@ export interface DigestSummaryDeps {
   starter: DigestSummaryStarter;
   /** The subscriptions' quota levels under the project's routing. */
   quotaLevels: (projectId: string) => Promise<Partial<Record<string, QuotaLevel>>>;
-  direct?: DirectSummary | null;
   now?: () => Date;
 }
 
@@ -502,23 +491,6 @@ export class DigestSummaryService {
     const prompt = digestSummaryPrompt(input);
     const inputHash = await sha256(JSON.stringify(input));
     try {
-      const direct = this.deps.direct ? await this.deps.direct(projectId, prompt) : null;
-      if (direct && direct.kind !== "not_direct") {
-        const dispatch = {
-          runId: direct.run.id,
-          route: direct.run.route,
-          inputHash,
-          truncated: input.truncated,
-        };
-        await this.deps.store.dispatched(projectId, period.id, dispatch, at());
-        if (direct.kind === "failed")
-          await this.results.ended({ ...direct.run, error: direct.reason });
-        else {
-          const applied = await this.results.apply(direct.run, direct.output);
-          if ("error" in applied) log("WARNING", "direct digest summary rejected", { projectId });
-        }
-        return this.view(period, await this.deps.store.get(projectId, period.id), null);
-      }
       const quota = await this.deps.quotaLevels(projectId);
       const run = await this.deps.starter.requestDigestSummary(projectId, prompt, quota);
       const dispatch = { runId: run.id, route: run.route, inputHash, truncated: input.truncated };

@@ -6,7 +6,7 @@ Once a project's weekly reviews of the week have landed, one Claude turn writes 
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Model        | Chat step `summary-chat` (strong tier by default), per-project routing: Project settings → Models                                                                 |
 | Caps         | One summary per project a week, 2 tries, 1 written per check, $0.50 and 2,000 output tokens per turn, under the spend caps                                        |
-| Off          | Chat off for the project (no Claude API or subscription chat route), or every weekly review off: no summary                                                       |
+| Off          | Chat off for the project (no Claude API route), or every weekly review off: no summary                                                                            |
 | Daily digest | The next sent digest names it once ("Weekly state of the system"), linking to it; a missed day carries it over                                                    |
 
 **How to use:** nothing to do. Read it at the top of the project's Reviews page (`/p/<project>/reviews#summary`), earlier weeks under **Earlier summaries**; the all-projects grid shows each project's latest health. MCP `system_reviews` returns `summaries` (newest first). Turn the recommended tickets into tickets yourself.

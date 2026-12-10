@@ -3,7 +3,7 @@ import { expect } from "./screen-expect";
 
 /**
  * AI-243: M9.8, rebuilt by AI-376: Models. The default routing (only the Claude subscription on)
- * from the seeded fake API, with a fallback route added to Fast on OpenRouter (off), so it says
+ * from the seeded fake API, with a fallback route added to Fast on the Claude API (off), so it says
  * "Skipped: provider off" and the save bar shows one unsaved change, as in the approved mockup.
  * The image holds the routing form only, not the shell.
  */
@@ -14,9 +14,8 @@ test("models: global routing with a skipped fallback and the save bar", async ({
   await expect(fast.getByText("Runs now")).toBeVisible();
   await fast.getByRole("button", { name: "Add a fallback route" }).click();
   const sheet = page.getByRole("dialog");
-  await sheet.getByRole("radio", { name: /OpenCode/ }).click();
-  await sheet.getByRole("radio", { name: /OpenRouter/ }).click();
-  await sheet.getByRole("textbox", { name: "Fast route 2 model" }).fill("gemini-flash");
+  await sheet.getByRole("radio", { name: /Claude API/ }).click();
+  await sheet.getByRole("button", { name: "Haiku" }).click();
   await sheet.getByRole("button", { name: "Done" }).click();
   await expect(sheet).toBeHidden();
   await expect(fast.getByText("Skipped: provider off")).toBeVisible();

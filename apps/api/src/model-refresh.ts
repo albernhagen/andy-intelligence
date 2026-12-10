@@ -1,9 +1,15 @@
 import Anthropic from "@anthropic-ai/sdk";
+import type { Hono } from "hono";
 import { MODEL_CATALOG_MAX_LISTED } from "@andy/contracts";
 import type { AliasMove, ModelCatalogService } from "@andy/domain";
+import type { AuthEnv } from "./auth";
+import type { RouteModule } from "./services";
+import { invokerTokenVerifier, type InvokerTokenVerifier } from "./watchdog";
 
 /**
- * The weekly model refresh (AI-477), run by the model scout's scheduled call (Mondays 06:00 UTC).
+ * The weekly model refresh (AI-477): Cloud Scheduler calls `MODEL_REFRESH_PATH` (Mondays 06:00
+ * UTC) with a Google OIDC token for its own service account (ADR-0273: its own job since the
+ * model check that used to carry it was removed).
  * Each configured provider's adapter lists its model ids; the catalog moves each alias to its
  * family's newest version (Andy 2026-12-02: automatically, the price provisional until he
  * confirms it). A provider that can't be read changes nothing and is reported.
@@ -114,3 +120,67 @@ export async function refreshModelCatalog(
   }
   return results;
 }
+
+export const MODEL_REFRESH_PATH = "/jobs/model-refresh";
+/** Verified calls per instance per hour: the scheduler calls once a week (ADR-0028). */
+export const MODEL_REFRESH_CALLS_PER_HOUR = 6;
+
+export interface ModelRefreshRouteDeps {
+  refresh: () => Promise<ProviderRefresh[]>;
+  verify: InvokerTokenVerifier;
+  now?: () => Date;
+}
+
+/**
+ * `POST MODEL_REFRESH_PATH`: checks the scheduler's OIDC token, then the hourly call cap, then runs
+ * one refresh at a time per instance (an overlapping retry answers `busy`).
+ */
+export function registerModelRefresh(app: Hono<AuthEnv>, deps: ModelRefreshRouteDeps): void {
+  const now = deps.now ?? (() => new Date());
+  let hour = "";
+  let calls = 0;
+  let running = false;
+  app.post(MODEL_REFRESH_PATH, async (c) => {
+    const match = /^Bearer\s+(\S+)$/i.exec(c.req.header("authorization") ?? "");
+    try {
+      if (!match?.[1]) throw new Error("no bearer token");
+      await deps.verify(match[1]);
+    } catch {
+      log("WARNING", "model refresh token rejected");
+      return c.json({ error: "unauthenticated" }, 401);
+    }
+    // After verification, so unauthenticated floods can't use up the cap.
+    const thisHour = now().toISOString().slice(0, 13);
+    if (thisHour !== hour) {
+      hour = thisHour;
+      calls = 0;
+    }
+    if (calls >= MODEL_REFRESH_CALLS_PER_HOUR) return c.json({ error: "rate limited" }, 429);
+    calls += 1;
+    if (running) return c.json({ outcome: "busy" as const }, 200);
+    running = true;
+    try {
+      return c.json({ models: await deps.refresh() }, 200);
+    } catch (err) {
+      log("ERROR", "model refresh failed", { error: String(err) });
+      return c.json({ error: "model refresh failed" }, 500);
+    } finally {
+      running = false;
+    }
+  });
+}
+
+/**
+ * Listed in `public-routes.ts`: Cloud Scheduler presents a Google OIDC token for the refresh's
+ * service account (audience = PUBLIC_URL). Absent unless `modelRefresh` and a provider are set.
+ */
+export const publicRoutes: RouteModule = (app, s) => {
+  const job = s.deps.modelRefresh;
+  const providers = s.deps.modelProviders ?? [];
+  if (!job || providers.length === 0) return;
+  registerModelRefresh(app, {
+    refresh: () => refreshModelCatalog(s.modelCatalog, providers),
+    verify: job.verifyInvokerToken ?? invokerTokenVerifier(job.publicUrl, job.invokerEmail),
+    now: s.now,
+  });
+};

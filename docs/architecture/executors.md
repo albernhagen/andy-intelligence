@@ -20,6 +20,4 @@ Overview and reading map: [ARCHITECTURE.md](ARCHITECTURE.md). Sections match the
 - **Ticket context for agents** (all executors): the dispatch request carries the ticket snapshot (title, body, acceptance criteria, assumptions, answered questions). Agents get no read access beyond it (ADR-0099: Agent read-only run token, rejected 2026-11-25).
 - **Local** (ADR-0089): a runner on Andy's Mac polls `POST /runner/claim`, which starts a `local` ticket's agent task with a per-run token (context, heartbeat, report; 5-minute lease).
   - **Built (AI-131):** `apps/local-runner` runs refine, plan, build (ADR-0122) per worktree: profile via `--settings`, setting sources off, agent in Seatbelt (ADR-0098).
-- **OpenCode**: Actions workflow, per-project OpenRouter key, non-Claude models.
-- **Jules**: REST API; its PR is detected by the PR webhook (§7.1).
-- **Direct** (AI-258: built, nothing routed): in-process OpenRouter calls for single-call steps (sizing, digests, scout analysis), behind the spend gate.
+- **Other agent tools:** none. Jules, OpenCode and the in-process OpenRouter executor were removed by ADR-0273 (Remove unused agent tools and providers) because nothing ever ran on them. The `Executor` port and its contract suite stay, so another agent tool can be added back.

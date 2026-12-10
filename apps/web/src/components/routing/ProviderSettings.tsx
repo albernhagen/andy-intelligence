@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { ProviderKey, type ProviderRouting } from "@andy/contracts";
+import { QUOTA_WINDOWS } from "@andy/domain";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { PROVIDER_LABELS } from "@/lib/settings-labels";
-import { count } from "@/lib/format";
 
 const control = "h-11 w-20 text-base tabular-nums sm:h-8 sm:text-sm";
 
@@ -13,23 +13,28 @@ type Providers = Record<ProviderKey, ProviderRouting>;
 /** A percentage being typed may be NaN until it is a whole number. */
 const pct = (n: number) => (Number.isNaN(n) ? "?" : `${n}`);
 
-/** A provider's state in one line: "Warn at 70%, pause at 80%, keep 20% in reserve" or "Off". */
+/** Whether a provider has quota windows, so its warn, pause and reserve levels mean something. */
+const hasQuota = (key: ProviderKey) => QUOTA_WINDOWS[key].length > 0;
+
+/**
+ * A provider's state in one line: "Warn at 70%, pause at 80%, keep 20% in reserve", "Paid per
+ * use, held by spend caps" or "Off".
+ */
 export function providerSummary(key: ProviderKey, p: ProviderRouting): string {
-  const paid = PROVIDER_LABELS[key].paid ? " · paid, counts against spend caps" : "";
-  if (!p.enabled) return `Off${paid}`;
+  const paid = PROVIDER_LABELS[key].paid;
+  if (!p.enabled) return paid ? "Off · paid per use" : "Off";
+  if (!hasQuota(key)) return "Paid per use, held by spend caps";
   const levels = `Warn at ${pct(p.warnPct)}%, pause at ${pct(p.pausePct)}%`;
   const reserve = p.reservePct !== 0 ? `, keep ${pct(p.reservePct)}% in reserve` : "";
-  const daily = p.dailyTaskLimit === null ? "" : `, at most ${count(p.dailyTaskLimit)} tasks a day`;
-  const chat = p.chat ? ", interactive chat first" : "";
-  return `${levels}${reserve}${daily}${chat}${paid}`;
+  return `${levels}${reserve}${paid ? " · paid, counts against spend caps" : ""}`;
 }
 
 /**
  * Each provider as a row (AI-376: Models): a switch with its plain name, its levels in a line,
- * and Edit to change the reserve, warn and pause percentages (and google-sub's daily task
- * limit, the only provider that counts tasks). Every change waits in the save bar. A provider in
- * `alwaysOn` (project AI's Claude API, AI-435) shows on and its switch is locked. The Claude
- * subscription row has a second switch (AI-461): interactive chat tries the subscription first.
+ * and, for a provider with quota windows (the Claude subscription), Edit to change the reserve,
+ * warn and pause percentages. The Claude API is held by spend caps, not levels, so it has no Edit.
+ * Every change waits in the save bar. A provider in `alwaysOn` (project AI's Claude API, AI-435)
+ * shows on and its switch is locked.
  */
 export function ProviderSettings({
   providers,
@@ -81,31 +86,21 @@ export function ProviderSettings({
                       : providerSummary(key, p)
                   }
                 />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-11 shrink-0 px-2 text-muted-foreground sm:h-7"
-                  aria-expanded={open === key}
-                  aria-label={`Edit ${name} levels`}
-                  onClick={() => setOpen(open === key ? null : key)}
-                >
-                  {open === key ? "Close" : "Edit"}
-                </Button>
+                {hasQuota(key) && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-11 shrink-0 px-2 text-muted-foreground sm:h-7"
+                    aria-expanded={open === key}
+                    aria-label={`Edit ${name} levels`}
+                    onClick={() => setOpen(open === key ? null : key)}
+                  >
+                    {open === key ? "Close" : "Edit"}
+                  </Button>
+                )}
               </div>
-              {key === "claude-sub" && (
-                <div className="pl-9">
-                  <Switch
-                    aria-label="Use the Claude subscription for interactive chat"
-                    checked={p.enabled && Boolean(p.chat)}
-                    disabled={!p.enabled}
-                    onCheckedChange={(chat) => set(key, { chat })}
-                    label="Use for interactive chat"
-                    description="Brief, plan, shape-an-idea and interview chats try your subscription first, then the Claude API. Chats that read web pages always use the Claude API."
-                  />
-                </div>
-              )}
-              {open === key && (
+              {open === key && hasQuota(key) && (
                 <div className="flex flex-wrap gap-x-4 gap-y-2 pl-9">
                   <PercentField
                     label={`${name} reserve`}
@@ -125,24 +120,6 @@ export function ProviderSettings({
                     value={p.pausePct}
                     onChange={(v) => set(key, { pausePct: v })}
                   />
-                  {key === "google-sub" && (
-                    <label className="flex items-center gap-1 text-xs text-muted-foreground">
-                      Tasks a day
-                      <Input
-                        type="number"
-                        min={1}
-                        aria-label={`${name} daily task limit`}
-                        className={`${control} w-24`}
-                        placeholder="not set"
-                        value={p.dailyTaskLimit ?? ""}
-                        onChange={(e) =>
-                          set(key, {
-                            dailyTaskLimit: e.target.value === "" ? null : Number(e.target.value),
-                          })
-                        }
-                      />
-                    </label>
-                  )}
                 </div>
               )}
             </li>

@@ -23,7 +23,7 @@ Goals are ARCHITECTURE §1. Andy's emphasis, in order:
 1. Minimal keyboard time: autonomy by default, with policy gates he can tighten per project. First proof: the system builds itself while Andy is away (M2: Self-hosting: andy-intelligence builds itself).
 2. Several projects in parallel, picked up as inspiration strikes (M5: Multi-project in parallel).
 3. Quality a perfectionist staff engineer would ship (bar below).
-4. Spend optimized across providers as the market changes (M9: Add Jules + model routing, M10: Paid models + spend caps).
+4. Spend optimized across providers as the market changes. Today every task runs on Claude Code and chat on the Claude API; the ports for other agent tools and providers stay, with nothing built on them (ADR-0273: Remove unused agent tools and providers). M9: Add Jules + model routing and M10: Paid models + spend caps moved to Later.
 5. Everything reachable from the phone (M7: Mobile).
 
 Non-goals are ARCHITECTURE §1, plus: multi-tenant SaaS; hand review of agent code as the norm.

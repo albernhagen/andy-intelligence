@@ -12,7 +12,7 @@ v1.x screens:
 - **Project settings** (AI-46, built): `/p/:projectId/settings`, header link; switches explained, saved by PATCH; setup checklist first (AI-95). `/projects` opens the current project's; `/projects/new` adds one.
 - **What's new** (ADR-0121, AI-341): `…/whats-new`, digest exceptions first.
 - **Tickets** — M1: board, ticket detail with history, runs, PRs, cost. M3 (ADR-0059): status on cards, ticket panel, command palette. M5: filter and group by project. M4: overrides editing; Roadmap (AI-202) and a page per milestone (`/p/:id/m/:milestoneId`, AI-405); work views (ADR-0108): board chips; Work (`/all/work`, `/p/:id/work`, MCP `list_work`, AI-198; no Needs-you chip since AI-545).
-- **Run detail** — built (AI-101): `/p/:projectId/runs/:runId`, opened from Activity; another project's task: not found. Jules links M9.
+- **Run detail** — built (AI-101): `/p/:projectId/runs/:runId`, opened from Activity; another project's task: not found.
 - **Config** (providers, harnesses, models, tiers, policies; audit log with revert (M4.12); pending approvals).
 - **Releases** (dev status, promote to prod, rollback).
 - **Dashboards** — built (AI-117, ADR-0045), `/p/:id/dashboards`, `/all/dashboards`: delivery (tickets by stage over time, lead time, rework, CI green on first try, review blockers), cost, quota and tokens per week by step and size (ADR-0046), summed from stored daily records (AI-624, ADR-0227); `chart.tsx` (AI-103). DORA metrics from M6.

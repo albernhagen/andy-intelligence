@@ -41,11 +41,9 @@ export type FallbackResult =
   /** `idle` null: every route was unusable for a routing reason (provider off, can't run). */
   | { route: null; skipped: SkippedRoute[]; idle: FallbackIdle | null };
 
-/** Each subscription's quota windows (ARCHITECTURE §5; google-sub counts tasks, AI-232: M9.5). */
+/** Each subscription's quota windows (ARCHITECTURE §5). */
 export const QUOTA_WINDOWS: Record<ProviderKey, QuotaWindow[]> = {
   "claude-sub": ["5h", "weekly"],
-  "google-sub": ["daily_tasks"],
-  openrouter: [],
   // AI-260: pay-per-use on an API key: held by the spend caps, no subscription windows.
   "claude-api": [],
 };

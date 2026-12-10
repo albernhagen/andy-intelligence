@@ -10,15 +10,15 @@ const AT = "2026-11-21T12:00:00.000Z";
 
 describe("spendTotalDocIds", () => {
   it("GivenAnEntry_WhenItsTotalsAreNamed_ThenProjectGlobalAndProviderSplitsForDayAndMonth", () => {
-    expect(spendTotalDocIds("ai", AT, "openrouter")).toEqual({
+    expect(spendTotalDocIds("ai", AT, "claude-api")).toEqual({
       projectDay: "project:ai|day:2026-11-21",
       projectMonth: "project:ai|month:2026-11",
       globalDay: "global|day:2026-11-21",
       globalMonth: "global|month:2026-11",
-      projectProviderDay: "project:ai|provider:openrouter|day:2026-11-21",
-      projectProviderMonth: "project:ai|provider:openrouter|month:2026-11",
-      globalProviderDay: "global|provider:openrouter|day:2026-11-21",
-      globalProviderMonth: "global|provider:openrouter|month:2026-11",
+      projectProviderDay: "project:ai|provider:claude-api|day:2026-11-21",
+      projectProviderMonth: "project:ai|provider:claude-api|month:2026-11",
+      globalProviderDay: "global|provider:claude-api|day:2026-11-21",
+      globalProviderMonth: "global|provider:claude-api|month:2026-11",
     });
   });
 

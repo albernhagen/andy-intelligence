@@ -101,31 +101,53 @@ describe("routing settings (AI-239)", () => {
     ]);
   });
 
-  it("GivenJulesOnClaudeSub_WhenSavedOverRestAndMcp_ThenBothRefuseWithTheReason", async () => {
+  it("GivenANonClaudeModel_WhenSavedOverRestAndMcp_ThenBothRefuseWithTheReason", async () => {
     const { request, call } = await setup();
-    const bad = { harness: "jules", provider: "claude-sub", model: "jules" };
+    const bad = { harness: "claude-code", provider: "claude-sub", model: "gpt-5" };
     const tiers = { ...DEFAULT_ROUTING.tiers, fast: [bad] };
     const res = await request("PUT", "/api/routing", save({ tiers }));
     expect(res.status).toBe(422);
     const body = (await res.json()) as { details: string[] };
-    expect(body.details[0]).toContain("agent tool jules doesn't run on provider claude-sub");
+    expect(body.details[0]).toContain("agent tool claude-code takes only Claude models");
 
     const tool = await call("set_tier_routes", { tier: "fast", routes: [bad] });
     expect(tool.isError).toBe(true);
-    expect(tool.text).toContain("agent tool jules doesn't run on provider claude-sub");
+    expect(tool.text).toContain("agent tool claude-code takes only Claude models");
   });
 
-  it("GivenAProjectEnablingAProviderGlobalDisables_WhenSaved_ThenStored", async () => {
+  it("GivenARemovedAgentTool_WhenSavedOverRestAndMcp_ThenBothRefuse", async () => {
+    // ADR-0273: Jules is gone; REST names the route, MCP's schema refuses the agent tool.
+    const { request, call } = await setup();
+    const bad = { harness: "jules", provider: "google-sub", model: "jules" };
+    const tiers = { ...DEFAULT_ROUTING.tiers, fast: [bad] };
+    const res = await request("PUT", "/api/routing", save({ tiers }));
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(res.status).toBeLessThan(500);
+    expect((await call("set_tier_routes", { tier: "fast", routes: [bad] })).isError).toBe(true);
+
+    // A direct (chat-only) route passes the schema and is refused by name.
+    const direct = { harness: "direct", provider: "claude-api", model: "opus" };
+    const refused = await request(
+      "PUT",
+      "/api/routing",
+      save({ tiers: { ...DEFAULT_ROUTING.tiers, fast: [direct] } }),
+    );
+    expect(refused.status).toBe(422);
+    const body = (await refused.json()) as { details: string[] };
+    expect(body.details[0]).toContain("run on agent tool claude-code only");
+  });
+
+  it("GivenAProjectTurningAProviderGlobalEnablesOff_WhenSaved_ThenStored", async () => {
     const { request } = await setup();
     const providers = aiProviders();
-    providers["google-sub"].enabled = true;
+    providers["claude-sub"].enabled = false;
     const res = await request("PUT", "/api/projects/ai/routing", save({ providers }));
     expect(res.status).toBe(200);
     expect(
       ((await res.json()) as { providers: Record<string, { enabled: boolean }> }).providers[
-        "google-sub"
+        "claude-sub"
       ]!.enabled,
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it("GivenProjectAITurningClaudeApiOff_WhenSaved_Then422", async () => {

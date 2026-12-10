@@ -44,7 +44,7 @@ describe("isDispatchable", () => {
 
 describe("workerView", () => {
   it("GivenAHarnessKeyOverride_WhenViewed_ThenItReadsAsAnAgentPick", () => {
-    expect(workerView(ticket("jules"), project("me"))).toEqual({
+    expect(workerView(ticket("claude-code"), project("me"))).toEqual({
       worker: "agent",
       override: "agent",
       projectDefault: "me",
@@ -91,14 +91,14 @@ describe("TicketService.setWorker", () => {
     await tracker.updateTicket(
       "ai",
       created.id,
-      { fields: { overrides: { assignee: "jules" } } },
+      { fields: { overrides: { assignee: "claude-code" } } },
       "andy",
     );
 
     const view = await service.setWorker("ai", created.id, "agent", "andy");
 
     expect(view).toMatchObject({ worker: "agent", override: "agent" });
-    expect((await tracker.getTicket("ai", created.id))?.overrides.assignee).toBe("jules");
+    expect((await tracker.getTicket("ai", created.id))?.overrides.assignee).toBe("claude-code");
   });
 
   it("GivenASwitch_WhenTheResultIsAnAgent_ThenOnlyThatDispatches", async () => {

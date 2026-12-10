@@ -364,7 +364,7 @@ describe("setup path", () => {
     // Both groups, each step with the tier and first route it runs on.
     const chat = within(await card.findByRole("group", { name: "Chat in the web app" }));
     expect(chat.getByText("Brief chat")).toBeTruthy();
-    expect(chat.getByText(/chat is off until one is/)).toBeTruthy();
+    expect(chat.getByText(/chat is off until it is on/)).toBeTruthy();
     const background = within(card.getByRole("group", { name: "Background steps" }));
     expect(background.getByText("Build").parentElement?.textContent).toContain("By ticket size");
     expect(card.getByRole("link", { name: "Change the routing" }).getAttribute("href")).toBe(

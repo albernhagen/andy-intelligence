@@ -197,7 +197,7 @@ export const TIER_LABELS: Record<TierKey, RoutingLabel> = {
   },
   fast: {
     name: "Fast",
-    description: "Small tickets, refine, review, post-deploy checks, model checks and summaries.",
+    description: "Small tickets, refine, review, post-deploy checks and summaries.",
   },
   cheap: {
     name: "Cheap",
@@ -224,10 +224,6 @@ export const STEP_LABELS: Record<RunStep, RoutingLabel> = {
   verify: {
     name: "Post-deploy check",
     description: "Deployed release → pass or fail per ticket; a pass moves the ticket to Done",
-  },
-  scout: {
-    name: "Model check",
-    description: "Provider model lists and agent task outcomes → weekly tier change proposal",
   },
   sync: { name: "Update from main", description: "Agent PR behind main → main merged into it" },
   fix: { name: "Fix", description: "Agent PR with failed required checks → fix commits" },
@@ -354,16 +350,6 @@ export const PROVIDER_LABELS: Record<ProviderKey, RoutingLabel & { paid: boolean
     description: "Claude through your plan; held by quota levels",
     paid: false,
   },
-  "google-sub": {
-    name: "Google subscription",
-    description: "Gemini through your plan; held by quota and a daily task limit",
-    paid: false,
-  },
-  openrouter: {
-    name: "OpenRouter",
-    description: "Many models, paid per use; counts against spend caps",
-    paid: true,
-  },
   "claude-api": {
     name: "Claude API",
     description: "Claude through an API key, paid per use; counts against spend caps",
@@ -374,9 +360,7 @@ export const PROVIDER_LABELS: Record<ProviderKey, RoutingLabel & { paid: boolean
 /** Harnesses: the program that runs the model. */
 export const HARNESS_LABELS: Record<HarnessKey, RoutingLabel> = {
   "claude-code": { name: "Claude Code", description: "Anthropic's coding agent" },
-  jules: { name: "Jules", description: "Google's coding agent, in its own cloud" },
-  opencode: { name: "OpenCode", description: "An open coding agent for any provider's models" },
-  direct: { name: "Direct call", description: "One model call, no agent; for summaries" },
+  direct: { name: "Direct call", description: "One Claude API call, no agent; for chat turns" },
 };
 
 /** Claude Code's model aliases, offered as quick picks on a Claude route (AI-471). */

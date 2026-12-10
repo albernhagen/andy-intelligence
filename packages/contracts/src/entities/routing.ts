@@ -2,14 +2,14 @@ import { z } from "zod";
 import { ProviderKey, Route, RunStep, Size, TierKey, Timestamp } from "./common";
 
 /**
- * Model routing config (M9: Add Jules + model routing, AI-230: M9.3). One stored document for
+ * Model routing config (AI-230: M9.3; since ADR-0273 Claude only). One stored document for
  * global, and at most one per project: which providers are on and their quota levels, each
  * tier's ordered routes, and which tier each run step uses. Storage and shape only: route
  * compatibility (M9.4), project narrowing and route choice (M9.6) live in @andy/domain.
  */
 
 /** Caps (ADR-0028): a tier tries at most this many routes. */
-export const ROUTING_LIMITS = { routesPerTier: 5, dailyTaskLimit: 10_000 } as const;
+export const ROUTING_LIMITS = { routesPerTier: 5 } as const;
 
 /**
  * A project id: the project key lowercased (`projectIdFor`), so never a `/` that would split a
@@ -19,20 +19,17 @@ export const RoutingProjectId = z.string().regex(/^[a-z][a-z0-9]{0,9}$/);
 
 const Pct = z.number().min(0).max(100);
 
-/** One provider's switch and quota levels (routing-and-policy.md). */
+/**
+ * One provider's switch and quota levels (routing-and-policy.md). Stored configs may still carry
+ * `dailyTaskLimit` (the Google subscription's) and `chat` (chat on the subscription, AI-461): both
+ * were removed (ADR-0273) and are dropped on read.
+ */
 export const ProviderRouting = z
   .object({
     enabled: z.boolean(),
     reservePct: Pct,
     warnPct: Pct,
     pausePct: Pct,
-    /** Tasks a day the plan allows; only google-sub counts tasks (M9.5), others keep null. */
-    dailyTaskLimit: z.number().int().positive().max(ROUTING_LIMITS.dailyTaskLimit).nullable(),
-    /**
-     * claude-sub only (AI-461, ADR-0185): chat turns try the Claude subscription first, then the
-     * Claude API. Unset reads as false, so stored configs still parse (additive).
-     */
-    chat: z.boolean().optional(),
   })
   .refine((p) => p.warnPct <= p.pausePct, { message: "warnPct must not exceed pausePct" });
 export type ProviderRouting = z.infer<typeof ProviderRouting>;
@@ -50,12 +47,57 @@ export type StepTier = z.infer<typeof StepTier>;
  * pay-per-use, held by spend caps). A stored config without one reads it as this entry: off.
  */
 export const LATER_PROVIDERS = {
-  "claude-api": { enabled: false, reservePct: 0, warnPct: 70, pausePct: 80, dailyTaskLimit: null },
+  "claude-api": { enabled: false, reservePct: 0, warnPct: 70, pausePct: 80 },
 } as const;
 
+/** Only the known keys of a stored map: a removed option (ADR-0273) is dropped on read. */
+function knownKeys(v: object, keys: readonly string[]): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(v).filter(([k]) => keys.includes(k)));
+}
+
+const isMap = (v: unknown): v is object => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** Stored configs may name the removed Google subscription and OpenRouter (ADR-0273). */
 const Providers = z.preprocess(
-  (v) => (v && typeof v === "object" && !Array.isArray(v) ? { ...LATER_PROVIDERS, ...v } : v),
+  (v) => (isMap(v) ? { ...LATER_PROVIDERS, ...knownKeys(v, ProviderKey.options) } : v),
   z.record(ProviderKey, ProviderRouting),
+);
+
+/**
+ * The one agent tool a tier's route runs on (ADR-0273). `direct` is a chat turn's harness only.
+ */
+export const TIER_HARNESS = "claude-code" as const;
+
+/** A stored route that names a removed option (ADR-0273): any other harness or provider. */
+const isRemovedRoute = (r: unknown) =>
+  !isMap(r) ||
+  !("harness" in r) ||
+  r.harness !== TIER_HARNESS ||
+  !("provider" in r) ||
+  !ProviderKey.options.includes(r.provider as ProviderKey);
+
+/**
+ * Each tier's routes. A stored route that names a removed option is dropped on read; a tier left
+ * with none falls back to its default route, so older documents still load (ADR-0273).
+ */
+const Tiers = z.preprocess(
+  (v) =>
+    isMap(v)
+      ? Object.fromEntries(
+          Object.entries(v).map(([tier, routes]) => {
+            if (!Array.isArray(routes)) return [tier, routes];
+            const kept = routes.filter((r) => !isRemovedRoute(r));
+            const fallback = TierKey.safeParse(tier);
+            return [
+              tier,
+              kept.length === 0 && routes.length > 0 && fallback.success
+                ? claudeTier(fallback.data)
+                : kept,
+            ];
+          }),
+        )
+      : v,
+  z.record(TierKey, TierRoutes),
 );
 
 /**
@@ -95,8 +137,9 @@ export const LATER_STEP_TIERS = {
   chat: "strong",
 } as const;
 
+/** Stored configs may still list the removed `scout` step (the model check, ADR-0273). */
 const StepTiers = z.preprocess(
-  (v) => (v && typeof v === "object" && !Array.isArray(v) ? { ...LATER_STEP_TIERS, ...v } : v),
+  (v) => (isMap(v) ? { ...LATER_STEP_TIERS, ...knownKeys(v, RunStep.options) } : v),
   z.record(RunStep, StepTier),
 );
 
@@ -155,7 +198,7 @@ export type SizeTiers = Record<Size, TierKey>;
 /** Every field but the scope and the store's stamp: what `put` takes. */
 const routingFields = {
   providers: Providers,
-  tiers: z.record(TierKey, TierRoutes),
+  tiers: Tiers,
   steps: StepTiers,
   /** Each UI step's mode (AI-531): inline or agent. */
   modes: StepModes,
@@ -170,29 +213,19 @@ const scopeFields = {
 };
 
 type Scoped = { scope: "global" | "project"; projectId: string | null };
-type Limited = { providers: Record<ProviderKey, ProviderRouting> };
 
 const scopeMatches = (c: Scoped) => (c.scope === "project") === (c.projectId !== null);
-const tasksOnlyForGoogle = (c: Limited) =>
-  ProviderKey.options.every((k) => k === "google-sub" || c.providers[k].dailyTaskLimit === null);
-const chatOnlyForClaudeSub = (c: Limited) =>
-  ProviderKey.options.every((k) => k === "claude-sub" || !c.providers[k].chat);
-const CHAT_ONLY_CLAUDE_SUB = { message: "only claude-sub has a chat switch" };
 
 /** A config to store; the store stamps `updatedAt`. */
 export const RoutingConfigInput = z
   .object({ ...scopeFields, ...routingFields })
-  .refine(scopeMatches, { message: "projectId must be set for project scope and null for global" })
-  .refine(tasksOnlyForGoogle, { message: "only google-sub has a daily task limit" })
-  .refine(chatOnlyForClaudeSub, CHAT_ONLY_CLAUDE_SUB);
+  .refine(scopeMatches, { message: "projectId must be set for project scope and null for global" });
 export type RoutingConfigInput = z.infer<typeof RoutingConfigInput>;
 
 /** A stored config. `updatedAt` null: never stored (the global default). */
 export const RoutingConfig = z
   .object({ ...scopeFields, ...routingFields, updatedAt: Timestamp.nullable() })
-  .refine(scopeMatches, { message: "projectId must be set for project scope and null for global" })
-  .refine(tasksOnlyForGoogle, { message: "only google-sub has a daily task limit" })
-  .refine(chatOnlyForClaudeSub, CHAT_ONLY_CLAUDE_SUB);
+  .refine(scopeMatches, { message: "projectId must be set for project scope and null for global" });
 export type RoutingConfig = z.infer<typeof RoutingConfig>;
 
 /**
@@ -204,8 +237,11 @@ export const DEFAULT_TIER_MODELS = {
   claude: { frontier: "fable", strong: "opus", fast: "sonnet", cheap: "haiku" },
 } as const satisfies Record<string, Record<TierKey, string>>;
 
-const claude = (model: string) => [{ harness: "claude-code", provider: "claude-sub", model }];
-const claudeTier = (tier: TierKey) => claude(DEFAULT_TIER_MODELS.claude[tier]);
+function claudeTier(tier: TierKey) {
+  return [
+    { harness: TIER_HARNESS, provider: "claude-sub", model: DEFAULT_TIER_MODELS.claude[tier] },
+  ];
+}
 
 /**
  * The default routing (`TIER_ROUTES` and `buildRoute` in @andy/domain, ADR-0050): Fable for
@@ -219,22 +255,7 @@ export const DEFAULT_ROUTING: RoutingConfig = RoutingConfig.parse({
   scope: "global",
   projectId: null,
   providers: {
-    "claude-sub": {
-      enabled: true,
-      reservePct: 20,
-      warnPct: 70,
-      pausePct: 80,
-      dailyTaskLimit: null,
-    },
-    "google-sub": {
-      enabled: false,
-      reservePct: 20,
-      warnPct: 70,
-      pausePct: 80,
-      dailyTaskLimit: null,
-    },
-    // Pay-per-use: held by USD caps from M10: Paid models + spend caps, not a reserve.
-    openrouter: { enabled: false, reservePct: 0, warnPct: 70, pausePct: 80, dailyTaskLimit: null },
+    "claude-sub": { enabled: true, reservePct: 20, warnPct: 70, pausePct: 80 },
     // claude-api (AI-260): LATER_PROVIDERS, off until Andy enables it.
   },
   tiers: {
@@ -249,7 +270,6 @@ export const DEFAULT_ROUTING: RoutingConfig = RoutingConfig.parse({
     build: "by_size",
     review: "fast",
     verify: "fast",
-    scout: "fast",
     sync: "by_size",
     // plan-project, ideate (strong, as they ran before routing) and summarize (fast):
     // LATER_STEP_TIERS.
