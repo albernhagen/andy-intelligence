@@ -18,6 +18,7 @@ import {
   effectiveMergeMode,
   type EpicMode,
   type MergeQueue,
+  PrSummaryCards,
   PullRequestGate,
   PullRequestSweep,
   PullRequestTickets,
@@ -27,6 +28,7 @@ import {
   sessionPrsToOffer,
   type SystemReviewService,
   type PrOutcomes,
+  type DeployFixes,
   tagReleaseOnMerge,
   type TicketService,
 } from "@andy/domain";
@@ -156,8 +158,18 @@ export interface WebhookDeps {
    * as a security run (one file read). Idempotent; never throws. Off when unset.
    */
   systemReviews?: Pick<SystemReviewService, "recordSecurityReviewMerge"> | null;
+  /**
+   * AI-665 (ADR-0238): writes the summary card into each linked PR's description, in every
+   * registered repo. First delivery only, after the ticket moved; never throws. Off when unset.
+   */
+  prCards?: Pick<PrSummaryCards, "refresh"> | null;
   /** AI-626: each PR's failed checks and its merge, for the dashboards; absent: not recorded. */
   prOutcomes?: Pick<PrOutcomes, "checkCompleted" | "merged"> | null;
+  /**
+   * AI-726 (ADR-0251): a finished workflow run (first delivery only); a failed deploy on the
+   * default branch files its fix ticket, a good one notes it. Never throws. Off when unset.
+   */
+  deployFixes?: Pick<DeployFixes, "workflowRunCompleted"> | null;
   now?: () => Date;
 }
 
@@ -544,12 +556,19 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         let queueAdvanced = false;
         if (result === "recorded") {
           await moveTicket(record, project);
+          // After the move, so the card shows the ticket's new stage.
+          if (deps.prCards && PrSummaryCards.follows(record)) {
+            await bounded("pr summary card", writeCard(deps.prCards, record, project), project.id);
+          }
           queueAdvanced = await applyGate(record, project, checksRunning);
           // ADR-0223: a clean session PR joins the queue on its own under all-clean.
           if (await offerSessionPrs(record, project, checksRunning)) queueAdvanced = true;
           if (record.kind === "check_run" && record.action === "completed") {
             await deps.onCheckCompleted?.(project, record.checkRun, checksRunning);
             await deps.prOutcomes?.checkCompleted(project, record.repo, record.checkRun);
+          }
+          if (record.kind === "workflow_run" && record.action === "completed") {
+            await deps.deployFixes?.workflowRunCompleted(project, record.repo, record.workflowRun);
           }
           await recordNote(record, project);
         }
@@ -619,6 +638,18 @@ function movesDefaultBranch(record: CodeHostEvent): boolean {
   );
 }
 
+/** AI-665: the card write, logged with its outcome. */
+async function writeCard(
+  cards: Pick<PrSummaryCards, "refresh">,
+  record: CodeHostEvent,
+  project: Project,
+): Promise<void> {
+  const outcome = await cards.refresh(record, project);
+  if (outcome.result !== "ignored" || outcome.reason === "skipped") {
+    log("INFO", "webhook pr summary card", { deliveryId: record.deliveryId, ...outcome });
+  }
+}
+
 /** Listed in `public-routes.ts` (AI-145): GitHub signs webhooks (HMAC). Needs the GitHub App. */
 export const publicRoutes: RouteModule = (app, s) => {
   const { connection } = s;
@@ -683,6 +714,15 @@ export const publicRoutes: RouteModule = (app, s) => {
     mergeQueue: s.mergeQueue,
     systemReviews: s.systemReviews,
     prOutcomes: s.prOutcomes,
+    deployFixes: s.deployFixes,
+    prCards: new PrSummaryCards({
+      tracker: s.tracker,
+      runs: s.deps.runs,
+      milestones: s.deps.milestones ?? null,
+      codeHost: new ConnectedCodeHost(connection),
+      // PUBLIC_URL: the API and the web UI share the origin (as Needs-you email links).
+      appUrl: github.publicUrl.replace(/\/+$/, ""),
+    }),
     now: s.now,
   });
 };

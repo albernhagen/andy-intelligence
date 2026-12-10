@@ -19,6 +19,9 @@ on:
   workflow_run:
     workflows: ["UI screenshots"]
     types: [completed]
+    # A push to main renders screens for the cache and has no PR to report on (AI-731: all 81
+    # such runs in three days skipped). `branches` matches the finished run's head branch.
+    branches-ignore: [main]
   workflow_dispatch:
     inputs:
       pr:

@@ -1,0 +1,325 @@
+import {
+  InMemoryCodeHost,
+  InMemoryMergeQueueStore,
+  InMemoryWorkTracker,
+  type HeadCheck,
+  type Project,
+  type WorkflowRun,
+} from "@andy/contracts";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  DEPLOY_FIX_CLAIM_MS,
+  DEPLOY_WORKFLOW_PATH,
+  DeployFixes,
+  deployFixTicket,
+  deployFixTitle,
+  deployOutcome,
+} from "./deploy-fixes";
+import { MAIN_FIX_DAILY_CAP, isDeployFixTicketFor, mainFixTicket } from "./main-fixes";
+import { DomainError, TicketService } from "./tickets";
+
+const REPO = "albernhagen/andy-intelligence";
+const TIP = "d".repeat(40);
+const NEXT = "e".repeat(40);
+const NOW = new Date("2026-12-09T19:30:00.000Z");
+const RUN_ID = "4242";
+const jobUrl = (runId: string, job: number) =>
+  `https://github.com/${REPO}/actions/runs/${runId}/job/${job}`;
+const job = (name: string, conclusion: HeadCheck["conclusion"], url: string): HeadCheck => ({
+  name,
+  status: "completed",
+  conclusion,
+  sourceId: null,
+  id: 1,
+  url,
+});
+const deployRun = (over: Partial<WorkflowRun> = {}): WorkflowRun => ({
+  id: RUN_ID,
+  name: "Deploy control plane",
+  trigger: "push",
+  status: "completed",
+  conclusion: "failure",
+  headBranch: "main",
+  headSha: TIP,
+  url: `https://github.com/${REPO}/actions/runs/${RUN_ID}`,
+  path: DEPLOY_WORKFLOW_PATH,
+  onDefaultBranch: true,
+  ...over,
+});
+const CLOUD_RUN = { deployKind: "cloud-run" } as const;
+
+describe("deployOutcome", () => {
+  it("GivenADeployRunOnMain_WhenItEnds_ThenFailureAndTimeoutFailAndSuccessSucceeds", () => {
+    expect(deployOutcome(REPO, CLOUD_RUN, deployRun())).toBe("failed");
+    expect(deployOutcome(REPO, CLOUD_RUN, deployRun({ conclusion: "timed_out" }))).toBe("failed");
+    expect(deployOutcome(REPO, CLOUD_RUN, deployRun({ conclusion: "success" }))).toBe("succeeded");
+    expect(deployOutcome(REPO, CLOUD_RUN, deployRun({ trigger: "workflow_dispatch" }))).toBe(
+      "failed",
+    );
+  });
+
+  it("GivenAnythingElse_WhenItEnds_ThenItIsNotADeployOutcome", () => {
+    const none = (p: Pick<Project, "deployKind">, r: WorkflowRun) => deployOutcome(REPO, p, r);
+    expect(none({ deployKind: "none" }, deployRun())).toBeNull();
+    expect(none(CLOUD_RUN, deployRun({ conclusion: "cancelled" }))).toBeNull();
+    expect(none(CLOUD_RUN, deployRun({ path: ".github/workflows/ci.yml" }))).toBeNull();
+    expect(none(CLOUD_RUN, deployRun({ path: undefined }))).toBeNull();
+    expect(none(CLOUD_RUN, deployRun({ onDefaultBranch: false }))).toBeNull();
+    expect(none(CLOUD_RUN, deployRun({ onDefaultBranch: undefined }))).toBeNull();
+    // A fork's PR can't start a push or dispatch run; a PR-triggered run never counts.
+    expect(none(CLOUD_RUN, deployRun({ trigger: "pull_request" }))).toBeNull();
+    expect(none(CLOUD_RUN, deployRun({ status: "in_progress", conclusion: null }))).toBeNull();
+    expect(none(CLOUD_RUN, deployRun({ id: "../1" }))).toBeNull();
+    expect(none(CLOUD_RUN, deployRun({ headSha: "zz" }))).toBeNull();
+    expect(deployOutcome("not a repo", CLOUD_RUN, deployRun())).toBeNull();
+  });
+});
+
+describe("deployFixTicket", () => {
+  it("GivenFailedJobs_WhenBuilt_ThenABuildableBugWithTheRunAndJobLinksAndTheRepoLine", () => {
+    const t = deployFixTicket(REPO, TIP, RUN_ID, [{ name: "image-scan", url: jobUrl(RUN_ID, 7) }]);
+    expect(t).toMatchObject({
+      type: "bug",
+      title: "Fix deploy: image-scan failed",
+      size: "S",
+      overrides: { assignee: "agent" },
+    });
+    expect(t.body).toContain(`Repo: ${REPO}`);
+    expect(t.body).toContain(`Failed run: https://github.com/${REPO}/actions/runs/${RUN_ID}`);
+    expect(t.body).toContain(`- \`image-scan\`: ${jobUrl(RUN_ID, 7)}`);
+    expect(t.body).toContain("don't use the deploy's break-glass input");
+    expect(t.acceptanceCriteria![0]).toMatch(/deploy workflow shall succeed/);
+    expect(isDeployFixTicketFor({ title: t.title, body: t.body! }, REPO)).toBe(true);
+    expect(isDeployFixTicketFor({ title: t.title, body: t.body! }, "someone/else")).toBe(false);
+  });
+
+  it("GivenNoSafeJobName_WhenTitled_ThenItNamesTheWorkflow", () => {
+    expect(deployFixTitle([])).toBe("Fix deploy: the deploy workflow failed");
+    expect(deployFixTitle(["[x](https://evil.example)"])).toBe(
+      "Fix deploy: the deploy workflow failed",
+    );
+    const t = deployFixTicket(REPO, TIP, RUN_ID, []);
+    expect(t.body).toContain(`- https://github.com/${REPO}/actions/runs/${RUN_ID}`);
+  });
+});
+
+describe("DeployFixes", () => {
+  let host: InMemoryCodeHost;
+  let tracker: InMemoryWorkTracker;
+  let store: InMemoryMergeQueueStore;
+  let project: Project;
+  let start: ReturnType<typeof vi.fn>;
+  let clock: Date;
+  let fixes: DeployFixes;
+  let service: TicketService;
+
+  beforeEach(async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    clock = NOW;
+    host = new InMemoryCodeHost([
+      { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
+    ]);
+    host.commitChecks.set(TIP, {
+      items: [
+        job("image-scan", "failure", jobUrl(RUN_ID, 7)),
+        job("deploy", "skipped", jobUrl(RUN_ID, 8)),
+        // Another workflow's failed check on the same commit is not the deploy's.
+        job("ci", "failure", jobUrl("999", 1)),
+      ],
+      complete: true,
+    });
+    tracker = new InMemoryWorkTracker(() => clock);
+    project = await tracker.createProject({ name: "AI", key: "AI", repos: [REPO] });
+    project = await tracker.updateProject(project.id, {
+      buildEnabled: true,
+      deployKind: "cloud-run",
+    });
+    store = new InMemoryMergeQueueStore();
+    start = vi.fn(async () => ({}));
+    service = new TicketService(
+      tracker,
+      null,
+      async () => {},
+      () => clock,
+    );
+    fixes = new DeployFixes(
+      host,
+      tracker,
+      () => service,
+      { start, activeForTicket: async () => [] } as never,
+      store,
+      () => clock,
+    );
+  });
+
+  const fixTickets = async () =>
+    (await tracker.listTickets(project.id)).filter((t) => isDeployFixTicketFor(t, REPO));
+  const comments = async (ticketId: string) =>
+    JSON.stringify(await tracker.listEvents(project.id, ticketId));
+
+  it("GivenAFailedDeployOnMain_WhenItEnds_ThenOneReadyFixTicketNamesTheJobAndItsBuildStarts", async () => {
+    await fixes.workflowRunCompleted(project, REPO, deployRun());
+    const [ticket, ...more] = await fixTickets();
+    expect(more).toEqual([]);
+    expect(ticket).toMatchObject({ title: "Fix deploy: image-scan failed", stage: "ready" });
+    expect(ticket!.body).toContain(jobUrl(RUN_ID, 7));
+    expect(ticket!.body).not.toContain("`ci`");
+    expect(start).toHaveBeenCalledWith(project.id, ticket!.id, "build");
+    expect((await store.get(REPO)).deployFix).toMatchObject({
+      ticketId: ticket!.id,
+      key: ticket!.key,
+      runId: RUN_ID,
+      recovered: false,
+    });
+  });
+
+  it("GivenAnOpenFix_WhenTheDeployFailsAgain_ThenItCommentsAndFilesNothingMore", async () => {
+    await fixes.workflowRunCompleted(project, REPO, deployRun());
+    start.mockClear();
+    await fixes.workflowRunCompleted(project, REPO, deployRun({ id: "4243", headSha: NEXT }));
+    const [ticket, ...more] = await fixTickets();
+    expect(more).toEqual([]);
+    expect(start).not.toHaveBeenCalled();
+    expect(await comments(ticket!.id)).toContain("The deploy failed again at eeeeeeeeeeee");
+  });
+
+  it("GivenTheFixIsDone_WhenTheDeployFailsAgain_ThenANewStreakFilesANewTicket", async () => {
+    await fixes.workflowRunCompleted(project, REPO, deployRun());
+    const [first] = await fixTickets();
+    await tracker.updateTicket(
+      project.id,
+      first!.id,
+      { fields: {}, stage: { to: "done", forced: true, reason: null } },
+      "system",
+    );
+    await fixes.workflowRunCompleted(project, REPO, deployRun({ id: "4243", headSha: NEXT }));
+    expect(await fixTickets()).toHaveLength(2);
+  });
+
+  it("GivenTheRecordWasLost_WhenTheDeployFails_ThenTheOpenFixIsReused", async () => {
+    await fixes.workflowRunCompleted(project, REPO, deployRun());
+    const q = await store.get(REPO);
+    await store.put({ ...q, deployFix: null }, q.version);
+    await fixes.workflowRunCompleted(project, REPO, deployRun({ id: "4243", headSha: NEXT }));
+    const [ticket, ...more] = await fixTickets();
+    expect(more).toEqual([]);
+    expect(await comments(ticket!.id)).toContain("The deploy failed again");
+    expect((await store.get(REPO)).deployFix?.ticketId).toBe(ticket!.id);
+  });
+
+  it("GivenAFreshClaimByAnotherFiling_WhenTheDeployFails_ThenNothingIsFiled", async () => {
+    const q = await store.get(REPO);
+    await store.put(
+      {
+        ...q,
+        deployFix: {
+          projectId: project.id,
+          ticketId: null,
+          key: null,
+          runId: "1",
+          at: new Date(NOW.getTime() - 1000).toISOString(),
+          recovered: false,
+        },
+      },
+      q.version,
+    );
+    await fixes.workflowRunCompleted(project, REPO, deployRun());
+    expect(await fixTickets()).toEqual([]);
+    // A stale claim (a crashed filing) is taken over.
+    clock = new Date(NOW.getTime() + DEPLOY_FIX_CLAIM_MS);
+    await fixes.workflowRunCompleted(project, REPO, deployRun({ id: "4243" }));
+    expect(await fixTickets()).toHaveLength(1);
+  });
+
+  it("GivenTheSharedDailyCapIsReached_WhenTheDeployFails_ThenTheTicketIsFlaggedWithTheRunLink", async () => {
+    // Main's own fixes count toward the same cap.
+    for (let i = 0; i < MAIN_FIX_DAILY_CAP; i++) {
+      const t = await tracker.createTicket(project.id, mainFixTicket(REPO, TIP, []), "system");
+      await tracker.updateTicket(
+        project.id,
+        t.id,
+        { fields: {}, stage: { to: "done", forced: true, reason: null } },
+        "system",
+      );
+    }
+    await fixes.workflowRunCompleted(project, REPO, deployRun());
+    const [ticket] = await fixTickets();
+    expect(ticket).toMatchObject({ stage: "backlog", needsAttention: true });
+    expect(ticket!.needsYouReason).toMatchObject({ kind: "system", cause: "deploy_fix" });
+    expect(JSON.stringify(ticket!.needsYouReason)).toContain(
+      `https://github.com/${REPO}/actions/runs/${RUN_ID}`,
+    );
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("GivenBuildsOff_WhenTheDeployFails_ThenTheTicketIsFlaggedWithTheRefusal", async () => {
+    start.mockRejectedValueOnce(new DomainError("not_buildable", "builds are off for project AI"));
+    await fixes.workflowRunCompleted(project, REPO, deployRun());
+    const [ticket] = await fixTickets();
+    expect(ticket!.needsYouReason).toMatchObject({ cause: "deploy_fix" });
+    expect(JSON.stringify(ticket!.needsYouReason)).toContain("builds are off");
+  });
+
+  it("GivenAnUnreadableCheckListing_WhenTheDeployFails_ThenTheRunIsLinked", async () => {
+    vi.spyOn(host, "listHeadChecks").mockRejectedValueOnce(new Error("quota"));
+    await fixes.workflowRunCompleted(project, REPO, deployRun());
+    const [ticket] = await fixTickets();
+    expect(ticket!.title).toBe("Fix deploy: the deploy workflow failed");
+  });
+
+  it("GivenAProjectThatDoesntDeploy_WhenARunFails_ThenNothingIsFiled", async () => {
+    await fixes.workflowRunCompleted({ ...project, deployKind: "none" }, REPO, deployRun());
+    expect(await fixTickets()).toEqual([]);
+  });
+
+  describe("a later good deploy", () => {
+    it("GivenAnOpenFix_WhenADeploySucceeds_ThenTheTicketIsToldOnce", async () => {
+      await fixes.workflowRunCompleted(project, REPO, deployRun());
+      const [ticket] = await fixTickets();
+      const good = deployRun({ id: "4250", headSha: NEXT, conclusion: "success" });
+      await fixes.workflowRunCompleted(project, REPO, good);
+      await fixes.workflowRunCompleted(project, REPO, { ...good, id: "4251" });
+      const text = await comments(ticket!.id);
+      expect(text.match(/The deploy succeeded at/g)).toHaveLength(1);
+      expect(text).toContain("before this fix merged");
+    });
+
+    it("GivenRedAgainAfterGreen_WhenADeploySucceeds_ThenItIsToldAgain", async () => {
+      await fixes.workflowRunCompleted(project, REPO, deployRun());
+      const [ticket] = await fixTickets();
+      const good = deployRun({ id: "4250", headSha: NEXT, conclusion: "success" });
+      await fixes.workflowRunCompleted(project, REPO, good);
+      await fixes.workflowRunCompleted(project, REPO, deployRun({ id: "4252" }));
+      await fixes.workflowRunCompleted(project, REPO, { ...good, id: "4253" });
+      expect((await comments(ticket!.id)).match(/The deploy succeeded at/g)).toHaveLength(2);
+    });
+
+    it("GivenTheFixIsDone_WhenADeploySucceeds_ThenItSaysMainDeploysAgain", async () => {
+      await fixes.workflowRunCompleted(project, REPO, deployRun());
+      const [ticket] = await fixTickets();
+      await tracker.updateTicket(
+        project.id,
+        ticket!.id,
+        { fields: {}, stage: { to: "done", forced: true, reason: null } },
+        "system",
+      );
+      await fixes.workflowRunCompleted(
+        project,
+        REPO,
+        deployRun({ id: "4250", headSha: NEXT, conclusion: "success" }),
+      );
+      expect(await comments(ticket!.id)).toContain("main deploys again");
+    });
+
+    it("GivenNoFix_WhenADeploySucceeds_ThenOneRecordReadAndNothingWritten", async () => {
+      const put = vi.spyOn(store, "put");
+      await fixes.workflowRunCompleted(project, REPO, deployRun({ conclusion: "success" }));
+      expect(put).not.toHaveBeenCalled();
+    });
+  });
+
+  it("GivenTheStoreFails_WhenTheDeployFails_ThenItLogsAndNeverThrows", async () => {
+    vi.spyOn(store, "get").mockRejectedValueOnce(new Error("firestore down"));
+    await expect(fixes.workflowRunCompleted(project, REPO, deployRun())).resolves.toBeUndefined();
+  });
+});

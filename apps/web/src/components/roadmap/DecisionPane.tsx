@@ -1,6 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { EpicBreakdownPanel } from "@/components/EpicBreakdown";
+import { EpicTicketsBrief } from "@/components/EpicChildren";
 import { MilestoneCaseView } from "@/components/MilestoneCase";
 import { MilestoneInterview } from "@/components/MilestoneInterview";
 import { DraftsWaitingStep } from "@/components/roadmap/RoadmapParts";
@@ -149,6 +150,13 @@ function EpicDecision({ projectId, epic: e }: { projectId: string; epic: Epic | 
         <section aria-label={`Breakdown of ${e.key}`}>
           <EpicBreakdownPanel ticket={ticket} />
         </section>
+      )}
+      {/* AI-637: the tickets it already has, as scannable rows. */}
+      {ticket && e.progress.total > 0 && (
+        <div className="space-y-1">
+          <h4 className="text-sm font-medium">Tickets</h4>
+          <EpicTicketsBrief path={{ projectId, ticketId: ticket.id }} epicKey={e.key} />
+        </div>
       )}
       <Link
         to="/p/$projectId/t/$ticketRef"

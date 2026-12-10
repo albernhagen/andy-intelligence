@@ -799,6 +799,17 @@ export interface CodeHost {
   getPullRequest(fullName: string, number: number): Promise<PullRequest | null>;
   /** The PR's description and who merged it when (AI-159); null when the PR or repo isn't known. */
   getPullRequestDetails(fullName: string, number: number): Promise<PullRequestDetails | null>;
+  /**
+   * Rewrites a PR's description (AI-665: the summary card): reads the whole description, passes it
+   * to `edit`, and writes what `edit` returns only when it differs. `missing` when the repo or PR
+   * isn't known or the App isn't installed; `skipped` when `edit` returned null or the description
+   * couldn't be read whole. Untrusted text either way: `edit` must treat it as data.
+   */
+  editPullRequestBody(
+    fullName: string,
+    number: number,
+    edit: (body: string) => string | null,
+  ): Promise<"written" | "unchanged" | "missing" | "skipped">;
   /** Empty and complete when the repo isn't known. */
   listChangedFiles(fullName: string, number: number): Promise<Listing<ChangedFile>>;
   /**
