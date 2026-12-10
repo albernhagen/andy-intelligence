@@ -4,6 +4,7 @@ import {
   GLOBAL_ENTITY_ID,
   PLATFORM_FEEDBACK_LIMITS,
   appendedReason,
+  reopened,
   ConfigChange,
   ProposalLookupCursor,
   WorkTrackerError,
@@ -243,6 +244,24 @@ export class FirestoreConfigChangeStore implements ConfigChangeStore {
       });
       tx.set(ref, decided);
       return decided;
+    });
+  }
+
+  async reopen(id: string, decidedBy: string): Promise<ConfigChange> {
+    const ref = this.changes().doc(id);
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const current = snap.exists ? snap.data() : undefined;
+      if (!current) throw new WorkTrackerError("not_found", `config change ${id} not found`);
+      if (
+        (current.status !== "accepted" && current.status !== "rejected") ||
+        current.decidedBy !== decidedBy
+      ) {
+        throw new WorkTrackerError("conflict", `config change ${id} is ${current.status}`);
+      }
+      const next = ConfigChange.parse(reopened(current));
+      tx.set(ref, next);
+      return next;
     });
   }
 

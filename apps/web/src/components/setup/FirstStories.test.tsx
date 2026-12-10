@@ -13,7 +13,11 @@ vi.mock("@/lib/roadmap", () => ({
   },
 }));
 const projects = vi.hoisted(() => ({ data: [] as unknown[] }));
-vi.mock("@/lib/queries", () => ({ useProjects: () => ({ data: projects.data }) }));
+vi.mock("@/lib/queries", () => ({
+  useProjects: () => ({ data: projects.data }),
+  // AI-721: no Autopilot log here, so no "Why you" line.
+  useAutopilot: () => ({ data: undefined }),
+}));
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, params }: { children: unknown; params: Record<string, string> }) => (
     <a href={`/${Object.values(params).join("/")}`}>{children as string}</a>

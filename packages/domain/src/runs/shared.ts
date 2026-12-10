@@ -1,0 +1,184 @@
+// Part of the run service (AI-727: split from runs.ts). Constants, types and helpers the run modules share.
+import type {
+  QuotaDelta,
+  RunUsage,
+  ProviderKey,
+  QuotaLevel,
+  RouteSkip,
+  Route,
+  NeedsYouCause,
+  Run,
+  RunExecutor,
+  RunContextResponse,
+  RunStep,
+} from "@andy/contracts";
+import { TIER_ROUTES } from "../tiers";
+import { skippedText, type ResolvedRoute } from "../route-resolver";
+
+/**
+ * Steps that can be started. Refine and plan are read-only; build edits, runs checks and opens a
+ * PR (ADR-0063). A plan run goes before a build when the project's `planApproval` covers the
+ * ticket (ADR-0050).
+ */
+export const STARTABLE_STEPS = ["refine", "plan", "build"] as const satisfies readonly RunStep[];
+export type StartableStep = (typeof STARTABLE_STEPS)[number];
+
+/**
+ * Refine runs use the `fast` tier's route (Sonnet); build runs are routed by the ticket's tier
+ * (`buildRoute`, ADR-0063), from the one tier policy in `tiers.ts`.
+ */
+export const DEFAULT_ROUTE: Route = TIER_ROUTES.fast;
+
+/** Oldest first, ties by id, so every caller orders runs the same way. */
+export function oldestFirst(a: Run, b: Run): number {
+  return (a.createdAt ?? "").localeCompare(b.createdAt ?? "") || a.id.localeCompare(b.id);
+}
+
+/**
+ * The executor's helper calls per step on top of the agent (claude-executor.yml): build's
+ * sandbox check, and sync's sandbox check and checks run. Each runs under
+ * HELPER_CALL_BUDGET_MICRO_USD on the API key, so a pay_per_use run's agent gets its
+ * reservation less these, and its settled cost counts them in full (AI-260).
+ */
+export const HELPER_CALLS: Partial<Record<RunStep, number>> = { build: 1, sync: 2, fix: 2 };
+export const HELPER_CALL_BUDGET_MICRO_USD = 250_000;
+export const helperAllowance = (step: RunStep) =>
+  (HELPER_CALLS[step] ?? 0) * HELPER_CALL_BUDGET_MICRO_USD;
+
+/** Caps per step (ADR-0028): agent turns, and the deadline the watchdog (M1.6b) checks. */
+export const STEP_LIMITS: Record<StartableStep, { maxTurns: number; timeoutMinutes: number }> = {
+  // Above the workflow's own worst case: context 5 + agent 30 + report 5 minutes.
+  refine: { maxTurns: 30, timeoutMinutes: 45 },
+  // Read-only like refine, with more to read: the agent job's 30 minutes bound it first.
+  plan: { maxTurns: 50, timeoutMinutes: 45 },
+  // context 5 + agent 60 + publish 10 + report 5 minutes, plus queueing.
+  build: { maxTurns: 150, timeoutMinutes: 90 },
+};
+
+/**
+ * Sync runs (ADR-0083): context 5 + agent job 80 (agent 40, the executor's own checks 30) +
+ * publish 10 + report 5 minutes, plus queueing. Fewer turns than a build: merge, resolve, check.
+ */
+export const SYNC_RUN_LIMITS = { maxTurns: 80, timeoutMinutes: 105 } as const;
+
+/**
+ * Fix runs (AI-443, ADR-0178): the same jobs and worst case as a sync run; the turns to read a
+ * log, fix and check.
+ */
+export const FIX_RUN_LIMITS = { maxTurns: 80, timeoutMinutes: 105 } as const;
+
+/** Runs that count against a project's dial: every step but sync (ADR-0083) and fix (ADR-0178). */
+export const countsForDial = (r: Run) => r.step !== "sync" && r.step !== "fix";
+
+/** A plan-epic task's caps (ADR-0028), read-only like plan-project: turns and deadline. */
+export const EPIC_TASK_LIMITS = { maxTurns: 40, timeoutMinutes: 45 } as const;
+
+/**
+ * Refine runs per ticket, counting every run that reached the executor (ADR-0028: each one
+ * spends subscription quota). A first pass, a re-refine after answers, and one retry.
+ */
+export const MAX_REFINE_RUNS_PER_TICKET = 3;
+
+/** What a run gets when it asks for its instructions (`RunContextResponse` on the wire). */
+export type RunContext = RunContextResponse;
+
+/** The steps that edit a checkout and run the project's checks (AI-670). */
+export const EDITING_STEPS: ReadonlySet<RunStep> = new Set<RunStep>(["build", "sync", "fix"]);
+
+/** A local runner calling back with a per-run token it got from its claim (ADR-0089). */
+export interface LocalCaller {
+  runnerId: string;
+}
+
+/** Who calls back: the cloud executor's verified job, or a local runner. */
+export type RunCaller = RunExecutor | LocalCaller;
+
+export const isLocalCaller = (caller: RunCaller): caller is LocalCaller => "runnerId" in caller;
+
+/** Why a local run ended when its runner stopped heartbeating (ADR-0089). */
+export const LEASE_LOST_ERROR =
+  "lease_lost: Local agent task lost: your computer (local runner) went away";
+
+/**
+ * What the lease check did. `renewed`: a heartbeat moved the lease, the next check is queued.
+ * `early`: delivered before the lease's end with its check already queued (the queue retries).
+ */
+export type LeaseOutcome = "unknown" | "settled" | "renewed" | "early" | "lost";
+
+/**
+ * What the watchdog did with a run at its deadline. `early`: delivered before the deadline,
+ * nothing done (the queue retries later).
+ */
+export type WatchdogOutcome =
+  "unknown" | "early" | "settled" | "healed" | "retried" | "flagged" | "waiting";
+
+/** What a run reports when it ends. Summary and output are untrusted agent text. */
+export interface RunResult {
+  /** `cancelled`: the local runner stopped after a heartbeat said so (ADR-0089). */
+  status: "succeeded" | "failed" | "cancelled";
+  summary: string | null;
+  /** The step's structured result, if it has one (refine: RefineOutput). Unchecked JSON. */
+  output?: unknown;
+  tokensIn: number | null;
+  tokensOut: number | null;
+  costUsd: number | null;
+  /** Null or absent: the run's cost is stored as unknown. */
+  usage?: RunUsage | null;
+  quotaDelta?: QuotaDelta | null;
+  /** Build: the branch the publish job pushed (also after a failure), if any. */
+  branch?: string | null;
+  /** Build: the pull request the publish job opened, if any. */
+  pullRequest?: string | null;
+  /** Build: tooling or dependency files the change touches (flagged on the PR). */
+  toolingFiles?: string[];
+  /** Sync: the PR head already contained the default branch, so the agent didn't run. */
+  alreadyCurrent?: boolean;
+  /** Sync: the merge commit the publish job pushed, if any. */
+  headSha?: string | null;
+  /** A failed run: the executor failed before the agent ran, so the fault is the platform's. */
+  platformFailure?: boolean;
+  /** A failed run: the executor's own reason, when it failed the run after the agent (AI-652). */
+  executorError?: string | null;
+}
+
+/** A build's error when it finished with a valid result and no PR (AI-718 reads it). */
+export const NO_PULL_REQUEST_ERROR =
+  "It finished without opening a pull request (no changes, or the PR couldn't be opened).";
+
+/** Refine's `sentBackReason` after a build failed its checks twice (AI-654): ≤ 300 characters. */
+export function sentBackLine(evidence: string): string {
+  const line = `Its build failed its checks twice: ${evidence.replace(/\s+/g, " ").trim()}`;
+  return line.length > 300 ? `${line.slice(0, 299)}…` : line;
+}
+
+export function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
+  console.log(JSON.stringify({ severity, message, component: "runs", ...fields }));
+}
+
+/** The start comment's tail when earlier routes were passed over (AI-238). */
+export function skippedNote(resolved: ResolvedRoute): string {
+  return resolved.skipped.length > 0 ? `; ${skippedText(resolved.skipped)}` : "";
+}
+
+/**
+ * Quota-aware route fallback for a dispatched start (AI-261: M10.14): each subscription
+ * provider's level as dispatch read it. A start by hand passes none and keeps the resolver's
+ * first usable route, as before.
+ */
+export interface RouteFallback {
+  levels: Partial<Record<ProviderKey, QuotaLevel>>;
+}
+
+/** What a run keeps of the routes passed over (`Run.routeSkips`). */
+export const routeSkips = (resolved: ResolvedRoute): RouteSkip[] =>
+  resolved.skipped.map((s) => ({ route: s.route, reason: s.reason.slice(0, 300) }));
+
+/** System causes a new refine or plan task replaces, so its start clears them (AI-719). */
+export const TASK_REPLACED_CAUSES: ReadonlySet<NeedsYouCause> = new Set<NeedsYouCause>([
+  "refine_cap",
+  "build_cap",
+  "start_failed",
+  "plan_review",
+  "plan_rejected",
+  "not_ready",
+]);

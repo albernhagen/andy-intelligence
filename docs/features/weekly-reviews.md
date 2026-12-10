@@ -18,8 +18,10 @@ Once a week every project with the switch on gets a read-only review of its repo
 
 **Summary (AI-593):** once the week's reviews land, a [weekly summary](weekly-summary.md) is written from them.
 
+**Finished milestones (AI-770, ADR-0271):** each review's input names the approved milestones whose epics all reached Done since that type's last run (or the last 7 days), at most 5, with their outcome and epics. The review checks what they shipped first and its summary opens "Covers milestone …". There is no separate milestone-end review.
+
 **Design without a UI:** the agent's first check; that week is `not_applicable`, and the next 4 weeks are carried forward without a task before it looks again.
 
-**How to use:** nothing to do. To turn one off: project Settings → Automation → **Weekly architecture review** / **Weekly design review** / **Weekly product review**; MCP `set_system_review` (`project`, `type`, `enabled`). Runs are read on the Reviews page (AI-584); **Run now** there or on its Needs-you row starts this week's review by hand (AI-591, MCP `run_system_review`). A failed or stale type shows in Needs-you ([reviews page](reviews-page.md#in-needs-you)). By hand: follow `platform/procedures/architecture-review.md`, `design-review.md` or `product-review.md`.
+**How to use:** nothing to do. To turn one off: project Settings → Automation → **Weekly architecture review** / **Weekly design review** / **Weekly product review**; MCP `set_setting` `systemReviews` (`project`, `value` e.g. `{"design": false}`). Runs are read on the Reviews page (AI-584); **Run now** there or on its Needs-you row starts this week's review by hand (AI-591, MCP `run_system_review`). A failed or stale type shows in Needs-you ([reviews page](reviews-page.md#in-needs-you)). By hand: follow `platform/procedures/architecture-review.md`, `design-review.md` or `product-review.md`.
 
 **Product (AI-590):** the control plane hands the agent the brief on the default branch, the milestones (outcome, case, epics, when each last shipped), the last 7 days' release notes, and tickets idle 14 days or waiting on Andy. Reading them costs two GitHub reads and one capped query per project a week. A brief that can't be read (App not installed, GitHub down) also stores `not_applicable` with the reason; next week tries again.

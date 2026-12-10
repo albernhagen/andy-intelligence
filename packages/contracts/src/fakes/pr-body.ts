@@ -1,4 +1,4 @@
-import type { PullRequestDetails, Repo } from "../entities";
+import type { Listing, OpenPullRequest, PullRequestDetails, Repo } from "../entities";
 
 /** Returns the new description, or null to leave it. */
 export type BodyEditor = (body: string) => string | null;
@@ -24,4 +24,24 @@ export async function editFakeBody(
   if (next === details.body) return "unchanged";
   pr.details = { ...details, body: next };
   return "written";
+}
+
+const openPrs = new WeakMap<object, Map<string, Listing<OpenPullRequest>>>();
+
+/** Test seam (AI-730): `listOpenPullRequestSummaries`'s answer per repo full name, per fake host. */
+export function fakeOpenPrs(host: object): Map<string, Listing<OpenPullRequest>> {
+  let prs = openPrs.get(host);
+  if (!prs) openPrs.set(host, (prs = new Map()));
+  return prs;
+}
+
+/** The in-memory `CodeHost.listOpenPullRequestSummaries`: what `fakeOpenPrs` holds for the repo. */
+export async function listFakeOpenPrs(
+  host: Pick<FakeHost, "getRepo">,
+  fullName: string,
+): Promise<Listing<OpenPullRequest> | null> {
+  const repo = await host.getRepo(fullName);
+  if (!repo) return null;
+  const listing = fakeOpenPrs(host).get(repo.fullName) ?? { items: [], complete: true };
+  return structuredClone(listing);
 }

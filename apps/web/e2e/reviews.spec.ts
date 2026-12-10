@@ -5,8 +5,8 @@ import { expectShellLoaded } from "./shell";
 
 /**
  * AI-584: the Reviews page over the seeded fake API (e2e/fake-api.ts): OPS has a security run 3
- * days old (one open high risk, one dismissed) and a 20-day-old architecture run from M2's review;
- * design and product never ran. AI has none. Decisions are intercepted so the seed never changes.
+ * days old (one open high risk, one dismissed) and a 20-day-old weekly architecture run; design
+ * and product never ran; an earlier milestone-end review of M2 lists apart (AI-770). AI has none. Decisions are intercepted so the seed never changes.
  */
 
 test.describe("desktop", () => {
@@ -27,13 +27,10 @@ test.describe("desktop", () => {
 
     const architecture = page.getByRole("region", { name: "Architecture" });
     await expect(architecture).toContainText("Stale");
-    await expect(architecture.getByRole("link", { name: "M2: Backups review" })).toHaveAttribute(
-      "href",
-      "/p/ops/m/m2#milestone-review",
-    );
-    await expect(
-      architecture.getByRole("link", { name: "Start a milestone review" }),
-    ).toBeVisible();
+    await expect(architecture).toContainText("Covers milestone M2: Backups.");
+    await expect(architecture).toContainText(/Weekly review, \d{4}-\d{2}-\d{2}/);
+    // AI-770: the earlier milestone-end review never stands in as a type's latest run.
+    await expect(architecture.getByText("Two schedulers start restores")).toHaveCount(0);
 
     // AI-592: two security runs chart a trend; one architecture run doesn't yet.
     const trends = security.getByRole("group", { name: "Security trends, last 12 weeks" });
@@ -76,6 +73,33 @@ test.describe("desktop", () => {
     await expect(page.getByRole("region", { name: "State of the system" })).toContainText(
       "No weekly summary yet",
     );
+  });
+
+  test("project reviews: an earlier milestone-end review folds apart and its finding is decided", async ({
+    page,
+  }) => {
+    let sent: unknown = null;
+    await page.route(
+      "**/api/projects/ops/system-reviews/milestone-m2-run1-architecture/findings/architecture-1/decision",
+      (route) => {
+        sent = route.request().postDataJSON();
+        return route.fulfill({ json: { run: {}, ticket: null } });
+      },
+    );
+    await page.goto("/p/ops/reviews");
+    const earlier = page.getByRole("region", { name: "Earlier milestone-end reviews" });
+    await expect(earlier).toContainText("1 open");
+    const finding = earlier.getByText("Two schedulers start restores", { exact: true });
+    await expect(finding).toBeHidden();
+    await earlier.getByText("Earlier milestone-end reviews").click();
+    await expect(finding).toBeVisible();
+    await expect(earlier.getByRole("link", { name: "M2: Backups" })).toHaveAttribute(
+      "href",
+      "/p/ops/m/m2",
+    );
+    await expect(earlier).toContainText("Backups meet M2's outcome.");
+    await earlier.getByRole("button", { name: "Create ticket" }).click();
+    await expect.poll(() => sent).toEqual({ decision: "ticket" });
   });
 
   test("project reviews: Create ticket sends the decision", async ({ page }) => {

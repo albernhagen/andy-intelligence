@@ -118,7 +118,16 @@ describe("renderPrCard", () => {
     expect(card).toContain("| **Epic** | None |");
     expect(card).toContain("| **Milestone** | None |");
     expect(card).toContain("No agent task yet: written in a session or by hand");
-    expect(card).toContain("$0.00 · 0 agent tasks");
+    expect(card).toContain("| **Cost** | Not tracked: no agent tasks (built in a session");
+    expect(card).not.toContain("$0.00");
+  });
+
+  it("GivenOnlyARefineTask_WhenRendered_ThenTheCostSaysSessionWorkIsNotTracked", () => {
+    // AI-745: a session built the code; only refine's cost is known.
+    const card = renderPrCard(
+      input({ runs: [run({ step: "refine", costUsd: 0.03, usage: null })] }),
+    );
+    expect(card).toContain("$0.03 · paid · 1 agent task · agent tasks only");
   });
 
   it("GivenUnknownAndRunningTasks_WhenRendered_ThenCountedNotPricedAtZero", () => {

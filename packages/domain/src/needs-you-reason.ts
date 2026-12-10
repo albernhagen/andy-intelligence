@@ -273,6 +273,16 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
     nextStep:
       "Open the failed deploy run from the note, then start the fix build here, or fix the deploy by hand.",
   },
+  pr_unowned: {
+    headline: "A PR no ticket owns has waited over a day",
+    nextStep:
+      "Open the PR and settle what the note names: merge it, close it, or fix it. Once it merges or closes, this ticket closes itself.",
+  },
+  bot_pr_fix: {
+    headline: "A bot's PR is red and its fix task didn't start",
+    nextStep:
+      "Open the bot's PR from the note, then start the fix build here, or close the PR if the change isn't wanted.",
+  },
 };
 
 /**
@@ -542,6 +552,14 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
   },
   // AI-726: the fix's own build carries what settles it, like a red main's.
   deploy_fix: {
+    action: { kind: "start", step: "build", label: "Start fix build" },
+    restart: "helps",
+    group: "failed",
+  },
+  // AI-730: the ticket links the PR it owns; merging or closing that PR settles it.
+  pr_unowned: { action: { kind: "pr" }, restart: "none", group: "act" },
+  // AI-730: the fix's own build carries what settles it, like a red main's.
+  bot_pr_fix: {
     action: { kind: "start", step: "build", label: "Start fix build" },
     restart: "helps",
     group: "failed",

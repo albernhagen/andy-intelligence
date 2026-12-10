@@ -1,0 +1,17 @@
+{
+  "sections": {
+    "product.overview": "docs/product/brief.md#vision",
+    "product.users": "docs/product/brief.md#users-and-business",
+    "product.goals": "docs/product/brief.md#goals-and-non-goals",
+    "product.features": "docs/features/",
+    "product.glossary": "docs/architecture/glossary/README.md",
+    "product.questions": "docs/product/brief.md#open-questions",
+    "architecture.overview": "docs/architecture/ARCHITECTURE.md#3-system-overview-v1x",
+    "architecture.components": "docs/architecture/ARCHITECTURE.md#7-components",
+    "architecture.data": "docs/architecture/ARCHITECTURE.md#5-domain-model-firestore-documents",
+    "architecture.services": "docs/architecture/ARCHITECTURE.md#11-technology-choices",
+    "architecture.decisions": "docs/architecture/adr/",
+    "architecture.constraints": "docs/architecture/ARCHITECTURE.md#2-core-principles",
+    "architecture.questions": "docs/architecture/ARCHITECTURE.md#13-open-questions"
+  }
+}

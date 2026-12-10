@@ -137,6 +137,8 @@ const mergeMutation = vi.hoisted(() => ({
 vi.mock("@/lib/queries", () => ({
   useNeedsYou: () => ({ isPending: false, isError: false, data }),
   useProjects: () => ({ data: [] }),
+  // AI-721: no project here, so no "Why you" line and no Autopilot read.
+  useAutopilot: () => ({ data: undefined }),
   useMergePr: () => mergeMutation,
   useStartBump: () => ({ mutate: vi.fn(), isPending: false, isError: false, isSuccess: false }),
   useRunSystemReview: () => runReview,
@@ -159,10 +161,6 @@ vi.mock("@/components/EpicBreakdown", () => ({
 }));
 vi.mock("@/lib/milestone-interview-queries", () => ({
   useWaitingInterviews: () => ({ shown: [], error: null }),
-}));
-vi.mock("@/components/MilestoneReview", () => ({
-  useWaitingReviews: () => ({ shown: [], error: null }),
-  MilestoneReviewsWaiting: () => null,
 }));
 vi.mock("@/components/MilestoneInterviewQuestions", () => ({
   MilestoneInterviewsWaiting: () => null,

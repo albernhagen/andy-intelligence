@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router"
 import type { WhatsNew, WhatsNewMilestone, WhatsNewNote } from "@andy/contracts";
 import { mergedByText } from "@andy/domain";
 import { DailySummary } from "@/components/DailySummary";
+import { AutopilotChoices } from "@/components/AutopilotChoices";
 import { Handover } from "@/components/Handover";
 import { PageHeader } from "@/components/PageHeader";
 import { ListSkeleton } from "@/components/PageSkeleton";
@@ -93,6 +94,7 @@ export function WhatsNewPage() {
         <div className="grid items-start gap-4 lg:grid-cols-[1fr_20rem]">
           <aside className="space-y-3 lg:order-2">
             <Exceptions projectId={projectId} />
+            <AutopilotChoices projectId={projectId as string} />
             <HandoverSections projectId={projectId} />
             {whatsNew.data && <Status whatsNew={whatsNew.data} projectId={projectId} />}
           </aside>

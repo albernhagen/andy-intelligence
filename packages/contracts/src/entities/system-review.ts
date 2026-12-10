@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { Id, Timestamp, type RunStep } from "./common";
 import { MilestoneId } from "./milestone";
-import { ReviewFindingSeverity } from "./milestone-review";
+import { ReviewFindingSeverity } from "./review-finding";
 
 /**
  * System review record (AI-583, ADR-0218): every review of a project's state (architecture,
@@ -489,6 +489,11 @@ export const ProjectSystemReviews = z.object({
     .array(SystemReviewSummary)
     .max(SYSTEM_REVIEW_SUMMARY_LIMITS.history + 1)
     .default([]),
+  /**
+   * Milestone-end reviews stored before AI-770 (ADR-0271), newest first, one run per section:
+   * kept readable and decidable; none run any more. Empty on most projects.
+   */
+  milestoneReviews: z.array(SystemReviewRun).max(30).default([]),
 });
 export type ProjectSystemReviews = z.infer<typeof ProjectSystemReviews>;
 

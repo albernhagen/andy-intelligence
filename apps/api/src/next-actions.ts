@@ -4,6 +4,7 @@ import {
   NEXT_ACTIONS_MAX,
   WorkTrackerError,
   type EventActor,
+  type ProjectPlan,
   type WorkTracker,
 } from "@andy/contracts";
 import {
@@ -88,10 +89,15 @@ export class NextActionsReader {
     const open = tickets.filter((t) => !t.archived);
     // Stories as the board's stage counts have them: epics left out (ADR-0164).
     const storyCount = open.filter((t) => t.type !== "epic").length;
+    // The board's setup bar: only for a project with no stories or one with a plan.
+    const plan = await this.plans.get(projectId);
     const actions = nextActions({
       projectId,
       storyCount,
-      setup: await this.setupFacts(projectId, storyCount, actor),
+      setup:
+        storyCount > 0 && plan === null
+          ? null
+          : await this.setupFacts(projectId, actor, roadmap, plan),
       roadmap,
       needsYou: await this.needsYou(projectId, actor, roadmap, open),
       // The board's Blocked chip, from the same tickets and rule, so the two numbers agree.
@@ -130,18 +136,18 @@ export class NextActionsReader {
   }
 
   /**
-   * The setup path's facts, as the board's setup bar reads them: only for a project with no
-   * stories or one with a plan. Null for a reader who may not see the brief (owner only), and
-   * when a setup read fails.
+   * The setup path's facts, as the setup page reads them (the board's setup bar and MCP
+   * `project_setup`). Null for a reader who may not see the brief (owner only), and when a setup
+   * read fails. `roadmap` and `plan`: already read by the caller; undefined reads them here.
    */
-  private async setupFacts(
+  async setupFacts(
     projectId: string,
-    storyCount: number,
     actor: EventActor,
+    roadmap?: Pick<RoadmapLike, "milestones"> | null,
+    known?: ProjectPlan | null,
   ): Promise<SetupFacts | null> {
-    const plan = await this.plans.get(projectId);
-    if (storyCount > 0 && plan === null) return null;
     if (!can(actor, "submit_brief", projectId)) return null;
+    const plan = known === undefined ? await this.plans.get(projectId) : known;
     try {
       const [brief, onboarding] = await Promise.all([
         this.brief.status(projectId, actor),
@@ -151,6 +157,9 @@ export class NextActionsReader {
         briefOnDefaultBranch: brief.readable ? brief.onDefaultBranch : null,
         plan,
         onboarding,
+        milestones: milestoneCounts(
+          roadmap === undefined ? await this.roadmap.project(projectId).catch(() => null) : roadmap,
+        ),
       };
     } catch (err) {
       // A failed setup read hides only the setup action; tickets waiting on Andy still show.
@@ -158,6 +167,18 @@ export class NextActionsReader {
       return null;
     }
   }
+}
+
+/** The roadmap's milestone counts for the setup path (AI-747); null when it couldn't be read. */
+function milestoneCounts(
+  roadmap: Pick<RoadmapLike, "milestones"> | null,
+): SetupFacts["milestones"] {
+  if (!roadmap) return null;
+  const { milestones } = roadmap;
+  return {
+    total: milestones.length,
+    approved: milestones.filter((m) => m.status === "approved").length,
+  };
 }
 
 const ErrorBody = z.object({ error: z.string(), details: z.array(z.string()).optional() });

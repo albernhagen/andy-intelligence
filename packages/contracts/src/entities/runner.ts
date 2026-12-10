@@ -210,6 +210,17 @@ export const RunContextResponse = z.object({
   checks: CheckCommands.min(1).optional(),
   /** AI-675: the route's effort level, passed to Claude Code as `--effort`; null or absent: none. */
   effort: Effort.nullable().optional(),
+  /**
+   * AI-729: the platform commit the control plane was built from. The task reads its step's
+   * procedure and result schema there, so the result it returns is the one this control plane
+   * checks, even while a newer merge waits to deploy. Null or absent (a build without it, local
+   * development): the executor's own commit, as before.
+   */
+  procedureSha: z
+    .string()
+    .regex(/^[0-9a-f]{40}$/)
+    .nullable()
+    .optional(),
 });
 export type RunContextResponse = z.infer<typeof RunContextResponse>;
 

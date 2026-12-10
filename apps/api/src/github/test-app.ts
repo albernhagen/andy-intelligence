@@ -57,7 +57,6 @@ export function githubApp(
     | "releaseNotes"
     | "milestones"
     | "epicBreakdowns"
-    | "milestoneReviews"
     | "systemReviews"
     | "systemReviewSummaries"
     | "deployments"
@@ -66,6 +65,7 @@ export function githubApp(
     | "chatModel"
     | "routing"
     | "agentTokenSync"
+    | "platformSha"
   > &
     Partial<Pick<AppDeps, "projectAccess">> = {},
 ) {

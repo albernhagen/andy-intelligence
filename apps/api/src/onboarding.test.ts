@@ -7,7 +7,7 @@ import {
   InMemoryWorkTracker,
   type Onboarding,
 } from "@andy/contracts";
-import { BASELINE_FILES } from "@andy/domain";
+import { BASELINE_FILES, BASELINE_SOURCE_PATHS } from "@andy/domain";
 import { describe, expect, it, vi } from "vitest";
 import { createdApp, githubApp, REPO } from "./github/test-app";
 import {
@@ -133,6 +133,29 @@ describe("onboarding API (AI-381)", () => {
     expect(t.status(body, "agent_environment")).toBe("not_yet");
     // AI-566: the App sees the repo, so the step links nothing to install.
     expect(body.steps.find((s) => s.key === "repo_app")?.link).toBeNull();
+  });
+
+  it("GivenTheSourceRepo_WhenPlatformFilesAreAtTheirSourcePaths_ThenThePlatformFilesStepIsDone", async () => {
+    // AI-747: the test repo is the platform files' source; it keeps some under template/.
+    const t = await setup();
+    t.fullyOnboard();
+    for (const [path, from] of Object.entries(BASELINE_SOURCE_PATHS)) {
+      t.host.files.delete(path);
+      t.host.files.set(from, "x");
+    }
+
+    expect(t.status((await t.read()).body, "baseline_pr")).toBe("done");
+  });
+
+  it("GivenTheSourceRepo_WhenAPlatformFileIsAtNeitherPath_ThenThePlatformFilesStepNamesIt", async () => {
+    const t = await setup();
+    t.fullyOnboard();
+    t.host.files.delete("docs/plain-writing.md");
+
+    const { body } = await t.read();
+
+    expect(t.status(body, "baseline_pr")).toBe("not_yet");
+    expect(JSON.stringify(body)).toContain("docs/plain-writing.md");
   });
 
   it("GivenAProjectWithoutRouting_WhenRead_ThenTheGlobalDefaultsAreSavedOnceAndTheStepIsDone", async () => {

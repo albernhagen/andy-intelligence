@@ -18,11 +18,15 @@ export const OWNER_ACTIONS = {
   promote_assumption: "promote an assumption",
   accept_assumption: "accept a held gap",
   decide_plan: "approve or reject a plan",
+  decide_breakdown: "approve or send back an epic breakdown",
+  accept_interview: "accept a milestone interview's draft",
   set_worker: "choose who works a ticket",
   set_executor: "choose where a ticket's agent tasks run",
   mint_runner: "register a local runner",
   revoke_runner: "revoke a local runner",
   change_project_settings: "change project settings",
+  decide_config_change: "accept or reject a config proposal",
+  undo_autopilot: "undo an Autopilot action",
   change_routing: "change model routing",
   change_spend_caps: "change the global spend caps",
   clear_quota_idle: "clear a quota idle",
@@ -43,6 +47,29 @@ export const OWNER_ACTIONS = {
 } as const;
 
 export type OwnerAction = keyof typeof OWNER_ACTIONS;
+
+/** The actor Autopilot acts as (AI-717, ADR-0247): set by code, never by a request. */
+export const AUTOPILOT_ACTOR = "autopilot" satisfies EventActor;
+
+/**
+ * The owner actions Autopilot may take on Andy's standing choice (ADR-0247), and only these.
+ * A project whose switch is off gets none: the Autopilot service checks the switch first.
+ */
+export const AUTOPILOT_ACTIONS: ReadonlySet<OwnerAction> = new Set<OwnerAction>([
+  "decide_config_change",
+  // AI-718 (ADR-0258): restart a failed task after a change (automatic, so the per-ticket run
+  // caps and spend caps hold), and end a manual update whose build found nothing to change.
+  "start_run",
+  "force_move",
+  // AI-720: approve an epic breakdown with no open required question after its grace period.
+  // Never `decide_plan`, `submit_brief` or `change_milestones`: plans, briefs and milestones
+  // stay Andy's.
+  "decide_breakdown",
+  // AI-758 (ADR-0269): accept a milestone interview's draft with no open required question
+  // after its grace period. Only the accept's own milestone writes (the epics' milestone, the
+  // spec and settled answers) run under it; every other milestone change stays `change_milestones`.
+  "accept_interview",
+]);
 
 /** The stored actor before AI-19; read as the owner forever (no migration). */
 const LEGACY_OWNER = "andy";
@@ -65,8 +92,8 @@ export function isOwner(actor: EventActor): boolean {
  * (AI-18), which decide per project.
  */
 export function can(actor: EventActor, action: OwnerAction, projectId: string | null): boolean {
-  void action;
   void projectId;
+  if (actor === AUTOPILOT_ACTOR) return AUTOPILOT_ACTIONS.has(action);
   return isOwner(actor);
 }
 
@@ -111,6 +138,7 @@ export function requireOwnAgentTask(
 
 /** How history shows an actor: the owner (old `andy` or a user uid) by label; others as stored. */
 export function actorLabel(actor: EventActor): string {
+  if (actor === AUTOPILOT_ACTOR) return "Autopilot";
   return isOwner(actor) ? OWNER_LABEL : actor;
 }
 

@@ -53,7 +53,6 @@ function sources(over: Partial<DigestSources> = {}): DigestSources {
     plans: async () => [],
     breakdowns: async () => [],
     interviews: async () => [],
-    reviews: async () => [],
     merges: async () => ({ merges: [] }),
     alerts: async () => ({ groups: [] }),
     ...over,
@@ -82,6 +81,52 @@ describe("readDigestItems", () => {
     ]);
   });
 
+  // AI-721: each project's Autopilot choices, linked to the item and to Undo; a failing log
+  // leaves only that project out.
+  it("GivenAutopilotChoices_WhenRead_ThenEachIsNewsWithItsUndoAndAFailingLogIsLeftOut", async () => {
+    const entry = {
+      actionId: "a1",
+      kind: "move_to_done" as const,
+      what: "Moved to Done",
+      subject: "AI-7: Stuck one",
+      reason: "It sat in Verifying.",
+      at: "2026-12-10T10:00:00.000Z",
+      undone: false,
+      href: "/p/ai/t/AI-7",
+      undoHref: "/p/ai/settings#automation",
+      pullRequestUrl: null,
+    };
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const items = await readDigestItems(
+      sources({
+        needsYou: async () => ({ questions: [], tickets: [] }),
+        autopilot: async (projectId) => {
+          if (projectId === "medi") throw new Error("down");
+          return projectId === "ai" ? [entry, { ...entry, actionId: "a2", undone: true }] : [];
+        },
+      }),
+      APP,
+    );
+    log.mockRestore();
+    expect(items.filter((i) => i.kind === "autopilot")).toEqual([
+      {
+        kind: "autopilot",
+        project: "AI",
+        label: "Moved to Done: AI-7: Stuck one",
+        line: "It sat in Verifying.",
+        link: `${APP}/p/ai/t/AI-7`,
+        undo: `${APP}/p/ai/settings#automation`,
+      },
+      {
+        kind: "autopilot",
+        project: "AI",
+        label: "Moved to Done: AI-7: Stuck one",
+        line: "It sat in Verifying. (you undid it)",
+        link: `${APP}/p/ai/t/AI-7`,
+      },
+    ]);
+  });
+
   it("GivenEveryOtherKind_WhenRead_ThenEachLinksToItsPage", async () => {
     const items = await readDigestItems(
       sources({
@@ -95,6 +140,9 @@ describe("readDigestItems", () => {
             milestoneName: "M1",
             open: 3,
             requiredOpen: 0,
+            draftedAt: "2026-12-01T00:00:00.000Z",
+            epics: 2,
+            answered: 0,
           },
         ],
         breakdowns: async () => [
@@ -105,19 +153,6 @@ describe("readDigestItems", () => {
             epicKey: "AI-9",
             epicTitle: "Epic",
             breakdown: { proposal: { tickets: [{}, {}], questions: [{}] } } as never,
-          },
-        ],
-        reviews: async () => [
-          {
-            projectId: "ai",
-            projectKey: "AI",
-            milestoneId: "m2",
-            milestoneName: "M2",
-            status: "waiting",
-            open: 1,
-            severe: 0,
-            reason: "Decide 1 finding",
-            startsLeft: 1,
           },
         ],
         merges: async () => ({
@@ -155,7 +190,6 @@ describe("readDigestItems", () => {
       ["plan", `${APP}/p/ai/settings`],
       ["interview", `${APP}/p/ai/m/m1`],
       ["breakdown", `${APP}/p/ai/t/AI-9`],
-      ["review", `${APP}/p/ai/m/m2`],
       ["merge", `${APP}/p/ai/t/AI-5`],
       ["alert", `${APP}/p/ai/inbox`],
     ]);

@@ -16,6 +16,7 @@ import type {
   EnvironmentPolicy,
   ExecutorKind,
   PlanApproval,
+  ProjectAutonomy,
   Run,
   Size,
   Stage,
@@ -754,6 +755,7 @@ export function useUpdateProject(projectId: string) {
     async (body: {
       autoRefine?: boolean;
       autoBump?: boolean;
+      autopilot?: boolean;
       autoCatchUp?: boolean;
       autoPlan?: boolean;
       systemReviews?: WeeklyReviewSwitches;
@@ -766,6 +768,7 @@ export function useUpdateProject(projectId: string) {
       runsAtOnce?: number;
       paused?: boolean;
       milestonesInOrder?: boolean;
+      autoBuildMaxSize?: Size | null;
       defaultWorker?: Worker;
       executor?: ExecutorKind;
       emailNotifications?: boolean;
@@ -776,6 +779,22 @@ export function useUpdateProject(projectId: string) {
       unwrap(
         await api.PATCH("/api/projects/{projectId}", { params: { path: { projectId } }, body }),
       ),
+  );
+}
+
+/**
+ * Autonomy (AI-776, ADR-0277): puts the project on a level, every switch it covers in one
+ * settings change. Same service as MCP `set_setting` `autonomy`, which may only tighten merge mode.
+ */
+export function useSetAutonomy(projectId: string) {
+  const api = useApi();
+  return useWrite(async (level: ProjectAutonomy) =>
+    unwrap(
+      await api.PUT("/api/projects/{projectId}/autonomy", {
+        params: { path: { projectId } },
+        body: { level },
+      }),
+    ),
   );
 }
 
@@ -1175,6 +1194,32 @@ export function useSettingsChanges(projectId: string) {
         }),
       ),
   });
+}
+
+/** A project's Autopilot (AI-717): its switch, the last day's count and its log, newest first. */
+export function useAutopilot(projectId: string, enabled = true) {
+  const api = useApi();
+  return useQuery({
+    ...useLivePoll("slow"),
+    enabled,
+    queryKey: ["autopilot", projectId],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/projects/{projectId}/autopilot", { params: { path: { projectId } } }),
+      ),
+  });
+}
+
+/** Andy's Undo of one Autopilot action: the item waits for him again. */
+export function useUndoAutopilotAction(projectId: string) {
+  const api = useApi();
+  return useWrite(async (actionId: string) =>
+    unwrap(
+      await api.POST("/api/projects/{projectId}/autopilot/actions/{actionId}/undo", {
+        params: { path: { projectId, actionId } },
+      }),
+    ),
+  );
 }
 
 /** Andy's revert of one settings change: before values back, logged as a new change. */

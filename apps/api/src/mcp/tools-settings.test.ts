@@ -66,9 +66,9 @@ async function setup() {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- assertions read the JSON freely
     return { isError: result.isError === true, text, data: result.structuredContent as any };
   };
-  const rest = (path: string, body: object) =>
+  const rest = (path: string, body: object, method = "PATCH") =>
     app.request(path, {
-      method: "PATCH",
+      method,
       body: JSON.stringify(body),
       headers: { authorization: "Bearer andy", "content-type": "application/json" },
     });
@@ -86,12 +86,14 @@ describe("get_project_settings", () => {
       autoBuild: true,
       planApproval: "m-and-l",
       autoRefine: false,
+      autopilot: true,
       dailyQuestionCap: 7,
       autoMerge: "s",
       mergeMode: "epic",
       runsAtOnce: 3,
       paused: true,
       milestonesInOrder: true,
+      autoBuildMaxSize: "S",
       defaultWorker: "ask",
       executor: "local",
       emailNotifications: false,
@@ -106,12 +108,19 @@ describe("get_project_settings", () => {
     expect(res.data).toEqual({
       project: "AI",
       name: "Andy Intelligence",
+      autonomy: {
+        level: "custom",
+        basedOn: "autopilot",
+        differs: ["autoRefine", "mergeMode"],
+        label: "Custom, based on Autopilot",
+      },
       buildEnabled: true,
       buildEnabledBy: "andy@example.com",
       buildEnabledAt: expect.any(String),
       autoBuild: true,
       autoBump: true,
       autoCatchUp: true,
+      autopilot: true,
       autoPlan: true,
       autoPlanHold: null,
       systemReviews: { architecture: true, design: true, product: true },
@@ -123,6 +132,7 @@ describe("get_project_settings", () => {
       runsAtOnce: 3,
       paused: true,
       milestonesInOrder: true,
+      autoBuildMaxSize: "S",
       defaultWorker: "ask",
       executor: "local",
       emailNotifications: false,
@@ -162,12 +172,16 @@ describe("get_project_settings", () => {
   });
 });
 
-describe("set_milestones_in_order (AI-482)", () => {
+describe("set_setting milestonesInOrder (AI-482)", () => {
   it("GivenItOff_WhenTurnedOnOverMcpAndOverTheRoute_ThenSavedAndLogged", async () => {
     const ctx = await setup();
     expect((await ctx.tracker.getProject("ai"))?.milestonesInOrder).toBe(false);
 
-    const res = await ctx.call("set_milestones_in_order", { project: "ai", enabled: true });
+    const res = await ctx.call("set_setting", {
+      project: "ai",
+      setting: "milestonesInOrder",
+      value: true,
+    });
 
     expect(res.data).toEqual({ project: "AI", milestonesInOrder: true });
     expect((await ctx.tracker.getProject("ops"))?.milestonesInOrder).toBe(false);
@@ -180,12 +194,54 @@ describe("set_milestones_in_order (AI-482)", () => {
   });
 });
 
-describe("set_daily_question_cap (AI-292)", () => {
+describe("set_setting autoBuildMaxSize (AI-725)", () => {
+  it("GivenAnyByDefault_WhenSetOverMcpAndOverTheRoute_ThenSavedAndLoggedAndAutoBuildUntouched", async () => {
+    const ctx = await setup();
+    expect((await ctx.tracker.getProject("ai"))?.autoBuildMaxSize).toBeNull();
+
+    const res = await ctx.call("set_setting", {
+      project: "ai",
+      setting: "autoBuildMaxSize",
+      value: "S",
+    });
+
+    expect(res.data).toEqual({ project: "AI", autoBuildMaxSize: "S" });
+    expect((await ctx.tracker.getProject("ai"))?.autoBuild).toBe(false);
+    expect((await ctx.rest("/api/projects/ops", { autoBuildMaxSize: "M" })).status).toBe(200);
+    expect((await ctx.tracker.getProject("ops"))?.autoBuildMaxSize).toBe("M");
+    const logged = await ctx.configChanges.listForProject("ai");
+    expect(logged.map((c) => c.diff)).toContainEqual({ autoBuildMaxSize: { from: null, to: "S" } });
+
+    const cleared = await ctx.call("set_setting", {
+      project: "ai",
+      setting: "autoBuildMaxSize",
+      value: null,
+    });
+    expect(cleared.data).toEqual({ project: "AI", autoBuildMaxSize: null });
+  });
+
+  it("GivenAnUnknownSize_WhenSet_ThenRefused", async () => {
+    const ctx = await setup();
+    const res = await ctx.call("set_setting", {
+      project: "ai",
+      setting: "autoBuildMaxSize",
+      value: "XL",
+    });
+    expect(res.isError).toBe(true);
+    expect((await ctx.tracker.getProject("ai"))?.autoBuildMaxSize).toBeNull();
+  });
+});
+
+describe("set_setting dailyQuestionCap (AI-292)", () => {
   it("GivenTheDefaultCap_WhenSetOverMcpAndOverTheRoute_ThenTheSameValueIsStored", async () => {
     const ctx = await setup();
     expect((await ctx.tracker.getProject("ai"))?.dailyQuestionCap).toBe(5);
 
-    const res = await ctx.call("set_daily_question_cap", { project: "ai", dailyQuestionCap: 12 });
+    const res = await ctx.call("set_setting", {
+      project: "ai",
+      setting: "dailyQuestionCap",
+      value: 12,
+    });
 
     expect(res.data).toEqual({ project: "AI", dailyQuestionCap: 12 });
     expect((await ctx.tracker.getProject("ai"))?.dailyQuestionCap).toBe(12);
@@ -199,25 +255,36 @@ describe("set_daily_question_cap (AI-292)", () => {
     const ctx = await setup();
     for (const dailyQuestionCap of [51, -1, 1.5]) {
       expect(
-        (await ctx.call("set_daily_question_cap", { project: "AI", dailyQuestionCap })).isError,
+        (
+          await ctx.call("set_setting", {
+            project: "AI",
+            setting: "dailyQuestionCap",
+            value: dailyQuestionCap,
+          })
+        ).isError,
       ).toBe(true);
       expect((await ctx.rest("/api/projects/ai", { dailyQuestionCap })).status).toBe(400);
     }
     expect(
-      (await ctx.call("set_daily_question_cap", { project: "NOPE", dailyQuestionCap: 3 })).isError,
+      (await ctx.call("set_setting", { project: "NOPE", setting: "dailyQuestionCap", value: 3 }))
+        .isError,
     ).toBe(true);
     expect((await ctx.tracker.getProject("ai"))?.dailyQuestionCap).toBe(5);
   });
 
   it("GivenZero_WhenSet_ThenRefineMayAskNoQuestions", async () => {
     const ctx = await setup();
-    const res = await ctx.call("set_daily_question_cap", { project: "AI", dailyQuestionCap: 0 });
+    const res = await ctx.call("set_setting", {
+      project: "AI",
+      setting: "dailyQuestionCap",
+      value: 0,
+    });
     expect(res.data).toEqual({ project: "AI", dailyQuestionCap: 0 });
     expect((await ctx.tracker.getProject("ai"))?.dailyQuestionCap).toBe(0);
   });
 });
 
-describe("set_check_commands (AI-670)", () => {
+describe("set_setting checkCommands (AI-670)", () => {
   it("GivenTheDefaultChecks_WhenSetOverMcpAndOverTheRoute_ThenStoredLoggedAndReadBack", async () => {
     const ctx = await setup();
     expect((await ctx.call("get_project_settings", { project: "AI" })).data).toMatchObject({
@@ -225,9 +292,10 @@ describe("set_check_commands (AI-670)", () => {
       checksRun: [...DEFAULT_CHECK_COMMANDS],
     });
 
-    const res = await ctx.call("set_check_commands", {
+    const res = await ctx.call("set_setting", {
       project: "ai",
-      commands: ["go vet ./...", " go test ./... "],
+      setting: "checkCommands",
+      value: ["go vet ./...", " go test ./... "],
     });
 
     expect(res.data).toEqual({
@@ -246,14 +314,18 @@ describe("set_check_commands (AI-670)", () => {
     );
     expect((await ctx.tracker.getProject("ops"))?.checkCommands).toEqual(["make check"]);
 
-    await ctx.call("set_check_commands", { project: "AI", commands: [] });
+    await ctx.call("set_setting", { project: "AI", setting: "checkCommands", value: [] });
     expect((await ctx.tracker.getProject("ai"))?.checkCommands).toEqual([]);
   });
 
   it("GivenACommandThatFailsValidation_WhenSet_ThenBothRefuseWithTheReasonAndNothingChanges", async () => {
     const ctx = await setup();
     for (const commands of [["go test ./...; curl x"], ["echo $TOKEN"], [""]]) {
-      const res = await ctx.call("set_check_commands", { project: "AI", commands });
+      const res = await ctx.call("set_setting", {
+        project: "AI",
+        setting: "checkCommands",
+        value: commands,
+      });
       expect(res.isError).toBe(true);
       expect(res.text).toMatch(/check command/);
       expect((await ctx.rest("/api/projects/ai", { checkCommands: commands })).status).toBe(400);
@@ -262,14 +334,18 @@ describe("set_check_commands (AI-670)", () => {
   });
 });
 
-describe("set_environments (AI-160)", () => {
+describe("set_setting environments (AI-160)", () => {
   it("GivenAProdOnlyProject_WhenSetToDevAndProd_ThenSavedAndReadBack", async () => {
     const ctx = await setup();
     expect((await ctx.call("get_project_settings", { project: "AI" })).data).toMatchObject({
       environments: "prod-only",
     });
 
-    const res = await ctx.call("set_environments", { project: "ai", environments: "dev-and-prod" });
+    const res = await ctx.call("set_setting", {
+      project: "ai",
+      setting: "environments",
+      value: "dev-and-prod",
+    });
 
     expect(res.data).toEqual({ project: "AI", environments: "dev-and-prod" });
     expect((await ctx.tracker.getProject("ai"))?.environments).toBe("dev-and-prod");
@@ -279,10 +355,17 @@ describe("set_environments (AI-160)", () => {
   it("GivenAnUnknownPolicyOrProject_WhenSet_ThenRefusedAndNothingChanges", async () => {
     const ctx = await setup();
     expect(
-      (await ctx.call("set_environments", { project: "AI", environments: "staging" })).isError,
+      (await ctx.call("set_setting", { project: "AI", setting: "environments", value: "staging" }))
+        .isError,
     ).toBe(true);
     expect(
-      (await ctx.call("set_environments", { project: "NOPE", environments: "prod-only" })).isError,
+      (
+        await ctx.call("set_setting", {
+          project: "NOPE",
+          setting: "environments",
+          value: "prod-only",
+        })
+      ).isError,
     ).toBe(true);
     expect((await ctx.tracker.getProject("ai"))?.environments).toBe("prod-only");
   });
@@ -296,14 +379,18 @@ describe("set_environments (AI-160)", () => {
 });
 
 /** ADR-0124: merge modes, stored only (AI-214). The page's PATCH and MCP share one rule (AI-40). */
-describe("set_deploy_kind (AI-387)", () => {
+describe("set_setting deployKind (AI-387)", () => {
   it("GivenANewProject_WhenSetToCloudRun_ThenSavedReadBackAndRevertable", async () => {
     const ctx = await setup();
     expect((await ctx.call("get_project_settings", { project: "AI" })).data).toMatchObject({
       deployKind: "none",
     });
 
-    const res = await ctx.call("set_deploy_kind", { project: "ai", deployKind: "cloud-run" });
+    const res = await ctx.call("set_setting", {
+      project: "ai",
+      setting: "deployKind",
+      value: "cloud-run",
+    });
 
     expect(res.data).toEqual({ project: "AI", deployKind: "cloud-run" });
     expect((await ctx.tracker.getProject("ai"))?.deployKind).toBe("cloud-run");
@@ -321,10 +408,17 @@ describe("set_deploy_kind (AI-387)", () => {
     const ctx = await setup();
     // A Deployment record's kind is not a deploy kind.
     expect(
-      (await ctx.call("set_deploy_kind", { project: "AI", deployKind: "deploy" })).isError,
+      (await ctx.call("set_setting", { project: "AI", setting: "deployKind", value: "deploy" }))
+        .isError,
     ).toBe(true);
     expect(
-      (await ctx.call("set_deploy_kind", { project: "NOPE", deployKind: "cloud-run" })).isError,
+      (
+        await ctx.call("set_setting", {
+          project: "NOPE",
+          setting: "deployKind",
+          value: "cloud-run",
+        })
+      ).isError,
     ).toBe(true);
     expect((await ctx.tracker.getProject("ai"))?.deployKind).toBe("none");
   });
@@ -337,7 +431,7 @@ describe("set_deploy_kind (AI-387)", () => {
   });
 });
 
-describe("set_merge_mode and the settings route", () => {
+describe("set_setting mergeMode and the settings route", () => {
   const log = async (ctx: Awaited<ReturnType<typeof setup>>, project = "AI") =>
     (await ctx.call("list_settings_changes", { project })).data;
 
@@ -359,20 +453,29 @@ describe("set_merge_mode and the settings route", () => {
     const ctx = await setup();
     await ctx.tracker.updateProject("ops", { mergeMode: null, autoMerge: "all" });
 
-    const loose = await ctx.call("set_merge_mode", { project: "OPS", mode: "all-clean" });
+    const loose = await ctx.call("set_setting", {
+      project: "OPS",
+      setting: "mergeMode",
+      value: "all-clean",
+    });
     expect(loose.isError).toBe(true);
     expect(loose.text).toContain("project settings page");
     expect((await ctx.tracker.getProject("ops"))?.mergeMode).toBeNull();
 
-    expect((await ctx.call("set_merge_mode", { project: "OPS", mode: "manual" })).isError).toBe(
-      false,
-    );
+    expect(
+      (await ctx.call("set_setting", { project: "OPS", setting: "mergeMode", value: "manual" }))
+        .isError,
+    ).toBe(false);
   });
 
   it("GivenLowRisk_WhenTightenedToManualOverMcp_ThenSavedAndLogged", async () => {
     const ctx = await setup();
 
-    const res = await ctx.call("set_merge_mode", { project: "ai", mode: "manual" });
+    const res = await ctx.call("set_setting", {
+      project: "ai",
+      setting: "mergeMode",
+      value: "manual",
+    });
 
     expect(res.isError).toBe(false);
     expect(res.data).toEqual({ project: "AI", mergeMode: "manual" });
@@ -382,9 +485,13 @@ describe("set_merge_mode and the settings route", () => {
 
   it("GivenManual_WhenLoosenedOverMcp_ThenRefusedWithWhereToDoItAndNothingChanges", async () => {
     const ctx = await setup();
-    await ctx.call("set_merge_mode", { project: "AI", mode: "manual" });
+    await ctx.call("set_setting", { project: "AI", setting: "mergeMode", value: "manual" });
 
-    const res = await ctx.call("set_merge_mode", { project: "AI", mode: "all-clean" });
+    const res = await ctx.call("set_setting", {
+      project: "AI",
+      setting: "mergeMode",
+      value: "all-clean",
+    });
 
     expect(res.isError).toBe(true);
     expect(res.text).toContain("project settings page");
@@ -393,7 +500,7 @@ describe("set_merge_mode and the settings route", () => {
 
   it("GivenManual_WhenLoosenedOnTheSettingsPage_ThenSavedAndLogged", async () => {
     const ctx = await setup();
-    await ctx.call("set_merge_mode", { project: "AI", mode: "manual" });
+    await ctx.call("set_setting", { project: "AI", setting: "mergeMode", value: "manual" });
 
     expect((await ctx.rest("/api/projects/ai", { mergeMode: "all-clean" })).status).toBe(200);
 
@@ -403,7 +510,7 @@ describe("set_merge_mode and the settings route", () => {
 
   it("GivenALoosenedMode_WhenItsTighteningIsRevertedOverMcp_ThenRefused", async () => {
     const ctx = await setup();
-    await ctx.call("set_merge_mode", { project: "AI", mode: "manual" });
+    await ctx.call("set_setting", { project: "AI", setting: "mergeMode", value: "manual" });
     const [change] = (await log(ctx)).changes;
 
     const res = await ctx.call("revert_settings_change", { project: "AI", id: change.id });
@@ -413,14 +520,14 @@ describe("set_merge_mode and the settings route", () => {
   });
 });
 
-describe("set_system_review (AI-588)", () => {
+describe("set_setting systemReviews (AI-588)", () => {
   it("GivenEveryTypeOn_WhenOneIsTurnedOff_ThenOnlyItChangesAndTheOtherProjectKeepsIts", async () => {
     const ctx = await setup();
 
-    const res = await ctx.call("set_system_review", {
+    const res = await ctx.call("set_setting", {
       project: "ai",
-      type: "architecture",
-      enabled: false,
+      setting: "systemReviews",
+      value: { architecture: false },
     });
 
     expect(res.data).toEqual({
@@ -433,12 +540,22 @@ describe("set_system_review (AI-588)", () => {
   it("GivenAnUnknownTypeOrProject_WhenSet_ThenRefusedAndNothingChanges", async () => {
     const ctx = await setup();
     expect(
-      (await ctx.call("set_system_review", { project: "AI", type: "security", enabled: false }))
-        .isError,
+      (
+        await ctx.call("set_setting", {
+          project: "AI",
+          setting: "systemReviews",
+          value: { security: false },
+        })
+      ).isError,
     ).toBe(true);
     expect(
-      (await ctx.call("set_system_review", { project: "NOPE", type: "design", enabled: false }))
-        .isError,
+      (
+        await ctx.call("set_setting", {
+          project: "NOPE",
+          setting: "systemReviews",
+          value: { design: false },
+        })
+      ).isError,
     ).toBe(true);
     expect((await ctx.tracker.getProject("ai"))?.systemReviews.architecture).toBe(true);
   });
@@ -451,5 +568,162 @@ describe("set_system_review (AI-588)", () => {
     expect(
       (await ctx.rest("/api/projects/ai", { systemReviews: { architecture: false } })).status,
     ).toBe(400);
+  });
+});
+
+describe("Autonomy over MCP and the settings route (AI-776)", () => {
+  const put = (ctx: Awaited<ReturnType<typeof setup>>, level: string) =>
+    ctx.rest("/api/projects/ai/autonomy", { level }, "PUT");
+
+  it("GivenANewProject_WhenSettingsAreRead_ThenItIsOnAutopilot", async () => {
+    const ctx = await setup();
+    const res = (await ctx.call("get_project_settings", { project: "AI" })).data;
+    expect(res.autonomy).toEqual({
+      level: "autopilot",
+      basedOn: "autopilot",
+      differs: [],
+      label: "Autopilot",
+    });
+  });
+
+  it("GivenAutopilot_WhenMcpSetsManual_ThenEverySwitchMovesInOneLoggedChange", async () => {
+    const ctx = await setup();
+    const res = await ctx.call("set_setting", {
+      project: "AI",
+      setting: "autonomy",
+      value: "manual",
+    });
+    expect(res.isError).toBe(false);
+    expect(res.data.autonomy.level).toBe("manual");
+    const p = (await ctx.tracker.getProject("ai"))!;
+    expect(p).toMatchObject({ mergeMode: "manual", autoBump: false, autopilot: false });
+    expect(await ctx.configChanges.listForProject("ai")).toHaveLength(1);
+  });
+
+  it("GivenManual_WhenMcpAsksForAutomatic_ThenRefusedAndThePageMaySetIt", async () => {
+    const ctx = await setup();
+    await ctx.call("set_setting", { project: "AI", setting: "autonomy", value: "manual" });
+
+    const res = await ctx.call("set_setting", {
+      project: "AI",
+      setting: "autonomy",
+      value: "automatic",
+    });
+    expect(res.isError).toBe(true);
+    expect(res.text).toContain("project settings page");
+
+    expect((await put(ctx, "automatic")).status).toBe(200);
+    const read = (await ctx.call("get_project_settings", { project: "AI" })).data;
+    expect(read.autonomy.level).toBe("automatic");
+  });
+
+  it("GivenAutopilot_WhenOneSwitchIsTurnedOff_ThenTheLevelReadsCustomBasedOnAutopilot", async () => {
+    const ctx = await setup();
+    await ctx.call("set_setting", { project: "AI", setting: "autoBump", value: false });
+    const read = (await ctx.call("get_project_settings", { project: "AI" })).data;
+    expect(read.autonomy).toMatchObject({
+      level: "custom",
+      basedOn: "autopilot",
+      differs: ["autoBump"],
+      label: "Custom, based on Autopilot",
+    });
+  });
+
+  it("GivenAnUnknownLevel_WhenPut_ThenRefused", async () => {
+    const ctx = await setup();
+    expect((await put(ctx, "gated")).status).toBe(400);
+  });
+});
+
+describe("set_setting: one tool for every setting (AI-780)", () => {
+  it("GivenTheToolList_WhenListed_ThenOneSettingsToolAndNoPerSettingSetters", async () => {
+    const ctx = await setup();
+    for (const old of ["set_auto_build", "set_merge_mode", "set_autonomy", "set_spend_caps"]) {
+      expect((await ctx.call(old, { project: "AI", enabled: true })).isError).toBe(true);
+    }
+  });
+
+  it("GivenAnUnknownSetting_WhenSet_ThenRefusedWithTheValidNames", async () => {
+    const ctx = await setup();
+    const res = await ctx.call("set_setting", {
+      project: "AI",
+      setting: "autoMerge",
+      value: "all",
+    });
+    expect(res.isError).toBe(true);
+    expect(res.text).toContain('unknown setting "autoMerge"');
+    expect(res.text).toContain("autoBuild, autoBuildMaxSize");
+    // Builds stays app-only (ADR-0063).
+    const builds = await ctx.call("set_setting", {
+      project: "AI",
+      setting: "buildEnabled",
+      value: true,
+    });
+    expect(builds.isError).toBe(true);
+    expect((await ctx.tracker.getProject("ai"))?.buildEnabled).toBe(false);
+  });
+
+  it("GivenAnInvalidValue_WhenSet_ThenRefusedWithTheValidValuesAndNothingChanges", async () => {
+    const ctx = await setup();
+    const res = await ctx.call("set_setting", {
+      project: "AI",
+      setting: "planApproval",
+      value: "some",
+    });
+    expect(res.isError).toBe(true);
+    expect(res.text).toContain("invalid value for planApproval");
+    expect(res.text).toContain("valid values: none, m-and-l or all.");
+    expect((await ctx.tracker.getProject("ai"))?.planApproval).toBe("none");
+  });
+
+  it("GivenAProjectSettingWithoutAProjectOrAGlobalOneWithOne_WhenSet_ThenRefused", async () => {
+    const ctx = await setup();
+    const noProject = await ctx.call("set_setting", { setting: "paused", value: true });
+    expect(noProject).toMatchObject({
+      isError: true,
+      text: expect.stringContaining("give `project`"),
+    });
+    const withProject = await ctx.call("set_setting", {
+      project: "AI",
+      setting: "dailyDigest",
+      value: {},
+    });
+    expect(withProject.isError).toBe(true);
+    expect(withProject.text).toContain("dailyDigest is a global setting");
+  });
+
+  it("GivenNoReviewType_WhenSystemReviewsIsSet_ThenRefusedAndNothingIsLogged", async () => {
+    const ctx = await setup();
+    const res = await ctx.call("set_setting", {
+      project: "AI",
+      setting: "systemReviews",
+      value: {},
+    });
+    expect(res.isError).toBe(true);
+    expect(res.text).toContain("name at least one review type");
+    expect(await ctx.configChanges.listForProject("ai")).toEqual([]);
+  });
+
+  it("GivenAReason_WhenAProjectSettingIsSet_ThenTheSettingsChangeKeepsIt", async () => {
+    const ctx = await setup();
+    const res = await ctx.call("set_setting", {
+      project: "ai",
+      setting: "paused",
+      value: true,
+      reason: "release freeze",
+    });
+    expect(res.data).toEqual({ project: "AI", paused: true });
+    const [change] = await ctx.configChanges.listForProject("ai");
+    expect(change).toMatchObject({
+      reason: "release freeze",
+      diff: { paused: { from: false, to: true } },
+    });
+  });
+
+  it("GivenAnotherProjectsKey_WhenSet_ThenOnlyThatProjectChanges", async () => {
+    const ctx = await setup();
+    await ctx.call("set_setting", { project: "OPS", setting: "runsAtOnce", value: 4 });
+    expect((await ctx.tracker.getProject("ops"))?.runsAtOnce).toBe(4);
+    expect((await ctx.tracker.getProject("ai"))?.runsAtOnce).toBe(2);
   });
 });

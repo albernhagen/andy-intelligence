@@ -192,6 +192,18 @@ describe("catch-ups", () => {
     expect(await tracker.listTickets("medi")).toHaveLength(0);
   });
 
+  it("GivenAManualUpdateTicket_WhenAskedIfDone_ThenItsDoneCheckAnswers", async () => {
+    entries = [entry("e", { doneIf: [{ path: "vitest.config.ts", contains: "isolate: false" }] })];
+    await catchUps.read("medi");
+    const [t] = await tracker.listTickets("medi");
+    expect(await catchUps.doneFor("medi", t!.id)).toBe(false);
+    files.set(`${REPO}:vitest.config.ts`, "test: { isolate: false }");
+    expect(await catchUps.doneFor("medi", t!.id)).toBe(true);
+    expect(await catchUps.doneFor("medi", "not-a-manual-update")).toBeNull();
+    failReads = true;
+    expect(await catchUps.doneFor("medi", t!.id)).toBeNull();
+  });
+
   it("GivenNoAppliesIfMatch_WhenRead_ThenNotApplicable", async () => {
     entries = [entry("e", { appliesIf: [{ path: "vitest.config.ts" }] })];
     const [v] = await catchUps.read("medi");

@@ -75,6 +75,8 @@ export class VerifyingChecks {
     private readonly tracker: WorkTracker,
     private readonly queue: Pick<WatchdogQueue, "scheduleCheck"> | null,
     private readonly now: () => Date = () => new Date(),
+    /** AI-719: after it flags a ticket, so Autopilot can settle the flag now. Never throws. */
+    private readonly afterFlag: ((projectId: string) => Promise<unknown>) | null = null,
   ) {}
 
   /** Queues the ticket's check 2 hours from now. Logs and swallows a queue failure. */
@@ -119,6 +121,12 @@ export class VerifyingChecks {
         ? "In Verifying for over 2 hours after a hand move, so no deploy watch or post-deploy check looks at it. If the change is live, move the ticket to Done; if not, move it back to In progress."
         : "In Verifying for over 2 hours: check the deploy and the post-deploy check. If the change is live, move the ticket to Done; if not, move it back to In progress.",
       this.now(),
+    );
+    await this.afterFlag?.(projectId).catch((err: unknown) =>
+      log("ERROR", "autopilot pass after the verifying flag failed", {
+        ticket: ticket.key,
+        error: String(err),
+      }),
     );
     return "flagged";
   }

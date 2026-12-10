@@ -1,6 +1,6 @@
 # /refine — refine one ticket before work starts
 
-The refine step. Sources: [`refine-sources.md`](refine-sources.md).
+Sources: [`refine-sources.md`](refine-sources.md).
 
 **Find what stops this ticket from being built right the first time, and ask Andy only when his guidance beats your guess.**
 
@@ -22,6 +22,7 @@ The refine step. Sources: [`refine-sources.md`](refine-sources.md).
 6. **Dependencies**: tickets or changes needed first.
 7. **Assumptions**: anything you would have to guess.
 8. **Risk and confidence**, by the rubric below, each with a one-line reason. They never block Ready.
+9. **One in, one out** (`AGENTS.md`): adds what that rule lists? It names what it replaces, or why nothing can go; else it's a gap, cost `scope`.
 
 ## Scores: the rubric
 
@@ -63,13 +64,13 @@ For each guess: the question (format below), the `assumption` you'd go with, and
 - `cost` of a wrong guess: `reversible` (cheap to change), `direction`, `scope`, `trust` or `spend`.
 - `confidence` in your default: `sure` or `unsure`.
 
-Sure and `reversible` becomes an assumption; anything else is asked. **The control plane applies this rule and the caps (3 open per ticket, a daily cap per project): rate honestly.**
+Sure and `reversible` becomes an assumption; anything else is asked. **The control plane applies this rule and the caps (3 open per ticket, daily per project): rate honestly.**
 
 `urgency` is `high` only when the ticket can't be built without it. Skip what the code or docs answer. A clear ticket has zero gaps.
 
 ## Questions Andy can answer
 
-Each gap stands alone, for Andy away from the desk:
+Each gap must stand alone:
 
 - `question`: one plain sentence ending in `?`. Every ID with its title; no jargon.
 - `context`: two to four sentences: the feature in plain words, what happens today, why it's needed now.
@@ -78,7 +79,7 @@ Each gap stands alone, for Andy away from the desk:
 
 No `?`, no context or an option without a consequence fails the result.
 
-Good: "Should the agent evals CI job (AI-6: Agent evals v1) pay for model calls from Andy's Claude subscription or an API key?" Context: "Agent evals replay fixed tickets to catch regressions; the workflow needs a payer before it can land." Options: Subscription (no new spend; uses the weekly quota), API key (about $2 a run; a new secret). Recommendation: Subscription, no new secret or bill.
+Good: "Should the agent evals CI job (AI-6: Agent evals v1) pay for model calls from Andy's Claude subscription or an API key?" Options: Subscription (no new spend; uses the weekly quota), API key (about $2 a run; a new secret). Recommendation: Subscription, no new secret or bill.
 
 ## Re-refine
 

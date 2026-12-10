@@ -1,5 +1,6 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import {
+  AutonomyChoice,
   NewProject,
   NewQuestion,
   ProjectSettings,
@@ -157,6 +158,14 @@ const routes = {
     method: "patch",
     path: "/api/projects/{projectId}",
     request: { params: ProjectParams, ...body(ProjectSettings) },
+    responses: { 200: ok(Project, "Updated"), ...errors },
+  }),
+  // AI-776 (ADR-0277): one Autonomy level sets every automation switch in one settings change.
+  putAutonomy: createRoute({
+    ...secured,
+    method: "put",
+    path: "/api/projects/{projectId}/autonomy",
+    request: { params: ProjectParams, ...body(AutonomyChoice) },
     responses: { 200: ok(Project, "Updated"), ...errors },
   }),
   listTickets: createRoute({
@@ -327,6 +336,19 @@ export function registerTicketRoutes(
         c.req.valid("param").projectId,
         c.req.valid("json"),
         signedIn(c.get("identity")),
+      ),
+      200,
+    ),
+  );
+
+  // The settings page may loosen merge mode with a level; MCP `set_setting` `autonomy` may not (ADR-0124).
+  app.openapi(routes.putAutonomy, async (c) =>
+    c.json(
+      await projects.setAutonomy(
+        c.req.valid("param").projectId,
+        c.req.valid("json").level,
+        signedIn(c.get("identity")),
+        { onlyTighten: false },
       ),
       200,
     ),

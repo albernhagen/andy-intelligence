@@ -1,4 +1,5 @@
-import { ChartColumn, Inbox, SquareKanban, type LucideIcon } from "lucide-react";
+import { BookOpen, ChartColumn, Inbox, SquareKanban, type LucideIcon } from "lucide-react";
+import { DOC_PAGES, docPageFromPath, docPagePath } from "@/lib/product-pages";
 import { scopePath, settingsTabs, type Scope, type Section } from "@/lib/scope";
 
 /**
@@ -40,6 +41,24 @@ export function destinations(scope: Scope, pathname: string, section: Section | 
   ];
   if (scope.kind === "project") {
     const base = `/p/${encodeURIComponent(scope.projectId)}`;
+    // AI-739: Product and Architecture, where Andy steers; each needs one project. Product is in
+    // the phone's bottom bar, Architecture under More, until AI-775 reshapes the bar.
+    const page = docPageFromPath(pathname);
+    items.splice(
+      1,
+      0,
+      {
+        label: DOC_PAGES.product.label,
+        to: docPagePath(scope.projectId, "product"),
+        current: page === "product",
+        icon: BookOpen,
+      },
+      {
+        label: DOC_PAGES.architecture.label,
+        to: docPagePath(scope.projectId, "architecture"),
+        current: page === "architecture",
+      },
+    );
     items.push(
       { label: "What's new", to: `${base}/whats-new`, current: /\/whats-new\/?$/.test(pathname) },
       { label: "Releases", to: `${base}/releases`, current: /\/releases\/?$/.test(pathname) },

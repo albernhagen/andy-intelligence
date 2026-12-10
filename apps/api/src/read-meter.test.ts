@@ -25,7 +25,6 @@ const FAKES: Record<keyof typeof METERED_READS, string> = {
   reviewFindings: "InMemoryReviewFindingSource",
   releaseNotes: "InMemoryReleaseNoteStore",
   milestones: "InMemoryMilestoneStore",
-  milestoneReviews: "InMemoryMilestoneReviewStore",
   systemReviews: "InMemorySystemReviewStore",
   systemReviewSummaries: "InMemorySystemReviewSummaryStore",
   quota: "InMemoryQuotaStore",
@@ -44,6 +43,7 @@ const FAKES: Record<keyof typeof METERED_READS, string> = {
   spendNotices: "InMemorySpendNoticeLedger",
   dependencyBumps: "InMemoryDependencyBumpLedger",
   catchUps: "InMemoryCatchUpLedger",
+  autopilotLog: "InMemoryAutopilotLog",
   projectVersions: "InMemoryProjectVersions",
   mergeQueues: "InMemoryMergeQueueStore",
 };
@@ -76,7 +76,6 @@ describe("read meter (AI-315)", () => {
 
   const ALL_PROJECTS_FAKES: Record<keyof typeof ALL_PROJECTS_WRITES, string> = {
     milestones: "InMemoryMilestoneStore",
-    milestoneReviews: "InMemoryMilestoneReviewStore",
     epicBreakdowns: "InMemoryEpicBreakdownStore",
     configChanges: "InMemoryConfigChangeStore",
   };

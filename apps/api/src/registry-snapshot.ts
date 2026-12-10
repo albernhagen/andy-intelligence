@@ -39,7 +39,6 @@ export function fullAppDeps(
     routing: new contracts.InMemoryRoutingConfigStore(),
     milestones: new contracts.InMemoryMilestoneStore(),
     epicBreakdowns: new contracts.InMemoryEpicBreakdownStore(),
-    milestoneReviews: new contracts.InMemoryMilestoneReviewStore(),
     systemReviews: new contracts.InMemorySystemReviewStore(),
     releaseNotes: new contracts.InMemoryReleaseNoteStore(),
     deployments: new contracts.InMemoryDeploymentStore(),
@@ -49,6 +48,7 @@ export function fullAppDeps(
     projectLogos: new contracts.InMemoryProjectLogoStore(),
     dependencyBumps: new contracts.InMemoryDependencyBumpLedger(),
     catchUps: new contracts.InMemoryCatchUpLedger(),
+    autopilotLog: new contracts.InMemoryAutopilotLog(),
     publicHost: "localhost",
     watchdog: {
       queue: new contracts.InMemoryWatchdogQueue(),

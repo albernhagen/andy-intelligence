@@ -30,7 +30,7 @@ const LAST_OUTCOME = {
 /**
  * Settings → Email (AI-558): the daily Needs-you digest for every project (on by default, the
  * hour in Mountain time, Send digest now), with email's status and test send. Each project's own
- * per-item email switch stays on its settings page. MCP twins: `set_daily_digest`,
+ * per-item email switch stays on its settings page. MCP twins: `set_setting` `dailyDigest`,
  * `send_digest_now`, `test_email`.
  */
 export function EmailSettingsPage() {
@@ -94,7 +94,7 @@ export function EmailSettingsPage() {
           >
             <SwitchRow
               label="Daily digest"
-              description="One email a day with everything waiting on you across every project: planning questions and drafts, tickets in Needs-you, milestone reviews, PRs waiting for your merge and security alerts, each linked to where you settle it. Nothing waiting: no email."
+              description="One email a day with everything waiting on you across every project: planning questions and drafts, tickets in Needs-you, PRs waiting for your merge and security alerts, each linked to where you settle it. Nothing waiting: no email."
               note={digest && digestNote(digest)}
               checked={digest?.enabled ?? false}
               disabled={!digest || update.isPending}

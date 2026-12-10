@@ -1,0 +1,70 @@
+import type { AutopilotAction, DigestAutopilot } from "@andy/contracts";
+
+/**
+ * Autopilot in the digests (AI-721): the choices Autopilot made in a window, each with the item's
+ * page and where its Undo is, for MCP `digest`, the What's new page and the daily email.
+ */
+
+/** What each kind of action did, in words (Settings' activity list, the digests). */
+export const AUTOPILOT_KIND_TEXT: Record<AutopilotAction["kind"], string> = {
+  accept_config_change: "Accepted config proposal",
+  reject_config_change: "Rejected config proposal",
+  restart_task: "Started a failed task again",
+  end_no_change: "Moved to Done, nothing to change",
+  send_back_no_change: "Sent back to refine, nothing to change",
+  move_to_done: "Moved to Done",
+  approve_breakdown: "Approved epic breakdown",
+  accept_interview: "Accepted milestone interview",
+};
+
+/** Choices one digest lists at most; Autopilot takes at most 10 a project a day anyway. */
+export const DIGEST_AUTOPILOT_MAX = 25;
+
+/** A ticket or epic breakdown subject's title is `KEY: title` (AI-718, AI-720). */
+const KEYED = /^([A-Z][A-Z0-9]{0,9}-\d+): /;
+
+/** The app path of the item an action settled. */
+export function autopilotSubjectHref(projectId: string, action: AutopilotAction): string {
+  const p = `/p/${encodeURIComponent(projectId)}`;
+  const key =
+    action.subject.type === "config_change" ? undefined : KEYED.exec(action.subject.title)?.[1];
+  return key ? `${p}/t/${encodeURIComponent(key)}` : `${p}/settings#automation`;
+}
+
+/** Where Undo is: the project's Settings → Automation (Autopilot activity). */
+export const autopilotUndoHref = (projectId: string): string =>
+  `/p/${encodeURIComponent(projectId)}/settings#automation`;
+
+/** The project's actions taken in `[from, to]`, newest first, at most `DIGEST_AUTOPILOT_MAX`. */
+export function autopilotDigest(
+  projectId: string,
+  actions: readonly AutopilotAction[],
+  window: { from: Date; to: Date },
+): DigestAutopilot[] {
+  const from = window.from.getTime();
+  const to = window.to.getTime();
+  return actions
+    .filter((a) => {
+      const at = Date.parse(a.at);
+      return at >= from && at <= to;
+    })
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .slice(0, DIGEST_AUTOPILOT_MAX)
+    .map((a) => ({
+      actionId: a.id,
+      kind: a.kind,
+      what: AUTOPILOT_KIND_TEXT[a.kind],
+      subject: a.subject.title,
+      reason: a.reason,
+      at: a.at,
+      undone: a.undoneAt !== null,
+      href: autopilotSubjectHref(projectId, a),
+      undoHref: autopilotUndoHref(projectId),
+      pullRequestUrl: a.pullRequest?.url ?? null,
+    }));
+}
+
+/** One line of a choice: "Moved to Done: AI-7: Fix it · why (undone)". */
+export function autopilotDigestLine(e: DigestAutopilot): string {
+  return `${e.what}: ${e.subject} · ${e.reason}${e.undone ? " (undone)" : ""}`;
+}

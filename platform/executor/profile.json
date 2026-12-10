@@ -88,11 +88,6 @@
       "allow": ["Read", "Glob", "Grep"],
       "deny": ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch"]
     },
-    "milestone-review": {
-      "$comment": "AI-483, ADR-0200: reviews a finished milestone read-only; findings go back as its result.",
-      "allow": ["Read", "Glob", "Grep"],
-      "deny": ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch"]
-    },
     "architecture-review": {
       "$comment": "AI-588, ADR-0221: the weekly architecture review, read-only; findings go back as its result.",
       "allow": ["Read", "Glob", "Grep"],

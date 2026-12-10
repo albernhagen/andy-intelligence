@@ -220,6 +220,8 @@ export class MilestoneInterviews {
   constructor(
     private readonly tracker: Pick<WorkTracker, "getProject" | "updateProject">,
     private readonly now: () => Date = () => new Date(),
+    /** AI-758: a new draft was stored (Autopilot queues its grace-end check); never throws. */
+    private readonly onDrafted?: (projectId: string, milestoneId: string) => Promise<void>,
   ) {}
 
   /**
@@ -263,6 +265,7 @@ export class MilestoneInterviews {
       }
       throw err;
     }
+    if (next && draft) await this.onDrafted?.(projectId, milestoneId);
     return { stored: true, draft: next ? stored : null };
   }
 

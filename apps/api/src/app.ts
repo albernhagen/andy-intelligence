@@ -21,7 +21,6 @@ import {
   type ReleaseRequestStore,
   type MilestoneStore,
   type EpicBreakdownStore,
-  type MilestoneReviewStore,
   type SystemReviewStore,
   type SystemReviewSummaryStore,
   type DigestSummaryStore,
@@ -40,6 +39,7 @@ import {
   type SpendNoticeLedger,
   type DependencyBumpLedger,
   type CatchUpLedger,
+  type AutopilotLog,
 } from "@andy/contracts";
 import type { CreatedApp } from "@andy/github";
 import { ALL_PROJECTS, DomainError, bumpLogged, type EmailNotificationsDeps } from "@andy/domain";
@@ -80,6 +80,11 @@ export interface AppDeps {
   verifier: TokenVerifier;
   allowedEmails: ReadonlySet<string>;
   version: string;
+  /**
+   * AI-729: the platform commit this image was built from (`PLATFORM_SHA`, set by the deploy).
+   * Agent tasks read their procedure and result schema there. Unset: the executor's own commit.
+   */
+  platformSha?: string | null;
   /** Public Firebase web config (not secret) served to the SPA. */
   webConfig: WebConfig;
   tracker: WorkTracker;
@@ -125,13 +130,8 @@ export interface AppDeps {
    */
   epicBreakdowns?: EpicBreakdownStore;
   /**
-   * Milestone reviews (AI-483, ADR-0200). Needs `milestones` too; absent, no review routes or
-   * tools, and a finished milestone starts none.
-   */
-  milestoneReviews?: MilestoneReviewStore;
-  /**
    * System review record (AI-583, ADR-0218): every review run per project. Absent: merged
-   * security reviews and milestone reviews aren't recorded there.
+   * security reviews aren't recorded there.
    */
   systemReviews?: SystemReviewStore;
   /**
@@ -212,6 +212,8 @@ export interface AppDeps {
    * catch-up opens, on its own or by hand, and the Baseline page lists none.
    */
   catchUps?: CatchUpLedger;
+  /** What Autopilot did per project (AI-717, ADR-0247). Unset (tests, local dev): in memory. */
+  autopilotLog?: AutopilotLog;
   /** Per-project baseline config (AI-582, ADR-0217). Unset (tests, local dev): in memory. */
   baselineConfigs?: BaselineConfigStore;
   /**

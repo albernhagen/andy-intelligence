@@ -54,10 +54,14 @@ describe("project_setup (AI-287 parity with GET /api/projects/{id}/setup)", () =
       const viaRest = await rest(id);
       expect(viaMcp.isError).toBe(false);
       expect(viaRest.status).toBe(200);
-      const { onboarding, owners, ...checklist } = viaMcp.data as {
+      const { onboarding, owners, steps, ...checklist } = viaMcp.data as {
         onboarding: { steps: { key: string; owner: string }[] };
         owners: { step: string; owner: string }[];
+        steps: { key: string; owner: string; state: string }[];
       };
+      // AI-747: every step's state as the setup page shows it, the product steps included.
+      expect(steps.map((s) => s.key)).toEqual(owners.map((o) => o.step));
+      expect(steps.find((s) => s.key === "plan")?.state).not.toBe("done");
       expect(checklist).toEqual(viaRest.body);
       expect(onboarding).toEqual((await rest(id, "onboarding")).body);
       // AI-566: each step's owner, the product steps Andy's, the onboarding ones as the web shows.

@@ -1,0 +1,178 @@
+import type {
+  AutopilotAction,
+  AutopilotAskReason,
+  ConfigChange,
+  EpicBreakdown,
+  MergeWaitReason,
+  Ticket,
+  WhyYou,
+} from "@andy/contracts";
+import {
+  AUTOPILOT_ASK_TEXT,
+  AUTOPILOT_LIMITS,
+  configChangeChoice,
+  type AutopilotContext,
+} from "./autopilot";
+import { breakdownChoice } from "./autopilot-drafts";
+import { interviewChoice } from "./autopilot-interviews";
+import { failedTask, moveChoice } from "./autopilot-tasks";
+
+/**
+ * "Why you" (AI-721): on every Needs-you item of a project whose Autopilot is on, one line from
+ * the act/ask rule saying why the item waits for Andy, or that Autopilot takes it on its next
+ * pass. The same rules Autopilot acts by (`configChangeChoice`, `moveChoice`, `failedTask`,
+ * `breakdownChoice`, `interviewChoice`); items no rule covers say so. Pure: the inbox, MCP `list_needs_me` and the
+ * web all call it with the project's log.
+ */
+
+/** A Needs-you item, as far as its "Why you" needs it. */
+export type WhyYouItem =
+  | {
+      type: "ticket";
+      ticket: Pick<
+        Ticket,
+        "id" | "stage" | "archived" | "needsAttention" | "needsYouReason" | "sentBackReason"
+      >;
+      openQuestions: number;
+    }
+  | { type: "config_change"; change: ConfigChange }
+  | {
+      type: "breakdown";
+      breakdown: Pick<EpicBreakdown, "epicId" | "status" | "proposedAt" | "proposal">;
+      requiredOpen: number;
+    }
+  | { type: "merge"; reasons: readonly MergeWaitReason[] }
+  /** A project plan or brief: what the project is for. */
+  | { type: "plan" }
+  /** A milestone interview's waiting draft (AI-758), as the inbox row gives it. */
+  | {
+      type: "interview";
+      interview: {
+        milestoneId: string;
+        draftedAt: string;
+        epics: number;
+        requiredOpen: number;
+        answered: number;
+      };
+    }
+  /** An epic with no tickets yet: drafting it is auto-plan's, not Autopilot's. */
+  | { type: "epic_to_break_down" }
+  /** A security alert or review row. */
+  | { type: "security" };
+
+/** What the rule reads besides the item: the project's switch and log. */
+export interface WhyContext extends AutopilotContext {
+  /** Tickets Autopilot restarted a task on in the last 24 hours. */
+  restartedToday: ReadonlySet<string>;
+  /** Tickets Autopilot ever sent back to refine for a build with nothing to change. */
+  sentBack: ReadonlySet<string>;
+  now: Date;
+}
+
+const DAY_MS = 86_400_000;
+
+/** What the context reads of a logged action (the API's view of the log fits it too). */
+export type LoggedAction = Pick<AutopilotAction, "kind" | "at" | "undoneAt"> & {
+  subject: Pick<AutopilotAction["subject"], "id">;
+};
+
+/** The context for a project, from its switch and stored log (as `undoneSubjects`, `actionsInLastDay`). */
+export function whyContext(
+  enabled: boolean,
+  state: { actions: readonly LoggedAction[] } | null,
+  now: Date,
+): WhyContext {
+  const actions = state?.actions ?? [];
+  const since = now.getTime() - DAY_MS;
+  const ids = (keep: (a: LoggedAction) => boolean) =>
+    new Set(actions.filter(keep).map((a) => a.subject.id));
+  return {
+    enabled,
+    undone: ids((a) => a.undoneAt !== null),
+    lastDay: actions.filter((a) => Date.parse(a.at) > since).length,
+    restartedToday: ids((a) => a.kind === "restart_task" && Date.parse(a.at) > since),
+    sentBack: ids((a) => a.kind === "send_back_no_change"),
+    now,
+  };
+}
+
+/** The reason for one item; null while the project's Autopilot is off (no line is shown). */
+export function whyYouReason(item: WhyYouItem, ctx: WhyContext): AutopilotAskReason | null {
+  if (!ctx.enabled) return null;
+  switch (item.type) {
+    case "ticket":
+      return ticketReason(item.ticket, item.openQuestions, ctx);
+    case "config_change": {
+      const choice = configChangeChoice(item.change, ctx);
+      return choice.act ? "next_pass" : choice.why;
+    }
+    case "breakdown": {
+      const choice = breakdownChoice(
+        item.breakdown as EpicBreakdown,
+        { requiredOpen: item.requiredOpen, optionalOpen: [] },
+        ctx,
+      );
+      if (!choice) return item.breakdown.status === "proposed" ? "in_grace" : "no_rule";
+      return choice.act ? "next_pass" : choice.why;
+    }
+    case "interview": {
+      const i = item.interview;
+      // The row has no proposal: a draft with epics is taken as acceptable (the accept checks).
+      const choice = interviewChoice({ ...i, problem: null, optionalOpen: [] }, ctx);
+      if (!choice) return "in_grace";
+      return choice.act ? "next_pass" : choice.why;
+    }
+    case "merge":
+      return item.reasons.includes("kept_path") ? "kept_path" : "merge_mode";
+    case "plan":
+      return "goal_change";
+    case "epic_to_break_down":
+      return "no_rule";
+    case "security":
+      return "security";
+  }
+}
+
+function ticketReason(
+  ticket: Extract<WhyYouItem, { type: "ticket" }>["ticket"],
+  openQuestions: number,
+  ctx: WhyContext,
+): AutopilotAskReason {
+  if (openQuestions > 0) return "answer_needed";
+  if (ctx.undone.has(ticket.id)) return "undone";
+  const move = moveChoice(ticket as Ticket, ctx);
+  if (move) return move.act ? "next_pass" : move.why;
+  const r = ticket.needsYouReason;
+  if (r?.kind === "platform_failed" || (r?.kind === "task_failed" && r.failure?.platform)) {
+    return "platform_fault";
+  }
+  if (failedTask(ticket as Ticket)) {
+    if (ctx.restartedToday.has(ticket.id)) return "restarted_once";
+    if (ctx.sentBack.has(ticket.id)) return "sent_back_once";
+    if (ctx.lastDay >= AUTOPILOT_LIMITS.perDay) return "daily_cap";
+    return "waits_for_change";
+  }
+  return "no_rule";
+}
+
+/** The item's "Why you", or null while Autopilot is off. */
+export function whyYou(item: WhyYouItem, ctx: WhyContext): WhyYou | null {
+  const reason = whyYouReason(item, ctx);
+  return reason ? { reason, text: AUTOPILOT_ASK_TEXT[reason] } : null;
+}
+
+/** How the inbox and MCP show it: "Why you: …". */
+export const whyYouLine = (why: WhyYou): string => `Why you: ${why.text}`;
+
+/**
+ * A waiting breakdown's open required questions, from the ids of its epic's open questions (as
+ * `AutopilotDrafts` counts them: one the draft can't name counts as required).
+ */
+export function requiredOpenOf(
+  breakdown: Pick<EpicBreakdown, "questionIds" | "proposal">,
+  openQuestionIds: ReadonlySet<string>,
+): number {
+  return breakdown.questionIds.filter(
+    (id, i) => openQuestionIds.has(id) && (breakdown.proposal.questions[i]?.required ?? true),
+  ).length;
+}

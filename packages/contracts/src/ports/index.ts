@@ -56,6 +56,7 @@ import {
   type PullRequestCommit,
   type CommitRange,
   type PullRequestDetails,
+  type OpenPullRequest,
   type ProposedPullRequest,
   type Repo,
   type RepoToken,
@@ -77,6 +78,7 @@ import {
   projectOnboardingPatch,
 } from "../entities";
 import { projectAutoPlanPatch } from "../entities/auto-plan";
+import { projectSectionPatch } from "../entities/sections";
 import { projectSystemReviewPatch } from "../entities/system-review";
 import { projectCheckCommandPatch } from "../entities/check-commands";
 
@@ -269,6 +271,7 @@ export const ProjectPatch = z.strictObject({
   autoRefine: z.boolean().optional(),
   autoBump: z.boolean().optional(),
   autoCatchUp: z.boolean().optional(),
+  autopilot: z.boolean().optional(),
   ...projectAutoPlanPatch,
   ...projectSystemReviewPatch,
   autoBuild: z.boolean().optional(),
@@ -290,6 +293,7 @@ export const ProjectPatch = z.strictObject({
   ...projectMilestoneInterviewPatch,
   ...projectRefineChatPatch,
   ...projectOnboardingPatch,
+  ...projectSectionPatch,
   defaultWorker: Worker.optional(),
   executor: ExecutorKind.optional(),
   environments: EnvironmentPolicy.optional(),
@@ -306,6 +310,7 @@ export const ProjectSettings = ProjectPatch.pick({
   autoRefine: true,
   autoBump: true,
   autoCatchUp: true,
+  autopilot: true,
   autoPlan: true,
   systemReviews: true,
   autoBuild: true,
@@ -317,6 +322,7 @@ export const ProjectSettings = ProjectPatch.pick({
   runsAtOnce: true,
   paused: true,
   milestonesInOrder: true,
+  autoBuildMaxSize: true,
   defaultWorker: true,
   executor: true,
   emailNotifications: true,
@@ -641,6 +647,8 @@ export type WatchdogCheck = z.infer<typeof WatchdogCheck>;
  * runner is still away 2 minutes after its last claim. AI-181: whether a ticket is still in
  * Verifying 2 hours after it entered (ADR-0114). AI-199: how a promote or rollback's workflow run
  * ended (ADR-0160). AI-588: the weekly system reviews' pass (ADR-0221), which queues the next one.
+ * AI-720: whether Autopilot approves an epic breakdown once its grace period ends. AI-758: the
+ * same for a milestone interview's draft.
  */
 const CheckSubject = z.string().regex(/^[A-Za-z0-9-]{1,64}$/);
 export const QueuedCheck = z.discriminatedUnion("kind", [
@@ -659,6 +667,19 @@ export const QueuedCheck = z.discriminatedUnion("kind", [
     at: Timestamp,
   }),
   z.object({ kind: z.literal("weekly_reviews"), at: Timestamp }),
+  z.object({
+    kind: z.literal("autopilot_draft"),
+    projectId: CheckSubject,
+    epicId: CheckSubject,
+    at: Timestamp,
+  }),
+  z.object({
+    kind: z.literal("autopilot_interview"),
+    projectId: CheckSubject,
+    // A milestone id may hold `_` (MilestoneId); task names allow it too.
+    milestoneId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+    at: Timestamp,
+  }),
 ]);
 export type QueuedCheck = z.infer<typeof QueuedCheck>;
 
@@ -690,6 +711,10 @@ export function queuedCheckKey(check: QueuedCheck): string {
       return `release-${check.requestId}-${Math.ceil(ms / 1000)}`;
     case "weekly_reviews":
       return `weekly-reviews-${Math.ceil(ms / 1000)}`;
+    case "autopilot_draft":
+      return `autopilot-draft-${check.epicId}-${Math.ceil(ms / 1000)}`;
+    case "autopilot_interview":
+      return `autopilot-interview-${check.milestoneId}-${Math.ceil(ms / 1000)}`;
   }
 }
 
@@ -904,6 +929,11 @@ export interface CodeHost {
    * open PRs. Null when the App isn't installed.
    */
   listOpenPullRequests(fullName: string, headPrefix: string): Promise<ProposedPullRequest[] | null>;
+  /**
+   * Open pull requests into the default branch, any head, newest first (AI-730), from at most the
+   * 100 newest open PRs (`complete` false when there are more). Null when the App isn't installed.
+   */
+  listOpenPullRequestSummaries(fullName: string): Promise<Listing<OpenPullRequest> | null>;
   /**
    * Comments `comment` on an open pull request the App proposed, closes it, then deletes its head
    * branch (AI-633: a newer baseline update replaces a stale one). Refused (false), with nothing

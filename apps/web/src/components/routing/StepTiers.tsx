@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { RunStep, TierKey, type RoutingConfig, type StepTier } from "@andy/contracts";
-import { STEP_GROUPS, stepGroup } from "@andy/domain";
+import { TierKey, type RoutingConfig, type RunStep, type StepTier } from "@andy/contracts";
+import { LIVE_STEPS, STEP_GROUPS, stepGroup } from "@andy/domain";
 import { Segmented } from "@/components/ui/segmented";
 import { STEP_GROUP_LABELS, STEP_LABELS, TIER_LABELS } from "@/lib/settings-labels";
 
@@ -35,9 +35,10 @@ export function StepTiers({
   const [all, setAll] = useState(false);
   // Chat steps are few and always show; only background steps fold.
   const first = (s: RunStep) => FIRST.includes(s) || stepGroup(s) === "chat";
-  const rest = RunStep.options.filter((s) => !first(s));
+  // Retired steps (AI-770) never show: nothing runs them.
+  const rest = LIVE_STEPS.filter((s) => !first(s));
   // A step with an unsaved change always shows, so the bar never names a hidden row.
-  const shown = all ? RunStep.options : RunStep.options.filter((s) => first(s) || edited(s));
+  const shown = all ? LIVE_STEPS : LIVE_STEPS.filter((s) => first(s) || edited(s));
   const hidden = rest.filter((s) => !shown.includes(s));
   return (
     <section aria-label="Steps" className="flex flex-col gap-3">

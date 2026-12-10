@@ -67,6 +67,7 @@ jobs:
       head_sha: ${{ steps.context.outputs.head_sha }}
       base_branch: ${{ steps.context.outputs.base_branch }}
       platform_sha: ${{ steps.context.outputs.platform_sha }}
+      procedure_sha: ${{ steps.context.outputs.procedure_sha }}
       max_budget_usd: ${{ steps.context.outputs.max_budget_usd }}
       packages: ${{ steps.context.outputs.packages }}
       verify_host: ${{ steps.context.outputs.verify_host }}
@@ -131,6 +132,7 @@ jobs:
             and (.model | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"))
             and (.maxTurns | type == "number" and . == floor and . >= 1 and . <= $cap)
             and ((.effort // null) == null or (.effort | IN("low", "medium", "high", "xhigh", "max")))
+            and ((.procedureSha // null) == null or (.procedureSha | type == "string" and test("^[0-9a-f]{40}$")))
             and (.prompt | type == "string" and length > 0 and length <= $max)
             and (.step != "build" or (
               (.ticket.key | type == "string" and test("^[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}$"))
@@ -203,7 +205,6 @@ jobs:
           # so a new read-only procedure needs no edit here. The name was checked above.
           # summarize (AI-323) is read-only with no tools at all: its input is in the prompt.
           # plan-epic (AI-383) is read-only: it drafts an epic's tickets as a proposal.
-          # milestone-review (AI-483) is read-only: it returns a finished milestone's findings.
           # architecture-review, design-review, product-review (AI-588) are the weekly system
           # reviews: read-only, they return a project's findings.
           # verify (AI-188, ADR-0159) is read-only too, plus WebFetch of the deployed host alone:
@@ -252,6 +253,8 @@ jobs:
             echo "fetch_allow=$fetch_allow"
             echo "fetch_deny=$fetch_deny"
             echo "platform_sha=$platform_sha"
+            # AI-729: the commit the control plane was built from, checked above; empty: unknown.
+            echo "procedure_sha=$(jq -r '.procedureSha // ""' "$body")"
             echo "ticket_key=$(jq -r '.ticket.key // ""' "$body")"
             echo "project_id=$(jq -r '.ticket.projectId // ""' "$body")"
             echo "branch=$(jq -r '.branch // ""' "$body")"
@@ -799,15 +802,46 @@ jobs:
           key: ui-screens-${{ github.sha }}
           restore-keys: ui-screens-
 
+      # AI-729 (ADR-0250): the step's procedure and result schema at the commit the control plane
+      # was built from, so the result the agent returns is the one the control plane checks, even
+      # while a newer merge waits to deploy (Dec 9: three refine results lost to a field main had
+      # added). Only these two files, read as data: the profile and scripts stay at this
+      # workflow's commit. No commit named, or a failed download: this commit's procedures.
       - name: Load the step's procedure and result schema
         id: procedure
         if: steps.mode.outputs.skip_agent != 'true'
         env:
           STEP: ${{ needs.context.outputs.step }}
           RUN_PROMPT: ${{ needs.context.outputs.prompt }}
-          PROCEDURES_DIR: ${{ runner.temp }}/platform/platform/procedures
+          PLATFORM_SHA: ${{ needs.context.outputs.platform_sha }}
+          PROCEDURE_SHA: ${{ needs.context.outputs.procedure_sha }}
           SYNC_CONFLICTS_FILE: ${{ runner.temp }}/sync-conflicts
-        run: node "$RUNNER_TEMP/platform/scripts/executor-procedure.mjs"
+        run: |
+          dir="$RUNNER_TEMP/platform/platform/procedures"
+          used="${PLATFORM_SHA:-main}"
+          # Both were checked in the context job: a 40-hex SHA, and a step name of a-z and -.
+          if [ -n "$PROCEDURE_SHA" ] && [ "$PROCEDURE_SHA" != "$PLATFORM_SHA" ]; then
+            deployed="$RUNNER_TEMP/procedures"
+            base="https://raw.githubusercontent.com/albernhagen/andy-intelligence/$PROCEDURE_SHA/platform/procedures"
+            mkdir -p "$deployed"
+            ok=true
+            curl -fsS --retry 2 --max-time 30 -o "$deployed/$STEP.md" "$base/$STEP.md" || ok=false
+            if [ "$ok" = true ]; then
+              code=$(curl -sS --retry 2 --max-time 30 -o "$deployed/$STEP.schema.json" -w '%{http_code}' "$base/$STEP.schema.json") || code=000
+              case "$code" in
+                200) ;;
+                404) rm -f "$deployed/$STEP.schema.json" ;; # the step has no schema there
+                *) ok=false ;;
+              esac
+            fi
+            if [ "$ok" = true ]; then
+              dir="$deployed" used="$PROCEDURE_SHA"
+            else
+              echo "::warning title=claude-executor::Couldn't read the deployed procedures at $PROCEDURE_SHA; using $used's, which the control plane may not accept."
+            fi
+          fi
+          echo "Procedure and result schema from $used."
+          PROCEDURES_DIR="$dir" node "$RUNNER_TEMP/platform/scripts/executor-procedure.mjs"
 
       - name: Claude Code
         id: claude

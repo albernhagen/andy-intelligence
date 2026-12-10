@@ -6,7 +6,7 @@ Status lives in **tickets in project `AI`** (ADR-0047 phase 1). This page keeps 
 
 - **Tickets:** the UI at `https://ai.andybernhagen.com`, or the MCP `status` tool (connector `andy-intelligence`): no key → counts per stage; a key (e.g. `AI-1`) → stage, Definition of Ready gaps, questions, history.
 - **Moving a ticket:** Andy, in the UI, any move; cancel and archive also over MCP `cancel_ticket` / `archive_ticket`. Sessions and agents: MCP `move_ticket`, one step forward or back any number of stages, not out of Done or Cancelled (ADR-0163). PRs move their ticket (AI-14): name the key in the branch, or start the description with the ticket link (leading HTML comments and a `_Requested by …_` line are skipped, AI-450); opened → Ready for review, merged → Done, from any open stage (ADR-0067); closed unmerged → In progress + Needs-you.
-- **Milestones:** scope and Done when in [`architecture/milestones.md`](architecture/milestones.md) (ARCHITECTURE §12); each milestone's tickets on the roadmap. Terms: [`architecture/glossary.md`](architecture/glossary.md).
+- **Milestones:** scope and Done when in [`architecture/milestones.md`](architecture/milestones.md) (ARCHITECTURE §12); each milestone's tickets on the roadmap. Terms: [`architecture/glossary/`](architecture/glossary/README.md).
 
 ## Milestone map (ADR-0060: Milestones in completion order)
 
@@ -25,7 +25,7 @@ Generated from tickets, never edited here (AI-148). Every ticket sits under a mi
 
 - AI-555: Merge required PR checks to about 12: right after it merges, apply the ruleset (runbook `onboard-a-repo.md` §1a, renamed checks). Managed repos: automatic once AI-577 merges.
 - Firestore export before the next schema-changing deploy (runbook `ticket-core.md`); the bucket exists.
-- M2: Self-hosting: the "Done when" trial (auto-build on), Andy's to start.
+- M2: Self-hosting: the "Done when" trial (auto-build on), Andy's to start. Trial steps: [AI-725](build-log/2026-12-10-auto-build-size.md).
 - M3: New UI and MCP: local executor part 7 (runbook, live proof) needs Andy's Mac (ADR-0089).
 - AI-111: M5.4: First managed project live needs a second repo (runbook `managed-project.md`).
 - The OpenRouter and Claude API keys (AI-266, AI-267, AI-269). The Claude key turns on chat (runbook `claude-chat.md`, ADR-0171); the brief and plan steps, the board's Ideate form and a milestone's interview chat once it's on, after applying `infra/control-plane` for the 240 s request timeout (AI-421, AI-432, AI-433, AI-434).

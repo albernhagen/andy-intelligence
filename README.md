@@ -51,6 +51,7 @@ pnpm format      # prettier --write
 pnpm context:check   # agent-loaded docs within their size budgets (ADR-0046)
 pnpm adr             # ADR index, from each ADR's frontmatter
 pnpm features        # features table
+pnpm glossary        # glossary page, from one file per term
 pnpm reference       # every MCP tool and API route, from the code
 pnpm test:firestore  # Firestore adapters on the emulator (Java 21+; CI runs them on adapter changes, ADR-0048)
 node apps/local-runner/dist/main.js login|start|check-settings  # local runner (macOS, after pnpm build)
@@ -82,6 +83,8 @@ Each MCP tool module (`apps/api/src/mcp/tools-*.ts`) has one sorted line in `too
 Package barrels (ADR-0130): `exports.gen.ts` beside the `index.ts` of `packages/domain/src`, `packages/store/src` and the `packages/contracts` folders re-exports every module file in its folder. It is generated (not committed) by `pnpm install`, `lint`, `typecheck`, `test` and `build`, or `pnpm gen:exports`. A new module is a new file; nothing shared to edit. Modules kept internal are listed in `scripts/gen-exports.mjs`.
 
 GitHub (ADR-0043: GitHub App setup from the UI) is on when `PUBLIC_URL` is set: connect it from `/settings/github`. The App's key and webhook secret live in Secret Manager (written by the API, read at runtime); CI jobs get repo tokens from `POST /github/token` with their Actions OIDC token. Locally without `PUBLIC_URL`, repos on projects are only format-checked. Setup: [`docs/runbooks/github-app.md`](docs/runbooks/github-app.md).
+
+Agent tasks read their procedure and result schema at `PLATFORM_SHA`, the commit the image was built from (the deploy sets it; AI-729, ADR-0250). Unset locally: the executor's own commit.
 
 Chat on the Claude subscription (AI-461, ADR-0185) is on when `CLAUDE_BIN` names the Claude Code binary (the image sets `/opt/claude/claude`), the secret `claude-subscription-token` has a version and a project's routing sets the switch; locally it is off. Setup: [`docs/runbooks/claude-chat.md`](docs/runbooks/claude-chat.md).
 

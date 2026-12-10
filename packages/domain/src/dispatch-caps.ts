@@ -1,15 +1,26 @@
-import type {
-  DispatchDecision,
-  DispatchIdleReason,
-  Project,
-  QuotaLevel,
-  Run,
+import {
+  RUNS_AT_ONCE_MAX,
+  RUNS_AT_ONCE_UNKNOWN_QUOTA_MAX,
+  type DispatchDecision,
+  type DispatchIdleReason,
+  type Project,
+  type QuotaLevel,
+  type Run,
 } from "@andy/contracts";
 
 /** Dispatch caps (ADR-0079, ADR-0028). Pure: `BuildDispatcher` gathers the counts. */
 
-/** Runs in flight across all projects (ADR-0079). */
-export const MAX_ACTIVE_RUNS_GLOBAL = 4;
+/**
+ * Runs in flight across all projects (ADR-0079, AI-722): the ceiling. Every start, by hand or
+ * automatic, reaches it only while a fresh quota reading shows room (`globalCap`).
+ */
+export const MAX_ACTIVE_RUNS_GLOBAL = RUNS_AT_ONCE_MAX;
+
+/**
+ * Runs in flight across all projects while quota is unknown, with no fresh reading (AI-722): the
+ * old global cap, so a higher dial can't burn the subscription before a run reports how much is left.
+ */
+export const MAX_ACTIVE_RUNS_QUOTA_UNKNOWN = RUNS_AT_ONCE_UNKNOWN_QUOTA_MAX;
 
 /**
  * Runs in flight across all projects while quota is at `warn` (AI-92): one, so parallel runs
@@ -18,7 +29,7 @@ export const MAX_ACTIVE_RUNS_GLOBAL = 4;
 export const MAX_ACTIVE_RUNS_AT_WARN = 1;
 
 /** Agent PRs a project may have waiting for Andy, counting the runs that may open one (ADR-0079). */
-export const MAX_PRS_WAITING_PER_PROJECT = 5;
+export const MAX_PRS_WAITING_PER_PROJECT = 10;
 
 export interface DispatchCounts {
   /** Runs in flight in this project, of any step. */
@@ -41,7 +52,7 @@ export function mayDispatch(
 ): "start" | DispatchIdleReason {
   if (project.paused) return "paused";
   if (counts.projectActive >= project.runsAtOnce) return "project_cap";
-  if (counts.globalActive >= MAX_ACTIVE_RUNS_GLOBAL) return "global_cap";
+  if (atGlobalCap(counts)) return "global_cap";
   // Each run in flight may open a PR, so counting them keeps the cap from being overshot.
   if (counts.prsWaiting + counts.projectActive >= MAX_PRS_WAITING_PER_PROJECT) {
     return "prs_waiting_cap";
@@ -57,6 +68,20 @@ export function mayDispatch(
  */
 export function waitsForSlot(decision: DispatchDecision | undefined): boolean {
   return decision === "global_cap" || decision === "quota_warn";
+}
+
+/**
+ * Automatic starts allowed in flight across all projects at a quota level (AI-722): the full
+ * global cap only while quota reads `ok`; the old cap of 4 while it is `unknown`. `warn` and
+ * `pause` have their own reasons (`quota_warn`, `quota_reserve`), checked after this.
+ */
+export function globalCap(quotaLevel: QuotaLevel): number {
+  return quotaLevel === "ok" ? MAX_ACTIVE_RUNS_GLOBAL : MAX_ACTIVE_RUNS_QUOTA_UNKNOWN;
+}
+
+/** The global cap for the quota level reached; builds, syncs and fixes all ask this. */
+export function atGlobalCap(counts: Pick<DispatchCounts, "quotaLevel" | "globalActive">): boolean {
+  return counts.globalActive >= globalCap(counts.quotaLevel);
 }
 
 /** Quota at `warn` and the warn cap reached (AI-92); builds and syncs both ask this. */

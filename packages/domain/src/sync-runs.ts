@@ -16,7 +16,7 @@ import {
   type WorkTracker,
   type Stage,
 } from "@andy/contracts";
-import { MAX_ACTIVE_RUNS_GLOBAL, atWarnCap, isInFlight, wasDispatched } from "./dispatch-caps";
+import { atGlobalCap, atWarnCap, isInFlight, wasDispatched } from "./dispatch-caps";
 import { quotaStatus, readingsForDispatch } from "./quota";
 import type { RunService } from "./runs";
 import { DomainError } from "./tickets";
@@ -62,7 +62,7 @@ export function maySync(
 ): "start" | SyncWaitReason {
   if (!project.buildEnabled) return "builds_off";
   if (project.paused) return "paused";
-  if (counts.globalActive >= MAX_ACTIVE_RUNS_GLOBAL) return "global_cap";
+  if (atGlobalCap(counts)) return "global_cap";
   if (counts.quotaLevel === "pause") return "quota_reserve";
   if (atWarnCap(counts)) return "quota_warn";
   if (counts.syncsToday >= MAX_SYNC_RUNS_PER_PR_PER_DAY) return "daily_cap";
@@ -371,6 +371,18 @@ export class SyncRuns {
       log("WARNING", "session PR sync not started", { ticket: ticket.key, reason: err.message });
       return null;
     }
+  }
+
+  /**
+   * AI-730: a session PR no ticket named gets a ticket that owns it (`unowned-prs.ts`); its
+   * conflict then gets the same update from main as a linked session PR, under the same caps and
+   * stopped-head rule. Only a session branch, never a draft, a fork or a bot's branch.
+   */
+  async updateOwnedPr(project: Project, ticket: Ticket, pr: PullRequest): Promise<Run | null> {
+    if (pr.state !== "open" || pr.draft || pr.fromFork || !pr.intoDefaultBranch) return null;
+    if (pr.headRef.startsWith("agent/") || !isSyncBranch(pr.headRef)) return null;
+    if (!project.buildEnabled || project.paused) return null;
+    return this.startSessionSync(project, ticket, pr, await this.quotaLevel());
   }
 
   /** The daily cap flags a session PR's ticket once (it isn't flagged already). */

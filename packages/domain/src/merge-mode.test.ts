@@ -94,11 +94,14 @@ describe("merge mode in the services", () => {
     await tracker.createProject({ name: "Ops", key: "OPS" });
   });
 
-  it("GivenANewProject_WhenCreated_ThenItStartsLowRisk", async () => {
-    expect((await tracker.getProject("ops"))?.mergeMode).toBe("low-risk");
+  it("GivenANewProject_WhenCreated_ThenItStartsOnMergeWhenGreen", async () => {
+    // ADR-0277: new projects start on Autopilot.
+    expect((await tracker.getProject("ops"))?.mergeMode).toBe("all-clean");
+    await tracker.updateProject("ops", { mergeMode: "low-risk" });
   });
 
   it("GivenALowRiskProject_WhenATicketOverrideIsLooser_ThenCreateAndEditAreRefused", async () => {
+    await tracker.updateProject("ops", { mergeMode: "low-risk" });
     const tickets = new TicketService(tracker);
     await expect(
       tickets.create("ops", { title: "Loose", overrides: { mergeMode: "all-clean" } }, "user:andy"),
@@ -115,6 +118,7 @@ describe("merge mode in the services", () => {
   });
 
   it("GivenLowRisk_WhenTightenedThenLoosenedOverTheMcpPath_ThenOnlyTheTighteningSaves", async () => {
+    await tracker.updateProject("ops", { mergeMode: "low-risk" });
     const projects = new ProjectService(tracker, null);
     const by = { actor: "user:andy" as const, email: "andy@example.com" };
     expect((await projects.tightenMergeMode("ops", "epic", by)).mergeMode).toBe("epic");

@@ -1,5 +1,5 @@
 import { AGENT_TOKEN_SECRET_PATHS } from "../entities/agent-token";
-import { editFakeBody, type BodyEditor } from "./pr-body";
+import { editFakeBody, listFakeOpenPrs, type BodyEditor } from "./pr-body";
 import {
   AgentTokenTarget,
   type AgentTokenWrite,
@@ -769,12 +769,12 @@ export class InMemoryCodeHost implements CodeHost {
   ): Promise<PullRequestDetails | null> {
     if (!(await this.getRepo(fullName))) return null;
     const pr = this.pullRequests.get(number);
-    if (!pr) return null;
-    return structuredClone(pr.details ?? { body: "", mergedBy: null, mergedAt: null });
+    return pr ? structuredClone(pr.details ?? { body: "", mergedBy: null, mergedAt: null }) : null;
   }
 
-  /** AI-665: writes are listed by `fakeBodyEdits(host)`. */
+  /** Seams: body writes `fakeBodyEdits(host)` (AI-665), open PRs `fakeOpenPrs(host)` (AI-730). */
   editPullRequestBody = (f: string, n: number, e: BodyEditor) => editFakeBody(this, f, n, e);
+  listOpenPullRequestSummaries = (fullName: string) => listFakeOpenPrs(this, fullName);
 
   async getPullRequest(fullName: string, number: number): Promise<PullRequest | null> {
     if (!(await this.getRepo(fullName))) return null;

@@ -9,16 +9,17 @@ import {
   type ProjectService,
   type QuotaClearer,
   type ArchitectureSeedService,
+  type SectionService,
   type BriefService,
   type IdeateService,
   type ProjectPlanService,
   type AutoPlan,
   type EpicBreakdownService,
-  type MilestoneReviewService,
   type SystemReviewAlertsReader,
   type SystemReviewsPage,
   type WeeklyReviewService,
   type ConfigProposals,
+  type Autopilot,
   type ConfigRevert,
   type RoutingSettings,
   type RunService,
@@ -106,6 +107,8 @@ export interface ToolDeps {
   briefChat?: BriefChatService;
   /** The architecture foundation PR (AI-494); the app always passes it, unit tests may not. */
   architecture?: ArchitectureSeedService;
+  /** Product and architecture sections' read (AI-738); the app always passes it, unit tests may not. */
+  sections?: SectionService;
   /** A brief draft's questions and redraft (AI-502); the app always passes it, unit tests may not. */
   briefQuestions?: BriefQuestions;
   /** Ideation (AI-114); the app always passes it, unit tests may not. */
@@ -127,8 +130,6 @@ export interface ToolDeps {
   epicDrafts?: EpicDraftService | null;
   /** Auto-plan (AI-546): `run_auto_plan`; absent or null: no such tool. */
   autoPlan?: AutoPlan | null;
-  /** Milestone reviews (AI-483); absent or null: no review tools, none in `list_needs_me`. */
-  milestoneReviews?: MilestoneReviewService | null;
   /** The Reviews page (AI-584): `system_reviews` and its decision; absent or null: no such tools. */
   systemReviewsPage?: SystemReviewsPage | null;
   /** Weekly reviews (AI-588): `run_system_review` (AI-591); absent or null: no such tool. */
@@ -137,6 +138,8 @@ export interface ToolDeps {
   systemReviewAlerts?: SystemReviewAlertsReader | null;
   /** Config proposals from review findings (ADR-0097); absent or null: no config tools. */
   configProposals?: ConfigProposals | null;
+  /** Autopilot (AI-717): its log and Undo; absent or null: no autopilot tools. */
+  autopilot?: Autopilot | null;
   /** The settings change log and revert (M4.12); absent or null: no change-log tools. */
   configRevert?: ConfigRevert | null;
   /** Model routing settings (AI-239); absent or null: no routing tools. */

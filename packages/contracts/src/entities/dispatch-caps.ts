@@ -1,12 +1,17 @@
 import { z } from "zod";
-import { Timestamp } from "./common";
+import { Size, Timestamp } from "./common";
 
 /** Project dispatch settings and the dispatcher's last decision (ADR-0079). */
 
 /** Runs at once per project when Andy hasn't set the dial (ADR-0079). */
 export const RUNS_AT_ONCE_DEFAULT = 2;
-/** The highest the dial goes (ADR-0079). */
-export const RUNS_AT_ONCE_MAX = 4;
+/**
+ * The highest the dial goes (ADR-0079, AI-722): the global cap across projects, which automatic
+ * starts reach only while a fresh quota reading shows room.
+ */
+export const RUNS_AT_ONCE_MAX = 8;
+/** Agent tasks across all projects while quota is unknown, with no fresh reading (AI-722). */
+export const RUNS_AT_ONCE_UNKNOWN_QUOTA_MAX = 4;
 
 const RunsAtOnce = z.number().int().min(1).max(RUNS_AT_ONCE_MAX);
 
@@ -33,6 +38,8 @@ export const DispatchDecision = z.enum([
   "touches_overlap",
   // Ready tickets wait only because their milestone isn't approved (ADR-0131, AI-306).
   "milestone_held",
+  // Ready tickets wait only because they are above the project's auto-build size or unsized (AI-725).
+  "size_held",
 ]);
 export type DispatchDecision = z.infer<typeof DispatchDecision>;
 
@@ -54,6 +61,11 @@ export const projectDispatchFields = {
    * first approved milestone that isn't done, in roadmap order, or of none. Default off.
    */
   milestonesInOrder: z.boolean().default(false),
+  /**
+   * The largest ticket size auto-build starts (AI-725, ADR-0249); a larger or unsized Ready ticket
+   * waits for Andy's start. Null (default): any size. Andy's own start is never held by it.
+   */
+  autoBuildMaxSize: Size.nullable().default(null),
   /** Written only by the build dispatcher; null until its first decision. */
   lastDispatch: LastDispatch.nullable().default(null),
 };
@@ -63,5 +75,6 @@ export const projectDispatchPatch = {
   runsAtOnce: RunsAtOnce.optional(),
   paused: z.boolean().optional(),
   milestonesInOrder: z.boolean().optional(),
+  autoBuildMaxSize: Size.nullable().optional(),
   lastDispatch: LastDispatch.nullable().optional(),
 };

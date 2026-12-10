@@ -181,6 +181,30 @@ describe("setup steps", () => {
     expect(canOpen(steps.find((s) => s.key === "agent_environment")!)).toBe(false);
   });
 
+  it("GivenMilestonesOnTheRoadmapAndNoStoredPlan_WhenRead_ThenPlanAndApproveAreDone", () => {
+    // AI-747: a project planned before the brief → plan path has milestones, no stored plan.
+    const state = (f: SetupFacts, key: string) => setupSteps(f).find((s) => s.key === key)?.state;
+    const older = {
+      ...fresh,
+      onboarding: onboardingFixture(),
+      milestones: { total: 3, approved: 2 },
+    };
+    expect(state(older, "brief")).toBe("done");
+    expect(state(older, "plan")).toBe("done");
+    expect(state(older, "approve")).toBe("done");
+    expect(setupComplete(older)).toBe(true);
+
+    const unapproved = { ...older, milestones: { total: 3, approved: 0 } };
+    expect(state(unapproved, "plan")).toBe("done");
+    expect(state(unapproved, "approve")).not.toBe("done");
+
+    // A stored plan wins: a rejected one isn't overridden by the roadmap.
+    const rejected = { ...older, plan: plan("rejected") };
+    expect(state(rejected, "plan")).not.toBe("done");
+    // Unread milestones count only a stored plan.
+    expect(state({ ...older, milestones: null }, "plan")).not.toBe("done");
+  });
+
   it("GivenStoryTicketsAndNoPlan_WhenSetupIsUnfinished_ThenTheBoardShowsNoBar", () => {
     expect(showsSetupBar(3, fresh)).toBe(false);
     expect(showsSetupBar(0, fresh)).toBe(true);

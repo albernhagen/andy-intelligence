@@ -7,10 +7,10 @@ import {
   InMemoryCodeHost,
   InMemoryCodeHostConnectionStore,
   InMemoryConfigChangeStore,
+  InMemoryAutopilotLog,
   InMemoryDeploymentStore,
   InMemoryReleaseRequestStore,
   InMemoryEpicBreakdownStore,
-  InMemoryMilestoneReviewStore,
   InMemoryMilestoneStore,
   InMemoryRoutingConfigStore,
   InMemoryChatModel,
@@ -64,12 +64,12 @@ export function renderApp(
   const tracker = opts.tracker ?? new InMemoryWorkTracker();
   const milestones = new InMemoryMilestoneStore();
   const epicBreakdowns = new InMemoryEpicBreakdownStore();
-  const milestoneReviews = new InMemoryMilestoneReviewStore();
   const runs = new InMemoryRunStore();
   const ticketCosts = new InMemoryTicketCostStore();
   const quota = new InMemoryQuotaStore();
   const runners = new InMemoryRunnerStore();
   const configChanges = new InMemoryConfigChangeStore();
+  const autopilotLog = new InMemoryAutopilotLog();
   const baselineConfigs = new InMemoryBaselineConfigStore();
   const nightLaunches = new InMemoryNightLaunchStore();
   const deployments = new InMemoryDeploymentStore();
@@ -113,7 +113,6 @@ export function renderApp(
     releaseRequests,
     milestones,
     epicBreakdowns,
-    milestoneReviews,
     releaseNotes,
     digestSummaries,
     reviewFindings,
@@ -122,6 +121,7 @@ export function renderApp(
     modelCatalogStore,
     projectLogos,
     catchUps: new InMemoryCatchUpLedger(),
+    autopilotLog,
     baselineConfigs,
     ...(opts.chatModel
       ? { chatModel: opts.chatModel, spendLedger: new InMemorySpendLedger() }
@@ -179,7 +179,6 @@ export function renderApp(
   return {
     milestones,
     epicBreakdowns,
-    milestoneReviews,
     runners,
     spendCapsStore,
     modelCatalogStore,
@@ -188,6 +187,7 @@ export function renderApp(
     digestSummaries,
     reviewFindings,
     configChanges,
+    autopilotLog,
     baselineConfigs,
     user,
     router,

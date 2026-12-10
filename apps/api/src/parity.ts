@@ -13,6 +13,8 @@
  * that needs a browser or returns a secret), and its routes may not touch those areas.
  */
 
+import type { SettingName } from "./mcp/settings-catalog";
+
 export interface ParityEntry {
   action: string;
   routes: readonly string[];
@@ -23,6 +25,11 @@ export interface ParityEntry {
   pending?: { ticket: `AI-${number}`; missing: string };
   /** Field-level exceptions the route-and-tool check can't see. */
   note?: string;
+  /**
+   * The settings the action's routes write, by their `set_setting` name (AI-780): the MCP side is
+   * one tool, so parity is checked per setting, not per tool name.
+   */
+  settings?: readonly SettingName[];
 }
 
 const P = "/api/projects/:projectId";
@@ -39,6 +46,11 @@ export const PARITY: readonly ParityEntry[] = [
     action: "Run an auto-plan pass: start the current milestones' due drafts (AI-546)",
     routes: [`POST ${P}/auto-plan`],
     tools: ["run_auto_plan"],
+  },
+  {
+    action: "See what Autopilot did on a project, and undo one of its actions (AI-717)",
+    routes: [`GET ${P}/autopilot`, `POST ${P}/autopilot/actions/:actionId/undo`],
+    tools: ["list_autopilot_actions", "undo_autopilot_action"],
   },
   {
     action: "Start a security bump for an alert group by hand (AI-518)",
@@ -65,6 +77,11 @@ export const PARITY: readonly ParityEntry[] = [
     action: "Architecture foundation: read what the repo has, open the PR (AI-494)",
     routes: [`GET ${P}/architecture`, `POST ${P}/architecture`],
     tools: ["architecture_status", "seed_architecture"],
+  },
+  {
+    action: "Product and architecture sections: read a page (AI-738)",
+    routes: [`GET ${P}/sections/:page`],
+    tools: ["read_sections"],
   },
   {
     action: "Project plan: submit, read, decide",
@@ -175,28 +192,7 @@ export const PARITY: readonly ParityEntry[] = [
   },
   {
     action:
-      "Milestone end review (AI-483): read it, start one, turn a finding into a ticket or dismiss it, mark it done, list the waiting ones",
-    routes: [
-      `GET ${P}/milestones/:milestoneId/review`,
-      `POST ${P}/milestones/:milestoneId/review/agent-task`,
-      `POST ${P}/milestones/:milestoneId/review/findings/:findingId/decision`,
-      `POST ${P}/milestones/:milestoneId/review/done`,
-      "GET /api/milestone-reviews/waiting",
-      `GET ${P}/milestone-reviews/open`,
-    ],
-    tools: [
-      "milestone_review",
-      "start_milestone_review",
-      "decide_milestone_review_finding",
-      "mark_milestone_review_done",
-      "list_needs_me",
-      "status",
-    ],
-    note: "One service (`MilestoneReviewService`, `RunService.requestMilestoneReview`), same caps and refusals. The open list feeds the web status line's milestones-in-order hold; MCP `status` reads the same hold server-side.",
-  },
-  {
-    action:
-      "Reviews page (AI-584): every review type's latest run per project and across projects; turn a finding into a ticket or dismiss it; Run now a weekly type (AI-591)",
+      "Reviews page (AI-584): every review type's latest run per project and across projects, and earlier milestone-end reviews (AI-770); turn a finding into a ticket or dismiss it; Run now a weekly type (AI-591)",
     routes: [
       "GET /api/system-reviews",
       `GET ${P}/system-reviews`,
@@ -204,7 +200,7 @@ export const PARITY: readonly ParityEntry[] = [
       `POST ${P}/system-reviews/:type/run`,
     ],
     tools: ["system_reviews", "decide_system_review_finding", "run_system_review"],
-    note: "One service (`SystemReviewsPage`); a milestone-review finding is decided through `MilestoneReviewService.decide`, as `decide_milestone_review_finding`.",
+    note: "One service (`SystemReviewsPage`); every finding, a stored milestone-end review's included, is decided on its run.",
   },
   {
     action:
@@ -307,30 +303,33 @@ export const PARITY: readonly ParityEntry[] = [
   },
   {
     action: "Project list and settings",
-    routes: ["GET /api/projects", `GET ${P}`, `PATCH ${P}`],
-    tools: [
-      "list_projects",
-      "get_project_settings",
-      "set_auto_build",
-      "set_auto_bump",
-      "set_auto_catch_up",
-      "set_auto_plan",
-      "set_auto_refine",
-      "set_daily_question_cap",
-      "set_check_commands",
-      "set_system_review",
-      "set_default_executor",
-      "set_default_worker",
-      "set_deploy_kind",
-      "set_email_notifications",
-      "set_environments",
-      "set_merge_mode",
-      "set_milestones_in_order",
-      "set_paused",
-      "set_plan_approval",
-      "set_runs_at_once",
+    routes: ["GET /api/projects", `GET ${P}`, `PATCH ${P}`, `PUT ${P}/autonomy`],
+    tools: ["list_projects", "get_project_settings", "set_setting"],
+    settings: [
+      "autonomy",
+      "autoBuild",
+      "autoBuildMaxSize",
+      "autoBump",
+      "autopilot",
+      "autoCatchUp",
+      "autoPlan",
+      "autoRefine",
+      "dailyQuestionCap",
+      "checkCommands",
+      "systemReviews",
+      "executor",
+      "defaultWorker",
+      "deployKind",
+      "emailNotifications",
+      "environments",
+      "mergeMode",
+      "milestonesInOrder",
+      "paused",
+      "planApproval",
+      "runsAtOnce",
+      "spendCaps",
     ],
-    note: "Except Builds: web only, ADR-0063 (Builds is set only in the app).",
+    note: "Except Builds: web only, ADR-0063 (Builds is set only in the app). Over MCP `mergeMode` and `autonomy` never loosen merge mode (ADR-0124, AI-776). `spendCaps` is also its own route, below.",
   },
   {
     action: "Project setup checklist",
@@ -357,7 +356,8 @@ export const PARITY: readonly ParityEntry[] = [
       `PUT ${P}/baseline-config/items`,
       `PUT ${P}/baseline-config/catch-up-skips`,
     ],
-    tools: ["get_baseline_config", "set_baseline_item", "set_catch_up_skip"],
+    tools: ["get_baseline_config", "set_setting"],
+    settings: ["baselineItem", "catchUpSkip"],
   },
   {
     action: "Create a project",
@@ -396,14 +396,16 @@ export const PARITY: readonly ParityEntry[] = [
   {
     action: "Needs-you email: configured?, test send",
     routes: ["GET /api/notify/email", "POST /api/notify/email/test"],
-    tools: ["set_email_notifications", "test_email"],
+    tools: ["set_setting", "test_email"],
+    settings: ["emailNotifications"],
     note: "Today's count and the cap are web only; MCP reports whether email is configured and whether the key is invalid.",
   },
   {
     action: "Daily Needs-you digest email: read and change on/off and hour, send now (AI-558)",
     routes: ["PATCH /api/notify/email/digest", "POST /api/notify/email/digest/send"],
-    tools: ["set_daily_digest", "send_digest_now"],
-    note: "The web reads the settings from GET /api/notify/email (`digest`); set_daily_digest with no fields reads them.",
+    tools: ["set_setting", "send_digest_now"],
+    settings: ["dailyDigest"],
+    note: "The web reads the settings from GET /api/notify/email (`digest`); set_setting `dailyDigest` with no value reads them.",
   },
   {
     action: "Quota: read, clear idle",
@@ -421,13 +423,8 @@ export const PARITY: readonly ParityEntry[] = [
       "GET /api/spend-caps/changes",
       "POST /api/spend-caps/changes/:changeId/revert",
     ],
-    tools: [
-      "get_spend",
-      "set_spend_caps",
-      "set_global_spend_caps",
-      "list_spend_cap_changes",
-      "revert_spend_cap_change",
-    ],
+    tools: ["get_spend", "set_setting", "list_spend_cap_changes", "revert_spend_cap_change"],
+    settings: ["spendCaps", "globalSpendCaps"],
   },
   {
     action: "Model catalog: read (aliases, prices, prices to confirm), confirm a price, history",
@@ -451,15 +448,12 @@ export const PARITY: readonly ParityEntry[] = [
     ],
     tools: [
       "get_routing",
-      "set_tier_routes",
-      "set_provider_routing",
-      "set_step_tier",
-      "set_size_tier",
-      "set_step_mode",
+      "set_setting",
       "confirm_routing",
       "list_routing_changes",
       "revert_routing_change",
     ],
+    settings: ["tierRoutes", "providerRouting", "stepTier", "sizeTier", "stepMode"],
   },
   {
     action: "Who am I",

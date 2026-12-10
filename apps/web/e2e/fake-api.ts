@@ -6,7 +6,6 @@ import {
   InMemoryConfigChangeStore,
   InMemoryMilestoneStore,
   InMemoryEpicBreakdownStore,
-  InMemoryMilestoneReviewStore,
   InMemoryNightLaunchStore,
   InMemoryProjectLogoStore,
   InMemoryReleaseNoteStore,
@@ -19,7 +18,7 @@ import {
   InMemoryWorkTracker,
 } from "@andy/contracts";
 import type { NewTicket, Stage, SystemReviewRun, SystemReviewSummary } from "@andy/contracts";
-import { TicketService, buildReleaseNote, rankBetween, syncEpicStages } from "@andy/domain";
+import { TicketService, buildReleaseNote, rankBetween, syncEpicStages, weekOf } from "@andy/domain";
 import { createApp, ownerOnlyAccess } from "@andy/api/app";
 import { E2E_TOKEN } from "./token";
 
@@ -262,8 +261,6 @@ export async function createFakeApp() {
     milestones,
     // AI-383: none stored, so OPS's epic panel offers Draft tickets (its milestone is parked).
     epicBreakdowns: new InMemoryEpicBreakdownStore(),
-    // AI-483: none stored, so no milestone shows a review; milestone-review.spec.ts rewrites reads.
-    milestoneReviews: new InMemoryMilestoneReviewStore(),
     // AI-584: OPS has a security run (open and dismissed risks) and a stale architecture run.
     systemReviews: await seedSystemReviews(),
     systemReviewSummaries: await seedSystemReviewSummaries(),
@@ -282,8 +279,9 @@ export async function createFakeApp() {
 
 /**
  * AI-584: the Reviews page. OPS: a security run 3 days old (and one 10 days old, AI-592) (one open high risk, one dismissed
- * low) and an architecture run from M2's review 20 days old (stale, no findings); design and
- * product never ran. AI: none, so the grid says "No recurring review yet".
+ * low) and a weekly architecture run 20 days old (stale, no findings); design and product never
+ * ran. AI-770: an earlier milestone-end review of M2 (architecture with one open finding, product
+ * clean) lists apart. AI: none, so the grid says "No recurring review yet".
  */
 async function seedSystemReviews() {
   const store = new InMemorySystemReviewStore();
@@ -328,18 +326,13 @@ async function seedSystemReviews() {
     recordedAt: minutesAgo(60 * 24 * 3),
   };
   const architecture: SystemReviewRun = {
-    id: "milestone-m2-run1-architecture",
+    id: `weekly-${weekOf(minutesAgo(60 * 24 * 20))}-architecture`,
     projectId: "ops",
     type: "architecture",
     ranAt: minutesAgo(60 * 24 * 20),
     verdict: "pass",
-    summary: "Fits the brief: backups run from **one** scheduler.",
-    source: {
-      kind: "milestone_review",
-      milestoneId: "m2",
-      milestoneName: "M2: Backups",
-      reviewRunId: "run1",
-    },
+    summary: "Covers milestone M2: Backups. Fits the brief: backups run from **one** scheduler.",
+    source: { kind: "weekly_review", week: weekOf(minutesAgo(60 * 24 * 20)), runId: "w1" },
     coverage: [],
     severityCounts: { critical: 0, high: 0, medium: 0, low: 0 },
     findings: [],
@@ -379,6 +372,40 @@ async function seedSystemReviews() {
   await store.put(securityBefore);
   await store.put(security);
   await store.put(architecture);
+  // AI-770: a milestone-end review recorded before they were folded into the weekly reviews.
+  const m2Review = (type: "architecture" | "product"): SystemReviewRun => ({
+    ...architecture,
+    id: `milestone-m2-run1-${type}`,
+    type,
+    ranAt: minutesAgo(60 * 24 * 30),
+    verdict: type === "architecture" ? "concerns" : "pass",
+    summary:
+      type === "architecture" ? "Two schedulers start restores." : "Backups meet M2's outcome.",
+    source: {
+      kind: "milestone_review",
+      milestoneId: "m2",
+      milestoneName: "M2: Backups",
+      reviewRunId: "run1",
+    },
+    severityCounts: { critical: 0, high: 0, medium: type === "architecture" ? 1 : 0, low: 0 },
+    findings:
+      type === "architecture"
+        ? [
+            {
+              id: "architecture-1",
+              severity: "medium",
+              title: "Two schedulers start restores",
+              evidence: "`jobs/restore.ts` and `cron/restore.ts` both schedule it.",
+              status: "open",
+              ticketKey: null,
+              reason: null,
+            },
+          ]
+        : [],
+    findingsTotal: type === "architecture" ? 1 : 0,
+  });
+  await store.put(m2Review("architecture"));
+  await store.put(m2Review("product"));
   return store;
 }
 

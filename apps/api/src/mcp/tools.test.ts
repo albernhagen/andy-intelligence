@@ -5,6 +5,7 @@ import {
   type Ticket,
   type WorkTracker,
   InMemoryRunStore,
+  RUNS_AT_ONCE_MAX,
 } from "@andy/contracts";
 import { TicketService } from "@andy/domain";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -237,7 +238,6 @@ describe("list_needs_me", () => {
       projectPlans: [],
       epicBreakdowns: [],
       milestoneInterviews: [],
-      milestoneReviews: [],
       waitingMerges: { merges: [], truncated: false },
       dependencyAlerts: { alerts: [], groups: [], problems: [], truncated: false },
       systemReviewAlerts: [],
@@ -307,7 +307,6 @@ describe("answer_question", () => {
       projectPlans: [],
       epicBreakdowns: [],
       milestoneInterviews: [],
-      milestoneReviews: [],
       waitingMerges: { merges: [], truncated: false },
       dependencyAlerts: { alerts: [], groups: [], problems: [], truncated: false },
       systemReviewAlerts: [],
@@ -392,7 +391,6 @@ describe("status", () => {
         projectPlans: 0,
         epicBreakdowns: 0,
         milestoneInterviews: 0,
-        milestoneReviews: 0,
       },
       mergeHolds: [],
     });
@@ -540,11 +538,13 @@ describe("Up next and assumptions", () => {
   });
 });
 
-describe("set_auto_build tool", () => {
+describe("set_setting autoBuild", () => {
   it("GivenAProject_WhenAutoBuildIsTurnedOn_ThenItIsStoredAndAutoRefineIsUntouched", async () => {
     const ctx = await withProject();
-    await ctx.call("set_auto_refine", { project: "AI", enabled: false });
-    expect(await ctx.call("set_auto_build", { project: "AI", enabled: true })).toMatchObject({
+    await ctx.call("set_setting", { project: "AI", setting: "autoRefine", value: false });
+    expect(
+      await ctx.call("set_setting", { project: "AI", setting: "autoBuild", value: true }),
+    ).toMatchObject({
       isError: true,
       text: expect.stringContaining("builds are off"),
     });
@@ -552,7 +552,9 @@ describe("set_auto_build tool", () => {
       method: "PATCH",
       body: JSON.stringify({ buildEnabled: true }),
     });
-    expect((await ctx.call("set_auto_build", { project: "AI", enabled: true })).data).toEqual({
+    expect(
+      (await ctx.call("set_setting", { project: "AI", setting: "autoBuild", value: true })).data,
+    ).toEqual({
       project: "AI",
       autoBuild: true,
     });
@@ -568,11 +570,14 @@ describe("plan approval tools", () => {
   it("GivenAProject_WhenPlanApprovalIsSet_ThenItIsStoredAndShownOverRest", async () => {
     const ctx = await withProject();
     expect(
-      (await ctx.call("set_plan_approval", { project: "ai", policy: "m-and-l" })).data,
+      (await ctx.call("set_setting", { project: "ai", setting: "planApproval", value: "m-and-l" }))
+        .data,
     ).toEqual({ project: "AI", planApproval: "m-and-l" });
     const projects = (await (await ctx.rest("/api/projects")).json()) as { planApproval: string }[];
     expect(projects[0]!.planApproval).toBe("m-and-l");
-    expect(await ctx.call("set_plan_approval", { project: "AI", policy: "some" })).toMatchObject({
+    expect(
+      await ctx.call("set_setting", { project: "AI", setting: "planApproval", value: "some" }),
+    ).toMatchObject({
       isError: true,
     });
   });
@@ -597,11 +602,15 @@ describe("plan approval tools", () => {
 
   it("GivenTheDialAndPauseTools_WhenCalled_ThenTheProjectStoresThem", async () => {
     const ctx = await withProject();
-    expect((await ctx.call("set_runs_at_once", { project: "ai", runs: 3 })).data).toEqual({
+    expect(
+      (await ctx.call("set_setting", { project: "ai", setting: "runsAtOnce", value: 3 })).data,
+    ).toEqual({
       project: "AI",
       runsAtOnce: 3,
     });
-    expect((await ctx.call("set_paused", { project: "ai", paused: true })).data).toEqual({
+    expect(
+      (await ctx.call("set_setting", { project: "ai", setting: "paused", value: true })).data,
+    ).toEqual({
       project: "AI",
       paused: true,
     });
@@ -610,7 +619,13 @@ describe("plan approval tools", () => {
 
   it("GivenADialOverTheMaximum_WhenSet_ThenAToolError", async () => {
     const ctx = await withProject();
-    expect(await ctx.call("set_runs_at_once", { project: "AI", runs: 5 })).toMatchObject({
+    expect(
+      await ctx.call("set_setting", {
+        project: "AI",
+        setting: "runsAtOnce",
+        value: RUNS_AT_ONCE_MAX + 1,
+      }),
+    ).toMatchObject({
       isError: true,
     });
     expect(await ctx.tracker.getProject("ai")).toMatchObject({ runsAtOnce: 2 });
@@ -638,14 +653,18 @@ describe("plan approval tools", () => {
   });
 });
 
-describe("set_auto_refine tool", () => {
+describe("set_setting autoRefine", () => {
   it("GivenAProject_WhenAutoRefineIsTurnedOffThenOn_ThenTheSettingIsStored", async () => {
     const ctx = await withProject();
-    expect((await ctx.call("set_auto_refine", { project: "ai", enabled: false })).data).toEqual({
+    expect(
+      (await ctx.call("set_setting", { project: "ai", setting: "autoRefine", value: false })).data,
+    ).toEqual({
       project: "AI",
       autoRefine: false,
     });
-    expect((await ctx.call("set_auto_refine", { project: "AI", enabled: true })).data).toEqual({
+    expect(
+      (await ctx.call("set_setting", { project: "AI", setting: "autoRefine", value: true })).data,
+    ).toEqual({
       project: "AI",
       autoRefine: true,
     });
@@ -653,7 +672,11 @@ describe("set_auto_refine tool", () => {
 
   it("GivenAnUnknownProject_WhenSet_ThenAToolErrorSaysNotFound", async () => {
     const ctx = await withProject();
-    const result = await ctx.call("set_auto_refine", { project: "ZZ", enabled: true });
+    const result = await ctx.call("set_setting", {
+      project: "ZZ",
+      setting: "autoRefine",
+      value: true,
+    });
     expect(result).toMatchObject({ isError: true, text: expect.stringContaining("not found") });
   });
 });
