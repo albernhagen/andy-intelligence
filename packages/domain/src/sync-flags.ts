@@ -66,11 +66,14 @@ export async function clearSyncFlag(
     },
     "system",
   );
-  await tracker.addComment(
-    ticket.projectId,
-    ticket.id,
-    `PR #${number} no longer conflicts with main, so its "update from main stopped" flag is cleared.`,
-    "system",
-  );
+  // The flag is already cleared: a failed note doesn't undo that, so it reports true.
+  await tracker
+    .addComment(
+      ticket.projectId,
+      ticket.id,
+      `PR #${number} no longer conflicts with main, so its "update from main stopped" flag is cleared.`,
+      "system",
+    )
+    .catch(() => undefined);
   return true;
 }
