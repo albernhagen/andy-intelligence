@@ -36,6 +36,7 @@ import { runIdeaFields } from "./ideate";
 import { runVerifyFields } from "./verify";
 import { projectBriefDraftFields, runFetchHostFields } from "./brief-draft";
 import { projectBriefChatFields } from "./brief-chat";
+import { projectSectionFields } from "./sections";
 import { projectPlanChatFields } from "./plan-chat";
 import { projectIdeateChatFields } from "./ideate-chat";
 import { projectMilestoneInterviewFields } from "./milestone-interview";
@@ -44,7 +45,7 @@ import { GapConfidence, GapCost } from "./gap";
 import { runRouteFields } from "./routing";
 import { ProjectSpendCaps } from "./spend-caps";
 import { MilestoneId } from "./milestone";
-import { runMilestoneFields } from "./milestone-review";
+import { runMilestoneFields } from "./review-finding";
 import { runEvalFields } from "./task-evals";
 import { projectSystemReviewFields } from "./system-review";
 import { MergeMode } from "./merge-mode";
@@ -157,7 +158,7 @@ export const Project = z.object({
   autoMerge: AutoMerge.default("none"),
   /**
    * ADR-0124: replaces `autoMerge`. Null (projects stored before it) reads through the ADR's
-   * mapping (`effectiveMergeMode`); new projects start at `low-risk`.
+   * mapping (`effectiveMergeMode`); new projects start at `all-clean` (Autopilot, ADR-0277).
    */
   mergeMode: MergeMode.nullable().default(null),
   ...projectDispatchFields,
@@ -170,6 +171,8 @@ export const Project = z.object({
   ...projectMilestoneInterviewFields,
   ...projectRefineChatFields,
   ...projectOnboardingFields,
+  /** When each product and architecture section was last confirmed (AI-738, ADR-0272). */
+  ...projectSectionFields,
   /** Who does a ticket's work when it has no pick of its own (ADR-0082). */
   defaultWorker: Worker.default("agent"),
   /** Where a ticket's runs execute when it has no pick of its own (ADR-0089). */

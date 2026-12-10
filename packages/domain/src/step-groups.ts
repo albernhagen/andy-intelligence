@@ -10,6 +10,14 @@ import { CHAT_STEPS } from "./chat-route";
 export const STEP_GROUPS = ["chat", "background"] as const;
 export type StepGroup = (typeof STEP_GROUPS)[number];
 
+/** Steps nothing starts any more, kept in `RunStep` only so stored runs and configs read (AI-770). */
+export const RETIRED_STEPS: readonly RunStep[] = ["milestone-review"];
+
+/** The steps that can run, in `RunStep`'s order: what settings and routing screens list (AI-770). */
+export const LIVE_STEPS: readonly RunStep[] = RunStep.options.filter(
+  (s) => !RETIRED_STEPS.includes(s),
+);
+
 /** The chat steps are the ones the chat gateway serves (`CHAT_STEPS`). */
 const CHAT: ReadonlySet<RunStep> = new Set<RunStep>(CHAT_STEPS);
 
@@ -17,7 +25,7 @@ export function stepGroup(step: RunStep): StepGroup {
   return CHAT.has(step) ? "chat" : "background";
 }
 
-/** Each group's steps, in `RunStep`'s order. */
+/** Each group's live steps, in `RunStep`'s order (retired ones left out, AI-770). */
 export function stepsOf(group: StepGroup): RunStep[] {
-  return RunStep.options.filter((s) => stepGroup(s) === group);
+  return LIVE_STEPS.filter((s) => stepGroup(s) === group);
 }

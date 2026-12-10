@@ -25,7 +25,6 @@ import { WhyYou } from "@/components/inbox/WhyYou";
 import { ReviewAlertDetail, reviewAlertLabel } from "@/components/inbox/ReviewAlerts";
 import { NowStrip } from "@/components/inbox/NowStrip";
 import { MilestoneInterviewsWaiting } from "@/components/MilestoneInterviewQuestions";
-import { MilestoneReviewsWaiting } from "@/components/MilestoneReview";
 import { MergeDetail, mergeWhy } from "@/components/inbox/MergesWaiting";
 import { ProjectPlansWaiting } from "@/components/ProjectPlan";
 import { ModelPricesToConfirm } from "@/components/models/ModelCatalog";
@@ -173,13 +172,12 @@ export function InboxPage() {
       n: entries.filter((e) => e.group === "stale").length,
     },
   ].map((s) => ({ ...s, n: Math.max(s.n, s.rows.length) }));
-  // Plans, interviews, milestone reviews, epics to break down and config proposals are decisions:
+  // Plans, interviews, epics to break down and config proposals are decisions:
   // listed under "Answer and approve" with the breakdown and question rows.
   const decideBlocks = (
     <>
       <ProjectPlansWaiting projectId={projectId} />
       <MilestoneInterviewsWaiting projectId={projectId} />
-      <MilestoneReviewsWaiting projectId={projectId} />
       <AutoPlanHolds projectId={projectId} />
       <EpicsToBreakDown projectId={projectId} skipKeys={draftedKeys} />
       <ConfigChanges projectId={projectId} />

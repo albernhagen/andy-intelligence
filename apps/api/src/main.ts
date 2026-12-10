@@ -18,7 +18,6 @@ import {
   FirestoreReleaseRequestStore,
   FirestoreMilestoneStore,
   FirestoreEpicBreakdownStore,
-  FirestoreMilestoneReviewStore,
   FirestoreSystemReviewStore,
   FirestoreTaskEvalStore,
   FirestoreSystemReviewSummaryStore,
@@ -120,6 +119,8 @@ async function main() {
     verifier: firebaseVerifier(projectId),
     allowedEmails,
     version: process.env.K_REVISION ?? "dev",
+    // AI-729: the build commit the deploy bakes into the image; RunService ignores anything but a SHA.
+    platformSha: process.env.PLATFORM_SHA ?? null,
     webConfig: {
       firebaseApiKey: requireEnv("FIREBASE_API_KEY"),
       firebaseAuthDomain: requireEnv("FIREBASE_AUTH_DOMAIN"),
@@ -136,7 +137,6 @@ async function main() {
     releaseRequests: new FirestoreReleaseRequestStore(db),
     milestones: new FirestoreMilestoneStore(db),
     epicBreakdowns: new FirestoreEpicBreakdownStore(db),
-    milestoneReviews: new FirestoreMilestoneReviewStore(db),
     systemReviews: new FirestoreSystemReviewStore(db),
     taskEvals: new FirestoreTaskEvalStore(db),
     systemReviewSummaries: new FirestoreSystemReviewSummaryStore(db),

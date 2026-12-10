@@ -25,7 +25,6 @@ import {
   DigestSummary,
   EpicBreakdown,
   Milestone,
-  MilestoneReview,
   SystemReviewRun,
   TaskEvalRun,
   SystemReviewSummary,
@@ -91,11 +90,6 @@ export const collections = {
   epicBreakdowns: {
     path: (projectId: string) => `projects/${projectId}/epicBreakdowns`,
     schema: EpicBreakdown,
-  },
-  /** AI-483: one review per milestone, keyed by the milestone's id (ADR-0200). */
-  milestoneReviews: {
-    path: (projectId: string) => `projects/${projectId}/milestoneReviews`,
-    schema: MilestoneReview,
   },
   /** AI-700: task eval runs, platform-wide, keyed by their id (ADR-0245). Server-only. */
   taskEvals: { path: () => "taskEvals", schema: TaskEvalRun },

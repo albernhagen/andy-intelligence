@@ -20,7 +20,6 @@ export type WaitingSources = Pick<
   | "plans"
   | "breakdowns"
   | "milestoneInterview"
-  | "milestoneReviews"
   | "dependencyAlerts"
   | "alertCounts"
   | "waitingMerges"
@@ -45,7 +44,7 @@ export interface WaitingOptions {
   roadmaps?: readonly RoadmapLike[];
 }
 
-/** `canRead` leaves out milestone reviews, config proposals and roadmaps the viewer can't read. */
+/** `canRead` leaves out config proposals and roadmaps the viewer can't read. */
 export async function readWaiting(
   src: WaitingSources,
   actor: EventActor,
@@ -59,7 +58,6 @@ export async function readWaiting(
     projectPlans,
     epicBreakdowns,
     milestoneInterviews,
-    allReviews,
     dependencyAlerts,
     waitingMerges,
     allProposals,
@@ -70,7 +68,6 @@ export async function readWaiting(
     src.plans ? src.plans.waiting() : [],
     src.breakdowns ? src.breakdowns.waiting() : [],
     src.milestoneInterview ? src.milestoneInterview.waiting(actor) : [],
-    src.milestoneReviews ? src.milestoneReviews.waiting() : [],
     alerts ? alerts.read(projectId) : NO_DEPENDENCY_ALERTS,
     src.waitingMerges ? src.waitingMerges.read(projectId) : { merges: [], truncated: false },
     src.configProposals ? src.configProposals.listPending(projectId) : [],
@@ -81,8 +78,6 @@ export async function readWaiting(
   ]);
   // AI-591: review rows, kept to the one project when the count is scoped.
   const systemReviewAlerts = allReviewAlerts.filter((a) => !projectId || a.projectId === projectId);
-  const readable = await Promise.all(allReviews.map((w) => canRead(w.projectId)));
-  const milestoneReviews = allReviews.filter((_, i) => readable[i]);
   // A global proposal (no project) is the owner's, as `list_config_changes` lists it.
   const proposalReadable = await Promise.all(
     allProposals.map((c) => (c.projectId === null ? Promise.resolve(true) : canRead(c.projectId))),
@@ -96,7 +91,7 @@ export async function readWaiting(
     autoPlannedProjectIds(projects, new Date()),
   );
   const counts = waitingCounts(inbox, {
-    decisions: [...projectPlans, ...epicBreakdowns, ...milestoneInterviews, ...milestoneReviews],
+    decisions: [...projectPlans, ...epicBreakdowns, ...milestoneInterviews],
     alerts: [...dependencyAlerts.groups, ...dependencyAlerts.problems],
     reviews: systemReviewAlerts,
     merges: waitingMerges.merges,
@@ -108,7 +103,6 @@ export async function readWaiting(
     projectPlans,
     epicBreakdowns,
     milestoneInterviews,
-    milestoneReviews,
     dependencyAlerts,
     systemReviewAlerts,
     waitingMerges,

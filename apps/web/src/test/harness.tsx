@@ -11,7 +11,6 @@ import {
   InMemoryDeploymentStore,
   InMemoryReleaseRequestStore,
   InMemoryEpicBreakdownStore,
-  InMemoryMilestoneReviewStore,
   InMemoryMilestoneStore,
   InMemoryRoutingConfigStore,
   InMemoryChatModel,
@@ -66,7 +65,6 @@ export function renderApp(
   const tracker = opts.tracker ?? new InMemoryWorkTracker();
   const milestones = new InMemoryMilestoneStore();
   const epicBreakdowns = new InMemoryEpicBreakdownStore();
-  const milestoneReviews = new InMemoryMilestoneReviewStore();
   const runs = new InMemoryRunStore();
   const ticketCosts = new InMemoryTicketCostStore();
   const quota = new InMemoryQuotaStore();
@@ -117,7 +115,6 @@ export function renderApp(
     releaseRequests,
     milestones,
     epicBreakdowns,
-    milestoneReviews,
     releaseNotes,
     digestSummaries,
     reviewFindings,
@@ -185,7 +182,6 @@ export function renderApp(
   return {
     milestones,
     epicBreakdowns,
-    milestoneReviews,
     runners,
     spendCapsStore,
     modelCatalogStore,

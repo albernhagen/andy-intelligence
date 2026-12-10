@@ -47,11 +47,11 @@ Opacity and transform only. `prefers-reduced-motion` turns every animation and t
 
 ## Page templates
 
-| Template                  | Shape                                                                                     | Screens                           |
-| ------------------------- | ----------------------------------------------------------------------------------------- | --------------------------------- |
-| List with detail          | A list; the picked item's detail beside it (raised)                                       | Inbox, board and its ticket panel |
-| Settings with section nav | Sections in the sidebar's Settings group (a strip on a phone; AI-528); one section's form | Settings pages                    |
-| Reading page              | One column, `max-w-2xl`                                                                   | What's new, a brief, help         |
+| Template                  | Shape                                                                                                                                                                                                                                                                                 | Screens                                                           |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| List with detail          | A list; the picked item's detail beside it (raised)                                                                                                                                                                                                                                   | Inbox, board and its ticket panel                                 |
+| Settings with section nav | Sections in the sidebar's Settings group (a strip on a phone; AI-528); one section's form                                                                                                                                                                                             | Settings pages                                                    |
+| Reading page              | `ReadingLayout` (AI-739): a 168 px outline that stays in view and marks the section on screen (behind a Sections button below `lg`), a 760 px column of `DocSection`s (actions at the heading's right end); long text folds by height (`FoldableText`), lists past 8 rows (`useFold`) | Product, Architecture (What's new and the brief move to it later) |
 
 ## Do and don't
 

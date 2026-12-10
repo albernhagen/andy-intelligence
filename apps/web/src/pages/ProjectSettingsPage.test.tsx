@@ -9,7 +9,13 @@ import {
   PlanApproval,
   Worker,
 } from "@andy/contracts";
-import { DEFAULT_ROUTE, MERGE_MODE_TEXT } from "@andy/domain";
+import {
+  AUTONOMY_ALWAYS_YOURS,
+  AUTONOMY_LEVELS,
+  AUTONOMY_TEXT,
+  DEFAULT_ROUTE,
+  MERGE_MODE_TEXT,
+} from "@andy/domain";
 import { renderApp } from "@/test/harness";
 import { stubResizeObserver } from "@/test/resize-observer";
 
@@ -428,6 +434,51 @@ describe("project settings page", () => {
     );
     // The setting never turns auto-build on.
     expect((await h.tracker.getProject("ai"))?.autoBuild).toBe(false);
+  });
+
+  it("GivenANewProject_WhenAutomationOpens_ThenAutonomyShowsThreeLevelsWithAutopilotPicked", async () => {
+    const h = await withProjects("/p/ai/settings");
+    const group = (await open(h, "Automation")).getByRole("radiogroup", { name: "Autonomy" });
+
+    expect(optionNames(group)).toEqual(AUTONOMY_LEVELS.map((l) => AUTONOMY_TEXT[l].label));
+    expect(picked(group)).toBe("Autopilot");
+    within(group)
+      .getAllByRole("radio")
+      .forEach((radio, i) => {
+        const text = AUTONOMY_TEXT[AUTONOMY_LEVELS[i]!];
+        expect(radio.textContent).toContain(text.runs);
+        expect(radio.textContent).toContain(text.yours);
+      });
+    expect(screen.getByText(new RegExp(`^${AUTONOMY_ALWAYS_YOURS}`))).toBeTruthy();
+  });
+
+  it("GivenAutopilot_WhenAndyPicksManual_ThenEverySwitchMovesAndASwitchChangedAloneShowsCustomWithReset", async () => {
+    const h = await withProjects("/p/ai/settings");
+    const automation = await open(h, "Automation");
+    const group = automation.getByRole("radiogroup", { name: "Autonomy" });
+
+    await h.user.click(within(group).getByRole("radio", { name: /^Manual/ }));
+    await waitFor(async () =>
+      expect(await h.tracker.getProject("ai")).toMatchObject({
+        mergeMode: "manual",
+        autoBump: false,
+        autoCatchUp: false,
+        autopilot: false,
+      }),
+    );
+    await waitFor(() => expect(picked(group)).toBe("Manual"));
+
+    await h.user.click(automation.getByRole("switch", { name: "Autopilot" }));
+    await waitFor(() =>
+      expect(
+        screen.getByText(/^Custom, based on Manual\. Reset changes Autopilot: on → off\./),
+      ).toBeTruthy(),
+    );
+    expect(picked(group)).toBeUndefined();
+
+    await h.user.click(screen.getByRole("button", { name: "Reset to Manual" }));
+    await waitFor(() => expect(picked(group)).toBe("Manual"));
+    expect((await h.tracker.getProject("ai"))?.autopilot).toBe(false);
   });
 
   it("GivenAProject_WhenAndyChangesSettings_ThenEachSavesThroughThePatchAndShowsTheSavedValue", async () => {

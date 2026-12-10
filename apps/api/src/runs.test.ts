@@ -10,8 +10,8 @@ const verify = async (jwt: string): Promise<ActionsClaims> => {
   return JSON.parse(jwt) as ActionsClaims;
 };
 
-async function setup(connected = true) {
-  const t = githubApp({ verifyActionsToken: verify });
+async function setup(connected = true, platformSha?: string) {
+  const t = githubApp({ verifyActionsToken: verify }, platformSha ? { platformSha } : {});
   if (connected) await t.connections.save({ ...createdApp, connectedAt: "2026-11-03T00:00:00Z" });
   const project = await t.tracker.createProject({ name: "AI", key: "AI", repos: [REPO] });
   const ticket = await t.tracker.createTicket(
@@ -162,8 +162,8 @@ describe("run callbacks", () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
   });
 
-  async function dispatched() {
-    const t = await setup();
+  async function dispatched(platformSha?: string) {
+    const t = await setup(true, platformSha);
     const run = (await (await t.start()).json()) as {
       id: string;
       executor: { externalId: string };
@@ -181,6 +181,13 @@ describe("run callbacks", () => {
       model: "sonnet",
       maxTurns: 30,
     });
+  });
+
+  it("GivenTheImageNamesItsBuildCommit_WhenARunAsksForContext_ThenTheContextNamesItForTheProcedure", async () => {
+    // AI-729: PLATFORM_SHA from the deploy reaches the executor as procedureSha.
+    const { run, claims, callback } = await dispatched("b2".repeat(20));
+    const res = await callback(`/runs/${run.id}/context`, claims);
+    expect(await res.json()).toMatchObject({ procedureSha: "b2".repeat(20) });
   });
 
   it("GivenAnotherWorkflowRunOrWorkflow_WhenItAsks_Then403", async () => {

@@ -1,5 +1,4 @@
 import {
-  FINDING_CLAIM_STALE_MS,
   LIVE_WEEKLY_REVIEW_TYPES,
   FindingDecisionInput,
   SYSTEM_REVIEW_LIST_MAX,
@@ -7,7 +6,6 @@ import {
   SystemReviewType,
   WorkTrackerError,
   type EventActor,
-  type MilestoneReviewStore,
   type Project,
   type ProjectSystemReviews,
   type SeverityCounts,
@@ -22,7 +20,6 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { DomainError } from "./errors";
-import type { MilestoneReviewService } from "./milestone-review";
 import { requireCan } from "./permissions";
 import { reviewTrend } from "./system-review-trends";
 import type { TicketService } from "./tickets";
@@ -32,10 +29,10 @@ import { projectSkipReason, weekOf } from "./weekly-reviews";
  * The Reviews page (AI-584, epic AI-580): each project's latest review of every type
  * (architecture, security, design, product) from the system review record (ADR-0218), how old it
  * is, its open findings, and how a review of that type starts; across projects, one row each.
- * Andy decides findings here: a ticket in Ideas, or dismissed with a reason. A milestone-review
- * finding is decided through its milestone review (ADR-0200), which re-records the run; a security
- * finding (an open risk) is decided on the run itself, and the next merged review of the same repo
- * carries the decision to the same risk id. The web page and MCP `system_reviews` read this.
+ * Andy decides findings here, on the run itself: a ticket in Ideas, or dismissed with a reason. A
+ * security finding (an open risk) carries its decision to the same risk id in the repo's next
+ * merged review. Milestone-end reviews stored before AI-770 (ADR-0271) list apart under
+ * `milestoneReviews` and are decided the same way. The web page and MCP `system_reviews` read this.
  */
 
 const DAY_MS = 86_400_000;
@@ -54,6 +51,9 @@ export function openSeverityCounts(
   return out;
 }
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+
+/** A ticket claim with no ticket after this long died mid-way (a create takes seconds). */
+export const FINDING_CLAIM_STALE_MS = 5 * 60_000;
 
 /** A ticketed claim with no ticket yet, older than FINDING_CLAIM_STALE_MS: its call died. */
 export function staleSystemFindingClaim(f: SystemReviewFinding, nowMs: number): boolean {
@@ -78,13 +78,13 @@ const TYPE_LABEL: Record<SystemReviewType, string> = {
 
 const NOTE: Record<SystemReviewType, string> = {
   architecture:
-    "Weekly, every project with the switch on (Settings → Automation), plus milestone-end reviews.",
+    "Weekly, every project with the switch on (Settings → Automation). A milestone that finished that week is named in its input.",
   security:
     "Weekly on Mondays: the system security review opens a PR, recorded here when it merges.",
   design:
     "Weekly, every project with the switch on (Settings → Automation): screens against the repo's UX rules. Not applicable without a web UI.",
   product:
-    "Weekly, every project with a brief and the switch on (Settings → Automation), plus milestone-end reviews.",
+    "Weekly, every project with a brief and the switch on (Settings → Automation). A milestone that finished that week is named in its input.",
 };
 
 /** How a review of `type` starts for `project` today (or where it is set); null when nothing can. */
@@ -99,15 +99,8 @@ export function reviewStart(project: Project, type: SystemReviewType): SystemRev
         }
       : null;
   }
-  if (type === "architecture" || type === "product") {
-    // A milestone-end review covers both: started on a done milestone's page (roadmap row).
-    return {
-      label: "Start a milestone review",
-      href: `/p/${encodeURIComponent(project.id)}/roadmap`,
-      external: false,
-    };
-  }
-  // Design is weekly only (AI-589): it starts by itself; the switch is where Andy changes it.
+  // The weekly types start by themselves (Run now starts one early); the switch is where Andy
+  // changes them.
   return {
     label: "Weekly review settings",
     href: `/p/${encodeURIComponent(project.id)}/settings#automation`,
@@ -150,8 +143,11 @@ export function projectSystemReviews(
   nowMs: number,
   summaries: readonly SystemReviewSummary[] = [],
 ): ProjectSystemReviews {
+  // Milestone-end reviews stopped with AI-770 (ADR-0271): their stored runs list apart, so a
+  // type's latest run, age and trend come from the reviews that still recur.
+  const recurring = runs.filter((r) => r.source.kind !== "milestone_review");
   const types: SystemReviewTypeState[] = SystemReviewType.options.map((type) => {
-    const ofType = runs
+    const ofType = recurring
       .filter((r) => r.type === type)
       .sort((a, b) => b.ranAt.localeCompare(a.ranAt));
     // A decision made on the previous run of the same repo while this one was being recorded
@@ -180,8 +176,38 @@ export function projectSystemReviews(
     projectName: project.name,
     types,
     summaries: shownSummaries(summaries),
+    milestoneReviews: earlierMilestoneReviews(runs),
   };
 }
+
+/**
+ * Milestone-end review runs stored before AI-770, newest first, by milestone then section
+ * (architecture, security, product), so their findings stay readable and decidable. Pure.
+ */
+export function earlierMilestoneReviews(runs: readonly SystemReviewRun[]): SystemReviewRun[] {
+  const order: readonly SystemReviewType[] = ["architecture", "security", "product", "design"];
+  const reviewOf = (r: SystemReviewRun) =>
+    r.source.kind === "milestone_review" ? r.source.reviewRunId : "";
+  // A review's three sections share one task: the newest section's time orders the whole review.
+  const newest = new Map<string, string>();
+  for (const r of runs) {
+    const k = reviewOf(r);
+    if (r.source.kind === "milestone_review" && (newest.get(k) ?? "") < r.ranAt)
+      newest.set(k, r.ranAt);
+  }
+  return runs
+    .filter((r) => r.source.kind === "milestone_review")
+    .sort(
+      (a, b) =>
+        (newest.get(reviewOf(b)) ?? "").localeCompare(newest.get(reviewOf(a)) ?? "") ||
+        reviewOf(a).localeCompare(reviewOf(b)) ||
+        order.indexOf(a.type) - order.indexOf(b.type),
+    )
+    .slice(0, MILESTONE_REVIEWS_SHOWN);
+}
+
+/** Earlier milestone-end review runs the page lists (three per milestone). */
+export const MILESTONE_REVIEWS_SHOWN = 30;
 
 /** The next older run from the same repo's security review; null for other sources. */
 function previousOfSource(
@@ -237,8 +263,6 @@ export class SystemReviewsPage {
     private readonly store: SystemReviewStore,
     private readonly tracker: Pick<WorkTracker, "getProject" | "listProjects" | "listTickets">,
     private readonly tickets: Pick<TicketService, "create">,
-    private readonly milestoneReviews: Pick<MilestoneReviewStore, "get">,
-    private readonly milestoneDecide: Pick<MilestoneReviewService, "decide"> | null,
     private readonly now: () => Date,
     /** Weekly summaries (AI-593); null: none shown. */
     private readonly summaries: Pick<SystemReviewSummaryStore, "list"> | null = null,
@@ -273,8 +297,7 @@ export class SystemReviewsPage {
 
   /**
    * Andy's decision on one finding of a run: `ticket` makes a ticket in Ideas (the finding in its
-   * body), `dismiss` needs a reason. Refused when already decided, or when a newer review of the
-   * same milestone replaced the run.
+   * body), `dismiss` needs a reason. Refused when already decided.
    */
   async decide(
     projectId: string,
@@ -289,25 +312,6 @@ export class SystemReviewsPage {
     const finding = run?.findings.find((f) => f.id === findingId);
     if (!run || !finding) throw notFound(`review ${runId} has no finding ${findingId}`);
 
-    if (run.source.kind === "milestone_review") {
-      const source = run.source;
-      const review = await this.milestoneReviews.get(projectId, source.milestoneId);
-      if (!this.milestoneDecide || review?.outputRunId !== source.reviewRunId) {
-        throw new DomainError(
-          "not_acceptable",
-          `a newer review of milestone ${source.milestoneName} replaced this one: decide its findings there`,
-        );
-      }
-      const { ticket } = await this.milestoneDecide.decide(
-        projectId,
-        source.milestoneId,
-        findingId,
-        decision,
-        actor,
-      );
-      // The milestone review re-records its runs after each decision.
-      return { run: (await this.store.get(projectId, runId)) ?? run, ticket };
-    }
     return this.decideOnRun(run, finding, decision, actor);
   }
 

@@ -263,9 +263,10 @@ export const STEP_LABELS: Record<RunStep, RoutingLabel> = {
     name: "Epic draft",
     description: "Epic → epic breakdown in one Claude turn (Draft tickets, Redraft, Send back)",
   },
+  // AI-770: retired (never listed on Models); kept so older tasks still have a name.
   "milestone-review": {
-    name: "Milestone review",
-    description: "Finished milestone → architecture, security and product findings",
+    name: "Milestone review (retired)",
+    description: "Finished milestone → findings; the weekly reviews cover this now",
   },
   "architecture-review": {
     name: "Weekly architecture review",
