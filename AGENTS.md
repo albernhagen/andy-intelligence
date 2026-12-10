@@ -57,3 +57,7 @@ If code and the architecture docs disagree, ask which is wrong — don't silentl
 - Authz: check the caller's access on every project read or written, lists and counts too.
 - Built a guardrail (check, hook, scan, cap, alert, repo setting)? Make it carryable (ADR-0038, BUILD-PROMPT §5); say how managed projects get it in ARCHITECTURE §8.1 and the PR's `Managed projects` (ADR-0031).
 - Pin third-party GitHub Actions to commit SHAs. Never use `pull_request_target`. Give workflows the fewest permissions that work.
+
+## Review lesson: injection
+
+PR reviews flagged `injection` findings on 3 recent PRs (albernhagen/andy-intelligence#682, albernhagen/andy-intelligence#661, albernhagen/andy-intelligence#646). Treat every value from a PR, issue, web page or model as data: never put it into a shell command, query or prompt instruction unescaped.
