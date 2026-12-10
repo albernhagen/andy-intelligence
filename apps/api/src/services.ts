@@ -103,12 +103,14 @@ import {
   AdrNumbers,
   BaselineConfigService,
   type FlagWhy,
+  autopilotDigest,
 } from "@andy/domain";
 import {
   InMemoryBaselineConfigStore,
   InMemoryAutopilotLog,
   InMemoryMergeQueueStore,
   type BaselineConfigStore,
+  type AutopilotLog,
   InMemoryTicketCostStore,
   InMemoryDashboardDayStore,
   InMemoryStageMoveStore,
@@ -218,6 +220,8 @@ export interface Services extends Required<ToolServices> {
   autopilotTasks: AutopilotTasks | null;
   /** AI-720 (ADR-0268): Autopilot on waiting epic breakdowns; null without Autopilot. */
   autopilotDrafts: AutopilotDrafts | null;
+  /** AI-721: the Autopilot log every slice writes, for "Why you" and the digests. */
+  autopilotLog: AutopilotLog;
 }
 
 /** A module's routes: registered from its own file and listed once in `public-routes.ts` or `api-routes.ts`. */
@@ -927,6 +931,9 @@ export function createServices(raw: AppDeps): Services {
       return lowestThresholds("claude-sub", routings, CLAUDE_SUB_THRESHOLDS);
     },
   );
+  // AI-717: one Autopilot log for every slice, so the daily cap and Undo see every action (tests,
+  // local dev: in memory). AI-721: the digest lists its choices.
+  const autopilotLog = deps.autopilotLog ?? new InMemoryAutopilotLog();
   const digest = new DigestReader(
     deps.tracker,
     deps.runs,
@@ -937,6 +944,7 @@ export function createServices(raw: AppDeps): Services {
     // AI-385: the handover's next-up dry run asks what the dispatcher asks, and starts nothing.
     new DispatchFactsReader(runs, deps.runs, deps.quota ?? null, now),
     deps.milestones ?? null,
+    autopilotLog,
   );
   // AI-323 (ADR-0137): Andy's first digest read after a day ends starts its summary task.
   const digestSummaries =
@@ -1143,8 +1151,7 @@ export function createServices(raw: AppDeps): Services {
       )
     : null;
   // AI-717 (ADR-0247): Autopilot decides what each sweep leaves pending, by its recommendation.
-  // One log for both, so the daily cap and Undo see every action (tests, local dev: in memory).
-  const autopilotLog = deps.autopilotLog ?? new InMemoryAutopilotLog();
+  // One log for both, so the daily cap and Undo see every action (`autopilotLog`, above).
   const autopilot =
     configProposals && deps.configChanges
       ? new Autopilot(
@@ -1368,6 +1375,7 @@ export function createServices(raw: AppDeps): Services {
     autopilot,
     autopilotTasks,
     autopilotDrafts,
+    autopilotLog,
     configRevert,
     routing,
     milestoneService,
@@ -1545,6 +1553,13 @@ function digestSources(s: Services): DigestSources {
     systemReviews: async () => (s.systemReviewAlerts ? s.systemReviewAlerts.read() : []),
     // AI-593: summaries no sent digest has named yet; marked once a digest naming them is sent.
     summaries: async () => (s.systemReviewSummaries ? s.systemReviewSummaries.undigested() : []),
+    // AI-721: each project's Autopilot choices in the last 24 hours, with their Undo.
+    autopilot: async (projectId) => {
+      const to = s.now();
+      const from = new Date(to.getTime() - 86_400_000);
+      const state = await s.autopilotLog.get(projectId);
+      return autopilotDigest(projectId, state?.actions ?? [], { from, to });
+    },
   };
 }
 

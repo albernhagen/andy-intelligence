@@ -82,6 +82,52 @@ describe("readDigestItems", () => {
     ]);
   });
 
+  // AI-721: each project's Autopilot choices, linked to the item and to Undo; a failing log
+  // leaves only that project out.
+  it("GivenAutopilotChoices_WhenRead_ThenEachIsNewsWithItsUndoAndAFailingLogIsLeftOut", async () => {
+    const entry = {
+      actionId: "a1",
+      kind: "move_to_done" as const,
+      what: "Moved to Done",
+      subject: "AI-7: Stuck one",
+      reason: "It sat in Verifying.",
+      at: "2026-12-10T10:00:00.000Z",
+      undone: false,
+      href: "/p/ai/t/AI-7",
+      undoHref: "/p/ai/settings#automation",
+      pullRequestUrl: null,
+    };
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const items = await readDigestItems(
+      sources({
+        needsYou: async () => ({ questions: [], tickets: [] }),
+        autopilot: async (projectId) => {
+          if (projectId === "medi") throw new Error("down");
+          return projectId === "ai" ? [entry, { ...entry, actionId: "a2", undone: true }] : [];
+        },
+      }),
+      APP,
+    );
+    log.mockRestore();
+    expect(items.filter((i) => i.kind === "autopilot")).toEqual([
+      {
+        kind: "autopilot",
+        project: "AI",
+        label: "Moved to Done: AI-7: Stuck one",
+        line: "It sat in Verifying.",
+        link: `${APP}/p/ai/t/AI-7`,
+        undo: `${APP}/p/ai/settings#automation`,
+      },
+      {
+        kind: "autopilot",
+        project: "AI",
+        label: "Moved to Done: AI-7: Stuck one",
+        line: "It sat in Verifying. (you undid it)",
+        link: `${APP}/p/ai/t/AI-7`,
+      },
+    ]);
+  });
+
   it("GivenEveryOtherKind_WhenRead_ThenEachLinksToItsPage", async () => {
     const items = await readDigestItems(
       sources({

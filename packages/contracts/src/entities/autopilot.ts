@@ -109,8 +109,31 @@ export const AutopilotAskReason = z.enum([
   "required_question",
   /** The draft proposes further epics (a split), which changes the milestone's plan (AI-720). */
   "adds_epics",
+  /** A ticket's open question: Autopilot answers none, the answer decides what gets built (AI-721). */
+  "answer_needed",
+  /** A failed task that a restart would fail the same way: started again after a change (AI-721). */
+  "waits_for_change",
+  /** The platform is at fault: a restart won't help until it is fixed (AI-721). */
+  "platform_fault",
+  /** An epic breakdown inside its grace period, Andy's window to look first (AI-721). */
+  "in_grace",
+  /** Autopilot takes it on its next pass (after a sweep, deploy, commit on main or task end). */
+  "next_pass",
+  /** A PR the merge mode leaves for Andy: Autopilot never merges (AI-721). */
+  "merge_mode",
+  /** Security alerts and review findings need his judgement (AI-721). */
+  "security",
+  /** Autopilot has no rule for this kind of item yet (AI-721). */
+  "no_rule",
 ]);
 export type AutopilotAskReason = z.infer<typeof AutopilotAskReason>;
+
+/**
+ * "Why you" on a Needs-you item while its project's Autopilot is on (AI-721): why it waits for
+ * Andy, or that Autopilot takes it soon, from the act/ask rule. `text` is `AUTOPILOT_ASK_TEXT`.
+ */
+export const WhyYou = z.object({ reason: AutopilotAskReason, text: z.string().max(300) });
+export type WhyYou = z.infer<typeof WhyYou>;
 
 /** A project's Autopilot, as Settings and MCP `list_autopilot_actions` show it. */
 export const AutopilotView = z.object({

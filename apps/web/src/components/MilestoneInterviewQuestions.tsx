@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useWaitingInterviews } from "@/lib/milestone-interview-queries";
 import { InlineMarkdown, Markdown } from "@/components/Markdown";
+import { WhyYou } from "@/components/inbox/WhyYou";
 
 /**
  * The draft's questions (AI-485): each with Required or Optional, its context, the options with
@@ -212,6 +213,7 @@ export function MilestoneInterviewsWaiting({ projectId }: { projectId?: string }
                   ? "Draft ready: open it and accept the epics, or reply to change them"
                   : `${w.open} ${w.open === 1 ? "question" : "questions"} from Claude${w.requiredOpen > 0 ? `, ${w.requiredOpen} required` : ""}; the draft waits`}
               </span>
+              <WhyYou projectId={w.projectId} item={{ type: "milestone" }} />
             </Link>
           </li>
         ))}

@@ -1,0 +1,266 @@
+import {
+  AutopilotAskReason,
+  WhyYou,
+  type AutopilotAction,
+  type ConfigChange,
+  type EpicBreakdown,
+  type EpicBreakdownProposal,
+  type RunNeedsYouReason,
+  type Ticket,
+} from "@andy/contracts";
+import { pendingConfigChange } from "@andy/contracts/testing";
+import { describe, expect, it } from "vitest";
+import { AUTOPILOT_ASK_TEXT, AUTOPILOT_LIMITS } from "./autopilot";
+import { AUTOPILOT_DRAFT_GRACE_MS } from "./autopilot-drafts";
+import {
+  requiredOpenOf,
+  whyContext,
+  whyYou,
+  whyYouLine,
+  whyYouReason,
+  type WhyContext,
+} from "./autopilot-why";
+import { systemReasonOf } from "./needs-you-reason";
+
+const NOW = new Date("2026-12-10T12:00:00.000Z");
+
+const ctx: WhyContext = {
+  enabled: true,
+  undone: new Set(),
+  lastDay: 0,
+  restartedToday: new Set(),
+  sentBack: new Set(),
+  now: NOW,
+};
+
+function failed(over: Partial<RunNeedsYouReason> = {}): RunNeedsYouReason {
+  return {
+    kind: "task_failed",
+    step: "build",
+    runId: "run1",
+    reason: "Checks failed.",
+    logUrl: null,
+    at: "2026-12-10T10:00:00.000Z",
+    failure: { cause: "checks_failed", evidence: "pnpm test failed", platform: false },
+    ...over,
+  };
+}
+
+const ticket = (over: Partial<Ticket> = {}) =>
+  ({
+    id: "t1",
+    stage: "in_progress",
+    archived: false,
+    needsAttention: true,
+    needsYouReason: failed(),
+    sentBackReason: null,
+    ...over,
+  }) as Ticket;
+
+const card = (t: Ticket, openQuestions = 0) =>
+  ({ type: "ticket", ticket: t, openQuestions }) as const;
+
+function proposal(verdict: "accept" | "reject" | null, over: Partial<ConfigChange> = {}) {
+  return pendingConfigChange({
+    diff: {
+      source: "review_findings",
+      file: "AGENTS.md",
+      kind: "unbounded",
+      proposedText: "## Review lesson\n\nCap every read.",
+      pulls: [{ repo: "o/r", number: 1 }],
+      examples: [],
+      impact: verdict
+        ? {
+            problem: "Flagged 3 times.",
+            pulls: 3,
+            pullsWithFindings: 16,
+            findings: 3,
+            blockingFindings: 0,
+            blockingPulls: 0,
+            severities: {},
+            files: [],
+            firstSeen: "2026-12-08T00:00:00.000Z",
+            lastSeen: "2026-12-09T00:00:00.000Z",
+            tasks: null,
+            recommendation: { verdict, why: "A specific rule can prevent it." },
+          }
+        : null,
+    },
+    ...over,
+  });
+}
+
+const draft: EpicBreakdownProposal = {
+  summary: "Form first.",
+  tickets: [],
+  questions: [
+    {
+      question: "Show pace?",
+      required: true,
+      context: "c",
+      options: [
+        { label: "Yes", consequence: "a" },
+        { label: "No", consequence: "b" },
+      ],
+      recommendation: { answer: "No", reason: "r" },
+    },
+    {
+      question: "Dark mode?",
+      required: false,
+      context: "c",
+      options: [
+        { label: "Yes", consequence: "a" },
+        { label: "No", consequence: "b" },
+      ],
+      recommendation: { answer: "No", reason: "r" },
+    },
+  ],
+};
+const breakdown = (proposedAt: Date, over: Partial<EpicBreakdown> = {}) =>
+  ({
+    epicId: "e1",
+    status: "proposed",
+    proposedAt: proposedAt.toISOString(),
+    proposal: draft,
+    questionIds: ["q1", "q2"],
+    ...over,
+  }) as EpicBreakdown;
+const OLD = new Date(NOW.getTime() - AUTOPILOT_DRAFT_GRACE_MS - 1000);
+
+describe("whyYouReason", () => {
+  it("GivenAutopilotOff_WhenAsked_ThenNoLine", () => {
+    expect(whyYou(card(ticket()), { ...ctx, enabled: false })).toBeNull();
+  });
+
+  it.each([
+    ["answer_needed", card(ticket(), 2), ctx],
+    ["waits_for_change", card(ticket()), ctx],
+    ["restarted_once", card(ticket()), { ...ctx, restartedToday: new Set(["t1"]) }],
+    ["sent_back_once", card(ticket()), { ...ctx, sentBack: new Set(["t1"]) }],
+    ["daily_cap", card(ticket()), { ...ctx, lastDay: AUTOPILOT_LIMITS.perDay }],
+    ["undone", card(ticket()), { ...ctx, undone: new Set(["t1"]) }],
+    [
+      "platform_fault",
+      card(
+        ticket({
+          needsYouReason: failed({
+            failure: { cause: "sandbox_blocked", evidence: "x", platform: true },
+          }),
+        }),
+      ),
+      ctx,
+    ],
+    ["platform_fault", card(ticket({ needsYouReason: failed({ kind: "platform_failed" }) })), ctx],
+    ["hand_step", card(ticket({ needsYouReason: systemReasonOf("todo", "Grant it.", NOW) })), ctx],
+    [
+      "next_pass",
+      card(
+        ticket({
+          stage: "verifying",
+          needsYouReason: systemReasonOf("verifying_stuck", "Stuck.", NOW),
+        }),
+      ),
+      ctx,
+    ],
+    ["no_rule", card(ticket({ needsYouReason: failed({ kind: "task_lost" }) })), ctx],
+    ["no_rule", card(ticket({ needsYouReason: null })), ctx],
+  ] as const)("GivenATicket_WhenAsked_ThenItSays%s", (reason, item, c) => {
+    expect(whyYouReason(item, c)).toBe(reason);
+  });
+
+  it.each([
+    ["next_pass", proposal("reject")],
+    ["no_recommendation", proposal(null)],
+    ["next_pass", proposal("accept")],
+    [
+      "lands_unreviewed",
+      (() => {
+        const c = proposal("accept");
+        return { ...c, diff: { ...c.diff, file: "docs/notes.md" } };
+      })(),
+    ],
+    ["platform_feedback", proposal("reject", { scope: "platform" })],
+  ] as const)("GivenAConfigProposal_WhenAsked_ThenItSays%s", (reason, change) => {
+    expect(whyYouReason({ type: "config_change", change }, ctx)).toBe(reason);
+  });
+
+  it.each([
+    ["in_grace", breakdown(NOW), 0],
+    ["required_question", breakdown(OLD), 1],
+    ["next_pass", breakdown(OLD), 0],
+  ] as const)("GivenABreakdown_WhenAsked_ThenItSays%s", (reason, b, requiredOpen) => {
+    expect(whyYouReason({ type: "breakdown", breakdown: b, requiredOpen }, ctx)).toBe(reason);
+  });
+
+  it.each([
+    ["kept_path", ["mode_manual", "kept_path"]],
+    ["merge_mode", ["mode_manual"]],
+  ] as const)("GivenAMerge_WhenAsked_ThenItSays%s", (reason, reasons) => {
+    expect(whyYouReason({ type: "merge", reasons }, ctx)).toBe(reason);
+  });
+
+  it("GivenOtherItems_WhenAsked_ThenEachKindHasItsReason", () => {
+    expect(whyYouReason({ type: "plan" }, ctx)).toBe("goal_change");
+    expect(whyYouReason({ type: "milestone" }, ctx)).toBe("no_rule");
+    expect(whyYouReason({ type: "security" }, ctx)).toBe("security");
+  });
+
+  it("GivenEveryReason_WhenShown_ThenItIsOneSentenceThatFits", () => {
+    for (const reason of AutopilotAskReason.options) {
+      const why = WhyYou.parse({ reason, text: AUTOPILOT_ASK_TEXT[reason] });
+      expect(why.text).toMatch(/^[A-Z].*\.$/);
+    }
+    expect(whyYouLine(whyYou({ type: "plan" }, ctx)!)).toBe(
+      `Why you: ${AUTOPILOT_ASK_TEXT.goal_change}`,
+    );
+  });
+});
+
+describe("whyContext", () => {
+  const action = (over: Partial<AutopilotAction>): AutopilotAction =>
+    ({
+      kind: "restart_task",
+      subject: { type: "ticket", id: "t1", title: "AI-1: x" },
+      at: "2026-12-10T11:00:00.000Z",
+      undoneAt: null,
+      ...over,
+    }) as AutopilotAction;
+
+  it("GivenALog_WhenRead_ThenItCountsTheDayAndNamesUndoneRestartedAndSentBackItems", () => {
+    const c = whyContext(
+      true,
+      {
+        actions: [
+          action({}),
+          action({
+            subject: { type: "ticket", id: "t2", title: "AI-2: y" },
+            at: "2026-12-08T00:00:00.000Z",
+          }),
+          action({
+            kind: "send_back_no_change",
+            subject: { type: "ticket", id: "t3", title: "AI-3: z" },
+          }),
+          action({
+            kind: "move_to_done",
+            subject: { type: "ticket", id: "t4", title: "AI-4: w" },
+            undoneAt: "2026-12-10T11:30:00.000Z",
+          }),
+        ],
+      },
+      NOW,
+    );
+    expect(c.lastDay).toBe(3);
+    expect([...c.restartedToday]).toEqual(["t1"]);
+    expect([...c.sentBack]).toEqual(["t3"]);
+    expect([...c.undone]).toEqual(["t4"]);
+  });
+});
+
+describe("requiredOpenOf", () => {
+  it("GivenOpenQuestions_WhenCounted_ThenOnlyOpenRequiredOnesAndUnnamedOnesCount", () => {
+    const b = breakdown(NOW);
+    expect(requiredOpenOf(b, new Set(["q1", "q2"]))).toBe(1);
+    expect(requiredOpenOf(b, new Set(["q2"]))).toBe(0);
+    expect(requiredOpenOf({ ...b, questionIds: ["q1", "q2", "q3"] }, new Set(["q3"]))).toBe(1);
+  });
+});

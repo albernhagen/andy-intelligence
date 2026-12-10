@@ -9,7 +9,7 @@ import type {
   WaitingEpicBreakdown,
   WaitingMerge,
 } from "@andy/contracts";
-import { adviceLine, needsYouAdvice } from "@andy/domain";
+import { adviceLine, needsYouAdvice, requiredOpenOf, type WhyYouItem } from "@andy/domain";
 import { ConfigChanges } from "@/components/ConfigChanges";
 import { useWaitingBreakdowns } from "@/components/EpicBreakdown";
 import {
@@ -21,6 +21,7 @@ import {
 import { InboxAllClear } from "@/components/inbox/AllClear";
 import { InboxBreakdown } from "@/components/inbox/InboxBreakdown";
 import { InboxTicketCard } from "@/components/inbox/InboxTicketCard";
+import { WhyYou } from "@/components/inbox/WhyYou";
 import { ReviewAlertDetail, reviewAlertLabel } from "@/components/inbox/ReviewAlerts";
 import { NowStrip } from "@/components/inbox/NowStrip";
 import { MilestoneInterviewsWaiting } from "@/components/MilestoneInterviewQuestions";
@@ -490,7 +491,52 @@ function Row({ entry, picked, onPick }: { entry: Entry; picked: boolean; onPick:
   );
 }
 
+/** The row's project and what its "Why you" reads (AI-721). */
+function whyItem(entry: Entry): { projectId: string; item: WhyYouItem | null } {
+  switch (entry.kind) {
+    case "merge":
+      return {
+        projectId: entry.merge.projectId,
+        item: { type: "merge", reasons: entry.merge.reasons },
+      };
+    case "breakdown": {
+      const open = new Set((entry.card?.questions ?? []).map((q) => q.id));
+      const { breakdown } = entry.waiting;
+      return {
+        projectId: entry.waiting.projectId,
+        item: { type: "breakdown", breakdown, requiredOpen: requiredOpenOf(breakdown, open) },
+      };
+    }
+    case "alert":
+      return { projectId: entry.alerts.projectId, item: { type: "security" } };
+    case "alert-problem":
+      return { projectId: entry.problem.projectId, item: { type: "security" } };
+    case "review":
+      return { projectId: entry.review.projectId, item: { type: "security" } };
+    case "ticket": {
+      const { ticket } = entry.card;
+      return {
+        projectId: entry.card.projectId,
+        item: ticket
+          ? { type: "ticket", ticket, openQuestions: entry.card.questions.length }
+          : null,
+      };
+    }
+  }
+}
+
+/** The picked row's detail, led by its "Why you" line while Autopilot is on (AI-721). */
 function Detail({ entry, only }: { entry: Entry; only?: boolean }) {
+  const { projectId, item } = whyItem(entry);
+  return (
+    <div className="space-y-3">
+      <WhyYou projectId={projectId} item={item} />
+      <DetailBody entry={entry} only={only} />
+    </div>
+  );
+}
+
+function DetailBody({ entry, only }: { entry: Entry; only?: boolean }) {
   if (entry.kind === "merge") return <MergeDetail merge={entry.merge} />;
   if (entry.kind === "alert") return <AlertGroupDetail group={entry.alerts} alerts={entry.list} />;
   if (entry.kind === "alert-problem") return <AlertProblemDetail problem={entry.problem} />;
