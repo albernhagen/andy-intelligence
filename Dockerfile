@@ -29,6 +29,11 @@ COPY --from=build /out/node_modules ./node_modules
 COPY --from=build /out/package.json ./package.json
 COPY --from=build /repo/apps/api/dist ./dist
 COPY --from=build /repo/apps/web/dist ./public
+# AI-729: the commit this image was built from (the deploy passes it). Agent tasks read their
+# procedure and result schema at this commit, so results match what this image checks. Last, so
+# a new commit only adds this one layer.
+ARG PLATFORM_SHA=
+ENV PLATFORM_SHA=${PLATFORM_SHA}
 USER node
 EXPOSE 8080
 CMD ["node", "--enable-source-maps", "dist/main.js"]

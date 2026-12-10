@@ -86,6 +86,8 @@ GitHub (ADR-0043: GitHub App setup from the UI) is on when `PUBLIC_URL` is set: 
 
 Weekly model refresh (AI-477) is on when `PUBLIC_URL` and `MODEL_REFRESH_INVOKER_EMAIL` (the `model-refresh-scheduler` service account) are set (Terraform): Mondays 06:00 UTC, Cloud Scheduler job `model-refresh-weekly` calls `POST /jobs/model-refresh`, which points each Claude model alias at its family's newest model. Off locally. Setup: [`docs/runbooks/model-refresh.md`](docs/runbooks/model-refresh.md).
 
+Agent tasks read their procedure and result schema at `PLATFORM_SHA`, the commit the image was built from (the deploy sets it; AI-729, ADR-0250). Unset locally: the executor's own commit.
+
 Agent token sync (AI-565, ADR-0212) is on when `AGENT_TOKEN_SYNC_INVOKER_EMAIL` is set (Terraform): every 30 minutes `POST /jobs/agent-token-sync` writes the Claude token in Secret Manager `claude-code-oauth-token` to each project repo's `CLAUDE_CODE_OAUTH_TOKEN` secrets. Setup: [`docs/runbooks/github-app.md`](docs/runbooks/github-app.md) §10, §11.
 
 ### Web UI (M1.3: UI: tickets + inbox; AI-26: Design source and app shell)
