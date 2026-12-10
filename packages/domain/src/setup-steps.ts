@@ -65,6 +65,12 @@ export interface SetupFacts {
   briefOnDefaultBranch: boolean | null;
   plan: ProjectPlan | null;
   onboarding: Onboarding;
+  /**
+   * The roadmap's milestones (AI-747): how many, and how many approved. A project planned before
+   * the brief → plan path (or by hand) has milestones and no stored plan; its plan and approve
+   * steps read done from these. Absent or null: not read, so they count only a stored plan.
+   */
+  milestones?: { total: number; approved: number } | null;
 }
 
 const isProduct = (k: SetupStepKey): k is ProductStepKey => k in PRODUCT_LABELS;
@@ -77,9 +83,15 @@ export function onboardingStep(f: SetupFacts, key: OnboardingStepKey) {
   return f.onboarding.steps.find((s) => s.key === key)!;
 }
 
-/** Which steps are done. A plan implies a brief: plans are proposed from it. */
+/**
+ * Which steps are done. A plan implies a brief: plans are proposed from it. With no stored plan,
+ * milestones already on the roadmap stand in for one (AI-747): any milestone means planned, an
+ * approved one means approved.
+ */
 export function doneSteps(f: SetupFacts): Record<SetupStepKey, boolean> {
-  const planned = f.plan !== null && f.plan.status !== "rejected";
+  const onRoadmap = f.plan === null ? (f.milestones ?? null) : null;
+  const planned = (f.plan !== null && f.plan.status !== "rejected") || (onRoadmap?.total ?? 0) > 0;
+  const approved = f.plan?.status === "approved" || (onRoadmap?.approved ?? 0) > 0;
   const done = Object.fromEntries(
     f.onboarding.steps.map((s) => [s.key, s.status === "done"]),
   ) as Record<OnboardingStepKey, boolean>;
@@ -87,7 +99,7 @@ export function doneSteps(f: SetupFacts): Record<SetupStepKey, boolean> {
     ...done,
     brief: f.briefOnDefaultBranch === true || planned,
     plan: planned,
-    approve: f.plan?.status === "approved",
+    approve: approved,
   };
 }
 

@@ -17,7 +17,7 @@ import type { AgentTokenFact } from "./agent-token-sync";
 import { baselineBranch } from "./baseline-branch";
 import { agentTokenSteps } from "./onboarding-agent-token";
 import { stepOwner } from "./onboarding-owner";
-import { BASELINE_FILES } from "./setup-checklist";
+import { BASELINE_FILES, BASELINE_SOURCE_PATHS, isBaselineSource } from "./setup-checklist";
 
 /**
  * Onboarding a managed repo (AI-381): every step of runbook `managed-project.md`, each with its
@@ -44,7 +44,20 @@ export const ONBOARDING_DIRS = [
   "scripts",
   "docs",
 ] as const;
-export type OnboardingDir = (typeof ONBOARDING_DIRS)[number];
+/**
+ * The folders the source repo keeps platform files in (AI-747; `BASELINE_SOURCE_PATHS`' folders,
+ * tested), listed only for that repo and only while a file is missing at its managed path.
+ */
+export const SOURCE_DIRS = [
+  "template/.github/workflows",
+  "template/.github",
+  "platform/procedures",
+] as const;
+
+/** Folder listings by folder: `ONBOARDING_DIRS`, plus `SOURCE_DIRS` for the source repo. */
+type OnboardingFiles = Partial<
+  Record<(typeof ONBOARDING_DIRS)[number] | (typeof SOURCE_DIRS)[number], string[] | null>
+>;
 
 /** A setting read that can fail without making the step "not yet". */
 export type SettingFact<T> = { kind: "read"; value: T } | { kind: "unknown"; error: string };
@@ -60,7 +73,7 @@ export type OnboardingRepoFacts =
       private: boolean;
       defaultBranch: string;
       /** File names directly in each folder of `ONBOARDING_DIRS`; null when it is missing. */
-      files: Partial<Record<OnboardingDir, string[] | null>>;
+      files: OnboardingFiles;
       /** Ruleset `protect-main` is active. */
       ruleset: SettingFact<boolean>;
       environment: SettingFact<{ exists: boolean; mainOnly: boolean }>;
@@ -275,14 +288,20 @@ export function repoLimits(facts: OnboardingRepoFacts, repoCount: number): RepoL
   ];
 }
 
-/** Baseline files not on the default branch, from the folder listings. */
-export function missingBaselineFiles(
-  files: Partial<Record<OnboardingDir, string[] | null>>,
-): string[] {
-  return BASELINE_FILES.filter((path) => {
+/**
+ * Baseline files not on the default branch, from the folder listings. In the platform files'
+ * source repo (`source`), a file at its manifest source path counts too (AI-747).
+ */
+export function missingBaselineFiles(files: OnboardingFiles, source = false): string[] {
+  const listed = (path: string) => {
     const cut = path.lastIndexOf("/");
-    const dir = (cut < 0 ? "" : path.slice(0, cut)) as OnboardingDir;
-    return !(files[dir] ?? []).includes(path.slice(cut + 1));
+    const dir = (cut < 0 ? "" : path.slice(0, cut)) as keyof OnboardingFiles;
+    return (files[dir] ?? []).includes(path.slice(cut + 1));
+  };
+  return BASELINE_FILES.filter((path) => {
+    if (listed(path)) return false;
+    const from = source ? BASELINE_SOURCE_PATHS[path] : undefined;
+    return from === undefined || !listed(from);
   });
 }
 
@@ -313,7 +332,7 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
           },
   ];
 
-  const missing = r ? missingBaselineFiles(r.files) : [];
+  const missing = r ? missingBaselineFiles(r.files, isBaselineSource(r.repo)) : [];
   const pr = r?.baselinePr?.kind === "read" ? r.baselinePr.value : null;
   // AI-563: without `workflows` the App's PRs leave workflows out; the step says where to accept it.
   const access = r?.appAccess?.kind === "read" ? r.appAccess.value : null;
