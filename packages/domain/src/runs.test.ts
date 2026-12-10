@@ -1,6 +1,7 @@
 import {
   InMemoryCodeHost,
   InMemoryExecutor,
+  InMemoryQuotaStore,
   InMemoryRunStore,
   InMemoryWorkTracker,
   type Executor,
@@ -9,7 +10,7 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_ROUTE, MAX_REFINE_RUNS_PER_TICKET, RunService, refinePrompt } from "./runs";
 import { confirmPrice, DEFAULT_MODEL_CATALOG, refreshCatalog } from "./model-catalog";
-import { MAX_ACTIVE_RUNS_GLOBAL } from "./dispatch-caps";
+import { MAX_ACTIVE_RUNS_GLOBAL, MAX_ACTIVE_RUNS_QUOTA_UNKNOWN } from "./dispatch-caps";
 import { WorkflowExecutor } from "./test-executor";
 import { TicketService, type DomainError } from "./tickets";
 
@@ -139,6 +140,72 @@ describe("RunService", () => {
       { upNext: true },
     );
     await rejects(service.start(second.id, t.id, "refine"), "run_limit");
+  });
+
+  describe("global cap follows quota (AI-722, ADR-0248)", () => {
+    const fill = async (n: number) => {
+      await tracker.updateProject(projectId, { runsAtOnce: MAX_ACTIVE_RUNS_GLOBAL });
+      for (let i = 0; i < n; i++) {
+        await runs.create({
+          projectId,
+          ticketId: `t${i}`,
+          step: "build",
+          route: DEFAULT_ROUTE,
+          tier: null,
+          deadline: null,
+          prompt: "x",
+          maxTurns: 1,
+        });
+      }
+      const other = await tracker.createProject({ name: "B", key: "B", repos: ["o/b"] });
+      const t = await new TicketService(tracker).create(
+        other.id,
+        { type: "chore", title: "T" },
+        "andy",
+        { upNext: true },
+      );
+      return () => service.start(other.id, t.id, "refine");
+    };
+    const withRoom = async (usedPct: number) => {
+      const quota = new InMemoryQuotaStore();
+      const reading = {
+        provider: "claude-sub" as const,
+        usedPct,
+        resetsAt: new Date(NOW.getTime() + 3_600_000).toISOString(),
+        source: "test",
+        takenAt: NOW.toISOString(),
+        confidence: "high" as const,
+      };
+      await quota.save([
+        { ...reading, window: "5h" },
+        { ...reading, window: "weekly" },
+      ]);
+      service.setQuota(quota);
+    };
+
+    it("GivenNoQuotaReading_WhenTheOldCapIsInFlight_ThenRunLimit", async () => {
+      const start = await fill(MAX_ACTIVE_RUNS_QUOTA_UNKNOWN);
+      await rejects(start(), "run_limit");
+    });
+
+    it("GivenAFreshReadingWithRoom_WhenTheOldCapIsInFlight_ThenItStarts", async () => {
+      await withRoom(10);
+      const start = await fill(MAX_ACTIVE_RUNS_QUOTA_UNKNOWN);
+      // Past the caps: it fails only later, at the executor, because repo o/b isn't installed.
+      await rejects(start(), "dispatch_failed");
+    });
+
+    it("GivenAFreshReadingWithRoom_WhenTheFullCapIsInFlight_ThenRunLimit", async () => {
+      await withRoom(10);
+      const start = await fill(MAX_ACTIVE_RUNS_GLOBAL);
+      await rejects(start(), "run_limit");
+    });
+
+    it("GivenQuotaAtWarn_WhenTheOldCapIsInFlight_ThenRunLimit", async () => {
+      await withRoom(75);
+      const start = await fill(MAX_ACTIVE_RUNS_QUOTA_UNKNOWN);
+      await rejects(start(), "run_limit");
+    });
   });
 
   it("GivenARunPastItsDeadline_WhenAnotherIsStarted_ThenItIsAllowed", async () => {

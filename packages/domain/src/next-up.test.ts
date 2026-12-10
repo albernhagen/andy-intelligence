@@ -219,7 +219,7 @@ describe("nextUp", () => {
     [
       {},
       { ...facts, globalActive: MAX_ACTIVE_RUNS_GLOBAL },
-      "Auto-build is at the global cap (4 agent tasks at once)",
+      "Auto-build is at the global cap (8 agent tasks at once across projects, 4 until a run reports quota)",
     ],
     [{}, { ...facts, quotaLevel: "pause" as const }, "Auto-build is idle: quota is at the reserve"],
   ])("GivenDispatchHeld_WhenDryRun_ThenNothingStartsAndTheLineSaysWhy %#", (over, f, line) => {
@@ -256,7 +256,7 @@ describe("nextUp", () => {
         ticketRuns,
       }),
     );
-    expect(r.idle).toBe("Auto-build is idle: 5 PRs wait for Andy");
+    expect(r.idle).toBe("Auto-build is idle: 10 PRs wait for Andy");
   });
 
   it("GivenNoReadyTicket_WhenDryRun_ThenTheLineSaysNothingIsInReady", () => {

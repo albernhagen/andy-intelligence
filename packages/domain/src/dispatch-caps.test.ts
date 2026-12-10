@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { RUNS_AT_ONCE_MAX } from "@andy/contracts";
 import {
   MAX_ACTIVE_RUNS_AT_WARN,
   MAX_ACTIVE_RUNS_GLOBAL,
+  MAX_ACTIVE_RUNS_QUOTA_UNKNOWN,
+  globalCap,
   MAX_PRS_WAITING_PER_PROJECT,
   isInFlight,
   mayDispatch,
@@ -92,10 +95,37 @@ describe("mayDispatch", () => {
   it.each(["ok", "unknown"] as const)(
     "GivenQuotaLevel%sAndRunsInFlightBelowTheGlobalCap_WhenAsked_ThenStartAsToday",
     (quotaLevel) => {
-      const counts = { ...idle, quotaLevel, globalActive: MAX_ACTIVE_RUNS_GLOBAL - 1 };
+      const counts = { ...idle, quotaLevel, globalActive: globalCap(quotaLevel) - 1 };
       expect(mayDispatch(project, counts)).toBe("start");
     },
   );
+
+  it("GivenQuotaUnknown_WhenTheOldCapIsInFlight_ThenGlobalCap", () => {
+    // AI-722: no fresh reading keeps automatic starts at the old cap of 4 across projects.
+    const dial = { ...project, runsAtOnce: MAX_ACTIVE_RUNS_GLOBAL };
+    const counts = { ...idle, quotaLevel: "unknown" as const };
+    expect(MAX_ACTIVE_RUNS_QUOTA_UNKNOWN).toBe(4);
+    expect(mayDispatch(dial, { ...counts, globalActive: MAX_ACTIVE_RUNS_QUOTA_UNKNOWN })).toBe(
+      "global_cap",
+    );
+    expect(mayDispatch(dial, { ...counts, quotaLevel: "ok", globalActive: 4 })).toBe("start");
+  });
+
+  it("GivenQuotaOk_WhenTheFullCapIsInFlight_ThenGlobalCap", () => {
+    const dial = { ...project, runsAtOnce: MAX_ACTIVE_RUNS_GLOBAL };
+    expect(MAX_ACTIVE_RUNS_GLOBAL).toBe(RUNS_AT_ONCE_MAX);
+    expect(
+      mayDispatch(dial, { ...idle, quotaLevel: "ok", globalActive: MAX_ACTIVE_RUNS_GLOBAL }),
+    ).toBe("global_cap");
+  });
+
+  it("GivenTheHighestDial_WhenNoPrsWait_ThenThePrCapDoesNotHoldIt", () => {
+    // AI-722: the PR cap counts runs in flight as PRs to come, so it must sit above the dial.
+    const dial = { ...project, runsAtOnce: RUNS_AT_ONCE_MAX };
+    const counts = { ...idle, quotaLevel: "ok" as const, projectActive: RUNS_AT_ONCE_MAX - 1 };
+    expect(MAX_PRS_WAITING_PER_PROJECT).toBeGreaterThan(RUNS_AT_ONCE_MAX);
+    expect(mayDispatch(dial, { ...counts, globalActive: RUNS_AT_ONCE_MAX - 1 })).toBe("start");
+  });
 
   it("GivenQuotaAtPauseAndRunsInFlight_WhenAsked_ThenQuotaReserveAsToday", () => {
     expect(mayDispatch(project, { ...idle, quotaLevel: "pause", globalActive: 1 })).toBe(

@@ -741,6 +741,7 @@ export function createServices(raw: AppDeps): Services {
       freedBy: projectId,
       listProjects: () => deps.tracker.listProjects(),
       globalActive: async () => (await runs.activeCounts(projectId)).global,
+      globalCap: () => runs.globalCapFor(projectId),
       // One project's failure must not keep the slot from the projects after it.
       dispatch: (id, wakeWaiters) =>
         dispatchNext(id, wakeWaiters).then(
@@ -806,6 +807,7 @@ export function createServices(raw: AppDeps): Services {
     now,
   );
   runs.setPlatformFixer(platformFixes);
+  runs.setQuota(deps.quota ?? null);
   service.setTicketClosed((ticket) => platformFixes.closed(ticket));
   // AI-188: a deploy to a project's first environment starts its verify task (ADR-0159).
   const verification =

@@ -5,8 +5,13 @@ import { Size, Timestamp } from "./common";
 
 /** Runs at once per project when Andy hasn't set the dial (ADR-0079). */
 export const RUNS_AT_ONCE_DEFAULT = 2;
-/** The highest the dial goes (ADR-0079). */
-export const RUNS_AT_ONCE_MAX = 4;
+/**
+ * The highest the dial goes (ADR-0079, AI-722): the global cap across projects, which automatic
+ * starts reach only while a fresh quota reading shows room.
+ */
+export const RUNS_AT_ONCE_MAX = 8;
+/** Agent tasks across all projects while quota is unknown, with no fresh reading (AI-722). */
+export const RUNS_AT_ONCE_UNKNOWN_QUOTA_MAX = 4;
 
 const RunsAtOnce = z.number().int().min(1).max(RUNS_AT_ONCE_MAX);
 

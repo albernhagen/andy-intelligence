@@ -111,6 +111,17 @@
           "contains": "APT_REFRESH"
         }
       ]
+    },
+    {
+      "id": "agent-rules-pre-push-review",
+      "title": "Review each change before its first push",
+      "source": "AI-724",
+      "body": "Most PRs failed their first adversarial review on findings the author could have seen in its own diff, and each extra push re-runs every PR workflow (AI-724). The platform files andy-intelligence copies into every managed repo now add `docs/pre-push-review.md`: before the first push, review your own diff the way the PR's adversarial and security reviews will (a fresh reader where the tool allows), fix every blocker and should-fix, and count the findings in the PR's How verified. Build tasks already do this. New projects' AGENTS.md tells agents to follow it. Add the same rule to this repo's AGENTS.md, in its reviews section or the closest general rules: \"Before the first push, review your diff (`docs/pre-push-review.md`).\" Keep the repo's own rules.",
+      "acceptanceCriteria": [
+        "The repo's AGENTS.md shall tell agents to follow docs/pre-push-review.md before the first push"
+      ],
+      "appliesIf": [{ "path": "docs/pre-push-review.md" }],
+      "doneIf": [{ "path": "AGENTS.md", "contains": "pre-push-review.md" }]
     }
   ]
 }

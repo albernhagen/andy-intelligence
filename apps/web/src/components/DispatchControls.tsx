@@ -1,5 +1,10 @@
 import { useId, type ReactNode } from "react";
-import { RUNS_AT_ONCE_MAX, type DispatchDecision, type Project } from "@andy/contracts";
+import {
+  RUNS_AT_ONCE_MAX,
+  RUNS_AT_ONCE_UNKNOWN_QUOTA_MAX,
+  type DispatchDecision,
+  type Project,
+} from "@andy/contracts";
 import { Input } from "@/components/ui/input";
 import { SettingRow, SwitchRow } from "@/components/SettingRow";
 import { useProjects, useUpdateProject } from "@/lib/queries";
@@ -61,7 +66,7 @@ export function DispatchControls({
       <SettingRow
         label="Agent tasks at once"
         htmlFor={id}
-        description={`Agent tasks this project may have in flight (1 to ${RUNS_AT_ONCE_MAX}).`}
+        description={`Agent tasks this project may have in flight (1 to ${RUNS_AT_ONCE_MAX}). All projects together run at most ${RUNS_AT_ONCE_MAX} at once, ${RUNS_AT_ONCE_UNKNOWN_QUOTA_MAX} until a run reports how much subscription quota is left, and 1 once quota passes the warn level, so a high dial can't use up the subscription.`}
         state={dial}
       >
         <Input
