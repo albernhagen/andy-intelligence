@@ -766,6 +766,7 @@ export function useUpdateProject(projectId: string) {
       runsAtOnce?: number;
       paused?: boolean;
       milestonesInOrder?: boolean;
+      autoBuildMaxSize?: Size | null;
       defaultWorker?: Worker;
       executor?: ExecutorKind;
       emailNotifications?: boolean;

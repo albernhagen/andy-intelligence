@@ -68,6 +68,8 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
  * or the dial is changed. Each call takes waiting Ready tickets by rank (order is priority,
  * ADR-0058) while `mayDispatch` says start, and stores its last decision on the project (ADR-0079).
  *
+ * A Ready ticket above the project's `autoBuildMaxSize`, or with no size while one is set, waits
+ * for Andy's start (AI-725, ADR-0249); with nothing else started, the decision is `size_held`.
  * A Ready ticket waits when it isn't an epic, assigned to Andy (`overrides.assignee: "me"`), archived or flagged Needs-you, meets the Definition of Ready,
  * has every `blockedBy` ticket Done and is under its build-run cap. A ticket whose `touches`
  * overlap a build run in flight in the project is skipped for the next one in rank order
@@ -174,6 +176,8 @@ export class BuildDispatcher {
       milestoneOrderOf(project, this.tracker),
     );
     let milestoneHeld = false;
+    // AI-725: Ready tickets passed over only for the project's largest auto-build size.
+    let sizeHeld = false;
     // Build runs in flight here, kept current as this call starts more (ADR-0080).
     const inFlight = editingRuns(await this.runStore.listActive(projectId), this.now());
     let verdict = await check();
@@ -182,7 +186,18 @@ export class BuildDispatcher {
       if (verdict !== "start") break;
       // Epics, Andy's own work, other workers and executors, archived and Needs-you tickets: the
       // filter the digest's next-up dry run shares (AI-385).
-      if (readySkip(ticket, tickets, project, route, runnerPresent)) continue;
+      const skip = readySkip(ticket, tickets, project, route, runnerPresent);
+      if (skip) {
+        if (skip === "size") {
+          sizeHeld = true;
+          log("INFO", "build waits: above the auto-build size", {
+            ticket: ticket.key,
+            size: ticket.size,
+            maxSize: project.autoBuildMaxSize,
+          });
+        }
+        continue;
+      }
       const hold = await holds.reasonFor(ticket, tickets);
       if (hold) {
         milestoneHeld = true;
@@ -266,7 +281,9 @@ export class BuildDispatcher {
             ? "touches_overlap"
             : milestoneHeld
               ? "milestone_held"
-              : "nothing_ready";
+              : sizeHeld
+                ? "size_held"
+                : "nothing_ready";
     await this.record(project, decision, first !== null);
     return first;
   }

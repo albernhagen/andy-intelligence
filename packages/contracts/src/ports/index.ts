@@ -317,6 +317,7 @@ export const ProjectSettings = ProjectPatch.pick({
   runsAtOnce: true,
   paused: true,
   milestonesInOrder: true,
+  autoBuildMaxSize: true,
   defaultWorker: true,
   executor: true,
   emailNotifications: true,

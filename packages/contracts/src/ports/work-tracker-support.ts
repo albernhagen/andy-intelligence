@@ -61,6 +61,7 @@ export function buildProject(input: NewProject): Project {
     runsAtOnce: RUNS_AT_ONCE_DEFAULT,
     paused: false,
     milestonesInOrder: false,
+    autoBuildMaxSize: null,
     lastDispatch: null,
     emailNotifications: true,
     projectPlan: null,

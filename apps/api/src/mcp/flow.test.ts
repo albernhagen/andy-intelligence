@@ -237,6 +237,7 @@ describe("MCP OAuth flow (MCP SDK client)", () => {
       "seed_architecture",
       "send_digest_now",
       "set_auto_build",
+      "set_auto_build_size",
       "set_auto_bump",
       "set_auto_catch_up",
       "set_auto_plan",
