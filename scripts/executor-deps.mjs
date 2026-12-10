@@ -14,6 +14,8 @@
 //   apply: env PACKAGES, WORKSPACE, IN (the downloaded `add` output), HEAD_SHA (the agent's
 //     checkout). Refuses unless IN was made on HEAD_SHA and holds exactly the expected regular
 //     files, each named package is in its package.json, then copies them into the checkout.
+//   A package whose workspace dir doesn't exist at the base commit is skipped by both (AI-773):
+//   the build creates that workspace and the agent installs the package itself.
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   copyFileSync,
@@ -130,6 +132,37 @@ function checkWorkspaceDir(root, rel) {
   }
 }
 
+/**
+ * Splits the plan's packages by whether their workspace dir exists at the base commit (AI-773).
+ * A missing dir is one the build will create (a new workspace package): its packages are skipped
+ * and the agent installs them itself. Any dir that exists is still fully checked later. `add`
+ * and `apply` run this on the same commit, so both make the same decision.
+ */
+export function splitByWorkspace(root, packages) {
+  const present = [];
+  const skipped = [];
+  for (const p of packages) {
+    let exists = true;
+    try {
+      lstatSync(join(root, p.workspace));
+    } catch (err) {
+      if (err?.code !== "ENOENT") throw err;
+      exists = false;
+    }
+    (exists ? present : skipped).push(p);
+  }
+  return { present, skipped };
+}
+
+/** Logs each skipped package with its name and workspace dir. */
+function logSkipped(skipped) {
+  for (const p of skipped) {
+    process.stdout.write(
+      `Skipped ${p.name}: ${p.workspace} doesn't exist yet; the build installs it itself\n`,
+    );
+  }
+}
+
 /** Repo-relative paths git reports as changed or new, sorted. */
 function changedFiles(root) {
   const out = execFileSync(
@@ -241,7 +274,8 @@ export function checkLockfileSources(dir) {
 }
 
 export function add({ packagesJson, workspace, out, run = runPnpm, pnpmVersion }) {
-  const packages = parsePackages(packagesJson);
+  const { present: packages, skipped } = splitByWorkspace(workspace, parsePackages(packagesJson));
+  logSkipped(skipped);
   for (const p of packages) checkWorkspaceDir(workspace, p.workspace);
   const isWorkspace = existsSync(join(workspace, "pnpm-workspace.yaml"));
   // No model credential or token exists in this job; the env is still kept to what pnpm needs.
@@ -254,10 +288,13 @@ export function add({ packagesJson, workspace, out, run = runPnpm, pnpmVersion }
     process.stdout.write(`pnpm ${args.join(" ")}\n`);
     run(args, { cwd: workspace, env });
   }
-  const expected = expectedFiles(packages);
-  checkFileSet(changedFiles(workspace), expected, "The install", true);
-  checkManifests(workspace, packages);
-  checkLockfileSources(workspace);
+  // Every package skipped: no files, only base.sha, so `apply` changes nothing.
+  const expected = packages.length > 0 ? expectedFiles(packages) : [];
+  if (packages.length > 0) {
+    checkFileSet(changedFiles(workspace), expected, "The install", true);
+    checkManifests(workspace, packages);
+    checkLockfileSources(workspace);
+  }
   for (const file of expected) {
     mkdirSync(dirname(join(out, file)), { recursive: true });
     copyFileSync(join(workspace, file), join(out, file));
@@ -268,14 +305,14 @@ export function add({ packagesJson, workspace, out, run = runPnpm, pnpmVersion }
 }
 
 export function apply({ packagesJson, workspace, input, headSha }) {
-  const packages = parsePackages(packagesJson);
+  const { present: packages } = splitByWorkspace(workspace, parsePackages(packagesJson));
   const made = readFileSync(join(input, "base.sha"), "utf8").trim();
   if (!/^[0-9a-f]{40}$/.test(headSha ?? "") || made !== headSha) {
     throw new Error(
       `the packages were resolved on ${made.slice(0, 12)}, the build starts from ${String(headSha).slice(0, 12)}; start the build again`,
     );
   }
-  const expected = expectedFiles(packages);
+  const expected = packages.length > 0 ? expectedFiles(packages) : [];
   const files = filesUnder(input)
     .filter((f) => f !== "base.sha")
     .sort();
@@ -283,8 +320,10 @@ export function apply({ packagesJson, workspace, input, headSha }) {
   for (const file of files) {
     if (lstatSync(join(input, file)).size > MAX_FILE_BYTES) throw new Error(`${file} is too big`);
   }
-  checkManifests(input, packages);
-  checkLockfileSources(input);
+  if (packages.length > 0) {
+    checkManifests(input, packages);
+    checkLockfileSources(input);
+  }
   for (const p of packages) checkWorkspaceDir(workspace, p.workspace);
   for (const file of files) copyFileSync(join(input, file), join(workspace, file));
   return files;
