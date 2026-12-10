@@ -94,7 +94,7 @@ export function EmailSettingsPage() {
           >
             <SwitchRow
               label="Daily digest"
-              description="One email a day with everything waiting on you across every project: planning questions and drafts, tickets in Needs-you, milestone reviews, PRs waiting for your merge and security alerts, each linked to where you settle it. Nothing waiting: no email."
+              description="One email a day with everything waiting on you across every project: planning questions and drafts, tickets in Needs-you, PRs waiting for your merge and security alerts, each linked to where you settle it. Nothing waiting: no email."
               note={digest && digestNote(digest)}
               checked={digest?.enabled ?? false}
               disabled={!digest || update.isPending}

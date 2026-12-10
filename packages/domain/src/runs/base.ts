@@ -29,7 +29,6 @@ import type { NightUnattended } from "../night-unattended";
 import { RefineGate } from "../refine-gate";
 import { DomainError } from "../errors";
 import type { EpicBreakdownService } from "../epic-breakdown";
-import type { MilestoneReviewService } from "../milestone-review";
 import type { WeeklyReviewService } from "../weekly-reviews";
 import { effectiveRouting, type EffectiveRouting } from "../route-resolver";
 import type { DigestSummaryResults } from "../digest-summary";
@@ -101,11 +100,6 @@ export abstract class RunServiceBase {
     /** The model catalog (AI-477): run costs price aliases and new models from it. */
     protected readonly modelCatalog: () => Promise<ModelCatalog> = async () =>
       DEFAULT_MODEL_CATALOG,
-    /** Milestone reviews (AI-483): checks, prompts and stores milestone-review tasks; null: off. */
-    protected readonly milestoneTasks: Pick<
-      MilestoneReviewService,
-      "prepareTask" | "started" | "startFailed" | "applyRun" | "ended"
-    > | null = null,
     /** Weekly system reviews (AI-588): stores their results; null: they can't start. */
     protected readonly weeklyReviews: Pick<WeeklyReviewService, "applyRun"> | null = null,
   ) {}
@@ -200,9 +194,6 @@ export abstract class RunServiceBase {
     // AI-188: a post-deploy check that ended without a verdict leaves its deployment waiting again, so
     // the retry below starts another (each ticket in at most MAX_VERIFY_TASKS_PER_TICKET).
     if (run.step === "verify" && this.verifyResults) await this.verifyResults.ended(run);
-    // AI-483: a review task that ended without its result shows the review failed (no-op otherwise).
-    if (run.step === "milestone-review" && this.milestoneTasks)
-      await this.milestoneTasks.ended(run);
     if (!this.onRunEnded) return;
     await this.onRunEnded(run.projectId).catch((err: unknown) =>
       log("ERROR", "next run after a run ended failed", { runId: run.id, error: String(err) }),

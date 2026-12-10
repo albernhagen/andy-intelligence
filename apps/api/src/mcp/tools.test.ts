@@ -238,7 +238,6 @@ describe("list_needs_me", () => {
       projectPlans: [],
       epicBreakdowns: [],
       milestoneInterviews: [],
-      milestoneReviews: [],
       waitingMerges: { merges: [], truncated: false },
       dependencyAlerts: { alerts: [], groups: [], problems: [], truncated: false },
       systemReviewAlerts: [],
@@ -308,7 +307,6 @@ describe("answer_question", () => {
       projectPlans: [],
       epicBreakdowns: [],
       milestoneInterviews: [],
-      milestoneReviews: [],
       waitingMerges: { merges: [], truncated: false },
       dependencyAlerts: { alerts: [], groups: [], problems: [], truncated: false },
       systemReviewAlerts: [],
@@ -393,7 +391,6 @@ describe("status", () => {
         projectPlans: 0,
         epicBreakdowns: 0,
         milestoneInterviews: 0,
-        milestoneReviews: 0,
       },
       mergeHolds: [],
     });

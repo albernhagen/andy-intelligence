@@ -205,7 +205,6 @@ jobs:
           # so a new read-only procedure needs no edit here. The name was checked above.
           # summarize (AI-323) is read-only with no tools at all: its input is in the prompt.
           # plan-epic (AI-383) is read-only: it drafts an epic's tickets as a proposal.
-          # milestone-review (AI-483) is read-only: it returns a finished milestone's findings.
           # architecture-review, design-review, product-review (AI-588) are the weekly system
           # reviews: read-only, they return a project's findings.
           # verify (AI-188, ADR-0159) is read-only too, plus WebFetch of the deployed host alone:

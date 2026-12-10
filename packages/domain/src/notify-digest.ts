@@ -48,7 +48,6 @@ export type DigestItemKind =
   | "plan"
   | "interview"
   | "breakdown"
-  | "review"
   | "system-review"
   | "summary"
   | "autopilot"
@@ -83,7 +82,6 @@ const KIND_GROUP: Record<
   plan: "decide",
   interview: "decide",
   breakdown: "decide",
-  review: "decide",
   "system-review": "security",
   merge: "merge",
   alert: "security",

@@ -135,6 +135,17 @@
       ],
       "appliesIf": [{ "path": "eslint.config.js", "contains": "glossary: {" }],
       "doneIf": [{ "path": "eslint.config.js", "contains": "glossaryBans(" }]
+    },
+    {
+      "id": "agent-rules-one-in-one-out",
+      "title": "Add the one in, one out rule to AGENTS.md",
+      "source": "AI-771",
+      "body": "Stop the product growing back (AI-771): new projects' AGENTS.md now has a \"One in, one out\" rule. A ticket that adds a screen, a navigation link, a setting, a data store or an API endpoint names what it replaces, or says in one line why nothing can go. Refinement asks for it when a ticket doesn't say, and the adversarial review flags a PR that adds one without saying. Copy the \"One in, one out\" line from the \"## Ticket flow\" section of the baseline's template/AGENTS.md.template in albernhagen/andy-intelligence into this repo's AGENTS.md, in the same section or the closest section of general rules. Keep the repo's own rules; adjust the list of kinds if this project grows in other ways.",
+      "acceptanceCriteria": [
+        "The repo's AGENTS.md shall have a \"One in, one out\" rule naming what a ticket that adds a screen, setting or similar must say it replaces"
+      ],
+      "appliesIf": [{ "path": "AGENTS.md" }],
+      "doneIf": [{ "path": "AGENTS.md", "contains": "One in, one out" }]
     }
   ]
 }

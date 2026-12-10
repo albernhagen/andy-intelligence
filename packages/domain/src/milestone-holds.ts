@@ -16,23 +16,12 @@ import { milestoneDone, milestoneEpics, milestoneOf, topLevelOf } from "./milest
  *
  * Milestones in order (AI-482, ADR-0194): with the project's `milestonesInOrder` on, a ticket in
  * an approved milestone also waits while an earlier approved milestone (roadmap order) isn't
- * done. Parked and not-reviewed milestones never hold later ones.
+ * done. Parked and not-reviewed milestones never hold later ones. A finished milestone holds nothing
+ * more: its review is the next weekly one (AI-770, ADR-0271).
  */
 
-/**
- * `list` is read only with milestones in order; a reader without it then holds (fail closed).
- * `listOpenReviews` (AI-483): the ids of the project's milestones whose review isn't marked done;
- * a reader without it holds nothing for reviews.
- */
-export type MilestoneReader = Pick<MilestoneStore, "get"> &
-  Partial<Pick<MilestoneStore, "list">> & {
-    listOpenReviews?: (projectId: string) => Promise<readonly string[]>;
-  };
-
-/** Why a ticket waits for `done`, a finished milestone whose review isn't marked done (AI-483). */
-export function milestoneReviewReason(done: Pick<Milestone, "name">): string {
-  return `The review of milestone ${done.name} isn't marked done (milestones in order)`;
-}
+/** `list` is read only with milestones in order; a reader without it then holds (fail closed). */
+export type MilestoneReader = Pick<MilestoneStore, "get"> & Partial<Pick<MilestoneStore, "list">>;
 
 /** A milestone's tickets with that `milestoneId` (its top-level epics, and stray ids filtered). */
 export type MilestoneEpicReader = (milestoneId: string) => Promise<readonly Ticket[]>;
@@ -83,7 +72,6 @@ export class MilestoneHolds {
 
   private list: Promise<Milestone[] | null> | null = null;
   private readonly done = new Map<string, Promise<boolean | null>>();
-  private reviews: Promise<Set<string> | null> | null = null;
 
   constructor(
     private readonly store: MilestoneReader | null,
@@ -117,28 +105,8 @@ export class MilestoneHolds {
       const done = await this.isDone(earlier, order);
       if (done === null) return `Milestone ${earlier.name} can't be read`;
       if (!done) return milestoneAheadReason(earlier);
-      const open = await this.openReviews();
-      if (open === null) return `The review of milestone ${earlier.name} can't be read`;
-      if (open.has(earlier.id)) return milestoneReviewReason(earlier);
     }
     return null;
-  }
-
-  /** The milestones whose review isn't marked done, read once per pass; null when unreadable. */
-  private openReviews(): Promise<Set<string> | null> {
-    this.reviews ??= this.store?.listOpenReviews
-      ? this.store
-          .listOpenReviews(this.projectId)
-          .then((ids) => new Set(ids))
-          .catch((err: unknown) => {
-            log("milestone reviews not read: later milestones wait", {
-              projectId: this.projectId,
-              error: String(err),
-            });
-            return null;
-          })
-      : Promise.resolve(new Set<string>());
-    return this.reviews;
   }
 
   private ordered(): Promise<Milestone[] | null> {
@@ -234,8 +202,6 @@ export function listedMilestoneHold(
   milestones: readonly Pick<Milestone, "id" | "name" | "status" | "order">[],
   /** The project's `milestonesInOrder` (AI-482); `tickets` must then hold every epic. */
   inOrder = false,
-  /** AI-483: ids of milestones whose review isn't marked done. */
-  openReviews: readonly string[] = [],
 ): string | null {
   if (!dispatchesFrom(ticket)) return null;
   if (topLevelOf(ticket, tickets).parentId) return EPIC_NOT_FOUND;
@@ -250,7 +216,6 @@ export function listedMilestoneHold(
   for (const m of ordered.slice(0, at)) {
     if (m.status !== "approved") continue;
     if (!milestoneDone(m, milestoneEpics(tickets, m.id))) return milestoneAheadReason(m);
-    if (openReviews.includes(m.id)) return milestoneReviewReason(m);
   }
   return null;
 }

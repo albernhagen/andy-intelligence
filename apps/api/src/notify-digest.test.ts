@@ -53,7 +53,6 @@ function sources(over: Partial<DigestSources> = {}): DigestSources {
     plans: async () => [],
     breakdowns: async () => [],
     interviews: async () => [],
-    reviews: async () => [],
     merges: async () => ({ merges: [] }),
     alerts: async () => ({ groups: [] }),
     ...over,
@@ -156,19 +155,6 @@ describe("readDigestItems", () => {
             breakdown: { proposal: { tickets: [{}, {}], questions: [{}] } } as never,
           },
         ],
-        reviews: async () => [
-          {
-            projectId: "ai",
-            projectKey: "AI",
-            milestoneId: "m2",
-            milestoneName: "M2",
-            status: "waiting",
-            open: 1,
-            severe: 0,
-            reason: "Decide 1 finding",
-            startsLeft: 1,
-          },
-        ],
         merges: async () => ({
           merges: [
             {
@@ -204,7 +190,6 @@ describe("readDigestItems", () => {
       ["plan", `${APP}/p/ai/settings`],
       ["interview", `${APP}/p/ai/m/m1`],
       ["breakdown", `${APP}/p/ai/t/AI-9`],
-      ["review", `${APP}/p/ai/m/m2`],
       ["merge", `${APP}/p/ai/t/AI-5`],
       ["alert", `${APP}/p/ai/inbox`],
     ]);

@@ -192,28 +192,7 @@ export const PARITY: readonly ParityEntry[] = [
   },
   {
     action:
-      "Milestone end review (AI-483): read it, start one, turn a finding into a ticket or dismiss it, mark it done, list the waiting ones",
-    routes: [
-      `GET ${P}/milestones/:milestoneId/review`,
-      `POST ${P}/milestones/:milestoneId/review/agent-task`,
-      `POST ${P}/milestones/:milestoneId/review/findings/:findingId/decision`,
-      `POST ${P}/milestones/:milestoneId/review/done`,
-      "GET /api/milestone-reviews/waiting",
-      `GET ${P}/milestone-reviews/open`,
-    ],
-    tools: [
-      "milestone_review",
-      "start_milestone_review",
-      "decide_milestone_review_finding",
-      "mark_milestone_review_done",
-      "list_needs_me",
-      "status",
-    ],
-    note: "One service (`MilestoneReviewService`, `RunService.requestMilestoneReview`), same caps and refusals. The open list feeds the web status line's milestones-in-order hold; MCP `status` reads the same hold server-side.",
-  },
-  {
-    action:
-      "Reviews page (AI-584): every review type's latest run per project and across projects; turn a finding into a ticket or dismiss it; Run now a weekly type (AI-591)",
+      "Reviews page (AI-584): every review type's latest run per project and across projects, and earlier milestone-end reviews (AI-770); turn a finding into a ticket or dismiss it; Run now a weekly type (AI-591)",
     routes: [
       "GET /api/system-reviews",
       `GET ${P}/system-reviews`,
@@ -221,7 +200,7 @@ export const PARITY: readonly ParityEntry[] = [
       `POST ${P}/system-reviews/:type/run`,
     ],
     tools: ["system_reviews", "decide_system_review_finding", "run_system_review"],
-    note: "One service (`SystemReviewsPage`); a milestone-review finding is decided through `MilestoneReviewService.decide`, as `decide_milestone_review_finding`.",
+    note: "One service (`SystemReviewsPage`); every finding, a stored milestone-end review's included, is decided on its run.",
   },
   {
     action:

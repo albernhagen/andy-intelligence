@@ -114,19 +114,6 @@ export abstract class RunReports extends RunWatchdog {
         summary = applied.summary.slice(0, RUN_SUMMARY_MAX);
       }
     }
-    // AI-483: stored as the milestone's review waiting for Andy, or the rejected result fails the run.
-    if (run.step === "milestone-review" && status === "succeeded") {
-      const applied = this.milestoneTasks
-        ? await this.milestoneTasks.applyRun(run, result.output)
-        : { error: "milestone reviews aren't wired on this instance" };
-      if ("error" in applied) {
-        status = "failed";
-        error = applied.error;
-        log("WARNING", "milestone-review result rejected", { runId: run.id, error });
-      } else {
-        summary = applied.summary.slice(0, RUN_SUMMARY_MAX);
-      }
-    }
     // AI-588: stored as the week's system review run, or the rejected result fails the run.
     if (weeklyReviewTypeOf(run.step) && status === "succeeded") {
       const applied = this.weeklyReviews
