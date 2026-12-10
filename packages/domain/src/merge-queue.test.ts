@@ -442,6 +442,7 @@ describe("MergeQueue", () => {
         lease: { holder: "crashed", until },
         mainRed: null,
         mainRerun: null,
+        deployFix: null,
         version: 0,
       },
       0,

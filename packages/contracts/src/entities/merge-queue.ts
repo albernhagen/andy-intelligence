@@ -124,6 +124,24 @@ export const MainRerun = z.object({
 });
 export type MainRerun = z.infer<typeof MainRerun>;
 
+/**
+ * AI-726 (ADR-0251): the fix ticket a failed deploy on the default branch filed, kept on the
+ * repo's queue record so a later deploy's result reads one record, not the project's tickets.
+ * `ticketId` null: a filing is claimed (at `at`) and not done yet; a claim older than
+ * `DEPLOY_FIX_CLAIM_MS` may be taken over.
+ */
+export const DeployFix = z.object({
+  projectId: z.string().min(1).max(100),
+  ticketId: z.string().min(1).max(100).nullable(),
+  key: z.string().min(1).max(40).nullable(),
+  /** The failed deploy run that filed it, or last claimed the filing. */
+  runId: z.string().min(1).max(40),
+  at: Timestamp,
+  /** A later deploy succeeded and the ticket got its one note. */
+  recovered: z.boolean().default(false),
+});
+export type DeployFix = z.infer<typeof DeployFix>;
+
 export const MergeQueueState = z.object({
   /** `owner/name`, lower-cased. */
   repo: z.string().min(3).max(200),
@@ -134,6 +152,8 @@ export const MergeQueueState = z.object({
   mainRed: MainRedHold.nullable().default(null),
   /** The latest re-run round on the default branch (AI-595); null: none. Absent before. */
   mainRerun: MainRerun.nullable().default(null),
+  /** The latest failed deploy's fix ticket (AI-726); null: none. Absent before. */
+  deployFix: DeployFix.nullable().default(null),
   /** Bumped by every write; 0 for a repo with no stored queue. */
   version: z.number().int().nonnegative(),
 });
@@ -146,5 +166,6 @@ export const emptyMergeQueue = (repo: string): MergeQueueState => ({
   lease: null,
   mainRed: null,
   mainRerun: null,
+  deployFix: null,
   version: 0,
 });

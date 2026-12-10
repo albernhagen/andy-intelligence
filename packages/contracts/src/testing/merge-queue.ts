@@ -25,6 +25,7 @@ export function mergeQueueStoreContract(name: string, make: () => Promise<MergeQ
       lease: { holder: "i1", until: "2026-11-23T10:01:00.000Z" },
       mainRed: null,
       mainRerun: null,
+      deployFix: null,
       version,
     });
     const isConflict = (err: unknown) => (err as { code?: string }).code === "conflict";
@@ -36,6 +37,7 @@ export function mergeQueueStoreContract(name: string, make: () => Promise<MergeQ
         lease: null,
         mainRed: null,
         mainRerun: null,
+        deployFix: null,
         version: 0,
       });
     });
