@@ -11,6 +11,7 @@ v1.x screens:
 - **Quota & spend** (per provider gauges with reset times; paid spend vs caps; built: header gauge, banner on warn/pause/unknown).
 - **Project settings** (AI-46, built): `/p/:projectId/settings`, header link; switches explained, saved by PATCH; setup checklist first (AI-95). `/projects` opens the current project's; `/projects/new` adds one.
 - **What's new** (ADR-0121, AI-341): `…/whats-new`, digest exceptions first.
+- **Product** and **Architecture** (AI-739, epic AI-737): two sidebar links, `/p/:id/product` and `/p/:id/architecture`, project-scoped only. Each renders the project's repo-backed sections (AI-738, ADR-0272), the ones agents read first, on the reading layout (`ReadingLayout`: outline, 760 px column, folding). Names live in `apps/web/src/lib/product-pages.ts`.
 - **Tickets** — M1: board, ticket detail with history, runs, PRs, cost. M3 (ADR-0059): status on cards, ticket panel, command palette. M5: filter and group by project. M4: overrides editing; Roadmap (AI-202) and a page per milestone (`/p/:id/m/:milestoneId`, AI-405); work views (ADR-0108): board chips; Work (`/all/work`, `/p/:id/work`, MCP `list_work`, AI-198; no Needs-you chip since AI-545).
 - **Run detail** — built (AI-101): `/p/:projectId/runs/:runId`, opened from Activity; another project's task: not found.
 - **Config** (providers, harnesses, models, tiers, policies; audit log with revert (M4.12); pending approvals).

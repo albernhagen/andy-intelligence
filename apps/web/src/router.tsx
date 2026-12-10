@@ -30,6 +30,7 @@ import { TicketPage } from "@/pages/TicketPage";
 import { WhatsNewPage } from "@/pages/WhatsNewPage";
 import { RoadmapPage } from "@/pages/RoadmapPage";
 import { ReviewsPage } from "@/pages/ReviewsPage";
+import { ArchitecturePage, ProductPage } from "@/pages/DocPage";
 import { MilestonePage } from "@/pages/MilestonePage";
 import { WorkPage } from "@/pages/WorkPage";
 
@@ -160,6 +161,17 @@ const routeTree = rootRoute.addChildren([
     getParentRoute: () => rootRoute,
     path: "/p/$projectId/reviews",
     component: ReviewsPage,
+  }),
+  // Product and Architecture (AI-739): project-scoped only, as each reads one project's repo files.
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/p/$projectId/product",
+    component: ProductPage,
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/p/$projectId/architecture",
+    component: ArchitecturePage,
   }),
   // A milestone's own page (AI-405): by id, as milestones have no readable key.
   createRoute({
