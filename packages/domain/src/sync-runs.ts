@@ -23,6 +23,8 @@ import { DomainError } from "./tickets";
 import { flagForAndy } from "./needs-you-reason";
 import { PLAIN_WRITING_RULE } from "./plain-writing";
 import { repoOfPullRequestUrl } from "./pull-request-sweep";
+import { SyncFlags } from "./sync-flag-clearer";
+import { noLongerConflicts } from "./sync-flags";
 
 /**
  * Sync runs (AI-72, ADR-0083, ADR-0047 "Open PRs fall behind main"). When a project's default
@@ -200,7 +202,11 @@ export class SyncRuns {
     private readonly host: Pick<CodeHost, "getPullRequest" | "headContains"> | null,
     private readonly now: () => Date = () => new Date(),
     private readonly quota: QuotaStore | null = null,
-  ) {}
+  ) {
+    this.flags = new SyncFlags(tracker, host, now);
+  }
+
+  private readonly flags: SyncFlags;
 
   /**
    * The default branch moved (a push, or a PR merged into it): one dispatch tick. Returns false
@@ -268,10 +274,14 @@ export class SyncRuns {
       const pr = await this.openPr(repo, run);
       // AI-607 (ADR-0222): only a conflict GitHub reports wants a sync; a PR behind main merges
       // as is. Still unknown after the host's re-reads: behind main counts, so none is missed.
-      const conflicts =
+      const contains =
         pr && pr.conflicts == null
-          ? (await this.host.headContains(repo, pr.headSha, pr.baseRef)) === false
-          : pr?.conflicts === true;
+          ? await this.host.headContains(repo, pr.headSha, pr.baseRef)
+          : null;
+      const conflicts = pr?.conflicts === true || (pr?.conflicts == null && contains === false);
+      // AI-786: a PR that no longer conflicts drops its stale "update from main stopped" flag.
+      if (pr && noLongerConflicts(pr, contains)) await this.flags.clear(ticket, pr.number);
+      const url = run.links.pullRequest ?? "";
       if (!pr || !conflicts || state.stoppedHeadSha === pr.headSha) {
         // Closed, no conflict, or stopped on this head: nothing wanted.
         if (state.pendingSince || state.waiting || rotate) {
@@ -289,13 +299,13 @@ export class SyncRuns {
         ticketBusy: ticketRuns.some((r) => isInFlight(r, now)),
       });
       if (verdict !== "start") {
-        await this.wait(run, ticket, state, verdict, checked);
+        await this.wait(run, ticket, state, verdict, checked, pr.number);
         continue;
       }
       try {
         const started = await this.runs.startSync(projectId, ticket.id, {
           buildRunId: run.id,
-          pullRequest: run.links.pullRequest!,
+          pullRequest: url,
           number: pr.number,
           branch: pr.headRef,
           headSha: pr.headSha,
@@ -313,7 +323,7 @@ export class SyncRuns {
               : "global_cap"
             : "builds_off";
         log("WARNING", "sync not started", { ticket: ticket.key, reason: err.message });
-        await this.wait(run, ticket, state, reason, checked);
+        await this.wait(run, ticket, state, reason, checked, pr.number);
       }
     }
     const left = Math.max(0, MAX_SYNC_PRS_PER_TICK - all.length);
@@ -452,11 +462,18 @@ export class SyncRuns {
       ) {
         continue;
       }
-      const conflicts =
-        pr.conflicts ?? (await this.host.headContains(repo, pr.headSha, pr.baseRef)) === false;
-      if (conflicts) out.push({ ticket, pr });
+      const contains =
+        pr.conflicts == null ? await this.host.headContains(repo, pr.headSha, pr.baseRef) : null;
+      // AI-786: a session PR that no longer conflicts drops its stale flag.
+      if (noLongerConflicts(pr, contains)) await this.flags.clear(ticket, pr.number);
+      if (pr.conflicts ?? contains === false) out.push({ ticket, pr });
     }
     return out;
+  }
+
+  /** AI-786: a push to an open PR; see `SyncFlags.prPushed`. Never throws. */
+  prPushed(project: Project, repo: string, event: PullRequest): Promise<boolean> {
+    return this.flags.prPushed(project, repo, event);
   }
 
   /**
@@ -482,6 +499,7 @@ export class SyncRuns {
     state: PrSyncState,
     reason: SyncWaitReason,
     checked: Partial<PrSyncState> = {},
+    number: number | null = null,
   ): Promise<void> {
     log("INFO", "sync waits", { ticket: ticket.key, reason });
     const today = this.now().toISOString().slice(0, 10);
@@ -508,7 +526,7 @@ export class SyncRuns {
       this.tracker,
       ticket,
       "sync_cap",
-      `Needs you: the PR has had ${MAX_SYNC_RUNS_PER_PR_PER_DAY} update-from-main tasks in 24 hours and still lacks main. Merge main into it by hand, or wait: the next update from main starts once the 24 hours pass.`,
+      `Needs you: ${number ? `PR #${number}` : "the PR"} has had ${MAX_SYNC_RUNS_PER_PR_PER_DAY} update-from-main tasks in 24 hours and still lacks main. Merge main into it by hand, or wait: the next update from main starts once the 24 hours pass.`,
     );
   }
 

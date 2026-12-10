@@ -1405,11 +1405,6 @@
       "count": 1
     }
   },
-  "packages/domain/src/sync-runs.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
   "packages/domain/src/test-executor.ts": {
     "@typescript-eslint/consistent-type-imports": {
       "count": 1

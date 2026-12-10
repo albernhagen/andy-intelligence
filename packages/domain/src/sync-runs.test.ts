@@ -15,9 +15,9 @@ import {
   MAX_SYNC_RUNS_PER_PR_PER_DAY,
   SyncRuns,
   maySync,
+  sessionStoppedHead,
   pullRequestNumber,
   syncPendingFor,
-  sessionStoppedHead,
   syncsInLastDay,
   syncsOfPrInLastDay,
 } from "./sync-runs";
@@ -366,6 +366,25 @@ describe("SyncRuns", () => {
     });
   });
 
+  it("GivenAStoppedAgentPrThatNoLongerConflicts_WhenATickReadsIt_ThenTheFlagClears", async () => {
+    const pr = await agentPr(40, sha("a"));
+    host.conflictsWithDefault.add(sha("a"));
+    await sync.defaultBranchMoved(projectId);
+    const [run] = await syncRunsOf(pr.ticket.id);
+    await reportSync(run!, { output: syncOutput("checks_failed") });
+
+    // Stopped and still conflicting: the flag stays.
+    await sync.defaultBranchMoved(projectId);
+    expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(true);
+
+    host.conflictsWithDefault.delete(sha("a"));
+    await sync.defaultBranchMoved(projectId);
+    expect((await tracker.getTicket(projectId, pr.ticket.id))!).toMatchObject({
+      needsAttention: false,
+      needsYouReason: null,
+    });
+  });
+
   it("GivenAStopWithManyFiles_WhenReported_ThenTheNoteNamesFiveAndCutsTheRest", async () => {
     const pr = await agentPr(40, sha("a"));
     host.conflictsWithDefault.add(sha("a"));
@@ -494,6 +513,74 @@ describe("SyncRuns", () => {
       host.conflictsWithDefault.add(sha("d"));
       await sync.defaultBranchMoved(projectId);
       expect(await syncRunsOf(pr.ticket.id)).toHaveLength(2);
+    });
+
+    it("GivenAStoppedSessionPrMadeCleanByHand_WhenATickReadsIt_ThenTheConflictFlagIsCleared", async () => {
+      // AI-786: PR 725 kept showing "conflicts" after its thread merged main by hand.
+      const pr = await sessionPr(50, sha("a"));
+      host.conflictsWithDefault.add(sha("a"));
+      await sync.defaultBranchMoved(projectId);
+      const [run] = await syncRunsOf(pr.ticket.id);
+      await reportSync(run!, { output: syncOutput("checks_failed") });
+      expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(true);
+
+      // Still conflicting: the flag stays.
+      await sync.defaultBranchMoved(projectId);
+      expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsYouReason).toMatchObject({
+        cause: "sync_stopped",
+      });
+
+      host.pullRequests.get(50)!.pullRequest.headSha = sha("d");
+      await sync.defaultBranchMoved(projectId);
+      const cleared = (await tracker.getTicket(projectId, pr.ticket.id))!;
+      expect(cleared.needsAttention).toBe(false);
+      expect(cleared.needsYouReason).toBeNull();
+      const comments = (await tracker.listEvents(projectId, pr.ticket.id)).filter(
+        (e) => e.kind === "comment",
+      );
+      expect(comments.at(-1)!.body).toMatch(/PR #50 no longer conflicts with main/);
+      expect(await syncRunsOf(pr.ticket.id)).toHaveLength(1);
+    });
+
+    it("GivenAStoppedSessionPrMadeCleanByAPush_WhenThePushArrives_ThenOneReadClearsTheFlag", async () => {
+      const pr = await sessionPr(50, sha("a"));
+      host.conflictsWithDefault.add(sha("a"));
+      await sync.defaultBranchMoved(projectId);
+      const [run] = await syncRunsOf(pr.ticket.id);
+      await reportSync(run!, { output: syncOutput("conflict_unresolved") });
+      const project = (await tracker.getProject(projectId))!;
+      const event = (await host.getPullRequest(REPO.fullName, 50))!;
+      const withKey = { ...event, bodyFirstLine: `https://ai.example/p/ai/t/${pr.ticket.key}` };
+
+      // Still conflicting: kept.
+      expect(await sync.prPushed(project, REPO.fullName, withKey)).toBe(false);
+      expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(true);
+
+      host.pullRequests.get(50)!.pullRequest.headSha = sha("d");
+      const read = vi.spyOn(host, "getPullRequest");
+      expect(await sync.prPushed(project, REPO.fullName, withKey)).toBe(true);
+      expect(read).toHaveBeenCalledTimes(1);
+      expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(false);
+      // An unflagged ticket costs no read.
+      expect(await sync.prPushed(project, REPO.fullName, withKey)).toBe(false);
+      expect(read).toHaveBeenCalledTimes(1);
+    });
+
+    it("GivenAFlagWithOpenQuestions_WhenThePrIsClean_ThenTheQuestionsStayTheReason", async () => {
+      const pr = await sessionPr(50, sha("a"));
+      host.conflictsWithDefault.add(sha("a"));
+      await sync.defaultBranchMoved(projectId);
+      const [run] = await syncRunsOf(pr.ticket.id);
+      await reportSync(run!, { output: syncOutput("conflict_unresolved") });
+      await tracker.askQuestion(projectId, pr.ticket.id, { text: "Keep both rules?" }, "system");
+      expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsYouReason).toMatchObject({
+        cause: "sync_stopped",
+      });
+      host.pullRequests.get(50)!.pullRequest.headSha = sha("d");
+      await sync.defaultBranchMoved(projectId);
+      const ticket = (await tracker.getTicket(projectId, pr.ticket.id))!;
+      expect(ticket.needsAttention).toBe(true);
+      expect(ticket.needsYouReason).toMatchObject({ cause: "questions" });
     });
 
     it("GivenASyncedMerge_WhenReported_ThenTheRunRecordsThePushToTheSessionBranch", async () => {

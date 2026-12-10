@@ -222,7 +222,7 @@ describe("PullRequestTickets", () => {
     });
 
     /** AI-1 in review, flagged `cause` with `note`. */
-    async function flaggedInReview(cause: "merge_failed" | "todo", note: string) {
+    async function flaggedInReview(cause: "merge_failed" | "sync_stopped" | "todo", note: string) {
       const t = await ticketAt("ready_for_review");
       await service.flag(project.id, t.id, "system", { cause, note });
       return t;
@@ -255,6 +255,17 @@ describe("PullRequestTickets", () => {
       const result = await verifying.apply(prEvent("closed", { state: "merged" }), project);
       expect(result.unflagged).toBeUndefined();
       expect(await reload(t)).toMatchObject({ stage: "verifying", needsAttention: true });
+    });
+
+    it("GivenAnUpdateFromMainStopOnThisPr_WhenItMerges_ThenTheConflictFlagIsCleared", async () => {
+      // AI-786: a merged PR conflicts with nothing.
+      const t = await flaggedInReview(
+        "sync_stopped",
+        "Update from main stopped on PR #70 (a conflict it couldn't resolve).",
+      );
+      const result = await verifying.apply(prEvent("closed", { state: "merged" }), project);
+      expect(result.unflagged).toBe(true);
+      expect((await reload(t)).needsAttention).toBe(false);
     });
 
     it("GivenAnotherCause_WhenThePrMerges_ThenTheFlagStays", async () => {
