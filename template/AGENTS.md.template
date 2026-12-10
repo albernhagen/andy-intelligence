@@ -49,7 +49,7 @@ No shared lists: a new entry (feature, ADR, security area) is a new file, never 
 - A web app's Playwright specs are the `e2e` check: a failed assertion fails, screenshots never do. List the web app's folders and its test folders in `.github/e2e-paths` so PRs elsewhere skip it.
 - Pin third-party GitHub Actions to commit SHAs. Never use `pull_request_target`. Give workflows the fewest permissions that work.
 - Anything that can scale or spend needs an explicit cap.
-- UI, API and docs: only `docs/glossary.md` terms (lint: `glossary` option).
+- UI, API and docs: only `docs/glossary.md` terms (one file each in `docs/glossary/`; lint: `glossary` option).
 
 ## Reviews
 
