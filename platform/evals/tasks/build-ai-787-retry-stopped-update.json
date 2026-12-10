@@ -2,7 +2,7 @@
   "id": "build-ai-787-retry-stopped-update",
   "step": "build",
   "project": "AI",
-  "why": "A rule change that needs a new ADR, docs and a stored marker so a retry happens once: tests whether the agent ships the docs with the code and avoids a retry loop.",
+  "why": "A stop rule that must retry once and never loop: the hidden tests check the 24-hour retry and that a second stop on the same head is final. The ADR and docs the ticket asks for aren't graded.",
   "baseSha": "2a4f221e14d454cb7a786c94c5a0f49e6c3ac8cc",
   "knownGoodSha": "39f6ccbc0ba6536f5973b849ef6b58d8f811845b",
   "ticket": {
