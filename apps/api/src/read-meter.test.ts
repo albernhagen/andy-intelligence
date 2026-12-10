@@ -12,7 +12,7 @@ import { ClientMetadataResolver } from "./mcp/client-metadata";
 import { mcpCaller } from "./mcp/test-client";
 import { ownerOnlyAccess } from "./project-access";
 import { measureReads, meterReads } from "./read-meter";
-import { METERED_READS } from "./services";
+import { ALL_PROJECTS_WRITES, METERED_READS, NOT_SHOWN_WRITES } from "./services";
 
 const PUBLIC_URL = "https://control-plane.example.run.app";
 
@@ -73,6 +73,25 @@ function logs(): Record<string, unknown>[] {
 
 describe("read meter (AI-315)", () => {
   afterEach(() => vi.restoreAllMocks());
+
+  const ALL_PROJECTS_FAKES: Record<keyof typeof ALL_PROJECTS_WRITES, string> = {
+    milestones: "InMemoryMilestoneStore",
+    milestoneReviews: "InMemoryMilestoneReviewStore",
+    epicBreakdowns: "InMemoryEpicBreakdownStore",
+    configChanges: "InMemoryConfigChangeStore",
+  };
+  for (const [key, writes] of Object.entries(ALL_PROJECTS_WRITES)) {
+    it(`GivenThe${key}Store_WhenItsMethodsAreChecked_ThenEachIsAReadACountedWriteOrNamedAsNotShown`, () => {
+      // AI-708: a write left out leaves the cached roadmap or config-change list stale.
+      const k = key as keyof typeof ALL_PROJECTS_WRITES;
+      const methods = methodsOf(ALL_PROJECTS_FAKES[k]);
+      for (const w of writes) expect(methods, `${key}.${w}`).toContain(w);
+      // `transition` is the config-change fake's own helper, not a method of the port.
+      const known = new Set<string>([...writes, ...(NOT_SHOWN_WRITES[k] ?? []), "transition"]);
+      const unlisted = methods.filter((m) => !READ_NAME.test(m) && !known.has(m));
+      expect(unlisted, `${key}: writes missing from ALL_PROJECTS_WRITES`).toEqual([]);
+    });
+  }
 
   for (const [key, reads] of Object.entries(METERED_READS)) {
     const className = FAKES[key as keyof typeof METERED_READS];
