@@ -680,6 +680,9 @@ export const BUILD_LIMITS = {
   releaseNoteField: 400,
   /** Packages one ticket's plan may name for the trusted install step (AI-386, ADR-0156). */
   maxPackages: PACKAGE_LIMITS.maxPackages,
+  /** The pre-push review's finding counts and the findings it left open (AI-724). */
+  maxReviewCount: 100,
+  maxReviewOpen: 10,
 } as const;
 
 export const BuildPlan = z.strictObject({
@@ -712,6 +715,17 @@ export const BuildReleaseNote = z.strictObject({
 });
 export type BuildReleaseNote = z.infer<typeof BuildReleaseNote>;
 
+/**
+ * The build's review of its own diff before it stopped (AI-724, `pre-push-review.md`): how many
+ * findings it raised, how many it fixed, and each one left open with the reason.
+ */
+export const BuildSelfReview = z.strictObject({
+  findings: z.number().int().min(0).max(BUILD_LIMITS.maxReviewCount),
+  fixed: z.number().int().min(0).max(BUILD_LIMITS.maxReviewCount),
+  open: z.array(capped(BUILD_LIMITS.item)).max(BUILD_LIMITS.maxReviewOpen),
+});
+export type BuildSelfReview = z.infer<typeof BuildSelfReview>;
+
 export const BuildOutput = z.strictObject({
   summary: capped(BUILD_LIMITS.summary),
   plan: BuildPlan,
@@ -731,6 +745,8 @@ export const BuildOutput = z.strictObject({
   deletePaths: z.array(capped(BUILD_LIMITS.path)).max(BUILD_LIMITS.maxDeletes).default([]),
   /** AI-663: the PR's release note; absent on results written before it (a title note stands in). */
   releaseNote: BuildReleaseNote.optional(),
+  /** AI-724: the pre-push review; absent on results written before it. */
+  selfReview: BuildSelfReview.optional(),
   /** AI-669 (ADR-0241): what in its environment stopped it; optional, read leniently. */
   blockers: ResultBlockers,
 });

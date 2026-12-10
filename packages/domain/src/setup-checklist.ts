@@ -66,6 +66,7 @@ export const BASELINE_FILES = [
   ".claude/settings.json",
   "scripts/format-edited-file.mjs",
   "docs/plain-writing.md",
+  "docs/pre-push-review.md",
 ] as const;
 
 /**

@@ -1,6 +1,6 @@
 # /ship-pr — take a finished change to a PR Andy can merge
 
-Procedure for a session (Andy's, a coordinator's worker, any harness) that has a change ready in this repo (ADR-0032: substance here, thin skill per harness; AI-440). Agent tasks on the executor follow [`build.md`](build.md) instead.
+Procedure for any session with a change ready in this repo (ADR-0032, AI-440). Agent tasks on the executor follow [`build.md`](build.md) instead.
 
 ## Rules
 
@@ -17,8 +17,8 @@ Procedure for a session (Andy's, a coordinator's worker, any harness) that has a
 3. **Docs.** Update what the change touches in the same PR (the table in the root `AGENTS.md`).
 4. **Description.** Write it to a file from `.github/pull_request_template.md`: the ticket link `https://ai.andybernhagen.com/p/<project>/t/<KEY>` first (after any attribution lines your harness requires; the app skips leading HTML comments and a "_Requested by …_" line), then the release-note block (`What changed:` ≤ 25 words, `How it works:` ≤ 45, optional `Needs you:` ≤ 25), here a `Catch-up:` id from `platform/baseline/catch-up.json` or `none`, every heading filled in, every docs box ticked or marked n/a.
 5. **Check.** `pnpm ready --body <file>` runs every local check CI's `check` runs, plus the description. It runs every step even after one fails. Fix, then re-run only what failed: `pnpm ready --only <steps>`.
-6. **Open.** Unfinished: open it as a draft (ADR-0223). `git push -u origin <branch>`, then open the PR into `main`, titled `<KEY>: <ticket title>`, with the file as its body. Then, each as its own call and best effort: assign `albernhagen`, request his review. The ticket moves to Ready for review on its own. In a cloud session only `gh api` (REST) works: commands in [`coordinating-sessions.md`](../../docs/runbooks/coordinating-sessions.md) ("Brief paragraph for a cloud worker").
-7. **Screens.** Changed a screen: nothing to refresh; see "Screenshots" below.
+6. **Review.** Before the first push, follow [`pre-push-review.md`](pre-push-review.md): a fresh reader on your diff, fix its blockers and should-fixes, count them in How verified.
+7. **Open.** Unfinished: open it as a draft (ADR-0223). `git push -u origin <branch>`, then open the PR into `main`, titled `<KEY>: <ticket title>`, with the file as its body. Then, each as its own call and best effort: assign `albernhagen`, request his review. The ticket moves to Ready for review on its own. In a cloud session only `gh api` (REST) works: commands in [`coordinating-sessions.md`](../../docs/runbooks/coordinating-sessions.md) ("Brief paragraph for a cloud worker").
 8. **Watch.** Read the head commit's check runs until every one has finished (subscribe to the PR's events where your harness can; otherwise wait and read again, never a loop or timer). A red check: read its log, fix it in a commit, push, and re-run locally only what failed. The security review and the adversarial review each count only when their comment's `reviewed-sha` is your head.
 9. **Findings.** Answer every review finding: fix it in a commit and reply "fixed in `<sha>`", or say why not. Only a fix clears a `blocker`. Ask Andy for `review-accepted` or `security-accepted` only when you truly disagree, with your reason ([`adversarial-review.md`](../../docs/runbooks/adversarial-review.md)).
 10. **Conflict with `main`.** `git fetch origin main && git merge origin/main`, `pnpm ready`, push. Then step 8 again. Merely behind: nothing (ADR-0222).
