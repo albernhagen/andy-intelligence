@@ -37,7 +37,11 @@ export interface RunEndWake {
   listProjects: () => Promise<readonly Pick<Project, "id" | "lastDispatch">[]>;
   /** Runs in flight across all projects, now. */
   globalActive: () => Promise<number>;
-  /** The cap across projects at the quota level now (AI-722: `globalCap`). */
+  /**
+   * The cap across projects at the freeing project's quota level (AI-722: `globalCap`). Only a
+   * hint for how far to walk: each woken project's own check (`mayDispatch`, `RunService.start`)
+   * applies its own cap, so a project whose routing reads lower just declines the slot.
+   */
   globalCap: () => Promise<number>;
   /** Dispatches one project; `wakeWaiters` asks it to wake build waiters itself. Never throws. */
   dispatch: (projectId: string, wakeWaiters: boolean) => Promise<void>;
