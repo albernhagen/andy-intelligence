@@ -26,7 +26,7 @@ pre-commit:
 # Pre-push runs only the tests the branch can affect, so parallel worktrees pushing at once don't
 # starve each other (ADR-0113). vitest --changed follows imports from every file that differs from
 # origin/main; a changed package.json or vitest config reruns everything. CI still runs the full
-# suite and gates every merge. Without an origin/main ref, the full suite runs here.
+# suite and gates every merge. Without an origin/main ref, or a merge base with it (shallow clone), the full suite runs here.
 #
 # AI-219: the test run (1) regenerates the package barrels itself, so it never reads ones a merge
 # left stale while `typecheck` (in parallel) is still regenerating them, and (2) caps Vitest at a
@@ -41,7 +41,9 @@ pre-push:
       run: |
         # Carried to managed projects (platform/baseline): only repos with generated barrels regen.
         if [ -f scripts/gen-exports.mjs ]; then node scripts/gen-exports.mjs; fi
-        if git rev-parse --verify --quiet origin/main >/dev/null; then
+        # AI-426: a shallow clone can have origin/main but no merge base with HEAD; vitest --changed
+        # then fails with "no merge base". Run the full suite instead.
+        if git rev-parse --verify --quiet origin/main >/dev/null && git merge-base origin/main HEAD >/dev/null 2>&1; then
           pnpm exec vitest run --changed origin/main --passWithNoTests --maxWorkers=25%
         else
           pnpm test --maxWorkers=25%
