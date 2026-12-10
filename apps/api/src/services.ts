@@ -11,6 +11,7 @@ import {
   MergeHoldReader,
   MainCheckReruns,
   MainFixes,
+  DeployFixes,
   PlatformFixes,
   MergeQueue,
   ProjectService,
@@ -171,6 +172,8 @@ export interface Services extends Required<ToolServices> {
   syncer: SyncRuns;
   /** Fix runs for agent PRs whose required checks failed (AI-443, ADR-0178). */
   fixer: CiFixRuns;
+  /** AI-726 (ADR-0251): a failed deploy on main files its fix ticket; null without GitHub. */
+  deployFixes: DeployFixes | null;
   /** The merge queue per repo (AI-110), shared by the gate and `merge_pr`; null without GitHub. */
   mergeQueue: MergeQueue | null;
   /** Per-project baseline configs (AI-582, ADR-0217): read by drift, update PRs and rollout. */
@@ -689,6 +692,17 @@ export function createServices(raw: AppDeps): Services {
           runs,
           now,
         ),
+      )
+    : null;
+  // AI-726 (ADR-0251): a failed deploy on main files its fix like a red main (shared cap).
+  const deployFixes = connection
+    ? new DeployFixes(
+        new ConnectedCodeHost(connection),
+        deps.tracker,
+        () => ticketService,
+        runs,
+        mergeQueues,
+        now,
       )
     : null;
   // AI-220: MCP `merge_pr`, through the connected host with the gate's findings source.
@@ -1234,6 +1248,7 @@ export function createServices(raw: AppDeps): Services {
     claims,
     syncer,
     fixer,
+    deployFixes,
     mergeQueue,
     epicMode,
     dispatchNext,

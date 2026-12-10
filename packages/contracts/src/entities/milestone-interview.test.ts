@@ -52,7 +52,7 @@ describe("milestone interview schemas", () => {
     expect(schema).toMatchObject({
       type: "object",
       additionalProperties: false,
-      required: ["summary", "spec", "epics", "questions"],
+      required: ["overview", "summary", "spec", "epics", "questions"],
     });
     expect(JSON.stringify(schema)).toContain("stories");
     expect(JSON.stringify(schema).length).toBeLessThan(6_000);
@@ -62,6 +62,19 @@ describe("milestone interview schemas", () => {
     expect(MilestoneInterviewProposal.safeParse(proposal).success).toBe(true);
     expect(MilestoneInterviewProposal.safeParse({ ...proposal, epics: [] }).success).toBe(true);
     expect(milestoneInterviewStoryCount(MilestoneInterviewProposal.parse(proposal))).toBe(2);
+  });
+
+  it("GivenAnOverview_ThenItIsKept_AndAnOlderDraftWithoutOneStillParses", () => {
+    const overview = {
+      what: "Runs log.",
+      why: "Andy tracks load.",
+      how: "Form first, then charts.",
+    };
+    expect(MilestoneInterviewProposal.parse({ ...proposal, overview }).overview).toEqual(overview);
+    expect(MilestoneInterviewProposal.parse(proposal).overview).toBeUndefined();
+    expect(
+      MilestoneInterviewProposal.safeParse({ ...proposal, overview: { what: "x" } }).success,
+    ).toBe(false);
   });
 
   it("GivenABadProposal_ThenItIsRefused", () => {

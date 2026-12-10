@@ -1,16 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useRouterState } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type {
-  BreakdownOverview as BreakdownOverviewLines,
-  BreakdownQuestion,
-  EpicBreakdown,
-  Question,
-} from "@andy/contracts";
+import type { BreakdownQuestion, EpicBreakdown, Question } from "@andy/contracts";
 import { breakdownQuestionPlacement } from "@andy/domain";
 import { RejectControls } from "@/components/ProjectPlan";
 import { QuestionCard } from "@/components/QuestionCard";
 import { QueryError } from "@/components/Status";
+import { draftedTicketRow } from "@/components/tickets/DraftedTicketRow";
+import { WhatWhyHow } from "@/components/tickets/WhatWhyHow";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -108,7 +105,7 @@ export function WaitingDraft({
   const { overview, summary } = breakdown.proposal;
   return (
     <div className="space-y-3 text-sm">
-      <BreakdownOverview overview={overview} epicOutcome={epicOutcome} />
+      <WhatWhyHow overview={overview} fallbackWhat={epicOutcome} />
       <QuestionsOverview asked={asked} jump={jump} />
       {redraft}
       {overview ? (
@@ -144,45 +141,6 @@ export function WaitingDraft({
         onSentBack={onSentBack}
       />
     </div>
-  );
-}
-
-/**
- * What the epic delivers, why it matters and how the tickets get there (AI-636), read before any
- * ticket. A draft written before overviews shows the epic's outcome as What; its summary follows.
- */
-export function BreakdownOverview({
-  overview,
-  epicOutcome,
-}: {
-  overview: BreakdownOverviewLines | undefined;
-  epicOutcome: string | null;
-}) {
-  const lines: [string, string][] = overview
-    ? [
-        ["What", overview.what],
-        ["Why", overview.why],
-        ["How", overview.how],
-      ]
-    : epicOutcome
-      ? [["What", epicOutcome]]
-      : [];
-  if (lines.length === 0) return null;
-  return (
-    <section aria-label="Overview" className="rounded-md border border-border bg-raised p-3">
-      <dl className="grid gap-x-3 gap-y-2 sm:grid-cols-[4rem_1fr]">
-        {lines.map(([term, text]) => (
-          <div key={term} className="contents">
-            <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground sm:pt-0.5">
-              {term}
-            </dt>
-            <dd className="wrap-anywhere">
-              <InlineMarkdown>{text}</InlineMarkdown>
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </section>
   );
 }
 
@@ -345,47 +303,15 @@ function DraftedTickets({
     const mine = [...here, ...elsewhere];
     const open = mine.filter(isOpen);
     const requiredOpen = open.filter((a) => a.drafted?.required).length;
-    return {
+    return draftedTicketRow({
       id: rowId(i),
-      number: i + 1,
-      title: t.title,
-      type: t.type,
-      size: t.size,
-      body: t.body,
+      ticket: t,
+      index: i,
+      siblings: tickets,
       attention: requiredOpen > 0,
       badges: mine.length > 0 && <QuestionCount open={open.length} required={requiredOpen} />,
-      blockedBy:
-        t.blockedBy.length > 0
-          ? `Blocked by ${t.blockedBy.map((b) => `${b + 1}.`).join(", ")}`
-          : undefined,
-      details: (
+      extra: (
         <>
-          <p className="text-xs text-muted-foreground">
-            Size {t.size}: <InlineMarkdown>{t.sizeReason}</InlineMarkdown>
-          </p>
-          <Markdown breaks className="wrap-anywhere">
-            {t.body}
-          </Markdown>
-          <div>
-            <h5 className="text-xs font-medium text-muted-foreground">Acceptance criteria</h5>
-            <ul aria-label="Acceptance criteria" className="list-disc space-y-0.5 pl-5">
-              {t.acceptanceCriteria.map((c, j) => (
-                <li key={j} className="wrap-anywhere">
-                  <InlineMarkdown>{c}</InlineMarkdown>
-                </li>
-              ))}
-            </ul>
-          </div>
-          {t.touches.length > 0 && (
-            <p className="text-xs text-muted-foreground wrap-anywhere">
-              Touches: {t.touches.join(", ")}
-            </p>
-          )}
-          {t.blockedBy.length > 0 && (
-            <p className="text-xs text-muted-foreground">
-              Blocked by: {t.blockedBy.map((b) => ticketName(breakdown, b)).join("; ")}
-            </p>
-          )}
           {mine.length > 0 && (
             <div
               role="group"
@@ -417,7 +343,7 @@ function DraftedTickets({
           )}
         </>
       ),
-    };
+    });
   });
   return <TicketRows rows={rows} label="Drafted tickets" state={state} />;
 }

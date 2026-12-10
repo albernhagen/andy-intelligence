@@ -68,6 +68,32 @@ describe("Plan tree (AI-621)", () => {
     expect(screen.queryByRole("complementary", { name: /^Next decision/ })).toBeNull();
   });
 
+  it("GivenAnEpicWithTickets_WhenItsPaneOpens_ThenItListsThemAsLinkedRows_AndAnEmptyEpicListsNone", async () => {
+    const { harness, epic, empty, ticket } = await seeded();
+
+    // AI-637: the pane lists the epic's tickets as the shared rows, each linking to its ticket.
+    await harness.router.navigate({ href: `/p/ai/roadmap?sel=${epic.key}` });
+    const pane = await screen.findByRole(
+      "complementary",
+      { name: `Next decision: ${epic.key}: Tree epic` },
+      PAGE_LOAD,
+    );
+    const region = await within(pane).findByRole("region", { name: `Tickets of ${epic.key}` });
+    const rows = await within(region).findByRole("list", { name: "Tickets of this epic" });
+    const link = within(rows).getByRole("link", { name: `${ticket.key}: Tree ticket` });
+    expect(link.getAttribute("href")).toBe(`/p/ai/t/${ticket.key}`);
+
+    await harness.router.navigate({ href: `/p/ai/roadmap?sel=${empty.key}` });
+    const emptyPane = await screen.findByRole(
+      "complementary",
+      { name: `Next decision: ${empty.key}: Empty epic` },
+      PAGE_LOAD,
+    );
+    await within(emptyPane).findByRole("button", { name: "Draft tickets" }, PAGE_LOAD);
+    expect(within(emptyPane).queryByRole("region", { name: `Tickets of ${empty.key}` })).toBeNull();
+    expect(within(emptyPane).queryByRole("heading", { name: "Tickets" })).toBeNull();
+  });
+
   it("GivenTheTree_WhenAndyPicksAnEpicOrAMilestone_ThenThePaneFollowsAndTheUrlSaysWhich", async () => {
     const { harness, epic } = await seeded();
 
