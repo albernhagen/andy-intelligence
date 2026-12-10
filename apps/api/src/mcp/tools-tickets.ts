@@ -11,6 +11,7 @@ import {
   type Worker,
   type Run as AgentTask,
   type EpicBreakdown,
+  type WhyYou,
 } from "@andy/contracts";
 import {
   DomainError,
@@ -32,6 +33,11 @@ import {
   latestPullRequestLink,
   type InboxCard,
   type TicketStatus,
+  requiredOpenOf,
+  whyContext,
+  whyYou,
+  type WhyContext,
+  type WhyYouItem,
 } from "@andy/domain";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -323,6 +329,7 @@ export async function listNeedsMe(deps: ToolDeps) {
     { startBumps: true },
   );
   const { inbox, projectPlans, milestoneInterviews, milestoneReviews } = waiting;
+  const why = await whyYouReader(deps);
   const { active, stale } = inboxCards(inbox);
   const ordered = [...active, ...stale];
   const repos = reposReader(deps);
@@ -345,6 +352,9 @@ export async function listNeedsMe(deps: ToolDeps) {
         statusLine: detailed ? await lineFor(deps, ticket, tickets, card.questions.length) : null,
         questions: card.questions.map(questionView(ticket?.key ?? null)),
         plan: detailed && card.questions.length === 0 ? await planWaiting(deps, ticket) : null,
+        ...(ticket
+          ? why(card.projectId, { type: "ticket", ticket, openQuestions: card.questions.length })
+          : {}),
       };
     }),
   );
@@ -372,10 +382,17 @@ export async function listNeedsMe(deps: ToolDeps) {
   // the breakdown (`questions`), and it has no card of its own.
   const breakdownEpics = new Set(withLinks.map((w) => w.epicId));
   const linkedCards = allCards.filter((_, i) => !breakdownEpics.has(ordered[i]?.ticketId ?? ""));
-  const epicBreakdowns = withLinks.map((w) => ({
-    ...w,
-    questions: allCards[ordered.findIndex((c) => c.ticketId === w.epicId)]?.questions ?? [],
-  }));
+  const epicBreakdowns = withLinks.map((w) => {
+    const questions = allCards[ordered.findIndex((c) => c.ticketId === w.epicId)]?.questions ?? [];
+    const open = new Set(questions.map((q) => q.id));
+    const requiredOpen = requiredOpenOf(w.breakdown, open);
+    return {
+      ...w,
+      questions,
+      ...why(w.projectId, { type: "breakdown", breakdown: w.breakdown, requiredOpen }),
+    };
+  });
+  const security = { type: "security" } as const;
   return {
     // The same numbers as the header, side nav, inbox heading and What's next: one per inbox row
     // with an action (AI-347, AI-478, AI-539).
@@ -384,23 +401,85 @@ export async function listNeedsMe(deps: ToolDeps) {
     // Every open question, a waiting breakdown's included.
     questions: allCards.flatMap((c) => c.questions),
     tickets: await withWorkers(deps, inbox.tickets),
-    projectPlans,
+    // AI-721: every item below carries `whyYou` while its project's Autopilot is on.
+    projectPlans: projectPlans.map((p) => ({ ...p, ...why(p.projectId, { type: "plan" }) })),
     // AI-383: epics' drafted tickets waiting for approve_epic_breakdown or reject_epic_breakdown.
     epicBreakdowns,
     // AI-485: milestone interviews whose questions wait; answer with milestone_interview_answer.
-    milestoneInterviews,
+    milestoneInterviews: milestoneInterviews.map((m) => ({
+      ...m,
+      ...why(m.projectId, { type: "milestone" }),
+    })),
     // AI-483: milestone reviews with findings to decide, or a failure; read with milestone_review.
-    milestoneReviews,
+    milestoneReviews: milestoneReviews.map((m) => ({
+      ...m,
+      ...why(m.projectId, { type: "milestone" }),
+    })),
     // AI-218: the same list as the inbox's "Waiting for your merge".
-    waitingMerges: waiting.waitingMerges,
+    waitingMerges: {
+      ...waiting.waitingMerges,
+      merges: waiting.waitingMerges.merges.map((m) => ({
+        ...m,
+        ...why(m.projectId, { type: "merge", reasons: m.reasons }),
+      })),
+    },
     // AI-498: the same list as the inbox's "Security alerts"; AI-514: `groups` are its rows.
-    dependencyAlerts: waiting.dependencyAlerts,
+    dependencyAlerts: {
+      ...waiting.dependencyAlerts,
+      groups: waiting.dependencyAlerts.groups.map((g) => ({
+        ...g,
+        ...why(g.projectId, security),
+      })),
+      problems: waiting.dependencyAlerts.problems.map((p) => ({
+        ...p,
+        ...why(p.projectId, security),
+      })),
+    },
     // AI-591: the inbox's "Reviews" rows: a weekly type's Run now is run_system_review.
-    systemReviewAlerts: waiting.systemReviewAlerts,
+    systemReviewAlerts: waiting.systemReviewAlerts.map((r) => ({
+      ...r,
+      ...why(r.projectId, security),
+    })),
     // AI-539: pending config proposals (accept_config_change / reject_config_change) and a new
     // project's epics with no stories yet (start_epic_breakdown), as the inbox lists them.
-    configProposals: waiting.configProposals,
-    epicsToBreakDown: waiting.epicsToBreakDown,
+    configProposals: waiting.configProposals.map((c) => ({
+      ...c,
+      ...why(c.projectId, { type: "config_change", change: c }),
+    })),
+    epicsToBreakDown: waiting.epicsToBreakDown.map((e) => ({
+      ...e,
+      ...why(e.projectId, { type: "epic_to_break_down" }),
+    })),
+  };
+}
+
+/**
+ * "Why you" for `list_needs_me` (AI-721): each project's Autopilot switch and log, read once per
+ * call (one log read per project with Autopilot on); an unreadable log shows no line.
+ */
+async function whyYouReader(deps: ToolDeps) {
+  const contexts = new Map<string, WhyContext>();
+  const autopilot = deps.autopilot;
+  if (autopilot) {
+    const now = new Date();
+    const projects = (await deps.tracker.listProjects()).filter((p) => p.autopilot);
+    await Promise.all(
+      projects.map(async (p) => {
+        try {
+          const view = await autopilot.view(p.id);
+          if (view.enabled) contexts.set(p.id, whyContext(true, view, now));
+        } catch {
+          // Left out: the item shows no "Why you" rather than a wrong one.
+        }
+      }),
+    );
+  }
+  // Spread into an item: `whyYou` only while its project's Autopilot is on, so with it off every
+  // list reads exactly as the inbox route's.
+  return (projectId: string | null, item: WhyYouItem): { whyYou?: WhyYou } => {
+    const ctx = projectId ? contexts.get(projectId) : undefined;
+    const why = ctx ? whyYou(item, ctx) : null;
+    return why ? { whyYou: why } : {};
   };
 }
 

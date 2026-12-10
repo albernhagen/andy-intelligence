@@ -190,6 +190,7 @@ describe("buildDigest handover text", () => {
   } as unknown as Ticket;
   const data: DigestData = {
     project: {
+      id: "ai",
       key: "AI",
       paused: false,
       runsAtOnce: 2,

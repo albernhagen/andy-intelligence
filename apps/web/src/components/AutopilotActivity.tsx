@@ -1,4 +1,5 @@
 import type { AutopilotAction } from "@andy/contracts";
+import { AUTOPILOT_KIND_TEXT } from "@andy/domain";
 import { QueryError } from "@/components/Status";
 import { TicketKey } from "@/components/TicketKey";
 import { errorText } from "@/lib/api";
@@ -8,16 +9,8 @@ import { dateTime } from "@/lib/format";
 const button =
   "rounded-md border border-border bg-background px-2 py-0.5 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50 max-sm:min-h-11 max-sm:px-3";
 
-/** What each kind of action did, in words. */
-const KIND_TEXT: Record<AutopilotAction["kind"], string> = {
-  accept_config_change: "Accepted config proposal",
-  reject_config_change: "Rejected config proposal",
-  restart_task: "Started a failed task again",
-  end_no_change: "Moved to Done, nothing to change",
-  send_back_no_change: "Sent back to refine, nothing to change",
-  move_to_done: "Moved to Done",
-  approve_breakdown: "Approved epic breakdown",
-};
+/** What each kind of action did, in words (shared with the digests, AI-721). */
+const KIND_TEXT = AUTOPILOT_KIND_TEXT;
 
 /** A ticket or epic breakdown action's subject title is `KEY: title` (AI-718, AI-720): the key is a link. */
 const KEYED = /^([A-Z][A-Z0-9]{0,9}-\d+): (.*)$/s;

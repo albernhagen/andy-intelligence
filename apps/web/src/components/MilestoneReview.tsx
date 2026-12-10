@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { unwrap, useApi } from "@/lib/api";
 import { useLivePoll } from "@/lib/live";
 import { Markdown, InlineMarkdown } from "@/components/Markdown";
+import { WhyYou } from "@/components/inbox/WhyYou";
 
 /**
  * A milestone's end review (AI-483, ADR-0200), on its page: one starts by itself when the
@@ -346,6 +347,7 @@ export function MilestoneReviewsWaiting({ projectId }: { projectId?: string }) {
               <InlineMarkdown noLinks className="text-xs text-muted-foreground">
                 {w.reason}
               </InlineMarkdown>
+              <WhyYou projectId={w.projectId} item={{ type: "milestone" }} />
             </Link>
           </li>
         ))}

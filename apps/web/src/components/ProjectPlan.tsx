@@ -11,6 +11,7 @@ import { kickAutoPlan } from "@/lib/auto-plan-kick";
 import { useLivePoll } from "@/lib/live";
 import { useMilestones } from "@/lib/queries";
 import { Markdown, InlineMarkdown } from "@/components/Markdown";
+import { WhyYou } from "@/components/inbox/WhyYou";
 
 /**
  * Project plans (AI-108, AI-65): a new project's milestones, proposed from the plan-project
@@ -147,6 +148,7 @@ export function ProjectPlansWaiting({ projectId }: { projectId?: string }) {
           <h3 className="text-sm font-medium">
             {w.key}: {w.name}: plan waiting for you
           </h3>
+          <WhyYou projectId={w.projectId} item={{ type: "plan" }} />
           <WaitingPlan projectId={w.projectId} plan={w.plan} />
         </article>
       ))}

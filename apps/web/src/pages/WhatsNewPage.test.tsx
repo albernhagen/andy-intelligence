@@ -123,3 +123,39 @@ describe("What's new page", () => {
     expect(screen.queryByRole("link", { name: "What's new" })).toBeNull();
   });
 });
+
+/** AI-721: Autopilot's choices of the last 24 hours, each linked, with Undo in Settings. */
+describe("What's new: Autopilot's choices", () => {
+  it("GivenAutopilotActedToday_WhenThePageOpens_ThenItsChoicesAreListedWithWhereToUndo", async () => {
+    const h = renderApp("/p/ai/whats-new");
+    await h.tracker.createProject({ name: "Andy Intelligence", key: "AI" });
+    await h.autopilotLog.update("ai", () => ({
+      state: {
+        actions: [
+          {
+            id: "a1",
+            projectId: "ai",
+            kind: "move_to_done",
+            subject: { type: "ticket", id: "t7", title: "AI-7: Stuck one" },
+            reason: "Moved to Done: it sat in Verifying for over 2 hours.",
+            at: hoursAgo(1),
+            pullRequest: null,
+            undoneAt: null,
+            undoneBy: null,
+          },
+        ],
+      },
+      result: null,
+    }));
+    await h.queryClient.invalidateQueries();
+
+    const section = await screen.findByRole("region", { name: "Autopilot's choices" });
+    expect(
+      within(section).getByRole("link", { name: "Moved to Done: AI-7: Stuck one" }),
+    ).toHaveProperty("pathname", "/p/ai/t/AI-7");
+    expect(within(section).getByText(/sat in Verifying/)).toBeTruthy();
+    expect(
+      within(section).getByRole("link", { name: "Review or undo in Settings" }),
+    ).toHaveProperty("hash", "#automation");
+  });
+});

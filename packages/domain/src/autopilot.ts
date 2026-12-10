@@ -27,7 +27,8 @@ import { AUTOPILOT_ACTOR, requireCan } from "./permissions";
  * per project per day and per pass (ADR-0191). This slice (AI-717) decides config proposals by
  * their recommendation; AI-718 adds failed-task restarts (`AutopilotTasks`); AI-719 moves
  * move-to-Done flags and settles reasonless ones; AI-720 approves complete epic breakdowns
- * (`AutopilotDrafts`).
+ * (`AutopilotDrafts`); AI-721 says on every other item why it waits (`autopilot-why.ts`) and
+ * lists the day's actions in the digests (`autopilot-digest.ts`).
  */
 
 /** Caps on automatic actions (ADR-0191: automatic work is capped). */
@@ -38,7 +39,7 @@ export const AUTOPILOT_LIMITS = {
   perPass: 5,
 } as const;
 
-/** Why Autopilot left an item for Andy, as one sentence for the item (AI-721 shows it). */
+/** Why Autopilot left an item for Andy, as one sentence for the item (AI-721: "Why you"). */
 export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
   off: "Autopilot is off for this project.",
   no_recommendation: "Nothing recommends one choice over another, so the choice is yours.",
@@ -61,6 +62,20 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
     "It has a required question only you can answer; once you answer it, the redraft comes back to Autopilot.",
   adds_epics:
     "It proposes further epics for the milestone, which changes the milestone's plan, so you decide it.",
+  answer_needed:
+    "It asks a question about what to build; Autopilot answers no ticket's questions, so the answer is yours.",
+  waits_for_change:
+    "Starting it again now would fail the same way; Autopilot starts it again once, after the next deploy or commit on main, unless you do first.",
+  platform_fault:
+    "The platform is at fault, so starting it again won't help until the platform is fixed.",
+  in_grace:
+    "Autopilot approves it once it has waited 6 hours with no required question open; until then it is yours to look at first.",
+  next_pass:
+    "Autopilot takes the recommended action on its next pass; act now if you want a different choice.",
+  merge_mode:
+    "Autopilot never merges; the project's merge mode or the PR's checks leave this merge to you.",
+  security: "Security alerts and review findings need your judgement; Autopilot decides none.",
+  no_rule: "Autopilot has no rule for this kind of item yet, so it waits for you.",
 };
 
 /** What Autopilot does with one item: act, or leave it for Andy and say why. */

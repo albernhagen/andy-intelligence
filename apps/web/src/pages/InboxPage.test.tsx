@@ -137,6 +137,8 @@ const mergeMutation = vi.hoisted(() => ({
 vi.mock("@/lib/queries", () => ({
   useNeedsYou: () => ({ isPending: false, isError: false, data }),
   useProjects: () => ({ data: [] }),
+  // AI-721: no project here, so no "Why you" line and no Autopilot read.
+  useAutopilot: () => ({ data: undefined }),
   useMergePr: () => mergeMutation,
   useStartBump: () => ({ mutate: vi.fn(), isPending: false, isError: false, isSuccess: false }),
   useRunSystemReview: () => runReview,

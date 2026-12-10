@@ -1180,10 +1180,11 @@ export function useSettingsChanges(projectId: string) {
 }
 
 /** A project's Autopilot (AI-717): its switch, the last day's count and its log, newest first. */
-export function useAutopilot(projectId: string) {
+export function useAutopilot(projectId: string, enabled = true) {
   const api = useApi();
   return useQuery({
     ...useLivePoll("slow"),
+    enabled,
     queryKey: ["autopilot", projectId],
     queryFn: async () =>
       unwrap(
