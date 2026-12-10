@@ -36,6 +36,7 @@ import { runIdeaFields } from "./ideate";
 import { runVerifyFields } from "./verify";
 import { projectBriefDraftFields, runFetchHostFields } from "./brief-draft";
 import { projectBriefChatFields } from "./brief-chat";
+import { projectSectionFields } from "./sections";
 import { projectPlanChatFields } from "./plan-chat";
 import { projectIdeateChatFields } from "./ideate-chat";
 import { projectMilestoneInterviewFields } from "./milestone-interview";
@@ -169,6 +170,8 @@ export const Project = z.object({
   ...projectMilestoneInterviewFields,
   ...projectRefineChatFields,
   ...projectOnboardingFields,
+  /** When each product and architecture section was last confirmed (AI-738, ADR-0272). */
+  ...projectSectionFields,
   /** Who does a ticket's work when it has no pick of its own (ADR-0082). */
   defaultWorker: Worker.default("agent"),
   /** Where a ticket's runs execute when it has no pick of its own (ADR-0089). */

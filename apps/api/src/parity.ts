@@ -72,6 +72,11 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["architecture_status", "seed_architecture"],
   },
   {
+    action: "Product and architecture sections: read a page (AI-738)",
+    routes: [`GET ${P}/sections/:page`],
+    tools: ["read_sections"],
+  },
+  {
     action: "Project plan: submit, read, decide",
     routes: [
       `POST ${P}/plan`,

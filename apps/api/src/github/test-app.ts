@@ -65,6 +65,7 @@ export function githubApp(
     | "chatModel"
     | "routing"
     | "agentTokenSync"
+    | "platformSha"
   > &
     Partial<Pick<AppDeps, "projectAccess">> = {},
 ) {

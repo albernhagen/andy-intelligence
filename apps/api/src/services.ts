@@ -36,6 +36,7 @@ import {
   QuotaClearer,
   lowestThresholds,
   ArchitectureSeedService,
+  SectionService,
   BriefService,
   IdeateService,
   ProjectPlanService,
@@ -805,6 +806,7 @@ export function createServices(raw: AppDeps): Services {
     now,
   );
   runs.setPlatformFixer(platformFixes);
+  runs.setProcedureSha(deps.platformSha ?? null);
   runs.setQuota(deps.quota ?? null);
   service.setTicketClosed((ticket) => platformFixes.closed(ticket));
   // AI-188: a deploy to a project's first environment starts its verify task (ADR-0159).
@@ -939,6 +941,12 @@ export function createServices(raw: AppDeps): Services {
     : null;
   // AI-494: the architecture foundation PR, rendered from the merged brief.
   const architecture = new ArchitectureSeedService(
+    deps.tracker,
+    connection ? new ConnectedCodeHost(connection) : null,
+    now,
+  );
+  // AI-738: product and architecture sections, read from the repo.
+  const sections = new SectionService(
     deps.tracker,
     connection ? new ConnectedCodeHost(connection) : null,
     now,
@@ -1324,6 +1332,7 @@ export function createServices(raw: AppDeps): Services {
     brief,
     briefChat,
     architecture,
+    sections,
     ideate,
     plans,
     planChat,

@@ -66,6 +66,18 @@ export function makeRemote(remotes: string, repo: string, files: Record<string, 
   gitIn(src, ["clone", "--bare", "--quiet", src, join(remotes, `${repo}.git`)]);
 }
 
+/** Adds a commit of `files` on top of `repo`'s default branch; returns the commit it replaced. */
+export function addCommit(remotes: Remotes, repo: string, files: Record<string, string>): string {
+  const bare = join(remotes.gitBase.replace(/^file:\/\//, ""), `${repo}.git`);
+  const before = execFileSync("git", ["rev-parse", "HEAD"], { cwd: bare, encoding: "utf8" }).trim();
+  const src = mkdtempSync(join(tmpdir(), "lr-src-"));
+  gitIn(src, ["clone", "--quiet", bare, "."]);
+  for (const [path, content] of Object.entries(files)) writeFileSync(join(src, path), content);
+  gitIn(src, ["commit", "--quiet", "-am", "next"]);
+  gitIn(src, ["push", "--quiet", "origin", "HEAD:main"]);
+  return before;
+}
+
 export interface StubConfig {
   agent?: "succeed" | "fail" | "hang";
   agentDelayMs?: number;

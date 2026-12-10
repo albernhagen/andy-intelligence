@@ -206,7 +206,9 @@ export async function runTask(
     }
     checkpoint();
 
-    const platformSha = await deps.repos.fetch(deps.platformRepo);
+    // AI-729: the platform at the commit the control plane was built from, so the procedure and
+    // result schema match what it checks; none named: the default branch, as before.
+    const platformSha = await deps.repos.fetch(deps.platformRepo, context.procedureSha ?? "HEAD");
     await deps.repos.addWorktree(deps.platformRepo, platformSha, platformDir);
     worktrees.push({ repo: deps.platformRepo, path: platformDir });
     const projectSha = await deps.repos.fetch(claimed.repo);
