@@ -1,3 +1,4 @@
+import { DOC_PAGES } from "@/lib/product-pages";
 import type { Scope } from "@/lib/scope";
 
 /** What every tab read before AI-553, and still the title of a screen this file doesn't name. */
@@ -20,6 +21,8 @@ const SCOPED_PAGES: readonly [RegExp, string][] = [
   [/^\/settings\/?$/, "Settings"],
   [/^\/settings\/[^/]+\/?$/, "Settings"], // Redirects to the section's hash (AI-695).
   [/^\/brief\/?$/, "Brief"],
+  [/^\/product\/?$/, DOC_PAGES.product.label], // AI-739
+  [/^\/architecture\/?$/, DOC_PAGES.architecture.label],
   [/^\/setup\/?$/, "Setup"],
   [/^\/whats-new\/?$/, "What's new"],
   [/^\/digest\/?$/, "What's new"], // Redirects to What's new (AI-341).

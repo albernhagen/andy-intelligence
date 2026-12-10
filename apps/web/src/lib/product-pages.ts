@@ -1,0 +1,77 @@
+/**
+ * The Product and Architecture pages (AI-739, epic AI-737; design AI-765): their names, paths,
+ * what each answers and the pages' own words, in one place, so a rename is a change to this file
+ * alone. Section titles come from the domain's `SECTIONS` (AI-738).
+ */
+
+import type { SectionId, SectionPage } from "@andy/contracts";
+
+export type DocPageKey = SectionPage;
+
+export interface DocPage {
+  key: DocPageKey;
+  /** The sidebar link and the page's title. */
+  label: string;
+  /** What the page answers, under its title. */
+  summary: string;
+  /** The outline's heading over the sections agents read. */
+  agentsReadLabel: string;
+  /** The sections agents read, first on the page (AI-765). */
+  agentsRead: readonly SectionId[];
+}
+
+export const DOC_PAGES: Readonly<Record<DocPageKey, DocPage>> = {
+  product: {
+    key: "product",
+    label: "Product",
+    summary: "What the product is, who it is for, what it does and how to use it.",
+    agentsReadLabel: "Brief · agents read this",
+    agentsRead: ["product.overview", "product.users", "product.goals"],
+  },
+  architecture: {
+    key: "architecture",
+    label: "Architecture",
+    summary: "How it is built: components, tech, data, outside services and decisions.",
+    agentsReadLabel: "Agents read before every build",
+    agentsRead: ["architecture.overview", "architecture.constraints"],
+  },
+};
+
+export const docPagePath = (projectId: string, key: DocPageKey) =>
+  `/p/${encodeURIComponent(projectId)}/${key}`;
+
+/** The page a path shows, or null when it is neither. */
+export function docPageFromPath(pathname: string): DocPageKey | null {
+  const key = /^\/p\/[^/]+\/(product|architecture)\/?$/.exec(pathname)?.[1];
+  return (key as DocPageKey | undefined) ?? null;
+}
+
+/** The pages' other words, here so a rename stays in this file. */
+export const DOC_COPY = {
+  restOfPage: "Rest of the page",
+  editBrief: "Edit brief",
+  emptyMark: "Empty",
+  notConfirmed: "not confirmed yet",
+  cut: "Cut at the read limit: the file has the rest.",
+  mapIgnored: (problem: string) =>
+    `docs/sections.json was ignored: ${problem}. The default layout shows instead.`,
+  unreadable: (page: string) => `Couldn't read the ${page} page.`,
+} as const;
+
+/** What an empty section is for, shown in its place until its file is written (AI-765). */
+export const EMPTY_PROMPT: Readonly<Record<SectionId, string>> = {
+  "product.overview": "What is the product, and why does it exist?",
+  "product.users": "Who uses this, and what limits them?",
+  "product.goals": "What must it achieve, and what is it not for?",
+  "product.features": "What does it do? One entry per feature: how it works and how to use it.",
+  "product.glossary": "Which words mean one thing here?",
+  "product.questions": "What is still undecided about the product?",
+  "architecture.overview": "How is it built, in a paragraph?",
+  "architecture.components":
+    "Which parts is it made of: what each owns, its tech and where it runs?",
+  "architecture.data": "What does it store, and where?",
+  "architecture.services": "Which outside services does it call, and for what?",
+  "architecture.decisions": "Which decisions shaped it? One record per decision.",
+  "architecture.constraints": "What limits every change: rules, quality bar, budgets?",
+  "architecture.questions": "What is still undecided about how it is built?",
+};

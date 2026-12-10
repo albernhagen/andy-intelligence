@@ -1,0 +1,107 @@
+import { describe, expect, it } from "vitest";
+import { screen, within } from "@testing-library/react";
+import { SECTION_MAP_PATH } from "@andy/domain";
+import { renderApp } from "@/test/harness";
+import { PAGE_LOAD } from "@/test/timeouts";
+
+/**
+ * AI-739: the Product and Architecture pages against the in-process API and the fake GitHub
+ * host: sections read from the repo (AI-738), the brief first, files linked, empty sections
+ * saying what fills them, folders as rows.
+ */
+
+const REPO = "albernhagen/andy-intelligence";
+
+async function open(path: string, files: Record<string, string>, repos = [REPO]) {
+  const h = renderApp("/", { githubConnected: true });
+  await h.tracker.createProject({ name: "Andy Intelligence", key: "AI", repos });
+  for (const [file, text] of Object.entries(files)) h.codeHost.files.set(file, text);
+  await h.router.navigate({ href: path });
+  return h;
+}
+
+const brief = [
+  "# Brief",
+  "## Vision",
+  "Steer every project from one place.",
+  "## Users",
+  "Andy, a staff engineer.",
+  "## Goals",
+  "Ship while Andy sleeps.",
+].join("\n");
+const map = JSON.stringify({
+  sections: {
+    "product.overview": "docs/product/brief.md#vision",
+    "product.users": "docs/product/brief.md#users",
+    "product.goals": "docs/product/brief.md#goals",
+  },
+});
+
+describe("product page", () => {
+  it("GivenABrief_WhenTheProductPageOpens_ThenTheBriefLeadsWithItsFilesLinked", async () => {
+    await open("/p/ai/product", { [SECTION_MAP_PATH]: map, "docs/product/brief.md": brief });
+    const users = await screen.findByRole("region", { name: "Users" }, PAGE_LOAD);
+    expect(within(users).getByText("Andy, a staff engineer.")).toBeTruthy();
+    expect(
+      within(users).getByRole("link", { name: "docs/product/brief.md#users" }).getAttribute("href"),
+    ).toBe(`https://github.com/${REPO}/blob/main/docs/product/brief.md#users`);
+    expect(within(users).getByText(/not confirmed yet/)).toBeTruthy();
+    // The brief's sections come first, under their own outline heading.
+    const headings = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+    expect(headings.slice(0, 3)).toEqual(["Overview and vision", "Users", "Goals and non-goals"]);
+    const outline = screen.getByRole("navigation", { name: "Sections" });
+    expect(within(outline).getByText("Brief · agents read this")).toBeTruthy();
+    expect(within(outline).getByRole("link", { name: "Users" }).getAttribute("href")).toBe(
+      "#users",
+    );
+    // Until AI-740, the brief is edited on the Brief page, linked once.
+    const edit = screen.getAllByRole("link", { name: "Edit brief" });
+    expect(edit).toHaveLength(1);
+    expect(edit[0]?.getAttribute("href")).toBe("/p/ai/brief");
+  });
+
+  it("GivenAnEmptySection_WhenThePageOpens_ThenItSaysWhatFillsItAndWhereItGoes", async () => {
+    await open("/p/ai/product", { [SECTION_MAP_PATH]: map, "docs/product/brief.md": brief });
+    const questions = await screen.findByRole("region", { name: "Open questions" }, PAGE_LOAD);
+    expect(within(questions).getByText("What is still undecided about the product?")).toBeTruthy();
+    expect(within(questions).getByText(/not on main yet/)).toBeTruthy();
+    const outline = screen.getByRole("navigation", { name: "Sections" });
+    expect(within(outline).getByRole("link", { name: "Open questions, Empty" })).toBeTruthy();
+  });
+
+  it("GivenNoRepo_WhenThePageOpens_ThenItSaysWhyNothingShows", async () => {
+    await open("/p/ai/product", {}, []);
+    expect(await screen.findByText("Couldn't read the Product page.", {}, PAGE_LOAD)).toBeTruthy();
+  });
+});
+
+describe("architecture page", () => {
+  it("GivenDecisionsAndConstraints_WhenThePageOpens_ThenWhatAgentsReadLeadsAndDecisionsAreRowsNewestFirst", async () => {
+    await open("/p/ai/architecture", {
+      [SECTION_MAP_PATH]: JSON.stringify({
+        sections: {
+          "architecture.constraints": "docs/architecture/rules.md",
+          "architecture.decisions": "docs/architecture/adr/",
+        },
+      }),
+      "docs/architecture/rules.md": "Public repo: no secrets.",
+      "docs/architecture/adr/0001-use-firestore.md": "# Use Firestore",
+      "docs/architecture/adr/0002-cloud-run.md": "# Cloud Run",
+    });
+    const constraints = await screen.findByRole(
+      "region",
+      { name: "Constraints and quality bar" },
+      PAGE_LOAD,
+    );
+    expect(within(constraints).getByText("Public repo: no secrets.")).toBeTruthy();
+    const headings = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+    expect(headings.slice(0, 2)).toEqual(["Overview", "Constraints and quality bar"]);
+    const decisions = screen.getByRole("list", { name: "Decisions" });
+    expect(
+      within(decisions)
+        .getAllByRole("link")
+        .map((l) => l.textContent),
+    ).toEqual(["0002 cloud run", "0001 use firestore"]);
+    expect(screen.queryByRole("link", { name: "Edit brief" })).toBeNull();
+  });
+});

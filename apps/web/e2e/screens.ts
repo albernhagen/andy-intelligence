@@ -117,6 +117,20 @@ export const SCREENS: Screen[] = [
     url: "/p/ai/brief",
     ready: "Agents build to green PRs",
   },
+  // AI-739: served (doc-page-fixtures.ts) as the fake has no GitHub.
+  {
+    route: "/p/$projectId/product",
+    name: "product",
+    url: "/p/ai/product",
+    ready: "His limit is keyboard time",
+    dark: true,
+  },
+  {
+    route: "/p/$projectId/architecture",
+    name: "architecture",
+    url: "/p/ai/architecture",
+    ready: "domain rules sit behind ports",
+  },
   {
     route: "/p/$projectId/dashboards",
     name: "dashboards",
