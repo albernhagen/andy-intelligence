@@ -1,3 +1,4 @@
+import { checkDor } from "./dor";
 import {
   BuildOutput,
   FixOutput,
@@ -74,4 +75,31 @@ export function evalOutputProblem(run: Run, output: unknown): string | null {
   if (!schema) return `a ${run.step} task can't be an eval task`;
   const parsed = schema.safeParse(output);
   return parsed.success ? null : "its result doesn't match the step's result schema";
+}
+
+/**
+ * AI-701: a refine eval's Definition of Ready check, on the refined ticket alone: refine marked
+ * it ready, and its type, criteria (EARS for a feature), size and size reason meet the checklist.
+ * Its questions aren't counted: a replay has no one to answer them. The reason when not ready.
+ */
+export function refineReadyProblem(output: unknown): string | null {
+  const parsed = RefineOutput.safeParse(output);
+  if (!parsed.success) return null; // evalOutputProblem already failed it
+  const out = parsed.data;
+  if (out.outcome !== "ready")
+    return `Refine didn't mark the ticket ready (outcome: ${out.outcome}).`;
+  const dor = checkDor(
+    {
+      type: out.type,
+      // A null body means refine kept the ticket's own, which the case's ticket holds.
+      body: out.body ?? "(kept)",
+      acceptanceCriteria: out.acceptanceCriteria,
+      size: out.size,
+      sizeReason: out.sizeReason,
+    },
+    0,
+  );
+  return dor.met
+    ? null
+    : `The refined ticket doesn't meet the Ready checklist: missing ${dor.missing.join(", ")}.`;
 }

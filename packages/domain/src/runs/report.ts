@@ -2,6 +2,7 @@
 import {
   ACTIVE_RUN_STATUSES,
   resultBlockers,
+  TaskEvalGrade,
   weeklyReviewTypeOf,
   BuildOutput,
   PlanOutput,
@@ -32,7 +33,7 @@ import {
   type BuildRecord,
 } from "./result-checks";
 import { RunWatchdog } from "./watchdog";
-import { evalOutputProblem } from "../task-eval-runs";
+import { evalOutputProblem, refineReadyProblem } from "../task-eval-runs";
 
 /** Recording a run's result when it reports back, and what each step's result changes. */
 export abstract class RunReports extends RunWatchdog {
@@ -322,6 +323,15 @@ export abstract class RunReports extends RunWatchdog {
         error = `Its result was rejected: ${problem}.`;
       }
     }
+    if (status === "succeeded" && run.step === "refine") {
+      const notReady = refineReadyProblem(result.output);
+      if (notReady) {
+        status = "failed";
+        error = notReady;
+      }
+    }
+    // AI-701: the executor's graders; a grade that doesn't parse reads as none (the case fails).
+    const graded = TaskEvalGrade.safeParse(result.evalGrade);
     const blockers = resultBlockers(result.output);
     const failure =
       status === "failed"
@@ -351,6 +361,7 @@ export abstract class RunReports extends RunWatchdog {
           ...(error ? { error } : {}),
           failure,
           blockers,
+          evalGrade: graded.success ? graded.data : null,
           startedAt: run.startedAt ?? at,
           endedAt: at,
           summary: result.summary ? result.summary.slice(0, RUN_SUMMARY_MAX) : null,

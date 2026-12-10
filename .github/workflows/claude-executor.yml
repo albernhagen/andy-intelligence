@@ -80,6 +80,10 @@ jobs:
       fetch_deny: ${{ steps.context.outputs.fetch_deny }}
       checks: ${{ steps.context.outputs.checks }}
       eval_sha: ${{ steps.context.outputs.eval_sha }}
+      eval_known_good: ${{ steps.context.outputs.eval_known_good }}
+      eval_hidden_tests: ${{ steps.context.outputs.eval_hidden_tests }}
+      eval_criteria: ${{ steps.context.outputs.eval_criteria }}
+      eval_judge_model: ${{ steps.context.outputs.eval_judge_model }}
       error: ${{ steps.context.outputs.error }}
     steps:
       - name: Validate inputs and fetch the run context
@@ -192,7 +196,17 @@ jobs:
               (.step == "build" or .step == "refine" or .step == "fix")
               and (.eval.baseSha | type == "string" and test("^[0-9a-f]{40}$"))
               and ((.baseBranch // null) == null)
-              and (.step != "fix" or .eval.baseSha == .sync.headSha)))
+              and (.step != "fix" or .eval.baseSha == .sync.headSha)
+              # AI-701: the grader inputs. Hidden tests: plain relative paths (no ., .. or .git
+              # segment), copied from knownGoodSha; build and fix only. Criteria: build and refine.
+              and ((.eval.knownGoodSha // null) == null or (.eval.knownGoodSha | type == "string" and test("^[0-9a-f]{40}$")))
+              and ((.eval.hiddenTests // []) | type == "array" and length <= 20 and all(.[];
+                type == "string" and length <= 300 and test("^[A-Za-z0-9_.@-]+(/[A-Za-z0-9_.@-]+)*$")
+                and (split("/") | all(. != "." and . != ".." and . != ".git"))))
+              and (((.eval.hiddenTests // []) | length == 0) or ((.eval.knownGoodSha // null) != null and .step != "refine"))
+              and ((.eval.criteria // []) | type == "array" and length <= 20 and all(.[]; type == "string" and length <= 1000))
+              and (((.eval.criteria // []) | length == 0) or .step != "fix")
+              and ((.eval.judgeModel // null) == null or (.eval.judgeModel | type == "string" and test("^[a-z0-9][a-z0-9.-]{0,99}$")))))
           ' "$body" > /dev/null || fail "GET /runs/$RUN_ID/context: unexpected response shape"
 
           # AI-122: a night launch's story builds on its epic branch; empty means the default
@@ -275,6 +289,11 @@ jobs:
             echo "checks=$(jq -c '.checks // []' "$body")"
             # AI-700 (ADR-0245): an eval task's commit (checked above); empty for every other run.
             echo "eval_sha=$(jq -r '.eval.baseSha // ""' "$body")"
+            # AI-701: the graders' inputs (checked above); one line of JSON each.
+            echo "eval_known_good=$(jq -r '.eval.knownGoodSha // ""' "$body")"
+            echo "eval_hidden_tests=$(jq -c '.eval.hiddenTests // []' "$body")"
+            echo "eval_criteria=$(jq -c '.eval.criteria // []' "$body")"
+            echo "eval_judge_model=$(jq -r '.eval.judgeModel // ""' "$body")"
             # One line: the title can't hold a newline here, and the delimiter is random.
             echo "ticket_title=$(jq -r '.ticket.title // "" | gsub("[\\r\\n]+"; " ")' "$body")"
             delimiter="PROMPT_$(openssl rand -hex 16)"
@@ -367,7 +386,7 @@ jobs:
     # AI-386: runs after `deps` when it ran, and never after it failed (the report says why).
     if: ${{ !cancelled() && needs.context.result == 'success' && (needs.deps.result == 'success' || needs.deps.result == 'skipped') }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ needs.context.outputs.step == 'build' && 65 || ((needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix') && 80) || 30 }}
+    timeout-minutes: ${{ needs.context.outputs.step == 'build' && (needs.context.outputs.eval_sha != '' && 95 || 65) || ((needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix') && 80) || 30 }}
     # AI-106 (ADR-0096): the model credential lives in the calling repo's `agent` environment,
     # deployable from `main` only, so a workflow on another branch can't read it. An environment
     # secret wins over the repo secret of the same name the caller passes; with none set (an
@@ -378,7 +397,7 @@ jobs:
       contents: read
     outputs:
       credential_error: ${{ steps.credential.outputs.error }}
-      report: ${{ steps.settle.outputs.report || steps.report.outputs.report }}
+      report: ${{ steps.eval_grade.outputs.report || steps.settle.outputs.report || steps.report.outputs.report }}
       base_sha: ${{ steps.change.outputs.base_sha }}
       has_change: ${{ steps.change.outputs.has_change }}
       change_error: ${{ steps.change.outputs.change_error }}
@@ -1055,6 +1074,37 @@ jobs:
           delimiter="REPORT_$(openssl rand -hex 16)"
           printf 'report<<%s\n%s\n%s\n' "$delimiter" "$report" "$delimiter" >> "$GITHUB_OUTPUT"
 
+      # AI-701 (eval): a build or fix the agent finished is graded by the project's checks, run as
+      # a sync's are below, with the case's hidden tests first written in from its known good
+      # commit (on the default branch's history), over whatever the agent left at those paths.
+      # Read from the pristine .git; a path that passes through a symlink is refused.
+      - name: Copy the hidden tests (eval)
+        id: eval_tests
+        if: always() && needs.context.outputs.eval_sha != '' && (needs.context.outputs.step == 'build' || needs.context.outputs.step == 'fix') && steps.report.outcome == 'success' && steps.change.outputs.change_error == ''
+        env:
+          STEP: ${{ needs.context.outputs.step }}
+          REPORT: ${{ steps.report.outputs.report }}
+          AGENT_SYNCED: ${{ steps.report.outputs.agent_synced }}
+          KNOWN_GOOD_SHA: ${{ needs.context.outputs.eval_known_good }}
+          HIDDEN_TESTS: ${{ needs.context.outputs.eval_hidden_tests }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          # A task the agent didn't finish (or a fix it didn't fix) fails its case without grades.
+          jq -e '.status == "succeeded"' <<<"$REPORT" > /dev/null || { echo "The agent didn't finish: nothing to grade."; exit 0; }
+          if [ "$STEP" = fix ] && [ "$AGENT_SYNCED" != true ]; then echo "The agent didn't fix the checks: nothing to grade."; exit 0; fi
+          problem() { echo "problem=$1" >> "$GITHUB_OUTPUT"; echo "::warning title=claude-executor::$1"; exit 0; }
+          if [ "$(jq 'length' <<<"${HIDDEN_TESTS:-[]}")" -gt 0 ]; then
+            GIT_DIR="$RUNNER_TEMP/pristine.git" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+              git -c core.hooksPath=/dev/null -c core.fsmonitor=false \
+              merge-base --is-ancestor "$KNOWN_GOOD_SHA" "refs/remotes/origin/$DEFAULT_BRANCH" \
+              || problem "The case's known good commit isn't on the default branch's history."
+            err=$(WORKSPACE="$GITHUB_WORKSPACE" GIT_DIR="$RUNNER_TEMP/pristine.git" \
+              node "$RUNNER_TEMP/platform/scripts/executor-judge.mjs" hidden-tests 2>&1) \
+              || problem "Couldn't copy the hidden tests: $(tail -n 1 <<<"$err" | cut -c1-300)"
+            echo "Copied $(jq 'length' <<<"$HIDDEN_TESTS") hidden test file(s)."
+          fi
+          echo "grade_checks=true" >> "$GITHUB_OUTPUT"
+
       # Sync only (AI-72, ADR-0083): the agent's word that the checks pass isn't enough to push.
       # The executor runs them itself, as the sandbox check runs its command: one command, the
       # project's check commands joined with && (AI-670, ADR-0240; none: the default pnpm scripts),
@@ -1064,11 +1114,12 @@ jobs:
       # package script it runs stays inside the sandbox; only this verdict publishes.
       - name: Prepare the checks (sync)
         id: checks_prepare
-        if: steps.report.outputs.agent_synced == 'true' && steps.change.outputs.change_error == ''
+        if: (steps.report.outputs.agent_synced == 'true' || steps.eval_tests.outputs.grade_checks == 'true') && steps.change.outputs.change_error == ''
         env:
           CHECKS: ${{ needs.context.outputs.checks }}
+          EVAL_SHA: ${{ needs.context.outputs.eval_sha }}
         run: |
-          rm -f /tmp/agent/sync-checks-passed
+          rm -f /tmp/agent/sync-checks-passed /tmp/agent/eval-checks-progress
           # AI-670: the project's commands, checked again here (no shell syntax: letters, digits,
           # spaces and . _ / : = @ + , - only) before they become one command line. None (a
           # control plane before AI-670): the default pnpm scripts.
@@ -1084,10 +1135,21 @@ jobs:
             checks=("pnpm run --if-present lint" "pnpm run --if-present typecheck" "pnpm run --if-present test" "pnpm run --if-present build")
           fi
           joined=""
-          for c in "${checks[@]}"; do joined="$joined$c && "; done
+          n=0
+          for c in "${checks[@]}"; do
+            n=$((n + 1))
+            joined="$joined$c && "
+            # AI-701 (eval): each passed command appends its number, so the grade names the first
+            # that failed. Informational only: the nonce marker below is still the verdict.
+            if [ -n "$EVAL_SHA" ]; then joined="${joined}echo $n >> /tmp/agent/eval-checks-progress && "; fi
+          done
           # shellcheck disable=SC2016
           command="$joined"'printf "nonce=%s\n" "$SYNC_CHECKS_NONCE" > /tmp/agent/sync-checks-passed'
-          { echo "nonce=$(openssl rand -hex 16)"; echo "command=$command"; } >> "$GITHUB_OUTPUT"
+          {
+            echo "nonce=$(openssl rand -hex 16)"
+            echo "command=$command"
+            echo "checks=$(printf '%s\n' "${checks[@]}" | jq -Rsc 'split("\n") | .[:-1]')"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Run the checks (sync)
         id: sync_checks
@@ -1185,6 +1247,96 @@ jobs:
           elif [ "$AGENT_SYNCED" = true ]; then
             report=$(jq -c '.output.outcome = "checks_failed" | .output.reason = ("The executor ran the project'"'"'s checks after the agent and they did not pass (" + env.CHECKS_PROBLEM + "); nothing was pushed.")' <<<"$REPORT")
           fi
+          delimiter="REPORT_$(openssl rand -hex 16)"
+          printf 'report<<%s\n%s\n%s\n' "$delimiter" "$report" "$delimiter" >> "$GITHUB_OUTPUT"
+
+      # AI-701 (eval): a build's or refine's work is marked against the case's criteria by a
+      # cheap-tier judge (platform/procedures/eval-judge.md) with no tools, reading only the work:
+      # the build's patch or the refined ticket, fenced as data. The workspace goes back to the
+      # clean commit first, so nothing the agent wrote (a CLAUDE.md, settings) reaches the judge.
+      - name: Prepare the judge (eval)
+        id: judge_prepare
+        if: always() && needs.context.outputs.eval_sha != '' && (needs.context.outputs.step == 'build' || needs.context.outputs.step == 'refine') && needs.context.outputs.eval_judge_model != '' && needs.context.outputs.eval_criteria != '[]' && steps.report.outcome == 'success'
+        env:
+          STEP: ${{ needs.context.outputs.step }}
+          CRITERIA: ${{ needs.context.outputs.eval_criteria }}
+          REPORT: ${{ steps.report.outputs.report }}
+          PATCH_FILE: ${{ runner.temp }}/change/change.patch
+          PROCEDURES_DIR: ${{ runner.temp }}/platform/platform/procedures
+        run: |
+          jq -e '.status == "succeeded"' <<<"$REPORT" > /dev/null || { echo "The agent didn't finish: nothing to judge."; exit 0; }
+          if [ -d "$RUNNER_TEMP/pristine.git" ]; then
+            export GIT_DIR="$RUNNER_TEMP/pristine.git" GIT_WORK_TREE="$GITHUB_WORKSPACE"
+            export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+            git() { command git -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.untrackedCache=false "$@"; }
+            rm -rf "$GITHUB_WORKSPACE/.git"
+            cp -a "$GIT_DIR" "$GITHUB_WORKSPACE/.git"
+            git reset -q --hard HEAD
+            git clean -q -ffdx
+          fi
+          node "$RUNNER_TEMP/platform/scripts/executor-judge.mjs" prompt
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Judge the criteria (eval)
+        id: judge
+        if: always() && steps.judge_prepare.outputs.ready == 'true' && inputs.credential == 'subscription'
+        continue-on-error: true # the grade step reads its marks, or says the judge gave none
+        timeout-minutes: 5
+        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        env:
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+        with:
+          # Subscription only, as every eval task (ADR-0245): no API key, so no money.
+          claude_code_oauth_token: ${{ inputs.credential == 'subscription' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          github_token: ${{ github.token }}
+          allowed_bots: andy-intelligence-control
+          settings: '{"disableAllHooks": true}'
+          prompt: ${{ steps.judge_prepare.outputs.prompt }}
+          claude_args: |
+            --model ${{ needs.context.outputs.eval_judge_model }}
+            --max-turns 2
+            ${{ steps.judge_prepare.outputs.schema_args }}
+            --disallowedTools "Read,Glob,Grep,Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task"
+
+      # AI-701 (eval): the grades join the run report as `evalGrade`; the control plane scores the
+      # case from them (a grader that should have run and didn't fails the case).
+      - name: Grade the eval (eval)
+        id: eval_grade
+        if: always() && needs.context.outputs.eval_sha != '' && steps.report.outcome == 'success'
+        env:
+          REPORT: ${{ steps.settle.outputs.report || steps.report.outputs.report }}
+          TESTS_PROBLEM: ${{ steps.eval_tests.outputs.problem }}
+          CHECKS_RAN: ${{ steps.checks_prepare.outcome == 'success' }}
+          CHECKS_PASSED: ${{ steps.checks_verify.outputs.passed }}
+          CHECKS_PROBLEM: ${{ steps.checks_verify.outputs.problem || 'the checks did not run' }}
+          CHECKS: ${{ steps.checks_prepare.outputs.checks }}
+          JUDGED: ${{ steps.judge_prepare.outputs.ready }}
+          EXECUTION_FILE: ${{ steps.judge.outputs.execution_file }}
+          CRITERIA: ${{ needs.context.outputs.eval_criteria }}
+          PROGRESS: /tmp/agent/eval-checks-progress
+        run: |
+          judge="$RUNNER_TEMP/platform/scripts/executor-judge.mjs"
+          checks=null
+          if [ -n "$TESTS_PROBLEM" ]; then
+            checks=$(jq -cn '{passed: false, failedCheck: null, problem: env.TESTS_PROBLEM}')
+          elif [ "$CHECKS_RAN" = true ] && [ "$CHECKS_PASSED" = true ]; then
+            checks='{"passed":true,"failedCheck":null,"problem":null}'
+          elif [ "$CHECKS_RAN" = true ]; then
+            failed=$(node "$judge" failed-check || true)
+            checks=$(FAILED="$failed" jq -cn '{passed: false, failedCheck: (env.FAILED | if . == "" then null else .[:200] end), problem: env.CHECKS_PROBLEM[:300]}')
+          fi
+          criteria=null
+          problem=null
+          if [ "$JUDGED" = true ]; then
+            if marks=$(COUNT=$(jq 'length' <<<"$CRITERIA") node "$judge" marks); then
+              criteria="$marks"
+            else
+              problem=$(jq -cn --arg m "$marks" '"The judge gave no usable marks: " + $m | .[:300]')
+            fi
+          fi
+          report=$(jq -c --argjson checks "$checks" --argjson criteria "$criteria" --argjson problem "$problem" \
+            '.evalGrade = {checks: $checks, criteria: $criteria, problem: $problem}' <<<"$REPORT")
+          echo "Grade: $(jq -c .evalGrade <<<"$report" | cut -c1-500)"
           delimiter="REPORT_$(openssl rand -hex 16)"
           printf 'report<<%s\n%s\n%s\n' "$delimiter" "$report" "$delimiter" >> "$GITHUB_OUTPUT"
 

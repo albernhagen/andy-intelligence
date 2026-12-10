@@ -126,7 +126,13 @@ export abstract class RunCallbacks extends RunAgentTasks {
       ...(EDITING_STEPS.has(run.step) ? { checks: await this.checksFor(run.projectId) } : {}),
       effort: run.route.effort ?? null,
       procedureSha: this.procedureSha,
-      eval: { baseSha: c.baseSha },
+      eval: {
+        baseSha: c.baseSha,
+        knownGoodSha: c.knownGoodSha,
+        hiddenTests: c.hiddenTests,
+        criteria: c.criteria,
+        judgeModel: c.judgeModel,
+      },
     };
   }
 
