@@ -142,8 +142,9 @@ export function autonomyOf(project: AutonomyProject): AutonomyState {
 
 /**
  * The settings write that puts a project on `level`: every switch the level covers, in one patch
- * so it is one settings change. With Builds off auto-build is left off (ADR-0063); turning Builds
- * on later turns it on when the level wants it (`autoBuildOnBuildsOn`).
+ * so it is one settings change. With Builds off auto-build is left off (ADR-0063); after Builds is
+ * turned on the project reads Custom until Andy picks the level again, so builds never start
+ * on their own as a side effect of the Builds switch.
  */
 export function autonomyPatch(
   level: ProjectAutonomy,
@@ -151,14 +152,4 @@ export function autonomyPatch(
 ): ProjectSettings {
   const { autoBuild, ...rest } = AUTONOMY_SWITCHES[level];
   return project.buildEnabled ? { ...rest, autoBuild } : rest;
-}
-
-/**
- * Turning Builds on for a project whose level builds on its own also turns auto-build on, so
- * the project stays on its level instead of turning Custom. Null: leave auto-build as it is.
- */
-export function autoBuildOnBuildsOn(project: AutonomyProject): true | null {
-  if (project.buildEnabled) return null;
-  const state = autonomyOf(project);
-  return state.level !== "custom" && AUTONOMY_SWITCHES[state.level].autoBuild ? true : null;
 }

@@ -439,7 +439,7 @@ function BuildsSwitch({ project }: { project: Project }) {
   return (
     <SwitchRow
       label={SETTING_LABELS.buildEnabled}
-      description="Build tasks may start at all, by hand or on their own. Set here only, never over MCP; turn on after the live sandbox proof."
+      description="Build tasks may start at all, by hand or on their own. Turning it on doesn't start auto-build: pick an Autonomy level that builds, or turn on Auto-build under Advanced. Set here only, never over MCP; turn on after the live sandbox proof."
       note={
         project.buildEnabledBy &&
         when && (

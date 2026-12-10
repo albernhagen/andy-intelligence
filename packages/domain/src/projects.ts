@@ -16,7 +16,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { notFound } from "@andy/contracts";
-import { AUTONOMY_SWITCHES, AUTONOMY_TEXT, autoBuildOnBuildsOn, autonomyPatch } from "./autonomy";
+import { AUTONOMY_SWITCHES, AUTONOMY_TEXT, autonomyPatch } from "./autonomy";
 import { CONFIG_CHANGE_NOT_RECORDED, projectSettingsChange } from "./config-changes";
 import { DomainError } from "./errors";
 import { requireTightening } from "./merge-mode";
@@ -150,16 +150,6 @@ export class ProjectService {
         log("WARNING", "project spend cap refused", { projectId, reasons: refused, by: by.actor });
         throw new DomainError("invalid_field", refused[0]!, refused);
       }
-    }
-    // AI-776: Builds on keeps a level that builds on its own on that level (auto-build on too).
-    if (patch.buildEnabled === true && patch.autoBuild === undefined) {
-      // The level as this write leaves it, read before Builds turns on.
-      const autoBuild = autoBuildOnBuildsOn({
-        ...current,
-        ...patch,
-        buildEnabled: current.buildEnabled,
-      });
-      if (autoBuild) patch.autoBuild = autoBuild;
     }
     const buildEnabled = patch.buildEnabled ?? current.buildEnabled;
     if (patch.autoBuild === true && !buildEnabled) {

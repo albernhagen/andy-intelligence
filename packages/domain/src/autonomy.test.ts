@@ -10,7 +10,6 @@ import {
   AUTONOMY_LEVELS,
   AUTONOMY_SWITCHES,
   AUTONOMY_TEXT,
-  autoBuildOnBuildsOn,
   autonomyLabel,
   autonomyOf,
   autonomyPatch,
@@ -78,18 +77,6 @@ describe("autonomyPatch and Builds (AI-776)", () => {
     expect(autonomyPatch("autopilot", { buildEnabled: false })).not.toHaveProperty("autoBuild");
     expect(autonomyPatch("autopilot", { buildEnabled: true })).toMatchObject({ autoBuild: true });
   });
-
-  it("GivenALevelThatBuilds_WhenBuildsTurnOn_ThenAutoBuildTurnsOnToo", () => {
-    expect(autoBuildOnBuildsOn(on("automatic", { buildEnabled: false, autoBuild: false }))).toBe(
-      true,
-    );
-    expect(autoBuildOnBuildsOn(on("manual", { buildEnabled: false }))).toBeNull();
-    expect(
-      autoBuildOnBuildsOn(
-        on("autopilot", { buildEnabled: false, autoBuild: false, autoBump: false }),
-      ),
-    ).toBeNull();
-  });
 });
 
 describe("ProjectService.setAutonomy (AI-776)", () => {
@@ -143,9 +130,16 @@ describe("ProjectService.setAutonomy (AI-776)", () => {
     ).rejects.toMatchObject({ code: "forbidden" });
   });
 
-  it("GivenAutopilotWithBuildsOff_WhenAndyTurnsBuildsOn_ThenAutoBuildTurnsOnAndTheLevelHolds", async () => {
+  it("GivenAutopilotWithBuildsOff_WhenAndyTurnsOnlyBuildsOn_ThenAutoBuildStaysOffAndTheLevelReadsCustom", async () => {
     const updated = await service.update("trl", { buildEnabled: true }, ANDY);
-    expect(updated.autoBuild).toBe(true);
-    expect(autonomyOf(updated).level).toBe("autopilot");
+    expect(updated.autoBuild).toBe(false);
+    expect(autonomyOf(updated)).toEqual({
+      level: "custom",
+      basedOn: "autopilot",
+      differs: ["autoBuild"],
+    });
+    // Picking the level again is the separate choice that starts auto-build.
+    const picked = await service.setAutonomy("trl", "autopilot", ANDY, { onlyTighten: false });
+    expect(picked.autoBuild).toBe(true);
   });
 });

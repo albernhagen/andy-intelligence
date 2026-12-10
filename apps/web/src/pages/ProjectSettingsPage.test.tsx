@@ -471,7 +471,7 @@ describe("project settings page", () => {
     await h.user.click(automation.getByRole("switch", { name: "Autopilot" }));
     await waitFor(() =>
       expect(
-        screen.getByText(/^Custom, based on Manual: changed under Advanced: Autopilot\./),
+        screen.getByText(/^Custom, based on Manual\. Reset changes Autopilot: on → off\./),
       ).toBeTruthy(),
     );
     expect(picked(group)).toBeUndefined();
