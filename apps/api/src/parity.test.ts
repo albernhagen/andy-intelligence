@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { mcpToolNames } from "./mcp/test-client";
+import { ProjectSettings } from "@andy/contracts";
+import { SETTING_NAMES } from "./mcp/settings-catalog";
 import { PARITY, type ParityEntry, WEB_ONLY_ALLOWED, webOnlyViolations } from "./parity";
+import { settingsGaps, WEB_ONLY_SETTINGS } from "./settings-parity";
 import { fullApp } from "./registry-snapshot";
 
 /**
@@ -150,5 +153,55 @@ describe("Web-only actions: settings only (ADR-0148)", () => {
       tools: ["pin_ticket"],
     };
     expect(webOnlyViolations([...PARITY, entry])).toEqual([]);
+  });
+});
+
+describe("Settings parity: every web setting has an MCP way to set it (AI-780)", () => {
+  const fields = Object.keys(ProjectSettings.shape);
+
+  it("GivenTheRegistry_WhenSettingsAreChecked_ThenNoGap", () => {
+    expect(settingsGaps(fields, SETTING_NAMES, PARITY)).toEqual([]);
+  });
+
+  it("GivenANewWebSettingWithNoSetSettingEntry_WhenChecked_ThenItFails", () => {
+    expect(settingsGaps([...fields, "boardTheme"], SETTING_NAMES, PARITY)).toEqual([
+      "boardTheme: web setting with no MCP way",
+    ]);
+  });
+
+  it("GivenAnEntryNamingAMissingSetting_WhenChecked_ThenItFails", () => {
+    const entry: ParityEntry = {
+      action: "Set the theme",
+      routes: ["PUT /api/projects/:projectId/theme"],
+      tools: ["set_setting"],
+      settings: ["boardTheme" as never],
+    };
+    expect(settingsGaps(fields, SETTING_NAMES, [...PARITY, entry])).toEqual([
+      "Set the theme: boardTheme is not a set_setting setting",
+    ]);
+  });
+
+  it("GivenANewSettingsRouteUsingSetSettingButNamingNoSetting_WhenChecked_ThenItFails", () => {
+    const entry: ParityEntry = {
+      action: "Set the theme",
+      routes: ["PUT /api/projects/:projectId/theme"],
+      tools: ["set_setting"],
+    };
+    expect(settingsGaps(fields, SETTING_NAMES, [...PARITY, entry])).toEqual([
+      "Set the theme: uses set_setting but names no setting",
+    ]);
+  });
+
+  it("GivenACatalogSettingNoActionClaims_WhenChecked_ThenItFails", () => {
+    expect(settingsGaps(fields, [...SETTING_NAMES, "boardTheme"], PARITY)).toEqual([
+      "boardTheme: in set_setting but in no action",
+    ]);
+  });
+
+  it("GivenTheWebOnlySettings_WhenChecked_ThenEachIsAPatchFieldWithAReason", () => {
+    for (const [f, why] of Object.entries(WEB_ONLY_SETTINGS)) {
+      expect(fields).toContain(f);
+      expect(why.trim()).not.toBe("");
+    }
   });
 });

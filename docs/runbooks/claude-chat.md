@@ -18,7 +18,7 @@ Optional, and off by default. Andy's choice (2026-12-01): chat runs on the plan'
 | 1   | Your Mac, `infra/control-plane`    | `terraform plan` then `apply`: 2 to add (secret `claude-subscription-token`, the runtime's `secretAccessor` on it), 1 to change (service memory 512Mi → 1Gi), 0 to destroy.                                    |
 | 2   | Deploy                             | Merge the PR; the deploy builds the image with the Claude Code CLI in it.                                                                                                                                      |
 | 3   | Your Mac                           | `claude setup-token`, then `printf %s "<token>" \| gcloud secrets versions add claude-subscription-token --data-file=-`. Make a token just for this (not the one in repo secrets), so you can revoke it alone. |
-| 4   | Web app, project settings → Models | Under **Claude subscription**, turn on **Use for interactive chat** and save. Over MCP: `set_provider_routing` with `chat: true` on `claude-sub`.                                                              |
+| 4   | Web app, project settings → Models | Under **Claude subscription**, turn on **Use for interactive chat** and save. Over MCP: `set_setting` `providerRouting` with `value` `{provider: "claude-sub", settings: {…, chat: true}}`.                    |
 
 **Check it:** send a chat message; the turn's task shows provider `claude-sub` and an estimated cost. A failed subscription task followed by a `claude-api` one means it fell back; the first one's error says why.
 
