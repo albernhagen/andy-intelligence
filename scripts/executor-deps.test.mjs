@@ -1,8 +1,16 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   MAX_PACKAGES,
   RELEASE_AGE_MINUTES,
@@ -251,6 +259,7 @@ describe("add and apply", () => {
   it("GivenAWorkspaceWithoutAManifestOrASymlink_WhenAdded_ThenItIsRefused", () => {
     const dir = project();
     const out = mkdtempSync(join(tmpdir(), "deps-out-"));
+    mkdirSync(join(dir, "apps/none"), { recursive: true });
     expect(() =>
       add({
         packagesJson: json([pkg("zod", { workspace: "apps/none" })]),
@@ -324,6 +333,115 @@ describe("add and apply", () => {
     expect(() =>
       apply({ packagesJson: json([pkg("zod")]), workspace: dir, input: out, headSha: head }),
     ).toThrow(/zod isn't in package.json/);
+  });
+});
+
+describe("workspaces the build will create (AI-773)", () => {
+  const fresh = (name, extra = {}) => pkg(name, { workspace: "apps/new", ...extra });
+
+  it("GivenAMissingWorkspaceDir_WhenAdded_ThenItIsSkippedAndLogged", () => {
+    const dir = project({ monorepo: true });
+    const out = mkdtempSync(join(tmpdir(), "deps-out-"));
+    const commands = [];
+    const logs = [];
+    const spy = vi.spyOn(process.stdout, "write").mockImplementation((s) => {
+      logs.push(String(s));
+      return true;
+    });
+    let files;
+    try {
+      files = add({
+        packagesJson: json([fresh("next"), pkg("react", { workspace: "apps/web" })]),
+        workspace: dir,
+        out,
+        pnpmVersion: "10.28.0",
+        run: (args) => {
+          commands.push(args);
+          fakePnpm(dir)(args);
+        },
+      });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(commands).toHaveLength(1);
+    expect(commands[0]).toContain("react");
+    expect(files).toEqual(["apps/web/package.json", "pnpm-lock.yaml"]);
+    expect(logs.join("")).toMatch(/Skipped next: apps\/new doesn't exist/);
+    expect(git(dir, "status", "--porcelain").includes("apps/new")).toBe(false);
+  });
+
+  it("GivenMixedPackages_WhenAddedThenApplied_ThenOnlyExistingWorkspacesAreWritten", () => {
+    const resolver = project({ monorepo: true });
+    const out = mkdtempSync(join(tmpdir(), "deps-out-"));
+    const packages = json([fresh("next"), pkg("zod")]);
+    add({
+      packagesJson: packages,
+      workspace: resolver,
+      out,
+      pnpmVersion: "10.28.0",
+      run: fakePnpm(resolver),
+    });
+    expect(existsSync(join(out, "apps/new"))).toBe(false);
+    const head = git(resolver, "rev-parse", "HEAD");
+    expect(
+      apply({ packagesJson: packages, workspace: resolver, input: out, headSha: head }),
+    ).toEqual(["package.json", "pnpm-lock.yaml"]);
+  });
+
+  it("GivenEveryPackageSkipped_WhenAddedThenApplied_ThenOnlyBaseShaIsUploadedAndNothingChanges", () => {
+    const dir = project({ monorepo: true });
+    const out = mkdtempSync(join(tmpdir(), "deps-out-"));
+    let ran = false;
+    const packages = json([fresh("next"), fresh("react")]);
+    expect(
+      add({
+        packagesJson: packages,
+        workspace: dir,
+        out,
+        pnpmVersion: "10.28.0",
+        run: () => {
+          ran = true;
+        },
+      }),
+    ).toEqual([]);
+    expect(ran).toBe(false);
+    expect(readdirSync(out)).toEqual(["base.sha"]);
+    const head = git(dir, "rev-parse", "HEAD");
+    expect(apply({ packagesJson: packages, workspace: dir, input: out, headSha: head })).toEqual(
+      [],
+    );
+    expect(git(dir, "status", "--porcelain")).toBe("");
+  });
+
+  it("GivenAnArtifactWithAFileForASkippedPackage_WhenApplied_ThenItIsRefused", () => {
+    const dir = project({ monorepo: true });
+    const out = mkdtempSync(join(tmpdir(), "deps-out-"));
+    const packages = json([fresh("next")]);
+    add({ packagesJson: packages, workspace: dir, out, pnpmVersion: "10.28.0", run: () => {} });
+    mkdirSync(join(out, "apps/new"), { recursive: true });
+    writeFileSync(join(out, "apps/new/package.json"), '{"dependencies":{"next":"1"}}');
+    const head = git(dir, "rev-parse", "HEAD");
+    expect(() =>
+      apply({ packagesJson: packages, workspace: dir, input: out, headSha: head }),
+    ).toThrow(/apps\/new\/package.json/);
+  });
+
+  it("GivenADirWithoutAManifestOrASymlink_WhenAdded_ThenItStillFails", () => {
+    const dir = project({ monorepo: true });
+    const out = mkdtempSync(join(tmpdir(), "deps-out-"));
+    mkdirSync(join(dir, "apps/empty"));
+    const base = { out, pnpmVersion: "10.28.0", run: () => {}, workspace: dir };
+    expect(() =>
+      add({ ...base, packagesJson: json([pkg("zod", { workspace: "apps/empty" })]) }),
+    ).toThrow(/no package.json/);
+    symlinkSync(tmpdir(), join(dir, "escape"));
+    expect(() =>
+      add({ ...base, packagesJson: json([pkg("zod", { workspace: "escape" })]) }),
+    ).toThrow(/outside the repo/);
+    symlinkSync(join(dir, "nowhere"), join(dir, "dangling"));
+    expect(() =>
+      add({ ...base, packagesJson: json([pkg("zod", { workspace: "dangling" })]) }),
+    ).toThrow();
   });
 });
 
