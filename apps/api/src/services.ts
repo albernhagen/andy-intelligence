@@ -36,6 +36,7 @@ import {
   QuotaClearer,
   lowestThresholds,
   ArchitectureSeedService,
+  SectionService,
   BriefService,
   IdeateService,
   ProjectPlanService,
@@ -989,6 +990,12 @@ export function createServices(raw: AppDeps): Services {
     connection ? new ConnectedCodeHost(connection) : null,
     now,
   );
+  // AI-738: product and architecture sections, read from the repo.
+  const sections = new SectionService(
+    deps.tracker,
+    connection ? new ConnectedCodeHost(connection) : null,
+    now,
+  );
   // ADR-0149: approving a plan also creates its milestones, approved, each with its case.
   // AI-494: and opens the architecture PR, without waiting for it.
   const plans = new ProjectPlanService(
@@ -1390,6 +1397,7 @@ export function createServices(raw: AppDeps): Services {
     brief,
     briefChat,
     architecture,
+    sections,
     ideate,
     plans,
     planChat,
