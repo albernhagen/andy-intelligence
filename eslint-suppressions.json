@@ -1352,18 +1352,29 @@
       "count": 3
     }
   },
-  "packages/domain/src/runs.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 7
-    },
-    "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 1
-    },
+  "packages/domain/src/run-service/base.ts": {
     "@typescript-eslint/require-await": {
       "count": 1
-    },
-    "max-lines": {
+    }
+  },
+  "packages/domain/src/run-service/checks.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 4
+    }
+  },
+  "packages/domain/src/run-service/owner.ts": {
+    "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 1
+    }
+  },
+  "packages/domain/src/run-service/reports.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/run-service/retries.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 2
     }
   },
   "packages/domain/src/setup-steps.ts": {
