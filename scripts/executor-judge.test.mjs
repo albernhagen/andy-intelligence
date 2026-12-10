@@ -1,4 +1,5 @@
 import {
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -160,8 +161,19 @@ describe("executor-judge: hidden tests (AI-701)", () => {
 
     const ws2 = mkdtempSync(join(tmpdir(), "hidden-"));
     symlinkSync(join(outside, "target"), join(ws2, "a.test.ts"));
-    expect(() => copyHiddenTests(ws2, ["a.test.ts"], blob)).toThrow();
+    copyHiddenTests(ws2, ["a.test.ts"], blob);
     expect(existsSync(join(outside, "target"))).toBe(false);
+    expect(readFileSync(join(ws2, "a.test.ts"), "utf8")).toBe("hidden a.test.ts\n");
+  });
+
+  it("GivenAHardlinkTheAgentLeft_WhenCopied_ThenItsTargetIsUntouched", () => {
+    const ws = mkdtempSync(join(tmpdir(), "hidden-"));
+    const outside = join(mkdtempSync(join(tmpdir(), "outside-")), "precious");
+    writeFileSync(outside, "keep me\n");
+    linkSync(outside, join(ws, "a.test.ts"));
+    copyHiddenTests(ws, ["a.test.ts"], blob);
+    expect(readFileSync(outside, "utf8")).toBe("keep me\n");
+    expect(readFileSync(join(ws, "a.test.ts"), "utf8")).toBe("hidden a.test.ts\n");
   });
 
   it("GivenABadList_WhenCopied_ThenNothingIsWritten", () => {

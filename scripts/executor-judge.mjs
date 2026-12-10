@@ -25,6 +25,7 @@ import {
   openSync,
   readFileSync,
   realpathSync,
+  unlinkSync,
   writeSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -162,8 +163,8 @@ function realDir(root, segments) {
 }
 
 /**
- * Writes each hidden test into the workspace from `readBlob(path)`; the last segment is opened
- * with O_NOFOLLOW, so a symlink the agent left there fails rather than writing through it.
+ * Writes each hidden test into the workspace from `readBlob(path)` as a new file: what the agent
+ * left at the path (a symlink or a hardlink included) is unlinked first, never written through.
  */
 export function copyHiddenTests(workspace, paths, readBlob) {
   if (!Array.isArray(paths) || paths.length > MAX_HIDDEN_TESTS) {
@@ -178,9 +179,17 @@ export function copyHiddenTests(workspace, paths, readBlob) {
     const name = segments.pop();
     const dir = realDir(workspace, segments);
     const content = readBlob(path);
+    const dest = join(dir, name);
+    // Whatever the agent left there (a file, a symlink, a hardlink to a file outside) is unlinked,
+    // never written through; O_EXCL then makes a new file or fails.
+    try {
+      unlinkSync(dest);
+    } catch (e) {
+      if (e?.code !== "ENOENT") throw e;
+    }
     const fd = openSync(
-      join(dir, name),
-      constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW,
+      dest,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
       0o644,
     );
     try {
