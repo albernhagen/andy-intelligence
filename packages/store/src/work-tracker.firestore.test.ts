@@ -49,7 +49,7 @@ if (process.env.FIRESTORE_EMULATOR_HOST) {
   });
 
   describe("FirestoreWorkTracker: no Monitoring stage (ADR-0069)", () => {
-    it("GivenAStoredV2TicketAndEventInMonitoring_WhenReadListedAndUpdated_ThenDoneAndRewrittenAsV3", async () => {
+    it("GivenAStoredV2TicketAndEventInMonitoring_WhenReadListedAndUpdated_ThenDoneAndRewrittenAtTheCurrentVersion", async () => {
       const tracker = new FirestoreWorkTracker(db);
       const key = `M${crypto
         .randomUUID()
@@ -81,7 +81,7 @@ if (process.env.FIRESTORE_EMULATOR_HOST) {
       expect(history.find((e) => e.id === "000-monitoring")?.data).toMatchObject({ to: "done" });
 
       await tracker.updateTicket(project.id, fresh.id, { fields: { body: "shipped" } }, "andy");
-      expect((await raw.get()).data()).toMatchObject({ _v: 3, stage: "done" });
+      expect((await raw.get()).data()).toMatchObject({ _v: SCHEMA_VERSION, stage: "done" });
     });
 
     it("GivenAStoredV2TicketInMonitoring_WhenListedByStage_ThenOnlyTheDoneFilterReturnsIt", async () => {
