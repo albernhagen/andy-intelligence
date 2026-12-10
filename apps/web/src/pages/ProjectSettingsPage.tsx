@@ -15,6 +15,7 @@ import { LogoSettings } from "@/components/LogoSettings";
 import { ProjectMark } from "@/components/ProjectMark";
 import { ClearQuotaIdle } from "@/components/ClearQuotaIdle";
 import { AutopilotActivity } from "@/components/AutopilotActivity";
+import { AutonomySetting } from "@/components/AutonomySetting";
 import { ConfigHistory } from "@/components/ConfigHistory";
 import { DispatchControls } from "@/components/DispatchControls";
 import { ProjectPlanPanel } from "@/components/ProjectPlan";
@@ -198,20 +199,23 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
     case "automation":
       return (
         <Rows label="Automation">
-          <AutopilotSwitch project={project} />
-          <MergeModePicker project={project} />
-          <PlanApprovalPicker project={project} />
-          <AutoRefineSwitch project={project} />
-          <AutoPlanSwitch project={project} />
-          <AutoBumpSwitch project={project} />
-          <AutoCatchUpSwitch project={project} />
-          {LIVE_WEEKLY_REVIEW_TYPES.map((type) => (
-            <WeeklyReviewSwitch key={type} project={project} type={type} />
-          ))}
+          <AutonomySetting project={project} />
           <BuildsSwitch project={project} />
-          <AutoBuildSwitch project={project} />
-          <AutoBuildSizePicker project={project} />
-          <MilestonesInOrderSwitch project={project} />
+          <AdvancedSwitches>
+            <AutoRefineSwitch project={project} />
+            <AutoPlanSwitch project={project} />
+            <AutoBuildSwitch project={project} />
+            <AutoBuildSizePicker project={project} />
+            <MergeModePicker project={project} />
+            <AutoBumpSwitch project={project} />
+            <AutoCatchUpSwitch project={project} />
+            <AutopilotSwitch project={project} />
+            <MilestonesInOrderSwitch project={project} />
+            <PlanApprovalPicker project={project} />
+            {LIVE_WEEKLY_REVIEW_TYPES.map((type) => (
+              <WeeklyReviewSwitch key={type} project={project} type={type} />
+            ))}
+          </AdvancedSwitches>
           <AutopilotActivity projectId={project.id} />
         </Rows>
       );
@@ -259,6 +263,19 @@ function Rows({ label, children }: { label: string; children: ReactNode }) {
     <section aria-label={label} className="space-y-0">
       {children}
     </section>
+  );
+}
+
+/**
+ * Advanced: single switches (AI-776): every switch an Autonomy level sets, plus the tuning ones
+ * no level sets, in one closed group under the level. Changing one here can make the level Custom.
+ */
+function AdvancedSwitches({ children }: { children: ReactNode }) {
+  return (
+    <details className="border-b border-border py-2.5">
+      <summary className="cursor-pointer text-sm font-medium">Advanced: single switches</summary>
+      <div className="mt-1 border-l border-border pl-3">{children}</div>
+    </details>
   );
 }
 
@@ -367,7 +384,7 @@ function AutopilotSwitch({ project }: { project: Project }) {
   return (
     <SwitchRow
       label={SETTING_LABELS.autopilot}
-      description="Takes the recommended choice on routine Needs-you items for you: today, config proposals are accepted or rejected as their recommendation says. At most 10 a day, each listed under Autopilot activity with Undo. Anything that spends money, touches secrets or cloud settings, merges a file only you merge, or has no recommendation still waits for you. Off: everything waits for you."
+      description="Takes the recommended choice on routine Needs-you items for you: config proposals, failed tasks started again once something changed, moves to Done, complete drafts. At most 10 a day, each listed under Autopilot activity with Undo. Anything that spends money, touches secrets or cloud settings, merges a file only you merge, or has no recommendation still waits for you. Off: everything waits for you."
       checked={project.autopilot}
       disabled={update.isPending}
       onCheckedChange={(autopilot) => update.mutate({ autopilot })}
@@ -422,7 +439,7 @@ function BuildsSwitch({ project }: { project: Project }) {
   return (
     <SwitchRow
       label={SETTING_LABELS.buildEnabled}
-      description="Build tasks may start at all, by hand or on their own. Set here only, never over MCP; turn on after the live sandbox proof."
+      description="Build tasks may start at all, by hand or on their own. Turning it on doesn't start auto-build: pick an Autonomy level that builds, or turn on Auto-build under Advanced. Set here only, never over MCP; turn on after the live sandbox proof."
       note={
         project.buildEnabledBy &&
         when && (
