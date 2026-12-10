@@ -242,6 +242,23 @@ describe("UnownedPullRequests", () => {
     expect((await tickets()).filter((t) => isBotFixTicketFor(t, REPO, 640))).toHaveLength(1);
   });
 
+  it("GivenAnotherSweepFiledTheFixMeanwhile_WhenFiling_ThenNoSecondFix", async () => {
+    list(open(640, { createdAt: ago(5 * H) }));
+    setChecks(640, [check("ci", "failure", ago(3 * H))]);
+    // The first list read misses it; the re-read just before filing sees the other's ticket.
+    const real = tracker.listTickets.bind(tracker);
+    let reads = 0;
+    vi.spyOn(tracker, "listTickets").mockImplementation(async (id, filter) => {
+      if (!filter && reads++ === 1) {
+        await service.create(project.id, botFixTicket(REPO, open(640), []), "system");
+      }
+      return real(id, filter);
+    });
+    expect((await sweeper.sweep(project)).fixes).toEqual([]);
+    expect((await tickets()).filter((t) => isBotFixTicketFor(t, REPO, 640))).toHaveLength(1);
+    expect(start).not.toHaveBeenCalled();
+  });
+
   it("GivenARecentFailureOrTheAppsPr_WhenSwept_ThenNoFixStarts", async () => {
     list(
       open(1, { createdAt: ago(5 * H) }),

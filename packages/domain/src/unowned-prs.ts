@@ -381,8 +381,7 @@ export class UnownedPullRequests {
           checks.failedAt !== null && now.getTime() - Date.parse(checks.failedAt) >= RED_FOR_MS;
         if (kind === "bot" && redLongEnough && fixes.length === 0 && filed < MAX_NEW_TICKETS) {
           filed++;
-          await this.fileFix(project, repo, pr, checks, all);
-          result.fixes.push(pr.number);
+          if (await this.fileFix(project, repo, pr, checks, all)) result.fixes.push(pr.number);
           continue;
         }
 
@@ -475,15 +474,19 @@ export class UnownedPullRequests {
     pr: OpenPullRequest,
     checks: ChecksState,
     all: Ticket[],
-  ): Promise<void> {
+  ): Promise<boolean> {
     const tickets = this.tickets();
     if (!tickets) throw new Error("no ticket service");
+    // Re-read just before filing: another instance's sweep may have filed it meanwhile. This
+    // narrows the race to the create itself; the per-PR and daily caps bound what's left.
+    const fresh = await this.tracker.listTickets(project.id);
+    if (fresh.some((t) => isBotFixTicketFor(t, repo, pr.number))) return false;
     const failing: FailingLink[] = checks.failed.map((name) => ({
       name,
       url: `${pr.url}/checks`,
     }));
     const today = fixesToday(
-      all.filter((t) => isAnyBotFixFor(t, repo)),
+      fresh.filter((t) => isAnyBotFixFor(t, repo)),
       this.now(),
     );
     const ticket = await tickets.create(project.id, botFixTicket(repo, pr, failing), "system");
@@ -502,6 +505,7 @@ export class UnownedPullRequests {
         log: { repo, pr: pr.number, kind: "bot_pr" },
       },
     );
+    return true;
   }
 
   /**
