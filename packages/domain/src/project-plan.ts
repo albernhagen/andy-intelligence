@@ -347,7 +347,8 @@ export class ProjectPlanService {
         "this plan adopts milestones, which aren't available",
       );
     }
-    if (adopting) await this.checkAdoptions(projectId, plan.proposal);
+    // Only before approval starts: once `approving`, a milestone gone since is skipped below.
+    if (adopting && plan.status === "proposed") await this.checkAdoptions(projectId, plan.proposal);
     let current: ProjectPlan =
       plan.status === "approving"
         ? plan

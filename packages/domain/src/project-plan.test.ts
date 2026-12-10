@@ -784,6 +784,8 @@ describe("ProjectPlanService with milestones (ADR-0149, AI-365)", () => {
         "lost the write",
       );
       // m0 disappears between attempts: the resumed approval skips it instead of sticking.
+      const realList = milestones.list.bind(milestones);
+      milestones.list = async (pid) => (await realList(pid)).filter((m) => m.id !== m0.id);
       const realUpdate = milestones.update.bind(milestones);
       milestones.update = async (pid, id, ...rest) => {
         if (id === m0.id) throw new WorkTrackerError("not_found", "milestone not found");
@@ -792,7 +794,34 @@ describe("ProjectPlanService with milestones (ADR-0149, AI-365)", () => {
       const { plan: done } = await plans.decide(project.id, { decision: "approved" }, OWNER);
       expect(done).toMatchObject({ status: "approved", numberFrom: 5 });
       const names = (await milestones.list(project.id)).map((m) => m.name);
-      expect(names).toEqual(["M0: Foundations", "M4: Board", "M5: Weekly summary"]);
+      expect(names).toEqual(["M4: Board", "M5: Weekly summary"]);
+    });
+
+    it("GivenAnAgentResultNamingAMilestone_WhenStored_ThenTheIdIsDropped", async () => {
+      const { project, plans, m4 } = await withExisting();
+      const named = {
+        ...proposal,
+        milestones: [
+          { ...proposal.milestones[0]!, milestoneId: m4.id },
+          ...proposal.milestones.slice(1),
+        ],
+      };
+      const run = {
+        id: "run-1",
+        step: "plan-project",
+        ticketId: null,
+        projectId: project.id,
+        createdAt: null,
+      };
+      const plan = await plans.proposeFromRun(
+        run as unknown as Parameters<typeof plans.proposeFromRun>[0],
+        named,
+      );
+      expect(plan.proposal.milestones.map((m) => m.milestoneId)).toEqual([
+        undefined,
+        undefined,
+        undefined,
+      ]);
     });
 
     it("GivenModelOutputNamingAMilestone_WhenStored_ThenTheIdIsDropped", async () => {
