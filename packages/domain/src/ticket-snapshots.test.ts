@@ -31,6 +31,20 @@ describe("TicketSnapshots (AI-317)", () => {
     expect(s.counted.reads()).toBe(20);
   });
 
+  it("GivenAColdStart_WhenFiveCallersReadAtOnce_ThenTheyShareOneFullRead", async () => {
+    // AI-797: concurrent first reads each read every ticket (66 of 95 full reads in a day).
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const s = await setup(20);
+    const all = await Promise.all([1, 2, 3, 4, 5].map(() => s.snapshots.tickets("ai", 1)));
+    for (const t of all) expect(t).toHaveLength(20);
+    expect(s.counted.reads()).toBe(20);
+    // Once done, a later full read (past the age cap) runs again rather than reusing it.
+    s.tick(SNAPSHOT_FULL_READ_MS);
+    await s.snapshots.tickets("ai", 1);
+    expect(s.counted.reads()).toBe(40);
+    vi.restoreAllMocks();
+  });
+
   it("GivenASnapshotAnHourOld_WhenRead_ThenOnlyChangesAreReadAndFullReadsAreLogged", async () => {
     // AI-709: the hourly full read was about a quarter of all reads; it is six-hourly now.
     const lines: string[] = [];

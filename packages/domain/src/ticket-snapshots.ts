@@ -43,6 +43,12 @@ interface Snapshot {
 
 export class TicketSnapshots {
   private readonly projects = new Map<string, Snapshot>();
+  /**
+   * Full reads under way, per project (AI-797): a page load or a burst of webhooks asks for the
+   * same project's tickets several times at once, and each started its own full read (66 of 95
+   * full reads in a day were such repeats, about 780 documents each). They share one now.
+   */
+  private readonly loading = new Map<string, Promise<Snapshot>>();
 
   constructor(
     private readonly tracker: WorkTracker,
@@ -53,7 +59,7 @@ export class TicketSnapshots {
   async tickets(projectId: string, version: number): Promise<Ticket[]> {
     const snap = this.projects.get(projectId);
     if (!snap || this.now() - snap.loadedAt >= SNAPSHOT_FULL_READ_MS) {
-      return this.keep(projectId, await this.readAll(projectId, version)).sorted;
+      return (await this.readAllOnce(projectId, version, snap ? "snapshot too old" : null)).sorted;
     }
     // A new version, or a write that didn't bump it (outside the app): read what changed. The
     // second shows within the cache's max age, as ADR-0126 promises.
@@ -61,7 +67,7 @@ export class TicketSnapshots {
       // Read while empty (a new project before its first ticket): no newest change to read
       // since, so read in full; an empty date here threw "Invalid time value" on every poll.
       if (snap.newest === "")
-        return this.keep(projectId, await this.readAll(projectId, version)).sorted;
+        return (await this.readAllOnce(projectId, version, "snapshot empty")).sorted;
       const since = new Date(Date.parse(snap.newest) - SNAPSHOT_OVERLAP_MS).toISOString();
       const changed = await this.tracker.listTicketsChangedSince(projectId, since);
       for (const t of changed) snap.byId.set(t.id, t);
@@ -73,7 +79,18 @@ export class TicketSnapshots {
     return this.keep(projectId, snap).sorted;
   }
 
-  private async readAll(projectId: string, version: number): Promise<Snapshot> {
+  /** One full read per project at a time; callers that ask while it runs share its result. */
+  private readAllOnce(projectId: string, version: number, why: string | null): Promise<Snapshot> {
+    const running = this.loading.get(projectId);
+    if (running) return running;
+    const load = this.readAll(projectId, version, why)
+      .then((snap) => this.keep(projectId, snap))
+      .finally(() => this.loading.delete(projectId));
+    this.loading.set(projectId, load);
+    return load;
+  }
+
+  private async readAll(projectId: string, version: number, why: string | null): Promise<Snapshot> {
     const all = await this.tracker.listTickets(projectId);
     // AI-709: the costliest read there is, so the log says when and why it ran.
     console.log(
@@ -83,9 +100,7 @@ export class TicketSnapshots {
         component: "ticket-snapshots",
         projectId,
         tickets: all.length,
-        reason: this.projects.has(projectId)
-          ? "snapshot too old or empty"
-          : "first read on this instance, or dropped past the project cap",
+        reason: why ?? "first read on this instance, or dropped past the project cap",
       }),
     );
     const byId = new Map(all.map((t) => [t.id, t]));
