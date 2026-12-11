@@ -34,7 +34,7 @@ async function open(repos: string[], brief: string | null) {
   const h = renderApp("/", { githubConnected: true });
   await h.tracker.createProject({ name: "Andy Intelligence", key: "AI", repos });
   if (brief !== null) h.codeHost.files.set(BRIEF_PATH, brief);
-  await h.router.navigate({ href: "/p/ai/brief" });
+  await h.router.navigate({ href: "/p/ai/product/brief" });
   return h;
 }
 

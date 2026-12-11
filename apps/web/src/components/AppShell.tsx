@@ -64,8 +64,9 @@ export const HeaderEndContext = createContext<ReactNode>(null);
 
 /**
  * The one layout for every screen (design.md). Desktop: a left sidebar with the project picker,
- * the six destinations, the projects, the settings pages (AI-528), the quota and the command
- * palette (AI-370). Phone: a header and a bottom bar (AI-173). The scope comes from the URL; screens
+ * New ticket, the five destinations (AI-775), the settings pages (AI-528), the quota and the
+ * command palette (AI-370). Phone: a header with New ticket and the menu, and a bottom bar with the
+ * same five destinations (AI-173, AI-775). The scope comes from the URL; screens
  * outside a scope (settings) show the remembered one.
  */
 /** The shell, with the project keys free text may link as tickets (AI-475). */
@@ -101,7 +102,7 @@ function ShellLayout() {
     setNewOpen(true);
   };
   const openNewTicket = () => openNew("ticket");
-  const links = destinations(scope, pathname, section);
+  const links = destinations(scope, section);
   const settings = settingsLinks(scope, pathname);
   const shortcuts = (
     <>
@@ -128,6 +129,8 @@ function ShellLayout() {
             <QuotaGauge />
             <PhonePauseButton scope={scope} />
             <NeedsYouCount />
+            <PhoneNewTicket onClick={openNewTicket} />
+            <PhoneMenu settings={settings} headerEnd={headerEnd} />
           </div>
         </header>
         <WriteProgress />
@@ -137,12 +140,7 @@ function ShellLayout() {
         <main className="px-4 py-4 pb-[calc(5rem+env(safe-area-inset-bottom))]">
           <Outlet />
         </main>
-        <PhoneNav
-          links={links}
-          settings={settings}
-          headerEnd={headerEnd}
-          onNewTicket={openNewTicket}
-        />
+        <PhoneNav links={links} />
         {shortcuts}
       </div>
     );
@@ -386,73 +384,80 @@ function SideLink({
 }
 
 /**
- * Phone navigation: a bottom bar in thumb reach, 44px targets, the rest under More. Below the
- * ticket panel (z-30), so a panel opened full-screen covers it until closed.
+ * Phone navigation (AI-775): the same five destinations as the sidebar, in a bottom bar in thumb
+ * reach with 44px targets. Below the ticket panel (z-30), so a panel opened full-screen covers it
+ * until closed.
  */
-function PhoneNav(props: {
-  links: NavItem[];
-  settings: NavItem[];
-  headerEnd: ReactNode;
-  onNewTicket: () => void;
-}) {
-  const { links, settings, headerEnd, onNewTicket } = props;
-  const navigate = useNavigate();
-  const more = links.filter((l) => !l.icon);
-  const item = (l: NavItem) => (
-    <DropdownMenuItem
-      key={l.label}
-      className="min-h-11"
-      aria-current={l.current ? "page" : undefined}
-      onSelect={() => void navigate({ to: l.to })}
-    >
-      {l.label}
-    </DropdownMenuItem>
-  );
-  const target = "flex min-h-11 flex-1 flex-col items-center justify-center gap-0.5 text-xs";
+function PhoneNav({ links }: { links: NavItem[] }) {
   return (
     <nav
       aria-label="Main"
-      className="fixed inset-x-0 bottom-0 z-20 flex border-t border-border bg-raised px-2 pb-[env(safe-area-inset-bottom)]"
+      className="fixed inset-x-0 bottom-0 z-20 flex border-t border-border bg-raised px-1 pb-[env(safe-area-inset-bottom)]"
     >
-      {links
-        .filter((l) => l.icon)
-        .map(({ label, to, current, icon: Icon }) => (
-          <Link
-            key={label}
-            to={to}
-            aria-current={current ? "page" : undefined}
-            className={cn(target, current ? "text-foreground" : "text-muted-foreground")}
-          >
-            {Icon && <Icon aria-hidden className="size-5" />}
-            {label}
-          </Link>
-        ))}
-      {/* AI-632: New ticket from any screen; the header has no room left at 390 px. */}
-      <button type="button" onClick={onNewTicket} className={cn(target, "text-primary")}>
-        <Plus aria-hidden className="size-5" />
-        New
-      </button>
-      <DropdownMenu>
-        <DropdownMenuTrigger
+      {links.map(({ label, to, current, icon: Icon }) => (
+        <Link
+          key={label}
+          to={to}
+          aria-current={current ? "page" : undefined}
           className={cn(
-            target,
-            [...more, ...settings].some((l) => l.current)
-              ? "text-foreground"
-              : "text-muted-foreground",
+            "flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-2xs",
+            current ? "text-foreground" : "text-muted-foreground",
           )}
         >
-          <Ellipsis aria-hidden className="size-5" />
-          More
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" side="top">
-          {more.map(item)}
-          <DropdownMenuSeparator />
-          {settings.map(item)}
-          <ThemeItems className="min-h-11" />
-          <SignOutItem headerEnd={headerEnd} className="min-h-11" />
-        </DropdownMenuContent>
-      </DropdownMenu>
+          {Icon && <Icon aria-hidden className="size-5" />}
+          <span className="max-w-full truncate">{label}</span>
+        </Link>
+      ))}
     </nav>
+  );
+}
+
+const PHONE_HEADER_BUTTON =
+  "inline-flex size-11 shrink-0 items-center justify-center rounded-md hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring";
+
+/** New ticket on a phone (AI-632, AI-775): the + in the header, as the bottom bar holds the five. */
+function PhoneNewTicket({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label="New ticket"
+      className={cn(PHONE_HEADER_BUTTON, "text-primary")}
+    >
+      <Plus aria-hidden className="size-5" />
+    </button>
+  );
+}
+
+/** The phone's menu (AI-775): the settings pages, the theme and Sign out. */
+function PhoneMenu({ settings, headerEnd }: { settings: NavItem[]; headerEnd: ReactNode }) {
+  const navigate = useNavigate();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label="Menu"
+        className={cn(
+          PHONE_HEADER_BUTTON,
+          settings.some((l) => l.current) ? "text-foreground" : "text-muted-foreground",
+        )}
+      >
+        <Ellipsis aria-hidden className="size-5" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {settings.map((l) => (
+          <DropdownMenuItem
+            key={l.label}
+            className="min-h-11"
+            aria-current={l.current ? "page" : undefined}
+            onSelect={() => void navigate({ to: l.to })}
+          >
+            {l.label}
+          </DropdownMenuItem>
+        ))}
+        <ThemeItems className="min-h-11" />
+        <SignOutItem headerEnd={headerEnd} className="min-h-11" />
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

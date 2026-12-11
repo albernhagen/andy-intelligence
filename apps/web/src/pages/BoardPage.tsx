@@ -29,7 +29,7 @@ import { BoardCard, BoardCardPreview } from "@/components/board/BoardCard";
 import { DragPreview } from "@/components/DragPreview";
 import { BoardDispatchStatus } from "@/components/DispatchControls";
 import { IdeateForm } from "@/components/IdeateForm";
-import { WhatsNext } from "@/components/WhatsNext";
+import { ViewTabs } from "@/components/ViewTabs";
 import { EpicControls } from "@/components/board/EpicControls";
 import { WorkViewChips, WorkViewMenu } from "@/components/board/WorkViewChips";
 import {
@@ -175,14 +175,13 @@ export function BoardPage() {
 
   return (
     <section className="flex flex-col gap-4 max-sm:gap-2">
-      {/* On a phone the card sits below the stage, so the first ticket stays near the top. */}
-      <WhatsNext projectId={projectId} />
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         {/* Title and work views share one row, as in the approved board mockup (AI-374). */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <h2 className="text-lg font-semibold">
             Board <BoardDispatchStatus projectId={projectId} />
           </h2>
+          <ViewTabs under="board" />
           {chips}
         </div>
         {isPhone && (

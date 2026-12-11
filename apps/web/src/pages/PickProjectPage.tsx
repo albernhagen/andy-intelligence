@@ -1,16 +1,31 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useRouterState } from "@tanstack/react-router";
+import { ViewTabs } from "@/components/ViewTabs";
 import { Loading, QueryError } from "@/components/Status";
 import { useProjects } from "@/lib/queries";
 import { ProjectMark } from "@/components/ProjectMark";
 import { showsError } from "@/lib/live";
+import { DOC_PAGES } from "@/lib/product-pages";
+import { scopePath, sectionFromPath } from "@/lib/scope";
 
-/** The board under All projects: a board shows one project, so ask which (ADR-0059). */
+/**
+ * Stages, Product or Architecture under All projects: each shows one project, so ask which
+ * (ADR-0059, AI-775). Picking one opens the same screen in that project.
+ */
 export function PickProjectPage() {
   const projects = useProjects();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const section = sectionFromPath(pathname);
+  const page = section === "product" || section === "architecture" ? section : "board";
+  const title = page === "board" ? "Board" : DOC_PAGES[page].label;
   return (
     <section className="max-w-2xl space-y-4">
-      <h2 className="text-lg font-medium">Board</h2>
-      <p className="text-muted-foreground">A board shows one project. Pick one:</p>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <h2 className="text-lg font-medium">{title}</h2>
+        {page === "board" && <ViewTabs under="board" />}
+      </div>
+      <p className="text-muted-foreground">
+        {page === "board" ? "A board" : `The ${title} page`} shows one project. Pick one:
+      </p>
       {projects.isPending && <Loading />}
       {showsError(projects) && (
         <QueryError
@@ -32,8 +47,7 @@ export function PickProjectPage() {
           {projects.data.map((p) => (
             <li key={p.id}>
               <Link
-                to="/p/$projectId"
-                params={{ projectId: p.id }}
+                to={scopePath({ kind: "project", projectId: p.id }, page)}
                 className="flex h-8 items-center gap-2 px-3 hover:bg-muted"
               >
                 <ProjectMark project={p} /> {p.name}

@@ -12,21 +12,20 @@ const SCOPED_PAGES: readonly [RegExp, string][] = [
   [/^\/?$/, "Board"],
   [/^\/board\/?$/, "Board"],
   [/^\/inbox\/?$/, "Inbox"],
-  [/^\/work\/?$/, "Work"],
-  [/^\/roadmap\/?$/, "Roadmap"],
-  [/^\/reviews\/?$/, "Reviews"],
+  // The board's and Insights' views (AI-775).
+  [/^\/board\/plan\/?$/, "Plan"],
+  [/^\/board\/list\/?$/, "List"],
+  [/^\/insights\/?$/, "Insights"],
+  [/^\/insights\/metrics\/?$/, "Metrics"],
+  [/^\/insights\/releases\/?$/, "Releases"],
   [/^\/m\/[^/]+\/?$/, "Milestone"],
   [/^\/ready\/?$/, "Ready"],
-  [/^\/dashboards\/?$/, "Dashboards"],
   [/^\/settings\/?$/, "Settings"],
   [/^\/settings\/[^/]+\/?$/, "Settings"], // Redirects to the section's hash (AI-695).
-  [/^\/brief\/?$/, "Brief"],
+  [/^\/product\/brief\/?$/, "Brief"],
   [/^\/product\/?$/, DOC_PAGES.product.label], // AI-739
   [/^\/architecture\/?$/, DOC_PAGES.architecture.label],
   [/^\/setup\/?$/, "Setup"],
-  [/^\/whats-new\/?$/, "What's new"],
-  [/^\/digest\/?$/, "What's new"], // Redirects to What's new (AI-341).
-  [/^\/releases\/?$/, "Releases"],
   [/^\/runs\/[^/]+\/?$/, "Run"],
 ];
 
@@ -42,7 +41,7 @@ const GLOBAL_PAGES: readonly [RegExp, string][] = [
 
 /**
  * The page and scope a path shows, for the browser tab (AI-553): "Inbox · medi",
- * "Roadmap · all projects", a ticket as "AI-553 · ai", settings as "Models". Null for a path no
+ * "Plan · all projects", a ticket as "AI-553 · ai", settings as "Models". Null for a path no
  * screen claims, so the tab keeps the app's name.
  */
 export function pageTitle(pathname: string): string | null {

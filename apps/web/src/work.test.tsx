@@ -31,7 +31,7 @@ const chip = (name: RegExp) => screen.getByRole("button", { name });
 
 describe("work across projects", () => {
   it("GivenTwoProjects_WhenWorkOpensUnderAllProjects_ThenAgentTicketsAreListedByProject", async () => {
-    await seeded("/all/work");
+    await seeded("/all/board/list");
 
     expect(chip(/^Assigned to agents 3$/).getAttribute("aria-pressed")).toBe("true");
     const group = screen.getByRole("group", { name: "Work view" });
@@ -52,7 +52,7 @@ describe("work across projects", () => {
   });
 
   it("GivenTheList_WhenAnotherChipIsPicked_ThenTheListAndTheUrlChange", async () => {
-    const harness = await seeded("/all/work");
+    const harness = await seeded("/all/board/list");
     await waitFor(() => expect(rows()).toHaveLength(3));
 
     await harness.user.click(chip(/^Blocked/));
@@ -63,7 +63,7 @@ describe("work across projects", () => {
   });
 
   it("GivenOneProjectAndAnOldNeedsMeLink_WhenItsWorkOpens_ThenItsAgentTicketsShowAndTheInboxIsLinked", async () => {
-    await seeded("/p/ops/work?view=needs-me");
+    await seeded("/p/ops/board/list?view=needs-me");
 
     await waitFor(() => expect(rows()).toEqual(["OPS-1"]));
     expect(screen.queryByRole("heading", { name: /^Ops/ })).toBeNull();
@@ -74,7 +74,7 @@ describe("work across projects", () => {
   });
 
   it("GivenARow_WhenItsTitleIsClicked_ThenTheTicketOpensInItsProject", async () => {
-    const harness = await seeded("/all/work");
+    const harness = await seeded("/all/board/list");
 
     await harness.user.click(await screen.findByRole("link", { name: "Rotate the key" }));
 
@@ -82,16 +82,17 @@ describe("work across projects", () => {
   });
 
   it("GivenAnEmptyView_WhenPicked_ThenItSaysSo", async () => {
-    await seeded("/all/work?view=mine");
+    await seeded("/all/board/list?view=mine");
 
     expect(await screen.findByText("Nothing in Mine.")).toBeTruthy();
   });
 
-  it("GivenAProjectScope_WhenTheHeaderShows_ThenWorkLinksToThatProjectsList", async () => {
-    await seeded("/p/ai/work");
+  it("GivenAProjectScope_WhenTheBoardViewsShow_ThenListLinksToThatProjectsList", async () => {
+    await seeded("/p/ai/board/list");
 
-    const link = await screen.findByRole("link", { name: "Work" });
-    expect(link.getAttribute("href")).toBe("/p/ai/work");
+    const views = await screen.findByRole("navigation", { name: "Board views" });
+    const link = within(views).getByRole("link", { name: "List" });
+    expect(link.getAttribute("href")).toBe("/p/ai/board/list");
     expect(link.getAttribute("aria-current")).toBe("page");
   });
 });

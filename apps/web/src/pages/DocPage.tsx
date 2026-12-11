@@ -271,7 +271,7 @@ function Confirmed({ confirmation: { at, by } }: { confirmation: SectionConfirma
 function EditBriefLink({ projectId }: { projectId: string }) {
   return (
     <Button asChild variant="outline" size="sm" className="h-11 sm:h-8">
-      <Link to="/p/$projectId/brief" params={{ projectId }}>
+      <Link to="/p/$projectId/product/brief" params={{ projectId }}>
         {DOC_COPY.editBrief}
       </Link>
     </Button>

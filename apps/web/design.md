@@ -17,7 +17,7 @@ Stack: React, Tailwind v4, shadcn/ui components in `src/components/ui/`, icons f
 ## Layout
 
 - One shell on every screen (`src/components/AppShell.tsx`, AI-370). Desktop: a sunken left sidebar (brand row, picker, destinations, projects, Settings group, quota, palette, gear menu); phone: header (mark, picker) and bottom bar. Pages never draw their own navigation.
-- At most seven destinations. Today ten (Inbox, Product, Architecture, Board, Roadmap, Work, Dashboards, Reviews, What's new, Releases) until AI-775 brings them to five (Inbox, Product, Architecture, Board, Insights); settings sit in the sidebar's Settings group (AI-528), theme and Sign out in the gear menu. A new screen goes under a destination or replaces one (AI-335); `lib/shell-routes.ts` lists it (a test checks every route).
+- At most seven destinations. Five (AI-775): Inbox, Product, Architecture, Board (views Stages, Plan, List) and Insights (views State, Metrics, Releases), plus New ticket and the sidebar's Settings group (AI-528); theme and Sign out in the gear menu. A view is a tab beside the page title with its own URL (`ViewTabs`). A new screen goes under a destination or replaces one (AI-335); `lib/shell-routes.ts` lists it (a test checks every route).
 - The picker is the global scope: project screens under `/p/<project>/…`, cross-project under `/all/…`. A new screen gets both, or says why not (the board needs one project).
 - Every page uses one of three [page templates](design-details.md#page-templates) beside the sidebar: list with detail, settings with section nav, reading page (AI-371 to AI-378). A content-heavy page is a reading page, built on `ReadingLayout` (AI-739). Padding `px-4 sm:px-6 py-4`.
 - A page opens with `PageHeader` (`src/components/PageHeader.tsx`): title, view controls beside it, actions at the end, a border below.
@@ -27,7 +27,7 @@ Stack: React, Tailwind v4, shadcn/ui components in `src/components/ui/`, icons f
 
 Below `sm` (640px; `useIsPhone`):
 
-- Navigation is a bottom bar: Inbox, Product (with a project picked), Board, Dashboards, New, More.
+- Navigation is a bottom bar with the same five destinations; New ticket (+) and the menu (settings, theme, Sign out) sit in the header (AI-775).
 - Touch targets at least 44px (`h-11 sm:h-8`); a checkbox's label is its target (`max-sm:min-h-11`). Inputs `text-base` so iOS doesn't zoom. Phone specs check it with `expectTouchTargets` (AI-334).
 - Edge-touching elements pad by `env(safe-area-inset-*)`.
 - No hover-only actions; panels open full-screen.

@@ -88,7 +88,7 @@ export function MilestonePage() {
         breadcrumb={
           <>
             <Link
-              to="/p/$projectId/roadmap"
+              to="/p/$projectId/board/plan"
               params={{ projectId }}
               className="hover:text-foreground"
             >
@@ -143,7 +143,7 @@ export function MilestonePage() {
             The next weekly architecture, design and product reviews cover what this milestone
             shipped. Their findings land on the{" "}
             <Link
-              to="/p/$projectId/reviews"
+              to="/p/$projectId/insights"
               params={{ projectId: r.projectId }}
               className="underline underline-offset-2"
             >

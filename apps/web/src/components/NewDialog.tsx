@@ -47,7 +47,7 @@ export function NewButton({ onClick, className }: { onClick: () => void; classNa
     >
       <span className="flex items-center gap-2">
         <Plus aria-hidden className="size-4 text-primary" />
-        New
+        New ticket
       </span>
       <Kbd>c</Kbd>
     </Button>

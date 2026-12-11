@@ -57,7 +57,7 @@ describe("product page", () => {
     // Until AI-740, the brief is edited on the Brief page, linked once.
     const edit = screen.getAllByRole("link", { name: "Edit brief" });
     expect(edit).toHaveLength(1);
-    expect(edit[0]?.getAttribute("href")).toBe("/p/ai/brief");
+    expect(edit[0]?.getAttribute("href")).toBe("/p/ai/product/brief");
   });
 
   it("GivenAnEmptySection_WhenThePageOpens_ThenItSaysWhatFillsItAndWhereItGoes", async () => {
