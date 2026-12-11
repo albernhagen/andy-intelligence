@@ -4,10 +4,12 @@ import {
   type FileProposal,
 } from "@andy/contracts";
 import { parseReleaseNote, prSectionProblems } from "@andy/domain";
+import { check } from "prettier";
 import { describe, expect, it } from "vitest";
 import {
   MAX_FORMAT_CHARS,
   formatMarkdown,
+  optionsFor,
   prepareBaselineProposal,
   prepareFileProposal,
   prettierOptions,
@@ -59,9 +61,122 @@ describe("prettierOptions", () => {
     expect(prettierOptions("package.json", '{"name":"x"}')).toBeNull();
   });
 
-  it("GivenYamlOrBrokenText_WhenRead_ThenNull", () => {
-    expect(prettierOptions(".prettierrc", "printWidth: 100\n")).toBeNull();
+  it("GivenBrokenTextOrASharedConfigName_WhenRead_ThenNull", () => {
     expect(prettierOptions(".prettierrc", "[1]")).toBeNull();
+    expect(prettierOptions(".prettierrc", '"@acme/prettier-config"')).toBeNull();
+    expect(prettierOptions(".prettierrc", "@acme/prettier-config\n")).toBeNull();
+    expect(prettierOptions(".prettierrc.yaml", "- printWidth: 100\n")).toBeNull();
+    expect(prettierOptions(".prettierrc", `printWidth: 100\n#${" ".repeat(20_000)}\n`)).toBeNull();
+  });
+});
+
+// AI-425: the brief PR passes the repo's `prettier --check .` whatever form its config takes.
+describe("prettierOptions reads YAML configs", () => {
+  it("GivenAYamlPrettierrc_WhenRead_ThenItsAllowedOptionsAreKept", () => {
+    const text = [
+      "# house style",
+      "printWidth: 100",
+      'proseWrap: "always"',
+      "useTabs: false # spaces",
+      "semi: false",
+      "plugins:",
+      "  - evil-plugin",
+      "",
+    ].join("\n");
+    for (const file of [".prettierrc", ".prettierrc.yaml", ".prettierrc.yml"]) {
+      expect(prettierOptions(file, text)).toEqual({
+        printWidth: 100,
+        proseWrap: "always",
+        useTabs: false,
+      });
+    }
+  });
+
+  it("GivenOnlyAYamlConfig_WhenTheRepoOptionsAreRead_ThenTheyAreUsed", async () => {
+    const files: Record<string, string> = {
+      ".prettierrc.yml": "proseWrap: always\nprintWidth: 40\n",
+    };
+    expect(await repoPrettierOptions((p) => Promise.resolve(files[p] ?? null))).toEqual({
+      proseWrap: "always",
+      printWidth: 40,
+    });
+  });
+});
+
+describe("prettierOptions reads Markdown overrides", () => {
+  const config = JSON.stringify({
+    printWidth: 100,
+    overrides: [
+      { files: "*.md", options: { proseWrap: "always", plugins: ["evil"] } },
+      {
+        files: ["docs/product/**/*.md"],
+        excludeFiles: "docs/product/brief.md",
+        options: { printWidth: 40 },
+      },
+      { files: "*.ts", options: { printWidth: 30 } },
+    ],
+  });
+
+  it("GivenOverridesForMarkdown_WhenAFileIsFormatted_ThenTheMatchingOnesApply", () => {
+    const repo = prettierOptions(".prettierrc.json", config)!;
+    expect(optionsFor(repo, "docs/product/research.md")).toEqual({
+      printWidth: 40,
+      proseWrap: "always",
+    });
+    expect(optionsFor(repo, "docs/product/brief.md")).toEqual({
+      printWidth: 100,
+      proseWrap: "always",
+    });
+  });
+
+  it("GivenAProseWrapOverride_WhenProposed_ThenTheCommittedFilePassesTheRepoCheck", async () => {
+    const host = new InMemoryCodeHost([REPO]);
+    host.files.set(".prettierrc.json", config);
+    const long = `${"word ".repeat(30).trim()}\n`;
+    await proposeFileChecked(
+      host,
+      "o/medi",
+      proposal({ extraFiles: [{ path: "docs/product/research.md", content: long }] }),
+    );
+    const research = host.proposals[0]!.proposal.extraFiles![0]!.content;
+    expect(research.split("\n").every((l) => l.length <= 40)).toBe(true);
+    expect(await check(research, { parser: "markdown", printWidth: 40, proseWrap: "always" })).toBe(
+      true,
+    );
+  });
+
+  it("GivenRangesExtglobsOrSeveralBraceLists_WhenRead_ThenTheyAreIgnoredQuickly", () => {
+    const text = JSON.stringify({
+      overrides: [
+        {
+          files: ["{1..9999999}.md", "+(a|b).md", "[ab].md", "{a,b}{c,d}.md"],
+          options: { printWidth: 30 },
+        },
+        { files: "*.{md,markdown}", options: { printWidth: 50 } },
+      ],
+    });
+    const started = Date.now();
+    expect(optionsFor(prettierOptions(".prettierrc", text)!, "docs/a.md")).toEqual({
+      printWidth: 50,
+    });
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  it("GivenALongRunOfSpacesInAYamlValue_WhenRead_ThenItIsReadQuickly", () => {
+    const started = Date.now();
+    const config = prettierOptions(".prettierrc.yaml", `proseWrap: a${" ".repeat(19_000)}b\n`);
+    expect(config).toEqual({});
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  it("GivenTooManyOrOverlongPatterns_WhenRead_ThenTheyAreIgnored", () => {
+    const text = JSON.stringify({
+      overrides: [
+        { files: `${"*".repeat(300)}.md`, options: { printWidth: 30 } },
+        ...Array.from({ length: 60 }, () => ({ files: "x.txt", options: { printWidth: 30 } })),
+      ],
+    });
+    expect(optionsFor(prettierOptions(".prettierrc", text)!, "a.md")).toEqual({});
   });
 });
 
@@ -92,7 +207,7 @@ describe("prettierOptions bounds (security review)", () => {
 describe("repoPrettierOptions", () => {
   it("GivenSeveralConfigs_WhenRead_ThenTheFirstReadableWins", async () => {
     const files: Record<string, string> = {
-      ".prettierrc": "semi: false\n",
+      ".prettierrc": "@acme/prettier-config\n",
       ".prettierrc.json": '{"printWidth":100}',
       "package.json": '{"prettier":{"printWidth":60}}',
     };
