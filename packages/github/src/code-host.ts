@@ -10,6 +10,7 @@ import {
   type RepoSettingMethod,
   BaselineProposal,
   ChangedFile,
+  DocsCommit,
   FileProposal,
   CheckAnnotation,
   HeadCheck,
@@ -1070,6 +1071,46 @@ export class GitHubCodeHost implements CodeHost {
       });
     } catch {
       // The branch stays.
+    }
+    return true;
+  }
+
+  async commitDocs(fullName: string, commit: DocsCommit): Promise<boolean> {
+    const client = await this.repoClient(fullName);
+    if (!client) return false;
+    const c = DocsCommit.parse(commit);
+    for (const file of c.files) {
+      // The file's blob sha on the branch when it exists: GitHub needs it to replace or delete.
+      const found = await this.notFoundAsNull(() =>
+        client.octokit.request("GET /repos/{owner}/{repo}/contents/{path}", {
+          ...client.repo,
+          path: file.path,
+          ref: c.branch,
+        }),
+      );
+      const sha =
+        found && !Array.isArray(found.data) && found.data.type === "file"
+          ? found.data.sha
+          : undefined;
+      if (file.content === null) {
+        if (!sha) continue;
+        await client.octokit.request("DELETE /repos/{owner}/{repo}/contents/{path}", {
+          ...client.repo,
+          path: file.path,
+          message: c.message,
+          branch: c.branch,
+          sha,
+        });
+        continue;
+      }
+      await client.octokit.request("PUT /repos/{owner}/{repo}/contents/{path}", {
+        ...client.repo,
+        path: file.path,
+        message: c.message,
+        content: Buffer.from(file.content, "utf8").toString("base64"),
+        branch: c.branch,
+        ...(sha ? { sha } : {}),
+      });
     }
     return true;
   }

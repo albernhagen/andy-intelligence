@@ -152,11 +152,15 @@ const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
 const FENCE = /^\s*(```|~~~)/;
 
 /**
- * The text under the heading whose anchor is `slug`, up to the next heading of the same or a
- * higher level, without the heading line; null when no heading has that anchor. Repeated headings
- * get GitHub's `-1`, `-2` suffixes. Fenced code is skipped.
+ * Where the heading whose anchor is `slug` sits, as line indexes: its heading line, and its body
+ * from the next line up to (not including) the next heading of the same or a higher level; null
+ * when no heading has that anchor. Repeated headings get GitHub's `-1`, `-2` suffixes. Fenced code
+ * is skipped.
  */
-export function sliceHeading(markdown: string, slug: string): string | null {
+export function headingRange(
+  markdown: string,
+  slug: string,
+): { heading: number; start: number; end: number } | null {
   const lines = markdown.split("\n");
   let inFence = false;
   let start = -1;
@@ -169,7 +173,7 @@ export function sliceHeading(markdown: string, slug: string): string | null {
     const m = HEADING.exec(line);
     if (!m) continue;
     const depth = m[1]?.length ?? 0;
-    if (start >= 0 && depth <= level) return lines.slice(start, i).join("\n").trim();
+    if (start >= 0 && depth <= level) return { heading: start - 1, start, end: i };
     if (start >= 0) continue;
     const base = headingSlug(m[2] ?? "");
     const n = seen.get(base) ?? 0;
@@ -179,7 +183,17 @@ export function sliceHeading(markdown: string, slug: string): string | null {
       level = depth;
     }
   }
-  return start >= 0 ? lines.slice(start).join("\n").trim() : null;
+  return start >= 0 ? { heading: start - 1, start, end: lines.length } : null;
+}
+
+/**
+ * The text under the heading whose anchor is `slug`, without the heading line; null when no
+ * heading has that anchor (`headingRange`).
+ */
+export function sliceHeading(markdown: string, slug: string): string | null {
+  const range = headingRange(markdown, slug);
+  if (!range) return null;
+  return markdown.split("\n").slice(range.start, range.end).join("\n").trim();
 }
 
 interface PathParts {
@@ -220,9 +234,12 @@ export class SectionService {
     private readonly tracker: Pick<WorkTracker, "getProject">,
     private readonly codeHost: CodeHost | null,
     private readonly now: () => Date,
+    /** AI-740: notices a merged or closed docs PR before each read. */
+    private readonly edits: { refresh(projectId: string): Promise<void> } | null = null,
   ) {}
 
   async read(projectId: string, page: SectionPage): Promise<SectionsView> {
+    await this.edits?.refresh(projectId);
     const project = await this.tracker.getProject(projectId);
     if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
     const key = `${projectId}:${page}`;
@@ -238,12 +255,15 @@ export class SectionService {
       }
     }
     if (!view.readable) return view;
-    // Last confirmed comes from the project on every read, so a new confirmation shows at once.
+    // Last confirmed, pending changes and the docs PR come from the project on every read, so a
+    // save, a discard or a merge shows at once (AI-740).
+    const pending = new Map(project.pendingSectionChanges.map((c) => [c.sectionId, c]));
     const sections = view.sections.map((sec) => ({
       ...sec,
       lastConfirmed: project.sectionConfirmations[sec.id] ?? null,
+      pending: pending.get(sec.id) ?? null,
     }));
-    return { ...view, sections };
+    return { ...view, sections, pullRequest: project.docsPullRequest };
   }
 
   private async readPage(project: Project, page: SectionPage): Promise<SectionsView> {
@@ -274,6 +294,7 @@ export class SectionService {
           path: layout.paths[id],
           kind: p.kind,
           lastConfirmed: null,
+          pending: null,
         };
         if (p.kind === "folder") {
           const names = folderNames.get(p.file) ?? null;
@@ -308,6 +329,7 @@ export class SectionService {
         layout: layout.layout,
         mapProblem: layout.mapProblem,
         sections,
+        pullRequest: null,
       };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);

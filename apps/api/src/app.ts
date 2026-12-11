@@ -354,6 +354,8 @@ const DOMAIN_STATUS = {
   runs_elsewhere: 409,
   brief_too_long: 422,
   brief_pr_open: 409,
+  section_too_long: 422,
+  not_editable: 422,
   code_host_unavailable: 503,
   rate_limited: 429,
   not_revertible: 409,

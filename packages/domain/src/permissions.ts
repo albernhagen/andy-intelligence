@@ -31,6 +31,7 @@ export const OWNER_ACTIONS = {
   change_spend_caps: "change the global spend caps",
   clear_quota_idle: "clear a quota idle",
   submit_brief: "submit a project brief",
+  edit_sections: "edit, discard or send product and architecture sections",
   register_project: "create a project",
   send_test_email: "send a test email",
   change_email_settings: "change the daily digest email",

@@ -35,6 +35,7 @@ import {
   QuotaClearer,
   lowestThresholds,
   ArchitectureSeedService,
+  SectionEditService,
   SectionService,
   BriefService,
   IdeateService,
@@ -871,11 +872,18 @@ export function createServices(raw: AppDeps): Services {
     connection ? new ConnectedCodeHost(connection) : null,
     now,
   );
+  // AI-740: section edits in place, held as pending changes and sent as one docs PR.
+  const sectionEdits = new SectionEditService(
+    deps.tracker,
+    connection ? new ConnectedCodeHost(connection) : null,
+    now,
+  );
   // AI-738: product and architecture sections, read from the repo.
   const sections = new SectionService(
     deps.tracker,
     connection ? new ConnectedCodeHost(connection) : null,
     now,
+    sectionEdits,
   );
   // ADR-0149: approving a plan also creates its milestones, approved, each with its case.
   // AI-494: and opens the architecture PR, without waiting for it.
@@ -1258,6 +1266,7 @@ export function createServices(raw: AppDeps): Services {
     briefChat,
     architecture,
     sections,
+    sectionEdits,
     ideate,
     plans,
     planChat,
