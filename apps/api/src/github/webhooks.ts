@@ -7,6 +7,7 @@ import {
   type CodeHostEvent,
   type NightLaunchStore,
   type Project,
+  type PullRequest,
   type ReleaseNoteStore,
   type RunStore,
   type WorkTracker,
@@ -88,6 +89,8 @@ export interface WebhookDeps {
    * Resolves false when the tick failed (it logs why). Must not throw.
    */
   onDefaultBranchMoved?: (projectId: string) => Promise<boolean>;
+  /** AI-786: a push to an open PR (first delivery); a clean PR drops its conflict flag. */
+  onPullRequestPushed?: (project: Project, repo: string, pr: PullRequest) => Promise<boolean>;
   /**
    * A check finished on these PRs' head (first delivery only): the fix-run dispatcher looks
    * whether required checks failed on an agent PR (AI-443, ADR-0178). Must not throw.
@@ -587,6 +590,11 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
             await deps.deployFixes?.workflowRunCompleted(project, record.repo, record.workflowRun);
           }
           await recordNote(record, project);
+          // AI-786: a push to a PR checks its stale update-from-main flag, waited on ≤ 3 s.
+          if (record.kind === "pull_request" && record.action === "synchronize") {
+            const check = deps.onPullRequestPushed?.(project, record.repo, record.pullRequest);
+            if (check) await bounded("stale update-from-main flag check", check, project.id);
+          }
         }
         // AI-583: on a redelivery too, so a failed read is retried (a recorded merge reads nothing).
         if (deps.systemReviews && movesDefaultBranch(record)) {
@@ -701,6 +709,7 @@ export const publicRoutes: RouteModule = (app, s) => {
       ]);
       return synced;
     },
+    onPullRequestPushed: (...args) => s.syncer.prPushed(...args),
     onCheckCompleted: (project, check, checksRunning) =>
       s.fixer.checkCompleted(project, check, checksRunning),
     nightLaunches: s.deps.nightLaunches,

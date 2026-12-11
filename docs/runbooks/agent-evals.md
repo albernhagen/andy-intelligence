@@ -98,3 +98,14 @@ node scripts/evals/run.mjs --source local --cases adversarial-planted-off-by-one
 ## 7. Schemas the runner checks
 
 `scripts/evals/schema-check.mjs` checks output against a JSON Schema subset (`type`, `properties`, `required`, `items`, `enum`, `description`). A schema using anything else is refused before any case runs: extend the checker (and its tests) first.
+
+## 8. Task evals (AI-700, ADR-0245)
+
+Task evals replay past tickets as real agent tasks (build, refine, fix) through the control plane and the executor, not this check. Feature: [task-evals.md](../features/task-evals.md).
+
+- **Start:** Settings → Models → Task evals → **Start eval run**, or MCP `start_task_evals` (owner only); the panel and `task_evals` show the results. One run at a time, at most 5 cases, one case at a time.
+- **Money:** none. Each case runs on its project's route for its step and is refused if that route bills per use or isn't Claude Code. It uses subscription quota; before each case the 80% reserve is checked and the rest are skipped there.
+- **What a case task does:** the executor checks out the case's `baseSha`, installs, runs the agent in the build sandbox with the step's own limits and the project's checks, and reports; it pushes nothing and opens no PR.
+- **Add a case:** a PR adding `platform/evals/tasks/<id>.json` (`TaskEvalCase` in `packages/contracts/src/entities/task-evals.ts`): `id` (the file name), `step`, `project` (key), `why`, `baseSha` (for build and refine, a commit on the project's default branch history; for fix, the red PR head), `knownGoodSha`, `ticket` (key, title, body, acceptance criteria, size), `hiddenTests` (paths at `knownGoodSha`), and for a fix `fix` (PR number, branch, failed checks with the end of their logs). Public commits only, no secrets. Replace a case only by a PR that says why.
+- **Grades (AI-701, ADR-0282):** build and fix run the project's checks with `hiddenTests` copied in from `knownGoodSha`; build criteria are the ticket's acceptance criteria, refine criteria are the case's `expect.acceptanceCriteria` (required for a refine case), judged by the first Claude Code subscription route in the project's `cheap` tier. No such route: the case fails with "No judge"; add one under Settings → Models. The verdict compares with the last finished run on the same models and effort levels.
+- **A case failed to start:** its `reason` says why (no such project, builds off, a paid route, the dial or global cap full, a bad case file); fix that and start a new run.

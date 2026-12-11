@@ -16,15 +16,10 @@ import type { SpendPrices } from "./spend-gate";
 import type { PricedModel } from "./spend-estimate";
 
 /**
- * Chat turns' routes (AI-423, ADR-0171; AI-461, ADR-0185). A chat step (`brief-chat`, `plan-chat`,
+ * Chat turns' routes (AI-423, ADR-0171). A chat step (`brief-chat`, `plan-chat`,
  * `ideate-chat`, `milestone-chat`, `refine-chat`) never runs an agent: it is one model call with no
- * tools of its own (`direct` harness). Two providers can serve it, tried in this order:
- *
- * 1. `claude-sub`, when that provider is on and its `chat` switch is set: the Claude Code CLI on
- *    the control plane, signed in with Andy's subscription. No spend.
- * 2. `claude-api`, when that provider is on: the Claude API with a key, behind the spend caps.
- *
- * Neither: chat is off. The model follows the step's tier in routing settings: the tier's first
+ * tools of its own (`direct` harness) on the Claude API with a key, behind the spend caps. With
+ * that provider off, chat is off (chat on the subscription was removed, ADR-0273). The model follows the step's tier in routing settings: the tier's first
  * Claude route names it (`opus`, `sonnet`, `haiku`, `fable` or a priced `claude-…` id, AI-471), so
  * the defaults give Fable 5.2 for frontier, Opus 5.5 for strong (Andy 2026-12-01), Sonnet 5.5 for
  * fast and Haiku 5.5 for cheap (AI-508). A tier with no Claude route, or one naming an unpriced
@@ -179,11 +174,7 @@ export function withClaudeApiPrices(
 }
 
 export type ChatRouteResult =
-  /** `routes`: one or two, first choice first; at most one per provider. */
-  { kind: "route"; routes: Route[]; tier: TierKey } | { kind: "off"; reason: string };
-
-/** Whether `route` is the subscription chat route (no spend, no web pages). */
-export const isSubscriptionChat = (route: Route) => route.provider === "claude-sub";
+  { kind: "route"; route: Route; tier: TierKey } | { kind: "off"; reason: string };
 
 /** The chat step's routes under the effective routing, or why chat is off. */
 export function chatRouteFor(
@@ -193,11 +184,7 @@ export function chatRouteFor(
 ): ChatRouteResult {
   const ui = uiStepOf(step);
   if (ui && stepModeOf(ui, routing) === "agent") return { kind: "off", reason: AGENT_MODE_REASON };
-  const sub = routing.providers["claude-sub"];
-  const providers: Route["provider"][] = [];
-  if (sub?.enabled && sub.chat) providers.push("claude-sub");
-  if (routing.providers["claude-api"]?.enabled) providers.push("claude-api");
-  if (providers.length === 0) {
+  if (!routing.providers["claude-api"]?.enabled) {
     return {
       kind: "off",
       reason: "the Claude API provider is off in this project's model settings",
@@ -210,11 +197,6 @@ export function chatRouteFor(
   return {
     kind: "route",
     tier,
-    routes: providers.map((provider) => ({
-      harness: "direct",
-      provider,
-      model,
-      ...(effort ? { effort } : {}),
-    })),
+    route: { harness: "direct", provider: "claude-api", model, ...(effort ? { effort } : {}) },
   };
 }

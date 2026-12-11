@@ -25,12 +25,6 @@
     }
   },
   "apps/api/src/chat-service.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    },
     "@typescript-eslint/require-await": {
       "count": 1
     }
@@ -54,14 +48,6 @@
       "count": 1
     }
   },
-  "apps/api/src/claude-cli-chat.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    },
-    "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 2
-    }
-  },
   "apps/api/src/config-proposals.ts": {
     "@typescript-eslint/require-await": {
       "count": 1
@@ -78,14 +64,6 @@
     }
   },
   "apps/api/src/deployments.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    }
-  },
-  "apps/api/src/direct-executor.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
     },
@@ -136,20 +114,12 @@
       "count": 1
     }
   },
-  "apps/api/src/json-string-field.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
   "apps/api/src/logo-sanitize.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 5
     }
   },
   "apps/api/src/main.ts": {
-    "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 1
-    },
     "@typescript-eslint/require-await": {
       "count": 1
     }
@@ -253,25 +223,6 @@
       "count": 1
     }
   },
-  "apps/api/src/model-scout.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 4
-    },
-    "@typescript-eslint/prefer-promise-reject-errors": {
-      "count": 1
-    }
-  },
-  "apps/api/src/model-scout.ts": {
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
-    }
-  },
   "apps/api/src/next-actions.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
@@ -287,25 +238,6 @@
       "count": 2
     },
     "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    }
-  },
-  "apps/api/src/openrouter.test.ts": {
-    "@typescript-eslint/prefer-promise-reject-errors": {
-      "count": 1
-    }
-  },
-  "apps/api/src/openrouter.ts": {
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
-    },
-    "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 1
     }
   },
@@ -357,7 +289,7 @@
       "count": 2
     },
     "@typescript-eslint/require-await": {
-      "count": 2
+      "count": 1
     },
     "max-lines": {
       "count": 1
@@ -1051,7 +983,7 @@
   },
   "packages/domain/src/chat-route.ts": {
     "@typescript-eslint/no-unnecessary-condition": {
-      "count": 4
+      "count": 3
     },
     "@typescript-eslint/require-await": {
       "count": 1
@@ -1204,14 +1136,6 @@
   },
   "packages/domain/src/model-catalog-service.ts": {
     "@typescript-eslint/no-redundant-type-constituents": {
-      "count": 1
-    }
-  },
-  "packages/domain/src/model-scout.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 6
-    },
-    "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 1
     }
   },
@@ -1402,11 +1326,6 @@
       "count": 7
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 1
-    }
-  },
-  "packages/domain/src/sync-runs.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
       "count": 1
     }
   },

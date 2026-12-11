@@ -32,8 +32,9 @@ inputs:
   resync-bot:
     description: >-
       Login of the App that merges the base branch into PRs (the merge queue's update-branch,
-      ADR-0150), e.g. my-app[bot]. A push it makes can carry the
-      previous verdict forward when the PR's own diff is unchanged (ADR-0140); "" turns that off.
+      ADR-0150, and update-from-main tasks, ADR-0246), e.g. my-app[bot]. A merge of the base it
+      pushes carries the previous verdict forward when the PR's own diff is unchanged (ADR-0140);
+      otherwise the agent reviews it, the App allowed to start that run (ADR-0281). "" turns both off.
     default: ""
   agent-bot:
     description: >-
@@ -61,9 +62,13 @@ outputs:
     value: ${{ steps.carry.outputs.reason || steps.scope.outputs.reason || steps.ctx.outputs.reason }}
   allowed-bots:
     description: >-
-      For the review action's allowed_bots: agent-bot on a PR of its own prefixes it pushed to, else
-      "" (ADR-0141, ADR-0206).
-    value: ${{ steps.ctx.outputs.allowed-bots }}
+      For the review action's allowed_bots: agent-bot on a PR of its own prefixes it pushed to,
+      resync-bot on a merge of the base it pushed that needs a review (ADR-0281), else "" (ADR-0141,
+      ADR-0206).
+    value: ${{ steps.carry.outputs.allowed-bots || steps.ctx.outputs.allowed-bots }}
+  merge-review:
+    description: '"true" when the agent reviews a merge of the base branch the App pushed (ADR-0281).'
+    value: ${{ steps.carry.outputs.merge-review }}
   carried-from:
     description: The reviewed commit whose verdict carries forward (carried mode).
     value: ${{ steps.carry.outputs.carried-from }}
@@ -182,7 +187,8 @@ runs:
 
     # The review agent refuses a run a bot starts. When that App merged the base branch
     # into the PR, carry the previous verdict forward if it still covers the head (ADR-0140);
-    # otherwise the mode is unavailable and the check fails until a person pushes.
+    # otherwise let the App start a review of the merge (ADR-0281). A bot push that is not a merge
+    # of the base stays unavailable and fails the check.
     - name: Carry the verdict over a re-sync merge
       id: carry
       if: >-
@@ -197,6 +203,7 @@ runs:
         HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         BASE_REF: ${{ github.event.pull_request.base.ref }}
         BASELINE: ${{ steps.root.outputs.dir }}
+        RESYNC_BOT: ${{ inputs.resync-bot }}
       run: |
         # The same comment agent-review-finish reads and updates: the first with this marker.
         PREVIOUS_FILE="$RUNNER_TEMP/previous-review.md"
@@ -207,7 +214,11 @@ runs:
           gh api "repos/$GITHUB_REPOSITORY/issues/comments/$id" --jq .body > "$PREVIOUS_FILE"
         fi
         export PREVIOUS_FILE
-        node "$BASELINE/scripts/review-carry.mjs" | tee -a "$GITHUB_OUTPUT"
+        out=$(node "$BASELINE/scripts/review-carry.mjs")
+        printf '%s\n' "$out" | tee -a "$GITHUB_OUTPUT"
+        if grep -qx 'merge-review=true' <<<"$out"; then
+          echo "allowed-bots=$RESYNC_BOT" >> "$GITHUB_OUTPUT"
+        fi
 
     - name: Prepare review inputs
       id: prep
@@ -228,6 +239,7 @@ runs:
         INCREMENTAL: ${{ inputs.incremental }}
         BASELINE: ${{ steps.root.outputs.dir }}
         LOCAL: ${{ steps.root.outputs.local }}
+        MERGE_REVIEW: ${{ steps.carry.outputs.merge-review }}
       run: |
         mkdir -p .review
         # Write in full, then cap (ADR-0028); a capped file ends with a truncation note, and every
@@ -319,7 +331,21 @@ runs:
         # A "not reviewed" comment never covered its commits (comments from before 9b6eccb still
         # carry a SHA), so review the whole PR again.
         if grep -q ': not reviewed' .review/previous-review.md 2>/dev/null; then prev=""; fi
-        if [ "$INCREMENTAL" = true ] && [ -n "$prev" ] && [ "$prev" != "$HEAD_SHA" ] \
+        if [ "$MERGE_REVIEW" = true ]; then
+          # The App merged the base branch (ADR-0281). The commits since the last review are mostly
+          # the base's, already reviewed, so instead of new-commits.diff the agent gets what the
+          # merge itself changed against git's automatic merge (conflict resolutions; empty for a
+          # clean merge), but only when the last review covered the merge's first parent.
+          # Otherwise nothing narrows the review: the agent reviews the whole PR.
+          first=$(git rev-parse "${HEAD_SHA}^1")
+          if [ -n "$prev" ] && [ "${#prev}" = 40 ] && [ "$prev" = "$first" ]; then
+            git show --remerge-diff --no-color --format= "$HEAD_SHA" > .review/merge-resolution.diff.full
+            cap 120000 .review/merge-resolution.diff
+            echo "merge review since $prev"
+          else
+            echo "merge review: no earlier review of $first, reviewing the whole PR"
+          fi
+        elif [ "$INCREMENTAL" = true ] && [ -n "$prev" ] && [ "$prev" != "$HEAD_SHA" ] \
           && git cat-file -e "${prev}^{commit}" 2>/dev/null; then
           ordered_diff "$prev" "$HEAD_SHA" > .review/new-commits.diff.full
           cap 120000 .review/new-commits.diff

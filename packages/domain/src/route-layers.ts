@@ -3,7 +3,7 @@ import {
   type Project,
   type RouteLayer,
   type RoutingConfig,
-  type RunStep,
+  type RoutedStep,
   type Ticket,
   type TicketOverrides,
   type TicketRouting,
@@ -54,7 +54,7 @@ export function routeLayers(input: {
   global: RoutingConfig;
   /** The project's own routing config; null when it follows global. */
   projectConfig: RoutingConfig | null;
-  step?: RunStep;
+  step?: RoutedStep;
 }): TicketRouting {
   const { ticket, epic, project, global, projectConfig } = input;
   const step = input.step ?? "build";

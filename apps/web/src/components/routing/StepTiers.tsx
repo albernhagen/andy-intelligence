@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { TierKey, type RoutingConfig, type RunStep, type StepTier } from "@andy/contracts";
+import { TierKey, type RoutedStep, type RoutingConfig, type StepTier } from "@andy/contracts";
 import { LIVE_STEPS, STEP_GROUPS, stepGroup } from "@andy/domain";
 import { Segmented } from "@/components/ui/segmented";
 import { STEP_GROUP_LABELS, STEP_LABELS, TIER_LABELS } from "@/lib/settings-labels";
@@ -7,7 +7,7 @@ import { STEP_GROUP_LABELS, STEP_LABELS, TIER_LABELS } from "@/lib/settings-labe
 type Steps = RoutingConfig["steps"];
 
 /** The steps shown before "more steps": the ones Andy changes most. */
-const FIRST: readonly RunStep[] = ["refine", "build", "review"];
+const FIRST: readonly RoutedStep[] = ["refine", "build", "review"];
 
 const TIER_OPTIONS = [
   { value: "by_size" as StepTier, label: "By size" },
@@ -28,13 +28,13 @@ export function StepTiers({
   onChange,
 }: {
   steps: Steps;
-  edited: (step: RunStep) => boolean;
-  saved: (step: RunStep) => boolean;
+  edited: (step: RoutedStep) => boolean;
+  saved: (step: RoutedStep) => boolean;
   onChange: (steps: Steps) => void;
 }) {
   const [all, setAll] = useState(false);
   // Chat steps are few and always show; only background steps fold.
-  const first = (s: RunStep) => FIRST.includes(s) || stepGroup(s) === "chat";
+  const first = (s: RoutedStep) => FIRST.includes(s) || stepGroup(s) === "chat";
   // Retired steps (AI-770) never show: nothing runs them.
   const rest = LIVE_STEPS.filter((s) => !first(s));
   // A step with an unsaved change always shows, so the bar never names a hidden row.

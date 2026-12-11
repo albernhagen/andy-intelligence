@@ -54,11 +54,10 @@ describe("providerRows", () => {
     expect(
       providerRows([
         { provider: "claude-sub", dayMicroUsd: 0, monthMicroUsd: 2 * USD },
-        { provider: "google-sub", dayMicroUsd: 0, monthMicroUsd: 0 },
-        { provider: "openrouter", dayMicroUsd: USD, monthMicroUsd: 3 * USD },
+        { provider: "claude-api", dayMicroUsd: USD, monthMicroUsd: 3 * USD },
       ]),
     ).toEqual([
-      { provider: "openrouter", day: USD, month: 3 * USD },
+      { provider: "claude-api", day: USD, month: 3 * USD },
       { provider: "claude-sub", day: 0, month: 2 * USD },
     ]);
   });

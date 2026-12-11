@@ -1,5 +1,5 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { ClaudeCodeActionsExecutor } from "@andy/github";
+import { ClaudeCodeActionsExecutor, PLATFORM_REPO } from "@andy/github";
 import {
   MilestoneInterviewAccepts,
   MilestoneInterviews,
@@ -49,6 +49,7 @@ import {
   SystemReviewAlertsReader,
   SystemReviewSummaryService,
   SystemReviewsPage,
+  TaskEvalService,
   WEEKLY_REVIEW_KINDS,
   productReviewKind,
   ProjectTaskResults,
@@ -141,13 +142,11 @@ import { IdeateChatService } from "./ideate-chat-service";
 import { MilestoneInterviewService, OFF_NO_GATEWAY } from "./milestone-interview-service";
 import { EpicDraftService } from "./epic-draft-service";
 import { RefineChatService } from "./refine-chat-service";
-import { DirectExecutor } from "./direct-executor";
 import { actionsTokenVerifier, type ActionsTokenVerifier } from "./github/token";
 import type { ToolServices } from "./mcp/tools";
 import type { NightDeps } from "./night";
 import { measureReads, meterReads } from "./read-meter";
 import { runnerCredentials } from "./runners";
-import { OpenRouterGateway } from "./openrouter";
 import { PullRequestMerger } from "./merge";
 import { SetupChecklistReader } from "./setup";
 import { BaselineDriftService } from "./github/baseline-drift";
@@ -192,8 +191,6 @@ export interface Services extends Required<ToolServices> {
   verifyActionsToken: ActionsTokenVerifier | null;
   /** Unchanged board and ticket-list polls served per project version (AI-222); null without versions. */
   readCache: ProjectReadCache | null;
-  /** Single-call steps on a `direct` route (AI-258); null without a spend ledger. */
-  direct: DirectExecutor | null;
   /** Chat turns with Claude (AI-423); null without a spend ledger or chat model. */
   chat: ChatService | null;
   snapshots: TicketSnapshots | null;
@@ -223,6 +220,8 @@ export interface Services extends Required<ToolServices> {
   autopilotInterviews: AutopilotInterviews | null;
   /** AI-721: the Autopilot log every slice writes, for "Why you" and the digests. */
   autopilotLog: AutopilotLog;
+  /** Task evals (AI-700, ADR-0245); null without their store. */
+  taskEvals: TaskEvalService | null;
 }
 
 /** A module's routes: registered from its own file and listed once in `public-routes.ts` or `api-routes.ts`. */
@@ -251,7 +250,7 @@ export const METERED_READS = {
     "getQuestion",
     "listQuestions",
   ],
-  runs: ["get", "listForTicket", "listActive", "listEndedBetween", "countCreatedSince"],
+  runs: ["get", "listForTicket", "listActive", "listEndedBetween"],
   runners: ["get", "list", "findBySecretHash", "getRunToken"],
   configChanges: [
     "get",
@@ -266,6 +265,7 @@ export const METERED_READS = {
   releaseNotes: ["get", "listForProject"],
   milestones: ["list", "get"],
   systemReviews: ["get", "list"],
+  taskEvals: ["get", "listRecent"],
   systemReviewSummaries: ["get", "list"],
   quota: ["latest", "clearsSince"],
   nightLaunches: ["get", "listForProject", "findActive"],
@@ -499,18 +499,6 @@ export function createServices(raw: AppDeps): Services {
         spendAlerts ? (event) => spendAlerts.handle(event) : null,
       )
     : null;
-  // AI-258/AI-268: single-call steps routed to `direct`. The gateway has no key until AI-266:
-  // M10.15, and no price source exists, so every direct call fails closed for now.
-  const direct = spendGate
-    ? new DirectExecutor(
-        deps.runs,
-        new OpenRouterGateway({ readKey: async () => null }),
-        spendGate,
-        NO_PRICES,
-        deps.routing ?? null,
-        now,
-      )
-    : null;
   // AI-423: chat turns on the Claude API, off until the provider is on and the key exists.
   const chat =
     spendGate && deps.chatModel
@@ -521,8 +509,6 @@ export function createServices(raw: AppDeps): Services {
           spendPrices,
           deps.routing ?? null,
           now,
-          // AI-461: the subscription route, tried first where routing sets it.
-          deps.chatSubscription ?? null,
           catalogNow,
         )
       : null;
@@ -808,6 +794,22 @@ export function createServices(raw: AppDeps): Services {
   runs.setPlatformFixer(platformFixes);
   runs.setProcedureSha(deps.platformSha ?? null);
   runs.setQuota(deps.quota ?? null);
+  // AI-700 (ADR-0245): task eval runs read their cases from the platform repo and start each
+  // case as an eval task through `runs`, which tells them when it ends.
+  const taskEvals = deps.taskEvals
+    ? new TaskEvalService(
+        deps.taskEvals,
+        runs,
+        deps.tracker,
+        connection ? new ConnectedCodeHost(connection) : null,
+        deps.quota ?? null,
+        PLATFORM_REPO,
+        now,
+        undefined,
+        deps.runs,
+      )
+    : null;
+  runs.setTaskEvals(taskEvals);
   service.setTicketClosed((ticket) => platformFixes.closed(ticket));
   // AI-188: a deploy to a project's first environment starts its verify task (ADR-0159).
   const verification =
@@ -1357,6 +1359,7 @@ export function createServices(raw: AppDeps): Services {
     systemReviewsPage,
     systemReviewAlerts,
     systemReviewSummaries,
+    taskEvals,
     configProposals,
     autopilot,
     autopilotTasks,
@@ -1368,7 +1371,6 @@ export function createServices(raw: AppDeps): Services {
     milestoneService,
     night,
     readCache,
-    direct,
     chat,
     snapshots,
     verifying,

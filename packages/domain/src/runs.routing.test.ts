@@ -143,7 +143,7 @@ describe("RunService routing", () => {
       {
         fields: {
           overrides: {
-            modelPin: { harness: "jules", provider: "google-sub", model: "gemini-pro" },
+            modelPin: { harness: "claude-code", provider: "claude-api", model: "haiku" },
           },
         },
       },
@@ -152,7 +152,7 @@ describe("RunService routing", () => {
     const run = await service.start(projectId, t.id, "build");
     expect(run.route.model).toBe("opus");
     expect((await comments(t.id)).join("\n")).toContain(
-      "jules/google-sub/gemini-pro skipped: the ticket's model pin: not a route in this project's routing",
+      "claude-code/claude-api/haiku skipped: the ticket's model pin: not a route in this project's routing",
     );
   });
 

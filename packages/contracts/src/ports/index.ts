@@ -542,6 +542,7 @@ export const NewRun = Run.pick({
   verifyTicketIds: true,
   fetchHosts: true,
   milestoneId: true,
+  evalCase: true,
 });
 export type NewRun = z.input<typeof NewRun>;
 
@@ -588,6 +589,7 @@ export const RunPatch = Run.pick({
   prFix: true,
   localRun: true,
   epicMerge: true,
+  evalGrade: true,
 }).partial();
 export type RunPatch = z.input<typeof RunPatch>;
 
@@ -612,17 +614,6 @@ export interface RunStore {
     to: string,
     limit: number,
   ): Promise<{ runs: Run[]; complete: boolean }>;
-  /**
-   * How many runs on `provider` were created at or after `since`, in any project (AI-232:
-   * google-sub quota by task counting). Reads at most `limit` runs created since `since`, of
-   * every provider (the provider filter comes after the cap). `complete` is false when `limit`
-   * runs were read, so the count may be low: callers must fail closed.
-   */
-  countCreatedSince(
-    provider: ProviderKey,
-    since: string,
-    limit: number,
-  ): Promise<{ count: number; complete: boolean }>;
   /**
    * Applies the patch atomically, only if the run's status is one of `from` and, for a patch
    * that sets `planDecision`, the run has none yet, and for one that sets `mergeAttemptedSha`, it

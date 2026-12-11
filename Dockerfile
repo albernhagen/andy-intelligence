@@ -9,21 +9,6 @@ RUN pnpm --filter @andy/api --filter @andy/web build
 # Production-only node_modules for the API.
 RUN pnpm --filter @andy/api deploy --prod --legacy /out
 
-# The Claude Code CLI for chat on the Claude subscription (AI-461, ADR-0185): Anthropic's own
-# Linux binary from npm, one exact version, checked against the registry's sha512 before use.
-# Not a pnpm dependency: at about 400 MB it would be downloaded by every install and CI job.
-# To update: set both values from `npm view @anthropic-ai/claude-code-linux-x64@<version> dist.integrity`.
-FROM node:24-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS claude
-ARG CLAUDE_CODE_VERSION=2.1.333
-ARG CLAUDE_CODE_SHA512=DX5OhLe/2KSF8RhNE+qHfgksGAT4Cn8r9dpq1PNxNcQIg/6XPoOivqOTm3qjHOp0DDJPA01S9xeqSqvD5rV7ig==
-WORKDIR /tmp/claude
-RUN npm pack --silent "@anthropic-ai/claude-code-linux-x64@${CLAUDE_CODE_VERSION}" >/dev/null \
-    && node -e 'const h=require("crypto").createHash("sha512").update(require("fs").readFileSync(process.argv[1])).digest("base64");if(h!==process.argv[2]){console.error("claude tarball hash mismatch");process.exit(1)}' \
-        "anthropic-ai-claude-code-linux-x64-${CLAUDE_CODE_VERSION}.tgz" "${CLAUDE_CODE_SHA512}" \
-    && mkdir -p /opt/claude \
-    && tar -xzf "anthropic-ai-claude-code-linux-x64-${CLAUDE_CODE_VERSION}.tgz" -C /opt/claude --strip-components=1 package/claude \
-    && chmod 0555 /opt/claude/claude
-
 FROM node:24-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
 # Image scan (AI-495): take Debian's security fixes newer than the pinned base, and drop npm,
 # corepack and yarn, which the server never runs (their bundled packages carry most findings).
@@ -39,9 +24,7 @@ RUN echo "apt refresh: ${APT_REFRESH}" \
         /usr/local/bin/yarnpkg
 WORKDIR /app
 ENV NODE_ENV=production \
-    WEB_ROOT=/app/public \
-    CLAUDE_BIN=/opt/claude/claude
-COPY --from=claude /opt/claude/claude /opt/claude/claude
+    WEB_ROOT=/app/public
 COPY --from=build /out/node_modules ./node_modules
 COPY --from=build /out/package.json ./package.json
 COPY --from=build /repo/apps/api/dist ./dist

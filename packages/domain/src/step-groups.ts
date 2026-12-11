@@ -1,4 +1,4 @@
-import { RunStep } from "@andy/contracts";
+import { RoutedStep, type RunStep } from "@andy/contracts";
 import { CHAT_STEPS } from "./chat-route";
 
 /**
@@ -14,7 +14,7 @@ export type StepGroup = (typeof STEP_GROUPS)[number];
 export const RETIRED_STEPS: readonly RunStep[] = ["milestone-review"];
 
 /** The steps that can run, in `RunStep`'s order: what settings and routing screens list (AI-770). */
-export const LIVE_STEPS: readonly RunStep[] = RunStep.options.filter(
+export const LIVE_STEPS: readonly RoutedStep[] = RoutedStep.options.filter(
   (s) => !RETIRED_STEPS.includes(s),
 );
 
@@ -25,7 +25,10 @@ export function stepGroup(step: RunStep): StepGroup {
   return CHAT.has(step) ? "chat" : "background";
 }
 
-/** Each group's live steps, in `RunStep`'s order (retired ones left out, AI-770). */
-export function stepsOf(group: StepGroup): RunStep[] {
+/**
+ * Each group's live steps, in `RunStep`'s order (history-only `scout` and retired ones left out,
+ * AI-770).
+ */
+export function stepsOf(group: StepGroup): RoutedStep[] {
   return LIVE_STEPS.filter((s) => stepGroup(s) === group);
 }

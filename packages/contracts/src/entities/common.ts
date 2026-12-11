@@ -44,10 +44,19 @@ export type Size = z.infer<typeof Size>;
 export const TierKey = z.enum(["frontier", "strong", "fast", "cheap"]);
 export type TierKey = z.infer<typeof TierKey>;
 
-export const ProviderKey = z.enum(["claude-sub", "google-sub", "openrouter", "claude-api"]);
+/**
+ * Who serves the model and how it is paid for: the Claude subscription, or the Claude API with a
+ * key, paid per use (ADR-0273: the Google subscription and OpenRouter were never used and are gone).
+ */
+export const ProviderKey = z.enum(["claude-sub", "claude-api"]);
 export type ProviderKey = z.infer<typeof ProviderKey>;
 
-export const HarnessKey = z.enum(["claude-code", "jules", "opencode", "direct"]);
+/**
+ * The program that runs the model: Claude Code for agent tasks, or `direct`, one Claude API call
+ * with no tools (chat turns only, never a tier's route). Jules and OpenCode are gone (ADR-0273);
+ * the `Executor` port stays so another can be added back.
+ */
+export const HarnessKey = z.enum(["claude-code", "direct"]);
 export type HarnessKey = z.infer<typeof HarnessKey>;
 
 /**
@@ -79,6 +88,7 @@ export const RunStep = z.enum([
   "build",
   "review",
   "verify",
+  /** History only: the removed weekly model check (ADR-0273). Old runs carry it; nothing starts one. */
   "scout",
   "sync",
   "plan-project",
@@ -102,12 +112,20 @@ export const RunStep = z.enum([
 ]);
 export type RunStep = z.infer<typeof RunStep>;
 
+/** The steps routing and settings offer: every step but history-only `scout` (ADR-0273). */
+export const RoutedStep = RunStep.exclude(["scout"]);
+export type RoutedStep = z.infer<typeof RoutedStep>;
+
 export const Urgency = z.enum(["low", "normal", "high"]);
 export type Urgency = z.infer<typeof Urgency>;
 
 export const PolicyScope = z.enum(["global", "project", "epic", "ticket"]);
 export type PolicyScope = z.infer<typeof PolicyScope>;
 
+/**
+ * `scout`: the weekly model refresh (AI-477), which moves model aliases; the removed model check
+ * (ADR-0273) also proposed config changes as it, and those stored decisions still parse.
+ */
 export const Actor = z.enum(["andy", "ui", "agent", "scout"]);
 export type Actor = z.infer<typeof Actor>;
 

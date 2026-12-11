@@ -50,7 +50,7 @@ async function setup(spendLedger?: SpendLedger, projectAccess: ProjectAccess = o
   return { get };
 }
 
-const entry = (n: number, projectId: string, provider: "openrouter" | "claude-sub") => ({
+const entry = (n: number, projectId: string, provider: "claude-api" | "claude-sub") => ({
   id: `s${n}`,
   runId: `r${n}`,
   projectId,
@@ -73,9 +73,9 @@ const none = {
 describe("GET /api/projects/{projectId}/spend/providers", () => {
   it("GivenSpendOnTwoProvidersAndProjects_WhenRead_ThenProjectAndGlobalRowsPerProvider", async () => {
     const ledger = new InMemorySpendLedger();
-    await ledger.reserve(entry(1, "ai", "openrouter"), none);
+    await ledger.reserve(entry(1, "ai", "claude-api"), none);
     await ledger.reserve(entry(2, "ai", "claude-sub"), none);
-    await ledger.reserve(entry(3, "web", "openrouter"), none);
+    await ledger.reserve(entry(3, "web", "claude-api"), none);
     const { get } = await setup(ledger);
     const { status, body } = await get("/api/projects/ai/spend/providers");
     expect(status).toBe(200);
@@ -88,15 +88,11 @@ describe("GET /api/projects/{projectId}/spend/providers", () => {
       );
     expect(day(body.project)).toEqual({
       "claude-sub": 2_000_000,
-      "google-sub": 0,
-      openrouter: 1_000_000,
-      "claude-api": 0,
+      "claude-api": 1_000_000,
     });
     expect(day(body.global)).toEqual({
       "claude-sub": 2_000_000,
-      "google-sub": 0,
-      openrouter: 4_000_000,
-      "claude-api": 0,
+      "claude-api": 4_000_000,
     });
   });
 

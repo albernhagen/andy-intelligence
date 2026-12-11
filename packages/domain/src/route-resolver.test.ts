@@ -16,9 +16,10 @@ const claude = (model: string): Route => ({
   provider: "claude-sub",
   model,
 });
-const jules = (model = "gemini-pro"): Route => ({
-  harness: "jules",
-  provider: "google-sub",
+/** A route on the Claude API, off in the default routing. */
+const api = (model = "sonnet"): Route => ({
+  harness: "claude-code",
+  provider: "claude-api",
   model,
 });
 const config = (change: (c: RoutingConfig) => void = () => {}): RoutingConfig => {
@@ -82,9 +83,9 @@ describe("effectiveRouting: a project's own routing replaces global (AI-435)", (
   it("GivenAProjectThatEnablesAProviderGlobalDisables_WhenRead_ThenItIsOn", () => {
     const routing = effectiveRouting(
       DEFAULT_ROUTING,
-      other((c) => (c.providers["google-sub"].enabled = true)),
+      other((c) => (c.providers["claude-api"].enabled = true)),
     );
-    expect(routing.providers["google-sub"].enabled).toBe(true);
+    expect(routing.providers["claude-api"].enabled).toBe(true);
   });
 
   it("GivenAProjectThatDisablesAProvider_WhenRead_ThenItIsOff", () => {
@@ -96,12 +97,12 @@ describe("effectiveRouting: a project's own routing replaces global (AI-435)", (
   });
 
   it("GivenDifferentLevels_WhenRead_ThenTheProjectLevelsStand", () => {
-    const levels = { enabled: true, reservePct: 5, warnPct: 90, pausePct: 95, dailyTaskLimit: 40 };
+    const levels = { enabled: true, reservePct: 5, warnPct: 90, pausePct: 95 };
     const routing = effectiveRouting(
       DEFAULT_ROUTING,
-      other((c) => (c.providers["google-sub"] = levels)),
+      other((c) => (c.providers["claude-sub"] = levels)),
     );
-    expect(routing.providers["google-sub"]).toEqual(levels);
+    expect(routing.providers["claude-sub"]).toEqual(levels);
   });
 
   it("GivenAProjectTierWithARouteGlobalLacks_WhenRead_ThenTheProjectTierStandsInOrder", () => {
@@ -159,26 +160,25 @@ describe("effectiveRouting: always-on providers (AI-435)", () => {
 describe("resolveRoute: the first usable route", () => {
   it("GivenTheFirstRouteOnADisabledProvider_WhenResolved_ThenTheNextAndWhyTheFirstWasSkipped", () => {
     const routing = effectiveRouting(
-      config((c) => (c.tiers.strong = [jules(), claude("opus")])),
+      config((c) => (c.tiers.strong = [api(), claude("opus")])),
       null,
     );
     const resolved = resolveRoute("build", "strong", routing);
     expect(resolved.route).toEqual(claude("opus"));
-    expect(resolved.skipped).toEqual([{ route: jules(), reason: "provider google-sub is off" }]);
+    expect(resolved.skipped).toEqual([{ route: api(), reason: "provider claude-api is off" }]);
   });
 
   it("GivenTheFirstRouteIncompatible_WhenResolved_ThenTheNextWithTheCompatibilityReason", () => {
-    const bad: Route = { harness: "claude-code", provider: "openrouter", model: "opus" };
+    const bad: Route = { harness: "direct", provider: "claude-sub", model: "opus" };
     const routing = effectiveRouting(
       config((c) => {
-        c.providers.openrouter.enabled = true;
         c.tiers.fast = [bad, claude("sonnet")];
       }),
       null,
     );
     const resolved = resolveRoute("build", "fast", routing);
     expect(resolved.route).toEqual(claude("sonnet"));
-    expect(resolved.skipped[0]?.reason).toContain("doesn't run on provider openrouter");
+    expect(resolved.skipped[0]?.reason).toContain("doesn't run on provider claude-sub");
   });
 
   it("GivenNoUsableRoute_WhenResolved_ThenNoRouteAndEverySkipListed", () => {
@@ -229,12 +229,12 @@ describe("resolveRoute: the ticket's model pin", () => {
 
   it("GivenAPinInATierButOnADisabledProvider_WhenABuildResolves_ThenSkippedForTheProvider", () => {
     const routing = effectiveRouting(
-      config((c) => (c.tiers.strong = [jules(), claude("opus")])),
+      config((c) => (c.tiers.strong = [api(), claude("opus")])),
       null,
     );
-    const resolved = buildRoute({ size: "M", overrides: { modelPin: jules() } }, routing);
+    const resolved = buildRoute({ size: "M", overrides: { modelPin: api() } }, routing);
     expect(resolved.route).toEqual(claude("opus"));
-    expect(resolved.skipped[0]?.reason).toBe("the ticket's model pin: provider google-sub is off");
+    expect(resolved.skipped[0]?.reason).toBe("the ticket's model pin: provider claude-api is off");
   });
 
   it("GivenAPin_WhenAFixedTierStepResolves_ThenThePinIsIgnoredLikeTheTierPin", () => {

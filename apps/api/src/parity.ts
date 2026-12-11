@@ -13,6 +13,8 @@
  * that needs a browser or returns a secret), and its routes may not touch those areas.
  */
 
+import type { SettingName } from "./mcp/settings-catalog";
+
 export interface ParityEntry {
   action: string;
   routes: readonly string[];
@@ -23,6 +25,11 @@ export interface ParityEntry {
   pending?: { ticket: `AI-${number}`; missing: string };
   /** Field-level exceptions the route-and-tool check can't see. */
   note?: string;
+  /**
+   * The settings the action's routes write, by their `set_setting` name (AI-780): the MCP side is
+   * one tool, so parity is checked per setting, not per tool name.
+   */
+  settings?: readonly SettingName[];
 }
 
 const P = "/api/projects/:projectId";
@@ -197,6 +204,13 @@ export const PARITY: readonly ParityEntry[] = [
   },
   {
     action:
+      "Task evals (AI-700): the latest eval runs with each case's result; start a run of the eval cases",
+    routes: ["GET /api/task-evals", "POST /api/task-evals"],
+    tools: ["task_evals", "start_task_evals"],
+    note: "One service (`TaskEvalService`), same caps and refusals.",
+  },
+  {
+    action:
       "Ticket: refine it in a chat with Claude, read the chat, start over, apply its proposal to the ticket (AI-436)",
     routes: [
       `POST ${T}/refine-chat`,
@@ -297,32 +311,32 @@ export const PARITY: readonly ParityEntry[] = [
   {
     action: "Project list and settings",
     routes: ["GET /api/projects", `GET ${P}`, `PATCH ${P}`, `PUT ${P}/autonomy`],
-    tools: [
-      "list_projects",
-      "set_autonomy",
-      "get_project_settings",
-      "set_auto_build",
-      "set_auto_build_size",
-      "set_auto_bump",
-      "set_autopilot",
-      "set_auto_catch_up",
-      "set_auto_plan",
-      "set_auto_refine",
-      "set_daily_question_cap",
-      "set_check_commands",
-      "set_system_review",
-      "set_default_executor",
-      "set_default_worker",
-      "set_deploy_kind",
-      "set_email_notifications",
-      "set_environments",
-      "set_merge_mode",
-      "set_milestones_in_order",
-      "set_paused",
-      "set_plan_approval",
-      "set_runs_at_once",
+    tools: ["list_projects", "get_project_settings", "set_setting"],
+    settings: [
+      "autonomy",
+      "autoBuild",
+      "autoBuildMaxSize",
+      "autoBump",
+      "autopilot",
+      "autoCatchUp",
+      "autoPlan",
+      "autoRefine",
+      "dailyQuestionCap",
+      "checkCommands",
+      "systemReviews",
+      "executor",
+      "defaultWorker",
+      "deployKind",
+      "emailNotifications",
+      "environments",
+      "mergeMode",
+      "milestonesInOrder",
+      "paused",
+      "planApproval",
+      "runsAtOnce",
+      "spendCaps",
     ],
-    note: "Except Builds: web only, ADR-0063 (Builds is set only in the app). Autonomy (AI-776): set_autonomy never loosens merge mode.",
+    note: "Except Builds: web only, ADR-0063 (Builds is set only in the app). Over MCP `mergeMode` and `autonomy` never loosen merge mode (ADR-0124, AI-776). `spendCaps` is also its own route, below.",
   },
   {
     action: "Project setup checklist",
@@ -349,7 +363,8 @@ export const PARITY: readonly ParityEntry[] = [
       `PUT ${P}/baseline-config/items`,
       `PUT ${P}/baseline-config/catch-up-skips`,
     ],
-    tools: ["get_baseline_config", "set_baseline_item", "set_catch_up_skip"],
+    tools: ["get_baseline_config", "set_setting"],
+    settings: ["baselineItem", "catchUpSkip"],
   },
   {
     action: "Create a project",
@@ -388,14 +403,16 @@ export const PARITY: readonly ParityEntry[] = [
   {
     action: "Needs-you email: configured?, test send",
     routes: ["GET /api/notify/email", "POST /api/notify/email/test"],
-    tools: ["set_email_notifications", "test_email"],
+    tools: ["set_setting", "test_email"],
+    settings: ["emailNotifications"],
     note: "Today's count and the cap are web only; MCP reports whether email is configured and whether the key is invalid.",
   },
   {
     action: "Daily Needs-you digest email: read and change on/off and hour, send now (AI-558)",
     routes: ["PATCH /api/notify/email/digest", "POST /api/notify/email/digest/send"],
-    tools: ["set_daily_digest", "send_digest_now"],
-    note: "The web reads the settings from GET /api/notify/email (`digest`); set_daily_digest with no fields reads them.",
+    tools: ["set_setting", "send_digest_now"],
+    settings: ["dailyDigest"],
+    note: "The web reads the settings from GET /api/notify/email (`digest`); set_setting `dailyDigest` with no value reads them.",
   },
   {
     action: "Quota: read, clear idle",
@@ -413,13 +430,8 @@ export const PARITY: readonly ParityEntry[] = [
       "GET /api/spend-caps/changes",
       "POST /api/spend-caps/changes/:changeId/revert",
     ],
-    tools: [
-      "get_spend",
-      "set_spend_caps",
-      "set_global_spend_caps",
-      "list_spend_cap_changes",
-      "revert_spend_cap_change",
-    ],
+    tools: ["get_spend", "set_setting", "list_spend_cap_changes", "revert_spend_cap_change"],
+    settings: ["spendCaps", "globalSpendCaps"],
   },
   {
     action: "Model catalog: read (aliases, prices, prices to confirm), confirm a price, history",
@@ -443,15 +455,12 @@ export const PARITY: readonly ParityEntry[] = [
     ],
     tools: [
       "get_routing",
-      "set_tier_routes",
-      "set_provider_routing",
-      "set_step_tier",
-      "set_size_tier",
-      "set_step_mode",
+      "set_setting",
       "confirm_routing",
       "list_routing_changes",
       "revert_routing_change",
     ],
+    settings: ["tierRoutes", "providerRouting", "stepTier", "sizeTier", "stepMode"],
   },
   {
     action: "Who am I",

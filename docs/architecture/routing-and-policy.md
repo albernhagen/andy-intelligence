@@ -4,8 +4,8 @@ Moved unchanged from [domain-and-ports.md](domain-and-ports.md) (AI-221): the ro
 
 | Entity | Key fields |
 |---|---|
-| **Provider** | key (claude-sub, google-sub, openrouter, claude-api), billing_type (subscription / pay_per_use), credential secret ref, quota_source, reserve_pct, warn_pct, pause_pct, caps (daily/monthly USD), enabled |
-| **Harness** | key (claude-code, jules, opencode, direct), runtime (actions / api / in-process), compatible providers, capabilities (agentic, skills, subagents) |
+| **Provider** | key (claude-sub, claude-api; ADR-0273: Remove unused agent tools and providers dropped google-sub and openrouter), billing_type (subscription / pay_per_use), credential secret ref, quota_source, reserve_pct, warn_pct, pause_pct, caps (daily/monthly USD), enabled |
+| **Harness** | key (claude-code, direct), runtime (actions / in-process), compatible providers, capabilities (agentic, skills, subagents). Every tier route runs on `claude-code` (`TIER_HARNESS`); `direct` is only a chat turn's harness (one Claude API call, no tools) |
 | **Model** | id, provider, price in/out, context, metadata, last_scouted |
 | **Tier** | key (frontier, strong, fast, cheap), ordered **routes** of (harness, provider, model, optional effort: AI-675) |
 | **Policy** | scope (global defaults / project / epic / ticket), gates, autonomy, auto-merge rules, write policy, step→tier mapping |
@@ -14,9 +14,10 @@ Moved unchanged from [domain-and-ports.md](domain-and-ports.md) (AI-221): the ro
 - **A project's own routing replaces global for it; global only supplies the defaults** for projects without their own (ADR-0175: Model routing is set per project, AI-435). Edited in project settings → Models; Settings → Models edits the defaults. Spend caps stay global ceilings ([`spend-and-caps.md`](spend-and-caps.md)).
 - **Inline or agent per step** (ADR-0207, AI-531): routing's `modes` sets each step Andy starts in the web app (brief, plan, ideate, refine, epic breakdown: AI-527; Chat with Andy Intelligence: AI-644, ADR-0234) to `inline` (one chat turn) or `agent` (its agent task); inline by default. `chatRouteFor` reads `agent` as chat off, so the step's task fallback runs. Build, fix, review, verify, sync and auto-refine are always agents.
 - **Always-on providers:** project AI keeps `claude-api` on (`ALWAYS_ON_PROVIDERS`, `packages/domain/src/route-resolver.ts`); a save turning it off is refused.
-- **Compatibility enforced on save:** `claude-code` ↔ `claude-sub` or `claude-api` (AI-260) + Claude models; `jules` ↔ `google-sub`; `opencode` / `direct` ↔ `openrouter` + any model. An effort level (low to max) only on `claude-code`, and only at a level the model takes ([`route-effort.md`](../features/route-effort.md)). Rule: `routeProblem` in `packages/domain/src/routing-rules.ts` (AI-231, AI-675).
+- **Compatibility enforced on save:** a tier route is `claude-code` on `claude-sub` or `claude-api` (AI-260) with a Claude model. An effort level (low to max) only on `claude-code`, and only at a level the model takes ([`route-effort.md`](../features/route-effort.md)). Rule: `routeProblem` in `packages/domain/src/routing-rules.ts` (AI-231, AI-675).
 - **Override precedence:** ticket → epic (not `executor`) → project → global; the names are under Layers below.
-- Every change is a ConfigChange (audited, revertable). Agent/scout proposals are `pending` until Andy approves.
+- Every change is a ConfigChange (audited, revertable). Agent proposals are `pending` until Andy approves.
+- **Removed entries load, never save** (ADR-0273): a stored config naming google-sub, openrouter, a jules, opencode or direct tier route, step `scout`, `dailyTaskLimit` or a `chat` switch still loads with those entries dropped; a tier left empty falls back to its default Claude route. A save naming them is refused.
 
 ### Layers (terminology)
 Who sets a ticket's worker, tier and route; first match wins (`packages/domain/src/overrides.ts`). The ticket panel, Settings → Models, project settings and MCP `status` use these names (AI-282: M9).
@@ -31,8 +32,6 @@ Who sets a ticket's worker, tier and route; first match wins (`packages/domain/s
 ### Default global quota policy
 ```
 claude-sub:  reserve 20% (5h and weekly windows) → warn at 70%, pause dispatch at 80%
-google-sub:  reserve 20% of daily Jules tasks     → warn at 70%, pause at 80%
-openrouter:  hard daily/monthly USD caps (also enforced on the OpenRouter key itself)
 claude-api:  off by default; the same USD caps, a per-task budget, and the Console workspace limit (AI-260)
 ```
 Missing or stale quota reading ⇒ treat as **unknown**: warn in UI, prefer next route, never assume headroom.

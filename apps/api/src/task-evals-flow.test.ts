@@ -1,0 +1,86 @@
+import { InMemoryOAuthGrantStore, InMemoryTaskEvalStore } from "@andy/contracts";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { REPO, createdApp, githubApp } from "./github/test-app";
+import { ClientMetadataResolver } from "./mcp/client-metadata";
+import { mcpCaller } from "./mcp/test-client";
+
+/**
+ * AI-700 (ADR-0245): task evals over REST and MCP, in-process (ADR-0148 parity): the same start
+ * and the same reads. The case lives in the platform repo; its task is dispatched as an agent run.
+ */
+
+const PUBLIC_URL = "http://localhost";
+const sha = (c: string) => c.repeat(40);
+const evalCase = {
+  id: "build-ai-cost",
+  step: "build",
+  project: "AI",
+  why: "A small build with tests.",
+  baseSha: sha("a"),
+  knownGoodSha: sha("b"),
+  ticket: { key: "AI-424", title: "Show cost on tickets", size: "S" },
+};
+
+async function setup() {
+  const grants = new InMemoryOAuthGrantStore();
+  const store = new InMemoryTaskEvalStore();
+  const t = githubApp(
+    {},
+    {
+      mcp: { publicUrl: PUBLIC_URL, grants, clients: new ClientMetadataResolver() },
+      taskEvals: store,
+    },
+  );
+  await t.connections.save({ ...createdApp, connectedAt: "2026-11-03T00:00:00Z" });
+  const project = await t.tracker.createProject({ name: "AI", key: "AI", repos: [REPO] });
+  await t.tracker.updateProject(project.id, { buildEnabled: true, runsAtOnce: 2 });
+  t.host.files.set("platform/evals/tasks/build-ai-cost.json", JSON.stringify(evalCase));
+  const mcp = await mcpCaller(t.app, grants, `${PUBLIC_URL}/mcp`);
+  return { t, mcp, store, project };
+}
+
+describe("Task evals over MCP and REST (AI-700)", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+
+  it("GivenACaseFile_WhenStartedOverRest_ThenItsTaskIsDispatchedAndBothSidesReadTheSameRun", async () => {
+    const { t, mcp } = await setup();
+
+    const res = await t.call("/api/task-evals", {
+      method: "POST",
+      body: JSON.stringify({ cases: [] }),
+    });
+    expect(res.status).toBe(200);
+    const run = (await res.json()) as { id: string; cases: { state: string; runId: string }[] };
+    expect(run.cases).toMatchObject([{ state: "running" }]);
+    const dispatched = [...t.host.workflowRuns.values()];
+    expect(dispatched).toHaveLength(1);
+    expect(dispatched[0]).toMatchObject({ repo: REPO, workflow: "agent-run.yml" });
+    expect(dispatched[0]!.inputs.run_id).toBe(run.cases[0]!.runId);
+
+    const viaRest = (await (await t.call("/api/task-evals")).json()) as { runs: unknown[] };
+    const viaMcp = await mcp("task_evals", {});
+    expect(viaMcp.data).toEqual(viaRest);
+    expect(viaRest.runs).toHaveLength(1);
+
+    // A second start while the first runs is refused on both sides.
+    const again = await t.call("/api/task-evals", {
+      method: "POST",
+      body: JSON.stringify({ cases: [] }),
+    });
+    expect(again.status).toBe(409);
+    const viaMcpAgain = await mcp("start_task_evals", {});
+    expect(viaMcpAgain.isError).toBe(true);
+    expect(viaMcpAgain.text).toMatch(/already in flight/);
+  });
+
+  it("GivenAnUnknownCaseOverMcp_WhenStarted_ThenRefusedAndNothingRuns", async () => {
+    const { t, mcp, store } = await setup();
+    const out = await mcp("start_task_evals", { cases: ["nope"] });
+    expect(out.isError).toBe(true);
+    expect(out.text).toMatch(/no eval case named nope/);
+    expect(await store.listRecent(5)).toEqual([]);
+    expect(t.host.workflowRuns.size).toBe(0);
+  });
+});

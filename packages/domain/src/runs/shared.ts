@@ -139,6 +139,8 @@ export interface RunResult {
   platformFailure?: boolean;
   /** A failed run: the executor's own reason, when it failed the run after the agent (AI-652). */
   executorError?: string | null;
+  /** AI-701: an eval task's grades from the executor (`TaskEvalGrade`); unchecked JSON. */
+  evalGrade?: unknown;
 }
 
 /** A build's error when it finished with a valid result and no PR (AI-718 reads it). */

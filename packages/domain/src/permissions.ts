@@ -42,6 +42,7 @@ export const OWNER_ACTIONS = {
   update_baseline: "open a platform files update PR",
   start_bump: "start a security bump ticket by hand",
   start_catch_up: "open a platform manual update ticket by hand",
+  start_task_evals: "start a task eval run",
   change_baseline_config:
     "turn a platform file or rule off, keep it local, or skip a manual update",
 } as const;

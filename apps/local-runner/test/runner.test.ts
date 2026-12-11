@@ -224,7 +224,7 @@ describe("local-runner start", () => {
   }
 
   it("GivenAStepTheRunnerDoesNotList_WhenClaimed_ThenItIsRefusedWithAFailedReportAndNoAgent", async () => {
-    const t = task("scout");
+    const t = task("brief-chat");
     const { done } = loop({ tasks: [t] });
     expect(await done).toBe("idle");
 

@@ -11,6 +11,8 @@ describe("step groups (AI-439)", () => {
     expect(stepsOf("background")).toEqual(LIVE_STEPS.filter((s) => !chat.includes(s)));
     // AI-770: a retired step is in no group, so no settings screen lists it.
     for (const s of RETIRED_STEPS) expect(grouped).not.toContain(s);
+    // ADR-0273: history-only `scout` is in no group either.
+    expect(grouped).not.toContain("scout");
   });
 
   it("GivenTheChatSteps_WhenGrouped_ThenTheyAreChatAndAgentTasksAreBackground", () => {

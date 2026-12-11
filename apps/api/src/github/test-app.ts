@@ -66,6 +66,7 @@ export function githubApp(
     | "routing"
     | "agentTokenSync"
     | "platformSha"
+    | "taskEvals"
   > &
     Partial<Pick<AppDeps, "projectAccess">> = {},
 ) {

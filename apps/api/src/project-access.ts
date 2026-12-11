@@ -53,6 +53,10 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
     "Every project's open tickets (a `project` query is checked): keep readable projects.",
   "GET /api/quota": "Subscription quota: owner only.",
   "GET /api/runners": "Local runners: owner only.",
+  "GET /api/task-evals":
+    "Task eval runs (AI-700), platform-wide over every project's cases: owner only (`start_task_evals`, enforced).",
+  "POST /api/task-evals":
+    "Start a task eval run (AI-700): owner only (`start_task_evals`, enforced); the cases name their projects.",
   "GET /api/system-reviews":
     "Every project's review state (AI-584): readable projects only (canRead, enforced).",
   "POST /api/config-changes/decide":
@@ -121,23 +125,19 @@ export const CROSS_PROJECT_TOOLS: Readonly<Record<string, string>> = {
     "Reverts a global or project routing change (AI-275): the change's project is checked with canRead.",
   get_model_catalog: "The model catalog (AI-477): global, nothing per project to filter.",
   confirm_model_price: "Confirms a catalog price: owner only (`change_routing`, enforced).",
-  set_global_spend_caps:
-    "The global spend caps (AI-276): owner only (`change_spend_caps`, enforced).",
   list_spend_cap_changes: "Global spend caps' change log: owner only (enforced).",
   revert_spend_cap_change: "Reverts a global spend caps change: owner only (enforced); no project.",
   roadmap:
     "Without `project`, every project's roadmap: readable projects only (canRead, enforced).",
-  set_provider_routing: "Without `project`, the global routing: owner only.",
-  set_size_tier: "Without `project`, the global routing: owner only.",
-  set_step_mode: "Without `project`, the global routing: owner only.",
-  set_step_tier: "Without `project`, the global routing: owner only.",
-  set_tier_routes: "Without `project`, the global routing: owner only.",
+  set_setting:
+    "Without `project`, a global setting (AI-780): global spend caps (`change_spend_caps`), routing (`change_routing`) and the daily digest (`change_email_settings`), each owner only, enforced by its service; a project setting is refused without one.",
   status: "Without `ticket`, every project's counts: keep readable projects.",
   system_reviews:
     "Without `project`, every project's review state (AI-584): readable projects only (canRead, enforced).",
+  task_evals: "Task eval runs (AI-700), platform-wide: owner only (`start_task_evals`, enforced).",
+  start_task_evals:
+    "Starts a task eval run (AI-700): owner only (`start_task_evals`, enforced); the cases name their projects.",
   test_email: "Needs-you email test send: owner only (`send_test_email`, enforced).",
-  set_daily_digest:
-    "Daily digest settings (AI-558): owner only (`change_email_settings`, enforced); no project.",
   send_digest_now:
     "Daily digest send now, every project's waiting items to the owner (AI-558): owner only (`send_test_email`, enforced).",
 };

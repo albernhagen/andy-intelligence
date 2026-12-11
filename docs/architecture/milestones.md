@@ -61,12 +61,6 @@ The control-plane UI as an installable web app with push (ADR-0052 has the desig
 ### M8: Project members
 Other users on a project with basic roles (AI-18). **Split** 2026-11-20: 15 tickets under AI-18: M8: Project members (design: ADR-0127, proposed); on the roadmap.
 
-### M9: Add Jules + model routing
-After M6: Dev → prod releases (ADR-0050). Jules adapter (completion via PR webhook); freeze `Executor` contract (two adapters pass contract tests); harness/provider/model/tier config with compatibility rules; cross-model review; google-sub quota (task counting) and reserves. **Split** 2026-11-21: 14 tickets under AI-225: M9: Add Jules + model routing; on the roadmap.
-
-### M10: Paid models + spend caps
-After M9: Add Jules + model routing (ADR-0050): the spend-optimization goal, started when the Claude plan is cut or cheaper models are wanted. OpenCode executor via Actions; OpenRouter direct-call gateway for single-call steps; a capped API-key Claude provider; global and per-project caps with hard stops; quota-aware route fallback with 20% reserves; weekly model scout producing pending tier changes. **Split** 2026-11-20: 18 tickets under AI-226: M10: Paid models + spend caps; on the roadmap.
-
 ### Later (explicitly deferred)
 After M6: Dev → prod releases: **per-project custom domains**. (The control plane's own domain moved up to M1.20: Custom domain, ADR-0044.)
 
@@ -75,5 +69,7 @@ After M6: Dev → prod releases: **per-project custom domains**. (The control pl
 **Devkit standalone + local mode** (ADR-0032): phase 1 devkit in Claude Code with markdown tickets; phase 2 full control plane locally. Designed after M1: First end-to-end flow; the local executor in ADR-0089.
 
 **Context sources** (ADR-0033, §7.6): `ContextSource` port, project manifest, MCP and skill sources (Notion first, when wanted). Designed after M1: First end-to-end flow.
+
+**M9: Add Jules + model routing and M10: Paid models + spend caps** (moved here by ADR-0273, AI-766). Built and kept: harness/provider/model tiers with compatibility rules, per-project routing, quota-aware route fallback with reserves, the capped Claude API provider, global and per-project spend caps. Removed because nothing ran on them: Jules, OpenCode, OpenRouter, the Google subscription, the weekly model check and chat on the Claude subscription. Deferred: a second agent tool (its `Executor` port and contract suite stay), paid non-Claude models (the `ModelGateway` port stays), cross-model review. Their tickets: AI-225 and AI-226 on the roadmap.
 
 Prod monitoring agent and alert→ticket flow; write-approval execution; model-based risk scoring; email/Slack digests; transcript storage; BigQuery analytics; promptfoo red-team; read-only agent that triages a failed `main` build (ADR-0040); Cloud Run Jobs executors; additional harnesses (Antigravity CLI, Codex).

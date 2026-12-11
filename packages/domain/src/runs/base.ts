@@ -112,6 +112,14 @@ export abstract class RunServiceBase {
     this.platformFixer = fixer;
   }
 
+  /** AI-700 (ADR-0245): told when an eval task ends, so its eval run moves on; null: none. */
+  protected taskEvals: { ended(run: Run): Promise<void> } | null = null;
+
+  /** Wired after construction: the eval service starts its tasks through this service. */
+  setTaskEvals(listener: { ended(run: Run): Promise<void> } | null): void {
+    this.taskEvals = listener;
+  }
+
   /** AI-729: the platform commit this control plane was built from; null: unknown. */
   protected procedureSha: string | null = null;
 
@@ -189,6 +197,15 @@ export abstract class RunServiceBase {
 
   /** Lets the next waiting ticket start (the refine dispatcher); logs, never throws. */
   protected async runEnded(run: Run): Promise<void> {
+    // AI-700: an ended eval task moves its eval run on (the next case, or the end).
+    if (run.evalCase && this.taskEvals) {
+      await this.taskEvals.ended(run).catch((err: unknown) =>
+        log("ERROR", "eval run didn't move on after its task ended", {
+          runId: run.id,
+          error: String(err),
+        }),
+      );
+    }
     // AI-323: a summarize run that ended without storing its summary fails it (no-op otherwise).
     if (run.step === "summarize" && this.digestSummaries) await this.digestSummaries.ended(run);
     // AI-188: a post-deploy check that ended without a verdict leaves its deployment waiting again, so

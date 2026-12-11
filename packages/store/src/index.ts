@@ -26,6 +26,7 @@ import {
   EpicBreakdown,
   Milestone,
   SystemReviewRun,
+  TaskEvalRun,
   SystemReviewSummary,
   Release,
   ReleaseNote,
@@ -35,7 +36,14 @@ import {
   Tier,
 } from "@andy/contracts";
 import type { z } from "zod";
-import { ticketEventV2toV3, ticketV1toV2, ticketV2toV3, upgrade, type Upgrader } from "./upgrade";
+import {
+  ticketEventV2toV3,
+  ticketV1toV2,
+  ticketV2toV3,
+  ticketV3toV4,
+  upgrade,
+  type Upgrader,
+} from "./upgrade";
 
 /**
  * Firestore persistence (ADR-0017). Documents are validated with the same Zod schemas
@@ -46,9 +54,10 @@ import { ticketEventV2toV3, ticketV1toV2, ticketV2toV3, upgrade, type Upgrader }
 /**
  * v2: ticket model v2 (ADR-0058), upgraded on read by `ticketV1toV2`. v3: no Monitoring stage
  * (ADR-0069): tickets and their `stage_changed` events read it as Done (`ticketV2toV3`,
- * `ticketEventV2toV3`). Other collections have nothing to upgrade.
+ * `ticketEventV2toV3`). v4: no removed agent tools or providers in ticket overrides (ADR-0273,
+ * `ticketV3toV4`). Other collections have nothing to upgrade.
  */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 /** Collection layout. Tickets and their history live under their project. */
 export const collections = {
@@ -56,14 +65,18 @@ export const collections = {
   tickets: {
     path: (projectId: string) => `projects/${projectId}/tickets`,
     schema: Ticket,
-    upgraders: { 1: ticketV1toV2, 2: ticketV2toV3 },
+    upgraders: { 1: ticketV1toV2, 2: ticketV2toV3, 3: ticketV3toV4 },
   },
   ticketEvents: {
     path: (projectId: string, ticketId: string) =>
       `projects/${projectId}/tickets/${ticketId}/events`,
     schema: TicketEvent,
     // Events never changed shape before v3, so a v1 event upgrades straight through.
-    upgraders: { 1: (data: DocumentData) => data, 2: ticketEventV2toV3 },
+    upgraders: {
+      1: (data: DocumentData) => data,
+      2: ticketEventV2toV3,
+      3: (data: DocumentData) => data,
+    },
   },
   questions: { path: () => "questions", schema: Question },
   runs: { path: () => "runs", schema: Run },
@@ -90,6 +103,8 @@ export const collections = {
     path: (projectId: string) => `projects/${projectId}/epicBreakdowns`,
     schema: EpicBreakdown,
   },
+  /** AI-700: task eval runs, platform-wide, keyed by their id (ADR-0245). Server-only. */
+  taskEvals: { path: () => "taskEvals", schema: TaskEvalRun },
   /** AI-583: one row per system review run, keyed by its id (ADR-0218). */
   systemReviews: {
     path: (projectId: string) => `projects/${projectId}/systemReviews`,

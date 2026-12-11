@@ -138,7 +138,9 @@ describe("executor flow", () => {
     const s = await setup();
     const { path } = await readyTicket(s);
 
-    expect(await s.tool("set_default_executor", { project: "AI", executor: "local" })).toEqual({
+    expect(
+      await s.tool("set_setting", { project: "AI", setting: "executor", value: "local" }),
+    ).toEqual({
       project: "AI",
       executor: "local",
     });

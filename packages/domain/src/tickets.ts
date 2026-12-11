@@ -584,7 +584,7 @@ export class TicketService {
       this.requireProject(projectId),
     ]);
     const overrides = { ...ticket.overrides };
-    // A harness pin (e.g. `jules`) already is an agent: picking "agent" must not erase which one.
+    // A harness pin (e.g. `claude-code`) already is an agent: picking "agent" must not erase which one.
     const pinned = worker === "agent" && workerView(ticket, project).override === "agent";
     if (!pinned) {
       delete overrides.assignee;

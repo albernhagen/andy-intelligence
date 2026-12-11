@@ -4,7 +4,7 @@ import {
   type ProviderRouting,
   type Route,
   type RoutingConfig,
-  type RunStep,
+  type RoutedStep,
 } from "@andy/contracts";
 import { routeProblem } from "./routing-rules";
 
@@ -124,7 +124,7 @@ export interface RouteCandidate {
  * out). Then the tier's routes in order.
  */
 export function routeCandidates(
-  step: RunStep,
+  step: RoutedStep,
   ticketTier: TierKey,
   routing: EffectiveRouting,
   pin?: Route,
@@ -148,7 +148,7 @@ export function routeCandidates(
  * before it and its reason. `route: null` when none can: the caller refuses to start.
  */
 export function resolveRoute(
-  step: RunStep,
+  step: RoutedStep,
   ticketTier: TierKey,
   routing: EffectiveRouting,
   pin?: Route,

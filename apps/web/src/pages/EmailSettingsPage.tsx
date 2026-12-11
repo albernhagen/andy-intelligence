@@ -30,7 +30,7 @@ const LAST_OUTCOME = {
 /**
  * Settings → Email (AI-558): the daily Needs-you digest for every project (on by default, the
  * hour in Mountain time, Send digest now), with email's status and test send. Each project's own
- * per-item email switch stays on its settings page. MCP twins: `set_daily_digest`,
+ * per-item email switch stays on its settings page. MCP twins: `set_setting` `dailyDigest`,
  * `send_digest_now`, `test_email`.
  */
 export function EmailSettingsPage() {

@@ -1,0 +1,138 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { screen, waitFor, within } from "@testing-library/react";
+import { PAGE_LOAD, renderApp } from "@/test/harness";
+import { stubResizeObserver } from "@/test/resize-observer";
+import type { TaskEvalCaseResult } from "@andy/contracts";
+import { caseFacts, verdictLine } from "./TaskEvals";
+
+// Models renders Radix Switch, which needs ResizeObserver (AI-376).
+stubResizeObserver();
+
+/** AI-700: task evals on Settings → Models, against the in-process API. */
+
+const sha = (c: string) => c.repeat(40);
+
+async function modelsPage(withCase: boolean) {
+  const h = renderApp("/settings/models", { githubConnected: true });
+  const project = await h.tracker.createProject({
+    name: "Andy Intelligence",
+    key: "AI",
+    repos: ["albernhagen/andy-intelligence"],
+  });
+  await h.tracker.updateProject(project.id, { buildEnabled: true, runsAtOnce: 2 });
+  if (withCase) {
+    h.codeHost.files.set(
+      "platform/evals/tasks/build-ai-cost.json",
+      JSON.stringify({
+        id: "build-ai-cost",
+        step: "build",
+        project: "AI",
+        why: "A small build with tests.",
+        baseSha: sha("a"),
+        knownGoodSha: sha("b"),
+        ticket: { key: "AI-424", title: "Show cost on tickets", size: "S" },
+      }),
+    );
+  }
+  await h.queryClient.invalidateQueries();
+  const panel = await screen.findByRole("region", { name: "Task evals" }, PAGE_LOAD);
+  return { h, panel };
+}
+
+afterEach(() => window.localStorage.clear());
+
+describe("Task evals", () => {
+  it("GivenACase_WhenAndyStartsARun_ThenItsFirstCaseRunsAndTheButtonWaits", async () => {
+    const { h, panel } = await modelsPage(true);
+    expect(within(panel).getByText("No eval run yet.")).toBeTruthy();
+
+    await h.user.click(within(panel).getByRole("button", { name: "Start eval run" }));
+
+    await waitFor(() => expect(within(panel).getByText("build-ai-cost")).toBeTruthy());
+    expect(within(panel).getByText("Running", { selector: "span.w-16" })).toBeTruthy();
+    expect(within(panel).getByRole("link", { name: "Agent task" })).toBeTruthy();
+    expect(
+      within(panel).getByRole<HTMLButtonElement>("button", { name: "Start eval run" }).disabled,
+    ).toBe(true);
+    expect((await h.taskEvals.listRecent(5))[0]?.cases[0]?.state).toBe("running");
+  });
+
+  it("GivenNoCaseFile_WhenAndyStartsARun_ThenTheRefusalShows", async () => {
+    const { h, panel } = await modelsPage(false);
+    await h.user.click(within(panel).getByRole("button", { name: "Start eval run" }));
+    expect((await within(panel).findByRole("alert")).textContent).toMatch(/no usable eval case/);
+  });
+});
+
+const finished: TaskEvalCaseResult = {
+  caseId: "c",
+  step: "build",
+  project: "AI",
+  ticketKey: "AI-1",
+  state: "failed",
+  runId: "r",
+  projectId: "ai",
+  model: "opus",
+  effort: "high",
+  costUsd: 0.456,
+  turns: 150,
+  capped: true,
+  blocked: false,
+  failureCause: "turn_limit",
+  reason: null,
+  failedCheck: null,
+  criteriaMet: null,
+  criteriaTotal: null,
+};
+
+describe("caseFacts", () => {
+  it("GivenAFinishedCase_ThenOneLineOfItsNumbers", () => {
+    expect(caseFacts(finished)).toBe(
+      "opus, high effort · 150 turns · ~$0.46 at API prices · hit its turn or time limit",
+    );
+  });
+
+  it("GivenAGradedCase_ThenItsCriteriaAndFailedCheckFollow", () => {
+    expect(
+      caseFacts({
+        ...finished,
+        capped: false,
+        failedCheck: "pnpm test",
+        criteriaMet: 2,
+        criteriaTotal: 3,
+      }),
+    ).toBe(
+      "opus, high effort · 150 turns · ~$0.46 at API prices · 2 of 3 criteria met · failed check: pnpm test",
+    );
+  });
+});
+
+describe("verdictLine", () => {
+  it("GivenAFirstRun_ThenItsOwnNumbersOnly", () => {
+    expect(
+      verdictLine({
+        state: "no_baseline",
+        passRate: 60,
+        costPerCompletedUsd: 1.5,
+        baselineRunId: null,
+        baselinePassRate: null,
+        baselineCostPerCompletedUsd: null,
+        reasons: [],
+      }),
+    ).toBe("60% passed · ~$1.50 per passed case");
+  });
+
+  it("GivenABaseline_ThenItsNumbersFollow", () => {
+    expect(
+      verdictLine({
+        state: "failed",
+        passRate: 40,
+        costPerCompletedUsd: null,
+        baselineRunId: "b",
+        baselinePassRate: 80,
+        baselineCostPerCompletedUsd: 2,
+        reasons: ["Pass rate fell 40 points."],
+      }),
+    ).toBe("40% passed · no case passed (last run: 80% passed · ~$2.00 per passed case)");
+  });
+});

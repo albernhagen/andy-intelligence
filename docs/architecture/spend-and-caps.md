@@ -2,11 +2,11 @@
 
 How paid model spend is bounded (ADR-0129; M10: Paid models + spend caps; its tickets are on the roadmap). Providers, tiers and routes: [`routing-and-policy.md`](routing-and-policy.md). GCP budgets: [`observability-and-cost.md`](observability-and-cost.md) §10.1.
 
-**Terms.** A _paid_ route is one whose provider bills `pay_per_use` (OpenRouter, the `claude-api` provider); subscription routes (`claude-sub`, `google-sub`) are not paid. A _reservation_ is the worst-case cost held for a task before it starts. A _scope_ is global or one project; a _window_ is a UTC day or a UTC month.
+**Terms.** A _paid_ route is one whose provider bills `pay_per_use` (the `claude-api` provider); subscription routes (`claude-sub`) are not paid. A _reservation_ is the worst-case cost held for a task before it starts. A _scope_ is global or one project; a _window_ is a UTC day or a UTC month.
 
 ## The ledger
 
-One `SpendEntry` per paid agent task or direct call:
+One `SpendEntry` per paid agent task or chat turn:
 
 | State      | When                                        | Counts toward totals |
 | ---------- | ------------------------------------------- | -------------------- |
@@ -37,14 +37,14 @@ No paid call starts when any of these holds: the ledger can't be read or written
 
 - A refused reservation: the task doesn't start; dispatch records `spend_cap` as the project's last decision; route fallback (M10.14) may pick a non-paid route instead.
 - Running tasks are not killed at a daily or monthly cap: their reservation already counted. They stop at their own per-task budget.
-- Checked in `RunService.start` (every start, by hand too) and in the direct executor before each call.
+- Checked in `RunService.start` (every start, by hand too) and before each chat turn on the Claude API.
 
 ## Two layers
 
 | Layer          | Where                                                        | Who sets it                              |
 | -------------- | ------------------------------------------------------------ | ---------------------------------------- |
 | Our caps       | Spend ledger, checked before each paid start                 | Andy, in settings or MCP                 |
-| Provider limit | OpenRouter key credit limit; Anthropic workspace spend limit | Andy, by hand (runbook `paid-models.md`) |
+| Provider limit | Anthropic workspace spend limit                              | Andy, by hand (runbook `paid-models.md`) |
 
 The provider limit is at or below our monthly cap and holds if our ledger is wrong.
 

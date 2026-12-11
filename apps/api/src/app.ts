@@ -24,6 +24,7 @@ import {
   type EpicBreakdownStore,
   type SystemReviewStore,
   type SystemReviewSummaryStore,
+  type TaskEvalStore,
   type DigestSummaryStore,
   type RoutingConfigStore,
   type NightLaunchStore,
@@ -141,6 +142,10 @@ export interface AppDeps {
    */
   systemReviewSummaries?: SystemReviewSummaryStore;
   /**
+   * Task eval runs (AI-700, ADR-0245). Absent: no task eval routes or tools, and none can start.
+   */
+  taskEvals?: TaskEvalStore;
+  /**
    * Digest summaries (AI-323, ADR-0137): one per project per day. Needs `releaseNotes` too;
    * absent, the digest has no summary and the retry route answers 503.
    */
@@ -170,11 +175,6 @@ export interface AppDeps {
    * Claude API adapter reads its key per turn, so a missing key also reads as off.
    */
   chatModel?: ChatModel;
-  /**
-   * Chat on the Claude subscription (AI-461, ADR-0185): the Claude Code CLI adapter, tried before
-   * `chatModel` where a project's routing sets the claude-sub chat switch. Absent: never tried.
-   */
-  chatSubscription?: ChatModel;
   /** The global spend caps (AI-276); without it the code defaults, read-only. */
   spendCapsStore?: SpendCapsStore;
   /** The model catalog (AI-477); without it the code's catalog, read-only. */
@@ -249,10 +249,10 @@ export interface AppDeps {
     verifyInvokerToken?: InvokerTokenVerifier;
   };
   /**
-   * Weekly model scout (AI-268: M10.17): Cloud Scheduler calls `/jobs/model-scout` with its
+   * Weekly model refresh (AI-477, ADR-0273): Cloud Scheduler calls `/jobs/model-refresh` with its
    * service account's OIDC token. Off (route absent) when not configured, e.g. local dev.
    */
-  modelScout?: {
+  modelRefresh?: {
     /** The OIDC audience: `PUBLIC_URL`. */
     publicUrl: string;
     /** The scheduler's service account the tokens must be for. */

@@ -1,4 +1,4 @@
-import type { RoutingConfig, RunStep } from "@andy/contracts";
+import type { RoutedStep, RoutingConfig } from "@andy/contracts";
 import { STEP_GROUPS, stepsOf, type StepGroup } from "@andy/domain";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -10,7 +10,7 @@ import {
 } from "@/lib/settings-labels";
 
 /** A step's tier and its first route, in words: "Strong: Opus, Claude subscription". */
-function stepRoute(config: RoutingConfig, step: RunStep): string {
+function stepRoute(config: RoutingConfig, step: RoutedStep): string {
   const tier = config.steps[step];
   if (tier === "by_size") return "By ticket size";
   const route = config.tiers[tier][0];
@@ -19,12 +19,10 @@ function stepRoute(config: RoutingConfig, step: RunStep): string {
     : `${TIER_LABELS[tier].name}: no route`;
 }
 
-/** Chat turns need the subscription's chat switch or the Claude API on (AI-461); say when neither is. */
+/** Chat turns run on the Claude API (ADR-0273); say when it is off. */
 function groupNote(config: RoutingConfig, group: StepGroup): string | null {
-  const sub = config.providers["claude-sub"];
-  const on = (sub.enabled && sub.chat === true) || config.providers["claude-api"].enabled;
-  return group === "chat" && !on
-    ? "Neither the Claude API nor the subscription's chat switch is on: chat is off until one is."
+  return group === "chat" && !config.providers["claude-api"].enabled
+    ? "The Claude API is off: chat is off until it is on."
     : null;
 }
 
